@@ -129,7 +129,7 @@ describe("a keyed tab", () => {
 		expect(h.credentials[0]).toBe("omit");
 		expect(h.client.bound()?.sessionId).toBe("s1");
 		// A live bearer goes out without another resume.
-		await h.fetch("/settings/files/state");
+		await h.fetch("/settings/privacy/state");
 		expect(h.sent[1].headers.get("authorization")).toBe("Bearer bearer-s1");
 	});
 
@@ -189,7 +189,7 @@ describe("a keyed tab", () => {
 		await h.fetch("/jobs/__data.json");
 		h.resumes.push({ status: 401, body: { message: "Gone", location: "/sign-in" } });
 		h.routes.push(() => refused());
-		const action = await h.fetch("/settings/files", {
+		const action = await h.fetch("/settings/privacy", {
 			method: "POST",
 			headers: { "x-sveltekit-action": "true" },
 		});
@@ -202,7 +202,7 @@ describe("a keyed tab", () => {
 		expect(h.sent.at(-1)?.headers.has("authorization")).toBe(false);
 		const plain = harness();
 		plain.resumes.push({ status: 401, body: { message: "Gone", location: "/setup" } });
-		expect(await settled(plain.fetch("/settings/files/state"))).toBe("pending");
+		expect(await settled(plain.fetch("/settings/privacy/state"))).toBe("pending");
 		expect(plain.navigations).toEqual(["assign /setup"]);
 	});
 

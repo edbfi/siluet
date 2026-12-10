@@ -65,10 +65,13 @@ for (const [label, webp] of [
 			});
 			await expect.poll(server.token).not.toBe("");
 			await claimOwner(page, server, crypto.randomUUID());
-			const connected = await ownerRequest(page).post(`${origin}/settings/providers?/connect`, {
-				headers: { origin, accept: "text/html" },
-				form: { provider: "poyo", key: providerFixtureKeys.poyo },
-			});
+			const connected = await ownerRequest(page).post(
+				`${origin}/settings/providers/poyo?/connect`,
+				{
+					headers: { origin, accept: "text/html" },
+					form: { provider: "poyo", key: providerFixtureKeys.poyo },
+				},
+			);
 			expect(connected.ok()).toBe(true);
 			const input = {
 				draft: { ...createSeedreamDraft("poyo"), prompt: "A paper kite over a harbour." },

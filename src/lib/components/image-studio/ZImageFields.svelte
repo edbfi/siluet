@@ -80,7 +80,7 @@ async function remove() {
 					width: "fit-content",
 					minHeight: "44px",
 				})}
-				href="/settings/providers"
+				href="/settings/providers/poyo"
 				>Connect Poyo.ai in Settings</a
 			>
 		{/if}

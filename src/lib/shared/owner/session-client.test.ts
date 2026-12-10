@@ -133,7 +133,7 @@ test("a lone Security change adopts, keeps the codes until Done, then continues 
 	expect(h.client.bound()).toEqual({ sessionId: "s2", loginId: "login-1" });
 	expect(h.client.remountKey).toBe(1);
 	expect(h.states.at(-1)).toMatchObject({ codes: { codes: ["a", "b"], notice: null } });
-	expect(h.client.done()).toBe("/settings/files?offer");
+	expect(h.client.done()).toBe("/settings/privacy?offer");
 	expect(h.navigations).toEqual([]);
 	// Without the offer, or after the URL moved, Done stays.
 	h.client.beginSecurity();

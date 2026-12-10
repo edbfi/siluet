@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { RequestEvent } from "@sveltejs/kit";
 import type { ResolveOptions } from "@sveltejs/kit/hooks";
@@ -12,10 +13,33 @@ const routeId = (file: string) => {
 	return dir === "." ? "/" : `/${dir}`;
 };
 const routes = (pattern: string) => [...new Glob(pattern).scanSync("src/routes")].map(routeId);
+/** Routes whose server module of this kind exports a `load`: an actions-only module sends no data request. */
+const loading = (pattern: string) =>
+	[...new Glob(pattern).scanSync("src/routes")]
+		.filter((file) =>
+			/export (?:const|(?:async )?function) load\b/.test(
+				readFileSync(`src/routes/${file}`, "utf8"),
+			),
+		)
+		.map(routeId);
 
 describe("the route tree", () => {
 	test("the page set equals the +page.svelte routes", () => {
 		expect([...pageRoutes].sort()).toEqual(routes("**/+page.svelte").sort());
+	});
+	test("every page has a server load, so opening it sends a data request admission checks", () => {
+		const pages = new Set(loading("**/+page.server.ts"));
+		const layouts = new Set(loading("**/+layout.server.ts"));
+		const ancestors = (id: string) =>
+			id.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/") || "/");
+		for (const id of routes("**/+page.svelte"))
+			expect({
+				id,
+				loaded: pages.has(id) || ancestors(id).some((dir) => layouts.has(dir)),
+			}).toEqual({
+				id,
+				loaded: true,
+			});
 	});
 	test("the endpoint set equals the +server.ts routes", () => {
 		expect([...endpointRoutes].sort()).toEqual(routes("**/+server.ts").sort());
@@ -83,16 +107,18 @@ function harness({
 			bearer,
 			cookie,
 			action = false,
-		}: { data?: boolean; bearer?: string; cookie?: string; action?: boolean } = {},
+			query = "",
+		}: { data?: boolean; bearer?: string; cookie?: string; action?: boolean; query?: string } = {},
 	) {
 		const headers = new Headers();
 		if (bearer) headers.set("authorization", `Bearer ${bearer}`);
 		if (cookie) headers.set("cookie", cookie);
 		if (action) headers.set("x-sveltekit-action", "true");
+		const url = new URL(`${id ?? "/missing"}${query}`, origin);
 		const event = {
-			request: new Request(new URL(id ?? "/missing", origin), { method, headers }),
+			request: new Request(url, { method, headers }),
 			route: { id },
-			url: new URL(id ?? "/missing", origin),
+			url,
 			isDataRequest: data,
 			locals: {},
 		} as unknown as RequestEvent;
@@ -216,7 +242,7 @@ describe("admit", () => {
 			recoveryRequired: true,
 		});
 		const unavailable = harness({ failure: new AccessError("Retry.", 503) });
-		const action = await unavailable.request("POST", "/settings/files", { action: true });
+		const action = await unavailable.request("POST", "/settings/privacy", { action: true });
 		expect(await action.response.json()).toEqual({
 			type: "error",
 			error: {
@@ -225,5 +251,17 @@ describe("admit", () => {
 				recoveryRequired: false,
 			},
 		});
+	});
+
+	test("the access page retries Security and Privacy with only the setup offer", async () => {
+		const { request } = harness({ failure: new AccessError("Retry.", 503) });
+		const retry = async (id: string, query = "") =>
+			/href="([^"]*)"/.exec(await (await request("GET", id, { query })).response.text())?.[1];
+		expect(await retry("/settings/privacy", "?offer&next=%2Fother")).toBe(
+			"/settings/privacy?offer",
+		);
+		expect(await retry("/settings/privacy")).toBe("/settings/privacy");
+		expect(await retry("/settings/security", "?offer")).toBe("/settings/security?offer");
+		expect(await retry("/settings/diagnostics", "?offer")).toBe("/");
 	});
 });

@@ -4,19 +4,11 @@ import { sessionClient } from "#lib/shared/owner/session-client.ts";
 import { css } from "#styled-system/css";
 import { enhance, type SubmitFunction } from "$app/forms";
 import { page } from "$app/state";
-import { styles } from "../providers/providers-styles";
 import type { PageProps } from "./$types";
 
 let { data, form }: PageProps = $props();
 const result = $derived(form ?? data.candidate);
-const panel = css({
-	maxWidth: "40rem",
-	display: "grid",
-	gap: "1rem",
-	padding: "clamp(1rem,4vw,2rem)",
-	backgroundColor: "surface",
-	borderRadius: "0.75rem",
-});
+const panel = css({ display: "grid", gap: "1rem", paddingBlock: "var(--pad)" });
 const fields = css({
 	display: "grid",
 	gap: "1rem",
@@ -96,19 +88,15 @@ const choices = [
 	["disable", "Turn off authenticator"],
 ] as const;
 </script>
-<svelte:head><title>Security · Siluet</title></svelte:head>
-<div class={styles.settings}>
-	<h1 class={styles.heading}>Settings</h1>
-	<nav class={styles.categories} aria-label="Settings categories">
-		<a class={styles.categoryLink} href="/settings/providers">Providers</a
-		><a class={styles.categoryLink} href="/settings/security" aria-current="page">Security</a
-		><a class={styles.categoryLink} href="/settings/files">Attached files</a>
-	</nav>
-	<section class={panel}>
+<svelte:head><title>Security · Settings · Siluet</title></svelte:head>
+<div class="studio-panel settings__panel">
+	<section class={panel} aria-labelledby="security-title">
 		<h2
+			id="security-title"
 			tabindex="-1"
 			{@attach (node) => {
-				if (!result || result.kind === "changed") node.focus();
+				// Only after an action's result: a navigation keeps the focus SvelteKit gave it.
+				if (result?.kind === "changed") node.focus();
 			}}
 		>
 			Security
@@ -120,7 +108,7 @@ const choices = [
 			<div class={banner} role="status">
 				<p>Security updated. Other sessions have been signed out.</p>
 				{#if data.offer}
-					<a href="/settings/files?offer">Continue to attached files</a>
+					<a href="/settings/privacy?offer">Continue to Privacy</a>
 				{/if}
 			</div>
 		{/if}
@@ -210,7 +198,7 @@ const choices = [
 				{/if}
 			</form>
 			{#if data.offer && !data.enabled && result?.kind !== "changed"}
-				<a href="/settings/files?offer">Skip for now</a>
+				<a href="/settings/privacy?offer">Skip for now</a>
 			{/if}
 		{/if}
 	</section>

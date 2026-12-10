@@ -115,10 +115,13 @@ export async function withEditStudio(
 		await expect.poll(studio.token).not.toBe("");
 		const password = crypto.randomUUID();
 		await claimOwner(page, studio, password);
-		const connected = await ownerRequest(page).post(`${origin}/settings/providers?/connect`, {
-			headers: { origin, accept: "text/html" },
-			form: { provider, key: providerFixtureKeys[provider] },
-		});
+		const connected = await ownerRequest(page).post(
+			`${origin}/settings/providers/${provider}?/connect`,
+			{
+				headers: { origin, accept: "text/html" },
+				form: { provider, key: providerFixtureKeys[provider] },
+			},
+		);
 		expect(connected.ok()).toBe(true);
 
 		function assertRedacted(value: string) {

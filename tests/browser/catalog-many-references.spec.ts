@@ -107,7 +107,7 @@ test("eleven local files name the upload limit and offer no Queue, even disconne
 		await expect(review.getByRole("status")).toContainText(uploadLimit(2));
 
 		// Disconnected, the draft round-trips through Jobs and still shows only the limit.
-		const removed = await ownerRequest(page).post(`${origin}/settings/providers?/remove`, {
+		const removed = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
 			headers: { origin, accept: "text/html" },
 			form: { provider: "poyo" },
 		});
@@ -399,7 +399,7 @@ async function reopenOffline(
 ) {
 	await restart();
 	await newSession();
-	const removed = await ownerRequest(page).post(`${origin}/settings/providers?/remove`, {
+	const removed = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
 		headers: { origin, accept: "text/html" },
 		form: { provider: "poyo" },
 	});

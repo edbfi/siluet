@@ -722,7 +722,7 @@ export function createSessionClient(
 				else navigate.replace(url);
 				return null;
 			}
-			return from?.offer && location.href === from.url ? "/settings/files?offer" : null;
+			return from?.offer && location.href === from.url ? "/settings/privacy?offer" : null;
 		},
 		/** Register a lower-priority destination for a back/forward-cache return. */
 		registerDestination(url: string) {

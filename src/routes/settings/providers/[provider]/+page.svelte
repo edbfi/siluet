@@ -1,0 +1,213 @@
+<script lang="ts">
+import {
+	type ProviderId,
+	providerStorageRepairMessage,
+} from "#lib/shared/providers/connections.ts";
+import { providerNames } from "#lib/shared/settings/categories.ts";
+import { applyAction, enhance, type SubmitFunction } from "$app/forms";
+import { refreshAll } from "$app/navigation";
+import type { ActionData, PageProps } from "./$types";
+
+let { data, form }: PageProps = $props();
+type Operation = "connect" | "remove";
+type ConnectionFeedback = NonNullable<ActionData>;
+// The page stays mounted across provider tabs, so feedback and pending work are per provider.
+const feedbackByProvider = $state<Partial<Record<ProviderId, ConnectionFeedback>>>({});
+const pendingByProvider = $state<Partial<Record<ProviderId, Operation>>>({});
+const statuses = {
+	disconnected: "Disconnected",
+	connected: "Connected",
+	reconnect: "Reconnect required",
+	repair: "Storage repair required",
+};
+const tones = {
+	disconnected: "neutral",
+	connected: "success",
+	reconnect: "stale",
+	repair: "stale",
+} as const;
+const dateFormat = new Intl.DateTimeFormat("en", {
+	dateStyle: "medium",
+	timeStyle: "short",
+	timeZone: "UTC",
+});
+const provider = $derived(data.providers.find(({ id }) => id === data.provider));
+const name = $derived(providerNames[data.provider]);
+const pending = $derived(provider && pendingByProvider[provider.id]);
+const feedback = $derived(
+	provider && !pending
+		? (feedbackByProvider[provider.id] ?? (form?.provider === provider.id ? form : null))
+		: null,
+);
+const isSuccess = $derived(feedback?.outcome === "connected" || feedback?.outcome === "removed");
+const pendingMessages = { connect: "Checking key…", remove: "Removing key…" };
+
+function save(
+	id: ProviderId,
+	operation: Operation,
+): SubmitFunction<ConnectionFeedback, ConnectionFeedback> {
+	return ({ formElement, cancel }) => {
+		if (pendingByProvider[id]) {
+			cancel();
+			return;
+		}
+		pendingByProvider[id] = operation;
+		if (operation === "connect") formElement.reset();
+		return async ({ result, update }) => {
+			try {
+				if (result.type === "success" || result.type === "failure") {
+					if (result.data?.provider === id) feedbackByProvider[id] = result.data;
+					if (
+						result.type === "success" ||
+						result.data?.outcome === "superseded" ||
+						result.data?.outcome === "job-warning"
+					) {
+						const hadFocus = formElement.contains(document.activeElement);
+						await refreshAll();
+						if (
+							hadFocus &&
+							!formElement.isConnected &&
+							data.provider === id &&
+							document.activeElement === document.body
+						) {
+							document.getElementById("connection-feedback")?.focus({ preventScroll: true });
+						}
+					}
+				} else if (result.type === "redirect") {
+					// A session that ended navigates even after a remount removed this form.
+					await applyAction(result);
+				} else if (formElement.isConnected) {
+					await update({ navigate: false });
+				}
+			} finally {
+				delete pendingByProvider[id];
+			}
+		};
+	};
+}
+</script>
+
+<svelte:head><title>{name} · Settings · Siluet</title></svelte:head>
+
+{#if provider}
+	{#key provider.id}
+		<div class="settings__rows">
+			<section class="settings__row" aria-labelledby="connection-title">
+				<div class="settings__text">
+					<div class="settings__title">
+						<h3 id="connection-title">Connection</h3>
+						<span class="badge badge--tone_{tones[provider.state]}"
+							>{statuses[provider.state]}</span
+						>
+					</div>
+					{#if provider.state === "connected"}
+						<p class="settings__para">
+							Key last accepted
+							<time datetime={new Date(provider.verifiedAt).toISOString()}
+								>{dateFormat.format(provider.verifiedAt)} UTC</time
+							>
+						</p>
+						{#if provider.id === "poyo" && !provider.seedream}
+							<p class="settings__alert">Seedream 5.5 access unavailable.</p>
+						{/if}
+					{:else if provider.state === "reconnect"}
+						<p class="settings__alert">Enter a key again to restore this connection.</p>
+					{:else if provider.state === "disconnected"}
+						<p class="settings__para">No key is saved.</p>
+					{/if}
+				</div>
+			</section>
+			{#if provider.neededByJobs}
+				<div class="settings__band">
+					<p class="settings__notice" id="job-key-warning">
+						<strong>Jobs still need this key.</strong>
+						Replacing or removing it pauses status checks and stops downloads of their unsaved
+						results. It also stops future submissions in any open batch, including batches waiting
+						for cooldown or settlement. An active upload or edit finishes using the reviewed key.
+					</p>
+				</div>
+			{/if}
+			<!-- Not a region: the key field alone carries the "API key" name. -->
+			<div class="settings__row" data-stack>
+				<div class="settings__text">
+					<div class="settings__title"><h3 id="key-title">API key</h3></div>
+					<p class="settings__para" id="key-help">
+						Siluet checks the key with {name} when you submit it and stores it encrypted on this
+						machine.
+					</p>
+				</div>
+				{#if provider.state === "repair"}
+					<p class="settings__alert">{providerStorageRepairMessage}</p>
+				{:else}
+					<form method="POST" action="?/connect" use:enhance={save(provider.id, "connect")}>
+						{#if provider.neededByJobs}
+							<input type="hidden" name="jobWarning" value="seen">
+						{/if}
+						<div class="settings__control">
+							<input
+								id="provider-key"
+								type="password"
+								name="key"
+								autocomplete="off"
+								spellcheck="false"
+								required
+								placeholder={provider.state === "connected" ? "Paste a new API key" : undefined}
+								readonly={!!pending}
+								aria-labelledby="key-title"
+								aria-describedby="key-help"
+							>
+							<button
+								class="settings__action"
+								type="submit"
+								aria-disabled={!!pending}
+								aria-describedby={provider.neededByJobs ? "job-key-warning" : undefined}
+							>
+								{pending === "connect"
+									? pendingMessages.connect
+									: provider.state === "connected"
+										? "Replace key"
+										: "Connect"}
+							</button>
+						</div>
+					</form>
+				{/if}
+			</div>
+			{#if provider.state === "connected" ||
+				provider.state === "reconnect" ||
+				(provider.state === "repair" && provider.hasCredential)}
+				<section class="settings__row" aria-labelledby="remove-title">
+					<div class="settings__text">
+						<div class="settings__title"><h3 id="remove-title">Remove key</h3></div>
+						<p class="settings__para">
+							Siluet deletes the stored key from this machine. Connect again with any valid key.
+						</p>
+					</div>
+					<form
+						class="settings__control"
+						method="POST"
+						action="?/remove"
+						use:enhance={save(provider.id, "remove")}
+					>
+						{#if provider.neededByJobs}
+							<input type="hidden" name="jobWarning" value="seen">
+						{/if}
+						<button
+							class="studio-button--appearance_danger settings__action"
+							type="submit"
+							aria-disabled={!!pending}
+							aria-describedby={provider.neededByJobs ? "job-key-warning" : undefined}
+						>
+							{pending === "remove" ? pendingMessages.remove : "Remove key"}
+						</button>
+					</form>
+				</section>
+			{/if}
+		</div>
+		<p class="settings__band settings__para" role="status" tabindex="-1" id="connection-feedback">
+			{pending ? pendingMessages[pending] : isSuccess ? feedback?.message : ""}
+		</p>
+		<p class="settings__band settings__alert" role="alert">
+			{feedback && !isSuccess ? feedback.message : ""}
+		</p>
+	{/key}
+{/if}

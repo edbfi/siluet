@@ -2,6 +2,8 @@ import type { RequestEvent } from "@sveltejs/kit";
 import type { Handle, HandleServerError, ServerInit } from "@sveltejs/kit/hooks";
 import { admit as admitOwner } from "#lib/server/http/admission.ts";
 import { cacheControl } from "#lib/server/http/cache-control.ts";
+import { foreignRead } from "#lib/server/http/foreign-read.ts";
+import { movedSettings } from "#lib/server/http/legacy-settings.ts";
 import { withSecurityHeaders } from "#lib/server/http/security-headers.ts";
 import { requireSupportedPlatform } from "#lib/server/platform.ts";
 import { requestFailed } from "#lib/server/services/diagnostics/app-events.ts";
@@ -66,16 +68,15 @@ const admit: Handle = async ({ event, resolve }) => {
 		(!read && request.headers.get("origin") !== studio.origin.origin)
 	)
 		return deny(403);
-	if (route.id?.startsWith("/image/files/")) {
-		// Staged copies are private to this origin, including previews loaded by GET.
-		const origin = request.headers.get("origin");
-		const site = request.headers.get("sec-fetch-site");
-		if (
-			(origin !== null && origin !== studio.origin.origin) ||
-			(site !== null && site !== "same-origin" && site !== "none")
-		)
-			return deny(403);
-	}
+	// Old Settings addresses move before admission; the redirects hold no private data.
+	const moved = movedSettings({
+		method: request.method,
+		url: event.url,
+		isDataRequest: event.isDataRequest,
+	});
+	if (moved) return moved;
+	const guarded = { route: route.id, isDataRequest: event.isDataRequest, headers: request.headers };
+	if (foreignRead(guarded, studio.origin.origin)) return deny(403);
 	// The listener accepts 32,000,000 bytes for image staging only. Keep 512 KiB elsewhere,
 	// for declared and streamed bodies.
 	const staging = request.method === "POST" && route.id === "/image/files/[draft]";

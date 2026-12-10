@@ -90,7 +90,7 @@ test("ToAPIs kling-v3 queues one text-to-video task on its legacy reply and reop
 		await claimOwner(page, server, crypto.randomUUID());
 		const settings = `${origin}/settings/providers`;
 		await connectProvider(page, origin, "toapis", providerFixtureKeys.restricted);
-		await page.goto(`${settings}?provider=toapis`);
+		await page.goto(`${settings}/toapis/models`);
 		const checking = page.waitForResponse(
 			(response) => new URL(response.url()).pathname === "/providers/inventory",
 		);
@@ -248,7 +248,7 @@ test("ToAPIs kling-v3 queues one text-to-video task on its legacy reply and reop
 
 		// Remove the key, restart after the quote's expiry and stop the provider: the claim replays
 		// without a POST, and the saved clip reopens and downloads offline.
-		const removal = await ownerRequest(page).post(`${settings}?/remove`, {
+		const removal = await ownerRequest(page).post(`${settings}/toapis?/remove`, {
 			headers: { origin, "x-sveltekit-action": "true" },
 			form: { provider: "toapis" },
 		});

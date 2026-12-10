@@ -13,9 +13,13 @@ let dialog = $state<HTMLDialogElement>();
 let done = $state<HTMLButtonElement>();
 let finishing = false;
 
-/** Done takes focus back from anything outside the dialog, including after route changes. */
+/**
+ * Done takes focus back from anything outside the dialog, including after route changes. A
+ * navigation that resets focus can leave it on the dialog element itself, which takes it too.
+ */
 const reclaim = () => {
-	if (dialog?.open && done && !dialog.contains(document.activeElement)) done.focus();
+	const active = document.activeElement;
+	if (dialog?.open && done && (active === dialog || !dialog.contains(active))) done.focus();
 };
 afterNavigate(reclaim);
 $effect(() => {

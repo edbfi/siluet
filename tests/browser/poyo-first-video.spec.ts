@@ -48,7 +48,7 @@ async function signInWithPoyo(page: Page, server: Studio, password = crypto.rand
 	const { origin } = server.origin;
 	await expect.poll(server.token).not.toBe("");
 	await claimOwner(page, server, password);
-	const response = await ownerRequest(page).post(`${origin}/settings/providers?/connect`, {
+	const response = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/connect`, {
 		headers: { origin, accept: "text/html" },
 		form: { provider: "poyo", key: providerFixtureKeys.poyo },
 	});
@@ -214,7 +214,7 @@ test("model switch keeps prompt, clears consent, and a Poyo-only owner saves one
 		const path = new URL(page.url()).pathname;
 		await server.stop();
 		server = await startStudio(directory, port, false, env);
-		await ownerRequest(page).post(`${origin}/settings/providers?/remove`, {
+		await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
 			headers: { origin, accept: "text/html" },
 			form: { provider: "poyo" },
 		});

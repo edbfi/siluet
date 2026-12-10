@@ -227,13 +227,13 @@ test("a Security change reloads sibling tabs, and a delayed stale request leaves
 		await security.getByLabel("New authenticator code").fill(new TOTP({ secret: seed }).generate());
 		// A request sent with the old bearer arrives after the rotation.
 		await observer.goto(new URL("/jobs", origin).href);
-		await observer.route("**/settings/files/state", async (route) => {
+		await observer.route("**/settings/privacy/state", async (route) => {
 			started.resolve();
 			await deliver.promise;
 			await route.continue();
 		});
 		const delayed = observer
-			.evaluate(async () => (await fetch("/settings/files/state")).status)
+			.evaluate(async () => (await fetch("/settings/privacy/state")).status)
 			.catch(() => "reloaded");
 		await started.promise;
 		await security.getByRole("button", { name: "Confirm authenticator" }).click();

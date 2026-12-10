@@ -22,9 +22,9 @@ for (const scenario of ["cleaned", "original", "download retry"] as const) {
 			async ({ origin, fixtures, restart, assertPrivate }) => {
 				if (!clean) {
 					const { revision } = await (
-						await ownerRequest(page).get(`${origin}/settings/files/state`)
+						await ownerRequest(page).get(`${origin}/settings/privacy/state`)
 					).json();
-					const setting = await ownerRequest(page).post(`${origin}/settings/files`, {
+					const setting = await ownerRequest(page).post(`${origin}/settings/privacy`, {
 						headers: { origin, accept: "text/html" },
 						form: { expectedRevision: String(revision) },
 					});
@@ -92,7 +92,7 @@ for (const scenario of ["cleaned", "original", "download retry"] as const) {
 				]);
 				await assertPrivate();
 				await restart();
-				const remove = await ownerRequest(page).post(`${origin}/settings/providers?/remove`, {
+				const remove = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
 					headers: { origin, accept: "text/html" },
 					form: { provider: "poyo" },
 				});

@@ -70,7 +70,7 @@ for (const format of ["jpeg", "png"] as const) {
 			);
 			await claimOwner(page, server, crypto.randomUUID());
 			await connectProvider(page, origin, "toapis", providerFixtureKeys.restricted);
-			await page.goto(`${origin}/settings/providers?provider=toapis`);
+			await page.goto(`${origin}/settings/providers/toapis/models`);
 			const inventory = page.waitForResponse((response) =>
 				response.url().endsWith("/providers/inventory"),
 			);

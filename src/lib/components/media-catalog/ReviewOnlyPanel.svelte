@@ -52,7 +52,7 @@ const providerName = $derived(row.provider === "toapis" ? "ToAPIs" : "Poyo.ai");
 			width: "fit-content",
 			minHeight: "44px",
 		})}
-		href={`/settings/providers?provider=${row.provider}`}
+		href={`/settings/providers/${row.provider}`}
 		>{providerName} connection in Settings</a
 	>
 </section>

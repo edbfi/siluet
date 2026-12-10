@@ -80,7 +80,7 @@ test("wan-2.7-image edits with a URL and a local PNG in order: one upload, one P
 			await assertPrivate();
 			// After a restart with the key removed, the saved original reopens from Gallery unchanged.
 			await restart();
-			const removed = await ownerRequest(page).post(`${origin}/settings/providers?/remove`, {
+			const removed = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
 				headers: { origin, accept: "text/html" },
 				form: { provider: "poyo" },
 			});

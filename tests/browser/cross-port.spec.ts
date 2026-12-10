@@ -50,7 +50,7 @@ for (const host of ["127.0.0.1", "::1"] as const) {
 			const password = crypto.randomUUID();
 			await claimOwner(page, server, password);
 			// Positive control: P's own tab reads private data and its saved settings.
-			await page.goto(`${origin}/settings/files`);
+			await page.goto(`${origin}/settings/privacy`);
 			await expect(
 				page.getByRole("switch", { name: "Remove metadata before upload" }),
 			).toBeVisible();

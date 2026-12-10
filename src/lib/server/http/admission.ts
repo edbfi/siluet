@@ -13,8 +13,12 @@ export const pageRoutes: ReadonlySet<string> = new Set([
 	"/gallery/[jobId]/remove",
 	"/image",
 	"/jobs",
-	"/settings/files",
+	"/settings/appearance",
+	"/settings/diagnostics",
+	"/settings/privacy",
 	"/settings/providers",
+	"/settings/providers/[provider]",
+	"/settings/providers/[provider]/models",
 	"/settings/security",
 	"/setup",
 	"/sign-in",
@@ -40,7 +44,7 @@ export const endpointRoutes: ReadonlySet<string> = new Set([
 	"/owner/sign-in",
 	"/owner/sign-out",
 	"/providers/inventory",
-	"/settings/files/state",
+	"/settings/privacy/state",
 	"/video/file-queue",
 	"/video/file-review",
 	"/video/queue",
@@ -119,11 +123,9 @@ export async function admit(
 			// Built from fixed keys, never the raw query. Setup's offer survives the retry.
 			const offer = event.url.searchParams.has("offer");
 			const retry =
-				route.id === "/settings/security"
-					? `/settings/security${offer ? "?offer" : ""}`
-					: route.id === "/settings/files"
-						? `/settings/files${offer ? "?offer" : ""}`
-						: "/";
+				route.id === "/settings/security" || route.id === "/settings/privacy"
+					? `${route.id}${offer ? "?offer" : ""}`
+					: "/";
 			return new Response(accessPage(error, retry), {
 				status: error.status,
 				headers: { ...headers, "content-type": "text/html; charset=utf-8" },

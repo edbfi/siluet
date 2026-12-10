@@ -49,7 +49,7 @@ async function signInWithPoyo(page: Page, server: Studio) {
 	const { origin } = server.origin;
 	await expect.poll(server.token).not.toBe("");
 	await claimOwner(page, server, crypto.randomUUID());
-	const response = await ownerRequest(page).post(`${origin}/settings/providers?/connect`, {
+	const response = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/connect`, {
 		headers: { origin, accept: "text/html" },
 		form: { provider: "poyo", key: providerFixtureKeys.poyo },
 	});
@@ -138,7 +138,7 @@ async function frameJourney(
 		const path = new URL(page.url()).pathname;
 		await server.stop();
 		server = await startStudio(directory, port, false, fixture.env);
-		await ownerRequest(page).post(`${origin}/settings/providers?/remove`, {
+		await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
 			headers: { origin, accept: "text/html" },
 			form: { provider: "poyo" },
 		});
@@ -229,7 +229,7 @@ test("Seedance 2.5 Flash first and last frame after the D4 acknowledgement: auto
 		const path = new URL(page.url()).pathname;
 		await server.stop();
 		server = await startStudio(directory, port, false, fixture.env);
-		await ownerRequest(page).post(`${origin}/settings/providers?/remove`, {
+		await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
 			headers: { origin, accept: "text/html" },
 			form: { provider: "poyo" },
 		});
@@ -303,7 +303,7 @@ test("a frame-only model, Wan 3.0 image-to-video, animates a still with a blank 
 		const path = new URL(page.url()).pathname;
 		await server.stop();
 		server = await startStudio(directory, port, false, fixture.env);
-		await ownerRequest(page).post(`${origin}/settings/providers?/remove`, {
+		await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
 			headers: { origin, accept: "text/html" },
 			form: { provider: "poyo" },
 		});
@@ -554,7 +554,7 @@ async function localFrameJourney(
 			await db.close();
 		}
 		server = await startStudio(directory, port, false, fixture.env);
-		await ownerRequest(page).post(`${origin}/settings/providers?/remove`, {
+		await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
 			headers: { origin, accept: "text/html" },
 			form: { provider: "poyo" },
 		});
@@ -764,7 +764,7 @@ test("local frame refusals: over 16 MiB, over the 10 MB upload limit, a missing 
 			),
 		).toBeVisible();
 		// A closed-absent row asks for its acknowledgement beside the video price and Save checkbox.
-		const connected = await ownerRequest(page).post(`${origin}/settings/providers?/connect`, {
+		const connected = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/connect`, {
 			headers: { origin, accept: "text/html" },
 			form: { provider: "poyo", key: providerFixtureKeys.poyo },
 		});

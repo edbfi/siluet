@@ -29,8 +29,28 @@ async function claimStudio(page: Page, studio: Studio) {
 	await expect(page).toHaveURL(studio.origin.href);
 }
 
+/** A provider's card in the Providers tabs; its name is the provider and its state. */
+const providerLink = (page: Page, name: "Poyo.ai" | "ToAPIs") =>
+	page
+		.getByRole("navigation", { name: "Providers" })
+		.getByRole("link", { name: new RegExp(`^${name} `) });
+/** The open provider's Connection row, which states the connection in full. */
+const connection = (page: Page) => page.getByRole("region", { name: "Connection" });
+const showsState = (page: Page, state: string) =>
+	expect(connection(page).getByText(state, { exact: true })).toBeVisible();
+
 async function selectProvider(page: Page, name: "Poyo.ai" | "ToAPIs") {
-	const link = page.getByRole("link", { name, exact: true });
+	const link = providerLink(page, name);
+	await link.press("Enter");
+	await expect(link).toHaveAttribute("aria-current", "page");
+	await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
+}
+
+/** ToAPIs › Models, then back to General. */
+async function toapisSection(page: Page, name: "General" | "Models") {
+	const link = page
+		.getByRole("navigation", { name: "ToAPIs sections" })
+		.getByRole("link", { name });
 	await link.press("Enter");
 	await expect(link).toHaveAttribute("aria-current", "page");
 }
@@ -59,10 +79,11 @@ function postAction(
 	provider: string,
 	key = "",
 	origin = studio.origin.origin,
+	formProvider = provider,
 ) {
-	return client.post(`${settingsUrl(studio)}?/${action}&provider=${provider}`, {
+	return client.post(`${settingsUrl(studio)}/${provider}?/${action}`, {
 		headers: { Origin: origin, Accept: "application/json", "x-sveltekit-action": "true" },
-		form: { provider, ...(key ? { key } : {}) },
+		form: { provider: formProvider, ...(key ? { key } : {}) },
 		maxRedirects: 0,
 	});
 }
@@ -117,13 +138,27 @@ test("built Settings checks, replaces, restores and removes encrypted connection
 			"invalid",
 			keys.poyo,
 		);
-		expect(invalidProvider.status()).toBe(400);
+		expect(invalidProvider.status()).toBe(404);
 		assertRedacted(await invalidProvider.text());
+		// The route names the provider; a form naming another one is refused.
+		const mismatched = await postAction(
+			ownerRequest(page),
+			server,
+			"connect",
+			"poyo",
+			keys.toapis,
+			server.origin.origin,
+			"toapis",
+		);
+		expect(mismatched.status()).toBe(400);
+		assertRedacted(await mismatched.text());
 		expect(fixtures.requests).toEqual([]);
 
 		await page.getByRole("link", { name: "Settings", exact: true }).press("Enter");
-		await expect(page.getByRole("heading", { name: "Provider connections" })).toBeVisible();
-		await expect(page.getByText("Disconnected", { exact: true })).toBeVisible();
+		// Nothing is connected, so Settings opens Poyo.ai.
+		await expect(page).toHaveURL(`${settingsUrl(server)}/poyo`);
+		await expect(page.getByRole("heading", { name: "Poyo.ai", level: 2 })).toBeVisible();
+		await showsState(page, "Disconnected");
 		expect(await submit(page, "Connect", keys.poyo)).toBe(200);
 		await expect(page.getByRole("button", { name: "Replace key" })).toBeFocused();
 		await expect(page.getByRole("status")).toHaveText("Key accepted and saved.");
@@ -148,17 +183,21 @@ test("built Settings checks, replaces, restores and removes encrypted connection
 		]);
 
 		await selectProvider(page, "ToAPIs");
-		await expect(page.getByText("Disconnected", { exact: true })).toBeVisible();
+		await showsState(page, "Disconnected");
 		expect(await submit(page, "Connect", keys.restricted)).toBe(200);
-		// Connect records the image listing it read; the Image models section shows it.
+		// Connect records the image listing it read; ToAPIs › Models shows it.
+		await toapisSection(page, "Models");
 		const absent = page.getByText(/^ToAPIs did not list doubao-seedream-5-5 for this key at /);
 		await expect(absent).toBeVisible();
+		await toapisSection(page, "General");
 		expect(await submit(page, "Replace key", keys.toapis)).toBe(200);
+		await toapisSection(page, "Models");
 		await expect(absent).toHaveCount(0);
 		await expect(
 			page.getByText(/^ToAPIs listed doubao-seedream-5-5 for this key at .+ UTC\.$/),
 		).toBeVisible();
-		await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+		await toapisSection(page, "General");
+		await showsState(page, "Connected");
 		const toapisAccepted = await acceptance.getAttribute("datetime");
 
 		const snapshot = await page.reload();
@@ -195,7 +234,8 @@ test("built Settings checks, replaces, restores and removes encrypted connection
 		await menu.press("Enter");
 		await expect(closeMenu).toBeFocused();
 		await drawer.getByRole("link", { name: "Settings", exact: true }).press("Enter");
-		await expect(page.getByRole("heading", { name: "Provider connections" })).toBeVisible();
+		// Both are connected, so Settings opens the first, Poyo.ai.
+		await expect(page.getByRole("heading", { name: "Poyo.ai", level: 2 })).toBeVisible();
 		await expect(acceptance).toHaveAttribute("datetime", String(poyoAccepted));
 
 		await server.stop();
@@ -211,12 +251,12 @@ test("built Settings checks, replaces, restores and removes encrypted connection
 		expect(await submit(page, "Remove key")).toBe(200);
 		await expect(page.getByRole("status")).toHaveText("Key removed.");
 		await expect(page.getByRole("status")).toBeFocused();
-		await expect(page.getByText("Disconnected", { exact: true })).toBeVisible();
+		await showsState(page, "Disconnected");
 		await selectProvider(page, "Poyo.ai");
 		await expect(page.getByText("Reconnect required")).toBeVisible();
 		expect(fixtures.requests).toHaveLength(5);
 		expect(await submit(page, "Connect", keys.poyo)).toBe(200);
-		await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+		await showsState(page, "Connected");
 		expect(fixtures.requests).toHaveLength(6);
 		expect(external).toEqual([]);
 	} finally {
@@ -307,10 +347,12 @@ test("removing a connection while the built server checks a replacement leaves i
 		const result = await replacement;
 		expect(result.status()).toBe(409);
 		assertRedacted(await result.text());
+		// An old link to one provider still opens it.
 		await page.goto(`${settingsUrl(server)}?provider=poyo`);
-		await expect(page.getByText("Disconnected", { exact: true })).toBeVisible();
+		await expect(page).toHaveURL(`${settingsUrl(server)}/poyo`);
+		await showsState(page, "Disconnected");
 		await selectProvider(page, "ToAPIs");
-		await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+		await showsState(page, "Connected");
 		expect(fixtures.requests).toEqual([
 			{ path: "/poyo/balance", method: "GET", key: keys.poyo },
 			{ path: "/poyo/balance", method: "GET", key: keys.slow },
@@ -340,7 +382,9 @@ for (const [outcome, key, message] of [
 			server = await startStudio(directory, "0", false, fixtures.env);
 			await claimStudio(page, server);
 			await page.goto(settingsUrl(server));
-			await page.route("**/settings/providers?*/connect&provider=poyo", async (route) => {
+			const poyoConnect = (url: URL) =>
+				url.pathname === "/settings/providers/poyo" && url.search === "?/connect";
+			await page.route(poyoConnect, async (route) => {
 				const response = await route.fetch();
 				delayed.resolve();
 				await deliver.promise;
@@ -350,27 +394,21 @@ for (const [outcome, key, message] of [
 			await page.getByRole("button", { name: "Connect", exact: true }).press("Enter");
 			await delayed.promise;
 			await expect(page.getByRole("button", { name: "Checking key…" })).toBeFocused();
-			await page.getByRole("link", { name: "ToAPIs", exact: true }).click();
+			await providerLink(page, "ToAPIs").click();
 			await expect(page.getByLabel("API key")).toBeEnabled();
 			expect(await submit(page, "Connect", keys.toapis)).toBe(200);
 			await expect(page.getByRole("status")).toHaveText("Key accepted and saved.");
 			const finished = page.waitForResponse((response) =>
 				key === keys.poyo
 					? response.request().method() === "GET" && response.url().includes("__data.json")
-					: response.request().method() === "POST" &&
-						response.url().includes("/connect&provider=poyo"),
+					: response.request().method() === "POST" && poyoConnect(new URL(response.url())),
 			);
 			deliver.resolve();
 			await finished;
-			await expect(page.getByRole("link", { name: "ToAPIs" })).toHaveAttribute(
-				"aria-current",
-				"page",
-			);
-			await expect(page.getByText("Connected", { exact: true })).toBeVisible();
-			await page.getByRole("link", { name: "Poyo.ai" }).click();
-			await expect(
-				page.getByText(key === keys.poyo ? "Connected" : "Disconnected", { exact: true }),
-			).toBeVisible();
+			await expect(providerLink(page, "ToAPIs")).toHaveAttribute("aria-current", "page");
+			await showsState(page, "Connected");
+			await providerLink(page, "Poyo.ai").click();
+			await showsState(page, key === keys.poyo ? "Connected" : "Disconnected");
 			await expect(page.getByRole(key === keys.poyo ? "status" : "alert")).toHaveText(message);
 		} finally {
 			deliver.resolve();

@@ -44,7 +44,7 @@ const ready = (cleaning: boolean) =>
 	cleaning ? /Cleaned copy ready\./ : /File checked · Not cleaned\./;
 
 async function turnCleaningOff(page: Page, origin: string) {
-	const off = await ownerRequest(page).post(`${origin}/settings/files`, {
+	const off = await ownerRequest(page).post(`${origin}/settings/privacy`, {
 		headers: { origin, accept: "text/html" },
 		form: { expectedRevision: "0" },
 	});
@@ -174,10 +174,13 @@ for (const provider of ["poyo", "toapis"] as const) {
 						.getAttribute("href");
 					if (!gallery) throw new Error("Missing Gallery entry");
 					await restart();
-					const removed = await ownerRequest(page).post(`${origin}/settings/providers?/remove`, {
-						headers: { origin, accept: "text/html" },
-						form: { provider },
-					});
+					const removed = await ownerRequest(page).post(
+						`${origin}/settings/providers/${provider}?/remove`,
+						{
+							headers: { origin, accept: "text/html" },
+							form: { provider },
+						},
+					);
 					expect(removed.ok()).toBe(true);
 					const after = fixtures.requests.length;
 					expect(await (await ownerRequest(page).get(`${origin + gallery}/media`)).body()).toEqual(
@@ -393,7 +396,7 @@ test("stale copies at several positions are prepared again after one settings re
 		const staging = countStaging(page);
 		const reads: string[] = [];
 		page.on("request", (request) => {
-			if (request.url().endsWith("/settings/files/state")) reads.push(request.url());
+			if (request.url().endsWith("/settings/privacy/state")) reads.push(request.url());
 		});
 		await page.route("**/image/file-queue", (route) =>
 			route.fulfill({

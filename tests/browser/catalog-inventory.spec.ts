@@ -68,12 +68,14 @@ test("Settings and Review show listed, absent or unknown per exact ToAPIs model,
 		};
 		const post = (path: string, data: unknown) =>
 			ownerRequest(page).post(origin + path, { data, headers: { origin } });
-		const settings = () => page.goto(`${origin}/settings/providers?provider=toapis`);
+		// ToAPIs › Models holds the inventory; General holds the key.
+		const settings = () => page.goto(`${origin}/settings/providers/toapis/models`);
 		const saveKey = async (key: string, button: "Connect" | "Replace key") => {
-			await settings();
+			await page.goto(`${origin}/settings/providers/toapis`);
 			await page.getByLabel("API key").fill(key);
 			await page.getByRole("button", { name: button, exact: true }).press("Enter");
 			await expect(page.getByRole("status")).toHaveText("Key accepted and saved.");
+			await settings();
 		};
 		const checkAgain = async (scope: "image" | "video") => {
 			const answered = page.waitForResponse(
@@ -110,13 +112,15 @@ test("Settings and Review show listed, absent or unknown per exact ToAPIs model,
 			await expect(page.getByText(listed("doubao-seedream-5-5"))).toBeVisible();
 			await page.getByText("Every ToAPIs image model (60)").click();
 			await expect(
-				page.getByRole("listitem").filter({ hasText: /^doubao-seedream-5-5\s*· listed$/ }),
+				page
+					.getByRole("listitem")
+					.filter({ hasText: /^doubao-seedream-5-5\s*· in Studio\s*listed$/ }),
 			).toBeVisible();
 			await expect(
 				page.getByText(
 					"A listing is not evidence of entitlement, filtering compatibility or price.",
 				),
-			).toHaveCount(2);
+			).toHaveCount(1);
 			expect(count("/toapis/models")).toBe(1);
 		});
 

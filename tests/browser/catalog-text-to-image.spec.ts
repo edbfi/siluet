@@ -52,10 +52,13 @@ async function journey(
 		});
 		await expect.poll(server.token).not.toBe("");
 		await claimOwner(page, server, crypto.randomUUID());
-		const connected = await ownerRequest(page).post(`${origin}/settings/providers?/connect`, {
-			headers: { origin, accept: "text/html" },
-			form: { provider, key: providerFixtureKeys[provider] },
-		});
+		const connected = await ownerRequest(page).post(
+			`${origin}/settings/providers/${provider}?/connect`,
+			{
+				headers: { origin, accept: "text/html" },
+				form: { provider, key: providerFixtureKeys[provider] },
+			},
+		);
 		expect(connected.ok()).toBe(true);
 
 		await page.goto(`${origin}/image`);
