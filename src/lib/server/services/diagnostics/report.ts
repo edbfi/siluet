@@ -35,8 +35,17 @@ export async function selectReport(
 		if (selector !== "latest") return "unavailable";
 		return (await ops.page({ job, limit: 1 })).length ? "no-problem" : "no-events";
 	}
-	const { first, terminal, earlier, count } = await ops.reportTimeline(anchor, reportRows - 1);
-	return buildReport(anchor, first, relatedEvents(anchor, first, terminal, earlier, count), clock);
+	const { first, terminal, earlier, count, lastRequest } = await ops.reportTimeline(
+		anchor,
+		reportRows - 1,
+	);
+	return buildReport(
+		anchor,
+		first,
+		relatedEvents(anchor, first, terminal, earlier, count),
+		clock,
+		lastRequest,
+	);
 }
 
 export function relatedEvents(
@@ -86,11 +95,15 @@ export function buildReport(
 	first: DiagnosticEvent,
 	timeline: ReturnType<typeof relatedEvents>,
 	clock: Clock,
+	lastRequest: DiagnosticEvent = anchor,
 ): SupportReport {
 	const generated = new Date(clock.now()).toISOString().replace(/\.\d{3}Z$/u, "Z");
-	const { detail, attempt, http } = anchor;
-	const request = anchor.ids.providerRequest;
-	const lastAttempt = http ? new Date(Date.parse(anchor.at) - http.ms).toISOString() : absent;
+	const { detail } = anchor;
+	const { attempt, http } = lastRequest;
+	const response = detail.providerTextWithheld ? anchor : lastRequest;
+	const request = response.ids.providerRequest;
+	const timeoutMs = lastRequest.detail.timeoutMs;
+	const lastAttempt = http ? new Date(Date.parse(lastRequest.at) - http.ms).toISOString() : absent;
 	const provider = anchor.provider;
 	const file = [
 		detail.mime,
@@ -122,16 +135,16 @@ export function buildReport(
 			`  Method: ${http?.method ?? absent} · Endpoint: ${http?.endpoint ?? absent}`,
 			`  Model: ${anchor.model ?? absent} · Operation: ${anchor.operation ?? absent}`,
 			`  Started: ${first.at} · Last attempt: ${lastAttempt}`,
-			`  Attempts: ${attempt ? `${attempt.n} of ${attempt.of}` : absent} · Timeout per attempt: ${typeof detail.timeoutMs === "number" ? `${detail.timeoutMs / 1000} s` : absent}`,
+			`  Attempts: ${attempt ? `${attempt.n} of ${attempt.of}` : absent} · Timeout per attempt: ${typeof timeoutMs === "number" ? `${timeoutMs / 1000} s` : absent}`,
 			`  Last HTTP status: ${http?.status ?? absent} · Last attempt took ${http ? `${(http.ms / 1000).toFixed(1)} s` : absent}`,
 			`  Provider request ID${request ? ` (${request.from})` : ""}: ${request?.id ?? absent}`,
 			`  Provider task ID: ${anchor.ids.providerTask ?? absent}`,
-			`  Error code: ${anchor.providerCode ?? absent} · Provider reason: ${anchor.excerpt?.["error.reason"] ?? absent}`,
+			`  Error code: ${response.providerCode ?? absent} · Provider reason: ${response.excerpt?.["error.reason"] ?? absent}`,
 			`  Siluet reason: ${detail.reason ?? absent}`,
 			`  File: ${file || absent}`,
 			"",
 			"Provider response (excerpt, redacted)",
-			...excerptLines(anchor),
+			...excerptLines(response),
 			"",
 			`Related events (UTC, oldest first; ${omitted ? `${omitted} earlier ${omitted === 1 ? "event" : "events"} omitted` : "none omitted"})`,
 			...related,

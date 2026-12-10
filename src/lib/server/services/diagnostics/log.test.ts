@@ -291,3 +291,37 @@ test("correlates a provider report without a job by request and handles a pruned
 		text: expect.stringContaining("upload.failed"),
 	});
 });
+
+test("a shutdown between upload attempts reports the last request for that file", async () => {
+	const provider = "toapis";
+	const endpoint = "https://toapis.com/v1/uploads/images";
+	for (const position of [1, 2]) {
+		record({
+			type: "upload.attempt.failed",
+			provider,
+			ids: { job },
+			attempt: { n: 1, of: 6 },
+			detail: { position, reason: "throttled", timeoutMs: 60_000 },
+			http: { method: "POST", endpoint, status: 429, ms: 500 },
+			response: { headers: { "x-request-id": `file-${position}` }, body: "{}" },
+		});
+	}
+	for (const withheld of [false, true]) {
+		record({
+			type: "upload.failed",
+			provider,
+			ids: { job },
+			detail: { position: 1, reason: "shutdown", providerTextWithheld: withheld },
+		});
+		await diagnostics.flush();
+		const { report } = await log({ job, report: "latest" });
+		if (!report || typeof report === "string") throw new Error("Missing shutdown report");
+		expect(report.text).toContain("Siluet reason: shutdown");
+		expect(report.text).toContain(`Method: POST · Endpoint: ${endpoint}`);
+		expect(report.text).toContain("Last HTTP status: 429");
+		expect(report.text).toContain("Attempts: 1 of 6");
+		expect(report.text).not.toContain("file-2");
+		if (withheld) expect(report.text).not.toContain("file-1");
+		else expect(report.text).toContain("Provider request ID (x-request-id): file-1");
+	}
+});

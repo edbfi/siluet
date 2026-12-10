@@ -76,6 +76,21 @@ export async function reportTimeline(db: Queries, anchor: DiagnosticEvent, limit
 				)[0]
 			: undefined;
 	const older = where(matches, sql`id < ${anchor.id}`);
+	// A terminal stop during backoff has no HTTP response of its own.
+	const lastRequest =
+		anchor.type === "upload.failed" && !anchor.http && typeof position === "number"
+			? (
+					await readEvents(
+						db,
+						where(
+							older,
+							sql`provider = ${anchor.provider} AND type = 'upload.attempt.failed' AND json_type(body, '$.http') = 'object'`,
+						),
+						false,
+						1,
+					)
+				)[0]
+			: undefined;
 	const [total] = await db.all<{ count: number }>(
 		"read",
 		sql`SELECT count(*) AS count FROM event WHERE ${older}`,
@@ -83,6 +98,7 @@ export async function reportTimeline(db: Queries, anchor: DiagnosticEvent, limit
 	return {
 		first,
 		terminal,
+		lastRequest,
 		earlier: await readEvents(db, older, false, limit),
 		count: total.count,
 	};
