@@ -1085,11 +1085,11 @@ test("built Image Studio cleans an attached local copy automatically before its 
 				mimeType: "image/jpeg",
 				buffer: await rotatedJpeg(),
 			});
-			await fileStatus("Cleaning and verifying the file…");
-			await expect(localCopy).toContainText("Cleaning and verifying the file…");
+			await fileStatus("Sending to Siluet");
+			await expect(localCopy).toContainText("Sending to Siluet");
 			await expect(tryAgain).toHaveCount(0);
 			await expect(queue).toBeDisabled();
-			await expect(queue).toHaveAccessibleDescription(/Cleaning and verifying the file…/);
+			await expect(queue).toHaveAccessibleDescription(/Sending to Siluet/);
 			await release();
 			await fileStatus("Cleaned copy ready.");
 			await expect(firstFile).toBeFocused();
@@ -1292,7 +1292,7 @@ test("built Image Studio cleans an attached local copy automatically before its 
 			await expect(cleaned).toBeVisible();
 			const release = await holdPosts();
 			await page.clock.fastForward("00:20");
-			await fileStatus("The staged file expired. Cleaning and verifying the file…");
+			await fileStatus("The staged file expired. Sending to Siluet");
 			await expect(cleaned).toHaveCount(0);
 			await expect(tryAgain).toHaveCount(0);
 			await release();

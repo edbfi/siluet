@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { authenticatedFetch } from "./authenticated-fetch";
+import { authenticatedXhr } from "./authenticated-xhr";
 import { toBase64Url } from "./key-message";
 import type { BrowserKey } from "./key-store";
 import { createSessionClient } from "./session-client";
@@ -49,8 +50,55 @@ const session = (sessionId: string, bearer = `bearer-${sessionId}`) => ({
 });
 const access = { message: "Retry.", retry: true, recoveryRequired: false };
 
-type Resume = Answer | ((body: { previous?: string }) => Answer);
-function harness({ stored = key as BrowserKey | null } = {}) {
+type Resume = Answer | ((body: { previous?: string }) => Answer | Promise<Answer>);
+const transports = ["fetch", "XHR"] as const;
+type Transport = (typeof transports)[number];
+
+function fakeXhr(native: typeof fetch) {
+	const controller = new AbortController();
+	const headers = new Headers();
+	let method: string;
+	let url: string;
+	let response: Response;
+	const xhr = {
+		upload: {} as XMLHttpRequestUpload,
+		onload: () => {},
+		onabort: null as (() => void) | null,
+		onerror: () => {},
+		status: 0,
+		statusText: "",
+		response: null as ArrayBuffer | null,
+		open(verb: string, address: string) {
+			method = verb;
+			url = address;
+		},
+		setRequestHeader(name: string, value: string) {
+			headers.set(name, value);
+		},
+		getAllResponseHeaders() {
+			return [...response.headers].map(([name, value]) => `${name}: ${value}\r\n`).join("");
+		},
+		abort() {
+			controller.abort();
+			xhr.onabort?.();
+		},
+		send(body: File | null) {
+			void native(url, { method, headers, body, signal: controller.signal }).then(
+				async (answer) => {
+					response = answer;
+					xhr.status = answer.status;
+					xhr.statusText = answer.statusText;
+					xhr.response = await answer.arrayBuffer();
+					if (!controller.signal.aborted) xhr.onload();
+				},
+				() => xhr.onerror(),
+			);
+		},
+	};
+	return xhr as unknown as XMLHttpRequest;
+}
+
+function harness({ stored = key as BrowserKey | null, transport = "fetch" as Transport } = {}) {
 	const resumes: Resume[] = [];
 	const inits: (RequestInit | undefined)[] = [];
 	const routes: ((request: Request) => Answer | Response | Promise<Answer | Response>)[] = [];
@@ -67,7 +115,7 @@ function harness({ stored = key as BrowserKey | null } = {}) {
 		if (path === "/owner/challenge") return json({ status: 200, body: { nonce: "n" } });
 		if (path === "/owner/resume") {
 			const next = resumes.shift() ?? { status: 500 };
-			return json(typeof next === "function" ? next(await request.json()) : next);
+			return json(typeof next === "function" ? await next(await request.json()) : next);
 		}
 		sent.push(request);
 		inits.push(init);
@@ -90,8 +138,14 @@ function harness({ stored = key as BrowserKey | null } = {}) {
 			commit: async () => true,
 		},
 	);
+	const fetchWithSession = authenticatedFetch(client, native);
+	const xhr = authenticatedXhr(client, () => fakeXhr(native));
 	return {
-		fetch: authenticatedFetch(client, native),
+		fetch:
+			transport === "fetch"
+				? fetchWithSession
+				: (((input, init) =>
+						xhr(String(input), (init ?? {}) as Parameters<typeof xhr>[1])) as typeof fetch),
 		client,
 		resumes,
 		routes,
@@ -133,55 +187,61 @@ describe("a keyed tab", () => {
 		expect(h.sent[1].headers.get("authorization")).toBe("Bearer bearer-s1");
 	});
 
-	test("a hook refusal is resent once with a renewed bearer; a second refusal fails", async () => {
-		const h = harness();
-		h.resumes.push(session("s1"), session("s1", "bearer-2"));
-		h.routes.push(
-			() => refused(),
-			() => ({ status: 200, body: {} }),
-		);
-		expect((await h.fetch("/image/queue", { method: "POST" })).status).toBe(200);
-		expect(h.sent.map((r) => r.headers.get("authorization"))).toEqual([
-			"Bearer bearer-s1",
-			"Bearer bearer-2",
-		]);
-		h.resumes.push(session("s1", "bearer-3"));
-		h.routes.push(
-			() => refused(),
-			() => refused(),
-		);
-		await expect(h.fetch("/image/queue", { method: "POST" })).rejects.toBeInstanceOf(TypeError);
-		expect(h.client.bound()?.sessionId).toBe("s1");
-	});
+	test.each(transports)(
+		"%s: a hook refusal is resent once with a renewed bearer; a second refusal fails",
+		async (transport) => {
+			const h = harness({ transport });
+			h.resumes.push(session("s1"), session("s1", "bearer-2"));
+			h.routes.push(
+				() => refused(),
+				() => ({ status: 200, body: {} }),
+			);
+			expect((await h.fetch("/image/queue", { method: "POST" })).status).toBe(200);
+			expect(h.sent.map((r) => r.headers.get("authorization"))).toEqual([
+				"Bearer bearer-s1",
+				"Bearer bearer-2",
+			]);
+			h.resumes.push(session("s1", "bearer-3"));
+			h.routes.push(
+				() => refused(),
+				() => refused(),
+			);
+			await expect(h.fetch("/image/queue", { method: "POST" })).rejects.toBeInstanceOf(TypeError);
+			expect(h.client.bound()?.sessionId).toBe("s1");
+		},
+	);
 
-	test("a route's own 401 is final", async () => {
-		const h = harness();
+	test.each(transports)("%s: a route's own 401 is final", async (transport) => {
+		const h = harness({ transport });
 		h.resumes.push(session("s1"));
 		h.routes.push(() => ({ status: 401, body: { error: "unauthorized" } }));
 		expect((await h.fetch("/video/queue", { method: "POST" })).status).toBe(401);
 		expect(h.sent).toHaveLength(1);
 	});
 
-	test("another session ID reloads; a data request loads its target instead and waits", async () => {
-		const h = harness();
-		h.resumes.push(session("s1"));
-		await h.fetch("/jobs/__data.json");
-		h.resumes.push(session("s2"));
-		h.routes.push(() => refused());
-		await expect(h.fetch("/image/review", { method: "POST" })).rejects.toBeInstanceOf(TypeError);
-		expect(h.navigations).toEqual(["reload"]);
-		// The document is going: later requests wait for the unload instead of failing.
-		expect(await settled(h.fetch("/jobs/__data.json"))).toBe("pending");
-		const other = harness();
-		other.resumes.push(session("s1"));
-		await other.fetch("/jobs/__data.json");
-		other.resumes.push(session("s2"));
-		other.routes.push(() => refused());
-		expect(await settled(other.fetch("/gallery/__data.json?x-sveltekit-invalidated=01"))).toBe(
-			"pending",
-		);
-		expect(other.navigations).toEqual([`assign ${origin}/gallery`]);
-	});
+	test.each(transports)(
+		"%s: another session ID reloads; a data request loads its target instead and waits",
+		async (transport) => {
+			const h = harness({ transport });
+			h.resumes.push(session("s1"));
+			await h.fetch("/jobs/__data.json");
+			h.resumes.push(session("s2"));
+			h.routes.push(() => refused());
+			await expect(h.fetch("/image/review", { method: "POST" })).rejects.toBeInstanceOf(TypeError);
+			expect(h.navigations).toEqual(["reload"]);
+			// The document is going: later requests wait for the unload instead of failing.
+			expect(await settled(h.fetch("/jobs/__data.json"))).toBe("pending");
+			const other = harness({ transport });
+			other.resumes.push(session("s1"));
+			await other.fetch("/jobs/__data.json");
+			other.resumes.push(session("s2"));
+			other.routes.push(() => refused());
+			expect(await settled(other.fetch("/gallery/__data.json?x-sveltekit-invalidated=01"))).toBe(
+				"pending",
+			);
+			expect(other.navigations).toEqual([`assign ${origin}/gallery`]);
+		},
+	);
 
 	test("session gone: an action gets the redirect unsent, sign-in data goes bare, others navigate", async () => {
 		const h = harness();
@@ -204,6 +264,19 @@ describe("a keyed tab", () => {
 		plain.resumes.push({ status: 401, body: { message: "Gone", location: "/setup" } });
 		expect(await settled(plain.fetch("/settings/privacy/state"))).toBe("pending");
 		expect(plain.navigations).toEqual(["assign /setup"]);
+	});
+
+	test("a previously bound tab can load sign-in data bare when the session is gone", async () => {
+		const h = harness();
+		h.resumes.push(session("s1"), { status: 401, body: { message: "Gone", location: "/sign-in" } });
+		await h.fetch("/jobs/__data.json");
+		h.routes.push(() => refused());
+		expect((await h.fetch("/sign-in/__data.json")).status).toBe(401);
+		// Sign-in data only renews when the tab no longer has a live bearer.
+		h.client.refused("bearer-s1");
+		expect((await h.fetch("/sign-in/__data.json")).status).toBe(200);
+		expect(h.sent.at(-1)?.headers.has("authorization")).toBe(false);
+		expect(h.client.mode).toBe("signed-out");
 	});
 
 	test("a second 403 or a failure fails the request and keeps the tab bound", async () => {
@@ -234,15 +307,18 @@ describe("a keyed tab", () => {
 		expect(await action.json()).toEqual({ type: "error", error: access });
 	});
 
-	test("a request pinned to an earlier session sends nothing", async () => {
-		const h = harness();
-		h.resumes.push(session("s1"));
-		await h.fetch("/jobs/__data.json");
-		await expect(
-			h.fetch("/image/files/draft", { method: "DELETE", siluetSession: "s0" } as RequestInit),
-		).rejects.toBeInstanceOf(TypeError);
-		expect(h.sent).toHaveLength(1);
-	});
+	test.each(transports)(
+		"%s: a request pinned to an earlier session sends nothing",
+		async (transport) => {
+			const h = harness({ transport });
+			h.resumes.push(session("s1"));
+			await h.fetch("/jobs/__data.json");
+			await expect(
+				h.fetch("/image/files/draft", { method: "DELETE", siluetSession: "s0" } as RequestInit),
+			).rejects.toBeInstanceOf(TypeError);
+			expect(h.sent).toHaveLength(1);
+		},
+	);
 
 	test("the caller's own abort passes through", async () => {
 		const h = harness();
@@ -254,25 +330,139 @@ describe("a keyed tab", () => {
 		await expect(h.fetch("/jobs/__data.json")).rejects.toMatchObject({ name: "AbortError" });
 	});
 
-	test("a Security response's bearer header is stripped before the form sees it", async () => {
-		const h = harness();
-		h.resumes.push(session("s1"));
-		await h.fetch("/jobs/__data.json");
-		h.routes.push(() => ({
-			status: 200,
-			body: { type: "success" },
-			headers: { "x-siluet-bearer": "successor" },
-		}));
-		h.client.beginSecurity();
-		const response = await h.fetch("/settings/security", {
-			method: "POST",
-			headers: { "x-sveltekit-action": "true" },
-		});
-		expect(response.headers.has("x-siluet-bearer")).toBe(false);
-		expect(h.client.settleSecurity({ sessionId: "s2", codes: ["c"] }, true, page.href)).toBe(true);
-		expect(h.client.bound()?.sessionId).toBe("s2");
-		expect(h.client.liveBearer()).toBe("successor");
-	});
+	test.each(transports)(
+		"%s: sends the whole file again with its renewed bearer",
+		async (transport) => {
+			const h = harness({ transport });
+			h.resumes.push(session("s1"), session("s1", "bearer-2"));
+			h.routes.push(() => refused());
+			const file = new File(["private bytes"], "local.jpg", { type: "image/jpeg" });
+			await h.fetch("/image/files/draft", {
+				method: "POST",
+				headers: { "content-type": "application/octet-stream" },
+				body: file,
+			});
+			expect(await Promise.all(h.sent.map((request) => request.text()))).toEqual([
+				"private bytes",
+				"private bytes",
+			]);
+			expect(h.sent.map((request) => request.headers.get("authorization"))).toEqual([
+				"Bearer bearer-s1",
+				"Bearer bearer-2",
+			]);
+		},
+	);
+
+	test.each(transports)(
+		"%s: an aborted caller sends neither a new request nor a resend",
+		async (transport) => {
+			const h = harness({ transport });
+			h.resumes.push(session("s1"));
+			await h.fetch("/jobs/__data.json");
+			const abort = new AbortController();
+			const renounced = new AbortController();
+			renounced.abort();
+			await expect(
+				h.fetch("/image/files/draft", { signal: renounced.signal }),
+			).rejects.toMatchObject({
+				name: "AbortError",
+			});
+			expect(h.sent).toHaveLength(1);
+			const renewing = Promise.withResolvers<void>();
+			const renewed = Promise.withResolvers<Answer>();
+			h.resumes.push(() => {
+				renewing.resolve();
+				return renewed.promise;
+			});
+			h.routes.push(() => refused());
+			const upload = h.fetch("/image/files/draft", { signal: abort.signal });
+			await renewing.promise;
+			abort.abort();
+			renewed.resolve(session("s1", "bearer-2"));
+			await expect(upload).rejects.toMatchObject({ name: "AbortError" });
+			expect(h.sent).toHaveLength(2);
+		},
+	);
+
+	test.each(transports)(
+		"%s: leaving or remounting during renewal suppresses the resend",
+		async (transport) => {
+			for (const change of ["leaving", "remount"] as const) {
+				const h = harness({ transport });
+				h.resumes.push(session("s1"));
+				await h.fetch("/jobs/__data.json");
+				h.routes.push(() => refused());
+				const renewing = Promise.withResolvers<void>();
+				const renewed = Promise.withResolvers<Answer>();
+				h.resumes.push(() => {
+					renewing.resolve();
+					return renewed.promise;
+				});
+				const abort = new AbortController();
+				const upload = h.fetch("/image/files/draft", { signal: abort.signal });
+				await renewing.promise;
+				if (change === "leaving") h.client.open("/sign-in");
+				else h.client.dropDrafts();
+				renewed.resolve(session("s1", "bearer-2"));
+				if (change === "leaving") {
+					expect(await settled(upload)).toBe("pending");
+					abort.abort();
+				}
+				await expect(upload).rejects.toMatchObject({ name: "AbortError" });
+				expect(h.sent).toHaveLength(2);
+			}
+		},
+	);
+
+	test.each(transports)(
+		"%s: abort and network failure keep their fetch error types",
+		async (transport) => {
+			const h = harness({ transport });
+			h.resumes.push(session("s1"));
+			await h.fetch("/jobs/__data.json");
+			h.routes.push(
+				(request) =>
+					new Promise((_resolve, reject) => {
+						request.signal.addEventListener("abort", () => reject(request.signal.reason), {
+							once: true,
+						});
+					}),
+			);
+			const abort = new AbortController();
+			const sent = h.fetch("/image/files/draft", { signal: abort.signal });
+			abort.abort();
+			await expect(sent).rejects.toMatchObject({ name: "AbortError" });
+			h.routes.push(() => {
+				throw new TypeError("Network error");
+			});
+			await expect(h.fetch("/image/files/draft")).rejects.toBeInstanceOf(TypeError);
+		},
+	);
+
+	test.each(transports)(
+		"%s: a Security response's bearer header is stripped before the form sees it",
+		async (transport) => {
+			const h = harness({ transport });
+			h.resumes.push(session("s1"));
+			await h.fetch("/jobs/__data.json");
+			h.routes.push(() => ({
+				status: 200,
+				body: { type: "success" },
+				headers: { "x-siluet-bearer": "successor" },
+			}));
+			h.client.beginSecurity();
+			const response = await h.fetch("/settings/security", {
+				method: "POST",
+				headers: { "x-sveltekit-action": "true" },
+			});
+			expect(response.headers.has("x-siluet-bearer")).toBe(false);
+			expect(h.client.settleSecurity({ sessionId: "s2", codes: ["c"] }, true, page.href)).toBe(
+				true,
+			);
+			expect(h.client.bound()?.sessionId).toBe("s2");
+			expect(h.client.liveBearer()).toBe("successor");
+		},
+	);
 });
 
 describe("concurrent requests and studio errors", () => {
@@ -352,23 +542,26 @@ describe("concurrent requests and studio errors", () => {
 		}
 	});
 
-	test("recovery drops the drafts once, however many answers arrive, until the host is back", async () => {
-		const h = harness();
-		h.resumes.push(session("s1"));
-		await h.fetch("/jobs/__data.json");
-		const recovery = { ...access, retry: false, recoveryRequired: true };
-		// A remounted page refetches on mount and meets recovery again.
-		for (let i = 0; i < 3; i++) {
+	test.each(transports)(
+		"%s: recovery drops the drafts once, however many answers arrive, until the host is back",
+		async (transport) => {
+			const h = harness({ transport });
+			h.resumes.push(session("s1"));
+			await h.fetch("/jobs/__data.json");
+			const recovery = { ...access, retry: false, recoveryRequired: true };
+			// A remounted page refetches on mount and meets recovery again.
+			for (let i = 0; i < 3; i++) {
+				h.routes.push(() => ({ status: 503, body: recovery }));
+				expect((await h.fetch("/gallery/media")).status).toBe(503);
+			}
+			expect(h.client.remountKey).toBe(1);
+			// The host is back; a later recovery is a new transition.
+			await h.fetch("/gallery/media");
 			h.routes.push(() => ({ status: 503, body: recovery }));
-			expect((await h.fetch("/gallery/media")).status).toBe(503);
-		}
-		expect(h.client.remountKey).toBe(1);
-		// The host is back; a later recovery is a new transition.
-		await h.fetch("/gallery/media");
-		h.routes.push(() => ({ status: 503, body: recovery }));
-		await h.fetch("/gallery/media");
-		expect(h.client.remountKey).toBe(2);
-	});
+			await h.fetch("/gallery/media");
+			expect(h.client.remountKey).toBe(2);
+		},
+	);
 
 	test("a recovery answer read while another request remounts still reaches its caller", async () => {
 		const h = harness();
@@ -403,38 +596,41 @@ describe("concurrent requests and studio errors", () => {
 		expect(h.client.remountKey).toBe(1);
 	});
 
-	test("a recovery answer that arrives after another request remounts still reaches its caller", async () => {
-		const h = harness();
-		h.resumes.push(session("s1"));
-		await h.fetch("/jobs/__data.json");
-		const recovery = { ...access, retry: false, recoveryRequired: true };
-		for (const answer of [
-			{ status: 503, body: recovery },
-			{ status: 503, body: access },
-			{ status: 200, body: { ok: true } },
-		]) {
-			const headers = Promise.withResolvers<void>();
-			h.routes.push(async () => {
-				await headers.promise;
-				return answer;
-			});
-			const sent = h.sent.length;
-			const load = h.fetch("/gallery/__data.json");
-			await until(() => h.sent.length > sent);
-			// A sibling request's answer remounts the studio before this one's headers arrive.
-			h.client.dropDrafts();
-			headers.resolve();
-			if (answer.body === recovery) {
-				const response = await load;
-				expect([response.status, await response.json()]).toEqual([503, recovery]);
-				// The remount already dropped the drafts; this answer drops nothing more.
-				expect(h.client.remountKey).toBe(1);
-			} else {
-				// Any other answer from before the remount, an access error included, applies nothing.
-				await expect(load).rejects.toMatchObject({ name: "AbortError" });
+	test.each(transports)(
+		"%s: a recovery answer that arrives after another request remounts still reaches its caller",
+		async (transport) => {
+			const h = harness({ transport });
+			h.resumes.push(session("s1"));
+			await h.fetch("/jobs/__data.json");
+			const recovery = { ...access, retry: false, recoveryRequired: true };
+			for (const answer of [
+				{ status: 503, body: recovery },
+				{ status: 503, body: access },
+				{ status: 200, body: { ok: true } },
+			]) {
+				const headers = Promise.withResolvers<void>();
+				h.routes.push(async () => {
+					await headers.promise;
+					return answer;
+				});
+				const sent = h.sent.length;
+				const load = h.fetch("/gallery/__data.json");
+				await until(() => h.sent.length > sent);
+				// A sibling request's answer remounts the studio before this one's headers arrive.
+				h.client.dropDrafts();
+				headers.resolve();
+				if (answer.body === recovery) {
+					const response = await load;
+					expect([response.status, await response.json()]).toEqual([503, recovery]);
+					// The remount already dropped the drafts; this answer drops nothing more.
+					expect(h.client.remountKey).toBe(1);
+				} else {
+					// Any other answer from before the remount, an access error included, applies nothing.
+					await expect(load).rejects.toMatchObject({ name: "AbortError" });
+				}
 			}
-		}
-	});
+		},
+	);
 
 	/** Browsers move a source Request's body into the Request built from it; Bun copies it. */
 	function withBrowserRequests(run: () => Promise<void>) {

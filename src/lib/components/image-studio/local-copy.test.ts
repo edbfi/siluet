@@ -1,18 +1,28 @@
 import "../runes.fixture.ts";
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, mock, spyOn, test } from "bun:test";
+import * as upload from "#lib/shared/owner/authenticated-xhr.ts";
 import { setSessionClient } from "#lib/shared/owner/session-client.ts";
 
-// Stand in for the SvelteKit module and the tab's session LocalCopy reads, so it runs against a
-// fetch double.
+// Stand in for the SvelteKit module. The tests supply staging responses at the transport
+// boundary and use a fetch double for discards.
 mock.module("$app/navigation", () => ({ invalidateAll: async () => {} }));
 
 type Copies = typeof import("./local-copy.svelte.ts");
 let LocalCopy: Copies["LocalCopy"];
+let staging: ReturnType<typeof spyOn<typeof upload, "authenticatedXhr">>;
 beforeAll(async () => {
+	staging = spyOn(upload, "authenticatedXhr").mockImplementation(
+		() =>
+			(input, { method }) =>
+				fetch(input, { method }),
+	);
 	setSessionClient({ bound: () => ({ sessionId: "s", loginId: "l" }) } as never);
 	({ LocalCopy } = await import("./local-copy.svelte.ts"));
 });
-afterAll(() => setSessionClient(null as never));
+afterAll(() => {
+	staging.mockRestore();
+	setSessionClient(null as never);
+});
 
 const realFetch = globalThis.fetch;
 // Every copy a test makes is disposed before the real fetch returns, so none outlives its test.

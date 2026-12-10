@@ -8,6 +8,7 @@ import {
 } from "#lib/shared/media-staging/descriptor.ts";
 import { localImageLimitRefusal } from "#lib/shared/media-staging/limits.ts";
 import type { SessionInit } from "#lib/shared/owner/authenticated-fetch.ts";
+import { authenticatedXhr } from "#lib/shared/owner/authenticated-xhr.ts";
 import { sessionClient } from "#lib/shared/owner/session-client.ts";
 import { invalidateAll } from "$app/navigation";
 import {
@@ -24,6 +25,11 @@ const unavailableMessage = "Image preparation unavailable.";
 // waits that long for the slot.
 const busyWaitMs = 35_000;
 const busyDelayMs = 500;
+const showBytesAfterMs = 500;
+
+type Preparation =
+	| { phase: "waiting" | "busy" | "cleaning" }
+	| { phase: "sending"; again: boolean; bytes: { loaded: number; total: number } | null };
 
 function pause(ms: number, signal: AbortSignal) {
 	return new Promise<void>((resolve) => {
@@ -121,6 +127,11 @@ export class LocalCopy {
 		return shaped && shaped.stage === this.stage ? shaped.shape : null;
 	}
 	pending = $state(false);
+	#preparation = $state.raw<Preparation>({ phase: "waiting" });
+
+	get progress() {
+		return this.pending ? this.#preparation : null;
+	}
 	/** A failure when `failed`, otherwise why a copy is being prepared again. */
 	message = $state<string | null>(null);
 	failed = $state(false);
@@ -130,9 +141,24 @@ export class LocalCopy {
 			? this.stage.transform !== "original"
 			: (this.#pool.watch.setting?.enabled ?? true);
 	}
-	get status() {
+	get progressLabel() {
+		const progress = this.progress;
+		switch (progress?.phase) {
+			case "sending":
+				return progress.again ? "Sending again" : "Sending to Siluet";
+			case "busy":
+				return "Waiting for Siluet";
+			case "cleaning":
+				return this.cleaned ? "Cleaning and verifying…" : "Checking the file…";
+			default:
+				return null;
+		}
+	}
+
+	/** The slot's current position among attached files, even when two slots share a copy. */
+	status(fileNumber: number, fileCount: number) {
 		if (this.pending) {
-			const action = this.cleaned ? "Cleaning and verifying the file…" : "Checking the file…";
+			const action = this.progressLabel ?? `Waiting · file ${fileNumber} of ${fileCount}`;
 			return this.message ? `${this.message} ${action}` : action;
 		}
 		if (this.failed) return this.message ?? unavailableMessage;
@@ -302,11 +328,52 @@ export class LocalCopy {
 		this.failed = true;
 	}
 
+	async #send(file: File, abort: AbortController) {
+		let reveal: ReturnType<typeof setTimeout> | undefined;
+		let bytes = { loaded: 0, total: file.size };
+		try {
+			return await authenticatedXhr(sessionClient())(`/image/files/${this.#draftId}`, {
+				method: "POST",
+				body: file,
+				headers: { "Content-Type": "application/octet-stream" },
+				signal: abort.signal,
+				siluetSession: this.#session,
+				onStart: (again) => {
+					if (this.#preparing !== abort) return;
+					clearTimeout(reveal);
+					bytes = { loaded: 0, total: file.size };
+					this.#preparation = { phase: "sending", again, bytes: null };
+					reveal = setTimeout(() => {
+						if (this.#preparing !== abort) return;
+						this.#preparation = { phase: "sending", again, bytes };
+					}, showBytesAfterMs);
+				},
+				onProgress: (loaded, total) => {
+					if (this.#preparing !== abort || this.#preparation.phase !== "sending") return;
+					bytes = { loaded, total };
+					if (this.#preparation.bytes) this.#preparation = { ...this.#preparation, bytes };
+				},
+				onEnd: () => {
+					clearTimeout(reveal);
+					if (this.#preparing === abort && this.#preparation.phase === "sending")
+						this.#preparation = { ...this.#preparation, bytes: null };
+				},
+				onSent: () => {
+					clearTimeout(reveal);
+					if (this.#preparing === abort) this.#preparation = { phase: "cleaning" };
+				},
+			});
+		} finally {
+			clearTimeout(reveal);
+		}
+	}
+
 	async #prepare(automatic: boolean, recovery = automatic) {
 		if (this.#disposed) return;
 		const file = this.file;
 		const abort = new AbortController();
 		this.#preparing = abort;
+		this.#preparation = { phase: "waiting" };
 		this.pending = true;
 		this.failed = false;
 		if (!automatic) this.message = null;
@@ -326,13 +393,7 @@ export class LocalCopy {
 				let changed = false;
 				const waitUntil = Date.now() + busyWaitMs;
 				for (;;) {
-					const response = await fetch(`/image/files/${this.#draftId}`, {
-						method: "POST",
-						body: file,
-						headers: { "Content-Type": "application/octet-stream" },
-						signal: abort.signal,
-						siluetSession: this.#session,
-					} as SessionInit);
+					const response = await this.#send(file, abort);
 					const result: unknown = await response.json().catch(() => null);
 					if (this.#preparing !== abort) return;
 					const { stage, shape, error, code } = record(result);
@@ -361,6 +422,7 @@ export class LocalCopy {
 					}
 					staged = null;
 					if (code === "busy" && Date.now() < waitUntil) {
+						this.#preparation = { phase: "busy" };
 						await pause(busyDelayMs, abort.signal);
 						if (this.#preparing !== abort) return;
 						continue;
@@ -471,6 +533,12 @@ export class LocalCopies {
 	/** The copy at a 1-based reference position. */
 	at(position: number) {
 		return this.files.find((slot) => slot.position === position)?.copy ?? null;
+	}
+
+	/** The slot's status with its ordinal among attached files (URL slots do not count). */
+	statusAt(position: number) {
+		const index = this.files.findIndex((slot) => slot.position === position);
+		return this.files[index]?.copy.status(index + 1, this.files.length) ?? "";
 	}
 
 	/** Positions that share an attached file or a staged digest. */

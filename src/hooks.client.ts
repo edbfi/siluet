@@ -14,13 +14,7 @@ export const init: ClientInit = () => {
 	const native = window.fetch;
 	const client = createSessionClient(installation, native);
 	setSessionClient(client);
-	const authenticated = authenticatedFetch(client, native);
-	const wrapped = (input: RequestInfo | URL, init?: RequestInit) => {
-		if (installation) return authenticated(input, init);
-		const url = new URL(input instanceof Request ? input.url : String(input), location.href);
-		return url.origin === location.origin
-			? Promise.reject(new TypeError("Siluet could not identify this installation."))
-			: native(input, init);
-	};
-	window.fetch = Object.assign(wrapped, { preconnect: native.preconnect });
+	window.fetch = Object.assign(authenticatedFetch(client, native), {
+		preconnect: native.preconnect,
+	});
 };

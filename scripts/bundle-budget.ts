@@ -244,12 +244,16 @@ import type { Plugin } from "vite";
  * the released models' offline quote in Review read the feeds the server had already decoded, as
  * the derived offline quote does, so the browser no longer ships the feed decoders: 693,556 bytes,
  * 31,436 under it. The budget stays.
+ * Leg A progress adds the XHR sender, the shared browser-key policy and Ark UI's linear
+ * progress component with its visible byte figure and reduced-motion state. The emitted
+ * JS/CSS total rose from 711,696 to 723,973 bytes on 2026-12-10, leaving 1,019 bytes.
+ * Both studios read the new progress code, so the budget rose to 710 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 708 * 1024;
+export const clientBudgetBytes = 710 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

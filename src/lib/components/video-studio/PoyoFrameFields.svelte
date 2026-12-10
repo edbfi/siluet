@@ -1,5 +1,6 @@
 <script lang="ts">
 import * as style from "#lib/components/image-studio/image-review-styles.ts";
+import LocalCopyProgress from "#lib/components/image-studio/LocalCopyProgress.svelte";
 import type { LocalCopies } from "#lib/components/image-studio/local-copy.svelte.ts";
 import {
 	referenceAction,
@@ -63,12 +64,12 @@ function remove(role: string) {
 	files = { ...files, [role]: null };
 	refusal = { ...refusal, [role]: "" };
 }
-const copyAt = (index: number) => copies.at(index + 1);
 </script>
 
 {#each roles as role, index (role)}
 	{@const file = local ? files[role] : null}
-	{@const copy = file ? copyAt(index) : null}
+	{@const staged = copies.at(index + 1)}
+	{@const copy = file && staged?.file === file ? staged : null}
 	<fieldset class={[requestFieldset, css({ display: "grid", gap: "0.5rem" })]}>
 		<legend class={requestLegend}>{labels[role]}</legend>
 		{#if !file}
@@ -132,8 +133,11 @@ const copyAt = (index: number) => copies.at(index + 1);
 				role="status"
 				id={`${id}-${role}-status`}
 			>
-				{refusal[role] || (file ? (copy?.status ?? "") : "")}
+				{refusal[role] || (copy ? copies.statusAt(index + 1) : "")}
 			</p>
+			{#if copy && !refusal[role]}
+				<LocalCopyProgress {copy} label={labels[role]} />
+			{/if}
 			{#if copy?.failed}
 				<button class={referenceAction} type="button" onclick={() => copy.retry()}>
 					Try again

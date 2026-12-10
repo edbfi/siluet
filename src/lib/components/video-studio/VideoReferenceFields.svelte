@@ -14,6 +14,7 @@ export const referenceHelpIds = (count: number) => [
 <script lang="ts">
 import { tick } from "svelte";
 import * as style from "#lib/components/image-studio/image-review-styles.ts";
+import LocalCopyProgress from "#lib/components/image-studio/LocalCopyProgress.svelte";
 import type { LocalCopies } from "#lib/components/image-studio/local-copy.svelte.ts";
 import {
 	referenceAction,
@@ -180,7 +181,8 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 		{@const label = labelFor(index)}
 		{@const error = errors[referenceErrorKey(index + 1)]}
 		{@const file = copies ? files[index] : null}
-		{@const copy = file ? copies?.at(index + 1) : null}
+		{@const staged = copies?.at(index + 1)}
+		{@const copy = file && staged?.file === file ? staged : null}
 		<div class={css({ display: "grid", gap: "0.25rem" })}>
 			{#if file}
 				<p class={requestLabel}>
@@ -208,7 +210,9 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 			{/if}
 			<p class={style.note} id={`${inputId(index)}-help`} role={file ? "status" : undefined}>
 				{file
-					? (copy?.status ?? "")
+					? copy
+						? (copies?.statusAt(index + 1) ?? "")
+						: ""
 					: kind === "video"
 						? urlHint(index)
 						: (values[index] && error) || urlHint(index)}
@@ -216,6 +220,9 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 					<br><span>{error}</span>
 				{/if}
 			</p>
+			{#if copy && !fileErrors[index]}
+				<LocalCopyProgress {copy} {label} />
+			{/if}
 			{#if copies}
 				{#if file}
 					<div class={actions}>

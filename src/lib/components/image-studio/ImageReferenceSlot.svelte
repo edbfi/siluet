@@ -10,6 +10,7 @@ import {
 import type { SeedreamProvider } from "#lib/shared/image-studio/seedream-options.ts";
 import { css } from "#styled-system/css";
 import { type ReferenceSlotDraft, referenceLabel } from "./draft-context.ts";
+import LocalCopyProgress from "./LocalCopyProgress.svelte";
 import type { LocalCopy } from "./local-copy.svelte.ts";
 import { referenceAction, requestControl, requestField, requestLabel } from "./request-styles.ts";
 
@@ -30,6 +31,7 @@ let {
 	slot: slotDraft,
 	reference,
 	localCopy,
+	fileStatus,
 	fileId,
 	helpId,
 	canMoveDown,
@@ -49,6 +51,7 @@ let {
 	reference: SeedreamReference | undefined;
 	/** The staged copy of this slot's attached JPEG or PNG, when Siluet prepares one. */
 	localCopy: LocalCopy | null;
+	fileStatus: string;
 	fileId: string;
 	helpId: string;
 	canMoveDown: boolean;
@@ -321,8 +324,11 @@ function clearUrlFields() {
 		role="status"
 		id={`${id}-status`}
 	>
-		{error || (pending ? "Checking file…" : (cleaning?.status ?? ""))}
+		{error || (pending ? "Checking file…" : cleaning ? fileStatus : "")}
 	</p>
+	{#if cleaning && !error && !pending}
+		<LocalCopyProgress copy={cleaning} {label} />
+	{/if}
 	{#if cleaning?.failed && !error && !pending}
 		<button
 			class={referenceAction}

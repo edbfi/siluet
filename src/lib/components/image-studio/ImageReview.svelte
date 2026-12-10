@@ -231,7 +231,7 @@ const unavailable = $derived.by(() => {
 			return null;
 		}
 		const waiting = localFiles.find(({ copy }) => !copy.stage);
-		const status = waiting?.copy.status;
+		const status = waiting && localCopies?.statusAt(waiting.position);
 		if (fileCount === 1) return status || "Preparing the attached file…";
 		return status
 			? `${capitalised(nameOf(waiting.position))}: ${status}`
@@ -1110,6 +1110,7 @@ $effect(() => {
 				<LocalCopyDetails
 					{copy}
 					headingId={`${headingId}-file-${key}`}
+					status={localCopies?.statusAt(position) ?? ""}
 					label={fileCount === 1 ? null : nameOf(position)}
 				/>
 			{/each}
