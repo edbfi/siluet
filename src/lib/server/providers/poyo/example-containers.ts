@@ -82,7 +82,7 @@ export const containerCheckDigest = (record: CheckRecord) =>
 // supported", against its own capabilities. Each ID is read by three sections, its modalities, its
 // capabilities and that MIME line, each only from its own model ID to the next, so quotas and
 // consumption options outside them never drift and a row missing under one ID is never read from
-// another's. Read on 2026-12-10 and again at the same digests that day.
+// another's. All nine section digests matched at the new URL on 2026-12-10.
 const veoIds = ["veo-3.1-generate-001", "veo-3.1-fast-generate-001", "veo-3.1-lite-generate-001"];
 const veoSections: Record<string, { modalities: string; capabilities: string }> = {
 	"veo-3.1-generate-001": {
@@ -105,7 +105,7 @@ const veoOperations = [
 	"reference-to-video",
 ];
 const vertexVeo31: MakerSource = {
-	url: "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/veo/3-1-generate",
+	url: "https://docs.cloud.google.com/gemini/platform/models/veo/3-1-generate",
 	read: "2026-12-10",
 	quote: "Supported MIME types: video/mp4",
 	// Each Poyo.ai ID by the Google ID its name matches.

@@ -1445,8 +1445,7 @@ describe("evidence source pages", () => {
 	});
 
 	test("each lifted WebM example's docs page states no container, and Google's Veo 3.1 and Gemini Omni sections state MP4", () => {
-		const google =
-			"https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/veo/3-1-generate";
+		const google = "https://docs.cloud.google.com/gemini/platform/models/veo/3-1-generate";
 		const gemini =
 			"https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/generate-videos-from-text";
 		expect(
@@ -1538,7 +1537,7 @@ describe("evidence source pages", () => {
 			)?.sha256,
 		).toBe("e73e8c3d5e7d073b2be127dd706bd45dae8abd209d45bbf077e4422a897e4fc5");
 		expect(mirrorPath(google)).toBe(
-			"pages/docs.cloud.google.com/gemini-enterprise-agent-platform/models/veo/3-1-generate",
+			"pages/docs.cloud.google.com/gemini/platform/models/veo/3-1-generate",
 		);
 		// Google's page is read under each model ID by its MIME line, so a changed MIME type is drift
 		// and a changed quota outside the watched sections is not.
