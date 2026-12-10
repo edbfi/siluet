@@ -162,8 +162,9 @@ const poyoOmniFlash: QuotedSource = {
 // its intro sentence to the Veo list's heading, the page's inline style rule not being text), over
 // the whole delivery passage from the URI-delivery paragraph to "For more information about using
 // Gemini Omni", so a statement on either delivery is drift, and over the output resolutions, read on
-// 2026-12-10 and again at the same digests that day. The quote keeps the page's own `&quot;` entities, since drift reads text with
-// markup removed, not decoded. The page is about text to video alone.
+// 2026-12-10 and again at the same digests that day. The quote keeps the page's own `&quot;`
+// entities, since drift reads text with markup removed, not decoded. The page is about text to
+// video alone.
 const vertexGeminiOmni: MakerSource = {
 	url: "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/generate-videos-from-text",
 	read: "2026-12-10",
