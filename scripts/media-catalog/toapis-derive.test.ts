@@ -151,8 +151,19 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 			key: { provider: "toapis", route: "POST /v1/images/generations" },
 		});
 		expect(Object.keys(file.tables ?? {}).sort()).toEqual(
-			["combinations", "d4", "fields", "page", "prompt", "references", "saveBound"].sort(),
+			[
+				"combinations",
+				"count",
+				"d4",
+				"fields",
+				"key.operation",
+				"page",
+				"prompt",
+				"references",
+				"saveBound",
+			].sort(),
 		);
+		expect(file.columns).toContain("key.model");
 		const expanded = expandRows(file);
 		expect(expanded).toStrictEqual(rows);
 		expect(JSON.stringify(expanded)).toBe(canonicalJson(rows));

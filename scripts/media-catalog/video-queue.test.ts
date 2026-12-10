@@ -365,14 +365,17 @@ describe("the video queue projection", () => {
 			publishedAt: server.publishedAt,
 		});
 		// The composer rows share their repeated values (projection-tables.ts): the provider and
-		// route once, and each repeated property once in its table.
+		// route once, each repeated property or key field once in its table, and each row as an
+		// array of its columns.
 		expect(Object.keys(client.tables ?? {}).sort()).toEqual([
 			"cells",
 			"fields",
 			"frames",
+			"key.operation",
 			"prompt",
 			"references",
 		]);
+		expect(client.columns).toContain("key.model");
 		// Encoded, no row repeats Poyo.ai's provider or route: without `shared`, a key has neither.
 		expect(client.shared).toEqual({
 			combinations: [],

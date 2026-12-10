@@ -234,6 +234,10 @@ import type { Plugin } from "vite";
  * leaving the browser the deposit count and the rate map (`pricing/toapis-grounding-rate.ts`):
  * 722,066 bytes, 1,902 under it. Review reads every byte that remains, so the budget rose to
  * 708 KiB.
+ * With ToAPIs' larger image counts (#178) the client measured 721,806 bytes on 2026-12-10, 3,186
+ * under it. The five browser projections then wrote each row as an array of its columns
+ * (`projection-tables.ts`), each key's operation in a table: the client measured 697,312 bytes the
+ * same day, 27,680 under it. The budget stays, as headroom for the slices waiting to merge.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on

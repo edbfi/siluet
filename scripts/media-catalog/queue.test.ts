@@ -85,27 +85,31 @@ test("both queue projections reproduce byte for byte, canonical and small", () =
 	// on kling-4.0-image's two rows brought it to 49,431 bytes, and G15's five follow values to
 	// 49,516 bytes. Leaving out the unread `formats`, `gallery` and `expected` brought it to 47,255.
 	// Stating each repeated value once (projection-tables.ts) brought it to 25,729 bytes, and the
-	// cap fell to 28 KiB.
-	expect(Buffer.byteLength(readFileSync(queuePath))).toBeLessThan(28 * 1024);
+	// cap fell to 28 KiB. Writing each row as an array of its columns brought it to 20,197 bytes,
+	// and the cap fell to 22 KiB.
+	expect(Buffer.byteLength(readFileSync(queuePath))).toBeLessThan(22 * 1024);
 });
 
 test("the shipped rows leave out the schema digests, the order quote, the contract digest and the unread output fields", () => {
 	const file = JSON.parse(readFileSync(queuePath, "utf8")) as Tabulated;
 	// The rows share their repeated values (projection-tables.ts): Poyo.ai's provider and route
-	// and the one-image count once, and each repeated property once in its table.
+	// once, each repeated property or key field once in its table, and each row as an array of
+	// its columns.
 	expect(file.shared).toEqual({
-		count: 1,
 		key: { provider: "poyo", route: "POST /api/generate/submit" },
 	});
 	expect(Object.keys(file.tables ?? {}).sort()).toEqual([
 		"basis",
 		"combinations",
+		"count",
 		"d4",
 		"fields",
+		"key.operation",
 		"price",
 		"prompt",
 		"references",
 	]);
+	expect(file.columns).toContain("key.model");
 	for (const entry of expandRows<ImageQueueRow>({ ...file, shared: {} }))
 		expect(Object.keys(entry.key)).toEqual(["model", "operation"]);
 	const shipped = expandRows<Record<string, unknown>>(file);
