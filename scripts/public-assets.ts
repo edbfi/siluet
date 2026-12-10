@@ -2,8 +2,29 @@ import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Plugin } from "vite";
 
+/**
+ * Vite's dev-server fs.deny, which replaces Vite's defaults: its credential exclusions, then the
+ * owner's storage. The prompt store's files are `prompts/<revision>.db*` (SPEC-stored-prompts
+ * "Store"); a whole-folder `**\/prompts/**` would also refuse client modules in a source
+ * folder named `prompts`.
+ */
+export const ownerStorageDeny = [
+	".env",
+	".env.*",
+	"*.{crt,pem,key,p12,pfx,cer,der}",
+	".npmrc",
+	".yarnrc.yml",
+	"**/.git/**",
+	"studio.db",
+	"studio.db-*",
+	"diagnostics.db*",
+	"owner-recovery.sqlite*",
+	"installation.id",
+	"**/prompts/+([0-9]).db*",
+];
+
 // Database names match by prefix, so journals and copies such as .bak are refused too;
-// key files match by suffix.
+// key files match by suffix, and the prompt store's folder by its name.
 // Plain string checks also cover names holding a line break, where a regex `.` stops.
 function ownerStorage(name: string) {
 	const lower = name.toLowerCase();
@@ -13,7 +34,8 @@ function ownerStorage(name: string) {
 		lower.startsWith("diagnostics.db") ||
 		lower.startsWith("studio.db") ||
 		lower.startsWith("owner-recovery.sqlite") ||
-		lower.endsWith(".key")
+		lower.endsWith(".key") ||
+		lower === "prompts"
 	);
 }
 

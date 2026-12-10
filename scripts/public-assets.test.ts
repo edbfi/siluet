@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { providerKeyFilename } from "../src/lib/server/db/provider-key";
-import { checkPublicAssets, guardPublicAssets } from "./public-assets";
+import { checkPublicAssets, guardPublicAssets, ownerStorageDeny } from "./public-assets";
 
 test("public assets admit regular media and exclude linked directories and owner state", async () => {
 	const temp = await mkdtemp(join(tmpdir(), "siluet-assets-"));
@@ -33,6 +33,8 @@ test("public assets admit regular media and exclude linked directories and owner
 			"factor\n1.key",
 			providerKeyFilename,
 			"factor-1.key",
+			"prompts",
+			"Prompts",
 		]) {
 			await writeFile(join(assets, name), "fixture");
 			expect(() => checkPublicAssets(assets), name).toThrow("Public assets");
@@ -71,6 +73,48 @@ test("the dev server rechecks public files added after startup", async () => {
 		expect((await fetch(new URL("installation.id", origin))).status).toBe(403);
 		await rm(join(assets, "installation.id"));
 		expect(await (await fetch(new URL("cover.txt", origin))).text()).toBe("fixture");
+	} finally {
+		await server.close();
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test("the dev server refuses the prompt store and still serves modules in folders named prompts", async () => {
+	const { createServer } = await import("vite");
+	const root = await mkdtemp(join(tmpdir(), "siluet-dev-prompts-"));
+	await mkdir(join(root, "data", "prompts"), { recursive: true });
+	await writeFile(join(root, "data", "prompts", "3.db"), "sentinel prompt bytes");
+	await writeFile(join(root, "data", "prompts", "3.db-wal"), "sentinel prompt bytes");
+	await mkdir(join(root, "src", "prompts"), { recursive: true });
+	await writeFile(join(root, "src", "prompts", "notices.ts"), "export const notice = 1;\n");
+	const server = await createServer({
+		root,
+		configFile: false,
+		appType: "custom",
+		optimizeDeps: { noDiscovery: true },
+		server: {
+			host: "127.0.0.1",
+			port: 0,
+			watch: null,
+			hmr: false,
+			fs: { deny: ownerStorageDeny },
+		},
+	});
+	try {
+		await server.listen();
+		const origin = server.resolvedUrls?.local[0];
+		if (!origin) throw new Error("Missing dev server address.");
+		for (const path of [
+			"data/prompts/3.db",
+			"data/prompts/3.db-wal",
+			`@fs${root}/data/prompts/3.db`,
+		]) {
+			const response = await fetch(new URL(path, origin));
+			expect({ path, status: response.status }).toEqual({ path, status: 403 });
+			expect(await response.text()).not.toContain("sentinel");
+		}
+		const module = await fetch(new URL("src/prompts/notices.ts", origin));
+		expect(module.status).toBe(200);
 	} finally {
 		await server.close();
 		await rm(root, { recursive: true, force: true });
