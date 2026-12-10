@@ -1,0 +1,233 @@
+import type { Stats } from "node:fs";
+import { chmod, lstat, mkdir, readdir, unlink } from "node:fs/promises";
+import { join } from "node:path";
+import { connect } from "@tursodatabase/database";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/tursodatabase/database";
+import { syncDirectory } from "./directory-sync";
+
+// The prompt store's files (SPEC-stored-prompts "Store"). Turso keeps deleted rows' bytes in the
+// file, so prompts live in `prompts/<revision>.db` beside studio.db, and deleting them removes
+// every file in `prompts/`. Nothing here queues or reads the setting; the prompt service does.
+
+export const promptFolder = (dataDirectory: string) => join(dataDirectory, "prompts");
+/** The store's files for one revision: the database and its two sidecars. */
+export const revisionFiles = (revision: number) =>
+	[`${revision}.db`, `${revision}.db-wal`, `${revision}.db-shm`] as const;
+
+const ddl = {
+	prompt_schema:
+		"CREATE TABLE prompt_schema (singleton INTEGER PRIMARY KEY CHECK (singleton=1), version INTEGER NOT NULL CHECK (version=1))",
+	job_prompt: `CREATE TABLE job_prompt (
+	claim_id TEXT PRIMARY KEY NOT NULL,
+	saved_at INTEGER NOT NULL,
+	studio TEXT NOT NULL CHECK (studio IN ('image','video')),
+	prompt TEXT CHECK (prompt IS NULL OR length(CAST(prompt AS BLOB)) BETWEEN 1 AND 200000),
+	draft TEXT NOT NULL CHECK (json_valid(draft) AND json_type(draft)='object')
+)`,
+};
+
+/** One saved prompt: the claim's Review ID, its studio, the wire prompt and the composer draft. */
+export type PromptRow = {
+	claimId: string;
+	savedAt: number;
+	studio: "image" | "video";
+	prompt: string | null;
+	draft: string;
+};
+
+/** An open store file. Tests wrap it to inject driver faults. */
+export type PromptConnection = {
+	insert(row: PromptRow): Promise<void>;
+	count(): Promise<number>;
+	close(): Promise<void>;
+};
+export type PromptFileOptions = {
+	wrap?: (connection: PromptConnection) => PromptConnection;
+	/** Unlinks one file; tests make it fail. */
+	unlink?: (path: string) => Promise<void>;
+	/** Flushes the folder's entries; tests interrupt it. */
+	sync?: (folder: string) => Promise<void>;
+};
+
+/** Confirmed damage: the store is `unavailable` until a deletion removes its files. */
+export class PromptDamage extends Error {}
+
+const notDatabase = /(?:^|: )File is not a database$/u;
+const corrupt = /(?:^|: )Corrupt database(?::|$)/u;
+/** Drizzle wraps the driver error as its `cause`; test each message in the chain. */
+export function isDamage(error: unknown) {
+	if (error instanceof PromptDamage) return true;
+	for (let at = error, depth = 0; at instanceof Error && depth < 4; at = at.cause, depth++)
+		if (notDatabase.test(at.message) || corrupt.test(at.message)) return true;
+	return false;
+}
+
+const missing = (error: unknown) =>
+	error instanceof Error && "code" in error && error.code === "ENOENT";
+const inspect = (path: string) =>
+	lstat(path).catch((error: unknown) => {
+		if (missing(error)) return null;
+		throw error;
+	});
+const owned = (info: Stats) => info.uid === process.getuid?.();
+
+/** A refusal that is not damage: a link or another user's entry where the store expects its own. */
+class Unsafe extends Error {}
+
+/** The folder, created 0700 when `create` and absent; null when absent and not created. */
+async function prepareFolder(folder: string, create: boolean) {
+	let info = await inspect(folder);
+	if (!info) {
+		if (!create) return false;
+		await mkdir(folder, { mode: 0o700 }).catch((error: unknown) => {
+			if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+		});
+		info = await lstat(folder);
+	}
+	if (!info.isDirectory() || !owned(info)) throw new Unsafe("Prompt folder refused.");
+	if (info.mode & 0o077) await chmod(folder, 0o700);
+	return true;
+}
+
+/** Each of this revision's files is absent or a regular file this user owns, mode 0600. */
+async function checkFiles(folder: string, revision: number) {
+	let present = false;
+	for (const name of revisionFiles(revision)) {
+		const info = await inspect(join(folder, name));
+		if (!info) continue;
+		if (!info.isFile() || !owned(info)) throw new Unsafe("Prompt file refused.");
+		if (info.mode & 0o077) await chmod(join(folder, name), 0o600);
+		if (name.endsWith(".db") && info.size > 0) present = true;
+	}
+	return present;
+}
+
+type Drizzle = ReturnType<typeof drizzle>;
+
+function promptConnection(db: Drizzle, close: () => Promise<void>): PromptConnection {
+	return {
+		async insert(row) {
+			await db.run(sql`INSERT INTO job_prompt (claim_id, saved_at, studio, prompt, draft)
+				VALUES (${row.claimId}, ${row.savedAt}, ${row.studio}, ${row.prompt}, ${row.draft})`);
+		},
+		async count() {
+			const row = await db.get<{ n: number }>(sql`SELECT count(*) AS n FROM job_prompt`);
+			return row?.n ?? 0;
+		},
+		close,
+	};
+}
+
+async function createSchema(db: Drizzle) {
+	await db.transaction(async (tx) => {
+		await tx.run(sql.raw(ddl.prompt_schema));
+		await tx.run(sql.raw(ddl.job_prompt));
+		await tx.run(sql`INSERT INTO prompt_schema VALUES (1,1)`);
+	});
+}
+
+const objectsOf = (db: Drizzle) =>
+	db.all<{ type: string; name: string; sql: string }>(
+		sql`SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' ORDER BY type,name`,
+	);
+let canonical: Promise<string> | undefined;
+/** The DDL as this driver stores it, from a scratch in-memory database. */
+function expectedObjects() {
+	canonical ??= (async () => {
+		const client = await connect(":memory:");
+		try {
+			const db = drizzle({ client });
+			await createSchema(db);
+			return JSON.stringify(await objectsOf(db));
+		} finally {
+			await client.close();
+		}
+	})();
+	return canonical;
+}
+
+/** Exactly the two tables, their one schema row, and a clean quick check. */
+async function verify(db: Drizzle) {
+	if (JSON.stringify(await objectsOf(db)) !== (await expectedObjects()))
+		throw new PromptDamage("schema");
+	const rows = await db.all<{ singleton: number; version: number }>(
+		sql`SELECT singleton, version FROM prompt_schema`,
+	);
+	if (rows.length !== 1 || rows[0].singleton !== 1 || rows[0].version !== 1)
+		throw new PromptDamage("version");
+	const checks = await db.all<{ quick_check: string }>(sql`PRAGMA quick_check`);
+	if (checks.length !== 1 || checks[0].quick_check !== "ok") throw new PromptDamage("quick-check");
+}
+
+/**
+ * Open the store file of `revision`, and no other. Without `create`, an absent folder or file
+ * opens nothing and answers null. Damage throws `PromptDamage` or the driver's own error, which
+ * `isDamage` recognizes; every other error is a failure of this attempt only.
+ */
+export async function openPromptFile(
+	folder: string,
+	revision: number,
+	{ create, wrap = (connection) => connection }: { create: boolean } & PromptFileOptions,
+): Promise<PromptConnection | null> {
+	if (!(await prepareFolder(folder, create))) return null;
+	const present = await checkFiles(folder, revision);
+	if (!present && !create) return null;
+	// The embedded Turso driver waits for a competing writer for at most 500 ms.
+	const client = await connect(join(folder, `${revision}.db`), { timeout: 500 });
+	const db = drizzle({ client });
+	const connection = wrap(promptConnection(db, () => client.close()));
+	try {
+		if (!present) await createSchema(db);
+		await checkFiles(folder, revision);
+		await verify(db);
+		return connection;
+	} catch (error) {
+		await connection.close().catch(() => {});
+		throw error;
+	}
+}
+
+/**
+ * Unlink every file in `prompts/` but `keep`'s, then flush the folder. A link, another user's
+ * entry or a directory is never unlinked or followed, and leaves the removal unfinished. An
+ * absent folder is already empty. Answers whether the folder now holds only `keep`'s files and
+ * any flush returned.
+ */
+export async function removePromptFiles(
+	folder: string,
+	keep: number | null,
+	{ unlink: remove = unlink, sync = syncDirectory }: PromptFileOptions = {},
+) {
+	let info: Stats | null;
+	try {
+		info = await inspect(folder);
+	} catch {
+		return false;
+	}
+	if (!info) return true;
+	if (!info.isDirectory() || !owned(info)) return false;
+	const kept: readonly string[] = keep === null ? [] : revisionFiles(keep);
+	let complete = true;
+	try {
+		for (const name of await readdir(folder)) {
+			if (kept.includes(name)) continue;
+			const path = join(folder, name);
+			try {
+				const entry = await inspect(path);
+				if (!entry) continue;
+				if (!entry.isFile() || !owned(entry)) {
+					complete = false;
+					continue;
+				}
+				await remove(path);
+			} catch (error) {
+				if (!missing(error)) complete = false;
+			}
+		}
+		await sync(folder);
+	} catch {
+		return false;
+	}
+	return complete;
+}

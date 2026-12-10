@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { constants, type Stats } from "node:fs";
 import { lstat, open, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { syncDirectory } from "./directory-sync";
 
 export const providerKeyFilename = "provider-credentials.key";
 const keySize = 32;
@@ -85,23 +86,6 @@ async function writeTemporaryKey(path: string, key: Buffer) {
 		await file.sync();
 	} finally {
 		await file.close();
-	}
-}
-
-async function syncDirectory(directory: string) {
-	const handle = await open(directory, "r");
-	try {
-		await handle.sync();
-	} catch (error) {
-		// Some filesystems do not implement directory fsync.
-		if (
-			!(error instanceof Error) ||
-			!("code" in error) ||
-			!(error.code === "EINVAL" || error.code === "ENOTSUP" || error.code === "EOPNOTSUPP")
-		)
-			throw error;
-	} finally {
-		await handle.close();
 	}
 }
 
