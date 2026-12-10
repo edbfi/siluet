@@ -10,6 +10,7 @@ import { openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
 import { pinFilePost } from "../../providers/file-post";
 import type { ReviewedImageRequest } from "../../providers/image-job";
+import type { RecordInput } from "../diagnostics/redaction";
 import { summarizeJob } from "../jobs/summary";
 import { fileDispatcher } from "./dispatch";
 import type { FileRequest } from "./request";
@@ -654,12 +655,14 @@ for (const provider of ["poyo", "toapis"] as const) {
 			const live = await claimedOrdered(db, provider);
 			let uploads = 0,
 				edits = 0;
+			const events: RecordInput[] = [];
 			const dispatch = fileDispatcher(db, "runtime", () => {}, {
 				now: () => 10,
 				pin: async () => async () => {
 					throw new Error("unexpected transport");
 				},
 				balance: async () => "10",
+				record: (event) => events.push(event),
 				async upload() {
 					uploads++;
 					return { kind: "ready", url: middle };
@@ -678,10 +681,15 @@ for (const provider of ["poyo", "toapis"] as const) {
 				file_stop_slot: 1,
 				file_other_slot: 2,
 			});
+			// Row 11: confirmed storage with a colliding URL settles unusable.
 			expect(await slotOutcomes(db)).toEqual([
-				{ position: 1, outcome: "stored" },
+				{ position: 1, outcome: "unusable" },
 				{ position: 3, outcome: "unsent" },
 			]);
+			expect(events.at(-1)).toMatchObject({
+				type: "upload.failed",
+				detail: { position: 1, outcome: "unusable", reason: "unusable" },
+			});
 		} finally {
 			await db.close();
 			await rm(dir, { recursive: true, force: true });

@@ -117,6 +117,31 @@ export function fileDispatcher(
 		const halt = async (end: StopFileJob) => {
 			stopped = { job: await phases.stop(id, end, now()) };
 		};
+		// Image edits upload each file from its own stage; a frame job once per distinct file.
+		const planned =
+			live.uploads ??
+			live.files.map(({ position }, handle) => ({ position, positions: [position], handle }));
+		let model: string | null = null;
+		/** SPEC-upload-activity §6: a receipt expired before the submission ends its file's record. */
+		const expiredLink = (slot: number) => {
+			const position = planned.find((upload) => upload.positions.includes(slot))?.position ?? slot;
+			const stage = live.files.find((file) => file.position === position)?.stage;
+			record({
+				type: "upload.failed",
+				provider,
+				model,
+				ids: { job: id, request: crypto.randomUUID() },
+				attempt: null,
+				http: null,
+				detail: {
+					position,
+					files: planned.length,
+					...(stage && { mime: stage.mime, bytes: stage.size }),
+					reason: "expired",
+				},
+				sensitive: { credential: key, urls: [...sent.keys()] },
+			});
+		};
 		const ready = await (async () => {
 			try {
 				if (referenceFiles) {
@@ -129,19 +154,18 @@ export function fileDispatcher(
 					if (closing()) return await halt({ stop: "interrupted" });
 				}
 				if (!(await jobs.beginDispatch(id, provider, now(), owner))) return false;
-				const model = (await jobs.get(id))?.model ?? null;
+				model = (await jobs.get(id))?.model ?? null;
 				if (provider === "poyo")
 					await jobs.recordBefore(id, await balance(key).catch(() => null), now());
-				// Image edits upload each file from its own stage; a frame job once per distinct file.
-				const planned =
-					live.uploads ??
-					live.files.map(({ position }, handle) => ({ position, positions: [position], handle }));
 				for (const { position, positions, handle } of planned) {
 					const stage = live.files.find((file) => file.position === position)?.stage;
 					if (!stage) return await halt({ stop: "stage-changed", slot: position });
 					if (closing()) return await halt({ stop: "interrupted", slot: position });
 					const overdue = expired();
-					if (overdue) return await halt({ stop: overdue.reason, slot: overdue.slot });
+					if (overdue) {
+						expiredLink(overdue.slot);
+						return await halt({ stop: overdue.reason, slot: overdue.slot });
+					}
 					const bytes = await held.next(handle).catch(() => null);
 					if (!bytes) return await halt({ stop: "stage-changed", slot: position });
 					const uploaded = await uploadWithRetries(
@@ -169,13 +193,11 @@ export function fileDispatcher(
 					);
 					if (uploaded.kind === "stop") return await halt(uploaded.end);
 					const { verdict } = uploaded;
+					// Row 11: confirmed storage with an unusable, expired or colliding URL.
 					const unusable = async (stop: FileStop, other?: number) => {
-						verdict.failed(
-							stop === "duplicate" ? "stored" : "unusable",
-							stop === "expired-link" ? "expired" : "unusable",
-						);
+						verdict.failed(stop === "expired-link" ? "expired" : "unusable");
 						return halt({
-							outcome: stop === "duplicate" ? "stored" : "unusable",
+							outcome: "unusable",
 							stop,
 							slot: position,
 							...(other !== undefined && { other }),
@@ -243,6 +265,7 @@ export function fileDispatcher(
 		);
 		if (handoff.stop) {
 			const { reason } = handoff.stop;
+			if (reason === "expired-link") expiredLink(handoff.stop.slot);
 			return stop({
 				stop: reason,
 				slot: reason === "expired-link" ? handoff.stop.slot : null,

@@ -590,6 +590,48 @@ describe("stops before a sleep", () => {
 	});
 });
 
+describe("a receipt that expires before the submission", () => {
+	const expiring = () => receipt("poyo", 1, { expires_at: new Date(start + 5000).toISOString() });
+
+	test("between files, the expired slot's upload.failed ends the record", async () => {
+		const run = await uploadRun("poyo", [expiring(), receipt("poyo", 2)], {
+			files: 2,
+			onPost: (n, clock) => {
+				if (n === 1) clock.now += 10_000;
+			},
+		});
+		expect(run.posts).toHaveLength(1);
+		expect(run.edits).toBe(0);
+		expect(run.job).toMatchObject({ file_stop: "expired-link", file_stop_slot: 1 });
+		expect(run.events.map((event) => event.type).at(-1)).toBe("upload.failed");
+		expect(run.events.at(-1)).toMatchObject({ detail: { position: 1, reason: "expired" } });
+	});
+
+	test("while the final file uploads, the expired slot's upload.failed ends the record", async () => {
+		const run = await uploadRun("poyo", [expiring(), receipt("poyo", 2)], {
+			files: 2,
+			onPost: (n, clock) => {
+				if (n === 2) clock.now += 10_000;
+			},
+		});
+		expect(run.posts).toHaveLength(2);
+		expect(run.edits).toBe(0);
+		expect(run.job).toMatchObject({ file_stop: "expired-link", file_stop_slot: 1 });
+		expect(run.slots.map((slot) => slot.outcome)).toEqual(["stored", "stored"]);
+		expect(run.events.map((event) => event.type)).toEqual([
+			"upload.started",
+			"upload.succeeded",
+			"upload.started",
+			"upload.succeeded",
+			"upload.failed",
+		]);
+		expect(run.events.at(-1)).toMatchObject({
+			attempt: null,
+			detail: { position: 1, files: 2, reason: "expired" },
+		});
+	});
+});
+
 describe("shutdown", () => {
 	test("every wait wakes at once", async () => {
 		const controller = new AbortController();

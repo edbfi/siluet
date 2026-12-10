@@ -156,12 +156,16 @@ test("a stop closes, keeps or reads the wallet by what was sent", async () => {
 				file_phase: "upload-rejected",
 				wallet_finish_by: 10_004,
 			});
-			// A duplicate receipt is stored, and the edit never starts.
+			// A colliding receipt is confirmed storage the edit cannot use (row 11).
 			await upload("stored", 1, 1);
 			await store.stored("stored", 1, 2);
 			await upload("stored", 2, 3);
 			expect(
-				await store.stop("stored", { outcome: "stored", stop: "duplicate", slot: 2, other: 1 }, 4),
+				await store.stop(
+					"stored",
+					{ outcome: "unusable", stop: "duplicate", slot: 2, other: 1 },
+					4,
+				),
 			).toMatchObject({
 				file_phase: "stored",
 				state: "rejected",
@@ -172,7 +176,7 @@ test("a stop closes, keeps or reads the wallet by what was sent", async () => {
 			});
 			expect(await slots(db, "stored")).toEqual([
 				{ position: 1, outcome: "stored" },
-				{ position: 2, outcome: "stored" },
+				{ position: 2, outcome: "unusable" },
 			]);
 			// A stopped job takes no further stop.
 			expect(await store.stop("stored", { stop: "interrupted" }, 5)).toBeUndefined();

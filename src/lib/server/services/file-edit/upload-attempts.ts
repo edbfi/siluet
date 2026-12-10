@@ -74,7 +74,8 @@ type Ready = Extract<UploadOutcome, { kind: "ready" }>;
 /** Reports the file's last attempt once the dispatcher has judged its receipt. */
 export type Verdict = {
 	succeeded(): void;
-	failed(outcome: "unusable" | "stored", reason: string): void;
+	/** Confirmed storage the job cannot use (row 11): the slot settles `unusable`. */
+	failed(reason: string): void;
 };
 export type UploadRun =
 	| (Ready & {
@@ -372,8 +373,8 @@ export async function uploadWithRetries(
 				verdict: {
 					succeeded: () =>
 						event("upload.succeeded", facts, attempt, { ...detail, outcome: "stored" }),
-					failed: (slot, reason) =>
-						event("upload.failed", facts, attempt, { ...detail, outcome: slot, reason }),
+					failed: (reason) =>
+						event("upload.failed", facts, attempt, { ...detail, outcome: "unusable", reason }),
 				},
 			};
 		}
