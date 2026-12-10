@@ -112,6 +112,8 @@ const projected = [
 	"ltx-2.5-fast",
 	"ltx-2.5-pro",
 	"magi-2",
+	// Their WebM example holds lifted on documentation (2026-12-10).
+	"omni-flash",
 	"pixverse-v6-max",
 	"runway-gen-4.5",
 	"seedance-1.0-pro",
@@ -120,7 +122,10 @@ const projected = [
 	"seedance-2-mini",
 	"seedance-2.5",
 	"seedance-2.5-flash",
+	"veo3.1-fast-official",
 	"veo3.1-lite",
+	"veo3.1-lite-official",
+	"veo3.1-quality-official",
 	"wan2.5-text-to-video",
 	"wan2.6-text-to-video",
 	"wan2.7-text-to-video",
@@ -153,16 +158,25 @@ test("the projected video rows sit in the Queue group, each labelled with its MP
 	expect(videoRowLabel("h3-max-turbo")).toBe("h3-max-turbo · MP4");
 });
 
-test("a row whose example output is WebM is Review-only with its plain reason", () => {
+test("a row whose WebM example hold lifted queues its text; its other modes keep their holds", () => {
 	for (const model of [
 		"omni-flash",
 		"veo3.1-fast-official",
 		"veo3.1-lite-official",
 		"veo3.1-quality-official",
-	])
-		expect(reviewOnlyVideoRows.find((row) => row.model === model)?.reason).toBe(
-			"Poyo.ai's example output for this model is WebM, which Gallery cannot save yet",
-		);
+	]) {
+		expect(reviewOnlyVideoRows.some((row) => row.model === model)).toBe(false);
+		expect(queueVideoRows.find((row) => row.model === model)).toMatchObject({
+			queue: ["text-to-video"],
+			// Google's Gemini Omni statement covers text to video alone, and Google's Veo page
+			// contradicts itself on Lite's image inputs, so their other modes keep the WebM hold,
+			// which reads before the frame hold.
+			reason:
+				model === "omni-flash" || model === "veo3.1-lite-official"
+					? "Poyo.ai's example output for this model is WebM, which Gallery cannot save yet"
+					: "Poyo.ai does not document this model's video frame size",
+		});
+	}
 });
 
 test("standard ToAPIs Mini has one model choice for text, frame and reference generation", () => {
@@ -184,6 +198,14 @@ test("a ToAPIs text key held after its container settled is listed Review-only w
 	);
 	const held = ofProvider(reviewOnlyVideoRows, "toapis");
 	expect(held).toEqual([
+		// Its owner-approved retry settled MP4 on 2026-12-10; its page states no frame either.
+		{
+			provider: "toapis",
+			model: "MiniMax-Hailuo-02",
+			media: "video",
+			operations: ["text-to-video"],
+			reason: "ToAPIs does not document this model's video frame size",
+		},
 		{
 			provider: "toapis",
 			model: "MiniMax-Hailuo-2.3",
@@ -216,7 +238,7 @@ test("the video picker's Review-only groups list each provider with rows, and no
 		reviewOnlyGroups(reviewOnlyVideoRows).map(({ provider, rows }) => [provider, rows.length]),
 	).toEqual([
 		["poyo", ofProvider(reviewOnlyVideoRows, "poyo").length],
-		["toapis", 2],
+		["toapis", 3],
 	]);
 	const poyoOnly = ofProvider(reviewOnlyVideoRows, "poyo");
 	expect(reviewOnlyGroups(poyoOnly).map(({ provider }) => provider)).toEqual(["poyo"]);

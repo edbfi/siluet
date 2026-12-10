@@ -397,15 +397,17 @@ describe("reference cells read as text cells through their record", () => {
 
 describe("the 12 Review-only reference keys and their holds", () => {
 	const frame = holdSentences.frame;
-	const webm = holdSentences.output("webm");
+	// The Veo 3.1 WebM example holds lifted on Google's Veo page (2026-12-10), so those keys read the
+	// frame hold. Google's Gemini Omni statement covers text to video alone, so Omni Flash's
+	// reference key keeps its WebM hold, read before its frame hold.
 	const expected: Record<string, string> = {
 		"hailuo-03": frame,
 		"kling-o3/4K": frame,
 		"kling-o3/pro": frame,
 		"kling-o3/standard": frame,
-		"omni-flash": webm,
-		"veo3.1-fast-official": webm,
-		"veo3.1-quality-official": webm,
+		"omni-flash": holdSentences.output("webm"),
+		"veo3.1-fast-official": frame,
+		"veo3.1-quality-official": frame,
 		"seedance-2": frame,
 		"seedance-2-mini": frame,
 		"seedance-2.5": frame,
@@ -420,26 +422,35 @@ describe("the 12 Review-only reference keys and their holds", () => {
 			) as string;
 			expect([model, firstHold(holds(row(model), operation))]).toEqual([model, sentence]);
 		}
-		// The WebM keys are frame-held too: the output hold is read first.
-		expect(holds(row("omni-flash"), r2v)).toEqual({ frame, output: webm });
+		// Veo's WebM keys are frame-held, their output hold lifted on Google's Veo page (2026-12-10).
+		expect(holds(row("veo3.1-fast-official"), r2v)).toEqual({ frame });
+		expect(holds(row("omni-flash"), r2v)).toEqual({ frame, output: holdSentences.output("webm") });
 	});
 
-	test("G8's seven WebM frame keys report their WebM output first", () => {
-		const keys = [
+	test("G8's four Veo 3.1 and Fast WebM frame keys report the frame hold, their WebM output hold lifted, and Omni Flash's and Lite's keep their WebM hold", () => {
+		// Google's Veo page covers Lite's text alone: its Modalities row says "Image Not supported".
+		for (const [model, operation] of [
 			["omni-flash", "first-frame-to-video"],
-			...["veo3.1-fast-official", "veo3.1-quality-official", "veo3.1-lite-official"].flatMap(
-				(model) => [
-					[model, "first-frame-to-video"],
-					[model, "first-and-last-frame-to-video"],
-				],
-			),
+			["veo3.1-lite-official", "first-frame-to-video"],
+			["veo3.1-lite-official", "first-and-last-frame-to-video"],
+		])
+			expect([model, operation, firstHold(holds(row(model), operation))]).toEqual([
+				model,
+				operation,
+				holdSentences.output("webm"),
+			]);
+		const keys = [
+			...["veo3.1-fast-official", "veo3.1-quality-official"].flatMap((model) => [
+				[model, "first-frame-to-video"],
+				[model, "first-and-last-frame-to-video"],
+			]),
 		] as const;
-		expect(keys).toHaveLength(7);
+		expect(keys).toHaveLength(4);
 		for (const [model, operation] of keys)
 			expect([model, operation, firstHold(holds(row(model), operation))]).toEqual([
 				model,
 				operation,
-				webm,
+				frame,
 			]);
 	});
 

@@ -23,7 +23,14 @@ import {
 	type RowSources,
 	staleBindings,
 } from "./derive";
-import { countingBlockers, frameCells, holdSentences, holds, saveSeconds } from "./holds";
+import {
+	countingBlockers,
+	frameCells,
+	holdSentences,
+	holds,
+	measuredSave,
+	saveSeconds,
+} from "./holds";
 import { reviewOnlyReason } from "./picker";
 import { queueRow } from "./queue";
 import catalogSource from "./sources/poyo-c7d4ccd.json";
@@ -194,10 +201,10 @@ describe("holds", () => {
 		expect(holds(row("gemini-omni-1.2-flash"), "text-to-video")).toEqual({});
 		expect(holds(row("h3-max-turbo"), "text-to-video")).toEqual({});
 		expect(holds(row("hailuo-03"), "text-to-video")).toEqual({ frame: holdSentences.frame });
-		expect(holds(row("wan2.2-text-to-video-fast"), "text-to-video")).toEqual({
-			save: holdSentences.save,
-		});
+		// No duration field and no documented length: its reviewed measured limit lifts the Save hold.
+		expect(holds(row("wan2.2-text-to-video-fast"), "text-to-video")).toEqual({});
 		expect(saveSeconds(row("wan2.2-text-to-video-fast"), "text-to-video")).toBeNull();
+		expect(measuredSave(row("wan2.2-text-to-video-fast"), "text-to-video")?.seconds).toBe(5);
 		expect(frameCells(row("h3-max-turbo"), "text-to-video").cells).toHaveLength(3 * 6);
 	});
 	test("holds apply to text-to-video and, from G8, the frame operations only", () => {
@@ -240,13 +247,8 @@ describe("holds", () => {
 		expect(state(clear)).toMatchObject({ state: "pending", reason: "G7" });
 	});
 	test("a held key never reads the output reason, ahead of which the hold comes everywhere", () => {
-		for (const model of [
-			"hailuo-03",
-			"wan2.2-text-to-video-fast",
-			"hailuo-2.3",
-			"kling-1.6/pro",
-			"kling-1.6/standard",
-		]) {
+		// wan2.2-text-to-video-fast's measured Save limit (2026-12-10) leaves it unheld.
+		for (const model of ["hailuo-03", "hailuo-2.3", "kling-1.6/pro", "kling-1.6/standard"]) {
 			const injected = withOutput(model);
 			const others = rows.filter((r) => r.model !== model);
 			const items = keyItems([injected, ...others], model);

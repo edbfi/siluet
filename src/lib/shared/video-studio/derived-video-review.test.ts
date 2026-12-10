@@ -2,7 +2,12 @@ import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { videoQueueRowFor as poyoVideoQueueRowFor } from "../../server/providers/poyo/video-queue";
 import { toapisVideoQueueRowFor } from "../../server/providers/toapis/video-rows";
-import { derivedVideoWording, framingStatement, referenceStatements } from "./derived-video-review";
+import {
+	derivedVideoWording,
+	framingStatement,
+	referenceStatements,
+	videoSamePathSentence,
+} from "./derived-video-review";
 
 const key = {
 	provider: "toapis",
@@ -179,4 +184,48 @@ test("Wan 3.0's reference-mode ratio is the model maker's claim; H3 Max's own pa
 	expect(
 		referenceStatements(row("h3-max"), { resolution: "768p", aspect_ratio: "16:9" })?.[0],
 	).toStartWith("Gallery saves clips up to 1,920 px per edge");
+});
+
+test("a row whose WebM example hold lifted binds what its documentation and check show beside the one-video sentence", () => {
+	const key = (model: string) => ({
+		provider: "poyo" as const,
+		model,
+		route: "POST /api/generate/submit" as const,
+		operation: "text-to-video" as const,
+	});
+	const wording = (model: string) => {
+		const row = poyoVideoQueueRowFor(key(model));
+		assert(row);
+		return derivedVideoWording(row);
+	};
+	const output = (model: string) => wording(model).output;
+	const head =
+		"Poyo.ai returns one video for this request. Gallery saves it only as a complete MP4 file. Poyo.ai does not state this model's file format, and its example output is a WebM file.";
+	const google =
+		"Google documents MP4 for this model family, but Poyo.ai does not confirm that its route returns Google's file.";
+	const tail =
+		"If Poyo.ai returns another format, Gallery saves nothing, and Poyo.ai may still charge for it.";
+	// Poyo.ai names Omni Flash as Google's Gemini Omni Flash, whose inline delivery Google states as
+	// MP4; Review goes no further than those two sources.
+	expect(output("omni-flash")).toBe(
+		`${head} Poyo.ai's page says Omni Flash commonly refers to Google's Gemini Omni Flash, and Google documents MP4 for that model's inline delivery; Poyo.ai does not confirm which model ID or delivery its route uses, or that it returns Google's file. ${tail}`,
+	);
+	expect(output("veo3.1-lite-official")).toBe(
+		`${head} Siluet's check of this model on 2026-12-09, one 4-second 720p 16:9 text-to-video request without sound, returned an MP4. ${google} ${tail}`,
+	);
+	// H3 Max stays the verified representative; Lite's own check is limited to the request it ran.
+	const lead = "Same request path as verified H3 Max on Poyo.ai. Options from Poyo.ai's schema";
+	expect(wording("veo3.1-lite-official").samePath).toStartWith(lead);
+	expect(wording("veo3.1-lite-official").samePath).toEndWith(
+		"This model's options were not tested individually. Siluet checked only its file format, on one 4-second 720p 16:9 text-to-video request without sound.",
+	);
+	expect(wording("veo3.1-lite-official").samePath).not.toContain(
+		"This model was not tested individually.",
+	);
+	for (const model of ["omni-flash", "veo3.1-fast-official"])
+		expect(wording(model).samePath).toBe(videoSamePathSentence);
+	// A row whose example is an MP4 keeps the one sentence.
+	expect(output("veo3.1-lite")).toBe(
+		"Poyo.ai returns one video for this request. Gallery saves it only as a complete MP4 file.",
+	);
 });

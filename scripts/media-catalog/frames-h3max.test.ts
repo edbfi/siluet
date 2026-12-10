@@ -94,12 +94,12 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		expect(typeof built === "object" && built.frames?.length).toBe(1);
 	});
 
-	test("the 32 text-to-video contract digests include the G14b Seedance text qualification", () => {
+	test("the 36 text-to-video contract digests include the G14b Seedance text qualification", () => {
 		const server = JSON.parse(readFileSync(videoQueuePath, "utf8")) as {
 			rows: { key: { operation: string }; contract: string }[];
 		};
 		const text = server.rows.filter(({ key }) => key.operation === "text-to-video");
-		expect(text).toHaveLength(32);
+		expect(text).toHaveLength(36);
 		// The contract digests of the rows, joined in order: main's at 7ab9d54a, then G16 T4's,
 		// which starts 18 of them on their largest tier (largest-output.test.ts lists them),
 		// G14b, which qualifies two Seedance 2 text cells on a single row, and the five text rows
@@ -109,11 +109,15 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// forms (`f9872c6a…` before), and MAGI-2's text then drops `auto` (`b36acdb8…` before) and holds 21:9, 4:3 and 3:4
 		// (`68a22f28…` before). On 2026-12-10 too, retired Veo 3.1 Fast's and Quality's text rows leave,
 		// and Lite's contract binds its own spec input, which sends the same 8 s (`a2c7455f…` before).
+		// The four rows whose WebM example hold lifted on documentation then join (`9824cf78…` before),
+		// and their Review names Google's statement for Omni Flash and Lite's checked request
+		// (`67fdfbc8…` before), then words Omni Flash's as far as Google's inline delivery goes and
+		// names Lite's check as text-to-video (`2e4369d9…` before).
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("9824cf786a772f8388a6d60021d6bf0054b2d90681f6f98da3129c27b65f667e");
+		).toBe("0e8045a6ab22092756ab673c954dc23afc85f918c2f54b76b01ce383c6ced577");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

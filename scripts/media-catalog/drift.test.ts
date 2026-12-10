@@ -19,6 +19,7 @@ import {
 	changedPaths,
 	committedBaseline,
 	drift,
+	evidenceSourcePages,
 	fetchMirror,
 	frameSourcePages,
 	headRevision,
@@ -713,7 +714,9 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	expect(inventoryWatched.some(({ url }) => new URL(url).host !== "docs.toapis.com")).toBe(false);
 	expect(
 		baseline.pages
-			.filter((page) => !["rest", "poyo-model", "frame-source"].includes(page.kind))
+			.filter(
+				(page) => !["rest", "poyo-model", "frame-source", "evidence-source"].includes(page.kind),
+			)
 			.map(({ kind, url, sha256 }) => ({ kind, url, sha256 })),
 	).toEqual([
 		{
@@ -1406,6 +1409,180 @@ describe("Poyo.ai model pages (G7)", () => {
 				reviewed: ["Reference or source videos for reference-to-video, up to 5 videos."],
 			});
 		expect(verdict("minimax-h3-max")).toEqual({ problems: [], frames: [], references: [] });
+	});
+});
+
+// Google's Gemini Omni delivery passage as read on 2026-12-10, markup removed.
+const geminiDelivery =
+	"When you configure &quot;delivery&quot;: &quot;uri&quot; in response_format , you must also specify gcs_uri . Omitting gcs_uri when &quot;delivery&quot; is &quot;uri&quot; returns a 400 INVALID_ARGUMENT error. Unary responses return the Cloud Storage URI in steps[].content[].uri and streaming responses return it in delta.uri . To return video bytes inline in the response instead, set &quot;delivery&quot;: &quot;inline&quot; and omit gcs_uri ( gcs_uri isn&#39;t supported when &quot;delivery&quot; is &quot;inline&quot; ). When inline delivery is used, video output is returned as a base64-encoded byte string alongside &quot;mime_type&quot;: &quot;video/mp4&quot; in steps[].content[].data (unary POST and GET ) or delta.data (SSE step.delta ). Unlike text or audio deltas, inline video isn&#39;t chunked across multiple step.delta events—each generated video is delivered as a single, complete base64 payload in one step.delta event. For large or high-resolution videos, use &quot;delivery&quot;: &quot;uri&quot; with gcs_uri to avoid large HTTP or single-event SSE response payloads.";
+
+describe("evidence source pages", () => {
+	const baseline = committedBaseline();
+	const pages = baseline.pages.filter((page) => page.kind === "evidence-source");
+	test("each measured Save limit's docs page is watched at the digest its record ran under", () => {
+		expect(pages).toEqual(
+			evidenceSourcePages(baseline.pages.filter(({ kind }) => kind === "rest")),
+		);
+		expect(pages.filter(({ note }) => note.startsWith("measured Save: "))).toEqual([
+			{
+				kind: "evidence-source",
+				url: "https://docs.poyo.ai/api-manual/video-series/wan2.2-text-to-video-fast.md",
+				sha256: "6c3555aa59d1bd40b80a9ce8188bce5e99aac40c55ecfdd77a0541e574d0da61",
+				note: "measured Save: wan2.2-text-to-video-fast text-to-video",
+			},
+		]);
+		// A page that changes, such as one that comes to state an output length, is drift.
+		const [page] = pages;
+		const changed = drift(committedBaseline(), (path) =>
+			path === mirrorPath(page.url) ? "Output length: 5 seconds." : undefined,
+		);
+		expect(changed.findings.some((finding) => finding.subject === page.url)).toBe(true);
+	});
+
+	test("each lifted WebM example's docs page states no container, and Google's Veo 3.1 and Gemini Omni sections state MP4", () => {
+		const google =
+			"https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/veo/3-1-generate";
+		const gemini =
+			"https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/generate-videos-from-text";
+		expect(
+			pages
+				.filter(({ note }) => note.startsWith("example container: "))
+				.map(({ url, sha256, note, quoted }) => ({
+					url,
+					sha256,
+					note,
+					sections: quoted?.sections?.length,
+				})),
+		).toEqual([
+			{
+				url: google,
+				sha256: undefined,
+				note: "example container: veo3.1-fast-official, veo3.1-quality-official, veo3.1-lite-official",
+				sections: 9,
+			},
+			{
+				url: "https://docs.poyo.ai/api-manual/video-series/omni-flash.md",
+				sha256: "7c91129a9f2fe43953cc2738d27ee2eb296e5aa2aebd556398a2d0f88c67dc7e",
+				note: "example container: omni-flash",
+				sections: undefined,
+			},
+			// Poyo.ai's rendered page, which names Omni Flash as Google's Gemini Omni Flash.
+			{
+				url: "https://poyo.ai/models/omni-flash",
+				sha256: undefined,
+				note: "example container: omni-flash",
+				sections: 2,
+			},
+			{
+				url: gemini,
+				sha256: undefined,
+				note: "example container: omni-flash",
+				sections: 3,
+			},
+		]);
+		expect(mirrorPath(gemini)).toBe(
+			"pages/docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/generate-videos-from-text",
+		);
+		expect(mirrorPath("https://poyo.ai/models/omni-flash")).toBe(
+			"pages/poyo.ai/models/omni-flash.html",
+		);
+		// Google's delivery passage is read whole, from the URI-delivery paragraph to the next heading:
+		// a page whose inline delivery names another MIME type is drift, and so is one that adds a
+		// URI-delivery format while the inline quote still stands.
+		const omniPage = pages.find(({ url }) => url === gemini);
+		const delivery = (uri = "") =>
+			`<p>${geminiDelivery.replace("in delta.uri .", `in delta.uri .${uri}`)}</p> For more information about using Gemini Omni models`;
+		const deliveryProblems = (body: string) =>
+			omniPage?.quoted ? quoteProblems(body, omniPage.quoted) : ["not watched"];
+		const passage = "section changed: When you configure &quot;delivery&quot;: &quot;uri&quot;";
+		expect(deliveryProblems(delivery())).not.toContain(passage);
+		expect(
+			deliveryProblems(delivery().replace("&quot;video/mp4&quot;", "&quot;video/webm&quot;")),
+		).toContain(passage);
+		const uriFormat = deliveryProblems(delivery(" URI delivery writes a WebM file."));
+		expect(uriFormat).toContain(passage);
+		expect(uriFormat.filter((problem) => problem.startsWith("quote not found"))).toEqual([]);
+		// The Gemini Omni model list is read as text, from its intro sentence to the Veo list's
+		// heading: the page's inline style rule is not text, so a renamed CSS class is not drift, and
+		// a model added to or dropped from the list is.
+		const list = (ids: string, style = ".vertex-ai-not-ga-icon.google-symbols") =>
+			`<p>The following models support generating video from a text prompt:</p>
+			<p><strong>Gemini Omni</strong></p><devsite-expandable><h4>Click to expand supported models</h4>
+			<ul>${ids}</ul></devsite-expandable>
+			<style>\n  ${style} {\n    color: #747775;\n  }\n</style>
+			<p><strong>Veo</strong></p><devsite-expandable><h4>Click to expand supported models</h4>
+			<ul><li>veo-3.1-lite-generate-001</li></ul></devsite-expandable>`;
+		const ids =
+			"<li>gemini-omni-flash-preview <span>preview</span></li><li>gemini-omni-1.2-flash</li><li>gemini-omni-1.1-flash-preview <span>preview</span></li>";
+		const models =
+			"section changed: The following models support generating video from a text prompt:";
+		expect(deliveryProblems(list(ids))).not.toContain(models);
+		expect(deliveryProblems(list(ids, ".siluet-renamed-icon.google-symbols"))).not.toContain(
+			models,
+		);
+		expect(deliveryProblems(list(`${ids}<li>gemini-omni-1.3-flash</li>`))).toContain(models);
+		expect(deliveryProblems(list(ids.replace("<li>gemini-omni-1.2-flash</li>", "")))).toContain(
+			models,
+		);
+		// The Veo docs page is already a reviewed REST page at the review's digest.
+		expect(
+			baseline.pages.find(
+				({ kind, url }) =>
+					kind === "rest" &&
+					url === "https://docs.poyo.ai/api-manual/video-series/veo-3-1-official.md",
+			)?.sha256,
+		).toBe("e73e8c3d5e7d073b2be127dd706bd45dae8abd209d45bbf077e4422a897e4fc5");
+		expect(mirrorPath(google)).toBe(
+			"pages/docs.cloud.google.com/gemini-enterprise-agent-platform/models/veo/3-1-generate",
+		);
+		// Google's page is read under each model ID by its MIME line, so a changed MIME type is drift
+		// and a changed quota outside the watched sections is not.
+		const page = pages.find(({ url }) => url === google);
+		const body = (mime: string, quota = "4") =>
+			["veo-3.1-generate-001", "veo-3.1-fast-generate-001", "veo-3.1-lite-generate-001"]
+				.map(
+					(id) =>
+						`<p>Model ID ${id}</p> Maximum number of output videos per prompt: ${quota} <b>Supported MIME types:</b> ${mime} Prompt languages`,
+				)
+				.join("\n");
+		const veoProblems = (text: string) =>
+			page?.quoted ? quoteProblems(text, page.quoted) : ["not watched"];
+		const mime = (id: string) => `Model ID ${id} › Supported MIME types`;
+		expect(veoProblems(body("video/mp4", "4"))).not.toContain(
+			`section changed: ${mime("veo-3.1-generate-001")}`,
+		);
+		expect(veoProblems(body("video/mp4", "2"))).toEqual(veoProblems(body("video/mp4", "4")));
+		expect(veoProblems(body("video/webm"))).toContain(
+			`section changed: ${mime("veo-3.1-generate-001")}`,
+		);
+		// A model ID whose MIME line is gone is not read from the next ID's.
+		const withoutLite = body("video/mp4").replace(
+			/(Model ID veo-3.1-lite-generate-001.*?)<b>Supported MIME types:<\/b> video\/mp4/,
+			"$1",
+		);
+		expect(veoProblems(withoutLite)).toContain(
+			`section not found: ${mime("veo-3.1-lite-generate-001")}`,
+		);
+		// Nor is the first or a middle ID's, its MIME and prompt-language rows both gone: each ID is
+		// read only up to the next model heading, never into the next model's identical MIME line.
+		for (const id of ["veo-3.1-generate-001", "veo-3.1-fast-generate-001"]) {
+			const without = body("video/mp4").replace(
+				new RegExp(`(Model ID ${id}<.*?)<b>Supported MIME types:</b> video/mp4 Prompt languages`),
+				"$1",
+			);
+			expect(without).not.toBe(body("video/mp4"));
+			expect(veoProblems(without)).toContain(`section not found: ${mime(id)}`);
+		}
+	});
+
+	test("a docs page already watched by digest is not watched twice, for a measured Save as for a container review", () => {
+		const url = "https://docs.poyo.ai/api-manual/video-series/wan2.2-text-to-video-fast.md";
+		const digest = "6c3555aa59d1bd40b80a9ce8188bce5e99aac40c55ecfdd77a0541e574d0da61";
+		const rest = (sha256: string): WatchedPage[] => [{ kind: "rest", url, sha256, note: "rest" }];
+		expect(evidenceSourcePages(rest(digest)).some((page) => page.url === url)).toBe(false);
+		expect(() => evidenceSourcePages(rest("0".repeat(64)))).toThrow(
+			`${url} is recorded at two digests.`,
+		);
 	});
 });
 

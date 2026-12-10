@@ -64,7 +64,7 @@ test("the image projection and its contract digests are byte-identical", () => {
 	);
 });
 
-test("pin the 32 text and 32 frame video rows on the server and in the composer", () => {
+test("pin the 36 text and 32 frame video rows on the server and in the composer", () => {
 	// Runway Gen-4.5, Seedance 1.0 Pro, Wan 2.6, Kling 2.5 Turbo Pro and Kling 2.6 queue their text
 	// on vendor frame bounds. Wan 3.0's four frame rows then offer adaptive at 480p and 720p
 	// (`51c6072c…`, `0a94a949…` in the composer). At 31c3c39 Seedance 1.5 Pro's text and two frame
@@ -74,12 +74,31 @@ test("pin the 32 text and 32 frame video rows on the server and in the composer"
 	// then holds 21:9 over the caps and 4:3 and 3:4 as an area tier (`db1758ad…` and `77d23367…` before), and its and Turbo's
 	// unpriced reason now names the missing resolution table (`9ae0beae…` before). Later that day
 	// Veo 3.1 Fast's and Quality's text and first-and-last-frame rows leave at their retirement, and
-	// Lite's text contract binds its own spec input (`61ac0d17…` and `f7ef67d1…` before).
-	expect(others(server.rows)).toHaveLength(64);
+	// Lite's text contract binds its own spec input (`61ac0d17…` and `f7ef67d1…` before). The text
+	// rows of Veo 3.1 Fast, Quality and Lite Official and Omni Flash then join, their WebM example
+	// holds lifted on documentation; without them the 64 rows keep `8694f737…` and `937adbf0…`.
+	// Their Review then names Google's statement for Omni Flash and Lite's checked request
+	// (`7a1fb707…` before), then words Omni Flash's as far as Google's inline delivery goes and names
+	// Lite's check as text-to-video (`459f567e…` before); the composer's rows do not change.
+	expect(others(server.rows)).toHaveLength(68);
 	expect(digest(others(server.rows))).toBe(
-		"8694f737bf37c48dd29323025c230c47a5b51941967769d3834f922cfdbc3810",
+		"86e1dc0ea9897195a8cbd7e4c1926ee844b1289d1479640c882310a07848e93a",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
+		"1d0994c1952f6f2e7211acbb7d48b7ec61ec9c58fb727c6c332689a1b7c384af",
+	);
+	const lifted = [
+		"omni-flash",
+		"veo3.1-fast-official",
+		"veo3.1-lite-official",
+		"veo3.1-quality-official",
+	];
+	const without = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
+		rows.filter((row) => !lifted.includes(row.key.model));
+	expect(digest(without(others(server.rows)))).toBe(
+		"8694f737bf37c48dd29323025c230c47a5b51941967769d3834f922cfdbc3810",
+	);
+	expect(digest(without(others(videoQueueRows)))).toBe(
 		"937adbf0c782e65641226fbc8e0bd39513c177581c98705a953e98dca2007595",
 	);
 });

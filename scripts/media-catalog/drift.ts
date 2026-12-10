@@ -25,6 +25,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import ledger from "../../docs/media-catalog.v1.json";
+import { exampleContainerReviews } from "../../src/lib/server/providers/poyo/example-containers";
+import { measuredSaves } from "../../src/lib/server/providers/poyo/measured-saves";
 import { retiredPoyoVideoPages } from "../../src/lib/server/providers/poyo/retired-video";
 import {
 	assertKlingInventoryPins,
@@ -82,7 +84,8 @@ export type WatchedPage = {
 		| "toapis-catalog"
 		| "toapis-index"
 		| "toapis-guide"
-		| "frame-source";
+		| "frame-source"
+		| "evidence-source";
 	url: string;
 	/** The body's SHA-256; absent on a page watched by its quotes instead. */
 	sha256?: string;
@@ -128,8 +131,18 @@ export type Quoted = {
 	 */
 	sections?: readonly QuotedSection[];
 };
-/** A section of a quoted page read whole, from its marker to the next end marker. */
-export type QuotedSection = { from: string; to: string; sha256: string };
+/**
+ * A section of a quoted page read whole, from its marker to the next end marker. With `within`, a
+ * marker that repeats on the page, such as one per model, is read only from `within.from` to the
+ * next `within.to` after it, such as the next model's heading, or to the page's end, so a section
+ * missing under its own heading is never read from another's.
+ */
+export type QuotedSection = {
+	within?: { from: string; to: string };
+	from: string;
+	to: string;
+	sha256: string;
+};
 /**
  * One list of frames on a page, from its marker to the next end marker. A frame is read with or
  * without spaces around its `*`, `×` or `x` and reported with the list's own separator.
@@ -169,6 +182,7 @@ const pageSources: Record<WatchedPage["kind"], string> = {
 	"toapis-index": "ToAPIs docs index",
 	"toapis-guide": "ToAPIs model guide",
 	"frame-source": "Frame source page",
+	"evidence-source": "Evidence source page",
 };
 
 /**
@@ -291,8 +305,15 @@ export function frameSourcePages(): WatchedPage[] {
 	});
 }
 
-/** Text with markup tags as spaces and whitespace runs as one space. */
-const plain = (text: string) => text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+/**
+ * Text with style rules and markup tags as spaces and whitespace runs as one space, so a page's
+ * restyling, such as a renamed CSS class, never changes its text.
+ */
+const plain = (text: string) =>
+	text
+		.replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, " ")
+		.replace(/<[^>]*>/g, " ")
+		.replace(/\s+/g, " ");
 
 /** The text from a marker to the next end marker, or to the end; undefined without the marker. */
 function between(text: string, { from, to }: { from: string; to: string }) {
@@ -320,10 +341,12 @@ export function quoteProblems(
 	{ quotes, section, lists = [], sections = [] }: Quoted,
 ) {
 	let body = plain(text);
-	const whole = sections.flatMap(({ from, to, sha256: recorded }) => {
-		const part = between(body, { from, to });
-		if (part === undefined) return [`section not found: ${from}`];
-		return sha256(part.trim()) === recorded ? [] : [`section changed: ${from}`];
+	const whole = sections.flatMap(({ within, from, to, sha256: recorded }) => {
+		const scope = within === undefined ? body : between(body, within);
+		const part = scope === undefined ? undefined : between(scope, { from, to });
+		const name = within === undefined ? from : `${within.from} › ${from}`;
+		if (part === undefined) return [`section not found: ${name}`];
+		return sha256(part.trim()) === recorded ? [] : [`section changed: ${name}`];
 	});
 	if (section) {
 		const part = between(body, section);
@@ -551,8 +574,50 @@ export function committedBaseline(): Baseline {
 		record: sourceRecord,
 		catalog: read(sourceRecord.catalog.file),
 		openapi: read(sourceRecord.openapi.file),
-		pages: [...rest, ...retired, ...toapis, ...inventoryPages(toapis), ...frameSourcePages()],
+		pages: [
+			...rest,
+			...retired,
+			...toapis,
+			...inventoryPages(toapis),
+			...frameSourcePages(),
+			...evidenceSourcePages(rest),
+		],
 	};
+}
+
+/**
+ * The pages behind reviewed evidence rules outside the frame bounds (owner decisions, 2026-12-10):
+ * each measured Save limit's docs page, which states no output length at the digest its record ran
+ * under, and each lifted example container's Poyo.ai docs page, which states no container, the
+ * Poyo.ai page that names its maker's model where the ID does not, and its model maker's page,
+ * each read by its quoted sections, which states MP4. A page that comes to state a length or
+ * another container, or to name another model, is drift. A docs page already watched as a
+ * reviewed REST page is not watched twice; its digest must agree.
+ */
+export function evidenceSourcePages(rest: readonly WatchedPage[] = []): WatchedPage[] {
+	const unwatched = (url: string, digest: string, note: string): WatchedPage[] => {
+		const watched = rest.find((page) => page.url === url);
+		if (watched && watched.sha256 !== digest) throw new Error(`${url} is recorded at two digests.`);
+		return watched ? [] : [{ kind: "evidence-source", url, sha256: digest, note }];
+	};
+	const measured = measuredSaves.flatMap(({ model, operation, page }) =>
+		unwatched(page.url, page.sha256, `measured Save: ${model} ${operation}`),
+	);
+	const containers = exampleContainerReviews.flatMap(({ models, docs, stated }): WatchedPage[] => {
+		const note = `example container: ${models.join(", ")}`;
+		return [
+			...unwatched(docs.url, docs.sha256, note),
+			...[...(stated?.named ? [stated.named] : []), ...(stated?.sources ?? [])].map(
+				({ url, quote, sections }): WatchedPage => ({
+					kind: "evidence-source",
+					url,
+					note,
+					quoted: { quotes: [quote], sections },
+				}),
+			),
+		];
+	});
+	return [...measured, ...containers];
 }
 
 /** A watched redirect as the mirror records it: its status and `Location`, never followed. */
@@ -596,6 +661,9 @@ const pageHosts = new Set([
 	"docs.dev.runwayml.com",
 	"docs.byteplus.com",
 	"www.alibabacloud.com",
+	// Google's Veo 3.1 and text-to-video pages, which state MP4 for the Poyo.ai Veo 3.1 Official
+	// IDs' family and for Gemini Omni, which Poyo.ai names as Omni Flash's model.
+	"docs.cloud.google.com",
 ]);
 /** The paths a `poyo.ai` page may have: one model's agent-readable page, or its rendered page. */
 const modelPage = /^\/models\/[a-z0-9][a-z0-9-]*\/llms\.txt$/;

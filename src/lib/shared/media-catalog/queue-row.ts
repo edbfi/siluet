@@ -9,10 +9,14 @@ import { type FrameSlot, frameOperations } from "./frame-roles";
 import type { VerifiedTiers } from "./largest-output";
 import type { BilledTier } from "./schema";
 
-/** A video row's Save limit: the longest output Poyo.ai documents for the operation. */
+/**
+ * A derived video row's Save limit: the documented maximum duration and the words that state it
+ * (`provider`), or, for an operation with no duration field whose documentation states no output
+ * length, a limit a review set from a recorded check, with how it was measured (`measured`).
+ */
 export type QueueSave = {
 	readonly seconds: number;
-	readonly basis: "provider";
+	readonly basis: "provider" | "measured";
 	readonly quote: string;
 };
 
@@ -374,6 +378,17 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	readonly gallery?: true;
 	/** A video row's Save limit (D6): the documented maximum duration, with the provider's words. */
 	readonly save?: QueueSave;
+	/**
+	 * Review's sentence on a video row's output container where Poyo.ai states none and its model
+	 * page's example is a file Gallery cannot save, from the review that lifted that hold (owner
+	 * decisions, 2026-12-10). Server rows only.
+	 */
+	readonly outputNote?: string;
+	/**
+	 * Review's scope for a lifted row whose model a container check ran on, in place of "not tested
+	 * individually" on its same-path sentence: what the check covers. Server rows only.
+	 */
+	readonly samePathNote?: string;
 	/** A video row's frame cells: the composer offers only these, and Queue refuses a held one. */
 	readonly cells?: OfferedCells;
 	/** A frame operation's slots in role order, each with its wire and quoted role (G8). */

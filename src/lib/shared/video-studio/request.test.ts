@@ -9,7 +9,7 @@ import {
 import { h3Max } from "./h3-max";
 import { keyframeDisclosures } from "./keyframes";
 import { parseVideo, previewVideo, videoReviewDisclosures } from "./request";
-import { saveDisclosure } from "./save-profile";
+import { type SaveLimit, saveDisclosure, saveLimitBlocker, saveLimitProblem } from "./save-profile";
 import { videoDefaults, videoDisclosures } from "./seedance";
 import { editDisclosures } from "./source-edit";
 
@@ -105,6 +105,17 @@ test("an upstream basis says unverified on this route, and no limit states none"
 		"Gallery saves complete H.264/AAC MP4 files up to 30 seconds, the upstream model's documented maximum for this mode, unverified on this route, plus 1 second for container rounding, within its size and dimension limits. A completed billable clip outside them stays with the provider.",
 	);
 	expect(saveDisclosure({ save: null })).toBeNull();
+});
+
+test("a measured basis says Siluet measured the length its documentation does not state", () => {
+	expect(saveDisclosure({ save: { seconds: 5, basis: "measured" } })).toBe(
+		"Gallery saves complete H.264/AAC MP4 files up to 5 seconds, a limit set from the length Siluet measured on a recorded check of this mode, which its documentation does not state, plus 1 second for container rounding, within its size and dimension limits. A completed billable clip outside them stays with the provider.",
+	);
+	expect(saveLimitProblem({ save: { seconds: 5, basis: "measured" } })).toBeNull();
+	// Any other basis is no limit at all.
+	const unknown = { seconds: 5, basis: "guessed" } as unknown as SaveLimit;
+	expect(saveDisclosure({ save: unknown })).toBeNull();
+	expect(saveLimitProblem({ save: unknown })).toBe(saveLimitBlocker);
 });
 
 describe("H3 input boundaries", () => {

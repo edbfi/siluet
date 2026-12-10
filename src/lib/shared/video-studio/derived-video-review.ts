@@ -26,8 +26,10 @@ import {
 
 const schemaSentence = `Options from Poyo.ai's schema dated ${videoQueueRevisionDate} (${videoQueueRevision.slice(0, 7)}).`;
 
+const videoSamePathLead = `Same request path as verified H3 Max on Poyo.ai. ${schemaSentence}`;
+
 /** The family's verified representative, named on every derived video Review of an untested row. */
-export const videoSamePathSentence = `Same request path as verified H3 Max on Poyo.ai. ${schemaSentence} This model was not tested individually.`;
+export const videoSamePathSentence = `${videoSamePathLead} This model was not tested individually.`;
 
 /** What one derived video request returns and how Gallery keeps it. */
 export const videoOutputSentence =
@@ -596,10 +598,13 @@ export function derivedVideoWording(
 		};
 	}
 	return {
-		samePath: verifiedSentence(row) ?? videoSamePathSentence,
+		// A row whose model a container check ran on scopes that check instead of "not tested".
+		samePath:
+			verifiedSentence(row) ??
+			(row.samePathNote ? `${videoSamePathLead} ${row.samePathNote}` : videoSamePathSentence),
 		d4: d4Wording("poyo", row.d4) ?? [],
 		save: saveDisclosure({ save: row.save ?? null }),
-		output: videoOutputSentence,
+		output: row.outputNote ? `${videoOutputSentence} ${row.outputNote}` : videoOutputSentence,
 		access: poyoAccessNote,
 		framing: framingStatement(row, input, frame),
 		references: referenceStatements(row, input),

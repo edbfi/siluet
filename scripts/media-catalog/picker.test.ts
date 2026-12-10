@@ -30,8 +30,12 @@ test("the picker projection states each repeated reason and operation list once"
 	expect(file.columns).toContain("model");
 	// No row read "Poyo.ai does not document that it returns one video" once Kling 3.0 bound, and
 	// Flux 3.1's rows (2026-12-10) added "Siluet's copy of Poyo.ai's catalog does not list it". At
-	// c7d4ccd the catalog lists them, and their two text rows read the first reason again.
-	expect(file.tables?.reason).toHaveLength(26);
+	// c7d4ccd the catalog lists them, and their two text rows read the first reason again. The
+	// measured Save limit (2026-12-10) leaves no row on "Poyo.ai documents no maximum duration for
+	// Save". The lifted WebM example holds leave only Omni Flash and Veo 3.1 Lite on "Poyo.ai's
+	// example output for this model is WebM, which Gallery cannot save yet": Google's statements
+	// cover their text alone.
+	expect(file.tables?.reason).toHaveLength(25);
 	const expanded = expandRows(file);
 	expect(expanded).toStrictEqual(picker);
 	expect(JSON.stringify(expanded)).toBe(canonicalJson(picker));
@@ -184,8 +188,9 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 	// Kling 3.0 Pro queues its text key on its model page; its frame keys name their hold.
 	expect(reason("kling-3.0/pro")).toBe("Poyo.ai does not document this model's video frame size");
 	expect(reason("kling-1.6/pro")).toBe("Poyo.ai does not document this model's video frame size");
+	// Its measured Save limit lifts the Save hold; it still lacks one-output evidence.
 	expect(reason("wan2.2-text-to-video-fast")).toBe(
-		"Poyo.ai documents no maximum duration for Save",
+		"Poyo.ai does not document that it returns one video",
 	);
 	// A fully queued row keeps its slice label, which the picker never shows (ruling 5).
 	expect(picker.find((row) => row.model === "bria-rmbg-3.0")?.queue).toEqual([

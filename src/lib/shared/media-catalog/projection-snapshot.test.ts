@@ -33,13 +33,15 @@ test("the video composer rows keep today's values and property order", () => {
 	// then holds 21:9 over the caps and 4:3 and 3:4 as an area tier (`73617218…` and order `e3e6ddb1…`
 	// before). The 2026-12-10 re-pin drops retired Veo 3.1 Fast's and Quality's four rows, and Lite's
 	// contract binds its own spec input (`8e89b6d8…` and order `1d79c176…` before). The c7d4ccd
-	// re-pin moves the revision and date alone (`1a64f26e…` before; the order stands).
+	// re-pin moves the revision and date alone (`1a64f26e…` before; the order stands). The text rows
+	// of Veo 3.1 Fast, Quality and Lite Official and Omni Flash then queue, their WebM example holds
+	// lifted on documentation; without them the rows keep `ddb7c47b…` and order `c0dd2ecf…`.
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"ddb7c47b6bfd55e052a5f58e69d8a4fd6f1289144aa19d8402f5a9bf48747025",
+		"d85a4ed6e348e4de180e1690bac6d3a165cc002984b2d28f6d3e9efc8e1bfad5",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"c0dd2ecf9a106e0d8917952e22ddb0dbc1e9ff7bc43c33bc7fc866d35ccb1e00",
+		"2c2fab20c29287fcad370c99ac573f0d244f9a204cfbf0425f1c9dd4c21be3d6",
 	);
 });
 
@@ -93,18 +95,26 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// `7ded494c…` and `6463d48b…`). At c7d4ccd the catalog lists them, so each names its next
 	// missing fact: one output for text, a frame size for the frame and reference modes
 	// (`06cacc67…` and order `e58c6847…` before; without the provider, `18dbc701…` and `66a625bc…`).
+	// The measured Save limit then gives wan2.2-text-to-video-fast its one-output reason, and the
+	// lifted WebM example holds queue four text keys whose other modes read the frame hold
+	// (`e425ee8a…` and order `922de109…` before; without the provider, `09617dfa…` and `fdec284a…`).
+	// Google's Gemini Omni statement covers text to video alone, so Omni Flash's other modes read its
+	// WebM hold again (`9bc86a73…` and order `a9f0c8b0…` before; without the provider, `c7870287…` and
+	// `d581fb13…`), and so do Veo 3.1 Lite Official's, since Google's page contradicts itself on its
+	// image inputs (`1aee5ba4…` and order `38227ed8…` before; without the provider, `6484287e…` and
+	// `ab21bcc4…`).
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"e425ee8ad4942b2ec681bcec269c0b7411d096548b44fe3d105d3f2785fd1ed5",
+		"ac07fc6bbabc760f528a8521f1c9246c314e55687cfd425243d2652235c90fd6",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"922de1098d1e6b746bbcfc15bed8bd9d1e2e83515c476dce2f14088a35c47485",
+		"1f2392f742d0ca97ad864ac832bbfe113fb28f4122b84f3d7e35f860edf1672b",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"09617dfadba3ac99359ee210572ae19e6e053e509826ebd745c77e14e3d9019c",
+		"b6a815b7aee4dba41ca8731bbb02fef954d707b5c96b98b3bf443d46f67de7fd",
 	);
-	expect(order(rows)).toBe("fdec284a55d789d2988cfab30be0f9069811631f98f7be3afe68f08b1df49bf5");
+	expect(order(rows)).toBe("c94196b9182e16eca324601009ae211e295a6f6f1df6ed5879485607c5e4b862");
 });

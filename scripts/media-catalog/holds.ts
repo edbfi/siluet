@@ -2,6 +2,8 @@
 // cannot read, or an example output Gallery cannot save. Coverage, the queue rows and the picker
 // read this one resolver, so they cannot disagree on which reason a person reads first. A held
 // cell on a key that offers other cells is a cell item, not a hold.
+import { exampleContainerReview } from "../../src/lib/server/providers/poyo/example-containers";
+import { measuredSaveFor } from "../../src/lib/server/providers/poyo/measured-saves";
 import { seedanceFrameCell } from "../../src/lib/server/providers/poyo/seedance-frame-qualification";
 import { optionClass, videoQualifiedClasses } from "../../src/lib/shared/media-catalog/eligibility";
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
@@ -16,6 +18,7 @@ import {
 import { assignment } from "./assignment";
 import type { DerivedOption, DerivedRow } from "./derive";
 import { excludedOn, narrowedDomain } from "./domains";
+import pageReviews from "./sources/page-reviews.json";
 
 /** A container's name as a person reads it; any other reads as its extension in capitals. */
 const containerNames: Record<string, string> = { webm: "WebM" };
@@ -27,8 +30,9 @@ export const holdSentences = {
 	/** A duration Poyo.ai documents in a schema form Siluet does not read (31c3c39: HappyWan's anyOf). */
 	duration: "Poyo.ai's duration schema uses a form Siluet does not read yet",
 	/**
-	 * Gallery saves MP4 alone (D6), so a model page's example in another container holds the key, and
-	 * so does an example that names no file (G8b: `vidu-q4`'s held page).
+	 * Gallery saves MP4 alone (D6), so a model page's example in another container holds the key,
+	 * unless a reviewed rule finds no documentation states that container (`liftedExample`), and so
+	 * does an example that names no file (G8b: `vidu-q4`'s held page).
 	 */
 	output: (container: string) =>
 		container === "none"
@@ -168,6 +172,21 @@ const unreadDuration = (row: DerivedRow, operation: string) =>
 			!excludedOn(row, operation).has(option.field),
 	);
 
+/**
+ * A reviewed measured Save limit for one operation with no duration field whose documentation
+ * states no output length (owner decisions, 2026-12-10), or null. A documented maximum always
+ * comes first, and a row with any duration field never takes one.
+ */
+export const measuredSave = (row: DerivedRow, operation: string) =>
+	measuredSaveFor(
+		{
+			model: row.model,
+			catalog: row.catalog,
+			durationField: row.options.some((option) => option.field === "duration"),
+		},
+		operation,
+	);
+
 /** The longest output one operation documents, in whole seconds, or null without one. */
 export function saveSeconds(row: DerivedRow, operation: string) {
 	const duration = sentOptions(row, operation).find((option) => option.field === "duration");
@@ -211,11 +230,30 @@ export function holds(row: DerivedRow, operation: string, records?: FrameRecords
 	const container = row.examples?.[operation];
 	return {
 		...(undocumented && { frame: holdSentences.frame }),
-		...(saveSeconds(row, operation) === null && {
-			save: unreadDuration(row, operation) ? holdSentences.duration : holdSentences.save,
-		}),
-		...(container && container !== "mp4" && { output: holdSentences.output(container) }),
+		...(saveSeconds(row, operation) === null &&
+			measuredSave(row, operation) === null && {
+				save: unreadDuration(row, operation) ? holdSentences.duration : holdSentences.save,
+			}),
+		...(container &&
+			container !== "mp4" &&
+			!liftedExample(row, operation) && { output: holdSentences.output(container) }),
 	};
+}
+
+/** The model page digest Siluet pins now for a URL, from the reviewed page records. */
+const pinnedPage = (url: string) => pageReviews.pages.find((page) => page.url === url)?.sha256;
+
+/**
+ * The review that lifts an operation's example-output hold, or undefined: an example file is not a
+ * container statement (owner decisions, 2026-12-10), so where no documentation states the example's
+ * container, a review bound to the model page's pinned digest, with a maker's source or a check
+ * that covers the operation, lets the key go on. A re-pinned page holds the key again until a
+ * review reads it. Gallery still saves only a complete MP4.
+ */
+export function liftedExample(row: DerivedRow, operation: string) {
+	const container = row.examples?.[operation];
+	if (!container || container === "mp4" || container === "none") return undefined;
+	return exampleContainerReview(row.model, operation, container, pinnedPage);
 }
 
 /**

@@ -259,6 +259,74 @@ describe("each 2026-12-09 paid check record that settled MP4 (rule 3, *Record*)"
 	);
 });
 
+// Hailuo 02's first attempt, rule 3's cheapest request at 512P, was refused on 2026-12-09. The
+// owner approved one retry at 768P (decisions, owner decisions 2026-12-10), which settled MP4.
+describe("MiniMax-Hailuo-02's owner-approved retry (rule 3)", () => {
+	const first = recordFile("MiniMax-Hailuo-02");
+	const retry = recordFile("MiniMax-Hailuo-02.retry");
+	const pin = inventory.text.find((entry) => entry.model === "MiniMax-Hailuo-02");
+
+	test("the refused first attempt is kept, read nothing and binds nothing", () => {
+		expect(first).toMatchObject({ date: "2026-12-09", outcome: "other", reads: [] });
+		expect(first.request.body.resolution).toBe("512P");
+		expect(first.acknowledgement).toMatchObject({ status: 400, body: { data: null } });
+		expect(first.estimate.credits).toBe("11.6");
+		expect(containerRecords.filter(({ model }) => model === "MiniMax-Hailuo-02")).toEqual([retry]);
+	});
+
+	test("the retry sent the first attempt's body at 768P once, ran under the same pins and settled MP4", () => {
+		expect(retry).toMatchObject({ model: "MiniMax-Hailuo-02", date: "2026-12-10", outcome: "mp4" });
+		expect(retry.request.body).toEqual({ ...first.request.body, resolution: "768P" });
+		expect(retry.page).toEqual(first.page);
+		expect(retry.statusGuide).toEqual(first.statusGuide);
+		expect(retry.page.sha256).toBe(pin?.sha256);
+		expect(retry.statusGuide.sha256).toBe(videoStatusGuide.sha256);
+		expect(retry.notes[0].note).toContain("owner's express approval");
+		// The page documents `video` on submit (168), and every read is generation.task.
+		expect(retry.acknowledgement).toMatchObject({
+			status: 200,
+			body: { object: "video", model: "MiniMax-Hailuo-02", id: "tsk_vid_REDACTED" },
+		});
+		expect(retry.acknowledgement.body.task_id).toBe(retry.acknowledgement.body.id);
+		for (const read of retry.reads)
+			expect(read.body).toMatchObject({
+				id: "tsk_vid_REDACTED",
+				model: "MiniMax-Hailuo-02",
+				object: "generation.task",
+			});
+		const last = retry.reads.at(-1);
+		expect(last.body).toMatchObject({ status: "completed", result: { type: "video" } });
+		expect(last.body.result.data).toEqual([{ url: "https://REDACTED", format: "mp4" }]);
+		expect(last.billing).toEqual({ status: "settled", credits: "38.8", cost_usd: "0.194" });
+		expect(retry.download).toMatchObject({
+			status: 200,
+			bytes: 693_112,
+			sha256: "df99bc796236d3c114997b05a5ddd251303260e1291db21a74350c21e90607dc",
+			contentType: "video/mp4",
+		});
+		expect(retry.file).toMatchObject({
+			sha256: retry.download.sha256,
+			bytes: 693_112,
+			brand: "isom",
+			frame: { width: 1366, height: 768 },
+			duration: 5.875,
+			tracks: [{ type: "video", samples: 141 }],
+		});
+	});
+
+	test("its note binds the retry, the page and the status guide, and the text key stays held on frames", () => {
+		const note = containerNotes.find(({ model }) => model === "MiniMax-Hailuo-02");
+		expect(note).toEqual({
+			model: "MiniMax-Hailuo-02",
+			reviewed: "2026-12-10",
+			record: containerRecordDigest(retry),
+			page: String(pin?.sha256),
+			statusGuide: videoStatusGuide.sha256,
+		});
+		expect(pin && "firstMissing" in pin && pin.firstMissing).toMatch(/^frames: /);
+	});
+});
+
 describe("the container note (decision rule 3)", () => {
 	test.each(settled.map(([model]) => model))(
 		"%s's note binds its own record and the current page and status guide",
@@ -276,11 +344,39 @@ describe("the container note (decision rule 3)", () => {
 		},
 	);
 
-	test("the records awaiting a decision stay unbound", () => {
-		for (const model of ["MiniMax-Hailuo-02", "kling-video-o1"]) {
-			expect(containerNotes.some((note) => note.model === model)).toBe(false);
-			expect(containerRecords.some((record) => record.model === model)).toBe(false);
-		}
+	test("kling-video-o1's refused check is kept, settles nothing and binds nothing", () => {
+		const record = recordFile("kling-video-o1");
+		expect(record).toMatchObject({ date: "2026-12-10", outcome: "other" });
+		// Its one read, a read-only lookup by the business ID, found no task; the charge stays open.
+		expect(record.reads).toEqual([
+			{
+				at: "2026-12-10T13:11:43.612Z",
+				status: 404,
+				body: { code: "task_not_found", message: "Task not found.", data: null },
+			},
+		]);
+		expect(record.notes.at(-1).note).toContain("the 36-credit estimate stays provisional");
+		expect(record.estimate.credits).toBe("36");
+		// Rule 3's cheapest text request, sent once with Siluet's own business ID.
+		expect(record.request.body).toEqual({
+			model: "kling-video-o1",
+			prompt: "A paper boat drifts across a still pond at dawn.",
+			mode: "std",
+			duration: 3,
+			aspect_ratio: "16:9",
+			client_business_id: "siluet-check-645adde0-8fca-46cf-9d75-8a30797c285d",
+		});
+		expect(record.acknowledgement).toMatchObject({
+			status: 400,
+			body: { code: "fail_to_fetch_task", data: null },
+		});
+		expect(record.acknowledgement.body).not.toHaveProperty("id");
+		expect(record.page.sha256).toBe(
+			inventory.text.find((entry) => entry.model === "kling-video-o1")?.sha256,
+		);
+		expect(record.notes.at(-1).note).toContain("needs the owner's express approval");
+		expect(containerNotes.some((note) => note.model === "kling-video-o1")).toBe(false);
+		expect(containerRecords.some((entry) => entry.model === "kling-video-o1")).toBe(false);
 	});
 
 	test("binds each ID's record, page and status guide digests, and lets both rows queue", () => {
