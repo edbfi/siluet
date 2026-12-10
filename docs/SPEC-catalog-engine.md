@@ -1,5 +1,7 @@
 # Catalog engine · V1
 
+**D2 batch amendment, approved 2026-12-10.** For independently reviewed Generates in one unchanged draft, [upload activity](SPEC-upload-activity.md#open-batches-and-hosted-copies) defines copy sharing, retention in memory, replacement consent and stage custody.
+
 The [provider privacy decision](decisions.md#provider-privacy-notices) supersedes this spec’s earlier provider-policy wording in Review, consent and acceptance tests. The README links to each provider’s policies. For Poyo.ai files, [attachment pricing](SPEC-poyo-attachment-pricing.md) supersedes the earlier upload-price and unknown-total consent wording.
 
 **Upload activity (approved 2026-12-09).** [Upload activity](SPEC-upload-activity.md#8-amendments) amends G8c, G8d's Review, custody, receipt and throttling clauses and their tests, Bria's upload and the ToAPIs Mini upload rules: Queue can be pressed while files are still being prepared, a second claim waits in line instead of being refused as busy, an upload 429 or uncertain upload is retried up to five times, and the 60-second upload deadline gives way to per-provider bounds. Every submission is still sent once.
