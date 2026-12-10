@@ -37,8 +37,7 @@ export type SubmitObject = "generation.task" | "video";
 const taskObject: readonly SubmitObject[] = ["generation.task"];
 /**
  * A task envelope for the exact model. Without a business ID (G11a decision 2) the task ID alone
- * correlates it, and any `client_business_id` it carries is not Siluet's. A `task_id` beside `id`
- * must name the same task (the submit rule).
+ * correlates it, and any `client_business_id` it carries is not Siluet's.
  */
 function task(
 	value: unknown,
@@ -50,7 +49,6 @@ function task(
 		(objects as readonly unknown[]).includes(value.object) &&
 		value.model === expectedModel &&
 		isTaskId(value.id) &&
-		(!("task_id" in value) || value.task_id === value.id) &&
 		(!("success" in value) || value.success === true) &&
 		(business === null || !("client_business_id" in value) || value.client_business_id === business)
 		? { ...value, id: value.id }
@@ -149,8 +147,11 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				body: payload,
 			});
 			const result = task(response.body, business, payload.model, objects);
+			// The submit rule: a `task_id` beside `id` names the same task. Reads document `id` alone.
 			if (response.ok)
-				return result && result.error == null
+				return result &&
+					result.error == null &&
+					(!("task_id" in result) || result.task_id === result.id)
 					? { kind: "accepted", taskId: result.id }
 					: { kind: "unknown" };
 			if (submitThrottled(response.status, response.category, response.body))

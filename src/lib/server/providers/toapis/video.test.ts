@@ -533,6 +533,17 @@ describe("Wan 3.0's uncorrelated submission and reads", () => {
 		}
 	});
 
+	test("a status read is judged by its documented id alone: an undocumented task_id never pauses it", async () => {
+		const adapter = createToapisVideo(async () =>
+			Response.json({ ...record.reads[0].body, task_id: "tsk_vid_other" }),
+		);
+		expect(await adapter.status("fixture", null, taskId, body.model)).toMatchObject({
+			kind: "observed",
+			state: "waiting",
+			taskId,
+		});
+	});
+
 	test("other rows still accept only generation.task on submit", async () => {
 		const adapter = createToapisVideo(async () =>
 			Response.json({ ...envelope, model: flashBody.model, object: "video" }),
