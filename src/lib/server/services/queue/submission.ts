@@ -219,7 +219,7 @@ export async function createSubmissionQueue(
 		if (prior) return replay(prior);
 		const resolved = resolveDerived(live, rows, contracts);
 		if (!resolved) return stale;
-		const { row, request } = resolved;
+		const { row, request, options } = resolved;
 		const bound = wording(row, live.draft.options);
 		if (derivedBlocked(row, bound)) return invalid;
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
@@ -285,7 +285,7 @@ export async function createSubmissionQueue(
 			.then((result) => {
 				if ("storage" in result && result.storage)
 					prompts?.save(id, result.storage, () =>
-						fieldSnapshot("image", row.key, request.body, live.draft.options, row.fields),
+						fieldSnapshot("image", row.key, request.body, options, row.fields),
 					);
 				return result;
 			})

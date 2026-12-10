@@ -1082,6 +1082,35 @@ describe("derived file edits", () => {
 		}
 	});
 
+	test("a derived file claim saves the count validation supplied, not only the submitted options", async () => {
+		const h = await harness();
+		const sentinel = sentinelPrompts(h.db);
+		try {
+			const api = await h.queue({ prompts: sentinel.claims });
+			const slots: Slot[] = [await h.staged(1), remote];
+			const { n: _count, ...options } = createDerivedDraft(wan).options;
+			const withoutCount = (value: ReturnType<typeof body>) => ({
+				...value,
+				draft: { ...value.draft, options },
+			});
+			const review = await api.review(h.scope, parse(withoutCount(body(wan, slots))));
+			if (!("token" in review)) throw new Error(`Expected Review: ${JSON.stringify(review)}`);
+			const clicked = click(wan, slots, review);
+			const claimed = await api.submit(h.scope, {
+				...clicked,
+				draft: { ...clicked.draft, options },
+			});
+			if (!("jobId" in claimed)) throw new Error(`Expected a claim: ${JSON.stringify(claimed)}`);
+			const saved = JSON.parse((await sentinel.store.read(claimed.jobId))?.draft ?? "");
+			expect(saved.options).toMatchObject({ n: 1 });
+			await h.edited;
+			await api.close();
+		} finally {
+			await sentinel.close();
+			await h.close();
+		}
+	});
+
 	test("a claimed Review replays after a re-pin removes its row; a new claim on a missing or narrowed row is stale", async () => {
 		const h = await harness();
 		try {

@@ -2053,6 +2053,39 @@ describe("stored prompts at the image claim seams (SPEC-stored-prompts)", () => 
 		await sentinel.turnOffAndExpectNone(["sentinel-derived-image"]);
 	});
 
+	test("a derived image claim saves the count validation supplied, not only the submitted options", async () => {
+		expect(await providerStore(db).save("poyo", "fixture-poyo", 124, false, 1)).toBe(true);
+		const api = await promptQueue();
+		const row = derivedRows.row({
+			provider: "poyo",
+			model: "seedream-4.5",
+			route: "POST /api/generate/submit",
+			operation: "text-to-image",
+		});
+		if (!row) throw new Error("No row.");
+		const { n: _count, ...options } = createDerivedDraft(row).options;
+		const body = {
+			draft: { ...createDerivedDraft(row), options, prompt: "sentinel-default-count" },
+			operationKey: row.key,
+			count: 1,
+			retryLimit: 0,
+			acceptUnknown: false,
+		};
+		const input = parseDerivedRequest(body, "review");
+		if (!input) throw new Error("Invalid fixture.");
+		const review = await api.review("owner", input);
+		if (!("token" in review)) throw new Error("Expected Review");
+		const click = parseDerivedRequest(
+			{ ...body, acceptUnknown: true, token: review.token },
+			"submit",
+		);
+		if (!click) throw new Error("Invalid click.");
+		const claimed = await api.submit("owner", click);
+		if (!("jobId" in claimed)) throw new Error(`Expected a claim: ${JSON.stringify(claimed)}`);
+		const saved = JSON.parse((await sentinel.store.read(claimed.jobId))?.draft ?? "");
+		expect(saved.options).toMatchObject({ n: 1 });
+	});
+
 	test("with storing off from the start, a claim writes no marker anywhere", async () => {
 		expect(
 			await sentinel.privacy.set({ enabled: false, expectedRevision: 0, confirm: true }),

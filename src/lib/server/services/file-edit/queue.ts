@@ -260,7 +260,10 @@ function resolveFile(live: DerivedFileRequest, rows: DerivedRows, contracts: Ima
 	const validated = validateDerivedDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const template = buildDerivedFor(row, validated.draft);
-	return validDerivedBody(live.key, schemas, template) ? { row, schemas, template } : null;
+	// `options` are the reviewed values, with any count validation supplied, for the saved draft.
+	return validDerivedBody(live.key, schemas, template)
+		? { row, schemas, template, options: validated.draft.options }
+		: null;
 }
 
 /**
@@ -1465,7 +1468,7 @@ export async function createFileQueue(
 					"image",
 					resolved.row.key,
 					resolved.template.body,
-					live.draft.options,
+					resolved.options,
 					resolved.row.fields,
 				),
 			...imageClaim(live),
