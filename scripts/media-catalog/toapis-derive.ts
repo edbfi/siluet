@@ -499,24 +499,36 @@ export function renderToapisSchemas() {
  * built them. Server-only (D9): the browser row carries none.
  */
 export function renderToapisContracts() {
-	return `${canonicalJson(
-		Object.fromEntries(
-			toapisQueueRows().map((row) => [
+	const rows = toapisQueueRows();
+	// Hash the full rows in the frozen object-row format ToAPIs image jobs already store.
+	// Keep this independent of how the browser projection encodes its rows.
+	const legacyProjection = tabulate(rows, {
+		shared: { key: { provider: "toapis", route } },
+		tables: ["fields", "combinations", "d4", "prompt", "page", "saveBound", "references"],
+	});
+	return `${canonicalJson({
+		revision: sha256(`${canonicalJson(legacyProjection)}\n`),
+		rows: Object.fromEntries(
+			rows.map((row) => [
 				keyOf(row),
 				sha256(canonicalJson({ row, schemas: toapisSchemas(row, pageOf(row.key.model)) })),
 			]),
 		),
-	)}\n`;
+	})}\n`;
 }
 
 /**
- * The composer rows in the compact format: ToAPIs' route shared, each repeated value once in its
- * table (projection-tables.ts lists them), and each row as an array in `columns` order.
+ * The composer shows the page date and the first seven digest characters. Keep the full
+ * digests in the descriptors and bind them into the server's contracts.
  */
 export function renderToapisQueue() {
+	const rows = toapisQueueRows().map(({ page, ...row }) => ({
+		...row,
+		page: { ...page, sha256: page.sha256.slice(0, 7) },
+	}));
 	return `${canonicalJson(
-		tabulateQueue(toapisQueueRows(), {
-			shared: { key: { provider: "toapis", route } },
+		tabulateQueue(rows, {
+			shared: { key: { provider: "toapis", route }, page: {} },
 			tables: [
 				"combinations",
 				"count",
@@ -524,7 +536,8 @@ export function renderToapisQueue() {
 				"key.model",
 				"key.operation",
 				"prompt",
-				"page",
+				"page.accessed",
+				"page.sha256",
 				"saveBound",
 				"references",
 			],
