@@ -105,6 +105,55 @@ describe("saving", () => {
 	});
 });
 
+describe("reading for Jobs", () => {
+	test("previews only the listed claims, collapsing whitespace before cutting at 160 code points", async () => {
+		const prompts = store();
+		const claimed = await setting();
+		const prefix = `A ${"😀".repeat(154)} B`;
+		const exact = `\u00a0A\t\n${"😀".repeat(154)}\u2003B\0C\u3000`;
+		const long = `${exact}${" ".repeat(20_000)}tail`;
+		await prompts.save("exact", claimed, snapshot(exact));
+		await prompts.save("long", claimed, snapshot(long));
+		const edge = `${"😀".repeat(159)}\0`;
+		await prompts.save("edge", claimed, snapshot(`${edge}\0X`));
+		await prompts.save("null", claimed, { ...snapshot("private draft"), prompt: null });
+		await prompts.save("other", claimed, snapshot("unlisted"));
+		expect(await prompts.previews(["long", "exact", "edge", "null", "absent", "exact"])).toEqual({
+			revision: 0,
+			state: "available",
+			previews: { exact: `${prefix}\0C`, long: `${prefix}\0C…`, edge: `${edge}…` },
+		});
+		expect(await prompts.fullPrompt("long")).toEqual({
+			revision: 0,
+			state: "available",
+			prompt: long,
+		});
+		expect(await prompts.fullPrompt("null")).toMatchObject({ prompt: null });
+		await prompts.close();
+		expect(await prompts.fullPrompt("long")).toMatchObject({ prompt: null });
+		expect(await prompts.previews(["long"])).toMatchObject({ previews: {} });
+	});
+
+	test("a read queued behind a failed turn-off sees its committed revision and no prompt", async () => {
+		const prompts = store({ unlink: () => Promise.reject(new Error("unlink failed")) });
+		await prompts.save("saved", await setting(), snapshot("private"));
+		const turnOff = promptPrivacy(installation, prompts).set({
+			enabled: false,
+			expectedRevision: 0,
+			confirm: true,
+		});
+		const full = prompts.fullPrompt("saved");
+		expect(await turnOff).toMatchObject({ status: 503 });
+		expect(await full).toEqual({ revision: 1, state: "deleting", prompt: null });
+		expect(await prompts.previews(["saved"])).toEqual({
+			revision: 1,
+			state: "deleting",
+			previews: {},
+		});
+		await prompts.close();
+	});
+});
+
 describe("deletion", () => {
 	test("a write queued before a turn-off, and one saved after the dialog opened, are deleted", async () => {
 		const prompts = store();

@@ -1,11 +1,13 @@
 <script lang="ts">
-import { tick } from "svelte";
+import { onMount, tick } from "svelte";
+import JobPrompt from "#lib/components/jobs/JobPrompt.svelte";
 import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
 import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
 import { pickerToken } from "#lib/shared/media-catalog/picker.ts";
 import { releasedModels, releasedOperations } from "#lib/shared/media-catalog/registry.ts";
+import { subscribePromptNotices } from "#lib/shared/prompts/notices.ts";
 import { enhance, type SubmitFunction } from "$app/forms";
 import { invalidate } from "$app/navigation";
 import type { PageProps } from "./$types";
@@ -13,6 +15,46 @@ import { fileCountLabel, fileStateLabel } from "./file-state.ts";
 import { styles } from "./jobs-styles.ts";
 
 let { data, form }: PageProps = $props();
+let minimumPromptRevision = $state(0);
+let hiddenPrompts = $state.raw<PageProps["data"]["prompts"] | null>(null);
+// Drop the mounted disclosures while refreshing, and keep pre-deletion data out even
+// if a Jobs reload had already captured it when the notice arrived.
+const prompts = $derived(
+	data.prompts !== hiddenPrompts &&
+		(data.prompts.revision === null || data.prompts.revision >= minimumPromptRevision)
+		? data.prompts
+		: null,
+);
+$effect(() => {
+	if (hiddenPrompts && data.prompts !== hiddenPrompts) hiddenPrompts = null;
+});
+function refreshPrompts(revision: number) {
+	minimumPromptRevision = Math.max(minimumPromptRevision, revision);
+	hiddenPrompts = data.prompts;
+	void invalidate("studio:jobs");
+}
+onMount(() => {
+	const unsubscribe = subscribePromptNotices(data.prompts.revision, refreshPrompts);
+	const visible = () => {
+		if (document.visibilityState === "visible") void invalidate("studio:jobs");
+	};
+	const hide = (event: PageTransitionEvent) => {
+		if (event.persisted) hiddenPrompts = data.prompts;
+	};
+	const restore = (event: PageTransitionEvent) => {
+		if (event.persisted) visible();
+	};
+	document.addEventListener("visibilitychange", visible);
+	addEventListener("pagehide", hide);
+	addEventListener("pageshow", restore);
+	return () => {
+		unsubscribe();
+		document.removeEventListener("visibilitychange", visible);
+		removeEventListener("pagehide", hide);
+		removeEventListener("pageshow", restore);
+	};
+});
+
 type Action = "refresh" | "download" | "lookup" | "missing";
 let pending = $state<Record<string, Action | undefined>>({});
 const outcomeLabels = {
@@ -166,6 +208,14 @@ function submit(id: string, action: Action): SubmitFunction {
 	<time datetime={new Date(time).toISOString()}>{clock.format(time)} UTC</time>
 {/snippet}
 
+{#snippet prompt(id: string)}
+	{#if prompts}
+		{#key prompts.revision}
+			<JobPrompt {id} view={prompts} />
+		{/key}
+	{/if}
+{/snippet}
+
 {#snippet jobRow(job: Job)}
 	{#if job}
 		{@const entry = releasedOperations.find(
@@ -206,6 +256,9 @@ function submit(id: string, action: Action): SubmitFunction {
 					{job.taskId && (job.batchId || job.file) ? ` · Task ${job.taskId}` : ""}
 				</p>
 			</header>
+			{#if !job.batchId && job.operation !== "image-background-removal"}
+				{@render prompt(job.id)}
+			{/if}
 			{#if job.frames && !job.file}
 				<!-- A link-frame job names its frames by role; their links never return (G8). A local-frame
 				job names them in its file count instead (G8c). -->
@@ -462,6 +515,7 @@ function submit(id: string, action: Action): SubmitFunction {
 		{#each data.batches as batch (batch.id)}
 			<section class={styles.job} id={`job-${batch.id}`} aria-label="Image batch">
 				<h2 class={styles.heading}>Seedream 5.5 batch · {seedreamProviderNames[batch.provider]}</h2>
+				{@render prompt(batch.id)}
 				<p>{batch.requests.length} requests · {batch.retryLimit} extra attempts per request</p>
 				<p>
 					{batch.reason ? stopReasons[batch.reason] : "Dispatch authorized until"}

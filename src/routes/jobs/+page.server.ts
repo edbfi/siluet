@@ -19,7 +19,13 @@ export const load: PageServerLoad = async ({ locals, depends }) => {
 		if (retriedBefore.has(job.id) || locals.studio.autoSave.retryingMissing(job.id))
 			retrying[job.id] = true;
 	}
-	return { ...history, saving, retrying, now: Date.now() };
+	const claimIds = [...history.jobs, ...history.batches].map(({ id }) => id);
+	const prompts = await locals.studio.prompts.previews(claimIds).catch(() => ({
+		revision: null,
+		state: "unavailable" as const,
+		previews: {},
+	}));
+	return { ...history, saving, retrying, now: Date.now(), prompts };
 };
 
 async function jobId({ request }: RequestEvent) {

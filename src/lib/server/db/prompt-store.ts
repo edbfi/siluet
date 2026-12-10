@@ -2,7 +2,7 @@ import type { Stats } from "node:fs";
 import { chmod, lstat, mkdir, readdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { connect } from "@tursodatabase/database";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/tursodatabase/database";
 import { syncDirectory } from "./directory-sync";
 
@@ -41,6 +41,8 @@ export type PromptConnection = {
 	insert(row: PromptRow): Promise<void>;
 	/** The row saved under one claim ID, or null. */
 	get(claimId: string): Promise<PromptRow | null>;
+	fullPrompt(claimId: string): Promise<string | null>;
+	previews(claimIds: readonly string[]): Promise<Record<string, string>>;
 	count(): Promise<number>;
 	close(): Promise<void>;
 };
@@ -113,6 +115,44 @@ async function checkFiles(folder: string, revision: number) {
 
 type Drizzle = ReturnType<typeof drizzle>;
 
+// ECMAScript whitespace and line terminators other than ASCII space.
+const whitespace =
+	"\t\n\v\f\r\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
+const previewLimit = 160;
+const normalizedPrompt = [...whitespace].reduce<SQL>(
+	(text, character) => sql`replace(${text}, ${character}, ' ')`,
+	sql`prompt`,
+);
+
+/** Collapse runs of whitespace and stop at 160 code points inside the database. */
+async function readPreviews(db: Drizzle, claimIds: readonly string[]) {
+	// SQLite's text substr stops at NUL. Handle the prefix before each NUL as text,
+	// then advance past the NUL by slicing bytes. Most prompts need just the final SELECT.
+	const nul = sql`instr(rest, char(0))`;
+	const segment = sql`substr(rest, 1, remaining)`;
+	const rows = await db.all<{ id: string; preview: string }>(sql`
+		WITH RECURSIVE collapse(id, rest) AS (
+			SELECT claim_id, trim(${normalizedPrompt})
+			FROM job_prompt
+			WHERE claim_id IN (SELECT value FROM json_each(${JSON.stringify(claimIds)}))
+				AND prompt IS NOT NULL
+			UNION ALL
+			SELECT id, replace(rest, '  ', ' ') FROM collapse WHERE instr(rest, '  ') > 0
+		), preview(id, text, rest, remaining) AS (
+			SELECT id, '', rest, ${previewLimit} FROM collapse WHERE instr(rest, '  ') = 0
+			UNION ALL
+			SELECT id, text || ${segment} || char(0),
+				CAST(substr(CAST(rest AS BLOB), length(CAST(${segment} AS BLOB)) + 2) AS TEXT),
+				remaining - ${nul}
+			FROM preview WHERE ${nul} BETWEEN 1 AND remaining
+		)
+		SELECT id, text || ${segment} ||
+			CASE WHEN length(rest) > remaining OR ${nul} > remaining THEN '…' ELSE '' END AS preview
+		FROM preview WHERE ${nul} = 0 OR ${nul} > remaining
+	`);
+	return Object.fromEntries(rows.map(({ id, preview }) => [id, preview]));
+}
+
 function promptConnection(db: Drizzle, close: () => Promise<void>): PromptConnection {
 	return {
 		async insert(row) {
@@ -130,6 +170,13 @@ function promptConnection(db: Drizzle, close: () => Promise<void>): PromptConnec
 				FROM job_prompt WHERE claim_id=${claimId}`);
 			return row ?? null;
 		},
+		async fullPrompt(claimId) {
+			const row = await db.get<{ prompt: string | null }>(
+				sql`SELECT prompt FROM job_prompt WHERE claim_id=${claimId}`,
+			);
+			return row?.prompt ?? null;
+		},
+		previews: (claimIds) => readPreviews(db, claimIds),
 		async count() {
 			const row = await db.get<{ n: number }>(sql`SELECT count(*) AS n FROM job_prompt`);
 			return row?.n ?? 0;

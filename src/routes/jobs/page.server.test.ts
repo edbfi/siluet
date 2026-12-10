@@ -10,7 +10,13 @@ test("Jobs keeps refreshing a set whose Retry missing positions finished during 
 				history: async () => {
 					// The retry finishes, and its new saved count commits, just after this read.
 					read = true;
-					return { jobs: [{ id: "set" }] };
+					return { jobs: [{ id: "set" }], batches: [{ id: "batch" }] };
+				},
+			},
+			prompts: {
+				previews: async (ids: string[]) => {
+					expect(ids).toEqual(["set", "batch"]);
+					return { state: "available", revision: 3, previews: { set: "preview" } };
 				},
 			},
 			autoSave: {
@@ -22,4 +28,5 @@ test("Jobs keeps refreshing a set whose Retry missing positions finished during 
 	};
 	const data = (await load({ locals, depends: () => {} } as never)) as Record<string, unknown>;
 	expect(data.retrying).toEqual({ set: true });
+	expect(data.prompts).toEqual({ state: "available", revision: 3, previews: { set: "preview" } });
 });
