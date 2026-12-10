@@ -361,7 +361,7 @@ test("a frame row's aspect ratio follows a local starting frame, keeps a chosen 
 		await expect(page.getByText(frameLinkLine)).toBeVisible();
 
 		// The ending frame never sets the ratio.
-		await openFrames(page, origin, "veo3.1-fast", "First and last frame");
+		await openFrames(page, origin, "gemini-omni-1.2-flash", "First and last frame");
 		await startFrame(page, 2000, 3000, "Ending frame");
 		await expect(ratio(page, "16:9")).toBeChecked();
 		await startFrame(page, 2000, 3000);

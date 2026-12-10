@@ -63,8 +63,9 @@ test("the video composer's helpers never write to a row", () => {
 	);
 	expect(rows).toStrictEqual([...videoQueueRows]);
 	// 75 since Seedance 1.5 Pro's three rows left at its retirement (31c3c39), and 80 since MAGI-2's
-	// and Kling 3.0's and 3.0 Turbo's Standard and Pro text rows queued (2026-12-10).
-	expect(rows).toHaveLength(80);
+	// and Kling 3.0's and 3.0 Turbo's Standard and Pro text rows queued (2026-12-10). 76 since Veo 3.1
+	// Fast's and Quality's text and first-and-last-frame rows left at their retirement (2026-12-10).
+	expect(rows).toHaveLength(76);
 	const link = (name: string) => `https://media.example.com/${name}.png`;
 	for (const row of rows) {
 		// A frame or reference row validates whole only with its links.
@@ -118,9 +119,10 @@ test("the picker's four groups never write to a row", () => {
 		...frozenRows<ReviewOnlyRow>("./toapis-picker.json"),
 	];
 	expect(rows).toStrictEqual([...pickerRows]);
-	// 170 Poyo.ai rows since 31c3c39 added HappyWan, HappyWan Prime, MAGI-2 and Nano Banana 3, and
-	// 40 ToAPIs image rows since its ledger added both Nano Banana 3 pages.
-	expect(rows).toHaveLength(170 + 40);
+	// 170 Poyo.ai rows since 31c3c39 added HappyWan, HappyWan Prime, MAGI-2 and Nano Banana 3, 174
+	// since the docs index listed Flux 3.1's four IDs (2026-12-10), and 40 ToAPIs image rows since
+	// its ledger added both Nano Banana 3 pages.
+	expect(rows).toHaveLength(174 + 40);
 	// The video Review-only list adds ToAPIs' held text keys after the projected rows.
 	expect(pickerGroups(rows)).toStrictEqual({
 		queueImageRows,

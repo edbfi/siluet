@@ -159,8 +159,9 @@ export const modelPages: Readonly<Record<string, ModelPage>> = {
 		models: ["seedance-2.5-flash"],
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `default-rainy-violinist-720p-1d863c9c28ee.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
 	},
+	// Since 2026-12-10 the page lists `veo3.1-lite` alone: Poyo.ai retired veo3.1-fast and -quality.
 	"veo-3-1": {
-		models: ["veo3.1-fast", "veo3.1-quality", "veo3.1-lite"],
+		models: ["veo3.1-lite"],
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `lite-blue-whale-output.mp4`, a veo3.1-lite example whose name states no mode; no text-mode sentence promises several outputs.",
 	},
 	"veo-3-1-official": {

@@ -28,7 +28,7 @@ import {
 } from "./derive";
 import { rowSchemas } from "./queue-build";
 import pageReviews from "./sources/page-reviews.json";
-import catalogSource from "./sources/poyo-31c3c39.json";
+import catalogSource from "./sources/poyo-c7d4ccd.json";
 
 const rows = deriveRows();
 const row = (model: string) => {
@@ -124,7 +124,7 @@ describe("frame narrowings", () => {
 		}
 	});
 
-	test("value overrides: Seedance 2.5 Flash and Seedance 2.5 frames send auto, Veo first-and-last sends frame", () => {
+	test("value overrides: Seedance 2.5 Flash and Seedance 2.5 frames send auto", () => {
 		for (const model of ["seedance-2.5-flash", "seedance-2.5"])
 			for (const operation of [ff, flf]) {
 				expect(narrowedDomain(row(model), option(model, "aspect_ratio"), operation).values).toEqual(
@@ -134,15 +134,8 @@ describe("frame narrowings", () => {
 					narrowedDomain(row(model), option(model, "aspect_ratio"), "text-to-video").values,
 				).toContain("16:9");
 			}
-		for (const model of ["veo3.1-fast", "veo3.1-quality"]) {
-			expect(narrowedDomain(row(model), option(model, "generation_type"), flf).values).toEqual([
-				"frame",
-			]);
-			expect(narrowedDomain(row(model), option(model, "generation_type"), ff).values).toEqual([
-				"frame",
-				"reference",
-			]);
-		}
+		// Veo 3.1 Fast's and Quality's first-and-last `generation_type: "frame"` left with their
+		// catalog entries at c7d4ccd, after their retirement.
 		expect(
 			frameOverrides.map(({ model, field, operation }) => `${model} ${field} ${operation}`).sort(),
 		).toEqual([
@@ -150,8 +143,6 @@ describe("frame narrowings", () => {
 			"seedance-2.5 aspect_ratio first-frame-to-video",
 			"seedance-2.5-flash aspect_ratio first-and-last-frame-to-video",
 			"seedance-2.5-flash aspect_ratio first-frame-to-video",
-			"veo3.1-fast generation_type first-and-last-frame-to-video",
-			"veo3.1-quality generation_type first-and-last-frame-to-video",
 		]);
 	});
 
@@ -537,15 +528,6 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 		).toEqual([]);
 		expect(
 			optionObligations(
-				key("veo3.1-fast", flf),
-				row("veo3.1-fast"),
-				option("veo3.1-fast", "generation_type"),
-				undefined,
-				"G8",
-			),
-		).toEqual([]);
-		expect(
-			optionObligations(
 				key("kling-4.0-flash", ff),
 				row("kling-4.0-flash"),
 				option("kling-4.0-flash", "resolution"),
@@ -655,7 +637,12 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 				1 + // MAGI-2's text never sends auto, so its 1080p × auto item leaves.
 				2 + // MAGI-2's 21:9 is held over the caps, and its 4:3 and 3:4 as an area tier.
 				8 - // Rule 7's two Kling 4.0 keys: 4.0's HDR, five held cells and three auto cells, and Flash's auto ratio, less the two keys.
-				2, // One output by default (2026-12-10): Images offers ToAPIs Kling Image 4.0's `n` 1–9 on its two keys.
+				2 - // One output by default (2026-12-10): Images offers ToAPIs Kling Image 4.0's `n` 1–9 on its two keys.
+				31 + // Veo 3.1 Fast and Quality, retired on 2026-12-10: their three held keys and 28 open options leave,
+				7 + // and their seven keys are provider unsupported.
+				1 + // veo3.1-lite's duration: its spec's 8 alone against the catalog's 4, 6 and 8 (question 8).
+				1 + // Nano Banana 3 Official's layered SVG generation (text-to-svg), pending in Phase 3.
+				23, // Flux 3.1's four keys and 19 options, placed on 2026-12-10 (15 pending, four question 10).
 		);
 		const elements = result.items.filter(
 			(item) =>

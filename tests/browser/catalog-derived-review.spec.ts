@@ -9,7 +9,7 @@ import { claimOwner, ownerRequest } from "./owner-session";
 import { test } from "./studio-test";
 
 const samePath =
-	"Same request path as verified Seedream 5.5 on Poyo.ai. Options from Poyo.ai's schema dated 2026-12-09 (31c3c39). This model was not tested individually.";
+	"Same request path as verified Seedream 5.5 on Poyo.ai. Options from Poyo.ai's schema dated 2026-12-10 (c7d4ccd). This model was not tested individually.";
 const access =
 	"Poyo.ai does not publish per-key model access. Siluet has checked only that this key works.";
 const gallery =

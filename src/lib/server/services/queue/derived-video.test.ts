@@ -220,7 +220,7 @@ describe("Review, claim and replay", () => {
 		expect(review.blockers).toEqual([]);
 		expect(review.wording).toEqual(derivedVideoWording(rowOf("h3-max-turbo")));
 		expect(review.wording.samePath).toBe(
-			"Same request path as verified H3 Max on Poyo.ai. Options from Poyo.ai's schema dated 2026-12-09 (31c3c39). This model was not tested individually.",
+			"Same request path as verified H3 Max on Poyo.ai. Options from Poyo.ai's schema dated 2026-12-10 (c7d4ccd). This model was not tested individually.",
 		);
 		expect(review.wording.save).toContain("up to 15 seconds");
 		expect(review.preview).toEqual({

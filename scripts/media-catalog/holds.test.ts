@@ -26,7 +26,7 @@ import {
 import { countingBlockers, frameCells, holdSentences, holds, saveSeconds } from "./holds";
 import { reviewOnlyReason } from "./picker";
 import { queueRow } from "./queue";
-import catalogSource from "./sources/poyo-31c3c39.json";
+import catalogSource from "./sources/poyo-c7d4ccd.json";
 
 const rows = deriveRows();
 const row = (model: string) => {
@@ -96,7 +96,8 @@ describe("narrowings", () => {
 	});
 	test("Veo 3.1 offers only 8 s on every operation, and veo3.1-lite-official loses 4k", () => {
 		// The page's 8 seconds binds each mode, as the seedance-2-fast and Lite Official overrides do.
-		for (const model of ["veo3.1-fast", "veo3.1-quality", "veo3.1-lite"])
+		// veo3.1-lite offers text alone; Fast and Quality left with their catalog entries (c7d4ccd).
+		for (const model of ["veo3.1-lite"])
 			for (const operation of row(model).operations)
 				expect([
 					model,
@@ -188,7 +189,8 @@ describe("pending is per operation", () => {
 
 describe("holds", () => {
 	test("a frame hold is a key-level hold: held 4k cells on an offering key are no hold", () => {
-		expect(holds(row("veo3.1-fast"), "text-to-video")).toEqual({});
+		// veo3.1-lite holds its 4k cells and offers 720p and 1080p.
+		expect(holds(row("veo3.1-lite"), "text-to-video")).toEqual({});
 		expect(holds(row("gemini-omni-1.2-flash"), "text-to-video")).toEqual({});
 		expect(holds(row("h3-max-turbo"), "text-to-video")).toEqual({});
 		expect(holds(row("hailuo-03"), "text-to-video")).toEqual({ frame: holdSentences.frame });
@@ -273,7 +275,7 @@ describe("holds", () => {
 		});
 	});
 	test("an offering key without a hold still reads the output reason", () => {
-		for (const model of ["veo3.1-fast", "gemini-omni-1.2-flash"])
+		for (const model of ["veo3.1-lite", "gemini-omni-1.2-flash"])
 			expect(keyReasons(withOutput(model), "text-to-video")).toEqual([noOutput]);
 	});
 });

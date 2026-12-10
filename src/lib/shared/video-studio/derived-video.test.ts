@@ -65,7 +65,7 @@ test("every projected row starts on an offered cell and sends each frame field e
 });
 
 test("only offered cells are selectable: a held ratio is disabled beside its tier, and a held tier never", () => {
-	const veo = rowOf("veo3.1-fast");
+	const veo = rowOf("veo3.1-lite");
 	const options = createDerivedVideoDraft(veo).options;
 	// Both 4k cells are held, so 4k is never selectable.
 	expect(selectableValue(veo, options, "resolution", "4k")).toBe(false);
@@ -104,7 +104,7 @@ test("a non-ratio aspect_ratio value renders as a frame", () => {
 });
 
 test("the prompt follows the row's limit, and fields render from the projection", () => {
-	const row: VideoComposerRow = rowOf("veo3.1-fast");
+	const row: VideoComposerRow = rowOf("veo3.1-lite");
 	const draft = createDerivedVideoDraft(row);
 	expect(Object.keys(draft.options).sort()).toEqual(row.fields.map(({ wire }) => wire).sort());
 	// A silent row keeps Siluet's 4,000-byte envelope.

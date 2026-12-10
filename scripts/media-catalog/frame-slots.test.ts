@@ -21,7 +21,7 @@ import {
 import { cellVerdicts, frameCells, holdSentences } from "./holds";
 import { queueRow } from "./queue";
 import { frameRefusal } from "./queue-build";
-import catalogSource from "./sources/poyo-31c3c39.json";
+import catalogSource from "./sources/poyo-c7d4ccd.json";
 
 const rows = deriveRows();
 const row = (model: string) => {
@@ -41,6 +41,8 @@ const pair = { [ff]: urls("s"), [flf]: urls("s", "e") };
 /** Every frame row's slots by operation, or null where a role is not quoted. */
 const expected: Record<string, Record<string, Slot[] | null>> = {
 	"flux-3-max/image-to-video": pair,
+	// Placed on 2026-12-10 without a role note: the catalog does not list it.
+	"flux-3.1/image-to-video": { [ff]: null },
 	"flux-3/first-last-frame-to-video": { [flf]: urls("s", "e") },
 	"flux-3/image-to-video": { [ff]: urls("s") },
 	"gemini-omni-1.1-flash": pair,
@@ -87,10 +89,11 @@ const expected: Record<string, Record<string, Slot[] | null>> = {
 	"seedance-2-mini": pair,
 	"seedance-2.5": { [ff]: null, [flf]: null },
 	"seedance-2.5-flash": pair,
-	"veo3.1-fast": { [ff]: null, [flf]: urls("s", "e") },
+	// Retired on 2026-12-10, and gone from the catalog at c7d4ccd: their role notes went with it.
+	"veo3.1-fast": { [ff]: null, [flf]: null },
 	"veo3.1-fast-official": { [ff]: null, [flf]: urls("s", "e") },
 	"veo3.1-lite-official": { [ff]: null, [flf]: urls("s", "e") },
-	"veo3.1-quality": { [ff]: null, [flf]: urls("s", "e") },
+	"veo3.1-quality": { [ff]: null, [flf]: null },
 	"veo3.1-quality-official": { [ff]: null, [flf]: urls("s", "e") },
 	"vidu-q4": { [ff]: urls("s") },
 	"wan2.2-image-to-video-fast": { [ff]: null },
@@ -104,8 +107,8 @@ const expected: Record<string, Record<string, Slot[] | null>> = {
 const frameRows = rows.filter((candidate) => candidate.operations.some(isFrameOperation));
 
 describe("frame slots come from reviewed role notes", () => {
-	test("each of the 58 frame rows' slots, in role order", () => {
-		expect(frameRows).toHaveLength(58);
+	test("each of the 59 frame rows' slots, in role order", () => {
+		expect(frameRows).toHaveLength(59);
 		expect(frameRows.map(({ model }) => model)).toEqual(Object.keys(expected).sort());
 		for (const candidate of frameRows) {
 			const operations: string[] = candidate.operations.filter(isFrameOperation);
@@ -136,7 +139,8 @@ describe("frame slots come from reviewed role notes", () => {
 		deriveRow(ledgerRow(model), model, entryOf(model), { ...pinned, frameRoleNotes: notes });
 
 	test("each role note passes, fails on a changed quote and is stale on a changed hash", () => {
-		expect(frameRoleNotes.length).toBeGreaterThan(70);
+		// 71 until Veo 3.1 Fast's and Quality's two left with their catalog entries (c7d4ccd).
+		expect(frameRoleNotes).toHaveLength(69);
 		for (const note of frameRoleNotes) {
 			const swap = (next: FrameRoleNote) =>
 				derive(
@@ -227,8 +231,8 @@ describe("queueRow refuses a frame operation before its references", () => {
 			);
 			expect(queueRow(withOutput("hailuo-02"), operation)).toBe(holdSentences.frame);
 		}
-		// Veo names a starting frame only beside an ending frame (T4's picker sentence).
-		expect(frameRefusal(withOutput("veo3.1-fast"), ff, videoQualifiedClasses())).toBe(
+		// VEO 3.1 Official names a starting frame only beside an ending frame (T4's picker sentence).
+		expect(frameRefusal(withOutput("veo3.1-fast-official"), ff, videoQualifiedClasses())).toBe(
 			"role not quoted: one image",
 		);
 	});

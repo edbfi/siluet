@@ -70,17 +70,15 @@ export function frameInput(
 
 /**
  * The frame size a row's Poyo.ai docs quote, in MB, where they quote one (G8c): 30 MB for H3 Max
- * (its rendered page, read 2026-11-30) and Seedance 2, 2 Fast and 2.5 Flash, 10 MB for Veo 3.1
- * Fast and Quality (their catalog `image_urls` descriptions; the quotes and
- * their schema digests are in `poyo-frames.test.ts`). Every other frame row states none.
+ * (its rendered page, read 2026-11-30) and Seedance 2, 2 Fast and 2.5 Flash (the quotes and
+ * their schema digests are in `poyo-frames.test.ts`). Every other frame row states none. Veo 3.1
+ * Fast's and Quality's 10 MB left with their catalog entries at c7d4ccd.
  */
-export const frameCaps: Readonly<Record<string, 10 | 30>> = {
+export const frameCaps: Readonly<Record<string, 30>> = {
 	"h3-max": 30,
 	"seedance-2": 30,
 	"seedance-2-fast": 30,
 	"seedance-2.5-flash": 30,
-	"veo3.1-fast": 10,
-	"veo3.1-quality": 10,
 };
 
 /** Siluet's Poyo.ai upload limit for one local frame, in bytes (`fileByteLimit.poyo`). */
@@ -123,8 +121,6 @@ export function frameLimitMessage(answer: unknown, model: string, { links = true
 	const advice =
 		cap === 30
 			? `Export a smaller image${links ? " or use a public link" : ""}. ${largerCap(model)}`
-			: cap === 10
-				? "Export a smaller image. Poyo.ai documents frames up to 10 MB for this model."
-				: "Export a smaller image. Poyo.ai states no frame size for this model.";
+			: "Export a smaller image. Poyo.ai states no frame size for this model.";
 	return `Siluet uploads frames up to ${uploadLimit.toLocaleString("en-US")} bytes (10 MB) to Poyo.ai's file service; ${over}. ${advice}`;
 }

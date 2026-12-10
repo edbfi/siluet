@@ -53,7 +53,6 @@ const kling16 = "6778c00251972c2504f27559295ad61e7905dd10da1b18a2a0bd3e1ad98a280
 const kling21 = "82119d2525581cc169f1f42706c599bd265cd40d8db492f5fcd3315b107473c3";
 const kling30Turbo = "c3a887caedac099bbc8bb610f89ddfb0f8172fce381674c8c36b5766dcd19979";
 const seedance2 = "ee91018138682f3b7193d282ab79ef0365024e94ab4483473a9fedc550119ae0";
-const veo = "e3883faddd946ea13e450bed81f2f8a02a0f870c897c05f5867ca26a172cbd86";
 const veoOfficial = "0637c6a9e37f88c8f3c50c25b19bf27799c4e82942861b5fe3086d6442f7b841";
 const wan30 = "7842eed6cc1b7324c459565479bfd9860935754a610580aaf99563e1663ee23b";
 const hailuo02 = "fdc2e5aebec6f3cfc3b7ea0ca3719c9281a422def88ba4699cb0250f139e6fc1";
@@ -238,15 +237,6 @@ export const frameRoleNotes: readonly FrameRoleNote[] = [
 		"seedance-2.5-flash",
 		"d357039429b5bd9a6d57297e3a09d07d878300426ac0c9ae0fa19211d0723b86",
 		...both("First frame and optional last frame, in order."),
-	),
-	...["veo3.1-fast", "veo3.1-quality"].flatMap((model) =>
-		ordered(
-			model,
-			veo,
-			"Frame mode: first image is the start frame",
-			"second image is the end frame",
-			[flf],
-		),
 	),
 	...["veo3.1-fast-official", "veo3.1-quality-official", "veo3.1-lite-official"].flatMap((model) =>
 		ordered(model, veoOfficial, ...both("2 images: first/last-frame video."), [flf]),

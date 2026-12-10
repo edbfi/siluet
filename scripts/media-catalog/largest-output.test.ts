@@ -144,9 +144,7 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	"seedance-2-fast first-frame-to-video": { resolution: ["480p", "720p"] },
 	"seedance-2-fast first-and-last-frame-to-video": { resolution: ["480p", "720p"] },
 	"seedance-2.5 text-to-video": { resolution: ["480p", "720p"] },
-	"veo3.1-fast text-to-video": { resolution: ["720p", "1080p"] },
 	"veo3.1-lite text-to-video": { resolution: ["720p", "1080p"] },
-	"veo3.1-quality text-to-video": { resolution: ["720p", "1080p"] },
 	"wan2.5-text-to-video text-to-video": { aspect_ratio: ["832*480", "1920*1080"] },
 	"wan2.6-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 	"wan2.7-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
@@ -154,7 +152,7 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	"wan3.0-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 };
 
-/** The 48 video rows G16 leaves, with the reason (plan §1). */
+/** The 46 video rows G16 leaves, with the reason (plan §1). */
 const unchangedVideo: Record<string, string> = {
 	// G8b: Grok's reference mode offers 720p at most, and Happy Horse and 1.1 already start at 1080p.
 	"grok-imagine-video-1.5 reference-to-video": "already on its largest offered tier",
@@ -198,8 +196,6 @@ const unchangedVideo: Record<string, string> = {
 	"seedance-2.5-flash text-to-video": "already at its highest tier that is not held",
 	"seedance-2.5-flash first-frame-to-video": "1080p is held or not offered",
 	"seedance-2.5-flash first-and-last-frame-to-video": "1080p is held or not offered",
-	"veo3.1-fast first-and-last-frame-to-video": "1080p is held or not offered",
-	"veo3.1-quality first-and-last-frame-to-video": "1080p is held or not offered",
 	"wan2.7-image-to-video first-frame-to-video": "1080p is held or not offered",
 	"wan2.7-image-to-video first-and-last-frame-to-video": "1080p is held or not offered",
 	"wan3.0-image-to-video first-frame-to-video": "1080p is held or not offered",
@@ -351,10 +347,12 @@ const videoBefore = before.rows.filter((row) => !isImage(row));
 
 describe("G16 T4: video rows start on their largest offered tier", () => {
 	// Seedance 1.5 Pro's three rows, which moved from 480p to 1080p, left at its retirement (31c3c39).
-	test("exactly the 32 listed video rows change, each as listed; the 48 others keep their start", () => {
-		expect(video).toHaveLength(80);
-		expect(Object.keys(changedVideo)).toHaveLength(32);
-		expect(Object.keys(unchangedVideo)).toHaveLength(48);
+	// Veo 3.1 Fast's and Quality's text rows, which moved from 720p to 1080p, and their first and last
+	// frames, which stayed, left at theirs (2026-12-10).
+	test("exactly the 30 listed video rows change, each as listed; the 46 others keep their start", () => {
+		expect(video).toHaveLength(76);
+		expect(Object.keys(changedVideo)).toHaveLength(30);
+		expect(Object.keys(unchangedVideo)).toHaveLength(46);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);

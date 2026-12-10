@@ -187,9 +187,10 @@ describe("T5: the input-following rows without a ratio", () => {
 		// the rows ship their `expected` type for Review. Writing each row as an array of its columns
 		// changed the bytes but not the rows (`2d1ce86a…` before). Nano Banana 3's text and edit rows
 		// then queued on its docs page, its 8K held (`ffaedbe8…` before), and refused a transparent
-		// JPEG (`1207fa6f…` before).
+		// JPEG (`1207fa6f…` before). The c7d4ccd re-pin moves only its revision and date
+		// (`10d0ca07…` before).
 		expect(createHash("sha256").update(readFileSync(queuePath)).digest("hex")).toBe(
-			"10d0ca074857c68aff9fcb27c95f5534c5b4b3f075651dc84fb4a64792a98669",
+			"35ca8fdc837a87d8427c6be7368a77bf171c80206250eb3129ed2c1a825c8c2a",
 		);
 	});
 
@@ -265,7 +266,12 @@ describe("T5: the input-following rows without a ratio", () => {
 				1 + // MAGI-2's text never sends auto, so its 1080p × auto item leaves.
 				2 + // MAGI-2's 21:9 is held over the caps, and its 4:3 and 3:4 as an area tier.
 				8 - // Rule 7's two Kling 4.0 keys: 4.0's HDR, five held cells and three auto cells, and Flash's auto ratio, less the two keys.
-				2, // One output by default (2026-12-10): Images offers ToAPIs Kling Image 4.0's `n` 1–9 on its two keys.
+				2 - // One output by default (2026-12-10): Images offers ToAPIs Kling Image 4.0's `n` 1–9 on its two keys.
+				31 + // Veo 3.1 Fast and Quality, retired on 2026-12-10: their three held keys and 28 open options leave,
+				7 + // and their seven keys are provider unsupported.
+				1 + // veo3.1-lite's duration: its spec's 8 alone against the catalog's 4, 6 and 8 (question 8).
+				1 + // Nano Banana 3 Official's layered SVG generation (text-to-svg), pending in Phase 3.
+				23, // Flux 3.1's four keys and 19 options, placed on 2026-12-10 (15 pending, four question 10).
 		);
 	});
 });
@@ -288,8 +294,6 @@ describe("T6: the input-following rows with a ratio", () => {
 		["wan3.0-image-to-video", flf],
 		["wan3.0-prime-image-to-video", ff],
 		["wan3.0-prime-image-to-video", flf],
-		["veo3.1-fast", flf],
-		["veo3.1-quality", flf],
 		["seedance-2", ff],
 		["seedance-2-fast", ff],
 		["seedance-2-fast", flf],
@@ -307,8 +311,9 @@ describe("T6: the input-following rows with a ratio", () => {
 			: "absent";
 	};
 
-	test("its 21 keys queue, each following the starting frame", () => {
-		expect(t6).toHaveLength(21);
+	// 21 until Veo 3.1 Fast's and Quality's first and last frames left at their retirement (2026-12-10).
+	test("its 19 keys queue, each following the starting frame", () => {
+		expect(t6).toHaveLength(19);
 		for (const [model, operation] of t6) expect(frameRow(model, operation).following).toBe(true);
 	});
 
@@ -391,9 +396,9 @@ describe("T6: the input-following rows with a ratio", () => {
 		).toBe(true);
 	});
 
-	test("Veo's first and last frame sends its fixed generation_type and duration", () => {
+	test("Veo 3.1 Fast's and Quality's first and last frames left at their retirement (2026-12-10)", () => {
 		for (const model of ["veo3.1-fast", "veo3.1-quality"])
-			expect(frameRow(model, flf).fixed).toEqual({ duration: 8, generation_type: "frame" });
+			expect(() => frameRow(model, flf)).toThrow(`${model} ${flf} does not queue.`);
 	});
 
 	test("Wan's frame prompts are optional; LTX's stay required", () => {
@@ -431,7 +436,7 @@ describe("T6: the input-following rows with a ratio", () => {
 		expect(queue("wan3.0-image-to-video")).toEqual([ff, flf]);
 		expect(queue("flux-3/image-to-video")).toEqual([ff]);
 		expect(queue("ltx-2.5-fast")).toEqual(["text-to-video", ff, flf]);
-		expect(queue("veo3.1-fast")).toEqual(["text-to-video", flf]);
+		expect(queue("veo3.1-fast")).toBeUndefined();
 		// T7 adds its first and last frame as an explicit-ratio row.
 		expect(queue("seedance-2")).toEqual(["text-to-video", ff, flf]);
 	});
@@ -507,7 +512,12 @@ describe("T6: the input-following rows with a ratio", () => {
 				1 + // MAGI-2's text never sends auto, so its 1080p × auto item leaves.
 				2 + // MAGI-2's 21:9 is held over the caps, and its 4:3 and 3:4 as an area tier.
 				8 - // Rule 7's two Kling 4.0 keys: 4.0's HDR, five held cells and three auto cells, and Flash's auto ratio, less the two keys.
-				2, // One output by default (2026-12-10): Images offers ToAPIs Kling Image 4.0's `n` 1–9 on its two keys.
+				2 - // One output by default (2026-12-10): Images offers ToAPIs Kling Image 4.0's `n` 1–9 on its two keys.
+				31 + // Veo 3.1 Fast and Quality, retired on 2026-12-10: their three held keys and 28 open options leave,
+				7 + // and their seven keys are provider unsupported.
+				1 + // veo3.1-lite's duration: its spec's 8 alone against the catalog's 4, 6 and 8 (question 8).
+				1 + // Nano Banana 3 Official's layered SVG generation (text-to-svg), pending in Phase 3.
+				23, // Flux 3.1's four keys and 19 options, placed on 2026-12-10 (15 pending, four question 10).
 		);
 	});
 });
@@ -715,7 +725,12 @@ describe("T7: the explicit-ratio rows", () => {
 				1 + // MAGI-2's text never sends auto, so its 1080p × auto item leaves.
 				2 + // MAGI-2's 21:9 is held over the caps, and its 4:3 and 3:4 as an area tier.
 				8 - // Rule 7's two Kling 4.0 keys: 4.0's HDR, five held cells and three auto cells, and Flash's auto ratio, less the two keys.
-				2, // One output by default (2026-12-10): Images offers ToAPIs Kling Image 4.0's `n` 1–9 on its two keys.
+				2 - // One output by default (2026-12-10): Images offers ToAPIs Kling Image 4.0's `n` 1–9 on its two keys.
+				31 + // Veo 3.1 Fast and Quality, retired on 2026-12-10: their three held keys and 28 open options leave,
+				7 + // and their seven keys are provider unsupported.
+				1 + // veo3.1-lite's duration: its spec's 8 alone against the catalog's 4, 6 and 8 (question 8).
+				1 + // Nano Banana 3 Official's layered SVG generation (text-to-svg), pending in Phase 3.
+				23, // Flux 3.1's four keys and 19 options, placed on 2026-12-10 (15 pending, four question 10).
 		);
 	});
 });

@@ -260,11 +260,11 @@
 			"discovery": {
 				"snapshot": {
 					"source": "catalog",
-					"revision": "31c3c39f90dbe5c9582efff0b1a8d0c068384140",
-					"publishedAt": "2026-12-09T06:52:41Z",
-					"schemaVersion": "v1-ee243c8e4f4d",
-					"sha256": "b3b8dbe46b6edb1b7c3f7176aef4586603749ad05c5dc906117e6bfa252de943",
-					"rows": 275
+					"revision": "c7d4ccd0d394cc2d9c4d089666cd567fb6b4b3f3",
+					"publishedAt": "2026-12-10T08:55:08Z",
+					"schemaVersion": "v1-7c7c94497e7e",
+					"sha256": "4dbd5702c90ee51c18dc08822af7a301fc4c2d178f6d5cfb6f32ad4fd2a7f11a",
+					"rows": 277
 				},
 				"index": "index",
 				"keyContract": null,
@@ -277,7 +277,7 @@
 					"moderation": 1,
 					"text2audio": 11
 				},
-				"docsOnlyIds": ["seedance-1.5-pro"],
+				"docsOnlyIds": ["seedance-1.5-pro", "veo3.1-fast", "veo3.1-quality"],
 				"catalogDocs": "capability"
 			},
 			"lifecycleSources": [
@@ -318,9 +318,10 @@
 			"sources": {
 				"bria-rmbg-3-0": "https://docs.poyo.ai/api-manual/image-series/bria-rmbg-3-0.md",
 				"capability": "https://docs.poyo.ai/integrations/catalog",
-				"catalog": "https://raw.githubusercontent.com/PoyoAPI/poyo-devtools/31c3c39f90dbe5c9582efff0b1a8d0c068384140/artifacts/capability-catalog.json",
+				"catalog": "https://raw.githubusercontent.com/PoyoAPI/poyo-devtools/c7d4ccd0d394cc2d9c4d089666cd567fb6b4b3f3/artifacts/capability-catalog.json",
 				"flux-2": "https://docs.poyo.ai/api-manual/image-series/flux-2.md",
 				"flux-3": "https://docs.poyo.ai/api-manual/video-series/flux-3.md",
+				"flux-3-1": "https://docs.poyo.ai/api-manual/video-series/flux-3-1.md",
 				"flux-3-klein": "https://docs.poyo.ai/api-manual/image-series/flux-3-klein.md",
 				"flux-3-max": "https://docs.poyo.ai/api-manual/video-series/flux-3-max.md",
 				"flux-dev": "https://docs.poyo.ai/api-manual/image-series/flux-dev.md",
@@ -1320,6 +1321,50 @@
 					"d4": "closed-absent"
 				},
 				{
+					"ids": ["flux-3.1-fast/text-to-video"],
+					"media": "video",
+					"route": "POST /api/generate/submit",
+					"operations": ["text-to-video"],
+					"contract": "documented",
+					"sources": ["flux-3-1"],
+					"catalogCategory": "video",
+					"d4": "closed-absent",
+					"variant": "Listed by the docs index on 2026-12-10, before catalog c7d4ccd listed it the same day."
+				},
+				{
+					"ids": ["flux-3.1/image-to-video"],
+					"media": "video",
+					"route": "POST /api/generate/submit",
+					"operations": ["first-frame-to-video"],
+					"contract": "documented",
+					"sources": ["flux-3-1"],
+					"catalogCategory": "video",
+					"d4": "closed-absent",
+					"variant": "Listed by the docs index on 2026-12-10, before catalog c7d4ccd listed it the same day. image_urls takes exactly one starting frame."
+				},
+				{
+					"ids": ["flux-3.1/reference-to-video"],
+					"media": "video",
+					"route": "POST /api/generate/submit",
+					"operations": ["reference-to-video"],
+					"contract": "documented",
+					"sources": ["flux-3-1"],
+					"catalogCategory": "video",
+					"d4": "closed-absent",
+					"variant": "Listed by the docs index on 2026-12-10, before catalog c7d4ccd listed it the same day. image_urls, reference_video_urls and reference_audio_urls take 1 to 8 references combined."
+				},
+				{
+					"ids": ["flux-3.1/text-to-video"],
+					"media": "video",
+					"route": "POST /api/generate/submit",
+					"operations": ["text-to-video"],
+					"contract": "documented",
+					"sources": ["flux-3-1"],
+					"catalogCategory": "video",
+					"d4": "closed-absent",
+					"variant": "Listed by the docs index on 2026-12-10, before catalog c7d4ccd listed it the same day."
+				},
+				{
 					"ids": ["flux-3/extend-video"],
 					"media": "video",
 					"route": "POST /api/generate/submit",
@@ -1975,8 +2020,10 @@
 					],
 					"contract": "documented",
 					"sources": ["veo-3-1"],
-					"catalogCategory": "img2vid",
-					"d4": "open-absent"
+					"d4": "unknown",
+					"gaps": [
+						"Provider unsupported: the docs page says \"`veo3.1-fast` and `veo3.1-quality` were retired on December 10, 2026. Requests using those model IDs return a `Model not found` error and are not charged.\" (line 11, read 2026-12-10). Its OpenAPI spec and model page list only veo3.1-lite, and catalog c7d4ccd (2026-12-10) no longer lists either ID."
+					]
 				},
 				{
 					"ids": ["veo3.1-fast-official", "veo3.1-quality-official"],
@@ -2020,8 +2067,10 @@
 					"operations": ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"],
 					"contract": "documented",
 					"sources": ["veo-3-1"],
-					"catalogCategory": "img2vid",
-					"d4": "open-absent"
+					"d4": "unknown",
+					"gaps": [
+						"Provider unsupported: the docs page says \"`veo3.1-fast` and `veo3.1-quality` were retired on December 10, 2026. Requests using those model IDs return a `Model not found` error and are not charged.\" (line 11, read 2026-12-10). Its OpenAPI spec and model page list only veo3.1-lite, and catalog c7d4ccd (2026-12-10) no longer lists either ID."
+					]
 				},
 				{
 					"ids": ["vidu-q4"],
@@ -2912,7 +2961,7 @@
 					"operations": ["text-to-image", "reference-image-edit"],
 					"contract": "documented",
 					"sources": ["banana3"],
-					"variant": "Standard edition: image_urls takes 0–14 public references; metadata.resolution 1K, 2K, 4K or 8K, with no stated 8K dimensions. Mask, grounding, thinking and multi-turn fields are refused (line 124, read 2026-12-09)."
+					"variant": "Standard edition: image_urls takes 0–14 public references; metadata.resolution 1K, 2K, 4K or 8K, with no stated 8K dimensions; background auto, transparent or opaque since 2026-12-10 (lines 91–103). Mask, grounding, thinking and multi-turn fields are refused (line 138, read 2026-12-10)."
 				},
 				{
 					"ids": ["gemini-nano-banana-3-official"],
@@ -2922,13 +2971,14 @@
 						"text-to-image",
 						"reference-image-edit",
 						"mask-image-edit",
-						"image-upscaling"
+						"image-upscaling",
+						"text-to-svg"
 					],
 					"contract": "documented",
 					"sources": ["banana3o"],
-					"variant": "quality 1K–8K with a per-ratio dimension table; mask_url beside image_urls selects hard-mask editing of image_urls[0]; background, grounding, thinking level and imageOutputOptions in standard modes. task: \"upscale\" selects direct upscaling: no prompt, 1–14 public image_urls, n omitted or equal to their count, quality 2K, 4K or 8K, each output keeping its source's aspect ratio and returned in input order (lines 25, 111, 132, 246).",
+					"variant": "quality 1K–8K with a per-ratio dimension table; mask_url beside image_urls selects hard-mask editing of image_urls[0]; background, grounding, thinking level and imageOutputOptions in standard modes. task: \"upscale\" selects direct upscaling: no prompt, 1–14 public image_urls, n omitted or equal to their count, quality 2K, 4K or 8K, each output keeping its source's aspect ratio and returned in input order (lines 25, 113, 134, 248). task: \"svg_layering\", documented since 2026-12-10, selects layered SVG generation: a required prompt, 0–14 optional image_urls, n fixed at 1, quality 1K–8K, returning an editable SVG and a flattened PNG preview in result.data[0] and [1] (lines 26, 64, 478).",
 					"gaps": [
-						"Multi-turn continuation (previous_task_id, a completed parent task of this model with n: 1, lines 134–140, read 2026-12-09) is an optional field of the standard text and edit mode, not a mode of its own in the page's Input Modes table (lines 21–25), so it has no operation key.",
+						"Multi-turn continuation (previous_task_id, a completed parent task of this model with n: 1, lines 136–142, read 2026-12-10) is an optional field of the standard text and edit mode, not a mode of its own in the page's Input Modes table (lines 21–26), so it has no operation key.",
 						"The page still names https://toapis.com/v1/images/generations (line 5) and toapis.cn for mainland China (line 13), not the api.toapis.com host the docs index states since 2026-12-09."
 					]
 				},

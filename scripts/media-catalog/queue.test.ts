@@ -29,7 +29,7 @@ import {
 	shippedImageRowsOf,
 } from "./queue";
 import { priceBinding, rowSchemas } from "./queue-build";
-import catalog from "./sources/poyo-31c3c39.json";
+import catalog from "./sources/poyo-c7d4ccd.json";
 import record from "./sources/sources.json";
 
 const rows = deriveRows();

@@ -104,7 +104,7 @@
 			"accessed": "2026-12-09",
 			"sha256": "7b67eb41dad8ac196ef5518977b68f75c4ee2d6147a73f5e0795283f9b599c5c",
 			"disposition": "correlation",
-			"firstMissing": "request: no descriptor types the page's fields, and the owner has not admitted the ID"
+			"firstMissing": "request: no descriptor types the page's fields"
 		},
 		{
 			"model": "happywan-prime",
@@ -112,7 +112,7 @@
 			"accessed": "2026-12-09",
 			"sha256": "7b67eb41dad8ac196ef5518977b68f75c4ee2d6147a73f5e0795283f9b599c5c",
 			"disposition": "correlation",
-			"firstMissing": "request: no descriptor types the page's fields, and the owner has not admitted the ID"
+			"firstMissing": "request: no descriptor types the page's fields"
 		},
 		{
 			"model": "kling-3.0-turbo",

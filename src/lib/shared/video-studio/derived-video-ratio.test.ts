@@ -30,11 +30,10 @@ test("the closest offered ratio at the row's resolution", () => {
 		["gemini-omni-1.2-flash", flf, 2000, 3000, "9:16"],
 		["seedance-2-mini", ff, 2048, 2048, "1:1"],
 		["gemini-omni-1.1-flash", ff, 2048, 2048, "16:9"],
-		["veo3.1-fast", flf, 2048, 2048, "16:9"],
+		["gemini-omni-1.2-flash", flf, 2048, 2048, "16:9"],
 		["flux-3/image-to-video", ff, 6000, 1500, "21:9"],
 		["seedance-2-mini", ff, 3024, 4032, "3:4"],
 		["wan2.7-image-to-video", ff, 2000, 3000, "3:4"],
-		["veo3.1-fast", flf, 2000, 3000, "9:16"],
 	];
 	for (const [model, operation, width, height, expected] of cases)
 		expect({ model, width, value: match(model, operation, width, height) }).toEqual({

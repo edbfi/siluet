@@ -54,8 +54,8 @@ import type { DerivedOption, DerivedRow } from "./derive";
 import { excludedOn, narrowedDomain, offeredDomain, verifiedTiers } from "./domains";
 import { firstHold, holds, saveSeconds, videoCells, videoClass } from "./holds";
 import { sha256 } from "./project";
-import catalog from "./sources/poyo-31c3c39.json";
-import openapi from "./sources/poyo-openapi-2026-12-09.json";
+import catalog from "./sources/poyo-c7d4ccd.json";
+import openapi from "./sources/poyo-openapi-2026-12-10.json";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 

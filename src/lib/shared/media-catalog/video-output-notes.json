@@ -1210,83 +1210,6 @@
 		}
 	},
 	{
-		"model": "veo3.1-fast",
-		"operation": "text-to-video",
-		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/veo-3-1/examples/lite-blue-whale-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
-		"shape": "Completed media is in `data.files`.",
-		"source": {
-			"kind": "page",
-			"url": "https://poyo.ai/models/veo-3-1/llms.txt",
-			"sha256": "0a92212db432ed95c74b7f7014851d90baee019eafac0145b412d6666e5e86aa"
-		}
-	},
-	{
-		"model": "veo3.1-fast",
-		"operation": "first-frame-to-video",
-		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/veo-3-1/examples/lite-blue-whale-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
-		"shape": "Completed media is in `data.files`.",
-		"source": {
-			"kind": "page",
-			"url": "https://poyo.ai/models/veo-3-1/llms.txt",
-			"sha256": "0a92212db432ed95c74b7f7014851d90baee019eafac0145b412d6666e5e86aa"
-		}
-	},
-	{
-		"model": "veo3.1-fast",
-		"operation": "first-and-last-frame-to-video",
-		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/veo-3-1/examples/lite-blue-whale-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
-		"shape": "Completed media is in `data.files`.",
-		"source": {
-			"kind": "page",
-			"url": "https://poyo.ai/models/veo-3-1/llms.txt",
-			"sha256": "0a92212db432ed95c74b7f7014851d90baee019eafac0145b412d6666e5e86aa"
-		}
-	},
-	{
-		"model": "veo3.1-fast",
-		"operation": "reference-to-video",
-		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/veo-3-1/examples/lite-blue-whale-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
-		"shape": "Completed media is in `data.files`.",
-		"source": {
-			"kind": "page",
-			"url": "https://poyo.ai/models/veo-3-1/llms.txt",
-			"sha256": "0a92212db432ed95c74b7f7014851d90baee019eafac0145b412d6666e5e86aa"
-		}
-	},
-	{
-		"model": "veo3.1-quality",
-		"operation": "text-to-video",
-		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/veo-3-1/examples/lite-blue-whale-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
-		"shape": "Completed media is in `data.files`.",
-		"source": {
-			"kind": "page",
-			"url": "https://poyo.ai/models/veo-3-1/llms.txt",
-			"sha256": "0a92212db432ed95c74b7f7014851d90baee019eafac0145b412d6666e5e86aa"
-		}
-	},
-	{
-		"model": "veo3.1-quality",
-		"operation": "first-frame-to-video",
-		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/veo-3-1/examples/lite-blue-whale-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
-		"shape": "Completed media is in `data.files`.",
-		"source": {
-			"kind": "page",
-			"url": "https://poyo.ai/models/veo-3-1/llms.txt",
-			"sha256": "0a92212db432ed95c74b7f7014851d90baee019eafac0145b412d6666e5e86aa"
-		}
-	},
-	{
-		"model": "veo3.1-quality",
-		"operation": "first-and-last-frame-to-video",
-		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/veo-3-1/examples/lite-blue-whale-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
-		"shape": "Completed media is in `data.files`.",
-		"source": {
-			"kind": "page",
-			"url": "https://poyo.ai/models/veo-3-1/llms.txt",
-			"sha256": "0a92212db432ed95c74b7f7014851d90baee019eafac0145b412d6666e5e86aa"
-		}
-	},
-	{
 		"model": "veo3.1-lite",
 		"operation": "text-to-video",
 		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/veo-3-1/examples/lite-blue-whale-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
@@ -1294,7 +1217,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/veo-3-1/llms.txt",
-			"sha256": "0a92212db432ed95c74b7f7014851d90baee019eafac0145b412d6666e5e86aa"
+			"sha256": "0db15a37f3b98002ed5f7165971069097727336d9bdeda260f1eae5b1f6b24e3"
 		}
 	},
 	{

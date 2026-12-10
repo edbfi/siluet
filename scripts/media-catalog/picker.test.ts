@@ -28,8 +28,10 @@ test("the picker projection states each repeated reason and operation list once"
 	expect(file.shared).toEqual({ provider: "poyo" });
 	expect(Object.keys(file.tables ?? {}).sort()).toEqual(["media", "operations", "queue", "reason"]);
 	expect(file.columns).toContain("model");
-	// No row reads "Poyo.ai does not document that it returns one video" once Kling 3.0 binds.
-	expect(file.tables?.reason).toHaveLength(25);
+	// No row read "Poyo.ai does not document that it returns one video" once Kling 3.0 bound, and
+	// Flux 3.1's rows (2026-12-10) added "Siluet's copy of Poyo.ai's catalog does not list it". At
+	// c7d4ccd the catalog lists them, and their two text rows read the first reason again.
+	expect(file.tables?.reason).toHaveLength(26);
 	const expanded = expandRows(file);
 	expect(expanded).toStrictEqual(picker);
 	expect(JSON.stringify(expanded)).toBe(canonicalJson(picker));
@@ -39,6 +41,27 @@ test("a retired model is Review-only and says Poyo.ai retired it (31c3c39)", () 
 	const row = picker.find((entry) => entry.model === "seedance-1.5-pro");
 	expect(row).toMatchObject({ media: "video", reason: "Poyo.ai retired this model" });
 	expect(row?.queue).toBeUndefined();
+});
+
+test("Flux 3.1, listed by c7d4ccd, stays Review-only on its next missing fact", () => {
+	// Its docs page states no output count, and no frame size for image or reference mode.
+	for (const [model, next] of [
+		["flux-3.1-fast/text-to-video", "Poyo.ai does not document that it returns one video"],
+		["flux-3.1/image-to-video", "Poyo.ai does not document this model's video frame size"],
+		["flux-3.1/reference-to-video", "Poyo.ai does not document this model's video frame size"],
+		["flux-3.1/text-to-video", "Poyo.ai does not document that it returns one video"],
+	]) {
+		const row = picker.find((entry) => entry.model === model);
+		expect([model, row?.media, row?.reason, row?.queue]).toEqual([model, "video", next, undefined]);
+	}
+});
+
+test("Veo 3.1 Fast and Quality, retired and gone from c7d4ccd, stay Review-only as retired", () => {
+	for (const model of ["veo3.1-fast", "veo3.1-quality"]) {
+		const row = picker.find((entry) => entry.model === model);
+		expect(row).toMatchObject({ media: "video", reason: "Poyo.ai retired this model" });
+		expect(row?.queue).toBeUndefined();
+	}
 });
 
 test("HappyWan, added at 31c3c39, stays Review-only on its first unverified requirement", () => {

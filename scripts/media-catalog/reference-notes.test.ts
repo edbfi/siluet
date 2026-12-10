@@ -22,7 +22,7 @@ import {
 import { cellVerdicts, holdSentences } from "./holds";
 import { queueRow } from "./queue";
 import { imageReferencesClass, referenceRefusal } from "./queue-build";
-import catalogSource from "./sources/poyo-31c3c39.json";
+import catalogSource from "./sources/poyo-c7d4ccd.json";
 
 const rows = deriveRows();
 const row = (model: string) => {
@@ -67,8 +67,18 @@ const expected: Record<string, Expected> = {
 	"wan3.0-prime-reference-to-video": [r2v, [1, 10], 10, "caveat", null],
 	"wan3.0-reference-to-video": [r2v, [1, 10], 10, "caveat", null],
 };
-/** The reference keys whose references ride in `image_urls`: no note names their role. */
-const unquoted = ["omni-flash", "veo3.1-fast", "veo3.1-fast-official", "veo3.1-quality-official"];
+/**
+ * The reference keys whose references ride in `image_urls`: no note names their role. `veo3.1-fast`
+ * is retired and provider unsupported (it never queues); it stays because the ledger still lists
+ * its reference key.
+ */
+const unquoted = [
+	"flux-3.1/reference-to-video",
+	"omni-flash",
+	"veo3.1-fast",
+	"veo3.1-fast-official",
+	"veo3.1-quality-official",
+];
 /** The reference keys added at 31c3c39, whose reference_image_urls no note has reviewed yet. */
 const unreviewed = ["happywan", "happywan-prime", "magi-2"];
 
@@ -80,8 +90,8 @@ const videoNotes = reviewedReferenceNotes.filter((note) =>
 );
 
 describe("reference rows are typed from reviewed reference notes", () => {
-	test("the 28 reference keys: 21 typed in reference_image_urls, 4 without a quoted role, 3 unreviewed", () => {
-		expect(referenceRows).toHaveLength(28);
+	test("the 29 reference keys: 21 typed in reference_image_urls, 5 without a quoted role, 3 unreviewed", () => {
+		expect(referenceRows).toHaveLength(29);
 		expect(referenceRows.map(({ model }) => model).sort()).toEqual(
 			[...Object.keys(expected), ...unquoted, ...unreviewed].sort(),
 		);
@@ -273,7 +283,7 @@ describe("queueRow refuses a reference operation before it can queue", () => {
 		);
 	});
 
-	test("the four image_urls reference keys: reference role not quoted", () => {
+	test("the image_urls reference keys: reference role not quoted", () => {
 		for (const model of unquoted)
 			expect([model, referenceRefusal(row(model), r2v, withImageReferences)]).toEqual([
 				model,
