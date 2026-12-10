@@ -1037,7 +1037,8 @@ export function deriveRow(
 					? { state: "pending", reason: `domain only in prose: ${route}` }
 					: { state: "unknown", reason: "domain not documented", question: 11 };
 		}
-		// A listed tier with no output size beyond any Gallery profile is held, never offered (G13d).
+		// A listed tier no Gallery profile can save, whether its size is unstated or over the limit, is
+		// held, never offered (G13d).
 		const tier = heldTiers.find((entry) => entry.model === model && entry.field === field);
 		if (tier) {
 			if (

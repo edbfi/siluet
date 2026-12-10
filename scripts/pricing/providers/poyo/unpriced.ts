@@ -70,12 +70,13 @@ export const unpriced: readonly Entry[] = [
 	{
 		// MAGI-2: `parameterized`, "duration * credits_per_second" with `credits_per_second: 14`.
 		// Kling 3.0 Turbo: `dynamic`, "duration * 17" and "duration * 22" with `credits_per_unit`.
-		// Each is one flat rate per second, which no shipped or table kind represents (2026-12-10).
+		// Each bills one rate per second with no resolution table, so neither a per-second table form
+		// nor the resolution-keyed kinds have a table to read (2026-12-10).
 		models: ["magi-2", "kling-3.0-turbo/standard", "kling-3.0-turbo/pro"],
 		operations: ["text-to-video"],
 		slice: "until its kind ships",
 		reason:
-			"Poyo.ai bills it at one flat rate per second of video, a kind of rate Siluet cannot quote yet, so its price is unknown.",
+			"Poyo.ai's catalog bills it at one rate per second of video, with no resolution table for Siluet to read, so its price is unknown.",
 	},
 	{
 		// `tiered` per image: the pinned catalog (31c3c39, sha256 b3b8dbe4…) bills

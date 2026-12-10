@@ -947,8 +947,8 @@ export const undocumentedTiers = {
 } as const;
 
 /**
- * A listed tier whose output size no source gives, beyond any size its row's Gallery profile could
- * save: held as one envelope item and never offered (G13d), bound to the row's catalog schema.
+ * A listed tier no Gallery profile can save, whether its size is unstated or over the limit: held as
+ * one envelope item and never offered (G13d), bound to the row's catalog schema.
  */
 export type HeldTier = {
 	readonly model: string;

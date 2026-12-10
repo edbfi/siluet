@@ -144,3 +144,16 @@ test("H3 Max's reference mode is unknown until Poyo.ai publishes a usable token 
 			"H3 Max bills reference tokens that Poyo.ai computes on its server and never takes from the request, so its price is unknown until Poyo.ai publishes a usable token formula or rate.",
 	});
 });
+
+test("MAGI-2 and Kling 3.0 Turbo stay unpriced because the catalog gives no resolution table to read", () => {
+	// MAGI-2: "duration * credits_per_second"; Turbo: `dynamic`, "duration * 17" and "* 22".
+	for (const model of ["magi-2", "kling-3.0-turbo/standard", "kling-3.0-turbo/pro"])
+		expect([model, unpricedFor(model, "text-to-video")]).toMatchObject([
+			model,
+			{
+				slice: "until its kind ships",
+				reason:
+					"Poyo.ai's catalog bills it at one rate per second of video, with no resolution table for Siluet to read, so its price is unknown.",
+			},
+		]);
+});

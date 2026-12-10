@@ -156,8 +156,8 @@ export function sizeScopedTiers(
 
 /**
  * What the composer may offer on one operation: the narrowed domain, less the values held back
- * until a later slice. Those are documented tiers that no Gallery profile can save at an unstated
- * size (G13d), such as Nano Banana 3's 8K.
+ * until a later slice. Those are listed tiers no Gallery profile can save, whether the size is
+ * unstated or over the limit (G13d), such as Nano Banana 3's 8K.
  */
 export function offeredDomain(
 	row: Pick<DerivedRow, "model" | "catalog" | "rest" | "media">,
