@@ -1,11 +1,11 @@
 // D2 fixtures for T3's sequential sets (multi-output image sets spec, T3): ToAPIs Seedream 4.0, 4.5
 // and 5.0, N 2–15 with 0–13 references and references + N ≤ 15. A set's price is unknown, so Review
-// asks for consent. Each row: exact bodies at both ends of N, Review's set lines, a set saved in
-// delivery order and replayed across restart with one POST, and the most images it offers.
-// Seedream 4.0, the D2 representative, also covers the submission outcomes, structural holds, a
+// asks for consent. Each row: exact bodies at both ends of N and with references. Seedream 4.0, the
+// D2 representative, covers Review's set lines, a set saved in delivery order and replayed across
+// restart with one POST, the most images a set offers, the submission outcomes, structural holds, a
 // short delivery, `expires_at` passing mid-set and before any member, a transient last member with
-// Retry missing positions and a failed download; Seedream 5.0 covers references. The evidence sits
-// with the fixture.
+// Retry missing positions, a failed download and replay past a removed admission; Seedream 5.0
+// covers references. The evidence sits with the fixture.
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { readdir, rm } from "node:fs/promises";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
@@ -311,63 +311,63 @@ describe.each(sequentialSetRows.map((each) => [each.label, each] as const))(
 					null,
 				]);
 		});
-
-		test("D2 acceptance: three images quote unknown, need consent, save in delivery order and replay with one POST", async () => {
-			const unused = await review();
-			// G10c quotes Seedream per request for one image; a sequential set is never quoted from it.
-			expect(unused.quote).toEqual({ status: "unknown", reason: "count-unpriced", maxAttempts: 1 });
-			expect(unused.requiresConsent).toBe(true);
-			expect(unused.wording.images).toEqual([
-				"A series of 3 images, in delivery order. Gallery saves them as one set by position.",
-				`Expected size of each image: ${each.key.model === "doubao-seedream-5-0" ? "3072 × 3072" : "4096 × 4096"}.`,
-				"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 240 MiB for the set: 3 × 80 MiB. Save may retry a failed download.",
-				"ToAPIs may deliver fewer than 3 images. A refund for an image it does not deliver is not documented.",
-			]);
-			// Without consent the claim is refused before any provider contact, and another count is
-			// another request.
-			expect(await claim(unused.token, 3, [], false)).toEqual({ error: "invalid" });
-			expect(await claim(unused.token, 2)).toEqual({ error: "invalid" });
-			expect(sent).toEqual([]);
-			const { id, token } = await queue();
-			expect(JSON.parse((await dbJob(id))?.contract ?? "null")).toMatchObject({
-				operationKey: each.key,
-				adapter: "toapis-image-v1",
-				statusRoute: "GET /v1/images/generations/{task_id}",
-				save: setSave(each, 3),
-			});
-			await refresh(id);
-			expect(transfers).toEqual([0, 1, 2]);
-			expect(await studio().gallery.get(id)).toMatchObject({
-				available: true,
-				set: { requested: 3, delivered: 3, saved: 3 },
-				members: [1, 2, 3].map((position) => ({ position, state: "saved" })),
-			});
-			await restart();
-			// Replay returns the recorded job and sends nothing.
-			expect(await claim(token)).toEqual({ jobId: id });
-			await opensInOrder(id, [1, 2, 3]);
-			expect(await studio().jobs.list()).toMatchObject([{ id, library: "saved" }]);
-			sentOnce();
-			expect(reads()).toHaveLength(1);
-		});
-
-		test("fifteen images, the most a set offers, store a set contract of that size and save them all", async () => {
-			status = () => statusOf(sequentialResult(15));
-			const { id } = await queue(15);
-			expect(JSON.parse((await dbJob(id))?.contract ?? "null").save).toEqual(setSave(each, 15));
-			await refresh(id);
-			expect(transfers).toEqual(Array.from({ length: 15 }, (_, index) => index));
-			expect(await studio().gallery.get(id)).toMatchObject({
-				set: { requested: 15, delivered: 15, saved: 15 },
-			});
-			sentOnce(15);
-		});
 	},
 );
 
 describe("doubao-seedream-4-0, the D2 representative", () => {
 	beforeEach(() => {
 		row = sequentialSetRows[0];
+	});
+
+	test("D2 acceptance: three images quote unknown, need consent, save in delivery order and replay with one POST", async () => {
+		const unused = await review();
+		// G10c quotes Seedream per request for one image; a sequential set is never quoted from it.
+		expect(unused.quote).toEqual({ status: "unknown", reason: "count-unpriced", maxAttempts: 1 });
+		expect(unused.requiresConsent).toBe(true);
+		expect(unused.wording.images).toEqual([
+			"A series of 3 images, in delivery order. Gallery saves them as one set by position.",
+			"Expected size of each image: 4096 × 4096.",
+			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 240 MiB for the set: 3 × 80 MiB. Save may retry a failed download.",
+			"ToAPIs may deliver fewer than 3 images. A refund for an image it does not deliver is not documented.",
+		]);
+		// Without consent the claim is refused before any provider contact, and another count is
+		// another request.
+		expect(await claim(unused.token, 3, [], false)).toEqual({ error: "invalid" });
+		expect(await claim(unused.token, 2)).toEqual({ error: "invalid" });
+		expect(sent).toEqual([]);
+		const { id, token } = await queue();
+		expect(JSON.parse((await dbJob(id))?.contract ?? "null")).toMatchObject({
+			operationKey: row.key,
+			adapter: "toapis-image-v1",
+			statusRoute: "GET /v1/images/generations/{task_id}",
+			save: setSave(row, 3),
+		});
+		await refresh(id);
+		expect(transfers).toEqual([0, 1, 2]);
+		expect(await studio().gallery.get(id)).toMatchObject({
+			available: true,
+			set: { requested: 3, delivered: 3, saved: 3 },
+			members: [1, 2, 3].map((position) => ({ position, state: "saved" })),
+		});
+		await restart();
+		// Replay returns the recorded job and sends nothing.
+		expect(await claim(token)).toEqual({ jobId: id });
+		await opensInOrder(id, [1, 2, 3]);
+		expect(await studio().jobs.list()).toMatchObject([{ id, library: "saved" }]);
+		sentOnce();
+		expect(reads()).toHaveLength(1);
+	});
+
+	test("fifteen images, the most a set offers, store a set contract of that size and save them all", async () => {
+		status = () => statusOf(sequentialResult(15));
+		const { id } = await queue(15);
+		expect(JSON.parse((await dbJob(id))?.contract ?? "null").save).toEqual(setSave(row, 15));
+		await refresh(id);
+		expect(transfers).toEqual(Array.from({ length: 15 }, (_, index) => index));
+		expect(await studio().gallery.get(id)).toMatchObject({
+			set: { requested: 15, delivered: 15, saved: 15 },
+		});
+		sentOnce(15);
 	});
 
 	test("replay of a claimed set survives the removal of its Images admission", async () => {
