@@ -72,6 +72,21 @@ export const countNotes: readonly CountNote[] = [
 		page: "4580b5cbd9c40eeadccda06936813a4dbc104f6cdfc552dcdce33cdd22f443cb",
 		statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
 	})),
+	// The four Kling pages, read on 2026-12-10: each says only that a task ID returns (11) and
+	// documents no count field.
+	...(
+		[
+			["kling-v3", "ab1fdbf93bf13b8e3e5f048e19b4abaad488c54cacf096173a8791be972e43c7"],
+			["kling-v2-6", "891de742631e9a53fe5945baa08685d60e614da1da486e3e3268fedcd62ee6d5"],
+			["kling-3.0-turbo", "7087860c5459df4e82605d1fa696faefce8ca04eadfbe34354b5778112599b4b"],
+			["kling-v3-omni", "642f5631886542857171423c80f8512e9cb48a136401c7bf63c27d432fe90f6e"],
+		] as const
+	).map(([model, page]) => ({
+		model,
+		reviewed: "2026-12-10",
+		page,
+		statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
+	})),
 ];
 
 export const countNoteBlocker =

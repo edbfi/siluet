@@ -179,6 +179,17 @@ const toapisVideoPage = "https://docs.toapis.com/docs/en/api-reference/videos";
 export const h3MaxExpansionDisclosure =
 	"ToAPIs rewrites this model's prompt before generation (its default “balanced” expansion), and can reject the rewritten prompt even when yours passed review. Siluet does not change the expansion mode.";
 const ownCheck = "Siluet tested this model only with one paid check of its file format.";
+/** A legacy Kling ID's own check settled its reply as well as its file format (rule 6). */
+const ownReplyCheck =
+	"Siluet tested this model only with one paid check of its reply and file format.";
+/** What Kling's `mode` values make, as each legacy Kling page states them. */
+export const klingModeNote = "Kling's std mode makes 720p video and pro mode 1080p.";
+/**
+ * Kling 3.0 Turbo's page rejects `audio` (17), yet its paid check's clip carried an AAC track, so
+ * Review promises no silent clip.
+ */
+export const klingTurboAudioNote =
+	"ToAPIs offers no audio setting for this model, and its clip can still include sound.";
 
 /**
  * Grok Video 1.5's 15 s is the page's ceiling, not every account's: "Supported range is `1`–`15`
@@ -208,6 +219,8 @@ const admittedText: Readonly<
 			routing?: string | null;
 			/** A request limit the page sets below its documented maximum, apart from the Save limit. */
 			durationNote?: string;
+			/** What the model's own clip may hold beyond the family's output sentence. */
+			outputNote?: string;
 		}
 	>
 > = {
@@ -287,6 +300,39 @@ const admittedText: Readonly<
 			},
 		]),
 	),
+	// The legacy Kling acknowledgement on the `mode` wire with business-ID lookup (rule 6, batch 2);
+	// no Kling page documents a fallback.
+	"kling-v3": {
+		page: `${toapisVideoPage}/kling-v3/generation`,
+		title: "Kling v3 API reference",
+		representative: null,
+		verifiedFor:
+			"text-to-video with a Kling mode, the legacy Kling reply and request lookup, recovering the clip by Siluet's request ID",
+		routing: klingModeNote,
+	},
+	"kling-v2-6": {
+		page: `${toapisVideoPage}/kling-2-6/generation`,
+		title: "Kling v2.6 API reference",
+		representative: "kling-v3",
+		ownCheck: ownReplyCheck,
+		routing: klingModeNote,
+	},
+	"kling-3.0-turbo": {
+		page: `${toapisVideoPage}/kling-3.0-turbo/generation`,
+		title: "Kling 3.0 Turbo API reference",
+		representative: "kling-v3",
+		ownCheck: ownReplyCheck,
+		routing: null,
+		outputNote: klingTurboAudioNote,
+	},
+	// Kling v3's wire, with the hedged acknowledgement of rule 5.
+	"kling-v3-omni": {
+		page: `${toapisVideoPage}/kling-v3-omni/generation`,
+		title: "Kling v3 Omni API reference",
+		representative: "kling-v3",
+		ownCheck,
+		routing: klingModeNote,
+	},
 	// The Seedance wire with business-ID lookup; the page documents no fallback (rule 3).
 	...Object.fromEntries(
 		["MiniMax-H3", "MiniMax-H3-Highspeed", "MiniMax-H3-Lite", "MiniMax-H3-Max"].map((model) => [
@@ -342,6 +388,7 @@ function admittedTextWording(row: VideoQueueRow, input?: Readonly<Record<string,
 				// A page that states one output keeps the family's sentence.
 				row.countNote !== undefined ? unstatedCountDisclosure : "ToAPIs returns one video.",
 				...(row.containerNote !== undefined ? [checkedContainerDisclosure] : []),
+				...(admitted.outputNote ? [admitted.outputNote] : []),
 			].join(" "),
 		}),
 		// Wan's page documents no fallback; its Review states the missing lookup instead.

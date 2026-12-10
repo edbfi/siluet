@@ -236,6 +236,17 @@ const admittedOptions: Readonly<Record<string, readonly DerivedOption[]>> = {
 	// https://docs.toapis.com/docs/en/api-reference/videos/viduq3/generation
 	"viduq3-pro": viduOptions(),
 	"viduq3-turbo": viduOptions(),
+	// https://docs.toapis.com/docs/en/api-reference/videos/kling-v3/generation
+	"kling-v3": klingOptions(["std", "pro", "4k"], integers(3, 15), 2500, true, [
+		"cfg_scale",
+		"camera_control",
+	]),
+	// https://docs.toapis.com/docs/en/api-reference/videos/kling-2-6/generation
+	"kling-v2-6": klingOptions(["std", "pro"], [5, 10], 2500, true, ["cfg_scale", "camera_control"]),
+	// https://docs.toapis.com/docs/en/api-reference/videos/kling-3.0-turbo/generation
+	"kling-3.0-turbo": klingOptions(null, integers(3, 15), 3072, false, []),
+	// https://docs.toapis.com/docs/en/api-reference/videos/kling-v3-omni/generation
+	"kling-v3-omni": klingOptions(["std", "pro", "4k"], integers(3, 15), 2500, true, []),
 	// https://docs.toapis.com/docs/en/api-reference/videos/happyhorse/generation
 	"happyhorse-1.1": [
 		{
@@ -494,6 +505,85 @@ function viduOptions(): DerivedOption[] {
 			default: unresolved("optional extended parameters may be omitted"),
 			gap: { state: "pending", reason: "uses nested object" },
 		},
+	];
+}
+
+/**
+ * A Kling page's text options (batch 2): its prompt limit, durations from 5 s, its `mode` tiers
+ * from `std` (or Turbo's `resolution` from 720p), the three text ratios from 16:9, the audio switch
+ * off by default where offered, the watermark and, in `metadata`, the negative prompt (free text),
+ * `cfg_scale` (a number, 0–1 from 0.5) and camera control (a nested object) where the page lists
+ * them. Only Turbo states the watermark default.
+ */
+function klingOptions(
+	modes: string[] | null,
+	durations: number[],
+	prompt: number,
+	audio: boolean,
+	metadata: ("cfg_scale" | "camera_control")[],
+): DerivedOption[] {
+	const boolean = (field: string, value: boolean | null): DerivedOption => ({
+		field,
+		kind: "boolean",
+		domain: { values: [false, true] },
+		default: value === null ? sentAlways : resolved(value),
+	});
+	return [
+		{
+			field: "prompt",
+			kind: "free-text",
+			domain: { maxLength: prompt },
+			default: unresolved("a prompt is required"),
+		},
+		{ field: "duration", kind: "integer", domain: { values: durations }, default: resolved(5) },
+		modes
+			? { field: "mode", kind: "enum", domain: { values: modes }, default: resolved("std") }
+			: {
+					field: "resolution",
+					kind: "enum",
+					domain: { values: ["720p", "1080p"] },
+					default: resolved("720p"),
+				},
+		{
+			field: "aspect_ratio",
+			kind: "enum",
+			domain: { values: ["16:9", "9:16", "1:1"] },
+			default: resolved("16:9"),
+		},
+		...(audio ? [boolean("audio", false)] : []),
+		boolean("watermark", modes ? null : false),
+		...(modes
+			? [
+					{
+						field: "metadata.negative_prompt",
+						kind: "free-text",
+						domain: { maxLength: 2500 },
+						default: unresolved("optional negative prompt may be omitted"),
+						gap: { state: "unknown", reason: "free text: question 6", question: 6 },
+					} satisfies DerivedOption,
+				]
+			: []),
+		...(metadata.includes("cfg_scale")
+			? [
+					{
+						field: "metadata.cfg_scale",
+						kind: "number",
+						domain: { minimum: 0, maximum: 1 },
+						default: resolved(0.5),
+					} satisfies DerivedOption,
+				]
+			: []),
+		...(metadata.includes("camera_control")
+			? [
+					{
+						field: "metadata.camera_control",
+						kind: "construct",
+						domain: { values: ["type", "config"] },
+						default: unresolved("optional camera control may be omitted"),
+						gap: { state: "pending", reason: "uses nested object" },
+					} satisfies DerivedOption,
+				]
+			: []),
 	];
 }
 

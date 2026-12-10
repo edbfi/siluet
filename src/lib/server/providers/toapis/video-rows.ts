@@ -544,7 +544,126 @@ const viduContract = (model: string) =>
 		},
 	);
 
+/**
+ * Legacy Kling (rule 6, batch 2): `kling-v2-6`, `kling-3.0-turbo` and `kling-v3` document only that
+ * a task ID returns (11). Each ID's own paid check settled its acknowledgement against criteria
+ * kept in its record: `object: "video"`, the exact model, a matching `task_id` and an empty
+ * `status`. That label is each ID's submit rule. `kling-v3-omni`'s page says "typically"
+ * `generation.task` (214), so it accepts either (rule 5). Every page documents
+ * `client_business_id` lookup on the status route and links the status guide, and none documents a
+ * D4 field, so the rows are open-absent and send `disable_nsfw: false` with ToAPIs' disclosure.
+ */
+const klingContract = (
+	model: string,
+	sha256: string,
+	save: { seconds: number; quote: string },
+	submitObjects: readonly ("video" | "generation.task")[],
+	recorded: RecordedVideoField[],
+) =>
+	admitted(model, sha256, save, {
+		fixed: { disable_nsfw: false },
+		d4: { d4: "open-absent" },
+		containerChecked: true,
+		submitObjects,
+		recorded,
+	});
+const klingBusiness = (line: number): RecordedVideoField => ({
+	wire: "client_business_id",
+	type: "string",
+	reason: "business identifier",
+	line,
+	quote: "Optional client business ID (such as an order",
+});
+// Negative prompt, adherence scale, camera control and, on v3, motion-control masks: a nested
+// object the family has not qualified.
+const klingMetadata = (line: number): RecordedVideoField => ({
+	wire: "metadata",
+	type: "object",
+	reason: "held",
+	line,
+	quote: "Extended parameters.",
+});
+// Multi-shot generation is its own operation (`multi-shot-video-generation`).
+const klingMultiShot = (shot: number, type: number, prompts: number): RecordedVideoField[] => [
+	{
+		wire: "multi_shot",
+		type: "boolean",
+		default: false,
+		reason: "another operation's option",
+		line: shot,
+		quote: "Enable multi-shot generation (also accepted in `metadata.multi_shot`).",
+	},
+	{
+		wire: "shot_type",
+		type: "string",
+		values: ["intelligence", "customize"],
+		reason: "another operation's option",
+		line: type,
+		quote: "Multi-shot mode (also accepted in `metadata.shot_type`)",
+	},
+	media("multi_prompt", "object[]", prompts, "supporting **1 to 6** shots", 6),
+];
+const klingSave15 = {
+	seconds: 15,
+	quote:
+		"integers `3`–`15` (`3`, `4`, `5`, `6`, `7`, `8`, `9`, `10`, `11`, `12`, `13`, `14`, `15`)",
+};
+const klingContracts = {
+	// https://docs.toapis.com/docs/en/api-reference/videos/kling-v3/generation
+	"kling-v3": klingContract(
+		"kling-v3",
+		"ab1fdbf93bf13b8e3e5f048e19b4abaad488c54cacf096173a8791be972e43c7",
+		klingSave15,
+		["video"],
+		[
+			klingBusiness(48),
+			media("reference_images", "string[]", 80, "Input image URL array"),
+			media("image_with_roles", "object[]", 88, "Explicit image-role array"),
+			media("video_list", "object[]", 111, "Motion control reference video list"),
+			...klingMultiShot(129, 133, 140),
+			klingMetadata(162),
+		],
+	),
+	// https://docs.toapis.com/docs/en/api-reference/videos/kling-2-6/generation
+	"kling-v2-6": klingContract(
+		"kling-v2-6",
+		"891de742631e9a53fe5945baa08685d60e614da1da486e3e3268fedcd62ee6d5",
+		{ seconds: 10, quote: "Options: `5` or `10`" },
+		["video"],
+		[
+			klingBusiness(44),
+			media("reference_images", "string[]", 79, "Input image URL array"),
+			media("image_with_roles", "object[]", 87, "Explicit image-role array"),
+			klingMetadata(124),
+		],
+	),
+	// https://docs.toapis.com/docs/en/api-reference/videos/kling-3.0-turbo/generation
+	"kling-3.0-turbo": klingContract(
+		"kling-3.0-turbo",
+		"7087860c5459df4e82605d1fa696faefce8ca04eadfbe34354b5778112599b4b",
+		{ seconds: 15, quote: "Supported values: integers from `3` to `15`." },
+		["video"],
+		[klingBusiness(46), media("reference_images", "string[]", 50, "Optional input images")],
+	),
+	// https://docs.toapis.com/docs/en/api-reference/videos/kling-v3-omni/generation
+	"kling-v3-omni": klingContract(
+		"kling-v3-omni",
+		"642f5631886542857171423c80f8512e9cb48a136401c7bf63c27d432fe90f6e",
+		{ seconds: 15, quote: "Options: integers `3`–`15`" },
+		["video", "generation.task"],
+		[
+			klingBusiness(54),
+			media("reference_images", "string[]", 94, "Optional shorthand image URL array"),
+			media("image_with_roles", "object[]", 98, "Optional role-tagged images."),
+			media("video_list", "object[]", 102, "Official Omni reference video list, max 1 video", 1),
+			...klingMultiShot(126, 130, 134),
+			klingMetadata(142),
+		],
+	),
+};
+
 const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> = {
+	...klingContracts,
 	"viduq3-pro": viduContract("viduq3-pro"),
 	"viduq3-turbo": viduContract("viduq3-turbo"),
 	// https://docs.toapis.com/docs/en/api-reference/videos/gemini-omni-flash-preview-official/generation

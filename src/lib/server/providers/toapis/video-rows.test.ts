@@ -59,11 +59,11 @@ test("records an admission decision and public evidence for every G11 text-to-vi
 	expect([...seen].sort()).toEqual([...new Set(historical)].sort());
 	expect(byDisposition).toEqual({
 		correlation: 19,
-		"output-count": 10,
+		"output-count": 6,
 		redirected: 1,
 		unsupported: 1,
 		"exact-global-contract": 4,
-		covered: 16,
+		covered: 20,
 	});
 });
 
@@ -791,6 +791,103 @@ describe("the rule 3 text rows", () => {
 		expect(flash.fields.map(({ wire, preselect }) => [wire, preselect])).toEqual([
 			["duration", 10],
 			["aspect_ratio", "16:9"],
+		]);
+	});
+});
+
+// Batch 2: each ID's own paid check settled MP4 on 2026-12-09 (rules 5 and 6), and its page was
+// re-read on 2026-12-10 at the digest its record ran under.
+describe("batch 2's text rows", () => {
+	const text = (model: string) => {
+		const row = toapisVideoQueueRowFor({
+			provider: "toapis",
+			model,
+			route: "POST /v1/videos/generations",
+			operation: "text-to-video",
+		});
+		if (!row) throw new Error(`Missing ${model}.`);
+		return row;
+	};
+	const pin = (model: string) =>
+		String((inventory.text.find((entry) => entry.model === model) as { sha256: string }).sha256);
+
+	test.each([
+		["viduq3-pro", "uncorrelated", ["video", "generation.task"], 16],
+		["viduq3-turbo", "uncorrelated", ["video", "generation.task"], 16],
+		["kling-v3", undefined, ["video"], 15],
+		["kling-v2-6", undefined, ["video"], 10],
+		["kling-3.0-turbo", undefined, ["video"], 15],
+		["kling-v3-omni", undefined, ["video", "generation.task"], 15],
+	] as const)(
+		"%s binds its page, its recovery, its submit rule, open-absent D4 and both notes",
+		(model, recovery, submitObjects, seconds) => {
+			const row = text(model);
+			const { contract, ...descriptor } = row;
+			expect(contract).toBe(createHash("sha256").update(canonicalJson(descriptor)).digest("hex"));
+			expect(row.page).toEqual({ accessed: "2026-12-09", sha256: pin(model) });
+			expect(row.save).toMatchObject({ seconds, basis: "provider" });
+			expect(row.fixed).toEqual({ disable_nsfw: false });
+			expect(row.d4).toEqual({ d4: "open-absent" });
+			expect(row.accountRegion).toBeUndefined();
+			expect(row.recovery).toBe(recovery);
+			// Rule 6 records each legacy Kling ID's settled label; rule 5 accepts either on a hedged page.
+			expect(row.submitObjects).toEqual(submitObjects);
+			expect(row.countNote).toEqual({ page: pin(model), statusGuide: videoStatusGuide.sha256 });
+			expect(countNoteProblem(row)).toBeNull();
+			expect(containerNoteProblem(row)).toBeNull();
+			// A business-ID row records the page's field, which the adapter fills at dispatch.
+			expect(row.recorded?.some(({ wire }) => wire === "client_business_id")).toBe(!recovery);
+		},
+	);
+
+	test("Vidu Q3 and Kling v3 Omni offer only 16:9, the ratio each check measured", () => {
+		for (const [model, tier, tiers] of [
+			["viduq3-pro", "resolution", ["540p", "720p", "1080p"]],
+			["viduq3-turbo", "resolution", ["540p", "720p", "1080p"]],
+			["kling-v3-omni", "mode", ["std", "pro"]],
+		] as const) {
+			const { cells } = text(model);
+			expect(cells?.offered).toEqual(
+				tiers.map((value) => ({ [tier]: value, aspect_ratio: "16:9" })),
+			);
+			// The other common values wait for a reviewed ratio rule (question 11).
+			for (const held of cells?.held ?? [])
+				if (held.cell[tier] !== "4k")
+					expect(held).toMatchObject({ state: "unknown", question: 11 });
+		}
+		// Each Vidu check measured 960 × 528 at 540p 16:9, within the 960 × 540 label reading.
+		expect(labelFrame("540p", "16:9")).toEqual({ width: 960, height: 540 });
+	});
+
+	test("Kling's std and pro modes read as 720p and 1080p, and 4k is held over the caps", () => {
+		for (const model of ["kling-v3", "kling-v3-omni"]) {
+			const { cells } = text(model);
+			for (const cell of cells?.offered ?? []) {
+				const tier = cell.mode === "pro" ? "1080p" : "720p";
+				const frame = labelFrame(tier, String(cell.aspect_ratio));
+				expect(frame && fitsLabelFrame(frame)).toBe(true);
+			}
+			expect(
+				cells?.held
+					.filter(({ cell }) => cell.mode === "4k")
+					.map(({ state, ...held }) => [state, "envelope" in held]),
+			).toEqual([
+				["pending", true],
+				["pending", true],
+				["pending", true],
+			]);
+		}
+		expect(text("kling-v3").cells?.offered).toHaveLength(6);
+		// v2.6 refuses audio in std mode, where ToAPIs would upgrade the clip to 1080P.
+		expect(text("kling-v2-6").combinations).toEqual([
+			{ when: { mode: "std" }, refuses: { audio: [true] } },
+		]);
+		// Turbo's page rejects audio, so its composer has no switch.
+		expect(text("kling-3.0-turbo").fields.map(({ wire }) => wire)).toEqual([
+			"duration",
+			"resolution",
+			"aspect_ratio",
+			"watermark",
 		]);
 	});
 });
