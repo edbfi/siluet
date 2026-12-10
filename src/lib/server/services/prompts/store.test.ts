@@ -543,20 +543,43 @@ describe("store errors", () => {
 		expect(await reopened.status()).toMatchObject({ state: "available", count: 1 });
 	});
 
-	test("a first creation that failed after the header write is never created, not damage: the next write creates the schema", async () => {
+	/** A database file with a header and no user object, as a creation interrupted before its
+	 * schema transaction committed leaves it. */
+	async function headerOnly() {
 		await mkdir(folder(), { mode: 0o700 });
-		// A database file with a header and no user object, as a creation interrupted before its
-		// schema transaction committed leaves it.
 		const client = await connect(join(folder(), "0.db"));
 		await client.exec("CREATE TABLE interrupted (x); DROP TABLE interrupted;");
 		await client.close();
 		await rm(join(folder(), "0.db-wal"), { force: true });
 		expect((await fs.stat(join(folder(), "0.db"))).size).toBeGreaterThan(0);
+	}
+	const userObjects = async () => {
+		const client = await connect(join(folder(), "0.db"));
+		try {
+			return await client
+				.prepare("SELECT name FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'")
+				.all();
+		} finally {
+			await client.close();
+		}
+	};
+
+	test("a first creation that failed after the header write is never created, not damage: the first write creates the schema", async () => {
+		await headerOnly();
 		const prompts = store();
-		expect(await prompts.status()).toMatchObject({ state: "available", count: 0 });
 		await prompts.save("c", await setting(), snapshot("after-interrupted-create"));
 		expect(lines).toEqual([]);
 		expect(await prompts.status()).toMatchObject({ state: "available", count: 1 });
+	});
+
+	test("counting or reading a header-only store answers it absent and creates nothing", async () => {
+		await headerOnly();
+		const prompts = store();
+		expect(await prompts.status()).toMatchObject({ state: "available", count: 0 });
+		expect(await prompts.read("c")).toBeNull();
+		await prompts.close();
+		expect(await userObjects()).toEqual([]);
+		expect(lines).toEqual([]);
 	});
 
 	test("a query that finds damage latches the store unavailable and drops its connection", async () => {

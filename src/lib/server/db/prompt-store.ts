@@ -180,8 +180,8 @@ async function verify(db: Drizzle) {
 }
 
 /**
- * Open the store file of `revision`, and no other. Without `create`, an absent folder or file
- * opens nothing and answers null. Damage throws `PromptDamage` or the driver's own error, which
+ * Open the store file of `revision`, and no other. Without `create`, an absent folder or file,
+ * or one whose schema was never created, opens nothing and answers null. Damage throws `PromptDamage` or the driver's own error, which
  * `isDamage` recognizes; every other error is a failure of this attempt only. A connection that
  * fails to close after a refused open goes to `unclosed` before the error is thrown.
  */
@@ -203,8 +203,15 @@ export async function openPromptFile(
 	const connection = wrap(promptConnection(db, () => client.close()));
 	try {
 		// A file whose schema holds no user object was never created: a first creation that failed
-		// after the header write left it, and it holds no prompt. It is created now, never damage.
-		if (!present || (await objectsOf(db)).length === 0) await createSchema(db);
+		// after the header write left it, and it holds no prompt. It is absent to a read, and a
+		// write creates it now, never damage.
+		if (!present || (await objectsOf(db)).length === 0) {
+			if (!create) {
+				await connection.close().catch(() => unclosed(connection));
+				return null;
+			}
+			await createSchema(db);
+		}
 		await checkFiles(folder, revision);
 		await verify(db);
 		return connection;
