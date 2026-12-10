@@ -16,7 +16,7 @@ At `2c42496`, `bun run catalog:coverage` reports a tag-blocking count of 566. Fo
 
 Poyo.ai image already qualifies the class through `klingSetKey`. A C item clears only when the operation has no other C reason. Seedream 4.5 and 5.0 Lite (four operations) keep a C for undocumented custom sizes ([question 11](SPEC-catalog-engine.md#open-questions)) after `n` opens. This family can therefore clear at most **36**.
 
-Qualifying the ToAPIs class turns each ToAPIs `n` item from B into C. That applies to Seedream 4.0, 4.5 and 5.0 text and edit, Flare and Sunburst official 2.6 text and edit, and H3 Image text and edit: 12 operations. T2 covers the six H3 and Official operations; the six Seedream operations stay C until T3 pins their `n` to 1 (see [Slices](#slices)). *Note (2026-12-10):* ToAPIs `kling-image-4.0` opened `n` to 1–9 on 2026-12-09, so T2 turns its text and edit from B into C too: 14 operations. They stay C until the separate count-defaults change.
+Qualifying the ToAPIs class turns each ToAPIs `n` item from B into C. That applies to Seedream 4.0, 4.5 and 5.0 text and edit, Flare and Sunburst official 2.6 text and edit, and H3 Image text and edit: 12 operations. T2 covers the six H3 and Official operations; the six Seedream operations stay C until T3 pins their `n` to 1 (see [Slices](#slices)). *Note (2026-12-10):* ToAPIs `kling-image-4.0` opened `n` to 1–9 on 2026-12-09, so T2 turns its text and edit from B into C too: 14 operations. The count-defaults change offered both on 2026-12-10 (C −2; see [Slices](#slices)).
 
 ## Evidence
 

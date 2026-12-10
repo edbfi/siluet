@@ -1,6 +1,6 @@
 // D2 fixtures for T2's Images rows (multi-output image sets spec, T2): ToAPIs MiniMax H3 Image
-// (1–10) and GPT-Image-2.6 Flare and Sunburst Official (1–4), text and edit. Every count stays
-// unknown before output (G10c), so a set never quotes a total. Each row: exact bodies at one image
+// (1–10), GPT-Image-2.6 Flare and Sunburst Official (1–4) and Kling Image 4.0 (1–9), text and
+// edit. More than one image stays unknown before output (G10c), so a set never quotes a total. Each row: exact bodies at one image
 // and at both ends of its range, Review's set lines, a set saved by position and replayed across
 // restart with one POST, and one image on the single-image contract. H3 text-to-image, the D2
 // representative, and one Official row also cover the submission outcomes, structural holds, a
@@ -270,7 +270,8 @@ describe.each(toapisSetRows.map((each) => [each.label, each] as const))("%s", (_
 
 	test("D2 acceptance: three images quote unknown, save by position and replay with one POST", async () => {
 		const unused = await review();
-		// G10c leaves these IDs unknown before output; more than one image is the count reason.
+		// G10c quotes no count: more than one image is unknown for the count reason, which is
+		// `count-unestimated` where the page refunds undelivered images (Kling) and `count-unpriced` otherwise.
 		expect(unused.quote).toEqual({
 			status: "unknown",
 			reason: each.refunded ? "count-unestimated" : "count-unpriced",
