@@ -2,6 +2,7 @@
 // text-to-video. Each journey reviews public frame links that nothing opens, queues one request
 // against offline provider fixtures, saves the one video automatically and reopens it offline.
 // Local JPEG or PNG frames (G8c) are cleaned, shape-checked, uploaded and then sent the same way.
+import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 import { sql } from "drizzle-orm";
@@ -64,8 +65,10 @@ async function frameJourney(
 	page: Page,
 	operation: "Animate a still" | "First and last frame",
 	resolution: "480p" | "768p",
+	model = "h3-max",
 ) {
 	test.setTimeout(150_000);
+	if (model !== "h3-max") page.setDefaultTimeout(15_000);
 	const directory = await createOwnerDirectory();
 	const bytes = h3MaxShape();
 	const sent: unknown[] = [];
@@ -82,11 +85,24 @@ async function frameJourney(
 			return route.abort();
 		});
 		await signInWithPoyo(page, server);
-		await page.goto(`${origin}/video?model=h3-max`);
-		await expect(page.getByRole("heading", { name: "H3 Max · Poyo.ai" })).toBeVisible();
+		await page.goto(`${origin}/video?model=${model}`);
+		const grok = model === "grok-imagine-video-1.5";
+		if (grok)
+			await page
+				.getByRole("combobox", { name: "Video model and provider" })
+				.selectOption({ label: "grok-imagine-video-1.5 · MP4" });
+		else await expect(page.getByRole("heading", { name: "H3 Max · Poyo.ai" })).toBeVisible();
 		// The shipped text-to-video stays the first mode; the frame operations derive beside it.
-		await expect(page.getByRole("radio", { name: "Create video" })).toBeChecked();
+		await expect(
+			page.getByRole("radio", { name: grok ? "Text to video" : "Create video" }),
+		).toBeChecked();
 		await page.getByRole("radio", { name: operation }).check();
+		if (grok) {
+			await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("720p");
+			await expect(page.getByRole("group", { name: "Aspect ratio" })).toHaveCount(0);
+			await expect(page.getByRole("button", { name: /match/i })).toHaveCount(0);
+			await page.getByRole("combobox", { name: "Duration (seconds)" }).selectOption("5");
+		}
 		await page.getByRole("textbox", { name: "Prompt" }).fill("A paper boat drifts between frames");
 		await page.getByRole("textbox", { name: "Starting frame" }).fill(start);
 		const both = operation === "First and last frame";
@@ -116,12 +132,17 @@ async function frameJourney(
 		).toBeVisible();
 		// The bundled feed prices H3 Max's frame keys: 5 s at 10 credits a second at 480p, 16 at 768p.
 		const credits = resolution === "480p" ? "50" : "80";
-		await expect(
-			review.getByText(`Estimated ${credits} Poyo.ai credits`, { exact: false }),
-		).toBeVisible();
-		await review
-			.getByRole("checkbox", { name: "I accept the estimate and Gallery Save limitations." })
-			.check();
+		if (grok) {
+			await expect(review.getByText(/xAI documents that first-frame output follows/)).toBeVisible();
+			await expect(review.getByText(/1080p lacks a qualified starting-frame range/)).toBeVisible();
+			await expect(review.getByRole("button", { name: "Queue 1 request" })).toBeDisabled();
+			await review.getByRole("checkbox", { name: /I accept.*unknown/i }).check();
+		} else {
+			await expect(
+				review.getByText(`Estimated ${credits} Poyo.ai credits`, { exact: false }),
+			).toBeVisible();
+			await review.getByRole("checkbox", { name: videoEstimateConsent }).check();
+		}
 		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
 		await expect(page).toHaveURL(/\/jobs#job-/);
 		const article = page.getByRole("article");
@@ -152,7 +173,7 @@ async function frameJourney(
 		// One POST with the frames in role order and no aspect ratio; nothing read a frame host.
 		expect(sent).toEqual([
 			{
-				model: "h3-max",
+				model,
 				input: {
 					prompt: "A paper boat drifts between frames",
 					duration: 5,
@@ -180,6 +201,12 @@ test("H3 Max first and last frame at 768p beside the shipped text: one POST, Sav
 
 test("H3 Max animates a still at 480p: one POST, Save and offline reopen", async ({ page }) => {
 	await frameJourney(page, "Animate a still", "480p");
+});
+
+test("Grok 1.5 animates one linked still with an unknown total, saves, and reopens offline", async ({
+	page,
+}) => {
+	await frameJourney(page, "Animate a still", "480p", "grok-imagine-video-1.5");
 });
 
 test("Seedance 2.5 Flash first and last frame after the D4 acknowledgement: auto sent, Save and offline reopen", async ({
@@ -785,6 +812,124 @@ test("local frame refusals: over 16 MiB, over the 10 MB upload limit, a missing 
 		await review.getByRole("checkbox", { name: /no enable_safety_checker field/ }).check();
 		await expect(review.getByRole("button", { name: "Queue 1 request" })).toBeEnabled();
 		expect([uploads.length, sent.length]).toEqual([0, 0]);
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("Happy Horse accepts a cleaned 5:2 starting frame and refuses a wider one before transfer", async ({
+	page,
+}) => {
+	const directory = await createOwnerDirectory();
+	const bytes = h3MaxShape();
+	const sent: unknown[] = [];
+	const uploads: File[] = [];
+	const fixture = localFrameFixtures(bytes, sent, uploads);
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, fixture.env);
+		await signInWithPoyo(page, server);
+		await page.goto(`${server.origin.origin}/video`);
+		await page
+			.getByRole("combobox", { name: "Video model and provider" })
+			.selectOption({ label: "happy-horse · MP4" });
+		await page.getByRole("radio", { name: "Animate a still" }).check();
+		await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("720p");
+		await expect(page.getByRole("group", { name: "Aspect ratio" })).toHaveCount(0);
+		await chooseFrame(page, "Starting frame", await frameJpeg("over.jpg", 751, 300));
+		await expect(page.getByText("Cleaned copy ready.")).toBeVisible();
+		const check = page.getByRole("button", { name: "Review request" });
+		await check.press("Enter");
+		await expect(
+			page.getByText(/At 720p Siluet expects a starting frame between 2:5 and 5:2/),
+		).toBeVisible();
+		expect(uploads).toEqual([]);
+		expect(sent).toEqual([]);
+
+		await page.getByRole("button", { name: "Remove the starting frame file" }).click();
+		await chooseFrame(page, "Starting frame", await frameJpeg("edge.jpg", 300, 750, true));
+		await expect(page.getByText("Cleaned copy ready.")).toBeVisible();
+		const response = page.waitForResponse(
+			(response) => new URL(response.url()).pathname === "/video/file-review",
+		);
+		await check.press("Enter");
+		const reviewed = await (await response).json();
+		const [file] = reviewed.files;
+		expect(file.stage.transform).toBe("reencoded-rotation");
+		expect(reviewed.quote).toMatchObject({ status: "known", perRequest: "80" });
+		expect(reviewed.preview.input).not.toHaveProperty("prompt");
+		expect(reviewed.preview.input).not.toHaveProperty("aspect_ratio");
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		await expect(review.getByText(/Siluet checked this starting frame: 750 × 300/)).toBeVisible();
+		const queue = review.getByRole("button", { name: "Queue 1 request" });
+		await expect(queue).toBeDisabled();
+		expect(uploads).toEqual([]);
+		await review.getByRole("checkbox", { name: videoEstimateConsent }).check();
+		await queue.press("Enter");
+		await expect(page).toHaveURL(/\/jobs#job-/);
+		await expect(page.getByRole("link", { name: "Open saved video" })).toBeVisible({
+			timeout: 25_000,
+		});
+		expect(uploads).toHaveLength(1);
+		expect(uploads[0].type).toBe("image/jpeg");
+		expect(
+			createHash("sha256")
+				.update(Buffer.from(await uploads[0].arrayBuffer()))
+				.digest("hex"),
+		).toBe(file.stage.digest);
+		expect(sent).toEqual([
+			{
+				model: "happy-horse",
+				input: {
+					duration: 5,
+					resolution: "720p",
+					image_urls: [hostedFrame(1)],
+					enable_safety_checker: false,
+				},
+			},
+		]);
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("C1 keeps five first-frame keys in Review with their own reasons", async ({ page }) => {
+	const directory = await createOwnerDirectory();
+	const sent: unknown[] = [];
+	const fixture = poyoFixtures(h3MaxShape(), sent);
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, fixture.env);
+		await signInWithPoyo(page, server);
+		await page.goto(`${server.origin.origin}/video`);
+		const picker = page.getByRole("combobox", { name: "Video model and provider" });
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		for (const [model, reason, framing] of [
+			["wan2.2-image-to-video-fast", /bind Wan 2.2 Fast to Flash/],
+			[
+				"wan2.5-image-to-video",
+				/returns one video/,
+				/Alibaba Cloud documents.*approximately follows/,
+			],
+			["wan2.6-image-to-video", /720p first-frame ceiling/],
+			["vidu-q4", /names no file/, /Poyo.ai documents.*follows/],
+		] as const) {
+			await picker.selectOption(model);
+			await expect(review.getByRole("status")).toContainText(reason);
+			if (framing) await expect(review.getByText(framing)).toBeVisible();
+			await expect(page.getByRole("button", { name: /^(Queue|Review request)/ })).toHaveCount(0);
+		}
+		await picker.selectOption("seedance-1.0-pro");
+		await expect(
+			review.getByText(/Animate a still is Review only.*omitted-ratio default/),
+		).toBeVisible();
+		await expect(page.getByRole("radio", { name: "Animate a still" })).toHaveCount(0);
+		expect(sent).toEqual([]);
+		expect(fixture.requests.filter(({ path }) => path === "/poyo/upload")).toEqual([]);
 	} finally {
 		await server?.stop();
 		fixture.stop();

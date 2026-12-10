@@ -86,8 +86,12 @@ const exactShapes: Readonly<Record<string, readonly [number, number]>> = {
  * Whether a local starting frame `width × height` fits the tier's stated shape `p:q`, in either
  * orientation: `max(w,h)·q ≤ p·min(w,h)`, in integers. A tier without one never fits.
  */
-export function frameShapeFits(tier: string, width: number, height: number) {
-	const shape = exactShapes[tier.toLowerCase()];
+export function frameShapeFits(
+	tier: string,
+	width: number,
+	height: number,
+	shape = exactShapes[tier.toLowerCase()],
+) {
 	if (!shape || !(width > 0) || !(height > 0)) return false;
 	const [p, q] = shape;
 	return Math.max(width, height) * q <= p * Math.min(width, height);
@@ -134,8 +138,9 @@ export function frameShapeRefusal(
 	width: number,
 	height: number,
 	offered: readonly string[],
+	shape = exactShapes[tier.toLowerCase()],
 ) {
-	const [p, q] = exactShapes[tier.toLowerCase()] ?? [0, 0];
+	const [p, q] = shape ?? [0, 0];
 	const fitting = offered.filter(
 		(other) => other.toLowerCase() !== tier.toLowerCase() && frameShapeFits(other, width, height),
 	);

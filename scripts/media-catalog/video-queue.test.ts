@@ -449,7 +449,7 @@ describe("the video queue projection", () => {
 			composerRows.filter((entry) => entry.frames),
 		);
 		// 32 since Veo 3.1 Fast's and Quality's first and last frames left at their retirement.
-		expect(composerRows.filter((entry) => entry.localFrames)).toHaveLength(32);
+		expect(composerRows.filter((entry) => entry.localFrames)).toHaveLength(35);
 		// The server keeps every row whole: held cells, the Save quote and the deriver's digest.
 		for (const entry of server.rows) {
 			const built = queueRow(row(entry.key.model), entry.key.operation);

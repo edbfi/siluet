@@ -34,12 +34,15 @@ test("the video composer rows keep today's values and property order", () => {
 	// the rows keep `d85a4ed6…` and order `2c2fab20…`.
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"e537022d982bcb30b539ba351ac3fed1dcb0130ade464ee9079468a2c28b3b36",
+		"445f9eb11d35a53167b8965c1e51e03f93a3e839574eea630fda5e8f7579d75e",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"8fd9b34e3f28ddcbe0df612b16d82f4166bb9351d877077f9f68be4ee1b9bf04",
+		"c738e5c425bb0ac8fcb3ae2e4c5046904dc3b000eb937963bc313fc112948567",
 	);
 	const added = [
+		"grok-imagine-video-1.5 first-frame-to-video",
+		"happy-horse first-frame-to-video",
+		"happy-horse-1.1 first-frame-to-video",
 		"hailuo-02 text-to-video",
 		"kling-o3/pro text-to-video",
 		"kling-o3/standard text-to-video",
@@ -116,17 +119,17 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// remaining modes name their next missing fact (`ac07fc6b…` and order `1f2392f7…` before; without
 	// the provider, `b6a815b7…` and `c94196b9…`).
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"1fe2308e2aff9727f20c8dcc2eab62f0b944d1ed7b06524047643b693ffdb389",
+		"e7fb7738cf557b4067913495327a26e8832b83769634d9ec9883ce5d3f2ad6ad",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"478744289f9d60d7b8040b29c719837a81332f9d3cd3be33cdba257c6164ab04",
+		"988ffb1aa73e0d6da2aa979a8b98f6dfd30b03f6ed0cf87b22f23c0268e5c023",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"ec59eded83784738a7dd3f35dbe10bcfb4466450d382a2a094db1cab6bbec371",
+		"58e3dd61c1d151520b7af68ffb25b90216d2a6270d80a39d7562e02486695ac9",
 	);
-	expect(order(rows)).toBe("bef1b1d960292c718f551a7fc01e3093731b9107e29f7e7021d299c978bead11");
+	expect(order(rows)).toBe("f183094f2cbbd4d4e41a06ea90736d423b167f3c0fedbc255d9ac353acfe1017");
 });

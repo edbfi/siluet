@@ -53,6 +53,12 @@ import {
 	rowPromptLimit,
 	validateDerivedVideoDraft,
 } from "#lib/shared/video-studio/derived-video.ts";
+import {
+	firstFrameBasis,
+	firstFrameFramingFor,
+	firstFrameOperation,
+	firstFrameShapeLimit,
+} from "#lib/shared/video-studio/first-frame-framing.ts";
 import { frameShapeRefusal } from "#lib/shared/video-studio/frame-shape.ts";
 import {
 	h3CombinedMediaMessage,
@@ -490,6 +496,14 @@ function chooseDerived(provider: QueueKey["provider"], model: string, chosen: Vi
  * derived frame operations, or a derived model's queued operations (G8).
  */
 const currentModel = $derived(derivedRow?.key.model ?? operation.key.model);
+const firstFrame = $derived(
+	firstFrameFramingFor(reviewOnly?.model ?? currentModel, firstFrameOperation),
+);
+const reviewOnlyFraming = $derived(
+	reviewOnly?.provider === "poyo" && firstFrame?.source
+		? `${firstFrameBasis(firstFrame)} Siluet has a starting-frame range at ${firstFrame.tiers.join(" and ")}.${firstFrame.provider ? "" : " Poyo.ai has yet to confirm the same output dimensions for its route."}`
+		: undefined,
+);
 const operationChoices = $derived([
 	...(derivedRow && (!poyo || !shippedPoyo.has(derivedRow.key.model))
 		? []
@@ -721,7 +735,9 @@ function frameRefusal(status: number, answer: Record<string, unknown> | null) {
 			return null;
 		if (derivedRow.key.provider === "toapis")
 			return `The Starting frame is ${width} × ${height} px. Choose a file with an aspect ratio between 2:5 and 5:2.`;
-		return frameShapeRefusal(tier, width, height, offeredTiers(derivedRow));
+		const { model, operation } = derivedRow.key;
+		const shape = firstFrameShapeLimit(model, operation, tier);
+		return frameShapeRefusal(tier, width, height, offeredTiers(derivedRow), shape);
 	}
 	if (status === 400 && answer.error === "combined-media") return h3CombinedMediaMessage;
 	if (status === 413) {
@@ -1188,11 +1204,19 @@ const frame = css({
 		{/if}
 	</form>
 	{#if reviewOnly}
-		<ReviewOnlyPanel row={reviewOnly} headingId="video-review" title="Review" />
+		<ReviewOnlyPanel
+			row={reviewOnly}
+			headingId="video-review"
+			title="Review"
+			detail={reviewOnlyFraming}
+		/>
 	{:else}
 		<section class={style.panel} aria-labelledby="video-review">
 			<h2 class={style.heading} id="video-review">Review</h2>
 			<p role="status">{notice}</p>
+			{#if poyo && firstFrame?.hold}
+				<p class={style.note}>Animate a still is Review only. {firstFrame.hold}.</p>
+			{/if}
 			{#if attempt}
 				<p id="queue-retry">
 					Retry sends the same Queue request. If it was already accepted, Retry opens the original

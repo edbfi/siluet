@@ -36,7 +36,7 @@ test("the picker projection states each repeated reason and operation list once"
 	// example output for this model is WebM, which Gallery cannot save yet": Google's statements
 	// cover their text alone. Seedance 2.5's frame hold lifts on BytePlus' words (2026-12-10), so
 	// its row reads its next blocker, "Poyo.ai does not say which frame each image sets".
-	expect(file.tables?.reason).toHaveLength(26);
+	expect(file.tables?.reason).toHaveLength(30);
 	const expanded = expandRows(file);
 	expect(expanded).toStrictEqual(picker);
 	expect(JSON.stringify(expanded)).toBe(canonicalJson(picker));

@@ -68,7 +68,7 @@ test("the video composer's helpers never write to a row", () => {
 	// Fast's and Quality's text and first-and-last-frame rows left at their retirement (2026-12-10).
 	// 80 since the lifted WebM example holds queue four text rows (2026-12-10), and 86 since host
 	// and maker frame documentation queues three text and three reference rows the same day.
-	expect(rows).toHaveLength(86);
+	expect(rows).toHaveLength(89);
 	const link = (name: string) => `https://media.example.com/${name}.png`;
 	for (const row of rows) {
 		// A frame or reference row validates whole only with its links.
