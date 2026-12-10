@@ -1,4 +1,9 @@
 import { expect, test } from "bun:test";
+import {
+	buildSeedreamRequest,
+	createSeedreamDraft,
+	validateSeedreamDraft,
+} from "../../../shared/image-studio/seedream";
 import { createClaimAdmission } from "./claims";
 import { bodySnapshot, fieldSnapshot } from "./snapshot";
 
@@ -84,6 +89,70 @@ test("a shipped body keeps its scalars by wire name, leaving out links, media, t
 			text: {},
 		},
 	});
+});
+
+test("a derived row keeps only the non-media option kinds it allowlists", () => {
+	const snapshot = fieldSnapshot(
+		"video",
+		key,
+		{ input: { prompt: "p" } },
+		{ guidance: 2.5, first_frame: "https://x.example/f.png", mask: "m" },
+		[
+			{ wire: "guidance", kind: "number" },
+			{ wire: "first_frame", kind: "frame" },
+			{ wire: "mask", kind: "media" },
+		],
+	);
+	expect(snapshot.draft.options).toEqual({ guidance: 2.5 });
+	expect(snapshot.draft.text).toEqual({});
+});
+
+test("a shipped body's named free text keeps its text, a link included, and other links are media", () => {
+	const snapshot = bodySnapshot(
+		"image",
+		key,
+		{
+			model: "m",
+			prompt: "p",
+			negative_prompt: "https://x.example/blur is not wanted",
+			reference: "https://x.example/r.png",
+			size: "2K",
+		},
+		["negative_prompt"],
+	);
+	expect(snapshot.draft.text).toEqual({ negative_prompt: "https://x.example/blur is not wanted" });
+	expect(snapshot.draft.options).toEqual({ size: "2K" });
+});
+
+test("no shipped Seedream body sends free text beside its prompt, or a scalar link the snapshot drops", () => {
+	const link = /^(?:https?|data|blob|file):/i;
+	for (const provider of ["poyo", "toapis"] as const)
+		for (const operation of ["generate", "edit"] as const) {
+			const draft = createSeedreamDraft(provider, operation);
+			draft.prompt = "a folding screen";
+			if (operation === "edit")
+				draft.references = [
+					{ kind: "url", url: "https://media.example.com/a.png", hostname: "media.example.com" },
+				];
+			const result = validateSeedreamDraft(draft);
+			if (!result.ok) throw new Error(`Expected a valid ${provider} ${operation}`);
+			const { body } = buildSeedreamRequest(result.input, (reference) =>
+				reference.kind === "url" ? reference.url : "[upload]",
+			);
+			const fields: Record<string, unknown> = "input" in body && body.input ? body.input : body;
+			const scalars = Object.entries(fields).filter(
+				([name, value]) => name !== "prompt" && name !== "model" && typeof value !== "object",
+			);
+			// Every scalar link would be dropped as media; a shipped body has none.
+			expect(scalars.filter(([, value]) => typeof value === "string" && link.test(value))).toEqual(
+				[],
+			);
+			const snapshot = bodySnapshot("image", key, body);
+			expect(snapshot.draft.text).toEqual({});
+			for (const [name] of scalars)
+				if (!["enable_safety_checker", "disable_nsfw", "client_business_id"].includes(name))
+					expect(snapshot.draft.options).toHaveProperty(name);
+		}
 });
 
 test("closing claim admission refuses new claims and waits for admitted ones", async () => {

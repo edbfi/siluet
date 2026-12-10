@@ -43,8 +43,15 @@ export function wirePrompt(body: Body) {
 }
 
 /**
- * A derived row's snapshot: each value the row declares as a field, free text apart. A value the
- * row does not declare, such as a media slot, is left out by type.
+ * The non-media option kinds a saved draft keeps: a catalog enum (sizes and ratios included,
+ * custom ones too), a switch, a whole number such as a seed or the output count `n`, and a finite
+ * number. Any other kind, such as a media slot, is left out.
+ */
+const optionKinds: ReadonlySet<string> = new Set(["enum", "boolean", "integer", "number"]);
+
+/**
+ * A derived row's snapshot: each value the row declares as an option or free text, by wire name.
+ * A value the row does not declare, or declares with another kind, is left out.
  */
 export function fieldSnapshot(
 	studio: PromptSnapshot["studio"],
@@ -60,7 +67,7 @@ export function fieldSnapshot(
 		if (!Object.hasOwn(values, wire) || !scalar(value)) continue;
 		if (kind === "free-text") {
 			if (typeof value === "string") text[wire] = value;
-		} else options[wire] = value;
+		} else if (optionKinds.has(kind)) options[wire] = value;
 	}
 	return { studio, prompt: wirePrompt(body), draft: draft(key, options, text) };
 }
@@ -72,13 +79,25 @@ const link = /^(?:https?|data|blob|file):/i;
 
 /**
  * A shipped operation's snapshot, from its reviewed wire body: every scalar it sends by wire name,
- * ToAPIs' `metadata` members as `metadata.<name>`. Arrays and objects carry media and roles, and a
- * value written as a URI is a media input, so neither is kept.
+ * ToAPIs' `metadata` members as `metadata.<name>`. The wires its descriptor names in `freeText`
+ * keep their text as written, links included. Arrays and objects carry media and roles, and any
+ * other value written as a URI is a media input, so neither is kept. No shipped body sends free
+ * text beside its prompt or a scalar link today (snapshot.test.ts).
  */
-export function bodySnapshot(studio: PromptSnapshot["studio"], key: Key, body: Body) {
+export function bodySnapshot(
+	studio: PromptSnapshot["studio"],
+	key: Key,
+	body: Body,
+	freeText: readonly string[] = [],
+) {
 	const options: Record<string, Scalar> = {};
+	const text: Record<string, string> = {};
 	const add = (name: string, value: unknown) => {
 		if (fixed.has(name) || !scalar(value)) return;
+		if (freeText.includes(name)) {
+			if (typeof value === "string") text[name] = value;
+			return;
+		}
 		if (typeof value === "string" && link.test(value)) return;
 		options[name] = value;
 	};
@@ -92,7 +111,7 @@ export function bodySnapshot(studio: PromptSnapshot["studio"], key: Key, body: B
 		}
 		add(name, value);
 	}
-	return { studio, prompt: wirePrompt(body), draft: draft(key, options, {}) };
+	return { studio, prompt: wirePrompt(body), draft: draft(key, options, text) };
 }
 
 function draft(key: Key, options: PromptDraft["options"], text: PromptDraft["text"]): PromptDraft {
