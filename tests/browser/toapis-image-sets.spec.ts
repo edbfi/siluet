@@ -204,11 +204,12 @@ test("ToAPIs Kling Image 4.0 Images starts on one, steps within 1–9 and Review
 			"3 independent images, in delivery order. Gallery saves them as one set by position.",
 			"ToAPIs may deliver fewer than 3 images, and refunds each image it does not deliver.",
 		]);
+		// ToAPIs documents per-delivered-image settlement, so Review never calls it undocumented.
+		const price = page.locator("[data-studio-price]");
 		await expect(
-			page
-				.locator("[data-studio-price]")
-				.getByText("Unknown. Billing for more than one image is not documented."),
+			price.getByText("Unknown. No local estimate is available for more than one image."),
 		).toBeVisible();
+		await expect(price).not.toContainText("not documented");
 		await expect(review.getByRole("button", { name: "Queue 1 request" })).toBeDisabled();
 		expect(posts).toEqual([]);
 	} finally {

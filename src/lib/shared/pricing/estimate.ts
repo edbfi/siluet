@@ -41,7 +41,12 @@ type UnknownReason =
 	| "rate-unavailable"
 	| "token-usage-unknown"
 	/** More than one image on a rate that does not read the count (multi-output image sets). */
-	| "count-unpriced";
+	| "count-unpriced"
+	/**
+	 * More than one image where the provider documents settlement per delivered image, but the rate
+	 * Siluet holds quotes one result (ToAPIs Kling Image 4.0).
+	 */
+	| "count-unestimated";
 
 /**
  * A quote for more than one image: how many, each one's credits, and the references a

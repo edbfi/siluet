@@ -347,10 +347,14 @@ export function estimateCatalogPrice(
 	const count = requestedImages(row, input);
 	if (count === null) return unknown("unsupported-input");
 	if (row.key.provider === "toapis") {
-		// G10c quotes one image per request; a count or a sequential set is not priced (spec).
+		// G10c quotes one image per request; a count or a sequential set is not priced (spec). Where
+		// the page documents settlement per delivered image, only the local estimate is missing.
 		const metadata = isPricingRecord(input.metadata) ? input.metadata : {};
-		if (count > 1 || metadata.sequential_image_generation === "auto")
-			return unknown("count-unpriced");
+		if (metadata.sequential_image_generation === "auto") return unknown("count-unpriced");
+		if (count > 1)
+			return unknown(
+				imageCountFor(row.key)?.refund === "undelivered" ? "count-unestimated" : "count-unpriced",
+			);
 		return toapisQuote(toapis, row.key.model, input, nowMs);
 	}
 	// A row that offers Images reads `n` only through its count binding, so without one more than

@@ -271,7 +271,11 @@ describe.each(toapisSetRows.map((each) => [each.label, each] as const))("%s", (_
 	test("D2 acceptance: three images quote unknown, save by position and replay with one POST", async () => {
 		const unused = await review();
 		// G10c leaves these IDs unknown before output; more than one image is the count reason.
-		expect(unused.quote).toEqual({ status: "unknown", reason: "count-unpriced", maxAttempts: 1 });
+		expect(unused.quote).toEqual({
+			status: "unknown",
+			reason: each.refunded ? "count-unestimated" : "count-unpriced",
+			maxAttempts: 1,
+		});
 		expect(unused.requiresConsent).toBe(true);
 		expect(unused.wording.images).toEqual([
 			each.indexed
@@ -321,6 +325,7 @@ describe.each(toapisSetRows.map((each) => [each.label, each] as const))("%s", (_
 		const reviewed = await review(1);
 		expect(reviewed.quote).toMatchObject({ status: "unknown" });
 		expect(reviewed.quote).not.toMatchObject({ reason: "count-unpriced" });
+		expect(reviewed.quote).not.toMatchObject({ reason: "count-unestimated" });
 		expect(reviewed.wording.images).toBeUndefined();
 		const result = await claim(reviewed.token, 1);
 		if (!("jobId" in result)) throw new Error("Expected a job.");

@@ -150,14 +150,15 @@ test("Kling Image 4.0 offers Images 1–9 from one image, and only one image has
 			expect(estimateDerivedPrice({ toapis: feed }, row, body, at)).toMatchObject({
 				status: "known",
 			});
-			// The guide quotes one result; more images are not a billed quantity Siluet reads.
+			// The guide documents settlement per delivered image (`generation.md:98`), but its quote
+			// covers one result, so more images have no local estimate rather than undocumented billing.
 			const three = buildToapisDerivedTemplate(row, {
 				...draft,
 				options: { ...draft.options, n: 3 },
 			}).body;
 			expect(estimateDerivedPrice({ toapis: feed }, row, three, at)).toEqual({
 				status: "unknown",
-				reason: "count-unpriced",
+				reason: "count-unestimated",
 				maxAttempts: 1,
 			});
 		}

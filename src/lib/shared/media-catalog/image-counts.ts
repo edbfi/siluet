@@ -23,7 +23,8 @@ export type ImageCount = {
 	/**
 	 * A refund the page documents without a count binding to read it: "partial" where credits are
 	 * "partially refunded if the final number of generated images is smaller", and "undelivered"
-	 * where settlement counts only the images delivered and refunds the rest.
+	 * where settlement counts only the images delivered and refunds the rest. Review then says
+	 * only that no local estimate covers more than one image, never that billing is undocumented.
 	 */
 	readonly refund?: "partial" | "undelivered";
 	/**

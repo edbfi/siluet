@@ -40,6 +40,7 @@ const priceReasons = {
 	"rate-unavailable": "No local rate is available for this request.",
 	"token-usage-unknown": "The total depends on token usage.",
 	"count-unpriced": "Billing for more than one image is not documented.",
+	"count-unestimated": "No local estimate is available for more than one image.",
 } satisfies Record<Extract<PriceEstimate, { status: "unknown" }>["reason"], string>;
 
 export function reviewPriceReason(estimate: PriceEstimate): string | undefined {
