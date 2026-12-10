@@ -232,13 +232,18 @@ export const containerNotes: readonly ContainerNote[] = [
 	),
 	// Rule 7: each page states `generation.task` without a hedge at the digest its record ran under,
 	// which still hashed on 2026-12-10, and each acknowledgement said `video`. D6 ran once, on
-	// 2026-12-10, on each clip kept outside Git under ~/.local/share/siluet-evidence/.
+	// 2026-12-10, on each clip kept outside Git under ~/.local/share/siluet-evidence/; each `clip` is
+	// the SHA-256 that run observed, which the record's file must match.
 	adopted(
 		"wan2.6",
 		"7a742cab07e1b741067162a8429be417908ad26bcba68d4eee2d0d0e0f74d78c",
 		"a8a3e900f582e23b42b687a8b9fc5a61a35d16dc71e39c80cc6f4080819f90c9",
 		{ line: 205, quote: "Object type, always `generation.task`" },
-		{ clip: wan26.file.sha256, frame: { width: 1920, height: 1080 }, duration: 2.035 },
+		{
+			clip: "49bb5d67444463d4dcd9e4871c3a68d0861e5d9bb731d6e9fc58147e4b721772",
+			frame: { width: 1920, height: 1080 },
+			duration: 2.035,
+		},
 	),
 	// Kling 4.0 and Flash state the submit object only in their response examples.
 	adopted(
@@ -246,14 +251,22 @@ export const containerNotes: readonly ContainerNote[] = [
 		"2d4e652551c78a74793ace7be98a045dab42fe01d6f96d358319df822b167c04",
 		"de80f88ac622854c553be1fd21f2c6866cb5301c96c24bd0821be4c3054db847",
 		{ line: 197, quote: '"object": "generation.task",' },
-		{ clip: kling40.file.sha256, frame: { width: 1280, height: 720 }, duration: 3.042 },
+		{
+			clip: "57aa1e7cff3d82f4fd38f2f9519cf0c4af1358a77f642f7bc3219312a9fec472",
+			frame: { width: 1280, height: 720 },
+			duration: 3.042,
+		},
 	),
 	adopted(
 		"kling-4.0-flash",
 		"06cfdb60d7954e224b07278986f92b0fc7dee25ea7106f23ddccd2c2cf286894",
 		"a8b6dc61d065cf588864d85ee9ca1504912faa28a20de69ccaf754a89b962e43",
 		{ line: 170, quote: '"object": "generation.task",' },
-		{ clip: kling40Flash.file.sha256, frame: { width: 1280, height: 720 }, duration: 3.042 },
+		{
+			clip: "47dd8787d16cd486475398cafda58d30c527e83c989fd3933935a1c406a41592",
+			frame: { width: 1280, height: 720 },
+			duration: 3.042,
+		},
 	),
 ];
 

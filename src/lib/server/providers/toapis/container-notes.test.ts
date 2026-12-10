@@ -676,3 +676,35 @@ test("a re-pin drops a rule 7 adoption: a host-only rebind never carries it", ()
 		}),
 	).toBe(containerNoteBlocker);
 });
+
+test("each rule 7 note states the clip SHA-256 its D6 run observed, not one read from its record", () => {
+	// Observed on 2026-12-10 when D6 ran on each clip kept outside Git.
+	const observed = {
+		"wan2.6": "49bb5d67444463d4dcd9e4871c3a68d0861e5d9bb731d6e9fc58147e4b721772",
+		"kling-4.0": "57aa1e7cff3d82f4fd38f2f9519cf0c4af1358a77f642f7bc3219312a9fec472",
+		"kling-4.0-flash": "47dd8787d16cd486475398cafda58d30c527e83c989fd3933935a1c406a41592",
+	};
+	const source = readFileSync(new URL("container-notes.ts", import.meta.url), "utf8");
+	for (const [model, clip] of Object.entries(observed)) {
+		const d6 = containerNotes.find((note) => note.model === model)?.rule7?.d6;
+		expect(d6 && "clip" in d6 && d6.clip).toBe(clip);
+		expect(source).toContain(`"${clip}"`);
+	}
+	// The note's clip is a literal, so a record edited to name another file no longer matches it.
+	expect(source).not.toMatch(/clip: \w+\.file\.sha256/);
+	const record = adoptedRecord("kling-4.0");
+	const other = "1".repeat(64);
+	const edited = {
+		...record,
+		file: { ...record.file, sha256: other },
+		download: record.download && { ...record.download, sha256: other },
+	} as typeof record;
+	const row = adoptedRow("kling-4.0");
+	expect(
+		containerNoteProblem(
+			{ ...row, containerNote: { ...row.containerNote, record: containerRecordDigest(edited) } },
+			videoStatusGuide.sha256,
+			[edited],
+		),
+	).toBe(containerNoteBlocker);
+});
