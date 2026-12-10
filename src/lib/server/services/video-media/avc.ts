@@ -40,13 +40,16 @@ function skipScalingList(read: ReturnType<typeof bitReader>, size: number) {
 }
 
 /** The cropped picture size of one SPS NAL unit, refusing anything outside the profile. */
-export function readSps(nal: Buffer) {
+export function readSps(nal: Buffer, fixedReasons = false) {
 	check(nal.length >= 4 && nal.length <= spsByteLimit, "SPS size");
 	check((nal[0] & 0x9f) === 7, "SPS NAL header");
 	const read = bitReader(rbsp(nal.subarray(1)), "SPS");
 	const profile = read.bits(8);
 	read.bits(16); // constraint flags, reserved bits and level
-	check(profiles.has(profile), `H.264 profile ${profile}`);
+	check(
+		profiles.has(profile),
+		fixedReasons ? "unsupported H.264 profile" : `H.264 profile ${profile}`,
+	);
 	check(read.ue() <= 31, "SPS id");
 	let chroma = 1;
 	if (extended.has(profile)) {
@@ -102,10 +105,13 @@ export function readSps(nal: Buffer) {
 }
 
 /** Check every SPS in an avcC record and require at least one SPS and one PPS. */
-export function checkAvcConfig(avcC: Buffer, width: number, height: number) {
+export function checkAvcConfig(avcC: Buffer, width: number, height: number, strict = false) {
 	const read = fields(avcC);
 	check(read.u8(0) === 1, "avcC version");
-	check((read.u8(4) & 3) !== 2, "NAL length size");
+	const lengthBytes = (read.u8(4) & 3) + 1;
+	check(lengthBytes !== 3, "NAL length size");
+	if (strict)
+		check((read.u8(4) & 0xfc) === 0xfc && (read.u8(5) & 0xe0) === 0xe0, "avcC reserved bits");
 	let at = 6;
 	const sets = (count: number, type: number) => {
 		const units: Buffer[] = [];
@@ -113,6 +119,8 @@ export function checkAvcConfig(avcC: Buffer, width: number, height: number) {
 			const length = read.u16(at);
 			const unit = read.bytes(at + 2, length);
 			check(length > 0 && (unit[0] & 0x1f) === type, "parameter set NAL type");
+			if (strict)
+				check(length > 1 && (unit[0] & 0xe0) >= 0x20 && unit[0] < 0x80, "parameter set NAL header");
 			units.push(unit);
 			at += 2 + length;
 		}
@@ -122,7 +130,29 @@ export function checkAvcConfig(avcC: Buffer, width: number, height: number) {
 	const pps = sets(read.u8(at++), 8);
 	check(sps.length > 0 && pps.length > 0, "missing SPS or PPS");
 	for (const unit of sps) {
-		const facts = readSps(unit);
+		const facts = readSps(unit, strict);
 		check(facts.width === width && facts.height === height, "SPS size differs from the track");
 	}
+	if (strict && at !== read.length) {
+		check(
+			read.u8(1) === 100 &&
+				read.length === at + 4 &&
+				read.u8(at) === 0xfd &&
+				read.u8(at + 1) === 0xf8 &&
+				read.u8(at + 2) === 0xf8 &&
+				read.u8(at + 3) === 0,
+			"avcC extension",
+		);
+	}
+	return { lengthBytes, sps, pps };
+}
+
+/** Read the profile-independent prefix of a coded slice header (H.264 §7.3.3). */
+export function checkSlicePrefix(nal: Buffer, idr: boolean) {
+	// Sixteen bytes cover three bounded Exp-Golomb values, including emulation prevention.
+	const read = bitReader(rbsp(nal.subarray(1, 17)), "slice header");
+	read.ue(); // first_mb_in_slice
+	const type = read.ue();
+	check(type <= 9 && (!idr || type % 5 === 2 || type % 5 === 4), "slice type");
+	check(read.ue() <= 255, "slice parameter set ID");
 }

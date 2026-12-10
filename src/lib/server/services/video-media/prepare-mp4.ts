@@ -1,0 +1,148 @@
+import { constants } from "node:fs";
+import { type FileHandle, open, unlink } from "node:fs/promises";
+import { scanAvcSample } from "./avc-samples";
+import { check } from "./errors";
+import { mp4PreparationMilliseconds, mp4SentByteLimit } from "./limits";
+import type { ParsedMovie } from "./mp4";
+import { readInto, writeAt } from "./positional-io";
+import { compareMovies, remuxMovie } from "./remux-movie";
+import { readVideoFile } from "./verify-video";
+
+type Track = ParsedMovie["tracks"][number];
+
+async function visitSamples(
+	file: FileHandle,
+	track: Track,
+	chunks: Track["chunks"],
+	buffer: Buffer,
+	checkDeadline: () => void,
+	visit: (sample: Buffer, index: number, chunk: Track["chunks"][number]) => void | Promise<void>,
+) {
+	for (const chunk of chunks) {
+		let position = chunk.start;
+		const end = chunk.firstSample + chunk.count;
+		for (let i = chunk.firstSample; i < end; i++) {
+			const sample = buffer.subarray(0, track.sampleSizes[i]);
+			await readInto(file, position, sample, checkDeadline);
+			await visit(sample, i, chunk);
+			position += sample.length;
+		}
+	}
+}
+
+async function writeAndVerify(
+	source: FileHandle,
+	output: FileHandle,
+	movie: ParsedMovie,
+	sizes: number[],
+	buffer: Buffer,
+	checkDeadline: () => void,
+) {
+	const [track] = movie.tracks;
+	const avc = track.avc;
+	check(avc, "one AVC track");
+	const { bytes, mediaStart, end, chunks } = remuxMovie(movie, sizes);
+	check(end <= mp4SentByteLimit, "prepared file size");
+	const mdat = Buffer.alloc(8);
+	mdat.writeUInt32BE(end - mediaStart + mdat.length);
+	mdat.write("mdat", 4, "latin1");
+	await writeAt(output, 0, movie.ftyp, checkDeadline);
+	await writeAt(output, movie.ftyp.length, bytes, checkDeadline);
+	await writeAt(output, mediaStart - mdat.length, mdat, checkDeadline);
+	let position = mediaStart;
+	await visitSamples(source, track, chunks, buffer, checkDeadline, async (sample, i) => {
+		let kept = 0;
+		const length = scanAvcSample(sample, avc, (start, end) => {
+			if (kept !== start) sample.copyWithin(kept, start, end);
+			kept += end - start;
+		});
+		check(length === sizes[i], "source sample size changed");
+		await writeAt(output, position, sample.subarray(0, length), checkDeadline);
+		position += length;
+	});
+	check(position === end, "prepared media size");
+
+	// Re-read the actual file before comparing its retained tables and sample bytes.
+	const copy = await readVideoFile(output, { kind: "mp4-input", layout: "cleaned" }, checkDeadline);
+	check(copy.size === end, "prepared file size");
+	compareMovies(movie, copy, sizes);
+	const [prepared] = copy.tracks;
+	const other = Buffer.allocUnsafe(Math.max(...sizes));
+	let outputPosition = mediaStart;
+	await visitSamples(source, track, chunks, buffer, checkDeadline, async (sample, i, chunk) => {
+		if (i === chunk.firstSample) outputPosition = prepared.chunks[chunk.index].start;
+		const actual = other.subarray(0, prepared.sampleSizes[i]);
+		await readInto(output, outputPosition, actual, checkDeadline);
+		let compared = 0;
+		scanAvcSample(sample, avc, (start, end) => {
+			const length = end - start;
+			check(
+				sample.subarray(start, end).equals(actual.subarray(compared, compared + length)),
+				"prepared sample differs from source",
+			);
+			compared += length;
+		});
+		check(compared === actual.length, "prepared sample size");
+		outputPosition += actual.length;
+	});
+	return copy.size;
+}
+
+/**
+ * Inspect a private MP4 source under Uploads 2 M1's video-only profile.
+ * Supplying a new private destination enables cleaning. Without one, the caller
+ * can stage the admitted source as-is. The caller owns the source in either mode.
+ */
+export async function prepareMp4(
+	sourcePath: string,
+	{ cleanedPath }: { cleanedPath?: string } = {},
+) {
+	const started = performance.now();
+	const checkDeadline = () =>
+		check(performance.now() - started <= mp4PreparationMilliseconds, "video preparation timed out");
+	const source = await open(
+		sourcePath,
+		constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+	);
+	try {
+		const before = await source.stat({ bigint: true });
+		check(before.isFile(), "video source must be a regular file");
+		const movie = await readVideoFile(
+			source,
+			{ kind: "mp4-input", layout: "original" },
+			checkDeadline,
+		);
+		const [track] = movie.tracks;
+		const avc = track.avc;
+		check(avc, "one AVC track");
+		let bytes = movie.size;
+		if (cleanedPath === undefined) check(bytes <= mp4SentByteLimit, "original file size");
+		const buffer = Buffer.allocUnsafe(Math.max(...track.sampleSizes));
+		const sizes = new Array<number>(track.samples);
+		await visitSamples(source, track, track.chunks, buffer, checkDeadline, (sample, i) => {
+			sizes[i] = scanAvcSample(sample, avc);
+		});
+		const verifySource = async () => {
+			const after = await source.stat({ bigint: true });
+			check(before.size === after.size && before.ctimeNs === after.ctimeNs, "video source changed");
+			checkDeadline();
+		};
+		if (cleanedPath !== undefined) {
+			const output = await open(cleanedPath, "wx+", 0o600);
+			try {
+				try {
+					bytes = await writeAndVerify(source, output, movie, sizes, buffer, checkDeadline);
+					await verifySource();
+				} finally {
+					await output.close();
+				}
+			} catch (error) {
+				await unlink(cleanedPath);
+				throw error;
+			}
+		} else await verifySource();
+		return { ...movie.info, bytes };
+	} finally {
+		await source.close();
+	}
+}
