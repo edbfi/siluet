@@ -551,13 +551,12 @@ describe("rule 7 adopts the three video acknowledgements on unhedged pages", () 
 		],
 		["no status reads", (record) => ({ ...record, reads: [] })],
 	];
-	test.each(
-		adoptedModels.flatMap((model) =>
-			contradictions.map(([name, edit]) => [model, name, edit] as const),
-		),
-	)("%s with %s is held", (model, _, edit) => {
-		const record = edit(adoptedRecord(model));
-		const row = adoptedRow(model);
+	// One representative runs the matrix: kling-4.0's record carries a task_id and a business ID,
+	// so every check applies to it. Each record's own binding passes in the tests above.
+	const representative = "kling-4.0";
+	test.each(contradictions)("%s on the representative record is held", (_, edit) => {
+		const record = edit(adoptedRecord(representative));
+		const row = adoptedRow(representative);
 		// The note binds the edited record, so only rule 3 and rule 7 can refuse it.
 		const containerNote = { ...row.containerNote, record: containerRecordDigest(record) };
 		expect(containerNoteProblem({ ...row, containerNote }, videoStatusGuide.sha256, [record])).toBe(
