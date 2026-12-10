@@ -990,7 +990,7 @@ describe("reviewed price forms", () => {
 		});
 	});
 
-	test("the 131 bundled rates and 128 digests stay byte-identical", async () => {
+	test("the 127 bundled rates and 124 digests stay byte-identical", async () => {
 		const { feed, basis } = await collect(entriesOf(derivedOperations), derivedOperations);
 		const published = derivedRates(bundledFeed.rates);
 		// Runway Gen-4.5, Seedance 1.0 Pro, Wan 2.6, Kling 2.5 Turbo Pro and Kling 2.6's text rates
@@ -998,8 +998,8 @@ describe("reviewed price forms", () => {
 		// So were Seedream 5.0 Pro's text and edit rates, and Wan 3.0's two reference rates. Kling
 		// 3.0 Standard's and Pro's text rates were added at 31c3c39 when they queued (2026-12-10);
 		// Poyo.ai's model page agrees with both. Nano Banana 3's disputed rates are not bundled.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(131);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(128);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(127);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(124);
 		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
 			[],
 		);
@@ -1008,16 +1008,10 @@ describe("reviewed price forms", () => {
 			expect((bundledFeed.rates as Record<string, unknown>)[key]).toEqual(g8Rates[key]);
 			expect(feed.rates[key] as unknown).toEqual(g8Rates[key]);
 		}
-		// The re-bundle at 31c3c39 dropped retired Seedance 1.5 Pro's three rates and digests. It still
-		// carries Veo 3.1 Fast's and Quality's four, which Poyo.ai retired on 2026-12-10 while the
-		// catalog lists them; the collector no longer publishes them, and the next re-bundle drops them.
+		// The re-bundles at 31c3c39 and c7d4ccd dropped retired Seedance 1.5 Pro's three rates and
+		// digests and Veo 3.1 Fast's and Quality's four.
 		const retiredKeys = Object.keys(published).filter((key) => !(key in current(published)));
-		expect(retiredKeys.sort()).toEqual([
-			"veo3.1-fast",
-			"veo3.1-fast:first-and-last-frame-to-video",
-			"veo3.1-quality",
-			"veo3.1-quality:first-and-last-frame-to-video",
-		]);
+		expect(retiredKeys).toEqual([]);
 		for (const model of ["seedance-1.5-pro", "veo3.1-fast", "veo3.1-quality"])
 			expect(Object.keys(feed.rates).filter((key) => key.split(":")[0] === model)).toEqual([]);
 		for (const [key, rate] of Object.entries(current(published)))

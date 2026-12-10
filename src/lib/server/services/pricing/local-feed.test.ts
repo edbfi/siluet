@@ -18,7 +18,6 @@ import { estimatePrice } from "../../../shared/pricing/estimate";
 import { decodePoyoBasis, poyoBasisByteLimit } from "../../../shared/pricing/poyo-basis";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { decodeToapisPricingFeed } from "../../../shared/pricing/toapis-feed";
-import { retiredPoyoVideoPages } from "../../providers/poyo/retired-video";
 import { videoQueueRows } from "../../providers/poyo/video-queue";
 import {
 	loadLocalPoyoPricing,
@@ -484,22 +483,8 @@ describe("the Poyo.ai price basis", () => {
 				Object.hasOwn(digests, row.rateKey) &&
 				digests[row.rateKey] === row.basis,
 		);
-		// Every rate the basis binds belongs to a pinned image or video row at the same digest, apart
-		// from Veo 3.1 Fast's and Quality's four, bundled at 31c3c39 before Poyo.ai retired both IDs
-		// on 2026-12-10. No row queues them, so nothing quotes them; a re-bundle drops them.
-		const retired = new Set(retiredPoyoVideoPages.flatMap(({ models }) => models));
-		const unbound = Object.keys(digests).filter((key) => retired.has(key.split(":")[0]));
-		expect(unbound.sort()).toEqual([
-			"veo3.1-fast",
-			"veo3.1-fast:first-and-last-frame-to-video",
-			"veo3.1-quality",
-			"veo3.1-quality:first-and-last-frame-to-video",
-		]);
-		expect(bound.map((row) => row.rateKey).sort()).toEqual(
-			Object.keys(digests)
-				.filter((key) => !unbound.includes(key))
-				.sort(),
-		);
+		// Every rate the basis binds belongs to a pinned image or video row at the same digest.
+		expect(bound.map((row) => row.rateKey).sort()).toEqual(Object.keys(digests).sort());
 		// Each row quotes at its preselected options, with the fewest references it sends.
 		const status = (row: (typeof derived)[number]) => {
 			const options = Object.fromEntries(
