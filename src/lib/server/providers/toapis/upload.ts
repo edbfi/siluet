@@ -1,66 +1,78 @@
 import { isRecord } from "../connection-check";
 import {
+	bodyReadFailed,
+	contradictory,
+	holdsReceipt,
+	isSuccess,
+	lostAcknowledgement,
 	storedUpload,
-	transient,
+	throttledUpload,
+	transientUpload,
 	type UploadFile,
 	type UploadOutcome,
-	uncertainUpload,
+	unknownStatus,
 } from "../file-upload";
+import { uploadThrottled } from "./rate-limits";
 
-// https://docs.toapis.com/docs/en/api-reference/uploads/images
+const receiptKeys = ["id", "url"] as const;
+const validation = [
+	"invalid_image",
+	"invalid_image_file",
+	"invalid_parameter_error",
+	"invalid_value",
+];
+const quota = ["insufficient_user_quota", "quota_not_enough", "token_quota_not_enough"];
+
+/**
+ * One upload response, routed to its row of SPEC-upload-activity §5's retry table.
+ * `body` is the parsed JSON, or `undefined` when the body was not JSON.
+ * https://docs.toapis.com/docs/en/api-reference/uploads/images
+ * https://docs.toapis.com/docs/en/api-reference/errors
+ */
 export function interpretToapisUpload(
 	status: number,
 	body: unknown,
 	file: UploadFile,
 ): UploadOutcome {
-	if (
-		!isRecord(body) ||
-		status < 200 ||
-		status === 404 ||
-		transient(status) ||
-		transient(body.code)
-	)
-		return uncertainUpload;
-	const { data, success } = body;
-	const error = isRecord(body.error) ? body.error : null;
-	const code = error?.code ?? body.code ?? body.error;
-	if (transient(code) || [code, error?.type, body.message].includes("read_request_body_failed"))
-		return uncertainUpload;
+	const object = isRecord(body) ? body : null;
+	const ok = isSuccess(status);
+	// Row 1: an error status whose body holds data, a file ID or a URL.
+	if (!ok && object && holdsReceipt(object, receiptKeys)) return contradictory;
+	const transient = transientUpload(status);
+	if (transient) return transient;
+	if (ok && !object) return lostAcknowledgement;
+	if (!object) return contradictory;
+	const { data, success } = object;
 	if (success === true) {
 		if (
-			status >= 300 ||
-			body.error != null ||
-			(body.code != null && body.code !== 200) ||
+			!ok ||
+			object.error != null ||
+			(object.code != null && object.code !== 200) ||
 			!isRecord(data)
 		)
-			return uncertainUpload;
+			return contradictory;
 		return storedUpload(data.id, data.url, data.mime_type, data.size, data.expires_at, file);
 	}
-	if (
-		data != null ||
-		body.id != null ||
-		body.url != null ||
-		(success !== undefined && success !== false)
-	)
-		return uncertainUpload;
-	if (status === 400 && success === false && !code)
+	// The envelope: `success` absent or false, and no data, file ID or URL. The nested `error`
+	// without `success` is how the rate-limit codes arrive.
+	if ((success !== undefined && success !== false) || holdsReceipt(object, receiptKeys))
+		return contradictory;
+	const error = isRecord(object.error) ? object.error : null;
+	const code =
+		error?.code ?? object.code ?? (typeof object.error === "string" ? object.error : undefined);
+	// Row 6, checked before row 10.
+	if (status === 400 && [code, error?.type, object.message].includes("read_request_body_failed"))
+		return bodyReadFailed;
+	if (uploadThrottled(status, null, object)) return throttledUpload;
+	if (status >= 400 && validation.includes(String(code)))
 		return { kind: "rejected", reason: "validation" };
-	if (
-		status >= 400 &&
-		["invalid_image", "invalid_image_file", "invalid_parameter_error", "invalid_value"].includes(
-			String(code),
-		)
-	)
-		return { kind: "rejected", reason: "validation" };
-	if (
-		status >= 400 &&
-		["insufficient_user_quota", "quota_not_enough", "token_quota_not_enough"].includes(String(code))
-	)
-		return { kind: "rejected", reason: "quota" };
+	if (status >= 400 && quota.includes(String(code))) return { kind: "rejected", reason: "quota" };
 	if (
 		(status === 401 || status === 403) &&
 		(!code || code === status || code === "authentication_error" || code === "access_denied")
 	)
 		return { kind: "rejected", reason: "authorization" };
-	return uncertainUpload;
+	if ([400, 413, 422].includes(status) && success === false && !code)
+		return { kind: "rejected", reason: "validation" };
+	return unknownStatus;
 }

@@ -67,9 +67,14 @@ for (const provider of ["poyo", "toapis"] as const) {
 		} finally {
 			Date.now = originalNow;
 		}
+		// An error status holding a receipt is row 1 and never retried.
 		for (const status of [400, 404, 408, 429, 500])
-			expect(interpret(status, good, file)).toEqual({ kind: "unknown" });
-		expect(interpret(400, { ...good, success: false }, file)).toEqual({ kind: "unknown" });
+			expect(interpret(status, good, file)).toMatchObject({
+				kind: "unknown",
+				row: 1,
+				retry: false,
+			});
+		expect(interpret(400, { ...good, success: false }, file)).toMatchObject({ row: 1 });
 		expect(interpret(400, { success: false, ...(poyo ? { code: 400 } : {}) }, file)).toEqual({
 			kind: "rejected",
 			reason: "validation",
@@ -77,7 +82,11 @@ for (const provider of ["poyo", "toapis"] as const) {
 	});
 }
 test("upload-specific errors preserve uncertain outcomes", () => {
-	expect(interpretPoyoUpload(402, { detail: "private" }, file)).toEqual({ kind: "unknown" });
+	expect(interpretPoyoUpload(402, { detail: "private" }, file)).toMatchObject({
+		kind: "unknown",
+		row: 9,
+		retry: false,
+	});
 	expect(interpretPoyoUpload(402, { success: false, code: 402 }, file)).toEqual({
 		kind: "rejected",
 		reason: "quota",
@@ -98,5 +107,5 @@ test("upload-specific errors preserve uncertain outcomes", () => {
 			{ success: false, error: { code: "read_request_body_failed" } },
 			file,
 		),
-	).toEqual({ kind: "unknown" });
+	).toMatchObject({ kind: "unknown", row: 6, retry: true });
 });
