@@ -1,6 +1,8 @@
 // The public ToAPIs pages the collector reads: the credit conversion and one model guide per
 // priced model, named by its guide slug where it differs from the model ID.
 
+import { geminiNanoBanana3Page } from "../../../../src/lib/shared/media-catalog/toapis/gemini-nano-banana-3.ts";
+
 export const conversionSourceUrl = "https://toapis.com/pricing";
 const creditsPerUsd = "200";
 
@@ -18,7 +20,21 @@ export type GuideSpec = Readonly<{
 	tier: readonly string[];
 	/** Parameters every quote row carries with this one value. */
 	fixed?: Readonly<Record<string, string>>;
+	/** Reference allowance explicitly included in the per-request tier by the pinned API contract. */
+	includedReferences?: number;
 }>;
+
+// Standard's POST /v1/images/generations contract, lines 82 and 317 of generation.md.
+// Text-to-image and ordinary reference edits share each per-request tier through 14 references.
+// Recheck the billing paragraph if the descriptor's catalog:drift pin changes.
+const nanoBanana3Guide: GuideSpec = {
+	...guide("gemini-nano-banana-3", "gemini-nano-banana-3", "Gemini Nano Banana 3"),
+	...(geminiNanoBanana3Page.markdownSha256 ===
+		"237c82b31673c630744a3c28b5113d773e9fec76d6bf5e8b5e4bf390cb8f3a5b" &&
+		geminiNanoBanana3Page.edit?.max === 14 && {
+			includedReferences: geminiNanoBanana3Page.edit.max,
+		}),
+};
 
 /** The guides of the shipped models. A run fails when either is unreadable. */
 export const requiredGuides = [
@@ -66,6 +82,7 @@ export const bestEffortGuides = [
 		"Gemini 3.1 Flash Image Preview (Nano Banana 2)",
 	),
 	guide("gemini-nano-banana-2.1", "gemini-nano-banana-2-1", "Gemini Nano Banana 2.1"),
+	nanoBanana3Guide,
 	guide("gpt-image-2.5-flare", "gpt-image-2-5", "GPT-Image-2.5"),
 	guide("gpt-image-2.5-sunburst", "gpt-image-2-5-sunburst", "GPT Image 2.5 Sunburst"),
 	guide("gpt-image-2.6-flare", "gpt-image-2-6", "GPT-Image-2.6"),

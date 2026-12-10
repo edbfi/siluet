@@ -125,11 +125,12 @@ test("Review quotes the decoded feeds as it quotes the published ones", () => {
 });
 
 test("the parity fixtures reach their rate lookups", () => {
-	const now = Date.parse(poyoFeed.sourceDate) + 1_000;
 	const once = { count: 1, retryLimit: 0 };
 	const quote = (model: string, operation: string) => {
 		const input = inputs.find((entry) => entry.model === model && entry.operation === operation);
 		if (!input) throw new Error(`no fixture for ${model} ${operation}`);
+		const observedAt = input.provider === "toapis" ? toapisFeed.observedAt : poyoFeed.sourceDate;
+		const now = Date.parse(observedAt) + 1_000;
 		return estimateDecodedReviewPrice(decoded, input, once, now);
 	};
 	expect(quote("h3-max", "generate")).toMatchObject({ status: "known", perRequest: "80" });

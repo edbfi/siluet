@@ -85,7 +85,8 @@ test("derived prices use the model's exact ToAPIs billing dimensions and referen
 		quote("flux-2-pro", { metadata: { resolution: "2K" }, image_urls: ["https://example.com/a"] }),
 	).toMatchObject({ status: "unknown" });
 	expect(quote("gemini-nano-banana-3", { metadata: { resolution: "1K" } })).toMatchObject({
-		status: "unknown",
+		status: "known",
+		usd: { perRequest: "0.02" },
 	});
 	expect(quote("kling-image-4.0", { resolution: "8KX" })).toMatchObject({ status: "unknown" });
 	expect(

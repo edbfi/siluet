@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import poyoBundle from "../../pricing/v1/poyo.json";
 import toapisBundle from "../../pricing/v1/toapis.json";
 import { pricingCachePath } from "../../src/lib/server/services/pricing/local-feed";
+import type { ToapisPricingFeed } from "../../src/lib/shared/pricing/toapis-feed";
 import { toapisRates } from "./toapis-feed";
 
 export async function writeReviewPricing(
@@ -10,7 +11,7 @@ export async function writeReviewPricing(
 	cachedSeconds = 2 * 24 * 60 * 60,
 	zImageCredits?: string,
 	extraPoyoRates: Record<string, unknown> = {},
-	toapisFeed = toapisRates,
+	toapisFeed: typeof toapisRates | ToapisPricingFeed = toapisRates,
 ) {
 	const latest = Math.max(Date.parse(poyoBundle.sourceDate), Date.parse(toapisBundle.observedAt));
 	// Keep cached conversion evidence at least as recent as the bundle.

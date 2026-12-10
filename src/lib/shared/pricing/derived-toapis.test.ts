@@ -8,24 +8,31 @@ import {
 } from "../image-studio/derived";
 import { queueRowFor } from "../media-catalog/image-queue";
 import { estimateDerivedPrice } from "./derived-estimate";
-import { decodeToapisPricingFeed } from "./toapis-feed";
+import { decodeToapisPricingFeed, toapisRateExpiryMs } from "./toapis-feed";
 
 const feed = decodeToapisPricingFeed(bundledFeed);
 if (!feed) throw new Error("The bundled ToAPIs feed does not decode.");
 const now = Date.parse(feed.observedAt) + 1_000;
 
-function generation(model: string, changes: Record<string, string>) {
+function imageRequest(model: string, changes: Record<string, string>, references = 0) {
 	const row = queueRowFor({
 		provider: "toapis",
 		model,
 		route: "POST /v1/images/generations",
-		operation: "text-to-image",
+		operation: references ? "reference-image-edit" : "text-to-image",
 	});
 	if (!row) throw new Error(`Missing ToAPIs generation row for ${model}.`);
 	const draft = createDerivedDraft(row, "A lighthouse on a rocky coast");
 	const candidate = validateDerivedDraft(row, {
 		...draft,
 		options: { ...draft.options, ...changes },
+		...(references && {
+			references: Array.from({ length: references }, (_, i) =>
+				i === 0 && references > 1
+					? { kind: "file" }
+					: { kind: "url", url: `https://images.example.com/orchard-${i}.png` },
+			),
+		}),
 	});
 	if (!candidate.ok)
 		throw new Error(`Invalid draft for ${model}: ${JSON.stringify(candidate.errors)}`);
@@ -40,7 +47,7 @@ test.each(["gpt-image-2.5-flare", "gpt-image-2.5-sunburst"])(
 			["2K", "0.03"],
 			["4K", "0.0375"],
 		]) {
-			const { row, input } = generation(model, { resolution });
+			const { row, input } = imageRequest(model, { resolution });
 			expect(input.resolution).toBe(resolution);
 			expect(estimateDerivedPrice({ toapis: feed }, row, input, now)).toMatchObject({
 				status: "known",
@@ -51,12 +58,12 @@ test.each(["gpt-image-2.5-flare", "gpt-image-2.5-sunburst"])(
 );
 
 test("a derived ToAPIs quote distinguishes a missing feed from a missing rate", () => {
-	const { row, input } = generation("gpt-image-2.5-flare", { resolution: "2K" });
+	const { row, input } = imageRequest("gpt-image-2.5-flare", { resolution: "2K" });
 	expect(estimateDerivedPrice({}, row, input, now)).toMatchObject({
 		status: "unknown",
 		reason: "missing-feed",
 	});
-	const official = generation("gpt-image-2.5-flare-official", { resolution: "2K" });
+	const official = imageRequest("gpt-image-2.5-flare-official", { resolution: "2K" });
 	expect(estimateDerivedPrice({ toapis: feed }, official.row, official.input, now)).toMatchObject({
 		status: "unknown",
 		reason: "rate-unavailable",
@@ -66,7 +73,7 @@ test("a derived ToAPIs quote distinguishes a missing feed from a missing rate", 
 test("Gemini quotes the image tier from metadata and keeps grounding totals unknown", () => {
 	const model = "gemini-3.1-flash-image-preview";
 	for (const grounding of ["none", "web", "image", "web_image"]) {
-		const { row, input } = generation(model, {
+		const { row, input } = imageRequest(model, {
 			"metadata.resolution": "2K",
 			"metadata.grounding": grounding,
 		});
@@ -79,7 +86,7 @@ test("Gemini quotes the image tier from metadata and keeps grounding totals unkn
 });
 
 test("a ToAPIs quote prices one image: n above 1 or a sequential set is unknown, never the per-request rate", () => {
-	const { row, input } = generation("gpt-image-2.5-flare", { resolution: "2K" });
+	const { row, input } = imageRequest("gpt-image-2.5-flare", { resolution: "2K" });
 	const quote = (changes: Record<string, unknown>) =>
 		estimateDerivedPrice({ toapis: feed }, row, { ...input, ...changes }, now);
 	expect(quote({ n: 1 })).toMatchObject({ status: "known", usd: { perRequest: "0.03" } });
@@ -87,4 +94,52 @@ test("a ToAPIs quote prices one image: n above 1 or a sequential set is unknown,
 	expect(
 		quote({ metadata: { resolution: "2K", sequential_image_generation: "auto" } }),
 	).toMatchObject({ status: "unknown", reason: "count-unpriced" });
+});
+
+test.each([
+	["1K", "0.02", "4"],
+	["2K", "0.025", "5"],
+	["4K", "0.04", "8"],
+])(
+	"Nano Banana 3 Standard quotes %s for text and edits with one to fourteen references",
+	(resolution, usd, credits) => {
+		const model = "gemini-nano-banana-3";
+		const expires = toapisRateExpiryMs(feed, model);
+		for (let references = 0; references <= 14; references++) {
+			const { row, input } = imageRequest(model, { "metadata.resolution": resolution }, references);
+			expect(input.metadata).toEqual({ resolution });
+			expect(input.image_urls ?? []).toHaveLength(references);
+			const estimate = estimateDerivedPrice({ toapis: feed }, row, input, expires - 1);
+			expect(estimate).toMatchObject({
+				status: "known",
+				perRequest: credits,
+				usd: { perRequest: usd },
+				source: { url: `https://toapis.com/model-guide/${model}`, region: "global-site" },
+			});
+			expect(estimate).not.toHaveProperty("referenceImages");
+			expect(estimateDerivedPrice({ toapis: feed }, row, input, expires)).toMatchObject({
+				status: "unknown",
+				reason: "expired-feed",
+			});
+		}
+	},
+);
+
+test("the Nano Banana 3 Standard rate covers neither a fifteenth reference nor Official", () => {
+	const edit = imageRequest("gemini-nano-banana-3", { "metadata.resolution": "2K" }, 14);
+	const image_urls = Array.from({ length: 15 }, () => "https://images.example.com/orchard.png");
+	expect(
+		estimateDerivedPrice({ toapis: feed }, edit.row, { ...edit.input, image_urls }, now),
+	).toMatchObject({ status: "unknown", reason: "rate-unavailable" });
+	for (const references of [0, 1]) {
+		const { row, input } = imageRequest(
+			"gemini-nano-banana-3-official",
+			{ quality: "2K" },
+			references,
+		);
+		expect(estimateDerivedPrice({ toapis: feed }, row, input, now)).toMatchObject({
+			status: "unknown",
+			reason: "rate-unavailable",
+		});
+	}
 });

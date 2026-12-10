@@ -1,11 +1,14 @@
 import { rm } from "node:fs/promises";
 import { expect } from "@playwright/test";
 import sharp from "sharp";
+import pricing from "../../pricing/v1/toapis.json";
 import { d4Disclosure } from "../../src/lib/shared/media-catalog/filtering";
+import { decodeToapisPricingFeed } from "../../src/lib/shared/pricing/toapis-feed";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
+import { writeReviewPricing } from "../fixtures/review-pricing";
 import { startStudio } from "./built-studio";
-import { claimOwner, ownerRequest } from "./owner-session";
+import { claimOwner, ownerRequest, signInOwner } from "./owner-session";
 import { test } from "./studio-test";
 
 const standard = "gemini-nano-banana-3";
@@ -13,6 +16,8 @@ const official = "gemini-nano-banana-3-official";
 const reference = "https://images.example.com/orchard.webp";
 const hosted = "https://storage.example.com/upload.png";
 const prompt = "A leaf silhouette with a transparent background";
+const feed = decodeToapisPricingFeed(pricing);
+if (!feed) throw new Error("The bundled ToAPIs feed does not decode.");
 
 test("both Nano Banana 3 editions Review, Queue and save one image per ordinary operation", async ({
 	page,
@@ -20,6 +25,9 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 	test.setTimeout(120_000);
 	page.setDefaultTimeout(12_000);
 	const directory = await createOwnerDirectory();
+	const cacheHome = await createOwnerDirectory("siluet-nano-price-cache-");
+	const { toapisExpiry } = await writeReviewPricing(cacheHome, 0, undefined, {}, feed);
+	const expiredTime = toapisExpiry + 1_000;
 	const png = await sharp({
 		create: { width: 1024, height: 1024, channels: 4, background: "#738c4877" },
 	})
@@ -82,14 +90,16 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 	});
 	let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
 	let stopped = false;
+	const env = { ...fixture.env, XDG_CACHE_HOME: cacheHome };
 	try {
-		studio = await startStudio(directory, "0", false, fixture.env);
+		studio = await startStudio(directory, "0", false, env);
 		const { origin, port } = studio.origin;
 		await page.route(/^https?:/, (route) =>
 			new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
 		);
 		await expect.poll(studio.token).not.toBe("");
-		await claimOwner(page, studio, crypto.randomUUID());
+		const password = crypto.randomUUID();
+		await claimOwner(page, studio, password);
 		const connected = await ownerRequest(page).post(
 			`${origin}/settings/providers/toapis?/connect`,
 			{
@@ -168,10 +178,17 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 					).toBeVisible();
 				}
 				const queue = review.getByRole("button", { name: "Queue 1 request" });
-				await expect(queue).toBeDisabled();
 				const consents = review.getByRole("checkbox", { name: /^I accept the unknown cost/ });
-				await expect(consents.first()).toBeVisible();
-				for (const consent of await consents.all()) await consent.check();
+				if (officialEdition) {
+					await expect(queue).toBeDisabled();
+					await expect(consents.first()).toBeVisible();
+					for (const consent of await consents.all()) await consent.check();
+				} else {
+					await expect(review.getByText("Estimated $0.02 USD.")).toBeVisible();
+					await expect(review.getByText(/^Feed collected .* · Expires /)).toBeVisible();
+					await expect(consents).toHaveCount(0);
+					await expect(queue).toBeEnabled();
+				}
 				expect(fixture.requests.length).toBe(before);
 				await queue.click();
 				await expect(page).toHaveURL(/\/jobs/);
@@ -204,10 +221,30 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 		expect(files.map(({ name, type }) => [name, type])).toEqual([["reference.png", "image/png"]]);
 		expect(fixture.requests.filter(({ path }) => path === "/unexpected")).toEqual([]);
 		await studio.stop();
-		studio = undefined;
+		await page.clock.setFixedTime(new Date(expiredTime));
+		studio = await startStudio(directory, port, false, {
+			...env,
+			SILUET_TEST_PROVIDER_TIME: String(expiredTime),
+		});
+		await page.goto(`${origin}/sign-in`);
+		await signInOwner(page, origin, password);
+		await page.goto(`${origin}/image`);
+		await page.getByLabel("Model", { exact: true }).selectOption(`toapis:${standard}`);
+		await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
+		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+		await page.getByText("Use a URL", { exact: true }).first().press("Enter");
+		const url = page.getByRole("textbox", { name: "HTTP or HTTPS URL for reference image 1" });
+		await url.fill(reference);
+		await url.press("Enter");
+		const review = page.getByRole("region", { name: "Review request" });
+		await review.getByRole("button", { name: "Review request", exact: true }).click();
+		await expect(review.getByText(/The local rate evidence is 30 days old or older/)).toBeVisible();
+		await expect(
+			review.getByRole("checkbox", { name: /^I accept the unknown cost/ }).first(),
+		).toBeVisible();
+		await expect(review.getByRole("button", { name: "Queue 1 request" })).toBeDisabled();
 		await fixture.stop();
 		stopped = true;
-		studio = await startStudio(directory, port, false, fixture.env);
 		for (const path of galleries) {
 			await page.goto(origin + path);
 			await expect(page.getByText("PNG · ")).toBeVisible();
@@ -219,6 +256,8 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 	} finally {
 		await studio?.stop();
 		if (!stopped) await fixture.stop();
-		await rm(directory, { recursive: true, force: true });
+		await Promise.all(
+			[directory, cacheHome].map((path) => rm(path, { recursive: true, force: true })),
+		);
 	}
 });

@@ -299,7 +299,9 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 				? quote.charge_type !== "per_token" ||
 					quote.price_basis !== "total_tokens" ||
 					quote.unit !== "1m_tokens"
-				: !chargesPerRequest(quote, params)
+				: spec.includedReferences !== undefined
+					? quote.charge_type !== "per_request"
+					: !chargesPerRequest(quote, params)
 		)
 			throw changed("another charge type");
 		const usd = decimal(quote.unit_price);
@@ -393,7 +395,16 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		}
 		return { rates };
 	}
-	return { rates, references: readReferences(record, referenceRates, counted === true, changed) };
+	return {
+		rates,
+		references: readReferences(
+			record,
+			referenceRates,
+			counted === true,
+			spec.includedReferences,
+			changed,
+		),
+	};
 }
 
 /**
@@ -434,6 +445,7 @@ function readReferences(
 	record: Record<string, unknown>,
 	perRow: Set<string | undefined>,
 	counted: boolean,
+	included: number | undefined,
 	changed: (what: string) => Error,
 ): GuideReferences {
 	const capability = isRecord(record.capabilities)
@@ -442,6 +454,25 @@ function readReferences(
 	const capabilityRate = isRecord(capability) ? capability.input_image_unit_price : undefined;
 	if (perRow.size !== 1) throw changed("the reference rate differs by row");
 	const [rowRate] = perRow;
+	if (included !== undefined) {
+		// The API contract supplies the allowance. The public quote must still agree that count
+		// only affects routing, with no count-specific row or extra reference price.
+		const count = isRecord(record.param_schema) ? record.param_schema.input_image_count : undefined;
+		if (
+			counted ||
+			rowRate !== undefined ||
+			capabilityRate !== undefined ||
+			!isRecord(count) ||
+			count.type !== "integer" ||
+			count.min !== 0 ||
+			count.max !== included ||
+			!Array.isArray(count.affects) ||
+			count.affects.length !== 1 ||
+			count.affects[0] !== "routing"
+		)
+			throw changed("the guide differs from the API contract for included references");
+		return { covered: included };
+	}
 	if (rowRate === undefined) {
 		if (capabilityRate !== undefined) throw changed("the reference rate differs by row");
 		// Rows priced for one reference cover one; any other count is not priced.

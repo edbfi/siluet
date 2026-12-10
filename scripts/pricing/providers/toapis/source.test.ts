@@ -35,6 +35,31 @@ const collectToapisPricing = async (...args: Parameters<typeof collectFeed>) =>
 
 const imageUrl = guideUrl("doubao-seedream-5-5");
 const videoUrl = guideUrl("seedance-2-5");
+const bananaModel = "gemini-nano-banana-3";
+const bananaUrl = guideUrl(bananaModel);
+const bananaRates = [
+	["1K", 0.02],
+	["2K", 0.025],
+	["4K", 0.04],
+	["8K", 0.06],
+] as const;
+const bananaGuide = {
+	model: bananaModel,
+	slug: bananaModel,
+	title: "Gemini Nano Banana 3",
+	tiers: bananaRates.map(([resolution, unitPrice]) => ({
+		label: resolution,
+		shown: `$${unitPrice}`,
+		params: { resolution },
+		unitPrice,
+	})),
+	record: (record: Record<string, unknown>) => ({
+		...record,
+		param_schema: {
+			input_image_count: { type: "integer", default: 0, min: 0, max: 14, affects: ["routing"] },
+		},
+	}),
+};
 test("the archived Mini pricing page has the pinned digest and collector contract", async () => {
 	const archive = await readFile(new URL("./evidence/seedance-2-mini.html.gz", import.meta.url));
 	const html = gunzipSync(archive);
@@ -71,11 +96,63 @@ const pages = new Map([
 		(spec) =>
 			[
 				guideUrl(spec.slug),
-				guidePage(spec.model === seedance2Mini.model ? seedance2Mini : plainGuide(spec)),
+				guidePage(
+					spec.model === bananaModel
+						? bananaGuide
+						: spec.model === seedance2Mini.model
+							? seedance2Mini
+							: plainGuide(spec),
+				),
 			] as const,
 	),
 ]);
 const shipped = new Map([...pages].slice(0, 3));
+
+test("collects Nano Banana 3 Standard's tiers and includes up to fourteen references", async () => {
+	const feed = await collectToapisPricing(
+		async (url) =>
+			url === bananaUrl
+				? html(guidePage(bananaGuide), { Age: "120" })
+				: shipped.has(url)
+					? html(shipped.get(url) ?? "")
+					: new Response(null, { status: 404 }),
+		observed,
+	);
+	expect(feed.models[bananaModel]).toEqual({
+		source: bananaModel,
+		unit: "request",
+		cacheAgeSeconds: 120,
+		receiptDelaySeconds: 0,
+		references: { covered: 14 },
+	});
+	expect(feed.rates.filter(({ model }) => model === bananaModel)).toEqual(
+		bananaRates.map(([resolution, usd]) => ({
+			model: bananaModel,
+			tier: { resolution },
+			usd: String(usd),
+		})),
+	);
+});
+
+test("the Standard API billing terms cannot override a conflicting guide", () => {
+	const spec = bestEffortGuides.find(({ model }) => model === bananaModel);
+	if (!spec) throw new Error("Missing Nano Banana 3 Standard pricing spec.");
+	const guide = guidePage({
+		...bananaGuide,
+		capabilities: { reference_image: { free_count: 0, input_image_unit_price: 0.01 } },
+		tiers: bananaGuide.tiers.map((row) => ({ ...row, quote: { input_image_unit_price: 0.01 } })),
+	});
+	expect(() => readGuide(guide, spec)).toThrow("included references");
+	expect(() => readGuide(guidePage({ ...bananaGuide, charge: "per_image" }), spec)).toThrow(
+		"charge type",
+	);
+	expect(() =>
+		readGuide(
+			guidePage({ ...bananaGuide, record: (record) => ({ ...record, param_schema: {} }) }),
+			spec,
+		),
+	).toThrow("included references");
+});
 
 test("collects the shipped models' advertised rates with each page's age", async () => {
 	const requested: string[] = [];
@@ -311,6 +388,7 @@ test("collects no Kontext, gpt-4o-image, official token-billed image or open-que
 		"gemini-3-pro-image-official",
 		"gemini-3.1-flash-image-official",
 		"gemini-nano-banana-2.1-official",
+		"gemini-nano-banana-3-official",
 		"gpt-image-2",
 		"gpt-image-2-official",
 		"gpt-image-2-vip",
@@ -410,9 +488,8 @@ test("records a best-effort guide the feed cannot hold as a gap and keeps the re
 test("a feed near the publish limit fits with every failed page's gap, newline included", async () => {
 	const spec = bestEffortGuides.find(({ model }) => model === "vidu-image");
 	if (!spec) throw new Error("vidu-image");
-	// Every other best-effort page records the longest gap reason. With 201 Vidu tiers and
-	// the 12 required rows, the feed is 16,325 bytes including the newline. Adding a 202nd
-	// tier brings it to 16,395 bytes, over the 16 KiB publish limit and below the 512-row cap.
+	// Every other best-effort page records the longest gap reason. The feed fits with
+	// 200 Vidu tiers and crosses the 16 KiB limit at 201, below the 512-row cap.
 	for (let count = 199; count <= 206; count++) {
 		const large = plainGuide(spec);
 		large.tiers = Array.from({ length: count }, (_, index) => {
@@ -427,7 +504,7 @@ test("a feed near the publish limit fits with every failed page's gap, newline i
 				),
 			observed,
 		);
-		if (count <= 201) expect(raw.models).toHaveProperty(spec.model);
+		if (count <= 200) expect(raw.models).toHaveProperty(spec.model);
 		else expect(raw.gaps[spec.model]).toBe("changed");
 		expect(new TextEncoder().encode(`${JSON.stringify(raw)}\n`).byteLength).toBeLessThanOrEqual(
 			16 * 1024,
