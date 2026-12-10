@@ -99,9 +99,16 @@ function file({ detail }: SummaryInput) {
 	return parts.join(" · ");
 }
 
-function attempt({ attempt, http, detail }: SummaryInput, ending: string) {
+function attempt(input: SummaryInput, ending: string) {
+	const { attempt, http, detail } = input;
+	// An unnumbered event is a never-sent attempt only when it says so; otherwise a stop
+	// between attempts, which names its file.
 	const parts = [
-		attempt ? `Attempt ${attempt.n} of ${attempt.of}` : "An attempt that was never sent",
+		attempt
+			? `Attempt ${attempt.n} of ${attempt.of}`
+			: detail.sent === false
+				? "An attempt that was never sent"
+				: file(input),
 	];
 	if (http?.status != null) parts.push(`HTTP ${http.status} after ${seconds(http.ms)}`);
 	else if (http) parts.push(`no response after ${seconds(http.ms)}`);

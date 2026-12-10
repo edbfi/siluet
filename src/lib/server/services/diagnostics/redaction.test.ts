@@ -709,6 +709,22 @@ describe("typed fields", () => {
 				detail: { position: 1, files: 2, mime: "image/png", bytes: 18_204_331 },
 			}).summary,
 		).toBe("File 1 of 2 · image/png · 18,204,331 bytes");
+		// Only `sent: false` says the attempt was never sent; a stop between attempts names the file.
+		const unnumbered = (detail: Record<string, string | number | boolean>) =>
+			event(
+				upload({
+					type: "upload.failed",
+					attempt: null,
+					http: null,
+					detail: { position: 2, files: 2, mime: "image/png", bytes: 5, ...detail },
+				}),
+			).summary;
+		expect(unnumbered({ reason: "connect", sent: false })).toBe(
+			"An attempt that was never sent · connect · upload stopped",
+		);
+		expect(unnumbered({ reason: "cap" })).toBe(
+			"File 2 of 2 · image/png · 5 bytes · cap · upload stopped",
+		);
 	});
 
 	test("every registered type passes through", () => {
