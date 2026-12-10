@@ -345,6 +345,7 @@ test.each([
 test.each([
 	["object video", { object: "video" }],
 	["another task ID", { id: "tsk_vid_other" }],
+	["a task_id other than its id", { task_id: "tsk_vid_other" }],
 	["the other Kling 4.0 model", { model: flash }],
 	["another business ID", { client_business_id: "siluet-other" }],
 ])(
@@ -361,6 +362,24 @@ test.each([
 		expect(posts).toHaveLength(1);
 	},
 );
+
+test("a lookup whose task_id is not its id recovers nothing: the job stays uncertain, never resubmitted", async () => {
+	submit = () => new Response(null, { status: 502 });
+	const { jobs, id, click, queue } = await queueOnce();
+	expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: true });
+	status = () => recordedRead(0, { task_id: "tsk_vid_other" });
+	now += 10_000;
+	await jobs.lookup(id);
+	expect(reads).toEqual([`siluet-${id}`]);
+	expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: true, taskId: null });
+	// The matching read recovers it.
+	status = () => recordedRead(0, { task_id: taskId });
+	now += 10_000;
+	await jobs.lookup(id);
+	expect((await jobs.list())[0]).toMatchObject({ state: "running", taskId });
+	expect(await queue.submit("owner", click)).toEqual({ jobId: id });
+	expect(posts).toHaveLength(1);
+});
 
 test("a 429 status read is no contradiction: it keeps its retry", async () => {
 	const api = await queueOnce();

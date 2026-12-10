@@ -22,6 +22,8 @@ test("lookup requires matching business ID and model, task reads require origina
 		{ client_business_id: "other" },
 		{ object: "task" },
 		{ id: "../other" },
+		// Rule 3: a `task_id` beside `id` must name the same task, on lookup too.
+		{ task_id: "task_two" },
 	]) {
 		expect(
 			await adapter({ ...envelope, ...edit }).status("fixture", "siluet-abc", null),
@@ -533,15 +535,23 @@ describe("Wan 3.0's uncorrelated submission and reads", () => {
 		}
 	});
 
-	test("a status read is judged by its documented id alone: an undocumented task_id never pauses it", async () => {
-		const adapter = createToapisVideo(async () =>
-			Response.json({ ...record.reads[0].body, task_id: "tsk_vid_other" }),
-		);
-		expect(await adapter.status("fixture", null, taskId, body.model)).toMatchObject({
-			kind: "observed",
-			state: "waiting",
-			taskId,
+	test("a status read carrying task_id must carry the same ID as id, or it pauses as unknown-status", async () => {
+		const read = (taskField: unknown, base: object = record.reads[0].body) =>
+			createToapisVideo(async () => Response.json({ ...base, task_id: taskField })).status(
+				"fixture",
+				null,
+				taskId,
+				body.model,
+			);
+		expect(await read(taskId)).toMatchObject({ kind: "observed", state: "waiting", taskId });
+		for (const taskField of ["tsk_vid_other", null, 7])
+			expect(await read(taskField)).toMatchObject({ kind: "paused", reason: "unknown-status" });
+		// A completed read with a conflicting task_id releases no result link.
+		expect(await read("tsk_vid_other", completedBody)).toMatchObject({
+			kind: "paused",
+			reason: "unknown-status",
 		});
+		expect(await read("tsk_vid_other", completedBody)).not.toHaveProperty("resultUrl");
 	});
 
 	test("other rows still accept only generation.task on submit", async () => {

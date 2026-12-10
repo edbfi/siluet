@@ -273,7 +273,8 @@ const hedge = /\b(usually|typically|generally|normally|often|may|might)\b/i;
  * Whether a record that a rule 7 note adopts passes rule 3 and rule 7 together. This replaces only
  * the `outcome: "mp4"` assertion: a `video` acknowledgement on an unhedged page carrying a task ID
  * and the exact model, with `task_id` equal to `id` where present; every returned status read
- * `generation.task` with the same ID and model (and the business ID sent, where it carries one); a
+ * `generation.task` with the same ID (and `task_id`, where present) and model, and the business ID
+ * sent, where it carries one; a
  * completed read with `result.type: "video"` and one item whose `format` is `mp4`, compared
  * case-insensitively and not trimmed; a download whose SHA-256 is the file's; and D6's result,
  * recorded at adoption on this file's clip, or the record's own "D6 passed" note once it is gone.
@@ -300,6 +301,7 @@ function passesRule7(record: ContainerRecord, adoption: Rule7Adoption) {
 			({ body }) =>
 				body.object === "generation.task" &&
 				body.id === id &&
+				(!("task_id" in body) || body.task_id === id) &&
 				body.model === model &&
 				(!("client_business_id" in body) || body.client_business_id === business),
 		)

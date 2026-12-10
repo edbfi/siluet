@@ -509,6 +509,14 @@ describe("rule 7 adopts the three video acknowledgements on unhedged pages", () 
 		],
 		["a status read that says video", (record) => read(record, 0, { object: "video" })],
 		["a status read for another task", (record) => read(record, 0, { id: "tsk_vid_other" })],
+		[
+			"a status read whose task_id is not its id",
+			(record) => read(record, 0, { task_id: "tsk_vid_other" }),
+		],
+		[
+			"a completed read whose task_id is not its id",
+			(record) => read(record, -1, { task_id: "tsk_vid_other" }),
+		],
 		["a status read for another model", (record) => read(record, 0, { model: "wan3.0-video" })],
 		["a last read that is not completed", (record) => read(record, -1, { status: "in_progress" })],
 		[
