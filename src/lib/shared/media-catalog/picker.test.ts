@@ -184,6 +184,14 @@ test("a ToAPIs text key held after its container settled is listed Review-only w
 	);
 	const held = ofProvider(reviewOnlyVideoRows, "toapis");
 	expect(held).toEqual([
+		// Its owner-approved retry settled MP4 on 2026-12-10; its page states no frame either.
+		{
+			provider: "toapis",
+			model: "MiniMax-Hailuo-02",
+			media: "video",
+			operations: ["text-to-video"],
+			reason: "ToAPIs does not document this model's video frame size",
+		},
 		{
 			provider: "toapis",
 			model: "MiniMax-Hailuo-2.3",
@@ -216,7 +224,7 @@ test("the video picker's Review-only groups list each provider with rows, and no
 		reviewOnlyGroups(reviewOnlyVideoRows).map(({ provider, rows }) => [provider, rows.length]),
 	).toEqual([
 		["poyo", ofProvider(reviewOnlyVideoRows, "poyo").length],
-		["toapis", 2],
+		["toapis", 3],
 	]);
 	const poyoOnly = ofProvider(reviewOnlyVideoRows, "poyo");
 	expect(reviewOnlyGroups(poyoOnly).map(({ provider }) => provider)).toEqual(["poyo"]);

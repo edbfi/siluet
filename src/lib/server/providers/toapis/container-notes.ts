@@ -16,6 +16,8 @@ import h3Highspeed from "./MiniMax-H3-Highspeed.check.json";
 import h3Lite from "./MiniMax-H3-Lite.check.json";
 import h3Max from "./MiniMax-H3-Max.check.json";
 import hailuo23 from "./MiniMax-Hailuo-2.3.check.json";
+// Hailuo 02's owner-approved retry; its refused first attempt stays in MiniMax-Hailuo-02.check.json.
+import hailuo02 from "./MiniMax-Hailuo-02.retry.check.json";
 import { videoStatusGuide } from "./video-status-guide";
 import viduQ3Pro from "./viduq3-pro.check.json";
 import viduQ3Turbo from "./viduq3-turbo.check.json";
@@ -53,7 +55,8 @@ export type ContainerRecord = {
  * on hedged pages (rule 5), and Kling v2.6, 3.0 Turbo and v3, which settled their acknowledgement
  * too (rule 6). The `wan2.6`, `kling-4.0` and `kling-4.0-flash` records keep the `outcome: "other"`
  * they recorded under the earlier submit rule; rule 7 adopts each through its note, which binds it
- * only while it passes rule 3 and rule 7. The refused `MiniMax-Hailuo-02` record stays unbound.
+ * only while it passes rule 3 and rule 7. `MiniMax-Hailuo-02` settled MP4 on its owner-approved
+ * retry of 2026-12-10; its refused first attempt is kept as evidence and binds nothing.
  */
 export const containerRecords: readonly ContainerRecord[] = [
 	standard,
@@ -76,6 +79,7 @@ export const containerRecords: readonly ContainerRecord[] = [
 	wan26,
 	kling40,
 	kling40Flash,
+	hailuo02,
 ];
 
 /** A record's digest, over its canonical JSON. */
@@ -267,6 +271,14 @@ export const containerNotes: readonly ContainerNote[] = [
 			frame: { width: 1280, height: 720 },
 			duration: 3.042,
 		},
+	),
+	// The owner-approved retry of 2026-12-10 ran under the page and guide the refused first attempt
+	// did, which still hashed that day. Like Hailuo 2.3 it settles the container only: the page
+	// states no ratio or output size, so frames still hold the text key.
+	checked(
+		"MiniMax-Hailuo-02",
+		"4c9cd4ddf60f4dd208a488421013257a0a7c525cbd9855c692cf6659667ca2a0",
+		"d83b376f3b1ff59dcaae35422ab6579e7068d52963f96893a4d59dd214ad7733",
 	),
 ];
 

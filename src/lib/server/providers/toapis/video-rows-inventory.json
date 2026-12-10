@@ -206,7 +206,7 @@
 			"accessed": "2026-12-09",
 			"sha256": "d83b376f3b1ff59dcaae35422ab6579e7068d52963f96893a4d59dd214ad7733",
 			"disposition": "correlation",
-			"firstMissing": "container: the page does not state MP4 output"
+			"firstMissing": "frames: the page documents no aspect_ratio and no output dimensions, so no cell has a label reading; its owner-approved retry settled MP4 on 2026-12-10 and measured 1366 × 768 at 768P, evidence for that cell alone"
 		},
 		{
 			"model": "MiniMax-Hailuo-2.3",

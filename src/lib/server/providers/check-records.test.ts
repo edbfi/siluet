@@ -29,6 +29,7 @@ test("the records cover both providers, the unbound ones included", () => {
 			"toapis/kling-4.0.check.json",
 			"toapis/kling-4.0-flash.check.json",
 			"toapis/MiniMax-Hailuo-02.check.json",
+			"toapis/MiniMax-Hailuo-02.retry.check.json",
 			"toapis/wan3.0-video.check.json",
 			"toapis/viduq3-pro.check.json",
 			"toapis/viduq3-turbo.check.json",
@@ -38,7 +39,7 @@ test("the records cover both providers, the unbound ones included", () => {
 			"toapis/kling-v3.check.json",
 		]),
 	);
-	expect(records).toHaveLength(23);
+	expect(records).toHaveLength(24);
 });
 
 test.each(records)("%s holds no task ID, result link, credential or account identifier", (path) => {
