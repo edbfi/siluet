@@ -40,6 +40,22 @@ const cleaned = { kind: "mp4-input", layout: "cleaned" } as const;
 const edit = `${trak}/edts/elst`;
 const avcC = `${avc1}/avcC`;
 const userSei = (byte = 0x41) => Buffer.from([6, 5, 16, ...Array<number>(16).fill(byte), 0x80]);
+const u16 = (value: number) => Buffer.of(value >>> 8, value & 0xff);
+const itemLocation = (dataReference: number) =>
+	box("iloc", words(0x02000000), u16(0), words(1, 1), u16(0), u16(dataReference), u16(0));
+const itemInfo = (protectionIndex: number) =>
+	box(
+		"iinf",
+		words(0),
+		u16(1),
+		box(
+			"infe",
+			words(0x02000000),
+			u16(1),
+			u16(protectionIndex),
+			Buffer.from("mimeitem\0text/plain\0\0"),
+		),
+	);
 let scratch: string;
 let source: string;
 let cleanedPath: string;
@@ -95,6 +111,25 @@ test("cleaning off keeps the admitted bytes, including metadata and credentials"
 	expect(await prepareMp4(source)).toMatchObject({ bytes: bytes.length });
 	expect(await readFile(source)).toEqual(bytes);
 	await expect(verifyVideoFile(source, cleaned)).rejects.toThrow("unexpected top-level box");
+});
+
+test("admits a self-contained unprotected metadata item and drops it only when cleaning", async () => {
+	const bytes = appendChild(
+		m1Clip(),
+		trak,
+		box(
+			"meta",
+			words(0),
+			itemLocation(1),
+			itemInfo(0),
+			box("dinf", box("dref", words(0, 1), box("url ", words(1)))),
+		),
+	);
+	await Bun.write(source, bytes);
+	expect((await prepareMp4(source)).bytes).toBe(bytes.length);
+	await prepareMp4(source, { cleanedPath });
+	expect((await readFile(cleanedPath)).includes("text/plain")).toBe(false);
+	expect(await readFile(source)).toEqual(bytes);
 });
 
 test("never overwrites a destination", async () => {
@@ -303,6 +338,43 @@ test.each<[string, () => Buffer, string]>([
 		() => appendChild(m1Clip(), trak, box("meta", words(0), box("jumb"))),
 		"unsupported metadata box",
 	],
+	[
+		"external metadata URL",
+		() =>
+			appendChild(
+				m1Clip(),
+				trak,
+				box(
+					"meta",
+					words(0),
+					box(
+						"dinf",
+						box("dref", words(0, 1), box("url ", words(0), Buffer.from("reference.mp4\0"))),
+					),
+				),
+			),
+		"external metadata data reference",
+	],
+	[
+		"external metadata item location",
+		() => appendChild(m1Clip(), trak, box("meta", words(0), itemLocation(1))),
+		"external metadata item",
+	],
+	[
+		"metadata item protection table",
+		() =>
+			appendChild(
+				m1Clip(),
+				trak,
+				box("meta", words(0), box("ipro", words(0), u16(1), box("sinf"))),
+			),
+		"protected metadata item",
+	],
+	[
+		"protected metadata item entry",
+		() => appendChild(m1Clip(), trak, box("meta", words(0), itemInfo(1))),
+		"protected metadata item",
+	],
 	["chapters", () => appendChild(m1Clip(), trak, box("tref")), "unexpected child in trak"],
 	["language box", () => appendChild(m1Clip(), mdia, box("elng")), "unexpected child in mdia"],
 	[
@@ -448,6 +520,21 @@ for (const [name, bytes, detail] of [
 	],
 	["short SEI data", Buffer.of(6, 5, 16, 0x80), "SEI payload exceeds"],
 	["short SEI UUID", Buffer.of(6, 5, 1, 1, 0x80), "SEI payload is too short"],
+	["overlong buffering period", Buffer.of(6, 0, 2, 0xc0, 0x80, 0x80), "SEI payload alignment"],
+	["unknown buffering period SPS", Buffer.of(6, 0, 1, 0x50, 0x80), "SEI sequence parameter set"],
+	["unexpected timing payload", Buffer.of(6, 1, 1, 0x80, 0x80), "SEI payload alignment"],
+	["truncated recovery point", Buffer.of(6, 6, 1, 0x00, 0x80), "SEI payload ends early"],
+	["bad recovery point alignment", Buffer.of(6, 6, 1, 0xc0, 0x80), "SEI payload alignment"],
+	[
+		"recovery frame outside MaxFrameNum",
+		Buffer.of(6, 6, 2, 0x08, 0xa2, 0x80),
+		"SEI recovery frame count",
+	],
+	[
+		"recovery point indicates changing groups in a single-group stream",
+		Buffer.of(6, 6, 1, 0xcc, 0x80),
+		"SEI recovery slice group",
+	],
 	[
 		"malformed SEI escape",
 		Buffer.of(6, 1, 4, 0, 0, 3, 4, 0x80),
@@ -471,7 +558,7 @@ for (const [name, bytes, detail] of [
 		));
 }
 
-test("refuses short, oversized and zero length prefixes and a sample emptied by cleanup", async () => {
+test("refuses invalid NAL lengths and samples without a coded picture", async () => {
 	await refuse(
 		firstSample(() => Buffer.of(0, 0)),
 		"NAL length prefix ends early",
@@ -486,8 +573,33 @@ test("refuses short, oversized and zero length prefixes and a sample emptied by 
 	);
 	await refuse(
 		firstSample(() => nal(userSei())),
-		"SEI removal empties a sample",
+		"sample lacks a coded picture",
 	);
+	await refuse(
+		firstSample(() => nal(Buffer.of(9, 0x10))),
+		"sample lacks a coded picture",
+	);
+});
+
+function replacePps(unit: Buffer) {
+	return rewrite(m1Clip(), avcC, (config) => {
+		const ppsSizeAt = 9 + config.readUInt16BE(6);
+		const ppsEnd = ppsSizeAt + 2 + config.readUInt16BE(ppsSizeAt);
+		return Buffer.concat([
+			config.subarray(0, ppsSizeAt),
+			u16(unit.length),
+			unit,
+			config.subarray(ppsEnd),
+		]);
+	});
+}
+
+test("refuses a truncated PPS and extra bytes after a valid PPS", async () => {
+	await refuse(replacePps(Buffer.of(0x68, 0xc0)), "PPS ends early");
+	const config = payload(m1Clip(), avcC);
+	const ppsSizeAt = 9 + config.readUInt16BE(6);
+	const unit = config.subarray(ppsSizeAt + 2, ppsSizeAt + 2 + config.readUInt16BE(ppsSizeAt));
+	await refuse(replacePps(Buffer.concat([unit, Buffer.of(0x42)])), "PPS trailing bits");
 });
 
 test("accepts retained SEI, matching in-band sets and emulation prevention", async () => {
@@ -498,9 +610,9 @@ test("accepts retained SEI, matching in-band sets and emulation prevention", asy
 		Buffer.of(9, 0x10),
 		config.subarray(8, spsEnd),
 		config.subarray(spsEnd + 3, ppsEnd),
-		Buffer.of(6, 0, 1, 0x80, 1, 3, 0, 0, 3, 1, 6, 1, 0xc0, 0x80),
+		Buffer.of(6, 0, 1, 0xc0, 1, 0, 6, 1, 0xc4, 0x80),
 	].map(nal);
-	const removed = nal(Buffer.from([6, 5, 18, ...Array<number>(16).fill(0x5a), 0, 0, 0x80]));
+	const removed = nal(Buffer.from([6, 5, 19, ...Array<number>(16).fill(0x5a), 0, 0, 3, 1, 0x80]));
 	const bytes = firstSample((sample) => Buffer.concat([...keep, removed, sample]));
 	await Bun.write(source, bytes);
 	expect(await verifyVideoFile(source, original)).toMatchObject({ duration: 4 });
@@ -508,6 +620,35 @@ test("accepts retained SEI, matching in-band sets and emulation prevention", asy
 	expect(
 		payload(await readFile(cleanedPath), "mdat").subarray(0, Buffer.concat(keep).length),
 	).toEqual(Buffer.concat(keep));
+});
+
+test("validates SEI delay lengths and picture structure against the active SPS", async () => {
+	// High profile 854×480 x264 SPS with NAL HRD and pic_struct_present_flag.
+	const sps = Buffer.from(
+		"6764001eac6d01b07bcde02200000300020000030060c08001e848003d09494401f162ea",
+		"hex",
+	);
+	const buffering = nal(Buffer.from("06000593c670465380", "hex"));
+	const timing = nal(Buffer.from("06010300000480", "hex"));
+	const withTiming = (timingNal: Buffer) =>
+		rewrite(
+			firstSample((sample) => Buffer.concat([buffering, timingNal, sample])),
+			avcC,
+			(config) =>
+				Buffer.concat([
+					config.subarray(0, 6),
+					u16(sps.length),
+					sps,
+					config.subarray(8 + config.readUInt16BE(6)),
+				]),
+		);
+	await refuse(withTiming(nal(Buffer.from("060102000080", "hex"))), "SEI payload ends early");
+	await refuse(withTiming(nal(Buffer.from("0601030000a480", "hex"))), "SEI picture structure");
+	await Bun.write(source, withTiming(timing));
+	await prepareMp4(source, { cleanedPath });
+	expect(
+		payload(await readFile(cleanedPath), "mdat").subarray(0, buffering.length + timing.length),
+	).toEqual(Buffer.concat([buffering, timing]));
 });
 
 test("the cleaned profile separately refuses loose bytes in its single mdat", async () => {

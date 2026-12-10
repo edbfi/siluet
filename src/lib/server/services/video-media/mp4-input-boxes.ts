@@ -1,5 +1,5 @@
 import { check } from "./errors";
-import { type Box, type boxWalker, fields, paddingBoxes } from "./mp4-boxes";
+import { type Box, type boxWalker, fields, only, paddingBoxes } from "./mp4-boxes";
 
 /** Upload preparation keeps these ISO BMFF fields, so each layout must account for its bytes. */
 export function fullBox(box: Box, maximumVersion = 0, allowedFlags = 0) {
@@ -130,22 +130,118 @@ const forbiddenMetadataBoxes = new Set([
 	"saio",
 ]);
 
+// ISO/IEC 14496-12 §8.7.2. Metadata can have its own data references.
+function checkMetadataReferences(walk: ReturnType<typeof boxWalker>, box: Box) {
+	fullBox(box);
+	const count = fields(box).u32(4);
+	const entries = walk.entries(box, 8);
+	check(count === entries.length, "metadata data reference count");
+	for (const entry of entries)
+		check(
+			(entry.type === "url " || entry.type === "urn ") &&
+				entry.data.length === 4 &&
+				fields(entry).u32(0) === 1,
+			"external metadata data reference",
+		);
+	return count;
+}
+
+// ISO/IEC 14496-12 §8.11.3. Walk item locations without following any extent.
+function checkItemLocations(box: Box, references: number) {
+	const version = fullBox(box, 2);
+	const read = fields(box);
+	const offsetSize = read.u8(4) >>> 4;
+	const lengthSize = read.u8(4) & 15;
+	const baseSize = read.u8(5) >>> 4;
+	const indexSize = read.u8(5) & 15;
+	check(
+		[offsetSize, lengthSize, baseSize, indexSize].every(
+			(size) => size === 0 || size === 4 || size === 8,
+		) &&
+			(version > 0 || indexSize === 0),
+		"metadata item location field size",
+	);
+	const count = version === 2 ? read.u32(6) : read.u16(6);
+	let at = version === 2 ? 10 : 8;
+	const idSize = version === 2 ? 4 : 2;
+	const entrySize = idSize + (version ? 2 : 0) + 2 + baseSize + 2;
+	check(count <= (read.length - at) / entrySize, "metadata item location count");
+	for (let i = 0; i < count; i++) {
+		at += idSize;
+		const method = version ? read.u16(at) : 0;
+		check(method <= 2, "metadata item construction method");
+		if (version) at += 2;
+		check(read.u16(at) <= (method === 0 ? references : 0), "external metadata item");
+		at += 2 + baseSize;
+		const extents = read.u16(at);
+		at += 2 + extents * (indexSize + offsetSize + lengthSize);
+		check(at <= read.length, "metadata item location extent");
+	}
+	check(at === read.length, "metadata item location layout");
+}
+
+function checkItemInfoEntry(box: Box) {
+	const version = fullBox(box, 3, 1); // item_hidden is the only defined flag.
+	check(fields(box).u16(version === 3 ? 8 : 6) === 0, "protected metadata item");
+}
+
+function checkItemInfo(walk: ReturnType<typeof boxWalker>, box: Box) {
+	const version = fullBox(box, 1);
+	const read = fields(box);
+	const count = version ? read.u32(4) : read.u16(4);
+	const entries = walk.entries(box, version ? 8 : 6, ["infe"]);
+	check(entries.length === count, "metadata item info count");
+	for (const entry of entries) checkItemInfoEntry(entry);
+}
+
 /** Look for refused box types in removable user-data and metadata envelopes. */
 export function checkMetadata(
 	walk: ReturnType<typeof boxWalker>,
 	boxes: Box[],
 	context: "parent" | "metadata" | "items" = "parent",
 ) {
+	let references: number | undefined;
+	let locations: Box | undefined;
 	for (const box of boxes) {
 		check(!forbiddenMetadataBoxes.has(box.type), "unsupported metadata box");
 		if (context === "items" && !paddingBoxes.includes(box.type)) {
 			checkMetadata(walk, walk.entries(box, 0), "metadata");
 		} else if (box.type === "udta" || box.type === "meta") {
 			checkMetadata(walk, walk.entries(box, box.type === "meta" ? 4 : 0), "metadata");
-		} else if (context === "metadata" && box.type === "ilst") {
-			checkMetadata(walk, walk.entries(box, 0), "items");
+		} else if (context === "metadata") {
+			switch (box.type) {
+				case "ilst":
+					checkMetadata(walk, walk.entries(box, 0), "items");
+					break;
+				case "dinf":
+				case "dref":
+					check(references === undefined, "duplicate metadata data references");
+					references = checkMetadataReferences(
+						walk,
+						box.type === "dref" ? box : only(walk.entries(box, 0, ["dref"]), "dref"),
+					);
+					break;
+				case "iprp":
+				case "ipco":
+					checkMetadata(walk, walk.entries(box, 0), "metadata");
+					break;
+				case "iloc":
+					check(!locations, "duplicate metadata item location");
+					locations = box;
+					break;
+				case "iinf":
+					checkItemInfo(walk, box);
+					break;
+				case "infe":
+					checkItemInfoEntry(box);
+					break;
+				case "ipro":
+					check(false, "protected metadata item");
+					break;
+			}
 		}
 	}
+	if (locations) checkItemLocations(locations, references ?? 0);
 }
 
 function groupMap(box: Box, samples: number, descriptions: number) {

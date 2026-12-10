@@ -14,6 +14,12 @@ on:
   workflow_dispatch:
   schedule: [{ cron: "43 6 * * 2" }]   # weekly audit + main revalidation; minute unique per repo
 permissions: {}
+env:
+  # For M1a's first PR run, read MP4-PREPARATION-BUDGET in the Actions run summary:
+  # Media cleanup (ubuntu-24.04), Media cleanup (ubuntu-24.04-arm), and macOS (darwin).
+  # Before merge, set the shared ceiling to the largest runnerCeilingCandidateMiB
+  # and rerun all three on the new PR head. A blank ceiling records and fails.
+  MP4_RSS_MIB: ''
 # The head SHA keeps a new run from cancelling a newer head; main runs never cancel each other.
 # GitHub's docs don't say whether a re-run evaluates the group again. If it does, a re-run joins a group of its
 # own and cancels nothing; if not, the retry's newest-run and live-PR guards still apply.
@@ -316,7 +322,7 @@ jobs:
           bun scripts/media-cleanup/measure-wav-route.ts "$scratch"
       - name: Measure MP4 input preparation
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' && env.BUDGETS == 'true' }}
-        run: bun scripts/media-cleanup/measure-mp4.ts
+        run: bun scripts/media-cleanup/measure-mp4.ts --hosted
       - id: build
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: bun run --bun build
@@ -387,7 +393,7 @@ jobs:
           bun scripts/media-cleanup/check-wav-route.ts "$scratch"
           bun scripts/media-cleanup/measure-wav-route.ts "$scratch"
       - name: Measure MP4 input preparation
-        run: bun scripts/media-cleanup/measure-mp4.ts
+        run: bun scripts/media-cleanup/measure-mp4.ts --hosted
       - run: bun run --bun build
       - name: Drive staging, shutdown and restart on the built server
         run: bun test --timeout 60000 ./tests/media-cleanup ./tests/installation

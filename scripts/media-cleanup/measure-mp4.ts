@@ -54,7 +54,7 @@ async function report(record: unknown) {
 	if (summary) await appendFile(summary, `\n\`\`\`\n${line}\n\`\`\`\n`);
 }
 
-async function runCases() {
+async function runCases(ceilingMiB: number | null) {
 	const unit = await isolated("--calibrate");
 	const directory = await mkdtemp(join(tmpdir(), "siluet-mp4-bounds-"));
 	const fixedPeaks: number[] = [];
@@ -80,6 +80,8 @@ async function runCases() {
 				observation.bytes >= fixture.attached
 			)
 				throw new Error(`The ${name} case missed its measured bounds.`);
+			if (ceilingMiB !== null && observation.peakRss > ceilingMiB * MiB)
+				throw new Error(`The ${name} case exceeded the ${ceilingMiB} MiB peak RSS ceiling.`);
 			runnerPeak = Math.max(runnerPeak, observation.peakRss);
 			if (!dimensions.fullTables) fixedPeaks.push(observation.peakRss);
 			await rm(source);
@@ -90,6 +92,7 @@ async function runCases() {
 		// This still catches a whole-file buffer that grows from 15 MB to 60 MB.
 		if (fixedWorkloadSpread > 16 * MiB) throw new Error("MP4 peak RSS grew with the payload.");
 		await report({
+			ceilingMiB,
 			fixedWorkloadSpread,
 			// The final ceiling uses the largest measurement across all three hosted legs.
 			runnerCeilingCandidateMiB: Math.ceil((1.5 * runnerPeak) / (32 * MiB)) * 32,
@@ -99,9 +102,21 @@ async function runCases() {
 	}
 }
 
-const [mode, path, output, unit] = Bun.argv.slice(2);
-if (mode === "--calibrate") console.log(calibrate());
-else if (mode === "--measure" && path && output && (unit === "1" || unit === "1024"))
+const args = Bun.argv.slice(2);
+const [mode, path, output, unit] = args;
+function parseCeiling(value: string) {
+	const ceiling = Number(value);
+	if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(ceiling * MiB))
+		throw new Error("The MP4 RSS ceiling must be a positive integer in MiB.");
+	return ceiling;
+}
+
+if (mode === "--calibrate" && args.length === 1) console.log(calibrate());
+else if (mode === "--measure" && args.length === 4 && (unit === "1" || unit === "1024"))
 	console.log(JSON.stringify(await measure(path, output, Number(unit))));
-else if (mode === undefined) await runCases();
-else throw new Error("Run measure-mp4.ts without arguments.");
+else if (mode === "--record" && args.length === 1) await runCases(null);
+else if (mode === "--hosted" && args.length === 1) {
+	const value = process.env.MP4_RSS_MIB;
+	await runCases(value ? parseCeiling(value) : null);
+	if (!value) throw new Error("Set MP4_RSS_MIB from the three hosted runner summaries to qualify.");
+} else throw new Error("Use measure-mp4.ts --record for local measurement.");
