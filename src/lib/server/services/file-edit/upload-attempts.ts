@@ -190,7 +190,11 @@ export async function uploadWithRetries(
 						body: facts.body,
 					},
 				}),
-			sensitive: { credential: ctx.key, urls: ctx.urls() },
+			// The attempt's own receipt URL is a known value too, whether or not the job can use it.
+			sensitive: {
+				credential: ctx.key,
+				urls: [...ctx.urls(), ...receiptUrl(provider, facts?.body)],
+			},
 		});
 	};
 	const stop = (
@@ -501,4 +505,23 @@ function drain(receipt: Promise<UploadOutcome>, signal?: AbortSignal) {
 			resolve(outcome);
 		});
 	});
+}
+
+/**
+ * The URL a receipt's documented field holds: Poyo.ai's `data.file_url`
+ * (https://docs.poyo.ai/api-manual/file-series/upload-stream) or ToAPIs' `data.url`
+ * (https://docs.toapis.com/docs/en/api-reference/uploads/images). Only a value `new URL`
+ * accepts counts; any other is skipped.
+ */
+function receiptUrl(provider: SeedreamProvider, body: Uint8Array | null | undefined): string[] {
+	if (!body?.length) return [];
+	let value: unknown;
+	try {
+		const data = JSON.parse(new TextDecoder().decode(body))?.data;
+		value = data?.[provider === "poyo" ? "file_url" : "url"];
+		if (typeof value === "string") new URL(value);
+	} catch {
+		return [];
+	}
+	return typeof value === "string" ? [value] : [];
 }

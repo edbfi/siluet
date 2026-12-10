@@ -179,15 +179,18 @@ describe("sentinels", () => {
 		}
 	});
 
-	test("an HTML 502 page keeps only its content type and length", () => {
-		const body = `<html><body>${planted.join(" ")}</body></html>`;
-		const stored = event(
-			upload({ sensitive, response: { contentType: "text/html; charset=utf-8", body } }),
-		);
-		expect(stored.excerpt).toEqual({
-			bytes: String(Buffer.byteLength(body)),
+	test("an HTML 502 page keeps only its content type and length, and none with a link", () => {
+		const plain = "<html><body>Bad gateway</body></html>";
+		const page = (body: string) =>
+			event(upload({ sensitive, response: { contentType: "text/html; charset=utf-8", body } }));
+		expect(page(plain).excerpt).toEqual({
+			bytes: String(Buffer.byteLength(plain)),
 			contentType: "text/html",
 		});
+		// SPEC-upload-activity §6: the planted links withhold the whole upload response.
+		const linked = page(`<html><body>${planted.join(" ")}</body></html>`);
+		expect(linked.excerpt).toBeNull();
+		expect(linked.detail.providerTextWithheld).toBe(true);
 	});
 
 	test("a partly percent-encoded key and a key in the content type are hidden", () => {
@@ -1256,10 +1259,84 @@ describe("upload text with a link", () => {
 		expect(stored.excerpt?.message).toBeUndefined();
 		const text = JSON.stringify(stored);
 		for (const marker of [secret, "example", "sig="]) expect(text).not.toContain(marker);
-		// The event itself stays: its status, request ID and safe code.
+		// The event itself stays with its status and request ID; no provider field does.
 		expect(stored.http?.status).toBe(400);
 		expect(stored.ids.providerRequest).toEqual({ from: "x-request-id", id: "req_01HLINK" });
-		expect(stored.excerpt?.success).toBe(false);
+		expect(stored.excerpt).toBeNull();
+		expect(stored.providerCode).toBeNull();
+	});
+
+	describe("every provider-derived field is withheld with the text", () => {
+		// The receipt's own URL is known; its signature is echoed apart in every free field.
+		const sig = "sample-secret-42";
+		const known = `https://cdn.example/u?sig=${sig}`;
+		const spellings: [string, string][] = [
+			["a percent-escaped host", `//%63dn.%65xample/u?sig=${sig}`],
+			["a numeric HTML-escaped host", `//&#99;dn.&#x65;xample/u?sig=${sig}`],
+			["a named HTML-escaped link", `cdn&period;example&sol;u&quest;sig=${sig}`],
+		];
+		const poyoFailure = (body: string, contentType: string, urls: string[]) =>
+			redact({
+				...upload({
+					provider: "poyo",
+					http: { method: "POST", endpoint: poyoUpload, status: 400, ms: 90 },
+					response: {
+						headers: { "x-request-id": sig, "content-type": contentType },
+						contentType,
+						body,
+					},
+				}),
+				sensitive: { credential: key, urls },
+			});
+		const jsonBody = (link: string) =>
+			JSON.stringify({
+				success: false,
+				code: 400,
+				msg: `${link} then ${sig}`,
+				error: { type: sig, code: "bad_file" },
+				detail: [{ loc: ["body", sig], msg: "invalid", type: sig }],
+			});
+
+		test.each(spellings)("%s in JSON: only status and timings stay", (_, link) => {
+			const result = poyoFailure(jsonBody(link), `application/${sig}`, [known]);
+			const stored = result.event;
+			if (!stored) throw new Error("dropped");
+			expect(stored.detail.providerTextWithheld).toBe(true);
+			expect(stored.excerpt).toBeNull();
+			expect(stored.providerCode).toBeNull();
+			// The x-request-id carries the receipt's signature, so it is rejected too.
+			expect(stored.ids.providerRequest).toBeNull();
+			expect(stored.http).toMatchObject({ status: 400, ms: 90 });
+			expect(stored.attempt).toEqual({ n: 3, of: 6 });
+			const text = JSON.stringify(stored);
+			for (const marker of [sig, "cdn", "xample", "%63", "&#", "bad_file", "invalid"])
+				expect(text).not.toContain(marker);
+		});
+
+		test.each(spellings)("%s in a non-JSON body: its content type is withheld", (_, link) => {
+			const stored = poyoFailure(`<html>${link}</html>`, "text/html", []).event;
+			if (!stored) throw new Error("dropped");
+			expect(stored.detail.providerTextWithheld).toBe(true);
+			expect(stored.excerpt).toBeNull();
+			expect(stored.providerCode).toBeNull();
+			expect(JSON.stringify(stored)).not.toContain("text/html");
+		});
+
+		test("a header request ID without a known value stays", () => {
+			const stored = redact({
+				...upload({
+					http: { method: "POST", endpoint: toapisUpload, status: 400, ms: 90 },
+					response: {
+						headers: { "x-request-id": "req_01HLINK" },
+						body: JSON.stringify({ error: { code: "invalid_image", message: spellings[0][1] } }),
+					},
+				}),
+				sensitive: { credential: key, urls: [known] },
+			}).event;
+			expect(stored?.ids.providerRequest).toEqual({ from: "x-request-id", id: "req_01HLINK" });
+			expect(stored?.providerCode).toBeNull();
+			expect(stored?.excerpt).toBeNull();
+		});
 	});
 
 	test("a response without a link keeps its excerpt unchanged", () => {
@@ -1284,11 +1361,11 @@ describe("upload text with a link", () => {
 	});
 
 	test("a 64 KiB body is classified in linear time", () => {
-		const links = Array.from(
-			{ length: 1612 },
-			(_, n) => `(https://h${n}.example/p?sig=${secret}-${n})`,
-		).join("");
-		const dense = message(links.slice(0, 60_000));
+		const links = Array.from({ length: 1612 }, (_, n) => `(https://h${n}.ex/?s=${n})`).join("");
+		const dense = message(links);
+		expect(links.match(/https:/gu)?.length).toBe(1612);
+		expect(Buffer.byteLength(dense)).toBeLessThanOrEqual(65_536);
+		expect(failure(dense).detail.providerTextWithheld).toBe(true);
 		expect(fastestRun(() => failure(dense))).toBeLessThan(500);
 		// Near misses read every character: dotted runs without a slash, escapes and `/ /`.
 		for (const unit of ["a.b ", "%25", "u0025", "&#x", "a: /", "\\\\", ". ."]) {

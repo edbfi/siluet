@@ -903,13 +903,32 @@ describe("failure records", () => {
 				status: 500,
 			},
 			ids: { job: jobId, providerRequest: { from: "cf-ray", id: "8f0c1b2a3d4e5f60-FRA" } },
-			providerCode: "500",
 			detail: { reason: "http-5xx", retryInMs: 1000, position: 1, mime: "image/png", bytes: 1 },
 		});
 		expect(failed?.detail.sent).toBeUndefined();
-		// SPEC-upload-activity §6: provider text that holds a link is withheld whole.
-		expect(failed?.excerpt).toEqual({ success: false, code: "500" });
+		// SPEC-upload-activity §6: a response that holds a link keeps no provider field.
+		expect(failed?.excerpt).toBeNull();
+		expect(failed?.providerCode).toBeNull();
 		expect(failed?.detail.providerTextWithheld).toBe(true);
+	});
+
+	test("the current receipt's own URL is a known value, so a header ID echoing it is dropped", async () => {
+		for (const provider of ["poyo", "toapis"] as const) {
+			const reply = receipt(provider, 1, { mime_type: "image/jpeg" });
+			const run = await uploadRun(provider, [
+				{ ...reply, headers: { "x-request-id": "hidden-1-request" } },
+			]);
+			const failed = run.events.at(-1);
+			expect(failed?.type).toBe("upload.failed");
+			expect(failed?.sensitive?.urls).toContain(hostedUrl(1));
+			const result = redactEvent(failed as RecordInput, context);
+			expect(result.event?.ids.providerRequest).toBeNull();
+			expect(JSON.stringify(result.event)).not.toContain("hidden-1");
+		}
+		// An unparseable URL field is skipped, not registered whole.
+		const odd = receipt("poyo", 1, { mime_type: "image/jpeg", file_url: "not a url" });
+		const run = await uploadRun("poyo", [odd]);
+		expect(run.events.at(-1)?.sensitive?.urls).not.toContain("not a url");
 	});
 
 	test("an unusable or expired receipt's text is withheld, so its query value echoed apart is too", async () => {
@@ -943,8 +962,9 @@ describe("failure records", () => {
 		expect(failed?.type).toBe("upload.failed");
 		const kept = stored(failed);
 		expect(kept).toMatchObject({ type: "upload.failed", detail: { outcome: "unusable" } });
-		// The receipt has no text field, so none is withheld; its link never reaches the event.
-		expect(kept?.excerpt).toEqual({ success: true, code: "200" });
+		// The receipt holds a link, so none of its fields reaches the event.
+		expect(kept?.excerpt).toBeNull();
+		expect(kept?.detail.providerTextWithheld).toBe(true);
 		expect(JSON.stringify(kept)).not.toContain("files.example.org");
 	});
 

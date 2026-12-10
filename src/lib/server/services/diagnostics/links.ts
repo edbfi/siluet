@@ -1,16 +1,15 @@
 /**
  * Whether provider text holds a link (SPEC-upload-activity §6): a `://`, a `//` before a host
  * character, or a dotted host, with or without a port, before `/` or `?`. A provider may echo a
- * signed upload link, so an upload event withholds such text instead of hiding parts of it.
- * Backslashes are skipped and an escaped `/`, `:`, `?` or `.` reads as itself: JSON
- * (`\u002F`), percent, also re-encoded (`%2F`, `%252F`), and numeric HTML (`&#x2F;`). One
- * linear pass after one linear decode, so a 64 KiB read is classified in milliseconds.
+ * signed upload link, so an upload event withholds such a response instead of hiding parts of
+ * it. The read is first decoded, so an escaped character of any kind reads as itself: JSON
+ * (`\u0063`), percent, also re-encoded (`%63`, `%2563`), numeric HTML (`&#99;`, `&#x63;`) and
+ * the named HTML entities of URL punctuation (`&sol;`). Backslashes are skipped. Each decode
+ * and the scan are linear, over at most the 64 KiB read, so a read is classified in
+ * milliseconds.
  */
 export function holdsLink(text: string): boolean {
-	const plain = text.replaceAll("\\", "").replace(escaped, (...groups: string[]) => {
-		const hex = groups[1] ?? groups[2];
-		return String.fromCharCode(hex ? Number.parseInt(hex, 16) : Number(groups[3]));
-	});
+	const plain = decoded(text.slice(0, readLimit));
 	let run = false;
 	let dot = false;
 	let dotted = false;
@@ -29,8 +28,51 @@ export function holdsLink(text: string): boolean {
 	return false;
 }
 
-/** An escaped separator: JSON or percent, re-encoded any number of times, or numeric HTML. */
-const escaped = /(?:u00|%)(?:25)*(2f|3a|3f|2e)|&#(?:x0*(2f|3a|3f|2e)|0*(47|58|63|46));?/giu;
+/** The diagnostics read limit: a provider body is read up to 64 KiB. */
+const readLimit = 65_536;
+
+/** A decoded escape can spell another one, as `&#37;63` spells `%63`; a few rounds settle it. */
+const rounds = 4;
+
+/**
+ * One escape of any character: JSON `\uXXXX`, percent, re-encoded any number of times, numeric
+ * HTML in decimal or hex, or a named HTML entity of URL punctuation.
+ */
+const escaped =
+	/\\u([\da-f]{4})|%(?:25)*([\da-f]{2})|&#(?:x([\da-f]{1,6})|(\d{1,7}));?|&([a-z]+);/giu;
+
+/** The named HTML entities of URL punctuation (HTML Living Standard, named references). */
+const named: Readonly<Record<string, string>> = {
+	sol: "/",
+	colon: ":",
+	quest: "?",
+	period: ".",
+	commat: "@",
+	num: "#",
+	equals: "=",
+	amp: "&",
+	percnt: "%",
+	bsol: "\\",
+	lowbar: "_",
+	lsqb: "[",
+	lbrack: "[",
+	rsqb: "]",
+	rbrack: "]",
+};
+
+function decoded(text: string) {
+	let plain = text;
+	for (let round = 0; round < rounds; round++) {
+		const next = plain.replace(escaped, (match, json, percent, hex, decimal, name) => {
+			if (name !== undefined) return named[name.toLowerCase()] ?? match;
+			const code = Number.parseInt(json ?? percent ?? hex ?? decimal, decimal ? 10 : 16);
+			return code <= 0x10ffff ? String.fromCodePoint(code) : match;
+		});
+		if (next === plain) break;
+		plain = next;
+	}
+	return plain.replaceAll("\\", "");
+}
 
 /** A host label character: an ASCII letter, digit, `-` or `_`, or any non-ASCII character. */
 function hostChar(char: string) {

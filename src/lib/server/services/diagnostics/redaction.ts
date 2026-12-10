@@ -816,6 +816,13 @@ function excerptOf(
 	};
 	if (response.body == null) return result;
 	const { length, text } = readBody(response.body);
+	// SPEC-upload-activity §6: a provider may echo a signed upload link anywhere in its reply,
+	// so an upload response whose read holds a link keeps no provider-derived field: no text,
+	// code, type, `detail` item or content type. Header request IDs are checked apart.
+	if (upload && holdsLink(text)) {
+		result.withheld = true;
+		return result;
+	}
 	let parsed: unknown;
 	try {
 		if (length > limits.body) throw new Error("over the read limit");
@@ -835,9 +842,6 @@ function excerptOf(
 	}
 	const { entries, truncated } = flatten(parsed, allowlist);
 	result.truncated = truncated;
-	// SPEC-upload-activity §6: a provider may echo a signed upload link anywhere in its reply,
-	// so an upload response that holds a link keeps none of its text.
-	const linked = upload && holdsLink(text);
 	const excerpt: Record<string, string | boolean> = {};
 	const codes = new Map<string, string>();
 	for (const entry of entries) {
@@ -858,7 +862,7 @@ function excerptOf(
 				result.rejected++;
 				continue;
 			}
-			if (!secret.held || linked) {
+			if (!secret.held) {
 				result.withheld = true;
 				continue;
 			}
