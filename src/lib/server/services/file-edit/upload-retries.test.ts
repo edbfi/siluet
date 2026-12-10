@@ -990,6 +990,108 @@ describe("failure records", () => {
 		expect(clean.events.at(-1)?.detail).toMatchObject({ retriesUsed: 0 });
 	});
 
+	test("a file with only not-sent failures counts each late one as a retry", async () => {
+		let lookups = 0;
+		// A free failure, two past 10 minutes, then an unsafe address stops the file unsent.
+		const run = await uploadRun("poyo", [], {
+			dns: async (clock) => {
+				if (++lookups === 2) clock.now = start + 10 * 60_000;
+				if (lookups === 4) return "10.0.0.1";
+				throw new Error("ENOTFOUND");
+			},
+		});
+		expect(run.posts).toHaveLength(0);
+		expect(run.job.file_stop).toBe("destination");
+		const failed = run.events.at(-1);
+		expect(failed).toMatchObject({ type: "upload.failed", detail: { reason: "policy" } });
+		expect(stored(failed)?.detail).toMatchObject({ retriesUsed: 2 });
+	});
+
+	test("past 10 minutes, not-sent failures after a sent attempt end the file unknown, not unreached", async () => {
+		let lookups = 0;
+		const refused: Reply = { fail: "ECONNREFUSED", read: false };
+		const run = await uploadRun(
+			"poyo",
+			[{ status: 503, text: "busy" }, ...Array.from({ length: 5 }, () => refused)],
+			{
+				dns: async (clock) => {
+					if (++lookups === 2) clock.now = start + 10 * 60_000;
+					return "93.184.216.34";
+				},
+			},
+		);
+		expect(run.posts).toHaveLength(1);
+		expect(run.slots).toEqual([{ position: 1, outcome: "unknown", attempts: 1, uncertain: 1 }]);
+		const failed = run.events.at(-1);
+		expect(failed).toMatchObject({ type: "upload.failed", detail: { sent: false } });
+		expect(stored(failed)?.detail).toMatchObject({ retriesUsed: 5 });
+		sentStop(run);
+	});
+
+	test("an expired receipt's later event carries no retry count: its file's loop ended", async () => {
+		const run = await uploadRun(
+			"poyo",
+			[
+				receipt("poyo", 1, { expires_at: new Date(start + 500).toISOString() }),
+				{ fail: "ECONNREFUSED", read: false },
+				receipt("poyo", 2),
+			],
+			{ files: 2 },
+		);
+		const succeeded = run.events.find((event) => event.type === "upload.succeeded");
+		expect(succeeded?.detail).toMatchObject({ position: 1, retriesUsed: 0 });
+		const expiry = run.events.at(-1);
+		expect(expiry).toMatchObject({ type: "upload.failed", detail: { position: 1 } });
+		expect(expiry?.detail?.retriesUsed).toBeUndefined();
+	});
+
+	test("adjacent bracketed links in a receipt each hide their own query value", async () => {
+		const reply = receipt("poyo", 1, { mime_type: "image/jpeg" });
+		const first = "https://a.example/x?sig=adjacent-first-01";
+		const second = "https://b.example/y?sig=adjacent-second-02";
+		const run = await uploadRun("poyo", [
+			{
+				...reply,
+				body: { ...reply.body, msg: `Stored <${first}><${second}>, sig adjacent-first-01` },
+			},
+		]);
+		const text = JSON.stringify(stored(run.events.at(-1)));
+		for (const marker of ["adjacent-first-01", "adjacent-second-02", "a.example", "b.example"])
+			expect(text).not.toContain(marker);
+	});
+
+	test("a link inside markup ends at the tag, so its query value echoed apart is hidden", async () => {
+		const reply = receipt("poyo", 1, { mime_type: "image/jpeg" });
+		const run = await uploadRun("poyo", [
+			{
+				...reply,
+				body: {
+					...reply.body,
+					msg: "Stored <a href=https://x.example.com/a?t=markup-secret-03>link</a>, t markup-secret-03",
+				},
+			},
+		]);
+		const text = JSON.stringify(stored(run.events.at(-1)));
+		for (const marker of ["markup-secret-03", "x.example.com"]) expect(text).not.toContain(marker);
+	});
+
+	test("a rejection's word before a colon is no sensitive value: the word stays elsewhere", async () => {
+		const run = await uploadRun("poyo", [
+			{
+				status: 400,
+				body: {
+					success: false,
+					code: 400,
+					msg: "Invalid file: unsupported type; the file and its data are unchanged; data: a // b",
+				},
+			},
+		]);
+		const failed = stored(run.events.at(-1));
+		expect(failed?.detail).toMatchObject({ outcome: "rejected" });
+		// The shared pattern pass still reads `file:`, `data:` and `//` as link starts.
+		expect(JSON.stringify(failed)).toContain("the file and its data are unchanged");
+	});
+
 	test("a later file's failure hides an earlier receipt's host and path", async () => {
 		const echo = `Already stored files.example.org /hosted/upload-1-private-signature-abcdef012345 for ${fixtureKey}`;
 		const run = await uploadRun(

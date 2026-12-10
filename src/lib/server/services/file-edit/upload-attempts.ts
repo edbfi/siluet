@@ -1,5 +1,4 @@
 import type { DetailValue } from "../../../shared/diagnostics/event";
-import { urlSpans } from "../../../shared/diagnostics/patterns";
 import { fileUploadRoutes, type StageDescriptor } from "../../../shared/image-studio/file-edit";
 import type { SeedreamProvider } from "../../../shared/image-studio/seedream-options";
 import {
@@ -165,9 +164,10 @@ export async function uploadWithRetries(
 				timeoutMs: facts.timeoutMs,
 			}),
 			...detail,
-			// A terminal event counts the retries this file used, late not-sent failures included.
+			// A terminal event counts the retries this file used: each sent attempt after its
+			// first sent one, and each not-sent failure past 10 minutes.
 			...((type === "upload.failed" || type === "upload.succeeded") && {
-				retriesUsed: Math.max(0, sent + lateUnsent - 1),
+				retriesUsed: Math.min(sentAttemptLimit - 1, sent > 0 ? sent - 1 + lateUnsent : lateUnsent),
 			}),
 		}))
 			if (value !== undefined && value !== null) kept[name] = value;
@@ -454,7 +454,7 @@ export async function uploadWithRetries(
 			);
 		if (unsent ? spentUnsent() : sent + lateUnsent >= sentAttemptLimit)
 			return stop(
-				unsent ? { ...failed, stop: "destination", slot: position } : failed,
+				unsent ? { ...failed, ...unreached() } : failed,
 				facts,
 				numbered,
 				reason,
@@ -482,9 +482,9 @@ export async function uploadWithRetries(
 const isTransport = (value: unknown): value is CheckFetch => typeof value === "function";
 
 /**
- * Every URL candidate in a response body: each string under a key naming a URL, and each link
- * the shared matcher finds in any other string, without the punctuation that closes it, so an
- * unusable, expired or unjudged receipt's link and its query values hide.
+ * Every URL candidate in a response body: each string under a key naming a URL, and each
+ * `scheme://` link in any other string, so an unusable, expired or unjudged receipt's link and
+ * its query values hide.
  */
 function receiptUrls(body: Uint8Array | null | undefined): string[] {
 	if (!body?.length) return [];
@@ -498,12 +498,45 @@ function receiptUrls(body: Uint8Array | null | undefined): string[] {
 	const walk = (value: unknown, key: string, depth: number) => {
 		if (typeof value === "string") {
 			if (/url/i.test(key)) found.push(value);
-			else for (const { start, end } of urlSpans(value)) found.push(value.slice(start, end));
+			else found.push(...embeddedLinks(value));
 		} else if (value && typeof value === "object" && depth < 8)
 			for (const [name, entry] of Object.entries(value)) walk(entry, name, depth + 1);
 	};
 	walk(parsed, "", 0);
 	return found;
+}
+
+/** A scheme's start: each one opens a new link, so adjacent links split. */
+const schemeStart = /[a-z][a-z\d+.-]*:\/\//giu;
+const openers = new Map([
+	[")", "("],
+	["]", "["],
+	["}", "{"],
+]);
+const count = (text: string, char: string) => text.split(char).length - 1;
+
+/**
+ * The `scheme://` links in a receipt's prose, registered as sensitive values only. Each ends at
+ * whitespace, a quote, an angle bracket or the next scheme, so neither markup nor an adjacent
+ * link joins it, and without trailing sentence punctuation or a closing bracket it does not open.
+ */
+function embeddedLinks(text: string): string[] {
+	const links: string[] = [];
+	for (const piece of text.split(/[\s<>"']+/u)) {
+		const starts = [...piece.matchAll(schemeStart)].map((match) => match.index);
+		for (const [i, from] of starts.entries()) {
+			let link = piece.slice(from, starts[i + 1]);
+			for (;;) {
+				const last = link.at(-1) ?? "";
+				const opener = openers.get(last);
+				if (/[.,;:!?]/u.test(last) || (opener && count(link, last) > count(link, opener)))
+					link = link.slice(0, -1);
+				else break;
+			}
+			if (!link.endsWith("://")) links.push(link);
+		}
+	}
+	return links;
 }
 
 /** Settle a receipt, or `unknown` once the shutdown's drain bound has passed. */

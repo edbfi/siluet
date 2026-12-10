@@ -121,7 +121,7 @@ This spec governs event names and detail keys. The [upload activity](SPEC-upload
 Detail keys and the values each accepts:
 
 - Text: `mime` (a staging MIME type, `image/jpeg`, `image/png` or `image/webp`, `src/lib/shared/media-staging/descriptor.ts:6-8`, and from Uploads 2 `audio/wav` and `video/mp4`), `phase` (`connect`, `send`, `receipt`, `validate`), `outcome` (the slot outcomes `stored`, `unusable`, `unknown` and `rejected`), `reason` (a Siluet reason code, including `expired` for a receipt that expired before generation) and `wait` (`line`, `window`, `hold` or `backoff`).
-- Non-negative integers: `position`, `files`, `bytes`, `bytesRead` (bytes the transfer read from the file), `width`, `height`, `timeoutMs`, `retryInMs`, `retryAfterMs`, `retriesUsed` (0 to 5, the retries a file used, on its terminal upload event) and the timings `resolveMs`, `firstPullMs`, `sendMs` and `receiptMs`.
+- Non-negative integers: `position`, `files`, `bytes`, `bytesRead` (bytes the transfer read from the file), `width`, `height`, `timeoutMs`, `retryInMs`, `retryAfterMs`, `retriesUsed` (0 to 5, the retries a file used, on the upload event that ends its retry loop) and the timings `resolveMs`, `firstPullMs`, `sendMs` and `receiptMs`.
 - Boolean: `providerTextWithheld`, and `sent`, false on an `upload.attempt.failed` or `upload.failed` for an attempt the transport proved never sent. Such an event has `attempt: null` and never counts toward "n of N".
 
 Every `upload.*` event carries `ids.job`, `ids.request`, `attempt` and `http` when a request was sent.
