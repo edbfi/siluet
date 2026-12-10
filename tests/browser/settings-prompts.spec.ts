@@ -564,14 +564,18 @@ for (const offer of [false, true])
 	}) => {
 		await studioWith(page, 3, async ({ origin }) => {
 			await page.goto(new URL(`/settings/privacy${offer ? "?offer" : ""}`, origin).href);
+			if (offer) await page.getByRole("switch", { name: "Remove metadata before upload" }).click();
 			await promptSwitch(page).click();
 			if (offer) await page.getByRole("button", { name: "Continue to studio" }).click();
 			await expect(dialog(page)).toContainText("3 prompts are saved right now.");
 			await offAndOnElsewhere(page, origin.href, 2);
-			// The request never reaches the server, and the answer is lost.
+			// The stale action reaches the server, but its conflict response is lost.
 			const action = offer ? "?/offer" : "?/prompts";
 			const lost = (url: URL) => url.pathname === "/settings/privacy" && url.search === action;
-			await page.route(lost, (route) => route.abort());
+			await page.route(lost, async (route) => {
+				await route.fetch();
+				await route.abort();
+			});
 			await dialog(page).getByRole("button", { name: "Turn off and delete" }).click();
 			await expect(dialog(page).getByRole("alert")).toHaveText("Changed in another tab");
 			await expect(dialog(page)).toContainText(
@@ -581,8 +585,10 @@ for (const offer of [false, true])
 			expect(await promptState(page, origin.href)).toMatchObject({ enabled: true, revision: 2 });
 			// Confirming again is a fresh confirmation at the revision read now.
 			await dialog(page).getByRole("button", { name: "Turn off and delete" }).click();
-			if (offer) await expect(page).toHaveURL(origin.href);
-			else await expect(dialog(page)).toHaveCount(0);
+			if (offer) {
+				await expect(page).toHaveURL(origin.href);
+				expect((await cleaningState(page, origin.href)).enabled).toBe(false);
+			} else await expect(dialog(page)).toHaveCount(0);
 			expect(await promptState(page, origin.href)).toMatchObject({
 				enabled: false,
 				revision: 3,
@@ -621,5 +627,35 @@ test("an offer whose lost answer turned storing off shows both switches as store
 		await page.getByRole("button", { name: "Continue to studio" }).click();
 		await expect(dialog(page)).toBeVisible();
 		expect(await promptState(page, origin.href)).toMatchObject({ enabled: false, revision: 1 });
+	});
+});
+
+test("a metadata save in flight leaves the Save prompts confirmation available", async ({
+	page,
+}) => {
+	await studioWith(page, 1, async ({ origin }) => {
+		await page.goto(new URL("/settings/privacy", origin).href);
+		const held = await holdState(page);
+		const cleaning = page.getByRole("switch", { name: "Remove metadata before upload" });
+		const release = Promise.withResolvers<void>();
+		await page.route(
+			(url) => url.search === "?/cleaning",
+			async (route) => {
+				await release.promise;
+				await route.continue();
+			},
+		);
+		try {
+			await promptSwitch(page).click();
+			await cleaning.click();
+			await expect(cleaning).toBeDisabled();
+			await held.release();
+			await expect(dialog(page)).toBeVisible();
+			await dialog(page).getByRole("button", { name: "Cancel" }).click();
+			await expect(promptSwitch(page)).toBeChecked();
+		} finally {
+			release.resolve();
+		}
+		await expect(cleaning).toBeEnabled();
 	});
 });

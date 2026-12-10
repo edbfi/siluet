@@ -89,7 +89,7 @@ async function openDialog() {
 	opening = true;
 	try {
 		const current = await readState(AbortSignal.timeout(2000)).catch(() => null);
-		if (promptsOn || pending || promptPending) return;
+		if (promptsOn || promptPending) return;
 		dialogError = null;
 		dialogCount = current?.prompts?.count ?? null;
 		dialogOpen = true;
@@ -256,8 +256,7 @@ const offerEnhance: SubmitFunction = ({ formData, cancel }) => {
 			}
 			stored = { enabled: current.enabled, revision: current.revision };
 			if (current.prompts) prompts = { ...prompts, ...current.prompts };
-			// Both switches show what is stored, so a later Continue sends only what the owner sees.
-			enabled = stored.enabled;
+			// Show the stored state, retaining an unsaved cleaning choice only on a prompt conflict.
 			promptsOn = prompts.enabled;
 			// A deletion left unfinished is a failure, even with both settings as chosen.
 			const deleting = current.prompts?.state === "deleting";
@@ -266,13 +265,23 @@ const offerEnhance: SubmitFunction = ({ formData, cancel }) => {
 				current.prompts?.enabled === choice.prompts &&
 				!deleting;
 			if (committed) {
+				enabled = stored.enabled;
 				dialogOpen = false;
 				status = "Saved.";
 				return;
 			}
-			// Not finished. A change in another tab shows as a conflict, with the count read now.
-			const moved =
-				!!current.prompts && movedElsewhere(sent.prompts, current.prompts, !choice.prompts);
+			// A prompt-only conflict leaves the chosen cleaning value available to confirm again,
+			// just as a received 409 does. A committed turn-off also commits cleaning atomically.
+			const promptConflict =
+				!!current.prompts &&
+				current.prompts.revision !== sent.prompts &&
+				(movedElsewhere(sent.prompts, current.prompts, !choice.prompts) ||
+					current.enabled !== choice.cleaning);
+			const cleaningConflict =
+				current.revision !== sent.cleaning && current.enabled !== choice.cleaning;
+			const moved = promptConflict || cleaningConflict;
+			enabled =
+				promptConflict && current.revision === sent.cleaning ? choice.cleaning : stored.enabled;
 			if (moved && fromDialog) dialogCount = prompts.count;
 			fail(
 				moved
