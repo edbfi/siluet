@@ -23,7 +23,10 @@ type Answer =
 type Settled = Answer & { prompts: PromptStorage };
 /** `view`: the row as the action's own slot left it, with its count and state. */
 export type PromptOutcome = Settled & { view: PromptsView };
-export type OfferOutcome = PromptOutcome & { cleaning: CleaningSetting };
+/** A successful offer redirects, so it reads no view and leaves the store unopened. */
+export type OfferOutcome =
+	| { status: 200; prompts: PromptStorage; cleaning: CleaningSetting }
+	| (Exclude<PromptOutcome, { status: 200 }> & { cleaning: CleaningSetting });
 
 /** The confirmation travels as `confirm=delete`; any other value confirms nothing. */
 export const confirmed = (value: unknown) => value === "delete";
@@ -97,8 +100,9 @@ export function promptPrivacy(installation: Pick<Installation, "use">, store: Pr
 		 */
 		offer(cleaning: { enabled: boolean; expectedRevision: number }, request: PromptRequest) {
 			return store.exclusive(async ({ read, commit, deletion, status }): Promise<OfferOutcome> => {
-				const answer = (settled: Settled & { cleaning: CleaningSetting }) =>
-					withView(settled, status);
+				const answer = (
+					settled: Exclude<Settled, { status: 200 }> & { cleaning: CleaningSetting },
+				) => withView(settled, status);
 				const stored = await read();
 				const storedCleaning = await installation.use((db) => readCleaningIn(db));
 				const both = { prompts: stored, cleaning: storedCleaning };
@@ -129,7 +133,7 @@ export function promptPrivacy(installation: Pick<Installation, "use">, store: Pr
 				if (!finished) return answer({ status: 503, reason: "on", ...committed });
 				if (!request.enabled && !(await deletion()))
 					return answer({ status: 503, reason: "off", ...committed });
-				return answer({ status: 200, ...committed });
+				return { status: 200, ...committed };
 			});
 		},
 	};

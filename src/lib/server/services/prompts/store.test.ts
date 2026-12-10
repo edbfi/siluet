@@ -556,6 +556,31 @@ describe("server rules", () => {
 		expect((await again.status()).count).toBe(1);
 	});
 
+	test("a successful offer that keeps saving on redirects without opening the store", async () => {
+		const prompts = store();
+		await prompts.save("c", await setting(), snapshot("offer-unopened"));
+		await prompts.close();
+		await chmod(join(folder(), "0.db"), 0o640);
+		let opens = 0;
+		const again = store({
+			wrap: (connection) => {
+				opens++;
+				return connection;
+			},
+		});
+		const outcome = await promptPrivacy(installation, again).offer(
+			{ enabled: false, expectedRevision: 0 },
+			{ enabled: true, expectedRevision: 0, confirm: false },
+		);
+		expect(outcome).toEqual({
+			status: 200,
+			prompts: { enabled: true, revision: 0 },
+			cleaning: { enabled: false, revision: 1 },
+		});
+		expect(opens).toBe(0);
+		expect((await fs.stat(join(folder(), "0.db"))).mode & 0o777).toBe(0o640);
+	});
+
 	test("a failed deletion on the offer answers both committed settings, and a retry with them completes", async () => {
 		let fail = true;
 		const prompts = store({
