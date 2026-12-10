@@ -19,7 +19,10 @@ import { createUploadProgress } from "./upload-progress";
 export const fixtureKey = "sk-fixture-upload-key-0123456789abcdef";
 export const hostedUrl = (n: number) =>
 	`https://files.example.org/hosted/upload-${n}-private-signature-abcdef012345?sig=hidden-${n}`;
-export const start = Date.UTC(2026, 11, 10, 12, 0, 0);
+// Far ahead of the real clock, so receipts the fixtures date relative to it never expire early.
+/** Diagnostics keep only UUID job IDs, as the queue issues them. */
+export const jobId = "0b6d6b9e-3f0a-4c8e-9d2a-5f1c2e3d4a5b";
+export const start = Date.UTC(2099, 0, 1, 12, 0, 0);
 
 /** A provider answer: a response once the body is read, or a failure before or after it. */
 export type Reply =
@@ -64,8 +67,10 @@ type Options = {
 	edit?: () => Promise<{ kind: "unknown" } | { kind: "rejected"; reason: "validation" }>;
 	dns?: () => Promise<string | undefined>;
 	shutdown?: AbortSignal;
-	/** Called before each POST is answered, with the 1-based POST number. */
-	onPost?: (n: number) => void;
+	/** Called before each POST is answered, with the 1-based POST number and the clock. */
+	onPost?: (n: number, clock: { now: number }, db: Installation) => Promise<void> | void;
+	/** Runs during each wait. */
+	onSleep?: (db: Installation) => Promise<void>;
 };
 
 export async function uploadRun(
@@ -88,22 +93,22 @@ export async function uploadRun(
 			c.transaction(async (tx) => {
 				await tx.run(
 					sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,file_owner,file_phase,wallet_open)
-					VALUES('file','binding',${provider},1,'{}','submitting',${provider === "poyo" ? "seedream-5.5" : "doubao-seedream-5-5"},${start},${start + 120_000},'runtime','claimed',1)`,
+					VALUES(${jobId},'binding',${provider},1,'{}','submitting',${provider === "poyo" ? "seedream-5.5" : "doubao-seedream-5-5"},${start},${start + 120_000},'runtime','claimed',1)`,
 				);
 				await claimFileSlots(
 					tx,
-					"file",
+					jobId,
 					Array.from({ length: files }, (_, i) => i + 1),
 					files,
 				);
 			}),
 		);
 		await options.setup?.(db);
-		const stage = () => ({
+		const stage = (_: unknown, index: number) => ({
 			draft: crypto.randomUUID(),
 			handle: crypto.randomUUID(),
 			size: 1,
-			digest: "f".repeat(64),
+			digest: String(index).repeat(64),
 			mime: "image/png" as const,
 			transform: "none" as const,
 			deadline: start + 10_000_000,
@@ -127,7 +132,7 @@ export async function uploadRun(
 				);
 			if (!reply.early) await new Response(init.body).arrayBuffer();
 			posts.push({ at: clock.now, host: new Headers(init.headers).get("host") });
-			options.onPost?.(posts.length);
+			await options.onPost?.(posts.length, clock, db);
 			const payload = reply.text ?? (reply.body === undefined ? "" : JSON.stringify(reply.body));
 			if (reply.cut)
 				return new Response(
@@ -150,6 +155,7 @@ export async function uploadRun(
 			record: (event) => events.push(event),
 			shutdown: options.shutdown,
 			sleep: async (ms) => {
+				await options.onSleep?.(db);
 				slept.push(ms);
 				clock.now += Math.max(0, ms);
 			},
@@ -173,11 +179,11 @@ export async function uploadRun(
 				return options.edit ? options.edit() : { kind: "unknown" };
 			},
 		});
-		await dispatch("file", fixtureKey, live, heldBytes(new Uint8Array([7])));
-		const job = (await imageJobStore(db).get("file")) as ImageJob;
+		await dispatch(jobId, fixtureKey, live, heldBytes(new Uint8Array([7])));
+		const job = (await imageJobStore(db).get(jobId)) as ImageJob;
 		const slots = await db.use((c) =>
 			c.all<{ position: number; outcome: string; attempts: number; uncertain: number }>(
-				sql`SELECT position,outcome,attempts,uncertain FROM file_slot WHERE job_id='file' ORDER BY position`,
+				sql`SELECT position,outcome,attempts,uncertain FROM file_slot WHERE job_id=${jobId} ORDER BY position`,
 			),
 		);
 		const gate = await db.use((c) =>

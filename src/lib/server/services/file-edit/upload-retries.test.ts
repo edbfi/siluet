@@ -1,6 +1,18 @@
 import { describe, expect, test } from "bun:test";
+import { sql } from "drizzle-orm";
 import type { FilePhase } from "../../db/file-attempt";
-import { type Reply, receipt, start, uploadRun } from "./upload-retries.fixture";
+import { type RecordInput, redactEvent } from "../diagnostics/redaction";
+import { withProviderSendLock } from "../queue/submit-gate";
+import { shutdownDrainMs, sleep } from "./upload-attempts";
+import {
+	fixtureKey,
+	hostedUrl,
+	jobId,
+	type Reply,
+	receipt,
+	start,
+	uploadRun,
+} from "./upload-retries.fixture";
 
 // SPEC-upload-activity §9 slice 3, through the dispatcher and the real upload transport.
 const cloudflare524 =
@@ -291,5 +303,352 @@ describe("attempt counts", () => {
 		// Only the first attempt counts toward "n of 6".
 		const numbered = run.events.filter((event) => event.attempt).map((event) => event.attempt?.n);
 		expect(new Set(numbered)).toEqual(new Set([1]));
+	});
+});
+
+describe("delays and holds", () => {
+	const minute = 60_000;
+	test("a Poyo.ai 429 holds max(60 s, a valid Retry-After): none or 10 s hold 60 s, 90 s holds 90 s", async () => {
+		for (const [retryAfter, hold] of [
+			[undefined, minute],
+			["10", minute],
+			["90", 90_000],
+		] as const) {
+			const run = await uploadRun("poyo", [
+				{
+					status: 429,
+					body: { detail: "Rate limit exceeded: 10 per 1 minute" },
+					headers: retryAfter ? { "retry-after": retryAfter } : {},
+				},
+				receipt("poyo"),
+			]);
+			expect(run.gate).toEqual({ upload_after: start + hold, submit_after: 0 });
+			expect(run.slept).toEqual([hold]);
+			expect(run.posts.map((post) => post.at - start)).toEqual([0, hold]);
+			expect(run.job.file_phase).toBe("edit-unknown");
+		}
+	});
+
+	test("a Poyo.ai 429 on the final attempt still holds the next job", async () => {
+		const limited: Reply = { status: 429, body: { success: false, code: 429 } };
+		const run = await uploadRun(
+			"poyo",
+			Array.from({ length: 6 }, () => limited),
+		);
+		expect(run.posts).toHaveLength(6);
+		expect(run.job.file_phase).toBe("upload-unknown");
+		expect(run.gate?.upload_after).toBe((run.posts.at(-1)?.at ?? 0) + minute);
+		expect(run.gate?.submit_after).toBe(0);
+	});
+
+	test("Retry-After in both forms is honoured, and an invalid one counts as absent", async () => {
+		const date = new Date(start + 30_000).toUTCString();
+		for (const [value, wait] of [
+			["45", 45_000],
+			[date, 30_000],
+			["soon", 1000],
+			["0", 1000],
+			[new Date(start - 1000).toUTCString(), 1000],
+		] as const) {
+			const run = await uploadRun("toapis", [
+				{ status: 503, text: "busy", headers: { "retry-after": value } },
+				receipt("toapis"),
+			]);
+			expect(run.slept).toEqual([wait]);
+			expect(run.gate?.upload_after).toBe(wait > 1000 ? start + wait : 0);
+			expect(run.edits).toBe(1);
+		}
+	});
+
+	test("a Retry-After over 10 minutes stops the job and holds the next; holds cap at 1 hour", async () => {
+		const over = await uploadRun("toapis", [
+			{
+				status: 429,
+				body: { error: { code: "rate_limit_exceeded" } },
+				headers: { "retry-after": "601" },
+			},
+			receipt("toapis"),
+		]);
+		expect(over.posts).toHaveLength(1);
+		expect(over.edits).toBe(0);
+		expect(over.job).toMatchObject({
+			file_phase: "upload-unknown",
+			file_stop: "cooldown",
+			retry_at: start + 601_000,
+		});
+		expect(over.gate).toEqual({ upload_after: start + 601_000, submit_after: 0 });
+		expect(over.events.at(-1)).toMatchObject({
+			type: "upload.failed",
+			detail: { reason: "throttled", retryAfterMs: 601_000 },
+		});
+		const capped = await uploadRun("poyo", [
+			{ status: 503, text: "busy", headers: { "retry-after": "86400" } },
+		]);
+		expect(capped.gate?.upload_after).toBe(start + 60 * minute);
+	});
+
+	test("only a depleted ToAPIs bucket with a ten-digit reset holds", async () => {
+		const reset = String(Math.floor(start / 1000) + 45);
+		const run = await uploadRun("toapis", [
+			{
+				status: 429,
+				body: { error: { code: "rate_limit_exceeded" } },
+				headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": reset },
+			},
+			receipt("toapis"),
+		]);
+		expect(run.slept).toEqual([45_000]);
+		expect(run.gate?.upload_after).toBe(start + 45_000);
+	});
+});
+
+describe("the Poyo.ai window and cooldowns", () => {
+	test("every sent attempt counts, and the wait happens outside the send lock", async () => {
+		let lockFree = 0;
+		const run = await uploadRun(
+			"poyo",
+			[
+				{ status: 503, text: "busy" },
+				{ status: 502, text: "busy" },
+				{ status: 500, text: "busy" },
+				receipt("poyo"),
+			],
+			{
+				onSleep: async (db) => {
+					await withProviderSendLock(db, "poyo", async () => {
+						lockFree++;
+					});
+				},
+			},
+		);
+		expect(lockFree).toBe(3);
+		expect(run.windowStarts).toHaveLength(4);
+		expect(run.slots[0]).toMatchObject({ attempts: 4, uncertain: 3 });
+	});
+
+	test("a wait of more than 30 s for the window still succeeds on a fresh pin", async () => {
+		const run = await uploadRun("poyo", [receipt("poyo")], {
+			setup: async (db) => {
+				await db.use((tx) =>
+					tx.run(sql`WITH RECURSIVE starts(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM starts WHERE i<10)
+					INSERT INTO poyo_upload_start SELECT ${start} FROM starts`),
+				);
+			},
+		});
+		expect(run.slept).toEqual([60_000]);
+		// The pin resolves only after the wait, so the 30-second connect bound starts fresh.
+		expect(run.resolves).toBe(1);
+		expect(run.posts).toEqual([{ at: start + 60_000, host: "api.poyo.ai" }]);
+		expect(run.events.find((event) => event.type === "upload.waiting")?.detail).toMatchObject({
+			wait: "window",
+		});
+		expect(run.edits).toBe(1);
+	});
+
+	test("an upload that meets a submit cooldown waits instead of stopping", async () => {
+		const run = await uploadRun("toapis", [{ status: 503, text: "busy" }, receipt("toapis")], {
+			onPost: async (n, clock, db) => {
+				if (n === 1)
+					await db.use((tx) =>
+						tx.run(
+							sql`UPDATE provider_gate SET submit_after=${clock.now + 20_000} WHERE provider='toapis'`,
+						),
+					);
+			},
+		});
+		expect(run.slept).toEqual([20_000]);
+		expect(run.posts.map((post) => post.at - start)).toEqual([0, 20_000]);
+		expect(run.edits).toBe(1);
+	});
+});
+
+describe("stops before a sleep", () => {
+	test("an expired earlier receipt stops the job at once instead of sleeping", async () => {
+		const expires = new Date(start + 500).toISOString();
+		const run = await uploadRun(
+			"poyo",
+			[
+				receipt("poyo", 1, { expires_at: expires }),
+				{ status: 503, text: "busy" },
+				receipt("poyo", 2),
+			],
+			{
+				files: 2,
+				onPost: (n, clock) => {
+					if (n === 2) clock.now += 1000;
+				},
+			},
+		);
+		expect(run.slept).toEqual([]);
+		expect(run.posts).toHaveLength(2);
+		expect(run.edits).toBe(0);
+		expect(run.job).toMatchObject({
+			file_phase: "upload-unknown",
+			file_stop: "expired-link",
+			file_stop_slot: 1,
+		});
+		expect(run.slots.map((slot) => slot.outcome)).toEqual(["stored", "unknown"]);
+		expect(run.events.at(-1)).toMatchObject({
+			type: "upload.failed",
+			detail: { reason: "expired" },
+		});
+	});
+
+	test("the file's 90-minute cap stops the job before a sleep", async () => {
+		const busy: Reply = { status: 503, text: "busy" };
+		const run = await uploadRun("toapis", [busy, busy, busy, busy, busy, receipt("toapis")], {
+			// Each attempt trickles for 25 minutes before its answer.
+			onPost: (_n, clock) => {
+				clock.now += 25 * 60_000;
+			},
+		});
+		expect(run.posts).toHaveLength(4);
+		expect(run.edits).toBe(0);
+		expect(run.job.file_phase).toBe("upload-unknown");
+		expect(run.slots).toEqual([{ position: 1, outcome: "unknown", attempts: 4, uncertain: 4 }]);
+		expect(run.events.at(-1)).toMatchObject({ type: "upload.failed", detail: { reason: "cap" } });
+	});
+});
+
+describe("shutdown", () => {
+	test("every wait wakes at once", async () => {
+		const controller = new AbortController();
+		const started = performance.now();
+		const pending = sleep(60 * 60_000, controller.signal);
+		controller.abort();
+		await pending;
+		await sleep(60 * 60_000, controller.signal);
+		expect(performance.now() - started).toBeLessThan(1000);
+	});
+
+	test("shutdown during an attempt aborts the POST and settles upload-unknown within the drain bound", async () => {
+		const controller = new AbortController();
+		setTimeout(() => controller.abort(), 50);
+		const started = performance.now();
+		const run = await uploadRun("poyo", [{ hang: true }], { shutdown: controller.signal });
+		expect(performance.now() - started).toBeLessThan(shutdownDrainMs);
+		expect(run.job).toMatchObject({ file_phase: "upload-unknown", state: "unknown" });
+		expect(run.slots).toEqual([{ position: 1, outcome: "unknown", attempts: 1, uncertain: 1 }]);
+		expect(run.edits).toBe(0);
+		expect(run.events.at(-1)).toMatchObject({
+			type: "upload.failed",
+			detail: { reason: "shutdown" },
+		});
+	});
+});
+
+describe("failure records", () => {
+	const context = { runtime: "runtime-fixture", now: start };
+	const stored = (event: RecordInput | undefined) => {
+		if (!event) throw new Error("No event");
+		return redactEvent(event, context).event;
+	};
+
+	test("events fire as §6 lists and hold no key, hosted URL or provider-echoed secret", async () => {
+		const echo = `Upload failed for ${fixtureKey} at ${hostedUrl(1)} and files.example.org`;
+		const run = await uploadRun("poyo", [
+			{
+				status: 500,
+				body: { success: false, code: 500, msg: echo },
+				headers: { "cf-ray": "8f0c1b2a3d4e5f60-FRA" },
+			},
+			receipt("poyo", 1),
+		]);
+		expect(run.events.map((event) => event.type)).toEqual([
+			"upload.started",
+			"upload.attempt.failed",
+			"upload.succeeded",
+		]);
+		for (const event of run.events) {
+			const kept = stored(event);
+			expect(kept).not.toBeNull();
+			const text = JSON.stringify(kept);
+			for (const marker of [fixtureKey, "hidden-1", "private-signature"])
+				expect(text).not.toContain(marker);
+		}
+		const failed = stored(run.events[1]);
+		expect(failed).toMatchObject({
+			level: "warn",
+			provider: "poyo",
+			attempt: { n: 1, of: 6 },
+			http: {
+				method: "POST",
+				endpoint: "https://api.poyo.ai/api/common/upload/stream",
+				status: 500,
+			},
+			ids: { job: jobId, providerRequest: { from: "cf-ray", id: "8f0c1b2a3d4e5f60-FRA" } },
+			providerCode: "500",
+			detail: { reason: "http-5xx", retryInMs: 1000, position: 1, mime: "image/png", bytes: 1 },
+		});
+		expect(failed?.detail.sent).toBeUndefined();
+		expect(String(failed?.excerpt?.msg)).toMatch(
+			/^Upload failed for \[\w+ hidden\] at \[URL hidden\]/,
+		);
+	});
+
+	test("a later file's failure hides an earlier receipt's host and path", async () => {
+		const echo = `Already stored files.example.org /hosted/upload-1-private-signature-abcdef012345 for ${fixtureKey}`;
+		const run = await uploadRun(
+			"toapis",
+			[
+				receipt("toapis", 1),
+				{ status: 503, body: { success: false, message: echo } },
+				receipt("toapis", 2),
+			],
+			{ files: 2 },
+		);
+		const failed = stored(run.events.find((event) => event.type === "upload.attempt.failed"));
+		const text = JSON.stringify(failed);
+		for (const marker of [fixtureKey, "files.example.org", "private-signature"])
+			expect(text).not.toContain(marker);
+		expect(failed?.detail).toMatchObject({ position: 2, files: 2 });
+	});
+
+	test("ids.providerRequest: a ToAPIs x-request-id, none at all, and one before an interrupted body", async () => {
+		const cases: [Reply, unknown][] = [
+			[
+				{ status: 503, text: "busy", headers: { "x-request-id": "req_01HZXK4T9V7Q" } },
+				{ from: "x-request-id", id: "req_01HZXK4T9V7Q" },
+			],
+			[{ status: 503, text: "busy" }, null],
+			[
+				{ ...receipt("toapis", 9), cut: true, headers: { "x-request-id": "req_cut_01HZXK" } },
+				{ from: "x-request-id", id: "req_cut_01HZXK" },
+			],
+		];
+		for (const [reply, expected] of cases) {
+			const run = await uploadRun("toapis", [reply, receipt("toapis")]);
+			const failed = run.events.find((event) => event.type === "upload.attempt.failed");
+			expect(stored(failed)?.ids.providerRequest).toEqual(expected as never);
+		}
+	});
+
+	test("waits and terminal failures are recorded", async () => {
+		const run = await uploadRun(
+			"poyo",
+			[{ status: 400, body: { success: false, code: 400, msg: "bad file" } }],
+			{
+				setup: async (db) => {
+					await db.use((tx) =>
+						tx.run(
+							sql`UPDATE provider_gate SET upload_after=${start + 5000} WHERE provider='poyo'`,
+						),
+					);
+				},
+			},
+		);
+		expect(run.events.map((event) => event.type)).toEqual([
+			"upload.waiting",
+			"upload.started",
+			"upload.failed",
+		]);
+		expect(stored(run.events[0])).toMatchObject({
+			level: "info",
+			detail: { wait: "hold", retryInMs: 5000 },
+		});
+		expect(stored(run.events[2])).toMatchObject({
+			level: "error",
+			detail: { reason: "validation", outcome: "rejected" },
+		});
 	});
 });
