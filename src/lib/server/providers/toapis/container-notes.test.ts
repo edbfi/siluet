@@ -346,7 +346,16 @@ describe("the container note (decision rule 3)", () => {
 
 	test("kling-video-o1's refused check is kept, settles nothing and binds nothing", () => {
 		const record = recordFile("kling-video-o1");
-		expect(record).toMatchObject({ date: "2026-12-10", outcome: "other", reads: [] });
+		expect(record).toMatchObject({ date: "2026-12-10", outcome: "other" });
+		// Its one read, a read-only lookup by the business ID, found no task; the charge stays open.
+		expect(record.reads).toEqual([
+			{
+				at: "2026-12-10T13:11:43.612Z",
+				status: 404,
+				body: { code: "task_not_found", message: "Task not found.", data: null },
+			},
+		]);
+		expect(record.notes.at(-1).note).toContain("the 36-credit estimate stays provisional");
 		expect(record.estimate.credits).toBe("36");
 		// Rule 3's cheapest text request, sent once with Siluet's own business ID.
 		expect(record.request.body).toEqual({
