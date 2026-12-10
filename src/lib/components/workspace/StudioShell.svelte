@@ -117,10 +117,11 @@ onMount(() => {
 			</svg>
 			Gallery
 		</a>
+		<!-- /settings/providers always redirects to a provider, so every Settings page is below it. -->
 		<a
 			class={shell.navLink}
 			href="/settings/providers"
-			aria-current={settings ? "page" : undefined}
+			aria-current={settings ? "location" : undefined}
 			onclick={() => (menuOpen = false)}
 		>
 			<svg class={shell.icon} viewBox="0 0 24 24" aria-hidden="true">

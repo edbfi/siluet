@@ -16,7 +16,7 @@ function studio(
 			return cleared;
 		},
 	};
-	return { calls, event: { locals: { studio: { diagnostics } } } as never };
+	return { calls, diagnostics, event: { locals: { studio: { diagnostics } } } as never };
 }
 /** A `fail()` result as its status and data. */
 const unwrap = (result: unknown) => {
@@ -38,6 +38,20 @@ describe("Settings › Diagnostics", () => {
 		const available = studio("available");
 		expect(await actions.clear(available.event)).toEqual({ message: "Diagnostics cleared." });
 		expect(available.calls).toEqual(["clear"]);
+	});
+
+	test("Clear right after a restart waits for the store to open", async () => {
+		const opening = studio("available");
+		// Until the store opens, it cannot clear.
+		let opened = false;
+		Object.assign(opening.diagnostics, {
+			ready: Bun.sleep(1).then(() => {
+				opened = true;
+			}),
+			canClear: () => opened,
+		});
+		expect(await actions.clear(opening.event)).toEqual({ message: "Diagnostics cleared." });
+		expect(opening.calls).toEqual(["clear"]);
 	});
 
 	test("Clear is refused while diagnostics are unavailable, and a failed Clear says so", async () => {

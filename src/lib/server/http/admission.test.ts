@@ -17,6 +17,20 @@ describe("the route tree", () => {
 	test("the page set equals the +page.svelte routes", () => {
 		expect([...pageRoutes].sort()).toEqual(routes("**/+page.svelte").sort());
 	});
+	test("every page has a server load, so opening it sends a data request admission checks", () => {
+		const pages = new Set(routes("**/+page.server.ts"));
+		const layouts = new Set(routes("**/+layout.server.ts"));
+		const ancestors = (id: string) =>
+			id.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/") || "/");
+		for (const id of routes("**/+page.svelte"))
+			expect({
+				id,
+				loaded: pages.has(id) || ancestors(id).some((dir) => layouts.has(dir)),
+			}).toEqual({
+				id,
+				loaded: true,
+			});
+	});
 	test("the endpoint set equals the +server.ts routes", () => {
 		expect([...endpointRoutes].sort()).toEqual(routes("**/+server.ts").sort());
 	});

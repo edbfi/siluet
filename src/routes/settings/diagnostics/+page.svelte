@@ -64,12 +64,24 @@ const stateText = {
 				method="POST"
 				action="?/clear"
 				use:enhance={({ cancel }) => {
-					if (pending) return cancel();
+					if (pending || !data.canClear) return cancel();
 					pending = true;
 					error = null;
+					status = "";
 					return async ({ result }) => {
 						try {
-							if (result.type === "success") {
+							// A sign-in redirect or an access error replaces the page.
+							if (
+								result.type === "redirect" ||
+								(result.type === "error" &&
+									typeof result.error === "object" &&
+									result.error !== null &&
+									"recoveryRequired" in result.error)
+							) {
+								pending = false;
+								open = false;
+								await applyAction(result);
+							} else if (result.type === "success") {
 								status = "Diagnostics cleared.";
 								open = false;
 								await refreshAll();
@@ -79,8 +91,6 @@ const stateText = {
 										? result.data.message
 										: "Siluet could not clear diagnostics. Try again.";
 								await refreshAll();
-							} else if (result.type === "redirect") {
-								await applyAction(result);
 							} else {
 								error = "Siluet could not clear diagnostics. Try again.";
 							}

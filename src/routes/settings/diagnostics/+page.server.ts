@@ -10,6 +10,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 export const actions = {
 	clear: async ({ locals }) => {
 		const { diagnostics } = locals.studio;
+		await diagnostics.ready;
 		if (!diagnostics.canClear())
 			return fail(409, {
 				message: "Diagnostics are unavailable for this run, so nothing was cleared.",

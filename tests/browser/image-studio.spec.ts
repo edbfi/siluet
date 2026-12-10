@@ -543,7 +543,7 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 
 			await page.setViewportSize({ width: 1200, height: 850 });
 			await settingsLink.press("Enter");
-			await expect(settingsLink).toHaveAttribute("aria-current", "page");
+			await expect(settingsLink).toHaveAttribute("aria-current", "location");
 			await imageLink.press("Enter");
 			await expect(slots).toHaveText(reordered);
 			await expect(privateName("A")).toHaveValue("handbag-private");
@@ -608,7 +608,7 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 			).toBeVisible();
 
 			await settingsLink.press("Enter");
-			await expect(settingsLink).toHaveAttribute("aria-current", "page");
+			await expect(settingsLink).toHaveAttribute("aria-current", "location");
 			await imageLink.press("Enter");
 			await expect(prompt).toHaveValue(promptText);
 			await expect(operation).toHaveValue("edit");

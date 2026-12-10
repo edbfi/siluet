@@ -69,6 +69,12 @@ test("each category and ToAPIs sub-tab opens by keyboard, keeps focus and marks 
 	await expect(page).toHaveTitle("Poyo.ai · Settings · Siluet");
 	await expect(page.getByRole("heading", { level: 1 })).toHaveText("Settings");
 	await expect(category(page, "Providers")).toHaveAttribute("aria-current", "location");
+	// The shell's Settings link points above every Settings page.
+	await expect(
+		page
+			.getByRole("navigation", { name: "Studio navigation" })
+			.getByRole("link", { name: "Settings", exact: true }),
+	).toHaveAttribute("aria-current", "location");
 	// Poyo.ai has one section, so it shows no sub-tabs and no Models page.
 	await expect(page.getByRole("navigation", { name: "Poyo.ai sections" })).toHaveCount(0);
 
@@ -304,10 +310,52 @@ test("Clear diagnostics asks first, holds while it runs, reports a failure in th
 	await expect(dialog.getByRole("alert")).toHaveText("Siluet could not clear diagnostics.");
 	// The modal hides the page from the accessibility tree, so wait on the badge's text.
 	await expect(page.getByText("Unavailable", { exact: true })).toBeVisible();
+	// Confirm is off now; Cancel still works.
+	await expect(confirm).toHaveAttribute("aria-disabled", "true");
+	await confirm.press("Enter");
+	await expect(dialog.getByRole("alert")).toHaveText("Siluet could not clear diagnostics.");
 	await cancel.press("Enter");
 	await expect(dialog).toHaveCount(0);
 	await expect(trigger).toBeDisabled();
 	await expect(page.getByRole("heading", { name: "Clear diagnostics", level: 2 })).toBeFocused();
+});
+
+test("an access error from Clear diagnostics closes the dialog and shows the access page", async ({
+	page,
+	studio,
+}) => {
+	await page.goto(`${studio.origin}/settings/diagnostics`);
+	// The hook's answer to an action when the owner database needs recovery on the host.
+	await page.route(
+		(url) => url.pathname === "/settings/diagnostics" && url.search === "?/clear",
+		(route) =>
+			route.fulfill({
+				status: 503,
+				contentType: "application/json",
+				body: JSON.stringify({
+					type: "error",
+					error: { message: "Recover on the host.", retry: false, recoveryRequired: true },
+				}),
+			}),
+	);
+	await page.getByRole("button", { name: "Clear diagnostics" }).press("Enter");
+	const dialog = page.getByRole("alertdialog", { name: "Clear diagnostics?" });
+	await dialog.getByRole("button", { name: "Clear diagnostics" }).press("Enter");
+	await expect(page.getByRole("heading", { name: "Studio access" })).toBeVisible();
+	await expect(page.getByRole("alert")).toHaveText("Recover on the host.");
+	await expect(dialog).toHaveCount(0);
+});
+
+test("a signed-out browser opening Appearance goes to sign-in", async ({ browser, studio }) => {
+	const context = await browser.newContext();
+	try {
+		const page = await context.newPage();
+		await page.goto(`${studio.origin}/settings/appearance`);
+		await expect(page).toHaveURL(`${studio.origin}/sign-in`);
+		await expect(page.getByRole("navigation", { name: "Settings" })).toHaveCount(0);
+	} finally {
+		await context.close();
+	}
 });
 
 test.describe("with diagnostics unavailable", () => {
@@ -370,4 +418,15 @@ test("Appearance holds the theme, which Studio home no longer shows", async ({ p
 	await page.reload();
 	await expect(theme.getByRole("radio", { name: "Dark" })).toBeChecked();
 	await expect(page.locator("html")).toHaveCSS("background-color", "rgb(21, 30, 46)");
+
+	// Another tab chose Light: coming back to Appearance shows and applies it.
+	await page.evaluate(() => localStorage.setItem("siluet-appearance", "light"));
+	await category(page, "Privacy").click();
+	await category(page, "Appearance").click();
+	await expect(theme.getByRole("radio", { name: "Light" })).toBeChecked();
+	await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
+	// A value Siluet never stores means System.
+	await page.evaluate(() => localStorage.setItem("siluet-appearance", "sepia"));
+	await page.reload();
+	await expect(theme.getByRole("radio", { name: "System" })).toBeChecked();
 });

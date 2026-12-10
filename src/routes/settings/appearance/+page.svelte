@@ -2,7 +2,8 @@
 import { onMount } from "svelte";
 import { applyAppearance } from "#lib/shared/styles/appearance.ts";
 
-// Stored in this browser only; the root layout applies it on every load.
+// Stored in this browser only. The root layout applies it on every load; this page applies it
+// again, since another tab may have changed it since. Anything else stored means System.
 const storageKey = "siluet-appearance";
 const themes = [
 	{ value: "system", label: "System" },
@@ -12,8 +13,10 @@ const themes = [
 let theme = $state("system");
 onMount(() => {
 	try {
-		theme = localStorage.getItem(storageKey) ?? "system";
+		const stored = localStorage.getItem(storageKey);
+		theme = themes.some(({ value }) => value === stored) && stored ? stored : "system";
 	} catch {}
+	applyAppearance(theme);
 });
 function choose(value: string) {
 	theme = value;

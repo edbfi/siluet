@@ -27,6 +27,7 @@ let {
 	/** The trigger's label. */
 	trigger: string;
 	triggerClass?: string;
+	/** Turns off the trigger and the confirm button (the form must ignore its submit); Cancel stays. */
 	disabled?: boolean;
 	/** The ID of the trigger's description, such as why it is disabled. */
 	describedBy?: string;
@@ -70,7 +71,7 @@ let cancel = $state<HTMLButtonElement>();
 			{#if error}
 				<p class="confirm-dialog__error" role="alert">{error}</p>
 			{/if}
-			<div class="confirm-dialog__actions">
+			<div class="confirm-dialog__actions" data-pending={pending || undefined}>
 				<button
 					bind:this={cancel}
 					type="button"
@@ -82,8 +83,12 @@ let cancel = $state<HTMLButtonElement>();
 				>
 					Cancel
 				</button>
-				<!-- aria-disabled keeps focus on the button; the form ignores a submit while pending. -->
-				<button type="submit" class="studio-button--appearance_dangerSolid" aria-disabled={pending}>
+				<!-- aria-disabled keeps focus on the button; the form ignores a submit while pending or disabled. -->
+				<button
+					type="submit"
+					class="studio-button--appearance_dangerSolid"
+					aria-disabled={pending || disabled}
+				>
 					{pending ? pendingLabel : confirm}
 				</button>
 			</div>

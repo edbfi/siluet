@@ -138,7 +138,9 @@ export const settingsSlotRecipes = {
 			action: {
 				minBlockSize: "2.75rem",
 				fontSize: "0.875rem",
-				"&:is([aria-disabled=true], :disabled)": { opacity: 0.65, cursor: "wait" },
+				// Waiting while in flight; otherwise simply off.
+				"&:is([aria-disabled=true], :disabled)": { opacity: 0.65, cursor: "not-allowed" },
+				"&[aria-disabled=true]": { cursor: "wait" },
 			},
 			alert: { color: "warning", fontSize: "0.875rem" },
 			notice: {
@@ -435,6 +437,9 @@ export const settingsSlotRecipes = {
 				display: "grid",
 				gap: "0.875rem",
 				inlineSize: "min(100%, 28rem)",
+				// At high zoom or on a short screen it scrolls, keeping its buttons in reach.
+				maxBlockSize: "calc(100dvh - 2rem)",
+				overflowY: "auto",
 				padding: "clamp(1.25rem, 4vw, 1.5rem)",
 				border: "1px solid {colors.line}",
 				borderRadius: "14px",
@@ -451,7 +456,8 @@ export const settingsSlotRecipes = {
 				justifyContent: "flex-end",
 				gap: "0.5rem",
 				"& button": { minBlockSize: "2.75rem" },
-				"& [aria-disabled=true]": { opacity: 0.65, cursor: "wait" },
+				"& [aria-disabled=true]": { opacity: 0.65, cursor: "not-allowed" },
+				"&[data-pending] [aria-disabled=true]": { cursor: "wait" },
 				"@media (max-width: 420px)": { display: "grid" },
 			},
 		},
