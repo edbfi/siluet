@@ -1930,9 +1930,11 @@ test("ToAPIs H3 claims only a listed model, spends once and replays its own cont
 describe("stored prompts at the image claim seams (SPEC-stored-prompts)", () => {
 	let sentinel: SentinelPrompts;
 	let batches: string[];
+	let events: unknown[];
 	beforeEach(() => {
 		sentinel = sentinelPrompts(db);
 		batches = [];
+		events = [];
 	});
 	afterEach(() => sentinel.close());
 	const promptQueue = (feeds: () => Promise<PricingFeeds> = async () => ({})) =>
@@ -1951,7 +1953,7 @@ describe("stored prompts at the image claim seams (SPEC-stored-prompts)", () => 
 			Date.now,
 			undefined,
 			undefined,
-			{ prompts: sentinel.claims },
+			{ prompts: sentinel.claims, record: (event) => events.push(event) },
 		);
 	const seedream = (provider: "poyo" | "toapis", marker: string, count = 1, retryLimit = 0) => {
 		const parsed = parseQueueRequest({
@@ -2000,6 +2002,8 @@ describe("stored prompts at the image claim seams (SPEC-stored-prompts)", () => 
 		const markers = ["sentinel-shipped-poyo", "sentinel-shipped-toapis", "sentinel-live-batch"];
 		await sentinel.expectOnlyInPrompts(markers);
 		sentinel.expectQuiet(markers);
+		// Diagnostics events carry no prompt.
+		for (const marker of markers) expect(JSON.stringify(events)).not.toContain(marker);
 		await sentinel.turnOffAndExpectNone(markers);
 	});
 

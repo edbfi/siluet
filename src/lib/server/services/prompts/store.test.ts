@@ -398,6 +398,8 @@ describe("store errors", () => {
 		await chmod(folder(), 0o000);
 		await prompts.save("a", await setting(), snapshot("denied"));
 		expect(lines).toEqual([promptLines.notSaved]);
+		// A count fails the same way: unknown, never unavailable.
+		expect(await prompts.status()).toMatchObject({ count: null, state: "available" });
 		await chmod(folder(), 0o700);
 		await prompts.save("b", await setting(), snapshot("allowed"));
 		expect(await prompts.status()).toMatchObject({ state: "available", count: 1 });

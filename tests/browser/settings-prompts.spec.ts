@@ -118,6 +118,11 @@ test("the row shows its count; the dialog asks first, Cancel restores the switch
 		await expect(page.getByText("No saved prompts")).toBeVisible();
 		await expect(page.getByRole("status")).toHaveText("Saved.");
 		expect(await readdir(join(directory, "prompts"))).toEqual([]);
+		// No saved prompt reached the browser's storage.
+		const storage = await page.evaluate(
+			() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }),
+		);
+		expect(storage).not.toContain("planted prompt");
 		expect(await promptState(page, origin.href)).toEqual({
 			enabled: false,
 			revision: 1,
