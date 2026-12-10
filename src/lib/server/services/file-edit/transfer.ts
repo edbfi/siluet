@@ -19,7 +19,7 @@ import {
 	type ToapisVideoBody,
 	type toapisVideoSubmitUrl,
 } from "../../providers/toapis/video";
-import { UploadTransportError } from "../../providers/upload-post";
+import { answeredEarly, UploadTransportError } from "../../providers/upload-post";
 import { transportOutcome } from "./upload-policy";
 
 // Bytes copied out of the shared dispatch buffer per pull.
@@ -101,8 +101,9 @@ export async function uploadFile(
 			},
 			body,
 		});
-		// Whether the body was complete when the response arrived, not after its JSON was read.
-		const complete = produced;
+		// Whether the body was complete when the response headers arrived, not after its JSON
+		// was read: the pinned transport buffers the response first and says so.
+		const complete = produced && !answeredEarly(response);
 		const interpret = provider === "poyo" ? interpretPoyoUpload : interpretToapisUpload;
 		const outcome = interpret(response.status, parseJson(await response.bytes()), file);
 		// A success before the whole body was produced cannot describe the reviewed file: row 4.

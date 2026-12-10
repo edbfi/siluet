@@ -109,6 +109,14 @@ export const provenUnsentCodes: ReadonlySet<string> = new Set([
 	"ERR_TLS_CERT_ALTNAME_INVALID",
 ]);
 
+/** Responses whose headers arrived before the request body was fully produced. */
+const earlyAnswers = new WeakSet<Response>();
+/**
+ * Whether the pinned transport saw this response's headers before the whole request body was
+ * produced. It buffers the response body before resolving, so the caller cannot tell by then.
+ */
+export const answeredEarly = (response: Response) => earlyAnswers.has(response);
+
 export type UploadPostOptions = {
 	readonly resolve?: Resolve;
 	readonly send?: Send;
@@ -254,7 +262,8 @@ export async function pinUploadPost(
 				if (value !== null) facts.headers.set(name, value);
 			}
 			// An early answer stops the body; the receipt bound now covers reading it.
-			if (produced === undefined) {
+			const early = produced === undefined;
+			if (early) {
 				clear("stall");
 				clear("connect");
 				arm("receipt", monotonic() + bounds.receiptMs, "receipt", bounds.receiptMs);
@@ -286,7 +295,9 @@ export async function pinUploadPost(
 				facts.body = bytes;
 				const done = monotonic();
 				if (produced !== undefined) facts.receiptMs = Math.round(done - produced);
-				return new Response(bytes, { status: response.status, headers: facts.headers });
+				const answer = new Response(bytes, { status: response.status, headers: facts.headers });
+				if (early) earlyAnswers.add(answer);
+				return answer;
 			} catch (error) {
 				const failure =
 					facts.failure ?? (error instanceof UploadTransportError ? error.failure : "reset");

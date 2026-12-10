@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
+import { fileUploadRoutes } from "../../../shared/image-studio/file-edit";
 import type { CheckFetch } from "../../providers/connection-check";
+import type { Send } from "../../providers/file-post";
+import { pinUploadPost } from "../../providers/upload-post";
 import { uploadFile } from "./transfer";
+import { uploadBounds } from "./upload-policy";
 
 const file = (size: number) => ({
 	draft: crypto.randomUUID(),
@@ -130,6 +134,35 @@ test("a success that arrived before the whole body is no receipt, even if the bo
 	};
 	// Row 4: uncertain and retried, never a receipt.
 	expect(await uploadFile("poyo", "key", file(3), new Uint8Array([1, 2, 3]), late)).toEqual({
+		kind: "unknown",
+		row: 4,
+		retry: true,
+		reason: "reset",
+	});
+});
+
+test("through the pinned transport, a success whose headers came while the body was still produced is no receipt", async () => {
+	const send: Send = async (_target, init) => {
+		const reader = (init.body as ReadableStream<Uint8Array>).getReader();
+		await reader.read();
+		const body = new TextEncoder().encode(JSON.stringify(await accepted(3).json()));
+		// Headers now; the request body finishes and only then the response body arrives.
+		return new Response(
+			new ReadableStream<Uint8Array>({
+				async start(controller) {
+					while (!(await reader.read()).done);
+					controller.enqueue(body);
+					controller.close();
+				},
+			}),
+			{ status: 200, headers: { "content-type": "application/json" } },
+		);
+	};
+	const read = await pinUploadPost(fileUploadRoutes.poyo, uploadBounds("poyo", 3), {
+		resolve: async () => "93.184.216.34",
+		send,
+	});
+	expect(await uploadFile("poyo", "key", file(3), new Uint8Array([1, 2, 3]), read)).toEqual({
 		kind: "unknown",
 		row: 4,
 		retry: true,
