@@ -14,6 +14,8 @@ const allowedUrl = (url: string) =>
 	url === "https://REDACTED" ||
 	url === "https://REDACTED." ||
 	url === "https://toapis.com/v1/videos/generations" ||
+	// The rule 6 acceptance criteria name the status route by its template.
+	url === "https://toapis.com/v1/videos/generations/{id}" ||
 	url === "https://api.poyo.ai/api/generate/submit" ||
 	url.startsWith("https://docs.toapis.com/docs/en/api-reference/") ||
 	url.startsWith("https://docs.poyo.ai/api-manual/");
@@ -28,15 +30,22 @@ test("the records cover both providers, the unbound ones included", () => {
 			"toapis/kling-4.0-flash.check.json",
 			"toapis/MiniMax-Hailuo-02.check.json",
 			"toapis/wan3.0-video.check.json",
+			"toapis/viduq3-pro.check.json",
+			"toapis/viduq3-turbo.check.json",
+			"toapis/kling-v3-omni.check.json",
+			"toapis/kling-v2-6.check.json",
+			"toapis/kling-3.0-turbo.check.json",
+			"toapis/kling-v3.check.json",
 		]),
 	);
-	expect(records).toHaveLength(17);
+	expect(records).toHaveLength(23);
 });
 
 test.each(records)("%s holds no task ID, result link, credential or account identifier", (path) => {
 	const text = readFileSync(new URL(`./${path}`, import.meta.url), "utf8");
 	JSON.parse(text);
-	for (const [url] of text.matchAll(/https?:\/\/[^"\s]*/g))
+	// A note may quote a URL in Markdown code, so a backtick ends it.
+	for (const [url] of text.matchAll(/https?:\/\/[^"\s`]*/g))
 		expect([url, allowedUrl(url)]).toEqual([url, true]);
 	// Task IDs are placeholders, whichever field carries them.
 	expect(text).not.toMatch(/tsk_(?!vid_REDACTED\b)/);
