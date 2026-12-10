@@ -166,7 +166,11 @@ test("Ideogram 4.6 Images: 3 of 4 save in delivery order, reopen offline and dow
 			expect(response.headers()["cache-control"]).toBe("private, no-store");
 			expect(response.headers()["content-type"]).toBe(image.mime);
 			expect(await response.body()).toEqual(image.bytes);
-			await positions.getByRole("link", { name: `Image ${position}` }).click();
+			const selection = positions.getByRole("link", { name: `Image ${position}`, exact: true });
+			// The detail opens on image 1. Navigating to it again can move keyboard focus
+			// while the download link is being activated.
+			if (position > 1) await selection.click();
+			await expect(selection).toHaveAttribute("aria-current", "page");
 			await expect(page.getByRole("img", { name: `Saved image ${position}` })).toHaveJSProperty(
 				"naturalWidth",
 				96,
