@@ -282,41 +282,54 @@ const isTaskId = (value: unknown) =>
 // A word that hedges the submit object, as rule 5's pages do.
 const hedge = /\b(usually|typically|generally|normally|often|may|might)\b/i;
 
+const states = ["queued", "in_progress", "completed", "failed"];
+const succeeded = (status: number) => status >= 200 && status < 300;
+
 /**
- * Whether a record that a rule 7 note adopts passes rule 3 and rule 7 together. This replaces only
- * the `outcome: "mp4"` assertion: a `video` acknowledgement on an unhedged page carrying a task ID
- * and the exact model, with `task_id` equal to `id` where present; every returned status read
- * `generation.task` with the same ID (and `task_id`, where present) and model, and the business ID
- * sent, where it carries one; a
- * completed read with `result.type: "video"` and one item whose `format` is `mp4`, compared
- * case-insensitively and not trimmed; a download whose SHA-256 is the file's; and D6's result,
- * recorded at adoption on this file's clip, or the record's own "D6 passed" note once it is gone.
+ * Whether a record that a rule 7 note adopts passes rule 3 and rule 7 together, on the same terms
+ * the adapter applies to a live job (`video.ts`). This replaces only the `outcome: "mp4"`
+ * assertion: a successful `video` acknowledgement on an unhedged page carrying a task ID and the
+ * exact model, with `task_id` equal to `id` where present, the business ID sent where it carries
+ * one, no `error` and `success` not false; every successful status read `generation.task` in a
+ * documented state with the same ID (and `task_id`, where present), model and business ID, with
+ * `success` not false and no `error` unless it failed; a completed read with `result.type: "video"`
+ * and one item whose `format` is `mp4`, compared case-insensitively and not trimmed; a download
+ * whose SHA-256 is the file's; and D6's result, recorded at adoption on that clip's SHA-256, or the
+ * record's own "D6 passed" note once the clip is gone.
  */
 function passesRule7(record: ContainerRecord, adoption: Rule7Adoption) {
 	const { request, acknowledgement: ack, download, file, model } = record;
 	if (!adoption.page.quote.includes("generation.task") || hedge.test(adoption.page.quote))
 		return false;
-	if (!request || request.body.model !== model || !ack || ack.status !== 200) return false;
+	if (!request || request.body.model !== model || !ack || !succeeded(ack.status)) return false;
+	const business = request.body.client_business_id;
+	// The adapter's task envelope: the object, the exact model, a task ID, `success` not false and
+	// the business ID sent wherever it appears.
+	const envelope = (body: Readonly<Record<string, unknown>>, object: string) =>
+		body.object === object &&
+		body.model === model &&
+		isTaskId(body.id) &&
+		(!("success" in body) || body.success === true) &&
+		(!("client_business_id" in body) || body.client_business_id === business);
 	const { id } = ack.body;
 	if (
-		ack.body.object !== "video" ||
-		ack.body.model !== model ||
-		!isTaskId(id) ||
+		!envelope(ack.body, "video") ||
+		ack.body.error != null ||
 		("task_id" in ack.body && ack.body.task_id !== id)
 	)
 		return false;
-	// A 429, a 5xx or another transient read returns no task envelope, so it is never a contradiction.
-	const reads = (record.reads ?? []).filter((read) => read.status === 200);
-	const business = request.body.client_business_id;
+	// A 429, a 5xx or another response that did not succeed carries no task envelope, so it is never
+	// a contradiction. Every successful read does, whatever its status code.
+	const reads = (record.reads ?? []).filter((read) => succeeded(read.status));
 	if (
 		!reads.length ||
 		!reads.every(
 			({ body }) =>
-				body.object === "generation.task" &&
+				envelope(body, "generation.task") &&
+				states.includes(body.status as string) &&
 				body.id === id &&
 				(!("task_id" in body) || body.task_id === id) &&
-				body.model === model &&
-				(!("client_business_id" in body) || body.client_business_id === business),
+				(body.status === "failed" || body.error == null),
 		)
 	)
 		return false;

@@ -497,16 +497,40 @@ describe("rule 7 adopts the three video acknowledgements on unhedged pages", () 
 		),
 	});
 	const completed = (record: Record7, result: unknown) => read(record, -1, { result });
+	// One representative runs the matrix: kling-4.0's record carries a task_id and a business ID,
+	// so every check applies to it. Each record's own binding passes in the tests above.
+	const representative = "kling-4.0";
+	/** The record with one more read before its last, copied from its first, at another status. */
+	const withRead = (
+		record: Record7,
+		{ status, ...edit }: { status: number } & Record<string, unknown>,
+	) => {
+		const reads = record.reads ?? [];
+		const extra = { ...reads[0], status, body: { ...reads[0].body, ...edit } };
+		return { ...record, reads: [...reads.slice(0, -1), extra, ...reads.slice(-1)] } as Record7;
+	};
+	const passes = (record: Record7) => {
+		const row = adoptedRow(representative);
+		const containerNote = { ...row.containerNote, record: containerRecordDigest(record) };
+		return containerNoteProblem({ ...row, containerNote }, videoStatusGuide.sha256, [record]);
+	};
 	const contradictions: [string, (record: Record7) => Record7][] = [
 		["a generation.task acknowledgement", (record) => ack(record, { object: "generation.task" })],
 		["a mismatched task_id", (record) => ack(record, { task_id: "tsk_vid_other" })],
 		["another model in the acknowledgement", (record) => ack(record, { model: "kling-v3" })],
 		["an acknowledgement without a task ID", (record) => ack(record, { id: null })],
 		[
-			"an acknowledgement other than 200",
+			"an acknowledgement that is not a success",
 			(record) =>
-				({ ...record, acknowledgement: { ...record.acknowledgement, status: 202 } }) as Record7,
+				({ ...record, acknowledgement: { ...record.acknowledgement, status: 500 } }) as Record7,
 		],
+		// The adapter's submit checks (`video.ts`): the business ID sent, no error, success not false.
+		[
+			"an acknowledgement for another business ID",
+			(record) => ack(record, { client_business_id: "siluet-other" }),
+		],
+		["an acknowledgement with an error", (record) => ack(record, { error: { code: "internal" } })],
+		["an acknowledgement with success false", (record) => ack(record, { success: false })],
 		["a status read that says video", (record) => read(record, 0, { object: "video" })],
 		["a status read for another task", (record) => read(record, 0, { id: "tsk_vid_other" })],
 		[
@@ -550,10 +574,19 @@ describe("rule 7 adopts the three video acknowledgements on unhedged pages", () 
 			}),
 		],
 		["no status reads", (record) => ({ ...record, reads: [] })],
+		// Every successful read carries an envelope the adapter checks, not only a 200.
+		[
+			"a 201 read naming another model",
+			(record) => withRead(record, { status: 201, model: "kling-v3" }),
+		],
+		["a 201 read that says video", (record) => withRead(record, { status: 201, object: "video" })],
+		["a read with success false", (record) => read(record, 0, { success: false })],
+		[
+			"an in-progress read with an error",
+			(record) => read(record, 0, { error: { code: "internal" } }),
+		],
+		["a read with an unknown status", (record) => read(record, 0, { status: "paused" })],
 	];
-	// One representative runs the matrix: kling-4.0's record carries a task_id and a business ID,
-	// so every check applies to it. Each record's own binding passes in the tests above.
-	const representative = "kling-4.0";
 	test.each(contradictions)("%s on the representative record is held", (_, edit) => {
 		const record = edit(adoptedRecord(representative));
 		const row = adoptedRow(representative);
@@ -562,6 +595,27 @@ describe("rule 7 adopts the three video acknowledgements on unhedged pages", () 
 		expect(containerNoteProblem({ ...row, containerNote }, videoStatusGuide.sha256, [record])).toBe(
 			containerNoteBlocker,
 		);
+	});
+
+	test.each([
+		["an acknowledgement with error null", (record: Record7) => ack(record, { error: null })],
+		["an acknowledgement with success true", (record: Record7) => ack(record, { success: true })],
+		[
+			"a 201 acknowledgement",
+			(record: Record7) =>
+				({ ...record, acknowledgement: { ...record.acknowledgement, status: 201 } }) as Record7,
+		],
+		// A 429 or a 5xx is transient: whatever it carries is no task envelope.
+		[
+			"a 429 read with a foreign body",
+			(record: Record7) => withRead(record, { status: 429, model: "kling-v3", object: "error" }),
+		],
+		[
+			"a 503 read with a foreign body",
+			(record: Record7) => withRead(record, { status: 503, id: "tsk_vid_other" }),
+		],
+	])("%s on the representative record passes, as the adapter accepts it", (_, edit) => {
+		expect(passes(edit(adoptedRecord(representative)))).toBeNull();
 	});
 
 	test("an uppercase MP4 format passes: it is compared case-insensitively", () => {
