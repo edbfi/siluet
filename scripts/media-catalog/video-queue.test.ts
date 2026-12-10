@@ -4,6 +4,7 @@ import ledger from "../../docs/media-catalog.v1.json";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { outputNotes } from "../../src/lib/shared/media-catalog/rules";
 import {
+	compactVideoCells,
 	expandVideoComposerRows,
 	type TabulatedVideoComposer,
 } from "../../src/lib/shared/media-catalog/video-cells-projection";
@@ -971,4 +972,11 @@ test("MAGI-2 holds 21:9 over Gallery's limits at its stated 2182 × 950, and 4:3
 					": 1080p is an area tier: 21:9 comes out at 2182×950, so this ratio may exceed the area cap",
 			},
 		]);
+});
+
+test("video cell compaction rejects combinations that cannot round-trip", () => {
+	expect(() => compactVideoCells([{ fields: [], offered: [{}] }])).toThrow("named fields");
+	expect(() => compactVideoCells([{ fields: ["resolution"], offered: [{}] }])).toThrow(
+		"resolution",
+	);
 });

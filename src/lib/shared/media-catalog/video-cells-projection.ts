@@ -14,6 +14,14 @@ export type TabulatedVideoComposer = TabulatedQueue & { readonly cellTable?: Vid
 
 /** Encode offered combinations using one field and value dictionary for the projection. */
 export function compactVideoCells(cells: readonly ComposerCells[]): VideoCellTable {
+	for (const { fields, offered } of cells) {
+		if (offered.length && !fields.length) throw new Error("Offered cells need named fields.");
+		for (const row of offered) {
+			for (const field of fields) {
+				if (row[field] === undefined) throw new Error(`Missing offered cell field: ${field}`);
+			}
+		}
+	}
 	const fields = [...new Set(cells.flatMap((cell) => cell.fields))];
 	const values = [
 		...new Set(
@@ -40,13 +48,15 @@ export function expandVideoComposerRows({
 }: TabulatedVideoComposer): VideoComposerRow[] {
 	const cells = cellTable?.rows.map(([fieldIndices, valueIndices]) => {
 		const fields = fieldIndices.map((index) => cellTable.fields[index]);
-		const offered = Array.from({ length: valueIndices.length / fields.length }, (_, row) =>
-			Object.fromEntries(
-				fields.map((field, index) => [
-					field,
-					cellTable.values[valueIndices[row * fields.length + index]],
-				]),
-			),
+		const offered = Array.from(
+			{ length: fields.length ? valueIndices.length / fields.length : 0 },
+			(_, row) =>
+				Object.fromEntries(
+					fields.map((field, index) => [
+						field,
+						cellTable.values[valueIndices[row * fields.length + index]],
+					]),
+				),
 		);
 		return { fields, offered };
 	});

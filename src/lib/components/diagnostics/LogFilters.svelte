@@ -48,7 +48,7 @@ function attributes(name: keyof LogFilters, id: string) {
 					{...attributes(name, id)}
 					type={field.type}
 					value={filters[name] ?? ""}
-					step="any"
+					step={field.type === "datetime-local" ? "any" : undefined}
 					maxlength={name === "job" ? 36 : undefined}
 					autocomplete="off"
 					spellcheck="false"

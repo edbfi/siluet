@@ -66,6 +66,7 @@ const test = studioTest.extend<{ directory: string }>({
 });
 
 test("the built log pages older and newer, keeps filters in history and opens safe event details", async ({
+	browserName,
 	page,
 	directory,
 }) => {
@@ -74,6 +75,7 @@ test("the built log pages older and newer, keeps filters in history and opens sa
 		await claimOwner(page, studio, crypto.randomUUID());
 		await page.addInitScript(() => {
 			Object.defineProperty(navigator.clipboard, "writeText", {
+				configurable: true,
 				value: () => Promise.reject(new Error("Fixture clipboard denial")),
 			});
 		});
@@ -141,6 +143,16 @@ test("the built log pages older and newer, keeps filters in history and opens sa
 		for (const secret of [key, prompt, filename, absolutePath]) {
 			expect(html).not.toContain(secret);
 			expect(await copy.inputValue()).not.toContain(secret);
+		}
+		if (browserName === "chromium") {
+			const expected = await copy.inputValue();
+			await page
+				.context()
+				.grantPermissions(["clipboard-read", "clipboard-write"], { origin: studio.origin.origin });
+			await page.evaluate(() => Reflect.deleteProperty(navigator.clipboard, "writeText"));
+			await details.getByRole("button", { name: "Copy error" }).press("Enter");
+			await expect(details.getByText("Copied", { exact: true })).toBeVisible();
+			expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(expected);
 		}
 		await trigger.press("Enter");
 		await expect(details).toHaveCount(0);
