@@ -67,7 +67,11 @@ const expected: Record<string, Expected> = {
 	"wan3.0-prime-reference-to-video": [r2v, [1, 10], 10, "caveat", null],
 	"wan3.0-reference-to-video": [r2v, [1, 10], 10, "caveat", null],
 };
-/** The reference keys whose references ride in `image_urls`: no note names their role. */
+/**
+ * The reference keys whose references ride in `image_urls`: no note names their role. `veo3.1-fast`
+ * is retired and provider unsupported (it never queues); it stays because the ledger still lists
+ * its reference key.
+ */
 const unquoted = [
 	"flux-3.1/reference-to-video",
 	"omni-flash",
@@ -279,7 +283,7 @@ describe("queueRow refuses a reference operation before it can queue", () => {
 		);
 	});
 
-	test("the four image_urls reference keys: reference role not quoted", () => {
+	test("the image_urls reference keys: reference role not quoted", () => {
 		for (const model of unquoted)
 			expect([model, referenceRefusal(row(model), r2v, withImageReferences)]).toEqual([
 				model,
