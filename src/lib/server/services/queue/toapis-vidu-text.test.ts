@@ -20,8 +20,6 @@ import {
 } from "../../../shared/video-studio/derived-video-review";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
-import { containerNoteBlocker } from "../../providers/toapis/container-notes";
-import { countNoteBlocker } from "../../providers/toapis/count-notes";
 import proCheck from "../../providers/toapis/viduq3-pro.check.json";
 import turboCheck from "../../providers/toapis/viduq3-turbo.check.json";
 import { createAutoSave } from "../gallery/auto-save";
@@ -382,30 +380,4 @@ test("Turbo queues 540p and 720p at 16:9 with audio off and a seed", async () =>
 		await runtime?.close();
 		runtime = undefined;
 	}
-});
-
-test("a stale container or count note leaves each Vidu row Review-only", async () => {
-	const stale = (edit: "containerNote" | "countNote") => ({
-		...derivedVideoRows,
-		row: (queueKey: Parameters<typeof derivedVideoRows.row>[0]) => {
-			const row = derivedVideoRows.row(queueKey);
-			const note = row?.[edit];
-			return note
-				? ({ ...row, [edit]: { ...note, statusGuide: "f".repeat(64) } } as typeof row)
-				: row;
-		},
-	});
-	for (const [edit, blocker] of [
-		["containerNote", containerNoteBlocker],
-		["countNote", countNoteBlocker],
-	] as const)
-		for (const target of [pro, turbo]) {
-			runtime = await open(stale(edit));
-			const { reviewed, click } = await review(runtime, textRequest(target, start));
-			expect(reviewed.blockers).toContain(blocker);
-			expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
-			await runtime.close();
-			runtime = undefined;
-		}
-	expect(requests).toEqual([]);
 });

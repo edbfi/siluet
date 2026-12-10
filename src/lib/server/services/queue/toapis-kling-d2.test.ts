@@ -617,7 +617,9 @@ test("Kling's 2,500-character prompt queues, and 2,501 is refused; Turbo takes 3
 	expect(requests).toEqual([]);
 });
 
-test("a stale container or count note leaves each Kling row Review-only", async () => {
+// One representative Queue case for batch 2's stale notes; each row's own binding is checked in
+// video-rows.test.ts.
+test("a stale container or count note leaves the row Review-only, and Queue sends nothing", async () => {
 	const stale = (edit: "containerNote" | "countNote") => ({
 		...derivedVideoRows,
 		row: (queueKey: Parameters<typeof derivedVideoRows.row>[0]) => {
@@ -629,14 +631,13 @@ test("a stale container or count note leaves each Kling row Review-only", async 
 	for (const [edit, blocker] of [
 		["containerNote", containerNoteBlocker],
 		["countNote", countNoteBlocker],
-	] as const)
-		for (const target of models) {
-			runtime = await open(stale(edit));
-			const { reviewed, click } = await review(runtime, textRequest(target, starts[target]));
-			expect(reviewed.blockers).toContain(blocker);
-			expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
-			await runtime.close();
-			runtime = undefined;
-		}
+	] as const) {
+		runtime = await open(stale(edit));
+		const { reviewed, click } = await review(runtime, textRequest(v3, starts[v3]));
+		expect(reviewed.blockers).toContain(blocker);
+		expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+		await runtime.close();
+		runtime = undefined;
+	}
 	expect(requests).toEqual([]);
 });

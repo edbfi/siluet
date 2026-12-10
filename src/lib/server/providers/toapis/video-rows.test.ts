@@ -9,8 +9,8 @@ import {
 } from "../../../shared/video-studio/derived-video";
 import { fitsLabelFrame } from "../../../shared/video-studio/frame-limits";
 import { labelFrame } from "../../../shared/video-studio/frames";
-import { containerNoteProblem } from "./container-notes";
-import { countNoteProblem } from "./count-notes";
+import { containerNoteBlocker, containerNoteProblem } from "./container-notes";
+import { countNoteBlocker, countNoteProblem } from "./count-notes";
 import { toapisVideoQueueRowFor } from "./video-rows";
 import inventory from "./video-rows-inventory.json";
 import { videoStatusGuide } from "./video-status-guide";
@@ -835,6 +835,9 @@ describe("batch 2's text rows", () => {
 			expect(row.countNote).toEqual({ page: pin(model), statusGuide: videoStatusGuide.sha256 });
 			expect(countNoteProblem(row)).toBeNull();
 			expect(containerNoteProblem(row)).toBeNull();
+			// A status guide re-pin leaves the row Review-only for both notes.
+			expect(countNoteProblem(row, "f".repeat(64))).toBe(countNoteBlocker);
+			expect(containerNoteProblem(row, "f".repeat(64))).toBe(containerNoteBlocker);
 			// A business-ID row records the page's field, which the adapter fills at dispatch.
 			expect(row.recorded?.some(({ wire }) => wire === "client_business_id")).toBe(!recovery);
 		},
