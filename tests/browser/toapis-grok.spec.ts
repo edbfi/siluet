@@ -151,6 +151,7 @@ test("ToAPIs grok-video-1.5 queues one uncorrelated text-to-video task and reope
 			),
 		).toBeVisible();
 		await expect(panel.getByText(/H\.264\/AAC MP4 files up to 15 seconds.+1 second/)).toBeVisible();
+		await expect(panel.getByText(/an account may be limited below 15 seconds/)).toBeVisible();
 		await expect(panel.getByText(/1,920 px per edge and 2,073,600 total pixels/)).toBeVisible();
 		await expect(
 			page.getByRole("link", { name: "Grok Video 1.5 API reference · 2026-12-09" }),

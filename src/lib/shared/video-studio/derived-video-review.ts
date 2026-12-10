@@ -179,6 +179,14 @@ const toapisVideoPage = "https://docs.toapis.com/docs/en/api-reference/videos";
 export const h3MaxExpansionDisclosure =
 	"ToAPIs rewrites this model's prompt before generation (its default “balanced” expansion), and can reject the rewritten prompt even when yours passed review. Siluet does not change the expansion mode.";
 const ownCheck = "Siluet tested this model only with one paid check of its file format.";
+
+/**
+ * Grok Video 1.5's 15 s is the page's ceiling, not every account's: "Supported range is `1`–`15`
+ * seconds; the available maximum depends on the selected mode and account tier." (78). Review
+ * states it beside the Save limit, which stays 15 s.
+ */
+export const grokDurationNote =
+	"ToAPIs says the available maximum depends on the selected mode and account tier, so an account may be limited below 15 seconds.";
 /**
  * The admitted ToAPIs text rows: each page, and the representative its path follows. A
  * representative names what it is verified for.
@@ -198,6 +206,8 @@ const admittedText: Readonly<
 			 * a missing lookup. Absent, the row keeps the family's.
 			 */
 			routing?: string | null;
+			/** A request limit the page sets below its documented maximum, apart from the Save limit. */
+			durationNote?: string;
 		}
 	>
 > = {
@@ -239,6 +249,7 @@ const admittedText: Readonly<
 		representative: null,
 		verifiedFor:
 			"text-to-video with an explicit generation mode and no request lookup, reading the clip by its task ID",
+		durationNote: grokDurationNote,
 	},
 	// The `action` wire, a `video` acknowledgement and uncorrelated recovery's verified
 	// representative (rule 3).
@@ -310,7 +321,9 @@ function admittedTextWording(row: VideoQueueRow, input?: Readonly<Record<string,
 		samePath: admitted.representative
 			? `Same request path as verified ${admitted.representative} on ToAPIs. ${read} ${admitted.ownCheck ?? "This model was not tested individually."}`
 			: `${row.key.model} is the verified ToAPIs representative for ${admitted.verifiedFor ?? "text-to-video with seconds, a ratio in size and a fixed 720p"}. ${read}`,
-		save: [saveDisclosure({ save: row.save ?? null }), limits].filter(Boolean).join(" "),
+		save: [saveDisclosure({ save: row.save ?? null }), admitted.durationNote, limits]
+			.filter(Boolean)
+			.join(" "),
 		...((row.countNote !== undefined || row.containerNote !== undefined) && {
 			output: [
 				// A page that states one output keeps the family's sentence.

@@ -14,6 +14,7 @@ import { decodePricingFeeds } from "../../../shared/pricing/feeds";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import {
 	checkedContainerDisclosure,
+	grokDurationNote,
 	uncorrelatedDisclosure,
 	unstatedCountDisclosure,
 } from "../../../shared/video-studio/derived-video-review";
@@ -262,6 +263,9 @@ test("grok-video-1.5 sends its text-mode body once without a business ID, reads 
 	expect(reviewed.preview as Record<string, unknown>).toEqual(sentBody());
 	expect(reviewed.wording).toMatchObject(wording);
 	expect(reviewed.wording.save).toMatch(/H\.264\/AAC MP4 files up to 15 seconds.*1 second/);
+	// The page's 15 s is the most any account gets: "the available maximum depends on the selected
+	// mode and account tier" (78). Save keeps 15 s; Review states the account's lower limit apart.
+	expect(reviewed.wording.save).toContain(grokDurationNote);
 	expect(reviewed.wording).not.toHaveProperty("scalarOptions");
 	expect(reviewed).toMatchObject({
 		requiresConsent: true,
