@@ -456,6 +456,14 @@
 			"note": "Its Output section (line 58) states one image per request, and its Notes repeat \"Each request generates one image.\" (line 155); the input schema has no count field. Nano Banana 3's text and edit output notes bind this page (2026-12-10)."
 		},
 		{
+			"url": "https://poyo.ai/models/nano-banana-3",
+			"sha256": "e5dc42e03198c5a5aef7cfce7dc8c28885749284a88f72c77e9d407418661b58",
+			"accessed": "2026-12-10",
+			"silent": {},
+			"watched": "nano-banana-3 8K sizes and 4K and 8K rates",
+			"note": "The rendered model page, read anonymously twice on 2026-12-10 at the same digest. It states \"Up to 8192×8192 pixels at 1:1 and 10880×6120 at 16:9\", which Nano Banana 3's held 8K cites, and prices 4K at 9 credits and 8K at 18, against the catalog's 10 and 30, so its rows stay unpriced. Watched so drift flags a change to either."
+		},
+		{
 			"url": "https://poyo.ai/models/ltx-2-5/llms.txt",
 			"sha256": "45e0e605291d990c4a8a7442875c1040493331aa33f0a4ea45db5accb90451f9",
 			"accessed": "2026-12-05",
@@ -1316,6 +1324,20 @@
 				"references": []
 			},
 			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `text-to-video-dialogue-74b0c1bb21e9.mp4`, a text-to-video example; no text-mode sentence promises several outputs, and the one reference-mode sentence that counts videos counts the input's. Its docs page agrees: \"A finished task returns one MP4 file\" (`magi-2.md` line 57)."
+		},
+		{
+			"url": "https://poyo.ai/models/nano-banana-3/llms.txt",
+			"sha256": "9d23bc0ae442d814b20635b681211765fd5b68a1d6c90d1706dce923d21e06f1",
+			"accessed": "2026-12-10",
+			"silent": {},
+			"outputSchema": {
+				"sha256": "9d23bc0ae442d814b20635b681211765fd5b68a1d6c90d1706dce923d21e06f1",
+				"problems": [],
+				"edits": [],
+				"media": "image"
+			},
+			"watched": "nano-banana-3 4K and 8K rates",
+			"note": "Its Pricing (lines 20–23) says \"4K: 9 credits ($0.045) per image\" and \"8K: 18 credits ($0.090) per image\", against the catalog's 10 and 30, so Nano Banana 3 stays unpriced until Poyo.ai reconciles them. Its Output Schema holds one image example and is checked as an image page's; no output note binds it, since the docs page's sentence carries the count."
 		}
 	]
 }

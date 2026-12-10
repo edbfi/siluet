@@ -488,8 +488,9 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	]);
 	// G7: the 36 Poyo.ai model pages behind the video rows' one-output evidence, G8b's held
 	// Vidu Q4 page and Seedream 5.0 Pro's image page. Seedance 1.5 Pro's left at its retirement.
-	// MAGI-2's, Kling 3.0's, 3.0 Turbo's, O3's and 4.0's joined on 2026-12-10.
-	expect(models).toHaveLength(38);
+	// MAGI-2's, Kling 3.0's, 3.0 Turbo's, O3's and 4.0's joined on 2026-12-10, and Nano Banana 3's,
+	// watched for its disputed rates (its rendered page is watched as a REST page, by digest).
+	expect(models).toHaveLength(39);
 	// G8: a model page whose frame-mode example binds an explicit ratio names that review too.
 	expect(models.find((page) => page.url.endsWith("/models/seedance-2/llms.txt"))?.note).toEndWith(
 		"; ratios: seedance-2 first-and-last-frame-to-video",
@@ -650,6 +651,12 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 						`nano-banana-3 ${operation} ${JSON.stringify('Each request returns one image with `file_url` and `file_type: "image"` once the task status reaches `finished`.')}`,
 				)
 				.join(", ")}`,
+		},
+		// Nano Banana 3's rendered model page, watched by digest for its 8K sizes and rates.
+		{
+			url: "https://poyo.ai/models/nano-banana-3",
+			sha256: "e5dc42e03198c5a5aef7cfce7dc8c28885749284a88f72c77e9d407418661b58",
+			note: "watched: nano-banana-3 8K sizes and 4K and 8K rates",
 		},
 	]);
 	// The ledger's ToAPIs model list and public catalog and the docs index, as Markdown, at the
@@ -1280,8 +1287,14 @@ describe("Poyo.ai model pages (G7)", () => {
 		expect(mirrorPath("https://poyo.ai/models/wan-3-0/llms.txt")).toBe(
 			"pages/poyo.ai/models/wan-3-0/llms.txt",
 		);
+		// A rendered model page mirrors beside its slug's folder, never inside it.
+		expect(mirrorPath("https://poyo.ai/models/nano-banana-3")).toBe(
+			"pages/poyo.ai/models/nano-banana-3.html",
+		);
 		for (const url of [
-			"https://poyo.ai/models/wan-3-0",
+			"https://poyo.ai/models/wan-3-0/",
+			"https://poyo.ai/models/wan-3-0/other",
+			"https://poyo.ai/models/wan-3-0?x=1",
 			"https://poyo.ai/pricing",
 			"https://poyo.ai/models/wan-3-0/llms.txt?x=1",
 			"https://poyo.ai/models/../llms.txt",
@@ -1614,4 +1627,30 @@ describe("frame source pages", () => {
 		])
 			expect(() => mirrorPath(url)).toThrow("Refusing unsafe page URL");
 	});
+});
+
+test("drift watches Nano Banana 3's model pages, which carry its 8K sizes and disputed 4K and 8K rates", () => {
+	const pages = committedBaseline().pages;
+	const watched = (url: string) => pages.filter((page) => page.url === url);
+	// The rendered page states "Up to 8192×8192 pixels at 1:1 and 10880×6120 at 16:9" and the
+	// pricing table; its digest alone is watched, since it is no llms.txt model page.
+	expect(watched("https://poyo.ai/models/nano-banana-3")).toEqual([
+		{
+			kind: "rest",
+			url: "https://poyo.ai/models/nano-banana-3",
+			sha256: "e5dc42e03198c5a5aef7cfce7dc8c28885749284a88f72c77e9d407418661b58",
+			note: "watched: nano-banana-3 8K sizes and 4K and 8K rates",
+		},
+	]);
+	// Its llms.txt states "4K: 9 credits" and "8K: 18 credits", and its Output Schema is checked as
+	// an image page's on every run.
+	expect(watched("https://poyo.ai/models/nano-banana-3/llms.txt")).toEqual([
+		{
+			kind: "poyo-model",
+			url: "https://poyo.ai/models/nano-banana-3/llms.txt",
+			sha256: "9d23bc0ae442d814b20635b681211765fd5b68a1d6c90d1706dce923d21e06f1",
+			verdict: { problems: [], edits: [], media: "image" },
+			note: "watched: nano-banana-3 4K and 8K rates",
+		},
+	]);
 });
