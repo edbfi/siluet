@@ -212,6 +212,8 @@ const admittedText: Readonly<
 			verifiedFor?: string;
 			/** What was tested on this model itself, in place of "not tested individually". */
 			ownCheck?: string;
+			/** What it shares with its representative, where the request wire differs. */
+			shares?: string;
 			/**
 			 * The model's own routing note, or null where its page documents neither a fallback nor
 			 * a missing lookup. Absent, the row keeps the family's.
@@ -321,6 +323,8 @@ const admittedText: Readonly<
 		page: `${toapisVideoPage}/kling-3.0-turbo/generation`,
 		title: "Kling 3.0 Turbo API reference",
 		representative: "kling-v3",
+		// Its `resolution` wire differs from kling-v3's `mode`; only the reply and lookup are shared.
+		shares: "legacy Kling reply and request lookup",
 		ownCheck: ownReplyCheck,
 		routing: null,
 		outputNote: klingTurboAudioNote,
@@ -379,7 +383,7 @@ function admittedTextWording(row: VideoQueueRow, input?: Readonly<Record<string,
 	const scalarOptions = scalarWording(row, input);
 	return {
 		samePath: admitted.representative
-			? `Same request path as verified ${admitted.representative} on ToAPIs. ${read} ${admitted.ownCheck ?? "This model was not tested individually."}`
+			? `${admitted.shares ? `Same ${admitted.shares} as` : "Same request path as"} verified ${admitted.representative} on ToAPIs. ${read} ${admitted.ownCheck ?? "This model was not tested individually."}`
 			: `${row.key.model} is the verified ToAPIs representative for ${admitted.verifiedFor ?? "text-to-video with seconds, a ratio in size and a fixed 720p"}. ${read}`,
 		save: [saveDisclosure({ save: row.save ?? null }), admitted.durationNote, limits]
 			.filter(Boolean)

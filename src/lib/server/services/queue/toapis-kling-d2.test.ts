@@ -280,7 +280,7 @@ test.each(models)(
 			samePath:
 				target === v3
 					? `kling-v3 is the verified ToAPIs representative for text-to-video with a Kling mode, the legacy Kling reply and request lookup, recovering the clip by Siluet's request ID. ${read(v3)}`
-					: `Same request path as verified kling-v3 on ToAPIs. ${read(target)} Siluet tested this model only with one paid check of its ${target === omni ? "file format" : "reply and file format"}.`,
+					: `Same ${target === turbo ? "legacy Kling reply and request lookup" : "request path"} as verified kling-v3 on ToAPIs. ${read(target)} Siluet tested this model only with one paid check of its ${target === omni ? "file format" : "reply and file format"}.`,
 			d4: [d4Disclosure("toapis")],
 			output: output(target),
 			evidence: {
