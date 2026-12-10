@@ -143,7 +143,16 @@ const settled = [
 	["MiniMax-Hailuo-2.3", "video", "38.8", { width: 1366, height: 768 }],
 	["gemini-omni-flash-preview-official", "video", "48", { width: 1280, height: 720 }],
 	["gemini-omni-1.1-flash-preview-official", "video", "16.2204", { width: 640, height: 360 }],
+	// Batch 2, 2026-12-09: the hedged pages under rule 5, then legacy Kling under rule 6.
+	["viduq3-pro", "video", "6.4284", { width: 960, height: 528 }],
+	["viduq3-turbo", "video", "5", { width: 960, height: 528 }],
+	["kling-v3-omni", "video", "36", { width: 1280, height: 720 }],
+	["kling-v2-6", "video", "32.2", { width: 1280, height: 720 }],
+	["kling-3.0-turbo", "video", "48", { width: 1280, height: 720 }],
+	["kling-v3", "video", "36", { width: 1280, height: 720 }],
 ] as const;
+// Each rule 6 record writes its acceptance criteria and its judgement against them into its notes.
+const legacyKling = ["kling-v2-6", "kling-3.0-turbo", "kling-v3"] as const;
 const recordFile = (model: string) =>
 	JSON.parse(readFileSync(new URL(`${model}.check.json`, import.meta.url), "utf8"));
 
@@ -189,6 +198,65 @@ describe("each 2026-12-09 paid check record that settled MP4 (rule 3, *Record*)"
 			});
 		},
 	);
+
+	test.each(legacyKling)(
+		"%s records its rule 6 criteria by digest, bound to its page and guide, and passed every one",
+		(model) => {
+			const record = recordFile(model);
+			const [criteria, judgement] = record.notes.map(({ note }: { note: string }) => note);
+			// The criteria are identified by their SHA-256. Their write time shares the POST's second,
+			// so it cannot order them; the owner's heads-up establishes that they preceded the POST.
+			expect(criteria).toMatch(/\(sha256 [0-9a-f]{64}\), before the POST at /);
+			expect(criteria).toContain(`bound to page \`${record.page.sha256}\``);
+			expect(criteria).toContain(`status guide \`${record.statusGuide.sha256}\``);
+			// A7 allows the empty status the acknowledgement carried.
+			expect(criteria).toContain("A7 now also allows the empty string");
+			expect(record.acknowledgement.body).toMatchObject({ object: "video", status: "" });
+			expect(judgement).toContain("All of A1–A8 and R1–R4 passed.");
+			expect(JSON.parse(String(/\{.*?\}(?=\.)/.exec(judgement)?.[0]))).toMatchObject({
+				A4label: "video",
+				A7value: '""',
+				R4format: true,
+			});
+		},
+	);
+
+	// Rule 6 asks for every other fact to be pinned before the POST and for the criteria to be
+	// committed or given in the owner's heads-up: the spec carries both, durably, per ID.
+	const spec = readFileSync(
+		new URL("../../../../../docs/SPEC-catalog-engine.md", import.meta.url),
+		"utf8",
+	);
+	const preRule6 = spec.slice(spec.indexOf("*Rule 6 pre-POST evidence.*"));
+	test("the spec rests rule 6's pre-POST criteria on the owner's heads-up, not the record times", () => {
+		expect(preRule6).toContain(
+			"The owner's heads-ups establish that the criteria preceded each POST",
+		);
+		expect(preRule6).toContain("Future rule 6 records keep millisecond write times");
+	});
+	test.each(legacyKling)(
+		"%s's pre-POST criteria and facts are cited in the spec, and its notes bind that page",
+		(model) => {
+			const record = recordFile(model);
+			const [criteria] = record.notes.map(({ note }: { note: string }) => note);
+			const [, digest] = /\(sha256 ([0-9a-f]{64})\)/.exec(criteria) ?? [];
+			expect(preRule6).toContain(`\`${digest.slice(0, 7)}\``);
+			expect(preRule6).toContain(`\`${record.page.sha256.slice(0, 7)}\``);
+			// The count note and D4 state bound now read the same page the criteria were bound to.
+			const row = toapisVideoQueueRowFor({
+				provider: "toapis",
+				model,
+				route: "POST /v1/videos/generations",
+				operation: "text-to-video",
+			});
+			expect(row?.countNote).toEqual({
+				page: record.page.sha256,
+				statusGuide: record.statusGuide.sha256,
+			});
+			expect(row?.page?.sha256).toBe(record.page.sha256);
+			expect(row?.d4).toEqual({ d4: "open-absent" });
+		},
+	);
 });
 
 describe("the container note (decision rule 3)", () => {
@@ -209,7 +277,13 @@ describe("the container note (decision rule 3)", () => {
 	);
 
 	test("the records awaiting a decision stay unbound", () => {
-		for (const model of ["wan2.6", "kling-4.0", "kling-4.0-flash", "MiniMax-Hailuo-02"]) {
+		for (const model of [
+			"wan2.6",
+			"kling-4.0",
+			"kling-4.0-flash",
+			"MiniMax-Hailuo-02",
+			"kling-video-o1",
+		]) {
 			expect(containerNotes.some((note) => note.model === model)).toBe(false);
 			expect(containerRecords.some((record) => record.model === model)).toBe(false);
 		}

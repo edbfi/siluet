@@ -11,6 +11,7 @@ import {
 	extTextKey,
 	grokTextKey,
 	happyhorseTextKey,
+	klingV3TextKey,
 	miniImageAudioKey,
 	miniTextKey,
 	wanTextKey,
@@ -78,6 +79,14 @@ export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		key: happyhorseTextKey,
 		classes: ["enum", "integer", "boolean", "optional seed"],
 		profile: "toapis-happyhorse-text",
+		evidence: { d4: "open-absent" },
+	},
+	{
+		// Kling's `mode` on the `aspect_ratio` wire with business-ID recovery and the legacy Kling
+		// acknowledgement its paid check settled (rule 6): `video` with an empty status, open-absent D4.
+		key: klingV3TextKey,
+		classes: ["enum", "integer", "boolean"],
+		profile: "toapis-kling-text",
 		evidence: { d4: "open-absent" },
 	},
 	{

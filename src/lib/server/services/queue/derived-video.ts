@@ -625,9 +625,12 @@ export async function createDerivedVideoQueue(
 										...(seedanceReferenceKind(row.key) === "image-audio"
 											? { mediaCounts: seedanceImageAudioCounts }
 											: { references: references.length || undefined }),
-										...(uncorrelated && {
-											submitObjects: row.submitObjects ?? ["generation.task"],
-										}),
+										...(uncorrelated
+											? {
+													uncorrelated: true as const,
+													submitObjects: row.submitObjects ?? ["generation.task"],
+												}
+											: row.submitObjects && { submitObjects: row.submitObjects }),
 										...(row.containerNote !== undefined && { containerChecked: true as const }),
 									},
 								)
@@ -652,7 +655,13 @@ export async function createDerivedVideoQueue(
 		// Only the transaction that inserted the job can dispatch.
 		if (provider === "poyo") await dispatch(id, claim.key, { provider, body });
 		else if (business !== null || uncorrelated)
-			await dispatch(id, claim.key, { provider, body, business, objects: row.submitObjects });
+			await dispatch(id, claim.key, {
+				provider,
+				body,
+				business,
+				objects: row.submitObjects,
+				statuses: row.submitStatuses,
+			});
 		return { jobId: id };
 	}
 

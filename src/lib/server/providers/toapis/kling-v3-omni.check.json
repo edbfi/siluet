@@ -1,0 +1,253 @@
+{
+	"model": "kling-v3-omni",
+	"date": "2026-12-09",
+	"estimate": {
+		"credits": "36.00",
+		"basis": "12 credits / s, Without audio · Omni Video · Standard × 3 s, model guide re-read 2026-12-09T23:30Z (unchanged from the plan)"
+	},
+	"page": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/videos/kling-v3-omni/generation.md",
+		"sha256": "642f5631886542857171423c80f8512e9cb48a136401c7bf63c27d432fe90f6e"
+	},
+	"statusGuide": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
+		"sha256": "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63"
+	},
+	"redaction": "The one acknowledged task ID reads tsk_vid_REDACTED and the result URL https://REDACTED.",
+	"redactedFrom": {
+		"sha256": "ea311f823dd78c6d4c51185e869fd08b7bd7dcd5b09828a778e5c3b0c91dd764",
+		"note": "the private redacted record, kept outside Git with the raw record and the clip"
+	},
+	"request": {
+		"at": "2026-12-09T23:30:37.655Z",
+		"url": "https://toapis.com/v1/videos/generations",
+		"body": {
+			"model": "kling-v3-omni",
+			"prompt": "A paper boat drifts across a still pond at dawn.",
+			"mode": "std",
+			"duration": 3,
+			"aspect_ratio": "16:9",
+			"audio": false,
+			"client_business_id": "siluet-check-20ac05a8-f24e-4df3-b229-c879145a318a"
+		}
+	},
+	"acknowledgement": {
+		"at": "2026-12-09T23:30:38.439Z",
+		"status": 200,
+		"body": {
+			"id": "tsk_vid_REDACTED",
+			"task_id": "tsk_vid_REDACTED",
+			"object": "video",
+			"model": "kling-v3-omni",
+			"status": "",
+			"progress": 0,
+			"created_at": 1796859038
+		}
+	},
+	"notes": [
+		{
+			"at": "2026-12-09",
+			"note": "Rule 5 (hedged page: object \"typically generation.task\", 214). The acknowledgement carried object video, the exact model and a task ID; task_id matched id; every status read returned generation.task with the same id and model. The completed read carried one result.data item with format mp4, and D6 passed with Save bound 15 s. Container (fact 7) settled MP4 for kling-v3-omni on this page and status guide; rule 4 carries it to first-frame, first-and-last-frame and image-reference keys, not to video-edit or video-reference (sources may be .mp4 / .mov, 108). Ratio rule, count note and D4 still hold."
+		},
+		{
+			"at": "2026-12-09",
+			"note": "Requested std (720P) 16:9 3 s with audio false; D6 measured 1280 × 720, 3.042 s, H.264 Main 24 fps, no audio track."
+		},
+		{
+			"at": "2026-12-09",
+			"note": "The acknowledgement carried status as an empty string, as kling-4.0 and kling-4.0-flash did in batch 1. Rule 5 does not constrain the acknowledgement status."
+		},
+		{
+			"at": "2026-12-09",
+			"note": "The body carries the page-documented client_business_id (54); recovery used the task id only."
+		}
+	],
+	"reads": [
+		{
+			"at": "2026-12-09T23:30:48.754Z",
+			"status": 200,
+			"body": {
+				"progress": 0,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-20ac05a8-f24e-4df3-b229-c879145a318a",
+				"created_at": 1796859038,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-v3-omni",
+				"object": "generation.task"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:30:59.055Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796859038,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-v3-omni",
+				"object": "generation.task",
+				"progress": 0,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-20ac05a8-f24e-4df3-b229-c879145a318a"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:31:09.368Z",
+			"status": 200,
+			"body": {
+				"progress": 0,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-20ac05a8-f24e-4df3-b229-c879145a318a",
+				"created_at": 1796859038,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-v3-omni",
+				"object": "generation.task"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:31:19.677Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796859038,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-v3-omni",
+				"object": "generation.task",
+				"progress": 0,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-20ac05a8-f24e-4df3-b229-c879145a318a"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:31:29.999Z",
+			"status": 200,
+			"body": {
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-v3-omni",
+				"object": "generation.task",
+				"progress": 0,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-20ac05a8-f24e-4df3-b229-c879145a318a",
+				"created_at": 1796859038
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:31:40.314Z",
+			"status": 200,
+			"body": {
+				"object": "generation.task",
+				"progress": 0,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-20ac05a8-f24e-4df3-b229-c879145a318a",
+				"created_at": 1796859038,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-v3-omni"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:31:50.615Z",
+			"status": 200,
+			"body": {
+				"object": "generation.task",
+				"progress": 0,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-20ac05a8-f24e-4df3-b229-c879145a318a",
+				"created_at": 1796859038,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-v3-omni"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:32:05.793Z",
+			"status": 200,
+			"body": {
+				"status": "in_progress",
+				"client_business_id": "siluet-check-20ac05a8-f24e-4df3-b229-c879145a318a",
+				"created_at": 1796859038,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-v3-omni",
+				"object": "generation.task",
+				"progress": 99
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:32:15.977Z",
+			"status": 200,
+			"body": {
+				"client_business_id": "siluet-check-20ac05a8-f24e-4df3-b229-c879145a318a",
+				"completed_at": 1796859120,
+				"expires_at": 1799451120,
+				"finished_at": 1796859120,
+				"id": "tsk_vid_REDACTED",
+				"object": "generation.task",
+				"result": {
+					"type": "video",
+					"data": [
+						{
+							"url": "https://REDACTED",
+							"format": "mp4"
+						}
+					]
+				},
+				"created_at": 1796859038,
+				"model": "kling-v3-omni",
+				"progress": 100,
+				"status": "completed"
+			},
+			"usage": {
+				"charge_type": "per_second",
+				"output_seconds": 3
+			},
+			"billing": {
+				"status": "settled",
+				"credits": "36",
+				"cost_usd": "0.18"
+			}
+		}
+	],
+	"download": {
+		"at": "2026-12-09T23:32:16.450Z",
+		"status": 200,
+		"bytes": 2661990,
+		"sha256": "3de20869a8ab8edb0d12f521ba1389d0de4ee5715f2743d3362dc8e102510036",
+		"contentType": "video/mp4"
+	},
+	"file": {
+		"sha256": "3de20869a8ab8edb0d12f521ba1389d0de4ee5715f2743d3362dc8e102510036",
+		"bytes": 2661990,
+		"brand": "isom",
+		"frame": {
+			"width": 1280,
+			"height": 720
+		},
+		"duration": 3.042,
+		"tracks": [
+			{
+				"type": "video",
+				"samples": 73
+			}
+		]
+	},
+	"outcome": "mp4"
+}

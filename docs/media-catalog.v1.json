@@ -51,6 +51,12 @@
 			"queue": "one signed text-to-video generation without a business ID, read only by its acknowledged task ID under the submitting key, with disable_nsfw false, unknown-total consent and zero retries",
 			"optionCoverage": "partial"
 		},
+		"toapis-kling-text": {
+			"addedSinceBaseline": true,
+			"review": "duration, Kling mode, ratio, audio and watermark, what each mode makes, ToAPIs' open-absent disable_nsfw disclosure, the unstated-count and container disclosures, unknown total and Gallery limits",
+			"queue": "one signed text-to-video generation under Siluet's business ID, accepting the legacy Kling reply its paid check recorded and recovering by that ID, with disable_nsfw false, unknown-total consent and zero retries",
+			"optionCoverage": "partial"
+		},
 		"toapis-wan-text": {
 			"addedSinceBaseline": true,
 			"review": "the ratio wire's duration, tier and ratio with audio, watermark, prompt rewriting and optional seed, the no-lookup warning, the unstated-count and container disclosures, ToAPIs' eligibility note, unknown total and Gallery limits",
@@ -3647,6 +3653,7 @@
 					"operations": ["text-to-video", "first-frame-to-video"],
 					"contract": "documented",
 					"sources": ["kling-3.0-turbo"],
+					"d4": "open-absent",
 					"variant": "Turbo only uses the first reference_images entry as first frame."
 				},
 				{
@@ -3691,6 +3698,7 @@
 					],
 					"contract": "documented",
 					"sources": ["kling-2-6"],
+					"d4": "open-absent",
 					"variant": "mode=std 720P silent / pro 1080P with optional audio. Explicit frame roles; reference_images positions do not infer last frame."
 				},
 				{
@@ -3705,8 +3713,10 @@
 						"image-and-motion-video-to-video",
 						"multi-shot-video-generation"
 					],
+					"support": { "text-to-video": "toapis-kling-text" },
 					"contract": "documented",
 					"sources": ["kling-v3"],
+					"d4": "open-absent",
 					"variant": "mode=std 720P / pro 1080P, audio supported. Explicit last-frame role. Motion control uses one appearance image and video_list, excludes last_frame and follows the motion clip duration. For multi-shot, multi_shot=true enables automatic shots by default. With multi_shot=true, shot_type=customize selects custom shots."
 				},
 				{
@@ -3724,6 +3734,7 @@
 					],
 					"contract": "documented",
 					"sources": ["kling-v3-omni"],
+					"d4": "open-absent",
 					"variant": "Omni placeholder syntax for asset references. video_list refer_type=base is source edit, feature is motion/feature guide. Second frame role is end_frame and requires first_frame. mode std/pro."
 				},
 				{
@@ -4119,6 +4130,7 @@
 					"operations": ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"],
 					"contract": "documented",
 					"sources": ["viduq3"],
+					"d4": "open-absent",
 					"variant": "Pro quality/audio/storyboard vs Turbo speed/scene switching; zero, one or two images, 540p/720p/1080p, 1–16s."
 				},
 				{

@@ -1,0 +1,297 @@
+{
+	"model": "kling-v2-6",
+	"date": "2026-12-09",
+	"estimate": {
+		"credits": "32.20",
+		"basis": "6.44 credits / s, Without audio · Standard × 5 s, model guide re-read 2026-12-09T23:33Z (unchanged from the plan; guide minimum cost 32.2)"
+	},
+	"page": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/videos/kling-2-6/generation.md",
+		"sha256": "891de742631e9a53fe5945baa08685d60e614da1da486e3e3268fedcd62ee6d5"
+	},
+	"statusGuide": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
+		"sha256": "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63"
+	},
+	"redaction": "The one acknowledged task ID reads tsk_vid_REDACTED and the result URL https://REDACTED.",
+	"redactedFrom": {
+		"sha256": "b4924e523e395587e68d7a00d0d5b0c06087a897b482a6c2c2d933998c904363",
+		"note": "the private redacted record, kept outside Git with the raw record and the clip"
+	},
+	"request": {
+		"at": "2026-12-09T23:33:37.895Z",
+		"url": "https://toapis.com/v1/videos/generations",
+		"body": {
+			"model": "kling-v2-6",
+			"prompt": "A paper boat drifts across a still pond at dawn.",
+			"mode": "std",
+			"duration": 5,
+			"aspect_ratio": "16:9",
+			"audio": false,
+			"client_business_id": "siluet-check-96984df9-df88-4fed-a4ff-072e9315a854"
+		}
+	},
+	"acknowledgement": {
+		"at": "2026-12-09T23:33:39.219Z",
+		"status": 200,
+		"body": {
+			"id": "tsk_vid_REDACTED",
+			"task_id": "tsk_vid_REDACTED",
+			"object": "video",
+			"model": "kling-v2-6",
+			"status": "",
+			"progress": 0,
+			"created_at": 1796859219
+		}
+	},
+	"notes": [
+		{
+			"at": "2026-12-09",
+			"note": "Rule 6 acceptance criteria, written to the private record at 2026-12-09T23:33:37Z (sha256 f505a5b27e0aef538b06aebace033a065a89c604ea096f0d052b357c5270dbf0), before the POST at 2026-12-09T23:33:37.895Z. Full text follows.\nAcceptance criteria for `kling-v2-6`'s rule 6 check, bound to page `891de742631e9a53fe5945baa08685d60e614da1da486e3e3268fedcd62ee6d5` and status guide `36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63`.\nA1. Exactly one `POST https://toapis.com/v1/videos/generations` is sent, with the body recorded above. The response has an HTTP status from 200 to 299 and a JSON object body.\nA2. `id` is a non-empty string.\nA3. `model` equals `kling-v2-6` exactly (case-sensitive, not trimmed).\nA4. `object` is `\"generation.task\"` or `\"video\"`, and the record keeps which. Reason: the page documents neither, and Kling 4.0 and 4.0 Flash answered `video` on the same route (batch 1).\nA5. If `task_id` is present, it is a string equal to `id`.\nA6. If `client_business_id` is present, it equals `siluet-check-96984df9-df88-4fed-a4ff-072e9315a854`.\nA7. If `status` is present, it is `queued`, `in_progress`, `completed`, `failed` or the empty string `\"\"`.\nA8. The body has no `error` member.\nR1. Every status read is `GET https://toapis.com/v1/videos/generations/{id}` with the acknowledged `id` only. The first read comes after 10 s, then one every 10 s for at most 900 s. On a 429, honour `Retry-After` and double the interval up to 120 s. No POST is ever repeated.\nR2. Every HTTP 200 read carries the same `id`, `object: \"generation.task\"` and `model` equal to `kling-v2-6`.\nR3. The completed read has `status: \"completed\"`, `result.type: \"video\"`, and `result.data` as an array of exactly one item with a non-empty string `url`.\nR4. That item's `format` is a string equal to `mp4`, compared case-insensitively and not trimmed. The file downloaded once from `url` passes D6 (`verifyVideoFile`, Save bound 10 s).\nA7 amendment (heads-up re-sent to the owner by the orchestrator, 2026-12-09, before this POST): A7 now also allows the empty string, because Kling returned `status: \"\"` in 3 of 3 acknowledgements (kling-4.0, kling-4.0-flash, kling-v3-omni). A1–A6, A8 and R1–R4 are unchanged.\nSettles: A1–A8, R1–R3 → fact 3, the acknowledgement shape with the recorded label, for this ID's keys on this route, page and status guide. Then R4 → fact 7, MP4. If R4 alone fails, rule 3's outcomes apply: MOV goes to the owner, a missing `format` is a listed gap, anything else holds. Any other miss settles nothing. If a task `id` exists, read-only recovery by that `id` continues, for the charge only. Spend: the estimate stays provisional until a read with the same `id`, object and model shows `billing.status: \"settled\"` with decimal-string `credits` and `cost_usd`, or `refunded` with both `\"0\"` (guide 461–471)."
+		},
+		{
+			"at": "2026-12-09",
+			"note": "Judgement against those criteria: {\"A1\":true,\"A2\":true,\"A3\":true,\"A4\":true,\"A4label\":\"video\",\"A5\":true,\"A6\":true,\"A7\":true,\"A7value\":\"\\\"\\\"\",\"A8\":true,\"R2\":true,\"R3\":true,\"R4format\":true}. All of A1–A8 and R1–R4 passed. Fact 3 (acknowledgement shape, label video, status empty string) and fact 7 (MP4) are settled for kling-v2-6 on this route, page and status guide; rule 4 carries the container to first-frame and first-and-last-frame keys, and rule 6 carries the acknowledgement to the same ID's other operations at these digests. R1: reads only by the acknowledged id, each sent 10 s after the previous response, no 429, no second POST; the last response took about 23 s to arrive, so the final gap between logged reads is 33 s."
+		},
+		{
+			"at": "2026-12-09",
+			"note": "Requested std (720P) 16:9 5 s with audio false; D6 measured 1280 × 720, 5.042 s, H.264 Main 24 fps, no audio track. Count note and D4 state still have to be recorded."
+		}
+	],
+	"reads": [
+		{
+			"at": "2026-12-09T23:33:49.519Z",
+			"status": 200,
+			"body": {
+				"client_business_id": "siluet-check-96984df9-df88-4fed-a4ff-072e9315a854",
+				"created_at": 1796859219,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-v2-6",
+				"object": "generation.task",
+				"progress": 0,
+				"status": "in_progress"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:33:59.826Z",
+			"status": 200,
+			"body": {
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-v2-6",
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-96984df9-df88-4fed-a4ff-072e9315a854",
+				"created_at": 1796859219
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:34:10.130Z",
+			"status": 200,
+			"body": {
+				"progress": 30,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-96984df9-df88-4fed-a4ff-072e9315a854",
+				"created_at": 1796859219,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-v2-6",
+				"object": "generation.task"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:34:20.429Z",
+			"status": 200,
+			"body": {
+				"client_business_id": "siluet-check-96984df9-df88-4fed-a4ff-072e9315a854",
+				"created_at": 1796859219,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-v2-6",
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:34:30.728Z",
+			"status": 200,
+			"body": {
+				"client_business_id": "siluet-check-96984df9-df88-4fed-a4ff-072e9315a854",
+				"created_at": 1796859219,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-v2-6",
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:34:41.042Z",
+			"status": 200,
+			"body": {
+				"progress": 30,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-96984df9-df88-4fed-a4ff-072e9315a854",
+				"created_at": 1796859219,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-v2-6",
+				"object": "generation.task"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:34:51.827Z",
+			"status": 200,
+			"body": {
+				"model": "kling-v2-6",
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-96984df9-df88-4fed-a4ff-072e9315a854",
+				"created_at": 1796859219,
+				"id": "tsk_vid_REDACTED"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:35:02.134Z",
+			"status": 200,
+			"body": {
+				"client_business_id": "siluet-check-96984df9-df88-4fed-a4ff-072e9315a854",
+				"created_at": 1796859219,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-v2-6",
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:35:12.432Z",
+			"status": 200,
+			"body": {
+				"client_business_id": "siluet-check-96984df9-df88-4fed-a4ff-072e9315a854",
+				"created_at": 1796859219,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-v2-6",
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:35:22.740Z",
+			"status": 200,
+			"body": {
+				"status": "in_progress",
+				"client_business_id": "siluet-check-96984df9-df88-4fed-a4ff-072e9315a854",
+				"created_at": 1796859219,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-v2-6",
+				"object": "generation.task",
+				"progress": 30
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:35:33.035Z",
+			"status": 200,
+			"body": {
+				"status": "in_progress",
+				"client_business_id": "siluet-check-96984df9-df88-4fed-a4ff-072e9315a854",
+				"created_at": 1796859219,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-v2-6",
+				"object": "generation.task",
+				"progress": 30
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:36:06.307Z",
+			"status": 200,
+			"body": {
+				"completed_at": 1796859342,
+				"created_at": 1796859219,
+				"finished_at": 1796859342,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-v2-6",
+				"object": "generation.task",
+				"progress": 100,
+				"status": "completed",
+				"client_business_id": "siluet-check-96984df9-df88-4fed-a4ff-072e9315a854",
+				"expires_at": 1799451342,
+				"result": {
+					"type": "video",
+					"data": [
+						{
+							"url": "https://REDACTED",
+							"format": "mp4"
+						}
+					]
+				}
+			},
+			"usage": {
+				"charge_type": "per_second",
+				"output_seconds": 5
+			},
+			"billing": {
+				"status": "settled",
+				"credits": "32.2",
+				"cost_usd": "0.161"
+			}
+		}
+	],
+	"download": {
+		"at": "2026-12-09T23:36:06.875Z",
+		"status": 200,
+		"bytes": 6740842,
+		"sha256": "7eab3ae30a29cfdd30d5c157ef1a5e0ac21be3196729f4db44ee05d617e3b7f6",
+		"contentType": "video/mp4"
+	},
+	"file": {
+		"sha256": "7eab3ae30a29cfdd30d5c157ef1a5e0ac21be3196729f4db44ee05d617e3b7f6",
+		"bytes": 6740842,
+		"brand": "isom",
+		"frame": {
+			"width": 1280,
+			"height": 720
+		},
+		"duration": 5.042,
+		"tracks": [
+			{
+				"type": "video",
+				"samples": 121
+			}
+		]
+	},
+	"outcome": "mp4"
+}

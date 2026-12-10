@@ -1308,8 +1308,21 @@ export function coverage({
 				};
 				for (const held of celled.held) cellItem(held);
 				const named = [...celled.offered, ...celled.held.map((held) => held.cell)];
-				for (const { cell } of frameCells(row, key.operation).cells)
-					if (!named.some((other) => sameCell(celled.fields, other, cell)))
+				// A tier sent on another wire, such as Kling's `mode`, is no frame-bearing field: it joins
+				// the documented grid with its own documented values, so each of its cells is named too.
+				const documented = frameCells(row, key.operation);
+				let grid = documented.cells.map(({ cell }) => cell);
+				const fields = [...documented.fields];
+				for (const field of celled.fields.filter((name) => !fields.includes(name))) {
+					const values = row.options.find((option) => option.field === field)?.domain.values;
+					if (!values?.length) continue;
+					fields.push(field);
+					grid = grid.flatMap((cell) =>
+						values.map((value) => ({ ...cell, [field]: value as string | number | boolean })),
+					);
+				}
+				for (const cell of grid)
+					if (!named.some((other) => sameCell(fields, other, cell)))
 						cellItem({ cell, state: "pending", reason: "not offered by the composer" });
 			}
 		} else if (key.verified)

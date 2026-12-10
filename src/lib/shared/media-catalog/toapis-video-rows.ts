@@ -1,4 +1,4 @@
-import type { OfferedCells } from "../video-studio/cells";
+import type { HeldCell, OfferedCells } from "../video-studio/cells";
 import { frameOperations, operationRoles } from "./frame-roles";
 import type { VideoComposerRow } from "./queue-row";
 
@@ -181,15 +181,16 @@ const aspectCells = (
 	tiers: readonly string[],
 	ratios: readonly string[],
 	held: readonly { tier: string; ratio: string; reason: string }[],
+	tierWire = "resolution",
 ) => ({
-	fields: ["resolution", "aspect_ratio"],
-	offered: tiers.flatMap((resolution) =>
+	fields: [tierWire, "aspect_ratio"],
+	offered: tiers.flatMap((tier) =>
 		ratios
-			.filter((ratio) => !held.some((cell) => cell.tier === resolution && cell.ratio === ratio))
-			.map((aspect_ratio) => ({ resolution, aspect_ratio })),
+			.filter((ratio) => !held.some((cell) => cell.tier === tier && cell.ratio === ratio))
+			.map((aspect_ratio) => ({ [tierWire]: tier, aspect_ratio })),
 	),
 	held: held.map(({ tier, ratio, reason }) => ({
-		cell: { resolution: tier, aspect_ratio: ratio },
+		cell: { [tierWire]: tier, aspect_ratio: ratio },
 		state: "pending" as const,
 		reason: `${tier} × ${ratio}: ${reason}`,
 		envelope: true as const,
@@ -356,6 +357,160 @@ const geminiOmni11 = {
 	]),
 } as const satisfies VideoComposerRow;
 
+/**
+ * Cells on a page that lists its ratios as "common values" (batch 2): only 16:9, the page's stated
+ * default and the ratio its paid check measured, is offered. The others need a reviewed rule on
+ * which ratios the model takes, so each is unknown (question 11) at every tier.
+ */
+const commonRatioCells = (
+	tierWire: string,
+	tiers: readonly string[],
+	ratios: readonly string[],
+	over: readonly { tier: string; frame: (ratio: string) => string }[] = [],
+): OfferedCells => {
+	const overTier = (tier: string) => over.find((entry) => entry.tier === tier);
+	return {
+		fields: [tierWire, "aspect_ratio"],
+		offered: tiers
+			.filter((tier) => !overTier(tier))
+			.map((tier) => ({ [tierWire]: tier, aspect_ratio: "16:9" })),
+		held: tiers.flatMap((tier) =>
+			ratios.flatMap((ratio): HeldCell[] => {
+				const cell = { [tierWire]: tier, aspect_ratio: ratio };
+				const above = overTier(tier);
+				if (above)
+					return [
+						{
+							cell,
+							state: "pending" as const,
+							reason: `${tier} × ${ratio}: ${above.frame(ratio)} by label, over Gallery's video frame limits`,
+							envelope: true as const,
+						},
+					];
+				return ratio === "16:9"
+					? []
+					: [
+							{
+								cell,
+								state: "unknown" as const,
+								reason: `${tier} × ${ratio}: the page lists ${ratio} among common values, and which ratios this model takes needs a reviewed rule`,
+								question: 11,
+							},
+						];
+			}),
+		),
+	};
+};
+/**
+ * Vidu Q3 Pro and Turbo text-to-video (rule 5, batch 2): one page for both IDs, 1–16 s from 5 s
+ * (51–58), 540p to 1080p (60–68) and the audio switch, on by default (93–97). The prompt is up to
+ * 5,000 characters (45); the seed has no stated bounds (101–103). Its ratios are "common values"
+ * among flexible ones (70–78), so only the default 16:9 is offered. Each check measured 960 × 528
+ * at 540p 16:9, below its 960 × 540 label reading, so the composer starts at 1080p 16:9 (G16).
+ */
+const viduTiers = ["540p", "720p", "1080p"] as const;
+const viduRatios = ["16:9", "9:16", "4:3", "3:4", "1:1"] as const;
+const vidu = (model: string) =>
+	({
+		key: textKey(model),
+		prompt: { min: 1, max: 5000, maxBytes: 20_000, documented: true },
+		fields: [
+			{ wire: "duration", kind: "integer", min: 1, max: 16, preselect: 5 },
+			{ wire: "resolution", kind: "enum", values: viduTiers, preselect: "1080p" },
+			{ wire: "aspect_ratio", kind: "enum", values: viduRatios, preselect: "16:9" },
+			{ wire: "audio", kind: "boolean", preselect: true },
+			{ wire: "seed", kind: "integer", optional: true },
+		],
+		combinations: [],
+		cells: commonRatioCells("resolution", viduTiers, viduRatios),
+	}) as const satisfies VideoComposerRow;
+
+// Kling's `4k` mode is a 4K tier (`mode=4k` maps to 4K), over Gallery's limits at every ratio.
+const kling4k = {
+	tier: "4k",
+	frame: (ratio: string) =>
+		({ "16:9": "3,840 × 2,160", "9:16": "2,160 × 3,840" })[ratio] ?? "2,160 × 2,160",
+};
+const klingRatios = ["16:9", "9:16", "1:1"] as const;
+const klingModes = ["std", "pro", "4k"] as const;
+
+/**
+ * Legacy Kling's `mode` wire (rule 6, batch 2): `std` makes 720P and `pro` 1080P. The prompt is up
+ * to 2,500 characters; the page states no watermark default, so the composer sends it from off.
+ */
+const klingPrompt = { min: 1, max: 2500, maxBytes: 10_000, documented: true } as const;
+const klingWatermark = { wire: "watermark", kind: "boolean", preselect: false } as const;
+/**
+ * Kling v3 text-to-video: 3–15 s from 5 s (60–66), `std`, `pro` and `4k` modes (50–58) and the
+ * three text ratios (68–72), with the audio switch off by default (119–123). 4k is held over the
+ * caps; its check measured 1280 × 720 at std 16:9, the label reading, so it starts at pro 16:9.
+ */
+const klingV3 = {
+	key: textKey("kling-v3"),
+	prompt: klingPrompt,
+	fields: [
+		{ wire: "duration", kind: "integer", min: 3, max: 15, preselect: 5 },
+		{ wire: "mode", kind: "enum", values: klingModes, preselect: "pro" },
+		{ wire: "aspect_ratio", kind: "enum", values: klingRatios, preselect: "16:9" },
+		{ wire: "audio", kind: "boolean", preselect: false },
+		klingWatermark,
+	],
+	combinations: [],
+	cells: aspectCells(
+		klingModes,
+		klingRatios,
+		klingRatios.map((ratio) => ({
+			tier: "4k",
+			ratio,
+			reason: `${kling4k.frame(ratio)} by label, over Gallery's video frame limits`,
+		})),
+		"mode",
+	),
+} as const satisfies VideoComposerRow;
+/**
+ * Kling v2.6 text-to-video: 5 or 10 s (59–65), `std` and `pro` (46–53) and the three text ratios
+ * (67–71). Audio needs `pro`: on `std` ToAPIs upgrades the clip to 1080P (14, 57, 116), so the
+ * composer refuses it there.
+ */
+const klingV26 = {
+	key: textKey("kling-v2-6"),
+	prompt: klingPrompt,
+	fields: [
+		{ wire: "duration", kind: "enum", values: [5, 10], preselect: 5 },
+		{ wire: "mode", kind: "enum", values: ["std", "pro"], preselect: "pro" },
+		{ wire: "aspect_ratio", kind: "enum", values: klingRatios, preselect: "16:9" },
+		{ wire: "audio", kind: "boolean", preselect: false },
+		klingWatermark,
+	],
+	combinations: [{ when: { mode: "std" }, refuses: { audio: [true] } }],
+} as const satisfies VideoComposerRow;
+/**
+ * Kling 3.0 Turbo text-to-video: 3–15 s from 5 s (66–72), 720p or 1080p (56–64), the three text
+ * ratios (74–83) and the watermark, off by default (85–89). The prompt's model limit is 3,072
+ * characters (42). The page rejects `audio` (17), so the composer has no audio switch.
+ */
+const kling30Turbo = {
+	key: textKey("kling-3.0-turbo"),
+	prompt: { min: 1, max: 3072, maxBytes: 12_288, documented: true },
+	fields: [
+		{ wire: "duration", kind: "integer", min: 3, max: 15, preselect: 5 },
+		{ wire: "resolution", kind: "enum", values: ["720p", "1080p"], preselect: "1080p" },
+		{ wire: "aspect_ratio", kind: "enum", values: klingRatios, preselect: "16:9" },
+		klingWatermark,
+	],
+	combinations: [],
+} as const satisfies VideoComposerRow;
+/**
+ * Kling v3 Omni text-to-video (rule 5): Kling v3's modes and durations (56–70) and audio switch
+ * (82–86), but its ratios are "common values" and the default "may vary" (72–80), so only 16:9 is
+ * offered, as on Vidu Q3. 4k is held over the caps.
+ */
+const klingV3Omni = {
+	...klingV3,
+	key: textKey("kling-v3-omni"),
+	cells: commonRatioCells("mode", klingModes, klingRatios, [kling4k]),
+} as const satisfies VideoComposerRow;
+
 export const flashTextKey = flash.key;
 export const extTextKey = textKey("seedance-2-ext");
 export const ext25TextKey = textKey("seedance-2.5-ext");
@@ -367,6 +522,7 @@ export const h3MaxTextKey = h3Max.key;
 export const happyhorseTextKey = happyhorse.key;
 export const geminiOmniTextKey = geminiOmni.key;
 export const geminiOmni11TextKey = geminiOmni11.key;
+export const klingV3TextKey = klingV3.key;
 
 export const toapisVideoRows = [
 	{
@@ -394,4 +550,10 @@ export const toapisVideoRows = [
 	happyhorse,
 	geminiOmni,
 	geminiOmni11,
+	vidu("viduq3-pro"),
+	vidu("viduq3-turbo"),
+	klingV3,
+	klingV26,
+	kling30Turbo,
+	klingV3Omni,
 ] as const satisfies readonly VideoComposerRow[];

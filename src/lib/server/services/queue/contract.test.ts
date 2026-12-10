@@ -411,6 +411,7 @@ test("an uncorrelated ToAPIs video contract stores its submit objects and checke
 		operation: "text-to-video",
 	} as const;
 	const contract = toapisVideoJobContract(operationKey, "f".repeat(64), "revision", undefined, {
+		uncorrelated: true,
 		submitObjects: ["video", "generation.task"],
 		containerChecked: true,
 	});
@@ -433,7 +434,7 @@ test("an uncorrelated ToAPIs video contract stores its submit objects and checke
 		{ submitObjects: [] },
 		{ submitObjects: ["video", "video"] },
 		{ submitObjects: ["task"] },
-		{ recovery: undefined },
+		{ submitObjects: undefined },
 		{ container: "assumed" },
 	]) {
 		const edited = JSON.stringify({ ...stored, ...change });
@@ -483,6 +484,7 @@ test("a business-ID ToAPIs video contract may rest its container on a paid check
 	// It keeps business-ID recovery, and its reads still hold a non-MP4 format.
 	expect(contractRecovery(contract)).toEqual({ mode: "business-id", containerChecked: true });
 	const uncorrelated = toapisVideoJobContract(operationKey, "f".repeat(64), "revision", undefined, {
+		uncorrelated: true,
 		submitObjects: ["generation.task"],
 		containerChecked: true,
 	});
@@ -490,4 +492,32 @@ test("a business-ID ToAPIs video contract may rest its container on a paid check
 	expect(
 		contractRecovery(JSON.stringify({ ...JSON.parse(contract), container: "assumed" })),
 	).toBeNull();
+});
+
+test("a business-ID ToAPIs video contract stores its accepted submit objects apart from its recovery", () => {
+	const operationKey = {
+		provider: "toapis",
+		model: "kling-v3",
+		route: "POST /v1/videos/generations",
+		operation: "text-to-video",
+	} as const;
+	const contract = toapisVideoJobContract(operationKey, "f".repeat(64), "revision", undefined, {
+		submitObjects: ["video"],
+		containerChecked: true,
+	});
+	expect(JSON.parse(contract)).toMatchObject({ submitObjects: ["video"], container: "checked" });
+	expect(JSON.parse(contract)).not.toHaveProperty("recovery");
+	expect(contractReader(contract, "video", "toapis", operationKey)).toBe("current");
+	expect(contractRecovery(contract)).toEqual({ mode: "business-id", containerChecked: true });
+	// A business-ID contract without submit objects stays valid, as every earlier one is.
+	const bare = toapisVideoJobContract(operationKey, "f".repeat(64), "revision");
+	expect(JSON.parse(bare)).not.toHaveProperty("submitObjects");
+	expect(contractRecovery(bare)).toEqual({ mode: "business-id", containerChecked: false });
+	// Unknown submit objects hold the job whatever its recovery.
+	const stored = JSON.parse(contract);
+	for (const submitObjects of [[], ["video", "video"], ["task"], "video"]) {
+		const edited = JSON.stringify({ ...stored, submitObjects });
+		expect(contractReader(edited, "video", "toapis", operationKey)).toBe("held");
+		expect(contractRecovery(edited)).toBeNull();
+	}
 });

@@ -140,6 +140,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			body: ToapisVideoBody,
 			business: string | null,
 			objects: readonly SubmitObject[] = taskObject,
+			statuses?: readonly string[],
 		): Promise<Submission> {
 			const payload = business === null ? body : { ...body, client_business_id: business };
 			const response = await requestImageJson(read, endpoint, key, {
@@ -148,10 +149,14 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			});
 			const result = task(response.body, business, payload.model, objects);
 			// The submit rule: a `task_id` beside `id` names the same task. Reads document `id` alone.
+			// A rule 6 row also holds its recorded criteria: a listed status and no `error` member.
 			if (response.ok)
 				return result &&
 					result.error == null &&
-					(!("task_id" in result) || result.task_id === result.id)
+					(!("task_id" in result) || result.task_id === result.id) &&
+					(!statuses ||
+						(!("error" in result) &&
+							(!("status" in result) || statuses.includes(result.status as string))))
 					? { kind: "accepted", taskId: result.id }
 					: { kind: "unknown" };
 			if (submitThrottled(response.status, response.category, response.body))

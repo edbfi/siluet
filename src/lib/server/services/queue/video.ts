@@ -39,6 +39,8 @@ export type VideoTarget =
 			body: ToapisVideoBody;
 			business: string | null;
 			objects?: readonly SubmitObject[];
+			/** A rule 6 row's acknowledgement statuses; with them, no `error` member is allowed. */
+			statuses?: readonly string[];
 	  }
 	| { provider: "poyo"; body: PoyoVideoBody };
 

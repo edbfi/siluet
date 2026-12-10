@@ -1,0 +1,189 @@
+{
+	"model": "kling-3.0-turbo",
+	"date": "2026-12-09",
+	"estimate": {
+		"credits": "48.00",
+		"basis": "16 credits / s at 720p × 3 s, model guide re-read 2026-12-09T23:36Z (unchanged from the plan; guide minimum cost 48)"
+	},
+	"page": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/videos/kling-3.0-turbo/generation.md",
+		"sha256": "7087860c5459df4e82605d1fa696faefce8ca04eadfbe34354b5778112599b4b"
+	},
+	"statusGuide": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
+		"sha256": "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63"
+	},
+	"redaction": "The one acknowledged task ID reads tsk_vid_REDACTED and the result URL https://REDACTED.",
+	"redactedFrom": {
+		"sha256": "cca756c7b048b660eebd4483d8ae822dd2cba8bc3743328b1681a5bceeb42ab5",
+		"note": "the private redacted record, kept outside Git with the raw record and the clip"
+	},
+	"request": {
+		"at": "2026-12-09T23:36:54.490Z",
+		"url": "https://toapis.com/v1/videos/generations",
+		"body": {
+			"model": "kling-3.0-turbo",
+			"prompt": "A paper boat drifts across a still pond at dawn.",
+			"resolution": "720p",
+			"duration": 3,
+			"aspect_ratio": "16:9",
+			"watermark": false,
+			"client_business_id": "siluet-check-c155e999-a23b-4373-a641-7cdb4007ded3"
+		}
+	},
+	"acknowledgement": {
+		"at": "2026-12-09T23:36:55.784Z",
+		"status": 200,
+		"body": {
+			"id": "tsk_vid_REDACTED",
+			"task_id": "tsk_vid_REDACTED",
+			"object": "video",
+			"model": "kling-3.0-turbo",
+			"status": "",
+			"progress": 0,
+			"created_at": 1796859415
+		}
+	},
+	"notes": [
+		{
+			"at": "2026-12-09",
+			"note": "Rule 6 acceptance criteria, written to the private record at 2026-12-09T23:36:54Z (sha256 eba00541c9ee8632dca27da1c0c72d9a240cf87a400260671329b71fd16630e5), before the POST at 2026-12-09T23:36:54.490Z. Full text follows.\nAcceptance criteria for `kling-3.0-turbo`'s rule 6 check, bound to page `7087860c5459df4e82605d1fa696faefce8ca04eadfbe34354b5778112599b4b` and status guide `36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63`.\nA1. Exactly one `POST https://toapis.com/v1/videos/generations` is sent, with the body recorded above. The response has an HTTP status from 200 to 299 and a JSON object body.\nA2. `id` is a non-empty string.\nA3. `model` equals `kling-3.0-turbo` exactly (case-sensitive, not trimmed).\nA4. `object` is `\"generation.task\"` or `\"video\"`, and the record keeps which. Reason: the page documents neither, and Kling 4.0 and 4.0 Flash answered `video` on the same route (batch 1).\nA5. If `task_id` is present, it is a string equal to `id`.\nA6. If `client_business_id` is present, it equals `siluet-check-c155e999-a23b-4373-a641-7cdb4007ded3`.\nA7. If `status` is present, it is `queued`, `in_progress`, `completed`, `failed` or the empty string `\"\"`.\nA8. The body has no `error` member.\nR1. Every status read is `GET https://toapis.com/v1/videos/generations/{id}` with the acknowledged `id` only. The first read comes after 10 s, then one every 10 s for at most 900 s. On a 429, honour `Retry-After` and double the interval up to 120 s. No POST is ever repeated.\nR2. Every HTTP 200 read carries the same `id`, `object: \"generation.task\"` and `model` equal to `kling-3.0-turbo`.\nR3. The completed read has `status: \"completed\"`, `result.type: \"video\"`, and `result.data` as an array of exactly one item with a non-empty string `url`.\nR4. That item's `format` is a string equal to `mp4`, compared case-insensitively and not trimmed. The file downloaded once from `url` passes D6 (`verifyVideoFile`, Save bound 15 s).\nA7 amendment (heads-up re-sent to the owner by the orchestrator, 2026-12-09, before this POST): A7 now also allows the empty string, because Kling returned `status: \"\"` in 3 of 3 acknowledgements (kling-4.0, kling-4.0-flash, kling-v3-omni). A1–A6, A8 and R1–R4 are unchanged.\nSettles: A1–A8, R1–R3 → fact 3, the acknowledgement shape with the recorded label, for this ID's keys on this route, page and status guide. Then R4 → fact 7, MP4. If R4 alone fails, rule 3's outcomes apply: MOV goes to the owner, a missing `format` is a listed gap, anything else holds. Any other miss settles nothing. If a task `id` exists, read-only recovery by that `id` continues, for the charge only. Spend: the estimate stays provisional until a read with the same `id`, object and model shows `billing.status: \"settled\"` with decimal-string `credits` and `cost_usd`, or `refunded` with both `\"0\"` (guide 461–471)."
+		},
+		{
+			"at": "2026-12-09",
+			"note": "Judgement against those criteria: {\"A1\":true,\"A2\":true,\"A3\":true,\"A4\":true,\"A4label\":\"video\",\"A5\":true,\"A6\":true,\"A7\":true,\"A7value\":\"\\\"\\\"\",\"A8\":true,\"R2\":true,\"R3\":true,\"R4format\":true}. All of A1–A8 and R1–R4 passed. Fact 3 (acknowledgement shape, label video, status empty string) and fact 7 (MP4) are settled for kling-3.0-turbo on this route, page and status guide; rule 4 carries the container to first-frame and first-and-last-frame keys, and rule 6 carries the acknowledgement to the same ID's other operations at these digests. R1: 5 reads only by the acknowledged id, each sent 10 s after the previous response (logged gaps 10.3–14.5 s), no 429, no second POST."
+		},
+		{
+			"at": "2026-12-09",
+			"note": "Requested 720p 16:9 3 s with watermark false; D6 measured 1280 × 720, 3.042 s, H.264 Main 24 fps with an AAC-LC 44.1 kHz stereo track, although the page rejects the audio field (17) and the body sent none. Count note and D4 state still have to be recorded."
+		}
+	],
+	"reads": [
+		{
+			"at": "2026-12-09T23:37:06.605Z",
+			"status": 200,
+			"body": {
+				"progress": 0,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-c155e999-a23b-4373-a641-7cdb4007ded3",
+				"created_at": 1796859415,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-3.0-turbo",
+				"object": "generation.task"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:37:16.905Z",
+			"status": 200,
+			"body": {
+				"object": "generation.task",
+				"progress": 0,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-c155e999-a23b-4373-a641-7cdb4007ded3",
+				"created_at": 1796859415,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-3.0-turbo"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:37:27.543Z",
+			"status": 200,
+			"body": {
+				"client_business_id": "siluet-check-c155e999-a23b-4373-a641-7cdb4007ded3",
+				"created_at": 1796859415,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-3.0-turbo",
+				"object": "generation.task",
+				"progress": 0,
+				"status": "in_progress"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:37:37.851Z",
+			"status": 200,
+			"body": {
+				"client_business_id": "siluet-check-c155e999-a23b-4373-a641-7cdb4007ded3",
+				"created_at": 1796859415,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-3.0-turbo",
+				"object": "generation.task",
+				"progress": 0,
+				"status": "in_progress"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:37:52.374Z",
+			"status": 200,
+			"body": {
+				"object": "generation.task",
+				"status": "completed",
+				"client_business_id": "siluet-check-c155e999-a23b-4373-a641-7cdb4007ded3",
+				"finished_at": 1796859467,
+				"progress": 100,
+				"result": {
+					"type": "video",
+					"data": [
+						{
+							"url": "https://REDACTED",
+							"format": "mp4"
+						}
+					]
+				},
+				"completed_at": 1796859467,
+				"created_at": 1796859415,
+				"expires_at": 1799451467,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-3.0-turbo"
+			},
+			"usage": {
+				"charge_type": "per_second",
+				"output_seconds": 3
+			},
+			"billing": {
+				"status": "settled",
+				"credits": "48",
+				"cost_usd": "0.24"
+			}
+		}
+	],
+	"download": {
+		"at": "2026-12-09T23:37:53.505Z",
+		"status": 200,
+		"bytes": 2642876,
+		"sha256": "eff6eef26354bdf981115b73fd6af9a5b43678b4b9f371a7ee3f8da9fc13c267",
+		"contentType": "video/mp4"
+	},
+	"file": {
+		"sha256": "eff6eef26354bdf981115b73fd6af9a5b43678b4b9f371a7ee3f8da9fc13c267",
+		"bytes": 2642876,
+		"brand": "isom",
+		"frame": {
+			"width": 1280,
+			"height": 720
+		},
+		"duration": 3.042,
+		"tracks": [
+			{
+				"type": "audio",
+				"samples": 133
+			},
+			{
+				"type": "video",
+				"samples": 73
+			}
+		]
+	},
+	"outcome": "mp4"
+}

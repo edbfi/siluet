@@ -1,0 +1,168 @@
+{
+	"model": "viduq3-pro",
+	"date": "2026-12-09",
+	"estimate": {
+		"credits": "6.43",
+		"basis": "6.429 credits / s at 540p × 1 s, model guide re-read 2026-12-09T23:27Z (unchanged from the plan)"
+	},
+	"page": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/videos/viduq3/generation.md",
+		"sha256": "4580b5cbd9c40eeadccda06936813a4dbc104f6cdfc552dcdce33cdd22f443cb"
+	},
+	"statusGuide": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
+		"sha256": "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63"
+	},
+	"redaction": "The one acknowledged task ID reads tsk_vid_REDACTED and the result URL https://REDACTED.",
+	"redactedFrom": {
+		"sha256": "64da94bd5feb06453e4fbdfdc15b1010694a94bf02cb7ccb4cf0748193b75945",
+		"note": "the private redacted record, kept outside Git with the raw record and the clip"
+	},
+	"request": {
+		"at": "2026-12-09T23:28:05.253Z",
+		"url": "https://toapis.com/v1/videos/generations",
+		"body": {
+			"model": "viduq3-pro",
+			"prompt": "A paper boat drifts across a still pond at dawn.",
+			"duration": 1,
+			"resolution": "540p",
+			"aspect_ratio": "16:9",
+			"audio": true
+		}
+	},
+	"acknowledgement": {
+		"at": "2026-12-09T23:28:06.350Z",
+		"status": 200,
+		"body": {
+			"id": "tsk_vid_REDACTED",
+			"task_id": "tsk_vid_REDACTED",
+			"object": "video",
+			"model": "viduq3-pro",
+			"status": "queued",
+			"progress": 0,
+			"created_at": 1796858886
+		}
+	},
+	"notes": [
+		{
+			"at": "2026-12-09",
+			"note": "Rule 5 (hedged page: object \"usually generation.task\", 199). The acknowledgement carried object video, the exact model and a task ID; task_id matched id; every status read returned generation.task with the same id and model. The completed read carried one result.data item with format mp4, and D6 passed with Save bound 16 s. Container (fact 7) settled MP4 for viduq3-pro on this page and status guide; rule 4 carries it to first-frame and first-and-last-frame on the same page. Frames rule, count note and D4 still hold."
+		},
+		{
+			"at": "2026-12-09",
+			"note": "Requested 540p 16:9; D6 measured 960 × 528 (not 960 × 540), H.264 High yuvj420p 24 fps with AAC-LC 48 kHz stereo. A label reading is not a frame guarantee."
+		},
+		{
+			"at": "2026-12-09",
+			"note": "No client_business_id is sent: the page documents no lookup (rule 2). off_peak is omitted (page default false)."
+		}
+	],
+	"reads": [
+		{
+			"at": "2026-12-09T23:28:16.612Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796858886,
+				"id": "tsk_vid_REDACTED",
+				"model": "viduq3-pro",
+				"object": "generation.task",
+				"progress": 50,
+				"status": "in_progress"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:28:27.169Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796858886,
+				"id": "tsk_vid_REDACTED",
+				"model": "viduq3-pro",
+				"object": "generation.task",
+				"progress": 50,
+				"status": "in_progress"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:28:40.064Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796858886,
+				"id": "tsk_vid_REDACTED",
+				"model": "viduq3-pro",
+				"object": "generation.task",
+				"progress": 99,
+				"status": "in_progress"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:28:50.245Z",
+			"status": 200,
+			"body": {
+				"id": "tsk_vid_REDACTED",
+				"status": "completed",
+				"completed_at": 1796858917,
+				"expires_at": 1799450917,
+				"finished_at": 1796858917,
+				"model": "viduq3-pro",
+				"object": "generation.task",
+				"progress": 100,
+				"result": {
+					"type": "video",
+					"data": [
+						{
+							"url": "https://REDACTED",
+							"format": "mp4"
+						}
+					]
+				},
+				"created_at": 1796858886
+			},
+			"usage": {
+				"charge_type": "per_second",
+				"output_seconds": 1
+			},
+			"billing": {
+				"status": "settled",
+				"credits": "6.4284",
+				"cost_usd": "0.032142"
+			}
+		}
+	],
+	"download": {
+		"at": "2026-12-09T23:28:50.794Z",
+		"status": 200,
+		"bytes": 1103326,
+		"sha256": "384b6b610e333e9c1b79f2701645735856da37cd41c4757bb49dff103cafd113",
+		"contentType": "video/mp4"
+	},
+	"file": {
+		"sha256": "384b6b610e333e9c1b79f2701645735856da37cd41c4757bb49dff103cafd113",
+		"bytes": 1103326,
+		"brand": "isom",
+		"frame": {
+			"width": 960,
+			"height": 528
+		},
+		"duration": 1.042,
+		"tracks": [
+			{
+				"type": "video",
+				"samples": 25
+			},
+			{
+				"type": "audio",
+				"samples": 48
+			}
+		]
+	},
+	"outcome": "mp4"
+}
