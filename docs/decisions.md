@@ -323,6 +323,8 @@ On 2026-12-07, Bun 1.4.5 verified each 15-second fixture in a fresh process. Bot
 | 4:3 | `9b48d5bcb8884df9e9510d75b173b94696ef26b082bff4ff8046ca391818edfb` | 69 MiB | 34 MiB |
 | 3:4 | `310ba122f8574276d51cc3093c42457a4bf585b2bc7142111b4e40277e55b207` | 67 MiB | 33 MiB |
 
+**Proposed G14c amendment.** The five [documented 1080p text cells](SPEC-catalog-engine.md#g14c--documented-1080p-sdr-text-frames) qualify exact cropped dimensions under a signed claim for each cell. The 64 MiB clip buffer in D1, private delivery limits and D6 byte, timing and structure limits still apply. Admission requires maximum-output Save and offline delivery on the built app and dedicated Linux arm64 and macOS arm64 measurements. The existing G14a and G14b measurements establish the resource ceiling for this slice. An increase to the clip buffer requires separate evidence and measurements before D1 and the browser-key limits are amended.
+
 Gallery compares an opened clip’s size, device, inode and change time with its saved record. When the size matches but the file identity has changed, opening the clip, loading its Gallery entry or starting Siluet verifies the bytes against the saved SHA-256 digest. A match refreshes the cached identity. A content mismatch makes the clip unavailable. A media HEAD request reads metadata only and returns 404 for a changed identity until one of those checks succeeds.
 
 ## D7 · Prepare local images in process
