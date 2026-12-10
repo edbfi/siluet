@@ -3,8 +3,13 @@
 // SHA-256 41b23fb871d980dd8c8b68f0b5f085dab67a1805e1301cb9deca69249f867a09
 // https://docs.poyo.ai/api-manual/file-series/upload-stream.md
 // SHA-256 a451ed0045ffc5ab3ebedb8a17bdfdab7498a9484cfc54a0bd0ca36d9da52363
-import { filePlaceholder, slotPlaceholder } from "../../../shared/image-studio/file-edit";
+import {
+	filePlaceholder,
+	retryStatement,
+	slotPlaceholder,
+} from "../../../shared/image-studio/file-edit";
 import { parseReferenceUrl } from "../../../shared/image-studio/references";
+import { modelLabel } from "../../../shared/media-catalog/model-name";
 import { reviewedRules } from "../../../shared/media-catalog/rules";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
 import { videoDispositions } from "../../../shared/media-catalog/video-rules";
@@ -167,6 +172,8 @@ export function referenceFileDisclosure(
 ) {
 	return [
 		`Queue uploads ${live.uploads.length} distinct local ${live.uploads.length === 1 ? "file" : "files"} to Poyo.ai in reference order, then sends one video request with the hosted URLs and any links you entered.`,
+		// G8d's operation is not a released one: the model's own label names it.
+		retryStatement("poyo", modelLabel({ ...live.key, operation: null }) ?? "video"),
 		"Poyo.ai allows ten uploads per account in 60 seconds. Other activity can delay a transfer after earlier files have uploaded.",
 		live.files.some(({ stage }) => stage.transform === "original")
 			? "Cleaning is off in Settings. Siluet sends original files with any location, camera, authorship and AI-source metadata. Poyo.ai does not document how it handles declared rotation."

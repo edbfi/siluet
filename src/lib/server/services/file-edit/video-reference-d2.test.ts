@@ -31,6 +31,7 @@ import { createFileQueue, type FileQueueOptions } from "./queue";
 import { parseFileRequest } from "./request";
 import { openTestStages } from "./stages.fixture";
 import { sendFileVideo } from "./transfer";
+import { referenceFileDisclosure } from "./video-references";
 
 const credential = "fixture-h3-reference-key";
 const taskId = "h3-local-reference-task";
@@ -571,6 +572,26 @@ test("7. Replay across restart: three positions share slot 2 after its row and k
 	expect((await summary(accepted.id))?.file?.slots).toEqual([
 		{ position: 2, label: "reference images 2, 5 and 9", outcome: "stored" },
 	]);
+});
+
+test("1. Acceptance: an unused Review issued before the retry statement answers stale", async () => {
+	const retry = "If an upload fails in a way that is safe to repeat, Siluet repeats the upload";
+	// The disclosure as it read before upload retries had no retry statement.
+	let disclose: typeof referenceFileDisclosure = (...args) =>
+		referenceFileDisclosure(...args).filter((line) => !line.startsWith("If an upload fails"));
+	runtime = await open("runtime", { referenceDisclosure: (...args) => disclose(...args) });
+	const refs = [file(await staged(1, "image/jpeg")), signedLink];
+	const before = await current(refs);
+	expect(JSON.stringify(before.answer)).not.toContain(retry);
+	disclose = referenceFileDisclosure;
+	expect(await (await endpoint(before.click, "submit")).json()).toMatchObject({ error: "stale" });
+	expect([uploads, posts.length]).toEqual([0, 0]);
+	const fresh = await current(refs);
+	expect(fresh.answer.uploadDisclosure).toContain(
+		"If an upload fails in a way that is safe to repeat, Siluet repeats the upload up to 5 times. A repeated upload can leave an extra copy on Poyo.ai, kept for up to 72 hours. The H3 Max request is sent once.",
+	);
+	// Only the disclosure changed: the current Review queues.
+	expect((await endpoint(fresh.click, "submit")).status).toBe(200);
 });
 
 test("1. Acceptance: stage and capacity refusal, then use a claimed original after cleaning changes", async () => {

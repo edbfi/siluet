@@ -189,6 +189,8 @@ export type FileQueueOptions = {
 	videoWording?: typeof derivedVideoWording;
 	/** What a file Review discloses about its uploads; tests stand in for an earlier wording. */
 	disclosure?: typeof fileDisclosure;
+	/** What an H3 Max local-reference Review (G8d) discloses; tests stand in for an earlier wording. */
+	referenceDisclosure?: typeof referenceFileDisclosure;
 };
 
 const inventoryOrigin = seedreamRoutes.toapis.origin;
@@ -344,6 +346,7 @@ export async function createFileQueue(
 		videoRows = derivedVideoRows,
 		videoWording = derivedVideoWording,
 		disclosure: disclose = fileDisclosure,
+		referenceDisclosure = referenceFileDisclosure,
 	}: FileQueueOptions = {},
 ) {
 	const row = await db.use((tx) =>
@@ -546,7 +549,7 @@ export async function createFileQueue(
 		const quote = estimateDerivedPrice(feeds, resolved.row, resolved.body.input, now());
 		const requiresConsent = quote.status === "unknown";
 		const disclosure = live.referenceFiles
-			? referenceFileDisclosure(live, modes)
+			? referenceDisclosure(live, modes)
 			: frameDisclosure(
 					live,
 					modes,
