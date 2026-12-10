@@ -522,3 +522,24 @@ test("a ToAPIs set with an explicit pixel size states it; without one, the size 
 		]);
 	}
 });
+
+const seedreamSet = (model: string) => {
+	const row = queueRowFor({
+		provider: "toapis",
+		model,
+		route: "POST /v1/images/generations",
+		operation: "sequential-image-set",
+	});
+	if (!row) throw new Error(model);
+	return { row, start: createDerivedDraft(row, "Orchard").options };
+};
+
+test("a Seedream sequential set is a series in delivery order, the only order Siluet can verify (T3)", () => {
+	for (const model of ["doubao-seedream-4-0", "doubao-seedream-4-5", "doubao-seedream-5-0"]) {
+		const { row, start } = seedreamSet(model);
+		expect([model, derivedWording(row, { ...start, n: 3 }).images?.[0]]).toEqual([
+			model,
+			"A series of 3 images, in delivery order. Gallery saves them as one set by position.",
+		]);
+	}
+});
