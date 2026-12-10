@@ -30,14 +30,14 @@ function streamed(onPull: () => void) {
 }
 
 /** One streamed POST straight through Bun's fetch, as the upload transport sends it. */
-async function post(port: number, ca?: string) {
+async function post(port: number, ca?: string, serverName = "localhost") {
 	let pulls = 0;
 	try {
 		await fetch(`https://127.0.0.1:${port}/upload`, {
 			method: "POST",
 			body: streamed(() => pulls++),
 			headers: { "content-length": "3000" },
-			tls: { serverName: "localhost", rejectUnauthorized: true, ...(ca ? { ca } : {}) },
+			tls: { serverName, rejectUnauthorized: true, ...(ca ? { ca } : {}) },
 			redirect: "error",
 			keepalive: false,
 		});
@@ -85,12 +85,10 @@ describe("Bun 1.4.5 connect failures on loopback", () => {
 		let received = 0;
 		const server = listen({ tls: true, data: (_socket, bytes) => (received += bytes) });
 		expect(await post(server.port)).toEqual({ code: "DEPTH_ZERO_SELF_SIGNED_CERT", pulls: 0 });
-		const wrongName = await fetch(`https://127.0.0.1:${server.port}/upload`, {
-			method: "POST",
-			body: "x",
-			tls: { serverName: "other.example", rejectUnauthorized: true, ca: cert },
-		}).catch((error: { code?: unknown }) => String(error.code));
-		expect(wrongName).toBe("ERR_TLS_CERT_ALTNAME_INVALID");
+		expect(await post(server.port, cert, "other.example")).toEqual({
+			code: "ERR_TLS_CERT_ALTNAME_INVALID",
+			pulls: 0,
+		});
 		expect(received).toBe(0);
 	});
 

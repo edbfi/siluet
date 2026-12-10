@@ -227,6 +227,11 @@ export async function pinUploadPost(
 			headers.set("accept-encoding", "identity");
 			if (pin.expired() || pin.permitted?.() === false)
 				throw new UploadTransportError("policy", true);
+			// A shutdown that came first leaves the POST unsent.
+			if (signal?.aborted) {
+				facts.unsent = true;
+				throw new UploadTransportError("shutdown", true);
+			}
 			pin.sent = true;
 			let response: Response;
 			try {

@@ -503,7 +503,6 @@ test.each([
 		const job = await api.submit(click);
 		expect(job.file_phase).toBe(expected);
 		// A throttle and a success before the whole body are retried to the sixth sent attempt.
-		// A throttle and a success before the whole body are retried to the sixth sent attempt.
 		if (kind === "premature") expect([premature, calls.uploads.length]).toEqual([6, 0]);
 		else expect(calls.uploads).toHaveLength(kind === "throttle" ? 6 : 1);
 		if (kind === "boundary") {

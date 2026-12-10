@@ -112,7 +112,9 @@ export function transportOutcome(
 				? { kind: "unknown", row: 5, retry: true, reason: "acknowledgement" }
 				: { kind: "unknown", row: 4, retry: true, reason: "reset" };
 		case "shutdown":
-			return { kind: "unknown", row: 12, retry: false, reason: "shutdown" };
+			return unsent
+				? { kind: "unknown", row: 12, retry: false, reason: "shutdown", sent: false }
+				: { kind: "unknown", row: 12, retry: false, reason: "shutdown" };
 		case "destination":
 		case "policy":
 			return { kind: "unknown", row: 1, retry: false, reason: "policy" };

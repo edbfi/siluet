@@ -124,6 +124,12 @@ describe("holds", () => {
 			retryAfterMs: 86_400_000,
 			throttled: true,
 		});
+		// A well-formed delay too large for a safe integer still holds, at the cap.
+		expect(uploadHold("toapis", response("9".repeat(64)), now)).toEqual({
+			until: now + 60 * minute,
+			retryAfterMs: 2 ** 31 - 1,
+			throttled: true,
+		});
 		expect(
 			uploadHold("toapis", { status: 500, reason: "http-5xx", headers: headers({}) }, now),
 		).toEqual({
@@ -201,4 +207,5 @@ test("transport failures route to rows 1–5 and 12", () => {
 	});
 	expect(transportOutcome("policy", false, true)).toMatchObject({ row: 1, retry: false });
 	expect(transportOutcome("shutdown", false, true)).toMatchObject({ row: 12, retry: false });
+	expect(transportOutcome("shutdown", true, false)).toMatchObject({ row: 12, sent: false });
 });

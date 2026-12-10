@@ -237,6 +237,23 @@ describe("metadata and failures", () => {
 	});
 });
 
+test("a shutdown before the handoff sends nothing and proves the attempt unsent", async () => {
+	const shutdown = new AbortController();
+	shutdown.abort();
+	let sends = 0;
+	const { error, facts } = await attempt(
+		{},
+		async () => {
+			sends++;
+			return new Response("{}");
+		},
+		shutdown.signal,
+	);
+	expect(sends).toBe(0);
+	expect(error).toMatchObject({ failure: "shutdown", unsent: true });
+	expect(facts).toMatchObject({ failure: "shutdown", unsent: true, pulled: false });
+});
+
 describe("slow-reader fixture", () => {
 	// A loopback server that reads slowly stands in for the provider. It answers once the whole
 	// body arrived. Pulls lead the wire by Bun's and the kernel's buffering, which the receipt

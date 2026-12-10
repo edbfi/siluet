@@ -1170,29 +1170,51 @@ describe("derived file edits", () => {
 		}
 	});
 
-	test("a Review issued before the retry statement and the new throttle sentence is stale", async () => {
-		const h = await harness();
-		try {
-			const slots: Slot[] = [await h.staged(1), remote];
-			// The disclosure as it read before upload retries: no retry statement.
-			const before = await h.queue({
-				disclosure: (...args) =>
-					fileDisclosure(...args).filter((line) => !line.startsWith("If an upload fails")),
-			});
-			const review = await before.review(h.scope, parse(body(wan, slots)));
-			if (!("token" in review)) throw new Error("Expected Review.");
-			expect(JSON.stringify(review)).not.toContain("repeats the upload");
-			expect(await h.api.submit(h.scope, click(wan, slots, review))).toMatchObject({
-				error: "stale",
-			});
-			const current = await h.api.review(h.scope, parse(body(wan, slots)));
-			expect(JSON.stringify(current)).toContain(
-				"If an upload fails in a way that is safe to repeat, Siluet repeats the upload up to 5 times.",
-			);
-			expect(h.uploads).toEqual([]);
-			expect(h.posts).toEqual([]);
-		} finally {
-			await h.close();
+	test("a Review issued before the retry statement, or before the new throttle sentence, is stale", async () => {
+		const throttle = "If Poyo.ai throttles an upload, Siluet waits and tries again";
+		const oldThrottle =
+			"If Poyo.ai throttles an upload, Siluet stops the remaining uploads and skips the model request.";
+		// The disclosure as it read before upload retries: no retry statement, and with more than
+		// one Poyo.ai file, the old throttle sentence.
+		const earlier: [string, (line: string) => string | null, number][] = [
+			["retry statement", (line) => (line.startsWith("If an upload fails") ? null : line), 1],
+			[
+				"throttle sentence",
+				(line) =>
+					line.includes(throttle)
+						? line.replace(/If Poyo\.ai throttles an upload.*$/, oldThrottle)
+						: line,
+				2,
+			],
+		];
+		for (const [what, rewrite, files] of earlier) {
+			const h = await harness();
+			try {
+				const slots: Slot[] = [remote];
+				// One draft holds one stage.
+				for (let n = 1; n <= files; n++) slots.unshift(await h.staged(n, crypto.randomUUID()));
+				const before = await h.queue({
+					disclosure: (...args) => fileDisclosure(...args).flatMap((line) => rewrite(line) ?? []),
+				});
+				const review = await before.review(h.scope, parse(body(wan, slots)));
+				if (!("token" in review)) throw new Error(`Expected Review: ${what}`);
+				expect(JSON.stringify(review)).not.toContain(
+					what === "retry statement" ? "repeats the upload" : throttle,
+				);
+				expect(await h.api.submit(h.scope, click(wan, slots, review))).toMatchObject({
+					error: "stale",
+				});
+				const current = await h.api.review(h.scope, parse(body(wan, slots)));
+				expect(JSON.stringify(current)).toContain(
+					what === "retry statement"
+						? "If an upload fails in a way that is safe to repeat, Siluet repeats the upload up to 5 times."
+						: throttle,
+				);
+				expect(h.uploads).toEqual([]);
+				expect(h.posts).toEqual([]);
+			} finally {
+				await h.close();
+			}
 		}
 	});
 

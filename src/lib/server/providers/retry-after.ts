@@ -32,16 +32,19 @@ function httpDate(value: string, now: number) {
 	return undefined;
 }
 
+/** A longer delay reads as this, about 24.8 days: every hold caps far below it. */
+const longestMs = 2 ** 31 - 1;
+
 /**
- * A valid `Retry-After` as milliseconds from `now`. An invalid, past or zero value counts as
- * absent and gives `null`.
+ * A valid `Retry-After` as milliseconds from `now`, at most `longestMs`. An invalid, past or
+ * zero value counts as absent and gives `null`.
  */
 export function retryAfterMs(value: string | null | undefined, now: number): number | null {
 	if (!value || value.length > 64) return null;
 	if (/^\d+$/.test(value)) {
 		const ms = Number(value) * 1000;
-		return ms > 0 && Number.isSafeInteger(ms) ? ms : null;
+		return ms > 0 ? Math.min(ms, longestMs) : null;
 	}
 	const at = httpDate(value, now);
-	return at !== undefined && at > now ? at - now : null;
+	return at !== undefined && at > now ? Math.min(at - now, longestMs) : null;
 }

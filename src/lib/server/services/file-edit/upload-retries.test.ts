@@ -831,7 +831,10 @@ describe("failure records", () => {
 	const context = { runtime: "runtime-fixture", now: start };
 	const stored = (event: RecordInput | undefined) => {
 		if (!event) throw new Error("No event");
-		return redactEvent(event, context).event;
+		const result = redactEvent(event, context);
+		// Every field is one the event type allows: nothing is dropped.
+		expect(result.rejected).toBe(0);
+		return result.event;
 	};
 
 	test("events fire as §6 lists and hold no key, hosted URL or provider-echoed secret", async () => {
