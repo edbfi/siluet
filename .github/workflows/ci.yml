@@ -402,6 +402,7 @@ jobs:
     permissions: { contents: read }
     env:
       TMPDIR: /var/tmp
+      FRAME_BROWSER: ${{ matrix.platform == 'darwin' && 'webkit' || 'chromium' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -418,9 +419,9 @@ jobs:
       - name: Install Chromium
         if: runner.os == 'Linux'
         run: bunx --bun --no-install playwright install --with-deps chromium
-      - name: Install Chromium on macOS
+      - name: Install WebKit on macOS
         if: runner.os == 'macOS'
-        run: bunx --bun --no-install playwright install chromium
+        run: bunx --bun --no-install playwright install webkit
       - name: Install the fallback browser
         if: matrix.arch == 'x64'
         run: bunx --bun --no-install playwright install --with-deps firefox
@@ -431,8 +432,8 @@ jobs:
           trap 'rm -rf "$scratch"' EXIT
           bun tests/browser/prepare-text-frame-build.ts "$scratch"
           export SILUET_G14C_BUILD="$scratch"
-          SILUET_G14C_SAVE_BUDGET=1 bun run --bun smoke tests/browser/text-frame-save.spec.ts tests/browser/text-frame-refusal.spec.ts --project=chromium --workers=1 --reporter=list --output=test-results/text-frame-save
-          SILUET_G14C_DELIVERY=1 bun run --bun smoke tests/browser/text-frame-delivery.spec.ts --project=chromium --workers=1 --reporter=list --output=test-results/text-frame-delivery
+          SILUET_G14C_SAVE_BUDGET=1 bun run --bun smoke tests/browser/text-frame-save.spec.ts tests/browser/text-frame-refusal.spec.ts --project="$FRAME_BROWSER" --workers=1 --reporter=list --output=test-results/text-frame-save
+          SILUET_G14C_DELIVERY=1 bun run --bun smoke tests/browser/text-frame-delivery.spec.ts --project="$FRAME_BROWSER" --workers=1 --reporter=list --output=test-results/text-frame-delivery
           if [ "$RUNNER_ARCH" = X64 ]; then
             SILUET_G14C_FALLBACK=1 bun run --bun smoke tests/browser/text-frame-save.spec.ts --project=firefox --workers=1 --reporter=list --output=test-results/text-frame-fallback
           fi

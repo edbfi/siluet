@@ -94,7 +94,19 @@ for (const scenario of scenarios) {
 			expect(await link.getAttribute("href")).toBe(`/gallery/${jobId}`);
 			await server.stop();
 			server = undefined;
-			expect(provider.requests.filter(({ path }) => path === "/poyo/submit")).toHaveLength(1);
+			expect(provider.submissions).toEqual([
+				{
+					model,
+					input: {
+						prompt: "A runner crosses an empty bridge at sunrise",
+						resolution: "1080p",
+						aspect_ratio: ratio,
+						duration: model === "seedance-2" ? 15 : 20,
+						...(model === "seedance-2" ? { generate_audio: false } : { sound: true }),
+						enable_safety_checker: false,
+					},
+				},
+			]);
 			expect(provider.requests.filter(({ path }) => path === "/media/video")).toHaveLength(1);
 			const db = await openInstallation(directory);
 			try {

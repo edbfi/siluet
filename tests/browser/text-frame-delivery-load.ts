@@ -7,6 +7,7 @@ type Entry = { url: string; bytes: number; sha256?: string; range?: string };
 
 function openStream(entry: Entry, bearer: string) {
 	const ready = Promise.withResolvers<IncomingMessage>();
+	const sent = Promise.withResolvers<void>();
 	let request: ClientRequest | undefined;
 	let response: IncomingMessage | undefined;
 	request = get(
@@ -21,9 +22,20 @@ function openStream(entry: Entry, bearer: string) {
 			ready.resolve(message);
 		},
 	);
+	request.on("finish", sent.resolve);
 	request.on("error", ready.reject);
 	return {
 		entry,
+		async expectQueued() {
+			await sent.promise;
+			// A paused image holds its permit until completion or cancel.
+			const gotHeaders = await Promise.race([
+				ready.promise.then(() => true),
+				Bun.sleep(1_000).then(() => false),
+			]);
+			expect(gotHeaders).toBe(false);
+		},
+		hasHeaders: () => response !== undefined,
 		async reserved() {
 			const message = await ready.promise;
 			expect(message.statusCode).toBe(entry.range ? 206 : 200);
@@ -75,14 +87,24 @@ export async function deliveryLoad(
 		const first = mixed ? 0 : 1;
 		// In the mixed case the next image also waits at the server's two-buffer boundary.
 		const waiting = mixed ? openStream(images[0], bearer) : undefined;
-		if (waiting) replacement.push(waiting);
+		const admitted: number[] = [];
+		if (waiting) {
+			replacement.push(waiting);
+			await waiting.expectQueued();
+		}
 		const completion = await streams[first].complete();
+		if (waiting) {
+			await expect.poll(waiting.hasHeaders, { timeout: 8_000 }).toBe(true);
+			admitted.push(await waiting.reserved());
+		}
 		const aborted = mixed ? 1 : 2;
-		streams[aborted].cancel();
-		const entries = streams.filter((_, index) => index !== first && index !== aborted);
 		const next = openStream(mixed ? images[1] : video, bearer);
 		replacement.push(next);
-		const admitted = await Promise.all(replacement.map((stream) => stream.reserved()));
+		if (mixed) await next.expectQueued();
+		streams[aborted].cancel();
+		await expect.poll(next.hasHeaders, { timeout: 8_000 }).toBe(true);
+		admitted.push(await next.reserved());
+		const entries = streams.filter((_, index) => index !== first && index !== aborted);
 		const completed = [
 			completion,
 			...(await Promise.all([...entries, ...replacement].map((stream) => stream.complete()))),

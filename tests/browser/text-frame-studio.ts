@@ -41,10 +41,13 @@ export function clipProvider(path: string) {
 	const task = "poyo_g14c_fixture";
 	let offline = false;
 	let delivered = path;
-	const fixture = startProviderFixtures(async (_request, route) => {
+	const submissions: unknown[] = [];
+	const fixture = startProviderFixtures(async (request, route) => {
 		if (offline) return new Response(null, { status: 503 });
-		if (route === "/poyo/submit")
+		if (route === "/poyo/submit" && request.method === "POST") {
+			submissions.push(await request.json());
 			return Response.json({ code: 200, data: { task_id: task, status: "not_started" } });
+		}
 		if (route === `/poyo/status/${task}`)
 			return Response.json({
 				code: 200,
@@ -60,6 +63,7 @@ export function clipProvider(path: string) {
 	});
 	return {
 		...fixture,
+		submissions,
 		deliver: (path: string) => {
 			delivered = path;
 		},
