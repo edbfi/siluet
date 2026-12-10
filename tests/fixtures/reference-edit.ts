@@ -53,6 +53,7 @@ export function referenceEditFixtures(
 	outcome: Outcome = "completed",
 	prompt = "",
 	models?: readonly string[],
+	options?: { retryFirstUpload?: boolean; resultPng?: Uint8Array<ArrayBuffer> },
 ) {
 	const submissions: unknown[] = [];
 	const statusPaths: string[] = [];
@@ -72,6 +73,8 @@ export function referenceEditFixtures(
 			const file = parts.get("file");
 			if (!(file instanceof File)) return new Response(null, { status: 400 });
 			uploads.push({ file, parts: [...parts.keys()] });
+			if (options?.retryFirstUpload && uploads.length === 1)
+				return Response.json({ success: false, code: 500 }, { status: 500 });
 			const url = hostedFor(uploads.length);
 			return Response.json(
 				provider === "poyo"
@@ -170,7 +173,9 @@ export function referenceEditFixtures(
 				request.headers.has("cookie")
 			)
 				return new Response(null, { status: 403 });
-			return new Response(editedPng, { headers: { "content-type": "image/png" } });
+			return new Response(options?.resultPng ?? editedPng, {
+				headers: { "content-type": "image/png" },
+			});
 		}
 		return null;
 	});

@@ -3,8 +3,10 @@ import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import bundledPrice from "../../../../../pricing/v1/poyo.json";
 import bundledBasis from "../../../../../pricing/v1/poyo-basis.json";
+import { gifForReview } from "../../../../../tests/fixtures/bria-gif";
 import { localWebp } from "../../../../../tests/fixtures/local-webp";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import { briaGifQualified } from "../../../shared/image-studio/bria-gif";
 import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
 import { briaWebpKey } from "../../../shared/image-studio/local-webp";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
@@ -47,23 +49,39 @@ const exactClick = (
 	acknowledgeD4: true,
 });
 
-// Offline Bria route evidence (2026-12-07), from the three pinned official
-// OpenAPI/upload/status sources in SPEC-catalog-engine.md. All payloads here are fixtures.
-test.each([true, false])(
-	"Bria known-price=%s binds D4 and requires unknown-price consent separately",
-	async (known) => {
+// Official Bria GIF route sources fetched 2026-12-11. The M6 input, upload and status contract still matches.
+// https://docs.poyo.ai/api-manual/image-series/bria-rmbg-3-0.md
+// a179cea61c53210d42b3f9d798c983b973b75b3cfcc7b1df04b94c7ce1625aea
+// https://docs.poyo.ai/api-manual/file-series/upload-stream.md
+// 3211049805b24832606b766a66fcc59a7feac5599106e5bcfd3116155bb20499
+// https://docs.poyo.ai/api-manual/task-management/status.md
+// 540295769ceee3d41c3b866f45086b10514ade31487a3877d4a7db11766cdcbb
+const formats = briaGifQualified ? (["webp", "gif"] as const) : (["webp"] as const);
+type Format = (typeof formats)[number];
+const input = async (format: Format, lossless: boolean) => {
+	if (format === "webp") return localWebp(lossless);
+	const { original, cleaned } = gifForReview();
+	return { buffer: original, cleaned };
+};
+test.each(formats.flatMap((format) => [true, false].map((known) => [format, known] as const)))(
+	"Bria %s known-price=%s binds D4 and requires unknown-price consent separately",
+	async (format, known) => {
 		const directory = await createOwnerDirectory();
 		const installation = await openRuntimeInstallation(directory);
 		const now = Date.parse(bundledPrice.confirmedAt);
 		try {
-			const owner = { owner: "creator", session: "bria-owner-session", draft: crypto.randomUUID() };
+			const owner = {
+				owner: "creator",
+				session: "bria-owner-session",
+				draft: crypto.randomUUID(),
+			};
 			await claimOwner(installation, owner.owner, owner.session, now);
 			const credentials = providerStore(installation);
 			await credentials.save("poyo", "fixture-bria-key", now, false, 0);
 			const stages = await openTestStages(installation);
 			const signal = new AbortController().signal;
 			const prepare = createMediaPreparation(installation);
-			const file = await localWebp(true);
+			const file = await input(format, true);
 			const stage = await prepare(file.buffer, signal, (media, stop) =>
 				stages.put(owner, media, stop),
 			);
@@ -78,7 +96,7 @@ test.each([true, false])(
 					try {
 						calls.push(
 							new Uint8Array(await held.next(0)),
-							live.build(["https://files.example.org/bria-fixture.webp"]),
+							live.build([`https://files.example.org/bria-fixture.${format}`]),
 						);
 					} finally {
 						await held.release();
@@ -88,7 +106,10 @@ test.each([true, false])(
 					now: () => now,
 					loadFeeds: async () =>
 						priceAvailable
-							? { poyo: decodePoyoPricingFeed(bundledPrice) ?? undefined, poyoBasis: bundledBasis }
+							? {
+									poyo: decodePoyoPricingFeed(bundledPrice) ?? undefined,
+									poyoBasis: bundledBasis,
+								}
 							: {},
 				},
 			);
@@ -132,7 +153,7 @@ test.each([true, false])(
 				expect(calls[1]).toMatchObject({
 					body: {
 						model: "bria-rmbg-3.0",
-						input: { image_urls: ["https://files.example.org/bria-fixture.webp"] },
+						input: { image_urls: [`https://files.example.org/bria-fixture.${format}`] },
 					},
 				});
 				expect(calls).toHaveLength(2);
@@ -146,31 +167,40 @@ test.each([true, false])(
 	},
 );
 
-test.each([
+const outcomes = [
 	["rejected upload", 400, "", null, "rejected", null, 0],
 	["throttled upload", 429, "", null, "unknown", null, 0],
 	["expired receipt", 200, "2000-01-01T04:05:06.731057", null, "rejected", "expired-link", 0],
-	["mismatched receipt", 200, "", null, "rejected", "unusable", 0],
+	["mismatched MIME", 200, "", null, "rejected", "unusable", 0],
+	["mismatched size", 200, "", null, "rejected", "unusable", 0],
 	["rejected generation", 200, "", 400, "rejected", null, 1],
 	["uncertain generation", 200, "", 502, "unknown", null, 1],
 	["accepted task", 200, "", 200, "waiting", null, 1],
-] as const)(
-	"Bria %s keeps one attempt across restart",
-	async (label, uploadStatus, expiry, submitStatus, state, stop, posts) => {
+] as const;
+
+test.each(formats.flatMap((format) => outcomes.map((row) => [format, ...row] as const)))(
+	"Bria %s %s keeps one attempt across restart",
+	async (format, label, uploadStatus, expiry, submitStatus, state, stop, posts) => {
 		const directory = await createOwnerDirectory();
 		let installation = await openRuntimeInstallation(directory);
 		const now = Date.parse(bundledPrice.confirmedAt);
 		let clock = now;
-		const owner = { owner: "creator", session: "bria-receipt-session", draft: crypto.randomUUID() };
-		const file = await localWebp(false);
-		const url = "https://files.example.org/bria-receipt.webp?sig=fixture-bria-only";
+		const owner = {
+			owner: "creator",
+			session: "bria-receipt-session",
+			draft: crypto.randomUUID(),
+		};
+		const file = await input(format, false);
+		const mime = `image/${format}`;
+		const url = `https://files.example.org/bria-receipt.${format}?sig=fixture-bria-only`;
 		const uploads: File[] = [];
 		const requests: unknown[] = [];
 		const fetch: CheckFetch = async (target, init) => {
-			if (target.endsWith("/stream")) {
-				const part = (await new Response(init.body, { headers: init.headers }).formData()).get(
-					"file",
-				);
+			if (target === "https://api.poyo.ai/api/common/upload/stream") {
+				expect(init.method).toBe("POST");
+				const form = await new Response(init.body, { headers: init.headers }).formData();
+				expect([...form.keys()]).toEqual(["file"]);
+				const part = form.get("file");
 				if (!(part instanceof File)) throw new Error("Expected an uploaded file.");
 				uploads.push(part);
 				if (uploadStatus !== 200)
@@ -181,13 +211,14 @@ test.each([
 					data: {
 						file_id: "fixture-bria-file",
 						file_url: url,
-						mime_type: label === "mismatched receipt" ? "image/png" : "image/webp",
-						file_size: part.size,
+						mime_type: label === "mismatched MIME" ? "image/png" : mime,
+						file_size: part.size + Number(label === "mismatched size"),
 						...(expiry ? { expires_at: expiry } : {}),
 					},
 				});
 			}
-			if (target.endsWith("/submit")) {
+			if (target === "https://api.poyo.ai/api/generate/submit") {
+				expect(init.method).toBe("POST");
 				requests.push(JSON.parse(String(init.body)));
 				return submitStatus === 200
 					? Response.json({ code: 200, data: { task_id: "fixture-bria-task" } })
@@ -252,8 +283,10 @@ test.each([
 			// A throttled upload is retried to the sixth sent attempt; nothing else repeats.
 			const sentUploads = uploadStatus === 429 ? 6 : 1;
 			expect(uploads).toHaveLength(sentUploads);
-			expect(uploads[0]).toMatchObject({ name: "reference.webp", type: "image/webp" });
-			expect(Buffer.from(await uploads[0].arrayBuffer())).toEqual(file.cleaned);
+			for (const upload of uploads) {
+				expect(upload).toMatchObject({ name: `reference.${format}`, type: mime });
+				expect(Buffer.from(await upload.arrayBuffer())).toEqual(file.cleaned);
+			}
 			expect(requests).toEqual(
 				posts ? [{ model: "bria-rmbg-3.0", input: { image_urls: [url] } }] : [],
 			);

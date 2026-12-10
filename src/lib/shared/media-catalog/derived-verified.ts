@@ -3,6 +3,7 @@
 // qualifies. Unlike released operations, they keep no hand-written descriptor; their composer
 // and request come from their queue row.
 import { klingSetKey } from "../gallery/kling-image-set";
+import { briaGifQualified, localGifClass } from "../image-studio/bria-gif";
 import { briaWebpKey, localWebpClass, qwenWebpKey } from "../image-studio/local-webp";
 import type { FilteringEvidence } from "./filtering";
 import type { QueueKey } from "./queue-row";
@@ -32,7 +33,7 @@ export const multipleOutputsClass = "more than one output";
 export const imageVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 	{
 		key: briaWebpKey,
-		classes: [localWebpClass],
+		classes: [localWebpClass, ...(briaGifQualified ? [localGifClass] : [])],
 		profile: "bria-local-webp",
 		evidence: { d4: "closed-absent", closedBy: "both" },
 	},

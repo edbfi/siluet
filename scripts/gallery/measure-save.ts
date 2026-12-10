@@ -659,11 +659,13 @@ async function prepare(modules: Modules, installation: RuntimeInstallation, path
 	return prepareMedia(bytes, new AbortController().signal, async () => "prepared");
 }
 
-/** Set up the Qwen stage before timing any preparation or opening the Gallery reads. */
-async function createQwenPreparation(
+type StagedInput = { enabled: boolean; gif?: true };
+
+/** Set up the stage before timing preparation or opening the Gallery reads. */
+async function createStagedPreparation(
 	modules: Modules,
 	installation: RuntimeInstallation,
-	enabled: boolean,
+	{ enabled, gif }: StagedInput,
 ) {
 	const [{ createScratchPool }, { createStages }] = await Promise.all([
 		import("../../src/lib/server/services/media-staging/scratch"),
@@ -674,6 +676,7 @@ async function createQwenPreparation(
 	const stages = createStages(await scratch.scope("image"));
 	const scope = { owner: "fixture", session: "fixture", draft: crypto.randomUUID() };
 	const prepareMedia = modules.createMediaPreparation(installation, {
+		allowGif: gif === true,
 		readCleaning: async () => ({ enabled, revision: 0 }),
 	});
 	return {
@@ -683,10 +686,18 @@ async function createQwenPreparation(
 				new AbortController().signal,
 				(media, stop) => stages.put(scope, media, stop),
 				undefined,
-				qwenWebpProfile,
+				gif ? undefined : qwenWebpProfile,
 			);
-			if (stage.mime !== "image/webp" || stage.transform !== (enabled ? "none" : "original"))
+			if (
+				stage.mime !== (gif ? "image/gif" : "image/webp") ||
+				stage.transform !== (enabled ? "none" : "original") ||
+				scratch.used !== stage.size
+			)
 				throw new Error("Preparation produced an unexpected stage.");
+			if (gif) {
+				await stages.discardDraft(scope);
+				if (scratch.used !== 0) throw new Error("GIF stage retained a scratch reservation.");
+			}
 			return "prepared";
 		},
 		async close() {
@@ -696,7 +707,7 @@ async function createQwenPreparation(
 	};
 }
 
-type QwenPreparation = Awaited<ReturnType<typeof createQwenPreparation>>;
+type StagedPreparation = Awaited<ReturnType<typeof createStagedPreparation>>;
 
 type Run = {
 	outcomes: (string | null)[];
@@ -715,7 +726,7 @@ async function run(
 	stages: Record<string, number>,
 	setup: () => Promise<void>,
 	directory: string,
-	qwen?: QwenPreparation,
+	staged?: StagedPreparation,
 ): Promise<Run> {
 	const concurrency: Concurrency = {};
 	if (scenario === "backoff") {
@@ -739,7 +750,7 @@ async function run(
 		return {
 			outcomes: [
 				await timed(stages, "cleanup", () =>
-					qwen ? qwen.prepare(path) : prepare(modules, installation, path),
+					staged ? staged.prepare(path) : prepare(modules, installation, path),
 				),
 			],
 		};
@@ -813,13 +824,13 @@ async function run(
 		setup,
 		async (isOverlapping) => {
 			if (!wavPreparation)
-				return qwen ? qwen.prepare(cleanupPath) : prepare(modules, installation, cleanupPath);
+				return staged ? staged.prepare(cleanupPath) : prepare(modules, installation, cleanupPath);
 			using slot = modules.acquirePreparation(installation);
 			wav = await slot.track(wavPreparation.measureWavPreparation(cleanupPath, 32_000_000, true));
 			wavDuringVerify = isOverlapping();
 			return wav.outcome;
 		},
-		!!qwen,
+		!!staged,
 	);
 	if (wavDuringVerify !== undefined) result.concurrency.wavDuringVerify = wavDuringVerify;
 	return { ...result, wav };
@@ -936,7 +947,7 @@ export async function measure(
 	scenario: Scenario,
 	profile: ProfileName,
 	paths: readonly string[],
-	qwen?: { enabled: boolean },
+	input?: StagedInput,
 ) {
 	const calibration = calibrate();
 	// Release the calibration buffer before the scenario, so it reuses those pages.
@@ -944,9 +955,9 @@ export async function measure(
 	const modules = await load();
 	const directory = await mkdtemp(join(tmpdir(), "siluet-measure-"));
 	const installation = await modules.openRuntimeInstallation(directory);
-	let qwenPreparation: QwenPreparation | undefined;
+	let staged: StagedPreparation | undefined;
 	try {
-		if (qwen) qwenPreparation = await createQwenPreparation(modules, installation, qwen.enabled);
+		if (input) staged = await createStagedPreparation(modules, installation, input);
 		await modules.providerStore(installation).save("poyo", "fixture-key", Date.now(), true, 0);
 		const stages: Record<string, number> = {};
 		let before = 0;
@@ -967,7 +978,7 @@ export async function measure(
 			stages,
 			setup,
 			directory,
-			qwenPreparation,
+			staged,
 		);
 		stages.total = Math.round(performance.now() - start);
 		const after = peak() * calibration.unit;
@@ -989,7 +1000,7 @@ export async function measure(
 		};
 	} finally {
 		try {
-			await qwenPreparation?.close();
+			await staged?.close();
 		} finally {
 			await installation.close();
 			await rm(directory, { recursive: true, force: true });
@@ -1000,15 +1011,17 @@ export async function measure(
 if (import.meta.main) {
 	const [scenario, profile, ...paths] = Bun.argv.slice(2);
 	const mode = paths.at(-1);
-	const qwen =
+	const input: StagedInput | undefined =
 		mode === "--qwen-cleaned" || mode === "--qwen-original"
 			? { enabled: paths.pop() === "--qwen-cleaned" }
-			: undefined;
+			: paths[0] === "--gif-cleaned" || paths[0] === "--gif-original"
+				? { enabled: paths.shift() === "--gif-cleaned", gif: true }
+				: undefined;
 	if (!scenarios.includes(scenario as Scenario))
 		throw new Error(`Unknown scenario: ${scenario ?? "none"}.`);
 	if (!profile || !Object.hasOwn(profileJobs, profile))
 		throw new Error(`Unknown profile: ${profile ?? "none"}.`);
-	const line = `GALLERY-BUDGET ${JSON.stringify(await measure(scenario as Scenario, profile as ProfileName, paths, qwen))}`;
+	const line = `GALLERY-BUDGET ${JSON.stringify(await measure(scenario as Scenario, profile as ProfileName, paths, input))}`;
 	console.log(line);
 	if (process.env.GITHUB_STEP_SUMMARY)
 		await appendFile(process.env.GITHUB_STEP_SUMMARY, `\n\`\`\`\n${line}\n\`\`\`\n`);

@@ -10,6 +10,7 @@ export const localImageLimitRefusal = [
 ] as const;
 
 export const maxLocalWebpBytes = 10_000_000;
+export const maxLocalGifBytes = 10_000_000;
 
 export const maxWavAttachedBytes = 32_000_000;
 export const maxWavSentBytes = 15_000_000;

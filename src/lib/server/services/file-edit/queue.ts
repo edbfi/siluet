@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
+import { allowsBriaGif, singleFrameGifProfile } from "../../../shared/image-studio/bria-gif";
 import {
 	buildDerivedFor,
 	derivedPricedInput,
@@ -80,6 +81,7 @@ import { submitCooldown } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import type { ImageContracts } from "../../providers/poyo/image-contracts";
 import { toapisAudioUploadUrl } from "../../providers/toapis/upload";
+import { withinGifDimensions } from "../media-cleanup/gif";
 import { cleanupRules } from "../media-cleanup/rules";
 import { withinWebpDimensions } from "../media-cleanup/webp";
 import {
@@ -281,6 +283,13 @@ function resolveFile(live: DerivedFileRequest, rows: DerivedRows, contracts: Ima
 		(live.slots.length !== 1 || !(isBriaWebpKey(live.key) || isQwenWebpKey(live.key)))
 	)
 		return null;
+	if (
+		live.files.some(
+			({ stage }) =>
+				stage.mime === "image/gif" && !allowsBriaGif(live.key, stage.size, live.slots.length),
+		)
+	)
+		return null;
 	const found = rows.row(live.key);
 	const schemas = rows.schemas(live.key);
 	const contract = contracts(live.key);
@@ -367,7 +376,8 @@ function shapeRefusal(
 		(mode, index) =>
 			referenceFileShapeError(references, mode) ||
 			(live.files[index].stage.mime === "image/webp" &&
-				!(isQwenWebpKey(key) ? withinQwenWebpDimensions(mode) : withinWebpDimensions(mode))),
+				!(isQwenWebpKey(key) ? withinQwenWebpDimensions(mode) : withinWebpDimensions(mode))) ||
+			(live.files[index].stage.mime === "image/gif" && !withinGifDimensions(mode)),
 	);
 	return index === -1 ? null : { error: "invalid" as const, position: live.files[index].position };
 }
@@ -523,6 +533,7 @@ export async function createFileQueue(
 			position,
 			transform: stage.transform,
 			rotated: stage.transform === "original" && modes[index].rotated,
+			mime: stage.mime,
 		}));
 		// A second-role row names each slot by role in its bound disclosure (G6b). The edit's own
 		// price is an estimate once a known rate or a published maximum quotes it.
@@ -567,7 +578,9 @@ export async function createFileQueue(
 								modes[index].width,
 								modes[index].height,
 							]
-						: []),
+						: stage.mime === "image/gif"
+							? [singleFrameGifProfile, modes[index].width, modes[index].height]
+							: []),
 				]),
 				{ enabled: setting.enabled, revision: setting.revision },
 				revision,

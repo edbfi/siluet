@@ -865,6 +865,8 @@ Each is an evidence question until the named source answers it. G2a re-derives o
 
 ## Documented WebP and GIF image inputs
 
+Bria's single-frame GIF candidate binds `input.image_urls[0]` to the [model guide](https://docs.poyo.ai/api-manual/image-series/bria-rmbg-3-0.md), [stream upload guide](https://docs.poyo.ai/api-manual/file-series/upload-stream.md) and [status guide](https://docs.poyo.ai/api-manual/task-management/status.md). The [Bria file tests](../src/lib/server/services/file-edit/bria-webp.test.ts) record all three hashes. Production admission stays held until the hosted Linux x64, Linux arm64 and macOS arm64 resource checks and both cleaning modes pass the built Chromium and Firefox journeys.
+
 Public links follow the existing wire contract and remain unchecked. Local files need separate exact-key admission. This table does not count additional family × kind items.
 
 <!-- catalog:coverage reference-formats -->

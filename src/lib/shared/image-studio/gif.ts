@@ -18,9 +18,15 @@ function afterSubBlocks(bytes: Uint8Array, offset: number): number | null {
 }
 
 // GIF89a Appendix F. Track dictionary entry lengths without expanding the pixels.
-function afterRaster(bytes: Uint8Array, offset: number, pixels: number, lengths: Uint16Array) {
+export function afterGifRaster(
+	bytes: Uint8Array,
+	offset: number,
+	pixels: number,
+	lengths: Uint16Array,
+	profile?: { palette: number; check: () => void },
+) {
 	const minimum = bytes[offset++];
-	if (minimum < 2 || minimum > 8 || !pixels) return null;
+	if (minimum === undefined || minimum < 2 || minimum > 8 || !pixels) return null;
 	const clear = 1 << minimum;
 	let next = clear + 2;
 	let width = minimum + 1;
@@ -28,7 +34,12 @@ function afterRaster(bytes: Uint8Array, offset: number, pixels: number, lengths:
 	let bits = 0;
 	let packed = 0;
 	let remaining = pixels;
+	let nextCheck = offset;
 	while (offset < bytes.length) {
+		if (profile && offset >= nextCheck) {
+			profile.check();
+			nextCheck = offset + 64 * 1024;
+		}
 		const end = offset + 1 + bytes[offset];
 		offset++;
 		if (end === offset || end > bytes.length) return null;
@@ -40,7 +51,15 @@ function afterRaster(bytes: Uint8Array, offset: number, pixels: number, lengths:
 				packed >>>= width;
 				bits -= width;
 				if (code === clear + 1)
-					return remaining === 0 && offset === end && bytes[offset] === 0 ? offset + 1 : null;
+					return remaining === 0 &&
+						offset === end &&
+						bytes[offset] === 0 &&
+						(!profile || packed === 0)
+						? offset + 1
+						: null;
+				// Dictionary strings consist solely of literals already checked against
+				// the active palette. Only their lengths are needed to count indices.
+				if (profile && (remaining === 0 || (code < clear && code >= profile.palette))) return null;
 				if (code === clear) {
 					next = clear + 2;
 					width = minimum + 1;
@@ -77,7 +96,12 @@ export function hasCompleteGifStream(bytes: Uint8Array): boolean {
 			if (packed === undefined) return false;
 			const width = bytes[offset + 4] | (bytes[offset + 5] << 8);
 			const height = bytes[offset + 6] | (bytes[offset + 7] << 8);
-			const next = afterRaster(bytes, offset + 9 + colorTableSize(packed), width * height, lengths);
+			const next = afterGifRaster(
+				bytes,
+				offset + 9 + colorTableSize(packed),
+				width * height,
+				lengths,
+			);
 			if (next === null) return false;
 			offset = next;
 			hasImage = true;

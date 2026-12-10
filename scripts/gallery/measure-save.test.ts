@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
+import { gifForReview } from "../../tests/fixtures/bria-gif";
 import { localWebp } from "../../tests/fixtures/local-webp";
 import { trackDecodeOverlap } from "./decode-overlap";
 import { measure } from "./measure-save";
@@ -11,14 +12,17 @@ import { measure } from "./measure-save";
 const refusal =
 	"No paired native pixel pipelines were observed in flight while both Gallery read buffers were held. ";
 
-async function fixtures(directory: string) {
+async function fixtures(directory: string, gif = false) {
 	const png = join(directory, "gallery.png");
-	const webp = join(directory, "input.webp");
+	const input = join(directory, gif ? "input.gif" : "input.webp");
 	await sharp({ create: { width: 384, height: 384, channels: 3, background: "#345" } })
 		.png()
 		.toFile(png);
-	await Bun.write(webp, (await localWebp(false, 1024, 1024)).buffer);
-	return [png, png, png, webp];
+	await Bun.write(
+		input,
+		gif ? gifForReview().original : (await localWebp(false, 1024, 1024)).buffer,
+	);
+	return [png, png, png, input];
 }
 
 async function refused(result: ReturnType<typeof measure>) {
@@ -31,13 +35,18 @@ async function refused(result: ReturnType<typeof measure>) {
 	>;
 }
 
-test.serial.each(["cleaned", "original"] as const)(
-	"Qwen %s measurement rejects serial native pixel pipelines with pending promises",
-	async (mode) => {
-		const directory = await mkdtemp(join(tmpdir(), "siluet-qwen-serial-"));
+test.serial.each(
+	(["Qwen WebP", "Bria GIF"] as const).flatMap((profile) =>
+		(["cleaned", "original"] as const).map((mode) => [profile, mode] as const),
+	),
+)(
+	"%s %s measurement rejects serial native pixel pipelines with pending promises",
+	async (profile, mode) => {
+		const directory = await mkdtemp(join(tmpdir(), "siluet-measure-serial-"));
+		const gif = profile === "Bria GIF" ? true : undefined;
 		const { toBuffer } = sharp.prototype;
 		try {
-			const paths = await fixtures(directory);
+			const paths = await fixtures(directory, gif);
 			let next = Promise.resolve();
 			let queued = 0;
 			let peakPending = 0;
@@ -57,7 +66,7 @@ test.serial.each(["cleaned", "original"] as const)(
 				},
 			});
 			const evidence = await refused(
-				measure("combined", "8k", paths, { enabled: mode === "cleaned" }),
+				measure("combined", "8k", paths, { enabled: mode === "cleaned", gif }),
 			);
 			expect(evidence.paired).toBe(true);
 			expect(evidence.dispatched).toHaveLength(1);

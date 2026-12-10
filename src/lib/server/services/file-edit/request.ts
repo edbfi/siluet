@@ -1,3 +1,4 @@
+import { allowsBriaGif } from "../../../shared/image-studio/bria-gif";
 import type { DerivedDraft, DerivedReference } from "../../../shared/image-studio/derived";
 import {
 	filePlaceholder,
@@ -14,6 +15,7 @@ import { buildSeedreamRequest } from "../../../shared/image-studio/seedream";
 import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
 import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 import {
+	isJpegOrPng,
 	parseStageDescriptor,
 	type StagedMediaDescriptor,
 } from "../../../shared/media-staging/descriptor";
@@ -135,12 +137,7 @@ function parseR1bBody(value: Record<string, unknown>, action: "review" | "submit
 	const { stage, ...request } = value;
 	const parsed = parseStageDescriptor(stage);
 	const draft = request.draft;
-	if (
-		!parsed ||
-		parsed.mime === "image/webp" ||
-		!isRecord(draft) ||
-		!Array.isArray(draft.references)
-	)
+	if (!parsed || !isJpegOrPng(parsed.mime) || !isRecord(draft) || !Array.isArray(draft.references))
 		return null;
 	const [ref] = draft.references;
 	if (
@@ -264,6 +261,14 @@ function parseDerivedFile(
 			own.length !== 1)
 	)
 		return null;
+	if (
+		checked.files.some(
+			({ stage }) =>
+				stage.mime === "image/gif" &&
+				!allowsBriaGif(shape.key, stage.size, own.length === 1 ? slots.length : 0),
+		)
+	)
+		return null;
 	const signed = slots.map(
 		(slot): DerivedReference =>
 			slot.kind === "url" ? { kind: "url", url: slot.url } : { kind: "file" },
@@ -322,7 +327,7 @@ export function parseFileRequest(
 	if (!slots) return null;
 	const checked = checkedSlots(slots);
 	if (!checked || "error" in checked) return checked;
-	if (checked.files.some(({ stage }) => stage.mime === "image/webp")) return null;
+	if (checked.files.some(({ stage }) => !isJpegOrPng(stage.mime))) return null;
 	return orderedRequest(value, draft, slots, checked.files, action);
 }
 

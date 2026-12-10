@@ -13,7 +13,7 @@ import { modelLabel } from "../../../shared/media-catalog/model-name";
 import { reviewedRules } from "../../../shared/media-catalog/rules";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
 import { videoDispositions } from "../../../shared/media-catalog/video-rules";
-import { parseStageDescriptor } from "../../../shared/media-staging/descriptor";
+import { isJpegOrPng, parseStageDescriptor } from "../../../shared/media-staging/descriptor";
 import {
 	h3CombinedMediaMessage,
 	h3LocalReferenceKey,
@@ -77,7 +77,7 @@ export function parseVideoReferenceFiles(
 		) {
 			const stage = parseStageDescriptor(reference.stage);
 			// H3 Max takes local JPEG or PNG only, as G8c's frames do.
-			if (!stage || stage.mime === "image/webp") return null;
+			if (!stage || !isJpegOrPng(stage.mime)) return null;
 			slots.push({ kind: "file", stage });
 		} else return null;
 	}

@@ -9,6 +9,12 @@ export function mediaMime(bytes: Uint8Array) {
 		if ([87, 69, 66, 80].every((byte, i) => bytes[8 + i] === byte)) return "image/webp";
 		if ([87, 65, 86, 69].every((byte, i) => bytes[8 + i] === byte)) return "audio/wav";
 	}
+	if (
+		[71, 73, 70, 56].every((byte, i) => bytes[i] === byte) &&
+		(bytes[4] === 55 || bytes[4] === 57) &&
+		bytes[5] === 97
+	)
+		return "image/gif";
 	if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
 	if ([137, 80, 78, 71, 13, 10, 26, 10].every((byte, i) => bytes[i] === byte)) return "image/png";
 }

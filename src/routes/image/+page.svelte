@@ -16,6 +16,7 @@ import { setAside } from "#lib/components/image-studio/request-styles.ts";
 import SeedreamFields from "#lib/components/image-studio/SeedreamFields.svelte";
 import ZImageFields from "#lib/components/image-studio/ZImageFields.svelte";
 import ReviewOnlyPanel from "#lib/components/media-catalog/ReviewOnlyPanel.svelte";
+import { offersBriaGif } from "#lib/shared/image-studio/bria-gif.ts";
 import {
 	buildDerivedFor,
 	createDerivedDraft,
@@ -117,7 +118,14 @@ const localCopies = new LocalCopies(
 		const sources = editSources();
 		if (composer.model === "z-image" || !sources) return null;
 		const bria = !!derivedRow && isBriaWebpKey(derivedRow.key);
-		if (!stageableReferences(sources, bria || (qwenWebp() && sources.length === 1))) return null;
+		if (
+			!stageableReferences(
+				sources,
+				bria || (qwenWebp() && sources.length === 1),
+				!!derivedRow && offersBriaGif(derivedRow.key),
+			)
+		)
+			return null;
 		const slots = editSlots();
 		return sources.map((reference, index) =>
 			reference.kind === "file" ? { key: slots[index].key, file: reference.file } : null,
@@ -372,6 +380,7 @@ $effect(() => {
 <ImageComposer
 	bind:this={shell}
 	modelId={reviewOnly ? pickerToken(reviewOnly) : composerModel}
+	stageGif={!!derivedRow && offersBriaGif(derivedRow.key)}
 	family={reviewOnly
 		? reviewOnlyFamily("image", reviewOnly.provider)
 		: composer.model === "derived"

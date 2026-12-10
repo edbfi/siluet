@@ -28,6 +28,7 @@ export const imageFileExtension = {
 	"image/jpeg": "jpg",
 	"image/png": "png",
 	"image/webp": "webp",
+	"image/gif": "gif",
 } as const;
 export const neutralFilename = (mime: StageDescriptor["mime"]) =>
 	`reference.${imageFileExtension[mime]}`;
@@ -119,7 +120,12 @@ export const originalRotationNote =
 export const notCleanedLead = "Not cleaned.";
 
 /** One staged file slot as Review discloses it: its 1-based reference position and preparation. */
-export type DisclosedFile = { position: number; transform: ImageTransform; rotated: boolean };
+export type DisclosedFile = {
+	position: number;
+	transform: ImageTransform;
+	rotated: boolean;
+	mime?: StageDescriptor["mime"];
+};
 
 /**
  * Slots inside a sentence: "the source image" or "the starting frame" by role, else "reference 1"
@@ -170,6 +176,7 @@ export function fileDisclosure(
 	const name = seedreamProviderNames[provider];
 	const one = files.length === 1;
 	const what = video ? "video" : "edit";
+	const gif = one && files[0].mime === "image/gif";
 	const original = files.filter((file) => file.transform === "original");
 	const reencoded = files.filter((file) => file.transform === "reencoded-rotation");
 	const rotated = original.filter((file) => file.rotated).map((file) => file.position);
@@ -190,16 +197,24 @@ export function fileDisclosure(
 					"Poyo.ai allows ten uploads per account per 60-second window, shared by every key and signed-in session. Other activity can exhaust that window. If Poyo.ai throttles an upload, Siluet waits and tries again, and stops before the model request if the upload still fails.",
 				]
 			: []),
-		...(original.length
+		...(gif
 			? [
-					`${notCleanedLead} Metadata removal is off in Settings, so Siluet sends ${one ? "this file" : listed(positions(original), sources)} to ${name} unchanged, including any location, camera, authorship or AI-source metadata.`,
+					original.length
+						? `${notCleanedLead} Siluet sends the attached GIF to ${name} unchanged, including any comments and all palette entries.`
+						: "Siluet removes GIF comments without re-encoding. Palette entries, including unused colors, stay in the cleaned copy.",
 				]
-			: []),
-		...(original.length < files.length
-			? [
-					`Siluet sends only ${one ? "a cleaned private copy" : "cleaned private copies"}. Cleaning removed recognized EXIF, XMP, IPTC, authorship and AI-source tags and embedded Content Credentials${reencoded.length ? `, and re-encoded the JPEG${one ? "" : ` of ${listed(positions(reencoded), sources)}`} once at quality 95 to apply its rotation` : ""}. An embedded ICC profile stays; its creator, copyright, date, device names, descriptions and private fields can survive, as can visible watermarks.`,
-				]
-			: []),
+			: [
+					...(original.length
+						? [
+								`${notCleanedLead} Metadata removal is off in Settings, so Siluet sends ${one ? "this file" : listed(positions(original), sources)} to ${name} unchanged, including any location, camera, authorship or AI-source metadata.`,
+							]
+						: []),
+					...(original.length < files.length
+						? [
+								`Siluet sends only ${one ? "a cleaned private copy" : "cleaned private copies"}. Cleaning removed recognized EXIF, XMP, IPTC, authorship and AI-source tags and embedded Content Credentials${reencoded.length ? `, and re-encoded the JPEG${one ? "" : ` of ${listed(positions(reencoded), sources)}`} once at quality 95 to apply its rotation` : ""}. An embedded ICC profile stays; its creator, copyright, date, device names, descriptions and private fields can survive, as can visible watermarks.`,
+							]
+						: []),
+				]),
 		...(rotated.length
 			? [
 					one
