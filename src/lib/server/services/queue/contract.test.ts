@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import {
-	contractContainerChecked,
 	contractFrameAllowance,
 	contractFrames,
 	contractMediaCounts,
@@ -421,14 +420,10 @@ test("an uncorrelated ToAPIs video contract stores its submit objects and checke
 		container: "checked",
 	});
 	expect(contractReader(contract, "video", "toapis", operationKey)).toBe("current");
-	expect(contractRecovery(contract)).toEqual({
-		uncorrelated: true,
-		submitObjects: ["video", "generation.task"],
-		container: true,
-	});
-	// A business-ID contract has no uncorrelated recovery.
+	expect(contractRecovery(contract)).toEqual({ mode: "uncorrelated", containerChecked: true });
+	// A business-ID contract recovers by its business ID.
 	const correlated = toapisVideoJobContract(operationKey, "f".repeat(64), "revision");
-	expect(contractRecovery(correlated)).toBeNull();
+	expect(contractRecovery(correlated)).toEqual({ mode: "business-id", containerChecked: false });
 	expect(contractRecovery(null)).toBeNull();
 	expect(contractRecovery("{")).toBeNull();
 	// An unknown recovery, object or container holds the job.
@@ -485,18 +480,13 @@ test("a business-ID ToAPIs video contract may rest its container on a paid check
 	expect(JSON.parse(contract)).not.toHaveProperty("recovery");
 	expect(contractReader(contract, "video", "toapis", operationKey)).toBe("current");
 	// It keeps business-ID recovery, and its reads still hold a non-MP4 format.
-	expect(contractRecovery(contract)).toBeNull();
-	expect(contractContainerChecked(contract)).toBe(true);
+	expect(contractRecovery(contract)).toEqual({ mode: "business-id", containerChecked: true });
 	const uncorrelated = toapisVideoJobContract(operationKey, "f".repeat(64), "revision", undefined, {
 		submitObjects: ["generation.task"],
 		containerChecked: true,
 	});
-	expect(contractContainerChecked(uncorrelated)).toBe(true);
-	for (const other of [
-		toapisVideoJobContract(operationKey, "f".repeat(64), "revision"),
-		JSON.stringify({ ...JSON.parse(contract), container: "assumed" }),
-		null,
-		"{",
-	])
-		expect(contractContainerChecked(other)).toBe(false);
+	expect(contractRecovery(uncorrelated)).toEqual({ mode: "uncorrelated", containerChecked: true });
+	expect(
+		contractRecovery(JSON.stringify({ ...JSON.parse(contract), container: "assumed" })),
+	).toBeNull();
 });

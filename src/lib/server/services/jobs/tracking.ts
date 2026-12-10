@@ -32,12 +32,7 @@ import { createPoyoVideo } from "../../providers/poyo/video";
 import { createToapisImage } from "../../providers/toapis/image";
 import { createToapisVideo } from "../../providers/toapis/video";
 import { type BatchAuthorization, dispatchBatch } from "../queue/batch-dispatch";
-import {
-	contractContainerChecked,
-	contractReader,
-	contractRecovery,
-	contractSetSave,
-} from "../queue/contract";
+import { contractReader, contractRecovery, contractSetSave } from "../queue/contract";
 import { createSubmitGate } from "../queue/submit-gate";
 import type { VideoTarget } from "../queue/video";
 import type { VideoDelivery } from "../video-media/download";
@@ -256,7 +251,7 @@ export function createJobTracking(
 		const held =
 			contract === "held" ||
 			(toapisVideo &&
-				((business === null && !recovery) ||
+				((business === null && recovery?.mode !== "uncorrelated") ||
 					(contract === "shipped" && model !== seedanceOperation.key.model)));
 		// A set reads its result by position: Poyo.ai's from S1, ToAPIs' from T2.
 		const setSave = !held && media === "image" ? contractSetSave(reserved.contract) : null;
@@ -264,7 +259,7 @@ export function createJobTracking(
 			!held && toapisVideo && (business !== null || reserved.task_id !== null)
 				? await video.status(key, business, reserved.task_id, model, {
 						// A paid check settled the container, whichever recovery the row has (rule 3).
-						container: contract === "current" && contractContainerChecked(reserved.contract),
+						container: recovery?.containerChecked ?? false,
 					})
 				: null;
 		const observation: TaskObservation = held

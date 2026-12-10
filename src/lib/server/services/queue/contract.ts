@@ -254,37 +254,23 @@ function matchesToapisRecovery(contract: StoredContract) {
 }
 
 /**
- * How a current ToAPIs video contract recovers (G11a decision 2): uncorrelated, read only by its
- * acknowledged task ID, and whether its container rests on a paid check. Null on any other
- * contract, never throwing.
+ * How a ToAPIs video contract recovers, read once: by its business ID, or uncorrelated (G11a
+ * decision 2), read only by its acknowledged task ID; and whether its container rests on a paid
+ * check (rule 3), so a completed `format` other than MP4 is held. Null on a contract whose
+ * recovery or container is unknown, or that does not parse, never throwing.
  */
 export function contractRecovery(contract: string | null) {
 	if (contract === null) return null;
 	try {
 		const stored = JSON.parse(contract) as StoredContract | null;
-		if (stored?.recovery !== "uncorrelated" || !matchesToapisRecovery(stored)) return null;
+		if (!stored || !matchesToapisRecovery(stored)) return null;
 		return {
-			uncorrelated: true as const,
-			submitObjects: stored.submitObjects as readonly ToapisSubmitObject[],
-			container: stored.container === "checked",
+			mode:
+				stored.recovery === "uncorrelated" ? ("uncorrelated" as const) : ("business-id" as const),
+			containerChecked: stored.container === "checked",
 		};
 	} catch {
 		return null;
-	}
-}
-
-/**
- * Whether a current ToAPIs video contract rests its container on a paid check (rule 3), with
- * business-ID or uncorrelated recovery: its reads then hold a completed `format` other than MP4.
- * False on any other contract, never throwing.
- */
-export function contractContainerChecked(contract: string | null) {
-	if (contract === null) return false;
-	try {
-		const stored = JSON.parse(contract) as StoredContract | null;
-		return stored?.container === "checked" && matchesToapisRecovery(stored);
-	} catch {
-		return false;
 	}
 }
 
