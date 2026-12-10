@@ -426,6 +426,7 @@ test("Appearance holds the theme, which Studio home no longer shows", async ({ p
 	// Another tab chose Light: coming back to Appearance shows and applies it.
 	await page.evaluate(() => localStorage.setItem("siluet-appearance", "light"));
 	await category(page, "Privacy").click();
+	await expect(page).toHaveTitle("Privacy · Settings · Siluet");
 	await category(page, "Appearance").click();
 	await expect(theme.getByRole("radio", { name: "Light" })).toBeChecked();
 	await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
