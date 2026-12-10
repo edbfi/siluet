@@ -95,6 +95,47 @@ async function promptState(page: Page, origin: string) {
 	).prompts;
 }
 
+async function cleaningState(page: Page, origin: string) {
+	const { enabled, revision } = await (
+		await ownerRequest(page).get(new URL("/settings/privacy/state", origin).href)
+	).json();
+	return { enabled, revision };
+}
+/** Hold every state read until `release` resolves. */
+async function holdState(page: Page) {
+	const release = Promise.withResolvers<void>();
+	await page.route("**/settings/privacy/state", async (route) => {
+		await release.promise;
+		await route.fallback();
+	});
+	const read = page.waitForResponse((response) =>
+		response.url().endsWith("/settings/privacy/state"),
+	);
+	return {
+		async release() {
+			release.resolve();
+			await read;
+			await page.unroute("**/settings/privacy/state");
+			// Let the page apply what it read.
+			await page.evaluate(
+				() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+			);
+		},
+	};
+}
+/** Another tab turns Save prompts off and on again, so this tab's revision is stale. */
+async function offAndOnElsewhere(page: Page, origin: string, revision: number) {
+	const other = await page.context().newPage();
+	await other.goto(new URL("/settings/privacy", origin).href);
+	await promptSwitch(other).click();
+	await dialog(other).getByRole("button", { name: "Turn off and delete" }).click();
+	await expect(promptSwitch(other)).not.toBeChecked();
+	await promptSwitch(other).click();
+	await expect(promptSwitch(other)).toBeChecked();
+	await expect.poll(async () => (await promptState(page, origin)).revision).toBe(revision);
+	await other.close();
+}
+
 test("the row shows its count; the dialog asks first, Cancel restores the switch and confirming deletes", async ({
 	page,
 }) => {
@@ -398,6 +439,8 @@ test("a conflict in the offer's dialog refreshes the count and still turns off o
 }) => {
 	await studioWith(page, 2, async ({ origin }) => {
 		await page.goto(new URL("/settings/privacy?offer", origin).href);
+		// The owner's cleaning choice outlives a conflict on Save prompts alone.
+		await page.getByRole("switch", { name: "Remove metadata before upload" }).click();
 		await promptSwitch(page).click();
 		await page.getByRole("button", { name: "Continue to studio" }).click();
 		await expect(dialog(page)).toContainText("2 prompts are saved right now.");
@@ -425,6 +468,7 @@ test("a conflict in the offer's dialog refreshes the count and still turns off o
 			revision: 3,
 			state: "available",
 		});
+		expect(await cleaningState(page, origin.href)).toEqual({ enabled: false, revision: 1 });
 	});
 });
 
@@ -462,5 +506,120 @@ test("an offer whose answer is lost and that saved nothing shows the failure in 
 		);
 		await page.unroute("**/settings/privacy/state");
 		expect(await promptState(page, origin.href)).toMatchObject({ enabled: true, revision: 0 });
+	});
+});
+
+test("a switch turned back on while the count is read opens no dialog and deletes nothing", async ({
+	page,
+}) => {
+	await studioWith(page, 2, async ({ origin }) => {
+		await page.goto(new URL("/settings/privacy", origin).href);
+		const held = await holdState(page);
+		await promptSwitch(page).click();
+		await expect(promptSwitch(page)).not.toBeChecked();
+		await promptSwitch(page).click();
+		await expect(promptSwitch(page)).toBeChecked();
+		await held.release();
+		await expect(dialog(page)).toHaveCount(0);
+		await expect(promptSwitch(page)).toBeChecked();
+		expect(await promptState(page, origin.href)).toMatchObject({
+			enabled: true,
+			revision: 0,
+			count: 2,
+		});
+		// Turned off again, it asks with the count.
+		await promptSwitch(page).click();
+		await expect(dialog(page)).toContainText("2 prompts are saved right now.");
+	});
+});
+
+test("while the offer reads the count, Continue waits, and a switch turned back on opens no dialog", async ({
+	page,
+}) => {
+	await studioWith(page, 2, async ({ origin }) => {
+		await page.goto(new URL("/settings/privacy?offer", origin).href);
+		const proceed = page.getByRole("button", { name: "Continue to studio" });
+		await promptSwitch(page).click();
+		const held = await holdState(page);
+		await proceed.click();
+		await expect(proceed).toBeDisabled();
+		await promptSwitch(page).click();
+		await expect(promptSwitch(page)).toBeChecked();
+		await held.release();
+		await expect(dialog(page)).toHaveCount(0);
+		await expect(proceed).toBeEnabled();
+		await proceed.click();
+		await expect(page).toHaveURL(origin.href);
+		expect(await promptState(page, origin.href)).toMatchObject({
+			enabled: true,
+			revision: 0,
+			count: 2,
+		});
+	});
+});
+
+for (const offer of [false, true])
+	test(`a lost answer after another tab's change shows the conflict and the count read now${offer ? " in the offer" : ""}`, async ({
+		page,
+	}) => {
+		await studioWith(page, 3, async ({ origin }) => {
+			await page.goto(new URL(`/settings/privacy${offer ? "?offer" : ""}`, origin).href);
+			await promptSwitch(page).click();
+			if (offer) await page.getByRole("button", { name: "Continue to studio" }).click();
+			await expect(dialog(page)).toContainText("3 prompts are saved right now.");
+			await offAndOnElsewhere(page, origin.href, 2);
+			// The request never reaches the server, and the answer is lost.
+			const action = offer ? "?/offer" : "?/prompts";
+			const lost = (url: URL) => url.pathname === "/settings/privacy" && url.search === action;
+			await page.route(lost, (route) => route.abort());
+			await dialog(page).getByRole("button", { name: "Turn off and delete" }).click();
+			await expect(dialog(page).getByRole("alert")).toHaveText("Changed in another tab");
+			await expect(dialog(page)).toContainText(
+				"No prompts are saved right now. Any prompt saved before you confirm will be deleted.",
+			);
+			await page.unroute(lost);
+			expect(await promptState(page, origin.href)).toMatchObject({ enabled: true, revision: 2 });
+			// Confirming again is a fresh confirmation at the revision read now.
+			await dialog(page).getByRole("button", { name: "Turn off and delete" }).click();
+			if (offer) await expect(page).toHaveURL(origin.href);
+			else await expect(dialog(page)).toHaveCount(0);
+			expect(await promptState(page, origin.href)).toMatchObject({
+				enabled: false,
+				revision: 3,
+				state: "available",
+			});
+		});
+	});
+
+test("an offer whose lost answer turned storing off shows both switches as stored, so Continue asks again", async ({
+	page,
+}) => {
+	await studioWith(page, 2, async ({ origin }) => {
+		await page.goto(new URL("/settings/privacy?offer", origin).href);
+		await promptSwitch(page).click();
+		await page.getByRole("button", { name: "Continue to studio" }).click();
+		await expect(dialog(page)).toBeVisible();
+		// The switch behind the modal shows on, however it came to differ from the confirmed choice.
+		await page
+			.locator('input[aria-labelledby="prompts-title"]')
+			.evaluate((element: HTMLInputElement) => element.click());
+		await expect(page.locator('input[aria-labelledby="prompts-title"]')).toBeChecked();
+		// The server commits the turn-off and answers; the browser never sees the answer.
+		await page.route(
+			(url) => url.pathname === "/settings/privacy" && url.search === "?/offer",
+			async (route) => {
+				await route.fetch();
+				await route.abort();
+			},
+		);
+		await dialog(page).getByRole("button", { name: "Turn off and delete" }).click();
+		await expect(page.getByRole("status")).toHaveText("Saved.");
+		await expect(dialog(page)).toHaveCount(0);
+		await expect(promptSwitch(page)).not.toBeChecked();
+		expect(await promptState(page, origin.href)).toMatchObject({ enabled: false, revision: 1 });
+		// Continue never turns storing back on behind the owner's back: it asks first.
+		await page.getByRole("button", { name: "Continue to studio" }).click();
+		await expect(dialog(page)).toBeVisible();
+		expect(await promptState(page, origin.href)).toMatchObject({ enabled: false, revision: 1 });
 	});
 });

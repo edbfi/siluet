@@ -77,17 +77,19 @@ const replacesPage = (result: ActionResult) =>
 		result.error !== null &&
 		"recoveryRequired" in result.error);
 
-let opening = false;
+let opening = $state(false);
 /**
  * Opening re-reads the count first, so the dialog's description holds it when the dialog mounts
  * and is announced. A read that fails or takes over two seconds leaves the count out; the dialog
- * always opens, even at zero.
+ * opens even at zero, unless the owner turned the switch back on meanwhile. Until it opens, no
+ * Save prompts action or Continue starts.
  */
 async function openDialog() {
 	if (opening || dialogOpen) return;
 	opening = true;
 	try {
 		const current = await readState(AbortSignal.timeout(2000)).catch(() => null);
+		if (promptsOn || pending || promptPending) return;
 		dialogError = null;
 		dialogCount = current?.prompts?.count ?? null;
 		dialogOpen = true;
@@ -101,8 +103,25 @@ function showPrompts(next: PromptsView) {
 	promptsOn = next.enabled;
 }
 
-/** The answer to a Save prompts action, from the page or the dialog, and what it asked. */
-async function settlePrompts(result: ActionResult, fromDialog: boolean, intent: PromptIntent) {
+/**
+ * Another tab's change moved the revision an action sent: anything but this action's own turn-off.
+ */
+const movedElsewhere = (
+	sent: number,
+	current: Pick<PromptsView, "enabled" | "revision">,
+	off: boolean,
+) => current.revision !== sent && !(off && !current.enabled);
+
+/**
+ * The answer to a Save prompts action, from the page or the dialog, what it asked and the
+ * revision it sent.
+ */
+async function settlePrompts(
+	result: ActionResult,
+	fromDialog: boolean,
+	intent: PromptIntent,
+	sent: number,
+) {
 	const answer = (
 		(result.type === "success" || result.type === "failure") && result.data ? result.data : {}
 	) as { prompts?: PromptsView; message?: string };
@@ -138,15 +157,20 @@ async function settlePrompts(result: ActionResult, fromDialog: boolean, intent: 
 		status = "Saved.";
 		return;
 	}
-	if (fromDialog) dialogError = recovered.message;
-	else rowError = recovered.message;
+	// A change in another tab shows as a conflict, with the count read now in the dialog.
+	const moved = movedElsewhere(sent, current.prompts, intent === "off");
+	if (moved && fromDialog) dialogCount = current.prompts.count;
+	const message = moved ? promptMessages.stale : recovered.message;
+	if (fromDialog) dialogError = message;
+	else rowError = message;
 }
 
 const promptsEnhance: SubmitFunction = ({ formData, submitter, cancel }) => {
-	if (promptPending) return cancel();
+	if (promptPending || opening) return cancel();
 	const action = submitter instanceof HTMLElement ? submitter.dataset.action : undefined;
 	const fromDialog = dialogOpen;
-	formData.set("promptsRevision", String(prompts.revision));
+	const sent = prompts.revision;
+	formData.set("promptsRevision", String(sent));
 	// The dialog's confirm and Delete now delete; the switch turned on asks for storing.
 	const intent: PromptIntent =
 		action === "sweep" ? "sweep" : !(fromDialog || action === "delete") && promptsOn ? "on" : "off";
@@ -163,7 +187,7 @@ const promptsEnhance: SubmitFunction = ({ formData, submitter, cancel }) => {
 				dialogOpen = false;
 				return await applyAction(result);
 			}
-			await settlePrompts(result, fromDialog, intent);
+			await settlePrompts(result, fromDialog, intent, sent);
 		} finally {
 			promptPending = false;
 		}
@@ -171,7 +195,7 @@ const promptsEnhance: SubmitFunction = ({ formData, submitter, cancel }) => {
 };
 
 const offerEnhance: SubmitFunction = ({ formData, cancel }) => {
-	if (pending || promptPending) return cancel();
+	if (pending || promptPending || opening) return cancel();
 	// Turning Save prompts off asks first, normally with the zero-count copy.
 	if (!promptsOn && !dialogOpen) {
 		cancel();
@@ -181,8 +205,9 @@ const offerEnhance: SubmitFunction = ({ formData, cancel }) => {
 	// Only the dialog's confirm turns Save prompts off; Continue outside it keeps it on.
 	const fromDialog = dialogOpen;
 	const choice = { cleaning: enabled, prompts: !fromDialog };
-	formData.set("cleaningRevision", String(stored.revision));
-	formData.set("promptsRevision", String(prompts.revision));
+	const sent = { cleaning: stored.revision, prompts: prompts.revision };
+	formData.set("cleaningRevision", String(sent.cleaning));
+	formData.set("promptsRevision", String(sent.prompts));
 	if (choice.cleaning) formData.set("cleaning", "on");
 	if (choice.prompts) formData.set("prompts", "on");
 	else formData.set("confirm", "delete");
@@ -210,9 +235,13 @@ const offerEnhance: SubmitFunction = ({ formData, cancel }) => {
 			if (answer.cleaning && answer.prompts) {
 				// Both rows and their switches show what is stored, as a failed turn-on left it. A
 				// refusal in the dialog shows the count read now; confirming again is a fresh
-				// confirmation.
+				// confirmation. A conflict on Save prompts alone keeps the owner's cleaning choice.
+				const cleaningKept =
+					result.type === "failure" &&
+					result.status === 409 &&
+					answer.cleaning.revision === sent.cleaning;
 				stored = answer.cleaning;
-				enabled = stored.enabled;
+				if (!cleaningKept) enabled = stored.enabled;
 				showPrompts(answer.prompts);
 				if (fromDialog && result.type === "failure" && result.status === 409)
 					dialogCount = answer.prompts.count;
@@ -227,6 +256,9 @@ const offerEnhance: SubmitFunction = ({ formData, cancel }) => {
 			}
 			stored = { enabled: current.enabled, revision: current.revision };
 			if (current.prompts) prompts = { ...prompts, ...current.prompts };
+			// Both switches show what is stored, so a later Continue sends only what the owner sees.
+			enabled = stored.enabled;
+			promptsOn = prompts.enabled;
 			// A deletion left unfinished is a failure, even with both settings as chosen.
 			const deleting = current.prompts?.state === "deleting";
 			const committed =
@@ -238,13 +270,16 @@ const offerEnhance: SubmitFunction = ({ formData, cancel }) => {
 				status = "Saved.";
 				return;
 			}
-			// Not finished: both switches show what is stored.
-			enabled = stored.enabled;
-			promptsOn = prompts.enabled;
+			// Not finished. A change in another tab shows as a conflict, with the count read now.
+			const moved =
+				!!current.prompts && movedElsewhere(sent.prompts, current.prompts, !choice.prompts);
+			if (moved && fromDialog) dialogCount = prompts.count;
 			fail(
-				deleting
-					? promptMessages[choice.prompts ? "on" : "off"]
-					: (answer.message ?? "Siluet could not save this setting. Try again."),
+				moved
+					? promptMessages.stale
+					: deleting
+						? promptMessages[choice.prompts ? "on" : "off"]
+						: (answer.message ?? "Siluet could not save this setting. Try again."),
 			);
 		} finally {
 			pending = false;
@@ -388,7 +423,7 @@ const countText = $derived(
 								class="studio-button--appearance_secondary settings__action"
 								data-action={prompts.enabled ? "sweep" : "delete"}
 								formaction={prompts.enabled ? "?/sweep" : "?/prompts"}
-								aria-disabled={promptPending}
+								aria-disabled={promptPending || opening}
 							>
 								Delete now
 							</button>
@@ -426,7 +461,7 @@ const countText = $derived(
 	{#if data.offer}
 		<form class="settings__band" method="POST" action="?/offer" use:enhance={offerEnhance}>
 			{@render promptDialog()}
-			<button class="settings__action" type="submit" disabled={pending || promptPending}>
+			<button class="settings__action" type="submit" disabled={pending || promptPending || opening}>
 				Continue to studio
 			</button>
 		</form>
