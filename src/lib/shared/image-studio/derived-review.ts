@@ -40,7 +40,7 @@ import {
 	toapisGroundingUsdPerQuery,
 } from "../pricing/toapis-grounding-rate";
 import { localWebpClass } from "./bria-webp";
-import { fieldLabel } from "./derived";
+import { fieldLabel, withImages } from "./derived";
 import { editDisclosure } from "./edit-disclosure";
 import { seedreamEligibilityNote } from "./seedream-options";
 
@@ -247,7 +247,8 @@ export function derivedWording(
 		priceNotes.push(
 			"Poyo.ai publishes the series rate for 2K without references, so any other request has an unknown price.",
 		);
-	const images = setLines(row, options, references);
+	// The count the request sends, with a missing `n` at its default (T3).
+	const images = setLines(row, withImages(row, options), references);
 	// Only a rate that reads `n` estimates N images; a fixed per-request rate is unknown above 1.
 	// The series' rate covers one tier only, so Review states its note beside a known quote.
 	if (images && row.price?.count && !series)

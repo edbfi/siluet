@@ -605,3 +605,15 @@ test("Seedream 4.0's sequential set is the fixture-verified path for the three s
 		"Same request path as verified minimax-h3-image on ToAPIs.",
 	);
 });
+
+test("Review with Images left out states the two-image set the request sends, as validation does (T3)", () => {
+	for (const model of ["doubao-seedream-4-0", "doubao-seedream-4-5", "doubao-seedream-5-0"]) {
+		const { row, start } = seedreamSet(model);
+		const { n: _n, ...omitted } = start;
+		expect([model, derivedWording(row, omitted).images]).toEqual([
+			model,
+			derivedWording(row, { ...omitted, n: 2 }).images,
+		]);
+		expect(derivedWording(row, omitted).images?.[0]).toStartWith("A series of 2 images");
+	}
+});

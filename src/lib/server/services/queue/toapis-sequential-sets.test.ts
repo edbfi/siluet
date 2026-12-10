@@ -286,6 +286,18 @@ describe.each(sequentialSetRows.map((each) => [each.label, each] as const))(
 				expect([n, parseDerivedRequest(request(each, n))]).toEqual([n, null]);
 		});
 
+		test("Review with Images left out binds the two-image set the request sends", async () => {
+			const live = parseDerivedRequest(request(each, omitted));
+			if (!live) throw new Error(`${each.label} should review its default count.`);
+			expect<unknown>(live.request?.body).toEqual(each.body(2));
+			const reviewed = await studio().queue.review(owner, live);
+			if (!("token" in reviewed)) throw new Error("Expected a Review.");
+			expect(reviewed.wording.images?.[0]).toBe(
+				"A series of 2 images, in delivery order. Gallery saves them as one set by position.",
+			);
+			expect(reviewed.wording.images?.[3]).toStartWith("ToAPIs may deliver fewer than 2 images.");
+		});
+
 		test("references run 0–13 with references + N ≤ 15", () => {
 			for (const [refs, n] of [
 				[1, 2],
