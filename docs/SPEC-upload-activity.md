@@ -450,6 +450,7 @@ Documentation read on 2026-12-08 with free web fetches, plus the owner-requested
 | ToAPIs [file list](https://docs.toapis.com/docs/en/api-reference/account/files/list.md) `06684ccb…4ca2` and [retention](https://docs.toapis.com/docs/en/api-reference/account/files/get-retention.md) `5119d36a…4230` | Uploads are registered files; the platform default retention is 30 days and an account can shorten it; the System Access Token is required. `X-Request-Id` is documented on the Access API only. |
 | Bun 1.4.5 [fetch](https://bun.com/docs/runtime/networking/fetch) and `bun-types` 1.4.5 `globals.d.ts:2162-2173` | Timeouts through `AbortSignal`; Bun "only retries idempotent methods … never a `POST`"; the per-request `timeout` idle timer defaults to 5 minutes. |
 | [Upload pricing check](decisions.md#upload-pricing-check), 2026-12-09 | Four small uploads per provider: no balance change on either, and Poyo.ai shows only whole credits. A repeated file is stored again under a new ID. Every ToAPIs upload returned `x-request-id`; Poyo.ai returned only `cf-ray`. Poyo.ai receipts expire 72 hours out; ToAPIs receipts carry no expiry. |
+| Slice-3 loopback tests on Bun 1.4.5 (2026-12-10), `src/lib/server/providers/upload-connect.test.ts` and `upload-post.test.ts` | A refused connect (`ECONNREFUSED`) and a certificate the handshake rejects (`DEPTH_ZERO_SELF_SIGNED_CERT`, `CERT_HAS_EXPIRED`, `ERR_TLS_CERT_ALTNAME_INVALID`) fail before any body pull, and the server reads no request byte: row 3 counts them as not sent. `ECONNRESET` arrives both before any pull and after the server has read the request head, so it stays uncertain. With a reader at about 1 ms per 64 KiB chunk, a 24 MiB body's pulls led the reader by at most 5.3 MiB when the body was fully produced, inside the 8 MiB tail. |
 | Chrome [streaming requests](https://developer.chrome.com/docs/capabilities/web-apis/fetch-streaming-requests) and WHATWG [XHR](https://xhr.spec.whatwg.org/#the-upload-attribute) | "The fetch will be rejected if the connection is HTTP/1.x"; `upload` progress events with `lengthComputable`, `loaded` and `total`. |
 
 Unknowns preserved:
@@ -459,7 +460,7 @@ Unknowns preserved:
 - ToAPIs upload pricing, its rate bucket and storage quota, and the units of `X-RateLimit-Reset`;
 - Poyo.ai's upload charge, other than the owner's observation;
 - whether a ToAPIs upload URL expires before the file is deleted;
-- whether a connect or TLS failure after the pin is provably unsent on Bun 1.4.5, until the slice-3 test.
+- whether any connect failure is provably unsent beyond the four codes the slice-3 test settled on Bun 1.4.5; every other connect failure stays uncertain.
 
 ## Deferred
 
