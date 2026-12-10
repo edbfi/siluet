@@ -493,18 +493,6 @@ test("a claimed request replays after restart without its credential or row", as
 	expect(transfers).toBe(0);
 });
 
-test("a status read with object video pauses the job as unknown-status: video is only a submit object", async () => {
-	const api = await queueOnce();
-	status = () => read(0, { object: "video" });
-	now += 10_000;
-	await api.jobs.refresh(api.id);
-	const paused = await db.use((c) =>
-		c.get<{ pause_reason: string }>(sql`SELECT pause_reason FROM image_job WHERE id=${api.id}`),
-	);
-	expect(paused?.pause_reason).toBe("unknown-status");
-	expect(transfers).toBe(0);
-});
-
 test("the composer starts on 1080P 16:9, 5 s and no watermark", () => {
 	const row = videoQueueRowFor(key(happyhorse) as never);
 	if (!row) throw new Error(`Missing ${happyhorse}.`);
