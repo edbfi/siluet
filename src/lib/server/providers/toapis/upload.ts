@@ -58,10 +58,12 @@ export function interpretToapisUpload(
 	if ((success !== undefined && success !== false) || holdsReceipt(object, receiptKeys))
 		return contradictory;
 	const error = isRecord(object.error) ? object.error : null;
+	// An absent code falls through; a present one is a name or a number, and anything else,
+	// `null` included, is row 1.
+	const codes = [error && "code" in error ? error.code : undefined, object.code];
+	if (codes.some((value) => value !== undefined && !isCode(value))) return contradictory;
 	const code =
 		error?.code ?? object.code ?? (typeof object.error === "string" ? object.error : undefined);
-	// The envelope's code is a name or a number; anything else is row 1.
-	if (code != null && typeof code !== "string" && typeof code !== "number") return contradictory;
 	// Row 6, checked before row 10.
 	if (status === 400 && [code, error?.type, object.message].includes("read_request_body_failed"))
 		return bodyReadFailed;
@@ -78,3 +80,6 @@ export function interpretToapisUpload(
 		return { kind: "rejected", reason: "validation" };
 	return unknownStatus;
 }
+
+const isCode = (value: unknown): value is string | number =>
+	typeof value === "string" || typeof value === "number";

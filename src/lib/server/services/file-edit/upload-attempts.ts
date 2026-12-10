@@ -104,6 +104,8 @@ export type UploadContext = {
 	readonly closing: () => boolean;
 	/** The first earlier receipt that has expired, if any. */
 	readonly expired: () => { reason: "expired-link"; slot: number } | undefined;
+	/** Records the expired slot's `upload.failed`, so the event names that slot. */
+	readonly expiredLink: (slot: number) => void;
 	/** Every URL the call holds, so diagnostics can hide it. */
 	readonly urls: () => string[];
 };
@@ -213,11 +215,16 @@ export async function uploadWithRetries(
 			limit.reason,
 			limit.unsent ? { sent: false } : {},
 		);
+	/** An earlier receipt expired: its own slot's event ends the record. */
+	const expiredLink = (slot: number): UploadRun => {
+		ctx.expiredLink(slot);
+		return { kind: "stop", end: { stop: "expired-link", slot } };
+	};
 	/** A stop between attempts: the slot follows the one terminal rule. */
 	const between = (): UploadRun | undefined => {
 		if (ctx.closing()) return stop({ stop: "interrupted", slot: position }, null, null, "shutdown");
 		const overdue = ctx.expired();
-		if (overdue) return stop({ stop: overdue.reason, slot: overdue.slot }, null, null, "expired");
+		if (overdue) return expiredLink(overdue.slot);
 		if (now() >= limit.at) return late();
 	};
 	const gates = (time: number) =>
@@ -247,6 +254,9 @@ export async function uploadWithRetries(
 		// 1. Wait outside the send lock for any hold, cooldown, the window and the backoff.
 		const time = now();
 		const gate = await gates(time);
+		// The read is asynchronous: recheck before sleeping on its gates or resolving.
+		const crossed = between();
+		if (crossed) return crossed;
 		const until = Math.max(retryAt, gate.hold, gate.window);
 		if (until > time) {
 			await wait(
@@ -334,8 +344,7 @@ export async function uploadWithRetries(
 			if (reason === "cooldown" || reason === "hold" || reason === "window") continue;
 			if (reason === "destination") continue;
 			if (reason === "limit") return late();
-			if (reason === "expired-link")
-				return stop({ stop: reason, slot: handoff.stop.slot }, null, null, "expired");
+			if (reason === "expired-link") return expiredLink(handoff.stop.slot);
 			return stop({ stop: "interrupted", slot: position }, null, null, "shutdown");
 		}
 		const attempt = sent + 1;

@@ -236,6 +236,23 @@ describe("ToAPIs upload envelopes", () => {
 					});
 	});
 
+	test("row 1: a present null code is no envelope, unlike an absent one", () => {
+		for (const body of [
+			{ success: false, code: null },
+			{ success: false, error: { code: null } },
+			{ error: { code: null } },
+		])
+			for (const status of [400, 401, 413, 422])
+				expect(toapis(status, body)).toEqual({
+					kind: "unknown",
+					row: 1,
+					retry: false,
+					reason: "contradictory",
+				});
+		expect(toapis(400, { success: false })).toEqual({ kind: "rejected", reason: "validation" });
+		expect(toapis(401, { success: false })).toEqual({ kind: "rejected", reason: "authorization" });
+	});
+
 	test("rows 7, 8 and 12 by HTTP status", () => {
 		expect(toapis(502, html("<html>Bad gateway</html>"))).toMatchObject({ row: 7, retry: true });
 		expect(toapis(504, undefined)).toMatchObject({ row: 7, reason: "http-5xx" });

@@ -508,11 +508,73 @@ describe("stops before a sleep", () => {
 			file_stop_slot: 1,
 		});
 		expect(run.slots.map((slot) => slot.outcome)).toEqual(["stored", "unknown"]);
+		// The event names the expired slot, not the file that was retrying.
+		expect(run.events.filter((event) => event.type === "upload.failed")).toHaveLength(1);
 		expect(run.events.at(-1)).toMatchObject({
 			type: "upload.failed",
-			detail: { reason: "expired" },
+			attempt: null,
+			detail: { position: 1, files: 2, reason: "expired" },
 		});
 	});
+
+	test("a receipt that expires during the next file's lookup is named at the send boundary", async () => {
+		let lookups = 0;
+		const run = await uploadRun(
+			"poyo",
+			[
+				receipt("poyo", 1, { expires_at: new Date(start + 5000).toISOString() }),
+				receipt("poyo", 2),
+			],
+			{
+				files: 2,
+				dns: async (clock) => {
+					if (++lookups === 2) clock.now += 10_000;
+					return "93.184.216.34";
+				},
+			},
+		);
+		expect(lookups).toBe(2);
+		expect(run.posts).toHaveLength(1);
+		expect(run.edits).toBe(0);
+		expect(run.job).toMatchObject({ file_stop: "expired-link", file_stop_slot: 1 });
+		expect(run.events.filter((event) => event.type === "upload.failed")).toHaveLength(1);
+		expect(run.events.at(-1)).toMatchObject({
+			type: "upload.failed",
+			attempt: null,
+			detail: { position: 1, files: 2, reason: "expired" },
+		});
+	});
+
+	for (const held of [false, true])
+		test(`a gate read that crosses the 90-minute cap stops ${held ? "instead of sleeping on a hold" : "before the lookup"}`, async () => {
+			let lookups = 0;
+			const run = await uploadRun("toapis", [{ status: 503, text: "busy" }, receipt("toapis")], {
+				// The first attempt answers just before the cap; the retry's gate read crosses it.
+				onPost: (n, clock) => {
+					if (n === 1) clock.now = start + 90 * 60_000 - 2000;
+				},
+				onWake: async (clock, db) => {
+					clock.now += 1500;
+					if (held)
+						await db.use((tx) =>
+							tx.run(
+								sql`UPDATE provider_gate SET upload_after=${clock.now + 60_000} WHERE provider='toapis'`,
+							),
+						);
+				},
+				dns: async () => {
+					lookups++;
+					return "93.184.216.34";
+				},
+			});
+			expect(run.clock.now).toBeGreaterThan(start + 90 * 60_000);
+			expect(run.slept).toEqual([1000]);
+			expect(lookups).toBe(1);
+			expect(run.posts).toHaveLength(1);
+			expect(run.edits).toBe(0);
+			expect(run.slots).toEqual([{ position: 1, outcome: "unknown", attempts: 1, uncertain: 1 }]);
+			expect(run.events.at(-1)).toMatchObject({ type: "upload.failed", detail: { reason: "cap" } });
+		});
 
 	test("the file's 90-minute cap stops the job before a sleep", async () => {
 		const busy: Reply = { status: 503, text: "busy" };

@@ -187,6 +187,7 @@ export function fileDispatcher(
 							signal: shutdown,
 							closing,
 							expired,
+							expiredLink,
 							urls: () => [...sent.keys()],
 						},
 						{ position, stage, bytes },

@@ -72,6 +72,8 @@ type Options = {
 	onPost?: (n: number, clock: { now: number }, db: Installation) => Promise<void> | void;
 	/** Runs during each wait. */
 	onSleep?: (db: Installation) => Promise<void>;
+	/** Runs inside the first database read after each wait, the gate read, before it reads. */
+	onWake?: (clock: { now: number }, db: Installation) => Promise<void> | void;
 };
 
 export async function uploadRun(
@@ -149,7 +151,22 @@ export async function uploadRun(
 			return new Response(payload, { status: reply.status, headers: reply.headers });
 		};
 		const progress = createUploadProgress();
-		const dispatch = fileDispatcher(db, "runtime", () => {}, {
+		let woke = false;
+		const gated: Installation = options.onWake
+			? new Proxy(db, {
+					get(target, name) {
+						if (name !== "use") return Reflect.get(target, name, target);
+						return async (work: Parameters<Installation["use"]>[0]) => {
+							if (woke) {
+								woke = false;
+								await options.onWake?.(clock, target);
+							}
+							return target.use(work);
+						};
+					},
+				})
+			: db;
+		const dispatch = fileDispatcher(gated, "runtime", () => {}, {
 			now: () => clock.now,
 			random: () => 0,
 			balance: async () => {
@@ -163,6 +180,7 @@ export async function uploadRun(
 				await options.onSleep?.(db);
 				slept.push(ms);
 				clock.now += Math.max(0, ms);
+				woke = true;
 			},
 			pin: async (endpoint, bound) => {
 				if (typeof bound === "number")
