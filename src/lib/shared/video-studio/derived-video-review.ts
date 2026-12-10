@@ -361,7 +361,8 @@ function scalarWording(row: VideoQueueRow, input?: Readonly<Record<string, unkno
 				scalar.push("ToAPIs documents no special meaning for seed -1 on this model.");
 		}
 	}
-	// Always sent from its documented default `false`.
+	// Always sent: from the page's documented default `false`, or, where a page states none (Kling
+	// v2.6, v3 and v3 Omni), from `false` as the composer's explicit choice (*Unresolved defaults*).
 	if (offers("watermark"))
 		scalar.push(
 			`Watermark is ${input?.watermark === true ? "on" : "off"}. ToAPIs does not document the watermark style.`,
