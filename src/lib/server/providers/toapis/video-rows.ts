@@ -750,6 +750,113 @@ const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> =
 	"MiniMax-H3-Lite": h3Contract("MiniMax-H3-Lite", 4),
 	"MiniMax-H3-Max": h3Contract("MiniMax-H3-Max", 5),
 	"grok-video-1.5": grokContract,
+	// https://docs.toapis.com/docs/en/api-reference/videos/wan2.6/generation
+	// Lines 74–90 state output pixels for the separate size input. Lines 271–286
+	// show a text request with size and without resolution. Rule 7 binds MP4 and the submit
+	// objects for this text key. The measured tier request supplies no explicit-size frame evidence.
+	"wan2.6": admitted(
+		"wan2.6",
+		"a8a3e900f582e23b42b687a8b9fc5a61a35d16dc71e39c80cc6f4080819f90c9",
+		{ seconds: 15, quote: "Text-to-video / Image-to-video: integer `2` to `15` seconds" },
+		{
+			fixed: { disable_nsfw: false },
+			d4: { d4: "open-absent" },
+			containerChecked: true,
+			recovery: "uncorrelated",
+			submitObjects: ["video", "generation.task"],
+			recorded: [
+				{
+					wire: "resolution",
+					type: "string",
+					values: ["720p", "1080p"],
+					default: "1080p",
+					reason: "held",
+					line: 78,
+					quote:
+						"Takes effect only when **`resolution` is omitted**; if `resolution` is provided, the server uses `resolution` instead",
+				},
+				{
+					wire: "aspect_ratio",
+					type: "string",
+					values: ["16:9", "9:16", "1:1", "4:3", "3:4"],
+					reason: "held",
+					line: 90,
+					quote: "When `resolution` is provided, `resolution` takes precedence.",
+				},
+				{
+					wire: "seconds",
+					type: "integer",
+					default: 5,
+					range: { min: 2, max: 15 },
+					reason: "alias",
+					line: 114,
+					quote: "Compatible alias: `seconds` (passing conflicting values returns `400`)",
+				},
+				{
+					wire: "generate_audio",
+					type: "boolean",
+					default: true,
+					reason: "alias",
+					line: 136,
+					quote:
+						"Whether to generate audio in the video (compatible alias: `generate_audio`; conflicting values return `400`)",
+				},
+				media(
+					"image_urls",
+					"string[]",
+					61,
+					"Reference image URL array for image-to-video mode (only supports 1 image)",
+					1,
+				),
+				...["input_reference", "reference_images", "images", "image"].map(
+					(wire): RecordedVideoField => ({
+						wire,
+						type: "string[]",
+						reason: "alias",
+						line: 67,
+						quote: "Compatible aliases: `input_reference`, `reference_images`, `images`, `image`",
+					}),
+				),
+				{
+					wire: "metadata",
+					type: "object",
+					reason: "held",
+					line: 148,
+					quote: "Model-specific extended parameters",
+				},
+				media("metadata.reference_urls", "string[]", 158, "Supports 1 to 3 reference videos", 3),
+				{
+					wire: "metadata.negative_prompt",
+					type: "string",
+					reason: "held",
+					line: 167,
+					quote:
+						"Negative prompt — describe content you do not want in the video, maximum **500 characters**.",
+				},
+				{
+					wire: "metadata.shot_type",
+					type: "string",
+					values: ["single", "multi"],
+					reason: "held",
+					line: 173,
+					quote: "Shot type (applies to text-to-video and reference video modes)",
+				},
+				media(
+					"metadata.audio_url",
+					"string",
+					181,
+					"Custom reference audio URL (WAV or MP3, 3-30 seconds, up to 15 MB)",
+				),
+				{
+					wire: "metadata.template",
+					type: "string",
+					reason: "held",
+					line: 185,
+					quote: "Video effect template name",
+				},
+			],
+		},
+	),
 	"wan3.0-video": wanContract("wan3.0-video"),
 	"wan3.0-video-prime": wanContract("wan3.0-video-prime"),
 	// https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-flash/generation

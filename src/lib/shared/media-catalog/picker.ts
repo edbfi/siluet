@@ -80,8 +80,7 @@ export const queuedVideoChoices: readonly ReviewOnlyRow[] = [
 ];
 /**
  * ToAPIs text-to-video keys held after a paid check settled their container (G11a), each with its
- * first missing fact. The two Hailuo pages give no frame size. Wan 2.6's measured frame
- * applies to the recorded request, which omitted the D4 field.
+ * first missing fact. The two Hailuo pages give no frame size.
  */
 const toapisHeldVideoRows: readonly ReviewOnlyRow[] = [
 	{
@@ -97,14 +96,6 @@ const toapisHeldVideoRows: readonly ReviewOnlyRow[] = [
 		media: "video",
 		operations: ["text-to-video"],
 		reason: "ToAPIs does not document this model's video frame size",
-	},
-	{
-		provider: "toapis",
-		model: "wan2.6",
-		media: "video",
-		operations: ["text-to-video"],
-		reason:
-			"The 720p × 16:9 check returned 1,920 × 1,080. Siluet still needs frame evidence for a request with disable_nsfw: false",
 	},
 ];
 /** Derived video rows that only Review: Poyo.ai's, then ToAPIs' held text keys. */

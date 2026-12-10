@@ -58,12 +58,12 @@ test("records an admission decision and public evidence for every G11 text-to-vi
 		.filter((model) => model !== "seedance-2-5");
 	expect([...seen].sort()).toEqual([...new Set(historical)].sort());
 	expect(byDisposition).toEqual({
-		correlation: 19,
+		correlation: 18,
 		"output-count": 4,
 		redirected: 1,
 		unsupported: 1,
 		"exact-global-contract": 4,
-		covered: 22,
+		covered: 23,
 	});
 });
 
@@ -983,4 +983,85 @@ describe("the rule 7 Kling 4.0 text rows", () => {
 			expect(frame && fitsLabelFrame(frame)).toBe(true);
 		}
 	});
+});
+
+test("Wan 2.6 admits only its documented explicit text sizes within D6", () => {
+	const key = {
+		provider: "toapis",
+		model: "wan2.6",
+		route: "POST /v1/videos/generations",
+		operation: "text-to-video",
+	} as const;
+	const row = toapisVideoQueueRowFor(key);
+	if (!row) throw new Error("Missing Wan 2.6 explicit-size descriptor.");
+	expect(countNoteProblem(row)).toBeNull();
+	expect(containerNoteProblem(row)).toBeNull();
+	expect(row).toMatchObject({
+		d4: { d4: "open-absent" },
+		recovery: "uncorrelated",
+		submitObjects: ["video", "generation.task"],
+		save: { seconds: 15, basis: "provider" },
+	});
+	const sizes = [
+		"1280*720",
+		"720*1280",
+		"960*960",
+		"1088*832",
+		"832*1088",
+		"1920*1080",
+		"1080*1920",
+		"1440*1440",
+		"1632*1248",
+		"1248*1632",
+	];
+	expect(row.fields.find(({ wire }) => wire === "size")).toMatchObject({
+		values: sizes,
+		preselect: "1920*1080",
+	});
+	const scalars = { duration: 5, audio: true, watermark: false, prompt_extend: true };
+	const draft = { model: key.model, operation: key.operation, prompt: " A quiet pier " };
+	for (const size of sizes) {
+		const [width, height] = size.split("*").map(Number);
+		expect(fitsLabelFrame({ width, height })).toBe(true);
+		const options = { ...scalars, size };
+		const checked = validateDerivedVideoDraft(row, { ...draft, options });
+		if (!checked.ok) throw new Error(JSON.stringify(checked.errors));
+		expect(buildToapisDerivedVideoBody(row, checked.draft) as Record<string, unknown>).toEqual({
+			...options,
+			model: key.model,
+			prompt: "A quiet pier",
+			disable_nsfw: false,
+		});
+	}
+	const exact = { ...scalars, duration: 15, size: "1280*720", seed: 0 };
+	const seeded = validateDerivedVideoDraft(row, { ...draft, options: exact });
+	if (!seeded.ok) throw new Error(JSON.stringify(seeded.errors));
+	expect(buildToapisDerivedVideoBody(row, seeded.draft) as Record<string, unknown>).toMatchObject({
+		duration: 15,
+		seed: 0,
+	});
+	const tierSelections = ["720p", "1080p"].flatMap((resolution) =>
+		["16:9", "9:16", "1:1", "4:3", "3:4"].map((aspect_ratio) => ({
+			...scalars,
+			resolution,
+			aspect_ratio,
+		})),
+	);
+	for (const options of [
+		scalars,
+		...tierSelections,
+		{ ...scalars, size: "1280*720", duration: 16 },
+		{ ...scalars, size: "1280*720", seed: 1.5 },
+		{ ...scalars, size: "1280*720", resolution: "720p" },
+		{ ...scalars, size: "1280*720", aspect_ratio: "16:9" },
+		{ ...scalars, size: "1280x720" },
+		{ ...scalars, size: "16:9" },
+		{ ...scalars, size: "1280*721" },
+		{ ...scalars, size: "1921*1080" },
+		{ ...scalars, size: "1280*720", metadata: { shot_type: "multi" } },
+		{ ...scalars, size: "1280*720", disable_nsfw: false },
+	])
+		expect(validateDerivedVideoDraft(row, { ...draft, options }).ok).toBe(false);
+	for (const operation of ["first-frame-to-video", "video-reference-to-video"] as const)
+		expect(toapisVideoQueueRowFor({ ...key, operation })).toBeUndefined();
 });

@@ -266,6 +266,13 @@ const admittedText: Readonly<
 		title: "seedance-2.5-ext API reference",
 		representative: "seedance-2-ext",
 	},
+	"wan2.6": {
+		page: `${toapisVideoPage}/wan2.6/generation`,
+		title: "Wan 2.6 API reference",
+		representative: null,
+		verifiedFor:
+			"text-to-video with explicit pixel dimensions and task-ID tracking in offline fixtures",
+	},
 	// The `ratio` wire and uncorrelated recovery's verified representative (G11a Wan 3.0 amendment).
 	"wan3.0-video": {
 		page: `${toapisVideoPage}/wan3.0/generation`,
@@ -442,6 +449,10 @@ function admittedTextWording(row: VideoQueueRow, input?: Readonly<Record<string,
 		// Wan's page documents no fallback; its Review states the missing lookup instead.
 		...(row.recovery === "uncorrelated" && { routing: uncorrelatedDisclosure }),
 		...(admitted.routing !== undefined && { routing: admitted.routing ?? undefined }),
+		...(row.key.model === "wan2.6" &&
+			typeof input?.size === "string" && {
+				framing: `ToAPIs specifies ${input.size.replace("*", " × ")} output pixels for this size. Gallery checks the delivered clip against its Save limits.`,
+			}),
 		...(scalarOptions.length && { scalarOptions }),
 		evidence: { url: admitted.page, date: row.page.accessed, title: admitted.title },
 	};

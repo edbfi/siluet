@@ -590,7 +590,16 @@ describe("rule 7 adopts the three video acknowledgements on unhedged pages", () 
 		expect(containerNoteProblem(row, videoStatusGuide.sha256, [productionRecord])).toBe(
 			containerNoteBlocker,
 		);
-		expect(toapisVideoQueueRowFor(row.key)).toBeUndefined();
+		const queued = toapisVideoQueueRowFor(row.key);
+		expect(queued?.fixed).toEqual({ disable_nsfw: false });
+		expect(queued?.fields.map(({ wire }) => wire)).toEqual([
+			"duration",
+			"size",
+			"audio",
+			"watermark",
+			"prompt_extend",
+			"seed",
+		]);
 	});
 
 	// Each edit contradicts rule 3 or rule 7 and leaves the row Review-only.

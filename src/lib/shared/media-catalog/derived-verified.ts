@@ -14,6 +14,7 @@ import {
 	klingV3TextKey,
 	miniImageAudioKey,
 	miniTextKey,
+	wan26TextKey,
 	wanTextKey,
 } from "./toapis-video-rows";
 
@@ -54,6 +55,12 @@ export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		key: extTextKey,
 		classes: ["enum", "integer"],
 		profile: "toapis-ext-text",
+		evidence: { d4: "open-absent" },
+	},
+	{
+		key: wan26TextKey,
+		classes: ["enum", "integer", "boolean", "optional seed"],
+		profile: "toapis-wan26-text",
 		evidence: { d4: "open-absent" },
 	},
 	{

@@ -363,8 +363,7 @@
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/wan2.6/generation",
 			"accessed": "2026-12-09",
 			"sha256": "a8a3e900f582e23b42b687a8b9fc5a61a35d16dc71e39c80cc6f4080819f90c9",
-			"disposition": "correlation",
-			"firstMissing": "frames: the 720p × 16:9 check measured 1,920 × 1,080, but omitted disable_nsfw: false, which D4 requires in production"
+			"disposition": "covered"
 		},
 		{
 			"model": "wan3.0-video",
