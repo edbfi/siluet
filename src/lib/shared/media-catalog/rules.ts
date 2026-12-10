@@ -961,7 +961,7 @@ export type HeldTier = {
 /**
  * Nano Banana 3's 8K is JPEG only ("`8K` defaults to and uses `jpeg`", docs line 45), and its model
  * page publishes it "Up to 8192×8192 pixels at 1:1 and 10880×6120 at 16:9"
- * (https://poyo.ai/models/nano-banana-3, sha256 e5dc42e0…, read 2026-12-10): 67,108,864 and
+ * (https://poyo.ai/models/nano-banana-3, sha256 8ca14d37…, re-read 2026-12-10): 67,108,864 and
  * 66,585,600 px, each over the 20,000,000 px every profile saves as JPEG. So the tier is held.
  */
 export const heldTiers: readonly HeldTier[] = [

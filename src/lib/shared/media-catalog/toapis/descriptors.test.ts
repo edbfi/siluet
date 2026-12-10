@@ -163,8 +163,7 @@ const expected: Record<string, Omit<ToapisPage, "accessed">> = {
 		verdicts: {
 			"text-to-image": {
 				state: "pending" as const,
-				reason:
-					"request: no descriptor types the page's fields",
+				reason: "request: no descriptor types the page's fields",
 			},
 		},
 	},

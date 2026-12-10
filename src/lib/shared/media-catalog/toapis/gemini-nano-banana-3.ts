@@ -3,7 +3,7 @@ import type { ToapisPage } from "./descriptor";
 /**
  * Stub descriptor of ToAPIs' Gemini Nano Banana 3 page, typed only as far as its key verdict needs.
  * The page links the status route (line 313) and fixes `n` at `1` (line 66), but no descriptor
- * types its fields yet and the owner has not admitted the ID, so its keys stay pending. Since
+ * types its fields yet, so its keys stay pending. Since
  * 2026-12-10 it also documents `background` (`auto`, `transparent` or `opaque`, lines 91–103).
  */
 export const geminiNanoBanana3Page: ToapisPage = {
@@ -24,8 +24,7 @@ export const geminiNanoBanana3Page: ToapisPage = {
 	verdicts: {
 		"text-to-image": {
 			state: "pending",
-			reason:
-				"request: no descriptor types the page's fields",
+			reason: "request: no descriptor types the page's fields",
 		},
 	},
 };

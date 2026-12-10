@@ -395,7 +395,7 @@ describe("reference cells read as text cells through their record", () => {
 	});
 });
 
-describe("the 13 Review-only reference keys and their holds", () => {
+describe("the 12 Review-only reference keys and their holds", () => {
 	const frame = holdSentences.frame;
 	const webm = holdSentences.output("webm");
 	const expected: Record<string, string> = {
@@ -409,7 +409,6 @@ describe("the 13 Review-only reference keys and their holds", () => {
 		"seedance-2": frame,
 		"seedance-2-mini": frame,
 		"seedance-2.5": frame,
-		"veo3.1-fast": frame,
 		"kling-4.0": frame,
 		"vidu-q4": holdSentences.output("none"),
 	};
@@ -568,10 +567,8 @@ describe("G8b: the per-row rules of reference mode", () => {
 		for (const [model, field] of [
 			["kling-4.0-flash", "resolution"],
 			["hailuo-03", "resolution"],
-			["veo3.1-fast", "generation_type"],
 			["veo3.1-fast-official", "generation_type"],
 			["veo3.1-quality-official", "generation_type"],
-			["veo3.1-fast", "duration"],
 			["veo3.1-fast-official", "duration"],
 			["veo3.1-quality-official", "duration"],
 		] as const)
