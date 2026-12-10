@@ -1,6 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { isBriaWebpKey } from "../../../shared/image-studio/bria-webp";
 import {
 	buildDerivedFor,
 	derivedPricedInput,
@@ -19,6 +18,13 @@ import {
 	type StageDescriptor,
 	slotPlaceholder,
 } from "../../../shared/image-studio/file-edit";
+import {
+	isBriaWebpKey,
+	isQwenWebpKey,
+	qwenWebpProfile,
+	qwenWebpQualified,
+	withinQwenWebpDimensions,
+} from "../../../shared/image-studio/local-webp";
 import { localReferenceLimit } from "../../../shared/image-studio/references";
 import { createImageReview, redactPrompt } from "../../../shared/image-studio/review";
 import { estimateReviewPrice } from "../../../shared/image-studio/review-price";
@@ -35,6 +41,7 @@ import { seedreamRoutes } from "../../../shared/media-catalog/registry";
 import { miniLocalFrameKey } from "../../../shared/media-catalog/toapis-video-rows";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
+import { maxLocalWebpBytes } from "../../../shared/media-staging/limits";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import type { PriceEstimate } from "../../../shared/pricing/estimate";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
@@ -173,6 +180,8 @@ const admissions = 3;
 
 export type FileQueueOptions = {
 	loadFeeds?: typeof loadStudioPricingFeeds;
+	/** Test the exact candidate through the same admission path as a qualified build. */
+	admitQwenWebp?: boolean;
 	now?: () => number;
 	readCleaning?: () => Promise<CleaningSetting>;
 	/** The runtime's `siluet:stopping` signal: admission closes before storage does. */
@@ -196,6 +205,7 @@ export type FileQueueOptions = {
 const inventoryOrigin = seedreamRoutes.toapis.origin;
 
 type StagedFiles = Pick<FileRequest, "files">;
+const hasWebp = ({ files }: StagedFiles) => files.some(({ stage }) => stage.mime === "image/webp");
 type Provider = FileRequest["input"]["provider"];
 
 /** A staged copy agrees with the setting: cleaned while cleaning is on, original while off. */
@@ -241,10 +251,16 @@ const roleCounts = (row: ReadQueueRow, live: DerivedFileRequest) =>
  * A derived file request's current row, schemas and template, or null when the row is gone or
  * no longer accepts the draft: the shared validation, then both pinned schemas, no defaults.
  */
-function resolveFile(live: DerivedFileRequest, rows: DerivedRows, contracts: ImageContracts) {
+function resolveFile(
+	live: DerivedFileRequest,
+	rows: DerivedRows,
+	contracts: ImageContracts,
+	admitQwenWebp: boolean,
+) {
 	if (
-		live.files.some(({ stage }) => stage.mime === "image/webp") &&
-		(!isBriaWebpKey(live.key) || live.slots.length !== 1)
+		hasWebp(live) &&
+		(live.slots.length !== 1 ||
+			!(isBriaWebpKey(live.key) || (admitQwenWebp && isQwenWebpKey(live.key))))
 	)
 		return null;
 	const found = rows.row(live.key);
@@ -301,7 +317,8 @@ function limit(
 	references?: QueueReferences,
 ) {
 	const provider = live.input.provider;
-	const maxBytes = referenceFileByteLimit(provider, references);
+	const configured = referenceFileByteLimit(provider, references);
+	const maxBytes = hasWebp(live) ? Math.min(configured, maxLocalWebpBytes) : configured;
 	const over = live.files.find(({ stage }) => stage.size > maxBytes);
 	return over
 		? ({
@@ -318,12 +335,14 @@ function limit(
 function shapeRefusal(
 	live: StagedFiles,
 	modes: readonly StageMode[],
-	references?: QueueReferences,
+	references: QueueReferences | undefined,
+	key: InventoryKey,
 ) {
 	const index = modes.findIndex(
 		(mode, index) =>
 			referenceFileShapeError(references, mode) ||
-			(live.files[index].stage.mime === "image/webp" && !withinWebpDimensions(mode)),
+			(live.files[index].stage.mime === "image/webp" &&
+				!(isQwenWebpKey(key) ? withinQwenWebpDimensions(mode) : withinWebpDimensions(mode))),
 	);
 	return index === -1 ? null : { error: "invalid" as const, position: live.files[index].position };
 }
@@ -336,6 +355,7 @@ export async function createFileQueue(
 	dispatch: ReturnType<typeof fileDispatcher>,
 	{
 		loadFeeds = loadStudioPricingFeeds,
+		admitQwenWebp = qwenWebpQualified,
 		now = Date.now,
 		readCleaning = mediaCleaning(db).read,
 		shutdown,
@@ -511,7 +531,11 @@ export async function createFileQueue(
 					stage.transform === "original" ? cleanupRules.original : cleanupRules.cleaned,
 					neutralFilename(stage.mime),
 					...(stage.mime === "image/webp"
-						? ["still-webp-v1", modes[index].width, modes[index].height]
+						? [
+								isQwenWebpKey(live.key) ? qwenWebpProfile : "still-webp-v1",
+								modes[index].width,
+								modes[index].height,
+							]
 						: []),
 				]),
 				{ enabled: setting.enabled, revision: setting.revision },
@@ -1017,8 +1041,8 @@ export async function createFileQueue(
 		);
 	}
 	/** A ToAPIs file Review's access evidence, with one automatic check on a stale snapshot. */
-	async function toapisAccess(key: InventoryKey, revision: number) {
-		if (inventory) return inventory.review(key, "image");
+	async function toapisAccess(key: InventoryKey, revision: number, refresh = true) {
+		if (refresh && inventory) return inventory.review(key, "image");
 		const access = await db.use((tx) =>
 			inventoryAccess(
 				tx,
@@ -1180,7 +1204,7 @@ export async function createFileQueue(
 											}
 											const badShape = miniFrame
 												? miniFrameShapeAnswer(modes[0])
-												: shapeRefusal(live, modes, plan.references);
+												: shapeRefusal(live, modes, plan.references, plan.key);
 											if (badShape) {
 												refused = badShape;
 												return false;
@@ -1400,7 +1424,7 @@ export async function createFileQueue(
 			!timingSafeEqual(Buffer.from(signed), Buffer.from(derivedSignature(id, terms, scope, live)))
 		)
 			return invalid;
-		const resolved = resolveFile(live, rows, contracts);
+		const resolved = resolveFile(live, rows, contracts, admitQwenWebp);
 		if (!resolved) return stale();
 		const bound = wording(resolved.row, live.draft.options);
 		if (derivedBlocked(resolved.row, bound)) return invalid;
@@ -1432,7 +1456,7 @@ export async function createFileQueue(
 	async function reviewDerived(scope: OwnerScope, live: DerivedFileRequest) {
 		const tooMany = uploads(live);
 		if (tooMany) return tooMany;
-		const resolved = resolveFile(live, rows, contracts);
+		const resolved = resolveFile(live, rows, contracts, admitQwenWebp);
 		if (!resolved) return invalid;
 		const bound = wording(resolved.row, live.draft.options);
 		if (derivedBlocked(resolved.row, bound)) return invalid;
@@ -1454,10 +1478,12 @@ export async function createFileQueue(
 			setting.revision,
 		);
 		if ("stale" in result) return stale(result.stale.map((index) => live.files[index].position));
-		const badShape = shapeRefusal(live, result.reviewed, resolved.row.references);
+		const badShape = shapeRefusal(live, result.reviewed, resolved.row.references, live.key);
 		if (badShape) return badShape;
 		const evidence =
-			live.input.provider === "toapis" ? await toapisAccess(live.key, saved.revision) : null;
+			live.input.provider === "toapis"
+				? await toapisAccess(live.key, saved.revision, !(isQwenWebpKey(live.key) && hasWebp(live)))
+				: null;
 		const files = live.files.map((file, index) => ({
 			...file,
 			stage: result.reviewed[index].descriptor,

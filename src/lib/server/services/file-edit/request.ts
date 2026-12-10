@@ -1,10 +1,10 @@
-import { isBriaWebpKey } from "../../../shared/image-studio/bria-webp";
 import type { DerivedDraft, DerivedReference } from "../../../shared/image-studio/derived";
 import {
 	filePlaceholder,
 	type StageDescriptor,
 	slotPlaceholder,
 } from "../../../shared/image-studio/file-edit";
+import { isBriaWebpKey, isQwenWebpKey } from "../../../shared/image-studio/local-webp";
 import {
 	maxReferenceSlots,
 	parseReferenceUrl,
@@ -255,7 +255,9 @@ function parseDerivedFile(
 	if (!checked || "error" in checked) return checked;
 	if (
 		checked.files.some(({ stage }) => stage.mime === "image/webp") &&
-		(!isBriaWebpKey(shape.key) || slots.length !== 1 || own.length !== 1)
+		(!(isBriaWebpKey(shape.key) || isQwenWebpKey(shape.key)) ||
+			slots.length !== 1 ||
+			own.length !== 1)
 	)
 		return null;
 	const signed = slots.map(

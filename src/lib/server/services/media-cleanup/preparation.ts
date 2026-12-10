@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import sharp from "sharp";
+import type { qwenWebpProfile } from "../../../shared/image-studio/local-webp";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import type { PreparedStageMedia } from "../../../shared/media-staging/descriptor";
+import { maxLocalWebpBytes } from "../../../shared/media-staging/limits";
 import { mediaCleaning } from "../../db/media-cleaning";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { BodyLimitError, readBounded } from "../../http/read-bounded";
@@ -128,6 +130,7 @@ export function createMediaPreparation(
 		commit: (media: PreparedMedia, stop: PreparationStop) => Promise<T>,
 		/** Called with the setting this preparation was admitted under, once it is read. */
 		noted?: (setting: CleaningSetting) => void,
+		profile?: typeof qwenWebpProfile,
 	): Promise<T> {
 		const deadline = monotonic() + deadlineMs;
 		const timeout = new AbortController();
@@ -157,6 +160,14 @@ export function createMediaPreparation(
 		interrupted.catch(() => {});
 		const race = <V>(work: Promise<V>) => Promise.race([slot.track(work), interrupted]);
 		let committing = false;
+		const maxBytes = profile ? maxLocalWebpBytes : maxPreparationBytes;
+		const tooLarge = () =>
+			profile
+				? new PreparationError("limit", [
+						"The WebP exceeds 10 MB.",
+						"Export a smaller still SDR WebP.",
+					])
+				: failure("limit");
 		try {
 			const input =
 				source instanceof Uint8Array
@@ -164,14 +175,19 @@ export function createMediaPreparation(
 					: // A cancelled request body may never settle its pending read. It holds no
 						// native work, so the slot does not wait for it.
 						await Promise.race([
-							readBounded(source, maxPreparationBytes, check, stopped).catch((error) => {
-								throw error instanceof BodyLimitError ? failure("limit") : error;
+							readBounded(source, maxBytes, check, stopped).catch((error) => {
+								throw error instanceof BodyLimitError ? tooLarge() : error;
 							}),
 							interrupted,
 						]);
 			check();
-			if (input.byteLength > maxPreparationBytes) throw failure("limit");
+			if (input.byteLength > maxBytes) throw tooLarge();
 			const mime = mediaMime(input);
+			if (profile && mime !== "image/webp")
+				throw new PreparationError("format", [
+					"Unsupported image format.",
+					"Choose a still SDR WebP.",
+				]);
 			if (!mime) throw failure("format");
 			// The setting in force once the body arrives decides the mode for this preparation.
 			const cleaning = await race(readCleaning()).catch((error) => {
@@ -180,7 +196,7 @@ export function createMediaPreparation(
 			noted?.(cleaning);
 			const webp =
 				mime === "image/webp"
-					? await race(prepareWebp(input, { clean: cleaning.enabled, signal: stopped }))
+					? await race(prepareWebp(input, { clean: cleaning.enabled, signal: stopped, profile }))
 					: null;
 			const cleaned =
 				webp ??

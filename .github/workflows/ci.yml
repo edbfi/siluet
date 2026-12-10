@@ -234,6 +234,13 @@ jobs:
             *) echo "::error::Unexpected Seedance qualification mode: $mode"; exit 1 ;;
           esac
           SILUET_SEEDANCE_QUALIFICATION="$mode" SILUET_SEEDANCE_FIXTURE_BUILD="$fixture_build" bun run --bun smoke tests/browser/catalog-text-to-video.spec.ts --project="$BROWSER" --grep "$pattern" --workers=1 --reporter=list --output="test-results/${BROWSER}-seedance-qualification"
+      - name: Check Qwen local WebP qualification
+        if: matrix.lane == 'gallery'
+        run: |
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          bun tests/browser/prepare-qwen-webp-fixture-build.ts "$scratch"
+          SILUET_QWEN_WEBP_FIXTURE_BUILD="$scratch" bun run --bun smoke tests/browser/qwen-webp.spec.ts --project="$BROWSER" --workers=1 --reporter=list --output="test-results/${BROWSER}-qwen-webp"
       - name: Export shared workspace assets before Chromium workers start
         if: matrix.browser == 'chromium' && matrix.lane != 'gallery'
         run: |
@@ -295,6 +302,9 @@ jobs:
       - name: Measure Bria WebP preparation and Gallery contention
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' && env.BUDGETS == 'true' }}
         run: bun scripts/gallery/measure-bria-webp.ts
+      - name: Measure Qwen WebP preparation and Gallery contention
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' && env.BUDGETS == 'true' }}
+        run: bun scripts/gallery/measure-bria-webp.ts --qwen
       - name: Measure W1 WAV preparation and Gallery contention
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' && env.BUDGETS == 'true' }}
         run: bun scripts/media-cleanup/measure-wav.ts
@@ -358,6 +368,8 @@ jobs:
         run: bun test --timeout 60000 ./src/lib/server/services/gallery/budget.test.ts
       - name: Measure Bria WebP preparation and Gallery contention
         run: bun scripts/gallery/measure-bria-webp.ts
+      - name: Measure Qwen WebP preparation and Gallery contention
+        run: bun scripts/gallery/measure-bria-webp.ts --qwen
       - name: Measure W1 WAV preparation and Gallery contention
         run: bun scripts/media-cleanup/measure-wav.ts
       - run: bun run --bun build

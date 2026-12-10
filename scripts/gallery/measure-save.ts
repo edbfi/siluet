@@ -35,6 +35,7 @@ import type { RuntimeInstallation } from "../../src/lib/server/db/runtime-instal
 import type { Transport } from "../../src/lib/server/services/gallery/download";
 import { imageJobContract } from "../../src/lib/server/services/queue/contract";
 import { galleryProfile, largeImageKeys } from "../../src/lib/shared/gallery/limits";
+import { qwenWebpProfile } from "../../src/lib/shared/image-studio/local-webp";
 import type { WavPreparationMeasurement } from "../media-cleanup/wav-preparation";
 
 // The calibration runs before the database, sharp and the Gallery modules load, because their
@@ -648,11 +649,49 @@ async function drain(response: Response) {
 	return hash.digest("hex");
 }
 
+type QwenPreparation = { enabled: boolean };
+
 /** Prepare `path` through the D7 cleanup slot, as a staged reference upload would. */
-async function prepare(modules: Modules, installation: RuntimeInstallation, path: string) {
-	const prepareMedia = modules.createMediaPreparation(installation);
-	const bytes = new Uint8Array(await Bun.file(path).arrayBuffer());
-	return prepareMedia(bytes, new AbortController().signal, async () => "prepared");
+async function prepare(
+	modules: Modules,
+	installation: RuntimeInstallation,
+	path: string,
+	qwen?: QwenPreparation,
+) {
+	const prepareMedia = modules.createMediaPreparation(
+		installation,
+		qwen && {
+			readCleaning: async () => ({ enabled: qwen.enabled, revision: 0 }),
+		},
+	);
+	const signal = new AbortController().signal;
+	if (!qwen) {
+		const bytes = new Uint8Array(await Bun.file(path).arrayBuffer());
+		return prepareMedia(bytes, signal, async () => "prepared");
+	}
+	const [{ createScratchPool }, { createStages }] = await Promise.all([
+		import("../../src/lib/server/services/media-staging/scratch"),
+		import("../../src/lib/server/services/media-staging/stages"),
+	]);
+	const scratch = createScratchPool(installation);
+	await scratch.reclaim();
+	const stages = createStages(await scratch.scope("image"));
+	const scope = { owner: "fixture", session: "fixture", draft: crypto.randomUUID() };
+	try {
+		const stage = await prepareMedia(
+			Bun.file(path).stream(),
+			signal,
+			(media, stop) => stages.put(scope, media, stop),
+			undefined,
+			qwenWebpProfile,
+		);
+		if (stage.mime !== "image/webp" || stage.transform !== (qwen.enabled ? "none" : "original"))
+			throw new Error("Preparation produced an unexpected stage.");
+	} finally {
+		await stages.close();
+	}
+	if (scratch.used !== 0) throw new Error("Preparation left a scratch reservation.");
+	return "prepared";
 }
 
 type Run = {
@@ -671,6 +710,7 @@ async function run(
 	stages: Record<string, number>,
 	setup: () => Promise<void>,
 	directory: string,
+	qwen?: QwenPreparation,
 ): Promise<Run> {
 	const concurrency: Concurrency = {};
 	if (scenario === "backoff") {
@@ -692,7 +732,7 @@ async function run(
 		if (!path || paths.length !== 1) throw new Error("Preparation takes one file.");
 		await setup();
 		return {
-			outcomes: [await timed(stages, "cleanup", () => prepare(modules, installation, path))],
+			outcomes: [await timed(stages, "cleanup", () => prepare(modules, installation, path, qwen))],
 		};
 	}
 	if (scenario === "save") {
@@ -780,7 +820,7 @@ async function run(
 				if (cleaning) return;
 				concurrency.overlapped = isVerifying() && reads.running === 2;
 				cleaning = timed(stages, "cleanup", async () => {
-					if (!wavPreparation) return prepare(modules, installation, cleanupPath);
+					if (!wavPreparation) return prepare(modules, installation, cleanupPath, qwen);
 					using slot = modules.acquirePreparation(installation);
 					wav = await slot.track(
 						wavPreparation.measureWavPreparation(cleanupPath, 32_000_000, true),
@@ -806,7 +846,12 @@ async function run(
 	return { outcomes, concurrency, wav };
 }
 
-export async function measure(scenario: Scenario, profile: ProfileName, paths: readonly string[]) {
+export async function measure(
+	scenario: Scenario,
+	profile: ProfileName,
+	paths: readonly string[],
+	qwen?: QwenPreparation,
+) {
 	const calibration = calibrate();
 	// Release the calibration buffer before the scenario, so it reuses those pages.
 	Bun.gc(true);
@@ -834,6 +879,7 @@ export async function measure(scenario: Scenario, profile: ProfileName, paths: r
 			stages,
 			setup,
 			directory,
+			qwen,
 		);
 		stages.total = Math.round(performance.now() - start);
 		const after = peak() * calibration.unit;
@@ -860,11 +906,16 @@ export async function measure(scenario: Scenario, profile: ProfileName, paths: r
 
 if (import.meta.main) {
 	const [scenario, profile, ...paths] = Bun.argv.slice(2);
+	const mode = paths.at(-1);
+	const qwen =
+		mode === "--qwen-cleaned" || mode === "--qwen-original"
+			? { enabled: paths.pop() === "--qwen-cleaned" }
+			: undefined;
 	if (!scenarios.includes(scenario as Scenario))
 		throw new Error(`Unknown scenario: ${scenario ?? "none"}.`);
 	if (!profile || !Object.hasOwn(profileJobs, profile))
 		throw new Error(`Unknown profile: ${profile ?? "none"}.`);
-	const line = `GALLERY-BUDGET ${JSON.stringify(await measure(scenario as Scenario, profile as ProfileName, paths))}`;
+	const line = `GALLERY-BUDGET ${JSON.stringify(await measure(scenario as Scenario, profile as ProfileName, paths, qwen))}`;
 	console.log(line);
 	if (process.env.GITHUB_STEP_SUMMARY)
 		await appendFile(process.env.GITHUB_STEP_SUMMARY, `\n\`\`\`\n${line}\n\`\`\`\n`);

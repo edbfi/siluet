@@ -102,6 +102,7 @@ type Pool = {
 	deletes: PendingDeletes;
 	/** Sentences a size refusal adds, such as a video frame's upload limit (G8c); read when shown. */
 	limitNote: () => string;
+	stageHeaders?: (file: File) => Record<string, string>;
 };
 
 /**
@@ -316,7 +317,7 @@ export class LocalCopy {
 		this.stage = null;
 		clearTimeout(this.#expiry);
 		let staged: MediaDescriptor | null = null;
-		const { watch, turn, deletes, limitNote } = this.#pool;
+		const { watch, turn, deletes, limitNote, stageHeaders } = this.#pool;
 		try {
 			await turn(async () => {
 				// Copies removed before this one free their scratch space first.
@@ -329,7 +330,7 @@ export class LocalCopy {
 					const response = await fetch(`/image/files/${this.#draftId}`, {
 						method: "POST",
 						body: file,
-						headers: { "Content-Type": "application/octet-stream" },
+						headers: { "Content-Type": "application/octet-stream", ...stageHeaders?.(file) },
 						signal: abort.signal,
 						siluetSession: this.#session,
 					} as SessionInit);
@@ -411,6 +412,7 @@ export class LocalCopies {
 		cleaning: () => CleaningSetting | null = () => null,
 		/** A reactive getter for the sentences a size refusal adds (G8c), such as a frame's limits. */
 		limitNote: () => string = () => "",
+		stageHeaders?: (file: File) => Record<string, string>,
 	) {
 		this.#watch = new CleaningWatch(cleaning);
 		const pool: Pool = {
@@ -418,6 +420,7 @@ export class LocalCopies {
 			turn: oneAtATime(),
 			deletes: new PendingDeletes(),
 			limitNote,
+			stageHeaders,
 		};
 		this.#slots = new SlotFiles(
 			(file) => new LocalCopy(file, pool),
