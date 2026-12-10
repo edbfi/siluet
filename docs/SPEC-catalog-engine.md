@@ -360,10 +360,11 @@ The owner asked on 2026-11-26 for Gallery to support every size the providers of
 
 ### Video Save limits
 
-Every shipped limit keeps its value and basis: Seedance generation and keyframe modes 30 s (`provider`), Seedance video-edit 15 s (`provider`), and H3 Max 15 s (`provider`). A derived row needs one of two bounds:
+Every shipped limit keeps its value and basis: Seedance generation and keyframe modes 30 s (`provider`), Seedance video-edit 15 s (`provider`), and H3 Max 15 s (`provider`). A derived row needs one of three bounds:
 
 - an output bound documented for its exact operation: the integer maximum of `duration` in that operation's schema branch, or the page's stated maximum
 - an exact route bound or an upstream cap of 60 s or less, with basis `provider` or `upstream`; a wider upstream cap does not override a narrower route bound
+- for an operation with no duration field whose documentation states no output length, a limit of 60 s or less that a review set from a recorded check of that exact operation, with basis `measured` ([owner decisions, 2026-12-10](decisions.md#owner-decisions-2026-12-10))
 
 Otherwise the row is Review-only.
 
