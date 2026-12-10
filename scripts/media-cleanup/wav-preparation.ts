@@ -1,47 +1,113 @@
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { RequestEvent } from "@sveltejs/kit";
+import {
+	openRuntimeInstallation,
+	type RuntimeInstallation,
+} from "../../src/lib/server/db/runtime-installation";
+import { createWavPreparation } from "../../src/lib/server/services/media-cleanup/preparation";
 import {
 	assertWavSendSize,
 	maxWavSentBytes,
-	prepareWav,
 	WavPreparationError,
 } from "../../src/lib/server/services/media-cleanup/wav";
-import { readWavAttachment } from "../../src/lib/server/services/media-cleanup/wav-attachment";
-import { type WavSize, wavPreparationMs } from "./wav-budgets";
+import { stageFile } from "../../src/lib/server/services/media-staging/http";
+import { createScratchPool } from "../../src/lib/server/services/media-staging/scratch";
+import { createStages } from "../../src/lib/server/services/media-staging/stages";
+import { parseWavStageDescriptor } from "../../src/lib/shared/media-staging/descriptor";
+import type { WavSize } from "./wav-budgets";
 
-export async function measureWavPreparation(path: string, attachedBytes: WavSize, clean: boolean) {
-	const start = performance.now();
-	const deadline = start + wavPreparationMs;
-	const file = Bun.file(path);
-	if (file.size !== attachedBytes) throw new Error("Unexpected W1 attachment size.");
-	const input = await readWavAttachment(
-		{ body: file.stream(), headers: new Headers({ "content-length": String(attachedBytes) }) },
-		{ deadline },
-	);
-	const result = prepareWav(input, { clean, deadline });
-	const elapsedMs = performance.now() - start;
-	const preparedBytes = clean ? 68 + 15 * 48_000 * 2 * 3 : attachedBytes;
-	if (
-		result.size !== preparedBytes ||
-		result.duration !== 15 ||
-		result.frames !== 720_000 ||
-		result.sampleRate !== 48_000 ||
-		result.bitsPerSample !== 24 ||
-		result.channels !== 2 ||
-		result.channelMask !== 3 ||
-		(!clean && result.bytes !== input)
-	) {
-		throw new Error("Unexpected W1 prepared fixture.");
-	}
-
-	const tooLargeToSend = !clean && attachedBytes > maxWavSentBytes;
+export async function measureWavPreparation(
+	path: string,
+	attachedBytes: WavSize,
+	clean: boolean,
+	existing?: RuntimeInstallation,
+) {
+	const directory = existing?.directory ?? (await mkdtemp(join(tmpdir(), "siluet-w1-route-")));
 	try {
-		assertWavSendSize(result.size);
-	} catch (error) {
-		if (!tooLargeToSend || !(error instanceof WavPreparationError) || error.code !== "sent-size")
-			throw error;
-		return { attachedBytes, preparedBytes, sentBytes: 0, elapsedMs, outcome: "sent-size" };
+		const installation = existing ?? (await openRuntimeInstallation(directory));
+		try {
+			const pool = createScratchPool(installation);
+			await pool.reclaim();
+			const scratch = await pool.scope("image");
+			const stages = createStages(scratch);
+			try {
+				const setting = { revision: 0, enabled: clean };
+				const prepareLocalWav = createWavPreparation(installation, {
+					readCleaning: async () => setting,
+				});
+				const file = Bun.file(path);
+				if (file.size !== attachedBytes) throw new Error("Unexpected W1 attachment size.");
+				const draft = crypto.randomUUID();
+				const session = { username: "fixture", digest: "fixture-session" };
+				const request = new Request(`http://127.0.0.1/video/files/${draft}/audio`, {
+					method: "POST",
+					headers: {
+						"content-type": "application/octet-stream",
+						"content-length": String(attachedBytes),
+					},
+					body: file.stream(),
+				});
+				const start = performance.now();
+				const response = await stageFile(
+					{
+						request,
+						params: { draft },
+						locals: {
+							session,
+							studio: { stages, prepareLocalWav, access: { live: async () => session.username } },
+						},
+					} as unknown as RequestEvent,
+					"audio",
+				);
+				const elapsedMs = performance.now() - start;
+				if (!response.ok) throw new Error(`W1 stage route refused: ${await response.text()}`);
+				const result = await response.json();
+				const descriptor = parseWavStageDescriptor(result.stage);
+				const preparedBytes = clean ? 68 + 15 * 48_000 * 2 * 3 : attachedBytes;
+				if (
+					descriptor?.size !== preparedBytes ||
+					descriptor?.transform !== (clean ? "none" : "original") ||
+					result.wav.duration !== 15 ||
+					result.wav.sampleRate !== 48_000 ||
+					result.wav.bitsPerSample !== 24 ||
+					result.wav.channels !== 2 ||
+					pool.used !== preparedBytes
+				)
+					throw new Error("Unexpected W1 prepared fixture.");
+				await stages.discardDraft({ owner: session.username, session: session.digest, draft });
+				if (pool.used !== 0 || (await readdir(scratch.directory)).length)
+					throw new Error("The W1 route left a scratch reservation or file.");
+				const tooLargeToSend = !clean && attachedBytes > maxWavSentBytes;
+				try {
+					assertWavSendSize(descriptor.size);
+				} catch (error) {
+					if (
+						!tooLargeToSend ||
+						!(error instanceof WavPreparationError) ||
+						error.code !== "sent-size"
+					)
+						throw error;
+					return { attachedBytes, preparedBytes, sentBytes: 0, elapsedMs, outcome: "sent-size" };
+				}
+				if (tooLargeToSend) throw new Error("Review admitted an oversized W1 original.");
+				return {
+					attachedBytes,
+					preparedBytes,
+					sentBytes: preparedBytes,
+					elapsedMs,
+					outcome: "prepared",
+				};
+			} finally {
+				await stages.close();
+			}
+		} finally {
+			if (!existing) await installation.close();
+		}
+	} finally {
+		if (!existing) await rm(directory, { recursive: true, force: true });
 	}
-	if (tooLargeToSend) throw new Error("Review admitted an oversized W1 original.");
-	return { attachedBytes, preparedBytes, sentBytes: preparedBytes, elapsedMs, outcome: "prepared" };
 }
 
 export type WavPreparationMeasurement = Awaited<ReturnType<typeof measureWavPreparation>>;

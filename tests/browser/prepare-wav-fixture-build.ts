@@ -1,0 +1,36 @@
+import { readdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { clientBudgetBytes } from "../../scripts/bundle-budget";
+
+const [destination, tree = "HEAD"] = Bun.argv.slice(2);
+if (!destination) throw new Error("Provide an empty temporary directory for the W1 fixture.");
+const root = resolve(destination);
+if ((await readdir(root)).length) throw new Error("The W1 fixture directory is not empty.");
+
+const archive = Bun.spawn(["git", "archive", tree], { stdout: "pipe", stderr: "inherit" });
+const extract = Bun.spawn(["tar", "-x", "-C", root], { stdin: archive.stdout, stderr: "inherit" });
+const [archiveStatus, extractStatus] = await Promise.all([archive.exited, extract.exited]);
+if (archiveStatus || extractStatus) throw new Error("Cannot extract fixture checkout.");
+
+const gate = join(root, "src/lib/server/services/file-edit/wav-qualification.ts");
+const production = await readFile(gate, "utf8");
+const held = "export const localWavQualified: boolean = false;";
+if (!production.includes(held)) throw new Error("The W1 production gate must be closed.");
+await writeFile(gate, production.replace(held, "export const localWavQualified: boolean = true;"));
+
+await symlink(resolve("node_modules"), join(root, "node_modules"), "dir");
+const build = Bun.spawn([process.execPath, "run", "--bun", "build"], {
+	cwd: root,
+	stdout: "inherit",
+	stderr: "inherit",
+});
+if (await build.exited) throw new Error("The W1 fixture build failed.");
+const client = join(root, ".svelte-kit/output/client");
+let bytes = 0;
+for (const path of await readdir(client, { recursive: true })) {
+	if (/\.(m?js|css)$/.test(path)) bytes += (await stat(join(client, path))).size;
+}
+const headroom = clientBudgetBytes - bytes;
+if (!bytes || headroom < 2048)
+	throw new Error(`The W1 fixture has ${headroom} bytes of client headroom.`);
+console.log(`W1 fixture client: ${bytes} bytes, ${headroom} bytes of headroom.`);

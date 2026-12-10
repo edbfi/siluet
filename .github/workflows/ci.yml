@@ -234,6 +234,13 @@ jobs:
             *) echo "::error::Unexpected Seedance qualification mode: $mode"; exit 1 ;;
           esac
           SILUET_SEEDANCE_QUALIFICATION="$mode" SILUET_SEEDANCE_FIXTURE_BUILD="$fixture_build" bun run --bun smoke tests/browser/catalog-text-to-video.spec.ts --project="$BROWSER" --grep "$pattern" --workers=1 --reporter=list --output="test-results/${BROWSER}-seedance-qualification"
+      - name: Check Seedance local WAV in a fixture build
+        if: matrix.lane == 'gallery'
+        run: |
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          bun tests/browser/prepare-wav-fixture-build.ts "$scratch"
+          SILUET_WAV_FIXTURE_BUILD="$scratch" bun run --bun smoke tests/browser/mini-local-wav.spec.ts --project="$BROWSER" --workers=1 --reporter=list --output="test-results/${BROWSER}-mini-wav"
       - name: Export shared workspace assets before Chromium workers start
         if: matrix.browser == 'chromium' && matrix.lane != 'gallery'
         run: |
@@ -280,7 +287,7 @@ jobs:
       # below, only when the budgets do.
       - name: Test native owner, database and Gallery on macOS
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
-        run: bun test --timeout 30000 --path-ignore-patterns='**/gallery/budget.test.ts' ./src/lib/server/db ./src/lib/server/services/owner ./src/lib/server/services/gallery ./src/lib/server/services/video-media ./src/routes/settings/security ./scripts/owner-recover.test.ts
+        run: bun test --timeout 30000 --path-ignore-patterns='**/gallery/budget.test.ts' ./src/lib/server/db ./src/lib/server/services/owner ./src/lib/server/services/gallery ./src/lib/server/services/video-media ./src/lib/server/services/media-staging/scratch-save.test.ts ./src/routes/settings/security ./scripts/owner-recover.test.ts
       # Gallery's macOS arm64 peak-memory budgets (D5, D6). Each scenario prints its figures to
       # the log, and the Gallery scenarios append them to the job summary.
       - name: Measure Gallery video Save peak memory

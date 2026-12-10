@@ -77,9 +77,11 @@ const admit: Handle = async ({ event, resolve }) => {
 	if (moved) return moved;
 	const guarded = { route: route.id, isDataRequest: event.isDataRequest, headers: request.headers };
 	if (foreignRead(guarded, studio.origin.origin)) return deny(403);
-	// The listener accepts 32,000,000 bytes for image staging only. Keep 512 KiB elsewhere,
+	// The listener accepts 32,000,000 bytes for local staging. Keep 512 KiB elsewhere,
 	// for declared and streamed bodies.
-	const staging = request.method === "POST" && route.id === "/image/files/[draft]";
+	const staging =
+		request.method === "POST" &&
+		(route.id === "/image/files/[draft]" || route.id === "/video/files/[draft]/audio");
 	const bounded = staging ? request : await ordinaryRequest(request);
 	if (!bounded) return new Response(null, { status: 413, headers });
 	const boundedEvent = bounded === request ? event : { ...event, request: bounded };

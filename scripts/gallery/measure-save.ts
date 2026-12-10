@@ -781,9 +781,11 @@ async function run(
 				concurrency.overlapped = isVerifying() && reads.running === 2;
 				cleaning = timed(stages, "cleanup", async () => {
 					if (!wavPreparation) return prepare(modules, installation, cleanupPath);
-					using slot = modules.acquirePreparation(installation);
-					wav = await slot.track(
-						wavPreparation.measureWavPreparation(cleanupPath, 32_000_000, true),
+					wav = await wavPreparation.measureWavPreparation(
+						cleanupPath,
+						32_000_000,
+						true,
+						installation,
 					);
 					// Check that WAV preparation finished while the first verification was
 					// still running and both Gallery reads still held their buffers.

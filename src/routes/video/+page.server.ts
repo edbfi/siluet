@@ -1,3 +1,4 @@
+import { localWavQualified } from "#lib/server/services/file-edit/wav-qualification.ts";
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
 import {
 	parsePickerToken,
@@ -61,6 +62,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		// A local frame's preparation mode (G8c). An unreadable setting leaves it unknown; preparation
 		// and Review refuse on the server.
 		cleaning: await locals.studio.cleaning.read().catch(() => null),
+		localWavQualified,
 		routes,
 		initialModel: initialReleased?.key ?? seedanceOperation.key,
 		initialDerived,

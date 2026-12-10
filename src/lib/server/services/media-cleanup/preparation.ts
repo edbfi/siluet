@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
-import type { PreparedStageMedia } from "../../../shared/media-staging/descriptor";
+import type { PreparedStageMedia, WavStageProfile } from "../../../shared/media-staging/descriptor";
 import { mediaCleaning } from "../../db/media-cleaning";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { BodyLimitError, readBounded } from "../../http/read-bounded";
@@ -10,6 +10,8 @@ import { type VerifiedOriginal, verifyOriginal } from "./original";
 import { cleanPng, PngCleanupError } from "./png";
 import { failure, maxPreparationBytes, mediaMime, PreparationError } from "./preparation-bytes";
 
+import { maxWavAttachedBytes, prepareWav, WavPreparationError } from "./wav";
+import { readWavAttachment } from "./wav-attachment";
 import { prepareWebp } from "./webp";
 
 // libvips' operation cache would retain decoded pixels between requests. Disable it
@@ -98,17 +100,23 @@ function refusal(error: unknown) {
 	return error instanceof PreparationError ? error : failure("failed");
 }
 
-export function createMediaPreparation(
+type Source = Uint8Array | ReadableStream<Uint8Array>;
+type NoteSetting = (setting: CleaningSetting) => void;
+
+function imageMime(input: Uint8Array) {
+	const mime = mediaMime(input);
+	return mime === "audio/wav" ? undefined : mime;
+}
+
+function createPreparationSlot(
 	installation: RuntimeInstallation,
 	{
 		shutdown,
-		cleaners = qualified,
 		deadlineMs = preparationMs,
 		monotonic = () => performance.now(),
 		readCleaning = mediaCleaning(installation).read,
 	}: {
 		shutdown?: AbortSignal;
-		cleaners?: Cleaners;
 		deadlineMs?: number;
 		monotonic?: () => number;
 		/** The setting in force at admission decides the mode. A failed read refuses. */
@@ -122,12 +130,25 @@ export function createMediaPreparation(
 	 * deadline, and must not write or publish once either stops it. The slot
 	 * waits for the write and any rollback.
 	 */
-	return async function prepareMedia<T>(
-		source: Uint8Array | ReadableStream<Uint8Array>,
+	return async function prepare<T, M>(
+		source: Source,
 		signal: AbortSignal,
-		commit: (media: PreparedMedia, stop: PreparationStop) => Promise<T>,
+		commit: (media: M, stop: PreparationStop) => Promise<T>,
+		profile: {
+			limit: number;
+			read?: (stop: PreparationStop) => Promise<Uint8Array>;
+			received?: (input: Uint8Array) => void;
+			process: (
+				input: Uint8Array,
+				cleaning: CleaningSetting,
+				stop: PreparationStop,
+				check: () => void,
+			) => Promise<M>;
+			failed: (error: unknown) => Error;
+			stop: (code: "timeout" | "cancelled" | "busy" | "limit" | "failed") => Error;
+		},
 		/** Called with the setting this preparation was admitted under, once it is read. */
-		noted?: (setting: CleaningSetting) => void,
+		noted?: NoteSetting,
 	): Promise<T> {
 		const deadline = monotonic() + deadlineMs;
 		const timeout = new AbortController();
@@ -135,8 +156,8 @@ export function createMediaPreparation(
 			shutdown ? [signal, shutdown, timeout.signal] : [signal, timeout.signal],
 		);
 		const check = () => {
-			if (timeout.signal.aborted || monotonic() >= deadline) throw failure("timeout");
-			if (signal.aborted || shutdown?.aborted) throw failure("cancelled");
+			if (timeout.signal.aborted || monotonic() >= deadline) throw profile.stop("timeout");
+			if (signal.aborted || shutdown?.aborted) throw profile.stop("cancelled");
 		};
 		const cancelSource = () => {
 			if (source instanceof ReadableStream && !source.locked) void source.cancel().catch(() => {});
@@ -147,7 +168,10 @@ export function createMediaPreparation(
 			slot = acquirePreparation(installation);
 		} catch (error) {
 			cancelSource();
-			throw error instanceof PreparationError ? error : failure("failed");
+			check();
+			throw profile.stop(
+				error instanceof PreparationError && error.code === "busy" ? "busy" : "failed",
+			);
 		}
 		const timer = setTimeout(() => timeout.abort(), deadlineMs);
 		// Reject promptly on abort. The slot still waits for the tracked work.
@@ -158,75 +182,167 @@ export function createMediaPreparation(
 		const race = <V>(work: Promise<V>) => Promise.race([slot.track(work), interrupted]);
 		let committing = false;
 		try {
+			const stop = { signal: stopped, deadline };
 			const input =
 				source instanceof Uint8Array
 					? source
-					: // A cancelled request body may never settle its pending read. It holds no
-						// native work, so the slot does not wait for it.
+					: // A cancelled body read holds no native work, so it need not hold the slot.
 						await Promise.race([
-							readBounded(source, maxPreparationBytes, check, stopped).catch((error) => {
-								throw error instanceof BodyLimitError ? failure("limit") : error;
-							}),
+							profile.read?.(stop) ??
+								readBounded(source, profile.limit, check, stopped).catch((error) => {
+									throw error instanceof BodyLimitError ? profile.stop("limit") : error;
+								}),
 							interrupted,
 						]);
 			check();
-			if (input.byteLength > maxPreparationBytes) throw failure("limit");
-			const mime = mediaMime(input);
-			if (!mime) throw failure("format");
+			if (input.byteLength > profile.limit) throw profile.stop("limit");
+			profile.received?.(input);
 			// The setting in force once the body arrives decides the mode for this preparation.
 			const cleaning = await race(readCleaning()).catch((error) => {
-				throw stopped.aborted ? error : failure("failed");
+				throw stopped.aborted ? error : profile.stop("failed");
 			});
+			check();
 			noted?.(cleaning);
-			const webp =
-				mime === "image/webp"
-					? await race(prepareWebp(input, { clean: cleaning.enabled, signal: stopped }))
-					: null;
-			const cleaned =
-				webp ??
-				(!cleaning.enabled
-					? await race(cleaners.original(input, { signal: stopped }))
-					: mime === "image/jpeg"
-						? { ...(await race(cleaners.jpeg(input, { signal: stopped }))), rotated: false }
-						: {
-								bytes: await race(cleaners.png(input, { signal: stopped })),
-								transform: "none" as const,
-								rotated: false,
-							});
+			const media = await race(profile.process(input, cleaning, stop, check));
 			check();
-			const bytes = exact(cleaned.bytes);
-			if (mediaMime(bytes) !== mime) throw failure("failed");
-			const digest = createHash("sha256").update(bytes).digest("hex");
-			const { width, height } = webp ?? (await race(orientedSize(bytes)));
-			check();
-			const common = {
-				bytes,
-				digest,
-				size: bytes.length,
-				revision: cleaning.revision,
-				rotated: cleaned.rotated,
-				width,
-				height,
-			};
-			const media: PreparedMedia =
-				mime === "image/jpeg"
-					? { ...common, mime, transform: cleaned.transform }
-					: {
-							...common,
-							mime,
-							transform: cleaned.transform === "original" ? "original" : "none",
-						};
 			committing = true;
-			return await slot.track(commit(media, { signal: stopped, deadline }));
+			return await slot.track(commit(media, stop));
 		} catch (error) {
 			cancelSource();
 			check();
 			if (committing) throw error;
-			throw refusal(error);
+			throw profile.failed(error);
 		} finally {
 			clearTimeout(timer);
 			slot.release();
 		}
 	};
 }
+type SlotOptions = NonNullable<Parameters<typeof createPreparationSlot>[1]>;
+
+export function createMediaPreparation(
+	installation: RuntimeInstallation,
+	{ cleaners = qualified, ...options }: SlotOptions & { cleaners?: Cleaners } = {},
+) {
+	const prepare = createPreparationSlot(installation, options);
+	return <T>(
+		source: Source,
+		signal: AbortSignal,
+		commit: (media: PreparedMedia, stop: PreparationStop) => Promise<T>,
+		noted?: NoteSetting,
+	) =>
+		prepare(
+			source,
+			signal,
+			commit,
+			{
+				limit: maxPreparationBytes,
+				received(input) {
+					if (!imageMime(input)) throw failure("format");
+				},
+				stop: failure,
+				failed: refusal,
+				async process(input, cleaning, { signal }, check) {
+					const mime = imageMime(input);
+					if (!mime) throw failure("format");
+					const webp =
+						mime === "image/webp"
+							? await prepareWebp(input, { clean: cleaning.enabled, signal })
+							: null;
+					const cleaned =
+						webp ??
+						(!cleaning.enabled
+							? await cleaners.original(input, { signal })
+							: mime === "image/jpeg"
+								? { ...(await cleaners.jpeg(input, { signal })), rotated: false }
+								: {
+										bytes: await cleaners.png(input, { signal }),
+										transform: "none" as const,
+										rotated: false,
+									});
+					check();
+					const bytes = exact(cleaned.bytes);
+					if (mediaMime(bytes) !== mime) throw failure("failed");
+					const digest = createHash("sha256").update(bytes).digest("hex");
+					const { width, height } = webp ?? (await orientedSize(bytes));
+					const common = {
+						bytes,
+						digest,
+						size: bytes.length,
+						revision: cleaning.revision,
+						rotated: cleaned.rotated,
+						width,
+						height,
+					};
+					const media: PreparedMedia =
+						mime === "image/jpeg"
+							? { ...common, mime, transform: cleaned.transform }
+							: {
+									...common,
+									mime,
+									transform: cleaned.transform === "original" ? "original" : "none",
+								};
+					return media;
+				},
+			},
+			noted,
+		);
+}
+
+export type PreparedWav = PreparedStageMedia<WavStageProfile>;
+
+export function createWavPreparation(installation: RuntimeInstallation, options?: SlotOptions) {
+	const prepare = createPreparationSlot(installation, options);
+	return <T>(
+		source: ReadableStream<Uint8Array<ArrayBuffer>>,
+		signal: AbortSignal,
+		commit: (media: PreparedWav, stop: PreparationStop) => Promise<T>,
+		received: () => void,
+		headers: Headers,
+		noted?: NoteSetting,
+	) =>
+		prepare(
+			source,
+			signal,
+			commit,
+			{
+				limit: maxWavAttachedBytes,
+				read: (stop) => readWavAttachment({ body: source, headers }, stop),
+				received(input) {
+					received();
+					if (mediaMime(input) !== "audio/wav") throw new WavPreparationError("format");
+				},
+				stop: (code) => new WavPreparationError(code === "limit" ? "attached-size" : code),
+				failed: (error) =>
+					error instanceof WavPreparationError ? error : new WavPreparationError("failed"),
+				async process(input, cleaning, stop) {
+					const {
+						duration,
+						sampleRate,
+						bitsPerSample,
+						channels,
+						bytes,
+						digest,
+						size,
+						mime,
+						transform,
+					} = prepareWav(exact(input), { ...stop, clean: cleaning.enabled });
+					return {
+						bytes,
+						digest,
+						size,
+						mime,
+						transform,
+						revision: cleaning.revision,
+						wav: { duration, sampleRate, bitsPerSample, channels },
+						rotated: false,
+						width: 0,
+						height: 0,
+					};
+				},
+			},
+			noted,
+		);
+}
+
 export type MediaPreparation = ReturnType<typeof createMediaPreparation>;

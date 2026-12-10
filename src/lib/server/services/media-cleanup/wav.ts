@@ -1,13 +1,17 @@
 import { createHash } from "node:crypto";
 
 // Uploads 2 §(a), W1: local PCM for Seedance 2 Mini image+audio.
-export const maxWavAttachedBytes = 32_000_000;
-export const maxWavSentBytes = 15_000_000;
+import { maxWavAttachedBytes, maxWavSentBytes } from "../../../shared/media-staging/limits";
+
+export { maxWavAttachedBytes, maxWavSentBytes };
+
 const maxChunks = 64;
 const pcmGuid = Buffer.from("0100000000001000800000aa00389b71", "hex");
 
 const refusals = {
 	format: "Choose a RIFF/WAVE file.",
+	busy: "Another file is being prepared.",
+	failed: "The WAV could not be prepared.",
 	structure: "The WAV file has an invalid chunk layout.",
 	pcm: "The WAV sample format is unsupported.",
 	playback: "The WAV contains an unsupported playback or size chunk.",

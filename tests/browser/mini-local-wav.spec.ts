@@ -1,0 +1,321 @@
+import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { expect, type Page } from "@playwright/test";
+import { openDiagnosticStore } from "../../src/lib/server/db/diagnostic-store";
+import { pcmFormat, pcmSamples, wave } from "../fixtures/audio/wav";
+import { createOwnerDirectory } from "../fixtures/owner-directory";
+import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
+import { seedanceProvider } from "../fixtures/seedance-provider";
+import { h264Aac } from "../fixtures/video/mp4-boxes";
+import { startStudio } from "./built-studio";
+import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
+import { test } from "./studio-test";
+
+const fixtureRoot = process.env.SILUET_WAV_FIXTURE_BUILD;
+const model = "seedance-2-mini";
+const prompt = "Use image 1 and follow audio 1.";
+const image = "https://mini-image.example.com/private.png?sig=private-image";
+const uploaded = "https://mini-audio.example.net/private.wav?sig=private-upload";
+const fmt = pcmFormat();
+const samples = pcmSamples(16_000);
+const prepared = wave([
+	["fmt ", fmt],
+	["data", samples],
+]);
+const marked = (chunk: Uint8Array) =>
+	wave([
+		["fmt ", fmt],
+		["JUNK", chunk],
+		["data", samples],
+	]);
+const wav = marked(Buffer.from("private-WAV-marker"));
+const payload = (buffer: Buffer) => ({ name: "private-name.wav", mimeType: "audio/wav", buffer });
+
+async function composer(page: Page, origin: string) {
+	await page.goto(`${origin}/video?model=toapis:${model}`);
+	await page.getByRole("radio", { name: "Guide with an image and audio" }).check();
+	await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+	await page.getByRole("textbox", { name: "Reference image", exact: true }).fill(image);
+}
+
+test("W1 production stays held on both the composer and local audio stage route", async ({
+	page,
+}) => {
+	const directory = await createOwnerDirectory();
+	const fixture = startProviderFixtures();
+	const server = await startStudio(directory, "0", false, fixture.env);
+	try {
+		const origin = server.origin.origin;
+		await claimOwner(page, server, crypto.randomUUID());
+		await composer(page, origin);
+		await expect(page.getByLabel("Attach WAV", { exact: true })).toHaveCount(0);
+		await expect(page.getByRole("textbox", { name: "Audio reference" })).toBeVisible();
+		const response = await ownerRequest(page).post(
+			`${origin}/video/files/${crypto.randomUUID()}/audio`,
+			{
+				headers: { origin, "content-type": "application/octet-stream" },
+				data: wav,
+			},
+		);
+		expect(response.status()).toBe(404);
+		expect(fixture.requests).toEqual([]);
+	} finally {
+		await server.stop();
+		await fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+for (const journey of ["ready", "pending", "original"] as const) {
+	test(`W1 fixture WAV ${journey}: Review, Queue, verified Save and offline reopen`, async ({
+		page,
+	}) => {
+		test.skip(!fixtureRoot, "Requires the isolated W1 fixture build.");
+		test.setTimeout(120_000);
+		const directory = await createOwnerDirectory();
+		const video = h264Aac();
+		const sends: string[] = [];
+		const provider = seedanceProvider(
+			video,
+			async (request) => {
+				sends.push("generation");
+				const body = await request.json();
+				expect(body).toEqual({
+					model,
+					prompt,
+					duration: 10,
+					resolution: "720p",
+					aspect_ratio: "16:9",
+					generate_audio: true,
+					disable_nsfw: false,
+					return_last_frame: false,
+					image_with_roles: [{ url: image, role: "reference_image" }],
+					audio_with_roles: [{ url: uploaded, role: "reference_audio" }],
+					client_business_id: expect.stringMatching(/^siluet-[a-f0-9-]{36}$/),
+				});
+				return body.client_business_id;
+			},
+			model,
+		);
+		const fixture = startProviderFixtures(async (request, path) => {
+			if (path !== "/toapis/audio-upload") return provider(request, path);
+			sends.push("upload");
+			// Bun's FormData parser normalizes WAV aliases. Compare the raw wire, including MIME.
+			const boundary = request.headers
+				.get("content-type")
+				?.match(/^multipart\/form-data; boundary=(siluet-[a-f0-9-]+)$/)?.[1];
+			if (!boundary) throw new Error("Missing multipart boundary.");
+			const sent = journey === "original" ? wav : prepared;
+			const frame = Buffer.concat([
+				Buffer.from(
+					`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="reference.wav"\r\nContent-Type: audio/wav\r\n\r\n`,
+				),
+				sent,
+				Buffer.from(`\r\n--${boundary}--\r\n`),
+			]);
+			expect(request.headers.get("content-length")).toBe(String(frame.length));
+			expect(Buffer.from(await request.arrayBuffer())).toEqual(frame);
+			// A temporary upload error retries this transfer. The generation still has one POST.
+			if (journey === "pending" && sends.length === 1) return Response.json({}, { status: 503 });
+			return Response.json({
+				success: true,
+				data: { id: "fixture-wav", url: uploaded, mime_type: "audio/wav", size: sent.length },
+			});
+		});
+		let server: Awaited<ReturnType<typeof startStudio>> | undefined;
+		const release = Promise.withResolvers<void>();
+		try {
+			server = await startStudio(directory, "0", false, fixture.env, fixtureRoot);
+			const { origin, port } = server.origin;
+			await page.route(
+				(url) => url.origin !== origin,
+				(route) => route.abort(),
+			);
+			await claimOwner(page, server, crypto.randomUUID());
+			await connectProvider(page, origin, "toapis", providerFixtureKeys.restricted);
+			await page.goto(`${origin}/settings/providers/toapis/models`);
+			const inventory = page.waitForResponse((response) =>
+				response.url().endsWith("/providers/inventory"),
+			);
+			await page.getByRole("button", { name: "Check again: video models" }).click();
+			expect((await inventory).ok()).toBe(true);
+			if (journey === "original") {
+				await page.goto(`${origin}/settings/privacy`);
+				await page.getByRole("switch", { name: "Remove metadata before upload" }).uncheck();
+				await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+			}
+			await composer(page, origin);
+			const preflight = fixture.requests.length;
+			const audio = page.getByLabel("Attach WAV", { exact: true });
+			const scratch = join(directory, "scratch", "image");
+			const requestReview = page.getByRole("button", { name: "Review request", exact: true });
+			const reviewPath = "/video/file-review";
+			const atReview = () =>
+				page.waitForResponse((response) => new URL(response.url()).pathname === reviewPath);
+			const staging = (path: string, buffer: Buffer, extra = {}) =>
+				ownerRequest(page).post(`${origin}${path}`, {
+					headers: { origin, "content-type": "application/octet-stream", ...extra },
+					data: buffer,
+				});
+
+			if (journey === "ready") {
+				const draft = crypto.randomUUID();
+				const base = `/image/files/${draft}`;
+				const audioPath = `/video/files/${draft}/audio`;
+				expect((await staging(audioPath, wav, { "sec-fetch-site": "cross-site" })).status()).toBe(
+					403,
+				);
+				const pngHeader = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+				expect(await (await staging(audioPath, pngHeader)).json()).toMatchObject({
+					code: "format",
+				});
+				expect(await (await staging(base, wav)).json()).toMatchObject({ code: "format" });
+				expect(await readdir(scratch)).toEqual([]);
+				const cap = marked(Buffer.alloc(32_000_000 - prepared.length - 8));
+				expect(cap.length).toBe(32_000_000);
+				const atCap = await staging(audioPath, cap);
+				expect(atCap.status()).toBe(200);
+				expect(await atCap.json()).toMatchObject({
+					stage: { size: prepared.length, mime: "audio/wav" },
+				});
+				expect(
+					(
+						await ownerRequest(page).delete(`${origin}${audioPath}`, { headers: { origin } })
+					).status(),
+				).toBe(204);
+				expect(await readdir(scratch)).toEqual([]);
+			}
+			if (journey === "original") {
+				// Playwright carries a large File by path. The built adapter gets its real declared length.
+				const path = join(directory, "private-oversize.wav");
+				await writeFile(path, marked(Buffer.alloc(15_000_000)));
+				await audio.setInputFiles(path);
+				await expect(page.getByText("File checked · Not cleaned.")).toBeVisible();
+				const refusal = atReview();
+				await requestReview.click();
+				expect((await refusal).status()).toBe(413);
+				await expect(page.getByText(/The WAV to upload exceeds 15 MB/)).toBeVisible();
+				expect(fixture.requests).toHaveLength(preflight);
+				await page.getByRole("button", { name: "Remove the file for audio reference" }).click();
+				await expect.poll(() => readdir(scratch)).toEqual([]);
+			}
+			if (journey === "pending")
+				await page.route("**/video/files/*/audio", async (route) => {
+					if (route.request().method() === "POST") await release.promise;
+					await route.continue();
+				});
+			await audio.setInputFiles(payload(wav));
+			const reviewing = atReview();
+			if (journey === "pending") {
+				await page.getByRole("button", { name: "Review when ready" }).click();
+				await expect(page.getByText("Review will open when the WAV is ready.")).toBeVisible();
+				expect(fixture.requests).toHaveLength(preflight);
+				release.resolve();
+			} else {
+				await expect(
+					page.getByText(
+						journey === "original" ? "File checked · Not cleaned." : "Cleaned copy ready.",
+					),
+				).toBeVisible();
+				await requestReview.click();
+			}
+			const response = await reviewing;
+			expect(response.ok()).toBe(true);
+			const { files, token, preview } = await response.json();
+			const [{ position, stage }] = files;
+			expect(position).toBe(2);
+			expect(stage.mime).toBe("audio/wav");
+			expect(stage.size).toBe(journey === "original" ? wav.length : prepared.length);
+			expect(preview.image_with_roles[0].url).toBe("[Reference image URL hidden]");
+			expect(preview.audio_with_roles[0].url).toBe("[Audio reference WAV upload]");
+			expect(await readdir(scratch)).toEqual([stage.handle]);
+			expect((await stat(join(scratch, stage.handle))).mode & 0o777).toBe(0o600);
+			expect(
+				(
+					await ownerRequest(page).get(`${origin}/image/files/${stage.draft}/${stage.handle}`)
+				).status(),
+			).toBe(404);
+
+			const panel = page.getByRole("region", { name: "Review", exact: true });
+			await expect(panel.getByText(/2\.000 seconds.*8,000 Hz.*16-bit PCM.*mono/)).toBeVisible();
+			await expect(panel.getByText(/The upload cost is unknown/)).toBeVisible();
+			const queue = panel.getByRole("button", { name: "Queue 1 request" });
+			const askQueue = (data: unknown) =>
+				ownerRequest(page).post(`${origin}/video/file-queue`, { headers: { origin }, data });
+			const reviewed = response.request().postDataJSON();
+			const accepted = { ...reviewed, token, acceptTerms: true, acceptUnknown: true };
+			accepted.draft.references[1] = { kind: "file", stage };
+			expect((await askQueue({ ...accepted, acceptUnknown: false })).status()).toBe(400);
+			expect((await askQueue({ ...accepted, acceptTerms: undefined })).status()).toBe(400);
+			expect(
+				(
+					await askQueue({
+						...accepted,
+						draft: {
+							...accepted.draft,
+							references: [`${image}changed`, accepted.draft.references[1]],
+						},
+					})
+				).status(),
+			).toBe(400);
+			expect(fixture.requests).toHaveLength(preflight);
+			await expect(queue).toBeDisabled();
+			await panel
+				.getByRole("checkbox", { name: /agree to send the complete reference image link/ })
+				.check();
+			await expect(queue).toBeDisabled();
+			await panel.getByRole("checkbox", { name: "I accept the unknown total charge." }).check();
+			await queue.click();
+			await expect(page).toHaveURL(/\/jobs#job-/);
+			await expect(page.getByRole("list", { name: "File uploads" })).toContainText(
+				"Audio reference · File uploaded",
+			);
+			const open = page.getByRole("link", { name: "Open saved video" });
+			await expect(open).toBeVisible({ timeout: 25_000 });
+			await open.click();
+			await expect(page).toHaveURL(/\/gallery\/[a-f0-9-]+$/);
+			const gallery = page.url();
+			expect(sends).toEqual(
+				journey === "pending" ? ["upload", "upload", "generation"] : ["upload", "generation"],
+			);
+			await expect.poll(() => readdir(scratch)).toEqual([]);
+			expect(fixture.requests.some(({ path }) => path === "/unexpected")).toBe(false);
+			const count = fixture.requests.length;
+			await server.stop();
+			const { store } = await openDiagnosticStore(directory);
+			if (!store) throw new Error("Missing upload diagnostics.");
+			try {
+				const events = await store.use((db) => db.page());
+				const successes = events.filter(({ type }) => type === "upload.succeeded");
+				expect(successes).toHaveLength(1);
+				expect(successes[0]).toMatchObject({
+					http: { method: "POST", endpoint: "https://toapis.com/v1/uploads/audios" },
+					detail: {
+						bytes: stage.size,
+						mime: "audio/wav",
+						position: 2,
+						retriesUsed: journey === "pending" ? 1 : 0,
+					},
+				});
+				expect(JSON.stringify(events)).not.toMatch(
+					/private-name|private-WAV-marker|private-upload|private-image/,
+				);
+			} finally {
+				await store.close();
+			}
+			await fixture.stop();
+			server = await startStudio(directory, port, false, fixture.env, fixtureRoot);
+			await page.goto(gallery);
+			await expect(page.getByLabel("Saved video playback")).toBeVisible();
+			const downloading = page.waitForEvent("download");
+			await page.getByRole("link", { name: "Download video", exact: true }).click();
+			expect(await readFile(await (await downloading).path())).toEqual(video);
+			expect(fixture.requests).toHaveLength(count);
+		} finally {
+			release.resolve();
+			await server?.stop();
+			await fixture.stop();
+			await rm(directory, { recursive: true, force: true });
+		}
+	});
+}
