@@ -7,10 +7,19 @@ import { createClaimAdmission, promptClaims } from "./claims";
 import { promptPrivacy } from "./privacy";
 import { createPromptStore } from "./store";
 
+const absent = (error: unknown) =>
+	error instanceof Error && "code" in error && error.code === "ENOENT";
+/** A folder's entries; only an absent folder reads as empty, so a scan never skips one silently. */
+const entriesOf = (at: string) =>
+	readdir(at, { withFileTypes: true }).catch((error: unknown) => {
+		if (absent(error)) return [];
+		throw error;
+	});
+
 /** Every regular file under `root`, by path relative to it. */
 async function filesUnder(root: string, at = root): Promise<Map<string, Buffer>> {
 	const found = new Map<string, Buffer>();
-	for (const entry of await readdir(at, { withFileTypes: true }).catch(() => [])) {
+	for (const entry of await entriesOf(at)) {
 		const path = join(at, entry.name);
 		if (entry.isDirectory())
 			for (const [name, bytes] of await filesUnder(root, path)) found.set(name, bytes);
@@ -81,7 +90,7 @@ export function sentinelPrompts(installation: Pick<Installation, "use" | "direct
 					marker,
 					found: [],
 				});
-			expect(await readdir(store.folder).catch(() => [])).toEqual([]);
+			expect((await entriesOf(store.folder)).map(({ name }) => name)).toEqual([]);
 		},
 		/** Nothing printed carries a marker, and every store line is a fixed one. */
 		expectQuiet(markers: readonly string[]) {
