@@ -32,7 +32,6 @@ export type UploadOutcome =
 	| { kind: "stored"; reason?: "expired-link" }
 	| { kind: "ready"; url: string; expiresAt?: number }
 	| { kind: "rejected"; reason: Rejection };
-export const uncertainUpload = { kind: "unknown" } as const;
 const stop = (row: UploadRow, reason: UploadReason) =>
 	({ kind: "unknown", row, retry: false, reason }) as const;
 const retry = (row: UploadRow, reason: UploadReason) =>

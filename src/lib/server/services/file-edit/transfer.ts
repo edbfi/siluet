@@ -46,7 +46,7 @@ export async function uploadFile(
 	key: string,
 	file: Pick<StageDescriptor, "mime" | "size">,
 	bytes: Uint8Array<ArrayBuffer>,
-	read: CheckFetch = filePost(fileUploadRoutes[provider], 60_000),
+	read: CheckFetch,
 	progress: UploadProgress = {},
 ): Promise<UploadOutcome> {
 	const url = fileUploadRoutes[provider];

@@ -30,7 +30,7 @@ export function queryLimit(
  * `rate_limit_unavailable`, in the nested `error` with or without `success`. Any category is
  * accepted because the upload's category is undocumented (SPEC-upload-activity, "Rate limits").
  */
-export function uploadThrottled(_status: number, _category: string | null, body: unknown) {
+export function uploadThrottled(body: unknown) {
 	if (!isRecord(body) || (body.success !== undefined && body.success !== false)) return false;
 	const error = isRecord(body.error) ? body.error : null;
 	const code = error?.code ?? body.code ?? body.error;

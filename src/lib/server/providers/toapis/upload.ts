@@ -67,7 +67,7 @@ export function interpretToapisUpload(
 	// Row 6, checked before row 10.
 	if (status === 400 && [code, error?.type, object.message].includes("read_request_body_failed"))
 		return bodyReadFailed;
-	if (uploadThrottled(status, null, object)) return throttledUpload;
+	if (uploadThrottled(object)) return throttledUpload;
 	if (status >= 400 && validation.includes(String(code)))
 		return { kind: "rejected", reason: "validation" };
 	if (status >= 400 && quota.includes(String(code))) return { kind: "rejected", reason: "quota" };

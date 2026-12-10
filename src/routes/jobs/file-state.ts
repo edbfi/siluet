@@ -49,7 +49,10 @@ export function fileStateLabel(
 		({ outcome }) => outcome === "stored" || outcome === "unusable",
 	).length;
 	const waiting = slots.some(({ outcome }) => outcome === "unsent");
-	const current = slots.findIndex(({ outcome }) => outcome === "uploading");
+	// A file waiting to retry is still the current one.
+	const current = slots.findIndex(
+		({ outcome }) => outcome === "uploading" || outcome === "retrying",
+	);
 	switch (phase) {
 		case "uploading":
 			return current < 0
