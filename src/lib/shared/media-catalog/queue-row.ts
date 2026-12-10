@@ -265,6 +265,25 @@ export type QueueSaveBound =
 	| { readonly mode: "pixels"; readonly maxPixels: number }
 	| { readonly mode: "tier"; readonly statement: "gallery" };
 
+/**
+ * Decision rule 7's adoption step, recorded in a container note beside a check record that keeps
+ * its own outcome: the page's unhedged statement of the submit object, and D6's result. D6 ran once,
+ * at adoption, on the clip kept outside Git, against its SHA-256; where that clip is gone, the
+ * record's own "D6 passed" note against `file.sha256` stands in.
+ */
+export type Rule7Adoption = {
+	readonly page: { readonly line: number; readonly quote: string };
+	readonly d6:
+		| {
+				readonly ran: string;
+				readonly clip: string;
+				readonly passed: true;
+				readonly frame: { readonly width: number; readonly height: number };
+				readonly duration: number;
+		  }
+		| { readonly recordNote: "D6 passed" };
+};
+
 export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	readonly key: QueueKey<Op>;
 	/** A ToAPIs row's page (G10a). */
@@ -312,6 +331,8 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 		readonly statusGuide: string;
 		/** The digests the record ran under, where a review proved only the host changed since. */
 		readonly recordRanUnder?: { readonly page: string; readonly statusGuide: string };
+		/** Rule 7's adoption of a `video` acknowledgement on an unhedged page, beside the record. */
+		readonly rule7?: Rule7Adoption;
 	} | null;
 	/**
 	 * A ToAPIs video page without business-ID lookup (G11a decision 2): one POST, reads only by the

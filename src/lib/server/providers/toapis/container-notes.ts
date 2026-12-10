@@ -1,11 +1,15 @@
 import { createHash } from "node:crypto";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
-import type { QueueRow } from "../../../shared/media-catalog/queue-row";
+import type { QueueRow, Rule7Adoption } from "../../../shared/media-catalog/queue-row";
+import { isRecord } from "../connection-check";
+import { isTaskId } from "../image-job";
 import geminiOmni11 from "./gemini-omni-1.1-flash-preview-official.check.json";
 import geminiOmni from "./gemini-omni-flash-preview-official.check.json";
 import grok from "./grok-video-1.5.check.json";
 import happyhorse from "./happyhorse-1.1.check.json";
 import kling30Turbo from "./kling-3.0-turbo.check.json";
+import kling40 from "./kling-4.0.check.json";
+import kling40Flash from "./kling-4.0-flash.check.json";
 import klingV26 from "./kling-v2-6.check.json";
 import klingV3 from "./kling-v3.check.json";
 import klingV3Omni from "./kling-v3-omni.check.json";
@@ -17,9 +21,11 @@ import hailuo23 from "./MiniMax-Hailuo-2.3.check.json";
 import { videoStatusGuide } from "./video-status-guide";
 import viduQ3Pro from "./viduq3-pro.check.json";
 import viduQ3Turbo from "./viduq3-turbo.check.json";
+import wan26 from "./wan2.6.check.json";
 import standard from "./wan3.0-video.check.json";
 import prime from "./wan3.0-video-prime.check.json";
 
+type Envelope = { readonly status: number; readonly body: Readonly<Record<string, unknown>> };
 /**
  * One paid container check (G11a Wan 3.0 amendment, *Record*): the redacted request, acknowledgement
  * and status reads, the downloaded file's facts and the page and status-guide digests it ran under.
@@ -29,19 +35,27 @@ export type ContainerRecord = {
 	readonly model: string;
 	readonly page: { readonly sha256: string };
 	readonly statusGuide: { readonly sha256: string };
+	readonly request?: { readonly body: Readonly<Record<string, unknown>> };
+	readonly acknowledgement?: Envelope;
+	readonly reads?: readonly Envelope[];
+	readonly download?: { readonly status: number; readonly bytes: number; readonly sha256: string };
+	readonly notes?: readonly { readonly note: string }[];
 	readonly file: {
 		readonly sha256: string;
+		readonly bytes?: number;
 		readonly frame: { readonly width: number; readonly height: number };
+		readonly duration?: number;
 	};
 	readonly outcome: string;
 };
 
 /**
- * The committed check records that settled MP4. Each settles the container for its own ID alone.
- * The 2026-12-09 checks' other records (`wan2.6`, `kling-4.0`, `kling-4.0-flash`, the refused
- * `MiniMax-Hailuo-02`) await an owner or council decision and stay unbound. Batch 2's six checks
- * also settled MP4: Vidu Q3 Pro and Turbo and Kling v3 Omni on hedged pages (rule 5), and Kling
- * v2.6, 3.0 Turbo and v3, which settled their acknowledgement too (rule 6).
+ * The committed check records that settle MP4, each for its own ID alone. Most recorded
+ * `outcome: "mp4"`. Batch 2's six checks settled MP4 too: Vidu Q3 Pro and Turbo and Kling v3 Omni
+ * on hedged pages (rule 5), and Kling v2.6, 3.0 Turbo and v3, which settled their acknowledgement
+ * too (rule 6). The `wan2.6`, `kling-4.0` and `kling-4.0-flash` records keep the `outcome: "other"`
+ * they recorded under the earlier submit rule; rule 7 adopts each through its note, which binds it
+ * only while it passes rule 3 and rule 7. The refused `MiniMax-Hailuo-02` record stays unbound.
  */
 export const containerRecords: readonly ContainerRecord[] = [
 	standard,
@@ -61,6 +75,9 @@ export const containerRecords: readonly ContainerRecord[] = [
 	klingV26,
 	kling30Turbo,
 	klingV3,
+	wan26,
+	kling40,
+	kling40Flash,
 ];
 
 /** A record's digest, over its canonical JSON. */
@@ -84,6 +101,12 @@ export type ContainerNote = {
 	 * `page` and `statusGuide`.
 	 */
 	readonly recordRanUnder?: { readonly page: string; readonly statusGuide: string };
+	/**
+	 * Rule 7's adoption of a record whose acknowledgement said `video` on a page that states
+	 * `generation.task` without a hedge. The record keeps its outcome; the note binds it only while
+	 * it passes rule 3 and rule 7.
+	 */
+	readonly rule7?: Rule7Adoption;
 };
 
 const wanPage = "1b65e95d8b79a23028fff546ce7c2b5de257899ae7000ada8efe297502f08c89";
@@ -104,6 +127,16 @@ const checked = (model: string, record: string, page: string): ContainerNote => 
 	record,
 	page,
 	statusGuide: guide,
+});
+const adopted = (
+	model: string,
+	record: string,
+	page: string,
+	statement: Rule7Adoption["page"],
+	d6: { clip: string; frame: { width: number; height: number }; duration: number },
+): ContainerNote => ({
+	...checked(model, record, page),
+	rule7: { page: statement, d6: { ran: "2026-12-10", clip: d6.clip, passed: true, ...d6 } },
 });
 const h3Page = "82b777cdef26df159938ce3fa9f602e21faf26f5341872701fdc8f0cb0e688e3";
 const viduPage = "4580b5cbd9c40eeadccda06936813a4dbc104f6cdfc552dcdce33cdd22f443cb";
@@ -199,16 +232,111 @@ export const containerNotes: readonly ContainerNote[] = [
 		"e1032bc21c79a7933cf5d145f679ce574b280eb6acdc46ec8ddfc7eb0cee2e1b",
 		"ab1fdbf93bf13b8e3e5f048e19b4abaad488c54cacf096173a8791be972e43c7",
 	),
+	// Rule 7: each page states `generation.task` without a hedge at the digest its record ran under,
+	// which still hashed on 2026-12-10, and each acknowledgement said `video`. D6 ran once, on
+	// 2026-12-10, on each clip kept outside Git under ~/.local/share/siluet-evidence/.
+	adopted(
+		"wan2.6",
+		"7a742cab07e1b741067162a8429be417908ad26bcba68d4eee2d0d0e0f74d78c",
+		"a8a3e900f582e23b42b687a8b9fc5a61a35d16dc71e39c80cc6f4080819f90c9",
+		{ line: 205, quote: "Object type, always `generation.task`" },
+		{ clip: wan26.file.sha256, frame: { width: 1920, height: 1080 }, duration: 2.035 },
+	),
+	// Kling 4.0 and Flash state the submit object only in their response examples.
+	adopted(
+		"kling-4.0",
+		"2d4e652551c78a74793ace7be98a045dab42fe01d6f96d358319df822b167c04",
+		"de80f88ac622854c553be1fd21f2c6866cb5301c96c24bd0821be4c3054db847",
+		{ line: 197, quote: '"object": "generation.task",' },
+		{ clip: kling40.file.sha256, frame: { width: 1280, height: 720 }, duration: 3.042 },
+	),
+	adopted(
+		"kling-4.0-flash",
+		"06cfdb60d7954e224b07278986f92b0fc7dee25ea7106f23ddccd2c2cf286894",
+		"a8b6dc61d065cf588864d85ee9ca1504912faa28a20de69ccaf754a89b962e43",
+		{ line: 170, quote: '"object": "generation.task",' },
+		{ clip: kling40Flash.file.sha256, frame: { width: 1280, height: 720 }, duration: 3.042 },
+	),
 ];
 
 export const containerNoteBlocker =
 	"Queue waits for a review: ToAPIs' page does not state this model's container, and Siluet has no current check record that settles MP4 for it.";
 
+// A word that hedges the submit object, as rule 5's pages do.
+const hedge = /\b(usually|typically|generally|normally|often|may|might)\b/i;
+
+/**
+ * Whether a record that a rule 7 note adopts passes rule 3 and rule 7 together. This replaces only
+ * the `outcome: "mp4"` assertion: a `video` acknowledgement on an unhedged page carrying a task ID
+ * and the exact model, with `task_id` equal to `id` where present; every returned status read
+ * `generation.task` with the same ID and model (and the business ID sent, where it carries one); a
+ * completed read with `result.type: "video"` and one item whose `format` is `mp4`, compared
+ * case-insensitively and not trimmed; a download whose SHA-256 is the file's; and D6's result,
+ * recorded at adoption on this file's clip, or the record's own "D6 passed" note once it is gone.
+ */
+function passesRule7(record: ContainerRecord, adoption: Rule7Adoption) {
+	const { request, acknowledgement: ack, download, file, model } = record;
+	if (!adoption.page.quote.includes("generation.task") || hedge.test(adoption.page.quote))
+		return false;
+	if (!request || request.body.model !== model || !ack || ack.status !== 200) return false;
+	const { id } = ack.body;
+	if (
+		ack.body.object !== "video" ||
+		ack.body.model !== model ||
+		!isTaskId(id) ||
+		("task_id" in ack.body && ack.body.task_id !== id)
+	)
+		return false;
+	// A 429, a 5xx or another transient read returns no task envelope, so it is never a contradiction.
+	const reads = (record.reads ?? []).filter((read) => read.status === 200);
+	const business = request.body.client_business_id;
+	if (
+		!reads.length ||
+		!reads.every(
+			({ body }) =>
+				body.object === "generation.task" &&
+				body.id === id &&
+				body.model === model &&
+				(!("client_business_id" in body) || body.client_business_id === business),
+		)
+	)
+		return false;
+	const last = reads[reads.length - 1].body;
+	const result = last.result;
+	const item = isRecord(result) && Array.isArray(result.data) ? result.data : [];
+	if (
+		last.status !== "completed" ||
+		!isRecord(result) ||
+		result.type !== "video" ||
+		item.length !== 1 ||
+		!isRecord(item[0]) ||
+		typeof item[0].format !== "string" ||
+		item[0].format.toLowerCase() !== "mp4"
+	)
+		return false;
+	if (
+		!download ||
+		download.status !== 200 ||
+		download.sha256 !== file.sha256 ||
+		(file.bytes !== undefined && download.bytes !== file.bytes)
+	)
+		return false;
+	const { d6 } = adoption;
+	return "clip" in d6
+		? d6.passed === true &&
+				d6.clip === file.sha256 &&
+				d6.frame.width === file.frame.width &&
+				d6.frame.height === file.frame.height &&
+				d6.duration === file.duration
+		: (record.notes ?? []).some(({ note }) => note.includes(d6.recordNote));
+}
+
 /**
  * Why a row whose container rests on a paid check cannot queue, or null. Its note must bind the
- * row's page digest, the status guide digest Siluet watches now and the digest of a committed MP4
- * record for the same ID, which ran under the digests the note names; otherwise the row is
- * Review-only.
+ * row's page digest, the status guide digest Siluet watches now and the digest of a committed
+ * record for the same ID, which ran under the digests the note names. That record settled MP4
+ * (rule 3), or its note adopts it under rule 7 and it passes rule 3 and rule 7; otherwise the row
+ * is Review-only.
  */
 export function containerNoteProblem(
 	row: Pick<QueueRow, "key" | "page" | "containerNote">,
@@ -221,7 +349,8 @@ export function containerNoteProblem(
 	const ranUnder = note?.recordRanUnder ?? note;
 	return note &&
 		ranUnder &&
-		record?.outcome === "mp4" &&
+		record &&
+		(note.rule7 ? passesRule7(record, note.rule7) : record.outcome === "mp4") &&
 		note.record === containerRecordDigest(record) &&
 		note.page === row.page?.sha256 &&
 		record.page.sha256 === ranUnder.page &&
