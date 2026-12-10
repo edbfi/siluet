@@ -186,11 +186,8 @@ export function validateDerivedVideoDraft(
 	for (const combination of row.combinations) {
 		if (!combinationApplies(combination, chosen)) continue;
 		for (const [wire, values] of Object.entries(combination.refuses))
-			if (refusedBy(values, chosen[wire]) && !errors[wire]) {
-				const [whenWire] = Object.keys(combination.when);
-				errors[wire] =
-					`This model does not offer ${String(chosen[wire])} with a ${String(chosen[whenWire])} ${fieldLabel(whenWire)}.`;
-			}
+			if (refusedBy(values, chosen[wire]) && !errors[wire])
+				errors[wire] = refusedMessage(combination, chosen, wire, chosen[wire]);
 	}
 	// The server's row keeps its fixed frame fields in its cells; they join the chosen values
 	// before a cell is checked, and an error names the first field the creator chose (G8).
@@ -352,6 +349,37 @@ const frameFields = (row: VideoComposerRow) => row.cells?.fields ?? [];
 // sends its ratio as `ratio` (G11a Wan 3.0 amendment).
 const follows = (wire: string) => wire === "aspect_ratio" || wire === "ratio";
 
+/**
+ * The composer's words for a value a combination refuses beside another choice. A refused `true`
+ * names its field: "This model does not offer watermark with a 1080P resolution."
+ */
+function refusedMessage(
+	combination: VideoComposerRow["combinations"][number],
+	options: Readonly<Record<string, unknown>>,
+	wire: string,
+	value: unknown,
+) {
+	const [whenWire] = Object.keys(combination.when);
+	const refused = value === true ? fieldLabel(wire) : String(value);
+	return `This model does not offer ${refused} with a ${String(options[whenWire])} ${fieldLabel(whenWire)}.`;
+}
+
+/** Why the row's applying combinations refuse a value beside the other choices, or null. */
+export function refusalReason(
+	row: VideoComposerRow,
+	options: Readonly<Record<string, unknown>>,
+	wire: string,
+	value: Value,
+) {
+	const combination = row.combinations.find(
+		(candidate) =>
+			!Object.hasOwn(candidate.when, wire) &&
+			combinationApplies(candidate, options) &&
+			refusedBy(candidate.refuses[wire], value),
+	);
+	return combination ? refusedMessage(combination, options, wire, value) : null;
+}
+
 /** Whether a value is among those the row's applying combinations refuse beside the others. */
 const refusedBeside = (
 	row: VideoComposerRow,
@@ -410,11 +438,15 @@ export function chooseVideoOption(
 		next[field] = to;
 	};
 	const tier = tierField(row.fields);
-	// The nearest allowed tier on the tier field, else the first allowed value.
+	// The nearest allowed tier on the tier field, else the first allowed value; a switch's values
+	// are off, then on.
 	const pick = (field: QueueField, allows: (candidate: Value) => boolean) =>
 		(field === tier
 			? nearestTier(field, next[field.wire], (value) => allows(value as Value))
-			: undefined) ?? (field.values ?? []).find((candidate) => allows(candidate as Value));
+			: undefined) ??
+		(field.values ?? (field.kind === "boolean" ? [false, true] : [])).find((candidate) =>
+			allows(candidate as Value),
+		);
 	for (const field of row.fields.filter((candidate) => candidate.wire !== wire)) {
 		if (!Object.hasOwn(next, field.wire) || !refusedBeside(row, next, field.wire, next[field.wire]))
 			continue;
