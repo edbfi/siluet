@@ -82,7 +82,7 @@ test("ToAPIs Seedream 4.0 sequential set: starts on two, four with a reference n
 		).toHaveText("Image series");
 		await expect(page.locator("[data-studio-images]")).toHaveText([
 			"A series of 4 images, in delivery order. Gallery saves them as one set by position.",
-			"Expected size of each image: 4096 × 4096.",
+			"Listed reference size of each image: 4096 × 4096.",
 			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 320 MiB for the set: 4 × 80 MiB. Save may retry a failed download.",
 			"ToAPIs may deliver fewer than 4 images. A refund for an image it does not deliver is not documented.",
 		]);

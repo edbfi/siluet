@@ -338,7 +338,7 @@ describe("doubao-seedream-4-0, the D2 representative", () => {
 		expect(unused.requiresConsent).toBe(true);
 		expect(unused.wording.images).toEqual([
 			"A series of 3 images, in delivery order. Gallery saves them as one set by position.",
-			"Expected size of each image: 4096 × 4096.",
+			"Listed reference size of each image: 4096 × 4096.",
 			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 240 MiB for the set: 3 × 80 MiB. Save may retry a failed download.",
 			"ToAPIs may deliver fewer than 3 images. A refund for an image it does not deliver is not documented.",
 		]);

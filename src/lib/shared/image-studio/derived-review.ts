@@ -506,13 +506,15 @@ function seedreamListed(model: string, options: Options) {
 function sizeLine(row: ReviewedRow, options: Options, provider: string) {
 	const custom = canonicalSize(options.size);
 	if (custom) return `Expected size of each image: ${custom.width} × ${custom.height}.`;
-	const documented =
-		row.key.provider === "poyo"
-			? documentedSizes[row.key.model]?.(options, provider)
-			: seedreamListed(row.key.model, options);
-	return documented
-		? `Expected size of each image: ${documented}.`
-		: `${provider} does not document each image's size.`;
+	if (row.key.provider === "poyo") {
+		const documented = documentedSizes[row.key.model]?.(options, provider);
+		if (documented) return `Expected size of each image: ${documented}.`;
+	} else {
+		// The Seedream pages call these "Resolution reference sizes", not guaranteed output sizes.
+		const listed = seedreamListed(row.key.model, options);
+		if (listed) return `Listed reference size of each image: ${listed}.`;
+	}
+	return `${provider} does not document each image's size.`;
 }
 
 /**

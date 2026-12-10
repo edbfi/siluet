@@ -550,7 +550,7 @@ test("a Seedream sequential set states the sizes its page lists for 1:1 and 16:9
 		return derivedWording(row, { ...start, n: 2, ...options }).images?.[1];
 	};
 	const expected = (width: number, height: number) =>
-		`Expected size of each image: ${width} × ${height}.`;
+		`Listed reference size of each image: ${width} × ${height}.`;
 	// The composer's start: 1:1 at the largest tier.
 	expect(size("doubao-seedream-4-0", {})).toBe(expected(4096, 4096));
 	expect(size("doubao-seedream-4-5", {})).toBe(expected(4096, 4096));
