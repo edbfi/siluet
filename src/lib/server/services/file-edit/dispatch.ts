@@ -197,6 +197,9 @@ export function fileDispatcher(
 						hosted.set(target, { url: uploaded.url, expiresAt: uploaded.expiresAt });
 					if (!(await phases.stored(id, position, now()))) return false;
 					verdict.succeeded();
+					// A Retry-After over 10 minutes stops the job; the stored copy stays recorded.
+					if (uploaded.throttledUntil !== undefined)
+						return await halt({ stop: "cooldown", slot: position, until: uploaded.throttledUntil });
 				}
 				return true;
 			} finally {

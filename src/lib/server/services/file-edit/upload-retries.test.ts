@@ -387,6 +387,26 @@ describe("delays and holds", () => {
 		expect(capped.gate?.upload_after).toBe(start + 60 * minute);
 	});
 
+	test("a valid receipt with a Retry-After over 10 minutes keeps its storage and stops before the model POST", async () => {
+		const run = await uploadRun("toapis", [
+			{ ...receipt("toapis"), headers: { "retry-after": "601" } },
+		]);
+		expect(run.posts).toHaveLength(1);
+		expect(run.edits).toBe(0);
+		expect(run.slots).toEqual([{ position: 1, outcome: "stored", attempts: 1, uncertain: 0 }]);
+		expect(run.job).toMatchObject({
+			file_phase: "stored",
+			file_stop: "cooldown",
+			file_stop_slot: 1,
+			retry_at: start + 601_000,
+		});
+		expect(run.gate).toEqual({ upload_after: start + 601_000, submit_after: 0 });
+		expect(run.events.at(-1)).toMatchObject({
+			type: "upload.succeeded",
+			detail: { outcome: "stored", retryAfterMs: 601_000 },
+		});
+	});
+
 	test("only a depleted ToAPIs bucket with a ten-digit reset holds", async () => {
 		const reset = String(Math.floor(start / 1000) + 45);
 		const run = await uploadRun("toapis", [
@@ -507,6 +527,66 @@ describe("stops before a sleep", () => {
 		expect(run.job.file_phase).toBe("upload-unknown");
 		expect(run.slots).toEqual([{ position: 1, outcome: "unknown", attempts: 4, uncertain: 4 }]);
 		expect(run.events.at(-1)).toMatchObject({ type: "upload.failed", detail: { reason: "cap" } });
+	});
+
+	test("a slow lookup that carries a retry past the 90-minute cap sends nothing more", async () => {
+		let lookups = 0;
+		const run = await uploadRun("toapis", [{ status: 503, text: "busy" }, receipt("toapis")], {
+			// The first attempt answers just before the cap; the retry's lookup crosses it.
+			onPost: (n, clock) => {
+				if (n === 1) clock.now = start + 90 * 60_000 - 2000;
+			},
+			dns: async (clock) => {
+				if (++lookups === 2) clock.now += 1500;
+				return "93.184.216.34";
+			},
+		});
+		expect(lookups).toBe(2);
+		expect(run.clock.now).toBeGreaterThan(start + 90 * 60_000);
+		expect(run.posts).toHaveLength(1);
+		expect(run.edits).toBe(0);
+		expect(run.slots).toEqual([{ position: 1, outcome: "unknown", attempts: 1, uncertain: 1 }]);
+		expect(run.job.file_phase).toBe("upload-unknown");
+		expect(run.events.at(-1)).toMatchObject({ type: "upload.failed", detail: { reason: "cap" } });
+	});
+
+	test("a backoff that crosses the 10-minute unsent limit sends nothing more", async () => {
+		let lookups = 0;
+		const run = await uploadRun("poyo", [{ fail: "ECONNREFUSED", read: false }, receipt("poyo")], {
+			dns: async (clock) => {
+				if (++lookups === 1) clock.now += 10 * 60_000 - 500;
+				return "93.184.216.34";
+			},
+		});
+		expect(run.clock.now).toBeGreaterThanOrEqual(start + 10 * 60_000);
+		expect(run.posts).toHaveLength(0);
+		expect(run.windowStarts).toEqual([]);
+		expect(run.edits).toBe(0);
+		expect(run.slots).toEqual([{ position: 1, outcome: "unsent", attempts: 0, uncertain: 0 }]);
+		expect(run.job).toMatchObject({ file_phase: "unsent", file_stop: "destination" });
+		expect(run.events.at(-1)).toMatchObject({
+			type: "upload.failed",
+			attempt: null,
+			detail: { reason: "connect", sent: false },
+		});
+	});
+
+	test("an earlier uncertain attempt survives the 10-minute unsent limit", async () => {
+		let lookups = 0;
+		const run = await uploadRun(
+			"poyo",
+			[{ status: 503, text: "busy" }, { fail: "ECONNREFUSED", read: false }, receipt("poyo")],
+			{
+				dns: async (clock) => {
+					if (++lookups === 2) clock.now = start + 10 * 60_000 - 500;
+					return "93.184.216.34";
+				},
+			},
+		);
+		expect(run.posts).toHaveLength(1);
+		expect(run.edits).toBe(0);
+		expect(run.slots).toEqual([{ position: 1, outcome: "unknown", attempts: 1, uncertain: 1 }]);
+		expect(run.job.file_phase).toBe("upload-unknown");
 	});
 });
 

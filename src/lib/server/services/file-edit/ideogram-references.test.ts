@@ -178,6 +178,8 @@ async function open(rows: DerivedRows = derivedRows) {
 			balance: async () => "10",
 			async upload() {
 				uploads++;
+				// The transfer, and any time a receipt spends, follows the handoff.
+				await Promise.resolve();
 				return receipt(uploads);
 			},
 			edit: (_provider, saved, request) => createPoyoImage(fetch).submit(saved, request),

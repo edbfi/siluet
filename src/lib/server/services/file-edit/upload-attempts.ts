@@ -76,7 +76,13 @@ export type Verdict = {
 	succeeded(): void;
 	failed(outcome: "unusable" | "stored", reason: string): void;
 };
-export type UploadRun = (Ready & { verdict: Verdict }) | { kind: "stop"; end: StopFileJob };
+export type UploadRun =
+	| (Ready & {
+			verdict: Verdict;
+			/** A `Retry-After` over 10 minutes came with the receipt: the job stops until then. */
+			throttledUntil?: number;
+	  })
+	| { kind: "stop"; end: StopFileJob };
 
 export type UploadContext = {
 	readonly db: Installation;
@@ -104,6 +110,7 @@ export type UploadContext = {
 type BoundaryStop =
 	| { reason: "interrupted" }
 	| { reason: "expired-link"; slot: number }
+	| { reason: "limit" }
 	| { reason: "cooldown" | "hold" | "window"; until: number };
 
 /**
@@ -111,7 +118,9 @@ type BoundaryStop =
  * submit cooldown and, on Poyo.ai, room in the window; pin; pass the send boundary; classify the
  * outcome; and retry only the table's retryable rows, with backoff, up to 6 sent attempts.
  * Proven-unsent failures do not use a retry and keep trying for 10 minutes. Before every sleep
- * and attempt, earlier receipts' expiry, the file's 90-minute cap and shutdown are rechecked.
+ * and attempt, and again under the send lock and at handoff, earlier receipts' expiry, the
+ * applicable deadline and shutdown are rechecked: the 90-minute cap, or 10 minutes for a retry
+ * after a proven-unsent failure.
  * Every attempt is recorded in diagnostics.
  */
 export async function uploadWithRetries(
@@ -125,6 +134,8 @@ export async function uploadWithRetries(
 	const bounds = uploadBounds(provider, bytes.length);
 	const base = { position, files: ctx.files, mime: stage.mime, bytes: bytes.length };
 	let firstTry: number | undefined;
+	/** The next attempt starts before this, or the file stops for `reason`. */
+	let limit = { at: Number.POSITIVE_INFINITY, reason: "cap", unsent: false };
 	let sent = 0;
 	let failures = 0;
 	let retryAt = 0;
@@ -186,13 +197,27 @@ export async function uploadWithRetries(
 		});
 		return { kind: "stop", end };
 	};
+	/** The deadline the next attempt must start by: retries after an unsent failure get 10 minutes. */
+	const schedule = (unsent: boolean, reason: string) => {
+		const cap = (firstTry ?? now()) + fileCapMs;
+		const unsentBy = (firstTry ?? now()) + unsentRetryMs;
+		limit = unsent ? { at: unsentBy, reason, unsent } : { at: cap, reason: "cap", unsent };
+	};
+	/** Past the deadline: the slot follows the one terminal rule, keeping earlier uncertainty. */
+	const late = () =>
+		stop(
+			{ stop: "destination", slot: position },
+			null,
+			null,
+			limit.reason,
+			limit.unsent ? { sent: false } : {},
+		);
 	/** A stop between attempts: the slot follows the one terminal rule. */
 	const between = (): UploadRun | undefined => {
 		if (ctx.closing()) return stop({ stop: "interrupted", slot: position }, null, null, "shutdown");
 		const overdue = ctx.expired();
 		if (overdue) return stop({ stop: overdue.reason, slot: overdue.slot }, null, null, "expired");
-		if (firstTry !== undefined && now() >= firstTry + fileCapMs)
-			return stop({ stop: "destination", slot: position }, null, null, "cap");
+		if (now() >= limit.at) return late();
 	};
 	const gates = (time: number) =>
 		db.use(async (tx) => {
@@ -230,7 +255,10 @@ export async function uploadWithRetries(
 			continue;
 		}
 		// 2. Resolve and pin: the 30-second connect bound starts here.
-		firstTry ??= now();
+		if (firstTry === undefined) {
+			firstTry = now();
+			schedule(false, "cap");
+		}
 		const facts = createUploadFacts();
 		const read = await ctx
 			.pin(endpoint, { bounds, facts, signal: ctx.signal })
@@ -243,6 +271,7 @@ export async function uploadWithRetries(
 			if (now() >= firstTry + unsentRetryMs)
 				return stop({ stop: "destination", slot: position }, facts, null, "dns", { sent: false });
 			retryAt = now() + backoffMs(++failures, ctx.random);
+			schedule(true, "dns");
 			event("upload.attempt.failed", facts, null, {
 				reason: outcome.reason,
 				sent: false,
@@ -251,8 +280,10 @@ export async function uploadWithRetries(
 			continue;
 		}
 		// 3. The send boundary rechecks the hold, cooldown and window under the lock.
-		const guard = guardFilePost(read, () =>
-			ctx.closing() ? { reason: "interrupted" as const } : ctx.expired(),
+		const guard = guardFilePost(read, (): BoundaryStop | undefined =>
+			ctx.closing()
+				? { reason: "interrupted" }
+				: (ctx.expired() ?? (now() >= limit.at ? { reason: "limit" } : undefined)),
 		);
 		let windowStart: number | null = null;
 		let attemptStart = 0;
@@ -301,6 +332,7 @@ export async function uploadWithRetries(
 			// A gate that closed meanwhile is a wait, and the next attempt pins afresh.
 			if (reason === "cooldown" || reason === "hold" || reason === "window") continue;
 			if (reason === "destination") continue;
+			if (reason === "limit") return late();
 			if (reason === "expired-link")
 				return stop({ stop: reason, slot: handoff.stop.slot }, null, null, "expired");
 			return stop({ stop: "interrupted", slot: position }, null, null, "shutdown");
@@ -336,6 +368,7 @@ export async function uploadWithRetries(
 			sent = attempt;
 			return {
 				...outcome,
+				...(hold?.throttled && hold.until !== null && { throttledUntil: hold.until }),
 				verdict: {
 					succeeded: () =>
 						event("upload.succeeded", facts, attempt, { ...detail, outcome: "stored" }),
@@ -412,6 +445,7 @@ export async function uploadWithRetries(
 		)
 			return stop({ stop: "interrupted", slot: position }, facts, numbered, "shutdown", sentDetail);
 		retryAt = end + backoffMs(++failures, ctx.random);
+		schedule(unsent, reason);
 		const next = Math.max(retryAt, hold?.until ?? 0);
 		event("upload.attempt.failed", facts, numbered, {
 			...sentDetail,

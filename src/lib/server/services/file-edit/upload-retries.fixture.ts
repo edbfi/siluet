@@ -65,7 +65,8 @@ type Options = {
 	files?: number;
 	setup?: (db: Installation) => Promise<void>;
 	edit?: () => Promise<{ kind: "unknown" } | { kind: "rejected"; reason: "validation" }>;
-	dns?: () => Promise<string | undefined>;
+	/** Resolves the host; it may advance the clock, as a slow lookup does. */
+	dns?: (clock: { now: number }) => Promise<string | undefined>;
 	shutdown?: AbortSignal;
 	/** Called before each POST is answered, with the 1-based POST number and the clock. */
 	onPost?: (n: number, clock: { now: number }, db: Installation) => Promise<void> | void;
@@ -173,7 +174,7 @@ export async function uploadRun(
 					signal: bound.signal,
 					resolve: async () => {
 						resolves++;
-						return options.dns ? options.dns() : "93.184.216.34";
+						return options.dns ? options.dns(clock) : "93.184.216.34";
 					},
 					send,
 				});
