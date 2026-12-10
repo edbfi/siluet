@@ -4034,6 +4034,17 @@ describe("G11a admission review", () => {
 		).toEqual([expect.objectContaining({ key: expect.objectContaining({ model: "kling-v2-6" }) })]);
 	});
 
+	test("Wan 2.6's measured text cell leaves the exact production key in A", () => {
+		expect(keyItem("wan2.6", "text-to-video")).toMatchObject({
+			state: "pending",
+			reason:
+				"G11a; first missing fact: frames: the 720p × 16:9 check measured 1,920 × 1,080, but omitted disable_nsfw: false, which D4 requires in production",
+		});
+		expect(tagKinds("wan2.6", "text-to-video")).toEqual(["A"]);
+		for (const operation of ["first-frame-to-video", "video-reference-to-video"])
+			expect(keyItem("wan2.6", operation)?.state).toBe("pending");
+	});
+
 	test("a stale status guide, which both Wan notes bind, leaves both Wan keys in A", () => {
 		const wanStale = coverage({
 			rows,

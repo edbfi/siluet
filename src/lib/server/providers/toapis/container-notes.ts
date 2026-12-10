@@ -238,6 +238,8 @@ export const containerNotes: readonly ContainerNote[] = [
 	// which still hashed on 2026-12-10, and each acknowledgement said `video`. D6 ran once, on
 	// 2026-12-10, on each clip kept outside Git under ~/.local/share/siluet-evidence/; each `clip` is
 	// the SHA-256 that run observed, which the record's file must match.
+	// Wan 2.6's frame contradicts line 191 for its 720p × 16:9 text request. The bound record
+	// omitted disable_nsfw, so the measured frame does not admit a D4 production request.
 	adopted(
 		"wan2.6",
 		"7a742cab07e1b741067162a8429be417908ad26bcba68d4eee2d0d0e0f74d78c",

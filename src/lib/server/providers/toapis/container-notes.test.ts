@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { filteringFields } from "../../../shared/media-catalog/filtering";
 import { wanPrimeTextKey, wanTextKey } from "../../../shared/media-catalog/toapis-video-rows";
 import { fitsLabelFrame } from "../../../shared/video-studio/frame-limits";
 import { labelFrame } from "../../../shared/video-studio/frames";
@@ -13,6 +14,7 @@ import {
 import { toapisVideoQueueRowFor } from "./video-rows";
 import inventory from "./video-rows-inventory.json";
 import { videoStatusGuide } from "./video-status-guide";
+import wan26 from "./wan2.6.check.json";
 import standard from "./wan3.0-video.check.json";
 import prime from "./wan3.0-video-prime.check.json";
 
@@ -572,6 +574,23 @@ describe("rule 7 adopts the three video acknowledgements on unhedged pages", () 
 		const row = adoptedRow(model);
 		const { rule7: _, ...bare } = row.containerNote;
 		expect(containerNoteProblem({ ...row, containerNote: bare })).toBe(containerNoteBlocker);
+	});
+
+	test("Wan 2.6's measured frame fits D6 on the recorded text selection without the production D4 field", () => {
+		const row = adoptedRow(wan26.model);
+		expect(wan26.request.url).toBe("https://toapis.com/v1/videos/generations");
+		expect(containerNoteProblem(row)).toBeNull();
+		expect(wan26.file.frame).toEqual({ width: 1920, height: 1080 });
+		expect(fitsLabelFrame(wan26.file.frame)).toBe(true);
+		const d4Field = filteringFields.toapis;
+		expect(wan26.request.body).not.toHaveProperty(d4Field);
+		const productionWire = { ...wan26.request.body, [d4Field]: false };
+		// The production wire differs even with every creator-controlled value held at the check.
+		const productionRecord = { ...wan26, request: { ...wan26.request, body: productionWire } };
+		expect(containerNoteProblem(row, videoStatusGuide.sha256, [productionRecord])).toBe(
+			containerNoteBlocker,
+		);
+		expect(toapisVideoQueueRowFor(row.key)).toBeUndefined();
 	});
 
 	// Each edit contradicts rule 3 or rule 7 and leaves the row Review-only.
