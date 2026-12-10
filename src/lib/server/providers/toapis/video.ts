@@ -148,7 +148,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				body: payload,
 			});
 			const result = task(response.body, business, payload.model, objects);
-			// The submit rule: a `task_id` beside `id` names the same task. Reads document `id` alone.
+			// Rule 3: a `task_id` beside `id` names the same task, here and on every status read.
 			// A rule 6 row also holds its recorded criteria: a listed status and no `error` member.
 			if (response.ok)
 				return result &&
@@ -196,6 +196,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				!result ||
 				!state ||
 				(taskId ? result.id !== taskId : result.client_business_id !== business) ||
+				("task_id" in result && result.task_id !== result.id) ||
 				(state !== "failed" && result.error != null)
 			)
 				return { kind: "paused", reason: "unknown-status", ...limits };

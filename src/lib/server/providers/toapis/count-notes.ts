@@ -87,6 +87,19 @@ export const countNotes: readonly CountNote[] = [
 		page,
 		statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
 	})),
+	// Kling 4.0 and Flash (rule 7), read on 2026-12-10: each says only that submission returns the
+	// platform task ID (7) and documents no count field.
+	...(
+		[
+			["kling-4.0", "de80f88ac622854c553be1fd21f2c6866cb5301c96c24bd0821be4c3054db847"],
+			["kling-4.0-flash", "a8b6dc61d065cf588864d85ee9ca1504912faa28a20de69ccaf754a89b962e43"],
+		] as const
+	).map(([model, page]) => ({
+		model,
+		reviewed: "2026-12-10",
+		page,
+		statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
+	})),
 ];
 
 export const countNoteBlocker =

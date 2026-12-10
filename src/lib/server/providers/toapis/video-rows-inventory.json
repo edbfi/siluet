@@ -126,16 +126,14 @@
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/kling-4.0/generation",
 			"accessed": "2026-12-09",
 			"sha256": "de80f88ac622854c553be1fd21f2c6866cb5301c96c24bd0821be4c3054db847",
-			"disposition": "output-count",
-			"firstMissing": "container: the page does not state MP4 output"
+			"disposition": "covered"
 		},
 		{
 			"model": "kling-4.0-flash",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/kling-4.0-flash/generation",
 			"accessed": "2026-12-09",
 			"sha256": "a8b6dc61d065cf588864d85ee9ca1504912faa28a20de69ccaf754a89b962e43",
-			"disposition": "output-count",
-			"firstMissing": "container: the page does not state MP4 output"
+			"disposition": "covered"
 		},
 		{
 			"model": "kling-v2-6",
@@ -366,7 +364,7 @@
 			"accessed": "2026-12-09",
 			"sha256": "a8a3e900f582e23b42b687a8b9fc5a61a35d16dc71e39c80cc6f4080819f90c9",
 			"disposition": "correlation",
-			"firstMissing": "container: the page does not state MP4 output"
+			"firstMissing": "frames: its paid check asked for 720p at 16:9, which the page's table gives as 1280×720 (191), and returned 1,920 × 1,080 charged at the 720p rate, so the table is no cell's label reading; the measured frame is evidence for its own cell alone"
 		},
 		{
 			"model": "wan3.0-video",

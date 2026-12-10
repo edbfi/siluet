@@ -277,13 +277,7 @@ describe("the container note (decision rule 3)", () => {
 	);
 
 	test("the records awaiting a decision stay unbound", () => {
-		for (const model of [
-			"wan2.6",
-			"kling-4.0",
-			"kling-4.0-flash",
-			"MiniMax-Hailuo-02",
-			"kling-video-o1",
-		]) {
+		for (const model of ["MiniMax-Hailuo-02", "kling-video-o1"]) {
 			expect(containerNotes.some((note) => note.model === model)).toBe(false);
 			expect(containerRecords.some((record) => record.model === model)).toBe(false);
 		}
@@ -369,4 +363,387 @@ describe("the container note (decision rule 3)", () => {
 		expect(flash?.containerNote).toBeUndefined();
 		expect(flash && containerNoteProblem(flash)).toBeNull();
 	});
+});
+
+// Rule 7 (2026-12-10): checks acknowledged with `video` on pages that state `generation.task`
+// without a hedge. Each record keeps the outcome it recorded; its note records the adoption, the
+// page's statement at the digest the record ran under and D6's result on the kept clip.
+const adopted = [
+	{
+		model: "wan2.6",
+		line: 205,
+		quote: "Object type, always `generation.task`",
+		body: {
+			duration: 2,
+			resolution: "720p",
+			aspect_ratio: "16:9",
+			audio: true,
+			watermark: false,
+			prompt_extend: true,
+		},
+		credits: "24",
+		frame: { width: 1920, height: 1080 },
+		duration: 2.035,
+	},
+	...(["kling-4.0", "kling-4.0-flash"] as const).map((model) => ({
+		model,
+		line: model === "kling-4.0" ? 197 : 170,
+		quote: '"object": "generation.task",',
+		body: {
+			duration: 3,
+			resolution: "720p",
+			dynamic_range: "sdr",
+			aspect_ratio: "16:9",
+			watermark: false,
+			client_business_id: expect.stringMatching(/^siluet-check-[0-9a-f-]{36}$/),
+		},
+		credits: model === "kling-4.0" ? "94.2" : "56.4",
+		frame: { width: 1280, height: 720 },
+		duration: 3.042,
+	})),
+];
+type Adopted = (typeof adopted)[number];
+const adoptedModels = adopted.map(({ model }) => model);
+/** The fields `containerNoteProblem` reads, as a row built from the ID's own note would carry them. */
+const adoptedRow = (model: string) => {
+	const note = containerNotes.find((entry) => entry.model === model);
+	if (!note) throw new Error(`Missing ${model}'s note.`);
+	const { model: _, reviewed: __, ...containerNote } = note;
+	return {
+		key: {
+			provider: "toapis",
+			model,
+			route: "POST /v1/videos/generations",
+			operation: "text-to-video",
+		},
+		page: { accessed: "2026-12-09", sha256: note.page },
+		containerNote,
+	} as const;
+};
+const adoptedRecord = (model: string) => {
+	const record = containerRecords.find((entry) => entry.model === model);
+	if (!record) throw new Error(`Missing ${model}'s record.`);
+	return record;
+};
+
+describe("rule 7 adopts the three video acknowledgements on unhedged pages", () => {
+	test.each(adopted)(
+		"$model keeps outcome other, sent its prescribed body once and recovered read-only",
+		({ model, body, credits }: Adopted) => {
+			const record = recordFile(model);
+			expect(record).toMatchObject({ model, date: "2026-12-09", outcome: "other" });
+			expect(record.request.body).toEqual({
+				model,
+				prompt: "A paper boat drifts across a still pond at dawn.",
+				...body,
+			});
+			// One POST; the task was recovered by its ID alone, read-only.
+			expect(record.notes[0].note).toBe(
+				"acknowledgement not accepted by the submit rule; read-only recovery by task id for the charge only; no POST",
+			);
+			expect(record.notes[1].note).toContain("Every other identity fact passed");
+			expect(record.notes[1].note).toContain("D6 passed");
+			// It ran under the page and status guide Siluet pins now.
+			const pin = inventory.text.find((entry) => entry.model === model);
+			expect(record.page.sha256).toBe(pin?.sha256);
+			expect(record.statusGuide.sha256).toBe(videoStatusGuide.sha256);
+			expect(record.reads.at(-1).billing).toMatchObject({ status: "settled", credits });
+		},
+	);
+
+	test.each(adopted)(
+		"$model's note binds its record, page and guide, and records the adoption and D6 on the clip",
+		({ model, line, quote, frame, duration }: Adopted) => {
+			const note = containerNotes.find((entry) => entry.model === model);
+			const record = adoptedRecord(model);
+			expect(note).toEqual({
+				model,
+				reviewed: "2026-12-10",
+				record: containerRecordDigest(record),
+				page: String(inventory.text.find((entry) => entry.model === model)?.sha256),
+				statusGuide: videoStatusGuide.sha256,
+				rule7: {
+					page: { line, quote },
+					d6: { ran: "2026-12-10", clip: record.file.sha256, passed: true, frame, duration },
+				},
+			});
+			expect(record.file).toMatchObject({ frame, duration });
+			expect(containerNoteProblem(adoptedRow(model))).toBeNull();
+		},
+	);
+
+	test.each(adoptedModels)("%s without its rule 7 adoption is held: outcome other", (model) => {
+		const row = adoptedRow(model);
+		const { rule7: _, ...bare } = row.containerNote;
+		expect(containerNoteProblem({ ...row, containerNote: bare })).toBe(containerNoteBlocker);
+	});
+
+	// Each edit contradicts rule 3 or rule 7 and leaves the row Review-only.
+	type Record7 = ReturnType<typeof adoptedRecord>;
+	const ack = (record: Record7, edit: object) =>
+		({
+			...record,
+			acknowledgement: {
+				...record.acknowledgement,
+				body: { ...record.acknowledgement?.body, ...edit },
+			},
+		}) as Record7;
+	const read = (record: Record7, index: number, edit: object) => ({
+		...record,
+		reads: record.reads?.map((entry, at) =>
+			at === (index < 0 ? (record.reads?.length ?? 0) + index : index)
+				? { ...entry, body: { ...entry.body, ...edit } }
+				: entry,
+		),
+	});
+	const completed = (record: Record7, result: unknown) => read(record, -1, { result });
+	// One representative runs the matrix: kling-4.0's record carries a task_id and a business ID,
+	// so every check applies to it. Each record's own binding passes in the tests above.
+	const representative = "kling-4.0";
+	/** The record with one more read before its last, copied from its first, at another status. */
+	const withRead = (
+		record: Record7,
+		{ status, ...edit }: { status: number } & Record<string, unknown>,
+	) => {
+		const reads = record.reads ?? [];
+		const extra = { ...reads[0], status, body: { ...reads[0].body, ...edit } };
+		return { ...record, reads: [...reads.slice(0, -1), extra, ...reads.slice(-1)] } as Record7;
+	};
+	const passes = (record: Record7) => {
+		const row = adoptedRow(representative);
+		const containerNote = { ...row.containerNote, record: containerRecordDigest(record) };
+		return containerNoteProblem({ ...row, containerNote }, videoStatusGuide.sha256, [record]);
+	};
+	const contradictions: [string, (record: Record7) => Record7][] = [
+		["a generation.task acknowledgement", (record) => ack(record, { object: "generation.task" })],
+		["a mismatched task_id", (record) => ack(record, { task_id: "tsk_vid_other" })],
+		["another model in the acknowledgement", (record) => ack(record, { model: "kling-v3" })],
+		["an acknowledgement without a task ID", (record) => ack(record, { id: null })],
+		[
+			"an acknowledgement that is not a success",
+			(record) =>
+				({ ...record, acknowledgement: { ...record.acknowledgement, status: 500 } }) as Record7,
+		],
+		// The adapter's submit checks (`video.ts`): the business ID sent, no error, success not false.
+		[
+			"an acknowledgement for another business ID",
+			(record) => ack(record, { client_business_id: "siluet-other" }),
+		],
+		["an acknowledgement with an error", (record) => ack(record, { error: { code: "internal" } })],
+		["an acknowledgement with success false", (record) => ack(record, { success: false })],
+		["a status read that says video", (record) => read(record, 0, { object: "video" })],
+		["a status read for another task", (record) => read(record, 0, { id: "tsk_vid_other" })],
+		[
+			"a status read whose task_id is not its id",
+			(record) => read(record, 0, { task_id: "tsk_vid_other" }),
+		],
+		[
+			"a completed read whose task_id is not its id",
+			(record) => read(record, -1, { task_id: "tsk_vid_other" }),
+		],
+		["a status read for another model", (record) => read(record, 0, { model: "wan3.0-video" })],
+		["a last read that is not completed", (record) => read(record, -1, { status: "in_progress" })],
+		[
+			"an image result",
+			(record) => completed(record, { type: "image", data: [{ format: "mp4" }] }),
+		],
+		[
+			"two mp4 items",
+			(record) =>
+				completed(record, { type: "video", data: [{ format: "mp4" }, { format: "mp4" }] }),
+		],
+		["a mov item", (record) => completed(record, { type: "video", data: [{ format: "mov" }] })],
+		[
+			"a padded mp4 format",
+			(record) => completed(record, { type: "video", data: [{ format: " mp4" }] }),
+		],
+		[
+			"no format",
+			(record) => completed(record, { type: "video", data: [{ url: "https://REDACTED" }] }),
+		],
+		[
+			"a download that is not the file",
+			(record) =>
+				({ ...record, download: { ...record.download, sha256: "0".repeat(64) } }) as Record7,
+		],
+		[
+			"another request model",
+			(record) => ({
+				...record,
+				request: { body: { ...record.request?.body, model: "kling-v3" } },
+			}),
+		],
+		["no status reads", (record) => ({ ...record, reads: [] })],
+		// Every successful read carries an envelope the adapter checks, not only a 200.
+		[
+			"a 201 read naming another model",
+			(record) => withRead(record, { status: 201, model: "kling-v3" }),
+		],
+		["a 201 read that says video", (record) => withRead(record, { status: 201, object: "video" })],
+		["a read with success false", (record) => read(record, 0, { success: false })],
+		[
+			"an in-progress read with an error",
+			(record) => read(record, 0, { error: { code: "internal" } }),
+		],
+		["a read with an unknown status", (record) => read(record, 0, { status: "paused" })],
+	];
+	test.each(contradictions)("%s on the representative record is held", (_, edit) => {
+		const record = edit(adoptedRecord(representative));
+		const row = adoptedRow(representative);
+		// The note binds the edited record, so only rule 3 and rule 7 can refuse it.
+		const containerNote = { ...row.containerNote, record: containerRecordDigest(record) };
+		expect(containerNoteProblem({ ...row, containerNote }, videoStatusGuide.sha256, [record])).toBe(
+			containerNoteBlocker,
+		);
+	});
+
+	test.each([
+		["an acknowledgement with error null", (record: Record7) => ack(record, { error: null })],
+		["an acknowledgement with success true", (record: Record7) => ack(record, { success: true })],
+		[
+			"a 201 acknowledgement",
+			(record: Record7) =>
+				({ ...record, acknowledgement: { ...record.acknowledgement, status: 201 } }) as Record7,
+		],
+		// A 429 or a 5xx is transient: whatever it carries is no task envelope.
+		[
+			"a 429 read with a foreign body",
+			(record: Record7) => withRead(record, { status: 429, model: "kling-v3", object: "error" }),
+		],
+		[
+			"a 503 read with a foreign body",
+			(record: Record7) => withRead(record, { status: 503, id: "tsk_vid_other" }),
+		],
+	])("%s on the representative record passes, as the adapter accepts it", (_, edit) => {
+		expect(passes(edit(adoptedRecord(representative)))).toBeNull();
+	});
+
+	test("an uppercase MP4 format passes: it is compared case-insensitively", () => {
+		const record = completed(adoptedRecord("wan2.6"), {
+			type: "video",
+			data: [{ url: "https://REDACTED", format: "MP4" }],
+		});
+		const row = adoptedRow("wan2.6");
+		const containerNote = { ...row.containerNote, record: containerRecordDigest(record) };
+		expect(
+			containerNoteProblem({ ...row, containerNote }, videoStatusGuide.sha256, [record]),
+		).toBeNull();
+	});
+
+	test("a business ID read must carry the ID the check sent", () => {
+		const record = read(adoptedRecord("kling-4.0"), 3, { client_business_id: "siluet-other" });
+		const row = adoptedRow("kling-4.0");
+		const containerNote = { ...row.containerNote, record: containerRecordDigest(record) };
+		expect(containerNoteProblem({ ...row, containerNote }, videoStatusGuide.sha256, [record])).toBe(
+			containerNoteBlocker,
+		);
+	});
+
+	test("the adoption needs an unhedged page statement and D6's result on this record's file", () => {
+		const row = adoptedRow("kling-4.0");
+		const rule7 = row.containerNote.rule7;
+		if (!rule7) throw new Error("Missing kling-4.0's adoption.");
+		const held = (edit: object) =>
+			containerNoteProblem({
+				...row,
+				containerNote: { ...row.containerNote, rule7: { ...rule7, ...edit } },
+			});
+		// A hedged statement belongs to rule 5, not rule 7.
+		expect(held({ page: { line: 197, quote: "Object type, usually `generation.task`" } })).toBe(
+			containerNoteBlocker,
+		);
+		expect(held({ page: { line: 197, quote: '"object": "video",' } })).toBe(containerNoteBlocker);
+		// D6 must have passed on this record's clip, and read this record's frame and duration.
+		for (const d6 of [
+			{ ...rule7.d6, clip: "0".repeat(64) },
+			{ ...rule7.d6, passed: false },
+			{ ...rule7.d6, frame: { width: 1920, height: 1080 } },
+			{ ...rule7.d6, duration: 5.042 },
+		])
+			expect(held({ d6 })).toBe(containerNoteBlocker);
+	});
+
+	test("only D6's literal clip digest attests: a record's own D6 note never stands in", () => {
+		const row = adoptedRow("kling-4.0-flash");
+		const rule7 = row.containerNote.rule7;
+		if (!rule7) throw new Error("Missing kling-4.0-flash's adoption.");
+		// The record's notes say "D6 passed", but a note's text names no clip, so a rebound record
+		// could carry it to another file.
+		expect(
+			adoptedRecord("kling-4.0-flash").notes?.some(({ note }) => note.includes("D6 passed")),
+		).toBe(true);
+		const fallback = {
+			...row,
+			containerNote: {
+				...row.containerNote,
+				rule7: { ...rule7, d6: { recordNote: "D6 passed" } } as unknown as typeof rule7,
+			},
+		};
+		expect(containerNoteProblem(fallback)).toBe(containerNoteBlocker);
+	});
+});
+
+test("a re-pin drops a rule 7 adoption: a host-only rebind never carries it", () => {
+	const row = adoptedRow("kling-4.0");
+	const { page, statusGuide } = row.containerNote;
+	const ranUnder = { page, statusGuide };
+	const newPage = "0".repeat(64);
+	const newGuide = "f".repeat(64);
+	// The rebind a rule 3 note may carry after a host-only re-pin of either digest.
+	for (const [pin, guide] of [
+		[newPage, statusGuide],
+		[page, newGuide],
+		[newPage, newGuide],
+	] as const) {
+		const rebound = {
+			...row,
+			page: { ...row.page, sha256: pin },
+			containerNote: {
+				...row.containerNote,
+				page: pin,
+				statusGuide: guide,
+				recordRanUnder: ranUnder,
+			},
+		};
+		expect(containerNoteProblem(rebound, guide)).toBe(containerNoteBlocker);
+	}
+	// Even naming the current digests, an adopted note may not carry earlier ones.
+	expect(
+		containerNoteProblem({
+			...row,
+			containerNote: { ...row.containerNote, recordRanUnder: ranUnder },
+		}),
+	).toBe(containerNoteBlocker);
+});
+
+test("each rule 7 note states the clip SHA-256 its D6 run observed, not one read from its record", () => {
+	// Observed on 2026-12-10 when D6 ran on each clip kept outside Git.
+	const observed = {
+		"wan2.6": "49bb5d67444463d4dcd9e4871c3a68d0861e5d9bb731d6e9fc58147e4b721772",
+		"kling-4.0": "57aa1e7cff3d82f4fd38f2f9519cf0c4af1358a77f642f7bc3219312a9fec472",
+		"kling-4.0-flash": "47dd8787d16cd486475398cafda58d30c527e83c989fd3933935a1c406a41592",
+	};
+	const source = readFileSync(new URL("container-notes.ts", import.meta.url), "utf8");
+	for (const [model, clip] of Object.entries(observed)) {
+		const d6 = containerNotes.find((note) => note.model === model)?.rule7?.d6;
+		expect(d6?.clip).toBe(clip);
+		expect(source).toContain(`"${clip}"`);
+	}
+	// The note's clip is a literal, so a record edited to name another file no longer matches it.
+	expect(source).not.toMatch(/clip: \w+\.file\.sha256/);
+	const record = adoptedRecord("kling-4.0");
+	const other = "1".repeat(64);
+	const edited = {
+		...record,
+		file: { ...record.file, sha256: other },
+		download: record.download && { ...record.download, sha256: other },
+	} as typeof record;
+	const row = adoptedRow("kling-4.0");
+	expect(
+		containerNoteProblem(
+			{ ...row, containerNote: { ...row.containerNote, record: containerRecordDigest(edited) } },
+			videoStatusGuide.sha256,
+			[edited],
+		),
+	).toBe(containerNoteBlocker);
 });
