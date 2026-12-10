@@ -1800,6 +1800,12 @@ describe("frame source pages", () => {
 			const changed = ["section changed: All-Modality Reference-to-Video"];
 			expect(
 				quoteProblems(
+					page(trace).replace("<td>视频1抱着图3", '<td colspan="2">视频1抱着图3'),
+					quoted,
+				),
+			).toEqual(changed);
+			expect(
+				quoteProblems(
 					page(trace).replace(
 						"</table>",
 						'<tr><td colspan="4">Image references support only adaptive.</td></tr></table>',
@@ -1928,6 +1934,7 @@ describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes an
 	const sizes = "Up to 8192×8192 pixels at 1:1 and 10880×6120 at 16:9";
 	const rates =
 		"1K: 4 credits ($0.02) · 2K: 6 credits ($0.03) · 4K: 9 credits ($0.045) · 8K: 18 credits ($0.09)";
+	const comparison = "Nano Banana 3 API vs Nano Banana 2.1, Nano Banana Pro";
 	const header = "| Feature | Nano Banana 3 | Nano Banana 2.1 | Nano Banana Pro |";
 	const priceRow =
 		"| Price on PoYo | 1K: 4 credits ($0.02) · 2K: 6 credits ($0.03) · 4K: 9 credits ($0.045) · 8K: 18 credits ($0.09) | 1K: 4 credits ($0.02) · 2K: 6 credits ($0.03) · 4K: 9 credits ($0.045) | Standard: 8 credits ($0.04, 1K/2K) · 14 credits ($0.07, 4K); Official: 18 / 35 credits |";
@@ -1948,18 +1955,11 @@ describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes an
 							to: " PNG or JPEG",
 							sha256: createHash("sha256").update(sizes).digest("hex"),
 						},
-						// The comparison's header fixes Nano Banana 3's column, whose price cell is read next.
 						{
 							tableCells: true,
-							from: "| Feature | Nano Banana 3 |",
-							to: " | Best For |",
-							sha256: createHash("sha256").update(header).digest("hex"),
-						},
-						{
-							tableCells: true,
-							from: "| Price on PoYo |",
+							from: comparison,
 							to: "All three Google Nano Banana models",
-							sha256: createHash("sha256").update(priceRow).digest("hex"),
+							sha256: "47a10c1b9ccf5099d12151e474a3bdd3e1a99b3bd263b2050045e53107636313",
 						},
 					],
 				},
@@ -1988,6 +1988,7 @@ describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes an
 			"<li>Four resolution tiers: 1K, 2K, 4K, and 8K</li>",
 			`<li><span>Up to</span> ${sizes.slice("Up to ".length)}</li>`,
 			"<li>PNG or JPEG for 1K–4K, and JPEG for 8K</li></ul>",
+			`<h2>${comparison}</h2>`,
 			"<table><tr><th>Feature</th><th>Nano Banana 3</th><th>Nano Banana 2.1</th><th>Nano Banana Pro</th></tr>",
 			"<tr><td>Best For</td><td>8K visuals</td><td>Fast</td><td>Text</td></tr>",
 			"<tr><td>Price on PoYo</td>",
@@ -1997,12 +1998,22 @@ describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes an
 			"<p>All three Google Nano Banana models are live on PoYo.</p>",
 			`<script>self.__next_f.push([1,"buildId:${build}"])</script></body></html>`,
 		].join("\n");
-	const findings = (text: string) =>
-		drift({ ...committedBaseline(), pages: watched(url) }, (path) =>
-			path === mirrorPath(url) ? text : undefined,
-		)
-			.findings.filter((finding) => finding.subject === url)
-			.map(({ detail }) => detail?.split("; reviewed for")[0]);
+	// The authored fixture has one feature row before prices. Use its expected text with the
+	// production section boundaries; the live-source check verifies the provider's pinned digest.
+	const quoted = watched(url)[0].quoted;
+	if (!quoted?.sections) throw new Error("Missing model comparison watch");
+	const fixtureTable = [
+		comparison,
+		header,
+		"| Best For | 8K visuals | Fast | Text |",
+		priceRow,
+	].join(" ");
+	const sections = quoted.sections.map((section) =>
+		section.from === comparison
+			? { ...section, sha256: createHash("sha256").update(fixtureTable).digest("hex") }
+			: section,
+	);
+	const findings = (text: string) => quoteProblems(text, { ...quoted, sections });
 	test("a deploy that changes only build hashes is not drift", () => {
 		expect(render("8ca14d37")).not.toBe(render("ffcd0e33"));
 		expect(findings(render("8ca14d37"))).toEqual([]);
@@ -2022,6 +2033,10 @@ describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes an
 			),
 		).toHaveLength(1);
 	});
+	test("a span from the preceding row that shifts the price column is drift", () => {
+		const page = render("ffcd0e33").replace("<td>8K visuals", '<td rowspan="2">8K visuals');
+		expect(findings(page)).toHaveLength(1);
+	});
 	test("new rates before the former prices are drift", () => {
 		const page = render("ffcd0e33").replace(
 			`<td>${rates}`,
@@ -2035,11 +2050,11 @@ describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes an
 			"section changed: Four resolution tiers: › Up to ",
 		]);
 		expect(findings(page.replace("8K: 18 credits", "8K: 30 credits"))).toEqual([
-			"section changed: | Price on PoYo |",
+			`section changed: ${comparison}`,
 		]);
 		expect(
 			findings(page.replace("4K: 9 credits ($0.045) · 8K", "4K: 10 credits ($0.05) · 8K")),
-		).toEqual(["section changed: | Price on PoYo |"]);
+		).toEqual([`section changed: ${comparison}`]);
 	});
 	test("a swapped column header is drift, even where the first price cell stands", () => {
 		const page = render("ffcd0e33");
@@ -2050,7 +2065,7 @@ describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes an
 					"<th>Nano Banana 2.1</th><th>Nano Banana 3</th>",
 				),
 			),
-		).toEqual(["section not found: | Feature | Nano Banana 3 |"]);
+		).toEqual([`section changed: ${comparison}`]);
 		expect(
 			findings(
 				page.replace(
@@ -2058,7 +2073,7 @@ describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes an
 					"<th>Nano Banana 3 Pro</th><th>Nano Banana Pro</th>",
 				),
 			),
-		).toEqual(["section changed: | Feature | Nano Banana 3 |"]);
+		).toEqual([`section changed: ${comparison}`]);
 	});
 	test("a missing section is not found", () => {
 		const page = render("ffcd0e33");
@@ -2066,7 +2081,7 @@ describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes an
 			"section not found: Four resolution tiers: › Up to ",
 		]);
 		expect(findings(page.replace("<td>Price on PoYo</td>", "<td>Pricing</td>"))).toEqual([
-			"section not found: | Price on PoYo |",
+			`section changed: ${comparison}`,
 		]);
 	});
 });

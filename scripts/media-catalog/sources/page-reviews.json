@@ -481,18 +481,12 @@
 				},
 				{
 					"tableCells": true,
-					"from": "| Feature | Nano Banana 3 |",
-					"to": " | Best For |",
-					"sha256": "63d8e6d904a0ea926df0f7948a2a4bc50d40d8e895dc63ebf0d90a5651b34b70"
-				},
-				{
-					"tableCells": true,
-					"from": "| Price on PoYo |",
+					"from": "Nano Banana 3 API vs Nano Banana 2.1, Nano Banana Pro",
 					"to": "All three Google Nano Banana models",
-					"sha256": "79e50af4ef3a2cdc6a245c95971bd807a20950d9dc3333e280bc60d9877d8c66"
+					"sha256": "47a10c1b9ccf5099d12151e474a3bdd3e1a99b3bd263b2050045e53107636313"
 				}
 			],
-			"note": "The rendered model page, read anonymously. Its feature bullet \"Up to 8192×8192 pixels at 1:1 and 10880×6120 at 16:9\", which Nano Banana 3's held 8K cites, and its comparison table's Nano Banana 3 price, \"1K: 4 credits ($0.02) · 2K: 6 credits ($0.03) · 4K: 9 credits ($0.045) · 8K: 18 credits ($0.09)\", against the catalog's 10 and 30 for 4K and 8K, which keeps its rows unpriced. The first section watches the size statement. The other two watch the comparison header and the entire pricing row, including qualifications before or after a rate. The page is watched by these sections rather than its digest because every site deploy changes its build hashes: it moved four times on 2026-12-10 with its visible text unchanged. Both fact sections read the same twice on 2026-12-10 at body ffcd0e33…, and all three the same at a fresh read later that day."
+			"note": "The rendered model page, read anonymously. Its feature bullet \"Up to 8192×8192 pixels at 1:1 and 10880×6120 at 16:9\", which Nano Banana 3's held 8K cites, and its comparison table's Nano Banana 3 price, \"1K: 4 credits ($0.02) · 2K: 6 credits ($0.03) · 4K: 9 credits ($0.045) · 8K: 18 credits ($0.09)\", against the catalog's 10 and 30 for 4K and 8K, which keeps its rows unpriced. The first section watches the size statement. The second watches the complete model comparison, including the header, row and column spans, and every price cell. The page is watched by these sections rather than its digest because every site deploy changes its build hashes: it moved four times on 2026-12-10 with its visible text unchanged. Both fact sections read the same twice on 2026-12-10 at body ffcd0e33…, and the complete comparison was verified against the later capture."
 		},
 		{
 			"url": "https://poyo.ai/models/ltx-2-5/llms.txt",
