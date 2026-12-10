@@ -377,31 +377,58 @@ test("2. Confirmed rejection: credits, collisions, and mixed versus all-local ad
 	expect(posts).toHaveLength(2);
 });
 
-test("3. Uncertain submission: lost receipt leaves no generation and an unresolved wallet after restart", async () => {
+test("3. Uncertain submission: a lost receipt is retried to its last attempt, leaves no generation, and withholds only overlapping wallets", async () => {
 	runtime = await open();
 	upload = async (count) =>
 		count === 1
-			? { kind: "ready", url: hosted(count), expiresAt: now + 60_000 }
-			: { kind: "unknown" };
+			? { kind: "ready", url: hosted(count), expiresAt: now + 60 * 60_000 }
+			: { kind: "unknown", row: 5, retry: true, reason: "acknowledgement" };
 	const lost = await queue([file(await staged(1)), file(await staged(2)), file(await staged(3))]);
+	for (let wait = 0; wait < 200 && (await job(lost.id))?.state === "submitting"; wait++)
+		await Bun.sleep(5);
 	expect(await summary(lost.id)).toMatchObject({
 		state: "unknown",
 		message: "1 acknowledged upload and 1 unconfirmed. No video request was sent.",
 		wallet: { status: "unavailable", reason: "uncertain" },
 	});
+	// The second file's lost receipt was retried until its six sent attempts ran out.
+	expect([uploads, posts.length]).toEqual([7, 0]);
 	await reopen();
 	await providerStore(installation).save("poyo", "replacement-fixture-key", now, false, 1);
-	expect(await job(lost.id)).toMatchObject({ wallet_open: 1 });
+	const uncertain = await job(lost.id);
+	// The job's own wallet closed with no after-read; its bounded window withholds overlaps.
+	expect(uncertain).toMatchObject({ wallet_open: 0, wallet_after: null });
+	expect(uncertain?.uncertain_until).toBeGreaterThan(now);
 	expect((await endpoint(lost.click, "submit")).status).toBe(200);
-	expect([uploads, posts.length]).toEqual([2, 0]);
+	expect([uploads, posts.length]).toEqual([7, 0]);
 
-	upload = async (count) => ({ kind: "ready", url: hosted(count), expiresAt: now + 60_000 });
+	// A later job inside the uncertain window is withheld, across the key change.
+	upload = async (count) => ({ kind: "ready", url: hosted(count), expiresAt: now + 60 * 60_000 });
+	submit = () => Response.json({ code: 200, data: { task_id: taskId } });
+	const inside = await queue([file(await staged(4))]);
+	expect(await job(inside.id)).toMatchObject({ wallet_overlap: 1 });
+	// Its interval ends, so it no longer overlaps what follows.
+	await installation.use((db) =>
+		db.run(sql`UPDATE image_job SET wallet_open=0 WHERE id=${inside.id}`),
+	);
+	// One that starts after the window compares.
+	now = Number(uncertain?.uncertain_until ?? now) + 1;
+	const after = await queue([file(await staged(5))]);
+	expect(await job(after.id)).toMatchObject({ wallet_overlap: 0 });
+	await installation.use((db) =>
+		db.run(sql`UPDATE image_job SET wallet_open=0 WHERE id=${after.id}`),
+	);
+
+	// An uncertain generation submission still withholds indefinitely.
 	submit = () => {
 		throw new Error("lost acknowledgement");
 	};
-	const unknown = await queue([file(await staged(4))]);
+	const unknown = await queue([file(await staged(6))]);
 	expect(await job(unknown.id)).toMatchObject({ file_phase: "edit-unknown", wallet_open: 1 });
-	expect(posts).toHaveLength(1);
+	now += 24 * 60 * 60_000;
+	submit = () => Response.json({ code: 200, data: { task_id: `${taskId}-later` } });
+	const later = await queue([file(await staged(7))]);
+	expect(await job(later.id)).toMatchObject({ wallet_overlap: 1 });
 });
 
 test("3. Uncertain submission: a restart during the second upload reports both uploads and no video request", async () => {

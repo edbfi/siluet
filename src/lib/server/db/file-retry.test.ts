@@ -293,3 +293,36 @@ test("upload holds merge to the later deadline and never touch submit_after", as
 		]);
 	});
 });
+
+test("an uncertain attempt withholds every wallet interval open at that time, across key revisions", async () => {
+	await withJob([1], async (db) => {
+		await db.use((c) =>
+			c.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,wallet_open)
+				VALUES('open','open','poyo',7,'{}','waiting','seedream-5.5',0,120000,1),
+				('closed','closed','poyo',7,'{}','completed','seedream-5.5',0,120000,0)`),
+		);
+		await start(db, 1, 10);
+		await fileAttemptStore(db, "first").retrying("job", 1, { uncertain: true, start: 10, end: 20 });
+		const overlaps = await db.use((c) =>
+			c.all(sql`SELECT id,wallet_overlap FROM image_job WHERE id<>'job' ORDER BY id`),
+		);
+		expect(overlaps).toEqual([
+			{ id: "closed", wallet_overlap: 0 },
+			{ id: "open", wallet_overlap: 1 },
+		]);
+	});
+});
+
+test("an upload hold survives a restart", async () => {
+	const root = await createOwnerDirectory();
+	try {
+		let db = await openInstallation(root);
+		await inTx(db, (t) => recordUploadHold(t, "toapis", 7_000));
+		await db.close();
+		db = await openInstallation(root);
+		expect(await db.use((t) => readUploadHold(t, "toapis"))).toBe(7_000);
+		await db.close();
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
+});

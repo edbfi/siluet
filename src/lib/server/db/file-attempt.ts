@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { localReferenceCap, maxReferenceSlots } from "../../shared/image-studio/references";
 import type { Rejection } from "../providers/image-job";
+import { markUncertainOverlap } from "./image-batch-store";
 import type { ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 
@@ -145,10 +146,14 @@ export async function undoFileUpload(
 		WHERE ${live(id, owner)} AND file_phase='uploading' AND updated_at=${time}`);
 }
 
-/** Widen the job's uncertain window for an attempt that started at `start` and ended at `end`. */
-function widenUncertain(id: string, start: number, end: number) {
-	return sql`UPDATE image_job SET uncertain_from=MIN(COALESCE(uncertain_from,${start}),${start}),
-		uncertain_until=MAX(COALESCE(uncertain_until,0),${end + uncertainSpanMs}) WHERE id=${id}`;
+/**
+ * Widen the job's uncertain window for an attempt that started at `start` and ended at `end`,
+ * and withhold every wallet comparison whose interval is open now.
+ */
+async function widenUncertain(tx: Tx, id: string, start: number, end: number) {
+	await tx.run(sql`UPDATE image_job SET uncertain_from=MIN(COALESCE(uncertain_from,${start}),${start}),
+		uncertain_until=MAX(COALESCE(uncertain_until,0),${end + uncertainSpanMs}) WHERE id=${id}`);
+	await markUncertainOverlap(tx, id, end);
 }
 
 /** A proven-unsent attempt: uncount it and return its Poyo.ai window start. */
@@ -218,7 +223,7 @@ export function fileAttemptStore({ use }: Installation, owner: string) {
 							uncertain=uncertain+${attempt.uncertain ? 1 : 0}
 							WHERE job_id=${id} AND position=${position} AND outcome='uploading' RETURNING position`);
 						if (!slot) return false;
-						if (attempt.uncertain) await tx.run(widenUncertain(id, attempt.start, attempt.end));
+						if (attempt.uncertain) await widenUncertain(tx, id, attempt.start, attempt.end);
 						else await correctUnsent(tx, id, position, attempt.windowStart);
 						return true;
 					},
@@ -273,7 +278,7 @@ export function fileAttemptStore({ use }: Installation, owner: string) {
 									await tx.run(sql`UPDATE file_slot
 										SET attempts=MAX(attempts,uncertain+1),uncertain=uncertain+1
 										WHERE job_id=${id} AND position=${flight.position}`);
-									await tx.run(widenUncertain(id, end.attemptStart ?? now, now));
+									await widenUncertain(tx, id, end.attemptStart ?? now, now);
 								}
 							}
 							// The one terminal rule: no receipt, storage or rejection ended the slot.
@@ -281,11 +286,17 @@ export function fileAttemptStore({ use }: Installation, owner: string) {
 								SET outcome=CASE WHEN uncertain>0 THEN 'unknown' ELSE 'unsent' END
 								WHERE job_id=${id} AND outcome IN ('uploading','retrying')`);
 						}
-						const counts = await tx.get<{ posts: number; unknown: number }>(sql`SELECT
-							TOTAL(outcome<>'unsent') AS posts, TOTAL(outcome='unknown') AS unknown
-							FROM file_slot WHERE job_id=${id}`);
+						const counts = await tx.get<{
+							posts: number;
+							unknown: number;
+							uncertain: number;
+						}>(sql`SELECT
+							TOTAL(outcome<>'unsent') AS posts, TOTAL(outcome='unknown') AS unknown,
+							TOTAL(uncertain) AS uncertain FROM file_slot WHERE job_id=${id}`);
 						const posts = counts?.posts ?? 0;
 						const unknown = (counts?.unknown ?? 0) > 0;
+						// An uncertain upload withholds the job's own comparison: no after-read.
+						const uncertain = (counts?.uncertain ?? 0) > 0;
 						const rejected = job.file_phase === "uploading" && end.outcome === "rejected";
 						const phase: FilePhase = !posts
 							? "unsent"
@@ -294,12 +305,12 @@ export function fileAttemptStore({ use }: Installation, owner: string) {
 								: rejected
 									? "upload-rejected"
 									: "stored";
-						const afterRead = posts > 0 && !unknown;
+						const afterRead = posts > 0 && !unknown && !uncertain;
 						return tx.get<ImageJob>(sql`UPDATE image_job SET file_phase=${phase},
 							state=${unknown ? "unknown" : "rejected"},rejection=${end.rejection ?? null},
 							file_stop=${end.stop ?? null},file_stop_slot=${end.slot ?? null},file_other_slot=${end.other ?? null},
 							retry_at=${end.until ?? null},updated_at=${now},phase_changed_at=${now},submission_recorded_at=${now},
-							wallet_open=CASE WHEN ${posts > 0} THEN wallet_open ELSE 0 END,
+							wallet_open=CASE WHEN ${posts > 0 && !uncertain} THEN wallet_open ELSE 0 END,
 							wallet_finish_by=CASE WHEN ${afterRead} AND wallet_open=1 THEN ${now + 10_000} END
 							WHERE id=${id} RETURNING *`);
 					},
@@ -330,10 +341,12 @@ export function fileAttemptStore({ use }: Installation, owner: string) {
 								const flight = await tx.get(sql`UPDATE file_slot
 									SET attempts=MAX(attempts,uncertain+1),uncertain=uncertain+1
 									WHERE job_id=${prior.id} AND outcome='uploading' RETURNING position`);
-								if (flight)
+								if (flight) {
 									await tx.run(sql`UPDATE image_job SET
 										uncertain_from=MIN(COALESCE(uncertain_from,updated_at,${now}),COALESCE(updated_at,${now})),
 										uncertain_until=MAX(COALESCE(uncertain_until,0),${now + uncertainSpanMs}) WHERE ${where}`);
+									await markUncertainOverlap(tx, prior.id, now);
+								}
 								await tx.run(sql`UPDATE file_slot
 									SET outcome=CASE WHEN uncertain>0 THEN 'unknown' ELSE 'unsent' END
 									WHERE job_id=${prior.id} AND outcome IN ('uploading','retrying')`);
@@ -354,7 +367,10 @@ export function fileAttemptStore({ use }: Installation, owner: string) {
 							if (prior.file_phase === "uploading" || prior.file_phase === "editing") {
 								const to = prior.file_phase === "uploading" ? "upload-unknown" : "edit-unknown";
 								await tx.run(
-									sql`UPDATE image_job SET file_phase=${to},state='unknown',updated_at=${now},phase_changed_at=${now} WHERE ${where}`,
+									// An uncertain upload's wallet closes with no after-read; an edit in flight
+									// keeps the indefinite rule.
+									sql`UPDATE image_job SET file_phase=${to},state='unknown',updated_at=${now},phase_changed_at=${now},
+										wallet_open=CASE WHEN ${to === "upload-unknown"} THEN 0 ELSE wallet_open END WHERE ${where}`,
 								);
 								continue;
 							}

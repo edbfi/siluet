@@ -86,6 +86,7 @@ export async function uploadRun(
 	const slept: number[] = [];
 	let edits = 0;
 	let resolves = 0;
+	let balances = 0;
 	const files = options.files ?? 1;
 	try {
 		await providerStore(db).save(provider, fixtureKey, 0, true, 0);
@@ -150,7 +151,10 @@ export async function uploadRun(
 		const dispatch = fileDispatcher(db, "runtime", () => {}, {
 			now: () => clock.now,
 			random: () => 0,
-			balance: async () => "10",
+			balance: async () => {
+				balances++;
+				return balances === 1 ? "10" : "8";
+			},
 			progress,
 			record: (event) => events.push(event),
 			shutdown: options.shutdown,
@@ -204,6 +208,7 @@ export async function uploadRun(
 			slept,
 			edits,
 			resolves,
+			balances,
 			clock,
 			progress,
 		};

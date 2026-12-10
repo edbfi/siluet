@@ -105,8 +105,10 @@ for (const outcome of [
 				);
 			}
 			const unknown = outcome.kind === "unknown";
+			// An uncertain upload closes its own wallet with no after-read; its window withholds
+			// the next job's comparison instead.
 			expect(await jobs.get("file")).toMatchObject({
-				wallet_open: Number(unknown),
+				wallet_open: 0,
 				wallet_before: "10",
 				wallet_after: unknown ? null : "8",
 				state: unknown ? "unknown" : "rejected",
@@ -587,7 +589,7 @@ const ordered = (next = async (index: number) => files[index]) => {
 };
 
 for (const provider of ["poyo", "toapis"] as const) {
-	test(`${provider}: a 429 on the second file is unknown, keeps the wallet open and sends no edit`, async () => {
+	test(`${provider}: an unknown second file closes the wallet, withholds a later job in its window and sends no edit`, async () => {
 		const dir = await createOwnerDirectory();
 		const db = await openInstallation(dir);
 		try {
@@ -621,7 +623,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 			expect(await imageJobStore(db).get("file")).toMatchObject({
 				state: "unknown",
 				file_phase: "upload-unknown",
-				wallet_open: Number(provider === "poyo"),
+				wallet_open: 0,
 				wallet_after: null,
 			});
 			expect(await slotOutcomes(db)).toEqual([

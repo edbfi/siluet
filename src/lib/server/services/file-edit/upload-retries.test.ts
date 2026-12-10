@@ -652,3 +652,28 @@ describe("failure records", () => {
 		});
 	});
 });
+
+describe("wallet", () => {
+	const refused = async () => ({ kind: "rejected", reason: "validation" }) as const;
+	test("an uncertain attempt then success keeps uncertain = 1 and withholds the job's own comparison", async () => {
+		const run = await uploadRun("poyo", [{ status: 503, text: "busy" }, receipt("poyo")], {
+			edit: refused,
+		});
+		expect(run.slots).toEqual([{ position: 1, outcome: "stored", attempts: 2, uncertain: 1 }]);
+		expect(run.job).toMatchObject({
+			file_phase: "edit-recorded",
+			state: "rejected",
+			wallet_open: 0,
+			wallet_before: "10",
+			wallet_after: null,
+			uncertain_from: start,
+			uncertain_until: start + 10 * 60_000,
+		});
+		// Only the starting balance was read.
+		expect(run.balances).toBe(1);
+		// Without an uncertain attempt the same ending takes its bounded after-read.
+		const clean = await uploadRun("poyo", [receipt("poyo")], { edit: refused });
+		expect(clean.job).toMatchObject({ wallet_after: "8", uncertain_from: null });
+		expect(clean.balances).toBe(2);
+	});
+});
