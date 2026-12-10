@@ -104,12 +104,12 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// vendor frame bounds queue (`bdfd6dfd…`). At 31c3c39 Seedance 1.5 Pro's row leaves and both
 		// LTX 2.5 rows read both schemas for D4. On 2026-12-10 MAGI-2's and Kling 3.0's and 3.0 Turbo's
 		// Standard and Pro text rows join on their model pages, Standard and Pro with their price
-		// forms (`f9872c6a…` before).
+		// forms (`f9872c6a…` before), and MAGI-2's text then drops `auto` (`b36acdb8…` before).
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("b36acdb8dad2e0d9c18dd416918f047c395d340fc29d9b2ddd6ddbaa5ab730d4");
+		).toBe("68a22f2873341fed7eae603fafca087c43773fe1ad9950e95d6970ec1b5d09c3");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

@@ -605,7 +605,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			5 + // T3: the Seedream sets' three prompt limits and 4.0's two 4K tiers.
 			26 + // Batch 2: each Vidu Q3 key's twelve ratio cells awaiting a ratio rule, and its seed bounds,
 			7 + // three Kling negative prompts, and Kling v3 Omni's four ratio cells awaiting a ratio rule.
-			4, // One-output notes: Nano Banana 3's two 4K tiers and MAGI-2's 1080p at 21:9 and auto.
+			4 - // One-output notes: Nano Banana 3's two 4K tiers and MAGI-2's 1080p at 21:9 and auto.
+			1, // MAGI-2's text never sends auto, which its schema reserves for image_urls mode.
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -774,7 +775,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			9 + // Both Gemini Omni keys leave; 1.1's two 4K cells and the eleven items above join.
 			26 + // Batch 2: both Vidu Q3 keys leave, and their metadata and the 26 unknown items above join.
 			13 - // The four Kling keys leave; four metadata items, six 4k cells and seven unknown items join.
-			33, // One-output notes: 40 pending items leave; three held 8K and four question items join.
+			33 - // One-output notes: 40 pending items leave; three held 8K and four question items join.
+			1, // MAGI-2's text never sends auto, so its 1080p × auto item leaves.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -2374,12 +2376,13 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// One-output notes (2026-12-10) queue Nano Banana 3's text and edit (pending −15), holding their
 	// and the mask key's 8K (envelope +3) and leaving both 4K tiers without a path (+2); MAGI-2's
 	// text (pending −7), leaving its 1080p at 21:9 and auto without a path (+2); and Kling 3.0's
-	// and 3.0 Turbo's Standard and Pro text keys (pending −18).
+	// and 3.0 Turbo's Standard and Pro text keys (pending −18). MAGI-2's text then excludes `auto`,
+	// which its schema reserves for image_urls mode (without a path −1).
 	expect(uncovered(result.items)).toEqual({
 		pending: 1392,
 		envelope: 69,
-		withoutPath: 713,
-		total: 2174,
+		withoutPath: 712,
+		total: 2173,
 	});
 	// Of 710 keys, 231 can queue, 13 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -2510,12 +2513,13 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// Vidu Q3 text keys (without a path +26) and the four Kling text keys (envelope +6, without a
 	// path +7). The one-output notes follow the test above (pending −40, envelope +3, without a
 	// path +4), but without G6b Nano Banana 3's edit keeps its 11–14 references pending (pending +1).
+	// MAGI-2's text then excludes `auto` (without a path −1).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 69,
 		pending: 1397,
-		withoutPath: 713,
-		total: 2179,
+		withoutPath: 712,
+		total: 2178,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3578,9 +3582,9 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// negative prompts and Omni's four ratio cells awaiting a ratio rule). The one-output notes of
 	// 2026-12-10 add six: MAGI-2's two cells without a stated frame (unknown) and Nano Banana 3's 8K
 	// on text, edit and mask (pending), and cover 32 (pending −30, unknown +4 with both Nano Banana 3
-	// 4K tiers).
+	// 4K tiers). MAGI-2's text then excludes `auto`, so its 1080p × auto cell leaves (−1).
 	expect(report).toContain(
-		"2785 (Poyo.ai 2025, ToAPIs 760); verified 138, contract-covered 924, pending 1111, unsupported 0, unknown 612.",
+		"2784 (Poyo.ai 2024, ToAPIs 760); verified 138, contract-covered 924, pending 1111, unsupported 0, unknown 611.",
 	);
 	// The ToAPIs ledger's 20 HappyWan and Nano Banana 3 keys add no option items: no descriptor
 	// types them yet. T2 qualifies ToAPIs' more than one output: −1 B, +8 C. T3: −3 A, −6 C.

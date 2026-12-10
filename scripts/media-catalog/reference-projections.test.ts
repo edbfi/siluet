@@ -69,13 +69,13 @@ test("pin the 34 text and 34 frame video rows on the server and in the composer"
 	// (`51c6072c…`, `0a94a949…` in the composer). At 31c3c39 Seedance 1.5 Pro's text and two frame
 	// rows leave at its retirement, and LTX 2.5's six read both schemas for D4. On 2026-12-10
 	// MAGI-2's and Kling 3.0's and 3.0 Turbo's Standard and Pro text rows queue on their model pages
-	// (`19d84e82…` and `1bc7dcc8…` before).
+	// (`19d84e82…` and `1bc7dcc8…` before), and MAGI-2's text then drops `auto` (`6920c6be…` and `c097474e…` before).
 	expect(others(server.rows)).toHaveLength(68);
 	expect(digest(others(server.rows))).toBe(
-		"6920c6be41752524fb11db0e143205872b2094f7941742ccc6bc4ba2f0c41144",
+		"db1758ad9ec77c837bfa1a8e7e6ce7bde6312e7ce4fd57b07217089c549f7aea",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
-		"c097474eb0928520582d8fdc337658addda94089fd6cb9f55d567f6d936c4cd5",
+		"77d23367d3b9099dd091ea5b32103b396ad3426f56e19e53735cd3c9078cdeaf",
 	);
 });
 

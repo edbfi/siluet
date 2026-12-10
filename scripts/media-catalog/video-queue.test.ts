@@ -880,3 +880,16 @@ test("a video row's output_format picks a container, so Queue never reads it as 
 		preselect: "mp4",
 	});
 });
+
+test("MAGI-2's text-to-video never sends auto, which its schema reserves for image_urls mode", () => {
+	// "Text-to-video and reference-to-video use `16:9` (default), `9:16`, `1:1`, `4:3`, `3:4` or
+	// `21:9`. With `image_urls`, the video follows the aspect ratio of the first frame; leave this
+	// field empty or send `auto`."
+	const magi = queued.find((entry) => entry.key.model === "magi-2");
+	expect(magi?.fields.find(({ wire }) => wire === "aspect_ratio")?.values).not.toContain("auto");
+	expect(
+		[...(magi?.cells?.offered ?? []), ...(magi?.cells?.held ?? []).map(({ cell }) => cell)].some(
+			(cell) => cell.aspect_ratio === "auto",
+		),
+	).toBe(false);
+});

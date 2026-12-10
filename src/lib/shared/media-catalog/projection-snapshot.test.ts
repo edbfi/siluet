@@ -29,13 +29,13 @@ test("the video composer rows keep today's values and property order", () => {
 	// The 31c3c39 re-pin moves the revision, drops retired Seedance 1.5 Pro's three rows and reads
 	// LTX 2.5's D4 from both schemas (`819d18c0…` and order `1fa37f04…` before). MAGI-2's and Kling
 	// 3.0's and 3.0 Turbo's Standard and Pro text rows then queued on their model pages (`30cfe2b3…`
-	// and order `97f3b6f0…` before).
+	// and order `97f3b6f0…` before). MAGI-2's text then drops `auto` (`c0d13ef9…` and order `0897490f…` before).
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"c0d13ef9d4c449b06909b48ed424fece42ea77aabfb5126cdd86155bf90dd7d4",
+		"73617218fab2add6d609c4a7aa22473e090f2f919256978dc7f8e25817495a81",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"0897490f593c52dbcb06dfbe357b44a63b46e2c525c80c40b2517986195c4ed3",
+		"e3e6ddb13b1085811967ce63a23ae1ee464fc332e43ce12f195a61e92f005abd",
 	);
 });
 

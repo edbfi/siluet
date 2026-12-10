@@ -261,7 +261,8 @@ describe("T5: the input-following rows without a ratio", () => {
 				9 + // Both Gemini Omni Official keys are covered: their metadata, prompt limits, Flash's omitted duration and 1.1's 4K.
 				26 + // Batch 2's two Vidu Q3 keys are covered: their metadata, twelve ratio cells awaiting a ratio rule and seed bounds each.
 				13 - // The four Kling keys: four metadata items, three negative prompts, six 4k cells and Omni's four ratio cells, less the four keys.
-				33, // One-output notes: seven keys' 40 pending items are covered; Nano Banana 3's held 8K and 4K and MAGI-2's two 1080p cells join.
+				33 - // One-output notes: seven keys' 40 pending items are covered; Nano Banana 3's held 8K and 4K and MAGI-2's two 1080p cells join.
+				1, // MAGI-2's text never sends auto, so its 1080p × auto item leaves.
 		);
 	});
 });
@@ -499,7 +500,8 @@ describe("T6: the input-following rows with a ratio", () => {
 				9 + // Both Gemini Omni Official keys are covered: their metadata, prompt limits, Flash's omitted duration and 1.1's 4K.
 				26 + // Batch 2's two Vidu Q3 keys are covered: their metadata, twelve ratio cells awaiting a ratio rule and seed bounds each.
 				13 - // The four Kling keys: four metadata items, three negative prompts, six 4k cells and Omni's four ratio cells, less the four keys.
-				33, // One-output notes: seven keys' 40 pending items are covered; Nano Banana 3's held 8K and 4K and MAGI-2's two 1080p cells join.
+				33 - // One-output notes: seven keys' 40 pending items are covered; Nano Banana 3's held 8K and 4K and MAGI-2's two 1080p cells join.
+				1, // MAGI-2's text never sends auto, so its 1080p × auto item leaves.
 		);
 	});
 });
@@ -703,7 +705,8 @@ describe("T7: the explicit-ratio rows", () => {
 				9 + // Both Gemini Omni Official keys are covered: their metadata, prompt limits, Flash's omitted duration and 1.1's 4K.
 				26 + // Batch 2's two Vidu Q3 keys are covered: their metadata, twelve ratio cells awaiting a ratio rule and seed bounds each.
 				13 - // The four Kling keys: four metadata items, three negative prompts, six 4k cells and Omni's four ratio cells, less the four keys.
-				33, // One-output notes: seven keys' 40 pending items are covered; Nano Banana 3's held 8K and 4K and MAGI-2's two 1080p cells join.
+				33 - // One-output notes: seven keys' 40 pending items are covered; Nano Banana 3's held 8K and 4K and MAGI-2's two 1080p cells join.
+				1, // MAGI-2's text never sends auto, so its 1080p × auto item leaves.
 		);
 	});
 });
