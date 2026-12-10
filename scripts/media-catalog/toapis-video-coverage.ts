@@ -247,6 +247,10 @@ const admittedOptions: Readonly<Record<string, readonly DerivedOption[]>> = {
 	"kling-3.0-turbo": klingOptions(null, integers(3, 15), 3072, false, []),
 	// https://docs.toapis.com/docs/en/api-reference/videos/kling-v3-omni/generation
 	"kling-v3-omni": klingOptions(["std", "pro", "4k"], integers(3, 15), 2500, true, []),
+	// https://docs.toapis.com/docs/en/api-reference/videos/kling-4.0/generation
+	"kling-4.0": kling4Options(["720p", "1080p", "4k"], 30, ["sdr", "hdr"]),
+	// https://docs.toapis.com/docs/en/api-reference/videos/kling-4.0-flash/generation
+	"kling-4.0-flash": kling4Options(["720p"], 20, ["sdr"]),
 	// https://docs.toapis.com/docs/en/api-reference/videos/happyhorse/generation
 	"happyhorse-1.1": [
 		{
@@ -584,6 +588,56 @@ function klingOptions(
 					} satisfies DerivedOption,
 				]
 			: []),
+	];
+}
+
+/**
+ * A Kling 4.0 page's text options (rule 7): a prompt of up to 8,000 characters (33), 3 s to its
+ * maximum from 5 s (37–39), its tiers from 720p (43–45), its dynamic ranges from `sdr` (49–51), the
+ * four explicit ratios beside `auto`, the model's default when omitted (55), and the watermark,
+ * with no stated default (73–75). `hdr` is 10-bit output Gallery cannot save yet.
+ */
+function kling4Options(tiers: string[], maxSeconds: number, ranges: string[]): DerivedOption[] {
+	return [
+		{
+			field: "prompt",
+			kind: "free-text",
+			domain: { maxLength: 8000 },
+			default: unresolved("a prompt is required"),
+		},
+		{
+			field: "duration",
+			kind: "integer",
+			domain: { values: integers(3, maxSeconds) },
+			default: resolved(5),
+		},
+		{ field: "resolution", kind: "enum", domain: { values: tiers }, default: resolved("720p") },
+		{
+			field: "dynamic_range",
+			kind: "enum",
+			domain: { values: ranges },
+			default: resolved("sdr"),
+			...(ranges.includes("hdr") && {
+				held: {
+					values: ["hdr"],
+					slice: "G11a",
+					reason: "HDR is 10-bit output Gallery cannot save yet",
+					envelope: true,
+				},
+			}),
+		},
+		{
+			field: "aspect_ratio",
+			kind: "enum",
+			domain: { values: ["auto", "16:9", "9:16", "1:1", "21:9"] },
+			default: resolved("auto"),
+		},
+		{
+			field: "watermark",
+			kind: "boolean",
+			domain: { values: [false, true] },
+			default: sentAlways,
+		},
 	];
 }
 

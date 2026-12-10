@@ -126,16 +126,14 @@
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/kling-4.0/generation",
 			"accessed": "2026-12-09",
 			"sha256": "de80f88ac622854c553be1fd21f2c6866cb5301c96c24bd0821be4c3054db847",
-			"disposition": "output-count",
-			"firstMissing": "container: the page does not state MP4 output"
+			"disposition": "covered"
 		},
 		{
 			"model": "kling-4.0-flash",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/kling-4.0-flash/generation",
 			"accessed": "2026-12-09",
 			"sha256": "a8b6dc61d065cf588864d85ee9ca1504912faa28a20de69ccaf754a89b962e43",
-			"disposition": "output-count",
-			"firstMissing": "container: the page does not state MP4 output"
+			"disposition": "covered"
 		},
 		{
 			"model": "kling-v2-6",

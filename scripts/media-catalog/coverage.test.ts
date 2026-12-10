@@ -307,8 +307,9 @@ test("the tag-blocking count matches the ledger", () => {
 	// Batch 2: Kling v3 and v3 Omni hold 4k at each of three ratios (+6).
 	// Nano Banana 3's 8K, over the 20 MP JPEG limit, is held on its text, edit and mask keys (G13d, +3).
 	// MAGI-2's stated 1080p 21:9 frame, 2182 × 950, is over the caps (+1).
+	// Rule 7: Kling 4.0 holds HDR, 1080p at 21:9 and 4k at each of four ratios (+6).
 	expect(uncovered(result.items).envelope).toBe(
-		15 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2 + 1 + 1 + 2 + 6 + 1 + 3 + 2 + 2 + 6 + 3 + 1,
+		15 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2 + 1 + 1 + 2 + 6 + 1 + 3 + 2 + 2 + 6 + 3 + 1 + 6,
 	);
 	const envelope = result.items.filter((item) => item.envelope);
 	const heldReferences = envelope.filter((item) => item.operation === "reference-to-video");
@@ -347,6 +348,11 @@ test("the tag-blocking count matches the ledger", () => {
 			values,
 			"G11a",
 		]),
+		// Rule 7 holds Kling 4.0's HDR, its 1080p at 21:9 and its 4k at each of four ratios.
+		["kling-4.0", "text-to-video", "dynamic_range", '"hdr"', "G11a"],
+		...['"1080p" × "21:9"', '"4k" × "16:9"', '"4k" × "9:16"', '"4k" × "1:1"', '"4k" × "21:9"'].map(
+			(values) => ["kling-4.0", "text-to-video", "resolution × aspect_ratio", values, "G11a"],
+		),
 		// Batch 2 holds Kling v3's and v3 Omni's 4k at each of three ratios.
 		...["kling-v3", "kling-v3-omni"].flatMap((model) =>
 			['"4k" × "16:9"', '"4k" × "9:16"', '"4k" × "1:1"'].map((values) => [
@@ -502,6 +508,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// Batch 2 holds Kling v3's and v3 Omni's 4k at each of three ratios (+6).
 	// Nano Banana 3's 8K, over the 20 MP JPEG limit, is held on its text, edit and mask keys (G13d, +3).
 	// MAGI-2's stated 1080p 21:9 frame, 2182 × 950, is over the caps (+1).
+	// Rule 7 holds Kling 4.0's HDR, 1080p at 21:9 and 4k at each of four ratios (+6).
 	expect(uncovered(result.items).envelope).toBe(
 		15 -
 			14 +
@@ -528,7 +535,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 +
 			6 +
 			3 +
-			1,
+			1 +
+			6,
 	);
 	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9. T2: kling-4.0-image's
 	// enable_sequential is fixed on two keys, and three edit exclusions remove five options (−7).
@@ -709,7 +717,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 + // happyhorse-1.1's text key is verified.
 			4 - // Both Gemini Omni keys are covered (−2), each listing temperature, topP and task (+6).
 			5 - // T3: Seedream 4.0's, 4.5's and 5.0's sets queue (−3), their text and edit pin `n` (−6), and the sets list four nested objects (+4).
-			40, // One-output notes: Nano Banana 3's text and edit (−15), MAGI-2's text (−7) and four Kling 3.0 and 3.0 Turbo text keys (−18) queue.
+			40 + // One-output notes: Nano Banana 3's text and edit (−15), MAGI-2's text (−7) and four Kling 3.0 and 3.0 Turbo text keys (−18) queue.
+			2, // Rule 7: both Kling 4.0 keys are covered (−2), listing 4.0's three auto cells and Flash's auto ratio (+4).
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -783,7 +792,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			13 - // The four Kling keys leave; four metadata items, six 4k cells and seven unknown items join.
 			33 - // One-output notes: 40 pending items leave; three held 8K and four question items join.
 			1 + // MAGI-2's text never sends auto, so its 1080p × auto item leaves.
-			2, // MAGI-2's 21:9 is held over the caps, and its 4:3 and 3:4 as an area tier.
+			2 + // MAGI-2's 21:9 is held over the caps, and its 4:3 and 3:4 as an area tier.
+			8, // Rule 7: both Kling 4.0 keys leave; 4.0's six held items and four auto items join.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1242,8 +1252,8 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// Gemini Omni Official text keys. T3 queues Seedream 4.0's, 4.5's and 5.0's sequential sets.
 	// Batch 2 covers both Vidu Q3 text keys, verifies kling-v3's and covers the other three Kling
 	// text keys. One-output notes queue Nano Banana 3's text and edit, MAGI-2's text and Kling 3.0's
-	// and 3.0 Turbo's Standard and Pro text keys (−7, 2026-12-10).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(346);
+	// and 3.0 Turbo's Standard and Pro text keys (−7, 2026-12-10). Rule 7 covers Kling 4.0's and 4.0 Flash's.
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(344);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -1504,9 +1514,9 @@ test("from T7 the projected text-to-video keys and their offered options are con
 	// Seedance 1.5 Pro's row left at its retirement (31c3c39). Rule 3 adds the four MiniMax H3 rows
 	// and both Gemini Omni Official rows, and batch 2 both Vidu Q3 rows and three Kling rows beside
 	// the verified kling-v3. One-output notes add MAGI-2 and Kling 3.0's and 3.0 Turbo's Standard
-	// and Pro (2026-12-10).
+	// and Pro (2026-12-10). Rule 7 adds Kling 4.0 and 4.0 Flash.
 	const contractText = contractOptions(rows).filter(({ key }) => key.operation === "text-to-video");
-	expect(contractText).toHaveLength(46);
+	expect(contractText).toHaveLength(48);
 	expect(
 		contractText.filter(({ key }) => key.provider === "toapis").map(({ key }) => key.model),
 	).toEqual([
@@ -1524,6 +1534,8 @@ test("from T7 the projected text-to-video keys and their offered options are con
 		"kling-v2-6",
 		"kling-3.0-turbo",
 		"kling-v3-omni",
+		"kling-4.0",
+		"kling-4.0-flash",
 	]);
 	const items = (model: string) =>
 		result.items.filter((item) => item.model === model && item.operation === "text-to-video");
@@ -2386,12 +2398,14 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// and 3.0 Turbo's Standard and Pro text keys (pending −18). MAGI-2's text then excludes `auto`,
 	// which its schema reserves for image_urls mode (without a path −1). Its stated 21:9 frame,
 	// 2182 × 950, holds that cell over the caps (envelope +1, without a path −1), and 1080p is an
-	// area tier, so 4:3 and 3:4 are held (without a path +2).
+	// area tier, so 4:3 and 3:4 are held (without a path +2). Rule 7 covers both Kling 4.0 text keys (pending −2), leaves
+	// Kling 4.0's three auto cells and Flash's auto ratio pending (+4) and holds 4.0's HDR, 1080p at
+	// 21:9 and 4k (envelope +6).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1392,
-		envelope: 70,
+		pending: 1394,
+		envelope: 76,
 		withoutPath: 713,
-		total: 2175,
+		total: 2183,
 	});
 	// Of 710 keys, 231 can queue, 13 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -2442,9 +2456,10 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// 564 → 563.
 	// One-output notes (2026-12-10) queue Kling 3.0's and 3.0 Turbo's Standard and Pro text keys
 	// (A −4), MAGI-2's text, to one D for its 1080p at 21:9 and auto (A −1, D +1), and Nano Banana
-	// 3's text and edit, each to one D for its held 8K (A −2, D +2): 563 → 559.
-	expect(result.tagBlocking).toBe(559);
-	expect(result.blocking).toEqual({ A: 403, B: 14, "B-local": 6, C: 66, D: 70, E: 0 });
+	// 3's text and edit, each to one D for its held 8K (A −2, D +2): 563 → 559. Rule 7 admits both Kling 4.0 text keys (A −2): each leaves `auto` out (C +2), and
+	// 4.0 holds HDR, 1080p at 21:9 and 4k (D +1): 559 → 560.
+	expect(result.tagBlocking).toBe(560);
+	expect(result.blocking).toEqual({ A: 401, B: 14, "B-local": 6, C: 68, D: 71, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -2523,13 +2538,13 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// path +7). The one-output notes follow the test above (pending −40, envelope +3, without a
 	// path +4), but without G6b Nano Banana 3's edit keeps its 11–14 references pending (pending +1).
 	// MAGI-2's text then excludes `auto` (without a path −1), and its frames follow the test above
-	// (envelope +1, without a path +1).
+	// (envelope +1, without a path +1). Rule 7 admits both Kling 4.0 text keys (pending +2, envelope +6).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
-		envelope: 70,
-		pending: 1397,
+		envelope: 76,
+		pending: 1399,
 		withoutPath: 713,
-		total: 2180,
+		total: 2188,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3214,8 +3229,8 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		// ToAPIs' more than one output, so each held `n` is C (+8; see the T2 test below). Rule 3 adds
 		// MiniMax-H3's 2K tier and Gemini Omni Flash's omitted duration (+2). T3 pins Seedream 4.0's,
 		// 4.5's and 5.0's `n` to 1 (−6). Batch 2 adds both Vidu Q3 keys' ratios awaiting a reviewed
-		// rule (+2), and Kling v3 Omni's (+1).
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(38);
+		// rule (+2), and Kling v3 Omni's (+1). Rule 7 adds Kling 4.0's and 4.0 Flash's `auto` (+2).
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(40);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -3550,9 +3565,9 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// HappyWan and Nano Banana 3 keys. Rule 3 verifies grok-video-1.5's text key and covers the four
 	// MiniMax H3 text keys, verifies happyhorse-1.1's and covers both Gemini Omni Official keys. T3
 	// covers Seedream 4.0's, 4.5's and 5.0's sequential sets. One-output notes cover seven more:
-	// Nano Banana 3's text and edit, MAGI-2's text and four Kling 3.0 and 3.0 Turbo text keys.
+	// Nano Banana 3's text and edit, MAGI-2's text and four Kling 3.0 and 3.0 Turbo text keys. Rule 7 covers both Kling 4.0 text keys.
 	expect(report).toContain(
-		"Keys: verified 33, contract-covered 217, pending 346, unsupported 13, unknown 101.",
+		"Keys: verified 33, contract-covered 219, pending 344, unsupported 13, unknown 101.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -3594,14 +3609,15 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// on text, edit and mask (pending), and cover 32 (pending −30, unknown +4 with both Nano Banana 3
 	// 4K tiers). MAGI-2's text then excludes `auto`, so its 1080p × auto cell leaves (−1). Its stated
 	// 21:9 frame holds that cell over the caps (pending +1, unknown −1), and its 4:3 and 3:4 are held
-	// as an area tier (unknown +2).
+	// as an area tier (unknown +2). Rule 7's two Kling 4.0 keys add 20: ten contract-covered and ten
+	// pending (4.0's HDR, its five held cells and three auto cells, and Flash's auto ratio).
 	expect(report).toContain(
-		"2786 (Poyo.ai 2026, ToAPIs 760); verified 138, contract-covered 924, pending 1112, unsupported 0, unknown 612.",
+		"2806 (Poyo.ai 2026, ToAPIs 780); verified 138, contract-covered 934, pending 1122, unsupported 0, unknown 612.",
 	);
 	// The ToAPIs ledger's 20 HappyWan and Nano Banana 3 keys add no option items: no descriptor
 	// types them yet. T2 qualifies ToAPIs' more than one output: −1 B, +8 C. T3: −3 A, −6 C.
-	// Batch 2: −1. One-output notes: −7 A, +3 D.
-	expect(result.tagBlocking).toBe(559);
+	// Batch 2: −1. One-output notes: −7 A, +3 D. Rule 7: +1.
+	expect(result.tagBlocking).toBe(560);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&
@@ -3787,7 +3803,8 @@ describe("G11a admission review", () => {
 		// The 37 held keys stay in A, less the two Wan 3.0 keys its amendment admits, with HappyWan's
 		// two text keys, which the ToAPIs ledger adds until the owner admits them, and less those
 		// rule 3 admits: grok-video-1.5, the four MiniMax H3 IDs, happyhorse-1.1 and both Gemini Omni
-		// Official IDs, and those batch 2 admits: both Vidu Q3 IDs and the four Kling IDs.
+		// Official IDs, and those batch 2 admits: both Vidu Q3 IDs and the four Kling IDs, and those
+		// rule 7 admits: Kling 4.0 and 4.0 Flash. wan2.6 stays, held on frames.
 		const held = result.tag.filter(
 			({ kind, key }) =>
 				kind === "A" &&
@@ -3795,7 +3812,7 @@ describe("G11a admission review", () => {
 				key.operation === "text-to-video" &&
 				keyItem(key.model, key.operation)?.slice === "G11a",
 		);
-		expect(held).toHaveLength(23);
+		expect(held).toHaveLength(21);
 		// Each names its first missing fact.
 		for (const { key } of held)
 			expect(keyItem(key?.model ?? "", "text-to-video")?.reason).toMatch(
@@ -3811,8 +3828,8 @@ describe("G11a admission review", () => {
 		// 529 on its own, S9 −1, Wan 3.0's video keys −2 and the Wan 3.0 amendment +3; the 31c3c39
 		// re-pin +18, the ToAPIs ledger's HappyWan and Nano Banana 3 keys +20 and T2 +7 (coverage's
 		// measured-figure test), rule 3's admissions −1, T3 −9 and batch 2's −1; the one-output
-		// notes of 2026-12-10 −4 (A −7, D +3).
-		expect(result.tagBlocking).toBe(559);
+		// notes of 2026-12-10 −4 (A −7, D +3) and rule 7's +1.
+		expect(result.tagBlocking).toBe(560);
 	});
 
 	test("the Wan 3.0 amendment: each text key leaves A for C and D, and free text is one B", () => {
@@ -3894,9 +3911,9 @@ describe("G11a admission review", () => {
 				)
 				.map(({ kind }) => kind),
 		).toEqual(["A", "A", "A"]);
-		// Both Wan 3.0 text keys, the eight rule 3 keys and batch 2's six keys bind the same status
-		// guide through their count or container notes, so they join A too.
-		expect(staleResult.blocking.A).toBe(result.blocking.A + 19);
+		// Both Wan 3.0 text keys, the eight rule 3 keys, batch 2's six keys and rule 7's two bind the
+		// same status guide through their count or container notes, so they join A too.
+		expect(staleResult.blocking.A).toBe(result.blocking.A + 21);
 	});
 
 	test("only a row that fixes the last frame offers it", () => {
@@ -3952,4 +3969,41 @@ test("Kling's mode is part of the frame grid: a dropped mode-and-ratio pair is t
 			: entry,
 	);
 	expect(gaps(dropped)).toEqual(['"pro" × "1:1"']);
+});
+
+test("Kling 4.0 sends SDR alone: its grid names the SDR cells, and a dropped pair is that exact gap", () => {
+	const isKling4 = (entry: { key: { model: string; operation: string } }) =>
+		entry.key.model === "kling-4.0" && entry.key.operation === "text-to-video";
+	// A contract-covered key reads its cells from the contract options.
+	const contract = contractOptions(rows);
+	const gaps = (options: typeof contract) =>
+		coverage({ rows, contract: options })
+			.items.filter(
+				(item) =>
+					isKling4({ key: item }) &&
+					item.option === "resolution × aspect_ratio" &&
+					item.reason === "not offered by the composer",
+			)
+			.map(({ values }) => values);
+	// Only `auto`, which the composer leaves out, as on Wan 3.0's adaptive; HDR is one held option.
+	expect(gaps(contract)).toEqual(['"720p" × "auto"', '"1080p" × "auto"', '"4k" × "auto"']);
+	const dropped = contract.map((entry) =>
+		isKling4(entry) && entry.cells
+			? {
+					...entry,
+					cells: {
+						...entry.cells,
+						offered: entry.cells.offered.filter(
+							(cell) => !(cell.resolution === "720p" && cell.aspect_ratio === "9:16"),
+						),
+					},
+				}
+			: entry,
+	);
+	expect(gaps(dropped)).toEqual([
+		'"720p" × "auto"',
+		'"720p" × "9:16"',
+		'"1080p" × "auto"',
+		'"4k" × "auto"',
+	]);
 });

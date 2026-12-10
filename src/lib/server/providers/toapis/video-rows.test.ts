@@ -59,11 +59,11 @@ test("records an admission decision and public evidence for every G11 text-to-vi
 	expect([...seen].sort()).toEqual([...new Set(historical)].sort());
 	expect(byDisposition).toEqual({
 		correlation: 19,
-		"output-count": 6,
+		"output-count": 4,
 		redirected: 1,
 		unsupported: 1,
 		"exact-global-contract": 4,
-		covered: 20,
+		covered: 22,
 	});
 });
 
@@ -898,5 +898,89 @@ describe("batch 2's text rows", () => {
 			"aspect_ratio",
 			"watermark",
 		]);
+	});
+});
+
+describe("the rule 7 Kling 4.0 text rows", () => {
+	const text = (model: string) => {
+		const row = toapisVideoQueueRowFor({
+			provider: "toapis",
+			model,
+			route: "POST /v1/videos/generations",
+			operation: "text-to-video",
+		});
+		if (!row) throw new Error(`Missing ${model}.`);
+		return row;
+	};
+	const pin = (model: string) =>
+		String((inventory.text.find((entry) => entry.model === model) as { sha256: string }).sha256);
+
+	test.each([
+		["kling-4.0", 30, { dynamic_range: "sdr", disable_nsfw: false }],
+		["kling-4.0-flash", 20, { resolution: "720p", dynamic_range: "sdr", disable_nsfw: false }],
+	] as const)(
+		"%s binds its page, request lookup, rule 7's submit rule, open-absent D4 and both notes",
+		(model, seconds, fixed) => {
+			const row = text(model);
+			const { contract, ...descriptor } = row;
+			expect(contract).toBe(createHash("sha256").update(canonicalJson(descriptor)).digest("hex"));
+			expect(row.page).toEqual({ accessed: "2026-12-09", sha256: pin(model) });
+			expect(row.save).toMatchObject({ seconds, basis: "provider" });
+			// SDR alone: `hdr` is 10-bit output Gallery cannot save yet (D).
+			expect(row.fixed).toEqual(fixed);
+			expect(row.d4).toEqual({ d4: "open-absent" });
+			expect(row.recovery).toBeUndefined();
+			// Rule 7: the page states generation.task, and the bound record shows video.
+			expect(row.submitObjects).toEqual(["video", "generation.task"]);
+			expect(row.submitStatuses).toBeUndefined();
+			expect(row.countNote).toEqual({ page: pin(model), statusGuide: videoStatusGuide.sha256 });
+			expect(row.containerNote?.rule7).toBeDefined();
+			expect(countNoteProblem(row)).toBeNull();
+			expect(containerNoteProblem(row)).toBeNull();
+			expect(countNoteProblem(row, "f".repeat(64))).toBe(countNoteBlocker);
+			expect(containerNoteProblem(row, "f".repeat(64))).toBe(containerNoteBlocker);
+			// The page documents client_business_id lookup (83); the adapter fills it at dispatch.
+			expect(row.recorded?.some(({ wire }) => wire === "client_business_id")).toBe(true);
+			// Legacy Kling's mode and audio are refused by this endpoint (4.0 92, Flash 91).
+			expect(row.fields.map(({ wire }) => wire)).not.toContain("mode");
+			expect(row.fields.map(({ wire }) => wire)).not.toContain("audio");
+		},
+	);
+
+	test("Kling 4.0 offers 720p and 1080p at four ratios, holding 1080p 21:9 and 4k over the caps", () => {
+		const { cells, fields } = text("kling-4.0");
+		expect(fields.map(({ wire }) => wire)).toEqual([
+			"duration",
+			"resolution",
+			"aspect_ratio",
+			"watermark",
+		]);
+		for (const cell of cells?.offered ?? []) {
+			const frame = labelFrame(String(cell.resolution), String(cell.aspect_ratio));
+			expect(frame && fitsLabelFrame(frame)).toBe(true);
+		}
+		expect(cells?.offered).toHaveLength(7);
+		expect(
+			cells?.held.map(({ cell, state }) => [cell.resolution, cell.aspect_ratio, state]),
+		).toEqual([
+			["1080p", "21:9", "pending"],
+			["4k", "16:9", "pending"],
+			["4k", "9:16", "pending"],
+			["4k", "1:1", "pending"],
+			["4k", "21:9", "pending"],
+		]);
+		expect(cells?.held.every((held) => "envelope" in held && held.envelope)).toBe(true);
+		// Each check measured 1280 × 720 at 720p 16:9, the label reading.
+		expect(labelFrame("720p", "16:9")).toEqual({ width: 1280, height: 720 });
+	});
+
+	test("Kling 4.0 Flash sends 720p alone, so its composer offers no tier", () => {
+		const { cells, fields } = text("kling-4.0-flash");
+		expect(fields.map(({ wire }) => wire)).toEqual(["duration", "aspect_ratio", "watermark"]);
+		expect(cells).toBeUndefined();
+		for (const ratio of ["16:9", "9:16", "1:1", "21:9"]) {
+			const frame = labelFrame("720p", ratio);
+			expect(frame && fitsLabelFrame(frame)).toBe(true);
+		}
 	});
 });

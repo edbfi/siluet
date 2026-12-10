@@ -511,6 +511,50 @@ const klingV3Omni = {
 	cells: commonRatioCells("mode", klingModes, klingRatios, [kling4k]),
 } as const satisfies VideoComposerRow;
 
+/**
+ * Kling 4.0 text-to-video (rule 7): `resolution` and the explicit `dynamic_range: "sdr"` in place
+ * of legacy Kling's `mode` and `audio`, which the endpoint refuses (92). 3–30 s from 5 s (37–39),
+ * 720p, 1080p and 4k (43–45) and four explicit ratios beside `auto` (55). The prompt takes up to
+ * 8,000 characters (33); the page states no watermark default. 1080p at 21:9 and every 4k cell are
+ * over Gallery's limits by label; its check measured 1280 × 720 at 720p 16:9, the label reading,
+ * so the composer starts at 1080p 16:9 (G16).
+ */
+const kling4Ratios = ["16:9", "9:16", "1:1", "21:9"] as const;
+const kling4Prompt = { min: 1, max: 8000, maxBytes: 32_000, documented: true } as const;
+const kling4Tiers = ["720p", "1080p", "4k"] as const;
+const kling4 = {
+	key: textKey("kling-4.0"),
+	prompt: kling4Prompt,
+	fields: [
+		{ wire: "duration", kind: "integer", min: 3, max: 30, preselect: 5 },
+		{ wire: "resolution", kind: "enum", values: kling4Tiers, preselect: "1080p" },
+		{ wire: "aspect_ratio", kind: "enum", values: kling4Ratios, preselect: "16:9" },
+		klingWatermark,
+	],
+	combinations: [],
+	cells: aspectCells(kling4Tiers, kling4Ratios, [
+		overLabel("1080p", "21:9", "2,520 × 1,080"),
+		overLabel("4k", "16:9", "3,840 × 2,160"),
+		overLabel("4k", "9:16", "2,160 × 3,840"),
+		overLabel("4k", "1:1", "2,160 × 2,160"),
+		overLabel("4k", "21:9", "5,040 × 2,160"),
+	]),
+} as const satisfies VideoComposerRow;
+/**
+ * Kling 4.0 Flash text-to-video (rule 7): 720p and SDR alone, which the row sends (45, 51), so the
+ * composer offers 3–20 s from 5 s (37–39), the four explicit ratios and the watermark.
+ */
+const kling4Flash = {
+	key: textKey("kling-4.0-flash"),
+	prompt: kling4Prompt,
+	fields: [
+		{ wire: "duration", kind: "integer", min: 3, max: 20, preselect: 5 },
+		{ wire: "aspect_ratio", kind: "enum", values: kling4Ratios, preselect: "16:9" },
+		klingWatermark,
+	],
+	combinations: [],
+} as const satisfies VideoComposerRow;
+
 export const flashTextKey = flash.key;
 export const extTextKey = textKey("seedance-2-ext");
 export const ext25TextKey = textKey("seedance-2.5-ext");
@@ -556,4 +600,6 @@ export const toapisVideoRows = [
 	klingV26,
 	kling30Turbo,
 	klingV3Omni,
+	kling4,
+	kling4Flash,
 ] as const satisfies readonly VideoComposerRow[];

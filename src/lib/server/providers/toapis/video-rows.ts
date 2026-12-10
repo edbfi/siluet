@@ -99,6 +99,7 @@ const admitted = (
 						page: container.page,
 						statusGuide: container.statusGuide,
 						...(container.recordRanUnder && { recordRanUnder: container.recordRanUnder }),
+						...(container.rule7 && { rule7: container.rule7 }),
 					}
 				: null,
 		}),
@@ -576,12 +577,15 @@ const klingContract = (
 			: { submitObjects: ["video", "generation.task"] as const }),
 		recorded,
 	});
-const klingBusiness = (line: number): RecordedVideoField => ({
+const klingBusiness = (
+	line: number,
+	quote = "Optional client business ID (such as an order",
+): RecordedVideoField => ({
 	wire: "client_business_id",
 	type: "string",
 	reason: "business identifier",
 	line,
-	quote: "Optional client business ID (such as an order",
+	quote,
 });
 // Negative prompt, adherence scale, camera control and, on v3, motion-control masks: a nested
 // object the family has not qualified.
@@ -671,8 +675,59 @@ const klingContracts = {
 	),
 };
 
+/**
+ * Kling 4.0 and 4.0 Flash (rule 7): each page states the submit object only by its response
+ * example, `generation.task` (4.0 197, Flash 170), and each ID's own paid check was acknowledged
+ * with `video`, so its text-to-video submit rule accepts either. Each page documents
+ * `client_business_id` lookup on the same query endpoint (83) and links the status guide (4.0 207,
+ * Flash 180), and neither documents a D4 field, so the rows are open-absent and send
+ * `disable_nsfw: false` with ToAPIs' disclosure. `dynamic_range` is sent as `sdr`: `hdr` is 10-bit
+ * output Gallery cannot save yet. Flash also sends its only tier, `720p` (45).
+ */
+const kling4Contract = (
+	model: "kling-4.0" | "kling-4.0-flash",
+	sha256: string,
+	save: { seconds: number; quote: string },
+) =>
+	admitted(model, sha256, save, {
+		fixed: {
+			...(model === "kling-4.0-flash" && { resolution: "720p" }),
+			dynamic_range: "sdr",
+			disable_nsfw: false,
+		},
+		d4: { d4: "open-absent" },
+		containerChecked: true,
+		submitObjects: ["video", "generation.task"],
+		recorded: [
+			media("image_urls", "string[]", 59, "Reference image URL array, at most 10 images.", 10),
+			media("video_urls", "string[]", 63, "Reference video URL array, at most 5 videos", 5),
+			media("image_with_roles", "object[]", 67, "Each object has `url` and `role`."),
+			media("video_with_roles", "object[]", 71, "Each object has `url` and `role`."),
+			{
+				wire: "metadata",
+				type: "object",
+				reason: "another operation's option",
+				line: 79,
+				quote: "Use for reference mode only",
+			},
+			klingBusiness(83, "Optional client business ID, stored with the task"),
+		],
+	});
+
 const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> = {
 	...klingContracts,
+	// https://docs.toapis.com/docs/en/api-reference/videos/kling-4.0/generation
+	"kling-4.0": kling4Contract(
+		"kling-4.0",
+		"de80f88ac622854c553be1fd21f2c6866cb5301c96c24bd0821be4c3054db847",
+		{ seconds: 30, quote: "Integer from 3 to 30 seconds." },
+	),
+	// https://docs.toapis.com/docs/en/api-reference/videos/kling-4.0-flash/generation
+	"kling-4.0-flash": kling4Contract(
+		"kling-4.0-flash",
+		"a8b6dc61d065cf588864d85ee9ca1504912faa28a20de69ccaf754a89b962e43",
+		{ seconds: 20, quote: "Integer from 3 to 20 seconds." },
+	),
 	"viduq3-pro": viduContract("viduq3-pro"),
 	"viduq3-turbo": viduContract("viduq3-turbo"),
 	// https://docs.toapis.com/docs/en/api-reference/videos/gemini-omni-flash-preview-official/generation

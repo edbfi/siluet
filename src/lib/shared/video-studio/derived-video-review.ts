@@ -185,8 +185,8 @@ const ownReplyCheck =
 /** What Kling's `mode` values make, as each legacy Kling page states them. */
 export const klingModeNote = "Kling's std mode makes 720p video and pro mode 1080p.";
 /**
- * Kling 3.0 Turbo's page rejects `audio` (17), yet its paid check's clip carried an AAC track, so
- * Review promises no silent clip.
+ * Kling 3.0 Turbo's page rejects `audio` (17), and Kling 4.0's and 4.0 Flash's refuse it (92, 91),
+ * yet each paid check's clip carried an AAC track, so Review promises no silent clip.
  */
 export const klingTurboAudioNote =
 	"ToAPIs offers no audio setting for this model, and its clip can still include sound.";
@@ -337,6 +337,25 @@ const admittedText: Readonly<
 		ownCheck,
 		routing: klingModeNote,
 	},
+	// Kling's request lookup on a `resolution` wire with SDR sent, and rule 7's reply: each page
+	// states `generation.task`, and each ID's own check was acknowledged with `video`.
+	...Object.fromEntries(
+		[
+			["kling-4.0", "Kling 4.0"],
+			["kling-4.0-flash", "Kling 4.0 Flash"],
+		].map(([model, name]) => [
+			model,
+			{
+				page: `${toapisVideoPage}/${model}/generation`,
+				title: `${name} API reference`,
+				representative: "kling-v3",
+				shares: "request lookup",
+				ownCheck: ownReplyCheck,
+				routing: null,
+				outputNote: klingTurboAudioNote,
+			},
+		]),
+	),
 	// The Seedance wire with business-ID lookup; the page documents no fallback (rule 3).
 	...Object.fromEntries(
 		["MiniMax-H3", "MiniMax-H3-Highspeed", "MiniMax-H3-Lite", "MiniMax-H3-Max"].map((model) => [

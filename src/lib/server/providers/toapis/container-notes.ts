@@ -1,8 +1,6 @@
 import { createHash } from "node:crypto";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import type { QueueRow, Rule7Adoption } from "../../../shared/media-catalog/queue-row";
-import { isRecord } from "../connection-check";
-import { isTaskId } from "../image-job";
 import geminiOmni11 from "./gemini-omni-1.1-flash-preview-official.check.json";
 import geminiOmni from "./gemini-omni-flash-preview-official.check.json";
 import grok from "./grok-video-1.5.check.json";
@@ -262,6 +260,12 @@ export const containerNotes: readonly ContainerNote[] = [
 export const containerNoteBlocker =
 	"Queue waits for a review: ToAPIs' page does not state this model's container, and Siluet has no current check record that settles MP4 for it.";
 
+// Kept local: the catalog deriver reads these notes and must not reach the adapters' modules.
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+	value !== null && typeof value === "object" && !Array.isArray(value);
+// The adapter's task ID shape (`isTaskId`).
+const isTaskId = (value: unknown) =>
+	typeof value === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(value);
 // A word that hedges the submit object, as rule 5's pages do.
 const hedge = /\b(usually|typically|generally|normally|often|may|might)\b/i;
 
@@ -315,8 +319,7 @@ function passesRule7(record: ContainerRecord, adoption: Rule7Adoption) {
 	)
 		return false;
 	if (
-		!download ||
-		download.status !== 200 ||
+		download?.status !== 200 ||
 		download.sha256 !== file.sha256 ||
 		(file.bytes !== undefined && download.bytes !== file.bytes)
 	)
