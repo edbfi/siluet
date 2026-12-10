@@ -83,7 +83,7 @@ export default defineConfig({
 	// static in the compiled components (src/lib/shared/styles/settings-recipes.ts).
 	staticCss: {
 		recipes: Object.fromEntries(
-			[...Object.keys(settingsRecipes), ...Object.keys(settingsSlotRecipes), "studioButton"].map(
+			[...Object.keys(settingsRecipes), ...Object.keys(settingsSlotRecipes), "studioButton", "studioPanel"].map(
 				(name) => [name, ["*"]],
 			),
 		),
