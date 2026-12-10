@@ -349,9 +349,11 @@ export function fileAttemptStore({ use }: Installation, owner: string) {
 								const flight = await tx.get(sql`UPDATE file_slot
 									SET attempts=MAX(attempts,uncertain+1),uncertain=uncertain+1
 									WHERE job_id=${prior.id} AND outcome='uploading' RETURNING position`);
-								if (flight) {
+								// An attempt in flight, or a marker with no slot in backoff, is uncertain. A
+								// clock stepped back never puts the window's start after now.
+								if (flight || !backoff) {
 									await tx.run(sql`UPDATE image_job SET
-										uncertain_from=MIN(COALESCE(uncertain_from,updated_at,${now}),COALESCE(updated_at,${now})),
+										uncertain_from=MIN(COALESCE(uncertain_from,updated_at,${now}),COALESCE(updated_at,${now}),${now}),
 										uncertain_until=MAX(COALESCE(uncertain_until,0),${now + uncertainSpanMs}) WHERE ${where}`);
 									await markUncertainOverlap(tx, prior.id, now);
 								}

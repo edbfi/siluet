@@ -290,6 +290,45 @@ test("recovery: an active retry is unknown, a restart in backoff follows the ter
 	});
 });
 
+test("recovery: a marker with no slot in flight or backoff is unknown with its uncertain window", async () => {
+	await withJob([1], async (db) => {
+		await db.use((c) =>
+			c.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,wallet_open)
+				VALUES('open','open','poyo',7,'{}','waiting','seedream-5.5',0,120000,1)`),
+		);
+		// The job's own marker is the only evidence of a POST.
+		await db.use((c) =>
+			c.run(sql`UPDATE image_job SET file_phase='uploading',updated_at=10 WHERE id='job'`),
+		);
+		await fileAttemptStore(db, "second").recover(1_000);
+		expect(await job(db)).toMatchObject({
+			file_phase: "upload-unknown",
+			state: "unknown",
+			uncertain_from: 10,
+			uncertain_until: 1_000 + 600_000,
+		});
+		const open = await db.use((c) =>
+			c.get<{ wallet_overlap: number }>(sql`SELECT wallet_overlap FROM image_job WHERE id='open'`),
+		);
+		expect(open?.wallet_overlap).toBe(1);
+	});
+});
+
+test("recovery after the clock stepped back keeps uncertain_from <= now < uncertain_until", async () => {
+	// An attempt in flight, and a marker alone.
+	for (const flight of [true, false])
+		await withJob([1], async (db) => {
+			await start(db, 1, 5_000);
+			if (!flight)
+				await db.use((c) => c.run(sql`UPDATE file_slot SET outcome='unsent' WHERE job_id='job'`));
+			await fileAttemptStore(db, "second").recover(1_000);
+			const { uncertain_from, uncertain_until } = await job(db);
+			expect(uncertain_from).not.toBeNull();
+			expect(uncertain_from as number).toBeLessThanOrEqual(1_000);
+			expect(uncertain_until as number).toBeGreaterThan(1_000);
+		});
+});
+
 test("upload holds merge to the later deadline and never touch submit_after", async () => {
 	await withJob([1], async (db) => {
 		await inTx(db, (t) => recordUploadHold(t, "poyo", 5_000));
