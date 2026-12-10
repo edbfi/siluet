@@ -30,7 +30,10 @@
 // that is constant or a default across rows goes in `shared`; never both.
 import { canonicalJson } from "./canonical";
 
-/** A projection's rows as `tabulate` writes them, beside their optional `shared` and `tables`. */
+/**
+ * A projection's rows as `tabulate` writes them, beside their optional `shared` and `tables`. With
+ * `columns`, each row is an array of its values in that column order; without, an object.
+ */
 export type Tabulated = {
 	readonly columns?: readonly string[];
 	readonly rows: readonly (Readonly<Record<string, unknown>> | readonly unknown[])[];

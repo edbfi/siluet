@@ -435,8 +435,8 @@ export function renderToapisContracts() {
 }
 
 /**
- * The composer rows in the compact format: ToAPIs' route shared, and each repeated field,
- * combination, D4 state, prompt, page and Save bound once in its table.
+ * The composer rows in the compact format: ToAPIs' route shared, each repeated value once in its
+ * table (projection-tables.ts lists them), and each row as an array in `columns` order.
  */
 export function renderToapisQueue() {
 	return `${canonicalJson(

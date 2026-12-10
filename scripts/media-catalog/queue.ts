@@ -108,8 +108,8 @@ export function shippedImageRowsOf({ rows }: { rows: readonly BuiltQueueRow[] })
 
 /**
  * Canonical compact JSON of the browser's image queue rows, with one final newline, in the
- * compact format (projection-tables.ts): Poyo.ai's provider and route and the one-image count
- * once, and each repeated value once in its table.
+ * compact format (projection-tables.ts): Poyo.ai's provider and route once in `shared`, each
+ * repeated value once in its table, and each row as an array in `columns` order.
  */
 export function renderQueue(rows?: DerivedRow[]) {
 	const projection = queueProjection(rows);
