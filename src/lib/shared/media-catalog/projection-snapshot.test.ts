@@ -98,18 +98,20 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// The measured Save limit then gives wan2.2-text-to-video-fast its one-output reason, and the
 	// lifted WebM example holds queue four text keys whose other modes read the frame hold
 	// (`e425ee8a…` and order `922de109…` before; without the provider, `09617dfa…` and `fdec284a…`).
+	// Google's Gemini Omni statement covers text to video alone, so Omni Flash's other modes read its
+	// WebM hold again (`9bc86a73…` and order `a9f0c8b0…` before; without the provider, `c7870287…` and `d581fb13…`).
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"9bc86a73563c8a0f3a933c0bc6e834dfb9894939a1444d75fb27f93545803518",
+		"1aee5ba4ee5f71abf98d611d3872a7806462d00aaf04615e43215be50a39722b",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"a9f0c8b083f13eef6951dce849c498c2aac89b85a4ade465f09decedbefeb1a8",
+		"38227ed83bea9b871bffead704ad066edb4a1b8fb3492803732efe5cbc2b91c1",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"c7870287230a1ed1c30c258e7e1156dcccff8ed85237d61defc10a12892cfb15",
+		"6484287ed20fe6e55a28f6cbf0d2bb8fae1554c6d97dd5b142180c2010e0e451",
 	);
-	expect(order(rows)).toBe("d581fb13c9e2b96660dd6d2d7b1dfa5c7756b38a1765fa0e0e525dc7ce862fba");
+	expect(order(rows)).toBe("ab21bcc481e345c5b2ff6c9fa4bdbafdd0060fb6ffd412decc2b47ab6ba04033");
 });

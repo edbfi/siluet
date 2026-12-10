@@ -51,7 +51,8 @@ test("the 16 Review-only reference keys, each with its reason, and one retired",
 		"kling-o3/4K": keys["kling-o3/4K"],
 		"kling-o3/pro": keys["kling-o3/pro"],
 		"kling-o3/standard": keys["kling-o3/standard"],
-		// A WebM example, whose hold lifted on documentation (2026-12-10): the frame hold (q11).
+		// A WebM example, whose hold Google's Veo page lifted (2026-12-10): the frame hold (q11).
+		// Omni Flash's stays: Google's Gemini Omni statement covers text to video alone.
 		"omni-flash": keys["omni-flash"],
 		"veo3.1-fast-official": keys["veo3.1-fast-official"],
 		"veo3.1-quality-official": keys["veo3.1-quality-official"],
@@ -70,7 +71,11 @@ test("the 16 Review-only reference keys, each with its reason, and one retired",
 		"kling-o3/4K": frame,
 		"kling-o3/pro": frame,
 		"kling-o3/standard": frame,
-		"omni-flash": frame,
+		"omni-flash": [
+			"unknown",
+			"Poyo.ai's example output for this model is WebM, which Gallery cannot save yet",
+			11,
+		],
 		"veo3.1-fast-official": frame,
 		"veo3.1-quality-official": frame,
 		"seedance-2": frame,

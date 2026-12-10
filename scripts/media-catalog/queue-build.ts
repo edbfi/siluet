@@ -710,7 +710,7 @@ function buildQueueRow(
 	if (video && !save) return "no Save bound";
 	// A lifted example-output hold: Review says what the documentation and checks show instead.
 	const lifted = video ? liftedExample(row, operation) : undefined;
-	const checkScope = lifted && exampleContainerCheckScope(lifted, row.model);
+	const checkScope = lifted && exampleContainerCheckScope(lifted, row.model, operation);
 	// A video prompt: its documented code points and 4 bytes each, else the 4,000-byte envelope.
 	// A shorter limit a reviewed rule states for this operation applies (PixVerse's 2,048, G8).
 	const promptLength = narrowedDomain(row, prompt, operation).maxLength;
@@ -828,7 +828,7 @@ function buildQueueRow(
 		...(price && { price }),
 		schemas: { catalog: schemas.catalog.sha256, rest: schemas.rest?.sha256 ?? null },
 		...(video ? { save, ...(cells?.fields.length && { cells }) } : { gallery: true as const }),
-		...(lifted && { outputNote: exampleContainerStatement(lifted, row.model) }),
+		...(lifted && { outputNote: exampleContainerStatement(lifted, row.model, operation) }),
 		...(checkScope && { samePathNote: checkScope }),
 		...(slots && { frames: slots }),
 		...(slots && followingRecord(row.model, operation) && { following: true as const }),

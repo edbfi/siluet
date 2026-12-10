@@ -17,6 +17,8 @@ export type QuotedSource = {
 	readonly read: string;
 	readonly quote: string;
 	readonly sections: readonly {
+		/** A marker that repeats on the page is read only between this one and the next `to`. */
+		readonly within?: string;
 		readonly from: string;
 		readonly to: string;
 		readonly sha256: string;
@@ -25,6 +27,8 @@ export type QuotedSource = {
 
 /** A model maker's page stating an output container, and what that statement covers. */
 export type MakerSource = QuotedSource & {
+	/** The operations the page's statement covers: Review cites it for these alone. */
+	readonly operations: readonly string[];
 	/** The delivery modes, IDs and tiers the statement covers, and what it leaves open. */
 	readonly covers: string;
 };
@@ -32,6 +36,8 @@ export type MakerSource = QuotedSource & {
 /** A recorded check of one exact model whose file shows the container the example does not. */
 export type ContainerCheck = {
 	readonly model: string;
+	/** The one operation the check's request ran: Review cites it for that operation alone. */
+	readonly operation: "text-to-video";
 	readonly record: string;
 	readonly clip: string;
 	readonly container: "mp4";
@@ -49,6 +55,8 @@ export type ExampleContainerReview = {
 	readonly stated: {
 		readonly container: "mp4";
 		readonly maker: string;
+		/** Review's sentence on what the maker documents, worded as far as its sources go. */
+		readonly sentence: string;
 		/** The Poyo.ai page naming the maker's model, where the model ID does not name it. */
 		readonly named?: QuotedSource;
 		readonly sources: readonly MakerSource[];
@@ -65,37 +73,48 @@ type CheckRecord = (typeof containerCheckRecords)[number];
 export const containerCheckDigest = (record: CheckRecord) =>
 	createHash("sha256").update(canonicalJson(record)).digest("hex");
 
-// Google's Veo 3.1 page lists three model IDs, each with "Video Output only" among its modalities
-// and "Supported MIME types: video/mp4" in its video specifications. Each section runs from the
-// model ID to "Prompt languages", read on 2026-12-10 and again at the same digests that day.
+// Google's Veo 3.1 page lists three model IDs. Under each, its capabilities support text to video,
+// image to video and first and last frame, and reference images on all but Lite, and its video
+// specifications say "Supported MIME types: video/mp4". Each ID is read by two sections: its
+// capabilities, and that MIME line, each only under its own model ID, so quotas and consumption
+// options outside them never drift. Read on 2026-12-10 and again at the same digests that day.
+const veoIds = ["veo-3.1-generate-001", "veo-3.1-fast-generate-001", "veo-3.1-lite-generate-001"];
+const veoCapabilities: Record<string, string> = {
+	"veo-3.1-generate-001": "6f131d7b527bfd389a1d7b9bcca38b5a06de67175931b91189af793b8c69350a",
+	"veo-3.1-fast-generate-001": "6f131d7b527bfd389a1d7b9bcca38b5a06de67175931b91189af793b8c69350a",
+	"veo-3.1-lite-generate-001": "d7ed4ba42fe9c670f1548e4a6f9fede101fad7ea3fbdc89e17dfd9f50fb6cdf1",
+};
 const vertexVeo31: MakerSource = {
 	url: "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/veo/3-1-generate",
 	read: "2026-12-10",
 	quote: "Supported MIME types: video/mp4",
-	covers:
-		"Each of the three IDs' video output, with no condition on delivery, tier or duration. Poyo.ai does not say which ID its route calls.",
-	sections: [
-		{
-			from: "Model ID veo-3.1-generate-001",
-			to: "Prompt languages",
-			sha256: "08de7c0a5421f93e79cf9a7bbb2ec6f8a77cf1a1e5a819509feec73b55794394",
-		},
-		{
-			from: "Model ID veo-3.1-fast-generate-001",
-			to: "Prompt languages",
-			sha256: "77124967336c2cb8553e0ad135d01457ddaebfb3788a1d04879c59788c588a1c",
-		},
-		{
-			from: "Model ID veo-3.1-lite-generate-001",
-			to: "Prompt languages",
-			sha256: "5ba72f3e1ce444af94243406b9160bed625e47d01b426467c1945f9d444a8803",
-		},
+	operations: [
+		"text-to-video",
+		"first-frame-to-video",
+		"first-and-last-frame-to-video",
+		"reference-to-video",
 	],
+	covers:
+		"Each of the three IDs' video output, whatever its input, with no condition on delivery, tier or duration. Each ID supports text to video, image to video and first and last frame; all but Lite support reference images. Poyo.ai does not say which ID its route calls.",
+	sections: veoIds.flatMap((id) => [
+		{
+			within: `Model ID ${id}`,
+			from: "Capabilities",
+			to: "Consumption options",
+			sha256: veoCapabilities[id],
+		},
+		{
+			within: `Model ID ${id}`,
+			from: "Supported MIME types",
+			to: "Prompt languages",
+			sha256: "b5292aea29a941d01c4b2099eca1d62920ac84a0caf1355d67f320763c815bcb",
+		},
+	]),
 };
 
 // Poyo.ai's rendered Omni Flash page answers "What is Omni Flash?" with Google's model and lists its
-// provider as "Google Gemini Omni" in its comparison table, read on 2026-12-10 and again at the same
-// digests that day. Its llms.txt and docs page name no maker.
+// provider as "Google Gemini Omni" in its comparison table's Provider row, read on 2026-12-10 and
+// again at the same digests that day. Its llms.txt and docs page name no maker.
 const poyoOmniFlash: QuotedSource = {
 	url: "https://poyo.ai/models/omni-flash",
 	read: "2026-12-10",
@@ -107,35 +126,38 @@ const poyoOmniFlash: QuotedSource = {
 			sha256: "8294983708cb5525b28f4b321dc1ed49f0025362e4becebe2f08c3544f58f77a",
 		},
 		{
-			from: "Omni Flash vs Veo 3.1 vs Seedance 2.0",
+			from: "Provider Google Gemini Omni",
 			to: "Best For",
-			sha256: "836701b4cb4807584aad9f1f5e5b0424f2c6b46e886577748ad04311065ca1de",
+			sha256: "f1388bce8f9bd3d4a75adc8f614054d51f7358103730f13c038e434401d39e80",
 		},
 	],
 };
 
 // Google's text-to-video page lists the three Gemini Omni IDs and, under "Generate videos using
-// Gemini Omni", states MP4 for inline delivery. Its sections run from the model list to the prompt
-// guide, from the inline-delivery sentence to "Unlike text or audio deltas", and over the output
-// resolutions, read on 2026-12-10 and again at the same digests that day. The quote keeps the
-// page's own `&quot;` entities, since drift reads text with markup removed, not decoded.
+// Gemini Omni", states MP4 for inline delivery. Its sections run over the Gemini Omni model list (up
+// to the page's inline style rule, before the Veo list), over the whole delivery passage from the
+// URI-delivery paragraph to "For more information about using Gemini Omni", so a statement on either
+// delivery is drift, and over the output resolutions, read on 2026-12-10 and again at the same
+// digests that day. The quote keeps the page's own `&quot;` entities, since drift reads text with
+// markup removed, not decoded. The page is about text to video alone.
 const vertexGeminiOmni: MakerSource = {
 	url: "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/generate-videos-from-text",
 	read: "2026-12-10",
 	quote:
 		"When inline delivery is used, video output is returned as a base64-encoded byte string alongside &quot;mime_type&quot;: &quot;video/mp4&quot;",
+	operations: ["text-to-video"],
 	covers:
-		'Inline delivery ("delivery": "inline") of gemini-omni-flash-preview, gemini-omni-1.2-flash and gemini-omni-1.1-flash-preview, in prose. For URI delivery to Cloud Storage only the example responses show video/mp4 and an .mp4 URI. It names no tier: gemini-omni-flash-preview "only supports "720p"", and the other two IDs offer 360p, 720p, 1080p and 4k. Poyo.ai offers 720p, 1080p and 4k and does not say which ID or delivery its route uses, so it is a ceiling for every offered tier.',
+		'Text to video by inline delivery ("delivery": "inline") of gemini-omni-flash-preview, gemini-omni-1.2-flash and gemini-omni-1.1-flash-preview, in prose. For URI delivery to Cloud Storage only the example responses show video/mp4 and an .mp4 URI. It names no tier: gemini-omni-flash-preview "only supports "720p"", and the other two IDs offer 360p, 720p, 1080p and 4k. Poyo.ai offers 720p, 1080p and 4k and does not say which ID or delivery its route uses, so it is a ceiling for every offered tier.',
 	sections: [
 		{
 			from: "The following models support generating video from a text prompt:",
-			to: "For more information about writing effective text prompts",
-			sha256: "1e8ba1f87269dd1436c5641f2f3cd0c0641f7d60c052ed5c6b5932c02909c5b2",
+			to: ".vertex-ai-not-ga-icon",
+			sha256: "8144ad51f5e20f15e5d9ab69879f830ece9feca8c521dfaea2286cacba25a82d",
 		},
 		{
-			from: "When inline delivery is used, video output is returned",
-			to: "Unlike text or audio deltas",
-			sha256: "68004742d22188b5852d9ecf741cfff2cd91bd05581bd8da8d2477bc3a52f0dc",
+			from: "When you configure &quot;delivery&quot;: &quot;uri&quot;",
+			to: "For more information about using Gemini Omni",
+			sha256: "5335d643ecb70c57d01a505bbf7c201a03a69c7beb8ed0a87b9301117ed6515e",
 		},
 		{
 			from: "OUTPUT_RESOLUTION",
@@ -161,10 +183,17 @@ export const exampleContainerReviews: readonly ExampleContainerReview[] = [
 			url: "https://docs.poyo.ai/api-manual/video-series/veo-3-1-official.md",
 			sha256: "e73e8c3d5e7d073b2be127dd706bd45dae8abd209d45bbf077e4422a897e4fc5",
 		},
-		stated: { container: "mp4", maker: "Google", sources: [vertexVeo31] },
+		stated: {
+			container: "mp4",
+			maker: "Google",
+			sentence:
+				"Google documents MP4 for this model family, but Poyo.ai does not confirm that its route returns Google's file.",
+			sources: [vertexVeo31],
+		},
 		checks: [
 			{
 				model: "veo3.1-lite-official",
+				operation: "text-to-video",
 				record: "97ca205014026f88c70553b131c47cfcd5191bf0ff7f6b8a947807d2fb610049",
 				clip: "1b4cab7eff70c6e341d3932ca7027399951ed319080aee60100edcd41d47543f",
 				container: "mp4",
@@ -173,8 +202,9 @@ export const exampleContainerReviews: readonly ExampleContainerReview[] = [
 		reviewed: "2026-12-10",
 	},
 	// Poyo.ai's page and OpenAPI name no container, and its llms.txt names no maker. Its rendered
-	// page names Google's Gemini Omni Flash, and Google states MP4 for Gemini Omni's inline delivery,
-	// a ceiling like Veo's: Poyo.ai does not say its route returns Google's file.
+	// page names Google's Gemini Omni Flash, and Google states MP4 for Gemini Omni's inline delivery
+	// on text to video, a ceiling like Veo's: Poyo.ai does not say its route returns Google's file.
+	// Its frame and reference keys have no such statement, so their example hold stays.
 	{
 		models: ["omni-flash"],
 		container: "webm",
@@ -190,6 +220,8 @@ export const exampleContainerReviews: readonly ExampleContainerReview[] = [
 		stated: {
 			container: "mp4",
 			maker: "Google",
+			sentence:
+				"Poyo.ai's page says Omni Flash commonly refers to Google's Gemini Omni Flash, and Google documents MP4 for that model's inline delivery; Poyo.ai does not confirm which model ID or delivery its route uses, or that it returns Google's file.",
 			named: poyoOmniFlash,
 			sources: [vertexGeminiOmni],
 		},
@@ -199,13 +231,29 @@ export const exampleContainerReviews: readonly ExampleContainerReview[] = [
 ];
 
 /**
- * Why a review does not lift one model's example hold, or null. The bound model page must still
- * hash to the digest the review read, so a re-pinned example is held again until a review reads it,
- * and each check it cites must be that model's committed MP4 record of the named clip.
+ * The evidence a review cites for one model's operation: the maker's sources that cover the
+ * operation, and the check of that exact model, if it ran that operation.
+ */
+function evidence(review: ExampleContainerReview, model: string, operation: string) {
+	const sources = (review.stated?.sources ?? []).filter((source) =>
+		source.operations.includes(operation),
+	);
+	const check = review.checks.find(
+		(entry) => entry.model === model && entry.operation === operation,
+	);
+	return { sources, check };
+}
+
+/**
+ * Why a review does not lift one model's example hold on an operation, or null. The bound model
+ * page must still hash to the digest the review read, so a re-pinned example is held again until a
+ * review reads it, a maker's source or a check must cover the operation, and each check it cites
+ * must be that model's committed MP4 record of the named clip, from a request with no image input.
  */
 export function exampleContainerProblem(
 	review: ExampleContainerReview,
 	model: string,
+	operation: string,
 	container: string,
 	pageSha256: string | undefined,
 	records: readonly CheckRecord[] = containerCheckRecords,
@@ -213,12 +261,15 @@ export function exampleContainerProblem(
 	if (!review.models.includes(model) || review.container !== container)
 		return "the review covers another model or container";
 	if (review.example.sha256 !== pageSha256) return "the model page changed since the review";
+	const { sources, check } = evidence(review, model, operation);
+	if (!sources.length && !check) return "no source or check covers the operation";
 	for (const check of review.checks) {
 		const record = records.find((candidate) => candidate.model === check.model);
 		if (
 			!review.models.includes(check.model) ||
 			!record ||
 			containerCheckDigest(record) !== check.record ||
+			Object.keys(record.request.body.input).some((field) => /image|video|frame/.test(field)) ||
 			record.outcome !== "mp4" ||
 			record.download?.status !== 200 ||
 			record.download.contentType !== "video/mp4" ||
@@ -232,22 +283,32 @@ export function exampleContainerProblem(
 }
 
 /**
- * The review that lifts one model's example hold, or undefined. `pinned` gives the digest Siluet
- * pins now for a model page's URL.
+ * The review that lifts one model's example hold on an operation, or undefined. `pinned` gives the
+ * digest Siluet pins now for a model page's URL.
  */
 export const exampleContainerReview = (
 	model: string,
+	operation: string,
 	container: string,
 	pinned: (url: string) => string | undefined,
 ) =>
 	exampleContainerReviews.find(
 		(review) =>
-			exampleContainerProblem(review, model, container, pinned(review.example.url)) === null,
+			exampleContainerProblem(review, model, operation, container, pinned(review.example.url)) ===
+			null,
 	);
 
-/** Review's sentence on a lifted model's output container, beside the one-video sentence. */
-export function exampleContainerStatement(review: ExampleContainerReview, model: string) {
-	const record = checkRecord(review, model);
+/**
+ * Review's sentence on a lifted operation's output container, beside the one-video sentence. It
+ * cites only the check and the maker's sources that cover the operation.
+ */
+export function exampleContainerStatement(
+	review: ExampleContainerReview,
+	model: string,
+	operation: string,
+) {
+	const { sources, check } = evidence(review, model, operation);
+	const record = check && checkRecord(check.model);
 	return [
 		"Poyo.ai does not state this model's file format, and its example output is a WebM file.",
 		...(record
@@ -255,34 +316,34 @@ export function exampleContainerStatement(review: ExampleContainerReview, model:
 					`Siluet's check of this model on ${record.date}, ${checkedRequest(record)}, returned an MP4.`,
 				]
 			: []),
-		...(review.stated
-			? [
-					`${review.stated.maker} documents MP4 for this model family, but Poyo.ai does not confirm that its route returns ${review.stated.maker}'s file.`,
-				]
-			: []),
+		...(review.stated && sources.length ? [review.stated.sentence] : []),
 		"If Poyo.ai returns another format, Gallery saves nothing, and Poyo.ai may still charge for it.",
 	].join(" ");
 }
 
 /**
- * Review's scope for a model checked here, in place of "This model was not tested individually."
- * on its same-path sentence: the family's verified representative stays the one named, and the
- * check counts for its file format on the one request it ran. Undefined for an unchecked model.
+ * Review's scope for an operation checked here, in place of "This model was not tested
+ * individually." on its same-path sentence: the family's verified representative stays the one
+ * named, and the check counts for its file format on the one request it ran. Undefined for an
+ * operation no check ran.
  */
-export function exampleContainerCheckScope(review: ExampleContainerReview, model: string) {
-	const record = checkRecord(review, model);
+export function exampleContainerCheckScope(
+	review: ExampleContainerReview,
+	model: string,
+	operation: string,
+) {
+	const { check } = evidence(review, model, operation);
+	const record = check && checkRecord(check.model);
 	return record
 		? `This model's options were not tested individually. Siluet checked only its file format, on ${checkedRequest(record)}.`
 		: undefined;
 }
 
-const checkRecord = (review: ExampleContainerReview, model: string) =>
-	review.checks.some((entry) => entry.model === model)
-		? containerCheckRecords.find((record) => record.model === model)
-		: undefined;
+const checkRecord = (model: string) =>
+	containerCheckRecords.find((record) => record.model === model);
 
-/** The one request a check ran, as its recorded body sent it. */
+/** The one text-to-video request a check ran, as its recorded body sent it. */
 function checkedRequest({ request: { body } }: CheckRecord) {
 	const { duration, resolution, aspect_ratio, sound } = body.input;
-	return `one ${duration}-second ${resolution} ${aspect_ratio} request ${sound ? "with" : "without"} sound`;
+	return `one ${duration}-second ${resolution} ${aspect_ratio} text-to-video request ${sound ? "with" : "without"} sound`;
 }

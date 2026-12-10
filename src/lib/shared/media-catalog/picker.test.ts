@@ -158,7 +158,7 @@ test("the projected video rows sit in the Queue group, each labelled with its MP
 	expect(videoRowLabel("h3-max-turbo")).toBe("h3-max-turbo · MP4");
 });
 
-test("a row whose WebM example hold lifted queues its text; its other modes keep the frame hold", () => {
+test("a row whose WebM example hold lifted queues its text; its other modes keep their holds", () => {
 	for (const model of [
 		"omni-flash",
 		"veo3.1-fast-official",
@@ -168,7 +168,12 @@ test("a row whose WebM example hold lifted queues its text; its other modes keep
 		expect(reviewOnlyVideoRows.some((row) => row.model === model)).toBe(false);
 		expect(queueVideoRows.find((row) => row.model === model)).toMatchObject({
 			queue: ["text-to-video"],
-			reason: "Poyo.ai does not document this model's video frame size",
+			// Google's Gemini Omni statement covers text to video alone, so Omni Flash's other modes
+			// keep their WebM hold, which reads before the frame hold.
+			reason:
+				model === "omni-flash"
+					? "Poyo.ai's example output for this model is WebM, which Gallery cannot save yet"
+					: "Poyo.ai does not document this model's video frame size",
 		});
 	}
 });

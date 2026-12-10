@@ -246,13 +246,14 @@ const pinnedPage = (url: string) => pageReviews.pages.find((page) => page.url ==
 /**
  * The review that lifts an operation's example-output hold, or undefined: an example file is not a
  * container statement (owner decisions, 2026-12-10), so where no documentation states the example's
- * container, a review bound to the model page's pinned digest lets the key go on. A re-pinned page
- * holds the key again until a review reads it. Gallery still saves only a complete MP4.
+ * container, a review bound to the model page's pinned digest, with a maker's source or a check
+ * that covers the operation, lets the key go on. A re-pinned page holds the key again until a
+ * review reads it. Gallery still saves only a complete MP4.
  */
 export function liftedExample(row: DerivedRow, operation: string) {
 	const container = row.examples?.[operation];
 	if (!container || container === "mp4" || container === "none") return undefined;
-	return exampleContainerReview(row.model, container, pinnedPage);
+	return exampleContainerReview(row.model, operation, container, pinnedPage);
 }
 
 /**

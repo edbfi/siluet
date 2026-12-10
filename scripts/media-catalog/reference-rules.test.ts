@@ -397,13 +397,15 @@ describe("reference cells read as text cells through their record", () => {
 
 describe("the 12 Review-only reference keys and their holds", () => {
 	const frame = holdSentences.frame;
-	// The WebM example holds lifted on documentation (2026-12-10), so those keys read the frame hold.
+	// The Veo 3.1 WebM example holds lifted on Google's Veo page (2026-12-10), so those keys read the
+	// frame hold. Google's Gemini Omni statement covers text to video alone, so Omni Flash's
+	// reference key keeps its WebM hold, read before its frame hold.
 	const expected: Record<string, string> = {
 		"hailuo-03": frame,
 		"kling-o3/4K": frame,
 		"kling-o3/pro": frame,
 		"kling-o3/standard": frame,
-		"omni-flash": frame,
+		"omni-flash": holdSentences.output("webm"),
 		"veo3.1-fast-official": frame,
 		"veo3.1-quality-official": frame,
 		"seedance-2": frame,
@@ -420,13 +422,16 @@ describe("the 12 Review-only reference keys and their holds", () => {
 			) as string;
 			expect([model, firstHold(holds(row(model), operation))]).toEqual([model, sentence]);
 		}
-		// The WebM keys are frame-held; their output hold lifted on documentation (2026-12-10).
-		expect(holds(row("omni-flash"), r2v)).toEqual({ frame });
+		// Veo's WebM keys are frame-held, their output hold lifted on Google's Veo page (2026-12-10).
+		expect(holds(row("veo3.1-fast-official"), r2v)).toEqual({ frame });
+		expect(holds(row("omni-flash"), r2v)).toEqual({ frame, output: holdSentences.output("webm") });
 	});
 
-	test("G8's seven WebM frame keys report the frame hold, their WebM output hold lifted", () => {
+	test("G8's six Veo WebM frame keys report the frame hold, their WebM output hold lifted, and Omni Flash's keeps its WebM hold", () => {
+		expect(firstHold(holds(row("omni-flash"), "first-frame-to-video"))).toBe(
+			holdSentences.output("webm"),
+		);
 		const keys = [
-			["omni-flash", "first-frame-to-video"],
 			...["veo3.1-fast-official", "veo3.1-quality-official", "veo3.1-lite-official"].flatMap(
 				(model) => [
 					[model, "first-frame-to-video"],
@@ -434,7 +439,7 @@ describe("the 12 Review-only reference keys and their holds", () => {
 				],
 			),
 		] as const;
-		expect(keys).toHaveLength(7);
+		expect(keys).toHaveLength(6);
 		for (const [model, operation] of keys)
 			expect([model, operation, firstHold(holds(row(model), operation))]).toEqual([
 				model,

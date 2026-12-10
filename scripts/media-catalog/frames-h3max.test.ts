@@ -111,12 +111,13 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// and Lite's contract binds its own spec input, which sends the same 8 s (`a2c7455f…` before).
 		// The four rows whose WebM example hold lifted on documentation then join (`9824cf78…` before),
 		// and their Review names Google's statement for Omni Flash and Lite's checked request
-		// (`67fdfbc8…` before).
+		// (`67fdfbc8…` before), then words Omni Flash's as far as Google's inline delivery goes and
+		// names Lite's check as text-to-video (`2e4369d9…` before).
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("2e4369d9ce368e62d12d715ca7ae7123926e351321771f6aa8bb67adbbfbd934");
+		).toBe("0e8045a6ab22092756ab673c954dc23afc85f918c2f54b76b01ce383c6ced577");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

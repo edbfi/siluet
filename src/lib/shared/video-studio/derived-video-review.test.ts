@@ -205,16 +205,19 @@ test("a row whose WebM example hold lifted binds what its documentation and chec
 		"Google documents MP4 for this model family, but Poyo.ai does not confirm that its route returns Google's file.";
 	const tail =
 		"If Poyo.ai returns another format, Gallery saves nothing, and Poyo.ai may still charge for it.";
-	// Poyo.ai names Omni Flash as Google's Gemini Omni Flash, whose container Google states.
-	expect(output("omni-flash")).toBe(`${head} ${google} ${tail}`);
+	// Poyo.ai names Omni Flash as Google's Gemini Omni Flash, whose inline delivery Google states as
+	// MP4; Review goes no further than those two sources.
+	expect(output("omni-flash")).toBe(
+		`${head} Poyo.ai's page says Omni Flash commonly refers to Google's Gemini Omni Flash, and Google documents MP4 for that model's inline delivery; Poyo.ai does not confirm which model ID or delivery its route uses, or that it returns Google's file. ${tail}`,
+	);
 	expect(output("veo3.1-lite-official")).toBe(
-		`${head} Siluet's check of this model on 2026-12-09, one 4-second 720p 16:9 request without sound, returned an MP4. ${google} ${tail}`,
+		`${head} Siluet's check of this model on 2026-12-09, one 4-second 720p 16:9 text-to-video request without sound, returned an MP4. ${google} ${tail}`,
 	);
 	// H3 Max stays the verified representative; Lite's own check is limited to the request it ran.
 	const lead = "Same request path as verified H3 Max on Poyo.ai. Options from Poyo.ai's schema";
 	expect(wording("veo3.1-lite-official").samePath).toStartWith(lead);
 	expect(wording("veo3.1-lite-official").samePath).toEndWith(
-		"This model's options were not tested individually. Siluet checked only its file format, on one 4-second 720p 16:9 request without sound.",
+		"This model's options were not tested individually. Siluet checked only its file format, on one 4-second 720p 16:9 text-to-video request without sound.",
 	);
 	expect(wording("veo3.1-lite-official").samePath).not.toContain(
 		"This model was not tested individually.",

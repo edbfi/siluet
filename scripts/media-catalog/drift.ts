@@ -131,8 +131,12 @@ export type Quoted = {
 	 */
 	sections?: readonly QuotedSection[];
 };
-/** A section of a quoted page read whole, from its marker to the next end marker. */
-export type QuotedSection = { from: string; to: string; sha256: string };
+/**
+ * A section of a quoted page read whole, from its marker to the next end marker. With `within`, a
+ * marker that repeats on the page, such as one per model, is read only between `within` and the
+ * next end marker after it, so a section missing under its own heading is not found elsewhere.
+ */
+export type QuotedSection = { within?: string; from: string; to: string; sha256: string };
 /**
  * One list of frames on a page, from its marker to the next end marker. A frame is read with or
  * without spaces around its `*`, `×` or `x` and reported with the list's own separator.
@@ -324,10 +328,12 @@ export function quoteProblems(
 	{ quotes, section, lists = [], sections = [] }: Quoted,
 ) {
 	let body = plain(text);
-	const whole = sections.flatMap(({ from, to, sha256: recorded }) => {
-		const part = between(body, { from, to });
-		if (part === undefined) return [`section not found: ${from}`];
-		return sha256(part.trim()) === recorded ? [] : [`section changed: ${from}`];
+	const whole = sections.flatMap(({ within, from, to, sha256: recorded }) => {
+		const scope = within === undefined ? body : between(body, { from: within, to });
+		const part = scope === undefined ? undefined : between(scope, { from, to });
+		const name = within === undefined ? from : `${within} › ${from}`;
+		if (part === undefined) return [`section not found: ${name}`];
+		return sha256(part.trim()) === recorded ? [] : [`section changed: ${name}`];
 	});
 	if (section) {
 		const part = between(body, section);
@@ -576,23 +582,18 @@ export function committedBaseline(): Baseline {
  * reviewed REST page is not watched twice; its digest must agree.
  */
 export function evidenceSourcePages(rest: readonly WatchedPage[] = []): WatchedPage[] {
-	const measured = measuredSaves.map(
-		({ model, operation, page }): WatchedPage => ({
-			kind: "evidence-source",
-			url: page.url,
-			sha256: page.sha256,
-			note: `measured Save: ${model} ${operation}`,
-		}),
+	const unwatched = (url: string, digest: string, note: string): WatchedPage[] => {
+		const watched = rest.find((page) => page.url === url);
+		if (watched && watched.sha256 !== digest) throw new Error(`${url} is recorded at two digests.`);
+		return watched ? [] : [{ kind: "evidence-source", url, sha256: digest, note }];
+	};
+	const measured = measuredSaves.flatMap(({ model, operation, page }) =>
+		unwatched(page.url, page.sha256, `measured Save: ${model} ${operation}`),
 	);
 	const containers = exampleContainerReviews.flatMap(({ models, docs, stated }): WatchedPage[] => {
 		const note = `example container: ${models.join(", ")}`;
-		const watched = rest.find((page) => page.url === docs.url);
-		if (watched && watched.sha256 !== docs.sha256)
-			throw new Error(`${docs.url} is recorded at two digests.`);
 		return [
-			...(watched
-				? []
-				: [{ kind: "evidence-source" as const, url: docs.url, sha256: docs.sha256, note }]),
+			...unwatched(docs.url, docs.sha256, note),
 			...[...(stated?.named ? [stated.named] : []), ...(stated?.sources ?? [])].map(
 				({ url, quote, sections }): WatchedPage => ({
 					kind: "evidence-source",

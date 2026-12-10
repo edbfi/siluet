@@ -78,10 +78,11 @@ test("pin the 36 text and 32 frame video rows on the server and in the composer"
 	// rows of Veo 3.1 Fast, Quality and Lite Official and Omni Flash then join, their WebM example
 	// holds lifted on documentation; without them the 64 rows keep `8694f737…` and `937adbf0…`.
 	// Their Review then names Google's statement for Omni Flash and Lite's checked request
-	// (`7a1fb707…` before); the composer's rows do not change.
+	// (`7a1fb707…` before), then words Omni Flash's as far as Google's inline delivery goes and names
+	// Lite's check as text-to-video (`459f567e…` before); the composer's rows do not change.
 	expect(others(server.rows)).toHaveLength(68);
 	expect(digest(others(server.rows))).toBe(
-		"459f567e043e62bc6eb6c845bea9d38d3e973625778ccfffc244227d1c3944e0",
+		"86e1dc0ea9897195a8cbd7e4c1926ee844b1289d1479640c882310a07848e93a",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
 		"1d0994c1952f6f2e7211acbb7d48b7ec61ec9c58fb727c6c332689a1b7c384af",
