@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
+import { validDerivedBody } from "../../src/lib/server/services/queue/derived";
 import {
 	createDerivedDraft,
 	validateDerivedDraft,
 } from "../../src/lib/shared/image-studio/derived";
+import { buildToapisDerivedTemplate } from "../../src/lib/shared/image-studio/toapis-derived";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import {
 	queueRows as composerRows,
@@ -458,6 +460,41 @@ describe("ToAPIs Seedream sequential image sets (multi-output image sets spec, T
 			);
 			// Every count control starts at its documented minimum (owner decision, 2026-12-09).
 			expect(createDerivedDraft(row, prompt).options.n).toBe(2);
+		},
+	);
+
+	test.each(seedreams)(
+		"%s's body checks refuse a count past the total and a mismatched max_images",
+		(model) => {
+			const row = rowOf(model, "sequential-image-set");
+			const start = createDerivedDraft(row, prompt);
+			const request = (n: number, references: number) =>
+				buildToapisDerivedTemplate(row, {
+					...start,
+					options: { ...start.options, n },
+					references: Array.from({ length: references }, (_, index) => ({
+						kind: "url" as const,
+						url: `https://example.com/ref-${index}.png`,
+					})),
+				});
+			const schemas = toapisSchemas(row, page(model));
+			const valid = (built: { readonly url: string; readonly body: unknown }) =>
+				validDerivedBody(row.key, schemas, built as Parameters<typeof validDerivedBody>[2]);
+			expect(valid(request(2, 13))).toBe(true);
+			expect(valid(request(15, 0))).toBe(true);
+			// Thirteen references and three images exceed "Total reference images + generated images
+			// must be ≤ 15", in the body's own rules as well as in the composer.
+			const over = request(3, 13);
+			expect(valid(over)).toBe(false);
+			const { metadata: _metadata, ...top } = over.body;
+			expect(validateBody(schemas.top, top, toapisRules, row.key)).not.toEqual([]);
+			// `max_images` must equal `n`.
+			const mismatched = request(3, 0);
+			const metadata = {
+				...mismatched.body.metadata,
+				sequential_image_generation_options: { max_images: 2 },
+			};
+			expect(valid({ ...mismatched, body: { ...mismatched.body, metadata } })).toBe(false);
 		},
 	);
 

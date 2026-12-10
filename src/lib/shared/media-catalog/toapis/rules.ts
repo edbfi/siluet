@@ -7,7 +7,9 @@ import { toapisAdmittedPages } from "./descriptors";
 
 /**
  * A sequential set's `metadata.sequential_image_generation_options` (T3): exactly `{max_images: N}`
- * with N a whole number from 2 to the page's maximum. The server checks N equals `n`.
+ * with N a whole number from 2 to the page's maximum. The server checks N equals `n`. Its
+ * `image_urls` and `n` stay within the page's total, as on Poyo.ai's `seedream-4-edit`
+ * (`rules.ts`); that rule replaces no construct, it adds the check.
  */
 const sequentialRules = toapisAdmittedPages.flatMap((page): ReviewedRule[] => {
 	const sequential = page.sequential;
@@ -36,6 +38,22 @@ const sequentialRules = toapisAdmittedPages.flatMap((page): ReviewedRule[] => {
 					? null
 					: `is not {max_images: N} with N from 2 to ${sequential.max}`;
 			},
+		},
+		{
+			id: `toapis ${page.models.join(", ")} image_urls total`,
+			model: page.models[0],
+			models: page.models,
+			operations: ["sequential-image-set"],
+			source: "catalog",
+			schemaSha256: page.markdownSha256,
+			field: "image_urls",
+			constructs: [],
+			quote: sequential.totalQuote.quote,
+			check: (value, body) =>
+				Array.isArray(value) &&
+				value.length + (typeof body.n === "number" ? body.n : 1) > sequential.total
+					? `with n exceeds the documented total of ${sequential.total}`
+					: null,
 		},
 	];
 });
