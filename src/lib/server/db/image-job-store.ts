@@ -105,6 +105,9 @@ export type ImageJob = {
 	wallet_after_at: number | null;
 	/** The claimed Poyo.ai image job's recoverable contract (JSON), or NULL for shipped paths. */
 	contract: string | null;
+	/** The start of the first uncertain upload attempt, and the end of the last one plus 10 min. */
+	uncertain_from: number | null;
+	uncertain_until: number | null;
 };
 
 type JobKind = Partial<Pick<ImageJob, "business_id" | "video_terms">>;
@@ -354,7 +357,8 @@ export function imageJobStore({ use }: Installation) {
 					retry_state=CASE WHEN ${taskId} IS NOT NULL THEN retry_state WHEN batch_id IS NOT NULL AND ${result.kind}='throttled' THEN 'ready' END,
 					retry_at=${throttleUntil || null},
 					poll_deadline=CASE WHEN ${taskId} IS NOT NULL THEN ${pollWindowSql(now)} ELSE poll_deadline END,
-					wallet_finish_by=CASE WHEN batch_id IS NULL AND wallet_open=1 AND ${state}='rejected' THEN ${now + walletFinishWindowMs} END
+					wallet_finish_by=CASE WHEN uncertain_from IS NULL AND batch_id IS NULL AND wallet_open=1 AND ${state}='rejected' THEN ${now + walletFinishWindowMs} END,
+					wallet_open=CASE WHEN uncertain_from IS NOT NULL AND ${state}='rejected' THEN 0 ELSE wallet_open END
 					WHERE id=${id} AND dispatch_started_at IS NOT NULL AND submission_recorded_at IS NULL
 						AND ${fileOwner ? sql`file_owner=${fileOwner} AND file_phase='editing'` : sql`file_phase IS NULL`}
 						AND state IN ('submitting','unknown') AND task_id IS NULL RETURNING *`);
@@ -493,8 +497,9 @@ export function imageJobStore({ use }: Installation) {
 				transient_failure=COALESCE(${update.transientFailure},transient_failure),failure_reason=COALESCE(${update.failureReason}, failure_reason),
 				expires_at=${update.expiresAt}, updated_at=${now},
 				phase_changed_at=CASE WHEN ${phaseChange} THEN ${now} ELSE phase_changed_at END,
-				wallet_finish_by=CASE WHEN batch_id IS NULL AND wallet_open=1 AND state IN ('waiting','running')
-					AND ${update.state} IN ('completed','failed') THEN ${now + walletFinishWindowMs} ELSE wallet_finish_by END
+				wallet_finish_by=CASE WHEN uncertain_from IS NULL AND batch_id IS NULL AND wallet_open=1 AND state IN ('waiting','running')
+					AND ${update.state} IN ('completed','failed') THEN ${now + walletFinishWindowMs} ELSE wallet_finish_by END,
+				wallet_open=CASE WHEN uncertain_from IS NOT NULL AND ${update.state} IN ('completed','failed') THEN 0 ELSE wallet_open END
 				WHERE id=${id} AND read_token=${token} AND (NOT ${videoJobSql} OR ${currentCredential}) AND (${!update.lookup ? 1 : 0} OR (state='unknown' AND task_id IS NULL) OR task_id=${update.recoveredTask ?? null}) RETURNING *`);
 						if (update.queryAfter > now)
 							await tx.run(

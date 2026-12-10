@@ -46,6 +46,7 @@ const states = {
 const slotStates = {
 	unsent: "Not sent",
 	uploading: "Uploading",
+	retrying: "Retrying upload",
 	stored: "File uploaded",
 	unusable: "File uploaded · link unusable",
 	unknown: "Upload outcome unknown",

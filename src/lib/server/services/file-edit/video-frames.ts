@@ -2,6 +2,7 @@
 // video rows"): a frame slot carries a public URL or a staged JPEG or PNG, and the same file may
 // fill both slots. Review and the claim read each distinct stage handle once, and one upload
 // serves every slot that carries its digest.
+
 import {
 	type DisclosedFile,
 	fileDisclosure,
@@ -15,6 +16,7 @@ import {
 	type FrameRole,
 	isFrameOperation,
 } from "../../../shared/media-catalog/frame-roles";
+import { modelLabel } from "../../../shared/media-catalog/model-name";
 import { type QueueKey, sameQueueKey } from "../../../shared/media-catalog/queue-row";
 import { reviewedRules } from "../../../shared/media-catalog/rules";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
@@ -364,6 +366,7 @@ export function frameDisclosure(
 			shared: live.uploads.some(({ positions }) => positions.length > 1),
 			unread: live.handles.length > live.uploads.length,
 		},
+		modelLabel(live.key),
 	);
 }
 

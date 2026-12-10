@@ -298,7 +298,9 @@ export function storedBilling(job: ImageJob): TaskBilling | null {
 
 function walletSummary(job: ImageJob): JobWallet | null {
 	if (job.provider !== "poyo") return null;
-	if (job.state === "unknown") return { status: "unavailable", reason: "uncertain" };
+	// An uncertain upload withholds the job's own comparison (upload activity §5, "Wallet").
+	if (job.state === "unknown" || job.uncertain_from !== null)
+		return { status: "unavailable", reason: "uncertain" };
 	if (job.wallet_overlap) return { status: "unavailable", reason: "overlap" };
 	if (
 		!job.wallet_before ||

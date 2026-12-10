@@ -31,6 +31,7 @@ import { createFileQueue, type FileQueueOptions } from "./queue";
 import { parseFileRequest } from "./request";
 import { openTestStages } from "./stages.fixture";
 import { sendFileVideo } from "./transfer";
+import { referenceFileDisclosure } from "./video-references";
 
 const credential = "fixture-h3-reference-key";
 const taskId = "h3-local-reference-task";
@@ -129,6 +130,11 @@ async function open(owner = "runtime", options: FileQueueOptions = {}, buffers?:
 	const gallery = createGallery(installation);
 	const dispatch = fileDispatcher(installation, owner, jobs.schedule, {
 		now: () => now,
+		random: () => 0,
+		// Each wait passes at once on the fixture clock.
+		sleep: async (ms) => {
+			now += Math.max(0, ms);
+		},
 		pin: async (target) => {
 			pins.push(target);
 			await beforeUpload();
@@ -372,31 +378,58 @@ test("2. Confirmed rejection: credits, collisions, and mixed versus all-local ad
 	expect(posts).toHaveLength(2);
 });
 
-test("3. Uncertain submission: lost receipt leaves no generation and an unresolved wallet after restart", async () => {
+test("3. Uncertain submission: a lost receipt is retried to its last attempt, leaves no generation, and withholds only overlapping wallets", async () => {
 	runtime = await open();
 	upload = async (count) =>
 		count === 1
-			? { kind: "ready", url: hosted(count), expiresAt: now + 60_000 }
-			: { kind: "unknown" };
+			? { kind: "ready", url: hosted(count), expiresAt: now + 60 * 60_000 }
+			: { kind: "unknown", row: 5, retry: true, reason: "acknowledgement" };
 	const lost = await queue([file(await staged(1)), file(await staged(2)), file(await staged(3))]);
+	for (let wait = 0; wait < 200 && (await job(lost.id))?.state === "submitting"; wait++)
+		await Bun.sleep(5);
 	expect(await summary(lost.id)).toMatchObject({
 		state: "unknown",
 		message: "1 acknowledged upload and 1 unconfirmed. No video request was sent.",
 		wallet: { status: "unavailable", reason: "uncertain" },
 	});
+	// The second file's lost receipt was retried until its six sent attempts ran out.
+	expect([uploads, posts.length]).toEqual([7, 0]);
 	await reopen();
 	await providerStore(installation).save("poyo", "replacement-fixture-key", now, false, 1);
-	expect(await job(lost.id)).toMatchObject({ wallet_open: 1 });
+	const uncertain = await job(lost.id);
+	// The job's own wallet closed with no after-read; its bounded window withholds overlaps.
+	expect(uncertain).toMatchObject({ wallet_open: 0, wallet_after: null });
+	expect(uncertain?.uncertain_until).toBeGreaterThan(now);
 	expect((await endpoint(lost.click, "submit")).status).toBe(200);
-	expect([uploads, posts.length]).toEqual([2, 0]);
+	expect([uploads, posts.length]).toEqual([7, 0]);
 
-	upload = async (count) => ({ kind: "ready", url: hosted(count), expiresAt: now + 60_000 });
+	// A later job inside the uncertain window is withheld, across the key change.
+	upload = async (count) => ({ kind: "ready", url: hosted(count), expiresAt: now + 60 * 60_000 });
+	submit = () => Response.json({ code: 200, data: { task_id: taskId } });
+	const inside = await queue([file(await staged(4))]);
+	expect(await job(inside.id)).toMatchObject({ wallet_overlap: 1 });
+	// Its interval ends, so it no longer overlaps what follows.
+	await installation.use((db) =>
+		db.run(sql`UPDATE image_job SET wallet_open=0 WHERE id=${inside.id}`),
+	);
+	// One that starts after the window compares.
+	now = Number(uncertain?.uncertain_until ?? now) + 1;
+	const after = await queue([file(await staged(5))]);
+	expect(await job(after.id)).toMatchObject({ wallet_overlap: 0 });
+	await installation.use((db) =>
+		db.run(sql`UPDATE image_job SET wallet_open=0 WHERE id=${after.id}`),
+	);
+
+	// An uncertain generation submission still withholds indefinitely.
 	submit = () => {
 		throw new Error("lost acknowledgement");
 	};
-	const unknown = await queue([file(await staged(4))]);
+	const unknown = await queue([file(await staged(6))]);
 	expect(await job(unknown.id)).toMatchObject({ file_phase: "edit-unknown", wallet_open: 1 });
-	expect(posts).toHaveLength(1);
+	now += 24 * 60 * 60_000;
+	submit = () => Response.json({ code: 200, data: { task_id: `${taskId}-later` } });
+	const later = await queue([file(await staged(7))]);
+	expect(await job(later.id)).toMatchObject({ wallet_overlap: 1 });
 });
 
 test("3. Uncertain submission: a restart during the second upload reports both uploads and no video request", async () => {
@@ -539,6 +572,26 @@ test("7. Replay across restart: three positions share slot 2 after its row and k
 	expect((await summary(accepted.id))?.file?.slots).toEqual([
 		{ position: 2, label: "reference images 2, 5 and 9", outcome: "stored" },
 	]);
+});
+
+test("1. Acceptance: an unused Review issued before the retry statement answers stale", async () => {
+	const retry = "If an upload fails in a way that is safe to repeat, Siluet repeats the upload";
+	// The disclosure as it read before upload retries had no retry statement.
+	let disclose: typeof referenceFileDisclosure = (...args) =>
+		referenceFileDisclosure(...args).filter((line) => !line.startsWith("If an upload fails"));
+	runtime = await open("runtime", { referenceDisclosure: (...args) => disclose(...args) });
+	const refs = [file(await staged(1, "image/jpeg")), signedLink];
+	const before = await current(refs);
+	expect(JSON.stringify(before.answer)).not.toContain(retry);
+	disclose = referenceFileDisclosure;
+	expect(await (await endpoint(before.click, "submit")).json()).toMatchObject({ error: "stale" });
+	expect([uploads, posts.length]).toEqual([0, 0]);
+	const fresh = await current(refs);
+	expect(fresh.answer.uploadDisclosure).toContain(
+		"If an upload fails in a way that is safe to repeat, Siluet repeats the upload up to 5 times. A repeated upload can leave an extra copy on Poyo.ai, kept for up to 72 hours. The H3 Max request is sent once.",
+	);
+	// Only the disclosure changed: the current Review queues.
+	expect((await endpoint(fresh.click, "submit")).status).toBe(200);
 });
 
 test("1. Acceptance: stage and capacity refusal, then use a claimed original after cleaning changes", async () => {
@@ -778,12 +831,25 @@ test("2. Confirmed rejection: missing expiry, invalid hosted link and later task
 	expect(JSON.stringify(await job(id))).not.toContain("raw reference message");
 });
 
-test("4. Throttling: upload 429 stops, submit 429 is uncertain, and status honors Retry-After", async () => {
+test("4. Throttling: upload 429 is retried to the sixth attempt, submit 429 is uncertain, and status honors Retry-After", async () => {
 	runtime = await open();
 	upload = async () => interpretPoyoUpload(429, { code: 429 }, { mime: "image/png", size: 64 });
 	const throttledUpload = await queue([file(await staged(1)), file(await staged(2))]);
+	for (let wait = 0; wait < 200 && (await job(throttledUpload.id))?.state === "submitting"; wait++)
+		await Bun.sleep(5);
 	expect(await job(throttledUpload.id)).toMatchObject({ file_phase: "upload-unknown" });
-	expect([uploads, posts.length]).toEqual([1, 0]);
+	// Six sent attempts on the first file, none on the second, and no model request.
+	expect([uploads, posts.length]).toEqual([6, 0]);
+	expect(
+		await installation.use((db) =>
+			db.all(
+				sql`SELECT position,outcome,attempts,uncertain FROM file_slot WHERE job_id=${throttledUpload.id} ORDER BY position`,
+			),
+		),
+	).toEqual([
+		{ position: 1, outcome: "unknown", attempts: 6, uncertain: 6 },
+		{ position: 2, outcome: "unsent", attempts: 0, uncertain: 0 },
+	]);
 	upload = async (count) => ({ kind: "ready", url: hosted(count), expiresAt: now + 60_000 });
 	submit = () =>
 		Response.json(

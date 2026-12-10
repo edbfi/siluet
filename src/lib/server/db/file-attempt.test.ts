@@ -123,16 +123,21 @@ test("a stop closes, keeps or reads the wallet by what was sent", async () => {
 				file_stop_slot: 1,
 				retry_at: 50,
 			});
-			// A middle upload with no answer: the wallet stays open, with no after-read.
+			// A middle upload with no answer: the wallet closes with no after-read, and the
+			// uncertain window withholds overlapping comparisons instead (upload activity §5).
 			await upload("unknown", 1, 1);
 			await store.stored("unknown", 1, 2);
 			await upload("unknown", 2, 3);
-			expect(await store.stop("unknown", { outcome: "unknown" }, 4)).toMatchObject({
-				file_phase: "upload-unknown",
-				state: "unknown",
-				wallet_open: 1,
-				wallet_finish_by: null,
-			});
+			expect(await store.stop("unknown", { outcome: "unknown", attemptStart: 3 }, 4)).toMatchObject(
+				{
+					file_phase: "upload-unknown",
+					state: "unknown",
+					wallet_open: 0,
+					wallet_finish_by: null,
+					uncertain_from: 3,
+					uncertain_until: 4 + 600_000,
+				},
+			);
 			// A confirmed first-upload rejection takes the bounded after-read.
 			await upload("first", 1, 1);
 			expect(
@@ -151,12 +156,16 @@ test("a stop closes, keeps or reads the wallet by what was sent", async () => {
 				file_phase: "upload-rejected",
 				wallet_finish_by: 10_004,
 			});
-			// A duplicate receipt is stored, and the edit never starts.
+			// A colliding receipt is confirmed storage the edit cannot use (row 11).
 			await upload("stored", 1, 1);
 			await store.stored("stored", 1, 2);
 			await upload("stored", 2, 3);
 			expect(
-				await store.stop("stored", { outcome: "stored", stop: "duplicate", slot: 2, other: 1 }, 4),
+				await store.stop(
+					"stored",
+					{ outcome: "unusable", stop: "duplicate", slot: 2, other: 1 },
+					4,
+				),
 			).toMatchObject({
 				file_phase: "stored",
 				state: "rejected",
@@ -167,7 +176,7 @@ test("a stop closes, keeps or reads the wallet by what was sent", async () => {
 			});
 			expect(await slots(db, "stored")).toEqual([
 				{ position: 1, outcome: "stored" },
-				{ position: 2, outcome: "stored" },
+				{ position: 2, outcome: "unusable" },
 			]);
 			// A stopped job takes no further stop.
 			expect(await store.stop("stored", { stop: "interrupted" }, 5)).toBeUndefined();
@@ -181,9 +190,15 @@ test("slot positions stay within 16 references, at most 10 of them files", async
 		{ job: [1, 11, 16] },
 		async (db) => {
 			expect(await slots(db, "job")).toHaveLength(3);
-			await db.use((c) => c.run(sql`INSERT INTO file_slot VALUES('job',12,'unsent')`));
+			await db.use((c) =>
+				c.run(sql`INSERT INTO file_slot(job_id,position,outcome) VALUES('job',12,'unsent')`),
+			);
 			await expect(
-				db.use((c) => c.run(sql`INSERT INTO file_slot VALUES('job',17,'unsent')`).execute()),
+				db.use((c) =>
+					c
+						.run(sql`INSERT INTO file_slot(job_id,position,outcome) VALUES('job',17,'unsent')`)
+						.execute(),
+				),
 			).rejects.toThrow();
 		},
 		16,
@@ -201,7 +216,7 @@ test("slot positions stay within 16 references, at most 10 of them files", async
 	);
 });
 
-test("recovery distinguishes each boundary and preserves unresolved wallets", async () => {
+test("recovery distinguishes each boundary and preserves an unresolved edit's wallet", async () => {
 	await withJobs(
 		{ claimed: [1, 2], uploading: [1, 2], uploaded: [1, 2], editing: [1] },
 		async (db) => {
@@ -236,7 +251,8 @@ test("recovery distinguishes each boundary and preserves unresolved wallets", as
 				["claimed", "unsent", "rejected", 0, "interrupted", 1],
 				["editing", "edit-unknown", "unknown", 1, null, null],
 				["uploaded", "stored", "rejected", 0, "interrupted", 2],
-				["uploading", "upload-unknown", "unknown", 1, null, null],
+				// An uncertain upload's wallet closes; its window withholds overlaps instead.
+				["uploading", "upload-unknown", "unknown", 0, null, null],
 			]);
 			expect(await slots(db, "uploading")).toEqual([
 				{ position: 1, outcome: "stored" },
@@ -249,11 +265,12 @@ test("recovery distinguishes each boundary and preserves unresolved wallets", as
 
 test.each([
 	["claimed", "unsent", 0, ["unsent", "unsent", "unsent"]],
-	["uploading:1", "upload-unknown", 1, ["unknown", "unsent", "unsent"]],
+	// An upload in flight is uncertain: its wallet closes and its window withholds overlaps.
+	["uploading:1", "upload-unknown", 0, ["unknown", "unsent", "unsent"]],
 	["uploaded:1", "stored", 0, ["stored", "unsent", "unsent"]],
-	["uploading:3", "upload-unknown", 1, ["stored", "unknown", "unsent"]],
+	["uploading:3", "upload-unknown", 0, ["stored", "unknown", "unsent"]],
 	["uploaded:3", "stored", 0, ["stored", "stored", "unsent"]],
-	["uploading:4", "upload-unknown", 1, ["stored", "stored", "unknown"]],
+	["uploading:4", "upload-unknown", 0, ["stored", "stored", "unknown"]],
 	["uploaded:4", "stored", 0, ["stored", "stored", "stored"]],
 	["editing", "edit-unknown", 1, ["stored", "stored", "stored"]],
 	["accepted", "edit-recorded", 1, ["stored", "stored", "stored"]],

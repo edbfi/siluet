@@ -5,7 +5,7 @@ import type { StudioDatabase } from "./installation";
 const schema = [
 	`CREATE TABLE installation_schema (
 	singleton INTEGER PRIMARY KEY CHECK (singleton=1),
-	version INTEGER NOT NULL CHECK (version=4)
+	version INTEGER NOT NULL CHECK (version=5)
 )`,
 	`CREATE TABLE auth_attempt (
 	id TEXT PRIMARY KEY NOT NULL,
@@ -24,7 +24,9 @@ const schema = [
 	`CREATE TABLE file_slot (
 	job_id TEXT NOT NULL REFERENCES image_job (id),
 	position INTEGER NOT NULL CHECK (position BETWEEN 1 AND 16),
-	outcome TEXT NOT NULL CHECK (outcome IN ('unsent','uploading','stored','unusable','unknown','rejected')),
+	outcome TEXT NOT NULL CHECK (outcome IN ('unsent','uploading','retrying','stored','unusable','unknown','rejected')),
+	attempts INTEGER NOT NULL DEFAULT 0 CHECK (typeof(attempts)='integer' AND attempts BETWEEN 0 AND 6),
+	uncertain INTEGER NOT NULL DEFAULT 0 CHECK (typeof(uncertain)='integer' AND uncertain BETWEEN 0 AND attempts),
 	PRIMARY KEY (job_id, position)
 )`,
 	`CREATE TABLE gallery_image (
@@ -162,6 +164,8 @@ const schema = [
 	poll_deadline INTEGER CHECK(poll_deadline IN ((CASE WHEN task_id IS NULL THEN created_at ELSE submission_recorded_at END)+120000, (CASE WHEN task_id IS NULL THEN created_at ELSE submission_recorded_at END)+300000)),
 	phase_changed_at INTEGER,
 	save_claimed_at INTEGER,
+	uncertain_from INTEGER,
+	uncertain_until INTEGER CHECK((uncertain_from IS NULL) = (uncertain_until IS NULL) AND (uncertain_until IS NULL OR uncertain_until>uncertain_from)),
 	FOREIGN KEY (batch_id) REFERENCES image_batch(id)
 )`,
 	`CREATE TABLE image_review_key (
@@ -235,7 +239,8 @@ const schema = [
 	`CREATE TABLE provider_gate (
 	provider TEXT PRIMARY KEY CHECK (provider IN ('poyo', 'toapis')),
 	submit_after INTEGER DEFAULT 0,
-	query_after INTEGER DEFAULT 0
+	query_after INTEGER DEFAULT 0,
+	upload_after INTEGER NOT NULL DEFAULT 0
 )`,
 	`CREATE TABLE provider_inventory (
 	provider TEXT NOT NULL CHECK (provider='toapis'),
@@ -284,7 +289,7 @@ const schema = [
 	OR (state='completed' AND save_hold IS NULL AND (save_due IS NOT NULL OR save_attempt IS NOT NULL))`,
 	`CREATE INDEX image_job_tracking ON image_job (provider, submission_recorded_at) WHERE state IN ('waiting','running')`,
 	`CREATE INDEX image_job_phase_changed ON image_job (phase_changed_at)`,
-	`INSERT INTO installation_schema VALUES (1,4)`,
+	`INSERT INTO installation_schema VALUES (1,5)`,
 	`INSERT INTO provider_credential(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO provider_gate(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO factor_budget VALUES (1,0,0)`,

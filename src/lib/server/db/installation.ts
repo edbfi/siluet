@@ -26,7 +26,7 @@ const oldSchemaMessage =
 const markerModeMessage =
 	"The installation marker must be private. In the data directory, run chmod 600 installation.id, then try again.";
 /** The canonical schema's marker version (D3). */
-export const markerVersion = "v4";
+export const markerVersion = "v5";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const inspect = (path: string) =>
 	lstat(path).catch((error: NodeJS.ErrnoException) => {
@@ -68,8 +68,9 @@ async function inspectLayout(directory: string, recovery: boolean) {
 	const database = file?.isFile() && file.size > 0;
 	if (marker !== null) {
 		const id = marker.slice(3);
-		// v3 had no phase times; v2 held the two-panel series; v1 and a bare UUID came before it.
-		if (database && (uuid.test(marker) || (/^v[1-3]\n/.test(marker) && uuid.test(id))))
+		// v4 had no upload attempt counts; v3 no phase times; v2 held the two-panel series; v1 and
+		// a bare UUID came before it.
+		if (database && (uuid.test(marker) || (/^v[1-4]\n/.test(marker) && uuid.test(id))))
 			throw new DirectoryPolicyError(oldSchemaMessage);
 		if (!marker.startsWith(`${markerVersion}\n`) || !uuid.test(id)) throw storageError();
 		if (database) return id;

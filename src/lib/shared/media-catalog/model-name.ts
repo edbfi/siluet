@@ -11,3 +11,9 @@ export function modelName(job: { provider: ProviderId; model: string; operation:
 	);
 	return releasedModels.find((model) => model.id === entry?.modelId)?.label ?? job.model;
 }
+
+/** The model's label for a sentence, or undefined when the catalog has none. */
+export function modelLabel(job: { provider: ProviderId; model: string; operation: string | null }) {
+	const name = modelName(job);
+	return name === job.model ? undefined : name;
+}

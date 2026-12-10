@@ -19,6 +19,10 @@ test("several files are labelled from their slots", () => {
 	expect(fileStateLabel("uploading", slots("stored", "uploading", "unsent"))).toBe(
 		"Uploading reference 3 · file 2 of 3",
 	);
+	// A file waiting to retry keeps its place in the count.
+	expect(fileStateLabel("uploading", slots("stored", "retrying", "unsent"))).toBe(
+		"Uploading reference 3 · file 2 of 3",
+	);
 	expect(fileStateLabel("uploaded", slots("stored", "stored", "unsent"))).toBe(
 		"2 of 3 files uploaded",
 	);

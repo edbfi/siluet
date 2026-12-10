@@ -24,6 +24,7 @@ import {
 	isRegisteredEndpoint,
 	recognizedCodes,
 } from "./endpoints";
+import { unsafeUploadText } from "./links";
 import { type DetailRule, type EventType, eventTypes } from "./types";
 
 /** The call's sensitive values (SPEC-diagnostics, "Redaction at write time", item 3). */
@@ -49,6 +50,11 @@ export type ProviderResponse = {
 	contentType?: string | null;
 	/** The body as read; only its first 64 KiB is parsed. */
 	body?: string | Uint8Array | null;
+	/**
+	 * An earlier upload response for the same file was unsafe (SPEC-upload-activity §6): this
+	 * one keeps no provider-derived field or header request ID either.
+	 */
+	withhold?: boolean;
 };
 
 /** What a service passes to `record`: typed fields only, never an error or raw response. */
@@ -184,16 +190,21 @@ function safeDecode(value: string) {
 	}
 }
 
-/** A value's decoded, JSON-escaped and percent-encoded spellings. */
+/**
+ * A value's decoded, JSON-escaped and percent-encoded spellings. An isolated surrogate, as a
+ * provider's JSON can carry, cannot be percent-encoded: those spellings use U+FFFD, as a URL
+ * parser would, so the event is still written.
+ */
 function spellings(value: string) {
-	const encoded = encodeURIComponent(value);
+	const whole = value.toWellFormed();
+	const encoded = encodeURIComponent(whole);
 	return [
 		...new Set([
 			value,
 			safeDecode(value),
 			JSON.stringify(value).slice(1, -1),
 			encoded,
-			encodeURI(value),
+			encodeURI(whole),
 			encodeURIComponent(encoded),
 		]),
 	];
@@ -789,6 +800,8 @@ type Excerpt = {
 	providerCode: string | null;
 	requestId: string | null;
 	withheld: boolean;
+	/** An unsafe upload response: header request IDs are withheld too. */
+	unsafe: boolean;
 	truncated: boolean;
 	rejected: number;
 };
@@ -798,17 +811,31 @@ function excerptOf(
 	allowlist: Allowlist,
 	secret: Secrets,
 	excerpts: boolean,
+	upload: boolean,
 ): Excerpt {
 	const result: Excerpt = {
 		excerpt: null,
 		providerCode: null,
 		requestId: null,
 		withheld: false,
+		unsafe: false,
 		truncated: false,
 		rejected: 0,
 	};
+	// SPEC-upload-activity §6: a provider may echo a signed upload link anywhere in its reply,
+	// so an upload response whose read holds a link or an escape that could spell one, or that
+	// follows such a response for the same file, keeps no provider-derived field: no text, code,
+	// type, `detail` item, content type or header request ID.
+	if (response.withhold) {
+		result.withheld = result.unsafe = true;
+		return result;
+	}
 	if (response.body == null) return result;
 	const { length, text } = readBody(response.body);
+	if (upload && unsafeUploadText(text)) {
+		result.withheld = result.unsafe = true;
+		return result;
+	}
 	let parsed: unknown;
 	try {
 		if (length > limits.body) throw new Error("over the read limit");
@@ -922,7 +949,8 @@ export function redactEvent(input: RecordInput, context: RedactionContext): Reda
 		return null;
 	};
 	const secret = secrets(input.sensitive, context.dataDirectory);
-	const excerpts = type.category !== "upload";
+	const upload = type.category === "upload";
+	const excerpts = !upload;
 
 	const provider =
 		input.provider === "poyo" || input.provider === "toapis"
@@ -976,12 +1004,14 @@ export function redactEvent(input: RecordInput, context: RedactionContext): Reda
 
 	let excerpt: Excerpt | null = null;
 	if (input.response) {
-		if (endpoint) excerpt = excerptOf(input.response, endpoint.excerpt, secret, excerpts);
+		if (endpoint) excerpt = excerptOf(input.response, endpoint.excerpt, secret, excerpts, upload);
 		else rejected++;
 	}
 	let providerRequest: StoredEvent["ids"]["providerRequest"] = null;
+	// A withheld upload response keeps no header request ID: it may echo the link's signature.
+	const headers = excerpt?.unsafe || input.response?.withhold ? undefined : input.response?.headers;
 	for (const from of headerSources) {
-		const value = header(input.response?.headers, from);
+		const value = header(headers, from);
 		if (value === null) continue;
 		const id = providerValue(value, "id", secret, excerpts);
 		if (id) {

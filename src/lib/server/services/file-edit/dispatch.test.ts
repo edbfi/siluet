@@ -10,6 +10,7 @@ import { openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
 import { pinFilePost } from "../../providers/file-post";
 import type { ReviewedImageRequest } from "../../providers/image-job";
+import type { RecordInput } from "../diagnostics/redaction";
 import { summarizeJob } from "../jobs/summary";
 import { fileDispatcher } from "./dispatch";
 import type { FileRequest } from "./request";
@@ -55,8 +56,6 @@ for (const outcome of [
 	{ kind: "ready", url: "https://storage.example.org/reference" },
 	{ kind: "unknown" },
 	{ kind: "rejected", reason: "quota" },
-	{ kind: "window-full" },
-	{ kind: "pre-upload-cooldown" },
 ] as const) {
 	test(`Poyo wallet and edit boundary after ${outcome.kind} upload`, async () => {
 		const dir = await createOwnerDirectory();
@@ -68,20 +67,11 @@ for (const outcome of [
 				uploads = 0,
 				edits = 0;
 			const dispatch = fileDispatcher(db, "runtime", () => {}, {
-				pin: async () => {
-					if (outcome.kind === "window-full")
-						await db.use((tx) =>
-							tx.run(sql`WITH RECURSIVE starts(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM starts WHERE i<10)
-							INSERT INTO poyo_upload_start SELECT 10 FROM starts`),
-						);
-					return async () => {
-						throw new Error("unexpected transport");
-					};
+				pin: async () => async () => {
+					throw new Error("unexpected transport");
 				},
 				now: () => 10,
 				async upload() {
-					if (outcome.kind === "window-full" || outcome.kind === "pre-upload-cooldown")
-						throw new Error("Unexpected upload");
 					if (outcome.kind === "ready")
 						await db.use((tx) =>
 							tx.run(sql`UPDATE provider_gate SET submit_after=200 WHERE provider='poyo'`),
@@ -95,10 +85,6 @@ for (const outcome of [
 				},
 				async balance() {
 					balances++;
-					if (outcome.kind === "pre-upload-cooldown" && balances === 1)
-						await db.use((tx) =>
-							tx.run(sql`UPDATE provider_gate SET submit_after=200 WHERE provider='poyo'`),
-						);
 					return balances === 1 ? "10" : "8";
 				},
 			});
@@ -112,29 +98,18 @@ for (const outcome of [
 			const jobs = imageJobStore(db);
 			const row = await jobs.get("file");
 			if (!row) throw new Error("Missing file job after restart");
-			const zeroUpload = outcome.kind === "window-full" || outcome.kind === "pre-upload-cooldown";
-			if (outcome.kind === "ready" || zeroUpload) {
-				const until = outcome.kind === "window-full" ? 60_010 : 200;
+			if (outcome.kind === "ready") {
+				const until = 200;
 				expect(row.retry_at).toBe(until);
 				expect(summarizeJob(row, true, until + 1).message).toBe(
 					`Provider cooldown until ${new Date(until).toISOString()}. Review again before queuing.`,
 				);
 			}
-			if (zeroUpload) {
-				expect(await jobs.get("file")).toMatchObject({
-					file_phase: "unsent",
-					wallet_open: 0,
-					wallet_after: null,
-				});
-				expect([uploads, edits, balances, releases]).toEqual([0, 0, 1, 2]);
-				expect(
-					await db.use((tx) => tx.get(sql`SELECT count(*) AS n FROM poyo_upload_start`)),
-				).toEqual({ n: outcome.kind === "window-full" ? 10 : 0 });
-				return;
-			}
 			const unknown = outcome.kind === "unknown";
+			// An uncertain upload closes its own wallet with no after-read; its window withholds
+			// the next job's comparison instead.
 			expect(await jobs.get("file")).toMatchObject({
-				wallet_open: Number(unknown),
+				wallet_open: 0,
 				wallet_before: "10",
 				wallet_after: unknown ? null : "8",
 				state: unknown ? "unknown" : "rejected",
@@ -154,6 +129,78 @@ for (const outcome of [
 		}
 	});
 }
+
+for (const gate of ["window-full", "pre-upload-cooldown", "hold"] as const)
+	test(`a ${gate} before a Poyo upload is a wait outside the send lock, not a stop`, async () => {
+		const dir = await createOwnerDirectory();
+		const db = await openInstallation(dir);
+		try {
+			const live = await claimedFile(db, "poyo");
+			let time = 10;
+			const slept: number[] = [];
+			const until = gate === "window-full" ? 60_010 : gate === "hold" ? 90_000 : 200;
+			if (gate === "window-full")
+				await db.use((tx) =>
+					tx.run(sql`WITH RECURSIVE starts(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM starts WHERE i<10)
+					INSERT INTO poyo_upload_start SELECT 10 FROM starts`),
+				);
+			if (gate === "hold")
+				await db.use((tx) =>
+					tx.run(sql`UPDATE provider_gate SET upload_after=${until} WHERE provider='poyo'`),
+				);
+			const uploads: number[] = [];
+			let edits = 0;
+			const progress = createUploadProgress();
+			const waits: unknown[] = [];
+			const dispatch = fileDispatcher(db, "runtime", () => {}, {
+				now: () => time,
+				progress,
+				record: (event) => {
+					if (event.type === "upload.waiting") waits.push(event.detail?.wait);
+				},
+				sleep: async (ms) => {
+					waits.push(progress.read("file")?.wait);
+					slept.push(ms);
+					time += ms;
+				},
+				pin: async () => async () => {
+					throw new Error("unexpected transport");
+				},
+				async upload() {
+					uploads.push(time);
+					return { kind: "ready", url: "https://storage.example.org/reference" };
+				},
+				async edit() {
+					edits++;
+					return { kind: "unknown" };
+				},
+				async balance() {
+					if (gate === "pre-upload-cooldown")
+						await db.use((tx) =>
+							tx.run(sql`UPDATE provider_gate SET submit_after=${until} WHERE provider='poyo'`),
+						);
+					return "10";
+				},
+			});
+			await dispatch("file", "fixture", live, heldBytes(new Uint8Array(1)));
+			expect(slept).toEqual([until - 10]);
+			expect(uploads).toEqual([until]);
+			const kind = gate === "window-full" ? "window" : "hold";
+			expect(waits).toEqual([kind, kind]);
+			expect(edits).toBe(1);
+			expect((await imageJobStore(db).get("file"))?.file_phase).toBe("edit-unknown");
+			// Uploads never write submit_after.
+			const gates = await db.use((tx) =>
+				tx.get<{ submit_after: number }>(
+					sql`SELECT submit_after FROM provider_gate WHERE provider='poyo'`,
+				),
+			);
+			expect(gates?.submit_after).toBe(gate === "pre-upload-cooldown" ? until : 0);
+		} finally {
+			await db.close();
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
 
 test.each(["poyo", "toapis"] as const)(
 	"%s expiry during edit pin keeps the uploaded copy and sends zero edits",
@@ -266,7 +313,7 @@ test("expiry after the file edit marker preserves the upload and reverses only t
 			pin: async (endpoint, timeout) =>
 				pinFilePost(
 					endpoint,
-					timeout,
+					typeof timeout === "number" ? timeout : timeout.bounds.connectMs,
 					async () => "93.184.216.34",
 					async () => {
 						physical++;
@@ -303,31 +350,45 @@ test("expiry after the file edit marker preserves the upload and reverses only t
 	}
 });
 
-test("a Poyo pin expiring before physical upload consumes neither an upload start nor an edit", async () => {
+test("a Poyo pin expiring before physical upload is undone, and the attempt pins afresh", async () => {
 	const root = await createOwnerDirectory();
 	const db = await openInstallation(root);
 	try {
 		const live = await claimedFile(db, "poyo");
 		let monotonic = 0,
 			physical = 0,
+			pins = 0,
 			edits = 0;
 		await db.use((tx) => tx.run(sql`INSERT INTO poyo_upload_start VALUES(10)`));
 		const dispatch = fileDispatcher(db, "runtime", () => {}, {
 			now: () => 10,
 			balance: async () => "10",
-			pin: async (endpoint) =>
-				pinFilePost(
+			pin: async (endpoint) => {
+				pins++;
+				return pinFilePost(
 					endpoint,
 					100,
 					async () => "93.184.216.34",
-					async () => {
+					async (_target, init) => {
 						physical++;
-						return Response.json({});
+						await new Response(init.body).arrayBuffer();
+						return Response.json({
+							success: true,
+							code: 200,
+							data: {
+								file_id: "f1",
+								file_url: "https://storage.example.org/f1",
+								file_size: 1,
+								mime_type: "image/png",
+							},
+						});
 					},
 					() => monotonic,
-				),
+				);
+			},
 			upload: async (provider, key, stage, bytes, read) => {
-				monotonic = 100;
+				// The first pin expires before the transport is handed the POST.
+				if (pins === 1) monotonic = 100;
 				return uploadFile(provider, key, stage, bytes, read);
 			},
 			edit: async () => {
@@ -336,15 +397,17 @@ test("a Poyo pin expiring before physical upload consumes neither an upload star
 			},
 		});
 		await dispatch("file", "fixture", live, heldBytes(new Uint8Array(1)));
-		expect([physical, edits]).toEqual([0, 0]);
-		expect(await imageJobStore(db).get("file")).toMatchObject({
-			state: "rejected",
-			file_phase: "unsent",
-			wallet_open: 0,
+		// Two upload pins and the edit's.
+		expect([pins, physical, edits]).toEqual([3, 1, 1]);
+		// The expired attempt's marker and window start were undone; the fresh one counts once.
+		expect(
+			await db.use((tx) =>
+				tx.all(sql`SELECT attempts,uncertain FROM file_slot WHERE job_id='file'`),
+			),
+		).toEqual([{ attempts: 1, uncertain: 0 }]);
+		expect(await db.use((tx) => tx.get(sql`SELECT count(*) AS n FROM poyo_upload_start`))).toEqual({
+			n: 2,
 		});
-		expect(await db.use((tx) => tx.all(sql`SELECT rowid,started FROM poyo_upload_start`))).toEqual([
-			{ rowid: 1, started: 10 },
-		]);
 	} finally {
 		await db.close();
 		await rm(root, { recursive: true, force: true });
@@ -527,7 +590,7 @@ const ordered = (next = async (index: number) => files[index]) => {
 };
 
 for (const provider of ["poyo", "toapis"] as const) {
-	test(`${provider}: a 429 on the second file is unknown, keeps the wallet open and sends no edit`, async () => {
+	test(`${provider}: an unknown second file closes the wallet, withholds a later job in its window and sends no edit`, async () => {
 		const dir = await createOwnerDirectory();
 		const db = await openInstallation(dir);
 		try {
@@ -561,7 +624,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 			expect(await imageJobStore(db).get("file")).toMatchObject({
 				state: "unknown",
 				file_phase: "upload-unknown",
-				wallet_open: Number(provider === "poyo"),
+				wallet_open: 0,
 				wallet_after: null,
 			});
 			expect(await slotOutcomes(db)).toEqual([
@@ -592,12 +655,14 @@ for (const provider of ["poyo", "toapis"] as const) {
 			const live = await claimedOrdered(db, provider);
 			let uploads = 0,
 				edits = 0;
+			const events: RecordInput[] = [];
 			const dispatch = fileDispatcher(db, "runtime", () => {}, {
 				now: () => 10,
 				pin: async () => async () => {
 					throw new Error("unexpected transport");
 				},
 				balance: async () => "10",
+				record: (event) => events.push(event),
 				async upload() {
 					uploads++;
 					return { kind: "ready", url: middle };
@@ -616,10 +681,15 @@ for (const provider of ["poyo", "toapis"] as const) {
 				file_stop_slot: 1,
 				file_other_slot: 2,
 			});
+			// Row 11: confirmed storage with a colliding URL settles unusable.
 			expect(await slotOutcomes(db)).toEqual([
-				{ position: 1, outcome: "stored" },
+				{ position: 1, outcome: "unusable" },
 				{ position: 3, outcome: "unsent" },
 			]);
+			expect(events.at(-1)).toMatchObject({
+				type: "upload.failed",
+				detail: { position: 1, outcome: "unusable", reason: "unusable" },
+			});
 		} finally {
 			await db.close();
 			await rm(dir, { recursive: true, force: true });

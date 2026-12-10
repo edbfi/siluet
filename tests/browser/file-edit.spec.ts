@@ -206,7 +206,11 @@ test("Jobs reports each file slot, its stop and the cost of a new request", asyn
 							VALUES(${phase},${phase},'poyo',1,'{"status":"unknown","reason":"missing-feed"}',${state},'seedream-5.5',0,120000,'prior',${phase},1,1)`),
 					);
 				for (const [phase, , outcome] of rows)
-					await db.use((tx) => tx.run(sql`INSERT INTO file_slot VALUES(${phase},1,${outcome})`));
+					await db.use((tx) =>
+						tx.run(
+							sql`INSERT INTO file_slot(job_id,position,outcome) VALUES(${phase},1,${outcome})`,
+						),
+					);
 				await db.use((tx) =>
 					tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,file_owner,file_phase,submission_recorded_at,file_references,file_stop,file_stop_slot,file_other_slot,retry_at)
 						VALUES('ordered','ordered','poyo',1,'{"status":"unknown","reason":"missing-feed"}','rejected','seedream-5.5',0,120000,'prior','stored',1,4,'duplicate',3,2,NULL),
@@ -214,7 +218,7 @@ test("Jobs reports each file slot, its stop and the cost of a new request", asyn
 				);
 				await db.use((tx) =>
 					tx.run(
-						sql`INSERT INTO file_slot VALUES('ordered',1,'stored'),('ordered',3,'stored'),('ordered',4,'unsent'),('cooldown',1,'unsent')`,
+						sql`INSERT INTO file_slot(job_id,position,outcome) VALUES('ordered',1,'stored'),('ordered',3,'stored'),('ordered',4,'unsent'),('cooldown',1,'unsent')`,
 					),
 				);
 				// An acknowledged edit whose task later failed.
@@ -224,7 +228,7 @@ test("Jobs reports each file slot, its stop and the cost of a new request", asyn
 				);
 				await db.use((tx) =>
 					tx.run(
-						sql`INSERT INTO file_slot VALUES('acknowledged',1,'stored'),('acknowledged',2,'stored')`,
+						sql`INSERT INTO file_slot(job_id,position,outcome) VALUES('acknowledged',1,'stored'),('acknowledged',2,'stored')`,
 					),
 				);
 			} finally {

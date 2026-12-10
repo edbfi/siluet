@@ -265,6 +265,22 @@ describe("queue and rate", () => {
 		expect((await diagnostics.page())[0].detail).toMatchObject({ rejected: 1 });
 		await diagnostics.close();
 	});
+
+	test("a sensitive value with an isolated surrogate still writes its event, the value hidden", async () => {
+		const diagnostics = await start();
+		const url = "https://files.example.org/hosted/upload-1?sig=lone-\uD800-surrogate-1";
+		diagnostics.record(
+			failed({
+				sensitive: { urls: [url] },
+				response: { body: JSON.stringify({ msg: `Stored at ${url}` }) },
+			}),
+		);
+		await diagnostics.flush();
+		const [event] = await diagnostics.page();
+		expect(event?.type).toBe("upload.failed");
+		expect(JSON.stringify(event)).not.toContain("files.example.org");
+		await diagnostics.close();
+	});
 });
 
 describe("full store", () => {

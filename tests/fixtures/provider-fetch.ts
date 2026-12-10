@@ -1,4 +1,5 @@
 import { createRequire, syncBuiltinESMExports } from "node:module";
+import { pinnedAddress, pinnedPostHost, pinnedUploadHosts } from "./pinned-post";
 
 // Bun preloads this module only in the fixture launcher and its built server.
 const fixtureOrigin = process.env.SILUET_TEST_PROVIDER_ORIGIN;
@@ -26,9 +27,8 @@ const record = (hostname: string) =>
 // identity. Resolve only the two upload hosts, to a public documentation address.
 Bun.dns.lookup = async (hostname) => {
 	await record(hostname);
-	if (hostname !== "api.poyo.ai" && hostname !== "toapis.com")
-		throw new Error("Unexpected fixture DNS lookup");
-	return [{ address: "93.184.216.34", family: 4, ttl: 30 }];
+	if (!pinnedUploadHosts.has(hostname)) throw new Error("Unexpected fixture DNS lookup");
+	return [{ address: pinnedAddress, family: 4, ttl: 30 }];
 };
 
 // Gallery downloads resolve through node:dns/promises; record those attempts too.
@@ -43,17 +43,8 @@ syncBuiltinESMExports();
 globalThis.fetch = new Proxy(globalThis.fetch, {
 	async apply(read: typeof fetch, _receiver, [input, init]: Parameters<typeof fetch>) {
 		const url = new URL(input instanceof Request ? input.url : input);
-		if (url.hostname === "93.184.216.34" && init?.method === "POST") {
-			const host = new Headers(init.headers).get("host");
-			const transport: BunFetchRequestInit = init;
-			if (
-				(host === "api.poyo.ai" || host === "toapis.com") &&
-				transport.tls?.serverName === host &&
-				transport.proxy === false &&
-				init.redirect === "error"
-			)
-				url.hostname = host;
-		}
+		const host = pinnedPostHost(url, init);
+		if (host) url.hostname = host;
 		let path = endpoints.get(url.href);
 		if (url.href === "https://api.poyo.ai/api/common/upload/stream") path = "/poyo/upload";
 		if (url.href === "https://toapis.com/v1/uploads/images") path = "/toapis/upload";

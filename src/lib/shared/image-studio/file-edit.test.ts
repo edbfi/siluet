@@ -35,7 +35,7 @@ test("Review names each slot's preparation, the rotation note's slots and the Po
 		{ position: 3, transform: "reencoded-rotation", rotated: false },
 	]);
 	expect(cleaned).toContain(
-		"Poyo.ai allows ten uploads per account per 60-second window, shared by every key and signed-in session. Other activity can exhaust that window. If Poyo.ai throttles an upload, Siluet stops the remaining uploads and skips the model request.",
+		"Poyo.ai allows ten uploads per account per 60-second window, shared by every key and signed-in session. Other activity can exhaust that window. If Poyo.ai throttles an upload, Siluet waits and tries again, and stops before the model request if the upload still fails.",
 	);
 	expect(cleaned.join(" ")).toContain(
 		"2 files one at a time in reference order, then submits one potentially billable edit",
@@ -192,6 +192,8 @@ describe("a video's local frames (G8c)", () => {
 		"Siluet sends only a cleaned private copy. Cleaning removed recognized EXIF, XMP, IPTC, authorship and AI-source tags and embedded Content Credentials. An embedded ICC profile stays; its creator, copyright, date, device names, descriptions and private fields can survive, as can visible watermarks.";
 	const one =
 		"Queue first uploads the file, then submits one potentially billable video using the hosted URL.";
+	const repeat =
+		"If an upload fails in a way that is safe to repeat, Siluet repeats the upload up to 5 times. A repeated upload can leave an extra copy on Poyo.ai, kept for up to 72 hours. The video request is sent once.";
 
 	test("one upload and one potentially billable video", () => {
 		for (const price of ["estimate", "unknown"] as const)
@@ -199,6 +201,7 @@ describe("a video's local frames (G8c)", () => {
 				fileDisclosure("poyo", [{ position: 1, ...cleaned }], price, frames, { media: "video" }),
 			).toEqual([
 				one,
+				repeat,
 				cleaning,
 				"Idle staged bytes expire after 15 minutes, and Siluet releases its copy after the transfer.",
 				retry,
@@ -220,7 +223,8 @@ describe("a video's local frames (G8c)", () => {
 				),
 			).toEqual([
 				"Queue first uploads 2 files one at a time, starting frame first, then submits one potentially billable video using the hosted URLs.",
-				"Poyo.ai allows ten uploads per account per 60-second window, shared by every key and signed-in session. Other activity can exhaust that window. If Poyo.ai throttles an upload, Siluet stops the remaining uploads and skips the model request.",
+				repeat,
+				"Poyo.ai allows ten uploads per account per 60-second window, shared by every key and signed-in session. Other activity can exhaust that window. If Poyo.ai throttles an upload, Siluet waits and tries again, and stops before the model request if the upload still fails.",
 				"Siluet sends only cleaned private copies. Cleaning removed recognized EXIF, XMP, IPTC, authorship and AI-source tags and embedded Content Credentials, and re-encoded the JPEG of the ending frame once at quality 95 to apply its rotation. An embedded ICC profile stays; its creator, copyright, date, device names, descriptions and private fields can survive, as can visible watermarks.",
 				"Idle staged bytes expire after 15 minutes, and Siluet releases each copy once it is read for upload.",
 				"To start over, prepare the files and review a new request. The new video can incur a charge.",
@@ -253,6 +257,7 @@ describe("a video's local frames (G8c)", () => {
 			).toEqual([
 				one,
 				"The starting and ending frames are the same file; Siluet uploads it once.",
+				repeat,
 				cleaning,
 				"Idle staged bytes expire after 15 minutes, and Siluet releases its copy after the transfer.",
 				retry,
@@ -269,12 +274,40 @@ describe("a video's local frames (G8c)", () => {
 			expect(lines).toEqual([
 				one,
 				"The starting and ending frames are the same file; Siluet uploads it once.",
+				repeat,
 				cleaning,
 				"Idle staged bytes expire after 15 minutes. Siluet uploads one of the identical copies and releases every copy when the uploads end.",
 				retry,
 			]);
 			expect(lines.join(" ")).not.toContain("once it is read");
 		}
+	});
+
+	test("the retry statement names the provider's retention, the model and ToAPIs' unknown cost", () => {
+		expect(
+			fileDisclosure(
+				"toapis",
+				[{ position: 1, ...cleaned }],
+				"unknown",
+				undefined,
+				undefined,
+				"Seedream 5.5",
+			),
+		).toContain(
+			"If an upload fails in a way that is safe to repeat, Siluet repeats the upload up to 5 times. A repeated upload can leave an extra copy on ToAPIs, kept for up to 30 days by default. The Seedream 5.5 request is sent once. Each retry is another upload, and ToAPIs upload cost is unknown.",
+		);
+		expect(
+			fileDisclosure(
+				"poyo",
+				[{ position: 1, ...cleaned }],
+				"estimate",
+				undefined,
+				undefined,
+				"Seedream 5.5",
+			),
+		).toContain(
+			"If an upload fails in a way that is safe to repeat, Siluet repeats the upload up to 5 times. A repeated upload can leave an extra copy on Poyo.ai, kept for up to 72 hours. The Seedream 5.5 request is sent once.",
+		);
 	});
 
 	test("an edit’s disclosure identifies an edit", () => {

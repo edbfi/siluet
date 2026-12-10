@@ -40,7 +40,9 @@ async function seeded(directory: string) {
 			await db.run(sql`UPDATE image_job SET file_stop='duplicate', file_stop_slot=4, file_other_slot=2,
 				wallet_open=0 WHERE id='file-stopped'`);
 			const slot = (id: string, position: number, outcome: string) =>
-				db.run(sql`INSERT INTO file_slot VALUES (${id},${position},${outcome})`);
+				db.run(
+					sql`INSERT INTO file_slot(job_id,position,outcome) VALUES (${id},${position},${outcome})`,
+				);
 			for (const position of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
 				await slot("file-claimed", position, "unsent");
 			await slot("file-uploading", 1, "stored");
@@ -126,7 +128,7 @@ test("after reopening every seeded job replays, and file jobs take 16 positions"
 				sql`UPDATE image_job SET file_references=17 WHERE id='sixteen'`,
 				sql`UPDATE image_job SET file_stop_slot=17 WHERE id='sixteen'`,
 				sql`UPDATE image_job SET file_other_slot=0 WHERE id='sixteen'`,
-				sql`INSERT INTO file_slot VALUES('sixteen',17,'unsent')`,
+				sql`INSERT INTO file_slot(job_id,position,outcome) VALUES('sixteen',17,'unsent')`,
 			])
 				await expect(installation.use((db) => db.run(statement).execute())).rejects.toThrow();
 		} finally {
