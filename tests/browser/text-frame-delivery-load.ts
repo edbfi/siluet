@@ -80,6 +80,7 @@ export async function deliveryLoad(
 	const started = performance.now();
 	const streams = requests.map((entry) => openStream(entry, bearer));
 	const replacement: ReturnType<typeof openStream>[] = [];
+	let queued: ReturnType<typeof openStream> | undefined;
 	try {
 		const reserved = await Promise.all(streams.map((stream) => stream.reserved()));
 		const reservedBytes = reserved.reduce((sum, bytes) => sum + bytes, 0);
@@ -100,10 +101,18 @@ export async function deliveryLoad(
 		const aborted = mixed ? 1 : 2;
 		const next = openStream(mixed ? images[1] : video, bearer);
 		replacement.push(next);
-		if (mixed) await next.expectQueued();
+		if (mixed) {
+			await next.expectQueued();
+			queued = openStream(images[0], bearer);
+			await queued.expectQueued();
+		}
 		streams[aborted].cancel();
 		await expect.poll(next.hasHeaders, { timeout: 8_000 }).toBe(true);
 		admitted.push(await next.reserved());
+		if (queued) {
+			await queued.expectQueued();
+			queued.cancel();
+		}
 		const entries = streams.filter((_, index) => index !== first && index !== aborted);
 		const completed = [
 			completion,
@@ -119,6 +128,7 @@ export async function deliveryLoad(
 			elapsedMs: performance.now() - started,
 		};
 	} finally {
+		queued?.cancel();
 		for (const stream of [...streams, ...replacement]) stream.cancel();
 	}
 }
