@@ -1,28 +1,35 @@
-import { fileUploadRoutes } from "../../../shared/image-studio/file-edit";
 import {
 	type FileStop,
 	fileAttemptStore,
 	type StopFileJob,
 	startFileEdit,
-	startFileUpload,
 	undoFileEdit,
-	undoFileUpload,
 } from "../../db/file-attempt";
 import { type ImageJob, imageJobStore } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
-import {
-	nextPoyoUploadStart,
-	recordPoyoUploadStart,
-	undoPoyoUploadStart,
-} from "../../db/poyo-upload-window";
 import { guardFilePost, pinFilePost } from "../../providers/file-post";
 import { createPoyoImage } from "../../providers/poyo/image";
+import { pinUploadPost } from "../../providers/upload-post";
+import type { RecordInput } from "../diagnostics/redaction";
 import type { ClaimHandle } from "../media-staging/stages";
 import { submitRetryAt } from "../queue/submit-gate";
 import type { FileDispatch } from "./request";
 import { fileSendBoundary, recordEditCooldown } from "./send-boundary";
 import { sendFileEdit, sendFileVideo, sendToapisFileVideo, uploadFile } from "./transfer";
-import { createUploadProgress } from "./upload-progress";
+import {
+	type PinPost,
+	type Sleep,
+	type Upload,
+	uploadWithRetries,
+	sleep as waitFor,
+} from "./upload-attempts";
+import { createUploadProgress, type UploadProgressMap } from "./upload-progress";
+
+/** An edit's pin takes its deadline; an upload's, its bounds, facts and shutdown. */
+const pinPost: PinPost = (endpoint, bound) =>
+	typeof bound === "number"
+		? pinFilePost(endpoint, bound)
+		: pinUploadPost(endpoint, bound.bounds, { facts: bound.facts, signal: bound.signal });
 
 type SendStop =
 	| { reason: "interrupted" }
@@ -51,8 +58,26 @@ export function fileDispatcher(
 		balance = createPoyoImage().balance,
 		now = Date.now,
 		random = Math.random,
-		pin = pinFilePost,
+		pin = pinPost,
 		progress = createUploadProgress(),
+		record = (_event: RecordInput) => {},
+		sleep = waitFor,
+		shutdown,
+	}: {
+		upload?: Upload;
+		edit?: typeof sendFileEdit;
+		video?: typeof sendFileVideo;
+		toapisVideo?: typeof sendToapisFileVideo;
+		balance?: (key: string) => Promise<string | null>;
+		now?: () => number;
+		random?: () => number;
+		pin?: PinPost;
+		progress?: UploadProgressMap;
+		/** Diagnostics' `record`: synchronous, never throws. */
+		record?: (event: RecordInput) => void;
+		sleep?: Sleep;
+		/** The runtime's shutdown: wakes every wait and aborts an upload in flight. */
+		shutdown?: AbortSignal;
 	} = {},
 ) {
 	const phases = fileAttemptStore(db, owner);
@@ -104,6 +129,7 @@ export function fileDispatcher(
 					if (closing()) return await halt({ stop: "interrupted" });
 				}
 				if (!(await jobs.beginDispatch(id, provider, now(), owner))) return false;
+				const model = (await jobs.get(id))?.model ?? null;
 				if (provider === "poyo")
 					await jobs.recordBefore(id, await balance(key).catch(() => null), now());
 				// Image edits upload each file from its own stage; a frame job once per distinct file.
@@ -114,84 +140,63 @@ export function fileDispatcher(
 					const stage = live.files.find((file) => file.position === position)?.stage;
 					if (!stage) return await halt({ stop: "stage-changed", slot: position });
 					if (closing()) return await halt({ stop: "interrupted", slot: position });
-					const overdue = referenceFiles ? expired() : undefined;
+					const overdue = expired();
 					if (overdue) return await halt({ stop: overdue.reason, slot: overdue.slot });
 					const bytes = await held.next(handle).catch(() => null);
 					if (!bytes) return await halt({ stop: "stage-changed", slot: position });
-					const read = await pin(fileUploadRoutes[provider], 60_000).catch(() => null);
-					if (!read) return await halt({ stop: "destination", slot: position });
-					// Shutdown is checked again at transport handoff, after the marker commits.
-					const guard = guardFilePost(
-						read,
-						() => interrupted() ?? (referenceFiles ? expired() : undefined),
-					);
-					let uploadStart: number | undefined;
-					const handoff = await fileSendBoundary<Awaited<ReturnType<typeof upload>>, SendStop>(
-						db,
-						provider,
-						"upload",
-						now,
-						async (tx, time) => {
-							if (closing()) return { reason: "interrupted" };
-							if (provider === "poyo") {
-								const until = await nextPoyoUploadStart(tx, time);
-								if (until > time) return { reason: "cooldown", until };
-							}
-							if (!(await startFileUpload(tx, id, owner, position, time)))
-								return { reason: "interrupted" };
-							if (provider === "poyo") uploadStart = await recordPoyoUploadStart(tx, time);
-						},
-						() =>
-							upload(
-								provider,
-								key,
-								stage,
-								bytes,
-								guard.read,
-								progress.start(id, { position, total: bytes.length }),
-							),
+					const uploaded = await uploadWithRetries(
 						{
-							check: guard.check,
-							undo: async (tx, time) => {
-								await undoFileUpload(tx, id, owner, position, time);
-								if (uploadStart !== undefined) await undoPoyoUploadStart(tx, uploadStart, time);
-							},
+							db,
+							owner,
+							id,
+							provider,
+							key,
+							model,
+							files: planned.length,
+							pin,
+							upload,
+							progress,
+							record,
+							now,
+							random,
+							sleep,
+							signal: shutdown,
+							closing,
+							expired,
+							urls: () => [...sent.keys()],
 						},
+						{ position, stage, bytes },
 					);
-					if (handoff.stop) {
-						const { reason } = handoff.stop;
-						const until = reason === "cooldown" ? handoff.stop.until : null;
-						return await halt({
-							stop: reason,
-							slot: reason === "expired-link" ? handoff.stop.slot : position,
-							until,
+					if (uploaded.kind === "stop") return await halt(uploaded.end);
+					const { verdict } = uploaded;
+					const unusable = async (stop: FileStop, other?: number) => {
+						verdict.failed(
+							stop === "duplicate" ? "stored" : "unusable",
+							stop === "expired-link" ? "expired" : "unusable",
+						);
+						return halt({
+							outcome: stop === "duplicate" ? "stored" : "unusable",
+							stop,
+							slot: position,
+							...(other !== undefined && { other }),
 						});
-					}
-					const uploaded = await handoff.receipt.catch(() => ({ kind: "unknown" }) as const);
-					if (uploaded.kind === "unknown") return await halt({ outcome: "unknown" });
-					if (uploaded.kind === "rejected")
-						return await halt({ outcome: "rejected", rejection: uploaded.reason });
-					if (uploaded.kind === "stored") {
-						const reason: FileStop =
-							uploaded.reason === "expired-link" ? "expired-link" : "unusable";
-						return await halt({ outcome: "unusable", stop: reason, slot: position });
-					}
+					};
 					if (referenceFiles) {
-						if (!Number.isFinite(uploaded.expiresAt))
-							return await halt({ outcome: "unusable", stop: "unusable", slot: position });
+						if (!Number.isFinite(uploaded.expiresAt)) return await unusable("unusable");
 						if (uploaded.expiresAt !== undefined && uploaded.expiresAt <= now())
-							return await halt({ outcome: "unusable", stop: "expired-link", slot: position });
+							return await unusable("expired-link");
 					}
 					// A receipt any of its slots' own constraints refuses is never stored.
 					if (live.accepts && !positions.every((target) => live.accepts?.(target, uploaded.url)))
-						return await halt({ outcome: "unusable", stop: "unusable", slot: position });
+						return await unusable("unusable");
 					// A hosted URL equal to a reviewed URL or an earlier receipt makes the edit impossible.
 					const other = sent.get(uploaded.url);
-					if (other !== undefined)
-						return await halt({ outcome: "stored", stop: "duplicate", slot: position, other });
+					if (other !== undefined) return await unusable("duplicate", other);
 					sent.set(uploaded.url, position);
-					for (const target of positions) hosted.set(target, uploaded);
+					for (const target of positions)
+						hosted.set(target, { url: uploaded.url, expiresAt: uploaded.expiresAt });
 					if (!(await phases.stored(id, position, now()))) return false;
+					verdict.succeeded();
 				}
 				return true;
 			} finally {

@@ -60,6 +60,8 @@ const h3: ImageJob = {
 	wallet_after: null,
 	wallet_after_at: null,
 	contract: null,
+	uncertain_from: null,
+	uncertain_until: null,
 };
 
 test("a held result with more than one image says why nothing was saved", () => {

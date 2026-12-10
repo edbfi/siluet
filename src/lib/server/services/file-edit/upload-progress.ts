@@ -31,6 +31,27 @@ export function createUploadProgress() {
 				},
 			} satisfies TransferProgress;
 		},
+		/** The file waits before its next attempt: no figure, the wait kind and its end. */
+		wait(
+			job: string,
+			file: {
+				position: number;
+				total: number;
+				attempt: number;
+				wait: NonNullable<ActivityFile["wait"]>;
+				until: number;
+			},
+		) {
+			entries.set(job, {
+				position: file.position,
+				sent: 0,
+				total: file.total,
+				attempt: file.attempt,
+				wait: file.wait,
+				waitUntil: file.until,
+				confirming: false,
+			});
+		},
 		clear(job: string) {
 			entries.delete(job);
 		},

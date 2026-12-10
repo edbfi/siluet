@@ -129,6 +129,11 @@ async function open(owner = "runtime", options: FileQueueOptions = {}, buffers?:
 	const gallery = createGallery(installation);
 	const dispatch = fileDispatcher(installation, owner, jobs.schedule, {
 		now: () => now,
+		random: () => 0,
+		// Each wait passes at once on the fixture clock.
+		sleep: async (ms) => {
+			now += Math.max(0, ms);
+		},
 		pin: async (target) => {
 			pins.push(target);
 			await beforeUpload();
@@ -778,12 +783,25 @@ test("2. Confirmed rejection: missing expiry, invalid hosted link and later task
 	expect(JSON.stringify(await job(id))).not.toContain("raw reference message");
 });
 
-test("4. Throttling: upload 429 stops, submit 429 is uncertain, and status honors Retry-After", async () => {
+test("4. Throttling: upload 429 is retried to the sixth attempt, submit 429 is uncertain, and status honors Retry-After", async () => {
 	runtime = await open();
 	upload = async () => interpretPoyoUpload(429, { code: 429 }, { mime: "image/png", size: 64 });
 	const throttledUpload = await queue([file(await staged(1)), file(await staged(2))]);
+	for (let wait = 0; wait < 200 && (await job(throttledUpload.id))?.state === "submitting"; wait++)
+		await Bun.sleep(5);
 	expect(await job(throttledUpload.id)).toMatchObject({ file_phase: "upload-unknown" });
-	expect([uploads, posts.length]).toEqual([1, 0]);
+	// Six sent attempts on the first file, none on the second, and no model request.
+	expect([uploads, posts.length]).toEqual([6, 0]);
+	expect(
+		await installation.use((db) =>
+			db.all(
+				sql`SELECT position,outcome,attempts,uncertain FROM file_slot WHERE job_id=${throttledUpload.id} ORDER BY position`,
+			),
+		),
+	).toEqual([
+		{ position: 1, outcome: "unknown", attempts: 6, uncertain: 6 },
+		{ position: 2, outcome: "unsent", attempts: 0, uncertain: 0 },
+	]);
 	upload = async (count) => ({ kind: "ready", url: hosted(count), expiresAt: now + 60_000 });
 	submit = () =>
 		Response.json(

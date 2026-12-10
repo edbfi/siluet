@@ -176,7 +176,11 @@ async function openOwner(dev: boolean) {
 			nonce,
 			stages,
 			store.credential,
-			fileDispatcher(installation, nonce, jobs.schedule, { progress: uploadProgress }),
+			fileDispatcher(installation, nonce, jobs.schedule, {
+				progress: uploadProgress,
+				record,
+				shutdown: shutdown.signal,
+			}),
 			{ readCleaning: cleaning.read, shutdown: shutdown.signal, inventory },
 		);
 		let workers: Promise<void> | undefined;

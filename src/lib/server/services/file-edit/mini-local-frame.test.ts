@@ -175,6 +175,10 @@ async function openFixture() {
 		const dispatch = fileDispatcher(db, nonce, jobs.schedule, {
 			now: () => hooks.now,
 			random: () => 0,
+			// Each wait passes at once on the fixture clock.
+			sleep: async (ms) => {
+				hooks.now += Math.max(0, ms);
+			},
 			pin: async () => read,
 			toapisVideo(...args) {
 				hooks.beforeGeneration();
@@ -486,15 +490,22 @@ test.each([
 			hooks.beforeGeneration = () => {
 				hooks.now = expiry;
 			};
+		let premature = 0;
 		if (kind === "premature")
-			hooks.beforeMultipart = () =>
-				Response.json({
+			hooks.beforeMultipart = () => {
+				premature++;
+				return Response.json({
 					success: true,
 					data: { id: "image-1", url: receipt, mime_type: "image/png", size: referencePng.length },
 				});
+			};
 		const { click } = await api.review((await api.stage()).stage);
 		const job = await api.submit(click);
 		expect(job.file_phase).toBe(expected);
+		// A throttle and a success before the whole body are retried to the sixth sent attempt.
+		// A throttle and a success before the whole body are retried to the sixth sent attempt.
+		if (kind === "premature") expect([premature, calls.uploads.length]).toEqual([6, 0]);
+		else expect(calls.uploads).toHaveLength(kind === "throttle" ? 6 : 1);
 		if (kind === "boundary") {
 			expect(JSON.parse(calls.posts[0]).image_with_roles).toEqual([
 				{ url: atLimit, role: "first_frame" },

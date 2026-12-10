@@ -62,6 +62,17 @@ const uploadDetail = {
 		"quota",
 		"shutdown",
 		"expired",
+		// SPEC-upload-activity §5: a lost acknowledgement (row 5), a contradictory receipt or
+		// envelope (row 1), a transport-policy violation (row 1), an unknown status (rows 9 and
+		// 12), an HTTP or business 408, confirmed storage that is unusable (row 11), and the
+		// file's 90-minute cap.
+		"acknowledgement",
+		"contradictory",
+		"policy",
+		"status",
+		"timeout",
+		"unusable",
+		"cap",
 	),
 	wait: set("line", "window", "hold", "backoff"),
 	position: int(1, 1000),

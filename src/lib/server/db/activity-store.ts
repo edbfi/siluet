@@ -153,8 +153,8 @@ export async function activityRows(
 		const files = items.filter((item) => item.phase).map((item) => sql`${item.id}`);
 		const slots = files.length
 			? await db.all<SlotCount>(sql`SELECT job_id, COUNT(*) AS files,
-					TOTAL(outcome IN ('unsent','uploading')) AS unsent,
-					MAX(CASE WHEN outcome='uploading' THEN position END) AS current
+					TOTAL(outcome IN ('unsent','uploading','retrying')) AS unsent,
+					MAX(CASE WHEN outcome IN ('uploading','retrying') THEN position END) AS current
 				FROM file_slot WHERE job_id IN (${sql.join(files, sql`,`)}) GROUP BY job_id`)
 			: [];
 		const recent = await db.all<RecentRow>(sql`SELECT image_job.id,

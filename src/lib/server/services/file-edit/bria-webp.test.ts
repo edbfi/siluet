@@ -160,6 +160,7 @@ test.each([
 		const directory = await createOwnerDirectory();
 		let installation = await openRuntimeInstallation(directory);
 		const now = Date.parse(bundledPrice.confirmedAt);
+		let clock = now;
 		const owner = { owner: "creator", session: "bria-receipt-session", draft: crypto.randomUUID() };
 		const file = await briaWebp(false);
 		const url = "https://files.example.org/bria-receipt.webp?sig=fixture-bria-only";
@@ -206,7 +207,12 @@ test.each([
 				stages,
 				credentials.credential,
 				fileDispatcher(installation, "runtime", () => {}, {
-					now: () => now,
+					now: () => clock,
+					random: () => 0,
+					// Each retry's wait passes at once on the dispatcher's clock.
+					sleep: async (ms) => {
+						clock += Math.max(0, ms);
+					},
 					balance: async () => "18",
 					pin: async () => fetch,
 				}),
@@ -243,7 +249,9 @@ test.each([
 				task_id: submitStatus === 200 ? "fixture-bria-task" : null,
 			});
 			expect(JSON.stringify(job)).not.toContain("fixture-bria-only");
-			expect(uploads).toHaveLength(1);
+			// A throttled upload is retried to the sixth sent attempt; nothing else repeats.
+			const sentUploads = uploadStatus === 429 ? 6 : 1;
+			expect(uploads).toHaveLength(sentUploads);
 			expect(uploads[0]).toMatchObject({ name: "reference.webp", type: "image/webp" });
 			expect(Buffer.from(await uploads[0].arrayBuffer())).toEqual(file.cleaned);
 			expect(requests).toEqual(
@@ -259,7 +267,7 @@ test.each([
 			} finally {
 				await restarted.queue.close();
 			}
-			expect([uploads.length, requests.length]).toEqual([1, posts]);
+			expect([uploads.length, requests.length]).toEqual([sentUploads, posts]);
 		} finally {
 			await installation.close();
 			await rm(directory, { recursive: true, force: true });
