@@ -47,8 +47,9 @@ describe("G8b: 59 reference input items", () => {
 		// Wan 3.0's two, which offer their documented 1–10 whole. The re-pin to 31c3c39 adds
 		// HappyWan, HappyWan Prime and MAGI-2, each pending its whole range. Veo 3.1 Fast's left with
 		// its key at its retirement (2026-12-10). Flux 3.1's reference key, placed that day, rides its
-		// references in image_urls.
-		expect(count).toHaveLength(17);
+		// references in image_urls. Seedance 2.0's and 2.0 Mini's queue on Runway's and BytePlus' pages
+		// (2026-12-10) and offer their documented 9 whole, so theirs leave.
+		expect(count).toHaveLength(15);
 		expect(count.some((item) => item.model === "h3-max")).toBe(false);
 		expect(count.filter((item) => item.option === "image_urls").map(({ model }) => model)).toEqual([
 			"flux-3.1/reference-to-video",
@@ -66,7 +67,8 @@ describe("G8b: 59 reference input items", () => {
 			state: "unknown",
 			question: 11,
 		});
-		expect(count.find((item) => item.model === "seedance-2.5")?.values).toBe("1–30");
+		// Seedance 2.5 queues (2026-12-10) at 1–10, the qualified count: its 11–30 tail stays.
+		expect(count.find((item) => item.model === "seedance-2.5")?.values).toBe("11–30");
 		expect(count.find((item) => item.model === "omni-flash")).toMatchObject({
 			state: "pending",
 			reason: "reference role not quoted",
@@ -124,8 +126,9 @@ describe("G8b: 59 reference input items", () => {
 	test("59 in all at T4, counted once each; 58 once H3 Max is verified (T5), 54 after T6, 50 after T7, 48 once Wan 3.0's queue", () => {
 		// 57 once 31c3c39 adds HappyWan, HappyWan Prime and MAGI-2's three items each, 56 once Veo 3.1
 		// Fast's count item leaves with its retired key (2026-12-10), and 59 once Flux 3.1's reference
-		// key adds its three that day.
-		expect(items).toHaveLength(59);
+		// key adds its three that day, then 57 once Seedance 2.0's and 2.0 Mini's count items leave as
+		// their keys queue.
+		expect(items).toHaveLength(57);
 		// The running total lives in the reconciliation tests (1,880 at T4).
 	});
 });

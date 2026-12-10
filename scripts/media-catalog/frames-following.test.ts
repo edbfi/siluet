@@ -166,8 +166,9 @@ describe("T5: the input-following rows without a ratio", () => {
 	test("the five shipped single-value rows and the 25 text rows keep their projections and digests", () => {
 		// No text-to-video or image row carries a fixed value from G8. Kling 3.0's Standard and Pro text
 		// rows, queued on their model page (2026-12-10), send the required `multi_shots` as `false`
-		// under their reviewed exclusion ("When false, use prompt string.").
-		const multiShot = ["kling-3.0/pro", "kling-3.0/standard"];
+		// under their reviewed exclusion ("When false, use prompt string."), and so do Kling O3's,
+		// queued on Runway's O3 sizes the same day ("When true, use `multi_prompt` instead of `prompt`.").
+		const multiShot = ["kling-3.0/pro", "kling-3.0/standard", "kling-o3/pro", "kling-o3/standard"];
 		for (const entry of queued.filter(({ key }) => key.operation === "text-to-video"))
 			expect([entry.key.model, entry.fixed]).toEqual([
 				entry.key.model,
@@ -274,7 +275,8 @@ describe("T5: the input-following rows without a ratio", () => {
 				1 + // Nano Banana 3 Official's layered SVG generation (text-to-svg), pending in Phase 3.
 				23 - // Flux 3.1's four keys and 19 options, placed on 2026-12-10 (15 pending, four question 10).
 				14 + // The WebM example holds lift (2026-12-10): four text keys and 16 options are covered, six 4k cells join.
-				16, // ToAPIs Nano Banana 3 covers four keys and adds 20 uncovered option items.
+				16 - // ToAPIs Nano Banana 3 covers four keys and adds 20 uncovered option items.
+				2, // Host and maker frame documentation (2026-12-10) lifts eleven frame holds.
 		);
 	});
 });
@@ -441,7 +443,8 @@ describe("T6: the input-following rows with a ratio", () => {
 		expect(queue("ltx-2.5-fast")).toEqual(["text-to-video", ff, flf]);
 		expect(queue("veo3.1-fast")).toBeUndefined();
 		// T7 adds its first and last frame as an explicit-ratio row.
-		expect(queue("seedance-2")).toEqual(["text-to-video", ff, flf]);
+		// Runway's and BytePlus' pages add its reference mode (2026-12-10).
+		expect(queue("seedance-2")).toEqual(["text-to-video", ff, flf, "reference-to-video"]);
 	});
 
 	test("T6's figure was 1,848; T7 removes 17 (see below)", () => {
@@ -522,7 +525,8 @@ describe("T6: the input-following rows with a ratio", () => {
 				1 + // Nano Banana 3 Official's layered SVG generation (text-to-svg), pending in Phase 3.
 				23 - // Flux 3.1's four keys and 19 options, placed on 2026-12-10 (15 pending, four question 10).
 				14 + // The WebM example holds lift (2026-12-10): four text keys and 16 options are covered, six 4k cells join.
-				16, // ToAPIs Nano Banana 3 covers four keys and adds 20 uncovered option items.
+				16 - // ToAPIs Nano Banana 3 covers four keys and adds 20 uncovered option items.
+				2, // Host and maker frame documentation (2026-12-10) lifts eleven frame holds.
 		);
 	});
 });
@@ -737,7 +741,8 @@ describe("T7: the explicit-ratio rows", () => {
 				1 + // Nano Banana 3 Official's layered SVG generation (text-to-svg), pending in Phase 3.
 				23 - // Flux 3.1's four keys and 19 options, placed on 2026-12-10 (15 pending, four question 10).
 				14 + // The WebM example holds lift (2026-12-10): four text keys and 16 options are covered, six 4k cells join.
-				16, // ToAPIs Nano Banana 3 covers four keys and adds 20 uncovered option items.
+				16 - // ToAPIs Nano Banana 3 covers four keys and adds 20 uncovered option items.
+				2, // Host and maker frame documentation (2026-12-10) lifts eleven frame holds.
 		);
 	});
 });

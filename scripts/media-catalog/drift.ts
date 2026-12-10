@@ -661,6 +661,8 @@ const pageHosts = new Set([
 	"docs.dev.runwayml.com",
 	"docs.byteplus.com",
 	"www.alibabacloud.com",
+	// AI/ML API, a host whose page sizes Hailuo 02 (owner decisions, 2026-12-10).
+	"docs.aimlapi.com",
 	// Google's Veo 3.1 and text-to-video pages, which state MP4 for the Poyo.ai Veo 3.1 Official
 	// IDs' family and for Gemini Omni, which Poyo.ai names as Omni Flash's model.
 	"docs.cloud.google.com",

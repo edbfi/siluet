@@ -186,6 +186,38 @@ test("Wan 3.0's reference-mode ratio is the model maker's claim; H3 Max's own pa
 	).toStartWith("Gallery saves clips up to 1,920 px per edge");
 });
 
+test("Seedance's reference ratios are Runway's claim, and a host's bound reads as a ceiling", () => {
+	const row = (model: string, operation: "reference-to-video" | "image-reference-to-video") => {
+		const found = poyoVideoQueueRowFor({
+			provider: "poyo",
+			model,
+			route: "POST /api/generate/submit",
+			operation,
+		});
+		assert.ok(found, `no ${model} ${operation} row`);
+		return found;
+	};
+	for (const model of ["seedance-2", "seedance-2-mini", "seedance-2.5"])
+		expect(
+			referenceStatements(row(model, "reference-to-video"), {
+				resolution: "720p",
+				aspect_ratio: "16:9",
+			})?.[0],
+		).toBe(
+			"Siluet infers the fixed ratios for image references from Runway's documentation, which serves the same model under its name; Poyo.ai does not state them. Gallery saves clips up to 1,920 px per edge and 2,073,600 px. At 720p and 16:9, Siluet expects a 1280 × 720 clip, but Poyo.ai does not state reference-mode frame sizes. A clip outside Gallery's limits is still charged and stays with Poyo.ai.",
+		);
+	// Kling O3's image references stay Review-only, so their statement is read on a forged row.
+	const seedance = row("seedance-2", "reference-to-video");
+	const o3 = {
+		...seedance,
+		key: { ...seedance.key, model: "kling-o3/standard", operation: "image-reference-to-video" },
+		cells: { fields: ["aspect_ratio"], offered: [{ aspect_ratio: "1:1" }], held: [] },
+	} as typeof seedance;
+	expect(referenceStatements(o3, { aspect_ratio: "1:1" })?.[0]).toBe(
+		"Gallery saves clips up to 1,920 px per edge and 2,073,600 px. At 1:1, Siluet expects a clip within 1,280 px per edge and 921,600 px, but Poyo.ai does not state reference-mode frame sizes. That size comes from a host's or the model maker's documentation. A clip outside Gallery's limits is still charged and stays with Poyo.ai.",
+	);
+});
+
 test("a row whose WebM example hold lifted binds what its documentation and check show beside the one-video sentence", () => {
 	const key = (model: string) => ({
 		provider: "poyo" as const,

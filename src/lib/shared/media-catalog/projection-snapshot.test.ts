@@ -28,14 +28,30 @@ test("the video composer rows keep today's values and property order", () => {
 	// contract binds its own spec input (`8e89b6d8…` and order `1d79c176…` before). The c7d4ccd
 	// re-pin moves the revision and date alone (`1a64f26e…` before; the order stands). The text rows
 	// of Veo 3.1 Fast, Quality and Lite Official and Omni Flash then queue, their WebM example holds
-	// lifted on documentation; without them the rows keep `ddb7c47b…` and order `c0dd2ecf…`.
+	// lifted on documentation; without them the rows keep `ddb7c47b…` and order `c0dd2ecf…`. Host
+	// and maker frame documentation then queues six rows (2026-12-10): Hailuo 02's and Kling O3
+	// Standard's and Pro's text and Seedance 2.0's, 2.0 Mini's and 2.5's reference modes; without them
+	// the rows keep `d85a4ed6…` and order `2c2fab20…`.
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"d85a4ed6e348e4de180e1690bac6d3a165cc002984b2d28f6d3e9efc8e1bfad5",
+		"e537022d982bcb30b539ba351ac3fed1dcb0130ade464ee9079468a2c28b3b36",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"2c2fab20c29287fcad370c99ac573f0d244f9a204cfbf0425f1c9dd4c21be3d6",
+		"8fd9b34e3f28ddcbe0df612b16d82f4166bb9351d877077f9f68be4ee1b9bf04",
 	);
+	const added = [
+		"hailuo-02 text-to-video",
+		"kling-o3/pro text-to-video",
+		"kling-o3/standard text-to-video",
+		"seedance-2 reference-to-video",
+		"seedance-2-mini reference-to-video",
+		"seedance-2.5 reference-to-video",
+	];
+	const kept = videoQueueRows.filter(({ key }) => !added.includes(`${key.model} ${key.operation}`));
+	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: kept })).toBe(
+		"d85a4ed6e348e4de180e1690bac6d3a165cc002984b2d28f6d3e9efc8e1bfad5",
+	);
+	expect(order(kept)).toBe("2c2fab20c29287fcad370c99ac573f0d244f9a204cfbf0425f1c9dd4c21be3d6");
 });
 
 test("the image queue rows keep today's values and property order", () => {
@@ -95,19 +111,22 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// WebM hold again (`9bc86a73…` and order `a9f0c8b0…` before; without the provider, `c7870287…` and
 	// `d581fb13…`), and so do Veo 3.1 Lite Official's, since Google's page contradicts itself on its
 	// image inputs (`1aee5ba4…` and order `38227ed8…` before; without the provider, `6484287e…` and
-	// `ab21bcc4…`).
+	// `ab21bcc4…`). Host and maker frame documentation (2026-12-10) moves Hailuo 02's, Kling O3's
+	// and the three Seedance rows' newly queued operations to Queue, and Kling O3's and Seedance 2.5's
+	// remaining modes name their next missing fact (`ac07fc6b…` and order `1f2392f7…` before; without
+	// the provider, `b6a815b7…` and `c94196b9…`).
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"ac07fc6bbabc760f528a8521f1c9246c314e55687cfd425243d2652235c90fd6",
+		"1fe2308e2aff9727f20c8dcc2eab62f0b944d1ed7b06524047643b693ffdb389",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"1f2392f742d0ca97ad864ac832bbfe113fb28f4122b84f3d7e35f860edf1672b",
+		"478744289f9d60d7b8040b29c719837a81332f9d3cd3be33cdba257c6164ab04",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"b6a815b7aee4dba41ca8731bbb02fef954d707b5c96b98b3bf443d46f67de7fd",
+		"ec59eded83784738a7dd3f35dbe10bcfb4466450d382a2a094db1cab6bbec371",
 	);
-	expect(order(rows)).toBe("c94196b9182e16eca324601009ae211e295a6f6f1df6ed5879485607c5e4b862");
+	expect(order(rows)).toBe("bef1b1d960292c718f551a7fc01e3093731b9107e29f7e7021d299c978bead11");
 });

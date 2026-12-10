@@ -38,6 +38,11 @@ const klingTextRates = {
 	// {"false": 39, "true": 49}.
 	"kling-3.0/standard": { kind: "per-second-table", table: { false: "27", true: "39" } },
 	"kling-3.0/pro": { kind: "per-second-table", table: { false: "39", true: "49" } },
+	// Kling O3 Standard and Pro bill the same way, and Hailuo 02's text bills 768P by duration; all
+	// three queue on host documentation's frame sizes (2026-12-10).
+	"kling-o3/standard": { kind: "per-second-table", table: { false: "10", true: "13" } },
+	"kling-o3/pro": { kind: "per-second-table", table: { false: "13", true: "16" } },
+	"hailuo-02": { kind: "per-request-table", table: { "6": "42", "10": "70" } },
 };
 const revision = "1234567890abcdef1234567890abcdef12345678";
 const sourceDate = "2026-11-18T14:43:22Z";
@@ -671,6 +676,10 @@ const g8Rates: Record<string, unknown> = {
 				["seedance-2.5-flash", ["reference-to-video"]],
 				// Wan 3.0's reference row, on Alibaba Cloud's reference-mode ratio.
 				["wan3.0-reference-to-video", ["reference-to-video"], "wan3.0-text-to-video"],
+				// Seedance 2.0's, 2.0 Mini's and 2.5's, on Runway's and BytePlus' pages (2026-12-10).
+				["seedance-2", ["reference-to-video"]],
+				["seedance-2-mini", ["reference-to-video"]],
+				["seedance-2.5", ["reference-to-video"]],
 			] as [string, string[], string?][]
 		).flatMap(([model, operations, sibling = model]) =>
 			operations.map((operation) => [
@@ -938,14 +947,15 @@ describe("reviewed price forms", () => {
 		return gaps;
 	};
 
-	test("each of the 99 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
+	test("each of the 105 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
 		// G8b T6 and T7 add four reference-to-video forms each, and Kling 2.5 Turbo Pro and 2.6 two
 		// text forms. Wan 3.0's two reference forms take their text siblings'. Seedance 1.5 Pro's
 		// three left at its retirement (31c3c39). Kling 3.0 Standard's and Pro's text add two
 		// (2026-12-10), and Veo 3.1 Fast's and Quality's text and first-and-last-frame forms leave at
-		// their retirement the same day.
-		expect(formOperations).toHaveLength(99);
-		expect(new Set(formKeys).size).toBe(99);
+		// their retirement the same day. Host documentation's frame sizes add six that day: Kling O3
+		// Standard's and Pro's and Hailuo 02's text, and three Seedance reference forms.
+		expect(formOperations).toHaveLength(105);
+		expect(new Set(formKeys).size).toBe(105);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
 			formKeys.flatMap((key) => (key in g7cRates ? [[key, g7cRates[key]]] : [])),
@@ -990,7 +1000,7 @@ describe("reviewed price forms", () => {
 		});
 	});
 
-	test("the 131 bundled rates and 128 digests stay byte-identical", async () => {
+	test("the 137 bundled rates and 134 digests stay byte-identical", async () => {
 		const { feed, basis } = await collect(entriesOf(derivedOperations), derivedOperations);
 		const published = derivedRates(bundledFeed.rates);
 		// Runway Gen-4.5, Seedance 1.0 Pro, Wan 2.6, Kling 2.5 Turbo Pro and Kling 2.6's text rates
@@ -1000,8 +1010,11 @@ describe("reviewed price forms", () => {
 		// Poyo.ai's model page agrees with both. Nano Banana 3's disputed rates are not bundled. The
 		// four text rates of Veo 3.1 Fast, Quality and Lite Official and Omni Flash were added at
 		// c7d4ccd when their WebM example holds lifted (2026-12-10), as the collector writes them.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(131);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(128);
+		// Kling O3 Standard's and Pro's and Hailuo 02's text rates, and Seedance 2.0's, 2.0 Mini's and
+		// 2.5's reference rates, were added at c7d4ccd when host documentation's frame sizes queued
+		// them (2026-12-10); Poyo.ai's model pages agree with all six.
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(137);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(134);
 		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
 			[],
 		);

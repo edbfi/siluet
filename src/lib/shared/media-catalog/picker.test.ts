@@ -99,6 +99,8 @@ const projected = [
 	"gemini-omni-1.2-flash",
 	"grok-imagine-video-1.5",
 	"h3-max-turbo",
+	// Host documentation sizes their text (2026-12-10).
+	"hailuo-02",
 	"happy-horse",
 	"happy-horse-1.1",
 	"kling-2.5-turbo-pro",
@@ -108,6 +110,8 @@ const projected = [
 	"kling-3.0/pro",
 	"kling-3.0/standard",
 	"kling-4.0-flash",
+	"kling-o3/pro",
+	"kling-o3/standard",
 	"ltx-2.5-fast",
 	"ltx-2.5-pro",
 	"magi-2",

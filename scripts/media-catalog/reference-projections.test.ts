@@ -36,6 +36,10 @@ const queued = [
 	// On Alibaba Cloud's reference-mode ratio (decisions, "Vendor frame evidence").
 	"wan3.0-reference-to-video",
 	"wan3.0-prime-reference-to-video",
+	// On Runway's and BytePlus' pages (owner decisions, 2026-12-10).
+	"seedance-2",
+	"seedance-2-mini",
+	"seedance-2.5",
 ];
 
 test("the image projection and its contract digests are byte-identical", () => {
@@ -65,7 +69,7 @@ test("the image projection and its contract digests are byte-identical", () => {
 	);
 });
 
-test("pin the 36 text and 32 frame video rows on the server and in the composer", () => {
+test("pin the 39 text and 32 frame video rows on the server and in the composer", () => {
 	// Runway Gen-4.5, Seedance 1.0 Pro, Wan 2.6, Kling 2.5 Turbo Pro and Kling 2.6 queue their text
 	// on vendor frame bounds. Wan 3.0's four frame rows then offer adaptive at 480p and 720p
 	// (`51c6072c…`, `0a94a949…` in the composer). At 31c3c39 Seedance 1.5 Pro's text and two frame
@@ -80,12 +84,23 @@ test("pin the 36 text and 32 frame video rows on the server and in the composer"
 	// holds lifted on documentation; without them the 64 rows keep `8694f737…` and `937adbf0…`.
 	// Their Review then names Google's statement for Omni Flash and Lite's checked request
 	// (`7a1fb707…` before), then words Omni Flash's as far as Google's inline delivery goes and names
-	// Lite's check as text-to-video (`459f567e…` before); the composer's rows do not change.
-	expect(others(server.rows)).toHaveLength(68);
+	// Lite's check as text-to-video (`459f567e…` before); the composer's rows do not change. Host
+	// documentation's frame sizes then queue Hailuo 02's and Kling O3 Standard's and Pro's text
+	// (2026-12-10); without them every other row keeps `86e1dc0e…` and `1d0994c1…`.
+	expect(others(server.rows)).toHaveLength(71);
 	expect(digest(others(server.rows))).toBe(
-		"86e1dc0ea9897195a8cbd7e4c1926ee844b1289d1479640c882310a07848e93a",
+		"1f04974955adfff79978a4c3f80265b5ede612923da2fc6bb39eaac4d3a30056",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
+		"b91c858c0f63da51ecbe1d483f161a26dd4bbb02406b9a7004dfd8523922e79d",
+	);
+	const hosted = ["hailuo-02", "kling-o3/pro", "kling-o3/standard"];
+	const withoutHosted = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
+		rows.filter((row) => !hosted.includes(row.key.model));
+	expect(digest(withoutHosted(others(server.rows)))).toBe(
+		"86e1dc0ea9897195a8cbd7e4c1926ee844b1289d1479640c882310a07848e93a",
+	);
+	expect(digest(withoutHosted(others(videoQueueRows)))).toBe(
 		"1d0994c1952f6f2e7211acbb7d48b7ec61ec9c58fb727c6c332689a1b7c384af",
 	);
 	const lifted = [
@@ -95,7 +110,7 @@ test("pin the 36 text and 32 frame video rows on the server and in the composer"
 		"veo3.1-quality-official",
 	];
 	const without = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
-		rows.filter((row) => !lifted.includes(row.key.model));
+		rows.filter((row) => ![...lifted, ...hosted].includes(row.key.model));
 	expect(digest(without(others(server.rows)))).toBe(
 		"8694f737bf37c48dd29323025c230c47a5b51941967769d3834f922cfdbc3810",
 	);
@@ -127,6 +142,8 @@ test("the reference rows that queue, and what the browser reads of them", () => 
 		"gemini-omni-1.1-flash",
 		"gemini-omni-1.2-flash",
 		"happy-horse-1.1",
+		// Its reference field quotes no prompt naming (2026-12-10).
+		"seedance-2-mini",
 		"wan2.7-reference-to-video",
 		"wan3.0-prime-reference-to-video",
 		"wan3.0-reference-to-video",

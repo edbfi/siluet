@@ -506,6 +506,12 @@ const referenceNotes: Readonly<Record<string, string>> = {
 		"H3 Max accepts reference images shaped 1:1, 4:3, 3:4, 16:9, 9:16, 5:2 or 2:5. Siluet does not open reference links, so it cannot check their shape, format or file size, and Poyo.ai may refuse them. Poyo.ai rejects a request whose references it cannot use, and Siluet does not resend it.",
 };
 
+/** Whether a frame source is a page other than Poyo.ai's own. */
+const notPoyo = (source: { readonly url: string }) => {
+	const { host } = new URL(source.url);
+	return host !== "poyo.ai" && !host.endsWith(".poyo.ai");
+};
+
 /**
  * The statements a reference request binds at Review (G8b): the frame Siluet
  * expects at the chosen tier and ratio, read from the cell's verdict, and that Poyo.ai states no
@@ -525,14 +531,28 @@ export function referenceStatements(
 	);
 	const verdict = cellVerdict(row.key.model, cell, {}, row.key.operation);
 	const at = [input?.resolution, input?.aspect_ratio].filter((value) => value !== undefined);
-	const vendor = explicitRatios.some(
+	const vendor = explicitRatios.find(
 		({ model, operations, source }) =>
 			model === row.key.model && operations.includes(row.key.operation) && source.kind === "vendor",
-	);
-	const frame =
-		verdict.state === "offered"
-			? `${vendor ? "Siluet infers the fixed ratios for image references from the model maker's documentation; Poyo.ai does not state them. " : ""}Gallery saves clips up to ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} px. At ${at.join(" and ")}, Siluet expects a ${verdict.frame.width} × ${verdict.frame.height} clip, but Poyo.ai does not state reference-mode frame sizes. A clip outside Gallery's limits is still charged and stays with Poyo.ai.`
+	)?.source;
+	const whose =
+		vendor?.kind === "vendor"
+			? vendor.host
+				? `${vendor.host}'s documentation, which serves the same model under its name`
+				: "the model maker's documentation"
 			: null;
+	// A bound is a ceiling on every frame of the cell, not one frame, and may come from a host's or the
+	// model maker's pages rather than Poyo.ai's.
+	const bound = verdict.state === "offered" && verdict.basis.kind === "bound" ? verdict : null;
+	const elsewhere = bound?.basis.kind === "bound" && bound.basis.sources.some(notPoyo);
+	const expected = bound
+		? `a clip within ${count(bound.frame.width)} px per edge and ${count(bound.frame.width * bound.frame.height)} px`
+		: verdict.state === "offered"
+			? `a ${verdict.frame.width} × ${verdict.frame.height} clip`
+			: null;
+	const frame = expected
+		? `${whose ? `Siluet infers the fixed ratios for image references from ${whose}; Poyo.ai does not state them. ` : ""}Gallery saves clips up to ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} px. At ${at.join(" and ")}, Siluet expects ${expected}, but Poyo.ai does not state reference-mode frame sizes.${elsewhere ? " That size comes from a host's or the model maker's documentation." : ""} A clip outside Gallery's limits is still charged and stays with Poyo.ai.`
+		: null;
 	const sent = input?.[references.wire];
 	return [
 		frame,

@@ -105,6 +105,11 @@ export type FrameEvidence =
 			readonly sources: readonly StatedSource[];
 			readonly tiers: readonly string[];
 			readonly ratios: readonly string[];
+			/**
+			 * The host whose pages tie the ratio to the mode, where a host serving the model under its
+			 * name does rather than the maker (owner decisions, 2026-12-10); Review names it.
+			 */
+			readonly host?: string;
 	  };
 
 /**
@@ -168,6 +173,48 @@ const wan3FrameModes = alibabaWan3(
 		`First and last frames to video Set type to first_frame and last_frame It is recommended to set ratio to adaptive ; ${wan3Adaptive}`,
 	].join("\n"),
 );
+
+// Runway's API reference, a host serving each model it names under that model's name. Re-read
+// 2026-12-09 (`07778eb` to `6f4bb67`): the page now prints descriptions it had cut short and changed
+// other models' fields; every quoted ratio line is unchanged. Re-read 2026-12-10 (`6f4bb67` to
+// `6f437cf`): it changes other models' fields again, such as HappyWan's edit mode and music, while
+// the Gen-4.5, Kling 3.0 and Kling O3 4K text sections only print descriptions in full; every quoted
+// ratio line still stands under its own model. Its Seedance 2.0, 2.0 Mini, 2.5 and Kling O3 entries,
+// read the same day at `6f437cf`, carry the lines quoted below.
+const runway = (quote: string): StatedSource => ({
+	url: "https://docs.dev.runwayml.com/api.md",
+	accessedAt: "2026-12-10",
+	quote,
+	sha256: "6f437cf078785bc928d9cb39964fa48fc712b78612b52e6d8b4a8b1b1a386292",
+});
+/** A Poyo.ai docs page read 2026-12-10 at its digest. */
+const poyoDocsPage = (slug: string, sha256: string, quote: string): StatedSource => ({
+	url: `https://docs.poyo.ai/api-manual/video-series/${slug}.md`,
+	accessedAt: "2026-12-10",
+	quote,
+	sha256,
+});
+/**
+ * BytePlus ModelArk, ByteDance's own platform, renders each page's text as fragments of an embedded
+ * document beside a per-request log ID, so its pages are watched by quote, each quote one fragment.
+ */
+const byteplusPage = (slug: string, quote: string): StatedSource => ({
+	url: `https://docs.byteplus.com/en/docs/modelark/${slug}`,
+	accessedAt: "2026-12-10",
+	quote,
+});
+const seedanceRatios = byteplusPage(
+	"video-generation-tutorial",
+	[
+		"Specifies the output video aspect ratio. Supported values: 16:9, 4:3, 1:1, 3:4, 9:16, 21:9, and adaptive.",
+		"Specifies the output video resolution. Supported values: 480p, 720p, 1080p, and 4k.",
+	].join("\n"),
+);
+/** Runway's image-to-video entries take Seedance's references with the same `ratio` as its keyframes. */
+const runwaySeedanceReference =
+	"- `promptImage` (string or array of object, required) - An image or array of images. Use position `first`/`last` for keyframe mode, or omit position for reference images. The two modes cannot be mixed.";
+const seedance25Follows =
+	"For first-frame and first-and-last-frame image-to-video, the model automatically preserves the aspect ratio of the first-frame image specified by";
 
 const docsPage = (slug: string, sha256: string, quote: string): FrameEvidence => ({
 	kind: "page",
@@ -325,6 +372,41 @@ export const inputFollowing: readonly InputFollowing[] = [
 			autoTiers: ["480p", "720p", "1080p"],
 		}),
 	),
+	// Seedance 2.5's frame mode sends `auto`, its only frame-mode value on Poyo.ai's page. BytePlus
+	// allows only `adaptive` in those modes for the 2.5 series and says the model keeps the first
+	// frame's aspect ratio there; its 1080p and 4k are codec-held whatever the frame. Conflict,
+	// recorded: Runway's `seedance2_5` image-to-video entry takes a `ratio` in keyframe mode too.
+	// Poyo.ai sends none there, so the maker's words stand for Poyo.ai's `auto`, as a ceiling.
+	{
+		model: "seedance-2.5",
+		operations: both,
+		source: {
+			kind: "ratio",
+			source: "catalog",
+			field: "aspect_ratio",
+			sha256: "a111be3789d0bad2c0c918fc59ff626db35f64e5aae6af68c670cbe5f8c3c921",
+		},
+		auto: seedance25Follows,
+		autoSources: [
+			byteplusPage(
+				"create-video-generation-task-api",
+				[
+					"For video editing and extension, the model selects the video to edit or extend based on the prompt intent, then automatically preserves the aspect ratio of the selected video.",
+					seedance25Follows,
+				].join("\n"),
+			),
+			poyoDocsPage(
+				"seedance-2.5",
+				"9e40988d886523078b8698a1f7a408e43153684e8cf9f2799d684a8135a370b7",
+				"`image_urls` accepts up to two images. Frame mode and reference mode are separate input modes, and frame mode uses `aspect_ratio: auto`.",
+			),
+			runway(
+				"The resolution of the output video. Seedance 2.5 supports 480p, 720p, 1080p, and 4K.",
+			),
+		],
+		autoValue: "auto",
+		autoTiers: ["480p", "720p"],
+	},
 ];
 
 const modelPage = (slug: string, sha256: string, quote: string): FrameEvidence => ({
@@ -544,6 +626,71 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 			},
 		}),
 	),
+	// Poyo.ai ties no Seedance 2.0, 2.0 Mini or 2.5 reference ratio to reference mode. Runway, which
+	// hosts all three, takes their reference images on the endpoint whose `ratio` sets "the resolution
+	// of the output video", and BytePlus names the ratios. A tier or ratio neither states stays held,
+	// and so does `auto`; Seedance 2's 1080p cells read the stated frames above. Their 480p and 720p
+	// cells read their labels, which differ from the sizes Runway and BytePlus list (853 × 480 against
+	// 2.0's 864 × 496 at 480p 16:9, 1680 × 720 against 1470 × 630 at 720p 21:9); every listed size
+	// fits D6, so D6's check of the file, not the label, decides Save.
+	...(
+		[
+			[
+				"seedance-2",
+				["480p", "720p", "1080p"],
+				"#### POST /v1/image_to_video - model `seedance2`",
+				"- `ratio` (string) - one of `992:432`, `864:496`, `752:560`, `640:640`, `560:752`, `496:864`, `1470:630`, `1280:720`, `1112:834`, `960:960`, `834:1112`, `720:1280`, `2206:946`, `1920:1080`, `1664:1248`, `1440:1440`, `1248:1664`, `1080:1920`, `3840:1646`, `3840:2160`, `3840:2880`, `3840:3840`, `2880:3840`, `2160:3840`. The resolution of the output video.",
+			],
+			[
+				"seedance-2-mini",
+				["480p", "720p"],
+				"#### POST /v1/image_to_video - model `seedance2_mini`",
+				"- `ratio` (string) - one of `992:432`, `864:496`, `752:560`, `640:640`, `560:752`, `496:864`, `1470:630`, `1280:720`, `1112:834`, `960:960`, `834:1112`, `720:1280`. The resolution of the output video. Seedance 2.0 Mini supports 480p and 720p only.",
+			],
+			[
+				"seedance-2.5",
+				["480p", "720p"],
+				"#### POST /v1/image_to_video - model `seedance2_5`",
+				"- `ratio` (string) - one of `992:432`, `854:480`, `752:560`, `640:640`, `560:752`, `480:854`, `1470:630`, `1280:720`, `1112:834`, `960:960`, `834:1112`, `720:1280`, `2206:946`, `1920:1080`, `1664:1248`, `1440:1440`, `1248:1664`, `1080:1920`, `3840:1646`, `3840:2160`, `3840:2880`, `3840:3840`, `2880:3840`, `2160:3840`. The resolution of the output video. Seedance 2.5 supports 480p, 720p, 1080p, and 4K.",
+			],
+		] as const
+	).map(
+		([model, tiers, heading, ratio]): ExplicitRatio => ({
+			model,
+			operations: reference,
+			rule: "prose",
+			source: {
+				kind: "vendor",
+				quote: runwaySeedanceReference,
+				tiers,
+				ratios: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
+				host: "Runway",
+				sources: [runway([heading, runwaySeedanceReference, ratio].join("\n")), seedanceRatios],
+			},
+		}),
+	),
+	// Kling O3's own field ties its ratio to reference mode. Its pro and standard read their cells
+	// through the text bounds Runway's O3 entries state, and 4K's stated frames hold every cell (D).
+	...(
+		[
+			["kling-o3/pro", "image-reference-to-video"],
+			["kling-o3/standard", "image-reference-to-video"],
+			["kling-o3/4K", "reference-to-video"],
+		] as const
+	).map(
+		([model, operation]): ExplicitRatio => ({
+			model,
+			operations: [operation],
+			rule: "prose",
+			source: {
+				kind: "schema",
+				source: "catalog",
+				field: "aspect_ratio",
+				sha256: "9964baaeadb18556a7291ad8f3b4340ccbabf2d3eacf85f5d6570faf63c93225",
+				quote: "Supported in `text-to-video` and `reference-to-video`.",
+			},
+		}),
+	),
 	{
 		model: "vidu-q4",
 		operations: reference,
@@ -754,17 +901,6 @@ const poyoDocs = (slug: string, sha256: string, quote: string): StatedSource => 
 	quote,
 	sha256,
 });
-// Re-read 2026-12-09 (`07778eb` to `6f4bb67`): the page now prints descriptions it had cut
-// short and changed other models' fields; every quoted ratio line is unchanged. Re-read 2026-12-10
-// (`6f4bb67` to `6f437cf`): it changes other models' fields again, such as HappyWan's edit mode and
-// music, while the Gen-4.5, Kling 3.0 and Kling O3 4K text sections only print descriptions in
-// full; every quoted ratio line still stands under its own model.
-const runway = (quote: string): StatedSource => ({
-	url: "https://docs.dev.runwayml.com/api.md",
-	accessedAt: "2026-12-10",
-	quote,
-	sha256: "6f437cf078785bc928d9cb39964fa48fc712b78612b52e6d8b4a8b1b1a386292",
-});
 /** A tier's label reading as a bound: its 16:9 frame's long edge and area. */
 const labelBound = (tier: "720p" | "1080p" | "4k") =>
 	({
@@ -783,6 +919,8 @@ const kling30 = (quote: string) =>
 const kling30Ratios = kling30(
 	"**Aspect Ratios**: 1:1 (square), 16:9 (landscape), and 9:16 (portrait)",
 );
+const klingO3 = (quote: string) =>
+	poyoDocs("kling-o3", "b5be1846d0cae03a275cb276aa6be115c5e44243d8f8ea0371377f701cb4ddda", quote);
 const kling30Turbo = (quote: string): StatedSource => ({
 	url: "https://poyo.ai/models/kling-3-0-turbo/llms.txt",
 	accessedAt: "2026-12-08",
@@ -908,8 +1046,7 @@ export const frameBounds: readonly FrameBound[] = [
 	// Poyo.ai states each Kling 3.0 ID's tier. Its "2K" and "1K" are those tiers' approximate widths:
 	// Kling documents 720p, 1080p and 4K alone for 3.0, Poyo.ai sends 4K through its own `/4K` ID,
 	// and Runway, which hosts the same pro and standard models, sizes their text output at 1080p and
-	// 720p, not DCI 2K. Kling O3's pro and standard state only a quality, so their text keys stay
-	// frame-held.
+	// 720p, not DCI 2K.
 	{
 		model: "kling-3.0-turbo/pro",
 		tier: null,
@@ -948,6 +1085,52 @@ export const frameBounds: readonly FrameBound[] = [
 			runway(
 				"`ratio` (string, required) - one of `1280:720`, `720:1280`, `960:960`. The resolution of the output video.",
 			),
+		],
+	},
+	// Kling O3's pro and standard state only a quality on Poyo.ai's page, and Kling's own documentation
+	// never says "O3", so they bind only to a host's O3 entries (owner decisions, 2026-12-10): Runway's
+	// `klingO3_pro` and `klingO3_standard` text entries, whose three sizes match Poyo.ai's three ratios.
+	...(
+		[
+			["kling-o3/pro", "klingO3_pro", "1080p", "`1920:1080`, `1080:1920`, `1440:1440`"],
+			["kling-o3/standard", "klingO3_standard", "720p", "`1280:720`, `720:1280`, `960:960`"],
+		] as const
+	).map(
+		([model, runwayModel, tier, sizes]): FrameBound => ({
+			model,
+			tier: null,
+			ratios: klingRatios,
+			...labelBound(tier),
+			sources: [
+				klingO3(
+					"**Aspect Ratios**: `1:1`, `16:9`, and `9:16` are supported for text-to-video and reference-to-video. `aspect_ratio` is ignored in image-to-video",
+				),
+				runway(
+					[
+						`#### POST /v1/text_to_video - model \`${runwayModel}\``,
+						`- \`ratio\` (string, required) - one of ${sizes}. The resolution of the output video.`,
+					].join("\n"),
+				),
+			],
+		}),
+	),
+	// AI/ML API hosts Hailuo 02 under MiniMax's name (`minimax/hailuo-02`) and sizes both its tiers;
+	// MiniMax itself states none. Its text row sends no tier, so the bound is the larger. Hailuo 02 Pro
+	// has no such name on the page, so its text key stays frame-held.
+	{
+		model: "hailuo-02",
+		tier: null,
+		...labelBound("1080p"),
+		sources: [
+			{
+				url: "https://docs.aimlapi.com/api-references/video-models/minimax/hailuo-02.md",
+				accessedAt: "2026-12-10",
+				quote: [
+					'"model":{"type":"string","enum":["minimax/hailuo-02"]}',
+					'"resolution":{"type":"string","enum":["768P","1080P"],"default":"768P","description":"The dimensions of the video display. 1080p corresponds to 1920 x 1080 pixels, 768p corresponds to 1366 x 768 pixels."}',
+				].join("\n"),
+				sha256: "f5c7c8389936a1970cec78030c97f61078008b23c096bf11ed5c083215ea044f",
+			},
 		],
 	},
 	// Every reading of 4K is over the caps, so its label frame only holds the cell with the envelope.

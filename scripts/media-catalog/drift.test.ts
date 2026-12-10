@@ -1599,7 +1599,9 @@ describe("frame source pages", () => {
 			"https://docs.byteplus.com/en/docs/modelark/model-pricing",
 			"https://www.alibabacloud.com/help/en/model-studio/legacy-wan-text-to-video-api-reference",
 			"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide",
+			"https://docs.byteplus.com/en/docs/modelark/create-video-generation-task-api",
 			"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-api-reference",
+			"https://docs.byteplus.com/en/docs/modelark/video-generation-tutorial",
 		]);
 		// A vendor's words on `auto` or a reference mode's ratio are watched like a bound's.
 		for (const { url } of [
@@ -1609,7 +1611,11 @@ describe("frame source pages", () => {
 			expect(pages.map((page) => page.url)).toContain(url);
 		const runway = pages.find((page) => page.url === "https://docs.dev.runwayml.com/api.md");
 		expect(runway?.note).toBe(
-			"frames: runway-gen-4.5, kling-3.0/pro, kling-3.0/standard, kling-o3/4K",
+			"frames: runway-gen-4.5, kling-3.0/pro, kling-3.0/standard, kling-o3/pro, kling-o3/standard, seedance-2.5, seedance-2, seedance-2-mini, kling-o3/4K",
+		);
+		// A host's page at its digest: AI/ML API's Hailuo 02 (owner decisions, 2026-12-10).
+		expect(pages.find((page) => page.url.startsWith("https://docs.aimlapi.com/"))?.sha256).toBe(
+			"f5c7c8389936a1970cec78030c97f61078008b23c096bf11ed5c083215ea044f",
 		);
 	});
 	test("a changed digest page is a finding naming the frames it bounds", () => {

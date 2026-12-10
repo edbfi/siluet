@@ -174,6 +174,8 @@ describe("the video queue projection", () => {
 			"gemini-omni-1.2-flash",
 			"grok-imagine-video-1.5",
 			"h3-max-turbo",
+			// Host documentation sizes their text (2026-12-10).
+			"hailuo-02",
 			"happy-horse",
 			"happy-horse-1.1",
 			"kling-2.5-turbo-pro",
@@ -183,6 +185,8 @@ describe("the video queue projection", () => {
 			"kling-3.0/pro",
 			"kling-3.0/standard",
 			"kling-4.0-flash",
+			"kling-o3/pro",
+			"kling-o3/standard",
 			"ltx-2.5-fast",
 			"ltx-2.5-pro",
 			"magi-2",
@@ -543,8 +547,9 @@ describe("an example output Gallery cannot save holds the row", () => {
 	test("every queued row's bound example is an MP4, or a WebM whose hold a review lifted", () => {
 		// MAGI-2 and Kling 3.0's and 3.0 Turbo's Standard and Pro joined on 2026-12-10, and retired
 		// Veo 3.1 Fast and Quality left the same day. The four WebM rows joined that day on their
-		// example-container reviews.
-		expect(queued).toHaveLength(36);
+		// example-container reviews. Hailuo 02 and Kling O3 Standard and Pro joined on host
+		// documentation's frame sizes the same day.
+		expect(queued).toHaveLength(39);
 		for (const entry of queued) {
 			const lifted = webm.includes(entry.key.model);
 			expect([
