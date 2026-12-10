@@ -200,17 +200,13 @@ describe("each 2026-12-09 paid check record that settled MP4 (rule 3, *Record*)"
 	);
 
 	test.each(legacyKling)(
-		"%s committed its rule 6 criteria before its POST and passed every one",
+		"%s records its rule 6 criteria by digest, bound to its page and guide, and passed every one",
 		(model) => {
 			const record = recordFile(model);
 			const [criteria, judgement] = record.notes.map(({ note }: { note: string }) => note);
-			// The criteria were written before the POST, bound to the page and guide the record names.
-			const written = /written to the private record at (\S+) .* before the POST at (\S+)\./.exec(
-				criteria,
-			);
-			expect(written).not.toBeNull();
-			expect(Date.parse(String(written?.[1]))).toBeLessThan(Date.parse(String(written?.[2])));
-			expect(written?.[2]).toBe(record.request.at);
+			// The criteria are identified by their SHA-256. Their write time shares the POST's second,
+			// so it cannot order them; the owner's heads-up establishes that they preceded the POST.
+			expect(criteria).toMatch(/\(sha256 [0-9a-f]{64}\), before the POST at /);
 			expect(criteria).toContain(`bound to page \`${record.page.sha256}\``);
 			expect(criteria).toContain(`status guide \`${record.statusGuide.sha256}\``);
 			// A7 allows the empty status the acknowledgement carried.
@@ -232,15 +228,19 @@ describe("each 2026-12-09 paid check record that settled MP4 (rule 3, *Record*)"
 		"utf8",
 	);
 	const preRule6 = spec.slice(spec.indexOf("*Rule 6 pre-POST evidence.*"));
+	test("the spec rests rule 6's pre-POST criteria on the owner's heads-up, not the record times", () => {
+		expect(preRule6).toContain(
+			"The owner's heads-ups establish that the criteria preceded each POST",
+		);
+		expect(preRule6).toContain("Future rule 6 records keep millisecond write times");
+	});
 	test.each(legacyKling)(
 		"%s's pre-POST criteria and facts are cited in the spec, and its notes bind that page",
 		(model) => {
 			const record = recordFile(model);
 			const [criteria] = record.notes.map(({ note }: { note: string }) => note);
-			const [, written, digest] =
-				/written to the private record at (\S+) \(sha256 ([0-9a-f]{64})\)/.exec(criteria) ?? [];
+			const [, digest] = /\(sha256 ([0-9a-f]{64})\)/.exec(criteria) ?? [];
 			expect(preRule6).toContain(`\`${digest.slice(0, 7)}\``);
-			expect(preRule6).toContain(written.replace(/Z$/, "").slice(11));
 			expect(preRule6).toContain(`\`${record.page.sha256.slice(0, 7)}\``);
 			// The count note and D4 state bound now read the same page the criteria were bound to.
 			const row = toapisVideoQueueRowFor({
