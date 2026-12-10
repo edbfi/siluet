@@ -119,10 +119,11 @@ test("the picker's four groups never write to a row", () => {
 	// 170 Poyo.ai rows since 31c3c39 added HappyWan, HappyWan Prime, MAGI-2 and Nano Banana 3, and
 	// 40 ToAPIs image rows since its ledger added both Nano Banana 3 pages.
 	expect(rows).toHaveLength(170 + 40);
+	// The video Review-only list adds ToAPIs' held text keys after the projected rows.
 	expect(pickerGroups(rows)).toStrictEqual({
 		queueImageRows,
 		reviewOnlyImageRows,
 		queueVideoRows,
-		reviewOnlyVideoRows,
+		reviewOnlyVideoRows: reviewOnlyVideoRows.filter(({ provider }) => provider === "poyo"),
 	});
 });

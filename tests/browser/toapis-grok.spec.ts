@@ -95,6 +95,17 @@ test("ToAPIs grok-video-1.5 queues one uncorrelated text-to-video task and reope
 		await page.goto(`${origin}/video`);
 		const picker = page.getByLabel("Video model and provider");
 		await expect(picker.locator(`option[value="toapis:${model}"]`)).toHaveCount(1);
+		// Hailuo 2.3's text key is held on frames (G11a): Review only, and nothing can queue.
+		await picker.selectOption("toapis:MiniMax-Hailuo-2.3");
+		await expect(
+			page.getByRole("heading", { name: "MiniMax-Hailuo-2.3 · ToAPIs", exact: true }),
+		).toBeVisible();
+		await expect(
+			page.getByText(
+				"ToAPIs does not document this model's video frame size. Siluet sends nothing for this model.",
+			),
+		).toBeVisible();
+		await expect(page.getByRole("button", { name: "Review request" })).toHaveCount(0);
 		await picker.selectOption(`toapis:${model}`);
 		await expect(
 			page.getByRole("heading", { name: `${model} · ToAPIs`, exact: true }),

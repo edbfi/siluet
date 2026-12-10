@@ -78,6 +78,23 @@ export const queuedVideoChoices: readonly ReviewOnlyRow[] = [
 	...queueVideoRows,
 	...toapisVideoChoices,
 ];
-export const reviewOnlyVideoRows = groups.reviewOnlyVideoRows;
+/**
+ * ToAPIs text-to-video keys held after a paid check settled their container (G11a), each with its
+ * first missing fact: `MiniMax-Hailuo-2.3`'s page states no ratio or output size.
+ */
+const toapisHeldVideoRows: readonly ReviewOnlyRow[] = [
+	{
+		provider: "toapis",
+		model: "MiniMax-Hailuo-2.3",
+		media: "video",
+		operations: ["text-to-video"],
+		reason: "ToAPIs does not document this model's video frame size",
+	},
+];
+/** Derived video rows that only Review: Poyo.ai's, then ToAPIs' held text keys. */
+export const reviewOnlyVideoRows: readonly ReviewOnlyRow[] = [
+	...groups.reviewOnlyVideoRows,
+	...toapisHeldVideoRows,
+];
 /** A queueable derived video row as the picker lists it: its model and its MP4 output. */
 export const videoRowLabel = (model: string) => `${model} · MP4`;

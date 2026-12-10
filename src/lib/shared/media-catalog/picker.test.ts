@@ -141,7 +141,9 @@ test("the projected video rows sit in the Queue group, each labelled with its MP
 		expect(row.queue).toEqual(
 			composer.filter(({ model }) => model === row.model).map(({ operation }) => operation),
 		);
-	expect(queueVideoRows.length + reviewOnlyVideoRows.length).toBe(videos.length);
+	expect(queueVideoRows.length + ofProvider(reviewOnlyVideoRows, "poyo").length).toBe(
+		videos.length,
+	);
 	expect(reviewOnlyVideoRows.some(({ model }) => projected.includes(model))).toBe(false);
 	expect(videoRowLabel("h3-max-turbo")).toBe("h3-max-turbo · MP4");
 });
@@ -169,4 +171,25 @@ test("standard ToAPIs Mini has one model choice for text, frame and reference ge
 		"video-reference-to-video",
 		"multimodal-reference-to-video",
 	]);
+});
+
+test("a ToAPIs text key held after its container settled is listed Review-only with its first missing fact", async () => {
+	const { default: inventory } = await import(
+		"../../server/providers/toapis/video-rows-inventory.json"
+	);
+	const held = ofProvider(reviewOnlyVideoRows, "toapis");
+	expect(held).toEqual([
+		{
+			provider: "toapis",
+			model: "MiniMax-Hailuo-2.3",
+			media: "video",
+			operations: ["text-to-video"],
+			reason: "ToAPIs does not document this model's video frame size",
+		},
+	]);
+	// Its inventory entry holds it on frames, and it never queues.
+	const entry = inventory.text.find(({ model }) => model === "MiniMax-Hailuo-2.3");
+	expect(entry && "firstMissing" in entry && entry.firstMissing).toMatch(/^frames: /);
+	expect(queuedVideoChoices.some((row) => pickerToken(row) === pickerToken(held[0]))).toBe(false);
+	expect(reviewOnlyFamily("video", "toapis")).toBe("ToAPIs video");
 });
