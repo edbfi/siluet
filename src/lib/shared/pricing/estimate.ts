@@ -1,7 +1,7 @@
 import { poyoVideoDescriptor } from "../video-studio/poyo-models";
 import { creditUnits, formatCredits } from "./decimal";
 import { isPricingClock, isPricingRecord, parsePricingInstant } from "./feed";
-import type { ProviderPricingFeed } from "./feeds";
+import type { PricingProvider, ProviderPricingFeed } from "./feeds";
 import {
 	decodePoyoPricingFeed,
 	isFixedRate,
@@ -12,12 +12,8 @@ import {
 	poyoFeedExpiryMs,
 } from "./poyo-feed";
 import { estimatePoyoVideo } from "./poyo-video-estimate";
-import { estimateToapis } from "./toapis-estimate";
-import {
-	decodeToapisPricingFeed,
-	type ToapisPricingFeed,
-	type ToapisRateSource,
-} from "./toapis-feed";
+import { estimateToapis, estimateToapisSeedream } from "./toapis-estimate";
+import { decodeToapisPricingFeed, type ToapisRateSource } from "./toapis-feed";
 
 const sourceKinds = ["image", "video", "audio", "unknown"] as const;
 type PriceSourceKind = (typeof sourceKinds)[number];
@@ -196,45 +192,58 @@ function seedreamTier({ operation, sourceCount, options }: PriceInput) {
 	if (resolution === "1K" || resolution === "1.5K" || resolution === "2K") return resolution;
 }
 
-/** How an estimate reads its feed: decoded from any value, or already decoded. */
-type FeedReader = Readonly<{
-	poyo: (feed: unknown) => PoyoPricingFeed | undefined;
-	toapis: (feed: unknown) => ToapisPricingFeed | undefined;
-}>;
-const decodeFeed: FeedReader = { poyo: decodePoyoPricingFeed, toapis: decodeToapisPricingFeed };
-// A decoded feed of the other provider never reaches a reader: its `provider` refuses it first.
-const decodedFeed: FeedReader = {
-	poyo: (feed) => feed as PoyoPricingFeed | undefined,
-	toapis: (feed) => feed as ToapisPricingFeed | undefined,
+type Estimators<Feed> = Record<
+	PricingProvider,
+	(feed: Feed, input: PriceInput, nowMs: number, maxAttempts: number) => PriceEstimate
+>;
+
+const publishedRates: Estimators<unknown> = {
+	poyo(feed, input, nowMs, maxAttempts) {
+		const decoded = decodePoyoPricingFeed(feed);
+		return poyoVideoDescriptor(input.model)
+			? estimatePoyoVideo(decoded, input, nowMs, maxAttempts)
+			: estimatePoyoImage(decoded, input, nowMs, maxAttempts);
+	},
+	toapis: (feed, input, nowMs, maxAttempts) =>
+		estimateToapis(decodeToapisPricingFeed(feed), input, nowMs, maxAttempts),
+};
+
+const decodedImageRates: Estimators<ProviderPricingFeed | undefined> = {
+	poyo: (feed, input, nowMs, maxAttempts) =>
+		estimatePoyoImage(feed?.provider === "poyo" ? feed : undefined, input, nowMs, maxAttempts),
+	toapis: (feed, input, nowMs, maxAttempts) =>
+		estimateToapisSeedream(
+			feed?.provider === "toapis" ? feed : undefined,
+			input,
+			nowMs,
+			maxAttempts,
+		),
 };
 
 /** Estimate a request from a feed of any shape, which the estimate decodes first. */
 export function estimatePrice(feed: unknown, input: PriceInput, nowMs: number): PriceEstimate {
-	return estimateWith(decodeFeed, feed, input, nowMs);
+	return estimateWith(publishedRates, feed, input, nowMs);
 }
 
-/**
- * The same estimate from a feed the server has already decoded, such as a page's pricing feeds.
- * The browser quotes this way, so it ships no feed decoder.
- */
-export function estimateDecodedPrice(
+/** Quote a released image model from the feed the Image Studio server has already decoded. */
+export function estimateDecodedImagePrice(
 	feed: ProviderPricingFeed | undefined,
 	input: PriceInput,
 	nowMs: number,
 ): PriceEstimate {
-	return estimateWith(decodedFeed, feed, input, nowMs);
+	return estimateWith(decodedImageRates, feed, input, nowMs);
 }
 
-function estimateWith(
-	read: FeedReader,
-	feed: unknown,
+function estimateWith<Feed>(
+	estimators: Estimators<Feed>,
+	feed: Feed,
 	input: PriceInput,
 	nowMs: number,
 ): PriceEstimate {
 	if (!isPricingRecord(input)) {
 		return { status: "unknown", reason: "unsupported-input", maxAttempts: null };
 	}
-	const { count, retryLimit, provider, model, sourceCount } = input;
+	const { count, retryLimit, provider, sourceCount } = input;
 	const maxAttempts =
 		validCount(count, 1, 5) && validCount(retryLimit, 0, 3) ? count * (1 + retryLimit) : null;
 	const unknown = (reason: UnknownReason): PriceEstimate => ({
@@ -257,12 +266,22 @@ function estimateWith(
 	}
 	if (isPricingRecord(feed) && feed.provider !== undefined && provider !== feed.provider)
 		return unknown("unsupported-provider");
-	if (provider === "toapis") {
-		return estimateToapis(read.toapis(feed), input, nowMs, maxAttempts);
-	}
-	if (provider !== "poyo") return unknown("unsupported-provider");
-	const poyoFeed = read.poyo(feed);
-	if (poyoVideoDescriptor(model)) return estimatePoyoVideo(poyoFeed, input, nowMs, maxAttempts);
+	if (provider !== "toapis" && provider !== "poyo") return unknown("unsupported-provider");
+	return estimators[provider](feed, input, nowMs, maxAttempts);
+}
+
+function estimatePoyoImage(
+	poyoFeed: PoyoPricingFeed | undefined,
+	input: PriceInput,
+	nowMs: number,
+	maxAttempts: number,
+): PriceEstimate {
+	const { model, sourceCount, count } = input;
+	const unknown = (reason: UnknownReason): PriceEstimate => ({
+		status: "unknown",
+		reason,
+		maxAttempts,
+	});
 	if (model !== "z-image" && model !== "seedream-5.5") return unknown("unsupported-model");
 	if (input.sourceKinds?.some((kind) => kind !== "image")) return unknown("unsupported-input");
 	const tier = model === "seedream-5.5" ? seedreamTier(input) : undefined;

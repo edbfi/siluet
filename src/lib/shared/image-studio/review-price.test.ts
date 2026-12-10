@@ -25,7 +25,7 @@ test("decoding a decoded feed changes nothing", () => {
 	expect(decodePricingFeeds(decoded)).toEqual(decoded);
 });
 
-const inputs: ReviewPricingInput[] = [
+const imageInputs: ReviewPricingInput[] = [
 	{
 		provider: "poyo",
 		model: "z-image",
@@ -56,18 +56,6 @@ const inputs: ReviewPricingInput[] = [
 	},
 	{
 		provider: "poyo",
-		model: "h3-max",
-		operation: "generate",
-		options: {
-			duration: 5,
-			resolution: "768p",
-			aspect_ratio: "16:9",
-			enable_safety_checker: false,
-		},
-		sourceCount: 0,
-	},
-	{
-		provider: "poyo",
 		model: "gpt-image-2",
 		operation: "generate",
 		options: {},
@@ -87,6 +75,20 @@ const inputs: ReviewPricingInput[] = [
 		options: { size: "3K" },
 		sourceCount: 2,
 		sourceKinds: ["image", "image"],
+	},
+];
+const videoInputs: ReviewPricingInput[] = [
+	{
+		provider: "poyo",
+		model: "h3-max",
+		operation: "generate",
+		options: {
+			duration: 5,
+			resolution: "768p",
+			aspect_ratio: "16:9",
+			enable_safety_checker: false,
+		},
+		sourceCount: 0,
 	},
 	{
 		provider: "toapis",
@@ -108,10 +110,10 @@ const clocks = [
 	Number.NaN,
 ];
 
-test("Review quotes the decoded feeds as it quotes the published ones", () => {
+test("Image Review quotes the decoded feeds as the server quotes the published ones", () => {
 	const published = { poyo: poyoFeed, toapis: toapisFeed } as unknown as PricingFeeds;
 	let known = 0;
-	for (const input of inputs)
+	for (const input of imageInputs)
 		for (const batch of batches)
 			for (const now of clocks) {
 				const expected = estimateReviewPrice(published, input, batch, now);
@@ -124,18 +126,41 @@ test("Review quotes the decoded feeds as it quotes the published ones", () => {
 	expect(known).toBeGreaterThan(0);
 });
 
-test("the parity fixtures reach their rate lookups", () => {
+test("Video Review prices both feeds on the server while Image Review needs only image rates", () => {
+	const published = { poyo: poyoFeed, toapis: toapisFeed } as unknown as PricingFeeds;
+	for (const input of videoInputs)
+		for (const batch of batches)
+			for (const now of clocks) {
+				expect(estimateReviewPrice(decoded, input, batch, now)).toEqual(
+					estimateReviewPrice(published, input, batch, now),
+				);
+			}
+
 	const now = Date.parse(poyoFeed.sourceDate) + 1_000;
 	const once = { count: 1, retryLimit: 0 };
-	const quote = (model: string, operation: string) => {
-		const input = inputs.find((entry) => entry.model === model && entry.operation === operation);
-		if (!input) throw new Error(`no fixture for ${model} ${operation}`);
-		return estimateDecodedReviewPrice(decoded, input, once, now);
+	const quote = (estimate: typeof estimateReviewPrice, model: string) => {
+		const input = [...imageInputs, ...videoInputs].find(
+			(entry) => entry.model === model && entry.operation === "generate",
+		);
+		if (!input) throw new Error(`no generation fixture for ${model}`);
+		return estimate(decoded, input, once, now);
 	};
-	expect(quote("h3-max", "generate")).toMatchObject({ status: "known", perRequest: "80" });
-	expect(quote("doubao-seedream-5-5", "generate").status).toBe("known");
-	expect(quote("seedance-2-mini", "generate")).toMatchObject({
+	expect(quote(estimateReviewPrice, "h3-max")).toMatchObject({ status: "known", perRequest: "80" });
+	expect(quote(estimateDecodedReviewPrice, "doubao-seedream-5-5").status).toBe("known");
+	expect(quote(estimateReviewPrice, "seedance-2-mini")).toMatchObject({
 		status: "unknown",
 		reason: "token-usage-unknown",
 	});
+	for (const input of videoInputs) {
+		expect(estimateReviewPrice({}, input, once, now)).toEqual({
+			status: "unknown",
+			reason: "missing-feed",
+			maxAttempts: 1,
+		});
+		expect(quote(estimateDecodedReviewPrice, input.model)).toEqual({
+			status: "unknown",
+			reason: "unsupported-model",
+			maxAttempts: 1,
+		});
+	}
 });
