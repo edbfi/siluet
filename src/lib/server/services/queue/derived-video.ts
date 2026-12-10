@@ -52,12 +52,13 @@ import { inventoryAccess } from "../../db/inventory-store";
 import { videoClaimWindowMs } from "../../db/poll-windows";
 import { nextProviderStart } from "../../db/provider-gate";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
-import { seedanceFrameIssuanceDigests } from "../../providers/poyo/seedance-frame-calibrations";
+import { textFrameIssuers } from "../../providers/poyo/text-frame-calibrations";
 import {
-	isSeedance2Text,
-	seedanceFrameCell,
-	seedanceFrameSaveSeconds,
-} from "../../providers/poyo/seedance-frame-qualification";
+	type TextFrameIssuer,
+	textFrameCell,
+	textFrameModel,
+	textFrameProfiles,
+} from "../../providers/poyo/text-frame-qualification";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
 import { containerNoteProblem } from "../../providers/toapis/container-notes";
 import { countNoteProblem } from "../../providers/toapis/count-notes";
@@ -339,7 +340,7 @@ export const statements = (bound: DerivedVideoWording) =>
 
 export type DerivedVideoOptions = {
 	readonly rows?: DerivedVideoRows;
-	readonly seedanceFrameDigests?: readonly string[];
+	readonly frameIssuers?: readonly TextFrameIssuer[];
 	readonly wording?: (
 		row: VideoQueueRow,
 		input?: Readonly<Record<string, unknown>>,
@@ -356,7 +357,7 @@ export async function createDerivedVideoQueue(
 	dispatch: (id: string, key: string, target: VideoTarget) => Promise<void>,
 	{
 		rows = derivedVideoRows,
-		seedanceFrameDigests = seedanceFrameIssuanceDigests,
+		frameIssuers = textFrameIssuers,
 		wording = derivedVideoWording,
 		now = Date.now,
 		feeds = loadStudioPricingFeeds,
@@ -387,25 +388,31 @@ export async function createDerivedVideoQueue(
 		const requiresConsent = quote.status === "unknown";
 		const record = evidence.provider === "poyo" ? evidence.record : null;
 		const line = evidence.provider === "toapis" ? accessLine(evidence.access, row.key.model) : null;
-		const seedanceInput =
-			resolved.provider === "poyo" && isSeedance2Text(row.key) ? resolved.input : undefined;
-		const frame = seedanceInput && seedanceFrameCell(seedanceInput);
-		const qualifiedFrames =
-			row.save?.seconds === seedanceFrameSaveSeconds && seedanceFrameDigests.includes(row.contract);
-		const allowance = qualifiedFrames ? frame?.id : undefined;
+		const model = textFrameModel(row.key);
+		const frameInput = resolved.provider === "poyo" ? resolved.input : undefined;
+		const frame = model && frameInput && textFrameCell(model, frameInput);
+		const issuer =
+			model && row.save?.seconds === textFrameProfiles[model].seconds
+				? frameIssuers.find((issuer) => issuer.model === model && issuer.digest === row.contract)
+				: undefined;
+		const allowance = frame && issuer?.allowances.find((id) => id === frame.id);
+		const frameCell =
+			allowance && !issuer?.legacy && typeof frameInput?.aspect_ratio === "string"
+				? { resolution: "1080p" as const, aspect_ratio: frameInput?.aspect_ratio }
+				: undefined;
 		const written = wording(row, input);
-		const seedanceRouting =
-			allowance && frame
-				? `BytePlus lists an expected ${frame.width.toLocaleString("en-US")} × ${frame.height.toLocaleString("en-US")} frame for Seedance 2 at 1080p and ${seedanceInput?.aspect_ratio}. Gallery can save that exact frame. A different oversized or unsupported result can still incur a charge and stays with Poyo.ai.`
+		const frameRouting =
+			allowance && frame && model
+				? `${textFrameProfiles[model].source} lists an expected ${frame.width.toLocaleString("en-US")} × ${frame.height.toLocaleString("en-US")} frame for ${model === "seedance-2" ? "Seedance 2" : "FLUX 3"} at 1080p and ${frameInput?.aspect_ratio}. Gallery can save that exact frame.${frameCell ? " Gallery checks for 8-bit SDR AVC in MP4 with optional AAC-LC audio, up to 64 MiB." : ""} A different oversized or unsupported result can still incur a charge and stays with Poyo.ai.`
 				: undefined;
 		const jobWording = line
 			? { ...written, access: line.text }
-			: seedanceRouting
-				? { ...written, routing: seedanceRouting }
+			: frameRouting
+				? { ...written, routing: frameRouting }
 				: written;
 		// Review signs the hold notice, while Jobs records the selected clip's terms.
 		const bound =
-			seedanceInput?.resolution === "1080p" && !qualifiedFrames
+			model === "seedance-2" && frameInput?.resolution === "1080p" && !issuer
 				? {
 						...jobWording,
 						routing: [
@@ -455,7 +462,7 @@ export async function createDerivedVideoQueue(
 						bound,
 						blockers,
 					);
-		return { blockers, bound, jobWording, digest, quote, requiresConsent, allowance };
+		return { blockers, bound, jobWording, digest, quote, requiresConsent, allowance, frameCell };
 	}
 
 	async function readEvidence(
@@ -638,6 +645,7 @@ export async function createDerivedVideoQueue(
 									frames: row.frames?.map(({ role }) => role),
 									references: row.references ? references.length : undefined,
 									frameAllowance: current.allowance,
+									frameCell: current.frameCell,
 								});
 					await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,video_terms,business_id,save_seconds,contract)
 						VALUES(${id},${binding},${provider},${context.saved.revision},${row.key.model},${row.key.operation},${JSON.stringify(current.quote)},${Number(live.acceptUnknown)},'submitting',${time},${time + videoClaimWindowMs},${JSON.stringify(statements(current.jobWording))},${business},${save},${contract})`);

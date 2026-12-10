@@ -61,6 +61,7 @@ import {
 import pageReviews from "./sources/page-reviews.json";
 import sourceRecord from "./sources/sources.json";
 import toapisPages from "./sources/toapis-pages.json";
+import { textFrameEvidencePages } from "./text-frame-evidence";
 
 const short = (digest: string) => `${digest.slice(0, 12)}…`;
 
@@ -744,7 +745,7 @@ export function evidenceSourcePages(rest: readonly WatchedPage[] = []): WatchedP
 			),
 		];
 	});
-	return [...measured, ...containers];
+	return [...measured, ...containers, ...textFrameEvidencePages()];
 }
 
 /** A watched redirect as the mirror records it: its status and `Location`, never followed. */
@@ -779,6 +780,7 @@ function inventoryPages(watched: readonly WatchedPage[]): WatchedPage[] {
 	return [...pages.values()].map(({ models: _, ...page }) => page);
 }
 
+const bflFramePage = "https://docs.bfl.ml/flux_3/flux3_video.md";
 const segment = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 // The docs hosts, then the vendors' whose pages bound Poyo.ai's video frames.
 const pageHosts = new Set([
@@ -818,6 +820,7 @@ export function mirrorPath(url: string) {
 		parsed.password ||
 		!(
 			pageHosts.has(parsed.host) ||
+			url === bflFramePage ||
 			(parsed.host === "poyo.ai" &&
 				(modelPage.test(parsed.pathname) || renderedModelPage.test(parsed.pathname)))
 		) ||

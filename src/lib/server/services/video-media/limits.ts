@@ -3,9 +3,9 @@ import {
 	saveSecondsProblem,
 } from "../../../shared/video-studio/save-profile";
 import {
-	type SeedanceFrameAllowance,
-	seedanceFrameForAllowance,
-} from "../../providers/poyo/seedance-frame-qualification";
+	type TextFrameAllowance,
+	textFrameForAllowance,
+} from "../../providers/poyo/text-frame-qualification";
 
 // Gallery's video acceptance limits (D6).
 export { videoByteLimit } from "../../../shared/video-studio/frame-limits";
@@ -15,15 +15,15 @@ export const contentCredentialsByteLimit = 1024 * 1024;
 export const edgeLimit = 1920;
 export const areaLimit = 2_073_600;
 export const h3MaxWidescreenAllowance = "h3-max-1080p-21x9-v1";
-export type FrameAllowance = typeof h3MaxWidescreenAllowance | SeedanceFrameAllowance;
+export type FrameAllowance = typeof h3MaxWidescreenAllowance | TextFrameAllowance;
 
 export function pictureFits(width: number, height: number, allowance: FrameAllowance | undefined) {
 	if (width <= 0 || height <= 0) return false;
 	if (width * height <= areaLimit && width <= edgeLimit && height <= edgeLimit) return true;
 	if (allowance === h3MaxWidescreenAllowance)
 		return width * height <= areaLimit && width === 2200 && height === 942;
-	const seedance = seedanceFrameForAllowance(allowance);
-	return seedance?.width === width && seedance.height === height;
+	const frame = textFrameForAllowance(allowance);
+	return frame?.width === width && frame.height === height;
 }
 /** A video job queued before any Save limit existed keeps ≤ 12 s with no allowance. */
 const legacySaveSeconds = 12;

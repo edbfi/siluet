@@ -56,7 +56,7 @@ jobs:
           # when they are on the skip list, so inside skip-listed directories they are named file
           # by file. scripts/gallery/macos-budget-paths.test.ts fails when a loaded module would
           # skip macOS or its budgets.
-          BUDGETED: '\A(src|scripts|tests)/.*(gallery|video-media|media-cleanup|media-staging|seedance-frame)|\A(src/hooks\.server\.ts|scripts/(start|server-options|bundle-budget)\.ts|vite\.config\.ts|tests/(owner-client|browser/prepare-wav-fixture-build|fixtures/(pinned-post|provider-connections|provider-fetch|reference-image))\.ts|src/lib/server/services/file-edit/wav-qualification\.ts)\z|\Asrc/(lib/(shared|server/services)/owner/|routes/(video/files/|settings/privacy/))|\Atests/fixtures/(audio/|video/|bria-webp|webp\.ts\z)|\A(package\.json|bun\.lock|\.github/workflows/ci\.yml)\z|\Adocs/media-catalog\.v1\.json\z|\Ascripts/media-catalog/(assignment|derive|domains|first-frame-evidence|format-evidence|holds|project|queue-build|toapis-derive|verified)\.ts\z|\Ascripts/media-catalog/sources/(first-frame-pages|page-reviews|poyo-c7d4ccd|poyo-openapi-2026-12-10|sources)\.json\z|\Ascripts/pricing/providers/poyo/(forms|unpriced)\.ts\z|\Asrc/lib/shared/(image-studio|providers|video-studio)/|\Asrc/lib/shared/media-catalog/(.+\.ts|(image-output-notes|poyo-queue|poyo-video-queue|toapis-queue|video-output-notes)\.json)\z|\Asrc/lib/server/(db/|http/|platform\.ts\z|providers/(image-job\.ts|poyo/((example-containers|measured-saves|retired-video)\.ts|[A-Za-z0-9.-]+\.check\.json)|toapis/(image-contracts\.json|(container-notes|count-notes|video-rows|video-status-guide)\.ts|[A-Za-z0-9.-]+\.check\.json))\z|services/(image-media/webp-container|jobs/result-window|queue/contract)\.ts\z)'
+          BUDGETED: '\A(src|scripts|tests)/.*(gallery|video-media|media-cleanup|media-staging|seedance-frame|text-frame)|\A(src/hooks\.server\.ts|scripts/(start|server-options|bundle-budget)\.ts|vite\.config\.ts|tests/(owner-client|browser/prepare-wav-fixture-build|fixtures/(pinned-post|provider-connections|provider-fetch|reference-image))\.ts|src/lib/server/services/file-edit/wav-qualification\.ts)\z|\Asrc/(lib/(shared|server/services)/owner/|routes/(video/files/|settings/privacy/))|\Atests/fixtures/(audio/|video/|bria-webp|webp\.ts\z)|\A(package\.json|bun\.lock|\.github/workflows/ci\.yml)\z|\Adocs/media-catalog\.v1\.json\z|\Ascripts/media-catalog/(assignment|derive|domains|first-frame-evidence|format-evidence|holds|project|queue-build|toapis-derive|verified)\.ts\z|\Ascripts/media-catalog/sources/(first-frame-pages|page-reviews|poyo-c7d4ccd|poyo-openapi-2026-12-10|sources)\.json\z|\Ascripts/pricing/providers/poyo/(forms|unpriced)\.ts\z|\Asrc/lib/shared/(image-studio|providers|video-studio)/|\Asrc/lib/shared/media-catalog/(.+\.ts|(image-output-notes|poyo-queue|poyo-video-queue|toapis-queue|video-output-notes)\.json)\z|\Asrc/lib/server/(db/|http/|platform\.ts\z|providers/(image-job\.ts|poyo/((example-containers|measured-saves|retired-video)\.ts|[A-Za-z0-9.-]+\.check\.json)|toapis/(image-contracts\.json|(container-notes|count-notes|video-rows|video-status-guide)\.ts|[A-Za-z0-9.-]+\.check\.json))\z|services/(image-media/webp-container|jobs/result-window|queue/contract)\.ts\z)'
           # Reads the NUL-separated names of both diffs. An empty diff or one over 3,000 paths fails
           # closed. Prints "<macos> <budgets>", then each name with its kind.
           # Names print as JSON strings with backticks escaped.
@@ -386,9 +386,66 @@ jobs:
       - run: bun run --bun build
       - name: Drive staging, shutdown and restart on the built server
         run: bun test --timeout 60000 ./tests/media-cleanup ./tests/installation
+  text-frame-qualification:
+    name: G14c text frames (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, platform: linux, arch: x64 }
+          - { runner: ubuntu-24.04-arm, platform: linux, arch: arm64 }
+          - { runner: macos-15, platform: darwin, arch: arm64 }
+    outputs:
+      job_total: ${{ strategy.job-total }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions: { contents: read }
+    env:
+      TMPDIR: /var/tmp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version-file: package.json }
+      - name: Confirm the measurement runner
+        env:
+          EXPECT_PLATFORM: ${{ matrix.platform }}
+          EXPECT_ARCH: ${{ matrix.arch }}
+        run: bun -e 'if (process.platform !== process.env.EXPECT_PLATFORM || process.arch !== process.env.EXPECT_ARCH) process.exit(1)'
+      - run: bun ci
+      - name: Measure each isolated MP4 transfer and verifier
+        run: bun scripts/gallery/measure-text-frame-verifier.ts
+      - name: Install Chromium
+        if: runner.os == 'Linux'
+        run: bunx --bun --no-install playwright install --with-deps chromium
+      - name: Install Chromium on macOS
+        if: runner.os == 'macOS'
+        run: bunx --bun --no-install playwright install chromium
+      - name: Install the fallback browser
+        if: matrix.arch == 'x64'
+        run: bunx --bun --no-install playwright install --with-deps firefox
+      - name: Qualify automatic Save, offline playback and private delivery serially
+        shell: bash
+        run: |
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          bun tests/browser/prepare-text-frame-build.ts "$scratch"
+          export SILUET_G14C_BUILD="$scratch"
+          SILUET_G14C_SAVE_BUDGET=1 bun run --bun smoke tests/browser/text-frame-save.spec.ts tests/browser/text-frame-refusal.spec.ts --project=chromium --workers=1 --reporter=list --output=test-results/text-frame-save
+          SILUET_G14C_DELIVERY=1 bun run --bun smoke tests/browser/text-frame-delivery.spec.ts --project=chromium --workers=1 --reporter=list --output=test-results/text-frame-delivery
+          if [ "$RUNNER_ARCH" = X64 ]; then
+            SILUET_G14C_FALLBACK=1 bun run --bun smoke tests/browser/text-frame-save.spec.ts --project=firefox --workers=1 --reporter=list --output=test-results/text-frame-fallback
+          fi
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: text-frame-test-results-${{ matrix.runner }}-${{ github.run_attempt }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
   ci-ok:
     if: always()
-    needs: [changes, checks, smoke, macos, media-cleanup]
+    needs: [changes, checks, smoke, macos, media-cleanup, text-frame-qualification]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: { actions: read }
@@ -427,6 +484,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SMOKE_TOTAL: ${{ needs.smoke.outputs.job_total }}
           MEDIA_CLEANUP_TOTAL: ${{ needs.media-cleanup.outputs.job_total }}
+          TEXT_FRAME_TOTAL: ${{ needs.text-frame-qualification.outputs.job_total }}
         shell: bash
         run: |
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" |
@@ -441,6 +499,7 @@ jobs:
                     end;
                 passed("Smoke ("; env.SMOKE_TOTAL)
                 and passed("Media cleanup ("; env.MEDIA_CLEANUP_TOTAL)
+                and passed("G14c text frames ("; env.TEXT_FRAME_TOTAL)
             '
   # Weekly backstop outside ci-ok: fails 14 days before published rates expire, so a stopped
   # pricing.yml schedule still leaves at least 7 days of notice.

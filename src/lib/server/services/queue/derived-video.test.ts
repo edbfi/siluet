@@ -24,6 +24,7 @@ import { imageJobStore } from "../../db/image-job-store";
 import { type Installation, openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
 import type { CheckFetch } from "../../providers/connection-check";
+import { historicalSeedanceIssuers } from "../../providers/poyo/text-frame-calibrations";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
 import { createJobTracking } from "../jobs/tracking";
 import { createVideoAccess } from "../providers/video-access";
@@ -617,7 +618,7 @@ test("Seedance 2 Review binds the qualifying orientation and refuses an unqualif
 	let current: VideoQueueRow | undefined = heldSeedance2FixtureRow();
 	const { queue, store } = await connected(seen, {
 		rows: withRow("seedance-2", () => current),
-		seedanceFrameDigests: [qualified.contract],
+		frameIssuers: historicalSeedanceIssuers([qualified.contract]),
 	});
 	const ratio = (value: string) => {
 		const live = reviewed("seedance-2");
@@ -675,7 +676,7 @@ test("Seedance 2 refuses a current 14-second frame exception before any claim or
 	let current = qualified;
 	const { queue } = await connected(seen, {
 		rows: withRow("seedance-2", () => current),
-		seedanceFrameDigests: [qualified.contract],
+		frameIssuers: historicalSeedanceIssuers([qualified.contract]),
 	});
 	const live = reviewed("seedance-2");
 	const portrait = {
@@ -698,4 +699,67 @@ test("Seedance 2 refuses a current 14-second frame exception before any claim or
 	expect(fresh.blockers).toContain("This 1080p frame awaits Gallery qualification.");
 	expect(await imageJobStore(db).list()).toHaveLength(0);
 	expect(seen.posts).toBe(0);
+});
+
+test("G14c claims bind the exact new wire cell and stale unused claims cannot dispatch after a re-pin", async () => {
+	const [
+		{ deriveRows },
+		{ textFrameCandidate, shippedRow },
+		{ textFrameIssuer },
+		{ contractFrameAllowance },
+	] = await Promise.all([
+		import("../../../../../scripts/media-catalog/derive"),
+		import("../../../../../scripts/media-catalog/queue-build"),
+		import("../../providers/poyo/text-frame-calibrations"),
+		import("./contract"),
+	]);
+	const model = "flux-3/text-to-video";
+	const source = deriveRows().find((row) => row.model === model);
+	const candidate = source && textFrameCandidate(source);
+	if (!candidate) throw new Error("Missing FLUX candidate.");
+	const issuer = textFrameIssuer(model, candidate.contract);
+	let current: VideoQueueRow | undefined = shippedRow(candidate) as VideoQueueRow;
+	const seen = calls();
+	const { queue } = await connected(seen, {
+		rows: withRow(model, () => current),
+		frameIssuers: [issuer],
+	});
+	const ratio = (value: string) => {
+		const live = reviewed(model);
+		return {
+			...live,
+			draft: { ...live.draft, options: { ...live.draft.options, aspect_ratio: value } },
+		};
+	};
+	const wide = ratio("21:9");
+	const tall = ratio("9:16");
+	const review = await queue.review("owner", wide);
+	const unused = await queue.review("owner", tall);
+	if (!("token" in review) || !("token" in unused)) throw new Error("Missing G14c Reviews.");
+	expect(review.wording.routing).toContain("2,176 × 928");
+	expect(unused.wording.routing).toContain("1,088 × 1,920");
+	const request = { ...wide, token: review.token, acceptUnknown: true };
+	expect(await queue.submit("owner", { ...request, draft: tall.draft })).toEqual({
+		error: "invalid",
+	});
+	const claimed = await queue.submit("owner", request);
+	if (!("jobId" in claimed)) throw new Error(JSON.stringify(claimed));
+	const [job] = await imageJobStore(db).list();
+	expect(job.id).toBe(claimed.jobId);
+	expect(job.save_seconds).toBe(20);
+	expect(JSON.parse(job.contract ?? "{}").frameCell).toEqual({
+		resolution: "1080p",
+		aspect_ratio: "21:9",
+	});
+	expect(contractFrameAllowance(job, [issuer])).toBe("flux-3-text-1080p-21x9-v1");
+	current = { ...current, contract: "a".repeat(64) };
+	expect(
+		await queue.submit("owner", { ...tall, token: unused.token, acceptUnknown: true }),
+	).toHaveProperty("error", "stale");
+	expect(await queue.review("owner", tall)).toHaveProperty("blockers", [
+		"This 1080p frame awaits Gallery qualification.",
+	]);
+	current = undefined;
+	expect(await queue.submit("owner", request)).toEqual(claimed);
+	expect(seen.posts).toBe(1);
 });
