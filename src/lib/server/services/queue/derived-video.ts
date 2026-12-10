@@ -625,9 +625,12 @@ export async function createDerivedVideoQueue(
 										...(seedanceReferenceKind(row.key) === "image-audio"
 											? { mediaCounts: seedanceImageAudioCounts }
 											: { references: references.length || undefined }),
-										...(uncorrelated && {
-											submitObjects: row.submitObjects ?? ["generation.task"],
-										}),
+										...(uncorrelated
+											? {
+													uncorrelated: true as const,
+													submitObjects: row.submitObjects ?? ["generation.task"],
+												}
+											: row.submitObjects && { submitObjects: row.submitObjects }),
 										...(row.containerNote !== undefined && { containerChecked: true as const }),
 									},
 								)

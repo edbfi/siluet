@@ -206,12 +206,18 @@ export function toapisVideoJobContract(
 	{
 		references,
 		mediaCounts,
+		uncorrelated,
 		submitObjects,
 		containerChecked,
 	}: {
 		references?: number;
 		mediaCounts?: SeedanceMediaCounts;
-		/** Decision 2: no business ID, and the submit objects the acknowledgement may carry. */
+		/** Decision 2: no business ID; the job reads only by its acknowledged task ID. */
+		uncorrelated?: true;
+		/**
+		 * The submit objects the acknowledgement may carry, stored whatever the recovery so replay
+		 * applies the same rule. Uncorrelated recovery requires them.
+		 */
 		submitObjects?: readonly ToapisSubmitObject[];
 		/** The container rests on a paid check, so a completed `format` other than MP4 is held. */
 		containerChecked?: true;
@@ -231,7 +237,8 @@ export function toapisVideoJobContract(
 		...(frames && { frames }),
 		...(references && { references }),
 		...(mediaCounts && { mediaCounts }),
-		...(submitObjects && { recovery: "uncorrelated", submitObjects }),
+		...(uncorrelated && { recovery: "uncorrelated" }),
+		...(submitObjects && { submitObjects }),
 		...(containerChecked && { container: "checked" }),
 	});
 }
@@ -239,18 +246,23 @@ export function toapisVideoJobContract(
 type ToapisSubmitObject = "generation.task" | "video";
 const submitObjectValues: readonly unknown[] = ["generation.task", "video"];
 
-/** A stored recovery is absent (business-ID lookup), or uncorrelated with known submit objects. */
+/** Whether stored submit objects are a non-empty list of distinct known values. */
+const knownSubmitObjects = (submitObjects: unknown) =>
+	Array.isArray(submitObjects) &&
+	submitObjects.length > 0 &&
+	new Set(submitObjects).size === submitObjects.length &&
+	submitObjects.every((object) => submitObjectValues.includes(object));
+
+/**
+ * A stored recovery is absent (business-ID lookup), with or without known submit objects, or
+ * uncorrelated with known submit objects.
+ */
 function matchesToapisRecovery(contract: StoredContract) {
 	const { recovery, submitObjects, container } = contract;
 	if (container !== undefined && container !== "checked") return false;
-	if (recovery === undefined) return submitObjects === undefined;
-	return (
-		recovery === "uncorrelated" &&
-		Array.isArray(submitObjects) &&
-		submitObjects.length > 0 &&
-		new Set(submitObjects).size === submitObjects.length &&
-		submitObjects.every((object) => submitObjectValues.includes(object))
-	);
+	if (recovery === undefined)
+		return submitObjects === undefined || knownSubmitObjects(submitObjects);
+	return recovery === "uncorrelated" && knownSubmitObjects(submitObjects);
 }
 
 /**

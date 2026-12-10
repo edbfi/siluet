@@ -327,6 +327,10 @@ test.each(models)(
 			container: "checked",
 		});
 		expect(contract).not.toHaveProperty("recovery");
+		// The accepted submit objects are stored with the job, so replay applies the same rule.
+		expect(contract.submitObjects).toEqual(
+			target === omni ? ["video", "generation.task"] : ["video"],
+		);
 		expect(JSON.parse(job?.video_terms ?? "[]")).toEqual(
 			expect.arrayContaining([d4Disclosure("toapis"), output(target)]),
 		);
