@@ -180,6 +180,11 @@ test.describe("on a touch screen", () => {
 		const diagnostics = category(page, "Diagnostics");
 		await expect(list).toHaveAttribute("data-at-end", "");
 		expect(await clearOfFades(diagnostics)).toBe(true);
+		// Back keeps focus on Diagnostics, but the current category comes back into view.
+		await page.goBack();
+		await expect(page).toHaveURL(`${origin}/settings/security`);
+		await expect(security).toHaveAttribute("aria-current", "page");
+		await expect.poll(() => clearOfFades(security)).toBe(true);
 
 		// Pointer: scroll the row back to its start, then click the first category.
 		await list.evaluate((element) => {

@@ -10,8 +10,8 @@ const current = $derived(categoryOf(page.url.pathname));
 /**
  * On a narrow screen the row scrolls: center the current link, and a link that takes focus,
  * clear of the edge fades, and mark which edges have more to show. Browsers leave a partly
- * visible link where it is on focus, under the fade. Rerun when the category changes, and
- * re-center on resize.
+ * visible link where it is on focus, under the fade. Rerun when the category changes, centering
+ * the current link even if focus stayed on another (Back keeps focus), and re-center on resize.
  */
 const keepCurrentInView =
 	(id: string | undefined): Attachment<HTMLUListElement> =>
@@ -33,8 +33,14 @@ const keepCurrentInView =
 			center(list.querySelector(":focus") ?? list.querySelector(`[data-category="${id}"]`));
 			edges();
 		};
-		fit();
-		const resized = new ResizeObserver(fit);
+		center(list.querySelector(`[data-category="${id}"]`));
+		edges();
+		// The observer's first call reports the size it already has; only later calls are resizes.
+		let observed = false;
+		const resized = new ResizeObserver(() => {
+			if (observed) fit();
+			observed = true;
+		});
 		resized.observe(list);
 		list.addEventListener("scroll", edges, { passive: true });
 		list.addEventListener("focusin", focused);
