@@ -652,7 +652,13 @@ export async function createDerivedVideoQueue(
 		// Only the transaction that inserted the job can dispatch.
 		if (provider === "poyo") await dispatch(id, claim.key, { provider, body });
 		else if (business !== null || uncorrelated)
-			await dispatch(id, claim.key, { provider, body, business, objects: row.submitObjects });
+			await dispatch(id, claim.key, {
+				provider,
+				body,
+				business,
+				objects: row.submitObjects,
+				statuses: row.submitStatuses,
+			});
 		return { jobId: id };
 	}
 

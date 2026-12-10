@@ -832,6 +832,12 @@ describe("batch 2's text rows", () => {
 			expect(row.recovery).toBe(recovery);
 			// Rule 6 records each legacy Kling ID's settled label; rule 5 accepts either on a hedged page.
 			expect(row.submitObjects).toEqual(submitObjects);
+			// Rule 6 rows also hold their recorded criteria: A7 (amended) and A8.
+			expect(row.submitStatuses).toEqual(
+				["kling-v3", "kling-v2-6", "kling-3.0-turbo"].includes(model)
+					? ["queued", "in_progress", "completed", "failed", ""]
+					: undefined,
+			);
 			expect(row.countNote).toEqual({ page: pin(model), statusGuide: videoStatusGuide.sha256 });
 			expect(countNoteProblem(row)).toBeNull();
 			expect(containerNoteProblem(row)).toBeNull();

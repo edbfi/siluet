@@ -396,6 +396,11 @@ test.each([
 	["a different task_id", { task_id: "tsk_vid_other" }],
 	["kling-v3-omni's model", { model: omni }],
 	["an error member", { error: { code: "internal" } }],
+	// Rule 6's recorded criteria: A7 (amended) allows only the four states or "", and A8 no error
+	// member at all.
+	["an unexpected status", { status: "unexpected" }],
+	["a null status", { status: null }],
+	["a null error member", { error: null }],
 ])("an acknowledgement with %s is uncertain and recovers only by lookup", async (_, edit) => {
 	submit = () => acknowledged(edit);
 	const { jobs, id } = await queueOnce();
@@ -522,10 +527,16 @@ test("kling-v3-omni accepts a generation.task acknowledgement too", async () => 
 	expect(posts).toHaveLength(1);
 });
 
-test.each([v26, turbo] as const)(
-	"%s holds a generation.task acknowledgement for lookup",
-	async (target) => {
-		submit = () => acknowledged({ object: "generation.task" });
+test.each([
+	[v26, { object: "generation.task" }],
+	[turbo, { object: "generation.task" }],
+	[v26, { status: "unexpected" }],
+	[turbo, { status: null }],
+	[v26, { error: null }],
+] as const)(
+	"%s holds an acknowledgement outside its rule 6 criteria for lookup: %o",
+	async (target, edit) => {
+		submit = () => acknowledged(edit);
 		const { jobs } = await queueOnce(textRequest(target, starts[target]));
 		expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: true });
 		expect(posts).toHaveLength(1);

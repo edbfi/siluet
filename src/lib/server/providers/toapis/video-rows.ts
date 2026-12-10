@@ -70,7 +70,10 @@ const admitted = (
 	model: string,
 	sha256: string,
 	save: { seconds: number; quote: string },
-	contract: Pick<VideoQueueRow, "fixed" | "d4" | "recorded" | "recovery" | "submitObjects"> & {
+	contract: Pick<
+		VideoQueueRow,
+		"fixed" | "d4" | "recorded" | "recovery" | "submitObjects" | "submitStatuses"
+	> & {
 		accountRegion?: true;
 		/** The page states no container: a reviewed note on a paid check settles it (rule 3). */
 		containerChecked?: true;
@@ -101,6 +104,7 @@ const admitted = (
 		}),
 		...(contract.recovery && { recovery: contract.recovery }),
 		...(contract.submitObjects && { submitObjects: contract.submitObjects }),
+		...(contract.submitStatuses && { submitStatuses: contract.submitStatuses }),
 		fixed: contract.fixed,
 		recorded: contract.recorded,
 		d4: contract.d4,
@@ -553,18 +557,23 @@ const viduContract = (model: string) =>
  * `client_business_id` lookup on the status route and links the status guide, and none documents a
  * D4 field, so the rows are open-absent and send `disable_nsfw: false` with ToAPIs' disclosure.
  */
+// Rule 6's recorded criteria: A7, amended to allow the empty status each reply carried.
+const legacyStatuses = ["queued", "in_progress", "completed", "failed", ""];
 const klingContract = (
 	model: string,
 	sha256: string,
 	save: { seconds: number; quote: string },
-	submitObjects: readonly ("video" | "generation.task")[],
+	rule: "rule 6" | "rule 5",
 	recorded: RecordedVideoField[],
 ) =>
 	admitted(model, sha256, save, {
 		fixed: { disable_nsfw: false },
 		d4: { d4: "open-absent" },
 		containerChecked: true,
-		submitObjects,
+		// Rule 6: the label its check recorded, under its criteria A7 and A8. Rule 5: either label.
+		...(rule === "rule 6"
+			? { submitObjects: ["video"] as const, submitStatuses: legacyStatuses }
+			: { submitObjects: ["video", "generation.task"] as const }),
 		recorded,
 	});
 const klingBusiness = (line: number): RecordedVideoField => ({
@@ -614,7 +623,7 @@ const klingContracts = {
 		"kling-v3",
 		"ab1fdbf93bf13b8e3e5f048e19b4abaad488c54cacf096173a8791be972e43c7",
 		klingSave15,
-		["video"],
+		"rule 6",
 		[
 			klingBusiness(48),
 			media("reference_images", "string[]", 80, "Input image URL array"),
@@ -629,7 +638,7 @@ const klingContracts = {
 		"kling-v2-6",
 		"891de742631e9a53fe5945baa08685d60e614da1da486e3e3268fedcd62ee6d5",
 		{ seconds: 10, quote: "Options: `5` or `10`" },
-		["video"],
+		"rule 6",
 		[
 			klingBusiness(44),
 			media("reference_images", "string[]", 79, "Input image URL array"),
@@ -642,7 +651,7 @@ const klingContracts = {
 		"kling-3.0-turbo",
 		"7087860c5459df4e82605d1fa696faefce8ca04eadfbe34354b5778112599b4b",
 		{ seconds: 15, quote: "Supported values: integers from `3` to `15`." },
-		["video"],
+		"rule 6",
 		[klingBusiness(46), media("reference_images", "string[]", 50, "Optional input images")],
 	),
 	// https://docs.toapis.com/docs/en/api-reference/videos/kling-v3-omni/generation
@@ -650,7 +659,7 @@ const klingContracts = {
 		"kling-v3-omni",
 		"642f5631886542857171423c80f8512e9cb48a136401c7bf63c27d432fe90f6e",
 		{ seconds: 15, quote: "Options: integers `3`–`15`" },
-		["video", "generation.task"],
+		"rule 5",
 		[
 			klingBusiness(54),
 			media("reference_images", "string[]", 94, "Optional shorthand image URL array"),

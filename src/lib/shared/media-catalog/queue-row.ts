@@ -320,6 +320,11 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	readonly recovery?: "uncorrelated";
 	/** The submit `object` values the acknowledgement may carry, where not only `generation.task`. */
 	readonly submitObjects?: readonly ("generation.task" | "video")[];
+	/**
+	 * A rule 6 row's acknowledgement criteria as its paid check recorded them: `status`, where
+	 * present, is one of these, and the reply carries no `error` member at all (A7, A8).
+	 */
+	readonly submitStatuses?: readonly string[];
 	readonly fields: readonly QueueField[];
 	/** Values Siluet sends unchanged, such as a boolean narrowed to one documented value. */
 	readonly fixed?: Readonly<Record<string, Json>>;

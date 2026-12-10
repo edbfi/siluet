@@ -467,7 +467,7 @@ export function createJobTracking(
 				() =>
 					target.provider === "poyo"
 						? poyoVideo.submit(key, target.body)
-						: video.submit(key, target.body, target.business, target.objects),
+						: video.submit(key, target.body, target.business, target.objects, target.statuses),
 				{
 					allowed: async (tx) =>
 						!closed &&
