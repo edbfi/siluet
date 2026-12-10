@@ -269,6 +269,7 @@ test("Clear diagnostics asks first, holds while it runs, reports a failure in th
 		},
 	);
 	await trigger.press("Enter");
+	await expect(cancel).toBeFocused();
 	await confirm.press("Enter");
 	await expect(dialog.getByRole("button", { name: "Clearing…" })).toHaveAttribute(
 		"aria-disabled",
@@ -308,6 +309,7 @@ test("Clear diagnostics asks first, holds while it runs, reports a failure in th
 		},
 	);
 	await trigger.press("Enter");
+	await expect(cancel).toBeFocused();
 	await confirm.press("Enter");
 	await expect(dialog.getByRole("alert")).toHaveText("Siluet could not clear diagnostics.");
 	// The modal hides the page from the accessibility tree, so wait on the badge's text.
