@@ -1,11 +1,15 @@
 // Gallery's per-mode video Save limit (D6, docs/SPEC-video-save-limits.md).
 
 /**
- * The longest output documented for one exact operation, in whole seconds. `provider` quotes
- * the provider's own maximum; `upstream` an uncontradicted upstream cap for a source-following
- * operation, unverified on the provider's route.
+ * The longest output of one exact operation, in whole seconds. `provider` quotes the provider's
+ * own maximum; `upstream` an uncontradicted upstream cap for a source-following operation,
+ * unverified on the provider's route; `measured` a limit a review set from the length Siluet
+ * measured on a recorded check of that operation, where it has no duration field and its
+ * documentation states no output length (owner decisions, 2026-12-10).
  */
-export type SaveLimit = Readonly<{ seconds: number; basis: "provider" | "upstream" }>;
+export type SaveLimit = Readonly<{ seconds: number; basis: SaveBasis }>;
+export type SaveBasis = "provider" | "upstream" | "measured";
+const bases: readonly SaveBasis[] = ["provider", "upstream", "measured"];
 
 /** The largest limit Gallery accepts; its storage ceiling adds the allowance. */
 export const maxSaveSeconds = 60;
@@ -26,9 +30,7 @@ export function saveSecondsProblem(value: unknown) {
 }
 
 function bounded(save: SaveLimit | null) {
-	return save &&
-		saveSecondsProblem(save.seconds) === null &&
-		(save.basis === "provider" || save.basis === "upstream")
+	return save && saveSecondsProblem(save.seconds) === null && bases.includes(save.basis)
 		? save
 		: null;
 }
@@ -42,9 +44,11 @@ export function saveLimitProblem(operation: { save: SaveLimit | null }) {
 export function saveDisclosure(operation: { save: SaveLimit | null }) {
 	const save = bounded(operation.save);
 	if (!save) return null;
-	const source =
-		save.basis === "provider"
-			? "the provider's documented maximum for this mode"
-			: "the upstream model's documented maximum for this mode, unverified on this route";
+	const source = {
+		provider: "the provider's documented maximum for this mode",
+		upstream: "the upstream model's documented maximum for this mode, unverified on this route",
+		measured:
+			"a limit set from the length Siluet measured on a recorded check of this mode, which its documentation does not state",
+	}[save.basis];
 	return `Gallery saves complete H.264/AAC MP4 files up to ${save.seconds} seconds, ${source}, plus ${saveAllowanceSeconds} second for container rounding, within its size and dimension limits. A completed billable clip outside them stays with the provider.`;
 }

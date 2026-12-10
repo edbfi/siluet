@@ -2,6 +2,7 @@
 // cannot read, or an example output Gallery cannot save. Coverage, the queue rows and the picker
 // read this one resolver, so they cannot disagree on which reason a person reads first. A held
 // cell on a key that offers other cells is a cell item, not a hold.
+import { measuredSaveFor } from "../../src/lib/server/providers/poyo/measured-saves";
 import { seedanceFrameCell } from "../../src/lib/server/providers/poyo/seedance-frame-qualification";
 import { optionClass, videoQualifiedClasses } from "../../src/lib/shared/media-catalog/eligibility";
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
@@ -168,6 +169,21 @@ const unreadDuration = (row: DerivedRow, operation: string) =>
 			!excludedOn(row, operation).has(option.field),
 	);
 
+/**
+ * A reviewed measured Save limit for one operation with no duration field whose documentation
+ * states no output length (owner decisions, 2026-12-10), or null. A documented maximum always
+ * comes first, and a row with any duration field never takes one.
+ */
+export const measuredSave = (row: DerivedRow, operation: string) =>
+	measuredSaveFor(
+		{
+			model: row.model,
+			catalog: row.catalog,
+			durationField: row.options.some((option) => option.field === "duration"),
+		},
+		operation,
+	);
+
 /** The longest output one operation documents, in whole seconds, or null without one. */
 export function saveSeconds(row: DerivedRow, operation: string) {
 	const duration = sentOptions(row, operation).find((option) => option.field === "duration");
@@ -211,9 +227,10 @@ export function holds(row: DerivedRow, operation: string, records?: FrameRecords
 	const container = row.examples?.[operation];
 	return {
 		...(undocumented && { frame: holdSentences.frame }),
-		...(saveSeconds(row, operation) === null && {
-			save: unreadDuration(row, operation) ? holdSentences.duration : holdSentences.save,
-		}),
+		...(saveSeconds(row, operation) === null &&
+			measuredSave(row, operation) === null && {
+				save: unreadDuration(row, operation) ? holdSentences.duration : holdSentences.save,
+			}),
 		...(container && container !== "mp4" && { output: holdSentences.output(container) }),
 	};
 }

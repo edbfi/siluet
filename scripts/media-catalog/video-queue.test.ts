@@ -488,7 +488,10 @@ describe("the picker with the video composer (T7)", () => {
 			"Poyo.ai's input schema uses forms Siluet does not read yet",
 		);
 		expect(reason("hailuo-02")).toBe(holdSentences.frame);
-		expect(reason("wan2.2-text-to-video-fast")).toBe(holdSentences.save);
+		// Its measured Save limit lifts the Save hold; it still lacks one-output evidence.
+		expect(reason("wan2.2-text-to-video-fast")).toBe(
+			"Poyo.ai does not document that it returns one video",
+		);
 		expect(reason("kling-1.6/pro")).toBe(holdSentences.frame);
 	});
 	test("a video row without one-output evidence and without a hold reads 'returns one video'", () => {

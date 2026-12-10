@@ -25,6 +25,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import ledger from "../../docs/media-catalog.v1.json";
+import { measuredSaves } from "../../src/lib/server/providers/poyo/measured-saves";
 import { retiredPoyoVideoPages } from "../../src/lib/server/providers/poyo/retired-video";
 import {
 	assertKlingInventoryPins,
@@ -82,7 +83,8 @@ export type WatchedPage = {
 		| "toapis-catalog"
 		| "toapis-index"
 		| "toapis-guide"
-		| "frame-source";
+		| "frame-source"
+		| "evidence-source";
 	url: string;
 	/** The body's SHA-256; absent on a page watched by its quotes instead. */
 	sha256?: string;
@@ -169,6 +171,7 @@ const pageSources: Record<WatchedPage["kind"], string> = {
 	"toapis-index": "ToAPIs docs index",
 	"toapis-guide": "ToAPIs model guide",
 	"frame-source": "Frame source page",
+	"evidence-source": "Evidence source page",
 };
 
 /**
@@ -551,8 +554,31 @@ export function committedBaseline(): Baseline {
 		record: sourceRecord,
 		catalog: read(sourceRecord.catalog.file),
 		openapi: read(sourceRecord.openapi.file),
-		pages: [...rest, ...retired, ...toapis, ...inventoryPages(toapis), ...frameSourcePages()],
+		pages: [
+			...rest,
+			...retired,
+			...toapis,
+			...inventoryPages(toapis),
+			...frameSourcePages(),
+			...evidenceSourcePages(),
+		],
 	};
+}
+
+/**
+ * The pages behind reviewed evidence rules outside the frame bounds: each measured Save limit's docs
+ * page, which states no output length at the digest its record ran under (owner decisions,
+ * 2026-12-10), so a page that comes to state one is drift.
+ */
+export function evidenceSourcePages(): WatchedPage[] {
+	return measuredSaves.map(
+		({ model, operation, page }): WatchedPage => ({
+			kind: "evidence-source",
+			url: page.url,
+			sha256: page.sha256,
+			note: `measured Save: ${model} ${operation}`,
+		}),
+	);
 }
 
 /** A watched redirect as the mirror records it: its status and `Location`, never followed. */

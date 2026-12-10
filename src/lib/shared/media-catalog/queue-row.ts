@@ -10,9 +10,14 @@ import type { VerifiedTiers } from "./largest-output";
 import type { BilledTier } from "./schema";
 
 /** A video row's Save limit: the longest output Poyo.ai documents for the operation. */
+/**
+ * A derived video row's Save limit: the documented maximum duration and the words that state it
+ * (`provider`), or, for an operation with no duration field whose documentation states no output
+ * length, a limit a review set from a recorded check, with how it was measured (`measured`).
+ */
 export type QueueSave = {
 	readonly seconds: number;
-	readonly basis: "provider";
+	readonly basis: "provider" | "measured";
 	readonly quote: string;
 };
 

@@ -124,7 +124,6 @@ const g7HeldKeys = [
 	"veo3.1-fast-official",
 	"veo3.1-quality-official",
 	"veo3.1-lite-official",
-	"wan2.2-text-to-video-fast",
 ];
 
 /**
@@ -635,7 +634,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			28 + // 2026-12-10: Veo 3.1 Fast and Quality are retired; three held keys and 25 options leave.
 			1 + // veo3.1-lite's duration: its spec's 8 alone against the catalog's 4, 6 and 8 (question 8).
 			4 + // Flux 3.1's four prompt limits (question 10).
-			6, // c7d4ccd lists Flux 3.1: its frame and reference keys, with their ratio and resolution, take the frame hold.
+			6 - // c7d4ccd lists Flux 3.1: its frame and reference keys, with their ratio and resolution, take the frame hold.
+			2, // wan2.2-text-to-video-fast's measured Save limit moves its key and seed off question 11 to one-output evidence.
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -738,7 +738,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			3 + // 2026-12-10: the retired Veo 3.1 Fast and Quality keys' three pending image inputs leave.
 			1 + // Nano Banana 3 Official's layered SVG generation, text-to-svg, is a pending Phase 3 key.
 			19 - // Flux 3.1's four keys and 15 options, pending while the catalog does not list them.
-			6, // c7d4ccd lists them: the frame and reference keys and their ratio and resolution take the frame hold.
+			6 + // c7d4ccd lists them: the frame and reference keys and their ratio and resolution take the frame hold.
+			2, // wan2.2-text-to-video-fast's measured Save limit leaves its key and seed pending on one-output evidence.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -1136,10 +1137,11 @@ test("the expanded operation keys partition into engine slices, Phase 3 and evid
 	// Quality leave the frame question for their slices, G8 and G8b, as provider unsupported, and the
 	// Official page's layered SVG generation adds one Phase 3 key. Flux 3.1's four keys add four to the
 	// slices: two G7 text keys, one G8 frame key and one G8b reference key. At c7d4ccd the catalog
-	// lists them, so the frame and reference keys move to the frame-size question.
-	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(461);
+	// lists them, so the frame and reference keys move to the frame-size question. The measured Save
+	// limit moves wan2.2-text-to-video-fast's text key from the Save-bound question to G7.
+	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(462);
 	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(170);
-	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(84);
+	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(83);
 	const toapisText = keys.filter(
 		({ provider, operation }) => provider === "toapis" && operation === "text-to-image",
 	);
@@ -1292,8 +1294,9 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// and 3.0 Turbo's Standard and Pro text keys (−7, 2026-12-10). Rule 7 covers Kling 4.0's and 4.0 Flash's.
 	// The 2026-12-10 re-pin adds Nano Banana 3 Official's text-to-svg; the retired Veo 3.1 keys were
 	// never pending. Flux 3.1's four keys join pending: the catalog does not list them. Once c7d4ccd
-	// lists them, the frame and reference keys are held on their frame size (−2).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(347);
+	// lists them, the frame and reference keys are held on their frame size (−2). The measured Save
+	// limit leaves wan2.2-text-to-video-fast's text key pending on one-output evidence (+1).
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(348);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -2448,11 +2451,12 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// Banana 3 Official's text-to-svg joins (pending +1). Flux 3.1's four keys and 15 options join
 	// pending (+19), and its four prompts take question 10 (without a path +4). Once c7d4ccd lists
 	// Flux 3.1, its frame and reference keys and their ratio and resolution take the frame hold
-	// (pending −6, without a path +6).
+	// (pending −6, without a path +6). wan2.2-text-to-video-fast's measured Save limit moves its key
+	// and seed off question 11 to one-output evidence (pending +2, without a path −2).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1403,
+		pending: 1405,
 		envelope: 76,
-		withoutPath: 696,
+		withoutPath: 694,
 		total: 2175,
 	});
 	// Of 715 keys, 227 can queue, 20 are provider-unsupported and 44 are listed gaps.
@@ -2596,12 +2600,13 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// One output by default offers ToAPIs Kling Image 4.0's `n` (pending −2). The 2026-12-10 re-pin
 	// follows the measured figure above (pending −2, without a path −27), and so do Flux 3.1's
 	// placements (pending +19, without a path +4) and their frame hold at c7d4ccd (pending −6,
-	// without a path +6).
+	// without a path +6), and so does wan2.2-text-to-video-fast's measured Save limit (pending +2,
+	// without a path −2).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 76,
-		pending: 1408,
-		withoutPath: 696,
+		pending: 1410,
+		withoutPath: 694,
 		total: 2180,
 	});
 	// Without G6b's two registrations, each class is one more B item.
@@ -2804,11 +2809,16 @@ describe("G14's obligations on text-to-video (G7 T11; G14 §8 tests 2, 3 and 7, 
 	});
 
 	test("held keys: W only when the hold is the only blocker, R for kling-1.6, and no offered key holds", () => {
-		for (const model of ["hailuo-02", "hailuo-2.3", "wan2.2-text-to-video-fast", "kling-o3/pro"])
+		for (const model of ["hailuo-02", "hailuo-2.3", "kling-o3/pro"])
 			expect(text(model).find((item) => !item.option)).toMatchObject({
 				state: "unknown",
 				question: 11,
 			});
+		// Its measured Save limit lifts the Save hold, and one-output evidence keeps it pending.
+		expect(text("wan2.2-text-to-video-fast").find((item) => !item.option)).toMatchObject({
+			state: "pending",
+			reason: "G7; no evidence of one output",
+		});
 		for (const model of ["kling-1.6/pro", "kling-1.6/standard"])
 			for (const item of text(model)) {
 				expect(item).toMatchObject({ state: "pending", reason: "G7" });
@@ -3646,7 +3656,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// so are Flux 3.1's four until c7d4ccd lists them; then its frame and reference keys are unknown
 	// on their frame size.
 	expect(report).toContain(
-		"Keys: verified 33, contract-covered 215, pending 347, unsupported 20, unknown 100.",
+		"Keys: verified 33, contract-covered 215, pending 348, unsupported 20, unknown 99.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -3696,8 +3706,10 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// (unknown +1). Flux 3.1's four keys add 19: 15 pending while the catalog does not list them, and
 	// four prompts without a documented limit (unknown, question 10). At c7d4ccd the frame and
 	// reference keys' ratio and resolution take the frame hold (pending −4, unknown +4).
+	// wan2.2-text-to-video-fast's measured Save limit leaves its seed pending on one-output evidence
+	// rather than its unstated maximum (pending +1, unknown −1).
 	expect(report).toContain(
-		"2788 (Poyo.ai 2008, ToAPIs 780); verified 138, contract-covered 926, pending 1128, unsupported 0, unknown 596.",
+		"2788 (Poyo.ai 2008, ToAPIs 780); verified 138, contract-covered 926, pending 1129, unsupported 0, unknown 595.",
 	);
 	// The ToAPIs ledger's 20 HappyWan and Nano Banana 3 keys add no option items: no descriptor
 	// types them yet. T2 qualifies ToAPIs' more than one output: −1 B, +8 C. T3: −3 A, −6 C.

@@ -31,6 +31,7 @@ import type {
 	QueuePrice,
 	QueueReferences,
 	QueueRow,
+	QueueSave,
 } from "../../src/lib/shared/media-catalog/queue-row";
 import { reviewedRules } from "../../src/lib/shared/media-catalog/rules";
 import { type Schema, validateBody } from "../../src/lib/shared/media-catalog/schema";
@@ -52,7 +53,7 @@ import {
 import { unpricedFor } from "../pricing/providers/poyo/unpriced";
 import type { DerivedOption, DerivedRow } from "./derive";
 import { excludedOn, narrowedDomain, offeredDomain, verifiedTiers } from "./domains";
-import { firstHold, holds, saveSeconds, videoCells, videoClass } from "./holds";
+import { firstHold, holds, measuredSave, saveSeconds, videoCells, videoClass } from "./holds";
 import { sha256 } from "./project";
 import catalog from "./sources/poyo-c7d4ccd.json";
 import openapi from "./sources/poyo-openapi-2026-12-10.json";
@@ -310,10 +311,16 @@ function startingCell(cells: OfferedCells, fields: readonly QueueField[]) {
 	return cells.offered.reduce((best, cell) => (score(cell) > score(best) ? cell : best));
 }
 
-/** A video row's Save limit: the documented maximum duration and the words that state it. */
-function saveLimit(row: DerivedRow, operation: QueueOperation) {
+/**
+ * A video row's Save limit: the documented maximum duration and the words that state it, or a
+ * reviewed measured limit and how it was measured where the row has no duration field.
+ */
+function saveLimit(row: DerivedRow, operation: QueueOperation): QueueSave | undefined {
 	const seconds = saveSeconds(row, operation);
-	if (seconds === null) return undefined;
+	if (seconds === null) {
+		const measured = measuredSave(row, operation);
+		return measured ? { ...measured, basis: "measured" } : undefined;
+	}
 	const typed = reviewedRules.find(
 		(rule) =>
 			rule.field === "duration" &&

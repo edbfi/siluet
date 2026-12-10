@@ -19,6 +19,7 @@ import {
 	changedPaths,
 	committedBaseline,
 	drift,
+	evidenceSourcePages,
 	fetchMirror,
 	frameSourcePages,
 	headRevision,
@@ -713,7 +714,9 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	expect(inventoryWatched.some(({ url }) => new URL(url).host !== "docs.toapis.com")).toBe(false);
 	expect(
 		baseline.pages
-			.filter((page) => !["rest", "poyo-model", "frame-source"].includes(page.kind))
+			.filter(
+				(page) => !["rest", "poyo-model", "frame-source", "evidence-source"].includes(page.kind),
+			)
 			.map(({ kind, url, sha256 }) => ({ kind, url, sha256 })),
 	).toEqual([
 		{
@@ -1406,6 +1409,27 @@ describe("Poyo.ai model pages (G7)", () => {
 				reviewed: ["Reference or source videos for reference-to-video, up to 5 videos."],
 			});
 		expect(verdict("minimax-h3-max")).toEqual({ problems: [], frames: [], references: [] });
+	});
+});
+
+describe("evidence source pages", () => {
+	const pages = committedBaseline().pages.filter((page) => page.kind === "evidence-source");
+	test("each measured Save limit's docs page is watched at the digest its record ran under", () => {
+		expect(pages).toEqual(evidenceSourcePages());
+		expect(pages.filter(({ note }) => note.startsWith("measured Save: "))).toEqual([
+			{
+				kind: "evidence-source",
+				url: "https://docs.poyo.ai/api-manual/video-series/wan2.2-text-to-video-fast.md",
+				sha256: "6c3555aa59d1bd40b80a9ce8188bce5e99aac40c55ecfdd77a0541e574d0da61",
+				note: "measured Save: wan2.2-text-to-video-fast text-to-video",
+			},
+		]);
+		// A page that changes, such as one that comes to state an output length, is drift.
+		const [page] = pages;
+		const changed = drift(committedBaseline(), (path) =>
+			path === mirrorPath(page.url) ? "Output length: 5 seconds." : undefined,
+		);
+		expect(changed.findings.some((finding) => finding.subject === page.url)).toBe(true);
 	});
 });
 

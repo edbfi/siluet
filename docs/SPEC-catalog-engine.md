@@ -368,6 +368,8 @@ Every shipped limit keeps its value and basis: Seedance generation and keyframe 
 
 Otherwise the row is Review-only.
 
+A measured limit lives in `providers/poyo/measured-saves.ts`. It binds the record's digest, the row's catalog schema digest and the docs page the record ran under, and it holds only while the row has no duration field in any form, the record settled an MP4 whose clip the review names, and the measured length is at most the limit plus Gallery's 1 s allowance. A re-pin that changes the schema drops it, and `catalog:drift` watches the page. A documented maximum always comes first. The first one, reviewed on 2026-12-10, is `wan2.2-text-to-video-fast`'s 5 s from its 5.031 s check ([per-mode limits](SPEC-video-save-limits.md)). It lifts that key's Save hold, and the key stays Review-only on its next missing fact, one-output evidence, which a check cannot settle ([rule 1](decisions.md#toapis-text-to-video-admission)). The tag count does not change (556 on `641f967`): the key stays in A, its item moves from question 11 to G7 pending, and so does its `seed` item.
+
 - `0`, `-1` and other unbounded durations are never offered as a choice. A source-following edit may send a fixed wire sentinel when its operation has an independently evidenced cap, such as the exact route bound on the shipped Seedance edit. Shipped Seedance edit sends `-1` this way. ToAPIs `seedance-2-5-flash` video-edit is the derived fixture.
 - Resolution values match case-insensitively and are sent verbatim.
 - A row without a resolution field needs a documented frame bound, such as `wan2.5-text-to-video`'s pixel ratios (`1920*1080`), or for a single-cell text key the measured frame below.
