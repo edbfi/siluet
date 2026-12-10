@@ -147,6 +147,68 @@ test("a started studio still refuses a second runtime in the same process", asyn
 	}
 });
 
+test("a non-file Queue request paused before admission observes the production stop signal", async () => {
+	process.env.SILUET_SERVER_PORT = "5999";
+	process.env.SILUET_SERVER_ORIGIN = "http://127.0.0.1:5999";
+	const lifecycle: EventEmitter = process;
+	const ready = () => {};
+	lifecycle.on("siluet:ready", ready);
+	const paused = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	let armed = false;
+	const open = runtimeInstallation.openRuntimeInstallation;
+	spyOn(runtimeInstallation, "openRuntimeInstallation").mockImplementationOnce(async (...args) => {
+		const db = await open(...args);
+		await providerStore(db).save("poyo", "fixture-poyo", Date.now(), true, 0);
+		const use = db.use;
+		return Object.assign(db, {
+			use: (async (work) => {
+				if (armed) {
+					armed = false;
+					paused.resolve();
+					await release.promise;
+				}
+				return use(work);
+			}) as typeof use,
+		});
+	});
+	const track = tracking.createJobTracking;
+	const dispatch = mock(async () => {});
+	spyOn(tracking, "createJobTracking").mockImplementation((...args) => ({
+		...track(...args),
+		dispatch,
+	}));
+	const runtime = await initializeOwner(false);
+	try {
+		const input = parseQueueRequest({
+			draft: { ...createSeedreamDraft("poyo", "generate"), prompt: "fixture" },
+			count: 1,
+			retryLimit: 0,
+			acceptUnknown: false,
+		});
+		if (!input) throw new Error("Invalid fixture.");
+		const review = await runtime.queue.review("owner", input);
+		if (!("token" in review)) throw new Error("Expected Review");
+		armed = true;
+		const submitted = runtime.queue.submit("owner", {
+			...input,
+			token: review.token,
+			acceptUnknown: true,
+		});
+		await paused.promise;
+		lifecycle.emit("siluet:stopping");
+		release.resolve();
+		expect(await submitted).toEqual({ error: "closing" });
+		expect(dispatch).not.toHaveBeenCalled();
+	} finally {
+		release.resolve();
+		await runtime.close();
+		lifecycle.off("siluet:ready", ready);
+		lifecycle.removeAllListeners("siluet:stopping");
+		lifecycle.removeAllListeners("sveltekit:shutdown");
+	}
+});
+
 test("a failed dev start leaves the next dev reload free to open", async () => {
 	(console.info as Mock<typeof console.info>).mockImplementationOnce(() => {
 		throw new Error("announce failed");

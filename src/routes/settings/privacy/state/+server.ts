@@ -8,11 +8,9 @@ import type { RequestHandler } from "./$types";
  */
 export const GET: RequestHandler = async ({ locals }) => {
 	if (!locals.owner) error(404);
-	const [setting, prompts] = await Promise.all([
-		locals.studio.cleaning.read().catch(() => null),
-		locals.studio.prompts.status().catch(() => null),
-	]);
-	if (!setting) error(503);
+	const state = await locals.studio.prompts.privacy.state().catch(() => null);
+	if (!state) error(503);
+	const { cleaning: setting, prompts } = state;
 	return json(
 		{
 			...setting,

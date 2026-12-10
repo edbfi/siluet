@@ -8,13 +8,13 @@ import { type PromptStore, promptLines } from "./store";
  * entries and waits for every admitted claim, so the prompt queue drains only after the last
  * save a committed claim will queue.
  */
-export function createClaimAdmission() {
+export function createClaimAdmission(shutdown?: AbortSignal) {
 	let closed = false;
 	const admitted = new Set<Promise<void>>();
 	return {
 		/** A ticket for one claim, or null once shutdown has begun. */
 		enter() {
-			if (closed) return null;
+			if (closed || shutdown?.aborted) return null;
 			let leave = () => {};
 			const done = new Promise<void>((resolve) => {
 				leave = resolve;

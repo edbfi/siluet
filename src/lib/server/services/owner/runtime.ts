@@ -91,7 +91,8 @@ async function openOwner(dev: boolean) {
 		const promptStore = createPromptStore(installation);
 		started = promptStore;
 		await promptStore.startup();
-		const claimAdmission = createClaimAdmission();
+		const shutdown = new AbortController();
+		const claimAdmission = createClaimAdmission(shutdown.signal);
 		const prompts = promptClaims(claimAdmission, promptStore);
 		const stages = createStages(await scratch.scope("image"));
 		// Owner changes that remove sessions also retire their bearers and staged copies, in
@@ -104,7 +105,6 @@ async function openOwner(dev: boolean) {
 				stages.retireSessions(digests);
 			},
 		};
-		const shutdown = new AbortController();
 		const cleaning = mediaCleaning(installation);
 		const prepareMedia = createMediaPreparation(installation, {
 			shutdown: shutdown.signal,

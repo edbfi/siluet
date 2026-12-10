@@ -70,7 +70,7 @@ export function createPromptStore(
 	let tail: Promise<unknown> = Promise.resolve();
 
 	function slot<T>(work: () => Promise<T>): Promise<T> {
-		const result = tail.then(work);
+		const result = tail.then(() => work());
 		tail = result.catch(() => {});
 		return result;
 	}
@@ -164,8 +164,8 @@ export function createPromptStore(
 		}
 	}
 
-	async function status(): Promise<PromptStatus> {
-		const setting = await read();
+	async function status(snapshot?: PromptStorage): Promise<PromptStatus> {
+		const setting = snapshot ?? (await read());
 		if (!setting.enabled)
 			return deleting
 				? { ...setting, count: null, state: "deleting", remains }

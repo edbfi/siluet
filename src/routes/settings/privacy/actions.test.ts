@@ -94,6 +94,25 @@ describe("Settings › Privacy server rules", () => {
 		});
 	});
 
+	test("a state read queued behind an offer returns both committed revisions", async () => {
+		const release = Promise.withResolvers<void>();
+		const held = store.exclusive(() => release.promise);
+		const offer = promptPrivacy(installation, store).offer(
+			{ enabled: false, expectedRevision: 0 },
+			{ enabled: false, expectedRevision: 0, confirm: true },
+		);
+		const state = GET(event({}) as never);
+		// Let independent installation reads settle before the offer can commit.
+		await installation.use(async () => {});
+		release.resolve();
+		await held;
+		expect(await offer).toMatchObject({ status: 200 });
+		expect(await (await state).json()).toMatchObject({
+			enabled: false,
+			revision: 1,
+			prompts: { enabled: false, revision: 1 },
+		});
+	});
 	test("?/cleaning saves Remove metadata before upload as the default action did", async () => {
 		expect(unwrap(await actions.cleaning(event({ expectedRevision: "0" })))).toEqual({
 			status: 200,

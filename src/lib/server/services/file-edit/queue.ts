@@ -1307,14 +1307,14 @@ export async function createFileQueue(
 												plan.send.slots.length,
 												localReferenceLimit(provider),
 											);
-											// After the last write: a shutdown or an expiry during the writes rolls back.
+											storage = prompts && (await readPromptStorageIn(trx));
+											// Recheck after the final database read so an interrupted claim rolls back.
 											// Shutdown wins: `closing` keeps a lost request's Retry, `stale` would clear it.
 											if (closed) {
 												refused = closing;
 												throw new StageError("Shutting down.");
 											}
 											if (!valid()) throw new StageError("Review expired.");
-											storage = prompts && (await readPromptStorageIn(trx));
 											return true;
 										},
 										{ behavior: "immediate" },

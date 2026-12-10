@@ -2,7 +2,7 @@ import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import type { PromptsView } from "../../../shared/prompts/privacy";
 import type { Installation } from "../../db/installation";
 import { readCleaningIn, writeCleaningIn } from "../../db/media-cleaning";
-import type { PromptStorage } from "../../db/prompt-storage";
+import { type PromptStorage, readPromptStorageIn } from "../../db/prompt-storage";
 import type { PromptStore } from "./store";
 
 // The Privacy rules for Save prompts (SPEC-stored-prompts "Server"), applied before any setting
@@ -53,6 +53,18 @@ async function withView<A extends Settled>(answer: A, status: () => Promise<Prom
 
 export function promptPrivacy(installation: Pick<Installation, "use">, store: PromptStore) {
 	return {
+		/** A single settings snapshot, queued behind every offer and its deletion. */
+		state() {
+			return store.exclusive(async ({ status }) => {
+				const { cleaning, storage } = await installation.use((db) =>
+					db.transaction(async (tx) => ({
+						cleaning: await readCleaningIn(tx),
+						storage: await readPromptStorageIn(tx).catch(() => null),
+					})),
+				);
+				return { cleaning, prompts: storage && (await status(storage).catch(() => null)) };
+			});
+		},
 		/** `?/prompts`: turn storing on or off, or run Delete now while it is off. */
 		set(request: PromptRequest) {
 			return store.exclusive(async ({ read, commit, deletion, status }) => {
