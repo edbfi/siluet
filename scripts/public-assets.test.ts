@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { providerKeyFilename } from "../src/lib/server/db/provider-key";
@@ -225,6 +225,47 @@ test("the dev server refuses a directory whose index file links to the prompt st
 		expect(leaks).toEqual([]);
 	} finally {
 		await server.close();
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test("the dev server refuses a directory it cannot list, whose index could link to the prompt store", async () => {
+	const { createServer } = await import("vite");
+	const root = await mkdtemp(join(tmpdir(), "siluet-dev-unlisted-"));
+	const store = join(root, "data", "prompts", "3.db");
+	await mkdir(join(root, "data", "prompts"), { recursive: true });
+	await writeFile(store, "sentinel prompt bytes");
+	await mkdir(join(root, "hidden"));
+	for (const name of ["index.html", "index.js"]) await symlink(store, join(root, "hidden", name));
+	// Search but not list: a named index can still be opened.
+	await chmod(join(root, "hidden"), 0o311);
+	const server = await createServer({
+		root,
+		configFile: false,
+		appType: "custom",
+		optimizeDeps: { noDiscovery: true },
+		plugins: [refuseStorageAliases()],
+		server: {
+			host: "127.0.0.1",
+			port: 0,
+			watch: null,
+			hmr: false,
+			fs: { deny: ownerStorageDeny },
+		},
+	});
+	try {
+		await server.listen();
+		const origin = server.resolvedUrls?.local[0];
+		if (!origin) throw new Error("Missing dev server address.");
+		const leaks: string[] = [];
+		for (const path of ["hidden", "hidden/", "hidden?import", `@fs${root}/hidden`]) {
+			const response = await fetch(new URL(path, origin));
+			if ((await response.text()).includes("sentinel")) leaks.push(path);
+		}
+		expect(leaks).toEqual([]);
+	} finally {
+		await server.close();
+		await chmod(join(root, "hidden"), 0o700);
 		await rm(root, { recursive: true, force: true });
 	}
 });

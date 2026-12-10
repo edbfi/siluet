@@ -122,7 +122,9 @@ export function refuseStorageAliases(): Plugin {
 async function refused(config: ServingConfig, path: string) {
 	if (await linksToDenied(config, path)) return true;
 	if (!(await stat(path).catch(() => null))?.isDirectory()) return false;
-	const names = await readdir(path).catch(() => []);
+	// A directory Siluet cannot list could still serve an index link: refuse it.
+	const names = await readdir(path).catch(() => null);
+	if (names === null) return true;
 	for (const name of names)
 		if (
 			(name === "index" || name.startsWith("index.")) &&

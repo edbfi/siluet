@@ -137,6 +137,8 @@ const promptsEnhance: SubmitFunction = ({ formData, submitter, cancel }) => {
 	if (intent === "on") formData.set("prompts", "on");
 	else if (intent === "off") formData.set("confirm", "delete");
 	promptPending = true;
+	// A new answer replaces the last one: an earlier "Saved." never sits beside this action's error.
+	status = null;
 	if (fromDialog) dialogError = null;
 	return async ({ result }) => {
 		try {
