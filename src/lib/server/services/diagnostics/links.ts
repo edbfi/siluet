@@ -3,9 +3,11 @@
  * provider may echo a signed upload link anywhere in its reply, so an upload event withholds
  * such a response instead of hiding parts of it. The text is unsafe when it holds a link, a
  * `://`, a `//` before a host character or `[`, or a dotted host, with or without a port, before
- * `/` or `?`; or any escape that could spell one: `&#`, a named HTML entity (`&`, a letter, any
- * letters or digits, `;`), a percent escape (`%` and two hex digits), or a backslash `\u`, `\x`
- * or `\/`. Nothing is decoded: one linear scan over at most the 64 KiB read, so a read is
+ * `/` or `?`; a query string (`?` or `&`, then one or more of `[A-Za-z0-9_.~-]`, then `=`), or a
+ * path before a query (`/`, any path characters, then `?`), since a signature can be quoted
+ * without its host; or any escape that could spell one: `&#`, a named HTML entity (`&`, a letter,
+ * any letters or digits, `;`), a percent escape (`%` and two hex digits), or a backslash `\u`,
+ * `\x` or `\/`. Nothing is decoded: one linear scan over at most the 64 KiB read, so a read is
  * classified in milliseconds.
  */
 export function unsafeUploadText(read: string): boolean {
@@ -13,6 +15,10 @@ export function unsafeUploadText(read: string): boolean {
 	let run = false;
 	let dot = false;
 	let dotted = false;
+	/** Characters of a query key since a `?` or `&`, or -1 outside one. */
+	let key = -1;
+	/** Inside a path: a `/`, then path characters only. */
+	let path = false;
 	for (let i = 0; i < text.length; i++) {
 		const char = text[i];
 		const next = text[i + 1];
@@ -22,6 +28,10 @@ export function unsafeUploadText(read: string): boolean {
 		if (char === "&" && (next === "#" || entity(text, i + 1))) return true;
 		if (char === "%" && hex(next) && hex(text[i + 2])) return true;
 		if (char === "\\" && (next === "u" || next === "x" || next === "/")) return true;
+		if (char === "?" && path) return true;
+		if (char === "=" && key > 0) return true;
+		key = char === "?" || char === "&" ? 0 : key >= 0 && keyChar(char) ? key + 1 : -1;
+		path = char === "/" || (path && pathChar(char));
 		if (hostChar(char)) {
 			if (dot) dotted = true;
 			run = true;
@@ -49,6 +59,13 @@ const digit = (char: string | undefined) => char !== undefined && char >= "0" &&
 const hex = (char: string | undefined) =>
 	digit(char) ||
 	(char !== undefined && ((char >= "a" && char <= "f") || (char >= "A" && char <= "F")));
+
+/** A query key character: `[A-Za-z0-9_.~-]`. */
+const keyChar = (char: string) =>
+	letter(char) || digit(char) || char === "_" || char === "." || char === "~" || char === "-";
+
+/** A path character: a key character, `%` or `/`. */
+const pathChar = (char: string) => keyChar(char) || char === "%" || char === "/";
 
 /** A host label character: an ASCII letter, digit, `-` or `_`, or any non-ASCII character. */
 function hostChar(char: string) {

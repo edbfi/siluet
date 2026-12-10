@@ -33,8 +33,8 @@ export type Reply =
 			headers?: Record<string, string>;
 			/** Answer before reading the request body. */
 			early?: boolean;
-			/** Fail while the response body is read. */
-			cut?: boolean;
+			/** Fail while the response body is read, after 5 characters or the number given. */
+			cut?: boolean | number;
 	  }
 	| { fail: string; read: boolean }
 	| { hang: true };
@@ -142,7 +142,11 @@ export async function uploadRun(
 				return new Response(
 					new ReadableStream({
 						start(controller) {
-							controller.enqueue(new TextEncoder().encode(payload.slice(0, 5)));
+							controller.enqueue(
+								new TextEncoder().encode(
+									payload.slice(0, typeof reply.cut === "number" ? reply.cut : 5),
+								),
+							);
 							controller.error(new Error("connection lost"));
 						},
 					}),

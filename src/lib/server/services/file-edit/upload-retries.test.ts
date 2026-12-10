@@ -974,6 +974,133 @@ describe("failure records", () => {
 		expect(kept?.ids.providerRequest).toEqual({ from: "x-request-id", id: sig });
 	});
 
+	test("a response quoting a query string, with or without its path, is withheld with its request ID", async () => {
+		const value = "QsigVALUE8812";
+		for (const quoted of [`/u?sig=${value}`, `?sig=${value}`]) {
+			const run = await uploadRun("poyo", [
+				{
+					status: 400,
+					body: { success: false, code: 400, msg: `bad link ${quoted}; got ${value}` },
+					headers: { "x-request-id": value },
+				},
+			]);
+			const kept = stored(run.events.at(-1));
+			expect(kept?.type).toBe("upload.failed");
+			expect(kept?.detail.providerTextWithheld).toBe(true);
+			expect(kept?.excerpt).toBeNull();
+			expect(kept?.ids.providerRequest).toBeNull();
+			expect(JSON.stringify(kept)).not.toContain(value);
+		}
+		for (const msg of [
+			"Invalid file: unsupported type",
+			"size must be <= 30 MB",
+			"rate limited, retry later",
+		]) {
+			const run = await uploadRun("poyo", [
+				{
+					status: 400,
+					body: { success: false, code: 400, msg },
+					headers: { "x-request-id": "req_01HCLEAN" },
+				},
+			]);
+			const kept = stored(run.events.at(-1));
+			expect(kept?.detail.providerTextWithheld).toBeUndefined();
+			expect(kept?.excerpt?.msg).toBeDefined();
+			expect(kept?.ids.providerRequest).toEqual({ from: "x-request-id", id: "req_01HCLEAN" });
+		}
+	});
+
+	test("a response whose read fails is withheld with its request ID, and so are the file's later events", async () => {
+		const sig = "Zq81sigCUTECHO7741";
+		const text = JSON.stringify({
+			success: false,
+			msg: `busy, see https://cdn.example/u?sig=${sig}`,
+		});
+		const run = await uploadRun("poyo", [
+			{ status: 503, text, cut: text.length, headers: { "x-request-id": sig } },
+			{
+				status: 400,
+				body: { success: false, code: 400, msg: "bad file" },
+				headers: { "x-request-id": "req_01HAFTER" },
+			},
+		]);
+		expect(run.events.map((event) => event.type)).toEqual([
+			"upload.started",
+			"upload.attempt.failed",
+			"upload.failed",
+		]);
+		for (const event of run.events.slice(1)) {
+			const kept = stored(event);
+			expect(kept?.detail.providerTextWithheld).toBe(true);
+			expect(kept?.excerpt).toBeNull();
+			expect(kept?.ids.providerRequest).toBeNull();
+			expect(JSON.stringify(kept)).not.toContain(sig);
+		}
+	});
+
+	test("a hold after an unsafe response withholds too, though it has no response", async () => {
+		const run = await uploadRun(
+			"poyo",
+			[
+				{
+					status: 503,
+					body: { success: false, msg: "busy, see https://cdn.example/u?sig=Zq81" },
+					headers: { "x-request-id": "req_01HFIRST" },
+				},
+				receipt("poyo"),
+			],
+			{
+				onPost: async (n, clock, db) => {
+					if (n === 1)
+						await db.use((tx) =>
+							tx.run(
+								sql`UPDATE provider_gate SET upload_after=${clock.now + 60_000} WHERE provider='poyo'`,
+							),
+						);
+				},
+			},
+		);
+		const waiting = run.events.find((event) => event.type === "upload.waiting");
+		expect(waiting?.detail).toMatchObject({ wait: "hold" });
+		const kept = stored(waiting);
+		expect(kept?.detail.providerTextWithheld).toBe(true);
+		expect(kept?.ids.providerRequest).toBeNull();
+	});
+
+	test("an expiry after the retry loop withholds for an unsafe file and not for a clean one", async () => {
+		for (const [second, withheld] of [
+			[{ fail: "ECONNREFUSED", read: false }, undefined],
+			[
+				{ status: 503, body: { success: false, msg: "busy, see https://cdn.example/u?sig=Zq81" } },
+				true,
+			],
+		] as const) {
+			const run = await uploadRun(
+				"poyo",
+				[
+					receipt("poyo", 1, { expires_at: new Date(start + 500).toISOString() }),
+					second,
+					receipt("poyo", 2),
+				],
+				{ files: 2 },
+			);
+			const expired = (position: number) =>
+				stored(
+					run.events.find(
+						(event) =>
+							event.type === "upload.failed" &&
+							event.detail?.position === position &&
+							event.detail?.reason === "expired",
+					),
+				);
+			// The expired slot's receipt held its link; its event comes from the dispatcher.
+			expect(expired(1)?.detail.providerTextWithheld).toBe(true);
+			expect(expired(1)?.ids.providerRequest).toBeNull();
+			expect(expired(2)?.detail.providerTextWithheld).toBe(withheld);
+			expect(expired(2)?.ids.providerRequest).toBeNull();
+		}
+	});
+
 	test("an unusable or expired receipt's text is withheld, so its query value echoed apart is too", async () => {
 		const echo = (extra: Record<string, unknown>) => {
 			const reply = receipt("poyo", 1, extra);
@@ -1143,7 +1270,7 @@ describe("failure records", () => {
 		expect(failed?.detail).toMatchObject({ position: 2, files: 2 });
 	});
 
-	test("ids.providerRequest: a ToAPIs x-request-id, none at all, and one before an interrupted body", async () => {
+	test("ids.providerRequest: a ToAPIs x-request-id, none at all, and none with an interrupted body", async () => {
 		const cases: [Reply, unknown][] = [
 			[
 				{ status: 503, text: "busy", headers: { "x-request-id": "req_01HZXK4T9V7Q" } },
@@ -1151,8 +1278,9 @@ describe("failure records", () => {
 			],
 			[{ status: 503, text: "busy" }, null],
 			[
+				// An incomplete read may have held a link: its header request ID is withheld too.
 				{ ...receipt("toapis", 9), cut: true, headers: { "x-request-id": "req_cut_01HZXK" } },
-				{ from: "x-request-id", id: "req_cut_01HZXK" },
+				null,
 			],
 		];
 		for (const [reply, expected] of cases) {

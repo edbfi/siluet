@@ -250,7 +250,7 @@ describe("excerpts", () => {
 			// RFC 9110 §11.2 allows whitespace around a parameter's `=`.
 			'username = "alice", realm = "x", response = "6629fae49393a05397450978507c4ef1"',
 			// Header-like text inside a quoted parameter is not the next header.
-			`username="alice", uri="/x?Authorization: y", ${response}`,
+			`username="alice", uri="/x#Authorization: y", ${response}`,
 		]) {
 			const message = `rejected Authorization: Digest ${digest}`;
 			const stored = event(
@@ -261,6 +261,19 @@ describe("excerpts", () => {
 				message: "rejected Authorization: Bearer [hidden]",
 			});
 		}
+		// A quoted path before a query is withheld whole, as a link would be.
+		const quoted = event(
+			upload({
+				response: {
+					body: JSON.stringify({
+						success: false,
+						message: `rejected Authorization: Digest uri="/x?Authorization: y", ${response}`,
+					}),
+				},
+			}),
+		);
+		expect(quoted.excerpt).toBeNull();
+		expect(quoted.detail.providerTextWithheld).toBe(true);
 	});
 
 	test("an unquoted Authorization header ends at its line, so the next line's reason stays", () => {
@@ -1417,9 +1430,13 @@ describe("upload text with a link", () => {
 		expect(failure(dense).detail.providerTextWithheld).toBe(true);
 		expect(fastestRun(() => failure(dense))).toBeLessThan(500);
 		// Near misses read every character: dotted runs without a slash, signs that start no
-		// escape, and `/ /`.
+		// escape or query, and `/ /`.
 		for (const unit of [
 			"a.b ",
+			"?a ",
+			"?=",
+			"&a b=",
+			"/a ?",
 			"%2g",
 			"u0025",
 			"& #",

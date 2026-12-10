@@ -35,7 +35,8 @@ type SendStop =
 	| { reason: "interrupted" }
 	| { reason: "expired-link"; slot: number }
 	| { reason: "cooldown"; until: number };
-type Hosted = { url: string; expiresAt?: number };
+/** A stored receipt; `unsafe` when a response for its file was (SPEC-upload-activity §6). */
+type Hosted = { url: string; expiresAt?: number; unsafe: boolean };
 
 /**
  * Send one claimed file job: each file slot's upload in reference order, then one edit that
@@ -140,6 +141,8 @@ export function fileDispatcher(
 					files: planned.length,
 					...(stage && { mime: stage.mime, bytes: stage.size }),
 					reason: "expired",
+					// No response of its own, but its file's responses were withheld.
+					...(hosted.get(slot)?.unsafe && { providerTextWithheld: true }),
 				},
 				sensitive: { credential: key, urls: [...sent.keys()] },
 			});
@@ -219,7 +222,11 @@ export function fileDispatcher(
 					if (other !== undefined) return await unusable("duplicate", other);
 					sent.set(uploaded.url, position);
 					for (const target of positions)
-						hosted.set(target, { url: uploaded.url, expiresAt: uploaded.expiresAt });
+						hosted.set(target, {
+							url: uploaded.url,
+							expiresAt: uploaded.expiresAt,
+							unsafe: uploaded.unsafe,
+						});
 					if (!(await phases.stored(id, position, now()))) return false;
 					verdict.succeeded();
 					// A Retry-After over 10 minutes stops the job; the stored copy stays recorded.

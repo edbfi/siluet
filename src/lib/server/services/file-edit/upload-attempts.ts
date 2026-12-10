@@ -81,6 +81,8 @@ export type Verdict = {
 export type UploadRun =
 	| (Ready & {
 			verdict: Verdict;
+			/** A response for this file was unsafe (SPEC-upload-activity §6): later events withhold. */
+			unsafe: boolean;
 			/** A `Retry-After` over 10 minutes came with the receipt: the job stops until then. */
 			throttledUntil?: number;
 	  })
@@ -151,10 +153,16 @@ export async function uploadWithRetries(
 	let waiting: string | undefined;
 	let started = false;
 	/**
-	 * SPEC-upload-activity §6: once a response for this file held a link or an escape, every later
-	 * event for the file withholds its provider fields and header request IDs too.
+	 * SPEC-upload-activity §6: once a response for this file held a link or an escape, or was not
+	 * read whole, every later event for the file withholds its provider fields and header request
+	 * IDs too, and marks `providerTextWithheld`, whether or not it has a response of its own.
 	 */
 	let unsafe = false;
+	/** Judge an attempt's response: a read that failed or stopped short may have cut a link. */
+	const judge = (facts: UploadFacts) => {
+		if (!unsafe && responded(facts))
+			unsafe = !facts.body || unsafeUploadText(new TextDecoder().decode(facts.body));
+	};
 
 	const event = (
 		type: string,
@@ -176,9 +184,8 @@ export async function uploadWithRetries(
 			...((type === "upload.failed" || type === "upload.succeeded") && { retriesUsed: retries }),
 		}))
 			if (value !== undefined && value !== null) kept[name] = value;
-		const response = facts?.status != null || facts?.headers.has("cf-ray");
-		if (response && facts?.body?.length && !unsafe)
-			unsafe = unsafeUploadText(new TextDecoder().decode(facts.body));
+		if (unsafe) kept.providerTextWithheld = true;
+		const response = facts !== null && responded(facts);
 		record({
 			type,
 			provider,
@@ -190,15 +197,14 @@ export async function uploadWithRetries(
 					? { method: "POST", endpoint, status: facts.status, ms: facts.ms ?? 0 }
 					: null,
 			detail: kept,
-			...(response &&
-				facts && {
-					response: {
-						headers: Object.fromEntries(facts.headers),
-						contentType: facts.headers.get("content-type"),
-						body: facts.body,
-						...(unsafe && { withhold: true }),
-					},
-				}),
+			...(response && {
+				response: {
+					headers: Object.fromEntries(facts.headers),
+					contentType: facts.headers.get("content-type"),
+					body: facts.body,
+					...(unsafe && { withhold: true }),
+				},
+			}),
 			// The attempt's own receipt URL is a known value too, whether or not the job can use it.
 			sensitive: {
 				credential: ctx.key,
@@ -388,6 +394,7 @@ export async function uploadWithRetries(
 			handoff.receipt.catch(() => ({ kind: "unknown" }) as const),
 			ctx.signal,
 		);
+		judge(facts);
 		const unsent = outcome.kind === "unknown" && outcome.sent === false;
 		if (!unsent) sent = attempt;
 		const spent = charge(!unsent);
@@ -413,6 +420,7 @@ export async function uploadWithRetries(
 			return {
 				...outcome,
 				...(hold?.throttled && hold.until !== null && { throttledUntil: hold.until }),
+				unsafe,
 				verdict: {
 					succeeded: () =>
 						event("upload.succeeded", facts, attempt, { ...detail, outcome: "stored" }),
@@ -492,6 +500,9 @@ export async function uploadWithRetries(
 		});
 	}
 }
+
+/** Response headers arrived, so the attempt has provider-derived fields to judge. */
+const responded = (facts: UploadFacts) => facts.status !== null || facts.headers.has("cf-ray");
 
 const isTransport = (value: unknown): value is CheckFetch => typeof value === "function";
 
