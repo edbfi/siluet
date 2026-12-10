@@ -1,5 +1,8 @@
 <script lang="ts">
-import { tick } from "svelte";
+import { onMount, tick } from "svelte";
+import type { UploadActivity } from "#lib/shared/activity/activity.ts";
+import { activityPoller } from "#lib/shared/activity/poller.ts";
+import { activityFigure, activityStatus } from "#lib/shared/activity/presentation.ts";
 import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
 import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
@@ -8,6 +11,7 @@ import { pickerToken } from "#lib/shared/media-catalog/picker.ts";
 import { releasedModels, releasedOperations } from "#lib/shared/media-catalog/registry.ts";
 import { enhance, type SubmitFunction } from "$app/forms";
 import { invalidate } from "$app/navigation";
+import { page } from "$app/state";
 import type { PageProps } from "./$types";
 import { fileCountLabel, fileStateLabel } from "./file-state.ts";
 import { styles } from "./jobs-styles.ts";
@@ -53,6 +57,69 @@ const slotStates = {
 	rejected: "Upload rejected",
 } as const;
 type Job = PageProps["data"]["jobs"][number];
+const filters = [
+	["all", "All"],
+	["active", "Active"],
+	["attention", "Needs attention"],
+	["saved", "Saved"],
+] as const;
+type Filter = (typeof filters)[number][0];
+const selected = $derived(
+	filters.find(([value]) => value === page.url.searchParams.get("filter"))?.[0] ?? "all",
+);
+const rows = $derived(
+	[
+		...data.batches.map((batch) => ({ id: batch.id, createdAt: batch.createdAt, batch })),
+		...data.jobs.map((job) => ({ id: job.id, createdAt: job.createdAt, job })),
+	].sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id)),
+);
+const visibleRows = $derived(
+	rows.filter((row) => {
+		if (selected === "all") return true;
+		if ("job" in row) return matches(row.job, selected);
+		return row.batch.requests.some((request) => {
+			if (selected === "saved") return request.attempts.some((job) => job.library === "saved");
+			if (selected === "active" && request.outcome === "pending" && !row.batch.reason) return true;
+			if (selected === "active") return request.attempts.some((job) => matches(job, selected));
+			if (["uncertain", "paused", "unsent", "failed", "rejected"].includes(request.outcome))
+				return true;
+			// A superseded attempt stays in history. A successful request can still need help saving.
+			return request.attempts.some((job) => job.state === "completed" && matches(job, selected));
+		});
+	}),
+);
+
+function matches(job: Job, filter: Exclude<Filter, "all">) {
+	if (filter === "saved") return job.library === "saved";
+	if (filter === "active")
+		return (
+			job.tracking === "automatic" ||
+			job.state === "submitting" ||
+			job.library === "waiting" ||
+			job.library === "saving" ||
+			!!data.retrying[job.id]
+		);
+	return (
+		job.tracking === "paused" ||
+		["unknown", "failed", "rejected", "unsent"].includes(job.state) ||
+		["unavailable", "unsupported", "webm", "failed", "expired", "needs-key", "paused"].includes(
+			job.library,
+		) ||
+		!!(job.set && job.set.saved < job.set.requested)
+	);
+}
+
+let uploads = $state.raw<Map<string, UploadActivity>>(new Map());
+onMount(() =>
+	activityPoller().subscribe(({ items }) => {
+		uploads = new Map(
+			items.flatMap((item) =>
+				"files" in item && item.phase === "uploading" ? [[item.job, item]] : [],
+			),
+		);
+	}),
+);
+
 // What automatic Save has done with a completed result (D9).
 function libraryText(job: Job) {
 	const kind = job.video ? "video" : "image";
@@ -178,6 +245,7 @@ function submit(id: string, action: Action): SubmitFunction {
 		{@const saved = job.library === "saved"}
 		{@const unsaved = ["waiting", "saving", "failed", "needs-key", "paused"].includes(job.library)}
 		{@const cooldown = job.nextReadAt && job.nextReadAt > data.now ? job.nextReadAt : null}
+		{@const upload = job.filePhase === "uploading" ? uploads.get(job.id) : undefined}
 		<article class={styles.job} aria-labelledby={`job-${job.id}-title`} id={`job-${job.id}`}>
 			<header>
 				<div class={styles.header}>
@@ -190,7 +258,7 @@ function submit(id: string, action: Action): SubmitFunction {
 							? `Attempt ${job.attempt}`
 							: `${releasedModels.find((model) => model.id === entry?.modelId)?.label ?? job.model} · ${provider}`}
 					</svelte:element>
-					<span class={styles.state} data-state={job.state} aria-live="polite"
+					<span class={styles.state} data-state={job.state}
 						>{job.throttled && job.batchId
 							? "Not admitted · throttled"
 							: ((job.filePhase &&
@@ -227,7 +295,17 @@ function submit(id: string, action: Action): SubmitFunction {
 				<!-- biome-ignore lint/a11y/noRedundantRoles: Safari needs an explicit role when list markers are hidden. -->
 				<ul class={styles.slots} role="list" aria-label="File uploads">
 					{#each job.file.slots as slot (slot.position)}
-						<li>{capitalised(slot.label)} · {slotStates[slot.outcome]}</li>
+						<li>
+							{capitalised(slot.label)} ·
+							{#if upload && upload.position === slot.position}
+								{@const figure = activityFigure(upload)}
+								{activityStatus(upload, false)}{figure !== null
+									? ` · about ${figure}% read for transfer`
+									: ""}
+							{:else}
+								{slotStates[slot.outcome]}
+							{/if}
+						</li>
 					{/each}
 				</ul>
 			{/if}
@@ -342,7 +420,6 @@ function submit(id: string, action: Action): SubmitFunction {
 					id={`job-${job.id}-library`}
 					tabindex="-1"
 					data-library={job.library}
-					aria-live="polite"
 				>
 					{libraryText(job)}
 				</p>
@@ -458,72 +535,87 @@ function submit(id: string, action: Action): SubmitFunction {
 	<p class={styles.intro}>
 		Track image and video requests. Siluet saves completed results to Gallery automatically.
 	</p>
+	<nav class={styles.filters} aria-label="Filter jobs">
+		{#each filters as [value, label] (value)}
+			<a
+				class={styles.filter}
+				href={value === "all" ? "/jobs" : `/jobs?filter=${value}`}
+				aria-current={value === selected ? "true" : undefined}
+			>
+				{label}
+			</a>
+		{/each}
+	</nav>
 	<div class={styles.list}>
-		{#each data.batches as batch (batch.id)}
-			<section class={styles.job} id={`job-${batch.id}`} aria-label="Image batch">
-				<h2 class={styles.heading}>Seedream 5.5 batch · {seedreamProviderNames[batch.provider]}</h2>
-				<p>{batch.requests.length} requests · {batch.retryLimit} extra attempts per request</p>
-				<p>
-					{batch.reason ? stopReasons[batch.reason] : "Dispatch authorized until"}
-					{#if !batch.reason}
-						{@render date(batch.deadline)}
-					{/if}
-				</p>
-				<p>
-					Accepted initial estimate ·
-					{batch.quote.status === "known" ? `${batch.quote.batch} credits` : "Unknown"}
-				</p>
-				{#if batch.reason}
+		{#each visibleRows as row (row.id)}
+			{#if "batch" in row}
+				{@const batch = row.batch}
+				<section class={styles.job} id={`job-${batch.id}`} aria-label="Image batch">
+					<h2 class={styles.heading}>
+						Seedream 5.5 batch · {seedreamProviderNames[batch.provider]}
+					</h2>
+					<p>{batch.requests.length} requests · {batch.retryLimit} extra attempts per request</p>
 					<p>
-						{batch.counts.successful} successful · {batch.counts.failed} failed ·
-						{batch.counts.rejected} rejected · {batch.counts.uncertain} uncertain ·
-						{batch.counts.unsent} unsent · {batch.counts.pending} pending ·
-						{batch.counts.paused} paused
-					</p>
-				{/if}
-				{#if batch.wallet}
-					<p>
-						Account balance movement ·
-						{#if batch.wallet.status === "observed"}
-							{batch.wallet.delta} credits ({batch.wallet.before} at
-							{@render date(batch.wallet.beforeAt)}, {batch.wallet.after} at
-							{@render date(batch.wallet.afterAt)}). Top-ups, reservations and other account
-							activity can affect this balance.
-						{:else}
-							Unavailable. {walletReasons[batch.wallet.reason]}
+						{batch.reason ? stopReasons[batch.reason] : "Dispatch authorized until"}
+						{#if !batch.reason}
+							{@render date(batch.deadline)}
 						{/if}
 					</p>
-				{/if}
-				{#if batch.settlement}
 					<p>
-						{#if batch.settlement.credits === null}
-							Total unknown
-						{:else}
-							{batch.settlement.complete ? "Confirmed total" : "Total unknown · known subtotal"} ·
-							{batch.settlement.credits} credits · ${batch.settlement.usd} USD
-						{/if}
+						Accepted initial estimate ·
+						{batch.quote.status === "known" ? `${batch.quote.batch} credits` : "Unknown"}
 					</p>
-				{/if}
-				{#each batch.requests as request (request.slot)}
-					<section aria-label={`Request ${request.slot}`}>
-						<h3>Request {request.slot} · {outcomeLabels[request.outcome]}</h3>
+					{#if batch.reason}
 						<p>
-							{request.used} of {1 + batch.retryLimit} attempts used{batch.reason &&
-							request.used < 1 + batch.retryLimit
-								? " · remaining attempts skipped"
-								: ""}
+							{batch.counts.successful} successful · {batch.counts.failed} failed ·
+							{batch.counts.rejected} rejected · {batch.counts.uncertain} uncertain ·
+							{batch.counts.unsent} unsent · {batch.counts.pending} pending ·
+							{batch.counts.paused} paused
 						</p>
-						{#each request.attempts as job (job.id)}
-							{@render jobRow(job)}
-						{/each}
-					</section>
-				{/each}
-			</section>
+					{/if}
+					{#if batch.wallet}
+						<p>
+							Account balance movement ·
+							{#if batch.wallet.status === "observed"}
+								{batch.wallet.delta} credits ({batch.wallet.before} at
+								{@render date(batch.wallet.beforeAt)}, {batch.wallet.after} at
+								{@render date(batch.wallet.afterAt)}). Top-ups, reservations and other account
+								activity can affect this balance.
+							{:else}
+								Unavailable. {walletReasons[batch.wallet.reason]}
+							{/if}
+						</p>
+					{/if}
+					{#if batch.settlement}
+						<p>
+							{#if batch.settlement.credits === null}
+								Total unknown
+							{:else}
+								{batch.settlement.complete ? "Confirmed total" : "Total unknown · known subtotal"} ·
+								{batch.settlement.credits} credits · ${batch.settlement.usd} USD
+							{/if}
+						</p>
+					{/if}
+					{#each batch.requests as request (request.slot)}
+						<section aria-label={`Request ${request.slot}`}>
+							<h3>Request {request.slot} · {outcomeLabels[request.outcome]}</h3>
+							<p>
+								{request.used} of {1 + batch.retryLimit} attempts used{batch.reason &&
+								request.used < 1 + batch.retryLimit
+									? " · remaining attempts skipped"
+									: ""}
+							</p>
+							{#each request.attempts as job (job.id)}
+								{@render jobRow(job)}
+							{/each}
+						</section>
+					{/each}
+				</section>
+			{:else}
+				{@render jobRow(row.job)}
+			{/if}
 		{/each}
-		{#each data.jobs as job (job.id)}
-			{@render jobRow(job)}
-		{/each}
-		{#if !data.jobs.length && !data.batches.length}
+		{#if !rows.length}
 			<div class={styles.job}>
 				<h2 class={styles.heading}>No jobs yet</h2>
 				<p class={styles.note}>Queue a reviewed image or video to follow its progress here.</p>
@@ -532,6 +624,8 @@ function submit(id: string, action: Action): SubmitFunction {
 					<a class={styles.link} href="/video">Open Video Studio</a>
 				</div>
 			</div>
+		{:else if !visibleRows.length}
+			<p class={styles.job}>No jobs match this filter.</p>
 		{/if}
 	</div>
 </div>

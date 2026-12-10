@@ -88,7 +88,14 @@ type Job = {
 	/** When the job entered its current phase. */
 	time: number;
 };
-type ActiveRow = Job & { phase: FilePhase | null };
+type DispatchFields = { batch_id: string | null; slot: number | null; attempt: number | null };
+type ActiveRow = Job &
+	DispatchFields & {
+		phase: FilePhase | null;
+		progress: number | null;
+		requests: number | null;
+		total: number;
+	};
 type SlotCount = {
 	job_id: string;
 	files: number;
@@ -97,10 +104,13 @@ type SlotCount = {
 	/** The slot in flight, if any. */
 	current: number | null;
 };
-type RecentRow = { id: string; phase: "saved" | "completed" | "failed"; time: number };
+type RecentRow = Omit<Job, "state" | "video"> &
+	DispatchFields & {
+		phase: "saved" | "completed" | "failed";
+	};
 
 /**
- * One read for `/activity`: the oldest `limit` active jobs with the total active count, and the
+ * One read for `/activity`: the oldest `limit` active groups with the total group count, and the
  * `limit` latest endings in the `windowMs` before `now`. Each part reads its own index, and file
  * slots are counted only for the jobs returned. Waiting Saves and tracked jobs first pass the
  * `readability` check AutoSave and Jobs use, called once for all their credential scopes. It
@@ -134,22 +144,24 @@ export async function activityRows(
 		(scope) => !readable({ ...scope, video_terms: scope.video ? "" : null }),
 	);
 	return use(async (db) => {
-		const items = await db.all<ActiveRow>(sql`SELECT id, provider, model, operation, state, phase,
-				video, time FROM (${active(
-					now,
-					unreadable,
-					sql`image_job.id, image_job.provider, image_job.model, image_job.operation,
+		// Group explicit Seedream dispatches before the limit. The bounded set of attempts per
+		// dispatch makes the members of each selected group a bounded read too.
+		const items = await db.all<ActiveRow>(sql`WITH work AS MATERIALIZED (${active(
+			now,
+			unreadable,
+			sql`image_job.id, image_job.provider, image_job.model, image_job.operation,
 						image_job.state, image_job.file_phase AS phase, ${videoJobSql} AS video,
-						${since} AS time, image_job.created_at`,
-				)}) ORDER BY created_at, id LIMIT ${limit}`);
-		const total =
-			items.length < limit
-				? items.length
-				: ((
-						await db.get<{ total: number }>(
-							sql`SELECT COUNT(*) AS total FROM (${active(now, unreadable, sql`1`)})`,
-						)
-					)?.total ?? items.length);
+						${since} AS time, image_job.created_at, image_job.batch_id, image_job.slot,
+						image_job.attempt, image_job.video_progress AS progress`,
+		)}), groups AS (
+			SELECT COALESCE(batch_id,id) AS group_id, batch_id, MIN(created_at) AS started,
+				COUNT(*) OVER () AS total FROM work GROUP BY batch_id, COALESCE(batch_id,id)
+			ORDER BY started, group_id LIMIT ${limit}
+		)
+		SELECT work.*, groups.total, image_batch.request_count AS requests FROM groups
+		JOIN work ON work.batch_id IS groups.batch_id AND COALESCE(work.batch_id,work.id)=groups.group_id
+		LEFT JOIN image_batch ON image_batch.id=groups.batch_id
+		ORDER BY groups.started, groups.group_id, work.slot, work.attempt, work.id`);
 		const files = items.filter((item) => item.phase).map((item) => sql`${item.id}`);
 		const slots = files.length
 			? await db.all<SlotCount>(sql`SELECT job_id, COUNT(*) AS files,
@@ -157,7 +169,9 @@ export async function activityRows(
 					MAX(CASE WHEN outcome IN ('uploading','retrying') THEN position END) AS current
 				FROM file_slot WHERE job_id IN (${sql.join(files, sql`,`)}) GROUP BY job_id`)
 			: [];
-		const recent = await db.all<RecentRow>(sql`SELECT image_job.id,
+		const recent =
+			await db.all<RecentRow>(sql`SELECT image_job.id, image_job.provider, image_job.model,
+				image_job.operation, image_job.batch_id, image_job.slot, image_job.attempt,
 				CASE WHEN image_job.state<>'completed' OR image_job.save_hold IS NOT NULL THEN 'failed'
 					WHEN (SELECT g.state FROM gallery_image g WHERE g.job_id=image_job.id)='saved' THEN 'saved'
 					ELSE 'completed' END AS phase,
@@ -172,7 +186,7 @@ export async function activityRows(
 				unsent: counts.get(item.id)?.unsent ?? 0,
 				current: counts.get(item.id)?.current ?? null,
 			})),
-			total,
+			total: items[0]?.total ?? 0,
 			recent,
 		};
 	});

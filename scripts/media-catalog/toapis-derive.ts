@@ -528,19 +528,13 @@ export function renderToapisQueue() {
 	}));
 	return `${canonicalJson(
 		tabulateQueue(rows, {
-			shared: { key: { provider: "toapis", route }, page: {} },
-			tables: [
-				"combinations",
-				"count",
-				"d4",
-				"key.model",
-				"key.operation",
-				"prompt",
-				"page.accessed",
-				"page.sha256",
-				"saveBound",
-				"references",
-			],
+			shared: { key: { provider: "toapis", route } },
+			tables: ["combinations", "count", "d4", "key.model", "key.operation", "saveBound"],
+			columnTables: {
+				page: ["accessed", "url"],
+				prompt: [],
+				references: ["order", "hint"],
+			},
 		}),
 	)}\n`;
 }

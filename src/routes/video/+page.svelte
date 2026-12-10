@@ -19,6 +19,7 @@ import PoyoFrameFields from "#lib/components/video-studio/PoyoFrameFields.svelte
 import VideoReferenceFields, {
 	referenceHelpIds,
 } from "#lib/components/video-studio/VideoReferenceFields.svelte";
+import { activityPoller } from "#lib/shared/activity/poller.ts";
 import { fileUploadRoutes, slotPlaceholder } from "#lib/shared/image-studio/file-edit.ts";
 import { capitalised, labelList } from "#lib/shared/image-studio/references.ts";
 import {
@@ -936,8 +937,10 @@ async function act(queue: boolean, replay?: string) {
 			return;
 		}
 		const result = await response.json();
-		if (queue) await goto(`/jobs#job-${encodeURIComponent(result.jobId)}`);
-		else {
+		if (queue) {
+			activityPoller().nudge();
+			await goto(`/jobs#job-${encodeURIComponent(result.jobId)}`);
+		} else {
 			// A copy prepared again while Review was in flight makes this answer stale.
 			const replaced = (result.files ?? []).flatMap(
 				({ position, stage }: { position: number; stage?: { handle?: unknown } }) =>

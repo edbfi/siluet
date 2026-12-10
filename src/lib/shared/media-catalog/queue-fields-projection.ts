@@ -8,14 +8,17 @@ export function tabulateQueue(
 	{
 		shared,
 		tables = [],
+		columnTables,
 	}: {
 		shared: Readonly<Record<string, unknown>>;
 		tables?: readonly string[];
+		columnTables?: Record<string, readonly string[]>;
 	},
 ): TabulatedQueue {
 	const { tables: rowTables, ...tabulated } = tabulate(rows, {
 		shared,
 		tables: ["fields", ...tables],
+		columnTables,
 		columns: true,
 	});
 	const { fields, ...otherTables } = rowTables ?? {};

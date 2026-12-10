@@ -2,6 +2,9 @@ import {
 	type Activity,
 	type ActivityItem,
 	activityLimit,
+	type DispatchActivity,
+	type JobPhase,
+	type RecentActivity,
 	recentWindowMs,
 	type UploadPhase,
 } from "../../../shared/activity/activity";
@@ -45,7 +48,9 @@ export function createActivity(
 	return {
 		async read(): Promise<Activity> {
 			const rows = await activityRows(db, now(), recentWindowMs, activityLimit, readability);
-			const items: ActivityItem[] = rows.items.map((row) => {
+			const items: ActivityItem[] = [];
+			const dispatches = new Map<string, DispatchActivity>();
+			for (const row of rows.items) {
 				const base = {
 					job: row.id,
 					provider: row.provider,
@@ -53,30 +58,66 @@ export function createActivity(
 					name: modelName(row),
 					since: row.time,
 				} as const;
+				const phase: JobPhase =
+					row.state === "submitting"
+						? "submitting"
+						: row.state === "completed"
+							? "saving"
+							: "tracking";
+				if (row.batch_id && row.requests !== null && row.slot !== null && row.attempt !== null) {
+					let dispatch = dispatches.get(row.batch_id);
+					if (!dispatch) {
+						dispatch = {
+							dispatch: row.batch_id,
+							requests: row.requests,
+							provider: base.provider,
+							name: base.name,
+							members: [],
+						};
+						dispatches.set(row.batch_id, dispatch);
+						items.push(dispatch);
+					}
+					dispatch.members.push({
+						job: base.job,
+						since: base.since,
+						phase,
+						position: row.slot,
+						attempt: row.attempt,
+					});
+					continue;
+				}
 				const upload =
 					row.state === "submitting" && row.phase ? uploadPhase(row.phase, row.unsent) : undefined;
-				if (!upload)
-					return {
+				if (!upload) {
+					const progress = row.progress;
+					items.push({
 						...base,
-						phase:
-							row.state === "submitting"
-								? "submitting"
-								: row.state === "completed"
-									? "saving"
-									: "tracking",
-					};
+						phase,
+						...(row.files > 0 && { hasUploads: true }),
+						...(phase === "tracking" &&
+							progress !== null &&
+							progress >= 0 &&
+							progress <= 100 && { progress }),
+					});
+					continue;
+				}
 				// The map may still hold the previous file until the next one's transfer reports.
 				const entry = row.phase === "uploading" ? progress.read(row.id) : undefined;
 				const file = entry?.position === row.current ? entry : undefined;
-				return {
+				items.push({
 					...base,
 					phase: upload,
 					files: row.files,
 					ahead: null,
 					...(file ?? idle),
-				};
+				});
+			}
+			const recent = rows.recent.map((row): RecentActivity => {
+				const base = { job: row.id, phase: row.phase, time: row.time, name: modelName(row) };
+				return row.batch_id && row.slot !== null && row.attempt !== null
+					? { ...base, dispatch: row.batch_id, position: row.slot, attempt: row.attempt }
+					: base;
 			});
-			const recent = rows.recent.map(({ id, phase, time }) => ({ job: id, phase, time }));
 			const total = rows.total;
 			return { items, overflow: Math.max(0, total - items.length), recent };
 		},

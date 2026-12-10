@@ -1,0 +1,92 @@
+import { type Activity, type ActivityItem, type ActivityWait, recentWindowMs } from "./activity";
+
+export const phaseLabel = {
+	queued: "Queued for upload",
+	uploading: "Uploading",
+	submitting: "Submitting",
+	tracking: "Tracking generation",
+	saving: "Saving to Gallery",
+	saved: "Saved to Gallery",
+	completed: "Completed",
+	failed: "Failed",
+};
+
+const waitLabel: Record<ActivityWait, string> = {
+	line: "Waiting for the upload slot",
+	window: "Waiting for the upload window",
+	hold: "Waiting for the provider",
+	backoff: "Waiting to retry upload",
+};
+
+export function activityStatus(item: ActivityItem, includePosition = true) {
+	if ("dispatch" in item) return `${item.members.length} active · ${item.requests} requests`;
+	if (item.phase !== "uploading" || !("files" in item)) return phaseLabel[item.phase];
+	const phase = item.wait
+		? waitLabel[item.wait]
+		: item.confirming
+			? "Confirming upload"
+			: phaseLabel.uploading;
+	const file = includePosition && item.position !== null ? ` · file ${item.position}` : "";
+	const attempt = item.attempt && item.attempt > 1 ? ` · attempt ${item.attempt}` : "";
+	return `${phase}${file}${attempt}`;
+}
+
+export function activityFigure(item: ActivityItem) {
+	if ("dispatch" in item) return null;
+	if (item.phase === "tracking" && "progress" in item) return item.progress ?? null;
+	if (
+		item.phase === "uploading" &&
+		"files" in item &&
+		!item.confirming &&
+		!item.wait &&
+		item.total &&
+		item.sent !== null
+	)
+		return Math.round((100 * item.sent) / item.total);
+	return null;
+}
+
+const jobLabel = (name: string, job: string) => `${name} job ${job.slice(0, 8)}`;
+const dispatchLabel = (name: string, id: string, position: number, attempt: number) =>
+	`${name} dispatch ${id.slice(0, 8)}, request ${position}, attempt ${attempt}`;
+
+/** A tab announces new transitions, including jobs that finish between two polls. */
+export function activityAnnouncements(started: number) {
+	const phases = new Map<string, { stamp: string; observed: number }>();
+	const endings = new Map<string, number>();
+	return ({ items, recent }: Activity, now = Date.now()) => {
+		const messages: string[] = [];
+		const cutoff = now - recentWindowMs;
+		for (const [key, time] of endings) if (time <= cutoff) endings.delete(key);
+		for (const [job, event] of phases) if (event.observed <= cutoff) phases.delete(job);
+		function phase(job: string, since: number, label: string, status: string) {
+			const stamp = `${since}:${status}`;
+			if (phases.get(job)?.stamp !== stamp) messages.push(`${label}. ${status}.`);
+			phases.set(job, { stamp, observed: now });
+		}
+		for (const item of items) {
+			if ("dispatch" in item) {
+				for (const member of item.members)
+					phase(
+						member.job,
+						member.since,
+						dispatchLabel(item.name, item.dispatch, member.position, member.attempt),
+						phaseLabel[member.phase],
+					);
+			} else {
+				phase(item.job, item.since, jobLabel(item.name, item.job), activityStatus(item));
+			}
+		}
+		for (const ending of [...recent].reverse()) {
+			const key = `${ending.job}:${ending.time}:${ending.phase}`;
+			if (endings.has(key) || ending.time < started) continue;
+			endings.set(key, ending.time);
+			const label =
+				ending.dispatch === undefined
+					? jobLabel(ending.name, ending.job)
+					: dispatchLabel(ending.name, ending.dispatch, ending.position, ending.attempt);
+			messages.push(`${label}. ${phaseLabel[ending.phase]}.`);
+		}
+		return messages.join(" ");
+	};
+}

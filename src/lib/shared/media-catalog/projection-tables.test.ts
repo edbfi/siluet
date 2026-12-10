@@ -82,6 +82,19 @@ describe("expandRows", () => {
 });
 
 describe("tabulate", () => {
+	test("column tables preserve shared field entries and canonical property order", () => {
+		const fields = [
+			{ kind: "integer", max: 10, wire: "duration" },
+			{ kind: "enum", values: ["1:1", "4:3"], wire: "size" },
+		];
+		const rows = [{ fields }, { fields: [fields[1]] }];
+		const table = tabulate(rows, { columns: true, columnTables: { fields: ["kind", "wire"] } });
+		expect(table.columnTables?.fields.rows).toHaveLength(2);
+		const expanded = expandRows<(typeof rows)[number]>(table);
+		expectSame(expanded, rows);
+		expect(expanded[0].fields[1]).toBe(expanded[1].fields[0]);
+	});
+
 	const rows = [
 		{
 			cells: { fields: ["aspect_ratio"], offered: [{ aspect_ratio: "16:9" }] },

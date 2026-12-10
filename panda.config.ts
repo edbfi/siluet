@@ -21,6 +21,7 @@ export default defineConfig({
 	},
 	theme: {
 		extend: {
+			keyframes: { "activity-confirming": { to: { transform: "translateX(185%)" } } },
 			semanticTokens: {
 				colors: {
 					canvas: appearanceColor("#f2f5fa", "#151e2e"),

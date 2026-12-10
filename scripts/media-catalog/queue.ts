@@ -117,16 +117,11 @@ export function renderQueue(rows?: DerivedRow[]) {
 	const { revision, publishedAt } = projection;
 	const tabulated = tabulateQueue(shippedImageRowsOf(projection), {
 		shared: { key: sharedKey },
-		tables: [
-			"basis",
-			"combinations",
-			"count",
-			"d4",
-			"key.operation",
-			"price",
-			"prompt",
-			"references",
-		],
+		tables: ["basis", "count", "d4", "key.operation", "price", "references"],
+		columnTables: {
+			prompt: [],
+			combinations: [],
+		},
 	});
 	return `${canonicalJson({ revision, publishedAt, ...tabulated })}\n`;
 }
@@ -223,7 +218,8 @@ export function renderVideoComposer(rows?: DerivedRow[]) {
 	const { revision, publishedAt, rows: queued } = videoProjection(rows);
 	const { tables, ...tabulated } = tabulateQueue(queued.map(composerRow), {
 		shared: { combinations: [], key: sharedKey },
-		tables: ["cells", "frames", "key.model", "key.operation", "prompt", "references"],
+		tables: ["cells", "frames", "key.model", "key.operation", "references"],
+		columnTables: { prompt: [] },
 	});
 	const { cells, ...otherTables } = tables ?? {};
 	return `${canonicalJson({

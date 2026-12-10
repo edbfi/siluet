@@ -44,6 +44,7 @@ const markers = {
 type Row = {
 	id: string;
 	provider?: "poyo" | "toapis";
+	dispatch?: { id: string; slot: number };
 	model?: string;
 	operation?: string | null;
 	state: string;
@@ -64,18 +65,65 @@ async function seed(db: Installation, rows: Row[]) {
 			for (const row of rows) {
 				const provider = row.provider ?? "poyo";
 				await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,operation,created_at,phase_changed_at,
-					poll_deadline,submission_recorded_at,pause_reason,file_owner,file_phase,task_id,read_token,rejection,video_terms,contract,save_attempt,save_hold,save_due)
+					poll_deadline,submission_recorded_at,pause_reason,file_owner,file_phase,task_id,read_token,rejection,video_terms,contract,save_attempt,save_hold,save_due,batch_id,slot,attempt)
 					VALUES(${row.id},${`{"prompt":"${markers.prompt}","name":"${markers.filename}"}`},${provider},1,
 					${`{"url":"${markers.url}"}`},${row.state},${row.model ?? "seedream-5.5"},${row.operation ?? null},
 					${row.created ?? now - 1000},${row.changed === undefined ? now - 500 : row.changed},${(row.created ?? now - 1000) + 120000},${row.created ?? now - 1000},${row.pause ?? null},
 					${row.phase ? "runtime" : null},${row.phase ?? null},${markers.upload},${markers.key},${markers.url},
 					${row.video ? `{"prompt":"${markers.prompt}"}` : null},${`{"file":"${markers.filename}","key":"${markers.key}"}`},
-					${row.saveAttempt ? markers.key : null},${row.saveHold ?? null},${row.saveAttempt ? now : null})`);
+					${row.saveAttempt ? markers.key : null},${row.saveHold ?? null},${row.saveAttempt ? now : null},
+					${row.dispatch?.id ?? null},${row.dispatch?.slot ?? null},${row.dispatch ? 1 : null})`);
 				if (row.slots) await claimFileSlots(tx, row.id, row.slots, Math.max(...row.slots));
 			}
 		}),
 	);
 }
+
+test("an explicit Seedream dispatch takes one active slot and keeps member identity in recent", async () => {
+	const db = await installation();
+	await providerStore(db).save("poyo", "fixture-key", now, true, 0);
+	await db.use((c) =>
+		c.run(sql`INSERT INTO image_batch(id,binding,provider,revision,quote,model,
+		operation,terms_digest,disclosure_version,accepted_unknown,request_count,retry_limit,created_at,deadline)
+		VALUES('dispatch','{}','poyo',1,'{}','seedream-5.5','generate','terms','v1',0,3,0,${now - 1000},${now + 119000})`),
+	);
+	await seed(db, [
+		{ id: "d1", state: "running", created: now - 1000, dispatch: { id: "dispatch", slot: 1 } },
+		{ id: "d2", state: "submitting", created: now - 990, dispatch: { id: "dispatch", slot: 2 } },
+		{ id: "d3", state: "failed", dispatch: { id: "dispatch", slot: 3 } },
+		...Array.from({ length: 20 }, (_, i) => ({
+			id: `single-${i}`,
+			state: "submitting",
+			created: now - 950 + i,
+		})),
+	]);
+	const read = await createActivity(
+		db,
+		createUploadProgress(),
+		providerStore(db).jobReadability,
+		() => now,
+	).read();
+	expect(read.items).toHaveLength(20);
+	expect(read.overflow).toBe(1);
+	expect(read.items[0]).toMatchObject({
+		dispatch: "dispatch",
+		requests: 3,
+		members: [
+			{ job: "d1", position: 1, phase: "tracking" },
+			{ job: "d2", position: 2, phase: "submitting" },
+		],
+	});
+	expect(read.recent).toMatchObject([
+		{
+			job: "d3",
+			name: "Seedream 5.5",
+			phase: "failed",
+			dispatch: "dispatch",
+			position: 3,
+			attempt: 1,
+		},
+	]);
+});
 
 test("active work comes from the jobs and the progress map, with only the listed fields", async () => {
 	const db = await installation();
@@ -112,6 +160,7 @@ test("active work comes from the jobs and the progress map, with only the listed
 		},
 		{ id: "saving", state: "completed", saveAttempt: true, created: now - 3000 },
 	]);
+	await db.use((c) => c.run(sql`UPDATE image_job SET video_progress=43 WHERE id='clip'`));
 	// The first file is stored; the second is in flight.
 	await db.use((c) =>
 		c.run(sql`UPDATE file_slot SET outcome=CASE position WHEN 1 THEN 'stored' ELSE 'uploading' END
@@ -193,6 +242,7 @@ test("active work comes from the jobs and the progress map, with only the listed
 				kind: "video",
 				name: "Seedance 2.5",
 				phase: "tracking",
+				progress: 43,
 				since: now - 500,
 			},
 			{
@@ -237,12 +287,17 @@ test("at most 20 active items with an overflow count, and 20 recent endings from
 		providerStore(db).jobReadability,
 		() => now,
 	).read();
-	expect(read.items.map((item) => item.job)).toEqual(
+	expect(read.items.map((item) => ("dispatch" in item ? item.dispatch : item.job))).toEqual(
 		Array.from({ length: 20 }, (_, i) => `a${String(i).padStart(2, "0")}`),
 	);
 	expect(read.overflow).toBe(3);
 	expect(read.recent).toHaveLength(20);
-	expect(read.recent[0]).toEqual({ job: "r00", phase: "failed", time: now - 1000 });
+	expect(read.recent[0]).toEqual({
+		job: "r00",
+		name: "Seedream 5.5",
+		phase: "failed",
+		time: now - 1000,
+	});
 });
 
 test("recent endings name how each job left active work, at its phase change", async () => {
@@ -271,12 +326,12 @@ test("recent endings name how each job left active work, at its phase change", a
 	).read();
 	expect(read.items).toEqual([]);
 	expect(read.recent).toEqual([
-		{ job: "saved", phase: "saved", time: now - 1000 },
-		{ job: "held", phase: "failed", time: now - 2000 },
-		{ job: "unsaved", phase: "completed", time: now - 3000 },
-		{ job: "refused", phase: "failed", time: now - 4000 },
-		{ job: "lost", phase: "failed", time: now - 5000 },
-		{ job: "stopped", phase: "failed", time: now - 6000 },
+		{ job: "saved", name: "Seedream 5.5", phase: "saved", time: now - 1000 },
+		{ job: "held", name: "Seedream 5.5", phase: "failed", time: now - 2000 },
+		{ job: "unsaved", name: "Seedream 5.5", phase: "completed", time: now - 3000 },
+		{ job: "refused", name: "Seedream 5.5", phase: "failed", time: now - 4000 },
+		{ job: "lost", name: "Seedream 5.5", phase: "failed", time: now - 5000 },
+		{ job: "stopped", name: "Seedream 5.5", phase: "failed", time: now - 6000 },
 	]);
 });
 
@@ -307,7 +362,7 @@ test("a completed job is saving while its Save is due, claimed or in backoff, an
 	expect(await activity.read()).toEqual({
 		items: [],
 		overflow: 0,
-		recent: [{ job: "job", phase: "failed", time: now - 5000 }],
+		recent: [{ job: "job", name: "Seedream 5.5", phase: "failed", time: now - 5000 }],
 	});
 });
 
@@ -344,7 +399,8 @@ test("a due Save that AutoSave would skip is not active: paused reads or a repla
 		providerStore(db).jobReadability,
 		() => now,
 	);
-	const jobs = async () => (await activity.read()).items.map((item) => item.job);
+	const jobs = async () =>
+		(await activity.read()).items.map((item) => ("dispatch" in item ? item.dispatch : item.job));
 	expect(await jobs()).toEqual(["due", "expiring", "backoff", "claimed"]);
 	// A replaced key parks every unexpired intent it covered; a live claim stays.
 	await providerStore(db).save("poyo", "replacement-key", now, true, 1);
@@ -379,12 +435,17 @@ test("a Save whose key file is missing is not active, nor counted in the overflo
 		() => now,
 	);
 	const before = await activity.read();
-	expect(before.items.map((item) => item.job)).toEqual(due.slice(0, 20).map((row) => row.id));
+	expect(before.items.map((item) => ("dispatch" in item ? item.dispatch : item.job))).toEqual(
+		due.slice(0, 20).map((row) => row.id),
+	);
 	expect(before.overflow).toBe(3);
 	// The credential row still matches, but AutoSave cannot read the key and skips these intents.
 	await unlink(join(dir, providerKeyFilename));
 	const after = await activity.read();
-	expect(after.items.map((item) => item.job)).toEqual(["expiring", "claimed"]);
+	expect(after.items.map((item) => ("dispatch" in item ? item.dispatch : item.job))).toEqual([
+		"expiring",
+		"claimed",
+	]);
 	expect(after.overflow).toBe(0);
 });
 
@@ -484,7 +545,10 @@ test("a tracked job whose next read falls past its span rests, as Jobs shows it"
 		() => now,
 	);
 	const read = await activity.read();
-	expect(read.items.map((item) => item.job)).toEqual(["due", "held"]);
+	expect(read.items.map((item) => ("dispatch" in item ? item.dispatch : item.job))).toEqual([
+		"due",
+		"held",
+	]);
 	expect(read.overflow).toBe(0);
 	const jobs = imageJobStore(db);
 	for (const id of ["due", "held", "deferred", "edge"]) {
@@ -492,7 +556,9 @@ test("a tracked job whose next read falls past its span rests, as Jobs shows it"
 		if (!job) throw new Error(id);
 		expect({ id, tracking: summarizeJob(job, true, now).tracking }).toEqual({
 			id,
-			tracking: read.items.some((item) => item.job === id) ? "automatic" : "resting",
+			tracking: read.items.some((item) => "job" in item && item.job === id)
+				? "automatic"
+				: "resting",
 		});
 	}
 });
@@ -517,13 +583,17 @@ test("a tracked job whose key was replaced is paused, as Jobs shows it, and not 
 		() => now,
 	);
 	const before = await activity.read();
-	expect(before.items.map((item) => item.job)).toEqual(tracked.slice(0, 20).map((row) => row.id));
+	expect(before.items.map((item) => ("dispatch" in item ? item.dispatch : item.job))).toEqual(
+		tracked.slice(0, 20).map((row) => row.id),
+	);
 	expect(before.overflow).toBe(2);
 	expect(readability).toBe(1);
 	// The worker records the pause on its next read; Jobs and /activity see it at once.
 	await providerStore(db).save("poyo", "replacement-key", now, true, 1);
 	const after = await activity.read();
-	expect(after.items.map((item) => item.job)).toEqual(["claimed"]);
+	expect(after.items.map((item) => ("dispatch" in item ? item.dispatch : item.job))).toEqual([
+		"claimed",
+	]);
 	expect(after.overflow).toBe(0);
 	expect(readability).toBe(2);
 	const job = await imageJobStore(db).get("tracked00");
@@ -577,7 +647,10 @@ test("tracked work ends at each provider's retention, and a poll seeks past jobs
 		providerStore(explained).jobReadability,
 		() => now,
 	).read();
-	expect(read.items.map((item) => item.job)).toEqual(["toapisIn", "poyoIn"]);
+	expect(read.items.map((item) => ("dispatch" in item ? item.dispatch : item.job))).toEqual([
+		"toapisIn",
+		"poyoIn",
+	]);
 	// Tracked candidates are read per provider from their retention bound, never scanned.
 	const tracking = plans.filter((plan) => plan.includes("image_job_tracking"));
 	expect(tracking.length).toBeGreaterThan(0);
@@ -632,7 +705,9 @@ test("since and recent times come from phase changes, not from status reads", as
 	expect(activity.items).toMatchObject([
 		{ job: "tracked", phase: "tracking", since: now - 60_000 },
 	]);
-	expect(activity.recent).toEqual([{ job: "ending", phase: "failed", time: now - 10 }]);
+	expect(activity.recent).toEqual([
+		{ job: "ending", name: "Seedream 5.5", phase: "failed", time: now - 10 },
+	]);
 });
 
 test("an upload's phase starts at its first file and submission at its last receipt", async () => {
