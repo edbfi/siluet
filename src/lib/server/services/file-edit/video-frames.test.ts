@@ -25,6 +25,8 @@ import type { Submission } from "../../providers/image-job";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
 import { createPoyoVideo } from "../../providers/poyo/video";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
+import type { PromptClaims } from "../prompts/claims";
+import { sentinelPrompts } from "../prompts/sentinel.fixture";
 import { derivedVideoRows } from "../queue/derived-video";
 import { signedSlots } from "./accepted-binding";
 import { fileDispatcher } from "./dispatch";
@@ -91,9 +93,11 @@ afterEach(async () => {
 async function open({
 	cacheKey = false,
 	feeds = {},
+	prompts,
 }: {
 	cacheKey?: boolean;
 	feeds?: PricingFeeds;
+	prompts?: PromptClaims;
 } = {}) {
 	const store = providerStore(installation);
 	const stages = await openTestStages(installation);
@@ -128,7 +132,7 @@ async function open({
 				return submitVideo(request.body);
 			},
 		}),
-		{ loadFeeds: async () => feeds, now: () => now, videoRows: rows },
+		{ loadFeeds: async () => feeds, now: () => now, videoRows: rows, prompts },
 	);
 	return {
 		stages,
@@ -461,6 +465,26 @@ describe("claim and dispatch", () => {
 			await Bun.sleep(5);
 		}
 	}
+
+	test("a file-backed video claim saves its prompt only in prompts/, and a turn-off deletes it", async () => {
+		const sentinel = sentinelPrompts(installation);
+		try {
+			runtime = await open({ prompts: sentinel.claims });
+			const start = await staged(1280, 720);
+			const { answer } = await queueFrames("h3-max", [start, link]);
+			if (!("jobId" in answer)) throw new Error(JSON.stringify(answer));
+			expect(sent.videos.map((video) => video.input.prompt)).toEqual([prompt]);
+			const saved = await sentinel.store.read(String(answer.jobId));
+			expect(saved).toMatchObject({ studio: "video", prompt });
+			expect(saved?.draft).not.toContain("frame-sentinel");
+			expect(saved?.draft).not.toContain("files.poyo.ai");
+			await sentinel.expectOnlyInPrompts([prompt], [runtime.stages.directory]);
+			sentinel.expectQuiet([prompt]);
+			await sentinel.turnOffAndExpectNone([prompt], [runtime.stages.directory]);
+		} finally {
+			await sentinel.close();
+		}
+	});
 
 	test.each([false, true])(
 		"a priced H3 Max file Review requires Gallery Save acceptance and only the claim replays after expiry (unknown-price flag %s)",

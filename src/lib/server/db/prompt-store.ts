@@ -39,6 +39,8 @@ export type PromptRow = {
 /** An open store file. Tests wrap it to inject driver faults. */
 export type PromptConnection = {
 	insert(row: PromptRow): Promise<void>;
+	/** The row saved under one claim ID, or null. */
+	get(claimId: string): Promise<PromptRow | null>;
 	count(): Promise<number>;
 	close(): Promise<void>;
 };
@@ -110,6 +112,17 @@ function promptConnection(db: Drizzle, close: () => Promise<void>): PromptConnec
 		async insert(row) {
 			await db.run(sql`INSERT INTO job_prompt (claim_id, saved_at, studio, prompt, draft)
 				VALUES (${row.claimId}, ${row.savedAt}, ${row.studio}, ${row.prompt}, ${row.draft})`);
+		},
+		async get(claimId) {
+			const row = await db.get<{
+				claimId: string;
+				savedAt: number;
+				studio: PromptRow["studio"];
+				prompt: string | null;
+				draft: string;
+			}>(sql`SELECT claim_id AS claimId, saved_at AS savedAt, studio, prompt, draft
+				FROM job_prompt WHERE claim_id=${claimId}`);
+			return row ?? null;
 		},
 		async count() {
 			const row = await db.get<{ n: number }>(sql`SELECT count(*) AS n FROM job_prompt`);

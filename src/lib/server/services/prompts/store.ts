@@ -178,6 +178,13 @@ export function createPromptStore(
 			});
 		},
 		status: () => slot(status),
+		/** The prompt saved under one claim ID; null while storing is off, deleting or absent. */
+		read: (claimId: string) =>
+			slot(async () => {
+				const setting = await read();
+				if (!setting.enabled) return null;
+				return (await connection(setting.revision, false))?.get(claimId) ?? null;
+			}),
 		/** Finish a turn-off a crash interrupted, or sweep earlier periods' files, before serving. */
 		startup: () =>
 			slot(async () => {
