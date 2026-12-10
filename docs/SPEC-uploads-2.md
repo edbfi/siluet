@@ -10,19 +10,19 @@ A creator attaches a local WAV or MP4 in Video Studio, where a public link works
 
 ## Provider evidence
 
-Every hashed source was fetched on 2026-12-08 without credentials as Markdown (SHA-256 prefix in brackets). "MB" is read as 1,000,000 bytes, the stricter reading. **Unknown** means no free source states it.
+Model sources were fetched as Markdown on 2026-12-08. The upload and retention [pins](SPEC-upload-activity.md#evidence) were verified again on 2026-12-10. "MB" is read as 1,000,000 bytes, the stricter reading. **Unknown** means no free source states it.
 
-**Upload routes**
+**Provider-documented upload routes**
 
 | Route | Accepts | Size | Returns | Rate and billing |
 | --- | --- | --- | --- | --- |
-| ToAPIs `POST https://toapis.com/v1/uploads/audios` ([docs](https://docs.toapis.com/docs/en/api-reference/uploads/audios.md) `0c6b6743d330`) | MP3, WAV, M4A | 50 MB; 400 for unsupported or too large | `id`, public `url`, `mime_type` (example `audio/mpeg`), `size`; no `expires_at` | Rate unknown; no tariff documented, and no charge observed in the [upload pricing check](decisions.md#upload-pricing-check) |
-| ToAPIs `POST https://toapis.com/v1/uploads/videos` ([docs](https://docs.toapis.com/docs/en/api-reference/uploads/videos.md) `1871ab28f956`) | MP4, WebM, MOV | as above | as above (`video/mp4`) | as above |
+| ToAPIs `POST https://api.toapis.com/v1/uploads/audios` ([docs](https://docs.toapis.com/docs/en/api-reference/uploads/audios.md) `cd81bb124a16`) | MP3, WAV, M4A | 50 MB; 400 for unsupported or too large | `id`, public `url`, `mime_type` (example `audio/mpeg`), `size`; no `expires_at` | Rate unknown; no tariff documented, and no charge observed in the [upload pricing check](decisions.md#upload-pricing-check) |
+| ToAPIs `POST https://api.toapis.com/v1/uploads/videos` ([docs](https://docs.toapis.com/docs/en/api-reference/uploads/videos.md) `979b4fdb7814`) | MP4, WebM, MOV | as above | as above (`video/mp4`) | as above |
 | Poyo.ai `POST https://api.poyo.ai/api/common/upload/stream` ([docs](https://docs.poyo.ai/api-manual/file-series/upload-stream.md) `a451ed0045ff`) | Video MP4, WebM, MOV, AVI, MKV; audio MP3, WAV. Type comes from the part's `Content-Type`; 400 otherwise. | Video 100 MB, audio 30 MB (413) | `file_id`, `file_url`, `mime_type`, `file_size`, `expires_at` (UTC, no suffix) | 10 per 60 s fixed window per user and endpoint (429). Treated as a transfer ([attachment pricing](SPEC-poyo-attachment-pricing.md)); no charge observed in the check. |
 
 Neither upload route documents an idempotency key, and a repeated upload is stored as a new file. Both document a public URL. In the [upload pricing check](decisions.md#upload-pricing-check) both receipts gave a WAV `audio/wav` and an MP4 `video/mp4`, Poyo.ai's `expires_at` was 72 hours out, and ToAPIs' receipts carried no expiry.
 
-**Retention.** Provider retention, and the one Review statement about it, follow [upload activity](SPEC-upload-activity.md#what-a-retry-means). ToAPIs' file API sets a platform default of 30 days, configurable per account ([set retention](https://docs.toapis.com/docs/en/api-reference/account/files/set-retention.md) `82f4bfbe5e85`). Retention and deletion requests need a System Access Token, which model keys cannot replace and which Siluet does not hold. ToAPIs' [data retention page](https://toapis.com/data-retention) (HTML, not pinned) says: "We do not currently publish one confirmed retention period for upload objects". Poyo.ai deletes uploads 72 h after upload. General provider privacy guidance lives in the README ([Provider privacy notices](decisions.md#provider-privacy-notices)).
+**Retention.** See [upload activity](SPEC-upload-activity.md#what-a-retry-means) for Review wording, and its [provider evidence](SPEC-upload-activity.md#evidence) for the upload and retention retrieval time and full digests. ToAPIs' file API sets a platform default of 30 days, configurable per account ([set retention](https://docs.toapis.com/docs/en/api-reference/account/files/set-retention.md) `82f4bfbe5e85`). Retention and deletion requests need a System Access Token, which model keys cannot replace and which Siluet does not hold. ToAPIs gives no single retention period for uploads or their accessible URLs. [Data retention](https://toapis.com/data-retention) Poyo.ai deletes uploads 72 h after upload. General provider privacy guidance lives in the README ([Provider privacy notices](decisions.md#provider-privacy-notices)).
 
 **Operations that accept a local video or audio input**
 
