@@ -186,7 +186,7 @@ test("Wan 3.0's reference-mode ratio is the model maker's claim; H3 Max's own pa
 	).toStartWith("Gallery saves clips up to 1,920 px per edge");
 });
 
-test("Seedance's reference ratios are Runway's claim, and its label tiers state no nominal size", () => {
+test("Seedance's reference ratios are Runway's and BytePlus' claim, and its label tiers state no nominal size", () => {
 	const row = (model: string) => {
 		const found = poyoVideoQueueRowFor({
 			provider: "poyo",
@@ -198,7 +198,7 @@ test("Seedance's reference ratios are Runway's claim, and its label tiers state 
 		return found;
 	};
 	const attributed =
-		"Siluet infers the fixed ratios for image references from Runway's documentation, which serves the same model under its name; Poyo.ai does not state them. Gallery saves clips up to 1,920 px per edge and 2,073,600 px.";
+		"Siluet infers the fixed ratios for image references from Runway's documentation, which serves the same model under its name, and BytePlus's, the model maker's; Poyo.ai does not state them. Gallery saves clips up to 1,920 px per edge and 2,073,600 px.";
 	// BytePlus lists 640 × 640 at 480p and 1:1, not the label's 480 × 480: no size is promised.
 	for (const model of ["seedance-2", "seedance-2-mini", "seedance-2.5"])
 		for (const [resolution, aspect_ratio] of [

@@ -563,7 +563,7 @@ export function referenceStatements(
 	const whose =
 		vendor?.kind === "vendor"
 			? vendor.host
-				? `${vendor.host}'s documentation, which serves the same model under its name`
+				? `${vendor.host}'s documentation, which serves the same model under its name${vendor.maker ? `, and ${vendor.maker}'s, the model maker's` : ""}`
 				: "the model maker's documentation"
 			: null;
 	// A host's tier read by its label is not the size the host lists (Runway's 640 × 640 at 480p and

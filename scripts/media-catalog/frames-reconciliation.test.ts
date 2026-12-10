@@ -198,7 +198,7 @@ describe("every Poyo.ai frame key by name", () => {
 			expect(narrowedDomain(row(model), option(model, "aspect_ratio"), operation).values).toEqual([
 				"auto",
 			]);
-			expect(followingRecord(model, operation)?.autoSources).toHaveLength(3);
+			expect(followingRecord(model, operation)?.autoSources).toHaveLength(2);
 			const { offered, held } = videoCells(row(model), operation);
 			expect(offered.map((cell) => cell.resolution)).toEqual(["480p", "720p"]);
 			expect(held.map((entry) => [entry.cell.resolution, entry.state, entry.reason])).toEqual([

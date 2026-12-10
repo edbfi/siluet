@@ -1616,7 +1616,7 @@ describe("frame source pages", () => {
 			expect(pages.map((page) => page.url)).toContain(url);
 		const runway = pages.find((page) => page.url === "https://docs.dev.runwayml.com/api.md");
 		expect(runway?.note).toBe(
-			"frames: runway-gen-4.5, kling-3.0/pro, kling-3.0/standard, kling-o3/pro, kling-o3/standard, seedance-2.5, seedance-2, seedance-2-mini, kling-o3/4K",
+			"frames: runway-gen-4.5, kling-3.0/pro, kling-3.0/standard, kling-o3/pro, kling-o3/standard, seedance-2, seedance-2-mini, seedance-2.5, kling-o3/4K",
 		);
 		// A host's page at its digest: AI/ML API's Hailuo 02 (owner decisions, 2026-12-10).
 		expect(pages.find((page) => page.url.startsWith("https://docs.aimlapi.com/"))?.sha256).toBe(
@@ -1742,7 +1742,7 @@ describe("frame source pages", () => {
 					"I2V (First Frame / First and Last Frames)",
 					"Capability Input prompt Input first or last frame",
 				],
-				["All-Modality Reference-to-Video", "Capability Input prompt Input reference assets"],
+				["All-Modality Reference-to-Video", "2. Reference file or web page"],
 				["Input media", "Billing and rate limits"],
 			]);
 			expect(sectionsOf(apiUrl).map(({ from, to }) => [from, to])).toEqual([
@@ -1754,48 +1754,54 @@ describe("frame source pages", () => {
 			for (const { sha256 } of [...sectionsOf(guideUrl), ...sectionsOf(apiUrl)])
 				expect(sha256).toMatch(/^[0-9a-f]{64}$/);
 		});
-		test("an added restriction in Wan 3.0's reference-mode settings is drift; a new trace ID or example prompt is not", () => {
+		test("an added restriction anywhere in Wan 3.0's reference-image subsection is drift; a new trace ID or example prompt is not", () => {
 			const watched = sectionsOf(guideUrl).find(
 				({ from }) => from === "All-Modality Reference-to-Video",
 			);
 			if (!watched) throw new Error("the reference-mode section is not watched");
+			expect(watched.without).toEqual(["table", "pre"]);
 			const intro = [
 				"<h3>All-Modality Reference-to-Video</h3>",
 				"<p>You can input up to 20 reference assets.</p>",
 				"<p><b>Parameter settings</b>: <code>ratio</code> is recommended to be set to <code>adaptive</code> (adaptive to the reference assets), and <code>duration</code> to 2~30 s or -1.</p>",
 				"<h5>1. Reference image/video/audio</h5>",
 			];
-			// The examples table and its SDK code, whose prompts are not settings.
+			// The examples table, then the SDK tabs: a note and a code sample each, whose prompts are
+			// not settings.
 			const examples = (prompt: string) => [
 				"<table><tr><th>Capability</th><th>Input prompt</th><th>Input reference assets</th><th>Output video</th></tr>",
 				`<tr><td>Reference image</td><td>${prompt}</td></tr></table>`,
-				`<pre>prompt='${prompt}', ratio="adaptive"</pre>`,
+				"<section><h4>Python SDK</h4><p><strong>Important</strong>Update the SDK.</p>",
+				`<pre data-tag="codeblock"><code>prompt='${prompt}', ratio="adaptive"</code></pre></section>`,
 			];
 			const subsection = examples("视频1抱着图3");
 			const page = (trace: string, lines = [...intro, ...subsection]) =>
-				`<html traceid="${trace}"><body><p>Before.</p>\n${lines.join("\n")}\n<h5>2. Reference file or web page</h5></body></html>`;
-			// The section as plain text: markup as spaces, whitespace runs as one space, trimmed.
+				`<html traceid="${trace}"><body><p>Before.</p>\n${lines.join("\n")}\n<h5>2. Reference file or web page</h5><table><tr><td>Prompt</td></tr></table></body></html>`;
+			// The section as plain text without its table and code: markup as spaces, whitespace runs
+			// as one space, trimmed.
 			const text =
-				"All-Modality Reference-to-Video You can input up to 20 reference assets. Parameter settings : ratio is recommended to be set to adaptive (adaptive to the reference assets), and duration to 2~30 s or -1. 1. Reference image/video/audio";
+				"All-Modality Reference-to-Video You can input up to 20 reference assets. Parameter settings : ratio is recommended to be set to adaptive (adaptive to the reference assets), and duration to 2~30 s or -1. 1. Reference image/video/audio Python SDK Important Update the SDK.";
 			const quoted = {
 				quotes: [],
 				sections: [{ ...watched, sha256: createHash("sha256").update(text).digest("hex") }],
 			};
 			expect(quoteProblems(page("2b6db2b217967466378134495e"), quoted)).toEqual([]);
 			expect(quoteProblems(page("2b6db29617967466533458701e"), quoted)).toEqual([]);
-			// The re-read of 2026-12-10 translated the example prompt into English: not drift.
+			// The re-read of 2026-12-10 translated the example prompt into English, in the table and
+			// in the code: not drift.
 			const translated = [...intro, ...examples("Video 1 holds Image 3")];
 			expect(quoteProblems(page("2b6db2b217967466378134495e", translated), quoted)).toEqual([]);
-			// An adaptive-only restriction written under the reference-image heading, past the mode's
-			// own settings, still falls inside the watched text.
-			const restricted = [
-				...intro,
-				"<p>In reference mode, <code>ratio</code> supports only <code>adaptive</code>.</p>",
-				...subsection,
-			];
-			expect(quoteProblems(page("2b6db2b217967466378134495e", restricted), quoted)).toEqual([
-				"section changed: All-Modality Reference-to-Video",
-			]);
+			const restriction =
+				"<p>In reference mode, <code>ratio</code> supports only <code>adaptive</code>.</p>";
+			// An adaptive-only restriction written under the reference-image heading, before or after
+			// the examples, still falls inside the watched text.
+			for (const restricted of [
+				[...intro, restriction, ...subsection],
+				[...intro, ...subsection, restriction],
+			])
+				expect(quoteProblems(page("2b6db2b217967466378134495e", restricted), quoted)).toEqual([
+					"section changed: All-Modality Reference-to-Video",
+				]);
 			expect(
 				quoteProblems(
 					page("2b6db2b217967466378134495e", [...intro, ...subsection].slice(1)),
@@ -1803,9 +1809,12 @@ describe("frame source pages", () => {
 				),
 			).toEqual(["section not found: All-Modality Reference-to-Video"]);
 			// Against the committed page, the same restriction is a finding on the live digest's page.
-			expect(findings(guideUrl, page("2b6db2b217967466378134495e", restricted))).toContain(
-				"section changed: All-Modality Reference-to-Video",
-			);
+			expect(
+				findings(
+					guideUrl,
+					page("2b6db2b217967466378134495e", [...intro, ...subsection, restriction]),
+				),
+			).toContain("section changed: All-Modality Reference-to-Video");
 		});
 		test("BytePlus: every Seedance-1.0-pro 720p and 1080p row under its heading", () => {
 			const url = "https://docs.byteplus.com/en/docs/modelark/model-pricing";

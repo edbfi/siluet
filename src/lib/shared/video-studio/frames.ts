@@ -32,6 +32,8 @@ export type StatedFrame = {
 	readonly width: number;
 	readonly height: number;
 	readonly sources: readonly FrameSource[];
+	/** The operations whose requests its sources size; absent, every operation. */
+	readonly operations?: readonly string[];
 };
 
 /** A bound on every frame of one tier, on a row without a ratio or tier field. */
@@ -54,6 +56,12 @@ export type FrameBound = {
 	 * 2026-12-10); Review names it beside the bound.
 	 */
 	readonly host?: string;
+	/**
+	 * The operations a bound alone covers: on them it sizes every cell of its tier and ratios, before
+	 * any stated frame, where a source states the tier but no frame of that operation. Absent, the
+	 * bound covers every operation's cells that omit a tier or ratio.
+	 */
+	readonly operations?: readonly string[];
 };
 
 /** A row whose text mode reads `auto` as 16:9, in the row's own words. */
@@ -115,6 +123,8 @@ export type FrameEvidence =
 			 * name does rather than the maker (owner decisions, 2026-12-10); Review names it.
 			 */
 			readonly host?: string;
+			/** Beside a host, the model maker whose own pages also tie the ratio to the mode. */
+			readonly maker?: string;
 	  };
 
 /**
@@ -218,6 +228,22 @@ const seedanceRatios = byteplusPage(
 		"Specifies the output video resolution. Supported values: 480p, 720p, 1080p, and 4k.",
 	].join("\n"),
 );
+/**
+ * BytePlus' API reference: under omni reference-to-video, reference-to-video takes a specified ratio
+ * in both the Seedance 2.5 and 2.0 series, quoted as its embedded Markdown table writes the rows.
+ */
+const seedanceReferenceRatio = (() => {
+	const cell =
+		"Supports specifying an available aspect ratio or allowing the model to select one based on the prompt\\u003Cbr\\u003E\\u003Cbr\\u003E\\u003E Supports `adaptive` or a specified aspect ratio |";
+	return byteplusPage(
+		"create-video-generation-task-api",
+		[
+			"|Task type | |Dreamina\\\\-Seedance\\\\-2.5 series |Dreamina\\\\-Seedance\\\\-2.0 series |",
+			"|Omni reference\\\\-to\\\\-video |Video editing \\u002F video extension |",
+			`||Reference\\\\-to\\\\-video |${cell}${cell}`,
+		].join("\n"),
+	);
+})();
 /** Runway's image-to-video entries take Seedance's references with the same `ratio` as its keyframes. */
 const runwaySeedanceReference =
 	"- `promptImage` (string or array of object, required) - An image or array of images. Use position `first`/`last` for keyframe mode, or omit position for reference images. The two modes cannot be mixed.";
@@ -383,8 +409,9 @@ export const inputFollowing: readonly InputFollowing[] = [
 	// Seedance 2.5's frame mode sends `auto`, its only frame-mode value on Poyo.ai's page. BytePlus
 	// allows only `adaptive` in those modes for the 2.5 series and says the model keeps the first
 	// frame's aspect ratio there; its 1080p and 4k are codec-held whatever the frame. Conflict,
-	// recorded: Runway's `seedance2_5` image-to-video entry takes a `ratio` in keyframe mode too.
-	// Poyo.ai sends none there, so the maker's words stand for Poyo.ai's `auto`, as a ceiling.
+	// recorded: Runway's `seedance2_5` image-to-video entry takes a `ratio` in keyframe mode too, so
+	// Runway is no source here. Poyo.ai sends none there, so the maker's words stand for Poyo.ai's
+	// `auto`, as a ceiling.
 	{
 		model: "seedance-2.5",
 		operations: both,
@@ -401,15 +428,13 @@ export const inputFollowing: readonly InputFollowing[] = [
 				[
 					"For video editing and extension, the model selects the video to edit or extend based on the prompt intent, then automatically preserves the aspect ratio of the selected video.",
 					seedance25Follows,
+					"* **Seedance\\\\-2.5**: Default `720p`; Options `480p`, `720p`, `1080p`, `4k`",
 				].join("\n"),
 			),
 			poyoDocsPage(
 				"seedance-2.5",
 				"9e40988d886523078b8698a1f7a408e43153684e8cf9f2799d684a8135a370b7",
 				"`image_urls` accepts up to two images. Frame mode and reference mode are separate input modes, and frame mode uses `aspect_ratio: auto`.",
-			),
-			runway(
-				"The resolution of the output video. Seedance 2.5 supports 480p, 720p, 1080p, and 4K.",
 			),
 		],
 		autoValue: "auto",
@@ -674,12 +699,17 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 				tiers,
 				ratios: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
 				host: "Runway",
-				sources: [runway([heading, runwaySeedanceReference, ratio].join("\n")), seedanceRatios],
+				maker: "BytePlus",
+				sources: [
+					runway([heading, runwaySeedanceReference, ratio].join("\n")),
+					seedanceRatios,
+					seedanceReferenceRatio,
+				],
 			},
 		}),
 	),
-	// Kling O3's own field ties its ratio to reference mode, and 4K's stated frames hold every cell (D).
-	// Its pro and standard stay frame-held there: Runway sizes only their text requests, and its
+	// Kling O3's own field ties its ratio to reference mode, and Poyo.ai's native 4K holds every cell
+	// (D). Its pro and standard stay frame-held there: Runway sizes only their text requests, and its
 	// image endpoint requires a starting image, so no source sizes a reference-only request.
 	{
 		model: "kling-o3/4K",
@@ -707,6 +737,13 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 	},
 ];
 
+/** Poyo.ai's own statement of Kling O3 4K's tier, with no frame. */
+const klingO34K: StatedSource = {
+	url: "https://docs.poyo.ai/api-manual/video-series/kling-o3-4k.md",
+	accessedAt: "2026-12-08",
+	quote: "Native 4K resolution output",
+	sha256: "143c760c05d3c3080420933240f3c9573f26a12410dde51d8636b661095eaa3b",
+};
 const bfl: StatedSource = {
 	url: "https://docs.bfl.ml/flux_3/flux3_video.md",
 	accessedAt: "2026-11-27",
@@ -842,7 +879,8 @@ export const statedFrames: readonly StatedFrame[] = [
 		height: 2560,
 		sources: [{ ...ltx, quote: "1440x2560" }],
 	},
-	// Kling O3 4K's stated sizes are over the caps, so they hold its cells with the envelope.
+	// Kling O3 4K's stated text sizes are over the caps, so they hold its text cells with the envelope.
+	// Runway states them for its text endpoint alone; its reference cells take Poyo.ai's 4K bound.
 	...(
 		[
 			["16:9", 3840, 2160],
@@ -855,13 +893,9 @@ export const statedFrames: readonly StatedFrame[] = [
 		ratio,
 		width,
 		height,
+		operations: ["text-to-video"],
 		sources: [
-			{
-				url: "https://docs.poyo.ai/api-manual/video-series/kling-o3-4k.md",
-				accessedAt: "2026-12-08",
-				quote: "Native 4K resolution output",
-				sha256: "143c760c05d3c3080420933240f3c9573f26a12410dde51d8636b661095eaa3b",
-			},
+			klingO34K,
 			// Runway hosts the same model and states its three 4K text sizes.
 			{
 				url: "https://docs.dev.runwayml.com/api.md",
@@ -1138,6 +1172,16 @@ export const frameBounds: readonly FrameBound[] = [
 		],
 	},
 	// Every reading of 4K is over the caps, so its label frame only holds the cell with the envelope.
+	// Kling O3 4K's reference cells read Poyo.ai's native 4K alone: no source sizes a reference
+	// request, and Runway's exact sizes are its text endpoint's.
+	{
+		model: "kling-o3/4K",
+		tier: "4k",
+		...labelBound("4k"),
+		ratios: klingRatios,
+		operations: ["reference-to-video"],
+		sources: [klingO34K],
+	},
 	{
 		model: "kling-3.0/4K",
 		tier: "4k",
@@ -1356,7 +1400,10 @@ function followingVerdict(
 		if (ratioOf(ratio)) {
 			const frame = stated.find(
 				(entry) =>
-					entry.models.includes(model) && lower(entry.tier) === tier && entry.ratio === ratio,
+					entry.models.includes(model) &&
+					lower(entry.tier) === tier &&
+					entry.ratio === ratio &&
+					(!entry.operations || entry.operations.includes("text-to-video")),
 			);
 			// A stated frame is the text mode's: over the caps it is held with the envelope, and one
 			// that fits says nothing about image mode.
@@ -1453,16 +1500,18 @@ export function cellVerdict(
 	const explicit = explicitFrame(rawRatio);
 	if (explicit) return sized(explicit, { kind: "explicit" }, String(rawRatio));
 	const label = `${tier ?? "no tier"} × ${rawRatio ?? "no ratio"}`;
-	if (tier === undefined || rawRatio === undefined) {
-		const bound = bounds.find(
-			(entry) =>
-				entry.model === model &&
-				(entry.tier === null ? tier === undefined : lower(entry.tier) === lower(tier)) &&
-				(!entry.ratios ||
-					(rawRatio === undefined
-						? entry.defaultRatio !== undefined
-						: entry.ratios.includes(String(rawRatio)))),
-		);
+	const covers = (entry: FrameBound) =>
+		entry.model === model &&
+		(entry.tier === null ? tier === undefined : lower(entry.tier) === lower(tier)) &&
+		(!entry.ratios ||
+			(rawRatio === undefined
+				? entry.defaultRatio !== undefined
+				: entry.ratios.includes(String(rawRatio))));
+	// A bound scoped to an operation sizes its cells there before any stated frame; another bound
+	// sizes only a cell that omits its tier or ratio.
+	const scoped = bounds.find((entry) => entry.operations?.includes(operation) && covers(entry));
+	if (scoped || tier === undefined || rawRatio === undefined) {
+		const bound = scoped ?? bounds.find((entry) => !entry.operations && covers(entry));
 		if (!bound) return unknown(`${label}: no documented frame bound`);
 		const frame = { width: bound.edge, height: Math.floor(bound.area / bound.edge) };
 		const basis: FrameBasis = {
@@ -1493,7 +1542,10 @@ export function cellVerdict(
 	}
 	const frame = stated.find(
 		(entry) =>
-			entry.models.includes(model) && lower(entry.tier) === lower(tier) && entry.ratio === ratio,
+			entry.models.includes(model) &&
+			lower(entry.tier) === lower(tier) &&
+			entry.ratio === ratio &&
+			(!entry.operations || entry.operations.includes(operation)),
 	);
 	if (frame) {
 		const dimensions = { width: frame.width, height: frame.height };

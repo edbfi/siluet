@@ -361,7 +361,7 @@ describe("text rows without a ratio or tier field take their vendor's documented
 			question: 11,
 		});
 	});
-	test("Kling O3's pro and standard references stay frame-held; 4K reads its own page over the caps", () => {
+	test("Kling O3's pro and standard references stay frame-held; 4K's are held on Poyo.ai's own page alone", () => {
 		// Runway sizes only O3's text requests, and its image endpoint requires a starting image, so no
 		// source sizes a reference-only request at these IDs.
 		for (const model of ["kling-o3/pro", "kling-o3/standard"]) {
@@ -372,9 +372,36 @@ describe("text rows without a ratio or tier field take their vendor's documented
 					question: 11,
 				});
 		}
+		// 4K's reference cells are held on Poyo.ai's own native 4K alone; Runway's exact sizes are its
+		// text endpoint's and size only the text cells.
+		const poyo4K = "https://docs.poyo.ai/api-manual/video-series/kling-o3-4k.md";
+		for (const aspect_ratio of ["16:9", "9:16", "1:1"]) {
+			const reference = cellVerdict("kling-o3/4K", { aspect_ratio }, {}, "reference-to-video");
+			expect(reference).toMatchObject({
+				state: "envelope",
+				frame: { width: 3840, height: 2160 },
+				basis: { kind: "bound", sources: [{ url: poyo4K, quote: "Native 4K resolution output" }] },
+			});
+			expect(
+				reference.state === "envelope" && reference.basis.kind === "bound"
+					? reference.basis.sources.length
+					: 0,
+			).toBe(1);
+		}
 		expect(
-			cellVerdict("kling-o3/4K", { aspect_ratio: "16:9" }, {}, "reference-to-video"),
-		).toMatchObject({ state: "envelope", frame: { width: 3840, height: 2160 } });
+			statedFrames
+				.filter((frame) => frame.models.includes("kling-o3/4K"))
+				.map(({ ratio, width, height, operations }) => [ratio, width, height, operations]),
+		).toEqual([
+			["16:9", 3840, 2160, ["text-to-video"]],
+			["9:16", 2160, 3840, ["text-to-video"]],
+			["1:1", 2880, 2880, ["text-to-video"]],
+		]);
+		expect(cellVerdict("kling-o3/4K", { aspect_ratio: "1:1" })).toMatchObject({
+			state: "envelope",
+			frame: { width: 2880, height: 2880 },
+			basis: { kind: "stated" },
+		});
 		// Image mode ignores the ratio and Poyo.ai states no tier there: still unknown.
 		expect(cellVerdict("kling-o3/standard", {}, {}, "first-frame-to-video").state).toBe("unknown");
 	});
@@ -408,7 +435,6 @@ describe("text rows without a ratio or tier field take their vendor's documented
 		expect(record.autoSources?.map(({ url }) => url)).toEqual([
 			"https://docs.byteplus.com/en/docs/modelark/create-video-generation-task-api",
 			"https://docs.poyo.ai/api-manual/video-series/seedance-2.5.md",
-			"https://docs.dev.runwayml.com/api.md",
 		]);
 		const { auto: _auto, autoSources: _sources, ...poyoOnly } = record;
 		expect(
