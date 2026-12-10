@@ -259,13 +259,16 @@ function queueRowOf(
 	const fields: QueueField[] = own.filter(offers).map((field) => {
 		const values = field.values?.filter((value) => !field.held?.values.includes(value));
 		const range = field.custom && "range" in field.custom ? field.custom.range : undefined;
-		const preselect =
-			field.preselect ??
-			(field.kind === "boolean"
-				? (field.default ?? false)
-				: values?.includes(field.default as Json)
-					? field.default
-					: values?.[0]);
+		const followsAuto = edit?.followsAuto?.wire === field.wire;
+		// Use the documented follow value even when there are no local dimensions.
+		const preselect = followsAuto
+			? "auto"
+			: (field.preselect ??
+				(field.kind === "boolean"
+					? (field.default ?? false)
+					: values?.includes(field.default as Json)
+						? field.default
+						: values?.[0]));
 		const optional = field.optional || (field.kind === "integer" && field.preselect === undefined);
 		return {
 			wire: field.wire,
@@ -276,7 +279,7 @@ function queueRowOf(
 			...(field.max !== undefined && { max: field.max }),
 			...(optional && { optional: true as const }),
 			...(range && { custom: range }),
-			...(edit?.followsAuto?.wire === field.wire && { follows: "auto" as const }),
+			...(followsAuto && { follows: "auto" as const }),
 			...(field.customRatio && {
 				ratio: {
 					maxComponent: field.customRatio.maxComponent,

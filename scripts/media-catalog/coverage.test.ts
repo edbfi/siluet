@@ -641,7 +641,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			6 - // c7d4ccd lists Flux 3.1: its frame and reference keys, with their ratio and resolution, take the frame hold.
 			2 + // wan2.2-text-to-video-fast's measured Save limit moves its key and seed off question 11 to one-output evidence.
 			2 + // The WebM example holds lift: four text keys queue (−4), and Fast's, Quality's and Omni Flash's 4k cells have no stated frame (+6).
-			10, // ToAPIs Nano Banana 3: four prompt caps, two Standard 4K tiers, two free-text gaps and two account-policy gaps.
+			8, // ToAPIs Nano Banana 3: four prompt caps, two Standard 4K tiers and two free-text gaps.
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -830,7 +830,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 + // Nano Banana 3 Official's pending text-to-svg key.
 			23 - // Flux 3.1's 19 pending items and four prompts without a path above.
 			14 + // The WebM example holds lift: four text keys and 16 options leave, and six 4k cells join.
-			18, // ToAPIs Nano Banana 3: four more pending items, four envelope items and ten without a path.
+			16, // ToAPIs Nano Banana 3: four more pending items, four envelope items and eight without a path.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1160,6 +1160,19 @@ test("the expanded operation keys partition into engine slices, Phase 3 and evid
 	// 41 with both Nano Banana 3 pages.
 	expect(toapisText.filter(({ slice }) => slice === "G10a")).toHaveLength(41);
 	expect(toapisText.filter(({ slice }) => slice !== "G10a")).toHaveLength(2);
+});
+
+test("Nano Banana 3 Official covers the published person generation choices on both ordinary operations", () => {
+	const choices = result.items.filter(
+		(item) =>
+			item.provider === "toapis" &&
+			item.model === "gemini-nano-banana-3-official" &&
+			item.option === "metadata.personGeneration",
+	);
+	expect(choices.map(({ operation, state }) => [operation, state])).toEqual([
+		["text-to-image", "contract-covered"],
+		["reference-image-edit", "contract-covered"],
+	]);
 });
 
 test("Nano Banana 3 Official's direct upscaling and layered SVG are pending Phase 3 keys the tag counts", () => {
@@ -2472,8 +2485,8 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	expect(uncovered(result.items)).toEqual({
 		pending: 1393,
 		envelope: 80,
-		withoutPath: 706,
-		total: 2179,
+		withoutPath: 704,
+		total: 2177,
 	});
 	// Of 715 keys, 231 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -2624,8 +2637,8 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 80,
 		pending: 1398,
-		withoutPath: 706,
-		total: 2184,
+		withoutPath: 704,
+		total: 2182,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3724,9 +3737,9 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// wan2.2-text-to-video-fast's measured Save limit leaves its seed pending on one-output evidence
 	// rather than its unstated maximum (pending +1, unknown −1). The lifted WebM example holds cover
 	// 16 options on four text keys (pending −16, contract-covered +16) and add six 4k cells without a
-	// stated frame (unknown +6). ToAPIs Nano Banana 3 adds 36 options (14 covered, 12 pending, ten unknown).
+	// stated frame (unknown +6). ToAPIs Nano Banana 3 adds 36 options (16 covered, 12 pending, eight unknown).
 	expect(report).toContain(
-		"2830 (Poyo.ai 2014, ToAPIs 816); verified 138, contract-covered 956, pending 1125, unsupported 0, unknown 611.",
+		"2830 (Poyo.ai 2014, ToAPIs 816); verified 138, contract-covered 958, pending 1125, unsupported 0, unknown 609.",
 	);
 	// The ToAPIs ledger's 20 HappyWan and Nano Banana 3 keys add no option items: no descriptor
 	// types them yet. T2 qualifies ToAPIs' more than one output: −1 B, +8 C. T3: −3 A, −6 C.

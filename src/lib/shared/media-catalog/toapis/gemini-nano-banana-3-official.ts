@@ -118,12 +118,8 @@ export const geminiNanoBanana3OfficialPage: AdmittedPage = {
 			kind: "enum",
 			quote: { line: 235, quote: 'Allowed values: ["ALLOW_ALL","ALLOW_ADULT","ALLOW_NONE"]' },
 			values: ["ALLOW_ALL", "ALLOW_ADULT", "ALLOW_NONE"],
-			// Line 237 leaves eligibility to account or regional policy.
-			gap: {
-				state: "unknown",
-				reason: "ToAPIs does not document which accounts or regions accept these settings",
-				question: 11,
-			},
+			// Line 237 leaves applicability to regional or account policy.
+			optional: true,
 		},
 		{
 			wire: "metadata.systemInstruction",

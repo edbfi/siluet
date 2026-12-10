@@ -84,6 +84,9 @@ test("derived prices use the model's exact ToAPIs billing dimensions and referen
 	expect(
 		quote("flux-2-pro", { metadata: { resolution: "2K" }, image_urls: ["https://example.com/a"] }),
 	).toMatchObject({ status: "unknown" });
+	expect(quote("gemini-nano-banana-3", { metadata: { resolution: "1K" } })).toMatchObject({
+		status: "unknown",
+	});
 	expect(quote("kling-image-4.0", { resolution: "8KX" })).toMatchObject({ status: "unknown" });
 	expect(
 		quote("gemini-3.1-flash-image-preview", { metadata: { resolution: "2K", grounding: "web" } }),
@@ -97,7 +100,7 @@ test("derived prices use the model's exact ToAPIs billing dimensions and referen
 
 test("Nano Banana 3 admits the two ordinary operations for each edition", async () => {
 	const { parseDerivedRequest, validDerivedBody } = await import("../../services/queue/derived");
-	for (const [model, tier, resolution, size] of [
+	for (const [model, tier, resolution, generationSize] of [
 		["gemini-nano-banana-3", "metadata.resolution", { metadata: { resolution: "4K" } }, "1:1"],
 		[
 			"gemini-nano-banana-3-official",
@@ -128,7 +131,7 @@ test("Nano Banana 3 admits the two ordinary operations for each edition", async 
 			const body = {
 				model,
 				prompt: draft.prompt,
-				size,
+				size: edit ? "auto" : generationSize,
 				background: "auto",
 				n: 1,
 				disable_nsfw: false,
@@ -136,19 +139,36 @@ test("Nano Banana 3 admits the two ordinary operations for each edition", async 
 				...(edit && { image_urls }),
 			};
 			expect<unknown>(outgoing.body).toEqual(body);
-			for (const options of [
+			const personGeneration = "metadata.personGeneration";
+			const withOptions = (options: DerivedDraft["options"]) =>
+				parseDerivedRequest({
+					...request,
+					draft: { ...draft, options: { ...draft.options, ...options } },
+				});
+			for (const choice of ["ALLOW_ALL", "ALLOW_ADULT", "ALLOW_NONE"]) {
+				const selected = withOptions({ [personGeneration]: choice });
+				if (model === "gemini-nano-banana-3-official") {
+					expect(selected?.request?.body).toEqual({
+						...body,
+						metadata: { ...resolution.metadata, personGeneration: choice },
+					});
+				} else {
+					expect(selected).toBeNull();
+				}
+			}
+			const refusedOptions: DerivedDraft["options"][] = [
 				{ [tier]: "8K" },
 				{ size: "9:21" },
 				{ size: "1024x1024" },
 				{ background: "solid" },
-			])
-				expect(
-					parseDerivedRequest({
-						...request,
-						draft: { ...draft, options: { ...draft.options, ...options } },
-					}),
-				).toBeNull();
+				{ [personGeneration]: "everyone" },
+			];
+			for (const options of refusedOptions) expect(withOptions(options)).toBeNull();
 			if (edit) {
+				expect<unknown>(withOptions({ size: "16:9" })?.request?.body).toEqual({
+					...body,
+					size: "16:9",
+				});
 				expect(row.references?.file?.maxBytes).toBe(20_000_000);
 				expect(parseDerivedRequest({ ...request, draft: { ...draft, references: [] } })).toBeNull();
 				expect(
@@ -172,7 +192,13 @@ test("Nano Banana 3 admits the two ordinary operations for each edition", async 
 				{ mask_url: image_urls[0] },
 				{ previous_task_id: "tsk_img_earlier" },
 				{ client_business_id: "local_id" },
-				{ metadata: { personGeneration: "ALLOW_ADULT" } },
+				{
+					metadata: {
+						...resolution.metadata,
+						personGeneration:
+							model === "gemini-nano-banana-3-official" ? "everyone" : "ALLOW_ADULT",
+					},
+				},
 				{ metadata: { imageOutputOptions: { mimeType: "image/jpeg" } } },
 			];
 			for (const injection of injections)
@@ -193,6 +219,31 @@ test("Nano Banana 3 admits the two ordinary operations for each edition", async 
 		}
 	}
 });
+
+test.each(["gpt-image-2.6-flare", "gpt-image-2.6-sunburst"])(
+	"%s sends Auto size by default for a public reference",
+	async (model) => {
+		const { parseDerivedRequest } = await import("../../services/queue/derived");
+		const operationKey = {
+			provider: "toapis",
+			route: "POST /v1/images/generations",
+			model,
+			operation: "reference-image-edit",
+		} as const;
+		const row = toapisQueueRowFor(operationKey);
+		if (!row) throw new Error(model);
+		const url = "https://images.example.com/orchard.png";
+		const draft = {
+			...createDerivedDraft(row, "Morning light"),
+			references: [{ kind: "url" as const, url }],
+		};
+		const request = { draft, operationKey, count: 1, retryLimit: 0, acceptUnknown: true };
+		expect(parseDerivedRequest(request)?.request?.body).toMatchObject({
+			size: "auto",
+			image_urls: [url],
+		});
+	},
+);
 
 test("all 71 ToAPIs image rows accept their start, reject unknown options and queue on their own route", async () => {
 	const { toapisQueueRows } = await import("../../../shared/media-catalog/image-queue");

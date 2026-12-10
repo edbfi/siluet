@@ -297,11 +297,23 @@ export function derivedWording(
 		? referenceFileStatements(row.references.file, toapis ? "ToAPIs" : "Poyo.ai")
 		: undefined;
 	const followsAuto = toapis && row.fields.some((field) => field.follows === "auto");
-	const autoSize = !followsAuto
-		? ""
-		: nanoBanana3 || nanoBanana3Official
-			? " With Auto size, ToAPIs matches the reference shape."
-			: " With Auto size, the first reference sets the shape.";
+	let autoSize = "";
+	if (followsAuto) {
+		if (nanoBanana3 || nanoBanana3Official) {
+			if (options.size === "auto")
+				autoSize = nanoBanana3
+					? " ToAPIs offers automatic aspect ratio matching at Auto size."
+					: " With Auto size, ToAPIs matches the reference image's aspect ratio or uses 1:1.";
+		} else {
+			autoSize = " With Auto size, the first reference sets the shape.";
+		}
+	}
+	const personGenerationNote =
+		toapis &&
+		nanoBanana3Official &&
+		row.fields.some(({ wire }) => wire === "metadata.personGeneration")
+			? " Person generation settings depend on your account or region. ToAPIs may reject unsupported choices."
+			: "";
 	return {
 		samePath:
 			verifiedSentence(row) ??
@@ -333,7 +345,7 @@ export function derivedWording(
 		...(defaults.length && { defaults }),
 		...(images && { images }),
 		gallery: held8k + saveBound + gallerySentence(row),
-		access: toapis ? toapisAccessNote : poyoAccessNote,
+		access: toapis ? toapisAccessNote + personGenerationNote : poyoAccessNote,
 		...(row.references && {
 			edit: {
 				disclosure: editDisclosure(row.key.provider),
@@ -357,6 +369,22 @@ const ideogramPresets: Readonly<Record<string, string>> = {
 };
 
 type Options = Readonly<Record<string, unknown>>;
+
+/** The Nano Banana 3 guides specify RGBA PNG for a sent transparent background (lines 100 and 103). */
+export function statedOutput(row: ReviewedRow, wire: Options) {
+	const { provider, model, route, operation } = row.key;
+	if (
+		provider === "toapis" &&
+		route === "POST /v1/images/generations" &&
+		(model === "gemini-nano-banana-3" || model === "gemini-nano-banana-3-official") &&
+		(operation === "text-to-image" || operation === "reference-image-edit") &&
+		wire.background === "transparent" &&
+		row.fields.some((field) => field.wire === "background" && field.values?.includes("transparent"))
+	)
+		return "png";
+	return row.expected;
+}
+
 /** A value named without its pixels, where the documentation states none. */
 const unstated = (name: string, provider: string) =>
 	`${name}. ${provider} does not document its pixels`;
