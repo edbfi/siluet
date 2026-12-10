@@ -84,6 +84,8 @@ const uploadDetail = {
 	timeoutMs: ms,
 	retryInMs: ms,
 	retryAfterMs: ms,
+	// SPEC-upload-activity §5: of a file's 5 retries, the ones its terminal event says it used.
+	retriesUsed: int(0, 5),
 	resolveMs: ms,
 	firstPullMs: ms,
 	sendMs: ms,

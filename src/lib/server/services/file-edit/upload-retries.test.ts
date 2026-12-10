@@ -806,6 +806,32 @@ describe("shutdown", () => {
 		sentStop(run);
 	});
 
+	test("after a sent attempt, a send-boundary refusal or an unsafe destination keeps the slot unknown", async () => {
+		const controller = new AbortController();
+		let lookups = 0;
+		// The shutdown lands during the retry's lookup, after the last check between attempts.
+		const refused = await uploadRun("toapis", [{ status: 503, text: "busy" }, receipt("toapis")], {
+			shutdown: controller.signal,
+			dns: async () => {
+				if (++lookups === 2) controller.abort();
+				return "93.184.216.34";
+			},
+		});
+		let unsafeLookups = 0;
+		const unsafe = await uploadRun("toapis", [{ status: 503, text: "busy" }, receipt("toapis")], {
+			dns: async () => (++unsafeLookups === 2 ? "10.0.0.1" : "93.184.216.34"),
+		});
+		for (const [run, reason] of [
+			[refused, "shutdown"],
+			[unsafe, "policy"],
+		] as const) {
+			expect(run.posts).toHaveLength(1);
+			expect(run.slots).toEqual([{ position: 1, outcome: "unknown", attempts: 1, uncertain: 1 }]);
+			expect(run.events.at(-1)).toMatchObject({ type: "upload.failed", detail: { reason } });
+			sentStop(run);
+		}
+	});
+
 	test("shutdown during a long hold sends no further POST and settles the slot by its uncertainty", async () => {
 		const controller = new AbortController();
 		const run = await uploadRun(
@@ -921,6 +947,47 @@ describe("failure records", () => {
 		const kept = stored(failed);
 		expect(kept).toMatchObject({ type: "upload.failed", detail: { outcome: "unusable" } });
 		expect(JSON.stringify(kept)).not.toContain("files.example.org");
+	});
+
+	test("a between-attempts expiry stop names its file, not a never-sent attempt", async () => {
+		const run = await uploadRun(
+			"poyo",
+			[
+				receipt("poyo", 1, { expires_at: new Date(start + 500).toISOString() }),
+				{ fail: "ECONNREFUSED", read: false },
+				receipt("poyo", 2),
+			],
+			{ files: 2 },
+		);
+		const own = run.events.find(
+			(event) => event.type === "upload.failed" && event.detail?.position === 2,
+		);
+		expect(own?.detail).toMatchObject({ reason: "expired" });
+		expect(own?.detail?.sent).toBeUndefined();
+		expect(stored(own)?.summary).toBe(
+			"File 2 of 2 · image/png · 1 bytes · expired · upload stopped",
+		);
+	});
+
+	test("a terminal event reports the retries its file used, late not-sent failures included", async () => {
+		let lookups = 0;
+		const run = await uploadRun(
+			"poyo",
+			[{ status: 503, text: "busy" }, { fail: "ECONNREFUSED", read: false }, receipt("poyo")],
+			{
+				dns: async (clock) => {
+					if (++lookups === 2) clock.now = start + 10 * 60_000;
+					return "93.184.216.34";
+				},
+			},
+		);
+		const succeeded = run.events.find((event) => event.type === "upload.succeeded");
+		expect(stored(succeeded)?.detail).toMatchObject({ retriesUsed: 2 });
+		// Retries are counted on terminal events only.
+		for (const event of run.events.filter((event) => event.type === "upload.attempt.failed"))
+			expect(event.detail?.retriesUsed).toBeUndefined();
+		const clean = await uploadRun("poyo", [receipt("poyo")]);
+		expect(clean.events.at(-1)?.detail).toMatchObject({ retriesUsed: 0 });
 	});
 
 	test("a later file's failure hides an earlier receipt's host and path", async () => {

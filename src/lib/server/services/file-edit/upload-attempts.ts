@@ -123,8 +123,8 @@ type BoundaryStop =
  * outcome; and retry only the table's retryable rows, with backoff, up to 6 attempts.
  * Proven-unsent failures use no retry until 10 minutes after the first try, and an ordinary one
  * after that. Before every attempt, and again under the send lock and at handoff, earlier
- * receipts' expiry, the 90-minute cap and shutdown are rechecked; a wait that would end past
- * the cap or past an earlier receipt's expiry stops at once instead.
+ * receipts' expiry, the 90-minute cap and shutdown are rechecked; a wait that would end at or
+ * after the cap or an earlier receipt's expiry stops at once instead.
  * Every attempt is recorded in diagnostics.
  */
 export async function uploadWithRetries(
@@ -165,6 +165,10 @@ export async function uploadWithRetries(
 				timeoutMs: facts.timeoutMs,
 			}),
 			...detail,
+			// A terminal event counts the retries this file used, late not-sent failures included.
+			...((type === "upload.failed" || type === "upload.succeeded") && {
+				retriesUsed: Math.max(0, sent + lateUnsent - 1),
+			}),
 		}))
 			if (value !== undefined && value !== null) kept[name] = value;
 		const response = facts?.status != null || facts?.headers.has("cf-ray");
@@ -215,6 +219,8 @@ export async function uploadWithRetries(
 	};
 	/** "Stopped before it was sent" fits only a slot with no sent attempt. */
 	const interrupted = (): StopFileJob => (sent > 0 ? {} : { stop: "interrupted", slot: position });
+	/** "Could not reach the provider" fits only a slot with no sent attempt too. */
+	const unreached = (): StopFileJob => (sent > 0 ? {} : { stop: "destination", slot: position });
 	/** Past the 90-minute cap: the slot follows the one terminal rule, keeping its uncertainty. */
 	const late = () => stop(interrupted(), null, null, "cap");
 	/**
@@ -225,7 +231,8 @@ export async function uploadWithRetries(
 		if (started || failures > 0)
 			event("upload.failed", null, null, {
 				reason: "expired",
-				...(sent > 0 ? { outcome: "unknown" } : { sent: false }),
+				// A stop between attempts names its file; "never sent" is for an attempt.
+				...(sent > 0 && { outcome: "unknown" }),
 			});
 		ctx.expiredLink(slot);
 		return { kind: "stop", end: { stop: "expired-link", slot } };
@@ -291,10 +298,9 @@ export async function uploadWithRetries(
 		if (!isTransport(read)) {
 			const dns =
 				(read instanceof UploadTransportError && read.failure === "dns") || facts.failure === "dns";
-			if (!dns) return stop({ stop: "destination", slot: position }, facts, null, "policy");
+			if (!dns) return stop(unreached(), facts, null, "policy");
 			const outcome = transportOutcome("dns", true, false);
-			if (spentUnsent())
-				return stop({ stop: "destination", slot: position }, facts, null, "dns", { sent: false });
+			if (spentUnsent()) return stop(unreached(), facts, null, "dns", { sent: false });
 			retryAt = now() + backoffMs(++failures, ctx.random);
 			event("upload.attempt.failed", facts, null, {
 				reason: outcome.reason,
@@ -358,7 +364,7 @@ export async function uploadWithRetries(
 			if (reason === "destination") continue;
 			if (reason === "limit") return late();
 			if (reason === "expired-link") return expiredLink(handoff.stop.slot);
-			return stop({ stop: "interrupted", slot: position }, null, null, "shutdown");
+			return stop(interrupted(), null, null, "shutdown");
 		}
 		const attempt = sent + 1;
 		if (!started) {
@@ -369,6 +375,8 @@ export async function uploadWithRetries(
 			handoff.receipt.catch(() => ({ kind: "unknown" }) as const),
 			ctx.signal,
 		);
+		const unsent = outcome.kind === "unknown" && outcome.sent === false;
+		if (!unsent) sent = attempt;
 		// Every response may carry a hold, even on a file's final attempt.
 		const hold =
 			facts.status !== null
@@ -388,7 +396,6 @@ export async function uploadWithRetries(
 			retryAfterMs: hold?.retryAfterMs ?? undefined,
 		};
 		if (outcome.kind === "ready") {
-			sent = attempt;
 			return {
 				...outcome,
 				...(hold?.throttled && hold.until !== null && { throttledUntil: hold.until }),
@@ -418,7 +425,6 @@ export async function uploadWithRetries(
 				detail,
 			);
 		}
-		const unsent = outcome.sent === false;
 		const reason = outcome.reason ?? "reset";
 		const end = now();
 		const failed: StopFileJob = {
@@ -429,7 +435,6 @@ export async function uploadWithRetries(
 		};
 		const numbered = unsent ? null : attempt;
 		const sentDetail = { ...detail, sent: unsent ? false : undefined };
-		if (!unsent) sent = attempt;
 		// A stop: no retry for this row, shutdown, a throttle past 10 minutes, or no retry left.
 		if (!outcome.retry || ctx.closing())
 			return stop(
