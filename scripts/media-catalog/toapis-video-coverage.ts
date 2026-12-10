@@ -233,6 +233,9 @@ const admittedOptions: Readonly<Record<string, readonly DerivedOption[]>> = {
 	"gemini-omni-flash-preview-official": geminiOptions(["720p"], null),
 	// https://docs.toapis.com/docs/en/api-reference/videos/gemini-omni-1.1-flash-preview-official/generation
 	"gemini-omni-1.1-flash-preview-official": geminiOptions(["360p", "720p", "1080p", "4K"], 6),
+	// https://docs.toapis.com/docs/en/api-reference/videos/viduq3/generation
+	"viduq3-pro": viduOptions(),
+	"viduq3-turbo": viduOptions(),
 	// https://docs.toapis.com/docs/en/api-reference/videos/happyhorse/generation
 	"happyhorse-1.1": [
 		{
@@ -440,6 +443,55 @@ function geminiOptions(tiers: string[], seconds: number | null): DerivedOption[]
 				values: ["text_to_video", "image_to_video", "reference_to_video", "edit", "extend"],
 			},
 			default: unresolved("left out, the model infers the task from the prompt and media"),
+			gap: { state: "pending", reason: "uses nested object" },
+		},
+	];
+}
+
+/**
+ * Vidu Q3 Pro's and Turbo's text options (rule 5, batch 2): a prompt of up to 5,000 characters
+ * (45), 1–16 s from 5 s (51–57), 540p–1080p from 720p (60–67), the ratios it lists as common values
+ * from 16:9 (70–76), audio on by default (93–97), a seed with no stated bounds (101–103) and
+ * `metadata`, a nested object the family has not qualified (105–169).
+ */
+function viduOptions(): DerivedOption[] {
+	return [
+		{
+			field: "prompt",
+			kind: "free-text",
+			domain: { maxLength: 5000 },
+			default: unresolved("a prompt is required"),
+		},
+		{
+			field: "duration",
+			kind: "integer",
+			domain: { values: integers(1, 16) },
+			default: resolved(5),
+		},
+		{
+			field: "resolution",
+			kind: "enum",
+			domain: { values: ["540p", "720p", "1080p"] },
+			default: resolved("720p"),
+		},
+		{
+			field: "aspect_ratio",
+			kind: "enum",
+			domain: { values: ["16:9", "9:16", "4:3", "3:4", "1:1"] },
+			default: resolved("16:9"),
+		},
+		{ field: "audio", kind: "boolean", domain: { values: [false, true] }, default: resolved(true) },
+		{
+			field: "seed",
+			kind: "integer",
+			domain: {},
+			default: unresolved("optional; omitted when unset"),
+		},
+		{
+			field: "metadata",
+			kind: "construct",
+			domain: { values: ["subjects", "videos", "movement_amplitude", "bgm", "voice_id"] },
+			default: unresolved("optional extended parameters may be omitted"),
 			gap: { state: "pending", reason: "uses nested object" },
 		},
 	];

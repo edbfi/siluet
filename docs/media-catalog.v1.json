@@ -4119,6 +4119,7 @@
 					"operations": ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"],
 					"contract": "documented",
 					"sources": ["viduq3"],
+					"d4": "open-absent",
 					"variant": "Pro quality/audio/storyboard vs Turbo speed/scene switching; zero, one or two images, 540p/720p/1080p, 1–16s."
 				},
 				{

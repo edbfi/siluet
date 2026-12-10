@@ -355,16 +355,14 @@
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/viduq3/generation",
 			"accessed": "2026-12-09",
 			"sha256": "4580b5cbd9c40eeadccda06936813a4dbc104f6cdfc552dcdce33cdd22f443cb",
-			"disposition": "correlation",
-			"firstMissing": "container: the page does not state MP4 output"
+			"disposition": "covered"
 		},
 		{
 			"model": "viduq3-turbo",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/viduq3/generation",
 			"accessed": "2026-12-09",
 			"sha256": "4580b5cbd9c40eeadccda06936813a4dbc104f6cdfc552dcdce33cdd22f443cb",
-			"disposition": "correlation",
-			"firstMissing": "container: the page does not state MP4 output"
+			"disposition": "covered"
 		},
 		{
 			"model": "wan2.6",

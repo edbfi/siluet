@@ -274,6 +274,19 @@ const admittedText: Readonly<
 		representative: "happyhorse-1.1",
 		ownCheck,
 	},
+	// Wan 3.0's hedged acknowledgement and recovery, with an audio switch, on a tier and ratio wire
+	// (rule 5, batch 2).
+	...Object.fromEntries(
+		["viduq3-pro", "viduq3-turbo"].map((model) => [
+			model,
+			{
+				page: `${toapisVideoPage}/viduq3/generation`,
+				title: "Vidu Q3 API reference",
+				representative: "wan3.0-video",
+				ownCheck,
+			},
+		]),
+	),
 	// The Seedance wire with business-ID lookup; the page documents no fallback (rule 3).
 	...Object.fromEntries(
 		["MiniMax-H3", "MiniMax-H3-Highspeed", "MiniMax-H3-Lite", "MiniMax-H3-Max"].map((model) => [

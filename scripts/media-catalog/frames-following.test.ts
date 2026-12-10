@@ -250,7 +250,8 @@ describe("T5: the input-following rows without a ratio", () => {
 				1 + // Rule 3's text keys: grok-video-1.5 is verified, holding 1080p at 21:9 and its prompt limit.
 				9 + // The four MiniMax H3 keys are covered: Max's expansion mode and held cells, H3's 2K cells and three seed bounds.
 				2 + // happyhorse-1.1 is verified, holding 1080P at 9:21 and 21:9 and its top-level seed 0.
-				9, // Both Gemini Omni Official keys are covered: their metadata, prompt limits, Flash's omitted duration and 1.1's 4K.
+				9 + // Both Gemini Omni Official keys are covered: their metadata, prompt limits, Flash's omitted duration and 1.1's 4K.
+				26, // Batch 2's two Vidu Q3 keys are covered: their metadata, twelve ratio cells awaiting a ratio rule and seed bounds each.
 		);
 	});
 });
@@ -485,7 +486,8 @@ describe("T6: the input-following rows with a ratio", () => {
 				1 + // Rule 3's text keys: grok-video-1.5 is verified, holding 1080p at 21:9 and its prompt limit.
 				9 + // The four MiniMax H3 keys are covered: Max's expansion mode and held cells, H3's 2K cells and three seed bounds.
 				2 + // happyhorse-1.1 is verified, holding 1080P at 9:21 and 21:9 and its top-level seed 0.
-				9, // Both Gemini Omni Official keys are covered: their metadata, prompt limits, Flash's omitted duration and 1.1's 4K.
+				9 + // Both Gemini Omni Official keys are covered: their metadata, prompt limits, Flash's omitted duration and 1.1's 4K.
+				26, // Batch 2's two Vidu Q3 keys are covered: their metadata, twelve ratio cells awaiting a ratio rule and seed bounds each.
 		);
 	});
 });
@@ -686,7 +688,8 @@ describe("T7: the explicit-ratio rows", () => {
 				1 + // Rule 3's text keys: grok-video-1.5 is verified, holding 1080p at 21:9 and its prompt limit.
 				9 + // The four MiniMax H3 keys are covered: Max's expansion mode and held cells, H3's 2K cells and three seed bounds.
 				2 + // happyhorse-1.1 is verified, holding 1080P at 9:21 and 21:9 and its top-level seed 0.
-				9, // Both Gemini Omni Official keys are covered: their metadata, prompt limits, Flash's omitted duration and 1.1's 4K.
+				9 + // Both Gemini Omni Official keys are covered: their metadata, prompt limits, Flash's omitted duration and 1.1's 4K.
+				26, // Batch 2's two Vidu Q3 keys are covered: their metadata, twelve ratio cells awaiting a ratio rule and seed bounds each.
 		);
 	});
 });

@@ -64,6 +64,14 @@ export const countNotes: readonly CountNote[] = [
 		page: "82b777cdef26df159938ce3fa9f602e21faf26f5341872701fdc8f0cb0e688e3",
 		statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
 	})),
+	// Batch 2, read on 2026-12-10: one page for both Vidu Q3 IDs. It says only that a task ID
+	// returns (11) and documents no count field.
+	...["viduq3-pro", "viduq3-turbo"].map((model) => ({
+		model,
+		reviewed: "2026-12-10",
+		page: "4580b5cbd9c40eeadccda06936813a4dbc104f6cdfc552dcdce33cdd22f443cb",
+		statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
+	})),
 ];
 
 export const countNoteBlocker =
