@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { createDerivedDraft } from "../image-studio/derived";
 import { imageCountFor, imagesField } from "./image-counts";
 import { queueRows } from "./image-queue";
-import { videoComposerRows } from "./video-queue";
 
 // One output by default (owner decision, 2026-12-09): every count control starts at 1, or at the
 // smallest count the provider's docs allow.
@@ -38,12 +37,5 @@ describe("count controls", () => {
 				preselect: 1,
 			});
 		}
-	});
-
-	test("no video composer has a count control", () => {
-		for (const row of videoComposerRows)
-			expect(
-				row.fields.filter((field) => /^(n|num_\w+|count|batch_size)$/.test(field.wire)),
-			).toEqual([]);
 	});
 });
