@@ -27,7 +27,7 @@ export function tabulateQueue(
 		tables: otherTables,
 		...(fields && {
 			fieldTable: tabulate(fields as readonly object[], {
-				tables: ["wire", "kind", "values", "preselect", "custom"],
+				tables: ["wire", "kind", "values", "preselect", "custom", "billedTier"],
 				columns: true,
 			}),
 		}),

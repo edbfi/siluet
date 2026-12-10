@@ -4,6 +4,10 @@ const narrow = "@media (max-width: 760px)";
 const divider = "1px solid {colors.line}";
 const clipped = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
 const track = { height: "0.3125rem", borderRadius: "full", background: "line" };
+const attention = {
+	"&[data-phase=failed]": { color: "danger" },
+	"&[data-phase=uncertain]": { color: "warning" },
+};
 
 export const strip = {
 	root: css({ background: "surface", borderBlockEnd: divider, fontSize: "0.8125rem" }),
@@ -23,6 +27,7 @@ export const strip = {
 		alignContent: "center",
 		marginBlock: "0.75rem",
 		paddingInlineEnd: "1rem",
+		maxWidth: "10rem",
 		borderInlineEnd: divider,
 		[narrow]: { display: "none" },
 	}),
@@ -48,7 +53,7 @@ export const strip = {
 			"&[aria-expanded=true] svg": { transform: "rotate(180deg)" },
 		},
 	}),
-	lead: css({ ...clipped, gridColumn: "1 / -1", color: "muted", fontWeight: 400 }),
+	lead: css({ ...clipped, gridColumn: "1 / -1", color: "muted", fontWeight: 400, ...attention }),
 	items: css({
 		flex: 1,
 		minWidth: 0,
@@ -76,8 +81,10 @@ export const strip = {
 		_hover: { background: "canvas" },
 		_focusVisible: { outlineOffset: "-3px" },
 		"&[aria-current]": { background: "accentSurface" },
+		"&[data-recent]": { gridTemplateColumns: "minmax(0, 1fr)", flex: "none", width: "10rem" },
 		[narrow]: {
 			width: "auto",
+			"&[data-recent]": { width: "auto" },
 			paddingInline: "var(--gutter)",
 			borderInlineEnd: 0,
 			borderBlockStart: divider,
@@ -87,9 +94,32 @@ export const strip = {
 	name: css({ ...clipped, fontWeight: 650 }),
 	provider: css({ color: "muted", fontWeight: 400 }),
 	status: css({ ...clipped, gridColumn: "2 / -1", color: "muted" }),
-	stages: css({ gridColumn: "2 / -1", display: "flex", gap: "0.25rem", "& > *": { flex: 1 } }),
-	track: css({ ...track, overflow: "hidden" }),
+	stages: css({
+		gridColumn: "2 / -1",
+		position: "relative",
+		display: "flex",
+		gap: "0.25rem",
+		"& > *": { flex: 1 },
+		"& [data-transfer-figure]": { width: "100%", position: "absolute" },
+		"&:has([data-transfer-figure])": { paddingBlockEnd: "1lh" },
+	}),
 	marker: css({ ...track, "&[data-done]": { background: "accent" } }),
+	attention: css(attention),
+	all: css({
+		flex: "none",
+		display: "flex",
+		alignItems: "center",
+		minHeight: "44px",
+		marginInlineStart: "auto",
+		paddingInline: "1rem",
+		color: "accent",
+		fontWeight: 650,
+		[narrow]: { borderBlockStart: divider, paddingInline: "var(--gutter)" },
+	}),
+};
+
+export const progress = {
+	track: css({ ...track, overflow: "hidden" }),
 	range: css({
 		height: "100%",
 		background: "accent",
@@ -100,21 +130,5 @@ export const strip = {
 			"@media (prefers-reduced-motion: reduce)": { animation: "none" },
 		},
 	}),
-	all: css({
-		flex: "none",
-		display: "flex",
-		alignItems: "center",
-		minHeight: "44px",
-		paddingInline: "1rem",
-		color: "accent",
-		fontWeight: 650,
-		[narrow]: { borderBlockStart: divider, paddingInline: "var(--gutter)" },
-	}),
-	empty: css({
-		flex: 1,
-		alignSelf: "center",
-		paddingInline: "1rem",
-		color: "muted",
-		[narrow]: { display: "none" },
-	}),
+	figure: css({ ...clipped, color: "muted" }),
 };

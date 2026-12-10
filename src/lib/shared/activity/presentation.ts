@@ -9,6 +9,7 @@ export const phaseLabel = {
 	saved: "Saved to Gallery",
 	completed: "Completed",
 	failed: "Failed",
+	uncertain: "Outcome uncertain",
 };
 
 const waitLabel: Record<ActivityWait, string> = {
@@ -19,13 +20,17 @@ const waitLabel: Record<ActivityWait, string> = {
 };
 
 export function activityStatus(item: ActivityItem, includePosition = true) {
-	if ("dispatch" in item) return `${item.members.length} active · ${item.requests} requests`;
-	if (item.phase !== "uploading" || !("files" in item)) return phaseLabel[item.phase];
+	if ("dispatch" in item) {
+		const status = item.members.length ? `${item.members.length} active` : "Awaiting dispatch";
+		return `${status} · ${item.requests} ${item.requests === 1 ? "request" : "requests"}`;
+	}
+	if (!("files" in item) || (item.phase !== "uploading" && !item.wait))
+		return phaseLabel[item.phase];
 	const phase = item.wait
 		? waitLabel[item.wait]
 		: item.confirming
 			? "Confirming upload"
-			: phaseLabel.uploading;
+			: phaseLabel[item.phase];
 	const file = includePosition && item.position !== null ? ` · file ${item.position}` : "";
 	const attempt = item.attempt && item.attempt > 1 ? ` · attempt ${item.attempt}` : "";
 	return `${phase}${file}${attempt}`;
@@ -44,6 +49,15 @@ export function activityFigure(item: ActivityItem) {
 	)
 		return Math.round((100 * item.sent) / item.total);
 	return null;
+}
+
+/** Approximate file bytes produced by the transfer, in the same unit for both counts. */
+export function activityBytes(item: ActivityItem) {
+	if (!("files" in item) || item.total === null || item.sent === null) return undefined;
+	const { sent, total } = item;
+	if (total < 1_000_000) return `About ${sent} of ${total} bytes sent`;
+	const mb = (bytes: number) => (bytes / 1_000_000).toFixed(1);
+	return `About ${mb(sent)} of ${mb(total)} MB sent`;
 }
 
 const jobLabel = (name: string, job: string) => `${name} job ${job.slice(0, 8)}`;
@@ -66,6 +80,14 @@ export function activityAnnouncements(started: number) {
 		}
 		for (const item of items) {
 			if ("dispatch" in item) {
+				if (item.members.length) phases.delete(item.dispatch);
+				else
+					phase(
+						item.dispatch,
+						item.since,
+						`${item.name} dispatch ${item.dispatch.slice(0, 8)}`,
+						"Awaiting dispatch",
+					);
 				for (const member of item.members)
 					phase(
 						member.job,

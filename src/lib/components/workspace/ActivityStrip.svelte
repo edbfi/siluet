@@ -1,15 +1,17 @@
 <script lang="ts">
-import { Progress } from "@ark-ui/svelte/progress";
 import { onMount } from "svelte";
-import type { Activity, ActivityItem } from "#lib/shared/activity/activity.ts";
+import type { Activity, ActivityItem, RecentActivity } from "#lib/shared/activity/activity.ts";
 import { activityPoller } from "#lib/shared/activity/poller.ts";
 import {
 	activityAnnouncements,
 	activityFigure,
 	activityStatus,
+	phaseLabel,
 } from "#lib/shared/activity/presentation.ts";
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
 import { cx } from "#styled-system/css";
+import { goto } from "$app/navigation";
+import ActivityProgress from "./ActivityProgress.svelte";
 import { strip } from "./activity-strip-styles.ts";
 import { shell } from "./studio-shell-styles.ts";
 
@@ -19,10 +21,37 @@ let activity = $state.raw<Activity>();
 let open = $state(false);
 let announcement = $state({ id: 0, text: "" });
 const first = $derived(activity?.items[0]);
+const recent = $derived.by(() => {
+	let latest: RecentActivity | undefined;
+	let failed = 0;
+	let uncertain = 0;
+	for (const ending of activity?.recent ?? []) {
+		if (ending.dispatch !== undefined) continue;
+		if (ending.phase === "failed") failed++;
+		else if (ending.phase === "uncertain") uncertain++;
+		else continue;
+		latest ??= ending;
+	}
+	return { latest, failed, uncertain };
+});
+const attention = $derived(recent.latest);
 const total = $derived(activity ? activity.items.length + activity.overflow : 0);
-const count = $derived(total ? `${total} active` : activity ? "Nothing in progress" : "Checking…");
+const count = $derived(
+	(total ? `${total} active` : activity ? "Nothing in progress" : "Checking…") +
+		(recent.failed ? ` · ${recent.failed} failed` : "") +
+		(recent.uncertain ? ` · ${recent.uncertain} uncertain` : ""),
+);
 const identity = (item: ActivityItem) => ("dispatch" in item ? item.dispatch : item.job);
 const title = (item: ActivityItem) => ("dispatch" in item ? `${item.name} dispatch` : item.name);
+
+// A same-page link can be activated before the poll's history reload renders its anchor.
+function openJob(event: MouseEvent & { currentTarget: HTMLAnchorElement }) {
+	if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+	const link = event.currentTarget;
+	if (location.pathname !== "/jobs" || document.getElementById(link.hash.slice(1))) return;
+	event.preventDefault();
+	void goto(link.href, { invalidate: ["studio:jobs"] });
+}
 
 onMount(() => {
 	const announce = activityAnnouncements(Date.now());
@@ -34,6 +63,10 @@ onMount(() => {
 });
 </script>
 
+{#snippet summary()}
+	<span class={strip.title}>Activity</span><span class={strip.muted}>{count}</span>
+{/snippet}
+
 <section class={strip.root} aria-label="Activity">
 	<button
 		type="button"
@@ -42,18 +75,37 @@ onMount(() => {
 		aria-controls={bodyId}
 		onclick={() => (open = !open)}
 	>
-		<span class={strip.title}>Activity</span><span class={strip.muted}>{count}</span>
+		{@render summary()}
 		<svg class={cx(shell.icon, strip.icon)} viewBox="0 0 24 24" aria-hidden="true">
 			<path d="m6 9 6 6 6-6" />
 		</svg>
-		{#if first && !open}
-			<span class={strip.lead}>{title(first)} · {activityStatus(first)}</span>
+		{#if !open && (attention || first)}
+			<span class={strip.lead} data-phase={attention?.phase}>
+				{attention
+					? `${phaseLabel[attention.phase]} · ${attention.name}`
+					: first && `${title(first)} · ${activityStatus(first)}`}
+			</span>
 		{/if}
 	</button>
 	<div id={bodyId} class={cx(shell.frame, strip.body)} data-open={open ? "" : undefined}>
 		<div class={strip.heading}>
-			<span class={strip.title}>Activity</span><span class={strip.muted}>{count}</span>
+			{@render summary()}
 		</div>
+		{#if attention}
+			{@const fragment = `#job-${encodeURIComponent(attention.job)}`}
+			<a
+				class={strip.item}
+				data-recent
+				href={`/jobs${fragment}`}
+				onclick={openJob}
+				aria-current={hash === fragment ? "location" : undefined}
+			>
+				<span class={strip.attention} data-phase={attention.phase}
+					>{phaseLabel[attention.phase]}</span
+				>
+				<span class={strip.name}>{attention.name}</span>
+			</a>
+		{/if}
 		{#if activity?.items.length}
 			<!-- biome-ignore lint/a11y/noRedundantRoles: Safari drops list semantics with list-style: none. -->
 			<ul class={strip.items} role="list" aria-label="Active work">
@@ -65,6 +117,7 @@ onMount(() => {
 						<a
 							class={strip.item}
 							href={`/jobs${fragment}`}
+							onclick={openJob}
 							aria-current={hash === fragment ? "location" : undefined}
 						>
 							<svg class={cx(shell.icon, strip.icon)} viewBox="0 0 24 24" aria-hidden="true">
@@ -83,7 +136,7 @@ onMount(() => {
 								>{title(item)}
 								<span class={strip.provider}>· {seedreamProviderNames[item.provider]}</span></span
 							>
-							{#if figure !== null}
+							{#if figure !== null && "progress" in item}
 								<span aria-hidden="true">{figure}%</span>
 							{/if}
 							<div class={strip.stages}>
@@ -92,34 +145,24 @@ onMount(() => {
 										<span class={strip.marker} aria-hidden="true"></span>
 									{/each}
 								{:else}
-									{@const uploading = item.phase === "queued" || item.phase === "uploading"}
-									{#if !uploading && ("files" in item || item.hasUploads)}
-										<span class={strip.marker} data-done aria-hidden="true"></span>
-									{/if}
-									{#if item.phase === "saving"}
-										<span class={strip.marker} data-done aria-hidden="true"></span>
-									{/if}
-									{#if figure !== null || confirming}
-										<Progress.Root value={figure}>
-											<Progress.Track
-												class={strip.track}
-												aria-label={`${item.name} ${activityStatus(item)}`}
-												aria-valuetext={figure !== null && uploading
-													? `About ${figure}% read for transfer`
-													: undefined}
-											>
-												<Progress.Range class={strip.range} />
-											</Progress.Track>
-										</Progress.Root>
-									{:else}
-										<span class={strip.marker} aria-hidden="true"></span>
-									{/if}
-									{#if uploading}
-										<span class={strip.marker} aria-hidden="true"></span>
-									{/if}
-									{#if item.phase !== "saving"}
-										<span class={strip.marker} aria-hidden="true"></span>
-									{/if}
+									{@const hasUpload = "files" in item || item.hasUploads}
+									{@const stage =
+										item.phase === "saving"
+											? 2
+											: item.phase === "queued" || item.phase === "uploading"
+												? 0
+												: 1}
+									{#each hasUpload ? [0, 1, 2] : [1, 2] as segment}
+										{#if segment === stage && (figure !== null || confirming)}
+											<ActivityProgress {item} label={`${item.name} ${activityStatus(item)}`} />
+										{:else}
+											<span
+												class={strip.marker}
+												data-done={segment < stage ? "" : undefined}
+												aria-hidden="true"
+											></span>
+										{/if}
+									{/each}
 								{/if}
 							</div>
 							<span class={strip.status}>{activityStatus(item)}</span>
@@ -128,8 +171,6 @@ onMount(() => {
 					</li>
 				{/each}
 			</ul>
-		{:else if activity}
-			<p class={strip.empty}>Queued jobs appear here.</p>
 		{/if}
 		<a class={strip.all} href="/jobs"
 			>{activity?.overflow ? `and ${activity.overflow} more` : "All jobs →"}</a

@@ -54,15 +54,15 @@ export type DispatchMember = Pick<ActivityBase, "job" | "since"> & {
 	phase: JobPhase;
 };
 /** An explicit Seedream multi-request dispatch. Its attempts do not share an upload. */
-export type DispatchActivity = Pick<ActivityBase, "provider" | "name"> & {
+export type DispatchActivity = Pick<ActivityBase, "provider" | "name" | "since"> & {
 	dispatch: string;
 	requests: number;
 	members: DispatchMember[];
 };
 export type ActivityItem = UploadActivity | JobActivity | DispatchActivity;
 
-/** How a job's active work ended, for announcements. */
-export type RecentPhase = "saved" | "completed" | "failed";
+/** How a job's active work ended. */
+export type RecentPhase = "saved" | "completed" | "failed" | "uncertain";
 export type RecentActivity = Pick<ActivityBase, "job" | "name"> & {
 	phase: RecentPhase;
 	time: number;

@@ -125,6 +125,57 @@ test("an explicit Seedream dispatch takes one active slot and keeps member ident
 	]);
 });
 
+test("unexpired dispatches with work left count even when no attempt is active", async () => {
+	const db = await installation();
+	await db.use(async (tx) => {
+		await tx.run(sql`INSERT INTO image_batch(id,binding,provider,revision,quote,model,operation,
+			terms_digest,disclosure_version,accepted_unknown,request_count,retry_limit,created_at,deadline,closed_reason)
+			VALUES('first','{}','poyo',1,'{}','seedream-5.5','generate','terms','v1',0,2,0,${now - 1000},${now + 119000},NULL),
+			('between','{}','toapis',1,'{}','doubao-seedream-5-5','generate','terms','v1',0,1,1,${now - 900},${now + 119100},NULL),
+			('done','{}','poyo',1,'{}','seedream-5.5','generate','terms','v1',0,1,0,${now - 800},${now + 119200},NULL),
+			('expired','{}','poyo',1,'{}','seedream-5.5','generate','terms','v1',0,2,0,${now - 120000},${now},NULL),
+			('closed','{}','poyo',1,'{}','seedream-5.5','generate','terms','v1',0,2,0,${now - 700},${now + 119300},'interrupted')`);
+	});
+	await seed(db, [
+		{ id: "retry", provider: "toapis", state: "failed", dispatch: { id: "between", slot: 1 } },
+		{ id: "done-job", state: "failed", dispatch: { id: "done", slot: 1 } },
+		...Array.from({ length: 19 }, (_, i) => ({
+			id: `single-${i}`,
+			state: "submitting",
+			created: now - 600 + i,
+		})),
+	]);
+	await db.use((tx) =>
+		tx.run(sql`UPDATE image_job SET retry_state='ready',retry_at=${now + 1000} WHERE id='retry'`),
+	);
+	const { items, overflow } = await createActivity(
+		db,
+		createUploadProgress(),
+		providerStore(db).jobReadability,
+		() => now,
+	).read();
+	expect(items).toHaveLength(20);
+	expect(overflow).toBe(1);
+	expect(items.slice(0, 2)).toEqual([
+		{
+			dispatch: "first",
+			provider: "poyo",
+			name: "Seedream 5.5",
+			requests: 2,
+			since: now - 1000,
+			members: [],
+		},
+		{
+			dispatch: "between",
+			provider: "toapis",
+			name: "Seedream 5.5",
+			requests: 1,
+			since: now - 900,
+			members: [],
+		},
+	]);
+});
+
 test("active work comes from the jobs and the progress map, with only the listed fields", async () => {
 	const db = await installation();
 	await providerStore(db).save("poyo", "fixture-key", now, true, 0);
@@ -330,7 +381,7 @@ test("recent endings name how each job left active work, at its phase change", a
 		{ job: "held", name: "Seedream 5.5", phase: "failed", time: now - 2000 },
 		{ job: "unsaved", name: "Seedream 5.5", phase: "completed", time: now - 3000 },
 		{ job: "refused", name: "Seedream 5.5", phase: "failed", time: now - 4000 },
-		{ job: "lost", name: "Seedream 5.5", phase: "failed", time: now - 5000 },
+		{ job: "lost", name: "Seedream 5.5", phase: "uncertain", time: now - 5000 },
 		{ job: "stopped", name: "Seedream 5.5", phase: "failed", time: now - 6000 },
 	]);
 });
@@ -753,12 +804,24 @@ test("the next file never shows the previous file's progress", async () => {
 	const activity = createActivity(db, progress, providerStore(db).jobReadability, () => now);
 	const start = (position: number) =>
 		db.use((c) => c.transaction((tx) => startFileUpload(tx, "job", "runtime", position, now)));
+	progress.wait("job", { position: 1, total: 10, attempt: 1, wait: "backoff", until: now + 2000 });
+	expect((await activity.read()).items).toMatchObject([
+		{ phase: "queued", position: 1, wait: "backoff", waitUntil: now + 2000 },
+	]);
 	expect(await start(1)).toBe(true);
 	const first = progress.start("job", { position: 1, total: 10 });
 	first.onSent(10);
 	first.onProduced();
 	expect(await files.stored("job", 1, now)).toBe(true);
+	expect((await activity.read()).items).toMatchObject([
+		{ phase: "uploading", position: null, sent: null, confirming: null, wait: null },
+	]);
+	progress.wait("job", { position: 2, total: 20, attempt: 1, wait: "hold", until: now + 1000 });
+	expect((await activity.read()).items).toMatchObject([
+		{ phase: "uploading", position: 2, wait: "hold", waitUntil: now + 1000, confirming: false },
+	]);
 	// The second file's marker commits before its transfer reports.
+	progress.clear("job");
 	expect(await start(2)).toBe(true);
 	expect((await activity.read()).items).toMatchObject([
 		{ phase: "uploading", position: null, sent: null, confirming: null },

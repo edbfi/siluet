@@ -533,7 +533,7 @@ export function renderToapisQueue() {
 			columnTables: {
 				page: ["accessed", "url"],
 				prompt: [],
-				references: ["order", "hint"],
+				references: ["order", "hint", "file", "wire"],
 			},
 		}),
 	)}\n`;

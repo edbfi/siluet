@@ -1,8 +1,9 @@
 <script lang="ts">
 import { onMount, tick } from "svelte";
+import ActivityProgress from "#lib/components/workspace/ActivityProgress.svelte";
 import type { UploadActivity } from "#lib/shared/activity/activity.ts";
 import { activityPoller } from "#lib/shared/activity/poller.ts";
-import { activityFigure, activityStatus } from "#lib/shared/activity/presentation.ts";
+import { activityStatus } from "#lib/shared/activity/presentation.ts";
 import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
 import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
@@ -109,16 +110,29 @@ function matches(job: Job, filter: Exclude<Filter, "all">) {
 	);
 }
 
+const groupIds = $derived(new Set(rows.map((row) => row.id)));
 let uploads = $state.raw<Map<string, UploadActivity>>(new Map());
-onMount(() =>
-	activityPoller().subscribe(({ items }) => {
+onMount(() => {
+	let refreshing: Promise<void> | undefined;
+	return activityPoller().subscribe(({ items, recent }) => {
 		uploads = new Map(
 			items.flatMap((item) =>
-				"files" in item && item.phase === "uploading" ? [[item.job, item]] : [],
+				"files" in item && item.position !== null ? [[item.job, item]] : [],
 			),
 		);
-	}),
-);
+		// An idle history has no reload timer. A different tab can queue or even finish a group
+		// between two polls, so refresh as soon as the shared poller sees its anchor.
+		if (
+			!refreshing &&
+			(items.some((item) => !groupIds.has("dispatch" in item ? item.dispatch : item.job)) ||
+				recent.some((ending) => !groupIds.has(ending.dispatch ?? ending.job)))
+		) {
+			refreshing = invalidate("studio:jobs").finally(() => {
+				refreshing = undefined;
+			});
+		}
+	});
+});
 
 // What automatic Save has done with a completed result (D9).
 function libraryText(job: Job) {
@@ -245,8 +259,13 @@ function submit(id: string, action: Action): SubmitFunction {
 		{@const saved = job.library === "saved"}
 		{@const unsaved = ["waiting", "saving", "failed", "needs-key", "paused"].includes(job.library)}
 		{@const cooldown = job.nextReadAt && job.nextReadAt > data.now ? job.nextReadAt : null}
-		{@const upload = job.filePhase === "uploading" ? uploads.get(job.id) : undefined}
-		<article class={styles.job} aria-labelledby={`job-${job.id}-title`} id={`job-${job.id}`}>
+		{@const upload = job.state === "submitting" ? uploads.get(job.id) : undefined}
+		<article
+			class={styles.job}
+			aria-labelledby={`job-${job.id}-title`}
+			id={`job-${job.id}`}
+			tabindex="-1"
+		>
 			<header>
 				<div class={styles.header}>
 					<svelte:element
@@ -297,11 +316,14 @@ function submit(id: string, action: Action): SubmitFunction {
 					{#each job.file.slots as slot (slot.position)}
 						<li>
 							{capitalised(slot.label)} ·
-							{#if upload && upload.position === slot.position}
-								{@const figure = activityFigure(upload)}
-								{activityStatus(upload, false)}{figure !== null
-									? ` · about ${figure}% read for transfer`
-									: ""}
+							{#if upload &&
+								upload.position === slot.position &&
+								(slot.outcome === "unsent" ||
+									slot.outcome === "uploading" ||
+									slot.outcome === "retrying")}
+								{@const status = activityStatus(upload, false)}
+								{status}
+								<ActivityProgress item={upload} label={`${capitalised(slot.label)} · ${status}`} />
 							{:else}
 								{slotStates[slot.outcome]}
 							{/if}
@@ -550,7 +572,7 @@ function submit(id: string, action: Action): SubmitFunction {
 		{#each visibleRows as row (row.id)}
 			{#if "batch" in row}
 				{@const batch = row.batch}
-				<section class={styles.job} id={`job-${batch.id}`} aria-label="Image batch">
+				<section class={styles.job} id={`job-${batch.id}`} aria-label="Image batch" tabindex="-1">
 					<h2 class={styles.heading}>
 						Seedream 5.5 batch · {seedreamProviderNames[batch.provider]}
 					</h2>

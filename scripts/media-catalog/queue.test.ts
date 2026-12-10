@@ -104,14 +104,13 @@ test("the shipped rows leave out the schema digests, the order quote, the contra
 	});
 	expect(Object.keys(file.tables ?? {}).sort()).toEqual([
 		"basis",
-		"combinations",
 		"count",
 		"d4",
 		"key.operation",
 		"price",
-		"prompt",
 		"references",
 	]);
+	expect(Object.keys(file.columnTables ?? {}).sort()).toEqual(["combinations", "prompt"]);
 	expect(file.columns).toContain("key.model");
 	for (const entry of expandQueueRows<ImageQueueRow>({ ...file, shared: {} }))
 		expect(Object.keys(entry.key)).toEqual(["model", "operation"]);

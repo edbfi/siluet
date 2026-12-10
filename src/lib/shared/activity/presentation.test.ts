@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
 import type { Activity, UploadActivity } from "./activity";
-import { activityAnnouncements, activityFigure, activityStatus } from "./presentation";
+import {
+	activityAnnouncements,
+	activityBytes,
+	activityFigure,
+	activityStatus,
+} from "./presentation";
 
 const file = {
 	job: "file-job",
@@ -37,17 +42,23 @@ test("announces status and a terminal job missed by active polling, once and wit
 	activity.items = [{ ...file, sent: 300 }];
 	expect(announce(activity, 1080)).toBe("");
 	activity.items = [{ ...file, sent: 400, confirming: true }];
-	activity.recent = [failed, old];
+	const uncertain = { job: "lost", name: "Seedream", phase: "uncertain", time: 1150 } as const;
+	activity.recent = [uncertain, failed, old];
 	expect(announce(activity, 1200)).toBe(
-		"Seedream 5.5 job file-job. Confirming upload · file 3. Seedream dispatch dispatch, request 3, attempt 1. Failed.",
+		"Seedream 5.5 job file-job. Confirming upload · file 3. Seedream dispatch dispatch, request 3, attempt 1. Failed. Seedream job lost. Outcome uncertain.",
 	);
 	expect(announce(activity, 1250)).toBe("");
 });
 
 test("a measured figure belongs to its current transfer, with none during a hold or confirmation", () => {
 	expect(activityFigure(file)).toBe(25);
+	expect(activityBytes(file)).toBe("About 100 of 400 bytes sent");
+	expect(activityBytes({ ...file, sent: 12_400_000, total: 30_000_000 })).toBe(
+		"About 12.4 of 30.0 MB sent",
+	);
 	expect(activityFigure({ ...file, confirming: true })).toBeNull();
 	const held = { ...file, wait: "backoff", waitUntil: 9000 } as const;
 	expect(activityFigure(held)).toBeNull();
 	expect(activityStatus(held)).toBe("Waiting to retry upload · file 3");
+	expect(activityStatus({ ...held, phase: "queued" })).toBe("Waiting to retry upload · file 3");
 });

@@ -64,12 +64,13 @@ export function createActivity(
 						: row.state === "completed"
 							? "saving"
 							: "tracking";
-				if (row.batch_id && row.requests !== null && row.slot !== null && row.attempt !== null) {
+				if (row.batch_id && row.requests !== null) {
 					let dispatch = dispatches.get(row.batch_id);
 					if (!dispatch) {
 						dispatch = {
 							dispatch: row.batch_id,
 							requests: row.requests,
+							since: row.started,
 							provider: base.provider,
 							name: base.name,
 							members: [],
@@ -77,13 +78,14 @@ export function createActivity(
 						dispatches.set(row.batch_id, dispatch);
 						items.push(dispatch);
 					}
-					dispatch.members.push({
-						job: base.job,
-						since: base.since,
-						phase,
-						position: row.slot,
-						attempt: row.attempt,
-					});
+					if (row.slot !== null && row.attempt !== null)
+						dispatch.members.push({
+							job: base.job,
+							since: base.since,
+							phase,
+							position: row.slot,
+							attempt: row.attempt,
+						});
 					continue;
 				}
 				const upload =
@@ -101,9 +103,10 @@ export function createActivity(
 					});
 					continue;
 				}
-				// The map may still hold the previous file until the next one's transfer reports.
-				const entry = row.phase === "uploading" ? progress.read(row.id) : undefined;
-				const file = entry?.position === row.current ? entry : undefined;
+				// A wait can start before the send marker. A byte figure needs that marker, and
+				// either entry must belong to the eligible file, even between two file receipts.
+				const entry = upload === "submitting" ? undefined : progress.read(row.id);
+				const file = entry?.position === (entry?.wait ? row.next : row.sending) ? entry : undefined;
 				items.push({
 					...base,
 					phase: upload,
