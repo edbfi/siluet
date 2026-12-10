@@ -4,7 +4,7 @@
 // with its fixtures (`providers/poyo/ideogram-set.fixture.ts`, `per-image-sets.fixture.ts`,
 // `gpt-image-sets.fixture.ts`, `kling-images.fixture.ts`, `seedream-sets.fixture.ts`,
 // `kling-o-images.fixture.ts`, `wan-image-sets.fixture.ts`, `kling-series.fixture.ts`, and ToAPIs'
-// `providers/toapis/image-sets.fixture.ts`).
+// `providers/toapis/image-sets.fixture.ts` and `sequential-sets.fixture.ts`).
 import type { QueueKey } from "./queue-row";
 
 type CountKey = QueueKey<"text-to-image" | "reference-image-edit" | "sequential-image-set">;
@@ -125,6 +125,11 @@ export const imageCounts: readonly ImageCount[] = [
 	toapis("gpt-image-2.6-flare-official", edit, 4),
 	toapis("gpt-image-2.6-sunburst-official", text, 4),
 	toapis("gpt-image-2.6-sunburst-official", edit, 4),
+	// ToAPIs Seedream sequential sets (T3): N 2–15 with references + N ≤ 15; evidence in
+	// `providers/toapis/sequential-sets.fixture.ts`.
+	...["4-0", "4-5", "5-0"].map((version) =>
+		toapis(`doubao-seedream-${version}`, "sequential-image-set", 15, { min: 2, total: 15 }),
+	),
 ];
 
 /** The Images admission of an exact operation, or undefined when it queues one image. */

@@ -40,7 +40,7 @@ import {
 	toapisGroundingUsdPerQuery,
 } from "../pricing/toapis-grounding-rate";
 import { localWebpClass } from "./bria-webp";
-import { fieldLabel } from "./derived";
+import { fieldLabel, withImages } from "./derived";
 import { editDisclosure } from "./edit-disclosure";
 import { seedreamEligibilityNote } from "./seedream-options";
 
@@ -247,11 +247,13 @@ export function derivedWording(
 		priceNotes.push(
 			"Poyo.ai publishes the series rate for 2K without references, so any other request has an unknown price.",
 		);
-	const images = setLines(row, options, references);
+	// The count the request sends, with a missing `n` at its default (T3).
+	const withCount = withImages(row, options);
+	const images = setLines(row, withCount, references);
 	// Only a rate that reads `n` estimates N images; a fixed per-request rate is unknown above 1.
 	// The series' rate covers one tier only, so Review states its note beside a known quote.
 	if (images && row.price?.count && !series)
-		priceNotes.push(`The estimate assumes all ${options.n} images are delivered.`);
+		priceNotes.push(`The estimate assumes all ${withCount.n} images are delivered.`);
 	const grounding = options["metadata.grounding"];
 	if (
 		toapis &&
@@ -295,7 +297,14 @@ export function derivedWording(
 		samePath:
 			verifiedSentence(row) ??
 			(toapis
-				? `${toapisPage(row)} Same request path as verified minimax-h3-image on ToAPIs. This model was not tested individually.`
+				? `${toapisPage(row)} ${
+						// Seedream 4.0's set carries the sequential fixtures for all three sets (T3).
+						row.key.operation !== "sequential-image-set"
+							? "Same request path as verified minimax-h3-image on ToAPIs. This model was not tested individually."
+							: row.key.model === "doubao-seedream-4-0"
+								? "This sequential set is fixture-verified on ToAPIs."
+								: "Same request path as doubao-seedream-4-0's fixture-verified sequential set on ToAPIs. This model was not tested individually."
+					}`
 				: samePathSentence),
 		d4: d4Wording(row.key.provider, row.d4) ?? [],
 		...(row.accountRegion && {
@@ -465,16 +474,47 @@ const documentedSizes: Readonly<Record<string, (options: Options, provider: stri
 	"wan-2.7-image-pro": wanSize,
 };
 
+// ToAPIs Seedream's "Resolution reference sizes" at 16:9 by tier (`seedream-4.0.md:138–142`,
+// `seedream-4.5.md:138–141`, `seedream-5.0.md:140–143`); at 1:1 each side is the tier × 1024.
+const seedreamWide = "1K1280×720 2K2560×1440 4K5404×3040";
+const seedreamTiers: Record<string, string> = {
+	"doubao-seedream-4-0": seedreamWide,
+	"doubao-seedream-4-5": seedreamWide.slice(11),
+	"doubao-seedream-5-0": "2K2848×1600 3K4096×2304",
+};
+
+/** A ToAPIs Seedream size its page lists for the request's tier and ratio, or undefined. */
+function seedreamListed(model: string, options: Options) {
+	const tier = String(options["metadata.resolution"]);
+	const wide = seedreamTiers[model]
+		?.split(" ")
+		.find((entry) => entry.startsWith(tier))
+		?.slice(2);
+	if (!wide) return;
+	const side = 1024 * Number.parseInt(tier, 10);
+	return options.size === "1:1"
+		? `${side} × ${side}`
+		: options.size === "16:9"
+			? wide.replace("×", " × ")
+			: undefined;
+}
+
 /**
  * Review's statement of each image's expected size: an explicit pixel size the request sends,
- * else the documented sizing rule.
+ * else the documented sizing rule or listed size.
  */
 function sizeLine(row: ReviewedRow, options: Options, provider: string) {
 	const custom = canonicalSize(options.size);
 	if (custom) return `Expected size of each image: ${custom.width} × ${custom.height}.`;
-	const documented = row.key.provider === "poyo" ? documentedSizes[row.key.model] : undefined;
-	if (!documented) return `${provider} does not document each image's size.`;
-	return `Expected size of each image: ${documented(options, provider)}.`;
+	if (row.key.provider === "poyo") {
+		const documented = documentedSizes[row.key.model]?.(options, provider);
+		if (documented) return `Expected size of each image: ${documented}.`;
+	} else {
+		// The Seedream pages call these "Resolution reference sizes", not guaranteed output sizes.
+		const listed = seedreamListed(row.key.model, options);
+		if (listed) return `Listed reference size of each image: ${listed}.`;
+	}
+	return `${provider} does not document each image's size.`;
 }
 
 /**
@@ -499,12 +539,17 @@ function setLines(
 	const each = statedMiB(row.key.provider, row.key.model, row.key.operation);
 	const provider = row.key.provider === "toapis" ? "ToAPIs" : "Poyo.ai";
 	return [
-		// `kling-4-0-image.md:58`: "An image series is returned in order." Its type is stated once.
-		isKlingSet(row.key)
-			? `A series of ${n} panels, in order. Gallery saves them as one set by position.`
-			: imageCountFor(row.key)?.order === "position"
-				? `${n} independent images, each at its request position. Gallery saves them as one set by position.`
-				: `${n} independent images, in delivery order. Gallery saves them as one set by position.`,
+		// `kling-4-0-image.md:58`: "An image series is returned in order." Its type is stated once. A
+		// ToAPIs sequential set names no order, so delivery order is the one Siluet can verify (T3).
+		`${
+			isKlingSet(row.key)
+				? `A series of ${n} panels, in order`
+				: row.key.operation === "sequential-image-set"
+					? `A series of ${n} images, in delivery order`
+					: imageCountFor(row.key)?.order === "position"
+						? `${n} independent images, each at its request position`
+						: `${n} independent images, in delivery order`
+		}. Gallery saves them as one set by position.`,
 		sizeLine(row, options, provider),
 		`Each image saves on its own within the Gallery limit. Each Save attempt downloads at most ${n * each} MiB for the set: ${n} × ${each} MiB. Save may retry a failed download.`,
 		row.price?.count?.refunded

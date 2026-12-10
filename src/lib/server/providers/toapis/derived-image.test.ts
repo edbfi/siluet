@@ -95,12 +95,12 @@ test("derived prices use the model's exact ToAPIs billing dimensions and referen
 	expect(quote("grok-image-2.0", { resolution: "1k" })).toMatchObject({ status: "unknown" });
 });
 
-test("all 64 ToAPIs image rows accept their start, reject unknown options and queue on their own route", async () => {
+test("all 67 ToAPIs image rows accept their start, reject unknown options and queue on their own route", async () => {
 	const { toapisQueueRows } = await import("../../../shared/media-catalog/image-queue");
 	const { queueImageRows } = await import("../../../shared/media-catalog/picker");
 	const { parseDerivedRequest } = await import("../../services/queue/derived");
 	const queued = queueImageRows.filter((row) => row.provider === "toapis").map((row) => row.model);
-	expect(toapisQueueRows).toHaveLength(64);
+	expect(toapisQueueRows).toHaveLength(67);
 	for (const row of toapisQueueRows) {
 		const draft = {
 			...createDerivedDraft(row, "Morning light"),
@@ -140,5 +140,41 @@ test("Kling Image 4.0 still sends n: 1 after its page opened n to 1–9 (reviewe
 		expect(toapisSchemas(key)?.top.catalog.schema).toMatchObject({
 			properties: { n: { type: "integer", enum: [1] } },
 		});
+	}
+});
+
+test("a Seedream sequential set never reuses G10c's per-request quote for one image (T3)", async () => {
+	const { loadBundledPricing } = await import("../../services/pricing/studio-feeds");
+	const { estimateDerivedPrice } = await import("../../../shared/pricing/derived-estimate");
+	const feed = await loadBundledPricing("toapis");
+	if (feed?.provider !== "toapis") throw new Error("Missing bundled ToAPIs feed");
+	const at = Date.parse(feed.observedAt) + 1;
+	for (const model of ["doubao-seedream-4-0", "doubao-seedream-4-5", "doubao-seedream-5-0"]) {
+		const key = (operation: "text-to-image" | "sequential-image-set") =>
+			({ provider: "toapis", route: "POST /v1/images/generations", model, operation }) as const;
+		const text = toapisQueueRowFor(key("text-to-image"));
+		const set = toapisQueueRowFor(key("sequential-image-set"));
+		if (!text || !set) throw new Error(model);
+		const one = buildToapisDerivedTemplate(text, createDerivedDraft(text, "Orchard")).body;
+		// The same request for one image has a known per-request price.
+		expect(estimateDerivedPrice({ toapis: feed }, text, one, at)).toMatchObject({
+			status: "known",
+		});
+		for (const n of [2, 15]) {
+			const draft = createDerivedDraft(set, "Orchard");
+			const body = buildToapisDerivedTemplate(set, {
+				...draft,
+				options: { ...draft.options, n },
+			}).body;
+			expect(estimateDerivedPrice({ toapis: feed }, set, body, at)).toEqual({
+				status: "unknown",
+				reason: "count-unpriced",
+				maxAttempts: 1,
+			});
+			// Even a body whose count reads one stays unknown once the sequential mode is on.
+			expect(
+				estimateDerivedPrice({ toapis: feed }, text, { ...one, metadata: body.metadata }, at),
+			).toMatchObject({ status: "unknown", reason: "count-unpriced" });
+		}
 	}
 });

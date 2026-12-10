@@ -522,3 +522,98 @@ test("a ToAPIs set with an explicit pixel size states it; without one, the size 
 		]);
 	}
 });
+
+const seedreamSet = (model: string) => {
+	const row = queueRowFor({
+		provider: "toapis",
+		model,
+		route: "POST /v1/images/generations",
+		operation: "sequential-image-set",
+	});
+	if (!row) throw new Error(model);
+	return { row, start: createDerivedDraft(row, "Orchard").options };
+};
+
+test("a Seedream sequential set is a series in delivery order, the only order Siluet can verify (T3)", () => {
+	for (const model of ["doubao-seedream-4-0", "doubao-seedream-4-5", "doubao-seedream-5-0"]) {
+		const { row, start } = seedreamSet(model);
+		expect([model, derivedWording(row, { ...start, n: 3 }).images?.[0]]).toEqual([
+			model,
+			"A series of 3 images, in delivery order. Gallery saves them as one set by position.",
+		]);
+	}
+});
+
+test("a Seedream sequential set states the sizes its page lists for 1:1 and 16:9, and no others (T3)", () => {
+	const size = (model: string, options: Record<string, unknown>) => {
+		const { row, start } = seedreamSet(model);
+		return derivedWording(row, { ...start, n: 2, ...options }).images?.[1];
+	};
+	const expected = (width: number, height: number) =>
+		`Listed reference size of each image: ${width} × ${height}.`;
+	// The composer's start: 1:1 at the largest tier.
+	expect(size("doubao-seedream-4-0", {})).toBe(expected(4096, 4096));
+	expect(size("doubao-seedream-4-5", {})).toBe(expected(4096, 4096));
+	expect(size("doubao-seedream-5-0", {})).toBe(expected(3072, 3072));
+	// `seedream-4.0.md:138–142` and `seedream-4.5.md:138–141`; `seedream-5.0.md:140–143`.
+	for (const [model, resolution, ratio, width, height] of [
+		["doubao-seedream-4-0", "1K", "1:1", 1024, 1024],
+		["doubao-seedream-4-0", "1K", "16:9", 1280, 720],
+		["doubao-seedream-4-0", "2K", "16:9", 2560, 1440],
+		["doubao-seedream-4-0", "4K", "16:9", 5404, 3040],
+		["doubao-seedream-4-5", "2K", "1:1", 2048, 2048],
+		["doubao-seedream-4-5", "4K", "16:9", 5404, 3040],
+		["doubao-seedream-5-0", "2K", "1:1", 2048, 2048],
+		["doubao-seedream-5-0", "2K", "16:9", 2848, 1600],
+		["doubao-seedream-5-0", "3K", "16:9", 4096, 2304],
+	] as const)
+		expect([
+			model,
+			resolution,
+			ratio,
+			size(model, { "metadata.resolution": resolution, size: ratio }),
+		]).toEqual([model, resolution, ratio, expected(width, height)]);
+	// Other ratios, and a size keyword without a resolution, are not listed.
+	const undocumented = "ToAPIs does not document each image's size.";
+	expect(size("doubao-seedream-4-0", { size: "4:3" })).toBe(undocumented);
+	const { "metadata.resolution": _tier, ...keyword } = seedreamSet("doubao-seedream-4-0").start;
+	expect(
+		derivedWording(seedreamSet("doubao-seedream-4-0").row, { ...keyword, n: 2, size: "2K" })
+			.images?.[1],
+	).toBe(undocumented);
+});
+
+test("Seedream 4.0's sequential set is the fixture-verified path for the three sets; text stays H3's (T3)", () => {
+	expect(derivedWording(seedreamSet("doubao-seedream-4-0").row).samePath).toEndWith(
+		" This sequential set is fixture-verified on ToAPIs.",
+	);
+	for (const model of ["doubao-seedream-4-5", "doubao-seedream-5-0"])
+		expect([model, derivedWording(seedreamSet(model).row).samePath]).toEqual([
+			model,
+			expect.stringMatching(
+				/ Same request path as doubao-seedream-4-0's fixture-verified sequential set on ToAPIs\. This model was not tested individually\.$/,
+			),
+		]);
+	const text = queueRowFor({
+		provider: "toapis",
+		model: "doubao-seedream-4-5",
+		route: "POST /v1/images/generations",
+		operation: "text-to-image",
+	});
+	if (!text) throw new Error("Missing Seedream 4.5 text.");
+	expect(derivedWording(text).samePath).toContain(
+		"Same request path as verified minimax-h3-image on ToAPIs.",
+	);
+});
+
+test("Review with Images left out states the two-image set the request sends, as validation does (T3)", () => {
+	for (const model of ["doubao-seedream-4-0", "doubao-seedream-4-5", "doubao-seedream-5-0"]) {
+		const { row, start } = seedreamSet(model);
+		const { n: _n, ...omitted } = start;
+		expect([model, derivedWording(row, omitted).images]).toEqual([
+			model,
+			derivedWording(row, { ...omitted, n: 2 }).images,
+		]);
+		expect(derivedWording(row, omitted).images?.[0]).toStartWith("A series of 2 images");
+	}
+});

@@ -144,6 +144,22 @@ export function createDerivedDraft(row: ComposerRow, prompt = ""): DerivedDraft 
 	};
 }
 
+/**
+ * The options with a missing `n` on an Images key at the admission's minimum: one image, or two
+ * on a series or sequential set (multi-output image sets spec, S1b, S9, T3). Validation and Review
+ * both read it, so Review states the count the request sends. An explicit count stays as typed.
+ */
+export function withImages<Options extends Readonly<Record<string, unknown>>>(
+	row: Parameters<typeof imagesField>[0] & { readonly key: Parameters<typeof imageCountFor>[0] },
+	options: Options,
+): Options {
+	const admission = imageCountFor(row.key);
+	const images = admission && imagesField(row);
+	return images && !Object.hasOwn(options, images.wire)
+		? { ...options, [images.wire]: admission.min ?? 1 }
+		: options;
+}
+
 type Checked =
 	| { ok: true; references: DerivedReference[]; guides?: DerivedReference[] }
 	| { ok: false; errors: Errors };
@@ -278,14 +294,9 @@ export function validateDerivedDraft(row: ComposerRow, value: unknown): DerivedV
 		!plain(value.options)
 	)
 		return { ok: false, errors: { draft: "Choose an image model and its options again." } };
-	// A missing `n` on an Images key reviews at the admission's minimum: one image, or the series'
-	// two panels (multi-output image sets spec, S1b, S9). An explicit count is checked as typed.
 	const admission = imageCountFor(row.key);
 	const images = admission && imagesField(row);
-	const options =
-		images && !Object.hasOwn(value.options, images.wire)
-			? { ...value.options, [images.wire]: admission.min ?? 1 }
-			: value.options;
+	const options = withImages(row, value.options);
 	const wires = row.fields.map((field) => field.wire);
 	if (Object.keys(options).some((key) => !wires.includes(key)))
 		return { ok: false, errors: { options: "Use only this model's options." } };

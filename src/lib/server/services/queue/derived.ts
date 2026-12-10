@@ -146,7 +146,9 @@ export function derivedShape(
 			(key.provider === "poyo" && key.route === "POST /api/generate/submit") ||
 			(key.provider === "toapis" &&
 				key.route === "POST /v1/images/generations" &&
-				(key.operation === "text-to-image" || key.operation === "reference-image-edit"))
+				(key.operation === "text-to-image" ||
+					key.operation === "reference-image-edit" ||
+					key.operation === klingSetKey.operation))
 		) ||
 		typeof key.operation !== "string" ||
 		!operations.includes(key.operation) ||
@@ -157,8 +159,9 @@ export function derivedShape(
 		resolveOperationKey(key) !== undefined
 	)
 		return null;
+	// The Kling series and ToAPIs' Seedream sequential sets (T3). A new claim needs the current row
+	// and schemas; replay reads only the signed claim, so no admission is looked up here.
 	const orderedSet = key.operation === klingSetKey.operation;
-	if (orderedSet && !isKlingSet(key)) return null;
 	// A series may carry references like an edit (S9); one claimed before S9 carries none.
 	const edit =
 		key.operation !== "text-to-image" &&
@@ -252,6 +255,13 @@ export function validDerivedBody(
 		);
 	if (!("top" in schemas)) return false;
 	const { metadata = {}, ...top } = request.body;
+	// A sequential set asks for its N images twice: `n` and `max_images` must agree (T3).
+	if (
+		key.operation === "sequential-image-set" &&
+		(metadata.sequential_image_generation_options as { max_images?: unknown } | undefined)
+			?.max_images !== top.n
+	)
+		return false;
 	return (
 		!validateBody(schemas.top, top, toapisRules, target).length &&
 		!validateBody(schemas.metadata, metadata, toapisRules, target).length

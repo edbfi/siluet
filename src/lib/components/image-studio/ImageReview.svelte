@@ -918,7 +918,11 @@ $effect(() => {
 				<div class={styles.fact}>
 					<dt class={styles.term}>Operation</dt>
 					<dd class={styles.detail}>
-						{pngSeries ? "Image series" : isEdit ? "Reference-guided image edit" : "Text to image"}
+						{seriesKey?.operation === "sequential-image-set"
+							? "Image series"
+							: isEdit
+								? "Reference-guided image edit"
+								: "Text to image"}
 					</dd>
 				</div>
 				<div class={styles.fact}>
