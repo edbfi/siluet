@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { pinnedPostHost } from "../../../../tests/fixtures/pinned-post";
 import { uploadBounds } from "../services/file-edit/upload-policy";
-import type { Send } from "./file-post";
+import { pinFilePost, type Send } from "./file-post";
 import { createUploadFacts, pinUploadPost, type UploadPostBounds } from "./upload-post";
 
 const endpoint = "https://toapis.com/v1/uploads/images";
@@ -352,4 +353,28 @@ describe("slow-reader fixture", () => {
 			expect(bounds.receiptMs).toBeLessThan(bounds.ceilingMs);
 			expect(facts.receiptMs).not.toBeNull();
 		});
+});
+
+// The browser fixture routes a pinned POST by its transport options; one it does not recognise
+// never reaches the provider fixture, so every browser upload would fail and retry.
+test("the browser provider fixture recognises both pinned file POSTs", async () => {
+	const seen: [URL, BunFetchRequestInit][] = [];
+	const send: Send = async (target, init) => {
+		seen.push([target, init]);
+		if (init.body instanceof ReadableStream) await pull(init);
+		return Response.json({ ok: true });
+	};
+	const { error } = await attempt({}, send);
+	expect(error).toBeNull();
+	const pinned = await pinFilePost(
+		"https://api.poyo.ai/api/common/upload/stream",
+		5000,
+		resolve,
+		send,
+	);
+	await pinned("https://api.poyo.ai/api/common/upload/stream", { method: "POST", body: "x" });
+	expect(seen.map(([target, init]) => pinnedPostHost(target, init))).toEqual([
+		"toapis.com",
+		"api.poyo.ai",
+	]);
 });
