@@ -1,5 +1,6 @@
 import type { QueuePrice } from "../media-catalog/queue-row";
 import {
+	estimateDecodedPrice,
 	estimatePrice,
 	type PriceEstimate,
 	type PriceInput,
@@ -28,6 +29,16 @@ export function estimateReviewPrice(
 	nowMs: number,
 ): PriceEstimate {
 	return estimatePrice(feeds[input.provider], { ...input, ...batch }, nowMs);
+}
+
+/** The same estimate from the page's feeds, which the server decoded before sending them. */
+export function estimateDecodedReviewPrice(
+	feeds: PricingFeeds,
+	input: ReviewPricingInput,
+	batch: Batch,
+	nowMs: number,
+): PriceEstimate {
+	return estimateDecodedPrice(feeds[input.provider], { ...input, ...batch }, nowMs);
 }
 
 const priceReasons = {

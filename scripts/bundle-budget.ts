@@ -238,6 +238,12 @@ import type { Plugin } from "vite";
  * under it. The five browser projections then wrote each row as an array of its columns
  * (`projection-tables.ts`), each key's operation in a table: the client measured 697,312 bytes the
  * same day, 27,680 under it. The budget stays, as headroom for the slices waiting to merge.
+ * On fefc3c7 the client measured 707,745 bytes on 2026-12-10, 17,247 under it. The Video page's
+ * bare `studioButton()` calls, which Panda's transform leaves to the runtime, then became their
+ * class, so no page bundles Panda's recipe runtime and helpers (a build that does now fails), and
+ * the released models' offline quote in Review read the feeds the server had already decoded, as
+ * the derived offline quote does, so the browser no longer ships the feed decoders: 693,556 bytes,
+ * 31,436 under it. The budget stays.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
@@ -273,6 +279,12 @@ const serverOnly = [
 const toapisDescriptor =
 	/(src\/lib\/shared\/media-catalog\/toapis\/(?!seedream-5\.5\.ts$)[^/]+\.ts)$/;
 
+/**
+ * Panda's style runtime. The build transform resolves each css() and recipe call to class names,
+ * so a client chunk that bundles these holds a call the transform left to the runtime.
+ */
+const pandaRuntime = /(?:^|\/)(styled-system\/(?:helpers|recipes\/runtime)\.js)$/;
+
 /** The server-only module a client module ID names, or undefined. */
 const serverOnlyPath = (id: string) =>
 	serverOnly.find((path) => id.endsWith(`/${path}`)) ?? toapisDescriptor.exec(id)?.[1];
@@ -304,6 +316,8 @@ export function clientBudget(budget = clientBudgetBytes): Plugin {
 				for (const id of output.type === "chunk" ? (output.moduleIds ?? []) : []) {
 					const path = serverOnlyPath(id);
 					if (path) this.error(`The client bundle includes the server-only ${path}.`);
+					const runtime = pandaRuntime.exec(id)?.[1];
+					if (runtime) this.error(`The client bundle includes Panda's runtime ${runtime}.`);
 				}
 			const total = clientBytes(bundle as unknown as Record<string, Output>);
 			if (total > budget)

@@ -4,8 +4,8 @@ import { creditUnits, formatCredits } from "./decimal";
 import type { PriceEstimate, PriceInput } from "./estimate";
 import { isPricingClock, parsePricingInstant } from "./feed";
 import {
-	decodePoyoPricingFeed,
 	isPerSecondRate,
+	type PoyoPricingFeed,
 	poyoConfirmationMs,
 	poyoFeedExpiryMs,
 } from "./poyo-feed";
@@ -33,9 +33,9 @@ function reviewedOptions(input: PriceInput) {
 		return { descriptor, duration, resolution };
 }
 
-/** Estimate one Poyo video request from the feed's per-second rate for its model. */
+/** Estimate one Poyo video request from the decoded feed's per-second rate for its model. */
 export function estimatePoyoVideo(
-	feed: unknown,
+	poyoFeed: PoyoPricingFeed | undefined,
 	input: PriceInput,
 	nowMs: number,
 	maxAttempts: number | null,
@@ -44,7 +44,6 @@ export function estimatePoyoVideo(
 	const reviewed = reviewedOptions(input);
 	if (!reviewed) return unknown("unsupported-input");
 	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
-	const poyoFeed = decodePoyoPricingFeed(feed);
 	if (!poyoFeed) return unknown("missing-feed");
 	if (nowMs < parsePricingInstant(poyoFeed.sourceDate)) return unknown("invalid-clock");
 	const expiresAt = poyoFeedExpiryMs(poyoFeed, nowMs);
