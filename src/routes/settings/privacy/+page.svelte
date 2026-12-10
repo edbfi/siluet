@@ -1,30 +1,19 @@
 <script lang="ts">
-import { onMount, untrack } from "svelte";
+import { untrack } from "svelte";
 import { applyAction, enhance } from "$app/forms";
 import type { PageProps } from "./$types";
 
-let { data, form }: PageProps = $props();
+let { data }: PageProps = $props();
 // The stored value and revision this tab last saw. A save or a conflict updates them in place.
 let stored = $state.raw(untrack(() => ({ enabled: data.enabled, revision: data.revision })));
 let enabled = $state(untrack(() => data.enabled));
 let status = $state<string | null>(null);
-let enhanced = $state(false);
 let pending = $state(false);
 let element: HTMLFormElement;
 $effect(() => {
-	// A full load (no-JS submission or navigation) brings the stored value.
+	// A load brings the stored value.
 	stored = { enabled: data.enabled, revision: data.revision };
 	enabled = data.enabled;
-});
-$effect(() => {
-	if (form && "revision" in form && typeof form.revision === "number") {
-		stored = { enabled: !!form.enabled, revision: form.revision };
-		enabled = !!form.enabled;
-	}
-	status = form?.message ?? null;
-});
-onMount(() => {
-	enhanced = true;
 });
 async function readStored() {
 	const response = await fetch("/settings/privacy/state", { cache: "no-store" }).catch(() => null);
@@ -127,15 +116,11 @@ async function readStored() {
 				<span aria-hidden="true">{enabled ? "On" : "Off"}</span>
 			</label>
 		</div>
-		{#if data.offer || !enhanced}
+		{#if data.offer}
 			<div class="settings__band">
-				{#if data.offer}
-					<button class="settings__action" type="submit" disabled={pending}>
-						Continue to studio
-					</button>
-				{:else}
-					<button class="settings__action" type="submit">Save</button>
-				{/if}
+				<button class="settings__action" type="submit" disabled={pending}>
+					Continue to studio
+				</button>
 			</div>
 		{/if}
 		<p class="settings__para settings__band" role="status">{status ?? ""}</p>

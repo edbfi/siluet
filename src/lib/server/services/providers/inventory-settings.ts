@@ -1,11 +1,7 @@
 // The Image models and Video models sections of the ToAPIs Settings page.
 import ledger from "../../../../../docs/media-catalog.v1.json";
 import { seedanceOperation, seedreamOperation } from "../../../shared/media-catalog/registry";
-import {
-	accessText,
-	type InventoryScope,
-	listingCaveat,
-} from "../../../shared/providers/inventory";
+import { accessText, type InventoryScope } from "../../../shared/providers/inventory";
 import type { Inventory } from "./inventory";
 
 const shipped = {
@@ -29,7 +25,6 @@ export type InventorySection = {
 	/** The shipped model's access line: the outcome and its check time. */
 	line: string;
 	models: { id: string; status: "listed" | "absent" | "unknown" }[];
-	caveat: string;
 };
 
 export async function inventorySection(
@@ -51,6 +46,5 @@ export async function inventorySection(
 			id,
 			status: listed ? (listed.has(id) ? "listed" : "absent") : "unknown",
 		})),
-		caveat: listingCaveat,
 	};
 }

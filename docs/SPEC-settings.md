@@ -6,7 +6,7 @@ The Save prompts row and prompt storage belong to M2 and are not part of this mo
 
 ## Categories
 
-The category row is a `nav` named "Settings" with five links styled as tabs, in this order. The current one has `aria-current="page"`. These are links, not ARIA tabs: no arrow keys, no roving tabindex.
+The category row is a `nav` named "Settings" with five links styled as tabs, in this order. A link whose exact destination is the current page has `aria-current="page"`; a link to a parent of it, such as Providers or ToAPIs on ToAPIs › Models, has `aria-current="location"`. These are links, not ARIA tabs: no arrow keys, no roving tabindex.
 
 | Category | Route | Holds |
 | --- | --- | --- |

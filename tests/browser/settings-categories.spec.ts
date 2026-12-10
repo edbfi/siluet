@@ -126,7 +126,7 @@ test("each category and ToAPIs sub-tab opens by keyboard, keeps focus and marks 
 	// Connected, Models lists every ledger ID in a disclosure that starts closed.
 	await connectProvider(page, origin, "toapis", providerFixtureKeys.toapis);
 	await page.goto(`${origin}/settings/providers/toapis/models`);
-	const disclosure = page.getByText("Every ToAPIs image model (60)");
+	const disclosure = page.getByText(/^Every ToAPIs image model \(\d+\)$/);
 	await expect(disclosure).toBeVisible();
 	await expect(page.getByText("doubao-seedream-5-5", { exact: true })).toBeHidden();
 	await disclosure.click();
@@ -145,7 +145,13 @@ test.describe("on a touch screen", () => {
 		studio,
 	}) => {
 		const { origin } = studio;
+		// Opened on a wide window, then narrowed, the current category comes back into view.
+		await page.goto(`${origin}/settings/diagnostics`);
+		// Wait for the row: the page renders in the browser after load.
+		await expect(category(page, "Diagnostics")).toHaveAttribute("aria-current", "page");
 		await page.setViewportSize({ width: 320, height: 720 });
+		await expect(category(page, "Diagnostics")).toBeInViewport({ ratio: 1 });
+		await expect.poll(() => clearOfFades(category(page, "Diagnostics"))).toBe(true);
 		await page.goto(`${origin}/settings/security`);
 		const security = category(page, "Security");
 		await expect(security).toHaveAttribute("aria-current", "page");
@@ -270,6 +276,33 @@ test("Clear diagnostics asks first, holds while it runs, reports a failure in th
 	await expect(dialog).toHaveCount(0);
 	await expect(page.getByRole("status")).toHaveText("Diagnostics cleared.");
 	await expect(trigger).toBeFocused();
+
+	// A failure that leaves diagnostics unavailable disables the trigger while the dialog is
+	// open, so Cancel returns focus to the section's heading.
+	fail = true;
+	await page.route(
+		(url) => url.pathname === "/settings/diagnostics/__data.json",
+		async (route) => {
+			const response = await route.fetch();
+			const json = await response.json();
+			for (const node of json.nodes) {
+				const fields = node?.data?.[0];
+				if (fields?.canClear === undefined) continue;
+				node.data[fields.state] = "unavailable";
+				node.data[fields.canClear] = false;
+			}
+			return route.fulfill({ response, json });
+		},
+	);
+	await trigger.press("Enter");
+	await confirm.press("Enter");
+	await expect(dialog.getByRole("alert")).toHaveText("Siluet could not clear diagnostics.");
+	// The modal hides the page from the accessibility tree, so wait on the badge's text.
+	await expect(page.getByText("Unavailable", { exact: true })).toBeVisible();
+	await cancel.press("Enter");
+	await expect(dialog).toHaveCount(0);
+	await expect(trigger).toBeDisabled();
+	await expect(page.getByRole("heading", { name: "Clear diagnostics", level: 2 })).toBeFocused();
 });
 
 test.describe("with diagnostics unavailable", () => {

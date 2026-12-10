@@ -259,7 +259,7 @@ The timeout and retry figures are illustrative; the [upload activity](SPEC-uploa
 ## Access
 
 - `/settings/diagnostics` is added to `pageRoutes` (`src/lib/server/http/admission.ts:9-22`). Its document is the public shell. Its data, the report and the Clear action are private admissions: they need a live owner bearer under [Browser key sessions](SPEC-browser-key.md) and answer `no-store`, as every private response does.
-- Its reads take the same foreign-`Origin` and `sec-fetch-site` guard as `/image/files/` (`src/hooks.server.ts:56-65`).
+- Its reads take the same foreign-`Origin` and `sec-fetch-site` guard as `/image/files/` (`src/lib/server/http/foreign-read.ts`).
 - There is no unauthenticated, cross-origin or browser-writable diagnostic endpoint. The browser never posts events, which rules out log injection from a page.
 - Events, reports and pasted prompts never go to `localStorage`, `sessionStorage` or IndexedDB.
 - `scripts/public-assets.ts` refuses a `diagnostics` folder and `diagnostics.db*` files, and Vite's `server.fs.deny` lists them beside `studio.db`.

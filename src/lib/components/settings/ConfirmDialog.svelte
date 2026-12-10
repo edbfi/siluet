@@ -5,7 +5,7 @@ import type { Snippet } from "svelte";
 /**
  * Confirms one destructive action (docs/SPEC-settings.md "Accessibility"). Render it inside the
  * action's form: the confirm button submits that form. Cancel takes focus first, and focus
- * returns to the trigger. While the action runs, nothing closes the dialog. Its classes come
+ * returns to the trigger, or to `fallback` if a refresh disabled it. While the action runs, nothing closes the dialog. Its classes come
  * from the confirmDialog recipe (src/lib/shared/styles/settings-recipes.ts).
  */
 let {
@@ -15,6 +15,7 @@ let {
 	triggerClass,
 	disabled = false,
 	describedBy,
+	fallback,
 	confirm,
 	pendingLabel,
 	pending = false,
@@ -29,6 +30,8 @@ let {
 	disabled?: boolean;
 	/** The ID of the trigger's description, such as why it is disabled. */
 	describedBy?: string;
+	/** The ID of an element (`tabindex="-1"`) that takes focus on close if the trigger is disabled. */
+	fallback?: string;
 	/** The confirm button's label. */
 	confirm: string;
 	/** Its label while the action runs. */
@@ -48,6 +51,7 @@ let cancel = $state<HTMLButtonElement>();
 	bind:open
 	role="alertdialog"
 	initialFocusEl={() => cancel ?? null}
+	finalFocusEl={() => (disabled && fallback ? document.getElementById(fallback) : null)}
 	closeOnEscape={!pending}
 	closeOnInteractOutside={!pending}
 	lazyMount

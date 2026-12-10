@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
-import { inventoryFreshMs, listingCaveat } from "../../../shared/providers/inventory";
+import { inventoryFreshMs } from "../../../shared/providers/inventory";
 import { type Installation, openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
 import { createInventory } from "./inventory";
@@ -49,7 +49,6 @@ test("each section lists every ToAPIs ledger ID of its media, shipped first", as
 	);
 	const rest = image.models.slice(1).map(({ id }) => id);
 	expect(rest).toEqual([...rest].sort());
-	expect(image.caveat).toBe(listingCaveat);
 });
 
 test.each([

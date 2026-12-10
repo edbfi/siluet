@@ -51,7 +51,7 @@ const stateText = {
 		</section>
 		<section class="settings__row" aria-labelledby="clear-title">
 			<div class="settings__text">
-				<div class="settings__title"><h2 id="clear-title">Clear diagnostics</h2></div>
+				<div class="settings__title"><h2 id="clear-title" tabindex="-1">Clear diagnostics</h2></div>
 				<p class="settings__para" id="clear-help">
 					{data.canClear
 						? "Deletes every recorded event now."
@@ -97,6 +97,7 @@ const stateText = {
 					triggerClass="studio-button--appearance_danger settings__action"
 					disabled={!data.canClear}
 					describedBy="clear-help"
+					fallback="clear-title"
 					confirm="Clear diagnostics"
 					pendingLabel="Clearing…"
 					{pending}
