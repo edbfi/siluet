@@ -172,6 +172,31 @@ describe("metadata and failures", () => {
 		}
 	});
 
+	test("a real 307 on loopback stops after one POST with its headers kept", async () => {
+		let posts = 0;
+		const server = Bun.serve({
+			hostname: "127.0.0.1",
+			port: 0,
+			async fetch(request) {
+				posts++;
+				await request.arrayBuffer();
+				return new Response(null, {
+					status: 307,
+					headers: { location: "/elsewhere", "x-request-id": "req_redirect", "retry-after": "5" },
+				});
+			},
+		});
+		servers.push(server);
+		const { error, facts } = await attempt({}, (target, init) =>
+			fetch(`http://127.0.0.1:${server.port}${target.pathname}`, { ...init, tls: undefined }),
+		);
+		expect(error).toMatchObject({ failure: "policy", unsent: false });
+		expect(posts).toBe(1);
+		expect(facts.status).toBe(307);
+		expect(facts.headers.get("x-request-id")).toBe("req_redirect");
+		expect(facts.headers.get("retry-after")).toBe("5");
+	});
+
 	test("a DNS failure is unsent and named apart from an unsafe destination", async () => {
 		const bounds = uploadBounds("poyo", 1000);
 		for (const [lookup, failure] of [

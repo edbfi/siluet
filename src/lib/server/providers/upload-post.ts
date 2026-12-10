@@ -229,7 +229,8 @@ export async function pinUploadPost(
 					credentials: "omit",
 					keepalive: false,
 					proxy: false,
-					redirect: "error",
+					// "error" throws before the headers are read; a 3xx is judged below as row 1.
+					redirect: "manual",
 					decompress: false,
 					tls: { serverName: hostname, rejectUnauthorized: true },
 					signal: controller.signal,

@@ -224,6 +224,18 @@ describe("ToAPIs upload envelopes", () => {
 			expect(toapis(200, body)).toMatchObject({ kind: "unknown", row: 1, retry: false });
 	});
 
+	test("row 1: a code that is neither a string nor a number is no envelope", () => {
+		for (const code of [["quota_not_enough"], ["invalid_image"], { toString: null, valueOf: null }])
+			for (const body of [{ error: { code } }, { success: false, code }])
+				for (const status of [400, 401, 402])
+					expect(toapis(status, body)).toEqual({
+						kind: "unknown",
+						row: 1,
+						retry: false,
+						reason: "contradictory",
+					});
+	});
+
 	test("rows 7, 8 and 12 by HTTP status", () => {
 		expect(toapis(502, html("<html>Bad gateway</html>"))).toMatchObject({ row: 7, retry: true });
 		expect(toapis(504, undefined)).toMatchObject({ row: 7, reason: "http-5xx" });

@@ -60,6 +60,8 @@ export function interpretToapisUpload(
 	const error = isRecord(object.error) ? object.error : null;
 	const code =
 		error?.code ?? object.code ?? (typeof object.error === "string" ? object.error : undefined);
+	// The envelope's code is a name or a number; anything else is row 1.
+	if (code != null && typeof code !== "string" && typeof code !== "number") return contradictory;
 	// Row 6, checked before row 10.
 	if (status === 400 && [code, error?.type, object.message].includes("read_request_body_failed"))
 		return bodyReadFailed;
