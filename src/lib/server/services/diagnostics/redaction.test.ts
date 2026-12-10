@@ -3,7 +3,7 @@ import { fastestRun } from "../../../../../tests/linear-time";
 import { placeholder } from "../../../shared/diagnostics/patterns";
 import { queuedVideoChoices } from "../../../shared/media-catalog/picker";
 import { releasedOperations } from "../../../shared/media-catalog/registry";
-import { holdsLink } from "./links";
+import { unsafeUploadText } from "./links";
 import {
 	type RecordInput,
 	redactEvent,
@@ -48,8 +48,8 @@ const upload = (overrides: Partial<RecordInput> = {}): RecordInput => ({
 
 const redact = (input: RecordInput) => redactEvent(input, context);
 /**
- * The in-place pass over one text field. An upload response whose text holds a link keeps none
- * of it (SPEC-upload-activity §6), so a link's in-place redaction is checked here directly.
+ * The in-place pass over one text field. An upload response whose text holds a link or an escape
+ * keeps none of it (SPEC-upload-activity §6), so that redaction is checked here directly.
  */
 const inPlace = (text: string, extra: Sensitive = {}) => {
 	const result = redactText(text, secrets(extra, context.dataDirectory), { excerpts: false });
@@ -197,33 +197,26 @@ describe("sentinels", () => {
 		// Letters only, so only the known-value pass can catch it.
 		const plain = "plainlettersecretvalue";
 		const partly = "plain%6Cetter%73ecretvalue";
-		const body = `<p>${partly}</p>`;
-		const html = event(
-			upload({
-				sensitive: { credential: plain },
-				response: { contentType: `text/x-${plain}`, body },
-			}),
-		);
-		expect(html.excerpt).toEqual({ bytes: String(Buffer.byteLength(body)) });
-		const message = event(
-			upload({
-				sensitive: { credential: plain },
-				response: { body: JSON.stringify({ success: false, message: `key ${partly}` }) },
-			}),
-		).excerpt?.message;
-		expect(message).toBe("key [key hidden]");
+		const page = (body: string) =>
+			event(
+				upload({
+					sensitive: { credential: plain },
+					response: { contentType: `text/x-${plain}`, body },
+				}),
+			);
+		expect(page("<p>x</p>").excerpt).toEqual({ bytes: "8" });
+		// SPEC-upload-activity §6: an upload response with an escape is withheld whole.
+		const escaped = page(`<p>${partly}</p>`);
+		expect(escaped.excerpt).toBeNull();
+		expect(escaped.detail.providerTextWithheld).toBe(true);
+		expect(JSON.stringify(escaped)).not.toContain("secretvalue");
+		// Status and generation text still takes the decoding pass.
+		expect(inPlace(`key ${partly}`, { credential: plain })).toBe("key [key hidden]");
 	});
 
 	test("a once-encoded key and a withheld content type are hidden", () => {
-		const message = (text: string, extra: Sensitive) =>
-			event(
-				upload({
-					sensitive: extra,
-					response: { body: JSON.stringify({ success: false, message: text }) },
-				}),
-			).excerpt?.message;
 		// Only the once-decoded text spells this key: `%zz` stops its own decoded spelling.
-		expect(message("key pq%zz%2541rst%75vwxyz", { credential: "pq%zz%41rstuvwxyz" })).toBe(
+		expect(inPlace("key pq%zz%2541rst%75vwxyz", { credential: "pq%zz%41rstuvwxyz" })).toBe(
 			"key [key hidden]",
 		);
 		const withheld = event(
@@ -828,14 +821,10 @@ describe("known values", () => {
 	});
 });
 
+// An upload response with an escape is withheld whole (SPEC-upload-activity §6), so the text
+// pass that status and generation messages still take is checked here directly.
 describe("control characters and percent-encoding", () => {
-	const message = (text: string, extra: Sensitive = {}) =>
-		event(
-			upload({
-				sensitive: extra,
-				response: { body: JSON.stringify({ success: false, message: text }) },
-			}),
-		).excerpt?.message ?? "";
+	const message = inPlace;
 
 	test("a newline or an encoded NUL never splits a match", () => {
 		expect(message(`see ${signed.slice(0, 30)}\n${signed.slice(30)}`)).not.toMatch(
@@ -915,15 +904,7 @@ describe("control characters and percent-encoding", () => {
 });
 
 describe("JSON Unicode escapes", () => {
-	const message = (text: string, extra: Sensitive = {}) => {
-		const stored = event(
-			upload({
-				sensitive: extra,
-				response: { body: JSON.stringify({ success: false, message: text }) },
-			}),
-		);
-		return stored.excerpt?.message ?? (stored.detail.providerTextWithheld ? "withheld" : "");
-	};
+	const message = inPlace;
 	const escaped = (value: string) =>
 		[...value].map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`).join("");
 
@@ -969,8 +950,13 @@ describe("JSON Unicode escapes", () => {
 		const body = new TextEncoder().encode(JSON.stringify({ success: false, message: text }));
 		expect(body).toContain(0xc3);
 		const stored = event(upload({ sensitive: { filenames: [name] }, response: { body } }));
-		expect(stored.excerpt?.message).toBe("bad [file name hidden] and [file name hidden]");
+		// SPEC-upload-activity §6: the `\\u` escape withholds the upload response whole.
+		expect(stored.excerpt).toBeNull();
+		expect(stored.detail.providerTextWithheld).toBe(true);
 		expect(JSON.stringify(stored)).not.toMatch(/sentinel/iu);
+		expect(message(text, { filenames: [name] })).toBe(
+			"bad [file name hidden] and [file name hidden]",
+		);
 	});
 
 	test("a literal backslash sequence survives decoding beside an encoded character", () => {
@@ -1020,10 +1006,13 @@ describe("JSON Unicode escapes", () => {
 		const body = new TextEncoder().encode(JSON.stringify({ success: false, message: text }));
 		expect(body).toContain(0xc3);
 		const stored = event(upload({ sensitive: { filenames: [name] }, response: { body } }));
-		expect(stored.excerpt?.message).toBe(
+		// SPEC-upload-activity §6: the escapes withhold the upload response whole.
+		expect(stored.excerpt).toBeNull();
+		expect(stored.detail.providerTextWithheld).toBe(true);
+		expect(JSON.stringify(stored)).not.toMatch(/sentinel/iu);
+		expect(message(text, { filenames: [name] })).toBe(
 			"[file name hidden] and [file name hidden] and [file name hidden]",
 		);
-		expect(JSON.stringify(stored)).not.toMatch(/sentinel/iu);
 	});
 
 	test("a name whose own text reads as an escape is withheld beside a visible escape", () => {
@@ -1207,7 +1196,7 @@ describe("characters outside the Basic Multilingual Plane", () => {
 
 describe("upload text with a link", () => {
 	// SPEC-upload-activity §6: a provider may echo a signed upload link, so an upload response
-	// whose text holds a link keeps no provider text, only the withheld marker.
+	// whose text holds a link or an escape keeps no provider field, only the withheld marker.
 	const secret = "LINKSECRET-7f3a9c";
 	const link = `https://cdn.example.net/u/1?sig=${secret}`;
 	const failure = (body: string) =>
@@ -1259,9 +1248,9 @@ describe("upload text with a link", () => {
 		expect(stored.excerpt?.message).toBeUndefined();
 		const text = JSON.stringify(stored);
 		for (const marker of [secret, "example", "sig="]) expect(text).not.toContain(marker);
-		// The event itself stays with its status and request ID; no provider field does.
+		// The event itself stays with its status; no provider field or header request ID does.
 		expect(stored.http?.status).toBe(400);
-		expect(stored.ids.providerRequest).toEqual({ from: "x-request-id", id: "req_01HLINK" });
+		expect(stored.ids.providerRequest).toBeNull();
 		expect(stored.excerpt).toBeNull();
 		expect(stored.providerCode).toBeNull();
 	});
@@ -1321,22 +1310,80 @@ describe("upload text with a link", () => {
 			expect(stored.providerCode).toBeNull();
 			expect(JSON.stringify(stored)).not.toContain("text/html");
 		});
+	});
 
-		test("a header request ID without a known value stays", () => {
-			const stored = redact({
+	describe("header request IDs are withheld with the fields", () => {
+		const withHeader = (id: string, body: string) =>
+			redact({
 				...upload({
 					http: { method: "POST", endpoint: toapisUpload, status: 400, ms: 90 },
-					response: {
-						headers: { "x-request-id": "req_01HLINK" },
-						body: JSON.stringify({ error: { code: "invalid_image", message: spellings[0][1] } }),
-					},
+					response: { headers: { "x-request-id": id, "cf-ray": "8f0c1b2a3d4e5f60-FRA" }, body },
 				}),
-				sensitive: { credential: key, urls: [known] },
+				// No receipt URL is known: the link is elsewhere in the body.
+				sensitive: { credential: key },
 			}).event;
-			expect(stored?.ids.providerRequest).toEqual({ from: "x-request-id", id: "req_01HLINK" });
+		test.each([
+			["an echoed signature from a link elsewhere in the body", "Zq81sigLONGECHO7741"],
+			["a short signature that known-value checks skip", "k3Q9z"],
+		])("%s", (_, sig) => {
+			const body = JSON.stringify({
+				error: { code: "invalid_image", message: "refused" },
+				detail: `see https://cdn.example/u?sig=${sig}`,
+			});
+			const stored = withHeader(sig, body);
+			expect(stored?.ids.providerRequest).toBeNull();
 			expect(stored?.providerCode).toBeNull();
 			expect(stored?.excerpt).toBeNull();
+			expect(stored?.detail.providerTextWithheld).toBe(true);
+			expect(JSON.stringify(stored)).not.toContain(sig);
+			// The same ID beside a clean body passes the provider ID checks.
+			const clean = withHeader(sig, JSON.stringify({ error: { code: "invalid_image" } }));
+			expect(clean?.ids.providerRequest).toEqual({ from: "x-request-id", id: sig });
 		});
+	});
+
+	describe("any escape that could hide a link withholds the response, with nothing decoded", () => {
+		const sig = "ESCSECRET-42";
+		// Five nested layers of percent and numeric HTML escapes, each escaping the one before:
+		// `%2F`, `&#37;2F`, `&#38;#37;2F`, `%26#38;#37;2F`, `&#37;26#38;#37;2F`, all a `/`.
+		const nested = "&#37;26#38;#37;2F";
+		const cases: [string, string][] = [
+			["a zero-padded numeric HTML escape", `cdn.example&#0000000000047;u?sig=${sig}`],
+			["a zero-padded hex HTML escape", `cdn.example&#x00000000002F;u?sig=${sig}`],
+			["five nested escape layers", `cdn.example${nested}u?sig=${sig}`],
+			["an entity named after an inherited property", "Display //&constructor; literally"],
+			["a named entity", `cdn.example&sol;u&quest;sig=${sig}`],
+			["a percent escape", `cdn.example%2fu?sig=${sig}`],
+			["a JSON \\u escape", `cdn.example\\u002fu?sig=${sig}`],
+			["a \\x escape", `cdn.example\\x2fu?sig=${sig}`],
+			["a JSON-escaped slash", `cdn.example\\/u?sig=${sig}`],
+		];
+		test.each(cases)("%s", (_, text) => {
+			// The text is written into the body as is, after JSON quoting.
+			const body = `{"success":false,"message":"${text}","error":{"code":"bad_file"}}`;
+			const stored = failure(body);
+			expect(stored.detail.providerTextWithheld).toBe(true);
+			expect(stored.excerpt).toBeNull();
+			expect(stored.providerCode).toBeNull();
+			expect(stored.ids.providerRequest).toBeNull();
+			for (const marker of [sig, "cdn", "constructor", "bad_file"])
+				expect(JSON.stringify(stored)).not.toContain(marker);
+		});
+	});
+
+	test("an earlier unsafe response for the same file withholds a clean one too", () => {
+		const body = JSON.stringify({ error: { code: "ESCSECRET-42", message: "invalid" } });
+		const stored = event(
+			upload({
+				http: { method: "POST", endpoint: toapisUpload, status: 400, ms: 90 },
+				response: { headers: { "x-request-id": "req_01HLINK" }, body, withhold: true },
+			}),
+		);
+		expect(stored.detail.providerTextWithheld).toBe(true);
+		expect(stored.excerpt).toBeNull();
+		expect(stored.providerCode).toBeNull();
+		expect(stored.ids.providerRequest).toBeNull();
+		expect(JSON.stringify(stored)).not.toContain("ESCSECRET");
 	});
 
 	test("a response without a link keeps its excerpt unchanged", () => {
@@ -1352,6 +1399,8 @@ describe("upload text with a link", () => {
 		});
 		expect(stored.providerCode).toBe("file_too_large");
 		expect(stored.detail.providerTextWithheld).toBeUndefined();
+		// Its clean header request ID stays.
+		expect(stored.ids.providerRequest).toEqual({ from: "x-request-id", id: "req_01HLINK" });
 		for (const text of [
 			"Only image/png and image/jpeg, up to 10 MB.",
 			"Retry in 2.5 s: busy",
@@ -1367,11 +1416,23 @@ describe("upload text with a link", () => {
 		expect(Buffer.byteLength(dense)).toBeLessThanOrEqual(65_536);
 		expect(failure(dense).detail.providerTextWithheld).toBe(true);
 		expect(fastestRun(() => failure(dense))).toBeLessThan(500);
-		// Near misses read every character: dotted runs without a slash, escapes and `/ /`.
-		for (const unit of ["a.b ", "%25", "u0025", "&#x", "a: /", "\\\\", ". ."]) {
+		// Near misses read every character: dotted runs without a slash, signs that start no
+		// escape, and `/ /`.
+		for (const unit of [
+			"a.b ",
+			"%2g",
+			"u0025",
+			"& #",
+			"&amp ",
+			"&1x;",
+			"a: /",
+			"\\\\",
+			"\\n",
+			". .",
+		]) {
 			const text = unit.repeat(Math.ceil(65_536 / unit.length)).slice(0, 65_536);
-			expect(holdsLink(text)).toBe(false);
-			expect(fastestRun(() => holdsLink(text))).toBeLessThan(50);
+			expect(unsafeUploadText(text)).toBe(false);
+			expect(fastestRun(() => unsafeUploadText(text))).toBeLessThan(50);
 		}
 	});
 });

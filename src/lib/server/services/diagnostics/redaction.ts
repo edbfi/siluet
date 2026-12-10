@@ -24,7 +24,7 @@ import {
 	isRegisteredEndpoint,
 	recognizedCodes,
 } from "./endpoints";
-import { holdsLink } from "./links";
+import { unsafeUploadText } from "./links";
 import { type DetailRule, type EventType, eventTypes } from "./types";
 
 /** The call's sensitive values (SPEC-diagnostics, "Redaction at write time", item 3). */
@@ -50,6 +50,11 @@ export type ProviderResponse = {
 	contentType?: string | null;
 	/** The body as read; only its first 64 KiB is parsed. */
 	body?: string | Uint8Array | null;
+	/**
+	 * An earlier upload response for the same file was unsafe (SPEC-upload-activity §6): this
+	 * one keeps no provider-derived field or header request ID either.
+	 */
+	withhold?: boolean;
 };
 
 /** What a service passes to `record`: typed fields only, never an error or raw response. */
@@ -795,6 +800,8 @@ type Excerpt = {
 	providerCode: string | null;
 	requestId: string | null;
 	withheld: boolean;
+	/** An unsafe upload response: header request IDs are withheld too. */
+	unsafe: boolean;
 	truncated: boolean;
 	rejected: number;
 };
@@ -811,16 +818,22 @@ function excerptOf(
 		providerCode: null,
 		requestId: null,
 		withheld: false,
+		unsafe: false,
 		truncated: false,
 		rejected: 0,
 	};
+	// SPEC-upload-activity §6: a provider may echo a signed upload link anywhere in its reply,
+	// so an upload response whose read holds a link or an escape that could spell one, or that
+	// follows such a response for the same file, keeps no provider-derived field: no text, code,
+	// type, `detail` item, content type or header request ID.
+	if (response.withhold) {
+		result.withheld = result.unsafe = true;
+		return result;
+	}
 	if (response.body == null) return result;
 	const { length, text } = readBody(response.body);
-	// SPEC-upload-activity §6: a provider may echo a signed upload link anywhere in its reply,
-	// so an upload response whose read holds a link keeps no provider-derived field: no text,
-	// code, type, `detail` item or content type. Header request IDs are checked apart.
-	if (upload && holdsLink(text)) {
-		result.withheld = true;
+	if (upload && unsafeUploadText(text)) {
+		result.withheld = result.unsafe = true;
 		return result;
 	}
 	let parsed: unknown;
@@ -995,8 +1008,10 @@ export function redactEvent(input: RecordInput, context: RedactionContext): Reda
 		else rejected++;
 	}
 	let providerRequest: StoredEvent["ids"]["providerRequest"] = null;
+	// A withheld upload response keeps no header request ID: it may echo the link's signature.
+	const headers = excerpt?.unsafe || input.response?.withhold ? undefined : input.response?.headers;
 	for (const from of headerSources) {
-		const value = header(input.response?.headers, from);
+		const value = header(headers, from);
 		if (value === null) continue;
 		const id = providerValue(value, "id", secret, excerpts);
 		if (id) {

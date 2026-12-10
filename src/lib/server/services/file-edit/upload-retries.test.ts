@@ -902,11 +902,12 @@ describe("failure records", () => {
 				endpoint: "https://api.poyo.ai/api/common/upload/stream",
 				status: 500,
 			},
-			ids: { job: jobId, providerRequest: { from: "cf-ray", id: "8f0c1b2a3d4e5f60-FRA" } },
+			ids: { job: jobId, providerRequest: null },
 			detail: { reason: "http-5xx", retryInMs: 1000, position: 1, mime: "image/png", bytes: 1 },
 		});
 		expect(failed?.detail.sent).toBeUndefined();
-		// SPEC-upload-activity §6: a response that holds a link keeps no provider field.
+		// SPEC-upload-activity §6: a response that holds a link keeps no provider field or
+		// header request ID.
 		expect(failed?.excerpt).toBeNull();
 		expect(failed?.providerCode).toBeNull();
 		expect(failed?.detail.providerTextWithheld).toBe(true);
@@ -929,6 +930,48 @@ describe("failure records", () => {
 		const odd = receipt("poyo", 1, { mime_type: "image/jpeg", file_url: "not a url" });
 		const run = await uploadRun("poyo", [odd]);
 		expect(run.events.at(-1)?.sensitive?.urls).not.toContain("not a url");
+	});
+
+	test("after a response with a link, the file's later events withhold their provider fields too", async () => {
+		// Attempt 1's 503 holds a link and is withheld; attempt 2's link-free 400 echoes its
+		// signature in error.code and its request ID.
+		const sig = "Zq81sigLONGECHO7741";
+		const run = await uploadRun("poyo", [
+			{
+				status: 503,
+				body: { success: false, msg: `busy, see https://cdn.example/u?sig=${sig}` },
+				headers: { "x-request-id": "req_first" },
+			},
+			{
+				status: 400,
+				body: { success: false, code: 400, error: { code: sig, message: "invalid" } },
+				headers: { "x-request-id": sig },
+			},
+		]);
+		expect(run.events.map((event) => event.type)).toEqual([
+			"upload.started",
+			"upload.attempt.failed",
+			"upload.failed",
+		]);
+		for (const event of run.events.slice(1)) {
+			const kept = stored(event);
+			expect(kept?.detail.providerTextWithheld).toBe(true);
+			expect(kept?.excerpt).toBeNull();
+			expect(kept?.providerCode).toBeNull();
+			expect(kept?.ids.providerRequest).toBeNull();
+			expect(JSON.stringify(kept)).not.toContain(sig);
+		}
+		// The 400 alone keeps its code and request ID.
+		const alone = await uploadRun("poyo", [
+			{
+				status: 400,
+				body: { success: false, code: 400, error: { code: sig, message: "invalid" } },
+				headers: { "x-request-id": sig },
+			},
+		]);
+		const kept = stored(alone.events.at(-1));
+		expect(kept?.providerCode).toBe(sig);
+		expect(kept?.ids.providerRequest).toEqual({ from: "x-request-id", id: sig });
 	});
 
 	test("an unusable or expired receipt's text is withheld, so its query value echoed apart is too", async () => {

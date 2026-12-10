@@ -23,6 +23,7 @@ import {
 	type UploadPostBounds,
 	UploadTransportError,
 } from "../../providers/upload-post";
+import { unsafeUploadText } from "../diagnostics/links";
 import type { RecordInput } from "../diagnostics/redaction";
 import { fileSendBoundary } from "./send-boundary";
 import type { UploadProgress } from "./transfer";
@@ -149,6 +150,11 @@ export async function uploadWithRetries(
 	let retryAt = 0;
 	let waiting: string | undefined;
 	let started = false;
+	/**
+	 * SPEC-upload-activity §6: once a response for this file held a link or an escape, every later
+	 * event for the file withholds its provider fields and header request IDs too.
+	 */
+	let unsafe = false;
 
 	const event = (
 		type: string,
@@ -171,6 +177,8 @@ export async function uploadWithRetries(
 		}))
 			if (value !== undefined && value !== null) kept[name] = value;
 		const response = facts?.status != null || facts?.headers.has("cf-ray");
+		if (response && facts?.body?.length && !unsafe)
+			unsafe = unsafeUploadText(new TextDecoder().decode(facts.body));
 		record({
 			type,
 			provider,
@@ -188,6 +196,7 @@ export async function uploadWithRetries(
 						headers: Object.fromEntries(facts.headers),
 						contentType: facts.headers.get("content-type"),
 						body: facts.body,
+						...(unsafe && { withhold: true }),
 					},
 				}),
 			// The attempt's own receipt URL is a known value too, whether or not the job can use it.
