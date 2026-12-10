@@ -599,6 +599,21 @@ The judgement calls (2026-12-10):
 | `kling-3.0-turbo` | `duration`, `resolution` (`720p`, `1080p`; 56–64), `aspect_ratio` (74–83) and `watermark` (off by default, 85–89); the model limit of 3,072 characters (42); no audio switch, as the page rejects `audio` (17); rule 6, `video` only; lookup (44–46) | 2 tiers × 3 ratios; 3–15 s from 5 s (66–72); 15 s | none | as `kling-v2-6` |
 | `kling-v3-omni` | as `kling-v3`; rule 5, `video` or `generation.task` (214); lookup (52–54) | `std` and `pro` at 16:9; 15 s | `4k` (D); 9:16 and 1:1 (C, below); `metadata`, multi-shot | as `kling-v2-6` |
 
+*Rule 6 pre-POST evidence.* Rule 6 asks that every other admission fact be pinned for the ID before its call, and that the acceptance criteria be committed or given in the owner's heads-up before the POST. Both happened before each of the three legacy Kling POSTs, and the evidence is carried here so it lives in the repository. Before the batch 2 POSTs, the check plan read each page at the digest below and the status guide at `36c9dc0`, and re-hashed both before each POST. Its per-fact table, trimmed, with page lines at those digests:
+
+| Fact | `kling-v2-6` (`891de74`) | `kling-3.0-turbo` (`7087860`) | `kling-v3` (`ab1fdbf`) |
+| --- | --- | --- | --- |
+| 1 Availability | “fixed as `kling-v2-6`” (36); public catalog line 200 | (38); catalog 197 | (36); catalog 201 |
+| 2 Request | typed fields 34–144; `negative_prompt` only inside `metadata` (130), so `metadata` is held | 36–89; the rejected list (17) | 34–196; multi-shot, `video_list` and masks belong to other operations |
+| 4 Recovery | `client_business_id` lookup on `GET /v1/videos/generations/{client_business_id}` (44) | (46) | (48) |
+| 5 Status route | status guide link (214), and 44 | (121), and 46 | (297), and 48 |
+| 6 Count | rule 1: no count field and no multi-output prose | same | same |
+| 8 Frames | `std` 720P, `pro` 1080P (52–53); `16:9`, `9:16`, `1:1` (71); audio or both frames force 1080P (14, 57, 116) | `720p`, `1080p` (62–64); the same ratios (80–83) | as v2.6 (56–58, 72); `4k` over the caps |
+| 9 Save bound | `5` or `10` (65): 10 s | `3` to `15` (72): 15 s | `3`–`15` (66): 15 s |
+| 10 D4 | no field and no refusal: open-absent with ToAPIs' disclosure | the same, and `disable_nsfw` is not on the rejected list (17) | the same |
+
+The criteria went to the owner twice before the POSTs. The first heads-up, posted before the batch 2 POSTs on 2026-12-10 (CET), gave A1–A8 and R1–R4 in full, and stated that rule 6's “pinned” was read as the page evidence above at the pinned digests, recorded with each check and in the heads-up. The second, posted before the three legacy Kling POSTs, amended A7 to allow `status: ""`. Each record's first note carries the expanded criteria, their SHA-256 and the time they were written, all before its POST: `kling-v2-6` `f505a5b` at 23:33:37Z (POST 23:33:37.895Z, 2026-12-09), `kling-3.0-turbo` `eba0054` at 23:36:54Z (POST 23:36:54.490Z) and `kling-v3` `72dd806` at 23:38:21Z (POST 23:38:21.983Z). The count notes and D4 states this amendment binds read those same page lines at those digests, so both rest on evidence pinned before each POST. Each record's note that they “still have to be recorded” predates this binding. A test checks that each row's count note, page and D4 state match its record's page and that this paragraph cites its criteria.
+
 Each starts on its largest offered tier at 16:9 (G16). The Kling checks measured 1280 × 720 at 720P 16:9, the label reading, so `pro` and `1080p` start the composer, as on HappyHorse. Each legacy Kling acknowledgement carried `object: "video"`, a matching `task_id`, an empty `status` and no `client_business_id`, and every status read returned `generation.task` with the business ID Siluet sent. The adapter already accepts an empty acknowledgement status, so only the contract's accepted objects change.
 
 The judgement calls (2026-12-10):

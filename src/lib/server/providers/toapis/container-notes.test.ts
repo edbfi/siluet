@@ -224,6 +224,39 @@ describe("each 2026-12-09 paid check record that settled MP4 (rule 3, *Record*)"
 			});
 		},
 	);
+
+	// Rule 6 asks for every other fact to be pinned before the POST and for the criteria to be
+	// committed or given in the owner's heads-up: the spec carries both, durably, per ID.
+	const spec = readFileSync(
+		new URL("../../../../../docs/SPEC-catalog-engine.md", import.meta.url),
+		"utf8",
+	);
+	const preRule6 = spec.slice(spec.indexOf("*Rule 6 pre-POST evidence.*"));
+	test.each(legacyKling)(
+		"%s's pre-POST criteria and facts are cited in the spec, and its notes bind that page",
+		(model) => {
+			const record = recordFile(model);
+			const [criteria] = record.notes.map(({ note }: { note: string }) => note);
+			const [, written, digest] =
+				/written to the private record at (\S+) \(sha256 ([0-9a-f]{64})\)/.exec(criteria) ?? [];
+			expect(preRule6).toContain(`\`${digest.slice(0, 7)}\``);
+			expect(preRule6).toContain(written.replace(/Z$/, "").slice(11));
+			expect(preRule6).toContain(`\`${record.page.sha256.slice(0, 7)}\``);
+			// The count note and D4 state bound now read the same page the criteria were bound to.
+			const row = toapisVideoQueueRowFor({
+				provider: "toapis",
+				model,
+				route: "POST /v1/videos/generations",
+				operation: "text-to-video",
+			});
+			expect(row?.countNote).toEqual({
+				page: record.page.sha256,
+				statusGuide: record.statusGuide.sha256,
+			});
+			expect(row?.page?.sha256).toBe(record.page.sha256);
+			expect(row?.d4).toEqual({ d4: "open-absent" });
+		},
+	);
 });
 
 describe("the container note (decision rule 3)", () => {
