@@ -55,7 +55,7 @@ export function postPromptNotice(revision: number) {
 
 export function subscribePromptNotices(
 	revision: number | null,
-	receive: (revision: number) => void,
+	receive: (revision: number | null) => void,
 ) {
 	const name = noticeKey();
 	if (!name) return () => {};
@@ -73,7 +73,11 @@ export function subscribePromptNotices(
 	addEventListener("storage", onStorage);
 	try {
 		const last = parse(localStorage.getItem(name));
-		if (isNotice(last) && last.revision > (revision ?? -1)) accept(last);
+		if (isNotice(last) && last.revision > (revision ?? -1)) {
+			// A restored backup can have a lower revision than the last notice on this browser.
+			seen.add(last.id);
+			receive(null);
+		}
 	} catch {}
 	return () => {
 		channel?.close();

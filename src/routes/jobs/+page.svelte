@@ -28,8 +28,8 @@ const prompts = $derived(
 $effect(() => {
 	if (hiddenPrompts && data.prompts !== hiddenPrompts) hiddenPrompts = null;
 });
-function refreshPrompts(revision: number) {
-	minimumPromptRevision = Math.max(minimumPromptRevision, revision);
+function refreshPrompts(revision: number | null) {
+	if (revision !== null) minimumPromptRevision = Math.max(minimumPromptRevision, revision);
 	hiddenPrompts = data.prompts;
 	void invalidate("studio:jobs");
 }
@@ -256,7 +256,9 @@ function submit(id: string, action: Action): SubmitFunction {
 					{job.taskId && (job.batchId || job.file) ? ` · Task ${job.taskId}` : ""}
 				</p>
 			</header>
-			{#if !job.batchId && job.operation !== "image-background-removal"}
+			{#if !job.batchId &&
+				(job.operation !== "image-background-removal" ||
+					(prompts && Object.hasOwn(prompts.previews, job.id)))}
 				{@render prompt(job.id)}
 			{/if}
 			{#if job.frames && !job.file}

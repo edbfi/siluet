@@ -32,6 +32,7 @@ async function seed(directory: string, fault?: "deleting" | "unavailable") {
 				["image", "z-image-turbo", "text-to-image", null],
 				["missing", "z-image-turbo", "text-to-image", null],
 				["bria", "bria-rmbg-3.0", "image-background-removal", null],
+				["bria-prompt", "bria-rmbg-3.0", "image-background-removal", null],
 				["attempt", "seedream-5.5", "text-to-image", "batch"],
 			]) {
 				await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,
@@ -56,6 +57,7 @@ async function seed(directory: string, fault?: "deleting" | "unavailable") {
 			["image", full],
 			["batch", "Batch prompt"],
 			["bria", null],
+			["bria-prompt", "Keep the glass rim"],
 			// A batch attempt is never a prompt claim, even with a stray store row.
 			["attempt", "wrong-row-marker"],
 		] as const) {
@@ -113,6 +115,8 @@ test("Jobs projects previews and fetches plain text on every disclosure open", a
 		await expect(page.locator("#job-batch summary")).toHaveCount(1);
 		await expect(page.locator("#job-attempt summary")).toHaveCount(0);
 		await expect(page.locator("#job-bria")).not.toContainText("Prompt");
+		await expect(page.locator("#job-bria-prompt")).toContainText("Keep the glass rim");
+		await expect(page.locator("#job-bria-prompt summary")).toHaveText("Show full prompt");
 		await expect(page.locator("#job-missing")).toContainText("Prompt not saved.");
 		const data = await load;
 		expect(data.headers()["cache-control"]).toBe("private, no-store");
@@ -189,7 +193,7 @@ test("turn-off clears both Jobs views before their reloads and ignores a late fu
 				second.goto(`${origin}/jobs`),
 				privacy.goto(`${origin}/settings/privacy`),
 			]);
-			await expect(privacy.getByText("4 saved prompts")).toBeVisible();
+			await expect(privacy.getByText("5 saved prompts")).toBeVisible();
 			for (const tab of [page, second]) await expect(disclosure(tab)).toBeVisible();
 			await disclosure(page).locator("summary").click();
 			await expect(disclosure(page)).toContainText("Last line");
@@ -288,6 +292,28 @@ test("the setup offer notifies Jobs before redirecting after a confirmed deletio
 			await expect(tab.locator("#job-image")).toContainText("Prompt not saved.");
 			await expect(disclosure(tab)).toHaveCount(0);
 		}
+	});
+});
+
+test("a notice from before a backup restore lets fresh Jobs data establish the revision", async ({
+	page,
+}) => {
+	await withStudio(page, async (origin) => {
+		await page.goto(origin);
+		await page.evaluate(() => {
+			const id = document.querySelector<HTMLMetaElement>(
+				'meta[name="siluet-installation"]',
+			)?.content;
+			if (!id) throw new Error("Missing installation ID.");
+			localStorage.setItem(
+				`siluet-prompts-${id}`,
+				JSON.stringify({ id: crypto.randomUUID(), revision: 1 }),
+			);
+		});
+		await page.goto(`${origin}/jobs`);
+		await expect(disclosure(page).locator("summary")).toBeVisible();
+		await disclosure(page).locator("summary").click();
+		await expect(disclosure(page).locator("p")).toHaveText(full);
 	});
 });
 
