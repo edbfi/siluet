@@ -384,12 +384,15 @@ export function committedBaseline(): Baseline {
 	const rest = pageReviews.pages.map(
 		(page): WatchedPage => ({
 			// A site model page carries a text-to-video row's one-output evidence (G7). Another
-			// poyo.ai page, such as a rendered model page, is watched by its digest alone.
+			// poyo.ai page is watched by its digest, or, where a deploy rewrites its markup, such as
+			// a rendered model page, by the sections its review read whole.
 			kind: /^https:\/\/poyo\.ai\/models\/[a-z0-9][a-z0-9-]*\/llms\.txt$/.test(page.url)
 				? "poyo-model"
 				: "rest",
 			url: page.url,
 			sha256: page.sha256,
+			...("sections" in page &&
+				page.sections && { quoted: { quotes: [], sections: page.sections } }),
 			...("outputSchema" in page &&
 				page.outputSchema && {
 					verdict: {

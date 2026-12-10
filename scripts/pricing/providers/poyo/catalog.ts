@@ -385,7 +385,8 @@ function reviewed(value: unknown, expected: RuleValue | undefined): boolean {
 
 // Three levels keep the table's deepest record at the fourth, as every older reader decodes it.
 const maxTableLevels = 3;
-type PageReview = { readonly url: string; readonly sha256: string; readonly accessed?: string };
+/** A reviewed page; one watched by its quoted sections has no digest, so no form rests on it. */
+type PageReview = { readonly url: string; readonly sha256?: string; readonly accessed?: string };
 
 /**
  * The billing table a form projects: every cell of its operation, keyed as the lookup reads. A

@@ -497,7 +497,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	// G7: the 36 Poyo.ai model pages behind the video rows' one-output evidence, G8b's held
 	// Vidu Q4 page and Seedream 5.0 Pro's image page. Seedance 1.5 Pro's left at its retirement.
 	// MAGI-2's, Kling 3.0's, 3.0 Turbo's, O3's and 4.0's joined on 2026-12-10, and Nano Banana 3's,
-	// watched for its disputed rates (its rendered page is watched as a REST page, by digest).
+	// watched for its disputed rates (its rendered page is watched as a REST page, by quoted sections).
 	expect(models).toHaveLength(39);
 	// G8: a model page whose frame-mode example binds an explicit ratio names that review too.
 	expect(models.find((page) => page.url.endsWith("/models/seedance-2/llms.txt"))?.note).toEndWith(
@@ -660,10 +660,10 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 				)
 				.join(", ")}`,
 		},
-		// Nano Banana 3's rendered model page, watched by digest for its 8K sizes and rates.
+		// Nano Banana 3's rendered model page, watched by its quoted sections for its 8K sizes and rates.
 		{
 			url: "https://poyo.ai/models/nano-banana-3",
-			sha256: "8ca14d37292f72089ee3a76a7da8be94b7aa9ba39904c15fca81cc28d88da64d",
+			sha256: undefined,
 			note: "watched: nano-banana-3 8K sizes and 4K and 8K rates",
 		},
 	]);
@@ -778,10 +778,15 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		names: [],
 		links: [],
 	});
-	// Every page but a quoted frame source is watched at its digest.
+	// Every page but a quoted one is watched at its digest; a quoted page reads at least one quote
+	// or section, and has no digest to fall back on.
 	for (const page of baseline.pages)
-		if (page.quoted) expect(page.quoted.quotes.length).toBeGreaterThan(0);
-		else expect(page.sha256).toMatch(/^[0-9a-f]{64}$/);
+		if (page.quoted) {
+			const { quotes, sections = [] } = page.quoted;
+			expect(quotes.length + sections.length).toBeGreaterThan(0);
+			if (quotes.length === 0) expect(page.sha256).toBeUndefined();
+			for (const { sha256: digest } of sections) expect(digest).toMatch(/^[0-9a-f]{64}$/);
+		} else expect(page.sha256).toMatch(/^[0-9a-f]{64}$/);
 	expect(sha256(baseline.catalog)).toBe(record.catalog.projectionSha256);
 	expect(sha256(baseline.openapi)).toBe(record.openapi.projectionSha256);
 	// Every kind of page is watched, so the report names nothing as not yet covered.
@@ -1827,28 +1832,99 @@ describe("frame source pages", () => {
 	});
 });
 
-test("drift watches Nano Banana 3's model pages, which carry its 8K sizes and disputed 4K and 8K rates", () => {
+describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes and disputed 4K and 8K rates", () => {
 	const pages = committedBaseline().pages;
 	const watched = (url: string) => pages.filter((page) => page.url === url);
-	// The rendered page states "Up to 8192×8192 pixels at 1:1 and 10880×6120 at 16:9" and the
-	// pricing table; its digest alone is watched, since it is no llms.txt model page.
-	expect(watched("https://poyo.ai/models/nano-banana-3")).toEqual([
-		{
-			kind: "rest",
-			url: "https://poyo.ai/models/nano-banana-3",
-			sha256: "8ca14d37292f72089ee3a76a7da8be94b7aa9ba39904c15fca81cc28d88da64d",
-			note: "watched: nano-banana-3 8K sizes and 4K and 8K rates",
-		},
-	]);
-	// Its llms.txt states "4K: 9 credits" and "8K: 18 credits", and its Output Schema is checked as
-	// an image page's on every run.
-	expect(watched("https://poyo.ai/models/nano-banana-3/llms.txt")).toEqual([
-		{
-			kind: "poyo-model",
-			url: "https://poyo.ai/models/nano-banana-3/llms.txt",
-			sha256: "9d23bc0ae442d814b20635b681211765fd5b68a1d6c90d1706dce923d21e06f1",
-			verdict: { problems: [], edits: [], media: "image" },
-			note: "watched: nano-banana-3 4K and 8K rates",
-		},
-	]);
+	const url = "https://poyo.ai/models/nano-banana-3";
+	const sizes = "Up to 8192×8192 pixels at 1:1 and 10880×6120 at 16:9";
+	const rates =
+		"1K: 4 credits ($0.02) · 2K: 6 credits ($0.03) · 4K: 9 credits ($0.045) · 8K: 18 credits ($0.09)";
+	test("the rendered page is watched by the two sections that read its 8K sizes and its rates", () => {
+		// Each site deploy rewrites its build hashes, so it is watched by text, not by digest.
+		expect(watched(url)).toEqual([
+			{
+				kind: "rest",
+				url,
+				sha256: undefined,
+				quoted: {
+					quotes: [],
+					sections: [
+						{
+							within: { from: "Four resolution tiers:", to: "JPEG for 8K" },
+							from: "Up to ",
+							to: " PNG or JPEG",
+							sha256: createHash("sha256").update(sizes).digest("hex"),
+						},
+						{
+							within: { from: "Price on PoYo", to: "All three Google Nano Banana models" },
+							from: "1K:",
+							to: "1K:",
+							sha256: createHash("sha256").update(rates).digest("hex"),
+						},
+					],
+				},
+				note: "watched: nano-banana-3 8K sizes and 4K and 8K rates",
+			},
+		]);
+		// Its llms.txt states "4K: 9 credits" and "8K: 18 credits", and its Output Schema is checked
+		// as an image page's on every run.
+		expect(watched("https://poyo.ai/models/nano-banana-3/llms.txt")).toEqual([
+			{
+				kind: "poyo-model",
+				url: "https://poyo.ai/models/nano-banana-3/llms.txt",
+				sha256: "9d23bc0ae442d814b20635b681211765fd5b68a1d6c90d1706dce923d21e06f1",
+				verdict: { problems: [], edits: [], media: "image" },
+				note: "watched: nano-banana-3 4K and 8K rates",
+			},
+		]);
+	});
+	// A rendered page shaped like the live one: its build ID and asset hashes in markup and a
+	// script payload, the feature bullets, then the comparison table's price row, whose next cell
+	// is Nano Banana 2.1's.
+	const render = (build: string) =>
+		[
+			`<html><head><script src="/_next/static/chunks/main-${build}.js"></script></head><body>`,
+			"<h3>8K &amp; 4K High-Resolution Output</h3><ul>",
+			"<li>Four resolution tiers: 1K, 2K, 4K, and 8K</li>",
+			`<li><span>Up to</span> ${sizes.slice("Up to ".length)}</li>`,
+			"<li>PNG or JPEG for 1K–4K, and JPEG for 8K</li></ul>",
+			"<table><tr><td>Price on PoYo</td>",
+			`<td>${rates}</td>`,
+			"<td>1K: 4 credits ($0.02) · 2K: 6 credits ($0.03) · 4K: 9 credits ($0.045)</td>",
+			"<td>Standard: 8 credits ($0.04, 1K/2K)</td></tr></table>",
+			"<p>All three Google Nano Banana models are live on PoYo.</p>",
+			`<script>self.__next_f.push([1,"buildId:${build}"])</script></body></html>`,
+		].join("\n");
+	const findings = (text: string) =>
+		drift({ ...committedBaseline(), pages: watched(url) }, (path) =>
+			path === mirrorPath(url) ? text : undefined,
+		)
+			.findings.filter((finding) => finding.subject === url)
+			.map(({ detail }) => detail?.split("; reviewed for")[0]);
+	test("a deploy that changes only build hashes is not drift", () => {
+		expect(render("8ca14d37")).not.toBe(render("ffcd0e33"));
+		expect(findings(render("8ca14d37"))).toEqual([]);
+		expect(findings(render("ffcd0e33"))).toEqual([]);
+	});
+	test("a changed number in either fact is drift", () => {
+		const page = render("ffcd0e33");
+		expect(findings(page.replace("10880×6120", "10880×6144"))).toEqual([
+			"section changed: Four resolution tiers: › Up to ",
+		]);
+		expect(findings(page.replace("8K: 18 credits", "8K: 30 credits"))).toEqual([
+			"section changed: Price on PoYo › 1K:",
+		]);
+		expect(
+			findings(page.replace("4K: 9 credits ($0.045) · 8K", "4K: 10 credits ($0.05) · 8K")),
+		).toEqual(["section changed: Price on PoYo › 1K:"]);
+	});
+	test("a missing section is not found", () => {
+		const page = render("ffcd0e33");
+		expect(findings(page.replace("Four resolution tiers:", "Resolution tiers:"))).toEqual([
+			"section not found: Four resolution tiers: › Up to ",
+		]);
+		expect(findings(page.replace("<td>Price on PoYo</td>", "<td>Pricing</td>"))).toEqual([
+			"section not found: Price on PoYo › 1K:",
+		]);
+	});
 });
