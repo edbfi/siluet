@@ -443,13 +443,14 @@ test("an uncorrelated ToAPIs video contract stores its submit objects and checke
 	}
 });
 
-test("each image contract stores the revision its provider's rows had on main, whatever the file's encoding", () => {
+test("each image contract stores the revision of its provider's rows regardless of file encoding", () => {
 	// The revisions a stored image contract carries, as `main` (13e6343) wrote them before the
 	// browser projections became column arrays. Poyo.ai's is the pinned catalog commit; ToAPIs'
 	// hashes its rows in the object-row encoding of that commit, so a later encoding of the file
 	// cannot move it. A change to the rows themselves does, on purpose: T3 adds the three Seedream
 	// sequential set rows (4e95460a… on 13e6343 and 3ff13ec), and one output by default offers
-	// Kling Image 4.0's Images (bd9523cc… on 1041550). Poyo.ai's moves with each re-pin (31c3c39
+	// Kling Image 4.0's Images (bd9523cc… on 1041550). Nano Banana 3 adds four ordinary rows.
+	// Poyo.ai's moves with each re-pin (31c3c39
 	// before c7d4ccd); no reader compares a stored revision with the pin, so a claimed job replays.
 	const revision = (provider: "poyo" | "toapis", route: string) =>
 		JSON.parse(
@@ -463,7 +464,7 @@ test("each image contract stores the revision its provider's rows had on main, w
 		"c7d4ccd0d394cc2d9c4d089666cd567fb6b4b3f3",
 	);
 	expect(revision("toapis", "POST /v1/images/generations")).toBe(
-		"da67c304c22f9fe9744ff79505418fc3857eebcf1044b32a0efb41fe260036c1",
+		"b3fe5825b7ae0e2eb4d7182269403e2144b0bd279df73b037d3b1d5b4a4fbf67",
 	);
 	expect(JSON.parse(videoJobContract(key("text-to-video"), null)).revision).toBe(
 		"c7d4ccd0d394cc2d9c4d089666cd567fb6b4b3f3",

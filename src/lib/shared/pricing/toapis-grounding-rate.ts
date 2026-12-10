@@ -10,4 +10,5 @@ export const toapisGroundingUsdPerQuery: Readonly<Record<string, string>> = {
 	"gemini-3-pro-image-official": "0.014",
 	"gemini-3.1-flash-image-official": "0.014",
 	"gemini-nano-banana-2.1-official": "0.014",
+	"gemini-nano-banana-3-official": "0.014",
 };

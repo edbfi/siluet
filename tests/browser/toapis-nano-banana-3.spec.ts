@@ -1,0 +1,193 @@
+import { rm } from "node:fs/promises";
+import { expect } from "@playwright/test";
+import sharp from "sharp";
+import { d4Disclosure } from "../../src/lib/shared/media-catalog/filtering";
+import { createOwnerDirectory } from "../fixtures/owner-directory";
+import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
+import { startStudio } from "./built-studio";
+import { claimOwner, ownerRequest } from "./owner-session";
+import { test } from "./studio-test";
+
+const standard = "gemini-nano-banana-3";
+const official = "gemini-nano-banana-3-official";
+const reference = "https://images.example.com/orchard.webp";
+const hosted = "https://storage.example.com/upload.png";
+const prompt = "A leaf silhouette with a transparent background";
+
+test("both Nano Banana 3 editions Review, Queue and save one image per ordinary operation", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	page.setDefaultTimeout(12_000);
+	const directory = await createOwnerDirectory();
+	const png = await sharp({
+		create: { width: 1024, height: 1024, channels: 4, background: "#738c4877" },
+	})
+		.png()
+		.toBuffer();
+	const submissions: { model: string }[] = [];
+	const files: File[] = [];
+	const object = "generation.task";
+	const fixture = startProviderFixtures(async (request, path) => {
+		if (path === "/toapis/models")
+			return Response.json({
+				success: true,
+				object: "list",
+				data: [standard, official].map((id) => ({ id })),
+			});
+		if (path === "/toapis/upload") {
+			const file = (await request.formData()).get("file");
+			if (!(file instanceof File)) return new Response(null, { status: 400 });
+			files.push(file);
+			return Response.json({
+				success: true,
+				data: { id: "fixture-upload", url: hosted, mime_type: file.type, size: file.size },
+			});
+		}
+		if (path === "/toapis/submit") {
+			const body = (await request.json()) as { model: string };
+			submissions.push(body);
+			return Response.json({
+				id: `tsk_img_orchard_${submissions.length}`,
+				object,
+				model: body.model,
+				status: "queued",
+				progress: 0,
+				created_at: Math.floor(Date.now() / 1000),
+			});
+		}
+		const status = /^\/toapis\/status\/(tsk_img_orchard_(\d+))$/.exec(path);
+		if (status) {
+			const [, id, index] = status;
+			return Response.json({
+				id,
+				object,
+				model: submissions[Number(index) - 1].model,
+				status: "completed",
+				progress: 100,
+				expires_at: Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60,
+				result: {
+					type: "image",
+					data: [{ url: "https://93.184.216.34/result/image", output_format: "png" }],
+				},
+			});
+		}
+		if (
+			path === "/media/image" &&
+			!request.headers.has("authorization") &&
+			!request.headers.has("cookie")
+		)
+			return new Response(png, { headers: { "content-type": "image/png" } });
+		return null;
+	});
+	let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
+	let stopped = false;
+	try {
+		studio = await startStudio(directory, "0", false, fixture.env);
+		const { origin, port } = studio.origin;
+		await page.route(/^https?:/, (route) =>
+			new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
+		);
+		await expect.poll(studio.token).not.toBe("");
+		await claimOwner(page, studio, crypto.randomUUID());
+		const connected = await ownerRequest(page).post(
+			`${origin}/settings/providers/toapis?/connect`,
+			{
+				headers: { origin, accept: "text/html" },
+				form: { provider: "toapis", key: providerFixtureKeys.toapis },
+			},
+		);
+		expect(connected.ok()).toBe(true);
+		const galleries: string[] = [];
+		for (const model of [standard, official]) {
+			for (const operation of ["text-to-image", "reference-image-edit"]) {
+				const edit = operation === "reference-image-edit";
+				const local = edit && model === official;
+				const officialEdition = model === official;
+				await page.goto(`${origin}/image`);
+				await page.getByLabel("Model", { exact: true }).selectOption(`toapis:${model}`);
+				await page.getByLabel("Operation", { exact: true }).selectOption(operation);
+				await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+				const tier = page.getByLabel(officialEdition ? "Quality" : "Resolution", { exact: true });
+				await expect(tier).toHaveValue("4K");
+				await expect(tier.locator("option")).toHaveText(["1K", "2K", "4K"]);
+				await tier.selectOption("1K");
+				await page.getByLabel("Background", { exact: true }).selectOption("transparent");
+				if (officialEdition)
+					await page.getByLabel("Grounding", { exact: true }).selectOption("web");
+				if (edit) {
+					await page.getByText("Use a URL", { exact: true }).first().press("Enter");
+					const url = page.getByRole("textbox", {
+						name: "HTTP or HTTPS URL for reference image 1",
+					});
+					await url.fill(reference);
+					await url.press("Enter");
+				}
+				if (local) {
+					const file = page.getByLabel("Reference image 2", { exact: true });
+					await file.setInputFiles({ name: "orchard.png", mimeType: "image/png", buffer: png });
+					await expect(file).toHaveAccessibleDescription(/Cleaned copy ready/);
+				}
+				const before = fixture.requests.length;
+				const review = page.getByRole("region", { name: "Review request" });
+				await review.getByRole("button", { name: "Review request", exact: true }).click();
+				await expect(review.getByText(d4Disclosure("toapis"), { exact: true })).toBeVisible();
+				await expect(review.getByText(/8K is unavailable/)).toContainText(
+					officialEdition ? "exceed Gallery's limits" : "does not document its output dimensions",
+				);
+				if (officialEdition)
+					await expect(review.getByText(/\$0\.014 per executed search query/)).toContainText(
+						"up to 4 queries",
+					);
+				const queue = review.getByRole("button", { name: "Queue 1 request" });
+				await expect(queue).toBeDisabled();
+				const consents = review.getByRole("checkbox", { name: /^I accept the unknown cost/ });
+				await expect(consents.first()).toBeVisible();
+				for (const consent of await consents.all()) await consent.check();
+				expect(fixture.requests.length).toBe(before);
+				await queue.click();
+				await expect(page).toHaveURL(/\/jobs/);
+				const open = page
+					.getByRole("article")
+					.first()
+					.getByRole("link", { name: "Open saved image" });
+				await expect(open).toBeVisible({ timeout: 20_000 });
+				const path = (await open.getAttribute("href")) ?? "";
+				expect(galleries).not.toContain(path);
+				galleries.push(path);
+				expect(submissions).toHaveLength(galleries.length);
+				expect(submissions.at(-1)).toEqual({
+					model,
+					prompt,
+					size: officialEdition ? "auto" : "1:1",
+					background: "transparent",
+					n: 1,
+					disable_nsfw: false,
+					...(officialEdition
+						? { quality: "1K", metadata: { grounding: "web" } }
+						: { metadata: { resolution: "1K" } }),
+					...(edit && { image_urls: local ? [reference, hosted] : [reference] }),
+				});
+			}
+		}
+		expect(files.map(({ name, type }) => [name, type])).toEqual([["reference.png", "image/png"]]);
+		expect(fixture.requests.filter(({ path }) => path === "/unexpected")).toEqual([]);
+		await studio.stop();
+		studio = undefined;
+		await fixture.stop();
+		stopped = true;
+		studio = await startStudio(directory, port, false, fixture.env);
+		for (const path of galleries) {
+			await page.goto(origin + path);
+			await expect(page.getByText("PNG · ")).toBeVisible();
+			const media = await ownerRequest(page).get(`${origin}${path}/media`);
+			expect(media.headers()["content-type"]).toBe("image/png");
+			expect(await media.body()).toEqual(png);
+		}
+		expect(submissions).toHaveLength(4);
+	} finally {
+		await studio?.stop();
+		if (!stopped) await fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});

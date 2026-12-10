@@ -45,9 +45,8 @@ test("every derived image row sits in exactly one picker group: Queue when any o
 	// 30 with Nano Banana 3 (31c3c39), and 29 once its docs page's one image queues it (2026-12-10).
 	expect(ofProvider(reviewOnlyImageRows, "poyo")).toHaveLength(29);
 	expect(queued).toContain("nano-banana-3");
-	// 8 with both ToAPIs Nano Banana 3 pages, Review-only until the owner admits them.
-	expect(ofProvider(reviewOnlyImageRows, "toapis")).toHaveLength(8);
-	expect(ofProvider(queueImageRows, "toapis")).toHaveLength(32);
+	expect(ofProvider(reviewOnlyImageRows, "toapis")).toHaveLength(6);
+	expect(ofProvider(queueImageRows, "toapis")).toHaveLength(34);
 	for (const provider of ["poyo", "toapis"])
 		expect(
 			ofProvider(queueImageRows, provider).length +

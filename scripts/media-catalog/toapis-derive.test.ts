@@ -37,7 +37,7 @@ import {
 	toapisSchemasPath,
 } from "./toapis-derive";
 
-test("the composer reads the 67 ToAPIs page rows after the 67 Poyo rows", () => {
+test("the composer reads the 71 ToAPIs page rows after the 67 Poyo rows", () => {
 	expect(poyoQueueRows).toHaveLength(67);
 	expect(composerRows).toEqual([...poyoQueueRows, ...toapisQueueRows()]);
 });
@@ -112,10 +112,12 @@ test("each ToAPIs row's reason comes from its page's verdict, else its slice", (
 	for (const model of ["flux-kontext-max", "flux-kontext-pro"])
 		expect(reason(model)).toBe("ToAPIs does not document that it returns one image");
 	expect(reason("minimax-h3-image")).toBe("This operation is available only in Review");
-	// A pending verdict names its first missing fact: no descriptor types either Nano Banana 3 page.
-	for (const model of ["gemini-nano-banana-3", "gemini-nano-banana-3-official"])
-		expect(reason(model)).toBe("ToAPIs' request contract for this model is not typed yet");
-	for (const model of ["flux-2-pro", "gpt-image-2.5-flare"])
+	for (const model of [
+		"gemini-nano-banana-3",
+		"gemini-nano-banana-3-official",
+		"flux-2-pro",
+		"gpt-image-2.5-flare",
+	])
 		expect(reason(model)).toBe("This operation is available only in Review");
 });
 
@@ -174,7 +176,7 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 		const expanded = expandQueueRows(file);
 		expect(expanded).toStrictEqual(rows);
 		expect(JSON.stringify(expanded)).toBe(canonicalJson(rows));
-		expect(rows).toHaveLength(67);
+		expect(rows).toHaveLength(71);
 		expect(readFileSync(toapisQueuePath, "utf8")).not.toContain('"contract"');
 		const contracts = JSON.parse(readFileSync(toapisContractsPath, "utf8"));
 		expect(Object.keys(contracts).sort()).toEqual(
@@ -197,6 +199,8 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 			"minimax-h3-image": ["resolution", "4K"],
 			"gemini-nano-banana-2.1": ["metadata.resolution", "4K"],
 			"gemini-nano-banana-2.1-official": ["metadata.resolution", "4K"],
+			"gemini-nano-banana-3": ["metadata.resolution", "4K"],
+			"gemini-nano-banana-3-official": ["quality", "4K"],
 			"gemini-3-pro-image-official": ["metadata.resolution", "4K"],
 			"qwen-image-3.0": ["resolution", "2K"],
 			"qwen-image-3.0-pro": ["resolution", "2K"],
