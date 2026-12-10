@@ -7,15 +7,19 @@ const providers = ["poyo", "toapis"] as const;
 const iso =
 	/^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(?:Z|\+00(?::?00)?)?)?$/u;
 
-function utc(input: string) {
+function utc(input: string, field: "from" | "to") {
 	const match = iso.exec(input);
 	if (!match) return;
 	const [, date, minute = "00:00", second = "00", fraction = ""] = match;
 	const canonical = `${date}T${minute}:${second}.${fraction.padEnd(3, "0")}Z`;
 	const ms = Date.parse(canonical);
 	// Date.parse can roll invalid dates into the next month.
-	if (Number.isFinite(ms) && new Date(ms).toISOString() === canonical)
-		return { ms, value: canonical.slice(0, -1) };
+	if (!Number.isFinite(ms) || new Date(ms).toISOString() !== canonical) return;
+	if (field === "to" && match[2] !== undefined && match[3] === undefined) {
+		const end = ms + 59_999;
+		return { ms: end, value: new Date(end).toISOString().slice(0, -1) };
+	}
+	return { ms, value: canonical.slice(0, -1) };
 }
 
 function cursorFrom(params: URLSearchParams): LogCursor | undefined {
@@ -58,10 +62,10 @@ export async function readLog(diagnostics: Pick<Diagnostics, "logPage">, params:
 	function date(field: "from" | "to") {
 		const input = params.get(field);
 		if (!input) return;
-		const date = utc(input);
-		if (!date) errors[field] = "Enter a valid date and time in UTC.";
-		else filters[field] = date.value;
-		return date?.ms;
+		const parsed = utc(input, field);
+		if (!parsed) errors[field] = "Enter a valid date and time in UTC.";
+		else filters[field] = parsed.value;
+		return parsed?.ms;
 	}
 	const from = date("from");
 	const to = date("to");

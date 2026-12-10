@@ -79,6 +79,20 @@ test("filters by minimum severity, category, provider, job and inclusive UTC bou
 	expect(ids(await log({ level: "error", provider: "poyo" }))).toEqual([]);
 });
 
+test("a minute-only To includes its last millisecond and preserves the bound when paging", async () => {
+	for (const offset of [0, 30_000, 59_999, 60_000]) {
+		now = start + offset;
+		record({ type: "upload.failed", provider: "toapis" });
+	}
+	await diagnostics.flush();
+
+	const minute = await log({ to: "2026-12-10T12:00" });
+	expect(ids(minute)).toEqual([3, 2, 1]);
+	expect(ids(await log({ to: minute.filters.to ?? "" }))).toEqual([3, 2, 1]);
+	expect(ids(await log({ to: "2026-12-10T12:00:00Z" }))).toEqual([1]);
+	expect(ids(await log({ from: "2026-12-10T12:00" }))).toEqual([4, 3, 2, 1]);
+});
+
 test("rejects invalid filters without reflecting raw input or broadening the read", async () => {
 	await recordErrors(1);
 	const privateInput = "do-not-reflect-this-value";
