@@ -120,12 +120,16 @@ test("all 67 ToAPIs image rows accept their start, reject unknown options and qu
 	}
 });
 
-test("Kling Image 4.0 still sends n: 1 after its page opened n to 1–9 (reviewed 2026-12-09)", async () => {
+test("Kling Image 4.0 offers Images 1–9 from one image, and only one image has a known price", async () => {
 	const { toapisAdmittedPages } = await import("../../../shared/media-catalog/toapis/descriptors");
+	const { loadBundledPricing } = await import("../../services/pricing/studio-feeds");
+	const { estimateDerivedPrice } = await import("../../../shared/pricing/derived-estimate");
+	const feed = await loadBundledPricing("toapis");
+	if (feed?.provider !== "toapis") throw new Error("Missing bundled ToAPIs feed");
+	const at = Date.parse(feed.observedAt) + 1;
 	const page = toapisAdmittedPages.find((page) => page.models.includes("kling-image-4.0"));
 	// Line 65: "Accepts an integer from `1` to `9` (default `1`). Omit this field to generate 1 image".
 	expect(page?.fields.find((field) => field.wire === "n")).toMatchObject({ min: 1, max: 9 });
-	expect(page?.count).toBe(1);
 	for (const operation of ["text-to-image", "reference-image-edit"] as const) {
 		const key = {
 			provider: "toapis",
@@ -135,11 +139,28 @@ test("Kling Image 4.0 still sends n: 1 after its page opened n to 1–9 (reviewe
 		} as const;
 		const row = toapisQueueRowFor(key);
 		if (!row) throw new Error(operation);
-		const { body } = buildToapisDerivedTemplate(row, createDerivedDraft(row, "Ceramic mugs"));
+		// One output by default (owner decision, 2026-12-09): a new draft sends one image.
+		const draft = createDerivedDraft(row, "Ceramic mugs");
+		const { body } = buildToapisDerivedTemplate(row, draft);
 		expect(body).toHaveProperty("n", 1);
 		expect(toapisSchemas(key)?.top.catalog.schema).toMatchObject({
-			properties: { n: { type: "integer", enum: [1] } },
+			properties: { n: { type: "integer", minimum: 1, maximum: 9 } },
 		});
+		if (operation === "text-to-image") {
+			expect(estimateDerivedPrice({ toapis: feed }, row, body, at)).toMatchObject({
+				status: "known",
+			});
+			// The guide quotes one result; more images are not a billed quantity Siluet reads.
+			const three = buildToapisDerivedTemplate(row, {
+				...draft,
+				options: { ...draft.options, n: 3 },
+			}).body;
+			expect(estimateDerivedPrice({ toapis: feed }, row, three, at)).toEqual({
+				status: "unknown",
+				reason: "count-unpriced",
+				maxAttempts: 1,
+			});
+		}
 	}
 });
 

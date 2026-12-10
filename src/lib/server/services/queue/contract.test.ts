@@ -448,7 +448,8 @@ test("each image contract stores the revision its provider's rows had on main, w
 	// browser projections became column arrays. Poyo.ai's is the pinned catalog commit; ToAPIs'
 	// hashes its rows in the object-row encoding of that commit, so a later encoding of the file
 	// cannot move it. A change to the rows themselves does, on purpose: T3 adds the three Seedream
-	// sequential set rows (4e95460a… on 13e6343 and 3ff13ec).
+	// sequential set rows (4e95460a… on 13e6343 and 3ff13ec), and one output by default offers
+	// Kling Image 4.0's Images (bd9523cc… on 1041550).
 	const revision = (provider: "poyo" | "toapis", route: string) =>
 		JSON.parse(
 			imageJobContract(
@@ -461,7 +462,7 @@ test("each image contract stores the revision its provider's rows had on main, w
 		"31c3c39f90dbe5c9582efff0b1a8d0c068384140",
 	);
 	expect(revision("toapis", "POST /v1/images/generations")).toBe(
-		"bd9523cc6344bffe5fe263e16fc317307926d2cf9af5c8ce34eb437c8df3d74e",
+		"da67c304c22f9fe9744ff79505418fc3857eebcf1044b32a0efb41fe260036c1",
 	);
 	expect(JSON.parse(videoJobContract(key("text-to-video"), null)).revision).toBe(
 		"31c3c39f90dbe5c9582efff0b1a8d0c068384140",

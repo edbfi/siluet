@@ -3,7 +3,7 @@ import type { AdmittedPage } from "./descriptor";
 /**
  * ToAPIs' Kling Image 4.0 page, typed in full (G10a). Each quote is its line on the page.
  * Reviewed 2026-12-09: `n` now accepts 1 to 9, defaults to 1 and results read `result.data[]`.
- * Siluet still pins `n: 1` (`count`), so one output per request stands; more is multi-output.
+ * Images offers 1–9 from 1 (`image-counts.ts`); `count` is what a draft without Images sends.
  */
 export const klingImage40Page: AdmittedPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/kling-image-4.0/generation",

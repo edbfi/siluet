@@ -21,10 +21,11 @@ export type ImageCount = {
 	 */
 	readonly total?: number;
 	/**
-	 * A refund the `n` text documents without a count binding to read it: "partial" where credits
-	 * are "partially refunded if the final number of generated images is smaller".
+	 * A refund the page documents without a count binding to read it: "partial" where credits are
+	 * "partially refunded if the final number of generated images is smaller", and "undelivered"
+	 * where settlement counts only the images delivered and refunds the rest.
 	 */
-	readonly refund?: "partial";
+	readonly refund?: "partial" | "undelivered";
 	/**
 	 * "position" where the result places each image at its request position: H3 Image's
 	 * `image_index`, "the zero-based index of the original request" (`minimax-h3-image/
@@ -110,9 +111,9 @@ export const imageCounts: readonly ImageCount[] = [
 	poyo("wan-2.7-image-pro", text, 4),
 	poyo("wan-2.7-image-pro", edit, 4),
 	// `kling-4-0-image.md:45–46`: "`true` generates a coherent image series of `n` images, returned
-	// in order", and "When `enable_sequential` is `true`: 2–10, default 4". Images starts on 2, a
-	// reviewed spending-safety exception to the documented default (multi-output image sets spec,
-	// open question 2). The series saves on the 8K profile (G13b, S9).
+	// in order", and "When `enable_sequential` is `true`: 2–10, default 4". Images starts on 2, the
+	// documented minimum, as every count starts on its minimum (owner decision, 2026-12-09). The
+	// series saves on the 8K profile (G13b, S9).
 	poyo("kling-4.0-image", "sequential-image-set", 10, { min: 2 }),
 	// ToAPIs (multi-output image sets spec, T2): top-level `n` only. `minimax-h3-image/
 	// generation.md:37`: "range 1-10 (defaults to `1` when omitted …). The actual number of
@@ -125,6 +126,12 @@ export const imageCounts: readonly ImageCount[] = [
 	toapis("gpt-image-2.6-flare-official", edit, 4),
 	toapis("gpt-image-2.6-sunburst-official", text, 4),
 	toapis("gpt-image-2.6-sunburst-official", edit, 4),
+	// `kling-image-4.0/generation.md:65`: `n` "Accepts an integer from `1` to `9` (default `1`)";
+	// `:83` "1 to 9 images per request"; `:130–132` `result.data[].url` holds "up to `n` items"; and
+	// `:98` settles on "the actual number of images successfully delivered" and refunds the rest. It
+	// states no position, no `failed_images` and no order, so a set keeps delivery order.
+	toapis("kling-image-4.0", text, 9, { refund: "undelivered" }),
+	toapis("kling-image-4.0", edit, 9, { refund: "undelivered" }),
 	// ToAPIs Seedream sequential sets (T3): N 2–15 with references + N ≤ 15; evidence in
 	// `providers/toapis/sequential-sets.fixture.ts`.
 	...["4-0", "4-5", "5-0"].map((version) =>

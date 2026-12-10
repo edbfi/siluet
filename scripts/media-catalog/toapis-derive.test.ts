@@ -373,7 +373,9 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 			disable_nsfw: false,
 		};
 		expect(bodyErrors("kling-image-4.0", kling)).toEqual([]);
-		expect(bodyErrors("kling-image-4.0", { ...kling, n: 2 })).not.toEqual([]);
+		// Images offers 1–9 (`kling-image-4.0/generation.md:65`); 10 and 0 are refused.
+		for (const n of [2, 9]) expect(bodyErrors("kling-image-4.0", { ...kling, n })).toEqual([]);
+		for (const n of [0, 10]) expect(bodyErrors("kling-image-4.0", { ...kling, n })).not.toEqual([]);
 		for (const resolution of ["8K", "8k"])
 			expect(bodyErrors("kling-image-4.0", { ...kling, resolution })).not.toEqual([]);
 	});

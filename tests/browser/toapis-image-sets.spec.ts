@@ -161,3 +161,60 @@ test("ToAPIs H3 Image Images: starts on one, four need unknown-price consent, sa
 		await rm(directory, { recursive: true, force: true });
 	}
 });
+
+test("ToAPIs Kling Image 4.0 Images starts on one, steps within 1–9 and Reviews a set with its documented refund", async ({
+	page,
+}) => {
+	test.setTimeout(60_000);
+	const row = toapisSetRows.find(({ label }) => label === "kling-image-4.0");
+	if (!row) throw new Error("Missing the Kling Image 4.0 text row.");
+	const directory = await createOwnerDirectory();
+	const posts: unknown[] = [];
+	const provider = startProviderFixtures(async (request, path) => {
+		if (path === "/toapis/models")
+			return Response.json({ success: true, object: "list", data: [{ id: row.key.model }] });
+		if (path === "/toapis/submit" && request.method === "POST") posts.push(await request.json());
+		return null;
+	});
+	let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
+	try {
+		studio = await startStudio(directory, "0", false, provider.env);
+		const { origin } = studio.origin;
+		await claimOwner(page, studio, crypto.randomUUID());
+		await connectProvider(page, origin, "toapis", providerFixtureKeys.toapis);
+		await page.goto(`${origin}/image`);
+		await page.getByLabel("Model", { exact: true }).selectOption("toapis:kling-image-4.0");
+		await page.getByLabel("Operation", { exact: true }).selectOption("text-to-image");
+		// One output by default (owner decision, 2026-12-09): the count starts on one image, the
+		// down button stays there, and the field holds the page's 1–9.
+		const count = page.getByRole("spinbutton", { name: "Images", exact: true });
+		await expect(count).toHaveValue("1");
+		await page.getByRole("button", { name: "Fewer images" }).click();
+		await expect(count).toHaveValue("1");
+		await count.fill("12");
+		await count.blur();
+		await expect(count).toHaveValue("9");
+		await count.fill("2");
+		await count.blur();
+		await page.getByRole("button", { name: "More images" }).click();
+		await expect(count).toHaveValue("3");
+		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(toapisSetPrompt);
+		const review = page.getByRole("region", { name: "Review request" });
+		await review.getByRole("button", { name: "Review request" }).click();
+		await expect(page.locator("[data-studio-images]")).toContainText([
+			"3 independent images, in delivery order. Gallery saves them as one set by position.",
+			"ToAPIs may deliver fewer than 3 images, and refunds each image it does not deliver.",
+		]);
+		await expect(
+			page
+				.locator("[data-studio-price]")
+				.getByText("Unknown. Billing for more than one image is not documented."),
+		).toBeVisible();
+		await expect(review.getByRole("button", { name: "Queue 1 request" })).toBeDisabled();
+		expect(posts).toEqual([]);
+	} finally {
+		await studio?.stop();
+		await provider.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});

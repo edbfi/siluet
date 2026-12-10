@@ -552,7 +552,7 @@ function setLines(
 		}. Gallery saves them as one set by position.`,
 		sizeLine(row, options, provider),
 		`Each image saves on its own within the Gallery limit. Each Save attempt downloads at most ${n * each} MiB for the set: ${n} × ${each} MiB. Save may retry a failed download.`,
-		row.price?.count?.refunded
+		row.price?.count?.refunded || imageCountFor(row.key)?.refund === "undelivered"
 			? `${provider} may deliver fewer than ${n} images, and refunds each image it does not deliver.`
 			: imageCountFor(row.key)?.refund === "partial"
 				? `${provider} may deliver fewer than ${n} images. It documents a partial refund when it generates fewer, but not the amount.`
