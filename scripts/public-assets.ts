@@ -1,6 +1,7 @@
 import { lstatSync, readdirSync } from "node:fs";
-import { join } from "node:path";
-import type { Plugin } from "vite";
+import { realpath } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { isFileLoadingAllowed, type Plugin } from "vite";
 
 /**
  * Vite's dev-server fs.deny, which replaces Vite's defaults: its credential exclusions, then the
@@ -64,6 +65,47 @@ export function guardPublicAssets(root: string): Plugin {
 					res.writeHead(403, { "cache-control": "no-store" });
 					res.end("Public asset configuration is unsafe.");
 					return;
+				}
+				next();
+			});
+		},
+	};
+}
+
+/** The file a dev-server request names: an `/@fs/` path, or one under the root. */
+function requestedPath(root: string, url: string | undefined) {
+	if (!url) return null;
+	let pathname: string;
+	try {
+		pathname = decodeURIComponent(new URL(url, "http://dev.invalid").pathname);
+	} catch {
+		return null;
+	}
+	return pathname.startsWith("/@fs/") ? pathname.slice("/@fs".length) : join(root, pathname);
+}
+
+/**
+ * Vite matches fs.deny against the requested path, while its static handler follows links. A
+ * link in the checkout could serve the prompt store or studio.db under another name, so a
+ * request whose real path differs is refused when that real path is denied. Every deny pattern
+ * matches at any depth, so the real path is checked as if under the root, where only the deny
+ * list can refuse it.
+ */
+export function refuseStorageAliases(): Plugin {
+	return {
+		name: "siluet-storage-aliases",
+		enforce: "pre",
+		configureServer(server) {
+			const config = server.environments.client.config;
+			server.middlewares.use(async (req, res, next) => {
+				const path = requestedPath(config.root, req.url);
+				const real = path && (await realpath(path).catch(() => null));
+				if (path && real && real !== resolve(path)) {
+					if (!isFileLoadingAllowed(config, join(config.root, real))) {
+						res.writeHead(403, { "cache-control": "no-store" });
+						res.end("Refused.");
+						return;
+					}
 				}
 				next();
 			});
