@@ -78,6 +78,19 @@ export const unpriced: readonly Entry[] = [
 			"Poyo.ai bills it at one flat rate per second of video, a kind of rate Siluet cannot quote yet, so its price is unknown.",
 	},
 	{
+		// `tiered` per image: the pinned catalog (31c3c39, sha256 b3b8dbe4…) bills
+		// `resolution_credits` {"1K": 4, "2K": 6, "4K": 10, "8K": 30}. Poyo.ai's model pricing, read
+		// anonymously on 2026-12-10, says "4K: 9 credits ($0.045) per image" and "8K: 18 credits
+		// ($0.090) per image" (https://poyo.ai/models/nano-banana-3/llms.txt lines 22–23, sha256
+		// 9d23bc0a…; the page https://poyo.ai/models/nano-banana-3, sha256 e5dc42e0…, agrees).
+		// 1K and 2K agree. A disputed rate is never quoted, so both modes stay unknown.
+		models: ["nano-banana-3"],
+		operations: ["text-to-image", "reference-image-edit"],
+		slice: "until published",
+		reason:
+			"Poyo.ai's catalog bills its 4K at 10 credits and its 8K at 30, but its model page says 9 and 18, so its price is unknown until Poyo.ai reconciles them.",
+	},
+	{
 		models: ["gpt-image-2.6-fixed"],
 		operations: ["text-to-image"],
 		slice: "question 7",

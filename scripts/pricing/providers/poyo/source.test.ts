@@ -39,12 +39,6 @@ const klingTextRates = {
 	"kling-3.0/standard": { kind: "per-second-table", table: { false: "27", true: "39" } },
 	"kling-3.0/pro": { kind: "per-second-table", table: { false: "39", true: "49" } },
 };
-// Nano Banana 3's text and edit share one tier per image (2026-12-10); its 8K is held, not priced
-// away, since a rate holds every billing cell of its operation.
-const nanoBanana3 = {
-	kind: "per-image-by-resolution",
-	resolutions: { "1K": "4", "2K": "6", "4K": "10", "8K": "30" },
-};
 const revision = "1234567890abcdef1234567890abcdef12345678";
 const sourceDate = "2026-11-18T14:43:22Z";
 // One pinned clock dates the history check, floored to the second.
@@ -703,7 +697,7 @@ const g8Rates: Record<string, unknown> = {
 const g7cRates = Object.fromEntries(
 	Object.entries(g7cFixture.rates).filter(([key]) => g7cRateKeys.includes(key)),
 ) as Readonly<Record<string, unknown>>;
-/** The 17 queued operations whose price stays unknown, each with its named disposition. */
+/** The 19 queued operations whose price stays unknown, each with its named disposition. */
 const unknownForGood: readonly DerivedOperation[] = [
 	...textOf(["flux-dev", "flux-schnell", "mai-image-2.6", "mai-image-2.6-flash"]),
 	...textOf(["mai-image-2.7", "mai-image-2.7-flash", "gpt-image-2.6-fixed"]),
@@ -722,6 +716,9 @@ const unknownForGood: readonly DerivedOperation[] = [
 	...["magi-2", "kling-3.0-turbo/standard", "kling-3.0-turbo/pro"].map(
 		(model): DerivedOperation => ({ model, operation: "text-to-video" }),
 	),
+	// Nano Banana 3's catalog and model page disagree on its 4K and 8K rates (2026-12-10).
+	{ model: "nano-banana-3", operation: "text-to-image" },
+	{ model: "nano-banana-3", operation: "reference-image-edit" },
 ];
 const namedGap = ({ model, operation }: DerivedOperation): [string, string] => {
 	const disposition = unpricedFor(model, operation);
@@ -778,8 +775,6 @@ test("rates each queued operation whose billing fits a kind exactly and binds th
 			resolutions: { "1K": "3.5", "2K": "3.5", "4K": "7" },
 		},
 		"nano-banana-2": perRequest("8"),
-		"nano-banana-3": nanoBanana3,
-		"nano-banana-3:reference-image-edit": nanoBanana3,
 		"nano-banana-pro": {
 			kind: "per-request-by-resolution",
 			resolutions: { "1K": "18", "2K": "18", "4K": "35" },
@@ -944,13 +939,13 @@ describe("reviewed price forms", () => {
 		return gaps;
 	};
 
-	test("each of the 105 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
+	test("each of the 103 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
 		// G8b T6 and T7 add four reference-to-video forms each, and Kling 2.5 Turbo Pro and 2.6 two
 		// text forms. Wan 3.0's two reference forms take their text siblings'. Seedance 1.5 Pro's
-		// three left at its retirement (31c3c39). Kling 3.0 Standard's and Pro's text and Nano Banana
-		// 3's text and edit add four (2026-12-10).
-		expect(formOperations).toHaveLength(105);
-		expect(new Set(formKeys).size).toBe(105);
+		// three left at its retirement (31c3c39). Kling 3.0 Standard's and Pro's text add two
+		// (2026-12-10).
+		expect(formOperations).toHaveLength(103);
+		expect(new Set(formKeys).size).toBe(103);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
 			formKeys.flatMap((key) => (key in g7cRates ? [[key, g7cRates[key]]] : [])),
@@ -960,8 +955,6 @@ describe("reviewed price forms", () => {
 			...current(derivedRates(fixtureRates)),
 			...klingSetRate,
 			...klingTextRates,
-			"nano-banana-3": nanoBanana3,
-			"nano-banana-3:reference-image-edit": nanoBanana3,
 			...g7cForms,
 			...g8Rates,
 		});
@@ -997,16 +990,19 @@ describe("reviewed price forms", () => {
 		});
 	});
 
-	test("the 133 bundled rates and 130 digests stay byte-identical", async () => {
+	test("the 131 bundled rates and 128 digests stay byte-identical", async () => {
 		const { feed, basis } = await collect(entriesOf(derivedOperations), derivedOperations);
 		const published = derivedRates(bundledFeed.rates);
 		// Runway Gen-4.5, Seedance 1.0 Pro, Wan 2.6, Kling 2.5 Turbo Pro and Kling 2.6's text rates
 		// were added to the bundle at 30fb3ca when they queued; their billing there matches ec73207's.
 		// So were Seedream 5.0 Pro's text and edit rates, and Wan 3.0's two reference rates. Kling
-		// 3.0 Standard's and Pro's text and Nano Banana 3's text and edit rates were added at 31c3c39
-		// when they queued (2026-12-10).
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(133);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(130);
+		// 3.0 Standard's and Pro's text rates were added at 31c3c39 when they queued (2026-12-10);
+		// Poyo.ai's model page agrees with both. Nano Banana 3's disputed rates are not bundled.
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(131);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(128);
+		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
+			[],
+		);
 		// The bundle carries G8's frame rates as the collector writes them.
 		for (const key of Object.keys(g8Rates)) {
 			expect((bundledFeed.rates as Record<string, unknown>)[key]).toEqual(g8Rates[key]);
@@ -1304,8 +1300,8 @@ describe("reviewed price forms", () => {
 		}
 	});
 
-	test("each of the 17 queued operations left unpriced reports its named disposition", async () => {
-		expect(unknownForGood).toHaveLength(17);
+	test("each of the 19 queued operations left unpriced reports its named disposition", async () => {
+		expect(unknownForGood).toHaveLength(19);
 		const gaps = await gapsOf(entriesOf(unknownForGood), unknownForGood);
 		expect(gaps).toEqual(unknownForGood.map(namedGap));
 	});

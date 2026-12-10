@@ -81,16 +81,16 @@ test("every queued Poyo.ai operation has exactly one price disposition", () => {
 	// and Seedream 5.0 Pro's text and edit, each at its fixed charge per request. Wan 3.0's two
 	// reference keys then queue on Alibaba Cloud's ratio, priced by their text siblings' forms.
 	// Seedance 1.5 Pro's three priced operations left at its retirement (31c3c39). One-output notes
-	// then queue seven (2026-12-10): Kling 3.0 Standard's and Pro's text and Nano Banana 3's text and
-	// edit, each priced by its form, and MAGI-2's and both Kling 3.0 Turbo tiers' text, whose flat
-	// per-second rate no shipped kind quotes.
+	// then queue seven (2026-12-10): Kling 3.0 Standard's and Pro's text, each priced by its form;
+	// MAGI-2's and both Kling 3.0 Turbo tiers' text, whose flat per-second rate no shipped kind
+	// quotes; and Nano Banana 3's text and edit, whose catalog and model page disagree on its rates.
 	expect(queued.length).toBe(147);
 	expect(derivedOperations).toHaveLength(147);
 	expect(undisposed(queued)).toEqual([]);
 	// Every row carries its rate key: the bare model for text, `<model>:<operation>` otherwise.
 	expect(queued.filter(({ rateKey }) => rateKey === null)).toEqual([]);
-	expect(queued.filter(collected)).toHaveLength(130);
-	expect(queued.filter((row) => !collected(row))).toHaveLength(17);
+	expect(queued.filter(collected)).toHaveLength(128);
+	expect(queued.filter((row) => !collected(row))).toHaveLength(19);
 });
 
 test("the maximum rows are exactly Flare and Sunburst's reserves and ideogram-v4.6-edit at auto", () => {

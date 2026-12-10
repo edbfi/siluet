@@ -1280,28 +1280,6 @@ const textAndEditForms: readonly PriceForm[] = [
 		// Siluet never sends `kling_elements`, so it counts 0.
 		references: { credits: "reference_credits", wires: ["image_urls", "kling_elements"] },
 	},
-	// Nano Banana 3's text and edit share one tier per image, "generation and editing share the same
-	// price" (2026-12-10). Siluet sends one image and no `n`; its 8K is held, but priced like any cell.
-	...([undefined, "reference-image-edit"] as const).map(
-		(operation): PriceForm => ({
-			model: "nano-banana-3",
-			...(operation && { operation }),
-			kind: "per-image-by-resolution",
-			rule: {
-				credits: null,
-				formula:
-					"resolution_credits[resolution]; defaults to 1K (4 credits); generation and editing share the same price",
-				input_credits: null,
-				output_credits: null,
-				type: "tiered",
-				unit: "image",
-			},
-			prices: {
-				field: "resolution_credits",
-				steps: [{ wire: "resolution", keys: ["1K", "2K", "4K", "8K"] }],
-			},
-		}),
-	),
 	{
 		model: "bria-rmbg-3.0",
 		operation: "image-background-removal",
