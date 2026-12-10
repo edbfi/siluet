@@ -4036,3 +4036,26 @@ test("Kling 4.0's grid projects onto SDR only while Queue's offer is that same s
 	expect(gaps(undefined)).toContain('"720p" × "16:9"');
 	expect(gaps({ values: ["hdr"] })).toContain('"720p" × "16:9"');
 });
+
+test("Poyo.ai's text auto notes never reach a ToAPIs key with the same model ID", () => {
+	const auto = (provider: "poyo" | "toapis", resolution: string) =>
+		cellKind(
+			{
+				provider,
+				model: "kling-4.0",
+				route: "POST /v1/videos/generations",
+				operation: "text-to-video",
+			},
+			{
+				cell: { resolution, aspect_ratio: "auto" },
+				state: "pending",
+				reason: "not offered by the composer",
+			},
+		);
+	// Poyo.ai's kling-4.0 page treats auto as 16:9, so its 1080p auto cell reads 1,920 × 1,080.
+	expect(auto("poyo", "1080p")).toBe("C");
+	// ToAPIs' kling-4.0 page states no frame for auto, and 1080p has no shape bound, so it is D.
+	expect(auto("toapis", "1080p")).toBe("D");
+	expect(auto("toapis", "4k")).toBe("D");
+	expect(auto("toapis", "720p")).toBe("C");
+});

@@ -976,6 +976,8 @@ export function cellKind(key: Key, held: HeldCell): "C" | "D" {
 	if (
 		ratio.toLowerCase() === "auto" &&
 		key.operation === "text-to-video" &&
+		// The notes quote Poyo.ai's pages; a ToAPIs key with the same model ID reads its own.
+		key.provider === "poyo" &&
 		textAutoNotes.some((note) => note.model === key.model)
 	)
 		ratio = "16:9";
