@@ -206,11 +206,10 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 		],
 	},
 	// Wan 3.0's mode table, its frame mode's settings, its reference mode's settings through the
-	// whole reference-image subsection and its output section on the guide, and its mode rules and
-	// ratio parameter on the API reference, read 2026-12-08: a mode's added restriction is drift
-	// even where every quote still stands. Re-read 2026-12-10: the reference section's Python SDK
-	// example now gives its prompt in English rather than Chinese (`b5787ec…` to `73a3651…`); its
-	// settings and every quote are unchanged.
+	// reference-image heading and its output section on the guide, and its mode rules and ratio
+	// parameter on the API reference, read 2026-12-08: a mode's added restriction is drift even where
+	// every quote still stands. Each mode's section ends at its examples table, so a translated
+	// example prompt, as on 2026-12-10, is not drift.
 	"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide": {
 		sections: [
 			{
@@ -225,13 +224,51 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 			},
 			{
 				from: "All-Modality Reference-to-Video",
-				to: "2. Reference file or web page",
-				sha256: "73a3651dd159c6c130a54a873eb16a8e12aaa7036265cd28deb26c06ea97ea24",
+				to: "Capability Input prompt Input reference assets",
+				sha256: "545f19d90a3c877a8e6206c21d372aed3a6535b199d47eab566f4bcd96c4e21e",
 			},
 			{
 				from: "Input media",
 				to: "Billing and rate limits",
 				sha256: "0af6616aed0ac8e8ca0cc0ec8d472167ffb5f01a3f02dae4cc9996152355dc1e",
+			},
+		],
+	},
+	// BytePlus' Seedance guide and API reference, read 2026-12-10 in their embedded Markdown, which no
+	// per-request log ID enters: the capability table, the resolution and ratio section and the
+	// reference-input limits on the guide, and the task-type, resolution and ratio parameters and the
+	// image roles on the API reference. A restriction beside a quote, such as reference mode limited
+	// to one tier, is drift even where every quote still stands.
+	"https://docs.byteplus.com/en/docs/modelark/video-generation-tutorial": {
+		sections: [
+			{
+				from: "# Model capabilities",
+				to: "# Basic usage",
+				sha256: "296d34a4b79169af92acf53ca15069343b46d4172d18914638ddef6f972958dc",
+			},
+			{
+				from: "### Resolution and aspect ratio",
+				to: "### Video duration",
+				sha256: "04cdd6528db43ef33b9d8dc599d90156c1986a33c026cb89ab17575350c1f8ae",
+			},
+			{
+				from: "## Omni reference input",
+				to: "## Retention period",
+				sha256: "c0dd2ee971069168a40bb8589ec579b76c551d51442bce35b6f24edb140e09aa",
+			},
+		],
+	},
+	"https://docs.byteplus.com/en/docs/modelark/create-video-generation-task-api": {
+		sections: [
+			{
+				from: "**omni_reference_task_type",
+				to: "**duration** `integer`",
+				sha256: "bd159082fa52894f4e3aab8bcd9c9876fd54ffc28c2aa543337563aecc2acf84",
+			},
+			{
+				from: "**role** `string` | Role",
+				to: "Video `object`",
+				sha256: "b90bb414342c5aed175b22508d0e5f784fa8c36e5fa4bd09d5ae65dae7ce6ac5",
 			},
 		],
 	},

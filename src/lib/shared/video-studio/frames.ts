@@ -203,7 +203,8 @@ const poyoDocsPage = (slug: string, sha256: string, quote: string): StatedSource
 });
 /**
  * BytePlus ModelArk, ByteDance's own platform, renders each page's text as fragments of an embedded
- * document beside a per-request log ID, so its pages are watched by quote, each quote one fragment.
+ * document beside a per-request log ID, so its pages are watched by quote, each quote one fragment,
+ * and by the mode and ratio sections of their embedded Markdown (`catalog:drift`).
  */
 const byteplusPage = (slug: string, quote: string): StatedSource => ({
 	url: `https://docs.byteplus.com/en/docs/modelark/${slug}`,

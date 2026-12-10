@@ -1720,6 +1720,13 @@ describe("frame source pages", () => {
 				"quote not found: First and last frames to video Set type to first_frame and last_frame It is recommended to set ratio to adaptive ; the model automatically matches the aspect ratio of the first frame",
 			]);
 		});
+		/** A section's text as drift reads it: markup as spaces, whitespace runs as one space. */
+		const plainSection = (html: string, { from, to }: { from: string; to: string }) => {
+			const body = html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+			const start = body.indexOf(from);
+			const end = body.indexOf(to, start + from.length);
+			return body.slice(start, end < 0 ? undefined : end).trim();
+		};
 		const guideUrl =
 			"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide";
 		const apiUrl =
@@ -1735,7 +1742,7 @@ describe("frame source pages", () => {
 					"I2V (First Frame / First and Last Frames)",
 					"Capability Input prompt Input first or last frame",
 				],
-				["All-Modality Reference-to-Video", "2. Reference file or web page"],
+				["All-Modality Reference-to-Video", "Capability Input prompt Input reference assets"],
 				["Input media", "Billing and rate limits"],
 			]);
 			expect(sectionsOf(apiUrl).map(({ from, to }) => [from, to])).toEqual([
@@ -1747,7 +1754,7 @@ describe("frame source pages", () => {
 			for (const { sha256 } of [...sectionsOf(guideUrl), ...sectionsOf(apiUrl)])
 				expect(sha256).toMatch(/^[0-9a-f]{64}$/);
 		});
-		test("an added restriction in Wan 3.0's reference-image subsection is drift; a new trace ID is not", () => {
+		test("an added restriction in Wan 3.0's reference-mode settings is drift; a new trace ID or example prompt is not", () => {
 			const watched = sectionsOf(guideUrl).find(
 				({ from }) => from === "All-Modality Reference-to-Video",
 			);
@@ -1758,18 +1765,27 @@ describe("frame source pages", () => {
 				"<p><b>Parameter settings</b>: <code>ratio</code> is recommended to be set to <code>adaptive</code> (adaptive to the reference assets), and <code>duration</code> to 2~30 s or -1.</p>",
 				"<h5>1. Reference image/video/audio</h5>",
 			];
-			const subsection = ["<p>Reference image</p>", '<pre>ratio="adaptive"</pre>'];
+			// The examples table and its SDK code, whose prompts are not settings.
+			const examples = (prompt: string) => [
+				"<table><tr><th>Capability</th><th>Input prompt</th><th>Input reference assets</th><th>Output video</th></tr>",
+				`<tr><td>Reference image</td><td>${prompt}</td></tr></table>`,
+				`<pre>prompt='${prompt}', ratio="adaptive"</pre>`,
+			];
+			const subsection = examples("视频1抱着图3");
 			const page = (trace: string, lines = [...intro, ...subsection]) =>
 				`<html traceid="${trace}"><body><p>Before.</p>\n${lines.join("\n")}\n<h5>2. Reference file or web page</h5></body></html>`;
 			// The section as plain text: markup as spaces, whitespace runs as one space, trimmed.
 			const text =
-				'All-Modality Reference-to-Video You can input up to 20 reference assets. Parameter settings : ratio is recommended to be set to adaptive (adaptive to the reference assets), and duration to 2~30 s or -1. 1. Reference image/video/audio Reference image ratio="adaptive"';
+				"All-Modality Reference-to-Video You can input up to 20 reference assets. Parameter settings : ratio is recommended to be set to adaptive (adaptive to the reference assets), and duration to 2~30 s or -1. 1. Reference image/video/audio";
 			const quoted = {
 				quotes: [],
 				sections: [{ ...watched, sha256: createHash("sha256").update(text).digest("hex") }],
 			};
 			expect(quoteProblems(page("2b6db2b217967466378134495e"), quoted)).toEqual([]);
 			expect(quoteProblems(page("2b6db29617967466533458701e"), quoted)).toEqual([]);
+			// The re-read of 2026-12-10 translated the example prompt into English: not drift.
+			const translated = [...intro, ...examples("Video 1 holds Image 3")];
+			expect(quoteProblems(page("2b6db2b217967466378134495e", translated), quoted)).toEqual([]);
 			// An adaptive-only restriction written under the reference-image heading, past the mode's
 			// own settings, still falls inside the watched text.
 			const restricted = [
@@ -1815,6 +1831,57 @@ describe("frame source pages", () => {
 			const removed = page.replaceAll(/\|\|1:1 \|960×960 \|[^|]*\|[^|]*\|(\\n)?/g, "");
 			expect(findings(url, removed)).toContainEqual("|720p | removed 960×960");
 		});
+		const guide = "https://docs.byteplus.com/en/docs/modelark/video-generation-tutorial";
+		const api = "https://docs.byteplus.com/en/docs/modelark/create-video-generation-task-api";
+		test("BytePlus' Seedance pages are watched whole in their mode and ratio sections, not only by quote", () => {
+			// The guide's capability table, its resolution and ratio section and its reference-input
+			// limits; the API reference's task-type, resolution and ratio parameters and its image roles.
+			expect(sectionsOf(guide).map(({ from, to }) => [from, to])).toEqual([
+				["# Model capabilities", "# Basic usage"],
+				["### Resolution and aspect ratio", "### Video duration"],
+				["## Omni reference input", "## Retention period"],
+			]);
+			expect(sectionsOf(api).map(({ from, to }) => [from, to])).toEqual([
+				["**omni_reference_task_type", "**duration** `integer`"],
+				["**role** `string` | Role", "Video `object`"],
+			]);
+		});
+		test("an added restriction in a BytePlus ratio section is drift; a new log ID is not", () => {
+			const watched = sectionsOf(guide).find(
+				({ from }) => from === "### Resolution and aspect ratio",
+			);
+			if (!watched) throw new Error("the ratio section is not watched");
+			// BytePlus embeds its Markdown in a script payload beside a per-request log ID.
+			const markdown = [
+				"### Resolution and aspect ratio",
+				"* **resolution**: Specifies the output video resolution. Supported values: 480p, 720p, 1080p, and 4k.",
+				"* **ratio**: Specifies the output video aspect ratio. Supported values: 16:9, 4:3, 1:1, 3:4, 9:16, 21:9, and adaptive.",
+			];
+			const page = (log: string, lines = markdown) =>
+				`<script>window._ROUTER_DATA = {"logId":"${log}","content":"## Set video output specifications\\n\\n${lines.join("\\n\\n")}\\n\\n### Video duration\\n"}</script>`;
+			const text = plainSection(page("202612101701102CC96903A54E6DB7C368"), watched);
+			const quoted = {
+				quotes: [],
+				sections: [{ ...watched, sha256: createHash("sha256").update(text).digest("hex") }],
+			};
+			expect(quoteProblems(page("202612101701102CC96903A54E6DB7C368"), quoted)).toEqual([]);
+			expect(quoteProblems(page("20261210170111A21C95C39802E1C32258"), quoted)).toEqual([]);
+			// Every quote still stands, but reference mode is limited beside them.
+			const restricted = [
+				...markdown,
+				"> Omni reference-to-video supports only 480p and `adaptive`.",
+			];
+			expect(quoteProblems(page("202612101701102CC96903A54E6DB7C368", restricted), quoted)).toEqual(
+				["section changed: ### Resolution and aspect ratio"],
+			);
+			// Against the committed pages, the same restriction is a finding.
+			expect(findings(guide, page("202612101701102CC96903A54E6DB7C368", restricted))).toContain(
+				"section changed: ### Resolution and aspect ratio",
+			);
+			expect(findings(api, page("202612101701102CC96903A54E6DB7C368", restricted))).toContain(
+				"section not found: **omni_reference_task_type",
+			);
+		});
 	});
 	test("the vendor hosts are accepted, on plain paths only", () => {
 		expect(mirrorPath("https://kling.ai/document-api/api/video/2-6/text-to-video.md")).toBe(
@@ -1839,7 +1906,8 @@ describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes an
 	const sizes = "Up to 8192×8192 pixels at 1:1 and 10880×6120 at 16:9";
 	const rates =
 		"1K: 4 credits ($0.02) · 2K: 6 credits ($0.03) · 4K: 9 credits ($0.045) · 8K: 18 credits ($0.09)";
-	test("the rendered page is watched by the two sections that read its 8K sizes and its rates", () => {
+	const header = "Feature Nano Banana 3 Nano Banana 2.1 Nano Banana Pro";
+	test("the rendered page is watched by the sections that read its 8K sizes, its column and its rates", () => {
 		// Each site deploy rewrites its build hashes, so it is watched by text, not by digest.
 		expect(watched(url)).toEqual([
 			{
@@ -1854,6 +1922,12 @@ describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes an
 							from: "Up to ",
 							to: " PNG or JPEG",
 							sha256: createHash("sha256").update(sizes).digest("hex"),
+						},
+						// The comparison's header fixes Nano Banana 3's column, whose price cell is read next.
+						{
+							from: "Feature Nano Banana 3",
+							to: " Best For",
+							sha256: createHash("sha256").update(header).digest("hex"),
 						},
 						{
 							within: { from: "Price on PoYo", to: "All three Google Nano Banana models" },
@@ -1888,7 +1962,9 @@ describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes an
 			"<li>Four resolution tiers: 1K, 2K, 4K, and 8K</li>",
 			`<li><span>Up to</span> ${sizes.slice("Up to ".length)}</li>`,
 			"<li>PNG or JPEG for 1K–4K, and JPEG for 8K</li></ul>",
-			"<table><tr><td>Price on PoYo</td>",
+			"<table><tr><th>Feature</th><th>Nano Banana 3</th><th>Nano Banana 2.1</th><th>Nano Banana Pro</th></tr>",
+			"<tr><td>Best For</td><td>8K visuals</td><td>Fast</td><td>Text</td></tr>",
+			"<tr><td>Price on PoYo</td>",
 			`<td>${rates}</td>`,
 			"<td>1K: 4 credits ($0.02) · 2K: 6 credits ($0.03) · 4K: 9 credits ($0.045)</td>",
 			"<td>Standard: 8 credits ($0.04, 1K/2K)</td></tr></table>",
@@ -1917,6 +1993,25 @@ describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes an
 		expect(
 			findings(page.replace("4K: 9 credits ($0.045) · 8K", "4K: 10 credits ($0.05) · 8K")),
 		).toEqual(["section changed: Price on PoYo › 1K:"]);
+	});
+	test("a swapped column header is drift, even where the first price cell stands", () => {
+		const page = render("ffcd0e33");
+		expect(
+			findings(
+				page.replace(
+					"<th>Nano Banana 3</th><th>Nano Banana 2.1</th>",
+					"<th>Nano Banana 2.1</th><th>Nano Banana 3</th>",
+				),
+			),
+		).toEqual(["section not found: Feature Nano Banana 3"]);
+		expect(
+			findings(
+				page.replace(
+					"<th>Nano Banana 2.1</th><th>Nano Banana Pro</th>",
+					"<th>Nano Banana 3 Pro</th><th>Nano Banana Pro</th>",
+				),
+			),
+		).toEqual(["section changed: Feature Nano Banana 3"]);
 	});
 	test("a missing section is not found", () => {
 		const page = render("ffcd0e33");

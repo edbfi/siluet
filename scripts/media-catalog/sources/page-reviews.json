@@ -480,13 +480,18 @@
 					"sha256": "2ef8492aa62fcd5d6340ef22cb869989e861b28b2a28abf041d269cfb5c5f731"
 				},
 				{
+					"from": "Feature Nano Banana 3",
+					"to": " Best For",
+					"sha256": "a0686922b9287579e41cb09fbf5f9ca56771ede1d516a5efd1c0093c9949fc1a"
+				},
+				{
 					"within": { "from": "Price on PoYo", "to": "All three Google Nano Banana models" },
 					"from": "1K:",
 					"to": "1K:",
 					"sha256": "d983cafdd8c57fe62c07b80a9230af11e36544457d38887676c4387d4966c89f"
 				}
 			],
-			"note": "The rendered model page, read anonymously. Its feature bullet \"Up to 8192×8192 pixels at 1:1 and 10880×6120 at 16:9\", which Nano Banana 3's held 8K cites, and its comparison table's Nano Banana 3 price, \"1K: 4 credits ($0.02) · 2K: 6 credits ($0.03) · 4K: 9 credits ($0.045) · 8K: 18 credits ($0.09)\", against the catalog's 10 and 30 for 4K and 8K, which keeps its rows unpriced. Each section reads exactly one of the two facts, so a change to either is drift. The page is watched by these sections rather than its digest because every site deploy changes its build hashes: it moved four times on 2026-12-10 with its visible text unchanged. Both sections read the same twice on 2026-12-10 at body ffcd0e33…."
+			"note": "The rendered model page, read anonymously. Its feature bullet \"Up to 8192×8192 pixels at 1:1 and 10880×6120 at 16:9\", which Nano Banana 3's held 8K cites, and its comparison table's Nano Banana 3 price, \"1K: 4 credits ($0.02) · 2K: 6 credits ($0.03) · 4K: 9 credits ($0.045) · 8K: 18 credits ($0.09)\", against the catalog's 10 and 30 for 4K and 8K, which keeps its rows unpriced. Each of the first and last sections reads exactly one of the two facts, so a change to either is drift, and the middle one reads the comparison's header row, which places Nano Banana 3 in the column whose price cell the last reads, so a swapped header is drift too. The page is watched by these sections rather than its digest because every site deploy changes its build hashes: it moved four times on 2026-12-10 with its visible text unchanged. Both fact sections read the same twice on 2026-12-10 at body ffcd0e33…, and all three the same at a fresh read later that day."
 		},
 		{
 			"url": "https://poyo.ai/models/ltx-2-5/llms.txt",
