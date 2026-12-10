@@ -3881,3 +3881,32 @@ test("a key reads its own provider's retired pages, and a third provider reads n
 	);
 	expect(retiredPageFor({ provider: "runway", model: "shared-id" }, pages)).toBeUndefined();
 });
+
+test("Kling's mode is part of the frame grid: a dropped mode-and-ratio pair is that exact gap", () => {
+	const isV3 = (entry: { key: { model: string; operation: string } }) =>
+		entry.key.model === "kling-v3" && entry.key.operation === "text-to-video";
+	const gaps = (offered: typeof verifiedOptions) =>
+		coverage({ rows, offered })
+			.items.filter(
+				(item) =>
+					isV3({ key: item }) &&
+					item.option === "mode × aspect_ratio" &&
+					item.reason === "not offered by the composer",
+			)
+			.map(({ values }) => values);
+	expect(gaps(verifiedOptions)).toEqual([]);
+	const dropped = verifiedOptions.map((entry) =>
+		isV3(entry) && entry.cells
+			? {
+					...entry,
+					cells: {
+						...entry.cells,
+						offered: entry.cells.offered.filter(
+							(cell) => !(cell.mode === "pro" && cell.aspect_ratio === "1:1"),
+						),
+					},
+				}
+			: entry,
+	);
+	expect(gaps(dropped)).toEqual(['"pro" × "1:1"']);
+});
