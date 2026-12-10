@@ -229,7 +229,13 @@ describe("Review", () => {
 		expect(answer.uploadDisclosure).toContain(
 			"The starting and ending frames are the same file; Siluet uploads it once.",
 		);
-		const disclosures = (answer.uploadDisclosure as string[]).join(" ");
+		// Only the signed retry statement names how long a repeated upload's copy may remain.
+		const repeat =
+			"If an upload fails in a way that is safe to repeat, Siluet repeats the upload up to 5 times. A repeated upload can leave an extra copy on Poyo.ai, kept for up to 72 hours. The video request is sent once.";
+		expect(answer.uploadDisclosure).toContain(repeat);
+		const disclosures = (answer.uploadDisclosure as string[])
+			.filter((line) => line !== repeat)
+			.join(" ");
 		expect(disclosures).toMatch(/upload.*then submits one potentially billable video/i);
 		expect(disclosures).toContain("Cleaning removed recognized EXIF");
 		expect(disclosures).not.toMatch(

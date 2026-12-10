@@ -6,7 +6,11 @@ import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-direct
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
 import { createDerivedDraft } from "../../../shared/image-studio/derived";
 import { derivedWording } from "../../../shared/image-studio/derived-review";
-import { filePlaceholder, type StageDescriptor } from "../../../shared/image-studio/file-edit";
+import {
+	fileDisclosure,
+	filePlaceholder,
+	type StageDescriptor,
+} from "../../../shared/image-studio/file-edit";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import { d4Acknowledgement } from "../../../shared/media-catalog/filtering";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
@@ -1159,6 +1163,32 @@ describe("derived file edits", () => {
 			expect(await h.api.submit(h.scope, click(wan, slots, review))).toMatchObject({
 				error: "stale",
 			});
+			expect(h.uploads).toEqual([]);
+			expect(h.posts).toEqual([]);
+		} finally {
+			await h.close();
+		}
+	});
+
+	test("a Review issued before the retry statement and the new throttle sentence is stale", async () => {
+		const h = await harness();
+		try {
+			const slots: Slot[] = [await h.staged(1), remote];
+			// The disclosure as it read before upload retries: no retry statement.
+			const before = await h.queue({
+				disclosure: (...args) =>
+					fileDisclosure(...args).filter((line) => !line.startsWith("If an upload fails")),
+			});
+			const review = await before.review(h.scope, parse(body(wan, slots)));
+			if (!("token" in review)) throw new Error("Expected Review.");
+			expect(JSON.stringify(review)).not.toContain("repeats the upload");
+			expect(await h.api.submit(h.scope, click(wan, slots, review))).toMatchObject({
+				error: "stale",
+			});
+			const current = await h.api.review(h.scope, parse(body(wan, slots)));
+			expect(JSON.stringify(current)).toContain(
+				"If an upload fails in a way that is safe to repeat, Siluet repeats the upload up to 5 times.",
+			);
 			expect(h.uploads).toEqual([]);
 			expect(h.posts).toEqual([]);
 		} finally {

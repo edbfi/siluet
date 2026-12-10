@@ -25,6 +25,7 @@ import { estimateReviewPrice } from "../../../shared/image-studio/review-price";
 import { seedreamEligibilityNote } from "../../../shared/image-studio/seedream-options";
 import { filteringFields, queueEvidenceProblem } from "../../../shared/media-catalog/filtering";
 import { expectedImageType } from "../../../shared/media-catalog/formats";
+import { modelLabel } from "../../../shared/media-catalog/model-name";
 import type {
 	ContractedImageRow,
 	QueueReferences,
@@ -186,6 +187,8 @@ export type FileQueueOptions = {
 	/** Where derived frame rows resolve, and what their Review binds (G8c). */
 	videoRows?: DerivedVideoRows;
 	videoWording?: typeof derivedVideoWording;
+	/** What a file Review discloses about its uploads; tests stand in for an earlier wording. */
+	disclosure?: typeof fileDisclosure;
 };
 
 const inventoryOrigin = seedreamRoutes.toapis.origin;
@@ -340,6 +343,7 @@ export async function createFileQueue(
 		wording = derivedWording,
 		videoRows = derivedVideoRows,
 		videoWording = derivedVideoWording,
+		disclosure: disclose = fileDisclosure,
 	}: FileQueueOptions = {},
 ) {
 	const row = await db.use((tx) =>
@@ -408,7 +412,14 @@ export async function createFileQueue(
 			rotated: stage.transform === "original" && modes[index].rotated,
 		}));
 		const price = quote.status === "unknown" ? "unknown" : "estimate";
-		const disclosure = fileDisclosure(provider, files, price);
+		const disclosure = disclose(
+			provider,
+			files,
+			price,
+			undefined,
+			undefined,
+			modelLabel({ provider, model: live.input.model, operation: null }),
+		);
 		const requiresConsent = provider === "toapis" || quote.status === "unknown";
 		return {
 			quote,
@@ -467,7 +478,14 @@ export async function createFileQueue(
 		// A second-role row names each slot by role in its bound disclosure (G6b). The edit's own
 		// price is an estimate once a known rate or a published maximum quotes it.
 		const price = quote.status === "unknown" ? "unknown" : "estimate";
-		const disclosure = fileDisclosure(provider, files, price, roleCounts(resolved.row, live));
+		const disclosure = disclose(
+			provider,
+			files,
+			price,
+			roleCounts(resolved.row, live),
+			undefined,
+			modelLabel(live.key),
+		);
 		const requiresConsent = provider === "toapis" || quote.status === "unknown";
 		// A set's Save contract (v2) follows from the key and the count; Review binds it too.
 		const save = orderedSetFor(

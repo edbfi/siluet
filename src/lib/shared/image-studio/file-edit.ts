@@ -140,6 +140,21 @@ export type VideoFiles = {
 };
 
 /**
+ * The signed retry statement of SPEC-upload-activity §5 ("What a retry means"): uploads are
+ * repeated up to 5 times when that is safe, a repeat can leave a copy for the provider's
+ * retention, and the model request is sent once.
+ */
+export function retryStatement(provider: SeedreamProvider, model: string) {
+	const name = seedreamProviderNames[provider];
+	const kept = provider === "poyo" ? "72 hours" : "30 days by default";
+	const cost =
+		provider === "toapis"
+			? " Each retry is another upload, and ToAPIs upload cost is unknown."
+			: "";
+	return `If an upload fails in a way that is safe to repeat, Siluet repeats the upload up to 5 times. A repeated upload can leave an extra copy on ${name}, kept for up to ${kept}. The ${model} request is sent once.${cost}`;
+}
+
+/**
  * Review binds local preparation, upload order and any separate upload pricing.
  * Named roles identify each file, and a shared video frame counts as one upload.
  */
@@ -149,6 +164,8 @@ export function fileDisclosure(
 	price: "estimate" | "unknown" = "estimate",
 	sources?: SlotSources | FrameSources,
 	video?: VideoFiles,
+	/** The model's display name, for the retry statement. */
+	model?: string,
 ) {
 	const name = seedreamProviderNames[provider];
 	const one = files.length === 1;
@@ -167,9 +184,10 @@ export function fileDisclosure(
 		...(video?.shared
 			? ["The starting and ending frames are the same file; Siluet uploads it once."]
 			: []),
+		retryStatement(provider, model ?? `${what}`),
 		...(provider === "poyo" && !one
 			? [
-					"Poyo.ai allows ten uploads per account per 60-second window, shared by every key and signed-in session. Other activity can exhaust that window. If Poyo.ai throttles an upload, Siluet stops the remaining uploads and skips the model request.",
+					"Poyo.ai allows ten uploads per account per 60-second window, shared by every key and signed-in session. Other activity can exhaust that window. If Poyo.ai throttles an upload, Siluet waits and tries again, and stops before the model request if the upload still fails.",
 				]
 			: []),
 		...(original.length
