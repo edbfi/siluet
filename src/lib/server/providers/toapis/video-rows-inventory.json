@@ -162,7 +162,7 @@
 			"accessed": "2026-12-09",
 			"sha256": "652487e57cea3e0033a38805c28d3bbd486642a1cdd2f39d4fafae1d52cd07ec",
 			"disposition": "output-count",
-			"firstMissing": "container: the page does not state MP4 output"
+			"firstMissing": "container: the page does not state MP4 output, and its 2026-12-10 paid check was refused with HTTP 400 and no task ID; another attempt needs the owner's express approval"
 		},
 		{
 			"model": "MiniMax-H3",

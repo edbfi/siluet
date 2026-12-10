@@ -1,0 +1,54 @@
+{
+	"model": "kling-video-o1",
+	"date": "2026-12-10",
+	"estimate": {
+		"credits": "36",
+		"basis": "12 credits / s × 3 s at Standard without video input, model guide re-read 2026-12-10"
+	},
+	"page": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/videos/kling-video-o1/generation.md",
+		"sha256": "652487e57cea3e0033a38805c28d3bbd486642a1cdd2f39d4fafae1d52cd07ec"
+	},
+	"statusGuide": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
+		"sha256": "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63"
+	},
+	"redaction": "No task ID was acknowledged; nothing needed redaction.",
+	"redactedFrom": {
+		"sha256": "4dbf5ed8f8f0e98598634ca4bf3fde9347ad204bdae7198a1b7cd7f92be3066b",
+		"note": "the private redacted record, kept outside Git with the raw record and the clip"
+	},
+	"request": {
+		"at": "2026-12-10T09:10:18.929Z",
+		"url": "https://toapis.com/v1/videos/generations",
+		"body": {
+			"model": "kling-video-o1",
+			"prompt": "A paper boat drifts across a still pond at dawn.",
+			"mode": "std",
+			"duration": 3,
+			"aspect_ratio": "16:9",
+			"client_business_id": "siluet-check-645adde0-8fca-46cf-9d75-8a30797c285d"
+		}
+	},
+	"acknowledgement": {
+		"at": "2026-12-10T09:10:20.150Z",
+		"status": 400,
+		"body": {
+			"code": "fail_to_fetch_task",
+			"message": "Invalid input. Check the request parameters and try again.",
+			"data": null
+		}
+	},
+	"notes": [
+		{
+			"at": "2026-12-10",
+			"note": "Rule 3's cheapest text-to-video request: std (720P, 61), the shortest documented duration 3 from integers 3–10 (68), the default and documented 16:9 (72–74) and a fresh business ID; the page also says text generation without a reference video \"typically uses `5` or `10` seconds\" (68). Under rule 7's second case the check would have accepted generation.task or video on the acknowledgement."
+		},
+		{
+			"at": "2026-12-10",
+			"note": "The submission was refused with HTTP 400 and code fail_to_fetch_task (\"Invalid input. Check the request parameters and try again.\") and returned no task ID, so no status read is possible and the check settles nothing: the container stays unsettled and production's submit rule stays generation.task. Whether ToAPIs charged for it is unknown, so the 36-credit estimate stays provisional. No read-only lookup by the business ID is recorded. Not resubmitted; under rule 3 any further attempt on kling-video-o1 needs the owner's express approval."
+		}
+	],
+	"reads": [],
+	"outcome": "other"
+}

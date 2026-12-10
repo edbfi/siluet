@@ -344,11 +344,30 @@ describe("the container note (decision rule 3)", () => {
 		},
 	);
 
-	test("the records awaiting a decision stay unbound", () => {
-		for (const model of ["kling-video-o1"]) {
-			expect(containerNotes.some((note) => note.model === model)).toBe(false);
-			expect(containerRecords.some((record) => record.model === model)).toBe(false);
-		}
+	test("kling-video-o1's refused check is kept, settles nothing and binds nothing", () => {
+		const record = recordFile("kling-video-o1");
+		expect(record).toMatchObject({ date: "2026-12-10", outcome: "other", reads: [] });
+		expect(record.estimate.credits).toBe("36");
+		// Rule 3's cheapest text request, sent once with Siluet's own business ID.
+		expect(record.request.body).toEqual({
+			model: "kling-video-o1",
+			prompt: "A paper boat drifts across a still pond at dawn.",
+			mode: "std",
+			duration: 3,
+			aspect_ratio: "16:9",
+			client_business_id: "siluet-check-645adde0-8fca-46cf-9d75-8a30797c285d",
+		});
+		expect(record.acknowledgement).toMatchObject({
+			status: 400,
+			body: { code: "fail_to_fetch_task", data: null },
+		});
+		expect(record.acknowledgement.body).not.toHaveProperty("id");
+		expect(record.page.sha256).toBe(
+			inventory.text.find((entry) => entry.model === "kling-video-o1")?.sha256,
+		);
+		expect(record.notes.at(-1).note).toContain("needs the owner's express approval");
+		expect(containerNotes.some((note) => note.model === "kling-video-o1")).toBe(false);
+		expect(containerRecords.some((entry) => entry.model === "kling-video-o1")).toBe(false);
 	});
 
 	test("binds each ID's record, page and status guide digests, and lets both rows queue", () => {
