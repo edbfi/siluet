@@ -283,7 +283,7 @@ const toapisDescriptor =
  * Panda's style runtime. The build transform resolves each css() and recipe call to class names,
  * so a client chunk that bundles these holds a call the transform left to the runtime.
  */
-const pandaRuntime = /(styled-system\/(?:helpers|recipes\/runtime)\.js)$/;
+const pandaRuntime = /(?:^|\/)(styled-system\/(?:helpers|recipes\/runtime)\.js)$/;
 
 /** The server-only module a client module ID names, or undefined. */
 const serverOnlyPath = (id: string) =>

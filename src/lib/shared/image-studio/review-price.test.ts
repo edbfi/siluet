@@ -58,7 +58,7 @@ const inputs: ReviewPricingInput[] = [
 		provider: "poyo",
 		model: "h3-max",
 		operation: "generate",
-		options: { duration: 5, resolution: "768p", ratio: "16:9", enable_safety_checker: false },
+		options: { duration: 5, resolution: "768p", aspect_ratio: "16:9", enable_safety_checker: false },
 		sourceCount: 0,
 	},
 	{
