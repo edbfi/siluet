@@ -61,3 +61,28 @@ export function dialogBody(count: number | null) {
 		.filter((sentence) => sentence !== null)
 		.join(" ");
 }
+
+/** What a Save prompts action asked: turn storing on, turn it off, or Delete now while it is on. */
+export type PromptIntent = "on" | "off" | "sweep";
+
+/**
+ * Whether an action whose answer was lost finished, from the stored row read afterwards. A
+ * turn-on is done once storing is on; a turn-off once it is off and nothing is left deleting; a
+ * Delete now while on once no earlier period's file remains.
+ */
+export function recoveredPrompts(
+	intent: PromptIntent,
+	current: Pick<PromptsView, "enabled" | "state" | "remains">,
+): { done: true } | { done: false; message: string } {
+	const deleting = current.state === "deleting";
+	const done = {
+		on: current.enabled,
+		off: !current.enabled && !deleting,
+		sweep: current.enabled && !current.remains,
+	}[intent];
+	if (done) return { done: true };
+	if (intent === "sweep" && current.enabled)
+		return { done: false, message: promptMessages.remains };
+	if (intent !== "sweep" && deleting) return { done: false, message: promptMessages[intent] };
+	return { done: false, message: "Siluet could not save this setting. Try again." };
+}

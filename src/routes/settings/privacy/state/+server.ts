@@ -3,7 +3,8 @@ import type { RequestHandler } from "./$types";
 
 /**
  * The cleaning setting and its revision, for a tab deciding whether its copy is stale, and the
- * Save prompts setting with its count and store state, which the dialog re-reads on opening.
+ * Save prompts setting with its count, store state and remaining files, which the dialog re-reads
+ * on opening and a lost answer is recovered from.
  */
 export const GET: RequestHandler = async ({ locals }) => {
 	if (!locals.owner) error(404);
@@ -20,6 +21,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 				revision: prompts.revision,
 				count: prompts.count,
 				state: prompts.state,
+				remains: prompts.remains,
 			},
 		},
 		{ headers: { "cache-control": "no-store" } },

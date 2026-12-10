@@ -90,7 +90,7 @@ describe("Settings › Privacy server rules", () => {
 		expect(await response.json()).toEqual({
 			enabled: true,
 			revision: 0,
-			prompts: { enabled: true, revision: 0, count: 1, state: "available" },
+			prompts: { enabled: true, revision: 0, count: 1, state: "available", remains: false },
 		});
 	});
 

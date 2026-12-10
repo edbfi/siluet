@@ -3,9 +3,11 @@ import { untrack } from "svelte";
 import ConfirmDialog from "#lib/components/settings/ConfirmDialog.svelte";
 import {
 	dialogBody,
+	type PromptIntent,
 	type PromptsView,
 	promptCopy,
 	promptMessages,
+	recoveredPrompts,
 	savedCount,
 } from "#lib/shared/prompts/privacy.ts";
 import { type ActionResult, applyAction, enhance, type SubmitFunction } from "$app/forms";
@@ -38,7 +40,7 @@ $effect(() => {
 type StoredState = {
 	enabled: boolean;
 	revision: number;
-	prompts: Pick<PromptsView, "enabled" | "revision" | "count" | "state"> | null;
+	prompts: Pick<PromptsView, "enabled" | "revision" | "count" | "state" | "remains"> | null;
 };
 async function readState(): Promise<StoredState | null> {
 	const response = await fetch("/settings/privacy/state", { cache: "no-store" }).catch(() => null);
@@ -55,6 +57,7 @@ async function readState(): Promise<StoredState | null> {
 	const valid =
 		row &&
 		typeof row.enabled === "boolean" &&
+		typeof row.remains === "boolean" &&
 		Number.isSafeInteger(row.revision) &&
 		(row.count === null || Number.isSafeInteger(row.count));
 	return { enabled: value.enabled, revision: value.revision, prompts: valid ? row : null };
@@ -86,8 +89,8 @@ function showPrompts(next: PromptsView) {
 	promptsOn = next.enabled;
 }
 
-/** The answer to a Save prompts action, from the page or the dialog; `on` asked to turn it on. */
-async function settlePrompts(result: ActionResult, fromDialog: boolean, on: boolean) {
+/** The answer to a Save prompts action, from the page or the dialog, and what it asked. */
+async function settlePrompts(result: ActionResult, fromDialog: boolean, intent: PromptIntent) {
 	const answer = (
 		(result.type === "success" || result.type === "failure") && result.data ? result.data : {}
 	) as { prompts?: PromptsView; message?: string };
@@ -112,18 +115,15 @@ async function settlePrompts(result: ActionResult, fromDialog: boolean, on: bool
 	}
 	showPrompts({ ...prompts, ...current.prompts });
 	// A turn-off or Delete now is done only once its deletion is; a turn-on once storing is on.
-	const deleting = current.prompts.state === "deleting";
-	if (on ? current.prompts.enabled : !current.prompts.enabled && !deleting) {
+	const recovered = recoveredPrompts(intent, current.prompts);
+	if (recovered.done) {
 		if (fromDialog) dialogOpen = false;
 		rowError = null;
 		status = "Saved.";
 		return;
 	}
-	const message = deleting
-		? promptMessages[on ? "on" : "off"]
-		: "Siluet could not save this setting. Try again.";
-	if (fromDialog) dialogError = message;
-	else rowError = message;
+	if (fromDialog) dialogError = recovered.message;
+	else rowError = recovered.message;
 }
 
 const promptsEnhance: SubmitFunction = ({ formData, submitter, cancel }) => {
@@ -132,9 +132,10 @@ const promptsEnhance: SubmitFunction = ({ formData, submitter, cancel }) => {
 	const fromDialog = dialogOpen;
 	formData.set("promptsRevision", String(prompts.revision));
 	// The dialog's confirm and Delete now delete; the switch turned on asks for storing.
-	const on = !(fromDialog || action === "delete") && promptsOn;
-	if (on) formData.set("prompts", "on");
-	else if (fromDialog || action === "delete") formData.set("confirm", "delete");
+	const intent: PromptIntent =
+		action === "sweep" ? "sweep" : !(fromDialog || action === "delete") && promptsOn ? "on" : "off";
+	if (intent === "on") formData.set("prompts", "on");
+	else if (intent === "off") formData.set("confirm", "delete");
 	promptPending = true;
 	if (fromDialog) dialogError = null;
 	return async ({ result }) => {
@@ -143,7 +144,7 @@ const promptsEnhance: SubmitFunction = ({ formData, submitter, cancel }) => {
 				dialogOpen = false;
 				return await applyAction(result);
 			}
-			await settlePrompts(result, fromDialog, on);
+			await settlePrompts(result, fromDialog, intent);
 		} finally {
 			promptPending = false;
 		}

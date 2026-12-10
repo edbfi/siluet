@@ -118,6 +118,7 @@ test("the row shows its count; the dialog asks first, Cancel restores the switch
 			revision: 0,
 			count: 128,
 			state: "available",
+			remains: false,
 		});
 		await promptSwitch(page).click();
 		await dialog(page).getByRole("button", { name: "Turn off and delete" }).click();
@@ -136,6 +137,7 @@ test("the row shows its count; the dialog asks first, Cancel restores the switch
 			revision: 1,
 			count: 0,
 			state: "available",
+			remains: false,
 		});
 		// Turning on saves at once, with no dialog.
 		await promptSwitch(page).click();
@@ -208,7 +210,7 @@ test("the setup offer shows both rows, asks before turning Save prompts off, and
 		expect(state).toEqual({
 			enabled: false,
 			revision: 1,
-			prompts: { enabled: false, revision: 1, count: 0, state: "available" },
+			prompts: { enabled: false, revision: 1, count: 0, state: "available", remains: false },
 		});
 	} finally {
 		await studio.stop();
@@ -271,6 +273,38 @@ test("a lost answer to an offer whose deletion failed keeps the dialog open with
 			expect(await promptState(page, origin.href)).toMatchObject({
 				enabled: false,
 				state: "deleting",
+			});
+		},
+		true,
+	);
+});
+
+test("a lost answer to Delete now while storing is on reads the remaining files, never saying Saved.", async ({
+	page,
+}) => {
+	// The link in prompts/ is an earlier period's file a sweep never removes.
+	await studioWith(
+		page,
+		2,
+		async ({ origin }) => {
+			await page.goto(new URL("/settings/privacy", origin).href);
+			await expect(page.getByText("Some deleted prompt files remain.")).toBeVisible();
+			await page.route(
+				(url) => url.pathname === "/settings/privacy" && url.search === "?/sweep",
+				async (route) => {
+					await route.fetch();
+					await route.abort();
+				},
+			);
+			await page.getByRole("button", { name: "Delete now" }).click();
+			await expect(page.getByRole("alert")).toHaveText(
+				"Siluet couldn't delete the remaining prompt files. Try again.",
+			);
+			await expect(page.getByRole("status")).not.toHaveText("Saved.");
+			await expect(promptSwitch(page)).toBeChecked();
+			expect(await promptState(page, origin.href)).toMatchObject({
+				enabled: true,
+				remains: true,
 			});
 		},
 		true,
