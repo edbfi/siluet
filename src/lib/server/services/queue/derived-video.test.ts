@@ -747,4 +747,38 @@ describe("stored prompts at the derived video seam (SPEC-stored-prompts)", () =>
 			await sentinel.close();
 		}
 	});
+
+	test("a claim saves the reviewed options: an optional seed left empty is not saved", async () => {
+		const sentinel = sentinelPrompts(db);
+		try {
+			const seen = calls();
+			const { queue } = await connected(seen, { prompts: sentinel.claims });
+			const model = "wan2.5-text-to-video";
+			const base = createDerivedVideoDraft(rowOf(model));
+			const body = (change: Record<string, unknown> = {}) => ({
+				draft: { ...base, prompt: "A kite over dunes", options: { ...base.options, seed: "" } },
+				operationKey: keyOf(model),
+				count: 1,
+				retryLimit: 0,
+				acceptUnknown: false,
+				...change,
+			});
+			const input = parseDerivedVideoRequest(body(), "review");
+			if (!input) throw new Error("Invalid fixture.");
+			const review = await queue.review("owner", input);
+			if (!("token" in review)) throw new Error(`Expected a Review, got ${JSON.stringify(review)}`);
+			const click = parseDerivedVideoRequest(
+				body({ acceptUnknown: true, token: review.token }),
+				"submit",
+			);
+			if (!click) throw new Error("Invalid click.");
+			const claimed = await queue.submit("owner", click);
+			if (!("jobId" in claimed))
+				throw new Error(`Expected a claim, got ${JSON.stringify(claimed)}`);
+			const saved = JSON.parse((await sentinel.store.read(claimed.jobId))?.draft ?? "");
+			expect(Object.hasOwn(saved.options, "seed")).toBe(false);
+		} finally {
+			await sentinel.close();
+		}
+	});
 });

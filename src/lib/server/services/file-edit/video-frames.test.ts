@@ -16,6 +16,7 @@ import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { decodePoyoBasis } from "../../../shared/pricing/poyo-basis";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
+import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { mediaCleaning } from "../../db/media-cleaning";
 import { claimOwner } from "../../db/owner-session.fixture";
@@ -481,6 +482,21 @@ describe("claim and dispatch", () => {
 			await sentinel.expectOnlyInPrompts([prompt], [runtime.stages.directory]);
 			sentinel.expectQuiet([prompt]);
 			await sentinel.turnOffAndExpectNone([prompt], [runtime.stages.directory]);
+		} finally {
+			await sentinel.close();
+		}
+	});
+
+	test("a file-backed video claim saves the reviewed options: an optional seed left empty is not saved", async () => {
+		const sentinel = sentinelPrompts(installation);
+		try {
+			runtime = await open({ prompts: sentinel.claims });
+			const model = "wan2.7-image-to-video";
+			const options = { ...createDerivedVideoDraft(serverRow(model, ff)).options, seed: "" };
+			const { answer } = await queueFrames(model, [await staged(1280, 720)], options);
+			if (!("jobId" in answer)) throw new Error(JSON.stringify(answer));
+			const saved = JSON.parse((await sentinel.store.read(String(answer.jobId)))?.draft ?? "");
+			expect(saved.options).not.toHaveProperty("seed");
 		} finally {
 			await sentinel.close();
 		}

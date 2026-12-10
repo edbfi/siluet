@@ -633,7 +633,7 @@ export async function createFileQueue(
 				resolved.row.following)
 		)
 			return null;
-		return { row: resolved.row, body: resolved.body, schemas };
+		return { row: resolved.row, body: resolved.body, options: resolved.options, schemas };
 	}
 	const videoFilePrefix = (live: StagedVideoRequest) =>
 		live.referenceFiles ? "h3-reference-file1" : "derived-video-file1";
@@ -709,7 +709,7 @@ export async function createFileQueue(
 				replay,
 				key: live.key,
 				snapshot: () =>
-					fieldSnapshot("video", live.key, resolved.body, live.draft.options, resolved.row.fields),
+					fieldSnapshot("video", live.key, resolved.body, resolved.options, resolved.row.fields),
 				contract: toapisVideoJobContract(
 					miniLocalFrameKey,
 					resolved.row.contract,
@@ -728,7 +728,7 @@ export async function createFileQueue(
 		}
 		const resolved = resolveVideoFile(live);
 		if (!resolved) return stale();
-		const { row, body } = resolved;
+		const { row, body, options } = resolved;
 		if (!live.referenceFiles && !row.localFrames) return unqualifiedLocalFrames;
 		if (d4Blocked(row.d4, videoWording(row, body.input).d4, row.key.provider)) return invalid;
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
@@ -744,7 +744,7 @@ export async function createFileQueue(
 			replay,
 			termsNow: () => null,
 			key: live.key,
-			snapshot: () => fieldSnapshot("video", row.key, body, live.draft.options, row.fields),
+			snapshot: () => fieldSnapshot("video", row.key, body, options, row.fields),
 			contract: videoJobContract(row.key, row.contract, {
 				frames: roles,
 				shared: sharedFrames(live),

@@ -262,6 +262,8 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 	return {
 		row,
 		body,
+		// The reviewed values, an optional field left empty dropped, for the saved draft.
+		options: validated.draft.options,
 		frames: validated.draft.frames ?? [],
 		references: validated.draft.references ?? [],
 	};
@@ -285,6 +287,7 @@ export function resolveQueueVideo(live: DerivedVideoRequest, rows: DerivedVideoR
 		body,
 		provider: "toapis" as const,
 		input: body,
+		options: validated.draft.options,
 		frames: validated.draft.frames ?? [],
 		references: validated.draft.references ?? [],
 	};
@@ -581,7 +584,7 @@ export async function createDerivedVideoQueue(
 		if (prior) return replay(prior);
 		const resolved = resolveQueueVideo(live, rows);
 		if (!resolved) return stale;
-		const { row, body, references, provider } = resolved;
+		const { row, body, references, provider, options } = resolved;
 		const written = wording(row, resolved.input);
 		if (d4Blocked(row.d4, written.d4, provider)) return invalid;
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
@@ -666,7 +669,7 @@ export async function createDerivedVideoQueue(
 			.then((result) => {
 				if ("storage" in result && result.storage)
 					prompts?.save(id, result.storage, () =>
-						fieldSnapshot("video", row.key, body, live.draft.options, row.fields),
+						fieldSnapshot("video", row.key, body, options, row.fields),
 					);
 				return result;
 			})
