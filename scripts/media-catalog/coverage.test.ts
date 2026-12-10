@@ -3252,7 +3252,7 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		expect(kindsOf("wan2.5-text-to-video", "text-to-video")).toEqual([]);
 	});
 
-	test("T2: ToAPIs qualifies more than one output, so each `n` still held counts as C", () => {
+	test("T2: ToAPIs qualifies more than one output, so a held `n` counts as C, and B without the registration", () => {
 		const outputs = "P3 · multi-output and image sets";
 		const nOf = (model: string, operation: string) =>
 			result.items.find(
@@ -3287,24 +3287,38 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		expect(ofKind(result, "B").filter((item) => item.class === untestedClasses.outputs)).toEqual(
 			[],
 		);
-		// Without H3's registration the class returned one B item while any ToAPIs count was held:
-		// T2's delta was −1 B and +8 C. One output by default offers the last held counts, Kling
-		// Image 4.0's, so no ToAPIs `n` is pending and the registration no longer moves the figure.
+		// Guard: hold Kling Image 4.0's counts again by taking `n` out of its two offered contracts.
+		// With H3's registration each is one C item; without it the class is one B item for the
+		// family, so a lost registration or a broken B-to-C classification moves the figure.
+		const contract = contractOptions(rows).map((entry) => {
+			if (entry.key.provider !== "toapis" || entry.key.model !== "kling-image-4.0") return entry;
+			const { n: _n, ...offered } = entry.offered;
+			return { ...entry, offered };
+		});
+		const held = coverage({ rows, contract });
+		expect(held.tagBlocking).toBe(result.tagBlocking + 2);
+		const heldC = ofKind(held, "C").filter((item) => item.reason === outputs);
+		expect(heldC.map((item) => [item.key?.provider, item.key?.model, item.key?.operation])).toEqual(
+			[
+				["toapis", "kling-image-4.0", "text-to-image"],
+				["toapis", "kling-image-4.0", "reference-image-edit"],
+			],
+		);
+		expect(ofKind(held, "B").filter((item) => item.class === untestedClasses.outputs)).toEqual([]);
 		const unregistered = coverage({
 			rows,
+			contract,
 			toapisQualified: qualifiedClasses(undefined, "toapis").filter(
 				(name) => name !== untestedClasses.outputs,
 			),
 		});
 		expect(
-			result.items.filter(
-				(item) => item.provider === "toapis" && item.option === "n" && item.state === "pending",
-			),
-		).toEqual([]);
-		expect(
-			ofKind(unregistered, "B").filter((item) => item.class === untestedClasses.outputs),
-		).toEqual([]);
-		expect(unregistered.tagBlocking).toBe(result.tagBlocking);
+			ofKind(unregistered, "B")
+				.filter((item) => item.class === untestedClasses.outputs)
+				.map((item) => item.family),
+		).toEqual(["ToAPIs image"]);
+		expect(ofKind(unregistered, "C").filter((item) => item.reason === outputs)).toEqual([]);
+		expect(unregistered.tagBlocking).toBe(held.tagBlocking - 1);
 	});
 
 	test("T3: Seedream 4.0, 4.5 and 5.0 queue their sequential sets and pin text and edit `n` to 1", () => {
