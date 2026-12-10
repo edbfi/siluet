@@ -360,10 +360,11 @@ The owner asked on 2026-11-26 for Gallery to support every size the providers of
 
 ### Video Save limits
 
-Every shipped limit keeps its value and basis: Seedance generation and keyframe modes 30 s (`provider`), Seedance video-edit 15 s (`provider`), and H3 Max 15 s (`provider`). A derived row needs one of two bounds:
+Every shipped limit keeps its value and basis: Seedance generation and keyframe modes 30 s (`provider`), Seedance video-edit 15 s (`provider`), and H3 Max 15 s (`provider`). A derived row needs one of three bounds:
 
 - an output bound documented for its exact operation: the integer maximum of `duration` in that operation's schema branch, or the page's stated maximum
 - an exact route bound or an upstream cap of 60 s or less, with basis `provider` or `upstream`; a wider upstream cap does not override a narrower route bound
+- for an operation with no duration field whose documentation states no output length, a limit of 60 s or less that a review set from a recorded check of that exact operation, with basis `measured` ([owner decisions, 2026-12-10](decisions.md#owner-decisions-2026-12-10))
 
 Otherwise the row is Review-only.
 
@@ -371,7 +372,7 @@ Otherwise the row is Review-only.
 - Resolution values match case-insensitively and are sent verbatim.
 - A row without a resolution field needs a documented frame bound, such as `wan2.5-text-to-video`'s pixel ratios (`1920*1080`), or for a single-cell text key the measured frame below.
 - `auto` and `adaptive`, for aspect or resolution, mean the output follows the input or the model's choice. They are offered only when a documented frame bound covers every outcome.
-- **Measured frame, last resort** (council, 2026-12-09, [decision](decisions.md#docs-first)). When neither Poyo.ai nor the vendor frame evidence bounds a Poyo.ai text-to-video key with a single `{}` cell, a `FrameBound` for that exact cell may cite a `MeasuredSource`: the frame D6 measured on a paid check of that exact model, key and cell. Another model's clip never counts, a sibling's included. It bounds the frame only, never the duration or Save limit, and no other cell, operation or model. Review discloses the measurement. A re-pin that changes the key's cells drops it, and a stated frame replaces it.
+- **Measured frame, last resort** (council, 2026-12-09, [decision](decisions.md#docs-first)). When neither Poyo.ai nor the vendor frame evidence bounds a Poyo.ai text-to-video key with a single `{}` cell, a `FrameBound` for that exact cell may cite a `MeasuredSource`: the frame D6 measured on a paid check of that exact model, key and cell. Another model's clip never counts, a sibling's included. It bounds the frame only, and no other cell, operation or model. An undocumented length is settled separately ([owner decisions, 2026-12-10](decisions.md#owner-decisions-2026-12-10)). Review discloses the measurement. A re-pin that changes the key's cells drops it, and a stated frame replaces it.
 - Nominal frames must fit D6's limits as raised by G14.
 
 **Input-following frames (G8).** A frame operation follows its starting frame when its source quotes that, or when it sends an explicit ratio that no quote or frame-mode example ties to image mode. Such an operation's tier gives no frame, so the rule above would hold every one. Instead Siluet offers an `Np` tier when that tier's shape bound reaches 5:2, the widest reference shape H3 Max documents ("Reference images currently support 1:1, 4:3, 3:4, 16:9, 9:16, 5:2, and 2:5 shapes", which supports the bound but does not bind frames). The tier N is the short edge, and each edge rounds up to 16 px. The frame at ratio r ≥ 1 is `(roundUp16(r × roundUp16(N)), roundUp16(N))`, transposed for r < 1, so the long-to-short limit is 1920 / roundUp16(N). The area reading, (16/9)·N² at the frame's shape as H3 Max's area tier reads, caps it but binds only at 1080p. `frame-shape.ts` holds the table:
@@ -881,7 +882,7 @@ The count is the sum of six kinds:
 | B. Untested class | Family and class | An operation that can queue documents the class, and the family's registry has not qualified it. A class found only on Blocking operations counts through them, and one found only on listed gaps goes with them. |
 | B-local. Local-file kind | Family and kind | `coverage.ts` lists the kind as required for the family, and the family has not qualified it: local WebP, GIF, frames, WAV audio, source MP4, reference MP4, and local reference images on video (G8d). |
 | C. Incomplete composer | Operation | It can queue and leaves out a documented value within the shared domain and Siluet's envelope, or it is a ToAPIs operation whose page options are not typed yet. |
-| D. Gallery capability | Operation | It can queue and documents a cell Gallery cannot save yet: over the frame limits or an envelope (G14), or 10-bit HEVC/HDR. An operation counts as A or D, never both. |
+| D. Gallery capability | Operation | It can queue and documents a cell Gallery cannot save yet: over the frame limits or an envelope (G14), or documented WebM, 10-bit, HEVC or HDR output, except on a cell where a verified check contradicts that documentation ([owner decisions, 2026-12-10](decisions.md#owner-decisions-2026-12-10)). An operation counts as A or D, never both. |
 | E. Guard | Item | Provider unsupported without evidence, or unknown without a question. |
 
 A family is a D2 contract family. Poyo.ai's class registry is `eligibility.ts`, and ToAPIs' is in `coverage.ts`. The classes are the qualified ones plus more than one output, reference video, reference audio, source video, elements, frames beside references, number, free text on images, oneOf, anyOf and nested object. A Phase 3 option or input on an operation that can queue counts once per family under its class, and so does an `n` with no documented maximum, under more than one output.
