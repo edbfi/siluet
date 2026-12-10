@@ -1797,6 +1797,8 @@ describe("frame source pages", () => {
 			expect(quoteProblems(page(trace, translated), quoted)).toEqual([]);
 			const bumped = [...intro, ...examples("视频1抱着图3", { python: "2.1", java: "2.23.0" })];
 			expect(quoteProblems(page(trace, bumped), quoted)).toEqual([]);
+			const styled = page(trace).replace("<td>视频1抱着图3", '<td class="[&>p]:m-0">视频1抱着图3');
+			expect(quoteProblems(styled, quoted)).toEqual([]);
 			const changed = ["section changed: All-Modality Reference-to-Video"];
 			expect(
 				quoteProblems(

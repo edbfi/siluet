@@ -199,7 +199,7 @@ function withoutWanExamples(html: string) {
 			)
 				return table;
 			return table.replace(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi, (row) => {
-				const cells = [...row.matchAll(/(<td\b[^>]*>)[\s\S]*?<\/td>/gi)];
+				const cells = [...row.matchAll(/<td\b[^>]*>[\s\S]*?<\/td>/gi)];
 				if (
 					cells.length !== 4 ||
 					!["Reference image", "Reference image + video + audio"].includes(
@@ -208,11 +208,18 @@ function withoutWanExamples(html: string) {
 				)
 					return row;
 				const prompt = cells[1];
+				const placeholder = new HTMLRewriter()
+					.on("td", {
+						element(cell) {
+							for (const [name] of Array.from(cell.attributes)) {
+								if (name !== "rowspan" && name !== "colspan") cell.removeAttribute(name);
+							}
+							cell.setInnerContent("Example prompt");
+						},
+					})
+					.transform(prompt[0]);
 				return (
-					row.slice(0, prompt.index) +
-					prompt[1] +
-					"Example prompt</td>" +
-					row.slice(prompt.index + prompt[0].length)
+					row.slice(0, prompt.index) + placeholder + row.slice(prompt.index + prompt[0].length)
 				);
 			});
 		})
