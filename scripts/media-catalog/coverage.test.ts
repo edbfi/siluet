@@ -4007,3 +4007,32 @@ test("Kling 4.0 sends SDR alone: its grid names the SDR cells, and a dropped pai
 		'"4k" × "auto"',
 	]);
 });
+
+test("Kling 4.0's grid projects onto SDR only while Queue's offer is that same single value", () => {
+	const isKling4 = (entry: { key: { model: string; operation: string } }) =>
+		entry.key.model === "kling-4.0" && entry.key.operation === "text-to-video";
+	const contract = contractOptions(rows);
+	const gaps = (dynamicRange: { values: string[] } | undefined) =>
+		coverage({
+			rows,
+			contract: contract.map((entry) => {
+				if (!isKling4(entry)) return entry;
+				const { dynamic_range: _, ...rest } = entry.offered;
+				return {
+					...entry,
+					offered: dynamicRange ? { ...rest, dynamic_range: dynamicRange } : rest,
+				};
+			}),
+		})
+			.items.filter(
+				(item) =>
+					isKling4({ key: item }) &&
+					item.option === "resolution × aspect_ratio" &&
+					item.reason === "not offered by the composer",
+			)
+			.map(({ values }) => values);
+	expect(gaps({ values: ["sdr"] })).not.toContain('"720p" × "16:9"');
+	// Without the value in the offer, or with another one, the documented SDR cells are unnamed.
+	expect(gaps(undefined)).toContain('"720p" × "16:9"');
+	expect(gaps({ values: ["hdr"] })).toContain('"720p" × "16:9"');
+});

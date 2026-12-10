@@ -1315,13 +1315,16 @@ export function coverage({
 				const fields = [...documented.fields];
 				// A frame field the composer's cells leave out because the row sends one value, such as
 				// Kling 4.0's `dynamic_range: "sdr"`, keeps only that value's cells; the option's held
-				// values (`hdr`) are counted once, as that option's own items.
+				// values (`hdr`) are counted once, as that option's own items. It projects only while
+				// Queue's actual offer is that same single value.
 				for (const field of documented.fields.filter((name) => !celled.fields.includes(name))) {
 					const option = row.options.find((candidate) => candidate.field === field);
 					const sent = option?.domain.values?.filter(
 						(value) => !option.held?.values.includes(value),
 					);
-					if (sent?.length !== 1) continue;
+					const offer = choices?.[field];
+					const actual = offer && "values" in offer ? offer.values : undefined;
+					if (sent?.length !== 1 || actual?.length !== 1 || actual[0] !== sent[0]) continue;
 					grid = grid
 						.filter((cell) => cell[field] === sent[0])
 						.map(({ [field]: _, ...rest }) => rest);
