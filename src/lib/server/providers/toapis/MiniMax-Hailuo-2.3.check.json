@@ -1,0 +1,219 @@
+{
+	"model": "MiniMax-Hailuo-2.3",
+	"date": "2026-12-09",
+	"estimate": {
+		"credits": "38.8",
+		"basis": "38.8 credits / req at 768p × 6 s, model guide read 2026-12-09"
+	},
+	"page": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/videos/minimax-hailuo-2.3/generation.md",
+		"sha256": "75dc932f62542b63b5b37b99586f0925d3ef48e23040168940a7321ca12a6f8b"
+	},
+	"statusGuide": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
+		"sha256": "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63"
+	},
+	"redaction": "The one acknowledged task ID reads tsk_vid_REDACTED and the result URL https://REDACTED.",
+	"redactedFrom": {
+		"sha256": "bcd58fc42e7b80d072ee86787e634d926405ffb97f0abb4bbfd6b9f9a28e82d3",
+		"note": "the private redacted record, kept outside Git with the raw record and the clip"
+	},
+	"request": {
+		"at": "2026-12-09T23:02:00.113Z",
+		"url": "https://toapis.com/v1/videos/generations",
+		"body": {
+			"model": "MiniMax-Hailuo-2.3",
+			"prompt": "A paper boat drifts across a still pond at dawn.",
+			"duration": 6,
+			"resolution": "768P",
+			"metadata": {
+				"prompt_optimizer": true,
+				"fast_pretreatment": false,
+				"aigc_watermark": false
+			}
+		}
+	},
+	"acknowledgement": {
+		"at": "2026-12-09T23:02:01.074Z",
+		"status": 200,
+		"body": {
+			"id": "tsk_vid_REDACTED",
+			"task_id": "tsk_vid_REDACTED",
+			"object": "video",
+			"model": "MiniMax-Hailuo-2.3",
+			"status": "",
+			"progress": 0,
+			"created_at": 1796857320
+		}
+	},
+	"notes": [
+		{
+			"at": "2026-12-09",
+			"note": "The page states that submission returns object video and polling returns generation.task (153), so the submit rule accepts video here."
+		}
+	],
+	"reads": [
+		{
+			"at": "2026-12-09T23:02:11.416Z",
+			"status": 200,
+			"body": {
+				"id": "tsk_vid_REDACTED",
+				"model": "MiniMax-Hailuo-2.3",
+				"object": "generation.task",
+				"progress": 10,
+				"status": "queued",
+				"created_at": 1796857320
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:02:21.772Z",
+			"status": 200,
+			"body": {
+				"id": "tsk_vid_REDACTED",
+				"model": "MiniMax-Hailuo-2.3",
+				"object": "generation.task",
+				"progress": 10,
+				"status": "queued",
+				"created_at": 1796857320
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:02:32.239Z",
+			"status": 200,
+			"body": {
+				"object": "generation.task",
+				"progress": 50,
+				"status": "in_progress",
+				"created_at": 1796857320,
+				"id": "tsk_vid_REDACTED",
+				"model": "MiniMax-Hailuo-2.3"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:02:42.571Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796857320,
+				"id": "tsk_vid_REDACTED",
+				"model": "MiniMax-Hailuo-2.3",
+				"object": "generation.task",
+				"progress": 50,
+				"status": "in_progress"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:02:52.937Z",
+			"status": 200,
+			"body": {
+				"progress": 50,
+				"status": "in_progress",
+				"created_at": 1796857320,
+				"id": "tsk_vid_REDACTED",
+				"model": "MiniMax-Hailuo-2.3",
+				"object": "generation.task"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:03:03.292Z",
+			"status": 200,
+			"body": {
+				"id": "tsk_vid_REDACTED",
+				"model": "MiniMax-Hailuo-2.3",
+				"object": "generation.task",
+				"progress": 50,
+				"status": "in_progress",
+				"created_at": 1796857320
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:03:13.704Z",
+			"status": 200,
+			"body": {
+				"status": "in_progress",
+				"created_at": 1796857320,
+				"id": "tsk_vid_REDACTED",
+				"model": "MiniMax-Hailuo-2.3",
+				"object": "generation.task",
+				"progress": 50
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:03:26.696Z",
+			"status": 200,
+			"body": {
+				"completed_at": 1796857402,
+				"expires_at": 1799449402,
+				"finished_at": 1796857402,
+				"object": "generation.task",
+				"created_at": 1796857320,
+				"id": "tsk_vid_REDACTED",
+				"model": "MiniMax-Hailuo-2.3",
+				"progress": 100,
+				"result": {
+					"type": "video",
+					"data": [
+						{
+							"url": "https://REDACTED",
+							"format": "mp4"
+						}
+					]
+				},
+				"status": "completed"
+			},
+			"usage": {
+				"requests": 1,
+				"charge_type": "per_request"
+			},
+			"billing": {
+				"status": "settled",
+				"credits": "38.8",
+				"cost_usd": "0.194"
+			}
+		}
+	],
+	"download": {
+		"at": "2026-12-09T23:03:27.130Z",
+		"status": 200,
+		"bytes": 548045,
+		"sha256": "eb2e04346b45a49ef15643bdf65b3549cac05d11bc8a300ebf61fd1ef044090c",
+		"contentType": "video/mp4"
+	},
+	"file": {
+		"sha256": "eb2e04346b45a49ef15643bdf65b3549cac05d11bc8a300ebf61fd1ef044090c",
+		"bytes": 548045,
+		"brand": "isom",
+		"frame": {
+			"width": 1366,
+			"height": 768
+		},
+		"duration": 5.875,
+		"tracks": [
+			{
+				"type": "video",
+				"samples": 141
+			}
+		]
+	},
+	"outcome": "mp4"
+}

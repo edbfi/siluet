@@ -420,14 +420,10 @@ test("an uncorrelated ToAPIs video contract stores its submit objects and checke
 		container: "checked",
 	});
 	expect(contractReader(contract, "video", "toapis", operationKey)).toBe("current");
-	expect(contractRecovery(contract)).toEqual({
-		uncorrelated: true,
-		submitObjects: ["video", "generation.task"],
-		container: true,
-	});
-	// A business-ID contract has no uncorrelated recovery.
+	expect(contractRecovery(contract)).toEqual({ mode: "uncorrelated", containerChecked: true });
+	// A business-ID contract recovers by its business ID.
 	const correlated = toapisVideoJobContract(operationKey, "f".repeat(64), "revision");
-	expect(contractRecovery(correlated)).toBeNull();
+	expect(contractRecovery(correlated)).toEqual({ mode: "business-id", containerChecked: false });
 	expect(contractRecovery(null)).toBeNull();
 	expect(contractRecovery("{")).toBeNull();
 	// An unknown recovery, object or container holds the job.
@@ -468,4 +464,29 @@ test("each image contract stores the revision its provider's rows had on main, w
 	expect(JSON.parse(videoJobContract(key("text-to-video"), null)).revision).toBe(
 		"31c3c39f90dbe5c9582efff0b1a8d0c068384140",
 	);
+});
+
+test("a business-ID ToAPIs video contract may rest its container on a paid check too (rule 3)", () => {
+	const operationKey = {
+		provider: "toapis",
+		model: "MiniMax-H3-Lite",
+		route: "POST /v1/videos/generations",
+		operation: "text-to-video",
+	} as const;
+	const contract = toapisVideoJobContract(operationKey, "f".repeat(64), "revision", undefined, {
+		containerChecked: true,
+	});
+	expect(JSON.parse(contract)).toMatchObject({ container: "checked" });
+	expect(JSON.parse(contract)).not.toHaveProperty("recovery");
+	expect(contractReader(contract, "video", "toapis", operationKey)).toBe("current");
+	// It keeps business-ID recovery, and its reads still hold a non-MP4 format.
+	expect(contractRecovery(contract)).toEqual({ mode: "business-id", containerChecked: true });
+	const uncorrelated = toapisVideoJobContract(operationKey, "f".repeat(64), "revision", undefined, {
+		submitObjects: ["generation.task"],
+		containerChecked: true,
+	});
+	expect(contractRecovery(uncorrelated)).toEqual({ mode: "uncorrelated", containerChecked: true });
+	expect(
+		contractRecovery(JSON.stringify({ ...JSON.parse(contract), container: "assumed" })),
+	).toBeNull();
 });

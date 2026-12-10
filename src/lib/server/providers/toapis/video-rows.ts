@@ -74,6 +74,8 @@ const admitted = (
 		accountRegion?: true;
 		/** The page states no container: a reviewed note on a paid check settles it (rule 3). */
 		containerChecked?: true;
+		/** The page states one output itself, so no one-output note binds it (decision 1). */
+		countStated?: true;
 	},
 ) => {
 	const note = countNotes.find((candidate) => candidate.model === model);
@@ -84,7 +86,9 @@ const admitted = (
 		save: { ...save, basis: "provider" as const },
 		count: null,
 		// The page states no count: without its reviewed note the row is held for count.
-		countNote: note ? { page: note.page, statusGuide: note.statusGuide } : null,
+		...(!contract.countStated && {
+			countNote: note ? { page: note.page, statusGuide: note.statusGuide } : null,
+		}),
 		...(contract.containerChecked && {
 			containerNote: container
 				? {
@@ -247,7 +251,262 @@ const wanContract = (model: string) =>
 		},
 	);
 
+/**
+ * Grok Video 1.5 (rule 3): no `client_business_id`, so recovery is uncorrelated (decision 2); the
+ * acknowledgement's `object` is `generation.task` (193) and the page links the status guide (232).
+ * Its own paid check settled MP4. `disable_nsfw` is declared with eligibility wording (92–101).
+ */
+// https://docs.toapis.com/docs/en/api-reference/videos/grok-video-1.5/generation
+const grokContract = admitted(
+	"grok-video-1.5",
+	"d1d173d17c0b03925b2498f3cac7d50c0520965dddfeda8d16ce20873e573089",
+	{
+		seconds: 15,
+		quote:
+			"Supported range is `1`–`15` seconds; the available maximum depends on the selected mode and account tier.",
+	},
+	{
+		// Text mode is set explicitly, as the page asks of new requests (25, 50–52).
+		fixed: { video_generation_mode: "text_to_video", disable_nsfw: false },
+		d4: { d4: "declared" },
+		accountRegion: true,
+		containerChecked: true,
+		recovery: "uncorrelated",
+		submitObjects: ["generation.task"],
+		recorded: [
+			media("image", "string", 56, "One first-frame URL."),
+			media("input_reference", "string", 62, "String alias for the first-frame URL."),
+			media("last_frame", "string", 66, "Last-frame URL."),
+			media("reference_images", "array", 70, "1-7 reference URLs", 7),
+		],
+	},
+);
+
+/**
+ * The MiniMax H3 family (rule 3): one page for four IDs, each with `client_business_id` lookup on
+ * the status route (158–160) and a `generation.task` acknowledgement (306–312, 328). Each ID's own
+ * paid check settled MP4. `disable_nsfw` is declared with eligibility wording (186–197). Max alone
+ * takes `metadata.extra.prompt_expansion_mode` (172–180) and refuses `seed` (156).
+ */
+// https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation
+const h3Contract = (model: string, minSeconds: number) => {
+	const max = model === "MiniMax-H3-Max";
+	return admitted(
+		model,
+		"82b777cdef26df159938ce3fa9f602e21faf26f5341872701fdc8f0cb0e688e3",
+		{
+			seconds: 15,
+			quote: max
+				? "`MiniMax-H3-Max` and `MiniMax-H3-Max-Turbo` accept integer values from `5` through `15`."
+				: "`MiniMax-H3`, `MiniMax-H3-Highspeed`, and `MiniMax-H3-Lite` accept `4` through `15`",
+		},
+		{
+			fixed: { disable_nsfw: false },
+			d4: { d4: "declared" },
+			accountRegion: true,
+			containerChecked: true,
+			recorded: [
+				{
+					wire: "seconds",
+					type: "integer",
+					default: 5,
+					range: { min: minSeconds, max: 15 },
+					reason: "alias",
+					line: 52,
+					quote: "Compatible `seconds` string/integer alias is also accepted.",
+				},
+				media("image_urls", "string[]", 83, "Image URL array for compatibility."),
+				media("image_with_roles", "array", 95, "Images with explicit roles."),
+				media(
+					"video_with_roles",
+					"array",
+					114,
+					"Reference videos for multimodal reference mode, up to `3` videos.",
+					3,
+				),
+				media(
+					"audio_with_roles",
+					"array",
+					132,
+					"Reference audio for multimodal reference mode, up to `3` audio files.",
+					3,
+				),
+				...(max
+					? [
+							{
+								wire: "seed",
+								type: "integer",
+								reason: "not this model",
+								line: 156,
+								quote:
+									"Optional random seed for reproducible generation (supported on `MiniMax-H3`, `MiniMax-H3-Highspeed`, and `MiniMax-H3-Lite`; also accepted under `metadata.seed`).",
+							} as const,
+						]
+					: []),
+				// The page documents no trace ID.
+				{
+					wire: "client_business_id",
+					type: "string",
+					reason: "business identifier",
+					line: 160,
+					quote: "Your business identifier, such as an order or transaction ID.",
+				},
+				{
+					wire: "callback_url",
+					type: "string",
+					reason: "callback",
+					line: 164,
+					quote: "ToAPIs task-completion callback URL.",
+				},
+				max
+					? {
+							wire: "metadata.extra.prompt_expansion_mode",
+							type: "string",
+							default: "balanced",
+							values: ["disabled", "balanced", "quality"],
+							// A nested object the family has not qualified.
+							reason: "held",
+							line: 172,
+							quote: "Controls how the model expands your prompt before generation:",
+						}
+					: {
+							wire: "metadata",
+							type: "object",
+							reason: "not this model",
+							line: 180,
+							quote:
+								"Do not send it with `MiniMax-H3`, `MiniMax-H3-Highspeed`, or `MiniMax-H3-Lite`, which do not accept `extra`.",
+						},
+			],
+		},
+	);
+};
+
+/**
+ * HappyHorse 1.1 (rule 3): no `client_business_id`, so recovery is uncorrelated (decision 2); the
+ * acknowledgement's `object` is `video` (222, example 256), with `generation.task` on polling, and
+ * the page names the status route (242–248). Its own paid check settled MP4. The page documents no
+ * D4 field, so the row is open-absent and sends `disable_nsfw: false` with ToAPIs' disclosure.
+ */
+// https://docs.toapis.com/docs/en/api-reference/videos/happyhorse/generation
+const happyhorseContract = admitted(
+	"happyhorse-1.1",
+	"6d7f96c2c8f3f757532594ec194f149438f6e24a2e3db157c99f5346bb14a093",
+	{ seconds: 15, quote: "Video duration in seconds. Valid range: `3` to `15`." },
+	{
+		// The mode is set explicitly: omitted, the server detects it from the media (13, 37–47).
+		fixed: { action: "text-to-video", disable_nsfw: false },
+		d4: { d4: "open-absent" },
+		containerChecked: true,
+		recovery: "uncorrelated",
+		submitObjects: ["video"],
+		recorded: [
+			media("image_urls", "string[]", 57, "First-frame image URL for image-to-video."),
+			media("reference_images", "string[]", 69, "Reference image URLs.", 9, [
+				71,
+				"Required for `reference-to-video`, with `1` to `9` images.",
+			]),
+			media("url", "string", 77, "Public HTTP(S) input video URL for video editing"),
+			{
+				wire: "audio_setting",
+				type: "string",
+				default: "auto",
+				values: ["auto", "origin"],
+				reason: "another operation's option",
+				line: 85,
+				quote: "Audio control for video editing. Only applies when `action=video-edit`.",
+			},
+			{
+				wire: "seconds",
+				type: "integer",
+				default: 5,
+				range: { min: 3, max: 15 },
+				reason: "alias",
+				line: 95,
+				quote:
+					"Video duration in seconds. Valid range: `3` to `15`. Compatible fields `seconds` and `metadata.duration` are also accepted.",
+			},
+			{
+				wire: "size",
+				type: "string",
+				default: "16:9",
+				reason: "alias",
+				line: 124,
+				quote:
+					"Compatible fields `size`, `metadata.aspect_ratio`, and `metadata.size` are also accepted.",
+			},
+			{
+				wire: "metadata",
+				type: "object",
+				reason: "alias",
+				line: 128,
+				quote:
+					"Random seed for reproducible generation, integer `0` to `2147483647` (use `metadata.seed` if passing `0` explicitly).",
+			},
+		],
+	},
+);
+
+/**
+ * Gemini Omni Flash Official and 1.1 (rule 3): no `client_business_id`, so recovery is uncorrelated
+ * (decision 2); the acknowledgement's `object` is `video` with a matching `task_id` (1.0 85–95, 1.1
+ * 88–98), and each page names the status route. Each states one output: "Only a single candidate
+ * video is generated" (1.0 81, 1.1 82). Each ID's own paid check settled MP4. Neither page
+ * documents a D4 field, so both rows are open-absent and send `disable_nsfw: false`.
+ */
+const geminiContract = (
+	model: string,
+	sha256: string,
+	lines: { images: number; videos: number; metadata: number },
+	fixed: Readonly<Record<string, string>> = {},
+) =>
+	admitted(
+		model,
+		sha256,
+		{ seconds: 10, quote: "Video duration in seconds, integer `3`-`10`." },
+		{
+			fixed: { ...fixed, disable_nsfw: false },
+			d4: { d4: "open-absent" },
+			containerChecked: true,
+			countStated: true,
+			recovery: "uncorrelated",
+			submitObjects: ["video"],
+			recorded: [
+				media("image_urls", "string[]", lines.images, "Optional reference image URL array", 10),
+				media("video_list", "object[]", lines.videos, "Optional input videos", 3),
+				// Numbers, an interaction ID and the task mode: a nested object the family has not qualified.
+				{
+					wire: "metadata",
+					type: "object",
+					reason: "held",
+					line: lines.metadata,
+					quote: "Optional model generation controls.",
+				},
+			],
+		},
+	);
+
 const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> = {
+	// https://docs.toapis.com/docs/en/api-reference/videos/gemini-omni-flash-preview-official/generation
+	// Only 720p (62–69).
+	"gemini-omni-flash-preview-official": geminiContract(
+		"gemini-omni-flash-preview-official",
+		"46f7de343bf1e258bace3511a4fa2f20fd0a12f968362e71c17f3daccfcebe45",
+		{ images: 73, videos: 77, metadata: 81 },
+		{ resolution: "720p" },
+	),
+	// https://docs.toapis.com/docs/en/api-reference/videos/gemini-omni-1.1-flash-preview-official/generation
+	"gemini-omni-1.1-flash-preview-official": geminiContract(
+		"gemini-omni-1.1-flash-preview-official",
+		"b8c82667793c707b75d3fa378c8c9811e548e0c3e7a7142bbf242489c4e79198",
+		{ images: 74, videos: 78, metadata: 82 },
+	),
+	"happyhorse-1.1": happyhorseContract,
+	"MiniMax-H3": h3Contract("MiniMax-H3", 4),
+	"MiniMax-H3-Highspeed": h3Contract("MiniMax-H3-Highspeed", 4),
+	"MiniMax-H3-Lite": h3Contract("MiniMax-H3-Lite", 4),
+	"MiniMax-H3-Max": h3Contract("MiniMax-H3-Max", 5),
+	"grok-video-1.5": grokContract,
 	"wan3.0-video": wanContract("wan3.0-video"),
 	"wan3.0-video-prime": wanContract("wan3.0-video-prime"),
 	// https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-flash/generation

@@ -171,6 +171,22 @@ export const checkedContainerDisclosure =
 	"ToAPIs does not state this model's file format. If ToAPIs reports a format other than MP4, Siluet downloads and saves nothing, and ToAPIs may still charge for a result Gallery cannot save.";
 
 const toapisVideoPage = "https://docs.toapis.com/docs/en/api-reference/videos";
+
+/**
+ * What Review shows on MiniMax-H3-Max: with `disable_nsfw: false` and no `metadata.extra`, ToAPIs
+ * expands its prompt at `balanced` (177, 197), and can reject the expanded prompt (184).
+ */
+export const h3MaxExpansionDisclosure =
+	"ToAPIs rewrites this model's prompt before generation (its default “balanced” expansion), and can reject the rewritten prompt even when yours passed review. Siluet does not change the expansion mode.";
+const ownCheck = "Siluet tested this model only with one paid check of its file format.";
+
+/**
+ * Grok Video 1.5's 15 s is the page's ceiling, not every account's: "Supported range is `1`–`15`
+ * seconds; the available maximum depends on the selected mode and account tier." (78). Review
+ * states it beside the Save limit, which stays 15 s.
+ */
+export const grokDurationNote =
+	"ToAPIs says the available maximum depends on the selected mode and account tier, so an account may be limited below 15 seconds.";
 /**
  * The admitted ToAPIs text rows: each page, and the representative its path follows. A
  * representative names what it is verified for.
@@ -185,6 +201,13 @@ const admittedText: Readonly<
 			verifiedFor?: string;
 			/** What was tested on this model itself, in place of "not tested individually". */
 			ownCheck?: string;
+			/**
+			 * The model's own routing note, or null where its page documents neither a fallback nor
+			 * a missing lookup. Absent, the row keeps the family's.
+			 */
+			routing?: string | null;
+			/** A request limit the page sets below its documented maximum, apart from the Save limit. */
+			durationNote?: string;
 		}
 	>
 > = {
@@ -217,8 +240,53 @@ const admittedText: Readonly<
 		title: "Wan 3.0 API reference",
 		representative: "wan3.0-video",
 		// Its own paid check settled its file format; Siluet's Queue path ran on wan3.0-video.
-		ownCheck: "Siluet tested this model only with one paid check of its file format.",
+		ownCheck,
 	},
+	// The explicit generation mode with uncorrelated recovery's verified representative (rule 3).
+	"grok-video-1.5": {
+		page: `${toapisVideoPage}/grok-video-1.5/generation`,
+		title: "Grok Video 1.5 API reference",
+		representative: null,
+		verifiedFor:
+			"text-to-video with an explicit generation mode and no request lookup, reading the clip by its task ID",
+		durationNote: grokDurationNote,
+	},
+	// The `action` wire, a `video` acknowledgement and uncorrelated recovery's verified
+	// representative (rule 3).
+	"happyhorse-1.1": {
+		page: `${toapisVideoPage}/happyhorse/generation`,
+		title: "HappyHorse 1.1 API reference",
+		representative: null,
+		verifiedFor:
+			"text-to-video with an action, a video acknowledgement and no request lookup, reading the clip by its task ID",
+	},
+	// HappyHorse's acknowledgement and recovery on a plain tier and ratio wire (rule 3); each page
+	// states one output.
+	"gemini-omni-flash-preview-official": {
+		page: `${toapisVideoPage}/gemini-omni-flash-preview-official/generation`,
+		title: "Gemini Omni Flash API reference",
+		representative: "happyhorse-1.1",
+		ownCheck,
+	},
+	"gemini-omni-1.1-flash-preview-official": {
+		page: `${toapisVideoPage}/gemini-omni-1.1-flash-preview-official/generation`,
+		title: "Gemini Omni 1.1 API reference",
+		representative: "happyhorse-1.1",
+		ownCheck,
+	},
+	// The Seedance wire with business-ID lookup; the page documents no fallback (rule 3).
+	...Object.fromEntries(
+		["MiniMax-H3", "MiniMax-H3-Highspeed", "MiniMax-H3-Lite", "MiniMax-H3-Max"].map((model) => [
+			model,
+			{
+				page: `${toapisVideoPage}/minimax-h3/generation`,
+				title: "MiniMax Hailuo H3 API reference",
+				representative: "Seedance 2 Mini",
+				ownCheck,
+				routing: model === "MiniMax-H3-Max" ? h3MaxExpansionDisclosure : null,
+			},
+		]),
+	),
 };
 
 /** Seed and watermark as Review states them, where the row offers them. */
@@ -253,15 +321,19 @@ function admittedTextWording(row: VideoQueueRow, input?: Readonly<Record<string,
 		samePath: admitted.representative
 			? `Same request path as verified ${admitted.representative} on ToAPIs. ${read} ${admitted.ownCheck ?? "This model was not tested individually."}`
 			: `${row.key.model} is the verified ToAPIs representative for ${admitted.verifiedFor ?? "text-to-video with seconds, a ratio in size and a fixed 720p"}. ${read}`,
-		save: [saveDisclosure({ save: row.save ?? null }), limits].filter(Boolean).join(" "),
-		...(row.countNote !== undefined && {
+		save: [saveDisclosure({ save: row.save ?? null }), admitted.durationNote, limits]
+			.filter(Boolean)
+			.join(" "),
+		...((row.countNote !== undefined || row.containerNote !== undefined) && {
 			output: [
-				unstatedCountDisclosure,
+				// A page that states one output keeps the family's sentence.
+				row.countNote !== undefined ? unstatedCountDisclosure : "ToAPIs returns one video.",
 				...(row.containerNote !== undefined ? [checkedContainerDisclosure] : []),
 			].join(" "),
 		}),
 		// Wan's page documents no fallback; its Review states the missing lookup instead.
 		...(row.recovery === "uncorrelated" && { routing: uncorrelatedDisclosure }),
+		...(admitted.routing !== undefined && { routing: admitted.routing ?? undefined }),
 		...(scalarOptions.length && { scalarOptions }),
 		evidence: { url: admitted.page, date: row.page.accessed, title: admitted.title },
 	};

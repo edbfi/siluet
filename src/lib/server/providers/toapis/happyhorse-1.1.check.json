@@ -1,0 +1,221 @@
+{
+	"model": "happyhorse-1.1",
+	"date": "2026-12-09",
+	"estimate": {
+		"credits": "38.57",
+		"basis": "12.857 credits / s at 720P × 3 s, model guide read 2026-12-09"
+	},
+	"page": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/videos/happyhorse/generation.md",
+		"sha256": "6d7f96c2c8f3f757532594ec194f149438f6e24a2e3db157c99f5346bb14a093"
+	},
+	"statusGuide": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
+		"sha256": "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63"
+	},
+	"redaction": "The one acknowledged task ID reads tsk_vid_REDACTED and the result URL https://REDACTED.",
+	"redactedFrom": {
+		"sha256": "f374f5300033efd06313549b2f4f7df58ed7ec8e2de161219f4b73ebe6310d22",
+		"note": "the private redacted record, kept outside Git with the raw record and the clip"
+	},
+	"request": {
+		"at": "2026-12-09T22:59:27.233Z",
+		"url": "https://toapis.com/v1/videos/generations",
+		"body": {
+			"model": "happyhorse-1.1",
+			"action": "text-to-video",
+			"prompt": "A paper boat drifts across a still pond at dawn.",
+			"duration": 3,
+			"resolution": "720P",
+			"aspect_ratio": "16:9",
+			"watermark": false
+		}
+	},
+	"acknowledgement": {
+		"at": "2026-12-09T22:59:28.824Z",
+		"status": 200,
+		"body": {
+			"id": "tsk_vid_REDACTED",
+			"task_id": "tsk_vid_REDACTED",
+			"object": "video",
+			"model": "happyhorse-1.1",
+			"status": "queued",
+			"progress": 0,
+			"created_at": 1796857168
+		}
+	},
+	"notes": [
+		{
+			"at": "2026-12-09",
+			"note": "The page states that submission returns object video and polling returns generation.task (222), so the submit rule accepts video here."
+		}
+	],
+	"reads": [
+		{
+			"at": "2026-12-09T22:59:39.968Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796857168,
+				"id": "tsk_vid_REDACTED",
+				"model": "happyhorse-1.1",
+				"object": "generation.task",
+				"progress": 20,
+				"status": "in_progress"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T22:59:51.112Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796857168,
+				"id": "tsk_vid_REDACTED",
+				"model": "happyhorse-1.1",
+				"object": "generation.task",
+				"progress": 20,
+				"status": "in_progress"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:00:01.843Z",
+			"status": 200,
+			"body": {
+				"progress": 20,
+				"status": "in_progress",
+				"created_at": 1796857168,
+				"id": "tsk_vid_REDACTED",
+				"model": "happyhorse-1.1",
+				"object": "generation.task"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:00:12.244Z",
+			"status": 200,
+			"body": {
+				"status": "in_progress",
+				"created_at": 1796857168,
+				"id": "tsk_vid_REDACTED",
+				"model": "happyhorse-1.1",
+				"object": "generation.task",
+				"progress": 30
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:00:22.649Z",
+			"status": 200,
+			"body": {
+				"status": "in_progress",
+				"created_at": 1796857168,
+				"id": "tsk_vid_REDACTED",
+				"model": "happyhorse-1.1",
+				"object": "generation.task",
+				"progress": 30
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:00:33.046Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796857168,
+				"id": "tsk_vid_REDACTED",
+				"model": "happyhorse-1.1",
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:00:45.376Z",
+			"status": 200,
+			"body": {
+				"model": "happyhorse-1.1",
+				"object": "generation.task",
+				"progress": 99,
+				"status": "in_progress",
+				"created_at": 1796857168,
+				"id": "tsk_vid_REDACTED"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:00:55.564Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796857168,
+				"finished_at": 1796857243,
+				"id": "tsk_vid_REDACTED",
+				"progress": 100,
+				"status": "completed",
+				"completed_at": 1796857243,
+				"expires_at": 1799449243,
+				"model": "happyhorse-1.1",
+				"object": "generation.task",
+				"result": {
+					"type": "video",
+					"data": [
+						{
+							"url": "https://REDACTED",
+							"format": "mp4"
+						}
+					]
+				}
+			},
+			"usage": {
+				"charge_type": "per_second",
+				"output_seconds": 3
+			},
+			"billing": {
+				"status": "settled",
+				"credits": "38.5712",
+				"cost_usd": "0.192856"
+			}
+		}
+	],
+	"download": {
+		"at": "2026-12-09T23:00:56.245Z",
+		"status": 200,
+		"bytes": 1597119,
+		"sha256": "d43fdccaf4f31c158816309eda08b108dd23f8bf9898a2bc1ddada89fb31926a",
+		"contentType": "video/mp4"
+	},
+	"file": {
+		"sha256": "d43fdccaf4f31c158816309eda08b108dd23f8bf9898a2bc1ddada89fb31926a",
+		"bytes": 1597119,
+		"brand": "isom",
+		"frame": {
+			"width": 1280,
+			"height": 720
+		},
+		"duration": 3.163,
+		"tracks": [
+			{
+				"type": "video",
+				"samples": 73
+			},
+			{
+				"type": "audio",
+				"samples": 75
+			}
+		]
+	},
+	"outcome": "mp4"
+}

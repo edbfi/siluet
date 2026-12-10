@@ -147,8 +147,11 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				body: payload,
 			});
 			const result = task(response.body, business, payload.model, objects);
+			// The submit rule: a `task_id` beside `id` names the same task. Reads document `id` alone.
 			if (response.ok)
-				return result && result.error == null
+				return result &&
+					result.error == null &&
+					(!("task_id" in result) || result.task_id === result.id)
 					? { kind: "accepted", taskId: result.id }
 					: { kind: "unknown" };
 			if (submitThrottled(response.status, response.category, response.body))

@@ -520,6 +520,30 @@ describe("Wan 3.0's uncorrelated submission and reads", () => {
 	const completed = record.reads.at(-1) as (typeof record.reads)[number];
 	const completedBody = { ...completed.body, usage: completed.usage, billing: completed.billing };
 
+	test("an acknowledgement carrying task_id must carry the same ID as id", async () => {
+		for (const [taskField, expected] of [
+			[taskId, { kind: "accepted", taskId }],
+			["tsk_vid_other", { kind: "unknown" }],
+			[null, { kind: "unknown" }],
+		] as const) {
+			const adapter = createToapisVideo(async () => Response.json({ ...ack, task_id: taskField }));
+			expect(await adapter.submit("fixture", body, null, ["video", "generation.task"])).toEqual(
+				expected,
+			);
+		}
+	});
+
+	test("a status read is judged by its documented id alone: an undocumented task_id never pauses it", async () => {
+		const adapter = createToapisVideo(async () =>
+			Response.json({ ...record.reads[0].body, task_id: "tsk_vid_other" }),
+		);
+		expect(await adapter.status("fixture", null, taskId, body.model)).toMatchObject({
+			kind: "observed",
+			state: "waiting",
+			taskId,
+		});
+	});
+
 	test("other rows still accept only generation.task on submit", async () => {
 		const adapter = createToapisVideo(async () =>
 			Response.json({ ...envelope, model: flashBody.model, object: "video" }),

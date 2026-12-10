@@ -1,0 +1,214 @@
+{
+	"model": "wan2.6",
+	"date": "2026-12-09",
+	"estimate": {
+		"credits": "24",
+		"basis": "12 credits / s at 720p × 2 s (480p is not offered), model guide read 2026-12-09"
+	},
+	"page": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/videos/wan2.6/generation.md",
+		"sha256": "a8a3e900f582e23b42b687a8b9fc5a61a35d16dc71e39c80cc6f4080819f90c9"
+	},
+	"statusGuide": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
+		"sha256": "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63"
+	},
+	"redaction": "The one acknowledged task ID reads tsk_vid_REDACTED and the result URL https://REDACTED.",
+	"redactedFrom": {
+		"sha256": "00a3c82c550ef9f41315fc686a085c0fd7dfe87a6fa5baac906195d5c87c12a4",
+		"note": "the private redacted record, kept outside Git with the raw record and the clip"
+	},
+	"request": {
+		"at": "2026-12-09T22:54:28.030Z",
+		"url": "https://toapis.com/v1/videos/generations",
+		"body": {
+			"model": "wan2.6",
+			"prompt": "A paper boat drifts across a still pond at dawn.",
+			"duration": 2,
+			"resolution": "720p",
+			"aspect_ratio": "16:9",
+			"audio": true,
+			"watermark": false,
+			"prompt_extend": true
+		}
+	},
+	"acknowledgement": {
+		"at": "2026-12-09T22:54:29.013Z",
+		"status": 200,
+		"body": {
+			"id": "tsk_vid_REDACTED",
+			"object": "video",
+			"model": "wan2.6",
+			"status": "queued",
+			"progress": 0,
+			"created_at": 1796856868
+		}
+	},
+	"notes": [
+		{
+			"at": "2026-12-09T22:54:29.013Z",
+			"note": "acknowledgement not accepted by the submit rule; read-only recovery by task id for the charge only; no POST"
+		},
+		{
+			"at": "2026-12-09",
+			"note": "The acknowledgement carried object 'video', but the page states the object is 'always generation.task' (205), so the submit rule does not accept it and the check settles nothing for wan2.6. Every other identity fact passed: one POST with the prescribed body, read-only recovery by task id, every read generation.task with the same id and exact model, one mp4 item, settled charge, D6 passed. It matches the Wan 3.0 adoption limit except the acknowledgement's object label; adopting it needs a rule decision."
+		},
+		{
+			"at": "2026-12-09",
+			"note": "The request asked for resolution 720p at 16:9 (page: 1280×720), but the clip is 1920 × 1080 (H.264 High, 30 fps, AAC-LC 44.1 kHz stereo). The charge settled at the 720p rate (24 credits for 2 s)."
+		}
+	],
+	"reads": [
+		{
+			"at": "2026-12-09T22:54:39.578Z",
+			"status": 200,
+			"body": {
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress",
+				"created_at": 1796856868,
+				"id": "tsk_vid_REDACTED",
+				"model": "wan2.6"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T22:54:50.272Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796856868,
+				"id": "tsk_vid_REDACTED",
+				"model": "wan2.6",
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T22:55:00.576Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796856868,
+				"id": "tsk_vid_REDACTED",
+				"model": "wan2.6",
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T22:55:11.202Z",
+			"status": 200,
+			"body": {
+				"status": "in_progress",
+				"created_at": 1796856868,
+				"id": "tsk_vid_REDACTED",
+				"model": "wan2.6",
+				"object": "generation.task",
+				"progress": 30
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T22:55:21.504Z",
+			"status": 200,
+			"body": {
+				"progress": 30,
+				"status": "in_progress",
+				"created_at": 1796856868,
+				"id": "tsk_vid_REDACTED",
+				"model": "wan2.6",
+				"object": "generation.task"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T22:55:31.788Z",
+			"status": 200,
+			"body": {
+				"model": "wan2.6",
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress",
+				"created_at": 1796856868,
+				"id": "tsk_vid_REDACTED"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T22:55:44.033Z",
+			"status": 200,
+			"body": {
+				"completed_at": 1796856941,
+				"id": "tsk_vid_REDACTED",
+				"result": {
+					"type": "video",
+					"data": [
+						{
+							"url": "https://REDACTED",
+							"format": "mp4"
+						}
+					]
+				},
+				"created_at": 1796856868,
+				"expires_at": 1799448941,
+				"finished_at": 1796856941,
+				"model": "wan2.6",
+				"object": "generation.task",
+				"progress": 100,
+				"status": "completed"
+			},
+			"usage": {
+				"charge_type": "per_second",
+				"output_seconds": 2
+			},
+			"billing": {
+				"status": "settled",
+				"credits": "24",
+				"cost_usd": "0.12"
+			}
+		}
+	],
+	"download": {
+		"at": "2026-12-09T22:55:44.502Z",
+		"status": 200,
+		"bytes": 1998503,
+		"sha256": "49bb5d67444463d4dcd9e4871c3a68d0861e5d9bb731d6e9fc58147e4b721772",
+		"contentType": "video/mp4"
+	},
+	"file": {
+		"sha256": "49bb5d67444463d4dcd9e4871c3a68d0861e5d9bb731d6e9fc58147e4b721772",
+		"bytes": 1998503,
+		"brand": "isom",
+		"frame": {
+			"width": 1920,
+			"height": 1080
+		},
+		"duration": 2.035,
+		"tracks": [
+			{
+				"type": "video",
+				"samples": 60
+			},
+			{
+				"type": "audio",
+				"samples": 89
+			}
+		]
+	},
+	"outcome": "other"
+}

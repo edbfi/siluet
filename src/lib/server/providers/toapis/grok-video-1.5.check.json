@@ -1,0 +1,155 @@
+{
+	"model": "grok-video-1.5",
+	"date": "2026-12-09",
+	"estimate": {
+		"credits": "2.04",
+		"basis": "2.04 credits / s at 480p × 1 s, model guide read 2026-12-09"
+	},
+	"page": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/videos/grok-video-1.5/generation.md",
+		"sha256": "d1d173d17c0b03925b2498f3cac7d50c0520965dddfeda8d16ce20873e573089"
+	},
+	"statusGuide": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
+		"sha256": "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63"
+	},
+	"redaction": "The one acknowledged task ID reads tsk_vid_REDACTED and the result URL https://REDACTED.",
+	"redactedFrom": {
+		"sha256": "6b81cba072d2a3046aa58cc8c65a7fe6120c980f4fa87fd521bf774e8b85503b",
+		"note": "the private redacted record, kept outside Git with the raw record and the clip"
+	},
+	"request": {
+		"at": "2026-12-09T22:52:39.597Z",
+		"url": "https://toapis.com/v1/videos/generations",
+		"body": {
+			"model": "grok-video-1.5",
+			"prompt": "A paper boat drifts across a still pond at dawn.",
+			"video_generation_mode": "text_to_video",
+			"duration": 1,
+			"resolution": "480p",
+			"aspect_ratio": "16:9",
+			"disable_nsfw": false
+		}
+	},
+	"acknowledgement": {
+		"at": "2026-12-09T22:52:42.911Z",
+		"status": 200,
+		"body": {
+			"created_at": 1796856762,
+			"id": "tsk_vid_REDACTED",
+			"metadata": {},
+			"model": "grok-video-1.5",
+			"object": "generation.task",
+			"progress": 0,
+			"status": "queued"
+		}
+	},
+	"reads": [
+		{
+			"at": "2026-12-09T22:52:53.658Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796856762,
+				"id": "tsk_vid_REDACTED",
+				"model": "grok-video-1.5",
+				"object": "generation.task",
+				"progress": 0,
+				"status": "queued"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T22:53:04.018Z",
+			"status": 200,
+			"body": {
+				"progress": 0,
+				"status": "queued",
+				"created_at": 1796856762,
+				"id": "tsk_vid_REDACTED",
+				"model": "grok-video-1.5",
+				"object": "generation.task"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T22:53:17.644Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796856762,
+				"id": "tsk_vid_REDACTED",
+				"model": "grok-video-1.5",
+				"object": "generation.task",
+				"progress": 99,
+				"status": "in_progress"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T22:53:27.824Z",
+			"status": 200,
+			"body": {
+				"id": "tsk_vid_REDACTED",
+				"model": "grok-video-1.5",
+				"object": "generation.task",
+				"result": {
+					"type": "video",
+					"data": [
+						{
+							"url": "https://REDACTED",
+							"format": "mp4"
+						}
+					]
+				},
+				"completed_at": 1796856797,
+				"created_at": 1796856762,
+				"expires_at": 1799448797,
+				"progress": 100,
+				"status": "completed",
+				"finished_at": 1796856797
+			},
+			"usage": {
+				"charge_type": "per_second",
+				"output_seconds": 1
+			},
+			"billing": {
+				"status": "settled",
+				"credits": "2.04",
+				"cost_usd": "0.0102"
+			}
+		}
+	],
+	"download": {
+		"at": "2026-12-09T22:53:28.219Z",
+		"status": 200,
+		"bytes": 318759,
+		"sha256": "d2945bf3078e7637d1c56701b0e9e53a0beea7eb04a01a0952bdad47e6c96609",
+		"contentType": "video/mp4"
+	},
+	"file": {
+		"sha256": "d2945bf3078e7637d1c56701b0e9e53a0beea7eb04a01a0952bdad47e6c96609",
+		"bytes": 318759,
+		"brand": "isom",
+		"frame": {
+			"width": 848,
+			"height": 480
+		},
+		"duration": 1.042,
+		"tracks": [
+			{
+				"type": "video",
+				"samples": 25
+			},
+			{
+				"type": "audio",
+				"samples": 48
+			}
+		]
+	},
+	"outcome": "mp4"
+}

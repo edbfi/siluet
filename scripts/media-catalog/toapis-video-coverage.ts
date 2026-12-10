@@ -202,7 +202,137 @@ const admittedOptions: Readonly<Record<string, readonly DerivedOption[]>> = {
 	// https://docs.toapis.com/docs/en/api-reference/videos/wan3.0/generation
 	"wan3.0-video": wanOptions(),
 	"wan3.0-video-prime": wanOptions(),
+	// https://docs.toapis.com/docs/en/api-reference/videos/grok-video-1.5/generation
+	"grok-video-1.5": [
+		envelopePrompt,
+		{
+			field: "duration",
+			kind: "integer",
+			domain: { values: integers(1, 15) },
+			default: resolved(8),
+		},
+		{
+			field: "resolution",
+			kind: "enum",
+			domain: { values: ["480p", "720p", "1080p"] },
+			default: resolved("720p"),
+		},
+		{
+			field: "aspect_ratio",
+			kind: "enum",
+			domain: { values: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"] },
+			default: resolved("16:9"),
+		},
+	],
+	// https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation
+	"MiniMax-H3": h3Options(4, ["2K", "768p"], "2K", true),
+	"MiniMax-H3-Highspeed": h3Options(4, ["480P", "768P"], "768P", true),
+	"MiniMax-H3-Lite": h3Options(4, ["480P", "768P"], "768P", true),
+	"MiniMax-H3-Max": h3Options(5, ["480P", "768P", "1080P"], "480P", false),
+	// https://docs.toapis.com/docs/en/api-reference/videos/gemini-omni-flash-preview-official/generation
+	"gemini-omni-flash-preview-official": geminiOptions(["720p"], null),
+	// https://docs.toapis.com/docs/en/api-reference/videos/gemini-omni-1.1-flash-preview-official/generation
+	"gemini-omni-1.1-flash-preview-official": geminiOptions(["360p", "720p", "1080p", "4K"], 6),
+	// https://docs.toapis.com/docs/en/api-reference/videos/happyhorse/generation
+	"happyhorse-1.1": [
+		{
+			field: "prompt",
+			kind: "free-text",
+			domain: { maxLength: 5000 },
+			default: unresolved("a prompt is required"),
+		},
+		{
+			field: "duration",
+			kind: "integer",
+			domain: { values: integers(3, 15) },
+			default: resolved(5),
+		},
+		{
+			field: "resolution",
+			kind: "enum",
+			domain: { values: ["720P", "1080P"] },
+			default: resolved("1080P"),
+		},
+		{
+			field: "aspect_ratio",
+			kind: "enum",
+			domain: { values: ["16:9", "9:16", "1:1", "4:3", "3:4", "4:5", "5:4", "9:21", "21:9"] },
+			default: resolved("16:9"),
+		},
+		{
+			field: "seed",
+			kind: "integer",
+			domain: { minimum: 1, maximum: 2_147_483_647 },
+			default: unresolved("optional; omitted when unset"),
+			unlisted: {
+				values: "0",
+				state: "unknown",
+				reason: "the page passes seed 0 only as metadata.seed, a nested object",
+				question: 11,
+			},
+		},
+		{
+			field: "watermark",
+			kind: "boolean",
+			domain: { values: [false, true] },
+			default: resolved(false),
+		},
+	],
 };
+
+/**
+ * The MiniMax H3 page's text options for one ID (rule 3): a prompt of up to 7,000 characters (46),
+ * its durations and tiers (14, 52, 58–63), the six explicit ratios (71–73) and the watermark (150).
+ * H3, Highspeed and Lite take a seed with no stated bounds (156); Max alone takes
+ * `metadata.extra.prompt_expansion_mode` (172–180), a nested object the family has not qualified.
+ */
+function h3Options(min: number, tiers: string[], tier: string, seed: boolean): DerivedOption[] {
+	return [
+		{
+			field: "prompt",
+			kind: "free-text",
+			domain: { maxLength: 7000 },
+			default: unresolved("a prompt is required"),
+		},
+		{
+			field: "duration",
+			kind: "integer",
+			domain: { values: integers(min, 15) },
+			default: resolved(5),
+		},
+		{ field: "resolution", kind: "enum", domain: { values: tiers }, default: resolved(tier) },
+		{
+			field: "aspect_ratio",
+			kind: "enum",
+			domain: { values: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] },
+			default: resolved("16:9"),
+		},
+		{
+			field: "watermark",
+			kind: "boolean",
+			domain: { values: [false, true] },
+			default: resolved(false),
+		},
+		...(seed
+			? [
+					{
+						field: "seed",
+						kind: "integer",
+						domain: {},
+						default: unresolved("optional; omitted when unset"),
+					} satisfies DerivedOption,
+				]
+			: [
+					{
+						field: "metadata.extra.prompt_expansion_mode",
+						kind: "construct",
+						domain: { values: ["disabled", "balanced", "quality"] },
+						default: resolved("balanced"),
+						gap: { state: "pending", reason: "uses nested object" },
+					} satisfies DerivedOption,
+				]),
+	];
+}
 
 /**
  * Wan 3.0's documented text options on the `ratio` wire (G11a Wan 3.0 amendment). `adaptive`, the
@@ -258,6 +388,59 @@ function wanOptions(): DerivedOption[] {
 			domain: {},
 			default: unresolved("optional negative prompt may be omitted"),
 			gap: { state: "unknown", reason: "free text: question 6", question: 6 },
+		},
+	];
+}
+
+/**
+ * A Gemini Omni Official page's text options (rule 3): 3–10 s, its tiers and 16:9 or 9:16, and in
+ * `metadata` the numbers `temperature` (0–2) and `topP` (0–1) and the task mode. Gemini Omni Flash
+ * states no default duration: left out, the model chooses about 10 s, with no stated bound. 1.1
+ * defaults to 6 s.
+ */
+function geminiOptions(tiers: string[], seconds: number | null): DerivedOption[] {
+	const metadataNumber = (field: string, maximum: number): DerivedOption => ({
+		field,
+		kind: "number",
+		domain: { minimum: 0, maximum },
+		default: unresolved("optional; omitted when unset"),
+	});
+	return [
+		envelopePrompt,
+		{
+			field: "duration",
+			kind: "integer",
+			domain: { values: integers(3, 10) },
+			...(seconds === null
+				? {
+						default: unresolved("omitted, the model chooses about 10 seconds"),
+						unlisted: {
+							values: "omitted",
+							state: "unknown",
+							reason:
+								"left out, the model chooses the duration, about 10 seconds, and no output bound is documented",
+							question: 11,
+						},
+					}
+				: { default: resolved(seconds) }),
+		},
+		{ field: "resolution", kind: "enum", domain: { values: tiers }, default: resolved("720p") },
+		{
+			field: "aspect_ratio",
+			kind: "enum",
+			domain: { values: ["16:9", "9:16"] },
+			default: resolved("16:9"),
+		},
+		metadataNumber("metadata.temperature", 2),
+		metadataNumber("metadata.topP", 1),
+		{
+			field: "metadata.task",
+			kind: "construct",
+			domain: {
+				values: ["text_to_video", "image_to_video", "reference_to_video", "edit", "extend"],
+			},
+			default: unresolved("left out, the model infers the task from the prompt and media"),
+			gap: { state: "pending", reason: "uses nested object" },
 		},
 	];
 }

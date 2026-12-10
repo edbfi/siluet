@@ -39,6 +39,18 @@
 			"queue": "one signed text-to-video generation under its business ID, with disable_nsfw false, unknown-total consent and zero retries",
 			"optionCoverage": "partial"
 		},
+		"toapis-grok-text": {
+			"addedSinceBaseline": true,
+			"review": "duration, tier and ratio with the text generation mode fixed, the no-lookup warning, the unstated-count and container disclosures, ToAPIs' eligibility note, unknown total and Gallery limits",
+			"queue": "one signed text-to-video generation without a business ID, read only by its acknowledged task ID under the submitting key, with disable_nsfw false, unknown-total consent and zero retries",
+			"optionCoverage": "partial"
+		},
+		"toapis-happyhorse-text": {
+			"addedSinceBaseline": true,
+			"review": "duration, tier, ratio, watermark and optional seed with the text action fixed, the prompt's refused sequences, the no-lookup warning, ToAPIs' open-absent disable_nsfw disclosure, the unstated-count and container disclosures, unknown total and Gallery limits",
+			"queue": "one signed text-to-video generation without a business ID, read only by its acknowledged task ID under the submitting key, with disable_nsfw false, unknown-total consent and zero retries",
+			"optionCoverage": "partial"
+		},
 		"toapis-wan-text": {
 			"addedSinceBaseline": true,
 			"review": "the ratio wire's duration, tier and ratio with audio, watermark, prompt rewriting and optional seed, the no-lookup warning, the unstated-count and container disclosures, ToAPIs' eligibility note, unknown total and Gallery limits",
@@ -3428,6 +3440,7 @@
 					],
 					"contract": "documented",
 					"sources": ["gemini-omni-1.1-flash-preview-official"],
+					"d4": "open-absent",
 					"variant": "Official 1.1 Interactions channel. metadata.task selects five operations; 3–10s, 360p/720p/1080p/4K, max 10 images/3 videos. Edit and extend need video_list and omit ratio; extend disallows previous_interaction_id and duration means continuation length."
 				},
 				{
@@ -3474,6 +3487,7 @@
 					],
 					"contract": "documented",
 					"sources": ["gemini-omni-flash-preview-official"],
+					"d4": "open-absent",
 					"variant": "Official Interactions channel. metadata.task can select five operations; up to 10 images/3 videos, 720p only, maximum 10s. Extend requires source video with no previous_interaction_id, and ratio is omitted for edit/extend."
 				},
 				{
@@ -3580,8 +3594,10 @@
 					"media": "video",
 					"route": "POST /v1/videos/generations",
 					"operations": ["text-to-video", "first-frame-to-video", "image-reference-to-video"],
+					"support": { "text-to-video": "toapis-grok-text" },
 					"contract": "documented",
 					"sources": ["grok-video-1.5"],
+					"d4": "declared",
 					"variant": "video_generation_mode=text_to_video/first_frame_image_to_video/reference_images_to_video. Explicit reference mode distinguishes one reference from legacy first frame; 1–7 refs. Channel compatibility can weaken first-frame enforcement or reject mode/transport.",
 					"gaps": [
 						"Marketplace mentions voice reference but no voice-reference request field is documented. Extend/remix contract unknown for this ID."
@@ -3597,8 +3613,10 @@
 						"image-reference-to-video",
 						"video-edit"
 					],
+					"support": { "text-to-video": "toapis-happyhorse-text" },
 					"contract": "documented",
 					"sources": ["happyhorse"],
+					"d4": "open-absent",
 					"variant": "action=text-to-video/image-to-video/reference-to-video/video-edit. Omitted action detects first-frame vs text; explicit edit takes url plus optional up to five image refs and audio_setting auto/origin. Reference mode needs 1–9 images."
 				},
 				{

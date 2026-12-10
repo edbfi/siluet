@@ -14,9 +14,11 @@ import {
 	chooseVideoOption,
 	createDerivedVideoDraft,
 	frameValueLabel,
+	refusalReason,
 	rowPromptLimit,
 	selectableValue,
 	validateDerivedVideoDraft,
+	videoChangeAnnouncement,
 } from "./derived-video";
 
 const keyOf = (model: string): QueueKey<"text-to-video"> => ({
@@ -246,4 +248,88 @@ test("Mini text scalars require exact types and preserve omitted request bytes",
 			expect(checked).toMatchObject({ ok: false, errors: { [wire]: expect.any(String) } });
 		}
 	}
+});
+
+test("ToAPIs happyhorse-1.1 refuses a prompt containing `<|` or `|>`, and allows 5,000 characters", () => {
+	const row = toapisVideoQueueRowFor({
+		provider: "toapis",
+		model: "happyhorse-1.1",
+		route: "POST /v1/videos/generations",
+		operation: "text-to-video",
+	});
+	if (!row) throw new Error("Missing happyhorse-1.1.");
+	const draft = createDerivedVideoDraft(row, "A horse gallops at dawn");
+	expect(validateDerivedVideoDraft(row, draft)).toMatchObject({ ok: true });
+	for (const prompt of ["A <|horse", "A horse|> gallops", "<|>"])
+		expect(validateDerivedVideoDraft(row, { ...draft, prompt })).toEqual({
+			ok: false,
+			errors: {
+				prompt: "Remove “<|” and “|>” from the prompt: ToAPIs refuses them for this model.",
+			},
+		});
+	// A lone `<` or `|` is fine.
+	expect(validateDerivedVideoDraft(row, { ...draft, prompt: "a < b | c > d" })).toMatchObject({
+		ok: true,
+	});
+	expect(validateDerivedVideoDraft(row, { ...draft, prompt: "a".repeat(5000) })).toMatchObject({
+		ok: true,
+	});
+	expect(validateDerivedVideoDraft(row, { ...draft, prompt: "a".repeat(5001) })).toMatchObject({
+		ok: false,
+		errors: { prompt: "Shorten the prompt to 5,000 characters." },
+	});
+	// No other row refuses them.
+	const mini = toapisVideoQueueRowFor({
+		provider: "toapis",
+		model: "seedance-2-mini",
+		route: "POST /v1/videos/generations",
+		operation: "text-to-video",
+	});
+	if (!mini) throw new Error("Missing Mini.");
+	expect(
+		validateDerivedVideoDraft(mini, { ...createDerivedVideoDraft(mini), prompt: "A <|horse|>" }),
+	).toMatchObject({ ok: true });
+});
+
+test("H3 Max refuses a watermark at 1080P: moving to 1080P turns it off, and at 1080P it is not offered", () => {
+	const row = toapisVideoQueueRowFor({
+		provider: "toapis",
+		model: "MiniMax-H3-Max",
+		route: "POST /v1/videos/generations",
+		operation: "text-to-video",
+	});
+	if (!row) throw new Error("Missing MiniMax-H3-Max.");
+	const at768 = { ...createDerivedVideoDraft(row).options, resolution: "768P", watermark: true };
+	// 768P takes a watermark.
+	expect(selectableValue(row, at768, "watermark", true)).toBe(true);
+	expect(refusalReason(row, at768, "watermark", true)).toBeNull();
+	// Moving to 1080P resets it to off and says so.
+	expect(chooseVideoOption(row, at768, "resolution", "1080P")).toEqual({
+		options: { ...at768, resolution: "1080P", watermark: false },
+		changes: [{ wire: "watermark", from: true, to: false }],
+	});
+	// The announcement says on and off, as the rest of the composer does.
+	const moved = chooseVideoOption(row, at768, "resolution", "1080P");
+	expect(videoChangeAnnouncement(moved.changes, "resolution", "1080P")).toBe(
+		"Watermark changed from on to off, which this model offers with 1080P.",
+	);
+	expect(frameValueLabel("watermark", true)).toBe("on");
+	expect(frameValueLabel("watermark", false)).toBe("off");
+	// At 1080P a watermark is not offered, with the composer's reason.
+	const at1080 = { ...at768, resolution: "1080P", watermark: false };
+	expect(selectableValue(row, at1080, "watermark", true)).toBe(false);
+	expect(selectableValue(row, at1080, "watermark", false)).toBe(true);
+	expect(refusalReason(row, at1080, "watermark", true)).toBe(
+		"This model does not offer watermark with a 1080P resolution.",
+	);
+	// The validator gives the same reason for a forged draft.
+	expect(
+		validateDerivedVideoDraft(row, {
+			...createDerivedVideoDraft(row, "A boat"),
+			options: { ...at1080, watermark: true },
+		}),
+	).toEqual({
+		ok: false,
+		errors: { watermark: "This model does not offer watermark with a 1080P resolution." },
+	});
 });

@@ -251,14 +251,15 @@ export function createJobTracking(
 		const held =
 			contract === "held" ||
 			(toapisVideo &&
-				((business === null && !recovery) ||
+				((business === null && recovery?.mode !== "uncorrelated") ||
 					(contract === "shipped" && model !== seedanceOperation.key.model)));
 		// A set reads its result by position: Poyo.ai's from S1, ToAPIs' from T2.
 		const setSave = !held && media === "image" ? contractSetSave(reserved.contract) : null;
 		const videoRead =
 			!held && toapisVideo && (business !== null || reserved.task_id !== null)
 				? await video.status(key, business, reserved.task_id, model, {
-						container: recovery?.container,
+						// A paid check settled the container, whichever recovery the row has (rule 3).
+						container: recovery?.containerChecked ?? false,
 					})
 				: null;
 		const observation: TaskObservation = held

@@ -115,10 +115,14 @@ test("model switch keeps prompt, clears consent, and a Poyo-only owner saves one
 		await page.setViewportSize({ width: 320, height: 800 });
 		await page.goto(`${origin}/video`);
 		const picker = page.getByLabel("Video model and provider");
-		await expect(picker.locator("option", { hasText: "H3 Max · ToAPIs" })).toBeDisabled();
-		await expect(picker.locator("option", { hasText: "H3 Max · ToAPIs" })).toContainText(
-			"Not available on ToAPIs in this release",
-		);
+		// ToAPIs MiniMax-H3-Max queues text-to-video on its container check (rule 3), so it lists
+		// under the ToAPIs Queue group, not as an unavailable route.
+		await expect(picker.locator("option", { hasText: "H3 Max · ToAPIs" })).toHaveCount(0);
+		const toapisMax = picker
+			.locator('optgroup[label="ToAPIs video · Queue"]')
+			.locator('option[value="toapis:MiniMax-H3-Max"]');
+		await expect(toapisMax).toBeEnabled();
+		await expect(toapisMax).toHaveText("MiniMax-H3-Max · MP4");
 		const promptField = page.getByRole("textbox", { name: "Prompt" });
 		await promptField.fill(prompt);
 		await page.getByLabel("Duration (seconds)").selectOption("4");

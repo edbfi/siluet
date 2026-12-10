@@ -7,7 +7,14 @@ import { briaWebpKey, localWebpClass } from "../image-studio/bria-webp";
 import type { FilteringEvidence } from "./filtering";
 import type { QueueKey } from "./queue-row";
 
-import { extTextKey, miniImageAudioKey, miniTextKey, wanTextKey } from "./toapis-video-rows";
+import {
+	extTextKey,
+	grokTextKey,
+	happyhorseTextKey,
+	miniImageAudioKey,
+	miniTextKey,
+	wanTextKey,
+} from "./toapis-video-rows";
 
 export type DerivedVerifiedOperation = {
 	readonly key: QueueKey;
@@ -56,6 +63,22 @@ export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		classes: ["enum", "integer", "boolean", "optional seed"],
 		profile: "toapis-wan-text",
 		evidence: { d4: "declared" },
+	},
+	{
+		// `video_generation_mode` on the `aspect_ratio` wire with uncorrelated recovery and a
+		// `generation.task` acknowledgement (rule 3): a container settled by its own paid check.
+		key: grokTextKey,
+		classes: ["enum", "integer"],
+		profile: "toapis-grok-text",
+		evidence: { d4: "declared" },
+	},
+	{
+		// `action` on the `aspect_ratio` wire with uncorrelated recovery and a `video`
+		// acknowledgement carrying a matching `task_id` (rule 3), open-absent D4.
+		key: happyhorseTextKey,
+		classes: ["enum", "integer", "boolean", "optional seed"],
+		profile: "toapis-happyhorse-text",
+		evidence: { d4: "open-absent" },
 	},
 	{
 		// One public reference image beside one public audio reference (G11c).

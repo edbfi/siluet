@@ -1,6 +1,15 @@
 import { createHash } from "node:crypto";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import type { QueueRow } from "../../../shared/media-catalog/queue-row";
+import geminiOmni11 from "./gemini-omni-1.1-flash-preview-official.check.json";
+import geminiOmni from "./gemini-omni-flash-preview-official.check.json";
+import grok from "./grok-video-1.5.check.json";
+import happyhorse from "./happyhorse-1.1.check.json";
+import h3 from "./MiniMax-H3.check.json";
+import h3Highspeed from "./MiniMax-H3-Highspeed.check.json";
+import h3Lite from "./MiniMax-H3-Lite.check.json";
+import h3Max from "./MiniMax-H3-Max.check.json";
+import hailuo23 from "./MiniMax-Hailuo-2.3.check.json";
 import { videoStatusGuide } from "./video-status-guide";
 import standard from "./wan3.0-video.check.json";
 import prime from "./wan3.0-video-prime.check.json";
@@ -21,8 +30,24 @@ export type ContainerRecord = {
 	readonly outcome: string;
 };
 
-/** The committed check records. Each settles the container for its own ID alone. */
-export const containerRecords: readonly ContainerRecord[] = [standard, prime];
+/**
+ * The committed check records that settled MP4. Each settles the container for its own ID alone.
+ * The 2026-12-09 checks' other records (`wan2.6`, `kling-4.0`, `kling-4.0-flash`, the refused
+ * `MiniMax-Hailuo-02`) await an owner or council decision and stay unbound.
+ */
+export const containerRecords: readonly ContainerRecord[] = [
+	standard,
+	prime,
+	grok,
+	h3,
+	h3Highspeed,
+	h3Lite,
+	h3Max,
+	happyhorse,
+	hailuo23,
+	geminiOmni,
+	geminiOmni11,
+];
 
 /** A record's digest, over its canonical JSON. */
 export const containerRecordDigest = (record: ContainerRecord) =>
@@ -56,6 +81,16 @@ const ranUnder = {
 	page: "2d06c45f733cb58876f8f9f93e11121fa4a53a41b5541e65a22ec416d6f015a0",
 	statusGuide: "db6d92181116c2626d5ac868a8d847715c66c1dcefcf82af6121f6cfac3077f7",
 };
+// The 2026-12-09 checks ran under the pins they bind: on 2026-12-10 each page and the status guide
+// still hashed to the digest its record names, so no note carries earlier digests.
+const checked = (model: string, record: string, page: string): ContainerNote => ({
+	model,
+	reviewed: "2026-12-10",
+	record,
+	page,
+	statusGuide: guide,
+});
+const h3Page = "82b777cdef26df159938ce3fa9f602e21faf26f5341872701fdc8f0cb0e688e3";
 export const containerNotes: readonly ContainerNote[] = [
 	{
 		model: "wan3.0-video",
@@ -73,6 +108,49 @@ export const containerNotes: readonly ContainerNote[] = [
 		statusGuide: guide,
 		recordRanUnder: ranUnder,
 	},
+	checked(
+		"grok-video-1.5",
+		"00ca43c2d8e294fef611a70f1a4d9d292bd31dcaadbafde0b71ce0fac374b991",
+		"d1d173d17c0b03925b2498f3cac7d50c0520965dddfeda8d16ce20873e573089",
+	),
+	// One page for the four H3 IDs; each ID's own check binds its note.
+	checked("MiniMax-H3", "0e315fa249d2b98dde69f49279a7485ede18eecbc69e96fbade330a028ae2fb0", h3Page),
+	checked(
+		"MiniMax-H3-Highspeed",
+		"c68e6418ed8847ba3db7a7e04e2be297583782da942ef3e3f4811ed6e6b29a96",
+		h3Page,
+	),
+	checked(
+		"MiniMax-H3-Lite",
+		"e548ffb6a82cb3447cbfc55702d5f83bb6345b9030fce354c69bb85b5fa27c1e",
+		h3Page,
+	),
+	checked(
+		"MiniMax-H3-Max",
+		"b1c4413553c94021cd1e0ede4122cfacc76aae9a649a9e37b1dcdd03cf9f5563",
+		h3Page,
+	),
+	checked(
+		"happyhorse-1.1",
+		"a0ee85c6dd0441bd1d06a4f7996aa8ff24bf4fff2731d70ee61d792016320ba6",
+		"6d7f96c2c8f3f757532594ec194f149438f6e24a2e3db157c99f5346bb14a093",
+	),
+	// Settles the container only: the page states no ratio or output size, so frames still hold it.
+	checked(
+		"MiniMax-Hailuo-2.3",
+		"810474129eda42d452b540892eee2306cfa3f5235fa61ecbfe32c363c48a192e",
+		"75dc932f62542b63b5b37b99586f0925d3ef48e23040168940a7321ca12a6f8b",
+	),
+	checked(
+		"gemini-omni-flash-preview-official",
+		"272073efaf3f6e012714c780ebacfeeccc3f451a0f89b27e1f3a28a84cf48da8",
+		"46f7de343bf1e258bace3511a4fa2f20fd0a12f968362e71c17f3daccfcebe45",
+	),
+	checked(
+		"gemini-omni-1.1-flash-preview-official",
+		"70f40c6e163c69837880a57c8d658d36e62585f92ce78dcc241514fb9c369bfa",
+		"b8c82667793c707b75d3fa378c8c9811e548e0c3e7a7142bbf242489c4e79198",
+	),
 ];
 
 export const containerNoteBlocker =

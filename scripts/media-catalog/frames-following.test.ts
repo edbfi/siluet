@@ -246,7 +246,11 @@ describe("T5: the input-following rows without a ratio", () => {
 				22 + // Nano Banana 3, added at 31c3c39.
 				9 + // LTX 2.5's new shared OpenAPI input disputes Pro's duration, fps and resolution. (Seedance 1.5 Pro's three held cells became its three unsupported keys.)
 				20 - // The ToAPIs ledger's HappyWan, HappyWan Prime and Nano Banana 3 keys, with the Official edition's direct upscaling, pending until admitted.
-				6, // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
+				6 + // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
+				1 + // Rule 3's text keys: grok-video-1.5 is verified, holding 1080p at 21:9 and its prompt limit.
+				9 + // The four MiniMax H3 keys are covered: Max's expansion mode and held cells, H3's 2K cells and three seed bounds.
+				2 + // happyhorse-1.1 is verified, holding 1080P at 9:21 and 21:9 and its top-level seed 0.
+				9, // Both Gemini Omni Official keys are covered: their metadata, prompt limits, Flash's omitted duration and 1.1's 4K.
 		);
 	});
 });
@@ -477,7 +481,11 @@ describe("T6: the input-following rows with a ratio", () => {
 				22 + // Nano Banana 3, added at 31c3c39.
 				9 + // LTX 2.5's new shared OpenAPI input disputes Pro's duration, fps and resolution. (Seedance 1.5 Pro's three held cells became its three unsupported keys.)
 				20 - // The ToAPIs ledger's HappyWan, HappyWan Prime and Nano Banana 3 keys, with the Official edition's direct upscaling, pending until admitted.
-				6, // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
+				6 + // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
+				1 + // Rule 3's text keys: grok-video-1.5 is verified, holding 1080p at 21:9 and its prompt limit.
+				9 + // The four MiniMax H3 keys are covered: Max's expansion mode and held cells, H3's 2K cells and three seed bounds.
+				2 + // happyhorse-1.1 is verified, holding 1080P at 9:21 and 21:9 and its top-level seed 0.
+				9, // Both Gemini Omni Official keys are covered: their metadata, prompt limits, Flash's omitted duration and 1.1's 4K.
 		);
 	});
 });
@@ -674,7 +682,11 @@ describe("T7: the explicit-ratio rows", () => {
 				22 + // Nano Banana 3, added at 31c3c39.
 				9 + // LTX 2.5's new shared OpenAPI input disputes Pro's duration, fps and resolution. (Seedance 1.5 Pro's three held cells became its three unsupported keys.)
 				20 - // The ToAPIs ledger's HappyWan, HappyWan Prime and Nano Banana 3 keys, with the Official edition's direct upscaling, pending until admitted.
-				6, // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
+				6 + // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
+				1 + // Rule 3's text keys: grok-video-1.5 is verified, holding 1080p at 21:9 and its prompt limit.
+				9 + // The four MiniMax H3 keys are covered: Max's expansion mode and held cells, H3's 2K cells and three seed bounds.
+				2 + // happyhorse-1.1 is verified, holding 1080P at 9:21 and 21:9 and its top-level seed 0.
+				9, // Both Gemini Omni Official keys are covered: their metadata, prompt limits, Flash's omitted duration and 1.1's 4K.
 		);
 	});
 });

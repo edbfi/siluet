@@ -9,6 +9,7 @@ import {
 } from "../../../shared/video-studio/derived-video";
 import { fitsLabelFrame } from "../../../shared/video-studio/frame-limits";
 import { labelFrame } from "../../../shared/video-studio/frames";
+import { containerNoteProblem } from "./container-notes";
 import { countNoteProblem } from "./count-notes";
 import { toapisVideoQueueRowFor } from "./video-rows";
 import inventory from "./video-rows-inventory.json";
@@ -57,12 +58,12 @@ test("records an admission decision and public evidence for every G11 text-to-vi
 		.filter((model) => model !== "seedance-2-5");
 	expect([...seen].sort()).toEqual([...new Set(historical)].sort());
 	expect(byDisposition).toEqual({
-		correlation: 25,
-		"output-count": 14,
+		correlation: 21,
+		"output-count": 10,
 		redirected: 1,
 		unsupported: 1,
 		"exact-global-contract": 4,
-		covered: 6,
+		covered: 14,
 	});
 });
 
@@ -528,4 +529,268 @@ describe("Wan 3.0's two text rows", () => {
 				expect([...sent, ...recorded.map(({ wire }) => wire)]).not.toContain(platform);
 		},
 	);
+});
+
+// Rule 3: each ID's own paid check settled MP4 on 2026-12-09, and its page was re-read on
+// 2026-12-10 at the digest its record ran under.
+describe("the rule 3 text rows", () => {
+	const pin = (model: string) =>
+		String((inventory.text.find((entry) => entry.model === model) as { sha256: string }).sha256);
+	const text = (model: string) => {
+		const row = toapisVideoQueueRowFor({
+			provider: "toapis",
+			model,
+			route: "POST /v1/videos/generations",
+			operation: "text-to-video",
+		});
+		if (!row) throw new Error(`Missing ${model}.`);
+		return row;
+	};
+
+	test("grok-video-1.5 binds its page, decision 2, generation.task, both notes and its fixed text mode", () => {
+		const row = text("grok-video-1.5");
+		const { contract, ...descriptor } = row;
+		expect(contract).toBe(createHash("sha256").update(canonicalJson(descriptor)).digest("hex"));
+		expect(row.page).toEqual({ accessed: "2026-12-09", sha256: pin("grok-video-1.5") });
+		expect(row.save).toMatchObject({ seconds: 15, basis: "provider" });
+		expect(row.fixed).toEqual({ video_generation_mode: "text_to_video", disable_nsfw: false });
+		expect(row.d4).toEqual({ d4: "declared" });
+		expect(row.accountRegion).toBe(true);
+		expect(row.recovery).toBe("uncorrelated");
+		expect(row.submitObjects).toEqual(["generation.task"]);
+		expect(row.countNote).toEqual({
+			page: pin("grok-video-1.5"),
+			statusGuide: videoStatusGuide.sha256,
+		});
+		expect(countNoteProblem(row)).toBeNull();
+		expect(containerNoteProblem(row)).toBeNull();
+		expect(row.prompt).toMatchObject({ maxBytes: 4000, documented: false });
+		expect(row.fields.map(({ wire }) => wire)).toEqual(["duration", "resolution", "aspect_ratio"]);
+		expect(
+			row.recorded?.map(({ wire, line, reason, maxItems }) => [wire, line, reason, maxItems]),
+		).toEqual([
+			["image", 56, "another operation's media", undefined],
+			["input_reference", 62, "another operation's media", undefined],
+			["last_frame", 66, "another operation's media", undefined],
+			["reference_images", 70, "another operation's media", 7],
+		]);
+		// The page documents no callback, trace or business ID, so none is recorded or sent.
+		const sent = [...row.fields.map(({ wire }) => wire), ...Object.keys(row.fixed ?? {})];
+		for (const platform of ["callback_url", "trace_id", "client_business_id"])
+			expect([...sent, ...(row.recorded ?? []).map(({ wire }) => wire)]).not.toContain(platform);
+		// 23 of 24 cells: only 1080p at 21:9 is over Gallery's limits by label.
+		expect(row.cells?.offered).toHaveLength(23);
+		expect(row.cells?.held.map(({ cell }) => cell)).toEqual([
+			{ resolution: "1080p", aspect_ratio: "21:9" },
+		]);
+		for (const cell of row.cells?.offered ?? []) {
+			const frame = labelFrame(String(cell.resolution), String(cell.aspect_ratio));
+			expect(frame && fitsLabelFrame(frame)).toBe(true);
+		}
+		expect(row.fields.find(({ wire }) => wire === "resolution")?.preselect).toBe("1080p");
+		expect(row.fields.find(({ wire }) => wire === "aspect_ratio")?.preselect).toBe("16:9");
+	});
+
+	const h3Page = "82b777cdef26df159938ce3fa9f602e21faf26f5341872701fdc8f0cb0e688e3";
+	test.each([
+		["MiniMax-H3", 4, ["768p"], true],
+		["MiniMax-H3-Highspeed", 4, ["480P", "768P"], true],
+		["MiniMax-H3-Lite", 4, ["480P", "768P"], true],
+		["MiniMax-H3-Max", 5, ["480P", "768P", "1080P"], false],
+	] as const)(
+		"%s binds the H3 page, business-ID lookup, its own container note and its tiers",
+		(model, minSeconds, tiers, seed) => {
+			const row = text(model);
+			const { contract, ...descriptor } = row;
+			expect(contract).toBe(createHash("sha256").update(canonicalJson(descriptor)).digest("hex"));
+			expect(row.page).toEqual({ accessed: "2026-12-09", sha256: h3Page });
+			expect(pin(model)).toBe(h3Page);
+			expect(row.save).toMatchObject({ seconds: 15, basis: "provider" });
+			expect(row.fixed).toEqual({ disable_nsfw: false });
+			expect(row.d4).toEqual({ d4: "declared" });
+			expect(row.accountRegion).toBe(true);
+			// The page documents business-ID lookup (158–160): Siluet's ID is sent and recovered.
+			expect(row.recovery).toBeUndefined();
+			expect(row.submitObjects).toBeUndefined();
+			expect(row.countNote).toEqual({ page: h3Page, statusGuide: videoStatusGuide.sha256 });
+			expect(countNoteProblem(row)).toBeNull();
+			expect(containerNoteProblem(row)).toBeNull();
+			// The page's 7,000-character prompt (46).
+			expect(row.prompt).toEqual({ min: 1, max: 7000, maxBytes: 28_000, documented: true });
+			expect(row.fields.map(({ wire }) => wire)).toEqual([
+				"duration",
+				"resolution",
+				"aspect_ratio",
+				"watermark",
+				...(seed ? ["seed"] : []),
+			]);
+			expect(row.fields[0]).toMatchObject({ min: minSeconds, max: 15, preselect: 5 });
+			expect(row.fields[1]).toMatchObject({ values: tiers, preselect: tiers.at(-1) });
+			expect(row.fields[2]).toMatchObject({ preselect: "16:9" });
+			expect(row.fields[2].values).not.toContain("adaptive");
+			expect(row.recorded?.map(({ wire, line, reason }) => [wire, line, reason])).toEqual([
+				["seconds", 52, "alias"],
+				["image_urls", 83, "another operation's media"],
+				["image_with_roles", 95, "another operation's media"],
+				["video_with_roles", 114, "another operation's media"],
+				["audio_with_roles", 132, "another operation's media"],
+				...(seed ? [] : [["seed", 156, "not this model"]]),
+				["client_business_id", 160, "business identifier"],
+				["callback_url", 164, "callback"],
+				seed
+					? ["metadata", 180, "not this model"]
+					: ["metadata.extra.prompt_expansion_mode", 172, "held"],
+			]);
+			const sent = [...row.fields.map(({ wire }) => wire), ...Object.keys(row.fixed ?? {})];
+			expect((row.recorded ?? []).filter(({ wire }) => sent.includes(wire))).toEqual([]);
+			for (const cell of row.cells?.offered ?? []) {
+				const frame = labelFrame(String(cell.resolution), String(cell.aspect_ratio));
+				expect(frame && fitsLabelFrame(frame)).toBe(true);
+			}
+		},
+	);
+
+	test("H3 holds its 2K tier, which has no label reading; Max holds 1080P at 21:9, 4:3 and 3:4", () => {
+		expect(labelFrame("2K", "16:9")).toBeNull();
+		const h3 = text("MiniMax-H3");
+		expect(h3.cells?.offered).toHaveLength(6);
+		expect(h3.cells?.held.map(({ cell, state }) => [cell.resolution, state])).toEqual(
+			Array(6).fill(["2K", "unknown"]),
+		);
+		const max = text("MiniMax-H3-Max");
+		expect(max.cells?.offered).toHaveLength(15);
+		expect(max.cells?.held.map(({ cell }) => cell)).toEqual([
+			{ resolution: "1080P", aspect_ratio: "21:9" },
+			{ resolution: "1080P", aspect_ratio: "4:3" },
+			{ resolution: "1080P", aspect_ratio: "3:4" },
+		]);
+		expect(max.combinations).toEqual([
+			{ when: { resolution: "1080P" }, refuses: { watermark: [true] } },
+		]);
+		// Highspeed and Lite fit every cell by label, whatever their 864 × 480 checks suggest.
+		for (const model of ["MiniMax-H3-Highspeed", "MiniMax-H3-Lite"])
+			expect(text(model).cells).toBeUndefined();
+	});
+
+	test("happyhorse-1.1 binds its page, decision 2, the video acknowledgement, open-absent D4 and its prompt rule", () => {
+		const row = text("happyhorse-1.1");
+		const { contract, ...descriptor } = row;
+		expect(contract).toBe(createHash("sha256").update(canonicalJson(descriptor)).digest("hex"));
+		expect(row.page).toEqual({ accessed: "2026-12-09", sha256: pin("happyhorse-1.1") });
+		expect(row.save).toMatchObject({ seconds: 15, basis: "provider" });
+		expect(row.fixed).toEqual({ action: "text-to-video", disable_nsfw: false });
+		expect(row.d4).toEqual({ d4: "open-absent" });
+		expect(row.accountRegion).toBeUndefined();
+		expect(row.recovery).toBe("uncorrelated");
+		expect(row.submitObjects).toEqual(["video"]);
+		expect(countNoteProblem(row)).toBeNull();
+		expect(containerNoteProblem(row)).toBeNull();
+		expect(row.prompt).toEqual({
+			min: 1,
+			max: 5000,
+			maxBytes: 20_000,
+			documented: true,
+			refuses: ["<|", "|>"],
+		});
+		expect(row.fields.map(({ wire }) => wire)).toEqual([
+			"duration",
+			"resolution",
+			"aspect_ratio",
+			"seed",
+			"watermark",
+		]);
+		expect(row.fields.find(({ wire }) => wire === "seed")).toMatchObject({
+			min: 1,
+			max: 2_147_483_647,
+		});
+		expect(row.recorded?.map(({ wire, line, reason }) => [wire, line, reason])).toEqual([
+			["image_urls", 57, "another operation's media"],
+			["reference_images", 69, "another operation's media"],
+			["url", 77, "another operation's media"],
+			["audio_setting", 85, "another operation's option"],
+			["seconds", 95, "alias"],
+			["size", 124, "alias"],
+			["metadata", 128, "alias"],
+		]);
+		const sent = [...row.fields.map(({ wire }) => wire), ...Object.keys(row.fixed ?? {})];
+		for (const platform of ["callback_url", "trace_id", "client_business_id"])
+			expect([...sent, ...(row.recorded ?? []).map(({ wire }) => wire)]).not.toContain(platform);
+		// 16 of 18 cells: 1080P at 9:21 and 21:9 are over Gallery's limits by label.
+		expect(row.cells?.offered).toHaveLength(16);
+		expect(row.cells?.held.map(({ cell }) => cell)).toEqual([
+			{ resolution: "1080P", aspect_ratio: "9:21" },
+			{ resolution: "1080P", aspect_ratio: "21:9" },
+		]);
+		for (const cell of row.cells?.offered ?? []) {
+			const frame = labelFrame(String(cell.resolution), String(cell.aspect_ratio));
+			expect(frame && fitsLabelFrame(frame)).toBe(true);
+		}
+		// The ledger records the same D4 state.
+		const ledgerRow = catalog.providers.toapis.rows.find((entry) =>
+			entry.ids.includes("happyhorse-1.1"),
+		);
+		expect(ledgerRow && "d4" in ledgerRow ? ledgerRow.d4 : undefined).toBe("open-absent");
+	});
+
+	test.each([
+		[
+			"gemini-omni-flash-preview-official",
+			{ resolution: "720p", disable_nsfw: false },
+			[73, 77, 81],
+		],
+		["gemini-omni-1.1-flash-preview-official", { disable_nsfw: false }, [74, 78, 82]],
+	] as const)(
+		"%s binds its page, decision 2, the video acknowledgement, its stated count and open-absent D4",
+		(model, fixed, lines) => {
+			const row = text(model);
+			const { contract, ...descriptor } = row;
+			expect(contract).toBe(createHash("sha256").update(canonicalJson(descriptor)).digest("hex"));
+			expect(row.page).toEqual({ accessed: "2026-12-09", sha256: pin(model) });
+			expect(row.save).toMatchObject({ seconds: 10, basis: "provider" });
+			expect(row.fixed).toEqual(fixed);
+			expect(row.d4).toEqual({ d4: "open-absent" });
+			expect(row.recovery).toBe("uncorrelated");
+			expect(row.submitObjects).toEqual(["video"]);
+			// "Only a single candidate video is generated": no one-output note binds the row.
+			expect(row).not.toHaveProperty("countNote");
+			expect(countNoteProblem(row)).toBeNull();
+			expect(containerNoteProblem(row)).toBeNull();
+			expect(row.count).toBeNull();
+			expect(row.prompt).toMatchObject({ maxBytes: 4000, documented: false });
+			expect(
+				row.recorded?.map(({ wire, line, reason, maxItems }) => [wire, line, reason, maxItems]),
+			).toEqual([
+				["image_urls", lines[0], "another operation's media", 10],
+				["video_list", lines[1], "another operation's media", 3],
+				["metadata", lines[2], "held", undefined],
+			]);
+			const ledgerRow = catalog.providers.toapis.rows.find((entry) => entry.ids.includes(model));
+			expect(ledgerRow && "d4" in ledgerRow ? ledgerRow.d4 : undefined).toBe("open-absent");
+		},
+	);
+
+	test("Gemini Omni 1.1 holds 4K, over Gallery's limits by label, and starts at 1080p 16:9, 6 s", () => {
+		const row = text("gemini-omni-1.1-flash-preview-official");
+		expect(row.cells?.offered).toHaveLength(6);
+		expect(row.cells?.held.map(({ cell }) => cell)).toEqual([
+			{ resolution: "4K", aspect_ratio: "16:9" },
+			{ resolution: "4K", aspect_ratio: "9:16" },
+		]);
+		for (const cell of row.cells?.offered ?? []) {
+			const frame = labelFrame(String(cell.resolution), String(cell.aspect_ratio));
+			expect(frame && fitsLabelFrame(frame)).toBe(true);
+		}
+		expect(row.fields.map(({ wire, preselect }) => [wire, preselect])).toEqual([
+			["duration", 6],
+			["resolution", "1080p"],
+			["aspect_ratio", "16:9"],
+		]);
+		// Gemini Omni Flash's only tier is fixed, and both its ratios fit at 720p.
+		const flash = text("gemini-omni-flash-preview-official");
+		expect(flash.cells).toBeUndefined();
+		expect(flash.fields.map(({ wire, preselect }) => [wire, preselect])).toEqual([
+			["duration", 10],
+			["aspect_ratio", "16:9"],
+		]);
+	});
 });

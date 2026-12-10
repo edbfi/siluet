@@ -25,7 +25,9 @@ import {
 	boundedSeedHint,
 	chooseVideoOption,
 	frameValueLabel,
+	refusalReason,
 	selectableValue,
+	videoChangeAnnouncement,
 	videoRatioFor,
 } from "#lib/shared/video-studio/derived-video.ts";
 import { css } from "#styled-system/css";
@@ -130,13 +132,7 @@ function choose(field: QueueField, value: Value) {
 	options = chosen.options;
 	// After the new options are set, so the follower reads the tier the choice left.
 	if (match) ratio.rematched();
-	const text = chosen.changes
-		.map(
-			(change) =>
-				`${sentence(fieldLabel(change.wire))} changed from ${frameValueLabel(change.wire, change.from)} to ${frameValueLabel(change.wire, change.to)}, which this model offers with ${frameValueLabel(field.wire, value)}.`,
-		)
-		.join(" ");
-	status = text;
+	status = videoChangeAnnouncement(chosen.changes, field.wire, value);
 }
 /** An optional field left empty is left out of the request. */
 function enter(field: QueueField, text: string) {
@@ -251,16 +247,37 @@ const choice = css({
 					{/if}
 				</div>
 			{:else if field.kind === "boolean"}
-				<label class={[requestLabel, choice]}
-					><input
-						class={css({ accentColor: "accent" })}
-						type="checkbox"
-						checked={options[field.wire] === true}
-						onchange={(event) =>
-							(options = { ...options, [field.wire]: event.currentTarget.checked })}
+				<!-- A switch another choice refuses is disabled with the reason, as a refused option is (H3 Max's watermark at 1080P). -->
+				{@const refused = refusalReason(row, options, field.wire, !options[field.wire])}
+				{@const note = errors[field.wire] ?? refused}
+				{#snippet toggle()}
+					<label class={[requestLabel, choice]}
+						><input
+							class={css({ accentColor: "accent" })}
+							type="checkbox"
+							checked={options[field.wire] === true}
+							disabled={!!refused}
+							aria-invalid={!!errors[field.wire]}
+							aria-describedby={note ? `${id}-${field.wire}-note` : undefined}
+							onchange={(event) => choose(field, event.currentTarget.checked)}
+						>
+						{sentence(fieldLabel(field.wire))}</label
 					>
-					{sentence(fieldLabel(field.wire))}</label
-				>
+				{/snippet}
+				{#if note}
+					<div class={requestField}>
+						{@render toggle()}
+						<p
+							class={errors[field.wire] ? requestError : requestHelp}
+							id={`${id}-${field.wire}-note`}
+							role={errors[field.wire] ? "status" : undefined}
+						>
+							{note}
+						</p>
+					</div>
+				{:else}
+					{@render toggle()}
+				{/if}
 			{:else}
 				<div class={[requestField, requestLabel]}>
 					<label for={`${id}-${field.wire}`}

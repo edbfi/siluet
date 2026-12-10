@@ -1,0 +1,161 @@
+{
+	"model": "wan2.2-text-to-video-fast",
+	"date": "2026-12-09",
+	"estimate": {
+		"credits": "6",
+		"basis": "billing.resolution_credits 480p = 6 credits / request, pinned catalog poyo-31c3c39 (revision 31c3c39f90dbe5c9582efff0b1a8d0c068384140), read 2026-12-09"
+	},
+	"page": {
+		"url": "https://docs.poyo.ai/api-manual/video-series/wan2.2-text-to-video-fast.md",
+		"sha256": "6c3555aa59d1bd40b80a9ce8188bce5e99aac40c55ecfdd77a0541e574d0da61"
+	},
+	"statusGuide": {
+		"url": "https://docs.poyo.ai/api-manual/task-management/video-status.md",
+		"sha256": "4ab63b2677026a2f01d47c196003e50591c19693723598082eb759bba2d0b2a4"
+	},
+	"redaction": "The one acknowledged task ID reads TASK_REDACTED and the result URL https://REDACTED.",
+	"redactedFrom": {
+		"sha256": "1f72105fe2306ba2988641386872a93d73d77ba759d86c94dad7bf4e32ef2faf",
+		"note": "the private redacted record, kept outside Git with the raw record and the clip"
+	},
+	"request": {
+		"at": "2026-12-09T23:13:09.448Z",
+		"url": "https://api.poyo.ai/api/generate/submit",
+		"body": {
+			"model": "wan2.2-text-to-video-fast",
+			"input": {
+				"prompt": "A paper boat drifts across a still pond at dawn.",
+				"aspect_ratio": "16:9",
+				"resolution": "480p"
+			}
+		}
+	},
+	"acknowledgement": {
+		"at": "2026-12-09T23:13:09.896Z",
+		"status": 200,
+		"body": {
+			"code": 200,
+			"data": {
+				"task_id": "TASK_REDACTED",
+				"status": "not_started",
+				"created_time": "2026-12-09T23:13:09"
+			}
+		}
+	},
+	"notes": [
+		{
+			"at": "2026-12-09",
+			"note": "The fact this check was meant to settle is whether the model's output length is fixed. Neither the request (the page and catalog define no duration field) nor any status response states a length; the clip itself lasts 5.031 s (161 frames at 32 fps, no audio track). One clip cannot show that every clip has this length, so under D2 the maximum duration remains a documentation gap unless a review accepts the measured length."
+		},
+		{
+			"at": "2026-12-09",
+			"note": "The account balance fell by 6 credits across the check, matching credits_amount 6."
+		}
+	],
+	"reads": [
+		{
+			"at": "2026-12-09T23:13:20.080Z",
+			"status": 200,
+			"body": {
+				"code": 200,
+				"data": {
+					"task_id": "TASK_REDACTED",
+					"status": "running",
+					"files": [],
+					"created_time": "2026-12-09T23:13:09",
+					"progress": 0,
+					"credits_amount": 6
+				}
+			}
+		},
+		{
+			"at": "2026-12-09T23:13:30.254Z",
+			"status": 200,
+			"body": {
+				"code": 200,
+				"data": {
+					"task_id": "TASK_REDACTED",
+					"status": "running",
+					"files": [],
+					"created_time": "2026-12-09T23:13:09",
+					"progress": 0,
+					"credits_amount": 6
+				}
+			}
+		},
+		{
+			"at": "2026-12-09T23:13:40.437Z",
+			"status": 200,
+			"body": {
+				"code": 200,
+				"data": {
+					"task_id": "TASK_REDACTED",
+					"status": "running",
+					"files": [],
+					"created_time": "2026-12-09T23:13:09",
+					"progress": 0,
+					"credits_amount": 6
+				}
+			}
+		},
+		{
+			"at": "2026-12-09T23:13:50.622Z",
+			"status": 200,
+			"body": {
+				"code": 200,
+				"data": {
+					"task_id": "TASK_REDACTED",
+					"status": "finished",
+					"files": [
+						{
+							"file_url": "https://REDACTED",
+							"file_type": "video"
+						}
+					],
+					"created_time": "2026-12-09T23:13:09",
+					"progress": 100,
+					"credits_amount": 6
+				}
+			}
+		}
+	],
+	"balanceMovement": {
+		"from": "2026-12-09T23:13:09.677Z",
+		"to": "2026-12-09T23:14:01.226Z",
+		"credits": "6",
+		"note": "account-wide wallet movement between the reads before submission and after the result"
+	},
+	"billing": {
+		"status": "reported",
+		"credits": "6",
+		"note": "provider-reported data.credits_amount; settlement finality unverified (SPEC-poyo-first-video)"
+	},
+	"download": {
+		"at": "2026-12-09T23:13:51.026Z",
+		"status": 200,
+		"bytes": 1073218,
+		"sha256": "ad10271a0a696d82304c5bbd0a3e4d9c039faa609b5cd9794a7dcda281b34118",
+		"contentType": "video/mp4"
+	},
+	"file": {
+		"sha256": "ad10271a0a696d82304c5bbd0a3e4d9c039faa609b5cd9794a7dcda281b34118",
+		"bytes": 1073218,
+		"brand": "isom",
+		"frame": {
+			"width": 832,
+			"height": 480
+		},
+		"duration": 5.031,
+		"tracks": [
+			{
+				"type": "video",
+				"samples": 161
+			}
+		],
+		"codecs": {
+			"video": "H.264 High, yuv420p, 32 fps, 161 frames",
+			"audio": "none"
+		}
+	},
+	"outcome": "mp4"
+}

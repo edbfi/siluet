@@ -1,3 +1,4 @@
+import type { OfferedCells } from "../video-studio/cells";
 import { frameOperations, operationRoles } from "./frame-roles";
 import type { VideoComposerRow } from "./queue-row";
 
@@ -172,11 +173,200 @@ const wan = (model: string) =>
 		cells: wanCells,
 	}) as const satisfies VideoComposerRow;
 
+/**
+ * The cells of a tier × ratio key on the `aspect_ratio` wire, holding those listed. Each held cell
+ * is pending with the envelope: its label frame is over Gallery's limits, or its frame may be.
+ */
+const aspectCells = (
+	tiers: readonly string[],
+	ratios: readonly string[],
+	held: readonly { tier: string; ratio: string; reason: string }[],
+) => ({
+	fields: ["resolution", "aspect_ratio"],
+	offered: tiers.flatMap((resolution) =>
+		ratios
+			.filter((ratio) => !held.some((cell) => cell.tier === resolution && cell.ratio === ratio))
+			.map((aspect_ratio) => ({ resolution, aspect_ratio })),
+	),
+	held: held.map(({ tier, ratio, reason }) => ({
+		cell: { resolution: tier, aspect_ratio: ratio },
+		state: "pending" as const,
+		reason: `${tier} × ${ratio}: ${reason}`,
+		envelope: true as const,
+	})),
+});
+const overLabel = (tier: string, ratio: string, frame: string) => ({
+	tier,
+	ratio,
+	reason: `${frame} by label, over Gallery's video frame limits`,
+});
+
+/**
+ * Grok Video 1.5 text-to-video (rule 3): the page's three tiers (84) and eight ratios (90), 1–15 s
+ * from its 8 s default (76–78), with `video_generation_mode: "text_to_video"` fixed (50–52). Only
+ * 1080p at 21:9 is over Gallery's limits by label; its check measured 848 × 480 at 480p 16:9, within
+ * the label reading, so 1080p at 16:9 starts the composer (G16).
+ */
+const grokRatios = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"] as const;
+const grokTiers = ["480p", "720p", "1080p"] as const;
+const grok = {
+	key: textKey("grok-video-1.5"),
+	prompt: envelopePrompt,
+	fields: [
+		{ wire: "duration", kind: "integer", min: 1, max: 15, preselect: 8 },
+		{ wire: "resolution", kind: "enum", values: grokTiers, preselect: "1080p" },
+		{ wire: "aspect_ratio", kind: "enum", values: grokRatios, preselect: "16:9" },
+	],
+	combinations: [],
+	cells: aspectCells(grokTiers, grokRatios, [overLabel("1080p", "21:9", "2,520 × 1,080")]),
+} as const satisfies VideoComposerRow;
+
+/**
+ * The MiniMax H3 family's text-to-video (rule 3), one page for four IDs: each sends `duration`,
+ * `resolution`, `aspect_ratio` and `watermark` (default `false`, 150), and H3, Highspeed and Lite an
+ * optional `seed` with no stated bounds (156). The prompt is up to 7,000 characters (46), and text
+ * mode takes the six explicit ratios, never `adaptive` (71–73). Each ID's tiers and durations are
+ * its own (14, 52, 58–63); each starts on its largest admitted tier at 16:9 (G16).
+ */
+const h3Ratios = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] as const;
+const h3Prompt = { min: 1, max: 7000, maxBytes: 28_000, documented: true } as const;
+const h3 = (
+	model: string,
+	tiers: readonly string[],
+	minSeconds: number,
+	{ seed = true, cells }: { seed?: boolean; cells?: OfferedCells } = {},
+) =>
+	({
+		key: textKey(model),
+		prompt: h3Prompt,
+		fields: [
+			{ wire: "duration", kind: "integer", min: minSeconds, max: 15, preselect: 5 },
+			{ wire: "resolution", kind: "enum", values: tiers, preselect: tiers.at(-1) },
+			{ wire: "aspect_ratio", kind: "enum", values: h3Ratios, preselect: "16:9" },
+			{ wire: "watermark", kind: "boolean", preselect: false },
+			...(seed ? [{ wire: "seed", kind: "integer", optional: true } as const] : []),
+		],
+		// Max refuses a watermark at 1080P (62, 152).
+		combinations:
+			model === "MiniMax-H3-Max"
+				? [{ when: { resolution: "1080P" }, refuses: { watermark: [true] } }]
+				: [],
+		...(cells && { cells }),
+	}) satisfies VideoComposerRow;
+// `2K` names no frame Siluet can read (`tierHeight`), so H3 offers only 768p; its 2K cells are held.
+const h3Standard = h3("MiniMax-H3", ["768p"], 4, {
+	cells: {
+		...aspectCells(["768p"], h3Ratios, []),
+		held: h3Ratios.map((aspect_ratio) => ({
+			cell: { resolution: "2K", aspect_ratio },
+			state: "unknown" as const,
+			reason: `2K × ${aspect_ratio}: 2K has no label reading, and ToAPIs states no 2K frame`,
+			question: 11,
+		})),
+	},
+});
+// Max's 1080P is held at 21:9 over the caps by label, and at 4:3 and 3:4, which may exceed the
+// area cap as Poyo.ai H3 Max's 1080p does (`areaTiers`).
+const h3MaxTiers = ["480P", "768P", "1080P"] as const;
+const areaTier = (ratio: string) => ({
+	tier: "1080P",
+	ratio,
+	reason:
+		"1080P may be an area tier, as Poyo.ai H3 Max's 1080p is: this frame may exceed the area cap",
+});
+const h3Max = h3("MiniMax-H3-Max", h3MaxTiers, 5, {
+	seed: false,
+	cells: aspectCells(h3MaxTiers, h3Ratios, [
+		overLabel("1080P", "21:9", "2,520 × 1,080"),
+		areaTier("4:3"),
+		areaTier("3:4"),
+	]),
+});
+
+/**
+ * HappyHorse 1.1 text-to-video (rule 3), with `action: "text-to-video"` fixed: the two tiers (103–
+ * 105) and nine ratios (113–122), 3–15 s from its 5 s default (93–95), the watermark (default
+ * `false`, 132–134) and an optional seed. Top-level seed `0` is passed only as `metadata.seed`
+ * (128), so the composer offers 1–2,147,483,647. The prompt is up to 5,000 characters and cannot
+ * contain `<|` or `|>` (51). 1080P at 21:9 and 9:21 is over Gallery's limits by label; its check
+ * measured 1280 × 720 at 720P 16:9, the label reading, so 1080P at 16:9 starts the composer (G16).
+ */
+const happyhorseTiers = ["720P", "1080P"] as const;
+const happyhorseRatios = [
+	"16:9",
+	"9:16",
+	"1:1",
+	"4:3",
+	"3:4",
+	"4:5",
+	"5:4",
+	"9:21",
+	"21:9",
+] as const;
+const happyhorse = {
+	key: textKey("happyhorse-1.1"),
+	prompt: { min: 1, max: 5000, maxBytes: 20_000, documented: true, refuses: ["<|", "|>"] },
+	fields: [
+		{ wire: "duration", kind: "integer", min: 3, max: 15, preselect: 5 },
+		{ wire: "resolution", kind: "enum", values: happyhorseTiers, preselect: "1080P" },
+		{ wire: "aspect_ratio", kind: "enum", values: happyhorseRatios, preselect: "16:9" },
+		{ wire: "seed", kind: "integer", optional: true, min: 1, max: 2_147_483_647 },
+		{ wire: "watermark", kind: "boolean", preselect: false },
+	],
+	combinations: [],
+	cells: aspectCells(happyhorseTiers, happyhorseRatios, [
+		overLabel("1080P", "9:21", "1,080 × 2,520"),
+		overLabel("1080P", "21:9", "2,520 × 1,080"),
+	]),
+} as const satisfies VideoComposerRow;
+
+/**
+ * Gemini Omni Flash Official text-to-video (rule 3): 3–10 s (51), 16:9 or 9:16 (55–60), and 720p
+ * alone (62–69), which the server fixes. The page states no default duration: omitted, the model
+ * chooses about 10 s (51), so the composer starts on 10 s and always sends it.
+ */
+const geminiRatios = ["16:9", "9:16"] as const;
+const geminiOmni = {
+	key: textKey("gemini-omni-flash-preview-official"),
+	prompt: envelopePrompt,
+	fields: [
+		{ wire: "duration", kind: "integer", min: 3, max: 10, preselect: 10 },
+		{ wire: "aspect_ratio", kind: "enum", values: geminiRatios, preselect: "16:9" },
+	],
+	combinations: [],
+} as const satisfies VideoComposerRow;
+/**
+ * Gemini Omni 1.1 Flash Official text-to-video (rule 3): 3–10 s from 6 s (46–48), 16:9 or 9:16
+ * (52–57) and four tiers (63–70). 4K is over Gallery's limits by label; its check measured 640 × 360
+ * at 360p 16:9, the label reading, so 1080p at 16:9 starts the composer (G16).
+ */
+const geminiOmni11Tiers = ["360p", "720p", "1080p", "4K"] as const;
+const geminiOmni11 = {
+	key: textKey("gemini-omni-1.1-flash-preview-official"),
+	prompt: envelopePrompt,
+	fields: [
+		{ wire: "duration", kind: "integer", min: 3, max: 10, preselect: 6 },
+		{ wire: "resolution", kind: "enum", values: geminiOmni11Tiers, preselect: "1080p" },
+		{ wire: "aspect_ratio", kind: "enum", values: geminiRatios, preselect: "16:9" },
+	],
+	combinations: [],
+	cells: aspectCells(geminiOmni11Tiers, geminiRatios, [
+		overLabel("4K", "16:9", "3,840 × 2,160"),
+		overLabel("4K", "9:16", "2,160 × 3,840"),
+	]),
+} as const satisfies VideoComposerRow;
+
 export const flashTextKey = flash.key;
 export const extTextKey = textKey("seedance-2-ext");
 export const ext25TextKey = textKey("seedance-2.5-ext");
 export const wanTextKey = textKey("wan3.0-video");
 export const wanPrimeTextKey = textKey("wan3.0-video-prime");
+export const grokTextKey = grok.key;
+export const h3TextKey = h3Standard.key;
+export const h3MaxTextKey = h3Max.key;
+export const happyhorseTextKey = happyhorse.key;
+export const geminiOmniTextKey = geminiOmni.key;
+export const geminiOmni11TextKey = geminiOmni11.key;
 
 export const toapisVideoRows = [
 	{
@@ -196,4 +386,12 @@ export const toapisVideoRows = [
 	ext(ext25TextKey.model, 30, ["16:9", "9:16", "4:3", "3:4", "1:1"], 4),
 	wan(wanTextKey.model),
 	wan(wanPrimeTextKey.model),
+	grok,
+	h3Standard,
+	h3("MiniMax-H3-Highspeed", ["480P", "768P"], 4),
+	h3("MiniMax-H3-Lite", ["480P", "768P"], 4),
+	h3Max,
+	happyhorse,
+	geminiOmni,
+	geminiOmni11,
 ] as const satisfies readonly VideoComposerRow[];

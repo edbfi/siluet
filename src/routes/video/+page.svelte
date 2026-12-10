@@ -31,6 +31,7 @@ import {
 	pickerToken,
 	queuedVideoChoices,
 	reviewOnlyFamily,
+	reviewOnlyGroups,
 	reviewOnlyVideoRows,
 	videoRowLabel,
 } from "#lib/shared/media-catalog/picker.ts";
@@ -513,9 +514,9 @@ function switchModel(id: string) {
 	const selectedProvider = selected?.provider ?? "poyo";
 	const selectedModel = selected?.model ?? id;
 	reviewOnly =
-		selectedProvider === "poyo"
-			? (reviewOnlyVideoRows.find((row) => row.model === selectedModel) ?? null)
-			: null;
+		reviewOnlyVideoRows.find(
+			(row) => row.provider === selectedProvider && row.model === selectedModel,
+		) ?? null;
 	const queued = queueVideoModels.find(
 		(row) => row.provider === selectedProvider && row.model === selectedModel,
 	);
@@ -948,7 +949,7 @@ const frame = css({
 				><span class={requestLabel}>Video model and provider</span>
 				<select
 					class={requestControl}
-					value={reviewOnly?.model ??
+					value={(reviewOnly && derivedPickerValue(reviewOnly.provider, reviewOnly.model)) ??
 						(derivedRow
 							? derivedPickerValue(derivedRow.key.provider, derivedRow.key.model)
 							: operation.key.model)}
@@ -973,23 +974,27 @@ const frame = css({
 							{/each}
 						</optgroup>
 					{/each}
-					<optgroup label={reviewOnlyFamily("video")}>
-						{#each reviewOnlyVideoRows as row (row.model)}
-							<option value={row.model}>{row.model} (Review only: {row.reason})</option>
-						{/each}
-					</optgroup>
+					{#each reviewOnlyGroups(reviewOnlyVideoRows) as group (group.provider)}
+						<optgroup label={reviewOnlyFamily("video", group.provider)}>
+							{#each group.rows as row (row.model)}
+								<option value={derivedPickerValue(group.provider, row.model)}>
+									{row.model} (Review only: {row.reason})
+								</option>
+							{/each}
+						</optgroup>
+					{/each}
 				</select></label
 			>
 			<p class={style.note}>
 				{reviewOnly
-					? reviewOnlyFamily(reviewOnly.media)
+					? reviewOnlyFamily(reviewOnly.media, reviewOnly.provider)
 					: derivedRow
 						? reviewOnlyFamily("video", provider)
 						: model?.family}
 			</p>
 			<h2 class={style.heading}>
 				{reviewOnly
-					? `${reviewOnly.model} · Poyo.ai`
+					? `${reviewOnly.model} · ${providerName(reviewOnly.provider)}`
 					: derivedRow
 						? `${derivedRow.key.model} · ${providerName(provider)}`
 						: title}

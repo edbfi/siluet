@@ -1,0 +1,134 @@
+{
+	"model": "MiniMax-H3-Lite",
+	"date": "2026-12-09",
+	"estimate": {
+		"credits": "10",
+		"basis": "2.5 credits / s at 480P × 4 s, model guide read 2026-12-09"
+	},
+	"page": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation.md",
+		"sha256": "82b777cdef26df159938ce3fa9f602e21faf26f5341872701fdc8f0cb0e688e3"
+	},
+	"statusGuide": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
+		"sha256": "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63"
+	},
+	"redaction": "The one acknowledged task ID reads tsk_vid_REDACTED and the result URL https://REDACTED.",
+	"redactedFrom": {
+		"sha256": "23275cf4459bcb1592a897d61055c10448fd97a34513ca1f26bc638e49cde261",
+		"note": "the private redacted record, kept outside Git with the raw record and the clip"
+	},
+	"request": {
+		"at": "2026-12-09T22:57:55.788Z",
+		"url": "https://toapis.com/v1/videos/generations",
+		"body": {
+			"model": "MiniMax-H3-Lite",
+			"prompt": "A paper boat drifts across a still pond at dawn.",
+			"duration": 4,
+			"resolution": "480P",
+			"aspect_ratio": "16:9",
+			"watermark": false,
+			"disable_nsfw": false,
+			"client_business_id": "siluet-check-0e8e2b99-c276-48d2-adb7-15a689ff96f9"
+		}
+	},
+	"acknowledgement": {
+		"at": "2026-12-09T22:57:56.712Z",
+		"status": 200,
+		"body": {
+			"client_business_id": "siluet-check-0e8e2b99-c276-48d2-adb7-15a689ff96f9",
+			"created_at": 1796857076,
+			"id": "tsk_vid_REDACTED",
+			"model": "MiniMax-H3-Lite",
+			"object": "generation.task",
+			"progress": 0,
+			"status": "queued"
+		}
+	},
+	"notes": [
+		{
+			"at": "2026-12-09",
+			"note": "The body carries a client_business_id, as Queue sends one for a page that documents the lookup; it was not needed for recovery."
+		}
+	],
+	"reads": [
+		{
+			"at": "2026-12-09T22:58:10.082Z",
+			"status": 200,
+			"body": {
+				"model": "MiniMax-H3-Lite",
+				"object": "generation.task",
+				"progress": 99,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-0e8e2b99-c276-48d2-adb7-15a689ff96f9",
+				"created_at": 1796857076,
+				"id": "tsk_vid_REDACTED"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T22:58:20.257Z",
+			"status": 200,
+			"body": {
+				"id": "tsk_vid_REDACTED",
+				"model": "MiniMax-H3-Lite",
+				"created_at": 1796857076,
+				"expires_at": 1799449089,
+				"object": "generation.task",
+				"progress": 100,
+				"result": {
+					"type": "video",
+					"data": [
+						{
+							"url": "https://REDACTED",
+							"format": "mp4"
+						}
+					]
+				},
+				"status": "completed",
+				"client_business_id": "siluet-check-0e8e2b99-c276-48d2-adb7-15a689ff96f9",
+				"completed_at": 1796857089,
+				"finished_at": 1796857089
+			},
+			"usage": {
+				"charge_type": "per_second",
+				"output_seconds": 4
+			},
+			"billing": {
+				"status": "settled",
+				"credits": "10",
+				"cost_usd": "0.05"
+			}
+		}
+	],
+	"download": {
+		"at": "2026-12-09T22:58:20.899Z",
+		"status": 200,
+		"bytes": 949099,
+		"sha256": "4fa7555e71bf272a573b5b960b1f1af295ac34f52325dc001421a9a740fbe337",
+		"contentType": "video/mp4"
+	},
+	"file": {
+		"sha256": "4fa7555e71bf272a573b5b960b1f1af295ac34f52325dc001421a9a740fbe337",
+		"bytes": 949099,
+		"brand": "isom",
+		"frame": {
+			"width": 864,
+			"height": 480
+		},
+		"duration": 4.459,
+		"tracks": [
+			{
+				"type": "video",
+				"samples": 107
+			},
+			{
+				"type": "audio",
+				"samples": 141
+			}
+		]
+	},
+	"outcome": "mp4"
+}
