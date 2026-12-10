@@ -3,6 +3,7 @@ import { fastestRun } from "../../../../../tests/linear-time";
 import { placeholder } from "../../../shared/diagnostics/patterns";
 import { queuedVideoChoices } from "../../../shared/media-catalog/picker";
 import { releasedOperations } from "../../../shared/media-catalog/registry";
+import { holdsLink } from "./links";
 import {
 	type RecordInput,
 	redactEvent,
@@ -46,6 +47,14 @@ const upload = (overrides: Partial<RecordInput> = {}): RecordInput => ({
 });
 
 const redact = (input: RecordInput) => redactEvent(input, context);
+/**
+ * The in-place pass over one text field. An upload response whose text holds a link keeps none
+ * of it (SPEC-upload-activity §6), so a link's in-place redaction is checked here directly.
+ */
+const inPlace = (text: string, extra: Sensitive = {}) => {
+	const result = redactText(text, secrets(extra, context.dataDirectory), { excerpts: false });
+	return result.withheld ? "withheld" : result.text;
+};
 const event = (input: RecordInput) => {
 	const result = redact(input);
 	if (!result.event) throw new Error("dropped");
@@ -303,10 +312,7 @@ describe("excerpts", () => {
 
 	test("a registered endpoint inside a Digest parameter keeps the credential hidden", () => {
 		const message = `rejected Authorization: Digest username="alice", uri="${toapisUpload}", response="6629fae49393a05397450978507c4ef1"`;
-		const stored = event(
-			upload({ response: { body: JSON.stringify({ success: false, message }) } }),
-		);
-		expect(stored.excerpt?.message).toBe("rejected Authorization: Bearer [hidden]");
+		expect(inPlace(message)).toBe("rejected Authorization: Bearer [hidden]");
 	});
 
 	test("a link directly after an emoji variation selector never reaches the excerpt", () => {
@@ -346,7 +352,7 @@ describe("excerpts", () => {
 					response: {
 						body: JSON.stringify({
 							success: false,
-							message: `File too large for ${endpoint}`,
+							message: "File too large",
 							error: "file_too_large",
 						}),
 					},
@@ -357,7 +363,7 @@ describe("excerpts", () => {
 			expect(result.event?.detail.mime).toBe(mime);
 			expect(result.event?.excerpt).toEqual({
 				success: false,
-				message: `File too large for ${endpoint}`,
+				message: "File too large",
 				error: "file_too_large",
 			});
 			expect(result.event?.providerCode).toBe("file_too_large");
@@ -559,17 +565,9 @@ describe("excerpts", () => {
 	});
 
 	test("registered endpoints survive while other provider-origin URLs are hidden", () => {
-		const stored = event(
-			upload({
-				response: {
-					body: JSON.stringify({
-						success: false,
-						message: `retry ${toapisUpload} not https://toapis.com/v1/uploads/abc or ${toapisUpload}?k=v`,
-					}),
-				},
-			}),
-		);
-		expect(stored.excerpt?.message).toBe(`retry ${toapisUpload} not [URL hidden] or [URL hidden]`);
+		expect(
+			inPlace(`retry ${toapisUpload} not https://toapis.com/v1/uploads/abc or ${toapisUpload}?k=v`),
+		).toBe(`retry ${toapisUpload} not [URL hidden] or [URL hidden]`);
 	});
 });
 
@@ -734,14 +732,14 @@ describe("typed fields", () => {
 
 describe("caps", () => {
 	test("long text fields are cut, marked and never leave a fragment or split placeholder", () => {
-		const message = `${"a ".repeat(252)}${hosted} tail`;
+		const message = `${"a ".repeat(252)}${filename} tail`;
 		const stored = event(
 			upload({ sensitive, response: { body: JSON.stringify({ success: false, message }) } }),
 		);
 		const text = String(stored.excerpt?.message);
 		expect(Buffer.byteLength(text)).toBeLessThanOrEqual(512);
 		expect(stored.truncated).toBe(true);
-		expect(text).not.toContain("files.hosted");
+		expect(text).not.toContain("FILEMARKER");
 		expect(text).toBe("a ".repeat(252));
 	});
 
@@ -770,17 +768,8 @@ describe("caps", () => {
 	});
 
 	test("the redactor is idempotent", () => {
-		const once = event(
-			upload({
-				sensitive,
-				response: { body: JSON.stringify({ success: false, message: planted.join(" | ") }) },
-			}),
-		);
-		const text = String(once.excerpt?.message);
-		const twice = event(
-			upload({ sensitive, response: { body: JSON.stringify({ success: false, message: text }) } }),
-		);
-		expect(twice.excerpt?.message).toBe(text);
+		const text = inPlace(planted.join(" | "), sensitive);
+		expect(inPlace(text, sensitive)).toBe(text);
 		expect([...text.matchAll(placeholder)].length).toBeGreaterThan(5);
 	});
 });
@@ -899,7 +888,7 @@ describe("control characters and percent-encoding", () => {
 		expect(message("50% off, 100%% sure, 7%ZZ")).toBe("50% off, 100%% sure, 7%ZZ");
 		// Encoded twice, then fully decoded by the second pass.
 		expect(message("see a%2520b")).toBe("see a%2520b");
-		expect(message("see https%3A%2F%2Fexample.com%2Fa%2520b")).toBe("see [URL hidden]");
+		expect(inPlace("see https%3A%2F%2Fexample.com%2Fa%2520b")).toBe("see [URL hidden]");
 		expect(message("key %FF%FE stays")).toBe("key %FF%FE stays");
 	});
 
@@ -1100,12 +1089,12 @@ describe("JSON Unicode escapes", () => {
 	test("escapes inside a hidden known value keep the field; any other escape withholds it", () => {
 		const url = "https://files.hosted.test/u/a%20b/upload-object.png";
 		const extra = { urls: [url], filenames: ["C:\\new\\é.png"] };
-		expect(message(`fetch ${url} failed`, extra)).toBe("fetch [URL hidden] failed");
+		expect(inPlace(`fetch ${url} failed`, extra)).toBe("fetch [URL hidden] failed");
 		// A link is a pattern, not a known value: a name glued after it could hide inside it.
-		expect(message("bad size, see https://docs.example.test/errors%23size for limits", extra)).toBe(
+		expect(inPlace("bad size, see https://docs.example.test/errors%23size for limits", extra)).toBe(
 			"withheld",
 		);
-		expect(message("bad size, see https://docs.example.test/errors for limits", extra)).toBe(
+		expect(inPlace("bad size, see https://docs.example.test/errors for limits", extra)).toBe(
 			"bad size, see [URL hidden] for limits",
 		);
 		expect(message("bad size 100%25", extra)).toBe("withheld");
@@ -1213,6 +1202,103 @@ describe("characters outside the Basic Multilingual Plane", () => {
 	});
 });
 
+describe("upload text with a link", () => {
+	// SPEC-upload-activity §6: a provider may echo a signed upload link, so an upload response
+	// whose text holds a link keeps no provider text, only the withheld marker.
+	const secret = "LINKSECRET-7f3a9c";
+	const link = `https://cdn.example.net/u/1?sig=${secret}`;
+	const failure = (body: string) =>
+		event(
+			upload({
+				http: { method: "POST", endpoint: toapisUpload, status: 400, ms: 90 },
+				response: { headers: { "x-request-id": "req_01HLINK" }, body },
+			}),
+		);
+	const message = (text: string) =>
+		JSON.stringify({ success: false, code: "invalid_file", message: text });
+	const cases: [string, string][] = [
+		[
+			"a signed URL in a JSON field",
+			JSON.stringify({ success: false, message: `refused, token ${secret}`, url: link }),
+		],
+		["prose", message(`Stored at ${link} for you.`)],
+		["parentheses", message(`Stored (${link}).`)],
+		[
+			"an unquoted HTML attribute",
+			message(`<a href=https://x.example.com/a?t=${secret}>link</a>, t ${secret}`),
+		],
+		[
+			"adjacent parenthesized links ending in !",
+			message(`(https://a.example/x?sig=${secret})(https://b.example/y?sig=${secret}-2)!`),
+		],
+		["a scheme-relative link", message(`see //cdn.example.net/u/1?sig=${secret}`)],
+		["a bare host with ?sig=", message(`stored on cdn.example.net?sig=${secret}`)],
+		["a bare host with a port", message(`stored on cdn.example.net:8443/u?sig=${secret}`)],
+		[
+			"a nested URL",
+			message(`https://redirect.example/?to=https%3A%2F%2Fcdn.example.net%2Fu%3Fsig%3D${secret}`),
+		],
+		["curly quotes", message(`Stored “${link}”.`)],
+		["a percent-encoded link", message(encodeURIComponent(link))],
+		["a re-encoded link", message(encodeURIComponent(encodeURIComponent(link)))],
+		["a JSON-escaped link", message(link.replaceAll("/", "\\/"))],
+		[
+			"a \\u-escaped body",
+			`{"success":false,"message":"https:\\u002F\\u002Fcdn.example.net\\u002Fu?sig=${secret}"}`,
+		],
+		["an HTML-escaped link", message(link.replaceAll("/", "&#x2F;"))],
+		["an isolated surrogate in a fragment", message(`${link}#frag-\uD800-${secret}`)],
+	];
+
+	test.each(cases)("%s: the text is withheld and no part of the link is stored", (_, body) => {
+		const stored = failure(body);
+		expect(stored.detail.providerTextWithheld).toBe(true);
+		expect(stored.excerpt?.message).toBeUndefined();
+		const text = JSON.stringify(stored);
+		for (const marker of [secret, "example", "sig="]) expect(text).not.toContain(marker);
+		// The event itself stays: its status, request ID and safe code.
+		expect(stored.http?.status).toBe(400);
+		expect(stored.ids.providerRequest).toEqual({ from: "x-request-id", id: "req_01HLINK" });
+		expect(stored.excerpt?.success).toBe(false);
+	});
+
+	test("a response without a link keeps its excerpt unchanged", () => {
+		const body = JSON.stringify({
+			code: "file_too_large",
+			message: "Invalid file: unsupported type",
+		});
+		const stored = failure(body);
+		// Kept as before: the shared pattern pass still reads `file:` as a link start.
+		expect(stored.excerpt).toEqual({
+			code: "file_too_large",
+			message: "Invalid [URL hidden]: unsupported type",
+		});
+		expect(stored.providerCode).toBe("file_too_large");
+		expect(stored.detail.providerTextWithheld).toBeUndefined();
+		for (const text of [
+			"Only image/png and image/jpeg, up to 10 MB.",
+			"Retry in 2.5 s: busy",
+			"e.g. a smaller file",
+		])
+			expect(failure(message(text)).excerpt?.message).toBe(text);
+	});
+
+	test("a 64 KiB body is classified in linear time", () => {
+		const links = Array.from(
+			{ length: 1612 },
+			(_, n) => `(https://h${n}.example/p?sig=${secret}-${n})`,
+		).join("");
+		const dense = message(links.slice(0, 60_000));
+		expect(fastestRun(() => failure(dense))).toBeLessThan(500);
+		// Near misses read every character: dotted runs without a slash, escapes and `/ /`.
+		for (const unit of ["a.b ", "%25", "u0025", "&#x", "a: /", "\\\\", ". ."]) {
+			const text = unit.repeat(Math.ceil(65_536 / unit.length)).slice(0, 65_536);
+			expect(holdsLink(text)).toBe(false);
+			expect(fastestRun(() => holdsLink(text))).toBeLessThan(50);
+		}
+	});
+});
+
 describe("excerpt paths", () => {
 	test("a literal key holding a dot or a star never matches a nested path", () => {
 		const stored = event(
@@ -1283,9 +1369,9 @@ describe("paths", () => {
 		expect(message("open:/home/creator/secret.png and dir:~/secret.png")).toBe(
 			"open:[path hidden] and dir:[path hidden]",
 		);
-		expect(message(`retry ${toapisUpload} or https://other.test/a/b`)).toBe(
+		expect(inPlace(`retry ${toapisUpload} or https://other.test/a/b`)).toBe(
 			`retry ${toapisUpload} or [URL hidden]`,
 		);
-		expect(message("see http://[::1]:8080/a/b now")).toBe("see [URL hidden] now");
+		expect(inPlace("see http://[::1]:8080/a/b now")).toBe("see [URL hidden] now");
 	});
 });

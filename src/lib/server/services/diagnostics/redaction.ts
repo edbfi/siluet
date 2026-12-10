@@ -24,6 +24,7 @@ import {
 	isRegisteredEndpoint,
 	recognizedCodes,
 } from "./endpoints";
+import { holdsLink } from "./links";
 import { type DetailRule, type EventType, eventTypes } from "./types";
 
 /** The call's sensitive values (SPEC-diagnostics, "Redaction at write time", item 3). */
@@ -217,16 +218,6 @@ function rawHost(raw: string, hostname: string) {
 	}
 }
 
-/**
- * The query values as `raw` spells them. The URL parser rewrites some, such as an isolated
- * surrogate, which a provider can still echo unchanged.
- */
-function rawQueryValues(raw: string) {
-	const query = /\?([^#]*)/u.exec(raw)?.[1];
-	if (!query) return [];
-	return query.split("&").map((pair) => pair.slice(pair.indexOf("=") + 1));
-}
-
 function urlParts(raw: string): Known[] {
 	let url: URL;
 	try {
@@ -260,7 +251,7 @@ function urlParts(raw: string): Known[] {
 	if (url.password) parts.push({ value: url.password, label: "[URL hidden]", boundary: "none" });
 	// Like the fragment, a query value carries a credential only from 8 characters; a
 	// shorter one, such as `v=1`, would hide every matching digit in the event.
-	for (const value of [...url.searchParams.values(), ...rawQueryValues(raw)])
+	for (const value of url.searchParams.values())
 		if (value.length >= 8) parts.push({ value, label: "[URL hidden]", boundary: "none" });
 	const fragment = url.hash.slice(1);
 	if (fragment.length >= 8)
@@ -813,6 +804,7 @@ function excerptOf(
 	allowlist: Allowlist,
 	secret: Secrets,
 	excerpts: boolean,
+	upload: boolean,
 ): Excerpt {
 	const result: Excerpt = {
 		excerpt: null,
@@ -843,6 +835,9 @@ function excerptOf(
 	}
 	const { entries, truncated } = flatten(parsed, allowlist);
 	result.truncated = truncated;
+	// SPEC-upload-activity §6: a provider may echo a signed upload link anywhere in its reply,
+	// so an upload response that holds a link keeps none of its text.
+	const linked = upload && holdsLink(text);
 	const excerpt: Record<string, string | boolean> = {};
 	const codes = new Map<string, string>();
 	for (const entry of entries) {
@@ -863,7 +858,7 @@ function excerptOf(
 				result.rejected++;
 				continue;
 			}
-			if (!secret.held) {
+			if (!secret.held || linked) {
 				result.withheld = true;
 				continue;
 			}
@@ -937,7 +932,8 @@ export function redactEvent(input: RecordInput, context: RedactionContext): Reda
 		return null;
 	};
 	const secret = secrets(input.sensitive, context.dataDirectory);
-	const excerpts = type.category !== "upload";
+	const upload = type.category === "upload";
+	const excerpts = !upload;
 
 	const provider =
 		input.provider === "poyo" || input.provider === "toapis"
@@ -991,7 +987,7 @@ export function redactEvent(input: RecordInput, context: RedactionContext): Reda
 
 	let excerpt: Excerpt | null = null;
 	if (input.response) {
-		if (endpoint) excerpt = excerptOf(input.response, endpoint.excerpt, secret, excerpts);
+		if (endpoint) excerpt = excerptOf(input.response, endpoint.excerpt, secret, excerpts, upload);
 		else rejected++;
 	}
 	let providerRequest: StoredEvent["ids"]["providerRequest"] = null;

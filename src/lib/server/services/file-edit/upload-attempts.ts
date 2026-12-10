@@ -24,7 +24,6 @@ import {
 	UploadTransportError,
 } from "../../providers/upload-post";
 import type { RecordInput } from "../diagnostics/redaction";
-import { receiptUrls } from "./receipt-urls";
 import { fileSendBoundary } from "./send-boundary";
 import type { UploadProgress } from "./transfer";
 import {
@@ -191,8 +190,7 @@ export async function uploadWithRetries(
 						body: facts.body,
 					},
 				}),
-			// The attempt's own receipt URL is hidden too, whether or not the job can use it.
-			sensitive: { credential: ctx.key, urls: [...ctx.urls(), ...receiptUrls(facts?.body)] },
+			sensitive: { credential: ctx.key, urls: ctx.urls() },
 		});
 	};
 	const stop = (

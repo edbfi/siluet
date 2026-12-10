@@ -907,12 +907,12 @@ describe("failure records", () => {
 			detail: { reason: "http-5xx", retryInMs: 1000, position: 1, mime: "image/png", bytes: 1 },
 		});
 		expect(failed?.detail.sent).toBeUndefined();
-		expect(String(failed?.excerpt?.msg)).toMatch(
-			/^Upload failed for \[\w+ hidden\] at \[URL hidden\]/,
-		);
+		// SPEC-upload-activity §6: provider text that holds a link is withheld whole.
+		expect(failed?.excerpt).toEqual({ success: false, code: "500" });
+		expect(failed?.detail.providerTextWithheld).toBe(true);
 	});
 
-	test("an unusable or expired receipt's own URL is hidden, even when only its query value is echoed", async () => {
+	test("an unusable or expired receipt's text is withheld, so its query value echoed apart is too", async () => {
 		const echo = (extra: Record<string, unknown>) => {
 			const reply = receipt("poyo", 1, extra);
 			return { ...reply, body: { ...reply.body, msg: "Stored with token hidden-1" } };
@@ -926,24 +926,14 @@ describe("failure records", () => {
 			const failed = run.events.at(-1);
 			expect(failed?.type).toBe("upload.failed");
 			const kept = stored(failed);
+			expect(kept?.detail.providerTextWithheld).toBe(true);
 			const text = JSON.stringify(kept);
 			for (const marker of ["hidden-1", "private-signature", "files.example.org"])
 				expect(text).not.toContain(marker);
 		}
 	});
 
-	test("a parenthesized signed URL in a receipt and its query value echoed apart are both hidden", async () => {
-		const reply = receipt("poyo", 1, { mime_type: "image/jpeg" });
-		const signed = "https://cdn.example.net/stored/upload-1?token=paren-secret-01";
-		const run = await uploadRun("poyo", [
-			{ ...reply, body: { ...reply.body, msg: `Stored (${signed}), token paren-secret-01` } },
-		]);
-		const text = JSON.stringify(stored(run.events.at(-1)));
-		expect(text).toContain("[URL hidden]");
-		for (const marker of ["paren-secret-01", "cdn.example.net"]) expect(text).not.toContain(marker);
-	});
-
-	test("a provider URL field with an isolated surrogate still records its failure, hidden", async () => {
+	test("a provider URL field with an isolated surrogate still records its failure", async () => {
 		const reply = receipt("poyo", 1, {
 			mime_type: "image/jpeg",
 			file_url: "https://files.example.org/hosted/upload-1?sig=lone-\uD800-surrogate-1",
@@ -953,6 +943,8 @@ describe("failure records", () => {
 		expect(failed?.type).toBe("upload.failed");
 		const kept = stored(failed);
 		expect(kept).toMatchObject({ type: "upload.failed", detail: { outcome: "unusable" } });
+		// The receipt has no text field, so none is withheld; its link never reaches the event.
+		expect(kept?.excerpt).toEqual({ success: true, code: "200" });
 		expect(JSON.stringify(kept)).not.toContain("files.example.org");
 	});
 
@@ -1052,37 +1044,7 @@ describe("failure records", () => {
 		expect(expiry?.detail?.retriesUsed).toBeUndefined();
 	});
 
-	test("adjacent bracketed links in a receipt each hide their own query value", async () => {
-		const reply = receipt("poyo", 1, { mime_type: "image/jpeg" });
-		const first = "https://a.example/x?sig=adjacent-first-01";
-		const second = "https://b.example/y?sig=adjacent-second-02";
-		const run = await uploadRun("poyo", [
-			{
-				...reply,
-				body: { ...reply.body, msg: `Stored <${first}><${second}>, sig adjacent-first-01` },
-			},
-		]);
-		const text = JSON.stringify(stored(run.events.at(-1)));
-		for (const marker of ["adjacent-first-01", "adjacent-second-02", "a.example", "b.example"])
-			expect(text).not.toContain(marker);
-	});
-
-	test("a link inside markup ends at the tag, so its query value echoed apart is hidden", async () => {
-		const reply = receipt("poyo", 1, { mime_type: "image/jpeg" });
-		const run = await uploadRun("poyo", [
-			{
-				...reply,
-				body: {
-					...reply.body,
-					msg: "Stored <a href=https://x.example.com/a?t=markup-secret-03>link</a>, t markup-secret-03",
-				},
-			},
-		]);
-		const text = JSON.stringify(stored(run.events.at(-1)));
-		for (const marker of ["markup-secret-03", "x.example.com"]) expect(text).not.toContain(marker);
-	});
-
-	test("a rejection's word before a colon is no sensitive value: the word stays elsewhere", async () => {
+	test("a rejection without a link keeps its text", async () => {
 		const run = await uploadRun("poyo", [
 			{
 				status: 400,
@@ -1095,6 +1057,7 @@ describe("failure records", () => {
 		]);
 		const failed = stored(run.events.at(-1));
 		expect(failed?.detail).toMatchObject({ outcome: "rejected" });
+		expect(failed?.detail.providerTextWithheld).toBeUndefined();
 		// The shared pattern pass still reads `file:`, `data:` and `//` as link starts.
 		expect(JSON.stringify(failed)).toContain("the file and its data are unchanged");
 	});
