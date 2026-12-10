@@ -411,3 +411,12 @@ describe("each G7 narrowing has a negative fixture", () => {
 		expect(() => derive("seedance-2", { rules })).toThrow();
 	});
 });
+
+test("an orphaned held tier is a stale binding", () => {
+	// Nano Banana 3's held 8K binds its catalog schema; a re-pinned schema leaves it orphaned.
+	const orphaned = rows.map((row) =>
+		row.model === "nano-banana-3" ? { ...row, catalog: "0".repeat(64) } : row,
+	);
+	expect(staleBindings(rows)).toEqual([]);
+	expect(staleBindings(orphaned)).toContain("nano-banana-3 resolution");
+});

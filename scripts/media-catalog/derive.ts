@@ -1905,7 +1905,7 @@ export function staleBindings(
 		field: string;
 		schemaSha256: string;
 		page?: { url: string; sha256: string };
-	}[] = [...reviewedOverrides, ...reviewedFieldExclusions, ...documentedTiers],
+	}[] = [...reviewedOverrides, ...reviewedFieldExclusions, ...documentedTiers, ...heldTiers],
 	notes: readonly ReferenceNote[] = reviewedReferenceNotes,
 	rules: readonly ReviewedRule[] = reviewedRules,
 	dispositions: readonly ConstructDisposition[] = videoDispositions,
