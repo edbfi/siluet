@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
-import type { Tabulated } from "../../src/lib/shared/media-catalog/projection-tables";
 import { outputNotes } from "../../src/lib/shared/media-catalog/rules";
-import { expandVideoComposerRows } from "../../src/lib/shared/media-catalog/video-cells-projection";
+import {
+	expandVideoComposerRows,
+	type TabulatedVideoComposer,
+} from "../../src/lib/shared/media-catalog/video-cells-projection";
 import type {
 	VideoProjection,
 	VideoQueueRow,
@@ -368,10 +370,10 @@ describe("the video queue projection", () => {
 		expect(videoQueuePath.pathname).toEndWith("/src/lib/server/providers/poyo/video-queue.json");
 	});
 	test("the browser reads only what its composer uses, after the server's digest is taken", () => {
-		expect(readFileSync(videoComposerPath, "utf8")).toBe(renderVideoComposer(rows));
+		const composer = readFileSync(videoComposerPath, "utf8");
+		expect(composer).toBe(renderVideoComposer(rows));
 		const server = JSON.parse(readFileSync(videoQueuePath, "utf8"));
-		const client = JSON.parse(readFileSync(videoComposerPath, "utf8")) as Tabulated &
-			VideoProjection<unknown>;
+		const client = JSON.parse(composer) as TabulatedVideoComposer & VideoProjection<unknown>;
 		expect({ revision: client.revision, publishedAt: client.publishedAt }).toEqual({
 			revision: server.revision,
 			publishedAt: server.publishedAt,
@@ -381,12 +383,12 @@ describe("the video queue projection", () => {
 		// array of its columns.
 		expect(Object.keys(client.tables ?? {}).sort()).toEqual([
 			"cells",
-			"fields",
 			"frames",
 			"key.operation",
 			"prompt",
 			"references",
 		]);
+		expect(client.fieldTable?.columns).toEqual(expect.arrayContaining(["wire", "kind"]));
 		expect(client.columns).toContain("key.model");
 		// Encoded, no row repeats Poyo.ai's provider or route: without `shared`, a key has neither.
 		expect(client.shared).toEqual({

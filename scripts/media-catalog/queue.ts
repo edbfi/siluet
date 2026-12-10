@@ -226,12 +226,26 @@ export function renderVideoComposer(rows?: DerivedRow[]) {
 		const { cells, ...rest } = composerRow(row);
 		return cells ? { ...rest, cells: compactVideoCells(cells) } : rest;
 	});
-	const tabulated = tabulate(composer, {
+	const { tables, ...tabulated } = tabulate(composer, {
 		shared: { combinations: [], key: sharedKey },
 		tables: ["cells", "fields", "frames", "key.operation", "prompt", "references"],
 		columns: true,
 	});
-	return `${canonicalJson({ revision, publishedAt, ...tabulated })}\n`;
+	const { fields, ...otherTables } = tables ?? {};
+	// Field descriptors repeat columns and wire names within the field table itself.
+	const fieldTable =
+		fields &&
+		tabulate(fields as readonly object[], {
+			tables: ["wire", "kind", "values"],
+			columns: true,
+		});
+	return `${canonicalJson({
+		revision,
+		publishedAt,
+		...tabulated,
+		tables: otherTables,
+		...(fieldTable && { fieldTable }),
+	})}\n`;
 }
 
 /** Canonical compact JSON of the server's schemas for each queue row, with one final newline. */

@@ -1,6 +1,7 @@
 import type { Level, StoredEvent } from "../../../shared/diagnostics/event";
 import {
 	type DiagnosticStore,
+	type EventFilters,
 	openDiagnosticStore,
 	type StoreOps,
 	storeLimits,
@@ -45,6 +46,8 @@ export const consoleLines = {
 } as const;
 
 type Queued = { event: StoredEvent; privileged: boolean };
+export type LogCursor = { direction: "before" | "after"; generation: string; id: number };
+const logPageSize = 50;
 
 /**
  * Open the store and start the recorder. `record` is synchronous and never throws; the
@@ -338,6 +341,44 @@ export function startDiagnostics(dataDirectory: string, options: RecorderOptions
 		page(options?: { before?: number; limit?: number }) {
 			if (!store || state === "unavailable") return Promise.resolve([]);
 			return store.use((ops) => ops.page(options));
+		},
+		/** A generation and both page edges must come from the same turn of the store queue. */
+		async logPage(filters: EventFilters, cursor?: LogCursor) {
+			const current = store;
+			if (!current || state === "unavailable") return null;
+			return current.use(async (ops) => {
+				const { generation } = current;
+				const cleared = cursor !== undefined && cursor.generation !== generation;
+				const edge = cleared ? undefined : cursor;
+				const slice = await ops.page({
+					...filters,
+					...(edge && { [edge.direction]: edge.id }),
+					limit: logPageSize + 1,
+				});
+				const more = slice.length > logPageSize;
+				const events = slice.slice(0, logPageSize);
+				if (edge?.direction === "after") events.reverse();
+
+				const first = events[0]?.id;
+				const last = events.at(-1)?.id;
+				const older =
+					last !== undefined &&
+					(edge?.direction === "after"
+						? (await ops.page({ ...filters, before: last, limit: 1 })).length > 0
+						: more);
+				const newer =
+					first !== undefined &&
+					(edge?.direction === "after"
+						? more
+						: edge !== undefined &&
+							(await ops.page({ ...filters, after: first, limit: 1 })).length > 0);
+				return {
+					events,
+					older: older ? `${generation}.${last}` : null,
+					newer: newer ? `${generation}.${first}` : null,
+					cleared,
+				};
+			});
 		},
 		/**
 		 * Shut down within 2 s in all: wait for the open, flush, then close the database. When

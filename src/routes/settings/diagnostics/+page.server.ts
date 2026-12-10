@@ -1,10 +1,12 @@
 import { fail } from "@sveltejs/kit";
+import { readLog } from "#lib/server/services/diagnostics/log.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
 	const { diagnostics } = locals.studio;
 	await diagnostics.ready;
-	return { state: diagnostics.state(), canClear: diagnostics.canClear() };
+	const log = await readLog(diagnostics, url.searchParams);
+	return { state: diagnostics.state(), canClear: diagnostics.canClear(), log };
 };
 
 export const actions = {

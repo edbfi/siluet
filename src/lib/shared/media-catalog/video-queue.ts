@@ -4,10 +4,9 @@
 // the deriver took before this one was stripped. The deriver never imports it. H3 Max keeps its
 // registry descriptor.
 import projection from "./poyo-video-queue.json";
-import type { Tabulated } from "./projection-tables";
 import { type QueueKey, sameQueueKey, type VideoComposerRow } from "./queue-row";
 import { toapisVideoRows } from "./toapis-video-rows";
-import { expandVideoComposerRows } from "./video-cells-projection";
+import { expandVideoComposerRows, type TabulatedVideoComposer } from "./video-cells-projection";
 
 export type { ComposerCells, VideoComposerRow, VideoQueueRow } from "./queue-row";
 
@@ -18,7 +17,8 @@ export type VideoProjection<Row> = {
 	readonly rows: readonly Row[];
 };
 
-const queue = projection as unknown as Omit<VideoProjection<unknown>, "rows"> & Tabulated;
+const queue = projection as unknown as Omit<VideoProjection<unknown>, "rows"> &
+	TabulatedVideoComposer;
 
 /** The pinned catalog revision the video rows derive from. */
 export const videoQueueRevision = queue.revision;

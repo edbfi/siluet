@@ -4,7 +4,14 @@ import { join } from "node:path";
 import { connect } from "@tursodatabase/database";
 import { type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/tursodatabase/database";
-import { type DiagnosticEvent, type StoredEvent, severity } from "../../shared/diagnostics/event";
+import {
+	type Category,
+	type DiagnosticEvent,
+	type DiagnosticProvider,
+	type Level,
+	type StoredEvent,
+	severity,
+} from "../../shared/diagnostics/event";
 
 const KiB = 1024;
 const MiB = 1024 * KiB;
@@ -274,6 +281,15 @@ export async function openDiagnosticStore(
 
 export type StoreOps = ReturnType<typeof storeOps>;
 
+export type EventFilters = {
+	level?: Level;
+	category?: Category;
+	provider?: DiagnosticProvider;
+	job?: string;
+	from?: number;
+	to?: number;
+};
+
 function storeOps(folder: string, state: { connection: Connection }) {
 	let recovering = false;
 	const size = () => storeSize(folder);
@@ -352,12 +368,37 @@ function storeOps(folder: string, state: { connection: Connection }) {
 				return row.n;
 			});
 		},
-		/** A whole page, newest first, never an open iterator. */
-		async page({ before, limit = 50 }: { before?: number; limit?: number } = {}) {
+		/** Read a whole page. For newer events, find the closest IDs first. */
+		async page({
+			level,
+			category,
+			provider,
+			job,
+			from,
+			to,
+			before,
+			after,
+			limit = 50,
+		}: EventFilters & {
+			before?: number;
+			after?: number;
+			limit?: number;
+		} = {}) {
+			const filters: SQL[] = [];
+			if (level !== undefined) filters.push(sql`level >= ${severity[level]}`);
+			if (category !== undefined) filters.push(sql`category = ${category}`);
+			if (provider !== undefined) filters.push(sql`provider = ${provider}`);
+			if (job !== undefined) filters.push(sql`job_id = ${job}`);
+			if (from !== undefined) filters.push(sql`at >= ${from}`);
+			if (to !== undefined) filters.push(sql`at <= ${to}`);
+			const ascending = before === undefined && after !== undefined;
+			if (before !== undefined) filters.push(sql`id < ${before}`);
+			else if (after !== undefined) filters.push(sql`id > ${after}`);
+			const where = filters.length ? sql`WHERE ${sql.join(filters, sql` AND `)}` : sql``;
 			const rows = await state.connection.all<{ id: number; body: string }>(
 				"read",
-				sql`SELECT id, body FROM event ${before === undefined ? sql.raw("") : sql`WHERE id < ${before}`}
-					ORDER BY id DESC LIMIT ${limit}`,
+				sql`SELECT id, body FROM event ${where}
+					ORDER BY id ${ascending ? sql`ASC` : sql`DESC`} LIMIT ${limit}`,
 			);
 			return rows.map(
 				({ id, body }) => ({ ...(JSON.parse(body) as StoredEvent), id }) as DiagnosticEvent,

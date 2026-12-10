@@ -285,7 +285,9 @@ test("Clear diagnostics asks first, holds while it runs, reports a failure in th
 	fail = false;
 	await dialog.getByRole("button", { name: "Clear diagnostics" }).press("Enter");
 	await expect(dialog).toHaveCount(0);
-	await expect(page.getByRole("status")).toHaveText("Diagnostics cleared.");
+	await expect(
+		page.getByRole("region", { name: "Clear diagnostics" }).getByRole("status"),
+	).toHaveText("Diagnostics cleared.");
 	await expect(trigger).toBeFocused();
 
 	// A failure that leaves diagnostics unavailable disables the trigger while the dialog is
