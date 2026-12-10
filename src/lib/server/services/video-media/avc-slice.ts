@@ -40,24 +40,33 @@ function weightAndOffset(read: Reader) {
 	);
 }
 
+function markingOperand(read: Reader, maximum: number, reason: string) {
+	const value = read.ue();
+	check(value <= maximum, reason);
+	return value;
+}
+
 function referenceMarking(read: Reader, idr: boolean, maxPicNum: number) {
-	if (idr) {
-		read.bits(2); // no_output_of_prior_pics_flag, long_term_reference_flag
-	} else if (read.bit()) {
-		// A DPB has at most 32 reference fields. Allow conversion and subsequent
-		// removal of each reference, plus the operations that can occur only once.
-		for (let i = 0; i < 128; i++) {
-			const operation = read.ue();
-			if (operation === 0) return;
-			check(operation <= 6, "slice reference marking operation");
-			if (operation === 1 || operation === 3)
-				check(read.ue() < maxPicNum, "slice short-term reference number");
-			if (operation === 2) check(read.ue() < 32, "slice long-term reference number");
-			if (operation === 3 || operation === 6) check(read.ue() < 16, "slice long-term frame index");
-			if (operation === 4) check(read.ue() <= 16, "slice maximum long-term frame index");
-		}
-		check(false, "slice reference marking count");
+	if (idr) return read.bits(2); // no_output_of_prior_pics_flag, long_term_reference_flag
+	if (!read.bit()) return 0; // sliding window
+	// The adaptive mode retains its ordered commands and operands. A DPB has at
+	// most 32 reference fields, with bounded conversion and removal commands.
+	const commands: number[] = [];
+	for (let i = 0; i < 128; i++) {
+		const operation = read.ue();
+		if (operation === 0) return commands;
+		check(operation <= 6, "slice reference marking operation");
+		commands.push(operation);
+		if (operation === 1 || operation === 3)
+			commands.push(markingOperand(read, maxPicNum - 1, "slice short-term reference number"));
+		if (operation === 2)
+			commands.push(markingOperand(read, 31, "slice long-term reference number"));
+		if (operation === 3 || operation === 6)
+			commands.push(markingOperand(read, 15, "slice long-term frame index"));
+		if (operation === 4)
+			commands.push(markingOperand(read, 16, "slice maximum long-term frame index"));
 	}
+	check(false, "slice reference marking count");
 }
 
 function checkSliceData(read: Reader, lastByte: number, complete: boolean, cabac: number) {
@@ -130,7 +139,7 @@ export function readSlice(nal: Buffer, avc: ReturnType<typeof checkAvcConfig>) {
 		if (bipredicted ? picture.bipred === 1 : picture.weighted)
 			predictionWeights(read, bipredicted ? [refsL0, refsL1] : [refsL0]);
 	}
-	if (referenced) referenceMarking(read, idr, maxPicNum);
+	const marking = referenced ? referenceMarking(read, idr, maxPicNum) : undefined;
 	if (picture.cabac && type !== 2) check(read.ue() <= 2, "slice CABAC initialisation");
 	const qp = picture.initialQp + read.se();
 	check(qp >= 0 && qp <= 51, "slice quantizer");
@@ -153,6 +162,7 @@ export function readSlice(nal: Buffer, avc: ReturnType<typeof checkAvcConfig>) {
 		idr,
 		idrId,
 		referenced,
+		marking,
 		frame,
 		field,
 		bottom,

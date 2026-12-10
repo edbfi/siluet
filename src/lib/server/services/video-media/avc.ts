@@ -352,14 +352,20 @@ export function checkAvcConfig(avcC: Buffer, width: number, height: number, stri
 	check(sps.length > 0 && pps.length > 0, "missing SPS or PPS");
 	const sequences = new Map<number, SequenceParameters>();
 	const pictures = new Map<number, PictureParameters>();
+	const compatibility = read.u8(2);
 	const advertisedLevel = strict
-		? levelRank(read.u8(1), read.u8(2), read.u8(3), "avcC level indication")
+		? levelRank(read.u8(1), compatibility, read.u8(3), "avcC level indication")
 		: 0;
 	for (const unit of sps) {
 		const facts = readSps(unit, strict);
 		check(facts.width === width && facts.height === height, "SPS size differs from the track");
 		if (strict) {
-			// ISO/IEC 14496-15:2024 §5.3.2.1: avcC advertises at least the highest SPS level.
+			// ISO/IEC 14496-15:2024 §5.3.2.1: the record covers the highest SPS level
+			// and advertises only compatibility flags common to its sequence parameter sets.
+			check(
+				(compatibility & facts.constraints) === compatibility,
+				"avcC compatibility flags differ from an SPS",
+			);
 			check(
 				levelRank(facts.profile, facts.constraints, facts.level, "SPS level indication") <=
 					advertisedLevel,

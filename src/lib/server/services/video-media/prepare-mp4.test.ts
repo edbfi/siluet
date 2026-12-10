@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
 	avc1,
 	clipWithSamples,
+	fixtureLayout,
 	fixtureSamples,
 	m1Clip,
 	m1ClipPath,
@@ -168,6 +169,30 @@ test("distinguishes slice picture order when frame number and reference status a
 	);
 });
 
+test("requires a distinct primary picture across adjacent samples and chunks", async () => {
+	const samples = fixtureSamples();
+	// clipWithSamples starts its second chunk at sample index 2.
+	samples[2] = samples[1];
+	await refuse(clipWithSamples(samples), "adjacent samples repeat a primary coded picture");
+});
+
+test.each([
+	[0, 47, "IDR long-term reference flag"],
+	[5, 93, "non-IDR reference picture number"],
+] as const)("refuses differing reference marking in sample %i, bit %i (%s)", async (index, bit) => {
+	const bytes = await readFile(m1MultislicePath);
+	const samples = fixtureSamples(bytes);
+	const units = sampleNals(samples[index]);
+	// FFmpeg trace_headers locates the flag/operand relative to the second slice's NAL header.
+	const slice = units.at(-2);
+	if (!slice) throw new Error("The fixture lacks its second slice.");
+	slice[4 + (bit >> 3)] ^= 1 << (7 - (bit & 7));
+	await refuse(
+		clipWithSamples(samples, { source: bytes }),
+		"reference picture marking differs within picture",
+	);
+});
+
 test("refuses SEI, including removable user data, after the picture", async () => {
 	for (const sei of [userSei(), Buffer.of(6, 1, 0, 0x80)])
 		await refuse(
@@ -201,6 +226,15 @@ test("checks the advertised avcC level against the SPS level", async () => {
 	await Bun.write(source, bytes);
 	await prepareMp4(source, { cleanedPath });
 	expect(payload(await readFile(cleanedPath), avcC)).toEqual(payload(bytes, avcC));
+});
+
+test("refuses an avcC compatibility flag absent from the source SPS", async () => {
+	const bytes = rewrite(m1Clip(), avcC, (config) => {
+		const changed = Buffer.from(config);
+		changed[2] |= 0x40;
+		return changed;
+	});
+	await refuse(bytes, "avcC compatibility flags differ from an SPS");
 });
 
 test("cleaning off keeps the admitted bytes, including metadata and credentials", async () => {
@@ -356,27 +390,44 @@ for (const wide of [false, true]) {
 	});
 }
 
-test("rebuilds separate mdats in file order even when chunk indices are reversed", async () => {
+test("rebuilds separate mdats in file order and checks picture identity in decode order", async () => {
 	const samples = fixtureSamples();
-	const oneChunk = Buffer.concat(samples.slice(0, 2));
-	const otherChunk = Buffer.concat(samples.slice(2));
-	const original = clipWithSamples(samples);
-	const dataOffset = original.length - payload(original, "mdat").length;
-	let bytes = replaceBox(
-		original,
-		"mdat",
-		Buffer.concat([box("mdat", otherChunk), box("mdat", oneChunk)]),
-	);
-	bytes = setField(bytes, `${stbl}/stco`, 8, dataOffset + otherChunk.length + 8);
-	bytes = setField(bytes, `${stbl}/stco`, 12, dataOffset);
+	// Pictures 62 and 92 have the same slice identity after frame_num and POC wrap.
+	// Their chunks are adjacent on disk but the sample table keeps them apart in decode order.
+	const chunks = [
+		samples.slice(0, 62),
+		samples.slice(62, 63),
+		samples.slice(63, 92),
+		samples.slice(92),
+	];
+	const { ftyp, moov } = fixtureLayout({
+		sizes: samples.map((sample) => sample.length),
+		chunkCounts: chunks.map((chunk) => chunk.length),
+	});
+	const offsets = `${stbl}/stco`;
+	const order = [1, 3, 0, 2];
+	const media = order.map((index) => box("mdat", ...chunks[index]));
+	let bytes = Buffer.concat([ftyp, moov, ...media]);
+	let position = ftyp.length + moov.length;
+	for (const [i, index] of order.entries()) {
+		bytes = setField(bytes, offsets, 8 + index * 4, position + 8);
+		position += media[i].length;
+	}
 	await Bun.write(source, bytes);
+	expect(await prepareMp4(source)).toMatchObject({ bytes: bytes.length });
 	await prepareMp4(source, { cleanedPath });
 	const output = await readFile(cleanedPath);
-	const offsets = payload(output, `${stbl}/stco`);
-	expect(offsets.readUInt32BE(8) - offsets.readUInt32BE(12)).toBe(otherChunk.length);
+	const table = payload(output, offsets);
+	expect(table.readUInt32BE(8 + 3 * 4) - table.readUInt32BE(8 + 1 * 4)).toBe(samples[62].length);
 	const first = samples[0];
+	samples[0] = first.subarray(4 + first.readUInt32BE());
 	expect(payload(output, "mdat")).toEqual(
-		Buffer.concat([otherChunk, first.subarray(4 + first.readUInt32BE()), samples[1]]),
+		Buffer.concat([
+			samples[62],
+			...samples.slice(92),
+			...samples.slice(0, 62),
+			...samples.slice(63, 92),
+		]),
 	);
 });
 

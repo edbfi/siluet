@@ -196,6 +196,17 @@ function samePicture(first: Slice, next: Slice) {
 	);
 }
 
+// ITU-T H.264 §7.4.3.3 requires equal marking in the slices of each coded picture.
+function sameMarking(first: Slice["marking"], next: Slice["marking"]) {
+	return (
+		first === next ||
+		(Array.isArray(first) &&
+			Array.isArray(next) &&
+			first.length === next.length &&
+			first.every((value, i) => value === next[i]))
+	);
+}
+
 function accessUnit(primary: Slice) {
 	check(primary.redundant === 0, "sample starts with a redundant coded picture");
 	let current = primary;
@@ -210,6 +221,10 @@ function accessUnit(primary: Slice) {
 		visit(slice: Slice) {
 			if (slice.redundant === current.redundant) {
 				check(samePicture(current, slice), "sample contains more than one coded picture");
+				check(
+					sameMarking(current.marking, slice.marking),
+					"reference picture marking differs within picture",
+				);
 				check(
 					slice.groupCycle === current.groupCycle,
 					"slice group change cycle differs within picture",
@@ -253,6 +268,20 @@ function accessUnit(primary: Slice) {
 			if (current === primary && addresses)
 				check(addresses.has(0), "primary picture lacks its first macroblock");
 		},
+	};
+}
+
+/** Scan track samples in decode order to establish primary-picture boundaries. */
+export function avcTrackScanner(avc: Avc) {
+	let previous: Slice | undefined;
+	return (sample: Buffer) => {
+		const { primary, length } = scanAvcSample(sample, avc);
+		check(
+			!previous || !samePicture(previous, primary),
+			"adjacent samples repeat a primary coded picture",
+		);
+		previous = primary;
+		return length;
 	};
 }
 
@@ -304,5 +333,5 @@ export function scanAvcSample(
 	}
 	picture.finish();
 	if (run < at) keep?.(run, at);
-	return sample.length - removed;
+	return { length: sample.length - removed, primary };
 }

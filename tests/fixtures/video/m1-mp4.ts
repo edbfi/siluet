@@ -72,14 +72,15 @@ export function fixtureLayout({
 		const indices = Array.from({ length: count }, (_, i) => i + 1);
 		const descriptions = Buffer.alloc(count * 6);
 		for (let i = 0; i < count; i++) descriptions.writeUInt32BE(2, i * 6);
-		const sampleTable = (type: string, value: Buffer) =>
-			replaceBox(source, `${stbl}/${type}`, box(type, value));
-		source = sampleTable("stts", words(0, count, ...indices.flatMap(() => [1, 200])));
-		source = sampleTable("ctts", words(0, count, ...indices.flatMap(() => [1, 0])));
-		source = sampleTable("stss", words(0, count, ...indices));
+		// The all-IDR seed has neither composition offsets nor an explicit sync table.
+		source = rewrite(source, `${stbl}/stts`, () =>
+			words(0, count, ...indices.flatMap(() => [1, 200])),
+		);
 		source = rewrite(source, stbl, (data) =>
 			Buffer.concat([
 				data,
+				box("ctts", words(0, count, ...indices.flatMap(() => [1, 0]))),
+				box("stss", words(0, count, ...indices)),
 				box("sdtp", words(0), Buffer.alloc(count)),
 				box("sgpd", words(0x02000000), Buffer.from("roll"), words(0, 1, count), descriptions),
 				box(
@@ -94,7 +95,6 @@ export function fixtureLayout({
 		source = setField(source, `${trak}/tkhd`, 20, 15_000);
 		source = setField(source, `${trak}/edts/elst`, 8, 15_000);
 		source = setField(source, `${trak}/edts/elst`, 12, 0);
-		source = setField(source, `${mdia}/mdhd`, 12, 12_000);
 		source = setField(source, `${mdia}/mdhd`, 16, 180_000);
 	}
 	const offsetType = wide ? "co64" : "stco";

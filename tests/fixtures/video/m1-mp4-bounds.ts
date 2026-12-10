@@ -1,7 +1,15 @@
-import { open } from "node:fs/promises";
-import { fixtureLayout, fixtureSamples, words } from "./m1-mp4";
+import { open, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { avc1, fixtureLayout, fixtureSamples, m1Clip, words } from "./m1-mp4";
+import { replaceBox } from "./mp4-boxes";
 
 const MiB = 1024 * 1024;
+
+// FFmpeg 9.1: -f lavfi -i color=black:size=854x480:rate=60 -frames:v 2 -an
+// -c:v libx264 -threads 2 -pix_fmt yuv420p -crf 35
+// -x264-params keyint=1:level=6.2:force-cfr=1 -video_track_timescale 12000 -movflags +faststart
+// The two independent IDRs have idr_pic_id 0 and 1 (H.264 §7.4.3 / §7.4.1.2.4).
+const budgetAnchorPath = join(import.meta.dir, "m1-budget-anchor.mp4");
 
 /** The fixed-workload cases have the same tables, chunk count and maximum sample size. */
 const fixed = (attached: number, media: number) => ({
@@ -25,9 +33,13 @@ export async function writeMp4BudgetFixture(
 	path: string,
 	{ attached, sizes, fullTables }: (typeof mp4BudgetCases)[keyof typeof mp4BudgetCases],
 ) {
-	const coded = fixtureSamples();
-	const firstPicture = coded[0].subarray(4 + coded[0].readUInt32BE());
+	const source = fullTables ? await readFile(budgetAnchorPath) : m1Clip();
+	const coded = fixtureSamples(source);
+	const first = coded[0];
+	// Keep the first sample's user SEI once, then alternate the encoded IDRs.
+	if (fullTables) coded[0] = first.subarray(4 + first.readUInt32BE());
 	const { ftyp, moov, mediaBytes } = fixtureLayout({
+		source: replaceBox(source, `${avc1}/btrt`, null), // padding changes the muxer's bit rates
 		sizes,
 		chunkCounts: sizes.map(() => 1),
 		wide: true,
@@ -53,7 +65,7 @@ export async function writeMp4BudgetFixture(
 		await write(header("mdat", 8 + mediaBytes));
 		const fillerBytes = Buffer.alloc(MiB, 0xff);
 		for (const [i, size] of sizes.entries()) {
-			const sample = fullTables && i > 0 ? firstPicture : coded[i];
+			const sample = i === 0 ? first : coded[i % coded.length];
 			const extra = size - sample.length;
 			if (extra < 6) throw new Error("The authored sample does not fit its measurement size.");
 			await write(sample);

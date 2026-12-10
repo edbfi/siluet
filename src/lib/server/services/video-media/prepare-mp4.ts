@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { type FileHandle, open, unlink } from "node:fs/promises";
-import { scanAvcSample } from "./avc-samples";
+import { avcTrackScanner, scanAvcSample } from "./avc-samples";
 import { check } from "./errors";
 import { mp4PreparationMilliseconds, mp4SentByteLimit } from "./limits";
 import type { ParsedMovie } from "./mp4";
@@ -49,10 +49,12 @@ async function writeAndVerify(
 	await writeAt(output, 0, movie.ftyp, checkDeadline);
 	await writeAt(output, movie.ftyp.length, bytes, checkDeadline);
 	await writeAt(output, mediaStart - mdat.length, mdat, checkDeadline);
+	// Source admission already checked picture boundaries in decode order.
+	// These passes follow the physical chunk order preserved by the remux.
 	let position = mediaStart;
 	await visitSamples(source, track, chunks, buffer, checkDeadline, async (sample, i) => {
 		let kept = 0;
-		const length = scanAvcSample(sample, avc, (start, end) => {
+		const { length } = scanAvcSample(sample, avc, (start, end) => {
 			if (kept !== start) sample.copyWithin(kept, start, end);
 			kept += end - start;
 		});
@@ -119,8 +121,9 @@ export async function prepareMp4(
 		if (cleanedPath === undefined) check(bytes <= mp4SentByteLimit, "original file size");
 		const buffer = Buffer.allocUnsafe(Math.max(...track.sampleSizes));
 		const sizes = new Array<number>(track.samples);
+		const scanSource = avcTrackScanner(avc);
 		await visitSamples(source, track, track.chunks, buffer, checkDeadline, (sample, i) => {
-			sizes[i] = scanAvcSample(sample, avc);
+			sizes[i] = scanSource(sample);
 		});
 		const verifySource = async () => {
 			const after = await source.stat({ bigint: true });

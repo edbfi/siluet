@@ -20,6 +20,7 @@ type Sps = {
 	id?: number;
 	level?: number;
 	profile?: number;
+	constraints?: number;
 	chroma?: number;
 	depth?: number;
 	scaling?: boolean;
@@ -59,6 +60,7 @@ function sps({
 	id = 0,
 	level = 40,
 	profile = 100,
+	constraints = 0,
 	chroma = 1,
 	depth = 8,
 	scaling,
@@ -69,7 +71,7 @@ function sps({
 }: Sps) {
 	const w = bitWriter();
 	w.put(profile, 8);
-	w.put(0, 8);
+	w.put(constraints, 8);
 	w.put(level, 8);
 	w.ue(id);
 	if (profile >= 100) {
@@ -178,6 +180,23 @@ test("the avcC aggregate level covers every SPS, with Level 1b ordered by capabi
 	);
 	level1b[3] = 11;
 	expect(() => checkAvcConfig(level1b, 96, 64, true)).not.toThrow();
+});
+
+test("avcC may advertise only compatibility flags common to all SPSs", () => {
+	const size = { width: 96, height: 64 };
+	const config = avcC([
+		sps({ ...size, constraints: 0x0c }),
+		sps({ ...size, id: 1, constraints: 0x08 }),
+	]);
+	config[2] = 0x0c;
+	expect(() => checkAvcConfig(config, 96, 64, true)).toThrow(
+		"avcC compatibility flags differ from an SPS",
+	);
+	expect(() => checkAvcConfig(config, 96, 64)).not.toThrow(); // Gallery Save profile
+	for (const flags of [0x08, 0]) {
+		config[2] = flags;
+		expect(() => checkAvcConfig(config, 96, 64, true)).not.toThrow();
+	}
 });
 
 test("accepts a short CABAC slice whose initial decoder read includes the stop bit", () => {
