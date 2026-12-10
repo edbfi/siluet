@@ -306,8 +306,9 @@ test("the tag-blocking count matches the ledger", () => {
 	// 3:4 (+3), happyhorse-1.1 1080P at 9:21 and 21:9 (+2), and Gemini Omni 1.1 4K (+2).
 	// Batch 2: Kling v3 and v3 Omni hold 4k at each of three ratios (+6).
 	// Nano Banana 3's 8K, over the 20 MP JPEG limit, is held on its text, edit and mask keys (G13d, +3).
+	// MAGI-2's stated 1080p 21:9 frame, 2182 × 950, is over the caps (+1).
 	expect(uncovered(result.items).envelope).toBe(
-		15 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2 + 1 + 1 + 2 + 6 + 1 + 3 + 2 + 2 + 6 + 3,
+		15 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2 + 1 + 1 + 2 + 6 + 1 + 3 + 2 + 2 + 6 + 3 + 1,
 	);
 	const envelope = result.items.filter((item) => item.envelope);
 	const heldReferences = envelope.filter((item) => item.operation === "reference-to-video");
@@ -423,6 +424,8 @@ test("the tag-blocking count matches the ledger", () => {
 			'"9:16" × "1440p"',
 			'"9:16" × "4k"',
 		],
+		// MAGI-2 states its 21:9 frame, 2182 × 950, over the caps (2026-12-10).
+		"magi-2": ['"21:9" × "1080p"'],
 		"seedance-1.0-pro": ['"1080p"'],
 		"seedance-2": ['"21:9" × "1080p"'],
 		"veo3.1-lite": ['"16:9" × "4k"'],
@@ -498,6 +501,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// 3:4 (+3), happyhorse-1.1's 1080P at 9:21 and 21:9 (+2), and Gemini Omni 1.1's 4K (+2).
 	// Batch 2 holds Kling v3's and v3 Omni's 4k at each of three ratios (+6).
 	// Nano Banana 3's 8K, over the 20 MP JPEG limit, is held on its text, edit and mask keys (G13d, +3).
+	// MAGI-2's stated 1080p 21:9 frame, 2182 × 950, is over the caps (+1).
 	expect(uncovered(result.items).envelope).toBe(
 		15 -
 			14 +
@@ -523,7 +527,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 +
 			2 +
 			6 +
-			3,
+			3 +
+			1,
 	);
 	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9. T2: kling-4.0-image's
 	// enable_sequential is fixed on two keys, and three edit exclusions remove five options (−7).
@@ -606,7 +611,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			26 + // Batch 2: each Vidu Q3 key's twelve ratio cells awaiting a ratio rule, and its seed bounds,
 			7 + // three Kling negative prompts, and Kling v3 Omni's four ratio cells awaiting a ratio rule.
 			4 - // One-output notes: Nano Banana 3's two 4K tiers and MAGI-2's 1080p at 21:9 and auto.
-			1, // MAGI-2's text never sends auto, which its schema reserves for image_urls mode.
+			1 + // MAGI-2's text never sends auto, which its schema reserves for image_urls mode.
+			1, // MAGI-2's 21:9 leaves for the envelope (−1); its 4:3 and 3:4 are held as an area tier (+2).
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -776,7 +782,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			26 + // Batch 2: both Vidu Q3 keys leave, and their metadata and the 26 unknown items above join.
 			13 - // The four Kling keys leave; four metadata items, six 4k cells and seven unknown items join.
 			33 - // One-output notes: 40 pending items leave; three held 8K and four question items join.
-			1, // MAGI-2's text never sends auto, so its 1080p × auto item leaves.
+			1 + // MAGI-2's text never sends auto, so its 1080p × auto item leaves.
+			2, // MAGI-2's 21:9 is held over the caps, and its 4:3 and 3:4 as an area tier.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -2377,12 +2384,14 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// and the mask key's 8K (envelope +3) and leaving both 4K tiers without a path (+2); MAGI-2's
 	// text (pending −7), leaving its 1080p at 21:9 and auto without a path (+2); and Kling 3.0's
 	// and 3.0 Turbo's Standard and Pro text keys (pending −18). MAGI-2's text then excludes `auto`,
-	// which its schema reserves for image_urls mode (without a path −1).
+	// which its schema reserves for image_urls mode (without a path −1). Its stated 21:9 frame,
+	// 2182 × 950, holds that cell over the caps (envelope +1, without a path −1), and 1080p is an
+	// area tier, so 4:3 and 3:4 are held (without a path +2).
 	expect(uncovered(result.items)).toEqual({
 		pending: 1392,
-		envelope: 69,
-		withoutPath: 712,
-		total: 2173,
+		envelope: 70,
+		withoutPath: 713,
+		total: 2175,
 	});
 	// Of 710 keys, 231 can queue, 13 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -2513,13 +2522,14 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// Vidu Q3 text keys (without a path +26) and the four Kling text keys (envelope +6, without a
 	// path +7). The one-output notes follow the test above (pending −40, envelope +3, without a
 	// path +4), but without G6b Nano Banana 3's edit keeps its 11–14 references pending (pending +1).
-	// MAGI-2's text then excludes `auto` (without a path −1).
+	// MAGI-2's text then excludes `auto` (without a path −1), and its frames follow the test above
+	// (envelope +1, without a path +1).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
-		envelope: 69,
+		envelope: 70,
 		pending: 1397,
-		withoutPath: 712,
-		total: 2178,
+		withoutPath: 713,
+		total: 2180,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3582,9 +3592,11 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// negative prompts and Omni's four ratio cells awaiting a ratio rule). The one-output notes of
 	// 2026-12-10 add six: MAGI-2's two cells without a stated frame (unknown) and Nano Banana 3's 8K
 	// on text, edit and mask (pending), and cover 32 (pending −30, unknown +4 with both Nano Banana 3
-	// 4K tiers). MAGI-2's text then excludes `auto`, so its 1080p × auto cell leaves (−1).
+	// 4K tiers). MAGI-2's text then excludes `auto`, so its 1080p × auto cell leaves (−1). Its stated
+	// 21:9 frame holds that cell over the caps (pending +1, unknown −1), and its 4:3 and 3:4 are held
+	// as an area tier (unknown +2).
 	expect(report).toContain(
-		"2784 (Poyo.ai 2024, ToAPIs 760); verified 138, contract-covered 924, pending 1111, unsupported 0, unknown 611.",
+		"2786 (Poyo.ai 2026, ToAPIs 760); verified 138, contract-covered 924, pending 1112, unsupported 0, unknown 612.",
 	);
 	// The ToAPIs ledger's 20 HappyWan and Nano Banana 3 keys add no option items: no descriptor
 	// types them yet. T2 qualifies ToAPIs' more than one output: −1 B, +8 C. T3: −3 A, −6 C.

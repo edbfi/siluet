@@ -893,3 +893,35 @@ test("MAGI-2's text-to-video never sends auto, which its schema reserves for ima
 		),
 	).toBe(false);
 });
+
+test("MAGI-2 holds 21:9 over Gallery's limits at its stated 2182 × 950, and 4:3 and 3:4 as an area tier", () => {
+	// `magi-2.md` line 53: "The frame size follows the aspect ratio, for example 1920×1080 at 16:9,
+	// 1080×1920 at 9:16 and 2182×950 at 21:9." That widescreen frame keeps 1080p's area, not a
+	// 1,080 px short edge, so 4:3 and 3:4 may exceed the area cap.
+	const magi = queued.find((entry) => entry.key.model === "magi-2");
+	expect(magi?.cells?.offered.map(({ aspect_ratio }) => aspect_ratio)).toEqual([
+		"16:9",
+		"9:16",
+		"1:1",
+	]);
+	const held = Object.fromEntries(
+		(magi?.cells?.held ?? []).map(({ cell, ...rest }) => [String(cell.aspect_ratio), rest]),
+	);
+	expect(held["21:9"]).toEqual({
+		state: "pending",
+		envelope: true,
+		reason: "1080p × 21:9: over Gallery's video frame limits",
+	});
+	for (const ratio of ["4:3", "3:4"])
+		expect([ratio, held[ratio]]).toEqual([
+			ratio,
+			{
+				state: "unknown",
+				question: 11,
+				reason:
+					"1080p × " +
+					ratio +
+					": 1080p is an area tier: 21:9 comes out at 2182×950, so this ratio may exceed the area cap",
+			},
+		]);
+});
