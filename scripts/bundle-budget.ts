@@ -273,6 +273,12 @@ const serverOnly = [
 const toapisDescriptor =
 	/(src\/lib\/shared\/media-catalog\/toapis\/(?!seedream-5\.5\.ts$)[^/]+\.ts)$/;
 
+/**
+ * Panda's style runtime. The build transform resolves each css() and recipe call to class names,
+ * so a client chunk that bundles these holds a call the transform left to the runtime.
+ */
+const pandaRuntime = /(styled-system\/(?:helpers|recipes\/runtime)\.js)$/;
+
 /** The server-only module a client module ID names, or undefined. */
 const serverOnlyPath = (id: string) =>
 	serverOnly.find((path) => id.endsWith(`/${path}`)) ?? toapisDescriptor.exec(id)?.[1];
@@ -304,6 +310,8 @@ export function clientBudget(budget = clientBudgetBytes): Plugin {
 				for (const id of output.type === "chunk" ? (output.moduleIds ?? []) : []) {
 					const path = serverOnlyPath(id);
 					if (path) this.error(`The client bundle includes the server-only ${path}.`);
+					const runtime = pandaRuntime.exec(id)?.[1];
+					if (runtime) this.error(`The client bundle includes Panda's runtime ${runtime}.`);
 				}
 			const total = clientBytes(bundle as unknown as Record<string, Output>);
 			if (total > budget)

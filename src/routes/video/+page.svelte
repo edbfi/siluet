@@ -92,6 +92,9 @@ import { goto } from "$app/navigation";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
+// The class studioButton() returns. Panda's build transform resolves a recipe call with variants
+// to its class names, but leaves a bare call to the recipe runtime and its helpers (about 15 KB).
+const primaryButton = "studio-button";
 type Operation = (typeof releasedVideoOperations)[number];
 // A model's first operation is its plain generation, so a model switch starts there.
 const find = (model: string, operation?: string, provider?: QueueKey["provider"]) =>
@@ -1162,7 +1165,7 @@ const frame = css({
 				{/if}
 				<button
 					type="submit"
-					class={studioButton()}
+					class={primaryButton}
 					disabled={!!promptError ||
 						!!frameError ||
 						(!!derivedRow && !!derivedError) ||
@@ -1193,7 +1196,7 @@ const frame = css({
 				</p>
 				<button
 					type="button"
-					class={studioButton()}
+					class={primaryButton}
 					disabled={pending}
 					aria-describedby="queue-retry"
 					onclick={() => act(true, attempt ?? undefined)}
@@ -1380,7 +1383,7 @@ const frame = css({
 				</div>
 				<button
 					type="button"
-					class={cx(studioButton(), style.queue)}
+					class={cx(primaryButton, style.queue)}
 					disabled={pending ||
 						!acceptedReview ||
 						(!!reviewed.terms && !acceptTransfer) ||

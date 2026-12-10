@@ -154,3 +154,27 @@ test("a client chunk that bundles a server-only projection fails the build", () 
 	};
 	expect(run(10_000, "client", browser)).toEqual([]);
 });
+
+test("a client chunk that bundles Panda's runtime fails the build", () => {
+	// The build transform resolves each css() and recipe call to class names. A call it leaves to
+	// the runtime, such as a variant-less recipe without base styles, ships about 8.5 KB of helpers.
+	for (const path of ["styled-system/helpers.js", "styled-system/recipes/runtime.js"]) {
+		const runtime = {
+			...bundle,
+			"_app/immutable/chunks/styles.js": { type: "chunk", code: "x", moduleIds: [`/repo/${path}`] },
+		};
+		expect(() => run(10_000, "client", runtime)).toThrow(
+			`The client bundle includes Panda's runtime ${path}.`,
+		);
+		expect(run(10_000, "ssr", runtime)).toEqual([]);
+	}
+	const cx = {
+		...bundle,
+		"_app/immutable/chunks/cx.js": {
+			type: "chunk",
+			code: "x",
+			moduleIds: ["/repo/styled-system/css/cx.js"],
+		},
+	};
+	expect(run(10_000, "client", cx)).toEqual([]);
+});
