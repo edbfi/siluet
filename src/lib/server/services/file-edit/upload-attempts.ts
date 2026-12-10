@@ -102,8 +102,8 @@ export type UploadContext = {
 	readonly sleep: Sleep;
 	readonly signal?: AbortSignal;
 	readonly closing: () => boolean;
-	/** The first earlier receipt that has expired, if any. */
-	readonly expired: () => { reason: "expired-link"; slot: number } | undefined;
+	/** The first earlier receipt that has expired by `at` (now by default), if any. */
+	readonly expired: (at?: number) => { reason: "expired-link"; slot: number } | undefined;
 	/** Records the expired slot's `upload.failed`, so the event names that slot. */
 	readonly expiredLink: (slot: number) => void;
 	/** Every URL the call holds, so diagnostics can hide it. */
@@ -119,11 +119,11 @@ type BoundaryStop =
 /**
  * Upload one file under SPEC-upload-activity §5: wait outside the send lock for any hold,
  * submit cooldown and, on Poyo.ai, room in the window; pin; pass the send boundary; classify the
- * outcome; and retry only the table's retryable rows, with backoff, up to 6 sent attempts.
- * Proven-unsent failures do not use a retry and keep trying for 10 minutes. Before every sleep
- * and attempt, and again under the send lock and at handoff, earlier receipts' expiry, the
- * applicable deadline and shutdown are rechecked: the 90-minute cap, or 10 minutes for a retry
- * after a proven-unsent failure.
+ * outcome; and retry only the table's retryable rows, with backoff, up to 6 attempts.
+ * Proven-unsent failures use no retry until 10 minutes after the first try, and an ordinary one
+ * after that. Before every attempt, and again under the send lock and at handoff, earlier
+ * receipts' expiry, the 90-minute cap and shutdown are rechecked; a wait that would end past
+ * the cap or past an earlier receipt's expiry stops at once instead.
  * Every attempt is recorded in diagnostics.
  */
 export async function uploadWithRetries(
@@ -137,9 +137,12 @@ export async function uploadWithRetries(
 	const bounds = uploadBounds(provider, bytes.length);
 	const base = { position, files: ctx.files, mime: stage.mime, bytes: bytes.length };
 	let firstTry: number | undefined;
-	/** The next attempt starts before this, or the file stops for `reason`. */
-	let limit = { at: Number.POSITIVE_INFINITY, reason: "cap", unsent: false };
+	/** The 90-minute cap: the next attempt starts before this, or the file stops. */
+	let capAt = Number.POSITIVE_INFINITY;
+	/** Sent attempts: each one is uncertain until a receipt settles it. */
 	let sent = 0;
+	/** Proven-unsent failures past the 10-minute window, each using a retry. */
+	let lateUnsent = 0;
 	let failures = 0;
 	let retryAt = 0;
 	let waiting: string | undefined;
@@ -201,32 +204,37 @@ export async function uploadWithRetries(
 		});
 		return { kind: "stop", end };
 	};
-	/** The deadline the next attempt must start by: retries after an unsent failure get 10 minutes. */
-	const schedule = (unsent: boolean, reason: string) => {
-		const cap = (firstTry ?? now()) + fileCapMs;
-		const unsentBy = (firstTry ?? now()) + unsentRetryMs;
-		limit = unsent ? { at: unsentBy, reason, unsent } : { at: cap, reason: "cap", unsent };
+	/**
+	 * SPEC-upload-activity §5: a proven-unsent failure is free until 10 minutes after the first
+	 * try and uses one of the 5 retries after that; true once this file has none left.
+	 */
+	const spentUnsent = () => {
+		if (now() >= (firstTry ?? now()) + unsentRetryMs) lateUnsent++;
+		return sent + lateUnsent >= sentAttemptLimit;
 	};
-	/** Past the deadline: the slot follows the one terminal rule, keeping earlier uncertainty. */
-	const late = () =>
-		stop(
-			{ stop: "destination", slot: position },
-			null,
-			null,
-			limit.reason,
-			limit.unsent ? { sent: false } : {},
-		);
-	/** An earlier receipt expired: its own slot's event ends the record. */
+	/** "Stopped before it was sent" fits only a slot with no sent attempt. */
+	const interrupted = (): StopFileJob => (sent > 0 ? {} : { stop: "interrupted", slot: position });
+	/** Past the 90-minute cap: the slot follows the one terminal rule, keeping its uncertainty. */
+	const late = () => stop(interrupted(), null, null, "cap");
+	/**
+	 * An earlier receipt expired: this file's open record closes with its own outcome, and the
+	 * expired slot's own event ends the record.
+	 */
 	const expiredLink = (slot: number): UploadRun => {
+		if (started || failures > 0)
+			event("upload.failed", null, null, {
+				reason: "expired",
+				...(sent > 0 ? { outcome: "unknown" } : { sent: false }),
+			});
 		ctx.expiredLink(slot);
 		return { kind: "stop", end: { stop: "expired-link", slot } };
 	};
 	/** A stop between attempts: the slot follows the one terminal rule. */
 	const between = (): UploadRun | undefined => {
-		if (ctx.closing()) return stop({ stop: "interrupted", slot: position }, null, null, "shutdown");
+		if (ctx.closing()) return stop(interrupted(), null, null, "shutdown");
 		const overdue = ctx.expired();
 		if (overdue) return expiredLink(overdue.slot);
-		if (now() >= limit.at) return late();
+		if (now() >= capAt) return late();
 	};
 	const gates = (time: number) =>
 		db.use(async (tx) => {
@@ -260,6 +268,10 @@ export async function uploadWithRetries(
 		if (crossed) return crossed;
 		const until = Math.max(retryAt, gate.hold, gate.window);
 		if (until > time) {
+			// A wait that ends at or past the cap, or an earlier receipt's expiry, stops now.
+			if (until >= capAt) return late();
+			const doomed = ctx.expired(until);
+			if (doomed) return expiredLink(doomed.slot);
 			await wait(
 				until,
 				until === gate.hold ? "hold" : until === gate.window ? "window" : "backoff",
@@ -269,7 +281,7 @@ export async function uploadWithRetries(
 		// 2. Resolve and pin: the 30-second connect bound starts here.
 		if (firstTry === undefined) {
 			firstTry = now();
-			schedule(false, "cap");
+			capAt = firstTry + fileCapMs;
 		}
 		const facts = createUploadFacts();
 		const read = await ctx
@@ -280,10 +292,9 @@ export async function uploadWithRetries(
 				(read instanceof UploadTransportError && read.failure === "dns") || facts.failure === "dns";
 			if (!dns) return stop({ stop: "destination", slot: position }, facts, null, "policy");
 			const outcome = transportOutcome("dns", true, false);
-			if (now() >= firstTry + unsentRetryMs)
+			if (spentUnsent())
 				return stop({ stop: "destination", slot: position }, facts, null, "dns", { sent: false });
 			retryAt = now() + backoffMs(++failures, ctx.random);
-			schedule(true, "dns");
 			event("upload.attempt.failed", facts, null, {
 				reason: outcome.reason,
 				sent: false,
@@ -295,7 +306,7 @@ export async function uploadWithRetries(
 		const guard = guardFilePost(read, (): BoundaryStop | undefined =>
 			ctx.closing()
 				? { reason: "interrupted" }
-				: (ctx.expired() ?? (now() >= limit.at ? { reason: "limit" } : undefined)),
+				: (ctx.expired() ?? (now() >= capAt ? { reason: "limit" } : undefined)),
 		);
 		let windowStart: number | null = null;
 		let attemptStart = 0;
@@ -418,11 +429,10 @@ export async function uploadWithRetries(
 		const numbered = unsent ? null : attempt;
 		const sentDetail = { ...detail, sent: unsent ? false : undefined };
 		if (!unsent) sent = attempt;
-		// A stop: no retry for this row, shutdown, a throttle past 10 minutes, the sixth sent
-		// attempt, or proven-unsent failures for 10 minutes.
+		// A stop: no retry for this row, shutdown, a throttle past 10 minutes, or no retry left.
 		if (!outcome.retry || ctx.closing())
 			return stop(
-				{ ...failed, ...(ctx.closing() && { stop: "interrupted", slot: position }) },
+				{ ...failed, ...(ctx.closing() && interrupted()) },
 				facts,
 				numbered,
 				ctx.closing() ? "shutdown" : reason,
@@ -436,13 +446,11 @@ export async function uploadWithRetries(
 				"throttled",
 				sentDetail,
 			);
-		if (!unsent && sent >= sentAttemptLimit)
-			return stop(failed, facts, numbered, reason, sentDetail);
-		if (unsent && end >= firstTry + unsentRetryMs)
+		if (unsent ? spentUnsent() : sent + lateUnsent >= sentAttemptLimit)
 			return stop(
-				{ ...failed, stop: "destination", slot: position },
+				unsent ? { ...failed, stop: "destination", slot: position } : failed,
 				facts,
-				null,
+				numbered,
 				reason,
 				sentDetail,
 			);
@@ -454,9 +462,8 @@ export async function uploadWithRetries(
 				windowStart,
 			}))
 		)
-			return stop({ stop: "interrupted", slot: position }, facts, numbered, "shutdown", sentDetail);
+			return stop(interrupted(), facts, numbered, "shutdown", sentDetail);
 		retryAt = end + backoffMs(++failures, ctx.random);
-		schedule(unsent, reason);
 		const next = Math.max(retryAt, hold?.until ?? 0);
 		event("upload.attempt.failed", facts, numbered, {
 			...sentDetail,

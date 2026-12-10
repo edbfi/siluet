@@ -179,6 +179,20 @@ test("the one terminal rule, live", async () => {
 			uncertain: 1,
 		});
 	});
+	// A slot that ends unknown never keeps a stop that says it was not sent, as in recovery.
+	for (const stop of ["destination", "interrupted"] as const)
+		await withJob([1], async (db) => {
+			const store = fileAttemptStore(db, "first");
+			await start(db, 1, 10);
+			await store.retrying("job", 1, { uncertain: true, start: 10, end: 11 });
+			await start(db, 1, 20);
+			const end = { outcome: "unknown", unsent: stop === "destination", attemptStart: 20 } as const;
+			expect(await store.stop("job", { ...end, stop, slot: 1 }, 30)).toMatchObject({
+				file_phase: "upload-unknown",
+				file_stop: null,
+				file_stop_slot: null,
+			});
+		});
 	// Confirmed unusable storage after an uncertain attempt keeps the uncertain count.
 	await withJob([1], async (db) => {
 		const store = fileAttemptStore(db, "first");

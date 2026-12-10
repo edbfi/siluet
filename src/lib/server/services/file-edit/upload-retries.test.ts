@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import type { FilePhase } from "../../db/file-attempt";
 import { type RecordInput, redactEvent } from "../diagnostics/redaction";
+import { summarizeJob } from "../jobs/summary";
 import { withProviderSendLock } from "../queue/submit-gate";
 import { shutdownDrainMs, sleep } from "./upload-attempts";
 import {
@@ -15,6 +16,21 @@ import {
 } from "./upload-retries.fixture";
 
 // SPEC-upload-activity §9 slice 3, through the dispatcher and the real upload transport.
+
+/** What Jobs says about a run's job. */
+const jobMessage = (run: Awaited<ReturnType<typeof uploadRun>>) =>
+	summarizeJob(
+		run.job,
+		false,
+		run.clock.now,
+		null,
+		run.slots.map(({ position, outcome }) => ({ position, outcome }) as never),
+	).message ?? "";
+/** A slot that sent an uncertain attempt never ends with a "was not sent" stop. */
+const sentStop = (run: Awaited<ReturnType<typeof uploadRun>>) => {
+	expect(run.job).toMatchObject({ file_stop: null, file_stop_slot: null });
+	expect(jobMessage(run)).not.toMatch(/not sent|could not be verified|stopped before/);
+};
 const cloudflare524 =
 	"<!DOCTYPE html><html><head><title>api.poyo.ai | 524: A timeout occurred</title></head><body>Cloudflare Ray ID</body></html>";
 const cloudflare502 =
@@ -267,11 +283,11 @@ describe("attempt counts", () => {
 		expect(run.events.at(-1)?.attempt).toEqual({ n: 6, of: 6 });
 	});
 
-	test("a DNS failure is not sent, uses no retry and no window start, and keeps trying for 10 minutes", async () => {
-		let lookups = 0;
+	test("a DNS failure is not sent and uses no window start; it is free for 10 minutes, then uses a retry", async () => {
+		const lookups: number[] = [];
 		const run = await uploadRun("poyo", [], {
-			dns: async () => {
-				lookups++;
+			dns: async (clock) => {
+				lookups.push(clock.now - start);
 				throw new Error("ENOTFOUND");
 			},
 		});
@@ -280,10 +296,10 @@ describe("attempt counts", () => {
 		expect(run.job.file_phase).toBe("unsent");
 		expect(run.job.file_stop).toBe("destination");
 		expect(run.slots).toEqual([{ position: 1, outcome: "unsent", attempts: 0, uncertain: 0 }]);
-		// Backoff doubles to its 60 s cap until 10 minutes after the first try.
-		expect(run.clock.now - start).toBeGreaterThanOrEqual(10 * 60_000);
-		expect(run.clock.now - start).toBeLessThan(12 * 60_000);
-		expect(lookups).toBeGreaterThan(6);
+		// Backoff doubles to its 60 s cap; from 10 minutes after the first try each failure uses
+		// one of the 6 attempts.
+		expect(lookups.filter((at) => at >= 10 * 60_000)).toHaveLength(6);
+		expect(lookups.filter((at) => at < 10 * 60_000).length).toBeGreaterThan(6);
 		const failures = run.events.filter((event) => event.type === "upload.attempt.failed");
 		expect(
 			failures.every((event) => event.attempt === null && event.detail?.sent === false),
@@ -508,8 +524,13 @@ describe("stops before a sleep", () => {
 			file_stop_slot: 1,
 		});
 		expect(run.slots.map((slot) => slot.outcome)).toEqual(["stored", "unknown"]);
-		// The event names the expired slot, not the file that was retrying.
-		expect(run.events.filter((event) => event.type === "upload.failed")).toHaveLength(1);
+		// The retrying file closes its own record, then the expired slot's event ends it.
+		const failed = run.events.filter((event) => event.type === "upload.failed");
+		expect(failed).toHaveLength(2);
+		expect(failed[0]).toMatchObject({
+			attempt: null,
+			detail: { position: 2, files: 2, reason: "expired", outcome: "unknown" },
+		});
 		expect(run.events.at(-1)).toMatchObject({
 			type: "upload.failed",
 			attempt: null,
@@ -574,6 +595,7 @@ describe("stops before a sleep", () => {
 			expect(run.edits).toBe(0);
 			expect(run.slots).toEqual([{ position: 1, outcome: "unknown", attempts: 1, uncertain: 1 }]);
 			expect(run.events.at(-1)).toMatchObject({ type: "upload.failed", detail: { reason: "cap" } });
+			sentStop(run);
 		});
 
 	test("the file's 90-minute cap stops the job before a sleep", async () => {
@@ -589,6 +611,7 @@ describe("stops before a sleep", () => {
 		expect(run.job.file_phase).toBe("upload-unknown");
 		expect(run.slots).toEqual([{ position: 1, outcome: "unknown", attempts: 4, uncertain: 4 }]);
 		expect(run.events.at(-1)).toMatchObject({ type: "upload.failed", detail: { reason: "cap" } });
+		sentStop(run);
 	});
 
 	test("a slow lookup that carries a retry past the 90-minute cap sends nothing more", async () => {
@@ -612,7 +635,7 @@ describe("stops before a sleep", () => {
 		expect(run.events.at(-1)).toMatchObject({ type: "upload.failed", detail: { reason: "cap" } });
 	});
 
-	test("a backoff that crosses the 10-minute unsent limit sends nothing more", async () => {
+	test("a backoff that crosses 10 minutes still retries: the 90-minute cap stays the deadline", async () => {
 		let lookups = 0;
 		const run = await uploadRun("poyo", [{ fail: "ECONNREFUSED", read: false }, receipt("poyo")], {
 			dns: async (clock) => {
@@ -621,19 +644,12 @@ describe("stops before a sleep", () => {
 			},
 		});
 		expect(run.clock.now).toBeGreaterThanOrEqual(start + 10 * 60_000);
-		expect(run.posts).toHaveLength(0);
-		expect(run.windowStarts).toEqual([]);
-		expect(run.edits).toBe(0);
-		expect(run.slots).toEqual([{ position: 1, outcome: "unsent", attempts: 0, uncertain: 0 }]);
-		expect(run.job).toMatchObject({ file_phase: "unsent", file_stop: "destination" });
-		expect(run.events.at(-1)).toMatchObject({
-			type: "upload.failed",
-			attempt: null,
-			detail: { reason: "connect", sent: false },
-		});
+		expect(run.posts).toHaveLength(1);
+		expect(run.edits).toBe(1);
+		expect(run.slots).toEqual([{ position: 1, outcome: "stored", attempts: 1, uncertain: 0 }]);
 	});
 
-	test("an earlier uncertain attempt survives the 10-minute unsent limit", async () => {
+	test("past 10 minutes, a not-sent failure uses one retry and an earlier uncertain attempt goes on", async () => {
 		let lookups = 0;
 		const run = await uploadRun(
 			"poyo",
@@ -645,10 +661,71 @@ describe("stops before a sleep", () => {
 				},
 			},
 		);
+		expect(run.posts).toHaveLength(2);
+		expect(run.edits).toBe(1);
+		expect(run.slots).toEqual([{ position: 1, outcome: "stored", attempts: 2, uncertain: 1 }]);
+		expect(run.job.file_phase).toBe("edit-unknown");
+	});
+
+	test("past 10 minutes, not-sent failures use the file's remaining retries", async () => {
+		const refused: Reply = { fail: "ECONNREFUSED", read: false };
+		const run = await uploadRun(
+			"poyo",
+			[{ status: 503, text: "busy" }, ...Array.from({ length: 10 }, () => refused)],
+			{
+				onPost: (n, clock) => {
+					if (n === 1) clock.now = start + 10 * 60_000;
+				},
+			},
+		);
+		// One sent attempt and five not-sent ones fill the 6.
+		expect(run.resolves).toBe(6);
 		expect(run.posts).toHaveLength(1);
 		expect(run.edits).toBe(0);
 		expect(run.slots).toEqual([{ position: 1, outcome: "unknown", attempts: 1, uncertain: 1 }]);
 		expect(run.job.file_phase).toBe("upload-unknown");
+		expect(run.events.at(-1)).toMatchObject({
+			type: "upload.failed",
+			attempt: null,
+			detail: { reason: "connect", sent: false, outcome: "unknown" },
+		});
+		sentStop(run);
+	});
+
+	test("a wait that would end at or past the 90-minute cap stops at once", async () => {
+		const run = await uploadRun(
+			"toapis",
+			[{ status: 503, text: "busy", headers: { "retry-after": "300" } }, receipt("toapis")],
+			{
+				onPost: (n, clock) => {
+					if (n === 1) clock.now = start + 90 * 60_000 - 120_000;
+				},
+			},
+		);
+		expect(run.slept).toEqual([]);
+		expect(run.posts).toHaveLength(1);
+		expect(run.edits).toBe(0);
+		expect(run.slots).toEqual([{ position: 1, outcome: "unknown", attempts: 1, uncertain: 1 }]);
+		expect(run.events.at(-1)).toMatchObject({ type: "upload.failed", detail: { reason: "cap" } });
+		sentStop(run);
+	});
+
+	test("a wait that would end at or past an earlier receipt's expiry stops at once", async () => {
+		const run = await uploadRun(
+			"poyo",
+			[
+				receipt("poyo", 1, { expires_at: new Date(start + 60_000).toISOString() }),
+				{ status: 503, text: "busy", headers: { "retry-after": "120" } },
+				receipt("poyo", 2),
+			],
+			{ files: 2 },
+		);
+		expect(run.slept).toEqual([]);
+		expect(run.posts).toHaveLength(2);
+		expect(run.edits).toBe(0);
+		expect(run.job).toMatchObject({ file_stop: "expired-link", file_stop_slot: 1 });
+		expect(run.slots.map((slot) => slot.outcome)).toEqual(["stored", "unknown"]);
+		expect(run.events.at(-1)).toMatchObject({ detail: { position: 1, reason: "expired" } });
 	});
 });
 
@@ -707,10 +784,18 @@ describe("shutdown", () => {
 
 	test("shutdown during an attempt aborts the POST and settles upload-unknown within the drain bound", async () => {
 		const controller = new AbortController();
-		setTimeout(() => controller.abort(), 50);
-		const started = performance.now();
-		const run = await uploadRun("poyo", [{ hang: true }], { shutdown: controller.signal });
-		expect(performance.now() - started).toBeLessThan(shutdownDrainMs);
+		let aborted = 0;
+		const run = await uploadRun("poyo", [receipt("poyo")], {
+			shutdown: controller.signal,
+			// Shutdown arrives once the body is on the wire, and the provider never answers.
+			onPost: () => {
+				aborted = performance.now();
+				controller.abort();
+				return new Promise<never>(() => {});
+			},
+		});
+		expect(performance.now() - aborted).toBeLessThan(shutdownDrainMs);
+		expect(run.posts).toHaveLength(1);
 		expect(run.job).toMatchObject({ file_phase: "upload-unknown", state: "unknown" });
 		expect(run.slots).toEqual([{ position: 1, outcome: "unknown", attempts: 1, uncertain: 1 }]);
 		expect(run.edits).toBe(0);
@@ -718,6 +803,27 @@ describe("shutdown", () => {
 			type: "upload.failed",
 			detail: { reason: "shutdown" },
 		});
+		sentStop(run);
+	});
+
+	test("shutdown during a long hold sends no further POST and settles the slot by its uncertainty", async () => {
+		const controller = new AbortController();
+		const run = await uploadRun(
+			"toapis",
+			[{ status: 503, text: "busy", headers: { "retry-after": "300" } }, receipt("toapis")],
+			{ shutdown: controller.signal, onSleep: async () => controller.abort() },
+		);
+		expect(run.slept).toEqual([300_000]);
+		expect(run.posts).toHaveLength(1);
+		expect(run.edits).toBe(0);
+		expect(run.job).toMatchObject({ file_phase: "upload-unknown", state: "unknown" });
+		expect(run.slots).toEqual([{ position: 1, outcome: "unknown", attempts: 1, uncertain: 1 }]);
+		expect(run.events.at(-1)).toMatchObject({
+			type: "upload.failed",
+			attempt: null,
+			detail: { reason: "shutdown" },
+		});
+		sentStop(run);
 	});
 });
 

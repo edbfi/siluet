@@ -306,9 +306,14 @@ export function fileAttemptStore({ use }: Installation, owner: string) {
 									? "upload-rejected"
 									: "stored";
 						const afterRead = posts > 0 && !unknown && !uncertain;
+						// "Was not sent" never describes a slot that ends unknown, as in recover().
+						const unsentStop =
+							unknown && (end.stop === "destination" || end.stop === "interrupted");
+						const stop = unsentStop ? null : (end.stop ?? null);
+						const slot = unsentStop ? null : (end.slot ?? null);
 						return tx.get<ImageJob>(sql`UPDATE image_job SET file_phase=${phase},
 							state=${unknown ? "unknown" : "rejected"},rejection=${end.rejection ?? null},
-							file_stop=${end.stop ?? null},file_stop_slot=${end.slot ?? null},file_other_slot=${end.other ?? null},
+							file_stop=${stop},file_stop_slot=${slot},file_other_slot=${end.other ?? null},
 							retry_at=${end.until ?? null},updated_at=${now},phase_changed_at=${now},submission_recorded_at=${now},
 							wallet_open=CASE WHEN ${posts > 0 && !uncertain} THEN wallet_open ELSE 0 END,
 							wallet_finish_by=CASE WHEN ${afterRead} AND wallet_open=1 THEN ${now + 10_000} END

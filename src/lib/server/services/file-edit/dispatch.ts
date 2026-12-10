@@ -87,8 +87,10 @@ export function fileDispatcher(
 		key: string,
 		live: FileDispatch,
 		held: ClaimHandle,
-		closing: () => boolean = () => false,
+		closingQueue: () => boolean = () => false,
 	) => {
+		// The queue's own close or the runtime's shutdown: either stops every send.
+		const closing = () => closingQueue() || shutdown?.aborted === true;
 		const provider = live.input.provider;
 		const finishWallet = async (job: ImageJob | undefined) => {
 			if (!job?.wallet_open || job.state === "unknown") return;
@@ -100,8 +102,8 @@ export function fileDispatcher(
 		const interrupted = () => (closing() ? { reason: "interrupted" as const } : undefined);
 		const hosted = new Map<number, Hosted>();
 		const referenceFiles = live.video === true && live.referenceFiles === true;
-		const expired = (): Extract<SendStop, { reason: "expired-link" }> | undefined => {
-			const time = now();
+		/** The first hosted link expired by `time`: now, or the end of a wait. */
+		const expired = (time = now()): Extract<SendStop, { reason: "expired-link" }> | undefined => {
 			for (const [slot, link] of hosted)
 				if (link.expiresAt !== undefined && time >= link.expiresAt)
 					return { reason: "expired-link", slot };
