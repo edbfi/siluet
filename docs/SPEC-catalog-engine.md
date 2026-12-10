@@ -641,7 +641,7 @@ The judgement calls (2026-12-10):
 
 `containerNoteProblem` accepts an adopted record only while it passes rule 3 and rule 7, and only while its note binds the current page and status-guide digests directly: a re-pin of either drops the adoption, and an adopted note never carries `recordRanUnder`. These checks replace only the `outcome: "mp4"` assertion:
 
-- a `video` acknowledgement, status 200, on a page whose recorded quote names `generation.task` without a hedge, carrying a task ID and the exact model, with `task_id` equal to `id` where present;
+- a `video` acknowledgement with a successful (2xx) status, on a page whose recorded quote names `generation.task` without a hedge, carrying a task ID and the exact model, with `task_id` equal to `id` where present;
 - every returned status read is `generation.task` with the same ID and model, with `task_id` equal to `id` where present, and the business ID sent where it carries one, and a 429, a 5xx or another read without a task envelope is never a contradiction;
 - a completed last read with `result.type: "video"` and exactly one item whose `format` is `mp4`, compared case-insensitively and not trimmed;
 - a download whose SHA-256 is the file's; and
