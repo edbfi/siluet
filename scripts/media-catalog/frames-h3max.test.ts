@@ -94,12 +94,12 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		expect(typeof built === "object" && built.frames?.length).toBe(1);
 	});
 
-	test("the 32 text-to-video contract digests include the G14b Seedance text qualification", () => {
+	test("the 36 text-to-video contract digests include the G14b Seedance text qualification", () => {
 		const server = JSON.parse(readFileSync(videoQueuePath, "utf8")) as {
 			rows: { key: { operation: string }; contract: string }[];
 		};
 		const text = server.rows.filter(({ key }) => key.operation === "text-to-video");
-		expect(text).toHaveLength(32);
+		expect(text).toHaveLength(36);
 		// The contract digests of the rows, joined in order: main's at 7ab9d54a, then G16 T4's,
 		// which starts 18 of them on their largest tier (largest-output.test.ts lists them),
 		// G14b, which qualifies two Seedance 2 text cells on a single row, and the five text rows
@@ -109,11 +109,12 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// forms (`f9872c6a…` before), and MAGI-2's text then drops `auto` (`b36acdb8…` before) and holds 21:9, 4:3 and 3:4
 		// (`68a22f28…` before). On 2026-12-10 too, retired Veo 3.1 Fast's and Quality's text rows leave,
 		// and Lite's contract binds its own spec input, which sends the same 8 s (`a2c7455f…` before).
+		// The four rows whose WebM example hold lifted on documentation then join (`9824cf78…` before).
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("9824cf786a772f8388a6d60021d6bf0054b2d90681f6f98da3129c27b65f667e");
+		).toBe("67fdfbc8b8a4e8126bdface474d8e9328b4fd7eea78b599cc78cd8f17d348cd6");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

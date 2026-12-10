@@ -180,3 +180,29 @@ test("Wan 3.0's reference-mode ratio is the model maker's claim; H3 Max's own pa
 		referenceStatements(row("h3-max"), { resolution: "768p", aspect_ratio: "16:9" })?.[0],
 	).toStartWith("Gallery saves clips up to 1,920 px per edge");
 });
+
+test("a row whose WebM example hold lifted binds what its documentation and check show beside the one-video sentence", () => {
+	const key = (model: string) => ({
+		provider: "poyo" as const,
+		model,
+		route: "POST /api/generate/submit" as const,
+		operation: "text-to-video" as const,
+	});
+	const output = (model: string) => {
+		const row = poyoVideoQueueRowFor(key(model));
+		assert(row);
+		return derivedVideoWording(row).output;
+	};
+	const head =
+		"Poyo.ai returns one video for this request. Gallery saves it only as a complete MP4 file. Poyo.ai does not state this model's file format, and its example output is a WebM file.";
+	const tail =
+		"If Poyo.ai returns another format, Gallery saves nothing, and Poyo.ai may still charge for it.";
+	expect(output("omni-flash")).toBe(`${head} ${tail}`);
+	expect(output("veo3.1-lite-official")).toBe(
+		`${head} Siluet's check of this model on 2026-12-09 returned an MP4. Google documents MP4 for this model family, but Poyo.ai does not confirm that its route returns Google's file. ${tail}`,
+	);
+	// A row whose example is an MP4 keeps the one sentence.
+	expect(output("veo3.1-lite")).toBe(
+		"Poyo.ai returns one video for this request. Gallery saves it only as a complete MP4 file.",
+	);
+});

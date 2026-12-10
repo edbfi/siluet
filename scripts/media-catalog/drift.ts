@@ -25,6 +25,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import ledger from "../../docs/media-catalog.v1.json";
+import { exampleContainerReviews } from "../../src/lib/server/providers/poyo/example-containers";
 import { measuredSaves } from "../../src/lib/server/providers/poyo/measured-saves";
 import { retiredPoyoVideoPages } from "../../src/lib/server/providers/poyo/retired-video";
 import {
@@ -560,18 +561,21 @@ export function committedBaseline(): Baseline {
 			...toapis,
 			...inventoryPages(toapis),
 			...frameSourcePages(),
-			...evidenceSourcePages(),
+			...evidenceSourcePages(rest),
 		],
 	};
 }
 
 /**
- * The pages behind reviewed evidence rules outside the frame bounds: each measured Save limit's docs
- * page, which states no output length at the digest its record ran under (owner decisions,
- * 2026-12-10), so a page that comes to state one is drift.
+ * The pages behind reviewed evidence rules outside the frame bounds (owner decisions, 2026-12-10):
+ * each measured Save limit's docs page, which states no output length at the digest its record ran
+ * under, and each lifted example container's Poyo.ai docs page, which states no container, and its
+ * model maker's page, read by its quoted sections, which states MP4. A page that comes to state a
+ * length or another container is drift. A docs page already watched as a reviewed REST page is not
+ * watched twice; its digest must agree.
  */
-export function evidenceSourcePages(): WatchedPage[] {
-	return measuredSaves.map(
+export function evidenceSourcePages(rest: readonly WatchedPage[] = []): WatchedPage[] {
+	const measured = measuredSaves.map(
 		({ model, operation, page }): WatchedPage => ({
 			kind: "evidence-source",
 			url: page.url,
@@ -579,6 +583,26 @@ export function evidenceSourcePages(): WatchedPage[] {
 			note: `measured Save: ${model} ${operation}`,
 		}),
 	);
+	const containers = exampleContainerReviews.flatMap(({ models, docs, stated }): WatchedPage[] => {
+		const note = `example container: ${models.join(", ")}`;
+		const watched = rest.find((page) => page.url === docs.url);
+		if (watched && watched.sha256 !== docs.sha256)
+			throw new Error(`${docs.url} is recorded at two digests.`);
+		return [
+			...(watched
+				? []
+				: [{ kind: "evidence-source" as const, url: docs.url, sha256: docs.sha256, note }]),
+			...(stated?.sources ?? []).map(
+				({ url, quote, sections }): WatchedPage => ({
+					kind: "evidence-source",
+					url,
+					note,
+					quoted: { quotes: [quote], sections },
+				}),
+			),
+		];
+	});
+	return [...measured, ...containers];
 }
 
 /** A watched redirect as the mirror records it: its status and `Location`, never followed. */
@@ -622,6 +646,8 @@ const pageHosts = new Set([
 	"docs.dev.runwayml.com",
 	"docs.byteplus.com",
 	"www.alibabacloud.com",
+	// Google's Veo 3.1 page, which states MP4 for the Poyo.ai Veo 3.1 Official IDs' family.
+	"docs.cloud.google.com",
 ]);
 /** The paths a `poyo.ai` page may have: one model's agent-readable page, or its rendered page. */
 const modelPage = /^\/models\/[a-z0-9][a-z0-9-]*\/llms\.txt$/;

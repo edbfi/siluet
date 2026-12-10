@@ -109,8 +109,9 @@ test("a route alias adds no key", () => {
 });
 
 /**
- * G7's text-to-video keys left Review-only only by an undocumented frame, a missing Save bound or a
- * WebM example output.
+ * G7's text-to-video keys left Review-only only by an undocumented frame. A missing Save bound
+ * (wan2.2-text-to-video-fast, measured since 2026-12-10) and the four WebM example outputs (lifted on
+ * documentation the same day) no longer hold any.
  */
 const g7HeldKeys = [
 	"grok-imagine",
@@ -120,10 +121,6 @@ const g7HeldKeys = [
 	"hailuo-2.3",
 	"kling-o3/pro",
 	"kling-o3/standard",
-	"omni-flash",
-	"veo3.1-fast-official",
-	"veo3.1-quality-official",
-	"veo3.1-lite-official",
 ];
 
 /**
@@ -635,7 +632,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 + // veo3.1-lite's duration: its spec's 8 alone against the catalog's 4, 6 and 8 (question 8).
 			4 + // Flux 3.1's four prompt limits (question 10).
 			6 - // c7d4ccd lists Flux 3.1: its frame and reference keys, with their ratio and resolution, take the frame hold.
-			2, // wan2.2-text-to-video-fast's measured Save limit moves its key and seed off question 11 to one-output evidence.
+			2 + // wan2.2-text-to-video-fast's measured Save limit moves its key and seed off question 11 to one-output evidence.
+			2, // The WebM example holds lift: four text keys queue (−4), and Fast's, Quality's and Omni Flash's 4k cells have no stated frame (+6).
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -739,7 +737,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 + // Nano Banana 3 Official's layered SVG generation, text-to-svg, is a pending Phase 3 key.
 			19 - // Flux 3.1's four keys and 15 options, pending while the catalog does not list them.
 			6 + // c7d4ccd lists them: the frame and reference keys and their ratio and resolution take the frame hold.
-			2, // wan2.2-text-to-video-fast's measured Save limit leaves its key and seed pending on one-output evidence.
+			2 - // wan2.2-text-to-video-fast's measured Save limit leaves its key and seed pending on one-output evidence.
+			16, // The WebM example holds lift: four text keys' 16 pending options are contract-covered.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -820,7 +819,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			3 + // and their three pending items.
 			1 + // veo3.1-lite's duration dispute (question 8).
 			1 + // Nano Banana 3 Official's pending text-to-svg key.
-			23, // Flux 3.1's 19 pending items and four prompts without a path above.
+			23 - // Flux 3.1's 19 pending items and four prompts without a path above.
+			14, // The WebM example holds lift: four text keys and 16 options leave, and six 4k cells join.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1138,10 +1138,12 @@ test("the expanded operation keys partition into engine slices, Phase 3 and evid
 	// Official page's layered SVG generation adds one Phase 3 key. Flux 3.1's four keys add four to the
 	// slices: two G7 text keys, one G8 frame key and one G8b reference key. At c7d4ccd the catalog
 	// lists them, so the frame and reference keys move to the frame-size question. The measured Save
-	// limit moves wan2.2-text-to-video-fast's text key from the Save-bound question to G7.
-	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(462);
+	// limit moves wan2.2-text-to-video-fast's text key from the Save-bound question to G7, and the
+	// lifted WebM example holds move four text keys from the MP4-output question to G7; their frame
+	// and reference keys stay on the frame-size question.
+	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(466);
 	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(170);
-	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(83);
+	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(79);
 	const toapisText = keys.filter(
 		({ provider, operation }) => provider === "toapis" && operation === "text-to-image",
 	);
@@ -1558,9 +1560,10 @@ test("from T7 the projected text-to-video keys and their offered options are con
 	// and both Gemini Omni Official rows, and batch 2 both Vidu Q3 rows and three Kling rows beside
 	// the verified kling-v3. One-output notes add MAGI-2 and Kling 3.0's and 3.0 Turbo's Standard
 	// and Pro (2026-12-10). Rule 7 adds Kling 4.0 and 4.0 Flash. Veo 3.1 Fast's and Quality's rows
-	// left at their retirement (2026-12-10).
+	// left at their retirement (2026-12-10), and the lifted WebM example holds add Veo 3.1 Fast,
+	// Quality and Lite Official and Omni Flash the same day.
 	const contractText = contractOptions(rows).filter(({ key }) => key.operation === "text-to-video");
-	expect(contractText).toHaveLength(46);
+	expect(contractText).toHaveLength(50);
 	expect(
 		contractText.filter(({ key }) => key.provider === "toapis").map(({ key }) => key.model),
 	).toEqual([
@@ -2452,12 +2455,14 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// pending (+19), and its four prompts take question 10 (without a path +4). Once c7d4ccd lists
 	// Flux 3.1, its frame and reference keys and their ratio and resolution take the frame hold
 	// (pending −6, without a path +6). wan2.2-text-to-video-fast's measured Save limit moves its key
-	// and seed off question 11 to one-output evidence (pending +2, without a path −2).
+	// and seed off question 11 to one-output evidence (pending +2, without a path −2). The lifted
+	// WebM example holds cover four text keys and their 16 pending options (pending −16), and Fast's,
+	// Quality's and Omni Flash's 4k cells have no stated frame (without a path +6, less the four keys).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1405,
+		pending: 1389,
 		envelope: 76,
-		withoutPath: 694,
-		total: 2175,
+		withoutPath: 696,
+		total: 2161,
 	});
 	// Of 715 keys, 227 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -2515,9 +2520,10 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// their 4k cells, and three Blocking frame and reference keys become provider unsupported (D −4,
 	// A −3), and Nano Banana 3 Official's layered SVG generation is a Blocking key (A +1): 558 → 552.
 	// The docs index then lists Flux 3.1's four IDs, which the catalog lacks, so each key is
-	// Blocking (A +4): 552 → 556.
-	expect(result.tagBlocking).toBe(556);
-	expect(result.blocking).toEqual({ A: 403, B: 14, "B-local": 6, C: 66, D: 67, E: 0 });
+	// Blocking (A +4): 552 → 556. The WebM example holds lift on documentation: Lite's text key
+	// leaves, and Fast's, Quality's and Omni Flash's move to D for their 4k cells (A −4, D +3): 555.
+	expect(result.tagBlocking).toBe(555);
+	expect(result.blocking).toEqual({ A: 399, B: 14, "B-local": 6, C: 66, D: 70, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -2601,13 +2607,13 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// follows the measured figure above (pending −2, without a path −27), and so do Flux 3.1's
 	// placements (pending +19, without a path +4) and their frame hold at c7d4ccd (pending −6,
 	// without a path +6), and so does wan2.2-text-to-video-fast's measured Save limit (pending +2,
-	// without a path −2).
+	// without a path −2), and the lifted WebM example holds (pending −16, without a path +2).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 76,
-		pending: 1410,
-		withoutPath: 694,
-		total: 2180,
+		pending: 1394,
+		withoutPath: 696,
+		total: 2166,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -2743,15 +2749,10 @@ describe("G14's obligations on text-to-video (G7 T11; G14 §8 tests 2, 3 and 7, 
 			]);
 			expect(text(model).find((item) => !item.option)).toMatchObject({ state: "unsupported" });
 		}
-		// The rows whose example output is WebM are held at the key, so their cells carry no item.
-		for (const model of ["veo3.1-fast-official", "veo3.1-quality-official", "omni-flash"]) {
-			expect([model, ...cells(model, every(["16:9", "9:16"], ["4k"]))]).toEqual([
-				model,
-				"none",
-				"none",
-			]);
-			expect(bucket(text(model).find((item) => !item.option))).toBe("W");
-		}
+		// The rows whose WebM example hold lifted on documentation (2026-12-10) queue, and their 4k
+		// cells have no stated frame: W.
+		for (const model of ["veo3.1-fast-official", "veo3.1-quality-official", "omni-flash"])
+			expect([model, ...cells(model, every(["16:9", "9:16"], ["4k"]))]).toEqual([model, "W", "W"]);
 		// Line 14: Poyo.ai documents the 4K rows' native 4K, over the caps on every cell. Their model
 		// pages record one output (2026-12-10), and still neither key queues (no offered cell).
 		for (const model of ["kling-3.0/4K", "kling-o3/4K"]) {
@@ -3424,8 +3425,8 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		expect(kindsOf("veo3.1-lite", "text-to-video")).toContain("D");
 		expect(kindsOf("seedance-2.5", "text-to-video")).toContain("D");
 		expect(kindsOf("seedance-2", "text-to-video").filter((kind) => kind === "D")).toEqual(["D"]);
-		// A key held for its WebM example output is A alone.
-		expect(kindsOf("omni-flash", "text-to-video")).toEqual(["A"]);
+		// A key whose WebM example hold lifted (2026-12-10) queues, and its 4k cells are D.
+		expect(kindsOf("omni-flash", "text-to-video")).toEqual(["D"]);
 		const sameKey = (a: TagItem, b: TagItem) => JSON.stringify(a.key) === JSON.stringify(b.key);
 		for (const item of ofKind(result, "A"))
 			expect(ofKind(result, "D").some((other) => sameKey(item, other))).toBe(false);
@@ -3654,9 +3655,9 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// The 2026-12-10 re-pin retires Veo 3.1 Fast and Quality: four contract-covered and three
 	// unknown keys are provider unsupported. Nano Banana 3 Official's text-to-svg key is pending, and
 	// so are Flux 3.1's four until c7d4ccd lists them; then its frame and reference keys are unknown
-	// on their frame size.
+	// on their frame size. The lifted WebM example holds cover four unknown text keys.
 	expect(report).toContain(
-		"Keys: verified 33, contract-covered 215, pending 348, unsupported 20, unknown 99.",
+		"Keys: verified 33, contract-covered 219, pending 348, unsupported 20, unknown 95.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -3707,16 +3708,19 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// four prompts without a documented limit (unknown, question 10). At c7d4ccd the frame and
 	// reference keys' ratio and resolution take the frame hold (pending −4, unknown +4).
 	// wan2.2-text-to-video-fast's measured Save limit leaves its seed pending on one-output evidence
-	// rather than its unstated maximum (pending +1, unknown −1).
+	// rather than its unstated maximum (pending +1, unknown −1). The lifted WebM example holds cover
+	// 16 options on four text keys (pending −16, contract-covered +16) and add six 4k cells without a
+	// stated frame (unknown +6).
 	expect(report).toContain(
-		"2788 (Poyo.ai 2008, ToAPIs 780); verified 138, contract-covered 926, pending 1129, unsupported 0, unknown 595.",
+		"2794 (Poyo.ai 2014, ToAPIs 780); verified 138, contract-covered 942, pending 1113, unsupported 0, unknown 601.",
 	);
 	// The ToAPIs ledger's 20 HappyWan and Nano Banana 3 keys add no option items: no descriptor
 	// types them yet. T2 qualifies ToAPIs' more than one output: −1 B, +8 C. T3: −3 A, −6 C.
 	// Batch 2: −1. One-output notes: −7 A, +3 D. Rule 7: +1. One output by default: −2 C.
 	// The 2026-12-10 re-pin: −3 A and −4 D for the retired Veo keys, +1 A for text-to-svg. Flux
-	// 3.1's four keys: +4 A, which stay A when c7d4ccd lists them.
-	expect(result.tagBlocking).toBe(556);
+	// 3.1's four keys: +4 A, which stay A when c7d4ccd lists them. The lifted WebM example holds:
+	// −4 A, +3 D.
+	expect(result.tagBlocking).toBe(555);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&
@@ -3928,8 +3932,9 @@ describe("G11a admission review", () => {
 		// re-pin +18, the ToAPIs ledger's HappyWan and Nano Banana 3 keys +20 and T2 +7 (coverage's
 		// measured-figure test), rule 3's admissions −1, T3 −9 and batch 2's −1; the one-output
 		// notes of 2026-12-10 −4 (A −7, D +3), rule 7's +1 and one output by default's −2 (C); the
-		// 2026-12-10 re-pin −6 (A −2, D −4); Flux 3.1's four keys +4 (A).
-		expect(result.tagBlocking).toBe(556);
+		// 2026-12-10 re-pin −6 (A −2, D −4); Flux 3.1's four keys +4 (A); the lifted WebM example
+		// holds −1 (A −4, D +3).
+		expect(result.tagBlocking).toBe(555);
 	});
 
 	test("the Wan 3.0 amendment: each text key leaves A for C and D, and free text is one B", () => {

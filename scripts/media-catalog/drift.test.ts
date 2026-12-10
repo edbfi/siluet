@@ -1413,9 +1413,12 @@ describe("Poyo.ai model pages (G7)", () => {
 });
 
 describe("evidence source pages", () => {
-	const pages = committedBaseline().pages.filter((page) => page.kind === "evidence-source");
+	const baseline = committedBaseline();
+	const pages = baseline.pages.filter((page) => page.kind === "evidence-source");
 	test("each measured Save limit's docs page is watched at the digest its record ran under", () => {
-		expect(pages).toEqual(evidenceSourcePages());
+		expect(pages).toEqual(
+			evidenceSourcePages(baseline.pages.filter(({ kind }) => kind === "rest")),
+		);
 		expect(pages.filter(({ note }) => note.startsWith("measured Save: "))).toEqual([
 			{
 				kind: "evidence-source",
@@ -1430,6 +1433,54 @@ describe("evidence source pages", () => {
 			path === mirrorPath(page.url) ? "Output length: 5 seconds." : undefined,
 		);
 		expect(changed.findings.some((finding) => finding.subject === page.url)).toBe(true);
+	});
+
+	test("each lifted WebM example's docs page states no container, and Google's Veo 3.1 sections state MP4", () => {
+		const google =
+			"https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/veo/3-1-generate";
+		expect(
+			pages
+				.filter(({ note }) => note.startsWith("example container: "))
+				.map(({ url, sha256, note, quoted }) => ({
+					url,
+					sha256,
+					note,
+					sections: quoted?.sections?.length,
+				})),
+		).toEqual([
+			{
+				url: google,
+				sha256: undefined,
+				note: "example container: veo3.1-fast-official, veo3.1-quality-official, veo3.1-lite-official",
+				sections: 3,
+			},
+			{
+				url: "https://docs.poyo.ai/api-manual/video-series/omni-flash.md",
+				sha256: "7c91129a9f2fe43953cc2738d27ee2eb296e5aa2aebd556398a2d0f88c67dc7e",
+				note: "example container: omni-flash",
+				sections: undefined,
+			},
+		]);
+		// The Veo docs page is already a reviewed REST page at the review's digest.
+		expect(
+			baseline.pages.find(
+				({ kind, url }) =>
+					kind === "rest" &&
+					url === "https://docs.poyo.ai/api-manual/video-series/veo-3-1-official.md",
+			)?.sha256,
+		).toBe("e73e8c3d5e7d073b2be127dd706bd45dae8abd209d45bbf077e4422a897e4fc5");
+		expect(mirrorPath(google)).toBe(
+			"pages/docs.cloud.google.com/gemini-enterprise-agent-platform/models/veo/3-1-generate",
+		);
+		// Google's page passes on its three sections, and a changed MIME type is drift.
+		const page = pages.find(({ url }) => url === google);
+		const body = (mime: string) =>
+			["veo-3.1-generate-001", "veo-3.1-fast-generate-001", "veo-3.1-lite-generate-001"]
+				.map((id) => `<p>Model ID ${id}</p><b>Supported MIME types:</b> ${mime} Prompt languages`)
+				.join("\n");
+		expect(page?.quoted && quoteProblems(body("video/webm"), page.quoted)).toContain(
+			"section changed: Model ID veo-3.1-generate-001",
+		);
 	});
 });
 

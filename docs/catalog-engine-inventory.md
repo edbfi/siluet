@@ -3,13 +3,13 @@
 Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27, to `31c3c39` on 2026-12-09 and to `c7d4ccd` on 2026-12-10, with its OpenAPI specs re-read that day) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
-Expanded keys: 715, of which Poyo.ai 358 (16 verified) and ToAPIs 357 (17 verified). Engine slices hold 462, Phase 3 170 and evidence questions 83. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
+Expanded keys: 715, of which Poyo.ai 358 (16 verified) and ToAPIs 357 (17 verified). Engine slices hold 466, Phase 3 170 and evidence questions 79. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 33, contract-covered 215, pending 348, unsupported 20, unknown 99. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 2788 (Poyo.ai 2008, ToAPIs 780); verified 138, contract-covered 926, pending 1129, unsupported 0, unknown 595. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 33, contract-covered 219, pending 348, unsupported 20, unknown 95. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 2794 (Poyo.ai 2014, ToAPIs 780); verified 138, contract-covered 942, pending 1113, unsupported 0, unknown 601. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
 The 4 verified ToAPIs operations each add one placeholder item until their page descriptors type their options. Each is pending, and its operation counts as an incomplete composer (C).
 
-**Tag-blocking count: 556.** It counts operations, not options: Blocking operations (A) 403; untested classes (B) 14; local-file kinds (B-local) 6; operations that can queue with an incomplete composer (C) 66; operations that can queue with output Gallery cannot save yet (D) 67; items a guard catches (E) 0.
+**Tag-blocking count: 555.** It counts operations, not options: Blocking operations (A) 399; untested classes (B) 14; local-file kinds (B-local) 6; operations that can queue with an incomplete composer (C) 66; operations that can queue with output Gallery cannot save yet (D) 70; items a guard catches (E) 0.
 
 Untested classes: Poyo.ai image: oneOf, elements, anyOf, nested object; Poyo.ai video: reference video, reference audio, frames beside references, elements; ToAPIs image: nested object, number, free text; ToAPIs video: number, nested object, free text. Local-file kinds: Poyo.ai image: local GIF; ToAPIs image: local WebP, local GIF; ToAPIs video: local audio (WAV), local source video (MP4), local reference video (MP4).
 
@@ -31,7 +31,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G6 | Poyo.ai | `text-to-image` | 19 | 1 |
 | G6 | Poyo.ai | `reference-image-edit` | 16 | 2 |
 | G6 | Poyo.ai | `image-background-removal` | 1 | 1 |
-| G7 | Poyo.ai | `text-to-video` | 46 | 3 |
+| G7 | Poyo.ai | `text-to-video` | 50 | 3 |
 | G8 | Poyo.ai | `first-frame-to-video` | 25 | 1 |
 | G8 | Poyo.ai | `first-and-last-frame-to-video` | 22 | 1 |
 | G8b | Poyo.ai | `reference-to-video` | 16 | 1 |
@@ -48,13 +48,10 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G11c | ToAPIs | `frame-and-image-reference-to-video` | 2 |  |
 | G11c | ToAPIs | `multimodal-reference-to-video` | 1 | 1 |
 | G11d | ToAPIs | `video-edit` | 11 | 1 |
-| Q · documented MP4 output | Poyo.ai | `first-frame-to-video` | 4 |  |
-| Q · documented MP4 output | Poyo.ai | `reference-to-video` | 4 |  |
-| Q · documented MP4 output | Poyo.ai | `text-to-video` | 4 |  |
-| Q · documented MP4 output | Poyo.ai | `first-and-last-frame-to-video` | 3 |  |
-| Q · documented frame size | Poyo.ai | `first-frame-to-video` | 29 |  |
-| Q · documented frame size | Poyo.ai | `first-and-last-frame-to-video` | 14 |  |
-| Q · documented frame size | Poyo.ai | `reference-to-video` | 7 |  |
+| Q · documented MP4 output | Poyo.ai | `reference-to-video` | 1 |  |
+| Q · documented frame size | Poyo.ai | `first-frame-to-video` | 33 |  |
+| Q · documented frame size | Poyo.ai | `first-and-last-frame-to-video` | 17 |  |
+| Q · documented frame size | Poyo.ai | `reference-to-video` | 10 |  |
 | Q · documented frame size | Poyo.ai | `text-to-video` | 7 |  |
 | Q · documented frame size | Poyo.ai | `image-reference-to-video` | 2 |  |
 | Q · documented one output | ToAPIs | `reference-image-edit` | 2 |  |
@@ -568,7 +565,7 @@ Generated by `catalog:coverage` from the derived rows (`poyo-rows.json`) and the
 | Poyo.ai `nano-banana-edit` | `prompt`, `size`, `image_urls`: no evidence of one output (page reviewed, silent) |
 | Poyo.ai `nano-banana-pro` | `resolution`: question 11: 4K: output size not documented; Review states Gallery's limit |
 | Poyo.ai `nano-banana-pro-edit` | `resolution`: question 11: 4K: output size not documented; Review states Gallery's limit |
-| Poyo.ai `omni-flash` | `aspect_ratio`, `resolution`: question 11: Poyo.ai does not document this model's video frame size; `image_urls`: reference role not quoted |
+| Poyo.ai `omni-flash` | `aspect_ratio × resolution`: question 11: 4k × 16:9: no stated frame; `aspect_ratio × resolution`: question 11: 4k × 9:16: no stated frame; `aspect_ratio`, `resolution`: question 11: Poyo.ai does not document this model's video frame size; `image_urls`: reference role not quoted |
 | Poyo.ai `omnihuman-2.0` | `prompt`: question 10: prompt limit not documented |
 | Poyo.ai `pixverse-v6-max` | `aspect_ratio × resolution`: question 11: 1080p × 21:9: no stated frame; `resolution`: question 11: 1080p × no ratio: no starting-frame shape fits Gallery's limits at this tier |
 | Poyo.ai `poyo-ai/image-translator` | `protect_text`, `synthesis_on_image`, `translate_on_image`: question 7: only the catalog lists it, and the other is closed; `source_language`, `target_language`: question 6: domain only in prose |
@@ -598,10 +595,10 @@ Generated by `catalog:coverage` from the derived rows (`poyo-rows.json`) and the
 | Poyo.ai `seedream-5.0-pro` | `prompt`: question 10: prompt limit not documented |
 | Poyo.ai `seedream-5.0-pro-edit` | `prompt`: question 10: prompt limit not documented |
 | Poyo.ai `sync-lipsync-3` | `sync_mode`: schema uses oneOf, x-server-validation; required input uses audio_url x-audio-duration-seconds |
-| Poyo.ai `veo3.1-fast-official` | `prompt`: question 10: prompt limit not documented; `aspect_ratio`, `resolution`: question 11: Poyo.ai does not document this model's video frame size; `duration`: question 11: no documented maximum; `image_urls`: reference role not quoted |
+| Poyo.ai `veo3.1-fast-official` | `prompt`: question 10: prompt limit not documented; `aspect_ratio × resolution`: question 11: 4k × 16:9: no stated frame; `aspect_ratio × resolution`: question 11: 4k × 9:16: no stated frame; `aspect_ratio`, `resolution`: question 11: Poyo.ai does not document this model's video frame size; `duration`: question 11: no documented maximum; `image_urls`: reference role not quoted |
 | Poyo.ai `veo3.1-lite` | `duration`: question 8: the catalog and the API schema disagree; `prompt`: question 10: prompt limit not documented; `aspect_ratio × resolution`: 4k × 16:9: over Gallery's video frame limits; `aspect_ratio × resolution`: question 11: 4k × 9:16: no stated frame |
 | Poyo.ai `veo3.1-lite-official` | `prompt`: question 10: prompt limit not documented; `aspect_ratio`, `resolution`: question 11: Poyo.ai does not document this model's video frame size; `duration`: question 11: no documented maximum |
-| Poyo.ai `veo3.1-quality-official` | `prompt`: question 10: prompt limit not documented; `aspect_ratio`, `resolution`: question 11: Poyo.ai does not document this model's video frame size; `duration`: question 11: no documented maximum; `image_urls`: reference role not quoted |
+| Poyo.ai `veo3.1-quality-official` | `prompt`: question 10: prompt limit not documented; `aspect_ratio × resolution`: question 11: 4k × 16:9: no stated frame; `aspect_ratio × resolution`: question 11: 4k × 9:16: no stated frame; `aspect_ratio`, `resolution`: question 11: Poyo.ai does not document this model's video frame size; `duration`: question 11: no documented maximum; `image_urls`: reference role not quoted |
 | Poyo.ai `vidu-q4` | `resolution`: question 11: Poyo.ai does not document this model's video frame size |
 | Poyo.ai `wan-2.7-image` | `seed`: question 11: no documented maximum; `size`: uses oneOf |
 | Poyo.ai `wan-2.7-image-pro` | `seed`: question 11: no documented maximum; `size`: uses oneOf |

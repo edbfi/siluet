@@ -599,7 +599,7 @@ export function derivedVideoWording(
 		samePath: verifiedSentence(row) ?? videoSamePathSentence,
 		d4: d4Wording("poyo", row.d4) ?? [],
 		save: saveDisclosure({ save: row.save ?? null }),
-		output: videoOutputSentence,
+		output: row.outputNote ? `${videoOutputSentence} ${row.outputNote}` : videoOutputSentence,
 		access: poyoAccessNote,
 		framing: framingStatement(row, input, frame),
 		references: referenceStatements(row, input),

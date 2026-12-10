@@ -25,7 +25,7 @@ import {
 	pinned,
 	type RowSources,
 } from "./derive";
-import { holdSentences, holds } from "./holds";
+import { holdSentences, holds, liftedExample } from "./holds";
 import { pickerRows, reviewOnlyReason } from "./picker";
 import {
 	composerRow,
@@ -183,6 +183,8 @@ describe("the video queue projection", () => {
 			"ltx-2.5-fast",
 			"ltx-2.5-pro",
 			"magi-2",
+			// Their WebM example holds lifted on documentation (2026-12-10).
+			"omni-flash",
 			"pixverse-v6-max",
 			"runway-gen-4.5",
 			"seedance-1.0-pro",
@@ -191,7 +193,10 @@ describe("the video queue projection", () => {
 			"seedance-2-mini",
 			"seedance-2.5",
 			"seedance-2.5-flash",
+			"veo3.1-fast-official",
 			"veo3.1-lite",
+			"veo3.1-lite-official",
+			"veo3.1-quality-official",
 			"wan2.5-text-to-video",
 			"wan2.6-text-to-video",
 			"wan2.7-text-to-video",
@@ -528,41 +533,49 @@ describe("an example output Gallery cannot save holds the row", () => {
 		}
 		expect(row("wan3.0-text-to-video").examples).toEqual({ "text-to-video": "mp4" });
 	});
-	test("every queued row's bound example is an MP4", () => {
+	test("every queued row's bound example is an MP4, or a WebM whose hold a review lifted", () => {
 		// MAGI-2 and Kling 3.0's and 3.0 Turbo's Standard and Pro joined on 2026-12-10, and retired
-		// Veo 3.1 Fast and Quality left the same day.
-		expect(queued).toHaveLength(32);
+		// Veo 3.1 Fast and Quality left the same day. The four WebM rows joined that day on their
+		// example-container reviews.
+		expect(queued).toHaveLength(36);
 		for (const entry of queued) {
-			expect([entry.key.model, example(entry.key.model)?.endsWith(".mp4")]).toEqual([
+			const lifted = webm.includes(entry.key.model);
+			expect([
 				entry.key.model,
-				true,
-			]);
-			expect(row(entry.key.model).examples?.["text-to-video"]).toBe("mp4");
+				example(entry.key.model)?.endsWith(lifted ? ".webm" : ".mp4"),
+			]).toEqual([entry.key.model, true]);
+			expect(row(entry.key.model).examples?.["text-to-video"]).toBe(lifted ? "webm" : "mp4");
+			expect(entry.outputNote === undefined).toBe(!lifted);
 		}
 	});
-	test("the four WebM rows are held Review-only with question 11, never for their output count", () => {
+	test("an example file is not a container statement: the four WebM rows queue on their reviews (owner decisions, 2026-12-10)", () => {
 		const items = coverage({ rows }).items;
 		for (const model of webm) {
-			expect(holds(row(model), "text-to-video")).toEqual({ output: sentence });
-			expect(queueRow(row(model), "text-to-video")).toBe(sentence);
-			expect(reviewOnlyReason(row(model))).toBe(sentence);
-			expect(queued.some((entry) => entry.key.model === model)).toBe(false);
+			expect(holds(row(model), "text-to-video")).toEqual({});
+			expect(liftedExample(row(model), "text-to-video")?.models).toContain(model);
+			const entry = queued.find(({ key }) => key.model === model);
+			// Review binds what the documentation and checks show, and that Gallery saves only MP4.
+			expect(entry?.outputNote).toStartWith(
+				"Poyo.ai does not state this model's file format, and its example output is a WebM file.",
+			);
+			expect(entry?.outputNote).toEndWith(
+				"If Poyo.ai returns another format, Gallery saves nothing, and Poyo.ai may still charge for it.",
+			);
 			expect(
 				items.find(
 					(item) => item.model === model && item.operation === "text-to-video" && !item.option,
-				),
-			).toMatchObject({
-				slice: "Q · documented MP4 output",
-				state: "unknown",
-				reason: sentence,
-				question: 11,
-			});
+				)?.slice,
+			).not.toBe("Q · documented MP4 output");
 		}
+		// Their frame and reference keys stay held: Poyo.ai documents no frame size for them.
 		const picker = pickerRows(rows);
 		for (const model of webm)
-			expect(picker.find((entry) => entry.model === model)).toMatchObject({ reason: sentence });
+			expect(picker.find((entry) => entry.model === model)?.reason).toBe(holdSentences.frame);
+		expect(holds(row("omni-flash"), "first-frame-to-video")).toEqual({
+			frame: holdSentences.frame,
+		});
 	});
-	test("the hold moves only the four rows: with MP4 examples the 25 others project unchanged", () => {
+	test("the lift moves only the four rows: with MP4 examples they project the same, without the container sentence", () => {
 		const mp4 = rows.map((candidate) =>
 			webm.includes(candidate.model)
 				? { ...candidate, examples: { "text-to-video": "mp4" } }
@@ -571,7 +584,8 @@ describe("an example output Gallery cannot save holds the row", () => {
 		const restored = queueProjection(mp4).rows.filter(
 			(entry) => entry.key.operation === "text-to-video",
 		);
-		expect(restored.filter((entry) => !webm.includes(entry.key.model))).toEqual(queued);
+		const bare = ({ contract: _, outputNote: __, ...rest }: (typeof queued)[number]) => rest;
+		expect(restored.map(bare)).toEqual(queued.map(bare));
 		expect(
 			restored.filter((entry) => webm.includes(entry.key.model)).map(({ key }) => key.model),
 		).toEqual(webm);

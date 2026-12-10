@@ -397,15 +397,15 @@ describe("reference cells read as text cells through their record", () => {
 
 describe("the 12 Review-only reference keys and their holds", () => {
 	const frame = holdSentences.frame;
-	const webm = holdSentences.output("webm");
+	// The WebM example holds lifted on documentation (2026-12-10), so those keys read the frame hold.
 	const expected: Record<string, string> = {
 		"hailuo-03": frame,
 		"kling-o3/4K": frame,
 		"kling-o3/pro": frame,
 		"kling-o3/standard": frame,
-		"omni-flash": webm,
-		"veo3.1-fast-official": webm,
-		"veo3.1-quality-official": webm,
+		"omni-flash": frame,
+		"veo3.1-fast-official": frame,
+		"veo3.1-quality-official": frame,
 		"seedance-2": frame,
 		"seedance-2-mini": frame,
 		"seedance-2.5": frame,
@@ -420,11 +420,11 @@ describe("the 12 Review-only reference keys and their holds", () => {
 			) as string;
 			expect([model, firstHold(holds(row(model), operation))]).toEqual([model, sentence]);
 		}
-		// The WebM keys are frame-held too: the output hold is read first.
-		expect(holds(row("omni-flash"), r2v)).toEqual({ frame, output: webm });
+		// The WebM keys are frame-held; their output hold lifted on documentation (2026-12-10).
+		expect(holds(row("omni-flash"), r2v)).toEqual({ frame });
 	});
 
-	test("G8's seven WebM frame keys report their WebM output first", () => {
+	test("G8's seven WebM frame keys report the frame hold, their WebM output hold lifted", () => {
 		const keys = [
 			["omni-flash", "first-frame-to-video"],
 			...["veo3.1-fast-official", "veo3.1-quality-official", "veo3.1-lite-official"].flatMap(
@@ -439,7 +439,7 @@ describe("the 12 Review-only reference keys and their holds", () => {
 			expect([model, operation, firstHold(holds(row(model), operation))]).toEqual([
 				model,
 				operation,
-				webm,
+				frame,
 			]);
 	});
 

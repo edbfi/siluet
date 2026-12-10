@@ -17,11 +17,6 @@ const keys = Object.fromEntries(
 
 const covered = ["contract-covered", "Queue-eligible through the family's verified adapter", null];
 const frame = ["unknown", "Poyo.ai does not document this model's video frame size", 11];
-const webm = [
-	"unknown",
-	"Poyo.ai's example output for this model is WebM, which Gallery cannot save yet",
-	11,
-];
 
 test("the 12 queueing reference keys: H3 Max verified and 11 contract-covered", () => {
 	expect(keys["h3-max"]).toEqual(["verified", "shipped operation", null]);
@@ -56,7 +51,7 @@ test("the 16 Review-only reference keys, each with its reason, and one retired",
 		"kling-o3/4K": keys["kling-o3/4K"],
 		"kling-o3/pro": keys["kling-o3/pro"],
 		"kling-o3/standard": keys["kling-o3/standard"],
-		// A WebM example, the output hold read first (q11).
+		// A WebM example, whose hold lifted on documentation (2026-12-10): the frame hold (q11).
 		"omni-flash": keys["omni-flash"],
 		"veo3.1-fast-official": keys["veo3.1-fast-official"],
 		"veo3.1-quality-official": keys["veo3.1-quality-official"],
@@ -75,9 +70,9 @@ test("the 16 Review-only reference keys, each with its reason, and one retired",
 		"kling-o3/4K": frame,
 		"kling-o3/pro": frame,
 		"kling-o3/standard": frame,
-		"omni-flash": webm,
-		"veo3.1-fast-official": webm,
-		"veo3.1-quality-official": webm,
+		"omni-flash": frame,
+		"veo3.1-fast-official": frame,
+		"veo3.1-quality-official": frame,
 		"seedance-2": frame,
 		"seedance-2-mini": frame,
 		"seedance-2.5": frame,

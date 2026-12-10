@@ -2,6 +2,7 @@
 // The queue projections and the verified options share it; it imports no deriver at runtime, so
 // the deriver's own imports stay acyclic.
 
+import { exampleContainerStatement } from "../../src/lib/server/providers/poyo/example-containers";
 import { seedanceFrameIssuanceDigests } from "../../src/lib/server/providers/poyo/seedance-frame-calibrations";
 import { seedanceFrameSaveSeconds } from "../../src/lib/server/providers/poyo/seedance-frame-qualification";
 import { klingSetKey } from "../../src/lib/shared/gallery/kling-image-set";
@@ -53,7 +54,15 @@ import {
 import { unpricedFor } from "../pricing/providers/poyo/unpriced";
 import type { DerivedOption, DerivedRow } from "./derive";
 import { excludedOn, narrowedDomain, offeredDomain, verifiedTiers } from "./domains";
-import { firstHold, holds, measuredSave, saveSeconds, videoCells, videoClass } from "./holds";
+import {
+	firstHold,
+	holds,
+	liftedExample,
+	measuredSave,
+	saveSeconds,
+	videoCells,
+	videoClass,
+} from "./holds";
 import { sha256 } from "./project";
 import catalog from "./sources/poyo-c7d4ccd.json";
 import openapi from "./sources/poyo-openapi-2026-12-10.json";
@@ -696,6 +705,8 @@ function buildQueueRow(
 	}
 	const save = video ? saveLimit(row, operation) : undefined;
 	if (video && !save) return "no Save bound";
+	// A lifted example-output hold: Review says what the documentation and checks show instead.
+	const lifted = video ? liftedExample(row, operation) : undefined;
 	// A video prompt: its documented code points and 4 bytes each, else the 4,000-byte envelope.
 	// A shorter limit a reviewed rule states for this operation applies (PixVerse's 2,048, G8).
 	const promptLength = narrowedDomain(row, prompt, operation).maxLength;
@@ -813,6 +824,7 @@ function buildQueueRow(
 		...(price && { price }),
 		schemas: { catalog: schemas.catalog.sha256, rest: schemas.rest?.sha256 ?? null },
 		...(video ? { save, ...(cells?.fields.length && { cells }) } : { gallery: true as const }),
+		...(lifted && { outputNote: exampleContainerStatement(lifted, row.model) }),
 		...(slots && { frames: slots }),
 		...(slots && followingRecord(row.model, operation) && { following: true as const }),
 		...(slots && classes.includes(localFramesClass) && { localFrames: true as const }),

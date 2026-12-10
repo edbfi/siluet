@@ -145,6 +145,10 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	"seedance-2-fast first-and-last-frame-to-video": { resolution: ["480p", "720p"] },
 	"seedance-2.5 text-to-video": { resolution: ["480p", "720p"] },
 	"veo3.1-lite text-to-video": { resolution: ["720p", "1080p"] },
+	// Their WebM example holds lifted on documentation (2026-12-10); 4k is held on each.
+	"omni-flash text-to-video": { resolution: ["720p", "1080p"] },
+	"veo3.1-fast-official text-to-video": { resolution: ["720p", "1080p"] },
+	"veo3.1-quality-official text-to-video": { resolution: ["720p", "1080p"] },
 	"wan2.5-text-to-video text-to-video": { aspect_ratio: ["832*480", "1920*1080"] },
 	"wan2.6-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 	"wan2.7-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
@@ -152,8 +156,11 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	"wan3.0-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 };
 
-/** The 46 video rows G16 leaves, with the reason (plan §1). */
+/** The 47 video rows G16 leaves, with the reason (plan §1). */
 const unchangedVideo: Record<string, string> = {
+	// Its WebM example hold lifted on documentation (2026-12-10). Its 1080p takes 8 s only, and
+	// G16 keeps every other option's default, so its 4 s start keeps 720p.
+	"veo3.1-lite-official text-to-video": "1080p refuses its default duration",
 	// G8b: Grok's reference mode offers 720p at most, and Happy Horse and 1.1 already start at 1080p.
 	"grok-imagine-video-1.5 reference-to-video": "already on its largest offered tier",
 	"happy-horse reference-to-video": "already on its largest offered tier",
@@ -349,10 +356,10 @@ describe("G16 T4: video rows start on their largest offered tier", () => {
 	// Seedance 1.5 Pro's three rows, which moved from 480p to 1080p, left at its retirement (31c3c39).
 	// Veo 3.1 Fast's and Quality's text rows, which moved from 720p to 1080p, and their first and last
 	// frames, which stayed, left at theirs (2026-12-10).
-	test("exactly the 30 listed video rows change, each as listed; the 46 others keep their start", () => {
-		expect(video).toHaveLength(76);
-		expect(Object.keys(changedVideo)).toHaveLength(30);
-		expect(Object.keys(unchangedVideo)).toHaveLength(46);
+	test("exactly the 33 listed video rows change, each as listed; the 47 others keep their start", () => {
+		expect(video).toHaveLength(80);
+		expect(Object.keys(changedVideo)).toHaveLength(33);
+		expect(Object.keys(unchangedVideo)).toHaveLength(47);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);
@@ -391,6 +398,12 @@ describe("G16 T4: video rows start on their largest offered tier", () => {
 			const offered = row.cells.offered
 				.map((offer) => tierRank(offer[tier.wire])?.rank ?? 0)
 				.reduce((most, rank) => Math.max(most, rank), 0);
+			// Its 1080p refuses the default 4 s (reviewed rule: "supports 8 seconds only"), which G16
+			// keeps, so it starts one tier lower.
+			if (id(row) === "veo3.1-lite-official text-to-video") {
+				expect([start.resolution, start.duration]).toEqual(["720p", 4]);
+				continue;
+			}
 			expect([id(row), tierRank(start[tier.wire])?.rank]).toEqual([id(row), offered]);
 		}
 	});
