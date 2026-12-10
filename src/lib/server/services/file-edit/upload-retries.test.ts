@@ -976,7 +976,7 @@ describe("failure records", () => {
 
 	test("a response quoting a query string, with or without its path, is withheld with its request ID", async () => {
 		const value = "QsigVALUE8812";
-		for (const quoted of [`/u?sig=${value}`, `?sig=${value}`]) {
+		for (const quoted of [`/u?sig=${value}`, `?sig=${value}`, `/upload+a;b:c@d?${value}`]) {
 			const run = await uploadRun("poyo", [
 				{
 					status: 400,

@@ -64,8 +64,11 @@ const hex = (char: string | undefined) =>
 const keyChar = (char: string) =>
 	letter(char) || digit(char) || char === "_" || char === "." || char === "~" || char === "-";
 
-/** A path character: a key character, `%` or `/`. */
-const pathChar = (char: string) => keyChar(char) || char === "%" || char === "/";
+/**
+ * A path character: any URI path character (RFC 3986 pchar and `/`), so `+`, `;`, `:`, `@`, `!`,
+ * `$`, `&`, `'`, `(`, `)`, `*`, `,` and `=` keep a quoted path running up to its `?`.
+ */
+const pathChar = (char: string) => keyChar(char) || "%/+;:@!$&'()*,=".includes(char);
 
 /** A host label character: an ASCII letter, digit, `-` or `_`, or any non-ASCII character. */
 function hostChar(char: string) {
