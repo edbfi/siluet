@@ -21,6 +21,9 @@ import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 //   :166 (163, 183) `disabled` "generates only 1 image" (default); :167 (164, 184) `auto` "can
 //       generate multiple images"; :170 (167, 187) "(and match `n` if specified)".
 //   :175 (172, 192) "Total reference images + generated images must be ≤ 15".
+//   :138–142 (138–141, 140–143) "Resolution reference sizes" at 1:1 and 16:9: 1K 1024x1024 and
+//       1280x720, 2K 2048x2048 and 2560x1440, 4K 4096x4096 and 5404x3040 (4.5 lists 2K and 4K);
+//       5.0 lists 2K 2048×2048 and 2848×1600, 3K 3072×3072 and 4096×2304. Other ratios: unknown.
 //   :184 (181, 201) `max_images` "Specify the maximum number of images to generate, Range: 1-15".
 //   :246 (243, 263) `expires_at` "30 days after completion"; :262 (259, 279) `result.data` is a
 //       "List of generated image objects, each containing a publicly accessible `url`".

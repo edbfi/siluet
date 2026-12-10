@@ -543,3 +543,42 @@ test("a Seedream sequential set is a series in delivery order, the only order Si
 		]);
 	}
 });
+
+test("a Seedream sequential set states the sizes its page lists for 1:1 and 16:9, and no others (T3)", () => {
+	const size = (model: string, options: Record<string, unknown>) => {
+		const { row, start } = seedreamSet(model);
+		return derivedWording(row, { ...start, n: 2, ...options }).images?.[1];
+	};
+	const expected = (width: number, height: number) =>
+		`Expected size of each image: ${width} × ${height}.`;
+	// The composer's start: 1:1 at the largest tier.
+	expect(size("doubao-seedream-4-0", {})).toBe(expected(4096, 4096));
+	expect(size("doubao-seedream-4-5", {})).toBe(expected(4096, 4096));
+	expect(size("doubao-seedream-5-0", {})).toBe(expected(3072, 3072));
+	// `seedream-4.0.md:138–142` and `seedream-4.5.md:138–141`; `seedream-5.0.md:140–143`.
+	for (const [model, resolution, ratio, width, height] of [
+		["doubao-seedream-4-0", "1K", "1:1", 1024, 1024],
+		["doubao-seedream-4-0", "1K", "16:9", 1280, 720],
+		["doubao-seedream-4-0", "2K", "16:9", 2560, 1440],
+		["doubao-seedream-4-0", "4K", "16:9", 5404, 3040],
+		["doubao-seedream-4-5", "2K", "1:1", 2048, 2048],
+		["doubao-seedream-4-5", "4K", "16:9", 5404, 3040],
+		["doubao-seedream-5-0", "2K", "1:1", 2048, 2048],
+		["doubao-seedream-5-0", "2K", "16:9", 2848, 1600],
+		["doubao-seedream-5-0", "3K", "16:9", 4096, 2304],
+	] as const)
+		expect([
+			model,
+			resolution,
+			ratio,
+			size(model, { "metadata.resolution": resolution, size: ratio }),
+		]).toEqual([model, resolution, ratio, expected(width, height)]);
+	// Other ratios, and a size keyword without a resolution, are not listed.
+	const undocumented = "ToAPIs does not document each image's size.";
+	expect(size("doubao-seedream-4-0", { size: "4:3" })).toBe(undocumented);
+	const { "metadata.resolution": _tier, ...keyword } = seedreamSet("doubao-seedream-4-0").start;
+	expect(
+		derivedWording(seedreamSet("doubao-seedream-4-0").row, { ...keyword, n: 2, size: "2K" })
+			.images?.[1],
+	).toBe(undocumented);
+});

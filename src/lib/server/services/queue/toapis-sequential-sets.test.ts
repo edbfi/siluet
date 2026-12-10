@@ -319,7 +319,7 @@ describe.each(sequentialSetRows.map((each) => [each.label, each] as const))(
 			expect(unused.requiresConsent).toBe(true);
 			expect(unused.wording.images).toEqual([
 				"A series of 3 images, in delivery order. Gallery saves them as one set by position.",
-				"ToAPIs does not document each image's size.",
+				`Expected size of each image: ${each.key.model === "doubao-seedream-5-0" ? "3072 × 3072" : "4096 × 4096"}.`,
 				"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 240 MiB for the set: 3 × 80 MiB. Save may retry a failed download.",
 				"ToAPIs may deliver fewer than 3 images. A refund for an image it does not deliver is not documented.",
 			]);

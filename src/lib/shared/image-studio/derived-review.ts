@@ -465,16 +465,45 @@ const documentedSizes: Readonly<Record<string, (options: Options, provider: stri
 	"wan-2.7-image-pro": wanSize,
 };
 
+// ToAPIs Seedream's "Resolution reference sizes" at 16:9 by tier (`seedream-4.0.md:138–142`,
+// `seedream-4.5.md:138–141`, `seedream-5.0.md:140–143`); at 1:1 each side is the tier × 1024.
+const seedreamWide = "1K1280×720 2K2560×1440 4K5404×3040";
+const seedreamTiers: Record<string, string> = {
+	"doubao-seedream-4-0": seedreamWide,
+	"doubao-seedream-4-5": seedreamWide.slice(11),
+	"doubao-seedream-5-0": "2K2848×1600 3K4096×2304",
+};
+
+/** A ToAPIs Seedream size its page lists for the request's tier and ratio, or undefined. */
+function seedreamListed(model: string, options: Options) {
+	const tier = String(options["metadata.resolution"]);
+	const wide = seedreamTiers[model]
+		?.split(" ")
+		.find((entry) => entry.startsWith(tier))
+		?.slice(2);
+	if (!wide) return;
+	const side = 1024 * Number.parseInt(tier, 10);
+	return options.size === "1:1"
+		? `${side} × ${side}`
+		: options.size === "16:9"
+			? wide.replace("×", " × ")
+			: undefined;
+}
+
 /**
  * Review's statement of each image's expected size: an explicit pixel size the request sends,
- * else the documented sizing rule.
+ * else the documented sizing rule or listed size.
  */
 function sizeLine(row: ReviewedRow, options: Options, provider: string) {
 	const custom = canonicalSize(options.size);
 	if (custom) return `Expected size of each image: ${custom.width} × ${custom.height}.`;
-	const documented = row.key.provider === "poyo" ? documentedSizes[row.key.model] : undefined;
-	if (!documented) return `${provider} does not document each image's size.`;
-	return `Expected size of each image: ${documented(options, provider)}.`;
+	const documented =
+		row.key.provider === "poyo"
+			? documentedSizes[row.key.model]?.(options, provider)
+			: seedreamListed(row.key.model, options);
+	return documented
+		? `Expected size of each image: ${documented}.`
+		: `${provider} does not document each image's size.`;
 }
 
 /**
