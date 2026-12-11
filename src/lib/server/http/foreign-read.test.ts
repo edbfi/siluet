@@ -6,7 +6,11 @@ const foreign = (route: string | null, headers: Record<string, string>, isDataRe
 	foreignRead({ route, isDataRequest, headers: new Headers(headers) }, origin);
 
 describe("reads private to this origin", () => {
-	const routes = ["/settings/diagnostics", "/image/files/[draft]/[handle]"];
+	const routes = [
+		"/settings/diagnostics",
+		"/image/files/[draft]/[handle]",
+		"/video/files/[draft]/audio",
+	];
 
 	test("a foreign Origin or a cross-site Sec-Fetch-Site is refused", () => {
 		for (const route of routes) {

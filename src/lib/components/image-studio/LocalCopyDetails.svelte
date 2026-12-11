@@ -1,6 +1,6 @@
 <script lang="ts">
 import { privateSource } from "#lib/components/media/private-media.ts";
-import type { MediaDescriptor } from "#lib/shared/media-staging/descriptor.ts";
+import type { StagedMediaDescriptor } from "#lib/shared/media-staging/descriptor.ts";
 import type { LocalCopy } from "./local-copy.svelte.ts";
 import * as styles from "./local-copy-styles.ts";
 
@@ -15,7 +15,7 @@ let {
 	label?: string | null;
 } = $props();
 
-const resource = (staged: MediaDescriptor) => `/image/files/${staged.draft}/${staged.handle}`;
+const resource = (staged: StagedMediaDescriptor) => `/image/files/${staged.draft}/${staged.handle}`;
 const caption = $derived.by(() => {
 	if (!copy.stage) return "";
 	const { mime, size } = copy.stage;

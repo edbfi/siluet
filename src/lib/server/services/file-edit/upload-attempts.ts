@@ -1,6 +1,6 @@
 import type { DetailValue } from "../../../shared/diagnostics/event";
-import { fileUploadRoutes, type StageDescriptor } from "../../../shared/image-studio/file-edit";
 import type { SeedreamProvider } from "../../../shared/image-studio/seedream-options";
+import type { StagedMediaDescriptor } from "../../../shared/media-staging/descriptor";
 import {
 	fileAttemptStore,
 	type StopFileJob,
@@ -26,7 +26,7 @@ import {
 import { unsafeUploadText } from "../diagnostics/links";
 import type { RecordInput } from "../diagnostics/redaction";
 import { fileSendBoundary } from "./send-boundary";
-import type { UploadProgress } from "./transfer";
+import { type UploadProgress, uploadEndpoint } from "./transfer";
 import {
 	backoffMs,
 	fileCapMs,
@@ -48,7 +48,7 @@ export type PinPost = (endpoint: string, bound: number | UploadPin) => Promise<C
 export type Upload = (
 	provider: SeedreamProvider,
 	key: string,
-	file: Pick<StageDescriptor, "mime" | "size">,
+	file: Pick<StagedMediaDescriptor, "mime" | "size">,
 	bytes: Uint8Array<ArrayBuffer>,
 	read: CheckFetch,
 	progress: UploadProgress,
@@ -131,12 +131,12 @@ type BoundaryStop =
  */
 export async function uploadWithRetries(
 	ctx: UploadContext,
-	file: { position: number; stage: StageDescriptor; bytes: Uint8Array<ArrayBuffer> },
+	file: { position: number; stage: StagedMediaDescriptor; bytes: Uint8Array<ArrayBuffer> },
 ): Promise<UploadRun> {
 	const { db, owner, id, provider, now, record } = ctx;
 	const { position, stage, bytes } = file;
 	const phases = fileAttemptStore(db, owner);
-	const endpoint = fileUploadRoutes[provider];
+	const endpoint = uploadEndpoint(provider, stage.mime);
 	const bounds = uploadBounds(provider, bytes.length);
 	const base = { position, files: ctx.files, mime: stage.mime, bytes: bytes.length };
 	let firstTry: number | undefined;

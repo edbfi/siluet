@@ -19,7 +19,7 @@ import { createUploadProgress } from "../file-edit/upload-progress";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
-import { createMediaPreparation } from "../media-cleanup/preparation";
+import { createMediaPreparation, createWavPreparation } from "../media-cleanup/preparation";
 import { createScratchPool } from "../media-staging/scratch";
 import { createStages } from "../media-staging/stages";
 import { createClaimAdmission, promptClaims } from "../prompts/claims";
@@ -107,6 +107,10 @@ async function openOwner(dev: boolean) {
 		};
 		const cleaning = mediaCleaning(installation);
 		const prepareMedia = createMediaPreparation(installation, {
+			shutdown: shutdown.signal,
+			readCleaning: cleaning.read,
+		});
+		const prepareLocalWav = createWavPreparation(installation, {
 			shutdown: shutdown.signal,
 			readCleaning: cleaning.read,
 		});
@@ -296,6 +300,7 @@ async function openOwner(dev: boolean) {
 			cleaning,
 			prompts: { status: promptStore.status, privacy: promptPrivacy(installation, promptStore) },
 			prepareMedia,
+			prepareLocalWav,
 			origin,
 			checkAccess,
 			inventory,

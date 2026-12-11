@@ -44,6 +44,14 @@ export function deriveWavCeilings(figures: WavBudgetFigures | null) {
 	);
 }
 
+export const wavRouteScope = "built-http-route";
+
+export function deriveWavRouteCeilings(figures: (WavBudgetFigures & { scope?: string }) | null) {
+	if (figures !== null && figures.scope !== wavRouteScope)
+		throw new Error("W1 route figures must come from the built HTTP listener.");
+	return deriveWavCeilings(figures);
+}
+
 export function checkWavBudget(
 	name: WavCase,
 	peakBytes: number,

@@ -5,12 +5,10 @@ export const maxPreparationBytes = maxLocalImageBytes;
 export const maxRefusalBytes = 512;
 
 export function mediaMime(bytes: Uint8Array) {
-	if (
-		bytes.length >= 12 &&
-		[82, 73, 70, 70].every((byte, i) => bytes[i] === byte) &&
-		[87, 69, 66, 80].every((byte, i) => bytes[8 + i] === byte)
-	)
-		return "image/webp";
+	if (bytes.length >= 12 && [82, 73, 70, 70].every((byte, i) => bytes[i] === byte)) {
+		if ([87, 69, 66, 80].every((byte, i) => bytes[8 + i] === byte)) return "image/webp";
+		if ([87, 65, 86, 69].every((byte, i) => bytes[8 + i] === byte)) return "audio/wav";
+	}
 	if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
 	if ([137, 80, 78, 71, 13, 10, 26, 10].every((byte, i) => bytes[i] === byte)) return "image/png";
 }

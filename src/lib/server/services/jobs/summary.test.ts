@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
+import { miniImageAudioKey } from "../../../shared/media-catalog/toapis-video-rows";
+import { seedanceImageAudioCounts } from "../../../shared/video-studio/seedance-references";
 import type { ImageJob } from "../../db/image-job-store";
 import { imagePollWindowMs } from "../../db/poll-windows";
-import { imageJobContract } from "../queue/contract";
+import { imageJobContract, toapisVideoJobContract } from "../queue/contract";
 import { summarizeJob } from "./summary";
 
 const now = 1_000_000;
@@ -922,6 +924,30 @@ test("Mini Jobs labels and refuses video references using the stored operation a
 				"ToAPIs refused the video references before creating a task. Check that each URL is publicly reachable, points to an MP4 or MOV video that is 2–15 seconds long and within 50 MB, and has no credentials.",
 		});
 	}
+});
+
+test("Mini Jobs names a confirmed refusal after the local WAV was uploaded", () => {
+	const job = {
+		...h3,
+		...miniImageAudioKey,
+		state: "rejected",
+		rejection: "media-input",
+		task_id: null,
+		business_id: "siluet-job",
+		file_owner: "fixture",
+		file_phase: "edit-recorded",
+		file_references: 2,
+		contract: toapisVideoJobContract(miniImageAudioKey, "fixture", "fixture", undefined, {
+			mediaCounts: seedanceImageAudioCounts,
+		}),
+	} as const;
+	expect(summarizeJob(job, true, now, null, [{ position: 2, outcome: "stored" }])).toMatchObject({
+		references: ["Reference image", "Audio reference"],
+		file: { slots: [{ position: 2, outcome: "stored", label: "Audio reference" }] },
+		message:
+			"The WAV uploaded successfully. ToAPIs refused the reference image or the uploaded audio before creating a task. Check the image and audio limits shown in Review.",
+	});
+	expect(summarizeJob({ ...job, file_phase: null }, true, now).message).toContain("both URLs");
 });
 
 test("an unavailable set's old revision never stands in for a failed or running Download again", () => {
