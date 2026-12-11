@@ -10,7 +10,7 @@ type UploadInit = {
 	onStart?: (resending: boolean) => void;
 	onProgress?: (loaded: number, total: number) => void;
 	onSent?: () => void;
-	onEnd?: () => void;
+	onRefused?: () => void;
 };
 
 /** Send a same-origin file body with upload events and the page's pinned browser-key session. */
@@ -18,10 +18,10 @@ export function authenticatedXhr(client: SessionClient, create = () => new XMLHt
 	return async (input: string, init: UploadInit) => {
 		const url = new URL(input, location.href);
 		if (url.origin !== location.origin) throw new TypeError("Upload requires the studio's origin.");
-		const { body, signal, siluetSession, onStart, onProgress, onSent, onEnd } = init;
+		const { body, signal, siluetSession, onStart, onProgress, onSent, onRefused } = init;
 		const method = (init.method ?? "GET").toUpperCase();
 		let sent = false;
-		return authenticatedRequest(client, { url, method, signal, siluetSession }, () => {
+		return authenticatedRequest(client, { url, method, signal, siluetSession, onRefused }, () => {
 			const headers = new Headers(init.headers);
 			return {
 				headers,
@@ -32,7 +32,6 @@ export function authenticatedXhr(client: SessionClient, create = () => new XMLHt
 						const detach = () => {
 							xhr.onabort = null;
 							signal?.removeEventListener("abort", stop);
-							onEnd?.();
 						};
 						const fail = (error: unknown) => {
 							detach();

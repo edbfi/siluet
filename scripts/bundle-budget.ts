@@ -247,7 +247,8 @@ import type { Plugin } from "vite";
  * Leg A progress adds the XHR sender, the shared browser-key policy and Ark UI's linear
  * progress component. The 2026-12-10 client build measured 723,973 bytes. Image Review then
  * switched to an image-only estimator, dropping the released video pricing paths from the
- * client bundle. The resulting 720,771 bytes leave 4,221 under 708 KiB.
+ * client bundle. With stable busy feedback and recovery on cancelled renewals, the emitted
+ * JavaScript and CSS total 720,991 bytes, leaving 4,001 under 708 KiB.
  *
  * The v0.1.0 release roadmap (tasks/todo.md) keeps the 708 KiB cap and requires at least
  * 2 KiB of headroom. Recover room by dropping code the browser never reads.

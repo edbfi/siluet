@@ -331,6 +331,7 @@ export class LocalCopy {
 	async #send(file: File, abort: AbortController) {
 		let reveal: ReturnType<typeof setTimeout> | undefined;
 		let bytes = { loaded: 0, total: file.size };
+		let uploaded = false;
 		try {
 			return await authenticatedXhr(sessionClient())(`/image/files/${this.#draftId}`, {
 				method: "POST",
@@ -342,24 +343,32 @@ export class LocalCopy {
 					if (this.#preparing !== abort) return;
 					clearTimeout(reveal);
 					bytes = { loaded: 0, total: file.size };
-					this.#preparation = { phase: "sending", again, bytes: null };
+					uploaded = false;
+					// Keep the busy announcement stable through fast retries.
+					if (this.#preparation.phase !== "busy")
+						this.#preparation = { phase: "sending", again, bytes: null };
 					reveal = setTimeout(() => {
 						if (this.#preparing !== abort) return;
-						this.#preparation = { phase: "sending", again, bytes };
+						this.#preparation = uploaded
+							? { phase: "cleaning" }
+							: { phase: "sending", again, bytes };
 					}, showBytesAfterMs);
 				},
 				onProgress: (loaded, total) => {
-					if (this.#preparing !== abort || this.#preparation.phase !== "sending") return;
+					if (this.#preparing !== abort) return;
 					bytes = { loaded, total };
-					if (this.#preparation.bytes) this.#preparation = { ...this.#preparation, bytes };
+					if (this.#preparation.phase === "sending" && this.#preparation.bytes)
+						this.#preparation = { ...this.#preparation, bytes };
 				},
-				onEnd: () => {
+				onRefused: () => {
 					clearTimeout(reveal);
 					if (this.#preparing === abort) this.#preparation = { phase: "waiting" };
 				},
 				onSent: () => {
+					uploaded = true;
+					if (this.#preparing !== abort || this.#preparation.phase === "busy") return;
 					clearTimeout(reveal);
-					if (this.#preparing === abort) this.#preparation = { phase: "cleaning" };
+					this.#preparation = { phase: "cleaning" };
 				},
 			});
 		} finally {

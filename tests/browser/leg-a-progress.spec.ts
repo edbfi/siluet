@@ -3,7 +3,7 @@ import { rm, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { join } from "node:path";
 import { crc32 } from "node:zlib";
-import { expect } from "@playwright/test";
+import { expect, type Locator } from "@playwright/test";
 import sharp from "sharp";
 import { maxLocalImageBytes } from "../../src/lib/shared/media-staging/limits";
 import { markedFile } from "../fixtures/local-image";
@@ -14,6 +14,27 @@ import { claimOwner } from "./owner-session";
 import { test } from "./studio-test";
 
 const stagingPath = /^\/image\/files\/[^/]+$/;
+
+// Record the actual polite-region mutations, including a phase that only lasts one update.
+function observeStatus(status: Locator) {
+	return status.evaluateHandle((element) => {
+		const text = () => element.textContent?.trim() ?? "";
+		const phases = [text()];
+		new MutationObserver(() => phases.push(text())).observe(element, {
+			characterData: true,
+			childList: true,
+			subtree: true,
+		});
+		return phases;
+	});
+}
+
+async function imageStatus(file: Locator) {
+	const describedBy = await file.getAttribute("aria-describedby");
+	const statusId = describedBy?.split(" ").find((id) => id.endsWith("-status"));
+	expect(statusId).toBeDefined();
+	return file.page().locator(`[id="${statusId}"]`);
+}
 
 // A plain HTTP loopback proxy preserves the browser's real File upload events. Read the body
 // slowly enough for backpressure, then hold the reply so the cleaning indicator is observable.
@@ -148,9 +169,14 @@ test("a throttled attachment shows rising bytes, cleaning and a ready copy in or
 					length: String(maxLocalImageBytes),
 					bearer: true,
 				});
+				const phases = await observeStatus(await imageStatus(file));
 				proxy.release();
 				await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
 				await expect(cleaning).toHaveCount(0);
+				expect(await phases.jsonValue()).toEqual([
+					"Cleaning and verifying…",
+					"Cleaned copy ready.",
+				]);
 			} finally {
 				await context.close();
 			}
@@ -162,6 +188,66 @@ test("a throttled attachment shows rising bytes, cleaning and a ready copy in or
 		await rm(directory, { recursive: true, force: true });
 	}
 });
+
+for (const { operation, label, group, statusSelector } of [
+	{
+		operation: "Animate a still",
+		label: "Starting frame",
+		group: "Starting frame",
+		statusSelector: '[id$="-status"]',
+	},
+	{
+		operation: "Guide with reference images",
+		label: "Reference image 1",
+		group: "Reference images",
+		statusSelector: '[id$="-help"]',
+	},
+]) {
+	test(`Video Studio keeps cleaning visible through the staging reply for ${label}`, async ({
+		browser,
+	}) => {
+		const directory = await createOwnerDirectory();
+		let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
+		try {
+			studio = await startStudio(directory);
+			const proxy = await throttleStaging(studio.origin);
+			try {
+				const context = await browser.newContext({ proxy: { server: proxy.url } });
+				try {
+					const page = await context.newPage();
+					await claimOwner(page, studio, crypto.randomUUID());
+					await page.goto(new URL("/video?model=h3-max", studio.origin).href);
+					await page.getByRole("radio", { name: operation }).check();
+					await page
+						.getByLabel(`${label} file`, { exact: true })
+						.setInputFiles(await markedFile("png"));
+					const cleaning = page.getByRole("progressbar", {
+						name: `Cleaning and verifying… · ${label}`,
+					});
+					await expect(cleaning).toBeVisible();
+					const status = page
+						.getByRole("group", { name: group, exact: true })
+						.locator(statusSelector);
+					const phases = await observeStatus(status);
+					proxy.release();
+					await expect(status).toHaveText("Cleaned copy ready.");
+					await expect(cleaning).toHaveCount(0);
+					expect(await phases.jsonValue()).toEqual([
+						"Cleaning and verifying…",
+						"Cleaned copy ready.",
+					]);
+				} finally {
+					await context.close();
+				}
+			} finally {
+				await proxy.close();
+			}
+		} finally {
+			await studio?.stop();
+			await rm(directory, { recursive: true, force: true });
+		}
+	});
+}
 
 test("busy waits and a bearer refusal resends the file in the same staging draft", async ({
 	page,
@@ -184,14 +270,14 @@ test("busy waits and a bearer refusal resends the file in the same staging draft
 			const request = route.request();
 			if (request.method() !== "POST") return route.fallback();
 			sent.push({ url: request.url(), size: request.postDataBuffer()?.length ?? 0 });
-			if (sent.length === 1) return route.fulfill({ status: 422, json: { code: "busy" } });
-			if (sent.length === 2)
+			if (sent.length <= 3) return route.fulfill({ status: 422, json: { code: "busy" } });
+			if (sent.length === 4)
 				return route.fulfill({
 					status: 401,
 					headers: { "www-authenticate": 'Bearer error="invalid_token"' },
 					json: {},
 				});
-			if (sent.length === 3) {
+			if (sent.length === 5) {
 				staged.resolve();
 				await release.promise;
 			}
@@ -202,23 +288,25 @@ test("busy waits and a bearer refusal resends the file in the same staging draft
 		try {
 			await file.setInputFiles(source);
 			await expect(file).toHaveAccessibleDescription(/Waiting for Siluet/);
+			const phases = await observeStatus(await imageStatus(file));
 			await resumeStarted.promise;
 			await expect(file).toHaveAccessibleDescription(/Waiting · file 1 of 1/);
 			await expect(page.getByRole("progressbar")).toHaveCount(0);
+			expect(await phases.jsonValue()).toEqual(["Waiting for Siluet", "Waiting · file 1 of 1"]);
 			resumeAllowed.resolve();
 			await staged.promise;
 			await expect(file).toHaveAccessibleDescription(/Sending again/);
 			await second.setInputFiles(await markedFile("jpeg"));
 			await expect(second).toHaveAccessibleDescription(/Waiting · file 2 of 2/);
-			expect(sent).toEqual(Array(3).fill({ url: sent[0].url, size: source.buffer.length }));
+			expect(sent).toEqual(Array(5).fill({ url: sent[0].url, size: source.buffer.length }));
 		} finally {
 			resumeAllowed.resolve();
 			release.resolve();
 		}
 		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
 		await expect(second).toHaveAccessibleDescription(/Cleaned copy ready\./);
-		expect(sent).toHaveLength(4);
-		expect(sent[3].url).not.toBe(sent[0].url);
+		expect(sent).toHaveLength(6);
+		expect(sent[5].url).not.toBe(sent[0].url);
 		expect(fixtures.uploads).toHaveLength(0);
 	});
 });

@@ -385,6 +385,40 @@ describe("a keyed tab", () => {
 	);
 
 	test.each(transports)(
+		"%s: an aborted upload still applies recovery required by its shared renewal",
+		async (transport) => {
+			const h = harness({ transport });
+			h.resumes.push(session("s1"));
+			await h.fetch("/jobs/__data.json");
+			const renewing = Promise.withResolvers<void>();
+			const renewed = Promise.withResolvers<Answer>();
+			h.resumes.push(() => {
+				renewing.resolve();
+				return renewed.promise;
+			});
+			h.routes.push(() => refused());
+			const abort = new AbortController();
+			const upload = h.fetch("/image/files/draft", {
+				method: "POST",
+				body: new File(["private bytes"], "local.jpg"),
+				signal: abort.signal,
+				siluetSession: "s1",
+			} as Parameters<ReturnType<typeof authenticatedFetch>>[1]);
+			await renewing.promise;
+			abort.abort();
+			renewed.resolve({
+				status: 503,
+				body: { ...access, retry: false, recoveryRequired: true },
+			});
+			await expect(upload).rejects.toBe(abort.signal.reason);
+			expect(h.client.remountKey).toBe(1);
+			expect(h.client.bound()?.sessionId).toBe("s1");
+			expect(h.sent).toHaveLength(2);
+			expect(h.navigations).toEqual([]);
+		},
+	);
+
+	test.each(transports)(
 		"%s: leaving or remounting during renewal suppresses the resend",
 		async (transport) => {
 			for (const change of ["leaving", "remount"] as const) {

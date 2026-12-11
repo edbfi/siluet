@@ -33,6 +33,7 @@ type SessionRequest = {
 	method: string;
 	signal?: AbortSignal | null;
 	siluetSession?: string;
+	onRefused?: () => void;
 };
 
 type Sender = { headers: Headers; transport: (headers?: Headers) => Promise<Response> };
@@ -40,7 +41,7 @@ type Sender = { headers: Headers; transport: (headers?: Headers) => Promise<Resp
 /** Browser-key policy for same-origin requests. Senders create a fresh body for each attempt. */
 export async function authenticatedRequest(
 	client: SessionClient,
-	{ url, method, signal, siluetSession }: SessionRequest,
+	{ url, method, signal, siluetSession, onRefused }: SessionRequest,
 	prepare: (signed: boolean) => Sender,
 ): Promise<Response> {
 	/** The wrapper navigates or defers to the codes dialog. A departing caller can still abort. */
@@ -146,7 +147,8 @@ export async function authenticatedRequest(
 	async function renewed(): Promise<{ bearer: string } | { row: Row }> {
 		checkAbort(signal);
 		const renewal = await client.renew();
-		checkAbort(signal);
+		// An accepted recovery answer applies to the whole tab even if its caller cancelled.
+		if (renewal.kind !== "access" || !renewal.body.recoveryRequired) checkAbort(signal);
 		const row = await client.classify(renewal, !securityPost);
 		checkAbort(signal);
 		if (row.kind !== "bound") {
@@ -190,6 +192,7 @@ export async function authenticatedRequest(
 			if (attempt > 0) throw new TypeError("The studio refused this session.");
 			// Another request may have renewed already; resend with its bearer instead.
 			client.refused(bearer);
+			onRefused?.();
 			const live = client.liveBearer();
 			bearer = live && (pinned === null || client.bound()?.sessionId === pinned) ? live : null;
 		}
