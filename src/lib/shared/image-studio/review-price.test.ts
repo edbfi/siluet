@@ -5,7 +5,7 @@ import { decodePricingFeeds, type PricingFeeds } from "../pricing/feeds";
 import { decodePoyoPricingFeed } from "../pricing/poyo-feed";
 import { decodeToapisPricingFeed } from "../pricing/toapis-feed";
 import {
-	estimateDecodedReviewPrice,
+	estimateDecodedImageReviewPrice,
 	estimateReviewPrice,
 	type ReviewPricingInput,
 } from "./review-price";
@@ -56,18 +56,6 @@ const inputs: ReviewPricingInput[] = [
 	},
 	{
 		provider: "poyo",
-		model: "h3-max",
-		operation: "generate",
-		options: {
-			duration: 5,
-			resolution: "768p",
-			aspect_ratio: "16:9",
-			enable_safety_checker: false,
-		},
-		sourceCount: 0,
-	},
-	{
-		provider: "poyo",
 		model: "gpt-image-2",
 		operation: "generate",
 		options: {},
@@ -87,13 +75,6 @@ const inputs: ReviewPricingInput[] = [
 		options: { size: "3K" },
 		sourceCount: 2,
 		sourceKinds: ["image", "image"],
-	},
-	{
-		provider: "toapis",
-		model: "seedance-2-mini",
-		operation: "generate",
-		options: { duration: 10, resolution: "720p", aspect_ratio: "16:9", generate_audio: true },
-		sourceCount: 0,
 	},
 ];
 const batches = [
@@ -116,27 +97,62 @@ test("Review quotes the decoded feeds as it quotes the published ones", () => {
 			for (const now of clocks) {
 				const expected = estimateReviewPrice(published, input, batch, now);
 				if (expected.status !== "unknown") known++;
-				expect(estimateDecodedReviewPrice(decoded, input, batch, now)).toEqual(expected);
-				expect(estimateDecodedReviewPrice({}, input, batch, now)).toEqual(
+				expect(estimateDecodedImageReviewPrice(decoded, input, batch, now)).toEqual(expected);
+				expect(estimateDecodedImageReviewPrice({}, input, batch, now)).toEqual(
 					estimateReviewPrice({}, input, batch, now),
 				);
 			}
 	expect(known).toBeGreaterThan(0);
 });
 
-test("the parity fixtures reach their rate lookups", () => {
+test("the images-only estimate reaches Image Studio's rate lookups", () => {
 	const once = { count: 1, retryLimit: 0 };
-	const quote = (model: string, operation: string) => {
-		const input = inputs.find((entry) => entry.model === model && entry.operation === operation);
-		if (!input) throw new Error(`no fixture for ${model} ${operation}`);
+	for (const [provider, model, observedAt] of [
+		["poyo", "z-image", poyoFeed.sourceDate],
+		["toapis", "doubao-seedream-5-5", toapisFeed.observedAt],
+	] as const) {
+		const input = inputs.find((entry) => entry.model === model && entry.operation === "generate");
+		if (!input) throw new Error(`no fixture for ${model}`);
+		const now = Date.parse(observedAt) + 1_000;
+		expect(input.provider).toBe(provider);
+		expect(estimateDecodedImageReviewPrice(decoded, input, once, now).status).toBe("known");
+	}
+});
+
+const videoInputs: ReviewPricingInput[] = [
+	{
+		provider: "poyo",
+		model: "h3-max",
+		operation: "generate",
+		options: {
+			duration: 5,
+			resolution: "768p",
+			aspect_ratio: "16:9",
+			enable_safety_checker: false,
+		},
+		sourceCount: 0,
+	},
+	{
+		provider: "toapis",
+		model: "seedance-2-mini",
+		operation: "generate",
+		options: { duration: 10, resolution: "720p", aspect_ratio: "16:9", generate_audio: true },
+		sourceCount: 0,
+	},
+];
+
+test("the full estimator keeps both provider video quotes while Image Studio excludes them", () => {
+	const once = { count: 1, retryLimit: 0 };
+	const quotes = videoInputs.map((input) => {
 		const observedAt = input.provider === "toapis" ? toapisFeed.observedAt : poyoFeed.sourceDate;
 		const now = Date.parse(observedAt) + 1_000;
-		return estimateDecodedReviewPrice(decoded, input, once, now);
-	};
-	expect(quote("h3-max", "generate")).toMatchObject({ status: "known", perRequest: "80" });
-	expect(quote("doubao-seedream-5-5", "generate").status).toBe("known");
-	expect(quote("seedance-2-mini", "generate")).toMatchObject({
-		status: "unknown",
-		reason: "token-usage-unknown",
+		expect(estimateDecodedImageReviewPrice(decoded, input, once, now)).toEqual({
+			status: "unknown",
+			reason: "unsupported-model",
+			maxAttempts: 1,
+		});
+		return estimateReviewPrice(decoded, input, once, now);
 	});
+	expect(quotes[0]).toMatchObject({ status: "known", perRequest: "80" });
+	expect(quotes[1]).toMatchObject({ status: "unknown", reason: "token-usage-unknown" });
 });

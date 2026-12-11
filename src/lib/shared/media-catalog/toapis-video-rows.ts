@@ -1,5 +1,5 @@
 import type { HeldCell, OfferedCells } from "../video-studio/cells";
-import { frameOperations, operationRoles } from "./frame-roles";
+import { frameOperations, operationRoles } from "./frame-roles.ts";
 import type { VideoComposerRow } from "./queue-row";
 
 const miniFields = [

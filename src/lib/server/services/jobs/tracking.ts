@@ -586,6 +586,7 @@ export function createJobTracking(
 		},
 
 		list: async () => summarize(await store.snapshot()),
+		hasPromptClaim: store.hasPromptClaim,
 		async history() {
 			const snapshot = await batches.history();
 			const jobs = await summarize({ jobs: snapshot.attempts, slots: snapshot.slots });

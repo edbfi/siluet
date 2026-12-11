@@ -1,7 +1,8 @@
 import { error, fail, type RequestEvent } from "@sveltejs/kit";
+import { promptReadHeader } from "#lib/shared/prompts/jobs-read.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
-export const load: PageServerLoad = async ({ locals, depends }) => {
+export const load: PageServerLoad = async ({ locals, depends, request }) => {
 	depends("studio:jobs");
 	// Listing Gallery first records any missing file, so the jobs show it.
 	await locals.studio.gallery.list();
@@ -40,7 +41,21 @@ export const load: PageServerLoad = async ({ locals, depends }) => {
 		await diagnostics.ready;
 		reports = await diagnostics.jobsWithReports(candidates).catch(() => []);
 	}
-	return { ...history, saving, retrying, reports, now: Date.now() };
+	const claimIds = [...history.jobs, ...history.batches].map(({ id }) => id);
+	const prompts = await locals.studio.prompts.previews(claimIds).catch(() => ({
+		revision: null,
+		state: "unavailable" as const,
+		previews: {},
+	}));
+	return {
+		...history,
+		saving,
+		retrying,
+		reports,
+		now: Date.now(),
+		prompts,
+		promptRead: Number(request.headers.get(promptReadHeader)),
+	};
 };
 
 async function jobId({ request }: RequestEvent) {

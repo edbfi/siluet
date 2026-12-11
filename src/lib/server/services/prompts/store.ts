@@ -1,4 +1,4 @@
-import type { PromptsView } from "../../../shared/prompts/privacy";
+import type { PromptStoreState, PromptsView } from "../../../shared/prompts/privacy";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import {
 	type PromptStorage,
@@ -128,6 +128,7 @@ export function createPromptStore(
 	}
 
 	async function connection(revision: number, create: boolean) {
+		if (closed) return null;
 		if (open?.revision === revision) return open.connection;
 		if (!(await closeConnection())) throw new Error("Prompt store didn't close.");
 		if (damaged === revision) throw new PromptDamage("damaged");
@@ -181,6 +182,22 @@ export function createPromptStore(
 		}
 	}
 
+	/** Read a projection and its revision together with the setting in one store slot. */
+	function readForJobs<T>(empty: T, run: (connection: PromptConnection) => Promise<T>) {
+		return slot(async (): Promise<{ revision: number; state: PromptStoreState; value: T }> => {
+			const { enabled, revision } = await read();
+			if (!enabled || closed)
+				return { revision, state: deleting ? "deleting" : "available", value: empty };
+			try {
+				const opened = await connection(revision, false);
+				const value = opened ? await query(revision, () => run(opened)) : empty;
+				return { revision, state: "available", value };
+			} catch {
+				return { revision, state: "unavailable", value: empty };
+			}
+		});
+	}
+
 	return {
 		folder,
 		/**
@@ -208,9 +225,22 @@ export function createPromptStore(
 			});
 		},
 		status: () => slot(status),
+		async previews(claimIds: readonly string[]) {
+			const { value, ...state } = await readForJobs<Record<string, string | null>>({}, (opened) =>
+				claimIds.length ? opened.previews(claimIds) : Promise.resolve({}),
+			);
+			return { ...state, previews: value };
+		},
+		async fullPrompt(claimId: string) {
+			const { value, ...state } = await readForJobs<string | null>(null, (opened) =>
+				opened.fullPrompt(claimId),
+			);
+			return { ...state, prompt: value };
+		},
 		/** The prompt saved under one claim ID; null while storing is off, deleting or absent. */
 		read: (claimId: string) =>
 			slot(async () => {
+				if (closed) return null;
 				const setting = await read();
 				if (!setting.enabled) return null;
 				const opened = await connection(setting.revision, false);

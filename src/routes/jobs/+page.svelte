@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount, tick } from "svelte";
+import JobPrompt from "#lib/components/jobs/JobPrompt.svelte";
 import ActivityProgress from "#lib/components/workspace/ActivityProgress.svelte";
 import { shell } from "#lib/components/workspace/studio-shell-styles.ts";
 import {
@@ -14,6 +15,8 @@ import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
 import { pickerToken } from "#lib/shared/media-catalog/picker-row.ts";
+import { advancePromptRead, promptReadGeneration } from "#lib/shared/prompts/jobs-read.ts";
+import { subscribePromptNotices } from "#lib/shared/prompts/notices.ts";
 import { enhance, type SubmitFunction } from "$app/forms";
 import { invalidate } from "$app/navigation";
 import { page } from "$app/state";
@@ -22,6 +25,10 @@ import { fileCountLabel, fileStateLabel } from "./file-state.ts";
 import { styles } from "./jobs-styles.ts";
 
 let { data, form }: PageProps = $props();
+let promptRead = $state(-1);
+// A notice revokes the current view and every Jobs request started before its delivery.
+// A request started afterwards can use the current store even if a restore lowered its revision.
+const prompts = $derived(data.promptRead === promptRead ? data.prompts : null);
 type Action = "refresh" | "download" | "lookup" | "missing";
 let pending = $state<Record<string, Action | undefined>>({});
 const outcomeLabels = {
@@ -149,8 +156,26 @@ async function refreshHistory() {
 	refreshing = false;
 }
 
+$effect(() => {
+	// A server from before prompt previews has no generation to refresh.
+	if (promptRead >= 0 && data.promptRead != null && data.promptRead !== promptRead)
+		revalidate = true;
+});
+
 let uploads = $state.raw<Map<string, UploadActivity>>(new Map());
 onMount(() => {
+	const stopNotices = subscribePromptNotices(() => {
+		if (promptRead >= 0) promptRead = promptReadGeneration;
+	});
+	promptRead = promptReadGeneration;
+	const hide = (event: PageTransitionEvent) => {
+		if (event.persisted) promptRead = -1;
+	};
+	const restore = (event: PageTransitionEvent) => {
+		if (event.persisted) promptRead = advancePromptRead();
+	};
+	addEventListener("pagehide", hide);
+	addEventListener("pageshow", restore);
 	visible = document.visibilityState === "visible";
 	function onVisibility() {
 		const next = document.visibilityState === "visible";
@@ -160,7 +185,7 @@ onMount(() => {
 		visible = next;
 	}
 	document.addEventListener("visibilitychange", onVisibility);
-	const unsubscribe = activityPoller().subscribe((activity) => {
+	const stopActivity = activityPoller().subscribe((activity) => {
 		const files = new Map<string, UploadActivity>();
 		for (const item of activity.items)
 			if ("files" in item && item.position !== null) files.set(item.job, item);
@@ -168,13 +193,18 @@ onMount(() => {
 		snapshot = activity;
 	});
 	return () => {
-		unsubscribe();
+		stopNotices();
+		stopActivity();
+		removeEventListener("pagehide", hide);
+		removeEventListener("pageshow", restore);
 		document.removeEventListener("visibilitychange", onVisibility);
 	};
 });
 
 $effect(() => {
-	if (!visible || refreshing || (!snapshot && !revalidate)) return;
+	// Prompt revocation takes effect immediately, even while a history read is pending.
+	// Use the same refresh queue so its replacement cannot supersede a pending history read.
+	if (refreshing || (!revalidate && (!visible || !snapshot))) return;
 	// Keep any Activity received during a history read until its snapshot has been applied.
 	const activity = snapshot;
 	snapshot = undefined;
@@ -197,7 +227,7 @@ $effect(() => {
 	const shouldRefresh =
 		revalidate || retryOnPoll || [...changes].some((change) => !requested.has(change));
 	revalidate = false;
-	requested = changes;
+	if (activity) requested = changes;
 	if (shouldRefresh) void refreshHistory();
 });
 
@@ -392,6 +422,14 @@ function submit(id: string, action: Action): SubmitFunction {
 	</form>
 {/snippet}
 
+{#snippet prompt(id: string)}
+	{#if prompts}
+		{#key prompts.revision}
+			<JobPrompt {id} view={prompts} />
+		{/key}
+	{/if}
+{/snippet}
+
 {#snippet reportLink(id: string)}
 	<a
 		class={styles.link}
@@ -406,7 +444,7 @@ function submit(id: string, action: Action): SubmitFunction {
 		{@const operation = job.modelDisplay.operation}
 		{@const provider = seedreamProviderNames[job.provider]}
 		{@const saved = job.library === "saved"}
-		{@const hasReport = data.reports.includes(job.id)}
+		{@const hasReport = data.reports?.includes(job.id)}
 		{@const unsaved = ["waiting", "saving", "failed", "needs-key", "paused"].includes(job.library)}
 		{@const cooldown = job.nextReadAt && job.nextReadAt > data.now ? job.nextReadAt : null}
 		{@const upload = job.state === "submitting" ? uploads.get(job.id) : undefined}
@@ -435,6 +473,11 @@ function submit(id: string, action: Action): SubmitFunction {
 					{job.taskId && (job.batchId || job.file) ? ` · Task ${job.taskId}` : ""}
 				</p>
 			</header>
+			{#if !job.batchId &&
+				(job.operation !== "image-background-removal" ||
+					(prompts && Object.hasOwn(prompts.previews, job.id)))}
+				{@render prompt(job.id)}
+			{/if}
 			{#if job.frames && !job.file}
 				<!-- A link-frame job names its frames by role; their links never return (G8). A local-frame
 				job names them in its file count instead (G8c). -->
@@ -716,6 +759,7 @@ function submit(id: string, action: Action): SubmitFunction {
 					<h2 class={styles.heading}>
 						Seedream 5.5 batch · {seedreamProviderNames[batch.provider]}
 					</h2>
+					{@render prompt(batch.id)}
 					<p>{batch.requests.length} requests · {batch.retryLimit} extra attempts per request</p>
 					<p>
 						{batch.reason ? stopReasons[batch.reason] : "Dispatch authorized until"}
@@ -758,7 +802,7 @@ function submit(id: string, action: Action): SubmitFunction {
 							{/if}
 						</p>
 					{/if}
-					{#if data.reports.includes(batch.id)}
+					{#if data.reports?.includes(batch.id)}
 						<div class={styles.actions}>{@render reportLink(batch.id)}</div>
 					{/if}
 					{#each batch.requests as request (request.slot)}

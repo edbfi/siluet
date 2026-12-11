@@ -1,16 +1,20 @@
 import { expect, test } from "bun:test";
 import {
+	g14cTextFrameIssuers,
 	historicalSeedanceIssuers,
 	textFrameBudgets,
+	textFrameCalibrations,
 	textFrameIssuer,
 } from "../../src/lib/server/providers/poyo/text-frame-calibrations";
 import { textFrameEvidence } from "../../src/lib/server/providers/poyo/text-frame-evidence";
 import { textFrameProfiles } from "../../src/lib/server/providers/poyo/text-frame-qualification";
+import { videoQueueRowFor as serverRowFor } from "../../src/lib/server/providers/poyo/video-queue";
 import {
 	contractFrameAllowance,
 	videoJobContract,
 } from "../../src/lib/server/services/queue/contract";
 import { videoQueueOperations } from "../../src/lib/shared/media-catalog/queue-row";
+import { videoQueueRowFor as composerRowFor } from "../../src/lib/shared/media-catalog/video-queue";
 import { createDerivedVideoDraft } from "../../src/lib/shared/video-studio/derived-video";
 import {
 	textFrameCases,
@@ -20,7 +24,8 @@ import {
 import { contractOptions, coverage } from "./coverage";
 import { deriveRows } from "./derive";
 import { committedBaseline, mirrorPath, quoteProblems } from "./drift";
-import { queueRow, textFrameCandidate } from "./queue-build";
+import { composerRow } from "./queue";
+import { queueRow, shippedRow, textFrameCandidate } from "./queue-build";
 
 const rows = deriveRows();
 const projected = textFrameModels.map((model) => {
@@ -35,10 +40,16 @@ const projected = textFrameModels.map((model) => {
 });
 
 test("G14c opens precisely five text cells and preserves every other coverage obligation", () => {
-	const issuers = projected.map(({ issuer }) => issuer);
+	const issuers = g14cTextFrameIssuers;
+	expect(issuers).toEqual(projected.map(({ issuer }) => issuer));
 	for (const { row, model, candidate, held } of projected) {
-		const opened = queueRow(row, "text-to-video", { textFrameIssuers: issuers });
+		const opened = queueRow(row, "text-to-video");
 		expect(opened).toEqual(candidate);
+		const key = textFrameKey(model);
+		const server = serverRowFor(key);
+		if (!server) throw new Error(`Missing production row for ${model}.`);
+		expect(shippedRow(candidate)).toEqual(server);
+		expect(composerRowFor(key)).toEqual(composerRow(server));
 		expect(
 			queueRow({ ...row, basis: "a".repeat(64) }, "text-to-video", { textFrameIssuers: issuers }),
 		).not.toEqual(candidate);
@@ -70,31 +81,42 @@ test("G14c opens precisely five text cells and preserves every other coverage ob
 	}
 	for (const row of rows)
 		for (const operation of videoQueueOperations) {
-			if (
-				operation !== "text-to-video" &&
-				row.operations.includes(operation) &&
-				Object.hasOwn(textFrameProfiles, row.model)
-			)
-				expect(queueRow(row, operation, { textFrameIssuers: issuers })).toEqual(
+			const targeted = projected.some(
+				({ candidate }) =>
+					candidate.key.model === row.model &&
+					candidate.key.route === row.route &&
+					candidate.key.operation === operation,
+			);
+			if (row.operations.includes(operation) && !targeted)
+				expect(queueRow(row, operation)).toEqual(
 					queueRow(row, operation, { textFrameIssuers: [] }),
 				);
 		}
 	const contract = contractOptions(rows);
-	const withCells = (opened: boolean) =>
-		contract.map((entry) => {
-			const matching = projected.find(
-				({ candidate }) =>
-					candidate.key.model === entry.key.model &&
-					entry.key.provider === "poyo" &&
-					entry.key.operation === "text-to-video",
-			);
-			return matching
-				? { ...entry, cells: (opened ? matching.candidate : matching.held).cells }
-				: entry;
-		});
-	const before = coverage({ rows, contract: withCells(false) });
-	const after = coverage({ rows, contract: withCells(true) });
+	const heldContract = contract.map((entry) => {
+		const matching = projected.find(
+			({ candidate }) =>
+				candidate.key.model === entry.key.model &&
+				candidate.key.route === entry.key.route &&
+				entry.key.provider === "poyo" &&
+				entry.key.operation === "text-to-video",
+		);
+		return matching ? { ...entry, cells: matching.held.cells } : entry;
+	});
+	const before = coverage({ rows, contract: heldContract });
+	const after = coverage({ rows, contract });
 	expect(after.tag).toEqual(before.tag);
+	for (const { candidate } of projected)
+		expect(
+			after.tag.filter(
+				({ kind, key }) =>
+					kind === "D" &&
+					key?.provider === candidate.key.provider &&
+					key.model === candidate.key.model &&
+					key.route === candidate.key.route &&
+					key.operation === candidate.key.operation,
+			),
+		).toHaveLength(1);
 	const removed = textFrameCases.filter(({ historical }) => !historical);
 	expect(after.items).toEqual(
 		before.items.filter(
@@ -110,6 +132,20 @@ test("G14c opens precisely five text cells and preserves every other coverage ob
 		),
 	);
 	expect(before.items.length - after.items.length).toBe(5);
+});
+
+test("the hosted G14c contracts carry all four calibrated ceilings", () => {
+	expect(textFrameCalibrations.map(({ model, digest }) => [model, digest])).toEqual([
+		["seedance-2", "c896ade93f1dd953bf572d2eb16bd35ffa7b0b5f0b9f38b006d1b6f3223f3a41"],
+		["flux-3/text-to-video", "0114e7dd5a100be5ee65b6aefe5ad0bb7d49849ec26823d702ec5edcbf9f1423"],
+	]);
+	for (const calibration of textFrameCalibrations)
+		expect(textFrameBudgets(calibration)).toEqual({
+			verifier: 134_217_728,
+			automaticSave: 301_989_888,
+			videoDelivery: 301_989_888,
+			mixedDelivery: 1_442_840_576,
+		});
 });
 
 test("only a matching issued digest and wire cell give a stored job an exception", () => {

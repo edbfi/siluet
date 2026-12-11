@@ -157,12 +157,11 @@ describe("largestOffered", () => {
 		expect(ranked[1]).toEqual({ resolution: "4K", size: "auto" });
 	});
 
-	test("flux-3/text-to-video gives 1080p at 4:3, the closest offered ratio to 21:9", () => {
+	test("flux-3/text-to-video keeps the qualified 21:9 ratio at 1080p", () => {
 		const flux = rowOf(videoRows, "flux-3/text-to-video", "text-to-video");
 		const options = { aspect_ratio: "21:9", duration: 5, resolution: "720p", sound: true };
 		expect(largestOffered(flux, options)[0]).toEqual({
 			...options,
-			aspect_ratio: "4:3",
 			resolution: "1080p",
 		});
 	});

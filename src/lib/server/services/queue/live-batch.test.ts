@@ -15,8 +15,9 @@ import type { RecordInput } from "../diagnostics/redaction";
 import { batchHistory } from "../jobs/batch-history";
 import { createJobTracking } from "../jobs/tracking";
 import { loadBundledPricing } from "../pricing/studio-feeds";
-import type { PromptClaims } from "../prompts/claims";
+import { createClaimAdmission, type PromptClaims, promptClaims } from "../prompts/claims";
 import { sentinelPrompts } from "../prompts/sentinel.fixture";
+import { createPromptStore } from "../prompts/store";
 import type { BatchAuthorization } from "./batch-dispatch";
 import { parseQueueRequest } from "./request";
 import { createSubmissionQueue } from "./submission";
@@ -176,6 +177,7 @@ test("Jobs can report an interrupted Seedream batch while its wallet after-read 
 		interval: null,
 		clock: { now: () => time },
 	});
+	const prompts = createPromptStore(db, { now: () => time });
 	const afterRead = Promise.withResolvers<void>();
 	const release = Promise.withResolvers<void>();
 	const failure = new Error(prompt);
@@ -211,16 +213,19 @@ test("Jobs can report an interrupted Seedream batch while its wallet after-read 
 					},
 				}),
 			diagnostics.record,
+			promptClaims(createClaimAdmission(), prompts),
 		);
 		const submitted = await queue.submit("owner", await review(queue, "poyo", 2, 0, false));
 		if (!("jobId" in submitted)) throw new Error("Expected a batch.");
 		await Promise.race([afterRead.promise, dispatched[0]]);
 		const loaded = await loadJobs({
 			depends() {},
+			request: new Request("http://localhost/jobs"),
 			locals: {
 				studio: {
 					jobs,
 					diagnostics,
+					prompts,
 					gallery: { list: async () => [] },
 					autoSave: {
 						missingRetries: () => new Set(),
@@ -234,6 +239,7 @@ test("Jobs can report an interrupted Seedream batch while its wallet after-read 
 		const { batches, reports } = loaded;
 		expect(batches[0]).toMatchObject({ reason: "interrupted", counts: { failed: 1, unsent: 1 } });
 		expect(reports).toEqual([submitted.jobId]);
+		expect(loaded.prompts.previews).toEqual({ [submitted.jobId]: prompt });
 		expect(posts).toBe(1);
 		expect(balances).toBe(2);
 		release.resolve();
@@ -248,6 +254,7 @@ test("Jobs can report an interrupted Seedream batch while its wallet after-read 
 		release.resolve();
 		await Promise.allSettled(dispatched);
 		await diagnostics.close();
+		await prompts.close();
 		error.mockRestore();
 	}
 });
