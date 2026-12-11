@@ -11,8 +11,9 @@ import type { VideoQueueRow } from "../../src/lib/shared/media-catalog/queue-row
 import { videoQueueRowFor as composerRowFor } from "../../src/lib/shared/media-catalog/video-queue";
 import { textFrameKey, textFrameModels } from "../fixtures/video/text-frame-cases";
 
-const [destination, tree = "HEAD"] = Bun.argv.slice(2);
-if (!destination) throw new Error("Provide an empty directory for the qualification build.");
+const [destination, ...extra] = Bun.argv.slice(2);
+if (!destination || extra.length)
+	throw new Error("Provide only an empty directory to qualify the current HEAD.");
 const root = resolve(destination);
 if ((await readdir(root)).length)
 	throw new Error("The qualification build directory is not empty.");
@@ -37,7 +38,7 @@ const missing = textFrameModels.flatMap((model) => {
 	return issued ? [] : [{ model, digest: candidate.contract }];
 });
 
-const archive = Bun.spawn(["git", "archive", tree], { stdout: "pipe", stderr: "inherit" });
+const archive = Bun.spawn(["git", "archive", "HEAD"], { stdout: "pipe", stderr: "inherit" });
 const extract = Bun.spawn(["tar", "-x", "-C", root], {
 	stdin: archive.stdout,
 	stdout: "inherit",
