@@ -73,7 +73,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		initialModel: initialReleased?.key ?? seedanceOperation.key,
 		initialDerived,
 		queueVideoModels: videoChoices,
-		// Serve the existing compact composer rows with Video instead of in the static client.
+		// Serve the compact Poyo.ai composer rows with Video instead of in the static client.
 		poyoVideoComposer,
 		poyoSeedance,
 		reviewOnlyVideoRows,

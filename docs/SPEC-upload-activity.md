@@ -32,8 +32,8 @@ Each file slot shows one phase at a time.
 | --- | --- | --- |
 | Waiting | "Waiting · file 2 of 3". The tab already prepares one file at a time. | none |
 | Sending | "Sending to Siluet" | bytes sent of total, once the send has run for 500 ms |
+| Awaiting the staging reply | "Waiting for Siluet" once the browser finishes sending. The reply reports the staging outcome. | indeterminate |
 | Siluet busy | "Waiting for Siluet". Another preparation holds the server's single preparation slot (or, with Uploads 2, its receive permit), and the tab retries as it does today. | none |
-| Cleaning | "Cleaning and verifying…", or "Checking the file…" with cleaning off | indeterminate |
 | Ready | "Cleaned copy ready." or "File checked · Not cleaned." | none |
 
 **Byte progress uses `XMLHttpRequest`.** `fetch` reports no upload progress. Streaming a `fetch` request body needs HTTP/2 or later, and Chrome rejects a streaming request over HTTP/1.x. Siluet serves plain HTTP/1.1 on a numeric loopback address (`scripts/start.ts:56-57`). XHR's `upload` object fires `progress` events with `loaded`, `total` and `lengthComputable` in every engine. A `File` body gives the request its `Content-Length`, so the total is known before the first byte. Over loopback a 16 MiB image finishes in milliseconds, which is why the figure waits 500 ms. Multi-megabyte clips make it worth having.
@@ -446,6 +446,7 @@ Each slice ships on its own, with fixture providers only and no live upload. A B
    - XHR through the shared core. Existing wrapper tests run against both senders: bearer, one `invalid_token` resend, successor swap, abort on remount, session pinning, `client.leaving`, `recoveryRequired` across remount, `client.recovered()`, and `AbortError`/`TypeError` parity, including a signal aborted before the send or the resend.
    - A throttled loopback body at the route's size limit shows rising figures.
    - Phases appear in order, and the indeterminate state respects reduced motion.
+   - In both Studios, hold a busy reply behind a serialized setting read on the first attempt and on a retry. Each wait keeps the neutral label, and the bar disappears between retries.
 6. **Queue when ready.**
    - Clicking Queue while an ordinary file is still sending claims the job once, after the final Review validates.
    - A matching final Review queues with no click. Every term category in §2 has one mismatch case that returns `changed`, shows the final Review and sends zero bytes.

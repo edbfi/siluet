@@ -6,16 +6,15 @@
 import { fieldLabel } from "../image-studio/derived";
 import { combinationApplies, refusedBy } from "../media-catalog/combination";
 import { nearestTier, tierField, verifiedRatio } from "../media-catalog/largest-output";
+import type { VideoComposerRow, VideoQueueRow } from "../media-catalog/queue-row";
 import {
 	type QueueField,
 	type QueueKey,
 	sameQueueKey,
-	type VideoComposerRow,
 	type VideoQueueOperation,
-	type VideoQueueRow,
 } from "../media-catalog/queue-row";
 import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-match";
-import { miniTextKey } from "../media-catalog/toapis-video-rows";
+import { miniTextKey } from "../media-catalog/toapis-mini";
 import { offersCell } from "./cells";
 import { duplicateFrames, frameUrlProblem } from "./keyframes";
 import { frameInput, poyoFrameProblem } from "./poyo-frames";

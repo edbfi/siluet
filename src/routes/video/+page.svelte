@@ -44,7 +44,7 @@ import {
 } from "#lib/shared/media-catalog/queue-row.ts";
 import type { RatioInput, RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import { releasedModels, releasedVideoOperations } from "#lib/shared/media-catalog/registry.ts";
-import { toapisVideoRows } from "#lib/shared/media-catalog/toapis-video-rows.ts";
+import { toapisComposerRows } from "#lib/shared/media-catalog/toapis-video-composer.ts";
 import { expandVideoComposerRows } from "#lib/shared/media-catalog/video-cells-projection.ts";
 import { localImageLimit } from "#lib/shared/media-staging/limits.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
@@ -101,10 +101,6 @@ import { goto } from "$app/navigation";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
-const videoComposerRows = $derived<readonly VideoComposerRow[]>([
-	...expandVideoComposerRows(data.poyoVideoComposer),
-	...toapisVideoRows,
-]);
 // The class studioButton() returns (`className` in panda.config.ts). Panda's build transform
 // resolves a recipe call with variants to its class names, but leaves a bare call to the recipe
 // runtime and its helpers (about 8.9 KB of client bundle).
@@ -157,10 +153,13 @@ let operation = $state.raw(
 	),
 );
 const current = $derived(controls(operation));
-const initialDerived = untrack(() => {
-	const key = data.initialDerived;
-	return key && videoComposerRows.find((row) => sameQueueKey(row.key, key));
-});
+const composerRows = $derived([
+	...expandVideoComposerRows(data.poyoVideoComposer),
+	...toapisComposerRows,
+]);
+const initialDerived = untrack(() =>
+	composerRows.find(({ key }) => data.initialDerived && sameQueueKey(key, data.initialDerived)),
+);
 let derivedRow = $state.raw<VideoComposerRow | null>(initialDerived ?? null);
 let derivedOptions = $state<Record<string, string | number | boolean>>(
 	initialDerived ? createDerivedVideoDraft(initialDerived).options : {},
@@ -287,7 +286,7 @@ const providerName = (provider: QueueKey["provider"]) =>
  * only (G8, G8b).
  */
 const derivedOperationsOf = (provider: QueueKey["provider"], model: string) =>
-	videoComposerRows
+	composerRows
 		.filter(
 			(row) =>
 				row.key.provider === provider &&
@@ -500,7 +499,7 @@ let reviewOnly = $state.raw<ReviewOnlyRow | null>(null);
 /** Changing a derived operation starts its options and media fields afresh. */
 function chooseDerived(provider: QueueKey["provider"], model: string, chosen: VideoQueueOperation) {
 	derivedRow =
-		videoComposerRows.find(
+		composerRows.find(
 			({ key }) => key.provider === provider && key.model === model && key.operation === chosen,
 		) ?? null;
 	if (derivedRow) derivedOptions = createDerivedVideoDraft(derivedRow).options;

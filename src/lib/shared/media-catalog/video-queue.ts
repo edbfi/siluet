@@ -3,7 +3,7 @@
 // the deriver took before this projection was stripped. H3 Max keeps its registry descriptor.
 import projection from "./poyo-video-queue.json";
 import { type QueueKey, sameQueueKey, type VideoComposerRow } from "./queue-row";
-import { toapisVideoRows } from "./toapis-video-rows";
+import { toapisComposerRows } from "./toapis-video-composer";
 import { expandVideoComposerRows, type TabulatedVideoComposer } from "./video-cells-projection";
 
 export type { ComposerCells, VideoComposerRow, VideoQueueRow } from "./queue-row";
@@ -28,7 +28,7 @@ export const videoQueueRows: readonly VideoComposerRow[] =
 
 export const videoComposerRows: readonly VideoComposerRow[] = [
 	...videoQueueRows,
-	...toapisVideoRows,
+	...toapisComposerRows,
 ];
 
 /** The composer's row for an exact operation key, or undefined when none is eligible. */

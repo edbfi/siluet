@@ -525,6 +525,7 @@ export function createSessionClient(
 	}
 
 	return {
+		identified: installation !== null,
 		subscribe(listener: (state: ClientState) => void) {
 			listeners.add(listener);
 			listener({ ...state });

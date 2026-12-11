@@ -1,6 +1,7 @@
 import type { HeldCell, OfferedCells } from "../video-studio/cells";
-import { frameOperations, operationRoles } from "./frame-roles.ts";
+import { frameOperations, operationRoles } from "./frame-roles";
 import type { VideoComposerRow } from "./queue-row";
+import { miniSeedLimits, miniTextKey, miniVideoReferenceLimits } from "./toapis-mini";
 
 const miniFields = [
 	{ wire: "duration", kind: "integer", min: 4, max: 15, preselect: 10 },
@@ -15,21 +16,12 @@ const miniFields = [
 ] as const;
 
 const mini = {
-	key: {
-		provider: "toapis",
-		model: "seedance-2-mini",
-		route: "POST /v1/videos/generations",
-		operation: "text-to-video",
-	},
+	key: miniTextKey,
 	prompt: { min: 1, max: 4000, maxBytes: 4000, documented: false },
 	fields: miniFields,
 	combinations: [],
 } as const satisfies VideoComposerRow;
 
-export const miniSeedLimits = { min: -1, max: 4_294_967_295 } as const;
-export const miniVideoReferenceLimits = { min: 1, max: 3 } as const;
-
-export const miniTextKey = mini.key;
 export const miniLocalFrameKey = { ...mini.key, operation: "first-frame-to-video" } as const;
 export const miniImageAudioKey = {
 	...mini.key,

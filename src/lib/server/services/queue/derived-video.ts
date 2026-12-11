@@ -16,7 +16,7 @@ import {
 import { resolveOperationKey } from "../../../shared/media-catalog/registry";
 import { reviewedRules } from "../../../shared/media-catalog/rules";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
-import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-video-rows";
+import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-mini";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import { videoDispositions } from "../../../shared/media-catalog/video-rules";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";

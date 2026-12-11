@@ -21,7 +21,13 @@ export default defineConfig({
 	},
 	theme: {
 		extend: {
-			keyframes: { "activity-confirming": { to: { transform: "translateX(185%)" } } },
+			keyframes: {
+				"activity-confirming": { to: { transform: "translateX(185%)" } },
+				localCopyWaiting: {
+					from: { transform: "translateX(0)" },
+					to: { transform: "translateX(200%)" },
+				},
+			},
 			semanticTokens: {
 				colors: {
 					canvas: appearanceColor("#f2f5fa", "#151e2e"),

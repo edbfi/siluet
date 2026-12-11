@@ -1,11 +1,9 @@
 import { readFileSync } from "node:fs";
 import type { Plugin } from "vite";
-import * as toapisVideo from "../src/lib/shared/media-catalog/toapis-video-rows.ts";
 
-const projections =
-	/\/src\/lib\/shared\/media-catalog\/(?:(?:poyo|toapis)-queue\.json|toapis-video-rows\.ts)$/;
+const projections = /\/src\/lib\/shared\/media-catalog\/(?:poyo|toapis(?:-video)?)-queue\.json$/;
 
-/** Pack the browser projections inline and build ToAPIs Video's rows before they ship. */
+/** Pack the generated browser projections inline, preserving their JSON and property order. */
 export function catalogClientBuild(): Plugin {
 	return {
 		name: "siluet-catalog-client-build",
@@ -15,14 +13,11 @@ export function catalogClientBuild(): Plugin {
 			filter: { id: projections },
 			handler(_source, id) {
 				if (this.environment?.name !== "client") return;
-				// JSON preserves the producer's property order. The server still uses the original
-				// module, and the browser receives its data without running the row builders.
-				const video = id.endsWith("/toapis-video-rows.ts");
-				const source = video ? JSON.stringify(toapisVideo) : readFileSync(id);
-				const encoded = Buffer.from(Bun.gzipSync(source)).toString("base64");
-				const binding = video ? `const { ${Object.keys(toapisVideo).join(", ")} } =` : "default";
+				const encoded = Buffer.from(Bun.gzipSync(readFileSync(id), { level: 8 })).toString(
+					"base64",
+				);
 				return `import { decodeProjection } from "#lib/shared/media-catalog/decode-projection.ts";
-export ${binding} await decodeProjection(${JSON.stringify(encoded)});`;
+export default await decodeProjection(${JSON.stringify(encoded)});`;
 			},
 		},
 	};

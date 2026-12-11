@@ -147,14 +147,19 @@ test("neither the deriver nor the verified options reach a generated projection"
 	expect(projections("scripts/media-catalog/verified.ts")).toEqual([]);
 });
 
-/**
- * The projections a reader expands, each with the one module that reads it: the browser's, and
- * ToAPIs' composer rows, which a server-only loader reads until G10a T8 (`reader` is relative to
- * the catalog directory).
- */
+/** Each generated projection has one reader, named relative to the catalog directory. */
 const browserProjections = {
 	formats: { file: "poyo-formats.json", reader: "poyo-formats.ts", path: "formatsPath" },
-	video: { file: "poyo-video-queue.json", reader: "video-queue.ts", path: "videoComposerPath" },
+	video: {
+		file: "poyo-video-queue.json",
+		reader: "video-queue.ts",
+		path: "videoComposerPath",
+	},
+	toapisVideo: {
+		file: "toapis-video-queue.json",
+		reader: "toapis-video-composer.ts",
+		path: "toapisVideoComposerPath",
+	},
 	image: { file: "poyo-queue.json", reader: "image-queue.ts", path: "queuePath" },
 	picker: { file: "poyo-picker.json", reader: "picker.ts", path: "pickerPath" },
 	toapisPicker: { file: "toapis-picker.json", reader: "picker.ts", path: "toapisPickerPath" },
@@ -193,8 +198,15 @@ test("each browser projection is imported only by its reader, pages included", (
 			.map(({ file, reader }) => `${readerOf(reader)} → ${catalogDirectory}/${file}`)
 			.sort(),
 	);
-	// The static client reaches neither the composer projection nor the picker projections.
+	// The static client gets the compact ToAPIs rows, while Video's loader serves Poyo.ai.
 	const videoPage = projections("src/routes/video/+page.svelte");
+	expect(videoPage).toContain(
+		[
+			"src/routes/video/+page.svelte",
+			`${catalogDirectory}/toapis-video-composer.ts`,
+			`${catalogDirectory}/toapis-video-queue.json`,
+		].join(" → "),
+	);
 	const servedByLoader = [
 		browserProjections.video.file,
 		browserProjections.picker.file,
