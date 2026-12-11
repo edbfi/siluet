@@ -123,7 +123,12 @@ export async function prepareMp4(
 		const sizes = new Array<number>(track.samples);
 		const scanSource = avcTrackScanner(avc);
 		await visitSamples(source, track, track.chunks, buffer, checkDeadline, (sample, i) => {
-			sizes[i] = scanSource(sample);
+			const { primary, length } = scanSource(sample);
+			// ISO/IEC 14496-12 §8.6.2 and 14496-15 §5.4.5. An absent stss
+			// claims every sample is sync. An explicit table may omit IDRs.
+			const sync = track.sync?.has(i + 1) ?? true;
+			check(!sync || primary.idr, "sync sample must contain an IDR picture");
+			sizes[i] = length;
 		});
 		const verifySource = async () => {
 			const after = await source.stat({ bigint: true });

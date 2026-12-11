@@ -148,7 +148,7 @@ function placement(stbl: Box[], media: Span[], limit: number, input: boolean) {
 	const samples = sizes.u32(8);
 	check(samples > 0 && samples <= limit, "sample count");
 	check(sizes.length === 12 + (fixed ? 0 : samples * 4), "stsz entries");
-	if (input) checkInputSampleTables(stbl, samples);
+	const sync = input ? checkInputSampleTables(stbl, samples) : undefined;
 	const sampleSizes: number[] = [];
 	const spans: Chunk[] = [];
 	const offsets = stbl.filter((b) => b.type === "co64" || b.type === "stco");
@@ -192,7 +192,7 @@ function placement(stbl: Box[], media: Span[], limit: number, input: boolean) {
 		spans.push({ start, end, index: i, firstSample, count });
 	}
 	check(sample === samples, "chunk map misses samples");
-	return { samples, sampleSizes, chunks: spans, offsetBox: offsets[0], fixed };
+	return { samples, sampleSizes, chunks: spans, offsetBox: offsets[0], fixed, sync };
 }
 
 /** The presented duration of one track in movie ticks, from its composition timeline and edits. */

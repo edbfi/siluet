@@ -13,8 +13,15 @@ import {
 	nal,
 	sampleNals,
 	stbl,
+	words,
 } from "../../../../../tests/fixtures/video/m1-mp4";
-import { box, payload, rewrite, setField } from "../../../../../tests/fixtures/video/mp4-boxes";
+import {
+	box,
+	payload,
+	replaceBox,
+	rewrite,
+	setField,
+} from "../../../../../tests/fixtures/video/mp4-boxes";
 import { prepareMp4 } from "./prepare-mp4";
 import { verifyVideoFile } from "./verify-video";
 
@@ -68,18 +75,22 @@ function escapeNal(header: number, rbsp: Buffer) {
 }
 
 // Small synthetic headers for a High-profile CAVLC track. Slice data stays opaque.
-function sequence(id: number, vui = "") {
-	const format = `${ue(1)}1100`; // 4:2:0, 8-bit, no transform bypass or scaling lists
-	const order = `${ue(0)}${ue(2)}${ue(1)}0`; // 4-bit frame_num, POC type 2, one reference
-	const size = `${ue(53)}${ue(29)}111${ue(0)}${ue(5)}${ue(0)}${ue(0)}`; // 854 × 480 cropped
-	const rbsp = bitBytes(`${ue(id)}${format}${order}${size}${vui ? `1${vui}` : "0"}1`);
-	return escapeNal(0x67, Buffer.concat([Buffer.of(100, 0, 40), rbsp]));
+function sequence(
+	id: number,
+	vui = "",
+	{ bypass = 0, order = ue(2), frames = true, direct = 1, profile = 100, flags = 0 } = {},
+) {
+	const format = profile === 100 ? `${ue(1)}11${bypass}0` : ""; // 4:2:0, 8-bit, no scaling lists
+	const numbering = `${ue(0)}${order}${ue(1)}0`; // 4-bit frame_num, one reference
+	const size = `${ue(53)}${ue(frames ? 29 : 14)}${frames ? "1" : "00"}${direct}1${ue(0)}${ue(5)}${ue(0)}${ue(0)}`; // 854 × 480 cropped
+	const rbsp = bitBytes(`${ue(id)}${format}${numbering}${size}${vui ? `1${vui}` : "0"}1`);
+	return escapeNal(0x67, Buffer.concat([Buffer.of(profile, flags, 40), rbsp]));
 }
 
 function layout(sequences: Buffer[], pictures: string[]) {
 	const unit = (bytes: Buffer) => Buffer.concat([Buffer.of(0, bytes.length), bytes]);
 	const config = Buffer.concat([
-		Buffer.of(1, 100, 0, 40, 0xff, 0xe0 | sequences.length),
+		Buffer.of(1, sequences[0][1], sequences[0][2], 40, 0xff, 0xe0 | sequences.length),
 		...sequences.map(unit),
 		Buffer.of(pictures.length),
 		...pictures.map((picture) => unit(Buffer.from(picture, "hex"))),
@@ -87,16 +98,23 @@ function layout(sequences: Buffer[], pictures: string[]) {
 	return rewrite(m1Clip(), avcC, () => config);
 }
 
-function coded(i: number, pps: number, idr = i === 0) {
+function coded(
+	i: number,
+	pps: number,
+	idr = i === 0,
+	{ first = 0, type = 2, field = "", redundant = "", idrId = 0, marking = idr ? "00" : "" } = {},
+) {
 	const frame = idr ? "0000" : (i % 16).toString(2).padStart(4, "0");
-	const marking = idr ? "100" : ""; // idr_pic_id 0 and two IDR marking flags
-	const bits = `1${ue(2)}${ue(pps)}${frame}${marking}1${ue(1)}10101`;
-	return nal(escapeNal(idr ? 0x65 : 0x01, bitBytes(bits)));
+	const id = idr ? ue(idrId) : "";
+	// B direct prediction flag, then reference override and list modification flags for P/B.
+	const prediction = ["00", "1000", ""][type % 5];
+	const bits = `${ue(first)}${ue(type)}${ue(pps)}${frame}${field}${id}${redundant}${prediction}${marking}1${ue(1)}10101`;
+	return nal(escapeNal(idr ? 0x65 : marking ? 0x41 : 0x01, bitBytes(bits)));
 }
 
 function sequenceClip(change: string) {
 	// PPS IDs 0 and 1 select SPS 0. PPS ID 2 selects SPS 1.
-	const source = layout([sequence(0), sequence(1)], ["68ce3c80", "68538f20", "6868e3c8"]);
+	let source = layout([sequence(0), sequence(1)], ["68ce3c80", "68538f20", "6868e3c8"]);
 	const nextPps = change === "PPS" ? 1 : change === "SPS" || change.startsWith("IDR") ? 2 : 0;
 	const samples = Array.from({ length: 96 }, (_, i) => coded(i, i < 2 ? 0 : nextPps));
 	if (change.startsWith("IDR")) samples[2] = coded(2, 2, true);
@@ -106,7 +124,9 @@ function sequenceClip(change: string) {
 	if (change === "first non-IDR") samples[0] = coded(0, 0, false);
 	if (change === "last stream marker")
 		samples[95] = Buffer.concat([samples[95], nal(Buffer.of(11))]);
-	if (change !== "IDR with chunks out of file order") return clipWithSamples(samples, { source });
+	if (!change.endsWith("chunks out of file order")) return clipWithSamples(samples, { source });
+	const sync = change.includes("wrong index") ? 2 : 3;
+	source = rewrite(source, `${stbl}/stss`, () => words(0, 2, 1, sync));
 	const { ftyp, moov } = fixtureLayout({
 		source,
 		sizes: samples.map((sample) => sample.length),
@@ -131,15 +151,225 @@ test.each([
 	["stream marker", "access unit after end of stream"],
 	["PPS", undefined],
 	["IDR with chunks out of file order", undefined],
+	["IDR with wrong index and chunks out of file order", "sync sample must contain an IDR picture"],
 	["IDR after a sequence marker", undefined],
 	["last stream marker", undefined],
 ] as const)("checks AVC sequence continuity with %s", (change, refusal) =>
 	checkPreparation(sequenceClip(change), refusal),
 );
 
+test.each([0, 1])("checks consecutive IDR pictures with idr_pic_id 0 and %i", (idrId) => {
+	const source = layout([sequence(0)], ["68ce3c80", "68538f20"]);
+	const samples = Array.from({ length: 96 }, (_, i) => coded(i, 0));
+	// A PPS change distinguishes the pictures but cannot replace the IDR identity change.
+	samples[1] = coded(1, 1, true, { idrId });
+	return checkPreparation(
+		clipWithSamples(samples, { source }),
+		idrId === 0 ? "adjacent IDR pictures repeat an IDR picture ID" : undefined,
+	);
+});
+
 function sei(type: number, data: Buffer) {
 	return nal(escapeNal(6, Buffer.concat([Buffer.of(type, data.length), data, Buffer.of(0x80)])));
 }
+
+test.each([
+	[null, "sync sample must contain an IDR picture"],
+	[[1, 2], "sync sample must contain an IDR picture"],
+	[[1], undefined],
+	[[], undefined],
+] as const)(
+	"checks explicit and inferred AVC sync samples for stss entries %j",
+	(entries, refusal) =>
+		checkPreparation(
+			replaceBox(
+				m1Clip(),
+				`${stbl}/stss`,
+				entries && box("stss", words(0, entries.length, ...entries)),
+			),
+			refusal,
+		),
+);
+
+test.each([
+	[0, 2, 7, undefined], // I only, including the all-I slice_type alias.
+	[0, 2, 0, "access unit delimiter primary picture type"],
+	[1, 2, 0, undefined],
+	[1, 0, 1, "access unit delimiter primary picture type"],
+	[2, 0, 1, undefined],
+	[3, 2, 2, "access unit delimiter primary picture type"],
+	[4, 2, 2, "access unit delimiter primary picture type"],
+	[5, 2, 2, undefined],
+	[5, 2, 0, "access unit delimiter primary picture type"],
+	[6, 2, 0, undefined],
+	[6, 2, 1, "access unit delimiter primary picture type"],
+	[7, 1, 6, undefined],
+] as const)("checks AUD %i with slice_type %i followed by %i", (aud, first, second, refusal) => {
+	const source = layout([sequence(0)], ["68ce3c80"]);
+	const samples = Array.from({ length: 96 }, (_, i) => coded(i, 0));
+	samples[2] = Buffer.concat([
+		nal(Buffer.of(9, (aud << 5) | 0x10)),
+		coded(2, 0, false, { type: first }),
+		coded(2, 0, false, { first: 1, type: second }),
+	]);
+	return checkPreparation(clipWithSamples(samples, { source }), refusal);
+});
+
+const redundantPps = "68ce3d80"; // redundant_pic_cnt_present_flag
+
+test("an I-only AUD leaves a redundant P slice outside its declaration", () => {
+	const source = layout([sequence(0, "", { profile: 66 })], [redundantPps]);
+	const samples = Array.from({ length: 96 }, (_, i) => coded(i, 0, i === 0, { redundant: ue(0) }));
+	samples[2] = Buffer.concat([
+		nal(Buffer.of(9, 0x10)),
+		samples[2],
+		coded(2, 0, false, { type: 0, redundant: ue(1) }),
+	]);
+	return checkPreparation(clipWithSamples(samples, { source }));
+});
+
+test.each([
+	[0, 1, 1, undefined],
+	[0, 0, 2, undefined],
+	[1, 1, 1, "High SPS transform bypass"],
+	[0, 2, 1, "VUI reorder frames exceed decoded frame buffering"],
+	[0, 0, 0, "VUI decoded frame buffering below SPS references"],
+] as const)(
+	"checks High transform bypass %i, reorder frames %i and buffering %i",
+	(bypass, reorder, buffer, refusal) => {
+		const vui = `0000000011${"1".repeat(4)}${ue(reorder)}${ue(buffer)}`;
+		const source = layout([sequence(0, vui, { bypass })], ["68ce3c80"]);
+		const samples = Array.from({ length: 96 }, (_, i) => coded(i, 0));
+		return checkPreparation(clipWithSamples(samples, { source }), refusal);
+	},
+);
+
+test.each([
+	[100, 0, 0, "SPS field coding requires direct 8x8 inference"],
+	[100, 0, 1, undefined],
+	[100, 0x04, 1, undefined],
+	[77, 0x04, 1, undefined],
+	[100, 0x0c, 1, "SPS profile requires frame-only coding"],
+] as const)(
+	"checks interlaced profile %i, constraints %i and direct inference %i",
+	(profile, flags, direct, refusal) => {
+		const source = layout(
+			[sequence(0, "", { frames: false, direct, profile, flags })],
+			["68ce3c80"],
+		);
+		const samples = Array.from({ length: 96 }, (_, i) =>
+			coded(i, 0, i === 0, { field: "0", type: i === 0 ? 2 : 0 }),
+		);
+		return checkPreparation(clipWithSamples(samples, { source }), refusal);
+	},
+);
+
+test.each([
+	["identical IDR", undefined],
+	["different IDR identity", "sample redundant picture order or identity"],
+	["different IDR marking", "redundant picture reference marking differs from IDR"],
+	["non-IDR reset", undefined],
+	["non-IDR reset after clearing long-term indices", undefined],
+	["non-IDR reset followed by an unused long-term maximum", undefined],
+	["non-IDR long-term reset", undefined],
+	[
+		"non-IDR with incorrect long-term index",
+		"redundant picture reference marking differs from IDR",
+	],
+	["non-IDR without reset", "redundant picture reference marking differs from IDR"],
+] as const)("checks an IDR primary picture with %s redundancy", (change, refusal) => {
+	const source = layout([sequence(0, "", { profile: 66 })], [redundantPps]);
+	const longTerm =
+		change === "non-IDR long-term reset" || change === "non-IDR with incorrect long-term index";
+	const samples = Array.from({ length: 96 }, (_, i) =>
+		coded(i, 0, i === 0, { redundant: ue(0), marking: i === 0 ? `0${Number(longTerm)}` : "" }),
+	);
+	let marking = "00";
+	if (change === "different IDR marking") marking = "01";
+	if (change === "non-IDR reset") marking = `1${ue(5)}1`;
+	if (change === "non-IDR reset after clearing long-term indices")
+		marking = `1${ue(4)}${ue(0)}${ue(5)}1`;
+	if (change === "non-IDR reset followed by an unused long-term maximum")
+		marking = `1${ue(5)}${ue(4)}${ue(1)}1`;
+	if (change === "non-IDR without reset") marking = "0";
+	if (longTerm) {
+		const index = Number(change === "non-IDR with incorrect long-term index");
+		marking = `1${ue(5)}${ue(4)}${ue(1)}${ue(6)}${ue(index)}1`;
+	}
+	const alternate = coded(1, 0, !change.startsWith("non-IDR"), {
+		idrId: change === "different IDR identity" ? 1 : 0,
+		redundant: ue(1),
+		marking,
+	});
+	// AUD promises I slices for the primary picture. The redundancy is separate.
+	samples[0] = Buffer.concat([nal(Buffer.of(9, 0x10)), samples[0], alternate]);
+	return checkPreparation(clipWithSamples(samples, { source }), refusal);
+});
+
+function pictureTiming(picStruct: number) {
+	const clocks = [1, 1, 1, 2, 2, 3, 3, 2, 3][picStruct];
+	return sei(1, bitBytes(`${picStruct.toString(2).padStart(4, "0")}${"0".repeat(clocks)}1`));
+}
+
+test.each([
+	[0, 1, "SEI picture structure differs from coded picture"],
+	[1, 2, "SEI picture structure differs from coded picture"],
+	[2, 1, "SEI picture structure differs from coded picture"],
+	[1, 3, "SEI picture structure differs from coded picture"],
+	[1, 1, undefined],
+	[2, 2, undefined],
+] as const)(
+	"checks SEI picture structure %i-coded picture with pic_struct %i",
+	async (field, picStruct, refusal) => {
+		const source = await readFile(m1MbaffPath);
+		const samples = fixtureSamples(source);
+		// The two synthetic field headers match the MBAFF fixture's SPS and PPS.
+		const picture = field
+			? [nal(Buffer.from(field === 1 ? "41888c203bff4080" : "41888e203bff4080", "hex"))]
+			: sampleNals(samples[1]).filter((unit) => !isSei(unit, 1));
+		samples[1] = Buffer.concat([pictureTiming(picStruct), ...picture]);
+		await checkPreparation(clipWithSamples(samples, { source }), refusal);
+	},
+);
+
+test("refuses a top-first SEI for a bottom-first MBAFF frame", async () => {
+	const source = await readFile(m1MbaffPath);
+	const samples = fixtureSamples(source);
+	const units = sampleNals(samples[0]).map((unit) => (isSei(unit, 1) ? pictureTiming(3) : unit));
+	samples[0] = Buffer.concat(units);
+	await checkPreparation(
+		clipWithSamples(samples, { source }),
+		"SEI picture structure differs from field order",
+	);
+});
+
+test.each([
+	[0, 0, 7, "SEI frame repetition requires a fixed frame rate"],
+	[0, 1, 8, "SEI frame repetition requires a fixed frame rate"],
+	[1, 0, 7, undefined],
+	[1, 0, 8, undefined],
+	[1, 1, 0, "SEI picture structure differs from field order"],
+	[1, 1, 8, "SEI picture structure differs from field order"],
+	[1, 1, 5, undefined],
+	[1, 1, 6, "SEI picture structure differs from field order"],
+	[1, -1, 6, undefined],
+	[1, -1, 5, "SEI picture structure differs from field order"],
+] as const)(
+	"checks fixed frame rate %i, field order difference %i and pic_struct %i",
+	(fixed, difference, picStruct, refusal) => {
+		const vui = `00001${"1".padStart(32, "0")}${"110000".padStart(32, "0")}${fixed}0010`;
+		// POC type 1, inferred zero deltas and offset_for_top_to_bottom_field ±1 or 0.
+		const order = `${ue(1)}11${ue(difference > 0 ? 1 : difference < 0 ? 2 : 0)}1`;
+		const source = layout([sequence(0, vui, { order })], ["68ce3c80"]);
+		const samples = Array.from({ length: 96 }, (_, i) =>
+			Buffer.concat([
+				pictureTiming(i === 95 ? picStruct : difference < 0 ? 4 : difference > 0 ? 3 : 0),
+				coded(i, 0),
+			]),
+		);
+		return checkPreparation(clipWithSamples(samples, { source }), refusal);
+	},
+);
 
 const isSei = (unit: Buffer, type: number) => unit[4] === 6 && unit[5] === type;
 const recovery = sei(6, Buffer.of(0xc4));

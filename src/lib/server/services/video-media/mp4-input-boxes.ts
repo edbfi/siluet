@@ -261,12 +261,15 @@ function syncSamples(box: Box, samples: number) {
 	const read = fields(box);
 	const count = read.u32(4);
 	check(count <= samples && read.length === 8 + count * 4, "stss layout");
+	const entries = new Set<number>();
 	let previous = 0;
 	for (let i = 0; i < count; i++) {
 		const sample = read.u32(8 + i * 4);
 		check(sample > previous && sample <= samples, "stss entries");
+		entries.add(sample);
 		previous = sample;
 	}
+	return entries;
 }
 
 function dependencies(box: Box, samples: number) {
@@ -279,6 +282,7 @@ export function checkInputSampleTables(stbl: Box[], samples: number) {
 	const singular = new Set<string>();
 	const descriptions = new Map<string, number>();
 	const maps: Box[] = [];
+	let sync: Set<number> | undefined;
 	for (const box of stbl) {
 		switch (box.type) {
 			case "sgpd": {
@@ -302,7 +306,7 @@ export function checkInputSampleTables(stbl: Box[], samples: number) {
 				check(!singular.has(box.type), `duplicate ${box.type}`);
 				singular.add(box.type);
 				fullBox(box, box.type === "ctts" ? 1 : 0);
-				if (box.type === "stss") syncSamples(box, samples);
+				if (box.type === "stss") sync = syncSamples(box, samples);
 				if (box.type === "sdtp") dependencies(box, samples);
 				break;
 		}
@@ -316,4 +320,5 @@ export function checkInputSampleTables(stbl: Box[], samples: number) {
 		mapped.add(key);
 		groupMap(box, samples, descriptions.get(group) ?? 0);
 	}
+	return sync;
 }

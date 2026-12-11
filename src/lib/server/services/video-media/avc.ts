@@ -89,7 +89,7 @@ function readHrd(read: Reader) {
 	};
 }
 
-function readVui(read: Reader, strict: boolean, high10Intra: boolean) {
+function readVui(read: Reader, strict: boolean, high10Intra: boolean, maxReferences: number) {
 	if (read.bit() && read.bits(8) === 255) read.bits(32); // aspect_ratio_idc, SAR
 	if (read.bit()) read.bit(); // overscan_appropriate_flag
 	if (read.bit()) {
@@ -105,11 +105,12 @@ function readVui(read: Reader, strict: boolean, high10Intra: boolean) {
 		read.ue(); // chroma_sample_loc_type_top_field
 		read.ue(); // chroma_sample_loc_type_bottom_field
 	}
+	let fixedFrameRate = false;
 	if (read.bit()) {
 		const tick = read.bits(32);
 		const scale = read.bits(32);
 		check(tick && scale, "VUI timing");
-		read.bit(); // fixed_frame_rate_flag
+		fixedFrameRate = Boolean(read.bit());
 	}
 	const nalHrd = read.bit() ? readHrd(read) : undefined;
 	const vclHrd = read.bit() ? readHrd(read) : undefined;
@@ -133,8 +134,17 @@ function readVui(read: Reader, strict: boolean, high10Intra: boolean) {
 			!high10Intra || (!maxReorderFrames && !maxDecodedFrameBuffering),
 			"High 10 Intra SPS buffering",
 		);
+		// H.264 §E.2.1, bounds on explicitly signalled bitstream restrictions.
+		check(
+			maxReorderFrames <= maxDecodedFrameBuffering,
+			"VUI reorder frames exceed decoded frame buffering",
+		);
+		check(
+			maxDecodedFrameBuffering >= maxReferences,
+			"VUI decoded frame buffering below SPS references",
+		);
 	}
-	return { nalHrd, vclHrd, pictureStructure };
+	return { nalHrd, vclHrd, pictureStructure, fixedFrameRate };
 }
 
 // H.264 §7.4.2.1.1 uses profile-dependent meanings for the constraint byte.
@@ -171,7 +181,12 @@ export function readSps(nal: Buffer, fixedReasons = false) {
 		check(chroma === 1, "chroma format other than 4:2:0");
 		check(read.ue() === 0 && read.ue() === 0, "bit depth other than 8");
 		const transformBypass = read.bit(); // qpprime_y_zero_transform_bypass_flag
-		if (fixedReasons && high10Intra) check(!transformBypass, "High 10 Intra SPS transform bypass");
+		// Annex A.2.4 applies to all supported SPSs with profile_idc 100.
+		if (fixedReasons)
+			check(
+				!transformBypass,
+				high10Intra ? "High 10 Intra SPS transform bypass" : "High SPS transform bypass",
+			);
 		if (read.bit()) skipScalingLists(read, 8, fixedReasons);
 	}
 	const frameNumberBits = read.ue() + 4;
@@ -181,10 +196,11 @@ export function readSps(nal: Buffer, fixedReasons = false) {
 	const orderBits = order === 0 ? read.ue() + 4 : 0;
 	check(orderBits <= 16, "picture order count size");
 	let deltaOrderAlwaysZero = false;
+	let topToBottomOrderOffset = 0;
 	if (order === 1) {
 		deltaOrderAlwaysZero = Boolean(read.bit());
-		read.se();
-		read.se();
+		read.se(); // offset_for_non_ref_pic
+		topToBottomOrderOffset = read.se();
 		const cycle = read.ue();
 		check(cycle <= 255, "picture order count cycle");
 		for (let i = 0; i < cycle; i++) read.se();
@@ -204,6 +220,7 @@ export function readSps(nal: Buffer, fixedReasons = false) {
 		check(widthMbs * heightUnits * (2 - frames) <= 139_264, "SPS coded picture size");
 	}
 	const direct8x8 = read.bit(); // direct_8x8_inference_flag
+	if (fixedReasons) check(frames || direct8x8, "SPS field coding requires direct 8x8 inference");
 	if (fixedReasons && constraints & 0x20) check(direct8x8, "Extended SPS direct 8x8 inference");
 	let [left, right, top, bottom] = [0, 0, 0, 0];
 	if (read.bit()) [left, right, top, bottom] = [read.ue(), read.ue(), read.ue(), read.ue()];
@@ -211,7 +228,7 @@ export function readSps(nal: Buffer, fixedReasons = false) {
 	const width = widthMbs * 16 - 2 * (left + right);
 	const height = (2 - frames) * heightUnits * 16 - 2 * (2 - frames) * (top + bottom);
 	check(width > 0 && height > 0, "cropped picture size");
-	const vui = read.bit() ? readVui(read, fixedReasons, high10Intra) : undefined;
+	const vui = read.bit() ? readVui(read, fixedReasons, high10Intra, maxReferences) : undefined;
 	if (fixedReasons) trailingBits(read, "SPS trailing bits");
 	return {
 		id,
@@ -230,6 +247,7 @@ export function readSps(nal: Buffer, fixedReasons = false) {
 		order,
 		orderBits,
 		deltaOrderAlwaysZero,
+		topToBottomOrderOffset,
 		maxReferences,
 		vui,
 	};

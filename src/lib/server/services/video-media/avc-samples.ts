@@ -1,4 +1,4 @@
-import type { checkAvcConfig, PictureParameters } from "./avc";
+import type { checkAvcConfig } from "./avc";
 import { readSlice } from "./avc-slice";
 import { bitReader } from "./bits";
 import { check } from "./errors";
@@ -13,6 +13,11 @@ type SeiState = {
 };
 
 const clockCounts = [1, 1, 1, 2, 2, 3, 3, 2, 3];
+type Slice = ReturnType<typeof readSlice>;
+
+// H.264 Table 7-5, projected onto the supported slice types P, B and I.
+// Each mask covers both forms of the associated slice_type values (e.g. 2 and 7).
+const audSliceTypes = [0b100, 0b101, 0b111, 0b000, 0b000, 0b100, 0b101, 0b111];
 
 function clockTimestamp(read: Reader, timeOffsetBits: number) {
 	check(read.bits(2) <= 2, "SEI clock scan type");
@@ -31,8 +36,33 @@ function clockTimestamp(read: Reader, timeOffsetBits: number) {
 	read.bits(timeOffsetBits);
 }
 
-function checkSeiPayload(type: number, payload: Uint8Array, active: PictureParameters) {
+function checkPictureStructure(picStruct: number, primary: Slice) {
+	// H.264 Table D-1. Compare the field POCs using only their difference (§8.2.1).
+	const {
+		field,
+		bottom,
+		picture: { sequence },
+		deltaOrder,
+	} = primary;
+	check(picStruct < clockCounts.length, "SEI picture structure");
+	check(
+		field ? picStruct === 1 + bottom : picStruct !== 1 && picStruct !== 2,
+		"SEI picture structure differs from coded picture",
+	);
+	if (field) return;
+	if (picStruct >= 7)
+		check(sequence.vui?.fixedFrameRate, "SEI frame repetition requires a fixed frame rate");
+	const bottomMinusTop = sequence.topToBottomOrderOffset + deltaOrder;
+	const progressive = picStruct === 0 || picStruct >= 7;
+	const orderMatches = progressive
+		? bottomMinusTop === 0
+		: (picStruct % 2 ? bottomMinusTop : -bottomMinusTop) >= 0;
+	check(orderMatches, "SEI picture structure differs from field order");
+}
+
+function checkSeiPayload(type: number, payload: Uint8Array, primary: Slice) {
 	const read = bitReader(payload, "SEI payload");
+	const active = primary.picture;
 	const { id, vui, frameNumberBits, high10Intra } = active.sequence;
 	switch (type) {
 		case 0: {
@@ -56,7 +86,7 @@ function checkSeiPayload(type: number, payload: Uint8Array, active: PictureParam
 			}
 			if (vui?.pictureStructure) {
 				const picStruct = read.bits(4);
-				check(picStruct < clockCounts.length, "SEI picture structure");
+				checkPictureStructure(picStruct, primary);
 				for (let i = 0; i < clockCounts[picStruct]; i++) {
 					if (read.bit()) clockTimestamp(read, hrd?.timeOffsetBits ?? 24);
 				}
@@ -77,7 +107,7 @@ function checkSeiPayload(type: number, payload: Uint8Array, active: PictureParam
 
 // ITU-T H.264 §7.3.1, §7.3.2 and Annex D. Read SEI payload lengths in RBSP
 // bytes without allocating a second copy of a potentially large NAL unit.
-function removableSei(bytes: Buffer, active: PictureParameters, sei: SeiState) {
+function removableSei(bytes: Buffer, primary: Slice, sei: SeiState) {
 	let at = 0;
 	let zeros = 0;
 	function byte() {
@@ -124,7 +154,7 @@ function removableSei(bytes: Buffer, active: PictureParameters, sei: SeiState) {
 			check(size <= 514, "SEI payload exceeds the supported syntax");
 			const payload = new Uint8Array(size);
 			for (let i = 0; i < size; i++) payload[i] = byte();
-			checkSeiPayload(type, payload, active);
+			checkSeiPayload(type, payload, primary);
 			sei.bufferingPeriod ||= type === 0;
 			sei.pictureTiming ||= type === 1;
 			sei.recoveryPoint ||= type === 6;
@@ -190,8 +220,6 @@ function firstSlice(sample: Buffer, avc: Avc) {
 	check(false, "sample lacks a coded picture");
 }
 
-type Slice = ReturnType<typeof readSlice>;
-
 // ITU-T H.264 §7.4.1.2.4. Opposite field pictures start separate access units.
 // MBAFF macroblock pairs stay within their frame picture. Compare nal_ref_idc by presence.
 function samePicture(first: Slice, next: Slice) {
@@ -219,17 +247,35 @@ function sameMarking(first: Slice["marking"], next: Slice["marking"]) {
 	);
 }
 
+// H.264 §7.4.3 permits a non-IDR substitute with an equivalent MMCO reset.
+// With MMCO 5, §7.4.3.3 allows only MMCOs 4 and 6 alongside it, at most once each.
+function matchesIdrMarking(primary: Slice, redundant: Slice) {
+	const { marking } = redundant;
+	if (redundant.idr) return sameMarking(primary.marking, marking);
+	if (typeof primary.marking !== "number" || !Array.isArray(marking)) return false;
+	if (primary.marking & 1) return sameMarking(marking, [5, 4, 1, 6, 0]);
+	return (
+		sameMarking(marking, [5]) ||
+		(marking.length === 3 &&
+			((marking[0] === 5 && marking[1] === 4) || (marking[0] === 4 && marking[2] === 5)))
+	);
+}
+
 function accessUnit(primary: Slice) {
 	check(primary.redundant === 0, "sample starts with a redundant coded picture");
 	let current = primary;
 	let lastMacroblock = -1;
 	let sliceTypes = 0;
 	let uniformSliceType = false;
+	let allowedPrimaryTypes = 0b111;
 	// Annex A permits arbitrary slice order for Baseline without Main compatibility.
 	const { sequence } = primary.picture;
 	const arbitraryOrder = sequence.profile === 66 && !(sequence.constraints & 0x40);
 	const addresses = arbitraryOrder ? new Set<number>() : undefined;
 	return {
+		delimit(primaryPicType: number) {
+			allowedPrimaryTypes = audSliceTypes[primaryPicType];
+		},
 		visit(slice: Slice) {
 			if (slice.redundant === current.redundant) {
 				check(samePicture(current, slice), "sample contains more than one coded picture");
@@ -252,6 +298,11 @@ function accessUnit(primary: Slice) {
 						(!primary.idr || !slice.idr || slice.idrId === primary.idrId),
 					"sample redundant picture order or identity",
 				);
+				if (primary.idr)
+					check(
+						matchesIdrMarking(primary, slice),
+						"redundant picture reference marking differs from IDR",
+					);
 				if (current === primary && addresses)
 					check(addresses.has(0), "primary picture lacks its first macroblock");
 				current = slice;
@@ -272,6 +323,8 @@ function accessUnit(primary: Slice) {
 				lastMacroblock = slice.firstMacroblock;
 			}
 			const typeBit = 1 << (slice.sliceType % 5);
+			if (slice.redundant === 0)
+				check(allowedPrimaryTypes & typeBit, "access unit delimiter primary picture type");
 			sliceTypes |= typeBit;
 			uniformSliceType ||= slice.sliceType >= 5;
 			check(!uniformSliceType || sliceTypes === typeBit, "slice types differ within picture");
@@ -306,8 +359,13 @@ export function avcTrackScanner(avc: Avc) {
 			!previous || !samePicture(previous.primary, primary),
 			"adjacent samples repeat a primary coded picture",
 		);
+		// Adjacent IDR access units require different IDs even when other fields differ (§7.4.3).
+		check(
+			!primary.idr || !previous?.primary.idr || primary.idrId !== previous.primary.idrId,
+			"adjacent IDR pictures repeat an IDR picture ID",
+		);
 		previous = scanned;
-		return scanned.length;
+		return scanned;
 	};
 }
 
@@ -344,7 +402,7 @@ export function scanAvcSample(
 		} else if (type === 6) {
 			check(at < firstVcl, "SEI after coded slices");
 			check(!(header & 0x60), "SEI NAL header");
-			if (removableSei(nal.subarray(1), primary.picture, sei)) {
+			if (removableSei(nal.subarray(1), primary, sei)) {
 				if (run < at) keep?.(run, at);
 				removed += end - at;
 				run = end;
@@ -352,7 +410,10 @@ export function scanAvcSample(
 		} else {
 			checkNonVcl(nal, type, avc);
 			if (type === 7 || type === 8) check(at < firstVcl, "parameter set after coded slices");
-			if (type === 9) check(at === 0, "access unit delimiter is not first");
+			if (type === 9) {
+				check(at === 0, "access unit delimiter is not first");
+				picture.delimit(nal[1] >>> 5);
+			}
 			if (type === 10) {
 				check(at > firstVcl && !endedSequence, "end of sequence NAL order");
 				endedSequence = true;
