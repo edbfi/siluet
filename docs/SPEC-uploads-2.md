@@ -181,14 +181,14 @@ Queue transfers newly needed files in input order and fills each reviewed slot f
 
 - **Credentials.** Upload and submission use the reviewed model key revision. The key goes only to the named API host, over the pinned public address, HTTPS, with no redirects or proxy ([file-post.ts](../src/lib/server/providers/file-post.ts)). Siluet never asks for a ToAPIs System Access Token.
 - **Media access.** Sources and copies stay private to owner, session and draft (0600, inside the private data folder). The browser receives only the descriptor and measured facts. V1 offers no audio or video preview. Originals are released after preparation, and copies follow the [scratch rules](SPEC-provider-media-cleanup.md#tools-and-release-checks).
-- **Retention.** Keep hosted URLs in server memory for the [batch reuse window](SPEC-upload-activity.md#open-batches-and-hosted-copies) and leave only redacted copy history after restart. Provider retention reaches Review through upload activity's retry statement.
+- **Retention.** Keep usable hosted URLs in server memory under the [open-batch and live-claim rules](SPEC-upload-activity.md#open-batches-and-hosted-copies) and leave only redacted copy history after restart. Provider retention reaches Review through upload activity's retry statement.
 - **Redaction.** `upload.*` events, the log view and the support report follow [diagnostics](SPEC-diagnostics.md#upload-events), as amended for these MIME types and the two ToAPIs upload endpoints. Events carry only its registered keys and no media duration. Job rows add only [upload activity's records](SPEC-upload-activity.md#7-credentials-media-access-retention-and-redaction), and nothing reaches browser storage beyond what it allows today. None of them carry file names or paths, metadata values, chunk or sample bytes, upload IDs, hosted URLs, signed queries or raw provider messages.
 
 ## (f) Slices and acceptance
 
 1. **W1 · local WAV on ToAPIs Seedance 2 Mini image+audio (smallest end-to-end).** It needs upload activity's Review when ready and retries, and diagnostics' `upload.*` events. The audio slot takes a public link or a local WAV. Siluet stages the WAV through `POST /video/files/[draft]/audio` on today's in-memory path with W1's additions, uploads it to `/v1/uploads/audios` as `reference.wav` (`audio/wav`), and sends G11c's exact body with the returned URL. The receipt's MIME must be `audio/wav`, as the [upload pricing check](decisions.md#upload-pricing-check) observed, and its size must match. *Accept when:*
    - (a) holds for all WAV fixtures, with zero uploads on each refusal;
-   - the golden body equals G11c's, with one upload and one model POST on first use. A second independently reviewed job on the unchanged draft uses the same WAV receipt within its reuse window and sends one new model POST;
+   - the golden body equals G11c's, with one upload and one model POST on first use. Give the WAV receipt no expiry field. On the unchanged open batch past the former 60-minute cutoff, a second job with fresh Review and consent uses the same WAV receipt and sends one new model POST and zero upload POSTs;
    - every listed fixture passes;
    - Chromium and Firefox complete the journey through Save and offline reopen, once with the WAV ready at Review and once with it still pending, through Review when ready;
    - WAV preparation peak RSS and the D5 combined case with a 32,000,000-byte WAV preparation are measured on the three runners and stay within their ceilings.
@@ -202,12 +202,12 @@ Queue transfers newly needed files in input order and fills each reviewed slot f
    - removal markers are absent under ExifTool;
    - sample comparison and refusal fixtures pass;
    - the MP4 memory cases are recorded within their ceilings.
-4. **M1b · local MP4 source on ToAPIs Seedance 2.5 edit (video-only).** Use `/v1/uploads/videos` with the `source.mp4` (`video/mp4`) role `reference_video`, through `POST /video/files/[draft]/video`. The receipt's MIME must be `video/mp4`, as the [upload pricing check](decisions.md#upload-pricing-check) observed, and its size must match. This needs S2, M1a and the upload-activity deadline and progress. *Accept when:*
+4. **M1b · local MP4 source on ToAPIs Seedance 2.5 edit (video-only).** Use `/v1/uploads/videos` with the `source.mp4` (`video/mp4`) role `reference_video`, through `POST /video/files/[draft]/video`. The receipt's MIME must be `video/mp4`, as the [upload pricing check](decisions.md#upload-pricing-check) observed, and its size must match. This needs S2, M1a and upload activity's receipt checks and progress. *Accept when:*
    - 3.9 s and 15.1 s clips and a frame under 407,696 px are refused before transfer;
    - a 15 s source edit saves under the 15 s limit;
-   - every listed fixture and the journey pass. After an MP4 receipt ages out, a fresh Review within the open batch authorizes one new copy. A stream tampered with during a replacement fails before model submission.
+   - every listed fixture and the journey pass. With an MP4 receipt without expiry, retire the copy when ToAPIs confirms `reference_media_unreadable` for the sole source. Within the open batch, a fresh Review identifies the replacement and requires consent to the unknown upload cost. One replacement uploads after consent. A stream tampered with during a replacement fails before model submission.
 5. **M2 · AAC-LC audio track** in local MP4 sources, under the AAC walk, with the MP4 memory cases measured again with audio tables.
-6. **M3 · local MP4 on Seedance 2 Mini video references** (1–3, total ≤ 15 s), with ordered distinct files and one model POST per job. Test replacing one expired copy while another eligible input keeps its original copy.
+6. **M3 · local MP4 on Seedance 2 Mini video references** (1–3, total ≤ 15 s), with ordered distinct files and one model POST per job. Test replacing one copy after its explicit provider expiry while another eligible input keeps its original copy.
 
 Later rows (Wan 3.0, Kling 4.0, Seedance 2.5 references, Poyo.ai routes) follow the table's gates, each as its own slice.
 
