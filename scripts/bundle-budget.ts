@@ -251,31 +251,9 @@ import type { Plugin } from "vite";
  * Reusing the field tables for both providers' image rows and sharing the video cells' wire names
  * and values reduced the standalone M5 build to 710,043 emitted bytes, 14,949 under the ceiling.
  * Expanded rows retain their values and property order.
- * The M2 Jobs preview at 796a141 on base c74d20c reached 725,913 bytes at the client build gate.
- * Moving the Image and Video picker projections into page data left 715,013 emitted bytes at
- * f8b8661, including the final SvelteKit manifests. With #217's narrower Video picker data,
- * the production and WAV fixture builds at 87e2512 each emitted 714,872 bytes, 10,120 under the cap.
- * Authenticated /video/__data.json with identical jobs and settings (identity encoding) fell
- * from 15,738 to 10,772 bytes in production and from 15,746 to 10,780 in the WAV fixture.
  * The Wan 2.6 size admission on main at 07d799d emitted 723,338 bytes. Keeping video Review
  * representatives out of the browser reduced that to 720,984 bytes, leaving 4,008 bytes
  * under the same ceiling.
- * After integrating main at 7a02139, the Jobs preview at 4adb5dd with the narrow picker and
- * Wan 2.6 emitted 713,527 bytes in production and with the WAV fixture, leaving 11,465 bytes
- * under the cap and 9,417 beyond the 2 KiB reserve. With the same jobs and settings, authenticated
- * identity-encoded /image/__data.json grew from 35,276 to 43,559 bytes in both builds.
- * /video/__data.json grew from 564 to 10,652 bytes in production and from 571 to 10,660
- * in the WAV fixture. Both pickers kept their ordering and the Video picker kept its Seedance note.
- * With main at b002a2c (Qwen still WebP qualification), main and the Jobs preview merge at
- * 9d05151 emitted 721,314 and 713,851 bytes in production and with the WAV fixture.
- * The Qwen fixture emitted 721,556 and 714,089 bytes. The merged builds leave 11,141 and
- * 10,903 bytes under the cap, respectively. Authenticated Image and Video response sizes match
- * the earlier measured pairs in production and with the WAV fixture. The Qwen fixture matches
- * production response sizes. Both pickers retain their ordered options and Video's Seedance note.
- * Opening the prompt notice receiver before the first Jobs read added 2 emitted bytes in each
- * build. Production and WAV then emitted 713,853 bytes with 11,139 bytes of headroom. The Qwen
- * fixture emitted 714,091 bytes with 10,901 bytes of headroom. The Image and Video response
- * sizes matched the 9d05151 measurements.
  * The provider support report on the Diagnostics log base emitted 719,746 bytes,
  * leaving 5,246 bytes under the same ceiling.
  * On the merged D2 diagnostics spec base (6d7ea75), the client emitted 710,331 bytes.
@@ -307,18 +285,10 @@ import type { Plugin } from "vite";
  * bytes (5,447 free) and G14c emits 719,279 (5,713 free). The authenticated raw Image and Video
  * responses retain the sizes above, and all 242 picker options and 81 Review-only panels match
  * main. The WAV and G14c fixtures also retain all picker options.
- * Integrating the Jobs preview with landed #217 (74c51af) initially left 1,037 bytes free
- * in production and WAV and 787 in Qwen. Image Review's offline quote now uses the same
- * image pricing rules without bundling the server's video estimates. Production and WAV emit
- * 720,742 bytes (4,250 free); Qwen emits 720,992 (4,000 free). The 724,992-byte cap is unchanged.
- * Against 74c51af, authenticated identity-encoded Image data is 43,559 bytes in all three
- * builds. Video is 10,652 bytes in production and Qwen and 10,660 in WAV. Both sets of page
- * data keep the same narrow projections, picker options and the Poyo.ai Seedance note.
- * With landed #219 (df4102c), Qwen local still WebP ships in the ordinary build. Ordinary and
- * WAV fixture builds each emit 721,060 bytes, up from 719,620 on df4102c, with 3,932 bytes free
- * under the same cap. Authenticated identity-encoded Image data is still 43,559 bytes in both
- * builds. Video is 10,652 bytes in ordinary and 10,660 in WAV. Both match df4102c and keep the
- * same picker options.
+ * With Jobs prompt previews, Image Review bundles only image pricing. Ordinary and WAV builds
+ * emit 721,060 bytes of client JS and CSS, leaving 3,932 under the cap. Authenticated Image
+ * page data measures 43,559 bytes in both builds. Video measures 10,652 bytes in ordinary
+ * and 10,660 in WAV (identity encoding), matching the landed #219 base.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on

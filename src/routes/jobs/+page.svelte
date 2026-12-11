@@ -15,6 +15,7 @@ import type { PageProps } from "./$types";
 import { fileCountLabel, fileStateLabel } from "./file-state.ts";
 import { styles } from "./jobs-styles.ts";
 
+// A Jobs response from a server predating support reports omits reports for both jobs and batches.
 let { data, form }: PageProps = $props();
 let promptRead = $state(-1);
 // A notice revokes the current view and every Jobs request started before its delivery.
