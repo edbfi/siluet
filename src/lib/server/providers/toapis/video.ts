@@ -217,10 +217,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			const unsupportedVideoResult =
 				completed &&
 				(strictEdit
-					? !item ||
-						!resultUrl ||
-						("format" in item &&
-							(typeof item.format !== "string" || item.format.toLowerCase() !== "mp4"))
+					? !item || !resultUrl || heldFormat(item)
 					: media != null &&
 						(!isRecord(media) ||
 							(media.type != null && media.type !== "video") ||

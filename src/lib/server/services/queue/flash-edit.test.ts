@@ -10,9 +10,10 @@ import { inventoryFreshMs } from "../../../shared/providers/inventory";
 import { parseVideo } from "../../../shared/video-studio/request";
 import { openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
-import { flashEditAdmission, flashEditCountNote } from "../../providers/toapis/flash-edit";
+import { flashEditAdmission, flashEditReviewEvidence } from "../../providers/toapis/flash-edit";
 import { createVideoAccess } from "../providers/video-access";
 import { contractReader, contractRecovery } from "./contract";
+import { createDerivedVideoQueue, parseDerivedVideoRequest } from "./derived-video";
 import { createVideoQueue, type VideoTarget } from "./video";
 
 const source = "https://source.example.com/private/take.mp4?sig=flash-fixture#t=2";
@@ -112,7 +113,7 @@ test("Flash production hold, exact list and both separate acceptances gate a new
 	expect(sent).toEqual([]);
 });
 
-test("a source query or either pin invalidates an unused Review, and the original Flash job replays", async () => {
+test("a source query or either count pin invalidates an unused Review, and the original Flash job replays", async () => {
 	const { queue, create, sent, admission } = await fixture(true);
 	const first = await queue.review("owner", input());
 	expect(
@@ -128,18 +129,18 @@ test("a source query or either pin invalidates an unused Review, and the origina
 		),
 	).toEqual({ error: "invalid" });
 	expect(sent).toEqual([]);
-	const changedPins = [
-		["page", "0c09093c8d22bb895e06a7a73de17c4d56983785c2cefbd1ed9c8ede4da61b55"],
-		["statusGuide", "f".repeat(64)],
-	] as const;
-	for (const [part, changed] of changedPins) {
-		admission[part] = changed;
+	const changedPins = {
+		page: "0c09093c8d22bb895e06a7a73de17c4d56983785c2cefbd1ed9c8ede4da61b55",
+		statusGuide: "f".repeat(64),
+	};
+	for (const part of ["page", "statusGuide"] as const) {
+		admission[part] = changedPins[part];
 		expect(await queue.submit("owner", input({ token: first.token }))).toMatchObject({
 			error: "stale",
 			review: { disclosures: [] },
 		});
 		expect(sent).toEqual([]);
-		admission[part] = flashEditCountNote[part];
+		admission[part] = flashEditReviewEvidence[part];
 	}
 	const unused = await queue.review("owner", input());
 	const claimed = await queue.submit("owner", input({ token: first.token }));
@@ -175,8 +176,8 @@ test("a source query or either pin invalidates an unused Review, and the origina
 
 	await db.close();
 	db = await openInstallation(directory);
-	admission.page = changedPins[0][1];
-	admission.statusGuide = changedPins[1][1];
+	admission.page = changedPins.page;
+	admission.statusGuide = changedPins.statusGuide;
 	admission.qualified = false;
 	const restarted = await create();
 	expect(await restarted.submit("owner", input({ token: unused.token }))).toMatchObject({
@@ -231,4 +232,88 @@ test("rotating the listed credential stales an unused Flash Review", async () =>
 		review: { access: { state: "unchecked" } },
 	});
 	expect(sent).toEqual([]);
+});
+
+test("pricing guide drift withdraws fresh Flash edit terms and preserves a claimed replay", async () => {
+	const { queue, create, sent, admission } = await fixture(true);
+	const textKey = { ...key, operation: "text-to-video" };
+	const text = parseDerivedVideoRequest({
+		operationKey: textKey,
+		draft: {
+			model: key.model,
+			operation: textKey.operation,
+			prompt: draft.prompt,
+			options: {
+				duration: 5,
+				resolution: "720p",
+				aspect_ratio: "16:9",
+				generate_audio: true,
+				watermark: false,
+			},
+		},
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: true,
+	});
+	if (!text) throw new Error("Invalid Flash text fixture");
+	const reviewText = async () => {
+		const textQueue = await createDerivedVideoQueue(
+			db,
+			createVideoAccess(db, providerStore(db)),
+			async (_id, _key, target) => {
+				sent.push(target);
+			},
+			{ now: () => now, feeds: async () => ({}) },
+		);
+		const review = await textQueue.review("owner", text);
+		if ("error" in review) throw new Error("Flash text Review unavailable");
+		return review;
+	};
+	const originalText = await reviewText();
+	expect(originalText.blockers).toEqual([]);
+	const claimed = await queue.review("owner", input());
+	const claimedResult = await queue.submit("owner", input({ token: claimed.token }));
+	expect(claimedResult).toEqual({ jobId: claimed.token.split(".")[0] });
+	const unused = await queue.review("owner", input());
+	expect(unused.disclosures.join(" ")).toContain("applicable source duration and a 10% buffer");
+	expect(unused).toHaveProperty("evidence");
+	await db.close();
+	db = await openInstallation(directory);
+
+	admission.pricingGuide = "f".repeat(64);
+	const restarted = await create();
+	const fresh = await restarted.review("owner", input());
+	const stale = await restarted.submit("owner", input({ token: unused.token }));
+	const blocked = await restarted.submit("owner", input({ token: fresh.token }));
+	expect(stale).toMatchObject({ error: "stale" });
+	expect(blocked).toMatchObject({ error: "stale" });
+	for (const review of [
+		fresh,
+		"review" in stale ? stale.review : null,
+		"review" in blocked ? blocked.review : null,
+	]) {
+		expect(review).toMatchObject({
+			blockers: ["Review needs the current ToAPIs Seedance pricing evidence."],
+			disclosures: [],
+		});
+		for (const field of ["evidence", "terms", "acceptance"])
+			expect(review).not.toHaveProperty(field);
+	}
+	expect(await restarted.submit("owner", input({ token: claimed.token }))).toEqual(claimedResult);
+	const freshText = await reviewText();
+	expect(freshText.token.split(".")[1]).toBe(originalText.token.split(".")[1]);
+	expect(freshText.wording).toEqual(originalText.wording);
+	expect(sent).toHaveLength(1);
+});
+
+test("a case variant uses the same canonical Flash Review signature and wire terms", async () => {
+	const { queue, sent } = await fixture(true);
+	const review = await queue.review("owner", input({ draft: { ...draft, resolution: "720P" } }));
+	expect(review.preview).toMatchObject({ resolution: "720p" });
+	expect(await queue.submit("owner", input({ token: review.token }))).toEqual({
+		jobId: review.token.split(".")[0],
+	});
+	expect(sent).toEqual([
+		{ provider: "toapis", body: input().body, business: expect.stringMatching(/^siluet-/) },
+	]);
 });

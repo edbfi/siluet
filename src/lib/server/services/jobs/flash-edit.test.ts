@@ -13,7 +13,7 @@ import { parseVideo } from "../../../shared/video-studio/request";
 import { imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation } from "../../db/runtime-installation";
-import { flashEditCountNote } from "../../providers/toapis/flash-edit";
+import { flashEditReviewEvidence } from "../../providers/toapis/flash-edit";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { createVideoAccess } from "../providers/video-access";
@@ -99,9 +99,9 @@ function fixture() {
 	let status: unknown = { ...task, status: "queued" };
 	let media = (_url: URL) => new Response(new Uint8Array(h264Aac()));
 	const admission = {
-		...flashEditCountNote,
+		...flashEditReviewEvidence,
 		qualified: true,
-		page: String(flashEditCountNote.page),
+		page: String(flashEditReviewEvidence.page),
 	};
 	async function start() {
 		const store = providerStore(db);
@@ -263,6 +263,7 @@ const held = [
 	["zero items", { type: "video", data: [] }],
 	["wrong result type", { data: [{ url: primary }] }],
 	["MOV hint", { type: "video", data: [{ url: primary, format: "mov" }] }],
+	["invalid format hint", { type: "video", data: [{ url: primary, format: 7 }] }],
 	["unusable primary", { type: "video", data: [{ url: "not a URL", fallback_url: fallback }] }],
 ] as const;
 test.each(held)(
@@ -315,6 +316,22 @@ for (const kind of ["30 seconds", "a frame above the ordinary edge"] as const) {
 		expect(f.posts).toHaveLength(1);
 	});
 }
+
+test("Flash treats a null format as omitted and verifies the result before Save", async () => {
+	const f = fixture();
+	const { tracking, saves, queue } = await f.start();
+	const { id } = await f.submit(queue);
+	f.status({
+		...complete,
+		result: { type: "video", data: [{ url: primary, format: null }] },
+	});
+	await f.advance();
+	await tracking.refresh(id);
+	await saves.idle();
+	expect(await f.job(id)).toMatchObject({ library: "saved", billing: charge });
+	expect(f.transfers).toEqual([primary]);
+	expect(f.posts).toHaveLength(1);
+});
 
 test("Flash treats an expired result as final without any transfer", async () => {
 	const f = fixture();

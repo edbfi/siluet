@@ -1,4 +1,4 @@
-import type { SeedanceOperation } from "../media-catalog/registry";
+import { flashEditOperation, type SeedanceOperation } from "../media-catalog/registry";
 import { readFrames } from "./keyframes";
 export const videoRatios = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] as const;
 /** The tiers ToAPIs Seedance offers; the default is the largest (G16). */
@@ -32,8 +32,10 @@ export function seedanceRequest(operation: SeedanceOperation, d: object, prompt:
 				d.duration <= 10
 			? d.duration
 			: null;
-	const resolution =
-		"resolution" in d && seedanceResolutions.find((value) => value === d.resolution);
+	const tier = "resolution" in d && d.resolution;
+	const normalizedTier =
+		operation === flashEditOperation && typeof tier === "string" ? tier.toLowerCase() : tier;
+	const resolution = seedanceResolutions.find((value) => value === normalizedTier);
 	if (
 		Object.keys(d).some((k) => (keys ? !keys.includes(k) : !Object.hasOwn(videoDefaults, k))) ||
 		duration === null ||

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import {
 	flashEditAdmission,
-	flashEditCountNote,
+	flashEditReviewEvidence,
 } from "../../src/lib/server/providers/toapis/flash-edit";
 import { flashEditOperation } from "../../src/lib/shared/media-catalog/registry";
 import { contractOptions, coverage } from "./coverage";
@@ -11,7 +11,7 @@ import { flashEditCoverage, toapisVideoCoverageRows } from "./toapis-video-cover
 
 test("the approved Flash edit moves one A to C and D only after admission", () => {
 	const current = coverage();
-	const edit = flashEditCoverage({ ...flashEditCountNote, qualified: true });
+	const edit = flashEditCoverage({ ...flashEditReviewEvidence, qualified: true });
 	if (!edit) throw new Error("The approved fixture pins did not qualify");
 	expect(flashEditCoverage(flashEditAdmission)).toBeNull();
 	const after = coverage({

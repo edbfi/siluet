@@ -22,6 +22,13 @@ const { model } = flashEditOperation.key;
 const host = "source-sentinel.example.com";
 const source = `https://${host}/private/take.mp4?sig=flash-fixture#t=2`;
 const prompt = "Turn the afternoon into a blue-hour dusk.";
+const provenance =
+	"Same request path as the verified Seedance 2.5 source edit on ToAPIs. Options from ToAPIs' API reference read 2026-12-11 (d75d19f). This Flash edit was not individually live-tested.";
+const pricingReference = {
+	url: "https://docs.toapis.com/docs/en/api-reference/videos/seedance/pricing.md",
+	date: "2026-12-11",
+	title: "ToAPIs Seedance pricing reference",
+};
 const fixtureBuild = process.env.SILUET_FLASH_EDIT_FIXTURE_BUILD;
 const pricingFeed = toapisFeed({
 	...toapisSnapshot,
@@ -47,17 +54,20 @@ for (const width of [1100, 320]) {
 		const cacheHome = await createOwnerDirectory("siluet-flash-pricing-");
 		const bytes = await readFile("tests/fixtures/video/h264-aac.mp4");
 		const bodies: Record<string, unknown>[] = [];
-		const fixture = startProviderFixtures(
-			seedanceProvider(
-				bytes,
-				async (request) => {
-					const body = await request.json();
-					bodies.push(body);
-					return body.client_business_id;
-				},
-				model,
-			),
+		const provider = seedanceProvider(
+			bytes,
+			async (request) => {
+				const body = await request.json();
+				bodies.push(body);
+				return body.client_business_id;
+			},
+			model,
 		);
+		const fixture = startProviderFixtures(async (request, path) => {
+			const response = await provider(request, path);
+			if (path !== "/toapis/video-status/clip_1" || !response) return response;
+			return Response.json({ ...(await response.json()), usage: { total_tokens: 87300 } });
+		});
 		let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
 		const external: string[] = [];
 		try {
@@ -119,9 +129,12 @@ for (const width of [1100, 320]) {
 			}
 			const review = page.getByRole("button", { name: "Review request" });
 			const queue = page.getByRole("button", { name: "Queue 1 request" });
+			await expect(
+				page.getByText(/^Poyo\.ai Seedance 2\.5 (can queue|is Review only)/),
+			).toHaveCount(0);
 			const risk = page.getByRole("checkbox", { name: flashSourceAcceptance });
 			const total = page.getByRole("checkbox", { name: flashTotalAcceptance });
-			for (let i = 0; i < 2; i++) {
+			for (let i = 0; i < (width === 1100 ? 3 : 2); i++) {
 				const reply = page.waitForResponse(
 					(response) => new URL(response.url()).pathname === "/video/review",
 				);
@@ -138,6 +151,10 @@ for (const width of [1100, 320]) {
 							: { status: "unknown", reason: "rate-unavailable" },
 				});
 				await expect(page.getByText(/^Total unknown\./)).toBeVisible();
+				await expect(page.getByText(provenance, { exact: true })).toBeVisible();
+				await expect(
+					page.getByRole("link", { name: `${pricingReference.title} · ${pricingReference.date}` }),
+				).toHaveAttribute("href", pricingReference.url);
 				const unitRate = page.getByText(/^Public rate ·/);
 				if (resolution === "720p")
 					await expect(unitRate).toContainText("$3.25 per million total tokens");
@@ -198,6 +215,38 @@ for (const width of [1100, 320]) {
 						expect(await refused.json()).toEqual({ error: "invalid" });
 					}
 					expect(bodies).toEqual([]);
+
+					const { terms, acceptance, evidence, ...unpinnedReview } = reviewed;
+					expect([terms, acceptance, evidence]).toEqual([
+						flashSourceAcceptance,
+						flashTotalAcceptance,
+						pricingReference,
+					]);
+					const blocker = "Review needs the current ToAPIs Seedance pricing evidence.";
+					await page.route(
+						"**/video/queue",
+						(route) =>
+							route.fulfill({
+								status: 409,
+								json: {
+									error: "stale",
+									review: { ...unpinnedReview, disclosures: [], blockers: [blocker] },
+								},
+							}),
+						{ times: 1 },
+					);
+					await queue.press("Enter");
+					await expect(page.getByText(blocker)).toBeVisible();
+					await expect(page.locator("#queue-terms").getByRole("checkbox")).toHaveCount(0);
+					await expect(queue).toHaveCount(0);
+					await expect(
+						page.getByRole("button", { name: "Retry the interrupted request" }),
+					).toHaveCount(0);
+					await expect(
+						page.getByRole("link", { name: /^ToAPIs Seedance pricing reference/ }),
+					).toHaveCount(0);
+					expect(fixture.requests.filter(({ method }) => method === "POST")).toEqual([]);
+					expect(bodies).toEqual([]);
 				}
 			}
 			const reply = page.waitForResponse(
@@ -210,6 +259,12 @@ for (const width of [1100, 320]) {
 			await expect(job.getByRole("link", { name: "Open saved video" })).toBeVisible({
 				timeout: 25_000,
 			});
+			const billing = job.getByLabel("Billing");
+			await expect(billing.getByText("Settled charge", { exact: true })).toBeVisible();
+			await expect(billing.getByText("7 ToAPIs credits · $0.035 USD")).toBeVisible();
+			await expect(billing.getByText("Provider-reported usage")).toBeVisible();
+			await expect(billing.getByText("87,300 total tokens")).toBeVisible();
+			await expect(job.getByRole("button", { name: /Retry/ })).toHaveCount(0);
 			expect(bodies).toEqual([
 				{
 					model,
@@ -330,7 +385,28 @@ test("direct production Review explains the Flash edit hold while Flash text sta
 		expect(terms.access).toMatchObject({ state: "listed" });
 		expect(terms.blockers).toHaveLength(1);
 		expect(terms.quote).toMatchObject({ status: "unknown" });
+		expect(terms.disclosures).toContain(provenance);
+		expect(terms.evidence).toEqual(pricingReference);
+		expect(terms.disclosures.join(" ")).toContain(
+			"30-second auto maximum, applicable source duration and a 10% buffer",
+		);
 		expect(terms.disclosures.join(" ")).toContain("ToAPIs documents 2–30 seconds");
+		for (const [resolution, canonical] of [
+			["480P", "480p"],
+			["720P", "720p"],
+		]) {
+			const matching = await session.post(`${origin}/video/review`, {
+				...options,
+				data: { ...body, draft: { ...body.draft, resolution } },
+			});
+			expect(matching.status()).toBe(200);
+			expect((await matching.json()).preview.resolution).toBe(canonical);
+		}
+		const unsupported = await session.post(`${origin}/video/review`, {
+			...options,
+			data: { ...body, draft: { ...body.draft, resolution: "1080P" } },
+		});
+		expect(unsupported.status()).toBe(400);
 		expect(terms.disclosures.join(" ")).toContain("up to 15 seconds, Siluet’s limit");
 		expect(terms.disclosures.join(" ")).not.toContain("the provider's documented maximum");
 		expect(terms.terms).toContain(

@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import {
 	flashEditAdmission,
 	flashEditBlocker,
-	flashEditCountNote,
+	flashEditReviewEvidence,
 } from "../../src/lib/server/providers/toapis/flash-edit";
 import { checkClientHeadroom } from "./client-headroom";
 
@@ -28,8 +28,9 @@ if ((await archive.exited) || (await extract.exited))
 const provider = join(root, "src/lib/server/providers/toapis/flash-edit.ts");
 const source = await readFile(provider, "utf8");
 if (
-	!source.includes(flashEditCountNote.page) ||
-	!source.includes(flashEditCountNote.statusGuide) ||
+	!source.includes(flashEditReviewEvidence.page) ||
+	!source.includes(flashEditReviewEvidence.statusGuide) ||
+	!source.includes(flashEditReviewEvidence.pricingGuide) ||
 	!source.includes("qualified: false,")
 )
 	throw new Error("The requested tree does not contain the held Flash fixture terms.");

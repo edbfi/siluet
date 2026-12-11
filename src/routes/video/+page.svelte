@@ -414,6 +414,7 @@ const acceptedReview = $derived(
 		? acceptChargeRisk && (reviewed.quote.status !== "unknown" || acceptTerms)
 		: acceptTerms,
 );
+const flashTermsMissing = $derived(flashEdit && !(reviewed?.terms && reviewed.acceptance));
 let pending = $state(false);
 let notice = $state("");
 // The exact body of a Queue whose outcome is unknown. Expiry and edits keep it for a byte-for-byte retry.
@@ -815,7 +816,7 @@ async function act(queue: boolean, replay?: string) {
 		(promptError ||
 			frameError ||
 			(derivedRow && derivedError) ||
-			(queue && (!reviewed || !acceptedReview || !acknowledged)) ||
+			(queue && (!reviewed || flashTermsMissing || !acceptedReview || !acknowledged)) ||
 			(queue && !!reviewed?.terms && !acceptTransfer) ||
 			(usesFiles && !filesReady))
 	)
@@ -1448,7 +1449,7 @@ const frame = css({
 					{#if reviewed.price}
 						<p>{reviewed.price}</p>
 					{/if}
-					{#if reviewed.terms}
+					{#if reviewed.terms && !flashTermsMissing}
 						<label
 							><input type="checkbox" disabled={pending} bind:checked={acceptTransfer}>
 							{reviewed.terms}</label
@@ -1465,7 +1466,7 @@ const frame = css({
 								I accept that the generation price is unknown.</label
 							>
 						{/if}
-					{:else}
+					{:else if !flashTermsMissing}
 						<label
 							><input type="checkbox" disabled={pending} bind:checked={acceptTerms}>
 							{reviewed.quote.status === "known"
@@ -1477,25 +1478,27 @@ const frame = css({
 						>
 					{/if}
 				</div>
-				<button
-					type="button"
-					class={cx(primaryButton, style.queue)}
-					disabled={pending ||
-						!acceptedReview ||
-						(!!reviewed.terms && !acceptTransfer) ||
-						!!reviewed.blockers.length ||
-						(!!reviewed.acknowledgement && acknowledgedToken !== reviewed.token)}
-					aria-describedby={[
-						reviewed.access ? "video-access" : null,
-						reviewed.uploads ? "video-uploads" : null,
-						"queue-terms",
-					]
-						.filter(Boolean)
-						.join(" ")}
-					onclick={() => act(true)}
-				>
-					Queue 1 request
-				</button>
+				{#if !flashTermsMissing}
+					<button
+						type="button"
+						class={cx(primaryButton, style.queue)}
+						disabled={pending ||
+							!acceptedReview ||
+							(!!reviewed.terms && !acceptTransfer) ||
+							!!reviewed.blockers.length ||
+							(!!reviewed.acknowledgement && acknowledgedToken !== reviewed.token)}
+						aria-describedby={[
+							reviewed.access ? "video-access" : null,
+							reviewed.uploads ? "video-uploads" : null,
+							"queue-terms",
+						]
+							.filter(Boolean)
+							.join(" ")}
+						onclick={() => act(true)}
+					>
+						Queue 1 request
+					</button>
+				{/if}
 			{:else}
 				<p>Review the prompt and settings before queuing one request.</p>
 			{/if}
@@ -1504,7 +1507,7 @@ const frame = css({
 					? `Poyo.ai confirms account access through your balance check. ${derivedRow.key.model} access for this key is unverified until Poyo.ai accepts a request.`
 					: poyo
 						? "Poyo.ai confirms account access through your balance check. H3 Max access for this key is unverified until Poyo.ai accepts a request."
-						: !derivedRow && poyoSeedance
+						: !derivedRow && !flashEdit && poyoSeedance
 							? poyoSeedance.queue?.length
 								? `Poyo.ai Seedance 2.5 can queue ${poyoSeedanceModes}.${poyoSeedance.operations.length > poyoSeedance.queue.length ? ` Its other modes are Review only: ${poyoSeedance.reason}.` : ""}`
 								: `Poyo.ai Seedance 2.5 is Review only: ${poyoSeedance.reason}.`

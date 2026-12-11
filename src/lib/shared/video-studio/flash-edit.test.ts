@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { seedanceEditOperation } from "../media-catalog/registry";
 import { parseVideo, previewVideo } from "./request";
 
 const key = {
@@ -75,4 +76,19 @@ test("the public Flash edit rejects forged roles, sources and fixed or omitted o
 		{ operation: "text-to-video" },
 	])
 		expect(parseVideo({ ...request, operationKey: { ...key, ...keyChange } })).toBeNull();
+});
+
+test("Flash resolves both tiers case-insensitively without changing the shipped edit parser", () => {
+	for (const resolution of ["480P", "720P"]) {
+		const variant = { ...request, draft: { ...draft, resolution } };
+		const canonical = parseVideo({
+			...variant,
+			draft: { ...draft, resolution: resolution.toLowerCase() },
+		});
+		expect(canonical?.body).toMatchObject({ resolution: resolution.toLowerCase() });
+		expect(parseVideo(variant)).toEqual(canonical);
+		expect(parseVideo({ ...variant, operationKey: seedanceEditOperation.key })).toBeNull();
+	}
+	for (const resolution of ["1080P", "4K", " 720P ", 720])
+		expect(parseVideo({ ...request, draft: { ...draft, resolution } })).toBeNull();
 });
