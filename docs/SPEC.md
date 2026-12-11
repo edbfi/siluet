@@ -67,7 +67,7 @@ Milestone numbers above identify the released foundation. The proposed order bel
 
 **Local WebP qualified on Poyo.ai Bria.** Poyo.ai Bria RMBG 3.0 is the D2 representative for local still WebP on its exact background-removal key. The D2 fixtures passed, and Chromium and Firefox verified PNG Save and offline reopen. Hosted CI verified the preparation and memory limits on Linux and macOS. [Bria local WebP](SPEC-catalog-engine.md#local-webp-on-poyoai-bria-rmbg-30) · [Hosted preparation checks](SPEC-provider-media-cleanup.md#still-webp-preparation)
 
-[M6](SPEC-provider-media-cleanup.md#m6-local-webp-and-gif) qualified ToAPIs still WebP on the exact [Qwen Image 3.0 edit key](SPEC-provider-media-cleanup.md#toapis-still-webp). The remaining local image input kinds under D11 are Poyo.ai GIF and ToAPIs GIF. The [generated inventory](catalog-engine-inventory.md#documented-webp-and-gif-image-inputs) records public-link and local-file dispositions per key.
+[M6](SPEC-provider-media-cleanup.md#m6-local-webp-and-gif) qualified local still WebP on the exact [ToAPIs Qwen Image 3.0 edit key](SPEC-provider-media-cleanup.md#toapis-still-webp) and one local single-frame GIF on [Poyo.ai Bria background removal](SPEC-provider-media-cleanup.md#bria-gif-admission). ToAPIs GIF is the remaining D11 local image input kind. The [generated inventory](catalog-engine-inventory.md#documented-webp-and-gif-image-inputs) records public-link and local-file dispositions per key.
 
 ### D2 coverage acceptance
 

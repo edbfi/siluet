@@ -8,10 +8,14 @@ const mockups = [
 	"**/gallery-viewer.spec.ts",
 	"**/setup-replay.spec.ts",
 ];
-// The dedicated Linux lane runs Gallery limits and the full Qwen Save retry journey.
+// The dedicated Linux lane runs Gallery limits and the local WebP and GIF Save retry journeys.
 const dedicated =
 	process.env.SILUET_SKIP_GALLERY_LANE === "1"
-		? ["**/browser/gallery-limits.spec.ts", "**/browser/qwen-webp.spec.ts"]
+		? [
+				"**/browser/gallery-limits.spec.ts",
+				"**/browser/qwen-webp.spec.ts",
+				"**/browser/bria-gif.spec.ts",
+			]
 		: [];
 export default defineConfig({
 	testDir: "./tests/browser",

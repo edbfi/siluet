@@ -8,9 +8,9 @@ import { gifForReview, gifMarker } from "../../../../../tests/fixtures/bria-gif"
 import { localWebp } from "../../../../../tests/fixtures/local-webp";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { pinnedAddress } from "../../../../../tests/fixtures/pinned-post";
-import { briaGifQualified } from "../../../shared/image-studio/bria-gif";
 import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
-import { briaWebpKey } from "../../../shared/image-studio/local-webp";
+import { briaWebpKey, qwenWebpKey } from "../../../shared/image-studio/local-webp";
+import { maxLocalGifBytes } from "../../../shared/media-staging/limits";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { imageJobStore } from "../../db/image-job-store";
 import { mediaCleaning } from "../../db/media-cleaning";
@@ -55,6 +55,42 @@ const exactClick = (
 	acknowledgeD4: true,
 });
 
+test("Bria admits a staged GIF at the byte ceiling in its sole reference slot", () => {
+	const stage: StageDescriptor = {
+		draft: crypto.randomUUID(),
+		handle: crypto.randomUUID(),
+		deadline: Date.now() + 60_000,
+		mime: "image/gif",
+		size: maxLocalGifBytes,
+		digest: "a".repeat(64),
+		transform: "none",
+	};
+	const request = requestFor(stage);
+	const link = { kind: "url", url: "https://files.example.org/other.png" };
+	const refused = [
+		requestFor({ ...stage, size: maxLocalGifBytes + 1 }),
+		{ ...request, draft: { ...request.draft, references: [...request.draft.references, link] } },
+		{ ...request, draft: { ...request.draft, guides: [link] } },
+		...[
+			{ ...briaWebpKey, model: "seedream-5.0-pro-edit", operation: "reference-image-edit" },
+			{ ...briaWebpKey, operation: "reference-image-edit" },
+			{ ...briaWebpKey, route: "POST /v1/images/generations" },
+			qwenWebpKey,
+		].map((key) => ({
+			...request,
+			operationKey: key,
+			draft: { ...request.draft, model: key.model, operation: key.operation },
+		})),
+	];
+	for (const action of ["review", "submit"] as const) {
+		for (const candidate of refused) expect(parseFileRequest(candidate, action)).toBeNull();
+		expect(parseFileRequest(request, action)).toMatchObject({
+			key: briaWebpKey,
+			files: [{ position: 1, stage }],
+		});
+	}
+});
+
 // Official Bria GIF route sources fetched 2026-12-11. The M6 input, upload and status contract still matches.
 // https://docs.poyo.ai/api-manual/image-series/bria-rmbg-3-0.md
 // a179cea61c53210d42b3f9d798c983b973b75b3cfcc7b1df04b94c7ce1625aea
@@ -62,7 +98,12 @@ const exactClick = (
 // 3211049805b24832606b766a66fcc59a7feac5599106e5bcfd3116155bb20499
 // https://docs.poyo.ai/api-manual/task-management/status.md
 // 540295769ceee3d41c3b866f45086b10514ade31487a3877d4a7db11766cdcbb
-const formats = briaGifQualified ? (["webp", "gif"] as const) : (["webp"] as const);
+// GIF qualification for image_urls[0] (single-frame-gif-v1), tested without provider calls:
+// https://github.com/edbfi/siluet/actions/runs/48774670072
+// Head 111b1405a735819efd9b051e3aa1a53674585b48, tree c88ca76f3d41d70848b883b9ca82a53293769de6.
+// Both full Gallery jobs passed (Chromium 13m28, Firefox 11m16) and all 24 resource cases
+// passed (Linux x64 1,650 MiB, Linux arm64 1,741 MiB, macOS arm64 1,547 MiB; maximum 1,030 ms).
+const formats = ["webp", "gif"] as const;
 type Format = (typeof formats)[number];
 const input = async (format: Format, lossless: boolean) => {
 	if (format === "webp") return localWebp(lossless);
@@ -121,12 +162,17 @@ test.each(formats.flatMap((format) => [true, false].map((known) => [format, know
 			);
 			try {
 				const review = await queue.review(owner, parse("review", requestFor(stage)));
-				if (!("token" in review)) throw new Error(JSON.stringify(review));
+				if (!("token" in review && "wording" in review)) throw new Error(JSON.stringify(review));
 				expect(review).toMatchObject({
 					quote: { status: known ? "known" : "unknown" },
 					requiresConsent: !known,
 					requiresAcknowledgement: true,
 				});
+				expect(review.wording.samePath).toMatch(
+					format === "gif"
+						? /^bria-rmbg-3\.0 is verified on Poyo\.ai for local GIF using recording-provider fixtures\./
+						: /^bria-rmbg-3\.0 is verified on Poyo\.ai for local WebP\. Options/,
+				);
 				const valid = exactClick(review, !known);
 				const noD4 = { ...valid };
 				Reflect.deleteProperty(noD4, "acknowledgeD4");

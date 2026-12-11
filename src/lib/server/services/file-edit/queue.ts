@@ -212,7 +212,7 @@ export type FileQueueOptions = {
 	rows?: DerivedRows;
 	/** Where a derived image row's contract digest resolves; tests stand in for a re-pin. */
 	contracts?: ImageContracts;
-	wording?: (row: ReadQueueRow, options?: Readonly<Record<string, unknown>>) => DerivedWording;
+	wording?: typeof derivedWording;
 	/** Where derived frame rows resolve, and what their Review binds (G8c). */
 	videoRows?: DerivedVideoRows;
 	videoWording?: typeof derivedVideoWording;
@@ -232,6 +232,7 @@ type StagedFiles = { files: readonly { position: number; stage: StagedMediaDescr
 type MiniFileRequest = DerivedVideoFileRequest | MiniWavRequest;
 type VideoFileRequest = StagedVideoRequest | MiniWavRequest;
 const hasWebp = ({ files }: StagedFiles) => files.some(({ stage }) => stage.mime === "image/webp");
+const hasGif = ({ files }: StagedFiles) => files.some(({ stage }) => stage.mime === "image/gif");
 type Provider = FileRequest["input"]["provider"];
 
 /** A staged copy agrees with the setting: cleaned while cleaning is on, original while off. */
@@ -1546,7 +1547,7 @@ export async function createFileQueue(
 			return invalid;
 		const resolved = resolveFile(live, rows, contracts);
 		if (!resolved) return stale();
-		const bound = wording(resolved.row, live.draft.options);
+		const bound = wording(resolved.row, live.draft.options, undefined, hasGif(live));
 		if (derivedBlocked(resolved.row, bound)) return invalid;
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
 		if (!acknowledgementMatches(live.acknowledgeD4, resolved.row.d4)) return invalid;
@@ -1586,7 +1587,7 @@ export async function createFileQueue(
 		if (tooMany) return tooMany;
 		const resolved = resolveFile(live, rows, contracts);
 		if (!resolved) return invalid;
-		const bound = wording(resolved.row, live.draft.options);
+		const bound = wording(resolved.row, live.draft.options, undefined, hasGif(live));
 		if (derivedBlocked(resolved.row, bound)) return invalid;
 		const tooLarge = limit(live, resolved.row.references);
 		if (tooLarge) return tooLarge;

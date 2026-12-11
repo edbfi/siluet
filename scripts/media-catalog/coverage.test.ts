@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
 import { klingOperationEvidence } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
+import { localGifClass } from "../../src/lib/shared/image-studio/bria-gif";
 import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
 import {
 	manyReferencesClass,
@@ -2600,9 +2601,9 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// video family's first beyond ten, capped at ten (B +1): 557 → 557.
 	// C1 moves three first-frame keys from A to D (557 → 557).
 	// Wan 2.6 moves its text key from A to C (557 → 557).
-	// M6 qualifies ToAPIs image local WebP (B-local −1).
-	expect(result.tagBlocking).toBe(556);
-	expect(result.blocking).toEqual({ A: 385, B: 15, "B-local": 5, C: 72, D: 79, E: 0 });
+	// M6 qualifies ToAPIs image local WebP and Poyo.ai image local GIF (B-local −2).
+	expect(result.tagBlocking).toBe(555);
+	expect(result.blocking).toEqual({ A: 385, B: 15, "B-local": 4, C: 72, D: 79, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -3374,12 +3375,25 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 	test("B-local: each required local-file kind its family has not qualified", () => {
 		// G8c and G11b qualified local frames. Blocking operations keep their individual holds.
 		expect(ofKind(result, "B-local").map((item) => `${item.family}: ${item.class}`)).toEqual([
-			"Poyo.ai image: local GIF",
 			"ToAPIs image: local GIF",
 			"ToAPIs video: local audio (WAV)",
 			"ToAPIs video: local source video (MP4)",
 			"ToAPIs video: local reference video (MP4)",
 		]);
+		const withoutBriaGif = coverage({
+			rows,
+			qualified: qualifiedClasses().filter((name) => name !== localGifClass),
+		});
+		expect(withoutBriaGif.tagBlocking).toBe(556);
+		expect(withoutBriaGif.blocking).toEqual({ ...result.blocking, "B-local": 5 });
+		expect(
+			withoutBriaGif.tag.filter(
+				(item) =>
+					item.kind !== "B-local" ||
+					item.family !== "Poyo.ai image" ||
+					item.class !== localGifClass,
+			),
+		).toEqual(result.tag);
 	});
 
 	test("C: an operation that can queue but leaves out a documented value counts once", () => {
@@ -3814,7 +3828,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// 3.1's four keys: +4 A, which stay A when c7d4ccd lists them. The lifted WebM example holds:
 	// −4 A, +3 D. Host and maker frame documentation: −6 A, +1 B, +3 C, +2 D.
 	// ToAPIs Nano Banana 3: −4 A, +2 C, +4 D.
-	expect(result.tagBlocking).toBe(556);
+	expect(result.tagBlocking).toBe(555);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&
@@ -4033,7 +4047,7 @@ describe("G11a admission review", () => {
 		// notes of 2026-12-10 −4 (A −7, D +3), rule 7's +1 and one output by default's −2 (C); the
 		// 2026-12-10 re-pin −6 (A −2, D −4); Flux 3.1's four keys +4 (A); the lifted WebM example
 		// holds −1 (A −4, D +3); Nano Banana 3 +2 (A −4, C +2, D +4).
-		expect(result.tagBlocking).toBe(556);
+		expect(result.tagBlocking).toBe(555);
 	});
 
 	test("the Wan 3.0 amendment: each text key leaves A for C and D, and free text is one B", () => {
