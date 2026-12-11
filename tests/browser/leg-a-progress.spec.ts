@@ -36,15 +36,18 @@ async function imageStatus(file: Locator) {
 	return file.page().locator(`[id="${statusId}"]`);
 }
 
-// A plain HTTP loopback proxy preserves the browser's real File upload events. Read the body
-// slowly enough for backpressure, then hold the reply so the cleaning indicator is observable.
-async function throttleStaging(origin: URL) {
+// A plain HTTP loopback proxy preserves the browser's real File upload events. Throttle a large
+// upload for byte progress, or refuse a few small uploads before briefly holding the real reply.
+async function stagingProxy(origin: URL, busyRetries = 0) {
 	const receipt = Promise.withResolvers<void>();
 	const received = Promise.withResolvers<{
 		bytes: number;
 		length: string | undefined;
 		bearer: boolean;
 	}>();
+	const attempts: { path: string; length: string | undefined; sameBearer: boolean }[] = [];
+	let bearer: string | undefined;
+	let renewals = 0;
 	const server = createServer((incoming, outgoing) => {
 		const url = new URL(incoming.url ?? "", origin);
 		if (url.origin !== origin.origin) {
@@ -52,6 +55,25 @@ async function throttleStaging(origin: URL) {
 			return;
 		}
 		const stage = incoming.method === "POST" && stagingPath.test(url.pathname);
+		if (url.pathname === "/owner/resume") renewals++;
+		if (stage && busyRetries) {
+			const authorization = incoming.headers.authorization;
+			bearer ??= authorization;
+			attempts.push({
+				path: url.pathname,
+				length: incoming.headers["content-length"],
+				sameBearer: authorization?.startsWith("Bearer ") === true && authorization === bearer,
+			});
+			if (attempts.length <= busyRetries) {
+				// Consume the real upload so an immediate refusal can race its upload completion event.
+				incoming.once("end", () => {
+					outgoing.writeHead(422, { "Content-Type": "application/json" });
+					outgoing.end(JSON.stringify({ code: "busy" }));
+				});
+				incoming.resume();
+				return;
+			}
+		}
 		const upstream = request(
 			origin.origin + url.pathname + url.search,
 			{
@@ -59,14 +81,17 @@ async function throttleStaging(origin: URL) {
 				headers: { ...incoming.headers, host: origin.host },
 			},
 			async (response) => {
-				if (stage) await receipt.promise;
+				if (stage) {
+					if (busyRetries) await Bun.sleep(100);
+					else await receipt.promise;
+				}
 				outgoing.writeHead(response.statusCode ?? 502, response.headers);
 				response.pipe(outgoing);
 			},
 		);
 		upstream.on("error", () => outgoing.destroy());
 		outgoing.on("close", () => upstream.destroy());
-		if (!stage) {
+		if (!stage || busyRetries) {
 			incoming.pipe(upstream);
 			return;
 		}
@@ -91,6 +116,10 @@ async function throttleStaging(origin: URL) {
 	if (!address || typeof address === "string") throw new Error("Missing test proxy address.");
 	return {
 		url: `http://127.0.0.1:${address.port}`,
+		attempts,
+		get renewals() {
+			return renewals;
+		},
 		received: received.promise,
 		release: () => receipt.resolve(),
 		async close() {
@@ -123,7 +152,7 @@ test("a throttled attachment shows rising bytes, cleaning and a ready copy in or
 	let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
 	try {
 		studio = await startStudio(directory);
-		const proxy = await throttleStaging(studio.origin);
+		const proxy = await stagingProxy(studio.origin);
 		try {
 			const context = await browser.newContext({
 				proxy: { server: proxy.url },
@@ -210,7 +239,7 @@ for (const { operation, label, group, statusSelector } of [
 		let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
 		try {
 			studio = await startStudio(directory);
-			const proxy = await throttleStaging(studio.origin);
+			const proxy = await stagingProxy(studio.origin);
 			try {
 				const context = await browser.newContext({ proxy: { server: proxy.url } });
 				try {
@@ -236,6 +265,64 @@ for (const { operation, label, group, statusSelector } of [
 						"Cleaning and verifying…",
 						"Cleaned copy ready.",
 					]);
+				} finally {
+					await context.close();
+				}
+			} finally {
+				await proxy.close();
+			}
+		} finally {
+			await studio?.stop();
+			await rm(directory, { recursive: true, force: true });
+		}
+	});
+}
+
+for (const name of ["Image", "Video"]) {
+	test(`${name} Studio shows cleaning during a short successful busy retry`, async ({
+		browser,
+	}) => {
+		const directory = await createOwnerDirectory();
+		let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
+		try {
+			studio = await startStudio(directory);
+			const proxy = await stagingProxy(studio.origin, 2);
+			try {
+				const context = await browser.newContext({ proxy: { server: proxy.url } });
+				try {
+					const page = await context.newPage();
+					await claimOwner(page, studio, crypto.randomUUID());
+					const video = name === "Video";
+					await page.goto(new URL(video ? "/video?model=h3-max" : "/image", studio.origin).href);
+					if (video) await page.getByRole("radio", { name: "Animate a still" }).check();
+					else await page.getByLabel("Operation", { exact: true }).selectOption("edit");
+					const file = page.getByLabel(video ? "Starting frame file" : "Reference image 1", {
+						exact: true,
+					});
+					const renewals = proxy.renewals;
+					const source = await markedFile("png");
+					await file.setInputFiles(source);
+					const status = video
+						? page
+								.getByRole("group", { name: "Starting frame", exact: true })
+								.locator('[id$="-status"]')
+						: await imageStatus(file);
+					await expect(status).toHaveText("Waiting for Siluet");
+					const phases = await observeStatus(status);
+					await expect(status).toHaveText("Cleaned copy ready.");
+					expect(await phases.jsonValue()).toEqual([
+						"Waiting for Siluet",
+						"Cleaning and verifying…",
+						"Cleaned copy ready.",
+					]);
+					expect(proxy.attempts).toEqual(
+						Array(3).fill({
+							path: proxy.attempts[0].path,
+							length: String(source.buffer.length),
+							sameBearer: true,
+						}),
+					);
+					expect(proxy.renewals).toBe(renewals);
 				} finally {
 					await context.close();
 				}

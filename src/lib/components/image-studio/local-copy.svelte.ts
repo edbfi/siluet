@@ -26,6 +26,10 @@ const unavailableMessage = "Image preparation unavailable.";
 const busyWaitMs = 35_000;
 const busyDelayMs = 500;
 const showBytesAfterMs = 500;
+// Upload completion and an immediate busy refusal can arrive in separate browser tasks.
+// Count the grace from send start because the browser may report completion late.
+// If the reply settles before the timer runs, the live region goes straight to its result.
+const busyReplyGraceMs = 32;
 
 type Preparation =
 	| { phase: "waiting" | "busy" | "cleaning" }
@@ -330,8 +334,16 @@ export class LocalCopy {
 
 	async #send(file: File, abort: AbortController) {
 		let reveal: ReturnType<typeof setTimeout> | undefined;
+		let cleaning: ReturnType<typeof setTimeout> | undefined;
+		let busyGraceUntil = 0;
 		let bytes = { loaded: 0, total: file.size };
-		let uploaded = false;
+		const stopTimers = () => {
+			clearTimeout(reveal);
+			clearTimeout(cleaning);
+		};
+		const showCleaning = () => {
+			if (this.#preparing === abort) this.#preparation = { phase: "cleaning" };
+		};
 		try {
 			return await authenticatedXhr(sessionClient())(`/image/files/${this.#draftId}`, {
 				method: "POST",
@@ -341,17 +353,13 @@ export class LocalCopy {
 				siluetSession: this.#session,
 				onStart: (again) => {
 					if (this.#preparing !== abort) return;
-					clearTimeout(reveal);
+					busyGraceUntil = performance.now() + busyReplyGraceMs;
 					bytes = { loaded: 0, total: file.size };
-					uploaded = false;
 					// Keep the busy announcement stable through fast retries.
 					if (this.#preparation.phase !== "busy")
 						this.#preparation = { phase: "sending", again, bytes: null };
 					reveal = setTimeout(() => {
-						if (this.#preparing !== abort) return;
-						this.#preparation = uploaded
-							? { phase: "cleaning" }
-							: { phase: "sending", again, bytes };
+						if (this.#preparing === abort) this.#preparation = { phase: "sending", again, bytes };
 					}, showBytesAfterMs);
 				},
 				onProgress: (loaded, total) => {
@@ -361,18 +369,20 @@ export class LocalCopy {
 						this.#preparation = { ...this.#preparation, bytes };
 				},
 				onRefused: () => {
-					clearTimeout(reveal);
+					stopTimers();
 					if (this.#preparing === abort) this.#preparation = { phase: "waiting" };
 				},
 				onSent: () => {
-					uploaded = true;
-					if (this.#preparing !== abort || this.#preparation.phase === "busy") return;
+					if (this.#preparing !== abort) return;
 					clearTimeout(reveal);
-					this.#preparation = { phase: "cleaning" };
+					if (this.#preparation.phase === "busy") {
+						const remaining = Math.max(0, busyGraceUntil - performance.now());
+						cleaning = setTimeout(showCleaning, remaining);
+					} else showCleaning();
 				},
 			});
 		} finally {
-			clearTimeout(reveal);
+			stopTimers();
 		}
 	}
 
