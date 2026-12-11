@@ -248,6 +248,7 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		evidence: { d4: "declared" },
 	},
 	// H3 Max's starting and ending frames (G8, G8c); its text remains a released operation.
+	// Keep these rows as literals so the client bundler can drop the unused video list.
 	{
 		key: {
 			provider: "poyo",
