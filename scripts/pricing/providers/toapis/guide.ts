@@ -294,6 +294,7 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		if (quote.model !== model) throw changed("a row quotes another model");
 		const params = row.params ?? {};
 		if (!isRecord(params)) throw changed("unreadable parameters");
+		// The included-reference allowance is pinned to per-request billing on the model page.
 		if (
 			tokens
 				? quote.charge_type !== "per_token" ||

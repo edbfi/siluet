@@ -39,7 +39,8 @@ export const geminiNanoBanana3Page: AdmittedPage = {
 		},
 		followsAuto: {
 			wire: "size",
-			quote: { line: 3, quote: "14 aspect ratios with auto matching" },
+			// The edit example sends auto with image_urls. The page leaves the matched ratio unspecified.
+			quote: { line: 214, quote: '"size": "auto",' },
 		},
 	},
 	fields: [
