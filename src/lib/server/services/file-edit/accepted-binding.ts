@@ -1,5 +1,5 @@
-import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
-import type { DerivedFileRequest, FileRequest, OrderedReference } from "./request";
+import type { StagedMediaDescriptor } from "../../../shared/media-staging/descriptor";
+import type { DispatchSlot, FileRequest } from "./request";
 
 type Mac = (...parts: unknown[]) => string;
 const stageFields = ({
@@ -10,7 +10,7 @@ const stageFields = ({
 	transform,
 	size,
 	deadline,
-}: StageDescriptor) => ({
+}: StagedMediaDescriptor) => ({
 	draft,
 	handle,
 	digest,
@@ -20,7 +20,7 @@ const stageFields = ({
 	deadline,
 });
 /** Each ordered slot as signed: its exact trimmed URL, or its stage with its own draft. */
-export const signedSlots = (slots: readonly OrderedReference[]) =>
+export const signedSlots = (slots: readonly DispatchSlot[]) =>
 	slots.map((slot) => (slot.kind === "url" ? slot.url : stageFields(slot.stage)));
 
 /**
@@ -67,7 +67,9 @@ export function derivedFileBinding(
 	mac: Mac,
 	owner: string,
 	token: string,
-	live: Pick<DerivedFileRequest, "slots" | "acceptUnknown"> & {
+	live: {
+		readonly slots: readonly DispatchSlot[];
+		readonly acceptUnknown: boolean;
 		readonly key: unknown;
 		readonly draft: unknown;
 		readonly acknowledgeD4?: boolean;

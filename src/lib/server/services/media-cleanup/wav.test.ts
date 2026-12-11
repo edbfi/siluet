@@ -31,6 +31,17 @@ function fail(bytes: Uint8Array<ArrayBuffer>, code: WavPreparationError["code"])
 	}
 }
 
+test("WAV preparation interruptions give a retry action for their cause", () => {
+	for (const [code, advice] of [
+		["busy", "Retry after the current preparation finishes."],
+		["cancelled", "Select the file again to retry."],
+		["timeout", "Choose a smaller WAV and try again."],
+		["failed", "Select the file again to retry."],
+	] as const) {
+		expect(new WavPreparationError(code).advice).toBe(advice);
+	}
+});
+
 test("all PCM depths and channel counts retain the exact samples at the duration bounds", () => {
 	for (const bits of [16, 24]) {
 		for (const channels of [1, 2]) {

@@ -753,6 +753,67 @@ async function run(
 	const wavPreparation =
 		scenario === "combined-wav" ? await import("../media-cleanup/wav-preparation") : undefined;
 	let wav: WavPreparationMeasurement | undefined;
+	let wavDuringVerify: boolean | undefined;
+	const result = await combinedGallery(
+		modules,
+		installation,
+		gallery,
+		[first, second, readPath],
+		job,
+		stages,
+		setup,
+		async (isOverlapping) => {
+			if (!wavPreparation) return prepare(modules, installation, cleanupPath);
+			using slot = modules.acquirePreparation(installation);
+			wav = await slot.track(wavPreparation.measureWavPreparation(cleanupPath, 32_000_000, true));
+			wavDuringVerify = isOverlapping();
+			return wav.outcome;
+		},
+	);
+	if (wavDuringVerify !== undefined) result.concurrency.wavDuringVerify = wavDuringVerify;
+	return { ...result, wav };
+}
+
+/** Run D5 in the listening fixture process, against its open installation and Gallery. */
+export async function measureGalleryContention(
+	installation: RuntimeInstallation,
+	gallery: ReturnType<Modules["createGallery"]>,
+	paths: [string, string, string],
+	prepareCleanup: () => Promise<string>,
+) {
+	let preparedDuringVerify = false;
+	const result = await combinedGallery(
+		await load(),
+		installation,
+		gallery,
+		paths,
+		profileJobs["8k"],
+		{},
+		async () => {
+			Bun.gc(true);
+		},
+		async (isOverlapping) => {
+			const outcome = await prepareCleanup();
+			preparedDuringVerify = isOverlapping();
+			return outcome;
+		},
+	);
+	const concurrency: Concurrency = { ...result.concurrency, preparedDuringVerify };
+	return { ...result, concurrency };
+}
+
+async function combinedGallery(
+	modules: Modules,
+	installation: RuntimeInstallation,
+	gallery: ReturnType<Modules["createGallery"]>,
+	paths: [string, string, string],
+	job: ProfileJob,
+	stages: Record<string, number>,
+	setup: () => Promise<void>,
+	prepareCleanup: (isOverlapping: () => boolean) => Promise<string>,
+) {
+	const readPath = paths[2];
+	const concurrency: Concurrency = {};
 	const saved = await seedSaved(modules, installation, readPath);
 	await setup();
 	const reads = counter(concurrency, "reads");
@@ -771,25 +832,16 @@ async function run(
 		const saves = workerSaves(
 			modules,
 			installation,
-			[first, second],
+			paths.slice(0, 2),
 			concurrency,
 			stages,
 			job,
 			(isVerifying) => {
 				// Start preparation when the first verification takes its slot.
 				if (cleaning) return;
-				concurrency.overlapped = isVerifying() && reads.running === 2;
-				cleaning = timed(stages, "cleanup", async () => {
-					if (!wavPreparation) return prepare(modules, installation, cleanupPath);
-					using slot = modules.acquirePreparation(installation);
-					wav = await slot.track(
-						wavPreparation.measureWavPreparation(cleanupPath, 32_000_000, true),
-					);
-					// Check that WAV preparation finished while the first verification was
-					// still running and both Gallery reads still held their buffers.
-					concurrency.wavDuringVerify = isVerifying() && reads.running === 2;
-					return wav.outcome;
-				});
+				const isOverlapping = () => isVerifying() && reads.running === 2;
+				concurrency.overlapped = isOverlapping();
+				cleaning = timed(stages, "cleanup", () => prepareCleanup(isOverlapping));
 				cleaning.then(cleanup.resolve, cleanup.reject);
 			},
 		);
@@ -803,7 +855,7 @@ async function run(
 			prepared,
 		];
 	});
-	return { outcomes, concurrency, wav };
+	return { outcomes, concurrency, stagesMs: stages };
 }
 
 export async function measure(scenario: Scenario, profile: ProfileName, paths: readonly string[]) {

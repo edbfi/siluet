@@ -1,8 +1,8 @@
-import type { StageDescriptor } from "../../shared/image-studio/file-edit";
 import { parseReferenceUrl } from "../../shared/image-studio/references";
+import type { StagedMediaDescriptor } from "../../shared/media-staging/descriptor";
 import type { Rejection } from "./image-job";
 
-export type UploadFile = Pick<StageDescriptor, "mime" | "size">;
+export type UploadFile = Pick<StagedMediaDescriptor, "mime" | "size">;
 /** The rows of SPEC-upload-activity §5's retry table. */
 export type UploadRow = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
 /** A Siluet reason code for an attempt that ended without a receipt (SPEC-diagnostics). */

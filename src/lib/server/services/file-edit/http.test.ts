@@ -4,8 +4,9 @@ import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import type { PreparationStop, PreparedMedia } from "../media-cleanup/preparation";
 import { PreparationError } from "../media-cleanup/preparation-bytes";
+import { stageFile } from "../media-staging/http";
 import { CleaningChangedError, StageError } from "../media-staging/stages";
-import { fileAction, stageFile } from "./http";
+import { fileAction } from "./http";
 
 const draft = crypto.randomUUID();
 const descriptor = {

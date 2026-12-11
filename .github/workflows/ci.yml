@@ -56,7 +56,7 @@ jobs:
           # when they are on the skip list, so inside skip-listed directories they are named file
           # by file. scripts/gallery/macos-budget-paths.test.ts fails when a loaded module would
           # skip macOS or its budgets.
-          BUDGETED: '\A(src|scripts|tests)/.*(gallery|video-media|media-cleanup|media-staging|seedance-frame)|\Atests/fixtures/(audio/|video/|bria-webp|webp\.ts\z)|\A(package\.json|bun\.lock|\.github/workflows/ci\.yml)\z|\Adocs/media-catalog\.v1\.json\z|\Ascripts/media-catalog/(assignment|derive|domains|first-frame-evidence|format-evidence|holds|project|queue-build|toapis-derive|verified)\.ts\z|\Ascripts/media-catalog/sources/(first-frame-pages|page-reviews|poyo-c7d4ccd|poyo-openapi-2026-12-10|sources)\.json\z|\Ascripts/pricing/providers/poyo/(forms|unpriced)\.ts\z|\Asrc/lib/shared/(image-studio|providers|video-studio)/|\Asrc/lib/shared/media-catalog/(.+\.ts|(image-output-notes|poyo-queue|poyo-video-queue|toapis-queue|video-output-notes)\.json)\z|\Asrc/lib/server/(db/|http/|platform\.ts\z|providers/(image-job\.ts|poyo/((example-containers|measured-saves|retired-video)\.ts|[A-Za-z0-9.-]+\.check\.json)|toapis/(image-contracts\.json|(container-notes|count-notes|video-rows|video-status-guide)\.ts|[A-Za-z0-9.-]+\.check\.json))\z|services/(image-media/webp-container|jobs/result-window|queue/contract)\.ts\z)'
+          BUDGETED: '\A(src|scripts|tests)/.*(gallery|video-media|media-cleanup|media-staging|seedance-frame)|\A(src/hooks\.server\.ts|scripts/(start|server-options|bundle-budget)\.ts|vite\.config\.ts|tests/(owner-client|browser/prepare-wav-fixture-build|fixtures/(pinned-post|provider-connections|provider-fetch|reference-image))\.ts|src/lib/server/services/file-edit/wav-qualification\.ts)\z|\Asrc/(lib/(shared|server/services)/owner/|routes/(video/files/|settings/privacy/))|\Atests/fixtures/(audio/|video/|bria-webp|webp\.ts\z)|\A(package\.json|bun\.lock|\.github/workflows/ci\.yml)\z|\Adocs/media-catalog\.v1\.json\z|\Ascripts/media-catalog/(assignment|derive|domains|first-frame-evidence|format-evidence|holds|project|queue-build|toapis-derive|verified)\.ts\z|\Ascripts/media-catalog/sources/(first-frame-pages|page-reviews|poyo-c7d4ccd|poyo-openapi-2026-12-10|sources)\.json\z|\Ascripts/pricing/providers/poyo/(forms|unpriced)\.ts\z|\Asrc/lib/shared/(image-studio|providers|video-studio)/|\Asrc/lib/shared/media-catalog/(.+\.ts|(image-output-notes|poyo-queue|poyo-video-queue|toapis-queue|video-output-notes)\.json)\z|\Asrc/lib/server/(db/|http/|platform\.ts\z|providers/(image-job\.ts|poyo/((example-containers|measured-saves|retired-video)\.ts|[A-Za-z0-9.-]+\.check\.json)|toapis/(image-contracts\.json|(container-notes|count-notes|video-rows|video-status-guide)\.ts|[A-Za-z0-9.-]+\.check\.json))\z|services/(image-media/webp-container|jobs/result-window|queue/contract)\.ts\z)'
           # Reads the NUL-separated names of both diffs. An empty diff or one over 3,000 paths fails
           # closed. Prints "<macos> <budgets>", then each name with its kind.
           # Names print as JSON strings with backticks escaped.
@@ -234,6 +234,13 @@ jobs:
             *) echo "::error::Unexpected Seedance qualification mode: $mode"; exit 1 ;;
           esac
           SILUET_SEEDANCE_QUALIFICATION="$mode" SILUET_SEEDANCE_FIXTURE_BUILD="$fixture_build" bun run --bun smoke tests/browser/catalog-text-to-video.spec.ts --project="$BROWSER" --grep "$pattern" --workers=1 --reporter=list --output="test-results/${BROWSER}-seedance-qualification"
+      - name: Check Seedance local WAV in a fixture build
+        if: matrix.lane == 'gallery'
+        run: |
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          bun tests/browser/prepare-wav-fixture-build.ts "$scratch"
+          SILUET_WAV_FIXTURE_BUILD="$scratch" bun run --bun smoke tests/browser/mini-local-wav.spec.ts --project="$BROWSER" --workers=1 --reporter=list --output="test-results/${BROWSER}-mini-wav"
       - name: Export shared workspace assets before Chromium workers start
         if: matrix.browser == 'chromium' && matrix.lane != 'gallery'
         run: |
@@ -298,6 +305,15 @@ jobs:
       - name: Measure W1 WAV preparation and Gallery contention
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' && env.BUDGETS == 'true' }}
         run: bun scripts/media-cleanup/measure-wav.ts
+      # The listener includes the full server runtime. Measure it on every selected macOS run.
+      - name: Measure the built W1 staging listener with Gallery contention
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: |
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          bun tests/browser/prepare-wav-fixture-build.ts "$scratch" HEAD --route-budget
+          bun scripts/media-cleanup/check-wav-route.ts "$scratch"
+          bun scripts/media-cleanup/measure-wav-route.ts "$scratch"
       - id: build
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: bun run --bun build
@@ -360,6 +376,13 @@ jobs:
         run: bun scripts/gallery/measure-bria-webp.ts
       - name: Measure W1 WAV preparation and Gallery contention
         run: bun scripts/media-cleanup/measure-wav.ts
+      - name: Measure the built W1 staging listener with Gallery contention
+        run: |
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          bun tests/browser/prepare-wav-fixture-build.ts "$scratch" HEAD --route-budget
+          bun scripts/media-cleanup/check-wav-route.ts "$scratch"
+          bun scripts/media-cleanup/measure-wav-route.ts "$scratch"
       - run: bun run --bun build
       - name: Drive staging, shutdown and restart on the built server
         run: bun test --timeout 60000 ./tests/media-cleanup ./tests/installation

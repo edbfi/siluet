@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { checkWavBudget, deriveWavCeilings, wavCases, wavRunners } from "./wav-budgets";
+import libraryFigures from "./wav-budget-figures.json";
+import {
+	checkWavBudget,
+	deriveWavCeilings,
+	deriveWavRouteCeilings,
+	wavCases,
+	wavRunners,
+} from "./wav-budgets";
 
 const MiB = 1024 * 1024;
 const peakRecord = (peakMiB: number) =>
@@ -42,4 +49,13 @@ test("the calibrated combined case uses the qualified ceiling on later runs", ()
 	expect(ceilings?.combined).toBe(2272);
 	expect(() => checkWavBudget("combined", 1700 * MiB, 100, ceilings)).not.toThrow();
 	expect(() => checkWavBudget("combined", 2273 * MiB, 100, ceilings)).toThrow("2272 MiB");
+});
+
+test("the built listener derives its own ceilings independently of the hosted library pins", () => {
+	expect(deriveWavRouteCeilings(null)).toBeNull();
+	expect(() => deriveWavRouteCeilings(libraryFigures)).toThrow("built HTTP listener");
+	const library = deriveWavCeilings(libraryFigures);
+	expect(library?.["clean-32000000"]).toBe(160);
+	expect(library?.combined).toBe(2272);
+	expect(deriveWavRouteCeilings({ ...libraryFigures, scope: "built-http-route" })).toEqual(library);
 });

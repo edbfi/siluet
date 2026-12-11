@@ -5,7 +5,9 @@ import { join } from "node:path";
 import type {
 	MediaDescriptor,
 	PreparedStageMedia,
+	StagedMediaDescriptor,
 	StageProfile,
+	WavFacts,
 } from "../../../shared/media-staging/descriptor";
 import { ScratchFull, type ScratchReservation, type ScratchScope } from "./scratch";
 import { ChangedStage, StageError, stageReaders } from "./stage-readers";
@@ -20,7 +22,13 @@ export class CleaningChangedError extends Error {
 	}
 }
 /** What a stage's server record adds to its descriptor. Never sent to the browser. */
-export type StageMode = { revision: number; rotated: boolean; width: number; height: number };
+export type StageMode = {
+	revision: number;
+	rotated: boolean;
+	width: number;
+	height: number;
+	wav?: WavFacts;
+};
 export type StageScope = { owner: string; session: string; draft: string };
 /** The signed-in owner and session. Each staged file carries its own draft. */
 export type OwnerScope = Omit<StageScope, "draft">;
@@ -48,7 +56,7 @@ export type ClaimResult =
 	| { joined: true };
 type Stage = {
 	scope: StageScope;
-	descriptor: MediaDescriptor;
+	descriptor: StagedMediaDescriptor;
 	path: string;
 	expiry: ReturnType<typeof setTimeout>;
 	readers: ReturnType<typeof stageReaders>;
@@ -62,6 +70,7 @@ type Stage = {
 	/** The oriented pixel size of the staged bytes. */
 	width: number;
 	height: number;
+	wav?: WavFacts;
 	consumed?: boolean;
 	boundary?: Promise<boolean>;
 	/** The binding of the claim that holds this stage, and when that claim settles. */
@@ -72,7 +81,7 @@ export const stageIdleMs = 15 * 60_000;
 export const maxStageBytes = 32_000_000;
 const same = (a: StageScope, b: StageScope) =>
 	a.session === b.session && a.owner === b.owner && a.draft === b.draft;
-function matches(a: MediaDescriptor, b: MediaDescriptor) {
+function matches(a: StagedMediaDescriptor, b: StagedMediaDescriptor) {
 	return Object.keys(a).every((k) => k === "deadline" || Reflect.get(a, k) === Reflect.get(b, k));
 }
 
@@ -249,6 +258,7 @@ export function createStages(
 		rotated: stage.rotated,
 		width: stage.width,
 		height: stage.height,
+		...(stage.wav && { wav: { ...stage.wav } }),
 	});
 	const scoped = (scope: OwnerScope, d: Pick<MediaDescriptor, "draft">) => ({
 		...scope,
@@ -259,7 +269,7 @@ export function createStages(
 	 * `revision`) before extending any deadline. A stale stage extends
 	 * nothing and answers with the indexes to prepare again.
 	 */
-	function reviewAll<D extends MediaDescriptor>(
+	function reviewAll<D extends StagedMediaDescriptor>(
 		scope: OwnerScope,
 		expected: readonly D[],
 		revision?: number,
@@ -289,7 +299,7 @@ export function createStages(
 		});
 	}
 	/** One stage's Review: `reviewAll` with that stage, or its current descriptor. */
-	async function review<D extends MediaDescriptor>(
+	async function review<D extends StagedMediaDescriptor>(
 		scope: StageScope,
 		handle: string,
 		expected?: D,
@@ -311,7 +321,7 @@ export function createStages(
 	 */
 	async function claimAll(
 		scope: OwnerScope,
-		descriptors: readonly MediaDescriptor[],
+		descriptors: readonly StagedMediaDescriptor[],
 		binding: string,
 		commit: Commit,
 		reserve: () => (() => void) | null = () => () => {},
@@ -475,7 +485,7 @@ export function createStages(
 	/** One stage's claim: `claimAll` with that stage and a fresh binding. */
 	async function claim(
 		scope: StageScope,
-		descriptor: MediaDescriptor,
+		descriptor: StagedMediaDescriptor,
 		commit: (
 			live: () => boolean,
 			durable: (write: () => Promise<boolean>) => Promise<boolean>,
@@ -508,7 +518,7 @@ export function createStages(
 	): Promise<MediaDescriptor<P>>;
 	function put(
 		scope: StageScope,
-		media: PreparedStageMedia,
+		media: PreparedStageMedia<StageProfile>,
 		{ valid = async () => true, signal, deadline = Infinity }: PutOptions = {},
 	) {
 		const write = { scope: { ...scope }, retired: wasDiscarded(scope), revision: media.revision };
@@ -547,11 +557,35 @@ export function createStages(
 				handle,
 				draft: scope.draft,
 				deadline: now() + stageIdleMs,
-			} satisfies MediaDescriptor;
+			} satisfies StagedMediaDescriptor;
 			try {
 				await writeStage(path, bytes);
-				reservation.commit(size);
 				const info = await stat(path, { bigint: true });
+				if (media.mime === "audio/wav") {
+					if (!media.wav || info.size !== BigInt(size)) throw new ChangedStage();
+					const readers = stageReaders(path, info, () => {});
+					try {
+						const reader = await readers.open();
+						const chunk = new Uint8Array(65_536);
+						const hash = createHash("sha256");
+						for (let offset = 0; offset < size; ) {
+							if (stopped()) throw new StageError("Stage unavailable.");
+							const { bytesRead } = await reader.read(
+								chunk,
+								0,
+								Math.min(chunk.length, size - offset),
+								offset,
+							);
+							if (!bytesRead) throw new ChangedStage();
+							hash.update(chunk.subarray(0, bytesRead));
+							offset += bytesRead;
+						}
+						if (hash.digest("hex") !== digest) throw new ChangedStage();
+					} finally {
+						await readers.retire();
+					}
+				}
+				reservation.commit(size);
 				if (stopped() || !(await valid())) throw new StageError("Stage unavailable.");
 				for (const s of stages.values()) if (same(s.scope, scope)) await remove(s);
 				// Checked again with no await before publishing.
@@ -565,6 +599,7 @@ export function createStages(
 					rotated: media.rotated,
 					width: media.width,
 					height: media.height,
+					wav: media.wav,
 					identity: info,
 					readers: stageReaders(path, info, () => {
 						const current = stages.get(handle);
@@ -614,7 +649,7 @@ export function createStages(
 		retireAll,
 		async openPreview(scope: StageScope, handle: string) {
 			const stage = await find(scope, handle);
-			if (!stage) return null;
+			if (!stage?.descriptor.mime.startsWith("image/")) return null;
 			const reader = await openReader(stage);
 			if (!live(stage)) {
 				await reader.close();
