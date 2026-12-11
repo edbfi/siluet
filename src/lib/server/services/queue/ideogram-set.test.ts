@@ -2,9 +2,11 @@
 // image and at both ends of a set, the submission outcomes, structural holds, a short delivery,
 // a refused and an unusable member beside saved ones, and replay across restart with no second
 // POST. The general set mechanics are S1a's (`gallery/set-save.test.ts`, `kling-set.test.ts`).
+
 import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { readdir, rm } from "node:fs/promises";
 import sharp from "sharp";
+import { bundledPoyoTime } from "../../../../../tests/fixtures/derived-pricing";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
@@ -73,7 +75,6 @@ test("Review builds the exact body at one image and at both ends of a set, and r
 	).toBeNull();
 });
 
-const epoch = Date.parse("2026-12-10T10:00:00Z");
 const owner = "fixture-owner";
 let time: number;
 let feeds: PricingFeeds;
@@ -92,7 +93,7 @@ beforeAll(async () => {
 	images = await ideogramImages();
 });
 beforeEach(async () => {
-	time = epoch;
+	time = bundledPoyoTime;
 	const { poyo, poyoBasis } = await loadStudioPricingFeeds(time, "/nonexistent/fixture");
 	feeds = { poyo, poyoBasis };
 	submit = ideogramAck;
