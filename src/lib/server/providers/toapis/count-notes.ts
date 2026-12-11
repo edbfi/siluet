@@ -35,6 +35,13 @@ export const countNotes: readonly CountNote[] = [
 		page: "d2e508dff1dd0961c22fbaf3df124ced76c153bcef965d5816aad1028238a5e6",
 		statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
 	},
+	// Wan 2.6's multi-shot option describes cinematic cuts (173–177); no output count is stated.
+	{
+		model: "wan2.6",
+		reviewed: "2026-12-10",
+		page: "a8a3e900f582e23b42b687a8b9fc5a61a35d16dc71e39c80cc6f4080819f90c9",
+		statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
+	},
 	// One page for both Wan 3.0 IDs (11, 49), read again for the Wan 3.0 amendment. Every note was
 	// rebound on 2026-12-09, after a review proved that its page and the status guide changed only
 	// ToAPIs' API host.

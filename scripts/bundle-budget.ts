@@ -251,12 +251,17 @@ import type { Plugin } from "vite";
  * Reusing the field tables for both providers' image rows and sharing the video cells' wire names
  * and values reduced the standalone M5 build to 710,043 emitted bytes, 14,949 under the ceiling.
  * Expanded rows retain their values and property order.
+ * The Wan 2.6 size admission on main at 07d799d emitted 723,338 bytes. Keeping video Review
+ * representatives out of the browser reduced that to 720,984 bytes, leaving 4,008 bytes
+ * under the same ceiling.
  *
  * The Activity strip on the stored-prompt base packs five catalog projections into the client.
  * At 024b436 it emitted 720,730 bytes of JavaScript and CSS, leaving 4,262 bytes of headroom.
  * After the Jobs announcement fix (07a19dd) and the merge of G14c (c9e6a1a), production and
- * the WAV fixture each emit 722,324 bytes, leaving 2,668 bytes. The G14c qualification
- * fixture emits 722,316 bytes, leaving 2,676 bytes.
+ * the WAV fixture each emitted 722,324 bytes, leaving 2,668 bytes. The G14c qualification
+ * fixture emitted 722,316 bytes, leaving 2,676 bytes. After merging Wan 2.6 size admission
+ * (7a02139), production and the WAV fixture each emitted 720,493 bytes, leaving 4,499 bytes.
+ * The G14c qualification fixture emitted 720,485 bytes, leaving 4,507 bytes.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
