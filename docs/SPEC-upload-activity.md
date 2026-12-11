@@ -1,6 +1,6 @@
 # Upload activity · V1
 
-**Approved baseline after council round 3 (2026-12-09). Council approved the D2 batch revision on 2026-12-10 after round 5.** The baseline follows [D1](decisions.md#uploads-in-the-background) and the [Uploads 2 amendments](#8-amendments). The batch revision follows the owner's [choice of mockup D2](decisions.md#owner-decisions-2026-12-09). The draft identity, reuse deadline and live capacity amendments below await council re-review.
+**Approved baseline after council round 3 (2026-12-09). Council approved the D2 batch revision on 2026-12-10 after round 5.** The baseline follows [D1](decisions.md#uploads-in-the-background) and the [Uploads 2 amendments](#8-amendments). The batch revision follows the owner's [choice of mockup D2](decisions.md#owner-decisions-2026-12-09). Council approved the amended draft identity, receipt reuse and dispatch capacity rules on 2026-12-11.
 
 A creator attaches local images, and with [Uploads 2](SPEC-uploads-2.md) video and audio clips, to edit, reference and frame modes. Today they wait for each file to be cleaned before Review, then see a phase label and no figure while Siluet uploads it. A second Poyo.ai job is refused with "Upload busy · nothing sent", and one slow or failed upload ends the job. After this spec:
 
