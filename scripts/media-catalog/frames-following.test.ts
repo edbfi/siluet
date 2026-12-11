@@ -277,7 +277,8 @@ describe("T5: the input-following rows without a ratio", () => {
 				14 + // The WebM example holds lift (2026-12-10): four text keys and 16 options are covered, six 4k cells join.
 				16 - // ToAPIs Nano Banana 3 covers four keys and adds 20 uncovered option items.
 				2 - // Host and maker frame documentation (2026-12-10) lifts nine frame holds.
-				12, // C1 covers five net pending items and seven unknown items.
+				12 - // C1 covers five net pending items and seven unknown items.
+				5, // G14c covers five pending text cells.
 		);
 	});
 });
@@ -528,7 +529,8 @@ describe("T6: the input-following rows with a ratio", () => {
 				14 + // The WebM example holds lift (2026-12-10): four text keys and 16 options are covered, six 4k cells join.
 				16 - // ToAPIs Nano Banana 3 covers four keys and adds 20 uncovered option items.
 				2 - // Host and maker frame documentation (2026-12-10) lifts nine frame holds.
-				12, // C1 covers five net pending items and seven unknown items.
+				12 - // C1 covers five net pending items and seven unknown items.
+				5, // G14c covers five pending text cells.
 		);
 	});
 });
@@ -745,7 +747,8 @@ describe("T7: the explicit-ratio rows", () => {
 				14 + // The WebM example holds lift (2026-12-10): four text keys and 16 options are covered, six 4k cells join.
 				16 - // ToAPIs Nano Banana 3 covers four keys and adds 20 uncovered option items.
 				2 - // Host and maker frame documentation (2026-12-10) lifts nine frame holds.
-				12, // C1 covers five net pending items and seven unknown items.
+				12 - // C1 covers five net pending items and seven unknown items.
+				5, // G14c covers five pending text cells.
 		);
 	});
 });

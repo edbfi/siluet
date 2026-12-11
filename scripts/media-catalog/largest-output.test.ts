@@ -117,10 +117,7 @@ const unchangedImage: Record<string, string> = {
 /** The video rows whose start G16 moves (plan §1). */
 const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	"flux-3-max/text-to-video text-to-video": { resolution: ["720p", "1080p"] },
-	"flux-3/text-to-video text-to-video": {
-		aspect_ratio: ["21:9", "4:3"],
-		resolution: ["720p", "1080p"],
-	},
+	"flux-3/text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 	"gemini-omni-1.1-flash text-to-video": { resolution: ["720p", "1080p"] },
 	"gemini-omni-1.1-flash first-frame-to-video": { resolution: ["720p", "1080p"] },
 	"gemini-omni-1.1-flash first-and-last-frame-to-video": { resolution: ["720p", "1080p"] },

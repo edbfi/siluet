@@ -22,10 +22,38 @@ export type TextFrameCalibration = {
 	readonly mixedDelivery: TextFramePeaks;
 };
 
-// Add only after the dedicated held-row runs and the offline journeys pass. The verifier
-// entries are the per-runner maxima across isolated fixtures. The other entries are ordinary
-// frame control peaks. Store bytes, citing the reviewed hosted records with each entry.
-export const textFrameCalibrations: readonly TextFrameCalibration[] = [];
+// PR #213, run 48711412292 attempt 1, checkout 16a5b02c772a07c74fd62c0dd4518e1f619f89a9
+// (same tree as c9e6a1a). Reproduce from the GALLERY-G14C records for each digest below.
+// Verifier entries are the per-runner maxima of the isolated fixtures. Save and delivery
+// entries are the ordinary-frame control peaks, all in bytes.
+// Linux arm64: https://github.com/edbfi/siluet/actions/runs/48711412292/job/149735438915
+// macOS arm64: https://github.com/edbfi/siluet/actions/runs/48711412292/job/149735438835
+// Linux x64: https://github.com/edbfi/siluet/actions/runs/48711412292/job/149735438941
+export const textFrameCalibrations: readonly TextFrameCalibration[] = [
+	{
+		model: "seedance-2",
+		digest: "c896ade93f1dd953bf572d2eb16bd35ffa7b0b5f0b9f38b006d1b6f3223f3a41",
+		allowances: ["seedance-2-1080p-4x3-v1", "seedance-2-1080p-3x4-v1", "seedance-2-1080p-21x9-v1"],
+		verifier: { linuxArm64: 87_703_552, macOSArm64: 43_713_536 },
+		automaticSave: { linuxArm64: 195_420_160, macOSArm64: 112_527_360 },
+		videoDelivery: { linuxArm64: 186_040_320, macOSArm64: 110_987_264 },
+		mixedDelivery: { linuxArm64: 942_125_056, macOSArm64: 857_018_368 },
+	},
+	{
+		model: "flux-3/text-to-video",
+		digest: "0114e7dd5a100be5ee65b6aefe5ad0bb7d49849ec26823d702ec5edcbf9f1423",
+		allowances: [
+			"flux-3-text-1080p-21x9-v1",
+			"flux-3-text-1080p-2x1-v1",
+			"flux-3-text-1080p-16x9-v1",
+			"flux-3-text-1080p-9x16-v1",
+		],
+		verifier: { linuxArm64: 88_051_712, macOSArm64: 43_320_320 },
+		automaticSave: { linuxArm64: 194_551_808, macOSArm64: 111_790_080 },
+		videoDelivery: { linuxArm64: 183_713_792, macOSArm64: 111_052_800 },
+		mixedDelivery: { linuxArm64: 943_632_384, macOSArm64: 786_698_240 },
+	},
+];
 
 export function textFrameBudget(peaks: TextFramePeaks) {
 	const { linuxArm64, macOSArm64 } = peaks;
