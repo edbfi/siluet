@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
 import sharp from "sharp";
+import {
+	type qwenWebpProfile,
+	withinQwenWebpDimensions,
+} from "../../../shared/image-studio/local-webp";
 import { maxLocalWebpBytes } from "../../../shared/media-staging/limits";
 import { type Chunk, walkWebp } from "../image-media/webp-container";
 import { checkIccProfile } from "./icc-profile";
@@ -140,7 +144,11 @@ async function sampleDigest(bytes: Buffer, width: number, height: number, signal
 
 export async function prepareWebp(
 	input: Uint8Array,
-	{ clean, signal }: { clean: boolean; signal: AbortSignal },
+	{
+		clean,
+		signal,
+		profile,
+	}: { clean: boolean; signal: AbortSignal; profile?: typeof qwenWebpProfile },
 ) {
 	signal.throwIfAborted();
 	if (input.byteLength > maxLocalWebpBytes) refuse("limit");
@@ -149,6 +157,11 @@ export async function prepareWebp(
 	if (container.kind !== "still") return refuse("layout");
 	const { width, height, chunks } = container;
 	if (!withinWebpDimensions({ width, height })) refuse("limit");
+	if (profile && !withinQwenWebpDimensions({ width, height }))
+		throw new PreparationError("declined", [
+			"Qwen Image 3.0 requires 384–3,072 pixels per side.",
+			advice,
+		]);
 	inspectMetadata(bytes, chunks);
 	const samples = await sampleDigest(bytes, width, height, signal);
 	const copy = clean ? withoutMetadata(bytes, chunks) : bytes;

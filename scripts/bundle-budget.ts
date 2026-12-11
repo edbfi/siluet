@@ -280,6 +280,11 @@ import type { Plugin } from "vite";
  * In the WAV fixtures, Image is the same and Video grows from 574 to 10,662 (+10,088).
  * All 242 picker options and 81 Review-only panels match main, including the two held ToAPIs
  * Hailuo models. Wan 2.6 is a Queue choice on both builds.
+ * With main b002a2c4 (Qwen WebP qualification), production and WAV fixture builds each emit
+ * 717,232 bytes (7,760 free), 4,082 fewer than main's 721,314. The Qwen fixture emits 717,475
+ * bytes (7,517 free) and G14c emits 717,216 (7,776 free). The authenticated raw Image and Video
+ * responses retain the sizes above, and all 242 picker options and 81 Review-only panels match
+ * main. The WAV and G14c fixtures also retain all picker options.
  *
  * The v0.1.0 release roadmap (tasks/todo.md) keeps the 708 KiB cap and requires at least
  * 2 KiB of headroom. Recover room by dropping code the browser never reads.

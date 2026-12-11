@@ -179,12 +179,17 @@ export const repeatMessage = (
 export const publicReferenceUrlError =
 	"Enter a public HTTP or HTTPS URL without a username or password.";
 
-const isStageable = ({ type, name }: File, webp: boolean) => {
+export const isWebpReferenceFile = ({ type, name }: File) =>
+	/^image\/webp$/i.test(type) ||
+	((!type || type === "application/octet-stream") && /\.webp$/i.test(name));
+
+const isStageable = (file: File, webp: boolean) => {
+	const { type, name } = file;
 	const generic = !type || type === "application/octet-stream";
 	return (
 		/^image\/(jpeg|png)$/i.test(type) ||
 		(generic && /\.(jpe?g|png)$/i.test(name)) ||
-		(webp && (/^image\/webp$/i.test(type) || (generic && /\.webp$/i.test(name))))
+		(webp && isWebpReferenceFile(file))
 	);
 };
 

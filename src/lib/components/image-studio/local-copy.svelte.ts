@@ -108,6 +108,7 @@ type Pool = {
 	deletes: PendingDeletes;
 	/** Sentences a size refusal adds, such as a video frame's upload limit (G8c); read when shown. */
 	limitNote: () => string;
+	stageHeaders?: (file: File) => Record<string, string>;
 };
 
 /**
@@ -347,7 +348,10 @@ export class LocalCopy {
 			return await authenticatedXhr(sessionClient())(this.#route, {
 				method: "POST",
 				body: file,
-				headers: { "Content-Type": "application/octet-stream" },
+				headers: {
+					"Content-Type": "application/octet-stream",
+					...this.#pool.stageHeaders?.(file),
+				},
 				signal: abort.signal,
 				siluetSession: this.#session,
 				onStart: (again) => {
@@ -495,6 +499,7 @@ export class LocalCopies {
 		/** A reactive getter for the sentences a size refusal adds (G8c), such as a frame's limits. */
 		limitNote: () => string = () => "",
 		audio: () => boolean = () => false,
+		stageHeaders?: (file: File) => Record<string, string>,
 	) {
 		this.#watch = new CleaningWatch(cleaning);
 		const pool: Pool = {
@@ -502,6 +507,7 @@ export class LocalCopies {
 			turn: oneAtATime(),
 			deletes: new PendingDeletes(),
 			limitNote,
+			stageHeaders,
 		};
 		this.#slots = new SlotFiles(
 			(file) => new LocalCopy(file, pool, audio()),

@@ -3,7 +3,7 @@
 // qualifies. Unlike released operations, they keep no hand-written descriptor; their composer
 // and request come from their queue row.
 import { klingSetKey } from "../gallery/kling-image-set";
-import { briaWebpKey, localWebpClass } from "../image-studio/bria-webp";
+import { briaWebpKey, localWebpClass } from "../image-studio/local-webp";
 import type { FilteringEvidence } from "./filtering";
 import type { QueueKey } from "./queue-row";
 
