@@ -17,6 +17,15 @@ const jobsData = "**/jobs/__data.json*";
 const promptPath = (id: string) => `/jobs/${id}/prompt`;
 const disclosure = (page: Page) => page.locator("#job-image details");
 
+async function returnToJobs(page: Page) {
+	await page.evaluate(() => {
+		for (const value of ["hidden", "visible"]) {
+			Object.defineProperty(document, "visibilityState", { value, configurable: true });
+			document.dispatchEvent(new Event("visibilitychange"));
+		}
+	});
+}
+
 async function seed(directory: string, fault?: "deleting" | "unavailable") {
 	const now = Date.now();
 	const quote = JSON.stringify({ status: "unknown", reason: "missing-feed", maxAttempts: 1 });
@@ -168,10 +177,7 @@ test("Jobs projects previews and fetches plain text on every disclosure open", a
 
 		// This history is settled. Returning to the tab is enough to load it again.
 		const reload = page.waitForRequest(jobsData);
-		await page.evaluate(() => {
-			Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
-			document.dispatchEvent(new Event("visibilitychange"));
-		});
+		await returnToJobs(page);
 		await reload;
 		await expect(summary).toBeVisible();
 		const job = page.locator("#job-image");
@@ -591,12 +597,7 @@ test("mounted Jobs recovers from a restored backup after receiving a live revisi
 		const refreshed = page.waitForResponse(
 			(response) => response.url().includes("/jobs/__data.json") && response.ok(),
 		);
-		await page.evaluate(() => {
-			Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
-			document.dispatchEvent(new Event("visibilitychange"));
-			Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
-			document.dispatchEvent(new Event("visibilitychange"));
-		});
+		await returnToJobs(page);
 		await refreshed;
 		await expect(summary).toBeVisible();
 		await summary.click();
