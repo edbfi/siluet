@@ -133,7 +133,7 @@ let revalidate = $state(false);
 let snapshot = $state.raw<Activity>();
 let requested = new Set<string>();
 let retryOnPoll = false;
-async function refreshHistory(fromVisibility = false) {
+async function refreshHistory() {
 	const before = data;
 	refreshing = true;
 	let applied = false;
@@ -144,8 +144,7 @@ async function refreshHistory(fromVisibility = false) {
 	} catch {
 		// A later poll can retry a rejected invalidation.
 	}
-	if (!applied) requested.clear();
-	retryOnPoll = !applied && (retryOnPoll || fromVisibility);
+	retryOnPoll = !applied;
 	refreshing = false;
 }
 
@@ -198,12 +197,11 @@ $effect(() => {
 				);
 		}
 	}
-	const fromVisibility = revalidate || retryOnPoll;
-	const shouldRefresh = fromVisibility || [...changes].some((change) => !requested.has(change));
+	const shouldRefresh =
+		revalidate || retryOnPoll || [...changes].some((change) => !requested.has(change));
 	revalidate = false;
-	retryOnPoll = false;
 	requested = changes;
-	if (shouldRefresh) void refreshHistory(fromVisibility);
+	if (shouldRefresh) void refreshHistory();
 });
 
 // What automatic Save has done with a completed result (D9).
@@ -276,10 +274,7 @@ const historyDelay = $derived.by(() => {
 });
 $effect(() => {
 	if (!visible || refreshing || !Number.isFinite(historyDelay)) return;
-	const timer = window.setTimeout(
-		() => void refreshHistory(),
-		Math.min(historyDelay, 2_147_483_647),
-	);
+	const timer = window.setTimeout(refreshHistory, Math.min(historyDelay, 2_147_483_647));
 	return () => window.clearTimeout(timer);
 });
 
