@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { readdir, readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import bundledPrice from "../../../../../pricing/v1/poyo.json";
 import bundledBasis from "../../../../../pricing/v1/poyo-basis.json";
@@ -183,14 +184,22 @@ const outcomes = [
 	["accepted task", 200, "", 200, "waiting", null, 1],
 ] as const;
 
-test.each(formats.flatMap((format) => outcomes.map((row) => [format, ...row] as const)))(
-	"Bria %s %s keeps one attempt across restart",
-	async (format, label, uploadStatus, expiry, submitStatus, state, stop, posts) => {
+const receiptCases = formats.flatMap((format) =>
+	outcomes.flatMap(([label, status, ...outcome]) => {
+		const modes = format === "gif" && status !== 200 ? ["original", "cleaned"] : ["cleaned"];
+		return modes.map((mode) => [format, label, mode, status, ...outcome] as const);
+	}),
+);
+
+test.each(receiptCases)(
+	"Bria %s %s (%s) preserves the job across restart",
+	async (format, label, mode, uploadStatus, expiry, submitStatus, state, stop, posts) => {
+		const clean = mode === "cleaned";
 		const directory = await createOwnerDirectory();
 		let installation = await openRuntimeInstallation(directory);
 		const now = Date.parse(bundledPrice.confirmedAt);
 		let clock = now;
-		const diagnostics = await createDiagnostics(directory, {
+		let diagnostics = await createDiagnostics(directory, {
 			clock: { now: () => clock },
 			interval: null,
 		});
@@ -202,7 +211,13 @@ test.each(formats.flatMap((format) => outcomes.map((row) => [format, ...row] as 
 		const file = await input(format, false);
 		const mime = `image/${format}`;
 		const echoesMetadata = format === "gif" && uploadStatus !== 200;
-		const expectedBytes = echoesMetadata ? file.buffer : file.cleaned;
+		const marker = clean ? "slttestgif12" : gifMarker;
+		// Global palette starts at byte 13. These bytes survive validated lossless cleaning.
+		if (echoesMetadata && clean) {
+			file.buffer.write(marker, 13);
+			file.cleaned.write(marker, 13);
+		}
+		const expectedBytes = clean ? file.cleaned : file.buffer;
 		const url = `https://files.example.org/bria-receipt.${format}?sig=fixture-bria-only`;
 		const uploads: File[] = [];
 		const requests: unknown[] = [];
@@ -215,19 +230,19 @@ test.each(formats.flatMap((format) => outcomes.map((row) => [format, ...row] as 
 				if (!(part instanceof File)) throw new Error("Expected an uploaded file.");
 				uploads.push(part);
 				if (echoesMetadata) {
-					expect(Buffer.from(await part.arrayBuffer()).includes(gifMarker)).toBe(true);
-					const headers = { "x-request-id": gifMarker };
+					expect(Buffer.from(await part.arrayBuffer()).includes(marker)).toBe(true);
+					const headers = { "x-request-id": marker };
 					if (uploadStatus === 429 && uploads.length === 1)
-						return new Response(gifMarker, {
+						return new Response(marker, {
 							status: uploadStatus,
-							headers: { ...headers, "content-type": `text/${gifMarker}` },
+							headers: { ...headers, "content-type": `text/${marker}` },
 						});
 					return Response.json(
 						{
 							success: false,
 							code: uploadStatus,
-							error: { message: gifMarker, type: gifMarker, reason: gifMarker },
-							request_id: gifMarker,
+							error: { message: marker, type: marker, reason: marker },
+							request_id: marker,
 						},
 						{ status: uploadStatus, headers },
 					);
@@ -292,7 +307,7 @@ test.each(formats.flatMap((format) => outcomes.map((row) => [format, ...row] as 
 		};
 		try {
 			await claimOwner(installation, owner.owner, owner.session, now);
-			if (echoesMetadata) await mediaCleaning(installation).set(false, 0);
+			if (!clean) await mediaCleaning(installation).set(false, 0);
 			await providerStore(installation).save("poyo", "fixture-bria-key", now, false, 0);
 			const { queue, stages } = await start();
 			const prepared = await createMediaPreparation(installation)(
@@ -332,11 +347,24 @@ test.each(formats.flatMap((format) => outcomes.map((row) => [format, ...row] as 
 			);
 			if (echoesMetadata) {
 				await diagnostics.flush();
+				const folder = join(directory, "diagnostics");
+				const names = await readdir(folder);
+				expect(names).toContain("diagnostics.db");
+				for (const name of names.filter((file) => file.startsWith("diagnostics.db"))) {
+					expect((await readFile(join(folder, name))).includes(marker)).toBe(false);
+				}
+				const generation = diagnostics.generation;
+				await diagnostics.close();
+				diagnostics = await createDiagnostics(directory, {
+					clock: { now: () => clock },
+					interval: null,
+				});
+				expect(diagnostics.generation).toBe(generation);
 				const page = await readLog(
 					diagnostics,
 					new URLSearchParams({ job: accepted.jobId, report: "latest" }),
 				);
-				expect(JSON.stringify(page.events)).not.toContain(gifMarker);
+				expect(JSON.stringify(page.events)).not.toContain(marker);
 				const failures = page.events
 					.filter(({ type }) => type === "upload.attempt.failed" || type === "upload.failed")
 					.toReversed();
@@ -358,16 +386,29 @@ test.each(formats.flatMap((format) => outcomes.map((row) => [format, ...row] as 
 						providerCode: null,
 						excerpt: null,
 					});
-				const { report } = page;
-				if (!report || typeof report === "string") throw new Error("Missing support report.");
-				expect(report.text).not.toContain(gifMarker);
-				expect(report.text).toContain("Provider text withheld.");
-				expect(report.text).toContain(`Last HTTP status: ${uploadStatus}`);
-				expect(report.text).toContain(`Attempts: ${sentUploads} of 6`);
-				expect(report.text).toContain(`Siluet reason: ${reason}`);
-				expect(report.text).toContain(
-					`File: ${mime} · ${expectedBytes.length} bytes · ${expectedBytes.length} read by the transfer`,
-				);
+				const reports = [
+					{ selector: "latest", attempt: sentUploads },
+					...failures.map((event, index) => {
+						const id = page.reportIds[event.id];
+						expect(id).toBe(`${generation}.${event.id}`);
+						return { selector: id, attempt: index + 1 };
+					}),
+				];
+				for (const { selector, attempt } of reports) {
+					const { report } = await readLog(
+						diagnostics,
+						new URLSearchParams({ job: accepted.jobId, report: selector }),
+					);
+					if (!report || typeof report === "string") throw new Error("Missing support report.");
+					expect(report.text).not.toContain(marker);
+					expect(report.text).toContain("Provider text withheld.");
+					expect(report.text).toContain(`Last HTTP status: ${uploadStatus}`);
+					expect(report.text).toContain(`Attempts: ${attempt} of 6`);
+					expect(report.text).toContain(`Siluet reason: ${reason}`);
+					expect(report.text).toContain(
+						`File: ${mime} · ${expectedBytes.length} bytes · ${expectedBytes.length} read by the transfer`,
+					);
+				}
 			}
 			await installation.close();
 			installation = await openRuntimeInstallation(directory);
