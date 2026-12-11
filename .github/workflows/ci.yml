@@ -17,8 +17,9 @@ permissions: {}
 env:
   # For M1a's first PR run, read MP4-PREPARATION-BUDGET in the Actions run summary:
   # Media cleanup (ubuntu-24.04), Media cleanup (ubuntu-24.04-arm), and macOS (darwin).
-  # Before merge, set the shared ceiling to the largest runnerCeilingCandidateMiB
-  # and rerun all three on the new PR head. A blank ceiling records and fails.
+  # For each case (15MB, 30MB, 60MB, maximum), pin the largest runnerCeilingCandidateMiB
+  # across the three runners in one JSON object. A blank value collects figures and fails.
+  # Rerun all three on the updated head to enforce the four ceilings.
   MP4_RSS_MIB: ''
 # The head SHA keeps a new run from cancelling a newer head; main runs never cancel each other.
 # GitHub's docs don't say whether a re-run evaluates the group again. If it does, a re-run joins a group of its
