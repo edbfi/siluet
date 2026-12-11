@@ -5,7 +5,7 @@ import type { StudioDatabase } from "./installation";
 const schema = [
 	`CREATE TABLE installation_schema (
 	singleton INTEGER PRIMARY KEY CHECK (singleton=1),
-	version INTEGER NOT NULL CHECK (version=5)
+	version INTEGER NOT NULL CHECK (version=6)
 )`,
 	`CREATE TABLE auth_attempt (
 	id TEXT PRIMARY KEY NOT NULL,
@@ -227,6 +227,13 @@ const schema = [
 	`CREATE TABLE poyo_upload_start (
 	started INTEGER NOT NULL
 )`,
+	// Whether jobs save their prompts (SPEC-stored-prompts "Store"). The revision rises whenever
+	// `enabled` changes; prompts themselves live in `prompts/<revision>.db`, never here.
+	`CREATE TABLE prompt_storage (
+	singleton INTEGER PRIMARY KEY CHECK (singleton=1),
+	enabled INTEGER NOT NULL CHECK (enabled IN (0,1)),
+	revision INTEGER NOT NULL CHECK (revision>=0)
+)`,
 	`CREATE TABLE provider_credential (
 	provider TEXT PRIMARY KEY NOT NULL CHECK (provider IN ('poyo', 'toapis')),
 	revision INTEGER NOT NULL DEFAULT 0,
@@ -289,12 +296,13 @@ const schema = [
 	OR (state='completed' AND save_hold IS NULL AND (save_due IS NOT NULL OR save_attempt IS NOT NULL))`,
 	`CREATE INDEX image_job_tracking ON image_job (provider, submission_recorded_at) WHERE state IN ('waiting','running')`,
 	`CREATE INDEX image_job_phase_changed ON image_job (phase_changed_at)`,
-	`INSERT INTO installation_schema VALUES (1,5)`,
+	`INSERT INTO installation_schema VALUES (1,6)`,
 	`INSERT INTO provider_credential(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO provider_gate(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO factor_budget VALUES (1,0,0)`,
 	`INSERT INTO owner_security VALUES (1,0,0,0,0)`,
 	`INSERT INTO media_cleaning VALUES (1,1,0)`,
+	`INSERT INTO prompt_storage VALUES (1,1,0)`,
 	`INSERT INTO image_review_key VALUES (1,lower(hex(randomblob(32))))`,
 ];
 

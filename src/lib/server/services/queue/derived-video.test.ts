@@ -26,6 +26,7 @@ import { providerStore } from "../../db/provider-store";
 import type { CheckFetch } from "../../providers/connection-check";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
 import { createJobTracking } from "../jobs/tracking";
+import { sentinelPrompts } from "../prompts/sentinel.fixture";
 import { createVideoAccess } from "../providers/video-access";
 import { contractReader } from "./contract";
 import {
@@ -698,4 +699,86 @@ test("Seedance 2 refuses a current 14-second frame exception before any claim or
 	expect(fresh.blockers).toContain("This 1080p frame awaits Gallery qualification.");
 	expect(await imageJobStore(db).list()).toHaveLength(0);
 	expect(seen.posts).toBe(0);
+});
+
+describe("stored prompts at the derived video seam (SPEC-stored-prompts)", () => {
+	test("a claim saves its prompt and negative prompt only in prompts/, and a turn-off deletes them", async () => {
+		const sentinel = sentinelPrompts(db);
+		try {
+			const seen = calls();
+			const { queue } = await connected(seen, { prompts: sentinel.claims });
+			const model = "kling-2.5-turbo-pro";
+			const base = createDerivedVideoDraft(rowOf(model));
+			const body = (change: Record<string, unknown> = {}) => ({
+				draft: {
+					...base,
+					prompt: "sentinel-derived-video",
+					options: { ...base.options, negative_prompt: "sentinel-negative-text" },
+				},
+				operationKey: keyOf(model),
+				count: 1,
+				retryLimit: 0,
+				acceptUnknown: false,
+				...change,
+			});
+			const input = parseDerivedVideoRequest(body(), "review");
+			if (!input) throw new Error("Invalid fixture.");
+			const review = await queue.review("owner", input);
+			if (!("token" in review)) throw new Error(`Expected a Review, got ${JSON.stringify(review)}`);
+			const click = parseDerivedVideoRequest(
+				body({ acceptUnknown: true, token: review.token }),
+				"submit",
+			);
+			if (!click) throw new Error("Invalid click.");
+			const claimed = await queue.submit("owner", click);
+			if (!("jobId" in claimed))
+				throw new Error(`Expected a claim, got ${JSON.stringify(claimed)}`);
+			expect(seen.posts).toBe(1);
+			const saved = await sentinel.store.read(claimed.jobId);
+			expect(saved).toMatchObject({ studio: "video", prompt: "sentinel-derived-video" });
+			expect(JSON.parse(saved?.draft ?? "").text).toEqual({
+				negative_prompt: "sentinel-negative-text",
+			});
+			const markers = ["sentinel-derived-video", "sentinel-negative-text"];
+			await sentinel.expectOnlyInPrompts(markers);
+			sentinel.expectQuiet(markers);
+			await sentinel.turnOffAndExpectNone(markers);
+		} finally {
+			await sentinel.close();
+		}
+	});
+
+	test("a claim saves the reviewed options: an optional seed left empty is not saved", async () => {
+		const sentinel = sentinelPrompts(db);
+		try {
+			const seen = calls();
+			const { queue } = await connected(seen, { prompts: sentinel.claims });
+			const model = "wan2.5-text-to-video";
+			const base = createDerivedVideoDraft(rowOf(model));
+			const body = (change: Record<string, unknown> = {}) => ({
+				draft: { ...base, prompt: "A kite over dunes", options: { ...base.options, seed: "" } },
+				operationKey: keyOf(model),
+				count: 1,
+				retryLimit: 0,
+				acceptUnknown: false,
+				...change,
+			});
+			const input = parseDerivedVideoRequest(body(), "review");
+			if (!input) throw new Error("Invalid fixture.");
+			const review = await queue.review("owner", input);
+			if (!("token" in review)) throw new Error(`Expected a Review, got ${JSON.stringify(review)}`);
+			const click = parseDerivedVideoRequest(
+				body({ acceptUnknown: true, token: review.token }),
+				"submit",
+			);
+			if (!click) throw new Error("Invalid click.");
+			const claimed = await queue.submit("owner", click);
+			if (!("jobId" in claimed))
+				throw new Error(`Expected a claim, got ${JSON.stringify(claimed)}`);
+			const saved = JSON.parse((await sentinel.store.read(claimed.jobId))?.draft ?? "");
+			expect(Object.hasOwn(saved.options, "seed")).toBe(false);
+		} finally {
+			await sentinel.close();
+		}
+	});
 });

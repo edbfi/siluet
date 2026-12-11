@@ -26,6 +26,7 @@ import { openRuntimeInstallation } from "../../db/runtime-installation";
 import { imageContract } from "../../providers/poyo/image-contracts";
 import { createAutoSave } from "../gallery/auto-save";
 import { loadBundledPricing } from "../pricing/studio-feeds";
+import { sentinelPrompts } from "../prompts/sentinel.fixture";
 import { derivedRows } from "../queue/derived";
 import { fileDispatcher } from "./dispatch";
 import { createFileQueue } from "./queue";
@@ -1081,6 +1082,35 @@ describe("derived file edits", () => {
 		}
 	});
 
+	test("a derived file claim saves the count validation supplied, not only the submitted options", async () => {
+		const h = await harness();
+		const sentinel = sentinelPrompts(h.db);
+		try {
+			const api = await h.queue({ prompts: sentinel.claims });
+			const slots: Slot[] = [await h.staged(1), remote];
+			const { n: _count, ...options } = createDerivedDraft(wan).options;
+			const withoutCount = (value: ReturnType<typeof body>) => ({
+				...value,
+				draft: { ...value.draft, options },
+			});
+			const review = await api.review(h.scope, parse(withoutCount(body(wan, slots))));
+			if (!("token" in review)) throw new Error(`Expected Review: ${JSON.stringify(review)}`);
+			const clicked = click(wan, slots, review);
+			const claimed = await api.submit(h.scope, {
+				...clicked,
+				draft: { ...clicked.draft, options },
+			});
+			if (!("jobId" in claimed)) throw new Error(`Expected a claim: ${JSON.stringify(claimed)}`);
+			const saved = JSON.parse((await sentinel.store.read(claimed.jobId))?.draft ?? "");
+			expect(saved.options).toMatchObject({ n: 1 });
+			await h.edited;
+			await api.close();
+		} finally {
+			await sentinel.close();
+			await h.close();
+		}
+	});
+
 	test("a claimed Review replays after a re-pin removes its row; a new claim on a missing or narrowed row is stale", async () => {
 		const h = await harness();
 		try {
@@ -1351,4 +1381,77 @@ describe("derived file edits", () => {
 			await h.close();
 		}
 	});
+});
+
+test("a file image claim saves its prompt only in prompts/; turned off mid-upload, it still sends the reviewed prompt", async () => {
+	const root = await createOwnerDirectory();
+	const db = await openRuntimeInstallation(root);
+	const stages = await openTestStages(db);
+	const sentinel = sentinelPrompts(db);
+	const clock = Date.now();
+	const scope = { owner: "creator", session: "session-digest", draft: crypto.randomUUID() };
+	try {
+		const credentials = providerStore(db);
+		await claimOwner(db, scope.owner, scope.session, clock);
+		await credentials.save("poyo", "reviewed-credential", clock, true, 0);
+		const bytes = new Uint8Array([4, 2]);
+		const stage = await stages.put(scope, {
+			bytes,
+			digest: createHash("sha256").update(bytes).digest("hex"),
+			size: bytes.length,
+			mime: "image/png",
+			transform: "none",
+			revision: 0,
+			rotated: false,
+			width: 1,
+			height: 1,
+		});
+		const marker = "sentinel-file-image";
+		const draft = { ...createSeedreamDraft("poyo", "edit"), prompt: marker };
+		const request = parsedRequest(orderedBody(draft, [stage]));
+		const uploading = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const edited = Promise.withResolvers<string>();
+		const dispatch = fileDispatcher(db, "runtime", () => {}, {
+			pin: async () => async () => {
+				throw new Error("unexpected transport");
+			},
+			balance: async () => "12",
+			async upload() {
+				uploading.resolve();
+				await release.promise;
+				return { kind: "ready", url: "https://storage.example.org/ref" };
+			},
+			async edit(_provider, _key, wire) {
+				edited.resolve(JSON.stringify(wire.body));
+				return { kind: "accepted", taskId: "fixture-id" };
+			},
+		});
+		const api = await createFileQueue(db, "runtime", stages, credentials.credential, dispatch, {
+			loadFeeds: async () => ({}),
+			prompts: sentinel.claims,
+		});
+		const review = await api.review(scope, request);
+		if (!("token" in review)) throw new Error("Missing file Review");
+		const claimed = await api.submit(scope, clickFor(request, review));
+		if (!("jobId" in claimed)) throw new Error(`Expected a claim: ${JSON.stringify(claimed)}`);
+		await uploading.promise;
+		const saved = await sentinel.store.read(claimed.jobId);
+		expect(saved).toMatchObject({ studio: "image", prompt: marker });
+		expect(saved?.draft).not.toContain("storage.example.org");
+		await sentinel.expectOnlyInPrompts([marker], [stages.directory]);
+		// Storing goes off while the job is still uploading: its stored copy goes, its send does not.
+		await sentinel.turnOffAndExpectNone([marker], [stages.directory]);
+		release.resolve();
+		const sent = JSON.parse(await edited.promise);
+		expect(sent.input.prompt).toBe(marker);
+		await sentinel.expectNone([marker], [stages.directory]);
+		sentinel.expectQuiet([marker]);
+		await api.close();
+	} finally {
+		await sentinel.close();
+		await stages.close();
+		await db.close();
+		await rm(root, { recursive: true, force: true });
+	}
 });

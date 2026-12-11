@@ -30,9 +30,10 @@ bun run start
 
 Open the setup URL printed in the terminal, paste the claim token, and choose a password. Later starts open at `http://127.0.0.1:3000`.
 
-- Data lives in `~/.local/share/siluet` (or `$XDG_DATA_HOME/siluet`). Set `SILUET_DATA_DIR` for a separate installation, and back up the whole directory while Siluet is stopped. If Siluet reports the old development schema, keep that directory as a backup and set `SILUET_DATA_DIR` to a new empty directory.
+- Data lives in `~/.local/share/siluet` (or `$XDG_DATA_HOME/siluet`). Set `SILUET_DATA_DIR` for a separate installation, and back up the whole directory while Siluet is stopped. Saved prompts are in its `prompts/` folder, which a backup can leave out. If Siluet reports the old development schema, keep that directory as a backup and set `SILUET_DATA_DIR` to a new empty directory.
 - Image Studio and Video Studio share one Gallery. Video Studio creates clips from a prompt, optionally guided by public frame URLs, or edits a clip from a public video URL. Review shows the limits each clip must meet to save there.
 - Siluet removes metadata from every attached image before upload. Turn this off in Settings → Privacy.
+- Siluet saves each job's prompt and options on this computer. Turn this off in Settings → Privacy; turning it off deletes every saved prompt.
 - An authenticator is optional. Add one in Settings → Security.
 - Each browser keeps a sign-in key for this exact address and needs JavaScript. Sign in again if you change ports, use `[::1]` instead of `127.0.0.1`, or clear site data.
 - Locked out? Stop Siluet and run `bun run owner:recover`.

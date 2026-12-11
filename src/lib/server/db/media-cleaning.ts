@@ -15,6 +15,16 @@ export async function readCleaningIn(tx: Pick<InstallationTransaction, "get">) {
 	return setting(await tx.get<Row>(select));
 }
 
+/** Store `enabled` in an open transaction, raising the revision only on a change. */
+export async function writeCleaningIn(tx: Pick<InstallationTransaction, "get">, enabled: boolean) {
+	const stored = setting(await tx.get<Row>(select));
+	if (stored.enabled === enabled) return stored;
+	return setting(
+		await tx.get<Row>(sql`UPDATE media_cleaning SET enabled=${Number(enabled)},
+			revision=revision+1 WHERE singleton=1 RETURNING enabled, revision`),
+	);
+}
+
 /** The owner's cleaning setting (D10). A failed read refuses; it never picks a mode. */
 export function mediaCleaning({ use }: Pick<Installation, "use">) {
 	return {
@@ -29,13 +39,7 @@ export function mediaCleaning({ use }: Pick<Installation, "use">) {
 					async (tx) => {
 						const stored = setting(await tx.get<Row>(select));
 						if (stored.revision !== expectedRevision) return { saved: false, ...stored };
-						if (stored.enabled === enabled) return { saved: true, ...stored };
-						const next = setting(
-							await tx.get<Row>(sql`UPDATE media_cleaning SET enabled=${Number(enabled)},
-								revision=revision+1 WHERE singleton=1 AND revision=${expectedRevision}
-								RETURNING enabled, revision`),
-						);
-						return { saved: true, ...next };
+						return { saved: true, ...(await writeCleaningIn(tx, enabled)) };
 					},
 					{ behavior: "immediate" },
 				),
