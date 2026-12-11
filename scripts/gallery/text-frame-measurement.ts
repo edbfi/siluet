@@ -1,4 +1,3 @@
-import { resolve } from "node:path";
 import {
 	textFrameBudgets,
 	textFrameCalibrations,
@@ -24,10 +23,7 @@ if (import.meta.main) {
 }
 
 export async function rssUnit() {
-	const answer = await isolated(
-		resolve("scripts/gallery/text-frame-measurement.ts"),
-		"--calibrate",
-	);
+	const answer = await isolated(import.meta.path, "--calibrate");
 	const unit = Number(answer);
 	if (unit !== 1 && unit !== 1024)
 		throw new Error(`Invalid maxRSS unit: ${JSON.stringify(answer)}.`);

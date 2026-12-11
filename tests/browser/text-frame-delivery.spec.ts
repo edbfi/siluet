@@ -14,7 +14,7 @@ import { buildRoot, candidateFor, clipProvider, peakEnv, readPeak } from "./text
 
 test.skip(
 	process.env.SILUET_G14C_DELIVERY !== "1",
-	"Runs in the dedicated G14c delivery budget job.",
+	"Runs during G14c delivery budget measurement.",
 );
 type GalleryBounds = Awaited<ReturnType<typeof generateGalleryBounds<"png67">>>;
 let bounds: GalleryBounds | undefined;

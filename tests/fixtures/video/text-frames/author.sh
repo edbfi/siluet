@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Author these small AVC GOPs with FFmpeg 9.1 and libx264. CI builds the MP4s using Bun.
 set -euo pipefail
 cd "$(dirname "$0")"

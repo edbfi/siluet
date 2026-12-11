@@ -13,8 +13,13 @@ const flux = {
 } as const;
 
 export const textFrameProfiles = {
-	"seedance-2": { seconds: 15, source: "BytePlus", frames: seedance },
-	"flux-3/text-to-video": { seconds: 20, source: "Black Forest Labs", frames: flux },
+	"seedance-2": { label: "Seedance 2", seconds: 15, source: "BytePlus", frames: seedance },
+	"flux-3/text-to-video": {
+		label: "FLUX 3",
+		seconds: 20,
+		source: "Black Forest Labs",
+		frames: flux,
+	},
 } as const;
 export type TextFrameModel = keyof typeof textFrameProfiles;
 type FrameOf<T> = T[keyof T];
