@@ -12,6 +12,9 @@ import {
 	pricingCachePath,
 } from "../../src/lib/server/services/pricing/local-feed";
 
+/** A deterministic clock for queue tests that price from the real bundled pair. */
+export const bundledPoyoTime = Date.parse(bundledFeed.confirmedAt);
+
 /** The cached pair; `basis: false` leaves the feed without its basis, so no derived row quotes. */
 export async function writeBundledPricing(cacheHome: string, { basis = true } = {}) {
 	// A cache replaces the bundle only with a confirmation of the same revision at least as recent.

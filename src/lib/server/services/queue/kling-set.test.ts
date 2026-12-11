@@ -3,6 +3,7 @@ import { readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import sharp from "sharp";
+import { bundledPoyoTime } from "../../../../../tests/fixtures/derived-pricing";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { klingSeriesSave, klingSetKey } from "../../../shared/gallery/kling-image-set";
 import { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
@@ -156,7 +157,6 @@ test("a series prices two requested images with the operation rate and its match
 });
 
 type Studio = Awaited<ReturnType<typeof start>>;
-const epoch = Date.parse("2026-12-10T10:00:00Z");
 const owner = "fixture-owner";
 let time: number;
 let feeds: PricingFeeds;
@@ -176,7 +176,7 @@ beforeAll(async () => {
 	panels = await seriesPanels();
 });
 beforeEach(async () => {
-	time = epoch;
+	time = bundledPoyoTime;
 	const { poyo, poyoBasis } = await loadStudioPricingFeeds(
 		time,
 		directory ?? "/nonexistent/fixture",
@@ -336,7 +336,7 @@ test("D2 acceptance and replay after restart and catalog removal share the origi
 	expect(accepted).toMatchObject({
 		state: "waiting",
 		task_id: seriesTask,
-		poll_deadline: epoch + 300_000,
+		poll_deadline: bundledPoyoTime + 300_000,
 	});
 	expect(JSON.parse(accepted?.contract ?? "null")).toMatchObject({
 		save: klingSeriesSave(2),

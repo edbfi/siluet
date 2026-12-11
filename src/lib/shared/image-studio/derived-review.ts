@@ -379,7 +379,7 @@ const ideogramPresets: Readonly<Record<string, string>> = {
 
 type Options = Readonly<Record<string, unknown>>;
 
-/** The Nano Banana 3 guides specify RGBA PNG for a sent transparent background (lines 100 and 103). */
+/** The Nano Banana 3 guides specify RGBA PNG for a sent transparent background. */
 export function statedOutput(row: ReviewedRow, wire: Options) {
 	const { provider, model, route, operation } = row.key;
 	if (

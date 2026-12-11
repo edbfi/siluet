@@ -458,8 +458,8 @@ test("each image contract stores the revision of its provider's rows regardless 
 	// sequential set rows (4e95460a… on 13e6343 and 3ff13ec), and one output by default offers
 	// Kling Image 4.0's Images. Nano Banana 3 adds four ordinary rows, including optional person
 	// generation on both Official rows. Standard Nano Banana 3 and GPT-Image 2.6 Flare and
-	// Sunburst edits now preselect Auto size. Qwen text generation offers its negative prompt.
-	// Poyo.ai's revision moves with each re-pin.
+	// Sunburst edits now preselect Auto size. The Official page re-pin moves two bindings.
+	// Qwen text generation offers its negative prompt. Poyo.ai's revision moves with each re-pin.
 	// Claimed jobs replay from their stored contracts regardless of the current revision.
 	const revision = (provider: "poyo" | "toapis", route: string) =>
 		JSON.parse(
@@ -473,7 +473,7 @@ test("each image contract stores the revision of its provider's rows regardless 
 		"c7d4ccd0d394cc2d9c4d089666cd567fb6b4b3f3",
 	);
 	expect(revision("toapis", "POST /v1/images/generations")).toBe(
-		"ae30382270a94ef385c3d9d4e765c2c1f332cd87463f38969600077ac216bc4f",
+		"a9c6a0c21b2d2e5d9d1b8b8a76a9bb652e0b236787504ea09c08111bdb76f6cf",
 	);
 	expect(JSON.parse(videoJobContract(key("text-to-video"), null)).revision).toBe(
 		"c7d4ccd0d394cc2d9c4d089666cd567fb6b4b3f3",

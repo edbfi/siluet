@@ -2,6 +2,7 @@ import { flashEditAdmission, flashEditBlocker } from "#lib/server/providers/toap
 import { localWavQualified } from "#lib/server/services/file-edit/wav-qualification.ts";
 import { loadRunAgain } from "#lib/server/services/prompts/run-again.ts";
 import { videoPrefill } from "#lib/server/services/prompts/video-prefill.ts";
+import { extensionHolds } from "#lib/server/services/video-studio/extension-holds.ts";
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
 import {
 	parsePickerToken,
@@ -14,6 +15,12 @@ import {
 	toapisVideoComposer,
 	videoComposerRows,
 } from "#lib/shared/media-catalog/video-queue.ts";
+import {
+	firstFrameBasis,
+	firstFrameFraming,
+	firstFrameOperation,
+	firstFrameShapeLimit,
+} from "#lib/shared/video-studio/first-frame-framing.ts";
 import {
 	editAcceptance,
 	flashSourceHint,
@@ -37,6 +44,30 @@ const derived = new Set(
 	[...queuedVideoChoices, ...reviewOnlyVideoRows]
 		.map(({ provider, model }) => `${provider} ${model}`)
 		.filter((key) => !shipped.has(key)),
+);
+const reviewRows = [
+	...reviewOnlyVideoRows,
+	...extensionHolds.filter(
+		({ provider, model }) =>
+			!shipped.has(`${provider} ${model}`) && !derived.has(`${provider} ${model}`),
+	),
+];
+const firstFrameGuidance = new Map(
+	Object.entries(firstFrameFraming).map(([model, framing]) => [
+		model,
+		{
+			hold: framing.hold,
+			reviewDetail: framing.source
+				? `${firstFrameBasis(framing)} Siluet has a starting-frame range at ${framing.tiers.join(" and ")}.${framing.provider ? "" : " Poyo.ai has yet to confirm the same output dimensions for its route."}`
+				: undefined,
+			shapeLimits: new Map(
+				framing.tiers.flatMap((tier) => {
+					const ratio = firstFrameShapeLimit(model, firstFrameOperation, tier);
+					return ratio ? [[tier, ratio] as const] : [];
+				}),
+			),
+		},
+	]),
 );
 
 export const load: PageServerLoad = async ({ url, locals }) => {
@@ -97,6 +128,15 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 					({ key }) => key.provider === selected.provider && key.model === selected.model,
 				)?.key
 			: undefined;
+	const initialReviewOnly =
+		!initialReleased && !initialDerived
+			? reviewRows.find(
+					({ provider, model, operations }) =>
+						provider === (selected?.provider ?? "poyo") &&
+						model === (selected?.model ?? requested) &&
+						operations.includes("video-extension"),
+				)
+			: undefined;
 	return {
 		// A local frame's preparation mode (G8c). An unreadable setting leaves it unknown; preparation
 		// and Review refuse on the server.
@@ -111,12 +151,15 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		routes,
 		initialModel: initialReleased?.key ?? seedanceOperation.key,
 		initialDerived,
+		initialReviewOnly,
 		...(prefill && { prefill, disconnected }),
 		queueVideoModels: videoChoices,
 		// Serve each compact composer projection with the authenticated Video page.
 		poyoVideoComposer,
 		toapisVideoComposer,
 		poyoSeedance,
-		reviewOnlyVideoRows,
+		extensionHolds,
+		firstFrameGuidance,
+		reviewOnlyVideoRows: reviewRows,
 	};
 };

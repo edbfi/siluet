@@ -754,11 +754,11 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			sha256: "243eb7accb971c1a3aaf732225465a9be0468e02b0bc193dc18ced4c788bca0a",
 		},
 		// G11a admission review, read 2026-12-08: lines 98–99 (100–101 from 2026-12-09) list only the
-		// 2.5 and 2 Ext pages. On 2026-12-10 only line 43, the Nano Banana 3 Official summary, changed.
+		// 2.5 and 2 Ext pages. The 2026-12-11 re-pin changes only the Standard Nano summary at line 42.
 		{
 			kind: "toapis-index",
 			url: "https://docs.toapis.com/llms.txt",
-			sha256: "eea7acb2506b64b2c8faa0f4827001919589ce8d6b0b0b5a10eea9b5788c12f6",
+			sha256: "d77020e51db1a44cf0354f459459877a6690e2a0c6c7c7211ed696499dc29cc9",
 		},
 		{
 			kind: "toapis-guide",

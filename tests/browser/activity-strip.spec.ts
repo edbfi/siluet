@@ -358,6 +358,9 @@ test("an idle Jobs tab refreshes a failed download saved by another tab", async 
 			await retryRow.getByRole("button", { name: "Retry download" }).press("Enter");
 			const saved = { name: "Open saved image" };
 			await expect(retryRow.getByRole("link", saved)).toBeVisible({ timeout: 15_000 });
+			// A history response can show the saved image alongside a provisional status-read hold.
+			// Read again after Save so the cooldown comes from the completed status read.
+			await retryTab.reload();
 			await expect(retryRow.getByRole("button", { name: "Refresh status" })).toBeEnabled({
 				timeout: 8_000,
 			});
