@@ -397,14 +397,43 @@ test("the built report exports the same redacted text in both themes and keeps p
 		await expect(preview).not.toHaveValue(/BROWSER_ONLY_PROMPT/);
 		await close.press("Enter");
 		await expect(eventReport).toBeFocused();
+		await expect(page).not.toHaveURL(/[?&]report=/);
+		await expect(dialog).toHaveCount(0);
 
-		await eventReport.press("Enter");
-		await add.press("Enter");
+		// Focus Add prompt while the report mounts, before Ark's queued initial focus.
+		await eventReport.evaluate((link) => {
+			if (!(link instanceof HTMLAnchorElement)) throw new Error("Missing report link");
+			return new Promise<void>((resolve) => {
+				const observer = new MutationObserver(() => {
+					const button = document.querySelector<HTMLButtonElement>(
+						'[role="dialog"][data-state="open"] button[aria-controls$="-prompt"]',
+					);
+					if (!button) return;
+					observer.disconnect();
+					button.focus();
+					requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+				});
+				observer.observe(document.body, { childList: true, subtree: true });
+				link.click();
+			});
+		});
+		await expect(add).toBeFocused();
+		await page.keyboard.press("Enter");
 		await input.fill(manual);
 		// Browser navigation between selectors remounts the report without restoring the prompt.
-		await page.goBack();
+		const reportData = (report: boolean) =>
+			page.waitForResponse((response) => {
+				const url = new URL(response.url());
+				return url.pathname === `${path}/__data.json` && url.searchParams.has("report") === report;
+			});
+		const [back] = await Promise.all([reportData(false), page.goBack()]);
+		expect(back.status()).toBe(200);
 		await expect(dialog).toHaveCount(0);
-		await page.goForward();
+		await expect(row.getByRole("button", { name: /upload stopped/ })).toBeVisible();
+		const [forward] = await Promise.all([reportData(true), page.goForward()]);
+		expect(forward.status()).toBe(200);
+		await expect(close).toBeFocused();
+		await expect(preview).toHaveValue(/Prompt \(included by you\)\n {2}not included/);
 		await expect(preview).not.toHaveValue(/BROWSER_ONLY_PROMPT/);
 
 		await add.press("Enter");
@@ -416,6 +445,7 @@ test("the built report exports the same redacted text in both themes and keeps p
 		await page.goto(alternate.href);
 		await expect(preview).toHaveValue(/Provider: Poyo\.ai/);
 		await expect(preview).not.toHaveValue(/BROWSER_ONLY_PROMPT/);
+		await expect(close).toBeFocused();
 
 		await add.press("Enter");
 		await input.fill(manual);

@@ -16,6 +16,7 @@ let open = $state(true);
 let includePrompt = $state(false);
 let prompt = $state("");
 let preview = $state<HTMLTextAreaElement>();
+let content = $state<Element | null>(null);
 let closeButton = $state<HTMLButtonElement>();
 let copy = $state("");
 let attempt = 0;
@@ -37,6 +38,11 @@ function close() {
 	const url = new URL(page.url.href);
 	url.searchParams.delete("report");
 	void goto(url, { replace: true, reset: false });
+}
+
+function initialFocus() {
+	// Ark starts its focus trap on the next frame. Keep focus if it already moved inside.
+	return content?.contains(document.activeElement) ? false : (closeButton ?? null);
 }
 
 function returnFocus() {
@@ -81,12 +87,12 @@ function download() {
 	onOpenChange={({ open }) => {
 		if (!open) close();
 	}}
-	initialFocusEl={() => closeButton ?? null}
+	initialFocusEl={initialFocus}
 	finalFocusEl={returnFocus}
 >
 	<Dialog.Backdrop class="confirm-dialog__backdrop" />
 	<Dialog.Positioner class="confirm-dialog__positioner">
-		<Dialog.Content class="confirm-dialog__content diagnostic-log__report">
+		<Dialog.Content bind:ref={content} class="confirm-dialog__content diagnostic-log__report">
 			<Dialog.Title class="confirm-dialog__title">Provider support report</Dialog.Title>
 			<Dialog.Description class="confirm-dialog__description">
 				{reportWarning} Read this before you send it.
