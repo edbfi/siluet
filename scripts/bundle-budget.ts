@@ -251,9 +251,12 @@ import type { Plugin } from "vite";
  * Reusing the field tables for both providers' image rows and sharing the video cells' wire names
  * and values reduced the standalone M5 build to 710,043 emitted bytes, 14,949 under the ceiling.
  * Expanded rows retain their values and property order.
- * M2 slice 2 on c74d20c reached 725,913 bytes at the client build gate. Serving the existing
- * Image and Video picker choices in page data leaves 715,013 emitted bytes including the final
- * SvelteKit manifests, 9,979 under the cap.
+ * The M2 Jobs preview at 796a141 on base c74d20c reached 725,913 bytes at the client build gate.
+ * Moving the Image and Video picker projections into page data left 715,013 emitted bytes at
+ * f8b8661, including the final SvelteKit manifests. With #217's narrower Video picker data,
+ * production and WAV fixture builds each emit 714,872 bytes, 10,120 under the cap.
+ * Authenticated /video/__data.json with identical jobs and settings (identity encoding) fell
+ * from 15,738 to 10,772 bytes in production and from 15,746 to 10,780 in the WAV fixture.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
