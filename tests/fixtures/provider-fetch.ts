@@ -48,6 +48,7 @@ globalThis.fetch = new Proxy(globalThis.fetch, {
 		let path = endpoints.get(url.href);
 		if (url.href === "https://api.poyo.ai/api/common/upload/stream") path = "/poyo/upload";
 		if (url.href === "https://toapis.com/v1/uploads/images") path = "/toapis/upload";
+		if (url.href === "https://toapis.com/v1/uploads/audios") path = "/toapis/audio-upload";
 		if (url.origin === "https://api.poyo.ai") {
 			if (url.pathname === "/api/generate/submit") path = "/poyo/submit";
 			if (url.pathname.startsWith("/api/generate/status/"))
