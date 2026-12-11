@@ -2,12 +2,10 @@ import sharp from "sharp";
 import { maxLocalWebpBytes } from "../../src/lib/shared/media-staging/limits";
 import { riffWebp, vp8xFlags, webpChunks } from "./webp";
 
-const edge = 4000;
-const pixels = edge * edge;
 export const nearMetadataBytes = 8 * 1024 * 1024 - 4096;
 export const nearEncodedBytes = 9_000_000;
 
-export async function metadataWebp() {
+export async function metadataWebp(edge = 4000) {
 	const file = await sharp({
 		create: {
 			width: edge,
@@ -33,7 +31,8 @@ export async function metadataWebp() {
 
 /** A deterministic high-entropy region beside a flat region. Tune the area rather than
  * relying on one libwebp version's compression ratio near the admission limit. */
-export async function nearCapWebp(lossless: boolean) {
+export async function nearCapWebp(lossless: boolean, edge = 4000) {
+	const pixels = edge * edge;
 	const input = Buffer.alloc(pixels * 4, 127);
 	let random = 0x2e118b;
 	let filled = 0;

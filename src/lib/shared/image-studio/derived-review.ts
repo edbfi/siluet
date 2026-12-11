@@ -39,9 +39,9 @@ import {
 	toapisGroundingDepositQueries,
 	toapisGroundingUsdPerQuery,
 } from "../pricing/toapis-grounding-rate";
-import { localWebpClass } from "./bria-webp";
 import { fieldLabel, withImages } from "./derived";
 import { editDisclosure } from "./edit-disclosure";
+import { localWebpClass } from "./local-webp";
 import { seedreamEligibilityNote } from "./seedream-options";
 
 const schemaSentence = `Options from Poyo.ai's schema dated ${queueRevisionDate} (${queueRevision.slice(0, 7)}).`;
