@@ -212,7 +212,9 @@ export function isPriceTableRate(
 	);
 }
 
-function decodeTableRate(value: Record<string, unknown>) {
+function decodeTableRate(
+	value: Record<string, unknown>,
+): TableRate | MaximumTableRate | ReferenceTableRate | undefined {
 	if (!isPriceTableRate(value)) return;
 	const table = decodeFields(value.table, 2);
 	if (!table) return;
