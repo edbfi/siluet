@@ -58,9 +58,14 @@ function toapisPage(row: ReviewedRow) {
 }
 
 /** A verified representative's own sentence: the classes it was verified for. */
-function verifiedSentence(row: ReviewedRow) {
+function verifiedSentence(row: ReviewedRow, localGif: boolean) {
 	const verified = imageVerifiedOperations.find(({ key }) => sameQueueKey(key, row.key));
 	if (!verified) return null;
+	// Keep existing signed wording for other inputs to the same operation.
+	const classes = verified.classes.filter((name) =>
+		localGif ? name === localGifClass : name !== localGifClass,
+	);
+	if (!classes.length) return null;
 	// An input class names what it qualifies itself; an option class reads "… options".
 	const inputs = new Set<string>([
 		manyReferencesClass,
@@ -69,13 +74,14 @@ function verifiedSentence(row: ReviewedRow) {
 		localGifClass,
 		multipleOutputsClass,
 	]);
-	const classes = verified.classes.join(" and ");
-	const named = verified.classes.every((name) => inputs.has(name)) ? classes : `${classes} options`;
+	const joined = classes.join(" and ");
+	const named = classes.every((name) => inputs.has(name)) ? joined : `${joined} options`;
 	if (row.key.provider === "toapis") {
 		const method = isQwenWebpKey(row.key) ? " using recording-provider fixtures" : "";
 		return `${row.key.model} is verified on ToAPIs for ${named}${method}. ${toapisPage(row)}`;
 	}
-	return `${row.key.model} is verified on Poyo.ai for ${named}. ${schemaSentence}`;
+	const method = localGif ? " using recording-provider fixtures" : "";
+	return `${row.key.model} is verified on Poyo.ai for ${named}${method}. ${schemaSentence}`;
 }
 
 /** No derived request bounds its output, so Review always states Gallery's limit. */
@@ -228,6 +234,7 @@ export function derivedWording(
 	row: ReviewedRow,
 	options: Readonly<Record<string, unknown>> = {},
 	references = 0,
+	localGif = false,
 ): DerivedWording {
 	const tier = row.fields
 		.map((field) => billedTierSentence(field, options))
@@ -316,7 +323,7 @@ export function derivedWording(
 			: "";
 	return {
 		samePath:
-			verifiedSentence(row) ??
+			verifiedSentence(row, localGif) ??
 			(toapis
 				? `${toapisPage(row)} ${
 						// Seedream 4.0's set carries the sequential fixtures for all three sets (T3).

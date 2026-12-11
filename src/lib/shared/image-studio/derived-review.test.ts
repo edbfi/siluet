@@ -11,7 +11,7 @@ import {
 	samePathSentence,
 	statedOutput,
 } from "./derived-review";
-import { qwenWebpKey } from "./local-webp";
+import { briaWebpKey, qwenWebpKey } from "./local-webp";
 import { buildToapisDerivedTemplate } from "./toapis-derived";
 
 const poyo = (model: string) =>
@@ -52,6 +52,17 @@ test("a verified Poyo.ai representative's sentence never names the ToAPIs row of
 	expect(derivedWording(qwen).samePath).toContain("qwen-image-2.1 is verified on Poyo.ai");
 	expect(derivedWording(asToapis(qwen, { d4: "open-absent" })).samePath).not.toContain(
 		"verified on Poyo.ai",
+	);
+});
+
+test("Bria's verification statement follows the local input class", () => {
+	const row = queueRowFor(briaWebpKey);
+	if (!row) throw new Error("Missing the Bria background-removal row.");
+	expect(derivedWording(row, {}, 1, true).samePath).toStartWith(
+		"bria-rmbg-3.0 is verified on Poyo.ai for local GIF using recording-provider fixtures.",
+	);
+	expect(derivedWording(row, {}, 1).samePath).toStartWith(
+		"bria-rmbg-3.0 is verified on Poyo.ai for local WebP.",
 	);
 });
 

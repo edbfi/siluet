@@ -9,7 +9,18 @@ test("the format inventory separates local and public references with exact oper
 	const bria = lines.filter((line) => line.includes("`bria-rmbg-3.0`"));
 	expect(bria).toHaveLength(4);
 	expect(bria).toContainEqual(expect.stringMatching(/WebP \| Public URL \| Offered unchecked/));
-	expect(bria).toContainEqual(expect.stringMatching(/GIF \| Local file \| Held/));
+	expect(bria).toContainEqual(expect.stringMatching(/GIF \| Public URL \| Offered unchecked/));
+	expect(lines.filter((line) => line.includes("GIF | Local file | Offered"))).toEqual([
+		expect.stringMatching(
+			/^\| poyo \| `bria-rmbg-3\.0` \| `POST \/api\/generate\/submit` \| `image-background-removal` \| `image_urls` \| GIF \| Local file \| Offered for single-frame GIF \|/,
+		),
+	]);
+	const poyoFrame = lines.filter(
+		(line) =>
+			line.includes("| poyo | `seedance-2-fast`") && line.includes("`first-frame-to-video`"),
+	);
+	expect(poyoFrame).toContainEqual(expect.stringMatching(/GIF \| Public URL \| Offered unchecked/));
+	expect(poyoFrame).toContainEqual(expect.stringMatching(/GIF \| Local file \| Held/));
 	expect(bria).toContainEqual(
 		expect.stringMatching(/WebP \| Local file \| Offered for still SDR WebP/),
 	);

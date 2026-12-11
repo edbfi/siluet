@@ -49,5 +49,8 @@
 		"qr": "0.7.2",
 		"saxes": "6.0.0",
 		"sharp": "0.35.6"
+	},
+	"patchedDependencies": {
+		"@zag-js/number-input@1.49.0": "patches/@zag-js%2Fnumber-input@1.49.0.patch"
 	}
 }
