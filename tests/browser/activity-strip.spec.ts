@@ -5,7 +5,9 @@ import { expect } from "@playwright/test";
 import { sql } from "drizzle-orm";
 import { openInstallation } from "../../src/lib/server/db/installation";
 import type { Activity, UploadActivity } from "../../src/lib/shared/activity/activity";
+import { createSeedreamDraft } from "../../src/lib/shared/image-studio/seedream";
 import { markedFile } from "../fixtures/local-image";
+import { signedReference } from "../fixtures/reference-edit";
 import { referencePng } from "../fixtures/reference-image";
 import { prompt, withEditStudio } from "./edit-studio-fixture";
 import { test } from "./studio-test";
@@ -303,6 +305,112 @@ test("queueing a reviewed local edit wakes the idle Activity poller in the same 
 		).toBeVisible({ timeout: 15_000 });
 		assertOneSubmission();
 	});
+});
+
+test("an idle Jobs tab refreshes a failed download saved by another tab", async ({
+	page,
+	context,
+}) => {
+	test.setTimeout(45_000);
+	await withEditStudio(
+		page,
+		"poyo",
+		"link-missing-once",
+		async ({ origin, post, assertOneSubmission }) => {
+			const request = {
+				draft: {
+					...createSeedreamDraft("poyo", "edit"),
+					prompt,
+					references: [{ kind: "url", url: signedReference }],
+				},
+				count: 1,
+				retryLimit: 0,
+				acceptUnknown: false,
+			};
+			const review = await post("/image/review", request);
+			expect(review.ok()).toBe(true);
+			const { token } = (await review.json()) as { token: string };
+			expect((await post("/image/queue", { ...request, token })).ok()).toBe(true);
+
+			const jobs = `${origin}/jobs`;
+			const retryTab = await context.newPage();
+			await retryTab.goto(jobs);
+			const retryRow = retryTab.getByRole("article");
+			await expect(retryRow.getByText("Download failed", { exact: true })).toBeVisible({
+				timeout: 15_000,
+			});
+			await expect(retryRow.getByRole("button", { name: "Refresh status" })).toBeEnabled({
+				timeout: 8_000,
+			});
+
+			await page.clock.install();
+			await page.goto(jobs);
+			const row = page.getByRole("article");
+			const strip = page.getByRole("region", { name: "Activity" });
+			await expect(row.getByText("Download failed", { exact: true })).toBeVisible();
+			await strip.getByRole("link", { name: /Failed.*Seedream/ }).press("Enter");
+			await expect(row).toBeFocused();
+			let reloads = 0;
+			page.on("request", (request) => {
+				if (new URL(request.url()).pathname === "/jobs/__data.json") reloads++;
+			});
+
+			await retryRow.getByRole("button", { name: "Retry download" }).press("Enter");
+			const saved = { name: "Open saved image" };
+			await expect(retryRow.getByRole("link", saved)).toBeVisible({ timeout: 15_000 });
+			await expect(retryRow.getByRole("button", { name: "Refresh status" })).toBeEnabled({
+				timeout: 8_000,
+			});
+			await retryTab.close();
+			await page.bringToFront();
+			await page.clock.fastForward(15_000);
+			await expect(strip.getByRole("log")).toContainText("Saved to Gallery.");
+			await expect(row.getByRole("link", saved)).toBeVisible();
+			await expect(row).toBeFocused();
+			expect(reloads).toBe(1);
+
+			async function advanceActivity(ms: number): Promise<Activity> {
+				const poll = page.waitForResponse(`${origin}/activity`);
+				await page.clock.fastForward(ms);
+				const response = await poll;
+				expect(response.ok()).toBe(true);
+				return (await response.json()) as Activity;
+			}
+			await advanceActivity(16_000);
+			const snapshot = await advanceActivity(16_000);
+			expect(reloads).toBe(1);
+			assertOneSubmission();
+
+			// Activity can report work without a newer phase timestamp. Even if history
+			// still disagrees after a reload, repeated polls of the same phase coalesce.
+			const ending = snapshot.recent.find((ending) => ending.phase === "saved");
+			if (!ending?.job) throw new Error("Missing the saved Activity transition.");
+			const saving: Activity = {
+				items: [
+					{
+						job: ending.job,
+						provider: "poyo",
+						kind: "image",
+						name: "Seedream 5.5",
+						phase: "saving",
+						since: ending.time,
+					},
+				],
+				recent: [],
+				overflow: 0,
+			};
+			await page.route(`${origin}/activity`, (route) => route.fulfill({ json: saving }));
+			await advanceActivity(16_000);
+			await expect(strip.getByRole("link", { name: /Seedream/ })).toContainText(
+				"Saving to Gallery",
+			);
+			await expect.poll(() => reloads).toBe(2);
+			await advanceActivity(1200);
+			await advanceActivity(1200);
+			expect(reloads).toBe(2);
+			await expect(row).toBeFocused();
+		},
+	);
 });
 
 for (const stops of [false, true]) {

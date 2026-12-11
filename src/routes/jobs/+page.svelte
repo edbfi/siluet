@@ -110,27 +110,59 @@ function matches(job: Job, filter: Exclude<Filter, "all">) {
 	);
 }
 
-const groupIds = $derived(new Set(rows.map((row) => row.id)));
+const jobs = $derived([
+	...data.jobs,
+	...data.batches.flatMap((batch) => batch.requests.flatMap((request) => request.attempts)),
+]);
+const activityTimes = $derived(
+	new Map<string, number>([
+		// A stop supersedes an open dispatch and is already reflected by any closed one.
+		...data.batches.map((batch) => [batch.id, batch.reason ? Infinity : -Infinity] as const),
+		...jobs.map((job) => [job.id, job.activityAt] as const),
+	]),
+);
+const historyPollMs = 2000;
+let refreshing = $state(false);
+function refreshHistory() {
+	refreshing = true;
+	return invalidate("studio:jobs").finally(() => {
+		refreshing = false;
+	});
+}
+
 let uploads = $state.raw<Map<string, UploadActivity>>(new Map());
 onMount(() => {
-	let refreshing: Promise<void> | undefined;
+	let requested = new Set<string>();
 	return activityPoller().subscribe(({ items, recent }) => {
-		uploads = new Map(
-			items.flatMap((item) =>
-				"files" in item && item.position !== null ? [[item.job, item]] : [],
-			),
-		);
-		// An idle history has no reload timer. A different tab can queue or even finish a group
-		// between two polls, so refresh as soon as the shared poller sees its anchor.
-		if (
-			!refreshing &&
-			(items.some((item) => !groupIds.has("dispatch" in item ? item.dispatch : item.job)) ||
-				recent.some((ending) => !groupIds.has(ending.dispatch ?? ending.job)))
-		) {
-			refreshing = invalidate("studio:jobs").finally(() => {
-				refreshing = undefined;
-			});
+		const files = new Map<string, UploadActivity>();
+		for (const item of items)
+			if ("files" in item && item.position !== null) files.set(item.job, item);
+		uploads = files;
+		if (refreshing || document.visibilityState !== "visible") return;
+
+		// An idle history can miss work started by another tab, or a retry already settled there.
+		// Phase times distinguish new endings from ones already reflected in the history snapshot.
+		const changes = new Set<string>();
+		if (historyDelay > historyPollMs) {
+			for (const item of items) {
+				if ("dispatch" in item && !activityTimes.has(item.dispatch)) changes.add(item.dispatch);
+				for (const job of "dispatch" in item ? item.members : [item])
+					if (job.since >= (activityTimes.get(job.job) ?? -Infinity))
+						changes.add(`${job.job}:${job.phase}:${job.since}`);
+			}
+			for (const ending of recent) {
+				const id = ending.job ?? ending.dispatch;
+				if (ending.time > (activityTimes.get(id) ?? -Infinity))
+					changes.add(`${id}:${ending.phase}:${ending.time}`);
+			}
 		}
+		if ([...changes].some((change) => !requested.has(change))) {
+			const before = page.data;
+			void refreshHistory().then(() => {
+				// Navigation can supersede an invalidation before it updates the page.
+				if (page.data !== before) requested = changes;
+			});
+		} else requested = changes;
 	});
 });
 
@@ -187,13 +219,10 @@ const clock = new Intl.DateTimeFormat("en", {
 });
 
 // This reloads local history. Only the server schedules provider status reads.
-$effect(() => {
-	const { jobs, now } = data;
-	const attempts = data.batches.flatMap((batch) =>
-		batch.requests.flatMap((request) => request.attempts),
-	);
-	let delay = data.batches.some((batch) => !batch.reason) ? 2000 : Infinity;
-	for (const job of [...jobs, ...attempts]) {
+const historyDelay = $derived.by(() => {
+	const { now } = data;
+	let delay = data.batches.some((batch) => !batch.reason) ? historyPollMs : Infinity;
+	for (const job of jobs) {
 		// Automatic Save has no read schedule of its own here; check its local progress.
 		if (
 			job.tracking === "automatic" ||
@@ -202,7 +231,7 @@ $effect(() => {
 			job.library === "saving" ||
 			data.retrying[job.id]
 		)
-			delay = Math.min(delay, 2000);
+			delay = Math.min(delay, historyPollMs);
 		// A provider hold and the next span's start each reload when they arrive.
 		for (const at of [job.nextReadAt, job.checksResumeAt])
 			if (at && at > now) delay = Math.min(delay, at - now + 50);
@@ -210,11 +239,11 @@ $effect(() => {
 		if (job.submitAfter && job.submitAfter > now)
 			delay = Math.min(delay, job.submitAfter - now + 50);
 	}
-	if (!Number.isFinite(delay)) return;
-	const timer = window.setTimeout(
-		() => void invalidate("studio:jobs"),
-		Math.min(delay, 2_147_483_647),
-	);
+	return delay;
+});
+$effect(() => {
+	if (refreshing || !Number.isFinite(historyDelay)) return;
+	const timer = window.setTimeout(refreshHistory, Math.min(historyDelay, 2_147_483_647));
 	return () => window.clearTimeout(timer);
 });
 
@@ -245,6 +274,13 @@ function submit(id: string, action: Action): SubmitFunction {
 
 {#snippet date(time: number)}
 	<time datetime={new Date(time).toISOString()}>{clock.format(time)} UTC</time>
+{/snippet}
+
+{#snippet jobAction(id: string, action: Action, label: string, held = false)}
+	<form method="POST" action={`?/${action}`} use:enhance={submit(id, action)}>
+		<input type="hidden" name="id" value={id}>
+		<button class={styles.button} disabled={!!pending[id] || held} type="submit">{label}</button>
+	</form>
 {/snippet}
 
 {#snippet jobRow(job: Job)}
@@ -495,45 +531,26 @@ function submit(id: string, action: Action): SubmitFunction {
 						{#if data.retrying[job.id]}
 							<p class={styles.note}>Retrying the missing images.</p>
 						{:else if job.missingRetryable}
-							<form method="POST" action="?/missing" use:enhance={submit(job.id, "missing")}>
-								<input type="hidden" name="id" value={job.id}>
-								<button class={styles.button} disabled={!!pending[job.id]} type="submit">
-									Retry missing positions
-								</button>
-							</form>
+							{@render jobAction(job.id, "missing", "Retry missing positions")}
 						{/if}
 					{:else if job.retryable}
-						<form method="POST" action="?/download" use:enhance={submit(job.id, "download")}>
-							<input type="hidden" name="id" value={job.id}>
-							<button class={styles.button} disabled={!!pending[job.id]} type="submit">
-								{job.library === "failed" ? "Retry download" : "Download again"}
-							</button>
-						</form>
+						{@render jobAction(
+							job.id,
+							"download",
+							job.library === "failed" ? "Retry download" : "Download again",
+						)}
 					{/if}
 					{#if job.canRefresh}
-						<form method="POST" action="?/refresh" use:enhance={submit(job.id, "refresh")}>
-							<input type="hidden" name="id" value={job.id}>
-							<button
-								class={styles.button}
-								disabled={!!pending[job.id] || cooldown !== null}
-								type="submit"
-							>
-								{pending[job.id] === "refresh" ? "Checking…" : "Refresh status"}
-							</button>
-						</form>
+						{@render jobAction(
+							job.id,
+							"refresh",
+							pending[job.id] === "refresh" ? "Checking…" : "Refresh status",
+							cooldown !== null,
+						)}
 					{/if}
 					{#if job.state === "unknown" || (job.video && job.state === "unsent")}
 						{#if job.canLookup}
-							<form method="POST" action="?/lookup" use:enhance={submit(job.id, "lookup")}>
-								<input type="hidden" name="id" value={job.id}>
-								<button
-									type="submit"
-									class={styles.button}
-									disabled={!!pending[job.id] || cooldown !== null}
-								>
-									Check submission
-								</button>
-							</form>
+							{@render jobAction(job.id, "lookup", "Check submission", cooldown !== null)}
 						{/if}
 						<a
 							class={styles.link}

@@ -99,6 +99,8 @@ export type JobSummary = {
 	state: JobState | "unsent";
 	createdAt: number;
 	updatedAt: number;
+	/** The activity transition this history snapshot already reflects. */
+	activityAt: number;
 	nextReadAt: number | null;
 	/** A pending provider cooldown from a skipped job or a throttled video submission. A fresh Review can queue after it. */
 	submitAfter: number | null;
@@ -597,6 +599,7 @@ export function summarizeJob(
 		state: job.skipped ? "unsent" : job.state,
 		createdAt: job.created_at,
 		updatedAt: job.updated_at ?? job.created_at,
+		activityAt: job.phase_changed_at ?? job.created_at,
 		nextReadAt: job.next_read_at ?? (lookupPending ? job.created_at + 5_000 : null),
 		submitAfter:
 			(job.skipped === "cooldown" || (video && job.throttle)) &&
