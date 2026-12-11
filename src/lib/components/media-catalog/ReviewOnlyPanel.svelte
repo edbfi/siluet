@@ -9,7 +9,14 @@ let {
 	headingId,
 	title = "Review request",
 	detail,
-}: { row: ReviewOnlyRow; headingId: string; title?: string; detail?: string } = $props();
+	heldOperation,
+}: {
+	row: ReviewOnlyRow;
+	headingId: string;
+	title?: string;
+	detail?: string;
+	heldOperation?: string;
+} = $props();
 
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 // Format names in operation IDs keep their capitals: "Image to SVG", "Text to GIF".
@@ -30,7 +37,7 @@ const providerName = $derived(row.provider === "toapis" ? "ToAPIs" : "Poyo.ai");
 	<h2 class={styles.heading} id={headingId} tabindex="-1">{title}</h2>
 	<p role="status">
 		<strong>Review only.</strong>
-		{sentence(row.reason)}. Siluet sends nothing for this model.
+		{sentence(row.reason)}. Siluet sends nothing for this {heldOperation ? "operation" : "model"}.
 	</p>
 	{#if detail}
 		<p>{detail}</p>
@@ -45,8 +52,8 @@ const providerName = $derived(row.provider === "toapis" ? "ToAPIs" : "Poyo.ai");
 			<dd class={styles.detail}><code>{row.model}</code></dd>
 		</div>
 		<div class={styles.fact}>
-			<dt class={styles.term}>Operations</dt>
-			<dd class={styles.detail}>{operations}</dd>
+			<dt class={styles.term}>{heldOperation ? "Operation" : "Operations"}</dt>
+			<dd class={styles.detail}>{heldOperation ?? operations}</dd>
 		</div>
 	</dl>
 	<a
