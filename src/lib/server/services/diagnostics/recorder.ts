@@ -393,23 +393,32 @@ export function startDiagnostics(dataDirectory: string, options: RecorderOptions
 			if (!current || state === "unavailable" || !jobs.length) return [];
 			const started = epoch;
 			const candidates = new Set(jobs);
-			const pending = ({ event }: Queued) =>
-				event.level !== "info" &&
-				event.provider &&
-				event.detail.copy == null &&
-				event.ids.job &&
-				candidates.has(event.ids.job);
 			return current.use(async (ops) => {
-				// Jobs can see the final state before the next timer flush. Write the queued
-				// events through the same bounded batches so every link has a stored report.
+				if (epoch !== started) return [];
+				const pending = new Set(
+					queue.filter(
+						({ event }) =>
+							event.level !== "info" &&
+							event.provider &&
+							event.detail.copy == null &&
+							event.ids.job &&
+							candidates.has(event.ids.job),
+					),
+				);
+				// Write the matching events already queued when this read got its turn.
+				// A prepended drop notice can take one slot in each batch.
 				for (
 					let remaining = queue.length;
-					remaining > 0 && state === "available" && epoch === started && queue.some(pending);
-					remaining -= storeLimits.insertBatch
+					remaining > 0 &&
+					state === "available" &&
+					epoch === started &&
+					queue.some((item) => pending.has(item));
+					remaining -= storeLimits.insertBatch - 1
 				)
 					await flushOnce(ops, started).catch(() => pause());
+				if (epoch !== started) return [];
 				const eligible = await ops.reportableJobs(jobs);
-				return jobs.filter((job) => eligible.has(job));
+				return epoch === started ? jobs.filter((job) => eligible.has(job)) : [];
 			});
 		},
 		/**

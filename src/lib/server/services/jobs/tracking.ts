@@ -509,6 +509,9 @@ export function createJobTracking(
 				pause,
 				() => closed,
 			);
+		} catch (error) {
+			auth.reportInterruption?.();
+			throw error;
 		} finally {
 			if (!closed) {
 				await batches.close(auth.id, reason, now());

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import { load as loadJobs } from "../../../../routes/jobs/+page.server";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import type { ProviderId } from "../../../shared/providers/connections";
@@ -9,6 +10,7 @@ import { imageBatchStore } from "../../db/image-batch-store";
 import { type Installation, openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
 import type { CheckFetch } from "../../providers/connection-check";
+import { createDiagnostics } from "../diagnostics/recorder";
 import type { RecordInput } from "../diagnostics/redaction";
 import { batchHistory } from "../jobs/batch-history";
 import { createJobTracking } from "../jobs/tracking";
@@ -165,6 +167,87 @@ test("an interrupted batch dispatch keeps its console line and records the job",
 			{ type: "app.batch.interrupted", provider: "toapis", ids: { job: submitted.jobId } },
 		]);
 	} finally {
+		error.mockRestore();
+	}
+});
+
+test("Jobs can report an interrupted Seedream batch while its wallet after-read is held", async () => {
+	const diagnostics = await createDiagnostics(directory, {
+		interval: null,
+		clock: { now: () => time },
+	});
+	const afterRead = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	const failure = new Error(prompt);
+	const error = spyOn(console, "error").mockImplementation(() => {});
+	let balances = 0;
+	let posts = 0;
+	read = async (url, init) => {
+		if (url.endsWith("/balance")) {
+			if (++balances === 1) return balance(80);
+			afterRead.resolve();
+			await release.promise;
+			return balance(79);
+		}
+		if (init.method === "POST") {
+			posts++;
+			return Response.json({ code: 200, data: { task_id: "first" } });
+		}
+		return Response.json({
+			code: 200,
+			data: { task_id: "first", status: "failed", credits_amount: 0 },
+		});
+	};
+	try {
+		let checks = 0;
+		const queue = await runtime(
+			(auth) =>
+				jobs.dispatchBatch({
+					...auth,
+					checkTerms: async () => {
+						if (++checks === 1) return auth.checkTerms();
+						await advance(2000); // Settle the first task through tracking before the next reservation.
+						throw failure;
+					},
+				}),
+			diagnostics.record,
+		);
+		const submitted = await queue.submit("owner", await review(queue, "poyo", 2, 0, false));
+		if (!("jobId" in submitted)) throw new Error("Expected a batch.");
+		await Promise.race([afterRead.promise, dispatched[0]]);
+		const loaded = await loadJobs({
+			depends() {},
+			locals: {
+				studio: {
+					jobs,
+					diagnostics,
+					gallery: { list: async () => [] },
+					autoSave: {
+						missingRetries: () => new Set(),
+						retryingMissing: () => false,
+						progress: () => undefined,
+					},
+				},
+			},
+		} as never);
+		if (!loaded) throw new Error("Missing Jobs data.");
+		const { batches, reports } = loaded;
+		expect(batches[0]).toMatchObject({ reason: "interrupted", counts: { failed: 1, unsent: 1 } });
+		expect(reports).toEqual([submitted.jobId]);
+		expect(posts).toBe(1);
+		expect(balances).toBe(2);
+		release.resolve();
+		await expect(dispatched[0]).rejects.toBe(failure);
+		await diagnostics.flush();
+		const events = (await diagnostics.logPage({ job: submitted.jobId }))?.events;
+		expect(events).toMatchObject([{ type: "app.batch.interrupted", provider: "poyo" }]);
+		expect(JSON.stringify(events)).not.toContain(prompt);
+		expect(error.mock.calls).toEqual([["Image batch dispatch interrupted."]]);
+		expect((await history()).wallet).toMatchObject({ status: "observed", delta: "-1" });
+	} finally {
+		release.resolve();
+		await Promise.allSettled(dispatched);
+		await diagnostics.close();
 		error.mockRestore();
 	}
 });
@@ -1048,12 +1131,13 @@ test("a closed query bucket's advertised reset outlives the task clock", async (
 
 test("close during a batch cooldown sleep settles at once and sends nothing more", async () => {
 	let posts = 0;
+	const recorded: RecordInput[] = [];
 	read = async (url) => {
 		if (url.endsWith("/balance")) return balance();
 		posts++;
 		return throttle("poyo");
 	};
-	const queue = await runtime();
+	const queue = await runtime(undefined, (input) => recorded.push(input));
 	const sleeping = Promise.withResolvers<void>();
 	// The cooldown sleep never ends on its own.
 	beforeSleep = () => {
@@ -1069,6 +1153,7 @@ test("close during a batch cooldown sleep settles at once and sends nothing more
 	expect(settled).toBe("closed");
 	await dispatched[0];
 	expect(posts).toBe(1);
+	expect(recorded).toEqual([]);
 });
 
 test("a live batch inside its dispatch window still sends its reviewed prompt after storing is turned off", async () => {
