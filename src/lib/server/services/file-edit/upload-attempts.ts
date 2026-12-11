@@ -141,6 +141,9 @@ export async function uploadWithRetries(
 	const endpoint = uploadEndpoint(provider, stage.mime);
 	const bounds = uploadBounds(provider, bytes.length);
 	const base = { position, files: ctx.files, mime: stage.mime, bytes: bytes.length };
+	// A provider can echo GIF metadata in any response field. Keep only the upload facts
+	// Siluet records or classifies itself, in either preparation mode.
+	const withholdGifResponse = stage.mime === "image/gif";
 	let firstTry: number | undefined;
 	/** The 90-minute cap: the next attempt starts before this, or the file stops. */
 	let capAt = Number.POSITIVE_INFINITY;
@@ -163,7 +166,10 @@ export async function uploadWithRetries(
 	/** Judge an attempt's response: a read that failed or stopped short may have cut a link. */
 	const judge = (facts: UploadFacts) => {
 		if (!unsafe && responded(facts))
-			unsafe = !facts.body || unsafeUploadText(new TextDecoder().decode(facts.body));
+			unsafe =
+				withholdGifResponse ||
+				!facts.body ||
+				unsafeUploadText(new TextDecoder().decode(facts.body));
 	};
 
 	const event = (
@@ -203,17 +209,19 @@ export async function uploadWithRetries(
 					: null,
 			detail: kept,
 			...(response && {
-				response: {
-					headers: Object.fromEntries(facts.headers),
-					contentType: facts.headers.get("content-type"),
-					body: facts.body,
-					...(unsafe && { withhold: true }),
-				},
+				response: withholdGifResponse
+					? { withhold: true }
+					: {
+							headers: Object.fromEntries(facts.headers),
+							contentType: facts.headers.get("content-type"),
+							body: facts.body,
+							...(unsafe && { withhold: true }),
+						},
 			}),
 			// The attempt's own receipt URL is a known value too, whether or not the job can use it.
 			sensitive: {
 				credential: ctx.key,
-				urls: [...ctx.urls(), ...receiptUrl(provider, facts?.body)],
+				urls: [...ctx.urls(), ...(withholdGifResponse ? [] : receiptUrl(provider, facts?.body))],
 			},
 		});
 	};

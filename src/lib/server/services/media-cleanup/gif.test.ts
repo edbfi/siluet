@@ -17,6 +17,8 @@ oversizedCanvas.writeUInt16LE(4001, 6);
 oversizedCanvas.writeUInt16LE(4000, 8);
 const overlongSide = briaGif();
 overlongSide.writeUInt16LE(16_385, 6);
+const emptyCanvas = briaGif();
+emptyCanvas.writeUInt16LE(0, 6);
 for (const clean of [true, false]) {
 	const mode = clean ? "cleaned" : "original";
 	test(`single-frame GIF uses the supplied palette and stages exact ${mode} bytes`, async () => {
@@ -47,10 +49,7 @@ for (const clean of [true, false]) {
 		["palette-less", briaGif({ global: false })],
 		["palette index outside supplied table", briaGif({ raster: Buffer.of(3, 2, 0x48, 0x90, 0) })],
 		["unknown extension", briaGif({ extensions: [gifComment(Buffer.from(gifMarker), 0xee)] })],
-		[
-			"application extension",
-			briaGif({ extensions: [gifComment(Buffer.from("NETSCAPE2.0"), 0xff)] }),
-		],
+		["empty canvas", emptyCanvas],
 		["multiframe", briaGif({ extraImage: true })],
 		["subrect", briaGif({ imageWidth: 1, left: 1 })],
 		["non-square pixels", briaGif({ aspect: 48 })],
@@ -75,13 +74,28 @@ for (const clean of [true, false]) {
 			briaGif({ extensions: [Buffer.of(0x21, 0xf9, 4, 0, 0, 0, 0, 0)], transparent: true }),
 		],
 		["graphic control after frame", briaGif({ after: [Buffer.of(0x21, 0xf9, 4, 0, 0, 0, 0, 0)] })],
-		["too many comment bytes", tooManyComments],
-		["too many encoded bytes", tooManyBytes],
-		["too many canvas pixels", oversizedCanvas],
-		["overlong canvas side", overlongSide],
 	])(`refuses %s in ${mode} mode`, async (_name, source) => {
 		await expect(prepareGif(source, { clean, signal, check })).rejects.toMatchObject({
 			code: "declined",
+		});
+	});
+
+	test.each([
+		[
+			"application extension",
+			briaGif({ extensions: [gifComment(Buffer.from("NETSCAPE2.0"), 0xff)] }),
+			"application extension",
+			"without application extensions",
+		],
+		["too many comment bytes", tooManyComments, "8 MiB", "Remove the comments"],
+		["too many encoded bytes", tooManyBytes, "10 MB", "Export a smaller single-frame GIF"],
+		["too many canvas pixels", oversizedCanvas, "16 million pixels", "Resize the canvas"],
+		["overlong canvas side", overlongSide, "16,384 pixels per side", "Resize the canvas"],
+	])(`explains why it refuses %s in ${mode} mode`, async (_name, source, reason, advice) => {
+		await expect(prepareGif(source, { clean, signal, check })).rejects.toMatchObject({
+			code: "declined",
+			message: expect.stringContaining(reason),
+			advice: expect.stringContaining(advice),
 		});
 	});
 }

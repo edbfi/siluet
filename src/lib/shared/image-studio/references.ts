@@ -1,4 +1,5 @@
 import {
+	localGifLimitRefusal,
 	localImageLimit,
 	localImageLimitRefusal,
 	maxLocalGifBytes,
@@ -319,6 +320,7 @@ export function referenceFileError(
 	// A JPEG or PNG is prepared locally first. Its cleaned size is checked again later.
 	if (format === "jpeg" || format === "png")
 		return file.size > maxLocalImageBytes ? localImageLimitRefusal.join(" ") : null;
+	if (format === "gif" && gif && file.size > maxBytes) return localGifLimitRefusal.join(" ");
 	return file.size > maxBytes
 		? `Choose a non-empty image. Supported files are ${description}.`
 		: null;

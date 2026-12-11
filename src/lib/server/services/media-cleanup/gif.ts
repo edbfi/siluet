@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { afterGifRaster } from "../../../shared/image-studio/gif";
-import { maxLocalGifBytes } from "../../../shared/media-staging/limits";
+import { localGifLimitRefusal, maxLocalGifBytes } from "../../../shared/media-staging/limits";
 import { PreparationError } from "./preparation-bytes";
 
 const maxPixels = 16_000_000;
@@ -18,16 +18,31 @@ export const withinGifDimensions = ({ width, height }: { width: number; height: 
 	width * height <= maxPixels;
 
 const reasons = {
-	layout: "The GIF is not a supported complete single-frame image.",
-	limit: "The GIF exceeds local preparation limits.",
-	verification: "The GIF failed full pixel verification.",
+	layout: [
+		"The GIF is not a supported complete single-frame image.",
+		"Export a single-frame GIF or choose a JPEG or PNG.",
+	],
+	application: [
+		"The GIF contains an unsupported application extension.",
+		"Export a single-frame GIF without application extensions such as loop settings, or choose a JPEG or PNG.",
+	],
+	bytes: localGifLimitRefusal,
+	canvas: [
+		"The GIF canvas exceeds 16 million pixels or 16,384 pixels per side.",
+		"Resize the canvas and export the GIF again.",
+	],
+	comments: [
+		"The GIF contains more than 8 MiB of comments.",
+		"Remove the comments in your image editor and export the GIF again.",
+	],
+	verification: [
+		"The GIF failed full pixel verification.",
+		"Export a single-frame GIF or choose a JPEG or PNG.",
+	],
 } as const;
 
 function refuse(reason: keyof typeof reasons): never {
-	throw new PreparationError("declined", [
-		reasons[reason],
-		"Export a single-frame GIF or choose a JPEG or PNG.",
-	]);
+	throw new PreparationError("declined", reasons[reason]);
 }
 
 const paletteEntries = (flags: number) => (flags & 0x80 ? 2 << (flags & 7) : 0);
@@ -37,7 +52,8 @@ function inspect(bytes: Buffer, check: () => void) {
 	if (bytes.length < 13 || (version !== "GIF87a" && version !== "GIF89a")) refuse("layout");
 	const width = bytes.readUInt16LE(6);
 	const height = bytes.readUInt16LE(8);
-	if (!withinGifDimensions({ width, height })) refuse("limit");
+	if (!width || !height) refuse("layout");
+	if (!withinGifDimensions({ width, height })) refuse("canvas");
 	// GIF89a §18 defines a nonzero pixel aspect as (value + 15) / 64.
 	if (bytes[12] !== 0 && bytes[12] !== 49) refuse("layout");
 	if (version === "GIF87a" && bytes[10] & 8) refuse("layout");
@@ -96,13 +112,14 @@ function inspect(bytes: Buffer, check: () => void) {
 		}
 		if (block !== 0x21 || version !== "GIF89a") refuse("layout");
 		const label = bytes[offset++];
+		if (label === 0xff) refuse("application");
 		if (label === 0xfe) {
 			for (;;) {
 				const size = bytes[offset++];
 				if (size === undefined || offset + size > bytes.length) refuse("layout");
 				if (size === 0) break;
 				commentBytes += size;
-				if (commentBytes > maxCommentBytes) refuse("limit");
+				if (commentBytes > maxCommentBytes) refuse("comments");
 				offset += size;
 				active();
 			}
@@ -155,7 +172,7 @@ export async function prepareGif(
 ) {
 	check();
 	signal.throwIfAborted();
-	if (input.byteLength > maxLocalGifBytes) refuse("limit");
+	if (input.byteLength > maxLocalGifBytes) refuse("bytes");
 	const bytes = Buffer.from(input.buffer, input.byteOffset, input.byteLength);
 	const { width, height, kept } = inspect(bytes, check);
 	const samples = await rgbaDigest(bytes, width, height, signal);
