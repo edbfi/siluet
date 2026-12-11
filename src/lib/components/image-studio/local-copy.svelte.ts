@@ -26,13 +26,9 @@ import {
 const busyWaitMs = 35_000;
 const busyDelayMs = 500;
 const showBytesAfterMs = 500;
-// Upload completion and an immediate busy refusal can arrive in separate browser tasks.
-// Allow a short grace on every send, measured from send start because the browser may report
-// completion late. A refusal that takes longer can still arrive after cleaning is shown.
-const busyReplyGraceMs = 32;
 
 type Preparation =
-	| { phase: "waiting" | "busy" | "cleaning" }
+	| { phase: "waiting" | "busy" | "awaiting" }
 	| { phase: "sending"; again: boolean; bytes: { loaded: number; total: number } | null };
 
 function pause(ms: number, signal: AbortSignal) {
@@ -146,7 +142,7 @@ export class LocalCopy {
 
 	get showsProgress() {
 		const progress = this.progress;
-		return progress?.phase === "cleaning" || (progress?.phase === "sending" && !!progress.bytes);
+		return progress?.phase === "awaiting" || (progress?.phase === "sending" && !!progress.bytes);
 	}
 	/** A failure when `failed`, otherwise why a copy is being prepared again. */
 	message = $state<string | null>(null);
@@ -162,10 +158,9 @@ export class LocalCopy {
 		switch (progress?.phase) {
 			case "sending":
 				return progress.again ? "Sending again" : "Sending to Siluet";
+			case "awaiting":
 			case "busy":
 				return "Waiting for Siluet";
-			case "cleaning":
-				return this.cleaned ? "Cleaning and verifying…" : "Checking the file…";
 			default:
 				return null;
 		}
@@ -347,16 +342,7 @@ export class LocalCopy {
 
 	async #send(file: File, abort: AbortController) {
 		let reveal: ReturnType<typeof setTimeout> | undefined;
-		let cleaning: ReturnType<typeof setTimeout> | undefined;
-		let busyGraceUntil = 0;
 		let bytes = { loaded: 0, total: file.size };
-		const stopTimers = () => {
-			clearTimeout(reveal);
-			clearTimeout(cleaning);
-		};
-		const showCleaning = () => {
-			if (this.#preparing === abort) this.#preparation = { phase: "cleaning" };
-		};
 		try {
 			return await authenticatedXhr(sessionClient())(this.#route, {
 				method: "POST",
@@ -365,9 +351,8 @@ export class LocalCopy {
 				signal: abort.signal,
 				siluetSession: this.#session,
 				onStart: (again) => {
-					stopTimers();
+					clearTimeout(reveal);
 					if (this.#preparing !== abort) return;
-					busyGraceUntil = performance.now() + busyReplyGraceMs;
 					bytes = { loaded: 0, total: file.size };
 					// Keep the busy announcement stable through fast retries.
 					if (this.#preparation.phase !== "busy")
@@ -383,18 +368,18 @@ export class LocalCopy {
 						this.#preparation = { ...this.#preparation, bytes };
 				},
 				onRefused: () => {
-					stopTimers();
+					clearTimeout(reveal);
 					if (this.#preparing === abort) this.#preparation = { phase: "waiting" };
 				},
 				onSent: () => {
 					if (this.#preparing !== abort) return;
 					clearTimeout(reveal);
-					const remaining = Math.max(0, busyGraceUntil - performance.now());
-					cleaning = setTimeout(showCleaning, remaining);
+					// XHR has finished sending. Admission and verification are still unknown.
+					this.#preparation = { phase: "awaiting" };
 				},
 			});
 		} finally {
-			stopTimers();
+			clearTimeout(reveal);
 		}
 	}
 

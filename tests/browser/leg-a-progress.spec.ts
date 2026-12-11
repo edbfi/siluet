@@ -9,6 +9,7 @@ import { maxLocalImageBytes } from "../../src/lib/shared/media-staging/limits";
 import { markedFile } from "../fixtures/local-image";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { startStudio } from "./built-studio";
+import { busyStaging } from "./busy-staging-fixture";
 import { withEditStudio } from "./edit-studio-fixture";
 import { claimOwner } from "./owner-session";
 import { test } from "./studio-test";
@@ -37,8 +38,8 @@ async function imageStatus(file: Locator) {
 }
 
 // A plain HTTP loopback proxy preserves the browser's real File upload events. Throttle a large
-// upload for byte progress, or refuse a few small uploads before briefly holding the real reply.
-async function stagingProxy(origin: URL, busyRetries = 0) {
+// upload for byte progress, or send the first attempts through a contended staging route.
+async function stagingProxy(origin: URL, busy?: Awaited<ReturnType<typeof busyStaging>>) {
 	const receipt = Promise.withResolvers<void>();
 	const received = Promise.withResolvers<{
 		bytes: number;
@@ -56,7 +57,7 @@ async function stagingProxy(origin: URL, busyRetries = 0) {
 		}
 		const stage = incoming.method === "POST" && stagingPath.test(url.pathname);
 		if (url.pathname === "/owner/resume") renewals++;
-		if (stage && busyRetries) {
+		if (stage && busy) {
 			const authorization = incoming.headers.authorization;
 			bearer ??= authorization;
 			attempts.push({
@@ -64,13 +65,14 @@ async function stagingProxy(origin: URL, busyRetries = 0) {
 				length: incoming.headers["content-length"],
 				sameBearer: authorization?.startsWith("Bearer ") === true && authorization === bearer,
 			});
-			if (attempts.length <= busyRetries) {
-				// Consume the real upload so an immediate refusal can race its upload completion event.
-				incoming.once("end", () => {
-					outgoing.writeHead(422, { "Content-Type": "application/json" });
-					outgoing.end(JSON.stringify({ code: "busy" }));
-				});
-				incoming.resume();
+			if (attempts.length <= busy.attempts.length) {
+				void busy
+					.refuse(incoming, url, attempts.length - 1)
+					.then(async (response) => {
+						outgoing.writeHead(response.status, Object.fromEntries(response.headers));
+						outgoing.end(await response.text());
+					})
+					.catch((error) => outgoing.destroy(error));
 				return;
 			}
 		}
@@ -81,17 +83,14 @@ async function stagingProxy(origin: URL, busyRetries = 0) {
 				headers: { ...incoming.headers, host: origin.host },
 			},
 			async (response) => {
-				if (stage) {
-					if (busyRetries) await Bun.sleep(100);
-					else await receipt.promise;
-				}
+				if (stage) await receipt.promise;
 				outgoing.writeHead(response.statusCode ?? 502, response.headers);
 				response.pipe(outgoing);
 			},
 		);
 		upstream.on("error", () => outgoing.destroy());
 		outgoing.on("close", () => upstream.destroy());
-		if (!stage || busyRetries) {
+		if (!stage || busy) {
 			incoming.pipe(upstream);
 			return;
 		}
@@ -144,7 +143,7 @@ async function limitPng(path: string) {
 	await writeFile(path, Buffer.concat([image.subarray(0, 33), text, image.subarray(33)]));
 }
 
-test("a throttled attachment shows rising bytes, cleaning and a ready copy in order", async ({
+test("a throttled attachment shows rising bytes, waits for Siluet and shows a ready copy", async ({
 	browser,
 }) => {
 	test.setTimeout(60_000);
@@ -178,19 +177,19 @@ test("a throttled attachment shows rising bytes, cleaning and a ready copy in or
 				await expect
 					.poll(async () => Number(await bytes.getAttribute("aria-valuenow", { timeout: 500 })))
 					.toBeGreaterThan(first);
-				await expect(file).toHaveAccessibleDescription(/Cleaning and verifying…/, {
+				await expect(file).toHaveAccessibleDescription(/Waiting for Siluet/, {
 					timeout: 15_000,
 				});
-				const cleaning = page.getByRole("progressbar", {
-					name: "Cleaning and verifying… · Reference image 1",
+				const awaiting = page.getByRole("progressbar", {
+					name: "Waiting for Siluet · Reference image 1",
 				});
-				await expect(cleaning).toBeVisible();
-				await expect(cleaning).not.toHaveAttribute("aria-valuenow");
-				await expect(cleaning.locator('[data-part="range"]')).toHaveCSS("animation-name", "none");
+				await expect(awaiting).toBeVisible();
+				await expect(awaiting).not.toHaveAttribute("aria-valuenow");
+				await expect(awaiting.locator('[data-part="range"]')).toHaveCSS("animation-name", "none");
 				await page.emulateMedia({ reducedMotion: "no-preference" });
-				await expect(cleaning.locator('[data-part="range"]')).toHaveCSS(
+				await expect(awaiting.locator('[data-part="range"]')).toHaveCSS(
 					"animation-name",
-					"localCopyCleaning",
+					"localCopyWaiting",
 				);
 				await expect(bytes).toHaveCount(0);
 				expect(await proxy.received).toEqual({
@@ -201,11 +200,8 @@ test("a throttled attachment shows rising bytes, cleaning and a ready copy in or
 				const phases = await observeStatus(await imageStatus(file));
 				proxy.release();
 				await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
-				await expect(cleaning).toHaveCount(0);
-				expect(await phases.jsonValue()).toEqual([
-					"Cleaning and verifying…",
-					"Cleaned copy ready.",
-				]);
+				await expect(awaiting).toHaveCount(0);
+				expect(await phases.jsonValue()).toEqual(["Waiting for Siluet", "Cleaned copy ready."]);
 			} finally {
 				await context.close();
 			}
@@ -232,9 +228,7 @@ for (const { operation, label, group, statusSelector } of [
 		statusSelector: '[id$="-help"]',
 	},
 ]) {
-	test(`Video Studio keeps cleaning visible through the staging reply for ${label}`, async ({
-		browser,
-	}) => {
+	test(`Video Studio shows the wait for the staging reply for ${label}`, async ({ browser }) => {
 		const directory = await createOwnerDirectory();
 		let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
 		try {
@@ -250,21 +244,18 @@ for (const { operation, label, group, statusSelector } of [
 					await page
 						.getByLabel(`${label} file`, { exact: true })
 						.setInputFiles(await markedFile("png"));
-					const cleaning = page.getByRole("progressbar", {
-						name: `Cleaning and verifying… · ${label}`,
+					const awaiting = page.getByRole("progressbar", {
+						name: `Waiting for Siluet · ${label}`,
 					});
-					await expect(cleaning).toBeVisible();
+					await expect(awaiting).toBeVisible();
 					const status = page
 						.getByRole("group", { name: group, exact: true })
 						.locator(statusSelector);
 					const phases = await observeStatus(status);
 					proxy.release();
 					await expect(status).toHaveText("Cleaned copy ready.");
-					await expect(cleaning).toHaveCount(0);
-					expect(await phases.jsonValue()).toEqual([
-						"Cleaning and verifying…",
-						"Cleaned copy ready.",
-					]);
+					await expect(awaiting).toHaveCount(0);
+					expect(await phases.jsonValue()).toEqual(["Waiting for Siluet", "Cleaned copy ready."]);
 				} finally {
 					await context.close();
 				}
@@ -279,12 +270,15 @@ for (const { operation, label, group, statusSelector } of [
 }
 
 for (const name of ["Image", "Video"]) {
-	test(`${name} Studio announces immediate busy refusals before cleaning`, async ({ browser }) => {
+	test(`${name} Studio awaits verification through delayed busy replies on attach and retry`, async ({
+		browser,
+	}) => {
 		const directory = await createOwnerDirectory();
+		const busy = await busyStaging();
 		let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
 		try {
 			studio = await startStudio(directory);
-			const proxy = await stagingProxy(studio.origin, 2);
+			const proxy = await stagingProxy(studio.origin, busy);
 			try {
 				const context = await browser.newContext({ proxy: { server: proxy.url } });
 				try {
@@ -305,7 +299,30 @@ for (const name of ["Image", "Video"]) {
 								.locator('[id$="-status"]')
 						: await imageStatus(file);
 					const phases = await observeStatus(status);
+					const bar = page.getByRole("progressbar");
+					const barLabels: (string | null)[] = [];
 					await file.setInputFiles(source);
+					for (const attempt of busy.attempts) {
+						await expect.poll(() => attempt.readQueued).toBe(true);
+						expect(attempt.bodyCancelled).toBe(true);
+						await expect(bar).toBeVisible();
+						barLabels.push(await bar.getAttribute("aria-label"));
+						await expect(bar).not.toHaveAttribute("aria-valuenow");
+						const replied = page.waitForResponse(
+							(response) =>
+								response.request().method() === "POST" &&
+								stagingPath.test(new URL(response.url()).pathname),
+						);
+						attempt.release.resolve();
+						const response = await replied;
+						expect(response.status()).toBe(422);
+						expect(await response.json()).toMatchObject({ code: "busy", revision: 0 });
+						await expect(bar).toHaveCount(0);
+					}
+					const waiting = `Waiting for Siluet · ${video ? "Starting frame" : "Reference image 1"}`;
+					expect(barLabels).toEqual([waiting, waiting]);
+					await expect(bar).toHaveAccessibleName(waiting);
+					proxy.release();
 					await expect(status).toHaveText("Cleaned copy ready.");
 					const announcements = await phases.jsonValue();
 					expect(announcements[0]).toBe("");
@@ -315,7 +332,6 @@ for (const name of ["Image", "Video"]) {
 					expect(staging).toEqual([
 						"Sending to Siluet",
 						"Waiting for Siluet",
-						"Cleaning and verifying…",
 						"Cleaned copy ready.",
 					]);
 					expect(proxy.attempts).toEqual(
@@ -333,6 +349,7 @@ for (const name of ["Image", "Video"]) {
 				await proxy.close();
 			}
 		} finally {
+			await busy.close();
 			await studio?.stop();
 			await rm(directory, { recursive: true, force: true });
 		}

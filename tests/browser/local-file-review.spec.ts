@@ -355,7 +355,7 @@ test("a copy prepared again after a stale Queue shows the current mode while it 
 		await staging.arrived;
 		// Browser interception may hold the upload events even after route.fetch() has staged it.
 		await expect(file).toHaveAccessibleDescription(
-			/unchanged before upload\..* (Sending to Siluet|Checking the file…)/,
+			/unchanged before upload\..* (Sending to Siluet|Waiting for Siluet)/,
 		);
 		staging.release();
 		await expect(file).toHaveAccessibleDescription(/File checked · Not cleaned\./);

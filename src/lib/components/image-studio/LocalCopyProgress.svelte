@@ -21,7 +21,7 @@ const fill = css({
 });
 const sweep = css({
 	inlineSize: "33.333%",
-	animation: "localCopyCleaning 1.4s ease-in-out infinite alternate",
+	animation: "localCopyWaiting 1.4s ease-in-out infinite alternate",
 	_motionReduce: { animation: "none", marginInline: "auto" },
 });
 
