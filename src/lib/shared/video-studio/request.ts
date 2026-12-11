@@ -1,5 +1,7 @@
 import { redactPrompt } from "../image-studio/review";
 import {
+	flashEditOperation,
+	isFlashEditKey,
 	type PoyoVideoOperation,
 	poyoVideoOperations,
 	releasedVideoOperations,
@@ -12,11 +14,12 @@ import { poyoVideoBody, poyoVideoOptions } from "./poyo-video";
 import { promptEnvelope, promptProblem } from "./prompt-limit";
 import { saveDisclosure } from "./save-profile";
 import { seedanceRequest, videoDisclosures } from "./seedance";
-import { editDisclosures } from "./source-edit";
+import { editDisclosures, flashEditDisclosures } from "./source-edit";
 
 const requestKeys = ["draft", "operationKey", "count", "retryLimit", "acceptTerms", "token"];
 
 function videoOperation(key: unknown) {
+	if (isFlashEditKey(key)) return flashEditOperation;
 	const operation = resolveOperationKey(key);
 	return releasedVideoOperations.find((entry) => entry === operation);
 }
@@ -34,7 +37,9 @@ export function videoReviewDisclosures(operation: SeedanceOperation | PoyoVideoO
 	const own =
 		"descriptor" in operation
 			? operation.descriptor.disclosures
-			: seedanceDisclosures[operation.mode];
+			: operation === flashEditOperation
+				? flashEditDisclosures
+				: seedanceDisclosures[operation.mode];
 	const save = saveDisclosure(operation);
 	return save ? [...own, save] : [...own];
 }
@@ -51,11 +56,16 @@ export function parseVideo(value: unknown) {
 		!("retryLimit" in value) ||
 		value.retryLimit !== 0 ||
 		!("acceptTerms" in value) ||
-		typeof value.acceptTerms !== "boolean" ||
-		Object.keys(value).some((k) => !requestKeys.includes(k))
+		typeof value.acceptTerms !== "boolean"
 	)
 		return null;
 	const operation = videoOperation(value.operationKey);
+	const flash = operation === flashEditOperation;
+	if (
+		Object.keys(value).some((k) => !requestKeys.includes(k) && !(flash && k === "acceptUnknown")) ||
+		(flash && "acceptUnknown" in value && typeof value.acceptUnknown !== "boolean")
+	)
+		return null;
 	const d = value.draft;
 	if (!operation || !d || typeof d !== "object" || !("prompt" in d) || typeof d.prompt !== "string")
 		return null;
@@ -77,11 +87,14 @@ export function parseVideo(value: unknown) {
 			disclosures: videoReviewDisclosures(poyo),
 		};
 	}
-	const seedance = seedanceOperations.find((entry) => entry === operation);
+	const seedance = flash
+		? flashEditOperation
+		: seedanceOperations.find((entry) => entry === operation);
 	const request = seedance && seedanceRequest(seedance, d, prompt);
 	if (!seedance || !request) return null;
 	return {
 		...terms,
+		...(flash && { acceptUnknown: "acceptUnknown" in value && value.acceptUnknown === true }),
 		...request,
 		operation: seedance,
 		disclosures: videoReviewDisclosures(seedance),
@@ -90,7 +103,11 @@ export function parseVideo(value: unknown) {
 export type VideoRequest = NonNullable<ReturnType<typeof parseVideo>>;
 
 /** The outgoing request with the prompt redacted and each media URL replaced by its label. */
-export function previewVideo({ body, frames }: Pick<VideoRequest, "body" | "frames">) {
+export function previewVideo({
+	body,
+	frames,
+	operation,
+}: Pick<VideoRequest, "body" | "frames" | "operation">) {
 	if ("input" in body)
 		return { ...body, input: { ...body.input, prompt: redactPrompt(String(body.input.prompt)) } };
 	const labels = frameReviewLabels(frames);
@@ -98,7 +115,7 @@ export function previewVideo({ body, frames }: Pick<VideoRequest, "body" | "fram
 		media.map(({ role }, i) => ({ url: labels[i], role }));
 	return {
 		...body,
-		prompt: redactPrompt(body.prompt),
+		prompt: operation === flashEditOperation ? "[Prompt hidden]" : redactPrompt(body.prompt),
 		...("image_with_roles" in body && { image_with_roles: masked(body.image_with_roles) }),
 		...("video_with_roles" in body && { video_with_roles: masked(body.video_with_roles) }),
 		client_business_id: "[Siluet assigns a correlation ID at Queue]",

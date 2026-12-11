@@ -16,7 +16,11 @@ import { zImagePromptCharacters, zImageSizes } from "../../src/lib/shared/image-
 import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
 import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
 import type { QueueKey, QueueRow } from "../../src/lib/shared/media-catalog/queue-row";
-import { h3MaxOperation, releasedOperations } from "../../src/lib/shared/media-catalog/registry";
+import {
+	type flashEditOperation,
+	h3MaxOperation,
+	releasedOperations,
+} from "../../src/lib/shared/media-catalog/registry";
 import { seedream55Page } from "../../src/lib/shared/media-catalog/toapis/seedream-5.5";
 import { type OfferedCells, rectangular } from "../../src/lib/shared/video-studio/cells";
 import { seedanceMediaWires } from "../../src/lib/shared/video-studio/seedance-references";
@@ -33,6 +37,7 @@ export type Offered =
 	| { readonly maxBytes: number };
 
 type Key =
+	| typeof flashEditOperation.key
 	| (typeof releasedOperations)[number]["key"]
 	| (typeof derivedVerifiedOperations)[number]["key"];
 /**

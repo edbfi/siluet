@@ -1,4 +1,4 @@
-import { type SeedanceOperation, seedanceOperation } from "../media-catalog/registry";
+import type { SeedanceOperation } from "../media-catalog/registry";
 import { readFrames } from "./keyframes";
 export const videoRatios = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] as const;
 /** The tiers ToAPIs Seedance offers; the default is the largest (G16). */
@@ -59,7 +59,7 @@ export function seedanceRequest(operation: SeedanceOperation, d: object, prompt:
 		return_last_frame: false,
 		disable_nsfw: false,
 	} as const;
-	const model = seedanceOperation.key.model;
+	const model = operation.key.model;
 	const roles = frames.map(({ url, role }) => ({ url, role }));
 	// Media stays out of pricing options; text-to-video bytes are unchanged.
 	const body = edit

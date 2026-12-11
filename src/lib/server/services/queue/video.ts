@@ -6,16 +6,22 @@ import {
 	filteringFields,
 	queueEvidenceProblem,
 } from "../../../shared/media-catalog/filtering";
+import { flashEditOperation } from "../../../shared/media-catalog/registry";
 import { accessLine, type ModelAccess } from "../../../shared/providers/inventory";
 import { frameReviewLabels, roleMedia } from "../../../shared/video-studio/keyframes";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { previewVideo, type VideoRequest } from "../../../shared/video-studio/request";
-import { saveLimitProblem } from "../../../shared/video-studio/save-profile";
+import { saveAllowanceSeconds, saveLimitProblem } from "../../../shared/video-studio/save-profile";
+import {
+	flashSourceAcceptance,
+	flashTotalAcceptance,
+} from "../../../shared/video-studio/source-edit";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import { inventoryAccess } from "../../db/inventory-store";
 import { videoClaimWindowMs } from "../../db/poll-windows";
 import { readPromptStorageIn } from "../../db/prompt-storage";
 import { nextProviderStart } from "../../db/provider-gate";
+import { flashEditAdmission, flashEditBlocker } from "../../providers/toapis/flash-edit";
 import { defaultModelListOrigin } from "../../providers/toapis/model-list";
 import type { SubmitObject, ToapisVideoBody } from "../../providers/toapis/video";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
@@ -28,8 +34,20 @@ import {
 	poyoAccessMessage,
 	poyoAccessQuery,
 } from "../providers/video-access";
-import { type FrameAllowance, h3MaxWidescreenAllowance } from "../video-media/limits";
-import { isH3MaxText, videoJobContract } from "./contract";
+import {
+	areaLimit,
+	edgeLimit,
+	type FrameAllowance,
+	h3MaxWidescreenAllowance,
+	movieByteLimit,
+	videoByteLimit,
+} from "../video-media/limits";
+import {
+	flashEditRevision,
+	isH3MaxText,
+	toapisVideoJobContract,
+	videoJobContract,
+} from "./contract";
 import { reviewSigner, tokenFormat } from "./review-signature";
 
 /**
@@ -101,6 +119,7 @@ export async function createVideoQueue(
 	inventory?: Pick<Inventory, "review" | "origin">,
 	/** Saves each new claim's prompt, and stops admission at shutdown. */
 	prompts?: PromptClaims,
+	readFlashEditAdmission = () => flashEditAdmission,
 ) {
 	const sign = await reviewSigner(installation);
 	const invalid = { error: "invalid" } as const;
@@ -118,6 +137,7 @@ export async function createVideoQueue(
 		time: number,
 	) {
 		const { provider } = input.operation.key;
+		const flash = input.operation === flashEditOperation ? readFlashEditAdmission() : null;
 		const allowance = frameAllowance(input);
 		const disclosures = allowance
 			? [...input.disclosures, h3WidescreenDisclosure]
@@ -151,6 +171,7 @@ export async function createVideoQueue(
 			),
 			saveLimitProblem(input.operation),
 			line ? (line.queues ? null : line.text) : record ? null : poyoAccessMessage,
+			flash && flashEditBlocker(flash),
 		].filter((s): s is string => !!s);
 		// Poyo.ai keeps its digest inputs; ToAPIs binds its revision, state, check time and basis.
 		const digest =
@@ -176,6 +197,23 @@ export async function createVideoQueue(
 						blockers,
 						input.operation.save,
 						evidence.access.basis,
+						...(flash
+							? [
+									flash.page,
+									flash.statusGuide,
+									flashSourceAcceptance,
+									flashTotalAcceptance,
+									{
+										outputCount: 1,
+										format: "mp4",
+										saveAllowanceSeconds,
+										edgeLimit,
+										areaLimit,
+										videoByteLimit,
+										movieByteLimit,
+									},
+								]
+							: []),
 					);
 		return { quote, blockers, digest, line, allowance, disclosures };
 	}
@@ -228,17 +266,28 @@ export async function createVideoQueue(
 			disclosures,
 			frames: frameReviewLabels(input.frames),
 			preview: previewVideo(input),
+			...(input.operation === flashEditOperation && {
+				terms: flashSourceAcceptance,
+				acceptance: flashTotalAcceptance,
+			}),
 		};
 	}
 	return {
 		review: (owner: string, input: VideoRequest) => review(owner, input),
 		async submit(owner: string, input: VideoRequest) {
+			const flash = input.operation === flashEditOperation;
+			const acceptUnknown = "acceptUnknown" in input && input.acceptUnknown === true;
 			const match = typeof input.token === "string" && tokenFormat.exec(input.token);
-			if (!match || !input.acceptTerms) return invalid;
+			if (!match || !input.acceptTerms || (flash && !acceptUnknown)) return invalid;
 			const [, id, reviewed, signed] = match;
 			if (!timingSafeEqual(Buffer.from(signed), Buffer.from(signature(id, reviewed, owner, input))))
 				return invalid;
-			const binding = sign("video-accepted-v1", signed, input.acceptTerms);
+			const binding = sign(
+				"video-accepted-v1",
+				signed,
+				input.acceptTerms,
+				...(flash ? [acceptUnknown] : []),
+			);
 			const existing = sql`SELECT binding FROM image_job WHERE id=${id}`;
 			const replay = (row: { binding: string }) =>
 				row.binding === binding ? { jobId: id } : invalid;
@@ -270,6 +319,7 @@ export async function createVideoQueue(
 							if (
 								!context.saved ||
 								revision !== context.saved.revision ||
+								(flash && (evidence.provider !== "toapis" || evidence.access.state !== "listed")) ||
 								termsNow.digest !== reviewed ||
 								termsNow.blockers.length
 							)
@@ -281,11 +331,13 @@ export async function createVideoQueue(
 							if (!send) return invalid;
 							// No blocker means the operation has a valid Save limit; the job keeps it.
 							const save = input.operation.save?.seconds ?? null;
-							const contract = termsNow.allowance
-								? videoJobContract(input.operation.key, null, {
-										frameAllowance: termsNow.allowance,
-									})
-								: null;
+							const contract = flash
+								? toapisVideoJobContract(flashEditOperation.key, reviewed, flashEditRevision, "mp4")
+								: termsNow.allowance
+									? videoJobContract(input.operation.key, null, {
+											frameAllowance: termsNow.allowance,
+										})
+									: null;
 							await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,business_id,video_terms,save_seconds,contract)
 					VALUES(${id},${binding},${provider},${context.saved.revision},${input.body.model},${operation},${JSON.stringify(termsNow.quote)},${Number(termsNow.quote.status === "unknown")},'submitting',${time},${time + videoClaimWindowMs},${business},${JSON.stringify(termsNow.disclosures)},${save},${contract})`);
 							return {

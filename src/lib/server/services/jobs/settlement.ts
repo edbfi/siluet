@@ -15,10 +15,7 @@ function completeAmount(billing: TaskBilling | null) {
 	return { status: billing.status, credits, usd };
 }
 
-export function mergeBilling(
-	last: TaskBilling | null,
-	current: TaskBilling | null,
-): TaskBilling | null {
+function mergeAmounts(last: TaskBilling | null, current: TaskBilling | null): TaskBilling | null {
 	if (current?.status === "pending" && (last?.status === "settled" || last?.status === "refunded"))
 		return last;
 	if (!current || current.status === "unknown") return last ?? current;
@@ -28,6 +25,15 @@ export function mergeBilling(
 	if (a && b && (a.status !== b.status || a.credits !== b.credits || a.usd !== b.usd))
 		return { status: "conflicting" };
 	return current;
+}
+
+export function mergeBilling(
+	last: TaskBilling | null,
+	current: TaskBilling | null,
+): TaskBilling | null {
+	const merged = mergeAmounts(last, current);
+	const totalTokens = current?.totalTokens ?? last?.totalTokens;
+	return merged && totalTokens !== undefined ? { ...merged, totalTokens } : merged;
 }
 
 export function taskSettlement(

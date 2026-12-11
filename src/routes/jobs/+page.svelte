@@ -6,7 +6,11 @@ import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
 import { pickerToken } from "#lib/shared/media-catalog/picker-row.ts";
-import { releasedModels, releasedOperations } from "#lib/shared/media-catalog/registry.ts";
+import {
+	flashEditOperation,
+	releasedModels,
+	releasedOperations,
+} from "#lib/shared/media-catalog/registry.ts";
 import { advancePromptRead, promptReadGeneration } from "#lib/shared/prompts/jobs-read.ts";
 import { subscribePromptNotices } from "#lib/shared/prompts/notices.ts";
 import { enhance, type SubmitFunction } from "$app/forms";
@@ -257,6 +261,10 @@ function submit(id: string, action: Action): SubmitFunction {
 				<p class={styles.meta}>
 					{#if job.operation && entry}
 						{entry.label} ·
+					{:else if job.provider === flashEditOperation.key.provider &&
+						job.model === flashEditOperation.key.model &&
+						job.operation === flashEditOperation.key.operation}
+						{flashEditOperation.label} ·
 					{/if}
 					Created {@render date(job.createdAt)}
 					{job.taskId && (job.batchId || job.file) ? ` · Task ${job.taskId}` : ""}
@@ -381,6 +389,12 @@ function submit(id: string, action: Action): SubmitFunction {
 						<dd>Unknown</dd>
 					{/if}
 				</div>
+				{#if job.billing?.totalTokens !== undefined}
+					<div>
+						<dt>Provider-reported usage</dt>
+						<dd>{job.billing.totalTokens.toLocaleString("en-US")} total tokens</dd>
+					</div>
+				{/if}
 				{#if job.wallet && !job.batchId}
 					<div>
 						<dt>Account-wide wallet change</dt>

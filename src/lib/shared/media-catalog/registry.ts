@@ -125,6 +125,32 @@ export const seedanceEditOperation = {
 	...seedanceMediaEntry("video-edit", "edit", "Edit video", ["reference_video"]),
 	save: seedanceEditSave,
 } as const;
+// G11d: admission is separately gated by the server's edit evidence. This operation is
+// intentionally independent of the released Seedance 2.5 operations and Flash text.
+export const flashEditOperation = {
+	...seedanceEditOperation,
+	modelId: "seedance-2-5-flash",
+	profile: "seedance-flash-edit",
+	key: { ...seedanceEditOperation.key, model: "seedance-2-5-flash" },
+	save: { seconds: 15, basis: "provider" },
+} as const;
+
+export function isFlashEditKey(key: unknown) {
+	const expected = flashEditOperation.key;
+	return (
+		!!key &&
+		typeof key === "object" &&
+		Object.keys(key).length === 4 &&
+		"provider" in key &&
+		key.provider === expected.provider &&
+		"model" in key &&
+		key.model === expected.model &&
+		"route" in key &&
+		key.route === expected.route &&
+		"operation" in key &&
+		key.operation === expected.operation
+	);
+}
 export const seedanceOperations = [
 	seedanceOperation,
 	...seedanceKeyframeOperations,
@@ -187,7 +213,7 @@ export function resolveOperationKey(value: unknown) {
 	);
 }
 
-export type SeedanceOperation = (typeof seedanceOperations)[number];
+export type SeedanceOperation = (typeof seedanceOperations)[number] | typeof flashEditOperation;
 export type PoyoVideoOperation = (typeof poyoVideoOperations)[number];
 export type ReleasedImageOperation = (typeof releasedImageOperations)[number];
 export type SeedreamOperation = ReleasedImageOperation["mode"];

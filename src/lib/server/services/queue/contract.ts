@@ -25,6 +25,7 @@ import {
 } from "../../../shared/media-catalog/frame-roles";
 import { imageCountFor } from "../../../shared/media-catalog/image-counts";
 import { queueRevision } from "../../../shared/media-catalog/image-queue";
+import { flashEditOperation, isFlashEditKey } from "../../../shared/media-catalog/registry";
 import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-video-rows";
 import { videoQueueRevision } from "../../../shared/media-catalog/video-queue";
 import {
@@ -57,6 +58,7 @@ const statusRoute = "GET /api/generate/status/{task_id}";
 const toapisStatusRoute = "GET /v1/images/generations/{task_id}";
 const toapisVideoStatusRoute = "GET /v1/videos/generations/{task_id}";
 const toapisVideoSubmitRoute = "POST /v1/videos/generations";
+export const flashEditRevision = "g11d-v1";
 
 type OperationKey = {
 	readonly provider: string;
@@ -263,6 +265,7 @@ export function contractRecovery(contract: string | null) {
 			mode:
 				stored.recovery === "uncorrelated" ? ("uncorrelated" as const) : ("business-id" as const),
 			containerChecked: stored.container === "checked",
+			...(isFlashEditKey(stored.operationKey) && { flashEdit: true as const }),
 		};
 	} catch {
 		return null;
@@ -575,6 +578,9 @@ export function contractSeedanceReferenceKind(contract: string | null) {
 
 function matchesToapisVideo(contract: StoredContract, job?: JobOperation) {
 	const key = contract.operationKey;
+	const flash =
+		job?.model === flashEditOperation.key.model &&
+		job.operation === flashEditOperation.key.operation;
 	return (
 		job !== undefined &&
 		key?.provider === "toapis" &&
@@ -594,6 +600,14 @@ function matchesToapisVideo(contract: StoredContract, job?: JobOperation) {
 		contract.result.responseModel === job.model &&
 		contract.formats?.expected === "video/mp4" &&
 		(contract.formats.sent === null || contract.formats.sent === "mp4") &&
+		(flash
+			? isFlashEditKey(key) &&
+				contract.revision === flashEditRevision &&
+				contract.recovery === undefined &&
+				contract.submitObjects === undefined &&
+				contract.container === undefined &&
+				contract.formats.sent === "mp4"
+			: contract.revision !== flashEditRevision) &&
 		matchesToapisRecovery(contract)
 	);
 }

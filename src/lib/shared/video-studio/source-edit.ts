@@ -30,3 +30,20 @@ export const editDisclosures = [
 ];
 
 export const editAcceptance = `I agree to send the complete source-clip URL to ToAPIs. I accept the unknown charge and Gallery Save limitations, including that ${sourceSave[0].toLowerCase()}${sourceSave.slice(1)}, that ${acceptanceMedia}, and the returned clip's one-second container allowance.`;
+
+// G11d uses the edit-specific reviewed Flash generation page. Its framing has no documented bound.
+const flashSourceLimits =
+	"Use a public MP4 or MOV clip 2–15 seconds long, within ToAPIs’ official 50 MB per-file limit and its separate 100 MiB preparation ceiling.";
+export const flashSourceHint = `Public HTTP or HTTPS link, up to 2,048 UTF-8 bytes. ${flashSourceLimits} Siluet does not open or measure the clip.`;
+export const flashSourceAcceptance =
+	"I agree to send the complete source-clip URL and accept the source and Gallery Save limits, adaptive framing, the unstated result count, and the risk that ToAPIs charges for a result Gallery cannot save.";
+export const flashTotalAcceptance = "I accept that the total charge is unknown.";
+export const flashEditDisclosures = [
+	"Queue sends your prompt and the complete source-clip URL, including its query and fragment, to ToAPIs. The link must work without cookies or extra headers. Use a new URL when the clip changes.",
+	assetReviewDisclosure,
+	`${flashSourceLimits} Edit duration follows the clip. A 15-second source and its matching edit account for 30 seconds of media handled. Flash source dimensions, frame rate, exact codecs, enforcement, rounding and soundtrack behavior are unverified.`,
+	"ToAPIs chooses the framing for this edit. Siluet does not open your source link or know the output dimensions in advance. Gallery checks the result against its ordinary limits. ToAPIs may charge for a clip Gallery cannot save.",
+	"ToAPIs leaves the result count unstated. If it returns more than one clip, Gallery saves nothing even if ToAPIs charges.",
+	"ToAPIs pre-authorizes an estimated deposit using the 30-second auto maximum, applicable source duration and a 10% buffer. Siluet cannot estimate the deposit or total from the link. ToAPIs reports actual token usage and settlement after the request.",
+	"ToAPIs documents disable_nsfw: false for eligible accounts and regions. Filtering stays enabled where the account or region is restricted.",
+];

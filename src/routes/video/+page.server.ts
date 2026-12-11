@@ -1,3 +1,4 @@
+import { flashEditAdmission, flashEditBlocker } from "#lib/server/providers/toapis/flash-edit.ts";
 import { localWavQualified } from "#lib/server/services/file-edit/wav-qualification.ts";
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
 import {
@@ -69,6 +70,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		// and Review refuse on the server.
 		cleaning: await locals.studio.cleaning.read().catch(() => null),
 		localWavQualified,
+		flashEditAvailable: flashEditBlocker(flashEditAdmission) === null,
 		routes,
 		initialModel: initialReleased?.key ?? seedanceOperation.key,
 		initialDerived,

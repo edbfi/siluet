@@ -260,6 +260,7 @@ export function createJobTracking(
 				? await video.status(key, business, reserved.task_id, model, {
 						// A paid check settled the container, whichever recovery the row has (rule 3).
 						container: recovery?.containerChecked ?? false,
+						flashEdit: recovery?.flashEdit ?? false,
 					})
 				: null;
 		const observation: TaskObservation = held

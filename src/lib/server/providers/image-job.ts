@@ -25,10 +25,11 @@ export type TaskState = "waiting" | "running" | "completed" | "failed";
 export type TaskFailureReason = "reference_media_unreadable";
 /** `held-contract` is Siluet's own pause: a newer adapter version wrote the job's contract. */
 export type StatusPause = "authorization" | "missing-task" | "unknown-status" | "held-contract";
-export type TaskBilling =
+export type TaskBilling = { totalTokens?: number } & (
 	| { status: "reported"; credits: string }
 	| { status: "settled" | "refunded"; credits: string | null; usd: string | null }
-	| { status: "unknown" | "conflicting" | "pending" };
+	| { status: "unknown" | "conflicting" | "pending" }
+);
 
 /**
  * One delivered position of an ordered set: its link (null when it fails the URL policy), a
