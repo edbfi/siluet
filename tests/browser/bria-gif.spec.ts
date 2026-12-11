@@ -61,6 +61,83 @@ test("Bria GIF held build refuses direct staging and Review", async ({ page }) =
 	});
 });
 
+test("Bria GIF fixture shows a pending and then declined attachment in the file slot", async ({
+	page,
+}) => {
+	test.skip(!buildRoot, "Requires the isolated built GIF qualification fixture.");
+	await page.addInitScript(() => {
+		const guard: ProxyHandler<typeof createImageBitmap | typeof URL.createObjectURL> = {
+			apply(target, receiver, args) {
+				if (args[0] instanceof Blob && args[0].type === "image/gif") {
+					document.documentElement.setAttribute("data-raw-gif-preview", "");
+					throw new Error("The composer tried to preview the attached GIF directly.");
+				}
+				return Reflect.apply(target, receiver, args);
+			},
+		};
+		window.createImageBitmap = new Proxy<typeof createImageBitmap>(window.createImageBitmap, guard);
+		URL.createObjectURL = new Proxy<typeof URL.createObjectURL>(URL.createObjectURL, guard);
+	});
+	await withEditStudio(
+		page,
+		"poyo",
+		"completed",
+		async ({ origin, fixtures }) => {
+			const reply = Promise.withResolvers<void>();
+			const prepared = Promise.withResolvers<void>();
+			const endpoint = /^\/image\/files\/[0-9a-f-]+$/;
+			await page.route(
+				(url) => url.origin === origin && endpoint.test(url.pathname),
+				async (route) => {
+					if (route.request().method() !== "POST") return route.fallback();
+					const response = await route.fetch();
+					prepared.resolve();
+					await reply.promise;
+					await route.fulfill({ response });
+				},
+			);
+			await page.goto(`${origin}/image`);
+			await page.getByLabel("Model", { exact: true }).selectOption("poyo:bria-rmbg-3.0");
+			const file = page.getByLabel("Reference image 1", { exact: true });
+			const preview = page.getByRole("figure").filter({ hasText: gifFilename });
+			const message = "GIF previews appear in Review after verification.";
+			const review = page.getByRole("button", { name: "Review request", exact: true });
+			const staged = page.waitForResponse(
+				(response) =>
+					response.request().method() === "POST" && endpoint.test(new URL(response.url()).pathname),
+			);
+			try {
+				await file.setInputFiles({
+					name: gifFilename,
+					mimeType: "image/gif",
+					buffer: briaGif({ extraImage: true }),
+				});
+				await prepared.promise;
+				await expect(file).toHaveAccessibleDescription(/Sending to Siluet|Waiting for Siluet/);
+				await expect.soft(preview).toContainText(message);
+				await expect(review).toHaveCount(0);
+				await expect(preview.getByRole("img")).toHaveCount(0);
+			} finally {
+				reply.resolve();
+			}
+			const response = await staged;
+			expect(response.status()).toBe(422);
+			expect(await response.json()).toMatchObject({ code: "declined" });
+			await expect(file).toHaveAccessibleDescription(
+				/The GIF is not a supported complete single-frame image/,
+			);
+			await expect.soft(preview).toContainText(message);
+			await expect(review).toHaveCount(0);
+			await expect(preview.getByRole("img")).toHaveCount(0);
+			await expect(page.locator("[data-raw-gif-preview]")).toHaveCount(0);
+			expect([fixtures.uploads.length, fixtures.submissions.length]).toEqual([0, 0]);
+		},
+		undefined,
+		undefined,
+		{ buildRoot },
+	);
+});
+
 const scenarios = [
 	{ name: "cleaned automatic Save", clean: true, outcome: "completed" },
 	{ name: "original automatic Save", clean: false, outcome: "completed" },

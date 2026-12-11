@@ -105,7 +105,7 @@ export function focus() {
 				>
 			{/key}
 		{:else if stageGif && file && isGifReference(file)}
-			<p class={previewMessage}>View the verified copy in Review.</p>
+			<p class={previewMessage}>GIF previews appear in Review after verification.</p>
 		{:else if failed && file}
 			<p class={previewMessage}>Preview unavailable for this file.</p>
 		{:else if reference?.kind === "url"}
