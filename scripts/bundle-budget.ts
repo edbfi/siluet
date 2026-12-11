@@ -263,6 +263,12 @@ import type { Plugin } from "vite";
  * 729,544 bytes. Serving picker choices in Image and Video page data omitted the projections
  * from the static client. On 4c3c3c3, production and WAV fixture builds each emitted 718,458 bytes
  * of JavaScript and CSS, leaving 6,534 under the 724,992-byte ceiling.
+ * With main c9e6a1a, production and WAV fixture builds each emit 718,458 bytes (6,534 free),
+ * 4,354 fewer than main's 722,812. The G14c fixture emits 718,442 (6,550 free).
+ * On a fresh claimed installation, uncompressed authenticated `__data.json?x-sveltekit-invalidated=01`
+ * responses grow from 35,294 to 43,578 bytes on Image (+8,284) and from 582 to 10,791 on Video
+ * (+10,209). In the WAV fixtures, Image is the same and Video grows from 574 to 10,782 (+10,208).
+ * The built pickers retain all 242 options and their 82 Review-only panels.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
@@ -283,6 +289,9 @@ const serverOnly = [
 	"src/lib/server/providers/poyo/queue-schemas.json",
 	"src/lib/server/providers/poyo/seedance-frame-calibrations.ts",
 	"src/lib/server/providers/poyo/seedance-frame-qualification.ts",
+	"src/lib/server/providers/poyo/text-frame-calibrations.ts",
+	"src/lib/server/providers/poyo/text-frame-evidence.ts",
+	"src/lib/server/providers/poyo/text-frame-qualification.ts",
 	"src/lib/server/providers/poyo/video-queue.json",
 	"src/lib/server/providers/toapis/image-contracts.json",
 	"src/lib/server/providers/toapis/queue-schemas.json",

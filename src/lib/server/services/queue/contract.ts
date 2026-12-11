@@ -36,12 +36,13 @@ import {
 	type SeedanceMediaCounts,
 	seedanceReferenceKind,
 } from "../../../shared/video-studio/seedance-references";
-import { seedanceFrameIssuanceDigests } from "../../providers/poyo/seedance-frame-calibrations";
+import { textFrameIssuers } from "../../providers/poyo/text-frame-calibrations";
 import {
-	isSeedance2Text,
-	seedanceFrameForAllowance,
-	seedanceFrameSaveSeconds,
-} from "../../providers/poyo/seedance-frame-qualification";
+	type TextFrameIssuer,
+	textFrameCell,
+	textFrameModel,
+	textFrameProfiles,
+} from "../../providers/poyo/text-frame-qualification";
 import toapisImageContracts from "../../providers/toapis/image-contracts.json";
 import { type FrameAllowance, h3MaxWidescreenAllowance } from "../video-media/limits";
 
@@ -146,11 +147,13 @@ export function videoJobContract(
 		shared,
 		references,
 		frameAllowance,
+		frameCell,
 	}: {
 		frames?: readonly FrameRole[];
 		shared?: Readonly<Record<string, number>>;
 		references?: number;
 		frameAllowance?: FrameAllowance;
+		frameCell?: { resolution: "1080p"; aspect_ratio: string };
 	} = {},
 ) {
 	return JSON.stringify({
@@ -165,6 +168,7 @@ export function videoJobContract(
 		...(references && { references }),
 		...(shared && Object.keys(shared).length && { shared }),
 		...(frameAllowance && { frameAllowance }),
+		...(frameCell && { frameCell }),
 	});
 }
 
@@ -284,11 +288,10 @@ export function contractFrameAllowance(
 		operation: string | null;
 		save_seconds?: number | null;
 	},
-	seedanceDigests: readonly string[] = seedanceFrameIssuanceDigests,
+	issuers: readonly TextFrameIssuer[] = textFrameIssuers,
 ): FrameAllowance | undefined {
 	if (job.contract === null || job.provider !== "poyo" || job.operation !== "text-to-video")
 		return undefined;
-	if (job.model !== "h3-max" && job.model !== "seedance-2") return undefined;
 	try {
 		const stored = JSON.parse(job.contract) as StoredContract | null;
 		if (stored?.v !== 1 || stored.adapter !== poyoVideoAdapter) return undefined;
@@ -299,16 +302,24 @@ export function contractFrameAllowance(
 				? h3MaxWidescreenAllowance
 				: undefined;
 		}
+		const model = textFrameModel(stored.operationKey);
 		if (
-			job.save_seconds === seedanceFrameSaveSeconds &&
-			isSeedance2Text(stored.operationKey) &&
-			stored.statusRoute === statusRoute &&
-			stored.result?.envelope === poyoVideoAdapter &&
-			stored.result.responseModel === "none" &&
-			typeof stored.rowDigest === "string" &&
-			seedanceDigests.includes(stored.rowDigest)
+			!model ||
+			model !== job.model ||
+			job.save_seconds !== textFrameProfiles[model].seconds ||
+			stored.statusRoute !== statusRoute ||
+			stored.result?.envelope !== poyoVideoAdapter ||
+			stored.result.responseModel !== "none"
 		)
-			return seedanceFrameForAllowance(stored.frameAllowance)?.id;
+			return undefined;
+		const issuer = issuers.find(
+			({ model: issuedModel, digest }) => issuedModel === model && digest === stored.rowDigest,
+		);
+		const allowance = issuer?.allowances.find((id) => id === stored.frameAllowance);
+		if (!allowance) return undefined;
+		if (issuer?.legacy && stored.frameCell === undefined) return allowance;
+		if (stored.frameCell && textFrameCell(model, stored.frameCell)?.id === allowance)
+			return allowance;
 	} catch {
 		// An unreadable contract grants only the ordinary frame bounds.
 	}
@@ -432,6 +443,7 @@ type StoredContract = {
 	references?: unknown;
 	mediaCounts?: unknown;
 	frameAllowance?: unknown;
+	frameCell?: Readonly<Record<string, unknown>>;
 	save?: unknown;
 	recovery?: unknown;
 	submitObjects?: unknown;
