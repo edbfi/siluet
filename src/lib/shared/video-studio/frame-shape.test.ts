@@ -170,6 +170,12 @@ describe("a local starting frame against the tier's stated shape (G8c)", () => {
 	});
 });
 
+test("a model input limit gives crop advice even if another Gallery tier could fit", () => {
+	expect(frameShapeRefusal("720p", 780, 300, ["480p", "720p"], [5, 2])).toBe(
+		"At 720p this model requires a starting frame between 2:5 and 5:2. This frame is 780 × 300 (13:5). Crop it to fit that range.",
+	);
+});
+
 test("every stated shape has an exact bound with the same ratio", () => {
 	for (const [tier, shape] of Object.entries(shapeTiers)) {
 		if (!shape) continue;

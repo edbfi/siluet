@@ -611,6 +611,16 @@ const seedanceFlashFrameRate = {
 	table: { "480p": "18.5", "720p": "41" },
 } as const;
 /** Each frame rate G8 adds: a frame mode bills as its model's text-to-video does. */
+const c1Rates = {
+	"happy-horse:first-frame-to-video": {
+		kind: "per-second-table",
+		table: { "1080p": "32", "720p": "16" },
+	},
+	"happy-horse-1.1:first-frame-to-video": {
+		kind: "per-second-table",
+		table: { "1080p": "28", "720p": "22" },
+	},
+};
 const g8Rates: Record<string, unknown> = {
 	"h3-max:first-frame-to-video": h3MaxFrameRate,
 	"h3-max:first-and-last-frame-to-video": h3MaxFrameRate,
@@ -665,8 +675,8 @@ const g8Rates: Record<string, unknown> = {
 				["gemini-omni-1.2-flash", ["first-frame-to-video", "first-and-last-frame-to-video"]],
 				["seedance-2-fast", ["first-frame-to-video", "first-and-last-frame-to-video"]],
 				// G8b T6: the declared and open-absent reference rows bill as their text-to-video does.
-				["happy-horse", ["reference-to-video"]],
-				["happy-horse-1.1", ["reference-to-video"]],
+				["happy-horse", ["first-frame-to-video", "reference-to-video"]],
+				["happy-horse-1.1", ["first-frame-to-video", "reference-to-video"]],
 				["seedance-2-fast", ["reference-to-video"]],
 				["wan2.7-reference-to-video", ["reference-to-video"], "wan2.7-text-to-video"],
 				// G8b T7: the closed-absent reference rows.
@@ -720,6 +730,7 @@ const unknownForGood: readonly DerivedOperation[] = [
 	// Grok states no formula for its reference images.
 	{ model: "h3-max", operation: "reference-to-video" },
 	{ model: "grok-imagine-video-1.5", operation: "reference-to-video" },
+	{ model: "grok-imagine-video-1.5", operation: "first-frame-to-video" },
 	// MAGI-2 and Kling 3.0 Turbo bill one flat rate per second, a kind Siluet does not ship yet.
 	...["magi-2", "kling-3.0-turbo/standard", "kling-3.0-turbo/pro"].map(
 		(model): DerivedOperation => ({ model, operation: "text-to-video" }),
@@ -799,6 +810,7 @@ test("rates each queued operation whose billing fits a kind exactly and binds th
 		"wan-2.7-image-pro": perRequest("10.5"),
 		...g7cRates,
 		...g8Rates,
+		...c1Rates,
 	});
 	// Every other queued operation has its named disposition, keyed as its rate would be.
 	const byKey = ([a]: [string, string], [b]: [string, string]) => (a < b ? -1 : 1);
@@ -947,15 +959,15 @@ describe("reviewed price forms", () => {
 		return gaps;
 	};
 
-	test("each of the 105 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
+	test("each of the 107 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
 		// G8b T6 and T7 add four reference-to-video forms each, and Kling 2.5 Turbo Pro and 2.6 two
 		// text forms. Wan 3.0's two reference forms take their text siblings'. Seedance 1.5 Pro's
 		// three left at its retirement (31c3c39). Kling 3.0 Standard's and Pro's text add two
 		// (2026-12-10), and Veo 3.1 Fast's and Quality's text and first-and-last-frame forms leave at
 		// their retirement the same day. Host documentation's frame sizes add six that day: Kling O3
 		// Standard's and Pro's and Hailuo 02's text, and three Seedance reference forms.
-		expect(formOperations).toHaveLength(105);
-		expect(new Set(formKeys).size).toBe(105);
+		expect(formOperations).toHaveLength(107);
+		expect(new Set(formKeys).size).toBe(107);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
 			formKeys.flatMap((key) => (key in g7cRates ? [[key, g7cRates[key]]] : [])),
@@ -967,6 +979,7 @@ describe("reviewed price forms", () => {
 			...klingTextRates,
 			...g7cForms,
 			...g8Rates,
+			...c1Rates,
 		});
 		expect(basis.digests).toEqual(
 			Object.fromEntries(formOperations.map((pair) => [keyOf(pair), entryDigest(pair.model)])),
@@ -1013,15 +1026,15 @@ describe("reviewed price forms", () => {
 		// Kling O3 Standard's and Pro's and Hailuo 02's text rates, and Seedance 2.0's, 2.0 Mini's and
 		// 2.5's reference rates, were added at c7d4ccd when host documentation's frame sizes queued
 		// them (2026-12-10); Poyo.ai's model pages agree with all six.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(137);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(134);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(139);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(136);
 		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
 			[],
 		);
 		// The bundle carries G8's frame rates as the collector writes them.
-		for (const key of Object.keys(g8Rates)) {
-			expect((bundledFeed.rates as Record<string, unknown>)[key]).toEqual(g8Rates[key]);
-			expect(feed.rates[key] as unknown).toEqual(g8Rates[key]);
+		for (const [key, rate] of Object.entries({ ...g8Rates, ...c1Rates })) {
+			expect((bundledFeed.rates as Record<string, unknown>)[key]).toEqual(rate);
+			expect(feed.rates[key] as unknown).toEqual(rate);
 		}
 		// The re-bundles at 31c3c39 and c7d4ccd dropped retired Seedance 1.5 Pro's three rates and
 		// digests and Veo 3.1 Fast's and Quality's four.
@@ -1301,7 +1314,8 @@ describe("reviewed price forms", () => {
 			"gpt-image-2.6-sunburst",
 			"grok-imagine-video-1.5",
 			"happy-horse",
-			// G8b T6: its reference-to-video form keeps the same page.
+			// Its reference and first-frame forms keep the same page.
+			"happy-horse",
 			"happy-horse",
 			"veo3.1-fast-official",
 			"veo3.1-quality-official",
@@ -1317,8 +1331,8 @@ describe("reviewed price forms", () => {
 		}
 	});
 
-	test("each of the 19 queued operations left unpriced reports its named disposition", async () => {
-		expect(unknownForGood).toHaveLength(19);
+	test("each of the 20 queued operations left unpriced reports its named disposition", async () => {
+		expect(unknownForGood).toHaveLength(20);
 		const gaps = await gapsOf(entriesOf(unknownForGood), unknownForGood);
 		expect(gaps).toEqual(unknownForGood.map(namedGap));
 	});

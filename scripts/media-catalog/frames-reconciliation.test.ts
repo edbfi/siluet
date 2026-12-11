@@ -1,7 +1,7 @@
 // G8 T8: every Poyo.ai frame key by name. 34 queued (H3 Max's two verified, 32 contract-covered)
 // and 60 stayed Review-only, each with the reason the plan gives it; the inventory regenerated at
 // 1,831, and G8b's reconciliation holds the figure since. Since Veo 3.1 Fast and Quality retired
-// (2026-12-10), 32 queue and 58 stay Review-only, and Flux 3.1's frame key, placed that day, makes 59.
+// (2026-12-10), 32 queue and 58 stay Review-only, and Flux 3.1's frame key, placed that day, makes 59. C1 queues three more.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
@@ -36,6 +36,9 @@ const queueing = [
 	...both("gemini-omni-1.1-flash"),
 	...both("gemini-omni-1.2-flash"),
 	...both("h3-max-turbo"),
+	`grok-imagine-video-1.5 ${ff}`,
+	`happy-horse ${ff}`,
+	`happy-horse-1.1 ${ff}`,
 	`kling-4.0-flash ${ff}`,
 	...both("ltx-2.5-fast"),
 	...both("ltx-2.5-pro"),
@@ -49,7 +52,7 @@ const queueing = [
 	...both("wan3.0-prime-image-to-video"),
 ];
 
-/** The 59 Review-only keys by the reason the plan gives each. */
+/** The 56 Review-only keys by the reason the plan gives each. */
 const reviewOnly = {
 	// Poyo.ai's example output is WebM, a hold Google's Veo 3.1 page lifts for every Veo 3.1 and Fast
 	// operation (2026-12-10); Poyo.ai documents no frame size for them (question 11). Omni Flash's
@@ -76,15 +79,8 @@ const reviewOnly = {
 	// No source documents a frame for its image mode (question 11).
 	noFrame: [
 		`grok-imagine ${ff}`,
-		`grok-imagine-video-1.5 ${ff}`,
-		`happy-horse ${ff}`,
-		`happy-horse-1.1 ${ff}`,
-		`vidu-q4 ${ff}`,
 		`hailuo-2.3 ${ff}`,
 		`runway-gen-4.5 ${ff}`,
-		`seedance-1.0-pro ${ff}`,
-		`wan2.5-image-to-video ${ff}`,
-		`wan2.6-image-to-video ${ff}`,
 		...both("hailuo-02"),
 		...both("kling-2.1/pro"),
 		`kling-2.1/standard ${ff}`,
@@ -100,6 +96,9 @@ const reviewOnly = {
 		// Listed by the docs index on 2026-12-10, then by catalog c7d4ccd.
 		`flux-3.1/image-to-video ${ff}`,
 	],
+	c1: ["vidu-q4", "seedance-1.0-pro", "wan2.5-image-to-video", "wan2.6-image-to-video"].map(
+		(model) => `${model} ${ff}`,
+	),
 	// Frame-held too, but its output_format container, a class no video representative qualifies,
 	// and its 2–45 s in an anyOf keep it pending (31c3c39 review).
 	unread: [...both("happywan"), ...both("happywan-prime")],
@@ -119,7 +118,7 @@ const retired = both("seedance-1.5-pro");
 const retiredVeo = [...both("veo3.1-fast"), ...both("veo3.1-quality")];
 
 describe("every Poyo.ai frame key by name", () => {
-	test("97 frame keys: 32 queue, 59 stay Review-only and 6 are retired", () => {
+	test("97 frame keys: 35 queue, 56 stay Review-only and 6 are retired", () => {
 		const frameKeys = rows.flatMap((candidate) =>
 			candidate.operations
 				.filter(isFrameOperation)
@@ -127,8 +126,8 @@ describe("every Poyo.ai frame key by name", () => {
 		);
 		expect(frameKeys).toHaveLength(97);
 		const held = Object.values(reviewOnly).flat();
-		expect(queueing).toHaveLength(30);
-		expect(held).toHaveLength(59);
+		expect(queueing).toHaveLength(33);
+		expect(held).toHaveLength(56);
 		expect([...queueing, ...both("h3-max"), ...held, ...retired, ...retiredVeo].sort()).toEqual(
 			frameKeys.sort(),
 		);
@@ -139,14 +138,15 @@ describe("every Poyo.ai frame key by name", () => {
 			schema: 2,
 			noTier: 8,
 			autoNotQuoted: 2,
-			noFrame: 30,
+			noFrame: 23,
+			c1: 4,
 			noSave: 3,
 			unread: 4,
 			number: 3,
 		});
 	});
 
-	test("the 32 that queue: H3 Max verified, the rest contract-covered", () => {
+	test("the 35 that queue: H3 Max verified, the rest contract-covered", () => {
 		for (const key of both("h3-max")) expect(keyItem(...split(key))?.state).toBe("verified");
 		for (const key of queueing)
 			expect([key, keyItem(...split(key))?.state]).toEqual([key, "contract-covered"]);
@@ -171,7 +171,7 @@ describe("every Poyo.ai frame key by name", () => {
 		}
 	});
 
-	test("the 59 Review-only keys, each with its reason", () => {
+	test("the 56 Review-only keys, each with its reason", () => {
 		const frame = (key: string) => holds(row(split(key)[0]), split(key)[1]);
 		for (const key of reviewOnly.webm) {
 			// Google's Veo page covers Lite's text alone, so Lite's frame keys keep their WebM hold.

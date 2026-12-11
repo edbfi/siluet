@@ -12,8 +12,9 @@ import {
 	videoQueueRevisionDate,
 } from "../media-catalog/video-queue";
 import { isMiniTextVideo } from "./derived-video";
+import { firstFrameBasis, firstFrameFramingFor, firstFrameShape } from "./first-frame-framing";
 import { labelFrameLimits, videoByteLimit } from "./frame-limits";
-import { frameAt, statedShape } from "./frame-shape";
+import { frameAt } from "./frame-shape";
 import { cellVerdict, explicitRatios, followingRecord } from "./frames";
 import { hintSentence } from "./poyo-references";
 import { saveDisclosure } from "./save-profile";
@@ -92,8 +93,28 @@ export function framingStatement(
 ) {
 	if (!row.following) return null;
 	const tier = typeof input?.resolution === "string" ? input.resolution : null;
-	const shape = tier ? statedShape(tier) : null;
+	const { model, operation } = row.key;
+	const c1 = firstFrameFramingFor(model, operation);
+	const shape = tier ? firstFrameShape(c1, tier) : null;
 	if (!tier || !shape) return null;
+	if (c1?.source) {
+		const range = c1.happyHorse
+			? `${c1.source} documents starting frames from 2:5 to 5:2 at ${tier}.`
+			: `At ${tier}, Siluet expects a starting frame between ${shape.label} to fit.`;
+		return [
+			firstFrameBasis(c1),
+			c1.provider ? null : "Poyo.ai has yet to confirm the same output dimensions for its route.",
+			range,
+			"1080p lacks a qualified starting-frame range.",
+			galleryLimits,
+			frame
+				? `Siluet checked this starting frame: ${frame.width} × ${frame.height}.`
+				: "Siluet sends the frame link without opening it.",
+			staysWithPoyo,
+		]
+			.filter(Boolean)
+			.join(" ");
+	}
 	const ratio = typeof input?.aspect_ratio === "string" && /^\d+:\d+$/.test(input.aspect_ratio);
 	// An `auto` or `adaptive` that only the model maker's pages tie to the frame is their claim.
 	const vendor =

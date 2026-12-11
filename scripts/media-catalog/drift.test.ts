@@ -1601,7 +1601,9 @@ describe("evidence source pages", () => {
 });
 
 describe("frame source pages", () => {
-	const pages = committedBaseline().pages.filter((page) => page.kind === "frame-source");
+	const pages = committedBaseline().pages.filter(
+		(page) => page.kind === "frame-source" && !page.note.startsWith("C1 first frame:"),
+	);
 	test("each frame bound's page is watched once, at its digest or by its quotes", () => {
 		expect(pages.map(({ url }) => url)).toEqual(frameSourcePages().map(({ url }) => url));
 		expect(new Set(pages.map(({ url }) => url)).size).toBe(pages.length);
