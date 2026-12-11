@@ -5,8 +5,8 @@
 // disk through an injected transport into the production download, verification and
 // publication, in a temporary data directory. It prints
 // one line, `GALLERY-BUDGET ` and its JSON figures, also appended to $GITHUB_STEP_SUMMARY when
-// set. The combined Qwen measurement also requires pixel decodes to overlap while both
-// Gallery read buffers are held.
+// set. The combined Qwen measurement also requires two native pixel pipelines to be in
+// flight while both Gallery read buffers are held.
 //
 // - save <file>: one download, verification and publication.
 // - saves <file> <file>: two saves through the Save worker, with its two transfers and one
@@ -212,7 +212,7 @@ async function outcome({ sql }: Modules, installation: RuntimeInstallation, id: 
 
 /** Peak counts of the stages that ran together. */
 type Concurrency = Record<string, number | boolean>;
-const counter = (concurrency: Concurrency, name: string, count?: (running: number) => void) => {
+const counter = (concurrency: Concurrency, name: string) => {
 	let running = 0;
 	concurrency[name] = 0;
 	return {
@@ -222,13 +222,11 @@ const counter = (concurrency: Concurrency, name: string, count?: (running: numbe
 		/** Count one more running; the returned function, once, counts it finished. */
 		enter() {
 			concurrency[name] = Math.max(Number(concurrency[name]), ++running);
-			count?.(running);
 			let left = false;
 			return () => {
 				if (left) return;
 				left = true;
 				running--;
-				count?.(running);
 			};
 		},
 		async around<T>(work: () => Promise<T>) {
@@ -806,16 +804,7 @@ async function run(
 	let wav: WavPreparationMeasurement | undefined;
 	const saved = await seedSaved(modules, installation, readPath);
 	await setup();
-	// Scope the probe to this qualification. Sharp's metadata reads never call toBuffer.
-	using trace = qwen ? trackDecodeOverlap(modules.sharp.prototype) : undefined;
-	const saveModules = trace
-		? {
-				...modules,
-				verifyImage: (...args: Parameters<Modules["verifyImage"]>) =>
-					trace.during("gallery", () => modules.verifyImage(...args)),
-			}
-		: modules;
-	const reads = counter(concurrency, "reads", trace?.countReads);
+	const reads = counter(concurrency, "reads");
 	// The permits bound reads in flight, not the buffers they leave: as with the four-read
 	// pattern, one pair finishes first and its buffers stay resident until a collection.
 	const finished = await Promise.all(
@@ -823,6 +812,14 @@ async function run(
 	);
 	// The next pair holds its buffers until the saves and the cleanup finish.
 	const held = await Promise.all([0, 1].map(() => openRead(modules, gallery, saved.id, reads)));
+	using trace = qwen ? trackDecodeOverlap(modules.sharp, () => reads.running) : undefined;
+	const saveModules = trace
+		? {
+				...modules,
+				verifyImage: (...args: Parameters<Modules["verifyImage"]>) =>
+					trace.during("gallery", () => modules.verifyImage(...args)),
+			}
+		: modules;
 	const prepareInput = async (isVerifying: () => boolean) => {
 		if (!wavPreparation)
 			return qwen ? qwen.prepare(cleanupPath) : prepare(modules, installation, cleanupPath);
@@ -864,10 +861,10 @@ async function run(
 		});
 		const decodeOverlap = trace?.evidence();
 		if (decodeOverlap) {
-			concurrency.overlapped = decodeOverlap.overlapMs > 0;
+			concurrency.overlapped = decodeOverlap.sample !== null;
 			if (!concurrency.overlapped)
 				throw new Error(
-					`No pixel decodes overlapped while both Gallery read buffers were held. ${JSON.stringify(decodeOverlap)}`,
+					`No paired native pixel pipelines were observed in flight while both Gallery read buffers were held. ${JSON.stringify(decodeOverlap)}`,
 				);
 		}
 		return { outcomes, concurrency, decodeOverlap, wav };

@@ -5,7 +5,113 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { briaWebp } from "../../tests/fixtures/bria-webp";
+import { trackDecodeOverlap } from "./decode-overlap";
 import { measure } from "./measure-save";
+
+const refusal =
+	"No paired native pixel pipelines were observed in flight while both Gallery read buffers were held. ";
+
+async function fixtures(directory: string) {
+	const png = join(directory, "gallery.png");
+	const webp = join(directory, "input.webp");
+	await sharp({ create: { width: 384, height: 384, channels: 3, background: "#345" } })
+		.png()
+		.toFile(png);
+	await Bun.write(webp, (await briaWebp(false, 1024, 1024)).buffer);
+	return [png, png, png, webp];
+}
+
+async function refused(result: ReturnType<typeof measure>) {
+	const error: unknown = await result.catch((failure: unknown) => failure);
+	expect(error).toBeInstanceOf(Error);
+	if (!(error instanceof Error)) throw new Error("The measurement succeeded.");
+	expect(error.message.startsWith(refusal)).toBe(true);
+	return JSON.parse(error.message.slice(refusal.length)) as NonNullable<
+		Awaited<ReturnType<typeof measure>>["decodeOverlap"]
+	>;
+}
+
+test.serial.each(["cleaned", "original"] as const)(
+	"Qwen %s measurement rejects serial native pixel pipelines with pending promises",
+	async (mode) => {
+		const directory = await mkdtemp(join(tmpdir(), "siluet-qwen-serial-"));
+		const { toBuffer } = sharp.prototype;
+		try {
+			const paths = await fixtures(directory);
+			let next = Promise.resolve();
+			let queued = 0;
+			let peakPending = 0;
+			const processingAtStart: number[] = [];
+			sharp.prototype.toBuffer = new Proxy(toBuffer, {
+				apply(target, receiver, args) {
+					peakPending = Math.max(peakPending, ++queued);
+					const running = next.then(() => {
+						processingAtStart.push(sharp.counters().process);
+						return Reflect.apply(target, receiver, args);
+					});
+					next = running.then(
+						() => {},
+						() => {},
+					);
+					return running.finally(() => queued--);
+				},
+			});
+			const evidence = await refused(
+				measure("combined", "8k", paths, { enabled: mode === "cleaned" }),
+			);
+			expect(evidence.paired).toBe(true);
+			expect(evidence.dispatched).toHaveLength(1);
+			expect(evidence.sample).toBeNull();
+			expect(peakPending).toBeGreaterThanOrEqual(2);
+			expect(processingAtStart).toEqual(mode === "cleaned" ? [0, 0, 0, 0] : [0, 0, 0]);
+		} finally {
+			sharp.prototype.toBuffer = toBuffer;
+			await rm(directory, { recursive: true, force: true });
+		}
+	},
+	60_000,
+);
+
+test.serial("a second Gallery pipeline stays out of the measured pair", async () => {
+	const pixels = () =>
+		sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#345" } }).raw();
+	const first = pixels();
+	const extra = pixels();
+	const preparation = pixels();
+	const firstFinished = Promise.withResolvers<void>();
+	const { toBuffer } = sharp.prototype;
+	let extraStartedAfterFirst: boolean | undefined;
+	let completedFirst = false;
+	sharp.prototype.toBuffer = new Proxy(toBuffer, {
+		apply(target, receiver, args) {
+			const launch = () => Reflect.apply(target, receiver, args);
+			// These two would overlap if the extra Gallery call were admitted. The
+			// chosen preparation can only start once the chosen Gallery pipeline finishes.
+			if (receiver === preparation) return firstFinished.promise.then(launch);
+			if (receiver === extra) extraStartedAfterFirst = completedFirst;
+			const result = launch();
+			if (receiver !== first) return result;
+			return Promise.resolve(result).finally(() => {
+				completedFirst = true;
+				firstFinished.resolve();
+			});
+		},
+	});
+
+	try {
+		using trace = trackDecodeOverlap(sharp, () => 2);
+		await Promise.all([
+			trace.during("gallery", () => first.toBuffer()),
+			trace.during("gallery", () => extra.toBuffer()),
+			trace.during("preparation", () => preparation.toBuffer()),
+		]);
+		expect(extraStartedAfterFirst).toBe(true);
+		expect(trace.evidence().dispatched).toEqual(["gallery"]);
+		expect(trace.evidence().sample).toBeNull();
+	} finally {
+		sharp.prototype.toBuffer = toBuffer;
+	}
+});
 
 test.serial.each(["cleaned", "original"] as const)(
 	"Qwen %s measurement rejects Gallery metadata overlapping WebP pixel decodes",
@@ -13,15 +119,7 @@ test.serial.each(["cleaned", "original"] as const)(
 		const directory = await mkdtemp(join(tmpdir(), "siluet-qwen-metadata-"));
 		const { metadata, toBuffer } = sharp.prototype;
 		try {
-			const png = join(directory, "gallery.png");
-			const webp = join(directory, "input.webp");
-			await sharp({
-				create: { width: 384, height: 384, channels: 3, background: "#345" },
-			})
-				.png()
-				.toFile(png);
-			await Bun.write(webp, (await briaWebp(false, 1024, 1024)).buffer);
-
+			const paths = await fixtures(directory);
 			// Leave the seed read alone. Hold the first Save at metadata until preparation
 			// has decoded the original and, in cleaned mode, the metadata-stripped copy.
 			const scope = new AsyncLocalStorage<boolean>();
@@ -60,25 +158,13 @@ test.serial.each(["cleaned", "original"] as const)(
 				},
 			});
 
-			const result = scope.run(true, () =>
-				measure("combined", "8k", [png, png, png, webp], { enabled: mode === "cleaned" }),
+			const evidence = await refused(
+				scope.run(true, () => measure("combined", "8k", paths, { enabled: mode === "cleaned" })),
 			);
-			const refusal = "No pixel decodes overlapped while both Gallery read buffers were held. ";
-			const error: unknown = await result.catch((failure: unknown) => failure);
-			expect(error).toBeInstanceOf(Error);
-			if (!(error instanceof Error)) throw new Error("The measurement succeeded.");
-			expect(error.message.startsWith(refusal)).toBe(true);
-			const evidence: NonNullable<Awaited<ReturnType<typeof measure>>["decodeOverlap"]> =
-				JSON.parse(error.message.slice(refusal.length));
-			expect(evidence.overlapMs).toBe(0);
-			expect(evidence.gallery).toHaveLength(2);
-			expect(evidence.preparation).toHaveLength(mode === "cleaned" ? 2 : 1);
-			expect(evidence.heldReads).toHaveLength(2);
-			const [, held] = evidence.heldReads;
-			for (const { startMs, endMs } of [...evidence.gallery, ...evidence.preparation]) {
-				expect(startMs).toBeGreaterThanOrEqual(held.startMs);
-				expect(endMs).toBeLessThanOrEqual(held.endMs);
-			}
+			expect(evidence.paired).toBe(false);
+			expect(evidence.sample).toBeNull();
+			expect(metadataCalls).toBe(3);
+			expect(remainingDecodes).toBe(0);
 		} finally {
 			sharp.prototype.metadata = metadata;
 			sharp.prototype.toBuffer = toBuffer;

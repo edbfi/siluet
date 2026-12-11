@@ -134,9 +134,7 @@ try {
 					if (
 						result.peakMiB > ceiling ||
 						result.stagesMs.cleanup > 30_000 ||
-						(qwen
-							? !(result.decodeOverlap && result.decodeOverlap.overlapMs > 0)
-							: !result.concurrency?.overlapped) ||
+						(qwen ? !result.decodeOverlap?.sample : !result.concurrency?.overlapped) ||
 						result.outcomes.join() !== "saved,saved,read,read,read,read,prepared"
 					) {
 						throw new Error(`The combined ${name} scenario missed the Gallery bounds.`);
