@@ -32,11 +32,13 @@ export const load: PageServerLoad = async ({ locals, depends }) => {
 				job.library === "failed",
 		)
 		.map(({ id }) => id);
+	// Dispatch interruption events belong to the batch ID, even if no attempt exists.
+	const candidates = failures.concat(history.batches.map(({ id }) => id));
 	let reports: string[] = [];
-	if (failures.length) {
+	if (candidates.length) {
 		const { diagnostics } = locals.studio;
 		await diagnostics.ready;
-		reports = await diagnostics.jobsWithReports(failures).catch(() => []);
+		reports = await diagnostics.jobsWithReports(candidates).catch(() => []);
 	}
 	return { ...history, saving, retrying, reports, now: Date.now() };
 };

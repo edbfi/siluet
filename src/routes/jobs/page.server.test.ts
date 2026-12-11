@@ -23,3 +23,49 @@ test("Jobs keeps refreshing a set whose Retry missing positions finished during 
 	const data = (await load({ locals, depends: () => {} } as never)) as Record<string, unknown>;
 	expect(data.retrying).toEqual({ set: true });
 });
+
+test("Jobs checks report eligibility for an interrupted batch and its failed attempts", async () => {
+	const requested: string[][] = [];
+	const locals = {
+		studio: {
+			gallery: { list: async () => [] },
+			jobs: {
+				history: async () => ({
+					jobs: [
+						{ id: "uncertain", state: "unknown" },
+						{ id: "completed", state: "completed" },
+					],
+					batches: [
+						{
+							id: "batch",
+							reason: "interrupted",
+							requests: [
+								{
+									attempts: [
+										{ id: "failed-attempt", state: "failed" },
+										{ id: "running-attempt", state: "running" },
+									],
+								},
+							],
+						},
+					],
+				}),
+			},
+			autoSave: {
+				progress: () => null,
+				missingRetries: () => new Set(),
+				retryingMissing: () => false,
+			},
+			diagnostics: {
+				ready: Promise.resolve(),
+				jobsWithReports: async (ids: string[]) => {
+					requested.push(ids);
+					return ids.filter((id) => id === "batch");
+				},
+			},
+		},
+	};
+	const data = (await load({ locals, depends: () => {} } as never)) as Record<string, unknown>;
+	expect(requested).toEqual([["uncertain", "failed-attempt", "batch"]]);
+	expect(data.reports).toEqual(["batch"]);
+});

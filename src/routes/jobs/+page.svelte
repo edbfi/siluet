@@ -166,6 +166,15 @@ function submit(id: string, action: Action): SubmitFunction {
 	<time datetime={new Date(time).toISOString()}>{clock.format(time)} UTC</time>
 {/snippet}
 
+{#snippet reportLink(id: string)}
+	<a
+		class={styles.link}
+		href="/settings/diagnostics?job={id}&report=latest"
+		data-sveltekit-preload-data="off"
+		>Report problem</a
+	>
+{/snippet}
+
 {#snippet jobRow(job: Job)}
 	{#if job}
 		{@const entry = releasedOperations.find(
@@ -392,12 +401,7 @@ function submit(id: string, action: Action): SubmitFunction {
 				(job.video && job.state === "unsent")}
 				<div class={styles.actions}>
 					{#if hasReport}
-						<a
-							class={styles.link}
-							href="/settings/diagnostics?job={job.id}&report=latest"
-							data-sveltekit-preload-data="off"
-							>Report problem</a
-						>
+						{@render reportLink(job.id)}
 					{/if}
 					{#if saved}
 						<a class={styles.link} href={`/gallery/${encodeURIComponent(job.id)}`}
@@ -513,6 +517,9 @@ function submit(id: string, action: Action): SubmitFunction {
 							{batch.settlement.credits} credits · ${batch.settlement.usd} USD
 						{/if}
 					</p>
+				{/if}
+				{#if data.reports.includes(batch.id)}
+					<div class={styles.actions}>{@render reportLink(batch.id)}</div>
 				{/if}
 				{#each batch.requests as request (request.slot)}
 					<section aria-label={`Request ${request.slot}`}>

@@ -2,12 +2,8 @@ import { type SQL, sql } from "drizzle-orm";
 import { type DiagnosticEvent, type StoredEvent, severity } from "../../shared/diagnostics/event";
 import type { Queries } from "./diagnostic-store";
 
-// Uploads 2's Diagnostics amendment (#199, SPEC-diagnostics.md) defines the Jobs link and
-// no-provider-problem state. Numbered-copy reports depend on its future durable assignment
-// lookup for membership and pre-grant cancellation. Until then, scope reports to single jobs.
-const eligible = sql`provider IS NOT NULL
-	AND category NOT IN ('app', 'diagnostics', 'staging')
-	AND json_extract(body, '$.detail.copy') IS NULL`;
+// The D2 assignment lookup must establish membership and exclude pre-grant cancellations.
+const eligible = sql`provider IS NOT NULL AND json_extract(body, '$.detail.copy') IS NULL`;
 const problem = sql`${eligible} AND level >= ${severity.warn}`;
 
 function where(...clauses: SQL[]) {

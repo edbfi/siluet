@@ -321,27 +321,86 @@ test("scopes a job timeline and omission count to the selected provider and file
 		expect(report.text).not.toContain(text);
 });
 
-test("internal events with a provider stay in the log and outside reports", async () => {
-	const other = crypto.randomUUID();
-	record({ type: "app.batch.interrupted", provider: "toapis", ids: { job: other } });
-	record({ type: "app.batch.interrupted", provider: "toapis", ids: { job } });
-	record({ type: "upload.failed", provider: "toapis", ids: { job } });
-	record({ type: "app.batch.interrupted", provider: "toapis", ids: { job } });
+test("selects provider-tagged app events and excludes providerless and D2 copy events", async () => {
+	const batch = crypto.randomUUID();
+	const copyOnly = crypto.randomUUID();
+	const provider = "toapis";
+	record({ type: "app.batch.interrupted", provider, ids: { job: batch } });
+	record({ type: "app.batch.interrupted", provider, ids: { job } });
+	record({ type: "upload.failed", provider, ids: { job } });
+	record({ type: "app.batch.interrupted", provider, ids: { job } });
+	record({ type: "app.scratch.unremoved", ids: { job } });
+	record({
+		type: "upload.waiting",
+		provider,
+		ids: { job },
+		detail: { position: 1, copy: 1, wait: "line" },
+	});
+	record({
+		type: "upload.failed",
+		provider,
+		ids: { job },
+		detail: { position: 1, copy: 1, reason: "cancelled", outcome: "unsent", sent: false },
+	});
+	// A waiting row can outlive the terminal row. D2 eligibility needs the durable assignment.
+	record({
+		type: "upload.waiting",
+		provider,
+		ids: { job: copyOnly },
+		detail: { position: 1, copy: 2, wait: "hold" },
+	});
+	record({ type: "app.batch.interrupted", provider: "poyo", ids: { job } });
+	record({
+		type: "upload.failed",
+		provider,
+		ids: { job: copyOnly },
+		detail: { position: 1, copy: 3, reason: "quota" },
+	});
 	await diagnostics.flush();
 
 	const generation = diagnostics.generation;
 	const page = await log({ job, report: "latest" });
-	expect(ids(page)).toEqual([4, 3, 2]);
-	expect(page.reportIds).toEqual({ 3: `${generation}.3` });
-	expect(page.report).toMatchObject({
-		text: expect.stringContaining("Started: 2026-12-10T12:00:02.000Z"),
+	expect(ids(page)).toEqual([9, 7, 6, 5, 4, 3, 2]);
+	expect(page.reportIds).toEqual(
+		Object.fromEntries([2, 3, 4, 9].map((id) => [id, `${generation}.${id}`])),
+	);
+	expect(page.events.find((event) => event.id === 7)?.detail).toEqual({
+		position: 1,
+		copy: 1,
+		reason: "cancelled",
+		outcome: "unsent",
+		sent: false,
 	});
-	expect(JSON.stringify(page.report)).not.toContain("interrupted");
-	expect((await log({ job, report: `${generation}.4` })).report).toBe("unavailable");
-	expect((await log({ job: other, report: "latest" })).report).toBe("no-problem");
+	expect(page.report).toMatchObject({
+		text: expect.stringContaining("Provider: Poyo.ai"),
+	});
+	for (const selectedJob of [job, undefined]) {
+		const { report } = await log({
+			...(selectedJob && { job: selectedJob }),
+			report: `${generation}.4`,
+		});
+		expect(report).toMatchObject({
+			text: expect.stringMatching(
+				/dispatch was interrupted.*Provider: ToAPIs.*app\.batch\.interrupted.*upload\.failed.*app\.batch\.interrupted/su,
+			),
+		});
+		expect(JSON.stringify(report)).not.toMatch(/scratch|cancelled|upload\.waiting|Poyo\.ai/u);
+	}
+	for (const id of [5, 6, 7]) {
+		expect((await log({ job, report: `${generation}.${id}` })).report).toBe("unavailable");
+	}
+	expect((await log({ job: copyOnly, report: `${generation}.8` })).report).toBe("unavailable");
+	expect((await log({ job: copyOnly, report: "latest" })).report).toBe("no-problem");
+	for (const report of ["latest", `${generation}.1`]) {
+		expect((await log({ job: batch, report })).report).toMatchObject({
+			text: expect.stringContaining("An image batch's dispatch was interrupted."),
+		});
+	}
 	const requested = Array.from({ length: 1_100 }, () => crypto.randomUUID());
-	expect(await diagnostics.jobsWithReports([...requested, other, job])).toEqual([job]);
-	expect(await diagnostics.jobsWithReports([other])).toEqual([]);
+	expect(await diagnostics.jobsWithReports([...requested, batch, copyOnly, job])).toEqual([
+		batch,
+		job,
+	]);
 });
 
 test("correlates a jobless report by provider and request and handles a pruned anchor", async () => {
