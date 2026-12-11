@@ -7,7 +7,19 @@ import {
 	exampleContainerStatement,
 } from "../../src/lib/server/providers/poyo/example-containers";
 import { seedanceFrameIssuanceDigests } from "../../src/lib/server/providers/poyo/seedance-frame-calibrations";
-import { seedanceFrameSaveSeconds } from "../../src/lib/server/providers/poyo/seedance-frame-qualification";
+import {
+	g14cTextFrameIssuers,
+	textFrameIssuer,
+} from "../../src/lib/server/providers/poyo/text-frame-calibrations";
+import { textFrameEvidence } from "../../src/lib/server/providers/poyo/text-frame-evidence";
+import {
+	historicalSeedanceAllowances,
+	type TextFrameAllowance,
+	type TextFrameIssuer,
+	type TextFrameModel,
+	textFrameModel,
+	textFrameProfiles,
+} from "../../src/lib/server/providers/poyo/text-frame-qualification";
 import { klingSetKey } from "../../src/lib/shared/gallery/kling-image-set";
 import { slotPlaceholder } from "../../src/lib/shared/image-studio/file-edit";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
@@ -68,6 +80,7 @@ import {
 	videoClass,
 } from "./holds";
 import { sha256 } from "./project";
+import pageReviews from "./sources/page-reviews.json";
 import catalog from "./sources/poyo-c7d4ccd.json";
 import openapi from "./sources/poyo-openapi-2026-12-10.json";
 
@@ -75,6 +88,7 @@ type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
 /** Siluet's prompt envelope where neither schema nor page states a limit (spec). */
 export const imagePromptEnvelope = 5000;
+
 const route = "POST /api/generate/submit";
 // The two pinned Kling input schemas in SPEC-kling-ordered-image-set.md.
 const klingSetSchema = "245cf06e3d0ac84782f58c351d3dbacdc23ea132d3c6944f9069df8b24d5d42c";
@@ -545,6 +559,7 @@ type QueueRowOptions = {
 	readonly classes?: readonly string[];
 	readonly largest?: boolean;
 	readonly seedanceDigests?: readonly string[];
+	readonly textFrameIssuers?: readonly TextFrameIssuer[];
 };
 
 /**
@@ -562,30 +577,58 @@ export function queueRow(
 		classes = videoQualifiedClasses(),
 		largest = true,
 		seedanceDigests = seedanceFrameIssuanceDigests,
+		textFrameIssuers = g14cTextFrameIssuers,
 	}: QueueRowOptions = {},
 ): BuiltQueueRow | string {
-	if (row.model === "seedance-2" && operation === "text-to-video" && seedanceDigests.length) {
-		const candidate = buildQueueRow(row, operation, records, classes, largest, true);
+	const model = textFrameModel({ provider: "poyo", model: row.model, route: row.route, operation });
+	if (model && textFrameIssuers.some((issuer) => issuer.model === model)) {
+		const candidate = buildTextFrameCandidate(row, model, records, classes, largest);
+		if (
+			candidate &&
+			textFrameIssuers.some(
+				(issuer) =>
+					issuer.model === model &&
+					issuer.digest === candidate.contract &&
+					textFrameIssuer(model, candidate.contract).allowances.every((id) =>
+						issuer.allowances.includes(id),
+					),
+			)
+		)
+			return candidate;
+	}
+	if (model === "seedance-2" && seedanceDigests.length) {
+		const candidate = buildQueueRow(
+			row,
+			operation,
+			records,
+			classes,
+			largest,
+			historicalSeedanceAllowances,
+		);
 		if (
 			typeof candidate !== "string" &&
 			seedanceDigests.includes(candidate.contract) &&
-			hasSeedanceFrameSaveContract(candidate)
+			hasFrameSaveContract(candidate, model, ["4:3", "3:4"])
 		)
 			return candidate;
 	}
 	return buildQueueRow(row, operation, records, classes, largest);
 }
 
-function hasSeedanceFrameSaveContract(row: BuiltQueueRow) {
+function hasFrameSaveContract(
+	row: BuiltQueueRow,
+	model: TextFrameModel,
+	ratios: readonly string[],
+) {
 	return (
-		row.save?.seconds === seedanceFrameSaveSeconds &&
-		["4:3", "3:4"].every((ratio) =>
+		row.save?.seconds === textFrameProfiles[model].seconds &&
+		ratios.every((ratio) =>
 			row.cells?.offered.some((cell) => cell.resolution === "1080p" && cell.aspect_ratio === ratio),
 		)
 	);
 }
 
-/** The exact projection digest to bind after qualifying both Seedance frame fixtures. */
+/** Preserve the G14b derivation and digest independently of the prospective G14c row. */
 export function seedanceFrameCandidate(row: DerivedRow) {
 	if (row.model !== "seedance-2") return undefined;
 	const candidate = buildQueueRow(
@@ -594,11 +637,53 @@ export function seedanceFrameCandidate(row: DerivedRow) {
 		undefined,
 		videoQualifiedClasses(),
 		true,
-		true,
+		historicalSeedanceAllowances,
 	);
-	return typeof candidate !== "string" && hasSeedanceFrameSaveContract(candidate)
+	return typeof candidate !== "string" && hasFrameSaveContract(candidate, row.model, ["4:3", "3:4"])
 		? candidate.contract
 		: undefined;
+}
+
+function buildTextFrameCandidate(
+	row: DerivedRow,
+	model: TextFrameModel,
+	records: FrameRecords | undefined,
+	classes: readonly string[],
+	largest: boolean,
+) {
+	const evidence = textFrameEvidence[model];
+	if (
+		!pageReviews.pages.some(
+			({ url, sha256 }) => url === evidence.poyo.url && sha256 === evidence.poyo.sha256,
+		)
+	)
+		return undefined;
+	const { frames } = textFrameProfiles[model];
+	const candidate = buildQueueRow(
+		row,
+		"text-to-video",
+		records,
+		classes,
+		largest,
+		Object.values(frames).map(({ id }) => id),
+	);
+	if (typeof candidate === "string" || !hasFrameSaveContract(candidate, model, Object.keys(frames)))
+		return undefined;
+	// Bind the reviewed sources and exact allowance mapping, without shipping them to the composer.
+	return {
+		...candidate,
+		contract: sha256(canonicalJson({ contract: candidate.contract, frames, evidence })),
+	};
+}
+
+export function textFrameCandidate(row: DerivedRow) {
+	const model = textFrameModel({
+		provider: "poyo",
+		model: row.model,
+		route: row.route,
+		operation: "text-to-video",
+	});
+	return model && buildTextFrameCandidate(row, model, undefined, videoQualifiedClasses(), true);
 }
 
 function buildQueueRow(
@@ -607,7 +692,7 @@ function buildQueueRow(
 	records: FrameRecords | undefined,
 	classes: readonly string[],
 	largest: boolean,
-	includeSeedanceCandidate = false,
+	allowances: readonly TextFrameAllowance[] = [],
 ): BuiltQueueRow | string {
 	if (!row.operations.includes(operation)) return `no ${operation} operation`;
 	const orderedSet = operation === klingSetKey.operation;
@@ -697,7 +782,7 @@ function buildQueueRow(
 	// A video row offers only its offered frame cells, and starts on one: a held default is never
 	// preselected, so its frame fields are sent explicitly (decision 12). A row with a tier field
 	// then starts on its largest offered tier (G16) below; this cell is the fallback.
-	const cells = video ? videoCells(row, operation, records, includeSeedanceCandidate) : undefined;
+	const cells = video ? videoCells(row, operation, records, allowances) : undefined;
 	// Whatever its field count: a row with no frame field has one empty cell, which a bound over the
 	// caps holds with the envelope.
 	if (cells && !cells.offered.length) return "no offered cell";
