@@ -72,6 +72,25 @@ test("announces each saved set revision once when a retry publishes at the same 
 	expect(announce(activity, 1400)).toBe("");
 });
 
+test("announces the kind of Save failure once without a generic failure announcement", () => {
+	const announce = activityAnnouncements(1000);
+	const ending = { job: "set", name: "Kling", phase: "failed", time: 1100 } as const;
+	const activity: Activity = {
+		items: [],
+		overflow: 0,
+		recent: [{ ...ending, saveFailure: "download-failed" as const }],
+	};
+	expect(announce(activity, 1100)).toBe("Kling job set. Download failed.");
+	expect(announce(activity, 1200)).toBe("");
+	activity.recent = [{ ...ending, saveFailure: "unsupported" as const }];
+	expect(announce(activity, 1300)).toBe("Kling job set. Result incompatible with Gallery.");
+	activity.recent = [{ ...ending, saveFailure: "webm" as const }];
+	expect(announce(activity, 1400)).toBe(
+		"Kling job set. Gallery cannot save WebM or Matroska files.",
+	);
+	expect(announce(activity, 1500)).toBe("");
+});
+
 test("announces a dispatch stopped before its first request only once", () => {
 	const announce = activityAnnouncements(1000);
 	const activity: Activity = {

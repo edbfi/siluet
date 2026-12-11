@@ -62,7 +62,7 @@ export type ActivityItem = UploadActivity | JobActivity | DispatchActivity;
 
 /** How a job's active work ended. */
 export type RecentPhase = "saved" | "completed" | "failed" | "uncertain";
-/** Save failures have distinct statuses on Jobs, even though Activity announces each as failed. */
+/** The cause of a failed Save, for Jobs reconciliation and Activity announcements. */
 export type SaveFailure = "download-failed" | "unsupported" | "webm";
 type RecentJob = {
 	phase: RecentPhase;

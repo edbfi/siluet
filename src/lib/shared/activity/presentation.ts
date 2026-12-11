@@ -4,6 +4,7 @@ import {
 	type ActivityWait,
 	recentJobEndingKey,
 	recentWindowMs,
+	type SaveFailure,
 } from "./activity";
 
 export const phaseLabel = {
@@ -17,6 +18,12 @@ export const phaseLabel = {
 	failed: "Failed",
 	uncertain: "Outcome uncertain",
 	stopped: "Dispatch stopped",
+};
+
+const saveFailureLabel: Record<SaveFailure, string> = {
+	"download-failed": "Download failed",
+	unsupported: "Result incompatible with Gallery",
+	webm: "Gallery cannot save WebM or Matroska files",
 };
 
 const waitLabel: Record<ActivityWait, string> = {
@@ -67,11 +74,11 @@ export function activityBytes(item: ActivityItem) {
 	return `About ${mb(sent)} of ${mb(total)} MB sent`;
 }
 
-const jobLabel = (name: string, job: string) => `${name} job ${job.slice(0, 8)}`;
+export const jobLabel = (name: string, job: string) => `${name} job ${job.slice(0, 8)}`;
 const dispatchLabel = (name: string, id: string) => `${name} dispatch ${id.slice(0, 8)}`;
 export const attemptLabel = (position: number, attempt: number) =>
 	`request ${position}, attempt ${attempt}`;
-const dispatchAttempt = (name: string, id: string, position: number, attempt: number) =>
+export const dispatchAttempt = (name: string, id: string, position: number, attempt: number) =>
 	`${dispatchLabel(name, id)}, ${attemptLabel(position, attempt)}`;
 
 /** A tab announces new transitions, including jobs that finish between two polls. */
@@ -122,7 +129,11 @@ export function activityAnnouncements(started: number) {
 					: ending.dispatch === undefined
 						? jobLabel(ending.name, ending.job)
 						: dispatchAttempt(ending.name, ending.dispatch, ending.position, ending.attempt);
-			messages.push(`${label}. ${phaseLabel[ending.phase]}.`);
+			const status =
+				ending.phase !== "stopped" && ending.saveFailure
+					? saveFailureLabel[ending.saveFailure]
+					: phaseLabel[ending.phase];
+			messages.push(`${label}. ${status}.`);
 		}
 		return messages.join(" ");
 	};

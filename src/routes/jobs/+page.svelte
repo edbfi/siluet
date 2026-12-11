@@ -1,13 +1,14 @@
 <script lang="ts">
 import { onMount, tick } from "svelte";
 import ActivityProgress from "#lib/components/workspace/ActivityProgress.svelte";
+import { shell } from "#lib/components/workspace/studio-shell-styles.ts";
 import {
 	type Activity,
 	recentJobEndingKey,
 	type UploadActivity,
 } from "#lib/shared/activity/activity.ts";
 import { activityPoller } from "#lib/shared/activity/poller.ts";
-import { activityStatus } from "#lib/shared/activity/presentation.ts";
+import { activityStatus, dispatchAttempt, jobLabel } from "#lib/shared/activity/presentation.ts";
 import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
 import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
@@ -237,6 +238,71 @@ function libraryText(job: Job) {
 			return "";
 	}
 }
+
+function stateText(job: Job) {
+	if (job.throttled && job.batchId) return "Not admitted · throttled";
+	return (
+		(job.filePhase && fileStateLabel(job.filePhase, job.file?.slots ?? [], job.video)) ??
+		states[job.state]
+	);
+}
+
+/** Durable Jobs outcomes beyond the shared Activity phases. */
+function jobUpdate(job: Job) {
+	switch (job.library) {
+		case "expired":
+		case "needs-key":
+		case "paused":
+		case "removed":
+		case "unavailable":
+			return libraryText(job);
+		case "saved": {
+			const set = job.set;
+			return set && set.saved < set.requested
+				? `Gallery is missing ${set.requested - set.saved} of ${set.requested} requested images`
+				: "";
+		}
+	}
+	if (
+		job.state === "unsent" ||
+		(job.throttled && job.batchId) ||
+		job.filePhase === "unsent" ||
+		job.filePhase === "stored" ||
+		job.filePhase === "upload-unknown" ||
+		job.filePhase === "upload-rejected"
+	)
+		return stateText(job);
+	if (job.state === "waiting" || job.state === "running") {
+		if (job.tracking === "paused") return "Tracking paused";
+		if (job.tracking === "resting") return "Automatic checks will resume";
+		if (job.tracking === "manual") return "Automatic checks have ended";
+	}
+	return "";
+}
+
+let previousUpdates: Map<string, string> | undefined;
+let updates = $state.raw<string[]>([]);
+$effect(() => {
+	if (!visible) return;
+	const next = new Map<string, string>();
+	const messages: string[] = [];
+	for (const job of jobs) {
+		const update = jobUpdate(job);
+		if (!update) continue;
+		next.set(job.id, update);
+		// The initial history is the baseline. Subsequent reads can include new attempts.
+		if (!previousUpdates || previousUpdates.get(job.id) === update) continue;
+		const name = job.modelDisplay.name;
+		const label =
+			job.batchId !== null && job.slot !== null && job.attempt !== null
+				? dispatchAttempt(name, job.batchId, job.slot, job.attempt)
+				: jobLabel(name, job.id);
+		messages.push(`${label}. ${update}.`);
+	}
+	previousUpdates = next;
+	if (messages.length) updates = messages;
+});
+
 const walletReasons = {
 	missing: "A balance reading is missing.",
 	overlap: "Other jobs may have overlapped this attempt.",
@@ -333,13 +399,7 @@ function submit(id: string, action: Action): SubmitFunction {
 					>
 						{job.batchId ? `Attempt ${job.attempt}` : `${job.modelDisplay.name} · ${provider}`}
 					</svelte:element>
-					<span class={styles.state} data-state={job.state}
-						>{job.throttled && job.batchId
-							? "Not admitted · throttled"
-							: ((job.filePhase &&
-									fileStateLabel(job.filePhase, job.file?.slots ?? [], job.video)) ??
-								states[job.state])}</span
-					>
+					<span class={styles.state} data-state={job.state}>{stateText(job)}</span>
 				</div>
 				<p class={styles.meta}>
 					{#if job.operation && operation}
@@ -591,6 +651,19 @@ function submit(id: string, action: Action): SubmitFunction {
 
 <div class={styles.page}>
 	<h1>Jobs</h1>
+	<div
+		class={shell.screenReaderText}
+		role="log"
+		aria-label="Job updates"
+		aria-live="polite"
+		aria-relevant="additions"
+	>
+		{#key updates}
+			{#if updates.length}
+				<span>{updates.join(" ")}</span>
+			{/if}
+		{/key}
+	</div>
 	<p class={styles.intro}>
 		Track image and video requests. Siluet saves completed results to Gallery automatically.
 	</p>

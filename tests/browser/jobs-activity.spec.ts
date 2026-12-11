@@ -37,7 +37,7 @@ async function pollActivity(page: Page, origin: string, trigger: () => Promise<v
 
 async function withRetry(
 	page: Page,
-	options: { fail?: boolean; skew?: number; prepare?: OfflineSetup },
+	options: { fail?: boolean; skew?: number; prepare?: OfflineSetup; activityLabel?: string },
 	run: (fixture: {
 		origin: string;
 		now: number;
@@ -115,10 +115,12 @@ async function withRetry(
 		await page.addInitScript(() => {
 			Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
 		});
-		await page.clock.install();
+		// Keep the fixed-time publication inside the tab's announcement window through setup.
+		await page.clock.install({ time: now - 60_000 });
 		await page.goto(`${origin}/jobs`);
+		const idleLabel = options.fail || options.prepare ? "Nothing in progress" : "1 failed";
 		await expect(page.getByRole("region", { name: "Activity" })).toContainText(
-			options.fail || options.prepare ? "Nothing in progress" : "1 failed",
+			options.activityLabel ?? idleLabel,
 		);
 		await row(page).focus();
 		let reloads = 0;
@@ -142,6 +144,87 @@ async function withRetry(
 		await rm(directory, { recursive: true, force: true });
 	}
 }
+
+test("Jobs announces an expired download when Activity only says Completed", async ({ page }) => {
+	const delay = 10_000;
+	await withRetry(
+		page,
+		{
+			activityLabel: "1 active",
+			prepare: async (directory, time) => {
+				const db = await openInstallation(directory);
+				try {
+					await db.use((tx) =>
+						tx.run(sql`UPDATE image_job SET save_hold=NULL, save_due=${time + delay},
+							expires_at=${time + delay} WHERE id='retry'`),
+					);
+				} finally {
+					await db.close();
+				}
+			},
+		},
+		async ({ origin, now, restart }) => {
+			const stripLog = page.getByRole("log", { name: "Activity updates" });
+			const jobsLog = page.getByRole("log", { name: "Job updates" });
+			const waiting = row(page).getByText("Waiting to download", { exact: true });
+			await expect(waiting).toBeVisible();
+			await expect(stripLog).toHaveText("Seedream 5.5 job retry. Saving to Gallery.");
+			await expect(jobsLog).toBeEmpty();
+			const region = await jobsLog.elementHandle();
+
+			await restart(now + delay);
+			await page.clock.fastForward(2500);
+			const expired = "Not saved · the provider link has expired";
+			await expect(row(page).getByText(expired, { exact: true })).toBeVisible();
+			await expect(stripLog).toHaveText("Seedream 5.5 job retry. Completed.");
+			await expect(jobsLog).toHaveText(`Seedream 5.5 job retry. ${expired}.`);
+			await expect(jobsLog).toHaveAttribute("aria-live", "polite");
+			await expect(jobsLog).toHaveAttribute("aria-relevant", "additions");
+			await expect(jobsLog).toHaveCSS("position", "absolute");
+			expect(await jobsLog.ariaSnapshot()).toContain(expired);
+			expect(await region?.evaluate((element) => element.isConnected)).toBe(true);
+			await expect(row(page)).toBeFocused();
+			await page.keyboard.press("Tab");
+			await expect(row(page).getByRole("button", { name: "Refresh status" })).toBeFocused();
+
+			const spoken = await jobsLog.locator("span").elementHandle();
+			await setVisibility(page, "hidden");
+			await Promise.all([
+				page.waitForResponse((response) => isHistory(response.url())),
+				pollActivity(page, origin, () => setVisibility(page, "visible")),
+			]);
+			await pollActivity(page, origin, () => page.clock.fastForward(16_000));
+			expect(await spoken?.evaluate((element) => element.isConnected)).toBe(true);
+		},
+	);
+});
+
+test("Jobs announces a save waiting for its original key even with no active Activity", async ({
+	page,
+}) => {
+	await withRetry(page, { fail: true }, async ({ origin, now, restart }) => {
+		const jobsLog = page.getByRole("log", { name: "Job updates" });
+		await expect(jobsLog).toBeEmpty();
+		await setVisibility(page, "hidden");
+		await restart(now, async (directory) => {
+			const db = await openInstallation(directory);
+			try {
+				await db.use((tx) =>
+					tx.run(sql`UPDATE image_job SET save_hold=NULL, save_due=${now}, revision=2
+						WHERE id='retry'`),
+				);
+			} finally {
+				await db.close();
+			}
+		});
+		const activity = await pollActivity(page, origin, () => setVisibility(page, "visible"));
+		expect(activity).toEqual({ items: [], recent: [], overflow: 0 });
+		const status = "Download waits for the original API key";
+		await expect(row(page).getByText(status, { exact: true })).toBeVisible();
+		await expect(jobsLog).toHaveText(`Seedream 5.5 job retry. ${status}.`);
+		await expect(page.getByRole("log", { name: "Activity updates" })).toBeEmpty();
+	});
+});
 
 function publishSet(count: 2 | 3, revision: string, previous?: string): OfflineSetup {
 	return async (directory, time) => {
@@ -195,15 +278,29 @@ for (const count of [2, 3] as const) {
 			page,
 			{ prepare: publishSet(count, first) },
 			async ({ origin, now, restart, reloads }) => {
+				const stripLog = page.getByRole("log", { name: "Activity updates" });
+				const jobsLog = page.getByRole("log", { name: "Job updates" });
 				await expect(row(page).getByText(`Saved 1 of ${count}`, { exact: true })).toBeVisible();
+				await expect(jobsLog).toBeEmpty();
+				await expect(stripLog).toHaveText("Seedream 5.5 job retry. Saved to Gallery.");
+				const firstAnnouncement = await stripLog.locator("span").elementHandle();
 				const before = await pollActivity(page, origin, () => page.clock.fastForward(16_000));
 				expect(reloads()).toBe(0);
+				expect(await firstAnnouncement?.evaluate((element) => element.isConnected)).toBe(true);
 
 				await restart(now, publishSet(count, second, first));
 				const after = await pollActivity(page, origin, () => page.clock.fastForward(16_000));
 				await expect(
 					row(page).getByText(count === 2 ? "Saved" : "Saved 2 of 3", { exact: true }),
 				).toBeVisible();
+				await expect
+					.poll(() => firstAnnouncement?.evaluate((element) => element.isConnected))
+					.toBe(false);
+				await expect(stripLog).toHaveText("Seedream 5.5 job retry. Saved to Gallery.");
+				await expect(jobsLog).toHaveText(
+					count === 2 ? "" : "Seedream 5.5 job retry. Gallery is missing 1 of 3 requested images.",
+				);
+				const secondAnnouncement = await stripLog.locator("span").elementHandle();
 				const ending = { job: "retry", name: "Seedream 5.5", phase: "saved", time: now };
 				const digest = (revision: string) => createHash("sha256").update(revision).digest("hex");
 				expect(before.recent).toEqual([{ ...ending, setRevision: digest(first) }]);
@@ -212,6 +309,7 @@ for (const count of [2, 3] as const) {
 				await pollActivity(page, origin, () => page.clock.fastForward(16_000));
 				await pollActivity(page, origin, () => page.clock.fastForward(16_000));
 				expect(reloads()).toBe(1);
+				expect(await secondAnnouncement?.evaluate((element) => element.isConnected)).toBe(true);
 			},
 		);
 	});
@@ -236,6 +334,10 @@ test("Jobs shows a retry's exact failure when its ending and the removed snapsho
 				(await pollActivity(page, origin, () => setVisibility(page, "visible"))).recent,
 			).toEqual([expect.objectContaining({ job: "retry", phase: "failed", time: now })]);
 			await expect(row(page).getByText("Download failed", { exact: true })).toBeVisible();
+			await expect(page.getByRole("log", { name: "Activity updates" })).toHaveText(
+				"Seedream 5.5 job retry. Download failed.",
+			);
+			await expect(page.getByRole("log", { name: "Job updates" })).toBeEmpty();
 			await expect(row(page)).toBeFocused();
 			await pollActivity(page, origin, () => setVisibility(page, "visible"));
 			expect(reloads()).toBe(1);
