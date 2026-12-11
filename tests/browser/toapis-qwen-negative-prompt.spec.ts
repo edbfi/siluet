@@ -4,7 +4,7 @@ import sharp from "sharp";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
-import { claimOwner, ownerRequest, signInOwner } from "./owner-session";
+import { claimOwner, ownerRequest } from "./owner-session";
 import { test } from "./studio-test";
 
 const model = "qwen-image-3.0";
@@ -14,6 +14,7 @@ const privateUrl = "https://example.test/negative-prompt-path?token=negative-pro
 const negative = `  Avoid diffraction at ${privateUrl}\nand avoid grain.  `;
 
 test("Qwen negative prompt reviews, queues and saves a verified image for offline reopen", async ({
+	browser,
 	page,
 }) => {
 	test.setTimeout(60_000);
@@ -146,17 +147,30 @@ test("Qwen negative prompt reviews, queues and saves a verified image for offlin
 		expect(await diagnostics.text()).not.toContain("negative-prompt-secret");
 		expect(studio.diagnostics()).not.toContain("negative-prompt-secret");
 
+		await page.close();
 		await studio.stop();
 		await provider.stop();
 		fixtureStopped = true;
 		studio = await startStudio(directory, port, false, provider.env);
-		await page.goto(`${origin}/sign-in`);
-		await signInOwner(page, origin, password);
-		await page.goto(origin + path);
-		await expect(page.getByText("PNG · ")).toBeVisible();
-		const media = await ownerRequest(page).get(`${origin}${path}/media?download=1`);
-		expect(media.headers()["content-type"]).toBe("image/png");
-		expect(await media.body()).toEqual(png);
+		const offline = await browser.newPage();
+		try {
+			await offline.route(
+				(url) => url.origin !== origin,
+				(route) => route.abort(),
+			);
+			await offline.goto(`${origin}/sign-in`);
+			await offline.getByLabel("Username").fill("creator");
+			await offline.getByLabel("Password", { exact: true }).fill(password);
+			await offline.getByRole("button", { name: "Sign in", exact: true }).click();
+			await expect(offline).toHaveURL(`${origin}/`);
+			await offline.goto(origin + path);
+			await expect(offline.getByText("PNG · ")).toBeVisible();
+			const media = await ownerRequest(offline).get(`${origin}${path}/media?download=1`);
+			expect(media.headers()["content-type"]).toBe("image/png");
+			expect(await media.body()).toEqual(png);
+		} finally {
+			await offline.close();
+		}
 		expect(posts).toHaveLength(1);
 	} finally {
 		await studio?.stop();
