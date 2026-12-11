@@ -36,6 +36,7 @@ export const endpointRoutes: ReadonlySet<string> = new Set([
 	"/image/files/[draft]/[handle]",
 	"/image/queue",
 	"/image/review",
+	"/jobs/[jobId]/prompt",
 	"/owner/challenge",
 	"/owner/claim",
 	"/owner/factor",

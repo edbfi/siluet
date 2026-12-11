@@ -31,8 +31,8 @@ export function estimateReviewPrice(
 	return estimatePrice(feeds[input.provider], { ...input, ...batch }, nowMs);
 }
 
-/** Released image estimates from the feeds the Studio server decoded for the page. */
-export function estimateDecodedReviewPrice(
+/** Estimate Image Studio Review from the feeds the server decoded before sending them. */
+export function estimateDecodedImageReviewPrice(
 	feeds: PricingFeeds,
 	input: ReviewPricingInput,
 	batch: Batch,

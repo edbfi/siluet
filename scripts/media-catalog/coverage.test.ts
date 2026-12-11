@@ -316,9 +316,33 @@ test("the tag-blocking count matches the ledger", () => {
 	// Rule 7: Kling 4.0 holds HDR, 1080p at 21:9 and 4k at each of four ratios (+6).
 	// Both ToAPIs Nano Banana 3 editions hold 8K on text and edit (+4).
 	// Seedance 2's reference mode reads its stated 1080p frames: 21:9, 4:3 and 3:4 are over the caps
-	// (+3, 2026-12-10).
+	// (+3, 2026-12-10). G14c qualifies five more text cells in the envelope (−5).
 	expect(uncovered(result.items).envelope).toBe(
-		15 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2 + 1 + 1 + 2 + 6 + 1 + 3 + 2 + 2 + 6 + 3 + 1 + 6 + 4 + 3,
+		15 +
+			19 +
+			3 +
+			1 +
+			2 +
+			1 +
+			2 +
+			2 -
+			1 -
+			2 +
+			1 +
+			1 +
+			2 +
+			6 +
+			1 +
+			3 +
+			2 +
+			2 +
+			6 +
+			3 +
+			1 +
+			6 +
+			4 +
+			3 -
+			5,
 	);
 	const envelope = result.items.filter((item) => item.envelope);
 	const heldReferences = envelope.filter((item) => item.operation === "reference-to-video");
@@ -432,12 +456,6 @@ test("the tag-blocking count matches the ledger", () => {
 			]),
 		),
 	).toEqual({
-		"flux-3/text-to-video": [
-			'"21:9" × "1080p"',
-			'"2:1" × "1080p"',
-			'"16:9" × "1080p"',
-			'"9:16" × "1080p"',
-		],
 		"ltx-2.5-fast": [
 			'"auto" × "1440p"',
 			'"auto" × "4k"',
@@ -449,7 +467,6 @@ test("the tag-blocking count matches the ledger", () => {
 		// MAGI-2 states its 21:9 frame, 2182 × 950, over the caps (2026-12-10).
 		"magi-2": ['"21:9" × "1080p"'],
 		"seedance-1.0-pro": ['"1080p"'],
-		"seedance-2": ['"21:9" × "1080p"'],
 		"veo3.1-lite": ['"16:9" × "4k"'],
 	});
 	// The 4K tiers whose output size no source documents are offered with Gallery's statement
@@ -527,6 +544,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// Rule 7 holds Kling 4.0's HDR, 1080p at 21:9 and 4k at each of four ratios (+6).
 	// The two ToAPIs Nano Banana 3 editions hold 8K on text and edit (+4).
 	// Seedance 2's reference mode holds its stated 1080p at 21:9, 4:3 and 3:4 (+3, 2026-12-10).
+	// G14c qualifies five more text cells in the envelope (−5).
 	expect(uncovered(result.items).envelope).toBe(
 		15 -
 			14 +
@@ -556,7 +574,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 +
 			6 +
 			4 +
-			3,
+			3 -
+			5,
 	);
 	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9. T2: kling-4.0-image's
 	// enable_sequential is fixed on two keys, and three edit exclusions remove five options (−7).
@@ -845,7 +864,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			16 - // ToAPIs Nano Banana 3: four more pending items, four envelope items and eight without a path.
 			2 - // Host and maker frame documentation (2026-12-10): pending +8, envelope +3, without a path −13.
 			12 + // C1 covers five net pending items and seven unknown items.
-			7, // Wan 2.6 adds three net pending items and four unknowns.
+			7 - // Wan 2.6 adds three net pending items and four unknowns.
+			5, // G14c qualifies five text cells in the envelope.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -2507,11 +2527,12 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// options leave question 11 for their slices (pending +8, without a path −13), and Seedance 2's
 	// reference mode holds its stated 1080p at 21:9, 4:3 and 3:4 (envelope +3).
 	// Wan 2.6 clears one pending key and adds four pending options and four unknowns.
+	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(result.items)).toEqual({
 		pending: 1399,
-		envelope: 83,
+		envelope: 78,
 		withoutPath: 688,
-		total: 2170,
+		total: 2165,
 	});
 	// Of 715 keys, 235 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -2669,11 +2690,12 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// Wan 2.6 adds three net pending items and four unknowns, as in the measured figure above.
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	// Host and maker frame documentation (2026-12-10): pending +8, without a path −13, envelope +3.
+	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
-		envelope: 83,
+		envelope: 78,
 		pending: 1404,
 		withoutPath: 688,
-		total: 2175,
+		total: 2170,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -2764,15 +2786,13 @@ describe("G14's obligations on text-to-video (G7 T11; G14 §8 tests 2, 3 and 7, 
 		tiers.flatMap((tier) => ratios.map((ratio) => [ratio, tier] as const));
 	const all = ["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"];
 
-	test("test 2: stated frames over D6 need an exact qualification to leave the envelope", () => {
+	test("test 2: the G14b and G14c text qualifications remove their exact envelope items", () => {
 		expect(
 			cells("flux-3/text-to-video", every(["16:9", "9:16", "21:9", "2:1"], ["1080p"])),
-		).toEqual(Array(4).fill("E"));
-		expect(cells("seedance-2", every(["21:9", "4:3", "3:4"], ["1080p"]))).toEqual([
-			"E",
-			"none",
-			"none",
-		]);
+		).toEqual(Array(4).fill("none"));
+		expect(cells("seedance-2", every(["21:9", "4:3", "3:4"], ["1080p"]))).toEqual(
+			Array(3).fill("none"),
+		);
 	});
 
 	test("test 3: D6 codec cells are pending with the codec reason, never envelope or unknown", () => {
@@ -2786,12 +2806,12 @@ describe("G14's obligations on text-to-video (G7 T11; G14 §8 tests 2, 3 and 7, 
 	});
 
 	test("test 7: each A3 line reports its After G8b bucket on the text operation", () => {
-		// Lines 1, 3, 4 and 5: over the frame caps, envelope.
+		// Lines 1, 3 and 4: over the frame caps, envelope. G14c qualifies line 5.
 		expect(cells("ltx-2.5-fast", every(["16:9", "9:16", "auto"], ["4k", "1440p"]))).toEqual(
 			Array(6).fill("E"),
 		);
 		expect(cells("veo3.1-lite", [["16:9", "4k"]])).toEqual(["E"]);
-		expect(cells("seedance-2", every(["21:9"], ["1080p"]))).toEqual(["E"]);
+		expect(cells("seedance-2", every(["21:9"], ["1080p"]))).toEqual(["none"]);
 		// Lines 6 and 7: codec cells (test 3). Lines 8 and 9: kling-4.0 stays R on its schema.
 		expect(bucket(text("kling-4.0").find((item) => !item.option))).toBe("R");
 		// Lines 10 to 13: no stated 4K frame, W; line 13's text cells are W once G7's disposition
@@ -3783,8 +3803,9 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// stated frame (unknown +6). Host and maker frame documentation (2026-12-10) reads the cells of
 	// nine frame-held keys: 29 option items more (contract-covered +25, pending +8, unknown −4).
 	// ToAPIs Nano Banana 3 adds 36 options (16 covered, 12 pending, eight unknown).
+	// G14c qualifies five Poyo.ai text cells (pending −5).
 	expect(report).toContain(
-		"2875 (Poyo.ai 2045, ToAPIs 830); verified 150, contract-covered 988, pending 1131, unsupported 0, unknown 606.",
+		"2870 (Poyo.ai 2040, ToAPIs 830); verified 150, contract-covered 988, pending 1126, unsupported 0, unknown 606.",
 	);
 	// The ToAPIs ledger's 20 HappyWan and Nano Banana 3 keys add no option items: no descriptor
 	// types them yet. T2 qualifies ToAPIs' more than one output: −1 B, +8 C. T3: −3 A, −6 C.

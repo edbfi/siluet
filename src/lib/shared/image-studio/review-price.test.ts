@@ -5,7 +5,7 @@ import { decodePricingFeeds, type PricingFeeds } from "../pricing/feeds";
 import { decodePoyoPricingFeed } from "../pricing/poyo-feed";
 import { decodeToapisPricingFeed } from "../pricing/toapis-feed";
 import {
-	estimateDecodedReviewPrice,
+	estimateDecodedImageReviewPrice,
 	estimateReviewPrice,
 	type ReviewPricingInput,
 } from "./review-price";
@@ -118,8 +118,8 @@ test("Image Review quotes the decoded feeds as the server quotes the published o
 			for (const now of clocks) {
 				const expected = estimateReviewPrice(published, input, batch, now);
 				if (expected.status !== "unknown") known++;
-				expect(estimateDecodedReviewPrice(decoded, input, batch, now)).toEqual(expected);
-				expect(estimateDecodedReviewPrice({}, input, batch, now)).toEqual(
+				expect(estimateDecodedImageReviewPrice(decoded, input, batch, now)).toEqual(expected);
+				expect(estimateDecodedImageReviewPrice({}, input, batch, now)).toEqual(
 					estimateReviewPrice({}, input, batch, now),
 				);
 			}
@@ -147,7 +147,8 @@ test("Video Review prices both feeds on the server while Image Review needs only
 		return estimate(decoded, input, once, Date.parse(observedAt) + 1_000);
 	};
 	expect(quote(estimateReviewPrice, "h3-max")).toMatchObject({ status: "known", perRequest: "80" });
-	expect(quote(estimateDecodedReviewPrice, "doubao-seedream-5-5").status).toBe("known");
+	expect(quote(estimateDecodedImageReviewPrice, "z-image").status).toBe("known");
+	expect(quote(estimateDecodedImageReviewPrice, "doubao-seedream-5-5").status).toBe("known");
 	expect(quote(estimateReviewPrice, "seedance-2-mini")).toMatchObject({
 		status: "unknown",
 		reason: "token-usage-unknown",
@@ -158,7 +159,7 @@ test("Video Review prices both feeds on the server while Image Review needs only
 			reason: "missing-feed",
 			maxAttempts: 1,
 		});
-		expect(quote(estimateDecodedReviewPrice, input.model)).toEqual({
+		expect(quote(estimateDecodedImageReviewPrice, input.model)).toEqual({
 			status: "unknown",
 			reason: "unsupported-model",
 			maxAttempts: 1,

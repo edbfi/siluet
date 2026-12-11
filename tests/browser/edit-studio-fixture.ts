@@ -166,7 +166,24 @@ export async function withEditStudio(
 					]),
 				),
 			);
-			if (includePage) assertRedacted(await page.content());
+			if (includePage) {
+				const markup = await page.evaluate((savedPrompt) => {
+					const root = document.documentElement.cloneNode(true) as HTMLElement;
+					// Jobs may show this fixture's short prompt as plain text in its preview.
+					if (location.pathname === "/jobs")
+						for (const label of root.querySelectorAll("[id^=job-] p:has(+ details) > strong")) {
+							const text = label.nextSibling;
+							if (
+								label.textContent === "Prompt" &&
+								text?.nodeType === Node.TEXT_NODE &&
+								text.textContent === ` ${savedPrompt}`
+							)
+								text.remove();
+						}
+					return root.outerHTML;
+				}, prompt);
+				assertRedacted(markup);
+			}
 			expect(browserRequests).toEqual([]);
 			expect(fixtures.requests.filter(({ path }) => path === "/unexpected")).toEqual([]);
 		};

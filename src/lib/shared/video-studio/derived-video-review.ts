@@ -5,12 +5,9 @@ import { orderSentence } from "../image-studio/derived-review";
 import { seedreamEligibilityNote } from "../image-studio/seedream-options";
 import { videoVerifiedOperations } from "../media-catalog/derived-verified";
 import { d4Wording } from "../media-catalog/filtering";
+import { videoQueueRevision, videoQueueRevisionDate } from "../media-catalog/poyo-video-composer";
+import type { VideoQueueRow } from "../media-catalog/queue-row";
 import { poyoAccessNote, toapisAccessNote } from "../media-catalog/review-evidence";
-import {
-	type VideoQueueRow,
-	videoQueueRevision,
-	videoQueueRevisionDate,
-} from "../media-catalog/video-queue";
 import { isMiniTextVideo } from "./derived-video";
 import { firstFrameBasis, firstFrameFramingFor, firstFrameShape } from "./first-frame-framing";
 import { labelFrameLimits, videoByteLimit } from "./frame-limits";

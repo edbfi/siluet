@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { advancePromptRead, promptReadHeader } from "../prompts/jobs-read";
 import { authenticatedFetch } from "./authenticated-fetch";
 import { authenticatedXhr } from "./authenticated-xhr";
 import { toBase64Url } from "./key-message";
@@ -142,7 +143,7 @@ function harness({ stored = key as BrowserKey | null, transport = "fetch" as Tra
 			commit: async () => true,
 		},
 	);
-	const fetchWithSession = authenticatedFetch(client, native);
+	const fetchWithSession = authenticatedFetch(client, native, installation);
 	const uploads: FakeUpload[] = [];
 	const xhr = authenticatedXhr(client, () => {
 		const request = fakeXhr(native);
@@ -254,6 +255,37 @@ describe("a keyed tab", () => {
 		// A live bearer goes out without another resume.
 		await h.fetch("/settings/privacy/state");
 		expect(h.sent[1].headers.get("authorization")).toBe("Bearer bearer-s1");
+	});
+
+	test("a Jobs read binds its generation before initial authentication and keeps it through renewal", async () => {
+		const h = harness();
+		const generation = advancePromptRead();
+		h.resumes.push(
+			() => {
+				advancePromptRead();
+				return session("s1");
+			},
+			session("s1", "bearer-2"),
+		);
+		h.routes.push(() => {
+			advancePromptRead();
+			return refused();
+		});
+		await h.fetch("/jobs/__data.json?x-sveltekit-invalidated=01");
+		await h.fetch("/jobs/__data.json");
+		await h.fetch("/settings/privacy/state");
+		expect(h.sent.map((request) => request.headers.get(promptReadHeader))).toEqual([
+			String(generation),
+			String(generation),
+			String(generation + 2),
+			null,
+		]);
+		expect(h.sent.map((request) => request.headers.get("authorization"))).toEqual([
+			"Bearer bearer-s1",
+			"Bearer bearer-2",
+			"Bearer bearer-2",
+			"Bearer bearer-2",
+		]);
 	});
 
 	test.each(transports)(

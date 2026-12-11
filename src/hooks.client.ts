@@ -14,7 +14,7 @@ export const init: ClientInit = () => {
 	const native = window.fetch;
 	const client = createSessionClient(installation, native);
 	setSessionClient(client);
-	window.fetch = Object.assign(authenticatedFetch(client, native), {
+	window.fetch = Object.assign(authenticatedFetch(client, native, installation), {
 		preconnect: native.preconnect,
 	});
 };

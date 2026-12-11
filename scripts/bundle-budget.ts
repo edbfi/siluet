@@ -285,6 +285,10 @@ import type { Plugin } from "vite";
  * bytes (5,447 free) and G14c emits 719,279 (5,713 free). The authenticated raw Image and Video
  * responses retain the sizes above, and all 242 picker options and 81 Review-only panels match
  * main. The WAV and G14c fixtures also retain all picker options.
+ * With Jobs prompt previews, Image Review bundles only image pricing. Ordinary and WAV builds
+ * emit 721,060 bytes of client JS and CSS, leaving 3,932 under the cap. Authenticated Image
+ * page data measures 43,559 bytes in both builds. Video measures 10,652 bytes in ordinary
+ * and 10,660 in WAV (identity encoding), matching the landed #219 base.
  *
  * With Studio upload progress on the #219 base, the browser reads compact ToAPIs video
  * composer rows. The server keeps the full rows and video Review evidence. Qwen still-WebP
@@ -292,6 +296,21 @@ import type { Plugin } from "vite";
  * (2,476 bytes free). G14c emits 722,500 bytes (2,492 free).
  * Authenticated Image page data measures 43,578 bytes in all three builds. Video measures
  * 10,671 bytes in production and G14c and 10,662 in WAV (identity encoding).
+ *
+ * Combining upload progress with Jobs prompt previews on main 26db614 first emitted
+ * 725,892 bytes. Serving the compact ToAPIs composer projection in authenticated Video
+ * page data brings ordinary and WAV to 722,629 bytes (2,363 free) and G14c to 722,613
+ * (2,379 free). The 28 ToAPIs rows retain their signed key order.
+ * On a fresh claimed installation, uncompressed authenticated Image page data remains
+ * 43,578 bytes. Video grows from 10,671 to 17,368 bytes in ordinary and G14c and from
+ * 10,662 to 17,369 bytes in WAV. All 242 picker options and 81 Review-only panels match main.
+ *
+ * With main 34982d2 (open-batch reuse spec and G14c admission), ordinary, WAV and G14c
+ * each emit 722,613 bytes, leaving 2,379 below the 724,992-byte cap. G14c uses production
+ * projections. On the same fresh-installation probe, Image is 43,578 bytes in all profiles.
+ * Video is 17,368 bytes in ordinary and G14c and 17,369 bytes in WAV. Empty Jobs and
+ * Diagnostics page data remain at 286 and 63 bytes respectively. Picker options and
+ * Review-only panels retain parity with main.
  *
  * The v0.1.0 release roadmap (tasks/todo.md) keeps the 708 KiB cap and requires at least
  * 2 KiB of headroom. Recover room by dropping code the browser never reads.
@@ -324,6 +343,7 @@ const serverOnly = [
 	"src/lib/shared/media-catalog/rules.ts",
 	"src/lib/shared/media-catalog/toapis-picker.json",
 	"src/lib/shared/media-catalog/toapis-video-rows.ts",
+	"src/lib/shared/media-catalog/toapis-video-queue.json",
 ];
 
 /**

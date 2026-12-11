@@ -370,6 +370,10 @@ test("a frame-only model, Wan 3.0 image-to-video, animates a still with a blank 
 		await expect(page).toHaveURL(/\/jobs#job-/);
 		const article = page.getByRole("article");
 		await expect(article.getByText("Completed", { exact: true })).toBeVisible({ timeout: 25_000 });
+		const privacy = await ownerRequest(page).get(`${origin}/settings/privacy/state`);
+		expect(await privacy.json()).toMatchObject({ prompts: { count: 1 } });
+		await expect(article).not.toContainText("Prompt");
+		await expect(article.getByText("Show full prompt", { exact: true })).toHaveCount(0);
 		const open = article.getByRole("link", { name: "Open saved video" });
 		await expect(open).toBeVisible({ timeout: 20_000 });
 		await open.press("Enter");

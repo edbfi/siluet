@@ -150,7 +150,11 @@ test("neither the deriver nor the verified options reach a generated projection"
 /** Each generated projection has one reader, named relative to the catalog directory. */
 const browserProjections = {
 	formats: { file: "poyo-formats.json", reader: "poyo-formats.ts", path: "formatsPath" },
-	video: { file: "poyo-video-queue.json", reader: "video-queue.ts", path: "videoComposerPath" },
+	video: {
+		file: "poyo-video-queue.json",
+		reader: "poyo-video-composer.ts",
+		path: "videoComposerPath",
+	},
 	toapisVideo: {
 		file: "toapis-video-queue.json",
 		reader: "video-queue.ts",
@@ -194,12 +198,21 @@ test("each browser projection is imported only by its reader, pages included", (
 			.map(({ file, reader }) => `${readerOf(reader)} → ${catalogDirectory}/${file}`)
 			.sort(),
 	);
-	// The walker reads Svelte files: the Video page reaches its composer rows through the reader.
-	expect(projections("src/routes/video/+page.svelte")).toContain(
+	// Only the Poyo.ai projection reaches the Svelte component through imports.
+	const videoPage = projections("src/routes/video/+page.svelte");
+	expect(videoPage).toContain(
 		[
 			"src/routes/video/+page.svelte",
-			`${catalogDirectory}/video-queue.ts`,
+			`${catalogDirectory}/poyo-video-composer.ts`,
 			`${catalogDirectory}/poyo-video-queue.json`,
+		].join(" → "),
+	);
+	expect(videoPage.filter((path) => path.endsWith("/toapis-video-queue.json"))).toEqual([]);
+	expect(projections("src/routes/video/+page.server.ts")).toContain(
+		[
+			"src/routes/video/+page.server.ts",
+			`${catalogDirectory}/video-queue.ts`,
+			`${catalogDirectory}/toapis-video-queue.json`,
 		].join(" → "),
 	);
 });

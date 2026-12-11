@@ -221,7 +221,7 @@ function provenance(feed: ToapisPricingFeed, model: string, expiry: number) {
 	};
 }
 
-/** Seedream's size names its billed resolution. */
+/** Estimate the released ToAPIs image model from its billed size tier. */
 export function estimateToapisSeedream(
 	feed: ToapisPricingFeed | undefined,
 	input: PriceInput,

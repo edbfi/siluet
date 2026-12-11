@@ -1,5 +1,5 @@
 // G8b: queueing a reference key changes no other projection. Pin the image rows and their
-// contract digests, and the 29 text and 34 frame video rows with the G14b Seedance text cells.
+// contract digests, and the 29 text and 34 frame video rows with the G14c Seedance and FLUX text cells.
 // The browser's composer rows carry no unknown-price reason and no quote.
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -94,22 +94,23 @@ test("C1 keeps E2’s 39 text and 32 frame rows byte-identical", () => {
 	// (`7a1fb707…` before), then words Omni Flash's as far as Google's inline delivery goes and names
 	// Lite's check as text-to-video (`459f567e…` before); the composer's rows do not change. Host
 	// documentation's frame sizes then queue Hailuo 02's and Kling O3 Standard's and Pro's text
-	// (2026-12-10); without them every other row keeps `86e1dc0e…` and `1d0994c1…`.
+	// (2026-12-10). G14c opens five cells across the Seedance and FLUX text rows
+	// (`1f049749…` and `b91c858c…` before).
 	expect(others(server.rows)).toHaveLength(71);
 	expect(digest(others(server.rows))).toBe(
-		"1f04974955adfff79978a4c3f80265b5ede612923da2fc6bb39eaac4d3a30056",
+		"0cd73e731f585e112c24008b7d6e45611e73801be4804673097fb6702c26b0fb",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
-		"b91c858c0f63da51ecbe1d483f161a26dd4bbb02406b9a7004dfd8523922e79d",
+		"396b474b10ccf919f94a80d040e095662438b096eb5a390e53411f08a677fe28",
 	);
 	const hosted = ["hailuo-02", "kling-o3/pro", "kling-o3/standard"];
 	const withoutHosted = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
 		rows.filter((row) => !hosted.includes(row.key.model));
 	expect(digest(withoutHosted(others(server.rows)))).toBe(
-		"86e1dc0ea9897195a8cbd7e4c1926ee844b1289d1479640c882310a07848e93a",
+		"d2964df6bacac84fb6ed01c36b7ada647468769cd005ff7bf33a27c3618025ba",
 	);
 	expect(digest(withoutHosted(others(videoQueueRows)))).toBe(
-		"1d0994c1952f6f2e7211acbb7d48b7ec61ec9c58fb727c6c332689a1b7c384af",
+		"71f7a9356f05f7f3c2a421242e24db7f69e176e5a2e8d05b217732f41f54a721",
 	);
 	const lifted = [
 		"omni-flash",
@@ -120,10 +121,10 @@ test("C1 keeps E2’s 39 text and 32 frame rows byte-identical", () => {
 	const without = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
 		rows.filter((row) => ![...lifted, ...hosted].includes(row.key.model));
 	expect(digest(without(others(server.rows)))).toBe(
-		"8694f737bf37c48dd29323025c230c47a5b51941967769d3834f922cfdbc3810",
+		"bc9817a7b8e47cdd0c7e72eadf75e8b7d2cd8ec5fb1d4036125c13189c77a804",
 	);
 	expect(digest(without(others(videoQueueRows)))).toBe(
-		"937adbf0c782e65641226fbc8e0bd39513c177581c98705a953e98dca2007595",
+		"d9694c735fff45411961350ae7f902508e17326ffc783de6e2d594f5a24e7930",
 	);
 });
 
