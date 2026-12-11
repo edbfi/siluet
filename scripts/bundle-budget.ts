@@ -312,8 +312,15 @@ import type { Plugin } from "vite";
  * Diagnostics page data remain at 286 and 63 bytes respectively. Picker options and
  * Review-only panels retain parity with main.
  *
- * The v0.1.0 release roadmap (tasks/todo.md) keeps the 708 KiB cap and requires at least
- * 2 KiB of headroom. Recover room by dropping code the browser never reads.
+ * With Activity on landed #216 (858c60e), ordinary, WAV and G14c clients each emit
+ * 722,704 bytes, leaving 2,288 bytes under the cap. The build packs the generated ToAPIs
+ * video composer projection with the image projections. Poyo.ai's composer is served in
+ * authenticated Video page data. The ordinary Video response grows from 17,368 to 26,160
+ * uncompressed bytes. Image remains at 43,578 bytes.
+ *
+ * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
+ * what the browser never reads. Only when nothing is left to trim does the budget rise, on
+ * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
 export const clientBudgetBytes = 708 * 1024;
 
@@ -339,11 +346,11 @@ const serverOnly = [
 	"src/lib/shared/media-catalog/derived-verified.ts",
 	"src/lib/shared/media-catalog/follow-notes.ts",
 	"src/lib/shared/media-catalog/poyo-picker.json",
+	"src/lib/shared/media-catalog/poyo-video-queue.json",
 	"src/lib/shared/media-catalog/reference-notes.ts",
 	"src/lib/shared/media-catalog/rules.ts",
 	"src/lib/shared/media-catalog/toapis-picker.json",
 	"src/lib/shared/media-catalog/toapis-video-rows.ts",
-	"src/lib/shared/media-catalog/toapis-video-queue.json",
 ];
 
 /**

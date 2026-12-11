@@ -1,19 +1,42 @@
 <script lang="ts">
 import { onMount, tick } from "svelte";
 import JobPrompt from "#lib/components/jobs/JobPrompt.svelte";
+import ActivityProgress from "#lib/components/workspace/ActivityProgress.svelte";
+import { shell } from "#lib/components/workspace/studio-shell-styles.ts";
+import {
+	type Activity,
+	recentJobEndingKey,
+	type UploadActivity,
+} from "#lib/shared/activity/activity.ts";
+import { activityPoller } from "#lib/shared/activity/poller.ts";
+import { activityStatus } from "#lib/shared/activity/presentation.ts";
 import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
 import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
 import { pickerToken } from "#lib/shared/media-catalog/picker-row.ts";
-import { releasedModels, releasedOperations } from "#lib/shared/media-catalog/registry.ts";
 import { advancePromptRead, promptReadGeneration } from "#lib/shared/prompts/jobs-read.ts";
 import { subscribePromptNotices } from "#lib/shared/prompts/notices.ts";
 import { enhance, type SubmitFunction } from "$app/forms";
 import { invalidate } from "$app/navigation";
+import { page } from "$app/state";
 import type { PageProps } from "./$types";
-import { fileCountLabel, fileStateLabel } from "./file-state.ts";
+import { fileCountLabel } from "./file-state.ts";
 import { styles } from "./jobs-styles.ts";
+import {
+	active,
+	filters,
+	type Job,
+	type JobUpdate,
+	jobAnnouncement,
+	jobUpdate,
+	libraryText,
+	matchesFilter,
+	outcomeLabels,
+	slotStates,
+	stateText,
+	stopReasons,
+} from "./presentation.ts";
 
 // A Jobs response from a server predating support reports omits reports for both jobs and batches.
 let { data, form }: PageProps = $props();
@@ -21,113 +44,146 @@ let promptRead = $state(-1);
 // A notice revokes the current view and every Jobs request started before its delivery.
 // A request started afterwards can use the current store even if a restore lowered its revision.
 const prompts = $derived(data.promptRead === promptRead ? data.prompts : null);
+type Action = "refresh" | "download" | "lookup" | "missing";
+let pending = $state<Record<string, Action | undefined>>({});
+const selected = $derived(
+	filters.find(([value]) => value === page.url.searchParams.get("filter"))?.[0] ?? "all",
+);
+const rows = $derived(
+	[
+		...data.batches.map((batch) => ({ id: batch.id, createdAt: batch.createdAt, batch })),
+		...data.jobs.map((job) => ({ id: job.id, createdAt: job.createdAt, job })),
+	].sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id)),
+);
+const visibleRows = $derived(rows.filter((row) => matchesFilter(row, selected, data.retrying)));
+
+const jobs = $derived([
+	...data.jobs,
+	...data.batches.flatMap((batch) => batch.requests.flatMap((request) => request.attempts)),
+]);
+const activityStates = $derived(
+	new Map<string, string | null>([
+		...data.batches.map(({ id, reason }) => [id, reason ? "stopped" : null] as const),
+		...jobs.map(({ id, activityEnding }) => [id, activityEnding] as const),
+	]),
+);
+const historyPollMs = 2000;
+let refreshing = $state(false);
+let visible = $state(false);
+let revalidate = $state(false);
+let snapshot = $state.raw<Activity>();
+let requested = new Set<string>();
+let retryOnPoll = false;
+async function refreshHistory() {
+	const before = data;
+	refreshing = true;
+	let applied = false;
+	try {
+		await invalidate("studio:jobs");
+		// Navigation can supersede an invalidation before it updates the page.
+		applied = data !== before;
+	} catch {
+		// A later poll can retry a rejected invalidation.
+	}
+	retryOnPoll = !applied;
+	refreshing = false;
+}
+
 $effect(() => {
 	// A server from before prompt previews has no generation to refresh.
 	if (promptRead >= 0 && data.promptRead != null && data.promptRead !== promptRead)
-		void invalidate("studio:jobs");
+		revalidate = true;
 });
+
+let uploads = $state.raw<Map<string, UploadActivity>>(new Map());
 onMount(() => {
-	const unsubscribe = subscribePromptNotices(() => {
+	const stopNotices = subscribePromptNotices(() => {
 		if (promptRead >= 0) promptRead = promptReadGeneration;
 	});
 	promptRead = promptReadGeneration;
-	const visible = () => {
-		if (document.visibilityState === "visible") void invalidate("studio:jobs");
-	};
 	const hide = (event: PageTransitionEvent) => {
 		if (event.persisted) promptRead = -1;
 	};
 	const restore = (event: PageTransitionEvent) => {
 		if (event.persisted) promptRead = advancePromptRead();
 	};
-	document.addEventListener("visibilitychange", visible);
 	addEventListener("pagehide", hide);
 	addEventListener("pageshow", restore);
+	visible = document.visibilityState === "visible";
+	function onVisibility() {
+		const next = document.visibilityState === "visible";
+		// Recent transitions may have expired while hidden. Revalidate even if Activity is empty.
+		if (next && !visible) revalidate = true;
+		if (!next) snapshot = undefined;
+		visible = next;
+	}
+	document.addEventListener("visibilitychange", onVisibility);
+	const stopActivity = activityPoller().subscribe((activity) => {
+		const files = new Map<string, UploadActivity>();
+		for (const item of activity.items)
+			if ("files" in item && item.position !== null) files.set(item.job, item);
+		uploads = files;
+		snapshot = activity;
+	});
 	return () => {
-		unsubscribe();
-		document.removeEventListener("visibilitychange", visible);
+		stopNotices();
+		stopActivity();
 		removeEventListener("pagehide", hide);
 		removeEventListener("pageshow", restore);
+		document.removeEventListener("visibilitychange", onVisibility);
 	};
 });
 
-type Action = "refresh" | "download" | "lookup" | "missing";
-let pending = $state<Record<string, Action | undefined>>({});
-const outcomeLabels = {
-	unsent: "Not submitted",
-	pending: "Pending",
-	uncertain: "May have been submitted",
-	successful: "Successful",
-	paused: "Tracking paused",
-	failed: "Failed",
-	rejected: "Rejected",
-};
-const stopReasons = {
-	finished: "Dispatch finished.",
-	expired: "The two-minute authorization expired.",
-	terms: "Reviewed terms or credential changed.",
-	rejection: "The provider rejected this payload.",
-	interrupted: "Dispatch was interrupted.",
-	cooldown: "The provider cooldown exceeded the dispatch window.",
-};
-const states = {
-	unsent: "Not submitted",
-	submitting: "Submitting",
-	unknown: "May have been submitted",
-	rejected: "Submission rejected",
-	waiting: "Waiting",
-	running: "Running",
-	completed: "Completed",
-	failed: "Job failed",
-};
-// One file slot's upload, by its 1-based reference position.
-const slotStates = {
-	unsent: "Not sent",
-	uploading: "Uploading",
-	retrying: "Retrying upload",
-	stored: "File uploaded",
-	unusable: "File uploaded · link unusable",
-	unknown: "Upload outcome unknown",
-	rejected: "Upload rejected",
-} as const;
-type Job = PageProps["data"]["jobs"][number];
-// What automatic Save has done with a completed result (D9).
-function libraryText(job: Job) {
-	const kind = job.video ? "video" : "image";
-	switch (job.library) {
-		case "waiting":
-			return "Waiting to download";
-		case "saving": {
-			const progress = data.saving[job.id];
-			return progress ? `Saving ${progress.saved} of ${progress.requested}` : "Saving to Gallery";
+$effect(() => {
+	// Prompt revocation takes effect immediately, even while a history read is pending.
+	// Use the same refresh queue so its replacement cannot supersede a pending history read.
+	if (refreshing || (!revalidate && (!visible || !snapshot))) return;
+	// Keep any Activity received during a history read until its snapshot has been applied.
+	const activity = snapshot;
+	snapshot = undefined;
+	const changes = new Set<string>();
+	if (activity && historyDelay > historyPollMs) {
+		function compare(id: string, state: string) {
+			const previous = activityStates.get(id);
+			if (previous !== state) changes.add(`${id}:${previous}:${state}`);
 		}
-		case "saved":
-			return job.set && job.set.saved < job.set.requested
-				? `Saved ${job.set.saved} of ${job.set.requested}`
-				: "Saved";
-		case "failed":
-			return "Download failed";
-		case "removed":
-			return "Removed from Gallery";
-		case "unavailable":
-			return "File missing from Gallery";
-		case "unsupported":
-			// A set the provider returned out of shape: the status note says why.
-			return job.unsupportedSet
-				? "Not saved"
-				: `Not saved · this ${kind} is outside the Gallery profile`;
-		case "webm":
-			return "Not saved · WebM or Matroska. Gallery keeps MP4 files only.";
-		case "expired":
-			return "Not saved · the provider link has expired";
-		case "needs-key":
-			return "Download waits for the original API key";
-		case "paused":
-			return "Download paused until status is refreshed";
-		default:
-			return "";
+		for (const item of activity.items) {
+			if ("dispatch" in item && !activityStates.has(item.dispatch)) compare(item.dispatch, "open");
+			for (const job of "dispatch" in item ? item.members : [item])
+				compare(job.job, `${job.phase}:${job.since}`);
+		}
+		for (const ending of activity.recent) {
+			if (ending.phase === "stopped") compare(ending.dispatch, ending.phase);
+			else compare(ending.job, recentJobEndingKey(ending));
+		}
 	}
-}
+	const shouldRefresh =
+		revalidate || retryOnPoll || [...changes].some((change) => !requested.has(change));
+	revalidate = false;
+	if (activity) requested = changes;
+	if (shouldRefresh) void refreshHistory();
+});
+
+let previousUpdates: Map<string, JobUpdate> | undefined;
+let updates = $state.raw<string[]>([]);
+$effect(() => {
+	if (!visible) return;
+	const next = new Map<string, JobUpdate>();
+	const messages: string[] = [];
+	for (const job of jobs) {
+		const text = jobUpdate(job);
+		if (!text) continue;
+		const update = { text, set: job.library === "saved" ? job.set : undefined };
+		next.set(job.id, update);
+		// The initial history is the baseline. Subsequent reads can include new attempts.
+		if (!previousUpdates) continue;
+		const message = jobAnnouncement(job, update, previousUpdates.get(job.id));
+		if (message) messages.push(message);
+	}
+	previousUpdates = next;
+	if (messages.length) updates = messages;
+});
+
 const walletReasons = {
 	missing: "A balance reading is missing.",
 	overlap: "Other jobs may have overlapped this attempt.",
@@ -144,22 +200,12 @@ const clock = new Intl.DateTimeFormat("en", {
 });
 
 // This reloads local history. Only the server schedules provider status reads.
-$effect(() => {
-	const { jobs, now } = data;
-	const attempts = data.batches.flatMap((batch) =>
-		batch.requests.flatMap((request) => request.attempts),
-	);
-	let delay = data.batches.some((batch) => !batch.reason) ? 2000 : Infinity;
-	for (const job of [...jobs, ...attempts]) {
+const historyDelay = $derived.by(() => {
+	const { now } = data;
+	let delay = data.batches.some((batch) => !batch.reason) ? historyPollMs : Infinity;
+	for (const job of jobs) {
 		// Automatic Save has no read schedule of its own here; check its local progress.
-		if (
-			job.tracking === "automatic" ||
-			job.state === "submitting" ||
-			job.library === "waiting" ||
-			job.library === "saving" ||
-			data.retrying[job.id]
-		)
-			delay = Math.min(delay, 2000);
+		if (active(job, !!data.retrying[job.id])) delay = Math.min(delay, historyPollMs);
 		// A provider hold and the next span's start each reload when they arrive.
 		for (const at of [job.nextReadAt, job.checksResumeAt])
 			if (at && at > now) delay = Math.min(delay, at - now + 50);
@@ -167,11 +213,11 @@ $effect(() => {
 		if (job.submitAfter && job.submitAfter > now)
 			delay = Math.min(delay, job.submitAfter - now + 50);
 	}
-	if (!Number.isFinite(delay)) return;
-	const timer = window.setTimeout(
-		() => void invalidate("studio:jobs"),
-		Math.min(delay, 2_147_483_647),
-	);
+	return delay;
+});
+$effect(() => {
+	if (!visible || refreshing || !Number.isFinite(historyDelay)) return;
+	const timer = window.setTimeout(refreshHistory, Math.min(historyDelay, 2_147_483_647));
 	return () => window.clearTimeout(timer);
 });
 
@@ -204,6 +250,13 @@ function submit(id: string, action: Action): SubmitFunction {
 	<time datetime={new Date(time).toISOString()}>{clock.format(time)} UTC</time>
 {/snippet}
 
+{#snippet jobAction(id: string, action: Action, label: string, held = false)}
+	<form method="POST" action={`?/${action}`} use:enhance={submit(id, action)}>
+		<input type="hidden" name="id" value={id}>
+		<button class={styles.button} disabled={!!pending[id] || held} type="submit">{label}</button>
+	</form>
+{/snippet}
+
 {#snippet prompt(id: string)}
 	{#if prompts}
 		{#key prompts.revision}
@@ -223,18 +276,19 @@ function submit(id: string, action: Action): SubmitFunction {
 
 {#snippet jobRow(job: Job)}
 	{#if job}
-		{@const entry = releasedOperations.find(
-			(entry) =>
-				entry.key.provider === job.provider &&
-				entry.key.model === job.model &&
-				(!job.operation || entry.key.operation === job.operation),
-		)}
+		{@const operation = job.modelDisplay.operation}
 		{@const provider = seedreamProviderNames[job.provider]}
 		{@const saved = job.library === "saved"}
 		{@const hasReport = data.reports?.includes(job.id)}
 		{@const unsaved = ["waiting", "saving", "failed", "needs-key", "paused"].includes(job.library)}
 		{@const cooldown = job.nextReadAt && job.nextReadAt > data.now ? job.nextReadAt : null}
-		<article class={styles.job} aria-labelledby={`job-${job.id}-title`} id={`job-${job.id}`}>
+		{@const upload = job.state === "submitting" ? uploads.get(job.id) : undefined}
+		<article
+			class={styles.job}
+			aria-labelledby={`job-${job.id}-title`}
+			id={`job-${job.id}`}
+			tabindex="-1"
+		>
 			<header>
 				<div class={styles.header}>
 					<svelte:element
@@ -242,21 +296,13 @@ function submit(id: string, action: Action): SubmitFunction {
 						class={styles.heading}
 						id={`job-${job.id}-title`}
 					>
-						{job.batchId
-							? `Attempt ${job.attempt}`
-							: `${releasedModels.find((model) => model.id === entry?.modelId)?.label ?? job.model} · ${provider}`}
+						{job.batchId ? `Attempt ${job.attempt}` : `${job.modelDisplay.name} · ${provider}`}
 					</svelte:element>
-					<span class={styles.state} data-state={job.state} aria-live="polite"
-						>{job.throttled && job.batchId
-							? "Not admitted · throttled"
-							: ((job.filePhase &&
-									fileStateLabel(job.filePhase, job.file?.slots ?? [], job.video)) ??
-								states[job.state])}</span
-					>
+					<span class={styles.state} data-state={job.state}>{stateText(job)}</span>
 				</div>
 				<p class={styles.meta}>
-					{#if job.operation && entry}
-						{entry.label} ·
+					{#if job.operation && operation}
+						{operation} ·
 					{/if}
 					Created {@render date(job.createdAt)}
 					{job.taskId && (job.batchId || job.file) ? ` · Task ${job.taskId}` : ""}
@@ -288,7 +334,20 @@ function submit(id: string, action: Action): SubmitFunction {
 				<!-- biome-ignore lint/a11y/noRedundantRoles: Safari needs an explicit role when list markers are hidden. -->
 				<ul class={styles.slots} role="list" aria-label="File uploads">
 					{#each job.file.slots as slot (slot.position)}
-						<li>{capitalised(slot.label)} · {slotStates[slot.outcome]}</li>
+						<li>
+							{capitalised(slot.label)} ·
+							{#if upload &&
+								upload.position === slot.position &&
+								(slot.outcome === "unsent" ||
+									slot.outcome === "uploading" ||
+									slot.outcome === "retrying")}
+								{@const status = activityStatus(upload, false)}
+								{status}
+								<ActivityProgress item={upload} label={`${capitalised(slot.label)} · ${status}`} />
+							{:else}
+								{slotStates[slot.outcome]}
+							{/if}
+						</li>
 					{/each}
 				</ul>
 			{/if}
@@ -403,9 +462,8 @@ function submit(id: string, action: Action): SubmitFunction {
 					id={`job-${job.id}-library`}
 					tabindex="-1"
 					data-library={job.library}
-					aria-live="polite"
 				>
-					{libraryText(job)}
+					{libraryText(job, data.saving[job.id])}
 				</p>
 			{/if}
 			{#if job.set}
@@ -461,50 +519,31 @@ function submit(id: string, action: Action): SubmitFunction {
 						{#if data.retrying[job.id]}
 							<p class={styles.note}>Retrying the missing images.</p>
 						{:else if job.missingRetryable}
-							<form method="POST" action="?/missing" use:enhance={submit(job.id, "missing")}>
-								<input type="hidden" name="id" value={job.id}>
-								<button class={styles.button} disabled={!!pending[job.id]} type="submit">
-									Retry missing positions
-								</button>
-							</form>
+							{@render jobAction(job.id, "missing", "Retry missing positions")}
 						{/if}
 					{:else if job.retryable}
-						<form method="POST" action="?/download" use:enhance={submit(job.id, "download")}>
-							<input type="hidden" name="id" value={job.id}>
-							<button class={styles.button} disabled={!!pending[job.id]} type="submit">
-								{job.library === "failed" ? "Retry download" : "Download again"}
-							</button>
-						</form>
+						{@render jobAction(
+							job.id,
+							"download",
+							job.library === "failed" ? "Retry download" : "Download again",
+						)}
 					{/if}
 					{#if job.canRefresh}
-						<form method="POST" action="?/refresh" use:enhance={submit(job.id, "refresh")}>
-							<input type="hidden" name="id" value={job.id}>
-							<button
-								class={styles.button}
-								disabled={!!pending[job.id] || cooldown !== null}
-								type="submit"
-							>
-								{pending[job.id] === "refresh" ? "Checking…" : "Refresh status"}
-							</button>
-						</form>
+						{@render jobAction(
+							job.id,
+							"refresh",
+							pending[job.id] === "refresh" ? "Checking…" : "Refresh status",
+							cooldown !== null,
+						)}
 					{/if}
 					{#if job.state === "unknown" || (job.video && job.state === "unsent")}
 						{#if job.canLookup}
-							<form method="POST" action="?/lookup" use:enhance={submit(job.id, "lookup")}>
-								<input type="hidden" name="id" value={job.id}>
-								<button
-									type="submit"
-									class={styles.button}
-									disabled={!!pending[job.id] || cooldown !== null}
-								>
-									Check submission
-								</button>
-							</form>
+							{@render jobAction(job.id, "lookup", "Check submission", cooldown !== null)}
 						{/if}
 						<a
 							class={styles.link}
 							href={job.video
-								? `/video?model=${encodeURIComponent(entry ? job.model : pickerToken(job))}`
+								? `/video?model=${encodeURIComponent(operation ? job.model : pickerToken(job))}`
 								: "/image"}
 							>Review a new request</a
 						>
@@ -520,79 +559,107 @@ function submit(id: string, action: Action): SubmitFunction {
 
 <div class={styles.page}>
 	<h1>Jobs</h1>
+	<div
+		class={shell.screenReaderText}
+		role="log"
+		aria-label="Job updates"
+		aria-live="polite"
+		aria-relevant="additions"
+	>
+		{#key updates}
+			{#if updates.length}
+				<span>{updates.join(" ")}</span>
+			{/if}
+		{/key}
+	</div>
 	<p class={styles.intro}>
 		Track image and video requests. Siluet saves completed results to Gallery automatically.
 	</p>
+	<nav class={styles.filters} aria-label="Filter jobs">
+		{#each filters as [value, label] (value)}
+			<a
+				class={styles.filter}
+				href={value === "all" ? "/jobs" : `/jobs?filter=${value}`}
+				aria-current={value === selected ? "true" : undefined}
+			>
+				{label}
+			</a>
+		{/each}
+	</nav>
 	<div class={styles.list}>
-		{#each data.batches as batch (batch.id)}
-			<section class={styles.job} id={`job-${batch.id}`} aria-label="Image batch">
-				<h2 class={styles.heading}>Seedream 5.5 batch · {seedreamProviderNames[batch.provider]}</h2>
-				{@render prompt(batch.id)}
-				<p>{batch.requests.length} requests · {batch.retryLimit} extra attempts per request</p>
-				<p>
-					{batch.reason ? stopReasons[batch.reason] : "Dispatch authorized until"}
-					{#if !batch.reason}
-						{@render date(batch.deadline)}
-					{/if}
-				</p>
-				<p>
-					Accepted initial estimate ·
-					{batch.quote.status === "known" ? `${batch.quote.batch} credits` : "Unknown"}
-				</p>
-				{#if batch.reason}
+		{#each visibleRows as row (row.id)}
+			{#if "batch" in row}
+				{@const batch = row.batch}
+				<section class={styles.job} id={`job-${batch.id}`} aria-label="Image batch" tabindex="-1">
+					<h2 class={styles.heading}>
+						Seedream 5.5 batch · {seedreamProviderNames[batch.provider]}
+					</h2>
+					{@render prompt(batch.id)}
+					<p>{batch.requests.length} requests · {batch.retryLimit} extra attempts per request</p>
 					<p>
-						{batch.counts.successful} successful · {batch.counts.failed} failed ·
-						{batch.counts.rejected} rejected · {batch.counts.uncertain} uncertain ·
-						{batch.counts.unsent} unsent · {batch.counts.pending} pending ·
-						{batch.counts.paused} paused
-					</p>
-				{/if}
-				{#if batch.wallet}
-					<p>
-						Account balance movement ·
-						{#if batch.wallet.status === "observed"}
-							{batch.wallet.delta} credits ({batch.wallet.before} at
-							{@render date(batch.wallet.beforeAt)}, {batch.wallet.after} at
-							{@render date(batch.wallet.afterAt)}). Top-ups, reservations and other account
-							activity can affect this balance.
-						{:else}
-							Unavailable. {walletReasons[batch.wallet.reason]}
+						{batch.reason ? stopReasons[batch.reason] : "Dispatch authorized until"}
+						{#if !batch.reason}
+							{@render date(batch.deadline)}
 						{/if}
 					</p>
-				{/if}
-				{#if batch.settlement}
 					<p>
-						{#if batch.settlement.credits === null}
-							Total unknown
-						{:else}
-							{batch.settlement.complete ? "Confirmed total" : "Total unknown · known subtotal"} ·
-							{batch.settlement.credits} credits · ${batch.settlement.usd} USD
-						{/if}
+						Accepted initial estimate ·
+						{batch.quote.status === "known" ? `${batch.quote.batch} credits` : "Unknown"}
 					</p>
-				{/if}
-				{#if data.reports?.includes(batch.id)}
-					<div class={styles.actions}>{@render reportLink(batch.id)}</div>
-				{/if}
-				{#each batch.requests as request (request.slot)}
-					<section aria-label={`Request ${request.slot}`}>
-						<h3>Request {request.slot} · {outcomeLabels[request.outcome]}</h3>
+					{#if batch.reason}
 						<p>
-							{request.used} of {1 + batch.retryLimit} attempts used{batch.reason &&
-							request.used < 1 + batch.retryLimit
-								? " · remaining attempts skipped"
-								: ""}
+							{batch.counts.successful} successful · {batch.counts.failed} failed ·
+							{batch.counts.rejected} rejected · {batch.counts.uncertain} uncertain ·
+							{batch.counts.unsent} unsent · {batch.counts.pending} pending ·
+							{batch.counts.paused} paused
 						</p>
-						{#each request.attempts as job (job.id)}
-							{@render jobRow(job)}
-						{/each}
-					</section>
-				{/each}
-			</section>
+					{/if}
+					{#if batch.wallet}
+						<p>
+							Account balance movement ·
+							{#if batch.wallet.status === "observed"}
+								{batch.wallet.delta} credits ({batch.wallet.before} at
+								{@render date(batch.wallet.beforeAt)}, {batch.wallet.after} at
+								{@render date(batch.wallet.afterAt)}). Top-ups, reservations and other account
+								activity can affect this balance.
+							{:else}
+								Unavailable. {walletReasons[batch.wallet.reason]}
+							{/if}
+						</p>
+					{/if}
+					{#if batch.settlement}
+						<p>
+							{#if batch.settlement.credits === null}
+								Total unknown
+							{:else}
+								{batch.settlement.complete ? "Confirmed total" : "Total unknown · known subtotal"} ·
+								{batch.settlement.credits} credits · ${batch.settlement.usd} USD
+							{/if}
+						</p>
+					{/if}
+					{#if data.reports?.includes(batch.id)}
+						<div class={styles.actions}>{@render reportLink(batch.id)}</div>
+					{/if}
+					{#each batch.requests as request (request.slot)}
+						<section aria-label={`Request ${request.slot}`}>
+							<h3>Request {request.slot} · {outcomeLabels[request.outcome]}</h3>
+							<p>
+								{request.used} of {1 + batch.retryLimit} attempts used{batch.reason &&
+								request.used < 1 + batch.retryLimit
+									? " · remaining attempts skipped"
+									: ""}
+							</p>
+							{#each request.attempts as job (job.id)}
+								{@render jobRow(job)}
+							{/each}
+						</section>
+					{/each}
+				</section>
+			{:else}
+				{@render jobRow(row.job)}
+			{/if}
 		{/each}
-		{#each data.jobs as job (job.id)}
-			{@render jobRow(job)}
-		{/each}
-		{#if !data.jobs.length && !data.batches.length}
+		{#if !rows.length}
 			<div class={styles.job}>
 				<h2 class={styles.heading}>No jobs yet</h2>
 				<p class={styles.note}>Queue a reviewed image or video to follow its progress here.</p>
@@ -601,6 +668,8 @@ function submit(id: string, action: Action): SubmitFunction {
 					<a class={styles.link} href="/video">Open Video Studio</a>
 				</div>
 			</div>
+		{:else if !visibleRows.length}
+			<p class={styles.job}>No jobs match this filter.</p>
 		{/if}
 	</div>
 </div>

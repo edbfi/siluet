@@ -152,12 +152,12 @@ const browserProjections = {
 	formats: { file: "poyo-formats.json", reader: "poyo-formats.ts", path: "formatsPath" },
 	video: {
 		file: "poyo-video-queue.json",
-		reader: "poyo-video-composer.ts",
+		reader: "video-queue.ts",
 		path: "videoComposerPath",
 	},
 	toapisVideo: {
 		file: "toapis-video-queue.json",
-		reader: "video-queue.ts",
+		reader: "toapis-video-composer.ts",
 		path: "toapisVideoComposerPath",
 	},
 	image: { file: "poyo-queue.json", reader: "image-queue.ts", path: "queuePath" },
@@ -198,21 +198,28 @@ test("each browser projection is imported only by its reader, pages included", (
 			.map(({ file, reader }) => `${readerOf(reader)} → ${catalogDirectory}/${file}`)
 			.sort(),
 	);
-	// Only the Poyo.ai projection reaches the Svelte component through imports.
+	// The static client gets the compact ToAPIs rows, while Video's loader serves Poyo.ai.
 	const videoPage = projections("src/routes/video/+page.svelte");
 	expect(videoPage).toContain(
 		[
 			"src/routes/video/+page.svelte",
-			`${catalogDirectory}/poyo-video-composer.ts`,
-			`${catalogDirectory}/poyo-video-queue.json`,
+			`${catalogDirectory}/toapis-video-composer.ts`,
+			`${catalogDirectory}/toapis-video-queue.json`,
 		].join(" → "),
 	);
-	expect(videoPage.filter((path) => path.endsWith("/toapis-video-queue.json"))).toEqual([]);
+	const servedByLoader = [
+		browserProjections.video.file,
+		browserProjections.picker.file,
+		browserProjections.toapisPicker.file,
+	];
+	expect(
+		videoPage.filter((chain) => servedByLoader.some((file) => chain.endsWith(`/${file}`))),
+	).toEqual([]);
 	expect(projections("src/routes/video/+page.server.ts")).toContain(
 		[
 			"src/routes/video/+page.server.ts",
 			`${catalogDirectory}/video-queue.ts`,
-			`${catalogDirectory}/toapis-video-queue.json`,
+			`${catalogDirectory}/poyo-video-queue.json`,
 		].join(" → "),
 	);
 });

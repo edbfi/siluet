@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { decodeProjection } from "../src/lib/shared/media-catalog/decode-projection";
 import { clientBudget, clientBudgetBytes, clientBytes } from "./bundle-budget";
+import { catalogClientBuild } from "./catalog-client-build";
 
 const bundle = {
 	"_app/immutable/entry/app.js": { type: "chunk", code: "x".repeat(300) },
@@ -155,9 +158,9 @@ test("a client chunk that bundles a server-only projection fails the build", () 
 	expect(run(10_000, "client", browser)).toEqual([]);
 });
 
-test("the server's picker projections stay out of client chunks", () => {
-	for (const provider of ["poyo", "toapis"]) {
-		const path = `src/lib/shared/media-catalog/${provider}-picker.json`;
+test("projections served in page data stay out of client chunks", () => {
+	for (const name of ["poyo-picker", "toapis-picker", "poyo-video-queue"]) {
+		const path = `src/lib/shared/media-catalog/${name}.json`;
 		const picker = { "picker.js": { type: "chunk", code: "x", moduleIds: [`/repo/${path}`] } };
 		expect(() => run(10_000, "client", picker)).toThrow(
 			`The client bundle includes the server-only ${path}.`,
@@ -166,8 +169,8 @@ test("the server's picker projections stay out of client chunks", () => {
 	}
 });
 
-test("the ToAPIs composer page projection and full video evidence stay out of client chunks", () => {
-	for (const file of ["derived-verified.ts", "toapis-video-rows.ts", "toapis-video-queue.json"]) {
+test("full video evidence stays out of client chunks", () => {
+	for (const file of ["derived-verified.ts", "toapis-video-rows.ts"]) {
 		const path = `src/lib/shared/media-catalog/${file}`;
 		const evidence = { "video.js": { type: "chunk", code: "x", moduleIds: [`/repo/${path}`] } };
 		expect(() => run(10_000, "client", evidence)).toThrow(
@@ -199,4 +202,33 @@ test("a client chunk that bundles Panda's runtime fails the build", () => {
 		},
 	};
 	expect(run(10_000, "client", cx)).toEqual([]);
+});
+
+test("packed client projections preserve every JSON byte and the decoded default export", async () => {
+	const transform = catalogClientBuild().transform;
+	if (!transform || typeof transform === "function")
+		throw new Error("Missing projection transform.");
+	const { handler } = transform;
+	const id = transform.filter?.id;
+	if (!(id instanceof RegExp)) throw new Error("Missing projection filter.");
+	const environment = (name: string) =>
+		({ environment: { name } }) as ThisParameterType<typeof handler>;
+	for (const name of ["poyo-queue", "toapis-queue", "toapis-video-queue"]) {
+		const path = fileURLToPath(
+			new URL(`../src/lib/shared/media-catalog/${name}.json`, import.meta.url),
+		);
+		const source = readFileSync(path, "utf8");
+		expect(id.test(path)).toBe(true);
+		const options = { moduleType: "json", rawId: path, attributes: {} } as const;
+		expect(await handler.call(environment("ssr"), source, path, options)).toBeUndefined();
+		const module = await handler.call(environment("client"), source, path, options);
+		const encoded =
+			typeof module === "string" &&
+			module.match(/export default await decodeProjection[(]"([A-Za-z0-9+/=]+)"[)];/)?.[1];
+		if (!encoded) throw new Error(`Missing packed default export for ${name}.`);
+		expect(new TextDecoder().decode(Bun.gunzipSync(Buffer.from(encoded, "base64")))).toBe(source);
+		expect(JSON.stringify(await decodeProjection(encoded))).toBe(
+			JSON.stringify(JSON.parse(source)),
+		);
+	}
 });

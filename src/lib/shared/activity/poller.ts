@@ -23,7 +23,7 @@ const hasWork = (activity: Activity | null) =>
  * 15 seconds while none is, and not at all while the tab is hidden. It polls once at the first
  * subscription, when the tab becomes visible, and when this tab queues (`nudge`). Polls never
  * overlap, and a failed poll keeps the last answer. The answer is forgotten when the last
- * subscriber leaves, and a poll that outlives its subscribers is discarded.
+ * subscriber leaves, and a response is discarded while hidden or after its subscribers leave.
  */
 export function createActivityPoller(deps: PollerDeps) {
 	const listeners = new Set<(activity: Activity) => void>();
@@ -59,7 +59,7 @@ export function createActivityPoller(deps: PollerDeps) {
 			const response = await deps.fetch("/activity", { cache: "no-store" });
 			if (response.ok) {
 				const activity = (await response.json()) as Activity;
-				if (run === lifecycle) {
+				if (run === lifecycle && live()) {
 					latest = activity;
 					for (const listener of [...listeners]) deliver(listener, activity);
 				}

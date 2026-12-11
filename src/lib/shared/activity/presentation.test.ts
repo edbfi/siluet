@@ -1,0 +1,116 @@
+import { expect, test } from "bun:test";
+import type { Activity, UploadActivity } from "./activity";
+import {
+	activityAnnouncements,
+	activityBytes,
+	activityFigure,
+	activityStatus,
+} from "./presentation";
+
+const file = {
+	job: "file-job",
+	name: "Seedream 5.5",
+	provider: "poyo",
+	kind: "image",
+	phase: "uploading",
+	files: 2,
+	position: 3,
+	attempt: 1,
+	total: 400,
+	sent: 100,
+	since: 500,
+	ahead: null,
+	wait: null,
+	waitUntil: null,
+	confirming: false,
+} satisfies UploadActivity;
+
+test("announces status and a terminal job missed by active polling, once and without figures", () => {
+	const announce = activityAnnouncements(1000);
+	const old = { job: "older", name: "Seedream", phase: "saved", time: 999 } as const;
+	const failed = {
+		job: "fast",
+		name: "Seedream",
+		phase: "failed",
+		time: 1100,
+		dispatch: "dispatch",
+		position: 3,
+		attempt: 1,
+	} as const;
+	const activity: Activity = { items: [file], overflow: 0, recent: [old] };
+	expect(announce(activity, 1050)).toBe("Seedream 5.5 job file-job. Uploading · file 3.");
+	activity.items = [{ ...file, sent: 300 }];
+	expect(announce(activity, 1080)).toBe("");
+	activity.items = [{ ...file, sent: 400, confirming: true }];
+	const uncertain = { job: "lost", name: "Seedream", phase: "uncertain", time: 1150 } as const;
+	activity.recent = [uncertain, failed, old];
+	expect(announce(activity, 1200)).toBe(
+		"Seedream 5.5 job file-job. Confirming upload · file 3. Seedream dispatch dispatch, request 3, attempt 1. Failed. Seedream job lost. Outcome uncertain.",
+	);
+	expect(announce(activity, 1250)).toBe("");
+});
+
+test("announces each saved set revision once when a retry publishes at the same time", () => {
+	const announce = activityAnnouncements(1000);
+	const saved = {
+		job: "set",
+		name: "Kling",
+		phase: "saved",
+		time: 1100,
+		setRevision: "first",
+	} as const;
+	const activity: Activity = { items: [], overflow: 0, recent: [saved] };
+	expect(announce(activity, 1100)).toBe("Kling job set. Saved to Gallery.");
+	activity.items = [
+		{ job: "set", name: "Kling", provider: "toapis", kind: "image", phase: "saving", since: 1100 },
+	];
+	activity.recent = [];
+	expect(announce(activity, 1200)).toBe("Kling job set. Saving to Gallery.");
+	activity.items = [];
+	activity.recent = [{ ...saved, setRevision: "second" }];
+	expect(announce(activity, 1300)).toBe("Kling job set. Saved to Gallery.");
+	expect(announce(activity, 1400)).toBe("");
+});
+
+test("announces the kind of Save failure once without a generic failure announcement", () => {
+	const announce = activityAnnouncements(1000);
+	const ending = { job: "set", name: "Kling", phase: "failed", time: 1100 } as const;
+	const activity: Activity = {
+		items: [],
+		overflow: 0,
+		recent: [{ ...ending, saveFailure: "download-failed" as const }],
+	};
+	expect(announce(activity, 1100)).toBe("Kling job set. Download failed.");
+	expect(announce(activity, 1200)).toBe("");
+	activity.recent = [{ ...ending, saveFailure: "unsupported" as const }];
+	expect(announce(activity, 1300)).toBe("Kling job set. Result incompatible with Gallery.");
+	activity.recent = [{ ...ending, saveFailure: "webm" as const }];
+	expect(announce(activity, 1400)).toBe(
+		"Kling job set. Gallery cannot save WebM or Matroska files.",
+	);
+	expect(announce(activity, 1500)).toBe("");
+});
+
+test("announces a dispatch stopped before its first request only once", () => {
+	const announce = activityAnnouncements(1000);
+	const activity: Activity = {
+		items: [],
+		overflow: 0,
+		recent: [{ dispatch: "dispatch-id", name: "Seedream", phase: "stopped", time: 1100 }],
+	};
+	expect(announce(activity, 1200)).toBe("Seedream dispatch dispatch. Dispatch stopped.");
+	expect(announce(activity, 1250)).toBe("");
+});
+
+test("a measured figure belongs to its current transfer, with none during a hold or confirmation", () => {
+	expect(activityFigure(file)).toBe(25);
+	expect(activityBytes(file)).toBe("About 100 of 400 bytes sent");
+	expect(activityBytes({ ...file, sent: 12_400_000, total: 30_000_000 })).toBe(
+		"About 12.4 of 30.0 MB sent",
+	);
+	expect(activityFigure({ ...file, confirming: true })).toBeNull();
+	const held = { ...file, wait: "backoff", waitUntil: 9000 } as const;
+	expect(activityFigure(held)).toBeNull();
+	expect(activityStatus(held)).toBe("Waiting to retry upload · file 3");
+	expect(activityStatus({ ...held, phase: "queued" })).toBe("Waiting to retry upload · file 3");
+});

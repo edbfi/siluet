@@ -13,6 +13,8 @@ export type BatchAuthorization = {
 	// Read local evidence before the transaction, then evaluate expiry and terms
 	// again with the reservation clock while the credential revision is locked.
 	checkTerms: () => Promise<() => boolean>;
+	/** Report a dispatch error before publishing its interrupted state. */
+	reportInterruption?: () => void;
 };
 
 function nextSlot(jobs: ImageJob[], count: number, retries: number, now: number) {

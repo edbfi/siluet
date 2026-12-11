@@ -19,6 +19,7 @@ import PoyoFrameFields from "#lib/components/video-studio/PoyoFrameFields.svelte
 import VideoReferenceFields, {
 	referenceHelpIds,
 } from "#lib/components/video-studio/VideoReferenceFields.svelte";
+import { activityPoller } from "#lib/shared/activity/poller.ts";
 import { fileUploadRoutes, slotPlaceholder } from "#lib/shared/image-studio/file-edit.ts";
 import { capitalised, labelList } from "#lib/shared/image-studio/references.ts";
 import {
@@ -35,7 +36,6 @@ import {
 	reviewOnlyGroups,
 	videoRowLabel,
 } from "#lib/shared/media-catalog/picker-row.ts";
-import { videoQueueRows } from "#lib/shared/media-catalog/poyo-video-composer.ts";
 import {
 	type QueueKey,
 	sameQueueKey,
@@ -44,7 +44,8 @@ import {
 } from "#lib/shared/media-catalog/queue-row.ts";
 import type { RatioInput, RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import { releasedModels, releasedVideoOperations } from "#lib/shared/media-catalog/registry.ts";
-import { expandToapisVideoComposerRows } from "#lib/shared/media-catalog/video-cells-projection.ts";
+import { toapisComposerRows } from "#lib/shared/media-catalog/toapis-video-composer.ts";
+import { expandVideoComposerRows } from "#lib/shared/media-catalog/video-cells-projection.ts";
 import { localImageLimit } from "#lib/shared/media-staging/limits.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
 import { utcTime } from "#lib/shared/providers/inventory.ts";
@@ -153,8 +154,8 @@ let operation = $state.raw(
 );
 const current = $derived(controls(operation));
 const composerRows = $derived([
-	...videoQueueRows,
-	...expandToapisVideoComposerRows(data.toapisComposer),
+	...expandVideoComposerRows(data.poyoVideoComposer),
+	...toapisComposerRows,
 ]);
 const initialDerived = untrack(() =>
 	composerRows.find(({ key }) => data.initialDerived && sameQueueKey(key, data.initialDerived)),
@@ -937,8 +938,10 @@ async function act(queue: boolean, replay?: string) {
 			return;
 		}
 		const result = await response.json();
-		if (queue) await goto(`/jobs#job-${encodeURIComponent(result.jobId)}`);
-		else {
+		if (queue) {
+			activityPoller().nudge();
+			await goto(`/jobs#job-${encodeURIComponent(result.jobId)}`);
+		} else {
 			// A copy prepared again while Review was in flight makes this answer stale.
 			const replaced = (result.files ?? []).flatMap(
 				({ position, stage }: { position: number; stage?: { handle?: unknown } }) =>

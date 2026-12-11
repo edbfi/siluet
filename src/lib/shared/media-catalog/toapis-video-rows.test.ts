@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { offersCell } from "../video-studio/cells";
 import type { VideoComposerRow } from "./queue-row";
 import { toapisVideoRows } from "./toapis-video-rows";
-
 import { videoQueueRowFor } from "./video-queue";
 
 test("offers the standard Mini at its largest documented tier", () => {

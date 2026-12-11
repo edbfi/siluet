@@ -2,8 +2,9 @@ import type { ProviderId } from "../providers/connections";
 
 /**
  * The `GET /activity` contract ([upload activity §3](../../../../docs/SPEC-upload-activity.md#3-activity)).
- * Every field is a number, a phase or a fixed name: never a prompt, filename, URL, key,
- * upload ID or provider text.
+ * The response carries no prompt, filename, URL, key, upload ID or provider text.
+ * Slice 2 uses the job-keyed store and existing Jobs anchors. The approved D2 build order
+ * (e31c98a, upload activity §9) adds numbered copies with slice 4 and Queue intents with slice 6.
  */
 
 /** What an upload is waiting for before its next attempt. */
@@ -45,12 +46,36 @@ export type UploadActivity = ActivityBase & {
 	/** The jobs ahead in the provider's line; null when not waiting in it. */
 	ahead: number | null;
 } & ({ [K in keyof ActivityFile]: ActivityFile[K] } | { [K in keyof ActivityFile]: null });
-export type JobActivity = ActivityBase & { phase: JobPhase };
-export type ActivityItem = UploadActivity | JobActivity;
+export type JobActivity = ActivityBase & { phase: JobPhase; progress?: number; hasUploads?: true };
+export type DispatchMember = Pick<ActivityBase, "job" | "since"> & {
+	position: number;
+	attempt: number;
+	phase: JobPhase;
+};
+/** An explicit Seedream multi-request dispatch. Its attempts do not share an upload. */
+export type DispatchActivity = Pick<ActivityBase, "provider" | "name" | "since"> & {
+	dispatch: string;
+	requests: number;
+	members: DispatchMember[];
+};
+export type ActivityItem = UploadActivity | JobActivity | DispatchActivity;
 
-/** How a job's active work ended, for announcements. */
-export type RecentPhase = "saved" | "completed" | "failed";
-export type RecentActivity = { job: string; phase: RecentPhase; time: number };
+/** How a job's active work ended. */
+export type RecentPhase = "saved" | "completed" | "failed" | "uncertain";
+/** The cause of a failed Save, for Jobs reconciliation and Activity announcements. */
+export type SaveFailure = "download-failed" | "unsupported" | "webm";
+type RecentJob = {
+	phase: RecentPhase;
+	job: string;
+	saveFailure?: SaveFailure;
+	/** Opaque identity of a saved set's committed manifest. */
+	setRevision?: string;
+};
+export type RecentActivity = { name: string; time: number } & (
+	| (RecentJob & { dispatch?: undefined })
+	| (RecentJob & { dispatch: string; position: number; attempt: number })
+	| { phase: "stopped"; dispatch: string; job?: undefined }
+);
 
 export type Activity = {
 	items: ActivityItem[];
@@ -58,6 +83,19 @@ export type Activity = {
 	overflow: number;
 	recent: RecentActivity[];
 };
+
+/** A saved set uses its committed revision as the outcome identity. */
+export function activityEndingKey(
+	outcome: RecentPhase | SaveFailure,
+	time: number,
+	setRevision?: string,
+) {
+	return `${outcome}:${setRevision ?? time}`;
+}
+
+export function recentJobEndingKey(ending: RecentActivity & RecentJob) {
+	return activityEndingKey(ending.saveFailure ?? ending.phase, ending.time, ending.setRevision);
+}
 
 /** At most this many active items and recent transitions are returned. */
 export const activityLimit = 20;

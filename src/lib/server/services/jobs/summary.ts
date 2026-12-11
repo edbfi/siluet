@@ -1,3 +1,8 @@
+import {
+	activityEndingKey,
+	type RecentPhase,
+	type SaveFailure,
+} from "../../../shared/activity/activity";
 import { reconcileWallet, type WalletScope } from "../../../shared/billing/wallet";
 import type { SetSummary } from "../../../shared/gallery/image-set";
 import { isKlingSet } from "../../../shared/gallery/kling-image-set";
@@ -9,6 +14,7 @@ import {
 	type SlotSources,
 	slotLabel,
 } from "../../../shared/image-studio/references";
+import { modelDisplay } from "../../../shared/media-catalog/model-name";
 import {
 	seedanceEditOperation,
 	seedanceKeyframeOperations,
@@ -86,6 +92,7 @@ export type JobSummary = {
 	id: string;
 	provider: ProviderId;
 	model: string;
+	modelDisplay: ReturnType<typeof modelDisplay>;
 	operation: ImageJob["operation"];
 	/** A local-file edit's upload and edit boundary. */
 	filePhase?: NonNullable<ImageJob["file_phase"]>;
@@ -99,6 +106,8 @@ export type JobSummary = {
 	state: JobState | "unsent";
 	createdAt: number;
 	updatedAt: number;
+	/** The terminal Activity outcome and time or saved set revision this snapshot reflects. */
+	activityEnding: string | null;
 	nextReadAt: number | null;
 	/** A pending provider cooldown from a skipped job or a throttled video submission. A fresh Review can queue after it. */
 	submitAfter: number | null;
@@ -351,6 +360,21 @@ function libraryState(
 	return job.save_attempt ? "saving" : "waiting";
 }
 
+/** Match the recent-job projection in activity-store, including late Save failures. */
+function activityEnding(job: ImageJob, gallery: GalleryState): RecentPhase | SaveFailure | null {
+	if (job.state === "unknown") return "uncertain";
+	if (job.state === "failed" || job.state === "rejected") return "failed";
+	if (
+		job.state !== "completed" ||
+		job.save_due !== null ||
+		job.save_attempt !== null ||
+		job.save_hold === "removed"
+	)
+		return null;
+	if (job.save_hold !== null) return job.save_hold === "failed" ? "download-failed" : job.save_hold;
+	return gallery === "saved" ? "saved" : "completed";
+}
+
 /**
  * The status-check cycle as Jobs shows it (G13e). A job rests only when a timer will resume it,
  * and is manual, naming what ended it, when none will.
@@ -390,6 +414,7 @@ export function summarizeJob(
 	gallery: GalleryState = null,
 	slots: readonly FileSlotSummary[] = [],
 	savedSet?: SetSummary,
+	setRevision?: string,
 ): JobSummary {
 	const canRefresh = job.task_id !== null && readable;
 	// A second-role edit's role counts, or a local-frame video's frames (G8c), read defensively:
@@ -431,6 +456,7 @@ export function summarizeJob(
 	};
 	const expired = job.expires_at !== null && job.expires_at <= now;
 	const library = libraryState(job, gallery, canRefresh, expired);
+	const ending = activityEnding(job, gallery);
 	// A saved set's counts show only while it is saved; an unavailable revision never stands in
 	// for a running or failed Download again.
 	const set = library === "saved" ? savedSet : library === "failed" ? failedSet(job) : undefined;
@@ -568,6 +594,7 @@ export function summarizeJob(
 			job.retry_state === "watch",
 		provider: job.provider,
 		model: job.model,
+		modelDisplay: modelDisplay(job),
 		...(video &&
 			contractFrames(job.contract) && {
 				frames: contractFrames(job.contract)?.map((role) => poyoFrameLabels[role]),
@@ -597,6 +624,14 @@ export function summarizeJob(
 		state: job.skipped ? "unsent" : job.state,
 		createdAt: job.created_at,
 		updatedAt: job.updated_at ?? job.created_at,
+		activityEnding:
+			ending && job.phase_changed_at !== null
+				? activityEndingKey(
+						ending,
+						job.phase_changed_at,
+						ending === "saved" ? setRevision : undefined,
+					)
+				: null,
 		nextReadAt: job.next_read_at ?? (lookupPending ? job.created_at + 5_000 : null),
 		submitAfter:
 			(job.skipped === "cooldown" || (video && job.throttle)) &&

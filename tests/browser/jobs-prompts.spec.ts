@@ -17,6 +17,15 @@ const jobsData = "**/jobs/__data.json*";
 const promptPath = (id: string) => `/jobs/${id}/prompt`;
 const disclosure = (page: Page) => page.locator("#job-image details");
 
+async function returnToJobs(page: Page) {
+	await page.evaluate(() => {
+		for (const value of ["hidden", "visible"]) {
+			Object.defineProperty(document, "visibilityState", { value, configurable: true });
+			document.dispatchEvent(new Event("visibilitychange"));
+		}
+	});
+}
+
 async function seed(directory: string, fault?: "deleting" | "unavailable") {
 	const now = Date.now();
 	const quote = JSON.stringify({ status: "unknown", reason: "missing-feed", maxAttempts: 1 });
@@ -168,10 +177,7 @@ test("Jobs projects previews and fetches plain text on every disclosure open", a
 
 		// This history is settled. Returning to the tab is enough to load it again.
 		const reload = page.waitForRequest(jobsData);
-		await page.evaluate(() => {
-			Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
-			document.dispatchEvent(new Event("visibilitychange"));
-		});
+		await returnToJobs(page);
 		await reload;
 		await expect(summary).toBeVisible();
 		const job = page.locator("#job-image");
@@ -275,6 +281,86 @@ test("turn-off clears both Jobs views before their reloads and ignores a late fu
 		},
 		"deleting",
 	);
+});
+
+test("a Privacy notice revokes prompts while idle Activity refreshes Jobs", async ({
+	page,
+	context,
+}) => {
+	await withStudio(page, async (origin) => {
+		await page.clock.install();
+		const privacy = await context.newPage();
+		await privacy.goto(`${origin}/settings/privacy`);
+		let recent: { job: string; phase: "failed"; name: string; time: number }[] = [];
+		await page.route(`${origin}/activity`, (route) =>
+			route.fulfill({ json: { items: [], recent, overflow: 0 } }),
+		);
+		const firstPoll = page.waitForResponse(`${origin}/activity`);
+		await page.goto(`${origin}/jobs`);
+		await firstPoll;
+		const job = page.locator("#job-image");
+		await disclosure(page).locator("summary").click();
+		await expect(disclosure(page)).toContainText("Last line");
+		await job.focus();
+
+		const captured = Promise.withResolvers<string>();
+		const release = Promise.withResolvers<void>();
+		const recover = Promise.withResolvers<void>();
+		const reads: string[] = [];
+		let released = false;
+		const delivered = Promise.withResolvers<void>();
+		await page.route(jobsData, async (route) => {
+			reads.push(released ? "after release" : "before release");
+			if (reads.length !== 1) {
+				await recover.promise;
+				await route.fallback().catch(() => {});
+				return;
+			}
+			const response = await route.fetch();
+			captured.resolve(await response.text());
+			await release.promise;
+			await route.fulfill({ response }).catch(() => {});
+			delivered.resolve();
+		});
+		try {
+			recent = [
+				{
+					job: "image",
+					phase: "failed",
+					name: "Z Image Turbo",
+					time: await page.evaluate(() => Date.now()),
+				},
+			];
+			await page.clock.fastForward(16_000);
+			expect(await captured.promise).toContain(start);
+			const announcements = page.getByRole("region", { name: "Activity" }).getByRole("log");
+			await expect(announcements).toContainText("Failed.");
+			const announced = await announcements.locator("span").elementHandle();
+			await privacy.getByRole("switch", { name: "Save prompts" }).click();
+			await privacy.getByRole("button", { name: "Turn off and delete" }).click();
+			await expect(disclosure(page)).toHaveCount(0);
+			await expect(job).not.toContainText(/Last line|😀/);
+			await expect(job).toBeFocused();
+			released = true;
+			release.resolve();
+			await delivered.promise;
+			await expect(disclosure(page)).toHaveCount(0);
+			recover.resolve();
+			await expect(job).toContainText("Prompt not saved.");
+			await expect(job).toBeFocused();
+
+			const nextPoll = page.waitForResponse(`${origin}/activity`);
+			await page.clock.fastForward(16_000);
+			await nextPoll;
+			await expect(announcements.locator("span")).toHaveText(/Failed\.$/);
+			expect(await announced?.evaluate((node) => node.isConnected)).toBe(true);
+			expect(reads).toEqual(["before release", "after release"]);
+			await expect(job).not.toContainText(/Last line|😀/);
+		} finally {
+			release.resolve();
+			recover.resolve();
+		}
+	});
 });
 
 for (const transport of ["storage", "broadcast"] as const) {
@@ -511,10 +597,7 @@ test("mounted Jobs recovers from a restored backup after receiving a live revisi
 		const refreshed = page.waitForResponse(
 			(response) => response.url().includes("/jobs/__data.json") && response.ok(),
 		);
-		await page.evaluate(() => {
-			Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
-			document.dispatchEvent(new Event("visibilitychange"));
-		});
+		await returnToJobs(page);
 		await refreshed;
 		await expect(summary).toBeVisible();
 		await summary.click();

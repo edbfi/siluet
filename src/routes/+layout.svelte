@@ -71,7 +71,9 @@ function done() {
 <svelte:head><link rel="icon" href={icon}></svelte:head>
 {#key remountKey}
 	{#if studio}
-		<StudioShell pathname={page.url.pathname} bind:menuOpen> {@render children()} </StudioShell>
+		<StudioShell pathname={page.url.pathname} hash={page.url.hash} bind:menuOpen>
+			{@render children()}
+		</StudioShell>
 	{:else}
 		{@render children()}
 	{/if}

@@ -22,6 +22,7 @@ export default defineConfig({
 	theme: {
 		extend: {
 			keyframes: {
+				"activity-confirming": { to: { transform: "translateX(185%)" } },
 				localCopyWaiting: {
 					from: { transform: "translateX(0)" },
 					to: { transform: "translateX(200%)" },

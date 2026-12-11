@@ -1,6 +1,7 @@
 <script lang="ts">
 import { Tabs } from "@ark-ui/svelte/tabs";
 import { onDestroy, tick } from "svelte";
+import { activityPoller } from "#lib/shared/activity/poller.ts";
 import { isKlingSet, klingCreditsPerUsd } from "#lib/shared/gallery/kling-image-set.ts";
 import {
 	type DerivedDraft,
@@ -673,6 +674,7 @@ async function sendFile(
 		const { jobId } = await response.json();
 		if (typeof jobId !== "string" || !jobId) throw new Error();
 		submitted = null;
+		activityPoller().nudge();
 		if (mounted) await goto(`/jobs#job-${encodeURIComponent(jobId)}`);
 	} catch {
 		submitted = { body, cleaned, alternatives, ...(sent && { sources: sent }) };
@@ -790,6 +792,7 @@ async function queue() {
 		if (!response.ok) throw new Error();
 		const { jobId } = await response.json();
 		if (typeof jobId !== "string" || !jobId) throw new Error();
+		activityPoller().nudge();
 		if (mounted) await goto(`/jobs#job-${encodeURIComponent(jobId)}`);
 	} catch {
 		feedback = {

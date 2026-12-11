@@ -9,14 +9,17 @@ import {
 import { categoryOf } from "#lib/shared/settings/categories.ts";
 import { skipLink } from "#lib/shared/styles/navigation.ts";
 import { cx } from "#styled-system/css";
+import ActivityStrip from "./ActivityStrip.svelte";
 import { drawer, shell } from "./studio-shell-styles.ts";
 
 let {
 	pathname,
+	hash,
 	menuOpen = $bindable(false),
 	children,
 }: {
 	pathname: string;
+	hash: string;
 	/** The mobile drawer; the layout closes it before the recovery-codes dialog opens. */
 	menuOpen?: boolean;
 	children: Snippet;
@@ -178,6 +181,7 @@ onMount(() => {
 				<span class={shell.locationCurrent}>{destination}</span>
 			</div>
 		</header>
+		<ActivityStrip hash={jobs ? hash : ""} />
 		<main id="workspace-main" tabindex="-1" class={cx(shell.frame, shell.content)}>
 			{@render children()}
 		</main>
