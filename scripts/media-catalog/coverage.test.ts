@@ -1215,7 +1215,7 @@ test("Nano Banana 3 Official covers the published person generation choices on b
 	]);
 });
 
-test("Nano Banana 3 Official's direct upscaling and layered SVG are pending Phase 3 keys the tag counts", () => {
+test("Nano Banana 3 Official's mask editing, direct upscaling and SVG stay pending Phase 3 keys", () => {
 	const official = result.items.filter(
 		(item) =>
 			item.provider === "toapis" &&
@@ -1241,14 +1241,41 @@ test("Nano Banana 3 Official's direct upscaling and layered SVG are pending Phas
 		slice: "P3 · image upscaling",
 		state: "pending",
 	});
+	expect(official.find(({ operation }) => operation === "mask-image-edit")).toMatchObject({
+		route: "POST /v1/images/generations",
+		slice: "P3 · mask, markup and localized edits",
+		state: "pending",
+	});
 	expect(
 		result.tag.filter(
 			({ kind, key }) =>
 				kind === "A" &&
 				key?.model === "gemini-nano-banana-3-official" &&
-				(key.operation === "image-upscaling" || key.operation === "text-to-svg"),
+				["mask-image-edit", "image-upscaling", "text-to-svg"].includes(key.operation),
 		),
-	).toHaveLength(2);
+	).toHaveLength(3);
+});
+
+test("Nano Banana 3 Official's nested options and continuation stay pending on both ordinary operations", () => {
+	const held = [
+		"metadata.imageOutputOptions",
+		"metadata.safetySettings",
+		"metadata.thinkingConfig",
+		"previous_task_id",
+	];
+	for (const operation of ["text-to-image", "reference-image-edit"]) {
+		const options = result.items.filter(
+			(item) =>
+				item.provider === "toapis" &&
+				item.model === "gemini-nano-banana-3-official" &&
+				item.operation === operation &&
+				item.option !== undefined &&
+				held.includes(item.option),
+		);
+		expect(options.map(({ option, state }) => [option, state]).sort()).toEqual(
+			held.map((option) => [option, "pending"]),
+		);
+	}
 });
 
 test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phase 3", () => {

@@ -3020,10 +3020,11 @@
 					],
 					"contract": "documented",
 					"sources": ["banana3o"],
-					"variant": "quality 1K–8K with a per-ratio dimension table; mask_url beside image_urls selects hard-mask editing of image_urls[0]; background, grounding, thinking level and imageOutputOptions in standard modes. task: \"upscale\" selects direct upscaling: no prompt, 1–14 public image_urls, n omitted or equal to their count, quality 2K, 4K or 8K, each output keeping its source's aspect ratio and returned in input order (lines 25, 113, 134, 248). task: \"svg_layering\", documented since 2026-12-10, selects layered SVG generation: a required prompt, 0–14 optional image_urls, n fixed at 1, quality 1K–8K, returning an editable SVG and a flattened PNG preview in result.data[0] and [1] (lines 26, 64, 478).",
+					"variant": "The 2026-12-11 re-pin keeps all four documented modes (lines 21–26). Ordinary generation and editing omit task. quality is 1K–8K (dimension table at 258–267). A mask_url beside image_urls selects hard-mask editing of image_urls[0] (121–129, 253). task: \"upscale\" selects direct upscaling: no prompt, 1–14 public image_urls, n omitted or equal to their count, quality 2K, 4K or 8K, each output keeping its source's aspect ratio and returned in input order (25, 117, 138, 252, 676). task: \"svg_layering\" selects layered SVG generation: required prompt, 0–14 optional image_urls, n fixed at 1, quality 1K–8K, returning an editable SVG and a flattened PNG preview in result.data[0] and [1] (26, 68, 677).",
 					"gaps": [
-						"Multi-turn continuation (previous_task_id, a completed parent task of this model with n: 1, lines 136–142, read 2026-12-10) is an optional field of the standard text and edit mode, not a mode of its own in the page's Input Modes table (lines 21–26), so it has no operation key.",
-						"The page still names https://toapis.com/v1/images/generations (line 5) and toapis.cn for mainland China (line 13), not the api.toapis.com host the docs index states since 2026-12-09."
+						"Ordinary generation and editing keep 8K and the nested thinkingConfig, safetySettings and imageOutputOptions options held. imageOutputOptions includes PNG, JPEG and WebP, with JPEG-only compression quality 0–100. Transparent background excludes JPEG (lines 104–108, 177–194, 203–235).",
+						"Multi-turn continuation remains a pending field on ordinary generation and editing. previous_task_id needs a completed parent from this model and account, with n: 1 and continuation_available confirmed in the result (lines 140–146, 679).",
+						"The page (lines 5, 13) and its llms.txt entry (line 43) name toapis.com. The API Manual names api.toapis.com. The model page also names toapis.cn for mainland China."
 					]
 				},
 				{
