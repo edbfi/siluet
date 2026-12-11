@@ -259,6 +259,7 @@ test.each([
 );
 
 const held = [
+	["missing result", null],
 	["malformed second item", { type: "video", data: [{ url: primary }, null] }],
 	["zero items", { type: "video", data: [] }],
 	["wrong result type", { data: [{ url: primary }] }],
@@ -278,6 +279,8 @@ test.each(held)(
 		expect(await f.job(id)).toMatchObject({
 			state: "completed",
 			library: "unsupported",
+			message:
+				"The provider did not return a video result Gallery can save. Check provider history.",
 			retryable: false,
 			billing: charge,
 		});

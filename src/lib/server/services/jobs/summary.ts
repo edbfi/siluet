@@ -269,7 +269,7 @@ const statusNotes: Record<StatusNote, string> = {
 		"Status and downloads of unsaved results require the original API key for this job.",
 	temporary: "The provider status is temporarily unavailable.",
 	"unsupported-video-result":
-		"The provider returned an unsupported video result. Check provider history.",
+		"The provider did not return a video result Gallery can save. Check provider history.",
 	"multiple-image-result":
 		"The provider returned more than one image for a one-image request, so Siluet saved none of them. Check provider history.",
 	"unsupported-image-set":

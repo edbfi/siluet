@@ -40,7 +40,7 @@ export type FlashEditAdmission = {
 };
 
 export const flashEditAdmission: FlashEditAdmission = {
-	// The revised G11d terms await council. Only the offline fixture build enables Queue.
+	// Production admission awaits owner acceptance of creator duration attestation.
 	qualified: false,
 	page: generation?.sha256,
 	statusGuide: videoStatusGuide.sha256,

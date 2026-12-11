@@ -497,7 +497,7 @@ test("recovery reserves a single GET, retains Retry-After across reopen, attache
 	expect(await jobs.readForSave(id)).toEqual({ kind: "paused", note: "unsupported-video-result" });
 	const [unsupported] = await jobs.list();
 	expect(unsupported).toMatchObject({ library: "unsupported", retryable: false });
-	expect(unsupported.message).toContain("unsupported video result");
+	expect(unsupported.message).toContain("did not return a video result Gallery can save");
 	// The held result stays held even when a later read finds one clip.
 	now += 5000;
 	reply = () => Response.json(response);
