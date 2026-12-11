@@ -1,17 +1,22 @@
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
-import type { StudioDatabase } from "./installation";
-export const currentSchema = "8cdf10b44997816919666e88202c03df5f35f129ad70ddbbae935cb2ea15a26c";
+import { galleryStagingSchema } from "./gallery-staging";
+import { noGalleryItemSql, videoJobSql } from "./image-job-store";
+import type { InstallationTransaction, StudioDatabase } from "./installation";
+
+const withoutStaging = "8cdf10b44997816919666e88202c03df5f35f129ad70ddbbae935cb2ea15a26c";
+export const currentSchema = "a7e6502e7a0243e8905c06a33d8296b5e164edc4299c18a47906c706019bc0e3";
 
 /** SHA-256 of the installation's non-internal DDL. */
-export async function schemaFingerprint(db: StudioDatabase) {
+export async function schemaFingerprint(db: StudioDatabase | InstallationTransaction) {
 	const schema = await db.all(
 		sql`SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' ORDER BY type,name`,
 	);
 	return createHash("sha256").update(JSON.stringify(schema)).digest("hex");
 }
 export async function verifyInstallationSchema(db: StudioDatabase) {
-	if ((await schemaFingerprint(db)) !== currentSchema)
+	const fingerprint = await schemaFingerprint(db);
+	if (fingerprint !== currentSchema && fingerprint !== withoutStaging)
 		throw new Error("Unrecognized studio schema.");
 	const version = await db.get<{ version: number }>(
 		sql`SELECT version FROM installation_schema WHERE singleton=1`,
@@ -38,6 +43,24 @@ export async function verifyInstallationSchema(db: StudioDatabase) {
 		WHERE owner_security.singleton=1 AND factor_budget.singleton=1 AND media_cleaning.singleton=1
 		AND prompt_storage.singleton=1`);
 	if (!seeds) throw new Error("Missing installation seed.");
+	return fingerprint;
+}
+
+/** Add staging to the known initial v7 layout without replacing its data or marker. */
+export async function upgradeInstallationSchema(db: StudioDatabase, fingerprint: string) {
+	if (fingerprint !== withoutStaging) return;
+	await db.transaction(
+		async (tx) => {
+			await tx.run(sql.raw(galleryStagingSchema));
+			await tx.run(sql`INSERT INTO gallery_staging(job_id)
+			SELECT id FROM image_job WHERE state='completed' AND save_due IS NOT NULL
+			AND save_hold IS NULL AND NOT ${videoJobSql} AND ${noGalleryItemSql}
+			ORDER BY save_due, created_at, id`);
+			if ((await schemaFingerprint(tx)) !== currentSchema)
+				throw new Error("Unrecognized studio schema after adding Gallery staging.");
+		},
+		{ behavior: "immediate" },
+	);
 }
 
 export async function verifyRecoverySchema(db: StudioDatabase) {

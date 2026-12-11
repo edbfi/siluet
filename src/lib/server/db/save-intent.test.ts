@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
+import { galleryStagingStore, imageStagingLimit } from "./gallery-staging";
 import { type ImageJob, imageJobStore } from "./image-job-store";
 import { type Installation, openInstallation } from "./installation";
 import { providerStore } from "./provider-store";
@@ -69,6 +70,37 @@ test("first completion arms once", async () => {
 	await run(sql`UPDATE image_job SET save_due=${now + 60_000} WHERE id='job'`);
 	expect(await record("job", "completed")).toMatchObject({ armed: false, pending: true });
 	expect(await row("job")).toMatchObject({ save_due: now + 60_000 });
+});
+
+test("a retained charge counts towards its retry and one extra byte blocks admission", async () => {
+	const saves = saveIntentStore(installation);
+	const staging = galleryStagingStore(installation);
+	const MiB = 1024 * 1024;
+	const retained = 100 * MiB;
+	const full = 2_570 * MiB;
+	for (const id of ["retry", "elsewhere"]) {
+		await insert(id, "completed", sql`UPDATE image_job SET save_due=${now} WHERE id=${id}`);
+		await staging.enqueue(id);
+	}
+	await run(sql`UPDATE gallery_staging SET bytes=${retained} WHERE job_id='retry'`);
+	await run(sql`UPDATE gallery_staging SET bytes=${3_770 * MiB + 1} WHERE job_id='elsewhere'`);
+	const token = crypto.randomUUID();
+	expect(await saves.claimImage("retry", token, now, full, imageStagingLimit, false)).toBe(
+		"capacity",
+	);
+	expect(await row("retry")).toMatchObject({ save_tries: 0, save_attempt: null });
+	expect((await staging.charges())[0]).toMatchObject({ bytes: retained, attempt: null });
+
+	await run(sql`UPDATE gallery_staging SET bytes=bytes-1 WHERE job_id='elsewhere'`);
+	expect(await saves.claimImage("retry", token, now, full, imageStagingLimit, false)).toMatchObject(
+		{
+			save_tries: 0,
+			save_attempt: token,
+		},
+	);
+	const charges = await staging.charges();
+	expect(charges[0]).toMatchObject({ job_id: "retry", bytes: full, attempt: token });
+	expect(charges.reduce((sum, { bytes }) => sum + bytes, 0)).toBe(imageStagingLimit);
 });
 
 test("a link-less first completion records Download failed in the same commit", async () => {

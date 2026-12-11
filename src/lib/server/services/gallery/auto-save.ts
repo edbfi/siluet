@@ -2,7 +2,12 @@ import { rm } from "node:fs/promises";
 import { basename } from "node:path";
 import type { SetSave } from "../../../shared/gallery/image-set";
 import { isKlingSet } from "../../../shared/gallery/kling-image-set";
-import { galleryProfile } from "../../../shared/gallery/limits";
+import { galleryProfile, namedProfile } from "../../../shared/gallery/limits";
+import {
+	galleryStagingStore,
+	imageStagingLimit,
+	type StagingCharge,
+} from "../../db/gallery-staging";
 import {
 	type ImageJob,
 	imageJobStore,
@@ -43,6 +48,8 @@ type AutoSaveDependencies = {
 	settleRetryDelay?: number;
 	/** Bytes sets waiting between tries may retain together. */
 	retentionBytes?: number;
+	/** Shared allowance for image staging, including unfinished cleanup. */
+	stagingBytes?: number;
 	/** Records diagnostic events. */
 	record?: RecordEvent;
 };
@@ -88,16 +95,19 @@ export function createAutoSave(
 		backoff = saveBackoff,
 		settleRetryDelay = 30_000,
 		retentionBytes = retentionLimit,
+		stagingBytes = imageStagingLimit,
 		record,
 	}: AutoSaveDependencies,
 ) {
 	const saves = saveIntentStore(installation);
+	const staging = galleryStagingStore(installation);
+	const stagingLimit = Math.min(stagingBytes, imageStagingLimit);
 	const jobs = imageJobStore(installation);
 	const storage = galleryStorage(installation, record);
 	const deliveries = new Map<string, ResultDelivery>();
 	const active = new Map<
 		string,
-		{ video: boolean; token: string; done: Promise<void>; missing: boolean }
+		{ video: boolean; token: string; done: Promise<void>; missing: boolean; transfer: boolean }
 	>();
 	const shutdown = new AbortController();
 	const verification = createSlots(1);
@@ -114,8 +124,9 @@ export function createAutoSave(
 	// or when a cooldown its status read met ends) and the set revision it was asked for. Each
 	// waits for a transfer slot.
 	const missing = new Map<string, { due: number; revision: string | undefined }>();
+	const cleanupDue = new Map<string, number>();
 	let timer: ReturnType<typeof setTimeout> | undefined;
-	// A later look after a failed outcome write; nothing else may wake the worker.
+	// A later look after a failed database operation, even if nothing else wakes the worker.
 	let recheck: ReturnType<typeof setTimeout> | undefined;
 	let started = false;
 	// The running fill pass, if any; shutdown waits for it.
@@ -126,7 +137,13 @@ export function createAutoSave(
 
 	const expired = (job: ImageJob) => job.expires_at !== null && job.expires_at <= now();
 	const running = (video: boolean) =>
-		[...active.values()].filter((attempt) => attempt.video === video).length;
+		[...active.values()].filter((attempt) => attempt.transfer && attempt.video === video).length;
+
+	function retryFill() {
+		if (shutdown.signal.aborted) return;
+		clearTimeout(recheck);
+		recheck = setTimeout(wake, settleRetryDelay).unref();
+	}
 
 	/**
 	 * The Save contract of a set job. A set operation whose stored contract no other version
@@ -172,10 +189,10 @@ export function createAutoSave(
 	 * Resolves false when the intent was no longer claimable, so nothing changed. `expiring` claims
 	 * a set whose links expired before its due time, to publish what it kept.
 	 */
-	async function attempt(id: string, token: string, expiring = false) {
-		const job = expiring
-			? await saves.claimExpired(id, token, now())
-			: await saves.claim(id, token, now());
+	async function attempt(id: string, token: string, expiring = false, admitted?: ImageJob) {
+		const job =
+			admitted ??
+			(expiring ? await saves.claimExpired(id, token, now()) : await saves.claim(id, token, now()));
 		if (!job) return false;
 		const taken = deliveries.get(id);
 		let delivery = taken;
@@ -183,6 +200,7 @@ export function createAutoSave(
 		let keep: ResultDelivery | undefined;
 		let contract: SetSave | null = null;
 		try {
+			shutdown.signal.throwIfAborted();
 			contract = setContract(job);
 			if (expired(job)) {
 				// A set with retained members publishes them; anything else expires as before.
@@ -264,12 +282,13 @@ export function createAutoSave(
 	}
 
 	/** Retry missing positions: one status read, then only the unavailable positions. */
-	async function attemptMissing(id: string, token: string, asked: string | undefined) {
-		const job = await saves.claimMissing(id, token, now());
-		if (!job) return false;
+	async function attemptMissing(job: ImageJob, token: string, asked: string | undefined) {
+		const { id } = job;
 		// The links may expire while the request waits for a slot or during its status read.
 		const expiry = (end: number | null) => () => end !== null && end <= now();
+		let cooldown: number | undefined;
 		try {
+			if (shutdown.signal.aborted) return true;
 			const contract = contractSetSave(job.contract);
 			const revision = await storage.setHeader(id);
 			// Remove and Download again retire the revision the owner asked about.
@@ -279,14 +298,16 @@ export function createAutoSave(
 			const read = await readForSave(id);
 			if (shutdown.signal.aborted) return true;
 			// A cooldown or the provider gate: run again when it ends, without counting a try.
-			if (read.kind === "cooldown") missing.set(id, { due: read.until, revision: asked });
+			if (read.kind === "cooldown") cooldown = read.until;
 			if (read.kind !== "delivered" || !("set" in read.delivery)) return true;
 			// A ToAPIs read may record a new expiry.
 			const expired = expiry(linksExpireAt((await jobs.get(id)) ?? job));
 			await sets.missing(id, token, contract, revision, read.delivery, expired);
 		} finally {
 			// Success already cleared the claim; every other outcome gives it back without a try.
-			await saves.release(id, token).catch(() => {});
+			const released = await saves.release(id, token).catch(() => {});
+			if (released === "done" && cooldown !== undefined)
+				missing.set(id, { due: cooldown, revision: asked });
 		}
 		return true;
 	}
@@ -295,35 +316,63 @@ export function createAutoSave(
 	 * `retryMissing` holds the revision a Retry missing positions request was asked for;
 	 * `expiring` finalizes a set whose links expired before its due time.
 	 */
-	function begin(job: ImageJob, retryMissing?: { revision: string | undefined }, expiring = false) {
+	function begin(
+		job: ImageJob,
+		expiring = false,
+		admission?: { token: string; missing?: { revision: string | undefined } },
+	) {
 		const video = isVideoJob(job);
-		const token = crypto.randomUUID();
+		const token = admission?.token ?? crypto.randomUUID();
+		const retryMissing = admission?.missing;
 		const done = (
 			retryMissing
-				? attemptMissing(job.id, token, retryMissing.revision)
-				: attempt(job.id, token, expiring)
+				? attemptMissing(job, token, retryMissing.revision)
+				: attempt(job.id, token, expiring, admission && job)
 		)
 			// A failed database write gives the claim back so the intent is claimable or retryable
 			// again; if this write fails too, the next pass clears it, or startup counts it as a try.
 			// It looks again only after a delay, so a failing database is not retried in a loop and a
 			// quiet one is not left waiting.
-			.catch(() =>
-				saves
-					.release(job.id, token)
-					.then(nothing, nothing)
-					.finally(() => {
-						if (shutdown.signal.aborted) return;
-						clearTimeout(recheck);
-						recheck = setTimeout(wake, settleRetryDelay).unref();
-					}),
-			)
+			.catch(() => saves.release(job.id, token).then(nothing, nothing).finally(retryFill))
 			.then((changed) => {
 				active.delete(job.id);
 				// A finished attempt, or a missed claim that frees a slot a due job waits for, looks
 				// again. A missed claim is not claimable again, so this cannot spin.
 				if (changed || capped) wake();
 			});
-		active.set(job.id, { video, token, done, missing: !!retryMissing });
+		active.set(job.id, { video, token, done, missing: !!retryMissing, transfer: !expiring });
+	}
+
+	/** A full charge becomes reusable only after the remaining files have been accounted for. */
+	async function reconcile(charge: StagingCharge, time: number, waiting: number[]) {
+		const { job_id: id } = charge;
+		if (!charge.bytes || active.has(id)) return false;
+		const retained = sets.retainedMembers(id);
+		const bytes = retained.reduce((sum, member) => sum + member.size, 0);
+		if (charge.attempt === null && charge.bytes === bytes) return false;
+		const due = cleanupDue.get(id);
+		if (due !== undefined && due > time) {
+			waiting.push(due);
+			return true;
+		}
+		try {
+			if (
+				await storage.reconcileImageStaging(
+					charge,
+					retained.map(({ staged }) => basename(staged)),
+					bytes,
+				)
+			) {
+				cleanupDue.delete(id);
+				return false;
+			}
+		} catch {
+			// A temporary filesystem or database refusal leaves the current full charge in place.
+		}
+		const next = now() + settleRetryDelay;
+		cleanupDue.set(id, next);
+		waiting.push(next);
+		return true;
 	}
 
 	async function fill() {
@@ -336,44 +385,76 @@ export function createAutoSave(
 		const readable = due.length || sets.ids().length ? await readability() : () => false;
 		if (shutdown.signal.aborted) return;
 		capped = false;
+		const images = new Map<string, ImageJob>();
+		const waiting = [...missing.values()].map(({ due }) => due).filter((due) => due > time);
 		for (const job of due) {
 			if (active.has(job.id)) continue;
-			// Expiry needs no transfer slot.
-			if (!expired(job)) {
+			if (expired(job)) {
+				if (!sets.deferred(job.id) || (job.save_due !== null && job.save_due <= time))
+					begin(job, true);
+			} else {
 				// Paused and key-less jobs wait for Refresh or stay as they are; nothing polls.
 				if (isReadPaused(job.pause_reason) || !readable(job)) continue;
-				const video = isVideoJob(job);
-				if (running(video) >= caps[video ? "video" : "image"]) {
+				if (!isVideoJob(job)) images.set(job.id, job);
+				else if (running(true) >= caps.video) {
 					capped = true;
-					continue;
-				}
+				} else begin(job);
 			}
-			begin(job);
 		}
 		for (const [id, request] of [...missing]) {
 			if (active.has(id) || request.due > time) continue;
-			if (running(false) >= caps.image) {
-				capped = true;
-				break;
-			}
 			const job = await jobs.get(id);
-			// The request stays queued until it becomes active, so no second one starts meanwhile.
 			if (missing.get(id) !== request) continue;
-			missing.delete(id);
-			if (job && !shutdown.signal.aborted) begin(job, request);
+			const end = job ? linksExpireAt(job) : null;
+			if (!job || (end !== null && end <= time) || !(await saves.missingRetryable(id, time)))
+				missing.delete(id);
+			else {
+				if (end !== null) waiting.push(end);
+				images.set(id, job);
+			}
 		}
-		const waiting = [...missing.values()].map(({ due }) => due).filter((due) => due > time);
-		// Retained members of a set that Remove, a new key or a hold stopped are dropped. The rest
-		// publish when their links expire, even during a backoff or a read pause.
+		// Drop retained members when Remove, a new key or a hold stopped Save. Expiry is handled
+		// above, even during a backoff or a read pause.
 		for (const id of sets.ids()) {
 			if (active.has(id)) continue;
 			const job = await jobs.get(id);
 			if (!job || job.save_hold || job.save_due === null || !readable(job)) await sets.discard(id);
-			else if (job.expires_at === null) continue;
-			else if (job.expires_at > time) waiting.push(job.expires_at);
-			else if (sets.deferred(id) && job.save_due > time) waiting.push(job.save_due);
-			else begin(job, undefined, true);
 		}
+		const charges = await staging.queued([...images.keys()]);
+		const cleaning = new Set<string>();
+		for (const charge of charges) {
+			if (shutdown.signal.aborted) return;
+			if (await reconcile(charge, time, waiting)) cleaning.add(charge.job_id);
+		}
+		for (const { job_id: id } of charges) {
+			if (shutdown.signal.aborted) return;
+			const job = images.get(id);
+			if (!job || active.has(id) || cleaning.has(id)) continue;
+			if (running(false) >= caps.image) {
+				capped = true;
+				break;
+			}
+			// A new automatic Save can be armed while a replaced revision's manual retry waits.
+			const request = job.save_due === null ? missing.get(id) : undefined;
+			const set = contractSetSave(job.contract);
+			const bytes = set
+				? namedProfile(set.profile).bytes * set.count
+				: galleryProfile(job.provider, job.model, job.operation).bytes;
+			const token = crypto.randomUUID();
+			if (bytes > stagingLimit) {
+				// A request that can never fit cannot block the queue or start a provider read.
+				if (request) missing.delete(id);
+				else if (await saves.claim(id, token, time))
+					await saves.hold(id, token, "unsupported", time);
+				continue;
+			}
+			const admitted = await saves.claimImage(id, token, time, bytes, stagingLimit, !!request);
+			// Leave room for the oldest eligible waiter. A smaller request cannot overtake it.
+			if (admitted === "capacity") break;
+			if (request) missing.delete(id);
+			if (admitted) begin(admitted, false, { token, missing: request });
+		}
+		await staging.prune([...missing.keys()]);
 		clearTimeout(timer);
 		const next = Math.min((await saves.nextDue(time)) ?? Infinity, ...waiting);
 		if (next !== Infinity && !shutdown.signal.aborted)
@@ -394,7 +475,7 @@ export function createAutoSave(
 					await fill();
 				} while (again && !shutdown.signal.aborted);
 			} catch {
-				// Storage is closing or busy; the next event or restart resumes the intent.
+				retryFill();
 			} finally {
 				pass = undefined;
 			}
@@ -426,6 +507,7 @@ export function createAutoSave(
 			const job = await jobs.get(id);
 			if (!job || !(await readability())(job) || !(await saves.retry(id, now()))) return false;
 			deliveries.delete(id);
+			missing.delete(id);
 			await sets.discard(id);
 			wake();
 			return true;
@@ -451,6 +533,7 @@ export function createAutoSave(
 			)
 				return false;
 			const header = await storage.setHeader(id);
+			if (header) await staging.enqueue(id);
 			// Another request may have queued, or shutdown begun, while this one awaited.
 			if (!header || shutdown.signal.aborted || missing.has(id) || active.has(id)) return false;
 			missing.set(id, { due: now(), revision: header.setAttempt });
@@ -476,7 +559,12 @@ export function createAutoSave(
 		/** "Saving k of N" for a set whose try is running. */
 		progress: (id: string) => sets.progress(id),
 		/** Remove dropped this job's item: unlink any members it kept between tries. */
-		discard: (id: string) => sets.discard(id),
+		async discard(id: string) {
+			deliveries.delete(id);
+			missing.delete(id);
+			await sets.discard(id);
+			wake();
+		},
 		/** Bytes retained by sets waiting between tries (tests). */
 		retainedBytes: () => sets.charged(),
 		/** Resolves once no attempt is running (tests). */
@@ -499,6 +587,12 @@ export function createAutoSave(
 			deliveries.clear();
 			missing.clear();
 			await sets.close();
+			// A refused cleanup leaves its durable charge for the next startup.
+			for (const charge of await staging.charges().catch(() => [])) {
+				cleanupDue.delete(charge.job_id);
+				await reconcile(charge, now(), []);
+			}
+			await staging.prune([]).catch(() => {});
 		},
 	};
 }

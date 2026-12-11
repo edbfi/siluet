@@ -1,11 +1,14 @@
 import { sql } from "drizzle-orm";
+import { chargeImageSave, enqueueImageSave, roomForImageSave } from "./gallery-staging";
 import {
 	currentCredential,
 	finalSetOutcomeSql,
 	type ImageJob,
+	isVideoJob,
 	noGalleryItemSql,
 	retryableSql,
 	type SaveHold,
+	videoJobSql,
 } from "./image-job-store";
 import type { Installation } from "./installation";
 
@@ -17,11 +20,11 @@ export const saveBackoff: readonly [number, number] = [30_000, 120_000];
 /** An outcome the claimed attempt recorded, or `fenced` when Remove or restart took it back. */
 export type SaveOutcome = "done" | "fenced";
 
-const claimable = (
-	now: number,
-) => sql`image_job.state='completed' AND image_job.save_due IS NOT NULL
-	AND image_job.save_due<=${now} AND image_job.save_hold IS NULL AND image_job.save_attempt IS NULL
-	AND ${noGalleryItemSql}`;
+const waiting = sql`image_job.state='completed' AND image_job.save_due IS NOT NULL
+	AND image_job.save_hold IS NULL AND image_job.save_attempt IS NULL AND ${noGalleryItemSql}`;
+const claimable = (now: number) => sql`${waiting} AND image_job.save_due<=${now}`;
+const expiredImage = (now: number) =>
+	sql`NOT ${videoJobSql} AND expires_at IS NOT NULL AND expires_at<=${now}`;
 
 /**
  * Retry missing positions may run: a completed, readable job with nothing pending for automatic
@@ -55,20 +58,24 @@ export function saveIntentStore({ use }: Installation) {
 		return (row ? "done" : "fenced") satisfies SaveOutcome;
 	}
 	return {
-		/** Due, unclaimed intents, oldest first. */
+		/** Due, unclaimed intents and expired image waiters, oldest first. */
 		pendingSaves(now: number) {
 			return use((db) =>
 				db.all<ImageJob>(
-					sql`SELECT * FROM image_job WHERE ${claimable(now)} ORDER BY save_due, created_at, id`,
+					sql`SELECT * FROM image_job WHERE ${waiting}
+						AND (save_due<=${now} OR (${expiredImage(now)})) ORDER BY save_due, created_at, id`,
 				),
 			);
 		},
-		/** The earliest later time an unclaimed intent becomes due. */
+		/** The earliest later time an unclaimed intent becomes due or an image link expires. */
 		async nextDue(now: number) {
 			const row = await use((db) =>
-				db.get<{ due: number | null }>(sql`SELECT MIN(save_due) AS due FROM image_job
-					WHERE state='completed' AND save_due>${now} AND save_hold IS NULL AND save_attempt IS NULL
-					AND ${noGalleryItemSql}`),
+				db.get<{ due: number | null }>(sql`SELECT MIN(due) AS due FROM (
+					SELECT save_due AS due FROM image_job WHERE ${waiting} AND save_due>${now}
+					UNION ALL
+					SELECT expires_at AS due FROM image_job WHERE ${waiting}
+						AND NOT ${videoJobSql} AND expires_at>${now}
+				)`),
 			);
 			return row?.due ?? null;
 		},
@@ -76,6 +83,32 @@ export function saveIntentStore({ use }: Installation) {
 			return use((db) =>
 				db.get<ImageJob>(sql`UPDATE image_job SET save_attempt=${token}, save_claimed_at=${now}
 					WHERE id=${id} AND ${claimable(now)} RETURNING *`),
+			);
+		},
+		/** A staging reservation and its Save fence become durable together, before any transfer. */
+		claimImage(
+			id: string,
+			token: string,
+			now: number,
+			bytes: number,
+			limit: number,
+			missing: boolean,
+		) {
+			const eligible = missing
+				? missingClaimable(id, now)
+				: sql`id=${id} AND NOT ${videoJobSql} AND ${claimable(now)} AND NOT (${expiredImage(now)}) AND ${currentCredential}`;
+			return use((db) =>
+				db.transaction(
+					async (tx) => {
+						if (!(await tx.get(sql`SELECT 1 FROM image_job WHERE ${eligible}`))) return;
+						if (!(await roomForImageSave(tx, id, bytes, limit))) return "capacity" as const;
+						const job = await tx.get<ImageJob>(sql`UPDATE image_job
+						SET save_attempt=${token}, save_claimed_at=${now} WHERE id=${id} RETURNING *`);
+						if (job) await chargeImageSave(tx, id, token, bytes);
+						return job;
+					},
+					{ behavior: "immediate" },
+				),
 			);
 		},
 		/**
@@ -222,11 +255,12 @@ export function saveIntentStore({ use }: Installation) {
 								sql`DELETE FROM gallery_image WHERE job_id=${id} AND state='unavailable' AND set_attempt IS NULL`,
 							);
 						const armed =
-							await tx.get(sql`UPDATE image_job SET save_hold=NULL, save_tries=0, save_outcome=NULL,
+							await tx.get<ImageJob>(sql`UPDATE image_job SET save_hold=NULL, save_tries=0, save_outcome=NULL,
 							save_due=MAX(${now},COALESCE(next_read_at,0)), phase_changed_at=${now}
 							WHERE ${eligible} AND ${noGalleryItemSql} AND NOT ${finalSetOutcomeSql}
 								AND (save_hold IN ('failed','removed') OR ${!!missing})
-							RETURNING id`);
+							RETURNING *`);
+						if (armed && !isVideoJob(armed)) await enqueueImageSave(tx, id);
 						return !!armed;
 					},
 					{ behavior: "immediate" },

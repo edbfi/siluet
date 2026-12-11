@@ -9,6 +9,8 @@ import sharp from "sharp";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { orderedSetSave } from "../../../shared/gallery/image-set";
 import { klingSetKey } from "../../../shared/gallery/kling-image-set";
+import { largeProfile, standardProfile } from "../../../shared/gallery/limits";
+import { galleryStagingStore } from "../../db/gallery-staging";
 import { imageJobStore } from "../../db/image-job-store";
 import type { InstallationTransaction, StudioDatabase } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
@@ -20,7 +22,7 @@ import { imageJobContract } from "../queue/contract";
 import { createAutoSave } from "./auto-save";
 import { direct, downloadImage, type Transport } from "./download";
 import { createGallery } from "./gallery";
-import { memberPath } from "./image-set";
+import { memberName, memberPath } from "./image-set";
 import { createSetSave } from "./set-save";
 import { createSlots } from "./slots";
 import { galleryStorage } from "./storage";
@@ -94,9 +96,9 @@ afterEach(async () => {
 });
 
 /** A completed two-member Kling series, due to save. */
-async function series(id: string, set: SetEntry[], expiresAt: number | null = null) {
+async function series(id: string, set: SetEntry[], expiresAt: number | null = null, count = 2) {
 	deliveries.set(id, set);
-	const contract = imageJobContract(klingSetKey, null, undefined, undefined, 2);
+	const contract = imageJobContract(klingSetKey, null, undefined, undefined, count);
 	await install.use((db) =>
 		db.run(sql`INSERT INTO image_job
 			(id,binding,provider,revision,quote,state,model,operation,created_at,save_due,contract,
@@ -116,6 +118,273 @@ const staged = async () =>
 		(name) => name.startsWith("gallery-set-") && name.endsWith(".part"),
 	);
 const members = async (id: string) => (await createGallery(install).get(id))?.members;
+
+async function single(id: string) {
+	await install.use((db) =>
+		db.run(sql`INSERT INTO image_job
+			(id,binding,provider,revision,quote,state,model,created_at,save_due)
+			VALUES (${id},'binding','poyo',1,'{}','completed','seedream-5.5',${time},${time})`),
+	);
+}
+
+test("the image worker leaves room for an older set before allowing a younger single image", async () => {
+	await saves.close();
+	const held = Promise.withResolvers<void>();
+	const started = Promise.withResolvers<void>();
+	const looked = Promise.withResolvers<void>();
+	const deliveries = {
+		first: { url: link("first"), fallback: null },
+		series: { set: [{ url: link("base") }, { url: link("panel") }] },
+		last: { url: link("last"), fallback: null },
+	};
+	saves = createAutoSave(install, {
+		now: () => time,
+		stagingBytes: 2 * largeProfile.bytes,
+		readability: async () => {
+			if (time > start) looked.resolve();
+			return () => true;
+		},
+		readForSave: async (id): Promise<SaveRead> => {
+			reads.push(id);
+			const delivery = deliveries[id as keyof typeof deliveries];
+			return delivery ? { kind: "delivered", delivery } : { kind: "failed" };
+		},
+		transferImage: async (url) => {
+			if (url === link("first")) {
+				started.resolve();
+				await held.promise;
+			}
+			return pngs[0];
+		},
+	});
+	await single("first");
+	saves.start();
+	try {
+		await started.promise;
+		await series("series", []);
+		time++;
+		await single("last");
+		saves.recheck();
+		// Wait for the worker pass to evaluate the later jobs while the first slot stays occupied.
+		await looked.promise;
+		await Bun.sleep(10);
+		expect(await job("series")).toMatchObject({ save_tries: 0, save_attempt: null });
+		expect(await job("last")).toMatchObject({ save_tries: 0, save_attempt: null });
+		expect(reads).toEqual(["first"]);
+	} finally {
+		held.resolve();
+	}
+	await saves.idle();
+	expect(reads).toEqual(["first", "series", "last"]);
+	expect(await createGallery(install).get("last")).toMatchObject({ available: true });
+	expect(await members("series")).toHaveLength(2);
+});
+
+test.each(["in the running worker", "across restart"] as const)(
+	"failed unlink keeps both 8K charges and the older waiter %s",
+	async (when) => {
+		await saves.close();
+		const small = pngs[0];
+		const extra = await sharp({
+			create: { width: 96, height: 96, channels: 3, background: "#424242" },
+		})
+			.png()
+			.toBuffer();
+		expect(extra.length).toBeGreaterThan(small.length);
+		const extraPaths = new Map<string, string>();
+		const blocked = new Set(["older", "newer"]);
+		const unlink = fs.rm;
+		using _removal = spyOn(fs, "rm").mockImplementation(async (path, options) => {
+			for (const id of blocked)
+				if (sameFile(path, extraPaths.get(id) ?? "")) throw new Error("Fixture unlink refused");
+			return unlink(path, options);
+		});
+		const worker = () =>
+			createAutoSave(install, {
+				now: () => time,
+				readability: async () => () => true,
+				retentionBytes: 2 * small.length,
+				readForSave: async (id): Promise<SaveRead> => {
+					reads.push(id);
+					const set = deliveries.get(id);
+					return { kind: "delivered", delivery: set ? { set } : { url: link(id), fallback: null } };
+				},
+				transferImage: async (url) => {
+					transfers.push(url);
+					const id = new URL(url).pathname.split("/")[1];
+					if (url.endsWith("/extra.png")) {
+						const claim = (await job(id))?.save_attempt;
+						if (!claim) throw new Error("Expected an active image Save claim.");
+						extraPaths.set(id, `${memberName(id, claim, 2)}.part`);
+						return extra;
+					}
+					if (url.endsWith("/broken.png") && blocked.has(id)) throw new Error("Fixture CDN reset");
+					return small;
+				},
+			});
+		const charge = async (id: string) =>
+			(await galleryStagingStore(install).charges()).find((row) => row.job_id === id);
+		const links = (id: string) =>
+			["base", "extra", "broken"].map((name) => ({ url: link(`${id}/${name}`) }));
+		const full = 10 * largeProfile.bytes;
+		saves = worker();
+		await series("older", links("older"), null, 10);
+		time++;
+		await series("newer", links("newer"), null, 10);
+		await run();
+		for (const id of blocked) {
+			expect(await job(id)).toMatchObject({ save_tries: 1, save_attempt: null });
+			expect(await charge(id)).toMatchObject({ bytes: full, attempt: expect.any(String) });
+		}
+		expect(await staged()).toHaveLength(4);
+		await series("waiter", links("waiter"), null, 10);
+		time++;
+		await single("small");
+		await run();
+		expect(reads).toEqual(["older", "newer"]);
+		const originalPosition = (await charge("waiter"))?.position;
+		expect(originalPosition).toBeDefined();
+
+		const restarted = when === "across restart";
+		if (restarted) {
+			// Startup loses the in-memory retention map, and both unlink failures persist.
+			await install.close();
+			install = await openRuntimeInstallation(directory);
+			await createGallery(install).recover();
+			await saveIntentStore(install).recoverCrashed(time);
+			saves = worker();
+		}
+		time += 30_000;
+		await single("arrival");
+		await run();
+		expect(await staged()).toHaveLength(restarted ? 2 : 4);
+		for (const id of blocked) {
+			expect(await job(id)).toMatchObject({ save_tries: 1, save_attempt: null });
+			expect(await charge(id)).toMatchObject({ bytes: full });
+		}
+		expect(await charge("waiter")).toMatchObject({ position: originalPosition, bytes: 0 });
+		for (const id of ["waiter", "small", "arrival"])
+			expect(await job(id)).toMatchObject({ save_tries: 0, save_attempt: null });
+		expect(reads).toEqual(["older", "newer"]);
+
+		blocked.delete("older");
+		time += 30_000;
+		await run();
+		expect(reads).toEqual([
+			"older",
+			"newer",
+			...(restarted ? ["older"] : []),
+			"waiter",
+			"small",
+			"arrival",
+		]);
+		expect(transfers.filter((url) => url === link("older/base"))).toHaveLength(restarted ? 2 : 1);
+		expect(await charge("newer")).toMatchObject({ bytes: full });
+		expect(await charge("waiter")).toBeUndefined();
+		expect(await members("waiter")).toHaveLength(10);
+		expect(await createGallery(install).get("small")).toMatchObject({ available: true });
+	},
+);
+
+for (const phase of ["full attempt", "retained bytes"] as const) {
+	test(`expiry can publish with a ${phase} charge and keep it until failed unlink resolves`, async () => {
+		await saves.close();
+		const id = "expire";
+		const full = 3 * largeProfile.bytes;
+		const retaining = phase === "retained bytes";
+		const small = pngs[0];
+		let orphan = "";
+		let refuseUnlink = !retaining;
+		const unlink = fs.rm;
+		using _removal = spyOn(fs, "rm").mockImplementation(async (path, options) => {
+			if (refuseUnlink && sameFile(path, orphan)) throw new Error("Fixture unlink refused");
+			return unlink(path, options);
+		});
+		const worker = () =>
+			createAutoSave(install, {
+				now: () => time,
+				readability: async () => () => true,
+				retentionBytes: retaining ? 2 * small.length : small.length,
+				readForSave: async (): Promise<SaveRead> => {
+					reads.push(id);
+					return { kind: "delivered", delivery: { set: deliveries.get(id) ?? [] } };
+				},
+				transferImage: async (url) => {
+					transfers.push(url);
+					if (url === link("broken")) throw new Error("Fixture CDN reset");
+					if (url === link("extra")) {
+						const claim = (await job(id))?.save_attempt;
+						if (!claim) throw new Error("Expected an active image Save claim.");
+						orphan = `${memberName(id, claim, 2)}.part`;
+					}
+					return small;
+				},
+			});
+		// Three delivered entries let two verify before the failed last transfer.
+		const expires = start + 20_000;
+		await series(
+			id,
+			[{ url: link("base") }, { url: link("extra") }, { url: link("broken") }],
+			expires,
+			3,
+		);
+		saves = worker();
+		await run();
+		const bytes = retaining ? 2 * small.length : full;
+		const charge = async () =>
+			(await galleryStagingStore(install).charges()).find((row) => row.job_id === id);
+		expect(await charge()).toMatchObject({ bytes });
+		if (retaining) {
+			await Bun.write(`${directory}/${orphan}`, Buffer.alloc(small.length));
+			refuseUnlink = true;
+		}
+		time = expires;
+		await run();
+		expect(await members(id)).toMatchObject([
+			{ position: 1, state: "saved" },
+			{ position: 2, state: "unavailable", reason: "expired" },
+			{ position: 3, state: "unavailable", reason: "expired" },
+		]);
+		expect(reads).toEqual([id]);
+		expect(transfers).toEqual([link("base"), link("extra"), link("broken")]);
+		expect(await staged()).toEqual([orphan]);
+		expect(await charge()).toMatchObject({ bytes });
+		await install.close();
+		install = await openRuntimeInstallation(directory);
+		await createGallery(install).recover();
+		saves = worker();
+		await run();
+		expect(await charge()).toMatchObject({ bytes });
+		expect((await galleryStorage(install).read(id))?.bytes).toEqual(small);
+		refuseUnlink = false;
+		time += 30_000;
+		await run();
+		expect(await staged()).toEqual([]);
+		expect(await charge()).toBeUndefined();
+		expect(reads).toEqual([id]);
+	});
+}
+
+test("a request larger than the staging pool is held without reading the provider", async () => {
+	await saves.close();
+	saves = createAutoSave(install, {
+		now: () => time,
+		stagingBytes: standardProfile.bytes,
+		readability: async () => () => true,
+		readForSave: async (id) => {
+			reads.push(id);
+			return { kind: "delivered", delivery: { url: link(id), fallback: null } };
+		},
+		transferImage: async () => pngs[0],
+	});
+	await series("oversize", [], null, 2);
+	time++;
+	await single("fits");
+	await run();
+	expect(await job("oversize")).toMatchObject({ save_hold: "unsupported", save_tries: 0 });
+	expect(reads).toEqual(["fits"]);
+	expect(await createGallery(install).get("fits")).toMatchObject({ available: true });
+});
 
 test("a link that fails the URL policy is unavailable without a request, beside a saved member", async () => {
 	await series("policy", [{ url: link("0") }, { url: null }]);

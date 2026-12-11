@@ -429,6 +429,57 @@ test("a fresh installation has the private v7 marker and fresh schema fingerprin
 	}
 });
 
+test("startup adds the image Save queue to the original v7 layout without replacing its data", async () => {
+	const directory = await createOwnerDirectory();
+	try {
+		const first = await openInstallation(directory);
+		try {
+			await first.use(async (db) => {
+				await db.run(sql`INSERT INTO owner VALUES(1,'creator','fixture',0)`);
+				await db.run(sql`UPDATE installation SET claimed=1`);
+				await db.run(sql`INSERT INTO image_job
+					(id,binding,provider,revision,quote,state,model,created_at,save_due,save_tries)
+					VALUES ('second','b','poyo',1,'{}','completed','seedream-5.5',2,3,1),
+					('first','a','poyo',1,'{}','completed','seedream-5.5',1,3,0)`);
+				await db.run(sql`DROP TABLE gallery_staging`);
+			});
+		} finally {
+			await first.close();
+		}
+		// Owner recovery still accepts the original layout without changing its DDL.
+		const recovery = await openInstallation(directory, "recovery");
+		try {
+			expect(await recovery.use(schemaFingerprint)).not.toBe(currentSchema);
+		} finally {
+			await recovery.close();
+		}
+		const startup = await openInstallation(directory);
+		try {
+			expect(startup.id).toBe(first.id);
+			expect(await startup.use(schemaFingerprint)).toBe(currentSchema);
+			await startup.use(async (db) => {
+				expect(
+					await db.all(sql`SELECT job_id, bytes FROM gallery_staging ORDER BY position`),
+				).toEqual([
+					{ job_id: "first", bytes: 0 },
+					{ job_id: "second", bytes: 0 },
+				]);
+				expect(
+					await db.get(sql`SELECT binding,save_tries FROM image_job WHERE id='second'`),
+				).toEqual({
+					binding: "b",
+					save_tries: 1,
+				});
+			});
+			expect(await readFile(join(directory, "installation.id"), "utf8")).toBe(`v7\n${first.id}`);
+		} finally {
+			await startup.close();
+		}
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
 test("a concurrent startup sees a busy initializer before the complete v7 marker becomes visible", async () => {
 	const directory = await createOwnerDirectory();
 	const ready = Promise.withResolvers<void>();
@@ -619,7 +670,7 @@ test.each([
 			try {
 				const predecessor = drizzle({ client });
 				for (const entry of ddl)
-					if (!omitted.some((name) => name === entry.name))
+					if (entry.name !== "gallery_staging" && !omitted.some((name) => name === entry.name))
 						await predecessor.run(sql.raw(entry.sql.replace("version=7", "version=6")));
 				expect(await schemaFingerprint(predecessor)).toBe(fingerprint);
 				await predecessor.run(sql`INSERT INTO installation_schema VALUES (1,6)`);

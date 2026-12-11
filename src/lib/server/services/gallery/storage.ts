@@ -14,6 +14,12 @@ import {
 	savedMembers,
 	setMembers,
 } from "../../db/gallery-set";
+import {
+	canReconcileStaging,
+	galleryStagingStore,
+	reconcileStagingCharge,
+	type StagingCharge,
+} from "../../db/gallery-staging";
 import { currentCredential } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
 import type { RecordEvent } from "../diagnostics/recorder";
@@ -58,6 +64,12 @@ type Connection = Parameters<Parameters<Installation["use"]>[0]>[0];
 type Write = Parameters<Parameters<Connection["transaction"]>[0]>[0];
 const hash = (value: Buffer | string) => createHash("sha256").update(value).digest("hex");
 const filename = (id: string) => `gallery-${hash(id)}`;
+const singleFilename = /^gallery-[a-f0-9]{64}$/;
+function imageFileJobHash(name: string) {
+	if (singleFilename.test(name)) return name.slice("gallery-".length);
+	if (setFilename.test(name)) return name.slice("gallery-set-".length, "gallery-set-".length + 64);
+	return null;
+}
 const rowQuery = (id: string) => sql`SELECT * FROM gallery_image WHERE job_id=${id}`;
 const withJob = sql`SELECT g.*, j.provider AS job_provider, j.model AS job_model,
 	j.operation AS job_operation FROM gallery_image g LEFT JOIN image_job j ON j.id=g.job_id`;
@@ -138,6 +150,7 @@ function verifiedCache(installation: Installation) {
 export function galleryStorage(installation: Installation, record?: RecordEvent) {
 	const { directory, use } = installation;
 	const sets = gallerySetStore(installation);
+	const staging = galleryStagingStore(installation);
 	const pathFor = (id: string) => join(directory, filename(id));
 	const locked = <T>(work: (tx: Write) => Promise<T>) =>
 		use((db) => db.transaction(work, { behavior: "immediate" }));
@@ -505,6 +518,13 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			return intact;
 		},
 		async recover() {
+			// A charged orphan that cannot be removed stays charged and the running worker retries
+			// it. An old, uncharged orphan must be removed before the worker can admit more files.
+			const charged = new Set(
+				(await staging.charges())
+					.filter(({ bytes }) => bytes > 0)
+					.map(({ job_id }) => hash(job_id)),
+			);
 			await locked(async (tx) => {
 				const rows = await tx.all<Row>(sql`SELECT * FROM gallery_image`);
 				const published = new Set<string>();
@@ -518,12 +538,12 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 						published.add(filename(row.job_id));
 				}
 				for (const file of await readdir(directory, { withFileTypes: true })) {
-					if (
-						(file.isFile() || file.isSymbolicLink()) &&
-						(/^gallery-[a-f0-9]{64}$/.test(file.name) || setFilename.test(file.name)) &&
-						!published.has(file.name)
-					)
-						await rm(join(directory, file.name), { force: true });
+					const jobHash = imageFileJobHash(file.name);
+					if ((file.isFile() || file.isSymbolicLink()) && jobHash && !published.has(file.name)) {
+						await rm(join(directory, file.name), { force: true }).catch((error: unknown) => {
+							if (!charged.has(jobHash)) throw error;
+						});
+					}
 					// No attempt survives a restart, so every video scratch file is left over.
 					else if (scratchName.test(file.name))
 						await rm(join(directory, file.name), { force: true }).catch(() =>
@@ -531,6 +551,27 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 						);
 				}
 				await syncDirectory(directory);
+			});
+		},
+		/** Account for all a finished attempt's files before reducing its durable staging charge. */
+		reconcileImageStaging(charge: StagingCharge, retained: readonly string[], bytes: number) {
+			return locked(async (tx) => {
+				if (!(await canReconcileStaging(tx, charge))) return false;
+				const { job_id: id } = charge;
+				const preserved = new Set(retained);
+				const row = await tx.get<Row>(rowQuery(id));
+				if (row?.set_attempt) {
+					for (const member of savedMembers(await setMembers(tx, id, row.set_attempt)))
+						preserved.add(memberName(id, member.writingAttempt, member.position));
+				} else if (row) preserved.add(filename(id));
+				const jobHash = hash(id);
+				for (const name of await readdir(directory))
+					if (imageFileJobHash(name) === jobHash && !preserved.has(name))
+						await rm(join(directory, name), { force: true });
+				// Earlier cleanup may already have unlinked the files. Persist those removals too.
+				await syncDirectory(directory);
+				await reconcileStagingCharge(tx, id, bytes);
+				return true;
 			});
 		},
 		/** The private scratch path of a claimed video attempt. */
