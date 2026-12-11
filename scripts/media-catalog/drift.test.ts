@@ -813,12 +813,11 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		links: [],
 	});
 	// Every page but a quoted one is watched at its digest; a quoted page reads at least one quote
-	// or section (including model-specific Markdown tables), and has no full-page digest to fall back on.
+	// or section, and has no digest to fall back on.
 	for (const page of baseline.pages)
 		if (page.quoted) {
-			const { quotes, sections = [], markdownModel } = page.quoted;
-			if (markdownModel) expect(markdownModel.tableSha256).toMatch(/^[a-f0-9]{64}$/);
-			else expect(quotes.length + sections.length).toBeGreaterThan(0);
+			const { quotes, sections = [] } = page.quoted;
+			expect(quotes.length + sections.length).toBeGreaterThan(0);
 			if (quotes.length === 0) expect(page.sha256).toBeUndefined();
 			for (const { sha256: digest } of sections) expect(digest).toMatch(/^[0-9a-f]{64}$/);
 		} else expect(page.sha256).toMatch(/^[0-9a-f]{64}$/);

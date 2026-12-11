@@ -7,15 +7,5 @@ export const seedanceHevcFramePage = {
 	kind: "evidence-source",
 	url: "https://runware.ai/docs/models/bytedance-seedance-2-5.md",
 	note: "C2 Seedance 2.5 text frame evidence",
-	quoted: {
-		quotes: [],
-		markdownModel: {
-			title: "Seedance 2.5",
-			id: "bytedance:seedance@2.5",
-			section: "Compatibility & Validation",
-			tableIntro: "The following dimension combinations are supported:",
-			contextSha256: "c3ef96b572aff25ce250b2266b0a7d2715435e42a2e90b69423e57194dadb88d",
-			tableSha256: "27cd4dcd408d8a5af86ca890c02907360d1aaa48432e0047d787356d26040599",
-		},
-	},
+	sha256: "44a85ef0773288c8f7039e67edd6fab48e107261fa038135d635b7ee3c6518ad",
 } as const satisfies WatchedPage;
