@@ -3,13 +3,26 @@ import { check, UnsupportedVideoError } from "./errors";
 // Bounds-checked ISO BMFF box reading. Every read is checked against its parent
 // or the file, so malformed sizes surface as typed refusals, never RangeError.
 
-export type Box = { type: string; data: Buffer; depth: number };
+export type Box = { type: string; bytes: Buffer; data: Buffer; depth: number };
 type Rule = readonly string[] | { readonly skip: number; readonly allow: readonly string[] };
 export type Rules = Readonly<Record<string, Rule>>;
 
 // Container levels below a top-level box: trak, mdia, minf, stbl, stsd and a sample entry.
 const maxDepth = 6;
 const maxBoxes = 4096;
+const sampleTableChildren = [
+	"stsd",
+	"stts",
+	"ctts",
+	"stss",
+	"stsc",
+	"stsz",
+	"stco",
+	"co64",
+	"sdtp",
+	"sgpd",
+	"sbgp",
+];
 
 /** The containers Siluet descends into below `moov`, with their allowed children. */
 export const movieRules: Rules = {
@@ -21,10 +34,30 @@ export const movieRules: Rules = {
 	dinf: ["dref"],
 	dref: { skip: 8, allow: ["url "] },
 	// Only the ordinary, unencrypted sample-table representation is accepted.
-	stbl: ["stsd", "stts", "ctts", "stss", "stsc", "stsz", "stco", "co64", "sdtp", "sgpd", "sbgp"],
+	stbl: sampleTableChildren,
 	stsd: { skip: 8, allow: ["avc1", "mp4a"] },
 	avc1: { skip: 78, allow: ["avcC", "btrt", "pasp", "colr", "clap"] },
 	mp4a: { skip: 28, allow: ["esds", "btrt"] },
+};
+
+export const paddingBoxes = ["free", "skip", "wide"];
+export const removableMovieBoxes = new Set(["udta", "meta", "iods", ...paddingBoxes]);
+
+export const admissionMovieRules: Rules = {
+	...movieRules,
+	moov: ["mvhd", "trak", "udta", "meta", "iods", ...paddingBoxes],
+	trak: ["tkhd", "edts", "mdia", "udta", "meta", ...paddingBoxes],
+	edts: ["elst", ...paddingBoxes],
+	mdia: ["mdhd", "hdlr", "minf", ...paddingBoxes],
+	minf: ["vmhd", "smhd", "dinf", "stbl", ...paddingBoxes],
+	dinf: ["dref", ...paddingBoxes],
+	stbl: [...sampleTableChildren, ...paddingBoxes],
+};
+
+export const cleanedMovieRules: Rules = {
+	...movieRules,
+	moov: ["mvhd", "trak"],
+	trak: ["tkhd", "edts", "mdia"],
 };
 
 /**
@@ -51,39 +84,53 @@ export function boxHeader(bytes: Buffer, at: number, room: number, overrun: () =
 const malformed = () => new UnsupportedVideoError("box overruns its parent");
 
 /** Walk boxes under `rules`, counting every box against one budget. */
-export function boxWalker(rules: Rules) {
+export function boxWalker(rules: Rules, fixedReasons = false) {
 	let count = 0;
+	const cache = new Map<Box, Box[]>();
+	function entries(parent: Box, skip: number, allow?: readonly string[]) {
+		check(parent.depth <= maxDepth, "boxes nest too deeply");
+		const depth = parent.depth + 1;
+		check(parent.data.length >= skip, `${parent.type} is too short`);
+		const result: Box[] = [];
+		let at = skip;
+		while (at < parent.data.length) {
+			const { type, size, header } = boxHeader(parent.data, at, parent.data.length - at, malformed);
+			check(++count <= maxBoxes, "too many boxes");
+			check(
+				!allow || allow.includes(type),
+				fixedReasons
+					? `unexpected child in ${parent.type}`
+					: `${type} is not allowed in ${parent.type}`,
+			);
+			result.push({
+				type,
+				bytes: parent.data.subarray(at, at + size),
+				data: parent.data.subarray(at + header, at + size),
+				depth,
+			});
+			at += size;
+		}
+		return result;
+	}
 	return {
 		/** A box whose complete bytes, header included, are already in memory. */
 		root(bytes: Buffer): Box {
 			const { type, size, header } = boxHeader(bytes, 0, bytes.length, malformed);
 			check(size === bytes.length, "box size disagrees with its bytes");
 			check(++count <= maxBoxes, "too many boxes");
-			return { type, data: bytes.subarray(header, size), depth: 0 };
+			return { type, bytes, data: bytes.subarray(header, size), depth: 0 };
 		},
 		children(parent: Box): Box[] {
+			const cached = cache.get(parent);
+			if (cached) return cached;
 			const rule = rules[parent.type];
 			check(rule, `${parent.type} is not a container`);
 			const { skip, allow } = "allow" in rule ? rule : { skip: 0, allow: rule };
-			check(parent.depth <= maxDepth, "boxes nest too deeply");
-			const depth = parent.depth + 1;
-			check(parent.data.length >= skip, `${parent.type} is too short`);
-			const result: Box[] = [];
-			let at = skip;
-			while (at < parent.data.length) {
-				const { type, size, header } = boxHeader(
-					parent.data,
-					at,
-					parent.data.length - at,
-					malformed,
-				);
-				check(++count <= maxBoxes, "too many boxes");
-				check(allow.includes(type), `${type} is not allowed in ${parent.type}`);
-				result.push({ type, data: parent.data.subarray(at + header, at + size), depth });
-				at += size;
-			}
+			const result = entries(parent, skip, allow);
+			cache.set(parent, result);
 			return result;
 		},
+		entries,
 	};
 }
 
