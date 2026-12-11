@@ -9,7 +9,7 @@ import {
 	type UploadActivity,
 } from "#lib/shared/activity/activity.ts";
 import { activityPoller } from "#lib/shared/activity/poller.ts";
-import { activityStatus, dispatchAttempt, jobLabel } from "#lib/shared/activity/presentation.ts";
+import { activityStatus } from "#lib/shared/activity/presentation.ts";
 import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
 import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
@@ -21,8 +21,22 @@ import { enhance, type SubmitFunction } from "$app/forms";
 import { invalidate } from "$app/navigation";
 import { page } from "$app/state";
 import type { PageProps } from "./$types";
-import { fileCountLabel, fileStateLabel } from "./file-state.ts";
+import { fileCountLabel } from "./file-state.ts";
 import { styles } from "./jobs-styles.ts";
+import {
+	active,
+	filters,
+	type Job,
+	type JobUpdate,
+	jobAnnouncement,
+	jobUpdate,
+	libraryText,
+	matchesFilter,
+	outcomeLabels,
+	slotStates,
+	stateText,
+	stopReasons,
+} from "./presentation.ts";
 
 let { data, form }: PageProps = $props();
 let promptRead = $state(-1);
@@ -31,51 +45,6 @@ let promptRead = $state(-1);
 const prompts = $derived(data.promptRead === promptRead ? data.prompts : null);
 type Action = "refresh" | "download" | "lookup" | "missing";
 let pending = $state<Record<string, Action | undefined>>({});
-const outcomeLabels = {
-	unsent: "Not submitted",
-	pending: "Pending",
-	uncertain: "May have been submitted",
-	successful: "Successful",
-	paused: "Tracking paused",
-	failed: "Failed",
-	rejected: "Rejected",
-};
-const stopReasons = {
-	finished: "Dispatch finished.",
-	expired: "The two-minute authorization expired.",
-	terms: "Reviewed terms or credential changed.",
-	rejection: "The provider rejected this payload.",
-	interrupted: "Dispatch was interrupted.",
-	cooldown: "The provider cooldown exceeded the dispatch window.",
-};
-const states = {
-	unsent: "Not submitted",
-	submitting: "Submitting",
-	unknown: "May have been submitted",
-	rejected: "Submission rejected",
-	waiting: "Waiting",
-	running: "Running",
-	completed: "Completed",
-	failed: "Job failed",
-};
-// One file slot's upload, by its 1-based reference position.
-const slotStates = {
-	unsent: "Not sent",
-	uploading: "Uploading",
-	retrying: "Retrying upload",
-	stored: "File uploaded",
-	unusable: "File uploaded · link unusable",
-	unknown: "Upload outcome unknown",
-	rejected: "Upload rejected",
-} as const;
-type Job = PageProps["data"]["jobs"][number];
-const filters = [
-	["all", "All"],
-	["active", "Active"],
-	["attention", "Needs attention"],
-	["saved", "Saved"],
-] as const;
-type Filter = (typeof filters)[number][0];
 const selected = $derived(
 	filters.find(([value]) => value === page.url.searchParams.get("filter"))?.[0] ?? "all",
 );
@@ -85,44 +54,7 @@ const rows = $derived(
 		...data.jobs.map((job) => ({ id: job.id, createdAt: job.createdAt, job })),
 	].sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id)),
 );
-const visibleRows = $derived(
-	rows.filter((row) => {
-		if (selected === "all") return true;
-		if ("job" in row) return matches(row.job, selected);
-		return row.batch.requests.some((request) => {
-			if (selected === "saved") return request.attempts.some((job) => job.library === "saved");
-			if (selected === "active" && request.outcome === "pending" && !row.batch.reason) return true;
-			if (selected === "active") return request.attempts.some((job) => matches(job, selected));
-			if (["uncertain", "paused", "unsent", "failed", "rejected"].includes(request.outcome))
-				return true;
-			// A superseded attempt stays in history. A successful request can still need help saving.
-			return request.attempts.some((job) => job.state === "completed" && matches(job, selected));
-		});
-	}),
-);
-
-function active(job: Job) {
-	return (
-		job.tracking === "automatic" ||
-		job.state === "submitting" ||
-		job.library === "waiting" ||
-		job.library === "saving" ||
-		!!data.retrying[job.id]
-	);
-}
-
-function matches(job: Job, filter: Exclude<Filter, "all">) {
-	if (filter === "saved") return job.library === "saved";
-	if (filter === "active") return active(job);
-	return (
-		job.tracking === "paused" ||
-		["unknown", "failed", "rejected", "unsent"].includes(job.state) ||
-		["unavailable", "unsupported", "webm", "failed", "expired", "needs-key", "paused"].includes(
-			job.library,
-		) ||
-		!!(job.set && job.set.saved < job.set.requested)
-	);
-}
+const visibleRows = $derived(rows.filter((row) => matchesFilter(row, selected, data.retrying)));
 
 const jobs = $derived([
 	...data.jobs,
@@ -231,86 +163,6 @@ $effect(() => {
 	if (shouldRefresh) void refreshHistory();
 });
 
-// What automatic Save has done with a completed result (D9).
-function libraryText(job: Job) {
-	const kind = job.video ? "video" : "image";
-	switch (job.library) {
-		case "waiting":
-			return "Waiting to download";
-		case "saving": {
-			const progress = data.saving[job.id];
-			return progress ? `Saving ${progress.saved} of ${progress.requested}` : "Saving to Gallery";
-		}
-		case "saved":
-			return job.set && job.set.saved < job.set.requested
-				? `Saved ${job.set.saved} of ${job.set.requested}`
-				: "Saved";
-		case "failed":
-			return "Download failed";
-		case "removed":
-			return "Removed from Gallery";
-		case "unavailable":
-			return "File missing from Gallery";
-		case "unsupported":
-			// A set the provider returned out of shape: the status note says why.
-			return job.unsupportedSet
-				? "Not saved"
-				: `Not saved · this ${kind} is outside the Gallery profile`;
-		case "webm":
-			return "Not saved · WebM or Matroska. Gallery keeps MP4 files only.";
-		case "expired":
-			return "Not saved · the provider link has expired";
-		case "needs-key":
-			return "Download waits for the original API key";
-		case "paused":
-			return "Download paused until status is refreshed";
-		default:
-			return "";
-	}
-}
-
-function stateText(job: Job) {
-	if (job.throttled && job.batchId) return "Not admitted · throttled";
-	return (
-		(job.filePhase && fileStateLabel(job.filePhase, job.file?.slots ?? [], job.video)) ??
-		states[job.state]
-	);
-}
-
-/** Durable Jobs outcomes beyond the shared Activity phases. */
-function jobUpdate(job: Job) {
-	switch (job.library) {
-		case "expired":
-		case "needs-key":
-		case "paused":
-		case "removed":
-		case "unavailable":
-			return libraryText(job);
-		case "saved": {
-			const set = job.set;
-			return set && set.saved < set.requested
-				? `Gallery is missing ${set.requested - set.saved} of ${set.requested} requested images`
-				: "";
-		}
-	}
-	if (
-		job.state === "unsent" ||
-		(job.throttled && job.batchId) ||
-		job.filePhase === "unsent" ||
-		job.filePhase === "stored" ||
-		job.filePhase === "upload-unknown" ||
-		job.filePhase === "upload-rejected"
-	)
-		return stateText(job);
-	if (job.state === "waiting" || job.state === "running") {
-		if (job.tracking === "paused") return "Tracking paused";
-		if (job.tracking === "resting") return "Automatic checks will resume";
-		if (job.tracking === "manual") return "Automatic checks have ended";
-	}
-	return "";
-}
-
-type JobUpdate = { text: string; set: Job["set"] };
 let previousUpdates: Map<string, JobUpdate> | undefined;
 let updates = $state.raw<string[]>([]);
 $effect(() => {
@@ -318,32 +170,14 @@ $effect(() => {
 	const next = new Map<string, JobUpdate>();
 	const messages: string[] = [];
 	for (const job of jobs) {
-		const update = jobUpdate(job);
-		if (!update) continue;
-		const set = job.library === "saved" ? job.set : undefined;
-		next.set(job.id, { text: update, set });
+		const text = jobUpdate(job);
+		if (!text) continue;
+		const update = { text, set: job.library === "saved" ? job.set : undefined };
+		next.set(job.id, update);
 		// The initial history is the baseline. Subsequent reads can include new attempts.
 		if (!previousUpdates) continue;
-		const previous = previousUpdates.get(job.id);
-		const changes = update === previous?.text ? [] : [`${update}.`];
-		// A retry can settle a missing position without saving another image.
-		if (previous?.set && set) {
-			for (const member of set.members) {
-				if (member.state === "saved") continue;
-				const before = previous.set.members.find(({ position }) => position === member.position);
-				if (before && (before.state !== member.state || before.reason !== member.reason))
-					changes.push(
-						`Image ${member.position} was ${member.state}. ${memberReasonText[member.reason]}`,
-					);
-			}
-		}
-		if (!changes.length) continue;
-		const name = job.modelDisplay.name;
-		const label =
-			job.batchId !== null && job.slot !== null && job.attempt !== null
-				? dispatchAttempt(name, job.batchId, job.slot, job.attempt)
-				: jobLabel(name, job.id);
-		messages.push(`${label}. ${changes.join(" ")}`);
+		const message = jobAnnouncement(job, update, previousUpdates.get(job.id));
+		if (message) messages.push(message);
 	}
 	previousUpdates = next;
 	if (messages.length) updates = messages;
@@ -370,7 +204,7 @@ const historyDelay = $derived.by(() => {
 	let delay = data.batches.some((batch) => !batch.reason) ? historyPollMs : Infinity;
 	for (const job of jobs) {
 		// Automatic Save has no read schedule of its own here; check its local progress.
-		if (active(job)) delay = Math.min(delay, historyPollMs);
+		if (active(job, !!data.retrying[job.id])) delay = Math.min(delay, historyPollMs);
 		// A provider hold and the next span's start each reload when they arrive.
 		for (const at of [job.nextReadAt, job.checksResumeAt])
 			if (at && at > now) delay = Math.min(delay, at - now + 50);
@@ -628,7 +462,7 @@ function submit(id: string, action: Action): SubmitFunction {
 					tabindex="-1"
 					data-library={job.library}
 				>
-					{libraryText(job)}
+					{libraryText(job, data.saving[job.id])}
 				</p>
 			{/if}
 			{#if job.set}

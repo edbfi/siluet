@@ -457,6 +457,7 @@ test("recent endings name how each job left active work, at its phase change", a
 		// Save's failure is an ending; a Gallery removal is not.
 		{ id: "held", state: "completed", saveHold: "failed", changed: now - 2000 },
 		{ id: "unsupported", state: "completed", saveHold: "unsupported", changed: now - 2100 },
+		{ id: "webm", state: "completed", video: true, saveHold: "webm", changed: now - 2200 },
 		{ id: "removed", state: "completed", saveHold: "removed", changed: now - 2500 },
 		{ id: "unsaved", state: "completed", changed: now - 3000 },
 		{ id: "refused", state: "rejected", changed: now - 4000 },
@@ -491,6 +492,7 @@ test("recent endings name how each job left active work, at its phase change", a
 			saveFailure: "unsupported",
 			time: now - 2100,
 		},
+		{ job: "webm", name: "Seedream 5.5", phase: "failed", saveFailure: "webm", time: now - 2200 },
 		{ job: "unsaved", name: "Seedream 5.5", phase: "completed", time: now - 3000 },
 		{ job: "refused", name: "Seedream 5.5", phase: "failed", time: now - 4000 },
 		{ job: "lost", name: "Seedream 5.5", phase: "uncertain", time: now - 5000 },
@@ -502,6 +504,7 @@ test("recent endings name how each job left active work, at its phase change", a
 		const job = await jobs.get(ending.job);
 		if (!job) throw new Error(`Missing fixture job ${ending.job}`);
 		const summary = summarizeJob(job, true, now, ending.phase === "saved" ? "saved" : null);
+		if (ending.job === "webm") expect(summary.library).toBe("webm");
 		expect(summary.activityEnding).toBe(`${ending.saveFailure ?? ending.phase}:${ending.time}`);
 	}
 });
