@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
+import * as fs from "node:fs/promises";
 import {
 	chmod,
 	copyFile,
@@ -11,7 +12,7 @@ import {
 	rm,
 	writeFile,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
@@ -146,7 +147,7 @@ test("Remove fences an image or video attempt, and Download again saves under a 
 			save_attempt: null,
 			save_tries: 0,
 		});
-		expect(await saveIntentStore(installation).retry(id, Date.now())).toBe(true);
+		expect(await saveIntentStore(installation).retry(id, Date.now(), async () => false)).toBe(true);
 		const fresh = await claim(id, model);
 		expect(await publish(old, id), id).toBe("fenced");
 		expect(await publish(fresh, id), id).toBe("saved");
@@ -215,17 +216,33 @@ test("missing saved files show as unavailable and save again only through Downlo
 	expect(await gallery.list()).toMatchObject([{ jobId, available: false }]);
 	expect(await galleryStorage(installation).read(jobId)).toBeNull();
 	expect(await claim()).toBeNull();
-	expect(await saveIntentStore(installation).retry(jobId, Date.now())).toBe(true);
+	expect(
+		await saveIntentStore(installation).retry(
+			jobId,
+			Date.now(),
+			galleryStorage(installation).retireUnavailableFile,
+		),
+	).toBe(true);
 	expect(await publishImage(await claim())).toBe("saved");
 	expect(await gallery.list()).toMatchObject([{ jobId, available: true }]);
 });
 
-test("startup cleans a partial replacement of an unavailable file and preserves the entry", async () => {
+test("startup preserves an unavailable entry whether removal of its old file succeeds or fails", async () => {
 	await publishImage(await claim());
 	const [name] = await galleryFiles();
 	await rm(join(directory, name));
 	await gallery.list();
 	await writeFile(join(directory, name), "partial repair");
+	const unlink = fs.rm;
+	{
+		using _unlink = spyOn(fs, "rm").mockImplementation(async (path, options) => {
+			if (typeof path === "string" && basename(path) === name) throw new Error("Unlink refused");
+			return unlink(path, options);
+		});
+		await gallery.recover();
+		expect(await galleryFiles()).toEqual([name]);
+		expect(await gallery.list()).toMatchObject([{ jobId, available: false }]);
+	}
 	await gallery.recover();
 	expect(await galleryFiles()).toEqual([]);
 	expect(await gallery.list()).toMatchObject([{ jobId, available: false }]);

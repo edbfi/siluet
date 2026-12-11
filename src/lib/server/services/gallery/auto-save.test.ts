@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
+import { SQLiteDialect } from "drizzle-orm/sqlite-core";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { referenceGif, referencePng } from "../../../../../tests/fixtures/reference-image";
 import { declareAvcSize, h264Aac, retimeClip } from "../../../../../tests/fixtures/video/mp4-boxes";
@@ -896,16 +897,45 @@ test("a short body without Content-Length counts a try and never holds the job",
 	expect(await leftovers()).toEqual([]);
 });
 
-test("a failed write that settles an attempt looks again after a delay without another event", async () => {
+/** Fault the attempt's outcome write while unrelated scheduling queries can still run. */
+function failSaveOutcome(shouldFail: () => boolean) {
 	const use = installation.use;
-	let failNext = false;
-	installation.use = ((work) => {
-		if (!failNext) return use(work);
-		failNext = false;
-		return Promise.reject(
-			Object.assign(new Error("Fixture database full"), { code: "SQLITE_FULL" }),
+	const dialect = new SQLiteDialect();
+	installation.use = (work) =>
+		use((db) =>
+			work(
+				new Proxy(db, {
+					get(target, property) {
+						if (property === "get") {
+							return (statement: SQL) => {
+								const query = dialect.sqlToQuery(statement).sql;
+								if (
+									query.startsWith(
+										"UPDATE image_job SET save_attempt=NULL, save_claimed_at=NULL",
+									) &&
+									shouldFail()
+								)
+									return Promise.reject(
+										Object.assign(new Error("Fixture database full"), { code: "SQLITE_FULL" }),
+									);
+								return target.get(statement);
+							};
+						}
+						const value = Reflect.get(target, property);
+						return typeof value === "function" ? value.bind(target) : value;
+					},
+				}),
+			),
 		);
-	}) as typeof use;
+}
+
+test("a failed write that settles an attempt looks again after a delay without another event", async () => {
+	let failNext = false;
+	failSaveOutcome(() => {
+		if (!failNext) return false;
+		failNext = false;
+		return true;
+	});
 	let refuse = true;
 	runtime = open({
 		settleRetryDelay: 20,
@@ -926,15 +956,12 @@ test("a failed write that settles an attempt looks again after a delay without a
 });
 
 test("a claim whose release also failed is cleared by the next pass without a restart", async () => {
-	const use = installation.use;
 	let failures = 0;
-	installation.use = ((work) => {
-		if (!failures) return use(work);
+	failSaveOutcome(() => {
+		if (!failures) return false;
 		failures--;
-		return Promise.reject(
-			Object.assign(new Error("Fixture database full"), { code: "SQLITE_FULL" }),
-		);
-	}) as typeof use;
+		return true;
+	});
 	let refuse = true;
 	runtime = open({
 		settleRetryDelay: 20,
@@ -955,15 +982,12 @@ test("a claim whose release also failed is cleared by the next pass without a re
 });
 
 test("a failed write that settles an attempt gives the claim back without counting a try", async () => {
-	const use = installation.use;
 	let failNext = false;
-	installation.use = ((work) => {
-		if (!failNext) return use(work);
+	failSaveOutcome(() => {
+		if (!failNext) return false;
 		failNext = false;
-		return Promise.reject(
-			Object.assign(new Error("Fixture database full"), { code: "SQLITE_FULL" }),
-		);
-	}) as typeof use;
+		return true;
+	});
 	let refuse = true;
 	let failAfterRead = false;
 	runtime = open({

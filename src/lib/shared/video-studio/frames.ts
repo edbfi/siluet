@@ -1036,11 +1036,11 @@ export const frameBounds: readonly FrameBound[] = [
 		[
 			[
 				"720p",
-				"720P tier: The available video resolutions and their corresponding video aspect ratios are: 1280*720 ：16:9。 720*1280 ：9:16。 960*960 ：1:1。 1088*832 ：4:3。 832*1088 ：3:4。",
+				"720P tier: The available video resolutions and their corresponding video aspect ratios are: 1280*720 : 16:9. 720*1280 : 9:16. 960*960 : 1:1. 1088*832 : 4:3. 832*1088 : 3:4.",
 			],
 			[
 				"1080p",
-				"1080P tier: The available video resolutions and their corresponding video aspect ratios are: 1920*1080 ： 16:9。 1080*1920 ： 9:16。 1440*1440 ： 1:1。 1632*1248 ： 4:3。 1248*1632 ： 3:4。",
+				"1080P tier: The available video resolutions and their corresponding video aspect ratios are: 1920*1080 : 16:9. 1080*1920 : 9:16. 1440*1440 : 1:1. 1632*1248 : 4:3. 1248*1632 : 3:4.",
 			],
 		] as const
 	).map(
@@ -1051,7 +1051,7 @@ export const frameBounds: readonly FrameBound[] = [
 			sources: [
 				{
 					url: "https://www.alibabacloud.com/help/en/model-studio/legacy-wan-text-to-video-api-reference",
-					accessedAt: "2026-12-08",
+					accessedAt: "2026-12-11",
 					// The sentence that ties wan2.6-t2v to these tiers, then the tier's full frame list.
 					quote: `wan2.6-t2v : Default value is 1920*1080 (1080P). Available resolutions: all resolutions corresponding to 720P and 1080P.\n${quote}`,
 				},
