@@ -1,4 +1,4 @@
-import type { PromptsView } from "../../../shared/prompts/privacy";
+import type { PromptStoreState, PromptsView } from "../../../shared/prompts/privacy";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import {
 	type PromptStorage,
@@ -184,7 +184,7 @@ export function createPromptStore(
 
 	/** Read a projection and its revision together with the setting in one store slot. */
 	function readForJobs<T>(empty: T, run: (connection: PromptConnection) => Promise<T>) {
-		return slot(async (): Promise<{ revision: number; state: PromptState; value: T }> => {
+		return slot(async (): Promise<{ revision: number; state: PromptStoreState; value: T }> => {
 			const { enabled, revision } = await read();
 			if (!enabled || closed)
 				return { revision, state: deleting ? "deleting" : "available", value: empty };
