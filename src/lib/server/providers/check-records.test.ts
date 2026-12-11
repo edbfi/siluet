@@ -23,6 +23,7 @@ const allowedUrl = (url: string) =>
 test("the records cover both providers, the unbound ones included", () => {
 	expect(records).toEqual(
 		expect.arrayContaining([
+			"poyo/seedance-2.5-c2.check.json",
 			"poyo/veo3.1-lite-official.check.json",
 			"poyo/wan2.2-text-to-video-fast.check.json",
 			"toapis/wan2.6.check.json",
@@ -40,7 +41,7 @@ test("the records cover both providers, the unbound ones included", () => {
 			"toapis/kling-v3.check.json",
 		]),
 	);
-	expect(records).toHaveLength(25);
+	expect(records).toHaveLength(26);
 });
 
 test.each(records)("%s holds no task ID, result link, credential or account identifier", (path) => {
