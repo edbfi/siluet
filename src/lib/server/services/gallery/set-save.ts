@@ -155,21 +155,27 @@ export function createSetSave({
 	}
 
 	/** Re-check each retained member's size and SHA-256; a mismatch is unlinked. */
-	async function intact(entry: Retained) {
+	async function intact(entry: Retained, expiring: boolean) {
 		const bytes = namedProfile(entry.contract.profile).bytes;
 		const kept: StagedMember[] = [];
 		for (const member of entry.members) {
 			if (await verification.run(signal, () => stagedIntact(member, bytes, signal)))
 				kept.push(member);
-			else await rm(member.staged, { force: true }).catch(() => {});
+			else
+				await rm(member.staged, { force: true }).catch((error: unknown) => {
+					// An admitted retry fails this try if it cannot remove the old file. The full
+					// staging charge stays until reconciliation verifies cleanup.
+					// Expiry writes no replacement and may publish the other verified members.
+					if (!expiring) throw error;
+				});
 		}
 		return kept;
 	}
 
 	/** A shutdown during the re-check still unlinks every retained member at once. */
-	async function intactOrUnlink(entry: Retained) {
+	async function intactOrUnlink(entry: Retained, expiring = false) {
 		try {
-			return await intact(entry);
+			return await intact(entry, expiring);
 		} catch (error) {
 			await unlink(entry.members);
 			throw error;
@@ -220,6 +226,7 @@ export function createSetSave({
 
 	return {
 		retained: (id: string) => retention.has(id),
+		retainedMembers: (id: string): readonly StagedMember[] => retention.get(id)?.members ?? [],
 		/** Whether the set's last expiry pass failed, so the next one waits for its backoff. */
 		deferred: (id: string) => retention.get(id)?.deferred === true,
 		progress: (id: string) => running.get(id) ?? null,
@@ -342,7 +349,7 @@ export function createSetSave({
 			const save = storage.imageSetAttempt(id, token, entry.contract);
 			try {
 				for (const final of entry.gaps) save.settle(final);
-				for (const member of await intactOrUnlink(entry)) save.adopt(member);
+				for (const member of await intactOrUnlink(entry, true)) save.adopt(member);
 				for (const member of carried) if (!save.has(member.position)) save.carry(member);
 				for (let position = 1; position <= entry.contract.count; position++)
 					if (!save.has(position)) save.settle(gap(position, "expired"));

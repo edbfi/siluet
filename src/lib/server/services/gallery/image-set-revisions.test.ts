@@ -315,7 +315,7 @@ test("a delayed read of a retired revision keeps the replacement's verified cach
 		await started.promise;
 		// Remove, then Download again publishes a whole new revision and seeds its cache.
 		expect(await gallery.remove(jobId)).toBe(true);
-		expect(await saveIntentStore(install).retry(jobId, 1)).toBe(true);
+		expect(await saveIntentStore(install).retry(jobId, 1, async () => false)).toBe(true);
 		token = crypto.randomUUID();
 		expect(await saveIntentStore(install).claim(jobId, token, 1)).toBeDefined();
 		const replacement = galleryStorage(install).imageSetAttempt(jobId, token, three);
@@ -369,7 +369,7 @@ test("a replacement revision retires only the files it no longer names", async (
 	// Damage member 3, then Retry download replaces the whole set.
 	await writeFile(join(directory, memberName(jobId, missing.token, 3)), Buffer.alloc(10));
 	expect(await read(3)).toBeNull();
-	expect(await saveIntentStore(install).retry(jobId, 1)).toBe(true);
+	expect(await saveIntentStore(install).retry(jobId, 1, async () => false)).toBe(true);
 	const token = crypto.randomUUID();
 	expect(await saveIntentStore(install).claim(jobId, token, 1)).toBeDefined();
 	const replacement = galleryStorage(install).imageSetAttempt(jobId, token, three);

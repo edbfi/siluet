@@ -90,7 +90,7 @@ test("an acknowledgement re-anchors the image window on its provider: 300 s for 
 });
 
 // Grep gate: video behaviour reads isVideoJob or hasCorrelation, never a business_id
-// truthiness test. SQL tests of business_id stay in the store's ToAPIs correlation sites.
+// truthiness test. Allow the SQL checks in the store, schema and migration.
 test("no business_id truthiness test remains outside the job helpers", async () => {
 	const truthiness =
 		/!\s*[\w.?]*\.business_id\b(?!\s*[!=]=)|\.business_id\s*(?:\?(?![.?])|&&|\|\|)|(?:&&|\|\|)\s*[\w.?]*\.business_id\b(?!\s*[!=]=)|\?\.business_id\b/;
@@ -111,5 +111,7 @@ test("no business_id truthiness test remains outside the job helpers", async () 
 	expect(sqlSites).toEqual({
 		"src/lib/server/db/image-job-store.ts": 6,
 		"src/lib/server/db/installation-schema.ts": 2,
+		// The v7 staging seed keeps its original video exclusion as the live policy evolves.
+		"src/lib/server/db/recovery-schema.ts": 1,
 	});
 });

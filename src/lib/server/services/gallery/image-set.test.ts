@@ -495,11 +495,11 @@ test("a manual retry replaces an unavailable manifest and retires its whole atte
 	await original.save.cleanup();
 	await rm(join(directory, memberName(jobId, original.id, 2)));
 	expect(await gallery.openImage(jobId, signal)).toBeNull();
-	expect(await original.saves.retry(jobId, 0)).toBe(true);
+	expect(await original.saves.retry(jobId, 0, async () => false)).toBe(true);
 	const token = crypto.randomUUID();
 	expect(await original.saves.claim(jobId, token, 0)).toBeDefined();
 	expect(await original.saves.defer(jobId, token, 30_000, 1)).toBe("done");
-	expect(await original.saves.retry(jobId, 1)).toBe(false);
+	expect(await original.saves.retry(jobId, 1, async () => false)).toBe(false);
 	expect(await original.saves.pendingSaves(1)).toEqual([]);
 	expect(await original.saves.pendingSaves(30_000)).toMatchObject([
 		{ id: jobId, save_tries: 1, save_due: 30_000 },
@@ -520,7 +520,7 @@ test("a confirmed replacement with a lost commit reply retires the old pair befo
 	await original.save.cleanup();
 	await writeFile(join(directory, memberName(jobId, original.id, 2)), Buffer.alloc(second.length));
 	expect(await gallery.openImage(jobId, signal)).toBeNull();
-	expect(await original.saves.retry(jobId, 0)).toBe(true);
+	expect(await original.saves.retry(jobId, 0, async () => false)).toBe(true);
 
 	const replacement = await stashedPair(transactionFault("after"));
 	expect(await replacement.save.publish(2)).toBe("saved");

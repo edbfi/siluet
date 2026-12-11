@@ -1,17 +1,28 @@
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
-import type { StudioDatabase } from "./installation";
-export const currentSchema = "8cdf10b44997816919666e88202c03df5f35f129ad70ddbbae935cb2ea15a26c";
+import { galleryMissingRetrySchema, galleryStagingSchema } from "./gallery-staging";
+import type { InstallationTransaction, StudioDatabase } from "./installation";
+
+const withoutStaging = "8cdf10b44997816919666e88202c03df5f35f129ad70ddbbae935cb2ea15a26c";
+// The intermediate v7 layout already owns staging positions and charges.
+const stagingWithoutMissingRetry =
+	"a7e6502e7a0243e8905c06a33d8296b5e164edc4299c18a47906c706019bc0e3";
+export const currentSchema = "4e700f58d375ac82842ee52f17805a17f1d847abffa14edaf72d1a36fc648cd6";
 
 /** SHA-256 of the installation's non-internal DDL. */
-export async function schemaFingerprint(db: StudioDatabase) {
+export async function schemaFingerprint(db: StudioDatabase | InstallationTransaction) {
 	const schema = await db.all(
 		sql`SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' ORDER BY type,name`,
 	);
 	return createHash("sha256").update(JSON.stringify(schema)).digest("hex");
 }
 export async function verifyInstallationSchema(db: StudioDatabase) {
-	if ((await schemaFingerprint(db)) !== currentSchema)
+	const fingerprint = await schemaFingerprint(db);
+	if (
+		fingerprint !== currentSchema &&
+		fingerprint !== withoutStaging &&
+		fingerprint !== stagingWithoutMissingRetry
+	)
 		throw new Error("Unrecognized studio schema.");
 	const version = await db.get<{ version: number }>(
 		sql`SELECT version FROM installation_schema WHERE singleton=1`,
@@ -38,6 +49,30 @@ export async function verifyInstallationSchema(db: StudioDatabase) {
 		WHERE owner_security.singleton=1 AND factor_budget.singleton=1 AND media_cleaning.singleton=1
 		AND prompt_storage.singleton=1`);
 	if (!seeds) throw new Error("Missing installation seed.");
+	return fingerprint;
+}
+
+/** Upgrade either known older v7 layout without replacing its data or marker. */
+export async function upgradeInstallationSchema(db: StudioDatabase, fingerprint: string) {
+	if (fingerprint === currentSchema) return;
+	await db.transaction(
+		async (tx) => {
+			if (fingerprint === withoutStaging) {
+				await tx.run(sql.raw(galleryStagingSchema));
+				// Freeze the seed to the original v7 layout and its Save eligibility rules.
+				await tx.run(sql`INSERT INTO gallery_staging(job_id)
+					SELECT id FROM image_job WHERE state='completed' AND save_due IS NOT NULL
+					AND save_hold IS NULL AND video_terms IS NULL AND business_id IS NULL
+					AND NOT EXISTS (SELECT 1 FROM gallery_image g WHERE g.job_id=image_job.id
+						AND (g.state!='unavailable' OR g.set_attempt IS NULL))
+					ORDER BY COALESCE(phase_changed_at, created_at), created_at, id`);
+			}
+			await tx.run(sql.raw(galleryMissingRetrySchema));
+			if ((await schemaFingerprint(tx)) !== currentSchema)
+				throw new Error("Unrecognized studio schema after adding Gallery staging.");
+		},
+		{ behavior: "immediate" },
+	);
 }
 
 export async function verifyRecoverySchema(db: StudioDatabase) {

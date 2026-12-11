@@ -14,7 +14,11 @@ import {
 	installationInUse as inUse,
 	lockFilename,
 } from "./recovery-lock";
-import { verifyInstallationSchema, verifyRecoverySchema } from "./recovery-schema";
+import {
+	upgradeInstallationSchema,
+	verifyInstallationSchema,
+	verifyRecoverySchema,
+} from "./recovery-schema";
 
 const storageError = () =>
 	new Error(
@@ -126,7 +130,7 @@ export async function openInstallation(
 			lock.exec("COMMIT; BEGIN");
 			lock.query("SELECT version FROM recovery_lock").get();
 		} else if (recovery) await verifyRecoverySchema(db);
-		else await verifyInstallationSchema(db);
+		const fingerprint = fresh || recovery ? null : await verifyInstallationSchema(db);
 		async function hasOwner() {
 			const row = await db.get<{ installation_id: string; claimed: number; owners: number }>(
 				sql`SELECT installation_id, claimed, (SELECT count(*) FROM owner) AS owners FROM installation WHERE singleton=1`,
@@ -141,6 +145,7 @@ export async function openInstallation(
 			return row.claimed === 1;
 		}
 		if (!(await hasOwner()) && recovery) throw storageError();
+		if (fingerprint !== null) await upgradeInstallationSchema(db, fingerprint);
 		// Older versions created the database under the shell's umask. The entry points now
 		// set 0077; tighten files that already exist.
 		for (const name of ["studio.db", "studio.db-wal", "studio.db-shm"]) {
