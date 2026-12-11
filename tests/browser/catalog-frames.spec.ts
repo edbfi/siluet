@@ -1,9 +1,9 @@
 // Poyo.ai frames in the built app (G8): H3 Max's derived frame operations sit beside its shipped
-// text-to-video. Each journey reviews public frame links that nothing opens, queues one request
-// against offline provider fixtures, saves the one video automatically and reopens it offline.
-// Local JPEG or PNG frames (G8c) are cleaned, shape-checked, uploaded and then sent the same way.
+// text-to-video. Queue journeys review public frame links without opening them or clean and shape-check
+// local JPEG or PNG frames before uploading them. The provider fixtures return one video,
+// which the studio saves automatically and reopens offline.
 import { createHash } from "node:crypto";
-import { rm } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 import { sql } from "drizzle-orm";
 import sharp from "sharp";
@@ -24,12 +24,29 @@ const frameHost = "frames.example.com";
 const start = `https://${frameHost}/start.png?X-Amz-Signature=start-sentinel&X-Amz-Expires=900`;
 const end = `https://${frameHost}/end.png?X-Amz-Signature=end-sentinel`;
 const secrets = ["X-Amz-Signature", "start-sentinel", "end-sentinel", "start.png", "end.png"];
+const hostedFrame = (upload: number) =>
+	`https://different.storage.net/frame-${upload}.jpg?sig=frame-upload-${upload}`;
 
-/** Offline Poyo.ai fixtures: one acknowledged submit, a finished task, then the clip itself. */
-function poyoFixtures(bytes: Uint8Array<ArrayBuffer>, sent: unknown[]) {
+/** Record frame uploads and serve the submission, status and clip until the provider goes offline. */
+function poyoFixtures(bytes: Uint8Array<ArrayBuffer>, sent: unknown[], uploads?: File[]) {
 	let offline = false;
 	const fixture = startProviderFixtures(async (request, path) => {
 		if (offline) return new Response(null, { status: 503 });
+		if (uploads && path === "/poyo/upload" && request.method === "POST") {
+			const file = (await request.formData()).get("file");
+			if (!(file instanceof File)) return new Response(null, { status: 400 });
+			uploads.push(file);
+			return Response.json({
+				success: true,
+				code: 200,
+				data: {
+					file_id: `frame-${uploads.length}`,
+					file_url: hostedFrame(uploads.length),
+					mime_type: file.type,
+					file_size: file.size,
+				},
+			});
+		}
 		if (path === "/poyo/submit") {
 			sent.push(await request.json());
 			return Response.json({ code: 200, data: { task_id: task, status: "not_started" } });
@@ -63,6 +80,28 @@ async function signInWithPoyo(page: Page, server: Studio) {
 		form: { provider: "poyo", key: providerFixtureKeys.poyo },
 	});
 	expect(response.ok()).toBe(true);
+}
+
+async function removePoyoKey(page: Page, origin: string) {
+	const removed = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
+		headers: { origin, "x-sveltekit-action": "true" },
+		form: { provider: "poyo" },
+	});
+	expect(removed.ok()).toBe(true);
+	expect(await removed.json()).toMatchObject({
+		type: "success",
+		data: expect.stringContaining('"removed"'),
+	});
+}
+
+async function expectOfflineGallery(page: Page, gallery: string, bytes: Uint8Array<ArrayBuffer>) {
+	await page.goto(gallery);
+	const video = page.getByLabel("Saved video playback");
+	await expect(video).toBeVisible();
+	await seekThenPlay(page, video);
+	const downloading = page.waitForEvent("download");
+	await page.getByRole("link", { name: "Download video", exact: true }).press("Enter");
+	expect(await readFile(await (await downloading).path())).toEqual(Buffer.from(bytes));
 }
 
 /**
@@ -117,7 +156,7 @@ async function frameJourney(
 		if (both) await page.getByRole("textbox", { name: "Ending frame" }).fill(end);
 		else await expect(page.getByRole("textbox", { name: "Ending frame" })).toHaveCount(0);
 		await expect(page.getByText("Framing follows the starting frame.").first()).toBeVisible();
-		// 1080p is held for frames: the composer never offers it.
+		// The composer shows the held 1080p tier as disabled.
 		const tiers = page.getByRole("combobox", { name: "Resolution" });
 		await expect(tiers.getByRole("option", { name: "1080p" })).toBeDisabled();
 		await tiers.selectOption(resolution);
@@ -169,11 +208,7 @@ async function frameJourney(
 		const requestsBeforeRestart = fixture.requests.length;
 		await server.stop();
 		server = await startStudio(directory, port, false, fixture.env);
-		const removed = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
-			headers: { origin, accept: "text/html" },
-			form: { provider: "poyo" },
-		});
-		expect(removed.ok()).toBe(true);
+		await removePoyoKey(page, origin);
 		await page.goto(origin + path);
 		const video = page.getByLabel("Saved video playback");
 		await expect(video).toBeVisible();
@@ -402,46 +437,6 @@ test("a Poyo.ai frame row chosen after ToAPIs Edit video reviews its frames as F
 
 // Local frames (G8c): JPEG or PNG frames that Siluet cleans, checks against the tier's stated
 // shape, uploads to Poyo.ai's file service and then sends by their hosted links in one POST.
-const hostedFrame = (upload: number) =>
-	`https://different.storage.net/frame-${upload}.jpg?sig=frame-upload-${upload}`;
-
-/** The frame fixtures plus Poyo.ai's upload stream: each upload returns its own hosted link. */
-function localFrameFixtures(bytes: Uint8Array<ArrayBuffer>, sent: unknown[], uploads: File[]) {
-	const fixture = startProviderFixtures(async (request, path) => {
-		if (path === "/poyo/upload" && request.method === "POST") {
-			const file = (await request.formData()).get("file");
-			if (!(file instanceof File)) return new Response(null, { status: 400 });
-			uploads.push(file);
-			return Response.json({
-				success: true,
-				code: 200,
-				data: {
-					file_id: `frame-${uploads.length}`,
-					file_url: hostedFrame(uploads.length),
-					mime_type: file.type,
-					file_size: file.size,
-				},
-			});
-		}
-		if (path === "/poyo/submit") {
-			sent.push(await request.json());
-			return Response.json({ code: 200, data: { task_id: task, status: "not_started" } });
-		}
-		if (path === `/poyo/status/${task}`)
-			return Response.json({
-				code: 200,
-				data: {
-					task_id: task,
-					status: "finished",
-					files: [{ file_type: "video", file_url: resultUrl }],
-				},
-			});
-		if (path === "/media/video") return new Response(bytes);
-		return null;
-	});
-	return fixture;
-}
-
 /** A JPEG of `width × height`, optionally stored sideways (EXIF orientation 6). */
 async function frameJpeg(name: string, width: number, height: number, sideways = false) {
 	const jpeg = await sharp({
@@ -481,7 +476,7 @@ async function localFrameJourney(
 	const bytes = h3MaxShape();
 	const sent: unknown[] = [];
 	const uploads: File[] = [];
-	const fixture = localFrameFixtures(bytes, sent, uploads);
+	const fixture = poyoFixtures(bytes, sent, uploads);
 	const both = operation === "First and last frame";
 	let server: Studio | undefined;
 	try {
@@ -580,6 +575,8 @@ async function localFrameJourney(
 		await open.press("Enter");
 		await expect(page).toHaveURL(/\/gallery\/[0-9a-f-]+$/);
 		const path = new URL(page.url()).pathname;
+		fixture.goOffline();
+		const requestsBeforeRestart = fixture.requests.length;
 		await server.stop();
 		const db = await openInstallation(directory);
 		try {
@@ -593,14 +590,9 @@ async function localFrameJourney(
 			await db.close();
 		}
 		server = await startStudio(directory, port, false, fixture.env);
-		await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
-			headers: { origin, accept: "text/html" },
-			form: { provider: "poyo" },
-		});
-		await page.goto(origin + path);
-		const video = page.getByLabel("Saved video playback");
-		await expect(video).toBeVisible();
-		await seekThenPlay(page, video);
+		await removePoyoKey(page, origin);
+		await expectOfflineGallery(page, origin + path, bytes);
+		expect(fixture.requests).toHaveLength(requestsBeforeRestart);
 		// The uploads in role order, then one POST with their hosted links.
 		expect(uploads.map((file) => file.type)).toEqual(
 			both ? ["image/jpeg", "image/jpeg"] : ["image/jpeg"],
@@ -643,7 +635,7 @@ test("one local file fills both H3 Max frames: one upload, and its copy survives
 	const directory = await createOwnerDirectory();
 	const sent: unknown[] = [];
 	const uploads: File[] = [];
-	const fixture = localFrameFixtures(h3MaxShape(), sent, uploads);
+	const fixture = poyoFixtures(h3MaxShape(), sent, uploads);
 	let server: Studio | undefined;
 	try {
 		server = await startStudio(directory, "0", false, fixture.env);
@@ -753,7 +745,7 @@ test("local frame refusals: over 16 MiB, over the 10 MB upload limit, a missing 
 	const directory = await createOwnerDirectory();
 	const sent: unknown[] = [];
 	const uploads: File[] = [];
-	const fixture = localFrameFixtures(h3MaxShape(), sent, uploads);
+	const fixture = poyoFixtures(h3MaxShape(), sent, uploads);
 	let server: Studio | undefined;
 	try {
 		server = await startStudio(directory, "0", false, fixture.env);
@@ -831,19 +823,21 @@ test("local frame refusals: over 16 MiB, over the 10 MB upload limit, a missing 
 	}
 });
 
-test("Happy Horse accepts a cleaned 5:2 starting frame and refuses a wider one before transfer", async ({
+test("Happy Horse checks cleaned starting frame bounds and replays its saved job offline", async ({
 	page,
 }) => {
+	test.setTimeout(150_000);
 	const directory = await createOwnerDirectory();
 	const bytes = h3MaxShape();
 	const sent: unknown[] = [];
 	const uploads: File[] = [];
-	const fixture = localFrameFixtures(bytes, sent, uploads);
+	const fixture = poyoFixtures(bytes, sent, uploads);
 	let server: Studio | undefined;
 	try {
 		server = await startStudio(directory, "0", false, fixture.env);
+		const { origin, port } = server.origin;
 		await signInWithPoyo(page, server);
-		await page.goto(`${server.origin.origin}/video`);
+		await page.goto(`${origin}/video`);
 		await page
 			.getByRole("combobox", { name: "Video model and provider" })
 			.selectOption({ label: "happy-horse · MP4" });
@@ -879,11 +873,24 @@ test("Happy Horse accepts a cleaned 5:2 starting frame and refuses a wider one b
 		await expect(queue).toBeDisabled();
 		expect(uploads).toEqual([]);
 		await review.getByRole("checkbox", { name: videoEstimateConsent }).check();
+		const queueUrl = `${origin}/video/file-queue`;
+		// Route this request so Playwright can capture its POST body for replay in Chromium.
+		await page.route(queueUrl, (route) => route.continue(), { times: 1 });
+		const queuing = page.waitForResponse(
+			(response) => response.url() === queueUrl && response.request().method() === "POST",
+		);
 		await queue.press("Enter");
-		await expect(page).toHaveURL(/\/jobs#job-/);
-		await expect(page.getByRole("link", { name: "Open saved video" })).toBeVisible({
-			timeout: 25_000,
-		});
+		const queued = await queuing;
+		expect(queued.ok()).toBe(true);
+		const receipt = queued.request().postDataBuffer();
+		if (!receipt) throw new Error("Missing file Queue request body.");
+		const { jobId } = await queued.json();
+		await expect(page).toHaveURL(`${origin}/jobs#job-${jobId}`);
+		const open = page.getByRole("link", { name: "Open saved video" });
+		await expect(open).toBeVisible({ timeout: 25_000 });
+		await open.press("Enter");
+		const gallery = `${origin}/gallery/${jobId}`;
+		await expect(page).toHaveURL(gallery);
 		expect(uploads).toHaveLength(1);
 		expect(uploads[0].type).toBe("image/jpeg");
 		expect(
@@ -902,6 +909,20 @@ test("Happy Horse accepts a cleaned 5:2 starting frame and refuses a wider one b
 				},
 			},
 		]);
+
+		fixture.goOffline();
+		const requestsBeforeRestart = fixture.requests.length;
+		await server.stop();
+		server = await startStudio(directory, port, false, fixture.env);
+		await removePoyoKey(page, origin);
+		const replay = await ownerRequest(page).post(queueUrl, {
+			headers: { origin, "content-type": "application/json" },
+			data: receipt,
+		});
+		expect(replay.ok()).toBe(true);
+		expect(await replay.json()).toEqual({ jobId });
+		await expectOfflineGallery(page, gallery, bytes);
+		expect(fixture.requests).toHaveLength(requestsBeforeRestart);
 	} finally {
 		await server?.stop();
 		fixture.stop();
