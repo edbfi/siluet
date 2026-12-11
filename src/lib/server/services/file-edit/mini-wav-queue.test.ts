@@ -14,6 +14,7 @@ import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation } from "../../db/runtime-installation";
 import type { CheckFetch } from "../../providers/connection-check";
 import { createWavPreparation } from "../media-cleanup/preparation";
+import { sentinelPrompts } from "../prompts/sentinel.fixture";
 import { fileDispatcher } from "./dispatch";
 import { parseMiniWav, wavTransferTerms } from "./mini-wav";
 import { createFileQueue, type FileQueue, type FileQueueOptions } from "./queue";
@@ -123,6 +124,7 @@ async function openFixture() {
 		uploads,
 		posts,
 		openQueue,
+		promptSentinel: () => sentinelPrompts(db),
 		async restart() {
 			await stop();
 			db = await openRuntimeInstallation(directory);
@@ -231,6 +233,31 @@ test("WAV Review refuses a prepared file above 15 MB and Queue sends exactly 15,
 			audio_with_roles: [{ role: "reference_audio", url: audio }],
 		}),
 	]);
+});
+
+test("a claimed Mini WAV saves only the prompt and the reviewed non-media fields", async () => {
+	const sentinel = fixture.promptSentinel();
+	try {
+		const queue = await fixture.openQueue({ localWavQualified: true, prompts: sentinel.claims });
+		const { click } = await reviewFor(queue, await fixture.stage());
+		const queued = await queue.submit(scope, request(click, "submit"));
+		if (!("jobId" in queued)) throw new Error(JSON.stringify(queued));
+		await fixture.settled(queued.jobId);
+		const saved = await sentinel.store.read(queued.jobId);
+		expect(saved).toMatchObject({ studio: "video", prompt: click.draft.prompt });
+		expect(JSON.parse(saved?.draft ?? "null")).toEqual({
+			v: 1,
+			provider: key.provider,
+			model: key.model,
+			operation: key.operation,
+			options: click.draft.options,
+			text: {},
+		});
+		await sentinel.expectOnlyInPrompts([click.draft.prompt]);
+		sentinel.expectQuiet([click.draft.prompt]);
+	} finally {
+		await sentinel.close();
+	}
 });
 
 test("a discarded WAV stage reports audio position 2 at Review and Queue", async () => {

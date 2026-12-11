@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Gitleaks' default rules, plus one allowlist: a model ID as the generated image queue projection
-# writes it, such as "rateKey":"ideogram-v4.5", whose 13 distinct characters read as a generic key.
-# Both conditions must hold, so any other match in that file is still reported.
+# Gitleaks' default rules and allowlists for public rate identifiers in generated Queue projections.
+# Each allowlist requires both the exact field match and the projection's path.
 [extend]
 useDefault = true
 
@@ -12,3 +11,11 @@ condition = "AND"
 regexTarget = "match"
 regexes = ['''\ArateKey":"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}"\z''']
 paths = ['''\Asrc/lib/shared/media-catalog/poyo-queue\.json\z''']
+
+[[allowlists]]
+description = "Kling 2.5 Turbo Pro's public rate key in the generated Poyo.ai video queue projection"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "match"
+regexes = ['''\ArateKey":"kling-2\.5-turbo-pro"\z''']
+paths = ['''\Asrc/lib/server/providers/poyo/video-queue\.json\z''']

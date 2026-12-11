@@ -5,10 +5,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
+import bundledPoyo from "../../../../../pricing/v1/poyo.json";
+import bundledPoyoBasis from "../../../../../pricing/v1/poyo-basis.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
 import type { FrameRole } from "../../../shared/media-catalog/frame-roles";
 import type { VideoQueueOperation } from "../../../shared/media-catalog/queue-row";
+import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import { derivedVideoWording } from "../../../shared/video-studio/derived-video-review";
 import { providerStore } from "../../db/provider-store";
@@ -21,7 +24,11 @@ import type { Transport } from "../gallery/download";
 import { createJobTracking } from "../jobs/tracking";
 import { createVideoAccess } from "../providers/video-access";
 import { contractFrames } from "./contract";
-import { createDerivedVideoQueue, parseDerivedVideoRequest } from "./derived-video";
+import {
+	createDerivedVideoQueue,
+	type DerivedVideoOptions,
+	parseDerivedVideoRequest,
+} from "./derived-video";
 
 const start = 1_800_000_000_000;
 const taskId = "h3-frames-task-1";
@@ -29,23 +36,26 @@ const resultUrl = "https://cdn.example.net/h3-result.mp4?sig=signed-result-senti
 const prompt = "The paper boat drifts from the first frame toward the last";
 const startUrl = "https://images.example.org/boat-start.png?X-Amz-Signature=frame-secret-start";
 const endUrl = "https://images.example.org/boat-end.png?X-Amz-Signature=frame-secret-end";
+let model: string;
 const keyOf = (operation: VideoQueueOperation) =>
-	({ provider: "poyo", model: "h3-max", route: "POST /api/generate/submit", operation }) as const;
+	({ provider: "poyo", model, route: "POST /api/generate/submit", operation }) as const;
 let operation: VideoQueueOperation = "first-and-last-frame-to-video";
 const row = () => {
 	const found = videoQueueRowFor(keyOf(operation));
-	if (!found) throw new Error(`h3-max ${operation} does not queue.`);
+	if (!found) throw new Error(`${model} ${operation} does not queue.`);
 	return found;
 };
 const framesFor = (op: VideoQueueOperation) =>
 	op === "first-frame-to-video" ? [startUrl] : [startUrl, endUrl];
 const settings = { duration: 5, resolution: "768p" };
+const selected = () => (model === "h3-max" ? settings : { ...settings, resolution: "720p" });
 
 let now: number;
 let directory: string;
 let installation: RuntimeInstallation;
 let runtime: Awaited<ReturnType<typeof open>> | undefined;
 let posts: unknown[];
+let postBytes: string[];
 let reads: number;
 let transfers: number;
 let submit: () => Response;
@@ -65,6 +75,7 @@ const fetch: CheckFetch = async (url, init) => {
 	if (url.endsWith("/api/user/balance"))
 		return Response.json({ code: 200, data: { credits_amount: 10 } });
 	if (init.method === "POST") {
+		postBytes.push(String(init.body));
 		posts.push(JSON.parse(String(init.body)));
 		return submit();
 	}
@@ -86,9 +97,11 @@ const transport: Transport = {
 const clip = () => new Response(h264Aac(), { headers: { "content-type": "video/mp4" } });
 
 beforeEach(async () => {
+	model = "h3-max";
 	operation = "first-and-last-frame-to-video";
 	now = start;
 	posts = [];
+	postBytes = [];
 	reads = 0;
 	transfers = 0;
 	opened.length = 0;
@@ -106,7 +119,7 @@ afterEach(async () => {
 	await rm(directory, { recursive: true, force: true });
 });
 
-async function open() {
+async function open(options: DerivedVideoOptions = {}) {
 	const store = providerStore(installation);
 	const jobs = createJobTracking(installation, store, {
 		fetch,
@@ -125,7 +138,7 @@ async function open() {
 		installation,
 		createVideoAccess(installation, store),
 		jobs.dispatchVideo,
-		{ now: () => now, feeds: async () => ({}) },
+		{ now: () => now, feeds: async () => ({}), ...options },
 	);
 	await saveIntentStore(installation).recoverCrashed(now);
 	await jobs.resume();
@@ -144,11 +157,16 @@ const settle = async () => {
 	await Bun.sleep(5);
 	await runtime?.autoSave.idle();
 };
-type Draft = { options?: Record<string, unknown>; frames?: unknown; operation?: string };
+type Draft = {
+	options?: Record<string, unknown>;
+	frames?: unknown;
+	operation?: string;
+	prompt?: string;
+};
 const request = (token?: string, change: Draft = {}) => ({
 	draft: {
-		...createDerivedVideoDraft(row(), prompt, framesFor(operation)),
-		options: change.options ?? settings,
+		...createDerivedVideoDraft(row(), change.prompt ?? prompt, framesFor(operation)),
+		options: change.options ?? selected(),
 		...("frames" in change && { frames: change.frames }),
 		...(change.operation && { operation: change.operation }),
 	},
@@ -177,20 +195,25 @@ async function queueOnce(change: Draft = {}) {
 	return { id: claimed.jobId, click, reviewed };
 }
 const body = () => ({
-	model: "h3-max",
+	model,
 	input: {
 		prompt,
-		...settings,
+		...selected(),
 		image_urls: framesFor(operation),
 		enable_safety_checker: false,
 	},
 });
 const summary = async (id: string) => (await runtime?.jobs.list())?.find((job) => job.id === id);
 
-describe.each(["first-frame-to-video", "first-and-last-frame-to-video"] as const)(
-	"H3 Max %s: the seven D2 cases",
-	(op) => {
+describe.each([
+	["h3-max", "first-frame-to-video"],
+	["h3-max", "first-and-last-frame-to-video"],
+	["grok-imagine-video-1.5", "first-frame-to-video"],
+] as const)(
+	"%s %s passes seven D2 cases through Review, Queue, job tracking, and Gallery Save",
+	(id, op) => {
 		beforeEach(() => {
+			model = id;
 			operation = op;
 		});
 
@@ -198,6 +221,11 @@ describe.each(["first-frame-to-video", "first-and-last-frame-to-video"] as const
 			runtime = await open();
 			const { id } = await queueOnce();
 			expect(posts).toEqual([body()]);
+			if (model === "grok-imagine-video-1.5") {
+				expect(postBytes).toEqual([
+					'{"model":"grok-imagine-video-1.5","input":{"prompt":"The paper boat drifts from the first frame toward the last","duration":5,"resolution":"720p","image_urls":["https://images.example.org/boat-start.png?X-Amz-Signature=frame-secret-start"],"enable_safety_checker":false}}',
+				]);
+			}
 			expect(Object.keys((posts[0] as { input: object }).input)).not.toContain("aspect_ratio");
 			status = finished;
 			now += 10_000;
@@ -678,5 +706,177 @@ describe("T7: the explicit-ratio rows", () => {
 			expect(review.preview.input).toMatchObject({ aspect_ratio: "16:9" });
 		}
 		expect(posts).toEqual([]);
+	});
+});
+
+describe("C1 first-frame Review and Queue", () => {
+	const feed = decodePoyoPricingFeed(bundledPoyo);
+	if (!feed) throw new Error("The bundled Poyo.ai rates must decode.");
+	const current = { poyo: feed, poyoBasis: bundledPoyoBasis };
+	beforeEach(() => {
+		operation = "first-frame-to-video";
+		now = Date.parse(feed.confirmedAt) + 60_000;
+	});
+
+	test.each([
+		["happy-horse", "80", "160"],
+		["happy-horse-1.1", "110", "220"],
+	] as const)("%s prices the selected seconds and can omit the prompt", async (id, five, ten) => {
+		model = id;
+		runtime = await open({ feeds: async () => current });
+		const empty = { prompt: " " };
+		const second = await review({ ...empty, options: { resolution: "720p", duration: 10 } });
+		expect(second).toMatchObject({ quote: { status: "known", perRequest: ten } });
+		const reviewed = await review(empty);
+		if (!("token" in reviewed)) throw new Error("No Review.");
+		expect(reviewed.quote).toMatchObject({ status: "known", perRequest: five });
+		expect(reviewed.requiresConsent).toBe(false);
+		if (!("input" in reviewed.preview)) throw new Error("No Poyo.ai request preview.");
+		expect(reviewed.preview.input).not.toHaveProperty("prompt");
+		expect(reviewed.preview.input).not.toHaveProperty("aspect_ratio");
+		expect(reviewed.wording.framing).toContain(
+			"Alibaba Cloud documents starting frames from 2:5 to 5:2",
+		);
+		const tap = parseDerivedVideoRequest(
+			{ ...request(reviewed.token, empty), acceptUnknown: false },
+			"submit",
+		);
+		if (!tap) throw new Error("Queue request did not parse.");
+		expect(await runtime.queue.submit("owner", tap)).toHaveProperty("jobId");
+		expect(postBytes).toEqual([
+			`{"model":"${model}","input":{"duration":5,"resolution":"720p","image_urls":["${startUrl}"],"enable_safety_checker":false}}`,
+		]);
+		expect(opened).toEqual([]);
+	});
+
+	test("Happy Horse 1.0 uses the 2,500-character Chinese prompt limit on its frame key", async () => {
+		model = "happy-horse";
+		runtime = await open();
+		expect(await review({ prompt: "山".repeat(2500) })).toHaveProperty("token");
+		expect(await review({ prompt: "山".repeat(2501) })).not.toHaveProperty("token");
+		expect(await review({ prompt: "a".repeat(5000) })).toHaveProperty("token");
+		expect(await review({ prompt: "a".repeat(5001) })).not.toHaveProperty("token");
+		expect(posts).toEqual([]);
+	});
+
+	test("Grok's base-only scoped entry cannot price the image, and bad options or consent send nothing", async () => {
+		model = "grok-imagine-video-1.5";
+		const base = { kind: "per-second-table", table: { "720p": "28" } } as const;
+		const rateKey = `${model}:first-frame-to-video`;
+		const rates = { ...feed.rates, [rateKey]: base };
+		const digests = { ...bundledPoyoBasis.digests, [rateKey]: row().basis };
+		runtime = await open({
+			feeds: async () => ({
+				poyo: { ...feed, rates },
+				poyoBasis: { ...bundledPoyoBasis, digests },
+			}),
+		});
+		const reviewed = await review();
+		if (!("token" in reviewed)) throw new Error("No Review.");
+		expect(reviewed.quote).toMatchObject({ status: "unknown" });
+		expect(reviewed.requiresConsent).toBe(true);
+		expect(reviewed.wording.framing).toContain("xAI documents that first-frame output follows");
+		expect(reviewed.wording.framing).toContain("Siluet sends the frame link without opening it.");
+		for (const change of [
+			{ aspect_ratio: "auto" },
+			{ aspect_ratio: "adaptive" },
+			{ aspect_ratio: "16:9" },
+			{ ratio: "16:9" },
+			{ resolution: "1080p" },
+		]) {
+			const draft = { options: { ...selected(), ...change } };
+			expect(await review(draft)).not.toHaveProperty("token");
+			const click = parseDerivedVideoRequest(request(reviewed.token, draft), "submit");
+			if (!click) throw new Error("The mutation did not reach Queue validation.");
+			expect(await runtime.queue.submit("owner", click)).not.toHaveProperty("jobId");
+		}
+		const click = parseDerivedVideoRequest(
+			{ ...request(reviewed.token), acceptUnknown: false },
+			"submit",
+		);
+		if (!click) throw new Error("The Queue request did not parse.");
+		expect(await runtime.queue.submit("owner", click)).not.toHaveProperty("jobId");
+		expect(posts).toEqual([]);
+		expect(opened).toEqual([]);
+	});
+
+	test("forged held first-frame keys cannot review or claim", async () => {
+		model = "grok-imagine-video-1.5";
+		runtime = await open();
+		const reviewed = await review();
+		if (!("token" in reviewed)) throw new Error("No Review.");
+		for (const id of [
+			"wan2.2-image-to-video-fast",
+			"wan2.5-image-to-video",
+			"wan2.6-image-to-video",
+			"vidu-q4",
+			"seedance-1.0-pro",
+		]) {
+			const first = request();
+			const forged = {
+				...first,
+				draft: { ...first.draft, model: id },
+				operationKey: { ...first.operationKey, model: id },
+			};
+			const inspect = parseDerivedVideoRequest(forged, "review");
+			if (inspect) expect(await runtime.queue.review("owner", inspect)).not.toHaveProperty("token");
+			const click = parseDerivedVideoRequest(
+				{ ...forged, token: reviewed.token, acceptUnknown: true },
+				"submit",
+			);
+			if (click) expect(await runtime.queue.submit("owner", click)).not.toHaveProperty("jobId");
+		}
+		expect(posts).toEqual([]);
+		expect(opened).toEqual([]);
+	});
+
+	test("an unused Happy Horse Review becomes stale on a framing or price change", async () => {
+		model = "happy-horse";
+		let changed = false;
+		let pricing = true;
+		runtime = await open({
+			feeds: async () => (pricing ? current : {}),
+			wording: (row, input) => {
+				const base = derivedVideoWording(row, input);
+				return changed ? { ...base, framing: `${base.framing} Revised framing terms.` } : base;
+			},
+		});
+		const reviewed = await review({ prompt: "" });
+		if (!("token" in reviewed)) throw new Error("No Review.");
+		const click = parseDerivedVideoRequest(request(reviewed.token, { prompt: "" }), "submit");
+		if (!click) throw new Error("Queue request did not parse.");
+		changed = true;
+		expect(await runtime.queue.submit("owner", click)).not.toHaveProperty("jobId");
+		changed = false;
+		pricing = false;
+		expect(await runtime.queue.submit("owner", click)).not.toHaveProperty("jobId");
+		expect(posts).toEqual([]);
+	});
+
+	test("Grok finishes with a billable unsupported container and Gallery keeps no file", async () => {
+		model = "grok-imagine-video-1.5";
+		media = () => new Response(Uint8Array.of(0x1a, 0x45, 0xdf, 0xa3, 0x80));
+		status = () =>
+			Response.json({
+				code: 200,
+				data: {
+					task_id: taskId,
+					status: "finished",
+					credits_amount: 17,
+					files: [{ file_type: "video", file_url: resultUrl }],
+				},
+			});
+		runtime = await open();
+		const { id } = await queueOnce();
+		now += 10_000;
+		await runtime.jobs.refresh(id);
+		await settle();
+		const job = await summary(id);
+		expect(job).toMatchObject({
+			state: "completed",
+			billing: { status: "reported", credits: "17" },
+		});
+		expect(job?.library).not.toBe("saved");
+		expect(posts).toHaveLength(1);
 	});
 });

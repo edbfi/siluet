@@ -8,6 +8,7 @@ import { seedanceFrameCell } from "../../src/lib/server/providers/poyo/seedance-
 import { optionClass, videoQualifiedClasses } from "../../src/lib/shared/media-catalog/eligibility";
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
 import type { Cell, HeldCell, OfferedCells } from "../../src/lib/shared/video-studio/cells";
+import { firstFrameFramingFor } from "../../src/lib/shared/video-studio/first-frame-framing";
 import {
 	type CellVerdict,
 	cellVerdict,
@@ -229,7 +230,9 @@ export function holds(row: DerivedRow, operation: string, records?: FrameRecords
 		documented.every((cell) => cell.state === "unknown");
 	const container = row.examples?.[operation];
 	return {
-		...(undocumented && { frame: holdSentences.frame }),
+		...(undocumented && {
+			frame: firstFrameFramingFor(row.model, operation)?.hold ?? holdSentences.frame,
+		}),
 		...(saveSeconds(row, operation) === null &&
 			measuredSave(row, operation) === null && {
 				save: unreadDuration(row, operation) ? holdSentences.duration : holdSentences.save,

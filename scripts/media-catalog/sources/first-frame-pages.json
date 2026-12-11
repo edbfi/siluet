@@ -1,0 +1,186 @@
+{
+	"grok": {
+		"url": "https://poyo.ai/models/grok-imagine-video-1-5/llms.txt",
+		"sha256": "7d9b678354956b8b9532ef47894894ffa3852c441404ea1e54ced36442c6d9f7"
+	},
+	"happy": {
+		"url": "https://poyo.ai/models/happy-horse/llms.txt",
+		"sha256": "3d1614c4f853c9014a984d09807acbead2a0a05d7a225abf49ec27c77d9d9e14"
+	},
+	"happy11": {
+		"url": "https://poyo.ai/models/happy-horse-1-1/llms.txt",
+		"sha256": "60f53966abb7855df8ffe9c35052d0ce6c2ff182aeb290dcab13b8fe882dd8cd"
+	},
+	"wan22": {
+		"url": "https://poyo.ai/models/wan-2-2-fast/llms.txt",
+		"sha256": "96bd6e76f5f89af540b9fe064f60c4dce3b0ebe77526cc4574625f7bc02c285c"
+	},
+	"wan25": {
+		"url": "https://poyo.ai/models/wan-2-5/llms.txt",
+		"sha256": "5c58062493223dbf6fd73c9d81a8483a0d2a1e4d2437943ef3028d4756ced42d"
+	},
+	"wan26": {
+		"url": "https://poyo.ai/models/wan-2-6/llms.txt",
+		"sha256": "8726648b764a7619d63ab0d46dec39d0955f492f0a4a6594d9dd48277d2dc81d"
+	},
+	"vidu": {
+		"url": "https://poyo.ai/models/vidu-q4/llms.txt",
+		"sha256": "255a8839884387620011e74949add750bc87d156f8c7094828bdd2d0eebd370e"
+	},
+	"seedance": {
+		"url": "https://poyo.ai/models/seedance-1-pro/llms.txt",
+		"sha256": "d1a8fc7e2543d63208abe3bbbc95dfe9aaf20b1c428c7d22a91599523b04e8f1"
+	},
+	"xaiModels": {
+		"url": "https://docs.grok.com/developers/model-capabilities/video/overview.md",
+		"sections": [
+			{
+				"from": "## Capabilities and specifications",
+				"to": "## Reference-to-video",
+				"quotes": [
+					"`grok-imagine-video-1.5` |",
+					"480p, 720p, 1080p",
+					"Automatic: matches the input image"
+				],
+				"sha256": "a3822554c72e2b3be2ee35637137ee4f04be9436bbf900e4a2cae6655430bc21"
+			},
+			{
+				"from": "## Image-to-video",
+				"to": "## Text-to-video",
+				"quotes": ["becomes the first frame", "matches the still's aspect ratio"],
+				"sha256": "8a0d0a21646d5f99150d9b12034ad8452312a65f63f3d0cc2d439af32feb10b0"
+			}
+		]
+	},
+	"xaiFraming": {
+		"url": "https://docs.grok.com/developers/model-capabilities/video/generation.md",
+		"sections": [
+			{
+				"from": "### Aspect ratio",
+				"to": "### Audio",
+				"quotes": [
+					"Image-to-video output always matches the input image's aspect ratio",
+					"480p",
+					"720p",
+					"1080p"
+				],
+				"sha256": "62d2d29f60dde7be9d4df46ad8d2a7752b8595625780d7f0f5fa61063050ad71"
+			}
+		]
+	},
+	"happyFraming": {
+		"url": "https://www.alibabacloud.com/help/en/model-studio/happyhorse-image-to-video-api-reference",
+		"sections": [
+			{
+				"from": "The HappyHorse I2V model uses a first-frame image",
+				"to": "## Scope",
+				"quotes": ["first-frame image"],
+				"within": {
+					"from": "Alibaba Cloud Model Studio:HappyHorse-I2V based on first frame API reference Last Updated:",
+					"to": "Scope"
+				},
+				"sha256": "00dc719b2b4e6e6e3ad4b2316b224ac0b9df1428dbfd09f92795d80894db3780"
+			},
+			{
+				"from": "Request Body model string",
+				"to": "I2V - based on first frame",
+				"quotes": [
+					"happyhorse-1.1-i2v happyhorse-1.0-i2v",
+					"1:2.5 to 2.5:1",
+					"approximately consistent",
+					"480P 720P 1080P"
+				],
+				"tableCells": true,
+				"sha256": "34e1a488a1face8b0a95b21213d1caf1ac0f743a5e25fe9b32e2992c773c0e0b"
+			},
+			{
+				"from": "How is the video aspect ratio determined?",
+				"to": "Thank you!",
+				"quotes": ["follows the input first-frame image"],
+				"sha256": "c34d05bbb17279078720c9a7b93c6dbcb27a890b93b1cf4f40b23b23e9ac8361"
+			}
+		]
+	},
+	"wanFraming": {
+		"url": "https://www.alibabacloud.com/help/en/model-studio/legacy-image-to-video-api-reference",
+		"sections": [
+			{
+				"from": "The Wanx-I2V model generates",
+				"to": "Scope",
+				"quotes": ["supports only first-frame video generation"],
+				"sha256": "3ceef2e6d896c9a70bce3f9b312f61c307e48ac27bc9df90bae1718e5df1728f"
+			},
+			{
+				"from": "resolution string (optional)",
+				"to": "duration integer (optional)",
+				"quotes": [
+					"wan2.2-i2v-flash: Valid values: 480P, 720P",
+					"wan2.5-i2v-preview: Valid values: 480P, 720P, 1080P",
+					"wan2.6-i2v-flash: Valid values: 720P, 1080P",
+					"wan2.6-i2v: Valid values: 720P, 1080P",
+					"consistent with the aspect ratio of the input image"
+				],
+				"sha256": "dfb57859a3da7e731d49f0789076c89783ced91204facdcc1cf2d2e1d5801086"
+			},
+			{
+				"from": "Q: How do I generate a video",
+				"to": "Q: How do I obtain",
+				"quotes": ["determined by the first frame image", "multiples of 16"],
+				"sha256": "4b7e893b0618bc85c6b16cab106068a7e31d121c29d6b69879856b15a96285f3"
+			}
+		]
+	},
+	"wan25Variant": {
+		"url": "https://docs.modelstudio.console.alibabacloud.com/en/model-studio/wan2-5-i2v.md",
+		"sections": [
+			{
+				"from": "# wan2.5-i2v-preview",
+				"to": "## Context Limits",
+				"quotes": ["wan2.5-i2v-preview", "Input Modality", "Image"],
+				"tableCells": true,
+				"sha256": "b1949e0bd388d7e0cdead44263be21935f3f9d2e2ea27f45e4f76c53ce274bf9"
+			}
+		]
+	},
+	"viduFraming": {
+		"url": "https://poyo.ai/models/vidu-q4",
+		"sections": [
+			{
+				"from": "Vidu Q4 Image to Video",
+				"to": "Vidu Q4 Reference to Video",
+				"quotes": [
+					"animates it as the first frame",
+					"follows the image's aspect ratio",
+					"generate_audio are not accepted"
+				],
+				"sha256": "483fb1460b89652ed152cf66b5848a7bdde949ad21f0810071fee6a9d6681d11"
+			}
+		]
+	},
+	"seedanceDefault": {
+		"url": "https://docs.byteplus.com/docs/en/modelark/create-video-generation-task-api.md",
+		"sections": [
+			{
+				"from": "**ratio** `string` `Default adaptive`",
+				"to": "**duration** `integer`",
+				"quotes": ["automatically selects an aspect ratio based on the task type and input"],
+				"sha256": "f4bbb6886ffc5bf7527fd4a18b10c4bee206da4fd341f5beec45da634fabbe6e"
+			}
+		]
+	},
+	"seedanceCropping": {
+		"url": "https://docs.byteplus.com/docs/en/modelark/seedance-1-0-pro-pro-fast.md",
+		"sections": [
+			{
+				"from": "## The frame size following",
+				"to": "## ",
+				"quotes": [
+					"Seedance\\-1.0\\-pro",
+					"1:1, 3:4, 4:3, 16:9, 9:16, 21:9",
+					"cropping to the closest applicable ratio"
+				],
+				"sha256": "91bc76d12e45cf156198871f55e97006197750787d9c12ce89d93b51dc9b9e4b"
+			}
+		]
+	}
+}
