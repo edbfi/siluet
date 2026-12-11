@@ -257,6 +257,9 @@ import type { Plugin } from "vite";
  * production and WAV fixture builds each emit 714,872 bytes, 10,120 under the cap.
  * Authenticated /video/__data.json with identical jobs and settings (identity encoding) fell
  * from 15,738 to 10,772 bytes in production and from 15,746 to 10,780 in the WAV fixture.
+ * The Wan 2.6 size admission on main at 07d799d emitted 723,338 bytes. Keeping video Review
+ * representatives out of the browser reduced that to 720,984 bytes, leaving 4,008 bytes
+ * under the same ceiling.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on

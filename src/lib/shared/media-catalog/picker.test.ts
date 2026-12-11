@@ -216,14 +216,6 @@ test("a ToAPIs text key held after its container settled is listed Review-only w
 			operations: ["text-to-video"],
 			reason: "ToAPIs does not document this model's video frame size",
 		},
-		// Rule 7 settled its container, but its 720p check returned a 1080p frame.
-		{
-			provider: "toapis",
-			model: "wan2.6",
-			media: "video",
-			operations: ["text-to-video"],
-			reason: "ToAPIs returned a larger video than this model's documented frame size",
-		},
 	]);
 	// Each inventory entry holds it on frames, and it never queues.
 	for (const row of held) {
@@ -241,7 +233,7 @@ test("the video picker's Review-only groups list each provider with rows, and no
 		reviewOnlyGroups(reviewOnlyVideoRows).map(({ provider, rows }) => [provider, rows.length]),
 	).toEqual([
 		["poyo", ofProvider(reviewOnlyVideoRows, "poyo").length],
-		["toapis", 3],
+		["toapis", 2],
 	]);
 	const poyoOnly = ofProvider(reviewOnlyVideoRows, "poyo");
 	expect(reviewOnlyGroups(poyoOnly).map(({ provider }) => provider)).toEqual(["poyo"]);
