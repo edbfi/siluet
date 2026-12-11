@@ -1,5 +1,6 @@
-import { rm } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { expect } from "@playwright/test";
+import { sql } from "drizzle-orm";
 import { openInstallation } from "../../src/lib/server/db/installation";
 import { createDiagnostics } from "../../src/lib/server/services/diagnostics/recorder";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
@@ -9,6 +10,7 @@ import { test as studioTest } from "./studio-test";
 
 const path = "/settings/diagnostics";
 const job = "e9224436-13ac-400f-a805-2a7c33beaffa";
+const noEventsJob = "0048e96b-25ab-4b54-b023-b88f4fc7f58d";
 const requestId = "fixture-upload-refusal";
 const key = "sk-private-sentinel-for-diagnostics";
 const prompt = "Blue feather under a small bridge";
@@ -21,7 +23,17 @@ const test = studioTest.extend<{ directory: string }>({
 		const directory = await createOwnerDirectory();
 		try {
 			const installation = await openInstallation(directory);
-			await installation.close();
+			try {
+				await installation.use((db) =>
+					db.run(sql`INSERT INTO image_job
+					(id,binding,provider,revision,quote,state,model,operation,created_at,poll_deadline)
+					VALUES
+					(${job},${job},'toapis',1,'{"status":"unknown","reason":"missing-feed"}','rejected','doubao-seedream-5-5','edit',0,120000),
+					(${noEventsJob},${noEventsJob},'toapis',1,'{"status":"unknown","reason":"missing-feed"}','rejected','doubao-seedream-5-5','edit',0,120000)`),
+				);
+			} finally {
+				await installation.close();
+			}
 			const recorder = await createDiagnostics(directory, { interval: null });
 			try {
 				for (let i = 1; i <= 105; i++) {
@@ -204,17 +216,20 @@ test("diagnostic data needs a current bearer and a same-origin read", async ({
 		const current = await signInOwner(page, studio.origin.origin, password);
 		if (!("bearer" in current)) throw new Error("Missing test bearer");
 		const url = studio.origin.origin + path;
-		const data = `${url}/__data.json?job=${job}`;
+		const data = `${url}/__data.json?job=${job}&report=latest`;
 		const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 		const allowed = await page.request.get(data, { headers: bearer(current.bearer) });
 		expect(allowed.status()).toBe(200);
 		expect(allowed.headers()["cache-control"]).toBe("no-store");
 		const payload = await allowed.text();
 		expect(payload).toContain(requestId);
+		expect(payload).toContain("Siluet provider support report");
 		for (const secret of [key, prompt, filename, absolutePath])
 			expect(payload).not.toContain(secret);
 
-		const shell = await page.request.get(url, { headers: bearer(current.bearer) });
+		const shell = await page.request.get(`${url}?job=${job}&report=latest`, {
+			headers: bearer(current.bearer),
+		});
 		expect(shell.status()).toBe(200);
 		expect(await shell.text()).not.toContain(requestId);
 		for (const [status, headers] of [
@@ -226,7 +241,306 @@ test("diagnostic data needs a current bearer and a same-origin read", async ({
 			const response = await page.request.get(data, { headers, maxRedirects: 0 });
 			expect(response.status()).toBe(status);
 			expect(response.headers()["cache-control"]).toBe("no-store");
-			expect(await response.text()).not.toContain(requestId);
+			const body = await response.text();
+			expect(body).not.toContain(requestId);
+			expect(body).not.toContain("Siluet provider support report");
+		}
+	} finally {
+		await studio.stop();
+	}
+});
+
+test("the built report exports the same redacted text in both themes and keeps pasted prompts in the dialog", async ({
+	browserName,
+	page,
+	context,
+	directory,
+}) => {
+	const studio = await startStudio(directory);
+	try {
+		const password = crypto.randomUUID();
+		const origin = studio.origin.origin;
+		await claimOwner(page, studio, password);
+		await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
+		await page.setViewportSize({ width: 320, height: 720 });
+		await page.goto(`${origin}/jobs`);
+		const jobsReport = page.locator(`#job-${job}`).getByRole("link", { name: "Report problem" });
+		await expect(
+			page.locator(`#job-${noEventsJob}`).getByRole("link", { name: "Report problem" }),
+		).toHaveCount(0);
+		await jobsReport.press("Enter");
+
+		const dialog = page.getByRole("dialog", { name: "Provider support report" });
+		const preview = dialog.getByRole("textbox", { name: "Report preview" });
+		const close = dialog.getByRole("button", { name: "Close", exact: true });
+		const copy = dialog.getByRole("button", { name: "Copy", exact: true });
+		const download = dialog.getByRole("button", { name: "Download", exact: true });
+		const add = dialog.getByRole("button", { name: "Add prompt" });
+		const input = dialog.getByRole("textbox", { name: "Paste a prompt" });
+		await expect(close).toBeFocused();
+		await expect(add).toHaveAttribute("aria-expanded", "false");
+		await expect(preview).toHaveValue(
+			/Provider request ID \(x-request-id\): fixture-upload-refusal/,
+		);
+		await expect(preview).toHaveValue(/Prompt \(included by you\)\n {2}not included/);
+		await expect(dialog).toHaveCSS("background-color", "rgb(29, 41, 59)");
+		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+		const bounds = await dialog.boundingBox();
+		expect(bounds?.x).toBeGreaterThanOrEqual(0);
+		expect((bounds?.x ?? 0) + (bounds?.width ?? 0)).toBeLessThanOrEqual(320);
+
+		const requests: string[] = [];
+		page.on("request", (request) => requests.push(`${request.url()} ${request.postData() ?? ""}`));
+		const manual = "BROWSER_ONLY_PROMPT walks at dusk";
+		const pastedKey = "sk-private-BROWSERKEYMARKER-diagnostics";
+		const pastedLink = "https://private.example/download?token=BROWSERLINKMARKER";
+		const pastedPath = "/home/private/BROWSERPATHMARKER";
+		const pastedEmail = "BROWSEREMAILMARKER@private.example";
+		await add.press("Enter");
+		await expect(
+			dialog.getByText(/Do not send API Keys, signed URLs, full prompts, or private media/),
+		).toBeVisible();
+		await input.fill(
+			`${manual} ${pastedKey} ${pastedLink} ${pastedPath} ${pastedEmail}\n${"界".repeat(6000)}`,
+		);
+		await expect(preview).toHaveValue(
+			/BROWSER_ONLY_PROMPT walks at dusk \[token hidden\] \[URL hidden\] \[path hidden\] \[email hidden\]/,
+		);
+		const expected = await preview.inputValue();
+		const promptText = expected
+			.split("Prompt (included by you)\n")[1]
+			.split("\n\nSiluet withheld")[0];
+		expect(Buffer.byteLength(promptText)).toBeLessThanOrEqual(16 * 1024);
+		expect(Buffer.byteLength(promptText)).toBeGreaterThan(16 * 1024 - 3);
+
+		await page.evaluate(() => {
+			Object.defineProperty(navigator.clipboard, "writeText", {
+				configurable: true,
+				value: () => Promise.reject(new Error("Fixture clipboard denial")),
+			});
+		});
+		await copy.press("Enter");
+		await expect(dialog.getByRole("alert")).toHaveText("Copy failed. Select the text and copy it.");
+		await expect(preview).toBeFocused();
+		expect(
+			await preview.evaluate((element) => {
+				const area = element as HTMLTextAreaElement;
+				return [area.selectionStart, area.selectionEnd];
+			}),
+		).toEqual([0, expected.length]);
+		expect(await preview.inputValue()).toBe(expected);
+
+		const [file] = await Promise.all([page.waitForEvent("download"), download.press("Enter")]);
+		expect(file.suggestedFilename()).toMatch(/^siluet-report-toapis-\d{8}T\d{6}Z\.txt$/u);
+		const exported = await readFile(await file.path(), "utf8");
+		expect(exported).toBe(expected);
+		for (const marker of [
+			key,
+			prompt,
+			filename,
+			absolutePath,
+			"BROWSERKEYMARKER",
+			"BROWSERLINKMARKER",
+			"BROWSERPATHMARKER",
+			"BROWSEREMAILMARKER",
+		]) {
+			expect(exported).not.toContain(marker);
+			expect(await preview.inputValue()).not.toContain(marker);
+		}
+		await page.evaluate(() => {
+			Object.defineProperty(navigator.clipboard, "writeText", {
+				configurable: true,
+				value: () =>
+					new Promise<void>((resolve) => {
+						document.addEventListener("fixture-clipboard-release", () => resolve(), { once: true });
+					}),
+			});
+		});
+		await copy.press("Enter");
+		await expect(dialog.getByRole("status")).toHaveCount(0);
+		await page.evaluate(() => document.dispatchEvent(new Event("fixture-clipboard-release")));
+		await expect(dialog.getByRole("status")).toHaveText("Copied");
+		if (browserName === "chromium") {
+			await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+			await page.evaluate(() => Reflect.deleteProperty(navigator.clipboard, "writeText"));
+			await copy.press("Enter");
+			await expect(dialog.getByRole("status")).toHaveText("Copied");
+			expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(expected);
+		}
+		const stored = await context.storageState({ indexedDB: true });
+		const sessionStorage = await page.evaluate(() => ({ ...window.sessionStorage }));
+		for (const value of [manual, pastedKey, pastedLink, pastedPath, pastedEmail, requestId]) {
+			expect(JSON.stringify([stored, sessionStorage, requests, page.url()])).not.toContain(value);
+		}
+
+		await input.fill("");
+		await expect(preview).toHaveValue(/not included/);
+		await input.fill(manual);
+		await add.press("Enter");
+		await expect(preview).not.toHaveValue(/BROWSER_ONLY_PROMPT/);
+		await add.press("Enter");
+		await expect(input).toHaveValue("");
+		await input.fill(manual);
+		await page.keyboard.press("Escape");
+		await expect(dialog).toHaveCount(0);
+		await expect(page.getByRole("heading", { name: "Diagnostic log" })).toBeFocused();
+		await expect(page).not.toHaveURL(/[?&]report=/);
+
+		await page.emulateMedia({ colorScheme: "light" });
+		const row = page.getByRole("list", { name: "Diagnostic log" }).getByRole("listitem").first();
+		await row.getByRole("button", { name: /upload stopped/ }).press("Enter");
+		const eventReport = row.getByRole("link", { name: "Report problem" });
+		const selector = await eventReport.getAttribute("href");
+		if (!selector) throw new Error("Missing report link");
+		await eventReport.press("Enter");
+		await expect(dialog).toHaveCSS("background-color", "rgb(255, 255, 255)");
+		await expect(preview).not.toHaveValue(/BROWSER_ONLY_PROMPT/);
+		await close.press("Enter");
+		await expect(eventReport).toBeFocused();
+		await expect(page).not.toHaveURL(/[?&]report=/);
+		await expect(dialog).toHaveCount(0);
+
+		// Focus Add prompt while the report mounts, before Ark's queued initial focus.
+		await eventReport.evaluate((link) => {
+			if (!(link instanceof HTMLAnchorElement)) throw new Error("Missing report link");
+			return new Promise<void>((resolve) => {
+				const observer = new MutationObserver(() => {
+					const button = document.querySelector<HTMLButtonElement>(
+						'[role="dialog"][data-state="open"] button[aria-controls$="-prompt"]',
+					);
+					if (!button) return;
+					observer.disconnect();
+					button.focus();
+					requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+				});
+				observer.observe(document.body, { childList: true, subtree: true });
+				link.click();
+			});
+		});
+		await expect(add).toBeFocused();
+		await page.keyboard.press("Enter");
+		await input.fill(manual);
+		// Browser navigation between selectors remounts the report without restoring the prompt.
+		const reportData = (report: boolean) =>
+			page.waitForResponse((response) => {
+				const url = new URL(response.url());
+				return url.pathname === `${path}/__data.json` && url.searchParams.has("report") === report;
+			});
+		const [back] = await Promise.all([reportData(false), page.goBack()]);
+		expect(back.status()).toBe(200);
+		await expect(dialog).toHaveCount(0);
+		await expect(row.getByRole("button", { name: /upload stopped/ })).toBeVisible();
+		const [forward] = await Promise.all([reportData(true), page.goForward()]);
+		expect(forward.status()).toBe(200);
+		await expect(close).toBeFocused();
+		await expect(preview).toHaveValue(/Prompt \(included by you\)\n {2}not included/);
+		await expect(preview).not.toHaveValue(/BROWSER_ONLY_PROMPT/);
+
+		await add.press("Enter");
+		await input.fill(manual);
+		const alternate = new URL(selector, origin);
+		const selected = alternate.searchParams.get("report");
+		alternate.searchParams.delete("job");
+		alternate.searchParams.set("report", `${selected?.split(".")[0]}.105`);
+		await page.goto(alternate.href);
+		await expect(preview).toHaveValue(/Provider: Poyo\.ai/);
+		await expect(preview).not.toHaveValue(/BROWSER_ONLY_PROMPT/);
+		await expect(close).toBeFocused();
+
+		await add.press("Enter");
+		await input.fill(manual);
+		const other = await context.newPage();
+		try {
+			await other.goto(`${origin}/`);
+			await other.getByRole("button", { name: "Sign out" }).press("Enter");
+			await expect(page).toHaveURL(`${origin}/sign-in`);
+			await expect(dialog).toHaveCount(0);
+			await signInOwner(page, origin, password);
+			await page.goto(`${origin}${selector}`);
+			await expect(preview).toHaveValue(/Prompt \(included by you\)\n {2}not included/);
+		} finally {
+			await other.close();
+		}
+	} finally {
+		await studio.stop();
+	}
+});
+
+test("the built Jobs and log expose provider reports by job membership", async ({
+	page,
+	directory,
+}) => {
+	const batch = crypto.randomUUID();
+	const installation = await openInstallation(directory);
+	try {
+		await installation.use((db) =>
+			db.run(sql`INSERT INTO image_batch
+				(id,binding,provider,revision,model,operation,terms_digest,disclosure_version,quote,
+					accepted_unknown,request_count,retry_limit,created_at,deadline,closed_reason,closed_at)
+				VALUES (${batch},${batch},'toapis',1,'doubao-seedream-5-5','edit','fixture',
+					'fixture','{"status":"unknown","reason":"missing-feed"}',1,1,0,0,120000,'interrupted',1)`),
+		);
+	} finally {
+		await installation.close();
+	}
+	const diagnostics = await createDiagnostics(directory, { interval: null });
+	const { generation } = diagnostics;
+	let unreportable: number[];
+	try {
+		diagnostics.record({
+			type: "app.batch.interrupted",
+			provider: "toapis",
+			ids: { job: batch },
+		});
+		diagnostics.record({
+			type: "upload.waiting",
+			provider: "toapis",
+			ids: { job: noEventsJob },
+			detail: { position: 1, copy: 1, wait: "line" },
+		});
+		diagnostics.record({ type: "app.scratch.unremoved", ids: { job: noEventsJob } });
+		await diagnostics.flush();
+		unreportable =
+			(await diagnostics.logPage({ job: noEventsJob }))?.events.map(({ id }) => id) ?? [];
+		expect(unreportable).toHaveLength(2);
+	} finally {
+		await diagnostics.close();
+	}
+	const studio = await startStudio(directory);
+	try {
+		const origin = studio.origin.origin;
+		await claimOwner(page, studio, crypto.randomUUID());
+		await page.goto(`${origin}/jobs`);
+		await expect(
+			page.locator(`#job-${noEventsJob}`).getByRole("link", { name: "Report problem" }),
+		).toHaveCount(0);
+		await page
+			.locator(`#job-${batch}`)
+			.getByRole("link", { name: "Report problem" })
+			.press("Enter");
+		const dialog = page.getByRole("dialog", { name: "Provider support report" });
+		const preview = dialog.getByRole("textbox", { name: "Report preview" });
+		await expect(preview).toHaveValue(
+			/An image batch's dispatch was interrupted.*Provider: ToAPIs/su,
+		);
+		await dialog.getByRole("button", { name: "Close", exact: true }).press("Enter");
+		await expect(page).not.toHaveURL(/[?&]report=/u);
+		await expect(page.getByRole("heading", { name: "Diagnostic log" })).toBeFocused();
+		await page.getByRole("button", { name: /dispatch was interrupted/ }).press("Enter");
+		await page.getByRole("link", { name: "Report problem" }).press("Enter");
+		await expect(preview).toHaveValue(
+			/An image batch's dispatch was interrupted.*Provider: ToAPIs/su,
+		);
+
+		const copyLog = `${origin}${path}?job=${noEventsJob}`;
+		await page.goto(`${copyLog}&report=latest`);
+		await expect(page.getByText("No provider problem to report for this job.")).toBeVisible();
+		for (const name of [/scratch file/, /waiting in line/])
+			await page.getByRole("button", { name }).press("Enter");
+		await expect(page.getByRole("link", { name: "Report problem" })).toHaveCount(0);
+		for (const id of unreportable) {
+			await page.goto(`${copyLog}&report=${generation}.${id}`);
+			await expect(page.getByText("This event's report is no longer available.")).toBeVisible();
 		}
 	} finally {
 		await studio.stop();

@@ -30,12 +30,11 @@ import { isFrameOperation } from "#lib/shared/media-catalog/frame-roles.ts";
 import {
 	parsePickerToken,
 	pickerToken,
-	queuedVideoChoices,
+	type ReviewOnlyRow,
 	reviewOnlyFamily,
 	reviewOnlyGroups,
-	reviewOnlyVideoRows,
 	videoRowLabel,
-} from "#lib/shared/media-catalog/picker.ts";
+} from "#lib/shared/media-catalog/picker-row.ts";
 import type { QueueKey, VideoQueueOperation } from "#lib/shared/media-catalog/queue-row.ts";
 import type { RatioInput, RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import { releasedModels, releasedVideoOperations } from "#lib/shared/media-catalog/registry.ts";
@@ -270,9 +269,7 @@ const shippedPoyo = new Set<string>(
 	releasedVideoOperations.filter(({ key }) => key.provider === "poyo").map(({ key }) => key.model),
 );
 const queueProviders = ["poyo", "toapis"] as const;
-const queueVideoModels = queuedVideoChoices.filter(
-	(row) => row.provider !== "poyo" || !shippedPoyo.has(row.model),
-);
+
 const derivedPickerValue = (provider: QueueKey["provider"], model: string) =>
 	provider === "poyo" ? model : pickerToken({ provider, model });
 const providerName = (provider: QueueKey["provider"]) =>
@@ -485,14 +482,12 @@ function switchMode(key: string) {
 	edit();
 }
 // The ToAPIs note names the Poyo.ai modes and the picker's reason for any remaining hold.
-const poyoSeedance = [...queuedVideoChoices, ...reviewOnlyVideoRows].find(
-	(row) => row.provider === "poyo" && row.model === "seedance-2.5",
-);
+const poyoSeedance = $derived(data.poyoSeedance);
 const poyoSeedanceModes = new Intl.ListFormat("en").format(
 	derivedOperationsOf("poyo", "seedance-2.5").map((mode) => operationNames[mode]),
 );
 // A Review-only derived row. Choosing it sets the shipped draft aside, so nothing can queue.
-let reviewOnly = $state.raw<(typeof reviewOnlyVideoRows)[number] | null>(null);
+let reviewOnly = $state.raw<ReviewOnlyRow | null>(null);
 // Keep the prompt and any compatible setting. Apply the target's defaults to the rest.
 /** Changing a derived operation starts its options and media fields afresh. */
 function chooseDerived(provider: QueueKey["provider"], model: string, chosen: VideoQueueOperation) {
@@ -553,10 +548,10 @@ function switchModel(id: string) {
 	const selectedProvider = selected?.provider ?? "poyo";
 	const selectedModel = selected?.model ?? id;
 	reviewOnly =
-		reviewOnlyVideoRows.find(
+		data.reviewOnlyVideoRows.find(
 			(row) => row.provider === selectedProvider && row.model === selectedModel,
 		) ?? null;
-	const queued = queueVideoModels.find(
+	const queued = data.queueVideoModels.find(
 		(row) => row.provider === selectedProvider && row.model === selectedModel,
 	);
 	derivedRow = null;
@@ -1025,14 +1020,14 @@ const frame = css({
 					{/each}
 					{#each queueProviders as id (id)}
 						<optgroup label={`${reviewOnlyFamily("video", id)} · Queue`}>
-							{#each queueVideoModels.filter((row) => row.provider === id) as row (row.model)}
+							{#each data.queueVideoModels.filter((row) => row.provider === id) as row (row.model)}
 								<option value={derivedPickerValue(id, row.model)}>
 									{videoRowLabel(row.model)}
 								</option>
 							{/each}
 						</optgroup>
 					{/each}
-					{#each reviewOnlyGroups(reviewOnlyVideoRows) as group (group.provider)}
+					{#each reviewOnlyGroups(data.reviewOnlyVideoRows) as group (group.provider)}
 						<optgroup label={reviewOnlyFamily("video", group.provider)}>
 							{#each group.rows as row (row.model)}
 								<option value={derivedPickerValue(group.provider, row.model)}>
