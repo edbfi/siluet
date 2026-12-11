@@ -1,6 +1,6 @@
 import { appendFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import sharp from "sharp";
 import { rssCeilingsMiB } from "../../src/lib/server/services/gallery/budgets";
 import { qwenWebpMaxSide } from "../../src/lib/shared/image-studio/local-webp";
@@ -104,6 +104,13 @@ try {
 		const bounds = await generateGalleryBounds(["png67", "adam7at67"]);
 		try {
 			const { png67, adam7at67 } = bounds.files;
+			const galleryInputs = [png67, adam7at67].map(({ path, width, height, size, sha256 }) => ({
+				name: basename(path),
+				width,
+				height,
+				encodedBytes: size,
+				sha256,
+			}));
 			for (const mode of modes) {
 				const measured = candidates.filter((candidate) => candidate.mode === mode);
 				const peak = ({ result }: (typeof measured)[number]) =>
@@ -120,14 +127,16 @@ try {
 					);
 					const { name } = evidence;
 					await report({
-						...(qwen ? { ...evidence, head } : { name }),
+						...(qwen ? { ...evidence, head, galleryInputs } : { name }),
 						ceilingMiB: ceiling,
 						...result,
 					});
 					if (
 						result.peakMiB > ceiling ||
 						result.stagesMs.cleanup > 30_000 ||
-						!result.concurrency?.overlapped ||
+						(qwen
+							? !(result.decodeOverlap && result.decodeOverlap.overlapMs > 0)
+							: !result.concurrency?.overlapped) ||
 						result.outcomes.join() !== "saved,saved,read,read,read,read,prepared"
 					) {
 						throw new Error(`The combined ${name} scenario missed the Gallery bounds.`);

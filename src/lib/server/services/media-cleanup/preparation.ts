@@ -105,14 +105,12 @@ export function createMediaPreparation(
 	{
 		shutdown,
 		cleaners = qualified,
-		prepareStillWebp = prepareWebp,
 		deadlineMs = preparationMs,
 		monotonic = () => performance.now(),
 		readCleaning = mediaCleaning(installation).read,
 	}: {
 		shutdown?: AbortSignal;
 		cleaners?: Cleaners;
-		prepareStillWebp?: typeof prepareWebp;
 		deadlineMs?: number;
 		monotonic?: () => number;
 		/** The setting in force at admission decides the mode. A failed read refuses. */
@@ -198,9 +196,7 @@ export function createMediaPreparation(
 			noted?.(cleaning);
 			const webp =
 				mime === "image/webp"
-					? await race(
-							prepareStillWebp(input, { clean: cleaning.enabled, signal: stopped, profile }),
-						)
+					? await race(prepareWebp(input, { clean: cleaning.enabled, signal: stopped, profile }))
 					: null;
 			const cleaned =
 				webp ??

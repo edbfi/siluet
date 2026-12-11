@@ -5,7 +5,8 @@
 // disk through an injected transport into the production download, verification and
 // publication, in a temporary data directory. It prints
 // one line, `GALLERY-BUDGET ` and its JSON figures, also appended to $GITHUB_STEP_SUMMARY when
-// set. Times are recorded; only peak RSS is ever gated.
+// set. The combined Qwen measurement also requires pixel decodes to overlap while both
+// Gallery read buffers are held.
 //
 // - save <file>: one download, verification and publication.
 // - saves <file> <file>: two saves through the Save worker, with its two transfers and one
@@ -37,6 +38,7 @@ import { imageJobContract } from "../../src/lib/server/services/queue/contract";
 import { galleryProfile, largeImageKeys } from "../../src/lib/shared/gallery/limits";
 import { qwenWebpProfile } from "../../src/lib/shared/image-studio/local-webp";
 import type { WavPreparationMeasurement } from "../media-cleanup/wav-preparation";
+import { trackDecodeOverlap } from "./decode-overlap";
 
 // The calibration runs before the database, sharp and the Gallery modules load, because their
 // start-up peak would otherwise hide it; they load afterwards.
@@ -210,7 +212,7 @@ async function outcome({ sql }: Modules, installation: RuntimeInstallation, id: 
 
 /** Peak counts of the stages that ran together. */
 type Concurrency = Record<string, number | boolean>;
-const counter = (concurrency: Concurrency, name: string) => {
+const counter = (concurrency: Concurrency, name: string, count?: (running: number) => void) => {
 	let running = 0;
 	concurrency[name] = 0;
 	return {
@@ -220,10 +222,13 @@ const counter = (concurrency: Concurrency, name: string) => {
 		/** Count one more running; the returned function, once, counts it finished. */
 		enter() {
 			concurrency[name] = Math.max(Number(concurrency[name]), ++running);
+			count?.(running);
 			let left = false;
 			return () => {
-				if (!left) running--;
+				if (left) return;
 				left = true;
+				running--;
+				count?.(running);
 			};
 		},
 		async around<T>(work: () => Promise<T>) {
@@ -237,8 +242,6 @@ const counter = (concurrency: Concurrency, name: string) => {
 	};
 };
 
-type Verification = { started?: number; finished?: number };
-
 /**
  * Save each file through the production Save worker, which runs two image transfers at once and
  * verifies one at a time, each with the profile its job takes. `verifying` runs as each
@@ -251,7 +254,7 @@ async function workerSaves(
 	concurrency: Concurrency,
 	stages: Record<string, number>,
 	job: ProfileJob,
-	verifying?: (verification: Verification) => void,
+	verifying?: (isActive: () => boolean) => void,
 	members = 0,
 ) {
 	const ids = paths.map(() => crypto.randomUUID());
@@ -288,20 +291,10 @@ async function workerSaves(
 			return perSet?.get(setOf(args[0]))?.around(transfer) ?? transfer();
 		},
 		verify: (...args) =>
-			verifications.around(async () => {
-				const name = `verify${++verified}`;
-				if (!verifying) return timed(stages, name, () => modules.verifyImage(...args));
-				const verification: Verification = {};
-				verifying(verification);
-				return timed(stages, name, async () => {
-					const work = modules.verifyImage(...args);
-					verification.started = performance.now();
-					try {
-						return await work;
-					} finally {
-						verification.finished = performance.now();
-					}
-				});
+			verifications.around(() => {
+				const number = ++verified;
+				verifying?.(() => verifications.running === 1 && verified === number);
+				return timed(stages, `verify${number}`, () => modules.verifyImage(...args));
 			}),
 	});
 	for (const id of ids)
@@ -674,29 +667,16 @@ async function createQwenPreparation(
 	installation: RuntimeInstallation,
 	enabled: boolean,
 ) {
-	const [{ createScratchPool }, { createStages }, { prepareWebp }] = await Promise.all([
+	const [{ createScratchPool }, { createStages }] = await Promise.all([
 		import("../../src/lib/server/services/media-staging/scratch"),
 		import("../../src/lib/server/services/media-staging/stages"),
-		import("../../src/lib/server/services/media-cleanup/webp"),
 	]);
 	const scratch = createScratchPool(installation);
 	await scratch.reclaim();
 	const stages = createStages(await scratch.scope("image"));
 	const scope = { owner: "fixture", session: "fixture", draft: crypto.randomUUID() };
-	let started = 0;
-	let finished = 0;
 	const prepareMedia = modules.createMediaPreparation(installation, {
 		readCleaning: async () => ({ enabled, revision: 0 }),
-		async prepareStillWebp(...args) {
-			// A valid fixture has reached the first full decode when the call yields.
-			const work = prepareWebp(...args);
-			started = performance.now();
-			try {
-				return await work;
-			} finally {
-				finished = performance.now();
-			}
-		},
 	});
 	return {
 		async prepare(path: string) {
@@ -711,13 +691,6 @@ async function createQwenPreparation(
 				throw new Error("Preparation produced an unexpected stage.");
 			return "prepared";
 		},
-		overlapMs(verification: Verification) {
-			if (!started || !finished || !verification.started || !verification.finished) return 0;
-			return Math.max(
-				0,
-				Math.min(verification.finished, finished) - Math.max(verification.started, started),
-			);
-		},
 		async close() {
 			await stages.close();
 			if (scratch.used !== 0) throw new Error("Preparation left a scratch reservation.");
@@ -730,6 +703,7 @@ type QwenPreparation = Awaited<ReturnType<typeof createQwenPreparation>>;
 type Run = {
 	outcomes: (string | null)[];
 	concurrency?: Concurrency;
+	decodeOverlap?: ReturnType<ReturnType<typeof trackDecodeOverlap>["evidence"]>;
 	disk?: Awaited<ReturnType<typeof backoffSaves>>["disk"];
 	wav?: WavPreparationMeasurement;
 };
@@ -832,7 +806,16 @@ async function run(
 	let wav: WavPreparationMeasurement | undefined;
 	const saved = await seedSaved(modules, installation, readPath);
 	await setup();
-	const reads = counter(concurrency, "reads");
+	// Scope the probe to this qualification. Sharp's metadata reads never call toBuffer.
+	using trace = qwen ? trackDecodeOverlap(modules.sharp.prototype) : undefined;
+	const saveModules = trace
+		? {
+				...modules,
+				verifyImage: (...args: Parameters<Modules["verifyImage"]>) =>
+					trace.during("gallery", () => modules.verifyImage(...args)),
+			}
+		: modules;
+	const reads = counter(concurrency, "reads", trace?.countReads);
 	// The permits bound reads in flight, not the buffers they leave: as with the four-read
 	// pattern, one pair finishes first and its buffers stay resident until a collection.
 	const finished = await Promise.all(
@@ -840,55 +823,58 @@ async function run(
 	);
 	// The next pair holds its buffers until the saves and the cleanup finish.
 	const held = await Promise.all([0, 1].map(() => openRead(modules, gallery, saved.id, reads)));
-	const cleanup = Promise.withResolvers<string>();
-	void cleanup.promise.catch(() => {}); // The saves settle before the cleanup result is checked.
-	let firstVerification: Verification | undefined;
+	const prepareInput = async (isVerifying: () => boolean) => {
+		if (!wavPreparation)
+			return qwen ? qwen.prepare(cleanupPath) : prepare(modules, installation, cleanupPath);
+		using slot = modules.acquirePreparation(installation);
+		wav = await slot.track(wavPreparation.measureWavPreparation(cleanupPath, 32_000_000, true));
+		// Check that WAV preparation finished during the first verification with both reads held.
+		concurrency.wavDuringVerify = isVerifying() && reads.running === 2;
+		return wav.outcome;
+	};
+	let cleaning: Promise<string> | undefined;
 	concurrency.overlapped = false;
-	const outcomes = await timed(stages, "combined", async () => {
-		const saves = workerSaves(
-			modules,
-			installation,
-			[first, second],
-			concurrency,
-			stages,
-			job,
-			(verification) => {
-				if (firstVerification) return;
-				firstVerification = verification;
-				concurrency.overlapped = reads.running === 2;
-				const cleaning = timed(stages, "cleanup", async () => {
-					if (!wavPreparation)
-						return qwen ? qwen.prepare(cleanupPath) : prepare(modules, installation, cleanupPath);
-					using slot = modules.acquirePreparation(installation);
-					wav = await slot.track(
-						wavPreparation.measureWavPreparation(cleanupPath, 32_000_000, true),
+	try {
+		const outcomes = await timed(stages, "combined", async () => {
+			const saveOutcomes = await workerSaves(
+				saveModules,
+				installation,
+				[first, second],
+				concurrency,
+				stages,
+				job,
+				(isVerifying) => {
+					if (cleaning) return;
+					if (!trace) concurrency.overlapped = isVerifying() && reads.running === 2;
+					const work = () => prepareInput(isVerifying);
+					cleaning = timed(stages, "cleanup", () =>
+						trace ? trace.during("preparation", work) : work(),
 					);
-					// Check the first verification's own lifetime and both held reads.
-					concurrency.wavDuringVerify = verification.finished === undefined && reads.running === 2;
-					return wav.outcome;
-				});
-				cleaning.then(cleanup.resolve, cleanup.reject);
-			},
-		);
-		const saveOutcomes = await saves;
-		if (!firstVerification) throw new Error("No Save verification started the preparation.");
-		const prepared = await cleanup.promise;
-		if (qwen) {
-			// These responses have held both read permits since before the first verification.
-			const overlapMs = qwen.overlapMs(firstVerification);
-			concurrency.webpDuringVerifyMs = Math.floor(overlapMs);
-			concurrency.readsHeldDuringWebp = reads.running;
-			concurrency.overlapped =
-				concurrency.overlapped && reads.running === 2 && concurrency.webpDuringVerifyMs > 0;
+					void cleaning.catch(() => {}); // The saves settle before preparation is checked.
+				},
+			);
+			if (!cleaning) throw new Error("No Save verification started the preparation.");
+			const prepared = await cleaning;
+			const digests = [...finished, ...(await Promise.all(held.map(drain)))];
+			return [
+				...saveOutcomes,
+				...digests.map((digest) => (digest === saved.digest ? "read" : "mismatch")),
+				prepared,
+			];
+		});
+		const decodeOverlap = trace?.evidence();
+		if (decodeOverlap) {
+			concurrency.overlapped = decodeOverlap.overlapMs > 0;
+			if (!concurrency.overlapped)
+				throw new Error(
+					`No pixel decodes overlapped while both Gallery read buffers were held. ${JSON.stringify(decodeOverlap)}`,
+				);
 		}
-		const digests = [...finished, ...(await Promise.all(held.map(drain)))];
-		return [
-			...saveOutcomes,
-			...digests.map((digest) => (digest === saved.digest ? "read" : "mismatch")),
-			prepared,
-		];
-	});
-	return { outcomes, concurrency, wav };
+		return { outcomes, concurrency, decodeOverlap, wav };
+	} finally {
+		await Promise.allSettled(held.map((response) => response.body?.cancel()));
+		await cleaning?.catch(() => {});
+	}
 }
 
 export async function measure(
@@ -917,7 +903,7 @@ export async function measure(
 			before = peak() * calibration.unit;
 			start = performance.now();
 		};
-		const { outcomes, concurrency, disk, wav } = await run(
+		const { outcomes, concurrency, decodeOverlap, disk, wav } = await run(
 			scenario,
 			profileJobs[profile],
 			modules,
@@ -937,6 +923,7 @@ export async function measure(
 			files: paths.map((path) => basename(path)),
 			outcomes,
 			...(concurrency && { concurrency }),
+			...(decodeOverlap && { decodeOverlap }),
 			...(disk && { disk }),
 			...(wav && { wav }),
 			runner: { platform: process.platform, arch: process.arch, bun: Bun.version },
