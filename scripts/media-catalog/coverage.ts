@@ -941,16 +941,14 @@ export const untestedClasses = {
 } as const;
 
 /**
- * The local-file kinds each family needs before the tag (B-local), named as its registry names
- * them once qualified: local WebP and GIF on each image family that takes local images, G8c's
- * local frames and G8d's local reference images on Poyo.ai video, and Seedance's local frames,
- * WAV, source MP4 and reference MP4 on ToAPIs video.
+ * The local-file kinds each family needs for v0.1.0 (B-local), named as in the qualification
+ * registries. D11 defers local single-frame GIF for the ToAPIs image family.
  */
 const localKinds: Readonly<Record<string, readonly string[]>> = {
 	// The pinned bria-rmbg-3.0 image_urls schema accepts WebP and GIF as inputs.
 	"Poyo.ai image": ["local WebP", "local GIF"],
 	"Poyo.ai video": ["local frames", "local reference images"],
-	"ToAPIs image": ["local WebP", "local GIF"],
+	"ToAPIs image": ["local WebP"],
 	"ToAPIs video": [
 		"local frames",
 		"local audio (WAV)",
@@ -1495,6 +1493,8 @@ export function summary({
 		`Untested classes: ${byFamily(tag.filter((item) => item.kind === "B"))}. Local-file kinds: ${byFamily(tag.filter((item) => item.kind === "B-local"))}.`,
 		"",
 		`Listed gaps, which never block: ${gaps.join("; ")}.`,
+		"",
+		"**D11 deferral for v0.1.0.** Local single-frame GIF input on ToAPIs image models remains unqualified. [Decision and release note](decisions.md#toapis-image-gif-in-v010)",
 	].join("\n");
 }
 

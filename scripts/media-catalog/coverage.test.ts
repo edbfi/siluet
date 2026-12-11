@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
 import { klingOperationEvidence } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
 import { localGifClass } from "../../src/lib/shared/image-studio/bria-gif";
+import { localWebpClass } from "../../src/lib/shared/image-studio/local-webp";
 import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
 import {
 	manyReferencesClass,
@@ -2606,9 +2607,10 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// C1 moves three first-frame keys from A to D (557 → 557).
 	// Wan 2.6 moves its text key from A to C (557 → 557).
 	// M6 qualifies ToAPIs image local WebP and Poyo.ai image local GIF (B-local −2).
+	// D11 defers only ToAPIs image local GIF for v0.1.0 (B-local −1).
 	// Qwen text generation qualifies ToAPIs image free text (B −1, C +2).
-	expect(result.tagBlocking).toBe(556);
-	expect(result.blocking).toEqual({ A: 385, B: 14, "B-local": 4, C: 74, D: 79, E: 0 });
+	expect(result.tagBlocking).toBe(555);
+	expect(result.blocking).toEqual({ A: 385, B: 14, "B-local": 3, C: 74, D: 79, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -3420,17 +3422,26 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 	test("B-local: each required local-file kind its family has not qualified", () => {
 		// G8c and G11b qualified local frames. Blocking operations keep their individual holds.
 		expect(ofKind(result, "B-local").map((item) => `${item.family}: ${item.class}`)).toEqual([
-			"ToAPIs image: local GIF",
 			"ToAPIs video: local audio (WAV)",
 			"ToAPIs video: local source video (MP4)",
 			"ToAPIs video: local reference video (MP4)",
+		]);
+		const toapisQualified = qualifiedClasses(undefined, "toapis");
+		expect(toapisQualified).not.toContain(localGifClass);
+		const withoutQwenWebp = coverage({
+			rows,
+			toapisQualified: toapisQualified.filter((name) => name !== localWebpClass),
+		});
+		expect(ofKind(withoutQwenWebp, "B-local")).toEqual([
+			expect.objectContaining({ family: "ToAPIs image", class: localWebpClass }),
+			...ofKind(result, "B-local"),
 		]);
 		const withoutBriaGif = coverage({
 			rows,
 			qualified: qualifiedClasses().filter((name) => name !== localGifClass),
 		});
 		expect(withoutBriaGif.tagBlocking).toBe(result.tagBlocking + 1);
-		expect(withoutBriaGif.blocking).toEqual({ ...result.blocking, "B-local": 5 });
+		expect(withoutBriaGif.blocking).toEqual({ ...result.blocking, "B-local": 4 });
 		expect(
 			withoutBriaGif.tag.filter(
 				(item) =>
@@ -3656,7 +3667,7 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		});
 	});
 
-	test("the summary prints the count by kind and the listed gaps by category", () => {
+	test("the summary prints the counts and names the v0.1.0 local GIF deferral", () => {
 		expect(summary({ items: [], tag: [], listed: [] })).toContain(
 			"Untested classes: none. Local-file kinds: none.",
 		);
@@ -3665,6 +3676,9 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		expect(text).toContain(`Blocking operations (A) ${result.blocking.A};`);
 		expect(text).toContain(
 			`image operations whose docs don't state their output count ${result.listed.filter((gap) => gap.category === 1).length}`,
+		);
+		expect(text).toContain(
+			"**D11 deferral for v0.1.0.** Local single-frame GIF input on ToAPIs image models remains unqualified.",
 		);
 	});
 });
@@ -3875,7 +3889,8 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// 3.1's four keys: +4 A, which stay A when c7d4ccd lists them. The lifted WebM example holds:
 	// −4 A, +3 D. Host and maker frame documentation: −6 A, +1 B, +3 C, +2 D.
 	// ToAPIs Nano Banana 3: −4 A, +2 C, +4 D.
-	expect(result.tagBlocking).toBe(556);
+	// The D11 GIF deferral and Qwen image free-text qualification together leave the total unchanged.
+	expect(result.tagBlocking).toBe(555);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&
@@ -4094,7 +4109,8 @@ describe("G11a admission review", () => {
 		// notes of 2026-12-10 −4 (A −7, D +3), rule 7's +1 and one output by default's −2 (C); the
 		// 2026-12-10 re-pin −6 (A −2, D −4); Flux 3.1's four keys +4 (A); the lifted WebM example
 		// holds −1 (A −4, D +3); Nano Banana 3 +2 (A −4, C +2, D +4).
-		expect(result.tagBlocking).toBe(556);
+		// The D11 GIF deferral and Qwen image free-text qualification together leave the total unchanged.
+		expect(result.tagBlocking).toBe(555);
 	});
 
 	test("the Wan 3.0 amendment: each text key leaves A for C and D, and free text is one B", () => {

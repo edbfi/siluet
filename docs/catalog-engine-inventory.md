@@ -9,11 +9,13 @@ Keys: verified 36, contract-covered 230, pending 347, unsupported 20, unknown 82
 
 The 4 verified ToAPIs operations each add one placeholder item until their page descriptors type their options. Each is pending, and its operation counts as an incomplete composer (C).
 
-**Tag-blocking count: 556.** It counts operations, not options: Blocking operations (A) 385; untested classes (B) 14; local-file kinds (B-local) 4; operations that can queue with an incomplete composer (C) 74; operations that can queue with output Gallery cannot save yet (D) 79; items a guard catches (E) 0.
+**Tag-blocking count: 555.** It counts operations, not options: Blocking operations (A) 385; untested classes (B) 14; local-file kinds (B-local) 3; operations that can queue with an incomplete composer (C) 74; operations that can queue with output Gallery cannot save yet (D) 79; items a guard catches (E) 0.
 
-Untested classes: Poyo.ai image: oneOf, elements, anyOf, nested object; Poyo.ai video: reference video, reference audio, frames beside references, elements, more than 10 references; ToAPIs image: nested object, number; ToAPIs video: number, nested object, free text. Local-file kinds: ToAPIs image: local GIF; ToAPIs video: local audio (WAV), local source video (MP4), local reference video (MP4).
+Untested classes: Poyo.ai image: oneOf, elements, anyOf, nested object; Poyo.ai video: reference video, reference audio, frames beside references, elements, more than 10 references; ToAPIs image: nested object, number; ToAPIs video: number, nested object, free text. Local-file kinds: ToAPIs video: local audio (WAV), local source video (MP4), local reference video (MP4).
 
 Listed gaps, which never block: image operations whose docs don't state their output count 36; facts an approved check could not settle, including reviewed pages with no status route 8; single values left out because no bound is documented 5.
+
+**D11 deferral for v0.1.0.** Local single-frame GIF input on ToAPIs image models remains unqualified. [Decision and release note](decisions.md#toapis-image-gif-in-v010)
 <!-- /catalog:coverage -->
 
 Reference counts and Kling elements are counted per key. Each Poyo.ai `reference-image-edit` key has one reference item: a Queue-eligible key only its tail above 10 when its maximum is undocumented (question 11), and none when documented, because G6b offers a documented maximum whole and qualifies more than 10 references on `minimax-h3-image`; any other key its whole range. Ideogram's `reference_image_urls` on the two edit keys is a second-role reference that G6b qualifies on `ideogram-v4.6-edit`. The six Kling image keys have a Phase 3 "character and object elements" item. The `kling_elements` input on the nine Kling video rows has a Phase 3 item on 30 keys, owned by G7. The eight text-to-video keys carry none, because each source limits elements to other modes and G7 narrows them with that quote.
@@ -865,7 +867,7 @@ Each is an evidence question until the named source answers it. G2a re-derives o
 
 ## Documented WebP and GIF image inputs
 
-Bria's single-frame GIF candidate binds `input.image_urls[0]` to the [model guide](https://docs.poyo.ai/api-manual/image-series/bria-rmbg-3-0.md), [stream upload guide](https://docs.poyo.ai/api-manual/file-series/upload-stream.md) and [status guide](https://docs.poyo.ai/api-manual/task-management/status.md). The [Bria file tests](../src/lib/server/services/file-edit/bria-webp.test.ts) record all three hashes. Production admission stays held until the hosted Linux x64, Linux arm64 and macOS arm64 resource checks and both cleaning modes pass the built Chromium and Firefox journeys.
+Bria's single-frame GIF admission applies to `input.image_urls[0]` on its exact background-removal key. Hosted resource checks passed on Linux x64, Linux arm64 and macOS arm64. Both cleaning modes passed the built Chromium and Firefox journeys. The Bria file tests record the model, upload and status source hashes. [M6 admission](SPEC-provider-media-cleanup.md#bria-gif-admission) · [Bria file tests](../src/lib/server/services/file-edit/bria-webp.test.ts)
 
 Public links follow the existing wire contract and remain unchecked. Local files need separate exact-key admission. This table does not count additional family × kind items.
 
