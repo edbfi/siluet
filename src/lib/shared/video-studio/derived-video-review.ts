@@ -247,6 +247,7 @@ const admittedText: Readonly<
 			durationNote?: string;
 			/** What the model's own clip may hold beyond the family's output sentence. */
 			outputNote?: string;
+			framing?: (input?: Readonly<Record<string, unknown>>) => string | undefined;
 		}
 	>
 > = {
@@ -269,6 +270,10 @@ const admittedText: Readonly<
 	"wan2.6": {
 		page: `${toapisVideoPage}/wan2.6/generation`,
 		title: "Wan 2.6 API reference",
+		framing: (input) =>
+			typeof input?.size === "string"
+				? `ToAPIs specifies ${input.size.replace("*", " × ")} output pixels for this size. Gallery checks the delivered clip against its Save limits.`
+				: undefined,
 		representative: null,
 		verifiedFor:
 			"text-to-video with explicit pixel dimensions and task-ID tracking in offline fixtures",
@@ -431,6 +436,7 @@ function admittedTextWording(row: VideoQueueRow, input?: Readonly<Record<string,
 	const read = `Options from ToAPIs’ API reference read ${row.page.accessed} (${row.page.sha256}).`;
 	const limits = `Gallery limits the video to ${count(videoByteLimit / (1024 * 1024))} MiB, ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels.`;
 	const scalarOptions = scalarWording(row, input);
+	const framing = admitted.framing?.(input);
 	return {
 		samePath: admitted.representative
 			? `${admitted.shares ? `Same ${admitted.shares} as` : "Same request path as"} verified ${admitted.representative} on ToAPIs. ${read} ${admitted.ownCheck ?? "This model was not tested individually."}`
@@ -449,10 +455,7 @@ function admittedTextWording(row: VideoQueueRow, input?: Readonly<Record<string,
 		// Wan's page documents no fallback; its Review states the missing lookup instead.
 		...(row.recovery === "uncorrelated" && { routing: uncorrelatedDisclosure }),
 		...(admitted.routing !== undefined && { routing: admitted.routing ?? undefined }),
-		...(row.key.model === "wan2.6" &&
-			typeof input?.size === "string" && {
-				framing: `ToAPIs specifies ${input.size.replace("*", " × ")} output pixels for this size. Gallery checks the delivered clip against its Save limits.`,
-			}),
+		...(framing && { framing }),
 		...(scalarOptions.length && { scalarOptions }),
 		evidence: { url: admitted.page, date: row.page.accessed, title: admitted.title },
 	};

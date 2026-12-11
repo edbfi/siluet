@@ -771,9 +771,9 @@ const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> =
 					values: ["720p", "1080p"],
 					default: "1080p",
 					reason: "held",
-					line: 78,
+					line: 102,
 					quote:
-						"Takes effect only when **`resolution` is omitted**; if `resolution` is provided, the server uses `resolution` instead",
+						"Default: `1080p` (explicitly passing `resolution` or `size` is recommended to match your billing tier)",
 				},
 				{
 					wire: "aspect_ratio",
