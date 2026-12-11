@@ -393,11 +393,11 @@ jobs:
           bun tests/browser/prepare-wav-fixture-build.ts "$scratch" HEAD --route-budget
           bun scripts/media-cleanup/check-wav-route.ts "$scratch"
           bun scripts/media-cleanup/measure-wav-route.ts "$scratch"
-      - name: Measure MP4 input preparation
-        run: bun scripts/media-cleanup/measure-mp4.ts --hosted
       - run: bun run --bun build
       - name: Drive staging, shutdown and restart on the built server
         run: bun test --timeout 60000 ./tests/media-cleanup ./tests/installation
+      - name: Measure MP4 input preparation
+        run: bun scripts/media-cleanup/measure-mp4.ts --hosted
   ci-ok:
     if: always()
     needs: [changes, checks, smoke, macos, media-cleanup]
