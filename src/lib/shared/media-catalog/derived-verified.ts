@@ -27,7 +27,8 @@ export type DerivedVerifiedOperation = {
 
 export const multipleOutputsClass = "more than one output";
 
-export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
+// Image Review reads the image representatives in the browser. Video Review runs on the server.
+export const imageVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 	{
 		key: briaWebpKey,
 		classes: [localWebpClass],
@@ -39,84 +40,6 @@ export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		classes: [multipleOutputsClass],
 		profile: "poyo-kling-ordered-image-set",
 		evidence: { d4: "closed-absent", closedBy: "both" },
-	},
-
-	{
-		// Optional seed and watermark on standard Mini text-to-video (G11a).
-		key: miniTextKey,
-		classes: ["integer", "boolean"],
-		profile: "toapis-mini-text-scalars",
-		evidence: { d4: "declared" },
-	},
-	{
-		// The Ext wire on text-to-video (G11a admission review): seconds, a ratio in size and a fixed
-		// 720p, sending disable_nsfw false under ToAPIs' open-absent disclosure.
-		key: extTextKey,
-		classes: ["enum", "integer"],
-		profile: "toapis-ext-text",
-		evidence: { d4: "open-absent" },
-	},
-	{
-		// The `ratio` wire on text-to-video with uncorrelated recovery (G11a Wan 3.0 amendment): one
-		// POST without a business ID, reads by the acknowledged task ID, either submit object, and a
-		// container settled by its own paid check.
-		key: wanTextKey,
-		classes: ["enum", "integer", "boolean", "optional seed"],
-		profile: "toapis-wan-text",
-		evidence: { d4: "declared" },
-	},
-	{
-		// `video_generation_mode` on the `aspect_ratio` wire with uncorrelated recovery and a
-		// `generation.task` acknowledgement (rule 3): a container settled by its own paid check.
-		key: grokTextKey,
-		classes: ["enum", "integer"],
-		profile: "toapis-grok-text",
-		evidence: { d4: "declared" },
-	},
-	{
-		// `action` on the `aspect_ratio` wire with uncorrelated recovery and a `video`
-		// acknowledgement carrying a matching `task_id` (rule 3), open-absent D4.
-		key: happyhorseTextKey,
-		classes: ["enum", "integer", "boolean", "optional seed"],
-		profile: "toapis-happyhorse-text",
-		evidence: { d4: "open-absent" },
-	},
-	{
-		// Kling's `mode` on the `aspect_ratio` wire with business-ID recovery and the legacy Kling
-		// acknowledgement its paid check settled (rule 6): `video` with an empty status, open-absent D4.
-		key: klingV3TextKey,
-		classes: ["enum", "integer", "boolean"],
-		profile: "toapis-kling-text",
-		evidence: { d4: "open-absent" },
-	},
-	{
-		// One public reference image beside one public audio reference (G11c).
-		key: miniImageAudioKey,
-		classes: ["reference audio"],
-		profile: "toapis-mini-image-audio-reference",
-		evidence: { d4: "declared" },
-	},
-	{
-		key: {
-			provider: "toapis",
-			model: "seedance-2-mini",
-			route: "POST /v1/videos/generations",
-			operation: "video-reference-to-video",
-		},
-		classes: ["reference video"],
-		profile: "toapis-mini-video-reference",
-		evidence: { d4: "declared" },
-	},
-	{
-		key: {
-			provider: "toapis",
-			model: "seedance-2-mini",
-			route: "POST /v1/videos/generations",
-			operation: "image-reference-to-video",
-		},
-		classes: ["image references"],
-		profile: "toapis-mini-image-references",
-		evidence: { d4: "declared" },
 	},
 	{
 		// More than one output on ToAPIs images (multi-output image sets spec, T2): Images 1–10,
@@ -200,6 +123,86 @@ export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		profile: "ideogram-v4.6-edit-references",
 		evidence: { d4: "closed-absent", closedBy: "both" },
 	},
+];
+
+export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
+	{
+		// Optional seed and watermark on standard Mini text-to-video (G11a).
+		key: miniTextKey,
+		classes: ["integer", "boolean"],
+		profile: "toapis-mini-text-scalars",
+		evidence: { d4: "declared" },
+	},
+	{
+		// The Ext wire on text-to-video (G11a admission review): seconds, a ratio in size and a fixed
+		// 720p, sending disable_nsfw false under ToAPIs' open-absent disclosure.
+		key: extTextKey,
+		classes: ["enum", "integer"],
+		profile: "toapis-ext-text",
+		evidence: { d4: "open-absent" },
+	},
+	{
+		// The `ratio` wire on text-to-video with uncorrelated recovery (G11a Wan 3.0 amendment): one
+		// POST without a business ID, reads by the acknowledged task ID, either submit object, and a
+		// container settled by its own paid check.
+		key: wanTextKey,
+		classes: ["enum", "integer", "boolean", "optional seed"],
+		profile: "toapis-wan-text",
+		evidence: { d4: "declared" },
+	},
+	{
+		// `video_generation_mode` on the `aspect_ratio` wire with uncorrelated recovery and a
+		// `generation.task` acknowledgement (rule 3): a container settled by its own paid check.
+		key: grokTextKey,
+		classes: ["enum", "integer"],
+		profile: "toapis-grok-text",
+		evidence: { d4: "declared" },
+	},
+	{
+		// `action` on the `aspect_ratio` wire with uncorrelated recovery and a `video`
+		// acknowledgement carrying a matching `task_id` (rule 3), open-absent D4.
+		key: happyhorseTextKey,
+		classes: ["enum", "integer", "boolean", "optional seed"],
+		profile: "toapis-happyhorse-text",
+		evidence: { d4: "open-absent" },
+	},
+	{
+		// Kling's `mode` on the `aspect_ratio` wire with business-ID recovery and the legacy Kling
+		// acknowledgement its paid check settled (rule 6): `video` with an empty status, open-absent D4.
+		key: klingV3TextKey,
+		classes: ["enum", "integer", "boolean"],
+		profile: "toapis-kling-text",
+		evidence: { d4: "open-absent" },
+	},
+	{
+		// One public reference image beside one public audio reference (G11c).
+		key: miniImageAudioKey,
+		classes: ["reference audio"],
+		profile: "toapis-mini-image-audio-reference",
+		evidence: { d4: "declared" },
+	},
+	{
+		key: {
+			provider: "toapis",
+			model: "seedance-2-mini",
+			route: "POST /v1/videos/generations",
+			operation: "video-reference-to-video",
+		},
+		classes: ["reference video"],
+		profile: "toapis-mini-video-reference",
+		evidence: { d4: "declared" },
+	},
+	{
+		key: {
+			provider: "toapis",
+			model: "seedance-2-mini",
+			route: "POST /v1/videos/generations",
+			operation: "image-reference-to-video",
+		},
+		classes: ["image references"],
+		profile: "toapis-mini-image-references",
+		evidence: { d4: "declared" },
+	},
 	{
 		// Booleans (`audio`) and optional integer `seed` on Poyo.ai text-to-video (G7).
 		key: {
@@ -237,25 +240,30 @@ export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		profile: "h3-max-references",
 		evidence: { d4: "declared" },
 	},
-	// Public-URL starting and ending frames on Poyo.ai video (G8): H3 Max's text keeps its
-	// descriptor, and its frame operations derive.
-	...(
-		[
-			["first-frame-to-video", "h3-max-animate"],
-			["first-and-last-frame-to-video", "h3-max-interpolate"],
-		] as const
-	).map(
-		([operation, profile]): DerivedVerifiedOperation => ({
-			key: {
-				provider: "poyo",
-				model: "h3-max",
-				route: "POST /api/generate/submit",
-				operation,
-			},
-			// Public frame links (G8) and local JPEG or PNG frames (G8c).
-			classes: ["frames", "local frames"],
-			profile,
-			evidence: { d4: "declared" },
-		}),
-	),
+	// H3 Max's starting and ending frames (G8, G8c); its text remains a released operation.
+	{
+		key: {
+			provider: "poyo",
+			model: "h3-max",
+			route: "POST /api/generate/submit",
+			operation: "first-frame-to-video",
+		},
+		classes: ["frames", "local frames"],
+		profile: "h3-max-animate",
+		evidence: { d4: "declared" },
+	},
+	{
+		key: {
+			provider: "poyo",
+			model: "h3-max",
+			route: "POST /api/generate/submit",
+			operation: "first-and-last-frame-to-video",
+		},
+		classes: ["frames", "local frames"],
+		profile: "h3-max-interpolate",
+		evidence: { d4: "declared" },
+	},
 ];
+
+export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] =
+	/* @__PURE__ */ imageVerifiedOperations.concat(videoVerifiedOperations);

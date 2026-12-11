@@ -256,6 +256,9 @@ import type { Plugin } from "vite";
  * On the merged D2 diagnostics spec base (6d7ea75), the client emitted 710,331 bytes.
  * The standalone report with the eligibility and timing fixes emitted 720,201 bytes on
  * 2026-12-11, 4,791 bytes under the same ceiling.
+ * With the local WAV and first-frame changes on fdd33cd, the report build emitted 724,034
+ * bytes. Tree-shaking the video Review representatives from the browser cut it to 721,843
+ * bytes, leaving 3,149 bytes under the same ceiling.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
