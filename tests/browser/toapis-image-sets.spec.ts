@@ -140,7 +140,10 @@ test("ToAPIs H3 Image Images: starts on one, four need unknown-price consent, sa
 			expect(response.headers()["cache-control"]).toBe("private, no-store");
 			expect(response.headers()["content-type"]).toBe(image.mime);
 			expect(await response.body()).toEqual(image.bytes);
-			await positions.getByRole("link", { name: `Image ${position}` }).click();
+			const selection = positions.getByRole("link", { name: `Image ${position}`, exact: true });
+			// The detail already opens on image 1. A second navigation can take focus from Download.
+			if (position > 1) await selection.click();
+			await expect(selection).toHaveAttribute("aria-current", "page");
 			await expect(page.getByRole("img", { name: `Saved image ${position}` })).toHaveJSProperty(
 				"naturalWidth",
 				96,
@@ -197,7 +200,11 @@ test("ToAPIs Kling Image 4.0 Images starts on one, steps within 1–9 and Review
 		await count.blur();
 		await page.getByRole("button", { name: "More images" }).click();
 		await expect(count).toHaveValue("3");
-		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(toapisSetPrompt);
+		// The stepper returns focus to its input on the next animation frame.
+		await expect(count).toBeFocused();
+		const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
+		await prompt.fill(toapisSetPrompt);
+		await expect(prompt).toHaveValue(toapisSetPrompt);
 		const review = page.getByRole("region", { name: "Review request" });
 		await review.getByRole("button", { name: "Review request" }).click();
 		await expect(page.locator("[data-studio-images]")).toContainText([
