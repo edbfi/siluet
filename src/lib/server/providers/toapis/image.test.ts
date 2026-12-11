@@ -93,15 +93,18 @@ test("ToAPIs preserves exact decimal settlement and expiry without retaining res
 			expires_at: 1_799_900_000,
 			result: { type: "image", data: [{ url }] },
 			billing: { status: "settled", credits, cost_usd: "0.50000000005" },
+			usage: { charge_type: "per_image", results: 1 },
 			metadata: { echoedPrompt: "don't retain" },
 		});
 	});
-	expect(await image.status(key, taskId)).toMatchObject({
+	expect(await image.status(key, taskId)).toEqual({
 		kind: "observed",
 		state: "completed",
 		billing: { status: "settled", credits, usd: "0.50000000005" },
 		resultUrl: url,
 		expiresAt: 1_799_900_000_000,
+		failureReason: null,
+		retryAfter: null,
 	});
 });
 

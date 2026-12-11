@@ -20,10 +20,13 @@ import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 //   :95 "Generates 1 to 4 images per request. `n` must be `1` when `output_format` is `svg`."
 //       (Siluet offers no SVG.) :57 results are read from `result.data[].url`. :223 token pricing.
 //   It states no order, no position, no short delivery and no refund for an undelivered image.
-// https://docs.toapis.com/docs/en/api-reference/tasks/image-status.md
-//   0b5564d8b2fe9f47252451a9d21675e5cbafb7ce808f06874ec8b26f82aab018
+// https://docs.toapis.com/docs/en/api-reference/tasks/image-status.md (re-read 2026-12-11)
+//   6dca954ba6183d5f22e30727f51f420ba2dcfe80988aca5ee2e14d9925e81a6f
 //   :208–215 a completed task's `expires_at` and `result: {type: "image", data: [{url}]}`;
-//   :359–361 "Image URL expiration time"; :365 `result.type` is "always `image`".
+//   :359–381 expiry and result fields; :518 30-day image retention.
+//   :387–403 optional task billing and final amounts independent of task status. Since the
+//   2026-12-10 pin (`0b5564d8…`), the only change is `usage.results` for settled per-image
+//   charges (:424, 429). It counts billed images. The delivered members come from `result.data`.
 // https://docs.toapis.com/docs/en/api-reference/images/kling-image-4.0/generation.md
 //   46a2bf71ee5f1bc521ee6400737bd494cefe0b16abab85d49168fa338e59c89c (read again 2026-12-10)
 //   :65 `n` "Accepts an integer from `1` to `9` (default `1`)"; :83 "1 to 9 images per request".

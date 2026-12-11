@@ -278,6 +278,11 @@ function enter(field: QueueField, text: string) {
 			? rest
 			: { ...rest, [field.wire]: /^-?\d+$/.test(trimmed) ? Number(trimmed) : trimmed };
 }
+
+function enterText(field: QueueField, text: string) {
+	const { [field.wire]: _previous, ...rest } = draft.options;
+	draft.options = text === "" ? rest : { ...rest, [field.wire]: text };
+}
 </script>
 <div class={requestFields}>
 	<div class={requestField}>
@@ -560,6 +565,29 @@ function enter(field: QueueField, text: string) {
 				{#if errors[field.wire]}
 					<p class={requestError} role="status">{errors[field.wire]}</p>
 				{/if}
+			{:else if field.kind === "free-text"}
+				<div class={[requestField, requestLabel, css({ gridColumn: "1 / -1" })]}>
+					<label for={`${id}-${field.wire}`}>
+						{sentence(fieldLabel(field.wire))}{field.optional ? " (optional)" : ""}
+					</label>
+					<textarea
+						class={requestControl}
+						id={`${id}-${field.wire}`}
+						rows="2"
+						autocomplete="off"
+						value={String(draft.options[field.wire] ?? "")}
+						aria-invalid={!!errors[field.wire]}
+						aria-describedby={`${id}-${field.wire}-help`}
+						oninput={(event) => enterText(field, event.currentTarget.value)}
+					></textarea>
+					<p
+						id={`${id}-${field.wire}-help`}
+						class={errors[field.wire] ? requestError : requestHelp}
+						role={errors[field.wire] ? "status" : undefined}
+					>
+						{errors[field.wire] ?? `Describe what to avoid in up to ${field.maxLength} characters.`}
+					</p>
+				</div>
 			{:else}
 				<div class={[requestField, requestLabel]}>
 					<label for={`${id}-${field.wire}`}

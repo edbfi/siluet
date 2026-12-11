@@ -5,6 +5,7 @@
 import { klingSetKey } from "../gallery/kling-image-set";
 import { localGifClass } from "../image-studio/bria-gif";
 import { briaWebpKey, localWebpClass, qwenWebpKey } from "../image-studio/local-webp";
+import { qwenNegativePromptKey } from "../image-studio/qwen-negative-prompt";
 import type { FilteringEvidence } from "./filtering";
 import type { QueueKey } from "./queue-row";
 
@@ -12,6 +13,8 @@ export type DerivedVerifiedOperation = {
 	readonly key: QueueKey;
 	/** The option classes this representative is verified for, as its Review names them. */
 	readonly classes: readonly string[];
+	/** Other offered options keep their existing contract coverage. */
+	readonly classOptionsOnly?: true;
 	readonly profile: string;
 	readonly evidence: FilteringEvidence;
 };
@@ -30,6 +33,13 @@ export const imageVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		key: qwenWebpKey,
 		classes: [localWebpClass],
 		profile: "qwen-local-webp",
+		evidence: { d4: "open-absent" },
+	},
+	{
+		key: qwenNegativePromptKey,
+		classes: ["free text"],
+		classOptionsOnly: true,
+		profile: "toapis-qwen-image-negative-prompt",
 		evidence: { d4: "open-absent" },
 	},
 	{

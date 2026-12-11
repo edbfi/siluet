@@ -88,8 +88,9 @@ test("three C1 keys move from A to D and the five Review-only keys remain A", ()
 	const result = coverage({ rows });
 	const picker = pickerRows(rows);
 	// Wan 2.6 text also moved from A to C. Its admission leaves these first-frame verdicts intact.
-	expect(result.tagBlocking).toBe(555);
-	expect(result.blocking).toEqual({ A: 385, B: 15, "B-local": 4, C: 72, D: 79, E: 0 });
+	// Qwen text generation qualifies ToAPIs image free text (B −1, C +2).
+	expect(result.tagBlocking).toBe(556);
+	expect(result.blocking).toEqual({ A: 385, B: 14, "B-local": 4, C: 74, D: 79, E: 0 });
 	const expected = [
 		["grok-imagine-video-1.5", "D", "no qualified starting-frame range"],
 		["happy-horse", "D", "no qualified starting-frame range"],

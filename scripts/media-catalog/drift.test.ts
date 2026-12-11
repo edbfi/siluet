@@ -768,7 +768,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		{
 			kind: "toapis-guide",
 			url: "https://docs.toapis.com/docs/en/api-reference/tasks/image-status.md",
-			sha256: "0b5564d8b2fe9f47252451a9d21675e5cbafb7ce808f06874ec8b26f82aab018",
+			sha256: "6dca954ba6183d5f22e30727f51f420ba2dcfe80988aca5ee2e14d9925e81a6f",
 		},
 		{
 			kind: "toapis-guide",

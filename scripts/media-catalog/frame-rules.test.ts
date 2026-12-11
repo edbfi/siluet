@@ -649,7 +649,8 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 				2 - // Host and maker frame documentation (2026-12-10) lifts nine frame holds.
 				12 + // C1 covers five net pending items and seven unknown items.
 				7 - // ToAPIs Wan 2.6 adds eight uncovered options and clears one pending key.
-				5, // G14c covers five pending text cells.
+				5 - // G14c covers five pending text cells.
+				1, // Qwen text generation offers its negative prompt.
 		);
 		const elements = result.items.filter(
 			(item) =>

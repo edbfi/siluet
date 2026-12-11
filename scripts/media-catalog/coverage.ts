@@ -18,6 +18,7 @@ import { referenceCap } from "../../src/lib/shared/image-studio/references";
 import {
 	imageOperations,
 	manyReferencesClass,
+	optionClass,
 	qualifiedClasses,
 	queueingD4,
 	secondRoleClass,
@@ -25,7 +26,10 @@ import {
 	videoQualifiedClasses,
 } from "../../src/lib/shared/media-catalog/eligibility";
 import { isFrameOperation, operationRoles } from "../../src/lib/shared/media-catalog/frame-roles";
-import { multipleOutputsClass } from "../../src/lib/shared/media-catalog/image-verified";
+import {
+	imageVerifiedOperations,
+	multipleOutputsClass,
+} from "../../src/lib/shared/media-catalog/image-verified";
 import type { QueueOperation } from "../../src/lib/shared/media-catalog/queue-row";
 import { undocumentedTiers } from "../../src/lib/shared/media-catalog/rules";
 import type { ToapisPage } from "../../src/lib/shared/media-catalog/toapis/descriptor";
@@ -1272,8 +1276,16 @@ export function coverage({
 				sameKey(entry.key, key),
 			)?.cells;
 			const celled = covered && cells && !keyReasons(row, key.operation).length ? cells : undefined;
+			const classOptions = key.verified
+				? imageVerifiedOperations.find((entry) => entry.classOptionsOnly && sameKey(entry.key, key))
+						?.classes
+				: undefined;
 			for (const option of row.options.filter(({ field }) => !excluded.has(field))) {
-				const made = optionObligations(key, row, option, choices, slice, covered).filter(
+				const optionCoverage =
+					classOptions && !classOptions.includes(optionClass(option))
+						? "contract-covered"
+						: covered;
+				const made = optionObligations(key, row, option, choices, slice, optionCoverage).filter(
 					(item) =>
 						!celled?.fields.includes(option.field) ||
 						item.state === "verified" ||

@@ -400,6 +400,7 @@ const active = $derived.by(() => {
 					// A series is an edit only while it carries references (S9).
 					operation: derivedRow.references && sources.length ? "edit" : "generate",
 					references: sources,
+					fields: derivedRow.fields,
 					...(typeof format === "string" && { outputFormat: format }),
 					stated: statedOutput(derivedRow, request.body.input ?? request.body),
 				},

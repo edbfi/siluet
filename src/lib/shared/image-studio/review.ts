@@ -1,6 +1,6 @@
 import { applySpans, urlSpans } from "../diagnostics/patterns";
 import { expectedImageType, statedImageType } from "../media-catalog/formats";
-import type { StatedType } from "../media-catalog/queue-row";
+import type { QueueField, StatedType } from "../media-catalog/queue-row";
 import type { PricingProvider } from "../pricing/feeds";
 import type { ReviewPricingInput } from "./review-price";
 import type { SeedreamOperation } from "./seedream";
@@ -20,12 +20,14 @@ type ReviewInput = Readonly<{
 	outputFormat?: string;
 	/** The type the provider documents for a row without a format option. */
 	stated?: StatedType;
+	fields?: readonly QueueField[];
 }>;
 
 // A background removal may omit its prompt.
 type ImageFields = Readonly<
 	{
 		prompt?: string;
+		metadata?: Readonly<Record<string, unknown>>;
 		image_urls?: readonly string[];
 		reference_image_urls?: readonly string[];
 	} & Record<string, unknown>
@@ -48,9 +50,27 @@ export const redactPrompt = (prompt: string) =>
 		urlSpans(prompt).map((span) => ({ ...span, label: "[URL hidden]" })),
 	);
 
+function safeTextFields(body: ImageFields, fields: readonly QueueField[]) {
+	const safe: Record<string, unknown> = {};
+	let metadata: Record<string, unknown> | undefined;
+	for (const { wire, kind } of fields) {
+		if (kind !== "free-text") continue;
+		if (wire.startsWith("metadata.")) {
+			const name = wire.slice("metadata.".length);
+			const value = body.metadata?.[name];
+			if (typeof value === "string") {
+				metadata ??= { ...body.metadata };
+				metadata[name] = redactPrompt(value);
+			}
+		} else if (typeof body[wire] === "string") safe[wire] = redactPrompt(body[wire]);
+	}
+	if (metadata) safe.metadata = metadata;
+	return safe;
+}
+
 /** Build the presentation from the validated wire request before it receives any credentials. */
 export function createImageReview(
-	{ provider, operation, references, outputFormat, stated }: ReviewInput,
+	{ provider, operation, references, outputFormat, stated, fields: optionsFields }: ReviewInput,
 	request: WireRequest,
 ) {
 	const { model } = request.body;
@@ -68,6 +88,7 @@ export function createImageReview(
 	const offset = urls?.length ?? 0;
 	const safeFields: ImageFields = {
 		...fields,
+		...(optionsFields && safeTextFields(fields, optionsFields)),
 		...(prompt !== undefined && { prompt: redactPrompt(prompt) }),
 		...(urls && { image_urls: urls.map((_, index) => slot(index)) }),
 		...(guides && { reference_image_urls: guides.map((_, index) => slot(offset + index)) }),

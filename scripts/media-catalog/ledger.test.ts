@@ -317,10 +317,11 @@ test.each(providers)(
 			// and the G11a admission review seedance-2-ext's text key, and the Wan 3.0 amendment
 			// wan3.0-video's, and rule 3 grok-video-1.5's and happyhorse-1.1's, and batch 2 kling-v3's.
 			// M6 adds Qwen Image 3.0's local still WebP edit on ToAPIs.
-			review: provider === "poyo" ? 16 : 19,
-			queue: provider === "poyo" ? 16 : 19,
-			partialOptions: provider === "poyo" ? 16 : 19,
-			addedSinceBaseline: provider === "poyo" ? 14 : 17,
+			// Its text-to-image operation qualifies ToAPIs image free text.
+			review: provider === "poyo" ? 16 : 20,
+			queue: provider === "poyo" ? 16 : 20,
+			partialOptions: provider === "poyo" ? 16 : 20,
+			addedSinceBaseline: provider === "poyo" ? 14 : 18,
 		});
 	},
 );

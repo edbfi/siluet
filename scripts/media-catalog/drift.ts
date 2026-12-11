@@ -657,7 +657,7 @@ export function committedBaseline(): Baseline {
 			kind: "toapis-guide",
 			url: `${imageStatus}.md`,
 			sha256: lifecycleMarkdownPins.imageStatus,
-			note: "Qwen image task envelope and result expiry",
+			note: "Shared image task states, results, expiry, billing and polling",
 		},
 		{
 			kind: "toapis-guide",

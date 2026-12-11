@@ -84,6 +84,8 @@ export type DescriptorField = {
 	readonly default?: Json;
 	/** Not offered: why the field has no covered path. */
 	readonly gap?: FieldGap;
+	/** The exact operation where a field otherwise held by a gap is offered. */
+	readonly offerOn?: { readonly model: string; readonly operation: "text-to-image" };
 	/** Custom sizes beside the listed values: offered within the range, or held by a gap. */
 	readonly custom?:
 		| { readonly range: PageCustomRange; readonly pending: string }

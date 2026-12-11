@@ -43,6 +43,7 @@ import { localGifClass } from "./bria-gif";
 import { fieldLabel, withImages } from "./derived";
 import { editDisclosure } from "./edit-disclosure";
 import { isQwenWebpKey, localWebpClass } from "./local-webp";
+import { qwenNegativePromptKey } from "./qwen-negative-prompt";
 import { seedreamEligibilityNote } from "./seedream-options";
 
 export const poyoSchemaSentence = (revision: string, publishedAt: string) =>
@@ -78,7 +79,10 @@ function verifiedSentence(row: ReviewedRow, schemaSentence: string, localGif: bo
 	const joined = classes.join(" and ");
 	const named = classes.every((name) => inputs.has(name)) ? joined : `${joined} options`;
 	if (row.key.provider === "toapis") {
-		const method = isQwenWebpKey(row.key) ? " using recording-provider fixtures" : "";
+		const method =
+			isQwenWebpKey(row.key) || sameQueueKey(row.key, qwenNegativePromptKey)
+				? " using recording-provider fixtures"
+				: "";
 		return `${row.key.model} is verified on ToAPIs for ${named}${method}. ${toapisPage(row)}`;
 	}
 	const method = localGif ? " using recording-provider fixtures" : "";
