@@ -506,6 +506,9 @@ test("an explicit zero reference surcharge agrees with the Standard terms", () =
 });
 
 const cardMarker = ' data-single-model-pricing-card=""';
+const summaryTaskSelector = taskModeSelector()
+	.replace("<div ", "<span ")
+	.replace("</div>", "</span>");
 
 test.each([
 	["no card marker", (html: string) => html.replace(cardMarker, "")],
@@ -534,13 +537,35 @@ test.each([
 				.replace(cardMarker, "")
 				.replace(taskModeSelector(), `<div${cardMarker}>${taskModeSelector()}</div>`),
 	],
+	[
+		"a pricing card in closed details",
+		(html: string) =>
+			html
+				.replace(`<div${cardMarker}>`, `<details><summary>Prices</summary><div${cardMarker}>`)
+				.replace("</section>", "</details></section>"),
+	],
 ])("gaps Standard for %s", (_, change) => {
 	expect(() => readGuide(change(guidePage(bananaGuide)), standardSpec)).toThrow();
 });
 
 test.each([
+	[
+		"a trailing CSS comment",
+		`<div${cardMarker}>`,
+		`<div style="display:none/* trailing"${cardMarker}>`,
+	],
 	["a comment before none", `<div${cardMarker}>`, `<div style="display: /**/none"${cardMarker}>`],
 	["an encoded none", `<div${cardMarker}>`, `<div style="display: n&#111;ne"${cardMarker}>`],
+	[
+		"a task selector in closed details without a summary",
+		taskModeSelector(),
+		`<details>${taskModeSelector()}</details>`,
+	],
+	[
+		"a task selector in the second summary of closed details",
+		taskModeSelector(),
+		`<details><summary>Modes</summary><summary>${summaryTaskSelector}</summary></details>`,
+	],
 	["a closed dialog", taskModeSelector(), `<dialog>${taskModeSelector()}</dialog>`],
 	["a hidden card", `<div${cardMarker}>`, `<div hidden${cardMarker}>`],
 	[
@@ -573,6 +598,80 @@ test.each([
 	const html = guidePage(bananaGuide);
 	expect(html).toContain(before);
 	expect(() => readGuide(html.replace(before, after), standardSpec)).toThrow();
+});
+
+test.each([
+	[
+		"the first summary of closed details",
+		`<details>Other modes<summary>${summaryTaskSelector}</summary></details>`,
+	],
+	[
+		"the body of open details",
+		`<details open><summary>Modes</summary>${taskModeSelector()}</details>`,
+	],
+])("reads Standard with its task selector in %s", (_, selector) => {
+	const html = guidePage(bananaGuide);
+	expect(readGuide(html.replace(taskModeSelector(), selector), standardSpec)).toEqual(
+		readGuide(html, standardSpec),
+	);
+});
+
+test.each(["font-family:&quot;Inter&quot;", String.raw`font-family:In\74 er`])(
+	"gaps Standard for a contradictory reference note with style %s",
+	(style) => {
+		const html = guidePage({
+			...bananaGuide,
+			tail: `<p role="status" style="${style}">Includes 1 reference image.</p>`,
+		});
+		expect(() => readGuide(html, standardSpec)).toThrow("included reference");
+	},
+);
+
+test.each([
+	'Includes <span style="font-family:&quot;Inter&quot;">1</span><span style="display:n&#111;ne"> older</span> reference image.',
+	'<span style="display:n&#111;ne">Details </span>Includes 1 reference image.',
+	'Includes <span style="display:n&#111;ne">older terms </span>1 reference image.',
+])(
+	"gaps Standard when uncertain text may obscure a contradictory reference note (%s)",
+	(status) => {
+		const html = guidePage({
+			...bananaGuide,
+			tail: `<p role="status">${status}</p>`,
+		});
+		expect(() => readGuide(html, standardSpec)).toThrow("included reference");
+	},
+);
+
+test.each([
+	'<p role="status" style="display:\u00a0none">Includes 1 reference image.</p>',
+	'<dialog style="display:block"><p role="status">Includes 1 reference image.</p></dialog>',
+	'<p role="status" style="display:none;display:block">Includes 1 reference image.</p>',
+	'<p role="status" aria-hidden="true">Includes 1 reference image.</p>',
+	'<div style="visibility:hidden"><p role="status" style="visibility:visible">Includes 1 reference image.</p></div>',
+])("gaps Standard for a visually available reference note %s", (tail) => {
+	expect(() => readGuide(guidePage({ ...bananaGuide, tail }), standardSpec)).toThrow(
+		"included reference",
+	);
+});
+
+test.each([
+	'<p style="font-family:&quot;Inter&quot;">About this model</p>',
+	'<dialog><p role="status">Includes 1 reference image.</p></dialog>',
+	'<p role="status" style="display:none">Includes 1 reference image.</p>',
+	'<p role="status" aria-hidden="true" style="display:none">Includes 1 reference image.</p>',
+	'<p role="status" hidden style="display:none">Includes 1 reference image.</p>',
+	'<details><summary>Older terms</summary><p role="status">Includes 1 reference image.</p></details>',
+])("reads Standard with unrelated markup %s", (tail) => {
+	expect(readGuide(guidePage({ ...bananaGuide, tail }), standardSpec)).toEqual(
+		readGuide(guidePage(bananaGuide), standardSpec),
+	);
+});
+
+test("reads Standard with uncertain styling on an unused price-table cell", () => {
+	const html = guidePage(bananaGuide);
+	expect(html).toContain('data-label="Official API"');
+	const styled = html.replace('data-label="Official API"', 'style="font-family:&quot;Inter&quot;"');
+	expect(readGuide(styled, standardSpec)).toEqual(readGuide(html, standardSpec));
 });
 
 test.each([

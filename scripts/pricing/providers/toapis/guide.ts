@@ -14,6 +14,8 @@ export type GuideRates = Readonly<{ rates: readonly GuideRate[]; references?: Gu
 
 export const toapisGuideUrl = (slug: string) => `https://toapis.com/model-guide/${slug}`;
 
+type Visibility = "hidden" | "uncertain";
+
 type Node = {
 	tag: string;
 	id?: string | null;
@@ -23,7 +25,8 @@ type Node = {
 	label?: string | null;
 	pressed?: string | null;
 	pricingCard?: boolean;
-	hidden?: boolean;
+	visibility?: Visibility;
+	closedDetails?: boolean;
 	children: (Node | string)[];
 };
 
@@ -36,7 +39,17 @@ function readTree(html: string, checkVisibility: boolean): Node {
 			element(element) {
 				const parent = stack[stack.length - 1];
 				const node: Node = { tag: element.tagName, children: [] };
-				if (checkVisibility) node.hidden = parent.hidden || isExplicitlyHidden(element);
+				if (checkVisibility) {
+					const firstSummary =
+						parent.closedDetails &&
+						node.tag === "summary" &&
+						!parent.children.some((child) => typeof child !== "string" && child.tag === "summary");
+					node.visibility =
+						parent.visibility === "hidden" || (parent.closedDetails && !firstSummary)
+							? "hidden"
+							: (explicitVisibility(element) ?? parent.visibility);
+					node.closedDetails = node.tag === "details" && !element.hasAttribute("open");
+				}
 				node.role = element.getAttribute("role");
 				node.label = element.getAttribute("aria-label");
 				node.pricingCard = element.hasAttribute("data-single-model-pricing-card");
@@ -56,7 +69,8 @@ function readTree(html: string, checkVisibility: boolean): Node {
 		})
 		.onDocument({
 			text(chunk) {
-				if (chunk.text) stack[stack.length - 1].children.push(chunk.text);
+				const parent = stack[stack.length - 1];
+				if (chunk.text && !parent.closedDetails) parent.children.push(chunk.text);
 			},
 		})
 		.transform(html);
@@ -64,29 +78,49 @@ function readTree(html: string, checkVisibility: boolean): Node {
 }
 
 // Read explicit hiding in the markup without resolving stylesheets.
-function isExplicitlyHidden(element: HTMLRewriterTypes.Element): boolean {
+function explicitVisibility(element: HTMLRewriterTypes.Element): Visibility | undefined {
+	if (element.tagName === "template") return "hidden";
 	const style = element.getAttribute("style");
-	return (
+	if (style !== null) {
+		// HTMLRewriter returns raw attributes, including entities and CSS escapes.
+		if (/[&\\'"{}]/.test(style)) return "uncertain";
+		// CSS whitespace is ASCII. Other spaces can be part of an identifier.
+		const declarations = style
+			.replace(/\/\*[\s\S]*?(?:\*\/|$)/g, " ")
+			.replace(/[\t\n\f\r ]+/g, " ");
+		if (/^ *display *: *none *(?:! *important *)?;? *$/i.test(declarations)) return "hidden";
+		// An overriding declaration or a descendant can restore visibility.
+		if (/(?:^|;) *(?:display|visibility|content-visibility) *:/i.test(declarations))
+			return "uncertain";
+	}
+	if (
 		element.hasAttribute("hidden") ||
-		element.tagName === "template" ||
-		(element.tagName === "dialog" && !element.hasAttribute("open")) ||
-		element.getAttribute("aria-hidden")?.trim().toLowerCase() === "true" ||
-		(style !== null &&
-			// The HTML rewriter returns raw attribute text. Treat encoded or escaped inline CSS
-			// as unreviewed, and strip CSS comments before matching literal declarations.
-			(/[&\\]/.test(style) ||
-				/(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse))\s*(?:!\s*important\s*)?(?:;|$)/i.test(
-					style.replace(/\/\*[\s\S]*?\*\//g, " "),
-				)))
-	);
+		(element.tagName === "dialog" && !element.hasAttribute("open"))
+	)
+		return style === null ? "hidden" : "uncertain";
+	// aria-hidden affects accessibility. A sighted reader can still see the text.
+	if (element.getAttribute("aria-hidden")?.trim().toLowerCase() === "true") return "uncertain";
 }
 
 const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
 
-function textOf(node: Node | string): string {
+function textOf(node: Node | string, includeUncertain = true): string {
 	if (typeof node === "string") return node;
-	if (node.hidden || node.tag === "script" || node.tag === "style") return "";
-	return node.children.map(textOf).join("");
+	if (
+		node.visibility === "hidden" ||
+		(!includeUncertain && node.visibility === "uncertain") ||
+		node.tag === "script" ||
+		node.tag === "style"
+	)
+		return "";
+	return node.children.map((child) => textOf(child, includeUncertain)).join("");
+}
+
+// Require the same affirmative evidence under both readings of uncertain markup.
+function evidenceText(node: Node, changed: Error): string {
+	const text = normalize(textOf(node));
+	if (text !== normalize(textOf(node, false))) throw changed;
+	return text;
 }
 
 function normalize(text: string): string {
@@ -280,7 +314,8 @@ function readPriceTable(root: Node, title: string) {
 			findAll(node, (inner) => inner === tables[0]).length === 1,
 	);
 	if (sections.length !== 1) throw changed;
-	const head = findAll(tables[0], byTag("th"), "table").map((cell) => normalize(textOf(cell)));
+	const tableText = (cell: Node) => evidenceText(cell, changed);
+	const head = findAll(tables[0], byTag("th"), "table").map(tableText);
 	if (
 		head.length !== 5 ||
 		head[1] !== "Credit Price (Est.)" ||
@@ -292,10 +327,11 @@ function readPriceTable(root: Node, title: string) {
 	const rows: PriceRow[] = [];
 	let group: string | undefined;
 	for (const row of findAll(tables[0], byTag("tr"), "table")) {
-		const cells = findAll(row, byTag("td"), "table").map((cell) => normalize(textOf(cell)));
+		const cells = findAll(row, byTag("td"), "table");
 		if (!cells.length) continue;
-		if (cells.length === 1) group = cells[0];
-		else if (cells.length === 5) rows.push({ label: cells[0], price: cells[2], group });
+		if (cells.length === 1) group = tableText(cells[0]);
+		else if (cells.length === 5)
+			rows.push({ label: tableText(cells[0]), price: tableText(cells[2]), group });
 		else throw changed;
 	}
 	if (!rows.length) throw changed;
@@ -353,11 +389,11 @@ const ordinaryTaskModes = [
 	["Layered Images", "false"],
 ] as const;
 
-function showsOrdinaryTask(card: Node): boolean {
+function showsOrdinaryTask(card: Node, changed: Error): boolean {
 	const buttons = selectorButtons(labelledControls(card, "Task Mode"));
 	if (buttons.length !== ordinaryTaskModes.length) return false;
 	const states = buttons.map((button) => ({
-		label: normalize(textOf(button)),
+		label: evidenceText(button, changed),
 		pressed: button.pressed,
 	}));
 	return ordinaryTaskModes.every(([label, pressed]) =>
@@ -436,8 +472,13 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 	}
 	const main = findAll(root, byTag("main"));
 	const headings = main.flatMap((node) => findAll(node, byTag("h1")));
-	if (main.length !== 1 || headings.length !== 1 || normalize(textOf(headings[0])) !== title) {
-		throw new Error(`Unexpected ToAPIs page title for ${title}.`);
+	const changedTitle = new Error(`Unexpected ToAPIs page title for ${title}.`);
+	if (
+		main.length !== 1 ||
+		headings.length !== 1 ||
+		evidenceText(headings[0], changedTitle) !== title
+	) {
+		throw changedTitle;
 	}
 
 	const { rows: shown, section, table } = readPriceTable(main[0], title);
@@ -452,8 +493,12 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 			!findAll(card, (node) => node === table).length
 		)
 			throw changed("an ambiguous or missing pricing card");
-		if (labelledControls(card, "Reference images").length || !showsOrdinaryTask(card))
-			throw changed("an ambiguous or conflicting task selector");
+		const changedSelector = changed("an ambiguous or conflicting task selector");
+		if (
+			labelledControls(card, "Reference images").length ||
+			!showsOrdinaryTask(card, changedSelector)
+		)
+			throw changedSelector;
 	}
 	const data = readQuoteData(html, root, title, ordinaryTask !== undefined);
 	const record = Object.hasOwn(data, model) ? data[model] : undefined;
@@ -577,7 +622,12 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 	});
 	// Rows priced for one reference say so on every row, or once under the table.
 	const statusNote = findAll(main[0], (node) => node.tag === "p" && node.role === "status").some(
-		(node) => normalize(textOf(node)).startsWith(referenceNote),
+		(node) =>
+			ordinaryTask
+				? evidenceText(node, changed("the included reference disclosure is ambiguous")).includes(
+						referenceNote,
+					)
+				: normalize(textOf(node)).startsWith(referenceNote),
 	);
 	if (counted ? !(noted === rows.length || (noted === 0 && statusNote)) : noted > 0 || statusNote)
 		throw changed("the included reference is stated differently");
