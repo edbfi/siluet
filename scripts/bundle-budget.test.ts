@@ -166,8 +166,13 @@ test("the server's picker projections stay out of client chunks", () => {
 	}
 });
 
-test("the ToAPIs composer page projection and full video evidence stay out of client chunks", () => {
-	for (const file of ["derived-verified.ts", "toapis-video-rows.ts", "toapis-video-queue.json"]) {
+test("the composer page projections and full video evidence stay out of client chunks", () => {
+	for (const file of [
+		"derived-verified.ts",
+		"poyo-video-queue.json",
+		"toapis-video-rows.ts",
+		"toapis-video-queue.json",
+	]) {
 		const path = `src/lib/shared/media-catalog/${file}`;
 		const evidence = { "video.js": { type: "chunk", code: "x", moduleIds: [`/repo/${path}`] } };
 		expect(() => run(10_000, "client", evidence)).toThrow(

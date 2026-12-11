@@ -7,6 +7,7 @@ import {
 } from "./video-cells-projection";
 
 export {
+	poyoVideoComposer,
 	type VideoProjection,
 	videoQueueRevision,
 	videoQueueRevisionDate,

@@ -198,17 +198,21 @@ test("each browser projection is imported only by its reader, pages included", (
 			.map(({ file, reader }) => `${readerOf(reader)} → ${catalogDirectory}/${file}`)
 			.sort(),
 	);
-	// Only the Poyo.ai projection reaches the Svelte component through imports.
+	// The page expands both video projections from authenticated page data.
 	const videoPage = projections("src/routes/video/+page.svelte");
-	expect(videoPage).toContain(
+	for (const file of ["poyo-video-queue.json", "toapis-video-queue.json"]) {
+		expect(videoPage.filter((path) => path.endsWith(`/${file}`))).toEqual([]);
+	}
+	const videoLoad = projections("src/routes/video/+page.server.ts");
+	expect(videoLoad).toContain(
 		[
-			"src/routes/video/+page.svelte",
+			"src/routes/video/+page.server.ts",
+			`${catalogDirectory}/video-queue.ts`,
 			`${catalogDirectory}/poyo-video-composer.ts`,
 			`${catalogDirectory}/poyo-video-queue.json`,
 		].join(" → "),
 	);
-	expect(videoPage.filter((path) => path.endsWith("/toapis-video-queue.json"))).toEqual([]);
-	expect(projections("src/routes/video/+page.server.ts")).toContain(
+	expect(videoLoad).toContain(
 		[
 			"src/routes/video/+page.server.ts",
 			`${catalogDirectory}/video-queue.ts`,

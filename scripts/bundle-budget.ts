@@ -339,6 +339,7 @@ const serverOnly = [
 	"src/lib/shared/media-catalog/derived-verified.ts",
 	"src/lib/shared/media-catalog/follow-notes.ts",
 	"src/lib/shared/media-catalog/poyo-picker.json",
+	"src/lib/shared/media-catalog/poyo-video-queue.json",
 	"src/lib/shared/media-catalog/reference-notes.ts",
 	"src/lib/shared/media-catalog/rules.ts",
 	"src/lib/shared/media-catalog/toapis-picker.json",

@@ -35,7 +35,6 @@ import {
 	reviewOnlyGroups,
 	videoRowLabel,
 } from "#lib/shared/media-catalog/picker-row.ts";
-import { videoQueueRows } from "#lib/shared/media-catalog/poyo-video-composer.ts";
 import {
 	type QueueKey,
 	sameQueueKey,
@@ -44,7 +43,10 @@ import {
 } from "#lib/shared/media-catalog/queue-row.ts";
 import type { RatioInput, RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import { releasedModels, releasedVideoOperations } from "#lib/shared/media-catalog/registry.ts";
-import { expandToapisVideoComposerRows } from "#lib/shared/media-catalog/video-cells-projection.ts";
+import {
+	expandToapisVideoComposerRows,
+	expandVideoComposerRows,
+} from "#lib/shared/media-catalog/video-cells-projection.ts";
 import { localImageLimit } from "#lib/shared/media-staging/limits.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
 import { utcTime } from "#lib/shared/providers/inventory.ts";
@@ -153,7 +155,7 @@ let operation = $state.raw(
 );
 const current = $derived(controls(operation));
 const composerRows = $derived([
-	...videoQueueRows,
+	...expandVideoComposerRows(data.poyoComposer),
 	...expandToapisVideoComposerRows(data.toapisComposer),
 ]);
 const initialDerived = untrack(() =>
