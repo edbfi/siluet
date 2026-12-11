@@ -177,11 +177,10 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		await expect(picker.locator('option[value="h3-max"]')).toBeEnabled();
 		const videoPrompt = page.getByRole("textbox", { name: "Prompt" });
 		await videoPrompt.fill("A lantern drifts down a canal");
-		// The ToAPIs note agrees with the Poyo.ai row's own reason: from G8 its frame operations are
-		// frame-held (ruling 4).
+		// The cross-provider note names both admitted modes and the remaining frame-role hold.
 		await expect(
 			page.getByText(
-				"Poyo.ai Seedance 2.5 queues text to video. Its other modes are Review only: Poyo.ai does not document this model's video frame size.",
+				"Poyo.ai Seedance 2.5 can queue Text to video and Guide with reference images. Its other modes are Review only: Poyo.ai does not say which frame each image sets.",
 			),
 		).toBeVisible();
 		await expect(page.getByText(/fixed filtering setting/)).toHaveCount(0);

@@ -4,8 +4,10 @@ import {
 	cellVerdict,
 	codecReason,
 	explicitFrame,
+	explicitRatios,
 	type FrameBound,
 	frameBounds,
+	inputFollowing,
 	labelFrame,
 	labelNotes,
 	statedFrames,
@@ -333,12 +335,148 @@ describe("text rows without a ratio or tier field take their vendor's documented
 				basis: { kind: "stated" },
 			});
 	});
-	test("Kling O3's pro and standard and Grok Imagine stay unknown: Poyo.ai states no tier", () => {
-		for (const model of ["kling-o3/pro", "kling-o3/standard", "grok-imagine"])
-			expect(verdict(model, { aspect_ratio: "16:9" })).toMatchObject({
-				state: "unknown",
-				question: 11,
+	test("Kling O3's pro and standard take Runway's O3 text sizes; Grok Imagine stays unknown", () => {
+		// Kling's own pages never say "O3", so only a host's O3 entries bind these IDs.
+		for (const [model, runwayModel, edge, area] of [
+			["kling-o3/pro", "klingO3_pro", 1920, 1920 * 1080],
+			["kling-o3/standard", "klingO3_standard", 1280, 1280 * 720],
+		] as const) {
+			const bound = frameBounds.find((entry) => entry.model === model);
+			expect([bound?.edge, bound?.area, bound?.ratios]).toEqual([
+				edge,
+				area,
+				["16:9", "9:16", "1:1"],
+			]);
+			expect(bound?.sources.map(({ quote }) => quote).join("\n")).toContain(
+				`#### POST /v1/text_to_video - model \`${runwayModel}\``,
+			);
+			for (const aspect_ratio of ["16:9", "9:16", "1:1"])
+				expect(verdict(model, { aspect_ratio })).toMatchObject({
+					state: "offered",
+					basis: { kind: "bound" },
+				});
+		}
+		expect(verdict("grok-imagine", { aspect_ratio: "16:9" })).toMatchObject({
+			state: "unknown",
+			question: 11,
+		});
+	});
+	test("Kling O3's pro and standard references stay frame-held; 4K's are held on Poyo.ai's own page alone", () => {
+		// Runway sizes only O3's text requests, and its image endpoint requires a starting image, so no
+		// source sizes a reference-only request at these IDs.
+		for (const model of ["kling-o3/pro", "kling-o3/standard"]) {
+			expect(explicitRatios.some((entry) => entry.model === model)).toBe(false);
+			for (const aspect_ratio of ["16:9", "9:16", "1:1"])
+				expect(cellVerdict(model, { aspect_ratio }, {}, "image-reference-to-video")).toMatchObject({
+					state: "unknown",
+					question: 11,
+				});
+		}
+		// 4K's reference cells are held on Poyo.ai's own native 4K alone; Runway's exact sizes are its
+		// text endpoint's and size only the text cells.
+		const poyo4K = "https://docs.poyo.ai/api-manual/video-series/kling-o3-4k.md";
+		for (const aspect_ratio of ["16:9", "9:16", "1:1"]) {
+			const reference = cellVerdict("kling-o3/4K", { aspect_ratio }, {}, "reference-to-video");
+			expect(reference).toMatchObject({
+				state: "envelope",
+				frame: { width: 3840, height: 2160 },
+				basis: { kind: "bound", sources: [{ url: poyo4K, quote: "Native 4K resolution output" }] },
 			});
+			expect(
+				reference.state === "envelope" && reference.basis.kind === "bound"
+					? reference.basis.sources.length
+					: 0,
+			).toBe(1);
+		}
+		expect(
+			statedFrames
+				.filter((frame) => frame.models.includes("kling-o3/4K"))
+				.map(({ ratio, width, height, operations }) => [ratio, width, height, operations]),
+		).toEqual([
+			["16:9", 3840, 2160, ["text-to-video"]],
+			["9:16", 2160, 3840, ["text-to-video"]],
+			["1:1", 2880, 2880, ["text-to-video"]],
+		]);
+		expect(cellVerdict("kling-o3/4K", { aspect_ratio: "1:1" })).toMatchObject({
+			state: "envelope",
+			frame: { width: 2880, height: 2880 },
+			basis: { kind: "stated" },
+		});
+		// Image mode ignores the ratio and Poyo.ai states no tier there: still unknown.
+		expect(cellVerdict("kling-o3/standard", {}, {}, "first-frame-to-video").state).toBe("unknown");
+	});
+	test("a bound only a host's pages state names the host", () => {
+		expect(
+			Object.fromEntries(
+				frameBounds.filter((entry) => entry.host).map(({ model, host }) => [model, host]),
+			),
+		).toEqual({
+			"kling-o3/pro": "Runway",
+			"kling-o3/standard": "Runway",
+			"hailuo-02": "AI/ML API",
+		});
+		expect(cellVerdict("hailuo-02", {})).toMatchObject({
+			state: "offered",
+			basis: { kind: "bound", host: "AI/ML API" },
+		});
+	});
+	test("Seedance 2.5's frame auto follows on BytePlus' words at 480p and 720p alone", () => {
+		for (const operation of ["first-frame-to-video", "first-and-last-frame-to-video"]) {
+			for (const resolution of ["480p", "720p"])
+				expect(
+					cellVerdict("seedance-2.5", { resolution, aspect_ratio: "auto" }, {}, operation),
+				).toMatchObject({ state: "offered", basis: { kind: "following" } });
+			expect(
+				cellVerdict("seedance-2.5", { resolution: "1080p", aspect_ratio: "auto" }, {}, operation),
+			).toMatchObject({ state: "codec" });
+		}
+		const record = inputFollowing.find((entry) => entry.model === "seedance-2.5");
+		if (!record) throw new Error("no seedance-2.5 record");
+		expect(record.autoSources?.map(({ url }) => url)).toEqual([
+			"https://docs.byteplus.com/en/docs/modelark/create-video-generation-task-api",
+			"https://docs.poyo.ai/api-manual/video-series/seedance-2.5.md",
+		]);
+		const { auto: _auto, autoSources: _sources, ...poyoOnly } = record;
+		expect(
+			cellVerdict(
+				"seedance-2.5",
+				{ resolution: "720p", aspect_ratio: "auto" },
+				{ following: [poyoOnly] },
+				"first-frame-to-video",
+			).state,
+		).toBe("unknown");
+	});
+	test("Seedance 2.0, 2.0 Mini and 2.5 references: Runway's tiers and BytePlus' ratios, auto held", () => {
+		const at = (model: string, resolution: string, aspect_ratio: string) =>
+			cellVerdict(model, { resolution, aspect_ratio }, {}, "reference-to-video");
+		for (const model of ["seedance-2", "seedance-2-mini", "seedance-2.5"]) {
+			for (const ratio of ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"])
+				expect([model, ratio, at(model, "720p", ratio).state]).toEqual([model, ratio, "offered"]);
+			expect(at(model, "480p", "auto").state).toBe("unknown");
+		}
+		// Seedance 2's 1080p reads BytePlus' stated frames: 4:3, 3:4 and 21:9 are over the caps.
+		expect(at("seedance-2", "1080p", "16:9")).toMatchObject({ state: "offered" });
+		expect(at("seedance-2", "1080p", "4:3")).toMatchObject({ state: "envelope" });
+		expect(at("seedance-2", "1080p", "21:9")).toMatchObject({ state: "envelope" });
+		const hosted = explicitRatios.filter(
+			({ source }) => source.kind === "vendor" && source.host === "Runway",
+		);
+		expect(hosted.map(({ model }) => model)).toEqual([
+			"seedance-2",
+			"seedance-2-mini",
+			"seedance-2.5",
+		]);
+	});
+	test("Hailuo 02's text takes AI/ML API's larger size as its ceiling; 02 Pro's name does not match", () => {
+		expect(verdict("hailuo-02")).toMatchObject({
+			state: "offered",
+			frame: { width: 1920, height: 1080 },
+			basis: { kind: "bound" },
+		});
+		expect(verdict("hailuo-02-pro")).toMatchObject({ state: "unknown", question: 11 });
+		const [source] = frameBounds.find((bound) => bound.model === "hailuo-02")?.sources ?? [];
+		expect(source?.quote).toContain('"enum":["minimax/hailuo-02"]');
+		expect(source?.quote).toContain("1080p corresponds to 1920 x 1080 pixels");
 	});
 	test("each bound names its page, date and words, and a digest wherever the page reproduces", () => {
 		for (const source of frameBounds.flatMap((bound) => bound.sources)) {

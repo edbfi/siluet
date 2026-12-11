@@ -69,7 +69,9 @@ const reviewOnly = {
 		...both("kling-3.0/pro"),
 		...both("kling-3.0/standard"),
 	],
-	// Its frame mode sends `auto`, which no source quotes as following the frame (ruling 4).
+	// Its frame mode sends `auto`, which Poyo.ai does not quote as following the frame (ruling 4).
+	// BytePlus does for both frame modes (2026-12-10), so its frame hold lifts; its role notes keep it
+	// Review-only.
 	autoNotQuoted: both("seedance-2.5"),
 	// No source documents a frame for its image mode (question 11).
 	noFrame: [
@@ -186,31 +188,24 @@ describe("every Poyo.ai frame key by name", () => {
 			expect(frame(key).frame).toBe(holdSentences.frame);
 			expect(videoCells(row(model), operation).offered).toEqual([]);
 		}
-		// Seedance 2.5 (ruling 4): its frame mode sends `auto`, and no source quotes `auto` as
-		// following the frame, so it has no input-following record; 480p and 720p at auto are unknown
-		// with question 11, and 1080p and 4k are D6 codec cells.
+		// Seedance 2.5 (ruling 4): its frame mode sends `auto`, and Poyo.ai does not quote `auto` as
+		// following the frame. BytePlus does (2026-12-10), so its input-following record cites the
+		// maker's pages: 480p and 720p at auto are offered, and 1080p and 4k are D6 codec cells. Its
+		// role notes keep the key pending.
 		for (const key of reviewOnly.autoNotQuoted) {
 			const [model, operation] = split(key);
-			expect(frame(key).frame).toBe(holdSentences.frame);
+			expect(frame(key).frame).toBeUndefined();
 			expect(narrowedDomain(row(model), option(model, "aspect_ratio"), operation).values).toEqual([
 				"auto",
 			]);
-			expect(followingRecord(model, operation)).toBeUndefined();
-			const { held } = videoCells(row(model), operation);
-			expect(
-				held.map((entry) => [
-					entry.cell.resolution,
-					entry.state,
-					entry.reason,
-					entry.state === "unknown" ? entry.question : undefined,
-				]),
-			).toEqual([
-				["480p", "unknown", "no documented frame bound for image mode", 11],
-				["720p", "unknown", "no documented frame bound for image mode", 11],
-				["1080p", "pending", "D6 codec: 10-bit HEVC or HDR", undefined],
-				["4k", "pending", "D6 codec: 10-bit HEVC or HDR", undefined],
+			expect(followingRecord(model, operation)?.autoSources).toHaveLength(2);
+			const { offered, held } = videoCells(row(model), operation);
+			expect(offered.map((cell) => cell.resolution)).toEqual(["480p", "720p"]);
+			expect(held.map((entry) => [entry.cell.resolution, entry.state, entry.reason])).toEqual([
+				["1080p", "pending", "D6 codec: 10-bit HEVC or HDR"],
+				["4k", "pending", "D6 codec: 10-bit HEVC or HDR"],
 			]);
-			expect(keyItem(model, operation)).toMatchObject({ state: "unknown", question: 11 });
+			expect(keyItem(model, operation)).toMatchObject({ state: "pending", reason: "G8" });
 		}
 		for (const key of reviewOnly.noFrame) {
 			expect(frame(key).frame).toBe(holdSentences.frame);

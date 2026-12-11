@@ -62,6 +62,12 @@ const registeredRecords: Record<string, "prose" | "example"> = {
 	// Wan 3.0 and its Prime, on Alibaba Cloud's pages (decisions, "Vendor frame evidence").
 	"wan3.0-reference-to-video": "prose",
 	"wan3.0-prime-reference-to-video": "prose",
+	// Seedance 2.0, 2.0 Mini and 2.5 on Runway's and BytePlus' pages (owner decisions, 2026-12-10),
+	// and Kling O3 4K on its own field.
+	"seedance-2": "prose",
+	"seedance-2-mini": "prose",
+	"seedance-2.5": "prose",
+	"kling-o3/4K": "prose",
 };
 const referenceRecords = explicitRatios.filter((record) => record.operations.includes(r2v));
 const recordOf = (model: string) =>
@@ -395,25 +401,26 @@ describe("reference cells read as text cells through their record", () => {
 	});
 });
 
-describe("the 12 Review-only reference keys and their holds", () => {
+describe("the Review-only reference keys and their holds", () => {
 	const frame = holdSentences.frame;
 	// The Veo 3.1 WebM example holds lifted on Google's Veo page (2026-12-10), so those keys read the
 	// frame hold. Google's Gemini Omni statement covers text to video alone, so Omni Flash's
 	// reference key keeps its WebM hold, read before its frame hold.
 	const expected: Record<string, string> = {
 		"hailuo-03": frame,
-		"kling-o3/4K": frame,
+		// Runway sizes only O3's text requests, so no source sizes a reference-only request.
 		"kling-o3/pro": frame,
 		"kling-o3/standard": frame,
 		"omni-flash": holdSentences.output("webm"),
 		"veo3.1-fast-official": frame,
 		"veo3.1-quality-official": frame,
-		"seedance-2": frame,
-		"seedance-2-mini": frame,
-		"seedance-2.5": frame,
 		"kling-4.0": frame,
 		"vidu-q4": holdSentences.output("none"),
 	};
+	// Host documentation lifts the frame hold (owner decisions, 2026-12-10): Seedance 2.0, 2.0 Mini
+	// and 2.5 queue, and Kling O3 4K's reference key, lifted on Poyo.ai's own 4K statement, stays
+	// Review-only on its queue row's reason: no offered cell.
+	const lifted = ["seedance-2", "seedance-2-mini", "seedance-2.5", "kling-o3/4K"];
 
 	test("each key's first hold, the output hold before the frame hold", () => {
 		for (const [model, sentence] of Object.entries(expected)) {
@@ -422,6 +429,13 @@ describe("the 12 Review-only reference keys and their holds", () => {
 			) as string;
 			expect([model, firstHold(holds(row(model), operation))]).toEqual([model, sentence]);
 		}
+		for (const model of lifted) {
+			const operation = row(model).operations.find((op) =>
+				/reference-to-video$/.test(op),
+			) as string;
+			expect([model, holds(row(model), operation)]).toEqual([model, {}]);
+		}
+		expect(typeof queueRow(row("kling-o3/4K"), r2v)).toBe("string");
 		// Veo's WebM keys are frame-held, their output hold lifted on Google's Veo page (2026-12-10).
 		expect(holds(row("veo3.1-fast-official"), r2v)).toEqual({ frame });
 		expect(holds(row("omni-flash"), r2v)).toEqual({ frame, output: holdSentences.output("webm") });
@@ -454,12 +468,22 @@ describe("the 12 Review-only reference keys and their holds", () => {
 			]);
 	});
 
-	test("the codec filter covers reference mode: Seedance 2 and 2.5 take the frame hold", () => {
-		for (const model of ["seedance-2", "seedance-2.5"]) {
+	test("the codec filter covers reference mode: Seedance 2's 4k and 2.5's 1080p and 4k stay held", () => {
+		for (const [model, codec] of [
+			["seedance-2", ["4k"]],
+			["seedance-2.5", ["1080p", "4k"]],
+		] as const) {
 			const { offered, held } = videoCells(row(model), r2v);
-			expect(offered).toHaveLength(0);
+			expect(
+				offered.some((cell) => (codec as readonly string[]).includes(String(cell.resolution))),
+			).toBe(false);
+			expect(
+				held
+					.filter((cell) => cell.reason === "D6 codec: 10-bit HEVC or HDR")
+					.every((cell) => (codec as readonly string[]).includes(String(cell.cell.resolution))),
+			).toBe(true);
 			expect(held.some((cell) => cell.reason === "D6 codec: 10-bit HEVC or HDR")).toBe(true);
-			expect(holds(row(model), r2v).frame).toBe(frame);
+			expect(holds(row(model), r2v).frame).toBeUndefined();
 		}
 	});
 

@@ -83,7 +83,8 @@ export const unpriced: readonly Entry[] = [
 		// `resolution_credits` {"1K": 4, "2K": 6, "4K": 10, "8K": 30}. Poyo.ai's model pricing, read
 		// anonymously on 2026-12-10, says "4K: 9 credits ($0.045) per image" and "8K: 18 credits
 		// ($0.090) per image" (https://poyo.ai/models/nano-banana-3/llms.txt lines 22–23, sha256
-		// 9d23bc0a…; the page https://poyo.ai/models/nano-banana-3, sha256 8ca14d37… since c7d4ccd, agrees).
+		// 9d23bc0a…; the page https://poyo.ai/models/nano-banana-3 agrees in its price row, the quoted
+		// complete comparison table, sha256 47a10c1b…).
 		// 1K and 2K agree. A disputed rate is never quoted, so both modes stay unknown.
 		models: ["nano-banana-3"],
 		operations: ["text-to-image", "reference-image-edit"],

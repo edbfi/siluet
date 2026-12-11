@@ -135,12 +135,15 @@ export type Quoted = {
  * A section of a quoted page read whole, from its marker to the next end marker. With `within`, a
  * marker that repeats on the page, such as one per model, is read only from `within.from` to the
  * next `within.to` after it, such as the next model's heading, or to the page's end, so a section
- * missing under its own heading is never read from another's.
+ * missing under its own heading is never read from another's. A table section retains row and
+ * cell boundaries so a price moved into another model's column changes the digest.
  */
 export type QuotedSection = {
 	within?: { from: string; to: string };
 	from: string;
 	to: string;
+	tableCells?: boolean;
+	wanExamples?: boolean;
 	sha256: string;
 };
 /**
@@ -185,6 +188,71 @@ const pageSources: Record<WatchedPage["kind"], string> = {
 	"evidence-source": "Evidence source page",
 };
 
+/** Exclude the two translated prompt cells, marked SDK code samples and exact SDK version notes. */
+function withoutWanExamples(html: string) {
+	return html
+		.replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi, (table) => {
+			if (
+				!plain(table)
+					.trim()
+					.startsWith("Capability Input prompt Input reference assets Output video ")
+			)
+				return table;
+			return table.replace(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi, (row) => {
+				const cells = [...row.matchAll(/<td\b[^>]*>[\s\S]*?<\/td>/gi)];
+				if (
+					cells.length !== 4 ||
+					!["Reference image", "Reference image + video + audio"].includes(
+						plain(cells[0][0]).trim(),
+					)
+				)
+					return row;
+				const prompt = cells[1];
+				const placeholder = new HTMLRewriter()
+					.on("td", {
+						element(cell) {
+							for (const [name] of Array.from(cell.attributes)) {
+								if (name !== "rowspan" && name !== "colspan") cell.removeAttribute(name);
+							}
+							cell.setInnerContent("Example prompt");
+						},
+					})
+					.transform(prompt[0]);
+				return (
+					row.slice(0, prompt.index) + placeholder + row.slice(prompt.index + prompt[0].length)
+				);
+			});
+		})
+		.replace(/<pre\b(?=[^>]*\sdata-tag=["']codeblock["'])[^>]*>[\s\S]*?<\/pre\s*>/gi, " ")
+		.replace(/<p\b[^>]*>[\s\S]*?<\/p>/gi, (note) =>
+			/^Important Update the DashScope (?:Python|Java) SDK to \d+(?:\.\d+)* or later before running the following code\. For update instructions, see Install the SDK ?\.$/.test(
+				plain(note).trim(),
+			)
+				? " "
+				: note,
+		);
+}
+
+/** Delimit the cells and retain spans. Markup used to style a cell has no effect on its value. */
+function tableText(html: string) {
+	const marked = new HTMLRewriter()
+		.on("th, td", {
+			element(cell) {
+				const spans = ["rowspan", "colspan"].flatMap((name) => {
+					const span = cell.getAttribute(name);
+					return span && span !== "1" ? [`${name}=${span}`] : [];
+				});
+				cell.before(` | ${spans.join(" ")} `);
+			},
+		})
+		.on("tr", {
+			element(row) {
+				row.append(" | ");
+			},
+		})
+		.transform(html);
+	return plain(marked);
+}
 /**
  * How to read a frame source whose body does not reproduce. BytePlus' pricing page repeats the
  * Seedance 1.0 Pro rows under Seedance 1.0 Pro Fast, so they are read only under the 1.0 Pro
@@ -205,10 +273,14 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 			{ from: "1080P tier:", to: "duration integer", separator: "*" },
 		],
 	},
-	// Wan 3.0's mode table, its frame mode's settings, its reference mode's settings through the
-	// whole reference-image subsection and its output section on the guide, and its mode rules and
-	// ratio parameter on the API reference, read 2026-12-08: a mode's added restriction is drift
-	// even where every quote still stands.
+	// Wan 3.0's mode table, its frame mode's settings, its reference mode's settings and whole
+	// reference-image subsection and its output section on the guide, and its mode rules and ratio
+	// parameter on the API reference, read 2026-12-10: a mode's added restriction is drift even
+	// where every quote still stands. The frame mode's section ends at its examples table. The
+	// reference subsection keeps the examples table except its two translated prompt cells. Its SDK and
+	// curl samples and its SDK tabs' minimum-version notes are omitted, so a translated prompt, as on
+	// 2026-12-10, or an SDK version bump is not drift; any other table or note in it still counts.
+	// Row and cell boundaries keep additions inside the examples table visible.
 	"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide": {
 		sections: [
 			{
@@ -224,12 +296,52 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 			{
 				from: "All-Modality Reference-to-Video",
 				to: "2. Reference file or web page",
-				sha256: "b5787eca450e696baf4ee85e66446e1228d3b7c60b54598a1ba075304507e750",
+				wanExamples: true,
+				tableCells: true,
+				sha256: "2f637592aa25dfacc6f82100cb31bab4b899e482b5d069040fbb13a95c2eaa36",
 			},
 			{
 				from: "Input media",
 				to: "Billing and rate limits",
 				sha256: "0af6616aed0ac8e8ca0cc0ec8d472167ffb5f01a3f02dae4cc9996152355dc1e",
+			},
+		],
+	},
+	// BytePlus' Seedance guide and API reference, read 2026-12-10 in their embedded Markdown, which no
+	// per-request log ID enters: the capability table, the resolution and ratio section and the
+	// reference-input limits on the guide, and the task-type, resolution and ratio parameters and the
+	// image roles on the API reference. A restriction beside a quote, such as reference mode limited
+	// to one tier, is drift even where every quote still stands.
+	"https://docs.byteplus.com/en/docs/modelark/video-generation-tutorial": {
+		sections: [
+			{
+				from: "# Model capabilities",
+				to: "# Basic usage",
+				sha256: "296d34a4b79169af92acf53ca15069343b46d4172d18914638ddef6f972958dc",
+			},
+			{
+				from: "### Resolution and aspect ratio",
+				to: "### Video duration",
+				sha256: "04cdd6528db43ef33b9d8dc599d90156c1986a33c026cb89ab17575350c1f8ae",
+			},
+			{
+				from: "## Omni reference input",
+				to: "## Retention period",
+				sha256: "c0dd2ee971069168a40bb8589ec579b76c551d51442bce35b6f24edb140e09aa",
+			},
+		],
+	},
+	"https://docs.byteplus.com/en/docs/modelark/create-video-generation-task-api": {
+		sections: [
+			{
+				from: "**omni_reference_task_type",
+				to: "**duration** `integer`",
+				sha256: "bd159082fa52894f4e3aab8bcd9c9876fd54ffc28c2aa543337563aecc2acf84",
+			},
+			{
+				from: "**role** `string` | Role",
+				to: "Video `object`",
+				sha256: "b90bb414342c5aed175b22508d0e5f784fa8c36e5fa4bd09d5ae65dae7ce6ac5",
 			},
 		],
 	},
@@ -341,13 +453,16 @@ export function quoteProblems(
 	{ quotes, section, lists = [], sections = [] }: Quoted,
 ) {
 	let body = plain(text);
-	const whole = sections.flatMap(({ within, from, to, sha256: recorded }) => {
-		const scope = within === undefined ? body : between(body, within);
-		const part = scope === undefined ? undefined : between(scope, { from, to });
-		const name = within === undefined ? from : `${within.from} › ${from}`;
-		if (part === undefined) return [`section not found: ${name}`];
-		return sha256(part.trim()) === recorded ? [] : [`section changed: ${name}`];
-	});
+	const whole = sections.flatMap(
+		({ within, from, to, tableCells, wanExamples, sha256: recorded }) => {
+			const read = tableCells ? tableText(wanExamples ? withoutWanExamples(text) : text) : body;
+			const scope = within === undefined ? read : between(read, within);
+			const part = scope === undefined ? undefined : between(scope, { from, to });
+			const name = within === undefined ? from : `${within.from} › ${from}`;
+			if (part === undefined) return [`section not found: ${name}`];
+			return sha256(part.trim()) === recorded ? [] : [`section changed: ${name}`];
+		},
+	);
 	if (section) {
 		const part = between(body, section);
 		if (part === undefined) return [`section not found: ${section.from}`, ...whole];
@@ -382,12 +497,15 @@ export function committedBaseline(): Baseline {
 	const rest = pageReviews.pages.map(
 		(page): WatchedPage => ({
 			// A site model page carries a text-to-video row's one-output evidence (G7). Another
-			// poyo.ai page, such as a rendered model page, is watched by its digest alone.
+			// poyo.ai page is watched by its digest, or, where a deploy rewrites its markup, such as
+			// a rendered model page, by the sections its review read whole.
 			kind: /^https:\/\/poyo\.ai\/models\/[a-z0-9][a-z0-9-]*\/llms\.txt$/.test(page.url)
 				? "poyo-model"
 				: "rest",
 			url: page.url,
 			sha256: page.sha256,
+			...("sections" in page &&
+				page.sections && { quoted: { quotes: [], sections: page.sections } }),
 			...("outputSchema" in page &&
 				page.outputSchema && {
 					verdict: {
@@ -661,6 +779,8 @@ const pageHosts = new Set([
 	"docs.dev.runwayml.com",
 	"docs.byteplus.com",
 	"www.alibabacloud.com",
+	// AI/ML API, a host whose page sizes Hailuo 02 (owner decisions, 2026-12-10).
+	"docs.aimlapi.com",
 	// Google's Veo 3.1 and text-to-video pages, which state MP4 for the Poyo.ai Veo 3.1 Official
 	// IDs' family and for Gemini Omni, which Poyo.ai names as Omni Flash's model.
 	"docs.cloud.google.com",

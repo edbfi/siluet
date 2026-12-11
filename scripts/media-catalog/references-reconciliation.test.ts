@@ -1,5 +1,6 @@
 // G8b T8: every Poyo.ai reference key by name. 10 queue (H3 Max verified, 9 contract-covered) and
 // 15 stay Review-only, each with the reason the plan gives it. Flux 3.1's, placed on 2026-12-10, makes 16.
+// Host documentation (2026-12-10) queues Seedance 2.0's, 2.0 Mini's and 2.5's: 15 queue, 13 Review-only.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { coverage, inventoryPath, poyoLinkOnlyVideoReferences, renderInventory } from "./coverage";
@@ -18,7 +19,7 @@ const keys = Object.fromEntries(
 const covered = ["contract-covered", "Queue-eligible through the family's verified adapter", null];
 const frame = ["unknown", "Poyo.ai does not document this model's video frame size", 11];
 
-test("the 12 queueing reference keys: H3 Max verified and 11 contract-covered", () => {
+test("the 15 queueing reference keys: H3 Max verified and 14 contract-covered", () => {
 	expect(keys["h3-max"]).toEqual(["verified", "shipped operation", null]);
 	for (const model of [
 		"grok-imagine-video-1.5",
@@ -33,11 +34,15 @@ test("the 12 queueing reference keys: H3 Max verified and 11 contract-covered", 
 		// On Alibaba Cloud's reference-mode ratio (decisions, "Vendor frame evidence").
 		"wan3.0-reference-to-video",
 		"wan3.0-prime-reference-to-video",
+		// On Runway's and BytePlus' pages (owner decisions, 2026-12-10).
+		"seedance-2",
+		"seedance-2-mini",
+		"seedance-2.5",
 	])
 		expect([model, keys[model]]).toEqual([model, covered]);
 });
 
-test("the 16 Review-only reference keys, each with its reason, and one retired", () => {
+test("the 13 Review-only reference keys, each with its reason, and one retired", () => {
 	expect({
 		// Frame hold: no tier, or a tier over the cap, and model pages that return 404 (W, q11).
 		"hailuo-03": keys["hailuo-03"],
@@ -48,6 +53,9 @@ test("the 16 Review-only reference keys, each with its reason, and one retired",
 		happywan: keys.happywan,
 		"happywan-prime": keys["happywan-prime"],
 		"magi-2": keys["magi-2"],
+		// Poyo.ai's own field ties 4K's ratio to reference mode (2026-12-10), and its stated frames are
+		// all over the caps. Pro's and standard's stay frame-held: no source sizes a reference-only
+		// request (W, q11).
 		"kling-o3/4K": keys["kling-o3/4K"],
 		"kling-o3/pro": keys["kling-o3/pro"],
 		"kling-o3/standard": keys["kling-o3/standard"],
@@ -56,10 +64,6 @@ test("the 16 Review-only reference keys, each with its reason, and one retired",
 		"omni-flash": keys["omni-flash"],
 		"veo3.1-fast-official": keys["veo3.1-fast-official"],
 		"veo3.1-quality-official": keys["veo3.1-quality-official"],
-		// No reference-mode ratio evidence (W, q11).
-		"seedance-2": keys["seedance-2"],
-		"seedance-2-mini": keys["seedance-2-mini"],
-		"seedance-2.5": keys["seedance-2.5"],
 		// Its example names no file: a held page (q11).
 		"vidu-q4": keys["vidu-q4"],
 	}).toEqual({
@@ -68,7 +72,7 @@ test("the 16 Review-only reference keys, each with its reason, and one retired",
 		happywan: ["pending", "G8b", null],
 		"happywan-prime": ["pending", "G8b", null],
 		"magi-2": frame,
-		"kling-o3/4K": frame,
+		"kling-o3/4K": ["pending", "G8b", null],
 		"kling-o3/pro": frame,
 		"kling-o3/standard": frame,
 		"omni-flash": [
@@ -78,9 +82,6 @@ test("the 16 Review-only reference keys, each with its reason, and one retired",
 		],
 		"veo3.1-fast-official": frame,
 		"veo3.1-quality-official": frame,
-		"seedance-2": frame,
-		"seedance-2-mini": frame,
-		"seedance-2.5": frame,
 		"vidu-q4": ["unknown", "Poyo.ai's example output for this model names no file", 11],
 	});
 	// Its row schema keeps Kling 4.0 pending (R).
@@ -108,7 +109,7 @@ test("the spec marks G8b delivered and records G8d after it", () => {
 	);
 });
 
-test("G8d leaves eleven URL-only admissions and closes one family-level local item", () => {
+test("G8d leaves fourteen URL-only admissions and closes one family-level local item", () => {
 	expect(poyoLinkOnlyVideoReferences(result.items)).toEqual([
 		"gemini-omni-1.1-flash",
 		"gemini-omni-1.2-flash",
@@ -116,7 +117,10 @@ test("G8d leaves eleven URL-only admissions and closes one family-level local it
 		"happy-horse",
 		"happy-horse-1.1",
 		"kling-4.0-flash",
+		"seedance-2",
 		"seedance-2-fast",
+		"seedance-2-mini",
+		"seedance-2.5",
 		"seedance-2.5-flash",
 		"wan2.7-reference-to-video",
 		"wan3.0-prime-reference-to-video",

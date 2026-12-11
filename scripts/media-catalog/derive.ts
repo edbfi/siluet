@@ -584,23 +584,31 @@ export const pinned: RowSources = {
 	overrides: reviewedOverrides,
 	descriptions: openapi.descriptions,
 	manifest: Object.fromEntries(openapi.manifest.map(({ path, sha256 }) => [path, sha256])),
+	// A page watched by its quoted sections has no digest, so no evidence binds it.
 	pages: Object.fromEntries(
-		pageReviews.pages.map((page) => [
-			page.url,
-			{
-				sha256: page.sha256,
-				outputs: (("outputs" in page && page.outputs) || {}) as PageOutputs,
-				constraints: (("constraints" in page && page.constraints) || {}) as PageConstraints,
-				disputed: (("disputed" in page && page.disputed) || {}) as PageConstraints,
-				overrides: (("overrides" in page && page.overrides) || {}) as PageConstraints,
-				roles: (("roles" in page && page.roles) || {}) as PageConstraints,
-				following: (("following" in page && page.following) || {}) as Record<string, string>,
-				ratios: (("ratios" in page && page.ratios) || {}) as PageConstraints,
-				references: (("references" in page && page.references) || {}) as PageConstraints,
-				examples: (("examples" in page && page.examples) || {}) as PageConstraints,
-				...("outputSchema" in page && { outputSchema: page.outputSchema as OutputSchemaVerdict }),
-			},
-		]),
+		pageReviews.pages.flatMap(({ sha256, ...page }) => {
+			if (sha256 === undefined) return [];
+			return [
+				[
+					page.url,
+					{
+						sha256,
+						outputs: (("outputs" in page && page.outputs) || {}) as PageOutputs,
+						constraints: (("constraints" in page && page.constraints) || {}) as PageConstraints,
+						disputed: (("disputed" in page && page.disputed) || {}) as PageConstraints,
+						overrides: (("overrides" in page && page.overrides) || {}) as PageConstraints,
+						roles: (("roles" in page && page.roles) || {}) as PageConstraints,
+						following: (("following" in page && page.following) || {}) as Record<string, string>,
+						ratios: (("ratios" in page && page.ratios) || {}) as PageConstraints,
+						references: (("references" in page && page.references) || {}) as PageConstraints,
+						examples: (("examples" in page && page.examples) || {}) as PageConstraints,
+						...("outputSchema" in page && {
+							outputSchema: page.outputSchema as OutputSchemaVerdict,
+						}),
+					},
+				],
+			];
+		}),
 	),
 	outputNotes,
 	fieldExclusions: reviewedFieldExclusions,

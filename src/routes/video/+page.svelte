@@ -460,9 +460,12 @@ function switchMode(key: string) {
 	frames = noFrames();
 	edit();
 }
-// The ToAPIs note names why Poyo.ai's Seedance 2.5 is Review-only, in the picker's own words.
+// The ToAPIs note names the Poyo.ai modes and the picker's reason for any remaining hold.
 const poyoSeedance = [...queuedVideoChoices, ...reviewOnlyVideoRows].find(
 	(row) => row.provider === "poyo" && row.model === "seedance-2.5",
+);
+const poyoSeedanceModes = new Intl.ListFormat("en").format(
+	derivedOperationsOf("poyo", "seedance-2.5").map((mode) => operationNames[mode]),
 );
 // A Review-only derived row. Choosing it sets the shipped draft aside, so nothing can queue.
 let reviewOnly = $state.raw<(typeof reviewOnlyVideoRows)[number] | null>(null);
@@ -1411,7 +1414,7 @@ const frame = css({
 						? "Poyo.ai confirms account access through your balance check. H3 Max access for this key is unverified until Poyo.ai accepts a request."
 						: !derivedRow && poyoSeedance
 							? poyoSeedance.queue?.length
-								? `Poyo.ai Seedance 2.5 queues text to video. Its other modes are Review only: ${poyoSeedance.reason}.`
+								? `Poyo.ai Seedance 2.5 can queue ${poyoSeedanceModes}.${poyoSeedance.operations.length > poyoSeedance.queue.length ? ` Its other modes are Review only: ${poyoSeedance.reason}.` : ""}`
 								: `Poyo.ai Seedance 2.5 is Review only: ${poyoSeedance.reason}.`
 							: ""}
 				<a href={`/settings/providers/${provider}`}>{providerName(provider)} settings</a>
