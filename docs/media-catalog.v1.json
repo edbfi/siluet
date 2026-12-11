@@ -57,6 +57,12 @@
 			"queue": "one signed text-to-video generation under Siluet's business ID, accepting the legacy Kling reply its paid check recorded and recovering by that ID, with disable_nsfw false, unknown-total consent and zero retries",
 			"optionCoverage": "partial"
 		},
+		"toapis-wan26-text": {
+			"addedSinceBaseline": true,
+			"review": "listed pixel dimensions, duration, audio, watermark, prompt rewriting and optional seed, the open-absent filtering disclosure, no-lookup warning, output count and format disclosures, unknown total and Gallery limits",
+			"queue": "one signed text-to-video request with size and disable_nsfw false, without resolution or aspect_ratio, tracked by its acknowledged task ID under the submitting key with unknown-total consent and zero retries",
+			"optionCoverage": "partial"
+		},
 		"toapis-wan-text": {
 			"addedSinceBaseline": true,
 			"review": "the ratio wire's duration, tier and ratio with audio, watermark, prompt rewriting and optional seed, the no-lookup warning, the unstated-count and container disclosures, ToAPIs' eligibility note, unknown total and Gallery limits",
@@ -4227,8 +4233,13 @@
 					"route": "POST /v1/videos/generations",
 					"operations": ["text-to-video", "first-frame-to-video", "video-reference-to-video"],
 					"contract": "documented",
+					"support": { "text-to-video": "toapis-wan26-text" },
 					"sources": ["wan2.6"],
-					"variant": "Route inferred from prompt, image_urls or metadata.reference_urls, respectively; shot_type single/multi."
+					"d4": "open-absent",
+					"variant": "Text queues the listed explicit sizes without resolution or aspect_ratio. Frame and video-reference modes stay pending.",
+					"gaps": [
+						"Tier and ratio requests stay held. The 720p 16:9 check omitted disable_nsfw and returned 1920 × 1080."
+					]
 				},
 				{
 					"ids": ["wan2.6-flash"],
