@@ -649,7 +649,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			8 - // ToAPIs Nano Banana 3: four prompt caps, two Standard 4K tiers and two free-text gaps.
 			13 - // Host and maker frame documentation (2026-12-10) lifts nine keys' frame holds.
 			7 + // C1 moves three frame keys and their options to Queue and lifts Wan 2.5's frame hold.
-			2, // Wan 2.6 admits listed sizes, with its unlisted sizes and seed bounds still unknown.
+			4, // Wan 2.6 holds unlisted sizes, seed bounds and both beside-prompt free-text options.
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -758,7 +758,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			4 + // ToAPIs Nano Banana 3 covers four keys and adds eight pending non-envelope options.
 			8 - // Host and maker frame documentation (2026-12-10) lifts nine frame holds.
 			5 + // C1 covers five net pending items.
-			4, // Wan 2.6 leaves pending and adds five held options.
+			3, // Wan 2.6 clears one pending key and adds four pending options.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -844,7 +844,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			16 - // ToAPIs Nano Banana 3: four more pending items, four envelope items and eight without a path.
 			2 - // Host and maker frame documentation (2026-12-10): pending +8, envelope +3, without a path −13.
 			12 + // C1 covers five net pending items and seven unknown items.
-			6, // Wan 2.6 adds four net pending items and two unknowns.
+			7, // Wan 2.6 adds three net pending items and four unknowns.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -2505,13 +2505,14 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// Host and maker frame documentation (2026-12-10) lifts frame holds on nine keys: their
 	// options leave question 11 for their slices (pending +8, without a path −13), and Seedance 2's
 	// reference mode holds its stated 1080p at 21:9, 4:3 and 3:4 (envelope +3).
+	// Wan 2.6 clears one pending key and adds four pending options and four unknowns.
 	expect(uncovered(result.items)).toEqual({
-		pending: 1400,
+		pending: 1399,
 		envelope: 83,
-		withoutPath: 686,
-		total: 2169,
+		withoutPath: 688,
+		total: 2170,
 	});
-	// Of 715 keys, 234 can queue, 20 are provider-unsupported and 44 are listed gaps.
+	// Of 715 keys, 235 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
 	// G11c moves the image-and-audio key from A to one C and one D.
@@ -2663,13 +2664,14 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// placements (pending +19, without a path +4) and their frame hold at c7d4ccd (pending −6,
 	// without a path +6), and so does wan2.2-text-to-video-fast's measured Save limit (pending +2,
 	// without a path −2), and the lifted WebM example holds (pending −16, without a path +2).
+	// Wan 2.6 adds three net pending items and four unknowns, as in the measured figure above.
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	// Host and maker frame documentation (2026-12-10): pending +8, without a path −13, envelope +3.
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 83,
-		pending: 1405,
-		withoutPath: 686,
-		total: 2174,
+		pending: 1404,
+		withoutPath: 688,
+		total: 2175,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3780,7 +3782,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// nine frame-held keys: 29 option items more (contract-covered +25, pending +8, unknown −4).
 	// ToAPIs Nano Banana 3 adds 36 options (16 covered, 12 pending, eight unknown).
 	expect(report).toContain(
-		"2874 (Poyo.ai 2045, ToAPIs 829); verified 144, contract-covered 994, pending 1132, unsupported 0, unknown 604.",
+		"2875 (Poyo.ai 2045, ToAPIs 830); verified 144, contract-covered 994, pending 1131, unsupported 0, unknown 606.",
 	);
 	// The ToAPIs ledger's 20 HappyWan and Nano Banana 3 keys add no option items: no descriptor
 	// types them yet. T2 qualifies ToAPIs' more than one output: −1 B, +8 C. T3: −3 A, −6 C.
@@ -3967,11 +3969,16 @@ describe("G11a admission review", () => {
 		expect(keyItem("seedance-2.5-ext", "text-to-video")?.state).toBe("contract-covered");
 		expect(tagKinds("seedance-2-ext", "text-to-video")).toEqual([]);
 		expect(tagKinds("seedance-2.5-ext", "text-to-video")).toEqual([]);
-		// The three rows add no B class: the family's nested-object B already counts 2.5 flash's tools.
-		// The Wan 3.0 amendment's free text is the second, and rule 3's Gemini Omni numbers the third.
+		// Wan 2.6's metadata gaps use the existing family classes and their representatives.
 		expect(
-			result.tag.filter(({ kind, family }) => kind === "B" && family === "ToAPIs video"),
-		).toHaveLength(3);
+			result.tag
+				.filter(({ kind, family }) => kind === "B" && family === "ToAPIs video")
+				.map((item) => [item.class, item.key?.model]),
+		).toEqual([
+			["number", "gemini-omni-1.1-flash-preview-official"],
+			["nested object", "gemini-omni-1.1-flash-preview-official"],
+			["free text", "kling-v2-6"],
+		]);
 		// The 37 held keys stay in A, less the two Wan 3.0 keys its amendment admits, with HappyWan's
 		// two text keys, which the ToAPIs ledger adds until the owner admits them, and less those
 		// rule 3 admits: grok-video-1.5, the four MiniMax H3 IDs, happyhorse-1.1 and both Gemini Omni
@@ -4038,7 +4045,7 @@ describe("G11a admission review", () => {
 		).toEqual([expect.objectContaining({ key: expect.objectContaining({ model: "kling-v2-6" }) })]);
 	});
 
-	test("Wan 2.6 verifies the explicit-size wire and holds the tier and ratio inputs", () => {
+	test("Wan 2.6 verifies explicit sizes and lists its held text options", () => {
 		const text = result.items.filter(
 			({ provider, model, operation }) =>
 				provider === "toapis" && model === "wan2.6" && operation === "text-to-video",
@@ -4064,6 +4071,21 @@ describe("G11a admission review", () => {
 				values,
 				reason: expect.stringContaining("tier-and-ratio production wire with disable_nsfw: false"),
 			});
+		}
+		for (const [option, state, reason, question] of [
+			["metadata.negative_prompt", "unknown", "free text: question 6", 6],
+			["metadata.template", "unknown", "free text: question 6", 6],
+			["metadata.shot_type", "pending", "uses nested object", undefined],
+			[
+				"metadata.audio_url",
+				"pending",
+				"custom reference audio is held (WAV or MP3, 3–30 seconds, up to 15 MB)",
+				undefined,
+			],
+		] as const) {
+			const items = text.filter((item) => item.option === option);
+			expect(items).toHaveLength(1);
+			expect(items[0]).toMatchObject({ state, reason, ...(question && { question }) });
 		}
 		expect(tagKinds("wan2.6", "text-to-video")).toEqual(["C"]);
 		for (const operation of ["first-frame-to-video", "video-reference-to-video"])

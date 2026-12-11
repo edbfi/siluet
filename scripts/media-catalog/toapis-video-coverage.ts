@@ -200,8 +200,9 @@ const admittedOptions: Readonly<Record<string, readonly DerivedOption[]>> = {
 	"seedance-2-ext": extOptions(15, ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"], 5),
 	// https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-ext/generation
 	"seedance-2.5-ext": extOptions(30, ["16:9", "9:16", "4:3", "3:4", "1:1"], 4),
-	// https://docs.toapis.com/docs/en/api-reference/videos/wan3.0/generation
+	// https://docs.toapis.com/docs/en/api-reference/videos/wan2.6/generation
 	"wan2.6": wan26Options(),
+	// https://docs.toapis.com/docs/en/api-reference/videos/wan3.0/generation
 	"wan3.0-video": wanOptions(),
 	"wan3.0-video-prime": wanOptions(),
 	// https://docs.toapis.com/docs/en/api-reference/videos/grok-video-1.5/generation
@@ -361,6 +362,7 @@ function wan26Options(): DerivedOption[] {
 	const labelHold =
 		"frame evidence is missing for the tier-and-ratio production wire with disable_nsfw: false";
 	const metadata = unresolved("optional metadata may be omitted");
+	const freeText = { state: "unknown", reason: "free text: question 6", question: 6 } as const;
 	return [
 		{
 			field: "prompt",
@@ -424,18 +426,31 @@ function wan26Options(): DerivedOption[] {
 			kind: "free-text",
 			domain: { maxLength: 500 },
 			default: metadata,
+			gap: freeText,
 		},
 		{
 			field: "metadata.shot_type",
 			kind: "enum",
 			domain: { values: ["single", "multi"] },
 			default: metadata,
+			gap: { state: "pending", reason: "uses nested object" },
+		},
+		{
+			field: "metadata.audio_url",
+			kind: "construct",
+			domain: {},
+			default: metadata,
+			gap: {
+				state: "pending",
+				reason: "custom reference audio is held (WAV or MP3, 3–30 seconds, up to 15 MB)",
+			},
 		},
 		{
 			field: "metadata.template",
 			kind: "free-text",
 			domain: {},
 			default: metadata,
+			gap: freeText,
 		},
 	];
 }

@@ -1,5 +1,6 @@
 import { readFile, rm } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
+import check from "../../src/lib/server/providers/toapis/wan2.6.check.json";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { wan26LimitClip } from "../fixtures/video/wan26";
@@ -8,7 +9,8 @@ import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { test } from "./studio-test";
 
 const model = "wan2.6";
-const taskId = "video_fixture_wan26";
+const acknowledgement = check.acknowledgement.body;
+const taskId = acknowledgement.id;
 const prompt = "A paper boat drifts across a still pond at dawn.";
 const scalars = { duration: 5, audio: true, watermark: false, prompt_extend: true };
 const size = "1920*1080";
@@ -57,7 +59,7 @@ test("ToAPIs Wan 2.6 reviews explicit dimensions, queues once and reopens origin
 			return Response.json({ success: true, object: "list", data: [{ id: model }] });
 		if (path === "/toapis/video-submit") {
 			submitted.push(await incoming.json());
-			return Response.json({ id: taskId, task_id: taskId, object: "video", model, status: "" });
+			return Response.json(acknowledgement);
 		}
 		if (path === `/toapis/video-status/${taskId}`)
 			return Response.json({
@@ -151,6 +153,21 @@ test("ToAPIs Wan 2.6 reviews explicit dimensions, queues once and reopens origin
 			await expect(panel.getByText(wording, { exact: false })).toBeVisible();
 
 		const claim = { ...request, acceptUnknown: true, token: reply.token };
+		const audioUrl = "https://cdn.example.net/audio.wav";
+		for (const held of [
+			{ metadata: { audio_url: audioUrl } },
+			{ "metadata.audio_url": audioUrl },
+		]) {
+			const draft = { ...request.draft, options: { ...options, ...held } };
+			for (const [path, data] of [
+				["/video/review", { ...request, draft, acceptUnknown: false }],
+				["/video/queue", { ...claim, draft }],
+			] as const) {
+				const refused = await owner.post(url(path), { headers: { origin }, data });
+				expect(refused.status()).toBe(400);
+				expect(await refused.json()).toEqual({ error: "invalid" });
+			}
+		}
 		const unauthenticated = await page.request.post(url("/video/queue"), {
 			headers: { origin },
 			data: claim,

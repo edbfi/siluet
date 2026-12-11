@@ -1002,6 +1002,13 @@ test("Wan 2.6 admits only its documented explicit text sizes within D6", () => {
 		submitObjects: ["video", "generation.task"],
 		save: { seconds: 15, basis: "provider" },
 	});
+	expect(row.recorded?.find(({ wire }) => wire === "metadata.audio_url")).toEqual({
+		wire: "metadata.audio_url",
+		type: "string",
+		reason: "held",
+		line: 181,
+		quote: "Custom reference audio URL (WAV or MP3, 3-30 seconds, up to 15 MB)",
+	});
 	const sizes = [
 		"1280*720",
 		"720*1280",
@@ -1059,6 +1066,9 @@ test("Wan 2.6 admits only its documented explicit text sizes within D6", () => {
 		{ ...scalars, size: "1280*721" },
 		{ ...scalars, size: "1921*1080" },
 		{ ...scalars, size: "1280*720", metadata: { shot_type: "multi" } },
+		{ ...scalars, size: "1280*720", metadata: { audio_url: "https://cdn.example.net/audio.wav" } },
+		{ ...scalars, size: "1280*720", "metadata.audio_url": "https://cdn.example.net/audio.wav" },
+		{ ...scalars, size: "1280*720", audio_url: "https://cdn.example.net/audio.wav" },
 		{ ...scalars, size: "1280*720", disable_nsfw: false },
 	])
 		expect(validateDerivedVideoDraft(row, { ...draft, options }).ok).toBe(false);

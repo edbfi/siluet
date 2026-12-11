@@ -278,7 +278,7 @@ describe("T5: the input-following rows without a ratio", () => {
 				16 - // ToAPIs Nano Banana 3 covers four keys and adds 20 uncovered option items.
 				2 - // Host and maker frame documentation (2026-12-10) lifts nine frame holds.
 				12 + // C1 covers five net pending items and seven unknown items.
-				6, // ToAPIs Wan 2.6 queues and adds seven uncovered options.
+				7, // ToAPIs Wan 2.6 adds eight uncovered options and clears one pending key.
 		);
 	});
 });
@@ -530,7 +530,7 @@ describe("T6: the input-following rows with a ratio", () => {
 				16 - // ToAPIs Nano Banana 3 covers four keys and adds 20 uncovered option items.
 				2 - // Host and maker frame documentation (2026-12-10) lifts nine frame holds.
 				12 + // C1 covers five net pending items and seven unknown items.
-				6, // ToAPIs Wan 2.6 queues and adds seven uncovered options.
+				7, // ToAPIs Wan 2.6 adds eight uncovered options and clears one pending key.
 		);
 	});
 });
@@ -748,7 +748,7 @@ describe("T7: the explicit-ratio rows", () => {
 				16 - // ToAPIs Nano Banana 3 covers four keys and adds 20 uncovered option items.
 				2 - // Host and maker frame documentation (2026-12-10) lifts nine frame holds.
 				12 + // C1 covers five net pending items and seven unknown items.
-				6, // ToAPIs Wan 2.6 queues and adds seven uncovered options.
+				7, // ToAPIs Wan 2.6 adds eight uncovered options and clears one pending key.
 		);
 	});
 });

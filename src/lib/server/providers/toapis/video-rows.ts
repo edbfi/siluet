@@ -831,7 +831,7 @@ const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> =
 					reason: "held",
 					line: 167,
 					quote:
-						"Negative prompt — describe content you do not want in the video, maximum **500 characters**.",
+						"Negative prompt — describe content you do not want in the video, maximum **500 characters**",
 				},
 				{
 					wire: "metadata.shot_type",
@@ -841,12 +841,13 @@ const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> =
 					line: 173,
 					quote: "Shot type (applies to text-to-video and reference video modes)",
 				},
-				media(
-					"metadata.audio_url",
-					"string",
-					181,
-					"Custom reference audio URL (WAV or MP3, 3-30 seconds, up to 15 MB)",
-				),
+				{
+					wire: "metadata.audio_url",
+					type: "string",
+					reason: "held",
+					line: 181,
+					quote: "Custom reference audio URL (WAV or MP3, 3-30 seconds, up to 15 MB)",
+				},
 				{
 					wire: "metadata.template",
 					type: "string",
