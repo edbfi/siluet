@@ -83,7 +83,13 @@ test("Qwen local WebP is held on the ordinary build", async ({ page }) => {
 	}
 });
 
-for (const scenario of ["cleaned", "original", "download retry", "expired"] as const) {
+for (const scenario of [
+	"cleaned",
+	"original",
+	"missing result link",
+	"failed media transfer",
+	"expired",
+] as const) {
 	test(`Qwen fixture ${scenario} uses one task and verifies the Gallery result`, async ({
 		page,
 	}) => {
@@ -91,6 +97,8 @@ for (const scenario of ["cleaned", "original", "download retry", "expired"] as c
 		test.setTimeout(120_000);
 		page.setDefaultTimeout(15_000);
 		const clean = scenario !== "original";
+		const missingLink = scenario === "missing result link";
+		const failedTransfer = scenario === "failed media transfer";
 		const result = await sharp({
 			create: { width: 7, height: 11, channels: 3, background: "#625484" },
 		})
@@ -100,8 +108,11 @@ for (const scenario of ["cleaned", "original", "download retry", "expired"] as c
 		const directory = await createOwnerDirectory();
 		const submissions: unknown[] = [];
 		const uploads: FormData[] = [];
-		let downloads = 0;
+		const mediaStatuses: number[] = [];
+		const statusPath = `/toapis/status/${taskId}`;
+		const mediaPath = "/media/image";
 		let statusReads = 0;
+		let mediaAvailable = !failedTransfer;
 		let offline = false;
 		const provider = startProviderFixtures(async (request, path) => {
 			if (offline) return new Response(null, { status: 503 });
@@ -127,10 +138,9 @@ for (const scenario of ["cleaned", "original", "download retry", "expired"] as c
 					status: "queued",
 				});
 			}
-			if (path === `/toapis/status/${taskId}` && request.method === "GET") {
+			if (path === statusPath && request.method === "GET") {
 				const seconds = Math.floor(Date.now() / 1000);
-				const files =
-					++statusReads === 1 && scenario === "download retry" ? [] : [{ url: resultUrl }];
+				const files = ++statusReads === 1 && missingLink ? [] : [{ url: resultUrl }];
 				return Response.json({
 					id: taskId,
 					object: "generation.task",
@@ -141,13 +151,17 @@ for (const scenario of ["cleaned", "original", "download retry", "expired"] as c
 				});
 			}
 			if (
-				path === "/media/image" &&
+				path === mediaPath &&
+				request.method === "GET" &&
 				new URL(request.url).searchParams.get("sig") === resultSignature &&
 				!request.headers.has("authorization") &&
 				!request.headers.has("cookie")
 			) {
-				downloads++;
-				return new Response(result, { headers: { "content-type": "image/png" } });
+				const response = mediaAvailable
+					? new Response(result, { headers: { "content-type": "image/png" } })
+					: new Response(null, { status: 503 });
+				mediaStatuses.push(response.status);
+				return response;
 			}
 			return null;
 		});
@@ -211,24 +225,51 @@ for (const scenario of ["cleaned", "original", "download retry", "expired"] as c
 			await review
 				.getByRole("checkbox", { name: /^I accept the unknown cost of the upload/ })
 				.check();
-			await queue.press("Enter");
-			await expect(page).toHaveURL(/\/jobs/);
-			const library = page.locator("[data-library]");
-			if (scenario === "download retry") {
+			const queueUrl = `${origin}/image/file-queue`;
+			const [queued] = await Promise.all([
+				page.waitForResponse(
+					(response) => response.url() === queueUrl && response.request().method() === "POST",
+				),
+				queue.press("Enter"),
+			]);
+			expect(queued.ok()).toBe(true);
+			const { jobId } = await queued.json();
+			expect(jobId).toEqual(expect.any(String));
+			await expect(page).toHaveURL(`${origin}/jobs#job-${encodeURIComponent(jobId)}`);
+			const job = page.getByRole("article");
+			await expect(job).toHaveCount(1);
+			const library = job.locator("[data-library]");
+			const open = job.getByRole("link", { name: "Open saved image" });
+			const statusGet = { path: statusPath, method: "GET", key: providerFixtureKeys.toapis };
+			const mediaGet = { path: mediaPath, method: "GET", key: null };
+			const resultRequests = () =>
+				provider.requests.filter(
+					({ path }) => path.startsWith("/toapis/status/") || path === mediaPath,
+				);
+			const failedGets = failedTransfer ? [mediaGet, mediaGet, mediaGet] : [];
+			const failedStatuses = failedTransfer ? [503, 503, 503] : [];
+			if (missingLink || failedTransfer) {
 				await expect(library).toHaveText("Download failed", { timeout: 24_000 });
-				expect(downloads).toBe(0);
-				await page.getByRole("button", { name: "Retry download" }).press("Enter");
+				await expect(open).toHaveCount(0);
+				expect(resultRequests()).toEqual([statusGet, ...failedGets]);
+				expect(mediaStatuses).toEqual(failedStatuses);
+				mediaAvailable = true;
+				await job.getByRole("button", { name: "Retry download" }).press("Enter");
 			}
-			const open = page.getByRole("link", { name: "Open saved image" });
 			if (scenario === "expired") {
 				await expect(library).toHaveText("Not saved · the provider link has expired", {
 					timeout: 24_000,
 				});
 				await expect(open).toHaveCount(0);
-				expect(downloads).toBe(0);
+				expect(resultRequests()).toEqual([statusGet]);
+				expect(mediaStatuses).toEqual([]);
 			} else {
 				await expect(open).toBeVisible({ timeout: 30_000 });
-				expect(downloads).toBe(1);
+				await expect(library).toHaveText("Saved");
+				await expect(open).toHaveAttribute("href", `/gallery/${encodeURIComponent(jobId)}`);
+				const retryReads = missingLink || failedTransfer ? [statusGet] : [];
+				expect(resultRequests()).toEqual([statusGet, ...failedGets, ...retryReads, mediaGet]);
+				expect(mediaStatuses).toEqual([...failedStatuses, 200]);
 			}
 
 			const uploadAttempts = scenario === "original" ? 2 : 1;
@@ -270,11 +311,6 @@ for (const scenario of ["cleaned", "original", "download retry", "expired"] as c
 				})),
 				{ path: "/toapis/submit", method: "POST", key: providerFixtureKeys.toapis },
 			]);
-			expect(
-				provider.requests.some(
-					({ path, method }) => path === `/toapis/status/${taskId}` && method === "GET",
-				),
-			).toBe(true);
 			for (const marker of [
 				uploadSignature,
 				resultSignature,
@@ -296,6 +332,15 @@ for (const scenario of ["cleaned", "original", "download retry", "expired"] as c
 				await studio.stop();
 				studio = undefined;
 				studio = await startStudio(directory, port, false, provider.env, fixtureBuild);
+				if (failedTransfer) {
+					const replay = await ownerRequest(page).post(queueUrl, {
+						headers: { origin },
+						data: queued.request().postDataJSON(),
+					});
+					expect(replay.ok()).toBe(true);
+					expect(await replay.json()).toEqual({ jobId });
+					expect(provider.requests).toHaveLength(requests);
+				}
 				const removed = await ownerRequest(page).post(
 					`${origin}/settings/providers/toapis?/remove`,
 					{

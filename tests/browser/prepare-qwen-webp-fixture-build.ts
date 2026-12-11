@@ -39,6 +39,12 @@ await replace(
 	if (Reflect.get(globalThis, Symbol.for("siluet.provider-fixture")) !== true)
 		throw new Error("The Qwen qualification build requires the offline provider fixture.");`,
 );
+// Exercise all three real Save attempts without waiting for the production backoff.
+await replace(
+	"src/lib/server/services/owner/runtime.ts",
+	"readForSave: jobs.readForSave,",
+	"readForSave: jobs.readForSave,\n\t\t\tbackoff: [250, 500],",
+);
 await symlink(resolve("node_modules"), join(root, "node_modules"), "dir");
 for (const args of [
 	["run", "prepare"],
