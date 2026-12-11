@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
+import { gifForReview, gifMarker } from "../../../../../tests/fixtures/bria-gif";
 import type { FilePhase } from "../../db/file-attempt";
 import { type RecordInput, redactEvent } from "../diagnostics/redaction";
 import { summarizeJob } from "../jobs/summary";
@@ -869,6 +870,54 @@ describe("failure records", () => {
 		expect(result.rejected).toBe(0);
 		return result.event;
 	};
+
+	test.each(["none", "original"] as const)(
+		"a GIF upload in %s mode withholds a link-free provider echo and keeps upload facts",
+		async (transform) => {
+			const { original, cleaned } = gifForReview();
+			const bytes = transform === "original" ? original : cleaned;
+			const run = await uploadRun(
+				"poyo",
+				[
+					{
+						status: 400,
+						body: { success: false, code: 400, msg: gifMarker, error: { code: gifMarker } },
+						headers: { "content-type": "application/json", "x-request-id": gifMarker },
+					},
+				],
+				{ prepared: { profile: { mime: "image/gif", transform }, bytes } },
+			);
+			expect(run.posts).toHaveLength(1);
+			expect(run.edits).toBe(0);
+			const failed = run.events.at(-1);
+			expect(stored(failed)).toMatchObject({
+				type: "upload.failed",
+				provider: "poyo",
+				ids: { job: jobId, providerRequest: null },
+				attempt: { n: 1, of: 6 },
+				http: {
+					method: "POST",
+					endpoint: "https://api.poyo.ai/api/common/upload/stream",
+					status: 400,
+					ms: expect.any(Number),
+				},
+				detail: {
+					position: 1,
+					files: 1,
+					mime: "image/gif",
+					bytes: bytes.length,
+					bytesRead: bytes.length,
+					outcome: "rejected",
+					reason: "validation",
+					retriesUsed: 0,
+					providerTextWithheld: true,
+				},
+				providerCode: null,
+				excerpt: null,
+			});
+			expect(failed?.response).toEqual({ withhold: true });
+		},
+	);
 
 	test("events fire as §6 lists and hold no key, hosted URL or provider-echoed secret", async () => {
 		const echo = `Upload failed for ${fixtureKey} at ${hostedUrl(1)} and files.example.org`;
