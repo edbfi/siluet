@@ -98,6 +98,7 @@ export async function withEditStudio(
 		...(fixtureTime === undefined ? {} : { SILUET_TEST_PROVIDER_TIME: String(fixtureTime) }),
 	};
 	let studio: Studio | undefined;
+	let expectingCrash = outcome === "crash-after-acceptance";
 	try {
 		const observedAt = bundledObservation[provider];
 		const rates =
@@ -190,7 +191,10 @@ export async function withEditStudio(
 				return response;
 			},
 			async restart(prepare) {
-				await studio?.stop(outcome !== "crash-after-acceptance");
+				if (expectingCrash) {
+					expect(await studio?.waitForExit()).toBe(79);
+					expectingCrash = false;
+				} else await studio?.stop();
 				assertRedacted(studio?.diagnostics() ?? "");
 				studio = undefined;
 				const prepared = await prepare?.(dir);
@@ -217,7 +221,7 @@ export async function withEditStudio(
 			},
 		});
 	} finally {
-		await studio?.stop();
+		await studio?.stop(!expectingCrash);
 		await fixtures.stop();
 		await rm(dir, { recursive: true, force: true });
 		await rm(cacheHome, { recursive: true, force: true });

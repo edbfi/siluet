@@ -6,12 +6,17 @@ import type { StageDescriptor } from "../../src/lib/shared/image-studio/file-edi
 import { briaWebpKey } from "../../src/lib/shared/image-studio/local-webp";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
 import { briaGif, gifComment, gifFilename, gifForReview, gifMarker } from "../fixtures/bria-gif";
-import { withEditStudio } from "./edit-studio-fixture";
+import { providerFixtureKeys, type startProviderFixtures } from "../fixtures/provider-connections";
+import { editedImagePath } from "../fixtures/reference-edit";
+import { type Outcome, withEditStudio } from "./edit-studio-fixture";
 import { ownerRequest } from "./owner-session";
 import { test } from "./studio-test";
 
 const buildRoot = process.env.SILUET_BRIA_GIF_FIXTURE_BUILD;
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+type ProviderRequests = ReturnType<typeof startProviderFixtures>["requests"];
+const providerPosts = (requests: ProviderRequests) =>
+	requests.filter(({ method, path }) => method === "POST" && !path.startsWith("/dns/"));
 async function stage(page: Page, origin: string, buffer: Buffer) {
 	return ownerRequest(page).post(`${origin}/image/files/${crypto.randomUUID()}`, {
 		headers: { origin, "content-type": "application/octet-stream" },
@@ -56,22 +61,33 @@ test("Bria GIF held build refuses direct staging and Review", async ({ page }) =
 	});
 });
 
-for (const clean of [true, false]) {
-	test(`Bria GIF fixture sends the reviewed ${clean ? "cleaned" : "original"} bytes on retry and saves its PNG`, async ({
-		page,
-	}) => {
+const scenarios = [
+	{ name: "cleaned automatic Save", clean: true, outcome: "completed" },
+	{ name: "original automatic Save", clean: false, outcome: "completed" },
+	{ name: "original missing result link", clean: false, outcome: "link-missing-once" },
+	{ name: "original failed media transfer", clean: false, outcome: "media-unavailable" },
+	{ name: "original interrupted submission", clean: false, outcome: "crash-after-acceptance" },
+] as const satisfies readonly { name: string; clean: boolean; outcome: Outcome }[];
+
+for (const { name, clean, outcome } of scenarios) {
+	test(`Bria GIF fixture uses the exact reviewed bytes for ${name}`, async ({ page }) => {
 		test.skip(!buildRoot, "Requires the isolated built GIF qualification fixture.");
-		test.setTimeout(120_000);
+		const missingLink = outcome === "link-missing-once";
+		const failedTransfer = outcome === "media-unavailable";
+		const interrupted = outcome === "crash-after-acceptance";
+		// Use the production 30 s and 120 s Save backoffs.
+		test.setTimeout(failedTransfer ? 240_000 : 120_000);
 		page.setDefaultTimeout(15_000);
 		const png = await sharp(Buffer.of(10, 20, 30, 255, 0, 0, 0, 0), {
 			raw: { width: 2, height: 1, channels: 4 },
 		})
 			.png()
 			.toBuffer();
+		let requestsAtCrash: ProviderRequests | undefined;
 		await withEditStudio(
 			page,
 			"poyo",
-			clean ? "completed" : "link-missing-once",
+			outcome,
 			async ({ origin, fixtures, post, restart, assertPrivate }) => {
 				if (!clean) {
 					const { revision } = await (
@@ -201,54 +217,118 @@ for (const clean of [true, false]) {
 				);
 				await queue.press("Enter");
 				const admitted = await queued;
-				await expect(page).toHaveURL(/\/jobs/);
-				if (!clean) {
-					const retry = page.getByRole("button", { name: "Retry download" });
-					await expect(retry).toBeVisible({ timeout: 30_000 });
-					await retry.press("Enter");
+				const claim = await admitted.json();
+				expect(claim).toEqual({ jobId: expect.any(String) });
+				const jobsUrl = `${origin}/jobs#job-${encodeURIComponent(claim.jobId)}`;
+				const job = page.getByRole("article");
+				const library = job.locator("[data-library]");
+				const open = job.getByRole("link", { name: "Open saved image" });
+				const retry = job.getByRole("button", { name: "Retry download" });
+				const gallery = `/gallery/${encodeURIComponent(claim.jobId)}`;
+				const mediaGet = { path: editedImagePath, method: "GET", key: null };
+				const statusGet = {
+					path: "/poyo/status/poyo-reference-edit-fixture-1",
+					method: "GET",
+					key: providerFixtureKeys.poyo,
+				};
+				const resultRequests = () =>
+					fixtures.requests.filter(
+						({ path }) => path.startsWith("/poyo/status/") || path === editedImagePath,
+					);
+				async function expectInterruptedJob() {
+					await page.goto(jobsUrl);
+					await expect(job).toHaveCount(1);
+					await expect(job).toHaveAttribute("id", `job-${claim.jobId}`);
+					await expect(
+						job.getByText("May have been submitted", { exact: true }).first(),
+					).toBeVisible();
+					await expect(open).toHaveCount(0);
+					await expect(retry).toHaveCount(0);
+					expect(resultRequests()).toEqual([]);
 				}
-				const link = page.getByRole("link", { name: "Open saved image" });
-				await expect(link).toBeVisible({ timeout: 30_000 });
-				const gallery = await link.getAttribute("href");
-				expect(gallery).toMatch(/^\/gallery\//);
-				expect(
-					fixtures.requests
-						.filter(({ path }) => path === "/poyo/upload")
-						.map(({ method }) => method),
-				).toEqual(["POST", "POST"]);
+				if (interrupted) {
+					await expect.poll(() => requestsAtCrash).toBeDefined();
+				} else {
+					await expect(page).toHaveURL(jobsUrl);
+					const failedGets = failedTransfer ? [mediaGet, mediaGet, mediaGet] : [];
+					const failedStatuses = failedTransfer ? [503, 503, 503] : [];
+					if (missingLink || failedTransfer) {
+						await expect(library).toHaveText("Download failed", {
+							timeout: failedTransfer ? 180_000 : 30_000,
+						});
+						await expect(open).toHaveCount(0);
+						expect(resultRequests()).toEqual([statusGet, ...failedGets]);
+						expect(fixtures.mediaStatuses).toEqual(failedStatuses);
+						if (failedTransfer) fixtures.allowMedia();
+						await retry.press("Enter");
+					}
+					await expect(library).toHaveText("Saved", { timeout: 30_000 });
+					await expect(open).toHaveAttribute("href", gallery);
+					const retryReads = missingLink || failedTransfer ? [statusGet] : [];
+					expect(resultRequests()).toEqual([statusGet, ...failedGets, ...retryReads, mediaGet]);
+					expect(fixtures.mediaStatuses).toEqual([...failedStatuses, 200]);
+					await assertPrivate();
+				}
+
+				const requestsBeforeRestart = requestsAtCrash ?? [...fixtures.requests];
+				const posts = providerPosts(requestsBeforeRestart);
+				const uploadPost = { path: "/poyo/upload", method: "POST", key: providerFixtureKeys.poyo };
+				expect(posts).toEqual([
+					uploadPost,
+					uploadPost,
+					{ path: "/poyo/submit", method: "POST", key: providerFixtureKeys.poyo },
+				]);
 				expect(fixtures.uploads).toHaveLength(2);
 				for (const upload of fixtures.uploads) {
 					expect(upload.parts).toEqual(["file"]);
-					expect(upload.file).toMatchObject({ name: "reference.gif", type: "image/gif" });
+					expect(upload.file).toMatchObject({
+						name: "reference.gif",
+						type: "image/gif",
+						size: expected.length,
+					});
 					expect(Buffer.from(await upload.file.arrayBuffer())).toEqual(expected);
 				}
 				expect(fixtures.submissions).toEqual([
 					{ model: "bria-rmbg-3.0", input: { image_urls: [fixtures.hostedFor(2)] } },
 				]);
-				await assertPrivate();
 				await restart();
-				const remove = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
-					headers: { origin, accept: "text/html" },
-					form: { provider: "poyo" },
-				});
-				expect(remove.ok()).toBe(true);
-				const requests = fixtures.requests.length;
+				if (interrupted) await expectInterruptedJob();
+				expect(providerPosts(fixtures.requests)).toEqual(posts);
+				await page.goto(`${origin}/settings/providers/poyo`);
+				await page.getByRole("button", { name: "Remove key", exact: true }).press("Enter");
+				await expect(page.getByRole("status")).toHaveText("Key removed.");
+				await expect(page.getByText("No key is saved.", { exact: true })).toBeVisible();
 				const replay = await post("/image/file-queue", admitted.request().postDataJSON());
-				expect(await replay.json()).toEqual(await admitted.json());
-				await page.goto(origin + gallery);
-				await expect(page.getByText("PNG · ")).toBeVisible();
-				const [download] = await Promise.all([
-					page.waitForEvent("download"),
-					page.getByRole("link", { name: "Download image", exact: true }).press("Enter"),
-				]);
-				expect(await readFile(await download.path())).toEqual(png);
-				expect(fixtures.requests).toHaveLength(requests);
+				expect(replay.ok()).toBe(true);
+				expect(await replay.json()).toEqual(claim);
+				if (interrupted) {
+					await expectInterruptedJob();
+					await assertPrivate();
+				} else {
+					await page.goto(origin + gallery);
+					await expect(page.getByText("PNG · ")).toBeVisible();
+					const [download] = await Promise.all([
+						page.waitForEvent("download"),
+						page.getByRole("link", { name: "Download image", exact: true }).press("Enter"),
+					]);
+					expect(await readFile(await download.path())).toEqual(png);
+				}
+				expect(providerPosts(fixtures.requests)).toEqual(posts);
+				expect(fixtures.requests).toEqual(requestsBeforeRestart);
 			},
 			undefined,
 			undefined,
 			{
 				buildRoot,
-				provider: { retryFirstUpload: true, resultPng: new Uint8Array(png) },
+				provider: {
+					retryFirstUpload: true,
+					resultPng: new Uint8Array(png),
+					beforeFirstSubmissionCrash: interrupted
+						? (requests) => {
+								requestsAtCrash = [...requests];
+							}
+						: undefined,
+				},
 				privateMarkers: [gifFilename, gifMarker],
 			},
 		);

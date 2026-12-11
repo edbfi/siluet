@@ -44,6 +44,7 @@ type Outcome =
 	| "mixed-batch"
 	| "completed"
 	| "link-missing-once"
+	| "media-unavailable"
 	| "rejected"
 	| "failed"
 	| "timeout";
@@ -53,7 +54,13 @@ export function referenceEditFixtures(
 	outcome: Outcome = "completed",
 	prompt = "",
 	models?: readonly string[],
-	options?: { retryFirstUpload?: boolean; resultPng?: Uint8Array<ArrayBuffer> },
+	options?: {
+		retryFirstUpload?: boolean;
+		resultPng?: Uint8Array<ArrayBuffer>;
+		beforeFirstSubmissionCrash?: (
+			requests: ReturnType<typeof startProviderFixtures>["requests"],
+		) => void;
+	},
 ) {
 	const submissions: unknown[] = [];
 	const statusPaths: string[] = [];
@@ -63,6 +70,8 @@ export function referenceEditFixtures(
 	const hostedFor = (upload: number) => (upload === 1 ? hosted : `${hosted}-${upload}`);
 	const result = `https://${referenceHost}/result/reference-edit.png?sig=${editedImageSignature}`;
 	let completions = 0;
+	let mediaAvailable = outcome !== "media-unavailable";
+	const mediaStatuses: number[] = [];
 	// Provider response fields follow the Seedream submit, status and error contracts.
 	const fixture = startProviderFixtures(async (request, path) => {
 		if (path === "/toapis/models" && models)
@@ -114,11 +123,18 @@ export function referenceEditFixtures(
 						})
 					: Response.json({ error: { code: "invalid_image", message: echo } }, { status: 400 });
 			}
-			if (outcome === "crash-after-acceptance" && submissions.length === 2)
-				return Response.json(
-					{ id: "never-recorded" },
-					{ headers: { "x-siluet-fixture-exit": "yes" } },
-				);
+			if (outcome === "crash-after-acceptance") {
+				const beforeCrash = options?.beforeFirstSubmissionCrash;
+				if (submissions.length === (beforeCrash ? 1 : 2)) {
+					beforeCrash?.(fixture.requests);
+					return Response.json(
+						provider === "poyo"
+							? { code: 200, data: { task_id: "never-recorded" } }
+							: { id: "never-recorded" },
+						{ headers: { "x-siluet-fixture-exit": "yes" } },
+					);
+				}
+			}
 			const taskId = `${provider}-reference-edit-fixture-${submissions.length}`;
 			statusPaths.push(`/${provider}/status/${taskId}`);
 			return provider === "poyo"
@@ -165,7 +181,7 @@ export function referenceEditFixtures(
 						result: { type: "image", data: files },
 					});
 		}
-		if (path === editedImagePath) {
+		if (path === editedImagePath && request.method === "GET") {
 			const signature = new URL(request.url).searchParams.get("sig");
 			if (
 				signature !== editedImageSignature ||
@@ -173,11 +189,26 @@ export function referenceEditFixtures(
 				request.headers.has("cookie")
 			)
 				return new Response(null, { status: 403 });
-			return new Response(options?.resultPng ?? editedPng, {
-				headers: { "content-type": "image/png" },
-			});
+			const response = mediaAvailable
+				? new Response(options?.resultPng ?? editedPng, {
+						headers: { "content-type": "image/png" },
+					})
+				: new Response(null, { status: 503 });
+			mediaStatuses.push(response.status);
+			return response;
 		}
 		return null;
 	});
-	return { ...fixture, uploads, hosted, hostedFor, submissions, statusPaths };
+	return {
+		...fixture,
+		uploads,
+		hosted,
+		hostedFor,
+		submissions,
+		statusPaths,
+		mediaStatuses,
+		allowMedia: () => {
+			mediaAvailable = true;
+		},
+	};
 }

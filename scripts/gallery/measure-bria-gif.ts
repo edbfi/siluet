@@ -105,7 +105,9 @@ try {
 						measured.stagesMs.cleanup > 30_000 ||
 						measured.decodeOverlap?.sample?.processing !== 2 ||
 						measured.decodeOverlap.sample.heldReads !== 2 ||
-						!measured.concurrency?.overlapped ||
+						measured.concurrency?.transfers !== 2 ||
+						measured.concurrency.verifications !== 1 ||
+						!measured.concurrency.overlapped ||
 						measured.outcomes.join() !== "saved,saved,read,read,read,read,prepared"
 					)
 						throw new Error("GIF preparation missed the combined Gallery limits.");

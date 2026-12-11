@@ -50,12 +50,16 @@ export async function startStudio(
 		() => listening.reject(new Error("Missing listener announcement")),
 		10000,
 	);
+	const waitForExit = async () => {
+		const [code] = await closed;
+		lines.close();
+		return code;
+	};
 	const stop = async (expectClean = true) => {
 		if (processHandle.connected) {
 			processHandle.send("stop", () => {});
 		}
-		const [code] = await closed;
-		lines.close();
+		const code = await waitForExit();
 		if (expectClean) expect(code).toBe(0);
 	};
 	try {
@@ -73,6 +77,7 @@ export async function startStudio(
 			token: () => token,
 			setupUrl: () => setupUrl,
 			stop,
+			waitForExit,
 		};
 	} catch (error) {
 		await stop(false);
