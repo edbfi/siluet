@@ -1,0 +1,262 @@
+import { rm } from "node:fs/promises";
+import { expect, type Page } from "@playwright/test";
+import { sql } from "drizzle-orm";
+import { openInstallation } from "../../src/lib/server/db/installation";
+import type { Activity } from "../../src/lib/shared/activity/activity";
+import { createOwnerDirectory } from "../fixtures/owner-directory";
+import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
+import { editedPng } from "../fixtures/reference-edit";
+import { startStudio } from "./built-studio";
+import { claimOwner, ownerRequest } from "./owner-session";
+import { test } from "./studio-test";
+
+const isHistory = (url: string) => new URL(url).pathname === "/jobs/__data.json";
+const row = (page: Page) => page.locator("#job-retry");
+const openSaved = (page: Page) => row(page).getByRole("link", { name: "Open saved image" });
+
+async function setVisibility(page: Page, state: "hidden" | "visible") {
+	await page.evaluate((value) => {
+		Object.defineProperty(document, "visibilityState", { configurable: true, value });
+		document.dispatchEvent(new Event("visibilitychange"));
+	}, state);
+}
+
+async function pollActivity(page: Page, origin: string, trigger: () => Promise<void>) {
+	const pending = page.waitForResponse(`${origin}/activity`);
+	await trigger();
+	const response = await pending;
+	expect(response.ok()).toBe(true);
+	return (await response.json()) as Activity;
+}
+
+async function withRetry(
+	page: Page,
+	options: { fail?: boolean; skew?: number },
+	run: (fixture: {
+		origin: string;
+		now: number;
+		restart: (now: number) => Promise<void>;
+		statusStarted: Promise<void>;
+		releaseStatus: () => void;
+		reloads: () => number;
+	}) => Promise<void>,
+) {
+	const directory = await createOwnerDirectory();
+	const statusStarted = Promise.withResolvers<void>();
+	const statusRelease = Promise.withResolvers<void>();
+	if (!options.fail) statusRelease.resolve();
+	const fixtures = startProviderFixtures(async (_request, path) => {
+		if (path === "/media/reference-edit.png")
+			return new Response(editedPng, { headers: { "content-type": "image/png" } });
+		if (path !== "/poyo/status/retry") return null;
+		statusStarted.resolve();
+		await statusRelease.promise;
+		return Response.json({
+			code: 200,
+			data: {
+				task_id: "retry",
+				status: "finished",
+				files: options.fail
+					? []
+					: [{ file_type: "image", file_url: "https://93.184.216.34/result/reference-edit.png" }],
+			},
+		});
+	});
+	let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
+	try {
+		studio = await startStudio(directory, "0", false, fixtures.env);
+		const { origin, port } = studio.origin;
+		await page
+			.context()
+			.route("**/*", (route) =>
+				new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
+			);
+		await expect.poll(studio.token).not.toBe("");
+		await claimOwner(page, studio, crypto.randomUUID());
+		const connected = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/connect`, {
+			headers: { origin, accept: "text/html" },
+			form: { provider: "poyo", key: providerFixtureKeys.poyo },
+		});
+		expect(connected.ok()).toBe(true);
+		await studio.stop();
+		studio = undefined;
+
+		const now = Date.now();
+		const db = await openInstallation(directory);
+		try {
+			const quote = '{"status":"unknown","reason":"missing-feed","maxAttempts":1}';
+			await db.use((tx) =>
+				tx.run(sql`INSERT INTO image_job
+					(id,binding,provider,revision,quote,state,model,operation,created_at,
+					 dispatch_started_at,submission_recorded_at,task_id,phase_changed_at,save_hold)
+					VALUES ('retry','{}','poyo',1,${quote},'completed','seedream-5.5','text-to-image',
+					 ${now - 10000},${now - 10000},${now - 5000},'retry',
+					 ${now + (options.skew ?? 0)},${options.fail ? "removed" : "failed"})`),
+			);
+		} finally {
+			await db.close();
+		}
+		const restart = async (time: number) => {
+			await studio?.stop();
+			studio = undefined;
+			studio = await startStudio(directory, port, false, {
+				...fixtures.env,
+				SILUET_TEST_PROVIDER_FIXED_TIME: String(time),
+			});
+		};
+		await restart(now);
+		await page.addInitScript(() => {
+			Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+		});
+		await page.clock.install();
+		await page.goto(`${origin}/jobs`);
+		await expect(page.getByRole("region", { name: "Activity" })).toContainText(
+			options.fail ? "Nothing in progress" : "1 failed",
+		);
+		await row(page).focus();
+		let reloads = 0;
+		page.on("request", (request) => {
+			if (isHistory(request.url())) reloads++;
+		});
+		await run({
+			origin,
+			now,
+			restart,
+			statusStarted: statusStarted.promise,
+			releaseStatus: () => statusRelease.resolve(),
+			reloads: () => reloads,
+		});
+		expect(fixtures.requests.some(({ path }) => path.endsWith("/submit"))).toBe(false);
+		expect(fixtures.requests.some(({ path }) => path === "/unexpected")).toBe(false);
+	} finally {
+		statusRelease.resolve();
+		await studio?.stop();
+		await fixtures.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+}
+
+test("Jobs shows a retry's exact failure when its ending and the removed snapshot have the same time", async ({
+	page,
+	context,
+}) => {
+	await withRetry(
+		page,
+		{ fail: true },
+		async ({ origin, now, statusStarted, releaseStatus, reloads }) => {
+			const retryTab = await context.newPage();
+			await retryTab.goto(`${origin}/jobs`);
+			await expect(row(page).getByText("Removed from Gallery", { exact: true })).toBeVisible();
+			await row(retryTab).getByRole("button", { name: "Download again" }).press("Enter");
+			await statusStarted;
+			releaseStatus();
+			await expect(row(retryTab).getByText("Download failed", { exact: true })).toBeVisible();
+			expect(
+				(await pollActivity(page, origin, () => setVisibility(page, "visible"))).recent,
+			).toEqual([expect.objectContaining({ job: "retry", phase: "failed", time: now })]);
+			await expect(row(page).getByText("Download failed", { exact: true })).toBeVisible();
+			await expect(row(page)).toBeFocused();
+			await pollActivity(page, origin, () => setVisibility(page, "visible"));
+			expect(reloads()).toBe(1);
+		},
+	);
+});
+
+test("Jobs reconciles a backward-time save after an older history response is applied", async ({
+	page,
+	context,
+}) => {
+	await withRetry(page, { skew: 60_000 }, async ({ origin, now, reloads }) => {
+		const retryTab = await context.newPage();
+		await retryTab.goto(`${origin}/jobs`);
+		const captured = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const before = await pollActivity(page, origin, () => setVisibility(page, "visible"));
+		await page.route(
+			(url) => isHistory(url.href),
+			async (route) => {
+				const response = await route.fetch();
+				expect(response.ok()).toBe(true);
+				captured.resolve();
+				await release.promise;
+				await route.fulfill({ response });
+			},
+			{ times: 1 },
+		);
+		await page.route(
+			`${origin}/activity`,
+			(route) =>
+				route.fulfill({
+					json: {
+						...before,
+						items: [
+							{
+								job: "other",
+								phase: "saving",
+								name: "Seedream 5.5",
+								provider: "poyo",
+								kind: "image",
+								since: now,
+							},
+						],
+					} satisfies Activity,
+				}),
+			{ times: 1 },
+		);
+		const history = page.waitForResponse((response) => isHistory(response.url()));
+		try {
+			await pollActivity(page, origin, () => setVisibility(page, "visible"));
+			await captured.promise;
+			await row(retryTab).getByRole("button", { name: "Retry download" }).press("Enter");
+			await expect(openSaved(retryTab)).toBeVisible();
+			const saved = await pollActivity(page, origin, () => setVisibility(page, "visible"));
+			expect(saved.recent).toEqual([
+				expect.objectContaining({ job: "retry", phase: "saved", time: now }),
+			]);
+			expect(reloads()).toBe(1);
+		} finally {
+			release.resolve();
+		}
+		await (await history).finished();
+		await expect(openSaved(page)).toBeVisible();
+		await expect(row(page)).toBeFocused();
+		expect(reloads()).toBe(2);
+		await pollActivity(page, origin, () => setVisibility(page, "visible"));
+		expect(reloads()).toBe(2);
+	});
+});
+
+test("Jobs catches up once on return after recent Activity expires", async ({ page, context }) => {
+	await withRetry(page, {}, async ({ origin, now, restart, reloads }) => {
+		const retryTab = await context.newPage();
+		await retryTab.goto(`${origin}/jobs`);
+		await setVisibility(page, "hidden");
+		let polls = 0;
+		page.on("request", (request) => {
+			if (request.url() === `${origin}/activity`) polls++;
+		});
+		await row(retryTab).getByRole("button", { name: "Retry download" }).press("Enter");
+		await expect(openSaved(retryTab)).toBeVisible();
+		await restart(now + 11 * 60_000);
+		await page.clock.fastForward(11 * 60_000);
+		expect(polls).toBe(0);
+		expect(reloads()).toBe(0);
+
+		const resumed = await pollActivity(page, origin, () => setVisibility(page, "visible"));
+		expect(resumed).toEqual({ items: [], recent: [], overflow: 0 });
+		await expect(openSaved(page)).toBeVisible();
+		await expect(row(page)).toBeFocused();
+		expect(reloads()).toBe(1);
+		await pollActivity(page, origin, () => page.clock.fastForward(16_000));
+		expect(reloads()).toBe(1);
+
+		await retryTab.goto(origin);
+		await retryTab.getByRole("button", { name: "Sign out" }).press("Enter");
+		await expect(page).toHaveURL(`${origin}/sign-in`);
+		await expect(page.getByRole("region", { name: "Activity" })).toHaveCount(0);
+		const before = polls;
+		await page.clock.fastForward(16_000);
+		expect(polls).toBe(before);
+		expect(reloads()).toBe(1);
+	});
+});

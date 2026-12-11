@@ -12,7 +12,10 @@ const endpoints = new Map([
 if (!fixtureOrigin) throw new Error("Missing provider fixture origin.");
 
 const fixtureTime = process.env.SILUET_TEST_PROVIDER_TIME;
-if (fixtureTime !== undefined) {
+const fixedTime = process.env.SILUET_TEST_PROVIDER_FIXED_TIME;
+if (fixedTime !== undefined) {
+	Date.now = () => Number(fixedTime);
+} else if (fixtureTime !== undefined) {
 	const systemTime = Date.now.bind(Date);
 	const offset = Number(fixtureTime) - systemTime();
 	Date.now = () => systemTime() + offset;

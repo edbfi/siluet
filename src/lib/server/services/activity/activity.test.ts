@@ -455,6 +455,7 @@ test("recent endings name how each job left active work, at its phase change", a
 		{ id: "saved", state: "completed", created: now - 900_000, changed: now - 1000 },
 		// Save's failure is an ending; a Gallery removal is not.
 		{ id: "held", state: "completed", saveHold: "failed", changed: now - 2000 },
+		{ id: "unsupported", state: "completed", saveHold: "unsupported", changed: now - 2100 },
 		{ id: "removed", state: "completed", saveHold: "removed", changed: now - 2500 },
 		{ id: "unsaved", state: "completed", changed: now - 3000 },
 		{ id: "refused", state: "rejected", changed: now - 4000 },
@@ -475,12 +476,33 @@ test("recent endings name how each job left active work, at its phase change", a
 	expect(read.items).toEqual([]);
 	expect(read.recent).toEqual([
 		{ job: "saved", name: "Seedream 5.5", phase: "saved", time: now - 1000 },
-		{ job: "held", name: "Seedream 5.5", phase: "failed", time: now - 2000 },
+		{
+			job: "held",
+			name: "Seedream 5.5",
+			phase: "failed",
+			saveFailure: "download-failed",
+			time: now - 2000,
+		},
+		{
+			job: "unsupported",
+			name: "Seedream 5.5",
+			phase: "failed",
+			saveFailure: "unsupported",
+			time: now - 2100,
+		},
 		{ job: "unsaved", name: "Seedream 5.5", phase: "completed", time: now - 3000 },
 		{ job: "refused", name: "Seedream 5.5", phase: "failed", time: now - 4000 },
 		{ job: "lost", name: "Seedream 5.5", phase: "uncertain", time: now - 5000 },
 		{ job: "stopped", name: "Seedream 5.5", phase: "failed", time: now - 6000 },
 	]);
+	const jobs = imageJobStore(db);
+	for (const ending of read.recent) {
+		if (ending.phase === "stopped") continue;
+		const job = await jobs.get(ending.job);
+		if (!job) throw new Error(`Missing fixture job ${ending.job}`);
+		const summary = summarizeJob(job, true, now, ending.phase === "saved" ? "saved" : null);
+		expect(summary.activityEnding).toBe(`${ending.saveFailure ?? ending.phase}:${ending.time}`);
+	}
 });
 
 test("a completed job is saving while its Save is due, claimed or in backoff, and fails when Save does", async () => {
@@ -510,7 +532,15 @@ test("a completed job is saving while its Save is due, claimed or in backoff, an
 	expect(await activity.read()).toEqual({
 		items: [],
 		overflow: 0,
-		recent: [{ job: "job", name: "Seedream 5.5", phase: "failed", time: now - 5000 }],
+		recent: [
+			{
+				job: "job",
+				name: "Seedream 5.5",
+				phase: "failed",
+				saveFailure: "download-failed",
+				time: now - 5000,
+			},
+		],
 	});
 });
 

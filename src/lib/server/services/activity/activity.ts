@@ -118,7 +118,12 @@ export function createActivity(
 			const recent = rows.recent.map((row): RecentActivity => {
 				const details = { time: row.time, name: modelName(row) };
 				if (row.phase === "stopped") return { ...details, phase: row.phase, dispatch: row.id };
-				const base = { ...details, job: row.id, phase: row.phase };
+				const base = {
+					...details,
+					job: row.id,
+					phase: row.phase,
+					...(row.save_failure && { saveFailure: row.save_failure }),
+				};
 				return row.batch_id && row.slot !== null && row.attempt !== null
 					? { ...base, dispatch: row.batch_id, position: row.slot, attempt: row.attempt }
 					: base;

@@ -1,5 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
-import type { RecentPhase } from "../../shared/activity/activity";
+import type { RecentPhase, SaveFailure } from "../../shared/activity/activity";
 import type { ProviderId } from "../../shared/providers/connections";
 import type { FilePhase } from "./file-attempt";
 import {
@@ -133,6 +133,7 @@ type SlotCount = {
 type RecentRow = Omit<Job, "state" | "video"> &
 	DispatchFields & {
 		phase: RecentPhase | "stopped";
+		save_failure: SaveFailure | null;
 	};
 
 /**
@@ -211,11 +212,14 @@ export async function activityRows(
 					WHEN image_job.state<>'completed' OR image_job.save_hold IS NOT NULL THEN 'failed'
 					WHEN (SELECT g.state FROM gallery_image g WHERE g.job_id=image_job.id)='saved' THEN 'saved'
 					ELSE 'completed' END AS phase,
+				CASE WHEN image_job.state='completed' THEN
+					CASE image_job.save_hold WHEN 'failed' THEN 'download-failed' ELSE image_job.save_hold END
+				END AS save_failure,
 				image_job.phase_changed_at AS time
 			FROM image_job INDEXED BY image_job_phase_changed
 			WHERE image_job.phase_changed_at>${cutoff} AND ${ended}
 			UNION ALL
-			SELECT batch.id, batch.provider, batch.model, NULL, batch.id, NULL, NULL, 'stopped', batch.closed_at
+			SELECT batch.id, batch.provider, batch.model, NULL, batch.id, NULL, NULL, 'stopped', NULL, batch.closed_at
 			FROM image_batch AS batch INDEXED BY image_batch_recent
 			WHERE batch.closed_at>${cutoff} AND batch.closed_reason<>'finished'
 			AND NOT EXISTS (SELECT 1 FROM image_job INDEXED BY image_attempt WHERE batch_id=batch.id)

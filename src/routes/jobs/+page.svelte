@@ -1,7 +1,7 @@
 <script lang="ts">
 import { onMount, tick } from "svelte";
 import ActivityProgress from "#lib/components/workspace/ActivityProgress.svelte";
-import type { UploadActivity } from "#lib/shared/activity/activity.ts";
+import type { Activity, UploadActivity } from "#lib/shared/activity/activity.ts";
 import { activityPoller } from "#lib/shared/activity/poller.ts";
 import { activityStatus } from "#lib/shared/activity/presentation.ts";
 import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
@@ -9,7 +9,6 @@ import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
 import { pickerToken } from "#lib/shared/media-catalog/picker.ts";
-import { releasedModels, releasedOperations } from "#lib/shared/media-catalog/registry.ts";
 import { enhance, type SubmitFunction } from "$app/forms";
 import { invalidate } from "$app/navigation";
 import { page } from "$app/state";
@@ -90,16 +89,19 @@ const visibleRows = $derived(
 	}),
 );
 
+function active(job: Job) {
+	return (
+		job.tracking === "automatic" ||
+		job.state === "submitting" ||
+		job.library === "waiting" ||
+		job.library === "saving" ||
+		!!data.retrying[job.id]
+	);
+}
+
 function matches(job: Job, filter: Exclude<Filter, "all">) {
 	if (filter === "saved") return job.library === "saved";
-	if (filter === "active")
-		return (
-			job.tracking === "automatic" ||
-			job.state === "submitting" ||
-			job.library === "waiting" ||
-			job.library === "saving" ||
-			!!data.retrying[job.id]
-		);
+	if (filter === "active") return active(job);
 	return (
 		job.tracking === "paused" ||
 		["unknown", "failed", "rejected", "unsent"].includes(job.state) ||
@@ -114,15 +116,18 @@ const jobs = $derived([
 	...data.jobs,
 	...data.batches.flatMap((batch) => batch.requests.flatMap((request) => request.attempts)),
 ]);
-const activityTimes = $derived(
-	new Map<string, number>([
-		// A stop supersedes an open dispatch and is already reflected by any closed one.
-		...data.batches.map((batch) => [batch.id, batch.reason ? Infinity : -Infinity] as const),
-		...jobs.map((job) => [job.id, job.activityAt] as const),
+const activityStates = $derived(
+	new Map<string, string | null>([
+		...data.batches.map(({ id, reason }) => [id, reason ? "stopped" : null] as const),
+		...jobs.map(({ id, activityEnding }) => [id, activityEnding] as const),
 	]),
 );
 const historyPollMs = 2000;
 let refreshing = $state(false);
+let visible = $state(false);
+let revalidate = $state(false);
+let snapshot = $state.raw<Activity>();
+let requested = new Set<string>();
 function refreshHistory() {
 	refreshing = true;
 	return invalidate("studio:jobs").finally(() => {
@@ -132,38 +137,61 @@ function refreshHistory() {
 
 let uploads = $state.raw<Map<string, UploadActivity>>(new Map());
 onMount(() => {
-	let requested = new Set<string>();
-	return activityPoller().subscribe(({ items, recent }) => {
+	visible = document.visibilityState === "visible";
+	function onVisibility() {
+		const next = document.visibilityState === "visible";
+		// Recent transitions may have expired while hidden. Revalidate even if Activity is empty.
+		if (next && !visible) revalidate = true;
+		if (!next) snapshot = undefined;
+		visible = next;
+	}
+	document.addEventListener("visibilitychange", onVisibility);
+	const unsubscribe = activityPoller().subscribe((activity) => {
 		const files = new Map<string, UploadActivity>();
-		for (const item of items)
+		for (const item of activity.items)
 			if ("files" in item && item.position !== null) files.set(item.job, item);
 		uploads = files;
-		if (refreshing || document.visibilityState !== "visible") return;
-
-		// An idle history can miss work started by another tab, or a retry already settled there.
-		// Phase times distinguish new endings from ones already reflected in the history snapshot.
-		const changes = new Set<string>();
-		if (historyDelay > historyPollMs) {
-			for (const item of items) {
-				if ("dispatch" in item && !activityTimes.has(item.dispatch)) changes.add(item.dispatch);
-				for (const job of "dispatch" in item ? item.members : [item])
-					if (job.since >= (activityTimes.get(job.job) ?? -Infinity))
-						changes.add(`${job.job}:${job.phase}:${job.since}`);
-			}
-			for (const ending of recent) {
-				const id = ending.job ?? ending.dispatch;
-				if (ending.time > (activityTimes.get(id) ?? -Infinity))
-					changes.add(`${id}:${ending.phase}:${ending.time}`);
-			}
-		}
-		if ([...changes].some((change) => !requested.has(change))) {
-			const before = page.data;
-			void refreshHistory().then(() => {
-				// Navigation can supersede an invalidation before it updates the page.
-				if (page.data !== before) requested = changes;
-			});
-		} else requested = changes;
+		snapshot = activity;
 	});
+	return () => {
+		unsubscribe();
+		document.removeEventListener("visibilitychange", onVisibility);
+	};
+});
+
+$effect(() => {
+	if (!visible || refreshing || (!snapshot && !revalidate)) return;
+	// Keep any Activity received during a history read until its snapshot has been applied.
+	const activity = snapshot;
+	snapshot = undefined;
+	const changes = new Set<string>();
+	if (activity && historyDelay > historyPollMs) {
+		function compare(id: string, state: string) {
+			const previous = activityStates.get(id);
+			if (previous !== state) changes.add(`${id}:${previous}:${state}`);
+		}
+		for (const item of activity.items) {
+			if ("dispatch" in item && !activityStates.has(item.dispatch)) compare(item.dispatch, "open");
+			for (const job of "dispatch" in item ? item.members : [item])
+				compare(job.job, `${job.phase}:${job.since}`);
+		}
+		for (const ending of activity.recent) {
+			// Time distinguishes publications in the same phase when it differs. A
+			// different phase still counts when the clock stands still or moves back.
+			if (ending.phase === "stopped") compare(ending.dispatch, ending.phase);
+			else compare(ending.job, `${ending.saveFailure ?? ending.phase}:${ending.time}`);
+		}
+	}
+	const shouldRefresh = revalidate || [...changes].some((change) => !requested.has(change));
+	revalidate = false;
+	requested = changes;
+	if (shouldRefresh) {
+		const before = data;
+		void refreshHistory().then(() => {
+			// Navigation can supersede an invalidation before it updates the page.
+			if (data === before) changes.clear();
+		});
+	}
 });
 
 // What automatic Save has done with a completed result (D9).
@@ -224,14 +252,7 @@ const historyDelay = $derived.by(() => {
 	let delay = data.batches.some((batch) => !batch.reason) ? historyPollMs : Infinity;
 	for (const job of jobs) {
 		// Automatic Save has no read schedule of its own here; check its local progress.
-		if (
-			job.tracking === "automatic" ||
-			job.state === "submitting" ||
-			job.library === "waiting" ||
-			job.library === "saving" ||
-			data.retrying[job.id]
-		)
-			delay = Math.min(delay, historyPollMs);
+		if (active(job)) delay = Math.min(delay, historyPollMs);
 		// A provider hold and the next span's start each reload when they arrive.
 		for (const at of [job.nextReadAt, job.checksResumeAt])
 			if (at && at > now) delay = Math.min(delay, at - now + 50);
@@ -242,7 +263,7 @@ const historyDelay = $derived.by(() => {
 	return delay;
 });
 $effect(() => {
-	if (refreshing || !Number.isFinite(historyDelay)) return;
+	if (!visible || refreshing || !Number.isFinite(historyDelay)) return;
 	const timer = window.setTimeout(refreshHistory, Math.min(historyDelay, 2_147_483_647));
 	return () => window.clearTimeout(timer);
 });
@@ -285,12 +306,7 @@ function submit(id: string, action: Action): SubmitFunction {
 
 {#snippet jobRow(job: Job)}
 	{#if job}
-		{@const entry = releasedOperations.find(
-			(entry) =>
-				entry.key.provider === job.provider &&
-				entry.key.model === job.model &&
-				(!job.operation || entry.key.operation === job.operation),
-		)}
+		{@const operation = job.modelDisplay.operation}
 		{@const provider = seedreamProviderNames[job.provider]}
 		{@const saved = job.library === "saved"}
 		{@const unsaved = ["waiting", "saving", "failed", "needs-key", "paused"].includes(job.library)}
@@ -309,9 +325,7 @@ function submit(id: string, action: Action): SubmitFunction {
 						class={styles.heading}
 						id={`job-${job.id}-title`}
 					>
-						{job.batchId
-							? `Attempt ${job.attempt}`
-							: `${releasedModels.find((model) => model.id === entry?.modelId)?.label ?? job.model} · ${provider}`}
+						{job.batchId ? `Attempt ${job.attempt}` : `${job.modelDisplay.name} · ${provider}`}
 					</svelte:element>
 					<span class={styles.state} data-state={job.state}
 						>{job.throttled && job.batchId
@@ -322,8 +336,8 @@ function submit(id: string, action: Action): SubmitFunction {
 					>
 				</div>
 				<p class={styles.meta}>
-					{#if job.operation && entry}
-						{entry.label} ·
+					{#if job.operation && operation}
+						{operation} ·
 					{/if}
 					Created {@render date(job.createdAt)}
 					{job.taskId && (job.batchId || job.file) ? ` · Task ${job.taskId}` : ""}
@@ -555,7 +569,7 @@ function submit(id: string, action: Action): SubmitFunction {
 						<a
 							class={styles.link}
 							href={job.video
-								? `/video?model=${encodeURIComponent(entry ? job.model : pickerToken(job))}`
+								? `/video?model=${encodeURIComponent(operation ? job.model : pickerToken(job))}`
 								: "/image"}
 							>Review a new request</a
 						>
