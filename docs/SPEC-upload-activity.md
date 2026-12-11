@@ -173,7 +173,7 @@ An explicit Seedream multi-request dispatch remains one separately labelled grou
 
 **Studio activity strip.** It sits in `StudioShell` and is visible on every studio page. Show one item per active batch or standalone job, plus this tab's Queue-when-ready intents. Show one shared Upload segment for batches with files, then a marker per visible member filled only by its own provider-reported generation progress or measured Save bytes. Use counts when space is limited and leave unavailable figures empty. Past 20 items, "and N more" links to Jobs. The strip is a region labelled "Activity".
 
-- Progress uses Ark UI's linear `progress`, which is installed and not yet used.
+- The Activity strip uses Ark UI’s linear progress component.
 - A polite live region announces phase changes once, identifying the batch and the affected member or shared file. It announces neither percentages nor countdowns.
 - An indeterminate bar does not animate under `prefers-reduced-motion`.
 
