@@ -1,3 +1,4 @@
+// Browser consumers import this module. The combined video-queue module also loads the ToAPIs rows served in Video page data.
 import projection from "./poyo-video-queue.json";
 import type { VideoComposerRow } from "./queue-row";
 import { expandVideoComposerRows, type TabulatedVideoComposer } from "./video-cells-projection";

@@ -257,6 +257,8 @@ export function estimateToapisSeedream(
 		return unknown("unsupported-input");
 	const size = resolution ?? tier ?? pixelTier ?? (preset ? "2K" : undefined);
 	if (!validSources || !standardImageOptions(options) || !size) return unknown("unsupported-input");
+
+	// Seedream's size names its billed resolution.
 	return estimateToapisImage(
 		feed,
 		{ model, tier: { resolution: size }, references: sourceCount },

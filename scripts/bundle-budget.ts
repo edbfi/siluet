@@ -305,8 +305,8 @@ import type { Plugin } from "vite";
  * 43,578 bytes. Video grows from 10,671 to 17,368 bytes in ordinary and G14c and from
  * 10,662 to 17,369 bytes in WAV. All 242 picker options and 81 Review-only panels match main.
  *
- * With main 34982d2 (open-batch reuse spec and G14c admission), ordinary, WAV and G14c
- * each emit 722,613 bytes, leaving 2,379 below the 724,992-byte cap. G14c uses production
+ * With main 34982d2 and its Image estimator, ordinary, WAV and G14c each emit
+ * 722,580 bytes, leaving 2,412 below the 724,992-byte cap. G14c uses production
  * projections. On the same fresh-installation probe, Image is 43,578 bytes in all profiles.
  * Video is 17,368 bytes in ordinary and G14c and 17,369 bytes in WAV. Empty Jobs and
  * Diagnostics page data remain at 286 and 63 bytes respectively. Picker options and
