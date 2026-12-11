@@ -1168,7 +1168,7 @@ test("an unsupported H3 video result is held as unsupported with no Retry downlo
 	expect(await latest("h3")).toMatchObject({
 		library: "unsupported",
 		retryable: false,
-		message: expect.stringContaining("unsupported video result"),
+		message: expect.stringContaining("did not return a video result Gallery can save"),
 	});
 	expect(calls).toEqual([]);
 });

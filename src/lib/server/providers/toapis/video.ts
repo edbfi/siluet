@@ -1,4 +1,4 @@
-import { seedanceOperation } from "../../../shared/media-catalog/registry";
+import { flashEditOperation, seedanceOperation } from "../../../shared/media-catalog/registry";
 import { type CheckFetch, isRecord } from "../connection-check";
 import {
 	decimalText,
@@ -176,7 +176,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			business: string | null,
 			taskId: string | null,
 			expectedModel: string = seedanceOperation.key.model,
-			{ container = false }: { container?: boolean } = {},
+			{ container = false, flashEdit = false }: { container?: boolean; flashEdit?: boolean } = {},
 		): Promise<Observation> {
 			const id = taskId ?? business;
 			if (id === null) return { kind: "paused", reason: "unknown-status", retryAfter: null };
@@ -201,26 +201,33 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			)
 				return { kind: "paused", reason: "unknown-status", ...limits };
 			const media = result.result;
-			const unsupportedVideoResult =
-				state === "completed" &&
-				media != null &&
-				(!isRecord(media) ||
-					(media.type != null && media.type !== "video") ||
-					(media.data != null &&
-						(!Array.isArray(media.data) ||
-							media.data.length > 1 ||
-							(media.data.length === 1 &&
-								(!isRecord(media.data[0]) || (container && heldFormat(media.data[0])))))));
-			// A held result exposes no link, so nothing downloads.
+			const strictEdit = flashEdit && expectedModel === flashEditOperation.key.model;
+			const completed = state === "completed";
+			// Check the raw count before inspecting even the first item.
 			const item =
-				!unsupportedVideoResult &&
-				state === "completed" &&
+				completed &&
 				isRecord(media) &&
 				media.type === "video" &&
 				Array.isArray(media.data) &&
-				media.data.length === 1
+				media.data.length === 1 &&
+				isRecord(media.data[0])
 					? media.data[0]
 					: null;
+			const resultUrl = item && imageResultUrl(item.url);
+			const unsupportedVideoResult =
+				completed &&
+				(strictEdit
+					? !item || !resultUrl || heldFormat(item)
+					: media != null &&
+						(!isRecord(media) ||
+							(media.type != null && media.type !== "video") ||
+							(media.data != null &&
+								(!Array.isArray(media.data) ||
+									media.data.length > 1 ||
+									(media.data.length === 1 &&
+										(!isRecord(media.data[0]) || (container && heldFormat(media.data[0]))))))));
+			const billing = videoBilling(result.billing);
+			const tokens = strictEdit && isRecord(result.usage) ? result.usage.total_tokens : null;
 			return {
 				kind: "observed",
 				taskId: result.id,
@@ -233,18 +240,21 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					result.progress <= 100
 						? result.progress
 						: null,
-				billing: videoBilling(result.billing),
-				// The Seedance 2.5 guide documents this optional reason; Mini does not.
+				billing:
+					typeof tokens === "number" && Number.isSafeInteger(tokens) && tokens >= 0
+						? { ...billing, totalTokens: tokens }
+						: billing,
+				// The released Seedance and the exact Flash edit allow this documented reason.
 				failureReason:
-					expectedModel === seedanceOperation.key.model &&
+					(expectedModel === seedanceOperation.key.model || strictEdit) &&
 					state === "failed" &&
 					isRecord(result.error) &&
 					result.error.reason === "reference_media_unreadable"
 						? "reference_media_unreadable"
 						: null,
 				expiresAt: expiry(result.expires_at),
-				resultUrl: isRecord(item) ? imageResultUrl(item.url) : null,
-				fallback: isRecord(item) ? imageResultUrl(item.fallback_url) : null,
+				resultUrl: unsupportedVideoResult ? null : resultUrl,
+				fallback: !unsupportedVideoResult && item ? imageResultUrl(item.fallback_url) : null,
 				...limits,
 			};
 		},

@@ -1,3 +1,4 @@
+import { flashEditAdmission, flashEditBlocker } from "#lib/server/providers/toapis/flash-edit.ts";
 import { localWavQualified } from "#lib/server/services/file-edit/wav-qualification.ts";
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
 import {
@@ -6,6 +7,7 @@ import {
 	reviewOnlyVideoRows,
 } from "#lib/shared/media-catalog/picker.ts";
 import { releasedVideoOperations, seedanceOperation } from "#lib/shared/media-catalog/registry.ts";
+import { toapisVideoComposer } from "#lib/shared/media-catalog/toapis-video-composer.ts";
 import { poyoVideoComposer, videoComposerRows } from "#lib/shared/media-catalog/video-queue.ts";
 import ledger from "../../../docs/media-catalog.v1.json";
 import type { PageServerLoad } from "./$types";
@@ -69,12 +71,14 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		// and Review refuse on the server.
 		cleaning: await locals.studio.cleaning.read().catch(() => null),
 		localWavQualified,
+		flashEditAvailable: flashEditBlocker(flashEditAdmission) === null,
 		routes,
 		initialModel: initialReleased?.key ?? seedanceOperation.key,
 		initialDerived,
 		queueVideoModels: videoChoices,
-		// Serve the compact Poyo.ai composer rows with Video instead of in the static client.
+		// Serve each compact composer projection with the authenticated Video page.
 		poyoVideoComposer,
+		toapisVideoComposer,
 		poyoSeedance,
 		reviewOnlyVideoRows,
 	};

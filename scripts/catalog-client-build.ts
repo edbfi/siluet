@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Plugin } from "vite";
 
-const projections = /\/src\/lib\/shared\/media-catalog\/(?:poyo|toapis(?:-video)?)-queue\.json$/;
+const projections = /\/src\/lib\/shared\/media-catalog\/(?:poyo|toapis)-queue\.json$/;
 
 /** Pack the generated browser projections inline, preserving their JSON and property order. */
 export function catalogClientBuild(): Plugin {

@@ -100,7 +100,7 @@ if (import.meta.main) {
 	const [build, directory, path, sizeArg, cleaning, unitArg, ...gallery] = Bun.argv.slice(2);
 	const size = wavSizes.find((bytes) => String(bytes) === sizeArg);
 	const unit = Number(unitArg);
-	const [first, second, saved] = gallery;
+	const [png, adam7, saved] = gallery;
 	if (
 		!build ||
 		!directory ||
@@ -120,7 +120,7 @@ if (import.meta.main) {
 				size,
 				cleaning === "clean",
 				unit,
-				first && second && saved ? [first, second, saved] : undefined,
+				png && adam7 && saved ? [png, adam7, saved] : undefined,
 			),
 		),
 	);

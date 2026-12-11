@@ -28,6 +28,7 @@ import ledger from "../../docs/media-catalog.v1.json";
 import { exampleContainerReviews } from "../../src/lib/server/providers/poyo/example-containers";
 import { measuredSaves } from "../../src/lib/server/providers/poyo/measured-saves";
 import { retiredPoyoVideoPages } from "../../src/lib/server/providers/poyo/retired-video";
+import { seedancePricingGuide } from "../../src/lib/server/providers/toapis/flash-edit";
 import {
 	assertKlingInventoryPins,
 	type KlingModel,
@@ -669,6 +670,12 @@ export function committedBaseline(): Baseline {
 			url: videoStatusGuide.url,
 			sha256: videoStatusGuide.sha256,
 			note: "video task envelope, status and result URLs, and the count notes' one-output reading",
+		},
+		{
+			kind: "toapis-guide",
+			url: seedancePricingGuide.url,
+			sha256: seedancePricingGuide.sha256,
+			note: "G11d Flash public-source edit preauthorization and actual token settlement",
 		},
 		{
 			kind: "toapis-guide",

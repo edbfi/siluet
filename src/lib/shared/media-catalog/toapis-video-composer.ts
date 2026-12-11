@@ -4,7 +4,8 @@ import {
 	type TabulatedVideoComposer,
 } from "./video-cells-projection";
 
+/** The compact ToAPIs projection sent with authenticated Video Studio page data. */
+export const toapisVideoComposer = projection as unknown as TabulatedVideoComposer;
+
 /** The offered ToAPIs video settings, shared by the picker and Video Studio. */
-export const toapisComposerRows = expandToapisVideoComposerRows(
-	projection as unknown as TabulatedVideoComposer,
-);
+export const toapisComposerRows = expandToapisVideoComposerRows(toapisVideoComposer);

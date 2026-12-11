@@ -43,9 +43,15 @@ import {
 	type VideoQueueOperation,
 } from "#lib/shared/media-catalog/queue-row.ts";
 import type { RatioInput, RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
-import { releasedModels, releasedVideoOperations } from "#lib/shared/media-catalog/registry.ts";
-import { toapisComposerRows } from "#lib/shared/media-catalog/toapis-video-composer.ts";
-import { expandVideoComposerRows } from "#lib/shared/media-catalog/video-cells-projection.ts";
+import {
+	flashEditOperation,
+	releasedModels,
+	releasedVideoOperations,
+} from "#lib/shared/media-catalog/registry.ts";
+import {
+	expandToapisVideoComposerRows,
+	expandVideoComposerRows,
+} from "#lib/shared/media-catalog/video-cells-projection.ts";
 import { localImageLimit } from "#lib/shared/media-staging/limits.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
 import { utcTime } from "#lib/shared/providers/inventory.ts";
@@ -94,7 +100,7 @@ import {
 } from "#lib/shared/video-studio/seedance.ts";
 import { seedanceReferenceKind } from "#lib/shared/video-studio/seedance-references.ts";
 import { unknownVideoPriceAcceptance } from "#lib/shared/video-studio/seedance-review.ts";
-import { editAcceptance } from "#lib/shared/video-studio/source-edit.ts";
+import { editAcceptance, flashSourceHint } from "#lib/shared/video-studio/source-edit.ts";
 import { css, cx } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
 import { goto } from "$app/navigation";
@@ -105,7 +111,7 @@ let { data }: PageProps = $props();
 // resolves a recipe call with variants to its class names, but leaves a bare call to the recipe
 // runtime and its helpers (about 8.9 KB of client bundle).
 const primaryButton = "studio-button";
-type Operation = (typeof releasedVideoOperations)[number];
+type Operation = (typeof releasedVideoOperations)[number] | typeof flashEditOperation;
 // A model's first operation is its plain generation, so a model switch starts there.
 const find = (model: string, operation?: string, provider?: QueueKey["provider"]) =>
 	releasedVideoOperations.find(
@@ -145,7 +151,7 @@ function controls(operation: Operation) {
 }
 
 // Raw: registry entries are compared by identity and never mutated.
-let operation = $state.raw(
+let operation = $state.raw<Operation>(
 	untrack(
 		() =>
 			find(data.initialModel.model, undefined, data.initialModel.provider) ??
@@ -155,7 +161,7 @@ let operation = $state.raw(
 const current = $derived(controls(operation));
 const composerRows = $derived([
 	...expandVideoComposerRows(data.poyoVideoComposer),
-	...toapisComposerRows,
+	...expandToapisVideoComposerRows(data.toapisVideoComposer),
 ]);
 const initialDerived = untrack(() =>
 	composerRows.find(({ key }) => data.initialDerived && sameQueueKey(key, data.initialDerived)),
@@ -299,9 +305,12 @@ const derivedOperationsOf = (provider: QueueKey["provider"], model: string) =>
 		.map((row) => row.key.operation);
 const provider = $derived(derivedRow?.key.provider ?? operation.key.provider);
 const poyo = $derived(provider === "poyo");
+const flashEdit = $derived(!derivedRow && operation === flashEditOperation);
 const derivedToapisFrames = $derived(!poyo && !!derivedRow?.frames?.length);
 const model = $derived(releasedModels.find((entry) => entry.id === operation.modelId));
-const title = $derived(`${model?.label} · ${poyo ? "Poyo.ai" : "ToAPIs"}`);
+const title = $derived(
+	`${flashEdit ? "Seedance 2.5 Flash" : model?.label} · ${poyo ? "Poyo.ai" : "ToAPIs"}`,
+);
 const modes = $derived(
 	releasedVideoOperations.filter(
 		(entry) =>
@@ -414,6 +423,7 @@ const acceptedReview = $derived(
 		? acceptChargeRisk && (reviewed.quote.status !== "unknown" || acceptTerms)
 		: acceptTerms,
 );
+const flashTermsMissing = $derived(flashEdit && !(reviewed?.terms && reviewed.acceptance));
 let pending = $state(false);
 let notice = $state("");
 // The exact body of a Queue whose outcome is unknown. Expiry and edits keep it for a byte-for-byte retry.
@@ -532,10 +542,30 @@ const operationChoices = $derived([
 		value,
 		label: operationNames[value],
 	})),
+	...(data.flashEditAvailable &&
+	provider === flashEditOperation.key.provider &&
+	currentModel === flashEditOperation.key.model
+		? [{ value: flashEditOperation.key.operation, label: flashEditOperation.label }]
+		: []),
 ]);
 function chooseOperation(value: string) {
 	if (pending) return;
 	frameStatus = "";
+	if (
+		data.flashEditAvailable &&
+		provider === flashEditOperation.key.provider &&
+		currentModel === flashEditOperation.key.model &&
+		value === flashEditOperation.key.operation
+	) {
+		if (!flashEdit) {
+			derivedRow = null;
+			operation = flashEditOperation;
+			frames = noFrames();
+			draft = { ...videoDefaults, prompt: draft.prompt };
+			edit();
+		}
+		return;
+	}
 	const shippedMode =
 		!derivedRow || (poyo && shippedPoyo.has(derivedRow.key.model))
 			? find(operation.key.model, value, operation.key.provider)
@@ -795,7 +825,7 @@ async function act(queue: boolean, replay?: string) {
 		(promptError ||
 			frameError ||
 			(derivedRow && derivedError) ||
-			(queue && (!reviewed || !acceptedReview || !acknowledged)) ||
+			(queue && (!reviewed || flashTermsMissing || !acceptedReview || !acknowledged)) ||
 			(queue && !!reviewed?.terms && !acceptTransfer) ||
 			(usesFiles && !filesReady))
 	)
@@ -841,7 +871,8 @@ async function act(queue: boolean, replay?: string) {
 						operationKey: operation.key,
 						count: 1,
 						retryLimit: 0,
-						acceptTerms,
+						acceptTerms: flashEdit ? queue && acceptTransfer : acceptTerms,
+						...(flashEdit && { acceptUnknown: queue && acceptTerms }),
 						...(queue && { token: reviewed?.token }),
 					},
 		);
@@ -1014,7 +1045,9 @@ const frame = css({
 					value={(reviewOnly && derivedPickerValue(reviewOnly.provider, reviewOnly.model)) ??
 						(derivedRow
 							? derivedPickerValue(derivedRow.key.provider, derivedRow.key.model)
-							: operation.key.model)}
+							: flashEdit
+								? derivedPickerValue(operation.key.provider, operation.key.model)
+								: operation.key.model)}
 					disabled={pending}
 					onchange={(event) => switchModel(event.currentTarget.value)}
 				>
@@ -1050,7 +1083,7 @@ const frame = css({
 			<p class={style.note}>
 				{reviewOnly
 					? reviewOnlyFamily(reviewOnly.media, reviewOnly.provider)
-					: derivedRow
+					: derivedRow || flashEdit
 						? reviewOnlyFamily("video", provider)
 						: model?.family}
 			</p>
@@ -1156,10 +1189,12 @@ const frame = css({
 						bind:values={frames}
 						errors={frameErrors}
 						labels={frameLabels}
-						hints={roleHints}
-						note={roles.includes("reference_video")
-							? "Edit length and framing follow the source clip."
-							: "Framing follows the starting frame."}
+						hints={flashEdit ? { ...roleHints, reference_video: flashSourceHint } : roleHints}
+						note={flashEdit
+							? "Edit length follows the source clip. ToAPIs chooses the framing."
+							: roles.includes("reference_video")
+								? "Edit length and framing follow the source clip."
+								: "Framing follows the starting frame."}
 					/>
 				{:else}
 					<fieldset class={requestFieldset}>
@@ -1425,7 +1460,7 @@ const frame = css({
 					{#if reviewed.price}
 						<p>{reviewed.price}</p>
 					{/if}
-					{#if reviewed.terms}
+					{#if reviewed.terms && !flashTermsMissing}
 						<label
 							><input type="checkbox" disabled={pending} bind:checked={acceptTransfer}>
 							{reviewed.terms}</label
@@ -1442,7 +1477,7 @@ const frame = css({
 								I accept that the generation price is unknown.</label
 							>
 						{/if}
-					{:else}
+					{:else if !flashTermsMissing}
 						<label
 							><input type="checkbox" disabled={pending} bind:checked={acceptTerms}>
 							{reviewed.quote.status === "known"
@@ -1454,25 +1489,27 @@ const frame = css({
 						>
 					{/if}
 				</div>
-				<button
-					type="button"
-					class={cx(primaryButton, style.queue)}
-					disabled={pending ||
-						!acceptedReview ||
-						(!!reviewed.terms && !acceptTransfer) ||
-						!!reviewed.blockers.length ||
-						(!!reviewed.acknowledgement && acknowledgedToken !== reviewed.token)}
-					aria-describedby={[
-						reviewed.access ? "video-access" : null,
-						reviewed.uploads ? "video-uploads" : null,
-						"queue-terms",
-					]
-						.filter(Boolean)
-						.join(" ")}
-					onclick={() => act(true)}
-				>
-					Queue 1 request
-				</button>
+				{#if !flashTermsMissing}
+					<button
+						type="button"
+						class={cx(primaryButton, style.queue)}
+						disabled={pending ||
+							!acceptedReview ||
+							(!!reviewed.terms && !acceptTransfer) ||
+							!!reviewed.blockers.length ||
+							(!!reviewed.acknowledgement && acknowledgedToken !== reviewed.token)}
+						aria-describedby={[
+							reviewed.access ? "video-access" : null,
+							reviewed.uploads ? "video-uploads" : null,
+							"queue-terms",
+						]
+							.filter(Boolean)
+							.join(" ")}
+						onclick={() => act(true)}
+					>
+						Queue 1 request
+					</button>
+				{/if}
 			{:else}
 				<p>Review the prompt and settings before queuing one request.</p>
 			{/if}
@@ -1481,7 +1518,7 @@ const frame = css({
 					? `Poyo.ai confirms account access through your balance check. ${derivedRow.key.model} access for this key is unverified until Poyo.ai accepts a request.`
 					: poyo
 						? "Poyo.ai confirms account access through your balance check. H3 Max access for this key is unverified until Poyo.ai accepts a request."
-						: !derivedRow && poyoSeedance
+						: !derivedRow && !flashEdit && poyoSeedance
 							? poyoSeedance.queue?.length
 								? `Poyo.ai Seedance 2.5 can queue ${poyoSeedanceModes}.${poyoSeedance.operations.length > poyoSeedance.queue.length ? ` Its other modes are Review only: ${poyoSeedance.reason}.` : ""}`
 								: `Poyo.ai Seedance 2.5 is Review only: ${poyoSeedance.reason}.`

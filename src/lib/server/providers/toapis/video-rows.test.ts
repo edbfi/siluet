@@ -233,8 +233,11 @@ test("Mini keeps the video reference count error separate from the middle slot e
 });
 
 describe("the G11a admission review's three text rows", () => {
-	const page = (model: string) =>
-		inventory.text.find((entry) => entry.model === model) as { sha256: string };
+	const page = (model: string) => {
+		const entry = inventory.text.find((entry) => entry.model === model);
+		if (!entry?.accessed || !entry.sha256) throw new Error(`Missing pinned evidence for ${model}.`);
+		return { accessed: entry.accessed, sha256: entry.sha256 };
+	};
 	const text = (model: string) =>
 		toapisVideoQueueRowFor({
 			provider: "toapis",
@@ -259,8 +262,9 @@ describe("the G11a admission review's three text rows", () => {
 			if (!row) throw new Error(`Missing ${model}.`);
 			const { contract, ...descriptor } = row;
 			expect(contract).toBe(createHash("sha256").update(canonicalJson(descriptor)).digest("hex"));
-			expect(row.page).toEqual({ accessed: "2026-12-09", sha256: page(model).sha256 });
-			expect(row.basis).toBe(page(model).sha256);
+			const { accessed, sha256 } = page(model);
+			expect(row.page).toEqual({ accessed, sha256 });
+			expect(row.basis).toBe(sha256);
 			expect(row.save).toMatchObject({ seconds, basis: "provider" });
 			expect(row.fixed).toEqual(fixed);
 			expect(row.d4).toEqual({ d4 });
@@ -269,7 +273,7 @@ describe("the G11a admission review's three text rows", () => {
 			expect(row.formats).toEqual(["mp4"]);
 			expect(row.rateKey).toBe(model);
 			expect(row.countNote).toEqual({
-				page: page(model).sha256,
+				page: sha256,
 				statusGuide: videoStatusGuide.sha256,
 			});
 			expect(countNoteProblem(row)).toBeNull();

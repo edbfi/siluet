@@ -99,9 +99,8 @@ export function statusUpdate(
 			isActive(job) ||
 			(hasCorrelation(job) && job.state === "unknown") ||
 			job.state === observation.state;
-		const merged = mergeBilling(billing, observation.billing);
-		if (terminalConflict) billing = { status: "conflicting" };
-		else if (validTransition || merged?.status === "conflicting") billing = merged;
+		const merged = mergeBilling(billing, observation.billing, terminalConflict);
+		if (validTransition || merged?.status === "conflicting") billing = merged;
 
 		// A completed batch result is still available to save even if its charge is disputed.
 		if (

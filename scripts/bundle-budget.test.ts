@@ -159,7 +159,7 @@ test("a client chunk that bundles a server-only projection fails the build", () 
 });
 
 test("projections served in page data stay out of client chunks", () => {
-	for (const name of ["poyo-picker", "toapis-picker", "poyo-video-queue"]) {
+	for (const name of ["poyo-picker", "toapis-picker", "poyo-video-queue", "toapis-video-queue"]) {
 		const path = `src/lib/shared/media-catalog/${name}.json`;
 		const picker = { "picker.js": { type: "chunk", code: "x", moduleIds: [`/repo/${path}`] } };
 		expect(() => run(10_000, "client", picker)).toThrow(
@@ -213,7 +213,8 @@ test("packed client projections preserve every JSON byte and the decoded default
 	if (!(id instanceof RegExp)) throw new Error("Missing projection filter.");
 	const environment = (name: string) =>
 		({ environment: { name } }) as ThisParameterType<typeof handler>;
-	for (const name of ["poyo-queue", "toapis-queue", "toapis-video-queue"]) {
+	expect(id.test("/repo/src/lib/shared/media-catalog/toapis-video-queue.json")).toBe(false);
+	for (const name of ["poyo-queue", "toapis-queue"]) {
 		const path = fileURLToPath(
 			new URL(`../src/lib/shared/media-catalog/${name}.json`, import.meta.url),
 		);

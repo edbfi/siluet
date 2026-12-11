@@ -280,8 +280,17 @@ export function estimateToapis(
 		return estimateToapisSeedream(feed, input, nowMs, maxAttempts);
 	const unknown = (reason: Unknown): PriceEstimate => ({ status: "unknown", reason, maxAttempts });
 	const isMini = model === "seedance-2-mini";
-	if (model !== "seedance-2-5" && !isMini) return unknown("unsupported-model");
+	const isFlashEdit = model === "seedance-2-5-flash" && operation === "edit";
+	if (model !== "seedance-2-5" && !isMini && !isFlashEdit) return unknown("unsupported-model");
 	if (!isPricingRecord(options)) return unknown("unsupported-input");
+	if (
+		isFlashEdit &&
+		(sourceCount !== 1 ||
+			input.sourceKinds?.length !== 1 ||
+			input.sourceKinds[0] !== "video" ||
+			(options.resolution !== "480p" && options.resolution !== "720p"))
+	)
+		return unknown("unsupported-input");
 	if (
 		isMini &&
 		((operation !== "generate" && operation !== "animate" && operation !== "interpolate") ||
