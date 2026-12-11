@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { historicalSeedanceIssuers } from "../../providers/poyo/text-frame-calibrations";
 import {
 	contractFrameAllowance,
 	contractFrames,
@@ -274,9 +275,11 @@ test("Seedance Save uses historical issuance digests and keeps the orientations 
 			save_seconds: 15,
 			contract: videoJobContract(operationKey, current, { frameAllowance }),
 		};
-		expect(contractFrameAllowance(job, [current])).toBe(frameAllowance);
-		expect(contractFrameAllowance(job, [current, later])).toBe(frameAllowance);
-		expect(contractFrameAllowance(job, [later])).toBeUndefined();
+		expect(contractFrameAllowance(job, historicalSeedanceIssuers([current]))).toBe(frameAllowance);
+		expect(contractFrameAllowance(job, historicalSeedanceIssuers([current, later]))).toBe(
+			frameAllowance,
+		);
+		expect(contractFrameAllowance(job, historicalSeedanceIssuers([later]))).toBeUndefined();
 		for (const change of [
 			{ rowDigest: null },
 			{ rowDigest: pending },
@@ -292,12 +295,16 @@ test("Seedance Save uses historical issuance digests and keeps the orientations 
 			expect(
 				contractFrameAllowance(
 					{ ...job, contract: JSON.stringify({ ...JSON.parse(job.contract), ...change }) },
-					[current, later],
+					historicalSeedanceIssuers([current, later]),
 				),
 			).toBeUndefined();
 		}
-		expect(contractFrameAllowance({ ...job, model: "h3-max" }, [current])).toBeUndefined();
-		expect(contractFrameAllowance({ ...job, save_seconds: 16 }, [current])).toBeUndefined();
+		expect(
+			contractFrameAllowance({ ...job, model: "h3-max" }, historicalSeedanceIssuers([current])),
+		).toBeUndefined();
+		expect(
+			contractFrameAllowance({ ...job, save_seconds: 16 }, historicalSeedanceIssuers([current])),
+		).toBeUndefined();
 	}
 });
 

@@ -4,6 +4,7 @@
 // runs a derived video Review and a Queue whose body carries the class, through the shipped
 // tracking, automatic Save and Gallery. Every provider response is an offline fixture; no live call
 // is made.
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
@@ -27,6 +28,7 @@ import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
 import type { CheckFetch } from "../../providers/connection-check";
+import { historicalSeedanceIssuers } from "../../providers/poyo/text-frame-calibrations";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
 import { createAutoSave } from "../gallery/auto-save";
 import type { Transport } from "../gallery/download";
@@ -150,7 +152,8 @@ async function open({
 		now: () => now,
 		transport,
 		...(seedanceRatio && {
-			frameAllowanceFor: (job) => contractFrameAllowance(job, seedanceDigests),
+			frameAllowanceFor: (job) =>
+				contractFrameAllowance(job, historicalSeedanceIssuers(seedanceDigests)),
 		}),
 	});
 	const gallery = createGallery(installation);
@@ -169,7 +172,7 @@ async function open({
 							? (projectedSeedance ?? undefined)
 							: derivedVideoRows.row(key),
 				},
-				seedanceFrameDigests: seedanceDigests,
+				frameIssuers: historicalSeedanceIssuers(seedanceDigests),
 			}),
 		},
 	);
