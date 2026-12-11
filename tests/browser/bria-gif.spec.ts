@@ -13,6 +13,7 @@ import { type Outcome, withEditStudio } from "./edit-studio-fixture";
 import { ownerRequest } from "./owner-session";
 import { test } from "./studio-test";
 
+const gifEvidence = "verified on Poyo.ai for local GIF using recording-provider fixtures";
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 type ProviderRequests = ReturnType<typeof startProviderFixtures>["requests"];
 const providerPosts = (requests: ProviderRequests) =>
@@ -152,6 +153,7 @@ test("Bria GIF shows a pending and then declined attachment in the file slot", a
 			await prepared.promise;
 			await expect(file).toHaveAccessibleDescription(/Sending to Siluet|Waiting for Siluet/);
 			await expect.soft(preview).toContainText(message);
+			await expect(page.locator("[data-studio-contract]")).toContainText(gifEvidence);
 			await expect(review).toHaveCount(0);
 			await expect(preview.getByRole("img")).toHaveCount(0);
 		} finally {
@@ -164,12 +166,59 @@ test("Bria GIF shows a pending and then declined attachment in the file slot", a
 			/The GIF is not a supported complete single-frame image/,
 		);
 		await expect.soft(preview).toContainText(message);
+		await expect(page.locator("[data-studio-contract]")).toContainText(gifEvidence);
 		await expect(review).toHaveCount(0);
 		await expect(preview.getByRole("img")).toHaveCount(0);
 		await expect(page.locator("[data-raw-gif-preview]")).toHaveCount(0);
 		expect([fixtures.uploads.length, fixtures.submissions.length]).toEqual([0, 0]);
 	});
 });
+
+for (const state of ["disconnected", "expired"] as const) {
+	test(`Bria GIF identifies the fixture qualification when Review is ${state}`, async ({
+		page,
+	}) => {
+		await withEditStudio(page, "poyo", "completed", async ({ origin, fixtures }) => {
+			if (state === "disconnected") {
+				const removed = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
+					headers: { origin, accept: "text/html" },
+					form: { provider: "poyo" },
+				});
+				expect(removed.ok()).toBe(true);
+			} else {
+				await page.clock.install();
+			}
+			await page.goto(`${origin}/image`);
+			await page.getByLabel("Model", { exact: true }).selectOption("poyo:bria-rmbg-3.0");
+			const file = page.getByLabel("Reference image 1", { exact: true });
+			await file.setInputFiles({
+				name: gifFilename,
+				mimeType: "image/gif",
+				buffer: gifForReview().original,
+			});
+			await expect(file).toHaveAccessibleDescription(/Cleaned copy ready/);
+			const review = page.getByRole("region", { name: "Review request", exact: true });
+			if (state === "expired") {
+				const signed = page.waitForResponse(
+					(response) =>
+						response.url() === `${origin}/image/file-review` &&
+						response.request().method() === "POST",
+				);
+				await review.getByRole("button", { name: "Review request", exact: true }).click();
+				const response = await signed;
+				expect(response.ok()).toBe(true);
+				const { files } = await response.json();
+				await expect(review.getByLabel(d4Acknowledgement("both"), { exact: true })).toBeVisible();
+				// Trigger the Review's focus check without advancing unrelated timers.
+				await page.clock.setSystemTime(files[0].stage.deadline + 1);
+				await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+				await expect(review.getByText(/File Review expired/)).toBeVisible();
+			}
+			await expect(review.locator("[data-studio-contract]")).toContainText(gifEvidence);
+			expect(providerPosts(fixtures.requests)).toEqual([]);
+		});
+	});
+}
 
 const scenarios = [
 	{ name: "cleaned automatic Save", clean: true, outcome: "completed" },
@@ -228,7 +277,6 @@ for (const { name, clean, outcome } of scenarios) {
 				);
 				const review = page.getByRole("region", { name: "Review request", exact: true });
 				const contract = review.locator("[data-studio-contract]");
-				const gifEvidence = "verified on Poyo.ai for local GIF using recording-provider fixtures";
 				await expect(contract).toContainText(gifEvidence);
 				const signed = page.waitForResponse(
 					(response) =>
