@@ -285,6 +285,10 @@ import type { Plugin } from "vite";
  * bytes (5,447 free) and G14c emits 719,279 (5,713 free). The authenticated raw Image and Video
  * responses retain the sizes above, and all 242 picker options and 81 Review-only panels match
  * main. The WAV and G14c fixtures also retain all picker options.
+ * With Jobs prompt previews, Image Review bundles only image pricing. Ordinary and WAV builds
+ * emit 721,060 bytes of client JS and CSS, leaving 3,932 under the cap. Authenticated Image
+ * page data measures 43,559 bytes in both builds. Video measures 10,652 bytes in ordinary
+ * and 10,660 in WAV (identity encoding), matching the landed #219 base.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on

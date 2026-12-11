@@ -423,6 +423,36 @@ test("a Seedance row's three-character prompt minimum shows in the prompt help",
 	});
 });
 
+test("the built composer offers G14c 1080p text settings and discloses the FLUX 3 Save limit", async ({
+	page,
+}) => {
+	test.setTimeout(60_000);
+	await withVideoStudio(page, async () => {
+		const picker = page.getByLabel("Video model and provider");
+		const resolution = page.getByRole("combobox", { name: "Resolution" });
+		const ratio = (value: string) => page.getByRole("radio", { name: value, exact: true });
+
+		await picker.selectOption("seedance-2");
+		await expect(resolution).toHaveValue("1080p");
+		await expect(ratio("1:1")).toBeChecked();
+		await ratio("21:9").check();
+		await expect(resolution).toHaveValue("1080p");
+
+		await picker.selectOption("flux-3/text-to-video");
+		await expect(resolution).toHaveValue("1080p");
+		await expect(ratio("21:9")).toBeChecked();
+		for (const value of ["21:9", "2:1", "16:9", "9:16"]) await expect(ratio(value)).toBeEnabled();
+		await expect(page.getByLabel("Duration (seconds)", { exact: true })).toHaveValue("5");
+		await expect(page.getByRole("checkbox", { name: "Sound" })).toBeChecked();
+		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill("A lighthouse at dusk");
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		await expect(review.getByText(/expected 2,176 × 928 frame/)).toContainText(
+			"8-bit SDR AVC in MP4 with optional AAC-LC audio, up to 64 MiB",
+		);
+	});
+});
+
 test("a frame reset's announcement leaves with the row it belongs to", async ({ page }) => {
 	test.setTimeout(60_000);
 	await withVideoStudio(page, async () => {

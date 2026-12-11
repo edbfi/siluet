@@ -1,6 +1,7 @@
 <script lang="ts">
 import { untrack } from "svelte";
 import ConfirmDialog from "#lib/components/settings/ConfirmDialog.svelte";
+import { postPromptNotice } from "#lib/shared/prompts/notices.ts";
 import {
 	dialogBody,
 	type PromptIntent,
@@ -112,6 +113,20 @@ const movedElsewhere = (
 	off: boolean,
 ) => current.revision !== sent && !(off && !current.enabled);
 
+/** An off revision hides prompts even if deleting its files still needs a retry. */
+function notifyPromptChange(
+	intent: PromptIntent,
+	sent: number,
+	current: Pick<PromptsView, "enabled" | "revision">,
+	done: boolean,
+) {
+	if (
+		(intent === "sweep" && done) ||
+		(intent === "off" && (current.revision > sent || (done && !current.enabled)))
+	)
+		postPromptNotice(current.revision);
+}
+
 /**
  * The answer to a Save prompts action, from the page or the dialog, what it asked and the
  * revision it sent.
@@ -127,7 +142,9 @@ async function settlePrompts(
 	) as { prompts?: PromptsView; message?: string };
 	if (answer.prompts) {
 		showPrompts(answer.prompts);
-		if (result.type === "success") {
+		const saved = result.type === "success";
+		if (result.status !== 409) notifyPromptChange(intent, sent, answer.prompts, saved);
+		if (saved) {
 			rowError = null;
 			status = answer.message ?? "Saved.";
 			if (fromDialog) dialogOpen = false;
@@ -151,6 +168,7 @@ async function settlePrompts(
 	showPrompts({ ...prompts, ...current.prompts });
 	// A turn-off or Delete now is done only once its deletion is; a turn-on once storing is on.
 	const recovered = recoveredPrompts(intent, current.prompts);
+	notifyPromptChange(intent, sent, current.prompts, recovered.done);
 	if (recovered.done) {
 		if (fromDialog) dialogOpen = false;
 		rowError = null;
@@ -205,6 +223,7 @@ const offerEnhance: SubmitFunction = ({ formData, cancel }) => {
 	// Only the dialog's confirm turns Save prompts off; Continue outside it keeps it on.
 	const fromDialog = dialogOpen;
 	const choice = { cleaning: enabled, prompts: !fromDialog };
+	const offRevision = prompts.revision + Number(prompts.enabled);
 	const sent = { cleaning: stored.revision, prompts: prompts.revision };
 	formData.set("cleaningRevision", String(sent.cleaning));
 	formData.set("promptsRevision", String(sent.prompts));
@@ -224,6 +243,8 @@ const offerEnhance: SubmitFunction = ({ formData, cancel }) => {
 	return async ({ result }) => {
 		try {
 			if (replacesPage(result)) {
+				if (fromDialog && result.type === "redirect" && result.location === "/")
+					postPromptNotice(offRevision);
 				dialogOpen = false;
 				return await applyAction(result);
 			}
@@ -233,6 +254,8 @@ const offerEnhance: SubmitFunction = ({ formData, cancel }) => {
 				message?: string;
 			};
 			if (answer.cleaning && answer.prompts) {
+				if (fromDialog && result.status !== 409)
+					notifyPromptChange("off", sent.prompts, answer.prompts, false);
 				// Both rows and their switches show what is stored, as a failed turn-on left it. A
 				// refusal in the dialog shows the count read now; confirming again is a fresh
 				// confirmation. A conflict on Save prompts alone keeps the owner's cleaning choice.
@@ -260,6 +283,8 @@ const offerEnhance: SubmitFunction = ({ formData, cancel }) => {
 			promptsOn = prompts.enabled;
 			// A deletion left unfinished is a failure, even with both settings as chosen.
 			const deleting = current.prompts?.state === "deleting";
+			if (fromDialog && current.prompts)
+				notifyPromptChange("off", sent.prompts, current.prompts, !deleting);
 			const committed =
 				current.enabled === choice.cleaning &&
 				current.prompts?.enabled === choice.prompts &&

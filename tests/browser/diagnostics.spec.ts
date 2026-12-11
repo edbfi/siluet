@@ -1,7 +1,9 @@
 import { readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { expect } from "@playwright/test";
 import { sql } from "drizzle-orm";
 import { openInstallation } from "../../src/lib/server/db/installation";
+import { openPromptFile } from "../../src/lib/server/db/prompt-store";
 import { createDiagnostics } from "../../src/lib/server/services/diagnostics/recorder";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { startStudio } from "./built-studio";
@@ -256,6 +258,21 @@ test("the built report exports the same redacted text in both themes and keeps p
 	context,
 	directory,
 }) => {
+	const savedPrompt = `Owner-only prompt ${"x".repeat(155)} private-saved-tail`;
+	const savedMarker = /Owner-only prompt|private-saved-tail|private-draft-marker/;
+	const prompts = await openPromptFile(join(directory, "prompts"), 0, { create: true });
+	if (!prompts) throw new Error("Missing test prompt store.");
+	try {
+		await prompts.insert({
+			claimId: job,
+			studio: "image",
+			prompt: savedPrompt,
+			draft: '{"negative_prompt":"private-draft-marker"}',
+			savedAt: Date.now(),
+		});
+	} finally {
+		await prompts.close();
+	}
 	const studio = await startStudio(directory);
 	try {
 		const password = crypto.randomUUID();
@@ -264,11 +281,35 @@ test("the built report exports the same redacted text in both themes and keeps p
 		await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
 		await page.setViewportSize({ width: 320, height: 720 });
 		await page.goto(`${origin}/jobs`);
-		const jobsReport = page.locator(`#job-${job}`).getByRole("link", { name: "Report problem" });
+		const card = page.locator(`#job-${job}`);
+		await expect(card).toContainText("Owner-only prompt");
+		await expect(card).not.toContainText("private-saved-tail");
+		const fullPrompt = page.waitForResponse(
+			(response) => response.url() === `${origin}/jobs/${job}/prompt` && response.ok(),
+		);
+		await card.locator("summary").press("Enter");
+		expect(await (await fullPrompt).json()).toEqual({ prompt: savedPrompt, revision: 0 });
+		await expect(card.getByText(savedPrompt, { exact: true })).toBeVisible();
+
+		const promptReads: string[] = [];
+		page.on("request", (request) => {
+			if (new URL(request.url()).pathname === `/jobs/${job}/prompt`)
+				promptReads.push(request.url());
+		});
+		const reportResponse = () =>
+			page.waitForResponse(
+				(response) =>
+					response.url().includes(`${path}/__data.json?`) &&
+					new URL(response.url()).searchParams.has("report") &&
+					response.ok(),
+			);
+		const jobsReport = card.getByRole("link", { name: "Report problem" });
 		await expect(
 			page.locator(`#job-${noEventsJob}`).getByRole("link", { name: "Report problem" }),
 		).toHaveCount(0);
+		const latest = reportResponse();
 		await jobsReport.press("Enter");
+		expect(await (await latest).text()).not.toMatch(savedMarker);
 
 		const dialog = page.getByRole("dialog", { name: "Provider support report" });
 		const preview = dialog.getByRole("textbox", { name: "Report preview" });
@@ -283,6 +324,7 @@ test("the built report exports the same redacted text in both themes and keeps p
 			/Provider request ID \(x-request-id\): fixture-upload-refusal/,
 		);
 		await expect(preview).toHaveValue(/Prompt \(included by you\)\n {2}not included/);
+		await expect(preview).not.toHaveValue(savedMarker);
 		await expect(dialog).toHaveCSS("background-color", "rgb(29, 41, 59)");
 		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 		const bounds = await dialog.boundingBox();
@@ -334,6 +376,7 @@ test("the built report exports the same redacted text in both themes and keeps p
 		expect(file.suggestedFilename()).toMatch(/^siluet-report-toapis-\d{8}T\d{6}Z\.txt$/u);
 		const exported = await readFile(await file.path(), "utf8");
 		expect(exported).toBe(expected);
+		expect(exported).not.toMatch(savedMarker);
 		for (const marker of [
 			key,
 			prompt,
@@ -392,7 +435,11 @@ test("the built report exports the same redacted text in both themes and keeps p
 		const eventReport = row.getByRole("link", { name: "Report problem" });
 		const selector = await eventReport.getAttribute("href");
 		if (!selector) throw new Error("Missing report link");
+		const selectedEvent = reportResponse();
 		await eventReport.press("Enter");
+		expect(await (await selectedEvent).text()).not.toMatch(savedMarker);
+		await expect(preview).not.toHaveValue(savedMarker);
+		expect(promptReads).toEqual([]);
 		await expect(dialog).toHaveCSS("background-color", "rgb(255, 255, 255)");
 		await expect(preview).not.toHaveValue(/BROWSER_ONLY_PROMPT/);
 		await close.press("Enter");

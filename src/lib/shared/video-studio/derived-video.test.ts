@@ -188,13 +188,13 @@ test("G8: Kling 4.0 Flash's first frame takes a blank prompt, and a fixed 720p n
 	});
 });
 
-test("G16: seedance-2 at 1080p choosing 21:9 moves to the nearest offered tier, 720p", () => {
+test("G16: Seedance 2 text keeps 1080p when selecting the qualified 21:9 ratio", () => {
 	const seedance = rowOf("seedance-2");
 	const start = createDerivedVideoDraft(seedance).options;
 	expect(start).toMatchObject({ resolution: "1080p", aspect_ratio: "1:1" });
 	const wide = chooseVideoOption(seedance, start, "aspect_ratio", "21:9");
-	expect(wide.options.resolution).toBe("720p");
-	expect(wide.changes).toEqual([{ wire: "resolution", from: "1080p", to: "720p" }]);
+	expect(wide.options).toMatchObject({ resolution: "1080p", aspect_ratio: "21:9" });
+	expect(wide.changes).toEqual([]);
 });
 
 test("Mini text scalars require exact types and preserve omitted request bytes", () => {

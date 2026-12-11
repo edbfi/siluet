@@ -236,7 +236,9 @@ for (const { name, clean, outcome } of scenarios) {
 						({ path }) => path.startsWith("/poyo/status/") || path === editedImagePath,
 					);
 				async function expectInterruptedJob() {
-					await page.goto(jobsUrl);
+					// Discard the old Jobs document, which may have refreshed while the server was down.
+					await page.goto("about:blank");
+					expect((await page.goto(jobsUrl))?.status()).toBe(200);
 					await expect(job).toHaveCount(1);
 					await expect(job).toHaveAttribute("id", `job-${claim.jobId}`);
 					await expect(
