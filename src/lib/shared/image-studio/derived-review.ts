@@ -40,6 +40,7 @@ import {
 	toapisGroundingDepositQueries,
 	toapisGroundingUsdPerQuery,
 } from "../pricing/toapis-grounding-rate";
+import { localGifClass } from "./bria-gif";
 import { fieldLabel, withImages } from "./derived";
 import { editDisclosure } from "./edit-disclosure";
 import { isQwenWebpKey, localWebpClass } from "./local-webp";
@@ -65,6 +66,7 @@ function verifiedSentence(row: ReviewedRow) {
 		manyReferencesClass,
 		secondRoleClass,
 		localWebpClass,
+		localGifClass,
 		multipleOutputsClass,
 	]);
 	const classes = verified.classes.join(" and ");

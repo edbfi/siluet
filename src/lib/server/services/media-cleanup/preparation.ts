@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import sharp from "sharp";
+import { briaGifQualified } from "../../../shared/image-studio/bria-gif";
 import type { qwenWebpProfile } from "../../../shared/image-studio/local-webp";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import type { PreparedStageMedia, WavStageProfile } from "../../../shared/media-staging/descriptor";
@@ -7,6 +8,7 @@ import { maxLocalWebpBytes } from "../../../shared/media-staging/limits";
 import { mediaCleaning } from "../../db/media-cleaning";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { BodyLimitError, readBounded } from "../../http/read-bounded";
+import { prepareGif } from "./gif";
 import { cleanJpeg, JpegCleanupError } from "./jpeg";
 import { type VerifiedOriginal, verifyOriginal } from "./original";
 import { cleanPng, PngCleanupError } from "./png";
@@ -223,7 +225,15 @@ type SlotOptions = NonNullable<Parameters<typeof createPreparationSlot>[1]>;
 
 export function createMediaPreparation(
 	installation: RuntimeInstallation,
-	{ cleaners = qualified, ...options }: SlotOptions & { cleaners?: Cleaners } = {},
+	{
+		cleaners = qualified,
+		allowGif = briaGifQualified,
+		...options
+	}: SlotOptions & {
+		cleaners?: Cleaners;
+		/** Explicit override for in-process offline resource measurements. */
+		allowGif?: boolean;
+	} = {},
 ) {
 	const prepare = createPreparationSlot(installation, options);
 	return <T>(
@@ -246,7 +256,7 @@ export function createMediaPreparation(
 							"Unsupported image format.",
 							"Choose a still SDR WebP.",
 						]);
-					if (!mime) throw failure("format");
+					if (!mime || (mime === "image/gif" && !allowGif)) throw failure("format");
 				},
 				stop: (code) =>
 					profile && code === "limit"
@@ -259,12 +269,14 @@ export function createMediaPreparation(
 				async process(input, cleaning, { signal }, check) {
 					const mime = imageMime(input);
 					if (!mime) throw failure("format");
-					const webp =
+					const still =
 						mime === "image/webp"
 							? await prepareWebp(input, { clean: cleaning.enabled, signal, profile })
-							: null;
+							: mime === "image/gif"
+								? await prepareGif(input, { clean: cleaning.enabled, signal, check })
+								: null;
 					const cleaned =
-						webp ??
+						still ??
 						(!cleaning.enabled
 							? await cleaners.original(input, { signal })
 							: mime === "image/jpeg"
@@ -278,7 +290,7 @@ export function createMediaPreparation(
 					const bytes = exact(cleaned.bytes);
 					if (mediaMime(bytes) !== mime) throw failure("failed");
 					const digest = createHash("sha256").update(bytes).digest("hex");
-					const { width, height } = webp ?? (await orientedSize(bytes));
+					const { width, height } = still ?? (await orientedSize(bytes));
 					const common = {
 						bytes,
 						digest,

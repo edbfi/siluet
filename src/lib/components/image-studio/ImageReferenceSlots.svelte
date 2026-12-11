@@ -15,6 +15,7 @@ import {
 
 let {
 	provider,
+	gif = false,
 	id,
 	references = $bindable(),
 	referenceDraft = $bindable(),
@@ -30,6 +31,7 @@ let {
 }: {
 	/** Null before a provider is connected: only a local JPEG or PNG can be prepared. */
 	provider: SeedreamProvider | null;
+	gif?: boolean;
 	/** The fields' own ID: each slot's file input is `${id}-${group}-${key}`, described by `${id}-${group}-help`. */
 	id: string;
 	/** The group's references as chosen: public URLs and attached files, in order. */
@@ -111,6 +113,7 @@ async function show(index: number) {
 {#each groupSlots as slot, index (slot.key)}
 	<ImageReferenceSlot
 		{provider}
+		{gif}
 		{index}
 		label={labelOf(index)}
 		{slot}

@@ -10,6 +10,11 @@ export const localImageLimitRefusal = [
 ] as const;
 
 export const maxLocalWebpBytes = 10_000_000;
+export const maxLocalGifBytes = 10_000_000;
+export const localGifLimitRefusal = [
+	"The GIF exceeds 10 MB.",
+	"Export a smaller single-frame GIF or choose a JPEG or PNG.",
+] as const;
 
 export const maxWavAttachedBytes = 32_000_000;
 export const maxWavSentBytes = 15_000_000;

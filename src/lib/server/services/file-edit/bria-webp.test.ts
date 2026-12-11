@@ -1,18 +1,26 @@
 import { expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { readdir, readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import bundledPrice from "../../../../../pricing/v1/poyo.json";
 import bundledBasis from "../../../../../pricing/v1/poyo-basis.json";
+import { gifForReview, gifMarker } from "../../../../../tests/fixtures/bria-gif";
 import { localWebp } from "../../../../../tests/fixtures/local-webp";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import { pinnedAddress } from "../../../../../tests/fixtures/pinned-post";
+import { briaGifQualified } from "../../../shared/image-studio/bria-gif";
 import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
 import { briaWebpKey } from "../../../shared/image-studio/local-webp";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { imageJobStore } from "../../db/image-job-store";
+import { mediaCleaning } from "../../db/media-cleaning";
 import { claimOwner } from "../../db/owner-session.fixture";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation } from "../../db/runtime-installation";
 import type { CheckFetch } from "../../providers/connection-check";
+import { pinUploadPost } from "../../providers/upload-post";
+import { readLog } from "../diagnostics/log";
+import { createDiagnostics } from "../diagnostics/recorder";
 import { createMediaPreparation } from "../media-cleanup/preparation";
 import { fileDispatcher } from "./dispatch";
 import { createFileQueue } from "./queue";
@@ -47,23 +55,39 @@ const exactClick = (
 	acknowledgeD4: true,
 });
 
-// Offline Bria route evidence (2026-12-07), from the three pinned official
-// OpenAPI/upload/status sources in SPEC-catalog-engine.md. All payloads here are fixtures.
-test.each([true, false])(
-	"Bria known-price=%s binds D4 and requires unknown-price consent separately",
-	async (known) => {
+// Official Bria GIF route sources fetched 2026-12-11. The M6 input, upload and status contract still matches.
+// https://docs.poyo.ai/api-manual/image-series/bria-rmbg-3-0.md
+// a179cea61c53210d42b3f9d798c983b973b75b3cfcc7b1df04b94c7ce1625aea
+// https://docs.poyo.ai/api-manual/file-series/upload-stream.md
+// 3211049805b24832606b766a66fcc59a7feac5599106e5bcfd3116155bb20499
+// https://docs.poyo.ai/api-manual/task-management/status.md
+// 540295769ceee3d41c3b866f45086b10514ade31487a3877d4a7db11766cdcbb
+const formats = briaGifQualified ? (["webp", "gif"] as const) : (["webp"] as const);
+type Format = (typeof formats)[number];
+const input = async (format: Format, lossless: boolean) => {
+	if (format === "webp") return localWebp(lossless);
+	const { original, cleaned } = gifForReview();
+	return { buffer: original, cleaned };
+};
+test.each(formats.flatMap((format) => [true, false].map((known) => [format, known] as const)))(
+	"Bria %s known-price=%s binds D4 and requires unknown-price consent separately",
+	async (format, known) => {
 		const directory = await createOwnerDirectory();
 		const installation = await openRuntimeInstallation(directory);
 		const now = Date.parse(bundledPrice.confirmedAt);
 		try {
-			const owner = { owner: "creator", session: "bria-owner-session", draft: crypto.randomUUID() };
+			const owner = {
+				owner: "creator",
+				session: "bria-owner-session",
+				draft: crypto.randomUUID(),
+			};
 			await claimOwner(installation, owner.owner, owner.session, now);
 			const credentials = providerStore(installation);
 			await credentials.save("poyo", "fixture-bria-key", now, false, 0);
 			const stages = await openTestStages(installation);
 			const signal = new AbortController().signal;
 			const prepare = createMediaPreparation(installation);
-			const file = await localWebp(true);
+			const file = await input(format, true);
 			const stage = await prepare(file.buffer, signal, (media, stop) =>
 				stages.put(owner, media, stop),
 			);
@@ -78,7 +102,7 @@ test.each([true, false])(
 					try {
 						calls.push(
 							new Uint8Array(await held.next(0)),
-							live.build(["https://files.example.org/bria-fixture.webp"]),
+							live.build([`https://files.example.org/bria-fixture.${format}`]),
 						);
 					} finally {
 						await held.release();
@@ -88,7 +112,10 @@ test.each([true, false])(
 					now: () => now,
 					loadFeeds: async () =>
 						priceAvailable
-							? { poyo: decodePoyoPricingFeed(bundledPrice) ?? undefined, poyoBasis: bundledBasis }
+							? {
+									poyo: decodePoyoPricingFeed(bundledPrice) ?? undefined,
+									poyoBasis: bundledBasis,
+								}
 							: {},
 				},
 			);
@@ -132,7 +159,7 @@ test.each([true, false])(
 				expect(calls[1]).toMatchObject({
 					body: {
 						model: "bria-rmbg-3.0",
-						input: { image_urls: ["https://files.example.org/bria-fixture.webp"] },
+						input: { image_urls: [`https://files.example.org/bria-fixture.${format}`] },
 					},
 				});
 				expect(calls).toHaveLength(2);
@@ -146,33 +173,80 @@ test.each([true, false])(
 	},
 );
 
-test.each([
+const outcomes = [
 	["rejected upload", 400, "", null, "rejected", null, 0],
 	["throttled upload", 429, "", null, "unknown", null, 0],
 	["expired receipt", 200, "2000-01-01T04:05:06.731057", null, "rejected", "expired-link", 0],
-	["mismatched receipt", 200, "", null, "rejected", "unusable", 0],
+	["mismatched MIME", 200, "", null, "rejected", "unusable", 0],
+	["mismatched size", 200, "", null, "rejected", "unusable", 0],
 	["rejected generation", 200, "", 400, "rejected", null, 1],
 	["uncertain generation", 200, "", 502, "unknown", null, 1],
 	["accepted task", 200, "", 200, "waiting", null, 1],
-] as const)(
-	"Bria %s keeps one attempt across restart",
-	async (label, uploadStatus, expiry, submitStatus, state, stop, posts) => {
+] as const;
+
+const receiptCases = formats.flatMap((format) =>
+	outcomes.flatMap(([label, status, ...outcome]) => {
+		const modes = format === "gif" && status !== 200 ? ["original", "cleaned"] : ["cleaned"];
+		return modes.map((mode) => [format, label, mode, status, ...outcome] as const);
+	}),
+);
+
+test.each(receiptCases)(
+	"Bria %s %s (%s) preserves the job across restart",
+	async (format, label, mode, uploadStatus, expiry, submitStatus, state, stop, posts) => {
+		const clean = mode === "cleaned";
 		const directory = await createOwnerDirectory();
 		let installation = await openRuntimeInstallation(directory);
 		const now = Date.parse(bundledPrice.confirmedAt);
 		let clock = now;
-		const owner = { owner: "creator", session: "bria-receipt-session", draft: crypto.randomUUID() };
-		const file = await localWebp(false);
-		const url = "https://files.example.org/bria-receipt.webp?sig=fixture-bria-only";
+		let diagnostics = await createDiagnostics(directory, {
+			clock: { now: () => clock },
+			interval: null,
+		});
+		const owner = {
+			owner: "creator",
+			session: "bria-receipt-session",
+			draft: crypto.randomUUID(),
+		};
+		const file = await input(format, false);
+		const mime = `image/${format}`;
+		const echoesMetadata = format === "gif" && uploadStatus !== 200;
+		const marker = clean ? "slttestgif12" : gifMarker;
+		// Global palette starts at byte 13. These bytes survive validated lossless cleaning.
+		if (echoesMetadata && clean) {
+			file.buffer.write(marker, 13);
+			file.cleaned.write(marker, 13);
+		}
+		const expectedBytes = clean ? file.cleaned : file.buffer;
+		const url = `https://files.example.org/bria-receipt.${format}?sig=fixture-bria-only`;
 		const uploads: File[] = [];
 		const requests: unknown[] = [];
 		const fetch: CheckFetch = async (target, init) => {
-			if (target.endsWith("/stream")) {
-				const part = (await new Response(init.body, { headers: init.headers }).formData()).get(
-					"file",
-				);
+			if (target === "https://api.poyo.ai/api/common/upload/stream") {
+				expect(init.method).toBe("POST");
+				const form = await new Response(init.body, { headers: init.headers }).formData();
+				expect([...form.keys()]).toEqual(["file"]);
+				const part = form.get("file");
 				if (!(part instanceof File)) throw new Error("Expected an uploaded file.");
 				uploads.push(part);
+				if (echoesMetadata) {
+					expect(Buffer.from(await part.arrayBuffer()).includes(marker)).toBe(true);
+					const headers = { "x-request-id": marker };
+					if (uploadStatus === 429 && uploads.length === 1)
+						return new Response(marker, {
+							status: uploadStatus,
+							headers: { ...headers, "content-type": `text/${marker}` },
+						});
+					return Response.json(
+						{
+							success: false,
+							code: uploadStatus,
+							error: { message: marker, type: marker, reason: marker },
+							request_id: marker,
+						},
+						{ status: uploadStatus, headers },
+					);
+				}
 				if (uploadStatus !== 200)
 					return Response.json({ success: false, code: uploadStatus }, { status: uploadStatus });
 				return Response.json({
@@ -181,13 +255,14 @@ test.each([
 					data: {
 						file_id: "fixture-bria-file",
 						file_url: url,
-						mime_type: label === "mismatched receipt" ? "image/png" : "image/webp",
-						file_size: part.size,
+						mime_type: label === "mismatched MIME" ? "image/png" : mime,
+						file_size: part.size + Number(label === "mismatched size"),
 						...(expiry ? { expires_at: expiry } : {}),
 					},
 				});
 			}
-			if (target.endsWith("/submit")) {
+			if (target === "https://api.poyo.ai/api/generate/submit") {
+				expect(init.method).toBe("POST");
 				requests.push(JSON.parse(String(init.body)));
 				return submitStatus === 200
 					? Response.json({ code: 200, data: { task_id: "fixture-bria-task" } })
@@ -214,7 +289,17 @@ test.each([
 						clock += Math.max(0, ms);
 					},
 					balance: async () => "18",
-					pin: async () => fetch,
+					record: diagnostics.record,
+					pin: async (endpoint, bound) =>
+						typeof bound === "number"
+							? fetch
+							: pinUploadPost(endpoint, bound.bounds, {
+									facts: bound.facts,
+									now: bound.now,
+									signal: bound.signal,
+									resolve: async () => pinnedAddress,
+									send: (_target, init) => fetch(endpoint, init),
+								}),
 				}),
 				{ now: () => now, loadFeeds: async () => ({}) },
 			);
@@ -222,6 +307,7 @@ test.each([
 		};
 		try {
 			await claimOwner(installation, owner.owner, owner.session, now);
+			if (!clean) await mediaCleaning(installation).set(false, 0);
 			await providerStore(installation).save("poyo", "fixture-bria-key", now, false, 0);
 			const { queue, stages } = await start();
 			const prepared = await createMediaPreparation(installation)(
@@ -234,7 +320,7 @@ test.each([
 			expect([uploads.length, requests.length]).toEqual([0, 0]);
 			const click = parse("submit", exactClick(review));
 			const accepted = await queue.submit(owner, click);
-			expect(accepted).toHaveProperty("jobId");
+			if (!("jobId" in accepted)) throw new Error(JSON.stringify(accepted));
 			// Wait for the admitted dispatch before simulating a clean server shutdown.
 			for (let tries = 0; tries < 100; tries++) {
 				const [job] = await imageJobStore(installation).list();
@@ -252,11 +338,78 @@ test.each([
 			// A throttled upload is retried to the sixth sent attempt; nothing else repeats.
 			const sentUploads = uploadStatus === 429 ? 6 : 1;
 			expect(uploads).toHaveLength(sentUploads);
-			expect(uploads[0]).toMatchObject({ name: "reference.webp", type: "image/webp" });
-			expect(Buffer.from(await uploads[0].arrayBuffer())).toEqual(file.cleaned);
+			for (const upload of uploads) {
+				expect(upload).toMatchObject({ name: `reference.${format}`, type: mime });
+				expect(Buffer.from(await upload.arrayBuffer())).toEqual(expectedBytes);
+			}
 			expect(requests).toEqual(
 				posts ? [{ model: "bria-rmbg-3.0", input: { image_urls: [url] } }] : [],
 			);
+			if (echoesMetadata) {
+				await diagnostics.flush();
+				const folder = join(directory, "diagnostics");
+				const names = await readdir(folder);
+				expect(names).toContain("diagnostics.db");
+				for (const name of names.filter((file) => file.startsWith("diagnostics.db"))) {
+					expect((await readFile(join(folder, name))).includes(marker)).toBe(false);
+				}
+				const generation = diagnostics.generation;
+				await diagnostics.close();
+				diagnostics = await createDiagnostics(directory, {
+					clock: { now: () => clock },
+					interval: null,
+				});
+				expect(diagnostics.generation).toBe(generation);
+				const page = await readLog(
+					diagnostics,
+					new URLSearchParams({ job: accepted.jobId, report: "latest" }),
+				);
+				expect(JSON.stringify(page.events)).not.toContain(marker);
+				const failures = page.events
+					.filter(({ type }) => type === "upload.attempt.failed" || type === "upload.failed")
+					.toReversed();
+				expect(failures).toHaveLength(sentUploads);
+				const reason = uploadStatus === 429 ? "throttled" : "validation";
+				for (const [index, event] of failures.entries())
+					expect(event).toMatchObject({
+						type: index + 1 === sentUploads ? "upload.failed" : "upload.attempt.failed",
+						attempt: { n: index + 1, of: 6 },
+						http: { status: uploadStatus },
+						detail: {
+							mime,
+							bytes: expectedBytes.length,
+							bytesRead: expectedBytes.length,
+							reason,
+							providerTextWithheld: true,
+						},
+						ids: { providerRequest: null },
+						providerCode: null,
+						excerpt: null,
+					});
+				const reports = [
+					{ selector: "latest", attempt: sentUploads },
+					...failures.map((event, index) => {
+						const id = page.reportIds[event.id];
+						expect(id).toBe(`${generation}.${event.id}`);
+						return { selector: id, attempt: index + 1 };
+					}),
+				];
+				for (const { selector, attempt } of reports) {
+					const { report } = await readLog(
+						diagnostics,
+						new URLSearchParams({ job: accepted.jobId, report: selector }),
+					);
+					if (!report || typeof report === "string") throw new Error("Missing support report.");
+					expect(report.text).not.toContain(marker);
+					expect(report.text).toContain("Provider text withheld.");
+					expect(report.text).toContain(`Last HTTP status: ${uploadStatus}`);
+					expect(report.text).toContain(`Attempts: ${attempt} of 6`);
+					expect(report.text).toContain(`Siluet reason: ${reason}`);
+					expect(report.text).toContain(
+						`File: ${mime} · ${expectedBytes.length} bytes · ${expectedBytes.length} read by the transfer`,
+					);
+				}
+			}
 			await installation.close();
 			installation = await openRuntimeInstallation(directory);
 			await providerStore(installation).remove("poyo");
@@ -269,6 +422,7 @@ test.each([
 			}
 			expect([uploads.length, requests.length]).toEqual([sentUploads, posts]);
 		} finally {
+			await diagnostics.close();
 			await installation.close();
 			await rm(directory, { recursive: true, force: true });
 		}

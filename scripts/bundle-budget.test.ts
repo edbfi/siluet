@@ -211,9 +211,11 @@ test("packed client projections preserve every JSON byte and the decoded default
 	const { handler } = transform;
 	const id = transform.filter?.id;
 	if (!(id instanceof RegExp)) throw new Error("Missing projection filter.");
+	for (const name of ["poyo-picker", "toapis-picker", "poyo-video-queue", "toapis-video-queue"]) {
+		expect(id.test(`/repo/src/lib/shared/media-catalog/${name}.json`)).toBe(false);
+	}
 	const environment = (name: string) =>
 		({ environment: { name } }) as ThisParameterType<typeof handler>;
-	expect(id.test("/repo/src/lib/shared/media-catalog/toapis-video-queue.json")).toBe(false);
 	for (const name of ["poyo-queue", "toapis-queue"]) {
 		const path = fileURLToPath(
 			new URL(`../src/lib/shared/media-catalog/${name}.json`, import.meta.url),

@@ -7,9 +7,14 @@ import {
 	type TabulatedVideoComposer,
 } from "#lib/shared/media-catalog/video-cells-projection.ts";
 import { videoComposerRows } from "#lib/shared/media-catalog/video-queue.ts";
+import {
+	editAcceptance,
+	flashSourceHint,
+	sourceClipHint,
+} from "#lib/shared/video-studio/source-edit.ts";
 import { load } from "./+page.server";
 
-test("Video Studio sends the picker in catalog order and both compact video composers", async () => {
+test("Video Studio sends the picker in catalog order and both compact composers in catalog order", async () => {
 	const locals = { studio: { cleaning: { read: async () => ({ enabled: true, revision: 0 }) } } };
 	const url = new URL("http://localhost/video");
 	const data = (await load({ locals, url } as never)) as Record<string, unknown>;
@@ -27,16 +32,16 @@ test("Video Studio sends the picker in catalog order and both compact video comp
 			({ provider, model }) => provider === "poyo" && model === "seedance-2.5",
 		),
 	);
-	expect(
-		JSON.stringify(expandVideoComposerRows(data.poyoVideoComposer as TabulatedVideoComposer)),
-	).toBe(JSON.stringify(videoComposerRows.filter(({ key }) => key.provider === "poyo")));
-	const toapisRows = expandToapisVideoComposerRows(
-		data.toapisVideoComposer as TabulatedVideoComposer,
-	);
-	expect(toapisRows).toHaveLength(28);
-	// Signed Review and Queue compare the operation keys in their serialized property order.
-	expect(JSON.stringify(toapisRows)).toBe(
-		JSON.stringify(videoComposerRows.filter(({ key }) => key.provider === "toapis")),
-	);
+	const rows = [
+		...expandVideoComposerRows(data.poyoVideoComposer as TabulatedVideoComposer),
+		...expandToapisVideoComposerRows(data.toapisVideoComposer as TabulatedVideoComposer),
+	];
+	expect(rows).toHaveLength(117);
+	expect(JSON.stringify(rows)).toBe(JSON.stringify(videoComposerRows));
+	expect(data.sourceEditCopy).toEqual({
+		regularHint: sourceClipHint,
+		flashHint: flashSourceHint,
+		regularAcceptance: editAcceptance,
+	});
 	expect(data.reviewOnlyVideoRows).toEqual(reviewOnlyVideoRows);
 });

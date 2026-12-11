@@ -4,6 +4,7 @@ import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
+import type { ImageStageProfile } from "../../../shared/media-staging/descriptor";
 import { claimFileSlots } from "../../db/file-attempt";
 import { type ImageJob, imageJobStore } from "../../db/image-job-store";
 import { type Installation, openInstallation } from "../../db/installation";
@@ -63,6 +64,8 @@ export const receipt = (provider: "poyo" | "toapis", n = 1, extra: Record<string
 
 type Options = {
 	files?: number;
+	/** Supply prepared bytes at dispatch, after the ordinary request parser. */
+	prepared?: { profile: ImageStageProfile; bytes: Uint8Array<ArrayBuffer> };
 	onRecord?: (event: RecordInput, clock: { now: number }) => void;
 	setup?: (db: Installation) => Promise<void>;
 	edit?: () => Promise<{ kind: "unknown" } | { kind: "rejected"; reason: "validation" }>;
@@ -211,7 +214,17 @@ export async function uploadRun(
 				return options.edit ? options.edit() : { kind: "unknown" };
 			},
 		});
-		await dispatch(jobId, fixtureKey, live, heldBytes(new Uint8Array([7])));
+		const prepared = options.prepared;
+		const claimed = prepared
+			? {
+					...live,
+					files: live.files.map(({ position, stage }) => ({
+						position,
+						stage: { ...stage, ...prepared.profile, size: prepared.bytes.length },
+					})),
+				}
+			: live;
+		await dispatch(jobId, fixtureKey, claimed, heldBytes(prepared?.bytes ?? new Uint8Array([7])));
 		const job = (await imageJobStore(db).get(jobId)) as ImageJob;
 		const slots = await db.use((c) =>
 			c.all<{ position: number; outcome: string; attempts: number; uncertain: number }>(

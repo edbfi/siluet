@@ -23,7 +23,15 @@ const caption = $derived.by(() => {
 	const { mime, size } = copy.stage;
 	const rounded =
 		size < 1_000_000 ? `${(size / 1000).toFixed(1)} KB` : `${(size / 1_000_000).toFixed(2)} MB`;
-	return `${mime === "image/webp" ? "WebP" : mime === "image/png" ? "PNG" : "JPEG"} · ${rounded} (${size.toLocaleString("en-US")} bytes)`;
+	const format =
+		mime === "image/gif"
+			? "GIF"
+			: mime === "image/webp"
+				? "WebP"
+				: mime === "image/png"
+					? "PNG"
+					: "JPEG";
+	return `${format} · ${rounded} (${size.toLocaleString("en-US")} bytes)`;
 });
 </script>
 
@@ -63,8 +71,10 @@ const caption = $derived.by(() => {
 		</figure>
 		{#if !copy.cleaned}
 			<p class={styles.disclosure}>
-				<strong>Not cleaned.</strong> The copy keeps its metadata, including any location, camera,
-				authorship or AI-source tags.
+				<strong>Not cleaned.</strong>
+				{stage.mime === "image/gif"
+					? "The GIF keeps all comments and palette entries."
+					: "The copy keeps its metadata, including any location, camera, authorship or AI-source tags."}
 			</p>
 		{:else if stage.transform === "reencoded-rotation"}
 			<p class={styles.disclosure}>
@@ -73,7 +83,12 @@ const caption = $derived.by(() => {
 				detail.
 			</p>
 		{/if}
-		{#if copy.cleaned}
+		{#if copy.cleaned && stage.mime === "image/gif"}
+			<p class={styles.disclosure}>
+				GIF comments are removed. Palette entries, including unused colors, stay in the cleaned
+				copy.
+			</p>
+		{:else if copy.cleaned}
 			<h4 class={styles.subheading} id={`${headingId}-survival`}>What survives cleanup</h4>
 			<ul class={styles.list} aria-labelledby={`${headingId}-survival`}>
 				<li>

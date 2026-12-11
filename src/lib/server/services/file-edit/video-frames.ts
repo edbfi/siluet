@@ -1,3 +1,4 @@
+import { isJpegOrPng } from "../../../shared/media-staging/descriptor";
 // Local frames on derived Poyo.ai frame rows (G8c, catalog engine spec "Local files on derived
 // video rows"): a frame slot carries a public URL or a staged JPEG or PNG, and the same file may
 // fill both slots. Review and the claim read each distinct stage handle once, and one upload
@@ -164,7 +165,7 @@ export function parseVideoFrameFiles(
 			Object.keys(frame).sort().join() === "kind,stage"
 		) {
 			const stage = parseStageDescriptor(frame.stage);
-			if (!stage || stage.mime === "image/webp") return null;
+			if (!stage || !isJpegOrPng(stage.mime)) return null;
 			slots.push({ kind: "file", stage });
 		} else return null;
 	}

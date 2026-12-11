@@ -7,8 +7,16 @@ import {
 	reviewOnlyVideoRows,
 } from "#lib/shared/media-catalog/picker.ts";
 import { releasedVideoOperations, seedanceOperation } from "#lib/shared/media-catalog/registry.ts";
-import { toapisVideoComposer } from "#lib/shared/media-catalog/toapis-video-composer.ts";
-import { poyoVideoComposer, videoComposerRows } from "#lib/shared/media-catalog/video-queue.ts";
+import {
+	poyoVideoComposer,
+	toapisVideoComposer,
+	videoComposerRows,
+} from "#lib/shared/media-catalog/video-queue.ts";
+import {
+	editAcceptance,
+	flashSourceHint,
+	sourceClipHint,
+} from "#lib/shared/video-studio/source-edit.ts";
 import ledger from "../../../docs/media-catalog.v1.json";
 import type { PageServerLoad } from "./$types";
 
@@ -72,6 +80,11 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		cleaning: await locals.studio.cleaning.read().catch(() => null),
 		localWavQualified,
 		flashEditAvailable: flashEditBlocker(flashEditAdmission) === null,
+		sourceEditCopy: {
+			regularHint: sourceClipHint,
+			flashHint: flashSourceHint,
+			regularAcceptance: editAcceptance,
+		},
 		routes,
 		initialModel: initialReleased?.key ?? seedanceOperation.key,
 		initialDerived,

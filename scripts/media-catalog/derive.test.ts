@@ -157,7 +157,7 @@ const browserProjections = {
 	},
 	toapisVideo: {
 		file: "toapis-video-queue.json",
-		reader: "toapis-video-composer.ts",
+		reader: "video-queue.ts",
 		path: "toapisVideoComposerPath",
 	},
 	image: { file: "poyo-queue.json", reader: "image-queue.ts", path: "queuePath" },
@@ -199,14 +199,6 @@ test("each browser projection is imported only by its reader, pages included", (
 			.sort(),
 	);
 	const videoPage = projections("src/routes/video/+page.svelte");
-	const videoLoader = projections("src/routes/video/+page.server.ts");
-	expect(videoLoader).toContain(
-		[
-			"src/routes/video/+page.server.ts",
-			`${catalogDirectory}/toapis-video-composer.ts`,
-			`${catalogDirectory}/toapis-video-queue.json`,
-		].join(" → "),
-	);
 	const servedByLoader = [
 		browserProjections.video.file,
 		browserProjections.toapisVideo.file,
@@ -216,13 +208,14 @@ test("each browser projection is imported only by its reader, pages included", (
 	expect(
 		videoPage.filter((chain) => servedByLoader.some((file) => chain.endsWith(`/${file}`))),
 	).toEqual([]);
-	expect(videoLoader).toContain(
-		[
-			"src/routes/video/+page.server.ts",
-			`${catalogDirectory}/video-queue.ts`,
-			`${catalogDirectory}/poyo-video-queue.json`,
-		].join(" → "),
-	);
+	const videoLoad = projections("src/routes/video/+page.server.ts");
+	for (const { file, reader } of [browserProjections.video, browserProjections.toapisVideo]) {
+		expect(videoLoad).toContain(
+			["src/routes/video/+page.server.ts", readerOf(reader), `${catalogDirectory}/${file}`].join(
+				" → ",
+			),
+		);
+	}
 });
 
 /** The end of a balanced bracket group that opens at `start`, or -1 when it never closes. */

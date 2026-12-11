@@ -83,9 +83,14 @@ export async function withEditStudio(
 	}) => Promise<void>,
 	fixtureTime?: number,
 	models?: readonly string[],
+	options?: {
+		buildRoot?: string;
+		provider?: Parameters<typeof referenceEditFixtures>[4];
+		privateMarkers?: readonly string[];
+	},
 ) {
 	const dir = await createOwnerDirectory();
-	const fixtures = referenceEditFixtures(provider, outcome, prompt, models);
+	const fixtures = referenceEditFixtures(provider, outcome, prompt, models, options?.provider);
 	const cacheHome = await mkdtemp(join(tmpdir(), "siluet-reference-pricing-"));
 	const env = {
 		...fixtures.env,
@@ -93,13 +98,14 @@ export async function withEditStudio(
 		...(fixtureTime === undefined ? {} : { SILUET_TEST_PROVIDER_TIME: String(fixtureTime) }),
 	};
 	let studio: Studio | undefined;
+	let expectingCrash = outcome === "crash-after-acceptance";
 	try {
 		const observedAt = bundledObservation[provider];
 		const rates =
 			fixtureTime === undefined
 				? await writeReviewPricing(cacheHome, 0)
 				: { observedAt, observedMs: Date.parse(bundledCurrent[provider]) };
-		studio = await startStudio(dir, "0", false, env);
+		studio = await startStudio(dir, "0", false, env, options?.buildRoot);
 		const origin = studio.origin.origin;
 		const port = studio.origin.port;
 		const browserRequests: string[] = [];
@@ -136,6 +142,7 @@ export async function withEditStudio(
 				// A local file's planted metadata, its name and the hosted upload link.
 				localImageMarker,
 				localFilenameMarker,
+				...(options?.privateMarkers ?? []),
 				new URL(fixtures.hosted).search.slice(1),
 			]) {
 				expect(value).not.toContain(marker);
@@ -201,7 +208,10 @@ export async function withEditStudio(
 				return response;
 			},
 			async restart(prepare) {
-				await studio?.stop(outcome !== "crash-after-acceptance");
+				if (expectingCrash) {
+					expect(await studio?.waitForExit()).toBe(79);
+					expectingCrash = false;
+				} else await studio?.stop();
 				assertRedacted(studio?.diagnostics() ?? "");
 				studio = undefined;
 				const prepared = await prepare?.(dir);
@@ -211,7 +221,7 @@ export async function withEditStudio(
 				for (const file of paths.filter((file) => file.startsWith("studio.db"))) {
 					assertRedacted((await readFile(join(dir, file))).toString("latin1"));
 				}
-				studio = await startStudio(dir, port, false, env);
+				studio = await startStudio(dir, port, false, env, options?.buildRoot);
 				return prepared;
 			},
 			async newSession() {
@@ -228,7 +238,7 @@ export async function withEditStudio(
 			},
 		});
 	} finally {
-		await studio?.stop();
+		await studio?.stop(!expectingCrash);
 		await fixtures.stop();
 		await rm(dir, { recursive: true, force: true });
 		await rm(cacheHome, { recursive: true, force: true });

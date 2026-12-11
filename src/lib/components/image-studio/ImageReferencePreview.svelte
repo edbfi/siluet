@@ -1,6 +1,6 @@
 <script lang="ts">
 import sampleImage from "#lib/assets/tide-study.webp";
-import type { SeedreamReference } from "#lib/shared/image-studio/references.ts";
+import { isGifReference, type SeedreamReference } from "#lib/shared/image-studio/references.ts";
 import type { SeedreamOperation } from "#lib/shared/image-studio/seedream.ts";
 import { css } from "#styled-system/css";
 import { studioPanel } from "#styled-system/recipes";
@@ -27,6 +27,7 @@ let {
 	reference,
 	index,
 	name,
+	stageGif = false,
 }: {
 	urlOnly?: boolean;
 	operation: SeedreamOperation;
@@ -34,6 +35,7 @@ let {
 	index: number;
 	/** The previewed slot's own name, such as "Source image", where the composer names roles. */
 	name?: string;
+	stageGif?: boolean;
 } = $props();
 
 let objectUrl = $state<string>();
@@ -60,7 +62,7 @@ let title = $derived(
 $effect(() => {
 	failed = false;
 	objectUrl = undefined;
-	if (!file) return;
+	if (!file || (stageGif && isGifReference(file))) return;
 	const url = URL.createObjectURL(file);
 	objectUrl = url;
 	return () => URL.revokeObjectURL(url);
@@ -102,6 +104,8 @@ export function focus() {
 					}}
 				>
 			{/key}
+		{:else if stageGif && file && isGifReference(file)}
+			<p class={previewMessage}>GIF previews appear in Review after verification.</p>
 		{:else if failed && file}
 			<p class={previewMessage}>Preview unavailable for this file.</p>
 		{:else if reference?.kind === "url"}

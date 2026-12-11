@@ -51,8 +51,8 @@ export type ProviderResponse = {
 	/** The body as read; only its first 64 KiB is parsed. */
 	body?: string | Uint8Array | null;
 	/**
-	 * An earlier upload response for the same file was unsafe (SPEC-upload-activity §6): this
-	 * one keeps no provider-derived field or header request ID either.
+	 * This upload response keeps no provider-derived field or header request ID. This can
+	 * also reflect an unsafe earlier response for the same file (SPEC-upload-activity §6).
 	 */
 	withhold?: boolean;
 };

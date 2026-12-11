@@ -1,6 +1,8 @@
 import {
+	localGifLimitRefusal,
 	localImageLimit,
 	localImageLimitRefusal,
+	maxLocalGifBytes,
 	maxLocalImageBytes,
 } from "../media-staging/limits";
 import { hasCompleteGifStream } from "./gif";
@@ -183,13 +185,18 @@ export const isWebpReferenceFile = ({ type, name }: File) =>
 	/^image\/webp$/i.test(type) ||
 	((!type || type === "application/octet-stream") && /\.webp$/i.test(name));
 
-const isStageable = (file: File, webp: boolean) => {
+export const isGifReference = ({ type, name }: File) =>
+	/^image\/gif$/i.test(type) ||
+	((!type || type === "application/octet-stream") && /\.gif$/i.test(name));
+
+const isStageable = (file: File, webp: boolean, gif: boolean) => {
 	const { type, name } = file;
 	const generic = !type || type === "application/octet-stream";
 	return (
 		/^image\/(jpeg|png)$/i.test(type) ||
 		(generic && /\.(jpe?g|png)$/i.test(name)) ||
-		(webp && isWebpReferenceFile(file))
+		(webp && isWebpReferenceFile(file)) ||
+		(gif && isGifReference(file))
 	);
 };
 
@@ -201,11 +208,12 @@ const isStageable = (file: File, webp: boolean) => {
 export function stageableReferences(
 	references: readonly SeedreamReference[],
 	webp = false,
+	gif = false,
 ): { position: number; file: File }[] | null {
 	const files = references.flatMap((reference, index) =>
 		reference.kind === "file" ? [{ position: index + 1, file: reference.file }] : [],
 	);
-	return files.length && files.every(({ file }) => isStageable(file, webp)) ? files : null;
+	return files.length && files.every(({ file }) => isStageable(file, webp, gif)) ? files : null;
 }
 
 /**
@@ -263,11 +271,17 @@ const referenceLimits = {
 	},
 } as const;
 
-const limitsFor = (provider: SeedreamProvider | null) =>
-	provider ? referenceLimits[provider] : localLimits;
+const briaGifLimits = {
+	formats: [...stillFormats, "gif"],
+	maxBytes: maxLocalGifBytes,
+	description: `${localImageLimit}, or still WebP or single-frame GIF up to 10 MB`,
+} as const;
 
-export function referenceFileAccept(provider: SeedreamProvider | null): string {
-	return limitsFor(provider)
+const limitsFor = (provider: SeedreamProvider | null, gif = false) =>
+	gif ? briaGifLimits : provider ? referenceLimits[provider] : localLimits;
+
+export function referenceFileAccept(provider: SeedreamProvider | null, gif = false): string {
+	return limitsFor(provider, gif)
 		.formats.flatMap((format) => {
 			const { mime, extensions } = fileTypes[format];
 			return [mime, ...extensions];
@@ -279,10 +293,14 @@ export function referenceFileHelp(provider: SeedreamProvider | null): string {
 	return limitsFor(provider).description;
 }
 
-function fileFormat(provider: SeedreamProvider | null, file: Pick<File, "name" | "type">) {
+function fileFormat(
+	provider: SeedreamProvider | null,
+	file: Pick<File, "name" | "type">,
+	gif: boolean,
+) {
 	const type = file.type.toLowerCase();
 	const name = file.name.toLowerCase();
-	return limitsFor(provider).formats.find((format: keyof typeof fileTypes) => {
+	return limitsFor(provider, gif).formats.find((format: keyof typeof fileTypes) => {
 		const { mime, extensions } = fileTypes[format];
 		return type && type !== "application/octet-stream"
 			? type === mime
@@ -293,14 +311,16 @@ function fileFormat(provider: SeedreamProvider | null, file: Pick<File, "name" |
 export function referenceFileError(
 	provider: SeedreamProvider | null,
 	file: Pick<File, "name" | "size" | "type">,
+	gif = false,
 ): string | null {
-	const { maxBytes, description } = limitsFor(provider);
-	const format = fileFormat(provider, file);
+	const { maxBytes, description } = limitsFor(provider, gif);
+	const format = fileFormat(provider, file, gif);
 	if (!format || file.size < 1)
 		return `Choose a non-empty image. Supported files are ${description}.`;
 	// A JPEG or PNG is prepared locally first. Its cleaned size is checked again later.
 	if (format === "jpeg" || format === "png")
 		return file.size > maxLocalImageBytes ? localImageLimitRefusal.join(" ") : null;
+	if (format === "gif" && gif && file.size > maxBytes) return localGifLimitRefusal.join(" ");
 	return file.size > maxBytes
 		? `Choose a non-empty image. Supported files are ${description}.`
 		: null;
@@ -309,23 +329,25 @@ export function referenceFileError(
 export async function checkReferenceFile(
 	provider: SeedreamProvider | null,
 	file: File,
+	gif = false,
 ): Promise<string | null> {
-	const error = referenceFileError(provider, file);
+	const error = referenceFileError(provider, file, gif);
 	if (error) return error;
 
-	const format = fileFormat(provider, file);
+	const format = fileFormat(provider, file, gif);
 	let bytes: Uint8Array;
 	try {
-		const source = format === "gif" ? file : file.slice(0, 16);
+		const source = format === "gif" && !gif ? file : file.slice(0, 16);
 		bytes = new Uint8Array(await source.arrayBuffer());
 	} catch {
 		return "Could not read this file. Choose it again.";
 	}
 	if (imageFormat(bytes) !== format) {
-		const names = limitsFor(provider).formats.map((name) => fileTypes[name].name);
+		const names = limitsFor(provider, gif).formats.map((name) => fileTypes[name].name);
 		return `Choose a valid ${names.slice(0, -1).join(", ")} or ${names.at(-1)} image.`;
 	}
-	if (format === "gif" && !hasCompleteGifStream(bytes)) return "Choose a complete GIF file.";
+	if (format === "gif" && !gif && !hasCompleteGifStream(bytes))
+		return "Choose a complete GIF file.";
 	return null;
 }
 

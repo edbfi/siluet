@@ -1,3 +1,4 @@
+import { offersBriaGif } from "../../src/lib/shared/image-studio/bria-gif";
 import { isBriaWebpKey, isQwenWebpKey } from "../../src/lib/shared/image-studio/local-webp";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { toapisAdmittedPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
@@ -145,7 +146,12 @@ export function referenceFormats(items: readonly CoverageItem[]) {
 						slot === "image_urls" &&
 						(isBriaWebpKey(item) || isQwenWebpKey(item))
 					? "Offered for still SDR WebP"
-					: "Held — local format unqualified for this key";
+					: item.state === "verified" &&
+							format === "GIF" &&
+							slot === "image_urls" &&
+							offersBriaGif(item)
+						? "Offered for single-frame GIF"
+						: "Held — local format unqualified for this key";
 			const source = `${quote.replaceAll("|", "\\|").replaceAll("\n", " ")} (\`${digest}\`)`;
 			return [
 				`${key} | Public URL | ${link.replaceAll("|", "\\|")} | ${source} |`,

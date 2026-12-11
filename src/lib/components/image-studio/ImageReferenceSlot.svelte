@@ -2,6 +2,7 @@
 import { onDestroy, tick } from "svelte";
 import {
 	checkReferenceFile,
+	isGifReference,
 	parseReferenceUrl,
 	publicReferenceUrlError,
 	referenceFileAccept,
@@ -26,6 +27,7 @@ const referenceDetail = css({ color: "muted", fontSize: "0.82rem" });
 
 let {
 	provider,
+	gif = false,
 	index,
 	label,
 	slot: slotDraft,
@@ -44,6 +46,7 @@ let {
 }: {
 	/** Null before a provider is connected: only a local JPEG or PNG can be prepared. */
 	provider: SeedreamProvider | null;
+	gif?: boolean;
 	index: number;
 	/** The slot's visible name: "Reference image 2", or by role ("Source image", "Reference image 1"). */
 	label: string;
@@ -102,9 +105,9 @@ async function chooseFile(event: Event & { currentTarget: HTMLInputElement }) {
 	const currentSelection = ++selection;
 	error = "";
 	pending = true;
-	let result = await checkReferenceFile(provider, file);
+	let result = await checkReferenceFile(provider, file, gif);
 	if (selection !== currentSelection) return;
-	if (!result) {
+	if (!result && !(gif && isGifReference(file))) {
 		try {
 			const bitmap = await createImageBitmap(file);
 			bitmap.close();
@@ -213,7 +216,7 @@ function clearUrlFields() {
 			bind:this={fileInput}
 			id={fileId}
 			type="file"
-			accept={referenceFileAccept(provider)}
+			accept={referenceFileAccept(provider, gif)}
 			aria-describedby={`${helpId} ${id}-status${reference?.kind === "file" ? ` ${id}-name` : ""}`}
 			onchange={chooseFile}
 		>

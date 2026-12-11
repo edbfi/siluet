@@ -79,7 +79,7 @@ import {
 	type FrameRole,
 	frameLabels,
 	frameUrlProblem,
-	roleHints,
+	imageFrameHints,
 } from "#lib/shared/video-studio/keyframes.ts";
 import {
 	frameLimitMessage,
@@ -100,7 +100,6 @@ import {
 } from "#lib/shared/video-studio/seedance.ts";
 import { seedanceReferenceKind } from "#lib/shared/video-studio/seedance-references.ts";
 import { unknownVideoPriceAcceptance } from "#lib/shared/video-studio/seedance-review.ts";
-import { editAcceptance, flashSourceHint } from "#lib/shared/video-studio/source-edit.ts";
 import { css, cx } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
 import { goto } from "$app/navigation";
@@ -1189,7 +1188,12 @@ const frame = css({
 						bind:values={frames}
 						errors={frameErrors}
 						labels={frameLabels}
-						hints={flashEdit ? { ...roleHints, reference_video: flashSourceHint } : roleHints}
+						hints={{
+							...imageFrameHints,
+							reference_video: flashEdit
+								? data.sourceEditCopy.flashHint
+								: data.sourceEditCopy.regularHint,
+						}}
 						note={flashEdit
 							? "Edit length follows the source clip. ToAPIs chooses the framing."
 							: roles.includes("reference_video")
@@ -1485,7 +1489,9 @@ const frame = css({
 								: reviewed.quote.status === "maximum"
 									? "I accept the maximum and Gallery Save limitations."
 									: (reviewed.acceptance ??
-										(editing ? editAcceptance : unknownVideoPriceAcceptance))}</label
+										(editing
+											? data.sourceEditCopy.regularAcceptance
+											: unknownVideoPriceAcceptance))}</label
 						>
 					{/if}
 				</div>

@@ -7,7 +7,7 @@ import { maxWavAttachedBytes } from "./limits";
 export type ImageTransform = "none" | "reencoded-rotation" | "original";
 export type ImageStageProfile =
 	| { mime: "image/jpeg"; transform: ImageTransform }
-	| { mime: "image/png" | "image/webp"; transform: "none" | "original" };
+	| { mime: "image/png" | "image/webp" | "image/gif"; transform: "none" | "original" };
 export type WavStageProfile = { mime: "audio/wav"; transform: "none" | "original" };
 export type StageProfile = ImageStageProfile | WavStageProfile;
 export type MediaDescriptor<P extends StageProfile = ImageStageProfile> = P & {
@@ -77,7 +77,12 @@ export function parseStageDescriptor(value: unknown): MediaDescriptor | null {
 	if (!parsed) return null;
 	const { mime, transform, ...stage } = parsed;
 	if (transform === "none" || transform === "original") {
-		if (mime === "image/jpeg" || mime === "image/png" || mime === "image/webp")
+		if (
+			mime === "image/jpeg" ||
+			mime === "image/png" ||
+			mime === "image/webp" ||
+			mime === "image/gif"
+		)
 			return { mime, transform, ...stage };
 	}
 	return mime === "image/jpeg" && transform === "reencoded-rotation"
@@ -109,3 +114,7 @@ export function parseStageShape(value: unknown): StageShape | null {
 		? { width, height }
 		: null;
 }
+
+/** The formats allowed on generic local image slots, including video frames and references. */
+export const isJpegOrPng = (mime: StageProfile["mime"]) =>
+	mime === "image/jpeg" || mime === "image/png";

@@ -60,6 +60,14 @@ test("the picker states the local JPEG and PNG limit apart from each provider's 
 	expect(referenceFileHelp("toapis")).toBe("JPEG or PNG up to 16 MiB, or WebP or GIF up to 30 MB");
 });
 
+test("the Bria GIF picker explains its byte limit before staging", () => {
+	const file = { name: "reference.gif", type: "image/gif", size: 10_000_000 };
+	expect(referenceFileError("poyo", file, true)).toBeNull();
+	expect(referenceFileError("poyo", { ...file, size: file.size + 1 }, true)).toBe(
+		"The GIF exceeds 10 MB. Export a smaller single-frame GIF or choose a JPEG or PNG.",
+	);
+});
+
 test("with no provider connected, only a local JPEG or PNG is offered", async () => {
 	const png = new File([new Uint8Array([...pngHeader, 0, 0])], "ref.png", { type: "image/png" });
 	expect(await checkReferenceFile(null, png)).toBeNull();
