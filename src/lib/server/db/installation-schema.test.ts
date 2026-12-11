@@ -429,9 +429,12 @@ test("a fresh installation has the private v7 marker and fresh schema fingerprin
 	}
 });
 
-test.each(["original", "with staging"] as const)(
+test.each([
+	["original", "8cdf10b44997816919666e88202c03df5f35f129ad70ddbbae935cb2ea15a26c"],
+	["with staging", "a7e6502e7a0243e8905c06a33d8296b5e164edc4299c18a47906c706019bc0e3"],
+] as const)(
 	"stopped-service recovery accepts the %s v7 schema and startup upgrades it in place",
-	async (layout) => {
+	async (layout, predecessor) => {
 		const directory = await createOwnerDirectory();
 		const expected =
 			layout === "original"
@@ -440,6 +443,7 @@ test.each(["original", "with staging"] as const)(
 						{ position: 2, job_id: "second", bytes: 0 },
 						{ position: 3, job_id: "legacy-a", bytes: 0 },
 						{ position: 4, job_id: "legacy-b", bytes: 0 },
+						{ position: 5, job_id: "unavailable-set", bytes: 0 },
 					]
 				: [
 						{ position: 5, job_id: "second", bytes: 17 },
@@ -447,9 +451,8 @@ test.each(["original", "with staging"] as const)(
 					];
 		try {
 			const first = await openInstallation(directory);
-			let predecessor: string;
 			try {
-				predecessor = await first.use(async (db) => {
+				await first.use(async (db) => {
 					await db.run(sql`INSERT INTO owner VALUES(1,'creator','fixture',0)`);
 					await db.run(sql`UPDATE installation SET claimed=1`);
 					await db.run(sql`INSERT INTO image_job
@@ -458,15 +461,30 @@ test.each(["original", "with staging"] as const)(
 						('first','a','poyo',1,'{}','completed','seedream-5.5',2,10,40,1),
 						('legacy-b','c','poyo',1,'{}','completed','seedream-5.5',25,NULL,26,0),
 						('legacy-a','d','poyo',1,'{}','completed','seedream-5.5',25,NULL,27,0),
-						('saved','e','poyo',1,'{}','completed','seedream-5.5',26,27,NULL,0)`);
-					await db.run(sql`INSERT INTO gallery_image (job_id,state,mime,width,height,size,digest,saved_at)
-						VALUES ('saved','saved','image/png',32,24,128,'fixture',27)`);
+						('saved','e','poyo',1,'{}','completed','seedream-5.5',26,27,40,0),
+						('unavailable-single','f','poyo',1,'{}','completed','seedream-5.5',26,27,40,0),
+						('unavailable-set','g','poyo',1,'{}','completed','kling-4.0-image',26,27,40,0),
+						('video-terms','h','poyo',1,'{}','completed','h3-max',26,27,40,0),
+						('video-business','i','poyo',1,'{}','completed','h3-max',26,27,40,0),
+						('held','j','poyo',1,'{}','completed','seedream-5.5',26,27,40,0),
+						('unarmed','k','poyo',1,'{}','completed','seedream-5.5',26,27,NULL,0),
+						('running','l','poyo',1,'{}','running','seedream-5.5',26,27,40,0)`);
+					await db.run(sql`UPDATE image_job SET video_terms='{}' WHERE id='video-terms'`);
+					await db.run(
+						sql`UPDATE image_job SET business_id='fixture-video' WHERE id='video-business'`,
+					);
+					await db.run(sql`UPDATE image_job SET save_hold='failed' WHERE id='held'`);
+					await db.run(sql`INSERT INTO gallery_image
+						(job_id,state,mime,width,height,size,digest,saved_at,set_attempt,requested,delivered,profile)
+						VALUES ('saved','saved','image/png',32,24,128,'fixture',27,NULL,NULL,NULL,NULL),
+						('unavailable-single','unavailable','image/png',32,24,128,'fixture',27,NULL,NULL,NULL,NULL),
+						('unavailable-set','unavailable','image/png',32,24,128,'fixture',27,'fixture-set',2,2,'standard')`);
 					await db.run(sql`DROP TABLE gallery_missing_retry`);
 					if (layout === "original") await db.run(sql`DROP TABLE gallery_staging`);
 					else
 						await db.run(sql`INSERT INTO gallery_staging (position,job_id,bytes)
 						VALUES (5,'second',17),(9,'first',0)`);
-					return schemaFingerprint(db);
+					expect(await schemaFingerprint(db)).toBe(predecessor);
 				});
 			} finally {
 				await first.close();

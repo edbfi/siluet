@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { galleryMissingRetrySchema, galleryStagingSchema } from "./gallery-staging";
-import { noGalleryItemSql, videoJobSql } from "./image-job-store";
 import type { InstallationTransaction, StudioDatabase } from "./installation";
 
 const withoutStaging = "8cdf10b44997816919666e88202c03df5f35f129ad70ddbbae935cb2ea15a26c";
+// The intermediate v7 layout already owns staging positions and charges.
 const stagingWithoutMissingRetry =
 	"a7e6502e7a0243e8905c06a33d8296b5e164edc4299c18a47906c706019bc0e3";
 export const currentSchema = "4e700f58d375ac82842ee52f17805a17f1d847abffa14edaf72d1a36fc648cd6";
@@ -59,9 +59,12 @@ export async function upgradeInstallationSchema(db: StudioDatabase, fingerprint:
 		async (tx) => {
 			if (fingerprint === withoutStaging) {
 				await tx.run(sql.raw(galleryStagingSchema));
+				// Freeze the seed to the original v7 layout and its Save eligibility rules.
 				await tx.run(sql`INSERT INTO gallery_staging(job_id)
 					SELECT id FROM image_job WHERE state='completed' AND save_due IS NOT NULL
-					AND save_hold IS NULL AND NOT ${videoJobSql} AND ${noGalleryItemSql}
+					AND save_hold IS NULL AND video_terms IS NULL AND business_id IS NULL
+					AND NOT EXISTS (SELECT 1 FROM gallery_image g WHERE g.job_id=image_job.id
+						AND (g.state!='unavailable' OR g.set_attempt IS NULL))
 					ORDER BY COALESCE(phase_changed_at, created_at), created_at, id`);
 			}
 			await tx.run(sql.raw(galleryMissingRetrySchema));
