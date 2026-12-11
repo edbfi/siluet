@@ -61,9 +61,18 @@ test("ToAPIs Seedream 4.0 sequential set: starts on two, four with a reference n
 		const count = page.getByRole("spinbutton", { name: "Images", exact: true });
 		await expect(count).toHaveValue("2");
 		await count.fill("16");
-		await count.blur();
+		// Select the clamped count before Ark's queued input sync can run.
+		const selection = await count.evaluate(async (input: HTMLInputElement) => {
+			input.blur();
+			await Promise.resolve();
+			input.focus();
+			input.select();
+			await new Promise(requestAnimationFrame);
+			return [input.selectionStart, input.selectionEnd];
+		});
 		await expect(count).toHaveValue("15");
-		await count.fill("4");
+		expect(selection).toEqual([0, 2]);
+		await count.press("4");
 		await count.blur();
 		await expect(count).toHaveValue("4");
 		await page.getByText("Use a URL", { exact: true }).first().press("Enter");

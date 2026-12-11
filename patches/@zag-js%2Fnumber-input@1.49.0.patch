@@ -1,0 +1,30 @@
+diff --git a/dist/number-input.machine.js b/dist/number-input.machine.js
+index 5a28a799fcb0d061a51200cd453d47a9ff75febf..c9c07e0859efde5d67ec34fe9b5594ccfc1ba6f9 100644
+--- a/dist/number-input.machine.js
++++ b/dist/number-input.machine.js
+@@ -465,7 +465,9 @@ const machine = createMachine({
+ 				const sel = event.selection ?? require_cursor.recordCursor(inputEl, scope);
+ 				const scheduledText = inputEl?.value;
+ 				refs.get("syncFrame").request(() => {
+-					if (inputEl && inputEl.value !== scheduledText) return;
++					// The controlled renderer can apply this value before the frame runs.
++					// Skip the write and keep any selection made since.
++					if (!inputEl || inputEl.value !== scheduledText || inputEl.value === value) return;
+ 					(0, _zag_js_dom_query.setElementValue)(inputEl, value);
+ 					require_cursor.restoreCursor(inputEl, sel, scope);
+ 				});
+diff --git a/dist/number-input.machine.mjs b/dist/number-input.machine.mjs
+index 919c94df1a4ee5d03d2aca89ddf3a82c87960baa..f7b8b43f0de5dd4750c6b6cbaee6584d393a4491 100644
+--- a/dist/number-input.machine.mjs
++++ b/dist/number-input.machine.mjs
+@@ -461,7 +461,9 @@ const machine = createMachine({
+ 				const sel = event.selection ?? recordCursor(inputEl, scope);
+ 				const scheduledText = inputEl?.value;
+ 				refs.get("syncFrame").request(() => {
+-					if (inputEl && inputEl.value !== scheduledText) return;
++					// The controlled renderer can apply this value before the frame runs.
++					// Skip the write and keep any selection made since.
++					if (!inputEl || inputEl.value !== scheduledText || inputEl.value === value) return;
+ 					setElementValue(inputEl, value);
+ 					restoreCursor(inputEl, sel, scope);
+ 				});
