@@ -37,7 +37,8 @@ function clockTimestamp(read: Reader, timeOffsetBits: number) {
 }
 
 function checkPictureStructure(picStruct: number, primary: Slice) {
-	// H.264 Table D-1. Compare the field POCs using only their difference (§8.2.1).
+	// H.264 V16 §D.2.3, Table D-1 (p. 356). Compare the field POCs using only
+	// their difference (§8.2.1). Output-order cadence needs decoder state.
 	const {
 		field,
 		bottom,

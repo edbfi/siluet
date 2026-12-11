@@ -15,7 +15,8 @@ export const m1MultislicePath = join(import.meta.dir, "m1-multislice.mp4");
 //   -c:v libx264 -threads 1 -pix_fmt yuv420p -crf 35 -flags +ilme+ildct
 //   -x264-params tff=1 -movflags +faststart tests/fixtures/video/m1-mbaff.mp4
 // Set pic_struct to 4 in the 42 picture timing SEIs with pic_struct 3:
-// each coded frame has delta_pic_order_cnt_bottom -1 (H.264 Table D-1).
+// each coded frame has delta_pic_order_cnt_bottom -1 (H.264 §D.2.3,
+// Table D-1, POC type 0). The fixture retains the encoder's coded slices.
 export const m1MbaffPath = join(import.meta.dir, "m1-mbaff.mp4");
 // FFmpeg 9.1: ffmpeg -f lavfi -i color=black:size=854x480:rate=24 -t 4 -an
 //   -c:v libx264 -threads 1 -pix_fmt yuv420p -profile:v main -crf 35

@@ -343,31 +343,40 @@ test("refuses a top-first SEI for a bottom-first MBAFF frame", async () => {
 	);
 });
 
+// Table D-1 gives the expected outcomes for bottom POC minus top POC of −1, 0 and 1.
 test.each([
-	[0, 0, 7, "SEI frame repetition requires a fixed frame rate"],
-	[0, 1, 8, "SEI frame repetition requires a fixed frame rate"],
-	[1, 0, 7, undefined],
-	[1, 0, 8, undefined],
-	[1, 1, 0, "SEI picture structure differs from field order"],
-	[1, 1, 8, "SEI picture structure differs from field order"],
-	[1, 1, 5, undefined],
-	[1, 1, 6, "SEI picture structure differs from field order"],
-	[1, -1, 6, undefined],
-	[1, -1, 5, "SEI picture structure differs from field order"],
+	[0, 0, [false, true, false]],
+	[0, 3, [false, true, true]],
+	[0, 4, [true, true, false]],
+	[0, 5, [false, true, true]],
+	[0, 6, [true, true, false]],
+	[1, 7, [false, true, false]],
+	[1, 8, [false, true, false]],
+	[0, 7, [false, false, false]],
+	[0, 8, [false, false, false]],
 ] as const)(
-	"checks fixed frame rate %i, field order difference %i and pic_struct %i",
-	(fixed, difference, picStruct, refusal) => {
+	"checks fixed frame rate %i and pic_struct %i for all field orders",
+	async (fixed, picStruct, admits) => {
 		const vui = `00001${"1".padStart(32, "0")}${"110000".padStart(32, "0")}${fixed}0010`;
-		// POC type 1, inferred zero deltas and offset_for_top_to_bottom_field ±1 or 0.
-		const order = `${ue(1)}11${ue(difference > 0 ? 1 : difference < 0 ? 2 : 0)}1`;
-		const source = layout([sequence(0, vui, { order })], ["68ce3c80"]);
-		const samples = Array.from({ length: 96 }, (_, i) =>
-			Buffer.concat([
-				pictureTiming(i === 95 ? picStruct : difference < 0 ? 4 : difference > 0 ? 3 : 0),
-				coded(i, 0),
-			]),
-		);
-		return checkPreparation(clipWithSamples(samples, { source }), refusal);
+		for (const [index, difference] of ([-1, 0, 1] as const).entries()) {
+			// POC type 1, inferred zero deltas and offset_for_top_to_bottom_field ±1 or 0.
+			const order = `${ue(1)}11${ue(difference > 0 ? 1 : difference < 0 ? 2 : 0)}1`;
+			const source = layout([sequence(0, vui, { order })], ["68ce3c80"]);
+			const samples = Array.from({ length: 96 }, (_, i) =>
+				Buffer.concat([
+					pictureTiming(i === 95 ? picStruct : difference < 0 ? 4 : difference > 0 ? 3 : 0),
+					coded(i, 0),
+				]),
+			);
+			const refusal =
+				!fixed && picStruct >= 7
+					? "SEI frame repetition requires a fixed frame rate"
+					: "SEI picture structure differs from field order";
+			await checkPreparation(
+				clipWithSamples(samples, { source }),
+				admits[index] ? undefined : refusal,
+			);
+		}
 	},
 );
 
