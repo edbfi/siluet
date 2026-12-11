@@ -802,6 +802,70 @@ async function run(
 	const wavPreparation =
 		scenario === "combined-wav" ? await import("../media-cleanup/wav-preparation") : undefined;
 	let wav: WavPreparationMeasurement | undefined;
+	let wavDuringVerify: boolean | undefined;
+	const result = await combinedGallery(
+		modules,
+		installation,
+		gallery,
+		[first, second, readPath],
+		job,
+		stages,
+		setup,
+		async (isOverlapping) => {
+			if (!wavPreparation)
+				return qwen ? qwen.prepare(cleanupPath) : prepare(modules, installation, cleanupPath);
+			using slot = modules.acquirePreparation(installation);
+			wav = await slot.track(wavPreparation.measureWavPreparation(cleanupPath, 32_000_000, true));
+			wavDuringVerify = isOverlapping();
+			return wav.outcome;
+		},
+		!!qwen,
+	);
+	if (wavDuringVerify !== undefined) result.concurrency.wavDuringVerify = wavDuringVerify;
+	return { ...result, wav };
+}
+
+/** Run D5 in the listening fixture process, against its open installation and Gallery. */
+export async function measureGalleryContention(
+	installation: RuntimeInstallation,
+	gallery: ReturnType<Modules["createGallery"]>,
+	paths: [string, string, string],
+	prepareCleanup: () => Promise<string>,
+) {
+	let preparedDuringVerify = false;
+	const result = await combinedGallery(
+		await load(),
+		installation,
+		gallery,
+		paths,
+		profileJobs["8k"],
+		{},
+		async () => {
+			Bun.gc(true);
+		},
+		async (isOverlapping) => {
+			const outcome = await prepareCleanup();
+			preparedDuringVerify = isOverlapping();
+			return outcome;
+		},
+	);
+	const concurrency: Concurrency = { ...result.concurrency, preparedDuringVerify };
+	return { ...result, concurrency };
+}
+
+async function combinedGallery(
+	modules: Modules,
+	installation: RuntimeInstallation,
+	gallery: ReturnType<Modules["createGallery"]>,
+	paths: [string, string, string],
+	job: ProfileJob,
+	stages: Record<string, number>,
+	setup: () => Promise<void>,
+	prepareCleanup: (isOverlapping: () => boolean) => Promise<string>,
+	checkDecodeOverlap = false,
+) {
+	const readPath = paths[2];
+	const concurrency: Concurrency = {};
 	const saved = await seedSaved(modules, installation, readPath);
 	await setup();
 	const reads = counter(concurrency, "reads");
@@ -812,7 +876,9 @@ async function run(
 	);
 	// The next pair holds its buffers until the saves and the cleanup finish.
 	const held = await Promise.all([0, 1].map(() => openRead(modules, gallery, saved.id, reads)));
-	using trace = qwen ? trackDecodeOverlap(modules.sharp, () => reads.running) : undefined;
+	using trace = checkDecodeOverlap
+		? trackDecodeOverlap(modules.sharp, () => reads.running)
+		: undefined;
 	const saveModules = trace
 		? {
 				...modules,
@@ -820,15 +886,6 @@ async function run(
 					trace.during("gallery", () => modules.verifyImage(...args)),
 			}
 		: modules;
-	const prepareInput = async (isVerifying: () => boolean) => {
-		if (!wavPreparation)
-			return qwen ? qwen.prepare(cleanupPath) : prepare(modules, installation, cleanupPath);
-		using slot = modules.acquirePreparation(installation);
-		wav = await slot.track(wavPreparation.measureWavPreparation(cleanupPath, 32_000_000, true));
-		// Check that WAV preparation finished during the first verification with both reads held.
-		concurrency.wavDuringVerify = isVerifying() && reads.running === 2;
-		return wav.outcome;
-	};
 	let cleaning: Promise<string> | undefined;
 	concurrency.overlapped = false;
 	try {
@@ -836,14 +893,15 @@ async function run(
 			const saveOutcomes = await workerSaves(
 				saveModules,
 				installation,
-				[first, second],
+				paths.slice(0, 2),
 				concurrency,
 				stages,
 				job,
 				(isVerifying) => {
 					if (cleaning) return;
-					if (!trace) concurrency.overlapped = isVerifying() && reads.running === 2;
-					const work = () => prepareInput(isVerifying);
+					const isOverlapping = () => isVerifying() && reads.running === 2;
+					if (!trace) concurrency.overlapped = isOverlapping();
+					const work = () => prepareCleanup(isOverlapping);
 					cleaning = timed(stages, "cleanup", () =>
 						trace ? trace.during("preparation", work) : work(),
 					);
@@ -867,7 +925,7 @@ async function run(
 					`No paired native pixel pipelines were observed in flight while both Gallery read buffers were held. ${JSON.stringify(decodeOverlap)}`,
 				);
 		}
-		return { outcomes, concurrency, decodeOverlap, wav };
+		return { outcomes, concurrency, decodeOverlap, stagesMs: stages };
 	} finally {
 		await Promise.allSettled(held.map((response) => response.body?.cancel()));
 		await cleaning?.catch(() => {});

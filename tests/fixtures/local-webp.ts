@@ -2,7 +2,7 @@ import sharp from "sharp";
 import { localFilenameMarker, localImageMarker } from "./local-image";
 import { riffWebp, vp8x, vp8xFlags, webpChunks } from "./webp";
 
-export async function briaWebp(lossless: boolean, width = 2, height = 1) {
+export async function localWebp(lossless: boolean, width = 2, height = 1) {
 	const bare = await sharp({
 		create: { width, height, channels: 4, background: { r: 12, g: 34, b: 56, alpha: 0.5 } },
 	})

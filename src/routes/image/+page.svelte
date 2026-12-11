@@ -126,6 +126,7 @@ const localCopies = new LocalCopies(
 	},
 	() => data.cleaning,
 	undefined,
+	undefined,
 	(file): Record<string, string> =>
 		qwenWebp() && isWebpReferenceFile(file) ? { [qwenWebpProfileHeader]: qwenWebpProfile } : {},
 );

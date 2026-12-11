@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
-import { briaWebp } from "../../../../../tests/fixtures/bria-webp";
+import { localWebp } from "../../../../../tests/fixtures/local-webp";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
 import {
@@ -82,7 +82,7 @@ test.each([
 		const uploadBodies: { part: File; keys: string[]; target: string; method: string }[] = [];
 		const generationBodies: unknown[] = [];
 		const history: string[] = [];
-		const image = await briaWebp(clean, 384, 384);
+		const image = await localWebp(clean, 384, 384);
 		const expected = clean ? image.cleaned : image.buffer;
 		const read: CheckFetch = async (target, init) => {
 			history.push(target);
@@ -208,7 +208,7 @@ test.each([
 				return;
 			}
 			if (scenario === "accepted") {
-				const oversized = await briaWebp(true, 3073, 384);
+				const oversized = await localWebp(true, 3073, 384);
 				const unscoped = await prepare(oversized.buffer, signal, (media, stop) =>
 					stages.put({ ...owner, draft: crypto.randomUUID() }, media, stop),
 				);

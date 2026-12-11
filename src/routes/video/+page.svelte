@@ -3,6 +3,7 @@ import { onDestroy, untrack } from "svelte";
 import * as style from "#lib/components/image-studio/image-review-styles.ts";
 import { LocalCopies } from "#lib/components/image-studio/local-copy.svelte.ts";
 import {
+	referenceAction,
 	requestControl,
 	requestField,
 	requestFields,
@@ -168,12 +169,15 @@ const frameFiles = $derived(
 	) ?? [],
 );
 const localReferences = $derived(!!derivedRow && isH3LocalReference(derivedRow.key));
+const seedanceReferences = $derived(derivedRow ? seedanceReferenceKind(derivedRow.key) : null);
+const localWav = $derived(data.localWavQualified && seedanceReferences === "image-audio");
+const localReferenceFiles = $derived(localReferences || localWav);
 let referenceFiles = $state<(File | null)[]>([null]);
-const localFiles = $derived(localReferences ? referenceFiles : frameFiles);
+const localFiles = $derived(localReferenceFiles ? referenceFiles : frameFiles);
 const usesFiles = $derived(localFiles.some(Boolean));
 const derivedReferenceValues = $derived(
 	derivedReferences.map((value, index) =>
-		localReferences && referenceFiles[index] ? slotPlaceholder(index + 1) : value,
+		localReferenceFiles && referenceFiles[index] ? slotPlaceholder(index + 1) : value,
 	),
 );
 const localFrameLimit = $derived(
@@ -202,6 +206,7 @@ const localCopies = new LocalCopies(
 	() => localFiles.map((file, index) => (file ? { key: index + 1, file } : null)),
 	() => data.cleaning,
 	() => localFrameLimit,
+	() => localWav,
 );
 // Choosing, sharing or removing a local file sets the current Review aside, as an edit does, and
 // so does a staged copy prepared again for the same file, for example after a setting change.
@@ -212,10 +217,22 @@ $effect(() => {
 		if (reviewed) edit();
 	});
 });
-/** Every frame file has a staged copy ready for Review. */
+/** Every local file has a staged copy ready for Review. */
 const filesReady = $derived(
 	localFiles.every((file, index) => !file || !!localCopies.at(index + 1)?.stage),
 );
+const pendingWav = $derived(localWav && usesFiles && !!localCopies.at(2)?.pending);
+let reviewWhenReady = $state<File | null>(null);
+$effect(() => {
+	if (!reviewWhenReady) return;
+	const copy = localCopies.at(2);
+	if (!copy || copy.file !== reviewWhenReady || copy.failed || copy.stage) {
+		const ready = !!copy?.stage && copy.file === reviewWhenReady;
+		reviewWhenReady = null;
+		if (ready) untrack(() => void act(false));
+		else notice = "Review cancelled.";
+	}
+});
 // A file slot validates as its upload placeholder; the server checks the staged copy itself.
 const derivedFrameValues = $derived(
 	derivedRow?.frames?.map(({ role }, index) =>
@@ -272,7 +289,6 @@ const derivedOperationsOf = (provider: QueueKey["provider"], model: string) =>
 		.map((row) => row.key.operation);
 const provider = $derived(derivedRow?.key.provider ?? operation.key.provider);
 const poyo = $derived(provider === "poyo");
-const seedanceReferences = $derived(derivedRow ? seedanceReferenceKind(derivedRow.key) : null);
 const derivedToapisFrames = $derived(!poyo && !!derivedRow?.frames?.length);
 const model = $derived(releasedModels.find((entry) => entry.id === operation.modelId));
 const title = $derived(`${model?.label} · ${poyo ? "Poyo.ai" : "ToAPIs"}`);
@@ -324,6 +340,7 @@ let reviewed = $state<{
 	blockers: string[];
 	/** A local-frame Review's uploads and its frames' reviewed copies (G8c). */
 	uploads?: number;
+	uploadEndpoint?: string;
 	files?: { position: number; stage: Record<string, unknown> }[];
 	/** An H3 Max local-reference Review's charge-risk acceptance (G8d). */
 	chargeRisk?: string;
@@ -444,6 +461,7 @@ $effect(() => {
 	draft.aspect_ratio = offered;
 });
 function edit() {
+	reviewWhenReady = null;
 	reviewed = null;
 	acceptTerms = false;
 	acceptTransfer = false;
@@ -725,6 +743,8 @@ function frameRefusal(status: number, answer: Record<string, unknown> | null) {
 	}
 	if (status === 400 && answer.error === "combined-media") return h3CombinedMediaMessage;
 	if (status === 413) {
+		if (localWav)
+			return "The WAV to upload exceeds 15 MB. Attach a smaller file or turn on metadata removal in Settings.";
 		if (localReferences)
 			return `Reference image ${answer.position} exceeds Siluet's 10,000,000-byte prepared-file limit. Choose a smaller JPEG or PNG.`;
 		return derivedRow.key.provider === "toapis"
@@ -782,7 +802,7 @@ async function act(queue: boolean, replay?: string) {
 							}),
 							...(derivedRow.references && {
 								references: derivedReferences.map((url, index) =>
-									localReferences && referenceFiles[index] ? stageSlot(index, queue) : url,
+									localReferenceFiles && referenceFiles[index] ? stageSlot(index, queue) : url,
 								),
 							}),
 						},
@@ -948,7 +968,10 @@ const frame = css({
 		oninput={edit}
 		onsubmit={(e) => {
 			e.preventDefault();
-			void act(false);
+			if (pendingWav && !derivedError && !promptError && referenceFiles[1]) {
+				reviewWhenReady = referenceFiles[1];
+				notice = "Review will open when the WAV is ready.";
+			} else void act(false);
 		}}
 	>
 		<header>
@@ -1078,7 +1101,8 @@ const frame = css({
 								kind={seedanceReferences}
 								bind:values={derivedReferences}
 								bind:files={referenceFiles}
-								copies={localReferences ? localCopies : undefined}
+								copies={localReferenceFiles ? localCopies : undefined}
+								{localWav}
 								errors={derivedErrors}
 								onchange={edit}
 							/>
@@ -1173,7 +1197,8 @@ const frame = css({
 					disabled={!!promptError ||
 						!!frameError ||
 						(!!derivedRow && !!derivedError) ||
-						(usesFiles && !filesReady)}
+						(usesFiles && !filesReady && !pendingWav) ||
+						!!reviewWhenReady}
 					aria-describedby={[
 						"prompt-help",
 						...(derivedRow
@@ -1182,8 +1207,11 @@ const frame = css({
 						...(derivedRow?.references ? referenceHelpIds(derivedReferences.length) : []),
 					].join(" ")}
 				>
-					Review request
+					{pendingWav ? "Review when ready" : "Review request"}
 				</button>
+				{#if reviewWhenReady}
+					<button type="button" class={referenceAction} onclick={edit}>Cancel review</button>
+				{/if}
 			</fieldset>
 		{/if}
 	</form>
@@ -1293,8 +1321,9 @@ const frame = css({
 				<details>
 					<summary>Outgoing request</summary>
 					{#if reviewed.uploads}
+						{@const uploadEndpoint = reviewed.uploadEndpoint ?? fileUploadRoutes[provider]}
 						<p>
-							{uploadsWord(reviewed.uploads)} · POST {fileUploadRoutes[provider]}
+							{uploadsWord(reviewed.uploads)} · {`POST ${uploadEndpoint}`}
 							{reviewed.uploads > 1
 								? reviewed.chargeRisk
 									? " · in reference order"

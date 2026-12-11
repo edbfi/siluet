@@ -6,7 +6,10 @@ type Request = { route: string | null; isDataRequest: boolean; headers: Headers 
  * "Access"). A foreign `Origin` or a cross-site `Sec-Fetch-Site` is refused.
  */
 export function foreignRead({ route, isDataRequest, headers }: Request, origin: string) {
-	if (!route?.startsWith("/image/files/") && !(isDataRequest && route === "/settings/diagnostics"))
+	if (
+		!(route?.startsWith("/image/files/") || route === "/video/files/[draft]/audio") &&
+		!(isDataRequest && route === "/settings/diagnostics")
+	)
 		return false;
 	const from = headers.get("origin");
 	const site = headers.get("sec-fetch-site");

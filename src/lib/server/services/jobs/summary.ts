@@ -408,6 +408,7 @@ export function summarizeJob(
 				slots.map(({ position }) => position),
 			)
 		: undefined;
+	const localWav = video && !!job.file_phase && mediaKind(job, video) === "mini-image-audio";
 	const roles = video && job.file_phase ? contractFrames(job.contract) : undefined;
 	const sources: SlotSources | FrameSources | undefined = roles
 		? { frames: roles }
@@ -420,6 +421,7 @@ export function summarizeJob(
 	const max = localReferences ? (job.file_references ?? 0) : (roles?.length ?? 0);
 	const slotWord = localReferences ? "reference image" : "reference";
 	const uploadLabel = (position: number) => {
+		if (localWav && position === 2) return "Audio reference";
 		const targets = Object.keys(shared).flatMap((target) =>
 			shared[target] === position && Number(target) <= max ? [Number(target)] : [],
 		);
@@ -466,6 +468,9 @@ export function summarizeJob(
 		)
 			message =
 				"The Starting frame uploaded successfully. ToAPIs refused it before creating a video task.";
+		else if (localWav && job.file_phase === "edit-recorded")
+			message =
+				"The WAV uploaded successfully. ToAPIs refused the reference image or the uploaded audio before creating a task. Check the image and audio limits shown in Review.";
 		else if (kind === "mini-video" && (referenceCount ?? 0) > 1)
 			message =
 				"ToAPIs refused the video references before creating a task. Check that each URL is publicly reachable, points to an MP4 or MOV video that is 2–15 seconds long and within 50 MB, and has no credentials.";

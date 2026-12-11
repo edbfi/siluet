@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { rm, writeFile } from "node:fs/promises";
-import { briaWebp } from "../../../../../tests/fixtures/bria-webp";
+import { localWebp } from "../../../../../tests/fixtures/local-webp";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { webpFixtures } from "../../../../../tests/fixtures/webp";
 import { qwenWebpProfile } from "../../../shared/image-studio/local-webp";
@@ -23,10 +23,10 @@ for (const clean of [true, false]) {
 			[3073, 384],
 			[384, 3073],
 		] as const) {
-			const image = await briaWebp(false, ...dimensions);
+			const image = await localWebp(false, ...dimensions);
 			await expect(prepareWebp(image.buffer, options)).rejects.toThrow("384–3,072");
 		}
-		const image = await briaWebp(clean, 384, 3072);
+		const image = await localWebp(clean, 384, 3072);
 		const prepared = await prepareWebp(image.buffer, options);
 		expect(prepared).toMatchObject({ width: 384, height: 3072 });
 		expect(prepared.bytes).toEqual(clean ? image.cleaned : image.buffer);
@@ -63,7 +63,7 @@ test("Qwen refusals and cancelled stage writes release the preparation slot and 
 		const { held } = await webpFixtures();
 		await expect(staged(held.animated)).rejects.toThrow("still image layout");
 		expect(pool.used).toBe(0);
-		const image = await briaWebp(false, 384, 384);
+		const image = await localWebp(false, 384, 384);
 		const cancelled = staged(image.buffer, cancel.signal);
 		await writing.promise;
 		expect(pool.used).toBe(image.cleaned.length);

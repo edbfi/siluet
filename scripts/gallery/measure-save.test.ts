@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
-import { briaWebp } from "../../tests/fixtures/bria-webp";
+import { localWebp } from "../../tests/fixtures/local-webp";
 import { trackDecodeOverlap } from "./decode-overlap";
 import { measure } from "./measure-save";
 
@@ -17,7 +17,7 @@ async function fixtures(directory: string) {
 	await sharp({ create: { width: 384, height: 384, channels: 3, background: "#345" } })
 		.png()
 		.toFile(png);
-	await Bun.write(webp, (await briaWebp(false, 1024, 1024)).buffer);
+	await Bun.write(webp, (await localWebp(false, 1024, 1024)).buffer);
 	return [png, png, png, webp];
 }
 

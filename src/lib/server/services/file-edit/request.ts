@@ -13,7 +13,10 @@ import {
 import { buildSeedreamRequest } from "../../../shared/image-studio/seedream";
 import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
 import type { QueueKey } from "../../../shared/media-catalog/queue-row";
-import { parseStageDescriptor } from "../../../shared/media-staging/descriptor";
+import {
+	parseStageDescriptor,
+	type StagedMediaDescriptor,
+} from "../../../shared/media-staging/descriptor";
 import { isH3LocalReference } from "../../../shared/video-studio/h3-local-references";
 import { isRecord } from "../../providers/connection-check";
 import type { ReviewedImageRequest } from "../../providers/image-job";
@@ -46,8 +49,8 @@ export type PlannedUpload = {
 /** What the dispatcher reads of a claimed file request: its slots, files, provider and send. */
 export type FileDispatch = {
 	readonly input: { readonly provider: FileRequest["input"]["provider"] };
-	readonly slots: readonly OrderedReference[];
-	readonly files: readonly { position: number; stage: StageDescriptor }[];
+	readonly slots: readonly DispatchSlot[];
+	readonly files: readonly { position: number; stage: StagedMediaDescriptor }[];
 	/** One upload per distinct digest (G8c); without it, one per file from its own stage. */
 	readonly uploads?: readonly PlannedUpload[];
 } & (
@@ -77,6 +80,7 @@ const seedreamSend = (input: Parameters<typeof buildSeedreamRequest>[0]): FileSe
 export type OrderedReference =
 	| { kind: "url"; url: string }
 	| { kind: "file"; stage: StageDescriptor };
+export type DispatchSlot = OrderedReference | { kind: "file"; stage: StagedMediaDescriptor };
 const placeholderHost = new URL(filePlaceholder).hostname;
 
 const sortedOptions = (options: unknown) =>

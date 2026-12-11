@@ -1,5 +1,7 @@
 # Poyo.ai attachment pricing
 
+**D2 amendment, approved 2026-12-10.** The [upload plan](SPEC-upload-activity.md#open-batches-and-hosted-copies) governs fresh Generate actions and shared hosted copies.
+
 **Approved 2026-12-06.**
 
 **Upload activity (approved 2026-12-09).** [Upload activity](SPEC-upload-activity.md#8-amendments) lets the reviewed transfer take up to six attempts per file, which the owner treats as transfers too (2026-12-09), bounds the wallet suppression after an uncertain upload, and replaces busy refusals with a wait in line. The model submission is still sent once.
@@ -10,7 +12,7 @@ This amendment supersedes the Poyo.ai requirements that count uploads as potenti
 
 ## Review and Queue
 
-Show the number and order of uploads and one potentially billable edit or video generation. Three files and two links mean three uploads followed by one edit whose price can depend on all five inputs. For video, count distinct uploads, including a single upload when both frames use the same staged digest. Show the upload steps and the single model submission in the outgoing preview and in the text associated with Queue in Image Studio and Video Studio. Omit Poyo.ai upload-price and upload-settlement lines throughout Review, including the shared disclosure and the image price panel.
+Show the ordered upload plan, naming new transfers, shared transfers and stored copies, and one potentially billable edit or video generation. With three distinct new files and two links, Review shows three uploads and one edit whose price can depend on all five inputs. For video, count distinct uploads, including a single upload when both frames use the same staged digest. Show the upload steps and the single model submission in the outgoing preview and in the text associated with Queue in Image Studio and Video Studio. Omit Poyo.ai upload-price and upload-settlement lines throughout Review, including the shared disclosure and the image price panel.
 
 Scope the dated estimate, published maximum or specific unknown-price reason to the model operation. Retain the operation’s existing billing inputs, including counted reference roles and any size tier determined by model-specific dimensions. For example, Ideogram v4.6 Edit’s `auto` tier can depend on source image area. Keep its existing published maximum where the estimator uses one, and keep an unknown quote where the model price remains unresolved. [Pricing rules](SPEC-catalog-engine.md#pricing)
 
@@ -20,7 +22,7 @@ Require affirmative consent to an unknown Poyo.ai edit or generation price in St
 
 In Jobs, show the accepted edit or video estimate, the provider’s reported task credits and account-wide wallet movement with their existing meanings. Omit the Poyo.ai upload-cost and upload-settlement lines. Keep per-slot outcomes, the separate model submission outcome and existing wallet intervals, including suppression when an upload or submission is unresolved. The upload endpoint’s business code `402` remains subject to its existing rejection rules. The upload schemas enumerate insufficient credits without listing an upload rate or a distinct HTTP `402` response. [Stream schema](https://docs.poyo.ai/api-manual/file-series/upload-stream.json) · [Base64 schema](https://docs.poyo.ai/api-manual/file-series/upload-base64.json) · [URL schema](https://docs.poyo.ai/api-manual/file-series/upload-url.json) [Credit estimates](decisions.md#credit-estimates) · [File outcomes](SPEC-seedream-file-edit.md#outcomes-and-acceptance)
 
-For a lost local Queue response, describe Studio’s Retry as retrying the same Queue request. An accepted replay returns the original job. In Jobs, direct creators to provider history when model submission is uncertain. Explain that a new attempt requires restaging and fresh Review. It uploads the files again and can incur a charge for the new model submission. Busy and cooldown retry rules, restart recovery, status refresh and Retry download retain their existing behavior.
+For a lost local Queue response, describe Studio’s Retry as retrying the same Queue request. An accepted replay returns the original job. In Jobs, direct creators to provider history when model submission is uncertain. Explain that a new Generate requires fresh Review and valid stages. It uploads the files required by that plan and can incur a charge for the new model submission. Busy and cooldown retry rules, restart recovery, status refresh and Retry download retain their existing behavior.
 
 ## Acceptance
 

@@ -1,13 +1,17 @@
 import { createHash } from "node:crypto";
 
 // Uploads 2 §(a), W1: local PCM for Seedance 2 Mini image+audio.
-export const maxWavAttachedBytes = 32_000_000;
-export const maxWavSentBytes = 15_000_000;
+import { maxWavAttachedBytes, maxWavSentBytes } from "../../../shared/media-staging/limits";
+
+export { maxWavAttachedBytes, maxWavSentBytes };
+
 const maxChunks = 64;
 const pcmGuid = Buffer.from("0100000000001000800000aa00389b71", "hex");
 
 const refusals = {
 	format: "Choose a RIFF/WAVE file.",
+	busy: "Another file is being prepared.",
+	failed: "The WAV could not be prepared.",
 	structure: "The WAV file has an invalid chunk layout.",
 	pcm: "The WAV sample format is unsupported.",
 	playback: "The WAV contains an unsupported playback or size chunk.",
@@ -21,11 +25,25 @@ const refusals = {
 } as const;
 
 export class WavPreparationError extends Error {
-	readonly advice = "Export a 16- or 24-bit PCM WAV, mono or stereo.";
+	readonly advice: string;
 
 	constructor(readonly code: keyof typeof refusals) {
 		super(refusals[code]);
 		this.name = "WavPreparationError";
+		switch (code) {
+			case "busy":
+				this.advice = "Retry after the current preparation finishes.";
+				break;
+			case "failed":
+			case "cancelled":
+				this.advice = "Select the file again to retry.";
+				break;
+			case "timeout":
+				this.advice = "Choose a smaller WAV and try again.";
+				break;
+			default:
+				this.advice = "Export a 16- or 24-bit PCM WAV, mono or stereo.";
+		}
 	}
 }
 

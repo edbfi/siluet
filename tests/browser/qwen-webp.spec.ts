@@ -10,8 +10,8 @@ import {
 	qwenWebpProfileHeader,
 } from "../../src/lib/shared/image-studio/local-webp";
 import { inventoryFreshMs, staleText } from "../../src/lib/shared/providers/inventory";
-import { briaWebp } from "../fixtures/bria-webp";
 import { localFilenameMarker, localImageMarker } from "../fixtures/local-image";
+import { localWebp } from "../fixtures/local-webp";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
@@ -63,7 +63,7 @@ test("Qwen local WebP is held on the ordinary build", async ({ page }) => {
 		const origin = await setup(page, studio);
 		const calls = provider.requests.length;
 		const file = await composer(page, origin);
-		const image = await briaWebp(false, 384, 384);
+		const image = await localWebp(false, 384, 384);
 		await file.setInputFiles({ name: image.name, mimeType: image.mimeType, buffer: image.buffer });
 		const review = page.getByRole("region", { name: "Review request", exact: true });
 		await expect(
@@ -205,7 +205,7 @@ for (const scenario of [
 			}
 			const beforeReview = provider.requests.length;
 			const file = await composer(page, origin);
-			const image = await briaWebp(clean, 384, 384);
+			const image = await localWebp(clean, 384, 384);
 			await file.setInputFiles({
 				name: image.name,
 				mimeType: image.mimeType,
