@@ -7,9 +7,11 @@
 // submission outcomes, structural holds, a short delivery, a member of another type than
 // `output_format` asks for, an unusable link and a transient last member. The general set
 // mechanics are S1a's (`gallery/set-save.test.ts`).
+
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { readdir, rm } from "node:fs/promises";
 import sharp from "sharp";
+import { bundledPoyoTime } from "../../../../../tests/fixtures/derived-pricing";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { imageJobStore } from "../../db/image-job-store";
@@ -42,7 +44,6 @@ import { parseDerivedRequest } from "./derived";
 import { createSubmissionQueue } from "./submission";
 
 type Row = (typeof klingORows)[number];
-const epoch = Date.parse("2026-12-10T10:00:00Z");
 const owner = "fixture-owner";
 
 const request = (
@@ -97,7 +98,7 @@ beforeAll(async () => {
 	images = await klingOImages();
 });
 beforeEach(async () => {
-	time = epoch;
+	time = bundledPoyoTime;
 	const { poyo, poyoBasis } = await loadStudioPricingFeeds(time, "/nonexistent/fixture");
 	feeds = { poyo, poyoBasis };
 	submit = klingOAck;
