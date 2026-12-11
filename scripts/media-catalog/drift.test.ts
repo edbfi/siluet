@@ -950,12 +950,18 @@ function fakeUpstream(files: Files, revision = pinned) {
 
 test("an online run fetches anonymously into a fresh mirror and passes on an unchanged upstream", async () => {
 	const files = upstreamFiles();
-	const baseline = fixtureBaseline(files);
+	const base = fixtureBaseline(files);
+	const sharedPage = base.pages[0];
+	const baseline: Baseline = {
+		...base,
+		pages: [...base.pages, { ...sharedPage, note: "separate evidence for the same page" }],
+	};
 	const { fetcher, requests } = fakeUpstream(files);
 	const dir = mkdtempSync(join(tmpdir(), "siluet-drift-test-"));
 	try {
 		const failures = await fetchMirror(dir, baseline, { revision: "head", fetcher });
 		expect(failures).toEqual([]);
+		expect(requests.filter(({ url }) => url === sharedPage.url)).toHaveLength(1);
 		for (const { init } of requests) {
 			expect(new Headers(init.headers).has("authorization")).toBe(false);
 			expect(init.redirect).toBe("error");
