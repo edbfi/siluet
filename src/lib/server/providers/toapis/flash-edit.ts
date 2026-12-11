@@ -40,7 +40,7 @@ export type FlashEditAdmission = {
 };
 
 export const flashEditAdmission: FlashEditAdmission = {
-	// Production admission awaits owner acceptance of creator duration attestation.
+	// Public links stay held. G11d qualifies measured local uploads separately.
 	qualified: false,
 	page: generation?.sha256,
 	statusGuide: videoStatusGuide.sha256,

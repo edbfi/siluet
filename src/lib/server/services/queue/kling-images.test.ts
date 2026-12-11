@@ -5,9 +5,11 @@
 // image on the single-image contract. The text row adds the submission outcomes, structural holds,
 // a short delivery, the 8K profile's refusal by type, an unusable link and a transient last
 // member. The general set mechanics are S1a's (`gallery/set-save.test.ts`).
+
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { readdir, rm } from "node:fs/promises";
 import sharp from "sharp";
+import { bundledPoyoTime } from "../../../../../tests/fixtures/derived-pricing";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { largeGalleryStatement } from "../../../shared/image-studio/derived-review";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
@@ -40,7 +42,6 @@ import { parseDerivedRequest } from "./derived";
 import { createSubmissionQueue } from "./submission";
 
 type Row = (typeof klingImagesRows)[number];
-const epoch = Date.parse("2026-12-10T10:00:00Z");
 const owner = "fixture-owner";
 
 const request = (row: Row, n: unknown = 3) => ({
@@ -91,7 +92,7 @@ beforeAll(async () => {
 	pngs = await klingImagesPngs();
 });
 beforeEach(async () => {
-	time = epoch;
+	time = bundledPoyoTime;
 	const { poyo, poyoBasis } = await loadStudioPricingFeeds(time, "/nonexistent/fixture");
 	feeds = { poyo, poyoBasis };
 	submit = klingImagesAck;

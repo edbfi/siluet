@@ -13,6 +13,7 @@ import {
 	klingOperationEvidence,
 } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
 import { retiredVideoPages } from "../../src/lib/server/providers/toapis/retired-video";
+import { extensionHolds } from "../../src/lib/server/services/video-studio/extension-holds";
 import { isKlingSet } from "../../src/lib/shared/gallery/kling-image-set";
 import { referenceCap } from "../../src/lib/shared/image-studio/references";
 import {
@@ -1242,7 +1243,17 @@ export function coverage({
 			// Question 9 is the one output reason no slice owns: its key is unknown with it. Others
 			// (question 6, a reviewed hold, a silent page) wait for their slices and stay pending.
 			const output = row?.outputPending?.[key.operation];
-			const reasons = row ? keyReasons(row, key.operation) : heldTextFact(key);
+			const extension =
+				slice === "P3 · video extension"
+					? extensionHolds.find(
+							({ provider, model, route }) =>
+								provider === key.provider && model === key.model && route === key.route,
+						)
+					: undefined;
+			const reasons = [
+				...(extension ? [extension.reason] : []),
+				...(row ? keyReasons(row, key.operation) : heldTextFact(key)),
+			];
 			items.push(
 				output && /: question 9$/.test(output)
 					? { ...key, slice, state: "unknown", reason: output, question: 9 }

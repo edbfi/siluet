@@ -4,9 +4,11 @@
 // with one POST, and one image on the single-image contract. One row per page also covers the
 // submission outcomes, structural holds, a short delivery, a refused and an unusable member, and
 // a transient last member. The general set mechanics are S1a's (`gallery/set-save.test.ts`).
+
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { readdir, rm } from "node:fs/promises";
 import sharp from "sharp";
+import { bundledPoyoTime } from "../../../../../tests/fixtures/derived-pricing";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
@@ -39,7 +41,6 @@ import { parseDerivedRequest } from "./derived";
 import { createSubmissionQueue } from "./submission";
 
 type Row = (typeof perImageRows)[number];
-const epoch = Date.parse("2026-12-10T10:00:00Z");
 const owner = "fixture-owner";
 
 const request = (row: Row, n: unknown = 3) => ({
@@ -95,7 +96,7 @@ beforeAll(async () => {
 	for (const each of perImageRows) images[each.label] = await perImageImages(each.mimes);
 });
 beforeEach(async () => {
-	time = epoch;
+	time = bundledPoyoTime;
 	const { poyo, poyoBasis } = await loadStudioPricingFeeds(time, "/nonexistent/fixture");
 	feeds = { poyo, poyoBasis };
 	submit = perImageAck;

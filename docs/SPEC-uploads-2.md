@@ -6,7 +6,7 @@
 
 ## Objective
 
-A creator attaches a local WAV or MP4 in Video Studio, where a public link works today. Siluet prepares a clean copy in TypeScript, checks it against the operation's measured input profile, and uploads it after Queue. A refused file sends zero bytes. Success means the operation's reviewed request reaches verified Save and offline playback, with the reference supplied as a local file.
+A creator attaches a local WAV or MP4 in Video Studio on an operation qualified for that input. Siluet prepares a clean copy in TypeScript, checks it against the operation's measured input profile, and uploads it after Queue. A refused file sends zero bytes. Success means the operation's reviewed request reaches verified Save and offline playback, with the reference supplied as a local file.
 
 ## Provider evidence
 
@@ -32,6 +32,7 @@ Neither upload route documents an idempotency key, and a repeated upload is stor
 | --- | --- | --- | --- |
 | ToAPIs `seedance-2-mini` `multimodal-reference-to-video` ([docs](https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation.md) `e7b6367ad616`) | `audio_with_roles` `reference_audio`: MP3/WAV, 2–15 s, 15 MB official, 100 MiB platform preparation; up to 3; never alone | Public WAV queues (G11c, #142) | **W1**, first slice |
 | ToAPIs `seedance-2-5` `video-edit` ([docs](https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5/generation.md) `668880dcbe1e`) | one `video_with_roles` `reference_video`: MP4/MOV, 2–15 s, 50 MB official, 100 MiB platform. Upstream [BytePlus](https://docs.byteplus.com/en/docs/ModelArk/1520757) (rendered page, checked 2026-12-08): H.264 or HEVC, 4–30 s, 300–6,000 px per edge, total pixels 407,696–8,847,360 for the 2.5 series, ratio 0.4–2.5, 24–60 fps, 200 MB, no real human faces | Public URL queues (#62) | **M1**, then **M2** |
+| ToAPIs `seedance-2-5-flash` `video-edit` ([docs](https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-flash/generation.md) `d75d19fe9026`) | `video_with_roles`: MP4/MOV, 2–30 s per clip, 30 s total, 50 MB official, 100 MiB platform preparation | Public links and local files held. Offline qualification covers one measured 4–15 s M1a clip at 480p/720p. | [G11d measured qualification](SPEC-catalog-engine.md#g11d--seedance-25-flash-measured-local-source-edit) after S2 and M1b |
 | ToAPIs `seedance-2-mini` video references | `video_with_roles`: MP4/MOV, 2–15 s, 50 MB, up to 3, recommended total ≤ 15 s | 1–3 public URLs queue ([#124](https://github.com/edbfi/siluet/pull/124)) | **M3** |
 | ToAPIs `seedance-2-5` reference audio or video | same fields as above, up to 10 each; audio-only references are supported | Pending (Phase 3) | After its public-link class |
 | ToAPIs `wan3.0-video`, `wan3.0-video-prime` ([docs](https://docs.toapis.com/docs/en/api-reference/videos/wan3.0/generation.md) `2d06c45f733c`) | `video_list`: MP4/MOV, 1–15 s each, total ≤ 15 s, 100 MB per clip, up to 5; `audio_with_roles`: MP3/WAV, 1–15 s, total ≤ 15 s, 15 MB, not alone; edit is classified from the prompt, with `duration: -1` | `wan3.0-video` settled MP4 (#160); Prime's check pending | After its public-link classes |
@@ -136,7 +137,7 @@ Today preparation reads the body into memory under a 30 s preparation slot, up t
 Enable a local kind on one exact key only when every one of these holds:
 
 - the provider documents the format for that input;
-- its public-link class is verified in Siluet;
+- its public-link class is verified in Siluet, except for the exact [G11d measured Flash qualification](SPEC-catalog-engine.md#g11d--seedance-25-flash-measured-local-source-edit);
 - its upload route is named;
 - the operation's limits are encoded in its input profile;
 - the operation passes D4 and D6 as it does today.

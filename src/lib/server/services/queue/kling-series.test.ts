@@ -3,9 +3,11 @@
 // and two panels. The published series rate prices 2K without references only, so the 8K start
 // and every reference-driven series quote unknown and need consent. The shipped 2K pair is
 // `kling-set.test.ts`; local references are `file-edit/kling-series-local.test.ts`.
+
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { readdir, rm } from "node:fs/promises";
 import sharp from "sharp";
+import { bundledPoyoTime } from "../../../../../tests/fixtures/derived-pricing";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { klingSetKey } from "../../../shared/gallery/kling-image-set";
 import { createDerivedDraft } from "../../../shared/image-studio/derived";
@@ -42,7 +44,6 @@ import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import { parseDerivedRequest } from "./derived";
 import { createSubmissionQueue } from "./submission";
 
-const epoch = Date.parse("2026-12-10T10:00:00Z");
 const owner = "fixture-owner";
 const row = queueRowFor(klingSetKey) as ImageQueueRow;
 
@@ -93,7 +94,7 @@ beforeAll(async () => {
 	pngs = await klingSeriesPngs();
 });
 beforeEach(async () => {
-	time = epoch;
+	time = bundledPoyoTime;
 	const { poyo, poyoBasis } = await loadStudioPricingFeeds(time, "/nonexistent/fixture");
 	feeds = { poyo, poyoBasis };
 	submit = klingSeriesAck;
