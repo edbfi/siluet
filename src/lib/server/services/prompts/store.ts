@@ -1,4 +1,4 @@
-import type { PromptStoreState, PromptsView } from "../../../shared/prompts/privacy";
+import type { PromptsView } from "../../../shared/prompts/privacy";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import {
 	type PromptStorage,
@@ -15,9 +15,6 @@ import {
 	removePromptFiles,
 } from "../../db/prompt-store";
 import type { PromptSnapshot } from "./snapshot";
-
-export type PromptState = PromptStoreState;
-export type PromptStatus = PromptsView;
 
 /** The fixed console lines; none carries content (SPEC-stored-prompts "Redaction"). */
 export const promptLines = {
@@ -164,7 +161,7 @@ export function createPromptStore(
 		}
 	}
 
-	async function status(snapshot?: PromptStorage): Promise<PromptStatus> {
+	async function status(snapshot?: PromptStorage): Promise<PromptsView> {
 		const setting = snapshot ?? (await read());
 		if (!setting.enabled)
 			return deleting

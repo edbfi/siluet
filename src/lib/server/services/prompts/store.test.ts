@@ -73,14 +73,11 @@ describe("saving", () => {
 		await prompts.close();
 		expect((await bytesUnder(folder())).includes("marker-on")).toBe(true);
 		expect((await bytesUnder(folder())).includes("marker-on-text")).toBe(true);
-		const studio = await bytesUnder(installation.directory).then(async () =>
-			Buffer.concat(
-				await Promise.all(
-					(await readdir(installation.directory))
-						.filter((name) => name.startsWith("studio.db"))
-						.map((name) => readFile(join(installation.directory, name))),
-				),
-			),
+		const studioFiles = (await readdir(installation.directory)).filter((name) =>
+			name.startsWith("studio.db"),
+		);
+		const studio = Buffer.concat(
+			await Promise.all(studioFiles.map((name) => readFile(join(installation.directory, name)))),
 		);
 		expect(studio.includes("marker-on")).toBe(false);
 	});
@@ -167,7 +164,6 @@ describe("deletion", () => {
 
 	test("an earlier revision's file put back is never opened, and startup or the next turn-on removes it", async () => {
 		const first = store();
-		const privacy = promptPrivacy(installation, first);
 		await first.save("old", await setting(), snapshot("restored-marker"));
 		await first.close();
 		const kept = join(directory, "kept-0.db");
@@ -198,7 +194,6 @@ describe("deletion", () => {
 		await copyFile(kept, join(folder(), "0.db"));
 		await fourthPrivacy.set({ enabled: true, expectedRevision: 3, confirm: false });
 		expect(await listing()).toEqual([]);
-		await privacy.set({ enabled: true, expectedRevision: 4, confirm: false }).catch(() => {});
 	});
 
 	test("a failed close leaves storing off and the store deleting; a retry closes and deletes", async () => {

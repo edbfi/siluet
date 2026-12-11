@@ -181,9 +181,10 @@ async function verify(db: Drizzle) {
 
 /**
  * Open the store file of `revision`, and no other. Without `create`, an absent folder or file,
- * or one whose schema was never created, opens nothing and answers null. Damage throws `PromptDamage` or the driver's own error, which
- * `isDamage` recognizes; every other error is a failure of this attempt only. A connection that
- * fails to close after a refused open goes to `unclosed` before the error is thrown.
+ * or one whose schema was never created, opens nothing and answers null. Damage throws
+ * `PromptDamage` or the driver's own error, which `isDamage` recognizes. Every other error
+ * affects only this attempt. If the connection fails to close after a refused open, it goes
+ * to `unclosed` before the error is thrown.
  */
 export async function openPromptFile(
 	folder: string,

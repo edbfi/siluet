@@ -6,8 +6,8 @@ import type { Snippet } from "svelte";
  * Confirms one destructive action (docs/SPEC-settings.md "Accessibility"). Render it inside the
  * action's form: the confirm button submits that form. Cancel takes focus first, and focus
  * returns to the trigger, or to `fallback` if a refresh disabled it. Without a `trigger`, the
- * caller opens it, such as a switch turned off, and focus returns to `returnFocus`. While the action runs,
- * nothing closes the dialog. Its classes come from the confirmDialog recipe
+ * caller opens it, such as a switch turned off, and focus returns to `returnFocus`. The dialog
+ * stays open while the action runs. Its classes come from the confirmDialog recipe
  * (src/lib/shared/styles/settings-recipes.ts).
  */
 let {

@@ -58,6 +58,7 @@ export function promptClaims(
 	return {
 		enter: () => admission.enter(),
 		save(claimId, storage, snapshot) {
+			// Leave the snapshot unevaluated when storing was off at claim time.
 			if (!storage.enabled) return;
 			try {
 				void store.save(claimId, storage, snapshot());
