@@ -1,9 +1,5 @@
 import { json, type RequestEvent } from "@sveltejs/kit";
-import {
-	qwenWebpProfile,
-	qwenWebpProfileHeader,
-	qwenWebpQualified,
-} from "../../../shared/image-studio/local-webp";
+import { qwenWebpProfile, qwenWebpProfileHeader } from "../../../shared/image-studio/local-webp";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import type {
 	PreparedStageMedia,
@@ -41,7 +37,7 @@ export async function stageFile(event: RequestEvent, kind: "image" | "audio" = "
 	if (request.headers.get("content-type") !== "application/octet-stream")
 		return new Response(null, { status: 415 });
 	const profile = kind === "image" ? request.headers.get(qwenWebpProfileHeader) : null;
-	if (profile !== null && (!qwenWebpQualified || profile !== qwenWebpProfile))
+	if (profile !== null && profile !== qwenWebpProfile)
 		return json({ error: "Image preparation profile unavailable." }, { status: 400 });
 	const declared = request.headers.get("content-length");
 	if (kind === "audio" && declared === null) return new Response(null, { status: 411 });

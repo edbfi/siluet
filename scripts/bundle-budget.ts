@@ -292,7 +292,8 @@ import type { Plugin } from "vite";
  * two packed queue projections. On a fresh claimed installation, uncompressed Video
  * page data grew from 10,671 to 26,180 bytes. All 242 picker options and 81 Review-only
  * panels match #217. Ordinary, WAV and G14c clients emit 722,465 bytes (2,527 free).
- * The isolated Qwen fixture emits 722,708 bytes (2,284 free).
+ * Before #219, the isolated Qwen fixture emitted 722,708 bytes (2,284 free). Qwen's
+ * local still-WebP journeys now use the ordinary build.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on

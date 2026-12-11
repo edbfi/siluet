@@ -20,12 +20,19 @@ test("the format inventory separates local and public references with exact oper
 	).toBe(true);
 	const qwen = lines.filter((line) => line.includes("`qwen-image-3.0`"));
 	expect(qwen).toHaveLength(4);
+	expect(qwen).toContainEqual(expect.stringMatching(/WebP \| Public URL \| Offered unchecked/));
 	expect(qwen).toContainEqual(
 		expect.stringMatching(
-			/reference-image-edit` \| `image_urls` \| WebP \| Local file \| Held — sole still WebP awaits hosted qualification/,
+			/reference-image-edit` \| `image_urls` \| WebP \| Local file \| Offered for still SDR WebP/,
 		),
 	);
 	expect(qwen).toContainEqual(expect.stringMatching(/GIF \| Local file \| Provider unsupported/));
+	const qwenPro = lines.filter((line) => line.includes("`qwen-image-3.0-pro`"));
+	expect(qwenPro).toContainEqual(expect.stringMatching(/WebP \| Local file \| Held/));
+	expect(qwenPro).toContainEqual(
+		expect.stringMatching(/GIF \| Local file \| Provider unsupported/),
+	);
+	expect(lines.filter((line) => line.includes("WebP | Local file | Offered"))).toHaveLength(2);
 	expect(lines.some((line) => line.includes("`text-to-image`"))).toBe(false);
 	expect(
 		lines.some(

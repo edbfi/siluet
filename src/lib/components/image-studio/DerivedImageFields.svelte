@@ -19,11 +19,7 @@ import {
 	referenceLimitSentence,
 	refusedValues,
 } from "#lib/shared/image-studio/derived-review.ts";
-import {
-	isBriaWebpKey,
-	isQwenWebpKey,
-	qwenWebpQualified,
-} from "#lib/shared/image-studio/local-webp.ts";
+import { isBriaWebpKey, isQwenWebpKey } from "#lib/shared/image-studio/local-webp.ts";
 import type { SeedreamReference } from "#lib/shared/image-studio/references.ts";
 import { refusedBy } from "#lib/shared/media-catalog/combination.ts";
 import {
@@ -391,7 +387,7 @@ function enter(field: QueueField, text: string) {
 				? "local JPEG, PNG or still WebP files (WebP up to 10 MB)"
 				: "local JPEG and PNG files"}
 			that Siluet {preparation} before upload.
-			{#if qwenWebpQualified && isQwenWebpKey(row.key)}
+			{#if isQwenWebpKey(row.key)}
 				A local still WebP up to 10 MB and 384–3,072 pixels per side can be the sole reference.
 			{/if}
 			{referenceLimitSentence(references, row.key.provider)}

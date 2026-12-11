@@ -22,7 +22,6 @@ import {
 	isBriaWebpKey,
 	isQwenWebpKey,
 	qwenWebpProfile,
-	qwenWebpQualified,
 	withinQwenWebpDimensions,
 } from "../../../shared/image-studio/local-webp";
 import { localReferenceLimit } from "../../../shared/image-studio/references";
@@ -201,8 +200,6 @@ const admissions = 3;
 
 export type FileQueueOptions = {
 	loadFeeds?: typeof loadStudioPricingFeeds;
-	/** Test the exact candidate through the same admission path as a qualified build. */
-	admitQwenWebp?: boolean;
 	now?: () => number;
 	readCleaning?: () => Promise<CleaningSetting>;
 	/** The runtime's `siluet:stopping` signal: admission closes before storage does. */
@@ -278,16 +275,10 @@ const roleCounts = (row: ReadQueueRow, live: DerivedFileRequest) =>
  * A derived file request's current row, schemas and template, or null when the row is gone or
  * no longer accepts the draft: the shared validation, then both pinned schemas, no defaults.
  */
-function resolveFile(
-	live: DerivedFileRequest,
-	rows: DerivedRows,
-	contracts: ImageContracts,
-	admitQwenWebp: boolean,
-) {
+function resolveFile(live: DerivedFileRequest, rows: DerivedRows, contracts: ImageContracts) {
 	if (
 		hasWebp(live) &&
-		(live.slots.length !== 1 ||
-			!(isBriaWebpKey(live.key) || (admitQwenWebp && isQwenWebpKey(live.key))))
+		(live.slots.length !== 1 || !(isBriaWebpKey(live.key) || isQwenWebpKey(live.key)))
 	)
 		return null;
 	const found = rows.row(live.key);
@@ -389,7 +380,6 @@ export async function createFileQueue(
 	dispatch: ReturnType<typeof fileDispatcher>,
 	{
 		loadFeeds = loadStudioPricingFeeds,
-		admitQwenWebp = qwenWebpQualified,
 		now = Date.now,
 		readCleaning = mediaCleaning(db).read,
 		shutdown,
@@ -1541,7 +1531,7 @@ export async function createFileQueue(
 			!timingSafeEqual(Buffer.from(signed), Buffer.from(derivedSignature(id, terms, scope, live)))
 		)
 			return invalid;
-		const resolved = resolveFile(live, rows, contracts, admitQwenWebp);
+		const resolved = resolveFile(live, rows, contracts);
 		if (!resolved) return stale();
 		const bound = wording(resolved.row, live.draft.options);
 		if (derivedBlocked(resolved.row, bound)) return invalid;
@@ -1581,7 +1571,7 @@ export async function createFileQueue(
 	async function reviewDerived(scope: OwnerScope, live: DerivedFileRequest) {
 		const tooMany = uploads(live);
 		if (tooMany) return tooMany;
-		const resolved = resolveFile(live, rows, contracts, admitQwenWebp);
+		const resolved = resolveFile(live, rows, contracts);
 		if (!resolved) return invalid;
 		const bound = wording(resolved.row, live.draft.options);
 		if (derivedBlocked(resolved.row, bound)) return invalid;

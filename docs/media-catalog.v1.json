@@ -15,6 +15,19 @@
 			"queue": "one staged upload and one reviewed edit with a balance-verified Poyo key, zero retries",
 			"optionCoverage": "partial"
 		},
+		"qwen-local-webp": {
+			"addedSinceBaseline": true,
+			"review": "one staged still SDR WebP in either cleaning mode, with offline Review, a fresh ToAPIs listing required at Queue and unknown-cost consent",
+			"queue": "a sole local WebP in image_urls[0] after a verified receipt from the ToAPIs image uploader, with upload-only retries and one submission at n: 1",
+			"optionCoverage": "partial",
+			"qualification": {
+				"run": "https://github.com/edbfi/siluet/actions/runs/48719605589",
+				"head": "c135543cb432edc1289e12b950017933ae3962cf",
+				"tree": "e9ab020574bf254c3ce8401111d71f9233e3237c",
+				"profile": "qwen-webp-v1",
+				"slot": "image_urls[0]"
+			}
+		},
 		"toapis-mini-text-scalars": {
 			"addedSinceBaseline": true,
 			"review": "optional integer seed and boolean watermark, a no-video-input token rate and Gallery limits",
@@ -3438,7 +3451,9 @@
 					"operations": ["text-to-image", "reference-image-edit"],
 					"contract": "documented",
 					"sources": ["qwenimg", "upload", "imageStatus"],
-					"variant": "M6 candidate on reference-image-edit only: a sole still WebP in image_urls[0], up to 10,000,000 bytes and 384–3,072 px per side. Local WebP Queue is held pending hosted qualification. Model Markdown SHA-256 f60fb7ea3738e2787d486ea88fa242c5c6d8d38383070326f0387bf3f1a61619. Upload and image status use the lifecycle Markdown pins."
+					"support": { "reference-image-edit": "qwen-local-webp" },
+					"d4": "open-absent",
+					"variant": "M6 qualifies reference-image-edit for a sole local still WebP in image_urls[0], up to 10,000,000 bytes and 384–3,072 px per side. Model Markdown SHA-256 f60fb7ea3738e2787d486ea88fa242c5c6d8d38383070326f0387bf3f1a61619. Upload and image status use the lifecycle Markdown pins."
 				},
 				{
 					"ids": ["qwen-image-3.0-pro"],
