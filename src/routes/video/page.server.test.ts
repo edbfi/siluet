@@ -43,5 +43,14 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 		flashHint: flashSourceHint,
 		regularAcceptance: editAcceptance,
 	});
-	expect(data.reviewOnlyVideoRows).toEqual(reviewOnlyVideoRows);
+	expect((data.reviewOnlyVideoRows as (typeof reviewOnlyVideoRows)[number][]).slice(0, -2)).toEqual(
+		[...reviewOnlyVideoRows],
+	);
+	expect(data.reviewOnlyVideoRows).toEqual(
+		expect.arrayContaining(
+			["happywan", "happywan-prime"].map((model) =>
+				expect.objectContaining({ provider: "toapis", model, operations: ["video-extension"] }),
+			),
+		),
+	);
 });

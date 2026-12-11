@@ -510,7 +510,8 @@ const poyoSeedanceModes = new Intl.ListFormat("en").format(
 	derivedOperationsOf("poyo", "seedance-2.5").map((mode) => operationNames[mode]),
 );
 // A Review-only derived row. Choosing it sets the shipped draft aside, so nothing can queue.
-let reviewOnly = $state.raw<ReviewOnlyRow | null>(null);
+let reviewOnly = $state.raw<ReviewOnlyRow | null>(untrack(() => data.initialReviewOnly ?? null));
+let extensionSelected = $state(false);
 let prefillNotice = $state("");
 let disconnected = $state<QueueKey["provider"] | null>(null);
 const cancelPrefill = consumePrefill<NonNullable<PageProps["data"]["prefill"]>>(
@@ -532,6 +533,7 @@ const cancelPrefill = consumePrefill<NonNullable<PageProps["data"]["prefill"]>>(
 		frames = noFrames();
 		frameStatus = "";
 		reviewOnly = null;
+		extensionSelected = false;
 		attempt = null;
 		clearReview();
 		prefillNotice = message;
@@ -559,6 +561,20 @@ function chooseDerived(provider: QueueKey["provider"], model: string, chosen: Vi
  * derived frame operations, or a derived model's queued operations (G8).
  */
 const currentModel = $derived(derivedRow?.key.model ?? operation.key.model);
+const extensionOperation = "video-extension";
+const extensionLabel = "Extend video";
+const extensionHold = $derived(
+	data.extensionHolds.find(
+		(row) =>
+			row.provider === (reviewOnly?.provider ?? provider) &&
+			row.model === (reviewOnly?.model ?? currentModel),
+	),
+);
+const extensionOnly = $derived(
+	reviewOnly?.operations.length === 1 && reviewOnly.operations[0] === extensionOperation,
+);
+const extensionReview = $derived(extensionSelected || extensionOnly ? extensionHold : undefined);
+const heldReview = $derived(extensionReview ?? reviewOnly);
 const firstFrame = $derived(
 	firstFrameFramingFor(reviewOnly?.model ?? currentModel, firstFrameOperation),
 );
@@ -567,7 +583,7 @@ const reviewOnlyFraming = $derived(
 		? `${firstFrameBasis(firstFrame)} Siluet has a starting-frame range at ${firstFrame.tiers.join(" and ")}.${firstFrame.provider ? "" : " Poyo.ai has yet to confirm the same output dimensions for its route."}`
 		: undefined,
 );
-const operationChoices = $derived([
+const queueOperationChoices = $derived([
 	...(derivedRow && (!poyo || !shippedPoyo.has(derivedRow.key.model))
 		? []
 		: modes.map((mode) => ({ value: mode.key.operation as string, label: mode.label }))),
@@ -581,8 +597,24 @@ const operationChoices = $derived([
 		? [{ value: flashEditOperation.key.operation, label: flashEditOperation.label }]
 		: []),
 ]);
+const operationChoices = $derived([
+	...(reviewOnly
+		? extensionHold && !extensionOnly
+			? [{ value: "", label: "Model overview" }]
+			: []
+		: queueOperationChoices),
+	...(extensionHold && !extensionOnly
+		? [{ value: extensionOperation, label: extensionLabel }]
+		: []),
+]);
+const composerOperation = $derived(derivedRow?.key.operation ?? operation.key.operation);
+const selectedOperation = $derived(
+	extensionReview ? extensionOperation : reviewOnly ? "" : composerOperation,
+);
 function chooseOperation(value: string) {
 	if (pending) return;
+	extensionSelected = value === extensionOperation;
+	if (extensionSelected || reviewOnly || value === composerOperation) return edit();
 	frameStatus = "";
 	if (
 		data.flashEditAvailable &&
@@ -614,6 +646,7 @@ function chooseOperation(value: string) {
 }
 function switchModel(id: string) {
 	frameStatus = "";
+	extensionSelected = false;
 	const selected = parsePickerToken(id);
 	const selectedProvider = selected?.provider ?? "poyo";
 	const selectedModel = selected?.model ?? id;
@@ -851,7 +884,7 @@ const stageSlot = (index: number, queue: boolean) => ({
 		localCopies.at(index + 1)?.stage,
 });
 async function act(queue: boolean, replay?: string) {
-	if (pending || reviewOnly) return;
+	if (pending || heldReview) return;
 	const acknowledged = !reviewed?.acknowledgement || acknowledgedToken === reviewed.token;
 	if (
 		replay === undefined &&
@@ -1133,9 +1166,7 @@ const frame = css({
 						? `${derivedRow.key.model} · ${providerName(provider)}`
 						: title}
 			</h2>
-			{#if reviewOnly}
-				<!-- The Review panel names why this row cannot queue. -->
-			{:else if operationChoices.length > 1}
+			{#if operationChoices.length > 1}
 				<!-- A shipped model's modes beside its derived frame operations, or a derived model's queued operations (G8). -->
 				<fieldset class={requestFieldset} disabled={pending}>
 					<legend class={requestLegend}>Operation</legend>
@@ -1146,7 +1177,7 @@ const frame = css({
 									type="radio"
 									name="operation"
 									value={choice.value}
-									checked={choice.value === (derivedRow?.key.operation ?? operation.key.operation)}
+									checked={choice.value === selectedOperation}
 									onchange={() => chooseOperation(choice.value)}
 								>
 								{choice.label}</label
@@ -1154,11 +1185,11 @@ const frame = css({
 						{/each}
 					</div>
 				</fieldset>
-			{:else}
+			{:else if !heldReview}
 				<p>{derivedRow ? operationNames[derivedRow.key.operation] : operation.label}</p>
 			{/if}
 		</header>
-		{#if !reviewOnly}
+		{#if !heldReview}
 			<fieldset
 				disabled={pending}
 				class={cx(requestFieldset, css({ display: "grid", gap: "1rem" }))}
@@ -1328,12 +1359,13 @@ const frame = css({
 			</fieldset>
 		{/if}
 	</form>
-	{#if reviewOnly}
+	{#if heldReview}
 		<ReviewOnlyPanel
-			row={reviewOnly}
+			row={heldReview}
 			headingId="video-review"
 			title="Review"
-			detail={reviewOnlyFraming}
+			detail={extensionReview ? undefined : reviewOnlyFraming}
+			heldOperation={extensionReview ? extensionLabel : undefined}
 		/>
 	{:else}
 		<section class={style.panel} aria-labelledby="video-review">
