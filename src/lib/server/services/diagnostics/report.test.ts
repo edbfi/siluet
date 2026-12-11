@@ -34,10 +34,10 @@ function upload(
 				width: 4096,
 				height: 4096,
 				bytes: 18_204_331,
+				requestStartedAt: eventType === type ? start : start + 10_400,
 				...(eventType !== type && {
 					bytesRead: 18_204_331,
 					reason: provider === "toapis" ? "http-5xx" : "throttled",
-					timeoutMs: 60_000,
 				}),
 			},
 			...(eventType !== type && {
@@ -81,8 +81,8 @@ Problem
   Provider: ToAPIs
   Method: POST · Endpoint: https://toapis.com/v1/uploads/images
   Model: doubao-seedream-5-5 · Operation: edit
-  Started: 2026-12-08T21:31:02.120Z · Last attempt: 2026-12-08T21:31:06.120Z
-  Attempts: 6 of 6 · Timeout per attempt: 60 s
+  Started: 2026-12-08T21:31:02.120Z · Last attempt: 2026-12-08T21:31:12.520Z
+  Attempts: 6 of 6 · Timeout: not reported
   Last HTTP status: 504 · Last attempt took 56.0 s
   Provider request ID (x-request-id): provider-fixture-123
   Provider task ID: not reported
@@ -125,8 +125,8 @@ Problem
   Provider: Poyo.ai
   Method: POST · Endpoint: https://api.poyo.ai/api/common/upload/stream
   Model: gpt-image-2 · Operation: not reported
-  Started: 2026-12-08T21:31:02.120Z · Last attempt: 2026-12-08T21:31:06.120Z
-  Attempts: 6 of 6 · Timeout per attempt: 60 s
+  Started: 2026-12-08T21:31:02.120Z · Last attempt: 2026-12-08T21:31:12.520Z
+  Attempts: 6 of 6 · Timeout: not reported
   Last HTTP status: 429 · Last attempt took 56.0 s
   Provider request ID${header ? " (cf-ray): provider-fixture-123" : ": not reported"}
   Provider task ID: not reported
@@ -193,4 +193,37 @@ test("keeps the anchor, start and later terminal event within both timeline boun
 	expect(bytes.events.map(({ id }) => id)).toEqual([1, 28, 29, 30, 31, 33]);
 	expect(bytes.omitted).toBe(26);
 	expect(buildReport(anchor, first, bytes, clock).text).toContain("26 earlier events omitted");
+});
+
+test("legacy rows retain HTTP and elapsed facts without a synthesized request time or timer name", () => {
+	const first = upload(1, type);
+	const anchor = upload(2, "upload.failed", "toapis");
+	delete first.detail.requestStartedAt;
+	delete anchor.detail.requestStartedAt;
+	anchor.detail.timeoutMs = 60_000;
+	const report = buildReport(anchor, first, relatedEvents(anchor, first, anchor, [], 1), clock);
+	expect(report.text).toContain("Started: not reported · Last attempt: not reported");
+	expect(report.text).toContain("Timeout: 60 s (timer not reported)");
+	expect(report.text).toContain("Last HTTP status: 504 · Last attempt took 56.0 s");
+});
+
+test("labels the terminal timer even when an earlier request supplies the HTTP facts", () => {
+	const first = upload(1, type);
+	const request = upload(2, "upload.attempt.failed", "toapis");
+	const anchor = upload(3, "upload.failed", "toapis");
+	anchor.http = null;
+	anchor.attempt = null;
+	anchor.detail = { reason: "dns", sent: false, timeoutKind: "dns", timeoutMs: 30_000 };
+	request.detail.timeoutKind = "receipt";
+	request.detail.timeoutMs = 56_000;
+	const report = buildReport(
+		anchor,
+		first,
+		relatedEvents(anchor, first, anchor, [request], 2),
+		clock,
+		request,
+	);
+	expect(report.text).toContain("Timeout: DNS lookup (30 s)");
+	expect(report.text).toContain("Last HTTP status: 504 · Last attempt took 56.0 s");
+	expect(report.text).not.toContain("receipt (56 s)");
 });

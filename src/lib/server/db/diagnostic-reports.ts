@@ -76,10 +76,11 @@ export async function reportTimeline(db: Queries, anchor: DiagnosticEvent, limit
 				)[0]
 			: undefined;
 	const older = where(matches, sql`id < ${anchor.id}`);
-	// A stop during backoff or after receipt expiry has no HTTP response of its own.
+	// A stop during backoff or after receipt expiry has no transport handoff of its own.
 	const lastRequest =
 		anchor.type === "upload.failed" &&
 		!anchor.http &&
+		typeof anchor.detail.requestStartedAt !== "number" &&
 		(typeof position === "number" || (!job && request))
 			? (
 					await readEvents(

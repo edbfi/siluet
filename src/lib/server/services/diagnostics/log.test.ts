@@ -279,7 +279,7 @@ test("scopes a job timeline and omission count to the selected provider and file
 		type: "upload.started",
 		provider: "toapis",
 		ids: { job },
-		detail: { position: 1, bytes: 123 },
+		detail: { position: 1, bytes: 123, requestStartedAt: start + 2000 },
 	});
 	for (let i = 0; i < 21; i++) {
 		record({
@@ -437,7 +437,7 @@ test("correlates a jobless report by provider and request and handles a pruned a
 	const selector = `${diagnostics.generation}.4`;
 	const { report } = await log({ report: selector });
 	if (!report || typeof report === "string") throw new Error("Missing request report");
-	expect(report.text).toContain("Started: 2026-12-10T12:00:01.000Z");
+	expect(report.text).toContain("Started: not reported · Last attempt: not reported");
 	expect(report.text).toMatch(
 		/upload\.started.*123 bytes.*upload\.attempt\.failed.*upload\.failed.*timeout/su,
 	);
@@ -488,7 +488,7 @@ for (const reason of ["shutdown", "expired"] as const) {
 			provider,
 			ids: { job },
 			attempt: { n: attempt, of: 6 },
-			detail: { ...positions, bytesRead: 1536, timeoutMs: 60_000 },
+			detail: { ...positions, bytesRead: 1536 },
 			http: { method: "POST", endpoint, status, ms: 250 },
 			response: {
 				headers: { "x-request-id": "actual-request" },
@@ -531,7 +531,7 @@ for (const reason of ["shutdown", "expired"] as const) {
 			expect(report.text).toContain(`Siluet reason: ${reason}`);
 			expect(report.text).toContain(`Method: POST · Endpoint: ${endpoint}`);
 			expect(report.text).toContain(`Last HTTP status: ${status} · Last attempt took 0.3 s`);
-			expect(report.text).toContain(`Attempts: ${attempt} of 6 · Timeout per attempt: 60 s`);
+			expect(report.text).toContain(`Attempts: ${attempt} of 6 · Timeout: not reported`);
 			expect(report.text).toContain("File: 4,096 bytes · 1,536 read by the transfer");
 			for (const text of ["quota", "222 read", "111 read", "old-attempt", "competing-request"])
 				expect(report.text).not.toContain(text);
@@ -545,3 +545,34 @@ for (const reason of ["shutdown", "expired"] as const) {
 		}
 	});
 }
+
+test("a proven-unsent handoff retains its time without borrowing a previous response", async () => {
+	const provider = "toapis";
+	const endpoint = "https://toapis.com/v1/uploads/images";
+	record({
+		type: "upload.attempt.failed",
+		provider,
+		ids: { job },
+		attempt: { n: 1, of: 6 },
+		detail: { position: 1, requestStartedAt: start, reason: "throttled" },
+		http: { method: "POST", endpoint, status: 429, ms: 500 },
+		response: { headers: { "x-request-id": "previous-response" }, body: "{}" },
+	});
+	record({
+		type: "upload.failed",
+		provider,
+		ids: { job },
+		detail: { position: 1, requestStartedAt: start + 500, reason: "connect", sent: false },
+	});
+	await diagnostics.flush();
+
+	for (const report of ["latest", `${diagnostics.generation}.2`]) {
+		const page = await log({ job, report });
+		expect(page.report).toMatchObject({
+			text: expect.stringMatching(
+				/Last attempt: 2026-12-10T12:00:00\.500Z.*Last HTTP status: not reported.*Provider request ID: not reported/su,
+			),
+		});
+		expect(JSON.stringify(page.report)).not.toContain("previous-response");
+	}
+});

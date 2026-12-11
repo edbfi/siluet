@@ -17,6 +17,27 @@ const reportBytes = 16 * 1024;
 const absent = "not reported";
 const pattern = (value: string) => redactPatterns(value, { keep: isRegisteredEndpoint });
 const groupedCount = (value: number) => value.toLocaleString("en-US");
+const timerNames: Readonly<Record<string, string>> = {
+	dns: "DNS lookup",
+	connect: "connect",
+	stall: "send stall",
+	receipt: "receipt",
+	ceiling: "attempt ceiling",
+};
+
+function requestTime(event: DiagnosticEvent) {
+	const { requestStartedAt } = event.detail;
+	return typeof requestStartedAt === "number"
+		? (new Date(requestStartedAt).toJSON() ?? absent)
+		: absent;
+}
+
+function timeout({ timeoutKind, timeoutMs }: DiagnosticEvent["detail"]) {
+	if (typeof timeoutMs !== "number") return absent;
+	const name = typeof timeoutKind === "string" ? timerNames[timeoutKind] : undefined;
+	const duration = `${timeoutMs / 1000} s`;
+	return name ? `${name} (${duration})` : `${duration} (timer not reported)`;
+}
 
 export type ReportSelector = "latest" | { generation: string; id: number };
 export async function selectReport(
@@ -102,8 +123,9 @@ export function buildReport(
 	const { attempt, http } = lastRequest;
 	const response = detail.providerTextWithheld ? anchor : lastRequest;
 	const request = response.ids.providerRequest;
-	const { timeoutMs, bytesRead } = lastRequest.detail;
-	const lastAttempt = http ? new Date(Date.parse(lastRequest.at) - http.ms).toISOString() : absent;
+	const { bytesRead } = lastRequest.detail;
+	const started = first.type === "upload.started" ? requestTime(first) : absent;
+	const timer = timeout(typeof detail.timeoutMs === "number" ? detail : lastRequest.detail);
 	const provider = anchor.provider;
 	const file = [
 		detail.mime,
@@ -133,8 +155,8 @@ export function buildReport(
 			`  Provider: ${provider ? providerNames[provider] : absent}`,
 			`  Method: ${http?.method ?? absent} · Endpoint: ${http?.endpoint ?? absent}`,
 			`  Model: ${anchor.model ?? absent} · Operation: ${anchor.operation ?? absent}`,
-			`  Started: ${first.at} · Last attempt: ${lastAttempt}`,
-			`  Attempts: ${attempt ? `${attempt.n} of ${attempt.of}` : absent} · Timeout per attempt: ${typeof timeoutMs === "number" ? `${timeoutMs / 1000} s` : absent}`,
+			`  Started: ${started} · Last attempt: ${requestTime(lastRequest)}`,
+			`  Attempts: ${attempt ? `${attempt.n} of ${attempt.of}` : absent} · Timeout: ${timer}`,
 			`  Last HTTP status: ${http?.status ?? absent} · Last attempt took ${http ? `${(http.ms / 1000).toFixed(1)} s` : absent}`,
 			`  Provider request ID${request ? ` (${request.from})` : ""}: ${request?.id ?? absent}`,
 			`  Provider task ID: ${anchor.ids.providerTask ?? absent}`,
