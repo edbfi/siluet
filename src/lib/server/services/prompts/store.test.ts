@@ -134,6 +134,29 @@ describe("reading for Jobs", () => {
 		expect(await prompts.previews(["long"])).toMatchObject({ previews: {} });
 	});
 
+	test("previews preserve code points across an inconclusive prefix and long whitespace", async () => {
+		const prompts = store();
+		const claimed = await setting();
+		const exact = "😀".repeat(160);
+		const whitespace = "\u00a0\u2003\u3000".repeat(650);
+		const boundary = "x".repeat(159);
+		const cases = [
+			["ordinary prefix", `${exact}x${whitespace}tail`, `${exact}…`],
+			["trailing whitespace", `${exact}${whitespace}`, exact],
+			["boundary whitespace", `${boundary}${whitespace}tail`, `${boundary} …`],
+			["leading whitespace", `${whitespace}${exact}`, exact],
+			["only whitespace", whitespace, ""],
+			["NUL within preview", `${boundary}\0${whitespace}tail`, `${boundary}\0…`],
+			["NUL beyond preview", `${exact}\0${whitespace}`, `${exact}…`],
+		] as const;
+		for (const [id, prompt] of cases) await prompts.save(id, claimed, snapshot(prompt));
+		const view = await prompts.previews(cases.map(([id]) => id));
+		expect(view.previews).toEqual(
+			Object.fromEntries(cases.map(([id, , expected]) => [id, expected])),
+		);
+		await prompts.close();
+	});
+
 	test("a read queued behind a failed turn-off sees its committed revision and no prompt", async () => {
 		const prompts = store({ unlink: () => Promise.reject(new Error("unlink failed")) });
 		await prompts.save("saved", await setting(), snapshot("private"));

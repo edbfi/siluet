@@ -92,7 +92,7 @@ function harness({ stored = key as BrowserKey | null } = {}) {
 		},
 	);
 	return {
-		fetch: authenticatedFetch(client, native),
+		fetch: authenticatedFetch(client, native, installation),
 		client,
 		resumes,
 		routes,

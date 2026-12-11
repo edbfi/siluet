@@ -1,4 +1,5 @@
-import { promptReadGeneration, promptReadHeader } from "../prompts/jobs-read";
+import { promptReadHeader } from "../prompts/jobs-read";
+import { capturePromptRead } from "../prompts/notices";
 import type { Row, SessionClient } from "./session-client";
 
 /**
@@ -35,7 +36,11 @@ async function recoveryRequired(response: Response) {
 	return (body?.type === "error" ? body.error : body)?.recoveryRequired === true;
 }
 
-export function authenticatedFetch(client: SessionClient, native: typeof fetch) {
+export function authenticatedFetch(
+	client: SessionClient,
+	native: typeof fetch,
+	installation: string | null,
+) {
 	return function fetchWithSession(
 		input: RequestInfo | URL,
 		init: SessionInit = {},
@@ -57,7 +62,7 @@ export function authenticatedFetch(client: SessionClient, native: typeof fetch) 
 		const data = url.pathname.endsWith(dataSuffix);
 		const page = data ? url.pathname.slice(0, -dataSuffix.length) || "/" : url.pathname;
 		// Capture the Jobs read before authentication can wait or resend it.
-		const promptRead = data && page === "/jobs" ? String(promptReadGeneration) : null;
+		const promptRead = data && page === "/jobs" ? String(capturePromptRead(installation)) : null;
 		const headers = new Headers(forwarded.headers ?? request?.headers);
 		const action = method === "POST" && headers.get("x-sveltekit-action") === "true";
 		const publicData = data && (page === "/sign-in" || page === "/setup");

@@ -170,9 +170,29 @@ test("Jobs projects previews and fetches plain text on every disclosure open", a
 		});
 		await reload;
 		await expect(summary).toBeVisible();
+		const job = page.locator("#job-image");
+		const failure = "Siluet could not load the full prompt. Close and reopen to try again.";
+		const privacy = job.getByRole("link", { name: "Settings › Privacy" });
+		for (const status of [401, 500, null]) {
+			await page.route(endpoint, (route) =>
+				status === null ? route.abort() : route.fulfill({ status }),
+			);
+			await summary.press("Enter");
+			await expect(disclosure(page)).toContainText(failure);
+			await expect(job).toContainText(start);
+			await expect(privacy).toHaveCount(0);
+			await summary.press("Enter");
+			await expect(disclosure(page)).not.toHaveAttribute("open");
+			await page.unroute(endpoint);
+		}
+		await summary.press("Enter");
+		await expect(disclosure(page).locator("p")).toHaveText(full);
+		await summary.press("Enter");
+		await expect(disclosure(page)).not.toHaveAttribute("open");
 		await page.route(endpoint, (route) => route.fulfill({ status: 503 }));
 		await summary.press("Enter");
-		await expect(page.locator("#job-image")).toContainText("Saved prompts are unavailable.");
+		await expect(job).toContainText("Saved prompts are unavailable.");
+		await expect(privacy).toHaveAttribute("href", "/settings/privacy");
 		await expect(disclosure(page)).toHaveCount(0);
 	});
 });
@@ -324,9 +344,31 @@ test("a notice from before a backup restore lets fresh Jobs data establish the r
 				JSON.stringify({ id: crypto.randomUUID(), revision: 3 }),
 			);
 		});
+		const reads: string[] = [];
+		page.on("request", (request) => {
+			if (new URL(request.url()).pathname === "/jobs/__data.json") reads.push(request.url());
+		});
 		await page.goto(`${origin}/jobs`);
-		await expect(disclosure(page).locator("summary")).toBeVisible();
-		await disclosure(page).locator("summary").click();
+		const summary = disclosure(page).locator("summary");
+		await expect(summary).toBeVisible();
+		await summary.click();
+		await expect(disclosure(page).locator("p")).toHaveText(full);
+		// A notice already present before the request needs no second Jobs load on mount.
+		expect(reads).toHaveLength(1);
+
+		// Playwright disables or does not exercise the cache, so dispatch its transition events.
+		await page.evaluate(() =>
+			dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })),
+		);
+		await expect(disclosure(page)).toHaveCount(0);
+		const restored = page.waitForRequest(jobsData);
+		await page.evaluate(() =>
+			dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
+		);
+		await restored;
+		await expect(summary).toBeVisible();
+		await expect(disclosure(page).locator("p")).toHaveCount(0);
+		await summary.click();
 		await expect(disclosure(page).locator("p")).toHaveText(full);
 
 		const privacy = await context.newPage();

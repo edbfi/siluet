@@ -119,27 +119,35 @@ type Drizzle = ReturnType<typeof drizzle>;
 const whitespace =
 	"\t\n\v\f\r\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
 const previewLimit = 160;
-const normalizedPrompt = [...whitespace].reduce<SQL>(
-	(text, character) => sql`replace(${text}, ${character}, ' ')`,
-	sql`prompt`,
-);
+const previewPrefix = 512;
+const normalizePrompt = (text: SQL) =>
+	[...whitespace].reduce((value, character) => sql`replace(${value}, ${character}, ' ')`, text);
 
 /** Collapse whitespace, cut at 160 code points and keep stored NULL distinct from a missing row. */
 async function readPreviews(db: Drizzle, claimIds: readonly string[]) {
-	// SQLite's text substr stops at NUL. Handle the prefix before each NUL as text,
-	// then advance past the NUL by slicing bytes. Most prompts need just the final SELECT.
+	// Use a short text prefix when it proves truncation. An inconclusive prefix can end in
+	// whitespace or at a NUL (where text substr stops), so only the full value can settle it.
 	const nul = sql`instr(rest, char(0))`;
 	const segment = sql`substr(rest, 1, remaining)`;
 	const rows = await db.all<{ id: string; preview: string | null }>(sql`
-		WITH RECURSIVE collapse(id, rest) AS (
-			SELECT claim_id, trim(${normalizedPrompt})
+		WITH RECURSIVE sample(id, prefix, bytes) AS (
+			SELECT claim_id, substr(prompt, 1, ${previewPrefix}), length(CAST(prompt AS BLOB))
 			FROM job_prompt
 			WHERE claim_id IN (SELECT value FROM json_each(${JSON.stringify(claimIds)}))
+		), collapse(id, rest, complete) AS (
+			SELECT id, trim(${normalizePrompt(sql`prefix`)}), prefix IS NULL OR length(CAST(prefix AS BLOB)) = bytes
+			FROM sample
 			UNION ALL
-			SELECT id, replace(rest, '  ', ' ') FROM collapse WHERE instr(rest, '  ') > 0
+			SELECT id, replace(rest, '  ', ' '), complete FROM collapse WHERE instr(rest, '  ') > 0
+			UNION ALL
+			SELECT id, trim(${normalizePrompt(sql`prompt`)}), 1
+			FROM collapse JOIN job_prompt ON claim_id = id
+			WHERE NOT complete AND instr(rest, '  ') = 0 AND length(rest) <= ${previewLimit}
 		), preview(id, text, rest, remaining) AS (
-			SELECT id, '', rest, ${previewLimit} FROM collapse WHERE rest IS NULL OR instr(rest, '  ') = 0
+			SELECT id, '', rest, ${previewLimit} FROM collapse
+			WHERE (complete OR length(rest) > ${previewLimit}) AND (rest IS NULL OR instr(rest, '  ') = 0)
 			UNION ALL
+			-- Advance past an embedded NUL by slicing bytes at its known code point boundary.
 			SELECT id, text || ${segment} || char(0),
 				CAST(substr(CAST(rest AS BLOB), length(CAST(${segment} AS BLOB)) + 2) AS TEXT),
 				remaining - ${nul}

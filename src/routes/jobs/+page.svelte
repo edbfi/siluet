@@ -24,10 +24,10 @@ $effect(() => {
 	if (promptRead >= 0 && data.promptRead !== promptRead) void invalidate("studio:jobs");
 });
 onMount(() => {
-	promptRead = promptReadGeneration;
 	const unsubscribe = subscribePromptNotices(() => {
-		promptRead = advancePromptRead();
+		if (promptRead >= 0) promptRead = promptReadGeneration;
 	});
+	promptRead = promptReadGeneration;
 	const visible = () => {
 		if (document.visibilityState === "visible") void invalidate("studio:jobs");
 	};

@@ -1,4 +1,5 @@
 <script lang="ts">
+import { untrack } from "svelte";
 import type { PromptStoreState } from "#lib/shared/prompts/privacy.ts";
 import { css } from "#styled-system/css";
 
@@ -15,12 +16,12 @@ let {
 	view: View;
 } = $props();
 let preview = $derived(Object.hasOwn(view.previews, id) ? view.previews[id] : undefined);
-let status = $state(0);
+let failure = $state<"missing" | "unavailable" | "retry" | null>(null);
 let text = $state<string | null>(null);
 let generation = 0;
 $effect.pre(() => {
 	void view;
-	status = 0;
+	if (untrack(() => failure) !== "retry") failure = null;
 });
 $effect.pre(() => {
 	if (preview == null) text = null;
@@ -30,6 +31,7 @@ async function toggle(event: Event & { currentTarget: HTMLDetailsElement }) {
 	const details = event.currentTarget;
 	const opened = ++generation;
 	text = null;
+	if (failure === "retry") failure = null;
 	if (!details.open || view.revision === null || preview == null) return;
 	const revision = view.revision;
 	const current = () =>
@@ -44,7 +46,8 @@ async function toggle(event: Event & { currentTarget: HTMLDetailsElement }) {
 		});
 		if (!current()) return;
 		if (!response.ok) {
-			status = response.status === 404 ? 404 : 503;
+			failure =
+				response.status === 404 ? "missing" : response.status === 503 ? "unavailable" : "retry";
 			return;
 		}
 		const value = await response.json();
@@ -52,21 +55,21 @@ async function toggle(event: Event & { currentTarget: HTMLDetailsElement }) {
 		if (value.revision === revision && typeof value.prompt === "string") text = value.prompt;
 		else details.open = false;
 	} catch {
-		if (current()) status = 503;
+		if (current()) failure = "retry";
 	}
 }
 </script>
 
 {#if preview !== null}
 	<div class={css({ fontSize: "0.875rem", minWidth: 0 })}>
-		{#if view.state === "unavailable" || status === 503}
+		{#if view.state === "unavailable" || failure === "unavailable"}
 			<p>
 				Saved prompts are unavailable.
 				<a class={css({ color: "accent", textDecoration: "underline" })} href="/settings/privacy"
 					>Settings › Privacy</a
 				>
 			</p>
-		{:else if preview === undefined || status === 404}
+		{:else if preview === undefined || failure === "missing"}
 			<p>Prompt not saved.</p>
 		{:else}
 			<p class={css({ whiteSpace: "nowrap", textOverflow: "ellipsis", overflow: "hidden" })}>
@@ -78,6 +81,8 @@ async function toggle(event: Event & { currentTarget: HTMLDetailsElement }) {
 				</summary>
 				{#if text !== null}
 					<p class={css({ whiteSpace: "pre-wrap", overflowWrap: "anywhere" })}>{text}</p>
+				{:else if failure === "retry"}
+					<p role="status">Siluet could not load the full prompt. Close and reopen to try again.</p>
 				{/if}
 			</details>
 		{/if}
