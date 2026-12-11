@@ -25,8 +25,8 @@ concurrency:
   group: ${{ github.run_attempt != '1' && format('ci-rerun-{0}', github.run_id) || github.event_name != 'pull_request' && format('ci-{0}', github.sha) || format('ci-pr-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == '1' }}
 jobs:
-  # Decides whether a PR needs the macOS job. A job-level `if:` gates that job, because a
-  # workflow `paths:` filter would leave ci-ok pending. Anything unexpected runs macOS.
+  # Classifies PRs for macOS, memory budgets and G14c. Job-level conditions keep ci-ok present
+  # on every run. When classification is uncertain, run all three.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -34,6 +34,7 @@ jobs:
     outputs:
       macos: ${{ steps.classify.outputs.macos }}
       macos_budgets: ${{ steps.classify.outputs.macos_budgets }}
+      text_frames: ${{ steps.classify.outputs.text_frames }}
     steps:
       # The merge commit this run tests, with the history of its parents but no old file contents.
       # Only git lists its names; no PR code runs.
@@ -53,88 +54,111 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           # Paths whose changes cannot change a result that differs on darwin or in WebKit (Linux
           # runs the same tests): prose, pricing data, Chromium-only design mockups, catalog tooling
-          # and evidence, and the generated catalog JSON. Every other path runs macOS.
+          # and evidence, and the generated catalog JSON. Qualification inputs override this list.
           SKIPPABLE: '\A(docs/|tasks/|pricing/|design/|scripts/media-catalog/|scripts/pricing/|[^/]+\.md\z|src/lib/shared/media-catalog/.+\.json\z)'
           # Paths that can move the macOS memory budgets: every repository module the budget
           # harnesses load, the fixtures they measure, dependencies and CI. They run macOS even
           # when they are on the skip list, so inside skip-listed directories they are named file
           # by file. scripts/gallery/macos-budget-paths.test.ts fails when a loaded module would
           # skip macOS or its budgets.
-          BUDGETED: '\A(src|scripts|tests)/.*(gallery|video-media|media-cleanup|media-staging|seedance-frame)|\A(src/hooks\.server\.ts|scripts/(start|server-options|bundle-budget)\.ts|vite\.config\.ts|tests/(owner-client|browser/prepare-wav-fixture-build|fixtures/(pinned-post|provider-connections|provider-fetch|reference-image))\.ts|src/lib/server/services/file-edit/wav-qualification\.ts)\z|\Asrc/(lib/(shared|server/services)/owner/|routes/(video/files/|settings/privacy/))|\Atests/fixtures/(audio/|video/|bria-webp|webp\.ts\z)|\A(package\.json|bun\.lock|\.github/workflows/ci\.yml)\z|\Adocs/media-catalog\.v1\.json\z|\Ascripts/media-catalog/(assignment|derive|domains|first-frame-evidence|format-evidence|holds|project|queue-build|toapis-derive|verified)\.ts\z|\Ascripts/media-catalog/sources/(first-frame-pages|page-reviews|poyo-c7d4ccd|poyo-openapi-2026-12-10|sources)\.json\z|\Ascripts/pricing/providers/poyo/(forms|unpriced)\.ts\z|\Asrc/lib/shared/(image-studio|providers|video-studio)/|\Asrc/lib/shared/media-catalog/(.+\.ts|(image-output-notes|poyo-queue|poyo-video-queue|toapis-queue|video-output-notes)\.json)\z|\Asrc/lib/server/(db/|http/|platform\.ts\z|providers/(image-job\.ts|poyo/((example-containers|measured-saves|retired-video)\.ts|[A-Za-z0-9.-]+\.check\.json)|toapis/(image-contracts\.json|(container-notes|count-notes|video-rows|video-status-guide)\.ts|[A-Za-z0-9.-]+\.check\.json))\z|services/(image-media/webp-container|jobs/result-window|queue/contract)\.ts\z)'
+          BUDGETED: '\A(src|scripts|tests)/.*(gallery|video-media|media-cleanup|media-staging|seedance-frame|text-frame)|\A(src/hooks\.server\.ts|scripts/(start|server-options|bundle-budget)\.ts|vite\.config\.ts|tests/(owner-client|browser/prepare-wav-fixture-build|fixtures/(pinned-post|provider-connections|provider-fetch|reference-image))\.ts|src/lib/server/services/file-edit/wav-qualification\.ts)\z|\Asrc/(lib/(shared|server/services)/owner/|routes/(video/files/|settings/privacy/))|\Atests/fixtures/(audio/|video/|bria-webp|webp\.ts\z)|\A(package\.json|bun\.lock|\.github/workflows/(ci|macos-capacity-retry)\.yml)\z|\Ascripts/ci/.+\.sh\z|\Adocs/media-catalog\.v1\.json\z|\Ascripts/media-catalog/(assignment|derive|domains|first-frame-evidence|format-evidence|holds|project|queue-build|toapis-derive|verified)\.ts\z|\Ascripts/media-catalog/sources/(first-frame-pages|page-reviews|poyo-c7d4ccd|poyo-openapi-2026-12-10|sources)\.json\z|\Ascripts/pricing/providers/poyo/(forms|unpriced)\.ts\z|\Asrc/lib/shared/(image-studio|providers|video-studio)/|\Asrc/lib/shared/media-catalog/(.+\.ts|(image-output-notes|poyo-queue|poyo-video-queue|toapis-queue|video-output-notes)\.json)\z|\Asrc/lib/server/(db/|http/|platform\.ts\z|providers/(image-job\.ts|poyo/((example-containers|measured-saves|retired-video)\.ts|[A-Za-z0-9.-]+\.check\.json)|toapis/(image-contracts\.json|(container-notes|count-notes|video-rows|video-status-guide)\.ts|[A-Za-z0-9.-]+\.check\.json))\z|services/(image-media/webp-container|jobs/result-window|queue/contract)\.ts\z)'
+          # G14c regenerates the Poyo projections from pinned inputs and builds the application.
+          # Include SvelteKit's discovered routes, server modules, Panda's scan, and the offline
+          # harnesses. The catalog ledger and bundled feeds are inputs inside skippable directories.
+          # poyo-rows.json is generated for developer use and the qualification build rewrites it.
+          TEXT_FRAMES: >-
+            (?x)
+            \Asrc/(?!lib/shared/media-catalog/poyo-rows\.json\z) | \Astatic/ | \Ascripts/ci/.+\.sh\z
+            | \A(?:\.github/workflows/(?:ci|macos-capacity-retry)\.yml
+                  | (?:panda|playwright|svelte|vite)\.config\.[cm]?[jt]s | tsconfig\.json
+                  | package\.json | bun\.lock | bunfig\.toml
+                  | docs/media-catalog\.v1\.json | pricing/v1/(?:poyo|poyo-basis|toapis)\.json)\z
+            | \Ascripts/(?:gallery/(?:measure-video-save|measure-text-frame-verifier|text-frame-measurement)\.ts
+                        | (?:bundle-budget|public-assets|server-options|start)\.ts
+                        | media-catalog/(?:assignment|coverage|derive|domains|first-frame-evidence|format-evidence|formats|holds|picker|project|queue|queue-build|reference-formats|toapis-derive|toapis-video-coverage|verified)\.ts
+                        | media-catalog/sources/[^/]+\.json | pricing/providers/poyo/(?:forms|unpriced)\.ts)\z
+            | \Atests/browser/(?:text-frame[^/]*|prepare-text-frame-build|built-studio|launcher-control|occupied-port|owner-session|saved-video-playback|studio-test)\.ts\z
+            | \Atests/fixtures/(?:video/|(?:derived-pricing|gallery-bounds|owner-directory|peak-server-rss|pinned-post|provider-connections|provider-fetch)\.ts\z)
           # Reads the NUL-separated names of both diffs. An empty diff or one over 3,000 paths fails
-          # closed. Prints "<macos> <budgets>", then each name with its kind.
+          # closed. Prints "<macos> <budgets> <text frames>", then each path and its classification.
           # Names print as JSON strings with backticks escaped.
           CLASSIFY: |
             def names: split("\u0000") | map(select(. != "")) | unique;
-            def kind: if test($budgeted) then "budgets" elif test($skippable) then "skippable" else "macOS" end;
+            def classify:
+              {name: ., text_frames: test($text_frames), budgets: test($budgeted)}
+              | .macos = (.budgets or .text_frames or (.name | test($skippable) | not));
             [$merge, $own] | map(names)
             | if any(.[]; length == 0) then error("a diff is empty") else . end
             | if any(.[]; length > 3000) then error("a diff lists more than 3,000 paths") else . end
-            | add | unique | map({kind: kind, name: .})
-            | any(.[]; .kind != "skippable") as $macos
-            | any(.[]; .kind == "budgets") as $budgets
-            | "\($macos) \($budgets)", (.[] | "\(.kind) \(.name | tojson | gsub("`"; "\\u0060"))")
+            | add | unique | map(classify)
+            | any(.[]; .macos) as $macos
+            | any(.[]; .budgets) as $budgets
+            | any(.[]; .text_frames) as $text_frames
+            | "\($macos) \($budgets) \($text_frames)", (.[] | tojson | gsub("`"; "\\u0060"))
         shell: bash
         run: |
           decide() {
-            printf 'macos=%s\nmacos_budgets=%s\n' "$1" "$2" >> "$GITHUB_OUTPUT"
+            printf 'macos=%s\nmacos_budgets=%s\ntext_frames=%s\n' "$1" "$2" "$3" >> "$GITHUB_OUTPUT"
             { [ "$1" = true ] && echo "### macOS (darwin) runs" || echo "### macOS (darwin) skips"
-              printf '\n%s\n\nBudgets: %s\n' "$3" "$2"; } >> "$GITHUB_STEP_SUMMARY"
+              printf '\n%s\n\nBudgets: %s\nG14c text frames: %s\n' "$4" "$2" "$3"; } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           }
-          [ "$EVENT_NAME" = pull_request ] || decide true true "Every $EVENT_NAME run includes macOS."
+          [ "$EVENT_NAME" = pull_request ] || decide true true true "Every $EVENT_NAME run includes macOS."
           # Only a PR into the default branch may skip; its push to that branch runs macOS.
           [ -n "$DEFAULT_BRANCH" ] && [ "$BASE_REF" = "$DEFAULT_BRANCH" ] ||
-            decide true true "Failed closed: the PR targets $BASE_REF, not the default branch."
-          [ "$CHECKOUT" = success ] || decide true true "Failed closed: the merge commit could not be checked out."
+            decide true true true "Failed closed: the PR targets $BASE_REF, not the default branch."
+          [ "$CHECKOUT" = success ] || decide true true true "Failed closed: the merge commit could not be checked out."
           pr="$RUNNER_TEMP/changes-pr.json"
-          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$pr" || decide true true "Failed closed: the PR could not be read."
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$pr" || decide true true true "Failed closed: the PR could not be read."
           jq -e --arg base "$BASE_REF" '.base.ref == $base' "$pr" > /dev/null ||
-            decide true true "Failed closed: the PR no longer targets this run's base."
+            decide true true true "Failed closed: the PR no longer targets this run's base."
           # Labels come from the API, so adding run-macos and re-running all jobs takes effect.
           # jq -e exits 0 when the label is set and 1 when it is absent; anything else fails closed.
           label=0
           jq -e 'if (.labels | type) == "array" and all(.labels[]; (.name | type) == "string")
             then any(.labels[]; .name == "run-macos") else error("unreadable labels") end' "$pr" > /dev/null || label=$?
           case "$label" in
-            0) decide true true "The run-macos label is set." ;;
+            0) decide true true true "The run-macos label is set." ;;
             1) ;;
-            *) decide true true "Failed closed: the PR's labels could not be read." ;;
+            *) decide true true true "Failed closed: the PR's labels could not be read." ;;
           esac
           # Classify what this run tests: the merge commit against its first parent, which must
           # be on the default branch. A rename counts both names.
-          parents="$(git rev-list --parents -n 1 HEAD)" || decide true true "Failed closed: the merge commit could not be read."
+          parents="$(git rev-list --parents -n 1 HEAD)" || decide true true true "Failed closed: the merge commit could not be read."
           read -r merge first head extra <<< "$parents"
           [ "$merge" = "$GITHUB_SHA" ] && [ "$head" = "$HEAD_SHA" ] && [ -n "$first" ] && [ -z "$extra" ] ||
-            decide true true "Failed closed: HEAD is not the merge of this PR's head into its base."
+            decide true true true "Failed closed: HEAD is not the merge of this PR's head into its base."
           status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$first...$DEFAULT_BRANCH" --jq .status)" || status=unknown
-          case "$status" in identical | ahead) ;; *) decide true true "Failed closed: the merge commit's base is not on $DEFAULT_BRANCH." ;; esac
+          case "$status" in identical | ahead) ;; *) decide true true true "Failed closed: the merge commit's base is not on $DEFAULT_BRANCH." ;; esac
           names="$RUNNER_TEMP/changes-names"
           git diff -z --name-only --no-renames "$first" "$merge" > "$names" ||
-            decide true true "Failed closed: the merge commit's diff could not be listed."
+            decide true true true "Failed closed: the merge commit's diff could not be listed."
           # The PR's own commits must skip too: the ruleset accepts an out-of-date head, so this
           # run's ci-ok can stand for a later merge commit. They are the diff from the head's one
           # merge base with the base, plus every path any of those commits touched, so a change
           # reverted later in the PR still counts.
-          [ "$(git rev-parse --is-shallow-repository)" = false ] || decide true true "Failed closed: the history is shallow."
+          [ "$(git rev-parse --is-shallow-repository)" = false ] || decide true true true "Failed closed: the history is shallow."
           base="$(git merge-base --all "$first" "$head")" || base=
           case "$base" in
-            "") decide true true "Failed closed: the PR's head has no merge base with $DEFAULT_BRANCH." ;;
-            *$'\n'*) decide true true "Failed closed: the PR's head has more than one merge base with $DEFAULT_BRANCH." ;;
+            "") decide true true true "Failed closed: the PR's head has no merge base with $DEFAULT_BRANCH." ;;
+            *$'\n'*) decide true true true "Failed closed: the PR's head has more than one merge base with $DEFAULT_BRANCH." ;;
           esac
           own="$RUNNER_TEMP/changes-own"
           { git diff -z --name-only --no-renames "$base" "$head" &&
             git log -z --format= --name-only --no-renames --diff-merges=first-parent "$base..$head"; } > "$own" ||
-            decide true true "Failed closed: the PR's own diff could not be listed."
+            decide true true true "Failed closed: the PR's own diff could not be listed."
           errors="$RUNNER_TEMP/changes-errors"
           verdict="$(jq -nr --rawfile merge "$names" --rawfile own "$own" \
-            --arg skippable "$SKIPPABLE" --arg budgeted "$BUDGETED" "$CLASSIFY" 2> "$errors")" ||
-            decide true true "Failed closed: $(sed 's/^jq: error[^:]*: //' "$errors" | head -c 200)."
-          read -r macos budgets <<< "${verdict%%$'\n'*}"
-          case "$macos $budgets" in "true true" | "true false" | "false false") ;; *) decide true true "Failed closed: unexpected verdict." ;; esac
-          [ "$macos" = true ] && reason="A changed file is outside the macOS skip list or loaded by its budgets." ||
+            --arg skippable "$SKIPPABLE" --arg budgeted "$BUDGETED" --arg text_frames "$TEXT_FRAMES" "$CLASSIFY" 2> "$errors")" ||
+            decide true true true "Failed closed: $(sed 's/^jq: error[^:]*: //' "$errors" | head -c 200)."
+          read -r macos budgets text_frames <<< "${verdict%%$'\n'*}"
+          case "$macos $budgets $text_frames" in
+            "true true true" | "true true false" | "true false true" | "true false false" | "false false false") ;;
+            *) decide true true true "Failed closed: unexpected verdict." ;;
+          esac
+          [ "$macos" = true ] && reason="A changed file is outside the macOS skip list or used by qualification." ||
             reason="Every changed file is on the macOS skip list."
-          decide "$macos" "$budgets" "$reason"$'\n\n````text\n'"${verdict#*$'\n'}"$'\n````'
+          decide "$macos" "$budgets" "$text_frames" "$reason"$'\n\n````text\n'"${verdict#*$'\n'}"$'\n````'
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -144,14 +168,8 @@ jobs:
         with: { persist-credentials: false }
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with: { bun-version-file: package.json }
-      - name: Fail on node, npm and npx (Bun only)
-        run: |
-          mkdir -p "$RUNNER_TEMP/bun-only"
-          for tool in node npm npx; do
-            printf '#!/bin/sh\necho "::error::%s called; run it under Bun (--bun)" >&2\nexit 97\n' "$tool" > "$RUNNER_TEMP/bun-only/$tool"
-            chmod +x "$RUNNER_TEMP/bun-only/$tool"
-          done
-          echo "$RUNNER_TEMP/bun-only" >> "$GITHUB_PATH"
+      - name: Enforce Bun-only commands
+        run: bash scripts/ci/bun-only.sh
       - run: bun ci
       - name: Measure Gallery video Save peak memory
         run: bun scripts/gallery/measure-video-save.ts
@@ -180,45 +198,13 @@ jobs:
         with: { persist-credentials: false }
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with: { bun-version-file: package.json }
-      - name: Fail on node, npm and npx (Bun only)
-        run: |
-          mkdir -p "$RUNNER_TEMP/bun-only"
-          for tool in node npm npx; do
-            printf '#!/bin/sh\necho "::error::%s called; run it under Bun (--bun)" >&2\nexit 97\n' "$tool" > "$RUNNER_TEMP/bun-only/$tool"
-            chmod +x "$RUNNER_TEMP/bun-only/$tool"
-          done
-          echo "$RUNNER_TEMP/bun-only" >> "$GITHUB_PATH"
+      - name: Enforce Bun-only commands
+        run: bash scripts/ci/bun-only.sh
       - run: bun ci
       - run: bun run --bun build
-      # A stalled Ubuntu mirror once held this step for the whole 20-minute job. Bound apt's
-      # waits and give the install two tries: seven minutes for system packages, three for the
-      # browser. A try that timed out can leave dpkg half-configured, so try 2 repairs it first.
-      - name: Bound apt waits
-        run: printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nDPkg::Lock::Timeout "60";\n' | sudo tee /etc/apt/apt.conf.d/80-ci-timeouts >/dev/null
-      - name: Install Chromium headless shell
-        if: matrix.browser == 'chromium'
-        run: |
-          for try in 1 2; do
-            [ "$try" = 1 ] || sudo dpkg --configure -a || true
-            # Root runs this timeout, so a stalled apt-get dies with it and frees the dpkg lock
-            # for the second try, which resumes its partial downloads.
-            sudo env "PATH=$PATH" timeout -k 30 420 bunx --bun --no-install playwright install-deps chromium-headless-shell &&
-              timeout -k 30 180 bunx --bun --no-install playwright install --only-shell chromium && exit 0
-            echo "::warning::Chromium install try $try failed or timed out"
-          done
-          exit 1
-      - name: Install Firefox
-        if: matrix.browser == 'firefox'
-        run: |
-          for try in 1 2; do
-            [ "$try" = 1 ] || sudo dpkg --configure -a || true
-            # Root runs this timeout, so a stalled apt-get dies with it and frees the dpkg lock
-            # for the second try, which resumes its partial downloads.
-            sudo env "PATH=$PATH" timeout -k 30 420 bunx --bun --no-install playwright install-deps firefox &&
-              timeout -k 30 180 bunx --bun --no-install playwright install firefox && exit 0
-            echo "::warning::Firefox install try $try failed or timed out"
-          done
-          exit 1
+      - name: Install the smoke browser
+        env: { SMOKE_BROWSER: "${{ matrix.browser }}" }
+        run: bash scripts/ci/install-linux-browser.sh "$SMOKE_BROWSER"
       # Gallery shares large fixtures and includes real-time transfers. Give it a dedicated runner.
       - name: Run Gallery limits
         if: matrix.lane == 'gallery'
@@ -268,9 +254,10 @@ jobs:
   macos:
     name: macOS (darwin)
     needs: changes
-    if: needs.changes.outputs.macos == 'true'
+    if: needs.changes.outputs.macos != 'false'
     runs-on: macos-15
-    timeout-minutes: 30
+    # Budget measurements and G14c browser loads run serially on this runner.
+    timeout-minutes: 60
     permissions: { contents: read }
     defaults: { run: { shell: bash } }
     env:
@@ -280,6 +267,8 @@ jobs:
         with: { persist-credentials: false }
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with: { bun-version-file: package.json }
+      - name: Enforce Bun-only commands
+        run: bash scripts/ci/bun-only.sh
       - id: dependencies
         run: bun ci
       - id: exiftool
@@ -339,6 +328,10 @@ jobs:
       - name: Check WebKit playability
         if: ${{ !cancelled() && steps.webkit.outcome == 'success' }}
         run: bun run --bun smoke tests/browser/first-saved-video.spec.ts --project=webkit --grep "Gallery (says when this browser cannot play|plays) a saved clip" --workers=1 --reporter=list --output=test-results/webkit-playability
+      # The existing capacity retry covers this leg too: macOS has only one runner job.
+      - name: Qualify G14c text frames in WebKit
+        if: ${{ !cancelled() && steps.webkit.outcome == 'success' && needs.changes.outputs.text_frames != 'false' }}
+        run: bash scripts/ci/qualify-text-frames.sh darwin arm64 webkit
       # Playwright keeps a trace and error context for each failed test. They hold fixture data only.
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -395,9 +388,47 @@ jobs:
         run: bun test --timeout 60000 ./tests/media-cleanup ./tests/installation
       - name: Measure MP4 input preparation
         run: bun scripts/media-cleanup/measure-mp4.ts --hosted
+  # These isolated Linux measurements supplement the independent checks, smoke and media-cleanup
+  # jobs. The matching darwin measurements run in macos.
+  text-frame-qualification:
+    needs: changes
+    if: needs.changes.outputs.text_frames != 'false'
+    name: G14c text frames (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: x64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version-file: package.json }
+      - name: Enforce Bun-only commands
+        run: bash scripts/ci/bun-only.sh
+      - run: bun ci
+      - name: Install Chromium headless shell
+        run: bash scripts/ci/install-linux-browser.sh chromium
+      - name: Install Firefox for the playback fallback
+        if: matrix.arch == 'x64'
+        run: bash scripts/ci/install-linux-browser.sh firefox
+      - name: Qualify G14c text frames in Chromium
+        env: { EXPECT_ARCH: "${{ matrix.arch }}" }
+        run: bash scripts/ci/qualify-text-frames.sh linux "$EXPECT_ARCH" chromium
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: text-frame-test-results-${{ matrix.runner }}-${{ github.run_attempt }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
   ci-ok:
     if: always()
-    needs: [changes, checks, smoke, macos, media-cleanup]
+    needs: [changes, checks, smoke, macos, media-cleanup, text-frame-qualification]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: { actions: read }
@@ -419,37 +450,50 @@ jobs:
           else
             echo "::error::macOS (darwin) was cancelled after it started."
           fi
-      - env:
+      - name: Check prerequisite results
+        env:
           NEEDS: ${{ toJSON(needs) }}
-          # The classifier must succeed. Only its decision lets the macOS job skip.
-          ALLOWED_SKIPS: ${{ needs.changes.result == 'success' && needs.changes.outputs.macos == 'false' && 'macos' || '' }}
+        shell: bash
         run: |
-          jq -e --arg skips "$ALLOWED_SKIPS" '
-            ($skips | split(",") | map(select(. != ""))) as $allowed
-            | length > 0 and all(to_entries[]; .value.result == "success"
-                or (.value.result == "skipped" and (.key | IN($allowed[]))))
+          jq -e '
+            . as $jobs
+            | .changes.outputs as $paths
+            | def planned($flag): if $flag == "false" then "skipped" else "success" end;
+              .changes.result == "success"
+              and all([$paths.macos, $paths.macos_budgets, $paths.text_frames][]; . == "true" or . == "false")
+              and ($paths.macos == "true" or ($paths.macos_budgets == "false" and $paths.text_frames == "false"))
+              and .macos.result == planned($paths.macos)
+              and ."text-frame-qualification".result == planned($paths.text_frames)
+              and all(["checks", "smoke", "media-cleanup"][]; $jobs[.].result == "success")
+              and all(to_entries[]; .value.result == "success" or
+                (.value.result == "skipped" and (.key == "macos" or .key == "text-frame-qualification")))
           ' <<<"$NEEDS" >/dev/null || { echo "::error::ci-ok failed: $(jq -c 'map_values(.result)' <<<"$NEEDS")"; exit 1; }
       # Matrix results can miss cancellations before assignment. Include previous attempts so
       # rerunning a failed leg keeps the successful legs that GitHub did not rerun.
-      - name: Verify every matrix job completed successfully
+      - name: Verify every required hosted job completed successfully
         env:
           GH_TOKEN: ${{ github.token }}
-          SMOKE_TOTAL: ${{ needs.smoke.outputs.job_total }}
-          MEDIA_CLEANUP_TOTAL: ${{ needs.media-cleanup.outputs.job_total }}
+          NEEDS: ${{ toJSON(needs) }}
         shell: bash
         run: |
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" |
-            jq -se '
+            jq -se --argjson needs "$NEEDS" '
               [.[].jobs[]] | group_by(.name) | map(max_by(.run_attempt)) as $latest
-              | def passed($prefix; $total):
+              | def requireSuccess($label; $count; $jobs):
+                  if $count > 0 and ($jobs | length) == $count and all($jobs[]; .conclusion == "success")
+                  then true
+                  else error("Expected \($count) successful jobs for \($label), got \($jobs | map({name, conclusion}) | tojson)")
+                  end;
+                def matrixPassed($prefix; $total):
                   ($total | try tonumber catch 0) as $count
-                  | [$latest[] | select(.name | startswith($prefix)) | {name, conclusion}] as $jobs
-                  | if $count > 0 and ($jobs | length) == $count and all($jobs[]; .conclusion == "success")
-                    then true
-                    else error("Expected \($total) successful jobs starting with \($prefix), got \($jobs | tojson)")
-                    end;
-                passed("Smoke ("; env.SMOKE_TOTAL)
-                and passed("Media cleanup ("; env.MEDIA_CLEANUP_TOTAL)
+                  | requireSuccess($prefix; $count; [$latest[] | select(.name | startswith($prefix))]);
+                def jobPassed($name):
+                  requireSuccess($name; 1; [$latest[] | select(.name == $name)]);
+                matrixPassed("Smoke ("; $needs.smoke.outputs.job_total)
+                and matrixPassed("Media cleanup ("; $needs."media-cleanup".outputs.job_total)
+                and ($needs.macos.result == "skipped" or jobPassed("macOS (darwin)"))
+                and ($needs."text-frame-qualification".result == "skipped"
+                     or (jobPassed("G14c text frames (ubuntu-24.04)") and jobPassed("G14c text frames (ubuntu-24.04-arm)")))
             '
   # Weekly backstop outside ci-ok: fails 14 days before published rates expire, so a stopped
   # pricing.yml schedule still leaves at least 7 days of notice.

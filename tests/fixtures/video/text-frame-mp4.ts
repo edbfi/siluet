@@ -1,0 +1,175 @@
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { open } from "node:fs/promises";
+import { join } from "node:path";
+import {
+	movieByteLimit,
+	videoByteLimit,
+} from "../../../src/lib/server/services/video-media/limits";
+import {
+	appendChild,
+	box,
+	h264Aac,
+	payload,
+	replaceBox,
+	setAudioConfig,
+	setField,
+	topLevelBox,
+} from "./mp4-boxes";
+
+const audioTemplate = h264Aac();
+const videoTrack = "moov/trak";
+const audioTrack = "moov/trak#1";
+const samplesTable = "mdia/minf/stbl";
+const audioSampleRate = 48_000;
+const timescale = 1000;
+
+function words(...values: number[]) {
+	const bytes = Buffer.alloc(values.length * 4);
+	for (const [index, value] of values.entries()) bytes.writeUInt32BE(value, index * 4);
+	return bytes;
+}
+
+function table(bytes: Buffer, track: string, type: string, values: number[]) {
+	return replaceBox(bytes, `${track}/${samplesTable}/${type}`, box(type, words(0, ...values)));
+}
+
+function freeHeader(size: number) {
+	const header = Buffer.alloc(8);
+	header.writeUInt32BE(size);
+	header.write("free", 4, "ascii");
+	return header;
+}
+
+export async function fileIdentity(path: string) {
+	const hash = createHash("sha256");
+	let bytes = 0;
+	for await (const chunk of createReadStream(path)) {
+		hash.update(chunk);
+		bytes += chunk.length;
+	}
+	return { sha256: hash.digest("hex"), bytes };
+}
+
+export type ClipShape = {
+	width: number;
+	height: number;
+	seconds: number;
+	fps: 24 | 60;
+};
+
+type BoundOverride = {
+	bytes?: number;
+	moovBytes?: number;
+	videoSamples?: number;
+	audioSamples?: number;
+};
+
+/** Repeat a one-second closed AVC GOP and author silent AAC-LC mono samples and their tables. */
+export async function writeTextFrameClip(
+	path: string,
+	shape: ClipShape,
+	overrides: BoundOverride = {},
+) {
+	const { width, height, seconds, fps } = shape;
+	const source = Buffer.from(
+		await Bun.file(
+			join(import.meta.dir, "text-frames", `${width}x${height}-${fps}.mp4`),
+		).arrayBuffer(),
+	);
+	const combined = fps === 60;
+	const frameLength = combined ? 960 : 1024;
+	const priming = combined ? 17 : 1;
+	const audioSamples =
+		overrides.audioSamples ?? Math.ceil((seconds * audioSampleRate) / frameLength) + priming;
+	const videoSamples = overrides.videoSamples ?? fps * seconds;
+	const stsz = payload(source, `${videoTrack}/${samplesTable}/stsz`);
+	const gop = payload(source, "mdat");
+	const gopSizes = Array.from({ length: fps }, (_, i) => stsz.readUInt32BE(12 + i * 4));
+	if (stsz.readUInt32BE(8) !== fps || gopSizes.reduce((a, b) => a + b) !== gop.length)
+		throw new Error("The authored GOP must be one chunk of variable-sized samples.");
+	const videoSizes = Array.from({ length: videoSamples }, (_, i) => gopSizes[i % fps]);
+	const videoBytes = videoSizes.reduce((a, b) => a + b);
+	// A single long-window SCE with no scale-factor bands, then END. A zero spectral frame
+	// decodes to silence at either AAC-LC frame length in the AudioSpecificConfig.
+	const silence = Buffer.from("00c80007", "hex");
+	const audio = Buffer.concat(Array.from({ length: audioSamples }, () => silence));
+	const ftyp = topLevelBox(source, "ftyp");
+	let template = topLevelBox(source, "moov");
+	const audioFields = setAudioConfig(audioTemplate, Buffer.from([0x11, combined ? 0x8c : 0x88]));
+	const audioTrak = Buffer.from(payload(audioFields, audioTrack));
+	template = appendChild(template, "moov", box("trak", audioTrak));
+	const time = Math.round(seconds * timescale);
+	const videoScale = fps * 512;
+	template = setField(template, "moov/mvhd", 16, time);
+	template = setField(template, "moov/mvhd", 96, 3);
+	template = replaceBox(template, `${videoTrack}/edts`, null);
+	template = setField(template, `${videoTrack}/tkhd`, 20, time);
+	template = setField(template, `${videoTrack}/mdia/mdhd`, 12, videoScale);
+	template = setField(template, `${videoTrack}/mdia/mdhd`, 16, videoSamples * 512);
+	template = table(template, videoTrack, "stts", [1, videoSamples, 512]);
+	template = table(template, videoTrack, "stsz", [0, videoSamples, ...videoSizes]);
+	const sync = Array.from({ length: Math.ceil(videoSamples / fps) }, (_, i) => i * fps + 1);
+	template = table(template, videoTrack, "stss", [sync.length, ...sync]);
+	template = table(template, videoTrack, "stsc", [1, 1, videoSamples, 1]);
+	template = setField(template, `${audioTrack}/tkhd`, 20, time);
+	template = setField(template, `${audioTrack}/mdia/mdhd`, 16, audioSamples * frameLength);
+	template = replaceBox(
+		template,
+		`${audioTrack}/edts/elst`,
+		box("elst", words(0, 1, time, priming * frameLength, 0x10000)),
+	);
+	template = table(template, audioTrack, "stts", [1, audioSamples, frameLength]);
+	template = table(template, audioTrack, "stsz", [silence.length, audioSamples]);
+	template = table(template, audioTrack, "stsc", [1, 1, audioSamples, 1]);
+	template = replaceBox(template, `${audioTrack}/${samplesTable}/sgpd`, null);
+	template = replaceBox(template, `${audioTrack}/${samplesTable}/sbgp`, null);
+
+	template = table(template, videoTrack, "stco", [1, 0]);
+	template = table(template, audioTrack, "stco", [1, 0]);
+	const moovBytes = overrides.moovBytes ?? (combined ? movieByteLimit : template.length);
+	const moovPadding = moovBytes - template.length;
+	const videoAt = ftyp.length + moovBytes + 8;
+	template = setField(template, `${videoTrack}/${samplesTable}/stco`, 8, videoAt);
+	template = setField(template, `${audioTrack}/${samplesTable}/stco`, 8, videoAt + videoBytes);
+	template.writeUInt32BE(moovBytes);
+	const mediaHeader = words(8 + videoBytes + audio.length, 0x6d646174);
+	const bodyBytes = overrides.bytes ?? videoByteLimit;
+	const freeBytes = bodyBytes - (videoAt + videoBytes + audio.length);
+	const file = await open(path, "wx", 0o600);
+	try {
+		await file.writeFile(Buffer.concat([ftyp, template]));
+		let mediaAt = ftyp.length + template.length;
+		if (moovPadding) {
+			await file.write(freeHeader(moovPadding), 0, 8, mediaAt);
+			mediaAt += moovPadding;
+		}
+		await file.write(mediaHeader, 0, 8, mediaAt);
+		let left = videoBytes;
+		for (let at = videoAt; left > 0; ) {
+			const size = Math.min(left, gop.length);
+			await file.write(gop, 0, size, at);
+			at += size;
+			left -= size;
+		}
+		await file.write(audio, 0, audio.length, videoAt + videoBytes);
+		await file.write(freeHeader(freeBytes), 0, 8, bodyBytes - freeBytes);
+		await file.truncate(bodyBytes);
+	} finally {
+		await file.close();
+	}
+	return {
+		...shape,
+		moovBytes,
+		videoSamples,
+		audioSamples,
+		encoding: {
+			video: "AVC Constrained Baseline Level 4.2, 8-bit 4:2:0",
+			audio: `AAC-LC, mono, 48 kHz, ${frameLength} PCM samples per access unit`,
+			colour: "Limited range, BT.709 matrix, unspecified primaries and transfer in SPS",
+		},
+		encodedSampleBytes: videoBytes + audio.length,
+		paddingBytes: moovPadding + freeBytes,
+		...(await fileIdentity(path)),
+	};
+}

@@ -28,7 +28,7 @@ const prefix = "GALLERY-VIDEO-BUDGET ";
 const seedancePrefix = "GALLERY-SEEDANCE-VIDEO-BUDGET ";
 const peak = () => process.resourceUsage().maxRSS;
 
-function calibrate() {
+export function calibrate() {
 	const before = peak();
 	const buffer = new Uint8Array(64 * MiB);
 	for (let offset = 0; offset < buffer.length; offset += 4096) buffer[offset] = 1;
@@ -139,14 +139,14 @@ async function measure(path: string, unit: 1 | 1024, ratio?: SeedanceFixtureRati
 	}
 }
 
-async function isolated(...args: string[]) {
+export async function isolated(script: string, ...args: string[]) {
 	// Linux can pass a spawning process's high-water RSS into a child. This small shell forks
 	// instead of replacing itself, like the image budget harness. Calibration touches memory
 	// in its own child so it cannot hide the transfer and verifier's peak.
-	const child = Bun.spawn(
-		["sh", "-c", '"$@"; exit $?', "sh", process.execPath, import.meta.path, ...args],
-		{ stdout: "pipe", stderr: "pipe" },
-	);
+	const child = Bun.spawn(["sh", "-c", '"$@"; exit $?', "sh", process.execPath, script, ...args], {
+		stdout: "pipe",
+		stderr: "pipe",
+	});
 	const [stdout, stderr, status] = await Promise.all([
 		new Response(child.stdout).text(),
 		new Response(child.stderr).text(),
@@ -156,7 +156,7 @@ async function isolated(...args: string[]) {
 	return stdout.trim();
 }
 
-async function report(line: string) {
+export async function report(line: string) {
 	console.log(line);
 	const summary = process.env.GITHUB_STEP_SUMMARY;
 	if (summary)
@@ -191,10 +191,10 @@ async function measureSeedance() {
 	const row = deriveRows().find(({ model }) => model === "seedance-2");
 	const terms = seedanceMeasurementTerms((row && seedanceFrameCandidate(row)) ?? null);
 	const { budgetMiB } = terms;
-	const unit = await isolated("--calibrate");
+	const unit = await isolated(import.meta.path, "--calibrate");
 	for (const ratio of ["4:3", "3:4"] as const) {
 		const result = await withSeedanceTransferFixture(ratio, (path) =>
-			isolated("--measure", path, unit, ratio),
+			isolated(import.meta.path, "--measure", path, unit, ratio),
 		);
 		const observed: Awaited<ReturnType<typeof measure>> = JSON.parse(result);
 		await report(seedancePrefix + JSON.stringify({ ratio, ...terms, ...observed }));
@@ -216,9 +216,9 @@ if (import.meta.main) {
 	} else if (mode === "--seedance") {
 		await measureSeedance();
 	} else if (mode === undefined) {
-		const unit = await isolated("--calibrate");
+		const unit = await isolated(import.meta.path, "--calibrate");
 		const result = await withWidescreenTransferFixture(({ path }) =>
-			isolated("--measure", path, unit),
+			isolated(import.meta.path, "--measure", path, unit),
 		);
 		const observed: Awaited<ReturnType<typeof measure>> = JSON.parse(result);
 		if (observed.peakMiB > h3BudgetMiB)

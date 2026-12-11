@@ -5,6 +5,7 @@ import { readFile, rm } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 import { imageJobStore } from "../../src/lib/server/db/image-job-store";
 import { openInstallation } from "../../src/lib/server/db/installation";
+import { videoQueueRowFor as serverVideoRowFor } from "../../src/lib/server/providers/poyo/video-queue";
 import { videoQueueRowFor } from "../../src/lib/shared/media-catalog/video-queue";
 import { createDerivedVideoDraft } from "../../src/lib/shared/video-studio/derived-video";
 import { bundledPricingHome } from "../fixtures/derived-pricing";
@@ -657,7 +658,10 @@ for (const ratio of seedanceQualificationRatios) {
 				});
 				expect(JSON.parse(job?.contract ?? "{}")).toMatchObject({
 					adapter: "poyo-video-v1",
-					rowDigest: qualifiedSeedance2FixtureRow().contract,
+					rowDigest:
+						seedanceMode === "production"
+							? serverVideoRowFor(seedanceQualificationKey)?.contract
+							: qualifiedSeedance2FixtureRow().contract,
 					frameAllowance: `seedance-2-1080p-${ratio.replace(":", "x")}-v1`,
 				});
 			} finally {
