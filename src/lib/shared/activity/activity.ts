@@ -93,6 +93,10 @@ export function activityEndingKey(
 	return `${outcome}:${setRevision ?? time}`;
 }
 
+export function recentJobEndingKey(ending: RecentActivity & RecentJob) {
+	return activityEndingKey(ending.saveFailure ?? ending.phase, ending.time, ending.setRevision);
+}
+
 /** At most this many active items and recent transitions are returned. */
 export const activityLimit = 20;
 /** Recent transitions reach back this far. */

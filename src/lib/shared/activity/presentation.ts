@@ -1,4 +1,10 @@
-import { type Activity, type ActivityItem, type ActivityWait, recentWindowMs } from "./activity";
+import {
+	type Activity,
+	type ActivityItem,
+	type ActivityWait,
+	recentJobEndingKey,
+	recentWindowMs,
+} from "./activity";
 
 export const phaseLabel = {
 	queued: "Queued for upload",
@@ -104,7 +110,10 @@ export function activityAnnouncements(started: number) {
 			}
 		}
 		for (const ending of [...recent].reverse()) {
-			const key = `${ending.job ?? ending.dispatch}:${ending.time}:${ending.phase}`;
+			const key =
+				ending.phase === "stopped"
+					? `${ending.dispatch}:${ending.time}:stopped`
+					: `${ending.job}:${recentJobEndingKey(ending)}`;
 			if (endings.has(key) || ending.time < started) continue;
 			endings.set(key, ending.time);
 			const label =

@@ -3,7 +3,7 @@ import { onMount, tick } from "svelte";
 import ActivityProgress from "#lib/components/workspace/ActivityProgress.svelte";
 import {
 	type Activity,
-	activityEndingKey,
+	recentJobEndingKey,
 	type UploadActivity,
 } from "#lib/shared/activity/activity.ts";
 import { activityPoller } from "#lib/shared/activity/poller.ts";
@@ -190,11 +190,7 @@ $effect(() => {
 		}
 		for (const ending of activity.recent) {
 			if (ending.phase === "stopped") compare(ending.dispatch, ending.phase);
-			else
-				compare(
-					ending.job,
-					activityEndingKey(ending.saveFailure ?? ending.phase, ending.time, ending.setRevision),
-				);
+			else compare(ending.job, recentJobEndingKey(ending));
 		}
 	}
 	const shouldRefresh =

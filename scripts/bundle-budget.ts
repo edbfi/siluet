@@ -252,6 +252,9 @@ import type { Plugin } from "vite";
  * and values reduced the standalone M5 build to 710,043 emitted bytes, 14,949 under the ceiling.
  * Expanded rows retain their values and property order.
  *
+ * The Activity strip on the stored-prompt base packs five catalog projections into the client.
+ * Its build emits 720,730 bytes of JavaScript and CSS, leaving 4,262 bytes of headroom.
+ *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.

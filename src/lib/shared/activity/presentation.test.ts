@@ -50,6 +50,28 @@ test("announces status and a terminal job missed by active polling, once and wit
 	expect(announce(activity, 1250)).toBe("");
 });
 
+test("announces each saved set revision once when a retry publishes at the same time", () => {
+	const announce = activityAnnouncements(1000);
+	const saved = {
+		job: "set",
+		name: "Kling",
+		phase: "saved",
+		time: 1100,
+		setRevision: "first",
+	} as const;
+	const activity: Activity = { items: [], overflow: 0, recent: [saved] };
+	expect(announce(activity, 1100)).toBe("Kling job set. Saved to Gallery.");
+	activity.items = [
+		{ job: "set", name: "Kling", provider: "toapis", kind: "image", phase: "saving", since: 1100 },
+	];
+	activity.recent = [];
+	expect(announce(activity, 1200)).toBe("Kling job set. Saving to Gallery.");
+	activity.items = [];
+	activity.recent = [{ ...saved, setRevision: "second" }];
+	expect(announce(activity, 1300)).toBe("Kling job set. Saved to Gallery.");
+	expect(announce(activity, 1400)).toBe("");
+});
+
 test("announces a dispatch stopped before its first request only once", () => {
 	const announce = activityAnnouncements(1000);
 	const activity: Activity = {
