@@ -33,5 +33,45 @@
 		"extraNalBytes": 2250,
 		"prefixSeiPayloadType": 5,
 		"prefixSeiPayloadBytes": 2237
-	}
+	},
+	"redactedFrom": {
+		"sha256": "737b1889710e7f370d24d44c38c6bb2f9c7c68bd95172f8f714385b31c047052",
+		"note": "Private inspection and finished-status record for the retained original."
+	},
+	"provider": "Poyo.ai",
+	"request": {
+		"method": "POST",
+		"route": "/api/generate/submit",
+		"body": {
+			"input": {
+				"aspect_ratio": "16:9",
+				"duration": 4,
+				"generate_audio": false,
+				"prompt": "A red paper lantern sways gently in a quiet courtyard.",
+				"resolution": "1080p"
+			},
+			"model": "seedance-2.5"
+		}
+	},
+	"acknowledgement": {
+		"http": 200,
+		"code": 200,
+		"outcome": "acknowledged",
+		"task_id": "TASK_REDACTED"
+	},
+	"finishedStatus": {
+		"http": 200,
+		"code": 200,
+		"status": "finished",
+		"task_id": "TASK_REDACTED",
+		"note": "The acknowledged task ID matched the finished status record.",
+		"fileCount": 1,
+		"fileType": "video"
+	},
+	"independentInspection": {
+		"tool": "ffprobe version 9.1",
+		"observations": "One hvc1 Main 10 video stream, 1920 × 1080, 97 frames at 24 fps, 10-bit 4:2:0 and limited-range BT.709. No audio stream.",
+		"productionComparison": "Released D6 refused the sample entry. Agreement with a revised C2 verifier awaits offline reinspection."
+	},
+	"billingBasis": "Finished status credits_amount. Wallet movement was not measured."
 }
