@@ -329,7 +329,7 @@ On 2026-12-07, Bun 1.4.5 verified each 15-second fixture in a fresh process. Bot
 
 Gallery compares an opened clip’s size, device, inode and change time with its saved record. When the size matches but the file identity has changed, opening the clip, loading its Gallery entry or starting Siluet verifies the bytes against the saved SHA-256 digest. A match refreshes the cached identity. A content mismatch makes the clip unavailable. A media HEAD request reads metadata only and returns 404 for a changed identity until one of those checks succeeds.
 
-The [proposed C2 amendment](SPEC-first-saved-video.md#c2--proposed-d6-amendment-for-10-bit-hevc-and-hdr) sets the evidence and admission checks for the first 10-bit HEVC or HDR Gallery setting. Hosted in-profile G14 SDR qualification and council review of the exact sampling scope precede a grouped D2 plan. Admission requires matching real-file evidence and hosted C2 checks.
+**C2 specification approval, December 2026.** Council approved the [C2 amendment](SPEC-first-saved-video.md#c2--d6-amendment-for-10-bit-hevc-and-hdr) at `cc706d2` (Opus 8.5/10, Sol 10/10, Neon 9.5/10). It binds one exact request and its source evidence before spending, limits HEVC admission to a matching Main 10 file and observed colour tuple, and carries forward D6's resource limits and ordinary AVC SDR Save. The specification also scopes any verified AVC SDR contradiction to the literal sampled request. Hosted G14 SDR qualification still precedes the grouped D2 spending plan. Production admission requires matching real-file evidence and hosted C2 checks.
 
 ## D7 · Prepare local images in process
 
