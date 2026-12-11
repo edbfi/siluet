@@ -59,6 +59,7 @@ import {
 	repin,
 	sha256,
 } from "./project";
+import { seedanceHevcFramePage } from "./seedance-hevc-evidence";
 import pageReviews from "./sources/page-reviews.json";
 import sourceRecord from "./sources/sources.json";
 import toapisPages from "./sources/toapis-pages.json";
@@ -767,7 +768,7 @@ export function evidenceSourcePages(rest: readonly WatchedPage[] = []): WatchedP
 			),
 		];
 	});
-	return [...measured, ...containers, ...textFrameEvidencePages()];
+	return [...measured, ...containers, ...textFrameEvidencePages(), seedanceHevcFramePage];
 }
 
 /** A watched redirect as the mirror records it: its status and `Location`, never followed. */
@@ -843,6 +844,7 @@ export function mirrorPath(url: string) {
 		!(
 			pageHosts.has(parsed.host) ||
 			url === bflFramePage ||
+			url === seedanceHevcFramePage.url ||
 			(parsed.host === "poyo.ai" &&
 				(modelPage.test(parsed.pathname) || renderedModelPage.test(parsed.pathname)))
 		) ||
