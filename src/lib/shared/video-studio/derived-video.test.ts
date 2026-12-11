@@ -97,7 +97,8 @@ test("only offered cells are selectable: a held ratio is disabled beside its tie
 	});
 });
 
-test("a non-ratio aspect_ratio value renders as a frame", () => {
+test("explicit pixel dimensions render as frames in the composer", () => {
+	expect(frameValueLabel("size", "1920*1080")).toBe("1920×1080 frame");
 	expect(frameValueLabel("aspect_ratio", "832*480")).toBe("832×480 frame");
 	expect(frameValueLabel("aspect_ratio", "16:9")).toBe("16:9");
 	expect(frameValueLabel("resolution", "1080p")).toBe("1080p");

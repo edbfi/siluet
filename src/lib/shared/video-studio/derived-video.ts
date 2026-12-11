@@ -339,12 +339,13 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 }
 
 /**
- * A value as the composer shows it: an explicit `W*H` aspect ratio is a frame, and a switch is on
+ * A value as the composer shows it: explicit `W*H` dimensions are a frame, and a switch is on
  * or off.
  */
 export function frameValueLabel(wire: string, value: Value) {
 	if (typeof value === "boolean") return value ? "on" : "off";
-	const frame = wire === "aspect_ratio" && /^(\d+)\*(\d+)$/.exec(String(value));
+	const frame =
+		(wire === "aspect_ratio" || wire === "size") && /^(\d+)\*(\d+)$/.exec(String(value));
 	return frame ? `${frame[1]}×${frame[2]} frame` : String(value);
 }
 

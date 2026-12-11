@@ -7,6 +7,7 @@ import type { QueueField } from "../../src/lib/shared/media-catalog/queue-row";
 import {
 	miniDocumentedFields,
 	toapisVideoRows,
+	wan26Sizes,
 } from "../../src/lib/shared/media-catalog/toapis-video-rows";
 import { seedanceMediaWires } from "../../src/lib/shared/video-studio/seedance-references";
 import type { DerivedOption, DerivedRow } from "./derive";
@@ -199,6 +200,8 @@ const admittedOptions: Readonly<Record<string, readonly DerivedOption[]>> = {
 	"seedance-2-ext": extOptions(15, ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"], 5),
 	// https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-ext/generation
 	"seedance-2.5-ext": extOptions(30, ["16:9", "9:16", "4:3", "3:4", "1:1"], 4),
+	// https://docs.toapis.com/docs/en/api-reference/videos/wan2.6/generation
+	"wan2.6": wan26Options(),
 	// https://docs.toapis.com/docs/en/api-reference/videos/wan3.0/generation
 	"wan3.0-video": wanOptions(),
 	"wan3.0-video-prime": wanOptions(),
@@ -349,6 +352,106 @@ function h3Options(min: number, tiers: string[], tier: string, seed: boolean): D
 						gap: { state: "pending", reason: "uses nested object" },
 					} satisfies DerivedOption,
 				]),
+	];
+}
+
+/** Wan 2.6's size-only cells (74–90); tier and ratio inputs remain pending. */
+function wan26Options(): DerivedOption[] {
+	const tiers = ["720p", "1080p"];
+	const ratios = ["16:9", "9:16", "1:1", "4:3", "3:4"];
+	const labelHold =
+		"frame evidence is missing for the tier-and-ratio production wire with disable_nsfw: false";
+	const metadata = unresolved("optional metadata may be omitted");
+	const freeText = { state: "unknown", reason: "free text: question 6", question: 6 } as const;
+	return [
+		{
+			field: "prompt",
+			kind: "free-text",
+			domain: { maxLength: 1500 },
+			default: unresolved("a prompt is required"),
+		},
+		{
+			field: "duration",
+			kind: "integer",
+			domain: { values: integers(2, 15) },
+			default: resolved(5),
+		},
+		{
+			field: "size",
+			kind: "enum",
+			domain: { values: [...wan26Sizes] },
+			default: resolved("1920*1080"),
+			unlisted: {
+				values: "other WIDTH*HEIGHT sizes",
+				state: "unknown",
+				question: 11,
+				reason: "ToAPIs specifies common sizes and gives no supported dimension range",
+			},
+		},
+		{
+			field: "resolution",
+			kind: "enum",
+			domain: { values: tiers },
+			default: resolved("1080p"),
+			gap: { state: "pending", reason: labelHold },
+		},
+		{
+			field: "aspect_ratio",
+			kind: "enum",
+			domain: { values: ratios },
+			default: unresolved("the field is optional"),
+			gap: { state: "pending", reason: labelHold },
+		},
+		{ field: "audio", kind: "boolean", domain: { values: [false, true] }, default: resolved(true) },
+		{
+			field: "watermark",
+			kind: "boolean",
+			domain: { values: [false, true] },
+			default: resolved(false),
+		},
+		{
+			field: "prompt_extend",
+			kind: "boolean",
+			domain: { values: [false, true] },
+			default: resolved(true),
+		},
+		{
+			field: "seed",
+			kind: "integer",
+			domain: {},
+			default: unresolved("optional; omitted when unset"),
+		},
+		{
+			field: "metadata.negative_prompt",
+			kind: "free-text",
+			domain: { maxLength: 500 },
+			default: metadata,
+			gap: freeText,
+		},
+		{
+			field: "metadata.shot_type",
+			kind: "enum",
+			domain: { values: ["single", "multi"] },
+			default: metadata,
+			gap: { state: "pending", reason: "uses nested object" },
+		},
+		{
+			field: "metadata.audio_url",
+			kind: "construct",
+			domain: {},
+			default: metadata,
+			gap: {
+				state: "pending",
+				reason: "custom reference audio is held (WAV or MP3, 3–30 seconds, up to 15 MB)",
+			},
+		},
+		{
+			field: "metadata.template",
+			kind: "free-text",
+			domain: {},
+			default: metadata,
+			gap: freeText,
+		},
 	];
 }
 

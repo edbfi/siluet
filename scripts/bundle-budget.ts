@@ -251,6 +251,9 @@ import type { Plugin } from "vite";
  * Reusing the field tables for both providers' image rows and sharing the video cells' wire names
  * and values reduced the standalone M5 build to 710,043 emitted bytes, 14,949 under the ceiling.
  * Expanded rows retain their values and property order.
+ * The Wan 2.6 size admission on main at 07d799d emitted 723,338 bytes. Keeping video Review
+ * representatives out of the browser reduced that to 720,984 bytes, leaving 4,008 bytes
+ * under the same ceiling.
  * On its standalone branch, Leg A progress adds the XHR sender, the shared browser-key policy and
  * Ark UI's linear progress component. The 2026-12-10 client build measured 723,973 bytes. Image Review then
  * switched to an image-only estimator, dropping the released video pricing paths from the
@@ -269,6 +272,14 @@ import type { Plugin } from "vite";
  * (+10,209). In the WAV fixtures, Image is the same and Video grows from 574 to 10,782 (+10,208).
  * Narrowing saved 130 static bytes and 4,966 raw Video response bytes versus the broad projection.
  * The built pickers retain all 242 options and their 82 Review-only panels.
+ * With main 7a02139 (Wan 2.6 explicit sizes), production and WAV fixture builds each emit
+ * 716,898 bytes (8,094 free), 4,086 fewer than main's 720,984. The G14c fixture emits
+ * 716,882 bytes (8,110 free), versus 720,968 on main. On a fresh claimed installation,
+ * uncompressed authenticated `__data.json?x-sveltekit-invalidated=01` grows from 35,294 to 43,578
+ * bytes on Image (+8,284) and from 582 to 10,671 on Video (+10,089) in production and G14c.
+ * In the WAV fixtures, Image is the same and Video grows from 574 to 10,662 (+10,088).
+ * All 242 picker options and 81 Review-only panels match main, including the two held ToAPIs
+ * Hailuo models. Wan 2.6 is a Queue choice on both builds.
  *
  * The v0.1.0 release roadmap (tasks/todo.md) keeps the 708 KiB cap and requires at least
  * 2 KiB of headroom. Recover room by dropping code the browser never reads.
