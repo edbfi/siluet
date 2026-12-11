@@ -272,6 +272,7 @@ test.each(providers)(
 										"happyhorse-1.1",
 										"kling-v3",
 										"wan2.6",
+										"qwen-image-3.0",
 									].some((id) => row.ids.includes(id)))
 							? "open-absent"
 							: "declared",
@@ -315,10 +316,11 @@ test.each(providers)(
 			// verified for image references. G11c adds standard Mini's image-and-audio key on ToAPIs,
 			// and the G11a admission review seedance-2-ext's text key, and the Wan 3.0 amendment
 			// wan3.0-video's, and rule 3 grok-video-1.5's and happyhorse-1.1's, and batch 2 kling-v3's.
-			review: provider === "poyo" ? 16 : 18,
-			queue: provider === "poyo" ? 16 : 18,
-			partialOptions: provider === "poyo" ? 16 : 18,
-			addedSinceBaseline: provider === "poyo" ? 14 : 16,
+			// M6 adds Qwen Image 3.0's local still WebP edit on ToAPIs.
+			review: provider === "poyo" ? 16 : 19,
+			queue: provider === "poyo" ? 16 : 19,
+			partialOptions: provider === "poyo" ? 16 : 19,
+			addedSinceBaseline: provider === "poyo" ? 14 : 17,
 		});
 	},
 );
