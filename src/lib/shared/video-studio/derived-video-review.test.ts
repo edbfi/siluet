@@ -16,6 +16,17 @@ const key = {
 } as const;
 
 test.each([
+	["1920*1080", "1920 × 1080"],
+	["720*1280", "720 × 1280"],
+])("Wan 2.6 Review states the selected %s dimensions and Gallery check", (size, dimensions) => {
+	const row = toapisVideoQueueRowFor({ ...key, model: "wan2.6", operation: "text-to-video" });
+	assert.ok(row);
+	expect(derivedVideoWording(row, { size }).framing).toBe(
+		`ToAPIs specifies ${dimensions} output pixels for this size. Gallery checks the delivered clip against its Save limits.`,
+	);
+});
+
+test.each([
 	"text-to-video",
 	"first-frame-to-video",
 	"first-and-last-frame-to-video",

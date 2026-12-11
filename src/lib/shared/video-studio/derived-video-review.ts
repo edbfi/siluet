@@ -3,7 +3,7 @@
 // change to any of them makes an unclaimed Review stale.
 import { orderSentence } from "../image-studio/derived-review";
 import { seedreamEligibilityNote } from "../image-studio/seedream-options";
-import { derivedVerifiedOperations } from "../media-catalog/derived-verified";
+import { videoVerifiedOperations } from "../media-catalog/derived-verified";
 import { poyoAccessNote, toapisAccessNote } from "../media-catalog/eligibility";
 import { d4Wording } from "../media-catalog/filtering";
 import {
@@ -247,6 +247,7 @@ const admittedText: Readonly<
 			durationNote?: string;
 			/** What the model's own clip may hold beyond the family's output sentence. */
 			outputNote?: string;
+			framing?: (input?: Readonly<Record<string, unknown>>) => string | undefined;
 		}
 	>
 > = {
@@ -265,6 +266,17 @@ const admittedText: Readonly<
 		page: `${toapisVideoPage}/seedance-2-5-ext/generation`,
 		title: "seedance-2.5-ext API reference",
 		representative: "seedance-2-ext",
+	},
+	"wan2.6": {
+		page: `${toapisVideoPage}/wan2.6/generation`,
+		title: "Wan 2.6 API reference",
+		framing: (input) =>
+			typeof input?.size === "string"
+				? `ToAPIs specifies ${input.size.replace("*", " × ")} output pixels for this size. Gallery checks the delivered clip against its Save limits.`
+				: undefined,
+		representative: null,
+		verifiedFor:
+			"text-to-video with explicit pixel dimensions and task-ID tracking in offline fixtures",
 	},
 	// The `ratio` wire and uncorrelated recovery's verified representative (G11a Wan 3.0 amendment).
 	"wan3.0-video": {
@@ -424,6 +436,7 @@ function admittedTextWording(row: VideoQueueRow, input?: Readonly<Record<string,
 	const read = `Options from ToAPIs’ API reference read ${row.page.accessed} (${row.page.sha256}).`;
 	const limits = `Gallery limits the video to ${count(videoByteLimit / (1024 * 1024))} MiB, ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels.`;
 	const scalarOptions = scalarWording(row, input);
+	const framing = admitted.framing?.(input);
 	return {
 		samePath: admitted.representative
 			? `${admitted.shares ? `Same ${admitted.shares} as` : "Same request path as"} verified ${admitted.representative} on ToAPIs. ${read} ${admitted.ownCheck ?? "This model was not tested individually."}`
@@ -442,6 +455,7 @@ function admittedTextWording(row: VideoQueueRow, input?: Readonly<Record<string,
 		// Wan's page documents no fallback; its Review states the missing lookup instead.
 		...(row.recovery === "uncorrelated" && { routing: uncorrelatedDisclosure }),
 		...(admitted.routing !== undefined && { routing: admitted.routing ?? undefined }),
+		...(framing && { framing }),
 		...(scalarOptions.length && { scalarOptions }),
 		evidence: { url: admitted.page, date: row.page.accessed, title: admitted.title },
 	};
@@ -612,7 +626,7 @@ export function referenceStatements(
 
 /** A verified representative's own sentence: the classes it was verified for. */
 function verifiedSentence(row: VideoQueueRow) {
-	const verified = derivedVerifiedOperations.find(
+	const verified = videoVerifiedOperations.find(
 		({ key }) =>
 			key.provider === row.key.provider &&
 			key.model === row.key.model &&
