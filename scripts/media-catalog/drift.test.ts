@@ -35,6 +35,7 @@ import {
 } from "./drift";
 import { projectCatalog, projectOpenApi, sha256 } from "./project";
 import record from "./sources/sources.json";
+import { videoMarkdownPublications } from "./video-markdown-publications";
 
 // Fresh fixtures: a three-entry catalog, a docs index with two specs, two reviewed REST pages,
 // one ToAPIs descriptor page, the ToAPIs model list, public catalog and docs index.
@@ -162,6 +163,26 @@ test("an unchanged upstream passes", () => {
 	const result = drift(fixtureBaseline(files), reader(files));
 	expect(result.findings).toEqual([]);
 	expect(renderReport(result)).toContain("No drift");
+});
+
+test("a reviewed Markdown publication accepts only its exact bytes or the original pin", () => {
+	const files = upstreamFiles();
+	const baseline = fixtureBaseline(files);
+	const page = baseline.pages.find(({ url }) => url === pages.rest);
+	if (!page) throw new Error("Missing REST fixture.");
+	const path = mirrorPath(page.url);
+	const frontMatter = "---\nagent:\n  method: GET\n---\n\n";
+	const published = frontMatter + files[path];
+	page.publishedSha256 = sha256(published);
+	const findings = (markdown: string) =>
+		drift(baseline, reader({ ...files, [path]: markdown })).findings;
+
+	expect(findings(files[path])).toEqual([]);
+	expect(findings(published)).toEqual([]);
+	for (const changed of [`${published}\nNew field: duration.\n`, published.replace("GET", "POST")])
+		expect(findings(changed)).toEqual([
+			expect.objectContaining({ subject: page.url, change: "changed" }),
+		]);
 });
 
 test("a moved head with an unchanged catalog file passes and names the head", () => {
@@ -1457,6 +1478,18 @@ describe("Poyo.ai model pages (G7)", () => {
 	});
 });
 
+test("the committed baseline attaches both digests for every reviewed video Markdown publication", () => {
+	const { pages } = committedBaseline();
+	for (const [url, publication] of Object.entries(videoMarkdownPublications)) {
+		if (!publication) throw new Error(`Missing publication for ${url}`);
+		expect(pages.find((page) => page.url === url)).toMatchObject({
+			url,
+			sha256: publication.pinned,
+			publishedSha256: publication.published,
+		});
+	}
+});
+
 // Google's Gemini Omni delivery passage as read on 2026-12-10, markup removed.
 const geminiDelivery =
 	"When you configure &quot;delivery&quot;: &quot;uri&quot; in response_format , you must also specify gcs_uri . Omitting gcs_uri when &quot;delivery&quot; is &quot;uri&quot; returns a 400 INVALID_ARGUMENT error. Unary responses return the Cloud Storage URI in steps[].content[].uri and streaming responses return it in delta.uri . To return video bytes inline in the response instead, set &quot;delivery&quot;: &quot;inline&quot; and omit gcs_uri ( gcs_uri isn&#39;t supported when &quot;delivery&quot; is &quot;inline&quot; ). When inline delivery is used, video output is returned as a base64-encoded byte string alongside &quot;mime_type&quot;: &quot;video/mp4&quot; in steps[].content[].data (unary POST and GET ) or delta.data (SSE step.delta ). Unlike text or audio deltas, inline video isn&#39;t chunked across multiple step.delta events—each generated video is delivered as a single, complete base64 payload in one step.delta event. For large or high-resolution videos, use &quot;delivery&quot;: &quot;uri&quot; with gcs_uri to avoid large HTTP or single-event SSE response payloads.";
@@ -1465,7 +1498,7 @@ describe("evidence source pages", () => {
 	const baseline = committedBaseline();
 	const pages = baseline.pages.filter((page) => page.kind === "evidence-source");
 	test("each measured Save limit's docs page is watched at the digest its record ran under", () => {
-		expect(pages).toEqual(
+		expect(pages).toMatchObject(
 			evidenceSourcePages(baseline.pages.filter(({ kind }) => kind === "rest")),
 		);
 		expect(pages.filter(({ note }) => note.startsWith("measured Save: "))).toEqual([
@@ -1473,6 +1506,7 @@ describe("evidence source pages", () => {
 				kind: "evidence-source",
 				url: "https://docs.poyo.ai/api-manual/video-series/wan2.2-text-to-video-fast.md",
 				sha256: "6c3555aa59d1bd40b80a9ce8188bce5e99aac40c55ecfdd77a0541e574d0da61",
+				publishedSha256: "be209e95627d03b531214927219009134c99f4058ab6e3ec161ee6263b65a540",
 				note: "measured Save: wan2.2-text-to-video-fast text-to-video",
 			},
 		]);
@@ -1716,32 +1750,43 @@ describe("frame source pages", () => {
 				"https://www.alibabacloud.com/help/en/model-studio/legacy-wan-text-to-video-api-reference";
 			const tie =
 				"wan2.6-t2v : Default value is 1920*1080 (1080P). Available resolutions: all resolutions corresponding to 720P and 1080P.";
+			const tieMarkup =
+				"<p><code>wan2.6-t2v</code> : Default value is <code>1920*1080</code> (1080P). Available resolutions: all resolutions corresponding to 720P and 1080P.</p>";
 			const page = [
-				"<p>Example value: wan2.6-t2v.</p><p><code>wan2.6-t2v</code> : Default value is <code>1920*1080</code> (1080P). Available resolutions: all resolutions corresponding to 720P and 1080P.</p>",
+				"<p>Example value: wan2.6-t2v.</p><p>size <code>string</code> (Optional)</p>",
+				tieMarkup,
 				"<p>wan2.5-t2v-preview : Default value is 1920*1080 (1080P).</p>",
 				"<p>480P tier: The available video resolutions and their corresponding video aspect ratios are:</p><ul><li>832*480 ：16:9。</li><li>480*832 ：9:16。</li><li>624*624 ：1:1。</li></ul>",
-				"<p>720P tier: The available video resolutions and their corresponding video aspect ratios are:</p><ul><li>1280*720 ：16:9。</li><li>720*1280 ：9:16。</li><li>960*960 ：1:1。</li><li>1088*832 ：4:3。</li><li>832*1088 ：3:4。</li></ul>",
-				"<p>1080P tier: The available video resolutions and their corresponding video aspect ratios are:</p><ul><li>1920*1080 ： 16:9。</li><li>1080*1920 ： 9:16。</li><li>1440*1440 ： 1:1。</li><li>1632*1248 ： 4:3。</li><li>1248*1632 ： 3:4。</li></ul>",
+				"<p>720P tier: The available video resolutions and their corresponding video aspect ratios are:</p><ul><li><code>1280*720</code>: 16:9.</li><li>720*1280 : 9:16.</li><li>960*960 : 1:1.</li><li>1088*832 : 4:3.</li><li>832*1088 : 3:4.</li></ul>",
+				"<p>1080P tier: The available video resolutions and their corresponding video aspect ratios are:</p><ul><li>1920*1080 : 16:9.</li><li>1080*1920 : 9:16.</li><li>1440*1440 : 1:1.</li><li>1632*1248 : 4:3.</li><li>1248*1632 : 3:4.</li></ul>",
 				"<p>duration integer (Optional)</p><pre>size: 1280*720</pre>",
 			].join("\n");
-			expect(findings(url, page)).toEqual([]);
+			expect(findings(url, page, false)).toEqual([]);
 			const appended = page.replace(
-				"1248*1632 ： 3:4。</li>",
-				"1248*1632 ： 3:4。</li><li>2176*928 ：21:9。</li>",
+				"1248*1632 : 3:4.</li>",
+				"1248*1632 : 3:4.</li><li>2176*928 : 21:9.</li>",
 			);
-			expect(findings(url, appended)).toEqual(["1080P tier: added 2176*928"]);
+			expect(findings(url, appended, false)).toEqual(["1080P tier: added 2176*928"]);
 			// A frame written with spaces around its separator is the same frame.
 			const spaced = page.replace(
-				"1248*1632 ： 3:4。</li>",
-				"1248*1632 ： 3:4。</li><li>2176 * 928 ：21:9。</li><li>1440 x 1440 ：1:1。</li>",
+				"1248*1632 : 3:4.</li>",
+				"1248*1632 : 3:4.</li><li>2176 * 928 : 21:9.</li><li>1440 x 1440 : 1:1.</li>",
 			);
-			expect(findings(url, spaced)).toEqual(["1080P tier: added 2176*928"]);
-			expect(findings(url, page.replace("<li>960*960 ：1:1。</li>", ""))).toContainEqual(
+			expect(findings(url, spaced, false)).toEqual(["1080P tier: added 2176*928"]);
+			expect(findings(url, page.replace("<li>960*960 : 1:1.</li>", ""), false)).toContainEqual(
 				"720P tier: removed 960*960",
 			);
 			expect(
-				findings(url, page.replace("<p><code>wan2.6-t2v</code> : Default", "<p>Default")),
+				findings(url, page.replace("<p><code>wan2.6-t2v</code> : Default", "<p>Default"), false),
 			).toEqual([`quote not found: ${tie}`]);
+			// A matching sentence under another parameter cannot stand in for the size parameter.
+			expect(findings(url, page.replace(tieMarkup, "") + tieMarkup, false)).toEqual([
+				`quote not found: ${tie}`,
+			]);
+			// Keeping the same sizes and swapping their ratio mapping is still drift.
+			expect(findings(url, page.replace("832*1088 : 3:4.", "832*1088 : 4:3."), false)).toEqual([
+				expect.stringContaining("quote not found: 720P tier:"),
+			]);
 		});
 		test("Alibaba Cloud's Wan 3.0 guide: the model names, each frame mode's adaptive sentence and the reference-mode ratio", () => {
 			const url = "https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide";
