@@ -52,22 +52,23 @@ test("the built Video Studio shows all M8 holds and refuses direct extension cla
 		await expect(duration).toHaveValue("8");
 
 		await page.setViewportSize({ width: 320, height: 720 });
-		for (const [value, provider, blocker] of [
-			["seedance-2-5", "ToAPIs", "30-second limit"],
-			["toapis:seedance-2-5-flash", "ToAPIs", "30-second limit"],
-			["happywan", "Poyo.ai", "both directions"],
-			["happywan-prime", "Poyo.ai", "both directions"],
-			["toapis:happywan", "ToAPIs", "both directions"],
-			["toapis:happywan-prime", "ToAPIs", "both directions"],
-			["flux-3/extend-video", "Poyo.ai", "returned file"],
-			["toapis:wan3.0-video", "ToAPIs", "duration limits"],
-			["toapis:wan3.0-video-prime", "ToAPIs", "duration limits"],
-			["toapis:gemini-omni-1.1-flash-preview-official", "ToAPIs", "maximum length"],
-			["toapis:gemini-omni-flash-preview-official", "ToAPIs", "maximum length"],
+		for (const [value, provider, blocker, extendCount] of [
+			["seedance-2-5", "ToAPIs", "30-second limit", 1],
+			["toapis:seedance-2-5-flash", "ToAPIs", "30-second limit", 1],
+			["happywan", "Poyo.ai", "both directions", 1],
+			["happywan-prime", "Poyo.ai", "both directions", 1],
+			["toapis:happywan", "ToAPIs", "both directions", 0],
+			["toapis:happywan-prime", "ToAPIs", "both directions", 0],
+			["flux-3/extend-video", "Poyo.ai", "returned file", 0],
+			["toapis:wan3.0-video", "ToAPIs", "duration limits", 1],
+			["toapis:wan3.0-video-prime", "ToAPIs", "duration limits", 1],
+			["toapis:gemini-omni-1.1-flash-preview-official", "ToAPIs", "maximum length", 1],
+			["toapis:gemini-omni-flash-preview-official", "ToAPIs", "maximum length", 1],
 		] as const) {
 			await expect(picker.locator(`option[value="${value}"]`)).toHaveCount(1);
 			await picker.selectOption(value);
-			if (await extend.count()) await extend.press("Space");
+			await expect(extend, `${value} Extend video radio`).toHaveCount(extendCount);
+			if (extendCount === 1) await extend.press("Space");
 			await expect(review.getByRole("status")).toContainText(blocker);
 			await expect(review.getByRole("definition")).toHaveText([
 				provider,

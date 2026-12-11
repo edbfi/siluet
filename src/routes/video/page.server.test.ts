@@ -43,10 +43,12 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 		flashHint: flashSourceHint,
 		regularAcceptance: editAcceptance,
 	});
-	expect((data.reviewOnlyVideoRows as (typeof reviewOnlyVideoRows)[number][]).slice(0, -2)).toEqual(
-		[...reviewOnlyVideoRows],
-	);
-	expect(data.reviewOnlyVideoRows).toEqual(
+	const reviewRows = data.reviewOnlyVideoRows;
+	if (!Array.isArray(reviewRows)) throw new Error("Missing Video Studio review-only rows.");
+	expect(reviewRows.slice(0, reviewOnlyVideoRows.length)).toEqual([...reviewOnlyVideoRows]);
+	const extensionRows = reviewRows.slice(reviewOnlyVideoRows.length);
+	for (const row of extensionRows) expect(row).toMatchObject({ operations: ["video-extension"] });
+	expect(extensionRows).toEqual(
 		expect.arrayContaining(
 			["happywan", "happywan-prime"].map((model) =>
 				expect.objectContaining({ provider: "toapis", model, operations: ["video-extension"] }),
