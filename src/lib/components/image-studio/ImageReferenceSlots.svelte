@@ -121,6 +121,7 @@ async function show(index: number) {
 		helpId={`${id}-${group}-help`}
 		reference={references[index]}
 		localCopy={localCopies.forSlot(slot.key)}
+		fileStatus={localCopies.statusForSlot(slot.key)}
 		canMoveDown={index < references.length - 1}
 		reserveIdentity={() => reserveIdentity(referenceDraft)}
 		onSelect={(reference, privateName, replacementIdentity) =>

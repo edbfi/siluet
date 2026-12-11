@@ -6,10 +6,12 @@ import * as styles from "./local-copy-styles.ts";
 
 let {
 	copy,
+	status,
 	headingId,
 	label = null,
 }: {
 	copy: LocalCopy;
+	status: string;
 	headingId: string;
 	/** The slot this copy fills, such as "reference 2" or "source image", named when the edit has several files. */
 	label?: string | null;
@@ -46,8 +48,8 @@ const caption = $derived.by(() => {
 			<a href="/settings/privacy">Change metadata removal</a>.
 		{/if}
 	</p>
-	{#if copy.status}
-		<p class={copy.failed ? styles.failure : styles.note}>{copy.status}</p>
+	{#if status}
+		<p class={copy.failed ? styles.failure : styles.note}>{status}</p>
 	{/if}
 	{#if copy.stage}
 		{@const stage = copy.stage}

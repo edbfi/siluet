@@ -45,7 +45,7 @@ Use synthetic fixtures and the built app. Run the [development checks](../README
 Failures never mention the opt-out.
 
 - Neutral status: "The staged file is no longer available." · "The staged file expired."
-- Off status: "Checking the file…", then "File checked · Not cleaned." Alt text "Attached file"; no survival list.
+- With metadata removal off, follow the [Leg A staging phases](SPEC-upload-activity.md#leg-a-tab-to-server). After sending, show "Waiting for Siluet" until the staging reply. A successful reply shows "File checked · Not cleaned." Use "Attached file" as the alt text and omit the survival list.
 - Off details: "Metadata removal is off in Settings. Siluet checks this file on this computer and sends it unchanged."
 - Off Review: "**Not cleaned.** Metadata removal is off in Settings, so Siluet sends this file to {provider} unchanged, including any location, camera, authorship or AI-source metadata."
 - Rotated original (hashed terms only; the slot shows **Not cleaned**): "Providers do not document camera orientation; the result may come back rotated."

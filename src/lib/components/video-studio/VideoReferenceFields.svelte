@@ -14,6 +14,7 @@ export const referenceHelpIds = (count: number) => [
 <script lang="ts">
 import { tick } from "svelte";
 import * as style from "#lib/components/image-studio/image-review-styles.ts";
+import LocalCopyProgress from "#lib/components/image-studio/LocalCopyProgress.svelte";
 import type { LocalCopies } from "#lib/components/image-studio/local-copy.svelte.ts";
 import {
 	referenceAction,
@@ -24,7 +25,7 @@ import {
 	requestLegend,
 } from "#lib/components/image-studio/request-styles.ts";
 import { checkReferenceFile, referenceFileAccept } from "#lib/shared/image-studio/references.ts";
-import type { VideoComposerRow } from "#lib/shared/media-catalog/video-queue.ts";
+import type { VideoComposerRow } from "#lib/shared/media-catalog/queue-row.ts";
 import { maxWavAttachedBytes } from "#lib/shared/media-staging/limits.ts";
 import { h3ReferenceFileLimits } from "#lib/shared/video-studio/h3-local-references.ts";
 import {
@@ -188,7 +189,8 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 		{@const local = copies && (!fixed || (localWav && index === 1))}
 		{@const error = errors[referenceErrorKey(index + 1)]}
 		{@const file = local ? files[index] : null}
-		{@const copy = file ? copies?.at(index + 1) : null}
+		{@const staged = copies?.at(index + 1)}
+		{@const copy = file && staged?.file === file ? staged : null}
 		<div class={css({ display: "grid", gap: "0.25rem" })}>
 			{#if file}
 				<p class={requestLabel}>
@@ -216,7 +218,9 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 			{/if}
 			<p class={style.note} id={`${inputId(index)}-help`} role={file ? "status" : undefined}>
 				{file
-					? (copy?.status ?? "")
+					? copy
+						? (copies?.statusAt(index + 1) ?? "")
+						: ""
 					: kind === "video"
 						? urlHint(index)
 						: (values[index] && error) || urlHint(index)}
@@ -224,6 +228,9 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 					<br><span>{error}</span>
 				{/if}
 			</p>
+			{#if copy?.showsProgress && !fileErrors[index]}
+				<LocalCopyProgress {copy} {label} />
+			{/if}
 			{#if local}
 				{#if file}
 					<div class={actions}>

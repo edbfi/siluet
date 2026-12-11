@@ -6,10 +6,12 @@ import { isKlingSet } from "../gallery/kling-image-set";
 import { type DerivedVerifiedOperation, derivedVerifiedOperations } from "./derived-verified";
 import { isVideoQueueOperation } from "./queue-row";
 
-/** The input class G6b qualifies on minimax-h3-image's edit: 11–16 ordered references. */
-export const manyReferencesClass = "more than 10 references";
-/** The input class G6b qualifies on ideogram-v4.6-edit: `reference_image_urls` as guides. */
-export const secondRoleClass = "second-role reference";
+export {
+	manyReferencesClass,
+	poyoAccessNote,
+	secondRoleClass,
+	toapisAccessNote,
+} from "./review-evidence";
 
 /** Operations the derived image path supports. */
 export const imageOperations: ReadonlySet<string> = new Set([
@@ -113,13 +115,6 @@ export const customClass = ({ custom }: { readonly custom?: { readonly range?: u
 
 /** The pending reason a row takes when it sends an unqualified class. */
 export const unqualifiedClass = (name: string) => `class not yet qualified: ${name}`;
-
-/** Shown on every derived Poyo.ai Review (spec, condition 5). */
-export const poyoAccessNote =
-	"Poyo.ai does not publish per-key model access. Siluet has checked only that this key works.";
-/** ToAPIs lists the models each key can use; Siluet reads that list before a ToAPIs row queues. */
-export const toapisAccessNote =
-	"ToAPIs lists the models this key can use. Siluet queues only a model that list includes.";
 
 /**
  * The D4 states a derived row may queue in: the projection admits only these. A closed-absent row
