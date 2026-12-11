@@ -110,11 +110,11 @@ function jsonObjectAt(text: string, start: number): string | undefined {
 }
 
 /** Native JSON parsing validates the syntax first. Only object keys have a colon after them. */
+const jsonTokens = /("(?:[^"\\]|\\.)*")([ \t\r\n]*:[ \t\r\n]*)?|[{}]/g;
+
 function hasDuplicateProperties(json: string): boolean {
 	const objects: Set<string>[] = [];
-	for (const [token, literal, property] of json.matchAll(
-		/("(?:[^"\\]|\\.)*")([ \t\r\n]*:)?|[{}]/g,
-	)) {
+	for (const [token, literal, property] of json.matchAll(jsonTokens)) {
 		if (token === "{") objects.push(new Set());
 		else if (token === "}") objects.pop();
 		else if (property) {
@@ -125,6 +125,55 @@ function hasDuplicateProperties(json: string): boolean {
 		}
 	}
 	return false;
+}
+
+/** Flight model rows end at a newline. A T row has a hexadecimal UTF-8 byte length instead. */
+function* flightModelRows(payload: string): Iterable<string> {
+	const bytes = Buffer.from(payload);
+	const invalid = new Error("Invalid Flight record.");
+	let start = 0;
+	while (start < bytes.length) {
+		const colon = bytes.indexOf(":", start);
+		if (colon < 0 || !/^[0-9a-f]*$/.test(bytes.toString("utf8", start, colon))) {
+			throw invalid;
+		}
+		const body = colon + 1;
+		if (bytes[body] === "T".charCodeAt(0)) {
+			const comma = bytes.indexOf(",", body + 1);
+			if (comma < 0) throw invalid;
+			const length = bytes.toString("utf8", body + 1, comma);
+			if (!/^[0-9a-f]+$/.test(length)) throw invalid;
+			start = comma + 1 + Number.parseInt(length, 16);
+			if (start > bytes.length) throw invalid;
+		} else {
+			const end = bytes.indexOf("\n", body);
+			if (end < 0) throw invalid;
+			const row = bytes.toString("utf8", body, end);
+			if (/^[ \t\r]*[[{]/.test(row)) yield row;
+			start = end + 1;
+		}
+	}
+}
+
+function readStandardQuoteJson(payload: string, title: string): string {
+	const rateMaps: string[] = [];
+	try {
+		for (const row of flightModelRows(payload)) {
+			// Only scan keys in valid JSON. Preserve their original spelling to detect duplicates
+			// that JSON.parse would collapse in the enclosing record or in the rate map.
+			JSON.parse(row);
+			for (const match of row.matchAll(jsonTokens)) {
+				if (match[2] && JSON.parse(match[1]) === quoteMarker) {
+					rateMaps.push(jsonObjectAt(row, match.index + match[0].length) ?? "");
+				}
+			}
+		}
+	} catch {
+		throw new Error(`Unreadable ToAPIs ${title} quote data.`);
+	}
+	if (rateMaps.length !== 1)
+		throw new Error(`The ToAPIs ${title} quote data is ambiguous or missing.`);
+	return rateMaps[0];
 }
 
 /** The page's quote data by model, read from its flight strings in order. */
@@ -147,13 +196,17 @@ function readQuoteData(
 			}
 		})
 		.join("");
-	const key = `"${quoteMarker}":`;
-	const start = payload.indexOf(key);
-	// Any other copy, escaped or not, makes the source ambiguous.
-	if (start < 0 || payload.indexOf(key, start + 1) >= 0 || html.split(quoteMarker).length !== 2) {
-		throw new Error(`The ToAPIs ${title} quote data has changed or is missing.`);
+	let json: string;
+	if (requireUniqueProperties) {
+		json = readStandardQuoteJson(payload, title);
+	} else {
+		const key = `"${quoteMarker}":`;
+		const start = payload.indexOf(key);
+		if (start < 0 || payload.indexOf(key, start + 1) >= 0 || html.split(quoteMarker).length !== 2) {
+			throw new Error(`The ToAPIs ${title} quote data has changed or is missing.`);
+		}
+		json = jsonObjectAt(payload, start + key.length) ?? "";
 	}
-	const json = jsonObjectAt(payload, start + key.length) ?? "";
 	let data: unknown;
 	try {
 		data = JSON.parse(json);

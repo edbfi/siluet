@@ -546,13 +546,40 @@ test("Seedream 5.5 continues to accept its pricing section without a card marker
 
 const flightFragment = (json: string) => JSON.stringify(json).slice(1, -1);
 
-test("reads Standard with an escaped property name and JSON punctuation inside a string", () => {
+test.each(['"plain\ntext":', 'café 🖼️\nf1:{"initialPricingRatesByModel":{}}\n'])(
+	"reads Standard past an unrelated Flight text record (%j)",
+	(text) => {
+		const record = `f0:T${Buffer.byteLength(text).toString(16)},${text}`;
+		const html = guidePage({ ...bananaGuide, tail: flightScripts(record, 3) });
+		expect(readGuide(html, standardSpec)).toEqual({
+			rates: bananaRates.map(([resolution, usd]) => ({ tier: { resolution }, usd: String(usd) })),
+			references: { covered: 14 },
+		});
+	},
+);
+
+test("reads Standard with escaped property names and JSON punctuation inside a string", () => {
 	const guide = bananaRecord((value) => ({ ...value, note: '}, "key": "other", {' }));
-	const html = guidePage(guide).replace(
-		flightFragment('"key":"resolution=1K"'),
-		flightFragment(String.raw`"\u006bey" : "resolution=1K"`),
-	);
+	const html = guidePage(guide)
+		.replace(
+			flightFragment('"initialPricingRatesByModel":'),
+			flightFragment(String.raw`"\u0069nitialPricingRatesByModel" : `),
+		)
+		.replace(
+			flightFragment('"key":"resolution=1K"'),
+			flightFragment(String.raw`"\u006bey" : "resolution=1K"`),
+		);
 	expect(readGuide(html, standardSpec).rates).toHaveLength(4);
+});
+
+test("gaps Standard when its enclosing record repeats the decoded rate-map key", () => {
+	const property = flightFragment('"initialModel":');
+	const replacement = flightFragment(
+		String.raw`"\u0069nitialPricingRatesByModel":{},"initialModel":`,
+	);
+	const html = guidePage(bananaGuide);
+	expect(html).toContain(property);
+	expect(() => readGuide(html.replace(property, replacement), standardSpec)).toThrow("ambiguous");
 });
 
 test.each([
