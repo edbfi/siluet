@@ -18,6 +18,14 @@ test("the format inventory separates local and public references with exact oper
 			(line) => line.includes("`mai-image-2.7`") && line.includes("WebP | Local file | Held"),
 		),
 	).toBe(true);
+	const qwen = lines.filter((line) => line.includes("`qwen-image-3.0`"));
+	expect(qwen).toHaveLength(4);
+	expect(qwen).toContainEqual(
+		expect.stringMatching(
+			/reference-image-edit` \| `image_urls` \| WebP \| Local file \| Held — sole still WebP awaits hosted qualification/,
+		),
+	);
+	expect(qwen).toContainEqual(expect.stringMatching(/GIF \| Local file \| Provider unsupported/));
 	expect(lines.some((line) => line.includes("`text-to-image`"))).toBe(false);
 	expect(
 		lines.some(

@@ -260,12 +260,18 @@ import type { Plugin } from "vite";
  * The Wan 2.6 size admission on main at 07d799d emitted 723,338 bytes. Keeping video Review
  * representatives out of the browser reduced that to 720,984 bytes, leaving 4,008 bytes
  * under the same ceiling.
- * After integrating main at 7a02139, the Jobs preview with the narrow picker and Wan 2.6
- * emits 713,527 bytes in both production and WAV fixture builds, leaving 11,465 bytes under
- * the cap and 9,417 beyond the 2 KiB reserve. With the same jobs and settings, authenticated
- * identity-encoded /image/__data.json grows from 35,276 to 43,559 bytes in both builds.
- * /video/__data.json grows from 564 to 10,652 bytes in production and from 571 to 10,660
- * in the WAV fixture. Both pickers keep their ordering and the Video picker keeps its Seedance note.
+ * After integrating main at 7a02139, the Jobs preview at 4adb5dd with the narrow picker and
+ * Wan 2.6 emitted 713,527 bytes in production and with the WAV fixture, leaving 11,465 bytes
+ * under the cap and 9,417 beyond the 2 KiB reserve. With the same jobs and settings, authenticated
+ * identity-encoded /image/__data.json grew from 35,276 to 43,559 bytes in both builds.
+ * /video/__data.json grew from 564 to 10,652 bytes in production and from 571 to 10,660
+ * in the WAV fixture. Both pickers kept their ordering and the Video picker kept its Seedance note.
+ * With main at b002a2c (Qwen still WebP qualification), the corresponding main and merged Jobs
+ * preview builds emitted 721,314 and 713,851 bytes in production and with the WAV fixture.
+ * The Qwen fixture emitted 721,556 and 714,089 bytes. The merged builds leave 11,141 and
+ * 10,903 bytes under the cap, respectively. Authenticated Image and Video response sizes match
+ * the earlier measured pairs in production and with the WAV fixture. The Qwen fixture matches
+ * production response sizes. Both pickers retain their ordered options and Video's Seedance note.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on

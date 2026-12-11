@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import sharp from "sharp";
+import type { qwenWebpProfile } from "../../../shared/image-studio/local-webp";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import type { PreparedStageMedia, WavStageProfile } from "../../../shared/media-staging/descriptor";
+import { maxLocalWebpBytes } from "../../../shared/media-staging/limits";
 import { mediaCleaning } from "../../db/media-cleaning";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { BodyLimitError, readBounded } from "../../http/read-bounded";
@@ -229,24 +231,37 @@ export function createMediaPreparation(
 		signal: AbortSignal,
 		commit: (media: PreparedMedia, stop: PreparationStop) => Promise<T>,
 		noted?: NoteSetting,
+		profile?: typeof qwenWebpProfile,
 	) =>
 		prepare(
 			source,
 			signal,
 			commit,
 			{
-				limit: maxPreparationBytes,
+				limit: profile ? maxLocalWebpBytes : maxPreparationBytes,
 				received(input) {
-					if (!imageMime(input)) throw failure("format");
+					const mime = imageMime(input);
+					if (profile && mime !== "image/webp")
+						throw new PreparationError("format", [
+							"Unsupported image format.",
+							"Choose a still SDR WebP.",
+						]);
+					if (!mime) throw failure("format");
 				},
-				stop: failure,
+				stop: (code) =>
+					profile && code === "limit"
+						? new PreparationError("limit", [
+								"The WebP exceeds 10 MB.",
+								"Export a smaller still SDR WebP.",
+							])
+						: failure(code),
 				failed: refusal,
 				async process(input, cleaning, { signal }, check) {
 					const mime = imageMime(input);
 					if (!mime) throw failure("format");
 					const webp =
 						mime === "image/webp"
-							? await prepareWebp(input, { clean: cleaning.enabled, signal })
+							? await prepareWebp(input, { clean: cleaning.enabled, signal, profile })
 							: null;
 					const cleaned =
 						webp ??

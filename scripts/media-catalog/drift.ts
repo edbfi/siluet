@@ -636,13 +636,28 @@ export function committedBaseline(): Baseline {
 	);
 	// The ledger's ToAPIs model list and public catalog and the docs index, as Markdown, at their
 	// recorded digests, then each descriptor's page at the digest it binds.
-	const { keyList, snapshot } = ledger.providers.toapis.sources;
+	const {
+		sources: { keyList, snapshot, upload, imageStatus },
+		lifecycleMarkdownPins,
+	} = ledger.providers.toapis;
 	const { modelList, catalog, index, llms } = toapisPages.pages;
 	const toapis: WatchedPage[] = [
 		{ ...modelList, kind: "toapis-model-list", url: `${keyList}.md` },
 		{ ...catalog, kind: "toapis-catalog", url: `${snapshot}.md` },
 		{ ...index, kind: "toapis-index" },
 		{ ...llms, kind: "toapis-index" },
+		{
+			kind: "toapis-guide",
+			url: `${upload}.md`,
+			sha256: lifecycleMarkdownPins.upload,
+			note: "Qwen local WebP multipart upload and receipt",
+		},
+		{
+			kind: "toapis-guide",
+			url: `${imageStatus}.md`,
+			sha256: lifecycleMarkdownPins.imageStatus,
+			note: "Qwen image task envelope and result expiry",
+		},
 		{
 			kind: "toapis-guide",
 			url: "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation.md",

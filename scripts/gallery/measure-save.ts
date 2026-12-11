@@ -5,7 +5,8 @@
 // disk through an injected transport into the production download, verification and
 // publication, in a temporary data directory. It prints
 // one line, `GALLERY-BUDGET ` and its JSON figures, also appended to $GITHUB_STEP_SUMMARY when
-// set. Times are recorded; only peak RSS is ever gated.
+// set. The combined Qwen measurement also requires two native pixel pipelines to be in
+// flight while both Gallery read buffers are held.
 //
 // - save <file>: one download, verification and publication.
 // - saves <file> <file>: two saves through the Save worker, with its two transfers and one
@@ -35,7 +36,9 @@ import type { RuntimeInstallation } from "../../src/lib/server/db/runtime-instal
 import type { Transport } from "../../src/lib/server/services/gallery/download";
 import { imageJobContract } from "../../src/lib/server/services/queue/contract";
 import { galleryProfile, largeImageKeys } from "../../src/lib/shared/gallery/limits";
+import { qwenWebpProfile } from "../../src/lib/shared/image-studio/local-webp";
 import type { WavPreparationMeasurement } from "../media-cleanup/wav-preparation";
+import { trackDecodeOverlap } from "./decode-overlap";
 
 // The calibration runs before the database, sharp and the Gallery modules load, because their
 // start-up peak would otherwise hide it; they load afterwards.
@@ -221,8 +224,9 @@ const counter = (concurrency: Concurrency, name: string) => {
 			concurrency[name] = Math.max(Number(concurrency[name]), ++running);
 			let left = false;
 			return () => {
-				if (!left) running--;
+				if (left) return;
 				left = true;
+				running--;
 			};
 		},
 		async around<T>(work: () => Promise<T>) {
@@ -248,7 +252,7 @@ async function workerSaves(
 	concurrency: Concurrency,
 	stages: Record<string, number>,
 	job: ProfileJob,
-	verifying: (isActive: () => boolean) => void = () => {},
+	verifying?: (isActive: () => boolean) => void,
 	members = 0,
 ) {
 	const ids = paths.map(() => crypto.randomUUID());
@@ -287,7 +291,7 @@ async function workerSaves(
 		verify: (...args) =>
 			verifications.around(() => {
 				const number = ++verified;
-				verifying(() => verifications.running === 1 && verified === number);
+				verifying?.(() => verifications.running === 1 && verified === number);
 				return timed(stages, `verify${number}`, () => modules.verifyImage(...args));
 			}),
 	});
@@ -655,9 +659,49 @@ async function prepare(modules: Modules, installation: RuntimeInstallation, path
 	return prepareMedia(bytes, new AbortController().signal, async () => "prepared");
 }
 
+/** Set up the Qwen stage before timing any preparation or opening the Gallery reads. */
+async function createQwenPreparation(
+	modules: Modules,
+	installation: RuntimeInstallation,
+	enabled: boolean,
+) {
+	const [{ createScratchPool }, { createStages }] = await Promise.all([
+		import("../../src/lib/server/services/media-staging/scratch"),
+		import("../../src/lib/server/services/media-staging/stages"),
+	]);
+	const scratch = createScratchPool(installation);
+	await scratch.reclaim();
+	const stages = createStages(await scratch.scope("image"));
+	const scope = { owner: "fixture", session: "fixture", draft: crypto.randomUUID() };
+	const prepareMedia = modules.createMediaPreparation(installation, {
+		readCleaning: async () => ({ enabled, revision: 0 }),
+	});
+	return {
+		async prepare(path: string) {
+			const stage = await prepareMedia(
+				Bun.file(path).stream(),
+				new AbortController().signal,
+				(media, stop) => stages.put(scope, media, stop),
+				undefined,
+				qwenWebpProfile,
+			);
+			if (stage.mime !== "image/webp" || stage.transform !== (enabled ? "none" : "original"))
+				throw new Error("Preparation produced an unexpected stage.");
+			return "prepared";
+		},
+		async close() {
+			await stages.close();
+			if (scratch.used !== 0) throw new Error("Preparation left a scratch reservation.");
+		},
+	};
+}
+
+type QwenPreparation = Awaited<ReturnType<typeof createQwenPreparation>>;
+
 type Run = {
 	outcomes: (string | null)[];
 	concurrency?: Concurrency;
+	decodeOverlap?: ReturnType<ReturnType<typeof trackDecodeOverlap>["evidence"]>;
 	disk?: Awaited<ReturnType<typeof backoffSaves>>["disk"];
 	wav?: WavPreparationMeasurement;
 };
@@ -671,6 +715,7 @@ async function run(
 	stages: Record<string, number>,
 	setup: () => Promise<void>,
 	directory: string,
+	qwen?: QwenPreparation,
 ): Promise<Run> {
 	const concurrency: Concurrency = {};
 	if (scenario === "backoff") {
@@ -692,7 +737,11 @@ async function run(
 		if (!path || paths.length !== 1) throw new Error("Preparation takes one file.");
 		await setup();
 		return {
-			outcomes: [await timed(stages, "cleanup", () => prepare(modules, installation, path))],
+			outcomes: [
+				await timed(stages, "cleanup", () =>
+					qwen ? qwen.prepare(path) : prepare(modules, installation, path),
+				),
+			],
 		};
 	}
 	if (scenario === "save") {
@@ -763,12 +812,14 @@ async function run(
 		stages,
 		setup,
 		async (isOverlapping) => {
-			if (!wavPreparation) return prepare(modules, installation, cleanupPath);
+			if (!wavPreparation)
+				return qwen ? qwen.prepare(cleanupPath) : prepare(modules, installation, cleanupPath);
 			using slot = modules.acquirePreparation(installation);
 			wav = await slot.track(wavPreparation.measureWavPreparation(cleanupPath, 32_000_000, true));
 			wavDuringVerify = isOverlapping();
 			return wav.outcome;
 		},
+		!!qwen,
 	);
 	if (wavDuringVerify !== undefined) result.concurrency.wavDuringVerify = wavDuringVerify;
 	return { ...result, wav };
@@ -811,6 +862,7 @@ async function combinedGallery(
 	stages: Record<string, number>,
 	setup: () => Promise<void>,
 	prepareCleanup: (isOverlapping: () => boolean) => Promise<string>,
+	checkDecodeOverlap = false,
 ) {
 	const readPath = paths[2];
 	const concurrency: Concurrency = {};
@@ -824,48 +876,77 @@ async function combinedGallery(
 	);
 	// The next pair holds its buffers until the saves and the cleanup finish.
 	const held = await Promise.all([0, 1].map(() => openRead(modules, gallery, saved.id, reads)));
-	const cleanup = Promise.withResolvers<string>();
-	void cleanup.promise.catch(() => {}); // The saves settle before the cleanup result is checked.
+	using trace = checkDecodeOverlap
+		? trackDecodeOverlap(modules.sharp, () => reads.running)
+		: undefined;
+	const saveModules = trace
+		? {
+				...modules,
+				verifyImage: (...args: Parameters<Modules["verifyImage"]>) =>
+					trace.during("gallery", () => modules.verifyImage(...args)),
+			}
+		: modules;
 	let cleaning: Promise<string> | undefined;
 	concurrency.overlapped = false;
-	const outcomes = await timed(stages, "combined", async () => {
-		const saves = workerSaves(
-			modules,
-			installation,
-			paths.slice(0, 2),
-			concurrency,
-			stages,
-			job,
-			(isVerifying) => {
-				// Start preparation when the first verification takes its slot.
-				if (cleaning) return;
-				const isOverlapping = () => isVerifying() && reads.running === 2;
-				concurrency.overlapped = isOverlapping();
-				cleaning = timed(stages, "cleanup", () => prepareCleanup(isOverlapping));
-				cleaning.then(cleanup.resolve, cleanup.reject);
-			},
-		);
-		const saveOutcomes = await saves;
-		if (!cleaning) throw new Error("No Save verification started the preparation.");
-		const prepared = await cleanup.promise;
-		const digests = [...finished, ...(await Promise.all(held.map(drain)))];
-		return [
-			...saveOutcomes,
-			...digests.map((digest) => (digest === saved.digest ? "read" : "mismatch")),
-			prepared,
-		];
-	});
-	return { outcomes, concurrency, stagesMs: stages };
+	try {
+		const outcomes = await timed(stages, "combined", async () => {
+			const saveOutcomes = await workerSaves(
+				saveModules,
+				installation,
+				paths.slice(0, 2),
+				concurrency,
+				stages,
+				job,
+				(isVerifying) => {
+					if (cleaning) return;
+					const isOverlapping = () => isVerifying() && reads.running === 2;
+					if (!trace) concurrency.overlapped = isOverlapping();
+					const work = () => prepareCleanup(isOverlapping);
+					cleaning = timed(stages, "cleanup", () =>
+						trace ? trace.during("preparation", work) : work(),
+					);
+					void cleaning.catch(() => {}); // The saves settle before preparation is checked.
+				},
+			);
+			if (!cleaning) throw new Error("No Save verification started the preparation.");
+			const prepared = await cleaning;
+			const digests = [...finished, ...(await Promise.all(held.map(drain)))];
+			return [
+				...saveOutcomes,
+				...digests.map((digest) => (digest === saved.digest ? "read" : "mismatch")),
+				prepared,
+			];
+		});
+		const decodeOverlap = trace?.evidence();
+		if (decodeOverlap) {
+			concurrency.overlapped = decodeOverlap.sample !== null;
+			if (!concurrency.overlapped)
+				throw new Error(
+					`No paired native pixel pipelines were observed in flight while both Gallery read buffers were held. ${JSON.stringify(decodeOverlap)}`,
+				);
+		}
+		return { outcomes, concurrency, decodeOverlap, stagesMs: stages };
+	} finally {
+		await Promise.allSettled(held.map((response) => response.body?.cancel()));
+		await cleaning?.catch(() => {});
+	}
 }
 
-export async function measure(scenario: Scenario, profile: ProfileName, paths: readonly string[]) {
+export async function measure(
+	scenario: Scenario,
+	profile: ProfileName,
+	paths: readonly string[],
+	qwen?: { enabled: boolean },
+) {
 	const calibration = calibrate();
 	// Release the calibration buffer before the scenario, so it reuses those pages.
 	Bun.gc(true);
 	const modules = await load();
 	const directory = await mkdtemp(join(tmpdir(), "siluet-measure-"));
 	const installation = await modules.openRuntimeInstallation(directory);
+	let qwenPreparation: QwenPreparation | undefined;
 	try {
+		if (qwen) qwenPreparation = await createQwenPreparation(modules, installation, qwen.enabled);
 		await modules.providerStore(installation).save("poyo", "fixture-key", Date.now(), true, 0);
 		const stages: Record<string, number> = {};
 		let before = 0;
@@ -877,7 +958,7 @@ export async function measure(scenario: Scenario, profile: ProfileName, paths: r
 			before = peak() * calibration.unit;
 			start = performance.now();
 		};
-		const { outcomes, concurrency, disk, wav } = await run(
+		const { outcomes, concurrency, decodeOverlap, disk, wav } = await run(
 			scenario,
 			profileJobs[profile],
 			modules,
@@ -886,6 +967,7 @@ export async function measure(scenario: Scenario, profile: ProfileName, paths: r
 			stages,
 			setup,
 			directory,
+			qwenPreparation,
 		);
 		stages.total = Math.round(performance.now() - start);
 		const after = peak() * calibration.unit;
@@ -896,6 +978,7 @@ export async function measure(scenario: Scenario, profile: ProfileName, paths: r
 			files: paths.map((path) => basename(path)),
 			outcomes,
 			...(concurrency && { concurrency }),
+			...(decodeOverlap && { decodeOverlap }),
 			...(disk && { disk }),
 			...(wav && { wav }),
 			runner: { platform: process.platform, arch: process.arch, bun: Bun.version },
@@ -905,18 +988,27 @@ export async function measure(scenario: Scenario, profile: ProfileName, paths: r
 			stagesMs: stages,
 		};
 	} finally {
-		await installation.close();
-		await rm(directory, { recursive: true, force: true });
+		try {
+			await qwenPreparation?.close();
+		} finally {
+			await installation.close();
+			await rm(directory, { recursive: true, force: true });
+		}
 	}
 }
 
 if (import.meta.main) {
 	const [scenario, profile, ...paths] = Bun.argv.slice(2);
+	const mode = paths.at(-1);
+	const qwen =
+		mode === "--qwen-cleaned" || mode === "--qwen-original"
+			? { enabled: paths.pop() === "--qwen-cleaned" }
+			: undefined;
 	if (!scenarios.includes(scenario as Scenario))
 		throw new Error(`Unknown scenario: ${scenario ?? "none"}.`);
 	if (!profile || !Object.hasOwn(profileJobs, profile))
 		throw new Error(`Unknown profile: ${profile ?? "none"}.`);
-	const line = `GALLERY-BUDGET ${JSON.stringify(await measure(scenario as Scenario, profile as ProfileName, paths))}`;
+	const line = `GALLERY-BUDGET ${JSON.stringify(await measure(scenario as Scenario, profile as ProfileName, paths, qwen))}`;
 	console.log(line);
 	if (process.env.GITHUB_STEP_SUMMARY)
 		await appendFile(process.env.GITHUB_STEP_SUMMARY, `\n\`\`\`\n${line}\n\`\`\`\n`);

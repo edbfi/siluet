@@ -3,10 +3,10 @@ import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import bundledPrice from "../../../../../pricing/v1/poyo.json";
 import bundledBasis from "../../../../../pricing/v1/poyo-basis.json";
-import { briaWebp } from "../../../../../tests/fixtures/bria-webp";
+import { localWebp } from "../../../../../tests/fixtures/local-webp";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
-import { briaWebpKey } from "../../../shared/image-studio/bria-webp";
 import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
+import { briaWebpKey } from "../../../shared/image-studio/local-webp";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { imageJobStore } from "../../db/image-job-store";
 import { claimOwner } from "../../db/owner-session.fixture";
@@ -63,7 +63,7 @@ test.each([true, false])(
 			const stages = await openTestStages(installation);
 			const signal = new AbortController().signal;
 			const prepare = createMediaPreparation(installation);
-			const file = await briaWebp(true);
+			const file = await localWebp(true);
 			const stage = await prepare(file.buffer, signal, (media, stop) =>
 				stages.put(owner, media, stop),
 			);
@@ -162,7 +162,7 @@ test.each([
 		const now = Date.parse(bundledPrice.confirmedAt);
 		let clock = now;
 		const owner = { owner: "creator", session: "bria-receipt-session", draft: crypto.randomUUID() };
-		const file = await briaWebp(false);
+		const file = await localWebp(false);
 		const url = "https://files.example.org/bria-receipt.webp?sig=fixture-bria-only";
 		const uploads: File[] = [];
 		const requests: unknown[] = [];
