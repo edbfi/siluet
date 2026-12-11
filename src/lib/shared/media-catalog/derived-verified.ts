@@ -14,6 +14,7 @@ import {
 	klingV3TextKey,
 	miniImageAudioKey,
 	miniTextKey,
+	wan26TextKey,
 	wanTextKey,
 } from "./toapis-video-rows";
 
@@ -142,6 +143,12 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		evidence: { d4: "open-absent" },
 	},
 	{
+		key: wan26TextKey,
+		classes: ["enum", "integer", "boolean", "optional seed"],
+		profile: "toapis-wan26-text",
+		evidence: { d4: "open-absent" },
+	},
+	{
 		// The `ratio` wire on text-to-video with uncorrelated recovery (G11a Wan 3.0 amendment): one
 		// POST without a business ID, reads by the acknowledged task ID, either submit object, and a
 		// container settled by its own paid check.
@@ -241,6 +248,7 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		evidence: { d4: "declared" },
 	},
 	// H3 Max's starting and ending frames (G8, G8c); its text remains a released operation.
+	// Keep these rows as literals so the client bundler can drop the unused video list.
 	{
 		key: {
 			provider: "poyo",

@@ -251,6 +251,9 @@ import type { Plugin } from "vite";
  * Reusing the field tables for both providers' image rows and sharing the video cells' wire names
  * and values reduced the standalone M5 build to 710,043 emitted bytes, 14,949 under the ceiling.
  * Expanded rows retain their values and property order.
+ * The Wan 2.6 size admission on main at 07d799d emitted 723,338 bytes. Keeping video Review
+ * representatives out of the browser reduced that to 720,984 bytes, leaving 4,008 bytes
+ * under the same ceiling.
  * The provider support report on the Diagnostics log base emitted 719,746 bytes,
  * leaving 5,246 bytes under the same ceiling.
  * On the merged D2 diagnostics spec base (6d7ea75), the client emitted 710,331 bytes.
@@ -269,6 +272,14 @@ import type { Plugin } from "vite";
  * responses grow from 35,294 to 43,578 bytes on Image (+8,284) and from 582 to 10,791 on Video
  * (+10,209). In the WAV fixtures, Image is the same and Video grows from 574 to 10,782 (+10,208).
  * The built pickers retain all 242 options and their 82 Review-only panels.
+ * With main 7a02139 (Wan 2.6 explicit sizes), production and WAV fixture builds each emit
+ * 718,983 bytes (6,009 free), 2,001 fewer than main's 720,984. The G14c fixture emits
+ * 718,967 bytes (6,025 free), versus 720,968 on main. On a fresh claimed installation,
+ * uncompressed authenticated `__data.json?x-sveltekit-invalidated=01` grows from 35,294 to 43,578
+ * bytes on Image (+8,284) and from 582 to 10,671 on Video (+10,089) in production and G14c.
+ * In the WAV fixtures, Image is the same and Video grows from 574 to 10,662 (+10,088).
+ * All 242 picker options and 81 Review-only panels match main, including the two held ToAPIs
+ * Hailuo models. Wan 2.6 is a Queue choice on both builds.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
