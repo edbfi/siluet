@@ -491,7 +491,7 @@ const bananaRow = (index: number, patch: Record<string, unknown>) =>
 
 test("the ordinary table selects the Standard rows even when other modes share their rates", () => {
 	const scrambled = bananaRecord((value) => ({ ...value, rows: rows(value).reverse() }));
-	expect(readGuide(guidePage(scrambled), standardSpec)).toEqual({
+	expect(readGuide(guidePage({ ...scrambled, chunks: 7 }), standardSpec)).toEqual({
 		rates: bananaRates.map(([resolution, usd]) => ({ tier: { resolution }, usd: String(usd) })),
 		references: { covered: 14 },
 	});
@@ -503,6 +503,79 @@ test("an explicit zero reference surcharge agrees with the Standard terms", () =
 		capabilities: { reference_image: { input_image_unit_price: 0 } },
 	};
 	expect(readGuide(guidePage(guide), standardSpec).references).toEqual({ covered: 14 });
+});
+
+const cardMarker = ' data-single-model-pricing-card=""';
+
+test.each([
+	["no card marker", (html: string) => html.replace(cardMarker, "")],
+	[
+		"only a commented card marker",
+		(html: string) =>
+			html
+				.replace(cardMarker, "")
+				.replace("</section>", `<!-- <div${cardMarker}></div> --></section>`),
+	],
+	[
+		"a second card",
+		(html: string) => html.replace("</section>", `<div${cardMarker}></div></section>`),
+	],
+	[
+		"the selector beside the card",
+		(html: string) =>
+			html
+				.replace(taskModeSelector(), "")
+				.replace(`<div${cardMarker}>`, `${taskModeSelector()}<div${cardMarker}>`),
+	],
+	[
+		"the table beside the card",
+		(html: string) =>
+			html
+				.replace(cardMarker, "")
+				.replace(taskModeSelector(), `<div${cardMarker}>${taskModeSelector()}</div>`),
+	],
+])("gaps Standard for %s", (_, change) => {
+	expect(() => readGuide(change(guidePage(bananaGuide)), standardSpec)).toThrow();
+});
+
+test("Seedream 5.5 continues to accept its pricing section without a card marker", () => {
+	expect(readGuide(guidePage(seedream55).replace(cardMarker, ""), seedreamSpec)).toEqual(
+		seedreamRates,
+	);
+});
+
+const flightFragment = (json: string) => JSON.stringify(json).slice(1, -1);
+
+test("reads Standard with an escaped property name and JSON punctuation inside a string", () => {
+	const guide = bananaRecord((value) => ({ ...value, note: '}, "key": "other", {' }));
+	const html = guidePage(guide).replace(
+		flightFragment('"key":"resolution=1K"'),
+		flightFragment(String.raw`"\u006bey" : "resolution=1K"`),
+	);
+	expect(readGuide(html, standardSpec).rates).toHaveLength(4);
+});
+
+test.each([
+	['"key":"resolution=1K"', '"key":"resolution=1K|task=layer","key":"resolution=1K"'],
+	[
+		'"key":"resolution=1K"',
+		String.raw`"\u006bey":"resolution=1K|task=layer","key":"resolution=1K"`,
+	],
+	[
+		'"params":{"resolution":"1K"}',
+		'"params":{"resolution":"1K","task":"layer"},"params":{"resolution":"1K"}',
+	],
+	[
+		'"params":{"resolution":"2K","task":"upscale"}',
+		'"params":{"resolution":"2K","task":"layer","task":"upscale"}',
+	],
+	['"charge_type":"per_image"', '"charge_type":"per_request","charge_type":"per_image"'],
+])("gaps Standard for duplicate properties in %s", (original, ambiguous) => {
+	const html = guidePage(bananaGuide);
+	expect(html).toContain(flightFragment(original));
+	expect(() =>
+		readGuide(html.replace(flightFragment(original), flightFragment(ambiguous)), standardSpec),
+	).toThrow("duplicate JSON properties");
 });
 
 test.each([
@@ -518,6 +591,24 @@ test.each([
 		},
 	],
 	["duplicate selector", { ...bananaGuide, controls: taskModeSelector() + taskModeSelector() }],
+	[
+		"two buttons with joined labels and states",
+		{
+			...bananaGuide,
+			controls:
+				'<div role="group" aria-label="Task Mode"><button aria-pressed="false">Generate / Edit=true,Image Upscale</button><button aria-pressed="false">Layered Images</button></div>',
+		},
+	],
+	[
+		"an extra task button",
+		{
+			...bananaGuide,
+			controls: taskModeSelector().replace(
+				"</div>",
+				'<button aria-pressed="false">Other</button></div>',
+			),
+		},
+	],
 	[
 		"conflicting reference selector",
 		{ ...bananaGuide, referenceToggle: { none: true, with: false } },

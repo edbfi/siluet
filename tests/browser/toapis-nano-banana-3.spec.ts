@@ -2,7 +2,10 @@ import { rm } from "node:fs/promises";
 import { expect } from "@playwright/test";
 import sharp from "sharp";
 import pricing from "../../pricing/v1/toapis.json";
-import { pricingCachePath } from "../../src/lib/server/services/pricing/local-feed";
+import {
+	pricingCachePath,
+	readLocalPricing,
+} from "../../src/lib/server/services/pricing/local-feed";
 import { d4Disclosure } from "../../src/lib/shared/media-catalog/filtering";
 import { decodeToapisPricingFeed } from "../../src/lib/shared/pricing/toapis-feed";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
@@ -29,6 +32,22 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 	const cacheHome = await createOwnerDirectory("siluet-nano-price-cache-");
 	const { toapisExpiry } = await writeReviewPricing(cacheHome, 0, undefined, {}, feed);
 	const expiredTime = toapisExpiry + 1_000;
+	const cachePath = pricingCachePath(cacheHome, "toapis");
+	const { cache } = await readLocalPricing(undefined, cachePath, "toapis");
+	if (cache?.feed.provider !== "toapis") throw new Error("Missing cached ToAPIs fixture.");
+	const { feed: originalFeed } = cache;
+	const changedFeed = {
+		...originalFeed,
+		rows: originalFeed.rows.map((row) =>
+			originalFeed.tables.model[row.model] === standard &&
+			originalFeed.tables.tier[row.tier].resolution === "1K"
+				? { ...row, usd: "0.03" }
+				: row,
+		),
+	};
+	const changeQuote = () => Bun.write(cachePath, JSON.stringify({ ...cache, feed: changedFeed }));
+	const restoreQuote = () => Bun.write(cachePath, JSON.stringify(cache));
+	const changedQuote = { status: "known", usd: { perRequest: "0.03" } };
 	const png = await sharp({
 		create: { width: 1024, height: 1024, channels: 4, background: "#738c4877" },
 	})
@@ -234,17 +253,16 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 						expect((await post("/image/review", forced)).status()).toBe(400);
 						expect((await post("/image/queue", { ...forced, token })).status()).toBe(400);
 					}
-					const cachePath = pricingCachePath(cacheHome, "toapis");
-					const original = await Bun.file(cachePath).text();
-					const cached = JSON.parse(original);
-					cached.feed.conversion.cacheAgeSeconds = 1;
-					await Bun.write(cachePath, JSON.stringify(cached));
+					await changeQuote();
 					try {
 						const stale = await post("/image/queue", claim);
 						expect(stale.status()).toBe(409);
-						expect(await stale.json()).toMatchObject({ error: "stale" });
+						expect(await stale.json()).toMatchObject({
+							error: "stale",
+							review: { quote: changedQuote },
+						});
 					} finally {
-						await Bun.write(cachePath, original);
+						await restoreQuote();
 					}
 				}
 				expect(fixture.requests.length).toBe(before);
@@ -265,16 +283,28 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 				const path = (await open.getAttribute("href")) ?? "";
 				expect(galleries).not.toContain(path);
 				galleries.push(path);
-				if (queued) {
+				if (queued && reviewResponse) {
 					const response = await queued;
 					expect(response.ok()).toBe(true);
 					const claim = response.request().postDataJSON();
-					const replay = await ownerRequest(page).post(`${origin}/image/queue`, {
-						headers: { origin },
-						data: claim,
-					});
-					expect(replay.ok()).toBe(true);
-					expect(await replay.json()).toEqual(await response.json());
+					await changeQuote();
+					try {
+						const owner = ownerRequest(page);
+						const current = await owner.post(`${origin}/image/review`, {
+							headers: { origin },
+							data: (await reviewResponse).request().postDataJSON(),
+						});
+						expect(current.ok()).toBe(true);
+						expect(await current.json()).toMatchObject({ quote: changedQuote });
+						const replay = await owner.post(`${origin}/image/queue`, {
+							headers: { origin },
+							data: claim,
+						});
+						expect(replay.ok()).toBe(true);
+						expect(await replay.json()).toEqual(await response.json());
+					} finally {
+						await restoreQuote();
+					}
 				}
 				expect(submissions).toHaveLength(galleries.length);
 				expect(submissions.at(-1)).toEqual({

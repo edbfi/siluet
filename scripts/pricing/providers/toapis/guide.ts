@@ -22,6 +22,7 @@ type Node = {
 	role?: string | null;
 	label?: string | null;
 	pressed?: string | null;
+	pricingCard?: boolean;
 	children: (Node | string)[];
 };
 
@@ -35,6 +36,7 @@ function readTree(html: string): Node {
 				const node: Node = { tag: element.tagName, children: [] };
 				node.role = element.getAttribute("role");
 				node.label = element.getAttribute("aria-label");
+				node.pricingCard = element.hasAttribute("data-single-model-pricing-card");
 				if (element.tagName === "link") {
 					node.rel = element.getAttribute("rel");
 					node.href = element.getAttribute("href");
@@ -107,8 +109,31 @@ function jsonObjectAt(text: string, start: number): string | undefined {
 	}
 }
 
+/** Native JSON parsing validates the syntax first. Only object keys have a colon after them. */
+function hasDuplicateProperties(json: string): boolean {
+	const objects: Set<string>[] = [];
+	for (const [token, literal, property] of json.matchAll(
+		/("(?:[^"\\]|\\.)*")([ \t\r\n]*:)?|[{}]/g,
+	)) {
+		if (token === "{") objects.push(new Set());
+		else if (token === "}") objects.pop();
+		else if (property) {
+			const name: string = JSON.parse(literal);
+			const fields = objects[objects.length - 1];
+			if (fields.has(name)) return true;
+			fields.add(name);
+		}
+	}
+	return false;
+}
+
 /** The page's quote data by model, read from its flight strings in order. */
-function readQuoteData(html: string, root: Node, title: string): Record<string, unknown> {
+function readQuoteData(
+	html: string,
+	root: Node,
+	title: string,
+	requireUniqueProperties: boolean,
+): Record<string, unknown> {
 	const payload = findAll(root, byTag("script"))
 		.map((script) => {
 			const source = script.children.filter((child) => typeof child === "string").join("");
@@ -128,12 +153,15 @@ function readQuoteData(html: string, root: Node, title: string): Record<string, 
 	if (start < 0 || payload.indexOf(key, start + 1) >= 0 || html.split(quoteMarker).length !== 2) {
 		throw new Error(`The ToAPIs ${title} quote data has changed or is missing.`);
 	}
-	const json = jsonObjectAt(payload, start + key.length);
+	const json = jsonObjectAt(payload, start + key.length) ?? "";
 	let data: unknown;
 	try {
-		data = JSON.parse(json ?? "");
+		data = JSON.parse(json);
 	} catch {
 		throw new Error(`Unreadable ToAPIs ${title} quote data.`);
+	}
+	if (requireUniqueProperties && hasDuplicateProperties(json)) {
+		throw new Error(`The ToAPIs ${title} quote data has duplicate JSON properties.`);
 	}
 	if (!isRecord(data)) throw new Error(`The ToAPIs ${title} quote data has changed or is missing.`);
 	return data;
@@ -159,24 +187,24 @@ function roundsTo(usd: string, shown: string): boolean {
 type PriceRow = { label: string; price: string; group: string | undefined };
 
 /**
- * The rows of the one table headed by Item / Spec, below any group headings, and the one pricing
- * card that holds it.
+ * The rows of the one table headed by Item / Spec, below any group headings, and the pricing
+ * section and table nodes used to locate their controls.
  */
-function readPriceTable(root: Node, title: string): { rows: PriceRow[]; card: Node } {
+function readPriceTable(root: Node, title: string) {
 	const tables = findAll(root, byTag("table")).filter((table) => {
 		const head = findAll(table, byTag("th"), "table").map((cell) => normalize(textOf(cell)));
 		return head[0] === "Item / Spec";
 	});
 	const changed = new Error(`Unexpected ToAPIs ${title} price table.`);
 	if (tables.length !== 1) throw changed;
-	const cards = findAll(
+	const sections = findAll(
 		root,
 		(node) =>
 			node.tag === "section" &&
 			node.id === "module-pricing" &&
 			findAll(node, (inner) => inner === tables[0]).length === 1,
 	);
-	if (cards.length !== 1) throw changed;
+	if (sections.length !== 1) throw changed;
 	const head = findAll(tables[0], byTag("th"), "table").map((cell) => normalize(textOf(cell)));
 	if (
 		head.length !== 5 ||
@@ -196,7 +224,7 @@ function readPriceTable(root: Node, title: string): { rows: PriceRow[]; card: No
 		else throw changed;
 	}
 	if (!rows.length) throw changed;
-	return { rows, card: cards[0] };
+	return { rows, section: sections[0], table: tables[0] };
 }
 
 /** The cost each Common Cost Examples card shows, by its spec line. */
@@ -227,7 +255,10 @@ function readReferenceToggle(card: Node): "absent" | "none" | "other" {
 		(node) => node.tag === "div" && node.role === "group",
 	);
 	if (!groups.length) return "absent";
-	return selectorStates(groups).join() === "No reference images=true,With reference images=false"
+	const states = selectorButtons(groups).map(
+		(button) => `${normalize(textOf(button))}=${button.pressed}`,
+	);
+	return states.join() === "No reference images=true,With reference images=false"
 		? "none"
 		: "other";
 }
@@ -235,10 +266,28 @@ function readReferenceToggle(card: Node): "absent" | "none" | "other" {
 const labelledControls = (card: Node, label: string) =>
 	findAll(card, (node) => node.label === label);
 
-function selectorStates(groups: readonly Node[]): string[] {
-	const buttons =
-		groups.length === 1 && groups[0].role === "group" ? findAll(groups[0], byTag("button")) : [];
-	return buttons.map((button) => `${normalize(textOf(button))}=${button.pressed}`);
+function selectorButtons(groups: readonly Node[]): Node[] {
+	return groups.length === 1 && groups[0].role === "group"
+		? findAll(groups[0], byTag("button"))
+		: [];
+}
+
+const ordinaryTaskModes = [
+	["Generate / Edit", "true"],
+	["Image Upscale", "false"],
+	["Layered Images", "false"],
+] as const;
+
+function showsOrdinaryTask(card: Node): boolean {
+	const buttons = selectorButtons(labelledControls(card, "Task Mode"));
+	if (buttons.length !== ordinaryTaskModes.length) return false;
+	const states = buttons.map((button) => ({
+		label: normalize(textOf(button)),
+		pressed: button.pressed,
+	}));
+	return ordinaryTaskModes.every(([label, pressed]) =>
+		states.some((state) => state.label === label && state.pressed === pressed),
+	);
 }
 
 /** The Standard guide embeds ordinary, upscale and layer rows under a single pricing card. */
@@ -304,7 +353,7 @@ function sameParts(label: string, tier: Readonly<Record<string, string>>): boole
 
 /** One model's rates from its guide page, or an error naming what changed. */
 export function readGuide(html: string, spec: GuideSpec): GuideRates {
-	const { model, title } = spec;
+	const { model, title, ordinaryTask } = spec;
 	const root = readTree(html);
 	const canonical = findAll(root, (node) => node.tag === "link" && node.rel === "canonical");
 	if (canonical.length !== 1 || canonical[0].href !== toapisGuideUrl(spec.slug)) {
@@ -316,10 +365,22 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		throw new Error(`Unexpected ToAPIs page title for ${title}.`);
 	}
 
-	const { rows: shown, card } = readPriceTable(main[0], title);
-	const data = readQuoteData(html, root, title);
+	const { rows: shown, section, table } = readPriceTable(main[0], title);
 	const changed = (what: string) =>
 		new Error(`The ToAPIs ${title} quote data has changed: ${what}.`);
+	if (ordinaryTask) {
+		const cards = findAll(root, (node) => node.pricingCard === true);
+		const [card] = cards;
+		if (
+			cards.length !== 1 ||
+			!findAll(section, (node) => node === card).length ||
+			!findAll(card, (node) => node === table).length
+		)
+			throw changed("an ambiguous or missing pricing card");
+		if (labelledControls(card, "Reference images").length || !showsOrdinaryTask(card))
+			throw changed("an ambiguous or conflicting task selector");
+	}
+	const data = readQuoteData(html, root, title, ordinaryTask !== undefined);
 	const record = Object.hasOwn(data, model) ? data[model] : undefined;
 	if (!isRecord(record) || record.model !== model) {
 		throw new Error(`The ToAPIs ${title} quote data has changed or is missing.`);
@@ -328,15 +389,7 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 	if (record.currency !== "USD") throw changed("not in USD");
 	const dataRows = record.rows;
 	if (!Array.isArray(dataRows)) throw changed("its quote rows are missing");
-	const { ordinaryTask } = spec;
-	const toggle = readReferenceToggle(card);
-	if (
-		ordinaryTask &&
-		(labelledControls(card, "Reference images").length > 0 ||
-			selectorStates(labelledControls(card, "Task Mode")).sort().join() !==
-				"Generate / Edit=true,Image Upscale=false,Layered Images=false")
-	)
-		throw changed("an ambiguous or conflicting task selector");
+	const toggle = ordinaryTask ? "absent" : readReferenceToggle(section);
 	const rows = ordinaryTask
 		? ordinaryRows(dataRows, shown, ordinaryTask.resolutions, changed)
 		: dataRows;
