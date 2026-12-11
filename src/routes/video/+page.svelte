@@ -1321,9 +1321,9 @@ const frame = css({
 				<details>
 					<summary>Outgoing request</summary>
 					{#if reviewed.uploads}
+						{@const uploadEndpoint = reviewed.uploadEndpoint ?? fileUploadRoutes[provider]}
 						<p>
-							{uploadsWord(reviewed.uploads)} · POST
-							{reviewed.uploadEndpoint ?? fileUploadRoutes[provider]}
+							{uploadsWord(reviewed.uploads)} · {`POST ${uploadEndpoint}`}
 							{reviewed.uploads > 1
 								? reviewed.chargeRisk
 									? " · in reference order"

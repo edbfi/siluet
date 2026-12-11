@@ -239,6 +239,10 @@ for (const journey of ["ready", "pending", "original"] as const) {
 			const panel = page.getByRole("region", { name: "Review", exact: true });
 			await expect(panel.getByText(/2\.000 seconds.*8,000 Hz.*16-bit PCM.*mono/)).toBeVisible();
 			await expect(panel.getByText(/The upload cost is unknown/)).toBeVisible();
+			await panel.getByText("Outgoing request", { exact: true }).click();
+			await expect(
+				panel.getByText(/^1 upload · POST https:\/\/toapis\.com\/v1\/uploads\/audios\s*$/),
+			).toBeVisible();
 			const queue = panel.getByRole("button", { name: "Queue 1 request" });
 			const askQueue = (data: unknown) =>
 				ownerRequest(page).post(`${origin}/video/file-queue`, { headers: { origin }, data });
