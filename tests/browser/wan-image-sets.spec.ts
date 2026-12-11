@@ -162,7 +162,10 @@ test("Wan 2.7 Image Pro Images: one image quotes 10.5 credits, four need unknown
 			expect(response.headers()["cache-control"]).toBe("private, no-store");
 			expect(response.headers()["content-type"]).toBe(image.mime);
 			expect(await response.body()).toEqual(image.bytes);
-			await positions.getByRole("link", { name: `Image ${position}` }).click();
+			const selection = positions.getByRole("link", { name: `Image ${position}`, exact: true });
+			// Gallery opens on image 1. Navigating there again can take focus from Download.
+			if (position > 1) await selection.click();
+			await expect(selection).toHaveAttribute("aria-current", "page");
 			await expect(page.getByRole("img", { name: `Saved image ${position}` })).toHaveJSProperty(
 				"naturalWidth",
 				96,
