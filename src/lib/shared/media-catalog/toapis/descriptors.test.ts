@@ -14,9 +14,9 @@ const linkLine =
 	"The `id` in the submit response is the task ID. Use the [Image Task Status endpoint](/docs/en/api-reference/tasks/image-status) to get the status and the final image.";
 const retired = (id: string, page: string, official: string, standard: string) =>
 	`**Deprecation Notice:** \`${id}\` has been retired from the active model catalog. Please migrate to [Official](/docs/en/api-reference/images/${page}-official/generation) (\`${official}\`, token billing with native controls and Search grounding) or [Standard](/docs/en/api-reference/images/${page}/generation) (\`${standard}\`).`;
-// Nano Banana 3 Official's line 475 names the status route and links its page.
+// Nano Banana 3 Official's line 674 names the status route and links its page.
 const official = {
-	line: 475,
+	line: 674,
 	quote:
 		"Use the `id` returned on submission with the [Image Task Status endpoint](/docs/en/api-reference/tasks/image-status) (`GET /v1/images/generations/{task_id}`, also compatible with `GET /v1/tasks/{task_id}`) or [Task Webhooks](/docs/en/api-reference/webhooks/task-webhooks).",
 };
@@ -199,7 +199,11 @@ test("the 24 admitted pages type 34 IDs, each naming or linking the route and st
 		);
 		const model = page.models[0];
 		expect(page.accessed).toBe(
-			model.startsWith("gemini-nano-banana-3") ? "2026-12-10" : "2026-12-09",
+			model === "gemini-nano-banana-3-official"
+				? "2026-12-11"
+				: model === "gemini-nano-banana-3"
+					? "2026-12-10"
+					: "2026-12-09",
 		);
 		expect(page.markdownSha256).toMatch(/^[0-9a-f]{64}$/);
 		const host = model === "gemini-nano-banana-3-official" ? "toapis.com" : "api.toapis.com";
@@ -240,9 +244,9 @@ test("Nano Banana 3 pages retain their pinned status route evidence after admiss
 		],
 		[
 			"gemini-nano-banana-3-official",
-			"44c44d574b9ece676455fb5e620d6e2406aa433f3e86a0fc57a27c72c4efd5bb",
+			"b30814bcc58150175494b225eea4e62c0567d149a23019e3da9381790a4f612b",
 			[official],
-			475,
+			674,
 		],
 	] as const) {
 		const page = toapisAdmittedPages.find((candidate) => candidate.models.includes(model));
