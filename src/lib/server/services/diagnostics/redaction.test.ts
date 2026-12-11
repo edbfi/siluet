@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { fastestRun } from "../../../../../tests/linear-time";
-import { placeholder } from "../../../shared/diagnostics/patterns";
+import { placeholder, truncate } from "../../../shared/diagnostics/patterns";
 import { queuedVideoChoices } from "../../../shared/media-catalog/picker";
 import { releasedOperations } from "../../../shared/media-catalog/registry";
 import { unsafeUploadText } from "./links";
@@ -10,7 +10,6 @@ import {
 	redactText,
 	type Sensitive,
 	secrets,
-	truncate,
 	wordAutomaton,
 } from "./redaction";
 import { eventTypes } from "./types";

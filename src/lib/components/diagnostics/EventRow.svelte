@@ -4,7 +4,8 @@ import type { DiagnosticEvent, Level } from "#lib/shared/diagnostics/event.ts";
 import { providerNames } from "#lib/shared/settings/categories.ts";
 import EventDetail from "./EventDetail.svelte";
 
-let { event }: { event: DiagnosticEvent } = $props();
+let { event, report }: { event: DiagnosticEvent; report: { id: string; href: string } | null } =
+	$props();
 const id = $props.id();
 const disclosure = useCollapsible({ id, lazyMount: true, unmountOnExit: true });
 const levels: Record<Level, string> = { info: "Info", warn: "Warning", error: "Error" };
@@ -43,7 +44,7 @@ const meta = $derived(
 	{/if}
 	{#if !disclosure().isUnmounted}
 		<div class="diagnostic-log__detail settings__para" {...disclosure().getContentProps()}>
-			<EventDetail {event} />
+			<EventDetail {event} {report} />
 		</div>
 	{/if}
 </li>

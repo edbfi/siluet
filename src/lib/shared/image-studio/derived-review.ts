@@ -42,7 +42,7 @@ import {
 } from "../pricing/toapis-grounding-rate";
 import { fieldLabel, withImages } from "./derived";
 import { editDisclosure } from "./edit-disclosure";
-import { localWebpClass } from "./local-webp";
+import { isQwenWebpKey, localWebpClass } from "./local-webp";
 import { seedreamEligibilityNote } from "./seedream-options";
 
 const schemaSentence = `Options from Poyo.ai's schema dated ${queueRevisionDate} (${queueRevision.slice(0, 7)}).`;
@@ -69,8 +69,10 @@ function verifiedSentence(row: ReviewedRow) {
 	]);
 	const classes = verified.classes.join(" and ");
 	const named = verified.classes.every((name) => inputs.has(name)) ? classes : `${classes} options`;
-	if (row.key.provider === "toapis")
-		return `${row.key.model} is verified on ToAPIs for ${named}. ${toapisPage(row)}`;
+	if (row.key.provider === "toapis") {
+		const method = isQwenWebpKey(row.key) ? " using recording-provider fixtures" : "";
+		return `${row.key.model} is verified on ToAPIs for ${named}${method}. ${toapisPage(row)}`;
+	}
 	return `${row.key.model} is verified on Poyo.ai for ${named}. ${schemaSentence}`;
 }
 

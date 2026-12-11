@@ -242,6 +242,12 @@ for (const scenario of [
 				transform: clean ? "none" : "original",
 			});
 			await expect(review.getByText(/WebP · /).first()).toBeVisible();
+			await expect(
+				review.getByText(
+					"qwen-image-3.0 is verified on ToAPIs for local WebP using recording-provider fixtures.",
+					{ exact: false },
+				),
+			).toBeVisible();
 			expect(provider.requests).toHaveLength(beforeReview);
 			const queue = review.getByRole("button", { name: "Queue 1 request" });
 			await expect(queue).toBeDisabled();
