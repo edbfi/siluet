@@ -145,7 +145,8 @@ test("the tag-blocking count matches the ledger", () => {
 	// the ratio wire's and uncorrelated recovery's representative. Rule 3 adds grok-video-1.5's, the
 	// explicit generation mode's representative, and happyhorse-1.1's, the action wire's. Batch 2
 	// adds kling-v3's, the representative of Kling's mode wire and the legacy Kling reply.
-	expect(shipped).toHaveLength(34);
+	// M6 adds Qwen Image 3.0's local still WebP edit on ToAPIs.
+	expect(shipped).toHaveLength(35);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -2578,8 +2579,9 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// video family's first beyond ten, capped at ten (B +1): 557 → 557.
 	// C1 moves three first-frame keys from A to D (557 → 557).
 	// Wan 2.6 moves its text key from A to C (557 → 557).
-	expect(result.tagBlocking).toBe(557);
-	expect(result.blocking).toEqual({ A: 385, B: 15, "B-local": 6, C: 72, D: 79, E: 0 });
+	// M6 qualifies ToAPIs image local WebP (B-local −1).
+	expect(result.tagBlocking).toBe(556);
+	expect(result.blocking).toEqual({ A: 385, B: 15, "B-local": 5, C: 72, D: 79, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -3353,7 +3355,6 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		// G8c and G11b qualified local frames. Blocking operations keep their individual holds.
 		expect(ofKind(result, "B-local").map((item) => `${item.family}: ${item.class}`)).toEqual([
 			"Poyo.ai image: local GIF",
-			"ToAPIs image: local WebP",
 			"ToAPIs image: local GIF",
 			"ToAPIs video: local audio (WAV)",
 			"ToAPIs video: local source video (MP4)",
@@ -3724,8 +3725,9 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// frame documentation (2026-12-10) covers six unknown keys (Kling O3's and Hailuo 02's text and
 	// three Seedance reference keys) and leaves three pending.
 	// ToAPIs Nano Banana 3 turns four pending text and edit keys into contract-covered keys.
+	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	expect(report).toContain(
-		"Keys: verified 34, contract-covered 232, pending 347, unsupported 20, unknown 82.",
+		"Keys: verified 35, contract-covered 231, pending 347, unsupported 20, unknown 82.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -3782,7 +3784,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// nine frame-held keys: 29 option items more (contract-covered +25, pending +8, unknown −4).
 	// ToAPIs Nano Banana 3 adds 36 options (16 covered, 12 pending, eight unknown).
 	expect(report).toContain(
-		"2875 (Poyo.ai 2045, ToAPIs 830); verified 144, contract-covered 994, pending 1131, unsupported 0, unknown 606.",
+		"2875 (Poyo.ai 2045, ToAPIs 830); verified 150, contract-covered 988, pending 1131, unsupported 0, unknown 606.",
 	);
 	// The ToAPIs ledger's 20 HappyWan and Nano Banana 3 keys add no option items: no descriptor
 	// types them yet. T2 qualifies ToAPIs' more than one output: −1 B, +8 C. T3: −3 A, −6 C.
@@ -3791,7 +3793,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// 3.1's four keys: +4 A, which stay A when c7d4ccd lists them. The lifted WebM example holds:
 	// −4 A, +3 D. Host and maker frame documentation: −6 A, +1 B, +3 C, +2 D.
 	// ToAPIs Nano Banana 3: −4 A, +2 C, +4 D.
-	expect(result.tagBlocking).toBe(557);
+	expect(result.tagBlocking).toBe(556);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&
@@ -4010,7 +4012,7 @@ describe("G11a admission review", () => {
 		// notes of 2026-12-10 −4 (A −7, D +3), rule 7's +1 and one output by default's −2 (C); the
 		// 2026-12-10 re-pin −6 (A −2, D −4); Flux 3.1's four keys +4 (A); the lifted WebM example
 		// holds −1 (A −4, D +3); Nano Banana 3 +2 (A −4, C +2, D +4).
-		expect(result.tagBlocking).toBe(557);
+		expect(result.tagBlocking).toBe(556);
 	});
 
 	test("the Wan 3.0 amendment: each text key leaves A for C and D, and free text is one B", () => {

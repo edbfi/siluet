@@ -16,11 +16,12 @@ import { d4Wording } from "../media-catalog/filtering";
 import { imageCountFor, imagesField } from "../media-catalog/image-counts";
 import { queueRevision, queueRevisionDate } from "../media-catalog/image-queue";
 import { imageVerifiedOperations, multipleOutputsClass } from "../media-catalog/image-verified";
-import type {
-	QueueField,
-	QueueReferences,
-	ReadQueueRow,
-	ValueMatch,
+import {
+	type QueueField,
+	type QueueReferences,
+	type ReadQueueRow,
+	sameQueueKey,
+	type ValueMatch,
 } from "../media-catalog/queue-row";
 import {
 	manyReferencesClass,
@@ -41,7 +42,7 @@ import {
 } from "../pricing/toapis-grounding-rate";
 import { fieldLabel, withImages } from "./derived";
 import { editDisclosure } from "./edit-disclosure";
-import { localWebpClass } from "./local-webp";
+import { isQwenWebpKey, localWebpClass } from "./local-webp";
 import { seedreamEligibilityNote } from "./seedream-options";
 
 const schemaSentence = `Options from Poyo.ai's schema dated ${queueRevisionDate} (${queueRevision.slice(0, 7)}).`;
@@ -57,12 +58,7 @@ function toapisPage(row: ReviewedRow) {
 
 /** A verified representative's own sentence: the classes it was verified for. */
 function verifiedSentence(row: ReviewedRow) {
-	const verified = imageVerifiedOperations.find(
-		({ key }) =>
-			key.provider === row.key.provider &&
-			key.model === row.key.model &&
-			key.operation === row.key.operation,
-	);
+	const verified = imageVerifiedOperations.find(({ key }) => sameQueueKey(key, row.key));
 	if (!verified) return null;
 	// An input class names what it qualifies itself; an option class reads "… options".
 	const inputs = new Set<string>([
@@ -73,8 +69,10 @@ function verifiedSentence(row: ReviewedRow) {
 	]);
 	const classes = verified.classes.join(" and ");
 	const named = verified.classes.every((name) => inputs.has(name)) ? classes : `${classes} options`;
-	if (row.key.provider === "toapis")
-		return `${row.key.model} is verified on ToAPIs for ${named}. ${toapisPage(row)}`;
+	if (row.key.provider === "toapis") {
+		const method = isQwenWebpKey(row.key) ? " using recording-provider fixtures" : "";
+		return `${row.key.model} is verified on ToAPIs for ${named}${method}. ${toapisPage(row)}`;
+	}
 	return `${row.key.model} is verified on Poyo.ai for ${named}. ${schemaSentence}`;
 }
 

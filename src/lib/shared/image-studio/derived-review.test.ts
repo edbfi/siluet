@@ -11,6 +11,7 @@ import {
 	samePathSentence,
 	statedOutput,
 } from "./derived-review";
+import { qwenWebpKey } from "./local-webp";
 import { buildToapisDerivedTemplate } from "./toapis-derived";
 
 const poyo = (model: string) =>
@@ -52,6 +53,22 @@ test("a verified Poyo.ai representative's sentence never names the ToAPIs row of
 	expect(derivedWording(asToapis(qwen, { d4: "open-absent" })).samePath).not.toContain(
 		"verified on Poyo.ai",
 	);
+});
+
+test("Qwen's local WebP Review attributes verification to recording-provider fixtures", () => {
+	const edit = queueRowFor(qwenWebpKey);
+	if (!edit) throw new Error("Missing the ToAPIs Qwen edit row.");
+	expect(derivedWording(edit).samePath).toStartWith(
+		"qwen-image-3.0 is verified on ToAPIs for local WebP using recording-provider fixtures.",
+	);
+	for (const key of [
+		{ ...qwenWebpKey, operation: "text-to-image" },
+		{ ...qwenWebpKey, model: "qwen-image-3.0-pro" },
+	] as const) {
+		const row = queueRowFor(key);
+		if (!row) throw new Error(`Missing the ToAPIs ${key.model} ${key.operation} row.`);
+		expect(derivedWording(row).samePath).not.toContain("recording-provider fixtures");
+	}
 });
 
 test("ToAPIs Review binds the declared page's eligibility and the model's pricing scope", () => {

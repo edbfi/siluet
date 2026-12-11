@@ -224,13 +224,11 @@ jobs:
             *) echo "::error::Unexpected Seedance qualification mode: $mode"; exit 1 ;;
           esac
           SILUET_SEEDANCE_QUALIFICATION="$mode" SILUET_SEEDANCE_FIXTURE_BUILD="$fixture_build" bun run --bun smoke tests/browser/catalog-text-to-video.spec.ts --project="$BROWSER" --grep "$pattern" --workers=1 --reporter=list --output="test-results/${BROWSER}-seedance-qualification"
-      - name: Check Qwen local WebP qualification
+      - name: Verify Qwen local WebP on the ordinary build
         if: matrix.lane == 'gallery'
         run: |
-          scratch="$(mktemp -d)"
-          trap 'rm -rf "$scratch"' EXIT
-          bun tests/browser/prepare-qwen-webp-fixture-build.ts "$scratch"
-          SILUET_QWEN_WEBP_FIXTURE_BUILD="$scratch" bun run --bun smoke tests/browser/qwen-webp.spec.ts --project="$BROWSER" --workers=1 --reporter=list --output="test-results/${BROWSER}-qwen-webp"
+          bun -e 'import { checkClientHeadroom } from "./tests/browser/client-headroom"; await checkClientHeadroom(process.cwd(), "Ordinary");'
+          bun run --bun smoke tests/browser/qwen-webp.spec.ts --project="$BROWSER" --workers=1 --reporter=list --output="test-results/${BROWSER}-qwen-webp"
       - name: Check Seedance local WAV in a fixture build
         if: matrix.lane == 'gallery'
         run: |
@@ -245,7 +243,7 @@ jobs:
           echo "SILUET_WORKSPACE_PREPARED=1" >> "$GITHUB_ENV"
       - name: Run ordinary browser tests
         if: matrix.lane != 'gallery'
-        env: { SILUET_SKIP_GALLERY_LIMITS: "1" }
+        env: { SILUET_SKIP_GALLERY_LANE: "1" }
         # Test-level sharding keeps large files from unbalancing the test counts.
         run: bun run --bun smoke --project="$BROWSER" --shard="${LANE#shard-}/${SHARD_TOTAL}" --fully-parallel --workers=2 --reporter=list --output="test-results/${BROWSER}-${LANE}"
       # Playwright keeps a trace and error context for each failed test. They hold fixture data only.
