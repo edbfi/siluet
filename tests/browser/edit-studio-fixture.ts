@@ -17,7 +17,7 @@ import {
 } from "../fixtures/reference-edit";
 import { writeReviewPricing } from "../fixtures/review-pricing";
 import { startStudio } from "./built-studio";
-import { claimOwner, ownerRequest, signInOwner } from "./owner-session";
+import { claimOwner, ownerRequest } from "./owner-session";
 
 // A signed-in studio with one connected provider and the Seedream edit fixtures, shared by
 // the URL and local-file edit specs.
@@ -224,8 +224,14 @@ export async function withEditStudio(
 				return prepared;
 			},
 			async newSession() {
-				// The page's browser key signs in again; its next load resumes the new session.
-				await signInOwner(page, origin, password);
+				// Leave the polling Jobs page before rotating the browser key through sign-in.
+				await page.goto(origin);
+				await page.getByRole("button", { name: "Sign out" }).click();
+				await expect(page).toHaveURL(`${origin}/sign-in`);
+				await page.getByLabel("Username").fill("creator");
+				await page.getByLabel("Password", { exact: true }).fill(password);
+				await page.getByRole("button", { name: "Sign in", exact: true }).click();
+				await expect(page).toHaveURL(`${origin}/`);
 				ownerRequest(page).reset();
 			},
 			assertRedacted,
