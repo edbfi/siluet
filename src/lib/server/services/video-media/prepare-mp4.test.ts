@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { mkdtemp, readFile, rm, stat, truncate } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, truncate, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -9,6 +9,8 @@ import {
 	fixtureSamples,
 	m1Clip,
 	m1ClipPath,
+	m1MainCabacPath,
+	m1MainCavlcPath,
 	m1MbaffPath,
 	m1MultislicePath,
 	mdia,
@@ -17,6 +19,7 @@ import {
 	trak,
 	words,
 } from "../../../../../tests/fixtures/video/m1-mp4";
+import { budgetAnchorPath } from "../../../../../tests/fixtures/video/m1-mp4-bounds";
 import {
 	afterFileType,
 	appendChild,
@@ -303,6 +306,80 @@ test("refuses B slices when the SPS claims the no-B-slice constraint", async () 
 		return changed;
 	});
 	await refuse(bytes, "slice type");
+});
+
+async function admitAvc(bytes: Buffer) {
+	await Bun.write(source, bytes);
+	expect(await prepareMp4(source)).toMatchObject({ bytes: bytes.length, duration: 4 });
+	await prepareMp4(source, { cleanedPath });
+	const output = await readFile(cleanedPath);
+	expect(payload(output, avcC)).toEqual(payload(bytes, avcC));
+	expect(await verifyVideoFile(cleanedPath, 15)).toMatchObject({ duration: 4 });
+	await unlink(cleanedPath);
+}
+
+test("admits High 10 Intra IDRs and refuses a non-IDR I slice", async () => {
+	const anchor = await readFile(budgetAnchorPath);
+	const config = payload(anchor, avcC);
+	const idrs = fixtureSamples(anchor)
+		.flatMap(sampleNals)
+		.filter((unit) => nalType(unit) === 5);
+	expect(idrs).toHaveLength(2);
+	const layout = setField(
+		replaceBox(replaceBox(m1Clip(), `${stbl}/ctts`, null), `${stbl}/stss`, null),
+		edit,
+		12,
+		0,
+	);
+	const intra = replaceBox(
+		rewrite(layout, avcC, () => config),
+		`${avc1}/btrt`,
+		null,
+	);
+	const samples = Array.from({ length: 96 }, (_, i) => idrs[i % idrs.length]);
+	await admitAvc(clipWithSamples(samples, { source: intra }));
+
+	// An I slice with frame_num 1, no reference marking and opaque CABAC data.
+	// Replace a later sample so the scan must check beyond the first IDR.
+	samples[1] = nal(Buffer.from("01888d7f4080", "hex"));
+	const nonIdr = clipWithSamples(samples, { source: intra });
+	await refuse(nonIdr, "High 10 Intra requires IDR pictures");
+	expect(await verifyVideoFile(source, 15)).toMatchObject({ duration: 4 });
+});
+
+test("refuses High 10 Intra compatibility with a nonzero reference frame count", async () => {
+	const bytes = rewrite(m1Clip(), avcC, (config) => {
+		config[10] |= 0x10; // Claim in the SPS only.
+		return config;
+	});
+	await refuse(bytes, "High 10 Intra SPS reference frame count");
+	expect(await verifyVideoFile(source, 15)).toMatchObject({ duration: 4 });
+});
+
+test("admits Extended compatibility with Main CAVLC, including High avcC", async () => {
+	const bytes = rewrite(await readFile(m1MainCavlcPath), avcC, (config) => {
+		config[2] |= 0x20;
+		config[10] |= 0x20;
+		return config;
+	});
+	await admitAvc(bytes);
+	const high = rewrite(bytes, avcC, (config) => {
+		config[1] = 100;
+		config[2] = 0; // High cannot advertise the Main or Extended constraint flag.
+		return config;
+	});
+	await admitAvc(high);
+});
+
+test("refuses Extended compatibility with Main CABAC and admits ordinary Main CABAC", async () => {
+	const bytes = await readFile(m1MainCabacPath);
+	await admitAvc(bytes);
+	const falseClaim = rewrite(bytes, avcC, (config) => {
+		config[10] |= 0x20; // Claim in the SPS only.
+		return config;
+	});
+	await refuse(falseClaim, "Extended PPS entropy coding");
+	expect(await verifyVideoFile(source, 15)).toMatchObject({ duration: 4 });
 });
 
 test("cleaning off keeps the admitted bytes, including metadata and credentials", async () => {

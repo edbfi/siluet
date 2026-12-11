@@ -98,6 +98,7 @@ export function readSlice(nal: Buffer, avc: ReturnType<typeof checkAvcConfig>) {
 	const picture = avc.pictures.get(read.ue());
 	check(picture, "slice parameter set ID");
 	const { sequence } = picture;
+	check(idr || !sequence.high10Intra, "High 10 Intra requires IDR pictures"); // Annex A.2.8
 	const allowsB = !sequence.baseline && !(sequence.constraints & 0x04); // constraint_set5_flag
 	check((allowsB || type !== 1) && (sequence.maxReferences || type === 2), "slice type");
 	const frame = read.bits(sequence.frameNumberBits);

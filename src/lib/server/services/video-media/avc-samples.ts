@@ -27,7 +27,7 @@ function clockTimestamp(read: Reader, timeOffsetBits: number) {
 
 function checkSeiPayload(type: number, payload: Uint8Array, avc: Avc, active: PictureParameters) {
 	const read = bitReader(payload, "SEI payload");
-	const { vui, frameNumberBits } = active.sequence;
+	const { vui, frameNumberBits, high10Intra } = active.sequence;
 	switch (type) {
 		case 0: {
 			const sequence = avc.sequences.get(read.ue());
@@ -46,7 +46,8 @@ function checkSeiPayload(type: number, payload: Uint8Array, avc: Avc, active: Pi
 			const hrd = vui?.nalHrd ?? vui?.vclHrd;
 			if (hrd) {
 				read.bits(hrd.removalDelayBits);
-				read.bits(hrd.outputDelayBits);
+				const outputDelay = read.bits(hrd.outputDelayBits);
+				check(!high10Intra || outputDelay === 0, "High 10 Intra SEI DPB output delay");
 			}
 			if (vui?.pictureStructure) {
 				const picStruct = read.bits(4);

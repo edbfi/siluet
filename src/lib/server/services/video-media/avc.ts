@@ -89,7 +89,7 @@ function readHrd(read: Reader) {
 	};
 }
 
-function readVui(read: Reader, strict: boolean) {
+function readVui(read: Reader, strict: boolean, high10Intra: boolean) {
 	if (read.bit() && read.bits(8) === 255) read.bits(32); // aspect_ratio_idc, SAR
 	if (read.bit()) read.bit(); // overscan_appropriate_flag
 	if (read.bit()) {
@@ -117,7 +117,13 @@ function readVui(read: Reader, strict: boolean) {
 	const pictureStructure = Boolean(read.bit());
 	if (read.bit()) {
 		read.bit(); // motion_vectors_over_pic_boundaries_flag
-		for (let i = 0; i < 6; i++) read.ue(); // bitstream restriction values
+		for (let i = 0; i < 4; i++) read.ue(); // byte and bit denominators, motion vector limits
+		const maxReorderFrames = read.ue();
+		const maxDecodedFrameBuffering = read.ue();
+		check(
+			!high10Intra || (!maxReorderFrames && !maxDecodedFrameBuffering),
+			"High 10 Intra SPS buffering",
+		);
 	}
 	return { nalHrd, vclHrd, pictureStructure };
 }
@@ -146,6 +152,8 @@ export function readSps(nal: Buffer, fixedReasons = false) {
 	if (fixedReasons)
 		checkConstraintFlags(profile, constraints, level, "SPS profile constraint flags");
 	const baseline = profile === 66 || (constraints & 0x80) !== 0;
+	// H.264 §7.4.2.1.1: for High, constraint_set3_flag signals High 10 Intra.
+	const high10Intra = profile === 100 && (constraints & 0x10) !== 0;
 	const id = read.ue();
 	check(id <= 31, "SPS id");
 	let chroma = 1;
@@ -153,7 +161,8 @@ export function readSps(nal: Buffer, fixedReasons = false) {
 		chroma = read.ue();
 		check(chroma === 1, "chroma format other than 4:2:0");
 		check(read.ue() === 0 && read.ue() === 0, "bit depth other than 8");
-		read.bit(); // qpprime_y_zero_transform_bypass_flag
+		const transformBypass = read.bit(); // qpprime_y_zero_transform_bypass_flag
+		if (fixedReasons && high10Intra) check(!transformBypass, "High 10 Intra SPS transform bypass");
 		if (read.bit()) skipScalingLists(read, 8, fixedReasons);
 	}
 	const frameNumberBits = read.ue() + 4;
@@ -172,7 +181,10 @@ export function readSps(nal: Buffer, fixedReasons = false) {
 		for (let i = 0; i < cycle; i++) read.se();
 	}
 	const maxReferences = read.ue();
-	if (fixedReasons) check(maxReferences <= 16, "SPS reference frame count");
+	if (fixedReasons) {
+		check(maxReferences <= 16, "SPS reference frame count");
+		check(!high10Intra || maxReferences === 0, "High 10 Intra SPS reference frame count");
+	}
 	read.bit(); // gaps_in_frame_num_value_allowed_flag
 	const widthMbs = read.ue() + 1;
 	const heightUnits = read.ue() + 1;
@@ -182,19 +194,21 @@ export function readSps(nal: Buffer, fixedReasons = false) {
 		check(frames || !(baseline || constraints & 0x08), "SPS profile requires frame-only coding");
 		check(widthMbs * heightUnits * (2 - frames) <= 139_264, "SPS coded picture size");
 	}
-	read.bit(); // direct_8x8_inference_flag
+	const direct8x8 = read.bit(); // direct_8x8_inference_flag
+	if (fixedReasons && constraints & 0x20) check(direct8x8, "Extended SPS direct 8x8 inference");
 	let [left, right, top, bottom] = [0, 0, 0, 0];
 	if (read.bit()) [left, right, top, bottom] = [read.ue(), read.ue(), read.ue(), read.ue()];
 	// 4:2:0 crops in units of two luma samples, doubled vertically for field coding.
 	const width = widthMbs * 16 - 2 * (left + right);
 	const height = (2 - frames) * heightUnits * 16 - 2 * (2 - frames) * (top + bottom);
 	check(width > 0 && height > 0, "cropped picture size");
-	const vui = read.bit() ? readVui(read, fixedReasons) : undefined;
+	const vui = read.bit() ? readVui(read, fixedReasons, high10Intra) : undefined;
 	if (fixedReasons) trailingBits(read, "SPS trailing bits");
 	return {
 		id,
 		profile,
 		baseline,
+		high10Intra,
 		constraints,
 		level,
 		width,
@@ -273,6 +287,8 @@ function readPps(nal: Buffer, sequences: ReadonlyMap<number, SequenceParameters>
 	check(sequence, "PPS sequence parameter set");
 	const cabac = read.bit();
 	check(!cabac || !sequence.baseline, "Baseline PPS entropy coding");
+	// Annex A.2.3 requires CAVLC when the SPS signals Extended compatibility.
+	check(!cabac || !(sequence.constraints & 0x20), "Extended PPS entropy coding");
 	const bottomFieldOrderPresent = Boolean(read.bit());
 	const groups = read.ue() + 1;
 	const sliceGroupChangeRate = groups > 1 ? checkSliceGroups(read, groups, sequence) : 0;

@@ -9,7 +9,7 @@ const MiB = 1024 * 1024;
 // -c:v libx264 -threads 2 -pix_fmt yuv420p -crf 35
 // -x264-params keyint=1:level=6.2:force-cfr=1 -video_track_timescale 12000 -movflags +faststart
 // The two independent IDRs have idr_pic_id 0 and 1 (H.264 §7.4.3 / §7.4.1.2.4).
-const budgetAnchorPath = join(import.meta.dir, "m1-budget-anchor.mp4");
+export const budgetAnchorPath = join(import.meta.dir, "m1-budget-anchor.mp4");
 
 /** The fixed-workload cases have the same tables, chunk count and maximum sample size. */
 const fixed = (attached: number, media: number) => ({

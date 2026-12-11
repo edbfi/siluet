@@ -1,8 +1,11 @@
 import { expect, test } from "bun:test";
+import { fixtureSamples, nal } from "../../../../../tests/fixtures/video/m1-mp4";
+import { budgetAnchorPath } from "../../../../../tests/fixtures/video/m1-mp4-bounds";
 import { payload } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { recordedMovie } from "../../../../../tests/fixtures/video/real-clips";
 import { checkAacConfig } from "./aac";
 import { checkAvcConfig, readSps } from "./avc";
+import { scanAvcSample } from "./avc-samples";
 import { readSlice } from "./avc-slice";
 import { UnsupportedVideoError } from "./errors";
 
@@ -24,11 +27,14 @@ type Sps = {
 	chroma?: number;
 	depth?: number;
 	scaling?: boolean;
+	transformBypass?: boolean;
+	maxReferences?: number;
+	direct8x8?: boolean;
 	width: number;
 	height: number;
 	crop?: [number, number, number, number];
 	/** VUI with a 255 aspect ratio, overscan and signal type, and a colour description when `transfer` is set. */
-	vui?: { transfer?: number };
+	vui?: { transfer?: number; buffering?: [reorder: number, frames: number] };
 };
 function bitWriter() {
 	const bits: number[] = [];
@@ -64,6 +70,9 @@ function sps({
 	chroma = 1,
 	depth = 8,
 	scaling,
+	transformBypass = false,
+	maxReferences = 1,
+	direct8x8 = true,
 	width,
 	height,
 	crop,
@@ -79,7 +88,7 @@ function sps({
 		if (chroma === 3) w.put(0, 1);
 		w.ue(depth - 8);
 		w.ue(depth - 8);
-		w.put(0, 1);
+		w.put(Number(transformBypass), 1);
 		w.put(scaling ? 1 : 0, 1);
 		if (scaling)
 			for (let i = 0; i < 8; i++) {
@@ -89,12 +98,12 @@ function sps({
 	}
 	w.ue(0);
 	w.ue(2);
-	w.ue(1);
+	w.ue(maxReferences);
 	w.put(0, 1);
 	w.ue(Math.ceil(width / 16) - 1);
 	w.ue(Math.ceil(height / 16) - 1);
 	w.put(1, 1);
-	w.put(1, 1);
+	w.put(Number(direct8x8), 1);
 	w.put(crop ? 1 : 0, 1);
 	for (const value of crop ?? []) w.ue(value);
 	w.put(vui ? 1 : 0, 1);
@@ -114,7 +123,12 @@ function sps({
 			w.put(vui.transfer, 8);
 			w.put(9, 8);
 		}
-		w.put(0, 6); // no chroma location, timing, NAL or VCL HRD, picture structure or bitstream restriction
+		w.put(0, 5); // no chroma location, timing, NAL or VCL HRD, or picture structure
+		w.put(Number(Boolean(vui.buffering)), 1);
+		if (vui.buffering) {
+			w.put(1, 1); // motion_vectors_over_pic_boundaries_flag
+			for (const value of [2, 1, 16, 16, ...vui.buffering]) w.ue(value);
+		}
 	}
 	const raw = w.bytes();
 	const escaped: number[] = [0x67];
@@ -220,6 +234,51 @@ test("Main SPS claiming Baseline compatibility cannot use CABAC", () => {
 	const config = avcC([sps({ width: 96, height: 64, profile: 77, constraints: 0x80 })], [cabacPps]);
 	config[1] = 66;
 	expect(() => checkAvcConfig(config, 96, 64, true)).toThrow("Baseline PPS entropy coding");
+});
+
+test("Extended compatibility requires direct 8×8 inference", () => {
+	const sequence = sps({ width: 96, height: 64, profile: 77, constraints: 0x20, direct8x8: false });
+	const config = avcC([sequence], [cavlcPps]);
+	expect(() => checkAvcConfig(config, 96, 64, true)).toThrow("Extended SPS direct 8x8 inference");
+	expect(() => checkAvcConfig(config, 96, 64)).not.toThrow();
+});
+
+test.each([
+	[{ transformBypass: true }, "High 10 Intra SPS transform bypass"],
+	[{ vui: { buffering: [1, 0] } }, "High 10 Intra SPS buffering"],
+	[{ vui: { buffering: [0, 1] } }, "High 10 Intra SPS buffering"],
+] satisfies [Partial<Sps>, string][])("High 10 Intra SPS refuses %j", (options, reason) => {
+	const intra = { width: 96, height: 64, constraints: 0x10, maxReferences: 0 };
+	const config = avcC([sps({ ...intra, ...options })]);
+	expect(() => checkAvcConfig(config, 96, 64, true)).toThrow(reason);
+	expect(() => checkAvcConfig(config, 96, 64)).not.toThrow();
+});
+
+test("High 10 Intra compatibility permits VUI declaring zero buffering", () => {
+	const config = avcC([
+		sps({ width: 96, height: 64, constraints: 0x10, maxReferences: 0, vui: { buffering: [0, 0] } }),
+	]);
+	expect(() => checkAvcConfig(config, 96, 64, true)).not.toThrow();
+});
+
+test("High 10 Intra picture timing requires zero DPB output delay", async () => {
+	// FFmpeg 9.1: color=black:size=854x480:rate=24, two frames, libx264,
+	// yuv420p, CRF 35, keyint=1:nal-hrd=vbr:vbv-maxrate=1000:vbv-bufsize=1000.
+	// This config shares its PPS with the all-IDR budget anchor.
+	const config = Buffer.from(
+		"0164101effe100206764101eacb81b07bcde022000000300200000060c08001e848003d09488500401000668ee0252c8b0fdf8f800",
+		"hex",
+	);
+	const [sample] = fixtureSamples(Buffer.from(await Bun.file(budgetAnchorPath).arrayBuffer()));
+	const idr = sample.subarray(4 + sample.readUInt32BE());
+	const withDelay = (delay: number) =>
+		Buffer.concat([nal(Buffer.of(6, 1, 2, 0, (delay << 5) | 0x10, 0x80)), idr]);
+	const intra = checkAvcConfig(config, 854, 480, true);
+	expect(() => scanAvcSample(withDelay(0), intra)).not.toThrow();
+	expect(() => scanAvcSample(withDelay(1), intra)).toThrow("High 10 Intra SEI DPB output delay");
+	config[2] = config[10] = 0;
+	const ordinary = checkAvcConfig(config, 854, 480, true);
+	expect(() => scanAvcSample(withDelay(1), ordinary)).not.toThrow();
 });
 
 test("only Baseline without Main compatibility can declare redundant pictures", () => {
