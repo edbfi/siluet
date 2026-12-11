@@ -46,7 +46,7 @@ const settled = {
 	usage: { total_tokens: 87300 },
 	generation: { usage: { total_tokens: 1 } },
 };
-const charge = { status: "settled", credits: "4.5", usd: "0.0225", totalTokens: 87300 };
+const charge = { status: "settled", credits: "4.5", usd: "0.0225", totalTokens: 87300 } as const;
 const complete = {
 	...task,
 	...settled,
@@ -334,6 +334,25 @@ test("Flash treats a null format as omitted and verifies the result before Save"
 	expect(await f.job(id)).toMatchObject({ library: "saved", billing: charge });
 	expect(f.transfers).toEqual([primary]);
 	expect(f.posts).toHaveLength(1);
+});
+
+test("Flash keeps reported usage when a later status contradicts a completed edit", async () => {
+	const f = fixture();
+	const { tracking, queue } = await f.start();
+	const { id } = await f.submit(queue);
+	await f.advance();
+	f.status({ ...complete, result: null });
+	await tracking.refresh(id);
+	expect((await f.job(id))?.billing).toEqual(charge);
+
+	await f.advance();
+	f.status({ ...task, status: "failed" });
+	await tracking.refresh(id);
+	const job = await f.job(id);
+	expect(job).toMatchObject({ state: "completed", library: "unsupported", retryable: false });
+	expect(job?.billing).toEqual({ status: "conflicting", totalTokens: charge.totalTokens });
+	expect(f.posts).toHaveLength(1);
+	expect(f.transfers).toEqual([]);
 });
 
 test("Flash treats an expired result as final without any transfer", async () => {
