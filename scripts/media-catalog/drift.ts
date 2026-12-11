@@ -1443,6 +1443,10 @@ export async function fetchMirror(
 		failures.push({ url: record.openapi.index, reason: errorText(error) });
 	}
 	const origin = new URL(record.openapi.index).origin;
+	// A page can support more than one verdict. Compare every verdict against the same fetch.
+	const watched = new Map(
+		(revision === "head" ? baseline.pages : []).map((page) => [page.url, page]),
+	);
 	const jobs = [
 		...listed.map((path) => () => {
 			const target = specPath(path);
@@ -1453,7 +1457,8 @@ export async function fetchMirror(
 			return fetchTo(`${origin}${path}`, target, limits.spec);
 		}),
 		// A re-pin projects only the catalog and the specs, so it reads no watched page.
-		...(revision === "head" ? baseline.pages : []).map(
+		...Array.from(
+			watched.values(),
 			(page) => () => fetchTo(page.url, mirrorPath(page.url), limits.page, !!page.redirect),
 		),
 	];

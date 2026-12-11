@@ -23,6 +23,8 @@ const budgets = [
 const qualification = [
 	"scripts/gallery/measure-text-frame-verifier.ts",
 	"tests/browser/prepare-text-frame-build.ts",
+	// The qualification builder spawns the catalog generator in a separate process.
+	"scripts/media-catalog/derive.ts",
 	"tests/browser/text-frame-save.spec.ts",
 	"tests/browser/text-frame-refusal.spec.ts",
 	"tests/browser/text-frame-delivery.spec.ts",

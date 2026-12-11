@@ -200,10 +200,12 @@ test("arm64 controls derive independent budgets, and missing or oversized verifi
 test("drift watches the candidate pages and detects changes in the exact BytePlus table rows", () => {
 	expect(() => mirrorPath("https://docs.bfl.ml/other")).toThrow("Refusing unsafe page URL");
 	const { pages } = committedBaseline();
-	for (const { poyo, vendor } of Object.values(textFrameEvidence)) {
+	for (const [model, { poyo, vendor }] of Object.entries(textFrameEvidence)) {
 		expect(pages.find(({ url }) => url === poyo.url)?.sha256).toBe(poyo.sha256);
 		for (const source of vendor) {
-			const watched = pages.find(({ url }) => url === source.url);
+			const watched = pages.find(
+				({ url, note }) => url === source.url && note === `G14c text frame qualification: ${model}`,
+			);
 			expect(mirrorPath(source.url)).toStartWith("pages/");
 			if ("escapedRow" in source && watched?.quoted) {
 				const [section] = watched.quoted.sections ?? [];

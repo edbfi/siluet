@@ -71,7 +71,7 @@ jobs:
                   | docs/media-catalog\.v1\.json | pricing/v1/(?:poyo|poyo-basis|toapis)\.json)\z
             | \Ascripts/(?:gallery/(?:measure-video-save|measure-text-frame-verifier|text-frame-measurement)\.ts
                         | (?:bundle-budget|public-assets|server-options|start)\.ts
-                        | media-catalog/(?:assignment|derive|domains|format-evidence|formats|holds|picker|project|queue|queue-build|toapis-derive|verified)\.ts
+                        | media-catalog/(?:assignment|coverage|derive|domains|first-frame-evidence|format-evidence|formats|holds|picker|project|queue|queue-build|reference-formats|toapis-derive|toapis-video-coverage|verified)\.ts
                         | media-catalog/sources/[^/]+\.json | pricing/providers/poyo/(?:forms|unpriced)\.ts)\z
             | \Atests/browser/(?:text-frame[^/]*|prepare-text-frame-build|built-studio|launcher-control|occupied-port|owner-session|saved-video-playback|studio-test)\.ts\z
             | \Atests/fixtures/(?:video/|(?:derived-pricing|gallery-bounds|owner-directory|peak-server-rss|pinned-post|provider-connections|provider-fetch)\.ts\z)
