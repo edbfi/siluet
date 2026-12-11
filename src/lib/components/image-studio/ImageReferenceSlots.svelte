@@ -1,8 +1,12 @@
 <script lang="ts">
 import { tick } from "svelte";
+import {
+	type ReferenceDraft,
+	type ReferenceSlotDraft,
+	referenceLabel,
+} from "#lib/shared/image-studio/composer-draft.ts";
 import { isGifReference, type SeedreamReference } from "#lib/shared/image-studio/references.ts";
 import type { SeedreamProvider } from "#lib/shared/image-studio/seedream-options.ts";
-import { type ReferenceDraft, type ReferenceSlotDraft, referenceLabel } from "./draft-context.ts";
 import ImageReferenceSlot from "./ImageReferenceSlot.svelte";
 import type { LocalCopies } from "./local-copy.svelte.ts";
 import {

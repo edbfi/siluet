@@ -49,7 +49,13 @@ export function consumePrefill<
 		const { installation, remountKey } = client;
 		const check = new AbortController();
 		pending = check;
-		const current = () => !check.signal.aborted && !client.leaving && location.href === url.href;
+		// Native fragment links move focus within the same composer while validation waits.
+		const current = () =>
+			!check.signal.aborted &&
+			!client.leaving &&
+			location.origin === url.origin &&
+			location.pathname === url.pathname &&
+			location.search === url.search;
 
 		// Commit the cleaned history entry before the draft can appear or a network check can wait.
 		clearRunAgain(url);

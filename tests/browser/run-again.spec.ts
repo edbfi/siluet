@@ -780,6 +780,56 @@ for (const [studio, id, prompt] of [
 	["image", "batch", batchPrompt],
 	["video", "frames", videoPrompt],
 ] as const) {
+	test(`the ${studio} skip link preserves a pending Run again draft`, async ({ page }) => {
+		await withStudio(page, async (origin) => {
+			await page.goto(`${origin}/jobs`);
+			const reads: string[] = [];
+			const writes: string[] = [];
+			page.on("request", (request) => {
+				const url = new URL(request.url());
+				if (
+					url.pathname === promptStatePath ||
+					url.searchParams.has("from") ||
+					url.searchParams.has("slot")
+				)
+					reads.push(url.pathname);
+				if (request.method() !== "GET" && url.pathname.startsWith(`/${studio}/`))
+					writes.push(url.pathname);
+			});
+			const validation = await holdResponse(page, `**${promptStatePath}`);
+			const composer = `${origin}/${studio}`;
+			const skip = page.getByRole("link", { name: "Skip to workspace" });
+			const main = page.getByRole("main");
+			try {
+				await again(page, id).first().click();
+				expect(await (await validation.ready).json()).toMatchObject({ enabled: true, revision: 0 });
+				await expect(page).toHaveURL(composer);
+				await expect(draft(page)).toHaveValue("");
+				await skip.press("Enter");
+				await expect(page).toHaveURL(`${composer}#workspace-main`);
+				await expect(main).toBeFocused();
+			} finally {
+				validation.release();
+			}
+			await validation.settled;
+			await expect(draft(page)).toHaveValue(prompt);
+			await expect(main).toBeFocused();
+			await expect(page).toHaveURL(`${composer}#workspace-main`);
+
+			await page.goBack();
+			await expect(page).toHaveURL(composer);
+			await expect(draft(page)).toHaveValue(prompt);
+			await page.goForward();
+			await expect(page).toHaveURL(`${composer}#workspace-main`);
+			await expect(draft(page)).toHaveValue(prompt);
+			await page.reload();
+			await expect(page).toHaveURL(`${composer}#workspace-main`);
+			await expect(draft(page)).toHaveValue("");
+			expect(reads).toEqual([`/${studio}/__data.json`, promptStatePath]);
+			expect(writes).toEqual([]);
+		});
+	});
+
 	test(`a consumed ${studio} claim leaves browser history without waiting for page data`, async ({
 		page,
 	}) => {

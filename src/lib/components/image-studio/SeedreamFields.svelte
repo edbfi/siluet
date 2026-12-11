@@ -1,5 +1,9 @@
 <script lang="ts">
 import { untrack } from "svelte";
+import {
+	createReferenceDraft,
+	type ReferenceDraft,
+} from "#lib/shared/image-studio/composer-draft.ts";
 import { referenceCap, referenceFileHelp } from "#lib/shared/image-studio/references.ts";
 import {
 	type SeedreamDraft,
@@ -22,7 +26,6 @@ import {
 	seedreamModel,
 } from "#lib/shared/media-catalog/registry.ts";
 import { css } from "#styled-system/css";
-import { createReferenceDraft, type ReferenceDraft } from "./draft-context.ts";
 import ImagePrompt from "./ImagePrompt.svelte";
 import ImageReferenceGuidance from "./ImageReferenceGuidance.svelte";
 import ImageReferenceSlots from "./ImageReferenceSlots.svelte";

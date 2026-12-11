@@ -2,6 +2,7 @@
 import { NumberInput } from "@ark-ui/svelte/number-input";
 import { onMount, tick } from "svelte";
 import { offersBriaGif } from "#lib/shared/image-studio/bria-gif.ts";
+import type { ReferenceDraft } from "#lib/shared/image-studio/composer-draft.ts";
 import {
 	chooseOption,
 	type DerivedDraft,
@@ -38,7 +39,6 @@ import type {
 import type { RatioInput, RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import { css } from "#styled-system/css";
 import { RatioFollower } from "../media-catalog/ratio-follower.svelte.ts";
-import type { ReferenceDraft } from "./draft-context.ts";
 import ImagePrompt from "./ImagePrompt.svelte";
 import ImageReferenceSlots from "./ImageReferenceSlots.svelte";
 import type { LocalCopies } from "./local-copy.svelte.ts";

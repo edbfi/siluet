@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createReferenceDraft, restoredRatioSource } from "./draft-context";
+import { createReferenceDraft, restoredRatioSource } from "./composer-draft.ts";
 
 test("a remembered draft keeps its ratio source; one remembered without it counts as chosen (G15)", () => {
 	const draft = {

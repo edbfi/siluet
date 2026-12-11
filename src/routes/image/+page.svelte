@@ -1,14 +1,7 @@
 <script lang="ts">
 import { tick, untrack } from "svelte";
 import DerivedImageFields from "#lib/components/image-studio/DerivedImageFields.svelte";
-import {
-	type ComposerDraft,
-	createGuideDraft,
-	createReferenceDraft,
-	getImageDraftContext,
-	referenceLabel,
-	restoredRatioSource,
-} from "#lib/components/image-studio/draft-context.ts";
+import { getImageDraftContext } from "#lib/components/image-studio/draft-context.ts";
 import ImageComposer from "#lib/components/image-studio/ImageComposer.svelte";
 import ImageReview from "#lib/components/image-studio/ImageReview.svelte";
 import { LocalCopies } from "#lib/components/image-studio/local-copy.svelte.ts";
@@ -17,6 +10,13 @@ import SeedreamFields from "#lib/components/image-studio/SeedreamFields.svelte";
 import ZImageFields from "#lib/components/image-studio/ZImageFields.svelte";
 import ReviewOnlyPanel from "#lib/components/media-catalog/ReviewOnlyPanel.svelte";
 import { offersBriaGif } from "#lib/shared/image-studio/bria-gif.ts";
+import {
+	type ComposerDraft,
+	createGuideDraft,
+	createReferenceDraft,
+	referenceLabel,
+	restoredRatioSource,
+} from "#lib/shared/image-studio/composer-draft.ts";
 import {
 	buildDerivedFor,
 	createDerivedDraft,

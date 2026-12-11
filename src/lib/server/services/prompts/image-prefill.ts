@@ -1,8 +1,8 @@
-import type { ComposerDraft } from "../../../components/image-studio/draft-context";
 import {
+	type ComposerDraft,
 	createGuideDraft,
 	createReferenceDraft,
-} from "../../../components/image-studio/draft-context";
+} from "#lib/shared/image-studio/composer-draft.ts";
 import {
 	chooseOption,
 	createDerivedDraft,
