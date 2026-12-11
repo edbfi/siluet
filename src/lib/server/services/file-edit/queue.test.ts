@@ -1161,6 +1161,30 @@ describe("derived file edits", () => {
 		}
 	});
 
+	test("a staged image edit Review follows its own manual re-pin and a claimed Review still replays", async () => {
+		const h = await harness({ manualPins: {} });
+		const current = await h.queue({ manualPins: undefined });
+		try {
+			const row = queueRowFor(keyOf("flux-3-klein-edit"));
+			if (!row) throw new Error("Missing FLUX edit row.");
+			const slots = [await h.staged(1, h.scope.draft, { width: 512, height: 512 })];
+			const review = await h.api.review(h.scope, parse(body(row, slots)));
+			if (!("token" in review)) throw new Error(`Expected a Review, got ${JSON.stringify(review)}`);
+			const unused = click(row, slots, review);
+			expect(await current.submit(h.scope, unused)).toEqual({ error: "stale" });
+			expect([h.uploads.length, h.posts.length]).toEqual([0, 0]);
+
+			const claimed = await h.api.submit(h.scope, unused);
+			expect(claimed).toMatchObject({ jobId: expect.any(String) });
+			await h.edited;
+			expect(await current.submit(h.scope, unused)).toEqual(claimed);
+			expect([h.uploads.length, h.posts.length]).toEqual([1, 1]);
+		} finally {
+			await current.close();
+			await h.close();
+		}
+	});
+
 	test("a changed wording, contract, cleaning revision, credential revision or quote is stale with zero uploads", async () => {
 		const h = await harness();
 		try {

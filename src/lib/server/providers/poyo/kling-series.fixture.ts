@@ -1,8 +1,8 @@
 import sharp from "sharp";
 
 // Kling Image 4.0's image series completed (multi-output image sets spec, S9). Page re-read
-// anonymously on 2026-12-08 at the digest the spec, `kling-set.fixture.ts` and
-// `kling-images.fixture.ts` pin:
+// anonymously on 2026-12-08, at the original fixture pin shared with
+// `kling-set.fixture.ts` and `kling-images.fixture.ts`:
 // https://docs.poyo.ai/api-manual/image-series/kling-4-0-image.md
 //   a6728387ab8f2a4f2d4350c2014af0cd7522348d6ff356049c93a71164901b86
 //   :25 "Image series: generate 2 to 10 coherent images with consistent subjects and style in one

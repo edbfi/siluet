@@ -24,6 +24,7 @@ import { nextProviderStart } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import type { ReviewedImageRequest } from "../../providers/image-job";
 import type { ImageContracts } from "../../providers/poyo/image-contracts";
+import type { ReviewManualPins } from "../../providers/poyo/review-manuals";
 import type { RecordEvent } from "../diagnostics/recorder";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { PromptClaims } from "../prompts/claims";
@@ -71,6 +72,7 @@ export type DerivedQueueOptions = {
 	readonly inventory?: Pick<Inventory, "review">;
 	/** Where an image row's contract digest resolves; tests stand in for a re-pin here. */
 	readonly contracts?: ImageContracts;
+	readonly manualPins?: ReviewManualPins;
 	/** Records diagnostic events. */
 	readonly record?: RecordEvent;
 	/** Saves each new claim's prompt, and stops admission at shutdown. */
@@ -94,6 +96,7 @@ export async function createSubmissionQueue(
 		wording = derivedWording,
 		inventory,
 		contracts = derivedImageContract,
+		manualPins,
 		record,
 		prompts,
 	}: DerivedQueueOptions = {},
@@ -106,6 +109,7 @@ export async function createSubmissionQueue(
 		await reviewSigner(installation),
 		discloseEdit,
 		discloseZImage,
+		manualPins,
 	);
 	// Image Reviews bind no D4 wording yet, so only a declared row can queue here.
 	const blocked = (live: LiveRequest) =>

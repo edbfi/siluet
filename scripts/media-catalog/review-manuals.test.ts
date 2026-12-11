@@ -1,0 +1,60 @@
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { committedBaseline } from "./drift";
+import { renderReviewManuals, reviewManuals, reviewManualsPath } from "./review-manuals";
+
+const pages = committedBaseline().pages;
+const h3 = "https://docs.poyo.ai/api-manual/video-series/h3-max.md";
+const flux = "https://docs.poyo.ai/api-manual/image-series/flux-3-klein.md";
+const retirement = "https://docs.poyo.ai/api-manual/video-series/seedance-1-5-pro.md";
+const models = ["h3-max", "h3-max-turbo", "flux-3-klein", "flux-3-klein-edit", "seedance-1.5-pro"];
+
+test("the server Review pins derive from the exact OpenAPI model IDs and watched manuals", () => {
+	expect(readFileSync(reviewManualsPath, "utf8")).toBe(renderReviewManuals());
+	expect(reviewManuals(models, pages)).toEqual({
+		"h3-max": "eeb89cf4bd940e772cd1f6286d34d9028eb5f79f88e47ccd905d2b3d4193b646",
+		"h3-max-turbo": "725226b2f29c0e567028c4ddf3d5c60500d98cc5650938bfa29fd5c87e6775df",
+		"flux-3-klein": "687add0f05de4fb6415b92dc477a7c9c2ec9b9674693648935609e9cfa0b14be",
+		"flux-3-klein-edit": "687add0f05de4fb6415b92dc477a7c9c2ec9b9674693648935609e9cfa0b14be",
+	});
+});
+
+test("re-pinning one manual changes only its own bindings and a retired-only manual changes none", () => {
+	const prior = reviewManuals(models, pages);
+	const sha256 = "b".repeat(64);
+	const repin = (url: string) =>
+		reviewManuals(
+			models,
+			pages.map((page) => (page.url === url ? { url, sha256 } : page)),
+		);
+	expect(repin(h3)).toEqual({ ...prior, "h3-max": sha256 });
+	expect(repin(flux)).toEqual({ ...prior, "flux-3-klein": sha256, "flux-3-klein-edit": sha256 });
+	expect(repin(retirement)).toEqual(prior);
+});
+
+test("an image model does not inherit the video manual with the same filename", () => {
+	expect(reviewManuals(["kling-o3/pro", "kling-o3-image", "kling-o3-image-edit"], pages)).toEqual({
+		"kling-o3/pro": "ad11aafcbc4ff9c9dc9b04a050836a315064bef614ec5b051c77ff88bef54e41",
+	});
+});
+
+test("the Review projection rejects conflicting pins for the same manual", () => {
+	expect(() => reviewManuals(models, [...pages, { url: h3, sha256: "c".repeat(64) }])).toThrow(
+		"conflicting Review pins",
+	);
+});
+
+test("the four preserved evidence manuals stay outside the Review pin projection", () => {
+	expect(
+		reviewManuals(
+			[
+				"flux-3/text-to-video",
+				"seedance-2",
+				"seedance-2-fast",
+				"wan2.2-text-to-video-fast",
+				"omni-flash",
+			],
+			pages,
+		),
+	).toEqual({});
+});

@@ -202,7 +202,7 @@ const gptImage2 = (source: "catalog" | "rest", schemaSha256: string): ReviewedRu
 		"Preset values: `auto`, `1:1`, `2:3`, `3:2`, `4:3`, `3:4`, `4:5`, `5:4`, `16:9`, `9:16`, `21:9`.",
 	page: {
 		url: "https://docs.poyo.ai/api-manual/image-series/gpt-image-2.md",
-		sha256: "a275bf0e5ef120afd7d08d8880a4492ef7e61f4e5865705a11df4bb90554e3d8",
+		sha256: "991a81b61c8f85cfd76ae64ec31d3110f0c879ca5c9e8dd3ed9c95f28ffa0c45",
 		quotes: gptImage2Constraints,
 	},
 	check: gptImage2Size,
@@ -367,12 +367,12 @@ const flare = {
 			{
 				model: "gpt-image-2.5-flare",
 				url: docsPage("gpt-image-2-5-flare"),
-				sha256: "dd8d7b91ae605cb2bd09828223b40d642cda73f7f6fd059292109ec71f3dfc73",
+				sha256: "b33566c22ce42c9430279db537edeb7b20712210d64bc32032b81697d91ea9b3",
 			},
 			{
 				model: "gpt-image-2.5-sunburst",
 				url: docsPage("gpt-image-2-5-sunburst"),
-				sha256: "bc8d1fd5b0369c87aa6f6cab174d8205c831f8569c17450c906aa9afa27c3b42",
+				sha256: "7689c95d7174e0757b486cf27957a0c9c29f8c1b66f3164ffccc723424444a07",
 			},
 		],
 	},
@@ -384,12 +384,12 @@ const flare = {
 			{
 				model: "gpt-image-2.6-flare",
 				url: docsPage("gpt-image-2-6-flare"),
-				sha256: "e1882ffaf04e6d800fa08196437703e1b13bd1afacda57d1a00dde1af4503a0d",
+				sha256: "73dbf36980eedbf1b256727a65300fe4f6b55fbda72d07397db8d2d3a0bd083a",
 			},
 			{
 				model: "gpt-image-2.6-sunburst",
 				url: docsPage("gpt-image-2-6-sunburst"),
-				sha256: "adce26494ee05a7949b77239e6dd0dd064d3d31f3abad663cd10c2d34b4aef06",
+				sha256: "c576a0740c0004053cd8585224e26732c772752371d371cb313abb2bfc048f1f",
 			},
 		],
 	},
@@ -794,7 +794,7 @@ const klingSequential = (["catalog", "rest"] as const).map(
 				: null,
 	}),
 );
-// "When enable_sequential is false: 1–9" (`kling-4-0-image.md:46`): n = 10 belongs to the series,
+// "When enable_sequential is false: 1–9" (`kling-4-0-image.md:54`): n = 10 belongs to the series,
 // so text and edit, which send false, offer 1–9 and sequential-image-set covers 10 (multi-output
 // image sets spec, "Combined rules").
 const klingIndependent = (["catalog", "rest"] as const).map(
@@ -959,7 +959,7 @@ export type HeldTier = {
 };
 
 /**
- * Nano Banana 3's 8K is JPEG only ("`8K` defaults to and uses `jpeg`", docs line 45), and its model
+ * Nano Banana 3's 8K is JPEG only ("`8K` defaults to and uses `jpeg`", docs line 53), and its model
  * page publishes it "Up to 8192×8192 pixels at 1:1 and 10880×6120 at 16:9"
  * (https://poyo.ai/models/nano-banana-3, its quoted section `Four resolution tiers: › Up to `,
  * sha256 2ef8492a…, re-read 2026-12-10): 67,108,864 and 66,585,600 px, each over the 20,000,000 px
@@ -1848,10 +1848,10 @@ export type RoleNote = {
 	readonly page?: { readonly url: string; readonly sha256: string; readonly quote: string };
 };
 
-// ideogram-v4.6-edit's page, read anonymously on 2026-11-29 and again on 2026-11-30 at this digest.
+// ideogram-v4.6-edit's page, read anonymously on 2026-11-29 and re-read on 2026-12-11 at this digest.
 const ideogram46EditPage = {
 	url: "https://docs.poyo.ai/api-manual/image-series/ideogram-v4-6-edit.md",
-	sha256: "2ef31917bc26a43b8a076f806a261684b27e6d8ceb9c39ca2c29e4150c92685d",
+	sha256: "486e5ffadcdac0b4340ceb57df23499519a653d64fbd06da8a2ede72fddbcd55",
 	quote: "Reference images guide the style or content",
 } as const;
 
@@ -1923,7 +1923,7 @@ const openapiInfo = (path: string, sha256: string) =>
 const gptImage2Page = {
 	kind: "page",
 	url: "https://docs.poyo.ai/api-manual/image-series/gpt-image-2.md",
-	sha256: "a275bf0e5ef120afd7d08d8880a4492ef7e61f4e5865705a11df4bb90554e3d8",
+	sha256: "991a81b61c8f85cfd76ae64ec31d3110f0c879ca5c9e8dd3ed9c95f28ffa0c45",
 } as const;
 // Closed-absent image rows (G6). The gpt Flare and Sunburst specs each say "generates one image
 // from a prompt"; their edits are question 9.
@@ -2056,8 +2056,8 @@ export const outputNotes: readonly OutputNote[] = [
 		quote: "Each request returns a single image.",
 		source: gptImage2Page,
 	})),
-	// Nano Banana 3, closed-absent and added at 31c3c39: its docs page's Output section (line 58)
-	// states one image per request, and its Notes repeat it (line 155). MAGI-2's one MP4 binds
+	// Nano Banana 3, closed-absent and added at 31c3c39: its docs page's Output section (line 66)
+	// states one image per request, and its Notes repeat it (line 163). MAGI-2's one MP4 binds
 	// through its model page (G7), whose example also names the container.
 	...(["text-to-image", "reference-image-edit"] as const).map((operation) => ({
 		model: "nano-banana-3",
@@ -2066,7 +2066,7 @@ export const outputNotes: readonly OutputNote[] = [
 		source: {
 			kind: "page",
 			url: "https://docs.poyo.ai/api-manual/image-series/nano-banana-3.md",
-			sha256: "62c4b07f55bfb3cc913eb557aa6bd9bd866b0129c748b3f0cf62148cc138a94d",
+			sha256: "5488b2e7d3e51e8cd84575be8205ae20e6c39fa1dcc6febad3b153c6689ef16c",
 		} as const,
 	})),
 	{

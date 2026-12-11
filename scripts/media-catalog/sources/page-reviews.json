@@ -4,8 +4,8 @@
 	"pages": [
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/flux-2.md",
-			"sha256": "33176c65c6127a4b6c4211635da5b47cc7c7f8e2a8478fed767f8e57b381df3a",
-			"accessed": "2026-11-28",
+			"sha256": "e445ce3996cb10e2e52b677357f531a358903c2d0c59f253ce392501e7f96249",
+			"accessed": "2026-12-11",
 			"silent": {},
 			"outputs": {
 				"flux-2-flex": {
@@ -24,7 +24,8 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/flux-3-klein.md",
-			"sha256": "5bfab0667f87fdf5571ac7b17c4ac70174ea4a333146d32af9234cb8379a0b4a",
+			"sha256": "687add0f05de4fb6415b92dc477a7c9c2ec9b9674693648935609e9cfa0b14be",
+			"accessed": "2026-12-11",
 			"silent": {
 				"flux-3-klein": ["prompt"],
 				"flux-3-klein-edit": ["prompt"]
@@ -32,15 +33,16 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/flux-dev.md",
-			"sha256": "113218b643e24480447f09bbff3d1a5c159e11261e556c9fde93d27dc9161a93",
+			"sha256": "8aab4a8d0b590ce1e453ca9f0b9090b94791567bd5bb27cb207835505e4364b0",
+			"accessed": "2026-12-11",
 			"silent": {
 				"flux-dev": ["prompt"]
 			}
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/flux-kontext.md",
-			"sha256": "9e8a3e2b273a0b49e0550accc3cc71da322cab2b9142d8118e61a7cc589fea20",
-			"accessed": "2026-11-28",
+			"sha256": "2144b427c5d82585b63ccb2d5646c5e6561d4d2679fce7a4d564f8f368f84547",
+			"accessed": "2026-12-11",
 			"silent": {},
 			"outputs": {
 				"flux-kontext-max": {
@@ -59,22 +61,24 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/flux-schnell.md",
-			"sha256": "f8924bf365a16d3bdacd1aeb8e1ba92e63dc8400d6be0fa4e51f42d2521385fa",
+			"sha256": "066f52f02e91330e609a5c2f4c4764d7fedffd2536f72ea622fb8645334f8d31",
+			"accessed": "2026-12-11",
 			"silent": {
 				"flux-schnell": ["prompt"]
 			}
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/grok-imagine-image-quality.md",
-			"sha256": "93dde5a2879b232b5c656920c3bc0e21fbdd57e1d94fb38c718d02ff743ac474",
+			"sha256": "039c8c297eefe6ae175dc38a5e529428923238148bb2a570fc0d4b4f1793fd8b",
+			"accessed": "2026-12-11",
 			"silent": {
 				"grok-imagine-image-quality": ["prompt"]
 			}
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/grok-imagine-image.md",
-			"sha256": "289491a065f6e1ee1167ddec81e5f75a94496bf2b467e038db387b7dadef1189",
-			"accessed": "2026-11-28",
+			"sha256": "1adf99ecad2dd4149b4115097338882a93c400385a5a474b20ac290422738a2e",
+			"accessed": "2026-12-11",
 			"silent": {},
 			"outputs": {
 				"grok-imagine-image": {
@@ -85,7 +89,8 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/nano-banana-2-lite.md",
-			"sha256": "e213cadb74d08478c81a16452328676fb269982ab3e947149ef4348c2c3a24e6",
+			"sha256": "98a3ff854089fd006376879a8002fd3eba1577f84e64144ad50b472ec4af95e1",
+			"accessed": "2026-12-11",
 			"silent": {
 				"nano-banana-2-lite": ["prompt"],
 				"nano-banana-2-lite-edit": ["prompt"]
@@ -97,13 +102,12 @@
 				"nano-banana-2-lite-edit": {
 					"reference-image-edit": "silent"
 				}
-			},
-			"accessed": "2026-11-28"
+			}
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/nano-banana-2-new.md",
-			"sha256": "7db9ccc323b66a6ab1d56a90c263a224713f0800598c16c03a764cd764707e03",
-			"accessed": "2026-11-28",
+			"sha256": "43f70c0c4b67a9307f914b3f2da57cb7938f17f8be0acb50c6647b5d2a0b8bcd",
+			"accessed": "2026-12-11",
 			"silent": {},
 			"outputs": {
 				"nano-banana-2-new": {
@@ -122,8 +126,8 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/nano-banana.md",
-			"sha256": "0fab78a7b724775e707a12c485848b9c87b79dca6992b0487d10e9207f315858",
-			"accessed": "2026-11-28",
+			"sha256": "26469f91178257db381b0172d46d15526cd26ca04a310bc26ce54b0328a90af5",
+			"accessed": "2026-12-11",
 			"silent": {},
 			"outputs": {
 				"nano-banana": {
@@ -136,7 +140,8 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/seedream-5-0-pro.md",
-			"sha256": "638a9e4dfea9982c3b153c582911b27a60f726dd36860de70fa548c912764394",
+			"sha256": "4f0d7f94ef8f4c73b62416c7afdae9187211df78f135b833dcf727f4c339db3d",
+			"accessed": "2026-12-11",
 			"silent": {
 				"seedream-5.0-pro": ["prompt"],
 				"seedream-5.0-pro-edit": ["prompt"]
@@ -148,12 +153,12 @@
 				"seedream-5.0-pro-edit": {
 					"reference-image-edit": "silent"
 				}
-			},
-			"accessed": "2026-11-28"
+			}
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/flux-3-max.md",
-			"sha256": "2f1d963511e48d733031e62fc5fc63b9054408c3a51cfb58d6c3fbe6500fad84",
+			"sha256": "c9d40619ee14b58c4a2aefb3bc70f2f497718ff2d691d51153ef9dda784ce150",
+			"accessed": "2026-12-11",
 			"silent": {
 				"flux-3-max/image-to-video": ["prompt"],
 				"flux-3-max/keyframes-to-video": ["prompt"],
@@ -162,15 +167,15 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/flux-3-1.md",
-			"sha256": "325abe3b3be150c1f32d8126ef8d35de93c7cab219449d6c29910e1fef58c38f",
-			"accessed": "2026-12-10",
+			"sha256": "6883359812f9bceb4b1783087e448fea14eaa119046121b87c25de5961c2c866",
+			"accessed": "2026-12-11",
 			"silent": {
 				"flux-3.1-fast/text-to-video": ["prompt"],
 				"flux-3.1/image-to-video": ["prompt"],
 				"flux-3.1/reference-to-video": ["prompt"],
 				"flux-3.1/text-to-video": ["prompt"]
 			},
-			"note": "Read anonymously on 2026-12-10 when the docs index first listed flux-3-1.json; catalog 31c3c39 did not list the four IDs, and c7d4ccd, published later that day, lists them. It requires a non-empty prompt (line 45) but states no limit. Its Output section (line 62) reads \"A finished task returns an MP4 video file at 24 fps with a synchronized audio track included in every generated video.\" It states no count and the input has no count field, so no one-output evidence is recorded."
+			"note": "Read anonymously on 2026-12-10 when the docs index first listed flux-3-1.json; catalog 31c3c39 did not list the four IDs, and c7d4ccd, published later that day, lists them. Re-read the manual on 2026-12-11. It requires a non-empty prompt (line 53) but states no limit. Its Output section (line 70) reads \"A finished task returns an MP4 video file at 24 fps with a synchronized audio track included in every generated video.\" It states no count and the input has no count field, so no one-output evidence is recorded."
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/flux-3.md",
@@ -185,7 +190,8 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/kling-2-1.md",
-			"sha256": "f3b85ecb356b9e00c203721d56d94279045f9a9010a0dc2a6adbe7841bb8e54c",
+			"sha256": "3605033726e4e12665f111a2328d216c6dc53ea557add47b6c3157d1cb006165",
+			"accessed": "2026-12-11",
 			"silent": {
 				"kling-2.1/pro": ["negative_prompt"],
 				"kling-2.1/standard": ["negative_prompt"]
@@ -193,25 +199,27 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/kling-2-5-turbo-pro.md",
-			"sha256": "2ff6cd6187a01fa1490a441e9161225d9999e64504dd59ae757481b64ef876e7",
+			"sha256": "aeb0358f00a6833827deb10b66a26f8be548fbc957aa44eb1f0c5fd37474320c",
+			"accessed": "2026-12-11",
 			"silent": {
 				"kling-2.5-turbo-pro": ["negative_prompt"]
 			}
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/omnihuman-2-0.md",
-			"sha256": "74b4329a088f2dd816f04499d7d56b5dd2a027f8ff6de002963ca42f9a75459a",
+			"sha256": "b6e962b73443a545d6d34c56a380fd712e59e0c3684ad43862a709c7d747e145",
+			"accessed": "2026-12-11",
 			"silent": {
 				"omnihuman-2.0": ["prompt"]
 			}
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/seedance-2-5-flash.md",
-			"sha256": "23fd4fffd263007a7332666faac5eda15bd7d190a4731c78adbc3ed4abe122eb",
+			"sha256": "ab1294a7fba9877b01f3c3448595c92778abd820679c1e04fc8c3cf1ac469c3d",
+			"accessed": "2026-12-11",
 			"silent": {
 				"seedance-2.5-flash": ["prompt"]
 			},
-			"accessed": "2026-12-03",
 			"references": {
 				"seedance-2.5-flash": {
 					"reference_image_urls": "* `prompt` (string): Video instructions. Refer to reference media by upload order as `@Image1`, `@Video1`, and `@Audio1`.\n* Reference indexes start at 1 and follow the order of the corresponding input array."
@@ -236,11 +244,11 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/seedance-2.5.md",
-			"sha256": "9e40988d886523078b8698a1f7a408e43153684e8cf9f2799d684a8135a370b7",
+			"sha256": "33f507ca19837b8d6ab9606b973e19a7bcf6e594a0859f66169b63e92f063946",
+			"accessed": "2026-12-11",
 			"silent": {
 				"seedance-2.5": ["prompt"]
 			},
-			"accessed": "2026-11-30",
 			"overrides": {
 				"seedance-2.5": {
 					"aspect_ratio": "`image_urls` accepts up to two images. Frame mode and reference mode are separate input modes, and frame mode uses `aspect_ratio: auto`."
@@ -254,7 +262,8 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/veo-3-1-official.md",
-			"sha256": "e73e8c3d5e7d073b2be127dd706bd45dae8abd209d45bbf077e4422a897e4fc5",
+			"sha256": "22016a650e0cec0ba093b9b38718b236880506c507f6e679abe7da9a50cce1e2",
+			"accessed": "2026-12-11",
 			"silent": {
 				"veo3.1-fast-official": ["prompt"],
 				"veo3.1-lite-official": ["prompt"],
@@ -268,31 +277,33 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/veo-3-1.md",
-			"sha256": "0a1ae036c63d2b181338c69d2fc7e5f9bb929bcd9dbeebf8890b722982564064",
-			"accessed": "2026-12-10",
+			"sha256": "00defe0980940848b9872d11584f9eba09b9585389da90f5400d9d0417abdb94",
+			"accessed": "2026-12-11",
 			"silent": {
 				"veo3.1-lite": ["prompt"]
 			},
-			"note": "Re-read 2026-12-10: the page documents veo3.1-lite alone, and its warning (line 11) says veo3.1-fast and veo3.1-quality \"were retired on December 10, 2026\". It still states no prompt limit."
+			"note": "Re-read 2026-12-11: the page documents veo3.1-lite alone, and its warning (line 19) says veo3.1-fast and veo3.1-quality \"were retired on December 10, 2026\". It still states no prompt limit."
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/wan2.5-image-to-video.md",
-			"sha256": "92b40117914d5c257d0a2a466d4aa293c931287bae58ecca660d15593fbee442",
+			"sha256": "af6444d350af3c5b23d47ac51c4b9aefa443c8cb0d9d1ecb5a71673898b24f0a",
+			"accessed": "2026-12-11",
 			"silent": {
 				"wan2.5-image-to-video": ["negative_prompt"]
 			}
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/wan2.5-text-to-video.md",
-			"sha256": "6ed2620278de47b6910c52119ca86c81c782c1b8380cb61a7e79a670fd07491f",
+			"sha256": "27d01423820e03b22e381fb4e23a2cfbfcf0fe95ae5fdc9dff01ba2e5eacaf71",
+			"accessed": "2026-12-11",
 			"silent": {
 				"wan2.5-text-to-video": ["negative_prompt"]
 			}
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/gpt-image-2.md",
-			"sha256": "a275bf0e5ef120afd7d08d8880a4492ef7e61f4e5865705a11df4bb90554e3d8",
-			"accessed": "2026-11-28",
+			"sha256": "991a81b61c8f85cfd76ae64ec31d3110f0c879ca5c9e8dd3ed9c95f28ffa0c45",
+			"accessed": "2026-12-11",
 			"silent": {},
 			"outputs": {
 				"gpt-image-2": {
@@ -310,8 +321,8 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/gpt-image-2-5-flare.md",
-			"sha256": "dd8d7b91ae605cb2bd09828223b40d642cda73f7f6fd059292109ec71f3dfc73",
-			"accessed": "2026-11-28",
+			"sha256": "b33566c22ce42c9430279db537edeb7b20712210d64bc32032b81697d91ea9b3",
+			"accessed": "2026-12-11",
 			"silent": {},
 			"disputed": {
 				"gpt-image-2.5-flare": {
@@ -321,8 +332,8 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/gpt-image-2-5-sunburst.md",
-			"sha256": "bc8d1fd5b0369c87aa6f6cab174d8205c831f8569c17450c906aa9afa27c3b42",
-			"accessed": "2026-11-28",
+			"sha256": "7689c95d7174e0757b486cf27957a0c9c29f8c1b66f3164ffccc723424444a07",
+			"accessed": "2026-12-11",
 			"silent": {},
 			"disputed": {
 				"gpt-image-2.5-sunburst": {
@@ -332,8 +343,8 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/gpt-image-2-6-flare.md",
-			"sha256": "e1882ffaf04e6d800fa08196437703e1b13bd1afacda57d1a00dde1af4503a0d",
-			"accessed": "2026-11-28",
+			"sha256": "73dbf36980eedbf1b256727a65300fe4f6b55fbda72d07397db8d2d3a0bd083a",
+			"accessed": "2026-12-11",
 			"silent": {},
 			"disputed": {
 				"gpt-image-2.6-flare": {
@@ -343,8 +354,8 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/gpt-image-2-6-sunburst.md",
-			"sha256": "adce26494ee05a7949b77239e6dd0dd064d3d31f3abad663cd10c2d34b4aef06",
-			"accessed": "2026-11-28",
+			"sha256": "c576a0740c0004053cd8585224e26732c772752371d371cb313abb2bfc048f1f",
+			"accessed": "2026-12-11",
 			"silent": {},
 			"disputed": {
 				"gpt-image-2.6-sunburst": {
@@ -354,8 +365,8 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/nano-banana-2-1.md",
-			"sha256": "1e43bf73a635e43f2e638bf247633a9468c742c3d2c329f5340e3bfcbdc164b3",
-			"accessed": "2026-11-29",
+			"sha256": "1020e61a35efc681744319672d46d100dfaae0ad08280ad95f6f05e2fd8e6ca2",
+			"accessed": "2026-12-11",
 			"silent": {},
 			"outputs": {
 				"nano-banana-2.1": {
@@ -366,8 +377,8 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/ideogram-v4-6-edit.md",
-			"sha256": "2ef31917bc26a43b8a076f806a261684b27e6d8ceb9c39ca2c29e4150c92685d",
-			"accessed": "2026-11-30",
+			"sha256": "486e5ffadcdac0b4340ceb57df23499519a653d64fbd06da8a2ede72fddbcd55",
+			"accessed": "2026-12-11",
 			"silent": {},
 			"roles": {
 				"ideogram-v4.6-edit": {
@@ -377,8 +388,8 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/kling-4-0-image.md",
-			"sha256": "a6728387ab8f2a4f2d4350c2014af0cd7522348d6ff356049c93a71164901b86",
-			"accessed": "2026-11-30",
+			"sha256": "7231163a89a4e449de52dcb3230b5d4de7b9f205d901d58a25ce7d5a8c87fbe7",
+			"accessed": "2026-12-11",
 			"silent": {},
 			"constraints": {
 				"kling-4.0-image": {
@@ -388,8 +399,8 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/h3-max.md",
-			"sha256": "41b23fb871d980dd8c8b68f0b5f085dab67a1805e1301cb9deca69249f867a09",
-			"accessed": "2026-11-30",
+			"sha256": "eeb89cf4bd940e772cd1f6286d34d9028eb5f79f88e47ccd905d2b3d4193b646",
+			"accessed": "2026-12-11",
 			"silent": {},
 			"following": {
 				"h3-max": "* Image mode follows the starting image; do not pass `aspect_ratio`."
@@ -407,8 +418,8 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/h3-max-turbo.md",
-			"sha256": "a20144bcf81d5f3d5aaf217c22a17180a31c9f446d3f5e9a20ab4ea0ce9cff25",
-			"accessed": "2026-11-30",
+			"sha256": "725226b2f29c0e567028c4ddf3d5c60500d98cc5650938bfa29fd5c87e6775df",
+			"accessed": "2026-12-11",
 			"silent": {},
 			"following": {
 				"h3-max-turbo": "Image-guided generation follows the first image's aspect ratio. Omit `aspect_ratio` whenever `image_urls` contains images."
@@ -416,8 +427,8 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/pixverse-v6-max.md",
-			"sha256": "9215de8bfd6bcf70a4c8b9cf1cc83f772ec619ffa0abb961cdb3616b387814f8",
-			"accessed": "2026-11-30",
+			"sha256": "63f98400bf898f2e2bdf3a2d176895736f32ef8786260cc55be32c7c4c1c76bb",
+			"accessed": "2026-12-11",
 			"silent": {},
 			"following": {
 				"pixverse-v6-max": "* **Image-to-video**: Provide exactly one URL in `image_urls`. `prompt` is required. The output follows the image, so do not send `aspect_ratio`."
@@ -430,8 +441,8 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/happy-horse.md",
-			"sha256": "978610422b243dd37149d128509e4c609990924a3702a6de283c9858acdf9411",
-			"accessed": "2026-12-03",
+			"sha256": "fe5d8d3e92e1cc5035fbf632f16627b54ae81a63e61965640006427a9e775a20",
+			"accessed": "2026-12-11",
 			"silent": {},
 			"references": {
 				"happy-horse": {
@@ -441,8 +452,8 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/magi-2.md",
-			"sha256": "e559e723505ec4b88ec839f5bfe3442bbbfedd70c55f4a357203f5a7843f2f9a",
-			"accessed": "2026-12-09",
+			"sha256": "fe807ae794df5ca7bc64787e775bdd8119819e358e3ae8a552aa4d99b5747b3c",
+			"accessed": "2026-12-11",
 			"silent": {},
 			"outputs": {
 				"magi-2": {
@@ -452,12 +463,12 @@
 					"reference-to-video": "A finished task returns one MP4 file: H.264 video at 25 fps with an AAC stereo audio track when `generate_audio` is `true`."
 				}
 			},
-			"note": "Its model-level Output section (line 57) states one MP4 file for a finished task, in every mode; the input schema has no count field. Supporting evidence: MAGI-2's output notes bind its model page (G7), whose example also names the container."
+			"note": "Its model-level Output section (line 65) states one MP4 file for a finished task, in every mode; the input schema has no count field. Supporting evidence: MAGI-2's output notes bind its model page (G7), whose example also names the container."
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/nano-banana-3.md",
-			"sha256": "62c4b07f55bfb3cc913eb557aa6bd9bd866b0129c748b3f0cf62148cc138a94d",
-			"accessed": "2026-12-09",
+			"sha256": "5488b2e7d3e51e8cd84575be8205ae20e6c39fa1dcc6febad3b153c6689ef16c",
+			"accessed": "2026-12-11",
 			"silent": {},
 			"outputs": {
 				"nano-banana-3": {
@@ -465,7 +476,7 @@
 					"reference-image-edit": "Each request returns one image with `file_url` and `file_type: \"image\"` once the task status reaches `finished`."
 				}
 			},
-			"note": "Its Output section (line 58) states one image per request, and its Notes repeat \"Each request generates one image.\" (line 155); the input schema has no count field. Nano Banana 3's text and edit output notes bind this page (2026-12-10)."
+			"note": "Its Output section (line 66) states one image per request, and its Notes repeat \"Each request generates one image.\" (line 163); the input schema has no count field. Nano Banana 3's text and edit output notes bind this page (2026-12-10)."
 		},
 		{
 			"url": "https://poyo.ai/models/nano-banana-3",
@@ -1336,7 +1347,7 @@
 				"frames": [],
 				"references": []
 			},
-			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `text-to-video-dialogue-74b0c1bb21e9.mp4`, a text-to-video example; no text-mode sentence promises several outputs, and the one reference-mode sentence that counts videos counts the input's. Its docs page agrees: \"A finished task returns one MP4 file\" (`magi-2.md` line 57)."
+			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `text-to-video-dialogue-74b0c1bb21e9.mp4`, a text-to-video example; no text-mode sentence promises several outputs, and the one reference-mode sentence that counts videos counts the input's. Its docs page agrees: \"A finished task returns one MP4 file\" (`magi-2.md` line 65)."
 		},
 		{
 			"url": "https://poyo.ai/models/nano-banana-3/llms.txt",

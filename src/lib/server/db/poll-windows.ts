@@ -6,7 +6,7 @@ import type { ProviderId } from "../../shared/providers/connections";
  * provider's window can be either without another migration.
  *
  * 300 s is twice the slowest typical single image a queueable row documents (Kling Image 4.0:
- * "one 8K image about 2.5 minutes", pinned page snapshot `a6728387…`), the same 2× the 600 s
+ * "one 8K image about 2.5 minutes", pinned page snapshot `7231163a…`), the same 2× the 600 s
  * video window gives Poyo.ai's "Videos: 90-300 seconds".
  *
  * ToAPIs: 300 s, because a status query is documented as free. `tasks/image-status.md`

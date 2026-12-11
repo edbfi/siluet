@@ -21,6 +21,7 @@ import { inventoryAccess } from "../../db/inventory-store";
 import { videoClaimWindowMs } from "../../db/poll-windows";
 import { readPromptStorageIn } from "../../db/prompt-storage";
 import { nextProviderStart } from "../../db/provider-gate";
+import { reviewManualTerms } from "../../providers/poyo/review-manuals";
 import {
 	flashEditAdmission,
 	flashEditBlocker,
@@ -184,7 +185,7 @@ export async function createVideoQueue(
 			line ? (line.queues ? null : line.text) : record ? null : poyoAccessMessage,
 			flash && flashEditBlocker(flash),
 		].filter((s): s is string => !!s);
-		// Poyo.ai keeps its digest inputs; ToAPIs binds its revision, state, check time and basis.
+		// Poyo.ai binds the model's current manual pin. ToAPIs binds its access and operation evidence.
 		const digest =
 			evidence.provider === "poyo"
 				? sign(
@@ -197,6 +198,7 @@ export async function createVideoQueue(
 						blockers,
 						input.operation.save,
 						...(allowance ? [allowance] : []),
+						...reviewManualTerms(input.operation.key),
 					)
 				: sign(
 						"video-terms-v1",

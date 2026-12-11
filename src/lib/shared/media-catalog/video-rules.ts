@@ -871,7 +871,7 @@ export const videoOverrides: readonly ReviewedOverride[] = [
 		quote: "frame mode uses `aspect_ratio: auto`",
 		page: {
 			url: "https://docs.poyo.ai/api-manual/video-series/seedance-2.5.md",
-			sha256: "9e40988d886523078b8698a1f7a408e43153684e8cf9f2799d684a8135a370b7",
+			sha256: "33f507ca19837b8d6ab9606b973e19a7bcf6e594a0859f66169b63e92f063946",
 		},
 	})),
 	// The words stand on the docs page, not in the catalog's description.
@@ -885,7 +885,7 @@ export const videoOverrides: readonly ReviewedOverride[] = [
 			quote: "`veo3.1-lite-official` does not support `4k`",
 			page: {
 				url: "https://docs.poyo.ai/api-manual/video-series/veo-3-1-official.md",
-				sha256: "e73e8c3d5e7d073b2be127dd706bd45dae8abd209d45bbf077e4422a897e4fc5",
+				sha256: "22016a650e0cec0ba093b9b38718b236880506c507f6e679abe7da9a50cce1e2",
 			},
 		}),
 	),

@@ -117,7 +117,7 @@ const pages = {
 const flarePage = (slug: string, sha256: string): FormPage => ({
 	url: `https://docs.poyo.ai/api-manual/image-series/${slug}.md`,
 	sha256,
-	accessed: "2026-11-28",
+	accessed: "2026-12-11",
 	lines: [
 		"* Explicit `size=auto` lets the model determine the image size (about 1.5 megapixels). It works with any `resolution` and is billed at the `1K` tier.",
 		"* Custom `WIDTHxHEIGHT` sizes work with any `resolution`. Both dimensions must be divisible by 16, the longest edge must not exceed 3840, the aspect ratio must not exceed 3:1, and total pixels must be between 655,360 and 8,294,400. The billing tier follows total pixels (up to 1,572,864 is `1K`, up to 4,194,304 is `2K`, larger is `4K`), or the selected `resolution` if it is higher.",
@@ -1123,28 +1123,28 @@ const textAndEditForms: readonly PriceForm[] = [
 		"gpt-image-2.5-flare",
 		flarePage(
 			"gpt-image-2-5-flare",
-			"dd8d7b91ae605cb2bd09828223b40d642cda73f7f6fd059292109ec71f3dfc73",
+			"b33566c22ce42c9430279db537edeb7b20712210d64bc32032b81697d91ea9b3",
 		),
 	),
 	flareForm(
 		"gpt-image-2.5-sunburst",
 		flarePage(
 			"gpt-image-2-5-sunburst",
-			"bc8d1fd5b0369c87aa6f6cab174d8205c831f8569c17450c906aa9afa27c3b42",
+			"7689c95d7174e0757b486cf27957a0c9c29f8c1b66f3164ffccc723424444a07",
 		),
 	),
 	flareForm(
 		"gpt-image-2.6-flare",
 		flarePage(
 			"gpt-image-2-6-flare",
-			"e1882ffaf04e6d800fa08196437703e1b13bd1afacda57d1a00dde1af4503a0d",
+			"73dbf36980eedbf1b256727a65300fe4f6b55fbda72d07397db8d2d3a0bd083a",
 		),
 	),
 	flareForm(
 		"gpt-image-2.6-sunburst",
 		flarePage(
 			"gpt-image-2-6-sunburst",
-			"adce26494ee05a7949b77239e6dd0dd064d3d31f3abad663cd10c2d34b4aef06",
+			"c576a0740c0004053cd8585224e26732c772752371d371cb313abb2bfc048f1f",
 		),
 	),
 	{ model: "gpt-image-2", kind: "per-request-table", rule: gptImage2Rule, prices: gptImage2Prices },

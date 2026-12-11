@@ -32,7 +32,7 @@ test("on the 8K profile, Review states PNG's and JPEG's and WebP's limits in who
 	expect(largeGalleryStatement).toBe(
 		"Gallery saves PNG images up to 67 megapixels and JPEG and WebP images up to 20 megapixels. A completed billable image over its limit stays with the provider.",
 	);
-	// The Kling series saves PNG only (`kling-4-0-image.md:58`), so its one statement names PNG's
+	// The Kling series saves PNG only (`kling-4-0-image.md:66`), so its one statement names PNG's
 	// limit alone.
 	expect(seriesTypeStatement).toBe(
 		"PNG. Poyo.ai returns each panel as PNG, and Gallery saves only PNG panels, each up to 67 megapixels. Any other type stays in Jobs, and a completed billable panel over the limit stays with the provider.",
@@ -49,7 +49,7 @@ test("Poyo.ai's pinned Kling Image 4.0 page states 8K's size, PNG output and tim
 		(candidate) =>
 			candidate.url === "https://docs.poyo.ai/api-manual/image-series/kling-4-0-image.md",
 	);
-	expect(page?.sha256).toBe("a6728387ab8f2a4f2d4350c2014af0cd7522348d6ff356049c93a71164901b86");
+	expect(page?.sha256).toBe("7231163a89a4e449de52dcb3230b5d4de7b9f205d901d58a25ce7d5a8c87fbe7");
 	// No output-count review: one output stays with the row's own evidence.
 	expect(page && "outputs" in page).toBe(false);
 	const text = (page && "constraints" in page && page.constraints) as

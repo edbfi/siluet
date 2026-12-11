@@ -951,7 +951,7 @@ test("MAGI-2's text-to-video never sends auto, which its schema reserves for ima
 });
 
 test("MAGI-2 holds 21:9 over Gallery's limits at its stated 2182 × 950, and 4:3 and 3:4 as an area tier", () => {
-	// `magi-2.md` line 53: "The frame size follows the aspect ratio, for example 1920×1080 at 16:9,
+	// `magi-2.md` line 61: "The frame size follows the aspect ratio, for example 1920×1080 at 16:9,
 	// 1080×1920 at 9:16 and 2182×950 at 21:9." That widescreen frame keeps 1080p's area, not a
 	// 1,080 px short edge, so 4:3 and 3:4 may exceed the area cap.
 	const magi = queued.find((entry) => entry.key.model === "magi-2");
