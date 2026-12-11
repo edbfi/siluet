@@ -5,6 +5,7 @@ import toapisProjection from "./toapis-picker.json";
 import { toapisVideoRows } from "./toapis-video-rows";
 
 export type { PickerProvider, ReviewOnlyRow } from "./picker-row";
+export { pickerToken } from "./picker-token";
 
 /** Every derived Poyo.ai row the picker lists, expanded once from its compact projection. */
 export const poyoPickerRows = expandRows<ReviewOnlyRow>(poyoProjection as unknown as Tabulated);
@@ -22,13 +23,6 @@ export const reviewOnlyFamily = (
 	media: ReviewOnlyRow["media"],
 	provider: PickerProvider = "poyo",
 ) => `${providerNames[provider]} ${media}`;
-
-/**
- * A derived row's picker value, `provider:model`: two providers may list the same exact ID. No
- * provider name contains a colon, so the token splits at the first one.
- */
-export const pickerToken = (row: Pick<ReviewOnlyRow, "provider" | "model">) =>
-	`${row.provider}:${row.model}`;
 
 /** The provider and model a picker value names, or null for a released choice's bare ID. */
 export function parsePickerToken(token: string) {
