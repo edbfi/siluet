@@ -68,9 +68,9 @@ test("the image projection and its contract digests are byte-identical", () => {
 	// docs page, its 8K held (`ffaedbe8…` and `c4afed2a…` before), and refused a transparent JPEG
 	// (`1207fa6f…` and `485eaf04…` before). The c7d4ccd re-pin moves the file's revision and date
 	// alone (`10d0ca07…` before); the contract digests stand.
-	// Tabulating repeated values changes only the encoded bytes (`171eb375…` before).
+	// Tabulating field descriptors changes only the encoded bytes (`35ca8fdc…` before).
 	expect(file("../../src/lib/shared/media-catalog/poyo-queue.json")).toBe(
-		"c51d08ddc7c376368b378bd55039d0992b57eaba6fc7386912f01890b87f35a3",
+		"171eb3755ad0749868b258541d0797d9289f87c7cb731e3543f76e7ea9e27c95",
 	);
 	expect(file("../../src/lib/server/providers/poyo/image-contracts.json")).toBe(
 		"e8d7b5e96200c3053eaf9c51e65f72257aeb18d61aac4da46bd138289eccba2b",

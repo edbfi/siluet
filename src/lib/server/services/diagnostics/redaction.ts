@@ -10,8 +10,8 @@ import {
 	applySpans,
 	findPatternSpans,
 	mergeSpans,
-	placeholder,
 	type Span,
+	truncate,
 } from "../../../shared/diagnostics/patterns";
 import { pickerRows, queuedVideoChoices } from "../../../shared/media-catalog/picker";
 import { releasedOperations } from "../../../shared/media-catalog/registry";
@@ -624,29 +624,6 @@ function projections(text: string): Projection[] | null {
 		]);
 	}
 	return all;
-}
-
-/** Cut at a code-point boundary within the limits, never inside a placeholder. */
-export function truncate(text: string, { bytes = Infinity, chars = Infinity }) {
-	let used = 0;
-	let count = 0;
-	let cut = text.length;
-	for (let i = 0; i < text.length; ) {
-		const point = text.codePointAt(i) ?? 0;
-		const width = point > 0xffff ? 2 : 1;
-		const size = point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
-		if (used + size > bytes || count + 1 > chars) {
-			cut = i;
-			break;
-		}
-		used += size;
-		count++;
-		i += width;
-	}
-	if (cut === text.length) return { text, cut: false };
-	for (const match of text.matchAll(placeholder))
-		if (match.index < cut && cut < match.index + match[0].length) cut = match.index;
-	return { text: text.slice(0, cut), cut: true };
 }
 
 type TextResult = { text: string; withheld: false; cut: boolean } | { withheld: true };

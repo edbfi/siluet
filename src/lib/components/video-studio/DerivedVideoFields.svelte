@@ -13,14 +13,13 @@ import {
 } from "#lib/components/image-studio/request-styles.ts";
 import { RatioFollower } from "#lib/components/media-catalog/ratio-follower.svelte.ts";
 import { fieldLabel } from "#lib/shared/image-studio/derived.ts";
-import type { QueueField } from "#lib/shared/media-catalog/queue-row.ts";
+import type { QueueField, VideoComposerRow } from "#lib/shared/media-catalog/queue-row.ts";
 import {
 	linkShapeLine,
 	type RatioInput,
 	type RatioRole,
 	type RatioSource,
 } from "#lib/shared/media-catalog/ratio-match.ts";
-import type { VideoComposerRow } from "#lib/shared/media-catalog/video-queue.ts";
 import {
 	boundedSeedHint,
 	chooseVideoOption,

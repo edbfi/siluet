@@ -164,16 +164,22 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 		expect(file.fieldTable?.columns).toEqual(expect.arrayContaining(["wire", "kind"]));
 		expect(file.shared).toEqual({
 			key: { provider: "toapis", route: "POST /v1/images/generations" },
+			page: {},
 		});
-		expect(Object.keys(file.tables ?? {}).sort()).toEqual([
-			"combinations",
-			"count",
-			"d4",
-			"key.model",
-			"key.operation",
-			"saveBound",
-		]);
-		expect(Object.keys(file.columnTables ?? {}).sort()).toEqual(["page", "prompt", "references"]);
+		expect(Object.keys(file.tables ?? {}).sort()).toEqual(
+			[
+				"combinations",
+				"count",
+				"d4",
+				"key.model",
+				"key.operation",
+				"page.accessed",
+				"page.sha256",
+				"prompt",
+				"references",
+				"saveBound",
+			].sort(),
+		);
 		expect(file.columns).toContain("key.model");
 		const expanded = expandQueueRows(file);
 		expect(expanded).toStrictEqual(displayRows(rows));

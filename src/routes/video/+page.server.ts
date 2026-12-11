@@ -6,7 +6,7 @@ import {
 	reviewOnlyVideoRows,
 } from "#lib/shared/media-catalog/picker.ts";
 import { releasedVideoOperations, seedanceOperation } from "#lib/shared/media-catalog/registry.ts";
-import { videoComposerRows } from "#lib/shared/media-catalog/video-queue.ts";
+import { poyoVideoComposer, videoComposerRows } from "#lib/shared/media-catalog/video-queue.ts";
 import ledger from "../../../docs/media-catalog.v1.json";
 import type { PageServerLoad } from "./$types";
 
@@ -15,6 +15,12 @@ const releasedFamilies = ["seedance", "hailuo"];
 // A derived row is listed once, in its own Queue or Review-only group. A model with a
 // shipped operation keeps its route here; its derived frame operations are its modes (G8).
 const shipped = new Set(releasedVideoOperations.map(({ key }) => `${key.provider} ${key.model}`));
+const videoChoices = queuedVideoChoices
+	.filter(({ provider, model }) => provider !== "poyo" || !shipped.has(`${provider} ${model}`))
+	.map(({ provider, model }) => ({ provider, model }));
+const poyoSeedance = [...queuedVideoChoices, ...reviewOnlyVideoRows].find(
+	({ provider, model }) => provider === "poyo" && model === "seedance-2.5",
+);
 const derived = new Set(
 	[...queuedVideoChoices, ...reviewOnlyVideoRows]
 		.map(({ provider, model }) => `${provider} ${model}`)
@@ -66,5 +72,10 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		routes,
 		initialModel: initialReleased?.key ?? seedanceOperation.key,
 		initialDerived,
+		queueVideoModels: videoChoices,
+		// Serve the existing compact composer rows with Video instead of in the static client.
+		poyoVideoComposer,
+		poyoSeedance,
+		reviewOnlyVideoRows,
 	};
 };

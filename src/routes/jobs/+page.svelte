@@ -13,7 +13,7 @@ import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
 import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
-import { pickerToken } from "#lib/shared/media-catalog/picker-token.ts";
+import { pickerToken } from "#lib/shared/media-catalog/picker-row.ts";
 import { enhance, type SubmitFunction } from "$app/forms";
 import { invalidate } from "$app/navigation";
 import { page } from "$app/state";
@@ -392,11 +392,21 @@ function submit(id: string, action: Action): SubmitFunction {
 	</form>
 {/snippet}
 
+{#snippet reportLink(id: string)}
+	<a
+		class={styles.link}
+		href="/settings/diagnostics?job={id}&report=latest"
+		data-sveltekit-preload-data="off"
+		>Report problem</a
+	>
+{/snippet}
+
 {#snippet jobRow(job: Job)}
 	{#if job}
 		{@const operation = job.modelDisplay.operation}
 		{@const provider = seedreamProviderNames[job.provider]}
 		{@const saved = job.library === "saved"}
+		{@const hasReport = data.reports.includes(job.id)}
 		{@const unsaved = ["waiting", "saving", "failed", "needs-key", "paused"].includes(job.library)}
 		{@const cooldown = job.nextReadAt && job.nextReadAt > data.now ? job.nextReadAt : null}
 		{@const upload = job.state === "submitting" ? uploads.get(job.id) : undefined}
@@ -614,12 +624,16 @@ function submit(id: string, action: Action): SubmitFunction {
 					{@render date(cooldown)}.
 				</p>
 			{/if}
-			{#if saved ||
+			{#if hasReport ||
+				saved ||
 				job.retryable ||
 				job.canRefresh ||
 				job.state === "unknown" ||
 				(job.video && job.state === "unsent")}
 				<div class={styles.actions}>
+					{#if hasReport}
+						{@render reportLink(job.id)}
+					{/if}
 					{#if saved}
 						<a class={styles.link} href={`/gallery/${encodeURIComponent(job.id)}`}
 							>Open saved {job.video ? "video" : job.set ? "images" : "image"}</a
@@ -743,6 +757,9 @@ function submit(id: string, action: Action): SubmitFunction {
 								{batch.settlement.credits} credits · ${batch.settlement.usd} USD
 							{/if}
 						</p>
+					{/if}
+					{#if data.reports.includes(batch.id)}
+						<div class={styles.actions}>{@render reportLink(batch.id)}</div>
 					{/if}
 					{#each batch.requests as request (request.slot)}
 						<section aria-label={`Request ${request.slot}`}>

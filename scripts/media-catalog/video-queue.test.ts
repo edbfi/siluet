@@ -387,15 +387,13 @@ describe("the video queue projection", () => {
 		// route once, each repeated property or key field once in its table, and each row as an
 		// array of its columns.
 		expect(Object.keys(client.tables ?? {}).sort()).toEqual([
-			"following",
 			"frames",
 			"key.model",
 			"key.operation",
-			"localFrames",
+			"prompt",
 			"references",
 		]);
 		expect(client.fieldTable?.columns).toEqual(expect.arrayContaining(["wire", "kind"]));
-		expect(Object.keys(client.columnTables ?? {})).toEqual(["prompt"]);
 		expect(client.columns).toContain("key.model");
 		const cellTable = client.cellTable;
 		if (!cellTable) throw new Error("The video projection has no cell table.");

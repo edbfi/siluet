@@ -2,7 +2,8 @@
 import { tick } from "svelte";
 import type { DiagnosticEvent } from "#lib/shared/diagnostics/event.ts";
 
-let { event }: { event: DiagnosticEvent } = $props();
+let { event, report }: { event: DiagnosticEvent; report: { id: string; href: string } | null } =
+	$props();
 const uid = $props.id();
 const facts = $derived([
 	["Event type", event.type],
@@ -82,6 +83,16 @@ async function copyError() {
 	>
 		Copy error
 	</button>
+	{#if report}
+		<a
+			class="diagnostic-log__link"
+			href={report.href}
+			id={report.id}
+			data-sveltekit-preload-data="off"
+			data-sveltekit-reset="false"
+			>Report problem</a
+		>
+	{/if}
 	{#if copy === "copied"}
 		<span class="settings__para" role="status">Copied</span>
 	{/if}

@@ -5,12 +5,11 @@
 // expandVideoComposerRows in video-cells-projection.ts.
 //
 // A projection keeps its other top-level fields (`revision`, `publishedAt`) beside `rows`, and
-// adds optional fields:
+// adds three optional ones:
 // - `shared`: a property every row has. A plain-object value is a default each row's own object
 //   extends; any other value is a default a row's equal value leaves out.
 // - `tables`: for a repeated property, the distinct values in order of first use. A row writes
 //   one index into its table, or for an array, the index of each item.
-// - `columnTables`: a `tables` entry whose values are themselves rows in the same format.
 // - `columns`: the names of the rows' properties, those more rows write first. Each row is then an
 //   array that writes its value for each column at the column's position; `null`, or no value at
 //   the end, means the row has no such property. A column `p.f` is field `f` of the row's own
@@ -43,7 +42,6 @@ export type Tabulated = {
 	readonly rows: readonly (Readonly<Record<string, unknown>> | readonly unknown[])[];
 	readonly shared?: Readonly<Record<string, unknown>>;
 	readonly tables?: Readonly<Record<string, readonly unknown[]>>;
-	readonly columnTables?: Readonly<Record<string, Tabulated>>;
 };
 
 type Plain = Record<string, unknown>;
@@ -56,21 +54,7 @@ const keysOf = (...objects: Plain[]) =>
 	);
 
 /** Each row of a compact projection, whole, in today's property order. */
-export function expandRows<Row>({
-	columns,
-	shared = {},
-	tables = {},
-	columnTables,
-	rows,
-}: Tabulated): Row[] {
-	const lookup = columnTables
-		? {
-				...tables,
-				...Object.fromEntries(
-					Object.entries(columnTables).map(([name, table]) => [name, expandRows(table)]),
-				),
-			}
-		: tables;
+export function expandRows<Row>({ columns, shared = {}, tables = {}, rows }: Tabulated): Row[] {
 	return rows.map((row) => {
 		const own: Plain = {};
 		const written: [string, unknown][] = columns
@@ -80,11 +64,11 @@ export function expandRows<Row>({
 				})
 			: Object.entries(row);
 		for (const [name, value] of written) {
-			const resolved = !Object.hasOwn(lookup, name)
+			const resolved = !Object.hasOwn(tables, name)
 				? value
 				: Array.isArray(value)
-					? value.map((index) => lookup[name][index])
-					: lookup[name][value as number];
+					? value.map((index) => tables[name][index])
+					: tables[name][value as number];
 			const dot = columns ? name.indexOf(".") : -1;
 			if (dot < 0) own[name] = resolved;
 			else {
@@ -130,9 +114,9 @@ function checkValue(value: unknown, path: string) {
 
 /**
  * Rows in the compact format: each `shared` property left out where a row equals it, each
- * `tables` or `columnTables` property written as indices into its table and, with `columns`, each
- * row as an array of its columns. `columnTables` names the inner columns to table for each table
- * of objects. The inverse of `expandRows` for rows in canonical order.
+ * `tables` property or column written as indices into its table and, with `columns`, each row as
+ * an array of its columns. The inverse of `expandRows` for rows in canonical order; it throws on
+ * any row `expandRows` could not restore exactly.
  */
 export function tabulate(
 	rows: readonly object[],
@@ -140,22 +124,13 @@ export function tabulate(
 		shared = {},
 		tables = [],
 		columns = false,
-		columnTables = {},
-	}: {
-		shared?: Plain;
-		tables?: readonly string[];
-		columns?: boolean;
-		columnTables?: Record<string, readonly string[]>;
-	} = {},
+	}: { shared?: Plain; tables?: readonly string[]; columns?: boolean } = {},
 ): Tabulated {
 	checkValue(shared, "shared");
-	const tableNames = new Set([...tables, ...Object.keys(columnTables)]);
-	for (const key of tableNames)
+	for (const key of tables)
 		if (Object.hasOwn(shared, key)) throw new Error(`${key} is both shared and tabled.`);
-	const entries = new Map(Array.from(tableNames, (key) => [key, new Map<string, number>()]));
-	const written: Record<string, unknown[]> = Object.fromEntries(
-		Array.from(tableNames, (key) => [key, []]),
-	);
+	const entries = new Map(tables.map((key) => [key, new Map<string, number>()]));
+	const written: Record<string, unknown[]> = Object.fromEntries(tables.map((key) => [key, []]));
 	const indexOf = (key: string, value: unknown) => {
 		const seen = entries.get(key) as Map<string, number>;
 		const text = canonicalJson(value);
@@ -198,15 +173,6 @@ export function tabulate(
 		return out;
 	});
 	const used = Object.fromEntries(Object.entries(written).filter(([, table]) => table.length));
-	const nested = Object.fromEntries(
-		Object.entries(columnTables).flatMap(([name, tables]) => {
-			const values = used[name];
-			if (!values) return [];
-			if (!values.every(isPlain)) throw new Error(`${name} must contain only objects.`);
-			delete used[name];
-			return [[name, tabulate(values, { columns: true, tables })]];
-		}),
-	);
 	// The columns most rows write come first, so a row ends before the columns it leaves out.
 	const counts = new Map<string, number>();
 	for (const row of encoded)
@@ -225,6 +191,5 @@ export function tabulate(
 			: encoded,
 		...(Object.keys(shared).length && { shared }),
 		...(Object.keys(used).length && { tables: used }),
-		...(Object.keys(nested).length && { columnTables: nested }),
 	};
 }

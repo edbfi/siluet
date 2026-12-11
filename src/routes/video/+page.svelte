@@ -31,20 +31,21 @@ import { isFrameOperation } from "#lib/shared/media-catalog/frame-roles.ts";
 import {
 	parsePickerToken,
 	pickerToken,
-	queuedVideoChoices,
+	type ReviewOnlyRow,
 	reviewOnlyFamily,
 	reviewOnlyGroups,
-	reviewOnlyVideoRows,
 	videoRowLabel,
-} from "#lib/shared/media-catalog/picker.ts";
-import type { QueueKey, VideoQueueOperation } from "#lib/shared/media-catalog/queue-row.ts";
+} from "#lib/shared/media-catalog/picker-row.ts";
+import {
+	type QueueKey,
+	sameQueueKey,
+	type VideoComposerRow,
+	type VideoQueueOperation,
+} from "#lib/shared/media-catalog/queue-row.ts";
 import type { RatioInput, RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import { releasedModels, releasedVideoOperations } from "#lib/shared/media-catalog/registry.ts";
-import {
-	type VideoComposerRow,
-	videoComposerRows,
-	videoQueueRowFor,
-} from "#lib/shared/media-catalog/video-queue.ts";
+import { toapisVideoRows } from "#lib/shared/media-catalog/toapis-video-rows.ts";
+import { expandVideoComposerRows } from "#lib/shared/media-catalog/video-cells-projection.ts";
 import { localImageLimit } from "#lib/shared/media-staging/limits.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
 import { utcTime } from "#lib/shared/providers/inventory.ts";
@@ -100,6 +101,10 @@ import { goto } from "$app/navigation";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
+const videoComposerRows = $derived<readonly VideoComposerRow[]>([
+	...expandVideoComposerRows(data.poyoVideoComposer),
+	...toapisVideoRows,
+]);
 // The class studioButton() returns (`className` in panda.config.ts). Panda's build transform
 // resolves a recipe call with variants to its class names, but leaves a bare call to the recipe
 // runtime and its helpers (about 8.9 KB of client bundle).
@@ -152,9 +157,10 @@ let operation = $state.raw(
 	),
 );
 const current = $derived(controls(operation));
-const initialDerived = untrack(() =>
-	data.initialDerived ? videoQueueRowFor(data.initialDerived) : undefined,
-);
+const initialDerived = untrack(() => {
+	const key = data.initialDerived;
+	return key && videoComposerRows.find((row) => sameQueueKey(row.key, key));
+});
 let derivedRow = $state.raw<VideoComposerRow | null>(initialDerived ?? null);
 let derivedOptions = $state<Record<string, string | number | boolean>>(
 	initialDerived ? createDerivedVideoDraft(initialDerived).options : {},
@@ -271,9 +277,7 @@ const shippedPoyo = new Set<string>(
 	releasedVideoOperations.filter(({ key }) => key.provider === "poyo").map(({ key }) => key.model),
 );
 const queueProviders = ["poyo", "toapis"] as const;
-const queueVideoModels = queuedVideoChoices.filter(
-	(row) => row.provider !== "poyo" || !shippedPoyo.has(row.model),
-);
+
 const derivedPickerValue = (provider: QueueKey["provider"], model: string) =>
 	provider === "poyo" ? model : pickerToken({ provider, model });
 const providerName = (provider: QueueKey["provider"]) =>
@@ -486,14 +490,12 @@ function switchMode(key: string) {
 	edit();
 }
 // The ToAPIs note names the Poyo.ai modes and the picker's reason for any remaining hold.
-const poyoSeedance = [...queuedVideoChoices, ...reviewOnlyVideoRows].find(
-	(row) => row.provider === "poyo" && row.model === "seedance-2.5",
-);
+const poyoSeedance = $derived(data.poyoSeedance);
 const poyoSeedanceModes = new Intl.ListFormat("en").format(
 	derivedOperationsOf("poyo", "seedance-2.5").map((mode) => operationNames[mode]),
 );
 // A Review-only derived row. Choosing it sets the shipped draft aside, so nothing can queue.
-let reviewOnly = $state.raw<(typeof reviewOnlyVideoRows)[number] | null>(null);
+let reviewOnly = $state.raw<ReviewOnlyRow | null>(null);
 // Keep the prompt and any compatible setting. Apply the target's defaults to the rest.
 /** Changing a derived operation starts its options and media fields afresh. */
 function chooseDerived(provider: QueueKey["provider"], model: string, chosen: VideoQueueOperation) {
@@ -554,10 +556,10 @@ function switchModel(id: string) {
 	const selectedProvider = selected?.provider ?? "poyo";
 	const selectedModel = selected?.model ?? id;
 	reviewOnly =
-		reviewOnlyVideoRows.find(
+		data.reviewOnlyVideoRows.find(
 			(row) => row.provider === selectedProvider && row.model === selectedModel,
 		) ?? null;
-	const queued = queueVideoModels.find(
+	const queued = data.queueVideoModels.find(
 		(row) => row.provider === selectedProvider && row.model === selectedModel,
 	);
 	derivedRow = null;
@@ -1028,14 +1030,14 @@ const frame = css({
 					{/each}
 					{#each queueProviders as id (id)}
 						<optgroup label={`${reviewOnlyFamily("video", id)} · Queue`}>
-							{#each queueVideoModels.filter((row) => row.provider === id) as row (row.model)}
+							{#each data.queueVideoModels.filter((row) => row.provider === id) as row (row.model)}
 								<option value={derivedPickerValue(id, row.model)}>
 									{videoRowLabel(row.model)}
 								</option>
 							{/each}
 						</optgroup>
 					{/each}
-					{#each reviewOnlyGroups(reviewOnlyVideoRows) as group (group.provider)}
+					{#each reviewOnlyGroups(data.reviewOnlyVideoRows) as group (group.provider)}
 						<optgroup label={reviewOnlyFamily("video", group.provider)}>
 							{#each group.rows as row (row.model)}
 								<option value={derivedPickerValue(group.provider, row.model)}>

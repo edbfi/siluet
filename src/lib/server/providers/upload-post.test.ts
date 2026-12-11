@@ -60,7 +60,12 @@ describe("four bounds per attempt, each firing on its own", () => {
 	test("connect: no first pull within the bound", async () => {
 		const { error, facts } = await attempt({ connectMs: 30 }, (_target, init) => hang(init));
 		expect(error).toMatchObject({ failure: "connect", unsent: false });
-		expect(facts).toMatchObject({ failure: "connect", timeoutMs: 30, pulled: false });
+		expect(facts).toMatchObject({
+			failure: "connect",
+			timeoutKind: "connect",
+			timeoutMs: 30,
+			pulled: false,
+		});
 	});
 
 	test("stall: the body stops being pulled", async () => {
@@ -69,7 +74,13 @@ describe("four bounds per attempt, each firing on its own", () => {
 			return hang(init);
 		});
 		expect(error).toMatchObject({ failure: "stall" });
-		expect(facts).toMatchObject({ failure: "stall", timeoutMs: 30, pulled: true, produced: false });
+		expect(facts).toMatchObject({
+			failure: "stall",
+			timeoutKind: "stall",
+			timeoutMs: 30,
+			pulled: true,
+			produced: false,
+		});
 	});
 
 	test("receipt: the whole body is produced and no response follows", async () => {
@@ -81,7 +92,12 @@ describe("four bounds per attempt, each firing on its own", () => {
 			},
 		);
 		expect(error).toMatchObject({ failure: "receipt" });
-		expect(facts).toMatchObject({ failure: "receipt", produced: true, timeoutMs: 30 });
+		expect(facts).toMatchObject({
+			failure: "receipt",
+			produced: true,
+			timeoutKind: "receipt",
+			timeoutMs: 30,
+		});
 	});
 
 	test("ceiling: a trickle that never stalls still ends", async () => {
@@ -98,7 +114,7 @@ describe("four bounds per attempt, each firing on its own", () => {
 		// The four-chunk body finishes in about 25 ms, so the receipt bound (5 s) is the one
 		// that would otherwise wait; the ceiling ends it.
 		expect(error).toMatchObject({ failure: "ceiling" });
-		expect(facts).toMatchObject({ failure: "ceiling", timeoutMs: 60 });
+		expect(facts).toMatchObject({ failure: "ceiling", timeoutKind: "ceiling", timeoutMs: 60 });
 	});
 
 	test("Bun's idle timer is set past the ceiling on every upload", async () => {
@@ -245,6 +261,25 @@ describe("metadata and failures", () => {
 		}
 	});
 
+	test("only an expired DNS timer records a DNS bound", async () => {
+		const bounds = { ...uploadBounds("poyo", 1000), connectMs: 20 };
+		const refused = createUploadFacts();
+		const timeout = createUploadFacts();
+		for (const [facts, resolve] of [
+			[refused, async () => undefined],
+			[timeout, () => new Promise<never>(() => {})],
+		] as const) {
+			await expect(pinUploadPost(endpoint, bounds, { facts, resolve })).rejects.toMatchObject({
+				failure: "dns",
+				unsent: true,
+			});
+			expect(facts.requestStartedAt).toBeNull();
+			expect(facts.ms).toBeNull();
+		}
+		expect(refused).toMatchObject({ timeoutKind: null, timeoutMs: null });
+		expect(timeout).toMatchObject({ timeoutKind: "dns", timeoutMs: bounds.connectMs });
+	});
+
 	test("shutdown aborts the POST at once", async () => {
 		const shutdown = new AbortController();
 		let aborted = false;
@@ -283,7 +318,14 @@ test("a shutdown before the handoff sends nothing and proves the attempt unsent"
 	);
 	expect(sends).toBe(0);
 	expect(error).toMatchObject({ failure: "shutdown", unsent: true });
-	expect(facts).toMatchObject({ failure: "shutdown", unsent: true, pulled: false });
+	expect(facts).toMatchObject({
+		failure: "shutdown",
+		unsent: true,
+		pulled: false,
+		requestStartedAt: null,
+		ms: null,
+		timeoutKind: null,
+	});
 });
 
 describe("slow-reader fixture", () => {

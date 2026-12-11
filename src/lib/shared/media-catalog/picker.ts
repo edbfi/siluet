@@ -1,11 +1,10 @@
-import type { PickerProvider, ReviewOnlyRow } from "./picker-row";
+import type { ReviewOnlyRow } from "./picker-row";
 import poyoProjection from "./poyo-picker.json";
 import { expandRows, type Tabulated } from "./projection-tables";
 import toapisProjection from "./toapis-picker.json";
 import { toapisVideoRows } from "./toapis-video-rows";
 
 export type { PickerProvider, ReviewOnlyRow } from "./picker-row";
-export { pickerToken } from "./picker-token";
 
 /** Every derived Poyo.ai row the picker lists, expanded once from its compact projection. */
 export const poyoPickerRows = expandRows<ReviewOnlyRow>(poyoProjection as unknown as Tabulated);
@@ -15,22 +14,6 @@ export const pickerRows: readonly ReviewOnlyRow[] = [
 	...poyoPickerRows,
 	...expandRows<ReviewOnlyRow>(toapisProjection as unknown as Tabulated),
 ];
-
-const providerNames: Record<PickerProvider, string> = { poyo: "Poyo.ai", toapis: "ToAPIs" };
-
-/** The contract family a derived row belongs to, as the picker groups it. */
-export const reviewOnlyFamily = (
-	media: ReviewOnlyRow["media"],
-	provider: PickerProvider = "poyo",
-) => `${providerNames[provider]} ${media}`;
-
-/** The provider and model a picker value names, or null for a released choice's bare ID. */
-export function parsePickerToken(token: string) {
-	const at = token.indexOf(":");
-	const provider = token.slice(0, at);
-	if (at < 0 || !Object.hasOwn(providerNames, provider)) return null;
-	return { provider: provider as PickerProvider, model: token.slice(at + 1) };
-}
 
 /** The picker's groups of derived rows: by media, with an operation that can Queue or none. */
 export function pickerGroups(rows: readonly ReviewOnlyRow[]) {
@@ -97,10 +80,10 @@ export const reviewOnlyVideoRows: readonly ReviewOnlyRow[] = [
 	...groups.reviewOnlyVideoRows,
 	...toapisHeldVideoRows,
 ];
-/** Review-only rows grouped by provider, in picker order, leaving out a provider with none. */
-export const reviewOnlyGroups = (rows: readonly ReviewOnlyRow[]) =>
-	(Object.keys(providerNames) as PickerProvider[])
-		.map((provider) => ({ provider, rows: rows.filter((row) => row.provider === provider) }))
-		.filter((group) => group.rows.length > 0);
-/** A queueable derived video row as the picker lists it: its model and its MP4 output. */
-export const videoRowLabel = (model: string) => `${model} · MP4`;
+export {
+	parsePickerToken,
+	pickerToken,
+	reviewOnlyFamily,
+	reviewOnlyGroups,
+	videoRowLabel,
+} from "./picker-row";

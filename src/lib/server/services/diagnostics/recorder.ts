@@ -8,6 +8,7 @@ import {
 	type Wrap,
 } from "../../db/diagnostic-store";
 import { type RecordInput, redactEvent } from "./redaction";
+import { type ReportSelector, selectReport } from "./report";
 import { type EventType, rateExempt } from "./types";
 
 /** SPEC-diagnostics "Writes" and "Caps and retention". */
@@ -343,7 +344,7 @@ export function startDiagnostics(dataDirectory: string, options: RecorderOptions
 			return store.use((ops) => ops.page(options));
 		},
 		/** A generation and both page edges must come from the same turn of the store queue. */
-		async logPage(filters: EventFilters, cursor?: LogCursor) {
+		async logPage(filters: EventFilters, cursor?: LogCursor, report?: ReportSelector) {
 			const current = store;
 			if (!current || state === "unavailable") return null;
 			return current.use(async (ops) => {
@@ -377,7 +378,38 @@ export function startDiagnostics(dataDirectory: string, options: RecorderOptions
 					older: older ? `${generation}.${last}` : null,
 					newer: newer ? `${generation}.${first}` : null,
 					cleared,
+					reportIds: Object.fromEntries(
+						(await ops.reportableIds(events.map(({ id }) => id))).map((id) => [
+							id,
+							`${generation}.${id}`,
+						]),
+					),
+					report: report ? await selectReport(ops, generation, filters.job, report, clock) : null,
 				};
+			});
+		},
+		async jobsWithReports(jobs: string[]) {
+			const current = store;
+			if (!current || state === "unavailable" || !jobs.length) return [];
+			const started = epoch;
+			const candidates = new Set(jobs);
+			const pending = ({ event }: Queued) =>
+				event.level !== "info" &&
+				event.provider &&
+				event.detail.copy == null &&
+				event.ids.job &&
+				candidates.has(event.ids.job);
+			return current.use(async (ops) => {
+				// Jobs can see the final state before the next timer flush. Write the queued
+				// events through the same bounded batches so every link has a stored report.
+				for (
+					let remaining = queue.length;
+					remaining > 0 && state === "available" && epoch === started && queue.some(pending);
+					remaining -= storeLimits.insertBatch
+				)
+					await flushOnce(ops, started).catch(() => pause());
+				const eligible = await ops.reportableJobs(jobs);
+				return jobs.filter((job) => eligible.has(job));
 			});
 		},
 		/**

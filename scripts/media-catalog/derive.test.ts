@@ -193,10 +193,19 @@ test("each browser projection is imported only by its reader, pages included", (
 			.map(({ file, reader }) => `${readerOf(reader)} → ${catalogDirectory}/${file}`)
 			.sort(),
 	);
-	// The walker reads Svelte files: the Video page reaches its composer rows through the reader.
-	expect(projections("src/routes/video/+page.svelte")).toContain(
+	// The static client reaches neither the composer projection nor the picker projections.
+	const videoPage = projections("src/routes/video/+page.svelte");
+	const servedByLoader = [
+		browserProjections.video.file,
+		browserProjections.picker.file,
+		browserProjections.toapisPicker.file,
+	];
+	expect(
+		videoPage.filter((chain) => servedByLoader.some((file) => chain.endsWith(`/${file}`))),
+	).toEqual([]);
+	expect(projections("src/routes/video/+page.server.ts")).toContain(
 		[
-			"src/routes/video/+page.svelte",
+			"src/routes/video/+page.server.ts",
 			`${catalogDirectory}/video-queue.ts`,
 			`${catalogDirectory}/poyo-video-queue.json`,
 		].join(" → "),

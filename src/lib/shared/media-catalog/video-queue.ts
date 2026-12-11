@@ -1,8 +1,6 @@
-// The browser's reader of the derived Poyo.ai text-to-video rows (poyo-video-queue.json, in the
-// compact format of projection-tables.ts): only what the composer reads. The server reads the
-// whole rows from its own projection (`providers/poyo/video-queue.json`), whose contract digests
-// the deriver took before this one was stripped. The deriver never imports it. H3 Max keeps its
-// registry descriptor.
+// Poyo.ai's compact text-to-video composer projection, served in Video page data. The server
+// validates against its whole rows (providers/poyo/video-queue.json), whose contract digests
+// the deriver took before this projection was stripped. H3 Max keeps its registry descriptor.
 import projection from "./poyo-video-queue.json";
 import { type QueueKey, sameQueueKey, type VideoComposerRow } from "./queue-row";
 import { toapisVideoRows } from "./toapis-video-rows";
@@ -17,15 +15,16 @@ export type VideoProjection<Row> = {
 	readonly rows: readonly Row[];
 };
 
-const queue = projection as unknown as Omit<VideoProjection<unknown>, "rows"> &
+export const poyoVideoComposer = projection as unknown as Omit<VideoProjection<unknown>, "rows"> &
 	TabulatedVideoComposer;
 
 /** The pinned catalog revision the video rows derive from. */
-export const videoQueueRevision = queue.revision;
+export const videoQueueRevision = poyoVideoComposer.revision;
 /** The date Poyo.ai published that revision. */
-export const videoQueueRevisionDate = queue.publishedAt.slice(0, 10);
+export const videoQueueRevisionDate = poyoVideoComposer.publishedAt.slice(0, 10);
 /** The composer rows, expanded once from the compact projection. */
-export const videoQueueRows: readonly VideoComposerRow[] = expandVideoComposerRows(queue);
+export const videoQueueRows: readonly VideoComposerRow[] =
+	expandVideoComposerRows(poyoVideoComposer);
 
 export const videoComposerRows: readonly VideoComposerRow[] = [
 	...videoQueueRows,

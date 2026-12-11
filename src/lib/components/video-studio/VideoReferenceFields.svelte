@@ -24,7 +24,7 @@ import {
 	requestLegend,
 } from "#lib/components/image-studio/request-styles.ts";
 import { checkReferenceFile, referenceFileAccept } from "#lib/shared/image-studio/references.ts";
-import type { VideoComposerRow } from "#lib/shared/media-catalog/video-queue.ts";
+import type { VideoComposerRow } from "#lib/shared/media-catalog/queue-row.ts";
 import { maxWavAttachedBytes } from "#lib/shared/media-staging/limits.ts";
 import { h3ReferenceFileLimits } from "#lib/shared/video-studio/h3-local-references.ts";
 import {

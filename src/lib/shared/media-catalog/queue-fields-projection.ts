@@ -8,17 +8,14 @@ export function tabulateQueue(
 	{
 		shared,
 		tables = [],
-		columnTables,
 	}: {
 		shared: Readonly<Record<string, unknown>>;
 		tables?: readonly string[];
-		columnTables?: Record<string, readonly string[]>;
 	},
 ): TabulatedQueue {
 	const { tables: rowTables, ...tabulated } = tabulate(rows, {
 		shared,
 		tables: ["fields", ...tables],
-		columnTables,
 		columns: true,
 	});
 	const { fields, ...otherTables } = rowTables ?? {};
@@ -27,7 +24,7 @@ export function tabulateQueue(
 		tables: otherTables,
 		...(fields && {
 			fieldTable: tabulate(fields as readonly object[], {
-				tables: ["wire", "kind", "values", "preselect", "custom", "billedTier"],
+				tables: ["wire", "kind", "values", "preselect", "custom"],
 				columns: true,
 			}),
 		}),

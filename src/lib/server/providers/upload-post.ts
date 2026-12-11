@@ -31,11 +31,15 @@ export type UploadFailure =
 	| "policy"
 	| "shutdown";
 
+type TransferTimer = Extract<UploadFailure, "connect" | "stall" | "receipt" | "ceiling">;
+
 /**
  * What one attempt observed, filled as it happens so a failure still reports it. Only numbers,
  * phases and the kept response metadata: never the key, a URL or the request body.
  */
 export type UploadFacts = {
+	/** UTC epoch milliseconds when the POST was handed to the transport. */
+	requestStartedAt: number | null;
 	resolveMs: number | null;
 	firstPullMs: number | null;
 	sendMs: number | null;
@@ -52,13 +56,15 @@ export type UploadFacts = {
 	failure: UploadFailure | null;
 	/** The transport proved that no request byte left. */
 	unsent: boolean;
-	/** The bound that fired. */
+	/** The timer that fired and its configured duration. */
+	timeoutKind: TransferTimer | "dns" | null;
 	timeoutMs: number | null;
 	/** Milliseconds from handoff to the end of the attempt. */
 	ms: number | null;
 };
 
 export const createUploadFacts = (): UploadFacts => ({
+	requestStartedAt: null,
 	resolveMs: null,
 	firstPullMs: null,
 	sendMs: null,
@@ -70,6 +76,7 @@ export const createUploadFacts = (): UploadFacts => ({
 	body: null,
 	failure: null,
 	unsent: false,
+	timeoutKind: null,
 	timeoutMs: null,
 	ms: null,
 });
@@ -121,6 +128,7 @@ export type UploadPostOptions = {
 	readonly resolve?: Resolve;
 	readonly send?: Send;
 	readonly monotonic?: () => number;
+	readonly now?: () => number;
 	/** The runtime's shutdown: aborts a POST in flight. */
 	readonly signal?: AbortSignal;
 	readonly facts?: UploadFacts;
@@ -138,6 +146,7 @@ export async function pinUploadPost(
 		resolve = lookup,
 		send = transport,
 		monotonic = () => performance.now(),
+		now = Date.now,
 		signal,
 		facts = createUploadFacts(),
 	}: UploadPostOptions = {},
@@ -150,6 +159,10 @@ export async function pinUploadPost(
 		resolved = await resolvePin(endpoint, bounds.connectMs, resolve);
 	} catch (error) {
 		facts.failure = error instanceof PinError && error.stage === "dns" ? "dns" : "destination";
+		if (error instanceof PinError && error.timedOut) {
+			facts.timeoutKind = "dns";
+			facts.timeoutMs = bounds.connectMs;
+		}
 		facts.unsent = true;
 		throw new UploadTransportError(facts.failure, true);
 	} finally {
@@ -164,28 +177,31 @@ export async function pinUploadPost(
 		used = true;
 		const controller = new AbortController();
 		const stopped = Promise.withResolvers<never>();
-		const timers = new Map<string, ReturnType<typeof setTimeout>>();
-		const started = monotonic();
+		const timers = new Map<TransferTimer, ReturnType<typeof setTimeout>>();
+		let started: number | null = null;
 		let produced: number | undefined;
 		let firstPull: number | undefined;
-		const clear = (name: string) => clearTimeout(timers.get(name));
-		const fail = (failure: UploadFailure, timeoutMs: number | null = null) => {
+		const clear = (name: TransferTimer) => clearTimeout(timers.get(name));
+		const fail = (failure: TransferTimer | "shutdown", timeoutMs: number | null = null) => {
 			if (facts.failure) return;
 			facts.failure = failure;
-			facts.timeoutMs = timeoutMs;
+			if (failure !== "shutdown") {
+				facts.timeoutKind = failure;
+				facts.timeoutMs = timeoutMs;
+			}
 			for (const timer of timers.values()) clearTimeout(timer);
 			controller.abort();
 			stopped.reject(new UploadTransportError(failure));
 		};
-		const arm = (name: string, at: number, failure: UploadFailure, timeoutMs: number) => {
+		const arm = (name: TransferTimer, at: number, timeoutMs: number) => {
 			clear(name);
 			timers.set(
 				name,
-				setTimeout(() => fail(failure, timeoutMs), Math.max(0, at - monotonic())),
+				setTimeout(() => fail(name, timeoutMs), Math.max(0, at - monotonic())),
 			);
 		};
-		arm("ceiling", ceilingBy, "ceiling", bounds.ceilingMs);
-		arm("connect", connectBy, "connect", bounds.connectMs);
+		arm("ceiling", ceilingBy, bounds.ceilingMs);
+		arm("connect", connectBy, bounds.connectMs);
 		const shutdown = () => fail("shutdown");
 		if (signal?.aborted) shutdown();
 		signal?.addEventListener("abort", shutdown, { once: true });
@@ -201,11 +217,10 @@ export async function pinUploadPost(
 							if (firstPull === undefined) {
 								firstPull = time;
 								facts.pulled = true;
-								facts.firstPullMs = Math.round(time - started);
+								if (started !== null) facts.firstPullMs = Math.round(time - started);
 								clear("connect");
 							}
-							if (produced === undefined)
-								arm("stall", time + bounds.stallMs, "stall", bounds.stallMs);
+							if (produced === undefined) arm("stall", time + bounds.stallMs, bounds.stallMs);
 							const chunk = await source.read();
 							if (cancelled) return;
 							if (chunk.done) {
@@ -213,7 +228,7 @@ export async function pinUploadPost(
 								facts.produced = true;
 								facts.sendMs = Math.round(produced - firstPull);
 								clear("stall");
-								arm("receipt", produced + bounds.receiptMs, "receipt", bounds.receiptMs);
+								arm("receipt", produced + bounds.receiptMs, bounds.receiptMs);
 								controller.close();
 							} else controller.enqueue(chunk.value);
 						},
@@ -236,10 +251,9 @@ export async function pinUploadPost(
 				facts.unsent = true;
 				throw new UploadTransportError("shutdown", true);
 			}
-			pin.sent = true;
 			let response: Response;
 			try {
-				response = await send(target, {
+				const request: BunFetchRequestInit = {
 					method: "POST",
 					headers,
 					body,
@@ -252,7 +266,11 @@ export async function pinUploadPost(
 					tls: { serverName: hostname, rejectUnauthorized: true },
 					signal: controller.signal,
 					timeout: bounds.idleMs,
-				});
+				};
+				pin.sent = true;
+				facts.requestStartedAt = now();
+				started = monotonic();
+				response = await send(target, request);
 			} catch (error) {
 				if (facts.failure) throw new UploadTransportError(facts.failure);
 				const code = (error as { code?: unknown } | null)?.code;
@@ -275,7 +293,7 @@ export async function pinUploadPost(
 			if (early) {
 				clear("stall");
 				clear("connect");
-				arm("receipt", monotonic() + bounds.receiptMs, "receipt", bounds.receiptMs);
+				arm("receipt", monotonic() + bounds.receiptMs, bounds.receiptMs);
 			}
 			const reader = response.body?.getReader();
 			const cancel = () => void reader?.cancel().catch(() => {});
@@ -325,7 +343,7 @@ export async function pinUploadPost(
 			facts.failure = failure;
 			throw error instanceof UploadTransportError ? error : new UploadTransportError(failure);
 		} finally {
-			facts.ms = Math.round(monotonic() - started);
+			if (started !== null) facts.ms = Math.round(monotonic() - started);
 			for (const timer of timers.values()) clearTimeout(timer);
 			signal?.removeEventListener("abort", shutdown);
 			controller.abort();
