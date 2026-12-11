@@ -138,9 +138,12 @@ export function frameShapeRefusal(
 	width: number,
 	height: number,
 	offered: readonly string[],
-	shape = exactShapes[tier.toLowerCase()],
+	providerLimit?: readonly [number, number],
 ) {
-	const [p, q] = shape ?? [0, 0];
+	const [p, q] = providerLimit ?? exactShapes[tier.toLowerCase()] ?? [0, 0];
+	const frame = `This frame is ${width} × ${height} (${frameRatio(width, height)}).`;
+	if (providerLimit)
+		return `At ${tier} this model requires a starting frame between ${q}:${p} and ${p}:${q}. ${frame} Crop it to fit that range.`;
 	const fitting = offered.filter(
 		(other) => other.toLowerCase() !== tier.toLowerCase() && frameShapeFits(other, width, height),
 	);
@@ -149,5 +152,5 @@ export function frameShapeRefusal(
 				.map((other) => `${other} (${span(exactShapes[other.toLowerCase()])})`)
 				.join(" or ")}.`
 		: "No resolution this model offers fits it; crop it.";
-	return `At ${tier} Siluet expects a starting frame between ${q}:${p} and ${p}:${q} so the clip fits Gallery. This frame is ${width} × ${height} (${frameRatio(width, height)}). ${advice}`;
+	return `At ${tier} Siluet expects a starting frame between ${q}:${p} and ${p}:${q} so the clip fits Gallery. ${frame} ${advice}`;
 }

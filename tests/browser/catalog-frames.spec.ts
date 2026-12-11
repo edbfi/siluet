@@ -849,7 +849,7 @@ test("Happy Horse checks cleaned starting frame bounds and replays its saved job
 		const check = page.getByRole("button", { name: "Review request" });
 		await check.press("Enter");
 		await expect(
-			page.getByText(/At 720p Siluet expects a starting frame between 2:5 and 5:2/),
+			page.getByText(/At 720p this model requires a starting frame between 2:5 and 5:2/),
 		).toBeVisible();
 		expect(uploads).toEqual([]);
 		expect(sent).toEqual([]);

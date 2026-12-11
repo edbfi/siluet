@@ -72,7 +72,8 @@ export function firstFrameBasis(framing: FirstFrameFraming) {
 
 /** Exact long:short terms of the extra Happy Horse input constraint. */
 export function firstFrameShapeLimit(model: string, operation: string, tier: string) {
-	return firstFrameFramingFor(model, operation)?.happyHorse && tier.toLowerCase() === "720p"
+	const framing = firstFrameFramingFor(model, operation);
+	return framing?.happyHorse && framing.tiers.includes(tier.toLowerCase())
 		? ([5, 2] as const)
 		: undefined;
 }
