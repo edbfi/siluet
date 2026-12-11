@@ -58,6 +58,14 @@ test("W1 production stays held on both the composer and local audio stage route"
 			},
 		);
 		expect(response.status()).toBe(404);
+		const oversized = await ownerRequest(page).post(
+			`${origin}/video/files/${crypto.randomUUID()}/audio`,
+			{
+				headers: { origin, "content-type": "application/octet-stream" },
+				data: Buffer.alloc(512 * 1024 + 1),
+			},
+		);
+		expect(oversized.status()).toBe(413);
 		expect(fixture.requests).toEqual([]);
 	} finally {
 		await server.stop();

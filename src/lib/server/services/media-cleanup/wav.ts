@@ -25,11 +25,25 @@ const refusals = {
 } as const;
 
 export class WavPreparationError extends Error {
-	readonly advice = "Export a 16- or 24-bit PCM WAV, mono or stereo.";
+	readonly advice: string;
 
 	constructor(readonly code: keyof typeof refusals) {
 		super(refusals[code]);
 		this.name = "WavPreparationError";
+		switch (code) {
+			case "busy":
+				this.advice = "Retry after the current preparation finishes.";
+				break;
+			case "failed":
+			case "cancelled":
+				this.advice = "Select the file again to retry.";
+				break;
+			case "timeout":
+				this.advice = "Choose a smaller WAV and try again.";
+				break;
+			default:
+				this.advice = "Export a 16- or 24-bit PCM WAV, mono or stereo.";
+		}
 	}
 }
 

@@ -29,8 +29,9 @@ const statusFor = {
 } as const;
 
 /**
- * Review or Queue one request with ordered staged files and public URLs: on the image routes an
- * edit, Seedream 5.5 or a derived Poyo.ai row; on the video routes a derived video request with a local frame, image reference or Mini WAV. Each route accepts only its own media.
+ * Review or Queue a request with ordered staged files and public URLs. Image routes accept
+ * edits, Seedream 5.5 and derived Poyo.ai rows. Video routes accept a local frame, an image
+ * reference or a Mini WAV.
  */
 export async function fileAction(
 	event: RequestEvent,

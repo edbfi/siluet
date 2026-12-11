@@ -73,6 +73,7 @@ import { nextPoyoUploadStart } from "../../db/poyo-upload-window";
 import { submitCooldown } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import type { ImageContracts } from "../../providers/poyo/image-contracts";
+import { toapisAudioUploadUrl } from "../../providers/toapis/upload";
 import { cleanupRules } from "../media-cleanup/rules";
 import { withinWebpDimensions } from "../media-cleanup/webp";
 import {
@@ -134,7 +135,6 @@ import {
 	withWavStage,
 } from "./mini-wav";
 import type { DerivedFileRequest, FileDispatch, FileRequest } from "./request";
-import { toapisAudioUploadUrl } from "./transfer";
 import { uploadSlot } from "./upload-slot";
 import {
 	type DerivedVideoFileRequest,

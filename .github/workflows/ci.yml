@@ -305,8 +305,9 @@ jobs:
       - name: Measure W1 WAV preparation and Gallery contention
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' && env.BUDGETS == 'true' }}
         run: bun scripts/media-cleanup/measure-wav.ts
+      # The listener includes the full server runtime. Measure it on every selected macOS run.
       - name: Measure the built W1 staging listener with Gallery contention
-        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' && env.BUDGETS == 'true' }}
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: |
           scratch="$(mktemp -d)"
           trap 'rm -rf "$scratch"' EXIT

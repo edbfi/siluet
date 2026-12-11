@@ -9,7 +9,6 @@ import { cleanJpeg, JpegCleanupError } from "./jpeg";
 import { type VerifiedOriginal, verifyOriginal } from "./original";
 import { cleanPng, PngCleanupError } from "./png";
 import { failure, maxPreparationBytes, mediaMime, PreparationError } from "./preparation-bytes";
-
 import { maxWavAttachedBytes, prepareWav, WavPreparationError } from "./wav";
 import { readWavAttachment } from "./wav-attachment";
 import { prepareWebp } from "./webp";

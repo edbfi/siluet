@@ -9,7 +9,7 @@ import { createPoyoImage } from "../../providers/poyo/image";
 import { interpretPoyoUpload } from "../../providers/poyo/upload";
 import { createPoyoVideo, poyoVideoSubmitUrl } from "../../providers/poyo/video";
 import { createToapisImage } from "../../providers/toapis/image";
-import { interpretToapisUpload } from "../../providers/toapis/upload";
+import { interpretToapisUpload, toapisAudioUploadUrl } from "../../providers/toapis/upload";
 import {
 	createToapisVideo,
 	type ToapisVideoBody,
@@ -20,8 +20,6 @@ import { transportOutcome } from "./upload-policy";
 
 // Bytes copied out of the shared dispatch buffer per pull.
 const chunkBytes = 65_536;
-
-export const toapisAudioUploadUrl = "https://toapis.com/v1/uploads/audios";
 
 export const uploadEndpoint = (provider: SeedreamProvider, mime: UploadFile["mime"]) =>
 	mime === "audio/wav" && provider === "toapis" ? toapisAudioUploadUrl : fileUploadRoutes[provider];

@@ -7,6 +7,7 @@ import { movedSettings } from "#lib/server/http/legacy-settings.ts";
 import { withSecurityHeaders } from "#lib/server/http/security-headers.ts";
 import { requireSupportedPlatform } from "#lib/server/platform.ts";
 import { requestFailed } from "#lib/server/services/diagnostics/app-events.ts";
+import { localWavQualified } from "#lib/server/services/file-edit/wav-qualification.ts";
 import { ordinaryRequest } from "#lib/server/services/owner/request-limit.ts";
 import type { StudioRuntime } from "#lib/server/services/owner/runtime.ts";
 import { building, dev } from "$app/env";
@@ -81,7 +82,8 @@ const admit: Handle = async ({ event, resolve }) => {
 	// for declared and streamed bodies.
 	const staging =
 		request.method === "POST" &&
-		(route.id === "/image/files/[draft]" || route.id === "/video/files/[draft]/audio");
+		(route.id === "/image/files/[draft]" ||
+			(localWavQualified && route.id === "/video/files/[draft]/audio"));
 	const bounded = staging ? request : await ordinaryRequest(request);
 	if (!bounded) return new Response(null, { status: 413, headers });
 	const boundedEvent = bounded === request ? event : { ...event, request: bounded };
