@@ -45,6 +45,7 @@ test("cooldown → 429 with until", async () => {
 
 test.each([
 	[{ error: "stale" }, 409],
+	[{ error: "closing" }, 503],
 	[{ error: "invalid" }, 400],
 	[{ jobId: "job-1" }, 200],
 ])("other submission results keep their status (%o → %i)", async (result, status) => {

@@ -145,7 +145,10 @@ test("Kling Image 4.0 edit Images: 1–9 at 8K, the reference charged once, 3 of
 			expect(response.headers()["cache-control"]).toBe("private, no-store");
 			expect(response.headers()["content-type"]).toBe("image/png");
 			expect(await response.body()).toEqual(bytes);
-			await positions.getByRole("link", { name: `Image ${position}` }).click();
+			const selection = positions.getByRole("link", { name: `Image ${position}` });
+			// The first image is already open. Selecting it again can reset focus during Enter.
+			if (position === 1) await expect(selection).toHaveAttribute("aria-current", "page");
+			else await selection.click();
 			await expect(page.getByRole("img", { name: `Saved image ${position}` })).toHaveJSProperty(
 				"naturalWidth",
 				80,

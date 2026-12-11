@@ -22,6 +22,9 @@ import { createJobTracking } from "../jobs/tracking";
 import { createMediaPreparation, createWavPreparation } from "../media-cleanup/preparation";
 import { createScratchPool } from "../media-staging/scratch";
 import { createStages } from "../media-staging/stages";
+import { createClaimAdmission, promptClaims } from "../prompts/claims";
+import { promptPrivacy } from "../prompts/privacy";
+import { createPromptStore, type PromptStore } from "../prompts/store";
 import { createProviderConnections } from "../providers/connections";
 import { createInventory } from "../providers/inventory";
 import { inventorySection } from "../providers/inventory-settings";
@@ -78,11 +81,19 @@ async function openOwner(dev: boolean) {
 	// store that cannot open leaves diagnostics unavailable while the studio keeps serving.
 	const diagnostics = startDiagnostics(installation.directory);
 	const { record } = diagnostics;
+	let started: PromptStore | undefined;
 	try {
 		// Only this runtime holds the registry entry and Turso's lock, so leftovers
 		// from an interrupted process can be reclaimed before any staging.
 		const scratch = createScratchPool(installation);
 		await scratch.reclaim();
+		// Before serving, finish a turn-off a crash interrupted, or sweep earlier periods' files.
+		const promptStore = createPromptStore(installation);
+		started = promptStore;
+		await promptStore.startup();
+		const shutdown = new AbortController();
+		const claimAdmission = createClaimAdmission(shutdown.signal);
+		const prompts = promptClaims(claimAdmission, promptStore);
 		const stages = createStages(await scratch.scope("image"));
 		// Owner changes that remove sessions also retire their bearers and staged copies, in
 		// the storage turn that committed them.
@@ -94,7 +105,6 @@ async function openOwner(dev: boolean) {
 				stages.retireSessions(digests);
 			},
 		};
-		const shutdown = new AbortController();
 		const cleaning = mediaCleaning(installation);
 		const prepareMedia = createMediaPreparation(installation, {
 			shutdown: shutdown.signal,
@@ -143,12 +153,13 @@ async function openOwner(dev: boolean) {
 			undefined,
 			undefined,
 			inventory,
+			prompts,
 		);
 		const derivedVideoQueue = await createDerivedVideoQueue(
 			installation,
 			videoAccess,
 			jobs.dispatchVideo,
-			{ inventory },
+			{ inventory, prompts },
 		);
 		const galleryItems = createGallery(installation, { record });
 		const gallery: typeof galleryItems = {
@@ -168,7 +179,7 @@ async function openOwner(dev: boolean) {
 			undefined,
 			undefined,
 			undefined,
-			{ inventory, record },
+			{ inventory, record, prompts },
 		);
 		const refusals = modelRefusals(installation);
 		// File attempts carry this runtime's nonce, so a later runtime never sends for them.
@@ -185,7 +196,7 @@ async function openOwner(dev: boolean) {
 				record,
 				shutdown: shutdown.signal,
 			}),
-			{ readCleaning: cleaning.read, shutdown: shutdown.signal, inventory },
+			{ readCleaning: cleaning.read, shutdown: shutdown.signal, inventory, prompts },
 		);
 		let workers: Promise<void> | undefined;
 		async function checkAccess() {
@@ -234,12 +245,16 @@ async function openOwner(dev: boolean) {
 				try {
 					clearTimeout(rotation);
 					shutdown.abort();
+					// No seam admits a new claim, and each admitted one has queued its prompt or skipped it.
+					await claimAdmission.close();
 					// File Queue stops admitting at once; claimed file and job dispatches drain together.
 					await Promise.all([files.close(), jobs.close()]);
 					await runtimeEntry(installation).preparation?.settled;
 					await stages.close();
 					// Active saves give their claims back before storage closes.
 					await autoSave.close();
+					// Queued saves write before the prompt connection, then studio.db, close.
+					await promptStore.close();
 					await installation.close();
 				} catch (e) {
 					// Each caller prints its own line; the event flushes as diagnostics close.
@@ -283,6 +298,7 @@ async function openOwner(dev: boolean) {
 			browserSessions,
 			stages,
 			cleaning,
+			prompts: { status: promptStore.status, privacy: promptPrivacy(installation, promptStore) },
 			prepareMedia,
 			prepareLocalWav,
 			origin,
@@ -306,6 +322,8 @@ async function openOwner(dev: boolean) {
 		};
 	} catch (e) {
 		try {
+			// A connection that fails to close stays registered for the next store to close.
+			await started?.close().catch(() => {});
 			await installation.close();
 		} finally {
 			await diagnostics.close().catch(() => {});

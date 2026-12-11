@@ -3,13 +3,19 @@ import type { EventEmitter } from "node:events";
 import { exists, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import * as diagnosticStore from "../../db/diagnostic-store";
 import { files as diagnosticFiles } from "../../db/diagnostic-store";
 import * as fileAttempts from "../../db/file-attempt";
+import * as promptStorage from "../../db/prompt-storage";
+import { providerStore } from "../../db/provider-store";
 import * as runtimeInstallation from "../../db/runtime-installation";
 import { UnsupportedPlatformError } from "../../platform";
 import { consoleLines } from "../diagnostics/recorder";
 import * as tracking from "../jobs/tracking";
+import * as promptClaims from "../prompts/claims";
+import * as promptStores from "../prompts/store";
+import { parseQueueRequest } from "../queue/request";
 import { initializeOwner } from "./runtime";
 
 const keys = ["SILUET_DATA_DIR", "SILUET_SERVER_PORT", "SILUET_SERVER_ORIGIN"] as const;
@@ -76,8 +82,23 @@ test("file recovery runs before job recovery, and close stops work before storag
 			close: record("installation.close", installation.close),
 		});
 	});
+	const createStore = promptStores.createPromptStore;
+	spyOn(promptStores, "createPromptStore").mockImplementation((...args) => {
+		const store = createStore(...args);
+		return {
+			...store,
+			startup: record("prompts.startup", store.startup),
+			close: record("prompts.close", store.close),
+		};
+	});
+	const createAdmission = promptClaims.createClaimAdmission;
+	spyOn(promptClaims, "createClaimAdmission").mockImplementation(() => {
+		const admission = createAdmission();
+		return { ...admission, close: record("claims.close", admission.close) };
+	});
 	const runtime = await initializeOwner(true);
-	expect(order).toEqual(["files.recover", "jobs.resume"]);
+	// The prompt store finishes an interrupted deletion before anything recovers or serves.
+	expect(order).toEqual(["prompts.startup", "files.recover", "jobs.resume"]);
 	order.length = 0;
 	for (const [name, part] of [
 		["files.close", runtime.files],
@@ -91,10 +112,14 @@ test("file recovery runs before job recovery, and close stops work before storag
 	await runtime.close();
 	// File Queue stops admitting first; claimed file and job dispatches then drain together.
 	expect(order).toEqual([
+		// Every seam stops admitting, and each admitted claim queues its save or skips it.
+		"claims.close",
 		"files.close",
 		"jobs.close",
 		"stages.close",
 		"autoSave.close",
+		// Queued saves write, then the prompt connection closes before studio.db.
+		"prompts.close",
 		"installation.close",
 		// Last, so the events of the closes before it still flush.
 		"diagnostics.close",
@@ -122,6 +147,68 @@ test("a started studio still refuses a second runtime in the same process", asyn
 	}
 });
 
+test("a non-file Queue request paused before admission observes the production stop signal", async () => {
+	process.env.SILUET_SERVER_PORT = "5999";
+	process.env.SILUET_SERVER_ORIGIN = "http://127.0.0.1:5999";
+	const lifecycle: EventEmitter = process;
+	const ready = () => {};
+	lifecycle.on("siluet:ready", ready);
+	const paused = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	let armed = false;
+	const open = runtimeInstallation.openRuntimeInstallation;
+	spyOn(runtimeInstallation, "openRuntimeInstallation").mockImplementationOnce(async (...args) => {
+		const db = await open(...args);
+		await providerStore(db).save("poyo", "fixture-poyo", Date.now(), true, 0);
+		const use = db.use;
+		return Object.assign(db, {
+			use: (async (work) => {
+				if (armed) {
+					armed = false;
+					paused.resolve();
+					await release.promise;
+				}
+				return use(work);
+			}) as typeof use,
+		});
+	});
+	const track = tracking.createJobTracking;
+	const dispatch = mock(async () => {});
+	spyOn(tracking, "createJobTracking").mockImplementation((...args) => ({
+		...track(...args),
+		dispatch,
+	}));
+	const runtime = await initializeOwner(false);
+	try {
+		const input = parseQueueRequest({
+			draft: { ...createSeedreamDraft("poyo", "generate"), prompt: "fixture" },
+			count: 1,
+			retryLimit: 0,
+			acceptUnknown: false,
+		});
+		if (!input) throw new Error("Invalid fixture.");
+		const review = await runtime.queue.review("owner", input);
+		if (!("token" in review)) throw new Error("Expected Review");
+		armed = true;
+		const submitted = runtime.queue.submit("owner", {
+			...input,
+			token: review.token,
+			acceptUnknown: true,
+		});
+		await paused.promise;
+		lifecycle.emit("siluet:stopping");
+		release.resolve();
+		expect(await submitted).toEqual({ error: "closing" });
+		expect(dispatch).not.toHaveBeenCalled();
+	} finally {
+		release.resolve();
+		await runtime.close();
+		lifecycle.off("siluet:ready", ready);
+		lifecycle.removeAllListeners("siluet:stopping");
+		lifecycle.removeAllListeners("sveltekit:shutdown");
+	}
+});
+
 test("a failed dev start leaves the next dev reload free to open", async () => {
 	(console.info as Mock<typeof console.info>).mockImplementationOnce(() => {
 		throw new Error("announce failed");
@@ -130,6 +217,37 @@ test("a failed dev start leaves the next dev reload free to open", async () => {
 	const next = await initializeOwner(true);
 	expect(await next.hasOwner()).toBe(false);
 	await next.close();
+});
+
+test("a failed start closes the prompt store before studio.db", async () => {
+	const order: string[] = [];
+	const open = runtimeInstallation.openRuntimeInstallation;
+	spyOn(runtimeInstallation, "openRuntimeInstallation").mockImplementationOnce(async (...args) => {
+		const installation = await open(...args);
+		const close = installation.close;
+		return Object.assign(installation, {
+			close: () => {
+				order.push("installation.close");
+				return close();
+			},
+		});
+	});
+	const createStore = promptStores.createPromptStore;
+	spyOn(promptStores, "createPromptStore").mockImplementationOnce((...args) => {
+		const store = createStore(...args);
+		return {
+			...store,
+			close: () => {
+				order.push("prompts.close");
+				return store.close();
+			},
+		};
+	});
+	(console.info as Mock<typeof console.info>).mockImplementationOnce(() => {
+		throw new Error("announce failed");
+	});
+	await expect(initializeOwner(true)).rejects.toThrow("announce failed");
+	expect(order).toEqual(["prompts.close", "installation.close"]);
 });
 
 test("overlapping dev reloads close and open the runtime one at a time", async () => {
@@ -319,3 +437,97 @@ test("startup settles an earlier runtime's file attempts by phase before ordinar
 		await runtime.close();
 	}
 });
+
+for (const storing of [true, false])
+	test(`a dev reload drains a non-file claim paused between its commit and its save (storing ${storing ? "on" : "off"})`, async () => {
+		const marker = `sentinel-reload-${storing ? "on" : "off"}`;
+		let installation: Awaited<ReturnType<typeof runtimeInstallation.openRuntimeInstallation>>;
+		const committed = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		let armed = false;
+		let claimRead = false;
+		const read = promptStorage.readPromptStorageIn;
+		spyOn(promptStorage, "readPromptStorageIn").mockImplementation((tx) => {
+			if (armed) claimRead = true;
+			return read(tx);
+		});
+		const open = runtimeInstallation.openRuntimeInstallation;
+		spyOn(runtimeInstallation, "openRuntimeInstallation").mockImplementationOnce(
+			async (...args) => {
+				installation = await open(...args);
+				const use = installation.use;
+				return Object.assign(installation, {
+					use: (async (work) => {
+						const result = await use(work);
+						// Hold the claim's answer after its commit, before the seam queues its save.
+						if (armed && claimRead) {
+							armed = false;
+							committed.resolve();
+							await release.promise;
+						}
+						return result;
+					}) as typeof use,
+				});
+			},
+		);
+		const jobs = tracking.createJobTracking;
+		const sent: string[] = [];
+		spyOn(tracking, "createJobTracking").mockImplementation((...args) => {
+			const created = jobs(...args);
+			// No provider call: the claim's dispatch only notes the key it would send with.
+			return {
+				...created,
+				dispatch: async (_id: string, _provider: string, key: string) => {
+					sent.push(key);
+				},
+			} as typeof created;
+		});
+		const runtime = await initializeOwner(true);
+		// @ts-expect-error assigned by the spy above
+		const opened: typeof installation = installation;
+		await providerStore(opened).save("poyo", "fixture-poyo", Date.now(), true, 0);
+		if (!storing)
+			expect(
+				await runtime.prompts.privacy.set({ enabled: false, expectedRevision: 0, confirm: true }),
+			).toMatchObject({ status: 200 });
+		const input = parseQueueRequest({
+			draft: { ...createSeedreamDraft("poyo", "generate"), prompt: marker },
+			count: 1,
+			retryLimit: 0,
+			acceptUnknown: false,
+		});
+		if (!input) throw new Error("Invalid fixture.");
+		const review = await runtime.queue.review("owner", input);
+		if (!("token" in review)) throw new Error("Expected Review");
+		armed = true;
+		const submitted = runtime.queue.submit("owner", {
+			...input,
+			token: review.token,
+			acceptUnknown: true,
+		});
+		await committed.promise;
+		let reloaded = false;
+		const next = initializeOwner(true).then((value) => {
+			reloaded = true;
+			return value;
+		});
+		await Bun.sleep(50);
+		// Shutdown waits for the admitted claim.
+		expect(reloaded).toBe(false);
+		release.resolve();
+		expect(await submitted).toHaveProperty("jobId");
+		const second = await next;
+		try {
+			expect(sent).toEqual(["fixture-poyo"]);
+			const folder = join(directory, "prompts");
+			const { readdir } = await import("node:fs/promises");
+			const names = await readdir(folder).catch(() => [] as string[]);
+			const bytes = Buffer.concat(
+				await Promise.all(names.map((name) => readFile(join(folder, name)))),
+			);
+			expect(bytes.includes(marker)).toBe(storing);
+			if (!storing) expect(names).toEqual([]);
+		} finally {
+			await second.close();
+		}
+	});

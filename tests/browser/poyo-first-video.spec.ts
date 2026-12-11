@@ -381,7 +381,7 @@ test("H3 Max 1080p 21:9 saves a widescreen clip, reopens offline and downloads i
 	}
 });
 
-test("a dropped Queue response stays retryable after the rates expire and replays the same token once", async ({
+test("video Queue and Retry explain shutdown, and a lost response still replays the same token after the rates expire", async ({
 	page,
 }) => {
 	test.setTimeout(60_000);
@@ -400,32 +400,54 @@ test("a dropped Queue response stays retryable after the rates expire and replay
 		// H3 Max opens at 1080p (G16), which has no published rate; this test quotes 768p.
 		await page.getByRole("combobox", { name: "Resolution" }).selectOption("768p");
 		await page.getByRole("textbox", { name: "Prompt" }).fill(prompt);
-		const reviewed = page.waitForResponse((r) => new URL(r.url()).pathname === "/video/review");
-		await page.getByRole("button", { name: "Review request" }).press("Enter");
-		const { token, quote } = await (await reviewed).json();
-		await page.getByRole("checkbox", { name: /I accept/ }).check();
+		const review = page.getByRole("button", { name: "Review request" });
+		const consent = page.getByRole("checkbox", { name: /I accept/ });
+		await review.press("Enter");
+		await consent.check();
 		const clicks: string[] = [];
 		await page.route("**/video/queue", async (route) => {
 			clicks.push(route.request().postData() ?? "");
-			if (clicks.length === 1) {
+			if (clicks.length === 1 || clicks.length === 3) {
+				await route.fulfill({ status: 503, json: { error: "closing" } });
+			} else if (clicks.length === 2) {
 				expect((await route.fetch()).status()).toBe(200);
 				await route.abort("failed");
 			} else await route.continue();
 		});
-		await page.getByRole("button", { name: "Queue 1 request" }).press("Enter");
+		const queue = page.getByRole("button", { name: "Queue 1 request" });
+		const retry = page.getByRole("button", { name: "Retry the interrupted request" });
+		await queue.press("Enter");
+		await expect(
+			page.getByText("Siluet is shutting down · nothing sent. Review again after it restarts."),
+		).toBeVisible();
+		await expect(retry).toHaveCount(0);
+		expect(counts.posts).toBe(0);
+
+		const reviewed = page.waitForResponse((r) => new URL(r.url()).pathname === "/video/review");
+		await review.press("Enter");
+		const { token, quote } = await (await reviewed).json();
+		await consent.check();
+		await queue.press("Enter");
 		await expect(page.getByText(/Queue response was interrupted/)).toBeVisible();
 		await page.clock.fastForward(Date.parse(quote.expiresAt) - rates.observedMs);
 		// The pending retry, not a fresh Review, is the safe next step.
 		await expect(reviewStatus(page)).toHaveText(
 			"The reviewed rates expired. Retry the interrupted request or check Jobs before reviewing again.",
 		);
-		await expect(page.getByRole("button", { name: "Queue 1 request" })).toHaveCount(0);
+		await expect(queue).toHaveCount(0);
 		await page.getByRole("textbox", { name: "Prompt" }).fill("A later edit.");
-		await page.getByRole("button", { name: "Retry the interrupted request" }).press("Enter");
+		await retry.press("Enter");
+		await expect(
+			page.getByText(
+				"Siluet is shutting down · this Retry sent nothing. Check Jobs after it restarts, or Retry then.",
+			),
+		).toBeVisible();
+		await expect(retry).toBeEnabled();
+		await retry.press("Enter");
 		await expect(page).toHaveURL(/\/jobs#job-/);
-		expect(clicks).toHaveLength(2);
-		expect(clicks[1]).toBe(clicks[0]);
-		expect(JSON.parse(clicks[0])).toMatchObject({ token, draft: { prompt } });
+		expect(clicks).toHaveLength(4);
+		expect(clicks.slice(1)).toEqual([clicks[1], clicks[1], clicks[1]]);
+		expect(JSON.parse(clicks[1])).toMatchObject({ token, draft: { prompt } });
 		expect(counts.posts).toBe(1);
 		await expect(page.getByRole("article")).toHaveCount(1);
 	} finally {

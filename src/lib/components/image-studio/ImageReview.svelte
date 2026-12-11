@@ -755,6 +755,19 @@ async function queue() {
 			};
 			return;
 		}
+		if (response.status === 503) {
+			const result: { error?: unknown } | null = await response.json().catch(() => null);
+			// Shutting down claims nothing: the Review, its consent and any earlier Retry stay.
+			if (result?.error === "closing") {
+				if (mounted && input === request)
+					feedback = {
+						request: input,
+						message: "Siluet is shutting down · nothing sent. Review again after it restarts.",
+					};
+				return;
+			}
+			throw new Error();
+		}
 		if (response.status === 409 || response.status === 400) {
 			const result: { review?: ReviewTerms } | null = await response.json().catch(() => null);
 			if (!mounted || input !== request) return;

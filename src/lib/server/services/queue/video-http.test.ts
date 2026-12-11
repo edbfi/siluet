@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { RequestEvent } from "@sveltejs/kit";
+import { POST } from "../../../../routes/video/queue/+server";
 import { h3MaxOperation } from "../../../shared/media-catalog/registry";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import { videoQueueRows } from "../../providers/poyo/video-queue";
@@ -7,16 +8,17 @@ import { videoAction } from "./video-http";
 
 const [row] = videoQueueRows;
 
-function post(body: unknown) {
-	const seen: { queue: string; input: unknown }[] = [];
-	const queue = (name: string) => ({
-		review: async (_owner: string, input: unknown) => {
-			seen.push({ queue: name, input });
-			return { token: "t" };
-		},
-	});
-	const event = {
-		request: new Request("http://studio.test/video/review", {
+function event(path: string, body: unknown, result: object) {
+	const seen: { queue: string; action: string; input: unknown }[] = [];
+	const queue = (name: string) => {
+		const answer = (action: string) => async (_owner: string, input: unknown) => {
+			seen.push({ queue: name, action, input });
+			return result;
+		};
+		return { review: answer("review"), submit: answer("submit") };
+	};
+	const value = {
+		request: new Request(`http://studio.test${path}`, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify(body),
@@ -26,7 +28,19 @@ function post(body: unknown) {
 			studio: { videoQueue: queue("shipped"), derivedVideoQueue: queue("derived") },
 		},
 	} as unknown as RequestEvent;
-	return { response: videoAction(event, "review"), seen };
+	return { event: value, seen };
+}
+function post(body: unknown, result: object = { token: "t" }) {
+	const { event: value, seen } = event("/video/review", body, result);
+	return { response: videoAction(value, "review"), seen };
+}
+/** The Queue route itself, as the page posts to it. */
+function queue(body: unknown, result: object) {
+	const { event: value, seen } = event("/video/queue", body, result);
+	return {
+		response: POST(value as Parameters<typeof POST>[0]) as Promise<Response>,
+		seen,
+	};
 }
 
 test("a derived text-to-video key goes to the derived queue, and H3 Max keeps its own", async () => {
@@ -49,4 +63,34 @@ test("a derived text-to-video key goes to the derived queue, and H3 Max keeps it
 	expect((await shipped.response).status).toBe(200);
 	expect(shipped.seen.map(({ queue }) => queue)).toEqual(["shipped"]);
 	expect((await post({ operationKey: row.key }).response).status).toBe(400);
+});
+
+test("the Queue route answers 503 while shutting down, so the page says nothing was sent", async () => {
+	const draft = { ...createDerivedVideoDraft(row), prompt: "A kite over dunes" };
+	const request = {
+		draft,
+		operationKey: row.key,
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+		token: "t",
+	};
+	const derived = queue(request, { error: "closing" });
+	const answer = await derived.response;
+	expect(answer.status).toBe(503);
+	expect(await answer.json()).toEqual({ error: "closing" });
+	expect(derived.seen.map(({ queue, action }) => `${queue}.${action}`)).toEqual(["derived.submit"]);
+	const shipped = queue(
+		{
+			draft: { prompt: "A kite over dunes", duration: 5, resolution: "768p", aspect_ratio: "16:9" },
+			operationKey: h3MaxOperation.key,
+			count: 1,
+			retryLimit: 0,
+			acceptTerms: false,
+			token: "t",
+		},
+		{ error: "closing" },
+	);
+	expect((await shipped.response).status).toBe(503);
+	expect(shipped.seen.map(({ queue, action }) => `${queue}.${action}`)).toEqual(["shipped.submit"]);
 });

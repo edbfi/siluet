@@ -261,6 +261,8 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 			await page.route("**/image/queue", (route) => {
 				const { token, acceptUnknown } = route.request().postDataJSON();
 				queued.push({ token, acceptUnknown });
+				// The first Queue meets a studio shutting down: nothing was sent.
+				if (queued.length === 1) return route.fulfill({ status: 503, json: { error: "closing" } });
 				return route.fulfill({
 					status: 409,
 					json: {
@@ -293,11 +295,21 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 			await expect(consent).not.toBeChecked();
 			await consent.check();
 			await queue(1).press("Enter");
+			await expect(review).toContainText(
+				"Siluet is shutting down · nothing sent. Review again after it restarts.",
+			);
+			// Nothing was claimed, so the Review and its consent stay.
+			await expect(consent).toBeChecked();
+			await expect(queue(1)).toBeEnabled();
+			await queue(1).press("Enter");
 			await expect(review).toContainText("Check the updated Review");
 			await expect(price).toContainText("The local rate evidence is 30 days old or older.");
 			await expect(queue(1)).toBeDisabled();
 			await expect(consent).not.toBeChecked();
-			expect(queued).toEqual([{ token: "review-2", acceptUnknown: true }]);
+			expect(queued).toEqual([
+				{ token: "review-2", acceptUnknown: true },
+				{ token: "review-2", acceptUnknown: true },
+			]);
 			expect(reviews).toEqual([false, false]);
 			await page.unroute("**/image/queue");
 			await page.unroute("**/image/review");
