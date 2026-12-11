@@ -164,7 +164,7 @@ import {
 	referenceFileSend,
 	referencePlaceholderRequest,
 } from "./video-references";
-import { localWavQualified } from "./wav-qualification";
+import { localWavQualified as releasedLocalWavQualified } from "./wav-qualification";
 
 const invalid = { error: "invalid" } as const;
 const busy = { error: "busy" } as const;
@@ -210,6 +210,8 @@ export type FileQueueOptions = {
 	disclosure?: typeof fileDisclosure;
 	/** What an H3 Max local-reference Review (G8d) discloses; tests stand in for an earlier wording. */
 	referenceDisclosure?: typeof referenceFileDisclosure;
+	/** Allows service tests to exercise local WAV while the release gate is held. */
+	localWavQualified?: boolean;
 };
 
 const inventoryOrigin = seedreamRoutes.toapis.origin;
@@ -369,6 +371,7 @@ export async function createFileQueue(
 		videoWording = derivedVideoWording,
 		disclosure: disclose = fileDisclosure,
 		referenceDisclosure = referenceFileDisclosure,
+		localWavQualified = releasedLocalWavQualified,
 	}: FileQueueOptions = {},
 ) {
 	const row = await db.use((tx) =>
