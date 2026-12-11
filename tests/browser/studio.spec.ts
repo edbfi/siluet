@@ -109,7 +109,7 @@ test("one owner can claim the studio and sign in after a process restart", async
 				maxRedirects: 0,
 			});
 			expect(denied.status()).toBe(401);
-			expect(denied.headers()["cache-control"]).toBe("no-store");
+			expect(denied.headers()["cache-control"]).toBe("private, no-store");
 			const repeat = await fresh.request.post(new URL("/owner/claim", origin).href, {
 				headers: { Origin: origin.origin },
 				data: { token, username: "other", password },
