@@ -279,11 +279,12 @@ for (const journey of ["ready", "pending", "original"] as const) {
 			await panel.getByRole("checkbox", { name: "I accept the unknown total charge." }).check();
 			await queue.click();
 			await expect(page).toHaveURL(/\/jobs#job-/);
+			const jobs = page.url();
+			const open = page.getByRole("link", { name: "Open saved video" });
+			await expect(open).toBeVisible({ timeout: 25_000 });
 			await expect(page.getByRole("list", { name: "File uploads" })).toContainText(
 				"Audio reference · File uploaded",
 			);
-			const open = page.getByRole("link", { name: "Open saved video" });
-			await expect(open).toBeVisible({ timeout: 25_000 });
 			await open.click();
 			await expect(page).toHaveURL(/\/gallery\/[a-f0-9-]+$/);
 			const gallery = page.url();
@@ -322,6 +323,53 @@ for (const journey of ["ready", "pending", "original"] as const) {
 			const downloading = page.waitForEvent("download");
 			await page.getByRole("link", { name: "Download video", exact: true }).click();
 			expect(await readFile(await (await downloading).path())).toEqual(video);
+			if (journey === "pending") {
+				// The retry recovered, so this saved job's warning is available in the log.
+				const job = new URL(jobs).hash.slice("#job-".length);
+				await page.goto(`${origin}/settings/diagnostics?job=${job}&report=latest`);
+				const dialog = page.getByRole("dialog", { name: "Provider support report" });
+				const close = dialog.getByRole("button", { name: "Close", exact: true });
+				const preview = dialog.getByRole("textbox", { name: "Report preview" });
+				await expect(close).toBeFocused();
+				await expect(preview).toHaveValue(
+					/Provider: ToAPIs.*Endpoint: https:\/\/toapis\.com\/v1\/uploads\/audios.*Last HTTP status: 503.*File: audio\/wav/su,
+				);
+				await expect(preview).not.toHaveValue(
+					/private-name|private-WAV-marker|private-upload|private-image/u,
+				);
+				await page.keyboard.press("Escape");
+				await expect(page).not.toHaveURL(/[?&]report=/u);
+				await expect(dialog).toHaveCount(0);
+				await expect(page.getByRole("heading", { name: "Diagnostic log" })).toBeFocused();
+
+				const row = page
+					.getByRole("list", { name: "Diagnostic log" })
+					.getByRole("listitem")
+					.filter({
+						has: page.getByRole("button", {
+							name: /Attempt 1 of 6.*HTTP 503.*retry/u,
+						}),
+					});
+				await expect(row).toBeVisible();
+				await row.getByRole("button").press("Enter");
+				const eventReport = row.getByRole("link", { name: "Report problem" });
+				await eventReport.press("Enter");
+				await expect(page).toHaveURL(/[?&]report=[a-f0-9-]+\.\d+$/u);
+				await expect(close).toBeFocused();
+				await expect(preview).toHaveValue(/Last HTTP status: 503/u);
+				await dialog.getByRole("button", { name: "Add prompt" }).press("Enter");
+				await dialog.getByRole("textbox", { name: "Paste a prompt" }).fill("WAV report draft");
+				await expect(preview).toHaveValue(/WAV report draft/u);
+
+				await page.goBack();
+				await expect(dialog).toHaveCount(0);
+				await page.goForward();
+				await expect(close).toBeFocused();
+				await expect(preview).not.toHaveValue(/WAV report draft/u);
+				await expect(preview).toHaveValue(/Last HTTP status: 503/u);
+				await close.press("Enter");
+				await expect(eventReport).toBeFocused();
+			}
 			expect(fixture.requests).toHaveLength(count);
 		} finally {
 			release.resolve();

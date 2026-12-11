@@ -15,6 +15,12 @@ const releasedFamilies = ["seedance", "hailuo"];
 // A derived row is listed once, in its own Queue or Review-only group. A model with a
 // shipped operation keeps its route here; its derived frame operations are its modes (G8).
 const shipped = new Set(releasedVideoOperations.map(({ key }) => `${key.provider} ${key.model}`));
+const videoChoices = queuedVideoChoices
+	.filter(({ provider, model }) => provider !== "poyo" || !shipped.has(`${provider} ${model}`))
+	.map(({ provider, model }) => ({ provider, model }));
+const poyoSeedance = [...queuedVideoChoices, ...reviewOnlyVideoRows].find(
+	({ provider, model }) => provider === "poyo" && model === "seedance-2.5",
+);
 const derived = new Set(
 	[...queuedVideoChoices, ...reviewOnlyVideoRows]
 		.map(({ provider, model }) => `${provider} ${model}`)
@@ -66,5 +72,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		routes,
 		initialModel: initialReleased?.key ?? seedanceOperation.key,
 		initialDerived,
+		queueVideoModels: videoChoices,
+		poyoSeedance,
+		reviewOnlyVideoRows,
 	};
 };

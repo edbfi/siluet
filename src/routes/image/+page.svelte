@@ -28,7 +28,6 @@ import {
 	isQwenWebpKey,
 	qwenWebpProfile,
 	qwenWebpProfileHeader,
-	qwenWebpQualified,
 } from "#lib/shared/image-studio/local-webp.ts";
 import {
 	capitalised,
@@ -55,9 +54,9 @@ import {
 	type PickerProvider,
 	parsePickerToken,
 	pickerToken,
+	type ReviewOnlyRow,
 	reviewOnlyFamily,
-	reviewOnlyImageRows,
-} from "#lib/shared/media-catalog/picker.ts";
+} from "#lib/shared/media-catalog/picker-row.ts";
 import type { ImageQueueOperation } from "#lib/shared/media-catalog/queue-row.ts";
 import type { RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import {
@@ -111,7 +110,7 @@ const roleCounts = $derived(
 		? { references: composer.sources.length, guides: composer.guideSources.length }
 		: undefined,
 );
-const qwenWebp = () => qwenWebpQualified && !!derivedRow && isQwenWebpKey(derivedRow.key);
+const qwenWebp = () => !!derivedRow && isQwenWebpKey(derivedRow.key);
 // Siluet cleans each attached local file as soon as it is attached, in its own draft.
 const localCopies = new LocalCopies(
 	() => {
@@ -136,7 +135,7 @@ let shell: ReturnType<typeof ImageComposer>;
 let previewIndex = $state(0);
 // A Review-only row sets the composer's draft aside, so nothing can queue. The draft's fields and
 // Review stay mounted, hidden, so a lost Queue's Retry and any file check survive.
-let reviewOnly = $state.raw<(typeof reviewOnlyImageRows)[number] | null>(null);
+let reviewOnly = $state.raw<ReviewOnlyRow | null>(null);
 let pending = $state<"review" | "queue" | null>(null);
 // A Queue-eligible derived row for one operation, by its provider and exact model ID.
 const queueRow = (
@@ -187,7 +186,7 @@ function derivedComposer(row: NonNullable<ReturnType<typeof queueRow>>, prompt: 
 	};
 }
 function switchModel(id: string) {
-	reviewOnly = reviewOnlyImageRows.find((row) => pickerToken(row) === id) ?? null;
+	reviewOnly = data.reviewOnlyImageRows.find((row) => pickerToken(row) === id) ?? null;
 	if (reviewOnly) return;
 	const { prompt } = composer.request;
 	const operation = editing ? "edit" : "generate";
@@ -380,6 +379,8 @@ $effect(() => {
 			: (composer.model === "z-image" ? zImageModel : seedreamModel).family}
 	reviewOnly={!!reviewOnly}
 	locked={!!pending}
+	queueImageRows={data.queueImageRows}
+	reviewOnlyImageRows={data.reviewOnlyImageRows}
 	onModel={switchModel}
 	reviewHref={`#${reviewOnly ? reviewOnlyHeadingId : headingId}`}
 	operation={withReferences ? "edit" : "generate"}

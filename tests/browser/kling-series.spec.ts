@@ -167,7 +167,10 @@ async function reopenSeries(page: Page, origin: string, path: string, panels: Bu
 		expect(response.headers()["cache-control"]).toBe("private, no-store");
 		expect(response.headers()["content-type"]).toBe("image/png");
 		expect(await response.body()).toEqual(bytes);
-		await positions.getByRole("link", { name: `Panel ${position}` }).click();
+		const selection = positions.getByRole("link", { name: `Panel ${position}`, exact: true });
+		// The first panel is already open. Selecting it again can reset focus during Enter.
+		if (position > 1) await selection.click();
+		await expect(selection).toHaveAttribute("aria-current", "page");
 		await expect(page.getByRole("img", { name: `Saved panel ${position}` })).toHaveJSProperty(
 			"naturalWidth",
 			96,

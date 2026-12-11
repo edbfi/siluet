@@ -8,9 +8,11 @@ const mockups = [
 	"**/gallery-viewer.spec.ts",
 	"**/setup-replay.spec.ts",
 ];
-// Ordinary Linux shards leave the Gallery limits file to its dedicated runner.
+// The dedicated Linux lane runs Gallery limits and the full Qwen Save retry journey.
 const dedicated =
-	process.env.SILUET_SKIP_GALLERY_LIMITS === "1" ? ["**/browser/gallery-limits.spec.ts"] : [];
+	process.env.SILUET_SKIP_GALLERY_LANE === "1"
+		? ["**/browser/gallery-limits.spec.ts", "**/browser/qwen-webp.spec.ts"]
+		: [];
 export default defineConfig({
 	testDir: "./tests/browser",
 	use: { trace: "retain-on-failure" },

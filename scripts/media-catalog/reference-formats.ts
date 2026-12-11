@@ -140,11 +140,12 @@ export function referenceFormats(items: readonly CoverageItem[]) {
 					: `Held — ${item.reason}`;
 			const file = unsupported
 				? "Provider unsupported"
-				: item.state === "verified" && format === "WebP" && isBriaWebpKey(item)
+				: item.state === "verified" &&
+						format === "WebP" &&
+						slot === "image_urls" &&
+						(isBriaWebpKey(item) || isQwenWebpKey(item))
 					? "Offered for still SDR WebP"
-					: format === "WebP" && slot === "image_urls" && isQwenWebpKey(item)
-						? "Held — sole still WebP awaits hosted qualification"
-						: "Held — local format unqualified for this key";
+					: "Held — local format unqualified for this key";
 			const source = `${quote.replaceAll("|", "\\|").replaceAll("\n", " ")} (\`${digest}\`)`;
 			return [
 				`${key} | Public URL | ${link.replaceAll("|", "\\|")} | ${source} |`,

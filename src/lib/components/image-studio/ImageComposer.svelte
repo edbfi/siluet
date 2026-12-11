@@ -5,10 +5,9 @@ import type { SeedreamOperation } from "#lib/shared/image-studio/seedream.ts";
 import {
 	type PickerProvider,
 	pickerToken,
-	queueImageRows,
+	type ReviewOnlyRow,
 	reviewOnlyFamily,
-	reviewOnlyImageRows,
-} from "#lib/shared/media-catalog/picker.ts";
+} from "#lib/shared/media-catalog/picker-row.ts";
 import { releasedImageModels, zImageModel } from "#lib/shared/media-catalog/registry.ts";
 import { css } from "#styled-system/css";
 import { studioPanel } from "#styled-system/recipes";
@@ -28,6 +27,8 @@ let {
 	family,
 	reviewOnly,
 	locked,
+	queueImageRows,
+	reviewOnlyImageRows,
 	onModel,
 	fields,
 	reviewPanel,
@@ -44,6 +45,8 @@ let {
 	reviewOnly: boolean;
 	/** A Review or Queue is in flight, so the model stays put. */
 	locked: boolean;
+	queueImageRows: readonly Pick<ReviewOnlyRow, "provider" | "model">[];
+	reviewOnlyImageRows: readonly ReviewOnlyRow[];
 	onModel: (model: string) => void;
 	fields: Snippet;
 	reviewPanel: Snippet;

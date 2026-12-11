@@ -254,6 +254,37 @@ import type { Plugin } from "vite";
  * The Wan 2.6 size admission on main at 07d799d emitted 723,338 bytes. Keeping video Review
  * representatives out of the browser reduced that to 720,984 bytes, leaving 4,008 bytes
  * under the same ceiling.
+ * The provider support report on the Diagnostics log base emitted 719,746 bytes,
+ * leaving 5,246 bytes under the same ceiling.
+ * On the merged D2 diagnostics spec base (6d7ea75), the client emitted 710,331 bytes.
+ * The standalone report with the eligibility and timing fixes emitted 720,201 bytes on
+ * 2026-12-11, 4,791 bytes under the same ceiling.
+ * With the local WAV and first-frame changes on fdd33cd, the report build emitted 724,034
+ * bytes. Tree-shaking the video Review representatives from the browser cut it to 721,843
+ * bytes, leaving 3,149 bytes under the same ceiling.
+ * Integrating the report and focus fix with main 07d799d on 2026-12-11 exceeded the gate at
+ * 729,544 bytes. Serving picker choices in Image and Video page data omitted the projections
+ * from the static client. On 4c3c3c3, production and WAV fixture builds each emitted 718,458 bytes
+ * of JavaScript and CSS, leaving 6,534 under the 724,992-byte ceiling.
+ * With main c9e6a1a, production and WAV fixture builds each emit 718,458 bytes (6,534 free),
+ * 4,354 fewer than main's 722,812. The G14c fixture emits 718,442 (6,550 free).
+ * On a fresh claimed installation, uncompressed authenticated `__data.json?x-sveltekit-invalidated=01`
+ * responses grow from 35,294 to 43,578 bytes on Image (+8,284) and from 582 to 10,791 on Video
+ * (+10,209). In the WAV fixtures, Image is the same and Video grows from 574 to 10,782 (+10,208).
+ * The built pickers retain all 242 options and their 82 Review-only panels.
+ * With main 7a02139 (Wan 2.6 explicit sizes), production and WAV fixture builds each emit
+ * 718,983 bytes (6,009 free), 2,001 fewer than main's 720,984. The G14c fixture emits
+ * 718,967 bytes (6,025 free), versus 720,968 on main. On a fresh claimed installation,
+ * uncompressed authenticated `__data.json?x-sveltekit-invalidated=01` grows from 35,294 to 43,578
+ * bytes on Image (+8,284) and from 582 to 10,671 on Video (+10,089) in production and G14c.
+ * In the WAV fixtures, Image is the same and Video grows from 574 to 10,662 (+10,088).
+ * All 242 picker options and 81 Review-only panels match main, including the two held ToAPIs
+ * Hailuo models. Wan 2.6 is a Queue choice on both builds.
+ * With main b002a2c4 (Qwen WebP qualification), production and WAV fixture builds each emit
+ * 719,295 bytes (5,697 free), 2,019 fewer than main's 721,314. The Qwen fixture emits 719,545
+ * bytes (5,447 free) and G14c emits 719,279 (5,713 free). The authenticated raw Image and Video
+ * responses retain the sizes above, and all 242 picker options and 81 Review-only panels match
+ * main. The WAV and G14c fixtures also retain all picker options.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
@@ -281,8 +312,10 @@ const serverOnly = [
 	"src/lib/server/providers/toapis/image-contracts.json",
 	"src/lib/server/providers/toapis/queue-schemas.json",
 	"src/lib/shared/media-catalog/follow-notes.ts",
+	"src/lib/shared/media-catalog/poyo-picker.json",
 	"src/lib/shared/media-catalog/reference-notes.ts",
 	"src/lib/shared/media-catalog/rules.ts",
+	"src/lib/shared/media-catalog/toapis-picker.json",
 ];
 
 /**
