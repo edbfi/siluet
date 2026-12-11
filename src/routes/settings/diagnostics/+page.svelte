@@ -1,5 +1,6 @@
 <script lang="ts">
 import DiagnosticLog from "#lib/components/diagnostics/DiagnosticLog.svelte";
+import ReportDialog from "#lib/components/diagnostics/ReportDialog.svelte";
 import ConfirmDialog from "#lib/components/settings/ConfirmDialog.svelte";
 import { applyAction, enhance } from "$app/forms";
 import { refreshAll } from "$app/navigation";
@@ -14,6 +15,12 @@ let status = $state("");
 $effect(() => {
 	if (!open) error = null;
 });
+const reportStatus = {
+	unavailable: "This event's report is no longer available.",
+	"no-events":
+		"No diagnostic events remain for this job. They are kept for 30 days, or until diagnostics are cleared.",
+	"no-problem": "No provider problem to report for this job.",
+};
 const states = {
 	available: { tone: "success", word: "Recording" },
 	paused: { tone: "stale", word: "Paused" },
@@ -122,6 +129,13 @@ const stateText = {
 				</ConfirmDialog>
 			</form>
 		</section>
+		{#if typeof data.log.report === "string"}
+			<p class="settings__row settings__para" role="status">{reportStatus[data.log.report]}</p>
+		{:else if data.log.report}
+			{#key data.log.report}
+				<ReportDialog report={data.log.report} />
+			{/key}
+		{/if}
 		{#if data.state !== "unavailable"}
 			<DiagnosticLog log={data.log} />
 		{/if}

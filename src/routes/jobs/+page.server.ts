@@ -20,6 +20,27 @@ export const load: PageServerLoad = async ({ locals, depends, request }) => {
 		if (retriedBefore.has(job.id) || locals.studio.autoSave.retryingMissing(job.id))
 			retrying[job.id] = true;
 	}
+	const failures = [
+		...history.jobs,
+		...history.batches.flatMap((batch) => batch.requests.flatMap((request) => request.attempts)),
+	]
+		.filter(
+			(job) =>
+				job.state === "failed" ||
+				job.state === "rejected" ||
+				job.state === "unknown" ||
+				job.state === "unsent" ||
+				job.library === "failed",
+		)
+		.map(({ id }) => id);
+	// Dispatch interruption events belong to the batch ID, even if no attempt exists.
+	const candidates = failures.concat(history.batches.map(({ id }) => id));
+	let reports: string[] = [];
+	if (candidates.length) {
+		const { diagnostics } = locals.studio;
+		await diagnostics.ready;
+		reports = await diagnostics.jobsWithReports(candidates).catch(() => []);
+	}
 	const claimIds = [...history.jobs, ...history.batches].map(({ id }) => id);
 	const prompts = await locals.studio.prompts.previews(claimIds).catch(() => ({
 		revision: null,
@@ -30,6 +51,7 @@ export const load: PageServerLoad = async ({ locals, depends, request }) => {
 		...history,
 		saving,
 		retrying,
+		reports,
 		now: Date.now(),
 		prompts,
 		promptRead: Number(request.headers.get(promptReadHeader)),

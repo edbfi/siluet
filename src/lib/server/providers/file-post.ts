@@ -5,7 +5,10 @@ import type { CheckFetch } from "./connection-check";
 const failed = () => new Error("Provider transfer unavailable.");
 /** Why a pin failed: the lookup itself, or a destination Siluet refuses to reach. */
 export class PinError extends Error {
-	constructor(readonly stage: "dns" | "destination") {
+	constructor(
+		readonly stage: "dns" | "destination",
+		readonly timedOut = false,
+	) {
 		super("Provider transfer unavailable.");
 	}
 }
@@ -64,7 +67,7 @@ export async function resolvePin(endpoint: string, timeout: number, resolve = lo
 		throw new PinError("destination");
 	const hostname = target.hostname;
 	const deadline = Promise.withResolvers<never>();
-	const timer = setTimeout(() => deadline.reject(new PinError("dns")), timeout);
+	const timer = setTimeout(() => deadline.reject(new PinError("dns", true)), timeout);
 	try {
 		const address = await Promise.race([
 			resolve(hostname).catch(() => {

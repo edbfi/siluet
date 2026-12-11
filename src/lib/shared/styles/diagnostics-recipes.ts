@@ -2,7 +2,17 @@ import { defineSlotRecipe } from "@pandacss/dev";
 
 export const diagnosticLog = defineSlotRecipe({
 	className: "diagnostic-log",
-	slots: ["filters", "list", "row", "trigger", "indicator", "link", "detail"],
+	slots: [
+		"filters",
+		"list",
+		"row",
+		"trigger",
+		"indicator",
+		"link",
+		"detail",
+		"report",
+		"reportPrompt",
+	],
 	base: {
 		filters: {
 			display: "grid",
@@ -50,6 +60,18 @@ export const diagnosticLog = defineSlotRecipe({
 			color: "accent",
 			"&:hover": { background: "canvas" },
 		},
+		report: {
+			inlineSize: "min(100%, 36rem)",
+			"& textarea": {
+				display: "block",
+				inlineSize: "100%",
+				resize: "vertical",
+				color: "ink",
+				background: "canvas",
+				fontFamily: "ui-monospace, monospace",
+			},
+		},
+		reportPrompt: { "&:not([hidden])": { display: "grid", gap: "0.5rem" } },
 		detail: {
 			"[data-state=open] > &": {
 				display: "grid",

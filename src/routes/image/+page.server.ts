@@ -2,6 +2,8 @@ import { loadStudioPricingFeeds } from "#lib/server/services/pricing/studio-feed
 import { queueImageRows, reviewOnlyImageRows } from "#lib/shared/media-catalog/picker.ts";
 import type { PageServerLoad } from "./$types";
 
+const imageChoices = queueImageRows.map(({ provider, model }) => ({ provider, model }));
+
 export const load: PageServerLoad = async ({ locals }) => {
 	const pricingNowMs = Date.now();
 	const [availability, pricingFeeds, cleaning, refusals] = await Promise.all([
@@ -18,7 +20,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 		pricingNowMs,
 		cleaning,
 		refusals,
-		queueImageRows: queueImageRows.map(({ provider, model }) => ({ provider, model })),
+		queueImageRows: imageChoices,
 		reviewOnlyImageRows,
 	};
 };

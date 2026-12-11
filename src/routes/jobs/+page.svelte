@@ -21,7 +21,9 @@ let promptRead = $state(-1);
 // A request started afterwards can use the current store even if a restore lowered its revision.
 const prompts = $derived(data.promptRead === promptRead ? data.prompts : null);
 $effect(() => {
-	if (promptRead >= 0 && data.promptRead !== promptRead) void invalidate("studio:jobs");
+	// A server from before prompt previews has no generation to refresh.
+	if (promptRead >= 0 && data.promptRead != null && data.promptRead !== promptRead)
+		void invalidate("studio:jobs");
 });
 onMount(() => {
 	const unsubscribe = subscribePromptNotices(() => {
@@ -209,6 +211,15 @@ function submit(id: string, action: Action): SubmitFunction {
 	{/if}
 {/snippet}
 
+{#snippet reportLink(id: string)}
+	<a
+		class={styles.link}
+		href="/settings/diagnostics?job={id}&report=latest"
+		data-sveltekit-preload-data="off"
+		>Report problem</a
+	>
+{/snippet}
+
 {#snippet jobRow(job: Job)}
 	{#if job}
 		{@const entry = releasedOperations.find(
@@ -219,6 +230,7 @@ function submit(id: string, action: Action): SubmitFunction {
 		)}
 		{@const provider = seedreamProviderNames[job.provider]}
 		{@const saved = job.library === "saved"}
+		{@const hasReport = data.reports?.includes(job.id)}
 		{@const unsaved = ["waiting", "saving", "failed", "needs-key", "paused"].includes(job.library)}
 		{@const cooldown = job.nextReadAt && job.nextReadAt > data.now ? job.nextReadAt : null}
 		<article class={styles.job} aria-labelledby={`job-${job.id}-title`} id={`job-${job.id}`}>
@@ -431,12 +443,16 @@ function submit(id: string, action: Action): SubmitFunction {
 					{@render date(cooldown)}.
 				</p>
 			{/if}
-			{#if saved ||
+			{#if hasReport ||
+				saved ||
 				job.retryable ||
 				job.canRefresh ||
 				job.state === "unknown" ||
 				(job.video && job.state === "unsent")}
 				<div class={styles.actions}>
+					{#if hasReport}
+						{@render reportLink(job.id)}
+					{/if}
 					{#if saved}
 						<a class={styles.link} href={`/gallery/${encodeURIComponent(job.id)}`}
 							>Open saved {job.video ? "video" : job.set ? "images" : "image"}</a
@@ -552,6 +568,9 @@ function submit(id: string, action: Action): SubmitFunction {
 							{batch.settlement.credits} credits · ${batch.settlement.usd} USD
 						{/if}
 					</p>
+				{/if}
+				{#if data.reports?.includes(batch.id)}
+					<div class={styles.actions}>{@render reportLink(batch.id)}</div>
 				{/if}
 				{#each batch.requests as request (request.slot)}
 					<section aria-label={`Request ${request.slot}`}>

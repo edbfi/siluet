@@ -221,8 +221,8 @@ function provenance(feed: ToapisPricingFeed, model: string, expiry: number) {
 	};
 }
 
-/** Seedream uses its size tier. Seedance uses its own advertised token rate. */
-export function estimateToapis(
+/** Estimate the released ToAPIs image model from its billed size tier. */
+export function estimateToapisSeedream(
 	feed: ToapisPricingFeed | undefined,
 	input: PriceInput,
 	nowMs: number,
@@ -230,46 +230,57 @@ export function estimateToapis(
 ): PriceEstimate {
 	const unknown = (reason: Unknown): PriceEstimate => ({ status: "unknown", reason, maxAttempts });
 	const { model, sourceCount, options, operation, count } = input;
-	const isImage = model === "doubao-seedream-5-5";
-	const isMini = model === "seedance-2-mini";
-	if (!isImage && model !== "seedance-2-5" && !isMini) return unknown("unsupported-model");
+	if (model !== "doubao-seedream-5-5") return unknown("unsupported-model");
 	if (!isPricingRecord(options)) return unknown("unsupported-input");
-	if (isImage) {
-		const validSources =
-			operation === "generate"
-				? sourceCount === 0
-				: operation === "edit" &&
-					Number.isSafeInteger(sourceCount) &&
-					sourceCount >= 1 &&
-					sourceCount <= 10 &&
-					(!input.sourceKinds || input.sourceKinds.every((kind) => kind === "image"));
-		const preset = poyoAspectRatios.find((ratio) => ratio === options.size);
-		const tier = shippedSizes.find((value) => value === options.size);
-		const resolution = shippedSizes.find((value) => value === options.resolution);
-		const pixelTier =
-			options.resolution === undefined &&
-			options.aspect_ratio === undefined &&
-			customSizeError(seedream3kPixels, options.size) === null
-				? "3K"
-				: undefined;
-		if (
-			(options.size !== undefined && !preset && !tier && !pixelTier) ||
-			(tier && resolution && tier !== resolution) ||
-			(preset && options.aspect_ratio !== undefined && preset !== options.aspect_ratio)
-		)
-			return unknown("unsupported-input");
-		const size = resolution ?? tier ?? pixelTier ?? (preset ? "2K" : undefined);
-		if (!validSources || !standardImageOptions(options) || !size)
-			return unknown("unsupported-input");
-		// Seedream's size names its billed resolution.
-		return estimateToapisImage(
-			feed,
-			{ model, tier: { resolution: size }, references: sourceCount },
-			nowMs,
-			count,
-			maxAttempts,
-		);
-	}
+	const validSources =
+		operation === "generate"
+			? sourceCount === 0
+			: operation === "edit" &&
+				Number.isSafeInteger(sourceCount) &&
+				sourceCount >= 1 &&
+				sourceCount <= 10 &&
+				(!input.sourceKinds || input.sourceKinds.every((kind) => kind === "image"));
+	const preset = poyoAspectRatios.find((ratio) => ratio === options.size);
+	const tier = shippedSizes.find((value) => value === options.size);
+	const resolution = shippedSizes.find((value) => value === options.resolution);
+	const pixelTier =
+		options.resolution === undefined &&
+		options.aspect_ratio === undefined &&
+		customSizeError(seedream3kPixels, options.size) === null
+			? "3K"
+			: undefined;
+	if (
+		(options.size !== undefined && !preset && !tier && !pixelTier) ||
+		(tier && resolution && tier !== resolution) ||
+		(preset && options.aspect_ratio !== undefined && preset !== options.aspect_ratio)
+	)
+		return unknown("unsupported-input");
+	const size = resolution ?? tier ?? pixelTier ?? (preset ? "2K" : undefined);
+	if (!validSources || !standardImageOptions(options) || !size) return unknown("unsupported-input");
+	// Seedream's size names its billed resolution.
+	return estimateToapisImage(
+		feed,
+		{ model, tier: { resolution: size }, references: sourceCount },
+		nowMs,
+		count,
+		maxAttempts,
+	);
+}
+
+/** Seedream uses its size tier. Seedance uses its own advertised token rate. */
+export function estimateToapis(
+	feed: ToapisPricingFeed | undefined,
+	input: PriceInput,
+	nowMs: number,
+	maxAttempts: number,
+): PriceEstimate {
+	const { model, sourceCount, options, operation } = input;
+	if (model === "doubao-seedream-5-5")
+		return estimateToapisSeedream(feed, input, nowMs, maxAttempts);
+	const unknown = (reason: Unknown): PriceEstimate => ({ status: "unknown", reason, maxAttempts });
+	const isMini = model === "seedance-2-mini";
+	if (model !== "seedance-2-5" && !isMini) return unknown("unsupported-model");
+	if (!isPricingRecord(options)) return unknown("unsupported-input");
 	if (
 		isMini &&
 		((operation !== "generate" && operation !== "animate" && operation !== "interpolate") ||
