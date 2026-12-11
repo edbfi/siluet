@@ -4,13 +4,9 @@ import { d4Disclosure } from "../media-catalog/filtering";
 import { queueRowFor, poyoQueueRows as queueRows } from "../media-catalog/image-queue";
 import type { ImageQueueRow } from "../media-catalog/queue-row";
 import { poyoAccessNote, toapisAccessNote } from "../media-catalog/review-evidence";
+import { derivedWording, samePathSentence } from "./catalog-review";
 import { createDerivedDraft } from "./derived";
-import {
-	derivedWording,
-	largeGalleryStatement,
-	samePathSentence,
-	statedOutput,
-} from "./derived-review";
+import { largeGalleryStatement, statedOutput } from "./derived-review";
 import { qwenWebpKey } from "./local-webp";
 import { buildToapisDerivedTemplate } from "./toapis-derived";
 

@@ -65,6 +65,7 @@ let {
 	provider,
 	operation,
 	options = $bindable(),
+	onEdit,
 	source = $bindable(),
 	reference,
 	error,
@@ -72,6 +73,7 @@ let {
 	provider: SeedreamProvider;
 	operation: SeedreamOperation;
 	options: SeedreamDraft["options"];
+	onEdit: () => void;
 	source: RatioSource;
 	reference?: RatioInput;
 	error?: string;
@@ -113,6 +115,11 @@ function setMode(mode: SeedreamDraft["options"]["sizeMode"]) {
 	if (mode === "pixels") options.toapisRatio = undefined;
 	if (mode === "preset") options.toapisRatio ??= "1:1";
 }
+function pickRatio(ratio: SeedreamDraft["options"]["aspectRatio"]) {
+	if (options.aspectRatio === ratio) return;
+	onEdit();
+	options.aspectRatio = ratio;
+}
 
 const toapisPresets = [
 	{ ratio: "1:1", width: 2048, height: 2048 },
@@ -149,9 +156,7 @@ const linkLine = $derived(
 						class={ratioButton}
 						type="button"
 						aria-pressed={options.aspectRatio === ratio}
-						onclick={() => {
-							options.aspectRatio = ratio;
-						}}
+						onclick={() => pickRatio(ratio)}
 					>
 						<span
 							class={frame}
@@ -166,9 +171,7 @@ const linkLine = $derived(
 						class={followReferencesButton}
 						type="button"
 						aria-pressed={options.aspectRatio === "auto"}
-						onclick={() => {
-							options.aspectRatio = "auto";
-						}}
+						onclick={() => pickRatio("auto")}
 					>
 						Follow references
 					</button>
@@ -185,6 +188,14 @@ const linkLine = $derived(
 							!!options.height &&
 							options.width * height === options.height * width}
 						onclick={() => {
+							if (
+								options.sizeMode === "pixels" &&
+								options.width === width &&
+								options.height === height &&
+								options.toapisRatio === undefined
+							)
+								return;
+							onEdit();
 							options = { ...options, sizeMode: "pixels", width, height, toapisRatio: undefined };
 						}}
 					>
@@ -298,6 +309,7 @@ const linkLine = $derived(
 					type="button"
 					class={requestControl}
 					onclick={() => {
+						onEdit();
 						ratio.match();
 						document.getElementById(`${id}-toapis-ratio`)?.focus();
 					}}

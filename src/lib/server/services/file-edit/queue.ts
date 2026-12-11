@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { allowsBriaGif, singleFrameGifProfile } from "../../../shared/image-studio/bria-gif";
+import { derivedWording } from "../../../shared/image-studio/catalog-review";
 import {
 	buildDerivedFor,
 	derivedPricedInput,
@@ -9,7 +10,7 @@ import {
 	referenceFileShapeError,
 	validateDerivedDraft,
 } from "../../../shared/image-studio/derived";
-import { type DerivedWording, derivedWording } from "../../../shared/image-studio/derived-review";
+import type { DerivedWording } from "../../../shared/image-studio/derived-review";
 import {
 	type DisclosedFile,
 	fileByteLimit,

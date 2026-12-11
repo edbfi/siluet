@@ -89,6 +89,19 @@ export function imageBatchStore({ use }: Installation) {
 			use((db) =>
 				db.all<ImageJob>(sql`SELECT * FROM image_job WHERE batch_id=${id} ORDER BY slot,attempt`),
 			),
+		request: (id: string, slot: number) =>
+			use((db) =>
+				db.transaction(async (tx) => {
+					const batch = await tx.get<ImageBatch>(
+						sql`SELECT * FROM image_batch WHERE id=${id} AND request_count>=${slot}`,
+					);
+					if (!batch) return null;
+					const attempts = await tx.all<ImageJob>(
+						sql`SELECT * FROM image_job WHERE batch_id=${id} AND slot=${slot}`,
+					);
+					return { batch, attempts };
+				}),
+			),
 		close: (id: string, reason: BatchStop, now: number) =>
 			use((db) =>
 				db.transaction(

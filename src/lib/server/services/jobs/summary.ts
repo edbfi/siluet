@@ -82,6 +82,9 @@ export type LibraryState =
 /** The job's Gallery row, if any. */
 export type GalleryState = "saved" | "unavailable" | "unavailable-set" | "deleting" | null;
 
+export const jobSummaryState = (job: Pick<ImageJob, "state" | "skipped">): JobSummary["state"] =>
+	job.skipped ? "unsent" : job.state;
+
 export type JobSummary = {
 	batchId: string | null;
 	slot: number | null;
@@ -629,7 +632,7 @@ export function summarizeJob(
 			},
 		}),
 		operation: job.operation,
-		state: job.skipped ? "unsent" : job.state,
+		state: jobSummaryState(job),
 		createdAt: job.created_at,
 		updatedAt: job.updated_at ?? job.created_at,
 		activityEnding:

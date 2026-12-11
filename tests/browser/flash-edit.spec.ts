@@ -14,7 +14,7 @@ import { writeReviewPricing } from "../fixtures/review-pricing";
 import { seedanceProvider } from "../fixtures/seedance-provider";
 import { toapisFeed, toapisSnapshot } from "../fixtures/toapis-feed";
 import { startStudio } from "./built-studio";
-import { claimOwner, ownerRequest } from "./owner-session";
+import { claimOwner, ownerRequest, signInOwner } from "./owner-session";
 import { seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
 
@@ -265,6 +265,7 @@ for (const width of [1100, 320]) {
 			await expect(billing.getByText("Provider-reported usage")).toBeVisible();
 			await expect(billing.getByText("87,300 total tokens")).toBeVisible();
 			await expect(job.getByRole("button", { name: /Retry/ })).toHaveCount(0);
+			await expect(job.getByRole("link", { name: "Run again" })).toHaveCount(0);
 			expect(bodies).toEqual([
 				{
 					model,
@@ -432,6 +433,161 @@ test("direct production Review explains the Flash edit hold while Flash text sta
 		} finally {
 			await db.close();
 		}
+	} finally {
+		await studio?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("Flash Run again uses fresh source and consent only in the enabled build", async ({
+	page,
+}) => {
+	test.skip(!fixtureBuild, "Run the isolated qualification build to create the original claim.");
+	test.setTimeout(60_000);
+	const directory = await createOwnerDirectory();
+	const sent: Record<string, unknown>[] = [];
+	const fixture = startProviderFixtures(async (request, path) => {
+		if (path === "/toapis/video-models")
+			return Response.json({ success: true, object: "list", data: [{ id: model }] });
+		if (path === "/toapis/video-submit") {
+			sent.push(await request.json());
+			return Response.json(
+				{ success: false, error: { code: "invalid_private_assets" } },
+				{ status: 400 },
+			);
+		}
+		return null;
+	});
+	let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
+	try {
+		studio = await startStudio(directory, "0", false, fixture.env, fixtureBuild);
+		const { origin } = studio.origin;
+		const password = crypto.randomUUID();
+		await claimOwner(page, studio, password);
+		const session = ownerRequest(page);
+		await session.post(`${origin}/settings/providers/toapis?/connect`, {
+			headers: { origin, accept: "text/html" },
+			form: { provider: "toapis", key: providerFixtureKeys.restricted },
+		});
+		await page.goto(`${origin}/settings/providers/toapis/models`);
+		await page.getByRole("button", { name: "Check again: video models" }).click();
+		await expect(
+			page.getByRole("region", { name: "Video models" }).getByRole("status"),
+		).toContainText("for this key at");
+		const original = {
+			operationKey: flashEditOperation.key,
+			count: 1,
+			retryLimit: 0,
+			draft: {
+				prompt,
+				resolution: "480p",
+				generate_audio: false,
+				frames: [{ role: "reference_video", url: source }],
+			},
+			acceptTerms: true,
+			acceptUnknown: true,
+		};
+		const headers = { origin, "content-type": "application/json" };
+		const firstReview = await session.post(`${origin}/video/review`, { headers, data: original });
+		expect(firstReview.ok()).toBe(true);
+		const { token } = await firstReview.json();
+		const firstQueue = await session.post(`${origin}/video/queue`, {
+			headers,
+			data: { ...original, token },
+		});
+		expect(firstQueue.ok()).toBe(true);
+		const { jobId } = await firstQueue.json();
+		await page.goto(`${origin}/jobs`);
+		const job = page.locator(`#job-${jobId}`);
+		await expect(job.getByText(/^Edit video · Created/)).toBeVisible();
+		await expect(job.getByRole("link", { name: "Run again" })).toHaveAttribute(
+			"href",
+			`/video?from=${jobId}`,
+		);
+
+		const writes: string[] = [];
+		page.on("request", (request) => {
+			const { pathname } = new URL(request.url());
+			if (request.method() === "POST" && pathname.startsWith("/video/")) writes.push(pathname);
+		});
+		await page.goto(`${origin}/video?from=${jobId}&keep=yes`);
+		await expect(page).toHaveURL(`${origin}/video?keep=yes`);
+		await expect(page.getByRole("textbox", { name: "Prompt", exact: true })).toHaveValue(prompt);
+		await expect(page.getByRole("radio", { name: "Edit video" })).toBeChecked();
+		await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("480p");
+		await page.getByText("Advanced options", { exact: true }).click();
+		await expect(page.getByRole("checkbox", { name: "Generate audio" })).not.toBeChecked();
+		const sourceField = page.getByRole("textbox", { name: "Source clip" });
+		await expect(sourceField).toHaveValue("");
+		await expect(
+			page.getByText("Attach the files or links again. Siluet doesn't keep them."),
+		).toBeVisible();
+		const review = page.getByRole("button", { name: "Review request" });
+		const queue = page.getByRole("button", { name: "Queue 1 request" });
+		await expect(review).toBeDisabled();
+		await expect(queue).toHaveCount(0);
+		expect(writes).toEqual([]);
+		expect(sent).toHaveLength(1);
+
+		const freshSource = "https://example.net/fresh-source.mov?signature=fresh";
+		await sourceField.fill(freshSource);
+		const reply = page.waitForResponse(
+			(response) => new URL(response.url()).pathname === "/video/review",
+		);
+		await review.click();
+		const freshReview = await reply;
+		expect(freshReview.ok()).toBe(true);
+		const fresh = await freshReview.json();
+		expect(fresh.token.split(".")[0]).not.toBe(token.split(".")[0]);
+		expect(fresh.frames).toEqual(["Source clip · example.net"]);
+		const attestation = page.getByRole("checkbox", { name: flashSourceAcceptance });
+		const consent = page.getByRole("checkbox", { name: flashTotalAcceptance });
+		await expect(attestation).not.toBeChecked();
+		await expect(consent).not.toBeChecked();
+		await expect(queue).toBeDisabled();
+		await attestation.check();
+		await expect(queue).toBeDisabled();
+		await consent.check();
+		await expect(queue).toBeEnabled();
+		const queued = page.waitForResponse(
+			(response) => new URL(response.url()).pathname === "/video/queue",
+		);
+		await queue.click();
+		const next = await queued;
+		expect(next.ok()).toBe(true);
+		expect((await next.json()).jobId).not.toBe(jobId);
+		await expect(job.getByRole("link", { name: "Run again" })).toBeVisible();
+		expect(writes).toEqual(["/video/review", "/video/queue"]);
+		expect(sent).toHaveLength(2);
+		expect(sent[1]).toMatchObject({
+			prompt,
+			resolution: "480p",
+			generate_audio: false,
+			video_with_roles: [{ role: "reference_video", url: freshSource }],
+		});
+		const replay = await session.post(`${origin}/video/queue`, {
+			headers,
+			data: { ...original, token },
+		});
+		expect(await replay.json()).toEqual({ jobId });
+		expect(sent).toHaveLength(2);
+
+		await studio.stop();
+		studio = await startStudio(directory, "0", false, fixture.env);
+		const heldOrigin = studio.origin.origin;
+		await signInOwner(page, heldOrigin, password);
+		await page.goto(`${heldOrigin}/video?from=${jobId}`);
+		await expect(page).toHaveURL(`${heldOrigin}/video`);
+		await expect(page.getByRole("textbox", { name: "Prompt", exact: true })).toHaveValue(prompt);
+		await expect(
+			page.getByText("This model is no longer available. Your prompt is filled in."),
+		).toBeVisible();
+		await expect(page.getByLabel("Video model and provider")).toHaveValue("seedance-2-5");
+		await expect(sourceField).toHaveCount(0);
+		await expect(queue).toHaveCount(0);
+		expect(writes).toEqual(["/video/review", "/video/queue"]);
+		expect(sent).toHaveLength(2);
 	} finally {
 		await studio?.stop();
 		fixture.stop();

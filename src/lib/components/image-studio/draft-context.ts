@@ -37,7 +37,7 @@ export type ComposerDraft =
 
 export type ImageDraftMemory = {
 	draft?: ComposerDraft;
-	/** Where a derived edit's shape field value came from (G15), kept beside its draft. */
+	/** Where an edit's shape field value came from (G15), kept beside its draft. */
 	ratioSource?: RatioSource;
 };
 

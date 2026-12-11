@@ -4,6 +4,7 @@
 // the freeze out of the reader modules' rows, which other tests in the same run read.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { derivedWording } from "../image-studio/catalog-review";
 import {
 	buildDerivedRequest,
 	chooseOption,
@@ -11,7 +12,6 @@ import {
 	type DerivedDraft,
 	validateDerivedDraft,
 } from "../image-studio/derived";
-import { derivedWording } from "../image-studio/derived-review";
 import {
 	chooseVideoOption,
 	createDerivedVideoDraft,

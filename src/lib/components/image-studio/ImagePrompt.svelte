@@ -13,18 +13,29 @@ import {
 
 let {
 	prompt = $bindable(),
+	onEdit,
 	operation,
 	error,
 	hint,
-}: { prompt: string; operation: SeedreamOperation; error?: string; hint?: string } = $props();
+}: {
+	prompt: string;
+	onEdit: () => void;
+	operation: SeedreamOperation;
+	error?: string;
+	hint?: string;
+} = $props();
 const id = $props.id();
 let promptTouched = $state(untrack(() => prompt.length > 0));
 let promptField: HTMLTextAreaElement;
 function useExample() {
-	prompt =
+	const example =
 		operation === "generate"
 			? "An amber signal lamp on a rocky tidal shelf at blue hour. Dark coastal hills silhouette the horizon over rippling water."
 			: "Warm the horizon to copper and keep the amber lamp in place. Let the warmer light reflect across the water.";
+	if (prompt !== example) {
+		onEdit();
+		prompt = example;
+	}
 	promptField.focus();
 }
 </script>

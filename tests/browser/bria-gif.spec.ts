@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { expect, type Page } from "@playwright/test";
+import { type APIResponse, expect, type Page, type Route } from "@playwright/test";
 import sharp from "sharp";
 import type { StageDescriptor } from "../../src/lib/shared/image-studio/file-edit";
 import { briaWebpKey } from "../../src/lib/shared/image-studio/local-webp";
@@ -135,6 +135,229 @@ test("Bria GIF fixture shows a pending and then declined attachment in the file 
 		undefined,
 		undefined,
 		{ buildRoot },
+	);
+});
+
+test("Run again adopts a Bria GIF only after preparation succeeds", async ({ page }) => {
+	test.skip(!buildRoot, "Requires the isolated built GIF qualification fixture.");
+	const ordinaryPrompt = "An ordinary Image draft kept beside Bria history";
+	const freshName = "fresh-bria-reference.gif";
+	const stagePath = /^\/image\/files\/[0-9a-f-]+$/;
+	await withEditStudio(
+		page,
+		"poyo",
+		"rejected",
+		async ({ origin, fixtures, post, assertRedacted, assertPrivate }) => {
+			const model = page.getByLabel("Model", { exact: true });
+			const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
+			const file = page.getByLabel("Reference image 1", { exact: true });
+			const panel = page.getByRole("region", { name: "Review request", exact: true });
+			const review = panel.getByRole("button", { name: "Review request", exact: true });
+			const queue = panel.getByRole("button", { name: "Queue 1 request" });
+			const remove = page.getByRole("button", { name: "Remove reference image 1", exact: true });
+			const { original, cleaned } = gifForReview();
+			const attach = (name: string, buffer = original) =>
+				file.setInputFiles({ name, mimeType: "image/gif", buffer });
+			const replyTo = (path: string) =>
+				page.waitForResponse(
+					(response) => response.url() === origin + path && response.request().method() === "POST",
+				);
+			async function reviewGif() {
+				const signed = replyTo("/image/file-review");
+				await review.press("Enter");
+				const response = await signed;
+				expect(response.status()).toBe(200);
+				const terms = await response.json();
+				expect(terms.files[0].stage).toMatchObject({
+					mime: "image/gif",
+					size: cleaned.length,
+					digest: sha(cleaned),
+				});
+				await expect(queue).toBeDisabled();
+				const d4 = panel.getByLabel(d4Acknowledgement("both"), { exact: true });
+				await expect(d4).not.toBeChecked();
+				await d4.check();
+				if (terms.requiresConsent) {
+					await expect(queue).toBeDisabled();
+					await panel
+						.getByLabel("I accept the unknown cost of this request.", { exact: true })
+						.check();
+				}
+				return { terms, body: response.request().postDataJSON() };
+			}
+			async function queueGif() {
+				const queued = replyTo("/image/file-queue");
+				await queue.press("Enter");
+				const response = await queued;
+				expect(response.status()).toBe(200);
+				const { jobId } = await response.json();
+				await expect(page).toHaveURL(`${origin}/jobs#job-${jobId}`);
+				return jobId as string;
+			}
+
+			await page.goto(`${origin}/image`);
+			await model.selectOption("poyo:bria-rmbg-3.0");
+			await attach(gifFilename);
+			await expect(file).toHaveAccessibleDescription(/Cleaned copy ready/);
+			await remove.click();
+			await leaveAndReturnToImage();
+			await expect(model).toHaveValue("poyo:bria-rmbg-3.0");
+			await expect(file).toHaveValue("");
+			await attach(gifFilename);
+			await reviewGif();
+			const originalJob = await queueGif();
+			const job = page.locator(`#job-${originalJob}`);
+			const again = job.getByRole("link", { name: "Run again" });
+			await expect(again).toBeVisible();
+			expect(fixtures.submissions).toHaveLength(1);
+			await page.getByRole("link", { name: "Image Studio", exact: true }).click();
+			await model.selectOption("seedream-5.5");
+			await prompt.fill(ordinaryPrompt);
+
+			const writes: string[] = [];
+			page.on("request", (request) => {
+				const { pathname } = new URL(request.url());
+				if (
+					request.method() === "POST" &&
+					(stagePath.test(pathname) || /^\/image\/file-(review|queue)$/.test(pathname))
+				)
+					writes.push(pathname);
+			});
+			async function restoreBria() {
+				await page.getByRole("link", { name: "Jobs", exact: true }).click();
+				writes.length = 0;
+				await again.click();
+				await expect(
+					page.getByText("Attach the files or links again. Siluet doesn't keep them.", {
+						exact: true,
+					}),
+				).toBeVisible();
+				await expect(model).toHaveValue("poyo:bria-rmbg-3.0");
+				await expect(file).toHaveValue("");
+				await expect(page.getByText(gifFilename, { exact: true })).toHaveCount(0);
+				await expect(review).toHaveCount(0);
+				await expect(queue).toBeDisabled();
+				expect(writes).toEqual([]);
+			}
+			async function leaveAndReturnToImage() {
+				await page.getByRole("link", { name: "Gallery", exact: true }).click();
+				await expect(page).toHaveURL(`${origin}/gallery`);
+				await page.getByRole("link", { name: "Image Studio", exact: true }).click();
+			}
+
+			for (const action of ["remove", "replace", "navigate"] as const) {
+				await restoreBria();
+				const staged = Promise.withResolvers<APIResponse>();
+				const release = Promise.withResolvers<void>();
+				const settled = Promise.withResolvers<void>();
+				const isStage = (url: URL) => url.origin === origin && stagePath.test(url.pathname);
+				let holding = false;
+				const holdPrep = async (route: Route) => {
+					if (holding || route.request().method() !== "POST") return route.fallback();
+					holding = true;
+					try {
+						const response = await route.fetch();
+						staged.resolve(response);
+						await release.promise;
+						await route.fulfill({ response });
+					} catch (error) {
+						// The browser can cancel the request when the candidate leaves its slot.
+						staged.reject(error);
+					} finally {
+						settled.resolve();
+					}
+				};
+				await page.route(isStage, holdPrep);
+				try {
+					await attach(freshName);
+					expect((await staged.promise).ok()).toBe(true);
+					await expect(file).toHaveAccessibleDescription(/Sending to Siluet|Waiting for Siluet/);
+					await expect(review).toHaveCount(0);
+					if (action === "remove") {
+						await remove.click();
+						await expect(file).toHaveValue("");
+					} else if (action === "replace") {
+						await attach("declined.gif", briaGif({ extraImage: true }));
+						await expect(file).toHaveAccessibleDescription(
+							/not a supported complete single-frame image/,
+						);
+					} else {
+						await leaveAndReturnToImage();
+					}
+				} finally {
+					release.resolve();
+					await page.unroute(isStage, holdPrep);
+				}
+				await settled.promise;
+				if (action !== "navigate") {
+					await expect(review).toHaveCount(0);
+					await expect(page.getByText(freshName, { exact: true })).toHaveCount(0);
+					await leaveAndReturnToImage();
+				}
+				await expect(model).toHaveValue("seedream-5.5");
+				await expect(prompt).toHaveValue(ordinaryPrompt);
+			}
+
+			await restoreBria();
+			await attach(freshName, briaGif({ extraImage: true }));
+			await expect(file).toHaveAccessibleDescription(/not a supported complete single-frame image/);
+			await expect(review).toHaveCount(0);
+			await remove.click();
+			await expect(file).toHaveValue("");
+			await leaveAndReturnToImage();
+			await expect(prompt).toHaveValue(ordinaryPrompt);
+			expect(fixtures.submissions).toHaveLength(1);
+
+			await restoreBria();
+			await attach(freshName);
+			await expect(file).toHaveAccessibleDescription(/Cleaned copy ready/);
+			await leaveAndReturnToImage();
+			await expect(model).toHaveValue("poyo:bria-rmbg-3.0");
+			await expect(page.getByText(freshName, { exact: true }).first()).toBeVisible();
+			await expect(queue).toBeDisabled();
+			const { terms, body } = await reviewGif();
+			expect(body.operationKey).toEqual(briaWebpKey);
+			const wrongGate = await post("/image/file-queue", {
+				...body,
+				operationKey: { ...briaWebpKey, operation: "image-to-image" },
+				token: terms.token,
+				acknowledgeD4: true,
+				acceptUnknown: true,
+			});
+			expect(wrongGate.status()).toBe(400);
+			expect(fixtures.submissions).toHaveLength(1);
+			const newJob = await queueGif();
+			expect(newJob).not.toBe(originalJob);
+			await expect(
+				page.locator(`#job-${newJob}`).getByRole("link", { name: "Run again" }),
+			).toBeVisible();
+			expect(fixtures.submissions).toHaveLength(2);
+			expect(fixtures.uploads).toHaveLength(2);
+			expect(Buffer.from(await fixtures.uploads[1].file.arrayBuffer())).toEqual(cleaned);
+
+			const diagnostics = await ownerRequest(page).get(
+				`${origin}/settings/diagnostics/__data.json`,
+			);
+			expect(diagnostics.status()).toBe(200);
+			assertRedacted(await diagnostics.text());
+			await assertPrivate();
+
+			await page.getByRole("link", { name: "Image Studio", exact: true }).click();
+			await model.selectOption("seedream-5.5");
+			await prompt.fill(ordinaryPrompt);
+			await restoreBria();
+			await attach(freshName);
+			await expect(file).toHaveAccessibleDescription(/Cleaned copy ready/);
+			await remove.click();
+			await leaveAndReturnToImage();
+			await expect(model).toHaveValue("poyo:bria-rmbg-3.0");
+			await expect(file).toHaveValue("");
+			await expect(page.getByText(freshName, { exact: true })).toHaveCount(0);
+			expect(fixtures.submissions).toHaveLength(2);
+		},
+		undefined,
+		undefined,
+		{ buildRoot, privateMarkers: [gifFilename, gifMarker, freshName, ordinaryPrompt] },
 	);
 });
 

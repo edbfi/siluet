@@ -1,6 +1,7 @@
 <script lang="ts">
 import { untrack } from "svelte";
 import ConfirmDialog from "#lib/components/settings/ConfirmDialog.svelte";
+import { beginPromptDeletion } from "#lib/shared/prompts/deletion-notice.ts";
 import { postPromptNotice } from "#lib/shared/prompts/notices.ts";
 import {
 	dialogBody,
@@ -183,7 +184,7 @@ async function settlePrompts(
 	else rowError = message;
 }
 
-const promptsEnhance: SubmitFunction = ({ formData, submitter, cancel }) => {
+const promptsEnhance: SubmitFunction = async ({ formData, submitter, cancel, controller }) => {
 	if (promptPending || opening) return cancel();
 	const action = submitter instanceof HTMLElement ? submitter.dataset.action : undefined;
 	const fromDialog = dialogOpen;
@@ -199,6 +200,11 @@ const promptsEnhance: SubmitFunction = ({ formData, submitter, cancel }) => {
 	status = null;
 	rowError = null;
 	if (fromDialog) dialogError = null;
+	const finishDeletion = intent === "off" ? await beginPromptDeletion(sent, controller) : undefined;
+	if (controller.signal.aborted) {
+		promptPending = false;
+		return cancel();
+	}
 	return async ({ result }) => {
 		try {
 			if (replacesPage(result)) {
@@ -207,12 +213,13 @@ const promptsEnhance: SubmitFunction = ({ formData, submitter, cancel }) => {
 			}
 			await settlePrompts(result, fromDialog, intent, sent);
 		} finally {
+			finishDeletion?.();
 			promptPending = false;
 		}
 	};
 };
 
-const offerEnhance: SubmitFunction = ({ formData, cancel }) => {
+const offerEnhance: SubmitFunction = async ({ formData, cancel, controller }) => {
 	if (pending || promptPending || opening) return cancel();
 	// Turning Save prompts off asks first, normally with the zero-count copy.
 	if (!promptsOn && !dialogOpen) {
@@ -235,6 +242,14 @@ const offerEnhance: SubmitFunction = ({ formData, cancel }) => {
 	status = null;
 	rowError = null;
 	if (fromDialog) dialogError = null;
+	const finishDeletion = fromDialog
+		? await beginPromptDeletion(sent.prompts, controller)
+		: undefined;
+	if (controller.signal.aborted) {
+		pending = false;
+		promptPending = false;
+		return cancel();
+	}
 	/** A failure goes where the creator is looking: in the dialog, or under the row. */
 	const fail = (message: string) => {
 		if (fromDialog) dialogError = message;
@@ -316,6 +331,7 @@ const offerEnhance: SubmitFunction = ({ formData, cancel }) => {
 						: (answer.message ?? "Siluet could not save this setting. Try again."),
 			);
 		} finally {
+			finishDeletion?.();
 			pending = false;
 			promptPending = false;
 		}

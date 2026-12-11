@@ -34,6 +34,7 @@ import { css } from "#styled-system/css";
 type Value = string | number | boolean;
 let {
 	row,
+	onchange,
 	options = $bindable(),
 	ratioSource = $bindable("default"),
 	input,
@@ -41,6 +42,7 @@ let {
 	errors = {},
 }: {
 	row: VideoComposerRow;
+	onchange: () => void;
 	/** One value per field the row sends; an empty optional field is left out. */
 	options: Record<string, Value>;
 	/** Where the aspect ratio came from (G15): the preselect, the matcher or the creator. */
@@ -52,16 +54,15 @@ let {
 } = $props();
 const id = $props.id();
 /**
- * Match removes its own button, so focus moves to the ratio it checked (WCAG 2.4.3). The ratio
- * changed without a typed input, so it announces one, which sets any current Review aside.
+ * Match removes its own button, so focus moves to the ratio it checked (WCAG 2.4.3).
  */
 async function useMatch() {
 	ratio.match();
+	onchange();
 	await tick();
 	const checked = document.querySelector<HTMLInputElement>(
 		`input[name="${CSS.escape(`${id}-${ratioWire}`)}"]:checked`,
 	);
-	checked?.dispatchEvent(new Event("input", { bubbles: true }));
 	checked?.focus();
 }
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;

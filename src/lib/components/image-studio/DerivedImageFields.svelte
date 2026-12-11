@@ -67,6 +67,7 @@ let {
 	row,
 	operations,
 	onOperation,
+	onEdit,
 	focusOperation = false,
 	connected,
 	localCopies,
@@ -87,6 +88,7 @@ let {
 	/** The model's Queue-eligible operations; a choice appears when it has more than one. */
 	operations: readonly ImageQueueOperation[];
 	onOperation: (operation: ImageQueueOperation) => void;
+	onEdit: () => void;
 	/** The fields remount on an operation switch; focus returns to Operation (WCAG 3.2.2). */
 	focusOperation?: boolean;
 	connected: boolean;
@@ -103,6 +105,7 @@ onMount(() => {
 /** Match removes its own button, so focus moves to the shape field it set (WCAG 2.4.3). */
 async function useMatch() {
 	const wire = ratioField?.wire;
+	onEdit();
 	ratio.match();
 	await tick();
 	if (wire) document.getElementById(`${id}-${wire}`)?.focus();
@@ -241,9 +244,12 @@ const images = $derived(imagesField(row));
 const imagesTotal = $derived(images && imageCountFor(row.key)?.total);
 function chooseImages(details: { value: string; valueAsNumber: number }) {
 	const { valueAsNumber: count, value } = details;
+	const n = Number.isSafeInteger(count) && String(count) === value.trim() ? count : value;
+	if (n === draft.options.n) return;
+	onEdit();
 	draft.options = {
 		...draft.options,
-		n: Number.isSafeInteger(count) && String(count) === value.trim() ? count : value,
+		n,
 	};
 }
 // Ark parses Images in en-US and drops a typed comma, so "2,5" would read as 25 and clamp to 8. A
@@ -329,6 +335,7 @@ function enter(field: QueueField, text: string) {
 			<p class={requestError} role="status">{errors.references}</p>
 		{/if}
 		<ImageReferenceSlots
+			{onEdit}
 			provider={row.key.provider}
 			{id}
 			group="source"
@@ -355,6 +362,7 @@ function enter(field: QueueField, text: string) {
 			<p class={requestError} role="status">{errors.guides}</p>
 		{/if}
 		<ImageReferenceSlots
+			{onEdit}
 			provider={row.key.provider}
 			{id}
 			group="guide"
@@ -402,6 +410,7 @@ function enter(field: QueueField, text: string) {
 			<p class={requestError} role="status">{errors.references}</p>
 		{/if}
 		<ImageReferenceSlots
+			{onEdit}
 			provider={row.key.provider}
 			gif={offersBriaGif(row.key)}
 			{id}
@@ -420,6 +429,7 @@ function enter(field: QueueField, text: string) {
 {/if}
 <ImagePrompt
 	bind:prompt={draft.prompt}
+	{onEdit}
 	operation={references && (references.min || sources.length) ? "edit" : "generate"}
 	error={errors.prompt}
 	{hint}

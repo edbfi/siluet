@@ -4,12 +4,12 @@ type Notice = { id: string; revision: number };
 
 const promptNoticeKey = (installation: string) => `siluet-prompts-${installation}`;
 
-function noticeKey() {
+export function noticeKey(kind: "prompts" | "prompt-deletion" = "prompts") {
 	// The authenticated client and both pages use the installation from this document.
 	const installation = document.querySelector<HTMLMetaElement>(
 		'meta[name="siluet-installation"]',
 	)?.content;
-	return installation ? promptNoticeKey(installation) : null;
+	return installation ? `siluet-${kind}-${installation}` : null;
 }
 
 function open(name: string) {
@@ -59,11 +59,15 @@ const seen = new Set<string>();
 const listeners = new Set<() => void>();
 let receiving = false;
 
+export function revokePromptReads() {
+	advancePromptRead();
+	for (const receive of listeners) receive();
+}
+
 function accept(value: unknown) {
 	if (!isNotice(value) || seen.has(value.id)) return;
 	seen.add(value.id);
-	advancePromptRead();
-	for (const receive of listeners) receive();
+	revokePromptReads();
 }
 
 function syncStoredNotice(name: string) {

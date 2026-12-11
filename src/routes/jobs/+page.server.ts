@@ -46,6 +46,7 @@ export const load: PageServerLoad = async ({ locals, depends, request }) => {
 		revision: null,
 		state: "unavailable" as const,
 		previews: {},
+		studios: {} as Record<string, "image" | "video">,
 	}));
 	return {
 		...history,

@@ -1,9 +1,6 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { decodeProjection } from "../src/lib/shared/media-catalog/decode-projection";
 import { clientBudget, clientBudgetBytes, clientBytes } from "./bundle-budget";
-import { catalogClientBuild } from "./catalog-client-build";
 
 const bundle = {
 	"_app/immutable/entry/app.js": { type: "chunk", code: "x".repeat(300) },
@@ -147,19 +144,17 @@ test("a client chunk that bundles a server-only projection fails the build", () 
 		"The client bundle includes the server-only src/lib/shared/media-catalog/follow-notes.ts.",
 	);
 	expect(run(10_000, "ssr", notes)).toEqual([]);
-	const browser = {
-		...bundle,
-		"_app/immutable/chunks/queue.js": {
-			type: "chunk",
-			code: "x",
-			moduleIds: ["/repo/src/lib/shared/media-catalog/poyo-queue.json"],
-		},
-	};
-	expect(run(10_000, "client", browser)).toEqual([]);
 });
 
 test("projections served in page data stay out of client chunks", () => {
-	for (const name of ["poyo-picker", "toapis-picker", "poyo-video-queue", "toapis-video-queue"]) {
+	for (const name of [
+		"poyo-picker",
+		"toapis-picker",
+		"poyo-queue",
+		"toapis-queue",
+		"poyo-video-queue",
+		"toapis-video-queue",
+	]) {
 		const path = `src/lib/shared/media-catalog/${name}.json`;
 		const picker = { "picker.js": { type: "chunk", code: "x", moduleIds: [`/repo/${path}`] } };
 		expect(() => run(10_000, "client", picker)).toThrow(
@@ -202,36 +197,4 @@ test("a client chunk that bundles Panda's runtime fails the build", () => {
 		},
 	};
 	expect(run(10_000, "client", cx)).toEqual([]);
-});
-
-test("packed client projections preserve every JSON byte and the decoded default export", async () => {
-	const transform = catalogClientBuild().transform;
-	if (!transform || typeof transform === "function")
-		throw new Error("Missing projection transform.");
-	const { handler } = transform;
-	const id = transform.filter?.id;
-	if (!(id instanceof RegExp)) throw new Error("Missing projection filter.");
-	for (const name of ["poyo-picker", "toapis-picker", "poyo-video-queue", "toapis-video-queue"]) {
-		expect(id.test(`/repo/src/lib/shared/media-catalog/${name}.json`)).toBe(false);
-	}
-	const environment = (name: string) =>
-		({ environment: { name } }) as ThisParameterType<typeof handler>;
-	for (const name of ["poyo-queue", "toapis-queue"]) {
-		const path = fileURLToPath(
-			new URL(`../src/lib/shared/media-catalog/${name}.json`, import.meta.url),
-		);
-		const source = readFileSync(path, "utf8");
-		expect(id.test(path)).toBe(true);
-		const options = { moduleType: "json", rawId: path, attributes: {} } as const;
-		expect(await handler.call(environment("ssr"), source, path, options)).toBeUndefined();
-		const module = await handler.call(environment("client"), source, path, options);
-		const encoded =
-			typeof module === "string" &&
-			module.match(/export default await decodeProjection[(]"([A-Za-z0-9+/=]+)"[)];/)?.[1];
-		if (!encoded) throw new Error(`Missing packed default export for ${name}.`);
-		expect(new TextDecoder().decode(Bun.gunzipSync(Buffer.from(encoded, "base64")))).toBe(source);
-		expect(JSON.stringify(await decodeProjection(encoded))).toBe(
-			JSON.stringify(JSON.parse(source)),
-		);
-	}
 });

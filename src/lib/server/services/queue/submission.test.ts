@@ -7,9 +7,9 @@ import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-direct
 import pair from "../../../../../tests/fixtures/poyo-basis-pair.json";
 import g7cFixture from "../../../../../tests/fixtures/poyo-g7c.json";
 import { toapisFeed, toapisRates, toapisSnapshot } from "../../../../../tests/fixtures/toapis-feed";
+import { derivedWording } from "../../../shared/image-studio/catalog-review";
 import { createDerivedDraft } from "../../../shared/image-studio/derived";
 import {
-	derivedWording,
 	galleryStatement,
 	largeGalleryStatement,
 } from "../../../shared/image-studio/derived-review";

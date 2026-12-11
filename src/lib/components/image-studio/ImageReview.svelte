@@ -10,7 +10,8 @@ import {
 } from "#lib/shared/image-studio/derived.ts";
 import {
 	type DerivedWording,
-	derivedWording,
+	derivedWordingForSchema,
+	poyoSchemaSentence,
 	queueHint,
 	refusalNote,
 } from "#lib/shared/image-studio/derived-review.ts";
@@ -65,6 +66,8 @@ import { type ReviewedAccess, reviewAccess } from "./review-access.ts";
 
 let {
 	modelId,
+	catalog,
+	cancelPrefill,
 	connected,
 	entry,
 	review,
@@ -82,6 +85,8 @@ let {
 	pending = $bindable(null),
 }: {
 	modelId: string;
+	catalog: { revision: string; publishedAt: string };
+	cancelPrefill: () => void;
 	connected: boolean;
 	/** The exact operation and its D4 evidence: a released operation or a derived row's. */
 	entry: { key: ReleasedImageOperation["key"] | QueueKey; evidence: FilteringEvidence } | null;
@@ -108,7 +113,8 @@ let {
 // toward a documented total with Images, above which it names no set.
 const bound = $derived(
 	catalogRow
-		? derivedWording(
+		? derivedWordingForSchema(
+				poyoSchemaSentence(catalog.revision, catalog.publishedAt),
 				catalogRow,
 				"options" in draft ? (draft.options as Record<string, unknown>) : {},
 				("references" in draft ? draft.references : undefined)?.length ?? 0,
@@ -368,6 +374,7 @@ let checkMessage = $state<string | null>(null);
 // Check again records a new snapshot, which the Review's terms bind, so Review runs again.
 async function checkAgain() {
 	if (checking || pending) return;
+	cancelPrefill();
 	checking = true;
 	checkMessage = null;
 	try {
@@ -524,6 +531,7 @@ const wire = ({ files: _files, ...input }: QueueInput) => input;
 async function inspect() {
 	const input = request;
 	if (!input || pending) return;
+	cancelPrefill();
 	pending = "review";
 	acceptedToken = null;
 	acknowledgedToken = null;
@@ -687,12 +695,14 @@ async function sendFile(
 function retrySubmitted() {
 	const lost = submitted;
 	if (!lost || pending) return;
+	cancelPrefill();
 	void sendFile(lost.body, lost.cleaned, lost.alternatives, null, lost.sources);
 }
 
 async function queue() {
 	const input = request;
 	if (!input || !current || !canQueue || pending || tabValue !== "review") return;
+	cancelPrefill();
 	if (input.files && current.files) {
 		const reviewed = new Map(current.files.map(({ position, stage }) => [position, stage]));
 		const draft = input.draft as FileDraft;

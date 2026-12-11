@@ -122,6 +122,7 @@ describe("reading for Jobs", () => {
 			revision: 0,
 			state: "available",
 			previews: { exact: `${prefix}\0C`, long: `${prefix}\0C…`, edge: `${edge}…`, null: null },
+			studios: { exact: "image", long: "image", edge: "image", null: "image" },
 		});
 		expect(await prompts.fullPrompt("long")).toEqual({
 			revision: 0,
@@ -172,12 +173,26 @@ describe("reading for Jobs", () => {
 			revision: 1,
 			state: "deleting",
 			previews: {},
+			studios: {},
 		});
 		await prompts.close();
 	});
 });
 
 describe("deletion", () => {
+	test("Run again reads the revision after an accepted Privacy turn-off", async () => {
+		const prompts = store();
+		const privacy = promptPrivacy(installation, prompts);
+		const release = Promise.withResolvers<void>();
+		const previous = prompts.exclusive(() => release.promise);
+		const deletion = privacy.set({ enabled: false, expectedRevision: 0, confirm: true });
+		const revision = prompts.storage();
+		release.resolve();
+		await previous;
+		expect((await deletion).status).toBe(200);
+		expect(await revision).toMatchObject({ enabled: false, revision: 1 });
+	});
+
 	test("a write queued before a turn-off, and one saved after the dialog opened, are deleted", async () => {
 		const prompts = store();
 		const privacy = promptPrivacy(installation, prompts);

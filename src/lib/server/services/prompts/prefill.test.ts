@@ -1,0 +1,185 @@
+import { expect, test } from "bun:test";
+import { validateDerivedDraft } from "../../../shared/image-studio/derived";
+import { queueRows } from "../../../shared/media-catalog/image-queue";
+import { flashEditOperation } from "../../../shared/media-catalog/registry";
+import { imagePrefill } from "./image-prefill";
+import { sameModel } from "./restore-options";
+import type { PromptDraft } from "./snapshot";
+import { videoPrefill } from "./video-prefill";
+
+const prompt = "Picture a lighthouse in the rain";
+const savedImage: PromptDraft = {
+	v: 1,
+	provider: "toapis",
+	model: "minimax-h3-image",
+	operation: "text-to-image",
+	options: {
+		aspect_ratio: "7:5",
+		resolution: "2K",
+		output_format: "jpeg",
+		disable_prompt_enhanced: false,
+		aigc_watermark: false,
+		n: 3,
+	},
+	text: {},
+};
+
+test("restores a custom ratio and the reviewed output count", () => {
+	const { composer, message } = imagePrefill(savedImage, prompt, "poyo");
+	expect(composer.model).toBe("derived");
+	expect(composer.request).toMatchObject({ prompt, options: savedImage.options });
+	expect(message).toBe("");
+});
+
+test("restores custom dimensions and retains valid options beside an invalid field", () => {
+	const saved = {
+		...savedImage,
+		provider: "poyo",
+		model: "flux-3-klein",
+		options: { size: "2048x1536", seed: "outdated", n: 2 },
+	};
+	const { composer, message } = imagePrefill(saved, prompt, "poyo");
+	const row = queueRows.find(sameModel(saved));
+	if (!row) throw new Error("Missing FLUX row.");
+	expect(composer.request).toMatchObject({ prompt, options: { size: "2048x1536", n: 2 } });
+	expect(validateDerivedDraft(row, composer.request).ok).toBe(true);
+	expect(message).toBe("Some options changed back to their defaults.");
+});
+
+test("keeps a compatible JPEG and compression setting when the background is obsolete", () => {
+	const saved = {
+		...savedImage,
+		provider: "poyo",
+		model: "gpt-image-2.6-flare",
+		options: {
+			size: "1:1",
+			resolution: "1K",
+			background: "obsolete",
+			output_compression: 27,
+			output_format: "jpeg",
+			n: 1,
+		},
+	};
+	const { composer, message } = imagePrefill(saved, prompt, "poyo");
+	const row = queueRows.find(sameModel(saved));
+	if (!row) throw new Error("Missing Flare row.");
+	expect(composer.request).toMatchObject({
+		prompt,
+		options: { output_format: "jpeg", output_compression: 27 },
+	});
+	expect(validateDerivedDraft(row, composer.request).ok).toBe(true);
+	expect(message).toBe("Some options changed back to their defaults.");
+});
+
+test("keeps the prompt alone when its model retired", () => {
+	const { composer, message } = imagePrefill({ ...savedImage, model: "retired" }, prompt, "poyo");
+	expect(composer).toMatchObject({ model: "seedream-5.5", request: { prompt, provider: "poyo" } });
+	expect(message).toBe("This model is no longer available. Your prompt is filled in.");
+});
+
+test("restores shipped Seedream's exact size and only the permitted framing and output options", () => {
+	const { composer, message } = imagePrefill(
+		{
+			...savedImage,
+			model: "doubao-seedream-5-5",
+			operation: "reference-image-edit",
+			options: {
+				size: "2304x1728",
+				"metadata.output_format": "png",
+				"metadata.background": "transparent",
+				"metadata.watermark": true,
+			},
+		},
+		prompt,
+		"poyo",
+	);
+	expect(composer).toMatchObject({
+		request: {
+			prompt,
+			provider: "toapis",
+			operation: "edit",
+			references: [],
+			options: {
+				sizeMode: "pixels",
+				width: 2304,
+				height: 1728,
+				outputFormat: "png",
+				background: "transparent",
+				watermark: true,
+			},
+		},
+	});
+	expect(message).toBe("Attach the files or links again. Siluet doesn't keep them.");
+});
+
+test("restores video text and seed, and leaves media slots empty even for a promptless operation", () => {
+	const result = videoPrefill(
+		{
+			...savedImage,
+			provider: "poyo",
+			model: "wan2.5-text-to-video",
+			operation: "text-to-video",
+			options: { aspect_ratio: "1920*1080", duration: 5, seed: 420 },
+			text: { negative_prompt: "Heavy rain" },
+		},
+		prompt,
+	);
+	expect(result).toMatchObject({
+		draft: { prompt },
+		options: { aspect_ratio: "1920*1080", duration: 5, seed: 420, negative_prompt: "Heavy rain" },
+		message: "",
+	});
+	expect(
+		imagePrefill(
+			{
+				...savedImage,
+				provider: "poyo",
+				model: "bria-rmbg-3.0",
+				operation: "image-background-removal",
+				options: {},
+			},
+			"",
+			"poyo",
+		),
+	).toMatchObject({
+		composer: { request: { prompt: "", references: [] }, sources: [] },
+		message: "Attach the files or links again. Siluet doesn't keep them.",
+	});
+});
+
+test("uses a supported Poyo video framing cell and retains other valid fields", () => {
+	const result = videoPrefill(
+		{
+			...savedImage,
+			provider: "poyo",
+			model: "h3-max",
+			operation: "text-to-video",
+			options: { aspect_ratio: "4:3", resolution: "1080p", duration: 9 },
+		},
+		prompt,
+	);
+	expect(result).toMatchObject({
+		draft: { prompt, aspect_ratio: "16:9", resolution: "1080p", duration: 9 },
+		message: "Some options changed back to their defaults.",
+	});
+});
+
+test("a saved Flash edit only restores its operation and options when enabled", () => {
+	const saved: PromptDraft = {
+		v: 1,
+		provider: "toapis",
+		model: "seedance-2-5-flash",
+		operation: "video-edit",
+		options: { resolution: "480p", generate_audio: false, duration: -1 },
+		text: {},
+	};
+	expect(videoPrefill(saved, prompt, false)).toEqual({
+		draft: { prompt, aspect_ratio: "16:9", duration: 5, resolution: "720p", generate_audio: true },
+		message: "This model is no longer available. Your prompt is filled in.",
+	});
+	expect(videoPrefill(saved, prompt, true)).toEqual({
+		model: flashEditOperation.key,
+		draft: { prompt, aspect_ratio: "16:9", duration: 5, resolution: "480p", generate_audio: false },
+		message: "Attach the files or links again. Siluet doesn't keep them.",
+	});
+});

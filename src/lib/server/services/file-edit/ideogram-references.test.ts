@@ -9,13 +9,13 @@ import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
+import { derivedWording, samePathSentence } from "../../../shared/image-studio/catalog-review";
 import {
 	buildDerivedTemplate,
 	createDerivedDraft,
 	fillTemplate,
 	validateDerivedDraft,
 } from "../../../shared/image-studio/derived";
-import { derivedWording, samePathSentence } from "../../../shared/image-studio/derived-review";
 import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
 import { derivedVerifiedOperations } from "../../../shared/media-catalog/derived-verified";
 import { qualifiedClasses, secondRoleClass } from "../../../shared/media-catalog/eligibility";
