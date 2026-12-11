@@ -141,7 +141,7 @@ test("H3 Max text offers the documented widescreen cell and retains both area-ti
 test("Seedance 2 opens both exact cells only for the digest of the candidate built with both", () => {
 	const model = row("seedance-2");
 	const cells = ["4:3", "3:4"].map((aspect_ratio) => ({ aspect_ratio, resolution: "1080p" }));
-	const held = queueRow(model, "text-to-video", { seedanceDigests: [] });
+	const held = queueRow(model, "text-to-video", { seedanceDigests: [], textFrameIssuers: [] });
 	expect(typeof held).toBe("object");
 	if (typeof held === "string") throw new Error(held);
 	expect(held.contract).toBe("1bd12db6c8fdfa9d02d3d29c365f046baa6d06c69d48b4c9967004ce194ffd40");
@@ -152,7 +152,10 @@ test("Seedance 2 opens both exact cells only for the digest of the candidate bui
 	const candidate = seedanceFrameCandidate(model);
 	if (!candidate) throw new Error("Missing candidate digest.");
 	expect(candidate).toBe("66a0ba450fd29c0ba459b4060ae9bfb44717d5c567ba1a81eefe1a355fe05c14");
-	const opened = queueRow(model, "text-to-video", { seedanceDigests: [candidate] });
+	const opened = queueRow(model, "text-to-video", {
+		seedanceDigests: [candidate],
+		textFrameIssuers: [],
+	});
 	expect(typeof opened).toBe("object");
 	if (typeof opened === "string") throw new Error(opened);
 	expect(opened.contract).toBe(candidate);
@@ -204,8 +207,11 @@ test("opening two documented Seedance frames removes only their envelope holds",
 	}
 	const candidate = seedanceFrameCandidate(model);
 	if (!candidate) throw new Error("Missing Seedance candidate.");
-	const open = queueRow(model, "text-to-video", { seedanceDigests: [candidate] });
-	const held = queueRow(model, "text-to-video", { seedanceDigests: [] });
+	const open = queueRow(model, "text-to-video", {
+		seedanceDigests: [candidate],
+		textFrameIssuers: [],
+	});
+	const held = queueRow(model, "text-to-video", { seedanceDigests: [], textFrameIssuers: [] });
 	if (typeof open === "string" || typeof held === "string")
 		throw new Error("Missing Seedance row.");
 	const exact = (entry: { key: { provider: string; model: string; operation: string } }) =>

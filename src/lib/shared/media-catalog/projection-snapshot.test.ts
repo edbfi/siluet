@@ -31,13 +31,14 @@ test("the video composer rows keep today's values and property order", () => {
 	// lifted on documentation; without them the rows keep `ddb7c47b…` and order `c0dd2ecf…`. Host
 	// and maker frame documentation then queues six rows (2026-12-10): Hailuo 02's and Kling O3
 	// Standard's and Pro's text and Seedance 2.0's, 2.0 Mini's and 2.5's reference modes; without them
-	// the rows keep `d85a4ed6…` and order `2c2fab20…`.
+	// the rows keep `d85a4ed6…` and order `2c2fab20…`. G14c opens five cells on the Seedance 2
+	// and FLUX 3 text rows (`445f9eb1…` and order `c738e5c4…` before).
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"445f9eb11d35a53167b8965c1e51e03f93a3e839574eea630fda5e8f7579d75e",
+		"197820f8a2a5bd67c2110f0b29ee55736e78cd5874d2816facde32579d238459",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"c738e5c425bb0ac8fcb3ae2e4c5046904dc3b000eb937963bc313fc112948567",
+		"fa971c7b9a777a55a21e6db24a7e50dfc4586c6790267da86e10534a2c6597e5",
 	);
 	const added = [
 		"grok-imagine-video-1.5 first-frame-to-video",
@@ -52,9 +53,9 @@ test("the video composer rows keep today's values and property order", () => {
 	];
 	const kept = videoQueueRows.filter(({ key }) => !added.includes(`${key.model} ${key.operation}`));
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: kept })).toBe(
-		"d85a4ed6e348e4de180e1690bac6d3a165cc002984b2d28f6d3e9efc8e1bfad5",
+		"34537c947327ae5ace0ea585f829c362d84822a5bb148a62bfbee9bc338c3f92",
 	);
-	expect(order(kept)).toBe("2c2fab20c29287fcad370c99ac573f0d244f9a204cfbf0425f1c9dd4c21be3d6");
+	expect(order(kept)).toBe("2874d1b55cfe610216bb5d4d7fab5f5d7cf27c3926c3f8019171c4ad35bbc516");
 });
 
 test("the image queue rows keep today's values and property order", () => {
