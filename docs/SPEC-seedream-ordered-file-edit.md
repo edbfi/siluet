@@ -1,5 +1,7 @@
 # Seedream 5.5 edits with ordered files and public URLs
 
+**D2 batch amendment, approved 2026-12-10.** For independently reviewed Generates in one unchanged draft, [upload activity](SPEC-upload-activity.md#open-batches-and-hosted-copies) defines copy sharing, retention in memory, replacement consent and stage custody.
+
 The [provider privacy decision](decisions.md#provider-privacy-notices) supersedes this spec’s earlier provider-policy wording in Review, consent and acceptance tests. The README links to each provider’s policies. For Poyo.ai files, [attachment pricing](SPEC-poyo-attachment-pricing.md) supersedes the earlier upload-price and unknown-total consent wording.
 
 **Upload activity (approved 2026-12-09).** [Upload activity](SPEC-upload-activity.md#8-amendments) replaces the busy and allowance refusals before claim with a durable wait in line and in the Poyo.ai upload window, lets an upload wait out a submit cooldown, retries a throttled or uncertain upload up to five times, bounds the wallet suppression after an uncertain Poyo.ai upload, and replaces the 60-second upload deadline. Each file still has one reviewed transfer, and the edit is still sent once.
