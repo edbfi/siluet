@@ -16,6 +16,7 @@ const budgets = [
 	"scripts/media-cleanup/wav-budget-server.ts",
 	"scripts/media-cleanup/wav-route.ts",
 	"tests/browser/prepare-wav-fixture-build.ts",
+	"scripts/media-cleanup/measure-mp4.ts",
 	// Spawned by measure-bria-webp.ts and budget.test.ts.
 	"scripts/gallery/measure-save.ts",
 	"src/lib/server/services/gallery/budget.test.ts",

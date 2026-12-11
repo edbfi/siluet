@@ -51,3 +51,35 @@ export function saveBounds(seconds: number | null) {
 	};
 }
 export type SaveBounds = ReturnType<typeof saveBounds>;
+
+/** Uploads 2 M1 uses the exact input limits, without Gallery's Save allowance. */
+export const mp4AttachedByteLimit = 60_000_000;
+export const mp4SentByteLimit = 50_000_000;
+export const mp4SampleByteLimit = 8 * 1024 * 1024;
+export const mp4PreparationMilliseconds = 30_000;
+export const mp4InputMinimumSeconds = 4;
+export const mp4InputMaximumSeconds = 15;
+export const mp4InputSampleLimit = 900;
+
+export type Mp4InputProfile = { kind: "mp4-input"; layout: "original" | "cleaned" };
+export type VideoProfile =
+	| { kind: "save"; bounds: SaveBounds; frameAllowance?: FrameAllowance }
+	| Mp4InputProfile;
+
+export function saveProfile(seconds: number | null, frameAllowance?: FrameAllowance): VideoProfile {
+	return { kind: "save", bounds: saveBounds(seconds), frameAllowance };
+}
+
+export function inputPictureFits(width: number, height: number) {
+	const pixels = width * height;
+	return (
+		width >= 300 &&
+		width <= 6000 &&
+		height >= 300 &&
+		height <= 6000 &&
+		pixels >= 407_696 &&
+		pixels <= 8_847_360 &&
+		2 * height <= 5 * width &&
+		2 * width <= 5 * height
+	);
+}

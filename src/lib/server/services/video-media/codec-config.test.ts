@@ -1,8 +1,12 @@
 import { expect, test } from "bun:test";
+import { fixtureSamples, nal } from "../../../../../tests/fixtures/video/m1-mp4";
+import { budgetAnchorPath } from "../../../../../tests/fixtures/video/m1-mp4-bounds";
 import { payload } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { recordedMovie } from "../../../../../tests/fixtures/video/real-clips";
 import { checkAacConfig } from "./aac";
 import { checkAvcConfig, readSps } from "./avc";
+import { scanAvcSample } from "./avc-samples";
+import { readSlice } from "./avc-slice";
 import { UnsupportedVideoError } from "./errors";
 
 // Copied from tests/fixtures/video/h264-aac.mp4: High profile 96×64 and AAC-LC 48 kHz mono.
@@ -16,15 +20,21 @@ const fixtureEsds = Buffer.from(
 );
 
 type Sps = {
+	id?: number;
+	level?: number;
 	profile?: number;
+	constraints?: number;
 	chroma?: number;
 	depth?: number;
 	scaling?: boolean;
+	transformBypass?: boolean;
+	maxReferences?: number;
+	direct8x8?: boolean;
 	width: number;
 	height: number;
 	crop?: [number, number, number, number];
 	/** VUI with a 255 aspect ratio, overscan and signal type, and a colour description when `transfer` is set. */
-	vui?: { transfer?: number };
+	vui?: { transfer?: number; buffering?: [reorder: number, frames: number] };
 };
 function bitWriter() {
 	const bits: number[] = [];
@@ -52,18 +62,33 @@ function bitWriter() {
 	};
 }
 /** A minimal SPS NAL unit, with emulation prevention applied. */
-function sps({ profile = 100, chroma = 1, depth = 8, scaling, width, height, crop, vui }: Sps) {
+function sps({
+	id = 0,
+	level = 40,
+	profile = 100,
+	constraints = 0,
+	chroma = 1,
+	depth = 8,
+	scaling,
+	transformBypass = false,
+	maxReferences = 1,
+	direct8x8 = true,
+	width,
+	height,
+	crop,
+	vui,
+}: Sps) {
 	const w = bitWriter();
 	w.put(profile, 8);
-	w.put(0, 8);
-	w.put(40, 8);
-	w.ue(0);
+	w.put(constraints, 8);
+	w.put(level, 8);
+	w.ue(id);
 	if (profile >= 100) {
 		w.ue(chroma);
 		if (chroma === 3) w.put(0, 1);
 		w.ue(depth - 8);
 		w.ue(depth - 8);
-		w.put(0, 1);
+		w.put(Number(transformBypass), 1);
 		w.put(scaling ? 1 : 0, 1);
 		if (scaling)
 			for (let i = 0; i < 8; i++) {
@@ -73,12 +98,12 @@ function sps({ profile = 100, chroma = 1, depth = 8, scaling, width, height, cro
 	}
 	w.ue(0);
 	w.ue(2);
-	w.ue(1);
+	w.ue(maxReferences);
 	w.put(0, 1);
 	w.ue(Math.ceil(width / 16) - 1);
 	w.ue(Math.ceil(height / 16) - 1);
 	w.put(1, 1);
-	w.put(1, 1);
+	w.put(Number(direct8x8), 1);
 	w.put(crop ? 1 : 0, 1);
 	for (const value of crop ?? []) w.ue(value);
 	w.put(vui ? 1 : 0, 1);
@@ -98,7 +123,12 @@ function sps({ profile = 100, chroma = 1, depth = 8, scaling, width, height, cro
 			w.put(vui.transfer, 8);
 			w.put(9, 8);
 		}
-		w.put(0, 6); // no chroma location, timing, NAL or VCL HRD, picture structure or bitstream restriction
+		w.put(0, 5); // no chroma location, timing, NAL or VCL HRD, or picture structure
+		w.put(Number(Boolean(vui.buffering)), 1);
+		if (vui.buffering) {
+			w.put(1, 1); // motion_vectors_over_pic_boundaries_flag
+			for (const value of [2, 1, 16, 16, ...vui.buffering]) w.ue(value);
+		}
 	}
 	const raw = w.bytes();
 	const escaped: number[] = [0x67];
@@ -147,6 +177,184 @@ function asc(type: number, index: number, channels: number, explicit = 0, shortF
 	return w.bytes().slice(0, index === 15 ? 5 : 2);
 }
 const refuses = (work: () => unknown) => expect(work).toThrow(UnsupportedVideoError);
+
+// PPS 0 names SPS 0 and uses CAVLC, one slice group and no weighted prediction.
+const cavlcPps = Buffer.of(0x68, 0xce, 0x38, 0x80);
+
+test.each([
+	[66, 66, 0, true],
+	[66, 77, 0x80, true],
+	[77, 66, 0x40, true],
+	[100, 66, 0x40, true],
+	[100, 77, 0, true],
+	[100, 100, 0, true],
+	[66, 77, 0, false],
+	[66, 100, 0, false],
+	[77, 66, 0, false],
+	[77, 100, 0, false],
+	[100, 66, 0, false],
+] as const)(
+	"avcC profile %i with SPS profile %i and flags %i",
+	(advertised, profile, constraints, compatible) => {
+		const config = avcC([sps({ width: 96, height: 64, profile, constraints })], [cavlcPps]);
+		config[1] = advertised;
+		const upload = () => checkAvcConfig(config, 96, 64, true);
+		if (compatible) expect(upload).not.toThrow();
+		else expect(upload).toThrow("avcC profile is incompatible with an SPS");
+		expect(() => checkAvcConfig(config, 96, 64)).not.toThrow(); // Gallery Save profile
+	},
+);
+
+test("the avcC profile must cover even an SPS unreferenced by any picture parameter set", () => {
+	const size = { width: 96, height: 64 };
+	const config = avcC(
+		[sps({ ...size, profile: 77 }), sps({ ...size, profile: 66, id: 1 })],
+		[cavlcPps],
+	);
+	expect(() => checkAvcConfig(config, 96, 64, true)).toThrow(
+		"avcC profile is incompatible with an SPS",
+	);
+	const compatible = avcC(
+		[sps({ ...size, profile: 77 }), sps({ ...size, profile: 66, constraints: 0x40, id: 1 })],
+		[cavlcPps],
+	);
+	expect(() => checkAvcConfig(compatible, 96, 64, true)).not.toThrow();
+});
+
+test("High SPS cannot claim Baseline, Main or Extended compatibility with constraint flags", () => {
+	for (const constraints of [0x80, 0x40, 0x20]) {
+		const config = avcC([sps({ width: 96, height: 64, constraints })]);
+		expect(() => checkAvcConfig(config, 96, 64, true)).toThrow("SPS profile constraint flags");
+	}
+});
+
+test("Main SPS claiming Baseline compatibility cannot use CABAC", () => {
+	const cabacPps = Buffer.from(cavlcPps);
+	cabacPps[1] |= 0x20;
+	const config = avcC([sps({ width: 96, height: 64, profile: 77, constraints: 0x80 })], [cabacPps]);
+	config[1] = 66;
+	expect(() => checkAvcConfig(config, 96, 64, true)).toThrow("Baseline PPS entropy coding");
+});
+
+test("Extended compatibility requires direct 8×8 inference", () => {
+	const sequence = sps({ width: 96, height: 64, profile: 77, constraints: 0x20, direct8x8: false });
+	const config = avcC([sequence], [cavlcPps]);
+	expect(() => checkAvcConfig(config, 96, 64, true)).toThrow("Extended SPS direct 8x8 inference");
+	expect(() => checkAvcConfig(config, 96, 64)).not.toThrow();
+});
+
+test.each([
+	[{ transformBypass: true }, "High 10 Intra SPS transform bypass"],
+	[{ vui: { buffering: [1, 0] } }, "High 10 Intra SPS buffering"],
+	[{ vui: { buffering: [0, 1] } }, "High 10 Intra SPS buffering"],
+] satisfies [Partial<Sps>, string][])("High 10 Intra SPS refuses %j", (options, reason) => {
+	const intra = { width: 96, height: 64, constraints: 0x10, maxReferences: 0 };
+	const config = avcC([sps({ ...intra, ...options })]);
+	expect(() => checkAvcConfig(config, 96, 64, true)).toThrow(reason);
+	expect(() => checkAvcConfig(config, 96, 64)).not.toThrow();
+});
+
+test("High 10 Intra compatibility permits VUI declaring zero buffering", () => {
+	const config = avcC([
+		sps({ width: 96, height: 64, constraints: 0x10, maxReferences: 0, vui: { buffering: [0, 0] } }),
+	]);
+	expect(() => checkAvcConfig(config, 96, 64, true)).not.toThrow();
+});
+
+test("High 10 Intra picture timing requires zero DPB output delay", async () => {
+	// FFmpeg 9.1: color=black:size=854x480:rate=24, two frames, libx264,
+	// yuv420p, CRF 35, keyint=1:nal-hrd=vbr:vbv-maxrate=1000:vbv-bufsize=1000.
+	// This config shares its PPS with the all-IDR budget anchor.
+	const config = Buffer.from(
+		"0164101effe100206764101eacb81b07bcde022000000300200000060c08001e848003d09488500401000668ee0252c8b0fdf8f800",
+		"hex",
+	);
+	const [sample] = fixtureSamples(Buffer.from(await Bun.file(budgetAnchorPath).arrayBuffer()));
+	const idr = sample.subarray(4 + sample.readUInt32BE());
+	const buffering = nal(Buffer.from("06000593c670465380", "hex"));
+	const withDelay = (delay: number) =>
+		Buffer.concat([buffering, nal(Buffer.of(6, 1, 2, 0, (delay << 5) | 0x10, 0x80)), idr]);
+	const intra = checkAvcConfig(config, 854, 480, true);
+	expect(() => scanAvcSample(withDelay(0), intra)).not.toThrow();
+	expect(() => scanAvcSample(withDelay(1), intra)).toThrow("High 10 Intra SEI DPB output delay");
+	config[2] = config[10] = 0;
+	const ordinary = checkAvcConfig(config, 854, 480, true);
+	expect(() => scanAvcSample(withDelay(1), ordinary)).not.toThrow();
+});
+
+test("only Baseline without Main compatibility can declare redundant pictures", () => {
+	const size = { width: 96, height: 64 };
+	const redundantPps = Buffer.from(cavlcPps);
+	redundantPps[2] |= 1;
+	const config = avcC([sps({ ...size, profile: 66 })], [redundantPps]);
+	config[1] = 66;
+	expect(() => checkAvcConfig(config, 96, 64, true)).not.toThrow();
+	const constrained = avcC([sps({ ...size, profile: 66, constraints: 0x40 })], [redundantPps]);
+	constrained[1] = 77;
+	expect(() => checkAvcConfig(constrained, 96, 64, true)).toThrow("PPS redundant picture count");
+});
+
+test("the level 1b flag from Main cannot also claim High 10 Intra", () => {
+	const config = avcC(
+		[sps({ width: 96, height: 64, profile: 77, level: 11, constraints: 0x10 })],
+		[cavlcPps],
+	);
+	config[2] = 0x10;
+	expect(() => checkAvcConfig(config, 96, 64, true)).toThrow(
+		"avcC compatibility flags differ from an SPS",
+	);
+	config[2] = 0;
+	expect(() => checkAvcConfig(config, 96, 64, true)).not.toThrow();
+});
+
+test("the avcC aggregate level covers every SPS, with Level 1b ordered by capability", () => {
+	const size = { width: 96, height: 64 };
+	const config = avcC([sps({ ...size, level: 30 }), sps({ ...size, id: 1, level: 41 })]);
+	expect(() => checkAvcConfig(config, 96, 64, true)).toThrow(
+		"avcC level is lower than an SPS level",
+	);
+	expect(() => checkAvcConfig(config, 96, 64)).not.toThrow(); // Gallery Save profile
+	config[3] = 41;
+	expect(() => checkAvcConfig(config, 96, 64, true)).not.toThrow();
+	const level1b = avcC([sps({ ...size, level: 9 })]);
+	level1b[3] = 10;
+	expect(() => checkAvcConfig(level1b, 96, 64, true)).toThrow(
+		"avcC level is lower than an SPS level",
+	);
+	level1b[3] = 11;
+	expect(() => checkAvcConfig(level1b, 96, 64, true)).not.toThrow();
+});
+
+test("avcC may advertise only compatibility flags common to all SPSs", () => {
+	const size = { width: 96, height: 64 };
+	const config = avcC([
+		sps({ ...size, constraints: 0x0c }),
+		sps({ ...size, id: 1, constraints: 0x08 }),
+	]);
+	config[2] = 0x0c;
+	expect(() => checkAvcConfig(config, 96, 64, true)).toThrow(
+		"avcC compatibility flags differ from an SPS",
+	);
+	expect(() => checkAvcConfig(config, 96, 64)).not.toThrow(); // Gallery Save profile
+	for (const flags of [0x08, 0]) {
+		config[2] = flags;
+		expect(() => checkAvcConfig(config, 96, 64, true)).not.toThrow();
+	}
+});
+
+test("accepts a short CABAC slice whose initial decoder read includes the stop bit", () => {
+	// FFmpeg 9.1: -f lavfi -i color=black:size=854x480:rate=24 -t 4 -an
+	// -c:v libx264 -threads 2 -pix_fmt yuv420p -crf 35 -x264-params slice-max-mbs=4:level=6.2
+	// The configuration and sample four's first slice are copied from the decoded clip.
+	const config = Buffer.from(
+		"0164003effe1001b6764003eacd940d83de6f011000003000100000300300f0804196001000668ebe094b22cfdf8f800",
+		"hex",
+	);
+	const slice = Buffer.from("019e617442bf9d80", "hex");
+	expect(readSlice(slice, checkAvcConfig(config, 854, 480, true))).toMatchObject({
+		firstMacroblock: 0,
+	});
+});
 
 test("the fixture declares 8-bit 4:2:0 High profile video and AAC-LC 48 kHz mono", () => {
 	expect(() => checkAvcConfig(fixtureAvcC, 96, 64)).not.toThrow();
