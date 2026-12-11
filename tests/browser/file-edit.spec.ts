@@ -26,7 +26,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 				"completed",
 				async ({ origin, fixtures, restart, assertPrivate, assertOneSubmission }) => {
 					if (!cleaning) {
-						const off = await ownerRequest(page).post(`${origin}/settings/privacy`, {
+						const off = await ownerRequest(page).post(`${origin}/settings/privacy?/cleaning`, {
 							headers: { origin, accept: "text/html" },
 							form: { expectedRevision: "0" },
 						});

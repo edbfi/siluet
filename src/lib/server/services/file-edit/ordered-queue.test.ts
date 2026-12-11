@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { createHash, createHmac } from "node:crypto";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -11,9 +11,11 @@ import type { MediaDescriptor } from "../../../shared/media-staging/descriptor";
 import { imageJobStore } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
 import { claimOwner, revokeSession } from "../../db/owner-session.fixture";
+import * as promptStorage from "../../db/prompt-storage";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation } from "../../db/runtime-installation";
 import { type StageOptions, stageIdleMs } from "../media-staging/stages";
+import type { PromptClaims } from "../prompts/claims";
 import { acceptedFileBinding, r1bReviewSignature, signedSlots } from "./accepted-binding";
 import { fileDispatcher } from "./dispatch";
 import { createFileQueue } from "./queue";
@@ -37,12 +39,14 @@ async function harness(
 		hold,
 		readCleaning,
 		shutdown,
+		prompts,
 	}: {
 		stages?: StageOptions;
 		wrap?: (db: Installation) => Installation;
 		hold?: Promise<void>;
 		readCleaning?: () => Promise<{ enabled: boolean; revision: number }>;
 		shutdown?: AbortSignal;
+		prompts?: PromptClaims;
 	} = {},
 ) {
 	const root = await createOwnerDirectory();
@@ -91,6 +95,7 @@ async function harness(
 				now: () => clock,
 				...(readCleaning && { readCleaning }),
 				...(signal && { shutdown: signal }),
+				...(prompts && { prompts }),
 			},
 		);
 		cleanup.push(() => opened.close());
@@ -344,6 +349,30 @@ test("siluet:stopping closes file admission before storage closes", async () => 
 	expect(await h.queue.submit(owner, click)).toEqual({ error: "closing" });
 	expect(await jobs(h)).toEqual([]);
 	expect(h.uploads).toEqual([]);
+});
+
+test("shutdown during the final prompt setting read rolls the file claim back", async () => {
+	const stopping = new AbortController();
+	const h = await harness("toapis", {
+		shutdown: stopping.signal,
+		prompts: { enter: () => ({ leave() {} }), save() {} },
+	});
+	const { click } = await h.review(h.request([await h.stage(1), url]));
+	const read = promptStorage.readPromptStorageIn;
+	const spy = spyOn(promptStorage, "readPromptStorageIn").mockImplementationOnce(async (tx) => {
+		const result = await read(tx);
+		stopping.abort();
+		return result;
+	});
+	try {
+		expect(await h.queue.submit(owner, click)).toEqual({ error: "closing" });
+		expect(await jobs(h)).toEqual([]);
+		expect(h.uploads).toEqual([]);
+		expect(await (await h.reopen()).submit(owner, click)).toHaveProperty("jobId");
+		await Promise.all(h.settled);
+	} finally {
+		spy.mockRestore();
+	}
 });
 
 test("shutdown during the slot writes answers closing and leaves the claim unconsumed", async () => {

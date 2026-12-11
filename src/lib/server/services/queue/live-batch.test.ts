@@ -13,6 +13,8 @@ import type { RecordInput } from "../diagnostics/redaction";
 import { batchHistory } from "../jobs/batch-history";
 import { createJobTracking } from "../jobs/tracking";
 import { loadBundledPricing } from "../pricing/studio-feeds";
+import type { PromptClaims } from "../prompts/claims";
+import { sentinelPrompts } from "../prompts/sentinel.fixture";
 import type { BatchAuthorization } from "./batch-dispatch";
 import { parseQueueRequest } from "./request";
 import { createSubmissionQueue } from "./submission";
@@ -43,6 +45,7 @@ async function advance(delay: number) {
 async function runtime(
 	startBatch?: (auth: BatchAuthorization) => Promise<void>,
 	record?: (input: RecordInput) => void,
+	prompts?: PromptClaims,
 ) {
 	const store = providerStore(db);
 	jobs = createJobTracking(db, store, {
@@ -76,7 +79,7 @@ async function runtime(
 		() => time,
 		() => [disclosure],
 		undefined,
-		{ record },
+		{ record, prompts },
 	);
 }
 type Queue = Awaited<ReturnType<typeof runtime>>;
@@ -1066,4 +1069,40 @@ test("close during a batch cooldown sleep settles at once and sends nothing more
 	expect(settled).toBe("closed");
 	await dispatched[0];
 	expect(posts).toBe(1);
+});
+
+test("a live batch inside its dispatch window still sends its reviewed prompt after storing is turned off", async () => {
+	const sentinel = sentinelPrompts(db);
+	try {
+		const bodies: string[] = [];
+		read = async (url, init) => {
+			if (url.endsWith("/balance")) return balance();
+			bodies.push(String(init.body));
+			return Response.json({ code: 200, data: { task_id: `task-${bodies.length}` } });
+		};
+		const window = Promise.withResolvers<void>();
+		const queue = await runtime(
+			async (auth) => {
+				await window.promise;
+				return jobs.dispatchBatch(auth);
+			},
+			undefined,
+			sentinel.claims,
+		);
+		const click = await review(queue, "poyo", 2, 0, false);
+		const submitted = await queue.submit("owner", click);
+		if (!("jobId" in submitted)) throw new Error("Expected a batch.");
+		expect((await sentinel.store.read(submitted.jobId))?.prompt).toBe(prompt);
+		await sentinel.turnOffAndExpectNone([prompt]);
+		window.resolve();
+		await Promise.all(dispatched);
+		expect(bodies).toEqual([
+			JSON.stringify(click.request.body),
+			JSON.stringify(click.request.body),
+		]);
+		expect(bodies.every((body) => JSON.parse(body).input.prompt === prompt)).toBe(true);
+		await sentinel.expectNone([prompt]);
+	} finally {
+		await sentinel.close();
+	}
 });

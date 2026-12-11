@@ -22,7 +22,7 @@ function vint(bytes: Buffer, at: number, keepMarker: boolean) {
  * Refuse an EBML file from the first `sniffBytes` of a file of `size` bytes.
  * Returns without throwing when the file is not EBML.
  */
-export function refuseEbml(head: Buffer, size: number) {
+export function refuseEbml(head: Buffer, size: number, fixedReasons = false) {
 	if (head.length < 4 || head.readUInt32BE(0) !== ebmlMagic) return;
 	const ran = () =>
 		head.length >= size ? new TruncatedVideoError() : new UnsupportedVideoError("EBML header");
@@ -40,7 +40,9 @@ export function refuseEbml(head: Buffer, size: number) {
 			const type = head.toString("latin1", start, start + length.value).replace(/\0+$/, "");
 			if (type === "webm" || type === "matroska")
 				throw new UnsupportedVideoError(`${type} container`, "webm");
-			throw new UnsupportedVideoError(`EBML document type ${type}`);
+			throw new UnsupportedVideoError(
+				fixedReasons ? "EBML document type" : `EBML document type ${type}`,
+			);
 		}
 		at = start + length.value;
 	}

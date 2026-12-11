@@ -14,6 +14,10 @@ on:
   workflow_dispatch:
   schedule: [{ cron: "43 6 * * 2" }]   # weekly audit + main revalidation; minute unique per repo
 permissions: {}
+env:
+  # MP4 preparation ceilings from hosted run 48700262568 (Linux x64, Linux arm64, macOS arm64).
+  # Each case uses 1.5 times its highest measured RSS, rounded up to 32 MiB.
+  MP4_RSS_MIB: '{"15MB":96,"30MB":96,"60MB":96,"maximum":128}'
 # The head SHA keeps a new run from cancelling a newer head; main runs never cancel each other.
 # GitHub's docs don't say whether a re-run evaluates the group again. If it does, a re-run joins a group of its
 # own and cancels nothing; if not, the retry's newest-run and live-PR guards still apply.
@@ -314,6 +318,9 @@ jobs:
           bun tests/browser/prepare-wav-fixture-build.ts "$scratch" HEAD --route-budget
           bun scripts/media-cleanup/check-wav-route.ts "$scratch"
           bun scripts/media-cleanup/measure-wav-route.ts "$scratch"
+      - name: Measure MP4 input preparation
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' && env.BUDGETS == 'true' }}
+        run: bun scripts/media-cleanup/measure-mp4.ts --hosted
       - id: build
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: bun run --bun build
@@ -365,7 +372,7 @@ jobs:
         run: bun scripts/gallery/measure-video-save.ts --seedance
       - name: Provision the pinned ExifTool for independent inspection
         run: bun scripts/media-cleanup/exiftool.ts >> "$GITHUB_ENV"
-      - run: bun test --timeout 60000 ./src/lib/server/services/media-cleanup ./src/lib/server/services/media-staging ./src/lib/server/db/runtime-installation.test.ts ./src/lib/server/db/recovery-lock.test.ts ./src/lib/server/db/media-cleaning.test.ts ./src/lib/server/db/file-attempt.test.ts ./src/lib/server/db/poyo-upload-window.test.ts ./src/lib/server/services/file-edit
+      - run: bun test --timeout 60000 ./src/lib/server/services/media-cleanup ./src/lib/server/services/media-staging ./src/lib/server/services/video-media ./src/lib/server/db/runtime-installation.test.ts ./src/lib/server/db/recovery-lock.test.ts ./src/lib/server/db/media-cleaning.test.ts ./src/lib/server/db/file-attempt.test.ts ./src/lib/server/db/poyo-upload-window.test.ts ./src/lib/server/services/file-edit
       # Gallery's peak-memory budgets on arm64 (D5). x64 runs them in `checks` and macOS in
       # `macos`. Each scenario prints a GALLERY-BUDGET line to the log and appends its figures to
       # the job summary.
@@ -386,6 +393,8 @@ jobs:
       - run: bun run --bun build
       - name: Drive staging, shutdown and restart on the built server
         run: bun test --timeout 60000 ./tests/media-cleanup ./tests/installation
+      - name: Measure MP4 input preparation
+        run: bun scripts/media-cleanup/measure-mp4.ts --hosted
   ci-ok:
     if: always()
     needs: [changes, checks, smoke, macos, media-cleanup]

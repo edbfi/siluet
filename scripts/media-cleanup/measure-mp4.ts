@@ -1,0 +1,132 @@
+// Run each Uploads 2 M1a scenario in a fresh process. Author fixtures in the parent
+// so allocations for the sample tables and media do not appear in the peak.
+import { appendFile, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { mp4PreparationMilliseconds } from "../../src/lib/server/services/video-media/limits";
+import { prepareMp4 } from "../../src/lib/server/services/video-media/prepare-mp4";
+import { mp4BudgetCases, writeMp4BudgetFixture } from "../../tests/fixtures/video/m1-mp4-bounds";
+
+const MiB = 1024 * 1024;
+const peak = () => process.resourceUsage().maxRSS;
+
+function calibrate() {
+	const before = peak();
+	const probe = new Uint8Array(64 * MiB);
+	for (let i = 0; i < probe.length; i += 4096) probe[i] = 1;
+	const delta = peak() - before;
+	const unit = delta > probe.length / 2 ? 1 : 1024;
+	if (delta * unit < 32 * MiB || delta * unit >= 128 * MiB)
+		throw new Error("Cannot establish the runner's maxRSS unit.");
+	return unit;
+}
+
+async function isolated(...args: string[]) {
+	// A shell that forks prevents the parent's high-water RSS from carrying into Bun on Linux.
+	const child = Bun.spawn(
+		["sh", "-c", '"$@"; exit $?', "sh", process.execPath, import.meta.path, ...args],
+		{ stdout: "pipe", stderr: "inherit" },
+	);
+	const result = await new Response(child.stdout).text();
+	if ((await child.exited) !== 0) throw new Error("The MP4 budget child failed.");
+	return result.trim();
+}
+
+async function measure(path: string, output: string, unit: number) {
+	const before = peak() * unit;
+	const start = performance.now();
+	const { bytes, duration, tracks } = await prepareMp4(path, { cleanedPath: output });
+	const milliseconds = Math.ceil(performance.now() - start);
+	return {
+		bytes,
+		duration,
+		samples: tracks[0].samples,
+		rssBefore: before,
+		peakRss: peak() * unit,
+		milliseconds,
+	};
+}
+
+async function report(record: unknown) {
+	const line = `MP4-PREPARATION-BUDGET ${JSON.stringify(record)}`;
+	console.log(line);
+	const summary = process.env.GITHUB_STEP_SUMMARY;
+	if (summary) await appendFile(summary, `\n\`\`\`\n${line}\n\`\`\`\n`);
+}
+
+async function runCases(ceilings: ReadonlyMap<string, number> | null) {
+	const unit = await isolated("--calibrate");
+	const directory = await mkdtemp(join(tmpdir(), "siluet-mp4-bounds-"));
+	const fixedPeaks: number[] = [];
+	try {
+		for (const [name, dimensions] of Object.entries(mp4BudgetCases)) {
+			const source = join(directory, `${name}.mp4`);
+			const output = join(directory, `${name}-prepared.mp4`);
+			const fixture = await writeMp4BudgetFixture(source, dimensions);
+			const observation: Awaited<ReturnType<typeof measure>> = JSON.parse(
+				await isolated("--measure", source, output, unit),
+			);
+			const ceilingMiB = ceilings?.get(name) ?? null;
+			await report({
+				name,
+				ceilingMiB,
+				runnerCeilingCandidateMiB: Math.ceil((1.5 * observation.peakRss) / (32 * MiB)) * 32,
+				runner: { platform: process.platform, arch: process.arch, bun: Bun.version },
+				fixture,
+				...observation,
+			});
+			if (
+				observation.milliseconds > mp4PreparationMilliseconds ||
+				observation.samples !== fixture.samples ||
+				observation.bytes < fixture.mediaBytes ||
+				observation.bytes >= fixture.attached
+			)
+				throw new Error(`The ${name} case missed its measured bounds.`);
+			if (ceilingMiB !== null && observation.peakRss > ceilingMiB * MiB)
+				throw new Error(`The ${name} case exceeded the ${ceilingMiB} MiB peak RSS ceiling.`);
+			if (!dimensions.fullTables) fixedPeaks.push(observation.peakRss);
+			await rm(source);
+			await rm(output);
+		}
+		const fixedWorkloadSpread = Math.max(...fixedPeaks) - Math.min(...fixedPeaks);
+		// Allow one pair of maximum-sized sample buffers for fresh-process RSS noise.
+		// This still catches a whole-file buffer that grows from 15 MB to 60 MB.
+		if (fixedWorkloadSpread > 16 * MiB) throw new Error("MP4 peak RSS grew with the payload.");
+		await report({ fixedWorkloadSpread });
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+}
+
+const args = Bun.argv.slice(2);
+const [mode, path, output, unit] = args;
+function parseCeilings(value: string) {
+	const entries: unknown = JSON.parse(value);
+	if (!entries || typeof entries !== "object" || Array.isArray(entries))
+		throw new Error("Provide an MP4 peak RSS ceiling in MiB for each measured case.");
+	const ceilings = new Map<string, number>();
+	for (const [name, ceiling] of Object.entries(entries)) {
+		if (
+			!Object.hasOwn(mp4BudgetCases, name) ||
+			typeof ceiling !== "number" ||
+			ceiling <= 0 ||
+			ceiling % 32 !== 0 ||
+			!Number.isSafeInteger(ceiling * MiB)
+		)
+			throw new Error(`Invalid MP4 peak RSS ceiling for ${name}.`);
+		ceilings.set(name, ceiling);
+	}
+	for (const name of Object.keys(mp4BudgetCases))
+		if (!ceilings.has(name)) throw new Error(`Missing MP4 peak RSS ceiling for ${name}.`);
+	return ceilings;
+}
+
+if (mode === "--calibrate" && args.length === 1) console.log(calibrate());
+else if (mode === "--measure" && args.length === 4 && (unit === "1" || unit === "1024"))
+	console.log(JSON.stringify(await measure(path, output, Number(unit))));
+else if (mode === "--record" && args.length === 1) await runCases(null);
+else if (mode === "--hosted" && args.length === 1) {
+	const value = process.env.MP4_RSS_MIB;
+	await runCases(value ? parseCeilings(value) : null);
+	if (!value) throw new Error("Set MP4_RSS_MIB from the three hosted runner summaries to qualify.");
+} else throw new Error("Use measure-mp4.ts --record for local measurement.");

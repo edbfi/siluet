@@ -24,6 +24,7 @@ import { type Installation, openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
 import { createJobTracking } from "../jobs/tracking";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
+import { sentinelPrompts } from "../prompts/sentinel.fixture";
 import { createInventory } from "../providers/inventory";
 import { createVideoAccess } from "../providers/video-access";
 import {
@@ -1250,5 +1251,62 @@ describe("the closed-absent guard", () => {
 				enable_safety_checker: false,
 			}),
 		).toBeNull();
+	});
+});
+
+describe("stored prompts at the text-to-video seam (SPEC-stored-prompts)", () => {
+	test("a claim saves its prompt only in prompts/, a turn-off deletes it, and shutdown drains admitted claims", async () => {
+		const sentinel = sentinelPrompts(db);
+		try {
+			const f = fixture();
+			await f.store.save("toapis", "video-only", now, false, 0);
+			await f.check();
+			const posts: VideoTarget[] = [];
+			const queue = await createVideoQueue(
+				db,
+				f.access,
+				async (_id, _key, send) => {
+					posts.push(send);
+				},
+				undefined,
+				() => now,
+				f.inventory,
+				sentinel.claims,
+			);
+			const marked = parseVideo({
+				...raw,
+				draft: { ...raw.draft, prompt: " sentinel-text-video " },
+			});
+			if (!marked) throw new Error("Invalid fixture.");
+			const review = await queue.review("owner", marked);
+			const claimed = await queue.submit("owner", {
+				...marked,
+				token: review.token,
+				acceptTerms: true,
+			});
+			if (!("jobId" in claimed)) throw new Error(`Expected a claim: ${JSON.stringify(claimed)}`);
+			expect(posts).toHaveLength(1);
+			const saved = await sentinel.store.read(claimed.jobId);
+			expect(saved).toMatchObject({ studio: "video", prompt: "sentinel-text-video" });
+			const draft = JSON.parse(saved?.draft ?? "");
+			expect(draft).toMatchObject({
+				provider: "toapis",
+				operation: seedanceOperation.key.operation,
+			});
+			expect(draft.options).not.toHaveProperty("client_business_id");
+			expect(draft.options).not.toHaveProperty("disable_nsfw");
+			await sentinel.expectOnlyInPrompts(["sentinel-text-video"]);
+			sentinel.expectQuiet(["sentinel-text-video"]);
+			await sentinel.turnOffAndExpectNone(["sentinel-text-video"]);
+			// After admission closes, the seam claims nothing and answers `closing`.
+			await sentinel.admission.close();
+			const again = await queue.review("owner", marked);
+			expect(
+				await queue.submit("owner", { ...marked, token: again.token, acceptTerms: true }),
+			).toEqual({ error: "closing" });
+			expect(posts).toHaveLength(1);
+		} finally {
+			await sentinel.close();
+		}
 	});
 });

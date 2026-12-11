@@ -24,7 +24,7 @@ for (const scenario of ["cleaned", "original", "download retry"] as const) {
 					const { revision } = await (
 						await ownerRequest(page).get(`${origin}/settings/privacy/state`)
 					).json();
-					const setting = await ownerRequest(page).post(`${origin}/settings/privacy`, {
+					const setting = await ownerRequest(page).post(`${origin}/settings/privacy?/cleaning`, {
 						headers: { origin, accept: "text/html" },
 						form: { expectedRevision: String(revision) },
 					});

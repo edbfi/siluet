@@ -44,7 +44,7 @@ const ready = (cleaning: boolean) =>
 	cleaning ? /Cleaned copy ready\./ : /File checked · Not cleaned\./;
 
 async function turnCleaningOff(page: Page, origin: string) {
-	const off = await ownerRequest(page).post(`${origin}/settings/privacy`, {
+	const off = await ownerRequest(page).post(`${origin}/settings/privacy?/cleaning`, {
 		headers: { origin, accept: "text/html" },
 		form: { expectedRevision: "0" },
 	});

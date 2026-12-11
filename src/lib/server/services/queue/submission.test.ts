@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
-import { rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
@@ -41,9 +41,10 @@ import { providerKeyFilename } from "../../db/provider-key";
 import { providerStore } from "../../db/provider-store";
 import { imageContract } from "../../providers/poyo/image-contracts";
 import { loadBundledPricing } from "../pricing/studio-feeds";
+import { type SentinelPrompts, sentinelPrompts } from "../prompts/sentinel.fixture";
 import { createProviderConnections } from "../providers/connections";
 import { derivedRows, parseDerivedRequest } from "./derived";
-import { parseQueueRequest } from "./request";
+import { type LiveRequest, parseQueueRequest } from "./request";
 import { createSubmissionQueue } from "./submission";
 
 let db: Installation;
@@ -1923,5 +1924,209 @@ test("ToAPIs H3 claims only a listed model, spends once and replays its own cont
 	expect(JSON.parse(saved?.contract ?? "null")).toMatchObject({
 		operationKey: key,
 		adapter: "toapis-image-v1",
+	});
+});
+
+describe("stored prompts at the image claim seams (SPEC-stored-prompts)", () => {
+	let sentinel: SentinelPrompts;
+	let batches: string[];
+	beforeEach(() => {
+		sentinel = sentinelPrompts(db);
+		batches = [];
+	});
+	afterEach(() => sentinel.close());
+	const promptQueue = (feeds: () => Promise<PricingFeeds> = async () => ({})) =>
+		createSubmissionQueue(
+			db,
+			providerStore(db).credential,
+			{
+				dispatch: async (_id, _provider, key) => {
+					posted.push(key);
+				},
+				dispatchBatch: async (auth) => {
+					batches.push(auth.id);
+				},
+			},
+			feeds,
+			Date.now,
+			undefined,
+			undefined,
+			{ prompts: sentinel.claims },
+		);
+	const seedream = (provider: "poyo" | "toapis", marker: string, count = 1, retryLimit = 0) => {
+		const parsed = parseQueueRequest({
+			draft: { ...createSeedreamDraft(provider, "generate"), prompt: `  ${marker}  ` },
+			count,
+			retryLimit,
+			acceptUnknown: false,
+		});
+		if (!parsed) throw new Error("Invalid fixture.");
+		return parsed;
+	};
+	async function claim(api: Awaited<ReturnType<typeof promptQueue>>, input: LiveRequest) {
+		const reviewed = await api.review("owner", input);
+		if (!("token" in reviewed)) throw new Error("Expected Review");
+		const click = { ...input, token: reviewed.token, acceptUnknown: true };
+		const claimed = await api.submit("owner", click);
+		if (!("jobId" in claimed)) throw new Error(`Expected a claim: ${JSON.stringify(claimed)}`);
+		return { click, jobId: claimed.jobId };
+	}
+
+	test("shipped images and a live batch save their prompts only in prompts/, and a turn-off deletes them", async () => {
+		const api = await promptQueue();
+		const poyo = await claim(api, seedream("poyo", "sentinel-shipped-poyo"));
+		const toapis = await claim(api, seedream("toapis", "sentinel-shipped-toapis"));
+		expect((await sentinel.store.read(toapis.jobId))?.prompt).toBe("sentinel-shipped-toapis");
+		const batch = await claim(api, seedream("poyo", "sentinel-live-batch", 3, 2));
+		expect(batches).toEqual([batch.jobId]);
+		// A replay finds the binding and saves nothing more.
+		expect(await api.submit("owner", poyo.click)).toEqual({ jobId: poyo.jobId });
+		expect((await sentinel.store.status()).count).toBe(3);
+		const saved = await sentinel.store.read(poyo.jobId);
+		expect(saved?.prompt).toBe("sentinel-shipped-poyo");
+		expect(JSON.parse(saved?.draft ?? "")).toEqual({
+			v: 1,
+			provider: "poyo",
+			model: "seedream-5.5",
+			operation: "text-to-image",
+			options: expect.any(Object),
+			text: {},
+		});
+		const batchDraft = JSON.parse((await sentinel.store.read(batch.jobId))?.draft ?? "");
+		expect(JSON.stringify(batchDraft)).not.toMatch(
+			/"(count|retryLimit|retry_limit|request_count)"/,
+		);
+		expect(batchDraft.options).not.toHaveProperty("enable_safety_checker");
+		const markers = ["sentinel-shipped-poyo", "sentinel-shipped-toapis", "sentinel-live-batch"];
+		await sentinel.expectOnlyInPrompts(markers);
+		sentinel.expectQuiet(markers);
+		await sentinel.turnOffAndExpectNone(markers);
+	});
+
+	test("a derived image claim saves its prompt and declared options only in prompts/", async () => {
+		expect(await providerStore(db).save("poyo", "fixture-poyo", 124, false, 1)).toBe(true);
+		const api = await promptQueue();
+		const row = derivedRows.row({
+			provider: "poyo",
+			model: "seedream-4.5",
+			route: "POST /api/generate/submit",
+			operation: "text-to-image",
+		});
+		if (!row) throw new Error("No row.");
+		const draft = createDerivedDraft(row);
+		const body = {
+			draft: { ...draft, prompt: "sentinel-derived-image" },
+			operationKey: row.key,
+			count: 1,
+			retryLimit: 0,
+			acceptUnknown: false,
+		};
+		const input = parseDerivedRequest(body, "review");
+		if (!input) throw new Error("Invalid fixture.");
+		const review = await api.review("owner", input);
+		if (!("token" in review)) throw new Error("Expected Review");
+		const click = parseDerivedRequest(
+			{ ...body, acceptUnknown: true, token: review.token },
+			"submit",
+		);
+		if (!click) throw new Error("Invalid click.");
+		const claimed = await api.submit("owner", click);
+		if (!("jobId" in claimed)) throw new Error(`Expected a claim: ${JSON.stringify(claimed)}`);
+		const saved = await sentinel.store.read(claimed.jobId);
+		expect(JSON.parse(saved?.draft ?? "")).toEqual({
+			v: 1,
+			provider: "poyo",
+			model: "seedream-4.5",
+			operation: "text-to-image",
+			options: Object.fromEntries(
+				row.fields
+					.filter(({ wire }) => Object.hasOwn(draft.options, wire))
+					.map(({ wire }) => [wire, draft.options[wire]]),
+			),
+			text: {},
+		});
+		await sentinel.expectOnlyInPrompts(["sentinel-derived-image"]);
+		await sentinel.turnOffAndExpectNone(["sentinel-derived-image"]);
+	});
+
+	test("a derived image claim saves the count validation supplied, not only the submitted options", async () => {
+		expect(await providerStore(db).save("poyo", "fixture-poyo", 124, false, 1)).toBe(true);
+		const api = await promptQueue();
+		const row = derivedRows.row({
+			provider: "poyo",
+			model: "seedream-4.5",
+			route: "POST /api/generate/submit",
+			operation: "text-to-image",
+		});
+		if (!row) throw new Error("No row.");
+		const { n: _count, ...options } = createDerivedDraft(row).options;
+		const body = {
+			draft: { ...createDerivedDraft(row), options, prompt: "sentinel-default-count" },
+			operationKey: row.key,
+			count: 1,
+			retryLimit: 0,
+			acceptUnknown: false,
+		};
+		const input = parseDerivedRequest(body, "review");
+		if (!input) throw new Error("Invalid fixture.");
+		const review = await api.review("owner", input);
+		if (!("token" in review)) throw new Error("Expected Review");
+		const click = parseDerivedRequest(
+			{ ...body, acceptUnknown: true, token: review.token },
+			"submit",
+		);
+		if (!click) throw new Error("Invalid click.");
+		const claimed = await api.submit("owner", click);
+		if (!("jobId" in claimed)) throw new Error(`Expected a claim: ${JSON.stringify(claimed)}`);
+		const saved = JSON.parse((await sentinel.store.read(claimed.jobId))?.draft ?? "");
+		expect(saved.options).toMatchObject({ n: 1 });
+	});
+
+	test("with storing off from the start, a claim writes no marker anywhere", async () => {
+		expect(
+			await sentinel.privacy.set({ enabled: false, expectedRevision: 0, confirm: true }),
+		).toMatchObject({ status: 200 });
+		const api = await promptQueue();
+		await claim(api, seedream("poyo", "sentinel-off-from-start"));
+		await claim(api, seedream("poyo", "sentinel-off-batch", 2, 1));
+		await sentinel.expectNone(["sentinel-off-from-start", "sentinel-off-batch"]);
+	});
+
+	test("stale, invalid and cooldown refusals write nothing", async () => {
+		const api = await promptQueue();
+		const input = seedream("poyo", "sentinel-refused");
+		const reviewed = await api.review("owner", input);
+		if (!("token" in reviewed)) throw new Error("Expected Review");
+		expect(await api.submit("owner", { ...input, token: reviewed.token })).toEqual({
+			error: "invalid",
+		});
+		await db.use((conn) =>
+			conn.run(
+				sql`UPDATE provider_gate SET submit_after=${Date.now() + 60_000} WHERE provider='poyo'`,
+			),
+		);
+		expect(
+			await api.submit("owner", { ...input, token: reviewed.token, acceptUnknown: true }),
+		).toMatchObject({ error: "cooldown" });
+		await providerStore(db).save("poyo", "rotated", 125, true, 1);
+		expect(
+			await api.submit("owner", { ...input, token: reviewed.token, acceptUnknown: true }),
+		).toMatchObject({ error: "stale" });
+		expect((await sentinel.store.status()).count).toBe(0);
+		await sentinel.expectNone(["sentinel-refused"]);
+	});
+
+	test("a failed write never blocks Queue", async () => {
+		await sentinel.close();
+		const failing = sentinelPrompts(db);
+		sentinel = failing;
+		await mkdir(join(db.directory, "prompts"), { mode: 0o700 });
+		await writeFile(join(db.directory, "prompts", "0.db"), Buffer.alloc(4096, 9));
+		const api = await promptQueue();
+		const { jobId } = await claim(api, seedream("poyo", "sentinel-failed-write"));
+		expect(posted).toEqual(["fixture-poyo"]);
+		await failing.settle();
+		expect(failing.lines).toEqual(["Prompt not saved."]);
+		expect(jobId).toBeString();
 	});
 });
