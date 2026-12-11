@@ -546,33 +546,39 @@ for (const reason of ["shutdown", "expired"] as const) {
 	});
 }
 
-test("a proven-unsent handoff retains its time without borrowing a previous response", async () => {
-	const provider = "toapis";
-	const endpoint = "https://toapis.com/v1/uploads/images";
-	record({
-		type: "upload.attempt.failed",
-		provider,
-		ids: { job },
-		attempt: { n: 1, of: 6 },
-		detail: { position: 1, requestStartedAt: start, reason: "throttled" },
-		http: { method: "POST", endpoint, status: 429, ms: 500 },
-		response: { headers: { "x-request-id": "previous-response" }, body: "{}" },
-	});
-	record({
-		type: "upload.failed",
-		provider,
-		ids: { job },
-		detail: { position: 1, requestStartedAt: start + 500, reason: "connect", sent: false },
-	});
-	await diagnostics.flush();
-
-	for (const report of ["latest", `${diagnostics.generation}.2`]) {
-		const page = await log({ job, report });
-		expect(page.report).toMatchObject({
-			text: expect.stringMatching(
-				/Last attempt: 2026-12-10T12:00:00\.500Z.*Last HTTP status: not reported.*Provider request ID: not reported/su,
-			),
+test.each(["connect", "shutdown"] as const)(
+	"a %s report uses the proven-unsent handoff and its own response facts",
+	async (reason) => {
+		const provider = "toapis";
+		const endpoint = "https://toapis.com/v1/uploads/images";
+		record({
+			type: "upload.attempt.failed",
+			provider,
+			ids: { job },
+			attempt: { n: 1, of: 6 },
+			detail: { position: 1, requestStartedAt: start, reason: "throttled" },
+			http: { method: "POST", endpoint, status: 429, ms: 500 },
+			response: { headers: { "x-request-id": "previous-response" }, body: "{}" },
 		});
-		expect(JSON.stringify(page.report)).not.toContain("previous-response");
-	}
-});
+		record({
+			type: reason === "connect" ? "upload.failed" : "upload.attempt.failed",
+			provider,
+			ids: { job },
+			detail: { position: 1, requestStartedAt: start + 500, reason: "connect", sent: false },
+		});
+		if (reason === "shutdown") {
+			record({ type: "upload.failed", provider, ids: { job }, detail: { position: 1, reason } });
+		}
+		await diagnostics.flush();
+
+		for (const report of ["latest", `${diagnostics.generation}.${reason === "shutdown" ? 3 : 2}`]) {
+			const page = await log({ job, report });
+			expect(page.report).toMatchObject({
+				text: expect.stringMatching(
+					/Last attempt: 2026-12-10T12:00:00\.500Z.*Last HTTP status: not reported.*Provider request ID: not reported/su,
+				),
+			});
+			expect(JSON.stringify(page.report)).not.toContain("previous-response");
+		}
+	},
+);

@@ -87,7 +87,9 @@ export async function reportTimeline(db: Queries, anchor: DiagnosticEvent, limit
 						db,
 						where(
 							older,
-							sql`type IN ('upload.attempt.failed', 'upload.succeeded') AND json_type(body, '$.http') = 'object'`,
+							sql`type IN ('upload.attempt.failed', 'upload.succeeded')`,
+							sql`(json_type(body, '$.detail.requestStartedAt') IN ('integer', 'real')
+								OR json_type(body, '$.http') = 'object')`,
 						),
 						false,
 						1,
