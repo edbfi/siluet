@@ -166,7 +166,7 @@ export class LocalCopy {
 		}
 	}
 
-	/** The slot's current position among attached files, even when two slots share a copy. */
+	/** The slot's status text, including its position among attached files while it waits to send. */
 	status(fileNumber: number, fileCount: number) {
 		if (this.pending) {
 			const action = this.progressLabel ?? `Waiting · file ${fileNumber} of ${fileCount}`;

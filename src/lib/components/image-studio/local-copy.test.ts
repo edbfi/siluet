@@ -1,21 +1,26 @@
 import "../runes.fixture.ts";
-import { afterAll, afterEach, beforeAll, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, jest, mock, spyOn, test } from "bun:test";
+import { setImmediate } from "node:timers/promises";
 import * as upload from "#lib/shared/owner/authenticated-xhr.ts";
 import { setSessionClient } from "#lib/shared/owner/session-client.ts";
+import { referencePng } from "../../../../tests/fixtures/reference-image.ts";
+import { oneAtATime, PendingDeletes } from "./local-copies.ts";
 
 // Stand in for the SvelteKit module. The tests supply staging responses at the transport
 // boundary and use a fetch double for discards.
 mock.module("$app/navigation", () => ({ invalidateAll: async () => {} }));
 
 type Copies = typeof import("./local-copy.svelte.ts");
+type CopyPool = ConstructorParameters<Copies["LocalCopy"]>[1];
+type Send = ReturnType<typeof upload.authenticatedXhr>;
 let LocalCopy: Copies["LocalCopy"];
 let staging: ReturnType<typeof spyOn<typeof upload, "authenticatedXhr">>;
+const stagingFetch: typeof upload.authenticatedXhr =
+	() =>
+	(input, { method }) =>
+		fetch(input, { method });
 beforeAll(async () => {
-	staging = spyOn(upload, "authenticatedXhr").mockImplementation(
-		() =>
-			(input, { method }) =>
-				fetch(input, { method }),
-	);
+	staging = spyOn(upload, "authenticatedXhr").mockImplementation(stagingFetch);
 	setSessionClient({ bound: () => ({ sessionId: "s", loginId: "l" }) } as never);
 	({ LocalCopy } = await import("./local-copy.svelte.ts"));
 });
@@ -27,14 +32,16 @@ afterAll(() => {
 const realFetch = globalThis.fetch;
 // Every copy a test makes is disposed before the real fetch returns, so none outlives its test.
 const made: { dispose(): void }[] = [];
-const copyOf = (file: File) => {
-	const copy = new LocalCopy(file, pool());
+const copyOf = (file: File, shared = pool()) => {
+	const copy = new LocalCopy(file, shared);
 	made.push(copy);
 	return copy;
 };
 afterEach(async () => {
+	jest.useRealTimers();
 	for (const copy of made.splice(0)) copy.dispose();
 	await settle();
+	staging.mockReset().mockImplementation(stagingFetch);
 	globalThis.fetch = realFetch;
 });
 
@@ -45,7 +52,7 @@ const descriptor = (draft: string) => ({
 	draft,
 	handle: crypto.randomUUID(),
 	digest: "a".repeat(64),
-	size: 3,
+	size: referencePng.byteLength,
 	deadline,
 });
 
@@ -64,15 +71,128 @@ function stub(answer: (draft: string) => unknown, status = 200) {
 
 function pool() {
 	return {
-		watch: { setting: null, known: null, pageRevision: null, learn() {}, notice() {} },
-		turn: async (run: () => Promise<void>) => run(),
-		deletes: { track() {}, settled: async () => {} },
+		watch: {
+			setting: null,
+			known: null,
+			pageRevision: null,
+			learn() {},
+		} as unknown as CopyPool["watch"],
+		turn: oneAtATime(),
+		deletes: new PendingDeletes(),
 		limitNote: () => "",
-	} as never;
+	};
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
-const png = () => new File(["x"], "a.png", { type: "image/png" });
+const png = (name = "a.png") => new File([referencePng], name, { type: "image/png" });
+
+function nextUpload() {
+	const started = Promise.withResolvers<{ draft: string; init: Parameters<Send>[1] }>();
+	const answer = Promise.withResolvers<Response>();
+	staging.mockImplementationOnce(() => (path, init) => {
+		started.resolve({ draft: path.split("/").at(-1) as string, init });
+		return answer.promise;
+	});
+	return { started: started.promise, reply: answer.resolve };
+}
+
+test("staging shows byte progress after 500 ms and keeps later files waiting through a busy reply", async () => {
+	jest.useFakeTimers();
+	stub(() => ({}));
+	const first = nextUpload();
+	const retry = nextUpload();
+	const second = nextUpload();
+	const shared = pool();
+	const file = png();
+	const copy = copyOf(file, shared);
+	const queued = copyOf(png("b.png"), shared);
+	const { draft, init } = await first.started;
+	expect(init.body).toBe(file);
+	init.onStart?.(false);
+	init.onProgress?.(1, file.size);
+	expect(copy.status(1, 2)).toBe("Sending to Siluet");
+	jest.advanceTimersByTime(499);
+	expect(copy.showsProgress).toBe(false);
+	jest.advanceTimersByTime(1);
+	expect(copy.progress).toEqual({
+		phase: "sending",
+		again: false,
+		bytes: { loaded: 1, total: file.size },
+	});
+	init.onProgress?.(2, file.size);
+	expect(copy.progress).toMatchObject({ bytes: { loaded: 2, total: file.size } });
+	init.onSent?.();
+	expect(copy.status(1, 2)).toBe("Waiting for Siluet");
+	expect(copy.showsProgress).toBe(true);
+
+	first.reply(Response.json({ code: "busy", enabled: true, revision: 0 }, { status: 422 }));
+	await setImmediate();
+	expect(copy.status(1, 2)).toBe("Waiting for Siluet");
+	expect(copy.showsProgress).toBe(false);
+	expect(queued.status(2, 2)).toBe("Waiting · file 2 of 2");
+	jest.advanceTimersByTime(500);
+	const next = await retry.started;
+	expect(next.draft).toBe(draft);
+	next.init.onStart?.(false);
+	expect(copy.status(1, 2)).toBe("Waiting for Siluet");
+	next.init.onSent?.();
+	next.init.onRefused?.();
+	expect(copy.status(1, 2)).toBe("Waiting · file 1 of 2");
+	next.init.onStart?.(true);
+	expect(copy.status(1, 2)).toBe("Sending again");
+	next.init.onSent?.();
+	retry.reply(Response.json({ stage: descriptor(draft) }));
+
+	const waiting = await second.started;
+	expect(copy.status(1, 2)).toBe("Cleaned copy ready.");
+	expect(copy.progress).toBeNull();
+	expect(waiting.init.body?.name).toBe("b.png");
+	waiting.init.onStart?.(false);
+	waiting.init.onSent?.();
+	second.reply(Response.json({ stage: descriptor(waiting.draft) }));
+	await shared.turn(async () => {});
+	expect(queued.status(2, 2)).toBe("Cleaned copy ready.");
+});
+
+test("replaced staging ignores the retired attempt's callbacks and reply", async () => {
+	jest.useFakeTimers();
+	stub(() => ({}));
+	const first = nextUpload();
+	const replacement = nextUpload();
+	const shared = pool();
+	const file = png();
+	const copy = copyOf(file, shared);
+	const retired = await first.started;
+	retired.init.onStart?.(false);
+	retired.init.onSent?.();
+	copy.replace();
+	expect(retired.init.signal?.aborted).toBe(true);
+	retired.init.onStart?.(true);
+	expect(copy.status(1, 1)).toBe("Waiting · file 1 of 1");
+	retired.init.onSent?.();
+	expect(copy.status(1, 1)).toBe("Waiting · file 1 of 1");
+	first.reply(Response.json({ stage: descriptor(retired.draft), revision: 1 }));
+
+	const active = await replacement.started;
+	expect(active.draft).not.toBe(retired.draft);
+	expect(copy.stage).toBeNull();
+	expect(copy.revision).toBeNull();
+	active.init.onStart?.(false);
+	jest.advanceTimersByTime(500);
+	retired.init.onProgress?.(2, file.size);
+	expect(copy.progress).toEqual({
+		phase: "sending",
+		again: false,
+		bytes: { loaded: 0, total: file.size },
+	});
+	retired.init.onRefused?.();
+	expect(copy.status(1, 1)).toBe("Sending to Siluet");
+	active.init.onSent?.();
+	replacement.reply(Response.json({ stage: descriptor(active.draft), revision: 2 }));
+	await shared.turn(async () => {});
+	expect(copy.stage?.draft).toBe(active.draft);
+	expect(copy.revision).toBe(2);
+});
 
 test("a staged copy's shape comes from the staging response, beside its descriptor", async () => {
 	stub((draft) => ({ stage: descriptor(draft), shape: { width: 3024, height: 4032 } }));

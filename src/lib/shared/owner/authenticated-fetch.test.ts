@@ -53,6 +53,10 @@ const access = { message: "Retry.", retry: true, recoveryRequired: false };
 type Resume = Answer | ((body: { previous?: string }) => Answer | Promise<Answer>);
 const transports = ["fetch", "XHR"] as const;
 type Transport = (typeof transports)[number];
+type FakeUpload = {
+	onprogress?: (event: ProgressEvent) => void;
+	onload?: (event: ProgressEvent) => void;
+};
 
 function fakeXhr(native: typeof fetch) {
 	const controller = new AbortController();
@@ -61,7 +65,7 @@ function fakeXhr(native: typeof fetch) {
 	let url: string;
 	let response: Response;
 	const xhr = {
-		upload: {} as XMLHttpRequestUpload,
+		upload: {} as FakeUpload,
 		onload: () => {},
 		onabort: null as (() => void) | null,
 		onerror: () => {},
@@ -95,7 +99,7 @@ function fakeXhr(native: typeof fetch) {
 			);
 		},
 	};
-	return xhr as unknown as XMLHttpRequest;
+	return xhr;
 }
 
 function harness({ stored = key as BrowserKey | null, transport = "fetch" as Transport } = {}) {
@@ -139,7 +143,12 @@ function harness({ stored = key as BrowserKey | null, transport = "fetch" as Tra
 		},
 	);
 	const fetchWithSession = authenticatedFetch(client, native);
-	const xhr = authenticatedXhr(client, () => fakeXhr(native));
+	const uploads: FakeUpload[] = [];
+	const xhr = authenticatedXhr(client, () => {
+		const request = fakeXhr(native);
+		uploads.push(request.upload);
+		return request as unknown as XMLHttpRequest;
+	});
 	return {
 		fetch:
 			transport === "fetch"
@@ -147,6 +156,8 @@ function harness({ stored = key as BrowserKey | null, transport = "fetch" as Tra
 				: (((input, init) =>
 						xhr(String(input), (init ?? {}) as Parameters<typeof xhr>[1])) as typeof fetch),
 		client,
+		xhr,
+		uploads,
 		resumes,
 		routes,
 		sent,
@@ -155,6 +166,15 @@ function harness({ stored = key as BrowserKey | null, transport = "fetch" as Tra
 		navigations,
 	};
 }
+
+function uploadEvent(type: "progress" | "load", loaded: number, total: number) {
+	return Object.assign(new Event(type), {
+		lengthComputable: total > 0,
+		loaded,
+		total,
+	}) as ProgressEvent;
+}
+
 async function until(reached: () => boolean, timeoutMs = 5000) {
 	const deadline = performance.now() + timeoutMs;
 	while (!reached() && performance.now() < deadline) await Bun.sleep(1);
@@ -172,6 +192,55 @@ const settled = <T>(promise: Promise<T>) =>
 beforeEach(() => {
 	page.href = `${origin}/jobs`;
 	page.pathname = "/jobs";
+});
+
+test("XHR reports upload completion once per send, including after bearer renewal", async () => {
+	const h = harness();
+	const file = new File(["image"], "image.png", { type: "image/png" });
+	const events: string[] = [];
+	h.resumes.push(session("s1"), session("s1", "bearer-2"));
+	h.routes.push(
+		() => {
+			const upload = h.uploads[0];
+			upload.onprogress?.(uploadEvent("progress", 1, 0));
+			upload.onprogress?.(uploadEvent("progress", 2, file.size));
+			events.push("load");
+			upload.onload?.(uploadEvent("load", file.size, file.size));
+			upload.onprogress?.(uploadEvent("progress", 3, file.size));
+			return refused();
+		},
+		() => {
+			const upload = h.uploads[1];
+			upload.onprogress?.(uploadEvent("progress", 3, file.size));
+			// Firefox can report all bytes before emitting upload.load.
+			upload.onprogress?.(uploadEvent("progress", file.size, file.size));
+			events.push("load");
+			upload.onload?.(uploadEvent("load", file.size, file.size));
+			return { status: 204 };
+		},
+	);
+
+	const response = await h.xhr("/image/files/draft", {
+		method: "POST",
+		body: file,
+		onStart: (again) => events.push(again ? "resend" : "send"),
+		onProgress: (loaded, total) => events.push(`${loaded}/${total}`),
+		onSent: () => events.push("sent"),
+		onRefused: () => events.push("refused"),
+	});
+
+	expect(response.status).toBe(204);
+	expect(events).toEqual([
+		"send",
+		"2/5",
+		"load",
+		"sent",
+		"refused",
+		"resend",
+		"3/5",
+		"sent",
+		"load",
+	]);
 });
 
 describe("a keyed tab", () => {
