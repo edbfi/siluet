@@ -1327,10 +1327,10 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// The 2026-12-10 re-pin adds Nano Banana 3 Official's text-to-svg; the retired Veo 3.1 keys were
 	// never pending. Flux 3.1's four keys join pending: the catalog does not list them. Once c7d4ccd
 	// lists them, the frame and reference keys are held on their frame size (−2). The measured Save
-	// Four ToAPIs Nano Banana 3 keys become contract-covered.
 	// limit leaves wan2.2-text-to-video-fast's text key pending on one-output evidence (+1). Host and
 	// maker documentation lifts the frame hold of Seedance 2.5's two frame keys, pending on their role
 	// notes, and Kling O3 4K's reference key, pending on no offered cell (+3).
+	// Four ToAPIs Nano Banana 3 keys become contract-covered.
 	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(347);
 });
 
@@ -3706,10 +3706,10 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// The 2026-12-10 re-pin retires Veo 3.1 Fast and Quality: four contract-covered and three
 	// unknown keys are provider unsupported. Nano Banana 3 Official's text-to-svg key is pending, and
 	// so are Flux 3.1's four until c7d4ccd lists them; then its frame and reference keys are unknown
-	// ToAPIs Nano Banana 3 turns four pending text and edit keys into contract-covered keys.
 	// on their frame size. The lifted WebM example holds cover four unknown text keys. Host and maker
 	// frame documentation (2026-12-10) covers six unknown keys (Kling O3's and Hailuo 02's text and
 	// three Seedance reference keys) and leaves three pending.
+	// ToAPIs Nano Banana 3 turns four pending text and edit keys into contract-covered keys.
 	expect(report).toContain(
 		"Keys: verified 33, contract-covered 229, pending 347, unsupported 20, unknown 86.",
 	);
