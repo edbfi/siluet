@@ -60,6 +60,7 @@ export default defineConfig({
 				"**/.git/**",
 				"studio.db",
 				"studio.db-*",
+				"diagnostics.db*",
 				"owner-recovery.sqlite*",
 				"installation.id",
 			],

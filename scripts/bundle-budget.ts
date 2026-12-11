@@ -244,6 +244,13 @@ import type { Plugin } from "vite";
  * the released models' offline quote in Review read the feeds the server had already decoded, as
  * the derived offline quote does, so the browser no longer ships the feed decoders: 693,556 bytes,
  * 31,436 under it. The budget stays.
+ * The Settings Diagnostics log, including Ark Collapsible, brought the client to about 727 KB
+ * on ee48fd9's 711,696-byte baseline. Encoding the Poyo.ai video composer's repeated field
+ * columns and values in their own table reduced the client to 724,433 bytes, 559 under the
+ * same budget. The expanded composer rows and their property order are pinned by tests.
+ * Reusing the field tables for both providers' image rows and sharing the video cells' wire names
+ * and values reduced the standalone M5 build to 710,043 emitted bytes, 14,949 under the ceiling.
+ * Expanded rows retain their values and property order.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on

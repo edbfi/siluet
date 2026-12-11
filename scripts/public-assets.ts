@@ -9,6 +9,8 @@ function ownerStorage(name: string) {
 	const lower = name.toLowerCase();
 	return (
 		lower === "installation.id" ||
+		lower === "diagnostics" ||
+		lower.startsWith("diagnostics.db") ||
 		lower.startsWith("studio.db") ||
 		lower.startsWith("owner-recovery.sqlite") ||
 		lower.endsWith(".key")

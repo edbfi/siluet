@@ -189,8 +189,9 @@ describe("T5: the input-following rows without a ratio", () => {
 		// then queued on its docs page, its 8K held (`ffaedbe8…` before), and refused a transparent
 		// JPEG (`1207fa6f…` before). The c7d4ccd re-pin moves only its revision and date
 		// (`10d0ca07…` before).
+		// Tabulating field descriptors changes only the encoded bytes (`35ca8fdc…` before).
 		expect(createHash("sha256").update(readFileSync(queuePath)).digest("hex")).toBe(
-			"35ca8fdc837a87d8427c6be7368a77bf171c80206250eb3129ed2c1a825c8c2a",
+			"171eb3755ad0749868b258541d0797d9289f87c7cb731e3543f76e7ea9e27c95",
 		);
 	});
 

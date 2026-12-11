@@ -2,9 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
-import type { Tabulated } from "../../src/lib/shared/media-catalog/projection-tables";
 import { outputNotes } from "../../src/lib/shared/media-catalog/rules";
-import { expandVideoComposerRows } from "../../src/lib/shared/media-catalog/video-cells-projection";
+import {
+	compactVideoCells,
+	expandVideoComposerRows,
+	type TabulatedVideoComposer,
+} from "../../src/lib/shared/media-catalog/video-cells-projection";
 import type {
 	VideoProjection,
 	VideoQueueRow,
@@ -368,10 +371,10 @@ describe("the video queue projection", () => {
 		expect(videoQueuePath.pathname).toEndWith("/src/lib/server/providers/poyo/video-queue.json");
 	});
 	test("the browser reads only what its composer uses, after the server's digest is taken", () => {
-		expect(readFileSync(videoComposerPath, "utf8")).toBe(renderVideoComposer(rows));
+		const composer = readFileSync(videoComposerPath, "utf8");
+		expect(composer).toBe(renderVideoComposer(rows));
 		const server = JSON.parse(readFileSync(videoQueuePath, "utf8"));
-		const client = JSON.parse(readFileSync(videoComposerPath, "utf8")) as Tabulated &
-			VideoProjection<unknown>;
+		const client = JSON.parse(composer) as TabulatedVideoComposer & VideoProjection<unknown>;
 		expect({ revision: client.revision, publishedAt: client.publishedAt }).toEqual({
 			revision: server.revision,
 			publishedAt: server.publishedAt,
@@ -380,14 +383,18 @@ describe("the video queue projection", () => {
 		// route once, each repeated property or key field once in its table, and each row as an
 		// array of its columns.
 		expect(Object.keys(client.tables ?? {}).sort()).toEqual([
-			"cells",
-			"fields",
 			"frames",
+			"key.model",
 			"key.operation",
 			"prompt",
 			"references",
 		]);
+		expect(client.fieldTable?.columns).toEqual(expect.arrayContaining(["wire", "kind"]));
 		expect(client.columns).toContain("key.model");
+		const cellTable = client.cellTable;
+		if (!cellTable) throw new Error("The video projection has no cell table.");
+		expect(new Set(cellTable.fields).size).toBe(cellTable.fields.length);
+		expect(new Set(cellTable.values).size).toBe(cellTable.values.length);
 		// Encoded, no row repeats Poyo.ai's provider or route: without `shared`, a key has neither.
 		expect(client.shared).toEqual({
 			combinations: [],
@@ -965,4 +972,11 @@ test("MAGI-2 holds 21:9 over Gallery's limits at its stated 2182 × 950, and 4:3
 					": 1080p is an area tier: 21:9 comes out at 2182×950, so this ratio may exceed the area cap",
 			},
 		]);
+});
+
+test("video cell compaction rejects combinations that cannot round-trip", () => {
+	expect(() => compactVideoCells([{ fields: [], offered: [{}] }])).toThrow("named fields");
+	expect(() => compactVideoCells([{ fields: ["resolution"], offered: [{}] }])).toThrow(
+		"resolution",
+	);
 });

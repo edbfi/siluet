@@ -15,13 +15,6 @@ const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
 const canonical = (value: object) => sha256(`${canonicalJson(value)}\n`);
 const order = (rows: readonly unknown[]) => sha256(JSON.stringify(rows));
 
-test("the video composer states each cell field once for its positional values", () => {
-	for (const { fields, offered } of videoProjection.tables.cells)
-		expect(
-			offered.every((values) => Array.isArray(values) && values.length === fields.length),
-		).toBe(true);
-});
-
 test("the video composer rows keep today's values and property order", () => {
 	// Re-pinned on purpose when Wan 3.0's frame rows offered adaptive at 480p and 720p
 	// (`805f4435…` and order `9481c021…` before), and when its two reference rows queued

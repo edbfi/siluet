@@ -25,6 +25,8 @@ export const settingsRecipes = {
 		variants: {
 			tone: {
 				neutral: {},
+				caution: { color: "caution" },
+				danger: { color: "danger" },
 				success: { background: "successSurface", color: "success" },
 				stale: { background: "staleSurface", color: "stale" },
 			},

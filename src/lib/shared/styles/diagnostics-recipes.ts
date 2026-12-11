@@ -1,0 +1,73 @@
+import { defineSlotRecipe } from "@pandacss/dev";
+
+export const diagnosticLog = defineSlotRecipe({
+	className: "diagnostic-log",
+	slots: ["filters", "list", "row", "trigger", "indicator", "link", "detail"],
+	base: {
+		filters: {
+			display: "grid",
+			gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 12rem), 1fr))",
+			gap: "0.75rem",
+			alignItems: "end",
+			"& label": { display: "block" },
+			"& :is(input, select)": { inlineSize: "100%", minBlockSize: "2.75rem" },
+		},
+		list: { listStyle: "none", padding: 0, margin: 0, borderTop: "1px solid {colors.line}" },
+		row: {
+			contentVisibility: "auto",
+			containIntrinsicBlockSize: "auto 6rem",
+			borderBottom: "1px solid {colors.line}",
+			overflowWrap: "anywhere",
+			"& :focus-visible": { outlineOffset: "-3px" },
+		},
+		trigger: {
+			position: "relative",
+			display: "grid",
+			gap: "0.25rem",
+			inlineSize: "100%",
+			minBlockSize: "2.75rem",
+			color: "ink",
+			background: "surface",
+			textAlign: "start",
+			paddingInlineEnd: "2rem",
+			"&:is(:hover, [data-state=open])": { background: "canvas" },
+		},
+		indicator: {
+			position: "absolute",
+			insetInlineEnd: "0.875rem",
+			insetBlockStart: "0.625rem",
+			color: "muted",
+			"[data-state=open] > &": { transform: "rotate(180deg)" },
+		},
+		link: {
+			display: "inline-flex",
+			alignItems: "center",
+			minBlockSize: "2.75rem",
+			paddingInline: "0.8rem",
+			border: "1px solid {colors.line}",
+			borderRadius: "7px",
+			fontSize: "0.875rem",
+			color: "accent",
+			"&:hover": { background: "canvas" },
+		},
+		detail: {
+			"[data-state=open] > &": {
+				display: "grid",
+				gap: "0.75rem",
+				padding: "0.75rem",
+				borderTop: "1px solid {colors.line}",
+			},
+			"& :is(dl, dd, h3)": { margin: 0 },
+			"& h3": { fontSize: "inherit" },
+			"& dt": { color: "muted", marginBlockStart: "0.25rem" },
+			"& dd": { whiteSpace: "pre-wrap" },
+			"& textarea": {
+				display: "block",
+				inlineSize: "100%",
+				font: "inherit",
+				color: "inherit",
+				background: "surface",
+			},
+		},
+	},
+});

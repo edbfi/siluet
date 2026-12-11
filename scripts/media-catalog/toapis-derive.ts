@@ -11,6 +11,7 @@ import { imageCountFor } from "../../src/lib/shared/media-catalog/image-counts";
 import { largestOffered, tierField } from "../../src/lib/shared/media-catalog/largest-output";
 import type { ReviewOnlyRow } from "../../src/lib/shared/media-catalog/picker-row";
 import { tabulate } from "../../src/lib/shared/media-catalog/projection-tables";
+import { tabulateQueue } from "../../src/lib/shared/media-catalog/queue-fields-projection";
 import type {
 	QueueCombination,
 	QueueField,
@@ -511,20 +512,19 @@ export function renderToapisContracts() {
  */
 export function renderToapisQueue() {
 	return `${canonicalJson(
-		tabulate(toapisQueueRows(), {
+		tabulateQueue(toapisQueueRows(), {
 			shared: { key: { provider: "toapis", route } },
 			tables: [
-				"fields",
 				"combinations",
 				"count",
 				"d4",
+				"key.model",
 				"key.operation",
 				"prompt",
 				"page",
 				"saveBound",
 				"references",
 			],
-			columns: true,
 		}),
 	)}\n`;
 }

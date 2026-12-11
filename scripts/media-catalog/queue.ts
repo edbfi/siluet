@@ -13,8 +13,9 @@
 
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { queueingD4 } from "../../src/lib/shared/media-catalog/eligibility";
-import { tabulate } from "../../src/lib/shared/media-catalog/projection-tables";
+import { tabulateQueue } from "../../src/lib/shared/media-catalog/queue-fields-projection";
 import {
+	type ComposerCells,
 	type ImageQueueRow,
 	isVideoQueueOperation,
 	type QueueKey,
@@ -114,20 +115,18 @@ export function shippedImageRowsOf({ rows }: { rows: readonly BuiltQueueRow[] })
 export function renderQueue(rows?: DerivedRow[]) {
 	const projection = queueProjection(rows);
 	const { revision, publishedAt } = projection;
-	const tabulated = tabulate(shippedImageRowsOf(projection), {
+	const tabulated = tabulateQueue(shippedImageRowsOf(projection), {
 		shared: { key: sharedKey },
 		tables: [
 			"basis",
 			"combinations",
 			"count",
 			"d4",
-			"fields",
 			"key.operation",
 			"price",
 			"prompt",
 			"references",
 		],
-		columns: true,
 	});
 	return `${canonicalJson({ revision, publishedAt, ...tabulated })}\n`;
 }
@@ -222,16 +221,18 @@ export function composerRow({
  */
 export function renderVideoComposer(rows?: DerivedRow[]) {
 	const { revision, publishedAt, rows: queued } = videoProjection(rows);
-	const composer = queued.map((row) => {
-		const { cells, ...rest } = composerRow(row);
-		return cells ? { ...rest, cells: compactVideoCells(cells) } : rest;
-	});
-	const tabulated = tabulate(composer, {
+	const { tables, ...tabulated } = tabulateQueue(queued.map(composerRow), {
 		shared: { combinations: [], key: sharedKey },
-		tables: ["cells", "fields", "frames", "key.operation", "prompt", "references"],
-		columns: true,
+		tables: ["cells", "frames", "key.model", "key.operation", "prompt", "references"],
 	});
-	return `${canonicalJson({ revision, publishedAt, ...tabulated })}\n`;
+	const { cells, ...otherTables } = tables ?? {};
+	return `${canonicalJson({
+		revision,
+		publishedAt,
+		...tabulated,
+		tables: otherTables,
+		...(cells && { cellTable: compactVideoCells(cells as readonly ComposerCells[]) }),
+	})}\n`;
 }
 
 /** Canonical compact JSON of the server's schemas for each queue row, with one final newline. */
