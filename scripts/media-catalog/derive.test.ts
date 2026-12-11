@@ -147,11 +147,7 @@ test("neither the deriver nor the verified options reach a generated projection"
 	expect(projections("scripts/media-catalog/verified.ts")).toEqual([]);
 });
 
-/**
- * The projections a reader expands, each with the one module that reads it: the browser's, and
- * ToAPIs' composer rows, which a server-only loader reads until G10a T8 (`reader` is relative to
- * the catalog directory).
- */
+/** Each generated projection has one reader, named relative to the catalog directory. */
 const browserProjections = {
 	formats: { file: "poyo-formats.json", reader: "poyo-formats.ts", path: "formatsPath" },
 	video: { file: "poyo-video-queue.json", reader: "video-queue.ts", path: "videoComposerPath" },
