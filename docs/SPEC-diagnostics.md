@@ -143,7 +143,7 @@ Only `app.request.failed` has detail keys, and it carries `ids.request`: `hook` 
 
 ## Redaction at write time
 
-Redaction runs before an event is queued, in `src/lib/server/services/diagnostics/redaction.ts`. The pattern pass lives in `src/lib/shared/diagnostics/patterns.ts`, so the browser can run it on a pasted prompt. The store, view and report only ever see redacted data.
+The [event redactor](../src/lib/server/services/diagnostics/redaction.ts) validates and redacts each event before it enters the queue. [Text redaction](../src/lib/server/services/diagnostics/text-redaction.ts) matches sensitive text and checks provider IDs and codes. The pattern pass lives in `src/lib/shared/diagnostics/patterns.ts`, so the browser can run it on a pasted prompt. The store, view and report only ever see redacted data.
 
 1. **Allowlist, not denylist.** Callers pass typed fields. No `Error.message`, stack, header set, request body or raw response object is accepted. `handleError` and the outer `catch` record the route ID, method, status and the error's class name, plus a valid `code`.
 2. **Pipeline for a provider response:**
