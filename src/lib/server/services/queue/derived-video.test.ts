@@ -24,12 +24,13 @@ import { imageJobStore } from "../../db/image-job-store";
 import { type Installation, openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
 import type { CheckFetch } from "../../providers/connection-check";
+import { seedanceFrameIssuanceDigests } from "../../providers/poyo/seedance-frame-calibrations";
 import { historicalSeedanceIssuers } from "../../providers/poyo/text-frame-calibrations";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
 import { createJobTracking } from "../jobs/tracking";
 import { sentinelPrompts } from "../prompts/sentinel.fixture";
 import { createVideoAccess } from "../providers/video-access";
-import { contractReader } from "./contract";
+import { contractFrameAllowance, contractReader } from "./contract";
 import {
 	createDerivedVideoQueue,
 	type DerivedVideoOptions,
@@ -702,28 +703,51 @@ test("Seedance 2 refuses a current 14-second frame exception before any claim or
 	expect(seen.posts).toBe(0);
 });
 
+for (const [orientation, allowance] of [
+	["4:3", "seedance-2-1080p-4x3-v1"],
+	["3:4", "seedance-2-1080p-3x4-v1"],
+] as const) {
+	test(`Seedance 2 G14b ${orientation} replays after restart on the G14c projection`, async () => {
+		const seen = calls();
+		const historical = qualifiedSeedance2FixtureRow();
+		expect(seedanceFrameIssuanceDigests).toContain(historical.contract);
+		const { queue } = await connected(seen, {
+			rows: withRow("seedance-2", () => historical),
+		});
+		const live = reviewed("seedance-2");
+		const input = {
+			...live,
+			draft: { ...live.draft, options: { ...live.draft.options, aspect_ratio: orientation } },
+		};
+		const review = await queue.review("owner", input);
+		if (!("token" in review)) throw new Error("Missing historical Review.");
+		const request = { ...input, token: review.token, acceptUnknown: true };
+		const claimed = await queue.submit("owner", request);
+		if (!("jobId" in claimed)) throw new Error(JSON.stringify(claimed));
+
+		jobs?.close();
+		jobs = undefined;
+		await db.close();
+		db = await openInstallation(directory);
+		const reopened = await studio(seen);
+		expect(rowOf("seedance-2").contract).not.toBe(historical.contract);
+		expect(await reopened.queue.submit("owner", request)).toEqual(claimed);
+		expect(seen.posts).toBe(1);
+		const [job] = await imageJobStore(db).list();
+		expect(job.id).toBe(claimed.jobId);
+		const stored = JSON.parse(job.contract ?? "{}");
+		expect(stored.rowDigest).toBe(historical.contract);
+		expect(stored.frameCell).toBeUndefined();
+		expect(contractFrameAllowance(job)).toBe(allowance);
+	});
+}
+
 test("G14c claims bind the exact new wire cell and stale unused claims cannot dispatch after a re-pin", async () => {
-	const [
-		{ deriveRows },
-		{ textFrameCandidate, shippedRow },
-		{ textFrameIssuer },
-		{ contractFrameAllowance },
-	] = await Promise.all([
-		import("../../../../../scripts/media-catalog/derive"),
-		import("../../../../../scripts/media-catalog/queue-build"),
-		import("../../providers/poyo/text-frame-calibrations"),
-		import("./contract"),
-	]);
 	const model = "flux-3/text-to-video";
-	const source = deriveRows().find((row) => row.model === model);
-	const candidate = source && textFrameCandidate(source);
-	if (!candidate) throw new Error("Missing FLUX candidate.");
-	const issuer = textFrameIssuer(model, candidate.contract);
-	let current: VideoQueueRow | undefined = shippedRow(candidate) as VideoQueueRow;
+	let current: VideoQueueRow | undefined = rowOf(model);
 	const seen = calls();
 	const { queue } = await connected(seen, {
 		rows: withRow(model, () => current),
-		frameIssuers: [issuer],
 	});
 	const ratio = (value: string) => {
 		const live = reviewed(model);
@@ -752,7 +776,7 @@ test("G14c claims bind the exact new wire cell and stale unused claims cannot di
 		resolution: "1080p",
 		aspect_ratio: "21:9",
 	});
-	expect(contractFrameAllowance(job, [issuer])).toBe("flux-3-text-1080p-21x9-v1");
+	expect(contractFrameAllowance(job)).toBe("flux-3-text-1080p-21x9-v1");
 	current = { ...current, contract: "a".repeat(64) };
 	expect(
 		await queue.submit("owner", { ...tall, token: unused.token, acceptUnknown: true }),

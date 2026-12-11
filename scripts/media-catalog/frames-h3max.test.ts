@@ -94,7 +94,7 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		expect(typeof built === "object" && built.frames?.length).toBe(1);
 	});
 
-	test("the 39 text-to-video contract digests include the G14b Seedance text qualification", () => {
+	test("the 39 text-to-video contract digests include the G14c text qualifications", () => {
 		const server = JSON.parse(readFileSync(videoQueuePath, "utf8")) as {
 			rows: { key: { operation: string }; contract: string }[];
 		};
@@ -114,11 +114,12 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// (`67fdfbc8…` before), then words Omni Flash's as far as Google's inline delivery goes and
 		// names Lite's check as text-to-video (`2e4369d9…` before). Host documentation's frame sizes
 		// then queue Hailuo 02's and Kling O3 Standard's and Pro's text (`0e8045a6…` before).
+		// G14c opens five text cells on the Seedance 2 and FLUX 3 contracts (`bfd840e7…` before).
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("bfd840e7f0f893faf992787fa9f1f919cd0fa9af6e5154502e598e1772167807");
+		).toBe("475ea3513ff3cde2c6410bd038b42e63a65a1d83d3d10a683d56b975a49c7720");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

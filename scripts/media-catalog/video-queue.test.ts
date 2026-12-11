@@ -730,14 +730,12 @@ describe("G14 §8 tests 6 and 7 on the rows G7 offers (T8)", () => {
 			["1440p 16:9", "1440p 9:16", "1440p auto", "4k 16:9", "4k 9:16", "4k auto"].sort(),
 		);
 		expect(envelope("veo3.1-lite")).toEqual(["4k 16:9"]);
-		expect(envelope("flux-3/text-to-video")).toEqual(
-			["1080p 16:9", "1080p 21:9", "1080p 2:1", "1080p 9:16"].sort(),
-		);
-		expect(envelope("seedance-2")).toEqual(["1080p 21:9"]);
+		expect(envelope("flux-3/text-to-video")).toEqual([]);
+		expect(envelope("seedance-2")).toEqual([]);
 		const seedance = entry("seedance-2");
-		expect(seedance.cells?.offered).toHaveLength(17);
-		expect(seedance.cells?.held).toHaveLength(11);
-		for (const aspect_ratio of ["4:3", "3:4"])
+		expect(seedance.cells?.offered).toHaveLength(18);
+		expect(seedance.cells?.held).toHaveLength(10);
+		for (const aspect_ratio of ["4:3", "3:4", "21:9"])
 			expect(seedance.cells?.offered).toContainEqual({ resolution: "1080p", aspect_ratio });
 		expect(held("seedance-2").filter(({ state }) => state === "unknown")).toEqual(
 			["480p", "720p", "1080p"].map((resolution) => ({
@@ -774,17 +772,17 @@ describe("G14 §8 tests 6 and 7 on the rows G7 offers (T8)", () => {
 		const flux = entry("flux-3/text-to-video") as unknown as VideoQueueRow;
 		expect(flux.cells?.offered).toContainEqual({ resolution: "1080p", aspect_ratio: "1:1" });
 		expect(held("flux-3/text-to-video")).toContainEqual({
-			cell: "1080p 16:9",
-			state: "pending",
-			envelope: true,
-			question: undefined,
+			cell: "1080p auto",
+			state: "unknown",
+			envelope: false,
+			question: 11,
 		});
 		const at1080 = { ...createDerivedVideoDraft(flux).options, resolution: "1080p" };
 		expect(selectableValue(flux, at1080, "aspect_ratio", "1:1")).toBe(true);
-		expect(selectableValue(flux, at1080, "aspect_ratio", "16:9")).toBe(false);
+		expect(selectableValue(flux, at1080, "aspect_ratio", "auto")).toBe(false);
 		const refused = validateDerivedVideoDraft(flux, {
 			...createDerivedVideoDraft(flux, "A kite over dunes"),
-			options: { ...at1080, aspect_ratio: "16:9" },
+			options: { ...at1080, aspect_ratio: "auto" },
 		});
 		expect(refused.ok).toBe(false);
 		expect(held("veo3.1-lite")).toEqual([
