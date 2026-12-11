@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { tabulate } from "../../../../src/lib/shared/media-catalog/projection-tables.ts";
 import {
 	decodeToapisPricingFeed,
@@ -28,16 +29,17 @@ const publishedByteLimit = 16 * 1024;
 const publishedBytes = (feed: ToapisPricingFeed) =>
 	new TextEncoder().encode(`${JSON.stringify(feed)}\n`).byteLength;
 
-async function readPage(
+async function readPublicPage(
 	fetchSource: SourceFetch,
 	url: string,
 	clock: () => Date,
-): Promise<ReceivedPage> {
+	mediaType: "text/html" | "text/markdown",
+) {
 	const response = await fetchSource(url, {
 		method: "GET",
 		credentials: "omit",
 		redirect: "error",
-		headers: { Accept: "text/html", "Accept-Language": "en" },
+		headers: { Accept: mediaType, "Accept-Language": "en" },
 		signal: AbortSignal.timeout(5_000),
 	});
 	const receivedMs = clock().getTime();
@@ -51,9 +53,9 @@ async function readPage(
 		await body?.cancel().catch(() => {});
 		throw new Throttled("The ToAPIs public page returned a challenge.");
 	}
-	if (!body || !/^text\/html(?:\s*;|$)/i.test(headers.get("content-type") ?? "")) {
+	if (!body || headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== mediaType) {
 		await body?.cancel().catch(() => {});
-		throw new Error("Expected HTML from the ToAPIs public page.");
+		throw new Error(`Expected ${mediaType} from the ToAPIs public page.`);
 	}
 	const age = headers.get("age");
 	const cacheAgeSeconds = age === null ? null : Number(age);
@@ -63,22 +65,51 @@ async function readPage(
 	}
 
 	const reader = body.getReader();
-	const decoder = new TextDecoder("utf-8", { fatal: true });
-	let html = "";
+	const chunks: Uint8Array[] = [];
 	let bytesRead = 0;
 	try {
 		while (true) {
 			const { done, value } = await reader.read();
-			if (done) return { html: html + decoder.decode(), cacheAgeSeconds, receivedMs };
+			if (done) return { bytes: Buffer.concat(chunks, bytesRead), cacheAgeSeconds, receivedMs };
 			bytesRead += value.byteLength;
 			if (bytesRead > maxBodyBytes) throw new Error("ToAPIs public page exceeds the size limit.");
-			html += decoder.decode(value, { stream: true });
+			chunks.push(value);
 		}
 	} catch (error) {
 		await reader.cancel().catch(() => {});
 		throw error;
 	} finally {
 		reader.releaseLock();
+	}
+}
+
+async function readPage(
+	fetchSource: SourceFetch,
+	url: string,
+	clock: () => Date,
+): Promise<ReceivedPage> {
+	const { bytes, ...timing } = await readPublicPage(fetchSource, url, clock, "text/html");
+	return { html: new TextDecoder("utf-8", { fatal: true }).decode(bytes), ...timing };
+}
+
+async function ordinaryMarkdownGap(
+	evidence: NonNullable<GuideSpec["ordinaryTask"]>,
+	fetchSource: SourceFetch,
+	clock: () => Date,
+): Promise<Gap | undefined> {
+	if (!evidence.markdownSha256) return "changed";
+	try {
+		const { bytes } = await readPublicPage(
+			fetchSource,
+			evidence.markdownUrl,
+			clock,
+			"text/markdown",
+		);
+		if (createHash("sha256").update(bytes).digest("hex") !== evidence.markdownSha256)
+			return "changed";
+	} catch {
+		// The separate docs host can fail while the model-guide site is still reachable.
+		return "unavailable";
 	}
 }
 
@@ -91,6 +122,7 @@ function receiptDelay(page: ReceivedPage, observedMs: number) {
 export async function collectToapisPricing(
 	fetchSource: SourceFetch = fetch,
 	now: Date | (() => Date) = () => new Date(),
+	bestEffort: readonly GuideSpec[] = bestEffortGuides,
 ): Promise<ToapisPricingFeed> {
 	const clock = typeof now === "function" ? now : () => now;
 	const conversion = await readPage(fetchSource, conversionSourceUrl, clock);
@@ -104,10 +136,17 @@ export async function collectToapisPricing(
 	const gaps: Record<string, Gap> = {};
 	const read: Guide[] = [];
 	let throttled = false;
-	for (const spec of bestEffortGuides) {
+	for (const spec of bestEffort) {
 		if (throttled) {
 			gaps[spec.model] = "unavailable";
 			continue;
+		}
+		if (spec.ordinaryTask) {
+			const gap = await ordinaryMarkdownGap(spec.ordinaryTask, fetchSource, clock);
+			if (gap) {
+				gaps[spec.model] = gap;
+				continue;
+			}
 		}
 		let page: ReceivedPage;
 		try {
@@ -168,7 +207,7 @@ export async function collectToapisPricing(
 	const accepted = [...required];
 	const worstGaps = (joining?: Guide) =>
 		Object.fromEntries(
-			bestEffortGuides
+			bestEffort
 				.filter(({ model }) => model !== joining?.spec.model)
 				.filter(({ model }) => !accepted.some(({ spec }) => spec.model === model))
 				.map(({ model }) => [model, "unavailable" as const]),

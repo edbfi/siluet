@@ -143,3 +143,37 @@ test("the Nano Banana 3 Standard rate covers neither a fifteenth reference nor O
 		});
 	}
 });
+
+test.each(["upscale", "layer"])("the Standard estimate refuses a forced %s task", (task) => {
+	const { row, input } = imageRequest("gemini-nano-banana-3", { "metadata.resolution": "2K" }, 1);
+	expect(estimateDerivedPrice({ toapis: feed }, row, { ...input, task }, now)).toMatchObject({
+		status: "unknown",
+		reason: "unsupported-input",
+	});
+});
+
+test("Standard's ordinary rate requires one supported output and compatible reference terms", () => {
+	const model = "gemini-nano-banana-3";
+	const { row, input } = imageRequest(model, { "metadata.resolution": "2K" });
+	for (const change of [
+		{ n: 2 },
+		{ metadata: { resolution: "8K" } },
+		{ metadata: { resolution: "3K" } },
+	]) {
+		expect(estimateDerivedPrice({ toapis: feed }, row, { ...input, ...change }, now).status).toBe(
+			"unknown",
+		);
+	}
+	expect(estimateDerivedPrice({}, row, input, now)).toMatchObject({
+		status: "unknown",
+		reason: "missing-feed",
+	});
+	const incompatible = {
+		...feed,
+		models: { ...feed.models, [model]: { ...feed.models[model], references: { covered: 1 } } },
+	};
+	expect(estimateDerivedPrice({ toapis: incompatible }, row, input, now)).toMatchObject({
+		status: "unknown",
+		reason: "rate-unavailable",
+	});
+});

@@ -3,13 +3,13 @@
 Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27, to `31c3c39` on 2026-12-09 and to `c7d4ccd` on 2026-12-10, with its OpenAPI specs re-read that day) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
-Expanded keys: 715, of which Poyo.ai 358 (16 verified) and ToAPIs 357 (19 verified). Engine slices hold 479, Phase 3 170 and evidence questions 66. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
+Expanded keys: 718, of which Poyo.ai 358 (16 verified) and ToAPIs 360 (19 verified). Engine slices hold 479, Phase 3 173 and evidence questions 66. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 35, contract-covered 231, pending 347, unsupported 20, unknown 82. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 2870 (Poyo.ai 2040, ToAPIs 830); verified 150, contract-covered 988, pending 1126, unsupported 0, unknown 606. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 35, contract-covered 231, pending 350, unsupported 20, unknown 82. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 2870 (Poyo.ai 2040, ToAPIs 830); verified 150, contract-covered 988, pending 1126, unsupported 0, unknown 606. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
 The 4 verified ToAPIs operations each add one placeholder item until their page descriptors type their options. Each is pending, and its operation counts as an incomplete composer (C).
 
-**Tag-blocking count: 555.** It counts operations, not options: Blocking operations (A) 385; untested classes (B) 15; local-file kinds (B-local) 4; operations that can queue with an incomplete composer (C) 72; operations that can queue with output Gallery cannot save yet (D) 79; items a guard catches (E) 0.
+**Tag-blocking count: 558.** It counts operations, not options: Blocking operations (A) 388; untested classes (B) 15; local-file kinds (B-local) 4; operations that can queue with an incomplete composer (C) 72; operations that can queue with output Gallery cannot save yet (D) 79; items a guard catches (E) 0.
 
 Untested classes: Poyo.ai image: oneOf, elements, anyOf, nested object; Poyo.ai video: reference video, reference audio, frames beside references, elements, more than 10 references; ToAPIs image: nested object, number, free text; ToAPIs video: number, nested object, free text. Local-file kinds: ToAPIs image: local GIF; ToAPIs video: local audio (WAV), local source video (MP4), local reference video (MP4).
 
@@ -97,9 +97,10 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | P3 · audio and avatar inputs | Poyo.ai | `public-avatar-and-text-to-video` | 2 |  |
 | P3 · draft and draft-to-final chain | ToAPIs | `draft-to-final-video` | 1 |  |
 | P3 · draft and draft-to-final chain | ToAPIs | `draft-video-generation` | 1 |  |
-| P3 · image upscaling | ToAPIs | `image-upscaling` | 1 |  |
+| P3 · image upscaling | ToAPIs | `image-upscaling` | 2 |  |
 | P3 · layer decomposition | Poyo.ai | `image-layer-decomposition` | 1 |  |
-| P3 · layer decomposition | ToAPIs | `image-layer-decomposition` | 2 |  |
+| P3 · layer decomposition | ToAPIs | `image-layer-decomposition` | 3 |  |
+| P3 · layer decomposition | ToAPIs | `text-to-layered-image` | 1 |  |
 | P3 · mask, markup and localized edits | Poyo.ai | `mask-image-edit` | 10 |  |
 | P3 · mask, markup and localized edits | Poyo.ai | `localized-mask-image-edit` | 1 |  |
 | P3 · mask, markup and localized edits | ToAPIs | `mask-image-edit` | 5 |  |
@@ -415,6 +416,10 @@ G10a read the docs index, the model list, the public catalog and the 31 ToAPIs p
 **Reference edits.** G10b and the Nano Banana 3 slice type 34 ordinary edits and bind each model's count and local file limits. H3 qualifies 16 references with one output. Kling Image 4.0 documents array order and lowers the prompt cap at eight references. Its 8K tier remains held on both operations because ToAPIs does not document 8K dimensions. The four status-route questions and the two Flux Kontext output-count questions also apply to their edits. Seedream 5.5's shipped edit now has typed coverage. The release counter classifies the remaining operations and classes in the summary above.
 
 **ToAPIs image prices.** Review uses the bundled public global-site rate for the exact model and tier. An unmatched tier, an unpriced reference count or enabled Gemini grounding requires unknown-cost consent. Kling and Qwen rates can vary by account region. On 2026-12-10 the Standard guide's visible and embedded rates agreed at $0.02, $0.025 and $0.04 per request for 1K, 2K and 4K. Its quote data marks the 0–14 reference count as routing-only. The pinned API page above confirms both operations share the rate, including references (lines 82 and 317). Review quotes these tiers with fresh evidence and asks for unknown-cost consent after expiry. 8K stays held by Save and Official's token-billed total remains unknown. [Standard model guide](https://toapis.com/model-guide/gemini-nano-banana-3)
+
+### ToAPIs Nano Banana 3 Standard re-pin, 2026-12-11
+
+The Standard generation Markdown moved from `237c82b…` to `bec2d518…`. Both ordinary operations omit `task`, keep the one-image request and Save contract, and now document settlement per delivered image with up to 14 included references. The re-pin adds three pending Phase 3 keys under D11 (image upscaling, text-to-layer generation and reference-image splitting). Coverage moves from 715 to 718 keys and from 555 to 558 tag blockers (A +3). The two ordinary 8K cells stay held under G13d. The separate image-status lifecycle re-pin belongs to the Qwen refresh. [Pricing amendment](SPEC-toapis-nano-banana-3-pricing.md)
 
 **Ledger follow-ups.** The 5.0 and 5.0 Pro pages accept `doubao-seedream-5-0-lite` and `doubao-seedream-5-0-pro-global` as `model` values, whose ledger rows are still discovery-only.
 
@@ -984,8 +989,8 @@ Public links follow the existing wire contract and remain unchecked. Local files
 | toapis | `flux-2-pro` | `POST /v1/images/generations` | `reference-image-edit` | `image_urls` | WebP | Local file | Held — local format unqualified for this key | - Supports JPEG, PNG, and WebP; up to 30 MB per image via ToAPIs upload and mirroring (`3df7deccb427d7328800b118d003119d8b4cae19f74180e1e8a50d4ef9aab9ec`) |
 | toapis | `gemini-nano-banana-2.1` | `POST /v1/images/generations` | `reference-image-edit` | `image_urls` | WebP | Public URL | Offered unchecked | Maximum 20 MB per image. Supported formats: .jpeg, .jpg, .png, .webp, .heic, .heif. (`92f1317cd52498bf658c2698e1a8606a83946bd1f5afabd38cf5fe6a39869175`) |
 | toapis | `gemini-nano-banana-2.1` | `POST /v1/images/generations` | `reference-image-edit` | `image_urls` | WebP | Local file | Held — local format unqualified for this key | Maximum 20 MB per image. Supported formats: .jpeg, .jpg, .png, .webp, .heic, .heif. (`92f1317cd52498bf658c2698e1a8606a83946bd1f5afabd38cf5fe6a39869175`) |
-| toapis | `gemini-nano-banana-3` | `POST /v1/images/generations` | `reference-image-edit` | `image_urls` | WebP | Public URL | Offered unchecked | Maximum `20 MB` per image; supported formats: `.jpeg`, `.jpg`, `.png`, `.webp`. (`237c82b31673c630744a3c28b5113d773e9fec76d6bf5e8b5e4bf390cb8f3a5b`) |
-| toapis | `gemini-nano-banana-3` | `POST /v1/images/generations` | `reference-image-edit` | `image_urls` | WebP | Local file | Held — local format unqualified for this key | Maximum `20 MB` per image; supported formats: `.jpeg`, `.jpg`, `.png`, `.webp`. (`237c82b31673c630744a3c28b5113d773e9fec76d6bf5e8b5e4bf390cb8f3a5b`) |
+| toapis | `gemini-nano-banana-3` | `POST /v1/images/generations` | `reference-image-edit` | `image_urls` | WebP | Public URL | Offered unchecked | Maximum `20 MB` per image; supported formats: `.jpeg`, `.jpg`, `.png`, `.webp`. (`bec2d518684c01fb9f67d252be7e9a83d2151d81ae2aeebd9d82e3d12c22f735`) |
+| toapis | `gemini-nano-banana-3` | `POST /v1/images/generations` | `reference-image-edit` | `image_urls` | WebP | Local file | Held — local format unqualified for this key | Maximum `20 MB` per image; supported formats: `.jpeg`, `.jpg`, `.png`, `.webp`. (`bec2d518684c01fb9f67d252be7e9a83d2151d81ae2aeebd9d82e3d12c22f735`) |
 | toapis | `gemini-nano-banana-3-official` | `POST /v1/images/generations` | `reference-image-edit` | `image_urls` | WebP | Public URL | Offered unchecked | max `20 MB` per image; supports `JPEG`, `PNG`, and `WebP`. (`44c44d574b9ece676455fb5e620d6e2406aa433f3e86a0fc57a27c72c4efd5bb`) |
 | toapis | `gemini-nano-banana-3-official` | `POST /v1/images/generations` | `reference-image-edit` | `image_urls` | WebP | Local file | Held — local format unqualified for this key | max `20 MB` per image; supports `JPEG`, `PNG`, and `WebP`. (`44c44d574b9ece676455fb5e620d6e2406aa433f3e86a0fc57a27c72c4efd5bb`) |
 | toapis | `gpt-image-2.5-flare` | `POST /v1/images/generations` | `reference-image-edit` | `image_urls` | WebP | Public URL | Offered unchecked | Optional list of reference image URLs for image-to-image generation (up to 10 images). The images must be reachable by the server. Only image URLs are supported: local file uploads and base64 images are not accepted. Maximum 20 MB per reference image (platform limit; model official limit is 50 MB); supports PNG, JPEG, and WebP. For local images, obtain a URL first through the [Upload Image API](/docs/en/api-reference/uploads/images). (`26dd05d63beb2c638739442dc73131e467b98a7b8d70819578f0ae0db05dd51b`) |

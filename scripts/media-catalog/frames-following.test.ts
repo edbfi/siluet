@@ -279,7 +279,8 @@ describe("T5: the input-following rows without a ratio", () => {
 				2 - // Host and maker frame documentation (2026-12-10) lifts nine frame holds.
 				12 + // C1 covers five net pending items and seven unknown items.
 				7 - // ToAPIs Wan 2.6 adds eight uncovered options and clears one pending key.
-				5, // G14c covers five pending text cells.
+				5 + // G14c covers five pending text cells.
+				3, // Nano Banana 3 Standard adds three pending Phase 3 keys.
 		);
 	});
 });
@@ -532,7 +533,8 @@ describe("T6: the input-following rows with a ratio", () => {
 				2 - // Host and maker frame documentation (2026-12-10) lifts nine frame holds.
 				12 + // C1 covers five net pending items and seven unknown items.
 				7 - // ToAPIs Wan 2.6 adds eight uncovered options and clears one pending key.
-				5, // G14c covers five pending text cells.
+				5 + // G14c covers five pending text cells.
+				3, // Nano Banana 3 Standard adds three pending Phase 3 keys.
 		);
 	});
 });
@@ -751,7 +753,8 @@ describe("T7: the explicit-ratio rows", () => {
 				2 - // Host and maker frame documentation (2026-12-10) lifts nine frame holds.
 				12 + // C1 covers five net pending items and seven unknown items.
 				7 - // ToAPIs Wan 2.6 adds eight uncovered options and clears one pending key.
-				5, // G14c covers five pending text cells.
+				5 + // G14c covers five pending text cells.
+				3, // Nano Banana 3 Standard adds three pending Phase 3 keys.
 		);
 	});
 });

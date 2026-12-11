@@ -3002,10 +3002,16 @@
 					"ids": ["gemini-nano-banana-3"],
 					"media": "image",
 					"route": "POST /v1/images/generations",
-					"operations": ["text-to-image", "reference-image-edit"],
+					"operations": [
+						"text-to-image",
+						"reference-image-edit",
+						"image-upscaling",
+						"text-to-layered-image",
+						"image-layer-decomposition"
+					],
 					"contract": "documented",
 					"sources": ["banana3"],
-					"variant": "Standard edition: image_urls takes 0–14 public references; metadata.resolution 1K, 2K, 4K or 8K, with no stated 8K dimensions; background auto, transparent or opaque since 2026-12-10 (lines 91–103). Mask, grounding, thinking and multi-turn fields are refused (line 138, read 2026-12-10)."
+					"variant": "Standard operations omit task and bill one delivered image with 0–14 included references (lines 60, 86, 104, 170, 571). The 1K–8K tiers have no exact 8K dimensions (line 147). Background accepts auto, transparent or opaque (line 118). Mask, grounding, thinking and multi-turn fields are refused (line 162). task: \"upscale\" takes one image and no prompt, requires 2K, 4K or 8K, and delivers one image (lines 62, 311, 564). task: \"layer\" generates bitmap layers from a prompt without references or splits 1–14 reference images, and delivers up to 30 layers (lines 156, 262, 285, 563, 573)."
 				},
 				{
 					"ids": ["gemini-nano-banana-3-official"],

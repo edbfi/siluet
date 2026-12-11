@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { bestEffortGuides, requiredGuides } from "./catalog.ts";
 import { readGuide } from "./guide.ts";
 import {
+	bananaGuide,
+	bananaRates,
 	flightScripts,
 	type GuidePage,
 	gptImage25Flare,
@@ -13,6 +15,7 @@ import {
 	seedream40,
 	seedream50Pro,
 	seedream55,
+	taskModeSelector,
 } from "./guide-pages.ts";
 
 const [seedreamSpec, seedanceSpec] = requiredGuides;
@@ -473,4 +476,130 @@ test.each([
 	["a per-request guide billed by tokens", { ...grokImage20, unit: "1M total tokens" }],
 ])("rejects %s", (_reason, page) => {
 	expect(() => readGuide(guidePage(page as GuidePage), guideSpec(page.model))).toThrow("changed");
+});
+
+const standardSpec = guideSpec(bananaGuide.model);
+const bananaRecord = (change: (record: Record<string, unknown>) => unknown): GuidePage => ({
+	...bananaGuide,
+	record: (value) => change(bananaGuide.record(value)),
+});
+const bananaRow = (index: number, patch: Record<string, unknown>) =>
+	bananaRecord((value) => ({
+		...value,
+		rows: rows(value).map((row, at) => (at === index ? { ...row, ...patch } : row)),
+	}));
+
+test("the ordinary table selects the Standard rows even when other modes share their rates", () => {
+	const scrambled = bananaRecord((value) => ({ ...value, rows: rows(value).reverse() }));
+	expect(readGuide(guidePage(scrambled), standardSpec)).toEqual({
+		rates: bananaRates.map(([resolution, usd]) => ({ tier: { resolution }, usd: String(usd) })),
+		references: { covered: 14 },
+	});
+});
+
+test("an explicit zero reference surcharge agrees with the Standard terms", () => {
+	const guide = {
+		...tier(bananaGuide, 2, { quote: { input_image_unit_price: 0 } }),
+		capabilities: { reference_image: { input_image_unit_price: 0 } },
+	};
+	expect(readGuide(guidePage(guide), standardSpec).references).toEqual({ covered: 14 });
+});
+
+test.each([
+	["missing selector", { ...bananaGuide, controls: "" }],
+	["selector outside the card", { ...bananaGuide, controls: "", tail: taskModeSelector() }],
+	["upscale selected", { ...bananaGuide, controls: taskModeSelector("Image Upscale") }],
+	["layer selected", { ...bananaGuide, controls: taskModeSelector("Layered Images") }],
+	[
+		"two modes selected",
+		{
+			...bananaGuide,
+			controls: taskModeSelector().replace('false">Image Upscale', 'true">Image Upscale'),
+		},
+	],
+	["duplicate selector", { ...bananaGuide, controls: taskModeSelector() + taskModeSelector() }],
+	[
+		"conflicting reference selector",
+		{ ...bananaGuide, referenceToggle: { none: true, with: false } },
+	],
+	[
+		"conflicting reference select",
+		{
+			...bananaGuide,
+			controls: `${taskModeSelector()}<select aria-label="Reference images"></select>`,
+		},
+	],
+	[
+		"a second task control with another role",
+		{ ...bananaGuide, controls: `${taskModeSelector()}<select aria-label="Task Mode"></select>` },
+	],
+	["upscale key without task in its parameters", bananaRow(4, { params: { resolution: "2K" } })],
+	["inconsistent resolution", bananaRow(5, { key: "resolution=2K|task=upscale" })],
+	["inconsistent task value", bananaRow(4, { key: "resolution=2K|task=layer" })],
+	[
+		"unknown task",
+		bananaRow(4, { key: "resolution=2K|task=other", params: { resolution: "2K", task: "other" } }),
+	],
+	[
+		"ambiguous parameters",
+		bananaRow(4, { params: { resolution: "2K", task: "upscale", input_image_count: 1 } }),
+	],
+	["duplicate ordinary tier", bananaRow(4, { key: "resolution=2K", params: { resolution: "2K" } })],
+	[
+		"missing ordinary 8K",
+		bananaRecord((value) => ({ ...value, rows: rows(value).filter((_, index) => index !== 3) })),
+	],
+	["different charge type alone", tier(bananaGuide, 2, { quote: { charge_type: "per_request" } })],
+	["different embedded unit", tier(bananaGuide, 2, { quote: { unit: "req" } })],
+	["different visible unit", { ...bananaGuide, shownUnit: "req" }],
+	["different billing basis", tier(bananaGuide, 2, { quote: { price_basis: "requests" } })],
+	["different result count", tier(bananaGuide, 2, { quote: { max_results: 2 } })],
+	[
+		"different result rate",
+		tier(bananaGuide, 2, {
+			quote: { result_rates: { default: { conditions: { resolution: "4K" }, unit_price: 0.06 } } },
+		}),
+	],
+	["estimated deposit", tier(bananaGuide, 2, { quote: { estimated_price: 0.16 } })],
+	[
+		"ordinary quote surcharge",
+		{
+			...bananaGuide,
+			tiers: bananaGuide.tiers.map((row) => ({ ...row, quote: { input_image_unit_price: 0.01 } })),
+		},
+	],
+	[
+		"reference capability surcharge",
+		{ ...bananaGuide, capabilities: { reference_image: { input_image_unit_price: 0.01 } } },
+	],
+	[
+		"nonrouting input count",
+		bananaRecord((value) => ({
+			...value,
+			param_schema: {
+				input_image_count: { type: "integer", min: 0, max: 14, affects: ["pricing"] },
+			},
+		})),
+	],
+	[
+		"different input count maximum",
+		bananaRecord((value) => ({
+			...value,
+			param_schema: {
+				input_image_count: { type: "integer", min: 0, max: 10, affects: ["routing"] },
+			},
+		})),
+	],
+	["unreadable price", tier(bananaGuide, 3, { shown: "Quoting…" })],
+	["different displayed 8K price", tier(bananaGuide, 3, { shown: "$0.07" })],
+	["upscale table beside ordinary controls", { ...bananaGuide, tiers: bananaGuide.tiers.slice(1) }],
+	[
+		"layer table beside ordinary controls",
+		{
+			...bananaGuide,
+			tiers: bananaGuide.tiers.map((row) => ({ ...row, shown: `$${row.unitPrice * 4}` })),
+		},
+	],
+] satisfies [string, GuidePage][])("gaps Standard for %s", (_, guide) => {
+	expect(() => readGuide(guidePage(guide), standardSpec)).toThrow();
 });

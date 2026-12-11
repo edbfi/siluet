@@ -33,16 +33,13 @@ function readTree(html: string): Node {
 		.on("*", {
 			element(element) {
 				const node: Node = { tag: element.tagName, children: [] };
+				node.role = element.getAttribute("role");
+				node.label = element.getAttribute("aria-label");
 				if (element.tagName === "link") {
 					node.rel = element.getAttribute("rel");
 					node.href = element.getAttribute("href");
 				} else if (element.tagName === "section") node.id = element.getAttribute("id");
-				else if (element.tagName === "p") node.role = element.getAttribute("role");
-				else if (element.tagName === "div") {
-					node.role = element.getAttribute("role");
-					node.label = element.getAttribute("aria-label");
-				} else if (element.tagName === "button")
-					node.pressed = element.getAttribute("aria-pressed");
+				else if (element.tagName === "button") node.pressed = element.getAttribute("aria-pressed");
 				stack[stack.length - 1].children.push(node);
 				if (!element.canHaveContent || element.selfClosing) return;
 				stack.push(node);
@@ -226,14 +223,67 @@ function readCostExamples(root: Node): [string, string][] {
  * reference images" alone selected, or in another state.
  */
 function readReferenceToggle(card: Node): "absent" | "none" | "other" {
-	const groups = findAll(
-		card,
-		(node) => node.tag === "div" && node.role === "group" && node.label === "Reference images",
+	const groups = labelledControls(card, "Reference images").filter(
+		(node) => node.tag === "div" && node.role === "group",
 	);
 	if (!groups.length) return "absent";
-	const buttons = groups.length === 1 ? findAll(groups[0], byTag("button")) : [];
-	const state = buttons.map((button) => `${normalize(textOf(button))}=${button.pressed}`).join();
-	return state === "No reference images=true,With reference images=false" ? "none" : "other";
+	return selectorStates(groups).join() === "No reference images=true,With reference images=false"
+		? "none"
+		: "other";
+}
+
+const labelledControls = (card: Node, label: string) =>
+	findAll(card, (node) => node.label === label);
+
+function selectorStates(groups: readonly Node[]): string[] {
+	const buttons =
+		groups.length === 1 && groups[0].role === "group" ? findAll(groups[0], byTag("button")) : [];
+	return buttons.map((button) => `${normalize(textOf(button))}=${button.pressed}`);
+}
+
+/** The Standard guide embeds ordinary, upscale and layer rows under a single pricing card. */
+function ordinaryRows(
+	rows: readonly unknown[],
+	shown: readonly PriceRow[],
+	resolutions: readonly string[],
+	changed: (what: string) => Error,
+) {
+	const ordinary = new Map<string, Record<string, unknown>>();
+	for (const row of rows) {
+		if (!isRecord(row) || !isRecord(row.params)) throw changed("unreadable task parameters");
+		const { resolution, task } = row.params;
+		const hasTask = Object.hasOwn(row.params, "task");
+		if (
+			typeof resolution !== "string" ||
+			!resolutions.includes(resolution) ||
+			Object.keys(row.params).length !== (hasTask ? 2 : 1)
+		)
+			throw changed("unexpected task parameters");
+		const resolutionKey = `resolution=${resolution}`;
+		if (hasTask) {
+			if (task !== "upscale" && task !== "layer") throw changed("unknown task mode");
+			if (
+				row.key !== `${resolutionKey}|task=${task}` &&
+				row.key !== `task=${task}|${resolutionKey}`
+			)
+				throw changed("the row key and task parameters disagree");
+			continue;
+		}
+		if (row.key !== resolutionKey) throw changed("the row key and task parameters disagree");
+		if (ordinary.has(resolution)) throw changed("an ordinary tier appears twice");
+		ordinary.set(resolution, row);
+	}
+	if (ordinary.size !== resolutions.length || shown.length !== resolutions.length)
+		throw changed("missing ordinary tiers or a visible table for another mode");
+	const seen = new Set<string>();
+	return shown.map(({ label, group }) => {
+		const tier = label.toUpperCase();
+		const row = ordinary.get(tier);
+		if (group || !row || seen.has(tier))
+			throw changed("the visible table differs from the ordinary tiers");
+		seen.add(tier);
+		return row;
+	});
 }
 
 const referenceNote = "Includes 1 reference image.";
@@ -276,14 +326,24 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 	}
 	if (record.sales_region !== "global") throw changed("not the global site");
 	if (record.currency !== "USD") throw changed("not in USD");
-	const rows = record.rows;
-	if (!Array.isArray(rows) || rows.length !== shown.length) {
-		throw changed("its rows differ from the visible table");
-	}
+	const dataRows = record.rows;
+	if (!Array.isArray(dataRows)) throw changed("its quote rows are missing");
+	const { ordinaryTask } = spec;
+	const toggle = readReferenceToggle(card);
+	if (
+		ordinaryTask &&
+		(labelledControls(card, "Reference images").length > 0 ||
+			selectorStates(labelledControls(card, "Task Mode")).sort().join() !==
+				"Generate / Edit=true,Image Upscale=false,Layered Images=false")
+	)
+		throw changed("an ambiguous or conflicting task selector");
+	const rows = ordinaryTask
+		? ordinaryRows(dataRows, shown, ordinaryTask.resolutions, changed)
+		: dataRows;
+	if (rows.length !== shown.length) throw changed("its rows differ from the visible table");
 
 	const tokens = spec.unit === "million-total-tokens";
 	const costs = readCostExamples(main[0]);
-	const toggle = readReferenceToggle(card);
 	const seen = new Set<string>();
 	let counted: boolean | undefined;
 	let noted = 0;
@@ -294,15 +354,14 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		if (quote.model !== model) throw changed("a row quotes another model");
 		const params = row.params ?? {};
 		if (!isRecord(params)) throw changed("unreadable parameters");
-		// The included-reference allowance is pinned to per-request billing on the model page.
+		// Standard requires per-image billing, even if a different charge type quotes the same amount.
 		if (
 			tokens
 				? quote.charge_type !== "per_token" ||
 					quote.price_basis !== "total_tokens" ||
 					quote.unit !== "1m_tokens"
-				: spec.includedReferences !== undefined
-					? quote.charge_type !== "per_request"
-					: !chargesPerRequest(quote, params)
+				: (ordinaryTask || quote.charge_type !== "per_request") &&
+					!chargesForOneImage(quote, params, ordinaryTask !== undefined)
 		)
 			throw changed("another charge type");
 		const usd = decimal(quote.unit_price);
@@ -331,10 +390,11 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		const name = spec.tier.map((key) => `${key}=${tier[key].toLowerCase()}`).join("|");
 		if (seen.has(name)) throw changed(`a tier appears twice`);
 		seen.add(name);
+		const surcharge = quote.input_image_unit_price;
 		referenceRates.add(
-			quote.input_image_unit_price === undefined
+			surcharge === undefined || (ordinaryTask && surcharge === 0)
 				? undefined
-				: (decimal(quote.input_image_unit_price) ?? "invalid"),
+				: (decimal(surcharge) ?? "invalid"),
 		);
 
 		// The page shows each rate rounded to 4 places, or "Quoting…" with a Common Cost Example.
@@ -359,7 +419,10 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		const plain = note ? label.slice(0, -referenceNote.length).trim() : label;
 		if (!sameParts(plain, tier)) throw changed(`a visible label for another tier`);
 		// The table shows base rates only without references, which a per-image table must state.
-		if (quote.charge_type === "per_image" ? toggle !== "none" : toggle === "other") {
+		if (
+			!ordinaryTask &&
+			(quote.charge_type === "per_image" ? toggle !== "none" : toggle === "other")
+		) {
 			throw changed("a price table not shown without reference images");
 		}
 		// A table shown without reference images prices none.
@@ -402,23 +465,23 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 			record,
 			referenceRates,
 			counted === true,
-			spec.includedReferences,
+			ordinaryTask?.includedReferences,
 			changed,
 		),
 	};
 }
 
 /**
- * Whether a quote's rate is the charge for one request: billed per request, or per delivered image
- * with at most one result and one result rate equal to the rate. From 2026-12-09 the Seedream 5.5
+ * Whether a delivered-image rate covers the one-result request at the quoted rate.
+ * From 2026-12-09 the Seedream 5.5
  * API page says "Billing uses the per-delivered-image mode (`per_image`)", "Each output image is
  * billed by its resolution tier", and "Ordinary generation returns one image".
  */
-function chargesPerRequest(
+function chargesForOneImage(
 	quote: Record<string, unknown>,
 	params: Record<string, unknown>,
+	requireFullTier = false,
 ): boolean {
-	if (quote.charge_type === "per_request") return true;
 	if (
 		quote.charge_type !== "per_image" ||
 		quote.price_basis !== "results" ||
@@ -435,6 +498,7 @@ function chargesPerRequest(
 	return (
 		result.unit_price === quote.unit_price &&
 		isRecord(conditions) &&
+		(!requireFullTier || Object.keys(conditions).length === Object.keys(params).length) &&
 		Object.entries(conditions).every(
 			([key, value]) => Object.hasOwn(params, key) && params[key] === value,
 		)
@@ -462,7 +526,7 @@ function readReferences(
 		if (
 			counted ||
 			rowRate !== undefined ||
-			capabilityRate !== undefined ||
+			(capabilityRate !== undefined && capabilityRate !== 0) ||
 			!isRecord(count) ||
 			count.type !== "integer" ||
 			count.min !== 0 ||

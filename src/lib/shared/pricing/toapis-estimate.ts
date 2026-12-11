@@ -144,7 +144,14 @@ type Unknown = Extract<PriceEstimate, { status: "unknown" }>["reason"];
 // https://docs.toapis.com/docs/en/api-reference/images/kling-image-4.0/generation) and Qwen 3.0
 // ("rates vary by model ..., pricing region, and resolution tier",
 // https://docs.toapis.com/docs/en/api-reference/images/qwen-image-3.0/generation).
-const regionalModels = new Set(["kling-image-4.0", "qwen-image-3.0", "qwen-image-3.0-pro"]);
+// Nano Banana 3 Standard's Billing section lists mainland China and global rate lookups:
+// https://docs.toapis.com/docs/en/api-reference/images/gemini-nano-banana-3/generation#billing
+const regionalModels = new Set([
+	"gemini-nano-banana-3",
+	"kling-image-4.0",
+	"qwen-image-3.0",
+	"qwen-image-3.0-pro",
+]);
 
 /** What Review says about where a ToAPIs rate applies. */
 export function toapisPriceScope(model: string): string[] {

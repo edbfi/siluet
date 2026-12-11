@@ -210,15 +210,39 @@ const readsCount = (rate: PoyoRate, row: PricedRow) =>
 
 function toapisQuote(
 	feed: ToapisPricingFeed | undefined,
-	model: string,
+	row: PricedRow,
 	input: Readonly<Record<string, unknown>>,
 	now: number,
 ) {
+	const { model, operation } = row.key;
+	const metadata = isPricingRecord(input.metadata) ? input.metadata : {};
+	const references = input.image_urls;
+	const referenceCount = Array.isArray(references) ? references.length : 0;
+	if (model === "gemini-nano-banana-3") {
+		const { resolution } = metadata;
+		const supported = row.fields.find(({ wire }) => wire === "metadata.resolution")?.values;
+		if (
+			Object.hasOwn(input, "task") ||
+			(references !== undefined && !Array.isArray(references)) ||
+			(metadata.grounding !== undefined && metadata.grounding !== "none") ||
+			typeof resolution !== "string" ||
+			!supported?.includes(resolution) ||
+			(operation !== "text-to-image" && operation !== "reference-image-edit") ||
+			(operation === "text-to-image" ? referenceCount !== 0 : referenceCount === 0)
+		)
+			return unknown("unsupported-input");
+		const terms = feed?.models[model]?.references;
+		if (feed && (terms?.covered !== 14 || terms.usdEach !== undefined))
+			return unknown("rate-unavailable");
+		return estimateToapisImage(
+			feed,
+			{ model, tier: { resolution }, references: referenceCount },
+			now,
+		);
+	}
 	if (!feed) return unknown("missing-feed");
 	const rates = toapisModelRates(feed, model);
 	if (!rates.length) return unknown("rate-unavailable");
-	const metadata = isPricingRecord(input.metadata) ? input.metadata : {};
-	const references = input.image_urls;
 	if (references !== undefined && !Array.isArray(references)) return unknown("unsupported-input");
 	const matches = rates.filter(({ tier }) =>
 		Object.entries(tier).every(([key, expected]) => {
@@ -232,7 +256,7 @@ function toapisQuote(
 		{
 			model,
 			tier: matches[0].tier,
-			references: references?.length ?? 0,
+			references: referenceCount,
 			grounding: metadata.grounding !== undefined && metadata.grounding !== "none",
 		},
 		now,
@@ -355,7 +379,7 @@ export function estimateCatalogPrice(
 			return unknown(
 				imageCountFor(row.key)?.refund === "undelivered" ? "count-unestimated" : "count-unpriced",
 			);
-		return toapisQuote(toapis, row.key.model, input, nowMs);
+		return toapisQuote(toapis, row, input, nowMs);
 	}
 	// A row that offers Images reads `n` only through its count binding, so without one more than
 	// one image is unpriced whatever the feed holds (`readsCount`).
