@@ -5,7 +5,7 @@ type Notice = { id: string; revision: number };
 const promptNoticeKey = (installation: string) => `siluet-prompts-${installation}`;
 
 function noticeKey() {
-	// Jobs and Privacy have already loaded with the authenticated client's installation.
+	// The authenticated client and both pages use the installation from this document.
 	const installation = document.querySelector<HTMLMetaElement>(
 		'meta[name="siluet-installation"]',
 	)?.content;
@@ -57,6 +57,7 @@ export function postPromptNotice(revision: number) {
 
 const seen = new Set<string>();
 const listeners = new Set<() => void>();
+let receiving = false;
 
 function accept(value: unknown) {
 	if (!isNotice(value) || seen.has(value.id)) return;
@@ -71,9 +72,22 @@ function syncStoredNotice(name: string) {
 	} catch {}
 }
 
+function receivePromptNotices(name: string) {
+	// Keep one receiver for the document so a pending Jobs load can outlive its view.
+	if (!receiving && typeof window !== "undefined") {
+		receiving = true;
+		const channel = open(name);
+		if (channel) channel.onmessage = ({ data }) => accept(data);
+		window.addEventListener("storage", ({ key, newValue }) => {
+			if (key === name) accept(parse(newValue));
+		});
+	}
+	syncStoredNotice(name);
+}
+
 /** A Jobs request that starts after a stored notice can already read the current store. */
 export function capturePromptRead(installation: string | null) {
-	if (installation) syncStoredNotice(promptNoticeKey(installation));
+	if (installation) receivePromptNotices(promptNoticeKey(installation));
 	return promptReadGeneration;
 }
 
@@ -81,17 +95,8 @@ export function subscribePromptNotices(receive: () => void) {
 	const name = noticeKey();
 	if (!name) return () => {};
 	listeners.add(receive);
-	const channel = open(name);
-	if (channel) channel.onmessage = ({ data }) => accept(data);
-	const onStorage = ({ key, newValue }: StorageEvent) => {
-		if (key === name) accept(parse(newValue));
-	};
-	addEventListener("storage", onStorage);
-	// Catch a notice that arrived after the page-data request but before Jobs mounted.
-	syncStoredNotice(name);
+	receivePromptNotices(name);
 	return () => {
 		listeners.delete(receive);
-		channel?.close();
-		removeEventListener("storage", onStorage);
 	};
 }

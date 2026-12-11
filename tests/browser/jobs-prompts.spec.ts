@@ -104,8 +104,11 @@ test("Jobs projects previews and fetches plain text on every disclosure open", a
 	await page.setViewportSize({ width: 320, height: 800 });
 	await withStudio(page, async (origin) => {
 		const gets: string[] = [];
+		let jobsReads = 0;
 		page.on("request", (request) => {
-			if (new URL(request.url()).pathname.endsWith("/prompt")) gets.push(request.url());
+			const path = new URL(request.url()).pathname;
+			if (path === "/jobs/__data.json") jobsReads++;
+			if (path.endsWith("/prompt")) gets.push(request.url());
 		});
 		const load = page.waitForResponse((response) => response.url().includes("/jobs/__data.json"));
 		await page.goto(`${origin}/jobs`);
@@ -161,6 +164,7 @@ test("Jobs projects previews and fetches plain text on every disclosure open", a
 		await expect(page.locator("#job-image")).toContainText("Prompt not saved.");
 		await expect(disclosure(page)).toHaveCount(0);
 		await page.unroute(endpoint);
+		expect(jobsReads).toBe(1);
 
 		// This history is settled. Returning to the tab is enough to load it again.
 		const reload = page.waitForRequest(jobsData);
@@ -273,59 +277,119 @@ test("turn-off clears both Jobs views before their reloads and ignores a late fu
 	);
 });
 
-test("the setup offer notifies Jobs before redirecting after a confirmed deletion", async ({
-	page,
-	context,
-}) => {
-	await withStudio(page, async (origin) => {
-		const privacy = await context.newPage();
-		const mounting = await context.newPage();
-		await mounting.addInitScript(() => Object.assign(window, { BroadcastChannel: undefined }));
-		await privacy.goto(`${origin}/settings/privacy?offer`);
-		await page.goto(`${origin}/jobs`);
-		await expect(disclosure(page)).toBeVisible();
-		// Hold the initial Jobs data response from a time when this tab was not subscribed.
-		const captured = Promise.withResolvers<void>();
-		const release = Promise.withResolvers<void>();
-		await mounting.route(
-			jobsData,
-			async (route) => {
-				const response = await route.fetch();
-				captured.resolve();
-				await release.promise;
-				await route.fulfill({ response }).catch(() => {});
-			},
-			{ times: 1 },
-		);
-		await mounting.goto(`${origin}/jobs`, { waitUntil: "domcontentloaded" });
-		await captured.promise;
-		const releaseFresh = Promise.withResolvers<void>();
-		await mounting.route(jobsData, async (route) => {
-			await releaseFresh.promise;
-			await route.fallback().catch(() => {});
+for (const transport of ["storage", "broadcast"] as const) {
+	test(`the setup offer revokes an initial Jobs response over ${transport} alone`, async ({
+		page,
+		context,
+	}) => {
+		await withStudio(page, async (origin) => {
+			const privacy = await context.newPage();
+			const mounting = await context.newPage();
+			if (transport === "storage") {
+				await mounting.addInitScript(() => Object.assign(window, { BroadcastChannel: undefined }));
+			} else {
+				await privacy.addInitScript(() => {
+					const set = Storage.prototype.setItem;
+					Storage.prototype.setItem = function (key, value) {
+						if (key.startsWith("siluet-prompts-"))
+							throw new DOMException("Test quota", "QuotaExceededError");
+						set.call(this, key, value);
+					};
+				});
+			}
+			await privacy.goto(`${origin}/settings/privacy?offer`);
+			await page.goto(`${origin}/jobs`);
+			await expect(disclosure(page)).toBeVisible();
+
+			// Capture the original server response and hold it while Privacy deletes the prompts.
+			const captured = Promise.withResolvers<string>();
+			const release = Promise.withResolvers<void>();
+			await mounting.route(
+				jobsData,
+				async (route) => {
+					const response = await route.fetch();
+					captured.resolve(await response.text());
+					await release.promise;
+					await route.fulfill({ response }).catch(() => {});
+				},
+				{ times: 1 },
+			);
+			const fresh = Promise.withResolvers<void>();
+			const releaseFresh = Promise.withResolvers<void>();
+			try {
+				await mounting.goto(`${origin}/jobs`, { waitUntil: "domcontentloaded" });
+				expect(await captured.promise).toContain(start);
+				await mounting.route(jobsData, async (route) => {
+					fresh.resolve();
+					await releaseFresh.promise;
+					await route.fallback().catch(() => {});
+				});
+				await mounting.evaluate((transport) => {
+					const root = document.documentElement;
+					new MutationObserver((changes) => {
+						for (const { target, addedNodes, oldValue } of changes) {
+							if (
+								oldValue?.includes("😀") ||
+								(target.nodeType === Node.TEXT_NODE && target.textContent?.includes("😀")) ||
+								Array.from(addedNodes).some((node) => node.textContent?.includes("😀"))
+							)
+								root.setAttribute("data-revoked-prompt-rendered", "");
+						}
+					}).observe(root, {
+						subtree: true,
+						childList: true,
+						characterData: true,
+						characterDataOldValue: true,
+					});
+					if (transport === "broadcast") {
+						// Confirm that the real notice arrives in this document before we release Jobs data.
+						const id = document.querySelector<HTMLMetaElement>(
+							'meta[name="siluet-installation"]',
+						)?.content;
+						const channel = new BroadcastChannel(`siluet-prompts-${id}`);
+						channel.onmessage = ({ data }) => {
+							if (data.revision !== 1) return;
+							root.setAttribute("data-prompt-notice", "received");
+							channel.close();
+						};
+					}
+				}, transport);
+
+				await privacy.getByRole("switch", { name: "Save prompts" }).click();
+				await privacy.getByRole("button", { name: "Continue" }).click();
+				const changed = page.waitForRequest(jobsData);
+				await privacy.getByRole("button", { name: "Turn off and delete" }).click();
+				await expect(privacy).toHaveURL(`${origin}/`);
+				await changed;
+				const marker = await mounting.evaluate(() =>
+					Object.keys(localStorage).find((key) => key.startsWith("siluet-prompts-")),
+				);
+				if (transport === "broadcast") {
+					expect(marker).toBeUndefined();
+					await expect(mounting.locator("html")).toHaveAttribute("data-prompt-notice", "received");
+				} else {
+					expect(marker).toBeDefined();
+				}
+
+				release.resolve();
+				await expect(mounting.locator("#job-image")).toBeVisible();
+				await expect(disclosure(mounting)).toHaveCount(0);
+				await fresh.promise;
+			} finally {
+				release.resolve();
+				releaseFresh.resolve();
+			}
+			for (const tab of [page, mounting]) {
+				await expect(tab.locator("#job-image")).toContainText("Prompt not saved.");
+				await expect(disclosure(tab)).toHaveCount(0);
+			}
+			await expect(mounting.locator("html")).not.toHaveAttribute("data-revoked-prompt-rendered");
+			const endpoint = await ownerRequest(page).get(origin + promptPath("image"));
+			expect(endpoint.status()).toBe(404);
+			expect(await endpoint.text()).not.toContain("Last line");
 		});
-		try {
-			await privacy.getByRole("switch", { name: "Save prompts" }).click();
-			await privacy.getByRole("button", { name: "Continue" }).click();
-			const changed = page.waitForRequest(jobsData);
-			await privacy.getByRole("button", { name: "Turn off and delete" }).click();
-			await expect(privacy).toHaveURL(`${origin}/`);
-			await changed;
-			const reloading = mounting.waitForRequest(jobsData);
-			release.resolve();
-			await reloading;
-			await expect(mounting.locator("#job-image")).toBeVisible();
-			await expect(disclosure(mounting)).toHaveCount(0);
-		} finally {
-			release.resolve();
-			releaseFresh.resolve();
-		}
-		for (const tab of [page, mounting]) {
-			await expect(tab.locator("#job-image")).toContainText("Prompt not saved.");
-			await expect(disclosure(tab)).toHaveCount(0);
-		}
 	});
-});
+}
 
 test("a notice from before a backup restore lets fresh Jobs data establish the revision", async ({
 	page,

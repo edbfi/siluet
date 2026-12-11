@@ -266,12 +266,16 @@ import type { Plugin } from "vite";
  * identity-encoded /image/__data.json grew from 35,276 to 43,559 bytes in both builds.
  * /video/__data.json grew from 564 to 10,652 bytes in production and from 571 to 10,660
  * in the WAV fixture. Both pickers kept their ordering and the Video picker kept its Seedance note.
- * With main at b002a2c (Qwen still WebP qualification), the corresponding main and merged Jobs
- * preview builds emitted 721,314 and 713,851 bytes in production and with the WAV fixture.
+ * With main at b002a2c (Qwen still WebP qualification), main and the Jobs preview merge at
+ * 9d05151 emitted 721,314 and 713,851 bytes in production and with the WAV fixture.
  * The Qwen fixture emitted 721,556 and 714,089 bytes. The merged builds leave 11,141 and
  * 10,903 bytes under the cap, respectively. Authenticated Image and Video response sizes match
  * the earlier measured pairs in production and with the WAV fixture. The Qwen fixture matches
  * production response sizes. Both pickers retain their ordered options and Video's Seedance note.
+ * Opening the prompt notice receiver before the first Jobs read added 2 emitted bytes in each
+ * build. Production and WAV then emitted 713,853 bytes with 11,139 bytes of headroom. The Qwen
+ * fixture emitted 714,091 bytes with 10,901 bytes of headroom. The Image and Video response
+ * sizes matched the 9d05151 measurements.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
