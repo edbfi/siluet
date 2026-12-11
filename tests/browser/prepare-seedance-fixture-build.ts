@@ -10,6 +10,7 @@ import {
 } from "../../scripts/media-catalog/queue";
 import { seedanceFrameCandidate, shippedRow } from "../../scripts/media-catalog/queue-build";
 import { seedanceFrameIssuanceDigests } from "../../src/lib/server/providers/poyo/seedance-frame-calibrations";
+import { g14cTextFrameIssuers } from "../../src/lib/server/providers/poyo/text-frame-calibrations";
 import { videoQueueRowFor as serverRow } from "../../src/lib/server/providers/poyo/video-queue";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { sameQueueKey, type VideoQueueRow } from "../../src/lib/shared/media-catalog/queue-row";
@@ -49,13 +50,21 @@ async function prepare(root: string, tree: string) {
 		throw new Error("The checked-in Seedance projections disagree with the current derivation.");
 
 	const candidate = published && source ? seedanceFrameCandidate(source) : undefined;
-	const issued = candidate !== undefined && seedanceFrameIssuanceDigests.includes(candidate);
+	const widened = g14cTextFrameIssuers.some(
+		(issuer) => issuer.model === key.model && issuer.digest === currentServer?.contract,
+	);
+	const issued =
+		widened || (candidate !== undefined && seedanceFrameIssuanceDigests.includes(candidate));
 	for (const ratio of seedanceQualificationRatios) {
 		if (
 			offersSeedanceQualificationFrame(currentServer, ratio) !== issued ||
 			offersSeedanceQualificationFrame(currentComposer, ratio) !== issued
 		)
 			throw new Error(`The Seedance 1080p ${ratio} projection disagrees with qualification.`);
+	}
+	if (widened) {
+		await checkClientBudget(process.cwd());
+		return "production";
 	}
 	if (!candidate) {
 		await checkClientBudget(process.cwd());

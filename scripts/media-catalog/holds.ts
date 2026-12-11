@@ -4,7 +4,11 @@
 // cell on a key that offers other cells is a cell item, not a hold.
 import { exampleContainerReview } from "../../src/lib/server/providers/poyo/example-containers";
 import { measuredSaveFor } from "../../src/lib/server/providers/poyo/measured-saves";
-import { seedanceFrameCell } from "../../src/lib/server/providers/poyo/seedance-frame-qualification";
+import {
+	type TextFrameAllowance,
+	textFrameCell,
+	textFrameModel,
+} from "../../src/lib/server/providers/poyo/text-frame-qualification";
 import { optionClass, videoQualifiedClasses } from "../../src/lib/shared/media-catalog/eligibility";
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
 import type { Cell, HeldCell, OfferedCells } from "../../src/lib/shared/video-studio/cells";
@@ -118,14 +122,20 @@ export function videoCells(
 	row: DerivedRow,
 	operation: string,
 	records?: FrameRecords,
-	includeSeedanceCandidate = false,
+	allowances: readonly TextFrameAllowance[] = [],
 ): OfferedCells {
 	const { fields, cells } = cellVerdicts(row, operation, records);
+	const model = textFrameModel({ provider: "poyo", model: row.model, route: row.route, operation });
 	const offered = ({ cell, verdict }: (typeof cells)[number]) => {
 		if (verdict.state === "offered") return true;
-		if (!includeSeedanceCandidate || verdict.state !== "envelope") return false;
-		const frame = seedanceFrameCell(cell);
-		return frame?.width === verdict.frame.width && frame?.height === verdict.frame.height;
+		if (!model || verdict.state !== "envelope") return false;
+		const frame = textFrameCell(model, cell);
+		return (
+			frame !== undefined &&
+			allowances.includes(frame.id) &&
+			frame.width === verdict.frame.width &&
+			frame.height === verdict.frame.height
+		);
 	};
 	const alias = (aliases: Cell) => (Object.keys(aliases).length ? { aliases } : {});
 	return {

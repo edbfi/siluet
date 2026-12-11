@@ -253,7 +253,10 @@ import type { Plugin } from "vite";
  * Expanded rows retain their values and property order.
  *
  * The Activity strip on the stored-prompt base packs five catalog projections into the client.
- * Its build emits 720,730 bytes of JavaScript and CSS, leaving 4,262 bytes of headroom.
+ * At 024b436 it emitted 720,730 bytes of JavaScript and CSS, leaving 4,262 bytes of headroom.
+ * After the Jobs announcement fix (07a19dd) and the merge of G14c (c9e6a1a), production and
+ * the WAV fixture each emit 722,324 bytes, leaving 2,668 bytes. The G14c qualification
+ * fixture emits 722,316 bytes, leaving 2,676 bytes.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
@@ -274,6 +277,9 @@ const serverOnly = [
 	"src/lib/server/providers/poyo/queue-schemas.json",
 	"src/lib/server/providers/poyo/seedance-frame-calibrations.ts",
 	"src/lib/server/providers/poyo/seedance-frame-qualification.ts",
+	"src/lib/server/providers/poyo/text-frame-calibrations.ts",
+	"src/lib/server/providers/poyo/text-frame-evidence.ts",
+	"src/lib/server/providers/poyo/text-frame-qualification.ts",
 	"src/lib/server/providers/poyo/video-queue.json",
 	"src/lib/server/providers/toapis/image-contracts.json",
 	"src/lib/server/providers/toapis/queue-schemas.json",
