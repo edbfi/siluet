@@ -113,22 +113,17 @@ test("Flash production hold, exact list and both separate acceptances gate a new
 	expect(sent).toEqual([]);
 });
 
-test("a source query or either count pin invalidates an unused Review, and the original Flash job replays", async () => {
+test("changing the source URL or either count pin invalidates an unused Review, and the original Flash job replays", async () => {
 	const { queue, create, sent, admission } = await fixture(true);
 	const first = await queue.review("owner", input());
-	expect(
-		await queue.submit(
-			"owner",
-			input({
-				token: first.token,
-				draft: {
-					...draft,
-					frames: [{ ...draft.frames[0], url: source.replace("flash-fixture", "modified") }],
-				},
-			}),
-		),
-	).toEqual({ error: "invalid" });
-	expect(sent).toEqual([]);
+	for (const url of [source.replace("flash-fixture", "modified"), source.replace("#t=2", "#t=3")]) {
+		const changed = input({
+			token: first.token,
+			draft: { ...draft, frames: [{ ...draft.frames[0], url }] },
+		});
+		expect(await queue.submit("owner", changed)).toEqual({ error: "invalid" });
+		expect(sent).toEqual([]);
+	}
 	const changedPins = {
 		page: "0c09093c8d22bb895e06a7a73de17c4d56983785c2cefbd1ed9c8ede4da61b55",
 		statusGuide: "f".repeat(64),
