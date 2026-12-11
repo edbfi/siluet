@@ -8,8 +8,9 @@ export const load: PageServerLoad = async ({ locals, depends, request }) => {
 	await locals.studio.gallery.list();
 	// A retry that finishes during the history read may have committed after it: one more reload
 	// shows its saved count.
-	const retriedBefore = locals.studio.autoSave.missingRetries();
+	const retriedBefore = await locals.studio.autoSave.missingRetries();
 	const history = await locals.studio.jobs.history();
+	const retriedAfter = await locals.studio.autoSave.missingRetries();
 	// "Saving k of N" for each set whose try is running.
 	const saving: Record<string, { saved: number; requested: number }> = {};
 	// Sets whose Retry missing positions is queued or running; Jobs reloads until it ends.
@@ -17,8 +18,7 @@ export const load: PageServerLoad = async ({ locals, depends, request }) => {
 	for (const job of history.jobs) {
 		const progress = locals.studio.autoSave.progress(job.id);
 		if (progress) saving[job.id] = progress;
-		if (retriedBefore.has(job.id) || locals.studio.autoSave.retryingMissing(job.id))
-			retrying[job.id] = true;
+		if (retriedBefore.has(job.id) || retriedAfter.has(job.id)) retrying[job.id] = true;
 	}
 	const failures = [
 		...history.jobs,

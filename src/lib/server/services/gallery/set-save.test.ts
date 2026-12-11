@@ -252,6 +252,85 @@ test.each(["cleanup", "reservation"] as const)(
 	},
 );
 
+test("an older image resumed by Refresh after the eligibility scan reserves first", async () => {
+	await saves.close();
+	const staging = galleryStagingStore(install);
+	await single("older");
+	await single("younger");
+	await staging.enqueue("older");
+	await staging.enqueue("younger");
+	await install.use((db) =>
+		db.run(
+			sql`UPDATE image_job SET pause_reason='unknown-status', read_token='refresh' WHERE id='older'`,
+		),
+	);
+	const older = await job("older");
+	if (!older) throw new Error("Missing older job fixture.");
+	const dialect = new SQLiteDialect();
+	let refreshed = false;
+	const workerInstall: RuntimeInstallation = {
+		...install,
+		async use(work) {
+			let scanned = false;
+			const result = await install.use(async (db) => {
+				const transaction = db.transaction.bind(db);
+				using _transaction = spyOn(db, "transaction").mockImplementation(((work, options) =>
+					transaction(async (tx) => {
+						const all = tx.all.bind(tx);
+						using _all = spyOn(tx, "all").mockImplementation((async (
+							query: Parameters<typeof all>[0],
+						) => {
+							const result = await all(query);
+							if (
+								typeof query !== "string" &&
+								dialect
+									.sqlToQuery(query.getSQL())
+									.sql.includes("FROM gallery_staging ORDER BY position")
+							)
+								scanned = true;
+							return result;
+						}) as typeof all);
+						return work(tx);
+					}, options)) as typeof transaction);
+				return work(db);
+			});
+			if (scanned && !refreshed) {
+				refreshed = true;
+				const observed = await imageJobStore(install).recordStatus(older, "refresh", time, {
+					state: "completed",
+					completedObservation: true,
+					note: null,
+					billing: null,
+					expiresAt: null,
+					nextReadAt: time,
+					failures: 0,
+					saveHold: null,
+					transientFailure: null,
+					retry: null,
+					queryAfter: 0,
+					failureReason: null,
+				});
+				expect(observed?.resumed).toBe(true);
+				// Tracking's delivery handoff can run later than the write it observes.
+			}
+			return result;
+		},
+	};
+	saves = createAutoSave(workerInstall, {
+		now: () => time,
+		stagingBytes: standardProfile.bytes,
+		readability: async () => () => true,
+		readForSave: async (id) => {
+			reads.push(id);
+			return { kind: "delivered", delivery: { url: link(id), fallback: null } };
+		},
+		transferImage: async () => pngs[0],
+	});
+	await run();
+	expect(refreshed).toBe(true);
+	expect(reads).toEqual(["older", "younger"]);
+});
+
 test("Download again verifies removal of the unavailable file even with the staging pool full", async () => {
 	await saves.close();
 	const held = Promise.withResolvers<void>();
@@ -931,6 +1010,148 @@ async function partial(id: string, expiresAt: number | null = null) {
 	reads = [];
 }
 
+test.each(["ready", "cooling"] as const)(
+	"a %s Retry missing positions survives a capacity-blocked restart and younger arrivals",
+	async (state) => {
+		await partial("missing");
+		await saves.close();
+		const before = await members("missing");
+		const header = await galleryStorage(install).setHeader("missing");
+		if (!header || !before?.[0]) throw new Error("Missing partial set fixture.");
+		const queuedAt = time;
+		const due = time + 10_000;
+		const worker = () =>
+			createAutoSave(install, {
+				now: () => time,
+				stagingBytes: 2 * largeProfile.bytes,
+				settleRetryDelay: 1_000,
+				readability: async () => () => true,
+				readForSave: async (id): Promise<SaveRead> => {
+					reads.push(id);
+					if (id === "missing" && state === "cooling" && time < due)
+						return { kind: "cooldown", until: due };
+					const set = deliveries.get(id);
+					return { kind: "delivered", delivery: set ? { set } : { url: link(id), fallback: null } };
+				},
+				transferImage: async (url) => {
+					transfers.push(url);
+					return url === link("1") ? pngs[1] : pngs[0];
+				},
+			});
+		saves = worker();
+		expect(await saves.retryMissing("missing")).toBe(true);
+		if (state === "cooling") {
+			await run();
+			expect(reads).toEqual(["missing"]);
+			reads = [];
+		}
+		const charge = async () =>
+			(await galleryStagingStore(install).charges()).find((row) => row.job_id === "missing");
+		const position = (await charge())?.position;
+		expect(position).toBeDefined();
+		await single("blocker");
+		await galleryStagingStore(install).enqueue("blocker");
+		await install.use(async (db) => {
+			await db.run(sql`UPDATE image_job SET save_due=NULL WHERE id='blocker'`);
+			await db.run(
+				sql`UPDATE gallery_staging SET bytes=${standardProfile.bytes} WHERE job_id='blocker'`,
+			);
+		});
+		const orphan = `${memberName("blocker", crypto.randomUUID(), 1)}.part`;
+		await Bun.write(`${directory}/${orphan}`, pngs[0]);
+		let blocked = true;
+		const unlink = fs.rm;
+		using _unlink = spyOn(fs, "rm").mockImplementation(async (path, options) => {
+			if (blocked && sameFile(path, orphan)) throw new Error("Fixture unlink refused");
+			return unlink(path, options);
+		});
+		await run();
+		expect(reads).toEqual([]);
+		// Close storage and reopen the same installation with a fresh worker and Gallery recovery.
+		await saves.close();
+		await install.close();
+		install = await openRuntimeInstallation(directory);
+		await createGallery(install).recover();
+		await saveIntentStore(install).recoverCrashed(time);
+		saves = worker();
+		await run();
+		expect(await charge()).toMatchObject({ position, bytes: 0, attempt: null });
+		expect(
+			await install.use((db) =>
+				db.get(sql`SELECT revision,due FROM gallery_missing_retry
+			WHERE job_id='missing'`),
+			),
+		).toEqual({
+			revision: header.setAttempt,
+			due: state === "cooling" ? due : queuedAt,
+		});
+		expect((await saves.missingRetries()).has("missing")).toBe(true);
+		expect(await members("missing")).toEqual(before);
+		expect(reads).toEqual([]);
+
+		// With the orphan charge outstanding, a single fits and the full manual retry cannot.
+		time = due;
+		for (const arrival of ["small", "smaller", "last"]) {
+			await single(arrival);
+			await run();
+			expect(reads).toEqual([]);
+			expect(await job(arrival)).toMatchObject({ save_tries: 0, save_attempt: null });
+		}
+		blocked = false;
+		time += 1_000;
+		await run();
+		expect(reads).toEqual(["missing", "small", "smaller", "last"]);
+		expect(transfers[0]).toBe(link("1"));
+		expect(transfers).not.toContain(link("0"));
+		expect(await members("missing")).toMatchObject([before[0], { position: 2, state: "saved" }]);
+		expect(await job("missing")).toMatchObject({ save_tries: 0, save_attempt: null });
+		expect(await galleryStagingStore(install).charges()).toEqual([]);
+	},
+);
+
+test.each(["expired", "replaced"] as const)(
+	"startup drops a queued Retry missing positions if its target is %s",
+	async (ending) => {
+		const deadline = start + 200_000;
+		await partial("target", deadline);
+		expect(await saves.retryMissing("target")).toBe(true);
+		await saves.close();
+		await install.close();
+		install = await openRuntimeInstallation(directory);
+		if (ending === "expired") time = deadline;
+		else {
+			const revision = crypto.randomUUID();
+			// A replacement preserves the existing member files under their writing attempts.
+			await install.use((db) =>
+				db.transaction(
+					async (tx) => {
+						await tx.run(
+							sql`UPDATE gallery_image SET set_attempt=${revision} WHERE job_id='target'`,
+						);
+						await tx.run(
+							sql`UPDATE gallery_member SET set_attempt=${revision} WHERE job_id='target'`,
+						);
+					},
+					{ behavior: "immediate" },
+				),
+			);
+		}
+		await createGallery(install).recover();
+		await saveIntentStore(install).recoverCrashed(time);
+		saves = autoSave();
+		expect((await saves.missingRetries()).has("target")).toBe(true);
+		await run();
+		expect(reads).toEqual([]);
+		expect(transfers).toEqual([]);
+		expect((await saves.missingRetries()).has("target")).toBe(false);
+		expect(await galleryStagingStore(install).charges()).toEqual([]);
+		expect(await members("target")).toMatchObject([
+			{ position: 1, state: "saved" },
+			{ position: 2, state: "unavailable" },
+		]);
+	},
+);
+
 test("Retry missing positions publishes nothing once the links expire during its status read", async () => {
 	await partial("deadline", start + 200_000);
 	const before = await members("deadline");
@@ -1342,13 +1563,13 @@ test("retained members publish at expiry while reads are paused, independent of 
 
 test("Retry missing positions is refused while one is queued or automatic Save is pending", async () => {
 	await partial("twice");
-	expect(saves.retryingMissing("twice")).toBe(false);
+	expect((await saves.missingRetries()).has("twice")).toBe(false);
 	expect(await saves.retryMissing("twice")).toBe(true);
-	expect(saves.retryingMissing("twice")).toBe(true);
+	expect((await saves.missingRetries()).has("twice")).toBe(true);
 	// A double submit or a stale tab reports nothing queued.
 	expect(await saves.retryMissing("twice")).toBe(false);
 	await run();
-	expect(saves.retryingMissing("twice")).toBe(false);
+	expect((await saves.missingRetries()).has("twice")).toBe(false);
 	expect(transfers).toEqual([link("1")]);
 	// No unavailable member is left.
 	expect(await saves.retryMissing("twice")).toBe(false);
@@ -1362,7 +1583,7 @@ test("Retry missing positions is refused while one is queued or automatic Save i
 			WHERE id='pending'`),
 	);
 	expect(await saves.retryMissing("pending")).toBe(false);
-	expect(saves.retryingMissing("pending")).toBe(false);
+	expect((await saves.missingRetries()).has("pending")).toBe(false);
 });
 
 test("a GIF member is refused as a type outside the set's contract", async () => {

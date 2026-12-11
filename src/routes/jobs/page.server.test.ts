@@ -37,8 +37,7 @@ test("Jobs keeps refreshing a set whose Retry missing positions finished during 
 			},
 			autoSave: {
 				progress: () => null,
-				missingRetries: () => new Set(read ? [] : ["set"]),
-				retryingMissing: () => !read,
+				missingRetries: async () => new Set(read ? [] : ["set"]),
 			},
 		},
 	};
@@ -85,8 +84,7 @@ test("Jobs checks report eligibility for an interrupted batch and its failed att
 			},
 			autoSave: {
 				progress: () => null,
-				missingRetries: () => new Set(),
-				retryingMissing: () => false,
+				missingRetries: async () => new Set(),
 			},
 			prompts: {
 				previews: async (ids: string[]) => {

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { galleryStagingSchema } from "./gallery-staging";
+import { galleryMissingRetrySchema, galleryStagingSchema } from "./gallery-staging";
 import type { StudioDatabase } from "./installation";
 
 // Create all tables, seed rows and the matching database identity in one transaction.
@@ -170,6 +170,7 @@ const schema = [
 	FOREIGN KEY (batch_id) REFERENCES image_batch(id)
 )`,
 	galleryStagingSchema,
+	galleryMissingRetrySchema,
 	`CREATE TABLE image_review_key (
 	singleton INTEGER PRIMARY KEY CHECK (singleton=1),
 	secret TEXT NOT NULL

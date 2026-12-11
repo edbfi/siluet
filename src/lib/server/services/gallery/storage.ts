@@ -15,6 +15,7 @@ import {
 	setMembers,
 } from "../../db/gallery-set";
 import {
+	cancelMissingRetry,
 	canReconcileStaging,
 	galleryStagingStore,
 	reconcileStagingCharge,
@@ -743,6 +744,7 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 				await tx.run(sql`UPDATE image_job SET save_hold='removed', save_due=NULL, save_attempt=NULL,
 					save_claimed_at=NULL
 					WHERE id=${id}`);
+				await cancelMissingRetry(tx, id);
 				await tx.run(sql`UPDATE gallery_image SET state='deleting' WHERE job_id=${id}`);
 			});
 			return locked(async (tx) => {

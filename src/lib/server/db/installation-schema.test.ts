@@ -429,81 +429,84 @@ test("a fresh installation has the private v7 marker and fresh schema fingerprin
 	}
 });
 
-test("startup adds the image Save queue to the original v7 layout without replacing its data", async () => {
-	const directory = await createOwnerDirectory();
-	try {
-		const first = await openInstallation(directory);
+test.each(["original", "with staging"] as const)(
+	"stopped-service recovery accepts the %s v7 schema and startup upgrades it in place",
+	async (layout) => {
+		const directory = await createOwnerDirectory();
+		const expected =
+			layout === "original"
+				? [
+						{ position: 1, job_id: "first", bytes: 0 },
+						{ position: 2, job_id: "second", bytes: 0 },
+						{ position: 3, job_id: "legacy-a", bytes: 0 },
+						{ position: 4, job_id: "legacy-b", bytes: 0 },
+					]
+				: [
+						{ position: 5, job_id: "second", bytes: 17 },
+						{ position: 9, job_id: "first", bytes: 0 },
+					];
 		try {
-			await first.use(async (db) => {
-				await db.run(sql`INSERT INTO owner VALUES(1,'creator','fixture',0)`);
-				await db.run(sql`UPDATE installation SET claimed=1`);
-				await db.run(sql`INSERT INTO image_job
-					(id,binding,provider,revision,quote,state,model,created_at,phase_changed_at,save_due,save_tries)
-					VALUES ('second','b','poyo',1,'{}','completed','seedream-5.5',1,20,20,0),
-					('first','a','poyo',1,'{}','completed','seedream-5.5',2,10,40,1),
-					('legacy-b','c','poyo',1,'{}','completed','seedream-5.5',25,NULL,26,0),
-					('legacy-a','d','poyo',1,'{}','completed','seedream-5.5',25,NULL,27,0)`);
-				await db.run(sql`DROP TABLE gallery_staging`);
-			});
-		} finally {
-			await first.close();
-		}
-		// Owner recovery still accepts the original layout without changing its DDL.
-		const recovery = await openInstallation(directory, "recovery");
-		try {
-			expect(await recovery.use(schemaFingerprint)).not.toBe(currentSchema);
-		} finally {
-			await recovery.close();
-		}
-		const startup = await openInstallation(directory);
-		try {
-			expect(startup.id).toBe(first.id);
-			expect(await startup.use(schemaFingerprint)).toBe(currentSchema);
-			await startup.use(async (db) => {
-				expect(
-					await db.all(sql`SELECT job_id, bytes FROM gallery_staging ORDER BY position`),
-				).toEqual([
-					{ job_id: "first", bytes: 0 },
-					{ job_id: "second", bytes: 0 },
-					{ job_id: "legacy-a", bytes: 0 },
-					{ job_id: "legacy-b", bytes: 0 },
-				]);
-				expect(
-					await db.get(sql`SELECT binding,save_tries,save_due FROM image_job WHERE id='first'`),
-				).toEqual({
-					binding: "a",
-					save_tries: 1,
-					save_due: 40,
+			const first = await openInstallation(directory);
+			let predecessor: string;
+			try {
+				predecessor = await first.use(async (db) => {
+					await db.run(sql`INSERT INTO owner VALUES(1,'creator','fixture',0)`);
+					await db.run(sql`UPDATE installation SET claimed=1`);
+					await db.run(sql`INSERT INTO image_job
+						(id,binding,provider,revision,quote,state,model,created_at,phase_changed_at,save_due,save_tries)
+						VALUES ('second','b','poyo',1,'{}','completed','seedream-5.5',1,20,20,0),
+						('first','a','poyo',1,'{}','completed','seedream-5.5',2,10,40,1),
+						('legacy-b','c','poyo',1,'{}','completed','seedream-5.5',25,NULL,26,0),
+						('legacy-a','d','poyo',1,'{}','completed','seedream-5.5',25,NULL,27,0),
+						('saved','e','poyo',1,'{}','completed','seedream-5.5',26,27,NULL,0)`);
+					await db.run(sql`INSERT INTO gallery_image (job_id,state,mime,width,height,size,digest,saved_at)
+						VALUES ('saved','saved','image/png',32,24,128,'fixture',27)`);
+					await db.run(sql`DROP TABLE gallery_missing_retry`);
+					if (layout === "original") await db.run(sql`DROP TABLE gallery_staging`);
+					else
+						await db.run(sql`INSERT INTO gallery_staging (position,job_id,bytes)
+						VALUES (5,'second',17),(9,'first',0)`);
+					return schemaFingerprint(db);
 				});
-			});
-			expect(await readFile(join(directory, "installation.id"), "utf8")).toBe(`v7\n${first.id}`);
-			await startup.use((db) =>
-				db.run(sql`UPDATE gallery_staging SET bytes=17 WHERE job_id='first'`),
-			);
+			} finally {
+				await first.close();
+			}
+			const recovery = await openInstallation(directory, "recovery");
+			try {
+				expect(await recovery.use(schemaFingerprint)).toBe(predecessor);
+			} finally {
+				await recovery.close();
+			}
+			for (let opening = 0; opening < 2; opening++) {
+				const startup = await openInstallation(directory);
+				try {
+					expect(startup.id).toBe(first.id);
+					expect(await startup.use(schemaFingerprint)).toBe(currentSchema);
+					expect(await readFile(join(directory, "installation.id"), "utf8")).toBe(`v7
+${first.id}`);
+					await startup.use(async (db) => {
+						expect(
+							await db.all(
+								sql`SELECT position,job_id,bytes FROM gallery_staging ORDER BY position`,
+							),
+						).toEqual(expected);
+						expect(
+							await db.get(sql`SELECT binding,save_tries,save_due FROM image_job WHERE id='first'`),
+						).toEqual({ binding: "a", save_tries: 1, save_due: 40 });
+						expect(
+							await db.get(sql`SELECT state,digest FROM gallery_image WHERE job_id='saved'`),
+						).toEqual({ state: "saved", digest: "fixture" });
+						expect(await db.all(sql`SELECT * FROM gallery_missing_retry`)).toEqual([]);
+					});
+				} finally {
+					await startup.close();
+				}
+			}
 		} finally {
-			await startup.close();
+			await rm(directory, { recursive: true, force: true });
 		}
-		const reopened = await openInstallation(directory);
-		try {
-			expect(await reopened.use(schemaFingerprint)).toBe(currentSchema);
-			expect(
-				await reopened.use((db) =>
-					db.all(sql`SELECT job_id, bytes
-				FROM gallery_staging ORDER BY position`),
-				),
-			).toEqual([
-				{ job_id: "first", bytes: 17 },
-				{ job_id: "second", bytes: 0 },
-				{ job_id: "legacy-a", bytes: 0 },
-				{ job_id: "legacy-b", bytes: 0 },
-			]);
-		} finally {
-			await reopened.close();
-		}
-	} finally {
-		await rm(directory, { recursive: true, force: true });
-	}
-});
+	},
+);
 
 test("a concurrent startup sees a busy initializer before the complete v7 marker becomes visible", async () => {
 	const directory = await createOwnerDirectory();
@@ -695,7 +698,11 @@ test.each([
 			try {
 				const predecessor = drizzle({ client });
 				for (const entry of ddl)
-					if (entry.name !== "gallery_staging" && !omitted.some((name) => name === entry.name))
+					if (
+						entry.name !== "gallery_staging" &&
+						entry.name !== "gallery_missing_retry" &&
+						!omitted.some((name) => name === entry.name)
+					)
 						await predecessor.run(sql.raw(entry.sql.replace("version=7", "version=6")));
 				expect(await schemaFingerprint(predecessor)).toBe(fingerprint);
 				await predecessor.run(sql`INSERT INTO installation_schema VALUES (1,6)`);

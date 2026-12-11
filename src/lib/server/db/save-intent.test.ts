@@ -85,19 +85,29 @@ test("a retained charge counts towards its retry and one extra byte blocks admis
 	await run(sql`UPDATE gallery_staging SET bytes=${retained} WHERE job_id='retry'`);
 	await run(sql`UPDATE gallery_staging SET bytes=${3_770 * MiB + 1} WHERE job_id='elsewhere'`);
 	const token = crypto.randomUUID();
-	expect(await saves.claimImage("retry", token, now, full, imageStagingLimit, false)).toBe(
-		"capacity",
-	);
+	expect(
+		await saves.claimImage("retry", token, {
+			bytes: full,
+			limit: imageStagingLimit,
+			clock: () => now,
+			canSchedule: () => true,
+		}),
+	).toBe("capacity");
 	expect(await row("retry")).toMatchObject({ save_tries: 0, save_attempt: null });
 	expect((await staging.charges())[0]).toMatchObject({ bytes: retained, attempt: null });
 
 	await run(sql`UPDATE gallery_staging SET bytes=bytes-1 WHERE job_id='elsewhere'`);
-	expect(await saves.claimImage("retry", token, now, full, imageStagingLimit, false)).toMatchObject(
-		{
-			save_tries: 0,
-			save_attempt: token,
-		},
-	);
+	expect(
+		await saves.claimImage("retry", token, {
+			bytes: full,
+			limit: imageStagingLimit,
+			clock: () => now,
+			canSchedule: () => true,
+		}),
+	).toMatchObject({
+		save_tries: 0,
+		save_attempt: token,
+	});
 	const charges = await staging.charges();
 	expect(charges[0]).toMatchObject({ job_id: "retry", bytes: full, attempt: token });
 	expect(charges.reduce((sum, { bytes }) => sum + bytes, 0)).toBe(imageStagingLimit);
@@ -362,7 +372,18 @@ test("startup clears a crashed Retry missing positions claim without arming auto
 		(job_id,set_attempt,writing_attempt,position,state,reason,mime,width,height,size,digest)
 		VALUES ('missing',${set},${set},1,'saved',NULL,'image/png',8,8,1,${"a".repeat(64)}),
 			('missing',${set},NULL,2,'unavailable','transfer',NULL,NULL,NULL,NULL,NULL)`);
-	expect(await saves.claimMissing("missing", "manual", now)).toBeTruthy();
+	expect(await saves.queueMissing("missing", "obsolete", () => now)).toBe(false);
+	expect(await saves.queueMissing("missing", set, () => now)).toBe(true);
+	expect(
+		await saves.claimImage("missing", "manual", {
+			bytes: 1024,
+			limit: imageStagingLimit,
+			clock: () => now,
+			canSchedule: () => true,
+			revision: set,
+		}),
+	).toMatchObject({ save_attempt: "manual", save_due: null });
+	expect(await saves.missingRetryIds()).toEqual([]);
 	await saves.recoverCrashed(now);
 	expect(await row("missing")).toEqual({
 		save_due: null,

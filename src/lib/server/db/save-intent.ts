@@ -1,5 +1,11 @@
-import { sql } from "drizzle-orm";
-import { chargeImageSave, enqueueImageSave, roomForImageSave } from "./gallery-staging";
+import { type SQL, sql } from "drizzle-orm";
+import { poyoResultWindowMs } from "../services/jobs/result-window";
+import {
+	cancelMissingRetry,
+	chargeImageSave,
+	enqueueImageSave,
+	roomForImageSave,
+} from "./gallery-staging";
 import {
 	currentCredential,
 	finalSetOutcomeSql,
@@ -8,6 +14,7 @@ import {
 	noGalleryItemSql,
 	retryableSql,
 	type SaveHold,
+	unpausedSql,
 	videoJobSql,
 } from "./image-job-store";
 import type { Installation } from "./installation";
@@ -26,15 +33,37 @@ const claimable = (now: number) => sql`${waiting} AND image_job.save_due<=${now}
 const expiredImage = (now: number) =>
 	sql`NOT ${videoJobSql} AND expires_at IS NOT NULL AND expires_at<=${now}`;
 
-/**
- * Retry missing positions may run: a completed, readable job with nothing pending for automatic
- * Save and a saved set with an unavailable member.
- */
-const missingClaimable = (id: string, now: number) => sql`id=${id} AND ${retryableSql(now)}
-	AND ${currentCredential} AND save_attempt IS NULL AND save_hold IS NULL AND save_due IS NULL
-	AND EXISTS (SELECT 1 FROM gallery_image g JOIN gallery_member m
-		ON m.job_id=g.job_id AND m.set_attempt=g.set_attempt
-		WHERE g.job_id=image_job.id AND g.state='saved' AND m.state='unavailable')`;
+const automaticImage = (now: number) =>
+	sql`NOT ${videoJobSql} AND ${claimable(now)} AND NOT (${expiredImage(now)})
+		AND ${unpausedSql} AND ${currentCredential}`;
+
+// The same result window as linksExpireAt, queried with the job under the write lock.
+const linksEnd = sql`COALESCE(image_job.expires_at, CASE WHEN image_job.provider='poyo'
+	THEN COALESCE(image_job.submission_recorded_at,image_job.created_at)+${poyoResultWindowMs} END)`;
+const liveLinks = (now: number) => sql`(${linksEnd} IS NULL OR ${linksEnd}>${now})`;
+
+/** The unavailable position must still belong to the exact saved revision the owner asked for. */
+const missingTarget = (revision?: string | SQL) =>
+	sql`image_job.state='completed' AND image_job.save_attempt IS NULL
+		AND image_job.save_hold IS NULL AND image_job.save_due IS NULL
+		AND EXISTS (SELECT 1 FROM gallery_image g JOIN gallery_member m
+			ON m.job_id=g.job_id AND m.set_attempt=g.set_attempt
+			WHERE g.job_id=image_job.id AND g.state='saved' AND m.state='unavailable'
+			${revision === undefined ? sql.empty() : sql`AND g.set_attempt=${revision}`})`;
+
+const missingClaimable = (now: number, revision?: string | SQL) =>
+	sql`${missingTarget(revision)} AND ${liveLinks(now)} AND ${unpausedSql} AND ${currentCredential}`;
+
+const queuedMissing = (now: number, revision?: string) =>
+	sql`EXISTS (SELECT 1 FROM gallery_missing_retry r WHERE r.job_id=image_job.id AND r.due<=${now}
+		AND ${missingClaimable(now, sql`r.revision`)}
+		${revision === undefined ? sql.empty() : sql`AND r.revision=${revision}`})`;
+
+type MissingRequest = ImageJob & {
+	retry_revision: string;
+	retry_due: number;
+	retry_expires: number | null;
+};
 
 /** The durable intent, hold and attempt fence behind automatic Save (D9). */
 export function saveIntentStore({ use }: Installation) {
@@ -89,27 +118,47 @@ export function saveIntentStore({ use }: Installation) {
 		claimImage(
 			id: string,
 			token: string,
-			now: number,
-			bytes: number,
-			limit: number,
-			missing: boolean,
-			refresh?: () => boolean,
+			{
+				bytes,
+				limit,
+				clock,
+				canSchedule,
+				revision,
+				refresh,
+			}: {
+				bytes: number;
+				limit: number;
+				clock: () => number;
+				canSchedule: (job: ImageJob) => boolean;
+				revision?: string;
+				refresh?: () => boolean;
+			},
 		) {
-			const eligible = missing
-				? missingClaimable(id, now)
-				: sql`id=${id} AND NOT ${videoJobSql} AND ${claimable(now)} AND NOT (${expiredImage(now)}) AND ${currentCredential}`;
 			return use((db) =>
 				db.transaction(
 					async (tx) => {
-						if (!(await tx.get(sql`SELECT 1 FROM image_job WHERE ${eligible}`))) return;
 						const room = await roomForImageSave(tx, id, bytes, limit);
-						// A backoff can end while the transaction waits for the connection or reads.
-						if (refresh?.()) return "refresh" as const;
+						const now = clock();
+						const eligible =
+							revision === undefined ? automaticImage(now) : queuedMissing(now, revision);
+						const job = await tx.get<ImageJob>(
+							sql`SELECT * FROM image_job WHERE id=${id} AND ${eligible}`,
+						);
+						if (!job || !canSchedule(job)) return;
+						// Refresh and cooldown can make an older job eligible after the worker's scan.
+						// No other status write can intervene between this check and the reservation.
+						const earlier = await tx.all<ImageJob>(sql`SELECT image_job.* FROM gallery_staging s
+							JOIN image_job ON image_job.id=s.job_id
+							WHERE s.position<(SELECT position FROM gallery_staging WHERE job_id=${id})
+								AND s.attempt IS NULL AND (${automaticImage(now)} OR ${queuedMissing(now)})`);
+						if (refresh?.() || earlier.some(canSchedule)) return "refresh" as const;
 						if (!room) return "capacity" as const;
-						const job = await tx.get<ImageJob>(sql`UPDATE image_job
-						SET save_attempt=${token}, save_claimed_at=${now} WHERE id=${id} RETURNING *`);
-						if (job) await chargeImageSave(tx, id, token, bytes);
-						return job;
+						const claimed = await tx.get<ImageJob>(sql`UPDATE image_job
+							SET save_attempt=${token}, save_claimed_at=${now} WHERE id=${id} RETURNING *`);
+						await chargeImageSave(tx, id, token, bytes);
+						// Only a pending request survives startup. An admitted request gets one status read.
+						if (revision !== undefined) await cancelMissingRetry(tx, id);
+						return claimed;
 					},
 					{ behavior: "immediate" },
 				),
@@ -158,15 +207,70 @@ export function saveIntentStore({ use }: Installation) {
 		claimMissing(id: string, token: string, now: number) {
 			return use((db) =>
 				db.get<ImageJob>(sql`UPDATE image_job SET save_attempt=${token}, save_claimed_at=${now}
-					WHERE ${missingClaimable(id, now)} RETURNING *`),
+					WHERE id=${id} AND ${missingClaimable(now)} RETURNING *`),
 			);
 		},
-		/** Whether Retry missing positions could claim the job now. */
-		async missingRetryable(id: string, now: number) {
-			return Boolean(
-				await use((db) => db.get(sql`SELECT 1 FROM image_job WHERE ${missingClaimable(id, now)}`)),
+		/** Record a manual request and its place together, only for the revision the owner saw. */
+		queueMissing(id: string, revision: string, clock: () => number) {
+			return use((db) =>
+				db.transaction(
+					async (tx) => {
+						const now = clock();
+						if (
+							!(await tx.get(sql`SELECT 1 FROM image_job
+							WHERE id=${id} AND ${missingClaimable(now, revision)}`))
+						)
+							return false;
+						await enqueueImageSave(tx, id);
+						return Boolean(
+							await tx.get(sql`INSERT INTO gallery_missing_retry(job_id,revision,due)
+							VALUES (${id},${revision},${now}) ON CONFLICT(job_id) DO NOTHING RETURNING job_id`),
+						);
+					},
+					{ behavior: "immediate" },
+				),
 			);
 		},
+		/** Give back a manual claim and retain its original place if its read met a cooldown. */
+		deferMissing(id: string, token: string, revision: string, due: number, now: number) {
+			return use((db) =>
+				db.transaction(
+					async (tx) => {
+						if (
+							!(await tx.get(sql`UPDATE image_job SET save_attempt=NULL, save_claimed_at=NULL
+							WHERE id=${id} AND save_attempt=${token} RETURNING id`))
+						)
+							return;
+						await tx.run(sql`INSERT INTO gallery_missing_retry(job_id,revision,due)
+							SELECT id,${revision},${due} FROM image_job WHERE id=${id} AND ${missingClaimable(now, revision)}`);
+					},
+					{ behavior: "immediate" },
+				),
+			);
+		},
+		/** Drop expired or retired requests even when their cooldown has not ended. */
+		missingRequests(now: number) {
+			return use((db) =>
+				db.transaction(
+					async (tx) => {
+						await tx.run(sql`DELETE FROM gallery_missing_retry AS r WHERE NOT EXISTS (
+							SELECT 1 FROM image_job WHERE id=r.job_id AND ${missingTarget(sql`r.revision`)}
+							AND ${liveLinks(now)} AND ${currentCredential} AND (r.due>${now} OR ${unpausedSql})
+						)`);
+						return tx.all<MissingRequest>(sql`SELECT image_job.*, r.revision AS retry_revision,
+							r.due AS retry_due, ${linksEnd} AS retry_expires
+							FROM gallery_missing_retry r JOIN image_job ON image_job.id=r.job_id`);
+					},
+					{ behavior: "immediate" },
+				),
+			);
+		},
+		missingRetryIds: () =>
+			use((db) => db.all<{ job_id: string }>(sql`SELECT job_id FROM gallery_missing_retry`)),
+		cancelMissing: (id: string, revision: string) =>
+			use((db) =>
+				db.run(sql`DELETE FROM gallery_missing_retry WHERE job_id=${id} AND revision=${revision}`),
+			),
 		/**
 		 * The provider's link has expired: nothing is left to download. Expiry is a row timestamp
 		 * that needs no key, so a replaced or removed key cannot keep the intent pending.
@@ -265,7 +369,10 @@ export function saveIntentStore({ use }: Installation) {
 							WHERE ${eligible} AND ${noGalleryItemSql}
 								AND (save_hold IN ('failed','removed') OR ${!!missing})
 							RETURNING *`);
-						if (armed && !isVideoJob(armed)) await enqueueImageSave(tx, id);
+						if (armed && !isVideoJob(armed)) {
+							await cancelMissingRetry(tx, id);
+							await enqueueImageSave(tx, id);
+						}
 						return !!armed;
 					},
 					{ behavior: "immediate" },

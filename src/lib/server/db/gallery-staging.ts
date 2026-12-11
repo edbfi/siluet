@@ -12,6 +12,16 @@ export const galleryStagingSchema = `CREATE TABLE gallery_staging (
 	CHECK (attempt IS NULL OR bytes>0)
 )`;
 
+export const galleryMissingRetrySchema = `CREATE TABLE gallery_missing_retry (
+	job_id TEXT PRIMARY KEY NOT NULL REFERENCES gallery_staging(job_id),
+	revision TEXT NOT NULL,
+	due INTEGER NOT NULL CHECK(typeof(due)='integer')
+)`;
+
+export function cancelMissingRetry(tx: InstallationTransaction, id: string) {
+	return tx.run(sql`DELETE FROM gallery_missing_retry WHERE job_id=${id}`);
+}
+
 export type StagingCharge = {
 	position: number;
 	job_id: string;
@@ -89,18 +99,14 @@ export function galleryStagingStore({ use }: Installation) {
 			use((db) =>
 				db.all<StagingCharge>(sql`SELECT * FROM gallery_staging WHERE bytes>0 ORDER BY position`),
 			),
-		prune(manual: readonly string[]) {
-			const keep = manual.length
-				? sql`AND job_id NOT IN (${sql.join(
-						manual.map((id) => sql`${id}`),
-						sql`,`,
-					)})`
-				: sql``;
+		prune() {
 			return use((db) =>
-				db.run(sql`DELETE FROM gallery_staging WHERE bytes=0 ${keep} AND NOT EXISTS (
-					SELECT 1 FROM image_job WHERE id=gallery_staging.job_id
-					AND state='completed' AND save_due IS NOT NULL AND save_hold IS NULL
-				)`),
+				db.run(sql`DELETE FROM gallery_staging WHERE bytes=0
+					AND NOT EXISTS (SELECT 1 FROM gallery_missing_retry WHERE job_id=gallery_staging.job_id)
+					AND NOT EXISTS (
+						SELECT 1 FROM image_job WHERE id=gallery_staging.job_id
+						AND state='completed' AND save_due IS NOT NULL AND save_hold IS NULL
+					)`),
 			);
 		},
 	};
