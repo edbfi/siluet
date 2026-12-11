@@ -35,6 +35,7 @@ import {
 } from "./drift";
 import { projectCatalog, projectOpenApi, sha256 } from "./project";
 import record from "./sources/sources.json";
+import { videoMarkdownPublications } from "./video-markdown-publications";
 
 // Fresh fixtures: a three-entry catalog, a docs index with two specs, two reviewed REST pages,
 // one ToAPIs descriptor page, the ToAPIs model list, public catalog and docs index.
@@ -1475,6 +1476,18 @@ describe("Poyo.ai model pages (G7)", () => {
 			});
 		expect(verdict("minimax-h3-max")).toEqual({ problems: [], frames: [], references: [] });
 	});
+});
+
+test("the committed baseline attaches both digests for every reviewed video Markdown publication", () => {
+	const { pages } = committedBaseline();
+	for (const [url, publication] of Object.entries(videoMarkdownPublications)) {
+		if (!publication) throw new Error(`Missing publication for ${url}`);
+		expect(pages.find((page) => page.url === url)).toMatchObject({
+			url,
+			sha256: publication.pinned,
+			publishedSha256: publication.published,
+		});
+	}
 });
 
 // Google's Gemini Omni delivery passage as read on 2026-12-10, markup removed.
