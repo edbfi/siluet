@@ -27,7 +27,9 @@ const secrets = ["X-Amz-Signature", "start-sentinel", "end-sentinel", "start.png
 
 /** Offline Poyo.ai fixtures: one acknowledged submit, a finished task, then the clip itself. */
 function poyoFixtures(bytes: Uint8Array<ArrayBuffer>, sent: unknown[]) {
-	return startProviderFixtures(async (request, path) => {
+	let offline = false;
+	const fixture = startProviderFixtures(async (request, path) => {
+		if (offline) return new Response(null, { status: 503 });
 		if (path === "/poyo/submit") {
 			sent.push(await request.json());
 			return Response.json({ code: 200, data: { task_id: task, status: "not_started" } });
@@ -44,6 +46,12 @@ function poyoFixtures(bytes: Uint8Array<ArrayBuffer>, sent: unknown[]) {
 		if (path === "/media/video") return new Response(bytes);
 		return null;
 	});
+	return {
+		...fixture,
+		goOffline: () => {
+			offline = true;
+		},
+	};
 }
 
 async function signInWithPoyo(page: Page, server: Studio) {
@@ -157,12 +165,15 @@ async function frameJourney(
 		await open.press("Enter");
 		await expect(page).toHaveURL(/\/gallery\/[0-9a-f-]+$/);
 		const path = new URL(page.url()).pathname;
+		fixture.goOffline();
+		const requestsBeforeRestart = fixture.requests.length;
 		await server.stop();
 		server = await startStudio(directory, port, false, fixture.env);
-		await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
+		const removed = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
 			headers: { origin, accept: "text/html" },
 			form: { provider: "poyo" },
 		});
+		expect(removed.ok()).toBe(true);
 		await page.goto(origin + path);
 		const video = page.getByLabel("Saved video playback");
 		await expect(video).toBeVisible();
@@ -170,6 +181,7 @@ async function frameJourney(
 		expect(
 			await (await ownerRequest(page).get(`${origin + path}/media?download=1`)).body(),
 		).toEqual(Buffer.from(bytes));
+		expect(fixture.requests).toHaveLength(requestsBeforeRestart);
 		// One POST with the frames in role order and no aspect ratio; nothing read a frame host.
 		expect(sent).toEqual([
 			{
