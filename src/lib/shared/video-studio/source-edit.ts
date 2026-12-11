@@ -31,19 +31,18 @@ export const editDisclosures = [
 
 export const editAcceptance = `I agree to send the complete source-clip URL to ToAPIs. I accept the unknown charge and Gallery Save limitations, including that ${sourceSave[0].toLowerCase()}${sourceSave.slice(1)}, that ${acceptanceMedia}, and the returned clip's one-second container allowance.`;
 
-// G11d uses the edit-specific reviewed Flash generation page. Its framing has no documented bound.
-const flashSourceLimits =
-	"Use a public MP4 or MOV clip 2–15 seconds long, within ToAPIs’ official 50 MB per-file limit and its separate 100 MiB preparation ceiling.";
-export const flashSourceHint = `Public HTTP or HTTPS link, up to 2,048 UTF-8 bytes. ${flashSourceLimits} Siluet does not open or measure the clip.`;
+// G11d’s source attestation binds the format and duration to the complete reviewed URL.
+export const flashSourceHint =
+	"Public MP4 or MOV link (HTTP or HTTPS), 2–15 seconds, up to 2,048 UTF-8 bytes. Siluet does not open or measure it.";
 export const flashSourceAcceptance =
-	"I agree to send the complete source-clip URL and accept the source and Gallery Save limits, adaptive framing, the unstated result count, and the risk that ToAPIs charges for a result Gallery cannot save.";
+	"I confirm this URL points to a public MP4 or MOV clip 2–15 seconds long. I agree to send the complete URL to ToAPIs and accept adaptive framing, the unstated result count and the risk of a charge for a result Gallery cannot save.";
 export const flashTotalAcceptance = "I accept that the total charge is unknown.";
 export const flashEditDisclosures = [
 	"Queue sends your prompt and the complete source-clip URL, including its query and fragment, to ToAPIs. The link must work without cookies or extra headers. Use a new URL when the clip changes.",
 	assetReviewDisclosure,
-	`${flashSourceLimits} Edit duration follows the clip. A 15-second source and its matching edit account for 30 seconds of media handled. Flash source dimensions, frame rate, exact codecs, enforcement, rounding and soundtrack behavior are unverified.`,
-	"ToAPIs chooses the framing for this edit. Siluet does not open your source link or know the output dimensions in advance. Gallery checks the result against its ordinary limits. ToAPIs may charge for a clip Gallery cannot save.",
-	"ToAPIs leaves the result count unstated. If it returns more than one clip, Gallery saves nothing even if ToAPIs charges.",
-	"ToAPIs pre-authorizes an estimated deposit using the 30-second auto maximum, applicable source duration and a 10% buffer. Siluet cannot estimate the deposit or total from the link. ToAPIs reports actual token usage and settlement after the request.",
+	"ToAPIs documents 2–30 seconds per MP4 or MOV clip and 30 seconds total. Its official per-file limit is 50 MB, with a separate 100 MiB preparation ceiling. Siluet supports one 2–15-second public clip. Siluet does not open or measure the clip.",
+	"The edit follows the actual source duration. A 15-second source and its matching edit account for 30 seconds of media. If the source is longer than you attest, ToAPIs may charge for an edit Gallery cannot save. Source dimensions, frame rate, exact codecs, enforcement, rounding and soundtrack behavior are unverified.",
+	"ToAPIs chooses the framing for this edit and leaves the result count unstated. Gallery checks the result’s dimensions and saves only a result with exactly one clip. ToAPIs may charge even if Gallery cannot save the result.",
+	"ToAPIs pre-authorizes an estimated deposit using the 30-second auto maximum, applicable source duration and a 10% buffer. Siluet cannot estimate the deposit or total from the link. ToAPIs settles on actual token usage.",
 	"ToAPIs documents disable_nsfw: false for eligible accounts and regions. Filtering stays enabled where the account or region is restricted.",
 ];

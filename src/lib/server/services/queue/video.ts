@@ -21,7 +21,11 @@ import { inventoryAccess } from "../../db/inventory-store";
 import { videoClaimWindowMs } from "../../db/poll-windows";
 import { readPromptStorageIn } from "../../db/prompt-storage";
 import { nextProviderStart } from "../../db/provider-gate";
-import { flashEditAdmission, flashEditBlocker } from "../../providers/toapis/flash-edit";
+import {
+	flashEditAdmission,
+	flashEditBlocker,
+	flashEditEvidenceMatches,
+} from "../../providers/toapis/flash-edit";
 import { defaultModelListOrigin } from "../../providers/toapis/model-list";
 import type { SubmitObject, ToapisVideoBody } from "../../providers/toapis/video";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
@@ -138,10 +142,14 @@ export async function createVideoQueue(
 	) {
 		const { provider } = input.operation.key;
 		const flash = input.operation === flashEditOperation ? readFlashEditAdmission() : null;
+		const flashEvidenceCurrent = flash && flashEditEvidenceMatches(flash);
 		const allowance = frameAllowance(input);
-		const disclosures = allowance
-			? [...input.disclosures, h3WidescreenDisclosure]
-			: input.disclosures;
+		const disclosures =
+			flashEvidenceCurrent === false
+				? []
+				: allowance
+					? [...input.disclosures, h3WidescreenDisclosure]
+					: input.disclosures;
 		const quote = estimateReviewPrice(
 			pricing,
 			{
@@ -215,7 +223,7 @@ export async function createVideoQueue(
 								]
 							: []),
 					);
-		return { quote, blockers, digest, line, allowance, disclosures };
+		return { quote, blockers, digest, line, allowance, disclosures, flashEvidenceCurrent };
 	}
 	/** The access evidence read in a claim's transaction, against the key the claim decrypted. */
 	async function claimEvidence(
@@ -251,7 +259,7 @@ export async function createVideoQueue(
 				claimEvidence(db, input, saved?.revision ?? null, time),
 			);
 		}
-		const { quote, blockers, digest, line, disclosures } = terms(
+		const { quote, blockers, digest, line, disclosures, flashEvidenceCurrent } = terms(
 			input,
 			evidence,
 			await feeds(now()),
@@ -266,7 +274,7 @@ export async function createVideoQueue(
 			disclosures,
 			frames: frameReviewLabels(input.frames),
 			preview: previewVideo(input),
-			...(input.operation === flashEditOperation && {
+			...(flashEvidenceCurrent && {
 				terms: flashSourceAcceptance,
 				acceptance: flashTotalAcceptance,
 			}),

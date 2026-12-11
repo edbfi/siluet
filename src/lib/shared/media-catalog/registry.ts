@@ -132,7 +132,7 @@ export const flashEditOperation = {
 	modelId: "seedance-2-5-flash",
 	profile: "seedance-flash-edit",
 	key: { ...seedanceEditOperation.key, model: "seedance-2-5-flash" },
-	save: { seconds: 15, basis: "provider" },
+	save: { seconds: 15, basis: "siluet" },
 } as const;
 
 export function isFlashEditKey(key: unknown) {

@@ -2,7 +2,12 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { readFile, rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
-import { h264Aac, retimeClip } from "../../../../../tests/fixtures/video/mp4-boxes";
+import {
+	h264Aac,
+	payload,
+	retimeClip,
+	setField,
+} from "../../../../../tests/fixtures/video/mp4-boxes";
 import { flashEditOperation } from "../../../shared/media-catalog/registry";
 import { parseVideo } from "../../../shared/video-studio/request";
 import { imageJobStore } from "../../db/image-job-store";
@@ -189,53 +194,69 @@ function fixture() {
 	};
 }
 
-test("a lost acknowledgement reconciles after restart and re-pin using the stored Flash terms", async () => {
-	const f = fixture();
-	const first = await f.start();
-	f.acknowledge(() => new Response(null, { status: 503 }));
-	const { id, input, business } = await f.submit(first.queue);
-	expect(await f.job(id)).toMatchObject({ state: "unknown" });
-	expect(f.posts).toEqual([{ ...queueBody, client_business_id: business }]);
-	await first.saves.close();
-	await first.tracking.close();
-	await db.close();
-	db = await openRuntimeInstallation(directory);
-	f.admission.page = "0".repeat(64);
-	f.admission.qualified = false;
-	const restarted = await f.start();
-	await restarted.tracking.resume();
-	await f.advance();
+const galleryBoundary = () => retimeClip(h264Aac(), 8);
+const overGalleryBoundary = () => {
+	const bytes = galleryBoundary();
+	const videoEdit = "moov/trak#0/edts/elst";
+	return setField(bytes, videoEdit, 8, payload(bytes, videoEdit).readUInt32BE(8) + 1);
+};
 
-	f.status({ ...task, model: "seedance-2-5", client_business_id: business, status: "queued" });
-	await restarted.tracking.lookup(id);
-	expect(await f.job(id)).toMatchObject({ state: "unknown" });
-	await f.advance();
-	f.status({ ...task, client_business_id: business, status: "queued" });
-	await restarted.tracking.lookup(id);
-	expect(await f.job(id)).toMatchObject({ state: "waiting", taskId: task.id });
-	await f.advance();
+test.each([
+	["16 seconds", galleryBoundary, "saved"],
+	["one presentation tick beyond 16 seconds", overGalleryBoundary, "unsupported"],
+] as const)(
+	"a Flash claim retains its original Save bound after restart and re-pin at %s",
+	async (_, clip, library) => {
+		const f = fixture();
+		const first = await f.start();
+		f.acknowledge(() => new Response(null, { status: 503 }));
+		const { id, input, business } = await f.submit(first.queue);
+		expect(await f.job(id)).toMatchObject({ state: "unknown" });
+		expect((await imageJobStore(db).get(id))?.save_seconds).toBe(15);
+		expect(f.posts).toEqual([{ ...queueBody, client_business_id: business }]);
+		await first.saves.close();
+		await first.tracking.close();
+		await db.close();
+		db = await openRuntimeInstallation(directory);
+		f.admission.page = "0".repeat(64);
+		f.admission.qualified = false;
+		const restarted = await f.start();
+		await restarted.tracking.resume();
+		await f.advance();
 
-	const bytes = retimeClip(h264Aac(), 15, 2);
-	f.media(() => new Response(new Uint8Array(bytes)));
-	f.status(complete);
-	await restarted.tracking.refresh(id);
-	await restarted.saves.idle();
-	expect(await f.job(id)).toMatchObject({ state: "completed", library: "saved", billing: charge });
-	expect(await restarted.queue.submit("owner", input)).toEqual({ jobId: id });
-	expect(f.posts).toHaveLength(1);
-	expect(f.reads).toEqual([
-		`${expected}/${business}`,
-		`${expected}/${business}`,
-		`${expected}/${task.id}`,
-	]);
-	expect(f.transfers).toEqual([primary]);
-	const video = await createGallery(db).openVideo(id);
-	try {
-		expect(await video?.handle.readFile()).toEqual(bytes);
-	} finally {
-		await video?.handle.close();
-	}
-});
+		f.status({ ...task, model: "seedance-2-5", client_business_id: business, status: "queued" });
+		await restarted.tracking.lookup(id);
+		expect(await f.job(id)).toMatchObject({ state: "unknown" });
+		await f.advance();
+		f.status({ ...task, client_business_id: business, status: "queued" });
+		await restarted.tracking.lookup(id);
+		expect(await f.job(id)).toMatchObject({ state: "waiting", taskId: task.id });
+		await f.advance();
+
+		const bytes = clip();
+		f.media(() => new Response(new Uint8Array(bytes)));
+		f.status(complete);
+		await restarted.tracking.refresh(id);
+		await restarted.saves.idle();
+		expect(await f.job(id)).toMatchObject({ state: "completed", library, billing: charge });
+		expect(await restarted.saves.retry(id)).toBe(false);
+		expect(await restarted.queue.submit("owner", input)).toEqual({ jobId: id });
+		expect(f.posts).toHaveLength(1);
+		expect(f.reads).toEqual([
+			`${expected}/${business}`,
+			`${expected}/${business}`,
+			`${expected}/${task.id}`,
+		]);
+		expect(f.transfers).toEqual([primary]);
+		const video = await createGallery(db).openVideo(id);
+		try {
+			if (library === "saved") expect(await video?.handle.readFile()).toEqual(bytes);
+			else expect(video).toBeFalsy();
+		} finally {
+			await video?.handle.close();
+		}
+	},
+);
 
 const held = [
 	["malformed second item", { type: "video", data: [{ url: primary }, null] }],
@@ -266,14 +287,14 @@ test.each(held)(
 	},
 );
 
-for (const kind of ["16.1 seconds", "a frame above the ordinary edge"] as const) {
+for (const kind of ["30 seconds", "a frame above the ordinary edge"] as const) {
 	test(`Flash holds a complete MP4 with ${kind}, preserving the charge`, async () => {
 		const f = fixture();
 		const { tracking, saves, queue } = await f.start();
 		const { id } = await f.submit(queue);
 		const bytes =
-			kind === "16.1 seconds"
-				? retimeClip(h264Aac(), 161, 20)
+			kind === "30 seconds"
+				? retimeClip(h264Aac(), 15)
 				: await readFile(
 						new URL("../../../../../tests/fixtures/video/h3-max-widescreen.mp4", import.meta.url),
 					);

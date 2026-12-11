@@ -129,13 +129,14 @@ test("a source query or either pin invalidates an unused Review, and the origina
 	).toEqual({ error: "invalid" });
 	expect(sent).toEqual([]);
 	const changedPins = [
-		["page", "d75d19fe902677157f00e018592504a3b0842204d18e3d2473d900a09d534f09"],
+		["page", "0c09093c8d22bb895e06a7a73de17c4d56983785c2cefbd1ed9c8ede4da61b55"],
 		["statusGuide", "f".repeat(64)],
 	] as const;
 	for (const [part, changed] of changedPins) {
 		admission[part] = changed;
 		expect(await queue.submit("owner", input({ token: first.token }))).toMatchObject({
 			error: "stale",
+			review: { disclosures: [] },
 		});
 		expect(sent).toEqual([]);
 		admission[part] = flashEditCountNote[part];

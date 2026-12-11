@@ -19,8 +19,8 @@ export type CountNote = {
 export const countNotes: readonly CountNote[] = [
 	{
 		model: "seedance-2-5-flash",
-		reviewed: "2026-12-09",
-		page: "0c09093c8d22bb895e06a7a73de17c4d56983785c2cefbd1ed9c8ede4da61b55",
+		reviewed: "2026-12-11",
+		page: "d75d19fe902677157f00e018592504a3b0842204d18e3d2473d900a09d534f09",
 		statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
 	},
 	{

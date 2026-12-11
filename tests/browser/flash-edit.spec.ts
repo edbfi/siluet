@@ -10,7 +10,9 @@ import {
 } from "../../src/lib/shared/video-studio/source-edit";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
+import { writeReviewPricing } from "../fixtures/review-pricing";
 import { seedanceProvider } from "../fixtures/seedance-provider";
+import { toapisFeed, toapisSnapshot } from "../fixtures/toapis-feed";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
 import { seekThenPlay } from "./saved-video-playback";
@@ -21,6 +23,18 @@ const host = "source-sentinel.example.com";
 const source = `https://${host}/private/take.mp4?sig=flash-fixture#t=2`;
 const prompt = "Turn the afternoon into a blue-hour dusk.";
 const fixtureBuild = process.env.SILUET_FLASH_EDIT_FIXTURE_BUILD;
+const pricingFeed = toapisFeed({
+	...toapisSnapshot,
+	models: {
+		...toapisSnapshot.models,
+		[model]: { ...toapisSnapshot.models["seedance-2-5"], source: model },
+	},
+	rates: [
+		...toapisSnapshot.rates,
+		{ model, tier: { resolution: "720p", has_video_input: "true" }, usd: "3.25" },
+		{ model, tier: { resolution: "480p", has_video_input: "false" }, usd: "8" },
+	],
+});
 
 for (const width of [1100, 320]) {
 	test(`Flash public edit keyboard journey at ${width}px`, async ({ page }) => {
@@ -30,6 +44,7 @@ for (const width of [1100, 320]) {
 		);
 		test.setTimeout(90_000);
 		const directory = await createOwnerDirectory();
+		const cacheHome = await createOwnerDirectory("siluet-flash-pricing-");
 		const bytes = await readFile("tests/fixtures/video/h264-aac.mp4");
 		const bodies: Record<string, unknown>[] = [];
 		const fixture = startProviderFixtures(
@@ -46,7 +61,13 @@ for (const width of [1100, 320]) {
 		let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
 		const external: string[] = [];
 		try {
-			studio = await startStudio(directory, "0", false, fixture.env, fixtureBuild);
+			const rate = await writeReviewPricing(cacheHome, undefined, undefined, {}, pricingFeed);
+			const env = {
+				...fixture.env,
+				XDG_CACHE_HOME: cacheHome,
+				SILUET_TEST_PROVIDER_TIME: String(rate.observedMs + 1000),
+			};
+			studio = await startStudio(directory, "0", false, env, fixtureBuild);
 			const { origin, port } = studio.origin;
 			await page.setViewportSize({ width, height: 800 });
 			await page.route("**/*", (route) => {
@@ -82,6 +103,20 @@ for (const width of [1100, 320]) {
 			expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
 				true,
 			);
+			const resolution = width === 320 ? "480p" : "720p";
+			const audio = width !== 320;
+			const tier = page.getByRole("combobox", { name: "Resolution" });
+			await expect(tier.locator("option")).toHaveText(["480p", "720p"]);
+			await expect(tier).toHaveValue("720p");
+			await expect(page.getByLabel("Duration (seconds)")).toHaveCount(0);
+			await expect(page.getByRole("group", { name: "Aspect ratio" })).toHaveCount(0);
+			if (!audio) {
+				await tier.selectOption(resolution);
+				await page.getByText("Advanced options", { exact: true }).press("Enter");
+				const soundtrack = page.getByRole("checkbox", { name: "Generate audio" });
+				await expect(soundtrack).toBeChecked();
+				await soundtrack.press("Space");
+			}
 			const review = page.getByRole("button", { name: "Review request" });
 			const queue = page.getByRole("button", { name: "Queue 1 request" });
 			const risk = page.getByRole("checkbox", { name: flashSourceAcceptance });
@@ -97,7 +132,16 @@ for (const width of [1100, 320]) {
 				expect(JSON.parse(text)).toMatchObject({
 					frames: [`Source clip · ${host}`],
 					access: { state: "listed" },
+					quote:
+						resolution === "720p"
+							? { status: "unknown", advertisedUnitRate: { usd: "3.25" } }
+							: { status: "unknown", reason: "rate-unavailable" },
 				});
+				await expect(page.getByText(/^Total unknown\./)).toBeVisible();
+				const unitRate = page.getByText(/^Public rate ·/);
+				if (resolution === "720p")
+					await expect(unitRate).toContainText("$3.25 per million total tokens");
+				else await expect(unitRate).toHaveCount(0);
 				await expect(
 					page.getByText("Edit video · Seedance 2.5 Flash · ToAPIs · MP4"),
 				).toBeVisible();
@@ -118,6 +162,43 @@ for (const width of [1100, 320]) {
 					await expect(queue).toHaveCount(0);
 					await sourceField.fill(source);
 				}
+				if (i === 1 && width === 1100) {
+					const session = ownerRequest(page);
+					const reviewed = JSON.parse(text);
+					const accepted = {
+						token: reviewed.token,
+						operationKey: flashEditOperation.key,
+						count: 1,
+						retryLimit: 0,
+						acceptTerms: true,
+						acceptUnknown: true,
+						draft: {
+							prompt,
+							resolution,
+							generate_audio: audio,
+							frames: [{ role: "reference_video", url: source }],
+						},
+					};
+					for (const attempt of [
+						{ ...accepted, acceptTerms: undefined },
+						{ ...accepted, acceptUnknown: undefined },
+						{
+							...accepted,
+							draft: {
+								...accepted.draft,
+								frames: [{ role: "reference_video", url: source.replace("#t=2", "#t=3") }],
+							},
+						},
+					]) {
+						const refused = await session.post(`${origin}/video/queue`, {
+							headers: { origin, "content-type": "application/json" },
+							data: attempt,
+						});
+						expect(refused.status()).toBe(400);
+						expect(await refused.json()).toEqual({ error: "invalid" });
+					}
+					expect(bodies).toEqual([]);
+				}
 			}
 			const reply = page.waitForResponse(
 				(response) => new URL(response.url()).pathname === "/video/queue",
@@ -136,8 +217,8 @@ for (const width of [1100, 320]) {
 					video_operation: "edit",
 					duration: -1,
 					aspect_ratio: "adaptive",
-					resolution: "720p",
-					generate_audio: true,
+					resolution,
+					generate_audio: audio,
 					output_format: "mp4",
 					return_last_frame: false,
 					disable_nsfw: false,
@@ -165,9 +246,17 @@ for (const width of [1100, 320]) {
 				for (const marker of [host, "take.mp4", "flash-fixture", "#t=2"])
 					expect(data.includes(marker)).toBe(false);
 			}
-			studio = await startStudio(directory, port, false, fixture.env, fixtureBuild);
+			studio = await startStudio(
+				directory,
+				port,
+				false,
+				{ ...env, SILUET_TEST_PROVIDER_TIME: String(rate.observedMs + 60_000) },
+				fixtureBuild,
+			);
 			await page.goto(`${origin}/gallery/${jobId}`);
-			await seekThenPlay(page, page.getByLabel("Saved video playback"));
+			const playback = page.getByLabel("Saved video playback");
+			await expect(playback).toBeVisible();
+			await seekThenPlay(page, playback);
 			const [file] = await Promise.all([
 				page.waitForEvent("download"),
 				page.getByRole("link", { name: "Download video" }).press("Enter"),
@@ -184,11 +273,12 @@ for (const width of [1100, 320]) {
 			await studio?.stop();
 			fixture.stop();
 			await rm(directory, { recursive: true, force: true });
+			await rm(cacheHome, { recursive: true, force: true });
 		}
 	});
 }
 
-test("production holds Flash edit while the neighboring text composer stays available", async ({
+test("direct production Review explains the Flash edit hold while Flash text stays available", async ({
 	page,
 }) => {
 	const directory = await createOwnerDirectory();
@@ -207,6 +297,11 @@ test("production holds Flash edit while the neighboring text composer stays avai
 			headers: { origin, accept: "text/html" },
 			form: { provider: "toapis", key: providerFixtureKeys.restricted },
 		});
+		await page.goto(`${origin}/settings/providers/toapis/models`);
+		await page.getByRole("button", { name: "Check again: video models" }).press("Enter");
+		await expect(
+			page.getByRole("region", { name: "Video models" }).getByRole("status"),
+		).toContainText("for this key at");
 		await page.goto(`${origin}/video?model=toapis:${model}`);
 		await expect(page.getByRole("textbox", { name: "Prompt" })).toBeVisible();
 		await expect(page.getByRole("button", { name: "Review request" })).toBeVisible();
@@ -232,12 +327,35 @@ test("production holds Flash edit while the neighboring text composer stays avai
 		expect(terms.blockers).toContain(
 			"Queue requires current reviewed Flash edit evidence and offline qualification.",
 		);
+		expect(terms.access).toMatchObject({ state: "listed" });
+		expect(terms.blockers).toHaveLength(1);
+		expect(terms.quote).toMatchObject({ status: "unknown" });
+		expect(terms.disclosures.join(" ")).toContain("ToAPIs documents 2–30 seconds");
+		expect(terms.disclosures.join(" ")).toContain("up to 15 seconds, Siluet’s limit");
+		expect(terms.disclosures.join(" ")).not.toContain("the provider's documented maximum");
+		expect(terms.terms).toContain(
+			"I confirm this URL points to a public MP4 or MOV clip 2–15 seconds long",
+		);
+		for (const marker of ["/private/", "sig=", "#t=2", prompt])
+			expect(JSON.stringify(terms)).not.toContain(marker);
 		const queue = await session.post(`${origin}/video/queue`, {
 			...options,
 			data: { ...body, token: terms.token },
 		});
 		expect(queue.status()).toBe(409);
+		expect(await queue.json()).toMatchObject({
+			error: "stale",
+			review: { blockers: terms.blockers, disclosures: terms.disclosures },
+		});
 		expect(fixture.requests.filter(({ method }) => method === "POST")).toEqual([]);
+		await studio.stop();
+		studio = undefined;
+		const db = await openInstallation(directory);
+		try {
+			expect(await db.use((tx) => tx.all(sql`SELECT id FROM image_job`))).toEqual([]);
+		} finally {
+			await db.close();
+		}
 	} finally {
 		await studio?.stop();
 		fixture.stop();
