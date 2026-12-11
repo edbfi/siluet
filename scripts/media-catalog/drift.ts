@@ -125,6 +125,15 @@ export type WatchedPage = {
  * space, and, with a section, only from its first marker to the next end marker.
  */
 export type Quoted = {
+	/** A model's primary Markdown identity and the frame table under its reviewed heading. */
+	markdownModel?: {
+		title: string;
+		id: string;
+		section: string;
+		tableIntro: string;
+		contextSha256: string;
+		tableSha256: string;
+	};
 	quotes: readonly string[];
 	section?: { from: string; to: string };
 	/** Lists the quotes give in full: the page's items between each pair must be the quotes' own. */
@@ -456,7 +465,7 @@ const listItems = (text: string, separator: QuotedList["separator"]) =>
  */
 export function quoteProblems(
 	text: string,
-	{ quotes, section, lists = [], sections = [] }: Quoted,
+	{ quotes, section, lists = [], sections = [], markdownModel }: Quoted,
 ) {
 	let body = plain(text);
 	const whole = sections.flatMap(
@@ -482,6 +491,42 @@ export function quoteProblems(
 	const problems = quotes
 		.filter((quote) => !body.includes(quote))
 		.map((quote) => `quote not found: ${quote}`);
+	if (markdownModel) {
+		const lines = text.replaceAll("\r\n", "\n").split("\n");
+		const heading = lines.findIndex((line) => /^ {0,3}#[ \t]/.test(line));
+		const metadata = lines.slice(heading + 1);
+		const nextHeading = metadata.findIndex((line) => /^ {0,3}#{1,6}[ \t]/.test(line));
+		const ids = metadata
+			.slice(0, nextHeading < 0 ? undefined : nextHeading)
+			.filter((line) => line.trimStart().startsWith("- **ID**:"));
+		if (
+			lines[heading] !== `# ${markdownModel.title}` ||
+			ids.length !== 1 ||
+			ids[0] !== `- **ID**: \`${markdownModel.id}\``
+		) {
+			problems.push("primary Markdown model identity changed");
+		}
+		const sectionStart = lines.indexOf(`## ${markdownModel.section}`, heading + 1);
+		const nextModel = lines.slice(heading + 1).findIndex((line) => /^ {0,3}#[ \t]/.test(line));
+		const outsideModel = nextModel >= 0 && sectionStart >= heading + 1 + nextModel;
+		const sectionLines = lines.slice(sectionStart + 1);
+		const nextSection = sectionLines.findIndex((line) => /^ {0,3}#{1,2}[ \t]/.test(line));
+		const section = sectionLines.slice(0, nextSection < 0 ? undefined : nextSection);
+		const intro = section.indexOf(markdownModel.tableIntro);
+		if (sectionStart >= 0 && intro >= 0) {
+			const context = section.slice(0, intro).join("\n").replace(/^\n+/, "").trimEnd();
+			if (sha256(context) !== markdownModel.contextSha256)
+				problems.push("Markdown compatibility rules changed");
+		}
+		if (
+			sectionStart < 0 ||
+			outsideModel ||
+			intro < 0 ||
+			sha256(section.slice(intro).join("\n").trimEnd()) !== markdownModel.tableSha256
+		) {
+			problems.push("Markdown dimensions table changed");
+		}
+	}
 	problems.push(...whole);
 	const quoted = plain(quotes.join(" "));
 	for (const list of lists) {
