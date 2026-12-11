@@ -45,7 +45,7 @@ const seconds = (value: number) => `${(value / 1000).toFixed(1)} s`;
 const uploadDetail = {
 	mime: set("image/jpeg", "image/png", "image/webp", "audio/wav", "video/mp4"),
 	phase: set("connect", "send", "receipt", "validate"),
-	outcome: set("stored", "unusable", "unknown", "rejected"),
+	outcome: set("unsent", "stored", "unusable", "unknown", "rejected"),
 	reason: set(
 		"dns",
 		"connect",
@@ -62,6 +62,7 @@ const uploadDetail = {
 		"quota",
 		"shutdown",
 		"expired",
+		"cancelled",
 		// SPEC-upload-activity §5: a lost acknowledgement (row 5), a contradictory receipt or
 		// envelope (row 1), a transport-policy violation (row 1), an unknown status (rows 9 and
 		// 12), an HTTP or business 408, confirmed storage that is unusable (row 11), and the
@@ -76,11 +77,15 @@ const uploadDetail = {
 	),
 	wait: set("line", "window", "hold", "backoff"),
 	position: int(1, 1000),
+	copy: int(0),
 	files: int(1, 1000),
 	bytes: int(0),
 	bytesRead: int(0),
 	width: int(1, 1_000_000),
 	height: int(1, 1_000_000),
+	// Date's upper bound keeps every accepted timestamp convertible to UTC.
+	requestStartedAt: int(0, 8.64e15),
+	timeoutKind: set("dns", "connect", "stall", "receipt", "ceiling"),
 	timeoutMs: ms,
 	retryInMs: ms,
 	retryAfterMs: ms,

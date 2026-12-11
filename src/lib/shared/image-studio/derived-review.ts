@@ -12,22 +12,22 @@ import {
 } from "../gallery/limits";
 import { billedTierOf } from "../media-catalog/billed-tier";
 import { combinationApplies } from "../media-catalog/combination";
-import { imageVerifiedOperations, multipleOutputsClass } from "../media-catalog/derived-verified";
-import {
-	manyReferencesClass,
-	poyoAccessNote,
-	secondRoleClass,
-	toapisAccessNote,
-} from "../media-catalog/eligibility";
 import { d4Wording } from "../media-catalog/filtering";
 import { imageCountFor, imagesField } from "../media-catalog/image-counts";
 import { queueRevision, queueRevisionDate } from "../media-catalog/image-queue";
+import { imageVerifiedOperations, multipleOutputsClass } from "../media-catalog/image-verified";
 import type {
 	QueueField,
 	QueueReferences,
 	ReadQueueRow,
 	ValueMatch,
 } from "../media-catalog/queue-row";
+import {
+	manyReferencesClass,
+	poyoAccessNote,
+	secondRoleClass,
+	toapisAccessNote,
+} from "../media-catalog/review-evidence";
 
 /** A row as Review reads it: an image row ships without its contract digest. */
 type ReviewedRow = Omit<ReadQueueRow, "contract">;

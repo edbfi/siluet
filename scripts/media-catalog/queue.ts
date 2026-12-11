@@ -26,8 +26,10 @@ import {
 } from "../../src/lib/shared/media-catalog/queue-row";
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import type { Schema } from "../../src/lib/shared/media-catalog/schema";
+import { toapisVideoRows } from "../../src/lib/shared/media-catalog/toapis-video-rows";
 import { compactVideoCells } from "../../src/lib/shared/media-catalog/video-cells-projection";
 import type { VideoComposerRow } from "../../src/lib/shared/media-catalog/video-queue";
+import { offersCell } from "../../src/lib/shared/video-studio/cells";
 import { type DerivedRow, deriveRows } from "./derive";
 import { type BuiltQueueRow, queueRow, rowSchemas, shippedRow } from "./queue-build";
 import record from "./sources/sources.json";
@@ -221,18 +223,49 @@ export function composerRow({
  */
 export function renderVideoComposer(rows?: DerivedRow[]) {
 	const { revision, publishedAt, rows: queued } = videoProjection(rows);
-	const { tables, ...tabulated } = tabulateQueue(queued.map(composerRow), {
-		shared: { combinations: [], key: sharedKey },
-		tables: ["cells", "frames", "key.model", "key.operation", "prompt", "references"],
-	});
-	const { cells, ...otherTables } = tables ?? {};
 	return `${canonicalJson({
 		revision,
 		publishedAt,
+		...tabulateVideoComposer(queued.map(composerRow), { combinations: [], key: sharedKey }),
+	})}\n`;
+}
+
+/** The ToAPIs composer keeps the same fields and choices, with only offered frame cells. */
+export function renderToapisVideoComposer() {
+	const rows: readonly VideoComposerRow[] = toapisVideoRows;
+	const offeredRows = rows.map(({ cells, ...row }) => ({
+		...row,
+		...(cells && {
+			cells: {
+				fields: cells.fields,
+				offered: cells.offered.filter((cell) => offersCell(cells, cell)),
+			},
+		}),
+	}));
+	return `${canonicalJson(
+		tabulateVideoComposer(
+			offeredRows,
+			{ key: { provider: "toapis", route: "POST /v1/videos/generations" } },
+			["combinations"],
+		),
+	)}\n`;
+}
+
+function tabulateVideoComposer(
+	rows: readonly VideoComposerRow[],
+	shared: Readonly<Record<string, unknown>>,
+	columns: readonly string[] = [],
+) {
+	const { tables, ...tabulated } = tabulateQueue(rows, {
+		shared,
+		tables: ["cells", ...columns, "frames", "key.model", "key.operation", "prompt", "references"],
+	});
+	const { cells, ...otherTables } = tables ?? {};
+	return {
 		...tabulated,
 		tables: otherTables,
 		...(cells && { cellTable: compactVideoCells(cells as readonly ComposerCells[]) }),
-	})}\n`;
+	};
 }
 
 /** Canonical compact JSON of the server's schemas for each queue row, with one final newline. */
@@ -264,6 +297,10 @@ export const videoQueuePath = new URL(
 );
 export const videoComposerPath = new URL(
 	"../../src/lib/shared/media-catalog/poyo-video-queue.json",
+	import.meta.url,
+);
+export const toapisVideoComposerPath = new URL(
+	"../../src/lib/shared/media-catalog/toapis-video-queue.json",
 	import.meta.url,
 );
 export const imageContractsPath = new URL(

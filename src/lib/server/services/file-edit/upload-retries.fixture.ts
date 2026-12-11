@@ -63,6 +63,7 @@ export const receipt = (provider: "poyo" | "toapis", n = 1, extra: Record<string
 
 type Options = {
 	files?: number;
+	onRecord?: (event: RecordInput, clock: { now: number }) => void;
 	setup?: (db: Installation) => Promise<void>;
 	edit?: () => Promise<{ kind: "unknown" } | { kind: "rejected"; reason: "validation" }>;
 	/** Resolves the host; it may advance the clock, as a slow lookup does. */
@@ -178,7 +179,10 @@ export async function uploadRun(
 				return balances === 1 ? "10" : "8";
 			},
 			progress,
-			record: (event) => events.push(event),
+			record(event) {
+				events.push(event);
+				options.onRecord?.(event, clock);
+			},
 			shutdown: options.shutdown,
 			sleep: async (ms) => {
 				await options.onSleep?.(db);
@@ -193,6 +197,7 @@ export async function uploadRun(
 					};
 				return pinUploadPost(endpoint, bound.bounds, {
 					facts: bound.facts,
+					now: bound.now,
 					signal: bound.signal,
 					resolve: async () => {
 						resolves++;

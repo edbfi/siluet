@@ -4,7 +4,7 @@ import {
 	toapisSeedreamResolutions,
 } from "../image-studio/seedream-options";
 import { customSizeError } from "../media-catalog/custom-size";
-import { miniSeedLimits, miniVideoReferenceLimits } from "../media-catalog/toapis-video-rows";
+import { miniSeedLimits, miniVideoReferenceLimits } from "../media-catalog/toapis-mini";
 import { creditUnits, formatCredits } from "./decimal";
 import type { PriceEstimate, PriceInput } from "./estimate";
 import { isPricingClock, isPricingRecord, parsePricingInstant } from "./feed";

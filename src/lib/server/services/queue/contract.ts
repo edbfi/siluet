@@ -25,7 +25,7 @@ import {
 } from "../../../shared/media-catalog/frame-roles";
 import { imageCountFor } from "../../../shared/media-catalog/image-counts";
 import { queueRevision } from "../../../shared/media-catalog/image-queue";
-import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-video-rows";
+import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-mini";
 import { videoQueueRevision } from "../../../shared/media-catalog/video-queue";
 import {
 	h3ReferenceLimit,

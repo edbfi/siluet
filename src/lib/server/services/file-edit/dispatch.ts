@@ -29,7 +29,11 @@ import { createUploadProgress, type UploadProgressMap } from "./upload-progress"
 const pinPost: PinPost = (endpoint, bound) =>
 	typeof bound === "number"
 		? pinFilePost(endpoint, bound)
-		: pinUploadPost(endpoint, bound.bounds, { facts: bound.facts, signal: bound.signal });
+		: pinUploadPost(endpoint, bound.bounds, {
+				facts: bound.facts,
+				now: bound.now,
+				signal: bound.signal,
+			});
 
 type SendStop =
 	| { reason: "interrupted" }
@@ -125,6 +129,7 @@ export function fileDispatcher(
 			live.uploads ??
 			live.files.map(({ position }, handle) => ({ position, positions: [position], handle }));
 		let model: string | null = null;
+		let operation: string | null = null;
 		/** SPEC-upload-activity §6: a receipt expired before the submission ends its file's record. */
 		const expiredLink = (slot: number) => {
 			const position = planned.find((upload) => upload.positions.includes(slot))?.position ?? slot;
@@ -133,6 +138,7 @@ export function fileDispatcher(
 				type: "upload.failed",
 				provider,
 				model,
+				operation,
 				ids: { job: id, request: crypto.randomUUID() },
 				attempt: null,
 				http: null,
@@ -159,7 +165,9 @@ export function fileDispatcher(
 					if (closing()) return await halt({ stop: "interrupted" });
 				}
 				if (!(await jobs.beginDispatch(id, provider, now(), owner))) return false;
-				model = (await jobs.get(id))?.model ?? null;
+				const job = await jobs.get(id);
+				model = job?.model ?? null;
+				operation = job?.operation ?? null;
 				if (provider === "poyo")
 					await jobs.recordBefore(id, await balance(key).catch(() => null), now());
 				for (const { position, positions, handle } of planned) {
@@ -181,6 +189,7 @@ export function fileDispatcher(
 							provider,
 							key,
 							model,
+							operation,
 							files: planned.length,
 							pin,
 							upload,

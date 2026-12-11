@@ -123,7 +123,7 @@ This spec governs event names and detail keys. The [upload activity](SPEC-upload
 Detail keys and the values each accepts:
 
 - Text: `mime` (a staging MIME type, `image/jpeg`, `image/png` or `image/webp`, `src/lib/shared/media-staging/descriptor.ts:6-8`, and from Uploads 2 `audio/wav` and `video/mp4`), `phase` (`connect`, `send`, `receipt`, `validate`), `outcome` (the slot outcomes `unsent`, `stored`, `unusable`, `unknown` and `rejected`), `reason` (a Siluet reason code, including `cancelled` before a transfer grant and `expired` for a receipt that expired before generation) and `wait` (`line`, `window`, `hold` or `backoff`).
-- Non-negative integers: `position`, `copy` (the local numbered upload copy), `files`, `bytes`, `bytesRead` (bytes the transfer read from the file), `width`, `height`, `timeoutMs`, `retryInMs`, `retryAfterMs`, `retriesUsed` (0 to 5, the retries a file used, on the upload event that ends its retry loop) and the timings `resolveMs`, `firstPullMs`, `sendMs` and `receiptMs`.
+- Non-negative integers: `position`, `copy` (the local numbered upload copy), `files`, `bytes`, `bytesRead` (bytes the transfer read from the file), `width`, `height`, `timeoutMs`, `retryInMs`, `retryAfterMs`, `retriesUsed` (0 to 5, the retries a file used, on the upload event that ends its retry loop) and the timings `resolveMs`, `firstPullMs`, `sendMs` and `receiptMs`. `requestStartedAt` is UTC epoch milliseconds captured at transport handoff. `timeoutKind` names the timer that fired (`dns`, `connect`, `stall`, `receipt` or `ceiling`), and `timeoutMs` is its configured duration.
 - Boolean: `providerTextWithheld`, and `sent`, false on an `upload.attempt.failed` or `upload.failed` for an attempt the transport proved never sent or an upload cancelled before grant. Such an event has `attempt: null` and never counts toward "n of N".
 
 Every `upload.*` event carries `ids.job`, `ids.request`, `attempt` and `http` when a request was sent. A pre-grant cancellation uses the terminal `upload.failed` record to close the cancelled copy’s history for its waiters. It records a local stop with zero attempts. The provider report eligibility rule applies to the whole copy, including its earlier waiting events.
@@ -207,7 +207,7 @@ Redaction runs before an event is queued, in `src/lib/server/services/diagnostic
 
 “Report problem” builds the report on the server from stored events (`src/lib/server/services/diagnostics/report.ts`, with an injected clock for tests). `report=<generation>.<eventId>` selects an explicit event. `report=latest` selects the newest eligible `warn` or `error` among the filtered job’s events and those attributed to its assigned numbered copies.
 
-An eligible event is in the current generation, belongs to the filtered job or its assigned copy, and has a provider. Exclude every event from a copy cancelled before grant using its durable outcome, including when its terminal event has been pruned. Keep waiting and cancellation events visible in the filtered log. Use the same assignment lookup and eligibility filter for Jobs links, log row controls, both report selectors and Related events.
+An eligible event is in the current generation, belongs to the filtered job or its assigned copy, and has a provider. Exclude every event from a copy cancelled before grant using its durable outcome, including when its terminal event has been pruned. Keep waiting and cancellation events visible in the filtered log. Use the same assignment lookup and eligibility filter for Jobs links, log row controls, both report selectors and Related events. The standalone report slice covers events without a numbered copy, including provider-tagged `app.batch.interrupted` under its Seedream batch ID. Numbered-copy reports arrive with the durable D2 assignment lookup. Until then, numbered-copy events can appear in the log and are excluded from report selection and history.
 
 An unavailable explicit event shows “This event's report is no longer available.” With no events for the job or its copies, show “No diagnostic events remain for this job. They are kept for 30 days, or until diagnostics are cleared.” When such events exist and none is an eligible warning or error, `report=latest` shows “No provider problem to report for this job.”
 
@@ -217,7 +217,7 @@ An unavailable explicit event shows “This event's report is no longer availabl
 - **Download.** A plain button saves `siluet-report-<provider>-<UTC yyyymmddThhmmssZ>.txt` from the same text through an object URL revoked after 60 s. Ark's DownloadTrigger revokes after 0 ms and does not expose the timeout (`@ark-ui/svelte` 5.25.2 `use-download.svelte.js`).
 - **Never sent, never kept in the browser.** The report and the pasted prompt are never stored in the browser. Siluet makes no network call with them.
 
-The template is plain text. Times are UTC, so the creator's time zone is not disclosed. It covers the fields ToAPIs support asks for: "request time and timezone, model, endpoint, HTTP status, request ID, available task ID, code/reason". The provider's `error.reason` prints as "Provider reason" and the detail `reason` as "Siluet reason". A provider request ID prints with its source, such as `Provider request ID (x-request-id): …` or `(cf-ray)`. Absent values print `not reported`. Each event's text fields take the pattern pass again before output; typed fields do not.
+The template is plain text. Times are UTC, so the creator's time zone is not disclosed. It covers the fields ToAPIs support asks for: "request time and timezone, model, endpoint, HTTP status, request ID, available task ID, code/reason". The provider's `error.reason` prints as "Provider reason" and the detail `reason` as "Siluet reason". A provider request ID prints with its source, such as `Provider request ID (x-request-id): …` or `(cf-ray)`. Absent values print `not reported`. For uploads, “Started” and “Last attempt” use the recorded handoff times for the first upload start and last request. The related events retain their own recorded times. Older rows without handoff times still supply their HTTP facts. The timeout names the timer that fired and its duration, when recorded. Each event's text fields take the pattern pass again before output; typed fields do not.
 
 ```text
 Siluet provider support report
@@ -230,7 +230,7 @@ Problem
   Method: POST · Endpoint: https://toapis.com/v1/uploads/images
   Model: doubao-seedream-5-5 · Operation: edit
   Started: 2026-12-08T21:31:02.120Z · Last attempt: 2026-12-08T21:36:12.520Z
-  Attempts: 6 of 6 · Timeout per attempt: 60 s
+  Attempts: 6 of 6 · Timeout: not reported
   Last HTTP status: 504 · Last attempt took 56.0 s
   Provider request ID: not reported
   Provider task ID: not reported

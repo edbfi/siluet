@@ -1,11 +1,9 @@
-// The browser's reader of the derived Poyo.ai text-to-video rows (poyo-video-queue.json, in the
-// compact format of projection-tables.ts): only what the composer reads. The server reads the
-// whole rows from its own projection (`providers/poyo/video-queue.json`), whose contract digests
-// the deriver took before this one was stripped. The deriver never imports it. H3 Max keeps its
+// The browser reads the compact Poyo.ai and ToAPIs composer projections. Their full rows
+// and held-cell evidence stay with the providers and the catalog deriver. H3 Max keeps its
 // registry descriptor.
 import projection from "./poyo-video-queue.json";
 import { type QueueKey, sameQueueKey, type VideoComposerRow } from "./queue-row";
-import { toapisVideoRows } from "./toapis-video-rows";
+import toapis from "./toapis-video-queue.json";
 import { expandVideoComposerRows, type TabulatedVideoComposer } from "./video-cells-projection";
 
 export type { ComposerCells, VideoComposerRow, VideoQueueRow } from "./queue-row";
@@ -29,7 +27,18 @@ export const videoQueueRows: readonly VideoComposerRow[] = expandVideoComposerRo
 
 export const videoComposerRows: readonly VideoComposerRow[] = [
 	...videoQueueRows,
-	...toapisVideoRows,
+	...expandVideoComposerRows(toapis as unknown as TabulatedVideoComposer).map(
+		({ key, ...row }) => ({
+			...row,
+			// Existing Review signatures bind the serialized ToAPIs key in this order.
+			key: {
+				provider: key.provider,
+				model: key.model,
+				route: key.route,
+				operation: key.operation,
+			} as typeof key,
+		}),
+	),
 ];
 
 /** The composer's row for an exact operation key, or undefined when none is eligible. */

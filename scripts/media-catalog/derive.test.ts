@@ -155,6 +155,11 @@ test("neither the deriver nor the verified options reach a generated projection"
 const browserProjections = {
 	formats: { file: "poyo-formats.json", reader: "poyo-formats.ts", path: "formatsPath" },
 	video: { file: "poyo-video-queue.json", reader: "video-queue.ts", path: "videoComposerPath" },
+	toapisVideo: {
+		file: "toapis-video-queue.json",
+		reader: "video-queue.ts",
+		path: "toapisVideoComposerPath",
+	},
 	image: { file: "poyo-queue.json", reader: "image-queue.ts", path: "queuePath" },
 	picker: { file: "poyo-picker.json", reader: "picker.ts", path: "pickerPath" },
 	toapisPicker: { file: "toapis-picker.json", reader: "picker.ts", path: "toapisPickerPath" },

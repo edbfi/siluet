@@ -166,6 +166,25 @@ test("the server's picker projections stay out of client chunks", () => {
 	}
 });
 
+test("the browser reads the ToAPIs composer projection without the full video evidence", () => {
+	for (const file of ["derived-verified.ts", "toapis-video-rows.ts"]) {
+		const path = `src/lib/shared/media-catalog/${file}`;
+		const evidence = { "video.js": { type: "chunk", code: "x", moduleIds: [`/repo/${path}`] } };
+		expect(() => run(10_000, "client", evidence)).toThrow(
+			`The client bundle includes the server-only ${path}.`,
+		);
+		expect(run(10_000, "ssr", evidence)).toEqual([]);
+	}
+	const composer = {
+		"video.js": {
+			type: "chunk",
+			code: "x",
+			moduleIds: ["/repo/src/lib/shared/media-catalog/toapis-video-queue.json"],
+		},
+	};
+	expect(run(10_000, "client", composer)).toEqual([]);
+});
+
 test("a client chunk that bundles Panda's runtime fails the build", () => {
 	// The build transform resolves each css() and recipe call to class names. A call it leaves to
 	// the runtime, such as a variant-less recipe without base styles, ships about 8.5 KB of helpers.

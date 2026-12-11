@@ -4,8 +4,8 @@
 import { orderSentence } from "../image-studio/derived-review";
 import { seedreamEligibilityNote } from "../image-studio/seedream-options";
 import { videoVerifiedOperations } from "../media-catalog/derived-verified";
-import { poyoAccessNote, toapisAccessNote } from "../media-catalog/eligibility";
 import { d4Wording } from "../media-catalog/filtering";
+import { poyoAccessNote, toapisAccessNote } from "../media-catalog/review-evidence";
 import {
 	type VideoQueueRow,
 	videoQueueRevision,

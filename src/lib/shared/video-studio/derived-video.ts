@@ -13,7 +13,7 @@ import {
 	type VideoQueueOperation,
 } from "../media-catalog/queue-row";
 import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-match";
-import { miniTextKey } from "../media-catalog/toapis-video-rows";
+import { miniTextKey } from "../media-catalog/toapis-mini";
 import type { VideoComposerRow, VideoQueueRow } from "../media-catalog/video-queue";
 import { offersCell } from "./cells";
 import { duplicateFrames, frameUrlProblem } from "./keyframes";
