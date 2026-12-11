@@ -260,6 +260,15 @@ import type { Plugin } from "vite";
  * Serving the existing Image and Video picker choices in page data leaves 718,694 emitted
  * bytes including the final SvelteKit manifests, in both production and the qualified WAV
  * fixture build. Both leave 6,298 bytes under the same cap.
+ * With main c9e6a1a, the narrower Video projection sends queue models as provider/model pairs
+ * and keeps the separate Seedance 2.5 details. Production and WAV fixture builds each emit
+ * 718,564 bytes (6,428 free), 4,248 fewer than main's 722,812. The G14c fixture emits 718,548
+ * (6,444 free).
+ * On a fresh claimed installation, uncompressed authenticated `__data.json?x-sveltekit-invalidated=01`
+ * responses grow from 35,294 to 43,578 bytes on Image (+8,284) and from 582 to 10,791 on Video
+ * (+10,209). In the WAV fixtures, Image is the same and Video grows from 574 to 10,782 (+10,208).
+ * Narrowing saved 130 static bytes and 4,966 raw Video response bytes versus the broad projection.
+ * The built pickers retain all 242 options and their 82 Review-only panels.
  *
  * The v0.1.0 release roadmap (tasks/todo.md) keeps the 708 KiB cap and requires at least
  * 2 KiB of headroom. Recover room by dropping code the browser never reads.
@@ -279,6 +288,9 @@ const serverOnly = [
 	"src/lib/server/providers/poyo/queue-schemas.json",
 	"src/lib/server/providers/poyo/seedance-frame-calibrations.ts",
 	"src/lib/server/providers/poyo/seedance-frame-qualification.ts",
+	"src/lib/server/providers/poyo/text-frame-calibrations.ts",
+	"src/lib/server/providers/poyo/text-frame-evidence.ts",
+	"src/lib/server/providers/poyo/text-frame-qualification.ts",
 	"src/lib/server/providers/poyo/video-queue.json",
 	"src/lib/server/providers/toapis/image-contracts.json",
 	"src/lib/server/providers/toapis/queue-schemas.json",

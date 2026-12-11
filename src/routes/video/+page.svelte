@@ -269,9 +269,7 @@ const shippedPoyo = new Set<string>(
 	releasedVideoOperations.filter(({ key }) => key.provider === "poyo").map(({ key }) => key.model),
 );
 const queueProviders = ["poyo", "toapis"] as const;
-const queueVideoModels = $derived(
-	data.queuedVideoChoices.filter((row) => row.provider !== "poyo" || !shippedPoyo.has(row.model)),
-);
+
 const derivedPickerValue = (provider: QueueKey["provider"], model: string) =>
 	provider === "poyo" ? model : pickerToken({ provider, model });
 const providerName = (provider: QueueKey["provider"]) =>
@@ -484,11 +482,7 @@ function switchMode(key: string) {
 	edit();
 }
 // The ToAPIs note names the Poyo.ai modes and the picker's reason for any remaining hold.
-const poyoSeedance = $derived(
-	[...data.queuedVideoChoices, ...data.reviewOnlyVideoRows].find(
-		(row) => row.provider === "poyo" && row.model === "seedance-2.5",
-	),
-);
+const poyoSeedance = $derived(data.poyoSeedance);
 const poyoSeedanceModes = new Intl.ListFormat("en").format(
 	derivedOperationsOf("poyo", "seedance-2.5").map((mode) => operationNames[mode]),
 );
@@ -557,7 +551,7 @@ function switchModel(id: string) {
 		data.reviewOnlyVideoRows.find(
 			(row) => row.provider === selectedProvider && row.model === selectedModel,
 		) ?? null;
-	const queued = queueVideoModels.find(
+	const queued = data.queueVideoModels.find(
 		(row) => row.provider === selectedProvider && row.model === selectedModel,
 	);
 	derivedRow = null;
@@ -1026,7 +1020,7 @@ const frame = css({
 					{/each}
 					{#each queueProviders as id (id)}
 						<optgroup label={`${reviewOnlyFamily("video", id)} · Queue`}>
-							{#each queueVideoModels.filter((row) => row.provider === id) as row (row.model)}
+							{#each data.queueVideoModels.filter((row) => row.provider === id) as row (row.model)}
 								<option value={derivedPickerValue(id, row.model)}>
 									{videoRowLabel(row.model)}
 								</option>
