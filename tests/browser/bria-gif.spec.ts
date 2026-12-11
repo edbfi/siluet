@@ -227,6 +227,9 @@ for (const { name, clean, outcome } of scenarios) {
 					clean ? /Cleaned copy ready/ : /File checked · Not cleaned/,
 				);
 				const review = page.getByRole("region", { name: "Review request", exact: true });
+				const contract = review.locator("[data-studio-contract]");
+				const gifEvidence = "verified on Poyo.ai for local GIF using recording-provider fixtures";
+				await expect(contract).toContainText(gifEvidence);
 				const signed = page.waitForResponse(
 					(response) =>
 						response.url() === `${origin}/image/file-review` &&
@@ -236,9 +239,7 @@ for (const { name, clean, outcome } of scenarios) {
 				const response = await signed;
 				expect(response.ok()).toBe(true);
 				const { token, files, requiresConsent } = await response.json();
-				await expect(
-					review.getByText(/verified on Poyo\.ai for local GIF using recording-provider fixtures/),
-				).toBeVisible();
+				await expect(contract).toContainText(gifEvidence);
 				const reviewed = response.request().postDataJSON();
 				const staged = files[0].stage;
 				const expected = clean ? cleaned : original;
