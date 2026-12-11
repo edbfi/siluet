@@ -538,6 +538,64 @@ test.each([
 	expect(() => readGuide(change(guidePage(bananaGuide)), standardSpec)).toThrow();
 });
 
+test.each([
+	["a hidden card", `<div${cardMarker}>`, `<div hidden${cardMarker}>`],
+	[
+		"a hidden outer ancestor",
+		'<section id="module-pricing">',
+		'<section hidden id="module-pricing">',
+	],
+	[
+		"a hidden table",
+		'<table><thead><tr><th scope="col">Item / Spec',
+		'<table hidden><thead><tr><th scope="col">Item / Spec',
+	],
+	["a hidden data row", "<tr><td>1K</td>", "<tr hidden><td>1K</td>"],
+	[
+		"a hidden task selector",
+		'<div role="group" aria-label="Task Mode">',
+		'<div hidden role="group" aria-label="Task Mode">',
+	],
+	[
+		"an accessibility-hidden task button",
+		'<button aria-pressed="true">Generate / Edit',
+		'<button aria-hidden="true" aria-pressed="true">Generate / Edit',
+	],
+	[
+		"an inline-hidden selector ancestor",
+		taskModeSelector(),
+		`<div style="display: none !important">${taskModeSelector()}</div>`,
+	],
+])("gaps Standard for %s", (_, before, after) => {
+	const html = guidePage(bananaGuide);
+	expect(html).toContain(before);
+	expect(() => readGuide(html.replace(before, after), standardSpec)).toThrow();
+});
+
+test.each([
+	["disabled references", { enabled: false, max_count: 0 }],
+	["a narrowed reference maximum", { enabled: true, min_count: 0, max_count: 1 }],
+	["a required reference", { min_count: 1 }],
+	["a lower free allowance", { free_count: 13 }],
+	["an unreadable capability", null],
+])("gaps Standard for %s in the reference capability", (_, reference_image) => {
+	const guide = { ...bananaGuide, capabilities: { reference_image } };
+	expect(() => readGuide(guidePage(guide), standardSpec)).toThrow("included references");
+});
+
+test("an explicit reference capability agreeing with Standard's allowance preserves all tiers", () => {
+	const guide = {
+		...bananaGuide,
+		capabilities: {
+			reference_image: { enabled: true, min_count: 0, max_count: 14, free_count: 14 },
+		},
+	};
+	expect(readGuide(guidePage(guide), standardSpec)).toEqual({
+		rates: bananaRates.map(([resolution, usd]) => ({ tier: { resolution }, usd: String(usd) })),
+		references: { covered: 14 },
+	});
+});
+
 test("Seedream 5.5 continues to accept its pricing section without a card marker", () => {
 	expect(readGuide(guidePage(seedream55).replace(cardMarker, ""), seedreamSpec)).toEqual(
 		seedreamRates,

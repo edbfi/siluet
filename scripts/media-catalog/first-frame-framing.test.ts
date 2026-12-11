@@ -88,8 +88,8 @@ test("three C1 keys move from A to D and the five Review-only keys remain A", ()
 	const result = coverage({ rows });
 	const picker = pickerRows(rows);
 	// Wan 2.6 text also moved from A to C. Its admission leaves these first-frame verdicts intact.
-	expect(result.tagBlocking).toBe(558);
-	expect(result.blocking).toEqual({ A: 388, B: 15, "B-local": 4, C: 72, D: 79, E: 0 });
+	expect(result.tagBlocking).toBe(557);
+	expect(result.blocking).toEqual({ A: 388, B: 15, "B-local": 3, C: 72, D: 79, E: 0 });
 	const expected = [
 		["grok-imagine-video-1.5", "D", "no qualified starting-frame range"],
 		["happy-horse", "D", "no qualified starting-frame range"],

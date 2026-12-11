@@ -23,17 +23,20 @@ type Node = {
 	label?: string | null;
 	pressed?: string | null;
 	pricingCard?: boolean;
+	hidden?: boolean;
 	children: (Node | string)[];
 };
 
 /** The page's elements with their text, so nested tables keep their own rows. */
-function readTree(html: string): Node {
+function readTree(html: string, checkVisibility: boolean): Node {
 	const root: Node = { tag: "#root", children: [] };
 	const stack = [root];
 	new HTMLRewriter()
 		.on("*", {
 			element(element) {
+				const parent = stack[stack.length - 1];
 				const node: Node = { tag: element.tagName, children: [] };
+				if (checkVisibility) node.hidden = parent.hidden || isExplicitlyHidden(element);
 				node.role = element.getAttribute("role");
 				node.label = element.getAttribute("aria-label");
 				node.pricingCard = element.hasAttribute("data-single-model-pricing-card");
@@ -42,7 +45,7 @@ function readTree(html: string): Node {
 					node.href = element.getAttribute("href");
 				} else if (element.tagName === "section") node.id = element.getAttribute("id");
 				else if (element.tagName === "button") node.pressed = element.getAttribute("aria-pressed");
-				stack[stack.length - 1].children.push(node);
+				parent.children.push(node);
 				if (!element.canHaveContent || element.selfClosing) return;
 				stack.push(node);
 				element.onEndTag(() => {
@@ -60,11 +63,25 @@ function readTree(html: string): Node {
 	return root;
 }
 
+// Read explicit hiding in the markup without resolving stylesheets.
+function isExplicitlyHidden(element: HTMLRewriterTypes.Element): boolean {
+	const style = element.getAttribute("style");
+	return (
+		element.hasAttribute("hidden") ||
+		element.tagName === "template" ||
+		element.getAttribute("aria-hidden")?.trim().toLowerCase() === "true" ||
+		(style !== null &&
+			/(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse))\s*(?:!\s*important\s*)?(?:;|$)/i.test(
+				style,
+			))
+	);
+}
+
 const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
 
 function textOf(node: Node | string): string {
 	if (typeof node === "string") return node;
-	if (node.tag === "script" || node.tag === "style") return "";
+	if (node.hidden || node.tag === "script" || node.tag === "style") return "";
 	return node.children.map(textOf).join("");
 }
 
@@ -408,7 +425,7 @@ function sameParts(label: string, tier: Readonly<Record<string, string>>): boole
 /** One model's rates from its guide page, or an error naming what changed. */
 export function readGuide(html: string, spec: GuideSpec): GuideRates {
 	const { model, title, ordinaryTask } = spec;
-	const root = readTree(html);
+	const root = readTree(html, ordinaryTask !== undefined);
 	const canonical = findAll(root, (node) => node.tag === "link" && node.rel === "canonical");
 	if (canonical.length !== 1 || canonical[0].href !== toapisGuideUrl(spec.slug)) {
 		throw new Error(`Unexpected ToAPIs canonical URL for ${title}.`);
@@ -612,6 +629,20 @@ function chargesForOneImage(
 	);
 }
 
+/** Optional capability fields must agree with the documented ordinary-operation allowance. */
+function agreesWithIncludedReferences(capability: unknown, included: number): boolean {
+	if (capability === undefined) return true;
+	if (!isRecord(capability)) return false;
+	const { enabled, min_count, max_count, free_count, input_image_unit_price } = capability;
+	return (
+		(enabled === undefined || enabled === true) &&
+		(min_count === undefined || min_count === 0) &&
+		(max_count === undefined || max_count === included) &&
+		(free_count === undefined || free_count === included) &&
+		(input_image_unit_price === undefined || input_image_unit_price === 0)
+	);
+}
+
 /** What a request's reference images add, from the record's capability and its rows. */
 function readReferences(
 	record: Record<string, unknown>,
@@ -620,9 +651,8 @@ function readReferences(
 	included: number | undefined,
 	changed: (what: string) => Error,
 ): GuideReferences {
-	const capability = isRecord(record.capabilities)
-		? record.capabilities.reference_image
-		: undefined;
+	const { capabilities } = record;
+	const capability = isRecord(capabilities) ? capabilities.reference_image : undefined;
 	const capabilityRate = isRecord(capability) ? capability.input_image_unit_price : undefined;
 	if (perRow.size !== 1) throw changed("the reference rate differs by row");
 	const [rowRate] = perRow;
@@ -633,7 +663,8 @@ function readReferences(
 		if (
 			counted ||
 			rowRate !== undefined ||
-			(capabilityRate !== undefined && capabilityRate !== 0) ||
+			(capabilities !== undefined && !isRecord(capabilities)) ||
+			!agreesWithIncludedReferences(capability, included) ||
 			!isRecord(count) ||
 			count.type !== "integer" ||
 			count.min !== 0 ||
