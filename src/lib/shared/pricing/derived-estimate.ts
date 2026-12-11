@@ -15,9 +15,7 @@ import { isPricingClock, isPricingRecord, parsePricingInstant } from "./feed";
 import type { PricingFeeds } from "./feeds";
 import {
 	isFixedRate,
-	isMaximumTableRate,
-	isReferenceTableRate,
-	isTableRate,
+	isPriceTableRate,
 	isTierRate,
 	type PoyoRate,
 	type PriceTable,
@@ -135,29 +133,27 @@ function requestCredits(
 ): Credits | Reason {
 	// A row's price binding and its rate's kind must agree: a table needs one, other kinds none; a
 	// maximum table needs `maximum`, and a reference table its counted arrays.
-	const table =
-		isTableRate(rate) || isMaximumTableRate(rate) || isReferenceTableRate(rate) ? rate : undefined;
-	if (table) {
+	if (isPriceTableRate(rate)) {
 		const { price } = row;
-		const perSecond = table.kind === "per-second-table";
+		const perSecond = rate.kind === "per-second-table";
+		const reservesMaximum = rate.kind === "per-request-maximum-table";
+		const chargesReferences = rate.kind === "per-request-reference-table";
 		if (!price || perSecond !== (price.seconds !== undefined)) return "rate-unavailable";
-		if ((table.kind === "per-request-maximum-table") !== (price.maximum === "reserve"))
-			return "rate-unavailable";
-		if ((table.kind === "per-request-reference-table") !== (price.references !== undefined))
-			return "rate-unavailable";
-		if (priceTableLevels(table.table) !== price.dims.length) return "rate-unavailable";
+		if (reservesMaximum !== (price.maximum === "reserve")) return "rate-unavailable";
+		if (chargesReferences !== (price.references !== undefined)) return "rate-unavailable";
+		if (priceTableLevels(rate.table) !== price.dims.length) return "rate-unavailable";
 		const resolved = tableKeys(price, row, input);
 		if (typeof resolved === "string") return resolved;
-		const cellCredits = tableCredits(table.table, resolved.keys);
+		const cellCredits = tableCredits(rate.table, resolved.keys);
 		if (cellCredits === undefined) return "unsupported-input";
 		const each = creditUnits(cellCredits);
 		let credits = each * BigInt(count);
-		const maximum = resolved.maximum || table.kind === "per-request-maximum-table";
+		const maximum = resolved.maximum || reservesMaximum;
 		let references: Credits["references"];
-		if (table.kind === "per-request-reference-table") {
+		if (chargesReferences) {
 			const counted = referenceCount(price.references ?? [], input);
 			if (counted === undefined) return "unsupported-input";
-			references = { count: counted, each: creditUnits(table.perReference) };
+			references = { count: counted, each: creditUnits(rate.perReference) };
 			credits += BigInt(counted) * references.each;
 		}
 		if (!price.seconds) return { credits, maximum, each, ...(references && { references }) };
