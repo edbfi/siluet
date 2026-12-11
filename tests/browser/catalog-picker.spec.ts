@@ -93,8 +93,7 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		expect(await listed(model, "Poyo.ai image · Queue")).toEqual(queueable);
 		expect(queueable.length).toBeGreaterThan(10);
 		expect(await listed(model, "ToAPIs image")).toEqual(toapisRows);
-		// 8 with both ToAPIs Nano Banana 3 pages, Review-only until the owner admits them.
-		expect(toapisRows).toHaveLength(8);
+		expect(toapisRows).toHaveLength(6);
 		expect(await listed(model, "ToAPIs image · Queue")).toEqual(
 			pickerRows
 				.filter((row) => row.provider === "toapis" && row.queue?.length)
@@ -144,13 +143,6 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		);
 		await expect(page.getByRole("button", { name: /^Queue/ })).toHaveCount(0);
 		expect(fixture.requests).toHaveLength(providerCalls);
-		// Each Nano Banana 3 row names its first missing fact: no descriptor types its request.
-		for (const id of ["gemini-nano-banana-3", "gemini-nano-banana-3-official"]) {
-			await model.selectOption(`toapis:${id}`);
-			await expect(review.getByRole("status")).toHaveText(
-				"Review only. ToAPIs' request contract for this model is not typed yet. Siluet sends nothing for this model.",
-			);
-		}
 		await model.selectOption("toapis:flux-kontext-max");
 		await expect(review.getByRole("status")).toHaveText(
 			"Review only. ToAPIs does not document that it returns one image. Siluet sends nothing for this model.",

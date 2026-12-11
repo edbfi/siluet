@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createDerivedDraft } from "../../../shared/image-studio/derived";
+import { createDerivedDraft, type DerivedDraft } from "../../../shared/image-studio/derived";
 import { buildToapisDerivedTemplate } from "../../../shared/image-studio/toapis-derived";
 import { queueRowFor as toapisQueueRowFor } from "../../../shared/media-catalog/image-queue";
 import { imageContract } from "../poyo/image-contracts";
@@ -84,6 +84,10 @@ test("derived prices use the model's exact ToAPIs billing dimensions and referen
 	expect(
 		quote("flux-2-pro", { metadata: { resolution: "2K" }, image_urls: ["https://example.com/a"] }),
 	).toMatchObject({ status: "unknown" });
+	expect(quote("gemini-nano-banana-3", { metadata: { resolution: "1K" } })).toMatchObject({
+		status: "known",
+		usd: { perRequest: "0.02" },
+	});
 	expect(quote("kling-image-4.0", { resolution: "8KX" })).toMatchObject({ status: "unknown" });
 	expect(
 		quote("gemini-3.1-flash-image-preview", { metadata: { resolution: "2K", grounding: "web" } }),
@@ -95,12 +99,159 @@ test("derived prices use the model's exact ToAPIs billing dimensions and referen
 	expect(quote("grok-image-2.0", { resolution: "1k" })).toMatchObject({ status: "unknown" });
 });
 
-test("all 67 ToAPIs image rows accept their start, reject unknown options and queue on their own route", async () => {
+test("Nano Banana 3 admits the two ordinary operations for each edition", async () => {
+	const { parseDerivedRequest, validDerivedBody } = await import("../../services/queue/derived");
+	for (const [model, tier, resolution, generationSize] of [
+		["gemini-nano-banana-3", "metadata.resolution", { metadata: { resolution: "4K" } }, "1:1"],
+		[
+			"gemini-nano-banana-3-official",
+			"quality",
+			{ quality: "4K", metadata: { grounding: "none" } },
+			"auto",
+		],
+	] as const) {
+		const key = { provider: "toapis", route: "POST /v1/images/generations", model } as const;
+		for (const operation of ["text-to-image", "reference-image-edit"] as const) {
+			const operationKey = { ...key, operation };
+			const row = toapisQueueRowFor(operationKey);
+			if (!row) throw new Error(`Missing ${model} ${operation}`);
+			const edit = operation === "reference-image-edit";
+			const image_urls = Array.from(
+				{ length: 14 },
+				(_, index) => `https://images.example.com/${index}.webp`,
+			);
+			const draft = {
+				...createDerivedDraft(row, "Morning light"),
+				...(edit && { references: image_urls.map((url) => ({ kind: "url" as const, url })) }),
+			};
+			const request = { draft, operationKey, count: 1, retryLimit: 0, acceptUnknown: true };
+			const outgoing = parseDerivedRequest(request)?.request;
+			const schemas = toapisSchemas(operationKey);
+			if (outgoing?.url !== "https://toapis.com/v1/images/generations" || !schemas)
+				throw new Error(`Invalid default for ${model} ${operation}`);
+			const body = {
+				model,
+				prompt: draft.prompt,
+				size: edit ? "auto" : generationSize,
+				background: "auto",
+				n: 1,
+				disable_nsfw: false,
+				...resolution,
+				...(edit && { image_urls }),
+			};
+			expect<unknown>(outgoing.body).toEqual(body);
+			const personGeneration = "metadata.personGeneration";
+			const withOptions = (options: DerivedDraft["options"]) =>
+				parseDerivedRequest({
+					...request,
+					draft: { ...draft, options: { ...draft.options, ...options } },
+				});
+			for (const choice of ["ALLOW_ALL", "ALLOW_ADULT", "ALLOW_NONE"]) {
+				const selected = withOptions({ [personGeneration]: choice });
+				if (model === "gemini-nano-banana-3-official") {
+					expect(selected?.request?.body).toEqual({
+						...body,
+						metadata: { ...resolution.metadata, personGeneration: choice },
+					});
+				} else {
+					expect(selected).toBeNull();
+				}
+			}
+			const refusedOptions: DerivedDraft["options"][] = [
+				{ [tier]: "8K" },
+				{ size: "9:21" },
+				{ size: "1024x1024" },
+				{ background: "solid" },
+				{ [personGeneration]: "everyone" },
+			];
+			for (const options of refusedOptions) expect(withOptions(options)).toBeNull();
+			if (edit) {
+				expect<unknown>(withOptions({ size: "16:9" })?.request?.body).toEqual({
+					...body,
+					size: "16:9",
+				});
+				expect(row.references?.file?.maxBytes).toBe(20_000_000);
+				expect(parseDerivedRequest({ ...request, draft: { ...draft, references: [] } })).toBeNull();
+				expect(
+					parseDerivedRequest({
+						...request,
+						draft: {
+							...draft,
+							references: [
+								...(draft.references ?? []),
+								{ kind: "url", url: "https://images.example.com/extra.png" },
+							],
+						},
+					}),
+				).toBeNull();
+			}
+			const injections: DerivedDraft["options"][] = [
+				{ n: 2 },
+				{ n: "1" },
+				{ task: "svg_layering" },
+				{ task: "upscale" },
+				{ mask_url: image_urls[0] },
+				{ previous_task_id: "tsk_img_earlier" },
+				{ client_business_id: "local_id" },
+				{
+					metadata: {
+						...resolution.metadata,
+						personGeneration:
+							model === "gemini-nano-banana-3-official" ? "everyone" : "ALLOW_ADULT",
+					},
+				},
+				{ metadata: { imageOutputOptions: { mimeType: "image/jpeg" } } },
+			];
+			for (const injection of injections)
+				expect(
+					validDerivedBody(operationKey, schemas, {
+						...outgoing,
+						body: { ...outgoing.body, ...injection },
+					}),
+				).toBe(false);
+			for (const forbidden of ["mask-image-edit", "image-upscaling", "text-to-svg"])
+				expect(
+					parseDerivedRequest({
+						...request,
+						operationKey: { ...key, operation: forbidden },
+						draft: { ...draft, operation: forbidden },
+					}),
+				).toBeNull();
+		}
+	}
+});
+
+test.each(["gpt-image-2.6-flare", "gpt-image-2.6-sunburst"])(
+	"%s sends Auto size by default for a public reference",
+	async (model) => {
+		const { parseDerivedRequest } = await import("../../services/queue/derived");
+		const operationKey = {
+			provider: "toapis",
+			route: "POST /v1/images/generations",
+			model,
+			operation: "reference-image-edit",
+		} as const;
+		const row = toapisQueueRowFor(operationKey);
+		if (!row) throw new Error(model);
+		const url = "https://images.example.com/orchard.png";
+		const draft = {
+			...createDerivedDraft(row, "Morning light"),
+			references: [{ kind: "url" as const, url }],
+		};
+		const request = { draft, operationKey, count: 1, retryLimit: 0, acceptUnknown: true };
+		expect(parseDerivedRequest(request)?.request?.body).toMatchObject({
+			size: "auto",
+			image_urls: [url],
+		});
+	},
+);
+
+test("all 71 ToAPIs image rows accept their start, reject unknown options and queue on their own route", async () => {
 	const { toapisQueueRows } = await import("../../../shared/media-catalog/image-queue");
 	const { queueImageRows } = await import("../../../shared/media-catalog/picker");
 	const { parseDerivedRequest } = await import("../../services/queue/derived");
 	const queued = queueImageRows.filter((row) => row.provider === "toapis").map((row) => row.model);
-	expect(toapisQueueRows).toHaveLength(67);
+	expect(toapisQueueRows).toHaveLength(71);
 	for (const row of toapisQueueRows) {
 		const draft = {
 			...createDerivedDraft(row, "Morning light"),

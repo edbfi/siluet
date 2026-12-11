@@ -5,7 +5,13 @@ import { d4Disclosure } from "../media-catalog/filtering";
 import { queueRowFor, poyoQueueRows as queueRows } from "../media-catalog/image-queue";
 import type { ImageQueueRow } from "../media-catalog/queue-row";
 import { createDerivedDraft } from "./derived";
-import { derivedWording, largeGalleryStatement, samePathSentence } from "./derived-review";
+import {
+	derivedWording,
+	largeGalleryStatement,
+	samePathSentence,
+	statedOutput,
+} from "./derived-review";
+import { buildToapisDerivedTemplate } from "./toapis-derived";
 
 const poyo = (model: string) =>
 	queueRows.find(
@@ -109,16 +115,62 @@ test("GPT-Image 2.6 Auto size follows the first reference", () => {
 	);
 });
 
-const geminiRow = (model: string) => {
+const geminiRow = (
+	model: string,
+	operation: "text-to-image" | "reference-image-edit" = "text-to-image",
+) => {
 	const row = queueRowFor({
 		provider: "toapis",
 		model,
 		route: "POST /v1/images/generations",
-		operation: "text-to-image",
+		operation,
 	});
 	if (!row) throw new Error(`Missing the ToAPIs ${model} row`);
 	return row;
 };
+test.each(["gemini-nano-banana-3", "gemini-nano-banana-3-official"])(
+	"%s states PNG only for a sent transparent background on its ordinary operations",
+	(model) => {
+		for (const operation of ["text-to-image", "reference-image-edit"] as const) {
+			const row = geminiRow(model, operation);
+			const draft = createDerivedDraft(row, "Morning light");
+			for (const background of ["transparent", "auto", "opaque"] as const) {
+				const { body } = buildToapisDerivedTemplate(row, {
+					...draft,
+					options: { ...draft.options, background },
+				});
+				expect(statedOutput(row, body)).toBe(background === "transparent" ? "png" : undefined);
+			}
+			const withoutBackground = {
+				...row,
+				fields: row.fields.filter(({ wire }) => wire !== "background"),
+			};
+			expect(statedOutput(withoutBackground, { background: "transparent" })).toBeUndefined();
+			expect(statedOutput(row, { metadata: { background: "transparent" } })).toBeUndefined();
+		}
+	},
+);
+
+test("transparent background does not imply PNG on an unrelated image row", () => {
+	const row = geminiRow("gemini-nano-banana-2.1-official");
+	expect(statedOutput(row, { background: "transparent" })).toBeUndefined();
+	expect(statedOutput({ ...row, expected: "webp" }, { background: "transparent" })).toBe("webp");
+});
+
+test("Nano Banana 3 explains Auto on edits using each edition's published framing", () => {
+	for (const [model, auto] of [
+		["gemini-nano-banana-3", "ToAPIs offers automatic aspect ratio matching at Auto size."],
+		[
+			"gemini-nano-banana-3-official",
+			"With Auto size, ToAPIs matches the reference image's aspect ratio or uses 1:1.",
+		],
+	] as const) {
+		const row = geminiRow(model, "reference-image-edit");
+		expect(derivedWording(row, { size: "auto" }).edit?.order).toContain(auto);
+		expect(derivedWording(row, { size: "16:9" }).edit?.order).not.toContain("Auto size");
+	}
+});
+
 const groundingDeposit =
 	"It reserves a deposit for up to 4 queries at submission and refunds unused queries at settlement.";
 

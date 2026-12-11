@@ -144,53 +144,13 @@ const expected: Record<string, Omit<ToapisPage, "accessed">> = {
 			),
 		),
 	},
-	// Listed in the public catalog since 2026-12-09 and read that day, and re-read on 2026-12-10
-	// after both pages added a mode or field: each stays pending until a descriptor types it.
-	"gemini-nano-banana-3": {
-		url: `${base}gemini-nano-banana-3/generation`,
-		markdownSha256: "237c82b31673c630744a3c28b5113d773e9fec76d6bf5e8b5e4bf390cb8f3a5b",
-		models: ["gemini-nano-banana-3"],
-		status: {
-			names: [],
-			links: [
-				{
-					line: 313,
-					quote:
-						'The `id` in the submission response is the task ID. Poll the [Image Task Status API](/docs/en/api-reference/tasks/image-status) to retrieve the task status and final image URLs. Read the output image URLs once `status` is `completed`; note that a status query can return HTTP `200` even when the task itself has `status: "failed"`, so always rely on the JSON `status` field. See [Task Webhooks](/docs/en/api-reference/webhooks/task-webhooks) for asynchronous callbacks.',
-				},
-			],
-		},
-		verdicts: {
-			"text-to-image": {
-				state: "pending" as const,
-				reason: "request: no descriptor types the page's fields",
-			},
-		},
-	},
-	"gemini-nano-banana-3-official": {
-		url: `${base}gemini-nano-banana-3-official/generation`,
-		markdownSha256: "44c44d574b9ece676455fb5e620d6e2406aa433f3e86a0fc57a27c72c4efd5bb",
-		models: ["gemini-nano-banana-3-official"],
-		status: { names: [official], links: [official] },
-		verdicts: {
-			"text-to-image": {
-				state: "pending" as const,
-				reason:
-					"request: no descriptor types the page's fields; the page's `POST https://toapis.com/v1/images/generations` (line 5) predates the docs index's `api.toapis.com`, which Siluet records as a ledger gap",
-			},
-		},
-	},
 };
 
 for (const [model, page] of Object.entries(expected))
 	test(`the ${model} stub records its page, digest, status route and verdicts`, () => {
 		const stub = toapisStubPages.find((candidate) => candidate.models.includes(model));
 		expect(stub?.url).toBe(page.url);
-		// Every stub page changed only its API host on 2026-12-09 and was re-pinned that day. Both
-		// Nano Banana 3 pages changed again on 2026-12-10 and were re-read that day.
-		expect(stub?.accessed).toBe(
-			model.startsWith("gemini-nano-banana-3") ? "2026-12-10" : "2026-12-09",
-		);
+		expect(stub?.accessed).toBe("2026-12-09");
 		expect(stub?.markdownSha256).toBe(page.markdownSha256);
 		expect(stub?.models).toEqual(page.models);
 		expect(stub?.status).toEqual(page.status);
@@ -198,8 +158,7 @@ for (const [model, page] of Object.entries(expected))
 	});
 
 test("question 2 holds exactly the stubs that neither name nor link the status route", () => {
-	// Ten since both Nano Banana 3 pages joined on 2026-12-09.
-	expect(toapisStubPages).toHaveLength(10);
+	expect(toapisStubPages).toHaveLength(8);
 	for (const page of toapisPages)
 		expect(
 			Object.values(page.verdicts ?? {}).some(
@@ -229,20 +188,22 @@ test("drift watches each stub's page beside Seedream 5.5's", () => {
 	]);
 });
 
-test("the 22 admitted pages type 32 IDs, each naming or linking the route and stating one output", () => {
-	expect(toapisAdmittedPages).toHaveLength(22);
-	expect(toapisAdmittedPages.flatMap((page) => page.models)).toHaveLength(32);
+test("the 24 admitted pages type 34 IDs, each naming or linking the route and stating one output", () => {
+	expect(toapisAdmittedPages).toHaveLength(24);
+	expect(toapisAdmittedPages.flatMap((page) => page.models)).toHaveLength(34);
 	for (const page of toapisAdmittedPages) {
 		expect([page.url, routeEvidenced(page.status)]).toEqual([page.url, true]);
 		// Only Seedream 5.0 Pro carries a verdict: its sequential set is provider-unsupported (T1).
 		expect(Object.keys(page.verdicts ?? {})).toEqual(
 			page.models.includes("doubao-seedream-5-0-pro") ? ["sequential-image-set"] : [],
 		);
-		// Every page was re-read and re-pinned on 2026-12-09, after ToAPIs' host change.
-		expect(page.accessed).toBe("2026-12-09");
+		const model = page.models[0];
+		expect(page.accessed).toBe(
+			model.startsWith("gemini-nano-banana-3") ? "2026-12-10" : "2026-12-09",
+		);
 		expect(page.markdownSha256).toMatch(/^[0-9a-f]{64}$/);
-		// api.toapis.com since 2026-12-09.
-		expect(page.origin.quote).toContain("POST https://api.toapis.com/v1/images/generations");
+		const host = model === "gemini-nano-banana-3-official" ? "toapis.com" : "api.toapis.com";
+		expect(page.origin.quote).toContain(`POST https://${host}/v1/images/generations`);
 		// Every quote names its line, and each field is quoted.
 		const quotes = [
 			page.origin,
@@ -266,6 +227,32 @@ test("the 22 admitted pages type 32 IDs, each naming or linking the route and st
 			expect(quote.trim()).toBe(quote);
 			expect(quote.length).toBeGreaterThan(0);
 		}
+	}
+});
+
+test("Nano Banana 3 pages retain their pinned status route evidence after admission", () => {
+	for (const [model, hash, names, linkLine] of [
+		[
+			"gemini-nano-banana-3",
+			"237c82b31673c630744a3c28b5113d773e9fec76d6bf5e8b5e4bf390cb8f3a5b",
+			[],
+			313,
+		],
+		[
+			"gemini-nano-banana-3-official",
+			"44c44d574b9ece676455fb5e620d6e2406aa433f3e86a0fc57a27c72c4efd5bb",
+			[official],
+			475,
+		],
+	] as const) {
+		const page = toapisAdmittedPages.find((candidate) => candidate.models.includes(model));
+		expect(page).toMatchObject({
+			url: `${base}${model}/generation`,
+			markdownSha256: hash,
+			d4: { state: "open-absent" },
+			count: 1,
+			status: { names, links: [{ line: linkLine }] },
+		});
 	}
 });
 

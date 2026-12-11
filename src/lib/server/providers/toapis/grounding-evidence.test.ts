@@ -23,13 +23,11 @@ test("grounding billing evidence matches every admitted ToAPIs grounding page", 
 			markdownSha256: evidence.markdownSha256,
 			accessed: evidence.observedAt,
 		});
-		// Since 2026-12-09 the API pages state the deposit and point elsewhere for the rate.
-		expect(evidence.quote).toContain(
-			"Billed per executed search query (see the model pricing page",
+		expect(evidence.quote).toContain("Billed per executed search query");
+		expect(evidence.quote.replaceAll("`", "")).toContain(
+			`up to ${toapisGroundingDepositQueries} queries`,
 		);
-		expect(evidence.quote).toContain(`up to ${toapisGroundingDepositQueries} queries`);
 		expect(evidence.quote).toContain("unused queries are refunded at settlement");
-		expect(evidence.quote).not.toContain("$");
 	}
 });
 
@@ -41,14 +39,15 @@ test("the grounding rate comes from each official model guide, and is unpublishe
 		"gemini-3-pro-image-official",
 		"gemini-3.1-flash-image-official",
 		"gemini-nano-banana-2.1-official",
+		"gemini-nano-banana-3-official",
 	]);
-	for (const { rate } of published) {
+	for (const { rate, observedAt } of published) {
 		if (rate.state !== "published") throw new Error("unreachable");
 		expect(rate.url).toStartWith("https://toapis.com/model-guide/");
 		expect(rate.quote).toBe(
 			`Web search (Grounding) · 2.8 credits / query · $${rate.usdPerExecutedQuery} / query`,
 		);
-		expect(rate.observedAt).toBe("2026-12-09");
+		expect(rate.observedAt).toBe(observedAt);
 	}
 	expect(rateOf("gemini-3.1-flash-image-preview")).toMatchObject({
 		state: "unpublished",

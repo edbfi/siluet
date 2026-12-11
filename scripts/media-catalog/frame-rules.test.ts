@@ -643,7 +643,8 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 				1 + // veo3.1-lite's duration: its spec's 8 alone against the catalog's 4, 6 and 8 (question 8).
 				1 + // Nano Banana 3 Official's layered SVG generation (text-to-svg), pending in Phase 3.
 				23 - // Flux 3.1's four keys and 19 options, placed on 2026-12-10 (15 pending, four question 10).
-				14, // The WebM example holds lift (2026-12-10): four text keys and 16 options are covered, six 4k cells join.
+				14 + // The WebM example holds lift (2026-12-10): four text keys and 16 options are covered, six 4k cells join.
+				16, // ToAPIs Nano Banana 3 covers four keys and adds 20 uncovered option items.
 		);
 		const elements = result.items.filter(
 			(item) =>

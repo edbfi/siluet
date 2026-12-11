@@ -41,8 +41,7 @@ export type DescriptorPage = Pick<ToapisPage, "url" | "markdownSha256" | "models
 	Partial<Pick<ToapisPage, "status">>;
 
 /**
- * The pages that cannot admit a text-to-image key yet: each records its key verdicts (T2). The two
- * Nano Banana 3 pages, listed since 2026-12-09, wait for the owner's admission.
+ * The pages that cannot admit a text-to-image key yet, each with its key verdicts (T2).
  */
 export const toapisStubPages: readonly ToapisPage[] = [
 	gptImage2Page,
@@ -53,18 +52,18 @@ export const toapisStubPages: readonly ToapisPage[] = [
 	klingImage40LongPage,
 	gemini3ProImageVipPage,
 	gemini31FlashVipPage,
-	geminiNanoBanana3Page,
-	geminiNanoBanana3OfficialPage,
 ];
 
 /**
- * The 22 admitted pages, typed in full (G10a): each names or links the status route and states
- * one output, for 32 IDs.
+ * The 24 admitted pages, typed in full (G10a): each names or links the status route and states
+ * one output, for 34 IDs.
  */
 export const toapisAdmittedPages: readonly AdmittedPage[] = [
 	minimaxH3ImagePage,
 	geminiNanoBanana21Page,
 	geminiNanoBanana21OfficialPage,
+	geminiNanoBanana3Page,
+	geminiNanoBanana3OfficialPage,
 	gemini3ProImageOfficialPage,
 	qwenImage30Page,
 	gptImage25Page,

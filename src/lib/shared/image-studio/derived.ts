@@ -104,8 +104,11 @@ const plain = (value: unknown): value is Record<string, unknown> =>
  * A field's wire name as Review and errors say it: `output_format` is "output format", a ToAPIs
  * `metadata.resolution` is "resolution", and the count `n` is "images".
  */
-export const fieldLabel = (wire: string) =>
-	wire === "n" ? "images" : wire.replace(/^metadata\./, "").replaceAll("_", " ");
+export function fieldLabel(wire: string) {
+	if (wire === "n") return "images";
+	if (wire === "metadata.personGeneration") return "person generation";
+	return wire.replace(/^metadata\./, "").replaceAll("_", " ");
+}
 
 /** Whether a field is refused whatever its value: `{any: true}` among a list of matchers. */
 const refusesAny = (matches: readonly ValueMatch[] | undefined) =>

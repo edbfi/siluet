@@ -258,6 +258,7 @@ export type RecordedVideoField = {
 /** The page a ToAPIs row is typed from, as Review names it. */
 export type QueuePage = {
 	readonly accessed: string;
+	/** Full page digest, shortened to the displayed prefix in the image composer projection. */
 	readonly sha256: string;
 };
 

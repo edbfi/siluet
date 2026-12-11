@@ -35,5 +35,6 @@ export const queueRows = [...poyoQueueRows, ...toapisQueueRows] as const;
 export function queueRowFor(key: QueueKey) {
 	const row = queueRows.find((row) => sameQueueKey(row.key, key));
 	if (!row || "basis" in row) return row;
-	return { ...row, rateKey: null, basis: row.page.sha256 };
+	// These are Poyo.ai pricing fields. ToAPIs prices the exact request by model.
+	return { ...row, rateKey: null, basis: "" };
 }
