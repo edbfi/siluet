@@ -1,0 +1,37 @@
+{
+	"model": "seedance-2.5",
+	"operation": "text-to-video",
+	"date": "2026-12-11",
+	"canonicalBodySha256": "5b1d8667bf9a1346c3fcb0246bba0c2b5cba74a86c08a691717a87d30c3bbb92",
+	"samplingRowSha256": "5fab5f15763264bc81b6c9536362615f5e5037f9fa23a8e6111881558f756137",
+	"billedCredits": "456",
+	"returnedModel": "unspecified",
+	"reportedFormat": "unspecified",
+	"file": {
+		"sha256": "2ce99605eb35f53f14c50a7d8beae916ed31ecb9a6ccf22f014c509f29a7bdf3",
+		"bytes": 7876459,
+		"format": "MP4",
+		"sampleEntry": "hvc1",
+		"codec": "HEVC Main 10, Main tier, level 4.0, progressive 4:2:0 10-bit",
+		"width": 1920,
+		"height": 1080,
+		"framesPerSecond": 24,
+		"samples": 97,
+		"durationSeconds": 4.041667,
+		"audioTracks": 0,
+		"nclx": [1, 1, 1, 0],
+		"spsVuiColour": [1, 1, 1, 0]
+	},
+	"releasedSave": "unsupported-profile",
+	"c2": {
+		"outcome": "held",
+		"reason": "The approved hvcC profile requires only VPS, SPS and PPS arrays.",
+		"arrayTypes": [32, 33, 34, 39],
+		"extraArrayOffset": 7872692,
+		"extraArrayCompleteness": 0,
+		"extraArrayNalUnits": 1,
+		"extraNalBytes": 2250,
+		"prefixSeiPayloadType": 5,
+		"prefixSeiPayloadBytes": 2237
+	}
+}
