@@ -1125,15 +1125,20 @@ for (const [composer, id, prompt] of [
 		context,
 	}) => {
 		await withRestorableStudio(page, async (origin, restore) => {
+			const link = again(page, id);
+			// Jobs renders the link after the browser session resumes and its private data loads.
+			await expect(link).toBeVisible();
 			const before = await page.evaluate(
 				async (path) => (await fetch(path)).json(),
 				promptStatePath,
 			);
+			expect(before).toEqual({ enabled: true, revision: 0, startupId: expect.any(String) });
 			const held = await holdResponse(page, `**/${composer}/__data.json?from=${id}*`);
 			try {
-				await again(page, id).click();
+				await link.click();
 				const data = await (await held.ready).text();
 				expect(data).toContain(prompt);
+				expect(data).toContain(before.startupId);
 				await restore();
 				const fresh = await context.newPage();
 				await fresh.goto(`${origin}/jobs`);
@@ -1148,8 +1153,6 @@ for (const [composer, id, prompt] of [
 				await expect(page).toHaveURL(`${origin}/${composer}`);
 				await expect(draft(page)).toHaveValue("");
 				await expect(page.getByText(absent, { exact: true })).toBeVisible();
-				expect(before).toEqual({ enabled: true, revision: 0, startupId: expect.any(String) });
-				expect(data).toContain(before.startupId);
 				expect(restored.startupId).toEqual(expect.any(String));
 				expect(restored.startupId).not.toBe(before.startupId);
 			} finally {
