@@ -9,6 +9,7 @@ import {
 	fixtureSamples,
 	m1Clip,
 	m1ClipPath,
+	m1MbaffPath,
 	m1MultislicePath,
 	mdia,
 	nal,
@@ -31,6 +32,8 @@ import {
 	topLevelBox,
 } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { exifTool } from "../media-cleanup/metadata-inspection.fixture";
+import { checkAvcConfig } from "./avc";
+import { scanAvcSample } from "./avc-samples";
 import { TruncatedVideoError, UnsupportedVideoError } from "./errors";
 import { inputPictureFits, mp4AttachedByteLimit, mp4SentByteLimit } from "./limits";
 import * as positionalIo from "./positional-io";
@@ -118,6 +121,42 @@ function sampleNals(sample: Buffer) {
 }
 
 const isUserSei = (unit: Buffer) => nalType(unit) === 6 && unit[5] === 5;
+
+test("keeps single-picture MBAFF samples in both preparation modes", async () => {
+	const bytes = await readFile(m1MbaffPath);
+	const samples = fixtureSamples(bytes);
+	const config = checkAvcConfig(payload(bytes, avcC), 854, 480, true);
+	expect(scanAvcSample(samples[0], config).primary).toMatchObject({
+		field: 0,
+		picture: { sequence: { frames: 0, mbaff: true } },
+	});
+	expect(await prepareMp4(m1MbaffPath)).toMatchObject({ bytes: bytes.length });
+	await prepareMp4(m1MbaffPath, { cleanedPath });
+	const output = await readFile(cleanedPath);
+	expect(payload(output, avcC)).toEqual(payload(bytes, avcC));
+	expect(payload(output, "mdat")).toEqual(
+		Buffer.concat(samples.flatMap(sampleNals).filter((unit) => !isUserSei(unit))),
+	);
+});
+
+test("refuses separate top and bottom field pictures packed into one sample", async () => {
+	const bytes = await readFile(m1MbaffPath);
+	const avc = checkAvcConfig(payload(bytes, avcC), 854, 480, true);
+	// Synthetic non-IDR slice headers for this SPS/PPS. The fields differ only in
+	// bottom_field_flag. The opaque CABAC bytes serve the bounded slice scan.
+	const fields = [
+		nal(Buffer.from("41888c203bff4080", "hex")),
+		nal(Buffer.from("41888e203bff4080", "hex")),
+	];
+	for (const [bottom, unit] of fields.entries())
+		expect(scanAvcSample(unit, avc).primary).toMatchObject({ field: 1, bottom });
+	const samples = fixtureSamples(bytes);
+	samples[1] = Buffer.concat(fields);
+	await refuse(
+		clipWithSamples(samples, { source: bytes }),
+		"sample contains more than one coded picture",
+	);
+});
 
 test("keeps all three coded slices and timing SEI in each sample of a decodable multislice clip", async () => {
 	const bytes = await readFile(m1MultislicePath);
@@ -235,6 +274,35 @@ test("refuses an avcC compatibility flag absent from the source SPS", async () =
 		return changed;
 	});
 	await refuse(bytes, "avcC compatibility flags differ from an SPS");
+});
+
+test("refuses High with B slices advertised as Baseline and keeps D6 Save admission", async () => {
+	const bytes = rewrite(m1Clip(), avcC, (config) => {
+		// Drop the High-only extension so the profile declaration is the only refusal.
+		const changed = Buffer.from(config.subarray(0, -4));
+		changed[1] = 66;
+		return changed;
+	});
+	await refuse(bytes, "avcC profile is incompatible with an SPS");
+	expect(await verifyVideoFile(source, 15)).toMatchObject({ duration: 4 });
+});
+
+test("refuses an interlaced SPS that claims frame-only coding", async () => {
+	const bytes = rewrite(await readFile(m1MbaffPath), avcC, (config) => {
+		const changed = Buffer.from(config);
+		changed[10] |= 0x08; // First SPS constraint_set4_flag.
+		return changed;
+	});
+	await refuse(bytes, "SPS profile requires frame-only coding");
+});
+
+test("refuses B slices when the SPS claims the no-B-slice constraint", async () => {
+	const bytes = rewrite(m1Clip(), avcC, (config) => {
+		const changed = Buffer.from(config);
+		changed[10] |= 0x04; // First SPS constraint_set5_flag.
+		return changed;
+	});
+	await refuse(bytes, "slice type");
 });
 
 test("cleaning off keeps the admitted bytes, including metadata and credentials", async () => {

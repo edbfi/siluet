@@ -122,6 +122,13 @@ function readVui(read: Reader, strict: boolean) {
 	return { nalHrd, vclHrd, pictureStructure };
 }
 
+// H.264 §7.4.2.1.1 uses profile-dependent meanings for the constraint byte.
+function checkConstraintFlags(profile: number, flags: number, level: number, reason: string) {
+	if (profile === 100) check(!(flags & 0xe0), reason); // constraint_set0 through 2
+	if (profile === 66) check(!(flags & 0x0c), reason); // constraint_set4 and 5
+	if (profile !== 100 && level !== 11) check(!(flags & 0x10), reason); // constraint_set3
+}
+
 /** The cropped picture size of one SPS NAL unit, refusing anything outside the profile. */
 export function readSps(nal: Buffer, fixedReasons = false) {
 	check(nal.length >= 4 && nal.length <= spsByteLimit, "SPS size");
@@ -136,6 +143,9 @@ export function readSps(nal: Buffer, fixedReasons = false) {
 		profiles.has(profile),
 		fixedReasons ? "unsupported H.264 profile" : `H.264 profile ${profile}`,
 	);
+	if (fixedReasons)
+		checkConstraintFlags(profile, constraints, level, "SPS profile constraint flags");
+	const baseline = profile === 66 || (constraints & 0x80) !== 0;
 	const id = read.ue();
 	check(id <= 31, "SPS id");
 	let chroma = 1;
@@ -168,8 +178,10 @@ export function readSps(nal: Buffer, fixedReasons = false) {
 	const heightUnits = read.ue() + 1;
 	const frames = read.bit(); // frame_mbs_only_flag
 	const mbaff = !frames && Boolean(read.bit());
-	if (fixedReasons)
+	if (fixedReasons) {
+		check(frames || !(baseline || constraints & 0x08), "SPS profile requires frame-only coding");
 		check(widthMbs * heightUnits * (2 - frames) <= 139_264, "SPS coded picture size");
+	}
 	read.bit(); // direct_8x8_inference_flag
 	let [left, right, top, bottom] = [0, 0, 0, 0];
 	if (read.bit()) [left, right, top, bottom] = [read.ue(), read.ue(), read.ue(), read.ue()];
@@ -182,6 +194,7 @@ export function readSps(nal: Buffer, fixedReasons = false) {
 	return {
 		id,
 		profile,
+		baseline,
 		constraints,
 		level,
 		width,
@@ -259,7 +272,7 @@ function readPps(nal: Buffer, sequences: ReadonlyMap<number, SequenceParameters>
 	const sequence = sequences.get(read.ue());
 	check(sequence, "PPS sequence parameter set");
 	const cabac = read.bit();
-	check(!cabac || sequence.profile !== 66, "Baseline PPS entropy coding");
+	check(!cabac || !sequence.baseline, "Baseline PPS entropy coding");
 	const bottomFieldOrderPresent = Boolean(read.bit());
 	const groups = read.ue() + 1;
 	const sliceGroupChangeRate = groups > 1 ? checkSliceGroups(read, groups, sequence) : 0;
@@ -268,10 +281,7 @@ function readPps(nal: Buffer, sequences: ReadonlyMap<number, SequenceParameters>
 	check(refsL0 <= 32 && refsL1 <= 32, "PPS reference index count");
 	const weighted = read.bit();
 	const bipred = read.bits(2);
-	check(
-		bipred <= 2 && (sequence.profile !== 66 || (!weighted && !bipred)),
-		"PPS weighted prediction",
-	);
+	check(bipred <= 2 && (!sequence.baseline || (!weighted && !bipred)), "PPS weighted prediction");
 	const initialQp = 26 + read.se();
 	const initialQs = 26 + read.se();
 	check(
@@ -285,7 +295,10 @@ function readPps(nal: Buffer, sequences: ReadonlyMap<number, SequenceParameters>
 	const deblockingPresent = Boolean(read.bit());
 	read.bit(); // constrained_intra_pred_flag
 	const redundantCountPresent = Boolean(read.bit());
-	check(!redundantCountPresent || sequence.profile === 66, "PPS redundant picture count");
+	check(
+		!redundantCountPresent || (sequence.profile === 66 && !(sequence.constraints & 0x40)),
+		"PPS redundant picture count",
+	);
 	const last = bytes[bytes.length - 1];
 	check(last !== 0, "PPS trailing bits");
 	const stopAndPadding = 32 - Math.clz32(last & -last);
@@ -325,6 +338,13 @@ function levelRank(profile: number, constraints: number, level: number, reason: 
 	return level === 9 || (profile !== 100 && level === 11 && constraints & 0x10) ? 10.5 : level;
 }
 
+// Annex A.2.1–A.2.4 defines which SPS declarations each decoder supports.
+function compatibleProfile(advertised: number, sequence: SequenceParameters) {
+	if (advertised === 66) return sequence.baseline;
+	const main = sequence.profile === 77 || (sequence.constraints & 0x40) !== 0;
+	return main || (advertised === 100 && sequence.profile === 100);
+}
+
 /** Check every SPS in an avcC record and require at least one SPS and one PPS. */
 export function checkAvcConfig(avcC: Buffer, width: number, height: number, strict = false) {
 	const read = fields(avcC);
@@ -352,18 +372,26 @@ export function checkAvcConfig(avcC: Buffer, width: number, height: number, stri
 	check(sps.length > 0 && pps.length > 0, "missing SPS or PPS");
 	const sequences = new Map<number, SequenceParameters>();
 	const pictures = new Map<number, PictureParameters>();
+	const advertisedProfile = read.u8(1);
 	const compatibility = read.u8(2);
+	const level = read.u8(3);
 	const advertisedLevel = strict
-		? levelRank(read.u8(1), compatibility, read.u8(3), "avcC level indication")
+		? levelRank(advertisedProfile, compatibility, level, "avcC level indication")
 		: 0;
 	for (const unit of sps) {
 		const facts = readSps(unit, strict);
 		check(facts.width === width && facts.height === height, "SPS size differs from the track");
 		if (strict) {
-			// ISO/IEC 14496-15:2024 §5.3.2.1: the record covers the highest SPS level
-			// and advertises only compatibility flags common to its sequence parameter sets.
+			// ISO/IEC 14496-15:2024 §5.3.2.1: the profile and level cover every SPS.
+			// The flags must be common to all. Level 1b signalling cannot claim High 10 Intra.
 			check(
-				(compatibility & facts.constraints) === compatibility,
+				compatibleProfile(advertisedProfile, facts),
+				"avcC profile is incompatible with an SPS",
+			);
+			const differentSet3 =
+				advertisedProfile === 100 && facts.profile !== 100 && compatibility & 0x10;
+			check(
+				!differentSet3 && (compatibility & facts.constraints) === compatibility,
 				"avcC compatibility flags differ from an SPS",
 			);
 			check(
@@ -376,6 +404,7 @@ export function checkAvcConfig(avcC: Buffer, width: number, height: number, stri
 		}
 	}
 	if (strict) {
+		checkConstraintFlags(advertisedProfile, compatibility, level, "avcC profile constraint flags");
 		for (const unit of pps) {
 			const picture = readPps(unit, sequences);
 			check(!pictures.has(picture.id), "duplicate PPS ID");
@@ -384,7 +413,7 @@ export function checkAvcConfig(avcC: Buffer, width: number, height: number, stri
 	}
 	if (strict && at !== read.length) {
 		check(
-			read.u8(1) === 100 &&
+			advertisedProfile === 100 &&
 				read.length === at + 4 &&
 				read.u8(at) === 0xfd &&
 				read.u8(at + 1) === 0xf8 &&

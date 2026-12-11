@@ -164,6 +164,89 @@ function asc(type: number, index: number, channels: number, explicit = 0, shortF
 }
 const refuses = (work: () => unknown) => expect(work).toThrow(UnsupportedVideoError);
 
+// PPS 0 names SPS 0 and uses CAVLC, one slice group and no weighted prediction.
+const cavlcPps = Buffer.of(0x68, 0xce, 0x38, 0x80);
+
+test.each([
+	[66, 66, 0, true],
+	[66, 77, 0x80, true],
+	[77, 66, 0x40, true],
+	[100, 66, 0x40, true],
+	[100, 77, 0, true],
+	[100, 100, 0, true],
+	[66, 77, 0, false],
+	[66, 100, 0, false],
+	[77, 66, 0, false],
+	[77, 100, 0, false],
+	[100, 66, 0, false],
+] as const)(
+	"avcC profile %i with SPS profile %i and flags %i",
+	(advertised, profile, constraints, compatible) => {
+		const config = avcC([sps({ width: 96, height: 64, profile, constraints })], [cavlcPps]);
+		config[1] = advertised;
+		const upload = () => checkAvcConfig(config, 96, 64, true);
+		if (compatible) expect(upload).not.toThrow();
+		else expect(upload).toThrow("avcC profile is incompatible with an SPS");
+		expect(() => checkAvcConfig(config, 96, 64)).not.toThrow(); // Gallery Save profile
+	},
+);
+
+test("the avcC profile must cover even an SPS unreferenced by any picture parameter set", () => {
+	const size = { width: 96, height: 64 };
+	const config = avcC(
+		[sps({ ...size, profile: 77 }), sps({ ...size, profile: 66, id: 1 })],
+		[cavlcPps],
+	);
+	expect(() => checkAvcConfig(config, 96, 64, true)).toThrow(
+		"avcC profile is incompatible with an SPS",
+	);
+	const compatible = avcC(
+		[sps({ ...size, profile: 77 }), sps({ ...size, profile: 66, constraints: 0x40, id: 1 })],
+		[cavlcPps],
+	);
+	expect(() => checkAvcConfig(compatible, 96, 64, true)).not.toThrow();
+});
+
+test("High SPS cannot claim Baseline, Main or Extended compatibility with constraint flags", () => {
+	for (const constraints of [0x80, 0x40, 0x20]) {
+		const config = avcC([sps({ width: 96, height: 64, constraints })]);
+		expect(() => checkAvcConfig(config, 96, 64, true)).toThrow("SPS profile constraint flags");
+	}
+});
+
+test("Main SPS claiming Baseline compatibility cannot use CABAC", () => {
+	const cabacPps = Buffer.from(cavlcPps);
+	cabacPps[1] |= 0x20;
+	const config = avcC([sps({ width: 96, height: 64, profile: 77, constraints: 0x80 })], [cabacPps]);
+	config[1] = 66;
+	expect(() => checkAvcConfig(config, 96, 64, true)).toThrow("Baseline PPS entropy coding");
+});
+
+test("only Baseline without Main compatibility can declare redundant pictures", () => {
+	const size = { width: 96, height: 64 };
+	const redundantPps = Buffer.from(cavlcPps);
+	redundantPps[2] |= 1;
+	const config = avcC([sps({ ...size, profile: 66 })], [redundantPps]);
+	config[1] = 66;
+	expect(() => checkAvcConfig(config, 96, 64, true)).not.toThrow();
+	const constrained = avcC([sps({ ...size, profile: 66, constraints: 0x40 })], [redundantPps]);
+	constrained[1] = 77;
+	expect(() => checkAvcConfig(constrained, 96, 64, true)).toThrow("PPS redundant picture count");
+});
+
+test("the level 1b flag from Main cannot also claim High 10 Intra", () => {
+	const config = avcC(
+		[sps({ width: 96, height: 64, profile: 77, level: 11, constraints: 0x10 })],
+		[cavlcPps],
+	);
+	config[2] = 0x10;
+	expect(() => checkAvcConfig(config, 96, 64, true)).toThrow(
+		"avcC compatibility flags differ from an SPS",
+	);
+	config[2] = 0;
+	expect(() => checkAvcConfig(config, 96, 64, true)).not.toThrow();
+});
+
 test("the avcC aggregate level covers every SPS, with Level 1b ordered by capability", () => {
 	const size = { width: 96, height: 64 };
 	const config = avcC([sps({ ...size, level: 30 }), sps({ ...size, id: 1, level: 41 })]);

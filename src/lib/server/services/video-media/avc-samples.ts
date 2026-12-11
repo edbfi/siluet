@@ -181,7 +181,8 @@ function firstSlice(sample: Buffer, avc: Avc) {
 
 type Slice = ReturnType<typeof readSlice>;
 
-// ITU-T H.264 §7.4.1.2.4. Only zero vs nonzero nal_ref_idc identifies a boundary.
+// ITU-T H.264 §7.4.1.2.4. Opposite field pictures start separate access units.
+// MBAFF macroblock pairs stay within their frame picture. Compare nal_ref_idc by presence.
 function samePicture(first: Slice, next: Slice) {
 	return (
 		first.picture === next.picture &&

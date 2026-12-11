@@ -98,10 +98,8 @@ export function readSlice(nal: Buffer, avc: ReturnType<typeof checkAvcConfig>) {
 	const picture = avc.pictures.get(read.ue());
 	check(picture, "slice parameter set ID");
 	const { sequence } = picture;
-	check(
-		(sequence.profile !== 66 || type !== 1) && (sequence.maxReferences || type === 2),
-		"slice type",
-	);
+	const allowsB = !sequence.baseline && !(sequence.constraints & 0x04); // constraint_set5_flag
+	check((allowsB || type !== 1) && (sequence.maxReferences || type === 2), "slice type");
 	const frame = read.bits(sequence.frameNumberBits);
 	check(!idr || frame === 0, "IDR slice frame number");
 	const field = !sequence.frames && read.bit();

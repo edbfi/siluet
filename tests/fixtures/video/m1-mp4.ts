@@ -11,6 +11,10 @@ export const m1ClipPath = join(import.meta.dir, "m1-video-only.mp4");
 // Swap the first two length-prefixed NALs in the first sample in place so the
 // buffering period comes before x264's user data, as required by H.264 §7.4.1.2.3.
 export const m1MultislicePath = join(import.meta.dir, "m1-multislice.mp4");
+// FFmpeg 9.1: ffmpeg -f lavfi -i color=black:size=854x480:rate=24 -t 4 -an
+//   -c:v libx264 -threads 1 -pix_fmt yuv420p -crf 35 -flags +ilme+ildct
+//   -x264-params tff=1 -movflags +faststart tests/fixtures/video/m1-mbaff.mp4
+export const m1MbaffPath = join(import.meta.dir, "m1-mbaff.mp4");
 export const m1Clip = () => readFileSync(m1ClipPath);
 export const trak = "moov/trak";
 export const mdia = `${trak}/mdia`;
