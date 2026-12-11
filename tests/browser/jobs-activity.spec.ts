@@ -307,6 +307,38 @@ test("Jobs reconciles a backward-time save after an older history response is ap
 	});
 });
 
+test("Jobs retries the same Activity ending after a rejected history invalidation", async ({
+	page,
+	context,
+}) => {
+	await withRetry(page, {}, async ({ origin, reloads }) => {
+		const retryTab = await context.newPage();
+		await retryTab.goto(`${origin}/jobs`);
+		await row(retryTab).getByRole("button", { name: "Retry download" }).press("Enter");
+		await expect(openSaved(retryTab)).toBeVisible();
+
+		const errors: Error[] = [];
+		page.on("pageerror", (error) => errors.push(error));
+		// A data redirect that cannot be parsed rejects invalidate() without replacing Jobs.
+		await page.route(
+			(url) => isHistory(url.href),
+			(route) => route.fulfill({ json: { type: "redirect", location: "http://[" } }),
+			{ times: 1 },
+		);
+		const rejected = page.waitForResponse((response) => isHistory(response.url()));
+		const first = await pollActivity(page, origin, () => setVisibility(page, "visible"));
+		await (await rejected).finished();
+		await expect(openSaved(page)).toHaveCount(0);
+		const second = await pollActivity(page, origin, () => setVisibility(page, "visible"));
+		expect(second).toEqual(first);
+		await expect(openSaved(page)).toBeVisible({ timeout: 5000 });
+		await expect(row(page)).toBeFocused();
+		expect(errors).toEqual([]);
+		await pollActivity(page, origin, () => setVisibility(page, "visible"));
+		expect(reloads()).toBe(2);
+	});
+});
+
 test("Jobs catches up once on return after recent Activity expires", async ({ page, context }) => {
 	await withRetry(page, {}, async ({ origin, now, restart, reloads }) => {
 		const retryTab = await context.newPage();

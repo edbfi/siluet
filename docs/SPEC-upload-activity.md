@@ -158,7 +158,7 @@ Server-sent events were rejected:
 - each tab would hold a connection that the Bun server's idle timeout must allow;
 - the cadence is local and cheap: about 3,600 loopback requests an hour in one visible tab, only while work is active.
 
-**Response.** Group before applying the 20-active-item limit. Return `overflow` for remaining groups and `recent` for at most 20 terminal transitions from the last 10 minutes, with batch, job, position, assigned copy number for upload transitions, phase and time. An item carries only:
+**Response.** Group before applying the 20-active-item limit. Return `overflow` for remaining groups and `recent` for at most 20 terminal transitions from the last 10 minutes, with batch, job, position, assigned copy number for upload transitions, phase and time. A failed Save may include `saveFailure` (`download-failed`, `unsupported` or `webm`) so Jobs can display the same outcome. A saved set includes an opaque `setRevision` that changes with each committed publication, even when two publications share a timestamp. Jobs compares the revision for equality. An item carries only:
 
 - the batch or standalone job ID and link target, `provider`, `kind` (`image` | `video`), the model's display name and job counts by phase;
 - `phase` and `files`;
@@ -457,7 +457,7 @@ Each slice ships on its own, with fixture providers only and no live upload. A B
    - Each cancellation trigger clears the intent.
    - A direct Queue with a forged or foreign provisional token is refused.
 
-**Shipped dependencies.** Schema v6 records the per-job attempt counters and the [prompt storage setting](SPEC-stored-prompts.md#store). The D2 part of slice 4 first replaces the job-keyed progress map from slice 1 and the per-job attempt counters from slice 3 with copy-keyed progress, attempt counts and wallet uncertainty. Link each member’s slots to their numbered copies under the next fresh D3 schema. The strip can ship against existing job activity first. Before allowing shared claims, verify that two jobs see the same copy’s attempts and one terminal `retriesUsed`, with one contribution from the transfer to the initiator’s wallet interval and a separate interval for each model-only handoff. Verify that the initiator’s own copy alone never suppresses its comparison and that overlapping independent work does.
+**Dependencies.** Schema v7 keeps the per-job upload retry fields and the [prompt storage setting](SPEC-stored-prompts.md#store), and adds the dispatch Activity indexes. The D2 part of slice 4 first replaces the job-keyed progress map from slice 1 and the per-job attempt counters from slice 3 with copy-keyed progress, attempt counts and wallet uncertainty. Link each member’s slots to their numbered copies under the next fresh D3 schema. The strip can ship against existing job activity first. Before allowing shared claims, verify that two jobs see the same copy’s attempts and one terminal `retriesUsed`, with one contribution from the transfer to the initiator’s wallet interval and a separate interval for each model-only handoff. Verify that the initiator’s own copy alone never suppresses its comparison and that overlapping independent work does.
 
 **D2 batch acceptance for slices 2, 4 and 6.**
 
