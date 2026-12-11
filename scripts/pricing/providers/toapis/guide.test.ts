@@ -546,6 +546,14 @@ test("Seedream 5.5 continues to accept its pricing section without a card marker
 
 const flightFragment = (json: string) => JSON.stringify(json).slice(1, -1);
 
+test("gaps Standard when a duplicate children property discards the pricing component", () => {
+	const end = '"initialModel":"gemini-nano-banana-3"}';
+	const html = guidePage(bananaGuide)
+		.replace("1a:{", flightFragment('1a:{"children":{'))
+		.replace(flightFragment(end), flightFragment(end + String.raw`,"\u0063hildren":null}`));
+	expect(() => readGuide(html, standardSpec)).toThrow("duplicate JSON properties");
+});
+
 test.each(['"plain\ntext":', 'café 🖼️\nf1:{"initialPricingRatesByModel":{}}\n'])(
 	"reads Standard past an unrelated Flight text record (%j)",
 	(text) => {

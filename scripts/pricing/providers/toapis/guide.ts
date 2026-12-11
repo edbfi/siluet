@@ -156,7 +156,7 @@ function* flightModelRows(payload: string): Iterable<string> {
 }
 
 function readStandardQuoteJson(payload: string, title: string): string {
-	const rateMaps: string[] = [];
+	const rateMaps: { row: string; json: string }[] = [];
 	try {
 		for (const row of flightModelRows(payload)) {
 			// Only scan keys in valid JSON. Preserve their original spelling to detect duplicates
@@ -164,7 +164,7 @@ function readStandardQuoteJson(payload: string, title: string): string {
 			JSON.parse(row);
 			for (const match of row.matchAll(jsonTokens)) {
 				if (match[2] && JSON.parse(match[1]) === quoteMarker) {
-					rateMaps.push(jsonObjectAt(row, match.index + match[0].length) ?? "");
+					rateMaps.push({ row, json: jsonObjectAt(row, match.index + match[0].length) ?? "" });
 				}
 			}
 		}
@@ -173,7 +173,11 @@ function readStandardQuoteJson(payload: string, title: string): string {
 	}
 	if (rateMaps.length !== 1)
 		throw new Error(`The ToAPIs ${title} quote data is ambiguous or missing.`);
-	return rateMaps[0];
+	const { row, json } = rateMaps[0];
+	if (hasDuplicateProperties(row)) {
+		throw new Error(`The ToAPIs ${title} quote data has duplicate JSON properties.`);
+	}
+	return json;
 }
 
 /** The page's quote data by model, read from its flight strings in order. */
@@ -212,9 +216,6 @@ function readQuoteData(
 		data = JSON.parse(json);
 	} catch {
 		throw new Error(`Unreadable ToAPIs ${title} quote data.`);
-	}
-	if (requireUniqueProperties && hasDuplicateProperties(json)) {
-		throw new Error(`The ToAPIs ${title} quote data has duplicate JSON properties.`);
 	}
 	if (!isRecord(data)) throw new Error(`The ToAPIs ${title} quote data has changed or is missing.`);
 	return data;
