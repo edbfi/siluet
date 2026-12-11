@@ -4,11 +4,7 @@ import { rm } from "node:fs/promises";
 import { localWebp } from "../../../../../tests/fixtures/local-webp";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
-import {
-	qwenWebpKey,
-	qwenWebpProfile,
-	qwenWebpQualified,
-} from "../../../shared/image-studio/local-webp";
+import { qwenWebpKey, qwenWebpProfile } from "../../../shared/image-studio/local-webp";
 import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 import { inventoryFreshMs } from "../../../shared/providers/inventory";
 import { imageJobStore } from "../../db/image-job-store";
@@ -34,6 +30,8 @@ import { openTestStages } from "./stages.fixture";
 // add2b17523bc964d0dc7503f90d2c37742064b76788de4dd08b24b17d8778199
 // https://docs.toapis.com/docs/en/api-reference/tasks/image-status.md
 // 0b5564d8b2fe9f47252451a9d21675e5cbafb7ce808f06874ec8b26f82aab018
+// Qualification of qwenWebpKey, image_urls[0], in both modes:
+// https://github.com/edbfi/siluet/actions/runs/48719605589 (tree e9ab020574bf254c3ce8401111d71f9233e3237c).
 const uploadPath = "https://toapis.com/v1/uploads/images";
 const submitPath = "https://toapis.com/v1/images/generations";
 const url = "https://receipt.example.org/reference.webp?sig=private-qwen-fixture";
@@ -61,7 +59,6 @@ const parsed = (action: "review" | "submit", value: unknown) => {
 };
 
 test.each([
-	["held", true, 0, 0, null, null],
 	["cleaning changed", true, 0, 0, null, null],
 	["accepted", true, 1, 1, "waiting", null],
 	["throttled then accepted", false, 6, 1, "waiting", null],
@@ -122,7 +119,7 @@ test.each([
 			}
 		};
 		let inventoryReads = 0;
-		const start = async (admitQwenWebp = scenario === "held" ? undefined : true) => {
+		const start = async () => {
 			const creds = providerStore(db);
 			const inventory = createInventory(db, creds, {
 				now: () => now,
@@ -157,7 +154,7 @@ test.each([
 						settled.resolve();
 					}
 				},
-				{ admitQwenWebp, inventory, now: () => now, loadFeeds: async () => ({}) },
+				{ inventory, now: () => now, loadFeeds: async () => ({}) },
 			);
 			return { inventory, stages, queue, settled: settled.promise };
 		};
@@ -179,10 +176,11 @@ test.each([
 				qwenWebpProfile,
 			);
 			const live = request(stage);
-			// A mismatched route, Pro, GIF or a mixed local/URL draft cannot reach Review.
+			// Other operations, GIF and mixed or multiple references cannot reach Review.
 			for (const run of [
 				{ ...live, operationKey: { ...qwenWebpKey, route: "POST /v1/videos/generations" } },
 				request(stage, { ...qwenWebpKey, model: "qwen-image-3.0-pro" }),
+				request(stage, { ...qwenWebpKey, operation: "text-to-image" }),
 				{
 					...live,
 					draft: {
@@ -194,19 +192,25 @@ test.each([
 					...live,
 					draft: { ...live.draft, references: [...live.draft.references, { kind: "url", url }] },
 				},
+				{
+					...live,
+					draft: {
+						...live.draft,
+						references: [
+							...live.draft.references,
+							{
+								kind: "file",
+								stage: { ...stage, handle: crypto.randomUUID(), digest: "0".repeat(64) },
+							},
+						],
+					},
+				},
 			]) {
 				expect(parseFileRequest(run, "review")).toBeNull();
 			}
 			let review = await queue.review(owner, parsed("review", live));
 			expect(history).toEqual([]);
 			expect(inventoryReads).toBe(1);
-			if (scenario === "held") {
-				expect(review).toEqual({ error: "invalid" });
-				expect(await imageJobStore(db).list()).toEqual([]);
-				await queue.close();
-				await stages.close();
-				return;
-			}
 			if (scenario === "accepted") {
 				const oversized = await localWebp(true, 3073, 384);
 				const unscoped = await prepare(oversized.buffer, signal, (media, stop) =>
@@ -342,7 +346,7 @@ test.each([
 			await db.close();
 			db = await openRuntimeInstallation(directory);
 			await providerStore(db).remove("toapis");
-			const restarted = await start(qwenWebpQualified);
+			const restarted = await start();
 			expect(await restarted.queue.submit(owner, parsed("submit", click))).toEqual(queued);
 			expect(await imageJobStore(db).list()).toHaveLength(1);
 			await restarted.queue.close();

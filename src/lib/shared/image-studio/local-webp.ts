@@ -28,10 +28,6 @@ export const isQwenWebpKey = (key: Readonly<Record<keyof QueueKey, string>>) =>
 	key.route === qwenWebpKey.route &&
 	key.operation === qwenWebpKey.operation;
 
-// Enable once hosted preparation and Gallery contention pass in both modes on Linux x64,
-// Linux arm64 and macOS arm64, and the built-app Chromium and Firefox journeys pass.
-export const qwenWebpQualified: boolean = false;
-
 export const qwenWebpProfile = "qwen-webp-v1";
 export const qwenWebpProfileHeader = "x-siluet-image-profile";
 export const qwenWebpMinSide = 384;

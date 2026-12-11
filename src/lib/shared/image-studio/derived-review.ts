@@ -22,11 +22,12 @@ import {
 import { d4Wording } from "../media-catalog/filtering";
 import { imageCountFor, imagesField } from "../media-catalog/image-counts";
 import { queueRevision, queueRevisionDate } from "../media-catalog/image-queue";
-import type {
-	QueueField,
-	QueueReferences,
-	ReadQueueRow,
-	ValueMatch,
+import {
+	type QueueField,
+	type QueueReferences,
+	type ReadQueueRow,
+	sameQueueKey,
+	type ValueMatch,
 } from "../media-catalog/queue-row";
 
 /** A row as Review reads it: an image row ships without its contract digest. */
@@ -57,12 +58,7 @@ function toapisPage(row: ReviewedRow) {
 
 /** A verified representative's own sentence: the classes it was verified for. */
 function verifiedSentence(row: ReviewedRow) {
-	const verified = imageVerifiedOperations.find(
-		({ key }) =>
-			key.provider === row.key.provider &&
-			key.model === row.key.model &&
-			key.operation === row.key.operation,
-	);
+	const verified = imageVerifiedOperations.find(({ key }) => sameQueueKey(key, row.key));
 	if (!verified) return null;
 	// An input class names what it qualifies itself; an option class reads "… options".
 	const inputs = new Set<string>([

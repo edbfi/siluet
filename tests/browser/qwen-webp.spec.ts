@@ -23,11 +23,10 @@ const uploadSignature = "qwen-private-upload-signature";
 const resultSignature = "qwen-private-result-signature";
 const hosted = `https://files.example.org/reference.webp?sig=${uploadSignature}`;
 const prompt = "Put a violet lamp on the shelf.";
-const fixtureBuild = process.env.SILUET_QWEN_WEBP_FIXTURE_BUILD;
 
-async function composer(page: Page, origin: string) {
+async function composer(page: Page, origin: string, model = "qwen-image-3.0") {
 	await page.goto(`${origin}/image`);
-	await page.getByLabel("Model", { exact: true }).selectOption("toapis:qwen-image-3.0");
+	await page.getByLabel("Model", { exact: true }).selectOption(`toapis:${model}`);
 	await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
 	await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 	return page.getByLabel("Reference image 1", { exact: true });
@@ -52,7 +51,9 @@ const listing = () =>
 		data: [{ id: qwenWebpKey.model }],
 	});
 
-test("Qwen local WebP is held on the ordinary build", async ({ page }) => {
+test("Qwen Pro local WebP stays offline and unknown preparation profiles are refused", async ({
+	page,
+}) => {
 	const directory = await createOwnerDirectory();
 	const provider = startProviderFixtures((_, path) =>
 		path === "/toapis/models" ? listing() : null,
@@ -62,7 +63,7 @@ test("Qwen local WebP is held on the ordinary build", async ({ page }) => {
 		studio = await startStudio(directory, "0", false, provider.env);
 		const origin = await setup(page, studio);
 		const calls = provider.requests.length;
-		const file = await composer(page, origin);
+		const file = await composer(page, origin, "qwen-image-3.0-pro");
 		const image = await localWebp(false, 384, 384);
 		await file.setInputFiles({ name: image.name, mimeType: image.mimeType, buffer: image.buffer });
 		const review = page.getByRole("region", { name: "Review request", exact: true });
@@ -73,7 +74,7 @@ test("Qwen local WebP is held on the ordinary build", async ({ page }) => {
 			headers: {
 				origin,
 				"content-type": "application/octet-stream",
-				[qwenWebpProfileHeader]: qwenWebpProfile,
+				[qwenWebpProfileHeader]: "unknown-webp-profile",
 			},
 			data: image.buffer,
 		});
@@ -93,15 +94,15 @@ for (const scenario of [
 	"failed media transfer",
 	"expired",
 ] as const) {
-	test(`Qwen fixture ${scenario} uses one task and verifies the Gallery result`, async ({
+	test(`Qwen local WebP ${scenario} uses one task and verifies the Gallery result`, async ({
 		page,
 	}) => {
-		test.skip(!fixtureBuild, "Requires the isolated Qwen qualification build.");
-		test.setTimeout(120_000);
-		page.setDefaultTimeout(15_000);
 		const clean = scenario !== "original";
 		const missingLink = scenario === "missing result link";
 		const failedTransfer = scenario === "failed media transfer";
+		// The production Save backoffs are 30 s and 120 s.
+		test.setTimeout(failedTransfer ? 240_000 : 120_000);
+		page.setDefaultTimeout(15_000);
 		const result = await sharp({
 			create: { width: 7, height: 11, channels: 3, background: "#625484" },
 		})
@@ -170,7 +171,7 @@ for (const scenario of [
 		});
 		let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
 		try {
-			studio = await startStudio(directory, "0", false, provider.env, fixtureBuild);
+			studio = await startStudio(directory, "0", false, provider.env);
 			const origin = await setup(page, studio);
 			if (scenario === "cleaned") {
 				const { port } = studio.origin;
@@ -184,7 +185,7 @@ for (const scenario of [
 				} finally {
 					await db.close();
 				}
-				studio = await startStudio(directory, port, false, provider.env, fixtureBuild);
+				studio = await startStudio(directory, port, false, provider.env);
 			}
 			const external: string[] = [];
 			await page.route("**/*", (route) => {
@@ -206,11 +207,20 @@ for (const scenario of [
 			const beforeReview = provider.requests.length;
 			const file = await composer(page, origin);
 			const image = await localWebp(clean, 384, 384);
-			await file.setInputFiles({
-				name: image.name,
-				mimeType: image.mimeType,
-				buffer: image.buffer,
-			});
+			const [staged] = await Promise.all([
+				page.waitForResponse(
+					(reply) =>
+						reply.url().startsWith(`${origin}/image/files/`) && reply.request().method() === "POST",
+					{ timeout: 15_000 },
+				),
+				file.setInputFiles({
+					name: image.name,
+					mimeType: image.mimeType,
+					buffer: image.buffer,
+				}),
+			]);
+			expect(staged.request().headers()[qwenWebpProfileHeader]).toBe(qwenWebpProfile);
+			expect(staged.ok()).toBe(true);
 			await expect(file).toHaveAccessibleDescription(
 				clean ? /Cleaned copy ready/ : /File checked · Not cleaned/,
 			);
@@ -279,7 +289,9 @@ for (const scenario of [
 			const failedGets = failedTransfer ? [mediaGet, mediaGet, mediaGet] : [];
 			const failedStatuses = failedTransfer ? [503, 503, 503] : [];
 			if (missingLink || failedTransfer) {
-				await expect(library).toHaveText("Download failed", { timeout: 24_000 });
+				await expect(library).toHaveText("Download failed", {
+					timeout: failedTransfer ? 180_000 : 24_000,
+				});
 				await expect(open).toHaveCount(0);
 				expect(resultRequests()).toEqual([statusGet, ...failedGets]);
 				expect(mediaStatuses).toEqual(failedStatuses);
@@ -361,7 +373,7 @@ for (const scenario of [
 				const port = studio.origin.port;
 				await studio.stop();
 				studio = undefined;
-				studio = await startStudio(directory, port, false, provider.env, fixtureBuild);
+				studio = await startStudio(directory, port, false, provider.env);
 				if (failedTransfer) {
 					const replay = await ownerRequest(page).post(queueUrl, {
 						headers: { origin },
