@@ -258,6 +258,13 @@ export function imageJobStore({ use }: Installation) {
 
 	return {
 		get: (id: string) => use((db) => db.get<ImageJob>(byId(id))),
+		hasPromptClaim: (id: string) =>
+			use(async (db) =>
+				Boolean(
+					await db.get(sql`SELECT 1 FROM image_job WHERE id=${id} AND batch_id IS NULL
+					UNION ALL SELECT 1 FROM image_batch WHERE id=${id} LIMIT 1`),
+				),
+			),
 		list: () =>
 			use((db) => db.all<ImageJob>(sql`SELECT * FROM image_job ORDER BY created_at DESC, id`)),
 		/** Every job and its file slots, read together so a phase and its slots agree. */

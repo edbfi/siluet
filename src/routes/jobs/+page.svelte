@@ -1,18 +1,56 @@
 <script lang="ts">
-import { tick } from "svelte";
+import { onMount, tick } from "svelte";
+import JobPrompt from "#lib/components/jobs/JobPrompt.svelte";
 import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
 import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
 import { pickerToken } from "#lib/shared/media-catalog/picker-row.ts";
 import { releasedModels, releasedOperations } from "#lib/shared/media-catalog/registry.ts";
+import { advancePromptRead, promptReadGeneration } from "#lib/shared/prompts/jobs-read.ts";
+import { subscribePromptNotices } from "#lib/shared/prompts/notices.ts";
 import { enhance, type SubmitFunction } from "$app/forms";
 import { invalidate } from "$app/navigation";
 import type { PageProps } from "./$types";
 import { fileCountLabel, fileStateLabel } from "./file-state.ts";
 import { styles } from "./jobs-styles.ts";
 
+// A Jobs response from a server predating support reports omits reports for both jobs and batches.
 let { data, form }: PageProps = $props();
+let promptRead = $state(-1);
+// A notice revokes the current view and every Jobs request started before its delivery.
+// A request started afterwards can use the current store even if a restore lowered its revision.
+const prompts = $derived(data.promptRead === promptRead ? data.prompts : null);
+$effect(() => {
+	// A server from before prompt previews has no generation to refresh.
+	if (promptRead >= 0 && data.promptRead != null && data.promptRead !== promptRead)
+		void invalidate("studio:jobs");
+});
+onMount(() => {
+	const unsubscribe = subscribePromptNotices(() => {
+		if (promptRead >= 0) promptRead = promptReadGeneration;
+	});
+	promptRead = promptReadGeneration;
+	const visible = () => {
+		if (document.visibilityState === "visible") void invalidate("studio:jobs");
+	};
+	const hide = (event: PageTransitionEvent) => {
+		if (event.persisted) promptRead = -1;
+	};
+	const restore = (event: PageTransitionEvent) => {
+		if (event.persisted) promptRead = advancePromptRead();
+	};
+	document.addEventListener("visibilitychange", visible);
+	addEventListener("pagehide", hide);
+	addEventListener("pageshow", restore);
+	return () => {
+		unsubscribe();
+		document.removeEventListener("visibilitychange", visible);
+		removeEventListener("pagehide", hide);
+		removeEventListener("pageshow", restore);
+	};
+});
+
 type Action = "refresh" | "download" | "lookup" | "missing";
 let pending = $state<Record<string, Action | undefined>>({});
 const outcomeLabels = {
@@ -166,6 +204,14 @@ function submit(id: string, action: Action): SubmitFunction {
 	<time datetime={new Date(time).toISOString()}>{clock.format(time)} UTC</time>
 {/snippet}
 
+{#snippet prompt(id: string)}
+	{#if prompts}
+		{#key prompts.revision}
+			<JobPrompt {id} view={prompts} />
+		{/key}
+	{/if}
+{/snippet}
+
 {#snippet reportLink(id: string)}
 	<a
 		class={styles.link}
@@ -185,7 +231,7 @@ function submit(id: string, action: Action): SubmitFunction {
 		)}
 		{@const provider = seedreamProviderNames[job.provider]}
 		{@const saved = job.library === "saved"}
-		{@const hasReport = data.reports.includes(job.id)}
+		{@const hasReport = data.reports?.includes(job.id)}
 		{@const unsaved = ["waiting", "saving", "failed", "needs-key", "paused"].includes(job.library)}
 		{@const cooldown = job.nextReadAt && job.nextReadAt > data.now ? job.nextReadAt : null}
 		<article class={styles.job} aria-labelledby={`job-${job.id}-title`} id={`job-${job.id}`}>
@@ -216,6 +262,11 @@ function submit(id: string, action: Action): SubmitFunction {
 					{job.taskId && (job.batchId || job.file) ? ` · Task ${job.taskId}` : ""}
 				</p>
 			</header>
+			{#if !job.batchId &&
+				(job.operation !== "image-background-removal" ||
+					(prompts && Object.hasOwn(prompts.previews, job.id)))}
+				{@render prompt(job.id)}
+			{/if}
 			{#if job.frames && !job.file}
 				<!-- A link-frame job names its frames by role; their links never return (G8). A local-frame
 				job names them in its file count instead (G8c). -->
@@ -476,6 +527,7 @@ function submit(id: string, action: Action): SubmitFunction {
 		{#each data.batches as batch (batch.id)}
 			<section class={styles.job} id={`job-${batch.id}`} aria-label="Image batch">
 				<h2 class={styles.heading}>Seedream 5.5 batch · {seedreamProviderNames[batch.provider]}</h2>
+				{@render prompt(batch.id)}
 				<p>{batch.requests.length} requests · {batch.retryLimit} extra attempts per request</p>
 				<p>
 					{batch.reason ? stopReasons[batch.reason] : "Dispatch authorized until"}
@@ -518,7 +570,7 @@ function submit(id: string, action: Action): SubmitFunction {
 						{/if}
 					</p>
 				{/if}
-				{#if data.reports.includes(batch.id)}
+				{#if data.reports?.includes(batch.id)}
 					<div class={styles.actions}>{@render reportLink(batch.id)}</div>
 				{/if}
 				{#each batch.requests as request (request.slot)}

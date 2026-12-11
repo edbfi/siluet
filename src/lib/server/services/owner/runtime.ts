@@ -298,7 +298,12 @@ async function openOwner(dev: boolean) {
 			browserSessions,
 			stages,
 			cleaning,
-			prompts: { status: promptStore.status, privacy: promptPrivacy(installation, promptStore) },
+			prompts: {
+				status: promptStore.status,
+				privacy: promptPrivacy(installation, promptStore),
+				previews: promptStore.previews,
+				fullPrompt: promptStore.fullPrompt,
+			},
 			prepareMedia,
 			prepareLocalWav,
 			origin,

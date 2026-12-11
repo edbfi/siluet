@@ -12,7 +12,7 @@ import {
 	poyoFeedExpiryMs,
 } from "./poyo-feed";
 import { estimatePoyoVideo } from "./poyo-video-estimate";
-import { estimateToapis } from "./toapis-estimate";
+import { estimateToapis, estimateToapisSeedream } from "./toapis-estimate";
 import {
 	decodeToapisPricingFeed,
 	type ToapisPricingFeed,
@@ -196,33 +196,44 @@ function seedreamTier({ operation, sourceCount, options }: PriceInput) {
 	if (resolution === "1K" || resolution === "1.5K" || resolution === "2K") return resolution;
 }
 
-/** How an estimate reads its feed: decoded from any value, or already decoded. */
+/** The feed readers and model paths available to the estimator. */
 type FeedReader = Readonly<{
 	poyo: (feed: unknown) => PoyoPricingFeed | undefined;
 	toapis: (feed: unknown) => ToapisPricingFeed | undefined;
+	estimateToapis: typeof estimateToapis;
+	estimatePoyoVideo?: (...args: Parameters<typeof estimatePoyoVideo>) => PriceEstimate | undefined;
 }>;
-const decodeFeed: FeedReader = { poyo: decodePoyoPricingFeed, toapis: decodeToapisPricingFeed };
+const fullPricing: FeedReader = {
+	poyo: decodePoyoPricingFeed,
+	toapis: decodeToapisPricingFeed,
+	estimateToapis,
+	estimatePoyoVideo: (feed, input, nowMs, maxAttempts) =>
+		poyoVideoDescriptor(input.model)
+			? estimatePoyoVideo(feed, input, nowMs, maxAttempts)
+			: undefined,
+};
 // A decoded feed of the other provider never reaches a reader: its `provider` refuses it first.
-const decodedFeed: FeedReader = {
+const decodedImagePricing: FeedReader = {
 	poyo: (feed) => feed as PoyoPricingFeed | undefined,
 	toapis: (feed) => feed as ToapisPricingFeed | undefined,
+	estimateToapis: estimateToapisSeedream,
 };
 
 /** Estimate a request from a feed of any shape, which the estimate decodes first. */
 export function estimatePrice(feed: unknown, input: PriceInput, nowMs: number): PriceEstimate {
-	return estimateWith(decodeFeed, feed, input, nowMs);
+	return estimateWith(fullPricing, feed, input, nowMs);
 }
 
 /**
- * The same estimate from a feed the server has already decoded, such as a page's pricing feeds.
- * The browser quotes this way, so it ships no feed decoder.
+ * Estimate a released image request from the decoded Image Studio feeds. The video estimates
+ * run on the server and are excluded from this entry point.
  */
-export function estimateDecodedPrice(
+export function estimateDecodedImagePrice(
 	feed: ProviderPricingFeed | undefined,
 	input: PriceInput,
 	nowMs: number,
 ): PriceEstimate {
-	return estimateWith(decodedFeed, feed, input, nowMs);
+	return estimateWith(decodedImagePricing, feed, input, nowMs);
 }
 
 function estimateWith(
@@ -258,11 +269,12 @@ function estimateWith(
 	if (isPricingRecord(feed) && feed.provider !== undefined && provider !== feed.provider)
 		return unknown("unsupported-provider");
 	if (provider === "toapis") {
-		return estimateToapis(read.toapis(feed), input, nowMs, maxAttempts);
+		return read.estimateToapis(read.toapis(feed), input, nowMs, maxAttempts);
 	}
 	if (provider !== "poyo") return unknown("unsupported-provider");
 	const poyoFeed = read.poyo(feed);
-	if (poyoVideoDescriptor(model)) return estimatePoyoVideo(poyoFeed, input, nowMs, maxAttempts);
+	const video = read.estimatePoyoVideo?.(poyoFeed, input, nowMs, maxAttempts);
+	if (video) return video;
 	if (model !== "z-image" && model !== "seedream-5.5") return unknown("unsupported-model");
 	if (input.sourceKinds?.some((kind) => kind !== "image")) return unknown("unsupported-input");
 	const tier = model === "seedream-5.5" ? seedreamTier(input) : undefined;
