@@ -1,8 +1,7 @@
 // Exercise an issued candidate on the production build. An unissued candidate uses an isolated
 // fixture build. A re-pin without a candidate exercises the holds on the production build.
-import { appendFile, readdir, stat, symlink, writeFile } from "node:fs/promises";
+import { appendFile, readdir, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { clientBudgetBytes } from "../../scripts/bundle-budget";
 import { deriveRows } from "../../scripts/media-catalog/derive";
 import {
 	composerRow as projectComposerRow,
@@ -15,23 +14,12 @@ import { videoQueueRowFor as serverRow } from "../../src/lib/server/providers/po
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { sameQueueKey, type VideoQueueRow } from "../../src/lib/shared/media-catalog/queue-row";
 import { videoQueueRowFor as composerRow } from "../../src/lib/shared/media-catalog/video-queue";
+import { checkClientHeadroom } from "./client-headroom";
 import {
 	offersSeedanceQualificationFrame,
 	seedanceQualificationKey,
 	seedanceQualificationRatios,
 } from "./seedance-qualification";
-
-async function checkClientBudget(root: string) {
-	const client = join(root, ".svelte-kit/output/client");
-	let bytes = 0;
-	for (const path of await readdir(client, { recursive: true })) {
-		if (/\.(m?js|css)$/.test(path)) bytes += (await stat(join(client, path))).size;
-	}
-	const headroom = clientBudgetBytes - bytes;
-	if (!bytes || headroom < 2 * 1024)
-		throw new Error(`Seedance client has ${headroom} bytes of budget headroom.`);
-	console.log(`Seedance client: ${bytes} bytes, ${headroom} bytes of budget headroom.`);
-}
 
 async function prepare(root: string, tree: string) {
 	if ((await readdir(root)).length) throw new Error("The fixture build directory is not empty.");
@@ -63,11 +51,11 @@ async function prepare(root: string, tree: string) {
 			throw new Error(`The Seedance 1080p ${ratio} projection disagrees with qualification.`);
 	}
 	if (widened) {
-		await checkClientBudget(process.cwd());
+		await checkClientHeadroom(process.cwd(), "Seedance");
 		return "production";
 	}
 	if (!candidate) {
-		await checkClientBudget(process.cwd());
+		await checkClientHeadroom(process.cwd(), "Seedance");
 		console.log("No exact Seedance two-cell candidate. Check both holds on the existing build.");
 		return "held";
 	}
@@ -76,7 +64,7 @@ async function prepare(root: string, tree: string) {
 			throw new Error(
 				"The qualified Seedance candidate is missing from the production projection.",
 			);
-		await checkClientBudget(process.cwd());
+		await checkClientHeadroom(process.cwd(), "Seedance");
 		console.log(`Use the existing production build for Seedance candidate ${candidate}.`);
 		return "production";
 	}
@@ -103,7 +91,7 @@ async function prepare(root: string, tree: string) {
 		});
 		if (await command.exited) throw new Error(`Fixture build failed during ${args.join(" ")}.`);
 	}
-	await checkClientBudget(root);
+	await checkClientHeadroom(root, "Seedance");
 	return "fixture";
 }
 

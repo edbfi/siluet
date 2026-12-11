@@ -262,6 +262,10 @@ import type { Plugin } from "vite";
  * fixture emitted 722,316 bytes, leaving 2,676 bytes. After merging Wan 2.6 size admission
  * (7a02139), production and the WAV fixture each emitted 720,493 bytes, leaving 4,499 bytes.
  * The G14c qualification fixture emitted 720,485 bytes, leaving 4,507 bytes.
+ * With Qwen WebP qualification (#208, b002a2c) and the image retry announcement fix
+ * (fcedcda), production and the WAV fixture each emitted 721,161 bytes, leaving 3,831 bytes.
+ * The isolated Qwen fixture emitted 721,404 bytes, leaving 3,588 bytes. The G14c fixture
+ * emitted 721,153 bytes, leaving 3,839 bytes.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on

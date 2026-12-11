@@ -9,7 +9,9 @@ const endpoints = new Map([
 	["https://toapis.com/v1/models?type=image", "/toapis/models"],
 ]);
 
-if (!fixtureOrigin) throw new Error("Missing provider fixture origin.");
+if (!fixtureOrigin || new URL(fixtureOrigin).hostname !== "127.0.0.1")
+	throw new Error("Missing loopback provider fixture origin.");
+Reflect.set(globalThis, Symbol.for("siluet.provider-fixture"), true);
 
 const fixtureTime = process.env.SILUET_TEST_PROVIDER_TIME;
 const fixedTime = process.env.SILUET_TEST_PROVIDER_FIXED_TIME;

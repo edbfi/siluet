@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { expect } from "@playwright/test";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
-import { briaWebp } from "../fixtures/bria-webp";
+import { localWebp } from "../fixtures/local-webp";
 import { editedPng } from "../fixtures/reference-edit";
 import { withEditStudio } from "./edit-studio-fixture";
 import { ownerRequest } from "./owner-session";
@@ -32,7 +32,7 @@ for (const scenario of ["cleaned", "original", "download retry"] as const) {
 				}
 				await page.goto(`${origin}/image`);
 				await page.getByLabel("Model", { exact: true }).selectOption("poyo:bria-rmbg-3.0");
-				const image = await briaWebp(clean);
+				const image = await localWebp(clean);
 				const file = page.getByLabel("Reference image 1", { exact: true });
 				await file.setInputFiles({
 					name: image.name,
