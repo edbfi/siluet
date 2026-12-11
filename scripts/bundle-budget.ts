@@ -286,16 +286,12 @@ import type { Plugin } from "vite";
  * responses retain the sizes above, and all 242 picker options and 81 Review-only panels match
  * main. The WAV and G14c fixtures also retain all picker options.
  *
- * With the report on main 74c51af, browser-to-Studio progress initially measured 726,148 bytes
- * at the build gate. Video now reads the ToAPIs composer rows in the same compact tables as
- * Poyo.ai. Full ToAPIs video rows, including held-cell evidence, stay on the server along with
- * the video Review representatives. The picker arrays in authenticated page data stay as shipped.
- * Counting emitted JavaScript and CSS including the final SvelteKit manifests, production and WAV
- * each emit 722,198 bytes (2,794 free), Qwen WebP emits 722,441 (2,551 free), and G14c emits
- * 722,182 (2,810 free). Landed main emits 719,295, 719,295, 719,545 and 719,279 respectively.
- * On a fresh claimed installation, uncompressed authenticated `__data.json?x-sveltekit-invalidated=01`
- * is 43,578 bytes on Image and 10,671 on Video (10,662 in the WAV fixture), matching landed main
- * in every profile. All 242 built picker options and 81 Review-only panels match in each build.
+ * With Studio upload progress on the #219 base, the browser reads compact ToAPIs video
+ * composer rows. The server keeps the full rows and video Review evidence. Qwen still-WebP
+ * uses the ordinary build. Production and WAV each emit 722,516 bytes of client JS and CSS
+ * (2,476 bytes free). G14c emits 722,500 bytes (2,492 free).
+ * Authenticated Image page data measures 43,578 bytes in all three builds. Video measures
+ * 10,671 bytes in production and G14c and 10,662 in WAV (identity encoding).
  *
  * The v0.1.0 release roadmap (tasks/todo.md) keeps the 708 KiB cap and requires at least
  * 2 KiB of headroom. Recover room by dropping code the browser never reads.
