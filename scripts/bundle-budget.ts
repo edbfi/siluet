@@ -253,6 +253,9 @@ import type { Plugin } from "vite";
  * Expanded rows retain their values and property order.
  * The provider support report on the Diagnostics log base emitted 719,746 bytes,
  * leaving 5,246 bytes under the same ceiling.
+ * On the merged D2 diagnostics spec base (6d7ea75), the client emitted 710,331 bytes.
+ * The standalone report with the eligibility and timing fixes emitted 720,201 bytes on
+ * 2026-12-11, 4,791 bytes under the same ceiling.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on

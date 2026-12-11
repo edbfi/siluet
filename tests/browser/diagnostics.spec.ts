@@ -435,3 +435,82 @@ test("the built report exports the same redacted text in both themes and keeps p
 		await studio.stop();
 	}
 });
+
+test("the built Jobs and log expose provider reports by job membership", async ({
+	page,
+	directory,
+}) => {
+	const batch = crypto.randomUUID();
+	const installation = await openInstallation(directory);
+	try {
+		await installation.use((db) =>
+			db.run(sql`INSERT INTO image_batch
+				(id,binding,provider,revision,model,operation,terms_digest,disclosure_version,quote,
+					accepted_unknown,request_count,retry_limit,created_at,deadline,closed_reason,closed_at)
+				VALUES (${batch},${batch},'toapis',1,'doubao-seedream-5-5','edit','fixture',
+					'fixture','{"status":"unknown","reason":"missing-feed"}',1,1,0,0,120000,'interrupted',1)`),
+		);
+	} finally {
+		await installation.close();
+	}
+	const diagnostics = await createDiagnostics(directory, { interval: null });
+	const { generation } = diagnostics;
+	let unreportable: number[];
+	try {
+		diagnostics.record({
+			type: "app.batch.interrupted",
+			provider: "toapis",
+			ids: { job: batch },
+		});
+		diagnostics.record({
+			type: "upload.waiting",
+			provider: "toapis",
+			ids: { job: noEventsJob },
+			detail: { position: 1, copy: 1, wait: "line" },
+		});
+		diagnostics.record({ type: "app.scratch.unremoved", ids: { job: noEventsJob } });
+		await diagnostics.flush();
+		unreportable =
+			(await diagnostics.logPage({ job: noEventsJob }))?.events.map(({ id }) => id) ?? [];
+		expect(unreportable).toHaveLength(2);
+	} finally {
+		await diagnostics.close();
+	}
+	const studio = await startStudio(directory);
+	try {
+		const origin = studio.origin.origin;
+		await claimOwner(page, studio, crypto.randomUUID());
+		await page.goto(`${origin}/jobs`);
+		await expect(
+			page.locator(`#job-${noEventsJob}`).getByRole("link", { name: "Report problem" }),
+		).toHaveCount(0);
+		await page
+			.locator(`#job-${batch}`)
+			.getByRole("link", { name: "Report problem" })
+			.press("Enter");
+		const dialog = page.getByRole("dialog", { name: "Provider support report" });
+		const preview = dialog.getByRole("textbox", { name: "Report preview" });
+		await expect(preview).toHaveValue(
+			/An image batch's dispatch was interrupted.*Provider: ToAPIs/su,
+		);
+		await dialog.getByRole("button", { name: "Close", exact: true }).press("Enter");
+		await page.getByRole("button", { name: /dispatch was interrupted/ }).press("Enter");
+		await page.getByRole("link", { name: "Report problem" }).press("Enter");
+		await expect(preview).toHaveValue(
+			/An image batch's dispatch was interrupted.*Provider: ToAPIs/su,
+		);
+
+		const copyLog = `${origin}${path}?job=${noEventsJob}`;
+		await page.goto(`${copyLog}&report=latest`);
+		await expect(page.getByText("No provider problem to report for this job.")).toBeVisible();
+		for (const name of [/scratch file/, /waiting in line/])
+			await page.getByRole("button", { name }).press("Enter");
+		await expect(page.getByRole("link", { name: "Report problem" })).toHaveCount(0);
+		for (const id of unreportable) {
+			await page.goto(`${copyLog}&report=${generation}.${id}`);
+			await expect(page.getByText("This event's report is no longer available.")).toBeVisible();
+		}
+	} finally {
+		await studio.stop();
+	}
+});
