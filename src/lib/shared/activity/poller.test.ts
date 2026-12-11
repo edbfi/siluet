@@ -161,6 +161,40 @@ test("polls never overlap, and a failed poll keeps the last answer and the caden
 	expect(timers.at(-1)).toBe(1000);
 });
 
+test("an already in-flight request does not deliver updates while hidden", async () => {
+	const first = Promise.withResolvers<Response>();
+	let visible = true;
+	let changed = () => {};
+	let requests = 0;
+	const poller = createActivityPoller({
+		fetch: () => (++requests === 1 ? first.promise : Promise.resolve(Response.json(idle))),
+		document: {
+			get visibilityState() {
+				return visible ? "visible" : "hidden";
+			},
+			addEventListener: (_type, listener) => {
+				changed = listener;
+			},
+			removeEventListener: () => {},
+		},
+		setTimeout: () => 0,
+		clearTimeout: () => {},
+	});
+	const seen: Activity[] = [];
+	poller.subscribe((activity) => seen.push(activity));
+	visible = false;
+	changed();
+	first.resolve(Response.json(busy));
+	await new Promise((resolve) => setImmediate(resolve));
+	expect(seen).toEqual([]);
+	expect(requests).toBe(1);
+	visible = true;
+	changed();
+	await new Promise((resolve) => setImmediate(resolve));
+	expect(seen).toEqual([idle]);
+	expect(requests).toBe(2);
+});
+
 function gated() {
 	const answers: PromiseWithResolvers<Response>[] = [];
 	const poller = createActivityPoller({

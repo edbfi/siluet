@@ -192,10 +192,11 @@ test("the built log pages older and newer, keeps filters in history and opens sa
 		await expect(rows).toHaveCount(0);
 
 		await page.getByRole("button", { name: "Clear diagnostics" }).press("Enter");
-		await page
-			.getByRole("alertdialog")
-			.getByRole("button", { name: "Clear diagnostics" })
-			.press("Enter");
+		const clear = page.getByRole("alertdialog", { name: "Clear diagnostics?" });
+		await expect(clear.getByRole("button", { name: "Cancel" })).toBeFocused();
+		await page.keyboard.press("Tab");
+		await expect(clear.getByRole("button", { name: "Clear diagnostics" })).toBeFocused();
+		await page.keyboard.press("Enter");
 		await expect(page.getByText("Diagnostics cleared.", { exact: true })).toBeVisible();
 		await page.goto(studio.origin.origin + oldCursor);
 		await expect(page.getByText("Diagnostics were cleared.", { exact: true })).toBeVisible();

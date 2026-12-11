@@ -74,8 +74,8 @@ test("W1 production stays held on both the composer and local audio stage route"
 	}
 });
 
-for (const journey of ["ready", "pending", "original"] as const) {
-	test(`W1 fixture WAV ${journey}: Review, Queue, verified Save and offline reopen`, async ({
+for (const journey of ["ready", "pending", "original", "refused"] as const) {
+	test(`W1 fixture WAV ${journey}: ${journey === "refused" ? "idle Jobs opens an upload report" : "Review, Queue, verified Save and offline reopen"}`, async ({
 		page,
 	}) => {
 		test.skip(!fixtureRoot, "Requires the isolated W1 fixture build.");
@@ -125,6 +125,11 @@ for (const journey of ["ready", "pending", "original"] as const) {
 			expect(Buffer.from(await request.arrayBuffer())).toEqual(frame);
 			// A temporary upload error retries this transfer. The generation still has one POST.
 			if (journey === "pending" && sends.length === 1) return Response.json({}, { status: 503 });
+			if (journey === "refused")
+				return Response.json(
+					{ error: { code: "access_denied", message: `Refused ${image} ${uploaded}` } },
+					{ status: 403 },
+				);
 			return Response.json({
 				success: true,
 				data: { id: "fixture-wav", url: uploaded, mime_type: "audio/wav", size: sent.length },
@@ -277,6 +282,44 @@ for (const journey of ["ready", "pending", "original"] as const) {
 				.check();
 			await expect(queue).toBeDisabled();
 			await panel.getByRole("checkbox", { name: "I accept the unknown total charge." }).check();
+			if (journey === "refused") {
+				const idle = await page.context().newPage();
+				await idle.clock.install();
+				await idle.goto(`${origin}/jobs`);
+				await expect(idle.getByRole("region", { name: "Activity" })).toContainText(
+					"Nothing in progress",
+				);
+				await expect(idle.getByRole("heading", { name: "No jobs yet" })).toBeVisible();
+				let navigations = 0;
+				idle.on("request", (request) => {
+					if (request.isNavigationRequest() && request.frame() === idle.mainFrame()) navigations++;
+				});
+				const submitted = await askQueue(accepted);
+				expect(submitted.status(), await submitted.text()).toBe(200);
+				const { jobId } = await submitted.json();
+				const report = idle.locator(`#job-${jobId}`).getByRole("link", { name: "Report problem" });
+				await expect
+					.poll(async () => {
+						await idle.clock.fastForward(15_000);
+						return report.count();
+					})
+					.toBe(1);
+				await expect(idle).toHaveURL(`${origin}/jobs`);
+				expect(navigations).toBe(0);
+				await report.press("Enter");
+				const preview = idle
+					.getByRole("dialog", { name: "Provider support report" })
+					.getByRole("textbox", { name: "Report preview" });
+				await expect(preview).toHaveValue(
+					/Provider: ToAPIs.*Last HTTP status: 403.*File: audio\/wav/su,
+				);
+				await expect(preview).not.toHaveValue(
+					/private-name|private-WAV-marker|private-upload|private-image/u,
+				);
+				expect(sends).toEqual(["upload"]);
+				await idle.close();
+				return;
+			}
 			await queue.click();
 			await expect(page).toHaveURL(/\/jobs#job-/);
 			const jobs = page.url();

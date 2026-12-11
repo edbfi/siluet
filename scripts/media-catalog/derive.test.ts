@@ -152,7 +152,7 @@ const browserProjections = {
 	formats: { file: "poyo-formats.json", reader: "poyo-formats.ts", path: "formatsPath" },
 	video: {
 		file: "poyo-video-queue.json",
-		reader: "poyo-video-composer.ts",
+		reader: "video-queue.ts",
 		path: "videoComposerPath",
 	},
 	toapisVideo: {
@@ -198,27 +198,24 @@ test("each browser projection is imported only by its reader, pages included", (
 			.map(({ file, reader }) => `${readerOf(reader)} → ${catalogDirectory}/${file}`)
 			.sort(),
 	);
-	// The page expands both video projections from authenticated page data.
 	const videoPage = projections("src/routes/video/+page.svelte");
-	for (const file of ["poyo-video-queue.json", "toapis-video-queue.json"]) {
-		expect(videoPage.filter((path) => path.endsWith(`/${file}`))).toEqual([]);
-	}
+	const servedByLoader = [
+		browserProjections.video.file,
+		browserProjections.toapisVideo.file,
+		browserProjections.picker.file,
+		browserProjections.toapisPicker.file,
+	];
+	expect(
+		videoPage.filter((chain) => servedByLoader.some((file) => chain.endsWith(`/${file}`))),
+	).toEqual([]);
 	const videoLoad = projections("src/routes/video/+page.server.ts");
-	expect(videoLoad).toContain(
-		[
-			"src/routes/video/+page.server.ts",
-			`${catalogDirectory}/video-queue.ts`,
-			`${catalogDirectory}/poyo-video-composer.ts`,
-			`${catalogDirectory}/poyo-video-queue.json`,
-		].join(" → "),
-	);
-	expect(videoLoad).toContain(
-		[
-			"src/routes/video/+page.server.ts",
-			`${catalogDirectory}/video-queue.ts`,
-			`${catalogDirectory}/toapis-video-queue.json`,
-		].join(" → "),
-	);
+	for (const { file, reader } of [browserProjections.video, browserProjections.toapisVideo]) {
+		expect(videoLoad).toContain(
+			["src/routes/video/+page.server.ts", readerOf(reader), `${catalogDirectory}/${file}`].join(
+				" → ",
+			),
+		);
+	}
 });
 
 /** The end of a balanced bracket group that opens at `start`, or -1 when it never closes. */

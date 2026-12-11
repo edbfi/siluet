@@ -430,28 +430,30 @@ export function createJobTracking(
 		)
 			? await credentials.jobReadability()
 			: () => false;
-		const gallery = new Map(
-			(
-				await installation.use((db) =>
-					db.all<{ job_id: string; state: Exclude<GalleryState, null> }>(
-						sql`SELECT job_id, CASE WHEN state='unavailable' AND set_attempt IS NOT NULL
-							THEN 'unavailable-set' ELSE state END AS state FROM gallery_image`,
-					),
-				)
-			).map((row) => [row.job_id, row.state]),
-		);
+		const { gallery, sets } = await installation.use(async (db) => {
+			// A publication cannot change the Gallery state between these two reads.
+			const rows = await db.all<{ job_id: string; state: Exclude<GalleryState, null> }>(
+				sql`SELECT job_id, CASE WHEN state='unavailable' AND set_attempt IS NOT NULL
+					THEN 'unavailable-set' ELSE state END AS state FROM gallery_image`,
+			);
+			return {
+				gallery: new Map(rows.map((row) => [row.job_id, row.state])),
+				sets: await savedSets(db),
+			};
+		});
 		const slots = Map.groupBy(slotRows, (slot) => slot.job_id);
-		const sets = await savedSets(installation);
-		return rows.map((job) =>
-			summarizeJob(
+		return rows.map((job) => {
+			const set = sets.get(job.id);
+			return summarizeJob(
 				job,
 				readable(job),
 				now(),
 				gallery.get(job.id) ?? null,
 				slots.get(job.id)?.map(({ position, outcome }) => ({ position, outcome })),
-				sets.get(job.id),
-			),
-		);
+				set?.summary,
+				set?.revision,
+			);
+		});
 	}
 
 	const runners = {
@@ -507,6 +509,9 @@ export function createJobTracking(
 				pause,
 				() => closed,
 			);
+		} catch (error) {
+			auth.reportInterruption?.();
+			throw error;
 		} finally {
 			if (!closed) {
 				await batches.close(auth.id, reason, now());

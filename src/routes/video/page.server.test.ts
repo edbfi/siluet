@@ -9,7 +9,7 @@ import {
 import { videoComposerRows } from "#lib/shared/media-catalog/video-queue.ts";
 import { load } from "./+page.server";
 
-test("Video Studio sends the picker in catalog order and compact composers with historic key order", async () => {
+test("Video Studio sends the picker in catalog order and both compact composers in catalog order", async () => {
 	const locals = { studio: { cleaning: { read: async () => ({ enabled: true, revision: 0 }) } } };
 	const url = new URL("http://localhost/video");
 	const data = (await load({ locals, url } as never)) as Record<string, unknown>;
@@ -27,11 +27,11 @@ test("Video Studio sends the picker in catalog order and compact composers with 
 			({ provider, model }) => provider === "poyo" && model === "seedance-2.5",
 		),
 	);
-	expect(
-		JSON.stringify(expandToapisVideoComposerRows(data.toapisComposer as TabulatedVideoComposer)),
-	).toBe(JSON.stringify(videoComposerRows.filter(({ key }) => key.provider === "toapis")));
-	expect(JSON.stringify(expandVideoComposerRows(data.poyoComposer as TabulatedVideoComposer))).toBe(
-		JSON.stringify(videoComposerRows.filter(({ key }) => key.provider === "poyo")),
-	);
+	const rows = [
+		...expandVideoComposerRows(data.poyoVideoComposer as TabulatedVideoComposer),
+		...expandToapisVideoComposerRows(data.toapisVideoComposer as TabulatedVideoComposer),
+	];
+	expect(rows).toHaveLength(117);
+	expect(JSON.stringify(rows)).toBe(JSON.stringify(videoComposerRows));
 	expect(data.reviewOnlyVideoRows).toEqual(reviewOnlyVideoRows);
 });

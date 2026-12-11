@@ -77,8 +77,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		initialModel: initialReleased?.key ?? seedanceOperation.key,
 		initialDerived,
 		queueVideoModels: videoChoices,
-		poyoComposer: poyoVideoComposer,
-		toapisComposer: toapisVideoComposer,
+		poyoVideoComposer,
+		toapisVideoComposer,
 		poyoSeedance,
 		reviewOnlyVideoRows,
 	};

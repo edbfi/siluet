@@ -4,6 +4,20 @@ import { studioPanel } from "#styled-system/recipes";
 export const styles = {
 	page: css({ maxWidth: "64rem" }),
 	intro: css({ marginTop: "0.45rem", color: "muted" }),
+	filters: css({ display: "flex", flexWrap: "wrap", gap: "0.25rem", marginBlockStart: "1rem" }),
+	filter: css({
+		display: "inline-flex",
+		alignItems: "center",
+		minHeight: "44px",
+		paddingInline: "0.75rem",
+		borderRadius: "7px",
+		fontSize: "0.875rem",
+		fontWeight: 650,
+		color: "muted",
+		textDecoration: "none",
+		_hover: { color: "accent" },
+		"&[aria-current]": { background: "accentSurface", color: "accent" },
+	}),
 	list: cx(
 		studioPanel(),
 		css({ marginBlockStart: "1.5rem", paddingInline: "clamp(1rem, 3vw, 1.5rem)" }),
@@ -14,7 +28,7 @@ export const styles = {
 		paddingBlock: "1.25rem",
 		minWidth: 0,
 		scrollMarginBlockStart: "1rem",
-		"& + article": { borderBlockStart: "1px solid {colors.line}" },
+		"& + :is(article, section)": { borderBlockStart: "1px solid {colors.line}" },
 	}),
 	header: css({
 		display: "flex",

@@ -2,10 +2,10 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openDiagnosticStore } from "../../db/diagnostic-store";
+import { openDiagnosticStore, storeLimits } from "../../db/diagnostic-store";
 import { measuring } from "../../db/diagnostic-store.fixture";
 import { readLog } from "./log";
-import { createDiagnostics, type Diagnostics } from "./recorder";
+import { createDiagnostics, type Diagnostics, recorderLimits } from "./recorder";
 import type { RecordInput } from "./redaction";
 
 const start = Date.UTC(2026, 11, 10, 12);
@@ -46,6 +46,66 @@ async function recordErrors(count: number) {
 	}
 	await diagnostics.flush();
 }
+
+test("Jobs finds a queued terminal report at a batch boundary even with a drop notice", async () => {
+	const other = crypto.randomUUID();
+	for (let i = 0; i < 61; i++)
+		diagnostics.record({ type: "upload.started", provider: "toapis", ids: { job: other } });
+	for (let i = 0; i < 3; i++)
+		diagnostics.record({ type: "upload.failed", provider: "toapis", ids: { job: other } });
+	diagnostics.record({ type: "upload.failed", provider: "toapis", ids: { job } });
+	expect(await diagnostics.jobsWithReports([crypto.randomUUID()])).toEqual([]);
+	expect(await diagnostics.page()).toEqual([]);
+
+	expect(await diagnostics.jobsWithReports([job])).toEqual([job]);
+	expect(
+		(await diagnostics.page()).filter(({ type }) => type === "diagnostics.dropped"),
+	).toHaveLength(1);
+	const page = await log({ job, report: "latest" });
+	expect(page.report).toMatchObject({ text: expect.stringContaining("upload stopped") });
+	const failure = page.events.find(({ type }) => type === "upload.failed");
+	expect(failure).toBeDefined();
+	const selected = page.reportIds[failure?.id ?? 0];
+	expect((await log({ job, report: selected })).report).toEqual(page.report);
+	expect((await log({ job: other, report: selected })).report).toBe("unavailable");
+});
+
+test("Jobs finds a preexisting report behind an active flush even as the queue refills", async () => {
+	await diagnostics.close();
+	const other = crypto.randomUUID();
+	let inserts = 0;
+	let refilling = true;
+	diagnostics = await open((connection) => ({
+		...connection,
+		transaction(step, work) {
+			if (step === "insert" && refilling) {
+				inserts++;
+				for (let i = 0; i <= storeLimits.insertBatch; i++)
+					diagnostics.record({ type: "upload.failed", provider: "toapis", ids: { job } });
+			}
+			return connection.transaction(step, work);
+		},
+	}));
+	for (let i = 1; i < recorderLimits.hardQueue; i++)
+		diagnostics.record({ type: "upload.failed", provider: "toapis", ids: { job: other } });
+	diagnostics.record({
+		type: "upload.failed",
+		provider: "toapis",
+		ids: { job },
+		detail: { reason: "quota" },
+	});
+
+	const flushing = diagnostics.flush();
+	const eligible = await diagnostics.jobsWithReports([job]);
+	refilling = false;
+	expect(eligible).toEqual([job]);
+	await flushing;
+	expect((await log({ job })).events.some(({ detail }) => detail.reason === "quota")).toBe(true);
+	expect(inserts).toBeLessThanOrEqual(
+		Math.ceil(recorderLimits.hardQueue / (storeLimits.insertBatch - 1)),
+	);
+	await diagnostics.clear();
+});
 
 test("filters by minimum severity, category, provider, job and inclusive UTC bounds", async () => {
 	record({ type: "upload.started", provider: "poyo", ids: { job } });
@@ -195,10 +255,19 @@ test("pages remain readable while writes are paused, and read failures omit driv
 	await recordErrors(1);
 	expect(diagnostics.state()).toBe("paused");
 	expect(ids(await log())).toEqual([1]);
+	const pending = crypto.randomUUID();
+	record({ type: "upload.failed", provider: "toapis", ids: { job: pending } });
+	expect(await diagnostics.jobsWithReports([job, pending])).toEqual([job]);
+	expect(ids(await log())).toEqual([1]);
 
 	state.fault = (step) => (step === "read" ? "/private/driver message" : null);
 	expect(await log()).toMatchObject({ notice: "read-failed", events: [] });
 	expect(JSON.stringify(await log())).not.toContain("/private/driver");
+
+	state.fault = () => null;
+	now += recorderLimits.pauseMs;
+	await diagnostics.flush();
+	expect(await diagnostics.jobsWithReports([job, pending])).toEqual([job, pending]);
 });
 
 test.each(["latest", "event"] as const)(

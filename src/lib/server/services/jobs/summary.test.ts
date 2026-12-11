@@ -17,6 +17,7 @@ const h3: ImageJob = {
 	state: "completed",
 	created_at: 0,
 	updated_at: 10,
+	phase_changed_at: null,
 	poll_deadline: 120_000,
 	submission_recorded_at: 5,
 	task_id: "h3_task",
