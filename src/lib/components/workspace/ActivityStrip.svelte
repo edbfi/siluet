@@ -6,6 +6,7 @@ import {
 	activityAnnouncements,
 	activityFigure,
 	activityStatus,
+	attemptLabel,
 	phaseLabel,
 } from "#lib/shared/activity/presentation.ts";
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
@@ -22,24 +23,22 @@ let open = $state(false);
 let announcement = $state({ id: 0, text: "" });
 const first = $derived(activity?.items[0]);
 const recent = $derived.by(() => {
-	let latest: RecentActivity | undefined;
-	let failed = 0;
-	let uncertain = 0;
+	const entries: RecentActivity[] = [];
+	const counts = { failed: 0, uncertain: 0, stopped: 0 };
 	for (const ending of activity?.recent ?? []) {
-		if (ending.dispatch !== undefined) continue;
-		if (ending.phase === "failed") failed++;
-		else if (ending.phase === "uncertain") uncertain++;
-		else continue;
-		latest ??= ending;
+		if (ending.phase === "saved" || ending.phase === "completed") continue;
+		entries.push(ending);
+		counts[ending.phase]++;
 	}
-	return { latest, failed, uncertain };
+	return { entries, ...counts };
 });
-const attention = $derived(recent.latest);
+const attention = $derived(recent.entries[0]);
 const total = $derived(activity ? activity.items.length + activity.overflow : 0);
 const count = $derived(
 	(total ? `${total} active` : activity ? "Nothing in progress" : "Checking…") +
 		(recent.failed ? ` · ${recent.failed} failed` : "") +
-		(recent.uncertain ? ` · ${recent.uncertain} uncertain` : ""),
+		(recent.uncertain ? ` · ${recent.uncertain} uncertain` : "") +
+		(recent.stopped ? ` · ${recent.stopped} stopped` : ""),
 );
 const identity = (item: ActivityItem) => ("dispatch" in item ? item.dispatch : item.job);
 const title = (item: ActivityItem) => ("dispatch" in item ? `${item.name} dispatch` : item.name);
@@ -91,25 +90,30 @@ onMount(() => {
 		<div class={strip.heading}>
 			{@render summary()}
 		</div>
-		{#if attention}
-			{@const fragment = `#job-${encodeURIComponent(attention.job)}`}
-			<a
-				class={strip.item}
-				data-recent
-				href={`/jobs${fragment}`}
-				onclick={openJob}
-				aria-current={hash === fragment ? "location" : undefined}
-			>
-				<span class={strip.attention} data-phase={attention.phase}
-					>{phaseLabel[attention.phase]}</span
-				>
-				<span class={strip.name}>{attention.name}</span>
-			</a>
-		{/if}
-		{#if activity?.items.length}
+		{#if recent.entries.length || activity?.items.length}
 			<!-- biome-ignore lint/a11y/noRedundantRoles: Safari drops list semantics with list-style: none. -->
-			<ul class={strip.items} role="list" aria-label="Active work">
-				{#each activity.items as item (identity(item))}
+			<ul class={strip.items} role="list" aria-label="Activity entries">
+				{#each recent.entries as ending (ending.job ?? ending.dispatch)}
+					{@const fragment = `#job-${encodeURIComponent(ending.job ?? ending.dispatch)}`}
+					<li>
+						<a
+							class={strip.item}
+							data-recent
+							href={`/jobs${fragment}`}
+							onclick={openJob}
+							aria-current={hash === fragment ? "location" : undefined}
+						>
+							<span class={strip.attention} data-phase={ending.phase}
+								>{phaseLabel[ending.phase]}</span
+							>
+							<span class={strip.name}>{ending.name}</span>
+							{#if ending.phase !== "stopped" && ending.dispatch !== undefined}
+								<span class={strip.muted}>{attemptLabel(ending.position, ending.attempt)}</span>
+							{/if}
+						</a>
+					</li>
+				{/each}
+				{#each activity?.items as item (identity(item))}
 					{@const fragment = `#job-${encodeURIComponent(identity(item))}`}
 					{@const figure = activityFigure(item)}
 					{@const confirming = "confirming" in item && item.confirming}
@@ -120,18 +124,6 @@ onMount(() => {
 							onclick={openJob}
 							aria-current={hash === fragment ? "location" : undefined}
 						>
-							<svg class={cx(shell.icon, strip.icon)} viewBox="0 0 24 24" aria-hidden="true">
-								{#if "dispatch" in item}
-									<path d="M4 16V6a2 2 0 0 1 2-2h10" />
-									<rect x="7" y="7" width="13" height="13" rx="2" />
-								{:else if item.kind === "video"}
-									<rect x="2" y="5" width="14" height="14" rx="2" />
-									<path d="m16 9 6-3v12l-6-3z" />
-								{:else}
-									<rect x="3" y="4" width="18" height="16" rx="2" />
-									<path d="m4 17 5-4 3 2 4-4 5 5" />
-								{/if}
-							</svg>
 							<span class={strip.name}
 								>{title(item)}
 								<span class={strip.provider}>· {seedreamProviderNames[item.provider]}</span></span

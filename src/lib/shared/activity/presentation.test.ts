@@ -50,6 +50,17 @@ test("announces status and a terminal job missed by active polling, once and wit
 	expect(announce(activity, 1250)).toBe("");
 });
 
+test("announces a dispatch stopped before its first request only once", () => {
+	const announce = activityAnnouncements(1000);
+	const activity: Activity = {
+		items: [],
+		overflow: 0,
+		recent: [{ dispatch: "dispatch-id", name: "Seedream", phase: "stopped", time: 1100 }],
+	};
+	expect(announce(activity, 1200)).toBe("Seedream dispatch dispatch. Dispatch stopped.");
+	expect(announce(activity, 1250)).toBe("");
+});
+
 test("a measured figure belongs to its current transfer, with none during a hold or confirmation", () => {
 	expect(activityFigure(file)).toBe(25);
 	expect(activityBytes(file)).toBe("About 100 of 400 bytes sent");

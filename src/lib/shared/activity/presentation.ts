@@ -10,6 +10,7 @@ export const phaseLabel = {
 	completed: "Completed",
 	failed: "Failed",
 	uncertain: "Outcome uncertain",
+	stopped: "Dispatch stopped",
 };
 
 const waitLabel: Record<ActivityWait, string> = {
@@ -61,8 +62,11 @@ export function activityBytes(item: ActivityItem) {
 }
 
 const jobLabel = (name: string, job: string) => `${name} job ${job.slice(0, 8)}`;
-const dispatchLabel = (name: string, id: string, position: number, attempt: number) =>
-	`${name} dispatch ${id.slice(0, 8)}, request ${position}, attempt ${attempt}`;
+const dispatchLabel = (name: string, id: string) => `${name} dispatch ${id.slice(0, 8)}`;
+export const attemptLabel = (position: number, attempt: number) =>
+	`request ${position}, attempt ${attempt}`;
+const dispatchAttempt = (name: string, id: string, position: number, attempt: number) =>
+	`${dispatchLabel(name, id)}, ${attemptLabel(position, attempt)}`;
 
 /** A tab announces new transitions, including jobs that finish between two polls. */
 export function activityAnnouncements(started: number) {
@@ -85,14 +89,14 @@ export function activityAnnouncements(started: number) {
 					phase(
 						item.dispatch,
 						item.since,
-						`${item.name} dispatch ${item.dispatch.slice(0, 8)}`,
+						dispatchLabel(item.name, item.dispatch),
 						"Awaiting dispatch",
 					);
 				for (const member of item.members)
 					phase(
 						member.job,
 						member.since,
-						dispatchLabel(item.name, item.dispatch, member.position, member.attempt),
+						dispatchAttempt(item.name, item.dispatch, member.position, member.attempt),
 						phaseLabel[member.phase],
 					);
 			} else {
@@ -100,13 +104,15 @@ export function activityAnnouncements(started: number) {
 			}
 		}
 		for (const ending of [...recent].reverse()) {
-			const key = `${ending.job}:${ending.time}:${ending.phase}`;
+			const key = `${ending.job ?? ending.dispatch}:${ending.time}:${ending.phase}`;
 			if (endings.has(key) || ending.time < started) continue;
 			endings.set(key, ending.time);
 			const label =
-				ending.dispatch === undefined
-					? jobLabel(ending.name, ending.job)
-					: dispatchLabel(ending.name, ending.dispatch, ending.position, ending.attempt);
+				ending.phase === "stopped"
+					? dispatchLabel(ending.name, ending.dispatch)
+					: ending.dispatch === undefined
+						? jobLabel(ending.name, ending.job)
+						: dispatchAttempt(ending.name, ending.dispatch, ending.position, ending.attempt);
 			messages.push(`${label}. ${phaseLabel[ending.phase]}.`);
 		}
 		return messages.join(" ");

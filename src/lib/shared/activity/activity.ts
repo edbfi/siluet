@@ -63,10 +63,11 @@ export type ActivityItem = UploadActivity | JobActivity | DispatchActivity;
 
 /** How a job's active work ended. */
 export type RecentPhase = "saved" | "completed" | "failed" | "uncertain";
-export type RecentActivity = Pick<ActivityBase, "job" | "name"> & {
-	phase: RecentPhase;
-	time: number;
-} & ({ dispatch: string; position: number; attempt: number } | { dispatch?: undefined });
+export type RecentActivity = { name: string; time: number } & (
+	| { phase: RecentPhase; job: string; dispatch?: undefined }
+	| { phase: RecentPhase; job: string; dispatch: string; position: number; attempt: number }
+	| { phase: "stopped"; dispatch: string; job?: undefined }
+);
 
 export type Activity = {
 	items: ActivityItem[];

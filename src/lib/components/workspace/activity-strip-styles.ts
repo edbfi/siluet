@@ -5,7 +5,7 @@ const divider = "1px solid {colors.line}";
 const clipped = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
 const track = { height: "0.3125rem", borderRadius: "full", background: "line" };
 const attention = {
-	"&[data-phase=failed]": { color: "danger" },
+	"&[data-phase=failed], &[data-phase=stopped]": { color: "danger" },
 	"&[data-phase=uncertain]": { color: "warning" },
 };
 
@@ -69,7 +69,7 @@ export const strip = {
 	}),
 	item: css({
 		display: "grid",
-		gridTemplateColumns: "1rem minmax(0, 1fr) auto",
+		gridTemplateColumns: "minmax(0, 1fr) auto",
 		alignContent: "center",
 		gap: "0.25rem 0.5rem",
 		width: "16.25rem",
@@ -81,7 +81,7 @@ export const strip = {
 		_hover: { background: "canvas" },
 		_focusVisible: { outlineOffset: "-3px" },
 		"&[aria-current]": { background: "accentSurface" },
-		"&[data-recent]": { gridTemplateColumns: "minmax(0, 1fr)", flex: "none", width: "10rem" },
+		"&[data-recent]": { gridTemplateColumns: "minmax(0, 1fr)", width: "10rem" },
 		[narrow]: {
 			width: "auto",
 			"&[data-recent]": { width: "auto" },
@@ -93,9 +93,9 @@ export const strip = {
 	icon: css({ width: "1rem", height: "1rem", alignSelf: "center", color: "accent" }),
 	name: css({ ...clipped, fontWeight: 650 }),
 	provider: css({ color: "muted", fontWeight: 400 }),
-	status: css({ ...clipped, gridColumn: "2 / -1", color: "muted" }),
+	status: css({ ...clipped, gridColumn: "1 / -1", color: "muted" }),
 	stages: css({
-		gridColumn: "2 / -1",
+		gridColumn: "1 / -1",
 		position: "relative",
 		display: "flex",
 		gap: "0.25rem",

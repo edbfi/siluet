@@ -65,19 +65,22 @@ const active = (now: number, unreadable: readonly Scope[], columns: SQL) =>
 /**
  * A dispatch can wait for its first send, for another request's first send, or for retry evidence
  * or backoff without an active attempt. Use the same remaining-work rules as batch-dispatch.ts.
- * Each subquery seeks into this dispatch's bounded set of attempts via image_attempt.
+ * Use existence checks into this dispatch's bounded set of attempts via image_attempt.
+ * A correlated count is rewritten by Turso 0.8.4 as a scan of attempts across dispatches.
  */
 const pendingDispatches = (now: number) => sql`SELECT id, provider, model, NULL,
 	'submitting', NULL, 0, created_at, created_at, id AS batch_id, NULL, NULL, NULL
-	FROM image_batch AS batch
+	FROM image_batch AS batch INDEXED BY image_batch_activity
 	WHERE batch.closed_reason IS NULL AND batch.deadline>${now} AND (
-		(SELECT COUNT(*) FROM image_job WHERE batch_id=batch.id AND attempt=1)<batch.request_count
+		EXISTS (SELECT 1 FROM request_positions AS position WHERE position.slot<=batch.request_count
+			AND NOT EXISTS (SELECT 1 FROM image_job AS first INDEXED BY image_attempt
+				WHERE first.batch_id=batch.id AND first.slot=position.slot AND first.attempt=1))
 		OR EXISTS (
-			SELECT 1 FROM image_job AS job
+			SELECT 1 FROM image_job AS job INDEXED BY image_attempt
 			WHERE job.batch_id=batch.id AND job.attempt<=batch.retry_limit
 			AND (job.retry_state='ready' OR (job.retry_state IN ('watch','settlement')
 				AND job.pause_reason IS NOT 'credential-changed'))
-			AND NOT EXISTS (SELECT 1 FROM image_job AS newer
+			AND NOT EXISTS (SELECT 1 FROM image_job AS newer INDEXED BY image_attempt
 				WHERE newer.batch_id=batch.id AND newer.slot=job.slot AND newer.attempt>job.attempt)
 		)
 	)`;
@@ -129,7 +132,7 @@ type SlotCount = {
 };
 type RecentRow = Omit<Job, "state" | "video"> &
 	DispatchFields & {
-		phase: RecentPhase;
+		phase: RecentPhase | "stopped";
 	};
 
 /**
@@ -170,7 +173,9 @@ export async function activityRows(
 		// Group explicit Seedream dispatches before the limit. The bounded set of attempts per
 		// dispatch makes the members of each selected group a bounded read too. Use the dispatch's
 		// start for ordering even as its attempts move in and out of active work.
-		const items = await db.all<ActiveRow>(sql`WITH work AS MATERIALIZED (${active(
+		const items =
+			await db.all<ActiveRow>(sql`WITH request_positions(slot) AS (VALUES (1),(2),(3),(4),(5)),
+		work AS MATERIALIZED (${active(
 			now,
 			unreadable,
 			sql`image_job.id, image_job.provider, image_job.model, image_job.operation,
@@ -197,6 +202,8 @@ export async function activityRows(
 					MIN(CASE WHEN outcome IN ('unsent','uploading','retrying') THEN position END) AS next
 				FROM file_slot WHERE job_id IN (${sql.join(files, sql`,`)}) GROUP BY job_id`)
 			: [];
+		// A closure without an attempt has no job ending to wake an idle Jobs view.
+		const cutoff = now - windowMs;
 		const recent =
 			await db.all<RecentRow>(sql`SELECT image_job.id, image_job.provider, image_job.model,
 				image_job.operation, image_job.batch_id, image_job.slot, image_job.attempt,
@@ -205,8 +212,14 @@ export async function activityRows(
 					WHEN (SELECT g.state FROM gallery_image g WHERE g.job_id=image_job.id)='saved' THEN 'saved'
 					ELSE 'completed' END AS phase,
 				image_job.phase_changed_at AS time
-			FROM image_job WHERE image_job.phase_changed_at>${now - windowMs} AND ${ended}
-			ORDER BY image_job.phase_changed_at DESC, image_job.id LIMIT ${limit}`);
+			FROM image_job INDEXED BY image_job_phase_changed
+			WHERE image_job.phase_changed_at>${cutoff} AND ${ended}
+			UNION ALL
+			SELECT batch.id, batch.provider, batch.model, NULL, batch.id, NULL, NULL, 'stopped', batch.closed_at
+			FROM image_batch AS batch INDEXED BY image_batch_recent
+			WHERE batch.closed_at>${cutoff} AND batch.closed_reason<>'finished'
+			AND NOT EXISTS (SELECT 1 FROM image_job INDEXED BY image_attempt WHERE batch_id=batch.id)
+			ORDER BY time DESC, id LIMIT ${limit}`);
 		const counts = new Map(slots.map((slot) => [slot.job_id, slot]));
 		return {
 			items: items.map((item) => ({

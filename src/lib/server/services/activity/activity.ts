@@ -116,7 +116,9 @@ export function createActivity(
 				});
 			}
 			const recent = rows.recent.map((row): RecentActivity => {
-				const base = { job: row.id, phase: row.phase, time: row.time, name: modelName(row) };
+				const details = { time: row.time, name: modelName(row) };
+				if (row.phase === "stopped") return { ...details, phase: row.phase, dispatch: row.id };
+				const base = { ...details, job: row.id, phase: row.phase };
 				return row.batch_id && row.slot !== null && row.attempt !== null
 					? { ...base, dispatch: row.batch_id, position: row.slot, attempt: row.attempt }
 					: base;

@@ -125,6 +125,30 @@ test("an explicit Seedream dispatch takes one active slot and keeps member ident
 	]);
 });
 
+function explainActivity(db: Installation) {
+	const plans: string[] = [];
+	const explained: Installation = {
+		...db,
+		use: (work) =>
+			db.use((c) => {
+				type Query = Parameters<typeof c.all>[0];
+				const explain = async (query: Query) => {
+					const plan = await c.all<{ detail: string }>(sql`EXPLAIN QUERY PLAN ${query}`);
+					plans.push(plan.map((step) => step.detail).join("; "));
+				};
+				const all = (query: Query) => explain(query).then(() => c.all(query));
+				const get = (query: Query) => explain(query).then(() => c.get(query));
+				return work(
+					new Proxy(c, {
+						get: (target, key) =>
+							key === "all" ? all : key === "get" ? get : Reflect.get(target, key),
+					}),
+				);
+			}),
+	};
+	return { explained, plans };
+}
+
 test("unexpired dispatches with work left count even when no attempt is active", async () => {
 	const db = await installation();
 	await db.use(async (tx) => {
@@ -148,8 +172,9 @@ test("unexpired dispatches with work left count even when no attempt is active",
 	await db.use((tx) =>
 		tx.run(sql`UPDATE image_job SET retry_state='ready',retry_at=${now + 1000} WHERE id='retry'`),
 	);
+	const { explained, plans } = explainActivity(db);
 	const { items, overflow } = await createActivity(
-		db,
+		explained,
 		createUploadProgress(),
 		providerStore(db).jobReadability,
 		() => now,
@@ -174,6 +199,66 @@ test("unexpired dispatches with work left count even when no attempt is active",
 			members: [],
 		},
 	]);
+	const pending = plans.find((plan) => plan.includes("SCAN work"));
+	expect(pending).toContain("SEARCH batch USING INDEX image_batch_activity (deadline>?)");
+	expect(pending).not.toMatch(
+		/SCAN (image_batch|batch|first|job|newer|image_job USING COVERING INDEX image_attempt)\b/,
+	);
+	expect(pending).toContain(
+		"SEARCH first USING COVERING INDEX image_attempt (batch_id=? AND slot=? AND attempt=?)",
+	);
+	expect(pending).toContain("SEARCH job USING INDEX image_attempt (batch_id=?)");
+	expect(pending).toContain(
+		"SEARCH newer USING COVERING INDEX image_attempt (batch_id=? AND slot=? AND attempt>?)",
+	);
+});
+
+test("a recently stopped dispatch can appear in history before it ever reserves an attempt", async () => {
+	const db = await installation();
+	await db.use((tx) =>
+		tx.run(sql`INSERT INTO image_batch(id,binding,provider,revision,quote,model,operation,
+		terms_digest,disclosure_version,accepted_unknown,request_count,retry_limit,created_at,deadline,closed_reason,closed_at)
+		VALUES('cooldown','{}','poyo',1,'{}','seedream-5.5','generate','terms','v1',0,2,0,${now - 1000},${now + 119000},'cooldown',${now - 900}),
+		('terms','{}','poyo',1,'{}','seedream-5.5','generate','terms','v1',0,2,0,${now - 1100},${now + 118900},'terms',${now - 1000}),
+		('sent','{}','poyo',1,'{}','seedream-5.5','generate','terms','v1',0,2,0,${now - 1200},${now + 118800},'rejection',${now - 800}),
+		('finished','{}','poyo',1,'{}','seedream-5.5','generate','terms','v1',0,2,0,${now - 1300},${now + 118700},'finished',${now - 700}),
+		('old','{}','poyo',1,'{}','seedream-5.5','generate','terms','v1',0,2,0,${now - 700_000},${now - 580_000},'interrupted',${now - 600_000})`),
+	);
+	await seed(db, [
+		{ id: "rejected", state: "rejected", changed: now - 800, dispatch: { id: "sent", slot: 1 } },
+	]);
+	const { explained, plans } = explainActivity(db);
+	const activity = createActivity(
+		explained,
+		createUploadProgress(),
+		async () => () => true,
+		() => now,
+	);
+	expect(await activity.read()).toEqual({
+		items: [],
+		overflow: 0,
+		recent: [
+			{
+				job: "rejected",
+				dispatch: "sent",
+				name: "Seedream 5.5",
+				phase: "failed",
+				time: now - 800,
+				position: 1,
+				attempt: 1,
+			},
+			{ dispatch: "cooldown", name: "Seedream 5.5", phase: "stopped", time: now - 900 },
+			{ dispatch: "terms", name: "Seedream 5.5", phase: "stopped", time: now - 1000 },
+		],
+	});
+	const recent = plans.find((plan) => plan.includes("image_batch_recent"));
+	expect(recent).toContain("SEARCH batch USING INDEX image_batch_recent (closed_at>?)");
+	expect(recent).toContain(
+		"SEARCH image_job USING INDEX image_job_phase_changed (phase_changed_at>?)",
+	);
+	expect(recent).toMatch(
+		/SEARCH image_job USING (?:COVERING )?INDEX image_attempt \(batch_id=\?\)/,
+	);
 });
 
 test("active work comes from the jobs and the progress map, with only the listed fields", async () => {
@@ -332,6 +417,11 @@ test("at most 20 active items with an overflow count, and 20 recent endings from
 			changed: now - 1000 - i,
 		})),
 	]);
+	await db.use((tx) =>
+		tx.run(sql`INSERT INTO image_batch(id,binding,provider,revision,quote,model,operation,
+		terms_digest,disclosure_version,accepted_unknown,request_count,retry_limit,created_at,deadline,closed_reason,closed_at)
+		VALUES('stopped','{}','poyo',1,'{}','seedream-5.5','generate','terms','v1',0,2,0,${now - 1100},${now + 118900},'cooldown',${now - 900})`),
+	);
 	const read = await createActivity(
 		db,
 		createUploadProgress(),
@@ -344,11 +434,18 @@ test("at most 20 active items with an overflow count, and 20 recent endings from
 	expect(read.overflow).toBe(3);
 	expect(read.recent).toHaveLength(20);
 	expect(read.recent[0]).toEqual({
+		dispatch: "stopped",
+		name: "Seedream 5.5",
+		phase: "stopped",
+		time: now - 900,
+	});
+	expect(read.recent[1]).toEqual({
 		job: "r00",
 		name: "Seedream 5.5",
 		phase: "failed",
 		time: now - 1000,
 	});
+	expect(read.recent.at(-1)?.job).toBe("r18");
 });
 
 test("recent endings name how each job left active work, at its phase change", async () => {
@@ -672,26 +769,7 @@ test("tracked work ends at each provider's retention, and a poll seeks past jobs
 				VALUES(${id},'{}',${provider},1,'{}','running','seedream-5.5',${acknowledged},${acknowledged},
 				${acknowledged + 120_000},${acknowledged},'task')`),
 		);
-	const plans: string[] = [];
-	const explained: Installation = {
-		...db,
-		use: (work) =>
-			db.use((c) => {
-				type Query = Parameters<typeof c.all>[0];
-				const explain = async (query: Query) => {
-					const plan = await c.all<{ detail: string }>(sql`EXPLAIN QUERY PLAN ${query}`);
-					plans.push(plan.map((step) => step.detail).join("; "));
-				};
-				const all = (query: Query) => explain(query).then(() => c.all(query));
-				const get = (query: Query) => explain(query).then(() => c.get(query));
-				return work(
-					new Proxy(c, {
-						get: (target, key) =>
-							key === "all" ? all : key === "get" ? get : Reflect.get(target, key),
-					}),
-				);
-			}),
-	};
+	const { explained, plans } = explainActivity(db);
 	const read = await createActivity(
 		explained,
 		createUploadProgress(),
