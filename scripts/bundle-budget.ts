@@ -299,6 +299,14 @@ import type { Plugin } from "vite";
  * Before #219, the isolated Qwen fixture emitted 722,708 bytes (2,284 free). Qwen's
  * local still-WebP journeys now use the ordinary build.
  *
+ * With main 34982d2 (Jobs prompts, open-batch reuse spec and G14c admission), the
+ * client packs the evaluated ToAPIs video composer data and drops its row builders.
+ * Ordinary, WAV and G14c builds each emit 718,273 bytes, leaving 6,719 under the cap
+ * and 4,671 above the required reserve. Main emits 721,044 bytes. G14c uses production
+ * projections. On a fresh claimed installation, all 242 picker options and 81
+ * Review-only panels match main. Authenticated Image and empty Jobs data match main at
+ * 43,578 and 286 bytes. Video grows from 10,671 to 26,160 bytes (identity encoding).
+ *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
