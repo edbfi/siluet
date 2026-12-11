@@ -1006,3 +1006,51 @@ test.each([
 		reason: "unsupported-input",
 	});
 });
+
+test("Flash edit shows only the fresh Flash rate for one video at the selected tier", () => {
+	const model = "seedance-2-5-flash";
+	const input: PriceInput = {
+		...seedance("720p", ["video"]),
+		model,
+		operation: "edit",
+		count: 1,
+		retryLimit: 0,
+	};
+	const feed = toapisFeed({
+		...toapisSnapshot,
+		models: {
+			...toapisSnapshot.models,
+			[model]: { ...toapisSnapshot.models["seedance-2-5"], source: model },
+		},
+		rates: [
+			...toapisSnapshot.rates,
+			{ model, tier: { resolution: "720p", has_video_input: "true" }, usd: "3.25" },
+			{ model, tier: { resolution: "480p", has_video_input: "false" }, usd: "8" },
+		],
+	});
+	expect(estimatePrice(toapisRates, input, now)).toMatchObject({
+		status: "unknown",
+		reason: "rate-unavailable",
+	});
+	const fresh = estimatePrice(feed, input, now);
+	expect(fresh).toMatchObject({
+		status: "unknown",
+		reason: "token-usage-unknown",
+		advertisedUnitRate: {
+			usd: "3.25",
+			source: { url: "https://toapis.com/model-guide/seedance-2-5-flash" },
+		},
+	});
+	expect(estimatePrice(feed, { ...input, options: { resolution: "480p" } }, now)).toMatchObject({
+		status: "unknown",
+		reason: "rate-unavailable",
+	});
+	expect(estimatePrice(feed, input, now + 30 * day)).toMatchObject({
+		status: "unknown",
+		reason: "expired-feed",
+	});
+	for (const sourceKinds of [[], ["image"], ["video", "video"]] as const)
+		expect(
+			estimatePrice(feed, { ...input, sourceKinds, sourceCount: sourceKinds.length }, now),
+		).toMatchObject({ status: "unknown", reason: "unsupported-input" });
+});

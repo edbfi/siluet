@@ -318,9 +318,9 @@ import type { Plugin } from "vite";
  * authenticated Video page data. The ordinary Video response grows from 17,368 to 26,160
  * uncompressed bytes. Image remains at 43,578 bytes.
  *
- * With Bria GIF qualification on landed Activity (f1025aee), the image projections stay
- * packed in the client and both video composers are served in authenticated Video page data.
- * This keeps one projection per provider and leaves 3,126 bytes free in the held build.
+ * With the Bria GIF and Flash edit qualifications, the image projections stay packed in
+ * the client and authenticated Video page data carries one compact composer per provider.
+ * The server and client expand the composers in the same row and operation-key order.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on

@@ -4,7 +4,7 @@ import type { createGallery } from "../../src/lib/server/services/gallery/galler
 import type { measureGalleryContention } from "../gallery/measure-save";
 import type { ScratchCommand, ScratchState, wavRouteFaults } from "./wav-route-faults";
 
-export type GalleryPaths = [string, string, string];
+export type GalleryPaths = [png: string, adam7: string, saved: string];
 type GalleryMeasurement = Awaited<ReturnType<typeof measureGalleryContention>>;
 export type BudgetCommand = { paths: GalleryPaths } | "committed" | "stop" | ScratchCommand;
 export type BudgetEvent =

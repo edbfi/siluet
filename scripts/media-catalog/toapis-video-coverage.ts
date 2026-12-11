@@ -1,9 +1,15 @@
 import { containerNoteProblem } from "../../src/lib/server/providers/toapis/container-notes";
 import { countNoteProblem } from "../../src/lib/server/providers/toapis/count-notes";
+import {
+	type FlashEditAdmission,
+	flashEditAdmission,
+	flashEditBlocker,
+} from "../../src/lib/server/providers/toapis/flash-edit";
 import { toapisVideoQueueRowFor } from "../../src/lib/server/providers/toapis/video-rows";
 import inventory from "../../src/lib/server/providers/toapis/video-rows-inventory.json";
 import { videoStatusGuide } from "../../src/lib/server/providers/toapis/video-status-guide";
 import type { QueueField } from "../../src/lib/shared/media-catalog/queue-row";
+import { flashEditOperation } from "../../src/lib/shared/media-catalog/registry";
 import {
 	miniDocumentedFields,
 	toapisVideoRows,
@@ -29,7 +35,7 @@ const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStat
  * The Queue rows' composer choices, with the frame cells a row offers and holds. A row held by a
  * note is Review-only, so it has no covered path.
  */
-export const toapisVideoOptions: readonly VerifiedOptions[] = rows
+const textAndReferenceOptions: readonly VerifiedOptions[] = rows
 	.filter((row) => noteProblem(row) === null)
 	.map((row) => ({
 		key: row.key,
@@ -759,11 +765,59 @@ function extOptions(max: number, ratios: string[], seconds: number): DerivedOpti
 	];
 }
 
+/** G11d's edit obligations under the approved evidence, once the exact key is admitted. */
+export function flashEditCoverage(admission: FlashEditAdmission) {
+	if (flashEditBlocker(admission)) return null;
+	const key = flashEditOperation.key;
+	const text = rows.find(
+		(row) => row.key.model === key.model && row.key.operation === "text-to-video",
+	);
+	if (!text) throw new Error("Missing Flash generation page contract.");
+	const options = admittedOptions[key.model]
+		.filter(({ field }) =>
+			[
+				"prompt",
+				"resolution",
+				"generate_audio",
+				"output_format",
+				"return_last_frame",
+				"seed",
+				"watermark",
+			].includes(field),
+		)
+		.map((option) =>
+			option.held ? { ...option, held: { ...option.held, slice: "G11d" } } : option,
+		);
+	const row: DerivedRow = {
+		...coverageRow(text),
+		operations: [key.operation],
+		counts: { [key.operation]: null },
+		options: [...options, roleCount("video_with_roles", 5), likenessGroup],
+	};
+	const coverage: VerifiedOptions = {
+		key,
+		offered: {
+			prompt: { maxBytes: 4000 },
+			resolution: { values: ["480p", "720p"] },
+			generate_audio: { values: [false, true] },
+			output_format: { values: ["mp4"] },
+			return_last_frame: { values: [false] },
+			video_with_roles: { minimum: 1, maximum: 1 },
+		},
+	};
+	return { row, coverage };
+}
+
+const admittedFlashEdit = flashEditCoverage(flashEditAdmission);
+export const toapisVideoOptions: readonly VerifiedOptions[] = admittedFlashEdit
+	? [...textAndReferenceOptions, admittedFlashEdit.coverage]
+	: textAndReferenceOptions;
+
 /** The ToAPIs video coverage rows. A stale note leaves its row's key pending (G11a). */
 export function toapisVideoCoverageRows(
 	statusGuide: string = videoStatusGuide.sha256,
 ): DerivedRow[] {
-	return rows.map((row) => {
+	const coverage = rows.map((row): DerivedRow => {
 		const admitted = admittedOptions[row.key.model];
 		const stale = noteProblem(row, statusGuide);
 		if (admitted)
@@ -829,6 +883,8 @@ export function toapisVideoCoverageRows(
 			],
 		};
 	});
+	const edit = flashEditCoverage({ ...flashEditAdmission, statusGuide });
+	return edit ? [...coverage, edit.row] : coverage;
 }
 
 /** A coverage row's frame for one ToAPIs Queue row: its key, D4 state and count. */

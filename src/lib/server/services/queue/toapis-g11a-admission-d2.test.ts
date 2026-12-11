@@ -33,12 +33,13 @@ const resultUrl = `https://${cdnHost}${resultPath}`;
 const taskId = "task_g11a_1";
 const prompt = "A lighthouse beam sweeps across a foggy harbor";
 
-const key = (model: string) => ({
-	provider: "toapis",
-	model,
-	route: "POST /v1/videos/generations",
-	operation: "text-to-video",
-});
+const key = (model: string) =>
+	({
+		provider: "toapis",
+		model,
+		route: "POST /v1/videos/generations",
+		operation: "text-to-video",
+	}) as const;
 const textRequest = (model: string, options: Record<string, unknown>) => ({
 	operationKey: key(model),
 	draft: { model, operation: "text-to-video", prompt: `  ${prompt}  `, options },
@@ -479,7 +480,7 @@ test("2.5 flash sends MP4, no last frame, its watermark and disable_nsfw false, 
 		const { id, reviewed } = await queueOnce(draft);
 		expect(reviewed.wording).toMatchObject({
 			samePath:
-				"Same request path as verified Seedance 2 Mini on ToAPIs. Options from ToAPIs’ API reference read 2026-12-09 (0c09093c8d22bb895e06a7a73de17c4d56983785c2cefbd1ed9c8ede4da61b55). This model was not tested individually.",
+				"Same request path as verified Seedance 2 Mini on ToAPIs. Options from ToAPIs’ API reference read 2026-12-11 (d75d19fe902677157f00e018592504a3b0842204d18e3d2473d900a09d534f09). This model was not tested individually.",
 			d4: [seedreamEligibilityNote],
 			output: unstatedCountDisclosure,
 		});
@@ -506,6 +507,43 @@ test("2.5 flash sends MP4, no last frame, its watermark and disable_nsfw false, 
 		await runtime?.close();
 		runtime = undefined;
 	}
+});
+
+test("Flash text reconciles a claim from the prior pin and refreshes unused Reviews", async () => {
+	const current = derivedVideoRows.row(key(flash));
+	if (!current?.countNote) throw new Error("Missing current Flash text count note.");
+	// The text descriptor and count note at 6377c93, before the December 11 re-pin.
+	const sha256 = "0c09093c8d22bb895e06a7a73de17c4d56983785c2cefbd1ed9c8ede4da61b55";
+	const previous = {
+		...current,
+		page: { accessed: "2026-12-09", sha256 },
+		basis: sha256,
+		countNote: { ...current.countNote, page: sha256 },
+		contract: "9e7e4cd19f8370c3f5ea2cbe325f3450e3dbacc767a3e724736dbe9cd6832156",
+	};
+	runtime = await open({ ...derivedVideoRows, row: () => previous });
+	const { click } = await review(runtime, flashRequest);
+	const unused = await review(runtime, flashRequest);
+	const claim = await runtime.queue.submit("owner", click);
+	if (!("jobId" in claim) || !claim.jobId) throw new Error("Missing prior Flash text claim.");
+	const id = claim.jobId;
+
+	now += 10_000;
+	const reopened = await restart();
+	expect(await reopened.queue.submit("owner", click)).toEqual({ jobId: id });
+	expect(await reopened.queue.submit("owner", unused.click)).toMatchObject({
+		error: "stale",
+		review: { blockers: [], wording: { output: unstatedCountDisclosure } },
+	});
+	status = () => finished();
+	await reopened.jobs.refresh(id);
+	await settle(reopened);
+	expect((await reopened.jobs.list()).find((job) => job.id === id)).toMatchObject({
+		state: "completed",
+		library: "saved",
+	});
+	expect(posts).toHaveLength(1);
+	expect(transfers).toBe(1);
 });
 
 test("2.5 flash accepts only its own model in the acknowledgement", async () => {

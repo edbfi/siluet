@@ -7,6 +7,11 @@ import {
 	type TabulatedVideoComposer,
 } from "#lib/shared/media-catalog/video-cells-projection.ts";
 import { videoComposerRows } from "#lib/shared/media-catalog/video-queue.ts";
+import {
+	editAcceptance,
+	flashSourceHint,
+	sourceClipHint,
+} from "#lib/shared/video-studio/source-edit.ts";
 import { load } from "./+page.server";
 
 test("Video Studio sends the picker in catalog order and both compact composers in catalog order", async () => {
@@ -33,5 +38,10 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 	];
 	expect(rows).toHaveLength(117);
 	expect(JSON.stringify(rows)).toBe(JSON.stringify(videoComposerRows));
+	expect(data.sourceEditCopy).toEqual({
+		regularHint: sourceClipHint,
+		flashHint: flashSourceHint,
+		regularAcceptance: editAcceptance,
+	});
 	expect(data.reviewOnlyVideoRows).toEqual(reviewOnlyVideoRows);
 });

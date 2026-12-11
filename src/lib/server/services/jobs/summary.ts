@@ -16,6 +16,7 @@ import {
 } from "../../../shared/image-studio/references";
 import { modelDisplay } from "../../../shared/media-catalog/model-name";
 import {
+	flashEditOperation,
 	seedanceEditOperation,
 	seedanceKeyframeOperations,
 } from "../../../shared/media-catalog/registry";
@@ -94,6 +95,8 @@ export type JobSummary = {
 	model: string;
 	modelDisplay: ReturnType<typeof modelDisplay>;
 	operation: ImageJob["operation"];
+	/** Label for a historical edit outside the released operation list. */
+	operationLabel?: string;
 	/** A local-file edit's upload and edit boundary. */
 	filePhase?: NonNullable<ImageJob["file_phase"]>;
 	/** A file edit's references and each file slot's upload outcome by its lowercase name. */
@@ -278,7 +281,7 @@ const statusNotes: Record<StatusNote, string> = {
 		"Status and downloads of unsaved results require the original API key for this job.",
 	temporary: "The provider status is temporarily unavailable.",
 	"unsupported-video-result":
-		"The provider returned an unsupported video result. Check provider history.",
+		"The provider did not return a video result Gallery can save. Check provider history.",
 	"multiple-image-result":
 		"The provider returned more than one image for a one-image request, so Siluet saved none of them. Check provider history.",
 	"unsupported-image-set":
@@ -595,6 +598,11 @@ export function summarizeJob(
 		provider: job.provider,
 		model: job.model,
 		modelDisplay: modelDisplay(job),
+		...(job.provider === flashEditOperation.key.provider &&
+			job.model === flashEditOperation.key.model &&
+			job.operation === flashEditOperation.key.operation && {
+				operationLabel: flashEditOperation.label,
+			}),
 		...(video &&
 			contractFrames(job.contract) && {
 				frames: contractFrames(job.contract)?.map((role) => poyoFrameLabels[role]),

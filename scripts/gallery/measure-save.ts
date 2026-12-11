@@ -242,8 +242,8 @@ const counter = (concurrency: Concurrency, name: string) => {
 
 /**
  * Save each file through the production Save worker, which runs two image transfers at once and
- * verifies one at a time, each with the profile its job takes. `verifying` runs as each
- * verification starts, inside the slot, and each verification's time is recorded in order.
+ * verifies one at a time, each with the profile its job takes. The hook runs inside the
+ * verification slot, optionally for just one fixture. Timings follow verification order.
  */
 async function workerSaves(
 	modules: Modules,
@@ -252,7 +252,7 @@ async function workerSaves(
 	concurrency: Concurrency,
 	stages: Record<string, number>,
 	job: ProfileJob,
-	verifying?: (isActive: () => boolean) => void,
+	verifying?: { path?: string; start: (isActive: () => boolean, order: number) => void },
 	members = 0,
 ) {
 	const ids = paths.map(() => crypto.randomUUID());
@@ -277,6 +277,8 @@ async function workerSaves(
 			)
 		: undefined;
 	const verifications = counter(concurrency, "verifications");
+	// Follow the selected transfer's buffer into verification without retaining it for sampling.
+	const target = verifying?.path === undefined ? undefined : new WeakSet<Buffer>();
 	let verified = 0;
 	const autoSave = modules.createAutoSave(installation, {
 		readForSave: async () => {
@@ -286,12 +288,18 @@ async function workerSaves(
 		transport: fileTransport((url) => files.get(setOf(url)) ?? ""),
 		transferImage: (...args) => {
 			const transfer = () => transfers.around(() => modules.downloadImage(...args));
-			return perSet?.get(setOf(args[0]))?.around(transfer) ?? transfer();
+			const downloaded = perSet?.get(setOf(args[0]))?.around(transfer) ?? transfer();
+			if (!target || files.get(setOf(args[0])) !== verifying?.path) return downloaded;
+			return downloaded.then((bytes) => {
+				target.add(bytes);
+				return bytes;
+			});
 		},
 		verify: (...args) =>
 			verifications.around(() => {
 				const number = ++verified;
-				verifying?.(() => verifications.running === 1 && verified === number);
+				if (!target || target.has(args[0]))
+					verifying?.start(() => verifications.running === 1 && verified === number, number);
 				return timed(stages, `verify${number}`, () => modules.verifyImage(...args));
 			}),
 	});
@@ -830,7 +838,7 @@ async function run(
 			wavDuringVerify = isOverlapping();
 			return wav.outcome;
 		},
-		!!staged,
+		{ checkDecodeOverlap: !!staged },
 	);
 	if (wavDuringVerify !== undefined) result.concurrency.wavDuringVerify = wavDuringVerify;
 	return { ...result, wav };
@@ -840,27 +848,35 @@ async function run(
 export async function measureGalleryContention(
 	installation: RuntimeInstallation,
 	gallery: ReturnType<Modules["createGallery"]>,
-	paths: [string, string, string],
+	[png, adam7, saved]: [png: string, adam7: string, saved: string],
 	prepareCleanup: () => Promise<string>,
 ) {
+	let preparationVerification = 0;
 	let preparedDuringVerify = false;
 	const result = await combinedGallery(
 		await load(),
 		installation,
 		gallery,
-		paths,
+		[png, adam7, saved],
 		profileJobs["8k"],
 		{},
 		async () => {
 			Bun.gc(true);
 		},
-		async (isOverlapping) => {
+		async (isOverlapping, verification) => {
+			preparationVerification = verification;
 			const outcome = await prepareCleanup();
 			preparedDuringVerify = isOverlapping();
 			return outcome;
 		},
+		// The upload and commit need the longer Adam7 verification even if PNG verifies first.
+		{ prepareDuring: adam7 },
 	);
-	const concurrency: Concurrency = { ...result.concurrency, preparedDuringVerify };
+	const concurrency: Concurrency = {
+		...result.concurrency,
+		preparationVerification,
+		preparedDuringVerify,
+	};
 	return { ...result, concurrency };
 }
 
@@ -872,8 +888,11 @@ async function combinedGallery(
 	job: ProfileJob,
 	stages: Record<string, number>,
 	setup: () => Promise<void>,
-	prepareCleanup: (isOverlapping: () => boolean) => Promise<string>,
-	checkDecodeOverlap = false,
+	prepareCleanup: (isOverlapping: () => boolean, verification: number) => Promise<string>,
+	{
+		checkDecodeOverlap = false,
+		prepareDuring,
+	}: { checkDecodeOverlap?: boolean; prepareDuring?: string } = {},
 ) {
 	const readPath = paths[2];
 	const concurrency: Concurrency = {};
@@ -908,15 +927,18 @@ async function combinedGallery(
 				concurrency,
 				stages,
 				job,
-				(isVerifying) => {
-					if (cleaning) return;
-					const isOverlapping = () => isVerifying() && reads.running === 2;
-					if (!trace) concurrency.overlapped = isOverlapping();
-					const work = () => prepareCleanup(isOverlapping);
-					cleaning = timed(stages, "cleanup", () =>
-						trace ? trace.during("preparation", work) : work(),
-					);
-					void cleaning.catch(() => {}); // The saves settle before preparation is checked.
+				{
+					path: prepareDuring,
+					start: (isVerifying, verification) => {
+						if (cleaning) return;
+						const isOverlapping = () => isVerifying() && reads.running === 2;
+						if (!trace) concurrency.overlapped = isOverlapping();
+						const work = () => prepareCleanup(isOverlapping, verification);
+						cleaning = timed(stages, "cleanup", () =>
+							trace ? trace.during("preparation", work) : work(),
+						);
+						void cleaning.catch(() => {}); // The saves settle before preparation is checked.
+					},
 				},
 			);
 			if (!cleaning) throw new Error("No Save verification started the preparation.");

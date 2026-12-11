@@ -301,8 +301,8 @@ function submit(id: string, action: Action): SubmitFunction {
 					<span class={styles.state} data-state={job.state}>{stateText(job)}</span>
 				</div>
 				<p class={styles.meta}>
-					{#if job.operation && operation}
-						{operation} ·
+					{#if job.operation && (operation || job.operationLabel)}
+						{operation ?? job.operationLabel} ·
 					{/if}
 					Created {@render date(job.createdAt)}
 					{job.taskId && (job.batchId || job.file) ? ` · Task ${job.taskId}` : ""}
@@ -440,6 +440,12 @@ function submit(id: string, action: Action): SubmitFunction {
 						<dd>Unknown</dd>
 					{/if}
 				</div>
+				{#if job.billing?.totalTokens !== undefined}
+					<div>
+						<dt>Provider-reported usage</dt>
+						<dd>{job.billing.totalTokens.toLocaleString("en-US")} total tokens</dd>
+					</div>
+				{/if}
 				{#if job.wallet && !job.batchId}
 					<div>
 						<dt>Account-wide wallet change</dt>

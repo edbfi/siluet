@@ -1,13 +1,16 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import sharp from "sharp";
+import sharp, { type Metadata } from "sharp";
+import { providerStore } from "../../src/lib/server/db/provider-store";
+import { openRuntimeInstallation } from "../../src/lib/server/db/runtime-installation";
+import { createGallery } from "../../src/lib/server/services/gallery/gallery";
 import { gifForReview } from "../../tests/fixtures/bria-gif";
 import { localWebp } from "../../tests/fixtures/local-webp";
 import { trackDecodeOverlap } from "./decode-overlap";
-import { measure } from "./measure-save";
+import { measure, measureGalleryContention } from "./measure-save";
 
 const refusal =
 	"No paired native pixel pipelines were observed in flight while both Gallery read buffers were held. ";
@@ -181,4 +184,111 @@ test.serial.each(["cleaned", "original"] as const)(
 		}
 	},
 	60_000,
+);
+
+test.serial.each([
+	{ first: "ordinary", late: false },
+	{ first: "adam7", late: false },
+	{ first: "adam7", late: true },
+] as const)(
+	"W1 measures overlap with Adam7 when $first verifies first (late commit: $late)",
+	async ({ first, late }) => {
+		const directory = await mkdtemp(join(tmpdir(), "siluet-w1-verify-order-"));
+		const installation = await openRuntimeInstallation(join(directory, "studio"));
+		const ordinary = join(directory, "ordinary.png");
+		const adam7 = join(directory, "adam7.png");
+		const saved = join(directory, "saved.png");
+		const widths = { ordinary: 384, adam7: 512 };
+		const firstMetadata = Promise.withResolvers<void>();
+		const secondMetadata = Promise.withResolvers<void>();
+		const secondPath = first === "ordinary" ? adam7 : ordinary;
+		const file = Bun.file;
+		const { metadata } = sharp.prototype;
+		try {
+			for (const [path, width] of [
+				[ordinary, widths.ordinary],
+				[adam7, widths.adam7],
+				[saved, 64],
+			] as const) {
+				await sharp({ create: { width, height: width, channels: 3, background: "#345" } })
+					.png({ progressive: path === adam7 })
+					.toFile(path);
+			}
+			await providerStore(installation).save("poyo", "fixture-key", Date.now(), true, 0);
+			// Gate delivery of one real file until the other verifier starts. Both transfer
+			// slots are still occupied and the original Sharp calls verify every pixel.
+			using _files = spyOn(Bun, "file").mockImplementation((...args) => {
+				const [path] = args;
+				const source: Bun.BunFile = Reflect.apply(file, Bun, args);
+				if (path !== secondPath) return source;
+				const stream = source.stream.bind(source);
+				return Object.defineProperty(source, "stream", {
+					value: () =>
+						stream().pipeThrough(
+							new TransformStream<Uint8Array, Uint8Array>({
+								async transform(chunk, controller) {
+									await firstMetadata.promise;
+									controller.enqueue(chunk);
+								},
+							}),
+						),
+				});
+			});
+			const verificationOrder: number[] = [];
+			let activeMetadata: Promise<Metadata> | undefined;
+			sharp.prototype.metadata = new Proxy(metadata, {
+				apply(target, receiver, args) {
+					const result: Promise<Metadata> = Reflect.apply(target, receiver, args);
+					activeMetadata = result.then((value) => {
+						if (value.width !== 64) verificationOrder.push(value.width);
+						if (verificationOrder.length === 2) secondMetadata.resolve();
+						if (value.width === widths[first]) firstMetadata.resolve();
+						return value;
+					});
+					return activeMetadata;
+				},
+			});
+			const prepared: number[] = [];
+			const result = await measureGalleryContention(
+				installation,
+				createGallery(installation),
+				[ordinary, adam7, saved],
+				async () => {
+					// The production verifier starts metadata immediately after the callback.
+					await Promise.resolve();
+					prepared.push((await activeMetadata)?.width ?? 0);
+					if (late) await secondMetadata.promise;
+					return "prepared";
+				},
+			);
+			expect(verificationOrder).toEqual(
+				first === "ordinary" ? [widths.ordinary, widths.adam7] : [widths.adam7, widths.ordinary],
+			);
+			expect(prepared).toEqual([widths.adam7]);
+			expect(result.outcomes).toEqual([
+				"saved",
+				"saved",
+				"read",
+				"read",
+				"read",
+				"read",
+				"prepared",
+			]);
+			expect(result.concurrency).toMatchObject({
+				transfers: 2,
+				verifications: 1,
+				reads: 2,
+				overlapped: true,
+				preparationVerification: first === "ordinary" ? 2 : 1,
+				preparedDuringVerify: !late,
+			});
+		} finally {
+			firstMetadata.resolve();
+			secondMetadata.resolve();
+			sharp.prototype.metadata = metadata;
+			await installation.close();
+			await rm(directory, { recursive: true, force: true });
+		}
+	},
+	10_000,
 );

@@ -355,6 +355,25 @@ test("a changed REST page, ToAPIs descriptor page, model list, public catalog or
 	}
 });
 
+test("the Flash edit pricing watch detects an upstream change to the deposit terms", () => {
+	const url = "https://docs.toapis.com/docs/en/api-reference/videos/seedance/pricing.md";
+	const watched = committedBaseline().pages.find((page) => page.url === url);
+	if (!watched) throw new Error("Missing Seedance pricing watch");
+
+	const files = upstreamFiles();
+	const baseline = fixtureBaseline(files);
+	const original = "# Fixture pricing\n\nFlash deposits include a 10% buffer.\n";
+	const pricing = { ...watched, sha256: sha256(original) };
+	const tracked = { ...baseline, pages: [...baseline.pages, pricing] };
+	const path = mirrorPath(url);
+	files[path] = original;
+	expect(drift(tracked, reader(files)).findings).toEqual([]);
+	files[path] = original.replace("10%", "20%");
+	expect(drift(tracked, reader(files)).findings).toMatchObject([
+		{ change: "changed", source: "ToAPIs model guide", subject: url },
+	]);
+});
+
 test("a ToAPIs descriptor page must still name or link the status route where its stub records it", () => {
 	const files = upstreamFiles();
 	const baseline = fixtureBaseline(files);
@@ -760,6 +779,11 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			kind: "toapis-guide",
 			url: "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
 			sha256: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
+		},
+		{
+			kind: "toapis-guide",
+			url: "https://docs.toapis.com/docs/en/api-reference/videos/seedance/pricing.md",
+			sha256: "aff1c62af52aa049a6e1f5bab6c605069e0cb3786dab7074fea74ae65ea3b630",
 		},
 		{
 			kind: "toapis-guide",

@@ -75,6 +75,7 @@ const admitted = (
 		"fixed" | "d4" | "recorded" | "recovery" | "submitObjects" | "submitStatuses"
 	> & {
 		accountRegion?: true;
+		accessed?: string;
 		/** The page states no container: a reviewed note on a paid check settles it (rule 3). */
 		containerChecked?: true;
 		/** The page states one output itself, so no one-output note binds it (decision 1). */
@@ -84,7 +85,7 @@ const admitted = (
 	const note = countNotes.find((candidate) => candidate.model === model);
 	const container = containerNotes.find((candidate) => candidate.model === model);
 	return {
-		page: { accessed: "2026-12-09", sha256 },
+		page: { accessed: contract.accessed ?? "2026-12-09", sha256 },
 		...(contract.accountRegion && { accountRegion: true as const }),
 		save: { ...save, basis: "provider" as const },
 		count: null,
@@ -861,11 +862,13 @@ const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> =
 	"wan3.0-video": wanContract("wan3.0-video"),
 	"wan3.0-video-prime": wanContract("wan3.0-video-prime"),
 	// https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-flash/generation
+	// Re-read 2026-12-11. Only the media durations (80, 84) changed on this text descriptor’s page.
 	"seedance-2-5-flash": admitted(
 		"seedance-2-5-flash",
-		"0c09093c8d22bb895e06a7a73de17c4d56983785c2cefbd1ed9c8ede4da61b55",
+		"d75d19fe902677157f00e018592504a3b0842204d18e3d2473d900a09d534f09",
 		{ seconds: 30, quote: "The official range is `4`–`30`" },
 		{
+			accessed: "2026-12-11",
 			// MP4 is the documented default (92–94), sent explicitly; the last frame stays off.
 			fixed: { output_format: "mp4", return_last_frame: false, disable_nsfw: false },
 			d4: { d4: "declared" },
