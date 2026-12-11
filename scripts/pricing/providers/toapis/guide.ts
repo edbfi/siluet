@@ -69,11 +69,15 @@ function isExplicitlyHidden(element: HTMLRewriterTypes.Element): boolean {
 	return (
 		element.hasAttribute("hidden") ||
 		element.tagName === "template" ||
+		(element.tagName === "dialog" && !element.hasAttribute("open")) ||
 		element.getAttribute("aria-hidden")?.trim().toLowerCase() === "true" ||
 		(style !== null &&
-			/(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse))\s*(?:!\s*important\s*)?(?:;|$)/i.test(
-				style,
-			))
+			// The HTML rewriter returns raw attribute text. Treat encoded or escaped inline CSS
+			// as unreviewed, and strip CSS comments before matching literal declarations.
+			(/[&\\]/.test(style) ||
+				/(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse))\s*(?:!\s*important\s*)?(?:;|$)/i.test(
+					style.replace(/\/\*[\s\S]*?\*\//g, " "),
+				)))
 	);
 }
 
@@ -633,13 +637,15 @@ function chargesForOneImage(
 function agreesWithIncludedReferences(capability: unknown, included: number): boolean {
 	if (capability === undefined) return true;
 	if (!isRecord(capability)) return false;
-	const { enabled, min_count, max_count, free_count, input_image_unit_price } = capability;
-	return (
-		(enabled === undefined || enabled === true) &&
-		(min_count === undefined || min_count === 0) &&
-		(max_count === undefined || max_count === included) &&
-		(free_count === undefined || free_count === included) &&
-		(input_image_unit_price === undefined || input_image_unit_price === 0)
+	const reviewed: Record<string, number | boolean> = {
+		enabled: true,
+		min_count: 0,
+		max_count: included,
+		free_count: included,
+		input_image_unit_price: 0,
+	};
+	return Object.entries(capability).every(
+		([field, value]) => Object.hasOwn(reviewed, field) && reviewed[field] === value,
 	);
 }
 

@@ -539,6 +539,9 @@ test.each([
 });
 
 test.each([
+	["a comment before none", `<div${cardMarker}>`, `<div style="display: /**/none"${cardMarker}>`],
+	["an encoded none", `<div${cardMarker}>`, `<div style="display: n&#111;ne"${cardMarker}>`],
+	["a closed dialog", taskModeSelector(), `<dialog>${taskModeSelector()}</dialog>`],
 	["a hidden card", `<div${cardMarker}>`, `<div hidden${cardMarker}>`],
 	[
 		"a hidden outer ancestor",
@@ -577,6 +580,10 @@ test.each([
 	["a narrowed reference maximum", { enabled: true, min_count: 0, max_count: 1 }],
 	["a required reference", { min_count: 1 }],
 	["a lower free allowance", { free_count: 13 }],
+	[
+		"a priced capability",
+		{ key: "reference_image", unit: "image", unit_price_usd: 0.01, effective_price_usd: 0.01 },
+	],
 	["an unreadable capability", null],
 ])("gaps Standard for %s in the reference capability", (_, reference_image) => {
 	const guide = { ...bananaGuide, capabilities: { reference_image } };
