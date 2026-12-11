@@ -267,105 +267,222 @@ test("uses one eligibility rule for report links and selectors, independently of
 	expect((await log({ job, report: "latest" })).report).toBe("no-events");
 });
 
-test("correlates a provider report without a job by request and handles a pruned anchor", async () => {
-	const request = crypto.randomUUID();
-	record({ type: "upload.started", provider: "toapis", ids: { request } });
-	record({ type: "upload.attempt.failed", provider: "toapis", ids: { request } });
-	record({ type: "upload.failed", provider: "poyo", detail: { reason: "quota" } });
-	record({ type: "upload.failed", provider: "toapis", ids: { request } });
-	await diagnostics.flush();
-	const selector = `${diagnostics.generation}.2`;
-	expect((await log({ report: selector })).report).toMatchObject({
-		text: expect.stringMatching(/upload\.started.*upload\.attempt\.failed.*upload\.failed/su),
+test("scopes a job timeline and omission count to the selected provider and file", async () => {
+	record({
+		type: "upload.started",
+		provider: "poyo",
+		ids: { job },
+		detail: { position: 1, bytes: 777 },
 	});
-	expect(JSON.stringify((await log({ report: selector })).report)).not.toContain("quota");
+	record({ type: "upload.started", ids: { job }, detail: { position: 1, bytes: 888 } });
+	record({
+		type: "upload.started",
+		provider: "toapis",
+		ids: { job },
+		detail: { position: 1, bytes: 123 },
+	});
+	for (let i = 0; i < 21; i++) {
+		record({
+			type: "upload.waiting",
+			provider: "poyo",
+			ids: { job },
+			detail: { position: 1, wait: "window" },
+		});
+		if (i === 15) await diagnostics.flush();
+	}
+	record({
+		type: "upload.attempt.failed",
+		provider: "toapis",
+		ids: { job },
+		detail: { position: 1, reason: "throttled" },
+	});
+	record({
+		type: "upload.failed",
+		provider: "toapis",
+		ids: { job },
+		detail: { position: 1, reason: "timeout" },
+	});
+	record({
+		type: "upload.failed",
+		provider: "poyo",
+		ids: { job },
+		detail: { position: 1, reason: "quota" },
+	});
+	await diagnostics.flush();
+
+	const { report } = await log({ job, report: `${diagnostics.generation}.25` });
+	if (!report || typeof report === "string") throw new Error("Missing file report");
+	expect(report.text).toContain("Started: 2026-12-10T12:00:02.000Z");
+	expect(report.text).toContain("none omitted");
+	expect(report.text).toMatch(
+		/upload\.started.*123 bytes.*upload\.attempt\.failed.*throttled.*upload\.failed.*timeout/su,
+	);
+	for (const text of ["777 bytes", "888 bytes", "provider's rate window", "quota"])
+		expect(report.text).not.toContain(text);
+});
+
+test("internal events with a provider stay in the log and outside reports", async () => {
+	const other = crypto.randomUUID();
+	record({ type: "app.batch.interrupted", provider: "toapis", ids: { job: other } });
+	record({ type: "app.batch.interrupted", provider: "toapis", ids: { job } });
+	record({ type: "upload.failed", provider: "toapis", ids: { job } });
+	record({ type: "app.batch.interrupted", provider: "toapis", ids: { job } });
+	await diagnostics.flush();
+
+	const generation = diagnostics.generation;
+	const page = await log({ job, report: "latest" });
+	expect(ids(page)).toEqual([4, 3, 2]);
+	expect(page.reportIds).toEqual({ 3: `${generation}.3` });
+	expect(page.report).toMatchObject({
+		text: expect.stringContaining("Started: 2026-12-10T12:00:02.000Z"),
+	});
+	expect(JSON.stringify(page.report)).not.toContain("interrupted");
+	expect((await log({ job, report: `${generation}.4` })).report).toBe("unavailable");
+	expect((await log({ job: other, report: "latest" })).report).toBe("no-problem");
+	const requested = Array.from({ length: 1_100 }, () => crypto.randomUUID());
+	expect(await diagnostics.jobsWithReports([...requested, other, job])).toEqual([job]);
+	expect(await diagnostics.jobsWithReports([other])).toEqual([]);
+});
+
+test("correlates a jobless report by provider and request and handles a pruned anchor", async () => {
+	const request = crypto.randomUUID();
+	record({ type: "upload.started", provider: "poyo", ids: { request }, detail: { bytes: 777 } });
+	record({ type: "upload.started", provider: "toapis", ids: { request }, detail: { bytes: 123 } });
+	record({ type: "app.scratch.unremoved", ids: { request } });
+	record({
+		type: "upload.attempt.failed",
+		provider: "toapis",
+		ids: { request },
+		detail: { bytesRead: 1536 },
+		http: {
+			method: "POST",
+			endpoint: "https://toapis.com/v1/uploads/images",
+			status: 504,
+			ms: 500,
+		},
+	});
+	record({ type: "upload.failed", provider: "toapis", detail: { reason: "throttled" } });
+	record({
+		type: "upload.failed",
+		provider: "toapis",
+		ids: { request },
+		detail: { reason: "timeout" },
+	});
+	record({
+		type: "upload.failed",
+		provider: "poyo",
+		ids: { request },
+		detail: { reason: "quota" },
+	});
+	await diagnostics.flush();
+	const selector = `${diagnostics.generation}.4`;
+	const { report } = await log({ report: selector });
+	if (!report || typeof report === "string") throw new Error("Missing request report");
+	expect(report.text).toContain("Started: 2026-12-10T12:00:01.000Z");
+	expect(report.text).toMatch(
+		/upload\.started.*123 bytes.*upload\.attempt\.failed.*upload\.failed.*timeout/su,
+	);
+	for (const text of ["777 bytes", "scratch", "throttled", "quota"])
+		expect(report.text).not.toContain(text);
+
+	expect((await log({ report: `${diagnostics.generation}.6` })).report).toMatchObject({
+		text: expect.stringContaining("File: 1,536 read by the transfer"),
+	});
 
 	await diagnostics.close();
 	const { store } = await openDiagnosticStore(folder);
 	if (!store) throw new Error("Missing test store");
-	await store.use((ops) => ops.prune(start + 3000));
+	await store.use((ops) => ops.prune(start + 5000));
 	await store.close();
 	diagnostics = await open();
 	expect((await log({ report: selector })).report).toBe("unavailable");
-	expect((await log({ report: `${diagnostics.generation}.4` })).report).toMatchObject({
+	expect((await log({ report: `${diagnostics.generation}.6` })).report).toMatchObject({
 		text: expect.stringContaining("upload.failed"),
 	});
 });
 
-test("a shutdown between upload attempts reports the last request for that file", async () => {
-	const provider = "toapis";
-	const endpoint = "https://toapis.com/v1/uploads/images";
-	for (const position of [1, 2]) {
-		record({
-			type: "upload.attempt.failed",
-			provider,
-			ids: { job },
-			attempt: { n: 1, of: 6 },
-			detail: { position, reason: "throttled", timeoutMs: 60_000 },
-			http: { method: "POST", endpoint, status: 429, ms: 500 },
-			response: { headers: { "x-request-id": `file-${position}` }, body: "{}" },
-		});
-	}
-	for (const withheld of [false, true]) {
-		record({
-			type: "upload.failed",
-			provider,
-			ids: { job },
-			detail: { position: 1, reason: "shutdown", providerTextWithheld: withheld },
-		});
-		await diagnostics.flush();
-		const { report } = await log({ job, report: "latest" });
-		if (!report || typeof report === "string") throw new Error("Missing shutdown report");
-		expect(report.text).toContain("Siluet reason: shutdown");
-		expect(report.text).toContain(`Method: POST · Endpoint: ${endpoint}`);
-		expect(report.text).toContain("Last HTTP status: 429");
-		expect(report.text).toContain("Attempts: 1 of 6");
-		expect(report.text).not.toContain("file-2");
-		if (withheld) expect(report.text).not.toContain("file-1");
-		else expect(report.text).toContain("Provider request ID (x-request-id): file-1");
-	}
-});
-
-test.each([false, true])(
-	"expiry reports the successful retry with withholding %s",
-	async (withheld) => {
+for (const reason of ["shutdown", "expired"] as const) {
+	test.each([
+		["with provider text", false],
+		["with provider text withheld", true],
+	] as const)(`${reason} reports the actual last request %s`, async (_, withheld) => {
+		const other = crypto.randomUUID();
 		const provider = "toapis";
 		const endpoint = "https://toapis.com/v1/uploads/images";
+		const expired = reason === "expired";
+		const status = expired ? 200 : 429;
+		const attempt = expired ? 2 : 1;
+		const positions = { position: 1, files: 2, bytes: 4096 };
+		if (expired) {
+			record({
+				type: "upload.attempt.failed",
+				provider,
+				ids: { job },
+				attempt: { n: 1, of: 6 },
+				detail: { ...positions, reason: "throttled", bytesRead: 111 },
+				http: { method: "POST", endpoint, status: 429, ms: 500 },
+				response: { headers: { "x-request-id": "old-attempt" }, body: "{}" },
+			});
+		}
 		record({
-			type: "upload.attempt.failed",
+			type: expired ? "upload.succeeded" : "upload.attempt.failed",
 			provider,
 			ids: { job },
-			attempt: { n: 1, of: 6 },
-			detail: { position: 1, reason: "throttled" },
-			http: { method: "POST", endpoint, status: 429, ms: 500 },
-			response: { headers: { "x-request-id": "old-attempt" }, body: "{}" },
+			attempt: { n: attempt, of: 6 },
+			detail: { ...positions, bytesRead: 1536, timeoutMs: 60_000 },
+			http: { method: "POST", endpoint, status, ms: 250 },
+			response: {
+				headers: { "x-request-id": "actual-request" },
+				body: '{"error":{"message":"actual provider message"}}',
+			},
 		});
-		record({
-			type: "upload.succeeded",
-			provider,
-			ids: { job },
-			attempt: { n: 2, of: 6 },
-			detail: { position: 1, outcome: "stored" },
-			http: { method: "POST", endpoint, status: 200, ms: 250 },
-			response: { headers: { "x-request-id": "stored-copy" }, body: "{}" },
-		});
+		for (const contender of [
+			{ provider, job: other, position: 1 },
+			{ provider, job, position: 2 },
+			{ provider: "poyo", job, position: 1 },
+		] as const) {
+			const poyo = contender.provider === "poyo";
+			record({
+				type: "upload.attempt.failed",
+				provider: contender.provider,
+				ids: { job: contender.job },
+				attempt: { n: 5, of: 6 },
+				detail: { position: contender.position, reason: "quota", bytesRead: 222 },
+				http: {
+					method: "POST",
+					endpoint: poyo ? "https://api.poyo.ai/api/common/upload/stream" : endpoint,
+					status: 503,
+					ms: 500,
+				},
+				response: { headers: { "x-request-id": "competing-request" }, body: "{}" },
+			});
+		}
 		record({
 			type: "upload.failed",
 			provider,
 			ids: { job },
-			detail: { position: 1, reason: "expired", providerTextWithheld: withheld },
+			detail: { ...positions, reason, providerTextWithheld: withheld },
 		});
 		await diagnostics.flush();
-		for (const selector of ["latest", `${diagnostics.generation}.3`]) {
+
+		const explicit = `${diagnostics.generation}.${expired ? 6 : 5}`;
+		for (const selector of ["latest", explicit]) {
 			const { report } = await log({ job, report: selector });
-			if (!report || typeof report === "string") throw new Error("Missing expiry report");
-			expect(report.text).toContain("Siluet reason: expired");
-			expect(report.text).toContain("Last HTTP status: 200");
-			expect(report.text).toContain("Attempts: 2 of 6");
+			if (!report || typeof report === "string") throw new Error(`Missing ${reason} report`);
+			expect(report.text).toContain(`Siluet reason: ${reason}`);
 			expect(report.text).toContain(`Method: POST · Endpoint: ${endpoint}`);
-			expect(report.text).not.toContain("old-attempt");
-			if (withheld) expect(report.text).not.toContain("stored-copy");
-			else expect(report.text).toContain("Provider request ID (x-request-id): stored-copy");
+			expect(report.text).toContain(`Last HTTP status: ${status} · Last attempt took 0.3 s`);
+			expect(report.text).toContain(`Attempts: ${attempt} of 6 · Timeout per attempt: 60 s`);
+			expect(report.text).toContain("File: 4,096 bytes · 1,536 read by the transfer");
+			for (const text of ["quota", "222 read", "111 read", "old-attempt", "competing-request"])
+				expect(report.text).not.toContain(text);
+			if (withheld) {
+				expect(report.text).toContain("Provider text withheld.");
+				expect(report.text).not.toContain("actual-request");
+				expect(report.text).not.toContain("actual provider message");
+			} else {
+				expect(report.text).toContain("Provider request ID (x-request-id): actual-request");
+			}
 		}
-	},
-);
+	});
+}

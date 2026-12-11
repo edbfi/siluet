@@ -392,7 +392,7 @@ export function startDiagnostics(dataDirectory: string, options: RecorderOptions
 			const current = store;
 			if (!current || state === "unavailable" || !jobs.length) return [];
 			return current.use(async (ops) => {
-				const eligible = await ops.reportableJobs();
+				const eligible = await ops.reportableJobs(jobs);
 				return jobs.filter((job) => eligible.has(job));
 			});
 		},

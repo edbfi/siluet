@@ -102,7 +102,7 @@ export function buildReport(
 	const { attempt, http } = lastRequest;
 	const response = detail.providerTextWithheld ? anchor : lastRequest;
 	const request = response.ids.providerRequest;
-	const timeoutMs = lastRequest.detail.timeoutMs;
+	const { timeoutMs, bytesRead } = lastRequest.detail;
 	const lastAttempt = http ? new Date(Date.parse(lastRequest.at) - http.ms).toISOString() : absent;
 	const provider = anchor.provider;
 	const file = [
@@ -111,8 +111,7 @@ export function buildReport(
 			typeof detail.height === "number" &&
 			`${detail.width} × ${detail.height}`,
 		typeof detail.bytes === "number" && `${groupedCount(detail.bytes)} bytes`,
-		typeof detail.bytesRead === "number" &&
-			`${groupedCount(detail.bytesRead)} read by the transfer`,
+		typeof bytesRead === "number" && `${groupedCount(bytesRead)} read by the transfer`,
 	]
 		.filter(Boolean)
 		.join(" · ");

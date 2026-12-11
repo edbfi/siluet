@@ -409,7 +409,7 @@ function storeOps(folder: string, state: { connection: Connection }) {
 			);
 		},
 		reportAnchor: (job: string | undefined, id?: number) => reportAnchor(state.connection, job, id),
-		reportableJobs: () => reportableJobs(state.connection),
+		reportableJobs: (jobs: string[]) => reportableJobs(state.connection, jobs),
 		reportableIds: (ids: number[]) => reportableIds(state.connection, ids),
 		reportTimeline: (anchor: StoredEvent & { id: number }, limit: number) =>
 			reportTimeline(state.connection, anchor, limit),
