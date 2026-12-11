@@ -524,6 +524,8 @@ test("the built Jobs and log expose provider reports by job membership", async (
 			/An image batch's dispatch was interrupted.*Provider: ToAPIs/su,
 		);
 		await dialog.getByRole("button", { name: "Close", exact: true }).press("Enter");
+		await expect(page).not.toHaveURL(/[?&]report=/u);
+		await expect(page.getByRole("heading", { name: "Diagnostic log" })).toBeFocused();
 		await page.getByRole("button", { name: /dispatch was interrupted/ }).press("Enter");
 		await page.getByRole("link", { name: "Report problem" }).press("Enter");
 		await expect(preview).toHaveValue(

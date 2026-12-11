@@ -70,6 +70,7 @@ import { inventoryAccess, inventoryListedSql } from "../../db/inventory-store";
 import { mediaCleaning, readCleaningIn } from "../../db/media-cleaning";
 import { imagePollWindowMs, videoClaimWindowMs } from "../../db/poll-windows";
 import { nextPoyoUploadStart } from "../../db/poyo-upload-window";
+import { type PromptStorage, readPromptStorageIn } from "../../db/prompt-storage";
 import { submitCooldown } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import type { ImageContracts } from "../../providers/poyo/image-contracts";
@@ -83,6 +84,8 @@ import {
 	type StageMode,
 } from "../media-staging/stages";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
+import type { PromptClaims } from "../prompts/claims";
+import { bodySnapshot, fieldSnapshot, type PromptSnapshot } from "../prompts/snapshot";
 import type { Inventory } from "../providers/inventory";
 import {
 	type PoyoVideoAccess,
@@ -210,6 +213,8 @@ export type FileQueueOptions = {
 	disclosure?: typeof fileDisclosure;
 	/** What an H3 Max local-reference Review (G8d) discloses; tests stand in for an earlier wording. */
 	referenceDisclosure?: typeof referenceFileDisclosure;
+	/** Saves each new claim's prompt, and stops admission at shutdown. */
+	prompts?: PromptClaims;
 	/** Allows service tests to exercise local WAV while the release gate is held. */
 	localWavQualified?: boolean;
 };
@@ -278,7 +283,10 @@ function resolveFile(live: DerivedFileRequest, rows: DerivedRows, contracts: Ima
 	const validated = validateDerivedDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const template = buildDerivedFor(row, validated.draft);
-	return validDerivedBody(live.key, schemas, template) ? { row, schemas, template } : null;
+	// `options` are the reviewed values, with any count validation supplied, for the saved draft.
+	return validDerivedBody(live.key, schemas, template)
+		? { row, schemas, template, options: validated.draft.options }
+		: null;
 }
 
 /**
@@ -371,6 +379,7 @@ export async function createFileQueue(
 		videoWording = derivedVideoWording,
 		disclosure: disclose = fileDisclosure,
 		referenceDisclosure = referenceFileDisclosure,
+		prompts,
 		localWavQualified = releasedLocalWavQualified,
 	}: FileQueueOptions = {},
 ) {
@@ -653,7 +662,7 @@ export async function createFileQueue(
 				resolved.row.following)
 		)
 			return null;
-		return { row: resolved.row, body: resolved.body, schemas };
+		return { row: resolved.row, body: resolved.body, options: resolved.options, schemas };
 	}
 	const videoFilePrefix = (live: VideoFileRequest) =>
 		"wav" in live
@@ -734,6 +743,8 @@ export async function createFileQueue(
 				lookup,
 				replay,
 				key: live.key,
+				snapshot: () =>
+					fieldSnapshot("video", live.key, resolved.body, resolved.options, resolved.row.fields),
 				contract: toapisVideoJobContract(
 					wav ? miniImageAudioKey : miniLocalFrameKey,
 					resolved.row.contract,
@@ -758,7 +769,7 @@ export async function createFileQueue(
 		}
 		const resolved = resolveVideoFile(live);
 		if (!resolved) return stale();
-		const { row, body } = resolved;
+		const { row, body, options } = resolved;
 		if (!live.referenceFiles && !row.localFrames) return unqualifiedLocalFrames;
 		if (d4Blocked(row.d4, videoWording(row, body.input).d4, row.key.provider)) return invalid;
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
@@ -774,6 +785,7 @@ export async function createFileQueue(
 			replay,
 			termsNow: () => null,
 			key: live.key,
+			snapshot: () => fieldSnapshot("video", row.key, body, options, row.fields),
 			contract: videoJobContract(row.key, row.contract, {
 				frames: roles,
 				shared: sharedFrames(live),
@@ -1144,6 +1156,8 @@ export async function createFileQueue(
 		/** A derived edit's page-specific file constraints. */
 		references?: QueueReferences;
 		send: FileDispatch;
+		/** What the claim saves: the reviewed prompt and draft, never the files. */
+		snapshot: () => PromptSnapshot;
 		/**
 		 * The distinct stages the claim reads, each with every slot it fills, and the slots whose
 		 * uploads the job stores. An image edit claims each file once at its own slot.
@@ -1198,6 +1212,17 @@ export async function createFileQueue(
 				const winner = await lookup();
 				return winner ? replay(winner) : answer;
 			};
+			const ticket = prompts?.enter();
+			if (ticket === null) return refuse(closing);
+			try {
+				return await claimAttempts(refuse);
+			} finally {
+				ticket?.leave();
+			}
+		})();
+		async function claimAttempts(refuse: (answer: Answer) => Promise<Answer>): Promise<Answer> {
+			// The setting the inserting transaction read beside the binding.
+			let storage: PromptStorage | undefined;
 			for (let attempt = 0; attempt < admissions; attempt++) {
 				if (closed) return refuse(closing);
 				const tooLarge = limit(live, plan.references);
@@ -1354,7 +1379,8 @@ export async function createFileQueue(
 												plan.send.slots.length,
 												localReferenceLimit(provider),
 											);
-											// After the last write: a shutdown or an expiry during the writes rolls back.
+											storage = prompts && (await readPromptStorageIn(trx));
+											// Recheck after the final database read so an interrupted claim rolls back.
 											// Shutdown wins: `closing` keeps a lost request's Retry, `stale` would clear it.
 											if (closed) {
 												refused = closing;
@@ -1370,6 +1396,8 @@ export async function createFileQueue(
 						provider === "poyo" ? poyoUploads.take : undefined,
 					);
 					if ("held" in claim) {
+						// Queued before the claim leaves admission, so shutdown drains it.
+						if (storage) prompts?.save(id, storage, plan.snapshot);
 						supervise(dispatch(id, saved.key, plan.send, claim.held, () => closed));
 						return { jobId: id };
 					}
@@ -1389,7 +1417,7 @@ export async function createFileQueue(
 				return refuse(refused);
 			}
 			return refuse(busy);
-		})();
+		}
 		admitting.set(key, admission);
 		try {
 			return await admission;
@@ -1445,6 +1473,16 @@ export async function createFileQueue(
 			key: live.entry.key,
 			contract: null,
 			send: live,
+			snapshot: () =>
+				bodySnapshot(
+					"image",
+					{
+						provider: live.input.provider,
+						model: live.input.model,
+						operation: live.entry.key.operation,
+					},
+					live.request.body,
+				),
 			...imageClaim(live),
 		});
 	}
@@ -1497,6 +1535,14 @@ export async function createFileQueue(
 				derivedImageCount(resolved.template),
 			),
 			send: derivedSend(live, resolved.schemas, resolved.template),
+			snapshot: () =>
+				fieldSnapshot(
+					"image",
+					resolved.row.key,
+					resolved.template.body,
+					resolved.options,
+					resolved.row.fields,
+				),
 			...imageClaim(live),
 		});
 	}

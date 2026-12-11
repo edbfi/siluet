@@ -201,6 +201,35 @@ test("pages remain readable while writes are paused, and read failures omit driv
 	expect(JSON.stringify(await log())).not.toContain("/private/driver");
 });
 
+test.each(["latest", "event"] as const)(
+	"a failed log read leaves the %s report unresolved, and a successful read can report it again",
+	async (kind) => {
+		await diagnostics.close();
+		const { state, wrap } = measuring();
+		diagnostics = await open(wrap);
+		await recordErrors(1);
+		const report = kind === "latest" ? kind : `${diagnostics.generation}.1`;
+		const params = { job, report };
+		expect((await log(params)).report).toMatchObject({ text: expect.any(String) });
+
+		state.fault = (step) => (step === "read" ? "fixture read error" : null);
+		expect(await log(params)).toMatchObject({ notice: "read-failed", report: null });
+
+		state.fault = () => null;
+		expect((await log(params)).report).toMatchObject({ text: expect.any(String) });
+		await diagnostics.close();
+		const { store } = await openDiagnosticStore(folder);
+		if (!store) throw new Error("Missing test store");
+		await store.use((ops) => ops.prune(now));
+		await store.close();
+		diagnostics = await open();
+		expect(await log(params)).toMatchObject({
+			notice: null,
+			report: kind === "latest" ? "no-events" : "unavailable",
+		});
+	},
+);
+
 test("uses one eligibility rule for report links and selectors, independently of display filters", async () => {
 	const other = "0048e96b-25ab-4b54-b023-b88f4fc7f58d";
 	record({ type: "upload.started", provider: "toapis", ids: { job }, detail: { position: 1 } });

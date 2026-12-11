@@ -155,6 +155,17 @@ test("a client chunk that bundles a server-only projection fails the build", () 
 	expect(run(10_000, "client", browser)).toEqual([]);
 });
 
+test("the server's picker projections stay out of client chunks", () => {
+	for (const provider of ["poyo", "toapis"]) {
+		const path = `src/lib/shared/media-catalog/${provider}-picker.json`;
+		const picker = { "picker.js": { type: "chunk", code: "x", moduleIds: [`/repo/${path}`] } };
+		expect(() => run(10_000, "client", picker)).toThrow(
+			`The client bundle includes the server-only ${path}.`,
+		);
+		expect(run(10_000, "ssr", picker)).toEqual([]);
+	}
+});
+
 test("a client chunk that bundles Panda's runtime fails the build", () => {
 	// The build transform resolves each css() and recipe call to class names. A call it leaves to
 	// the runtime, such as a variant-less recipe without base styles, ships about 8.5 KB of helpers.

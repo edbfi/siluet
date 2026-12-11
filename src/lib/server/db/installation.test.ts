@@ -46,11 +46,19 @@ test.each(["studio.db", "installation.id"])(
 	},
 );
 
-test("a database and marker from different installations are rejected", async () => {
+test("startup and recovery reject a database and marker from different installations", async () => {
 	const initial = await openInstallation(directory);
-	await initial.close();
-	await writeFile(join(directory, "installation.id"), `v5\n${crypto.randomUUID()}`);
-	await expect(openInstallation(directory)).rejects.toThrow("storage");
+	try {
+		await initial.use(async (db) => {
+			await db.run(sql`INSERT INTO owner VALUES(1,'creator','fixture',0)`);
+			await db.run(sql`UPDATE installation SET claimed=1`);
+		});
+	} finally {
+		await initial.close();
+	}
+	await writeFile(join(directory, "installation.id"), `v6\n${crypto.randomUUID()}`);
+	for (const mode of ["startup", "recovery"] as const)
+		await expect(openInstallation(directory, mode)).rejects.toThrow("storage");
 });
 
 test("a missing session table keeps setup closed", async () => {
@@ -141,7 +149,7 @@ test("a claimed marker in the database requires its owner row", async () => {
 	await expect(openInstallation(directory)).rejects.toThrow("storage");
 });
 test("an interrupted first initialization gives recovery guidance and stays closed", async () => {
-	const marker = `v5\n${crypto.randomUUID()}`;
+	const marker = `v6\n${crypto.randomUUID()}`;
 	await writeFile(join(directory, "installation.id"), marker, { mode: 0o600 });
 	await writeFile(join(directory, "studio.db"), "");
 	await expect(openInstallation(directory)).rejects.toThrow("restore the installation backup");

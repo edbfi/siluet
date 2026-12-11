@@ -1,7 +1,7 @@
 <script lang="ts">
 import * as styles from "#lib/components/image-studio/image-review-styles.ts";
 import { requestLink } from "#lib/components/image-studio/request-styles.ts";
-import type { ReviewOnlyRow } from "#lib/shared/media-catalog/picker.ts";
+import type { ReviewOnlyRow } from "#lib/shared/media-catalog/picker-row.ts";
 import { css } from "#styled-system/css";
 
 let {

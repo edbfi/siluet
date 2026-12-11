@@ -259,6 +259,10 @@ import type { Plugin } from "vite";
  * With the local WAV and first-frame changes on fdd33cd, the report build emitted 724,034
  * bytes. Tree-shaking the video Review representatives from the browser cut it to 721,843
  * bytes, leaving 3,149 bytes under the same ceiling.
+ * Integrating the report and focus fix with main 07d799d on 2026-12-11 exceeded the gate at
+ * 729,544 bytes. Serving picker choices in Image and Video page data omitted the projections
+ * from the static client. The integrated production and WAV fixture builds each emitted 718,458
+ * bytes of JavaScript and CSS, leaving 6,534 under the 724,992-byte ceiling.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
@@ -283,8 +287,10 @@ const serverOnly = [
 	"src/lib/server/providers/toapis/image-contracts.json",
 	"src/lib/server/providers/toapis/queue-schemas.json",
 	"src/lib/shared/media-catalog/follow-notes.ts",
+	"src/lib/shared/media-catalog/poyo-picker.json",
 	"src/lib/shared/media-catalog/reference-notes.ts",
 	"src/lib/shared/media-catalog/rules.ts",
+	"src/lib/shared/media-catalog/toapis-picker.json",
 ];
 
 /**

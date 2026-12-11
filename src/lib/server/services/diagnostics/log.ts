@@ -92,7 +92,7 @@ export async function readLog(diagnostics: Pick<Diagnostics, "logPage">, params:
 	const page = await diagnostics
 		.logPage({ level, category, provider, job: filters.job, from, to }, cursor, selector)
 		.catch(() => undefined);
-	if (page === undefined) view.notice = "read-failed";
+	if (page === undefined) return { ...view, notice: "read-failed", report: null } satisfies LogView;
 	if (!page) return view;
 
 	view.events = page.events;
