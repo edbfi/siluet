@@ -1,4 +1,5 @@
 import { defineConfig, defineRecipe } from "@pandacss/dev";
+import { diagnosticLog } from "./src/lib/shared/styles/diagnostics-recipes.ts";
 import { settingsRecipes, settingsSlotRecipes } from "./src/lib/shared/styles/settings-recipes.ts";
 
 // Explicit token conditions keep the palette and native controls on the same appearance in production.
@@ -38,6 +39,7 @@ export default defineConfig({
 					accentSurface: appearanceColor("#e8eeff", "#293d63"),
 					danger: appearanceColor("#992c28", "#ffb7ae"),
 					warning: appearanceColor("#953528", "#ffb7ae"),
+					caution: appearanceColor("#775310", "#f4cd79"),
 					success: appearanceColor("#205c45", "#97dfc1"),
 					successSurface: appearanceColor("#e4f4ec", "#1d3e33"),
 					stale: appearanceColor("#754716", "#f2cc8a"),
@@ -82,7 +84,7 @@ export default defineConfig({
 				}),
 				...settingsRecipes,
 			},
-			slotRecipes: settingsSlotRecipes,
+			slotRecipes: { ...settingsSlotRecipes, diagnosticLog },
 		},
 	},
 	// Settings writes these recipes' class names straight into its markup, which keeps them
@@ -92,6 +94,7 @@ export default defineConfig({
 			[
 				...Object.keys(settingsRecipes),
 				...Object.keys(settingsSlotRecipes),
+				"diagnosticLog",
 				"studioButton",
 				"studioPanel",
 			].map((name) => [name, ["*"]]),

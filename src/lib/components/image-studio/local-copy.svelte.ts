@@ -1,9 +1,10 @@
 import { untrack } from "svelte";
 import type { CleaningSetting } from "#lib/shared/media-staging/cleaning.ts";
 import {
-	type MediaDescriptor,
 	parseStageDescriptor,
 	parseStageShape,
+	parseWavStageDescriptor,
+	type StagedMediaDescriptor,
 	type StageShape,
 } from "#lib/shared/media-staging/descriptor.ts";
 import { localImageLimitRefusal } from "#lib/shared/media-staging/limits.ts";
@@ -19,7 +20,6 @@ import {
 	SlotFiles,
 } from "./local-copies.ts";
 
-const unavailableMessage = "Image preparation unavailable.";
 // The server prepares one file at a time and refuses another while an abandoned
 // preparation settles, which takes at most its 30-second limit. A replacement
 // waits that long for the slot.
@@ -27,8 +27,8 @@ const busyWaitMs = 35_000;
 const busyDelayMs = 500;
 const showBytesAfterMs = 500;
 // Upload completion and an immediate busy refusal can arrive in separate browser tasks.
-// Count the grace from send start because the browser may report completion late.
-// If the reply settles before the timer runs, the live region goes straight to its result.
+// Allow a short grace on every send, measured from send start because the browser may report
+// completion late. A refusal that takes longer can still arrive after cleaning is shown.
 const busyReplyGraceMs = 32;
 
 type Preparation =
@@ -122,9 +122,16 @@ type Pool = {
 export class LocalCopy {
 	#pool: Pool;
 	readonly file: File;
-	stage = $state.raw<MediaDescriptor | null>(null);
+	#audio: boolean;
+	get #unavailable() {
+		return this.#audio ? "WAV preparation unavailable." : "Image preparation unavailable.";
+	}
+	get #route() {
+		return this.#audio ? `/video/files/${this.#draftId}/audio` : `/image/files/${this.#draftId}`;
+	}
+	stage = $state.raw<StagedMediaDescriptor | null>(null);
 	// The staged copy's oriented size, kept with the copy it was measured on (G15).
-	#shaped = $state.raw<{ stage: MediaDescriptor; shape: StageShape | null } | null>(null);
+	#shaped = $state.raw<{ stage: StagedMediaDescriptor; shape: StageShape | null } | null>(null);
 	/** The current copy's oriented `width × height`, or null while none is staged. */
 	get shape() {
 		const shaped = this.#shaped;
@@ -135,6 +142,11 @@ export class LocalCopy {
 
 	get progress() {
 		return this.pending ? this.#preparation : null;
+	}
+
+	get showsProgress() {
+		const progress = this.progress;
+		return progress?.phase === "cleaning" || (progress?.phase === "sending" && !!progress.bytes);
 	}
 	/** A failure when `failed`, otherwise why a copy is being prepared again. */
 	message = $state<string | null>(null);
@@ -165,7 +177,7 @@ export class LocalCopy {
 			const action = this.progressLabel ?? `Waiting · file ${fileNumber} of ${fileCount}`;
 			return this.message ? `${this.message} ${action}` : action;
 		}
-		if (this.failed) return this.message ?? unavailableMessage;
+		if (this.failed) return this.message ?? this.#unavailable;
 		if (!this.stage) return "";
 		return this.cleaned ? "Cleaned copy ready." : "File checked · Not cleaned.";
 	}
@@ -191,9 +203,10 @@ export class LocalCopy {
 	revision: number | null = null;
 	#disposed = false;
 
-	constructor(file: File, pool: Pool) {
+	constructor(file: File, pool: Pool, audio = false) {
 		this.file = file;
 		this.#pool = pool;
+		this.#audio = audio;
 		this.#restart();
 	}
 
@@ -209,12 +222,12 @@ export class LocalCopy {
 	}
 
 	/** The preview of `stage` loaded. */
-	loaded(stage: MediaDescriptor) {
+	loaded(stage: StagedMediaDescriptor) {
 		if (stage === this.stage) this.#recovered = false;
 	}
 
 	/** The preview of `stage` failed to load: the server no longer has it. */
-	unavailable(stage: MediaDescriptor) {
+	unavailable(stage: StagedMediaDescriptor) {
 		if (stage !== this.stage) return;
 		this.#retire();
 		this.stage = null;
@@ -281,7 +294,7 @@ export class LocalCopy {
 		clearTimeout(this.#expiry);
 		if (this.#used) {
 			this.#pool.deletes.track(
-				fetch(`/image/files/${this.#draftId}`, {
+				fetch(this.#route, {
 					method: "DELETE",
 					keepalive: true,
 					siluetSession: this.#session,
@@ -292,7 +305,7 @@ export class LocalCopy {
 		}
 	}
 
-	#show(staged: MediaDescriptor, shape: StageShape | null, serverNow: number) {
+	#show(staged: StagedMediaDescriptor, shape: StageShape | null, serverNow: number) {
 		this.stage = staged;
 		this.#shaped = { stage: staged, shape };
 		this.message = null;
@@ -301,7 +314,7 @@ export class LocalCopy {
 
 	// The server removes an idle copy at its deadline. Prepare the file again then,
 	// once; a copy that is already past it counts as expired.
-	#schedule(staged: MediaDescriptor, deadline: number, serverNow: number) {
+	#schedule(staged: StagedMediaDescriptor, deadline: number, serverNow: number) {
 		clearTimeout(this.#expiry);
 		const remaining = deadline - serverNow;
 		if (remaining <= 0) {
@@ -345,13 +358,14 @@ export class LocalCopy {
 			if (this.#preparing === abort) this.#preparation = { phase: "cleaning" };
 		};
 		try {
-			return await authenticatedXhr(sessionClient())(`/image/files/${this.#draftId}`, {
+			return await authenticatedXhr(sessionClient())(this.#route, {
 				method: "POST",
 				body: file,
 				headers: { "Content-Type": "application/octet-stream" },
 				signal: abort.signal,
 				siluetSession: this.#session,
 				onStart: (again) => {
+					stopTimers();
 					if (this.#preparing !== abort) return;
 					busyGraceUntil = performance.now() + busyReplyGraceMs;
 					bytes = { loaded: 0, total: file.size };
@@ -375,10 +389,8 @@ export class LocalCopy {
 				onSent: () => {
 					if (this.#preparing !== abort) return;
 					clearTimeout(reveal);
-					if (this.#preparation.phase === "busy") {
-						const remaining = Math.max(0, busyGraceUntil - performance.now());
-						cleaning = setTimeout(showCleaning, remaining);
-					} else showCleaning();
+					const remaining = Math.max(0, busyGraceUntil - performance.now());
+					cleaning = setTimeout(showCleaning, remaining);
 				},
 			});
 		} finally {
@@ -400,7 +412,7 @@ export class LocalCopy {
 		// replaces it there; any other outcome retires the draft and both copies.
 		this.stage = null;
 		clearTimeout(this.#expiry);
-		let staged: MediaDescriptor | null = null;
+		let staged: StagedMediaDescriptor | null = null;
 		const { watch, turn, deletes, limitNote } = this.#pool;
 		try {
 			await turn(async () => {
@@ -429,7 +441,11 @@ export class LocalCopy {
 							continue;
 						}
 					}
-					staged = response.ok ? parseStageDescriptor(stage) : null;
+					staged = response.ok
+						? this.#audio
+							? parseWavStageDescriptor(stage)
+							: parseStageDescriptor(stage)
+						: null;
 					if (staged?.draft === this.#draftId) {
 						this.#show(
 							staged,
@@ -451,18 +467,20 @@ export class LocalCopy {
 					const limited = (message: string) => (note ? `${message} ${note}` : message);
 					this.#fail(
 						response.status === 413
-							? limited(localImageLimitRefusal.join(" "))
+							? this.#audio
+								? "The attached WAV exceeds 32 MB."
+								: limited(localImageLimitRefusal.join(" "))
 							: typeof error === "string"
 								? code === "limit"
 									? limited(error)
 									: error
-								: unavailableMessage,
+								: this.#unavailable,
 					);
 					return;
 				}
 			});
 		} catch {
-			if (this.#preparing === abort) this.#fail(unavailableMessage);
+			if (this.#preparing === abort) this.#fail(this.#unavailable);
 		} finally {
 			if (this.#preparing === abort) {
 				if (!staged) this.#retire();
@@ -491,6 +509,7 @@ export class LocalCopies {
 		cleaning: () => CleaningSetting | null = () => null,
 		/** A reactive getter for the sentences a size refusal adds (G8c), such as a frame's limits. */
 		limitNote: () => string = () => "",
+		audio: () => boolean = () => false,
 	) {
 		this.#watch = new CleaningWatch(cleaning);
 		const pool: Pool = {
@@ -500,7 +519,7 @@ export class LocalCopies {
 			limitNote,
 		};
 		this.#slots = new SlotFiles(
-			(file) => new LocalCopy(file, pool),
+			(file) => new LocalCopy(file, pool, audio()),
 			(copy) => copy.dispose(),
 		);
 		this.#watch.onNewer = () => this.#replaceOutdated();

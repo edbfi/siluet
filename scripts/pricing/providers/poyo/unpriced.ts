@@ -59,6 +59,14 @@ export const unpriced: readonly Entry[] = [
 			"H3 Max bills reference tokens that Poyo.ai computes on its server and never takes from the request, so its price is unknown until Poyo.ai publishes a usable token formula or rate.",
 	},
 	{
+		// The catalog and model page list the base rate and one input-image add-on.
+		models: ["grok-imagine-video-1.5"],
+		operations: ["first-frame-to-video"],
+		slice: "until its kind ships",
+		reason:
+			"Poyo.ai charges for the starting image as well as each second of video. The total is unknown until Siluet can quote both charges together.",
+	},
+	{
 		// `tiered` per second with `input_image_credits: 2` and per-second `resolution_credits`, and
 		// no formula: nothing states how the reference images add to the per-second rate.
 		models: ["grok-imagine-video-1.5"],
@@ -83,7 +91,8 @@ export const unpriced: readonly Entry[] = [
 		// `resolution_credits` {"1K": 4, "2K": 6, "4K": 10, "8K": 30}. Poyo.ai's model pricing, read
 		// anonymously on 2026-12-10, says "4K: 9 credits ($0.045) per image" and "8K: 18 credits
 		// ($0.090) per image" (https://poyo.ai/models/nano-banana-3/llms.txt lines 22–23, sha256
-		// 9d23bc0a…; the page https://poyo.ai/models/nano-banana-3, sha256 8ca14d37… since c7d4ccd, agrees).
+		// 9d23bc0a…; the page https://poyo.ai/models/nano-banana-3 agrees in its price row, the quoted
+		// complete comparison table, sha256 47a10c1b…).
 		// 1K and 2K agree. A disputed rate is never quoted, so both modes stay unknown.
 		models: ["nano-banana-3"],
 		operations: ["text-to-image", "reference-image-edit"],

@@ -86,14 +86,16 @@ test("every queued Poyo.ai operation has exactly one price disposition", () => {
 	// quotes; and Nano Banana 3's text and edit, whose catalog and model page disagree on its rates.
 	// Veo 3.1 Fast's and Quality's four priced operations left at their retirement (2026-12-10).
 	// Lifting the WebM example holds (2026-12-10) queues four text keys, each priced by its form:
-	// Veo 3.1 Fast, Quality and Lite Official and Omni Flash.
-	expect(queued.length).toBe(147);
-	expect(derivedOperations).toHaveLength(147);
+	// Veo 3.1 Fast, Quality and Lite Official and Omni Flash. Host documentation's frame sizes
+	// (2026-12-10) queue six, each priced by its form: Kling O3 Standard's and Pro's and Hailuo 02's
+	// text, and Seedance 2.0's, 2.0 Mini's and 2.5's reference modes.
+	expect(queued.length).toBe(156);
+	expect(derivedOperations).toHaveLength(156);
 	expect(undisposed(queued)).toEqual([]);
 	// Every row carries its rate key: the bare model for text, `<model>:<operation>` otherwise.
 	expect(queued.filter(({ rateKey }) => rateKey === null)).toEqual([]);
-	expect(queued.filter(collected)).toHaveLength(128);
-	expect(queued.filter((row) => !collected(row))).toHaveLength(19);
+	expect(queued.filter(collected)).toHaveLength(136);
+	expect(queued.filter((row) => !collected(row))).toHaveLength(20);
 });
 
 test("the maximum rows are exactly Flare and Sunburst's reserves and ideogram-v4.6-edit at auto", () => {

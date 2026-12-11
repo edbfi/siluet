@@ -34,8 +34,9 @@ test("the picker projection states each repeated reason and operation list once"
 	// measured Save limit (2026-12-10) leaves no row on "Poyo.ai documents no maximum duration for
 	// Save". The lifted WebM example holds leave only Omni Flash and Veo 3.1 Lite on "Poyo.ai's
 	// example output for this model is WebM, which Gallery cannot save yet": Google's statements
-	// cover their text alone.
-	expect(file.tables?.reason).toHaveLength(25);
+	// cover their text alone. Seedance 2.5's frame hold lifts on BytePlus' words (2026-12-10), so
+	// its row reads its next blocker, "Poyo.ai does not say which frame each image sets".
+	expect(file.tables?.reason).toHaveLength(30);
 	const expanded = expandRows(file);
 	expect(expanded).toStrictEqual(picker);
 	expect(JSON.stringify(expanded)).toBe(canonicalJson(picker));
@@ -261,8 +262,9 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 		"text-to-image",
 	]);
 	expect(reason("gpt-image-2.6-fixed")).toBe("Poyo.ai does not document that it returns one image");
-	// From T8 Seedance 2.5's text-to-video queues; G8 holds its frame operations (ruling 4).
-	expect(reason("seedance-2.5")).toBe("Poyo.ai does not document this model's video frame size");
+	// From T8 Seedance 2.5's text-to-video queues; G8 held its frame operations (ruling 4) until
+	// BytePlus' words lifted that hold (2026-12-10), and their role notes hold them now.
+	expect(reason("seedance-2.5")).toBe("Poyo.ai does not say which frame each image sets");
 	expect(reason("poyo-ai/image-translator")).toBe("open question: target-language option");
 	expect(reason("kling-4.0-long-image")).toBe("open question: documented output bound");
 	expect(reason("create-music-video")).toBe(

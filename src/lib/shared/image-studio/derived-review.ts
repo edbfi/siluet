@@ -281,18 +281,39 @@ export function derivedWording(
 		row.saveBound?.mode === "pixels" && explicitPixels
 			? `The model page limits a custom image to ${row.saveBound.maxPixels.toLocaleString("en-US")} pixels. `
 			: "";
-	// The G13d hold on the resolution field in toapis/kling-image-4.0.ts.
+	const nanoBanana3 = row.key.model === "gemini-nano-banana-3";
+	const nanoBanana3Official = row.key.model === "gemini-nano-banana-3-official";
+	// G13d holds 8K in these model descriptors.
 	const held8k =
-		toapis &&
-		row.key.model === "kling-image-4.0" &&
-		!row.fields.some((field) => field.wire === "resolution" && field.values?.includes("8K"))
-			? "8K is unavailable because ToAPIs does not document its output dimensions. "
-			: "";
+		!toapis || row.fields.some((field) => field.values?.includes("8K"))
+			? ""
+			: nanoBanana3Official
+				? "8K is unavailable because its dimensions exceed Gallery's limits. "
+				: nanoBanana3 || row.key.model === "kling-image-4.0"
+					? "8K is unavailable because ToAPIs does not document its output dimensions. "
+					: "";
 	// ToAPIs pages and the Kling series' (`kling-4-0-image.md:41`) bound each reference file.
 	const fileLimits = row.references?.file
 		? referenceFileStatements(row.references.file, toapis ? "ToAPIs" : "Poyo.ai")
 		: undefined;
-	const autoFollowsFirst = toapis && row.fields.some((field) => field.follows === "auto");
+	const followsAuto = toapis && row.fields.some((field) => field.follows === "auto");
+	let autoSize = "";
+	if (followsAuto) {
+		if (nanoBanana3 || nanoBanana3Official) {
+			if (options.size === "auto")
+				autoSize = nanoBanana3
+					? " ToAPIs offers automatic aspect ratio matching at Auto size."
+					: " With Auto size, ToAPIs matches the reference image's aspect ratio or uses 1:1.";
+		} else {
+			autoSize = " With Auto size, the first reference sets the shape.";
+		}
+	}
+	const personGenerationNote =
+		toapis &&
+		nanoBanana3Official &&
+		row.fields.some(({ wire }) => wire === "metadata.personGeneration")
+			? " Person generation settings depend on your account or region. ToAPIs may reject unsupported choices."
+			: "";
 	return {
 		samePath:
 			verifiedSentence(row) ??
@@ -324,13 +345,11 @@ export function derivedWording(
 		...(defaults.length && { defaults }),
 		...(images && { images }),
 		gallery: held8k + saveBound + gallerySentence(row),
-		access: toapis ? toapisAccessNote : poyoAccessNote,
+		access: toapis ? toapisAccessNote + personGenerationNote : poyoAccessNote,
 		...(row.references && {
 			edit: {
 				disclosure: editDisclosure(row.key.provider),
-				order:
-					orderSentence(row.references, row.key.provider) +
-					(autoFollowsFirst ? " With Auto size, the first reference sets the shape." : ""),
+				order: orderSentence(row.references, row.key.provider) + autoSize,
 				limit: referenceLimitSentence(row.references, row.key.provider),
 				...(fileLimits && { fileLimits }),
 				...(row.guides && { guides: guidesCaveat }),
@@ -350,6 +369,22 @@ const ideogramPresets: Readonly<Record<string, string>> = {
 };
 
 type Options = Readonly<Record<string, unknown>>;
+
+/** The Nano Banana 3 guides specify RGBA PNG for a sent transparent background (lines 100 and 103). */
+export function statedOutput(row: ReviewedRow, wire: Options) {
+	const { provider, model, route, operation } = row.key;
+	if (
+		provider === "toapis" &&
+		route === "POST /v1/images/generations" &&
+		(model === "gemini-nano-banana-3" || model === "gemini-nano-banana-3-official") &&
+		(operation === "text-to-image" || operation === "reference-image-edit") &&
+		wire.background === "transparent" &&
+		row.fields.some((field) => field.wire === "background" && field.values?.includes("transparent"))
+	)
+		return "png";
+	return row.expected;
+}
+
 /** A value named without its pixels, where the documentation states none. */
 const unstated = (name: string, provider: string) =>
 	`${name}. ${provider} does not document its pixels`;

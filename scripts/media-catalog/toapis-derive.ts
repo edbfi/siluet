@@ -11,6 +11,7 @@ import { imageCountFor } from "../../src/lib/shared/media-catalog/image-counts";
 import { largestOffered, tierField } from "../../src/lib/shared/media-catalog/largest-output";
 import type { ReviewOnlyRow } from "../../src/lib/shared/media-catalog/picker-row";
 import { tabulate } from "../../src/lib/shared/media-catalog/projection-tables";
+import { tabulateQueue } from "../../src/lib/shared/media-catalog/queue-fields-projection";
 import type {
 	QueueCombination,
 	QueueField,
@@ -161,7 +162,7 @@ function option(field: DescriptorField): DerivedOption {
 }
 
 /**
- * Each typed ToAPIs text-to-image row, as coverage reads it: the 32 admitted IDs and released
+ * Each typed ToAPIs text-to-image row, as coverage reads it: the 34 admitted IDs and released
  * Seedream 5.5, whose composer keeps its own offers until G10a-3.
  */
 export function toapisRows(): DerivedRow[] {
@@ -258,13 +259,16 @@ function queueRowOf(
 	const fields: QueueField[] = own.filter(offers).map((field) => {
 		const values = field.values?.filter((value) => !field.held?.values.includes(value));
 		const range = field.custom && "range" in field.custom ? field.custom.range : undefined;
-		const preselect =
-			field.preselect ??
-			(field.kind === "boolean"
-				? (field.default ?? false)
-				: values?.includes(field.default as Json)
-					? field.default
-					: values?.[0]);
+		const followsAuto = edit?.followsAuto?.wire === field.wire;
+		// Use the documented follow value even when there are no local dimensions.
+		const preselect = followsAuto
+			? "auto"
+			: (field.preselect ??
+				(field.kind === "boolean"
+					? (field.default ?? false)
+					: values?.includes(field.default as Json)
+						? field.default
+						: values?.[0]));
 		const optional = field.optional || (field.kind === "integer" && field.preselect === undefined);
 		return {
 			wire: field.wire,
@@ -275,7 +279,7 @@ function queueRowOf(
 			...(field.max !== undefined && { max: field.max }),
 			...(optional && { optional: true as const }),
 			...(range && { custom: range }),
-			...(edit?.followsAuto?.wire === field.wire && { follows: "auto" as const }),
+			...(followsAuto && { follows: "auto" as const }),
 			...(field.customRatio && {
 				ratio: {
 					maxComponent: field.customRatio.maxComponent,
@@ -495,36 +499,48 @@ export function renderToapisSchemas() {
  * built them. Server-only (D9): the browser row carries none.
  */
 export function renderToapisContracts() {
-	return `${canonicalJson(
-		Object.fromEntries(
-			toapisQueueRows().map((row) => [
+	const rows = toapisQueueRows();
+	// Hash the full rows in the frozen object-row format ToAPIs image jobs already store.
+	// Keep this independent of how the browser projection encodes its rows.
+	const legacyProjection = tabulate(rows, {
+		shared: { key: { provider: "toapis", route } },
+		tables: ["fields", "combinations", "d4", "prompt", "page", "saveBound", "references"],
+	});
+	return `${canonicalJson({
+		revision: sha256(`${canonicalJson(legacyProjection)}\n`),
+		rows: Object.fromEntries(
+			rows.map((row) => [
 				keyOf(row),
 				sha256(canonicalJson({ row, schemas: toapisSchemas(row, pageOf(row.key.model)) })),
 			]),
 		),
-	)}\n`;
+	})}\n`;
 }
 
 /**
- * The composer rows in the compact format: ToAPIs' route shared, each repeated value once in its
- * table (projection-tables.ts lists them), and each row as an array in `columns` order.
+ * The composer shows the page date and the first seven digest characters. Keep the full
+ * digests in the descriptors and bind them into the server's contracts.
  */
 export function renderToapisQueue() {
+	const rows = toapisQueueRows().map(({ page, ...row }) => ({
+		...row,
+		page: { ...page, sha256: page.sha256.slice(0, 7) },
+	}));
 	return `${canonicalJson(
-		tabulate(toapisQueueRows(), {
-			shared: { key: { provider: "toapis", route } },
+		tabulateQueue(rows, {
+			shared: { key: { provider: "toapis", route }, page: {} },
 			tables: [
-				"fields",
 				"combinations",
 				"count",
 				"d4",
+				"key.model",
 				"key.operation",
 				"prompt",
-				"page",
+				"page.accessed",
+				"page.sha256",
 				"saveBound",
 				"references",
 			],
-			columns: true,
 		}),
 	)}\n`;
 }

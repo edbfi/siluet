@@ -70,7 +70,7 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		);
 	});
 
-	test("local frames: registered in place on H3 Max's two frame entries, and on exactly the 32 queued frame keys (G8c)", () => {
+	test("local frames: registered in place on H3 Max's two frame entries, and on exactly the 35 queued frame keys (G8c)", () => {
 		const h3 = derivedVerifiedOperations.filter(
 			({ key }) => key.model === "h3-max" && key.operation !== "reference-to-video",
 		);
@@ -86,20 +86,20 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// 36 until Seedance 1.5 Pro's two left at its retirement (31c3c39), 34 until Veo 3.1 Fast's and
 		// Quality's first and last frames left at theirs (2026-12-10).
 		const framed = queueProjection(rows).rows.filter(({ frames }) => frames);
-		expect(framed).toHaveLength(32);
-		expect(framed.filter(({ localFrames }) => localFrames)).toHaveLength(32);
-		expect(queueProjection(rows).rows.filter(({ localFrames }) => localFrames)).toHaveLength(32);
+		expect(framed).toHaveLength(35);
+		expect(framed.filter(({ localFrames }) => localFrames)).toHaveLength(35);
+		expect(queueProjection(rows).rows.filter(({ localFrames }) => localFrames)).toHaveLength(35);
 		const built = queueRow(row("h3-max"), ff, { classes: videoQualifiedClasses(without) });
 		expect(typeof built === "object" && built.localFrames).toBeFalsy();
 		expect(typeof built === "object" && built.frames?.length).toBe(1);
 	});
 
-	test("the 36 text-to-video contract digests include the G14b Seedance text qualification", () => {
+	test("the 39 text-to-video contract digests include the G14b Seedance text qualification", () => {
 		const server = JSON.parse(readFileSync(videoQueuePath, "utf8")) as {
 			rows: { key: { operation: string }; contract: string }[];
 		};
 		const text = server.rows.filter(({ key }) => key.operation === "text-to-video");
-		expect(text).toHaveLength(36);
+		expect(text).toHaveLength(39);
 		// The contract digests of the rows, joined in order: main's at 7ab9d54a, then G16 T4's,
 		// which starts 18 of them on their largest tier (largest-output.test.ts lists them),
 		// G14b, which qualifies two Seedance 2 text cells on a single row, and the five text rows
@@ -112,12 +112,13 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// The four rows whose WebM example hold lifted on documentation then join (`9824cf78…` before),
 		// and their Review names Google's statement for Omni Flash and Lite's checked request
 		// (`67fdfbc8…` before), then words Omni Flash's as far as Google's inline delivery goes and
-		// names Lite's check as text-to-video (`2e4369d9…` before).
+		// names Lite's check as text-to-video (`2e4369d9…` before). Host documentation's frame sizes
+		// then queue Hailuo 02's and Kling O3 Standard's and Pro's text (`0e8045a6…` before).
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("0e8045a6ab22092756ab673c954dc23afc85f918c2f54b76b01ce383c6ced577");
+		).toBe("bfd840e7f0f893faf992787fa9f1f919cd0fa9af6e5154502e598e1772167807");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {
@@ -133,15 +134,16 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 });
 
 describe("the frame hold covers G8's keys", () => {
-	test("seedance-2.5 is frame-held: 480p and 720p unknown at auto, 1080p and 4k a codec", () => {
+	test("seedance-2.5 follows on BytePlus' words: 480p and 720p offered at auto, 1080p and 4k a codec", () => {
 		for (const operation of [ff, flf]) {
-			expect(holds(row("seedance-2.5"), operation)).toEqual({ frame: holdSentences.frame });
+			// Its frame hold lifts (2026-12-10); its role notes keep it pending.
+			expect(holds(row("seedance-2.5"), operation)).toEqual({});
 			const verdicts = cellVerdicts(row("seedance-2.5"), operation).cells.map(
 				({ cell, verdict }) => [cell.resolution, cell.aspect_ratio, verdict.state],
 			);
 			expect(verdicts).toEqual([
-				["480p", "auto", "unknown"],
-				["720p", "auto", "unknown"],
+				["480p", "auto", "offered"],
+				["720p", "auto", "offered"],
 				["1080p", "auto", "codec"],
 				["4k", "auto", "codec"],
 			]);

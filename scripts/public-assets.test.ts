@@ -23,6 +23,10 @@ test("public assets admit regular media and exclude linked directories and owner
 			"owner-recovery.sqlite.bak",
 			"studio.db.bak",
 			"Studio.DB-shm",
+			"diagnostics.db",
+			"Diagnostics.DB-wal",
+			"diagnostics.db-shm",
+			"diagnostics.db.bak",
 			// A regex `.` stops at a line break, which file names may hold.
 			"studio.db\n.bak",
 			"owner-recovery.sqlite\n-journal",
@@ -34,6 +38,9 @@ test("public assets admit regular media and exclude linked directories and owner
 			expect(() => checkPublicAssets(assets), name).toThrow("Public assets");
 			await rm(join(assets, name));
 		}
+		await mkdir(join(assets, "diagnostics"));
+		expect(() => checkPublicAssets(assets)).toThrow("Public assets");
+		await rm(join(assets, "diagnostics"), { recursive: true });
 		expect(() => checkPublicAssets(assets)).not.toThrow();
 	} finally {
 		await rm(temp, { recursive: true, force: true });

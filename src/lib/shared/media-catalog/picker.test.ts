@@ -45,9 +45,8 @@ test("every derived image row sits in exactly one picker group: Queue when any o
 	// 30 with Nano Banana 3 (31c3c39), and 29 once its docs page's one image queues it (2026-12-10).
 	expect(ofProvider(reviewOnlyImageRows, "poyo")).toHaveLength(29);
 	expect(queued).toContain("nano-banana-3");
-	// 8 with both ToAPIs Nano Banana 3 pages, Review-only until the owner admits them.
-	expect(ofProvider(reviewOnlyImageRows, "toapis")).toHaveLength(8);
-	expect(ofProvider(queueImageRows, "toapis")).toHaveLength(32);
+	expect(ofProvider(reviewOnlyImageRows, "toapis")).toHaveLength(6);
+	expect(ofProvider(queueImageRows, "toapis")).toHaveLength(34);
 	for (const provider of ["poyo", "toapis"])
 		expect(
 			ofProvider(queueImageRows, provider).length +
@@ -100,6 +99,8 @@ const projected = [
 	"gemini-omni-1.2-flash",
 	"grok-imagine-video-1.5",
 	"h3-max-turbo",
+	// Host documentation sizes their text (2026-12-10).
+	"hailuo-02",
 	"happy-horse",
 	"happy-horse-1.1",
 	"kling-2.5-turbo-pro",
@@ -109,6 +110,8 @@ const projected = [
 	"kling-3.0/pro",
 	"kling-3.0/standard",
 	"kling-4.0-flash",
+	"kling-o3/pro",
+	"kling-o3/standard",
 	"ltx-2.5-fast",
 	"ltx-2.5-pro",
 	"magi-2",

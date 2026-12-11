@@ -47,6 +47,7 @@ export const endpointRoutes: ReadonlySet<string> = new Set([
 	"/settings/privacy/state",
 	"/video/file-queue",
 	"/video/file-review",
+	"/video/files/[draft]/audio",
 	"/video/queue",
 	"/video/review",
 ]);

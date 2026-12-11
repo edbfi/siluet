@@ -279,9 +279,7 @@ for (const { operation, label, group, statusSelector } of [
 }
 
 for (const name of ["Image", "Video"]) {
-	test(`${name} Studio shows cleaning during a short successful busy retry`, async ({
-		browser,
-	}) => {
+	test(`${name} Studio announces immediate busy refusals before cleaning`, async ({ browser }) => {
 		const directory = await createOwnerDirectory();
 		let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
 		try {
@@ -301,16 +299,21 @@ for (const name of ["Image", "Video"]) {
 					});
 					const renewals = proxy.renewals;
 					const source = await markedFile("png");
-					await file.setInputFiles(source);
 					const status = video
 						? page
 								.getByRole("group", { name: "Starting frame", exact: true })
 								.locator('[id$="-status"]')
 						: await imageStatus(file);
-					await expect(status).toHaveText("Waiting for Siluet");
 					const phases = await observeStatus(status);
+					await file.setInputFiles(source);
 					await expect(status).toHaveText("Cleaned copy ready.");
-					expect(await phases.jsonValue()).toEqual([
+					const announcements = await phases.jsonValue();
+					expect(announcements[0]).toBe("");
+					const staging = announcements.filter(
+						(phase) => phase && phase !== "Checking file…" && !phase.startsWith("Waiting · file"),
+					);
+					expect(staging).toEqual([
+						"Sending to Siluet",
 						"Waiting for Siluet",
 						"Cleaning and verifying…",
 						"Cleaned copy ready.",
@@ -353,18 +356,27 @@ test("busy waits and a bearer refusal resends the file in the same staging draft
 			await route.continue();
 		});
 		const sent: { url: string; size: number }[] = [];
+		let refusedBearer: string | null = null;
+		let renewedBearer = false;
 		await page.route("**/image/files/*", async (route) => {
 			const request = route.request();
 			if (request.method() !== "POST") return route.fallback();
 			sent.push({ url: request.url(), size: request.postDataBuffer()?.length ?? 0 });
 			if (sent.length <= 3) return route.fulfill({ status: 422, json: { code: "busy" } });
-			if (sent.length === 4)
+			if (sent.length === 4) {
+				refusedBearer = await request.headerValue("authorization");
 				return route.fulfill({
 					status: 401,
 					headers: { "www-authenticate": 'Bearer error="invalid_token"' },
 					json: {},
 				});
+			}
 			if (sent.length === 5) {
+				const authorization = await request.headerValue("authorization");
+				renewedBearer =
+					refusedBearer?.startsWith("Bearer ") === true &&
+					authorization?.startsWith("Bearer ") === true &&
+					refusedBearer !== authorization;
 				staged.resolve();
 				await release.promise;
 			}
@@ -382,6 +394,7 @@ test("busy waits and a bearer refusal resends the file in the same staging draft
 			expect(await phases.jsonValue()).toEqual(["Waiting for Siluet", "Waiting · file 1 of 1"]);
 			resumeAllowed.resolve();
 			await staged.promise;
+			expect(renewedBearer).toBe(true);
 			await expect(file).toHaveAccessibleDescription(/Sending again/);
 			await second.setInputFiles(await markedFile("jpeg"));
 			await expect(second).toHaveAccessibleDescription(/Waiting · file 2 of 2/);
@@ -395,5 +408,54 @@ test("busy waits and a bearer refusal resends the file in the same staging draft
 		expect(sent).toHaveLength(6);
 		expect(sent[5].url).not.toBe(sent[0].url);
 		expect(fixtures.uploads).toHaveLength(0);
+	});
+});
+
+test("removing an attachment during bearer renewal cancels its staging resend", async ({
+	page,
+}) => {
+	await withEditStudio(page, "toapis", "completed", async ({ origin, fixtures }) => {
+		await page.goto(`${origin}/image`);
+		await page.getByLabel("Operation", { exact: true }).selectOption("edit");
+		const file = page.getByLabel("Reference image 1", { exact: true });
+		const resumeStarted = Promise.withResolvers<void>();
+		const resumeAllowed = Promise.withResolvers<void>();
+		await page.route("**/owner/resume", async (route) => {
+			resumeStarted.resolve();
+			await resumeAllowed.promise;
+			await route.continue();
+		});
+		const posts: string[] = [];
+		await page.route("**/image/files/*", async (route) => {
+			const request = route.request();
+			if (request.method() !== "POST") return route.fallback();
+			posts.push(request.url());
+			if (posts.length === 1)
+				return route.fulfill({
+					status: 401,
+					headers: { "www-authenticate": 'Bearer error="invalid_token"' },
+					json: {},
+				});
+			return route.fallback();
+		});
+		const source = await markedFile("png");
+		try {
+			await file.setInputFiles(source);
+			await resumeStarted.promise;
+			await expect(file).toHaveAccessibleDescription(/Waiting · file 1 of 1/);
+			const discarded = page.waitForResponse(
+				(response) => response.url() === posts[0] && response.request().method() === "DELETE",
+			);
+			await page.getByRole("button", { name: "Remove reference image 1", exact: true }).click();
+			resumeAllowed.resolve();
+			expect((await discarded).status()).toBe(204);
+			await file.setInputFiles(source);
+			await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
+			expect(posts).toHaveLength(2);
+			expect(posts[1]).not.toBe(posts[0]);
+			expect(fixtures.uploads).toHaveLength(0);
+		} finally {
+			resumeAllowed.resolve();
+		}
 	});
 });

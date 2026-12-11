@@ -469,11 +469,24 @@
 		},
 		{
 			"url": "https://poyo.ai/models/nano-banana-3",
-			"sha256": "8ca14d37292f72089ee3a76a7da8be94b7aa9ba39904c15fca81cc28d88da64d",
 			"accessed": "2026-12-10",
 			"silent": {},
 			"watched": "nano-banana-3 8K sizes and 4K and 8K rates",
-			"note": "The rendered model page, read anonymously twice on 2026-12-10 at the same digest. It states \"Up to 8192×8192 pixels at 1:1 and 10880×6120 at 16:9\", which Nano Banana 3's held 8K cites, and prices 4K at 9 credits and 8K at 18, against the catalog's 10 and 30, so its rows stay unpriced. Watched so drift flags a change to either. Re-read later on 2026-12-10 at a new digest (e5dc42e… → dada665…), twice at the same bytes: both statements stand word for word. The earlier body was not kept, so what else changed is unknown. Re-read again that day (dada665… → cc06947…): the site's build hashes changed and its footer links FLUX 3.1 Video; both statements stand word for word. Re-read once more at the c7d4ccd re-pin (cc06947… → 8ca14d3…, twice at the same bytes): against the kept cc06947… body, only the build ID, two asset hashes and the render time differ, and the visible text is identical."
+			"sections": [
+				{
+					"within": { "from": "Four resolution tiers:", "to": "JPEG for 8K" },
+					"from": "Up to ",
+					"to": " PNG or JPEG",
+					"sha256": "2ef8492aa62fcd5d6340ef22cb869989e861b28b2a28abf041d269cfb5c5f731"
+				},
+				{
+					"tableCells": true,
+					"from": "Nano Banana 3 API vs Nano Banana 2.1, Nano Banana Pro",
+					"to": "All three Google Nano Banana models",
+					"sha256": "47a10c1b9ccf5099d12151e474a3bdd3e1a99b3bd263b2050045e53107636313"
+				}
+			],
+			"note": "The rendered model page, read anonymously. Its feature bullet \"Up to 8192×8192 pixels at 1:1 and 10880×6120 at 16:9\", which Nano Banana 3's held 8K cites, and its comparison table's Nano Banana 3 price, \"1K: 4 credits ($0.02) · 2K: 6 credits ($0.03) · 4K: 9 credits ($0.045) · 8K: 18 credits ($0.09)\", against the catalog's 10 and 30 for 4K and 8K, which keeps its rows unpriced. The first section watches the size statement. The second watches the complete model comparison, including the header, row and column spans, and every price cell. The page is watched by these sections rather than its digest because every site deploy changes its build hashes: it moved four times on 2026-12-10 with its visible text unchanged. Both fact sections read the same twice on 2026-12-10 at body ffcd0e33…, and the complete comparison was verified against the later capture."
 		},
 		{
 			"url": "https://poyo.ai/models/ltx-2-5/llms.txt",
@@ -1064,6 +1077,7 @@
 			"silent": {},
 			"examples": {
 				"vidu-q4": {
+					"first-frame-to-video": "none",
 					"reference-to-video": "none"
 				}
 			},

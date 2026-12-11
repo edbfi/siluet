@@ -23,6 +23,7 @@ import {
 	type DerivedDraft,
 	validateDerivedDraft,
 } from "#lib/shared/image-studio/derived.ts";
+import { statedOutput } from "#lib/shared/image-studio/derived-review.ts";
 import {
 	capitalised,
 	duplicateReferenceSlots,
@@ -312,7 +313,7 @@ const active = $derived.by(() => {
 					operation: derivedRow.references && sources.length ? "edit" : "generate",
 					references: sources,
 					...(typeof format === "string" && { outputFormat: format }),
-					...(derivedRow.expected && { stated: derivedRow.expected }),
+					stated: statedOutput(derivedRow, request.body.input ?? request.body),
 				},
 				request,
 			),

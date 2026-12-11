@@ -29,6 +29,7 @@ import {
 	reviewOnlyVideoRows,
 } from "./picker";
 import { expandRows, type Tabulated } from "./projection-tables";
+import { expandQueueRows, type TabulatedQueue } from "./queue-fields-projection";
 import type { ImageQueueRow } from "./queue-row";
 import { expandVideoComposerRows } from "./video-cells-projection";
 import { videoQueueRows } from "./video-queue";
@@ -65,8 +66,9 @@ test("the video composer's helpers never write to a row", () => {
 	// 75 since Seedance 1.5 Pro's three rows left at its retirement (31c3c39), and 80 since MAGI-2's
 	// and Kling 3.0's and 3.0 Turbo's Standard and Pro text rows queued (2026-12-10). 76 since Veo 3.1
 	// Fast's and Quality's text and first-and-last-frame rows left at their retirement (2026-12-10).
-	// 80 since the lifted WebM example holds queue four text rows (2026-12-10).
-	expect(rows).toHaveLength(80);
+	// 80 since the lifted WebM example holds queue four text rows (2026-12-10), and 86 since host
+	// and maker frame documentation queues three text and three reference rows the same day.
+	expect(rows).toHaveLength(89);
 	const link = (name: string) => `https://media.example.com/${name}.png`;
 	for (const row of rows) {
 		// A frame or reference row validates whole only with its links.
@@ -90,7 +92,13 @@ test("the video composer's helpers never write to a row", () => {
 });
 
 test("the image composer's and Review's helpers never write to a row", () => {
-	const rows = frozenRows<ImageQueueRow>("./poyo-queue.json");
+	const rows = deepFreeze(
+		expandQueueRows<ImageQueueRow>(
+			JSON.parse(
+				readFileSync(new URL("./poyo-queue.json", import.meta.url), "utf8"),
+			) as TabulatedQueue,
+		),
+	);
 	expect(rows).toStrictEqual([...queueRows]);
 	// 67 with Nano Banana 3's text and edit (2026-12-10).
 	expect(rows).toHaveLength(67);

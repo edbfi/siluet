@@ -1,4 +1,5 @@
 <script lang="ts">
+import DiagnosticLog from "#lib/components/diagnostics/DiagnosticLog.svelte";
 import ConfirmDialog from "#lib/components/settings/ConfirmDialog.svelte";
 import { applyAction, enhance } from "$app/forms";
 import { refreshAll } from "$app/navigation";
@@ -121,5 +122,8 @@ const stateText = {
 				</ConfirmDialog>
 			</form>
 		</section>
+		{#if data.state !== "unavailable"}
+			<DiagnosticLog log={data.log} />
+		{/if}
 	</div>
 </section>

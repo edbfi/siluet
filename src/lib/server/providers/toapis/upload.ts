@@ -14,6 +14,8 @@ import {
 } from "../file-upload";
 import { uploadThrottled } from "./rate-limits";
 
+export const toapisAudioUploadUrl = "https://toapis.com/v1/uploads/audios";
+
 const receiptKeys = ["id", "url"] as const;
 const validation = [
 	"invalid_image",

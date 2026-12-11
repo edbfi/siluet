@@ -1,19 +1,15 @@
-import {
-	fileUploadRoutes,
-	neutralFilename,
-	type StageDescriptor,
-} from "../../../shared/image-studio/file-edit";
+import { fileUploadRoutes, neutralFilename } from "../../../shared/image-studio/file-edit";
 import type { SeedreamProvider } from "../../../shared/image-studio/seedream-options";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import type { CheckFetch } from "../../providers/connection-check";
 import { filePost } from "../../providers/file-post";
-import type { UploadOutcome } from "../../providers/file-upload";
+import type { UploadFile, UploadOutcome } from "../../providers/file-upload";
 import type { ReviewedImageRequest } from "../../providers/image-job";
 import { createPoyoImage } from "../../providers/poyo/image";
 import { interpretPoyoUpload } from "../../providers/poyo/upload";
 import { createPoyoVideo, poyoVideoSubmitUrl } from "../../providers/poyo/video";
 import { createToapisImage } from "../../providers/toapis/image";
-import { interpretToapisUpload } from "../../providers/toapis/upload";
+import { interpretToapisUpload, toapisAudioUploadUrl } from "../../providers/toapis/upload";
 import {
 	createToapisVideo,
 	type ToapisVideoBody,
@@ -24,6 +20,12 @@ import { transportOutcome } from "./upload-policy";
 
 // Bytes copied out of the shared dispatch buffer per pull.
 const chunkBytes = 65_536;
+
+export const uploadEndpoint = (provider: SeedreamProvider, mime: UploadFile["mime"]) =>
+	mime === "audio/wav" && provider === "toapis" ? toapisAudioUploadUrl : fileUploadRoutes[provider];
+
+const uploadFilename = (mime: UploadFile["mime"]) =>
+	mime === "audio/wav" ? "reference.wav" : neutralFilename(mime);
 
 /**
  * Leg B progress. `onSent` reports the file bytes the transport has pulled so far, never the
@@ -44,15 +46,15 @@ export type UploadProgress = {
 export async function uploadFile(
 	provider: SeedreamProvider,
 	key: string,
-	file: Pick<StageDescriptor, "mime" | "size">,
+	file: UploadFile,
 	bytes: Uint8Array<ArrayBuffer>,
 	read: CheckFetch,
 	progress: UploadProgress = {},
 ): Promise<UploadOutcome> {
-	const url = fileUploadRoutes[provider];
+	const url = uploadEndpoint(provider, file.mime);
 	const boundary = `siluet-${crypto.randomUUID()}`;
 	const prefix = Buffer.from(
-		`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${neutralFilename(file.mime)}"\r\nContent-Type: ${file.mime}\r\n\r\n`,
+		`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${uploadFilename(file.mime)}"\r\nContent-Type: ${file.mime}\r\n\r\n`,
 	);
 	const suffix = Buffer.from(`\r\n--${boundary}--\r\n`);
 	let offset = 0;

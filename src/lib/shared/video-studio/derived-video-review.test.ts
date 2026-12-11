@@ -186,6 +186,70 @@ test("Wan 3.0's reference-mode ratio is the model maker's claim; H3 Max's own pa
 	).toStartWith("Gallery saves clips up to 1,920 px per edge");
 });
 
+test("Seedance's reference ratios are Runway's and BytePlus' claim, and its label tiers state no nominal size", () => {
+	const row = (model: string) => {
+		const found = poyoVideoQueueRowFor({
+			provider: "poyo",
+			model,
+			route: "POST /api/generate/submit",
+			operation: "reference-to-video",
+		});
+		assert.ok(found, `no ${model} reference row`);
+		return found;
+	};
+	const attributed =
+		"Siluet infers the fixed ratios for image references from Runway's documentation, which serves the same model under its name, and BytePlus's, the model maker's; Poyo.ai does not state them. Gallery saves clips up to 1,920 px per edge and 2,073,600 px.";
+	// BytePlus lists 640 × 640 at 480p and 1:1, not the label's 480 × 480: no size is promised.
+	for (const model of ["seedance-2", "seedance-2-mini", "seedance-2.5"])
+		for (const [resolution, aspect_ratio] of [
+			["480p", "1:1"],
+			["720p", "21:9"],
+		])
+			expect(referenceStatements(row(model), { resolution, aspect_ratio })?.[0]).toBe(
+				`${attributed} At ${resolution} and ${aspect_ratio}, Runway's documentation lists a size within those limits, but Poyo.ai does not state reference-mode frame sizes. A clip outside Gallery's limits is still charged and stays with Poyo.ai.`,
+			);
+	// Seedance 2's 1080p cells read BytePlus' stated frames.
+	expect(
+		referenceStatements(row("seedance-2"), { resolution: "1080p", aspect_ratio: "16:9" })?.[0],
+	).toBe(
+		`${attributed} At 1080p and 16:9, Siluet expects a 1920 × 1080 clip, but Poyo.ai does not state reference-mode frame sizes. A clip outside Gallery's limits is still charged and stays with Poyo.ai.`,
+	);
+});
+
+test("a text row sized only by a host names the host and its ceiling beside the Save limit", () => {
+	const row = (model: string) => {
+		const found = poyoVideoQueueRowFor({
+			provider: "poyo",
+			model,
+			route: "POST /api/generate/submit",
+			operation: "text-to-video",
+		});
+		assert.ok(found, `no ${model} text row`);
+		return found;
+	};
+	const tail =
+		"Gallery saves clips up to 1,920 px per edge and 2,073,600 px. A clip outside Gallery's limits is still charged and stays with Poyo.ai.";
+	for (const [model, input, host, ceiling] of [
+		["kling-o3/standard", { aspect_ratio: "9:16" }, "Runway", "1,280 px per edge and 921,600 px"],
+		["kling-o3/pro", { aspect_ratio: "1:1" }, "Runway", "1,920 px per edge and 2,073,600 px"],
+		["hailuo-02", {}, "AI/ML API", "1,920 px per edge and 2,073,600 px"],
+	] as const) {
+		const wording = derivedVideoWording(row(model), { prompt: "a walk", ...input });
+		expect([model, wording.framing]).toEqual([
+			model,
+			`Poyo.ai does not state this model's frame size. ${host}, which serves the same model under its name, documents its clips within ${ceiling}. ${tail}`,
+		]);
+		expect(wording.save).toContain("Gallery saves complete H.264/AAC MP4 files");
+	}
+	// A bound from the model maker's or Poyo.ai's own pages, and a label row, add no statement.
+	for (const [model, input] of [
+		["kling-3.0/pro", { aspect_ratio: "16:9" }],
+		["kling-2.6", { aspect_ratio: "16:9" }],
+		["wan3.0-text-to-video", { resolution: "720p", ratio: "16:9" }],
+	] as const)
+		expect([model, derivedVideoWording(row(model), input).framing]).toEqual([model, null]);
+});
+
 test("a row whose WebM example hold lifted binds what its documentation and check show beside the one-video sentence", () => {
 	const key = (model: string) => ({
 		provider: "poyo" as const,

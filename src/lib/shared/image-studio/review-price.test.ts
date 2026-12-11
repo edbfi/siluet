@@ -143,7 +143,8 @@ test("Video Review prices both feeds on the server while Image Review needs only
 			(entry) => entry.model === model && entry.operation === "generate",
 		);
 		if (!input) throw new Error(`no generation fixture for ${model}`);
-		return estimate(decoded, input, once, now);
+		const observedAt = input.provider === "toapis" ? toapisFeed.observedAt : poyoFeed.sourceDate;
+		return estimate(decoded, input, once, Date.parse(observedAt) + 1_000);
 	};
 	expect(quote(estimateReviewPrice, "h3-max")).toMatchObject({ status: "known", perRequest: "80" });
 	expect(quote(estimateDecodedReviewPrice, "doubao-seedream-5-5").status).toBe("known");

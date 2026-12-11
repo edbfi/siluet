@@ -11,12 +11,20 @@ function studio(
 		ready: Promise.resolve(),
 		state: () => state,
 		canClear: () => canClear,
+		logPage: async () => null,
 		clear: async () => {
 			calls.push("clear");
 			return cleared;
 		},
 	};
-	return { calls, diagnostics, event: { locals: { studio: { diagnostics } } } as never };
+	return {
+		calls,
+		diagnostics,
+		event: {
+			locals: { studio: { diagnostics } },
+			url: new URL("http://localhost/settings/diagnostics"),
+		} as never,
+	};
 }
 /** A `fail()` result as its status and data. */
 const unwrap = (result: unknown) => {
@@ -26,9 +34,12 @@ const unwrap = (result: unknown) => {
 
 describe("Settings › Diagnostics", () => {
 	test("load reports the store's state and whether Clear can run", async () => {
-		expect(await load(studio("available").event)).toEqual({ state: "available", canClear: true });
-		expect(await load(studio("paused").event)).toEqual({ state: "paused", canClear: true });
-		expect(await load(studio("unavailable").event)).toEqual({
+		expect(await load(studio("available").event)).toMatchObject({
+			state: "available",
+			canClear: true,
+		});
+		expect(await load(studio("paused").event)).toMatchObject({ state: "paused", canClear: true });
+		expect(await load(studio("unavailable").event)).toMatchObject({
 			state: "unavailable",
 			canClear: false,
 		});

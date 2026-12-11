@@ -269,6 +269,7 @@ test("Clear diagnostics asks first, holds while it runs, reports a failure in th
 		},
 	);
 	await trigger.press("Enter");
+	await expect(cancel).toBeFocused();
 	await confirm.press("Enter");
 	await expect(dialog.getByRole("button", { name: "Clearing…" })).toHaveAttribute(
 		"aria-disabled",
@@ -285,7 +286,9 @@ test("Clear diagnostics asks first, holds while it runs, reports a failure in th
 	fail = false;
 	await dialog.getByRole("button", { name: "Clear diagnostics" }).press("Enter");
 	await expect(dialog).toHaveCount(0);
-	await expect(page.getByRole("status")).toHaveText("Diagnostics cleared.");
+	await expect(
+		page.getByRole("region", { name: "Clear diagnostics" }).getByRole("status"),
+	).toHaveText("Diagnostics cleared.");
 	await expect(trigger).toBeFocused();
 
 	// A failure that leaves diagnostics unavailable disables the trigger while the dialog is
@@ -306,6 +309,7 @@ test("Clear diagnostics asks first, holds while it runs, reports a failure in th
 		},
 	);
 	await trigger.press("Enter");
+	await expect(cancel).toBeFocused();
 	await confirm.press("Enter");
 	await expect(dialog.getByRole("alert")).toHaveText("Siluet could not clear diagnostics.");
 	// The modal hides the page from the accessibility tree, so wait on the badge's text.
@@ -422,6 +426,7 @@ test("Appearance holds the theme, which Studio home no longer shows", async ({ p
 	// Another tab chose Light: coming back to Appearance shows and applies it.
 	await page.evaluate(() => localStorage.setItem("siluet-appearance", "light"));
 	await category(page, "Privacy").click();
+	await expect(page).toHaveTitle("Privacy · Settings · Siluet");
 	await category(page, "Appearance").click();
 	await expect(theme.getByRole("radio", { name: "Light" })).toBeChecked();
 	await expect(page.locator("html")).toHaveCSS("color-scheme", "light");

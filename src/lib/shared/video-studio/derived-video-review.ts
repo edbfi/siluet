@@ -12,8 +12,9 @@ import {
 	videoQueueRevisionDate,
 } from "../media-catalog/video-queue";
 import { isMiniTextVideo } from "./derived-video";
+import { firstFrameBasis, firstFrameFramingFor, firstFrameShape } from "./first-frame-framing";
 import { labelFrameLimits, videoByteLimit } from "./frame-limits";
-import { frameAt, statedShape } from "./frame-shape";
+import { frameAt } from "./frame-shape";
 import { cellVerdict, explicitRatios, followingRecord } from "./frames";
 import { hintSentence } from "./poyo-references";
 import { saveDisclosure } from "./save-profile";
@@ -50,7 +51,8 @@ export type DerivedVideoWording = {
 	readonly access: string;
 	/**
 	 * On an input-following frame request, Siluet's framing expectation at the chosen tier (G8,
-	 * decision 4); null on every other request.
+	 * decision 4); on a text request only a host sizes, that host and its ceiling; null on every
+	 * other request.
 	 */
 	readonly framing: string | null;
 	/**
@@ -91,8 +93,28 @@ export function framingStatement(
 ) {
 	if (!row.following) return null;
 	const tier = typeof input?.resolution === "string" ? input.resolution : null;
-	const shape = tier ? statedShape(tier) : null;
+	const { model, operation } = row.key;
+	const c1 = firstFrameFramingFor(model, operation);
+	const shape = tier ? firstFrameShape(c1, tier) : null;
 	if (!tier || !shape) return null;
+	if (c1?.source) {
+		const range = c1.happyHorse
+			? `${c1.source} documents starting frames from 2:5 to 5:2 at ${tier}.`
+			: `At ${tier}, Siluet expects a starting frame between ${shape.label} to fit.`;
+		return [
+			firstFrameBasis(c1),
+			c1.provider ? null : "Poyo.ai has yet to confirm the same output dimensions for its route.",
+			range,
+			"1080p lacks a qualified starting-frame range.",
+			galleryLimits,
+			frame
+				? `Siluet checked this starting frame: ${frame.width} × ${frame.height}.`
+				: "Siluet sends the frame link without opening it.",
+			staysWithPoyo,
+		]
+			.filter(Boolean)
+			.join(" ");
+	}
 	const ratio = typeof input?.aspect_ratio === "string" && /^\d+:\d+$/.test(input.aspect_ratio);
 	// An `auto` or `adaptive` that only the model maker's pages tie to the frame is their claim.
 	const vendor =
@@ -506,6 +528,40 @@ const referenceNotes: Readonly<Record<string, string>> = {
 		"H3 Max accepts reference images shaped 1:1, 4:3, 3:4, 16:9, 9:16, 5:2 or 2:5. Siluet does not open reference links, so it cannot check their shape, format or file size, and Poyo.ai may refuse them. Poyo.ai rejects a request whose references it cannot use, and Siluet does not resend it.",
 };
 
+/** A request's frame cell, read from the materialized input on the row's frame fields. */
+function inputVerdict(
+	row: Pick<VideoQueueRow, "key" | "cells">,
+	input?: Readonly<Record<string, unknown>>,
+) {
+	const fields = row.cells?.fields ?? [];
+	const cell = Object.fromEntries(
+		fields.map((field) => [field, input?.[field] as string | number | boolean]),
+	);
+	return cellVerdict(row.key.model, cell, {}, row.key.operation);
+}
+
+/** A bound's ceiling: every frame of the cell, not one frame. */
+const ceiling = (frame: { readonly width: number; readonly height: number }) =>
+	`${count(frame.width)} px per edge and ${count(frame.width * frame.height)} px`;
+
+const galleryLimits = `Gallery saves clips up to ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} px.`;
+const staysWithPoyo = "A clip outside Gallery's limits is still charged and stays with Poyo.ai.";
+
+/**
+ * On a text request whose only frame evidence is a host serving the model under its name, the host
+ * and its ceiling, which Poyo.ai does not state; null on every other request.
+ */
+export function hostBoundStatement(
+	row: Pick<VideoQueueRow, "key" | "cells">,
+	input?: Readonly<Record<string, unknown>>,
+) {
+	if (row.key.operation !== "text-to-video") return null;
+	const verdict = inputVerdict(row, input);
+	if (verdict.state !== "offered" || verdict.basis.kind !== "bound" || !verdict.basis.host)
+		return null;
+	return `Poyo.ai does not state this model's frame size. ${verdict.basis.host}, which serves the same model under its name, documents its clips within ${ceiling(verdict.frame)}. ${galleryLimits} ${staysWithPoyo}`;
+}
+
 /**
  * The statements a reference request binds at Review (G8b): the frame Siluet
  * expects at the chosen tier and ratio, read from the cell's verdict, and that Poyo.ai states no
@@ -519,20 +575,32 @@ export function referenceStatements(
 ) {
 	const { references } = row;
 	if (!references) return null;
-	const fields = row.cells?.fields ?? [];
-	const cell = Object.fromEntries(
-		fields.map((field) => [field, input?.[field] as string | number | boolean]),
-	);
-	const verdict = cellVerdict(row.key.model, cell, {}, row.key.operation);
+	const verdict = inputVerdict(row, input);
 	const at = [input?.resolution, input?.aspect_ratio].filter((value) => value !== undefined);
-	const vendor = explicitRatios.some(
+	const vendor = explicitRatios.find(
 		({ model, operations, source }) =>
 			model === row.key.model && operations.includes(row.key.operation) && source.kind === "vendor",
-	);
-	const frame =
-		verdict.state === "offered"
-			? `${vendor ? "Siluet infers the fixed ratios for image references from the model maker's documentation; Poyo.ai does not state them. " : ""}Gallery saves clips up to ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} px. At ${at.join(" and ")}, Siluet expects a ${verdict.frame.width} × ${verdict.frame.height} clip, but Poyo.ai does not state reference-mode frame sizes. A clip outside Gallery's limits is still charged and stays with Poyo.ai.`
+	)?.source;
+	const whose =
+		vendor?.kind === "vendor"
+			? vendor.host
+				? `${vendor.host}'s documentation, which serves the same model under its name${vendor.maker ? `, and ${vendor.maker}'s, the model maker's` : ""}`
+				: "the model maker's documentation"
 			: null;
+	// A host's tier read by its label is not the size the host lists (Runway's 640 × 640 at 480p and
+	// 1:1), so Review names whose list fits Gallery's limits rather than a nominal size; a bound is a
+	// ceiling on every frame of the cell, not one frame.
+	const expected =
+		verdict.state !== "offered"
+			? null
+			: verdict.basis.kind === "label" && vendor?.kind === "vendor" && vendor.host
+				? `${vendor.host}'s documentation lists a size within those limits`
+				: verdict.basis.kind === "bound"
+					? `Siluet expects a clip within ${ceiling(verdict.frame)}`
+					: `Siluet expects a ${verdict.frame.width} × ${verdict.frame.height} clip`;
+	const frame = expected
+		? `${whose ? `Siluet infers the fixed ratios for image references from ${whose}; Poyo.ai does not state them. ` : ""}${galleryLimits} At ${at.join(" and ")}, ${expected}, but Poyo.ai does not state reference-mode frame sizes. ${staysWithPoyo}`
+		: null;
 	const sent = input?.[references.wire];
 	return [
 		frame,
@@ -606,7 +674,7 @@ export function derivedVideoWording(
 		save: saveDisclosure({ save: row.save ?? null }),
 		output: row.outputNote ? `${videoOutputSentence} ${row.outputNote}` : videoOutputSentence,
 		access: poyoAccessNote,
-		framing: framingStatement(row, input, frame),
+		framing: framingStatement(row, input, frame) ?? hostBoundStatement(row, input),
 		references: referenceStatements(row, input),
 		price: row.unpriced ?? null,
 	};

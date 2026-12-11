@@ -1,7 +1,7 @@
 /**
  * ToAPIs Gemini grounding billing evidence (G10a, re-sourced 2026-12-09).
  *
- * Until 2026-12-09 each API page stated "$0.014 per query". Since then the pages state only the
+ * Until 2026-12-09 the earlier API pages stated "$0.014 per query". Since then those pages state only the
  * per-query billing and the 4-query deposit, and point to "the model pricing page" for the rate.
  * Read anonymously on 2026-12-09, the public model guide of each Official ID lists the rate in its
  * pricing table; the guide is rendered HTML that changes between reads, so it is cited by URL,
@@ -19,7 +19,7 @@ type ToapisGroundingRate =
 			state: "published";
 			usdPerExecutedQuery: string;
 			url: string;
-			observedAt: typeof observedAt;
+			observedAt: string;
 			/** The guide's pricing-table row, its cells joined by " · ". */
 			quote: string;
 	  }>
@@ -30,7 +30,7 @@ type ToapisGroundingBillingEvidence = Readonly<{
 	/** The API page and its line stating the per-query billing and the deposit. */
 	url: string;
 	markdownSha256: string;
-	observedAt: typeof observedAt;
+	observedAt: string;
 	line: number;
 	quote: string;
 	rate: ToapisGroundingRate;
@@ -87,5 +87,19 @@ export const toapisGroundingBillingEvidence: readonly ToapisGroundingBillingEvid
 		line: 127,
 		quote: depositQuote,
 		rate: { ...guideRow, url: "https://toapis.com/model-guide/gemini-nano-banana-2-1-official" },
+	},
+	{
+		model: "gemini-nano-banana-3-official",
+		url: "https://docs.toapis.com/docs/en/api-reference/images/gemini-nano-banana-3-official/generation",
+		markdownSha256: "44c44d574b9ece676455fb5e620d6e2406aa433f3e86a0fc57a27c72c4efd5bb",
+		observedAt: "2026-12-10",
+		line: 171,
+		quote:
+			"Billed per executed search query at `$0.014` per query; a deposit for up to `4` queries is reserved on submission and unused queries are refunded at settlement.",
+		rate: {
+			...guideRow,
+			observedAt: "2026-12-10",
+			url: "https://toapis.com/model-guide/gemini-nano-banana-3-official",
+		},
 	},
 ];

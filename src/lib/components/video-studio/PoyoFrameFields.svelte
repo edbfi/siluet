@@ -135,7 +135,7 @@ function remove(role: string) {
 			>
 				{refusal[role] || (copy ? copies.statusAt(index + 1) : "")}
 			</p>
-			{#if copy && !refusal[role]}
+			{#if copy?.showsProgress && !refusal[role]}
 				<LocalCopyProgress {copy} label={labels[role]} />
 			{/if}
 			{#if copy?.failed}

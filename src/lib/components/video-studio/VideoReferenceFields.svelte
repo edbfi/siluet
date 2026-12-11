@@ -26,6 +26,7 @@ import {
 } from "#lib/components/image-studio/request-styles.ts";
 import { checkReferenceFile, referenceFileAccept } from "#lib/shared/image-studio/references.ts";
 import type { VideoComposerRow } from "#lib/shared/media-catalog/video-queue.ts";
+import { maxWavAttachedBytes } from "#lib/shared/media-staging/limits.ts";
 import { h3ReferenceFileLimits } from "#lib/shared/video-studio/h3-local-references.ts";
 import {
 	hintDisplay,
@@ -51,6 +52,7 @@ let {
 	values = $bindable(),
 	files = $bindable([]),
 	copies,
+	localWav = false,
 	errors,
 	onchange,
 }: {
@@ -59,6 +61,7 @@ let {
 	values: string[];
 	files?: (File | null)[];
 	copies?: LocalCopies;
+	localWav?: boolean;
 	errors: Partial<Record<string, string>>;
 	/** Called after a change that is not typing, so the page sets its Review aside. */
 	onchange: () => void;
@@ -140,7 +143,11 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 	if (!file) return;
 	checking = true;
 	try {
-		const problem = await checkReferenceFile(null, file);
+		const problem = localWav
+			? file.size > maxWavAttachedBytes
+				? "The attached WAV exceeds 32 MB."
+				: null
+			: await checkReferenceFile(null, file);
 		if (!control.isConnected) return;
 		// The slot's label is added when shown, so a moved slot names its current position.
 		fileErrors[index] = problem ?? "";
@@ -179,8 +186,9 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 	</p>
 	{#each values as _, index (index)}
 		{@const label = labelFor(index)}
+		{@const local = copies && (!fixed || (localWav && index === 1))}
 		{@const error = errors[referenceErrorKey(index + 1)]}
-		{@const file = copies ? files[index] : null}
+		{@const file = local ? files[index] : null}
 		{@const staged = copies?.at(index + 1)}
 		{@const copy = file && staged?.file === file ? staged : null}
 		<div class={css({ display: "grid", gap: "0.25rem" })}>
@@ -220,10 +228,10 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 					<br><span>{error}</span>
 				{/if}
 			</p>
-			{#if copy && !fileErrors[index]}
+			{#if copy?.showsProgress && !fileErrors[index]}
 				<LocalCopyProgress {copy} {label} />
 			{/if}
-			{#if copies}
+			{#if local}
 				{#if file}
 					<div class={actions}>
 						<span class={css({ overflowWrap: "anywhere" })}>{file.name}</span>
@@ -248,11 +256,11 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 					</div>
 				{:else}
 					<label class={requestField}>
-						<span class={requestLabel}>{label} file</span>
+						<span class={requestLabel}>{localWav ? "Attach WAV" : `${label} file`}</span>
 						<input
 							type="file"
 							id={`${inputId(index)}-file`}
-							accept={referenceFileAccept(null)}
+							accept={localWav ? "audio/wav,.wav" : referenceFileAccept(null)}
 							aria-describedby={`${id}-count ${inputId(index)}-status`}
 							disabled={checking}
 							onchange={(event) => chooseFile(index, event)}
@@ -260,7 +268,11 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 					</label>
 				{/if}
 				<p class={style.note} id={`${inputId(index)}-status`} role="status">
-					{fileErrors[index] ? `${label}. ${fileErrors[index]}` : ""}
+					{fileErrors[index]
+						? `${label}. ${fileErrors[index]}`
+						: localWav && !file
+							? "16- or 24-bit PCM WAV, mono or stereo, 2–15 seconds. Attach up to 32 MB. The copy sent must fit 15 MB."
+							: ""}
 				</p>
 			{/if}
 			{#if !fixed && (kind !== "video" || values.length > 1)}

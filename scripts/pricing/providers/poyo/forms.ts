@@ -858,7 +858,8 @@ const textAndEditForms: readonly PriceForm[] = [
 		seconds: "duration",
 	},
 	// Kling 3.0 Standard and Pro bill as 2.6 does; their text queues on its model page (2026-12-10).
-	...["kling-3.0/standard", "kling-3.0/pro"].map(
+	// Kling O3 Standard and Pro bill the same way; their text queues on Runway's O3 sizes (2026-12-10).
+	...["kling-3.0/standard", "kling-3.0/pro", "kling-o3/standard", "kling-o3/pro"].map(
 		(model): PriceForm => ({
 			model,
 			kind: "per-second-table",
@@ -874,6 +875,34 @@ const textAndEditForms: readonly PriceForm[] = [
 			seconds: "duration",
 		}),
 	),
+	// Hailuo 02's text queues on AI/ML API's sizes (2026-12-10). It sends no resolution, so it bills
+	// text mode at the default the billing names, 768P, by its duration.
+	{
+		model: "hailuo-02",
+		kind: "per-request-table",
+		rule: {
+			credits: null,
+			default_credits: price,
+			formula: "price_table[mode][resolution][duration]",
+			input_credits: null,
+			output_credits: null,
+			parameters: {
+				default_duration: 6,
+				default_mode: "text_to_video",
+				default_resolution: "768P",
+			},
+			type: "parameterized",
+			unit: "request",
+		},
+		prices: {
+			field: "price_table",
+			steps: [
+				{ fixed: "text_to_video", keys: ["image_to_video", "text_to_video"] },
+				{ fixed: "768P", keys: ["512P", "768P"] },
+				{ wire: "duration", keys: ["10", "6"] },
+			],
+		},
+	},
 	{
 		model: "seedance-1.0-pro",
 		kind: "per-request-table",
@@ -1306,8 +1335,8 @@ const frameScoped: readonly [
 	["seedance-2", last],
 	// The declared and open-absent reference rows (G8b): reference mode bills as text does, with no
 	// input video (`without_video`, the `generate` mode).
-	["happy-horse", reference],
-	["happy-horse-1.1", reference],
+	["happy-horse", [...first, ...reference]],
+	["happy-horse-1.1", [...first, ...reference]],
 	["seedance-2-fast", reference],
 	["wan2.7-reference-to-video", reference, "wan2.7-text-to-video"],
 	// Wan 3.0's reference IDs bill as their text siblings: duration by resolution, with no input
@@ -1319,6 +1348,11 @@ const frameScoped: readonly [
 	["gemini-omni-1.2-flash", reference],
 	["kling-4.0-flash", reference],
 	["seedance-2.5-flash", reference],
+	// Seedance 2.0, 2.0 Mini and 2.5 reference on Runway's and BytePlus' ratios (2026-12-10), with no
+	// input video.
+	["seedance-2", reference],
+	["seedance-2-mini", reference],
+	["seedance-2.5", reference],
 ];
 
 export const priceForms: readonly PriceForm[] = [

@@ -244,8 +244,15 @@ import type { Plugin } from "vite";
  * the released models' offline quote in Review read the feeds the server had already decoded, as
  * the derived offline quote does, so the browser no longer ships the feed decoders: 693,556 bytes,
  * 31,436 under it. The budget stays.
- * Leg A progress adds the XHR sender, the shared browser-key policy and Ark UI's linear
- * progress component. The 2026-12-10 client build measured 723,973 bytes. Image Review then
+ * The Settings Diagnostics log, including Ark Collapsible, brought the client to about 727 KB
+ * on ee48fd9's 711,696-byte baseline. Encoding the Poyo.ai video composer's repeated field
+ * columns and values in their own table reduced the client to 724,433 bytes, 559 under the
+ * same budget. The expanded composer rows and their property order are pinned by tests.
+ * Reusing the field tables for both providers' image rows and sharing the video cells' wire names
+ * and values reduced the standalone M5 build to 710,043 emitted bytes, 14,949 under the ceiling.
+ * Expanded rows retain their values and property order.
+ * On its standalone branch, Leg A progress adds the XHR sender, the shared browser-key policy and
+ * Ark UI's linear progress component. The 2026-12-10 client build measured 723,973 bytes. Image Review then
  * switched to an image-only estimator, dropping the released video pricing paths from the
  * client bundle. With stable busy feedback and recovery on cancelled renewals, the emitted
  * JavaScript and CSS total 720,991 bytes, leaving 4,001 under 708 KiB.

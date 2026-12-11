@@ -144,6 +144,9 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	"seedance-2-fast first-frame-to-video": { resolution: ["480p", "720p"] },
 	"seedance-2-fast first-and-last-frame-to-video": { resolution: ["480p", "720p"] },
 	"seedance-2.5 text-to-video": { resolution: ["480p", "720p"] },
+	// Runway's and BytePlus' pages queue their reference modes (2026-12-10).
+	"seedance-2 reference-to-video": { resolution: ["480p", "1080p"] },
+	"seedance-2.5 reference-to-video": { resolution: ["480p", "720p"] },
 	"veo3.1-lite text-to-video": { resolution: ["720p", "1080p"] },
 	// Their WebM example holds lifted on documentation (2026-12-10); 4k is held on each.
 	"omni-flash text-to-video": { resolution: ["720p", "1080p"] },
@@ -156,8 +159,11 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	"wan3.0-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 };
 
-/** The 47 video rows G16 leaves, with the reason (plan §1). */
+/** The 51 video rows G16 leaves, with the reason (plan §1). */
 const unchangedVideo: Record<string, string> = {
+	"grok-imagine-video-1.5 first-frame-to-video": "its preselected 720p is already qualified",
+	"happy-horse first-frame-to-video": "720p is the only qualified tier",
+	"happy-horse-1.1 first-frame-to-video": "720p is the only qualified tier",
 	// Its WebM example hold lifted on documentation (2026-12-10). Its 1080p takes 8 s only, and
 	// G16 keeps every other option's default, so its 4 s start keeps 720p.
 	"veo3.1-lite-official text-to-video": "1080p refuses its default duration",
@@ -195,6 +201,12 @@ const unchangedVideo: Record<string, string> = {
 	"kling-3.0/pro text-to-video": "no tier",
 	"kling-3.0/standard text-to-video": "no tier",
 	"magi-2 text-to-video": "already on its largest offered tier",
+	// Host documentation's frame sizes queue these text rows (2026-12-10) with no tier field, and
+	// Seedance 2.0 Mini's reference mode already starts on 720p.
+	"hailuo-02 text-to-video": "no tier",
+	"kling-o3/pro text-to-video": "no tier",
+	"kling-o3/standard text-to-video": "no tier",
+	"seedance-2-mini reference-to-video": "already on its largest offered tier",
 	"runway-gen-4.5 text-to-video": "no tier",
 	"seedance-1.0-pro text-to-video": "already at its highest tier that is not held",
 	"seedance-2-mini text-to-video": "already at its highest tier that is not held",
@@ -356,10 +368,10 @@ describe("G16 T4: video rows start on their largest offered tier", () => {
 	// Seedance 1.5 Pro's three rows, which moved from 480p to 1080p, left at its retirement (31c3c39).
 	// Veo 3.1 Fast's and Quality's text rows, which moved from 720p to 1080p, and their first and last
 	// frames, which stayed, left at theirs (2026-12-10).
-	test("exactly the 33 listed video rows change, each as listed; the 47 others keep their start", () => {
-		expect(video).toHaveLength(80);
-		expect(Object.keys(changedVideo)).toHaveLength(33);
-		expect(Object.keys(unchangedVideo)).toHaveLength(47);
+	test("exactly the 35 listed video rows change, each as listed; the 54 others keep their start", () => {
+		expect(video).toHaveLength(89);
+		expect(Object.keys(changedVideo)).toHaveLength(35);
+		expect(Object.keys(unchangedVideo)).toHaveLength(54);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);

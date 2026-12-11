@@ -326,7 +326,7 @@ function clearUrlFields() {
 	>
 		{error || (pending ? "Checking file…" : cleaning ? fileStatus : "")}
 	</p>
-	{#if cleaning && !error && !pending}
+	{#if cleaning?.showsProgress && !error && !pending}
 		<LocalCopyProgress copy={cleaning} {label} />
 	{/if}
 	{#if cleaning?.failed && !error && !pending}

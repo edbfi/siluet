@@ -2,9 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
-import type { Tabulated } from "../../src/lib/shared/media-catalog/projection-tables";
 import { outputNotes } from "../../src/lib/shared/media-catalog/rules";
-import { expandVideoComposerRows } from "../../src/lib/shared/media-catalog/video-cells-projection";
+import {
+	compactVideoCells,
+	expandVideoComposerRows,
+	type TabulatedVideoComposer,
+} from "../../src/lib/shared/media-catalog/video-cells-projection";
 import type {
 	VideoProjection,
 	VideoQueueRow,
@@ -171,6 +174,8 @@ describe("the video queue projection", () => {
 			"gemini-omni-1.2-flash",
 			"grok-imagine-video-1.5",
 			"h3-max-turbo",
+			// Host documentation sizes their text (2026-12-10).
+			"hailuo-02",
 			"happy-horse",
 			"happy-horse-1.1",
 			"kling-2.5-turbo-pro",
@@ -180,6 +185,8 @@ describe("the video queue projection", () => {
 			"kling-3.0/pro",
 			"kling-3.0/standard",
 			"kling-4.0-flash",
+			"kling-o3/pro",
+			"kling-o3/standard",
 			"ltx-2.5-fast",
 			"ltx-2.5-pro",
 			"magi-2",
@@ -368,10 +375,10 @@ describe("the video queue projection", () => {
 		expect(videoQueuePath.pathname).toEndWith("/src/lib/server/providers/poyo/video-queue.json");
 	});
 	test("the browser reads only what its composer uses, after the server's digest is taken", () => {
-		expect(readFileSync(videoComposerPath, "utf8")).toBe(renderVideoComposer(rows));
+		const composer = readFileSync(videoComposerPath, "utf8");
+		expect(composer).toBe(renderVideoComposer(rows));
 		const server = JSON.parse(readFileSync(videoQueuePath, "utf8"));
-		const client = JSON.parse(readFileSync(videoComposerPath, "utf8")) as Tabulated &
-			VideoProjection<unknown>;
+		const client = JSON.parse(composer) as TabulatedVideoComposer & VideoProjection<unknown>;
 		expect({ revision: client.revision, publishedAt: client.publishedAt }).toEqual({
 			revision: server.revision,
 			publishedAt: server.publishedAt,
@@ -380,14 +387,18 @@ describe("the video queue projection", () => {
 		// route once, each repeated property or key field once in its table, and each row as an
 		// array of its columns.
 		expect(Object.keys(client.tables ?? {}).sort()).toEqual([
-			"cells",
-			"fields",
 			"frames",
+			"key.model",
 			"key.operation",
 			"prompt",
 			"references",
 		]);
+		expect(client.fieldTable?.columns).toEqual(expect.arrayContaining(["wire", "kind"]));
 		expect(client.columns).toContain("key.model");
+		const cellTable = client.cellTable;
+		if (!cellTable) throw new Error("The video projection has no cell table.");
+		expect(new Set(cellTable.fields).size).toBe(cellTable.fields.length);
+		expect(new Set(cellTable.values).size).toBe(cellTable.values.length);
 		// Encoded, no row repeats Poyo.ai's provider or route: without `shared`, a key has neither.
 		expect(client.shared).toEqual({
 			combinations: [],
@@ -438,7 +449,7 @@ describe("the video queue projection", () => {
 			composerRows.filter((entry) => entry.frames),
 		);
 		// 32 since Veo 3.1 Fast's and Quality's first and last frames left at their retirement.
-		expect(composerRows.filter((entry) => entry.localFrames)).toHaveLength(32);
+		expect(composerRows.filter((entry) => entry.localFrames)).toHaveLength(35);
 		// The server keeps every row whole: held cells, the Save quote and the deriver's digest.
 		for (const entry of server.rows) {
 			const built = queueRow(row(entry.key.model), entry.key.operation);
@@ -536,8 +547,9 @@ describe("an example output Gallery cannot save holds the row", () => {
 	test("every queued row's bound example is an MP4, or a WebM whose hold a review lifted", () => {
 		// MAGI-2 and Kling 3.0's and 3.0 Turbo's Standard and Pro joined on 2026-12-10, and retired
 		// Veo 3.1 Fast and Quality left the same day. The four WebM rows joined that day on their
-		// example-container reviews.
-		expect(queued).toHaveLength(36);
+		// example-container reviews. Hailuo 02 and Kling O3 Standard and Pro joined on host
+		// documentation's frame sizes the same day.
+		expect(queued).toHaveLength(39);
 		for (const entry of queued) {
 			const lifted = webm.includes(entry.key.model);
 			expect([
@@ -965,4 +977,11 @@ test("MAGI-2 holds 21:9 over Gallery's limits at its stated 2182 × 950, and 4:3
 					": 1080p is an area tier: 21:9 comes out at 2182×950, so this ratio may exceed the area cap",
 			},
 		]);
+});
+
+test("video cell compaction rejects combinations that cannot round-trip", () => {
+	expect(() => compactVideoCells([{ fields: [], offered: [{}] }])).toThrow("named fields");
+	expect(() => compactVideoCells([{ fields: ["resolution"], offered: [{}] }])).toThrow(
+		"resolution",
+	);
 });

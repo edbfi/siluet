@@ -1,5 +1,5 @@
 <script lang="ts">
-import { Progress } from "@ark-ui/svelte/progress";
+import { useProgress } from "@ark-ui/svelte/progress";
 import { css } from "#styled-system/css";
 import type { LocalCopy } from "./local-copy.svelte.ts";
 
@@ -28,27 +28,29 @@ const sweep = css({
 const count = new Intl.NumberFormat("en-US");
 const progress = $derived(copy.progress);
 const bytes = $derived(progress?.phase === "sending" ? progress.bytes : null);
+const id = $props.id();
+const bar = useProgress(() => ({ id, value: bytes?.loaded ?? null, max: bytes?.total ?? 100 }));
 const figure = $derived(
 	bytes ? `${count.format(bytes.loaded)} of ${count.format(bytes.total)} bytes sent` : undefined,
 );
 </script>
 
-{#if bytes || progress?.phase === "cleaning"}
-	<Progress.Root value={bytes?.loaded ?? null} max={bytes?.total ?? 100}>
-		<Progress.Track
-			class={track}
-			aria-label={`${copy.progressLabel} · ${label}`}
-			aria-valuetext={figure}
-		>
-			<Progress.Range class={[fill, !bytes && sweep]} />
-		</Progress.Track>
-	</Progress.Root>
-	{#if figure}
-		<p
-			class={css({ fontSize: "0.82rem", color: "muted", fontVariantNumeric: "tabular-nums" })}
-			aria-hidden="true"
-		>
-			{figure}
-		</p>
-	{/if}
+<div {...bar().getRootProps()}>
+	<div
+		{...bar().getTrackProps()}
+		role="progressbar"
+		class={track}
+		aria-label={`${copy.progressLabel} · ${label}`}
+		aria-valuetext={figure}
+	>
+		<div {...bar().getRangeProps()} class={[fill, !bytes && sweep]}></div>
+	</div>
+</div>
+{#if figure}
+	<p
+		class={css({ fontSize: "0.82rem", color: "muted", fontVariantNumeric: "tabular-nums" })}
+		aria-hidden="true"
+	>
+		{figure}
+	</p>
 {/if}

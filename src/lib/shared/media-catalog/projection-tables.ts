@@ -1,5 +1,8 @@
 // The compact format of the browser's catalog projections: what `tabulate` writes and
-// `expandRows` reads. This comment is the format's only definition.
+// `expandRows` reads. Queue projections can also carry a fieldTable, restored by
+// expandQueueRows in queue-fields-projection.ts. Video composer projections can carry a
+// cellTable of field and value dictionaries with indices for each row, restored by
+// expandVideoComposerRows in video-cells-projection.ts.
 //
 // A projection keeps its other top-level fields (`revision`, `publishedAt`) beside `rows`, and
 // adds three optional ones:

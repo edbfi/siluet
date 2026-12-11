@@ -16,7 +16,7 @@ import {
 	fileDisclosure,
 	fileUploadRoutes,
 	neutralFilename,
-	type StageDescriptor,
+	retryStatement,
 	slotPlaceholder,
 } from "../../../shared/image-studio/file-edit";
 import { localReferenceLimit } from "../../../shared/image-studio/references";
@@ -32,9 +32,14 @@ import type {
 	ReadQueueRow,
 } from "../../../shared/media-catalog/queue-row";
 import { seedreamRoutes } from "../../../shared/media-catalog/registry";
-import { miniLocalFrameKey } from "../../../shared/media-catalog/toapis-video-rows";
+import {
+	miniImageAudioKey,
+	miniLocalFrameKey,
+} from "../../../shared/media-catalog/toapis-video-rows";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
+import type { StagedMediaDescriptor } from "../../../shared/media-staging/descriptor";
+import { maxWavSentBytes } from "../../../shared/media-staging/limits";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import type { PriceEstimate } from "../../../shared/pricing/estimate";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
@@ -56,6 +61,7 @@ import {
 } from "../../../shared/video-studio/h3-local-references";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { saveLimitProblem } from "../../../shared/video-studio/save-profile";
+import { seedanceImageAudioCounts } from "../../../shared/video-studio/seedance-references";
 import { idleMs, lifetimeMs } from "../../db/access-store";
 import { claimFileSlots } from "../../db/file-attempt";
 import { credentialPermitsImage, imageCredentialAccess } from "../../db/image-credential-access";
@@ -67,6 +73,7 @@ import { nextPoyoUploadStart } from "../../db/poyo-upload-window";
 import { submitCooldown } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import type { ImageContracts } from "../../providers/poyo/image-contracts";
+import { toapisAudioUploadUrl } from "../../providers/toapis/upload";
 import { cleanupRules } from "../media-cleanup/rules";
 import { withinWebpDimensions } from "../media-cleanup/webp";
 import {
@@ -116,6 +123,17 @@ import {
 	signedSlots,
 } from "./accepted-binding";
 import type { fileDispatcher } from "./dispatch";
+import {
+	type MiniWavRequest,
+	miniWavSend,
+	resolveMiniWav,
+	wavDisclosure,
+	wavPreview,
+	wavReferenceLabels,
+	wavReferences,
+	wavTransferTerms,
+	withWavStage,
+} from "./mini-wav";
 import type { DerivedFileRequest, FileDispatch, FileRequest } from "./request";
 import { uploadSlot } from "./upload-slot";
 import {
@@ -146,6 +164,7 @@ import {
 	referenceFileSend,
 	referencePlaceholderRequest,
 } from "./video-references";
+import { localWavQualified as releasedLocalWavQualified } from "./wav-qualification";
 
 const invalid = { error: "invalid" } as const;
 const busy = { error: "busy" } as const;
@@ -191,11 +210,15 @@ export type FileQueueOptions = {
 	disclosure?: typeof fileDisclosure;
 	/** What an H3 Max local-reference Review (G8d) discloses; tests stand in for an earlier wording. */
 	referenceDisclosure?: typeof referenceFileDisclosure;
+	/** Allows service tests to exercise local WAV while the release gate is held. */
+	localWavQualified?: boolean;
 };
 
 const inventoryOrigin = seedreamRoutes.toapis.origin;
 
-type StagedFiles = Pick<FileRequest, "files">;
+type StagedFiles = { files: readonly { position: number; stage: StagedMediaDescriptor }[] };
+type MiniFileRequest = DerivedVideoFileRequest | MiniWavRequest;
+type VideoFileRequest = StagedVideoRequest | MiniWavRequest;
 type Provider = FileRequest["input"]["provider"];
 
 /** A staged copy agrees with the setting: cleaned while cleaning is on, original while off. */
@@ -301,13 +324,14 @@ function limit(
 	references?: QueueReferences,
 ) {
 	const provider = live.input.provider;
-	const maxBytes = referenceFileByteLimit(provider, references);
-	const over = live.files.find(({ stage }) => stage.size > maxBytes);
+	const ceiling = (stage: StagedMediaDescriptor) =>
+		stage.mime === "audio/wav" ? maxWavSentBytes : referenceFileByteLimit(provider, references);
+	const over = live.files.find(({ stage }) => stage.size > ceiling(stage));
 	return over
 		? ({
 				error: "limit",
 				provider,
-				limit: maxBytes,
+				limit: ceiling(over.stage),
 				size: over.stage.size,
 				position: over.position,
 			} as const)
@@ -347,6 +371,7 @@ export async function createFileQueue(
 		videoWording = derivedVideoWording,
 		disclosure: disclose = fileDisclosure,
 		referenceDisclosure = referenceFileDisclosure,
+		localWavQualified = releasedLocalWavQualified,
 	}: FileQueueOptions = {},
 ) {
 	const row = await db.use((tx) =>
@@ -592,9 +617,13 @@ export async function createFileQueue(
 	 * derived-video-file-review-v1 signs what a frame submit carries, so a claimed Review replays
 	 * without its row: the ordered slots, the operation key and the draft as submitted.
 	 */
-	const videoSignature = (id: string, terms: string, scope: OwnerScope, live: StagedVideoRequest) =>
+	const videoSignature = (id: string, terms: string, scope: OwnerScope, live: VideoFileRequest) =>
 		mac(
-			live.referenceFiles ? "h3-reference-file-review-v1" : "derived-video-file-review-v1",
+			"wav" in live
+				? "mini-wav-review-v1"
+				: live.referenceFiles
+					? "h3-reference-file-review-v1"
+					: "derived-video-file-review-v1",
 			id,
 			terms,
 			scope.owner,
@@ -626,8 +655,12 @@ export async function createFileQueue(
 			return null;
 		return { row: resolved.row, body: resolved.body, schemas };
 	}
-	const videoFilePrefix = (live: StagedVideoRequest) =>
-		live.referenceFiles ? "h3-reference-file1" : "derived-video-file1";
+	const videoFilePrefix = (live: VideoFileRequest) =>
+		"wav" in live
+			? "mini-wav1"
+			: live.referenceFiles
+				? "h3-reference-file1"
+				: "derived-video-file1";
 
 	function localVideoWording(
 		live: StagedVideoRequest,
@@ -664,10 +697,10 @@ export async function createFileQueue(
 	 * claims verify the signature, then check access, blockers, frame shape, terms and consent
 	 * before any upload.
 	 */
-	async function submitVideoFile(scope: OwnerScope, live: StagedVideoRequest): Promise<Answer> {
+	async function submitVideoFile(scope: OwnerScope, live: VideoFileRequest): Promise<Answer> {
 		if (typeof live.token !== "string") return invalid;
 		const match =
-			/^(derived-video-file1|h3-reference-file1)\.([0-9a-f-]{36})\.([a-f0-9]{64})\.([a-f0-9]{64})$/.exec(
+			/^(derived-video-file1|h3-reference-file1|mini-wav1)\.([0-9a-f-]{36})\.([a-f0-9]{64})\.([a-f0-9]{64})$/.exec(
 				live.token,
 			);
 		if (!match || match[1] !== videoFilePrefix(live)) return invalid;
@@ -683,14 +716,16 @@ export async function createFileQueue(
 		const signatureMatches = () =>
 			timingSafeEqual(Buffer.from(signed), Buffer.from(videoSignature(id, terms, scope, live)));
 		if (!signatureMatches()) return invalid;
-		if (live.input.provider === "toapis" && !live.referenceFiles) {
-			const resolved = resolveMiniFrame(live, videoRows);
+		if ("wav" in live || (live.input.provider === "toapis" && !live.referenceFiles)) {
+			const wav = "wav" in live;
+			const resolved = wav ? resolveMiniWav(live, videoRows) : resolveMiniFrame(live, videoRows);
 			if (!resolved) return stale();
 			if (
 				live.acknowledgeD4 ||
 				d4Blocked(resolved.row.d4, videoWording(resolved.row, resolved.body).d4, "toapis")
 			)
 				return invalid;
+			const business = `siluet-${id}`;
 			return admit(scope, {
 				id,
 				terms,
@@ -700,17 +735,23 @@ export async function createFileQueue(
 				replay,
 				key: live.key,
 				contract: toapisVideoJobContract(
-					miniLocalFrameKey,
+					wav ? miniImageAudioKey : miniLocalFrameKey,
 					resolved.row.contract,
 					resolved.row.basis,
+					undefined,
+					wav
+						? { mediaCounts: seedanceImageAudioCounts, submitObjects: resolved.row.submitObjects }
+						: undefined,
 				),
-				send: miniFrameSend(live, resolved.row, `siluet-${id}`),
+				send: wav
+					? miniWavSend(live, resolved.row, business)
+					: miniFrameSend(live, resolved.row, business),
 				claimed: live.handles,
-				uploads: [1],
+				uploads: [wav ? 2 : 1],
 				video: { acceptTerms: live.acceptTerms === true, save: resolved.row.save?.seconds ?? null },
 				termsNow(revision, feeds, setting, modes, access) {
 					return access
-						? miniFrameTerms(live, resolved, revision, feeds, setting, modes[0], access)
+						? miniFileTerms(live, resolved, revision, feeds, setting, modes[0], access)
 						: null;
 				},
 			});
@@ -753,7 +794,7 @@ export async function createFileQueue(
 						const tier = shapeTier(row, body.input, live);
 						if (tier === "invalid") return { refused: invalid };
 						const frame = tier ? startSize(live, modes) : undefined;
-						const shape = tier && frame ? frameShapeAnswer(tier, frame) : null;
+						const shape = tier && frame ? frameShapeAnswer(row.key, tier, frame) : null;
 						return shape ? { refused: shape } : { record };
 					},
 					termsNow(revision, feeds, setting, modes, record) {
@@ -815,7 +856,7 @@ export async function createFileQueue(
 		);
 		if ("stale" in result) return stale(handlePositions(live, result.stale));
 		const frame = tier ? startSize(live, result.reviewed) : undefined;
-		const shape = tier && frame ? frameShapeAnswer(tier, frame) : null;
+		const shape = tier && frame ? frameShapeAnswer(row.key, tier, frame) : null;
 		if (shape) return shape;
 		const reviewed = withStages(
 			live,
@@ -866,11 +907,11 @@ export async function createFileQueue(
 		};
 	}
 
-	type ResolvedMiniFrame = NonNullable<ReturnType<typeof resolveMiniFrame>>;
+	type ResolvedMini = NonNullable<ReturnType<typeof resolveMiniFrame>>;
 
-	function miniFrameTerms(
-		live: DerivedVideoFileRequest,
-		{ row, body }: ResolvedMiniFrame,
+	function miniFileTerms(
+		live: MiniFileRequest,
+		{ row, body }: ResolvedMini,
 		revision: number | null,
 		feeds: PricingFeeds,
 		setting: CleaningSetting,
@@ -879,14 +920,31 @@ export async function createFileQueue(
 	) {
 		if (!agrees(setting, live)) return null;
 		const accessNote = accessLine(access, row.key.model);
-		const bound = { ...videoWording(row, body, mode), access: accessNote.text };
+		const wav = "wav" in live;
+		const wording = videoWording(row, body, wav ? undefined : mode);
+		const bound = {
+			...wording,
+			access: accessNote.text,
+			...(wav && {
+				samePath: "Standard Seedance 2 Mini uses a public reference image and a local WAV.",
+				references: wavReferences,
+				terms: wavTransferTerms,
+			}),
+		};
 		const blockers = [
 			saveLimitProblem({ save: row.save ?? null }),
 			closedAbsentProblem(row.d4, filteringFields.toapis, body),
 			accessNote.queues ? null : accessNote.text,
 		].filter((line): line is string => !!line);
 		const quote = estimateDerivedPrice(feeds, row, body, now());
-		const disclosure = frameDisclosure(live, [mode], "unknown", ["start"]);
+		const stage = live.files[0].stage;
+		const disclosure = wav
+			? mode.wav && [
+					...wavDisclosure(live.files[0].stage, mode.wav),
+					retryStatement("toapis", modelLabel(live.key) ?? live.input.model),
+				]
+			: frameDisclosure(live, [mode], "unknown", ["start"]);
+		if (!disclosure) return null;
 		return {
 			quote,
 			disclosure,
@@ -896,13 +954,13 @@ export async function createFileQueue(
 			requiresConsent: true,
 			statements: [...statements(bound), ...disclosure],
 			terms: mac(
-				"mini-video-file-terms-v1",
+				wav ? "mini-wav-terms-v1" : "mini-video-file-terms-v1",
 				live.key,
 				body,
-				frameTypedSlots(live, row),
+				wav ? "pcm-wav-v1" : frameTypedSlots(live, row),
 				row.contract,
 				row.save,
-				[mode.width, mode.height, mode.rotated, mode.revision],
+				wav ? [mode.wav, mode.revision] : [mode.width, mode.height, mode.rotated, mode.revision],
 				setting,
 				revision,
 				accessBinding(access),
@@ -912,19 +970,20 @@ export async function createFileQueue(
 				quote,
 				[
 					"POST",
-					fileUploadRoutes.toapis,
+					wav ? toapisAudioUploadUrl : fileUploadRoutes.toapis,
 					"Bearer",
 					"multipart/form-data",
 					"file",
-					neutralFilename(live.files[0].stage.mime),
-					fileByteLimit.toapis,
+					stage.mime === "audio/wav" ? "reference.wav" : neutralFilename(stage.mime),
+					wav ? maxWavSentBytes : fileByteLimit.toapis,
 				],
 			),
 		};
 	}
 
-	async function reviewMiniFrame(scope: OwnerScope, live: DerivedVideoFileRequest) {
-		const resolved = resolveMiniFrame(live, videoRows);
+	async function reviewMiniFile<T extends MiniFileRequest>(scope: OwnerScope, live: T) {
+		const wav = "wav" in live;
+		const resolved = wav ? resolveMiniWav(live, videoRows) : resolveMiniFrame(live, videoRows);
 		if (!resolved) return invalid;
 		const tooLarge = limit(live);
 		if (tooLarge) return tooLarge;
@@ -936,11 +995,7 @@ export async function createFileQueue(
 		]);
 		if (!setting) return unavailable;
 		const [result, access] = await Promise.all([
-			stages.reviewAll(
-				scope,
-				live.handles.map(({ stage }) => stage),
-				setting.revision,
-			),
+			stages.reviewAll<StagedMediaDescriptor>(scope, [live.files[0].stage], setting.revision),
 			db.use((tx) =>
 				inventoryAccess(
 					tx,
@@ -954,12 +1009,19 @@ export async function createFileQueue(
 				),
 			),
 		]);
-		if ("stale" in result) return stale(handlePositions(live, result.stale));
+		const position = wav ? 2 : 1;
+		if ("stale" in result) return stale([position]);
 		const [mode] = result.reviewed;
-		const shape = miniFrameShapeAnswer(mode);
-		if (shape) return shape;
-		const reviewed = withStages(live, [mode.descriptor]);
-		const terms = miniFrameTerms(
+		if (!wav) {
+			const shape = miniFrameShapeAnswer(mode);
+			if (shape) return shape;
+		}
+		const descriptor = mode.descriptor;
+		const reviewed = wav
+			? descriptor.mime === "audio/wav" && withWavStage(live, descriptor)
+			: descriptor.mime !== "audio/wav" && withStages<DerivedVideoFileRequest>(live, [descriptor]);
+		if (!reviewed) return stale([position]);
+		const terms = miniFileTerms(
 			reviewed,
 			resolved,
 			saved?.revision ?? null,
@@ -968,13 +1030,20 @@ export async function createFileQueue(
 			mode,
 			access,
 		);
-		if (!terms) return stale([1]);
+		if (!terms) return stale([position]);
 		if (d4Blocked(row.d4, terms.bound.d4, "toapis")) return invalid;
 		const id = crypto.randomUUID();
+		const shown = wav
+			? wavPreview(body)
+			: {
+					...body,
+					image_with_roles: [{ role: "first_frame", url: "[Starting frame upload]" }],
+				};
 		return {
-			files: reviewed.files,
+			// Both renewal paths preserve the input's slot and descriptor kind.
+			files: reviewed.files as T["files"],
 			token: [
-				"derived-video-file1",
+				videoFilePrefix(live),
 				id,
 				terms.terms,
 				videoSignature(id, terms.terms, scope, reviewed),
@@ -985,12 +1054,12 @@ export async function createFileQueue(
 			blockers: terms.blockers,
 			access: { state: terms.access.state, text: terms.access.text },
 			preview: {
-				...body,
+				...shown,
 				prompt: redactPrompt(body.prompt),
-				image_with_roles: [{ role: "first_frame", url: "[Starting frame upload]" }],
 				client_business_id: "[Siluet assigns a correlation ID at Queue]",
 			},
-			frames: frameFileLabels(live, ["start"]),
+			frames: wav ? [] : frameFileLabels(live, ["start"]),
+			...(wav && { references: wavReferenceLabels(live), uploadEndpoint: toapisAudioUploadUrl }),
 			uploads: 1,
 			requiresConsent: true,
 			acceptUnknown: false,
@@ -1079,7 +1148,7 @@ export async function createFileQueue(
 		 * The distinct stages the claim reads, each with every slot it fills, and the slots whose
 		 * uploads the job stores. An image edit claims each file once at its own slot.
 		 */
-		claimed: readonly { stage: StageDescriptor; positions: readonly number[] }[];
+		claimed: readonly { stage: StagedMediaDescriptor; positions: readonly number[] }[];
 		uploads: readonly number[];
 		/**
 		 * A frame job's video (G8c): its credential check, its claim guard inside the transaction
@@ -1117,8 +1186,9 @@ export async function createFileQueue(
 		const inventoryScope: InventoryScope = plan.video ? "video" : "image";
 		const provider = live.input.provider;
 		const model = live.input.model;
-		const miniFrame = provider === "toapis" && !!plan.video;
-		const business = miniFrame ? `siluet-${id}` : null;
+		const toapisVideo = provider === "toapis" && !!plan.video;
+		const wav = live.files[0]?.stage.mime === "audio/wav";
+		const business = toapisVideo ? `siluet-${id}` : null;
 		const key = `${id}\n${binding}`;
 		const shared = admitting.get(key);
 		if (shared) return shared;
@@ -1136,7 +1206,7 @@ export async function createFileQueue(
 				const saved = await credential(
 					provider,
 					undefined,
-					miniFrame
+					toapisVideo
 						? "toapis-video"
 						: poyoVideo
 							? "poyo-balance"
@@ -1178,8 +1248,10 @@ export async function createFileQueue(
 												refused = stale(mismatched);
 												return false;
 											}
-											const badShape = miniFrame
-												? miniFrameShapeAnswer(modes[0])
+											const badShape = toapisVideo
+												? wav
+													? null
+													: miniFrameShapeAnswer(modes[0])
 												: shapeRefusal(live, modes, plan.references);
 											if (badShape) {
 												refused = badShape;
@@ -1223,7 +1295,7 @@ export async function createFileQueue(
 														)
 													: plan.termsNow(
 															saved.revision,
-															miniFrame ? await loadFeeds(time) : feeds,
+															toapisVideo ? await loadFeeds(time) : feeds,
 															setting,
 															modes,
 															access,
@@ -1575,7 +1647,7 @@ export async function createFileQueue(
 				closed
 					? closing
 					: live.input.provider === "toapis"
-						? reviewMiniFrame(scope, live)
+						? reviewMiniFile(scope, live)
 						: reviewVideoFile(scope, live),
 			// While shutting down, a frame Queue answers `closing` and keeps its Retry, as an edit does.
 			submit: (scope: OwnerScope, live: DerivedVideoFileRequest) =>
@@ -1586,6 +1658,16 @@ export async function createFileQueue(
 				closed ? closing : reviewVideoFile(scope, live),
 			submit: (scope: OwnerScope, live: VideoReferenceFileRequest) =>
 				closed ? Promise.resolve(closing) : supervise(submitVideoFile(scope, live)),
+		},
+		wav: {
+			review: async (scope: OwnerScope, live: MiniWavRequest) =>
+				!localWavQualified ? invalid : closed ? closing : reviewMiniFile(scope, live),
+			submit: (scope: OwnerScope, live: MiniWavRequest) =>
+				!localWavQualified
+					? Promise.resolve(invalid)
+					: closed
+						? Promise.resolve(closing)
+						: supervise(submitVideoFile(scope, live)),
 		},
 		async close() {
 			closed = true;
