@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type {
 	MemberOutcome,
@@ -28,6 +29,10 @@ export type SetManifest = {
 	profile: SetProfile;
 	members: readonly SetMember[];
 };
+
+/** Identifies the committed manifest to the browser while keeping its storage token private. */
+export const activitySetRevision = (attempt: string) =>
+	createHash("sha256").update(attempt).digest("hex");
 
 type Row = {
 	position: number;

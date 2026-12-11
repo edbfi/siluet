@@ -11,6 +11,7 @@ import {
 import { modelName } from "../../../shared/media-catalog/model-name";
 import { activityRows } from "../../db/activity-store";
 import type { FilePhase } from "../../db/file-attempt";
+import { activitySetRevision } from "../../db/gallery-set";
 import type { JobCredentialScope } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
 import type { UploadProgressMap } from "../file-edit/upload-progress";
@@ -123,6 +124,7 @@ export function createActivity(
 					job: row.id,
 					phase: row.phase,
 					...(row.save_failure && { saveFailure: row.save_failure }),
+					...(row.set_attempt !== null && { setRevision: activitySetRevision(row.set_attempt) }),
 				};
 				return row.batch_id && row.slot !== null && row.attempt !== null
 					? { ...base, dispatch: row.batch_id, position: row.slot, attempt: row.attempt }

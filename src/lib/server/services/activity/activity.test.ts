@@ -259,6 +259,7 @@ test("a recently stopped dispatch can appear in history before it ever reserves 
 	expect(recent).toMatch(
 		/SEARCH image_job USING (?:COVERING )?INDEX image_attempt \(batch_id=\?\)/,
 	);
+	expect(recent).toMatch(/SEARCH g USING INDEX \S+ \(job_id=\?\)/);
 });
 
 test("active work comes from the jobs and the progress map, with only the listed fields", async () => {

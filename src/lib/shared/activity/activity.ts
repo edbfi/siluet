@@ -2,8 +2,7 @@ import type { ProviderId } from "../providers/connections";
 
 /**
  * The `GET /activity` contract ([upload activity §3](../../../../docs/SPEC-upload-activity.md#3-activity)).
- * Every field is a number, a phase or a fixed name: never a prompt, filename, URL, key,
- * upload ID or provider text.
+ * The response carries no prompt, filename, URL, key, upload ID or provider text.
  * Slice 2 uses the job-keyed store and existing Jobs anchors. The approved D2 build order
  * (e31c98a, upload activity §9) adds numbered copies with slice 4 and Queue intents with slice 6.
  */
@@ -65,7 +64,13 @@ export type ActivityItem = UploadActivity | JobActivity | DispatchActivity;
 export type RecentPhase = "saved" | "completed" | "failed" | "uncertain";
 /** Save failures have distinct statuses on Jobs, even though Activity announces each as failed. */
 export type SaveFailure = "download-failed" | "unsupported" | "webm";
-type RecentJob = { phase: RecentPhase; job: string; saveFailure?: SaveFailure };
+type RecentJob = {
+	phase: RecentPhase;
+	job: string;
+	saveFailure?: SaveFailure;
+	/** Opaque identity of a saved set's committed manifest. */
+	setRevision?: string;
+};
 export type RecentActivity = { name: string; time: number } & (
 	| (RecentJob & { dispatch?: undefined })
 	| (RecentJob & { dispatch: string; position: number; attempt: number })
@@ -78,6 +83,15 @@ export type Activity = {
 	overflow: number;
 	recent: RecentActivity[];
 };
+
+/** A saved set uses its committed revision as the outcome identity. */
+export function activityEndingKey(
+	outcome: RecentPhase | SaveFailure,
+	time: number,
+	setRevision?: string,
+) {
+	return `${outcome}:${setRevision ?? time}`;
+}
 
 /** At most this many active items and recent transitions are returned. */
 export const activityLimit = 20;

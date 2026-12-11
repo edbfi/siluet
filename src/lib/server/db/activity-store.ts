@@ -134,6 +134,7 @@ type RecentRow = Omit<Job, "state" | "video"> &
 	DispatchFields & {
 		phase: RecentPhase | "stopped";
 		save_failure: SaveFailure | null;
+		set_attempt: string | null;
 	};
 
 /**
@@ -204,13 +205,13 @@ export async function activityRows(
 				FROM file_slot WHERE job_id IN (${sql.join(files, sql`,`)}) GROUP BY job_id`)
 			: [];
 		// A closure without an attempt has no job ending to wake an idle Jobs view.
+		// Limit the endings before looking up their saved Gallery rows by job ID.
 		const cutoff = now - windowMs;
-		const recent =
-			await db.all<RecentRow>(sql`SELECT image_job.id, image_job.provider, image_job.model,
+		const recent = await db.all<RecentRow>(sql`WITH endings AS MATERIALIZED (
+			SELECT image_job.id, image_job.provider, image_job.model,
 				image_job.operation, image_job.batch_id, image_job.slot, image_job.attempt,
 				CASE WHEN image_job.state='unknown' THEN 'uncertain'
 					WHEN image_job.state<>'completed' OR image_job.save_hold IS NOT NULL THEN 'failed'
-					WHEN (SELECT g.state FROM gallery_image g WHERE g.job_id=image_job.id)='saved' THEN 'saved'
 					ELSE 'completed' END AS phase,
 				CASE WHEN image_job.state='completed' THEN
 					CASE image_job.save_hold WHEN 'failed' THEN 'download-failed' ELSE image_job.save_hold END
@@ -223,7 +224,14 @@ export async function activityRows(
 			FROM image_batch AS batch INDEXED BY image_batch_recent
 			WHERE batch.closed_at>${cutoff} AND batch.closed_reason<>'finished'
 			AND NOT EXISTS (SELECT 1 FROM image_job INDEXED BY image_attempt WHERE batch_id=batch.id)
-			ORDER BY time DESC, id LIMIT ${limit}`);
+			ORDER BY time DESC, id LIMIT ${limit}
+		)
+		SELECT endings.id, endings.provider, endings.model, endings.operation, endings.batch_id,
+			endings.slot, endings.attempt, endings.save_failure, endings.time, g.set_attempt,
+			CASE WHEN g.state='saved' THEN 'saved' ELSE endings.phase END AS phase
+		FROM endings LEFT JOIN gallery_image AS g
+			ON endings.phase='completed' AND g.job_id=endings.id AND g.state='saved'
+		ORDER BY endings.time DESC, endings.id`);
 		const counts = new Map(slots.map((slot) => [slot.job_id, slot]));
 		return {
 			items: items.map((item) => ({

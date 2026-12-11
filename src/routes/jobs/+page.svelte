@@ -1,7 +1,11 @@
 <script lang="ts">
 import { onMount, tick } from "svelte";
 import ActivityProgress from "#lib/components/workspace/ActivityProgress.svelte";
-import type { Activity, UploadActivity } from "#lib/shared/activity/activity.ts";
+import {
+	type Activity,
+	activityEndingKey,
+	type UploadActivity,
+} from "#lib/shared/activity/activity.ts";
 import { activityPoller } from "#lib/shared/activity/poller.ts";
 import { activityStatus } from "#lib/shared/activity/presentation.ts";
 import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
@@ -176,10 +180,12 @@ $effect(() => {
 				compare(job.job, `${job.phase}:${job.since}`);
 		}
 		for (const ending of activity.recent) {
-			// Time distinguishes publications in the same phase when it differs. A
-			// different phase still counts when the clock stands still or moves back.
 			if (ending.phase === "stopped") compare(ending.dispatch, ending.phase);
-			else compare(ending.job, `${ending.saveFailure ?? ending.phase}:${ending.time}`);
+			else
+				compare(
+					ending.job,
+					activityEndingKey(ending.saveFailure ?? ending.phase, ending.time, ending.setRevision),
+				);
 		}
 	}
 	const shouldRefresh = revalidate || [...changes].some((change) => !requested.has(change));

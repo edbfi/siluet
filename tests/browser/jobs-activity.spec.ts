@@ -1,8 +1,12 @@
+import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 import { sql } from "drizzle-orm";
 import { openInstallation } from "../../src/lib/server/db/installation";
+import { saveIntentStore } from "../../src/lib/server/db/save-intent";
+import { galleryStorage } from "../../src/lib/server/services/gallery/storage";
 import type { Activity } from "../../src/lib/shared/activity/activity";
+import { orderedSetSave } from "../../src/lib/shared/gallery/image-set";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { editedPng } from "../fixtures/reference-edit";
@@ -13,6 +17,7 @@ import { test } from "./studio-test";
 const isHistory = (url: string) => new URL(url).pathname === "/jobs/__data.json";
 const row = (page: Page) => page.locator("#job-retry");
 const openSaved = (page: Page) => row(page).getByRole("link", { name: "Open saved image" });
+type OfflineSetup = (directory: string, time: number) => Promise<void>;
 
 async function setVisibility(page: Page, state: "hidden" | "visible") {
 	await page.evaluate((value) => {
@@ -22,20 +27,21 @@ async function setVisibility(page: Page, state: "hidden" | "visible") {
 }
 
 async function pollActivity(page: Page, origin: string, trigger: () => Promise<void>) {
-	const pending = page.waitForResponse(`${origin}/activity`);
+	const pending = page.waitForResponse(
+		(response) => response.url() === `${origin}/activity` && response.ok(),
+	);
 	await trigger();
 	const response = await pending;
-	expect(response.ok()).toBe(true);
 	return (await response.json()) as Activity;
 }
 
 async function withRetry(
 	page: Page,
-	options: { fail?: boolean; skew?: number },
+	options: { fail?: boolean; skew?: number; prepare?: OfflineSetup },
 	run: (fixture: {
 		origin: string;
 		now: number;
-		restart: (now: number) => Promise<void>;
+		restart: (now: number, prepare?: OfflineSetup) => Promise<void>;
 		statusStarted: Promise<void>;
 		releaseStatus: () => void;
 		reloads: () => number;
@@ -96,22 +102,23 @@ async function withRetry(
 		} finally {
 			await db.close();
 		}
-		const restart = async (time: number) => {
+		const restart = async (time: number, prepare?: OfflineSetup) => {
 			await studio?.stop();
 			studio = undefined;
+			await prepare?.(directory, time);
 			studio = await startStudio(directory, port, false, {
 				...fixtures.env,
 				SILUET_TEST_PROVIDER_FIXED_TIME: String(time),
 			});
 		};
-		await restart(now);
+		await restart(now, options.prepare);
 		await page.addInitScript(() => {
 			Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
 		});
 		await page.clock.install();
 		await page.goto(`${origin}/jobs`);
 		await expect(page.getByRole("region", { name: "Activity" })).toContainText(
-			options.fail ? "Nothing in progress" : "1 failed",
+			options.fail || options.prepare ? "Nothing in progress" : "1 failed",
 		);
 		await row(page).focus();
 		let reloads = 0;
@@ -134,6 +141,80 @@ async function withRetry(
 		await fixtures.stop();
 		await rm(directory, { recursive: true, force: true });
 	}
+}
+
+function publishSet(count: 2 | 3, revision: string, previous?: string): OfflineSetup {
+	return async (directory, time) => {
+		const db = await openInstallation(directory);
+		const realNow = Date.now;
+		try {
+			Date.now = () => time;
+			const saves = saveIntentStore(db);
+			const gallery = galleryStorage(db);
+			const contract = orderedSetSave(count, ["image/png"], "standard");
+			const info = { mime: "image/png", width: 8, height: 8 };
+			if (!previous)
+				await db.use((tx) =>
+					tx.run(sql`UPDATE image_job SET save_hold=NULL, save_due=${time} WHERE id='retry'`),
+				);
+			const claim = previous
+				? await saves.claimMissing("retry", revision, time)
+				: await saves.claim("retry", revision, time);
+			expect(claim).toBeTruthy();
+			const attempt = previous
+				? gallery.missingAttempt("retry", revision, contract, previous)
+				: gallery.imageSetAttempt("retry", revision, contract);
+			try {
+				if (previous) {
+					for (const member of await gallery.setMembers("retry", previous))
+						if (member.state === "saved") attempt.carry(member);
+				}
+				const position = previous ? 2 : 1;
+				await attempt.stage(position, editedPng, info);
+				for (const missing of [2, 3])
+					if (missing <= count && missing !== position)
+						attempt.settle({ position: missing, state: "unavailable", reason: "transfer" });
+				expect(await attempt.publish(count)).toBe("saved");
+			} finally {
+				await attempt.cleanup();
+			}
+		} finally {
+			Date.now = realNow;
+			await db.close();
+		}
+	};
+}
+
+for (const count of [2, 3] as const) {
+	test(`visible Jobs refreshes once when an equal-time publication saves a second image of ${count}`, async ({
+		page,
+	}) => {
+		const first = crypto.randomUUID();
+		const second = crypto.randomUUID();
+		await withRetry(
+			page,
+			{ prepare: publishSet(count, first) },
+			async ({ origin, now, restart, reloads }) => {
+				await expect(row(page).getByText(`Saved 1 of ${count}`, { exact: true })).toBeVisible();
+				const before = await pollActivity(page, origin, () => page.clock.fastForward(16_000));
+				expect(reloads()).toBe(0);
+
+				await restart(now, publishSet(count, second, first));
+				const after = await pollActivity(page, origin, () => page.clock.fastForward(16_000));
+				await expect(
+					row(page).getByText(count === 2 ? "Saved" : "Saved 2 of 3", { exact: true }),
+				).toBeVisible();
+				const ending = { job: "retry", name: "Seedream 5.5", phase: "saved", time: now };
+				const digest = (revision: string) => createHash("sha256").update(revision).digest("hex");
+				expect(before.recent).toEqual([{ ...ending, setRevision: digest(first) }]);
+				expect(after.recent).toEqual([{ ...ending, setRevision: digest(second) }]);
+				await expect(row(page)).toBeFocused();
+				await pollActivity(page, origin, () => page.clock.fastForward(16_000));
+				await pollActivity(page, origin, () => page.clock.fastForward(16_000));
+				expect(reloads()).toBe(1);
+			},
+		);
+	});
 }
 
 test("Jobs shows a retry's exact failure when its ending and the removed snapshot have the same time", async ({

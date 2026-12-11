@@ -385,6 +385,7 @@ test("an idle Jobs tab refreshes a failed download saved by another tab", async 
 			// still disagrees after a reload, repeated polls of the same phase coalesce.
 			const ending = snapshot.recent.find((ending) => ending.phase === "saved");
 			if (!ending?.job) throw new Error("Missing the saved Activity transition.");
+			expect(ending.setRevision).toBeUndefined();
 			const saving: Activity = {
 				items: [
 					{

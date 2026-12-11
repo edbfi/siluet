@@ -1,4 +1,8 @@
-import type { RecentPhase, SaveFailure } from "../../../shared/activity/activity";
+import {
+	activityEndingKey,
+	type RecentPhase,
+	type SaveFailure,
+} from "../../../shared/activity/activity";
 import { reconcileWallet, type WalletScope } from "../../../shared/billing/wallet";
 import type { SetSummary } from "../../../shared/gallery/image-set";
 import { isKlingSet } from "../../../shared/gallery/kling-image-set";
@@ -102,7 +106,7 @@ export type JobSummary = {
 	state: JobState | "unsent";
 	createdAt: number;
 	updatedAt: number;
-	/** The terminal Activity phase and time this snapshot reflects. */
+	/** The terminal Activity outcome and time or saved set revision this snapshot reflects. */
 	activityEnding: string | null;
 	nextReadAt: number | null;
 	/** A pending provider cooldown from a skipped job or a throttled video submission. A fresh Review can queue after it. */
@@ -410,6 +414,7 @@ export function summarizeJob(
 	gallery: GalleryState = null,
 	slots: readonly FileSlotSummary[] = [],
 	savedSet?: SetSummary,
+	setRevision?: string,
 ): JobSummary {
 	const canRefresh = job.task_id !== null && readable;
 	// A second-role edit's role counts, or a local-frame video's frames (G8c), read defensively:
@@ -620,7 +625,13 @@ export function summarizeJob(
 		createdAt: job.created_at,
 		updatedAt: job.updated_at ?? job.created_at,
 		activityEnding:
-			ending && job.phase_changed_at !== null ? `${ending}:${job.phase_changed_at}` : null,
+			ending && job.phase_changed_at !== null
+				? activityEndingKey(
+						ending,
+						job.phase_changed_at,
+						ending === "saved" ? setRevision : undefined,
+					)
+				: null,
 		nextReadAt: job.next_read_at ?? (lookupPending ? job.created_at + 5_000 : null),
 		submitAfter:
 			(job.skipped === "cooldown" || (video && job.throttle)) &&
