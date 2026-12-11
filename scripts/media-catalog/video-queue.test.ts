@@ -34,8 +34,10 @@ import {
 	composerRow,
 	queueProjection,
 	queueRow,
+	renderToapisVideoComposer,
 	renderVideoComposer,
 	renderVideoQueue,
+	toapisVideoComposerPath,
 	videoComposerPath,
 	videoQueuePath,
 } from "./queue";
@@ -373,6 +375,9 @@ describe("the video queue projection", () => {
 		// The server reads its rows, never the schemas, from this projection.
 		expect(readFileSync(videoQueuePath, "utf8")).not.toContain('"schemas"');
 		expect(videoQueuePath.pathname).toEndWith("/src/lib/server/providers/poyo/video-queue.json");
+	});
+	test("the checked-in ToAPIs video composer matches the generator byte for byte", () => {
+		expect(readFileSync(toapisVideoComposerPath, "utf8")).toBe(renderToapisVideoComposer());
 	});
 	test("the browser reads only what its composer uses, after the server's digest is taken", () => {
 		const composer = readFileSync(videoComposerPath, "utf8");

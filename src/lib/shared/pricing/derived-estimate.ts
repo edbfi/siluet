@@ -7,7 +7,7 @@ import { isKlingSet, klingSetRate } from "../gallery/kling-image-set";
 import { billedTierOf } from "../media-catalog/billed-tier";
 import { imageCountFor, imagesField } from "../media-catalog/image-counts";
 import type { QueuePrice, QueueRow } from "../media-catalog/queue-row";
-import { miniVideoReferenceLimits } from "../media-catalog/toapis-video-rows";
+import { miniVideoReferenceLimits } from "../media-catalog/toapis-mini";
 import { type FrameRole, readFrames } from "../video-studio/keyframes";
 import { creditUnits, formatCredits } from "./decimal";
 import type { PriceEstimate, QuotedImages } from "./estimate";

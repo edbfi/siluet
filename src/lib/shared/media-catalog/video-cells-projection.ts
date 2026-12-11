@@ -65,3 +65,16 @@ export function expandVideoComposerRows({
 		tables: cells ? { ...tables, cells } : tables,
 	});
 }
+
+/** Keep the key order bound by previously signed ToAPIs Reviews. */
+export function expandToapisVideoComposerRows(projection: TabulatedVideoComposer) {
+	return expandVideoComposerRows(projection).map(({ key, ...row }) => ({
+		...row,
+		key: {
+			provider: key.provider,
+			model: key.model,
+			route: key.route,
+			operation: key.operation,
+		} as typeof key,
+	}));
+}

@@ -147,14 +147,19 @@ test("neither the deriver nor the verified options reach a generated projection"
 	expect(projections("scripts/media-catalog/verified.ts")).toEqual([]);
 });
 
-/**
- * The projections a reader expands, each with the one module that reads it: the browser's, and
- * ToAPIs' composer rows, which a server-only loader reads until G10a T8 (`reader` is relative to
- * the catalog directory).
- */
+/** Each generated projection has one reader, named relative to the catalog directory. */
 const browserProjections = {
 	formats: { file: "poyo-formats.json", reader: "poyo-formats.ts", path: "formatsPath" },
-	video: { file: "poyo-video-queue.json", reader: "video-queue.ts", path: "videoComposerPath" },
+	video: {
+		file: "poyo-video-queue.json",
+		reader: "poyo-video-composer.ts",
+		path: "videoComposerPath",
+	},
+	toapisVideo: {
+		file: "toapis-video-queue.json",
+		reader: "video-queue.ts",
+		path: "toapisVideoComposerPath",
+	},
 	image: { file: "poyo-queue.json", reader: "image-queue.ts", path: "queuePath" },
 	picker: { file: "poyo-picker.json", reader: "picker.ts", path: "pickerPath" },
 	toapisPicker: { file: "toapis-picker.json", reader: "picker.ts", path: "toapisPickerPath" },
@@ -193,12 +198,23 @@ test("each browser projection is imported only by its reader, pages included", (
 			.map(({ file, reader }) => `${readerOf(reader)} → ${catalogDirectory}/${file}`)
 			.sort(),
 	);
-	// The walker reads Svelte files: the Video page reaches its composer rows through the reader.
-	expect(projections("src/routes/video/+page.svelte")).toContain(
+	const videoProjections = projections("src/routes/video/+page.svelte").filter((path) =>
+		path.endsWith("-video-queue.json"),
+	);
+	expect(videoProjections).toEqual([]);
+	const videoLoader = projections("src/routes/video/+page.server.ts");
+	expect(videoLoader).toContain(
 		[
-			"src/routes/video/+page.svelte",
-			`${catalogDirectory}/video-queue.ts`,
+			"src/routes/video/+page.server.ts",
+			`${catalogDirectory}/poyo-video-composer.ts`,
 			`${catalogDirectory}/poyo-video-queue.json`,
+		].join(" → "),
+	);
+	expect(videoLoader).toContain(
+		[
+			"src/routes/video/+page.server.ts",
+			`${catalogDirectory}/video-queue.ts`,
+			`${catalogDirectory}/toapis-video-queue.json`,
 		].join(" → "),
 	);
 });

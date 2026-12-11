@@ -2089,8 +2089,10 @@ if (import.meta.main) {
 		renderImageContracts,
 		renderQueue,
 		renderQueueSchemas,
+		renderToapisVideoComposer,
 		renderVideoComposer,
 		renderVideoQueue,
+		toapisVideoComposerPath,
 		videoComposerPath,
 		videoQueuePath,
 	} = await import("./queue");
@@ -2099,6 +2101,7 @@ if (import.meta.main) {
 		[imageContractsPath, renderImageContracts(), "image-contracts.json"],
 		[videoQueuePath, renderVideoQueue(), "video-queue.json"],
 		[videoComposerPath, renderVideoComposer(), "poyo-video-queue.json"],
+		[toapisVideoComposerPath, renderToapisVideoComposer(), "toapis-video-queue.json"],
 		[queueSchemasPath, renderQueueSchemas(), "queue-schemas.json"],
 	] as const) {
 		writeFileSync(path, text);
