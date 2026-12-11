@@ -157,7 +157,10 @@ test("GPT Image 1.5 Images: one image quotes 2 credits, four need unknown-price 
 			expect(response.headers()["cache-control"]).toBe("private, no-store");
 			expect(response.headers()["content-type"]).toBe(image.mime);
 			expect(await response.body()).toEqual(image.bytes);
-			await positions.getByRole("link", { name: `Image ${position}` }).click();
+			const selection = positions.getByRole("link", { name: `Image ${position}`, exact: true });
+			// The detail already opens on image 1. A second navigation can take focus from Download.
+			if (position > 1) await selection.click();
+			await expect(selection).toHaveAttribute("aria-current", "page");
 			await expect(page.getByRole("img", { name: `Saved image ${position}` })).toHaveJSProperty(
 				"naturalWidth",
 				80,

@@ -104,7 +104,11 @@ test("Ideogram 4.6 Images: 3 of 4 save in delivery order, reopen offline and dow
 		await count.fill("12");
 		await count.blur();
 		await expect(count).toHaveValue("8");
-		await count.fill("4");
+		// Focus the clamped field before selecting its text, as a keyboard user would.
+		await count.click();
+		await count.press("ControlOrMeta+a");
+		await count.press("4");
+		await expect(count).toHaveAttribute("aria-valuenow", "4");
 		await count.blur();
 		await expect(count).toHaveValue("4");
 		await page.getByRole("button", { name: "Review request" }).click();
