@@ -113,6 +113,15 @@ function readVui(read: Reader, strict: boolean, high10Intra: boolean) {
 	}
 	const nalHrd = read.bit() ? readHrd(read) : undefined;
 	const vclHrd = read.bit() ? readHrd(read) : undefined;
+	// H.264 §E.2.2 requires these widths to agree when both HRDs are signalled.
+	if (nalHrd && vclHrd)
+		check(
+			nalHrd.initialDelayBits === vclHrd.initialDelayBits &&
+				nalHrd.removalDelayBits === vclHrd.removalDelayBits &&
+				nalHrd.outputDelayBits === vclHrd.outputDelayBits &&
+				nalHrd.timeOffsetBits === vclHrd.timeOffsetBits,
+			"NAL and VCL HRD delay widths differ",
+		);
 	if (nalHrd || vclHrd) read.bit(); // low_delay_hrd_flag
 	const pictureStructure = Boolean(read.bit());
 	if (read.bit()) {
@@ -438,5 +447,5 @@ export function checkAvcConfig(avcC: Buffer, width: number, height: number, stri
 			"avcC extension",
 		);
 	}
-	return { lengthBytes, sps, pps, sequences, pictures };
+	return { lengthBytes, sps, pps, pictures };
 }

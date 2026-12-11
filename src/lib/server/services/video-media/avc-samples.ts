@@ -5,6 +5,12 @@ import { check } from "./errors";
 
 type Avc = ReturnType<typeof checkAvcConfig>;
 type Reader = ReturnType<typeof bitReader>;
+type SeiState = {
+	firstNal: boolean;
+	bufferingPeriod: boolean;
+	pictureTiming: boolean;
+	recoveryPoint: boolean;
+};
 
 const clockCounts = [1, 1, 1, 2, 2, 3, 3, 2, 3];
 
@@ -25,14 +31,13 @@ function clockTimestamp(read: Reader, timeOffsetBits: number) {
 	read.bits(timeOffsetBits);
 }
 
-function checkSeiPayload(type: number, payload: Uint8Array, avc: Avc, active: PictureParameters) {
+function checkSeiPayload(type: number, payload: Uint8Array, active: PictureParameters) {
 	const read = bitReader(payload, "SEI payload");
-	const { vui, frameNumberBits, high10Intra } = active.sequence;
+	const { id, vui, frameNumberBits, high10Intra } = active.sequence;
 	switch (type) {
 		case 0: {
-			const sequence = avc.sequences.get(read.ue());
-			check(sequence === active.sequence, "SEI sequence parameter set");
-			for (const hrd of [sequence.vui?.nalHrd, sequence.vui?.vclHrd]) {
+			check(read.ue() === id, "SEI sequence parameter set");
+			for (const hrd of [vui?.nalHrd, vui?.vclHrd]) {
 				if (hrd) {
 					for (let i = 0; i < hrd.count; i++) {
 						check(read.bits(hrd.initialDelayBits) > 0, "SEI initial CPB removal delay");
@@ -72,7 +77,7 @@ function checkSeiPayload(type: number, payload: Uint8Array, avc: Avc, active: Pi
 
 // ITU-T H.264 §7.3.1, §7.3.2 and Annex D. Read SEI payload lengths in RBSP
 // bytes without allocating a second copy of a potentially large NAL unit.
-function removableSei(bytes: Buffer, avc: Avc, active: PictureParameters, firstSei: boolean) {
+function removableSei(bytes: Buffer, active: PictureParameters, sei: SeiState) {
 	let at = 0;
 	let zeros = 0;
 	function byte() {
@@ -103,7 +108,8 @@ function removableSei(bytes: Buffer, avc: Avc, active: PictureParameters, firstS
 	while (at < bytes.length - 1) {
 		const type = extended();
 		check(type === 0 || type === 1 || type === 5 || type === 6, "unsupported SEI payload type");
-		check(type !== 0 || (firstSei && !user && !other), "SEI buffering period order");
+		check(type !== 0 || (sei.firstNal && !user && !other), "SEI buffering period order");
+		check(type !== 1 || !sei.pictureTiming, "duplicate SEI picture timing");
 		const size = extended();
 		check(size >= (type === 5 ? 16 : type === 1 ? 0 : 1), "SEI payload is too short");
 		check(size <= bytes.length - at - 1, "SEI payload exceeds its NAL unit");
@@ -118,10 +124,14 @@ function removableSei(bytes: Buffer, avc: Avc, active: PictureParameters, firstS
 			check(size <= 514, "SEI payload exceeds the supported syntax");
 			const payload = new Uint8Array(size);
 			for (let i = 0; i < size; i++) payload[i] = byte();
-			checkSeiPayload(type, payload, avc, active);
+			checkSeiPayload(type, payload, active);
+			sei.bufferingPeriod ||= type === 0;
+			sei.pictureTiming ||= type === 1;
+			sei.recoveryPoint ||= type === 6;
 		}
 	}
 	check((user || other) && at === bytes.length - 1 && byte() === 0x80, "SEI trailing bits");
+	sei.firstNal = false;
 	return user;
 }
 
@@ -273,17 +283,31 @@ function accessUnit(primary: Slice) {
 	};
 }
 
-/** Scan track samples in decode order to establish primary-picture boundaries. */
+/** Scan track samples in decode order to establish picture and sequence boundaries. */
 export function avcTrackScanner(avc: Avc) {
-	let previous: Slice | undefined;
+	let previous: ReturnType<typeof scanAvcSample> | undefined;
 	return (sample: Buffer) => {
-		const { primary, length } = scanAvcSample(sample, avc);
+		check(!previous?.endedStream, "access unit after end of stream");
+		const scanned = scanAvcSample(sample, avc);
+		const { primary } = scanned;
+		// H.264 §7.4.1.2.1–2: an IDR starts a new sequence even without an end marker.
+		// avcC gives each SPS ID a unique entry, and any in-band copy must match.
+		if (!primary.idr) {
+			check(
+				previous && !previous.endedSequence,
+				"coded video sequence must start with an IDR picture",
+			);
+			check(
+				primary.picture.sequence === previous.primary.picture.sequence,
+				"active SPS changes within a coded video sequence",
+			);
+		}
 		check(
-			!previous || !samePicture(previous, primary),
+			!previous || !samePicture(previous.primary, primary),
 			"adjacent samples repeat a primary coded picture",
 		);
-		previous = primary;
-		return length;
+		previous = scanned;
+		return scanned.length;
 	};
 }
 
@@ -295,8 +319,14 @@ export function scanAvcSample(
 ) {
 	const { at: firstVcl, slice: primary } = firstSlice(sample, avc);
 	const picture = accessUnit(primary);
-	let firstSei = true;
+	const sei: SeiState = {
+		firstNal: true,
+		bufferingPeriod: false,
+		pictureTiming: false,
+		recoveryPoint: false,
+	};
 	let endedSequence = false;
+	let endedStream = false;
 	let at = 0;
 	let run = 0;
 	let removed = 0;
@@ -314,12 +344,11 @@ export function scanAvcSample(
 		} else if (type === 6) {
 			check(at < firstVcl, "SEI after coded slices");
 			check(!(header & 0x60), "SEI NAL header");
-			if (removableSei(nal.subarray(1), avc, primary.picture, firstSei)) {
+			if (removableSei(nal.subarray(1), primary.picture, sei)) {
 				if (run < at) keep?.(run, at);
 				removed += end - at;
 				run = end;
 			}
-			firstSei = false;
 		} else {
 			checkNonVcl(nal, type, avc);
 			if (type === 7 || type === 8) check(at < firstVcl, "parameter set after coded slices");
@@ -328,12 +357,28 @@ export function scanAvcSample(
 				check(at > firstVcl && !endedSequence, "end of sequence NAL order");
 				endedSequence = true;
 			}
-			if (type === 11) check(end === sample.length, "end of stream is not last");
+			if (type === 11) {
+				check(end === sample.length, "end of stream is not last");
+				endedStream = true;
+			}
 			if (type === 12) check(at > firstVcl, "filler before coded slices");
 		}
 		at = end;
 	}
 	picture.finish();
+	// H.264 §D.2.2–3 and §E.2.1. This file profile has no out-of-band HRD signalling.
+	const vui = primary.picture.sequence.vui;
+	const hasHrd = Boolean(vui?.nalHrd || vui?.vclHrd);
+	const requiresTiming = hasHrd || Boolean(vui?.pictureStructure);
+	check(!sei.bufferingPeriod || hasHrd, "unexpected SEI buffering period");
+	check(
+		!(hasHrd && (primary.idr || sei.recoveryPoint)) || sei.bufferingPeriod,
+		"missing SEI buffering period",
+	);
+	check(
+		sei.pictureTiming === requiresTiming,
+		sei.pictureTiming ? "unexpected SEI picture timing" : "missing SEI picture timing",
+	);
 	if (run < at) keep?.(run, at);
-	return { length: sample.length - removed, primary };
+	return { length: sample.length - removed, primary, endedSequence, endedStream };
 }

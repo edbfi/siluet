@@ -15,6 +15,7 @@ import {
 	m1MultislicePath,
 	mdia,
 	nal,
+	sampleNals,
 	stbl,
 	trak,
 	words,
@@ -113,16 +114,6 @@ test("remuxes the decodable four-second 854×480 clip and keeps Save compatible"
 	expect(payload(await readFile(cleanedPath), "mdat")).toEqual(Buffer.concat(samples));
 });
 
-function sampleNals(sample: Buffer) {
-	const units: Buffer[] = [];
-	for (let at = 0; at < sample.length; ) {
-		const end = at + 4 + sample.readUInt32BE(at);
-		units.push(sample.subarray(at, end));
-		at = end;
-	}
-	return units;
-}
-
 const isUserSei = (unit: Buffer) => nalType(unit) === 6 && unit[5] === 5;
 
 test("keeps single-picture MBAFF samples in both preparation modes", async () => {
@@ -151,8 +142,13 @@ test("refuses separate top and bottom field pictures packed into one sample", as
 		nal(Buffer.from("41888c203bff4080", "hex")),
 		nal(Buffer.from("41888e203bff4080", "hex")),
 	];
-	for (const [bottom, unit] of fields.entries())
-		expect(scanAvcSample(unit, avc).primary).toMatchObject({ field: 1, bottom });
+	for (const [bottom, unit] of fields.entries()) {
+		const timing = nal(Buffer.of(6, 1, 1, ((bottom + 1) << 4) | 4, 0x80));
+		expect(scanAvcSample(Buffer.concat([timing, unit]), avc).primary).toMatchObject({
+			field: 1,
+			bottom,
+		});
+	}
 	const samples = fixtureSamples(bytes);
 	samples[1] = Buffer.concat(fields);
 	await refuse(
@@ -508,7 +504,7 @@ for (const wide of [false, true]) {
 		const samples = fixtureSamples();
 		const expected = samples.map((sample, i) => {
 			const coded = i ? sample : sample.subarray(4 + sample.readUInt32BE());
-			const keptSei = nal(Buffer.from([6, 1, 0, 0x80]));
+			const keptSei = nal(Buffer.of(6, 6, 1, 0xc4, 0x80));
 			return Buffer.concat([keptSei, coded]);
 		});
 		const size = Math.max(...expected.map((sample) => sample.length)) + 128;
@@ -918,7 +914,7 @@ test("accepts retained SEI, matching in-band sets and emulation prevention", asy
 		Buffer.of(9, 0x10),
 		config.subarray(8, spsEnd),
 		config.subarray(spsEnd + 3, ppsEnd),
-		Buffer.of(6, 0, 1, 0xc0, 1, 0, 6, 1, 0xc4, 0x80),
+		Buffer.of(6, 6, 1, 0xc4, 0x80),
 	].map(nal);
 	const removed = nal(Buffer.from([6, 5, 19, ...Array<number>(16).fill(0x5a), 0, 0, 3, 1, 0x80]));
 	const bytes = firstSample((sample) => Buffer.concat([...keep, removed, sample]));

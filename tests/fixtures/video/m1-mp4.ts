@@ -35,6 +35,17 @@ export function words(...values: number[]) {
 
 export const nal = (unit: Buffer) => Buffer.concat([words(unit.length), unit]);
 
+/** Read the four-byte length-prefixed units from a fixture sample. */
+export function sampleNals(sample: Buffer) {
+	const units: Buffer[] = [];
+	for (let at = 0; at < sample.length; ) {
+		const end = at + 4 + sample.readUInt32BE(at);
+		units.push(sample.subarray(at, end));
+		at = end;
+	}
+	return units;
+}
+
 /** The committed clip has one chunk and an explicit size per sample. */
 export function fixtureSamples(bytes = m1Clip()): Buffer[] {
 	const media = payload(bytes, "mdat");

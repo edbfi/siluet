@@ -271,8 +271,9 @@ test("High 10 Intra picture timing requires zero DPB output delay", async () => 
 	);
 	const [sample] = fixtureSamples(Buffer.from(await Bun.file(budgetAnchorPath).arrayBuffer()));
 	const idr = sample.subarray(4 + sample.readUInt32BE());
+	const buffering = nal(Buffer.from("06000593c670465380", "hex"));
 	const withDelay = (delay: number) =>
-		Buffer.concat([nal(Buffer.of(6, 1, 2, 0, (delay << 5) | 0x10, 0x80)), idr]);
+		Buffer.concat([buffering, nal(Buffer.of(6, 1, 2, 0, (delay << 5) | 0x10, 0x80)), idr]);
 	const intra = checkAvcConfig(config, 854, 480, true);
 	expect(() => scanAvcSample(withDelay(0), intra)).not.toThrow();
 	expect(() => scanAvcSample(withDelay(1), intra)).toThrow("High 10 Intra SEI DPB output delay");
