@@ -5,6 +5,7 @@ import * as fs from "node:fs/promises";
 import { readdir, rm } from "node:fs/promises";
 import { basename } from "node:path";
 import { sql } from "drizzle-orm";
+import { SQLiteDialect } from "drizzle-orm/sqlite-core";
 import sharp from "sharp";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { orderedSetSave } from "../../../shared/gallery/image-set";
@@ -178,6 +179,138 @@ test("the image worker leaves room for an older set before allowing a younger si
 	expect(reads).toEqual(["first", "series", "last"]);
 	expect(await createGallery(install).get("last")).toMatchObject({ available: true });
 	expect(await members("series")).toHaveLength(2);
+});
+
+test.each(["cleanup", "reservation"] as const)(
+	"an older retry becomes eligible during %s and keeps its place",
+	async (during) => {
+		await saves.close();
+		const staging = galleryStagingStore(install);
+		const deadline = time + 10_000;
+		await single("older");
+		await single("younger");
+		await staging.enqueue("older");
+		await staging.enqueue("younger");
+		await install.use((db) =>
+			db.run(sql`UPDATE image_job SET save_due=${deadline}, save_tries=1 WHERE id='older'`),
+		);
+		const orphan = `${memberName("cleanup", crypto.randomUUID(), 1)}.part`;
+		if (during === "cleanup") {
+			await single("cleanup");
+			await staging.enqueue("cleanup");
+			await install.use(async (db) => {
+				await db.run(sql`UPDATE image_job SET save_due=NULL WHERE id='cleanup'`);
+				await db.run(
+					sql`UPDATE gallery_staging SET bytes=${standardProfile.bytes} WHERE job_id='cleanup'`,
+				);
+			});
+			await Bun.write(`${directory}/${orphan}`, pngs[0]);
+		}
+		const unlink = fs.rm;
+		using _unlink = spyOn(fs, "rm").mockImplementation(async (path, options) => {
+			if (sameFile(path, orphan)) time = deadline;
+			return unlink(path, options);
+		});
+		const dialect = new SQLiteDialect();
+		const workerInstall: RuntimeInstallation = {
+			...install,
+			use: (work) =>
+				install.use(async (db) => {
+					const transaction = db.transaction.bind(db);
+					using _transaction = spyOn(db, "transaction").mockImplementation(((work, options) =>
+						transaction(async (tx) => {
+							const get = tx.get.bind(tx);
+							using _get = spyOn(tx, "get").mockImplementation((async (
+								query: Parameters<typeof get>[0],
+							) => {
+								const result = await get(query);
+								if (
+									during === "reservation" &&
+									typeof query !== "string" &&
+									dialect.sqlToQuery(query.getSQL()).sql.includes("SELECT SUM(bytes)")
+								)
+									time = deadline;
+								return result;
+							}) as typeof get);
+							return await work(tx);
+						}, options)) as typeof transaction);
+					return await work(db);
+				}),
+		};
+		saves = createAutoSave(workerInstall, {
+			now: () => time,
+			stagingBytes: standardProfile.bytes,
+			readability: async () => () => true,
+			readForSave: async (id) => {
+				reads.push(id);
+				return { kind: "delivered", delivery: { url: link(id), fallback: null } };
+			},
+			transferImage: async () => pngs[0],
+		});
+		await run();
+		expect(reads).toEqual(["older", "younger"]);
+	},
+);
+
+test("Download again verifies removal of the unavailable file even with the staging pool full", async () => {
+	await saves.close();
+	const held = Promise.withResolvers<void>();
+	const started = Promise.withResolvers<void>();
+	saves = createAutoSave(install, {
+		now: () => time,
+		stagingBytes: standardProfile.bytes,
+		readability: async () => () => true,
+		readForSave: async (id) => {
+			reads.push(id);
+			return { kind: "delivered", delivery: { url: link(id), fallback: null } };
+		},
+		transferImage: async (url) => {
+			if (url === link("blocking")) {
+				started.resolve();
+				await held.promise;
+			}
+			return pngs[0];
+		},
+	});
+	await single("unavailable");
+	await run();
+	const old = (await readdir(directory)).find((name) => name.startsWith("gallery-"));
+	if (!old) throw new Error("Missing saved image fixture.");
+	const oldPath = `${directory}/${old}`;
+	await Bun.write(oldPath, "damaged");
+	const gallery = createGallery(install);
+	expect(await gallery.get("unavailable")).toMatchObject({ available: false });
+	await single("blocking");
+	saves.recheck();
+	try {
+		await started.promise;
+		let refuse = true;
+		const unlink = fs.rm;
+		using _unlink = spyOn(fs, "rm").mockImplementation(async (path, options) => {
+			if (refuse && sameFile(path, old)) throw new Error("Fixture unlink refused");
+			return unlink(path, options);
+		});
+		expect(await saves.retry("unavailable")).toBe(false);
+		expect(await gallery.get("unavailable")).toMatchObject({ available: false });
+		expect(await Bun.file(oldPath).text()).toBe("damaged");
+		expect(await job("unavailable")).toMatchObject({ save_due: null, save_tries: 0 });
+		expect(reads).toEqual(["unavailable", "blocking"]);
+		refuse = false;
+		expect(await saves.retry("unavailable")).toBe(true);
+		expect(await Bun.file(oldPath).exists()).toBe(false);
+		expect(await gallery.get("unavailable")).toBeNull();
+		expect(await job("unavailable")).toMatchObject({
+			save_due: time,
+			save_tries: 0,
+			save_attempt: null,
+		});
+		expect(reads).toEqual(["unavailable", "blocking"]);
+	} finally {
+		held.resolve();
+	}
+	await saves.idle();
+	expect(reads).toEqual(["unavailable", "blocking", "unavailable"]);
+	expect(await gallery.get("unavailable")).toMatchObject({ available: true });
 });
 
 test.each(["in the running worker", "across restart"] as const)(

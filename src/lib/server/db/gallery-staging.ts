@@ -85,6 +85,10 @@ export function galleryStagingStore({ use }: Installation) {
 			);
 		},
 		charges: () => use((db) => db.all<StagingCharge>(byPosition)),
+		charged: () =>
+			use((db) =>
+				db.all<StagingCharge>(sql`SELECT * FROM gallery_staging WHERE bytes>0 ORDER BY position`),
+			),
 		prune(manual: readonly string[]) {
 			const keep = manual.length
 				? sql`AND job_id NOT IN (${sql.join(

@@ -55,7 +55,7 @@ export async function upgradeInstallationSchema(db: StudioDatabase, fingerprint:
 			await tx.run(sql`INSERT INTO gallery_staging(job_id)
 			SELECT id FROM image_job WHERE state='completed' AND save_due IS NOT NULL
 			AND save_hold IS NULL AND NOT ${videoJobSql} AND ${noGalleryItemSql}
-			ORDER BY save_due, created_at, id`);
+			ORDER BY COALESCE(phase_changed_at, created_at), created_at, id`);
 			if ((await schemaFingerprint(tx)) !== currentSchema)
 				throw new Error("Unrecognized studio schema after adding Gallery staging.");
 		},

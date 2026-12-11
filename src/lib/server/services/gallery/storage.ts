@@ -518,30 +518,29 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			return intact;
 		},
 		async recover() {
-			// A charged orphan that cannot be removed stays charged and the running worker retries
-			// it. An old, uncharged orphan must be removed before the worker can admit more files.
-			const charged = new Set(
-				(await staging.charges())
-					.filter(({ bytes }) => bytes > 0)
-					.map(({ job_id }) => hash(job_id)),
-			);
+			// An orphan must be removed before admission unless there is a durable staging charge.
+			// An unavailable single still has a Gallery owner if its old file cannot be removed.
+			const charged = new Set((await staging.charged()).map(({ job_id }) => hash(job_id)));
 			await locked(async (tx) => {
 				const rows = await tx.all<Row>(sql`SELECT * FROM gallery_image`);
 				const published = new Set<string>();
+				const unavailable = new Set<string>();
 				for (const row of rows) {
 					if (row.state === "deleting") await finishRemoval(tx, row);
 					else if (row.set_attempt) {
 						// Each member's file keeps the name of the try that wrote it.
 						for (const member of savedMembers(await setMembers(tx, row.job_id, row.set_attempt)))
 							published.add(memberName(row.job_id, member.writingAttempt, member.position));
-					} else if ((await entry((statement) => tx.get(statement), row)).available)
-						published.add(filename(row.job_id));
+					} else {
+						const current = await entry((statement) => tx.get(statement), row);
+						(current.available ? published : unavailable).add(filename(row.job_id));
+					}
 				}
 				for (const file of await readdir(directory, { withFileTypes: true })) {
 					const jobHash = imageFileJobHash(file.name);
 					if ((file.isFile() || file.isSymbolicLink()) && jobHash && !published.has(file.name)) {
 						await rm(join(directory, file.name), { force: true }).catch((error: unknown) => {
-							if (!charged.has(jobHash)) throw error;
+							if (!charged.has(jobHash) && !unavailable.has(file.name)) throw error;
 						});
 					}
 					// No attempt survives a restart, so every video scratch file is left over.
@@ -552,6 +551,16 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 				}
 				await syncDirectory(directory);
 			});
+		},
+		/** Called under Retry's write transaction while the unavailable row still owns this path. */
+		async retireUnavailableFile(id: string) {
+			try {
+				await rm(pathFor(id), { force: true });
+				await syncDirectory(directory);
+				return true;
+			} catch {
+				return false;
+			}
 		},
 		/** Account for all a finished attempt's files before reducing its durable staging charge. */
 		reconcileImageStaging(charge: StagingCharge, retained: readonly string[], bytes: number) {

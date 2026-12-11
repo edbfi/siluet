@@ -438,9 +438,11 @@ test("startup adds the image Save queue to the original v7 layout without replac
 				await db.run(sql`INSERT INTO owner VALUES(1,'creator','fixture',0)`);
 				await db.run(sql`UPDATE installation SET claimed=1`);
 				await db.run(sql`INSERT INTO image_job
-					(id,binding,provider,revision,quote,state,model,created_at,save_due,save_tries)
-					VALUES ('second','b','poyo',1,'{}','completed','seedream-5.5',2,3,1),
-					('first','a','poyo',1,'{}','completed','seedream-5.5',1,3,0)`);
+					(id,binding,provider,revision,quote,state,model,created_at,phase_changed_at,save_due,save_tries)
+					VALUES ('second','b','poyo',1,'{}','completed','seedream-5.5',1,20,20,0),
+					('first','a','poyo',1,'{}','completed','seedream-5.5',2,10,40,1),
+					('legacy-b','c','poyo',1,'{}','completed','seedream-5.5',25,NULL,26,0),
+					('legacy-a','d','poyo',1,'{}','completed','seedream-5.5',25,NULL,27,0)`);
 				await db.run(sql`DROP TABLE gallery_staging`);
 			});
 		} finally {
@@ -463,17 +465,40 @@ test("startup adds the image Save queue to the original v7 layout without replac
 				).toEqual([
 					{ job_id: "first", bytes: 0 },
 					{ job_id: "second", bytes: 0 },
+					{ job_id: "legacy-a", bytes: 0 },
+					{ job_id: "legacy-b", bytes: 0 },
 				]);
 				expect(
-					await db.get(sql`SELECT binding,save_tries FROM image_job WHERE id='second'`),
+					await db.get(sql`SELECT binding,save_tries,save_due FROM image_job WHERE id='first'`),
 				).toEqual({
-					binding: "b",
+					binding: "a",
 					save_tries: 1,
+					save_due: 40,
 				});
 			});
 			expect(await readFile(join(directory, "installation.id"), "utf8")).toBe(`v7\n${first.id}`);
+			await startup.use((db) =>
+				db.run(sql`UPDATE gallery_staging SET bytes=17 WHERE job_id='first'`),
+			);
 		} finally {
 			await startup.close();
+		}
+		const reopened = await openInstallation(directory);
+		try {
+			expect(await reopened.use(schemaFingerprint)).toBe(currentSchema);
+			expect(
+				await reopened.use((db) =>
+					db.all(sql`SELECT job_id, bytes
+				FROM gallery_staging ORDER BY position`),
+				),
+			).toEqual([
+				{ job_id: "first", bytes: 17 },
+				{ job_id: "second", bytes: 0 },
+				{ job_id: "legacy-a", bytes: 0 },
+				{ job_id: "legacy-b", bytes: 0 },
+			]);
+		} finally {
+			await reopened.close();
 		}
 	} finally {
 		await rm(directory, { recursive: true, force: true });

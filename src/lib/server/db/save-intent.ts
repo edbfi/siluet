@@ -93,6 +93,7 @@ export function saveIntentStore({ use }: Installation) {
 			bytes: number,
 			limit: number,
 			missing: boolean,
+			refresh?: () => boolean,
 		) {
 			const eligible = missing
 				? missingClaimable(id, now)
@@ -101,7 +102,10 @@ export function saveIntentStore({ use }: Installation) {
 				db.transaction(
 					async (tx) => {
 						if (!(await tx.get(sql`SELECT 1 FROM image_job WHERE ${eligible}`))) return;
-						if (!(await roomForImageSave(tx, id, bytes, limit))) return "capacity" as const;
+						const room = await roomForImageSave(tx, id, bytes, limit);
+						// A backoff can end while the transaction waits for the connection or reads.
+						if (refresh?.()) return "refresh" as const;
+						if (!room) return "capacity" as const;
 						const job = await tx.get<ImageJob>(sql`UPDATE image_job
 						SET save_attempt=${token}, save_claimed_at=${now} WHERE id=${id} RETURNING *`);
 						if (job) await chargeImageSave(tx, id, token, bytes);
@@ -239,25 +243,26 @@ export function saveIntentStore({ use }: Installation) {
 		 * Retry download or Download again: arm a failed, removed or missing result whose
 		 * link is unexpired, whose key is current and whose reads are not paused.
 		 */
-		retry(id: string, now: number) {
+		retry(id: string, now: number, retireUnavailableFile?: (id: string) => Promise<boolean>) {
 			return use((db) =>
 				db.transaction(
 					async (tx) => {
-						const eligible = sql`id=${id} AND ${retryableSql(now)} AND ${currentCredential}
-							AND save_attempt IS NULL`;
-						const missing = await tx.get(sql`SELECT 1 FROM image_job WHERE ${eligible}
-							AND save_hold IS NULL AND EXISTS (
-								SELECT 1 FROM gallery_image WHERE job_id=${id} AND state='unavailable'
-								AND (set_attempt IS NULL OR image_job.save_due IS NULL)
-							)`);
-						if (missing)
-							await tx.run(
-								sql`DELETE FROM gallery_image WHERE job_id=${id} AND state='unavailable' AND set_attempt IS NULL`,
-							);
+						const eligible = sql`image_job.id=${id} AND ${retryableSql(now)} AND ${currentCredential}
+							AND save_attempt IS NULL AND NOT ${finalSetOutcomeSql}`;
+						const missing = await tx.get<{ set_attempt: string | null }>(sql`SELECT g.set_attempt
+							FROM image_job JOIN gallery_image g ON g.job_id=image_job.id WHERE ${eligible}
+							AND save_hold IS NULL AND (g.set_attempt IS NULL OR save_due IS NULL)
+							AND g.state='unavailable'`);
+						if (missing?.set_attempt === null) {
+							// The unavailable row owns the old file until its removal is durable.
+							// A refused removal rolls no ownership into the staging queue.
+							if (!(await retireUnavailableFile?.(id))) return false;
+							await tx.run(sql`DELETE FROM gallery_image WHERE job_id=${id}`);
+						}
 						const armed =
 							await tx.get<ImageJob>(sql`UPDATE image_job SET save_hold=NULL, save_tries=0, save_outcome=NULL,
 							save_due=MAX(${now},COALESCE(next_read_at,0)), phase_changed_at=${now}
-							WHERE ${eligible} AND ${noGalleryItemSql} AND NOT ${finalSetOutcomeSql}
+							WHERE ${eligible} AND ${noGalleryItemSql}
 								AND (save_hold IN ('failed','removed') OR ${!!missing})
 							RETURNING *`);
 						if (armed && !isVideoJob(armed)) await enqueueImageSave(tx, id);

@@ -135,7 +135,7 @@ export function createAutoSave(
 	// The last pass left a due job waiting for a transfer slot.
 	let capped = false;
 
-	const expired = (job: ImageJob) => job.expires_at !== null && job.expires_at <= now();
+	const expired = (job: ImageJob, at = now()) => job.expires_at !== null && job.expires_at <= at;
 	const running = (video: boolean) =>
 		[...active.values()].filter((attempt) => attempt.transfer && attempt.video === video).length;
 
@@ -379,17 +379,36 @@ export function createAutoSave(
 		// A claim whose release failed belongs to no running attempt; clear it in this process.
 		await saves.clearAbandoned([...active.values()].map((entry) => entry.token));
 		if (shutdown.signal.aborted) return;
+		// Drop retained members when Remove, a new key or a hold stopped Save. Expiry can
+		// still publish retained members even while staging cleanup is blocked.
+		const retained = sets.ids();
+		let readable = retained.length ? await readability() : undefined;
+		for (const id of retained) {
+			if (active.has(id)) continue;
+			const job = await jobs.get(id);
+			if (!job || job.save_hold || job.save_due === null || (!expired(job) && !readable?.(job)))
+				await sets.discard(id);
+		}
+		const cleaning = new Set<string>();
+		const waiting: number[] = [];
+		for (const charge of await staging.charged()) {
+			if (shutdown.signal.aborted) return;
+			if (await reconcile(charge, now(), waiting)) cleaning.add(charge.job_id);
+		}
+
+		// Cleanup can take long enough for an older retry to become due.
 		const time = now();
 		const due = await saves.pendingSaves(time);
 		if (shutdown.signal.aborted) return;
-		const readable = due.length || sets.ids().length ? await readability() : () => false;
+		readable ??= due.length ? await readability() : nothing;
 		if (shutdown.signal.aborted) return;
 		capped = false;
 		const images = new Map<string, ImageJob>();
-		const waiting = [...missing.values()].map(({ due }) => due).filter((due) => due > time);
+		let nextEligibility = (await saves.nextDue(time)) ?? Infinity;
+		if (shutdown.signal.aborted) return;
 		for (const job of due) {
 			if (active.has(job.id)) continue;
-			if (expired(job)) {
+			if (expired(job, time)) {
 				if (!sets.deferred(job.id) || (job.save_due !== null && job.save_due <= time))
 					begin(job, true);
 			} else {
@@ -402,30 +421,23 @@ export function createAutoSave(
 			}
 		}
 		for (const [id, request] of [...missing]) {
-			if (active.has(id) || request.due > time) continue;
+			if (active.has(id)) continue;
+			if (request.due > time) {
+				nextEligibility = Math.min(nextEligibility, request.due);
+				continue;
+			}
 			const job = await jobs.get(id);
 			if (missing.get(id) !== request) continue;
 			const end = job ? linksExpireAt(job) : null;
 			if (!job || (end !== null && end <= time) || !(await saves.missingRetryable(id, time)))
 				missing.delete(id);
 			else {
-				if (end !== null) waiting.push(end);
+				if (end !== null) nextEligibility = Math.min(nextEligibility, end);
 				images.set(id, job);
 			}
 		}
-		// Drop retained members when Remove, a new key or a hold stopped Save. Expiry is handled
-		// above, even during a backoff or a read pause.
-		for (const id of sets.ids()) {
-			if (active.has(id)) continue;
-			const job = await jobs.get(id);
-			if (!job || job.save_hold || job.save_due === null || !readable(job)) await sets.discard(id);
-		}
 		const charges = await staging.queued([...images.keys()]);
-		const cleaning = new Set<string>();
-		for (const charge of charges) {
-			if (shutdown.signal.aborted) return;
-			if (await reconcile(charge, time, waiting)) cleaning.add(charge.job_id);
-		}
+		const refresh = () => now() >= nextEligibility;
 		for (const { job_id: id } of charges) {
 			if (shutdown.signal.aborted) return;
 			const job = images.get(id);
@@ -448,7 +460,19 @@ export function createAutoSave(
 					await saves.hold(id, token, "unsupported", time);
 				continue;
 			}
-			const admitted = await saves.claimImage(id, token, time, bytes, stagingLimit, !!request);
+			const admitted = await saves.claimImage(
+				id,
+				token,
+				time,
+				bytes,
+				stagingLimit,
+				!!request,
+				refresh,
+			);
+			if (admitted === "refresh") {
+				again = true;
+				return;
+			}
 			// Leave room for the oldest eligible waiter. A smaller request cannot overtake it.
 			if (admitted === "capacity") break;
 			if (request) missing.delete(id);
@@ -456,7 +480,7 @@ export function createAutoSave(
 		}
 		await staging.prune([...missing.keys()]);
 		clearTimeout(timer);
-		const next = Math.min((await saves.nextDue(time)) ?? Infinity, ...waiting);
+		const next = Math.min(nextEligibility, ...waiting);
 		if (next !== Infinity && !shutdown.signal.aborted)
 			// A far due time (such as a long Retry-After) wakes early and looks again.
 			timer = setTimeout(wake, Math.min(Math.max(0, next - now()), timerLimit)).unref();
@@ -505,7 +529,12 @@ export function createAutoSave(
 			if (shutdown.signal.aborted) return false;
 			// The original key must still decrypt, as the Jobs retry flag requires.
 			const job = await jobs.get(id);
-			if (!job || !(await readability())(job) || !(await saves.retry(id, now()))) return false;
+			if (
+				!job ||
+				!(await readability())(job) ||
+				!(await saves.retry(id, now(), storage.retireUnavailableFile))
+			)
+				return false;
 			deliveries.delete(id);
 			missing.delete(id);
 			await sets.discard(id);
@@ -588,7 +617,7 @@ export function createAutoSave(
 			missing.clear();
 			await sets.close();
 			// A refused cleanup leaves its durable charge for the next startup.
-			for (const charge of await staging.charges().catch(() => [])) {
+			for (const charge of await staging.charged().catch(() => [])) {
 				cleanupDue.delete(charge.job_id);
 				await reconcile(charge, now(), []);
 			}
