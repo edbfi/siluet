@@ -3,7 +3,7 @@
 // change to any of them makes an unclaimed Review stale.
 import { orderSentence } from "../image-studio/derived-review";
 import { seedreamEligibilityNote } from "../image-studio/seedream-options";
-import { derivedVerifiedOperations } from "../media-catalog/derived-verified";
+import { videoVerifiedOperations } from "../media-catalog/derived-verified";
 import { poyoAccessNote, toapisAccessNote } from "../media-catalog/eligibility";
 import { d4Wording } from "../media-catalog/filtering";
 import {
@@ -626,7 +626,7 @@ export function referenceStatements(
 
 /** A verified representative's own sentence: the classes it was verified for. */
 function verifiedSentence(row: VideoQueueRow) {
-	const verified = derivedVerifiedOperations.find(
+	const verified = videoVerifiedOperations.find(
 		({ key }) =>
 			key.provider === row.key.provider &&
 			key.model === row.key.model &&

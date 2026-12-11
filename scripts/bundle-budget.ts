@@ -251,6 +251,9 @@ import type { Plugin } from "vite";
  * Reusing the field tables for both providers' image rows and sharing the video cells' wire names
  * and values reduced the standalone M5 build to 710,043 emitted bytes, 14,949 under the ceiling.
  * Expanded rows retain their values and property order.
+ * The Wan 2.6 size admission on main at 07d799d emitted 723,338 bytes. Keeping video Review
+ * representatives out of the browser reduced that to 720,984 bytes, leaving 4,008 bytes
+ * under the same ceiling.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on

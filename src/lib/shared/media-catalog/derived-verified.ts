@@ -28,7 +28,8 @@ export type DerivedVerifiedOperation = {
 
 export const multipleOutputsClass = "more than one output";
 
-export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
+// Image Review reads the image representatives in the browser. Video Review runs on the server.
+export const imageVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 	{
 		key: briaWebpKey,
 		classes: [localWebpClass],
@@ -41,7 +42,91 @@ export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		profile: "poyo-kling-ordered-image-set",
 		evidence: { d4: "closed-absent", closedBy: "both" },
 	},
+	{
+		// More than one output on ToAPIs images (multi-output image sets spec, T2): Images 1–10,
+		// each image saved at its `image_index` with `failed_images` recorded by position.
+		key: {
+			provider: "toapis",
+			model: "minimax-h3-image",
+			route: "POST /v1/images/generations",
+			operation: "text-to-image",
+		},
+		classes: [
+			"enum",
+			"boolean",
+			"integer",
+			"custom size",
+			"typed custom ratio",
+			multipleOutputsClass,
+		],
+		profile: "toapis-minimax-h3-image-generate",
+		evidence: { d4: "open-absent" },
+	},
+	{
+		key: {
+			provider: "toapis",
+			model: "minimax-h3-image",
+			route: "POST /v1/images/generations",
+			operation: "reference-image-edit",
+		},
+		classes: ["more than 10 references"],
+		profile: "toapis-minimax-h3-image-edit",
+		evidence: { d4: "open-absent" },
+	},
+	{
+		// Booleans (`prompt_extend`) and integers (`seed`) on Poyo.ai images (G4).
+		key: {
+			provider: "poyo",
+			model: "qwen-image-2.1",
+			route: "POST /api/generate/submit",
+			operation: "text-to-image",
+		},
+		classes: ["boolean", "integer"],
+		profile: "qwen-image-2.1-generate",
+		evidence: { d4: "declared" },
+	},
+	{
+		// Custom WIDTHxHEIGHT sizes on Poyo.ai images (G6): "used exactly as given", within Gallery's
+		// limit, after the closed-absent acknowledgement.
+		key: {
+			provider: "poyo",
+			model: "mai-image-2.7",
+			route: "POST /api/generate/submit",
+			operation: "text-to-image",
+		},
+		classes: ["custom size"],
+		profile: "mai-image-2.7-generate",
+		evidence: { d4: "closed-absent", closedBy: "both" },
+	},
+	{
+		// 11–16 ordered references, at most 10 of them local files, on Poyo.ai image edits (G6b),
+		// after the closed-absent acknowledgement.
+		key: {
+			provider: "poyo",
+			model: "minimax-h3-image",
+			route: "POST /api/generate/submit",
+			operation: "reference-image-edit",
+		},
+		classes: ["more than 10 references"],
+		profile: "minimax-h3-image-edit",
+		evidence: { d4: "closed-absent", closedBy: "both" },
+	},
+	{
+		// A second-role reference input (`reference_image_urls`, 0–4 URLs or local files) beside one
+		// source image on Poyo.ai image edits (G6b), after the closed-absent acknowledgement.
+		key: {
+			provider: "poyo",
+			model: "ideogram-v4.6-edit",
+			route: "POST /api/generate/submit",
+			operation: "reference-image-edit",
+		},
+		classes: ["second-role reference"],
+		profile: "ideogram-v4.6-edit-references",
+		evidence: { d4: "closed-absent", closedBy: "both" },
+	},
+];
 
+export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 	{
 		// Optional seed and watermark on standard Mini text-to-video (G11a).
 		key: miniTextKey,
@@ -126,88 +211,6 @@ export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		evidence: { d4: "declared" },
 	},
 	{
-		// More than one output on ToAPIs images (multi-output image sets spec, T2): Images 1–10,
-		// each image saved at its `image_index` with `failed_images` recorded by position.
-		key: {
-			provider: "toapis",
-			model: "minimax-h3-image",
-			route: "POST /v1/images/generations",
-			operation: "text-to-image",
-		},
-		classes: [
-			"enum",
-			"boolean",
-			"integer",
-			"custom size",
-			"typed custom ratio",
-			multipleOutputsClass,
-		],
-		profile: "toapis-minimax-h3-image-generate",
-		evidence: { d4: "open-absent" },
-	},
-	{
-		key: {
-			provider: "toapis",
-			model: "minimax-h3-image",
-			route: "POST /v1/images/generations",
-			operation: "reference-image-edit",
-		},
-		classes: ["more than 10 references"],
-		profile: "toapis-minimax-h3-image-edit",
-		evidence: { d4: "open-absent" },
-	},
-	{
-		// Booleans (`prompt_extend`) and integers (`seed`) on Poyo.ai images (G4).
-		key: {
-			provider: "poyo",
-			model: "qwen-image-2.1",
-			route: "POST /api/generate/submit",
-			operation: "text-to-image",
-		},
-		classes: ["boolean", "integer"],
-		profile: "qwen-image-2.1-generate",
-		evidence: { d4: "declared" },
-	},
-	{
-		// Custom WIDTHxHEIGHT sizes on Poyo.ai images (G6): "used exactly as given", within Gallery's
-		// limit, after the closed-absent acknowledgement.
-		key: {
-			provider: "poyo",
-			model: "mai-image-2.7",
-			route: "POST /api/generate/submit",
-			operation: "text-to-image",
-		},
-		classes: ["custom size"],
-		profile: "mai-image-2.7-generate",
-		evidence: { d4: "closed-absent", closedBy: "both" },
-	},
-	{
-		// 11–16 ordered references, at most 10 of them local files, on Poyo.ai image edits (G6b),
-		// after the closed-absent acknowledgement.
-		key: {
-			provider: "poyo",
-			model: "minimax-h3-image",
-			route: "POST /api/generate/submit",
-			operation: "reference-image-edit",
-		},
-		classes: ["more than 10 references"],
-		profile: "minimax-h3-image-edit",
-		evidence: { d4: "closed-absent", closedBy: "both" },
-	},
-	{
-		// A second-role reference input (`reference_image_urls`, 0–4 URLs or local files) beside one
-		// source image on Poyo.ai image edits (G6b), after the closed-absent acknowledgement.
-		key: {
-			provider: "poyo",
-			model: "ideogram-v4.6-edit",
-			route: "POST /api/generate/submit",
-			operation: "reference-image-edit",
-		},
-		classes: ["second-role reference"],
-		profile: "ideogram-v4.6-edit-references",
-		evidence: { d4: "closed-absent", closedBy: "both" },
-	},
-	{
 		// Booleans (`audio`) and optional integer `seed` on Poyo.ai text-to-video (G7).
 		key: {
 			provider: "poyo",
@@ -244,25 +247,30 @@ export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		profile: "h3-max-references",
 		evidence: { d4: "declared" },
 	},
-	// Public-URL starting and ending frames on Poyo.ai video (G8): H3 Max's text keeps its
-	// descriptor, and its frame operations derive.
-	...(
-		[
-			["first-frame-to-video", "h3-max-animate"],
-			["first-and-last-frame-to-video", "h3-max-interpolate"],
-		] as const
-	).map(
-		([operation, profile]): DerivedVerifiedOperation => ({
-			key: {
-				provider: "poyo",
-				model: "h3-max",
-				route: "POST /api/generate/submit",
-				operation,
-			},
-			// Public frame links (G8) and local JPEG or PNG frames (G8c).
-			classes: ["frames", "local frames"],
-			profile,
-			evidence: { d4: "declared" },
-		}),
-	),
+	// H3 Max's starting and ending frames (G8, G8c); its text remains a released operation.
+	{
+		key: {
+			provider: "poyo",
+			model: "h3-max",
+			route: "POST /api/generate/submit",
+			operation: "first-frame-to-video",
+		},
+		classes: ["frames", "local frames"],
+		profile: "h3-max-animate",
+		evidence: { d4: "declared" },
+	},
+	{
+		key: {
+			provider: "poyo",
+			model: "h3-max",
+			route: "POST /api/generate/submit",
+			operation: "first-and-last-frame-to-video",
+		},
+		classes: ["frames", "local frames"],
+		profile: "h3-max-interpolate",
+		evidence: { d4: "declared" },
+	},
 ];
+
+export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] =
+	/* @__PURE__ */ imageVerifiedOperations.concat(videoVerifiedOperations);
