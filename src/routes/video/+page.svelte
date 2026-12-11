@@ -35,14 +35,16 @@ import {
 	reviewOnlyGroups,
 	videoRowLabel,
 } from "#lib/shared/media-catalog/picker-row.ts";
-import type { QueueKey, VideoQueueOperation } from "#lib/shared/media-catalog/queue-row.ts";
+import { videoQueueRows } from "#lib/shared/media-catalog/poyo-video-composer.ts";
+import {
+	type QueueKey,
+	sameQueueKey,
+	type VideoComposerRow,
+	type VideoQueueOperation,
+} from "#lib/shared/media-catalog/queue-row.ts";
 import type { RatioInput, RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import { releasedModels, releasedVideoOperations } from "#lib/shared/media-catalog/registry.ts";
-import {
-	type VideoComposerRow,
-	videoComposerRows,
-	videoQueueRowFor,
-} from "#lib/shared/media-catalog/video-queue.ts";
+import { expandToapisVideoComposerRows } from "#lib/shared/media-catalog/video-cells-projection.ts";
 import { localImageLimit } from "#lib/shared/media-staging/limits.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
 import { utcTime } from "#lib/shared/providers/inventory.ts";
@@ -150,8 +152,12 @@ let operation = $state.raw(
 	),
 );
 const current = $derived(controls(operation));
+const composerRows = $derived([
+	...videoQueueRows,
+	...expandToapisVideoComposerRows(data.toapisComposer),
+]);
 const initialDerived = untrack(() =>
-	data.initialDerived ? videoQueueRowFor(data.initialDerived) : undefined,
+	composerRows.find(({ key }) => data.initialDerived && sameQueueKey(key, data.initialDerived)),
 );
 let derivedRow = $state.raw<VideoComposerRow | null>(initialDerived ?? null);
 let derivedOptions = $state<Record<string, string | number | boolean>>(
@@ -279,7 +285,7 @@ const providerName = (provider: QueueKey["provider"]) =>
  * only (G8, G8b).
  */
 const derivedOperationsOf = (provider: QueueKey["provider"], model: string) =>
-	videoComposerRows
+	composerRows
 		.filter(
 			(row) =>
 				row.key.provider === provider &&
@@ -492,7 +498,7 @@ let reviewOnly = $state.raw<ReviewOnlyRow | null>(null);
 /** Changing a derived operation starts its options and media fields afresh. */
 function chooseDerived(provider: QueueKey["provider"], model: string, chosen: VideoQueueOperation) {
 	derivedRow =
-		videoComposerRows.find(
+		composerRows.find(
 			({ key }) => key.provider === provider && key.model === model && key.operation === chosen,
 		) ?? null;
 	if (derivedRow) derivedOptions = createDerivedVideoDraft(derivedRow).options;

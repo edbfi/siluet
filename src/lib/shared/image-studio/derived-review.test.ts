@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import openapi from "../../../../scripts/media-catalog/sources/poyo-openapi-2026-12-10.json";
-import { poyoAccessNote, toapisAccessNote } from "../media-catalog/eligibility";
 import { d4Disclosure } from "../media-catalog/filtering";
 import { queueRowFor, poyoQueueRows as queueRows } from "../media-catalog/image-queue";
 import type { ImageQueueRow } from "../media-catalog/queue-row";
+import { poyoAccessNote, toapisAccessNote } from "../media-catalog/review-evidence";
 import { createDerivedDraft } from "./derived";
 import {
 	derivedWording,
