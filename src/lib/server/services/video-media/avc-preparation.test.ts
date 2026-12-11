@@ -102,15 +102,41 @@ function coded(
 	i: number,
 	pps: number,
 	idr = i === 0,
-	{ first = 0, type = 2, field = "", redundant = "", idrId = 0, marking = idr ? "00" : "" } = {},
+	{
+		first = 0,
+		type = 2,
+		field = "",
+		redundant = "",
+		idrId = 0,
+		marking = idr ? "00" : "",
+		prediction = "",
+	} = {},
 ) {
 	const frame = idr ? "0000" : (i % 16).toString(2).padStart(4, "0");
 	const id = idr ? ue(idrId) : "";
-	// B direct prediction flag, then reference override and list modification flags for P/B.
-	const prediction = ["00", "1000", ""][type % 5];
-	const bits = `${ue(first)}${ue(type)}${ue(pps)}${frame}${field}${id}${redundant}${prediction}${marking}1${ue(1)}10101`;
+	// B direct prediction, then the reference override and list flags for P/B.
+	const predictionBits = prediction || ["00", "1000", ""][type % 5];
+	const bits = `${ue(first)}${ue(type)}${ue(pps)}${frame}${field}${id}${redundant}${predictionBits}${marking}1${ue(1)}10101`;
 	return nal(escapeNal(idr ? 0x65 : marking ? 0x41 : 0x01, bitBytes(bits)));
 }
+
+test.each([
+	["P list 0", 0, "0"],
+	["B list 1", 1, "100"],
+] as const)(
+	"a signalled %s needs a modification before its terminator",
+	async (_, type, prefix) => {
+		const source = layout([sequence(0)], ["68ce3c80"]);
+		const samples = Array.from({ length: 96 }, (_, i) => coded(i, 0));
+		for (const modification of ["", ue(0) + ue(0)]) {
+			samples[1] = coded(1, 0, false, { type, prediction: prefix + "1" + modification + ue(3) });
+			await checkPreparation(
+				clipWithSamples(samples, { source }),
+				modification ? undefined : "slice reference list modification",
+			);
+		}
+	},
+);
 
 function sequenceClip(change: string) {
 	// PPS IDs 0 and 1 select SPS 0. PPS ID 2 selects SPS 1.

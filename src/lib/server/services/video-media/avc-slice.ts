@@ -12,6 +12,7 @@ function referenceList(read: Reader, refs: number, maxPicNum: number) {
 	if (!read.bit()) return;
 	for (let i = 0; i <= refs; i++) {
 		const operation = read.ue();
+		// H.264 §7.4.3.1 forbids the terminator as the first operation in either list.
 		if (operation === 3 && i > 0) return;
 		check(operation <= 2 && i < refs, "slice reference list modification");
 		check(read.ue() < (operation === 2 ? 32 : maxPicNum), "slice reference picture number");
