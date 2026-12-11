@@ -29,7 +29,11 @@ import { createUploadProgress, type UploadProgressMap } from "./upload-progress"
 const pinPost: PinPost = (endpoint, bound) =>
 	typeof bound === "number"
 		? pinFilePost(endpoint, bound)
-		: pinUploadPost(endpoint, bound.bounds, { facts: bound.facts, signal: bound.signal });
+		: pinUploadPost(endpoint, bound.bounds, {
+				facts: bound.facts,
+				now: bound.now,
+				signal: bound.signal,
+			});
 
 type SendStop =
 	| { reason: "interrupted" }

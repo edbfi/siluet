@@ -83,6 +83,9 @@ const uploadDetail = {
 	bytesRead: int(0),
 	width: int(1, 1_000_000),
 	height: int(1, 1_000_000),
+	// Date's upper bound keeps every accepted timestamp convertible to UTC.
+	requestStartedAt: int(0, 8.64e15),
+	timeoutKind: set("dns", "connect", "stall", "receipt", "ceiling"),
 	timeoutMs: ms,
 	retryInMs: ms,
 	retryAfterMs: ms,

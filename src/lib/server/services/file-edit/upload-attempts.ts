@@ -42,6 +42,7 @@ import type { UploadProgressMap } from "./upload-progress";
 export type UploadPin = {
 	readonly bounds: UploadPostBounds;
 	readonly facts: UploadFacts;
+	readonly now: () => number;
 	readonly signal?: AbortSignal;
 };
 export type PinPost = (endpoint: string, bound: number | UploadPin) => Promise<CheckFetch>;
@@ -178,6 +179,8 @@ export async function uploadWithRetries(
 				firstPullMs: facts.firstPullMs,
 				sendMs: facts.sendMs,
 				receiptMs: facts.receiptMs,
+				requestStartedAt: facts.requestStartedAt,
+				timeoutKind: facts.timeoutKind,
 				timeoutMs: facts.timeoutMs,
 			}),
 			...detail,
@@ -195,8 +198,8 @@ export async function uploadWithRetries(
 			ids: { job: id, request: crypto.randomUUID() },
 			attempt: attempt === null ? null : { n: attempt, of: sentAttemptLimit },
 			http:
-				facts && attempt !== null
-					? { method: "POST", endpoint, status: facts.status, ms: facts.ms ?? 0 }
+				facts && facts.ms !== null && attempt !== null
+					? { method: "POST", endpoint, status: facts.status, ms: facts.ms }
 					: null,
 			detail: kept,
 			...(response && {
@@ -314,7 +317,7 @@ export async function uploadWithRetries(
 		}
 		const facts = createUploadFacts();
 		const read = await ctx
-			.pin(endpoint, { bounds, facts, signal: ctx.signal })
+			.pin(endpoint, { bounds, facts, now, signal: ctx.signal })
 			.catch((error: unknown) => error);
 		if (!isTransport(read)) {
 			const dns =
@@ -390,7 +393,7 @@ export async function uploadWithRetries(
 		const attempt = sent + 1;
 		if (!started) {
 			started = true;
-			event("upload.started", null, attempt, {});
+			event("upload.started", null, attempt, { requestStartedAt: facts.requestStartedAt });
 		}
 		const outcome = await drain(
 			handoff.receipt.catch(() => ({ kind: "unknown" }) as const),
