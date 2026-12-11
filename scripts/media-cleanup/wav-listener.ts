@@ -16,7 +16,7 @@ export async function connectWavOwner(origin: string, token: string, clean: bool
 	const client = await createOwnerClient(origin);
 	await client.claim(token, "owner", crypto.randomUUID());
 	if (!clean) {
-		const settings = await fetch(`${origin}/settings/privacy`, {
+		const settings = await fetch(`${origin}/settings/privacy?/cleaning`, {
 			method: "POST",
 			headers: client.headers(),
 			body: new URLSearchParams({ expectedRevision: "0" }),

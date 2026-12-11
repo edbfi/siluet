@@ -238,7 +238,10 @@ export function resolveDerived(
 			Object.hasOwn(request.body.input, "kling_elements"))
 	)
 		return null;
-	return validDerivedBody(live.key, schemas, request) ? { row, request } : null;
+	// `options` are the reviewed values, with any count validation supplied, for the saved draft.
+	return validDerivedBody(live.key, schemas, request)
+		? { row, request, options: validated.draft.options }
+		: null;
 }
 
 /** Check the exact provider request at Review and again after filling staged references. */

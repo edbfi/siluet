@@ -48,7 +48,7 @@ test("pages, endpoints, redirects and refusals send the frame, sniffing and refe
 		const wrongHost = await get("/", { host: "localhost" });
 		expect(wrongHost.status()).toBe(403);
 		expectBaseline(wrongHost, "deny");
-		const crossOrigin = await page.request.post(`${origin}/settings/privacy`, {
+		const crossOrigin = await page.request.post(`${origin}/settings/privacy?/cleaning`, {
 			headers: { origin: "http://localhost" },
 			form: {},
 		});

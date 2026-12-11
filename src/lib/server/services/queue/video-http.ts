@@ -24,7 +24,10 @@ export async function videoAction({ request, locals }: RequestEvent, action: "re
 					? 429
 					: result.error === "stale"
 						? 409
-						: 400
+						: // Shutting down: nothing was sent, and the owner stays signed in.
+							result.error === "closing"
+							? 503
+							: 400
 				: 200,
 	});
 }
