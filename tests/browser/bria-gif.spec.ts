@@ -3,8 +3,9 @@ import { readFile } from "node:fs/promises";
 import { type APIResponse, expect, type Page, type Route } from "@playwright/test";
 import sharp from "sharp";
 import type { StageDescriptor } from "../../src/lib/shared/image-studio/file-edit";
-import { briaWebpKey } from "../../src/lib/shared/image-studio/local-webp";
+import { briaWebpKey, qwenWebpKey } from "../../src/lib/shared/image-studio/local-webp";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
+import { maxLocalGifBytes } from "../../src/lib/shared/media-staging/limits";
 import { briaGif, gifComment, gifFilename, gifForReview, gifMarker } from "../fixtures/bria-gif";
 import { providerFixtureKeys, type startProviderFixtures } from "../fixtures/provider-connections";
 import { editedImagePath } from "../fixtures/reference-edit";
@@ -12,7 +13,7 @@ import { type Outcome, withEditStudio } from "./edit-studio-fixture";
 import { ownerRequest } from "./owner-session";
 import { test } from "./studio-test";
 
-const buildRoot = process.env.SILUET_BRIA_GIF_FIXTURE_BUILD;
+const gifEvidence = "verified on Poyo.ai for local GIF using recording-provider fixtures";
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 type ProviderRequests = ReturnType<typeof startProviderFixtures>["requests"];
 const providerPosts = (requests: ProviderRequests) =>
@@ -24,47 +25,88 @@ async function stage(page: Page, origin: string, buffer: Buffer) {
 	});
 }
 
-test("Bria GIF held build refuses direct staging and Review", async ({ page }) => {
+test("Bria GIF admits one bounded reference and refuses neighboring keys at Review and Queue", async ({
+	page,
+}) => {
 	await withEditStudio(page, "poyo", "completed", async ({ origin, fixtures, post }) => {
 		await page.goto(`${origin}/image`);
-		await page.getByLabel("Model", { exact: true }).selectOption("poyo:bria-rmbg-3.0");
+		const model = page.getByLabel("Model", { exact: true });
 		const slot = page.getByLabel("Reference image 1", { exact: true });
+		await model.selectOption("poyo:bria-rmbg-3.0");
+		await expect(slot).toHaveAttribute("accept", /image\/gif/);
+		await model.selectOption("poyo:seedream-5.0-pro-edit");
+		await expect(slot).toBeVisible();
 		await expect(slot).not.toHaveAttribute("accept", /gif/i);
-		const { original } = gifForReview();
+		const { original, cleaned } = gifForReview();
+		const oversized = Buffer.alloc(maxLocalGifBytes + 1);
+		original.copy(oversized);
+		const tooLarge = await stage(page, origin, oversized);
+		expect(tooLarge.status()).toBe(422);
+		expect(await tooLarge.json()).toMatchObject({
+			code: "declined",
+			error: expect.stringContaining("The GIF exceeds 10 MB."),
+		});
 		const response = await stage(page, origin, original);
-		expect(response.status()).toBe(422);
-		expect(await response.json()).toMatchObject({ code: "format" });
-		const forged = {
-			draft: crypto.randomUUID(),
-			handle: crypto.randomUUID(),
-			deadline: Date.now() + 60_000,
+		expect(response.ok()).toBe(true);
+		const prepared: { stage: StageDescriptor; shape: { width: number; height: number } } =
+			await response.json();
+		expect(prepared.shape).toEqual({ width: 2, height: 1 });
+		expect(prepared.stage).toMatchObject({
 			mime: "image/gif",
-			size: original.length,
-			digest: sha(original),
+			size: cleaned.length,
+			digest: sha(cleaned),
 			transform: "none",
+		});
+		const draft = {
+			model: briaWebpKey.model,
+			operation: briaWebpKey.operation,
+			prompt: "",
+			options: {},
+			references: [{ kind: "file", stage: prepared.stage }],
 		};
-		const refused = await post("/image/file-review", {
+		const request = {
 			operationKey: briaWebpKey,
-			draft: {
-				model: briaWebpKey.model,
-				operation: briaWebpKey.operation,
-				prompt: "",
-				options: {},
-				references: [{ kind: "file", stage: forged }],
-			},
+			draft,
 			count: 1,
 			retryLimit: 0,
 			acceptUnknown: false,
-		});
-		expect(refused.status()).toBe(400);
-		expect([fixtures.uploads.length, fixtures.submissions.length]).toEqual([0, 0]);
+		};
+		const review = await post("/image/file-review", request);
+		expect(review.ok()).toBe(true);
+		const { token } = (await review.json()) as { token: string };
+		expect(token).toEqual(expect.any(String));
+
+		const link = { kind: "url", url: "https://files.example.org/other.png" };
+		const refused = [
+			{ ...request, draft: { ...draft, references: [...draft.references, link] } },
+			{ ...request, draft: { ...draft, guides: [link] } },
+			...[
+				{ ...briaWebpKey, model: "seedream-5.0-pro-edit", operation: "reference-image-edit" },
+				qwenWebpKey,
+			].map((key) => ({
+				...request,
+				operationKey: key,
+				draft: { ...draft, model: key.model, operation: key.operation },
+			})),
+		];
+		for (const candidate of refused) {
+			expect((await post("/image/file-review", candidate)).status()).toBe(400);
+			expect(
+				(
+					await post("/image/file-queue", {
+						...candidate,
+						token,
+						acknowledgeD4: true,
+						acceptUnknown: true,
+					})
+				).status(),
+			).toBe(400);
+		}
+		expect(providerPosts(fixtures.requests)).toEqual([]);
 	});
 });
 
-test("Bria GIF fixture shows a pending and then declined attachment in the file slot", async ({
-	page,
-}) => {
-	test.skip(!buildRoot, "Requires the isolated built GIF qualification fixture.");
+test("Bria GIF shows a pending and then declined attachment in the file slot", async ({ page }) => {
 	await page.addInitScript(() => {
 		const guard: ProxyHandler<typeof createImageBitmap | typeof URL.createObjectURL> = {
 			apply(target, receiver, args) {
@@ -78,68 +120,107 @@ test("Bria GIF fixture shows a pending and then declined attachment in the file 
 		window.createImageBitmap = new Proxy<typeof createImageBitmap>(window.createImageBitmap, guard);
 		URL.createObjectURL = new Proxy<typeof URL.createObjectURL>(URL.createObjectURL, guard);
 	});
-	await withEditStudio(
+	await withEditStudio(page, "poyo", "completed", async ({ origin, fixtures }) => {
+		const reply = Promise.withResolvers<void>();
+		const prepared = Promise.withResolvers<void>();
+		const endpoint = /^\/image\/files\/[0-9a-f-]+$/;
+		await page.route(
+			(url) => url.origin === origin && endpoint.test(url.pathname),
+			async (route) => {
+				if (route.request().method() !== "POST") return route.fallback();
+				const response = await route.fetch();
+				prepared.resolve();
+				await reply.promise;
+				await route.fulfill({ response });
+			},
+		);
+		await page.goto(`${origin}/image`);
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:bria-rmbg-3.0");
+		const file = page.getByLabel("Reference image 1", { exact: true });
+		const preview = page.getByRole("figure").filter({ hasText: gifFilename });
+		const message = "GIF previews appear in Review after verification.";
+		const review = page.getByRole("button", { name: "Review request", exact: true });
+		const staged = page.waitForResponse(
+			(response) =>
+				response.request().method() === "POST" && endpoint.test(new URL(response.url()).pathname),
+		);
+		try {
+			await file.setInputFiles({
+				name: gifFilename,
+				mimeType: "image/gif",
+				buffer: briaGif({ extraImage: true }),
+			});
+			await prepared.promise;
+			await expect(file).toHaveAccessibleDescription(/Sending to Siluet|Waiting for Siluet/);
+			await expect.soft(preview).toContainText(message);
+			await expect(page.locator("[data-studio-contract]")).toContainText(gifEvidence);
+			await expect(review).toHaveCount(0);
+			await expect(preview.getByRole("img")).toHaveCount(0);
+		} finally {
+			reply.resolve();
+		}
+		const response = await staged;
+		expect(response.status()).toBe(422);
+		expect(await response.json()).toMatchObject({ code: "declined" });
+		await expect(file).toHaveAccessibleDescription(
+			/The GIF is not a supported complete single-frame image/,
+		);
+		await expect.soft(preview).toContainText(message);
+		await expect(page.locator("[data-studio-contract]")).toContainText(gifEvidence);
+		await expect(review).toHaveCount(0);
+		await expect(preview.getByRole("img")).toHaveCount(0);
+		await expect(page.locator("[data-raw-gif-preview]")).toHaveCount(0);
+		expect([fixtures.uploads.length, fixtures.submissions.length]).toEqual([0, 0]);
+	});
+});
+
+for (const state of ["disconnected", "expired"] as const) {
+	test(`Bria GIF identifies the fixture qualification when Review is ${state}`, async ({
 		page,
-		"poyo",
-		"completed",
-		async ({ origin, fixtures }) => {
-			const reply = Promise.withResolvers<void>();
-			const prepared = Promise.withResolvers<void>();
-			const endpoint = /^\/image\/files\/[0-9a-f-]+$/;
-			await page.route(
-				(url) => url.origin === origin && endpoint.test(url.pathname),
-				async (route) => {
-					if (route.request().method() !== "POST") return route.fallback();
-					const response = await route.fetch();
-					prepared.resolve();
-					await reply.promise;
-					await route.fulfill({ response });
-				},
-			);
+	}) => {
+		await withEditStudio(page, "poyo", "completed", async ({ origin, fixtures }) => {
+			if (state === "disconnected") {
+				const removed = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
+					headers: { origin, accept: "text/html" },
+					form: { provider: "poyo" },
+				});
+				expect(removed.ok()).toBe(true);
+			} else {
+				await page.clock.install();
+			}
 			await page.goto(`${origin}/image`);
 			await page.getByLabel("Model", { exact: true }).selectOption("poyo:bria-rmbg-3.0");
 			const file = page.getByLabel("Reference image 1", { exact: true });
-			const preview = page.getByRole("figure").filter({ hasText: gifFilename });
-			const message = "GIF previews appear in Review after verification.";
-			const review = page.getByRole("button", { name: "Review request", exact: true });
-			const staged = page.waitForResponse(
-				(response) =>
-					response.request().method() === "POST" && endpoint.test(new URL(response.url()).pathname),
-			);
-			try {
-				await file.setInputFiles({
-					name: gifFilename,
-					mimeType: "image/gif",
-					buffer: briaGif({ extraImage: true }),
-				});
-				await prepared.promise;
-				await expect(file).toHaveAccessibleDescription(/Sending to Siluet|Waiting for Siluet/);
-				await expect.soft(preview).toContainText(message);
-				await expect(review).toHaveCount(0);
-				await expect(preview.getByRole("img")).toHaveCount(0);
-			} finally {
-				reply.resolve();
+			await file.setInputFiles({
+				name: gifFilename,
+				mimeType: "image/gif",
+				buffer: gifForReview().original,
+			});
+			await expect(file).toHaveAccessibleDescription(/Cleaned copy ready/);
+			const review = page.getByRole("region", { name: "Review request", exact: true });
+			if (state === "expired") {
+				const signed = page.waitForResponse(
+					(response) =>
+						response.url() === `${origin}/image/file-review` &&
+						response.request().method() === "POST",
+				);
+				await review.getByRole("button", { name: "Review request", exact: true }).click();
+				const response = await signed;
+				expect(response.ok()).toBe(true);
+				const { files } = await response.json();
+				await expect(review.getByLabel(d4Acknowledgement("both"), { exact: true })).toBeVisible();
+				// Trigger the Review's focus check without advancing unrelated timers.
+				await page.clock.setSystemTime(files[0].stage.deadline + 1);
+				await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+				await expect(review.getByText(/File Review expired/)).toBeVisible();
 			}
-			const response = await staged;
-			expect(response.status()).toBe(422);
-			expect(await response.json()).toMatchObject({ code: "declined" });
-			await expect(file).toHaveAccessibleDescription(
-				/The GIF is not a supported complete single-frame image/,
-			);
-			await expect.soft(preview).toContainText(message);
-			await expect(review).toHaveCount(0);
-			await expect(preview.getByRole("img")).toHaveCount(0);
-			await expect(page.locator("[data-raw-gif-preview]")).toHaveCount(0);
-			expect([fixtures.uploads.length, fixtures.submissions.length]).toEqual([0, 0]);
-		},
-		undefined,
-		undefined,
-		{ buildRoot },
-	);
-});
+			await expect(review.locator("[data-studio-contract]")).toContainText(gifEvidence);
+			expect(providerPosts(fixtures.requests)).toEqual([]);
+		});
+	});
+}
 
 test("Run again adopts a Bria GIF only after preparation succeeds", async ({ page }) => {
-	test.skip(!buildRoot, "Requires the isolated built GIF qualification fixture.");
 	const ordinaryPrompt = "An ordinary Image draft kept beside Bria history";
 	const freshName = "fresh-bria-reference.gif";
 	const stagePath = /^\/image\/files\/[0-9a-f-]+$/;
@@ -357,7 +438,7 @@ test("Run again adopts a Bria GIF only after preparation succeeds", async ({ pag
 		},
 		undefined,
 		undefined,
-		{ buildRoot, privateMarkers: [gifFilename, gifMarker, freshName, ordinaryPrompt] },
+		{ privateMarkers: [gifFilename, gifMarker, freshName, ordinaryPrompt] },
 	);
 });
 
@@ -370,8 +451,7 @@ const scenarios = [
 ] as const satisfies readonly { name: string; clean: boolean; outcome: Outcome }[];
 
 for (const { name, clean, outcome } of scenarios) {
-	test(`Bria GIF fixture uses the exact reviewed bytes for ${name}`, async ({ page }) => {
-		test.skip(!buildRoot, "Requires the isolated built GIF qualification fixture.");
+	test(`Bria GIF uses the exact reviewed bytes for ${name}`, async ({ page }) => {
 		const missingLink = outcome === "link-missing-once";
 		const failedTransfer = outcome === "media-unavailable";
 		const interrupted = outcome === "crash-after-acceptance";
@@ -418,6 +498,8 @@ for (const { name, clean, outcome } of scenarios) {
 					clean ? /Cleaned copy ready/ : /File checked · Not cleaned/,
 				);
 				const review = page.getByRole("region", { name: "Review request", exact: true });
+				const contract = review.locator("[data-studio-contract]");
+				await expect(contract).toContainText(gifEvidence);
 				const signed = page.waitForResponse(
 					(response) =>
 						response.url() === `${origin}/image/file-review` &&
@@ -427,6 +509,7 @@ for (const { name, clean, outcome } of scenarios) {
 				const response = await signed;
 				expect(response.ok()).toBe(true);
 				const { token, files, requiresConsent } = await response.json();
+				await expect(contract).toContainText(gifEvidence);
 				const reviewed = response.request().postDataJSON();
 				const staged = files[0].stage;
 				const expected = clean ? cleaned : original;
@@ -621,7 +704,6 @@ for (const { name, clean, outcome } of scenarios) {
 			undefined,
 			undefined,
 			{
-				buildRoot,
 				provider: {
 					retryFirstUpload: true,
 					resultPng: new Uint8Array(png),

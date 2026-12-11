@@ -11,9 +11,30 @@
 	"supportProfiles": {
 		"bria-local-webp": {
 			"addedSinceBaseline": true,
-			"review": "derived Bria background removal with one verified still WebP, closed-absent D4 acknowledgement, and separate acceptance for unknown quotes",
-			"queue": "one staged upload and one reviewed edit with a balance-verified Poyo key, zero retries",
-			"optionCoverage": "partial"
+			"review": "derived Bria background removal with one verified still WebP or single-frame GIF, closed-absent D4 acknowledgement, and separate acceptance for unknown quotes",
+			"queue": "one verified staged upload to image_urls[0] and one reviewed edit with a balance-verified Poyo key. Only the upload may retry",
+			"optionCoverage": "partial",
+			"qualification": {
+				"run": "https://github.com/edbfi/siluet/actions/runs/48774670072",
+				"head": "111b1405a735819efd9b051e3aa1a53674585b48",
+				"tree": "c88ca76f3d41d70848b883b9ca82a53293769de6",
+				"profile": "single-frame-gif-v1",
+				"slot": "image_urls[0]",
+				"sources": {
+					"model": {
+						"url": "https://docs.poyo.ai/api-manual/image-series/bria-rmbg-3-0.md",
+						"sha256": "a179cea61c53210d42b3f9d798c983b973b75b3cfcc7b1df04b94c7ce1625aea"
+					},
+					"upload": {
+						"url": "https://docs.poyo.ai/api-manual/file-series/upload-stream.md",
+						"sha256": "3211049805b24832606b766a66fcc59a7feac5599106e5bcfd3116155bb20499"
+					},
+					"status": {
+						"url": "https://docs.poyo.ai/api-manual/task-management/status.md",
+						"sha256": "540295769ceee3d41c3b866f45086b10514ade31487a3877d4a7db11766cdcbb"
+					}
+				}
+			}
 		},
 		"qwen-local-webp": {
 			"addedSinceBaseline": true,

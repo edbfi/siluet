@@ -684,7 +684,6 @@ async function createStagedPreparation(
 	const stages = createStages(await scratch.scope("image"));
 	const scope = { owner: "fixture", session: "fixture", draft: crypto.randomUUID() };
 	const prepareMedia = modules.createMediaPreparation(installation, {
-		allowGif: gif === true,
 		readCleaning: async () => ({ enabled, revision: 0 }),
 	});
 	return {

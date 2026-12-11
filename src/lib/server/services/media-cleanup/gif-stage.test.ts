@@ -30,7 +30,6 @@ test.each([true, false])(
 				const signal = new AbortController();
 				const scope = { owner: "fixture", session: "fixture", draft: crypto.randomUUID() };
 				const prepare = createMediaPreparation(installation, {
-					allowGif: true,
 					readCleaning: async () => ({ enabled: clean, revision: 0 }),
 				});
 				const commit: Parameters<typeof prepare>[2] = (media, stop) =>

@@ -72,7 +72,21 @@ For Bria GIF, have the upload fixture echo an original comment or cleaned palett
 
 In the built app, run both modes through automatic verified Save, offline reopen after restart and byte-identical result download in Chromium and Firefox. For GIF, measure preparation and the combined Gallery workload on the same hosted runners and ceilings as still WebP, including worst-case admitted canvas, encoded bytes and comment data, and verify reservations return after refusal and cancellation. The existing [Gallery output rules](SPEC-catalog-engine.md#images-and-still-webp-g1) continue to hold GIF and animated WebP results.
 
-Bind qualification to the exact key, slot and pinned official sources beside the adapter test and in the ledger. On 2026-12-10 the Qwen model Markdown hashed to `f60fb7ea…1619`, ToAPIs image upload to `add2b175…8199`, image status to `0b5564d8…b018` and HappyWan to `7b67eb41…9c5c`. Review the image upload guide's changed digest when pinning the test. Bria's existing [model, upload and status pins](SPEC-catalog-engine.md#local-webp-on-poyoai-bria-rmbg-30) still match. Each production-qualified representative clears one B-local item for its family and kind. Regenerate and check the [inventory](catalog-engine-inventory.md#documented-webp-and-gif-image-inputs) against the implementation base. Other local files need exact-key admission. Public links keep their unchecked transport and separate dispositions, including GIF entries for Poyo.ai frame roles.
+Bind qualification to the exact key, slot and pinned official sources beside the adapter test and in the ledger. On 2026-12-10 the Qwen model Markdown hashed to `f60fb7ea…1619`, ToAPIs image upload to `add2b175…8199`, image status to `0b5564d8…b018` and HappyWan to `7b67eb41…9c5c`. Review the image upload guide's changed digest when pinning the test. Each production-qualified representative clears one B-local item for its family and kind. Regenerate and check the [inventory](catalog-engine-inventory.md#documented-webp-and-gif-image-inputs) against the implementation base. Other local files need exact-key admission. Public links keep their unchecked transport and separate dispositions, including GIF entries for Poyo.ai frame roles.
+
+#### Bria GIF admission
+
+The sole `input.image_urls[0]` slot on Bria background removal accepts a local `single-frame-gif-v1` in either cleaning mode. The same D4, price consent and current Review requirements apply as for still WebP. Only the upload can retry. ToAPIs image GIF, GIF on other local input keys, multiframe GIF and GIF results remain held. [Bria still WebP](SPEC-catalog-engine.md#local-webp-on-poyoai-bria-rmbg-30)
+
+PR #223 qualified the path on hosted merge `111b1405a735819efd9b051e3aa1a53674585b48`. Its tree `c88ca76f3d41d70848b883b9ca82a53293769de6` matches the squash commit `832ff4b`. Hosted CI passed the full Gallery jobs in Chromium (13m 28s) and Firefox (11m 16s), including setup. All 24 GIF resource measurements passed. The GIF/LZW fixtures were a 4,000 × 4,000 raster at 9,965,366 bytes with one comment byte, and a 976 × 16,384 interlaced raster at 9,990,550 bytes with 8 MiB of comments. Each runner measured both modes and fixtures in isolation and with Gallery contention. The combined cases sampled two active native decode pipelines with two Gallery reads held. [PR #223](https://github.com/edbfi/siluet/pull/223) · [Hosted CI](https://github.com/edbfi/siluet/actions/runs/48774670072)
+
+| Hosted runner | Longest preparation | Combined peak RSS |
+| --- | ---: | ---: |
+| Linux x64 | 719 ms | 1,650 MiB |
+| Linux arm64 | 732 ms | 1,741 MiB |
+| macOS arm64 | 1,030 ms | 1,547 MiB |
+
+CI measures the same budgets on all three platforms and runs the GIF journeys on the ordinary build. Before admission, the model, upload and status pages matched the 2026-12-11 pins. Admission clears Poyo.ai image × local GIF, reducing B-local from 5 to 4 and tag blockers from 556 to 555 at the implementation base. Qualification and admission incurred zero provider spend. [Ledger](media-catalog.v1.json)
 
 ## Tools and release checks
 
