@@ -14,7 +14,7 @@ import { billedTierOf } from "../media-catalog/billed-tier";
 import { combinationApplies } from "../media-catalog/combination";
 import { d4Wording } from "../media-catalog/filtering";
 import { imageCountFor, imagesField } from "../media-catalog/image-counts";
-import { imageVerifiedOperations, multipleOutputsClass } from "../media-catalog/image-verified";
+import { imageReviewRepresentatives, multipleOutputsClass } from "../media-catalog/image-verified";
 import {
 	type QueueField,
 	type QueueReferences,
@@ -42,8 +42,7 @@ import {
 import { localGifClass } from "./bria-gif";
 import { fieldLabel, withImages } from "./derived";
 import { editDisclosure } from "./edit-disclosure";
-import { isQwenWebpKey, localWebpClass } from "./local-webp";
-import { qwenNegativePromptKey } from "./qwen-negative-prompt";
+import { localWebpClass } from "./local-webp";
 import { seedreamEligibilityNote } from "./seedream-options";
 
 export const poyoSchemaSentence = (revision: string, publishedAt: string) =>
@@ -61,7 +60,7 @@ function toapisPage(row: ReviewedRow) {
 
 /** A verified representative's own sentence: the classes it was verified for. */
 function verifiedSentence(row: ReviewedRow, schemaSentence: string, localGif: boolean) {
-	const verified = imageVerifiedOperations.find(({ key }) => sameQueueKey(key, row.key));
+	const verified = imageReviewRepresentatives.find(({ key }) => sameQueueKey(key, row.key));
 	if (!verified) return null;
 	// Keep existing signed wording for other inputs to the same operation.
 	const classes = verified.classes.filter((name) =>
@@ -79,10 +78,7 @@ function verifiedSentence(row: ReviewedRow, schemaSentence: string, localGif: bo
 	const joined = classes.join(" and ");
 	const named = classes.every((name) => inputs.has(name)) ? joined : `${joined} options`;
 	if (row.key.provider === "toapis") {
-		const method =
-			isQwenWebpKey(row.key) || sameQueueKey(row.key, qwenNegativePromptKey)
-				? " using recording-provider fixtures"
-				: "";
+		const method = verified.recordingFixture ? " using recording-provider fixtures" : "";
 		return `${row.key.model} is verified on ToAPIs for ${named}${method}. ${toapisPage(row)}`;
 	}
 	const method = localGif ? " using recording-provider fixtures" : "";

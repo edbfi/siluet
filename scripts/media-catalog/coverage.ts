@@ -15,6 +15,7 @@ import {
 import { retiredVideoPages } from "../../src/lib/server/providers/toapis/retired-video";
 import { isKlingSet } from "../../src/lib/shared/gallery/kling-image-set";
 import { referenceCap } from "../../src/lib/shared/image-studio/references";
+import { imageVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
 import {
 	imageOperations,
 	manyReferencesClass,
@@ -26,10 +27,7 @@ import {
 	videoQualifiedClasses,
 } from "../../src/lib/shared/media-catalog/eligibility";
 import { isFrameOperation, operationRoles } from "../../src/lib/shared/media-catalog/frame-roles";
-import {
-	imageVerifiedOperations,
-	multipleOutputsClass,
-} from "../../src/lib/shared/media-catalog/image-verified";
+import { multipleOutputsClass } from "../../src/lib/shared/media-catalog/image-verified";
 import type { QueueOperation } from "../../src/lib/shared/media-catalog/queue-row";
 import { undocumentedTiers } from "../../src/lib/shared/media-catalog/rules";
 import type { ToapisPage } from "../../src/lib/shared/media-catalog/toapis/descriptor";

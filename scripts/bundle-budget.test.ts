@@ -164,7 +164,7 @@ test("projections served in page data stay out of client chunks", () => {
 	}
 });
 
-test("full video evidence stays out of client chunks", () => {
+test("full derived verification and video evidence stay out of client chunks", () => {
 	for (const file of ["derived-verified.ts", "toapis-video-rows.ts"]) {
 		const path = `src/lib/shared/media-catalog/${file}`;
 		const evidence = { "video.js": { type: "chunk", code: "x", moduleIds: [`/repo/${path}`] } };

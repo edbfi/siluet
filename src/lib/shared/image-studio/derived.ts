@@ -853,6 +853,8 @@ export function resetAnnouncement({ wire, from, to, because }: ResetChange) {
 
 /** The help under an optional field: what leaving it empty does. */
 export function optionalHelp(field: QueueField) {
+	if (field.kind === "free-text")
+		return `Describe what to avoid in up to ${field.maxLength} characters.`;
 	if (field.wire === "seed") return "Leave it empty for a random seed.";
 	return field.omitted
 		? `Leave it empty for the model default: ${field.omitted}.`

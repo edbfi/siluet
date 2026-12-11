@@ -79,6 +79,9 @@ test("Qwen negative prompt reviews, queues and saves a verified image for offlin
 		await expect(input).toHaveCount(0);
 		await operation.selectOption("text-to-image");
 		await expect(input).toHaveValue("");
+		await expect(input).toHaveAccessibleDescription(
+			"Describe what to avoid in up to 500 characters.",
+		);
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 
 		const review = page.getByRole("region", { name: "Review request" });
@@ -96,6 +99,10 @@ test("Qwen negative prompt reviews, queues and saves a verified image for offlin
 		const preview = review.locator("pre code");
 		await expect(preview).toContainText('"prompt_extend": true');
 		await expect(preview).not.toContainText("negative_prompt");
+		await input.fill(" \t\n ");
+		await expect(preview).not.toContainText("negative_prompt");
+		await input.fill("-001");
+		await expect(preview).toContainText('"negative_prompt": "-001"');
 		await input.fill(negative);
 		await expect(preview).toContainText("[URL hidden]");
 		await expect(preview).not.toContainText("negative-prompt-secret");

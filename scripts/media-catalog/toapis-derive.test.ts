@@ -73,7 +73,7 @@ test("only standard Qwen text generation offers the optional 500-character negat
 	const privateUrl = "https://example.test/secret?token=private-qwen";
 	const withUrl = requestFor(`  Avoid ${privateUrl}\nand blur.  `);
 	const review = createImageReview(
-		{ provider: "toapis", operation: "generate", references: [], fields: row.fields },
+		{ provider: "toapis", operation: "generate", references: [] },
 		withUrl,
 	);
 	expect(review.outgoing.body).toMatchObject({
