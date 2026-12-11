@@ -66,7 +66,10 @@ test("Gallery tiles and the viewer download the original image, and Jobs downloa
 		const article = page.getByRole("article");
 		const library = article.locator("[data-library]");
 		await expect(library).toHaveText("Saved", { timeout: 20_000 });
-		await expect(library).toHaveAttribute("aria-live", "polite");
+		await expect(page.getByRole("region", { name: "Activity" }).getByRole("log")).toHaveAttribute(
+			"aria-live",
+			"polite",
+		);
 		expect(media()).toBe(1);
 
 		// Every available tile and the viewer download the authenticated copy under the short job id.

@@ -1,4 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
+import type { RecentPhase, SaveFailure } from "../../shared/activity/activity";
 import type { ProviderId } from "../../shared/providers/connections";
 import type { FilePhase } from "./file-attempt";
 import {
@@ -62,6 +63,29 @@ const active = (now: number, unreadable: readonly Scope[], columns: SQL) =>
 		sql` UNION ALL `,
 	);
 /**
+ * A dispatch can wait for its first send, for another request's first send, or for retry evidence
+ * or backoff without an active attempt. Use the same remaining-work rules as batch-dispatch.ts.
+ * Use existence checks into this dispatch's bounded set of attempts via image_attempt.
+ * A correlated count is rewritten by Turso 0.8.4 as a scan of attempts across dispatches.
+ */
+const pendingDispatches = (now: number) => sql`SELECT id, provider, model, NULL,
+	'submitting', NULL, 0, created_at, created_at, id AS batch_id, NULL, NULL, NULL
+	FROM image_batch AS batch INDEXED BY image_batch_activity
+	WHERE batch.closed_reason IS NULL AND batch.deadline>${now} AND (
+		EXISTS (SELECT 1 FROM request_positions AS position WHERE position.slot<=batch.request_count
+			AND NOT EXISTS (SELECT 1 FROM image_job AS first INDEXED BY image_attempt
+				WHERE first.batch_id=batch.id AND first.slot=position.slot AND first.attempt=1))
+		OR EXISTS (
+			SELECT 1 FROM image_job AS job INDEXED BY image_attempt
+			WHERE job.batch_id=batch.id AND job.attempt<=batch.retry_limit
+			AND (job.retry_state='ready' OR (job.retry_state IN ('watch','settlement')
+				AND job.pause_reason IS NOT 'credential-changed'))
+			AND NOT EXISTS (SELECT 1 FROM image_job AS newer INDEXED BY image_attempt
+				WHERE newer.batch_id=batch.id AND newer.slot=job.slot AND newer.attempt>job.attempt)
+		)
+	)`;
+
+/**
  * When the job entered its phase. A due-less Save claim is Retry missing positions, which leaves
  * the phase time alone so that one publishing nothing keeps the set's ending: it starts when
  * claimed.
@@ -88,23 +112,37 @@ type Job = {
 	/** When the job entered its current phase. */
 	time: number;
 };
-type ActiveRow = Job & { phase: FilePhase | null };
+type DispatchFields = { batch_id: string | null; slot: number | null; attempt: number | null };
+type ActiveRow = Job &
+	DispatchFields & {
+		phase: FilePhase | null;
+		progress: number | null;
+		requests: number | null;
+		started: number;
+		total: number;
+	};
 type SlotCount = {
 	job_id: string;
 	files: number;
 	/** File slots not yet uploaded. */
 	unsent: number;
-	/** The slot in flight, if any. */
-	current: number | null;
+	/** The slot producing bytes, and the next eligible slot for a wait before it does. */
+	sending: number | null;
+	next: number | null;
 };
-type RecentRow = { id: string; phase: "saved" | "completed" | "failed"; time: number };
+type RecentRow = Omit<Job, "state" | "video"> &
+	DispatchFields & {
+		phase: RecentPhase | "stopped";
+		save_failure: SaveFailure | null;
+		set_attempt: string | null;
+	};
 
 /**
- * One read for `/activity`: the oldest `limit` active jobs with the total active count, and the
- * `limit` latest endings in the `windowMs` before `now`. Each part reads its own index, and file
- * slots are counted only for the jobs returned. Waiting Saves and tracked jobs first pass the
- * `readability` check AutoSave and Jobs use, called once for all their credential scopes. It
- * selects no prompt, link, key or provider text, and writes nothing.
+ * One read for `/activity`: the oldest `limit` active groups with the total group count, and the
+ * `limit` latest endings in the `windowMs` before `now`. Active and recent job lookups use their
+ * own indexes, and file slots are counted only for the jobs returned. Waiting Saves and tracked
+ * jobs first pass the `readability` check AutoSave and Jobs use, called once for all their
+ * credential scopes. It selects no prompt, link, key or provider text, and writes nothing.
  */
 export async function activityRows(
 	{ use }: Installation,
@@ -134,45 +172,76 @@ export async function activityRows(
 		(scope) => !readable({ ...scope, video_terms: scope.video ? "" : null }),
 	);
 	return use(async (db) => {
-		const items = await db.all<ActiveRow>(sql`SELECT id, provider, model, operation, state, phase,
-				video, time FROM (${active(
-					now,
-					unreadable,
-					sql`image_job.id, image_job.provider, image_job.model, image_job.operation,
+		// Group explicit Seedream dispatches before the limit. The bounded set of attempts per
+		// dispatch makes the members of each selected group a bounded read too. Use the dispatch's
+		// start for ordering even as its attempts move in and out of active work.
+		const items =
+			await db.all<ActiveRow>(sql`WITH request_positions(slot) AS (VALUES (1),(2),(3),(4),(5)),
+		work AS MATERIALIZED (${active(
+			now,
+			unreadable,
+			sql`image_job.id, image_job.provider, image_job.model, image_job.operation,
 						image_job.state, image_job.file_phase AS phase, ${videoJobSql} AS video,
-						${since} AS time, image_job.created_at`,
-				)}) ORDER BY created_at, id LIMIT ${limit}`);
-		const total =
-			items.length < limit
-				? items.length
-				: ((
-						await db.get<{ total: number }>(
-							sql`SELECT COUNT(*) AS total FROM (${active(now, unreadable, sql`1`)})`,
-						)
-					)?.total ?? items.length);
+						${since} AS time, image_job.created_at, image_job.batch_id, image_job.slot,
+						image_job.attempt, image_job.video_progress AS progress`,
+		)} UNION ALL ${pendingDispatches(now)}), groups AS (
+			SELECT COALESCE(work.batch_id,work.id) AS group_id, work.batch_id,
+				COALESCE(image_batch.created_at, MIN(work.created_at)) AS started,
+				COUNT(*) OVER () AS total FROM work
+			LEFT JOIN image_batch ON image_batch.id=work.batch_id
+			GROUP BY work.batch_id, COALESCE(work.batch_id,work.id)
+			ORDER BY started, group_id LIMIT ${limit}
+		)
+		SELECT work.*, groups.total, groups.started, image_batch.request_count AS requests FROM groups
+		JOIN work ON work.batch_id IS groups.batch_id AND COALESCE(work.batch_id,work.id)=groups.group_id
+		LEFT JOIN image_batch ON image_batch.id=groups.batch_id
+		ORDER BY groups.started, groups.group_id, work.slot, work.attempt, work.id`);
 		const files = items.filter((item) => item.phase).map((item) => sql`${item.id}`);
 		const slots = files.length
 			? await db.all<SlotCount>(sql`SELECT job_id, COUNT(*) AS files,
 					TOTAL(outcome IN ('unsent','uploading','retrying')) AS unsent,
-					MAX(CASE WHEN outcome IN ('uploading','retrying') THEN position END) AS current
+					MAX(CASE WHEN outcome='uploading' THEN position END) AS sending,
+					MIN(CASE WHEN outcome IN ('unsent','uploading','retrying') THEN position END) AS next
 				FROM file_slot WHERE job_id IN (${sql.join(files, sql`,`)}) GROUP BY job_id`)
 			: [];
-		const recent = await db.all<RecentRow>(sql`SELECT image_job.id,
-				CASE WHEN image_job.state<>'completed' OR image_job.save_hold IS NOT NULL THEN 'failed'
-					WHEN (SELECT g.state FROM gallery_image g WHERE g.job_id=image_job.id)='saved' THEN 'saved'
+		// A closure without an attempt has no job ending to wake an idle Jobs view.
+		// Limit the endings before looking up their saved Gallery rows by job ID.
+		const cutoff = now - windowMs;
+		const recent = await db.all<RecentRow>(sql`WITH endings AS MATERIALIZED (
+			SELECT image_job.id, image_job.provider, image_job.model,
+				image_job.operation, image_job.batch_id, image_job.slot, image_job.attempt,
+				CASE WHEN image_job.state='unknown' THEN 'uncertain'
+					WHEN image_job.state<>'completed' OR image_job.save_hold IS NOT NULL THEN 'failed'
 					ELSE 'completed' END AS phase,
+				CASE WHEN image_job.state='completed' THEN
+					CASE image_job.save_hold WHEN 'failed' THEN 'download-failed' ELSE image_job.save_hold END
+				END AS save_failure,
 				image_job.phase_changed_at AS time
-			FROM image_job WHERE image_job.phase_changed_at>${now - windowMs} AND ${ended}
-			ORDER BY image_job.phase_changed_at DESC, image_job.id LIMIT ${limit}`);
+			FROM image_job INDEXED BY image_job_phase_changed
+			WHERE image_job.phase_changed_at>${cutoff} AND ${ended}
+			UNION ALL
+			SELECT batch.id, batch.provider, batch.model, NULL, batch.id, NULL, NULL, 'stopped', NULL, batch.closed_at
+			FROM image_batch AS batch INDEXED BY image_batch_recent
+			WHERE batch.closed_at>${cutoff} AND batch.closed_reason<>'finished'
+			AND NOT EXISTS (SELECT 1 FROM image_job INDEXED BY image_attempt WHERE batch_id=batch.id)
+			ORDER BY time DESC, id LIMIT ${limit}
+		)
+		SELECT endings.id, endings.provider, endings.model, endings.operation, endings.batch_id,
+			endings.slot, endings.attempt, endings.save_failure, endings.time, g.set_attempt,
+			CASE WHEN g.state='saved' THEN 'saved' ELSE endings.phase END AS phase
+		FROM endings LEFT JOIN gallery_image AS g
+			ON endings.phase='completed' AND g.job_id=endings.id AND g.state='saved'
+		ORDER BY endings.time DESC, endings.id`);
 		const counts = new Map(slots.map((slot) => [slot.job_id, slot]));
 		return {
 			items: items.map((item) => ({
 				...item,
 				files: counts.get(item.id)?.files ?? 0,
 				unsent: counts.get(item.id)?.unsent ?? 0,
-				current: counts.get(item.id)?.current ?? null,
+				sending: counts.get(item.id)?.sending ?? null,
+				next: counts.get(item.id)?.next ?? null,
 			})),
-			total,
+			total: items[0]?.total ?? 0,
 			recent,
 		};
 	});

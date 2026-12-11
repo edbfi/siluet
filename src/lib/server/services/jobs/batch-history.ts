@@ -51,6 +51,7 @@ export function batchHistory(batch: ImageBatch, jobs: JobSummary[]) {
 	for (const request of requests) counts[request.outcome]++;
 	return {
 		id: batch.id,
+		createdAt: batch.created_at,
 		provider: batch.provider,
 		deadline: batch.deadline,
 		reason: batch.closed_reason,

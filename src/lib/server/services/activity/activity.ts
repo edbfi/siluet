@@ -2,12 +2,16 @@ import {
 	type Activity,
 	type ActivityItem,
 	activityLimit,
+	type DispatchActivity,
+	type JobPhase,
+	type RecentActivity,
 	recentWindowMs,
 	type UploadPhase,
 } from "../../../shared/activity/activity";
 import { modelName } from "../../../shared/media-catalog/model-name";
 import { activityRows } from "../../db/activity-store";
 import type { FilePhase } from "../../db/file-attempt";
+import { activitySetRevision } from "../../db/gallery-set";
 import type { JobCredentialScope } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
 import type { UploadProgressMap } from "../file-edit/upload-progress";
@@ -45,7 +49,9 @@ export function createActivity(
 	return {
 		async read(): Promise<Activity> {
 			const rows = await activityRows(db, now(), recentWindowMs, activityLimit, readability);
-			const items: ActivityItem[] = rows.items.map((row) => {
+			const items: ActivityItem[] = [];
+			const dispatches = new Map<string, DispatchActivity>();
+			for (const row of rows.items) {
 				const base = {
 					job: row.id,
 					provider: row.provider,
@@ -53,30 +59,77 @@ export function createActivity(
 					name: modelName(row),
 					since: row.time,
 				} as const;
+				const phase: JobPhase =
+					row.state === "submitting"
+						? "submitting"
+						: row.state === "completed"
+							? "saving"
+							: "tracking";
+				if (row.batch_id && row.requests !== null) {
+					let dispatch = dispatches.get(row.batch_id);
+					if (!dispatch) {
+						dispatch = {
+							dispatch: row.batch_id,
+							requests: row.requests,
+							since: row.started,
+							provider: base.provider,
+							name: base.name,
+							members: [],
+						};
+						dispatches.set(row.batch_id, dispatch);
+						items.push(dispatch);
+					}
+					if (row.slot !== null && row.attempt !== null)
+						dispatch.members.push({
+							job: base.job,
+							since: base.since,
+							phase,
+							position: row.slot,
+							attempt: row.attempt,
+						});
+					continue;
+				}
 				const upload =
 					row.state === "submitting" && row.phase ? uploadPhase(row.phase, row.unsent) : undefined;
-				if (!upload)
-					return {
+				if (!upload) {
+					const progress = row.progress;
+					items.push({
 						...base,
-						phase:
-							row.state === "submitting"
-								? "submitting"
-								: row.state === "completed"
-									? "saving"
-									: "tracking",
-					};
-				// The map may still hold the previous file until the next one's transfer reports.
-				const entry = row.phase === "uploading" ? progress.read(row.id) : undefined;
-				const file = entry?.position === row.current ? entry : undefined;
-				return {
+						phase,
+						...(row.files > 0 && { hasUploads: true }),
+						...(phase === "tracking" &&
+							progress !== null &&
+							progress >= 0 &&
+							progress <= 100 && { progress }),
+					});
+					continue;
+				}
+				// A wait can start before the send marker. A byte figure needs that marker, and
+				// either entry must belong to the eligible file, even between two file receipts.
+				const entry = upload === "submitting" ? undefined : progress.read(row.id);
+				const file = entry?.position === (entry?.wait ? row.next : row.sending) ? entry : undefined;
+				items.push({
 					...base,
 					phase: upload,
 					files: row.files,
 					ahead: null,
 					...(file ?? idle),
+				});
+			}
+			const recent = rows.recent.map((row): RecentActivity => {
+				const details = { time: row.time, name: modelName(row) };
+				if (row.phase === "stopped") return { ...details, phase: row.phase, dispatch: row.id };
+				const base = {
+					...details,
+					job: row.id,
+					phase: row.phase,
+					...(row.save_failure && { saveFailure: row.save_failure }),
+					...(row.set_attempt !== null && { setRevision: activitySetRevision(row.set_attempt) }),
 				};
+				return row.batch_id && row.slot !== null && row.attempt !== null
+					? { ...base, dispatch: row.batch_id, position: row.slot, attempt: row.attempt }
+					: base;
 			});
-			const recent = rows.recent.map(({ id, phase, time }) => ({ job: id, phase, time }));
 			const total = rows.total;
 			return { items, overflow: Math.max(0, total - items.length), recent };
 		},

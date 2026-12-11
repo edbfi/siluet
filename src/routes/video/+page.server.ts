@@ -6,9 +6,9 @@ import {
 	queuedVideoChoices,
 	reviewOnlyVideoRows,
 } from "#lib/shared/media-catalog/picker.ts";
-import { poyoVideoComposer } from "#lib/shared/media-catalog/poyo-video-composer.ts";
 import { releasedVideoOperations, seedanceOperation } from "#lib/shared/media-catalog/registry.ts";
-import { toapisVideoComposer, videoComposerRows } from "#lib/shared/media-catalog/video-queue.ts";
+import { toapisVideoComposer } from "#lib/shared/media-catalog/toapis-video-composer.ts";
+import { poyoVideoComposer, videoComposerRows } from "#lib/shared/media-catalog/video-queue.ts";
 import ledger from "../../../docs/media-catalog.v1.json";
 import type { PageServerLoad } from "./$types";
 
@@ -76,8 +76,9 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		initialModel: initialReleased?.key ?? seedanceOperation.key,
 		initialDerived,
 		queueVideoModels: videoChoices,
-		poyoComposer: poyoVideoComposer,
-		toapisComposer: toapisVideoComposer,
+		// Serve each compact composer projection with the authenticated Video page.
+		poyoVideoComposer,
+		toapisVideoComposer,
 		poyoSeedance,
 		reviewOnlyVideoRows,
 	};

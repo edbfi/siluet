@@ -17,6 +17,7 @@ const h3: ImageJob = {
 	state: "completed",
 	created_at: 0,
 	updated_at: 10,
+	phase_changed_at: null,
 	poll_deadline: 120_000,
 	submission_recorded_at: 5,
 	task_id: "h3_task",
@@ -65,6 +66,22 @@ const h3: ImageJob = {
 	uncertain_from: null,
 	uncertain_until: null,
 };
+
+test("Jobs names the offline-qualified Flash edit without treating it as a released operation", () => {
+	const job = {
+		...h3,
+		provider: "toapis",
+		model: "seedance-2-5-flash",
+		operation: "video-edit",
+	} as const;
+	expect(summarizeJob(job, true, now)).toMatchObject({
+		modelDisplay: { name: job.model, operation: undefined },
+		operationLabel: "Edit video",
+	});
+	expect(
+		summarizeJob({ ...job, operation: "text-to-video" }, true, now).operationLabel,
+	).toBeUndefined();
+});
 
 test("a held result with more than one image says why nothing was saved", () => {
 	const job = {

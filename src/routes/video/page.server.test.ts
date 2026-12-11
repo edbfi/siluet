@@ -9,7 +9,7 @@ import {
 import { videoComposerRows } from "#lib/shared/media-catalog/video-queue.ts";
 import { load } from "./+page.server";
 
-test("Video Studio sends the picker in catalog order and compact composers with historic ToAPIs keys", async () => {
+test("Video Studio sends the picker in catalog order and both compact video composers", async () => {
 	const locals = { studio: { cleaning: { read: async () => ({ enabled: true, revision: 0 }) } } };
 	const url = new URL("http://localhost/video");
 	const data = (await load({ locals, url } as never)) as Record<string, unknown>;
@@ -28,10 +28,15 @@ test("Video Studio sends the picker in catalog order and compact composers with 
 		),
 	);
 	expect(
-		JSON.stringify(expandToapisVideoComposerRows(data.toapisComposer as TabulatedVideoComposer)),
-	).toBe(JSON.stringify(videoComposerRows.filter(({ key }) => key.provider === "toapis")));
-	expect(expandVideoComposerRows(data.poyoComposer as TabulatedVideoComposer)).toStrictEqual(
-		videoComposerRows.filter(({ key }) => key.provider === "poyo"),
+		JSON.stringify(expandVideoComposerRows(data.poyoVideoComposer as TabulatedVideoComposer)),
+	).toBe(JSON.stringify(videoComposerRows.filter(({ key }) => key.provider === "poyo")));
+	const toapisRows = expandToapisVideoComposerRows(
+		data.toapisVideoComposer as TabulatedVideoComposer,
+	);
+	expect(toapisRows).toHaveLength(28);
+	// Signed Review and Queue compare the operation keys in their serialized property order.
+	expect(JSON.stringify(toapisRows)).toBe(
+		JSON.stringify(videoComposerRows.filter(({ key }) => key.provider === "toapis")),
 	);
 	expect(data.reviewOnlyVideoRows).toEqual(reviewOnlyVideoRows);
 });

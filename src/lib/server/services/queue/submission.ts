@@ -431,6 +431,13 @@ export async function createSubmissionQueue(
 		}
 		// Only the transaction that inserted the job can dispatch.
 		if (batch && dispatchBatch) {
+			let reported = false;
+			const reportInterruption = () => {
+				if (reported) return;
+				reported = true;
+				console.error("Image batch dispatch interrupted.");
+				record?.({ type: "app.batch.interrupted", provider, ids: { job: id } });
+			};
 			void dispatchBatch({
 				id,
 				deadline: claimed.deadline,
@@ -439,16 +446,14 @@ export async function createSubmissionQueue(
 				key: claimed.key,
 				provider,
 				request: live.request,
+				reportInterruption,
 				// The access evidence captured at claim: a later check does not stop this batch.
 				checkTerms: async () => {
 					const feeds = await loadFeeds(now());
 					return () =>
 						reviewTerms(live, feeds, claimed.revision, now(), claimed.access).terms === terms;
 				},
-			}).catch(() => {
-				console.error("Image batch dispatch interrupted.");
-				record?.({ type: "app.batch.interrupted", provider, ids: { job: id } });
-			});
+			}).catch(reportInterruption);
 		} else await dispatch(id, provider, claimed.key, live.request);
 		return { jobId: id };
 	}

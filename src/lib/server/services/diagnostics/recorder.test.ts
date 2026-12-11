@@ -514,10 +514,11 @@ describe("startup and Clear", () => {
 		expect(lines).toEqual([consoleLines.unavailable]);
 	});
 
-	test("Clear during a flush, then restart: only diagnostics.cleared and later events remain", async () => {
+	test("Clear during a Jobs flush discards old reports and keeps later events after restart", async () => {
 		const fault = measuring();
 		const first = await start({ wrap: fault.wrap });
-		for (let i = 0; i < 40; i++) first.record(failed());
+		const job = crypto.randomUUID();
+		for (let i = 0; i < 40; i++) first.record(failed({ ids: { job } }));
 		await first.flush();
 		const generation = first.generation;
 		let clearing: Promise<boolean> | undefined;
@@ -528,9 +529,10 @@ describe("startup and Clear", () => {
 			}
 			return null;
 		};
-		await first.flush();
+		expect(await first.jobsWithReports([job])).toEqual([]);
 		expect(await clearing).toBe(true);
 		expect(first.generation).not.toBe(generation);
+		expect(await first.jobsWithReports([job])).toEqual([]);
 		first.record(started());
 		for (let i = 0; i < 4; i++) await first.flush();
 		await first.close();

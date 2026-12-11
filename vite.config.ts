@@ -4,6 +4,7 @@ import { sveltekit } from "@sveltejs/kit/vite";
 import { defineConfig } from "vite";
 
 import { clientBudget } from "./scripts/bundle-budget.ts";
+import { catalogClientBuild } from "./scripts/catalog-client-build.ts";
 import {
 	checkPublicAssets,
 	guardPublicAssets,
@@ -49,6 +50,7 @@ export default defineConfig({
 			},
 		}),
 		panda({ transform: true }),
+		catalogClientBuild(),
 		clientBudget(),
 	],
 	server: {

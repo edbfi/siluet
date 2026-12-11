@@ -1,0 +1,556 @@
+import { createHash } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { expect } from "@playwright/test";
+import { sql } from "drizzle-orm";
+import { openInstallation } from "../../src/lib/server/db/installation";
+import type { Activity, UploadActivity } from "../../src/lib/shared/activity/activity";
+import { createSeedreamDraft } from "../../src/lib/shared/image-studio/seedream";
+import { markedFile } from "../fixtures/local-image";
+import { signedReference } from "../fixtures/reference-edit";
+import { referencePng } from "../fixtures/reference-image";
+import { prompt, withEditStudio } from "./edit-studio-fixture";
+import { test } from "./studio-test";
+
+const uploading = {
+	job: "upload-job",
+	provider: "poyo",
+	kind: "image",
+	name: "Seedream 5.5",
+	phase: "uploading",
+	since: 1,
+	files: 1,
+	position: 1,
+	sent: 240,
+	total: 400,
+	confirming: false,
+	attempt: 1,
+	wait: null,
+	waitUntil: null,
+	ahead: null,
+} satisfies UploadActivity;
+
+// The endpoint's real grouping and privacy are checked in activity.test.ts. This journey holds
+// each activity response long enough to inspect the built page at both widths and both themes.
+test("Activity stays in the shell and shows Ark progress, terminal announcements and narrow navigation", async ({
+	page,
+}) => {
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		let polls = 0;
+		let activity: Activity = { items: [uploading], recent: [], overflow: 2 };
+		await page.route(`${origin}/activity`, async (route) => {
+			expect(await route.request().headerValue("authorization")).toMatch(/^Bearer /);
+			polls++;
+			await route.fulfill({ json: activity });
+		});
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+		await page.goto(`${origin}/image`);
+		const strip = page.getByRole("region", { name: "Activity" });
+		const bar = strip.getByRole("progressbar", { name: /Seedream 5.5 Uploading/ });
+		const range = strip.locator('[data-scope="progress"][data-part="range"]');
+		const live = strip.getByRole("log");
+		await expect(bar).toHaveAttribute("aria-valuenow", "60");
+		await expect(bar).toHaveAttribute("aria-valuetext", "About 240 of 400 bytes sent");
+		await expect(strip.getByText("About 240 of 400 bytes sent", { exact: true })).toBeVisible();
+		await expect(range).toHaveAttribute("data-state", "loading");
+		await expect(range).toHaveAttribute("style", /width:\s*60%/);
+		const light = await strip.evaluate((element) => getComputedStyle(element).backgroundColor);
+		expect(light).toBe("rgb(255, 255, 255)");
+		await expect(strip.getByRole("link", { name: /Seedream/ })).toHaveAttribute(
+			"href",
+			"/jobs#job-upload-job",
+		);
+		await expect(strip.getByRole("link", { name: "and 2 more" })).toHaveAttribute("href", "/jobs");
+		await expect(live).toHaveText(/Uploading · file 1/);
+		const ended = { job: "quick", name: "Wan 2.7", phase: "saved", time: Date.now() } as const;
+		const failed = {
+			job: "failed",
+			name: "Wan 2.6",
+			phase: "failed",
+			time: ended.time + 1,
+		} as const;
+		const uncertain = {
+			job: "uncertain",
+			dispatch: "dispatch",
+			position: 2,
+			attempt: 1,
+			name: "Seedream 5.5",
+			phase: "uncertain",
+			time: ended.time + 2,
+		} as const;
+		activity = {
+			items: [{ ...uploading, sent: 400, confirming: true }],
+			recent: [failed, ended],
+			overflow: 0,
+		};
+		await expect(range).toHaveAttribute("data-state", "indeterminate");
+		await expect(range).toHaveCSS("animation-name", "none");
+		await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
+		await expect(strip).toHaveCSS("background-color", "rgb(29, 41, 59)");
+		await expect(range).toHaveCSS("animation-name", "activity-confirming");
+		await expect(live).toHaveText(
+			/Confirming upload · file 1.*Wan 2.7 job quick\. Saved to Gallery\./,
+		);
+		await expect(live).toHaveText(/Wan 2.6 job failed\. Failed\./);
+		const failure = strip.getByRole("link", { name: /Failed.*Wan 2.6/ });
+		await expect(failure).toBeVisible();
+		await expect(
+			strip.getByText("1 active · 1 failed", { exact: true }).filter({ visible: true }),
+		).toBeVisible();
+		await expect(failure).toHaveAttribute("href", "/jobs#job-failed");
+		await expect(live).not.toContainText("%");
+		const spoken = await live.locator("span").elementHandle();
+		const priorPolls = polls;
+		await expect.poll(() => polls).toBeGreaterThan(priorPolls);
+		expect(await spoken?.evaluate((element) => element.isConnected)).toBe(true);
+
+		await page.setViewportSize({ width: 320, height: 800 });
+		const disclosure = strip.getByRole("button", { name: /Activity/ });
+		await expect(disclosure).toHaveAttribute("aria-expanded", "false");
+		await expect(disclosure).toContainText("Failed · Wan 2.6");
+		await expect(failure).toBeHidden();
+		activity = { ...activity, recent: [uncertain, failed, ended] };
+		await expect(disclosure).toContainText("1 failed · 1 uncertain");
+		await expect(disclosure).toContainText("Outcome uncertain · Seedream 5.5");
+		await expect(live).toHaveText(
+			"Seedream 5.5 dispatch dispatch, request 2, attempt 1. Outcome uncertain.",
+		);
+		const uncertainLink = strip.getByRole("link", { name: /Outcome uncertain.*Seedream/ });
+		await expect(uncertainLink).toBeHidden();
+		await disclosure.press("Enter");
+		await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+		await page.keyboard.press("Tab");
+		await expect(uncertainLink).toBeFocused();
+		await expect(uncertainLink).toHaveAttribute("href", "/jobs#job-uncertain");
+		await expect(uncertainLink).toContainText("request 2, attempt 1");
+		await page.keyboard.press("Tab");
+		await expect(failure).toBeFocused();
+		await page.keyboard.press("Tab");
+		await expect(strip.getByRole("link", { name: /Seedream 5.5 · Poyo/ })).toBeFocused();
+		await page.keyboard.press("Tab");
+		await expect(strip.getByRole("link", { name: "All jobs →" })).toBeFocused();
+		await expect(strip).toHaveCSS("background-color", "rgb(29, 41, 59)");
+		await page.emulateMedia({ colorScheme: "light" });
+		await expect(strip).toHaveCSS("background-color", light);
+		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+		await page.keyboard.press("Enter");
+		await expect(page).toHaveURL(`${origin}/jobs`);
+		await expect(strip.getByRole("button", { name: /Activity/ })).toHaveAttribute(
+			"aria-expanded",
+			"true",
+		);
+	});
+});
+
+test("Jobs filters a mixed Seedream dispatch by its requests and preserves existing activity anchors", async ({
+	page,
+}) => {
+	await withEditStudio(page, "poyo", "completed", async ({ origin, restart }) => {
+		await restart(async (directory) => {
+			const db = await openInstallation(directory);
+			const now = Date.now();
+			const quote = '{"status":"unknown","reason":"missing-feed"}';
+			try {
+				await db.use(async (tx) => {
+					await tx.run(sql`INSERT INTO image_batch(id,binding,provider,revision,quote,model,operation,
+						terms_digest,disclosure_version,accepted_unknown,request_count,retry_limit,created_at,deadline,closed_reason)
+						VALUES('dispatch','{}','poyo',1,${quote},'seedream-5.5','generate','terms','v1',0,5,0,
+						${now - 1000},${now + 119000},'finished')`);
+					await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,
+						phase_changed_at,submission_recorded_at,poll_deadline,task_id,next_read_at,batch_id,slot,attempt)
+						VALUES('running','{}','poyo',1,${quote},'running','seedream-5.5',${now - 900},${now - 900},
+							${now - 900},${now + 119100},'running-task',${now + 60000},'dispatch',1,1),
+						('failed','{}','poyo',1,${quote},'failed','seedream-5.5',${now - 800},${now - 800},
+							${now - 800},${now + 119200},'failed-task',NULL,'dispatch',2,1),
+						('saved','{}','poyo',1,${quote},'completed','seedream-5.5',${now - 700},${now - 700},
+							${now - 700},${now + 119300},'saved-task',NULL,'dispatch',3,1),
+						('lost','{}','poyo',1,${quote},'unknown','seedream-5.5',${now - 600},${now - 600},
+							${now - 600},${now + 119400},NULL,NULL,'dispatch',4,1),
+						('refused','{}','poyo',1,${quote},'rejected','seedream-5.5',${now - 500},${now - 500},
+						${now - 500},${now + 119500},NULL,NULL,'dispatch',5,1),
+						('standalone','{}','poyo',1,${quote},'completed','seedream-5.5',${now - 200},${now - 200},
+							${now - 200},${now + 119800},NULL,NULL,NULL,NULL,NULL)`);
+					const digest = createHash("sha256").update(referencePng).digest("hex");
+					await tx.run(sql`INSERT INTO gallery_image(job_id,state,mime,width,height,size,digest,saved_at)
+						VALUES('saved','saved','image/png',1,1,${referencePng.length},${digest},${now - 200})`);
+				});
+				const file = `gallery-${createHash("sha256").update("saved").digest("hex")}`;
+				await writeFile(join(directory, file), referencePng, { mode: 0o600 });
+			} finally {
+				await db.close();
+			}
+		});
+		await page.goto(`${origin}/jobs`);
+		const filters = page.getByRole("navigation", { name: "Filter jobs" });
+		const rows = page.locator("main :is(section, article)[id^=job-]");
+		await expect(rows.first()).toHaveAttribute("id", "job-standalone");
+		const dispatch = page.getByRole("region", { name: "Image batch" });
+		await filters.getByRole("link", { name: "Active" }).press("Enter");
+		await expect(dispatch).toBeVisible();
+		await expect(page.locator("#job-standalone")).toBeHidden();
+		await filters.getByRole("link", { name: "Needs attention" }).press("Enter");
+		await expect(dispatch).toBeVisible();
+		await expect(page.locator("#job-standalone")).toBeHidden();
+		await filters.getByRole("link", { name: "Saved" }).press("Enter");
+		await expect(dispatch).toBeVisible();
+		await expect(page.locator("#job-standalone")).toBeHidden();
+		const failure = page
+			.getByRole("region", { name: "Activity" })
+			.getByRole("link", { name: /Failed.*Seedream.*request 2, attempt 1/ });
+		await expect(failure).toBeVisible();
+		await expect(
+			page
+				.getByRole("region", { name: "Activity" })
+				.getByRole("link", { name: /Failed.*Seedream.*request 5, attempt 1/ }),
+		).toHaveAttribute("href", "/jobs#job-refused");
+		await failure.press("Enter");
+		await expect(page).toHaveURL(`${origin}/jobs#job-failed`);
+		await expect(
+			dispatch
+				.getByRole("region", { name: "Request 2" })
+				.getByRole("article", { name: "Attempt 1" }),
+		).toBeFocused();
+
+		const activeDispatch = page
+			.getByRole("region", { name: "Activity" })
+			.getByRole("link", { name: /Seedream 5.5 dispatch/ });
+		await expect(activeDispatch).toContainText("1 active · 5 requests");
+		await activeDispatch.press("Enter");
+		await expect(page).toHaveURL(`${origin}/jobs#job-dispatch`);
+		await expect(dispatch).toBeVisible();
+		await expect(activeDispatch).toHaveAttribute("aria-current", "location");
+		await page.setViewportSize({ width: 360, height: 800 });
+		const strip = page.getByRole("region", { name: "Activity" });
+		const disclosure = strip.getByRole("button", { name: /Activity/ });
+		await expect(disclosure).toContainText("2 failed · 1 uncertain");
+		await expect(disclosure).toContainText("Failed · Seedream 5.5");
+		await disclosure.press("Enter");
+		const lost = strip.getByRole("link", {
+			name: /Outcome uncertain.*Seedream.*request 4, attempt 1/,
+		});
+		await expect(lost).toBeVisible();
+		await lost.press("Enter");
+		await expect(page).toHaveURL(`${origin}/jobs#job-lost`);
+		await expect(
+			dispatch
+				.getByRole("region", { name: "Request 4" })
+				.getByRole("article", { name: "Attempt 1" }),
+		).toBeFocused();
+	});
+});
+
+test("Jobs and the shell share visible 1 s and 15 s polling, and resume immediately after hiding", async ({
+	page,
+}) => {
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await page.clock.install();
+		let polls = 0;
+		let activity: Activity = { items: [uploading], recent: [], overflow: 0 };
+		await page.route(`${origin}/activity`, async (route) => {
+			polls++;
+			await route.fulfill({ json: activity });
+		});
+		await page.goto(`${origin}/jobs`);
+		const strip = page.getByRole("region", { name: "Activity" });
+		await expect(strip.getByRole("progressbar")).toBeVisible();
+		expect(polls).toBe(1);
+		activity = { items: [], recent: [], overflow: 0 };
+		await page.clock.runFor(1000);
+		await expect(strip).toContainText("Nothing in progress");
+		expect(polls).toBe(2);
+		await page.clock.runFor(13_000);
+		expect(polls).toBe(2);
+		await page.clock.runFor(2000);
+		await expect.poll(() => polls).toBe(3);
+		await page.evaluate(() => {
+			Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+			document.dispatchEvent(new Event("visibilitychange"));
+		});
+		await page.clock.runFor(30_000);
+		expect(polls).toBe(3);
+		await page.evaluate(() => {
+			Reflect.deleteProperty(document, "visibilityState");
+			document.dispatchEvent(new Event("visibilitychange"));
+		});
+		await expect.poll(() => polls).toBe(4);
+	});
+});
+
+test("queueing a reviewed local edit wakes the idle Activity poller in the same tab", async ({
+	page,
+}) => {
+	await withEditStudio(page, "poyo", "completed", async ({ origin, assertOneSubmission }) => {
+		await page.goto(`${origin}/image`);
+		const strip = page.getByRole("region", { name: "Activity" });
+		await expect(strip).toContainText("Nothing in progress");
+		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+		await page.getByLabel("Operation", { exact: true }).selectOption("edit");
+		const file = page.getByLabel("Reference image 1", { exact: true });
+		await file.setInputFiles(await markedFile("png"));
+		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready/);
+		const review = page.getByRole("region", { name: "Review request", exact: true });
+		await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
+		const queue = review.getByRole("button", { name: "Queue 1 request" });
+		await expect(queue).toBeEnabled();
+		let polled = false;
+		page.on("response", (response) => {
+			if (response.url() === `${origin}/activity` && response.ok()) polled = true;
+		});
+		await queue.press("Enter");
+		await expect.poll(() => polled).toBe(true);
+		await expect(page).toHaveURL(/\/jobs#job-/);
+		await expect(
+			page.getByRole("article").getByRole("link", { name: "Open saved image" }),
+		).toBeVisible({ timeout: 15_000 });
+		assertOneSubmission();
+	});
+});
+
+test("an idle Jobs tab refreshes a failed download saved by another tab", async ({
+	page,
+	context,
+}) => {
+	test.setTimeout(45_000);
+	await withEditStudio(
+		page,
+		"poyo",
+		"link-missing-once",
+		async ({ origin, post, assertOneSubmission }) => {
+			const request = {
+				draft: {
+					...createSeedreamDraft("poyo", "edit"),
+					prompt,
+					references: [{ kind: "url", url: signedReference }],
+				},
+				count: 1,
+				retryLimit: 0,
+				acceptUnknown: false,
+			};
+			const review = await post("/image/review", request);
+			expect(review.ok()).toBe(true);
+			const { token } = (await review.json()) as { token: string };
+			expect((await post("/image/queue", { ...request, token })).ok()).toBe(true);
+
+			const jobs = `${origin}/jobs`;
+			const retryTab = await context.newPage();
+			await retryTab.goto(jobs);
+			const retryRow = retryTab.getByRole("article");
+			await expect(retryRow.getByText("Download failed", { exact: true })).toBeVisible({
+				timeout: 15_000,
+			});
+			await expect(retryRow.getByRole("button", { name: "Refresh status" })).toBeEnabled({
+				timeout: 8_000,
+			});
+
+			await page.clock.install();
+			await page.goto(jobs);
+			const row = page.getByRole("article");
+			const strip = page.getByRole("region", { name: "Activity" });
+			await expect(row.getByText("Download failed", { exact: true })).toBeVisible();
+			await strip.getByRole("link", { name: /Failed.*Seedream/ }).press("Enter");
+			await expect(row).toBeFocused();
+			let reloads = 0;
+			page.on("request", (request) => {
+				if (new URL(request.url()).pathname === "/jobs/__data.json") reloads++;
+			});
+
+			await retryRow.getByRole("button", { name: "Retry download" }).press("Enter");
+			const saved = { name: "Open saved image" };
+			await expect(retryRow.getByRole("link", saved)).toBeVisible({ timeout: 15_000 });
+			await expect(retryRow.getByRole("button", { name: "Refresh status" })).toBeEnabled({
+				timeout: 8_000,
+			});
+			await retryTab.close();
+			await page.bringToFront();
+			await page.clock.fastForward(15_000);
+			await expect(strip.getByRole("log")).toContainText("Saved to Gallery.");
+			await expect(row.getByRole("link", saved)).toBeVisible();
+			await expect(row).toBeFocused();
+			expect(reloads).toBe(1);
+
+			async function advanceActivity(ms: number): Promise<Activity> {
+				const poll = page.waitForResponse(`${origin}/activity`);
+				await page.clock.fastForward(ms);
+				const response = await poll;
+				expect(response.ok()).toBe(true);
+				return (await response.json()) as Activity;
+			}
+			await advanceActivity(16_000);
+			const snapshot = await advanceActivity(16_000);
+			expect(reloads).toBe(1);
+			assertOneSubmission();
+
+			// Activity can report work without a newer phase timestamp. Even if history
+			// still disagrees after a reload, repeated polls of the same phase coalesce.
+			const ending = snapshot.recent.find((ending) => ending.phase === "saved");
+			if (!ending?.job) throw new Error("Missing the saved Activity transition.");
+			expect(ending.setRevision).toBeUndefined();
+			const saving: Activity = {
+				items: [
+					{
+						job: ending.job,
+						provider: "poyo",
+						kind: "image",
+						name: "Seedream 5.5",
+						phase: "saving",
+						since: ending.time,
+					},
+				],
+				recent: [],
+				overflow: 0,
+			};
+			await page.route(`${origin}/activity`, (route) => route.fulfill({ json: saving }));
+			await advanceActivity(16_000);
+			await expect(strip.getByRole("link", { name: /Seedream/ })).toContainText(
+				"Saving to Gallery",
+			);
+			await expect.poll(() => reloads).toBe(2);
+			await advanceActivity(1200);
+			await advanceActivity(1200);
+			expect(reloads).toBe(2);
+			await expect(row).toBeFocused();
+		},
+	);
+});
+
+for (const stops of [false, true]) {
+	test(`an idle Jobs tab opens a dispatch ${stops ? "stopped" : "waiting"} before its first send`, async ({
+		page,
+		context,
+	}) => {
+		await withEditStudio(page, "poyo", "completed", async ({ origin, restart, fixtures }) => {
+			await restart(async (directory) => {
+				const db = await openInstallation(directory);
+				try {
+					await db.use((tx) =>
+						tx.run(
+							sql`UPDATE provider_gate SET submit_after=${Date.now() + (stops ? 240_000 : 60_000)} WHERE provider='poyo'`,
+						),
+					);
+				} finally {
+					await db.close();
+				}
+			});
+			const composer = await context.newPage();
+			await composer.route("**/*", (route) =>
+				new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
+			);
+			await composer.goto(`${origin}/image`);
+			await composer.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+			const review = composer.getByRole("region", { name: "Review request", exact: true });
+			await review.getByRole("tab", { name: "Batch", exact: true }).press("Enter");
+			await review.getByLabel("Batch count").selectOption("2");
+			await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
+			const queue = review.getByRole("button", { name: "Queue 2 requests" });
+			await expect(queue).toBeEnabled();
+
+			await page.setViewportSize({ width: 900, height: 360 });
+			await page.goto(`${origin}/jobs`);
+			const strip = page.getByRole("region", { name: "Activity" });
+			await expect(strip).toContainText("Nothing in progress");
+			await expect(page.getByRole("heading", { name: "No jobs yet" })).toBeVisible();
+			const release = Promise.withResolvers<void>();
+			await page.route("**/jobs/__data.json*", async (route) => {
+				await release.promise;
+				await route.continue();
+			});
+			try {
+				await queue.press("Enter");
+				await expect(composer).toHaveURL(/\/jobs#job-/);
+				const history = page.waitForRequest(
+					(request) => new URL(request.url()).pathname === "/jobs/__data.json",
+				);
+				await page.bringToFront();
+				await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+
+				const link = strip.getByRole("link", {
+					name: stops ? /Dispatch stopped.*Seedream 5.5/ : /Seedream 5.5 dispatch/,
+				});
+				await expect(link).toContainText(
+					stops ? "Dispatch stopped" : "Awaiting dispatch · 2 requests",
+				);
+				if (stops)
+					await expect(strip.getByRole("log")).toHaveText(
+						/Seedream 5.5 dispatch .*\. Dispatch stopped\./,
+					);
+				await history;
+				await link.press("Enter");
+				await expect(page.getByRole("heading", { name: "No jobs yet" })).toBeVisible();
+			} finally {
+				release.resolve();
+			}
+			await expect(page).toHaveURL(composer.url());
+			const batch = page.getByRole("region", { name: "Image batch" });
+			await expect(batch).toBeFocused();
+			if (stops)
+				await expect(batch).toContainText("The provider cooldown exceeded the dispatch window.");
+			await expect(
+				strip.getByRole("link", {
+					name: stops ? /Dispatch stopped.*Seedream 5.5/ : /Seedream 5.5 dispatch/,
+				}),
+			).toHaveAttribute("aria-current", "location");
+			await expect(batch.getByRole("heading", { name: /Seedream 5.5 batch/ })).toBeInViewport();
+			await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+			expect(fixtures.submissions).toEqual([]);
+		});
+	});
+}
+
+test("Jobs shows the shared file bar and a wait before the first send", async ({ page }) => {
+	await withEditStudio(page, "poyo", "completed", async ({ origin, restart, fixtures }) => {
+		await restart(async (directory) => {
+			const db = await openInstallation(directory);
+			try {
+				await db.use((tx) =>
+					tx.run(
+						sql`UPDATE provider_gate SET upload_after=${Date.now() + 60_000} WHERE provider='poyo'`,
+					),
+				);
+			} finally {
+				await db.close();
+			}
+		});
+		await page.goto(`${origin}/image`);
+		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+		await page.getByLabel("Operation", { exact: true }).selectOption("edit");
+		const file = page.getByLabel("Reference image 1", { exact: true });
+		await file.setInputFiles(await markedFile("png"));
+		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready/);
+		const review = page.getByRole("region", { name: "Review request", exact: true });
+		await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
+		const queue = review.getByRole("button", { name: "Queue 1 request" });
+		await expect(queue).toBeEnabled();
+		await queue.press("Enter");
+		await expect(page).toHaveURL(/\/jobs#job-/);
+
+		const strip = page.getByRole("region", { name: "Activity" });
+		const slots = page.getByRole("list", { name: "File uploads" });
+		await expect(strip.getByRole("link", { name: /Seedream/ })).toContainText(
+			"Waiting for the provider · file 1",
+		);
+		await expect(slots.getByRole("listitem")).toContainText("Waiting for the provider");
+		await expect(slots.getByRole("progressbar")).toHaveCount(0);
+
+		// Keep the real fixture held before the send, and drive the browser through two snapshots
+		// of the transfer so its measured and confirming presentations can be asserted.
+		const job = new URL(page.url()).hash.slice("#job-".length);
+		let item: UploadActivity = { ...uploading, job };
+		await page.route(`${origin}/activity`, (route) =>
+			route.fulfill({ json: { items: [item], recent: [], overflow: 0 } satisfies Activity }),
+		);
+		const bar = slots.getByRole("progressbar", { name: /Reference 1.*Uploading/ });
+		await expect(bar).toHaveAttribute("aria-valuetext", "About 240 of 400 bytes sent");
+		await expect(bar).toHaveAttribute("aria-valuenow", "60");
+		await expect(slots.getByText("About 240 of 400 bytes sent", { exact: true })).toBeVisible();
+		await page.emulateMedia({ reducedMotion: "reduce" });
+		item = { ...item, confirming: true, sent: 400 };
+		await expect(slots.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow", /./);
+		const range = slots.locator('[data-part="range"]');
+		await expect(range).toHaveAttribute("data-state", "indeterminate");
+		await expect(range).toHaveCSS("animation-name", "none");
+		await expect(range).toHaveCSS("height", "5px");
+		await expect(strip.getByRole("log")).not.toContainText("%");
+		expect(fixtures.uploads).toEqual([]);
+	});
+});
