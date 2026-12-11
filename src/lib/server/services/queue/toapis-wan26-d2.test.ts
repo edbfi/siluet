@@ -230,6 +230,7 @@ test("records a D4 rejection without retrying", async () => {
 test.each([
 	["lost acknowledgement", () => new Response(null, { status: 502 })],
 	["mismatched task ID", () => acknowledgement({ task_id: "video_fixture_other" })],
+	["unrecognized acknowledgement object", () => acknowledgement({ object: "task" })],
 ] as const)("%s stays uncertain across restart and replay", async (_, response) => {
 	submit = response;
 	const { jobId, click } = await claim();
