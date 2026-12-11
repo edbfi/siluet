@@ -312,27 +312,11 @@ import type { Plugin } from "vite";
  * Diagnostics page data remain at 286 and 63 bytes respectively. Picker options and
  * Review-only panels retain parity with main.
  *
- * With the Activity strip and #217, leaving the Poyo.ai video composer projection in
- * the static client exceeded the cap even with packed queue projections. Serving the
- * compact composer projection in authenticated Video page data lets Image keep just its
- * two packed queue projections. On a fresh claimed installation, uncompressed Video
- * page data grew from 10,671 to 26,180 bytes. All 242 picker options and 81 Review-only
- * panels match landed #219. Ordinary, WAV and G14c clients emit 722,783 bytes (2,209 free).
- * Before #219, the isolated Qwen fixture emitted 722,708 bytes (2,284 free). Qwen's
- * local still-WebP journeys now use the ordinary build.
- *
- * With main 34982d2 (Jobs prompts, open-batch reuse spec and G14c admission), the
- * client packs the evaluated ToAPIs video composer data and drops its row builders.
- * Ordinary, WAV and G14c builds each emit 718,273 bytes, leaving 6,719 under the cap
- * and 4,671 above the required reserve. Main emits 721,044 bytes. G14c uses production
- * projections. On a fresh claimed installation, all 242 picker options and 81
- * Review-only panels match main. Authenticated Image and empty Jobs data match main at
- * 43,578 and 286 bytes. Video grows from 10,671 to 26,160 bytes (identity encoding).
- *
- * Combining Activity with landed #216 (858c60e) leaves 2,288 bytes under the cap
- * at 722,704 bytes. The browser packs the generated ToAPIs composer projection with
- * the image projections. Poyo.ai's composer stays in authenticated Video page data,
- * which grows from 17,368 to 26,160 bytes in ordinary builds. Image remains 43,578 bytes.
+ * With Activity on landed #216 (858c60e), ordinary, WAV and G14c clients each emit
+ * 722,704 bytes, leaving 2,288 bytes under the cap. The build packs the generated ToAPIs
+ * video composer projection with the image projections. Poyo.ai's composer is served in
+ * authenticated Video page data. The ordinary Video response grows from 17,368 to 26,160
+ * uncompressed bytes. Image remains at 43,578 bytes.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
