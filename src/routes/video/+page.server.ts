@@ -66,5 +66,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		routes,
 		initialModel: initialReleased?.key ?? seedanceOperation.key,
 		initialDerived,
+		queuedVideoChoices,
+		reviewOnlyVideoRows,
 	};
 };

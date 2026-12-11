@@ -251,9 +251,9 @@ import type { Plugin } from "vite";
  * Reusing the field tables for both providers' image rows and sharing the video cells' wire names
  * and values reduced the standalone M5 build to 710,043 emitted bytes, 14,949 under the ceiling.
  * Expanded rows retain their values and property order.
- * M2 slice 2's Jobs previews, full-prompt disclosure and Privacy notice bring the
- * schema-v6 integration's client from 720,157 to 724,329 bytes, adding 4,172 bytes
- * and leaving 663 under the existing budget.
+ * M2 slice 2 on c74d20c reached 725,913 bytes at the client build gate. Serving the existing
+ * Image and Video picker choices in page data leaves 715,013 emitted bytes including the final
+ * SvelteKit manifests, 9,979 under the cap.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
@@ -278,8 +278,10 @@ const serverOnly = [
 	"src/lib/server/providers/toapis/image-contracts.json",
 	"src/lib/server/providers/toapis/queue-schemas.json",
 	"src/lib/shared/media-catalog/follow-notes.ts",
+	"src/lib/shared/media-catalog/poyo-picker.json",
 	"src/lib/shared/media-catalog/reference-notes.ts",
 	"src/lib/shared/media-catalog/rules.ts",
+	"src/lib/shared/media-catalog/toapis-picker.json",
 ];
 
 /**

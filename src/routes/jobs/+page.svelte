@@ -5,7 +5,7 @@ import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
 import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
-import { pickerToken } from "#lib/shared/media-catalog/picker.ts";
+import { pickerToken } from "#lib/shared/media-catalog/picker-row.ts";
 import { releasedModels, releasedOperations } from "#lib/shared/media-catalog/registry.ts";
 import { advancePromptRead, promptReadGeneration } from "#lib/shared/prompts/jobs-read.ts";
 import { subscribePromptNotices } from "#lib/shared/prompts/notices.ts";
