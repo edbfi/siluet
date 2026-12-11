@@ -325,3 +325,47 @@ test("a shutdown between upload attempts reports the last request for that file"
 		else expect(report.text).toContain("Provider request ID (x-request-id): file-1");
 	}
 });
+
+test.each([false, true])(
+	"expiry reports the successful retry with withholding %s",
+	async (withheld) => {
+		const provider = "toapis";
+		const endpoint = "https://toapis.com/v1/uploads/images";
+		record({
+			type: "upload.attempt.failed",
+			provider,
+			ids: { job },
+			attempt: { n: 1, of: 6 },
+			detail: { position: 1, reason: "throttled" },
+			http: { method: "POST", endpoint, status: 429, ms: 500 },
+			response: { headers: { "x-request-id": "old-attempt" }, body: "{}" },
+		});
+		record({
+			type: "upload.succeeded",
+			provider,
+			ids: { job },
+			attempt: { n: 2, of: 6 },
+			detail: { position: 1, outcome: "stored" },
+			http: { method: "POST", endpoint, status: 200, ms: 250 },
+			response: { headers: { "x-request-id": "stored-copy" }, body: "{}" },
+		});
+		record({
+			type: "upload.failed",
+			provider,
+			ids: { job },
+			detail: { position: 1, reason: "expired", providerTextWithheld: withheld },
+		});
+		await diagnostics.flush();
+		for (const selector of ["latest", `${diagnostics.generation}.3`]) {
+			const { report } = await log({ job, report: selector });
+			if (!report || typeof report === "string") throw new Error("Missing expiry report");
+			expect(report.text).toContain("Siluet reason: expired");
+			expect(report.text).toContain("Last HTTP status: 200");
+			expect(report.text).toContain("Attempts: 2 of 6");
+			expect(report.text).toContain(`Method: POST · Endpoint: ${endpoint}`);
+			expect(report.text).not.toContain("old-attempt");
+			if (withheld) expect(report.text).not.toContain("stored-copy");
+			else expect(report.text).toContain("Provider request ID (x-request-id): stored-copy");
+		}
+	},
+);

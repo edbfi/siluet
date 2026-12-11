@@ -76,7 +76,7 @@ export async function reportTimeline(db: Queries, anchor: DiagnosticEvent, limit
 				)[0]
 			: undefined;
 	const older = where(matches, sql`id < ${anchor.id}`);
-	// A terminal stop during backoff has no HTTP response of its own.
+	// A stop during backoff or after receipt expiry has no HTTP response of its own.
 	const lastRequest =
 		anchor.type === "upload.failed" && !anchor.http && typeof position === "number"
 			? (
@@ -84,7 +84,7 @@ export async function reportTimeline(db: Queries, anchor: DiagnosticEvent, limit
 						db,
 						where(
 							older,
-							sql`provider = ${anchor.provider} AND type = 'upload.attempt.failed' AND json_type(body, '$.http') = 'object'`,
+							sql`provider = ${anchor.provider} AND type IN ('upload.attempt.failed', 'upload.succeeded') AND json_type(body, '$.http') = 'object'`,
 						),
 						false,
 						1,
