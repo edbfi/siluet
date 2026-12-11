@@ -82,6 +82,7 @@ import {
 	referenceOperations,
 } from "../../src/lib/shared/video-studio/poyo-references";
 import { excludedOn, narrowedDomain } from "./domains";
+import { firstFrameEvidenceProblems } from "./first-frame-evidence";
 import { sha256 } from "./project";
 import pageReviews from "./sources/page-reviews.json";
 import catalog from "./sources/poyo-c7d4ccd.json";
@@ -1140,13 +1141,10 @@ export function deriveRow(
 			if (note?.expected) expected[operation] = note.expected;
 			const container = note && exampleContainer(note);
 			if (container) examples[operation] = container;
-			// A held page's example names no file (G8b): its reference key records that, with no count.
-			const held =
-				operation === "reference-to-video"
-					? Object.values(sources.pages ?? {}).find(
-							(page) => typeof page.examples?.[model]?.[operation] === "string",
-						)?.examples?.[model]?.[operation]
-					: undefined;
+			// A held page's example names no file: record it on each reviewed operation, with no count.
+			const held = Object.values(sources.pages ?? {}).find(
+				(page) => typeof page.examples?.[model]?.[operation] === "string",
+			)?.examples?.[model]?.[operation];
 			if (held && !container) examples[operation] = held;
 			if (accepts) counts[operation] = 1;
 			else if (note) counts[operation] = null;
@@ -1895,7 +1893,7 @@ export function deriveRows(
 	if (repeated) throw new Error(`${repeated.model} is documented in more than one ledger row.`);
 	crossCheck(rows);
 	if (ledgerRows === ledger.providers.poyo.rows) {
-		const stale = staleBindings(rows);
+		const stale = [...staleBindings(rows), ...firstFrameEvidenceProblems(rows)];
 		if (stale.length)
 			throw new Error(
 				`Reviewed overrides, exclusions, notes, rules or dispositions bind to no row or page (re-review them): ${stale.join(", ")}`,

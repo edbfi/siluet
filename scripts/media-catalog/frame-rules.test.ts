@@ -55,6 +55,7 @@ const derive = (model: string, changes: Partial<RowSources>) =>
 
 /** The G8 frame exclusions, by model, field and operation (decision 7, T3). */
 const exclusions = [
+	["vidu-q4", "generate_audio", ff],
 	...["kling-4.0", "hailuo-03", "kling-o3/4K", "kling-o3/pro", "kling-o3/standard", "kling-2.6"]
 		.concat(["kling-3.0/pro", "kling-3.0/standard", "h3-max", "h3-max-turbo"])
 		.flatMap((model) => [ff, flf].map((operation) => [model, "aspect_ratio", operation])),
@@ -88,14 +89,14 @@ const frameOverrides = reviewedOverrides.filter(
 );
 
 describe("frame narrowings", () => {
-	test("the 42 frame exclusions, each bound to its row", () => {
+	test("the 43 frame exclusions, each bound to its row", () => {
 		const g8 = frameExclusions.filter(
 			(entry) => !(entry.model === "hailuo-02-pro" && entry.field === "duration"),
 		);
 		expect(g8.map(({ model, field, operation }) => [model, field, operation]).sort()).toEqual(
 			exclusions,
 		);
-		expect(exclusions).toHaveLength(42);
+		expect(exclusions).toHaveLength(43);
 	});
 
 	test("each frame exclusion passes, fails on a changed quote and is stale on a changed hash", () => {
@@ -645,7 +646,8 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 				23 - // Flux 3.1's four keys and 19 options, placed on 2026-12-10 (15 pending, four question 10).
 				14 + // The WebM example holds lift (2026-12-10): four text keys and 16 options are covered, six 4k cells join.
 				16 - // ToAPIs Nano Banana 3 covers four keys and adds 20 uncovered option items.
-				2, // Host and maker frame documentation (2026-12-10) lifts nine frame holds.
+				2 - // Host and maker frame documentation (2026-12-10) lifts nine frame holds.
+				12, // C1 covers five net pending items and seven unknown items.
 		);
 		const elements = result.items.filter(
 			(item) =>

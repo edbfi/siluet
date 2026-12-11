@@ -25,6 +25,7 @@ const happyHorse = {
 	catalog: "b6d466e548eaafbec500c17b2738bb26ed913feec0afc91282fa03d3afc65c00",
 	rest: "5e4ec9bee817c62f3eb50c812edadcf85ceab937e7f9b19976de126a24613c54",
 };
+const happyHorse11 = "997dc360e2a13661ec4cfd9810b28465e96ab91cf2d60104f5782256009151f1";
 const ltxFast = "d8a0f9f840792c62ea25dafd0e34d1ca930519b5aafed8df479d8e6de751a7b5";
 const veoOfficialModels = [
 	"veo3.1-fast-official",
@@ -160,8 +161,7 @@ export const videoRules: readonly ReviewedRule[] = [
 		(source): ReviewedRule => ({
 			id: `happy-horse-prompt-${source}`,
 			model: "happy-horse",
-			// "Required for text-to-video, reference-to-video, and video-edit" (G8b).
-			operations: [...text, r2v],
+			operations: [...text, ff, r2v],
 			source,
 			schemaSha256: happyHorse[source],
 			field: "prompt",
@@ -215,6 +215,22 @@ export const videoRules: readonly ReviewedRule[] = [
 	// G8: prompts the frame modes may leave out. LTX keeps its prompt required ("Required for
 	// text-to-video and image-to-video").
 	...sources.flatMap((source) => [
+		optionalPrompt(
+			"happy-horse",
+			["happy-horse"],
+			[ff],
+			source,
+			happyHorse[source],
+			"Optional for image-to-video.",
+		),
+		optionalPrompt(
+			"happy-horse-1.1",
+			["happy-horse-1.1"],
+			[ff],
+			source,
+			happyHorse11,
+			"Optional for image-to-video.",
+		),
 		optionalPrompt(
 			"kling-4.0-flash",
 			["kling-4.0-flash"],
@@ -720,6 +736,13 @@ function frameExclusions(): ReviewedFieldExclusion[] {
 			[ff],
 		),
 		...on(
+			"vidu-q4",
+			"generate_audio",
+			"52bfed0e7e12fa41091d186fe0f2243aea373c36bc958437a154d099458eefb4",
+			"Do not send this field for image-to-video.",
+			[ff],
+		),
+		...on(
 			"happy-horse",
 			"aspect_ratio",
 			happyHorse.catalog,
@@ -730,7 +753,7 @@ function frameExclusions(): ReviewedFieldExclusion[] {
 		...on(
 			"happy-horse-1.1",
 			"aspect_ratio",
-			"997dc360e2a13661ec4cfd9810b28465e96ab91cf2d60104f5782256009151f1",
+			happyHorse11,
 			"Output aspect ratio for text-to-video and reference-to-video",
 			[ff],
 		),

@@ -59,6 +59,14 @@ export const unpriced: readonly Entry[] = [
 			"H3 Max bills reference tokens that Poyo.ai computes on its server and never takes from the request, so its price is unknown until Poyo.ai publishes a usable token formula or rate.",
 	},
 	{
+		// The catalog and model page list the base rate and one input-image add-on.
+		models: ["grok-imagine-video-1.5"],
+		operations: ["first-frame-to-video"],
+		slice: "until its kind ships",
+		reason:
+			"Poyo.ai charges for the starting image as well as each second of video. The total is unknown until Siluet can quote both charges together.",
+	},
+	{
 		// `tiered` per second with `input_image_credits: 2` and per-second `resolution_credits`, and
 		// no formula: nothing states how the reference images add to the per-second rate.
 		models: ["grok-imagine-video-1.5"],

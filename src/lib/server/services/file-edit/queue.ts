@@ -794,7 +794,7 @@ export async function createFileQueue(
 						const tier = shapeTier(row, body.input, live);
 						if (tier === "invalid") return { refused: invalid };
 						const frame = tier ? startSize(live, modes) : undefined;
-						const shape = tier && frame ? frameShapeAnswer(tier, frame) : null;
+						const shape = tier && frame ? frameShapeAnswer(row.key, tier, frame) : null;
 						return shape ? { refused: shape } : { record };
 					},
 					termsNow(revision, feeds, setting, modes, record) {
@@ -856,7 +856,7 @@ export async function createFileQueue(
 		);
 		if ("stale" in result) return stale(handlePositions(live, result.stale));
 		const frame = tier ? startSize(live, result.reviewed) : undefined;
-		const shape = tier && frame ? frameShapeAnswer(tier, frame) : null;
+		const shape = tier && frame ? frameShapeAnswer(row.key, tier, frame) : null;
 		if (shape) return shape;
 		const reviewed = withStages(
 			live,

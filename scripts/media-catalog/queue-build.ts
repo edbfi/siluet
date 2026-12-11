@@ -41,6 +41,7 @@ import { reviewedRules } from "../../src/lib/shared/media-catalog/rules";
 import { type Schema, validateBody } from "../../src/lib/shared/media-catalog/schema";
 import { videoDispositions } from "../../src/lib/shared/media-catalog/video-rules";
 import type { OfferedCells } from "../../src/lib/shared/video-studio/cells";
+import { firstFrameFramingFor } from "../../src/lib/shared/video-studio/first-frame-framing";
 import {
 	type FrameRecords,
 	followingRecord,
@@ -831,7 +832,10 @@ function buildQueueRow(
 		...(lifted && { outputNote: exampleContainerStatement(lifted, row.model, operation) }),
 		...(checkScope && { samePathNote: checkScope }),
 		...(slots && { frames: slots }),
-		...(slots && followingRecord(row.model, operation) && { following: true as const }),
+		...(slots &&
+			(followingRecord(row.model, operation) || firstFrameFramingFor(row.model, operation)) && {
+				following: true as const,
+			}),
 		...(slots && classes.includes(localFramesClass) && { localFrames: true as const }),
 	};
 	return { ...contract, contract: sha256(canonicalJson(contract)) };

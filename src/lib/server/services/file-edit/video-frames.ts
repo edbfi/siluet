@@ -28,6 +28,7 @@ import {
 	buildToapisDerivedVideoBody,
 	validateDerivedVideoDraft,
 } from "../../../shared/video-studio/derived-video";
+import { firstFrameShapeLimit } from "../../../shared/video-studio/first-frame-framing";
 import { frameShapeFits, frameTier } from "../../../shared/video-studio/frame-shape";
 import { poyoFrameLabels } from "../../../shared/video-studio/poyo-frames";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
@@ -319,8 +320,13 @@ export function startSize(
 }
 
 /** A refused starting frame, with zero uploads, or null when it fits the tier's stated shape. */
-export function frameShapeAnswer(tier: string, frame: { width: number; height: number }) {
-	return frameShapeFits(tier, frame.width, frame.height)
+export function frameShapeAnswer(
+	key: VideoQueueRow["key"],
+	tier: string,
+	frame: { width: number; height: number },
+) {
+	const shape = firstFrameShapeLimit(key.model, key.operation, tier);
+	return frameShapeFits(tier, frame.width, frame.height, shape)
 		? null
 		: ({
 				error: "frame-shape",

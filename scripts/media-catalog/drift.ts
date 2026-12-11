@@ -47,6 +47,7 @@ import {
 	inputFollowing,
 	statedFrames,
 } from "../../src/lib/shared/video-studio/frames";
+import { firstFrameSourcePages } from "./first-frame-evidence";
 import { type OutputMode, outputSchemaProblems } from "./output-schema";
 import {
 	indexedSpecs,
@@ -145,6 +146,8 @@ export type QuotedSection = {
 	tableCells?: boolean;
 	wanExamples?: boolean;
 	sha256: string;
+	/** Evidence anchored within this section, even if the same words appear elsewhere. */
+	quotes?: readonly string[];
 };
 /**
  * One list of frames on a page, from its marker to the next end marker. A frame is read with or
@@ -454,13 +457,18 @@ export function quoteProblems(
 ) {
 	let body = plain(text);
 	const whole = sections.flatMap(
-		({ within, from, to, tableCells, wanExamples, sha256: recorded }) => {
+		({ within, from, to, tableCells, wanExamples, quotes = [], sha256: recorded }) => {
 			const read = tableCells ? tableText(wanExamples ? withoutWanExamples(text) : text) : body;
 			const scope = within === undefined ? read : between(read, within);
 			const part = scope === undefined ? undefined : between(scope, { from, to });
 			const name = within === undefined ? from : `${within.from} › ${from}`;
 			if (part === undefined) return [`section not found: ${name}`];
-			return sha256(part.trim()) === recorded ? [] : [`section changed: ${name}`];
+			return [
+				...(sha256(part.trim()) === recorded ? [] : [`section changed: ${name}`]),
+				...quotes
+					.filter((quote) => !part.includes(quote))
+					.map((quote) => `quote not found in ${name}: ${quote}`),
+			];
 		},
 	);
 	if (section) {
@@ -698,6 +706,7 @@ export function committedBaseline(): Baseline {
 			...toapis,
 			...inventoryPages(toapis),
 			...frameSourcePages(),
+			...firstFrameSourcePages(rest),
 			...evidenceSourcePages(rest),
 		],
 	};
@@ -778,6 +787,8 @@ const pageHosts = new Set([
 	"kling.ai",
 	"docs.dev.runwayml.com",
 	"docs.byteplus.com",
+	"docs.grok.com",
+	"docs.modelstudio.console.alibabacloud.com",
 	"www.alibabacloud.com",
 	// AI/ML API, a host whose page sizes Hailuo 02 (owner decisions, 2026-12-10).
 	"docs.aimlapi.com",
