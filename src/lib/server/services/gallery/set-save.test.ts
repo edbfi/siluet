@@ -132,19 +132,39 @@ test("the image worker leaves room for an older set before allowing a younger si
 	await saves.close();
 	const held = Promise.withResolvers<void>();
 	const started = Promise.withResolvers<void>();
-	const looked = Promise.withResolvers<void>();
+	let scanned = Promise.withResolvers<void>();
 	const deliveries = {
 		first: { url: link("first"), fallback: null },
 		series: { set: [{ url: link("base") }, { url: link("panel") }] },
 		last: { url: link("last"), fallback: null },
 	};
-	saves = createAutoSave(install, {
+	const dialect = new SQLiteDialect();
+	const workerInstall: RuntimeInstallation = {
+		...install,
+		use: (work) =>
+			install.use(async (db) => {
+				const run = db.run.bind(db);
+				using _run = spyOn(db, "run").mockImplementation((async (
+					query: Parameters<typeof run>[0],
+				) => {
+					const result = await run(query);
+					// Queue pruning is the last database operation in a completed scan.
+					if (
+						typeof query !== "string" &&
+						dialect
+							.sqlToQuery(query.getSQL())
+							.sql.startsWith("DELETE FROM gallery_staging WHERE bytes=0")
+					)
+						scanned.resolve();
+					return result;
+				}) as typeof run);
+				return await work(db);
+			}),
+	};
+	saves = createAutoSave(workerInstall, {
 		now: () => time,
 		stagingBytes: 2 * largeProfile.bytes,
-		readability: async () => {
-			if (time > start) looked.resolve();
-			return () => true;
-		},
+		readability: async () => () => true,
 		readForSave: async (id): Promise<SaveRead> => {
 			reads.push(id);
 			const delivery = deliveries[id as keyof typeof deliveries];
@@ -161,14 +181,13 @@ test("the image worker leaves room for an older set before allowing a younger si
 	await single("first");
 	saves.start();
 	try {
-		await started.promise;
+		await Promise.all([started.promise, scanned.promise]);
 		await series("series", []);
 		time++;
 		await single("last");
+		scanned = Promise.withResolvers<void>();
 		saves.recheck();
-		// Wait for the worker pass to evaluate the later jobs while the first slot stays occupied.
-		await looked.promise;
-		await Bun.sleep(10);
+		await scanned.promise;
 		expect(await job("series")).toMatchObject({ save_tries: 0, save_attempt: null });
 		expect(await job("last")).toMatchObject({ save_tries: 0, save_attempt: null });
 		expect(reads).toEqual(["first"]);
@@ -970,6 +989,48 @@ test("a retained member that changed is unlinked and fetched again", async () =>
 		{ position: 1, state: "saved" },
 		{ position: 2, state: "saved" },
 	]);
+});
+
+test("a refused unlink after retry admission counts once and keeps the full staging charge", async () => {
+	const id = "refused-unlink";
+	const staging = galleryStagingStore(install);
+	failing.add(link("1"));
+	await series(id, [{ url: link("0") }, { url: link("1") }]);
+	await run();
+	const [part] = await staged();
+	const original = (await staging.charges())[0];
+	expect(original).toMatchObject({ job_id: id, bytes: pngs[0].length, attempt: null });
+	await Bun.write(`${directory}/${part}`, Buffer.alloc(pngs[0].length));
+
+	let refuse = true;
+	const unlink = fs.rm;
+	using _unlink = spyOn(fs, "rm").mockImplementation(async (path, options) => {
+		if (refuse && sameFile(path, part)) throw new Error("Fixture unlink refused");
+		return unlink(path, options);
+	});
+	failing.delete(link("1"));
+	time += 30_000;
+	await run();
+	expect(await job(id)).toMatchObject({
+		save_tries: 2,
+		save_attempt: null,
+		save_due: time + 120_000,
+	});
+	expect(transfers).toEqual([link("0"), link("1")]);
+	expect(await staged()).toEqual([part]);
+	expect(await staging.charges()).toEqual([
+		{ ...original, bytes: 2 * largeProfile.bytes, attempt: expect.any(String) },
+	]);
+
+	refuse = false;
+	time += 120_000;
+	await run();
+	expect(transfers).toEqual([link("0"), link("1"), link("0"), link("1")]);
+	expect(await members(id)).toMatchObject([
+		{ position: 1, state: "saved" },
+		{ position: 2, state: "saved" },
+	]);
+	expect(await staging.charges()).toEqual([]);
 });
 
 test("after Poyo.ai's 3-day window, Remove warns and Retry missing positions is refused", async () => {

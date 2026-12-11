@@ -163,7 +163,8 @@ export function createSetSave({
 				kept.push(member);
 			else
 				await rm(member.staged, { force: true }).catch((error: unknown) => {
-					// A retry cannot write a replacement over budget while the old file is still charged.
+					// An admitted retry fails this try if it cannot remove the old file. The full
+					// staging charge stays until reconciliation verifies cleanup.
 					// Expiry writes no replacement and may publish the other verified members.
 					if (!expiring) throw error;
 				});
