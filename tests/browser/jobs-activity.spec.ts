@@ -2,11 +2,14 @@ import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 import { sql } from "drizzle-orm";
+import sharp from "sharp";
 import { openInstallation } from "../../src/lib/server/db/installation";
 import { saveIntentStore } from "../../src/lib/server/db/save-intent";
 import { galleryStorage } from "../../src/lib/server/services/gallery/storage";
+import { imageJobContract } from "../../src/lib/server/services/queue/contract";
 import type { Activity } from "../../src/lib/shared/activity/activity";
 import { orderedSetSave } from "../../src/lib/shared/gallery/image-set";
+import { klingSeriesSave, klingSetKey } from "../../src/lib/shared/gallery/kling-image-set";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { editedPng } from "../fixtures/reference-edit";
@@ -37,7 +40,13 @@ async function pollActivity(page: Page, origin: string, trigger: () => Promise<v
 
 async function withRetry(
 	page: Page,
-	options: { fail?: boolean; skew?: number; prepare?: OfflineSetup; activityLabel?: string },
+	options: {
+		fail?: boolean;
+		skew?: number;
+		prepare?: OfflineSetup;
+		activityLabel?: string;
+		kling?: boolean;
+	},
 	run: (fixture: {
 		origin: string;
 		now: number;
@@ -51,9 +60,15 @@ async function withRetry(
 	const statusStarted = Promise.withResolvers<void>();
 	const statusRelease = Promise.withResolvers<void>();
 	if (!options.fail) statusRelease.resolve();
+	const png = { file_type: "image", file_url: "https://93.184.216.34/result/reference-edit.png" };
+	const jpegPath = "/result/kling-series/retry.jpeg";
 	const fixtures = startProviderFixtures(async (_request, path) => {
 		if (path === "/media/reference-edit.png")
 			return new Response(editedPng, { headers: { "content-type": "image/png" } });
+		if (options.kling && path === jpegPath)
+			return new Response(await sharp(editedPng).jpeg().toBuffer(), {
+				headers: { "content-type": "image/jpeg" },
+			});
 		if (path !== "/poyo/status/retry") return null;
 		statusStarted.resolve();
 		await statusRelease.promise;
@@ -64,7 +79,9 @@ async function withRetry(
 				status: "finished",
 				files: options.fail
 					? []
-					: [{ file_type: "image", file_url: "https://93.184.216.34/result/reference-edit.png" }],
+					: options.kling
+						? [png, { file_type: "image", file_url: `https://93.184.216.34${jpegPath}` }]
+						: [png],
 			},
 		});
 	});
@@ -91,13 +108,18 @@ async function withRetry(
 		const db = await openInstallation(directory);
 		try {
 			const quote = '{"status":"unknown","reason":"missing-feed","maxAttempts":1}';
+			const model = options.kling ? klingSetKey.model : "seedream-5.5";
+			const operation = options.kling ? klingSetKey.operation : "text-to-image";
+			const contract = options.kling
+				? imageJobContract(klingSetKey, null, undefined, undefined, 2)
+				: null;
 			await db.use((tx) =>
 				tx.run(sql`INSERT INTO image_job
 					(id,binding,provider,revision,quote,state,model,operation,created_at,
-					 dispatch_started_at,submission_recorded_at,task_id,phase_changed_at,save_hold)
-					VALUES ('retry','{}','poyo',1,${quote},'completed','seedream-5.5','text-to-image',
+					 dispatch_started_at,submission_recorded_at,task_id,phase_changed_at,save_hold,contract)
+					VALUES ('retry','{}','poyo',1,${quote},'completed',${model},${operation},
 					 ${now - 10000},${now - 10000},${now - 5000},'retry',
-					 ${now + (options.skew ?? 0)},${options.fail ? "removed" : "failed"})`),
+					 ${now + (options.skew ?? 0)},${options.fail ? "removed" : "failed"},${contract})`),
 			);
 		} finally {
 			await db.close();
@@ -226,7 +248,12 @@ test("Jobs announces a save waiting for its original key even with no active Act
 	});
 });
 
-function publishSet(count: 2 | 3, revision: string, previous?: string): OfflineSetup {
+function publishSet(
+	count: 2 | 3,
+	revision: string,
+	previous?: string,
+	contract = orderedSetSave(count, ["image/png"], "standard"),
+): OfflineSetup {
 	return async (directory, time) => {
 		const db = await openInstallation(directory);
 		const realNow = Date.now;
@@ -234,7 +261,6 @@ function publishSet(count: 2 | 3, revision: string, previous?: string): OfflineS
 			Date.now = () => time;
 			const saves = saveIntentStore(db);
 			const gallery = galleryStorage(db);
-			const contract = orderedSetSave(count, ["image/png"], "standard");
 			const info = { mime: "image/png", width: 8, height: 8 };
 			if (!previous)
 				await db.use((tx) =>
@@ -314,6 +340,65 @@ for (const count of [2, 3] as const) {
 		);
 	});
 }
+
+test("Jobs announces a refused Kling image when retry leaves the saved count unchanged", async ({
+	page,
+	context,
+}) => {
+	await withRetry(
+		page,
+		{ kling: true, prepare: publishSet(2, crypto.randomUUID(), undefined, klingSeriesSave(2)) },
+		async ({ origin }) => {
+			const stripLog = page.getByRole("log", { name: "Activity updates" });
+			const jobsLog = page.getByRole("log", { name: "Job updates" });
+			const members = row(page).getByRole("list", { name: "Images by position" });
+			const saved = row(page).getByText("Saved 1 of 2", { exact: true });
+			const sharedAnnouncement = "kling-4.0-image job retry. Saved to Gallery.";
+			await expect(members).toContainText("Image 2: unavailable");
+			await expect(saved).toBeVisible();
+			await expect(stripLog).toHaveText(sharedAnnouncement);
+			await expect(jobsLog).toBeEmpty();
+			const firstAnnouncement = await stripLog.locator("span").elementHandle();
+
+			const retryTab = await context.newPage();
+			try {
+				await retryTab.goto(`${origin}/jobs`);
+				await row(retryTab).getByRole("button", { name: "Retry missing positions" }).press("Enter");
+				await expect(row(retryTab)).toContainText("Image 2: refused");
+				await expect(retryTab.getByRole("button", { name: "Retry missing positions" })).toHaveCount(
+					0,
+				);
+				await pollActivity(page, origin, () => page.clock.fastForward(16_000));
+				await expect(members).toContainText("Image 2: refused");
+				await expect(saved).toBeVisible();
+				await expect
+					.poll(() => firstAnnouncement?.evaluate((element) => element.isConnected))
+					.toBe(false);
+				await expect(stripLog).toHaveText(sharedAnnouncement);
+				await expect(row(page)).toBeFocused();
+				await expect(jobsLog).toHaveText(
+					"kling-4.0-image job retry. Image 2 was refused. The image type is not one this set saves.",
+				);
+				const refusal = await jobsLog.locator("span").elementHandle();
+				const publication = await stripLog.locator("span").elementHandle();
+				await pollActivity(page, origin, () => page.clock.fastForward(16_000));
+				await pollActivity(page, origin, () => page.clock.fastForward(16_000));
+				await setVisibility(page, "hidden");
+				const [history] = await Promise.all([
+					page.waitForResponse((response) => isHistory(response.url())),
+					pollActivity(page, origin, () => setVisibility(page, "visible")),
+				]);
+				await history.finished();
+				await expect(saved).toBeVisible();
+				await expect(row(page)).toBeFocused();
+				expect(await refusal?.evaluate((element) => element.isConnected)).toBe(true);
+				expect(await publication?.evaluate((element) => element.isConnected)).toBe(true);
+			} finally {
+				await retryTab.close();
+			}
+		},
+	);
+});
 
 test("Jobs shows a retry's exact failure when its ending and the removed snapshot have the same time", async ({
 	page,

@@ -280,24 +280,40 @@ function jobUpdate(job: Job) {
 	return "";
 }
 
-let previousUpdates: Map<string, string> | undefined;
+type JobUpdate = { text: string; set: Job["set"] };
+let previousUpdates: Map<string, JobUpdate> | undefined;
 let updates = $state.raw<string[]>([]);
 $effect(() => {
 	if (!visible) return;
-	const next = new Map<string, string>();
+	const next = new Map<string, JobUpdate>();
 	const messages: string[] = [];
 	for (const job of jobs) {
 		const update = jobUpdate(job);
 		if (!update) continue;
-		next.set(job.id, update);
+		const set = job.library === "saved" ? job.set : undefined;
+		next.set(job.id, { text: update, set });
 		// The initial history is the baseline. Subsequent reads can include new attempts.
-		if (!previousUpdates || previousUpdates.get(job.id) === update) continue;
+		if (!previousUpdates) continue;
+		const previous = previousUpdates.get(job.id);
+		const changes = update === previous?.text ? [] : [`${update}.`];
+		// A retry can settle a missing position without saving another image.
+		if (previous?.set && set) {
+			for (const member of set.members) {
+				if (member.state === "saved") continue;
+				const before = previous.set.members.find(({ position }) => position === member.position);
+				if (before && (before.state !== member.state || before.reason !== member.reason))
+					changes.push(
+						`Image ${member.position} was ${member.state}. ${memberReasonText[member.reason]}`,
+					);
+			}
+		}
+		if (!changes.length) continue;
 		const name = job.modelDisplay.name;
 		const label =
 			job.batchId !== null && job.slot !== null && job.attempt !== null
 				? dispatchAttempt(name, job.batchId, job.slot, job.attempt)
 				: jobLabel(name, job.id);
-		messages.push(`${label}. ${update}.`);
+		messages.push(`${label}. ${changes.join(" ")}`);
 	}
 	previousUpdates = next;
 	if (messages.length) updates = messages;
