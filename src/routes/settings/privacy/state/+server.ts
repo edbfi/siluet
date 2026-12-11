@@ -1,10 +1,27 @@
 import { error, json } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
 
-/** The cleaning setting and its revision, for a tab deciding whether its copy is stale. */
+/**
+ * The cleaning setting and its revision, for a tab deciding whether its copy is stale, and the
+ * Save prompts setting with its count, store state and remaining files, which the dialog re-reads
+ * on opening and a lost answer is recovered from.
+ */
 export const GET: RequestHandler = async ({ locals }) => {
 	if (!locals.owner) error(404);
-	const setting = await locals.studio.cleaning.read().catch(() => null);
-	if (!setting) error(503);
-	return json(setting, { headers: { "cache-control": "no-store" } });
+	const state = await locals.studio.prompts.privacy.state().catch(() => null);
+	if (!state) error(503);
+	const { cleaning: setting, prompts } = state;
+	return json(
+		{
+			...setting,
+			prompts: prompts && {
+				enabled: prompts.enabled,
+				revision: prompts.revision,
+				count: prompts.count,
+				state: prompts.state,
+				remains: prompts.remains,
+			},
+		},
+		{ headers: { "cache-control": "no-store" } },
+	);
 };

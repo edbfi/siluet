@@ -16,6 +16,7 @@ import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { decodePoyoBasis } from "../../../shared/pricing/poyo-basis";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
+import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { mediaCleaning } from "../../db/media-cleaning";
 import { claimOwner } from "../../db/owner-session.fixture";
@@ -25,6 +26,8 @@ import type { Submission } from "../../providers/image-job";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
 import { createPoyoVideo } from "../../providers/poyo/video";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
+import type { PromptClaims } from "../prompts/claims";
+import { sentinelPrompts } from "../prompts/sentinel.fixture";
 import { derivedVideoRows } from "../queue/derived-video";
 import { signedSlots } from "./accepted-binding";
 import { fileDispatcher } from "./dispatch";
@@ -91,9 +94,11 @@ afterEach(async () => {
 async function open({
 	cacheKey = false,
 	feeds = {},
+	prompts,
 }: {
 	cacheKey?: boolean;
 	feeds?: PricingFeeds;
+	prompts?: PromptClaims;
 } = {}) {
 	const store = providerStore(installation);
 	const stages = await openTestStages(installation);
@@ -128,7 +133,7 @@ async function open({
 				return submitVideo(request.body);
 			},
 		}),
-		{ loadFeeds: async () => feeds, now: () => now, videoRows: rows },
+		{ loadFeeds: async () => feeds, now: () => now, videoRows: rows, prompts },
 	);
 	return {
 		stages,
@@ -461,6 +466,41 @@ describe("claim and dispatch", () => {
 			await Bun.sleep(5);
 		}
 	}
+
+	test("a file-backed video claim saves its prompt only in prompts/, and a turn-off deletes it", async () => {
+		const sentinel = sentinelPrompts(installation);
+		try {
+			runtime = await open({ prompts: sentinel.claims });
+			const start = await staged(1280, 720);
+			const { answer } = await queueFrames("h3-max", [start, link]);
+			if (!("jobId" in answer)) throw new Error(JSON.stringify(answer));
+			expect(sent.videos.map((video) => video.input.prompt)).toEqual([prompt]);
+			const saved = await sentinel.store.read(String(answer.jobId));
+			expect(saved).toMatchObject({ studio: "video", prompt });
+			expect(saved?.draft).not.toContain("frame-sentinel");
+			expect(saved?.draft).not.toContain("files.poyo.ai");
+			await sentinel.expectOnlyInPrompts([prompt], [runtime.stages.directory]);
+			sentinel.expectQuiet([prompt]);
+			await sentinel.turnOffAndExpectNone([prompt], [runtime.stages.directory]);
+		} finally {
+			await sentinel.close();
+		}
+	});
+
+	test("a file-backed video claim saves the reviewed options: an optional seed left empty is not saved", async () => {
+		const sentinel = sentinelPrompts(installation);
+		try {
+			runtime = await open({ prompts: sentinel.claims });
+			const model = "wan2.7-image-to-video";
+			const options = { ...createDerivedVideoDraft(serverRow(model, ff)).options, seed: "" };
+			const { answer } = await queueFrames(model, [await staged(1280, 720)], options);
+			if (!("jobId" in answer)) throw new Error(JSON.stringify(answer));
+			const saved = JSON.parse((await sentinel.store.read(String(answer.jobId)))?.draft ?? "");
+			expect(saved.options).not.toHaveProperty("seed");
+		} finally {
+			await sentinel.close();
+		}
+	});
 
 	test.each([false, true])(
 		"a priced H3 Max file Review requires Gallery Save acceptance and only the claim replays after expiry (unknown-price flag %s)",

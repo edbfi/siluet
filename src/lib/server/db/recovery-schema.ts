@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { StudioDatabase } from "./installation";
-export const currentSchema = "2b093165cbe1ac70c723497d6bb4cfbf4eb14a3f4947e15ba98503fcabd31fa2";
+export const currentSchema = "7fb3c55fc83e772871ee425892dbe9efe03f219592d1573706c09dae6bd7e62b";
 
 /** SHA-256 of the installation's non-internal DDL. */
 export async function schemaFingerprint(db: StudioDatabase) {
@@ -20,7 +20,7 @@ export async function verifyInstallationSchema(db: StudioDatabase) {
 		sql`SELECT secret FROM image_review_key WHERE singleton=1`,
 	);
 	if (
-		version?.version !== 5 ||
+		version?.version !== 6 ||
 		typeof key?.secret !== "string" ||
 		key.secret.length !== 64 ||
 		/[^0-9a-f]/.test(key.secret)
@@ -33,8 +33,10 @@ export async function verifyInstallationSchema(db: StudioDatabase) {
 		if (rows.length !== 2 || rows[0].provider !== "poyo" || rows[1].provider !== "toapis")
 			throw new Error("Invalid provider seed.");
 	}
-	const seeds = await db.get(sql`SELECT 1 FROM owner_security, factor_budget, media_cleaning
-		WHERE owner_security.singleton=1 AND factor_budget.singleton=1 AND media_cleaning.singleton=1`);
+	const seeds =
+		await db.get(sql`SELECT 1 FROM owner_security, factor_budget, media_cleaning, prompt_storage
+		WHERE owner_security.singleton=1 AND factor_budget.singleton=1 AND media_cleaning.singleton=1
+		AND prompt_storage.singleton=1`);
 	if (!seeds) throw new Error("Missing installation seed.");
 }
 

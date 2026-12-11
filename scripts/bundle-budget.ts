@@ -255,7 +255,11 @@ import type { Plugin } from "vite";
  * Ark UI's linear progress component. The 2026-12-10 client build measured 723,973 bytes. Image Review then
  * switched to an image-only estimator, dropping the released video pricing paths from the
  * client bundle. With WAV staging and the wait for staging replies integrated on f73f9aa,
- * the emitted JavaScript and CSS total 722,189 bytes, leaving 2,803 under 708 KiB.
+ * the emitted JavaScript and CSS totalled 722,189 bytes, leaving 2,803 under 708 KiB.
+ * Integrating main at 07d799d brought the bundle to 729,595 bytes at the client build gate.
+ * Serving the existing Image and Video picker choices in page data leaves 718,694 emitted
+ * bytes including the final SvelteKit manifests, in both production and the qualified WAV
+ * fixture build. Both leave 6,298 bytes under the same cap.
  *
  * The v0.1.0 release roadmap (tasks/todo.md) keeps the 708 KiB cap and requires at least
  * 2 KiB of headroom. Recover room by dropping code the browser never reads.
@@ -279,8 +283,10 @@ const serverOnly = [
 	"src/lib/server/providers/toapis/image-contracts.json",
 	"src/lib/server/providers/toapis/queue-schemas.json",
 	"src/lib/shared/media-catalog/follow-notes.ts",
+	"src/lib/shared/media-catalog/poyo-picker.json",
 	"src/lib/shared/media-catalog/reference-notes.ts",
 	"src/lib/shared/media-catalog/rules.ts",
+	"src/lib/shared/media-catalog/toapis-picker.json",
 ];
 
 /**

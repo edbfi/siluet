@@ -45,7 +45,7 @@ async function changeElsewhere(page: Page, origin: string, enabled: boolean) {
 	const { revision } = await (
 		await ownerRequest(page).get(`${origin}/settings/privacy/state`)
 	).json();
-	const saved = await ownerRequest(page).post(`${origin}/settings/privacy`, {
+	const saved = await ownerRequest(page).post(`${origin}/settings/privacy?/cleaning`, {
 		headers: { origin, accept: "text/html" },
 		form: { expectedRevision: String(revision), ...(enabled ? { enabled: "on" } : {}) },
 	});

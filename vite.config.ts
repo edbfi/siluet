@@ -4,7 +4,12 @@ import { sveltekit } from "@sveltejs/kit/vite";
 import { defineConfig } from "vite";
 
 import { clientBudget } from "./scripts/bundle-budget.ts";
-import { checkPublicAssets, guardPublicAssets } from "./scripts/public-assets.ts";
+import {
+	checkPublicAssets,
+	guardPublicAssets,
+	ownerStorageDeny,
+	refuseStorageAliases,
+} from "./scripts/public-assets.ts";
 import { serverEnvPrefix, serverOptions } from "./scripts/server-options.ts";
 
 checkPublicAssets("static");
@@ -14,6 +19,7 @@ const bunAdapter = adapter({ envPrefix: serverEnvPrefix, serverOptions });
 export default defineConfig({
 	plugins: [
 		guardPublicAssets("static"),
+		refuseStorageAliases(),
 		sveltekit({
 			adapter: bunAdapter,
 			// Pages render dynamically, so SvelteKit adds a per-response nonce for its own
@@ -49,22 +55,7 @@ export default defineConfig({
 		host: "127.0.0.1",
 		port: 5173,
 		strictPort: true,
-		fs: {
-			// fs.deny replaces Vite's defaults. Preserve its credential exclusions.
-			deny: [
-				".env",
-				".env.*",
-				"*.{crt,pem,key,p12,pfx,cer,der}",
-				".npmrc",
-				".yarnrc.yml",
-				"**/.git/**",
-				"studio.db",
-				"studio.db-*",
-				"diagnostics.db*",
-				"owner-recovery.sqlite*",
-				"installation.id",
-			],
-		},
+		fs: { deny: ownerStorageDeny },
 	},
 	ssr: { external: ["@tursodatabase/database"] },
 });

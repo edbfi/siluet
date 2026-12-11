@@ -18,6 +18,7 @@ const skips: Record<string, number> = {
 	stbl: 0,
 	stsd: 8,
 	dref: 8,
+	meta: 4,
 	avc1: 78,
 	mp4a: 28,
 };

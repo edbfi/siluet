@@ -1,14 +1,47 @@
 import { checkAacConfig } from "./aac";
 import { checkAvcConfig, checkTransfer } from "./avc";
 import { check } from "./errors";
-import { type FrameAllowance, pictureFits, type SaveBounds, saveBounds } from "./limits";
-import { type Box, boxWalker, fields, movieRules, only } from "./mp4-boxes";
+import {
+	type FrameAllowance,
+	inputPictureFits,
+	mp4InputMaximumSeconds,
+	mp4InputMinimumSeconds,
+	mp4InputSampleLimit,
+	mp4SampleByteLimit,
+	pictureFits,
+	saveProfile,
+	type VideoProfile,
+} from "./limits";
+import {
+	admissionMovieRules,
+	type Box,
+	boxWalker,
+	cleanedMovieRules,
+	fields,
+	movieRules,
+	only,
+	removableMovieBoxes,
+} from "./mp4-boxes";
+import {
+	checkHandler,
+	checkInputSampleTables,
+	checkMetadata,
+	checkVideoHeader,
+	checkVisualExtensions,
+	compressorEnd,
+	compressorStart,
+	fullBox,
+	headerDatesEnd,
+	timedHeader,
+	zeroed,
+} from "./mp4-input-boxes";
 
 // Checks a buffered `moov` against the file's `mdat` spans (D6). Sample tables must
 // map every sample into media data, and each track's timeline must agree with its
 // header and edit list. The browser validates the coded samples when it plays them.
 
 export type Span = { start: number; end: number };
+type Chunk = Span & { index: number; firstSample: number; count: number };
 type Walker = ReturnType<typeof boxWalker>;
 /** A duration in movie-timescale ticks, as the fraction num / den. */
 type Ticks = { num: bigint; den: bigint };
@@ -36,7 +69,7 @@ function table(box: Box, width: number, max: number) {
 	return { read, count, row: (i: number) => 8 + i * width };
 }
 
-function sampleEntry(walk: Walker, stbl: Box[], video: boolean, frameAllowance?: FrameAllowance) {
+function sampleEntry(walk: Walker, stbl: Box[], video: boolean, profile: VideoProfile) {
 	const description = only(stbl, "stsd");
 	check(fields(description).u32(4) === 1, "one sample description");
 	const entries = walk.children(description);
@@ -44,25 +77,36 @@ function sampleEntry(walk: Walker, stbl: Box[], video: boolean, frameAllowance?:
 	const [entry] = entries;
 	check(
 		entry.type === (video ? "avc1" : "mp4a"),
-		`${entry.type} in a ${video ? "video" : "sound"} track`,
+		profile.kind === "save"
+			? `${entry.type} in a ${video ? "video" : "sound"} track`
+			: "video sample entry",
 	);
 	const read = fields(entry);
 	check(read.u16(6) === 1, "data reference index");
 	const extensions = walk.children(entry);
 	if (!video) {
 		check(read.u16(8) === 0, "sound sample entry version");
-		return { picture: null, audio: checkAacConfig(only(extensions, "esds").data) };
+		return { picture: null, audio: checkAacConfig(only(extensions, "esds").data), avc: null };
 	}
 	const width = read.u16(24);
 	const height = read.u16(26);
-	check(pictureFits(width, height, frameAllowance), "picture size");
-	checkAvcConfig(only(extensions, "avcC").data, width, height);
+	const input = profile.kind === "mp4-input";
+	check(
+		input ? inputPictureFits(width, height) : pictureFits(width, height, profile.frameAllowance),
+		"picture size",
+	);
+	const avc = checkAvcConfig(only(extensions, "avcC").data, width, height, input);
+	if (input) {
+		checkVisualExtensions(extensions);
+		if (profile.layout === "cleaned")
+			check(zeroed(entry.data, compressorStart, compressorEnd), "avc1 compressor name");
+	}
 	for (const color of extensions.filter((b) => b.type === "colr")) {
 		const value = fields(color);
 		check(["nclx", "nclc"].includes(value.latin1(0, 4)), "colour description");
 		checkTransfer(value.u16(6));
 	}
-	return { picture: { width, height }, audio: null };
+	return { picture: { width, height }, audio: null, avc };
 }
 
 /** Each sample's decode time, composition offset and duration, in media ticks. */
@@ -98,12 +142,15 @@ function timing(stbl: Box[], samples: number, limit: number) {
 }
 
 /** Map every sample into one `mdat` span and record its byte range. */
-function placement(stbl: Box[], media: Span[], occupied: Span[], limit: number) {
+function placement(stbl: Box[], media: Span[], limit: number, input: boolean) {
 	const sizes = fields(only(stbl, "stsz"));
 	const fixed = sizes.u32(4);
 	const samples = sizes.u32(8);
 	check(samples > 0 && samples <= limit, "sample count");
 	check(sizes.length === 12 + (fixed ? 0 : samples * 4), "stsz entries");
+	const sync = input ? checkInputSampleTables(stbl, samples) : undefined;
+	const sampleSizes: number[] = [];
+	const spans: Chunk[] = [];
 	const offsets = stbl.filter((b) => b.type === "co64" || b.type === "stco");
 	check(offsets.length === 1, "one chunk offset table");
 	const wide = offsets[0].type === "co64";
@@ -129,20 +176,23 @@ function placement(stbl: Box[], media: Span[], occupied: Span[], limit: number) 
 		const start = wide ? chunks.read.u64(chunks.row(i)) : chunks.read.u32(chunks.row(i));
 		const count = mapping.read.u32(mapping.row(run) + 4);
 		check(sample + count <= samples, "chunk map exceeds the sample count");
+		const firstSample = sample;
 		let end = start;
 		for (let j = 0; j < count; j++, sample++) {
 			const length = fixed || sizes.u32(12 + sample * 4);
 			check(length > 0, "empty sample");
+			if (input) check(length <= mp4SampleByteLimit, "sample over 8 MiB");
+			sampleSizes.push(length);
 			end += length;
 		}
 		check(
 			media.some((span) => start >= span.start && end <= span.end),
 			"chunk outside media data",
 		);
-		occupied.push({ start, end });
+		spans.push({ start, end, index: i, firstSample, count });
 	}
 	check(sample === samples, "chunk map misses samples");
-	return samples;
+	return { samples, sampleSizes, chunks: spans, offsetBox: offsets[0], fixed, sync };
 }
 
 /** The presented duration of one track in movie ticks, from its composition timeline and edits. */
@@ -151,6 +201,7 @@ function presentation(
 	trak: Box[],
 	movieScale: number,
 	media: { scale: number; durations: number[]; offsets: number[] },
+	input: boolean,
 ): Ticks & { edit: Edit | null } {
 	let decode = 0;
 	let earliest = Number.POSITIVE_INFINITY;
@@ -173,12 +224,15 @@ function presentation(
 		check(earliest >= 0, "composition before the presentation start");
 		return { num: BigInt(end) * movie, den: scale, edit: null };
 	}
-	const list = fields(only(walk.children(edits[0]), "elst"));
+	const box = only(walk.children(edits[0]), "elst");
+	if (input) fullBox(box, 1);
+	const list = fields(box);
 	const version = list.u8(0);
 	check(version <= 1, "elst version");
 	const width = version ? 20 : 12;
 	const count = list.u32(4);
 	check(count >= 1 && count <= 2 && list.length === 8 + count * width, "edit list shape");
+	if (input) check(count === 1, "leading empty edit");
 	const edit = (i: number) => {
 		const at = 8 + i * width;
 		return {
@@ -240,23 +294,43 @@ function primingExcluded(
 	return gap <= scale && gap >= -scale;
 }
 
-function track(
-	walk: Walker,
-	trak: Box,
-	media: Span[],
-	occupied: Span[],
-	movieScale: number,
-	bounds: SaveBounds,
-	frameAllowance?: FrameAllowance,
-) {
+function preparationDates(box: Box, type: "mvhd" | "tkhd" | "mdhd", cleaned: boolean) {
+	timedHeader(box, type);
+	if (cleaned) check(zeroed(box.data, 4, headerDatesEnd(box)), `${type} dates`);
+}
+
+function inputDuration(duration: bigint, scale: bigint, detail: string) {
+	check(
+		duration >= BigInt(mp4InputMinimumSeconds) * scale &&
+			duration <= BigInt(mp4InputMaximumSeconds) * scale,
+		detail,
+	);
+}
+
+function track(walk: Walker, trak: Box, media: Span[], movieScale: number, profile: VideoProfile) {
+	const input = profile.kind === "mp4-input";
+	const cleaned = input && profile.layout === "cleaned";
 	const parts = walk.children(trak);
-	only(parts, "tkhd");
+	const trackHeader = only(parts, "tkhd");
 	const mdia = walk.children(only(parts, "mdia"));
-	const { scale, duration } = header(only(mdia, "mdhd"));
-	const handler = fields(only(mdia, "hdlr")).latin1(8, 4);
-	check(handler === "vide" || handler === "soun", `${handler} track`);
+	const mediaHeader = only(mdia, "mdhd");
+	const { scale, duration } = header(mediaHeader);
+	const handlerBox = only(mdia, "hdlr");
+	const handler = fields(handlerBox).latin1(8, 4);
+	check(
+		handler === "vide" || (!input && handler === "soun"),
+		input ? "one video track" : `${handler} track`,
+	);
 	const video = handler === "vide";
 	const minf = walk.children(only(mdia, "minf"));
+	if (input) {
+		if (!cleaned) checkMetadata(walk, parts);
+		preparationDates(trackHeader, "tkhd", cleaned);
+		preparationDates(mediaHeader, "mdhd", cleaned);
+		checkHandler(handlerBox, cleaned);
+		checkVideoHeader(only(minf, "vmhd"));
+		check(!minf.some((box) => box.type === "smhd"), "sound media header in video track");
+	}
 	const dref = only(walk.children(only(minf, "dinf")), "dref");
 	check(fields(dref).u32(0) === 0 && fields(dref).u32(4) === 1, "one data reference");
 	const references = walk.children(dref);
@@ -267,14 +341,20 @@ function track(
 	const stbl = walk.children(only(minf, "stbl"));
 	for (const group of stbl.filter((b) => b.type === "sgpd" || b.type === "sbgp"))
 		check(["roll", "prol"].includes(fields(group).latin1(4, 4)), "sample group");
-	const { picture, audio } = sampleEntry(walk, stbl, video, frameAllowance);
+	const { picture, audio, avc } = sampleEntry(walk, stbl, video, profile);
 	// The audio bound follows the frame length `esds` declares.
-	const limit = audio ? bounds.audio(audio.frameLength) : bounds.video;
-	const samples = placement(stbl, media, occupied, limit);
+	const limit = input
+		? mp4InputSampleLimit
+		: audio
+			? profile.bounds.audio(audio.frameLength)
+			: profile.bounds.video;
+	const layout = placement(stbl, media, limit, input);
+	const { samples } = layout;
 	const { durations, offsets } = timing(stbl, samples, limit);
-	const presented = presentation(walk, parts, movieScale, { scale, durations, offsets });
+	const presented = presentation(walk, parts, movieScale, { scale, durations, offsets }, input);
+	const mediaDuration = durations.reduce((sum, value) => sum + value, 0);
 	check(
-		durations.reduce((sum, value) => sum + value, 0) === duration ||
+		mediaDuration === duration ||
 			(audio &&
 				primingExcluded(
 					audio,
@@ -284,12 +364,31 @@ function track(
 				)),
 		"stts duration differs from mdhd",
 	);
-	check(
-		presented.num > 0n &&
-			presented.num <= BigInt(bounds.presented) * BigInt(movieScale) * presented.den,
-		"presented duration",
-	);
-	return { type: video ? ("video" as const) : ("audio" as const), samples, picture, presented };
+	const presentedScale = BigInt(movieScale) * presented.den;
+	if (input) {
+		// With no edit the input profile uses the media duration already checked below.
+		// Composition timing still feeds the ordinary mvhd consistency check.
+		if (presented.edit) inputDuration(presented.num, presentedScale, "presented duration");
+		inputDuration(BigInt(mediaDuration), BigInt(scale), "media duration");
+		const frames = BigInt(samples) * BigInt(scale);
+		check(
+			frames >= 24n * BigInt(mediaDuration) && frames <= 60n * BigInt(mediaDuration),
+			"mean frame rate",
+		);
+	} else {
+		check(
+			presented.num > 0n && presented.num <= BigInt(profile.bounds.presented) * presentedScale,
+			"presented duration",
+		);
+	}
+	return {
+		type: video ? ("video" as const) : ("audio" as const),
+		...layout,
+		picture,
+		avc,
+		presented,
+		mediaSeconds: mediaDuration / scale,
+	};
 }
 
 /**
@@ -303,37 +402,87 @@ export function inspectMovie(
 	seconds: number | null,
 	frameAllowance?: FrameAllowance,
 ) {
-	const bounds = saveBounds(seconds);
-	const walk = boxWalker(movieRules);
+	return parseMovie(ftyp, moov, media, saveProfile(seconds, frameAllowance)).info;
+}
+
+export function parseMovie(ftyp: Buffer, moov: Buffer, media: Span[], profile: VideoProfile) {
+	const input = profile.kind === "mp4-input";
+	const cleaned = input && profile.layout === "cleaned";
+	const rules = input ? (cleaned ? cleanedMovieRules : admissionMovieRules) : movieRules;
+	const walk = boxWalker(rules, input);
 	const type = fields(walk.root(ftyp).data);
 	check(
 		type.length >= 8 && type.length % 4 === 0 && brands.includes(type.latin1(0, 4)),
 		"file type",
 	);
+	if (input)
+		for (let at = 8; at < type.length; at += 4)
+			check(brands.includes(type.latin1(at, 4)), "compatible file brand");
 	const movie = walk.root(moov);
 	check(movie.type === "moov", "movie box");
 	const parts = walk.children(movie);
-	const { scale, duration } = header(only(parts, "mvhd"));
+	const movieHeader = only(parts, "mvhd");
+	const { scale, duration } = header(movieHeader);
+	if (input) {
+		if (!cleaned) checkMetadata(walk, parts);
+		preparationDates(movieHeader, "mvhd", cleaned);
+		inputDuration(BigInt(duration), BigInt(scale), "movie duration");
+	}
 	const traks = parts.filter((b) => b.type === "trak");
-	check(traks.length >= 1 && traks.length <= 2, "track count");
-	const occupied: Span[] = [];
-	const tracks = traks.map((t) => track(walk, t, media, occupied, scale, bounds, frameAllowance));
+	check(
+		traks.length >= 1 && traks.length <= (input ? 1 : 2),
+		input ? "one video track" : "track count",
+	);
+	const tracks = traks.map((t) => track(walk, t, media, scale, profile));
 	const picture = tracks.find((t) => t.type === "video")?.picture;
 	check(picture && tracks.filter((t) => t.type === "video").length === 1, "one video track");
-	occupied.sort((a, b) => a.start - b.start);
+	const occupied = tracks.flatMap((t) => t.chunks).sort((a, b) => a.start - b.start);
 	check(
 		occupied.every((span, i) => !i || span.start >= occupied[i - 1].end),
 		"overlapping samples",
 	);
+	if (cleaned) {
+		const [payload] = media;
+		check(
+			media.length === 1 &&
+				occupied[0].start === payload.start &&
+				occupied.at(-1)?.end === payload.end &&
+				occupied.every((span, i) => !i || span.start === occupied[i - 1].end),
+			"unpadded media data",
+		);
+	}
 	// mvhd must equal the longest presented track within one movie tick.
 	const longest = tracks
 		.map((t) => t.presented)
 		.reduce((a, b) => (a.num * b.den >= b.num * a.den ? a : b));
 	const gap = BigInt(duration) * longest.den - longest.num;
 	check(gap <= longest.den && gap >= -longest.den, "mvhd duration differs from the tracks");
+	const presentedSeconds = Number(longest.num) / Number(longest.den) / scale;
+	const firstTrack = tracks[0];
+	const durationSeconds = input
+		? firstTrack.presented.edit
+			? presentedSeconds
+			: firstTrack.mediaSeconds
+		: Math.min(presentedSeconds, profile.bounds.presented);
 	return {
-		...picture,
-		duration: Math.min(Number(longest.num) / Number(longest.den) / scale, bounds.presented),
-		tracks: tracks.map(({ type, samples }) => ({ type, samples })),
+		movie,
+		tracks,
+		ftyp,
+		children(box: Box) {
+			const rule = rules[box.type];
+			if (!rule) return null;
+			const skip = "skip" in rule ? rule.skip : 0;
+			return {
+				skip,
+				boxes: walk.children(box).filter((child) => !removableMovieBoxes.has(child.type)),
+			};
+		},
+		info: {
+			...picture,
+			duration: durationSeconds,
+			tracks: tracks.map(({ type, samples }) => ({ type, samples })),
+		},
 	};
 }
+
+export type ParsedMovie = ReturnType<typeof parseMovie>;

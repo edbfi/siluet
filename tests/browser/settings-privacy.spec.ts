@@ -48,7 +48,12 @@ async function attachPng(page: Page, origin: string) {
 	return file;
 }
 
+/** The cleaning setting as stored. */
 async function stored(page: Page, origin: string) {
+	const { enabled, revision } = await state(page, origin);
+	return { enabled, revision };
+}
+async function state(page: Page, origin: string) {
 	return (await ownerRequest(page).get(new URL("/settings/privacy/state", origin).href)).json();
 }
 
@@ -162,7 +167,7 @@ test("a failed save puts the switch and its description back to the stored value
 		await page.goto(new URL("/settings/privacy", origin).href);
 		const effect = page.getByText(/Siluet sends only a cleaned private copy/);
 		let failure: "network" | "unavailable" = "network";
-		await page.route("**/settings/privacy", async (route) => {
+		await page.route("**/settings/privacy?/cleaning", async (route) => {
 			if (route.request().method() !== "POST") return route.fallback();
 			if (failure === "network") return route.abort();
 			// The action's own answer when storage cannot save.
@@ -195,7 +200,7 @@ test("an access error from a save shows the access page", async ({ page }) => {
 		await claim(page, studio);
 		await page.goto(new URL("/settings/privacy", origin).href);
 		// The hook's answer to an action when storage is unavailable.
-		await page.route("**/settings/privacy", (route) =>
+		await page.route("**/settings/privacy?/cleaning", (route) =>
 			route.request().method() !== "POST"
 				? route.fallback()
 				: route.fulfill({
@@ -278,7 +283,7 @@ test("a save whose answer is lost shows what was stored", async ({ page }) => {
 		await claim(page, studio);
 		await page.goto(new URL("/settings/privacy", origin).href);
 		let stateFails = false;
-		await page.route("**/settings/privacy", async (route) => {
+		await page.route("**/settings/privacy?/cleaning", async (route) => {
 			if (route.request().method() !== "POST") return route.fallback();
 			// The save reaches the server and commits; its answer is lost.
 			await route.fetch();
@@ -308,7 +313,7 @@ test("Continue with the default whose answer is lost reports it saved", async ({
 		await claim(page, studio);
 		await page.getByRole("link", { name: "Skip for now" }).click();
 		await expect(page).toHaveURL(/\/settings\/privacy\?offer$/);
-		await page.route("**/settings/privacy?offer", async (route) => {
+		await page.route("**/settings/privacy?/offer", async (route) => {
 			if (route.request().method() !== "POST") return route.fallback();
 			await route.fetch({ maxRedirects: 0 });
 			return route.abort();
@@ -359,7 +364,7 @@ test("an error answered after a committed save shows what was stored, not the er
 		const { origin } = studio;
 		await claim(page, studio);
 		await page.goto(new URL("/settings/privacy", origin).href);
-		await page.route("**/settings/privacy", async (route) => {
+		await page.route("**/settings/privacy?/cleaning", async (route) => {
 			if (route.request().method() !== "POST") return route.fallback();
 			// The save commits; a later step of the same action fails with an ordinary error.
 			await route.fetch();
