@@ -1,4 +1,9 @@
 import { json, type RequestEvent } from "@sveltejs/kit";
+import {
+	qwenWebpProfile,
+	qwenWebpProfileHeader,
+	qwenWebpQualified,
+} from "../../../shared/image-studio/local-webp";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import type {
 	PreparedStageMedia,
@@ -35,6 +40,9 @@ export async function stageFile(event: RequestEvent, kind: "image" | "audio" = "
 	if (!scope || !request.body) return json({ error: "Unavailable." }, { status: 400 });
 	if (request.headers.get("content-type") !== "application/octet-stream")
 		return new Response(null, { status: 415 });
+	const profile = kind === "image" ? request.headers.get(qwenWebpProfileHeader) : null;
+	if (profile !== null && (!qwenWebpQualified || profile !== qwenWebpProfile))
+		return json({ error: "Image preparation profile unavailable." }, { status: 400 });
 	const declared = request.headers.get("content-length");
 	if (kind === "audio" && declared === null) return new Response(null, { status: 411 });
 	if (
@@ -68,7 +76,13 @@ export async function stageFile(event: RequestEvent, kind: "image" | "audio" = "
 		if (kind === "audio") event.platform?.server.timeout(request, 35);
 		const stage =
 			kind === "image"
-				? await locals.studio.prepareMedia(request.body, request.signal, commit, noted)
+				? await locals.studio.prepareMedia(
+						request.body,
+						request.signal,
+						commit,
+						noted,
+						profile ?? undefined,
+					)
 				: await locals.studio.prepareLocalWav(
 						request.body,
 						request.signal,

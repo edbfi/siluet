@@ -12,7 +12,7 @@ import {
 } from "../gallery/limits";
 import { billedTierOf } from "../media-catalog/billed-tier";
 import { combinationApplies } from "../media-catalog/combination";
-import { derivedVerifiedOperations, multipleOutputsClass } from "../media-catalog/derived-verified";
+import { imageVerifiedOperations, multipleOutputsClass } from "../media-catalog/derived-verified";
 import {
 	manyReferencesClass,
 	poyoAccessNote,
@@ -39,9 +39,9 @@ import {
 	toapisGroundingDepositQueries,
 	toapisGroundingUsdPerQuery,
 } from "../pricing/toapis-grounding-rate";
-import { localWebpClass } from "./bria-webp";
 import { fieldLabel, withImages } from "./derived";
 import { editDisclosure } from "./edit-disclosure";
+import { localWebpClass } from "./local-webp";
 import { seedreamEligibilityNote } from "./seedream-options";
 
 const schemaSentence = `Options from Poyo.ai's schema dated ${queueRevisionDate} (${queueRevision.slice(0, 7)}).`;
@@ -57,7 +57,7 @@ function toapisPage(row: ReviewedRow) {
 
 /** A verified representative's own sentence: the classes it was verified for. */
 function verifiedSentence(row: ReviewedRow) {
-	const verified = derivedVerifiedOperations.find(
+	const verified = imageVerifiedOperations.find(
 		({ key }) =>
 			key.provider === row.key.provider &&
 			key.model === row.key.model &&

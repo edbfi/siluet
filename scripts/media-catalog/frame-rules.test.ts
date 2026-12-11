@@ -647,7 +647,8 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 				14 + // The WebM example holds lift (2026-12-10): four text keys and 16 options are covered, six 4k cells join.
 				16 - // ToAPIs Nano Banana 3 covers four keys and adds 20 uncovered option items.
 				2 - // Host and maker frame documentation (2026-12-10) lifts nine frame holds.
-				12 - // C1 covers five net pending items and seven unknown items.
+				12 + // C1 covers five net pending items and seven unknown items.
+				7 - // ToAPIs Wan 2.6 adds eight uncovered options and clears one pending key.
 				5, // G14c covers five pending text cells.
 		);
 		const elements = result.items.filter(

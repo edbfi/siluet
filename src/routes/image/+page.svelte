@@ -16,7 +16,6 @@ import { setAside } from "#lib/components/image-studio/request-styles.ts";
 import SeedreamFields from "#lib/components/image-studio/SeedreamFields.svelte";
 import ZImageFields from "#lib/components/image-studio/ZImageFields.svelte";
 import ReviewOnlyPanel from "#lib/components/media-catalog/ReviewOnlyPanel.svelte";
-import { briaWebpKey } from "#lib/shared/image-studio/bria-webp.ts";
 import {
 	buildDerivedFor,
 	createDerivedDraft,
@@ -25,8 +24,16 @@ import {
 } from "#lib/shared/image-studio/derived.ts";
 import { statedOutput } from "#lib/shared/image-studio/derived-review.ts";
 import {
+	isBriaWebpKey,
+	isQwenWebpKey,
+	qwenWebpProfile,
+	qwenWebpProfileHeader,
+	qwenWebpQualified,
+} from "#lib/shared/image-studio/local-webp.ts";
+import {
 	capitalised,
 	duplicateReferenceSlots,
+	isWebpReferenceFile,
 	labelList,
 	repeatMessage,
 	type SeedreamReference,
@@ -104,23 +111,24 @@ const roleCounts = $derived(
 		? { references: composer.sources.length, guides: composer.guideSources.length }
 		: undefined,
 );
+const qwenWebp = () => qwenWebpQualified && !!derivedRow && isQwenWebpKey(derivedRow.key);
 // Siluet cleans each attached local file as soon as it is attached, in its own draft.
 const localCopies = new LocalCopies(
 	() => {
 		const sources = editSources();
 		if (composer.model === "z-image" || !sources) return null;
-		const bria =
-			composer.model === "derived" &&
-			composer.provider === briaWebpKey.provider &&
-			composer.request.model === briaWebpKey.model &&
-			composer.request.operation === briaWebpKey.operation;
-		if (!stageableReferences(sources, bria)) return null;
+		const bria = !!derivedRow && isBriaWebpKey(derivedRow.key);
+		if (!stageableReferences(sources, bria || (qwenWebp() && sources.length === 1))) return null;
 		const slots = editSlots();
 		return sources.map((reference, index) =>
 			reference.kind === "file" ? { key: slots[index].key, file: reference.file } : null,
 		);
 	},
 	() => data.cleaning,
+	undefined,
+	undefined,
+	(file): Record<string, string> =>
+		qwenWebp() && isWebpReferenceFile(file) ? { [qwenWebpProfileHeader]: qwenWebpProfile } : {},
 );
 // Where the derived edit's shape field value came from (G15); a new model or operation starts over.
 let ratioSource = $state<RatioSource>(untrack(() => restoredRatioSource(memory)));

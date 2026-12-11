@@ -117,6 +117,35 @@ const ext = (model: string, maxSeconds: number, ratios: readonly string[], prese
 		combinations: [],
 	}) as const satisfies VideoComposerRow;
 
+// Wan 2.6's stated output dimensions for the size-only wire (74–90).
+export const wan26Sizes = [
+	"1280*720",
+	"720*1280",
+	"960*960",
+	"1088*832",
+	"832*1088",
+	"1920*1080",
+	"1080*1920",
+	"1440*1440",
+	"1632*1248",
+	"1248*1632",
+] as const;
+export const wan26TextKey = textKey("wan2.6");
+
+const wan26 = {
+	key: wan26TextKey,
+	prompt: { min: 1, max: 1500, maxBytes: 6000, documented: true },
+	fields: [
+		{ wire: "duration", kind: "integer", min: 2, max: 15, preselect: 5 },
+		{ wire: "size", kind: "enum", values: wan26Sizes, preselect: "1920*1080" },
+		{ wire: "audio", kind: "boolean", preselect: true },
+		{ wire: "watermark", kind: "boolean", preselect: false },
+		{ wire: "prompt_extend", kind: "boolean", preselect: true },
+		{ wire: "seed", kind: "integer", optional: true },
+	],
+	combinations: [],
+} as const satisfies VideoComposerRow;
+
 /** Wan 3.0's explicit ratios (67–75) and tiers (83); `adaptive`, the page default (65), is held. */
 const wanRatios = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] as const;
 const wanTiers = ["480p", "720p", "1080p"] as const;
@@ -584,6 +613,7 @@ export const toapisVideoRows = [
 	ext(extTextKey.model, 15, ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"], 5),
 	// Five ratios (50), 4–30 s from 4 s (38–40); the 15 s refusal applies only with media (44).
 	ext(ext25TextKey.model, 30, ["16:9", "9:16", "4:3", "3:4", "1:1"], 4),
+	wan26,
 	wan(wanTextKey.model),
 	wan(wanPrimeTextKey.model),
 	grok,

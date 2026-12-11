@@ -1,4 +1,4 @@
-import { isBriaWebpKey } from "../../src/lib/shared/image-studio/bria-webp";
+import { isBriaWebpKey, isQwenWebpKey } from "../../src/lib/shared/image-studio/local-webp";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { toapisAdmittedPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import type { CoverageItem } from "./coverage";
@@ -142,7 +142,9 @@ export function referenceFormats(items: readonly CoverageItem[]) {
 				? "Provider unsupported"
 				: item.state === "verified" && format === "WebP" && isBriaWebpKey(item)
 					? "Offered for still SDR WebP"
-					: "Held — local format unqualified for this key";
+					: format === "WebP" && slot === "image_urls" && isQwenWebpKey(item)
+						? "Held — sole still WebP awaits hosted qualification"
+						: "Held — local format unqualified for this key";
 			const source = `${quote.replaceAll("|", "\\|").replaceAll("\n", " ")} (\`${digest}\`)`;
 			return [
 				`${key} | Public URL | ${link.replaceAll("|", "\\|")} | ${source} |`,
