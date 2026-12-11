@@ -28,8 +28,9 @@ export const isQwenWebpKey = (key: Readonly<Record<keyof QueueKey, string>>) =>
 	key.route === qwenWebpKey.route &&
 	key.operation === qwenWebpKey.operation;
 
-// Issue only after both cleaning modes pass hosted preparation and Gallery contention
-// on Linux x64, Linux arm64 and macOS arm64, and both built-app browser journeys pass.
+// Enable after the M6 spec (#203) lands and this implementation passes hosted preparation and
+// Gallery contention in both modes on Linux x64, Linux arm64 and macOS arm64, plus the built-app
+// Chromium and Firefox journeys.
 export const qwenWebpQualified: boolean = false;
 
 export const qwenWebpProfile = "qwen-webp-v1";

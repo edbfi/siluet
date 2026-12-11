@@ -311,20 +311,22 @@ function uploads(live: DerivedFileRequest) {
 	return files > limit ? ({ error: "uploads", provider, files, limit } as const) : null;
 }
 
-/** The first file slot over the effective byte limit, refused before anything is sent. */
+const slotByteLimit = (configured: number, mime: StageDescriptor["mime"]) =>
+	mime === "image/webp" ? Math.min(configured, maxLocalWebpBytes) : configured;
+
+/** The first file slot over its effective byte limit, refused before anything is sent. */
 function limit(
 	live: StagedFiles & { input: { provider: Provider } },
 	references?: QueueReferences,
 ) {
 	const provider = live.input.provider;
 	const configured = referenceFileByteLimit(provider, references);
-	const maxBytes = hasWebp(live) ? Math.min(configured, maxLocalWebpBytes) : configured;
-	const over = live.files.find(({ stage }) => stage.size > maxBytes);
+	const over = live.files.find(({ stage }) => stage.size > slotByteLimit(configured, stage.mime));
 	return over
 		? ({
 				error: "limit",
 				provider,
-				limit: maxBytes,
+				limit: slotByteLimit(configured, over.stage.mime),
 				size: over.stage.size,
 				position: over.position,
 			} as const)
@@ -516,6 +518,7 @@ export async function createFileQueue(
 			derivedImageCount(resolved.template),
 			expectedImageType(derivedImageFormat(resolved.template), live.key)?.type ?? null,
 		);
+		const configured = referenceFileByteLimit(provider, resolved.row.references);
 		return {
 			quote,
 			disclosure,
@@ -532,7 +535,11 @@ export async function createFileQueue(
 					neutralFilename(stage.mime),
 					...(stage.mime === "image/webp"
 						? [
-								isQwenWebpKey(live.key) ? qwenWebpProfile : "still-webp-v1",
+								// The operation's admission profile applies to the verified bytes from
+								// either staging path. Both paths use the same still WebP verifier.
+								...(isQwenWebpKey(live.key)
+									? [qwenWebpProfile, slotByteLimit(configured, stage.mime)]
+									: ["still-webp-v1"]),
 								modes[index].width,
 								modes[index].height,
 							]
@@ -544,7 +551,7 @@ export async function createFileQueue(
 				quote,
 				feeds[provider] ?? null,
 				...(provider === "poyo" ? [feeds.poyoBasis ?? null] : []),
-				referenceFileByteLimit(provider, resolved.row.references),
+				configured,
 				["POST", fileUploadRoutes[provider], "Bearer", "multipart/form-data", "file", "default"],
 				requiresConsent,
 				...(access ? [accessBinding(access)] : []),
@@ -1480,6 +1487,8 @@ export async function createFileQueue(
 		if ("stale" in result) return stale(result.stale.map((index) => live.files[index].position));
 		const badShape = shapeRefusal(live, result.reviewed, resolved.row.references, live.key);
 		if (badShape) return badShape;
+		// M6 Review reads the saved listing. Check again in Review or Settings is the separate
+		// owner action that refreshes it. Queue still requires a fresh listing for this key.
 		const evidence =
 			live.input.provider === "toapis"
 				? await toapisAccess(live.key, saved.revision, !(isQwenWebpKey(live.key) && hasWebp(live)))

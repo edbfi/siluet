@@ -1,12 +1,15 @@
 import { createHash } from "node:crypto";
 import { readFile, rm } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
+import { sql } from "drizzle-orm";
 import sharp from "sharp";
+import { openInstallation } from "../../src/lib/server/db/installation";
 import {
 	qwenWebpKey,
 	qwenWebpProfile,
 	qwenWebpProfileHeader,
 } from "../../src/lib/shared/image-studio/local-webp";
+import { inventoryFreshMs, staleText } from "../../src/lib/shared/providers/inventory";
 import { briaWebp } from "../fixtures/bria-webp";
 import { localFilenameMarker, localImageMarker } from "../fixtures/local-image";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
@@ -169,10 +172,20 @@ for (const scenario of [
 		try {
 			studio = await startStudio(directory, "0", false, provider.env, fixtureBuild);
 			const origin = await setup(page, studio);
-			await ownerRequest(page).post(`${origin}/providers/inventory`, {
-				headers: { origin },
-				data: { scope: "image" },
-			});
+			if (scenario === "cleaned") {
+				const { port } = studio.origin;
+				await studio.stop();
+				const db = await openInstallation(directory);
+				try {
+					await db.use((tx) =>
+						tx.run(sql`UPDATE provider_inventory SET checked_at=${Date.now() - inventoryFreshMs}
+							WHERE provider='toapis' AND scope='image'`),
+					);
+				} finally {
+					await db.close();
+				}
+				studio = await startStudio(directory, port, false, provider.env, fixtureBuild);
+			}
 			const external: string[] = [];
 			await page.route("**/*", (route) => {
 				const url = new URL(route.request().url());
@@ -222,6 +235,23 @@ for (const scenario of [
 			expect(provider.requests).toHaveLength(beforeReview);
 			const queue = review.getByRole("button", { name: "Queue 1 request" });
 			await expect(queue).toBeDisabled();
+			if (scenario === "cleaned") {
+				await expect(review.getByText(staleText, { exact: true })).toBeVisible();
+				const [checked] = await Promise.all([
+					page.waitForResponse(
+						(reply) =>
+							reply.url() === `${origin}/providers/inventory` &&
+							reply.request().method() === "POST",
+					),
+					review.getByRole("button", { name: "Check again: ToAPIs model access" }).press("Enter"),
+				]);
+				expect(await checked.json()).toMatchObject({ outcome: "recorded", ok: true });
+				await expect(review.getByText(/^ToAPIs listed qwen-image-3\.0 /)).toBeVisible();
+				expect(provider.requests.slice(beforeReview)).toEqual([
+					{ path: "/toapis/models", method: "GET", key: providerFixtureKeys.toapis },
+				]);
+				await expect(queue).toBeDisabled();
+			}
 			await review
 				.getByRole("checkbox", { name: /^I accept the unknown cost of the upload/ })
 				.check();

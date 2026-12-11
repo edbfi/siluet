@@ -106,9 +106,9 @@ try {
 			const { png67, adam7at67 } = bounds.files;
 			for (const mode of modes) {
 				const measured = candidates.filter((candidate) => candidate.mode === mode);
-				const worstPeak = measured.reduce((a, b) =>
-					a.result.maxRSS.after >= b.result.maxRSS.after ? a : b,
-				);
+				const peak = ({ result }: (typeof measured)[number]) =>
+					qwen ? result.maxRSS.after : result.peakMiB;
+				const worstPeak = measured.reduce((a, b) => (peak(a) >= peak(b) ? a : b));
 				const worstTime = measured.reduce((a, b) =>
 					a.result.stagesMs.cleanup >= b.result.stagesMs.cleanup ? a : b,
 				);

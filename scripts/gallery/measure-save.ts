@@ -237,6 +237,8 @@ const counter = (concurrency: Concurrency, name: string) => {
 	};
 };
 
+type Verification = { started?: number; finished?: number };
+
 /**
  * Save each file through the production Save worker, which runs two image transfers at once and
  * verifies one at a time, each with the profile its job takes. `verifying` runs as each
@@ -249,7 +251,7 @@ async function workerSaves(
 	concurrency: Concurrency,
 	stages: Record<string, number>,
 	job: ProfileJob,
-	verifying: (isActive: () => boolean) => void = () => {},
+	verifying?: (verification: Verification) => void,
 	members = 0,
 ) {
 	const ids = paths.map(() => crypto.randomUUID());
@@ -286,10 +288,20 @@ async function workerSaves(
 			return perSet?.get(setOf(args[0]))?.around(transfer) ?? transfer();
 		},
 		verify: (...args) =>
-			verifications.around(() => {
-				const number = ++verified;
-				verifying(() => verifications.running === 1 && verified === number);
-				return timed(stages, `verify${number}`, () => modules.verifyImage(...args));
+			verifications.around(async () => {
+				const name = `verify${++verified}`;
+				if (!verifying) return timed(stages, name, () => modules.verifyImage(...args));
+				const verification: Verification = {};
+				verifying(verification);
+				return timed(stages, name, async () => {
+					const work = modules.verifyImage(...args);
+					verification.started = performance.now();
+					try {
+						return await work;
+					} finally {
+						verification.finished = performance.now();
+					}
+				});
 			}),
 	});
 	for (const id of ids)
@@ -649,50 +661,71 @@ async function drain(response: Response) {
 	return hash.digest("hex");
 }
 
-type QwenPreparation = { enabled: boolean };
-
 /** Prepare `path` through the D7 cleanup slot, as a staged reference upload would. */
-async function prepare(
+async function prepare(modules: Modules, installation: RuntimeInstallation, path: string) {
+	const prepareMedia = modules.createMediaPreparation(installation);
+	const bytes = new Uint8Array(await Bun.file(path).arrayBuffer());
+	return prepareMedia(bytes, new AbortController().signal, async () => "prepared");
+}
+
+/** Set up the Qwen stage before timing any preparation or opening the Gallery reads. */
+async function createQwenPreparation(
 	modules: Modules,
 	installation: RuntimeInstallation,
-	path: string,
-	qwen?: QwenPreparation,
+	enabled: boolean,
 ) {
-	const prepareMedia = modules.createMediaPreparation(
-		installation,
-		qwen && {
-			readCleaning: async () => ({ enabled: qwen.enabled, revision: 0 }),
-		},
-	);
-	const signal = new AbortController().signal;
-	if (!qwen) {
-		const bytes = new Uint8Array(await Bun.file(path).arrayBuffer());
-		return prepareMedia(bytes, signal, async () => "prepared");
-	}
-	const [{ createScratchPool }, { createStages }] = await Promise.all([
+	const [{ createScratchPool }, { createStages }, { prepareWebp }] = await Promise.all([
 		import("../../src/lib/server/services/media-staging/scratch"),
 		import("../../src/lib/server/services/media-staging/stages"),
+		import("../../src/lib/server/services/media-cleanup/webp"),
 	]);
 	const scratch = createScratchPool(installation);
 	await scratch.reclaim();
 	const stages = createStages(await scratch.scope("image"));
 	const scope = { owner: "fixture", session: "fixture", draft: crypto.randomUUID() };
-	try {
-		const stage = await prepareMedia(
-			Bun.file(path).stream(),
-			signal,
-			(media, stop) => stages.put(scope, media, stop),
-			undefined,
-			qwenWebpProfile,
-		);
-		if (stage.mime !== "image/webp" || stage.transform !== (qwen.enabled ? "none" : "original"))
-			throw new Error("Preparation produced an unexpected stage.");
-	} finally {
-		await stages.close();
-	}
-	if (scratch.used !== 0) throw new Error("Preparation left a scratch reservation.");
-	return "prepared";
+	let started = 0;
+	let finished = 0;
+	const prepareMedia = modules.createMediaPreparation(installation, {
+		readCleaning: async () => ({ enabled, revision: 0 }),
+		async prepareStillWebp(...args) {
+			// A valid fixture has reached the first full decode when the call yields.
+			const work = prepareWebp(...args);
+			started = performance.now();
+			try {
+				return await work;
+			} finally {
+				finished = performance.now();
+			}
+		},
+	});
+	return {
+		async prepare(path: string) {
+			const stage = await prepareMedia(
+				Bun.file(path).stream(),
+				new AbortController().signal,
+				(media, stop) => stages.put(scope, media, stop),
+				undefined,
+				qwenWebpProfile,
+			);
+			if (stage.mime !== "image/webp" || stage.transform !== (enabled ? "none" : "original"))
+				throw new Error("Preparation produced an unexpected stage.");
+			return "prepared";
+		},
+		overlapMs(verification: Verification) {
+			if (!started || !finished || !verification.started || !verification.finished) return 0;
+			return Math.max(
+				0,
+				Math.min(verification.finished, finished) - Math.max(verification.started, started),
+			);
+		},
+		async close() {
+			await stages.close();
+			if (scratch.used !== 0) throw new Error("Preparation left a scratch reservation.");
+		},
+	};
 }
+
+type QwenPreparation = Awaited<ReturnType<typeof createQwenPreparation>>;
 
 type Run = {
 	outcomes: (string | null)[];
@@ -732,7 +765,11 @@ async function run(
 		if (!path || paths.length !== 1) throw new Error("Preparation takes one file.");
 		await setup();
 		return {
-			outcomes: [await timed(stages, "cleanup", () => prepare(modules, installation, path, qwen))],
+			outcomes: [
+				await timed(stages, "cleanup", () =>
+					qwen ? qwen.prepare(path) : prepare(modules, installation, path),
+				),
+			],
 		};
 	}
 	if (scenario === "save") {
@@ -805,7 +842,7 @@ async function run(
 	const held = await Promise.all([0, 1].map(() => openRead(modules, gallery, saved.id, reads)));
 	const cleanup = Promise.withResolvers<string>();
 	void cleanup.promise.catch(() => {}); // The saves settle before the cleanup result is checked.
-	let cleaning: Promise<string> | undefined;
+	let firstVerification: Verification | undefined;
 	concurrency.overlapped = false;
 	const outcomes = await timed(stages, "combined", async () => {
 		const saves = workerSaves(
@@ -815,27 +852,35 @@ async function run(
 			concurrency,
 			stages,
 			job,
-			(isVerifying) => {
-				// Start preparation when the first verification takes its slot.
-				if (cleaning) return;
-				concurrency.overlapped = isVerifying() && reads.running === 2;
-				cleaning = timed(stages, "cleanup", async () => {
-					if (!wavPreparation) return prepare(modules, installation, cleanupPath, qwen);
+			(verification) => {
+				if (firstVerification) return;
+				firstVerification = verification;
+				concurrency.overlapped = reads.running === 2;
+				const cleaning = timed(stages, "cleanup", async () => {
+					if (!wavPreparation)
+						return qwen ? qwen.prepare(cleanupPath) : prepare(modules, installation, cleanupPath);
 					using slot = modules.acquirePreparation(installation);
 					wav = await slot.track(
 						wavPreparation.measureWavPreparation(cleanupPath, 32_000_000, true),
 					);
-					// Check that WAV preparation finished while the first verification was
-					// still running and both Gallery reads still held their buffers.
-					concurrency.wavDuringVerify = isVerifying() && reads.running === 2;
+					// Check the first verification's own lifetime and both held reads.
+					concurrency.wavDuringVerify = verification.finished === undefined && reads.running === 2;
 					return wav.outcome;
 				});
 				cleaning.then(cleanup.resolve, cleanup.reject);
 			},
 		);
 		const saveOutcomes = await saves;
-		if (!cleaning) throw new Error("No Save verification started the preparation.");
+		if (!firstVerification) throw new Error("No Save verification started the preparation.");
 		const prepared = await cleanup.promise;
+		if (qwen) {
+			// These responses have held both read permits since before the first verification.
+			const overlapMs = qwen.overlapMs(firstVerification);
+			concurrency.webpDuringVerifyMs = Math.floor(overlapMs);
+			concurrency.readsHeldDuringWebp = reads.running;
+			concurrency.overlapped =
+				concurrency.overlapped && reads.running === 2 && concurrency.webpDuringVerifyMs > 0;
+		}
 		const digests = [...finished, ...(await Promise.all(held.map(drain)))];
 		return [
 			...saveOutcomes,
@@ -850,7 +895,7 @@ export async function measure(
 	scenario: Scenario,
 	profile: ProfileName,
 	paths: readonly string[],
-	qwen?: QwenPreparation,
+	qwen?: { enabled: boolean },
 ) {
 	const calibration = calibrate();
 	// Release the calibration buffer before the scenario, so it reuses those pages.
@@ -858,7 +903,9 @@ export async function measure(
 	const modules = await load();
 	const directory = await mkdtemp(join(tmpdir(), "siluet-measure-"));
 	const installation = await modules.openRuntimeInstallation(directory);
+	let qwenPreparation: QwenPreparation | undefined;
 	try {
+		if (qwen) qwenPreparation = await createQwenPreparation(modules, installation, qwen.enabled);
 		await modules.providerStore(installation).save("poyo", "fixture-key", Date.now(), true, 0);
 		const stages: Record<string, number> = {};
 		let before = 0;
@@ -879,7 +926,7 @@ export async function measure(
 			stages,
 			setup,
 			directory,
-			qwen,
+			qwenPreparation,
 		);
 		stages.total = Math.round(performance.now() - start);
 		const after = peak() * calibration.unit;
@@ -899,8 +946,12 @@ export async function measure(
 			stagesMs: stages,
 		};
 	} finally {
-		await installation.close();
-		await rm(directory, { recursive: true, force: true });
+		try {
+			await qwenPreparation?.close();
+		} finally {
+			await installation.close();
+			await rm(directory, { recursive: true, force: true });
+		}
 	}
 }
 

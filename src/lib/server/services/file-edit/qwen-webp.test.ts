@@ -234,6 +234,22 @@ test.each([
 				expect(inventoryReads).toBe(2);
 			}
 			if (!("token" in review)) throw new Error(JSON.stringify(review));
+			if (scenario === "accepted" || scenario === "throttled then accepted") {
+				const generic = await prepare(image.buffer, signal, (media, stop) =>
+					stages.put({ ...owner, draft: crypto.randomUUID() }, media, stop),
+				);
+				const genericReview = await queue.review(owner, parsed("review", request(generic)));
+				if (!("token" in genericReview)) throw new Error(JSON.stringify(genericReview));
+				// The signed terms describe the same verified bytes and Qwen bounds from either stage.
+				expect(genericReview.token.split(".")[2]).toBe(review.token.split(".")[2]);
+				expect(genericReview.files[0].stage).toMatchObject({
+					digest: review.files[0].stage.digest,
+					mime: review.files[0].stage.mime,
+					size: review.files[0].stage.size,
+					transform: review.files[0].stage.transform,
+				});
+				review = genericReview;
+			}
 			const reviewed = review.files[0].stage;
 			expect(review).toMatchObject({
 				access: { state: "listed" },
