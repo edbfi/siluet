@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { type DerivedWording, derivedWording } from "../../../shared/image-studio/derived-review";
+import { derivedWording } from "../../../shared/image-studio/catalog-review";
+import type { DerivedWording } from "../../../shared/image-studio/derived-review";
 import { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
 import { zImageDisclosure } from "../../../shared/image-studio/z-image";
 import { queueEvidenceProblem } from "../../../shared/media-catalog/filtering";

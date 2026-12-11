@@ -19,6 +19,7 @@ import { css } from "#styled-system/css";
 // frame may reuse the starting frame's file, which then uploads once.
 let {
 	roles,
+	onchange,
 	values = $bindable(),
 	files = $bindable(),
 	errors,
@@ -30,6 +31,7 @@ let {
 	limitNote,
 }: {
 	roles: readonly ("start" | "end")[];
+	onchange: () => void;
 	values: Record<string, string>;
 	files: Record<string, File | null>;
 	errors: Partial<Record<string, string>>;
@@ -63,6 +65,7 @@ async function choose(role: string, event: Event & { currentTarget: HTMLInputEle
 function remove(role: string) {
 	files = { ...files, [role]: null };
 	refusal = { ...refusal, [role]: "" };
+	onchange();
 }
 </script>
 
@@ -121,6 +124,7 @@ function remove(role: string) {
 								files = { ...files, end: files.start };
 								values = { ...values, end: "" };
 								refusal = { ...refusal, end: "" };
+								onchange();
 							}}
 						>
 							Use the starting frame's file

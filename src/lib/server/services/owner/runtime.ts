@@ -76,10 +76,12 @@ async function openOwner(dev: boolean) {
 	if (!dev && !lifecycle.listenerCount("siluet:ready"))
 		throw new Error("Start Siluet with bun run start.");
 	const installation = await openRuntimeInstallation(ownerDirectory(dev));
+	// This ID follows the running studio, even when a restore rolls back stored revisions.
+	const startupId = crypto.randomUUID();
 	// Diagnostics open after the installation, in the background, and close after it. Startup
 	// never waits on them: events wait in the recorder's queue until the store is ready, and a
 	// store that cannot open leaves diagnostics unavailable while the studio keeps serving.
-	const diagnostics = startDiagnostics(installation.directory);
+	const diagnostics = startDiagnostics(installation.directory, { runtime: startupId });
 	const { record } = diagnostics;
 	let started: PromptStore | undefined;
 	try {
@@ -289,20 +291,24 @@ async function openOwner(dev: boolean) {
 			challenges: createChallenges(),
 			origin,
 			installation: installation.id,
+			startupId,
 			hasOwner: installation.hasOwner,
 			checkAccess,
 		});
 		return {
 			close,
+			startupId,
 			watchServer,
 			browserSessions,
 			stages,
 			cleaning,
 			prompts: {
+				storage: promptStore.storage,
 				status: promptStore.status,
 				privacy: promptPrivacy(installation, promptStore),
 				previews: promptStore.previews,
 				fullPrompt: promptStore.fullPrompt,
+				prefill: promptStore.prefill,
 			},
 			prepareMedia,
 			prepareLocalWav,

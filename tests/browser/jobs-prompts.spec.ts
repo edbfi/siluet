@@ -129,6 +129,9 @@ test("Jobs projects previews and fetches plain text on every disclosure open", a
 		await expect(page.locator("#job-bria")).not.toContainText("Prompt");
 		await expect(page.locator("#job-bria-prompt")).toContainText("Keep the glass rim");
 		await expect(page.locator("#job-bria-prompt summary")).toHaveText("Show full prompt");
+		await expect(
+			page.locator("#job-bria").getByRole("link", { name: "Run again" }),
+		).toHaveAttribute("href", "/image?from=bria");
 		await expect(page.locator("#job-missing")).toContainText("Prompt not saved.");
 		const data = await load;
 		expect(data.headers()["cache-control"]).toBe("private, no-store");
@@ -165,21 +168,16 @@ test("Jobs projects previews and fetches plain text on every disclosure open", a
 		const batch = await ownerRequest(page).get(origin + promptPath("batch"));
 		expect(await batch.json()).toEqual({ prompt: "Batch prompt", revision: 0 });
 
-		// If a read finds the row gone, the disclosure closes as soon as its answer arrives.
-		const endpoint = `**${promptPath("image")}`;
-		await page.route(endpoint, (route) => route.fulfill({ status: 404 }));
-		await summary.press("Enter");
-		await summary.press("Enter");
-		await expect(page.locator("#job-image")).toContainText("Prompt not saved.");
-		await expect(disclosure(page)).toHaveCount(0);
-		await page.unroute(endpoint);
 		expect(jobsReads).toBe(1);
+		const endpoint = `**${promptPath("image")}`;
 
 		// This history is settled. Returning to the tab is enough to load it again.
 		const reload = page.waitForRequest(jobsData);
 		await returnToJobs(page);
 		await reload;
 		await expect(summary).toBeVisible();
+		await summary.press("Enter");
+		await expect(disclosure(page)).not.toHaveAttribute("open");
 		const job = page.locator("#job-image");
 		const failure = "Siluet could not load the full prompt. Close and reopen to try again.";
 		const privacy = job.getByRole("link", { name: "Settings › Privacy" });
@@ -256,6 +254,7 @@ test("turn-off clears both Jobs views before their reloads and ignores a late fu
 				for (const tab of [page, second]) {
 					await expect(tab.locator("#job-image")).not.toContainText(/Last line|😀/);
 					await expect(disclosure(tab)).toHaveCount(0);
+					await expect(tab.getByRole("link", { name: "Run again" })).toHaveCount(0);
 				}
 				expect((await ownerRequest(page).get(origin + promptPath("image"))).status()).toBe(404);
 			} finally {
@@ -299,6 +298,8 @@ test("a Privacy notice revokes prompts while idle Activity refreshes Jobs", asyn
 		await page.goto(`${origin}/jobs`);
 		await firstPoll;
 		const job = page.locator("#job-image");
+		const runAgain = job.getByRole("link", { name: "Run again" });
+		await expect(runAgain).toBeVisible();
 		await disclosure(page).locator("summary").click();
 		await expect(disclosure(page)).toContainText("Last line");
 		await job.focus();
@@ -339,12 +340,14 @@ test("a Privacy notice revokes prompts while idle Activity refreshes Jobs", asyn
 			await privacy.getByRole("switch", { name: "Save prompts" }).click();
 			await privacy.getByRole("button", { name: "Turn off and delete" }).click();
 			await expect(disclosure(page)).toHaveCount(0);
+			await expect(runAgain).toHaveCount(0);
 			await expect(job).not.toContainText(/Last line|😀/);
 			await expect(job).toBeFocused();
 			released = true;
 			release.resolve();
 			await delivered.promise;
 			await expect(disclosure(page)).toHaveCount(0);
+			await expect(runAgain).toHaveCount(0);
 			recover.resolve();
 			await expect(job).toContainText("Prompt not saved.");
 			await expect(job).toBeFocused();

@@ -10,6 +10,7 @@ import { requestFailed } from "#lib/server/services/diagnostics/app-events.ts";
 import { localWavQualified } from "#lib/server/services/file-edit/wav-qualification.ts";
 import { ordinaryRequest } from "#lib/server/services/owner/request-limit.ts";
 import type { StudioRuntime } from "#lib/server/services/owner/runtime.ts";
+import { startupHeader } from "#lib/shared/owner/startup.ts";
 import { building, dev } from "$app/env";
 
 let studio: StudioRuntime;
@@ -49,7 +50,10 @@ export const handleError: HandleServerError = ({ event, kind, error }) => {
 export const handle: Handle = async (input) => {
 	input.event.locals.requestId = crypto.randomUUID();
 	try {
-		return withSecurityHeaders(await admit(input));
+		const response = await admit(input);
+		// Private requests carry the listener that admitted the bearer.
+		if (input.event.locals.session) response.headers.set(startupHeader, studio.startupId);
+		return withSecurityHeaders(response);
 	} catch (error) {
 		reportFailure("handle", input.event, error);
 		return withSecurityHeaders(
@@ -60,7 +64,9 @@ export const handle: Handle = async (input) => {
 const admit: Handle = async ({ event, resolve }) => {
 	const { request, route } = event;
 	studio.watchServer(event.platform?.server);
-	const headers: Record<string, string> = { "cache-control": cacheControl(route.id) };
+	const headers: Record<string, string> = {
+		"cache-control": cacheControl(route.id, event.url.searchParams.has("from")),
+	};
 	const deny = (status: number) =>
 		new Response(`Open the studio at ${studio.origin.origin}/.`, { status, headers });
 	const read = request.method === "GET" || request.method === "HEAD";

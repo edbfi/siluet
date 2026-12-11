@@ -1,5 +1,7 @@
 <script lang="ts">
 import { untrack } from "svelte";
+import { promptReadGeneration } from "#lib/shared/prompts/jobs-read.ts";
+import { revokePromptReads } from "#lib/shared/prompts/notices.ts";
 import type { PromptStoreState } from "#lib/shared/prompts/privacy.ts";
 import { css } from "#styled-system/css";
 
@@ -11,12 +13,14 @@ type View = {
 let {
 	id,
 	view,
+	onmissing,
 }: {
 	id: string;
 	view: View;
+	onmissing: (id: string) => void;
 } = $props();
 let preview = $derived(Object.hasOwn(view.previews, id) ? view.previews[id] : undefined);
-let failure = $state<"missing" | "unavailable" | "retry" | null>(null);
+let failure = $state<"unavailable" | "retry" | null>(null);
 let text = $state<string | null>(null);
 let generation = 0;
 $effect.pre(() => {
@@ -34,8 +38,10 @@ async function toggle(event: Event & { currentTarget: HTMLDetailsElement }) {
 	if (failure === "retry") failure = null;
 	if (!details.open || view.revision === null || preview == null) return;
 	const revision = view.revision;
+	const read = promptReadGeneration;
 	const current = () =>
 		opened === generation &&
+		read === promptReadGeneration &&
 		details.open &&
 		details.isConnected &&
 		view.revision === revision &&
@@ -44,10 +50,15 @@ async function toggle(event: Event & { currentTarget: HTMLDetailsElement }) {
 		const response = await fetch(`/jobs/${encodeURIComponent(id)}/prompt`, {
 			cache: "no-store",
 		});
+		// A confirmed deletion revokes Jobs reads even if this disclosure closed or unmounted.
+		if (response.status === 404) {
+			revokePromptReads();
+			return;
+		}
 		if (!current()) return;
 		if (!response.ok) {
-			failure =
-				response.status === 404 ? "missing" : response.status === 503 ? "unavailable" : "retry";
+			failure = response.status === 503 ? "unavailable" : "retry";
+			if (failure === "unavailable") onmissing(id);
 			return;
 		}
 		const value = await response.json();
@@ -69,7 +80,7 @@ async function toggle(event: Event & { currentTarget: HTMLDetailsElement }) {
 					>Settings › Privacy</a
 				>
 			</p>
-		{:else if preview === undefined || failure === "missing"}
+		{:else if preview === undefined}
 			<p>Prompt not saved.</p>
 		{:else}
 			<p class={css({ whiteSpace: "nowrap", textOverflow: "ellipsis", overflow: "hidden" })}>

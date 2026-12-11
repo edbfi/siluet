@@ -11,6 +11,7 @@ import {
 	type PromptConnection,
 	PromptDamage,
 	type PromptFileOptions,
+	type PromptRow,
 	promptFolder,
 	removePromptFiles,
 } from "../../db/prompt-store";
@@ -224,12 +225,14 @@ export function createPromptStore(
 				log(promptLines.notSaved);
 			});
 		},
+		storage: () => slot(read),
 		status: () => slot(status),
 		async previews(claimIds: readonly string[]) {
-			const { value, ...state } = await readForJobs<Record<string, string | null>>({}, (opened) =>
-				claimIds.length ? opened.previews(claimIds) : Promise.resolve({}),
-			);
-			return { ...state, previews: value };
+			const empty = { previews: {}, studios: {} };
+			const { value, ...state } = await readForJobs<
+				Awaited<ReturnType<PromptConnection["previews"]>>
+			>(empty, (opened) => (claimIds.length ? opened.previews(claimIds) : Promise.resolve(empty)));
+			return { ...state, ...value };
 		},
 		async fullPrompt(claimId: string) {
 			const { value, ...state } = await readForJobs<string | null>(null, (opened) =>
@@ -237,6 +240,8 @@ export function createPromptStore(
 			);
 			return { ...state, prompt: value };
 		},
+		prefill: (claimId: string) =>
+			readForJobs<PromptRow | null>(null, (opened) => opened.get(claimId)),
 		/** The prompt saved under one claim ID; null while storing is off, deleting or absent. */
 		read: (claimId: string) =>
 			slot(async () => {

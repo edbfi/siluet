@@ -42,7 +42,10 @@ export type PromptConnection = {
 	/** The row saved under one claim ID, or null. */
 	get(claimId: string): Promise<PromptRow | null>;
 	fullPrompt(claimId: string): Promise<string | null>;
-	previews(claimIds: readonly string[]): Promise<Record<string, string | null>>;
+	previews(claimIds: readonly string[]): Promise<{
+		previews: Record<string, string | null>;
+		studios: Record<string, PromptRow["studio"]>;
+	}>;
 	count(): Promise<number>;
 	close(): Promise<void>;
 };
@@ -129,35 +132,42 @@ async function readPreviews(db: Drizzle, claimIds: readonly string[]) {
 	// whitespace or at a NUL (where text substr stops), so only the full value can settle it.
 	const nul = sql`instr(rest, char(0))`;
 	const segment = sql`substr(rest, 1, remaining)`;
-	const rows = await db.all<{ id: string; preview: string | null }>(sql`
-		WITH RECURSIVE sample(id, prefix, bytes) AS (
-			SELECT claim_id, substr(prompt, 1, ${previewPrefix}), length(CAST(prompt AS BLOB))
+	const rows = await db.all<{
+		id: string;
+		preview: string | null;
+		studio: PromptRow["studio"];
+	}>(sql`
+		WITH RECURSIVE sample(id, studio, prefix, bytes) AS (
+			SELECT claim_id, studio, substr(prompt, 1, ${previewPrefix}), length(CAST(prompt AS BLOB))
 			FROM job_prompt
 			WHERE claim_id IN (SELECT value FROM json_each(${JSON.stringify(claimIds)}))
-		), collapse(id, rest, complete) AS (
-			SELECT id, trim(${normalizePrompt(sql`prefix`)}), prefix IS NULL OR length(CAST(prefix AS BLOB)) = bytes
+		), collapse(id, studio, rest, complete) AS (
+			SELECT id, studio, trim(${normalizePrompt(sql`prefix`)}), prefix IS NULL OR length(CAST(prefix AS BLOB)) = bytes
 			FROM sample
 			UNION ALL
-			SELECT id, replace(rest, '  ', ' '), complete FROM collapse WHERE instr(rest, '  ') > 0
+			SELECT id, studio, replace(rest, '  ', ' '), complete FROM collapse WHERE instr(rest, '  ') > 0
 			UNION ALL
-			SELECT id, trim(${normalizePrompt(sql`prompt`)}), 1
+			SELECT id, collapse.studio, trim(${normalizePrompt(sql`prompt`)}), 1
 			FROM collapse JOIN job_prompt ON claim_id = id
 			WHERE NOT complete AND instr(rest, '  ') = 0 AND length(rest) <= ${previewLimit}
-		), preview(id, text, rest, remaining) AS (
-			SELECT id, '', rest, ${previewLimit} FROM collapse
+		), preview(id, studio, text, rest, remaining) AS (
+			SELECT id, studio, '', rest, ${previewLimit} FROM collapse
 			WHERE (complete OR length(rest) > ${previewLimit}) AND (rest IS NULL OR instr(rest, '  ') = 0)
 			UNION ALL
 			-- Advance past an embedded NUL by slicing bytes at its known code point boundary.
-			SELECT id, text || ${segment} || char(0),
+			SELECT id, studio, text || ${segment} || char(0),
 				CAST(substr(CAST(rest AS BLOB), length(CAST(${segment} AS BLOB)) + 2) AS TEXT),
 				remaining - ${nul}
 			FROM preview WHERE ${nul} BETWEEN 1 AND remaining
 		)
-		SELECT id, text || ${segment} ||
+		SELECT id, studio, text || ${segment} ||
 			CASE WHEN length(rest) > remaining OR ${nul} > remaining THEN '…' ELSE '' END AS preview
 		FROM preview WHERE rest IS NULL OR ${nul} = 0 OR ${nul} > remaining
 	`);
-	return Object.fromEntries(rows.map(({ id, preview }) => [id, preview]));
+	return {
+		previews: Object.fromEntries(rows.map(({ id, preview }) => [id, preview])),
+		studios: Object.fromEntries(rows.map(({ id, studio }) => [id, studio])),
+	};
 }
 
 function promptConnection(db: Drizzle, close: () => Promise<void>): PromptConnection {

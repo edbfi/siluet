@@ -1,0 +1,97 @@
+import {
+	flashEditOperation,
+	releasedVideoOperations,
+	seedanceOperation,
+} from "../../../shared/media-catalog/registry";
+import { videoComposerRows } from "../../../shared/media-catalog/video-queue";
+import { offersCell } from "../../../shared/video-studio/cells";
+import {
+	chooseVideoOption,
+	createDerivedVideoDraft,
+	validateDerivedVideoDraft,
+} from "../../../shared/video-studio/derived-video";
+import {
+	seedanceResolutions,
+	videoDefaults,
+	videoRatios,
+} from "../../../shared/video-studio/seedance";
+import { modelRetired, prefillMessage, restoreOptions, sameModel } from "./restore-options";
+import type { PromptDraft } from "./snapshot";
+
+export function videoPrefill(saved: PromptDraft, prompt: string, flashEditAvailable = false) {
+	const matches = sameModel(saved);
+	const shipped =
+		flashEditAvailable && matches(flashEditOperation)
+			? flashEditOperation
+			: releasedVideoOperations.find(matches);
+	if (shipped) {
+		const { options } = saved;
+		const descriptor = "descriptor" in shipped ? shipped.descriptor : null;
+		const media = "roles" in shipped && shipped.roles.length > 0;
+		const defaults = { ...videoDefaults, ...descriptor?.defaults, prompt };
+		const draft = { ...defaults };
+		const resolution = (descriptor?.fields.resolution.values ?? seedanceResolutions).find(
+			(value) => value === options.resolution,
+		);
+		if (resolution) draft.resolution = resolution;
+		const duration = options.duration;
+		const validDuration =
+			typeof duration === "number" &&
+			Number.isInteger(duration) &&
+			duration >= (descriptor?.fields.duration.min ?? 4) &&
+			duration <= (descriptor?.fields.duration.max ?? 10);
+		if (shipped.mode !== "edit" && validDuration) draft.duration = duration;
+		const ratio = (descriptor?.fields.aspect_ratio.values ?? videoRatios).find(
+			(value) => value === options.aspect_ratio,
+		);
+		if (!media && ratio && offersCell(descriptor?.cells, { ...draft, aspect_ratio: ratio }))
+			draft.aspect_ratio = ratio;
+		if (!offersCell(descriptor?.cells, draft)) draft.resolution = defaults.resolution;
+		if (!descriptor && typeof options.generate_audio === "boolean")
+			draft.generate_audio = options.generate_audio;
+		return {
+			model: shipped.key,
+			draft,
+			message: prefillMessage(
+				(options.resolution !== undefined && options.resolution !== draft.resolution) ||
+					(!media &&
+						options.aspect_ratio !== undefined &&
+						options.aspect_ratio !== draft.aspect_ratio) ||
+					(shipped.mode !== "edit" && duration !== undefined && duration !== draft.duration) ||
+					(!descriptor &&
+						options.generate_audio !== undefined &&
+						options.generate_audio !== draft.generate_audio),
+				media,
+			),
+		};
+	}
+	const row = videoComposerRows.find(matches);
+	if (row) {
+		const request = createDerivedVideoDraft(row, prompt);
+		const { options, changed } = restoreOptions(
+			row.fields,
+			request.options,
+			saved,
+			(options) => {
+				const checked = validateDerivedVideoDraft(row, { ...request, options });
+				return checked.ok ? {} : checked.errors;
+			},
+			(options, wire, value) => chooseVideoOption(row, options, wire, value).options,
+		);
+		const model =
+			releasedVideoOperations.find(
+				({ key }) => key.provider === row.key.provider && key.model === row.key.model,
+			)?.key ?? seedanceOperation.key;
+		return {
+			model,
+			derived: row.key,
+			draft: { ...videoDefaults, prompt },
+			options,
+			message: prefillMessage(changed, !!(row.frames || row.references)),
+		};
+	}
+	return {
+		draft: { ...videoDefaults, prompt },
+		message: modelRetired,
+	};
+}

@@ -143,7 +143,7 @@ function harness({ stored = key as BrowserKey | null, transport = "fetch" as Tra
 			commit: async () => true,
 		},
 	);
-	const fetchWithSession = authenticatedFetch(client, native, installation);
+	const fetchWithSession = authenticatedFetch(client, native);
 	const uploads: FakeUpload[] = [];
 	const xhr = authenticatedXhr(client, () => {
 		const request = fakeXhr(native);
@@ -255,6 +255,27 @@ describe("a keyed tab", () => {
 		// A live bearer goes out without another resume.
 		await h.fetch("/settings/privacy/state");
 		expect(h.sent[1].headers.get("authorization")).toBe("Bearer bearer-s1");
+	});
+
+	test("the Jobs data generation and owner bearer stay on the studio origin", async () => {
+		const h = harness();
+		h.resumes.push(session("s1"));
+		const generation = advancePromptRead();
+		await h.fetch("/jobs/__data.json");
+		for (const path of [
+			"/jobs/__data.json",
+			"/jobs/job-id/prompt",
+			"/jobs/prompts/state",
+			"/image/__data.json?from=job-id",
+		]) {
+			await h.fetch(`http://127.0.0.1:4001${path}`);
+		}
+		expect(h.sent[0].headers.get(promptReadHeader)).toBe(String(generation));
+		expect(h.sent[0].headers.get("authorization")).toBe("Bearer bearer-s1");
+		for (const request of h.sent.slice(1)) {
+			expect(request.headers.has(promptReadHeader)).toBe(false);
+			expect(request.headers.has("authorization")).toBe(false);
+		}
 	});
 
 	test("a Jobs read binds its generation before initial authentication and keeps it through renewal", async () => {

@@ -2,10 +2,8 @@
 import { Dialog } from "@ark-ui/svelte/dialog";
 import { onMount, type Snippet } from "svelte";
 import icon from "#lib/assets/siluet-icon.svg";
-import {
-	type ImageDraftMemory,
-	setImageDraftContext,
-} from "#lib/components/image-studio/draft-context.ts";
+import { setImageDraftContext } from "#lib/components/image-studio/draft-context.ts";
+import type { ImageDraftMemory } from "#lib/shared/image-studio/composer-draft.ts";
 import { categoryOf } from "#lib/shared/settings/categories.ts";
 import { skipLink } from "#lib/shared/styles/navigation.ts";
 import { cx } from "#styled-system/css";

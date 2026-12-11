@@ -25,11 +25,13 @@ import {
 
 let {
 	draft = $bindable(),
+	onEdit,
 	privateName = $bindable(),
 	connected,
 	promptError,
 }: {
 	draft: ZImageDraft;
+	onEdit: () => void;
 	privateName: string;
 	connected: boolean;
 	promptError?: string;
@@ -54,6 +56,7 @@ async function stage(event: SubmitEvent) {
 		urlField?.focus();
 		return;
 	}
+	onEdit();
 	draft.references = [reference];
 	candidate = "";
 	urlError = "";
@@ -61,6 +64,7 @@ async function stage(event: SubmitEvent) {
 	nameField?.focus();
 }
 async function remove() {
+	onEdit();
 	draft.references = [];
 	privateName = "";
 	await tick();
@@ -147,6 +151,7 @@ async function remove() {
 {/if}
 <ImagePrompt
 	bind:prompt={draft.prompt}
+	{onEdit}
 	operation={draft.operation}
 	error={promptError}
 	hint={zImagePromptHint}

@@ -10,11 +10,7 @@ export type SessionInit = RequestInit & {
 	__sveltekit_fetch__?: boolean;
 };
 
-export function authenticatedFetch(
-	client: SessionClient,
-	native: typeof fetch,
-	installation: string | null,
-) {
+export function authenticatedFetch(client: SessionClient, native: typeof fetch) {
 	return function fetchWithSession(
 		input: RequestInfo | URL,
 		init: SessionInit = {},
@@ -48,7 +44,7 @@ export function authenticatedFetch(
 				const headers = new Headers(base?.headers ?? forwarded.headers ?? request?.headers);
 				// Capture and start receiving notices before authentication can wait or resend.
 				if (url.pathname === "/jobs/__data.json")
-					headers.set(promptReadHeader, String(capturePromptRead(installation)));
+					headers.set(promptReadHeader, String(capturePromptRead(client.installation)));
 				return {
 					headers,
 					transport(headers) {

@@ -6,15 +6,9 @@ import type { ImageQueueRow } from "../media-catalog/queue-row";
 import { estimateDerivedPrice } from "../pricing/derived-estimate";
 import { decodePricingFeeds } from "../pricing/feeds";
 import type { PoyoPricingFeed } from "../pricing/poyo-feed";
+import { derivedWording, samePathSentence } from "./catalog-review";
 import { buildDerivedRequest, createDerivedDraft, validateDerivedDraft } from "./derived";
-import {
-	derivedWording,
-	guidesCaveat,
-	queueHint,
-	refusalNote,
-	refusedValues,
-	samePathSentence,
-} from "./derived-review";
+import { guidesCaveat, queueHint, refusalNote, refusedValues } from "./derived-review";
 import { createImageReview, type ReviewReference } from "./review";
 import {
 	estimateReviewPrice,

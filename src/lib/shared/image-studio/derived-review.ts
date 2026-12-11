@@ -14,7 +14,6 @@ import { billedTierOf } from "../media-catalog/billed-tier";
 import { combinationApplies } from "../media-catalog/combination";
 import { d4Wording } from "../media-catalog/filtering";
 import { imageCountFor, imagesField } from "../media-catalog/image-counts";
-import { queueRevision, queueRevisionDate } from "../media-catalog/image-queue";
 import { imageVerifiedOperations, multipleOutputsClass } from "../media-catalog/image-verified";
 import {
 	type QueueField,
@@ -46,10 +45,12 @@ import { editDisclosure } from "./edit-disclosure";
 import { isQwenWebpKey, localWebpClass } from "./local-webp";
 import { seedreamEligibilityNote } from "./seedream-options";
 
-const schemaSentence = `Options from Poyo.ai's schema dated ${queueRevisionDate} (${queueRevision.slice(0, 7)}).`;
+export const poyoSchemaSentence = (revision: string, publishedAt: string) =>
+	`Options from Poyo.ai's schema dated ${publishedAt.slice(0, 10)} (${revision.slice(0, 7)}).`;
 
 /** The family's verified representative, named on every derived Review of an untested row. */
-export const samePathSentence = `Same request path as verified Seedream 5.5 on Poyo.ai. ${schemaSentence} This model was not tested individually.`;
+export const poyoSamePathSentence = (schemaSentence: string) =>
+	`Same request path as verified Seedream 5.5 on Poyo.ai. ${schemaSentence} This model was not tested individually.`;
 
 /** A ToAPIs row's family sentence: options from its page, named by date and digest (G10a). */
 function toapisPage(row: ReviewedRow) {
@@ -58,7 +59,7 @@ function toapisPage(row: ReviewedRow) {
 }
 
 /** A verified representative's own sentence: the classes it was verified for. */
-function verifiedSentence(row: ReviewedRow, localGif: boolean) {
+function verifiedSentence(row: ReviewedRow, schemaSentence: string, localGif: boolean) {
 	const verified = imageVerifiedOperations.find(({ key }) => sameQueueKey(key, row.key));
 	if (!verified) return null;
 	// Keep existing signed wording for other inputs to the same operation.
@@ -230,7 +231,8 @@ export function billedTierSentence(field: QueueField, options: Readonly<Record<s
  * draft's options, it also states the billed tier and each omitted optional field's default; given
  * its reference count, it names no set above a documented total of references and images.
  */
-export function derivedWording(
+export function derivedWordingForSchema(
+	schemaSentence: string,
 	row: ReviewedRow,
 	options: Readonly<Record<string, unknown>> = {},
 	references = 0,
@@ -323,7 +325,7 @@ export function derivedWording(
 			: "";
 	return {
 		samePath:
-			verifiedSentence(row, localGif) ??
+			verifiedSentence(row, schemaSentence, localGif) ??
 			(toapis
 				? `${toapisPage(row)} ${
 						// Seedream 4.0's set carries the sequential fixtures for all three sets (T3).
@@ -333,7 +335,7 @@ export function derivedWording(
 								? "This sequential set is fixture-verified on ToAPIs."
 								: "Same request path as doubao-seedream-4-0's fixture-verified sequential set on ToAPIs. This model was not tested individually."
 					}`
-				: samePathSentence),
+				: poyoSamePathSentence(schemaSentence)),
 		d4: d4Wording(row.key.provider, row.d4) ?? [],
 		...(row.accountRegion && {
 			d4Notes: [seedreamEligibilityNote],

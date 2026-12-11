@@ -135,9 +135,11 @@ export function createSessionClient(
 	const changed = () => {
 		for (const listener of listeners) listener({ ...state });
 	};
+	let sessionNotice = 0;
 	const notices = installation
 		? createNotices(installation, (notice) => {
 				if (notice.sessionId !== null && notice.sessionId === bound?.sessionId) return;
+				sessionNotice++;
 				// `/sign-in`, `/setup` and the codes hold never reload: they look for a new stored key.
 				if (isPublicPath(location.pathname) || mode === "held") {
 					if (document.visibilityState !== "hidden") void reconcile();
@@ -525,7 +527,7 @@ export function createSessionClient(
 	}
 
 	return {
-		identified: installation !== null,
+		installation,
 		subscribe(listener: (state: ClientState) => void) {
 			listeners.add(listener);
 			listener({ ...state });
@@ -541,6 +543,13 @@ export function createSessionClient(
 			return state.remountKey;
 		},
 		bound: () => bound,
+		/** Fence a pending history read even while session revalidation is waiting. */
+		watchSession() {
+			const received = sessionNotice;
+			const stored = notices?.stored();
+			return () =>
+				stored !== undefined && received === sessionNotice && stored === notices?.stored();
+		},
 		/** A document load of `url`, as the wrapper follows a hook's `location`. */
 		open(url: string) {
 			navigate.assign(url);

@@ -56,7 +56,7 @@ export async function authenticatedRequest(
 		});
 
 	checkAbort(signal);
-	if (!client.identified) throw new TypeError("Siluet could not identify this installation.");
+	if (!client.installation) throw new TypeError("Siluet could not identify this installation.");
 	// The document is being replaced; nothing more goes out from this page.
 	if (client.leaving) return pending();
 	const signed = method === "POST" && signedPaths.test(url.pathname);

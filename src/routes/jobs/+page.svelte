@@ -17,6 +17,7 @@ import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options
 import { pickerToken } from "#lib/shared/media-catalog/picker-row.ts";
 import { advancePromptRead, promptReadGeneration } from "#lib/shared/prompts/jobs-read.ts";
 import { subscribePromptNotices } from "#lib/shared/prompts/notices.ts";
+import { canRunAgain } from "#lib/shared/prompts/run-again.ts";
 import { enhance, type SubmitFunction } from "$app/forms";
 import { invalidate } from "$app/navigation";
 import { page } from "$app/state";
@@ -44,6 +45,15 @@ let promptRead = $state(-1);
 // A notice revokes the current view and every Jobs request started before its delivery.
 // A request started afterwards can use the current store even if a restore lowered its revision.
 const prompts = $derived(data.promptRead === promptRead ? data.prompts : null);
+let unavailableClaims = $state.raw(new Set<string>());
+$effect.pre(() => {
+	void data.prompts;
+	unavailableClaims = new Set();
+});
+function promptGone(id: string) {
+	unavailableClaims = new Set(unavailableClaims).add(id);
+}
+
 type Action = "refresh" | "download" | "lookup" | "missing";
 let pending = $state<Record<string, Action | undefined>>({});
 const selected = $derived(
@@ -260,7 +270,7 @@ function submit(id: string, action: Action): SubmitFunction {
 {#snippet prompt(id: string)}
 	{#if prompts}
 		{#key prompts.revision}
-			<JobPrompt {id} view={prompts} />
+			<JobPrompt {id} view={prompts} onmissing={promptGone} />
 		{/key}
 	{/if}
 {/snippet}
@@ -272,6 +282,19 @@ function submit(id: string, action: Action): SubmitFunction {
 		data-sveltekit-preload-data="off"
 		>Report problem</a
 	>
+{/snippet}
+
+{#snippet runAgain(id: string, title: string, state: string, slot?: number)}
+	{@const studio = prompts?.studios && Object.hasOwn(prompts.studios, id) && prompts.studios[id]}
+	{#if studio && !unavailableClaims.has(id) && canRunAgain(state)}
+		<a
+			class={styles.link}
+			aria-describedby={title}
+			href={`/${studio}?from=${encodeURIComponent(id)}${slot === undefined ? "" : `&slot=${slot}`}`}
+			data-sveltekit-preload-data="off"
+			>Run again</a
+		>
+	{/if}
 {/snippet}
 
 {#snippet jobRow(job: Job)}
@@ -312,6 +335,9 @@ function submit(id: string, action: Action): SubmitFunction {
 				(job.operation !== "image-background-removal" ||
 					(prompts && Object.hasOwn(prompts.previews, job.id)))}
 				{@render prompt(job.id)}
+			{/if}
+			{#if !job.batchId}
+				{@render runAgain(job.id, `job-${job.id}-title`, job.state)}
 			{/if}
 			{#if job.frames && !job.file}
 				<!-- A link-frame job names its frames by role; their links never return (G8). A local-frame
@@ -597,7 +623,7 @@ function submit(id: string, action: Action): SubmitFunction {
 			{#if "batch" in row}
 				{@const batch = row.batch}
 				<section class={styles.job} id={`job-${batch.id}`} aria-label="Image batch" tabindex="-1">
-					<h2 class={styles.heading}>
+					<h2 class={styles.heading} id={`job-${batch.id}-title`}>
 						Seedream 5.5 batch · {seedreamProviderNames[batch.provider]}
 					</h2>
 					{@render prompt(batch.id)}
@@ -648,13 +674,21 @@ function submit(id: string, action: Action): SubmitFunction {
 					{/if}
 					{#each batch.requests as request (request.slot)}
 						<section aria-label={`Request ${request.slot}`}>
-							<h3>Request {request.slot} · {outcomeLabels[request.outcome]}</h3>
+							<h3 id={`job-${batch.id}-request-${request.slot}`}>
+								Request {request.slot} · {outcomeLabels[request.outcome]}
+							</h3>
 							<p>
 								{request.used} of {1 + batch.retryLimit} attempts used{batch.reason &&
 								request.used < 1 + batch.retryLimit
 									? " · remaining attempts skipped"
 									: ""}
 							</p>
+							{@render runAgain(
+								batch.id,
+								`job-${batch.id}-title job-${batch.id}-request-${request.slot}`,
+								request.outcome,
+								request.slot,
+							)}
 							{#each request.attempts as job (job.id)}
 								{@render jobRow(job)}
 							{/each}

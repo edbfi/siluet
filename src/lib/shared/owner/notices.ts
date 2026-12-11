@@ -35,6 +35,13 @@ export function createNotices(installation: string, receive: (notice: Notice) =>
 	};
 	addEventListener("storage", onStorage);
 	return {
+		stored() {
+			try {
+				return localStorage.getItem(name);
+			} catch {
+				return undefined;
+			}
+		},
 		post(kind: NoticeKind, sessionId: string | null) {
 			const notice: Notice = { id: crypto.randomUUID(), kind, sessionId };
 			seen.add(notice.id);

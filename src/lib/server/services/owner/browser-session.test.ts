@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import { TOTP } from "otpauth";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { type KeyPurpose, keyMessage, toBase64Url } from "../../../shared/owner/key-message";
+import { startupHeader } from "../../../shared/owner/startup";
 import { type Installation, openInstallation } from "../../db/installation";
 import { createOwnerAccess } from "./access";
 import { AccessError, recoverMessage } from "./access-error";
@@ -13,6 +14,7 @@ import { createChallenges } from "./challenges";
 import { sessionDigest } from "./credentials";
 
 const origin = new URL("http://127.0.0.1:4321");
+const startupId = crypto.randomUUID();
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
 	for (const step of cleanup.splice(0).reverse()) await step();
@@ -51,6 +53,7 @@ async function studio() {
 		challenges: createChallenges(),
 		origin,
 		installation: install.id,
+		startupId,
 		hasOwner: install.hasOwner,
 		async checkAccess() {
 			accessChecks++;
@@ -137,6 +140,7 @@ test("a bad signature is refused with 403 before the access check or any storage
 		}),
 	);
 	expect(forged.status).toBe(403);
+	expect(forged.headers.get(startupHeader)).toBeNull();
 	expect(s.accessChecks()).toBe(0);
 	expect(await s.install.hasOwner()).toBe(false);
 	// The nonce was spent by the failed attempt.
@@ -153,6 +157,7 @@ test("a bad signature is refused with 403 before the access check or any storage
 	s.failAccess(new AccessError(recoverMessage, 503));
 	const locked = await s.claim(key);
 	expect(locked.status).toBe(503);
+	expect(locked.headers.get(startupHeader)).toBeNull();
 	expect(await locked.json()).toEqual({
 		message: recoverMessage,
 		retry: false,
@@ -165,7 +170,11 @@ test("a nonce answers once and only for its purpose; issue rates answer 429", as
 	const s = await studio();
 	const challenge = (purpose: string) => s.sessions.challenge(s.post({ purpose }));
 	expect((await challenge("unknown")).status).toBe(400);
-	for (let i = 0; i < 30; i++) expect((await challenge("sign-out")).status).toBe(200);
+	for (let i = 0; i < 30; i++) {
+		const response = await challenge("sign-out");
+		expect(response.status).toBe(200);
+		expect(response.headers.get(startupHeader)).toBeNull();
+	}
 	const limited = await challenge("sign-out");
 	expect(limited.status).toBe(429);
 	expect(limited.headers.get("cache-control")).toBe("no-store");
@@ -178,17 +187,21 @@ test("claim, resume, sign-out and the session-gone answer, before and after clai
 	const key = await browserKey();
 	const gone = await s.call("resume", key, {}, key.spki);
 	expect(gone.status).toBe(401);
+	expect(gone.headers.get(startupHeader)).toBeNull();
 	expect(await gone.json()).toEqual({
 		message: "Your session ended. Sign in again.",
 		location: "/setup",
 	});
 	const claimed = await s.claim(key);
 	expect(claimed.status).toBe(200);
+	expect(claimed.headers.get(startupHeader)).toBe(startupId);
 	const issued = await claimed.json();
 	expect(Object.keys(issued).sort()).toEqual(["bearer", "loginId", "sessionId"]);
 	expect((await s.access.session(issued.bearer))?.sessionId).toBe(issued.sessionId);
 	// Resume issues a new bearer for the same session and retires the previous one.
-	const resumed = await (await s.call("resume", key, { previous: issued.bearer }, key.spki)).json();
+	const renewed = await s.call("resume", key, { previous: issued.bearer }, key.spki);
+	expect(renewed.headers.get(startupHeader)).toBe(startupId);
+	const resumed = await renewed.json();
 	expect(resumed.sessionId).toBe(issued.sessionId);
 	expect(await s.access.session(issued.bearer)).toBeNull();
 	expect((await s.access.session(resumed.bearer))?.loginId).toBe(issued.loginId);
@@ -197,6 +210,7 @@ test("claim, resume, sign-out and the session-gone answer, before and after clai
 	expect(other.status).toBe(409);
 	const out = await s.call("sign-out", key, { loginId: issued.loginId }, issued.loginId);
 	expect(out.status).toBe(200);
+	expect(out.headers.get(startupHeader)).toBeNull();
 	expect(await s.access.session(resumed.bearer)).toBeNull();
 	// Signing out an ended login again succeeds.
 	expect((await s.call("sign-out", key, { loginId: issued.loginId }, issued.loginId)).status).toBe(
@@ -263,10 +277,10 @@ const sessionCount = (s: Awaited<ReturnType<typeof studio>>) =>
 test("claim, sign-in and factor refusals name their reason; other refusals carry none", async () => {
 	const s = await studio();
 	const [a, b] = [await browserKey(), await browserKey()];
-	const refusal = async (response: Response) => ({
-		status: response.status,
-		reason: (await response.json()).reason,
-	});
+	const refusal = async (response: Response) => {
+		expect(response.headers.get(startupHeader)).toBeNull();
+		return { status: response.status, reason: (await response.json()).reason };
+	};
 	const token = s.access.rotate();
 	const fields = { token, username: "owner", password: s.password };
 	expect(await refusal(await s.call("claim", a, fields, "", b.spki))).toEqual({
@@ -363,6 +377,7 @@ test("issuing a session retires the base's session, bearers and pending proofs; 
 	const base = await s.access.peek(claimed.bearer);
 	const rotated = await s.call("sign-in", c, fields, "", c.spki, s.replacing(a, c));
 	expect(rotated.status).toBe(200);
+	expect(rotated.headers.get(startupHeader)).toBe(startupId);
 	expect(await s.access.peek(claimed.bearer)).toBeNull();
 	expect(s.retired).toContain(base?.digest ?? "");
 	expect((await s.call("resume", a, {}, a.spki)).status).toBe(401);
@@ -371,7 +386,10 @@ test("issuing a session retires the base's session, bearers and pending proofs; 
 	const live = await (await s.call("resume", c, {}, c.spki)).json();
 	const liveDigest = (await s.access.peek(live.bearer))?.digest ?? "";
 	// A pending proof for the candidate retires nothing.
-	const pending = await (await s.call("sign-in", d, fields, "", d.spki, s.replacing(c, d))).json();
+	const proof = await s.call("sign-in", d, fields, "", d.spki, s.replacing(c, d));
+	expect(proof.status).toBe(200);
+	expect(proof.headers.get(startupHeader)).toBeNull();
+	const pending = await proof.json();
 	expect(Object.keys(pending)).toEqual(["proof"]);
 	expect(await s.access.peek(live.bearer)).not.toBeNull();
 	expect(s.retired).not.toContain(liveDigest);
@@ -385,6 +403,7 @@ test("issuing a session retires the base's session, bearers and pending proofs; 
 		s.replacing(c, d, "factor"),
 	);
 	expect(done.status).toBe(200);
+	expect(done.headers.get(startupHeader)).toBe(startupId);
 	expect(await s.access.peek(live.bearer)).toBeNull();
 	expect(s.retired).toContain(liveDigest);
 	expect((await s.call("resume", c, {}, c.spki)).status).toBe(401);
@@ -478,6 +497,8 @@ test("factor binds the pending proof's digest and acts only on the key's own pro
 		{ proof: again.proof, cancel: true },
 		sessionDigest(again.proof),
 	);
+	expect(cancelled.status).toBe(200);
+	expect(cancelled.headers.get(startupHeader)).toBeNull();
 	expect(await cancelled.json()).toEqual({ cancelled: true });
 }, 30000);
 

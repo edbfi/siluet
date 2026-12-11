@@ -21,7 +21,12 @@ test("Jobs keeps refreshing a set whose Retry missing positions finished during 
 			prompts: {
 				previews: async (ids: string[]) => {
 					expect(ids).toEqual(["set", "batch"]);
-					return { state: "available", revision: 3, previews: { set: "preview" } };
+					return {
+						state: "available",
+						revision: 3,
+						previews: { set: "preview" },
+						studios: { set: "image" },
+					};
 				},
 			},
 			diagnostics: {
@@ -42,7 +47,12 @@ test("Jobs keeps refreshing a set whose Retry missing positions finished during 
 	expect(data.promptRead).toBe(4);
 	expect(data.reports).toEqual([]);
 	expect(data.retrying).toEqual({ set: true });
-	expect(data.prompts).toEqual({ state: "available", revision: 3, previews: { set: "preview" } });
+	expect(data.prompts).toEqual({
+		state: "available",
+		revision: 3,
+		previews: { set: "preview" },
+		studios: { set: "image" },
+	});
 });
 
 test("Jobs checks report eligibility for an interrupted batch and its failed attempts", async () => {
@@ -98,5 +108,5 @@ test("Jobs checks report eligibility for an interrupted batch and its failed att
 	expect(reportIds).toEqual([["uncertain", "failed-attempt", "batch"]]);
 	expect(promptIds).toEqual([["uncertain", "completed", "batch"]]);
 	expect(data.reports).toEqual(["batch"]);
-	expect(data.prompts).toEqual({ state: "unavailable", revision: null, previews: {} });
+	expect(data.prompts).toEqual({ state: "unavailable", revision: null, previews: {}, studios: {} });
 });

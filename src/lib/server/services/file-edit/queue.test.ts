@@ -4,8 +4,8 @@ import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
+import { derivedWording } from "../../../shared/image-studio/catalog-review";
 import { createDerivedDraft } from "../../../shared/image-studio/derived";
-import { derivedWording } from "../../../shared/image-studio/derived-review";
 import {
 	fileDisclosure,
 	filePlaceholder,

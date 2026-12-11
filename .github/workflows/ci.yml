@@ -236,6 +236,13 @@ jobs:
           trap 'rm -rf "$scratch"' EXIT
           bun tests/browser/prepare-wav-fixture-build.ts "$scratch"
           SILUET_WAV_FIXTURE_BUILD="$scratch" bun run --bun smoke tests/browser/mini-local-wav.spec.ts --project="$BROWSER" --workers=1 --reporter=list --output="test-results/${BROWSER}-mini-wav"
+      - name: Check Seedance Flash public-source edits in a fixture build
+        if: matrix.lane == 'gallery'
+        run: |
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          bun tests/browser/prepare-flash-edit-fixture-build.ts "$scratch"
+          SILUET_FLASH_EDIT_FIXTURE_BUILD="$scratch" bun run --bun smoke tests/browser/flash-edit.spec.ts --project="$BROWSER" --grep 'Flash (public edit|Run again)' --workers=1 --reporter=list --output="test-results/${BROWSER}-flash-edit"
       - name: Export shared workspace assets before Chromium workers start
         if: matrix.browser == 'chromium' && matrix.lane != 'gallery'
         run: |

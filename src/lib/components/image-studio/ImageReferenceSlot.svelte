@@ -1,6 +1,10 @@
 <script lang="ts">
 import { onDestroy, tick } from "svelte";
 import {
+	type ReferenceSlotDraft,
+	referenceLabel,
+} from "#lib/shared/image-studio/composer-draft.ts";
+import {
 	checkReferenceFile,
 	isGifReference,
 	parseReferenceUrl,
@@ -10,7 +14,6 @@ import {
 } from "#lib/shared/image-studio/references.ts";
 import type { SeedreamProvider } from "#lib/shared/image-studio/seedream-options.ts";
 import { css } from "#styled-system/css";
-import { type ReferenceSlotDraft, referenceLabel } from "./draft-context.ts";
 import LocalCopyProgress from "./LocalCopyProgress.svelte";
 import type { LocalCopy } from "./local-copy.svelte.ts";
 import { referenceAction, requestControl, requestField, requestLabel } from "./request-styles.ts";

@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { imageCountFor } from "../../../shared/media-catalog/image-counts";
 import { seedanceOperation } from "../../../shared/media-catalog/registry";
+import { canRunAgain } from "../../../shared/prompts/run-again";
 import type { ProviderId } from "../../../shared/providers/connections";
 import type { FileSlotRow } from "../../db/file-attempt";
 import { type BatchStop, imageBatchStore, retryStillSupported } from "../../db/image-batch-store";
@@ -39,7 +40,7 @@ import type { VideoDelivery } from "../video-media/download";
 import { batchHistory } from "./batch-history";
 import { retryEvidence, statusUpdate } from "./observation";
 import { savedSets } from "./set-summary";
-import { type GalleryState, isActive, summarizeJob } from "./summary";
+import { type GalleryState, isActive, jobSummaryState, summarizeJob } from "./summary";
 
 export type { JobSummary } from "./summary";
 
@@ -588,6 +589,25 @@ export function createJobTracking(
 
 		list: async () => summarize(await store.snapshot()),
 		hasPromptClaim: store.hasPromptClaim,
+		async runAgainTarget(studio: "image" | "video", id: string, slot?: number) {
+			if (slot !== undefined) {
+				if (studio !== "image") return false;
+				const request = await batches.request(id, slot);
+				if (!request) return false;
+				const history = batchHistory(
+					request.batch,
+					request.attempts.length ? await summarize({ jobs: request.attempts, slots: [] }) : [],
+				);
+				return canRunAgain(history.requests[slot - 1].outcome);
+			}
+			const job = await store.get(id);
+			return (
+				!!job &&
+				job.batch_id === null &&
+				isVideoJob(job) === (studio === "video") &&
+				canRunAgain(jobSummaryState(job))
+			);
+		},
 		async history() {
 			const snapshot = await batches.history();
 			const jobs = await summarize({ jobs: snapshot.attempts, slots: snapshot.slots });

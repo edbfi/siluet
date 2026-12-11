@@ -45,6 +45,7 @@ import {
 import type { RatioInput, RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import {
 	flashEditOperation,
+	isFlashEditKey,
 	releasedModels,
 	releasedVideoOperations,
 } from "#lib/shared/media-catalog/registry.ts";
@@ -54,6 +55,7 @@ import {
 } from "#lib/shared/media-catalog/video-cells-projection.ts";
 import { localImageLimit } from "#lib/shared/media-staging/limits.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
+import { consumePrefill } from "#lib/shared/prompts/consume-prefill.ts";
 import { utcTime } from "#lib/shared/providers/inventory.ts";
 import { offersCell } from "#lib/shared/video-studio/cells.ts";
 import {
@@ -231,7 +233,7 @@ $effect(() => {
 	for (const [index, file] of localFiles.entries())
 		if (file) void localCopies.at(index + 1)?.stage?.handle;
 	untrack(() => {
-		if (reviewed) edit();
+		if (reviewed) clearReview();
 	});
 });
 /** Every local file has a staged copy ready for Review. */
@@ -389,6 +391,7 @@ onDestroy(() => {
 // Check again records a new snapshot, which every open Review binds, so Review runs again.
 async function checkAgain() {
 	if (checking || pending) return;
+	cancelPrefill();
 	checking = true;
 	try {
 		const response = await fetch("/providers/inventory", {
@@ -479,7 +482,7 @@ $effect(() => {
 	frameStatus = `Aspect ratio changed from ${draft.aspect_ratio} to ${offered}, which this model offers with ${draft.resolution}.`;
 	draft.aspect_ratio = offered;
 });
-function edit() {
+function clearReview() {
 	reviewWhenReady = null;
 	reviewed = null;
 	acceptTerms = false;
@@ -487,6 +490,10 @@ function edit() {
 	acceptChargeRisk = false;
 	acknowledgedToken = null;
 	notice = "";
+}
+function edit() {
+	cancelPrefill();
+	clearReview();
 }
 // Another operation of the same model keeps the prompt and settings and clears the frames.
 function switchMode(key: string) {
@@ -504,6 +511,33 @@ const poyoSeedanceModes = new Intl.ListFormat("en").format(
 );
 // A Review-only derived row. Choosing it sets the shipped draft aside, so nothing can queue.
 let reviewOnly = $state.raw<ReviewOnlyRow | null>(null);
+let prefillNotice = $state("");
+let disconnected = $state<QueueKey["provider"] | null>(null);
+const cancelPrefill = consumePrefill<NonNullable<PageProps["data"]["prefill"]>>(
+	() => data.prefill ?? null,
+	(prefill, message) => {
+		const saved = prefill && "draft" in prefill ? prefill : null;
+		const key = saved?.model ?? releasedVideoOperations[0].key;
+		operation =
+			data.flashEditAvailable && isFlashEditKey(key)
+				? flashEditOperation
+				: (find(key.model, key.operation, key.provider) ?? releasedVideoOperations[0]);
+		if (saved?.derived) {
+			const key = saved.derived;
+			chooseDerived(key.provider, key.model, key.operation as VideoQueueOperation);
+			derivedOptions = saved.options;
+			ratioSource = "chosen";
+		} else derivedRow = null;
+		draft = saved?.draft ?? { ...videoDefaults };
+		frames = noFrames();
+		frameStatus = "";
+		reviewOnly = null;
+		attempt = null;
+		clearReview();
+		prefillNotice = message;
+		disconnected = saved ? (data.disconnected ?? null) : null;
+	},
+);
 // Keep the prompt and any compatible setting. Apply the target's defaults to the rest.
 /** Changing a derived operation starts its options and media fields afresh. */
 function chooseDerived(provider: QueueKey["provider"], model: string, chosen: VideoQueueOperation) {
@@ -829,6 +863,7 @@ async function act(queue: boolean, replay?: string) {
 			(usesFiles && !filesReady))
 	)
 		return;
+	cancelPrefill();
 	pending = true;
 	const body =
 		replay ??
@@ -947,7 +982,7 @@ async function act(queue: boolean, replay?: string) {
 					notice = "The interrupted request was never queued. Nothing was sent.";
 					return;
 				}
-				edit();
+				clearReview();
 				notice =
 					"The interrupted request was never queued. Nothing was sent. Review the request again before queuing.";
 				return;
@@ -963,7 +998,7 @@ async function act(queue: boolean, replay?: string) {
 				notice = "The terms changed. Check the updated Review before queuing.";
 				return;
 			}
-			edit();
+			clearReview();
 			notice = "Review the current request and its terms again.";
 			return;
 		}
@@ -978,7 +1013,7 @@ async function act(queue: boolean, replay?: string) {
 					stage?.handle === localCopies.at(position)?.stage?.handle ? [] : [position],
 			);
 			if (replaced.length) {
-				edit();
+				clearReview();
 				notice = `${capitalised(localSlotNames(replaced))} ${replaced.length === 1 ? "was" : "were"} prepared again. Review the request again.`;
 				return;
 			}
@@ -1024,13 +1059,18 @@ const frame = css({
 </script>
 <svelte:head><title>Video Studio · Siluet</title></svelte:head>
 <h1>Video Studio</h1>
+{#if prefillNotice}
+	<p class={requestHelp} role="status">{prefillNotice}</p>
+{/if}
 <div class={columns}>
 	<form
 		class={style.panel}
 		oninput={edit}
+		onchangecapture={cancelPrefill}
 		onsubmit={(e) => {
 			e.preventDefault();
 			if (pendingWav && !derivedError && !promptError && referenceFiles[1]) {
+				cancelPrefill();
 				reviewWhenReady = referenceFiles[1];
 				notice = "Review will open when the WAV is ready.";
 			} else void act(false);
@@ -1143,6 +1183,7 @@ const frame = css({
 					{#key `${pickerToken(derivedRow.key)} ${derivedRow.key.operation}`}
 						{#if derivedRow.frames}
 							<PoyoFrameFields
+								onchange={edit}
 								roles={frameRoleNames(derivedRow)}
 								bind:values={derivedFrames}
 								bind:files={derivedFrameFiles}
@@ -1172,6 +1213,7 @@ const frame = css({
 							/>
 						{/if}
 						<DerivedVideoFields
+							onchange={edit}
 							row={derivedRow}
 							bind:options={derivedOptions}
 							bind:ratioSource
@@ -1281,7 +1323,7 @@ const frame = css({
 					{pendingWav ? "Review when ready" : "Review request"}
 				</button>
 				{#if reviewWhenReady}
-					<button type="button" class={referenceAction} onclick={edit}>Cancel review</button>
+					<button type="button" class={referenceAction} onclick={clearReview}>Cancel review</button>
 				{/if}
 			</fieldset>
 		{/if}
@@ -1520,15 +1562,17 @@ const frame = css({
 				<p>Review the prompt and settings before queuing one request.</p>
 			{/if}
 			<p class={style.note}>
-				{derivedRow && poyo
-					? `Poyo.ai confirms account access through your balance check. ${derivedRow.key.model} access for this key is unverified until Poyo.ai accepts a request.`
-					: poyo
-						? "Poyo.ai confirms account access through your balance check. H3 Max access for this key is unverified until Poyo.ai accepts a request."
-						: !derivedRow && !flashEdit && poyoSeedance
-							? poyoSeedance.queue?.length
-								? `Poyo.ai Seedance 2.5 can queue ${poyoSeedanceModes}.${poyoSeedance.operations.length > poyoSeedance.queue.length ? ` Its other modes are Review only: ${poyoSeedance.reason}.` : ""}`
-								: `Poyo.ai Seedance 2.5 is Review only: ${poyoSeedance.reason}.`
-							: ""}
+				{disconnected === provider
+					? `Connect ${providerName(provider)} to queue.`
+					: derivedRow && poyo
+						? `Poyo.ai confirms account access through your balance check. ${derivedRow.key.model} access for this key is unverified until Poyo.ai accepts a request.`
+						: poyo
+							? "Poyo.ai confirms account access through your balance check. H3 Max access for this key is unverified until Poyo.ai accepts a request."
+							: !derivedRow && !flashEdit && poyoSeedance
+								? poyoSeedance.queue?.length
+									? `Poyo.ai Seedance 2.5 can queue ${poyoSeedanceModes}.${poyoSeedance.operations.length > poyoSeedance.queue.length ? ` Its other modes are Review only: ${poyoSeedance.reason}.` : ""}`
+									: `Poyo.ai Seedance 2.5 is Review only: ${poyoSeedance.reason}.`
+								: ""}
 				<a href={`/settings/providers/${provider}`}>{providerName(provider)} settings</a>
 			</p>
 		</section>

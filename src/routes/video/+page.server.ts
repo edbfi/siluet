@@ -1,5 +1,7 @@
 import { flashEditAdmission, flashEditBlocker } from "#lib/server/providers/toapis/flash-edit.ts";
 import { localWavQualified } from "#lib/server/services/file-edit/wav-qualification.ts";
+import { loadRunAgain } from "#lib/server/services/prompts/run-again.ts";
+import { videoPrefill } from "#lib/server/services/prompts/video-prefill.ts";
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
 import {
 	parsePickerToken,
@@ -38,6 +40,27 @@ const derived = new Set(
 );
 
 export const load: PageServerLoad = async ({ url, locals }) => {
+	const flashEditAvailable = flashEditBlocker(flashEditAdmission) === null;
+	const saved = await loadRunAgain(locals.studio, "video", url.searchParams);
+	const prefill =
+		saved &&
+		("draft" in saved
+			? {
+					...videoPrefill(saved.draft, saved.prompt, flashEditAvailable),
+					revision: saved.revision,
+					startupId: locals.studio.startupId,
+					sessionId: locals.session?.sessionId,
+				}
+			: saved);
+	const provider =
+		prefill && "model" in prefill ? (prefill.derived ?? prefill.model)?.provider : null;
+	const disconnected =
+		provider &&
+		!(await locals.studio.providers.statuses()).some(
+			(status) => status.id === provider && status.state === "connected",
+		)
+			? provider
+			: null;
 	const routes = ledger.families
 		.filter((family) => releasedFamilies.includes(family.id))
 		.map((family) => ({
@@ -79,7 +102,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		// and Review refuse on the server.
 		cleaning: await locals.studio.cleaning.read().catch(() => null),
 		localWavQualified,
-		flashEditAvailable: flashEditBlocker(flashEditAdmission) === null,
+		flashEditAvailable,
 		sourceEditCopy: {
 			regularHint: sourceClipHint,
 			flashHint: flashSourceHint,
@@ -88,6 +111,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		routes,
 		initialModel: initialReleased?.key ?? seedanceOperation.key,
 		initialDerived,
+		...(prefill && { prefill, disconnected }),
 		queueVideoModels: videoChoices,
 		// Serve each compact composer projection with the authenticated Video page.
 		poyoVideoComposer,

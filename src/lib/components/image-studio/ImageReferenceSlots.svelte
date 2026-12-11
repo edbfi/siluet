@@ -1,8 +1,12 @@
 <script lang="ts">
 import { tick } from "svelte";
-import type { SeedreamReference } from "#lib/shared/image-studio/references.ts";
+import {
+	type ReferenceDraft,
+	type ReferenceSlotDraft,
+	referenceLabel,
+} from "#lib/shared/image-studio/composer-draft.ts";
+import { isGifReference, type SeedreamReference } from "#lib/shared/image-studio/references.ts";
 import type { SeedreamProvider } from "#lib/shared/image-studio/seedream-options.ts";
-import { type ReferenceDraft, type ReferenceSlotDraft, referenceLabel } from "./draft-context.ts";
 import ImageReferenceSlot from "./ImageReferenceSlot.svelte";
 import type { LocalCopies } from "./local-copy.svelte.ts";
 import {
@@ -25,6 +29,7 @@ let {
 	status = $bindable(),
 	localCopies,
 	focusPreview,
+	onEdit,
 	offset = 0,
 	group = "reference",
 	labelOf = (index: number) => `Reference image ${index + 1}`,
@@ -47,6 +52,7 @@ let {
 	status: string;
 	localCopies: LocalCopies;
 	focusPreview: () => void;
+	onEdit: () => void;
 	/** How many positions come before this group: a guide group follows the source images. */
 	offset?: number;
 	/** The group's name in its DOM IDs: `reference`, or `source` and `guide` on a second-role row. */
@@ -70,16 +76,24 @@ function change<T>(apply: (state: ReferenceSlots) => T): T {
 	previewIndex = state.preview + offset;
 	return result;
 }
+function usesGifPreparation(reference: SeedreamReference | undefined) {
+	return gif && reference?.kind === "file" && isGifReference(reference.file);
+}
 function select(
 	index: number,
 	reference: SeedreamReference,
 	privateName?: string,
 	replacementIdentity?: number,
 ) {
+	// A Bria GIF becomes a request edit after the staged copy verifies it.
+	if (!usesGifPreparation(reference)) onEdit();
 	change((state) => setReference(state, index, reference, privateName, replacementIdentity));
 	status = "";
 }
 async function remove(index: number) {
+	// Verification already remembers an accepted GIF's draft. Removing a candidate leaves
+	// the ordinary draft in place.
+	if (!usesGifPreparation(references[index])) onEdit();
 	const key = change((state) => removeReference(state, index));
 	status = "";
 	await tick();
@@ -88,6 +102,7 @@ async function remove(index: number) {
 async function move(index: number, by: -1 | 1) {
 	const slot = change((state) => moveReference(state, index, by));
 	if (!slot) return;
+	onEdit();
 	const moved = `Reference ${referenceLabel(slot.identity)}`;
 	// A role group names the slot by its role; a lone reference group keeps its position.
 	status =

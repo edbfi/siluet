@@ -198,6 +198,17 @@ test("each browser projection is imported only by its reader, pages included", (
 			.map(({ file, reader }) => `${readerOf(reader)} → ${catalogDirectory}/${file}`)
 			.sort(),
 	);
+	const imagePage = projections("src/routes/image/+page.svelte");
+	const imageLoader = projections("src/routes/image/+page.server.ts");
+	for (const { file, reader } of [browserProjections.image, browserProjections.toapisQueue]) {
+		expect(imagePage.some((chain) => chain.endsWith(`/${file}`))).toBe(false);
+		expect(imageLoader).toContain(
+			["src/routes/image/+page.server.ts", readerOf(reader), `${catalogDirectory}/${file}`].join(
+				" → ",
+			),
+		);
+	}
+
 	const videoPage = projections("src/routes/video/+page.svelte");
 	const servedByLoader = [
 		browserProjections.video.file,

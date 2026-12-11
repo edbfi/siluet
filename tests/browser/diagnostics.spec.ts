@@ -305,6 +305,10 @@ test("the built report exports the same redacted text in both themes and keeps p
 					response.ok(),
 			);
 		const jobsReport = card.getByRole("link", { name: "Report problem" });
+		await expect(card.getByRole("link", { name: "Run again" })).toHaveAttribute(
+			"href",
+			`/image?from=${job}`,
+		);
 		await expect(
 			page.locator(`#job-${noEventsJob}`).getByRole("link", { name: "Report problem" }),
 		).toHaveCount(0);

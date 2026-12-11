@@ -1,5 +1,9 @@
 <script lang="ts">
 import { untrack } from "svelte";
+import {
+	createReferenceDraft,
+	type ReferenceDraft,
+} from "#lib/shared/image-studio/composer-draft.ts";
 import { referenceCap, referenceFileHelp } from "#lib/shared/image-studio/references.ts";
 import {
 	type SeedreamDraft,
@@ -22,7 +26,6 @@ import {
 	seedreamModel,
 } from "#lib/shared/media-catalog/registry.ts";
 import { css } from "#styled-system/css";
-import { createReferenceDraft, type ReferenceDraft } from "./draft-context.ts";
 import ImagePrompt from "./ImagePrompt.svelte";
 import ImageReferenceGuidance from "./ImageReferenceGuidance.svelte";
 import ImageReferenceSlots from "./ImageReferenceSlots.svelte";
@@ -78,7 +81,9 @@ const providerRadio = css({
 
 let {
 	eligibleProviders,
+	onEdit,
 	unavailableProviders,
+	keepProvider = false,
 	settingsHref = "/settings/providers",
 	previewIndex = $bindable(),
 	focusPreview,
@@ -86,10 +91,13 @@ let {
 	localCopies,
 	referenceDraft = $bindable(),
 	draft = $bindable(),
+	ratioSource = $bindable(),
 	validation,
 }: {
 	eligibleProviders: readonly SeedreamProvider[];
+	onEdit: () => void;
 	unavailableProviders: readonly string[];
+	keepProvider?: boolean;
 	settingsHref?: string;
 	previewIndex: number;
 	focusPreview: () => void;
@@ -97,6 +105,7 @@ let {
 	localCopies: LocalCopies;
 	referenceDraft: ReferenceDraft;
 	draft: SeedreamDraft;
+	ratioSource: RatioSource;
 	validation: ReturnType<typeof validateSeedreamDraft>;
 } = $props();
 
@@ -123,8 +132,6 @@ const rememberedOptions = new Map<
 	string,
 	{ options: SeedreamDraft["options"]; source: RatioSource }
 >();
-let ratioSource = $state<RatioSource>("default");
-
 let selectionStatus = $state("");
 
 const errors = $derived(validation.ok ? {} : validation.errors);
@@ -132,6 +139,7 @@ const errors = $derived(validation.ok ? {} : validation.errors);
 const preparation = $derived(localCopies.cleaned ? "cleans" : "checks and sends unchanged");
 
 $effect(() => {
+	if (keepProvider && draft.provider) return;
 	const provider =
 		connectedProviders.find((candidate) => candidate === draft.provider) ??
 		connectedProviders[0] ??
@@ -200,7 +208,8 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 		{#each unavailableProviders as reason (reason)}
 			<p class={requestHelp}>{reason}</p>
 		{/each}
-		{#if !connectedProviders.length}
+		{#if !connectedProviders.length ||
+			(draft.provider && !connectedProviders.includes(draft.provider))}
 			<a class={css(requestLink)} href={settingsHref}>Open Settings</a>
 		{/if}
 	</fieldset>
@@ -250,6 +259,7 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 				<p class={requestError} role="status">{duplicateWarning}</p>
 			{/if}
 			<ImageReferenceSlots
+				{onEdit}
 				{provider}
 				{id}
 				bind:references={draft.references}
@@ -269,6 +279,7 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 
 <ImagePrompt
 	bind:prompt={draft.prompt}
+	{onEdit}
 	operation={draft.operation}
 	error={errors.prompt}
 	hint={draft.provider === "poyo"
@@ -281,6 +292,7 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 {#if draft.provider}
 	{#key `${draft.provider}/${draft.operation}`}
 		<SeedreamSize
+			{onEdit}
 			reference={ratioReference}
 			provider={draft.provider}
 			operation={draft.operation}

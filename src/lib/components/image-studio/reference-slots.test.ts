@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
+import { createGuideDraft, createReferenceDraft } from "#lib/shared/image-studio/composer-draft.ts";
 import type { SeedreamReference } from "#lib/shared/image-studio/references.ts";
-import { createGuideDraft, createReferenceDraft } from "./draft-context.ts";
 import {
 	moveReference,
 	type ReferenceSlots,

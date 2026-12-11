@@ -1,5 +1,6 @@
 import { json } from "@sveltejs/kit";
 import { isKeyPurpose, type KeyPurpose } from "../../../shared/owner/key-message";
+import { startupHeader } from "../../../shared/owner/startup";
 import type { Issued } from "../../db/access-store";
 import type { OwnerAccess } from "./access";
 import { AccessError, type RefusalReason, staleProof } from "./access-error";
@@ -16,7 +17,6 @@ const message = (text: string, status: number, reason?: RefusalReason) =>
 const forbidden = () => message("Sign in again from this page.", 403, "invalid-signature");
 const string = (value: unknown, max = 2048) =>
 	typeof value === "string" && value.length <= max ? value : null;
-const issued = ({ bearer, sessionId, loginId }: Issued) => reply({ bearer, sessionId, loginId });
 
 class Refused extends Error {
 	constructor(readonly response: Response) {
@@ -34,10 +34,14 @@ export function createBrowserSessions(studio: {
 	challenges: Challenges;
 	origin: URL;
 	installation: string;
+	startupId: string;
 	hasOwner: () => Promise<boolean>;
 	checkAccess: () => Promise<void>;
 }) {
 	const { access, challenges } = studio;
+	// Issuing a bearer proves owner access before the browser's first authenticated read.
+	const issued = ({ bearer, sessionId, loginId }: Issued) =>
+		reply({ bearer, sessionId, loginId }, 200, { [startupHeader]: studio.startupId });
 	async function body(request: Request) {
 		if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json")
 			throw new Refused(new Response(null, { status: 415, headers: noStore }));

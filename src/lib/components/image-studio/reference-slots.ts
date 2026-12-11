@@ -1,5 +1,8 @@
+import type {
+	ReferenceDraft,
+	ReferenceSlotDraft,
+} from "#lib/shared/image-studio/composer-draft.ts";
 import type { SeedreamReference } from "#lib/shared/image-studio/references.ts";
-import type { ReferenceDraft, ReferenceSlotDraft } from "./draft-context.ts";
 
 /**
  * One group of an edit's chosen references, in order, with the slots it works on and the previewed
