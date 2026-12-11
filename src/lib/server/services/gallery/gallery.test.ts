@@ -147,7 +147,7 @@ test("Remove fences an image or video attempt, and Download again saves under a 
 			save_attempt: null,
 			save_tries: 0,
 		});
-		expect(await saveIntentStore(installation).retry(id, Date.now())).toBe(true);
+		expect(await saveIntentStore(installation).retry(id, Date.now(), async () => false)).toBe(true);
 		const fresh = await claim(id, model);
 		expect(await publish(old, id), id).toBe("fenced");
 		expect(await publish(fresh, id), id).toBe("saved");

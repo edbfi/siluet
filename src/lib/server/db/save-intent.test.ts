@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
+import { linksExpireAt } from "../services/jobs/result-window";
 import { galleryStagingStore, imageStagingLimit } from "./gallery-staging";
 import { type ImageJob, imageJobStore } from "./image-job-store";
 import { type Installation, openInstallation } from "./installation";
@@ -333,7 +334,7 @@ test("the third crashed claim shows Download failed, tries never pass the limit,
 		save_attempt: null,
 		save_tries: 3,
 	});
-	expect(await saves.retry("job", now)).toBe(true);
+	expect(await saves.retry("job", now, async () => false)).toBe(true);
 	expect(await row("job")).toEqual({
 		save_due: now,
 		save_hold: null,
@@ -361,17 +362,58 @@ test("a held claim loses its claim at startup and keeps its hold and tries", asy
 		});
 });
 
-test("startup clears a crashed Retry missing positions claim without arming automatic Save", async () => {
-	const saves = saveIntentStore(installation);
+async function savedSetWithGap(id: string) {
 	const set = "6c5c0a7e-1d4f-4f44-9a52-1f3f0f6b8e21";
-	await insert("missing", "completed");
+	await insert(id, "completed");
 	await run(sql`INSERT INTO gallery_image
 		(job_id,state,mime,width,height,size,digest,saved_at,set_attempt,requested,delivered,profile)
-		VALUES ('missing','saved','image/png',8,8,1,${"a".repeat(64)},1,${set},2,2,'standard')`);
+		VALUES (${id},'saved','image/png',8,8,1,${"a".repeat(64)},1,${set},2,2,'standard')`);
 	await run(sql`INSERT INTO gallery_member
 		(job_id,set_attempt,writing_attempt,position,state,reason,mime,width,height,size,digest)
-		VALUES ('missing',${set},${set},1,'saved',NULL,'image/png',8,8,1,${"a".repeat(64)}),
-			('missing',${set},NULL,2,'unavailable','transfer',NULL,NULL,NULL,NULL,NULL)`);
+		VALUES (${id},${set},${set},1,'saved',NULL,'image/png',8,8,1,${"a".repeat(64)}),
+			(${id},${set},NULL,2,'unavailable','transfer',NULL,NULL,NULL,NULL,NULL)`);
+	return set;
+}
+
+test.each([
+	["Poyo.ai explicit expiry", "poyo", now + 60_000, now, now + 60_000],
+	["Poyo.ai submission fallback", "poyo", null, now + 10_000, now + 10_000 + 3 * 86_400_000],
+	["Poyo.ai legacy creation fallback", "poyo", null, null, now + 3 * 86_400_000],
+	["ToAPIs explicit expiry", "toapis", now + 120_000, now, now + 120_000],
+	["ToAPIs unknown expiry", "toapis", null, now, null],
+] as const)(
+	"Retry missing positions agrees with the result window for %s",
+	async (_label, provider, expiresAt, submittedAt, expected) => {
+		const id = "window";
+		const saves = saveIntentStore(installation);
+		const set = await savedSetWithGap(id);
+		if (provider === "toapis")
+			await providerStore(installation).save("toapis", "fixture-key", now, false, 0);
+		const model = provider === "poyo" ? "seedream-5.5" : "doubao-seedream-5-5";
+		await run(sql`UPDATE image_job SET provider=${provider}, model=${model},
+			expires_at=${expiresAt}, submission_recorded_at=${submittedAt}, poll_deadline=NULL WHERE id=${id}`);
+		const job = await imageJobStore(installation).get(id);
+		if (!job) throw new Error("Missing fixture job.");
+		const end = linksExpireAt(job);
+		expect(end).toBe(expected);
+
+		const before = end === null ? now : end - 1;
+		expect(await saves.queueMissing(id, set, () => before)).toBe(true);
+		expect(await saves.missingRequests(before)).toMatchObject([{ id, retry_expires: end }]);
+		if (end === null) {
+			expect(await saves.missingRequests(now + 4 * 86_400_000)).toMatchObject([
+				{ id, retry_expires: null },
+			]);
+		} else {
+			expect(await saves.missingRequests(end)).toEqual([]);
+			expect(await saves.queueMissing(id, set, () => end)).toBe(false);
+		}
+	},
+);
+
+test("startup clears a crashed Retry missing positions claim without arming automatic Save", async () => {
+	const saves = saveIntentStore(installation);
+	const set = await savedSetWithGap("missing");
 	expect(await saves.queueMissing("missing", "obsolete", () => now)).toBe(false);
 	expect(await saves.queueMissing("missing", set, () => now)).toBe(true);
 	expect(
@@ -403,7 +445,7 @@ test("startup clears a crashed Retry missing positions claim without arming auto
 		save_tries: 0,
 	});
 	// Download again arms automatic Save for the unavailable set; its crashed claim counts a try.
-	expect(await saves.retry("missing", now)).toBe(true);
+	expect(await saves.retry("missing", now, async () => false)).toBe(true);
 	expect(await saves.claim("missing", "automatic", now)).toBeTruthy();
 	await saves.recoverCrashed(now);
 	expect(await row("missing")).toEqual({
@@ -447,7 +489,7 @@ test("retry arms each eligible case and refuses the rest", async () => {
 	};
 	for (const [id, setup] of Object.entries(eligible)) {
 		await insert(id, "completed", setup);
-		expect(await saves.retry(id, now, async () => true), id).toBe(true);
+		expect(await saves.retry(id, now, async (fileId) => fileId === "unavailable"), id).toBe(true);
 		expect(await row(id), id).toEqual({
 			save_due: id === "failed" ? later : now,
 			save_hold: null,
@@ -479,10 +521,10 @@ test("retry arms each eligible case and refuses the rest", async () => {
 	for (const [id, [setup, state]] of Object.entries(ineligible)) {
 		await insert(id, state ?? "completed", setup);
 		const before = await row(id);
-		expect(await saves.retry(id, now), id).toBe(false);
+		expect(await saves.retry(id, now, async () => false), id).toBe(false);
 		expect(await row(id), id).toEqual(before);
 	}
-	expect(await saves.retry("missing", now)).toBe(false);
+	expect(await saves.retry("missing", now, async () => false)).toBe(false);
 });
 
 test("jobs need the credential while an unexpired completed result is pending or failed", async () => {
@@ -589,7 +631,7 @@ test("Download again and a crash that ends in Download failed clear a set's reco
 		sql`UPDATE image_job SET save_hold='failed', save_tries=3, save_outcome=${outcome}
 			WHERE id='failed'`,
 	);
-	expect(await saves.retry("failed", now)).toBe(true);
+	expect(await saves.retry("failed", now, async () => false)).toBe(true);
 	expect(await recorded("failed")).toEqual({ save_outcome: null });
 	// With every position final (refused, failed or undelivered) Retry download is refused and
 	// the recorded outcome stays.
@@ -605,7 +647,7 @@ test("Download again and a crash that ends in Download failed clear a set's reco
 		sql`UPDATE image_job SET save_hold='failed', save_tries=3, save_outcome=${final}
 			WHERE id='final'`,
 	);
-	expect(await saves.retry("final", now)).toBe(false);
+	expect(await saves.retry("final", now, async () => false)).toBe(false);
 	expect(await recorded("final")).toEqual({ save_outcome: final });
 	// Only an outcome whose members are an array counts, as Jobs parses it: anything else is no
 	// recorded set, and Retry download stays.
@@ -616,14 +658,14 @@ test("Download again and a crash that ends in Download failed clear a set's reco
 		sql`UPDATE image_job SET save_hold='failed', save_tries=3, save_outcome=${unparsed}
 			WHERE id='unparsed'`,
 	);
-	expect(await saves.retry("unparsed", now)).toBe(true);
+	expect(await saves.retry("unparsed", now, async () => false)).toBe(true);
 	// So is an outcome without members: not final, so Retry download runs.
 	await insert(
 		"memberless",
 		"completed",
 		sql`UPDATE image_job SET save_hold='failed', save_tries=3, save_outcome='{}' WHERE id='memberless'`,
 	);
-	expect(await saves.retry("memberless", now)).toBe(true);
+	expect(await saves.retry("memberless", now, async () => false)).toBe(true);
 	await insert(
 		"crashed",
 		"completed",

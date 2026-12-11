@@ -37,7 +37,7 @@ const automaticImage = (now: number) =>
 	sql`NOT ${videoJobSql} AND ${claimable(now)} AND NOT (${expiredImage(now)})
 		AND ${unpausedSql} AND ${currentCredential}`;
 
-// The same result window as linksExpireAt, queried with the job under the write lock.
+// Keep in step with linksExpireAt (covered by Retry missing positions tests).
 const linksEnd = sql`COALESCE(image_job.expires_at, CASE WHEN image_job.provider='poyo'
 	THEN COALESCE(image_job.submission_recorded_at,image_job.created_at)+${poyoResultWindowMs} END)`;
 const liveLinks = (now: number) => sql`(${linksEnd} IS NULL OR ${linksEnd}>${now})`;
@@ -345,9 +345,10 @@ export function saveIntentStore({ use }: Installation) {
 		},
 		/**
 		 * Retry download or Download again: arm a failed, removed or missing result whose
-		 * link is unexpired, whose key is current and whose reads are not paused.
+		 * link is unexpired, whose key is current and whose reads are not paused. The caller must
+		 * durably retire an unavailable single file before the intent can take ownership.
 		 */
-		retry(id: string, now: number, retireUnavailableFile?: (id: string) => Promise<boolean>) {
+		retry(id: string, now: number, retireUnavailableFile: (id: string) => Promise<boolean>) {
 			return use((db) =>
 				db.transaction(
 					async (tx) => {
@@ -360,7 +361,7 @@ export function saveIntentStore({ use }: Installation) {
 						if (missing?.set_attempt === null) {
 							// The unavailable row owns the old file until its removal is durable.
 							// A refused removal rolls no ownership into the staging queue.
-							if (!(await retireUnavailableFile?.(id))) return false;
+							if (!(await retireUnavailableFile(id))) return false;
 							await tx.run(sql`DELETE FROM gallery_image WHERE job_id=${id}`);
 						}
 						const armed =
