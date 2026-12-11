@@ -1,0 +1,177 @@
+// Reviewed on 2026-12-10 for C1. Provider pages identify the Poyo.ai operations. Vendor pages
+// cover only the maker/host modes listed here. In particular Flash's tier list supplies no Fast
+// binding, the ToAPIs measurement supplies no Poyo.ai ceiling, and BytePlus's generic default
+// supplies no first-frame default for Seedance 1.0 Pro.
+import {
+	firstFrameFramingFor,
+	firstFrameOperation,
+	firstFrameShape,
+} from "../../src/lib/shared/video-studio/first-frame-framing";
+import type { DerivedRow } from "./derive";
+import { excludedOn, narrowedDomain } from "./domains";
+import type { QuotedSection, WatchedPage } from "./drift";
+import pages from "./sources/first-frame-pages.json";
+
+type EvidencePage = {
+	readonly url: string;
+	readonly sha256?: string;
+	readonly sections?: readonly QuotedSection[];
+};
+
+const reviewedPages: Readonly<Record<string, EvidencePage>> = pages;
+
+type FrameEvidence = {
+	readonly model: string;
+	readonly catalog: string;
+	readonly rest?: string;
+	readonly tiers: readonly string[];
+	readonly support: readonly string[];
+	readonly pages: readonly string[];
+	/** Model or mode name and its following statement in the same watched section. */
+	readonly framing?: readonly [page: string, model: string, rule: string];
+};
+
+export const firstFrameEvidence: readonly FrameEvidence[] = [
+	{
+		model: "grok-imagine-video-1.5",
+		catalog: "2ce8f7e1cae03236586697aab234a4bf2a7d3af28a71afe4d07a9f4a8a1b0748",
+		tiers: ["480p", "720p", "1080p"],
+		support: ["480p", "720p"],
+		pages: ["grok", "xaiModels", "xaiFraming"],
+		framing: ["xaiModels", "grok-imagine-video-1.5", "Automatic: matches the input image"],
+	},
+	{
+		model: "happy-horse",
+		catalog: "b6d466e548eaafbec500c17b2738bb26ed913feec0afc91282fa03d3afc65c00",
+		rest: "5e4ec9bee817c62f3eb50c812edadcf85ceab937e7f9b19976de126a24613c54",
+		tiers: ["720p", "1080p"],
+		support: ["720p"],
+		pages: ["happy", "happyFraming"],
+		framing: ["happyFraming", "happyhorse-1.0-i2v", "approximately consistent"],
+	},
+	{
+		model: "happy-horse-1.1",
+		catalog: "997dc360e2a13661ec4cfd9810b28465e96ab91cf2d60104f5782256009151f1",
+		tiers: ["720p", "1080p"],
+		support: ["720p"],
+		pages: ["happy11", "happyFraming"],
+		framing: ["happyFraming", "happyhorse-1.1-i2v", "approximately consistent"],
+	},
+	{
+		model: "wan2.2-image-to-video-fast",
+		catalog: "13d16ba7382db9d4603114dbd8baee79f17c163c51524005a36472ae63e231f8",
+		tiers: ["480p", "720p"],
+		support: [],
+		pages: ["wan22", "wanFraming"],
+	},
+	{
+		model: "wan2.5-image-to-video",
+		catalog: "3c6704bce70ddaf49efcfe80751f7f458039003eebfbe571ae8e40ffedd89736",
+		tiers: ["480p", "720p", "1080p"],
+		support: ["480p", "720p"],
+		pages: ["wan25", "wan25Variant", "wanFraming"],
+		framing: [
+			"wanFraming",
+			"wan2.5-i2v-preview",
+			"consistent with the aspect ratio of the input image",
+		],
+	},
+	{
+		model: "wan2.6-image-to-video",
+		catalog: "41083bcfaca4aca4ee5f3bf539ba70708ffadecc236288458f26dead7166add8",
+		tiers: ["720p", "1080p"],
+		support: [],
+		pages: ["wan26", "wanFraming"],
+	},
+	{
+		model: "vidu-q4",
+		catalog: "52bfed0e7e12fa41091d186fe0f2243aea373c36bc958437a154d099458eefb4",
+		rest: "428d7f9051e0e5a28b38eba4cf456446920c9455b4d7695b07f29a0f69e79f53",
+		tiers: ["540p", "720p", "1080p", "2k", "4k"],
+		support: ["540p", "720p"],
+		pages: ["vidu", "viduFraming"],
+		framing: ["viduFraming", "Vidu Q4 Image to Video", "follows the image's aspect ratio"],
+	},
+	{
+		model: "seedance-1.0-pro",
+		catalog: "f164c89da6c0b4c808f49a4444486aa590ef3b5fbe5b63dd18558eba3c94e2a9",
+		tiers: ["720p", "1080p"],
+		support: [],
+		pages: ["seedance", "seedanceDefault", "seedanceCropping"],
+	},
+];
+
+export function firstFrameEvidenceBinds(row: DerivedRow, record: FrameEvidence) {
+	const { model, catalog, rest = catalog, tiers, support } = record;
+	const operation = firstFrameOperation;
+	const framing = firstFrameFramingFor(model, operation);
+	if (
+		row.model !== model ||
+		row.route !== "POST /api/generate/submit" ||
+		row.catalog !== catalog ||
+		row.rest !== rest ||
+		!row.operations.includes(operation) ||
+		!row.inputs.includes("image_urls") ||
+		!framing ||
+		support.length !== framing.tiers.length ||
+		!support.every((tier) => tiers.includes(tier) && firstFrameShape(framing, tier))
+	)
+		return false;
+	const excluded = excludedOn(row, operation);
+	if (
+		row.options.some(
+			({ field }) => ["ratio", "aspect_ratio"].includes(field) && !excluded.has(field),
+		)
+	)
+		return false;
+	const resolution = row.options.find(({ field }) => field === "resolution");
+	const values = resolution && narrowedDomain(row, resolution, operation).values;
+	const [page, name, rule] = record.framing ?? [];
+	const follows =
+		page &&
+		record.pages.includes(page) &&
+		reviewedPages[page]?.sections?.some(
+			({ from, quotes = [] }) =>
+				[from, ...quotes].some((quote) => name && quote.includes(name)) &&
+				rule &&
+				quotes.includes(rule),
+		);
+	return (
+		values?.length === tiers.length &&
+		tiers.every((tier) => values.includes(tier)) &&
+		support.length > 0 === !!follows &&
+		record.pages.every((page) => Object.hasOwn(reviewedPages, page))
+	);
+}
+
+export function firstFrameEvidenceProblems(rows: readonly DerivedRow[]) {
+	return firstFrameEvidence.flatMap((record) =>
+		rows.some((row) => firstFrameEvidenceBinds(row, record))
+			? []
+			: [`${record.model} ${firstFrameOperation} (C1 schema or tier evidence)`],
+	);
+}
+
+/** Whole documentation sections, or a full stable Markdown digest on the model pages. */
+export function firstFrameSourcePages(watched: readonly WatchedPage[]): WatchedPage[] {
+	return Object.entries(reviewedPages).flatMap(([id, page]) => {
+		const existing = watched.find(({ url }) => url === page.url);
+		if (existing) {
+			if (!page.sha256 || page.sections || page.sha256 !== existing.sha256)
+				throw new Error(`C1 evidence for ${page.url} disagrees with its existing watch.`);
+			return [];
+		}
+		const models = firstFrameEvidence
+			.filter(({ pages }) => pages.includes(id))
+			.map(({ model }) => model);
+		return [
+			{
+				kind: "frame-source",
+				url: page.url,
+				note: `C1 first frame: ${models.join(", ")}`,
+				...(page.sha256 && { sha256: page.sha256 }),
+				...(page.sections && { quoted: { quotes: [], sections: page.sections } }),
+			},
+		];
+	});
+}

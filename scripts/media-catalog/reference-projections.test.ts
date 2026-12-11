@@ -14,8 +14,16 @@ const file = (path: string) =>
 	createHash("sha256")
 		.update(readFileSync(new URL(path, import.meta.url)))
 		.digest("hex");
-const others = <Row extends { key: { operation: string } }>(rows: readonly Row[]) =>
-	rows.filter((row) => row.key.operation !== "reference-to-video");
+// The E2 non-reference baseline, before C1's three exact first-frame admissions.
+const others = <Row extends { key: { model: string; operation: string } }>(rows: readonly Row[]) =>
+	rows.filter(
+		({ key }) =>
+			key.operation !== "reference-to-video" &&
+			!(
+				key.operation === "first-frame-to-video" &&
+				["grok-imagine-video-1.5", "happy-horse", "happy-horse-1.1"].includes(key.model)
+			),
+	);
 
 /**
  * The reference keys that queue: H3 Max, verified, the declared and open-absent rows, and the
@@ -69,7 +77,7 @@ test("the image projection and its contract digests are byte-identical", () => {
 	);
 });
 
-test("pin the 39 text and 32 frame video rows on the server and in the composer", () => {
+test("C1 keeps E2’s 39 text and 32 frame rows byte-identical", () => {
 	// Runway Gen-4.5, Seedance 1.0 Pro, Wan 2.6, Kling 2.5 Turbo Pro and Kling 2.6 queue their text
 	// on vendor frame bounds. Wan 3.0's four frame rows then offer adaptive at 480p and 720p
 	// (`51c6072c…`, `0a94a949…` in the composer). At 31c3c39 Seedance 1.5 Pro's text and two frame

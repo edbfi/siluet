@@ -5,6 +5,11 @@
 // frames and codec cells into its own records and widens the caps through `videoCellEligible`.
 import { isFrameOperation } from "../media-catalog/frame-roles";
 import type { Cell } from "./cells";
+import {
+	type FirstFrameRecords,
+	firstFrameFramingFor,
+	firstFrameShape,
+} from "./first-frame-framing";
 import { type Frame, fitsLabelFrame, labelFrameLimits } from "./frame-limits";
 import { frameAt, statedShape } from "./frame-shape";
 import { referenceOperations } from "./poyo-references";
@@ -1306,6 +1311,7 @@ export type FrameBasis =
 	  }
 	| { readonly kind: "explicit" }
 	| { readonly kind: "label"; readonly note?: LabelNote }
+	| { readonly kind: "first-frame"; readonly source: string; readonly shape: string }
 	/** An input-following frame operation's tier, offered within its stated shape (G8). */
 	| { readonly kind: "following"; readonly source: FrameEvidence; readonly shape: string };
 
@@ -1357,6 +1363,7 @@ export type FrameRecords = {
 	readonly autoNotes?: readonly AutoNote[];
 	readonly areaTiers?: readonly AreaTier[];
 	readonly following?: readonly InputFollowing[];
+	readonly firstFrames?: FirstFrameRecords;
 	readonly explicit?: readonly ExplicitRatio[];
 };
 
@@ -1451,6 +1458,7 @@ export function cellVerdict(
 		autoNotes = textAutoNotes,
 		areaTiers: areas = areaTiers,
 		following = inputFollowing,
+		firstFrames,
 		explicit: ratioNotes = explicitRatios,
 	}: FrameRecords = {},
 	operation = "text-to-video",
@@ -1463,6 +1471,22 @@ export function cellVerdict(
 		)
 			return { state: "codec", reason: codecReason };
 	if (isFrameOperation(operation)) {
+		const first = firstFrameFramingFor(model, operation, firstFrames);
+		if (first) {
+			const tier = String(cell.resolution ?? "no tier");
+			if (cellRatio(cell) !== undefined)
+				return unknown("This first-frame operation has no ratio field");
+			const shape = firstFrameShape(first, tier);
+			if (!shape || !first.source) {
+				const reason = lower(tier) !== "1080p" && first.hold;
+				return unknown(`${tier}: ${reason || "no qualified starting-frame range"}`);
+			}
+			return sized(
+				frameAt(tier, shape.ratio),
+				{ kind: "first-frame", source: first.source, shape: shape.label },
+				tier,
+			);
+		}
 		const record = followingRecord(model, operation, following);
 		if (record) return followingVerdict(model, cell, record, stated);
 		const ratioNote = ratioNotes.some(

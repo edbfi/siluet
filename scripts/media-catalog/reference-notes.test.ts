@@ -335,8 +335,8 @@ describe("reference mode's one output comes from the model page", () => {
 		expect(vidu.examples?.[r2v]).toBe("none");
 		expect(vidu.counts?.[r2v]).toBeUndefined();
 		expect(vidu.outputPending?.[r2v]).toBeDefined();
-		// Its first frame reads no example: only reference-to-video takes a held page's.
-		expect(vidu.examples?.["first-frame-to-video"]).toBeUndefined();
+		// C1 records the no-file example separately for the first-frame operation.
+		expect(vidu.examples?.["first-frame-to-video"]).toBe("none");
 		expect(holdSentences.output("none")).toBe(
 			"Poyo.ai's example output for this model names no file",
 		);

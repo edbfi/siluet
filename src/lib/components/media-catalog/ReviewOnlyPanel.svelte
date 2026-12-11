@@ -8,7 +8,8 @@ let {
 	row,
 	headingId,
 	title = "Review request",
-}: { row: ReviewOnlyRow; headingId: string; title?: string } = $props();
+	detail,
+}: { row: ReviewOnlyRow; headingId: string; title?: string; detail?: string } = $props();
 
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 // Format names in operation IDs keep their capitals: "Image to SVG", "Text to GIF".
@@ -31,6 +32,9 @@ const providerName = $derived(row.provider === "toapis" ? "ToAPIs" : "Poyo.ai");
 		<strong>Review only.</strong>
 		{sentence(row.reason)}. Siluet sends nothing for this model.
 	</p>
+	{#if detail}
+		<p>{detail}</p>
+	{/if}
 	<dl class={styles.facts}>
 		<div class={styles.fact}>
 			<dt class={styles.term}>API provider</dt>

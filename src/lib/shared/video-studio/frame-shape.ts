@@ -86,8 +86,12 @@ const exactShapes: Readonly<Record<string, readonly [number, number]>> = {
  * Whether a local starting frame `width × height` fits the tier's stated shape `p:q`, in either
  * orientation: `max(w,h)·q ≤ p·min(w,h)`, in integers. A tier without one never fits.
  */
-export function frameShapeFits(tier: string, width: number, height: number) {
-	const shape = exactShapes[tier.toLowerCase()];
+export function frameShapeFits(
+	tier: string,
+	width: number,
+	height: number,
+	shape = exactShapes[tier.toLowerCase()],
+) {
 	if (!shape || !(width > 0) || !(height > 0)) return false;
 	const [p, q] = shape;
 	return Math.max(width, height) * q <= p * Math.min(width, height);
@@ -134,8 +138,12 @@ export function frameShapeRefusal(
 	width: number,
 	height: number,
 	offered: readonly string[],
+	providerLimit?: readonly [number, number],
 ) {
-	const [p, q] = exactShapes[tier.toLowerCase()] ?? [0, 0];
+	const [p, q] = providerLimit ?? exactShapes[tier.toLowerCase()] ?? [0, 0];
+	const frame = `This frame is ${width} × ${height} (${frameRatio(width, height)}).`;
+	if (providerLimit)
+		return `At ${tier} this model requires a starting frame between ${q}:${p} and ${p}:${q}. ${frame} Crop it to fit that range.`;
 	const fitting = offered.filter(
 		(other) => other.toLowerCase() !== tier.toLowerCase() && frameShapeFits(other, width, height),
 	);
@@ -144,5 +152,5 @@ export function frameShapeRefusal(
 				.map((other) => `${other} (${span(exactShapes[other.toLowerCase()])})`)
 				.join(" or ")}.`
 		: "No resolution this model offers fits it; crop it.";
-	return `At ${tier} Siluet expects a starting frame between ${q}:${p} and ${p}:${q} so the clip fits Gallery. This frame is ${width} × ${height} (${frameRatio(width, height)}). ${advice}`;
+	return `At ${tier} Siluet expects a starting frame between ${q}:${p} and ${p}:${q} so the clip fits Gallery. ${frame} ${advice}`;
 }

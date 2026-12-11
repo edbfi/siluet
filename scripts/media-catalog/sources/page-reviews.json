@@ -1077,6 +1077,7 @@
 			"silent": {},
 			"examples": {
 				"vidu-q4": {
+					"first-frame-to-video": "none",
 					"reference-to-video": "none"
 				}
 			},

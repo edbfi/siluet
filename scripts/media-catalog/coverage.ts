@@ -39,6 +39,10 @@ import {
 	type OfferedCells,
 	sameCell,
 } from "../../src/lib/shared/video-studio/cells";
+import {
+	firstFrameFramingFor,
+	firstFrameShape,
+} from "../../src/lib/shared/video-studio/first-frame-framing";
 import { fitsLabelFrame } from "../../src/lib/shared/video-studio/frame-limits";
 import { statedShape } from "../../src/lib/shared/video-studio/frame-shape";
 import {
@@ -970,6 +974,8 @@ export function cellKind(key: Key, held: HeldCell): "C" | "D" {
 	const tier =
 		typeof resolution === "string" ? resolution.toLowerCase() : idTier(key.model)?.toLowerCase();
 	if (tier === undefined) return "C";
+	const c1 = key.provider === "poyo" ? firstFrameFramingFor(key.model, key.operation) : undefined;
+	if (c1?.source && !firstFrameShape(c1, tier)) return "D";
 	if (followingRecord(key.model, key.operation) && statedShape(tier) === null) return "D";
 	if (rawRatio === undefined) return "C";
 	let ratio = String(rawRatio);
