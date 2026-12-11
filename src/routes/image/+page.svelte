@@ -28,7 +28,6 @@ import {
 	isQwenWebpKey,
 	qwenWebpProfile,
 	qwenWebpProfileHeader,
-	qwenWebpQualified,
 } from "#lib/shared/image-studio/local-webp.ts";
 import {
 	capitalised,
@@ -111,7 +110,7 @@ const roleCounts = $derived(
 		? { references: composer.sources.length, guides: composer.guideSources.length }
 		: undefined,
 );
-const qwenWebp = () => qwenWebpQualified && !!derivedRow && isQwenWebpKey(derivedRow.key);
+const qwenWebp = () => !!derivedRow && isQwenWebpKey(derivedRow.key);
 // Siluet cleans each attached local file as soon as it is attached, in its own draft.
 const localCopies = new LocalCopies(
 	() => {

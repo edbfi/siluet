@@ -314,6 +314,11 @@ import type { Plugin } from "vite";
  * Against 74c51af, authenticated identity-encoded Image data is 43,559 bytes in all three
  * builds. Video is 10,652 bytes in production and Qwen and 10,660 in WAV. Both sets of page
  * data keep the same narrow projections, picker options and the Poyo.ai Seedance note.
+ * With landed #219 (df4102c), Qwen local still WebP ships in the ordinary build. Ordinary and
+ * WAV fixture builds each emit 721,060 bytes, up from 719,620 on df4102c, with 3,932 bytes free
+ * under the same cap. Authenticated identity-encoded Image data is still 43,559 bytes in both
+ * builds. Video is 10,652 bytes in ordinary and 10,660 in WAV. Both match df4102c and keep the
+ * same picker options.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
