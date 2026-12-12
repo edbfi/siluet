@@ -127,6 +127,7 @@ import {
 	resolveDerivedVideo,
 	statements,
 } from "../queue/derived-video";
+import { positionedContractFor } from "../queue/positioned-contract";
 import { closedAbsentProblem } from "../queue/video";
 import {
 	acceptedFileBinding,
@@ -553,11 +554,14 @@ export async function createFileQueue(
 		);
 		const requiresConsent = provider === "toapis" || quote.status === "unknown";
 		// A set's Save contract (v2) follows from the key and the count; Review binds it too.
-		const save = orderedSetFor(
-			live.key,
-			derivedImageCount(resolved.template),
-			expectedImageType(derivedImageFormat(resolved.template), live.key)?.type ?? null,
-		);
+		const positioned = positionedContractFor(resolved.template);
+		const save =
+			positioned ??
+			orderedSetFor(
+				live.key,
+				derivedImageCount(resolved.template),
+				expectedImageType(derivedImageFormat(resolved.template), live.key)?.type ?? null,
+			);
 		const configured = referenceFileByteLimit(provider, resolved.row.references);
 		return {
 			quote,
@@ -1558,6 +1562,7 @@ export async function createFileQueue(
 		if (derivedBlocked(resolved.row, bound)) return invalid;
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
 		if (!acknowledgementMatches(live.acknowledgeD4, resolved.row.d4)) return invalid;
+		const positioned = positionedContractFor(resolved.template);
 		return admit(scope, {
 			id,
 			terms,
@@ -1569,13 +1574,15 @@ export async function createFileQueue(
 				derivedTermsFor(live, resolved, bound, revision, feeds, setting, modes, access),
 			key: live.key,
 			references: resolved.row.references,
-			contract: imageJobContract(
-				resolved.row.key,
-				resolved.row.contract,
-				derivedImageFormat(resolved.template),
-				roleCounts(resolved.row, live),
-				derivedImageCount(resolved.template),
-			),
+			contract: positioned
+				? JSON.stringify(positioned)
+				: imageJobContract(
+						resolved.row.key,
+						resolved.row.contract,
+						derivedImageFormat(resolved.template),
+						roleCounts(resolved.row, live),
+						derivedImageCount(resolved.template),
+					),
 			send: derivedSend(live, resolved.schemas, resolved.template),
 			snapshot: () =>
 				fieldSnapshot(

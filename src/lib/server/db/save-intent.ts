@@ -294,12 +294,10 @@ export function saveIntentStore({ use }: Installation) {
 			return settle(id, token, sql`save_due=save_due`);
 		},
 		/**
-		 * Startup: every claim left behind belongs to a process that stopped without releasing it,
-		 * so its save counts one try, as a failed download does (D9). A clean shutdown released its
-		 * claims and counts nothing. A held claim (Remove, or a refused file) only loses its claim, as
-		 * does a Retry missing positions claim: automatic Save never claims a job with a saved item,
-		 * and always holds a due time while it runs. A due-less claim on a job with a set manifest is
-		 * that manual retry even after a Gallery read marked the set unavailable.
+		 * A crash during an automatic Save counts one try (D9). A claim left under a Save hold or a
+		 * status-size pause only loses its fence. Automatic Save has a due time, so a due-less claim
+		 * with a set manifest is Retry missing positions, even if a Gallery read marked the set
+		 * unavailable. That manual retry only loses its fence too.
 		 */
 		recoverCrashed(now: number, backoff: readonly [number, number] = saveBackoff) {
 			const tries = sql`MIN(save_tries+1,${saveTryLimit})`;
@@ -313,7 +311,8 @@ export function saveIntentStore({ use }: Installation) {
 							save_due=CASE WHEN ${tries}>=${saveTryLimit} THEN NULL
 								ELSE MAX(COALESCE(save_due,0),
 									${now}+CASE ${tries} WHEN 1 THEN ${backoff[0]} ELSE ${backoff[1]} END) END
-							WHERE save_attempt IS NOT NULL AND save_hold IS NULL AND ${noGalleryItemSql}
+							WHERE save_attempt IS NOT NULL AND save_hold IS NULL AND pause_reason IS NOT 'status-size'
+								AND ${noGalleryItemSql}
 								AND NOT (save_due IS NULL AND EXISTS (SELECT 1 FROM gallery_image g
 									WHERE g.job_id=image_job.id AND g.set_attempt IS NOT NULL))`);
 						await tx.run(
@@ -354,11 +353,15 @@ export function saveIntentStore({ use }: Installation) {
 					async (tx) => {
 						const eligible = sql`image_job.id=${id} AND ${retryableSql(now)} AND ${currentCredential}
 							AND save_attempt IS NULL AND NOT ${finalSetOutcomeSql}`;
-						const missing = await tx.get<{ set_attempt: string | null }>(sql`SELECT g.set_attempt
-							FROM image_job JOIN gallery_image g ON g.job_id=image_job.id WHERE ${eligible}
-							AND save_hold IS NULL AND (g.set_attempt IS NULL OR save_due IS NULL)
+						const missing = await tx.get<{
+							set_attempt: string | null;
+							positioned_attempt: string | null;
+						}>(sql`SELECT g.set_attempt, p.attempt AS positioned_attempt
+							FROM image_job JOIN gallery_image g ON g.job_id=image_job.id
+							LEFT JOIN gallery_positioned p ON p.job_id=g.job_id WHERE ${eligible}
+							AND save_hold IS NULL AND (save_due IS NULL OR (g.set_attempt IS NULL AND p.attempt IS NULL))
 							AND g.state='unavailable'`);
-						if (missing?.set_attempt === null) {
+						if (missing?.set_attempt === null && missing.positioned_attempt === null) {
 							// The unavailable row owns the old file until its removal is durable.
 							// A refused removal rolls no ownership into the staging queue.
 							if (!(await retireUnavailableFile(id))) return false;

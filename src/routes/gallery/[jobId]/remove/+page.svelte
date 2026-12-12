@@ -8,11 +8,13 @@ import type { PageProps } from "./$types";
 
 let { data, form }: PageProps = $props();
 const kind = $derived(
-	data.image.members
-		? setWords(data.image.series).title
-		: data.image.mime === "video/mp4"
-			? "Video"
-			: "Image",
+	data.image.layerCount !== undefined
+		? "Image decomposition"
+		: data.image.members
+			? setWords(data.image.series).title
+			: data.image.mime === "video/mp4"
+				? "Video"
+				: "Image",
 );
 const saved = $derived(data.image.set?.saved ?? data.image.members?.length ?? 0);
 const members = $derived(removalWords(saved, data.image.series));
@@ -27,10 +29,16 @@ const members = $derived(removalWords(saved, data.image.series));
 	</div>
 	<p>
 		This deletes
-		{data.image.members ? members : data.image.mime === "video/mp4" ? "the video" : "the image"}
+		{data.image.layerCount !== undefined
+			? "the base image, layers and layer details"
+			: data.image.members
+				? members
+				: data.image.mime === "video/mp4"
+					? "the video"
+					: "the image"}
 		from this device. You can still find the job in Jobs.
 	</p>
-	{#if data.image.members && data.linksExpired}
+	{#if (data.image.members || data.image.layerCount !== undefined) && data.linksExpired}
 		<p role="note">
 			The provider's links for this set have expired. After removal, Download again cannot recover
 			it.

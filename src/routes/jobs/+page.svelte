@@ -558,6 +558,7 @@ function submit(id: string, action: Action): SubmitFunction {
 							job.id,
 							"download",
 							job.library === "failed" ? "Retry download" : "Download again",
+							job.library === "paused" && cooldown !== null,
 						)}
 					{/if}
 					{#if job.canRefresh}

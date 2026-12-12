@@ -12,6 +12,7 @@ import { accessBinding, type ModelAccess } from "../../../shared/providers/inven
 import { type ReviewManualPins, reviewManualTerms } from "../../providers/poyo/review-manuals";
 import { derivedImageCount, derivedImageFormat, orderedSetFor } from "./contract";
 import type { DerivedLiveRequest, DerivedRequest } from "./derived";
+import { positionedContractFor } from "./positioned-contract";
 import type { LiveRequest } from "./request";
 import type { reviewSigner } from "./review-signature";
 
@@ -145,11 +146,13 @@ export function reviewBinding(
 		const quote = estimateDerivedPrice(feeds, live.row, derivedPricedInput(request), time);
 		// A set's Save contract (v2) follows from the key and the count; Review binds it too.
 		const format = derivedImageFormat(request);
-		const save = orderedSetFor(
-			live.key,
-			derivedImageCount(request),
-			expectedImageType(format, live.key)?.type ?? null,
-		);
+		const save =
+			positionedContractFor(request) ??
+			orderedSetFor(
+				live.key,
+				derivedImageCount(request),
+				expectedImageType(format, live.key)?.type ?? null,
+			);
 		const requiresConsent = quote.status === "unknown";
 		const priceTerms = [
 			revision,

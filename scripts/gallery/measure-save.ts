@@ -100,7 +100,7 @@ const peak = () => process.resourceUsage().maxRSS;
  * Fill a 64 MiB buffer so every page is resident, and read the unit `maxRSS` reports in from
  * how far the peak moved: kibibytes, as documented, or bytes.
  */
-function calibrate() {
+export function calibrateGalleryRss() {
 	const before = peak();
 	const buffer = new Uint8Array(calibrationBytes);
 	for (let offset = 0; offset < buffer.length; offset += 4096) buffer[offset] = 1;
@@ -970,7 +970,7 @@ export async function measure(
 	paths: readonly string[],
 	input?: StagedInput,
 ) {
-	const calibration = calibrate();
+	const calibration = calibrateGalleryRss();
 	// Release the calibration buffer before the scenario, so it reuses those pages.
 	Bun.gc(true);
 	const modules = await load();

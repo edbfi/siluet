@@ -79,7 +79,11 @@ export const actions = {
 	download: async (event) => {
 		const id = await jobId(event);
 		// Retry download and Download again arm the job; the worker downloads in the background.
-		if (await event.locals.studio.autoSave.retry(id)) return { id, message: "Download requested." };
+		if (
+			(await event.locals.studio.autoSave.retry(id)) ||
+			(await event.locals.studio.jobs.refreshPausedSave(id))
+		)
+			return { id, message: "Download requested." };
 		return fail(409, { id, message: "This result cannot be downloaded again now." });
 	},
 	missing: async (event) => {

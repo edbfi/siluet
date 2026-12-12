@@ -6,6 +6,7 @@ import {
 import { reconcileWallet, type WalletScope } from "../../../shared/billing/wallet";
 import type { SetSummary } from "../../../shared/gallery/image-set";
 import { isKlingSet } from "../../../shared/gallery/kling-image-set";
+import { layerCountText, layerOperation } from "../../../shared/gallery/positioned-layers";
 import {
 	capitalised,
 	type FrameSources,
@@ -278,6 +279,8 @@ const statusNotes: Record<StatusNote, string> = {
 		"The provider could not find this task. Check provider history before reviewing another request.",
 	"unknown-status":
 		"The provider returned an unrecognized task status. Refresh status to check again.",
+	"status-size":
+		"The provider result details exceeded the supported size. Refresh status to check again.",
 	"held-contract":
 		"A newer version of Siluet recorded this job. Update Siluet to check its status.",
 	"credential-changed":
@@ -287,6 +290,8 @@ const statusNotes: Record<StatusNote, string> = {
 		"The provider did not return a video result Gallery can save. Check provider history.",
 	"multiple-image-result":
 		"The provider returned more than one image for a one-image request, so Siluet saved none of them. Check provider history.",
+	"unsupported-layers":
+		"Gallery could not verify the complete positioned result. Nothing from this result was saved.",
 	"unsupported-image-set":
 		"The provider's result does not match the requested set: more images than requested, a file that is not an image, unexpected image positions or no images at all. Gallery saved nothing from it. Check provider history.",
 	"result-unavailable":
@@ -421,6 +426,7 @@ export function summarizeJob(
 	slots: readonly FileSlotSummary[] = [],
 	savedSet?: SetSummary,
 	setRevision?: string,
+	layerCount?: number,
 ): JobSummary {
 	const canRefresh = job.task_id !== null && readable;
 	// A second-role edit's role counts, or a local-frame video's frames (G8c), read defensively:
@@ -473,11 +479,14 @@ export function summarizeJob(
 	// no later read or key change overwrites. No read can change it, so its reason comes first.
 	const unsupportedSet =
 		library === "unsupported" && (isKlingSet(job) || contractSetSave(job.contract) !== null);
-	const note: StatusNote | null = unsupportedSet
-		? "unsupported-image-set"
-		: (job.task_id || lookupPending) && !readable
-			? "credential-changed"
-			: job.pause_reason;
+	const note: StatusNote | null =
+		library === "unsupported" && job.operation === layerOperation
+			? "unsupported-layers"
+			: unsupportedSet
+				? "unsupported-image-set"
+				: (job.task_id || lookupPending) && !readable
+					? "credential-changed"
+					: job.pause_reason;
 	let message =
 		note === "unsupported-image-set" && isKlingSet(job)
 			? klingSeriesNote
@@ -581,7 +590,11 @@ export function summarizeJob(
 		message = `${job.state === "unknown" ? "" : message ? `${message} ` : ""}${counts} No video request was sent.`;
 	}
 	if ((!message || video) && job.expires_at !== null && job.expires_at <= now)
-		message = `The provider's last reported ${video ? "video" : "image"} expiry has passed.`;
+		message =
+			job.operation === layerOperation
+				? "The estimated layer link expiry has passed."
+				: `The provider's last reported ${video ? "video" : "image"} expiry has passed.`;
+	if (library === "saved" && layerCount !== undefined) message = layerCountText(layerCount);
 	const cycle = trackingCycle(job, note, now);
 	const referenceKind = video && contractSeedanceReferenceKind(job.contract);
 	// The image-and-audio key names its slots from its stored per-medium counts (G11c).
@@ -601,6 +614,7 @@ export function summarizeJob(
 		provider: job.provider,
 		model: job.model,
 		modelDisplay: modelDisplay(job),
+		...(job.operation === layerOperation && { operationLabel: "Decompose image" }),
 		...(job.provider === flashEditOperation.key.provider &&
 			job.model === flashEditOperation.key.model &&
 			job.operation === flashEditOperation.key.operation && {
@@ -671,9 +685,10 @@ export function summarizeJob(
 		retryable:
 			canRefresh &&
 			!expired &&
-			!isReadPaused(job.pause_reason) &&
 			!job.save_attempt &&
-			(library === "failed" || library === "removed" || library === "unavailable") &&
+			((library === "paused" && job.pause_reason === "status-size") ||
+				(!isReadPaused(job.pause_reason) &&
+					(library === "failed" || library === "removed" || library === "unavailable"))) &&
 			// A set whose every recorded position is final has nothing left to download.
 			!(library === "failed" && set?.members.every((member) => member.state !== "unavailable")),
 		...(set && { set }),

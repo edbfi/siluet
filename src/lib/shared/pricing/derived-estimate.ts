@@ -1,3 +1,8 @@
+import {
+	layerOperation,
+	poyoLayerModel,
+	qualifiedLayerMembers,
+} from "../gallery/positioned-layers";
 // The price of a derived Poyo.ai request (catalog engine spec, Pricing). A rate applies only on an
 // exact fit: the selected feed, a basis paired with it, the row's own digest in that basis, and
 // a built request body whose values match a published tier or table cell.
@@ -191,6 +196,22 @@ const countOnly = (price: QueuePrice) =>
  * where it has no Images admission.
  */
 function requestedImages(row: PricedRow, input: Readonly<Record<string, unknown>>) {
+	if (
+		row.key.provider === "poyo" &&
+		row.key.operation === layerOperation &&
+		row.key.model === poyoLayerModel
+	) {
+		const cap = input.max_images;
+		return typeof cap === "number" &&
+			Number.isInteger(cap) &&
+			cap >= 2 &&
+			cap <= qualifiedLayerMembers &&
+			Array.isArray(input.image_urls) &&
+			input.image_urls.length === 1 &&
+			!Object.hasOwn(input, "n")
+			? cap
+			: null;
+	}
 	const n = Object.hasOwn(input, "n") ? input.n : 1;
 	const admission = imageCountFor(row.key);
 	const [min, max] = [admission?.min ?? 1, admission?.max ?? setBounds.max];

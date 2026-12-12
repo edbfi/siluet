@@ -1,3 +1,4 @@
+import { poyoLayerModel } from "../../../shared/gallery/positioned-layers";
 import { type CheckFetch, isRecord } from "../connection-check";
 import {
 	decimalText,
@@ -7,6 +8,7 @@ import {
 	type TaskObservation,
 	type TaskState,
 } from "../image-job";
+import { type PoyoLayerResult, positionedPoyoFiles } from "./layers";
 
 // Image and video tasks share one status route and envelope.
 // https://docs.poyo.ai/api-manual/task-management/status
@@ -29,7 +31,7 @@ export function poyoAmount(value: unknown) {
 
 /** An ordered set of up to `count` images, saved by position. */
 export type PoyoSetResult = { kind: "ordered-image-set"; count: number };
-export type PoyoMedia = "image" | "video" | PoyoSetResult;
+export type PoyoMedia = "image" | "video" | PoyoSetResult | PoyoLayerResult;
 
 // `data.files[]` carries `file_url` and `file_type` in delivery order (task-management/status.md).
 // k ≤ N image entries publish by position; more than N or a non-image entry holds the whole
@@ -82,11 +84,19 @@ export async function readPoyoStatus(
 	media: PoyoMedia,
 ): Promise<TaskObservation> {
 	if (!isTaskId(taskId)) return { kind: "paused", reason: "missing-task", retryAfter: null };
-	const { ok, status, body, retryAfter } = await requestImageJson(
+	const { ok, status, body, retryAfter, oversized } = await requestImageJson(
 		read,
 		`${statusUrl}/${taskId}`,
 		key,
 	);
+	const layers = typeof media === "object" && media.kind === "positioned-layers" ? media : null;
+	if (layers && oversized)
+		return {
+			kind: "paused",
+			reason: "status-size",
+			retryAfter,
+			...(status === 429 && { limited: true }),
+		};
 	const code = isRecord(body) ? body.code : null;
 	if (status === 401 || status === 403 || (ok && (code === 401 || code === 403)))
 		return { kind: "paused", reason: "authorization", retryAfter };
@@ -97,7 +107,12 @@ export async function readPoyoStatus(
 	if (!ok || !isRecord(body) || code !== 200 || body.error != null || !isRecord(body.data))
 		return { kind: "temporary", retryAfter };
 	const { data } = body;
-	const state = data.task_id === taskId ? states.get(data.status) : undefined;
+	const modelMatches =
+		!layers ||
+		["model", "model_id"].every(
+			(field) => !Object.hasOwn(data, field) || data[field] === poyoLayerModel,
+		);
+	const state = data.task_id === taskId && modelMatches ? states.get(data.status) : undefined;
 	if (!state) return { kind: "paused", reason: "unknown-status", retryAfter };
 	const credits = poyoAmount(data.credits_amount);
 	const completed = state === "completed";
@@ -112,7 +127,11 @@ export async function readPoyoStatus(
 			completed &&
 			multipleImages(data.files) && { multipleImageResult: true as const }),
 		billing: credits === null ? null : { status: "reported", credits },
-		...(typeof media === "object" && completed && orderedSet(data.files, media.count)),
+		...(completed && layers && positionedPoyoFiles(data.files, layers, key)),
+		...(completed &&
+			typeof media === "object" &&
+			media.kind === "ordered-image-set" &&
+			orderedSet(data.files, media.count)),
 		resultUrl: completed && typeof media === "string" ? resultUrl(data.files, media) : null,
 		expiresAt: null,
 		retryAfter,

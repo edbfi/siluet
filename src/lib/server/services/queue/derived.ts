@@ -3,7 +3,9 @@
 // the row in the current projection. A submit is parsed structurally
 // and never looks the row up: its signature is checked first, then a claimed Review replays
 // from storage, and only a new claim resolves the row and re-validates the exact body.
+
 import { isKlingSet, klingSetKey } from "../../../shared/gallery/kling-image-set";
+import { layerOperation, poyoLayerModel } from "../../../shared/gallery/positioned-layers";
 import {
 	buildDerivedFor,
 	type DerivedDraft,
@@ -23,6 +25,7 @@ import { type RowSchemas, validateBody } from "../../../shared/media-catalog/sch
 import { toapisRules } from "../../../shared/media-catalog/toapis/rules";
 import { poyoRateKey } from "../../../shared/pricing/poyo-feed";
 import { type ImageContracts, imageContract } from "../../providers/poyo/image-contracts";
+import { poyoLayerAdmission } from "../../providers/poyo/layer-admission";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
 import {
 	type ToapisRowSchemas,
@@ -52,8 +55,10 @@ export type DerivedLiveRequest = {
 	readonly request?: DerivedRequest;
 };
 
-export const derivedImageContract: ImageContracts = (key) =>
-	key.provider === "poyo" ? imageContract(key) : toapisImageContract(key);
+export const derivedImageContract: ImageContracts = (key) => {
+	if (key.operation === layerOperation) return poyoLayerAdmission(key)?.contract;
+	return key.provider === "poyo" ? imageContract(key) : toapisImageContract(key);
+};
 
 /** Where a derived row and its pinned schemas come from: the current projection by default. */
 export type DerivedRows = {
@@ -61,8 +66,12 @@ export type DerivedRows = {
 	readonly schemas: (key: QueueKey) => RowSchemas | ToapisRowSchemas | undefined;
 };
 export const derivedRows: DerivedRows = {
-	row: queueRowFor,
-	schemas: (key) => (key.provider === "toapis" ? toapisSchemas(key) : queueSchemas(key)),
+	row: (key) =>
+		key.operation === layerOperation ? poyoLayerAdmission(key)?.row : queueRowFor(key),
+	schemas: (key) => {
+		if (key.operation === layerOperation) return poyoLayerAdmission(key)?.schemas;
+		return key.provider === "toapis" ? toapisSchemas(key) : queueSchemas(key);
+	},
 };
 
 const requestKeys = [
@@ -80,6 +89,7 @@ const operations = [
 	"reference-image-edit",
 	"image-background-removal",
 	klingSetKey.operation,
+	layerOperation,
 ];
 const keyKeys = ["provider", "model", "route", "operation"];
 // Far above any documented prompt limit; the row's own limit is checked once it resolves.
@@ -154,6 +164,8 @@ export function derivedShape(
 		!operations.includes(key.operation) ||
 		typeof key.model !== "string" ||
 		!poyoRateKey.test(key.model) ||
+		(key.operation === layerOperation &&
+			(key.model !== poyoLayerModel || key.provider !== "poyo")) ||
 		key.model.includes("..") ||
 		// A released operation keeps its own reviewed parser.
 		resolveOperationKey(key) !== undefined

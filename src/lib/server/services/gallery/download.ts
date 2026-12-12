@@ -7,6 +7,12 @@ import { parseReferenceUrl } from "../../../shared/image-studio/references";
 export const encodedLimit = standardProfile.bytes;
 const invalid = () => new Error("Could not retrieve the image.");
 
+export class EncodedImageTooLarge extends Error {
+	constructor() {
+		super("Could not retrieve the image.");
+	}
+}
+
 export type Transport = {
 	resolve: (hostname: string) => Promise<string>;
 	request: (url: URL, init: BunFetchRequestInit) => Promise<Response>;
@@ -31,11 +37,15 @@ async function readImage(response: Response, limit: number, mime?: string) {
 		response.status !== 200 ||
 		(mime !== undefined && !genericMime && declaredMime !== mime) ||
 		(encoding && encoding.toLowerCase() !== "identity") ||
-		(length !== null && (!/^\d+$/.test(length) || Number(length) > limit)) ||
+		(length !== null && !/^\d+$/.test(length)) ||
 		!response.body
 	) {
 		await response.body?.cancel();
 		throw invalid();
+	}
+	if (length !== null && Number(length) > limit) {
+		await response.body.cancel();
+		throw new EncodedImageTooLarge();
 	}
 	const reader = response.body.getReader();
 	try {
@@ -73,7 +83,7 @@ async function readUndeclared(reader: ByteReader, limit: number) {
 		const chunk = await reader.read();
 		if (chunk.done) break;
 		total += chunk.value.byteLength;
-		if (total > limit) throw invalid();
+		if (total > limit) throw new EncodedImageTooLarge();
 		sink.write(chunk.value);
 	}
 	if (total === 0) throw invalid();

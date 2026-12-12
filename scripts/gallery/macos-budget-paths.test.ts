@@ -9,6 +9,7 @@ import { join, relative, resolve } from "node:path";
 const root = resolve(import.meta.dir, "../..");
 const budgets = [
 	"scripts/gallery/measure-video-save.ts",
+	"scripts/gallery/measure-positioned-save.ts",
 	"scripts/gallery/measure-local-webp.ts",
 	"scripts/gallery/measure-bria-gif.ts",
 	"scripts/media-cleanup/check-wav-route.ts",

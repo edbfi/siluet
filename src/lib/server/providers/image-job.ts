@@ -1,3 +1,4 @@
+import type { LayerBox, LayerText } from "../../shared/gallery/positioned-layers";
 import type { buildDerivedFor } from "../../shared/image-studio/derived";
 import type { buildSeedreamRequest } from "../../shared/image-studio/seedream";
 import type { buildZImageRequest } from "../../shared/image-studio/z-image";
@@ -24,7 +25,12 @@ export type Submission =
 export type TaskState = "waiting" | "running" | "completed" | "failed";
 export type TaskFailureReason = "reference_media_unreadable";
 /** `held-contract` is Siluet's own pause: a newer adapter version wrote the job's contract. */
-export type StatusPause = "authorization" | "missing-task" | "unknown-status" | "held-contract";
+export type StatusPause =
+	| "authorization"
+	| "missing-task"
+	| "unknown-status"
+	| "held-contract"
+	| "status-size";
 export type TaskBilling = { totalTokens?: number } & (
 	| { status: "reported"; credits: string }
 	| { status: "settled" | "refunded"; credits: string | null; usd: string | null }
@@ -37,7 +43,24 @@ export type TaskBilling = { totalTokens?: number } & (
  */
 export type SetEntry = { url: string | null } | { failed: true } | null;
 
-export type TaskObservation = { retryAfter: string | null; queryAfter?: number } & (
+/** An in-memory status result: a link and bounded private metadata for each positioned member. */
+export type PositionedEntry = {
+	index: number;
+	url: string;
+	box: LayerBox | null;
+	width: unknown;
+	height: unknown;
+	format: unknown;
+	contentType: unknown;
+	size: unknown;
+} & LayerText;
+
+export type TaskObservation = {
+	retryAfter: string | null;
+	queryAfter?: number;
+	/** The provider rate-limited this read (HTTP 429, or Poyo.ai's code 429). */
+	limited?: true;
+} & (
 	| {
 			kind: "observed";
 			state: TaskState;
@@ -49,18 +72,20 @@ export type TaskObservation = { retryAfter: string | null; queryAfter?: number }
 			/** A set's delivered entries in position order; later positions were not delivered. */
 			resultSet?: readonly SetEntry[];
 			unsupportedImageSet?: true;
+			positionedLayers?: readonly PositionedEntry[];
+			unsupportedLayers?: true;
 			unsupportedVideoResult?: true;
 			/** A completed image task returned more than one image: held, never saved. */
 			multipleImageResult?: true;
 			expiresAt: number | null;
 	  }
 	| { kind: "paused"; reason: StatusPause }
-	/** `limited`: the provider rate-limited this read (HTTP 429, or Poyo.ai's code 429). */
-	| { kind: "temporary"; limited?: true }
+	| { kind: "temporary" }
 );
 
 export const statusTimeoutMs = 5_000;
-const maxResponseBytes = 256 * 1024;
+export const maxImageResponseBytes = 256 * 1024;
+const oversizedBody = Symbol("oversized response");
 
 async function boundedJson(response: Response): Promise<unknown> {
 	if (!response.body) return null;
@@ -73,9 +98,9 @@ async function boundedJson(response: Response): Promise<unknown> {
 			const { done, value } = await reader.read();
 			if (done) return JSON.parse(json + decoder.decode());
 			size += value.byteLength;
-			if (size > maxResponseBytes) {
+			if (size > maxImageResponseBytes) {
 				void reader.cancel().catch(() => {});
-				return null;
+				return oversizedBody;
 			}
 			json += decoder.decode(value, { stream: true });
 		}
@@ -100,6 +125,7 @@ export async function requestImageJson(
 			redirect: "error",
 			signal: AbortSignal.timeout(request ? 30_000 : statusTimeoutMs),
 		});
+		const body = await boundedJson(response).catch((): null => null);
 		return {
 			ok: response.ok,
 			status: response.status,
@@ -107,7 +133,8 @@ export async function requestImageJson(
 			remaining: response.headers.get("X-RateLimit-Remaining"),
 			reset: response.headers.get("X-RateLimit-Reset"),
 			retryAfter: response.headers.get("Retry-After"),
-			body: await boundedJson(response).catch((): null => null),
+			body: body === oversizedBody ? null : body,
+			oversized: body === oversizedBody,
 		};
 	} catch {
 		return {
@@ -118,6 +145,7 @@ export async function requestImageJson(
 			reset: null,
 			retryAfter: null,
 			body: null,
+			oversized: false,
 		};
 	}
 }

@@ -6,6 +6,7 @@ import {
 	requestImageJson,
 	type Submission,
 } from "../image-job";
+import type { PoyoLayerResult } from "./layers";
 import { isPoyoSubmitLimit, type PoyoSetResult, poyoAmount, readPoyoStatus } from "./status";
 
 const submitUrl = "https://api.poyo.ai/api/generate/submit";
@@ -60,7 +61,7 @@ export function createPoyoImage(read: CheckFetch = fetch) {
 			const reason = rejection(status, body);
 			return reason ? { kind: "rejected", reason } : { kind: "unknown" };
 		},
-		status: (key: string, taskId: string, result?: PoyoSetResult) =>
+		status: (key: string, taskId: string, result?: PoyoSetResult | PoyoLayerResult) =>
 			readPoyoStatus(read, key, taskId, result ?? "image"),
 		// https://docs.poyo.ai/api-manual/account-management/user-balance
 		async balance(key: string): Promise<string | null> {

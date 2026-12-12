@@ -7,6 +7,12 @@ import type { SetPosition, SetProfile, SetSave } from "../../../shared/gallery/i
 import { isKlingSet } from "../../../shared/gallery/kling-image-set";
 import { namedProfile } from "../../../shared/gallery/limits";
 import {
+	deletePositionedManifest,
+	type PositionedHeader,
+	positionedHeader,
+	writePositionedManifest,
+} from "../../db/gallery-positioned";
+import {
 	deleteSetMembers,
 	fileKey,
 	gallerySetStore,
@@ -36,6 +42,16 @@ import {
 	setFilename,
 	unlinkUnreferenced,
 } from "./image-set";
+import {
+	positionedAttempt,
+	positionedFilename,
+	positionedFiles,
+	positionedManifest,
+	positionedPresent,
+	readPositionedMember,
+	readPositionedText,
+	removePositionedFiles,
+} from "./positioned-storage";
 import type { verifyImage } from "./verify-image";
 
 /** A publication either saved the result or lost its claim to Remove, a new key or restart. */
@@ -60,6 +76,7 @@ type Row = Omit<ImageInfo, "mime"> & {
 	job_provider?: string | null;
 	job_model?: string | null;
 	job_operation?: string | null;
+	positioned_attempt?: string | null;
 };
 type Connection = Parameters<Parameters<Installation["use"]>[0]>[0];
 type Write = Parameters<Parameters<Connection["transaction"]>[0]>[0];
@@ -69,11 +86,14 @@ const singleFilename = /^gallery-[a-f0-9]{64}$/;
 function imageFileJobHash(name: string) {
 	if (singleFilename.test(name)) return name.slice("gallery-".length);
 	if (setFilename.test(name)) return name.slice("gallery-set-".length, "gallery-set-".length + 64);
-	return null;
+	return positionedFilename.exec(name)?.[1] ?? null;
 }
 const rowQuery = (id: string) => sql`SELECT * FROM gallery_image WHERE job_id=${id}`;
+const withPositioned = sql`SELECT g.*, p.attempt AS positioned_attempt FROM gallery_image g
+	LEFT JOIN gallery_positioned p ON p.job_id=g.job_id`;
 const withJob = sql`SELECT g.*, j.provider AS job_provider, j.model AS job_model,
-	j.operation AS job_operation FROM gallery_image g LEFT JOIN image_job j ON j.id=g.job_id`;
+	j.operation AS job_operation, p.attempt AS positioned_attempt FROM gallery_image g
+	LEFT JOIN image_job j ON j.id=g.job_id LEFT JOIN gallery_positioned p ON p.job_id=g.job_id`;
 const isSeries = (job: {
 	provider?: string | null;
 	model?: string | null;
@@ -202,7 +222,7 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 	// Only the row lookup holds the installation connection; the file is opened, read and
 	// hashed outside it, as a video is.
 	async function imageRow(id: string) {
-		const row = await use((db) => db.get<Row>(rowQuery(id)));
+		const row = await use((db) => db.get<Row>(sql`${withPositioned} WHERE g.job_id=${id}`));
 		return row?.state === "saved" && row.mime !== "video/mp4" ? row : null;
 	}
 	async function checkedImage(row: Row, signal?: AbortSignal) {
@@ -323,11 +343,59 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 		}
 		return true;
 	}
-	async function entry(update: Update, row: Row) {
+	async function markPositionedUnavailable(update: Update, id: string, header: PositionedHeader) {
+		await update(sql`UPDATE gallery_image SET state='unavailable' WHERE job_id=${id} AND state='saved'
+			AND EXISTS (SELECT 1 FROM gallery_positioned WHERE job_id=${id} AND attempt=${header.attempt})`);
+	}
+	async function checkedPositioned(
+		row: Row,
+		header: PositionedHeader,
+		position: number,
+		retain: boolean,
+		signal?: AbortSignal,
+	) {
+		const id = row.job_id;
+		if (!Number.isInteger(position) || position < 1 || position > header.delivered) return null;
+		const manifest = await use((db) => positionedManifest(db, id, header));
+		const found =
+			manifest &&
+			(await positionedPresent(directory, id, manifest)) &&
+			(await readPositionedText(directory, id, header)) &&
+			(await readPositionedMember(directory, id, manifest, position, retain, signal));
+		signal?.throwIfAborted();
+		if (!found) {
+			await markPositionedUnavailable(liveUpdate, id, header);
+			return null;
+		}
+		return (await use((db) =>
+			db.get(sql`SELECT 1 FROM gallery_image g JOIN gallery_positioned p ON p.job_id=g.job_id
+			WHERE g.job_id=${id} AND g.state='saved' AND p.attempt=${header.attempt}`),
+		))
+			? found
+			: null;
+	}
+	async function entry(update: Update, row: Row, detail = false) {
 		let available = row.state === "saved";
 		const members = row.set_attempt ? await sets.members(row.job_id, row.set_attempt) : undefined;
 		const saved = members && savedMembers(members);
-		if (available && row.mime === "video/mp4") {
+		const positioned = row.positioned_attempt
+			? await use((db) => positionedHeader(db, row.job_id))
+			: undefined;
+		const manifest = positioned
+			? await use((db) => positionedManifest(db, row.job_id, positioned))
+			: null;
+		const layerText =
+			positioned && available && detail
+				? await readPositionedText(directory, row.job_id, positioned)
+				: null;
+		if (available && positioned) {
+			available = Boolean(
+				manifest &&
+					(!detail || layerText) &&
+					(await positionedPresent(directory, row.job_id, manifest)),
+			);
+			if (!available) await markPositionedUnavailable(update, row.job_id, positioned);
+		} else if (available && row.mime === "video/mp4") {
 			const video = await checkedVideo(update, row);
 			available = Boolean(video);
 			await video?.handle.close();
@@ -387,6 +455,16 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 							: { position: member.position, state: member.state, reason: member.reason },
 					),
 				}),
+			...(positioned && { layerCount: positioned.delivered - 1 }),
+			...(available &&
+				detail &&
+				layerText &&
+				manifest && {
+					layers: manifest.members.map(({ digest: _digest, ...member }, index) => ({
+						...member,
+						...layerText[index],
+					})),
+				}),
 			available,
 		};
 	}
@@ -402,12 +480,16 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			await video?.handle.close();
 			return Boolean(video);
 		}
+		if (await positionedHeader(tx, row.job_id)) return true;
 		if ((await entry(update, row)).available) return true;
 	}
 	async function finishRemoval(tx: Write, row: Row) {
 		const id = row.job_id;
 		verified.delete(id);
-		if (row.set_attempt) {
+		if (await positionedHeader(tx, id)) {
+			await removePositionedFiles(directory, id);
+			await deletePositionedManifest(tx, id);
+		} else if (row.set_attempt) {
 			for (const member of savedMembers(await setMembers(tx, id, row.set_attempt)))
 				await rm(pathOf(id, member), { force: true });
 			await deleteSetMembers(tx, id);
@@ -533,8 +615,13 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 						for (const member of savedMembers(await setMembers(tx, row.job_id, row.set_attempt)))
 							published.add(memberName(row.job_id, member.writingAttempt, member.position));
 					} else {
-						const current = await entry((statement) => tx.get(statement), row);
-						(current.available ? published : unavailable).add(filename(row.job_id));
+						const positioned = await positionedHeader(tx, row.job_id);
+						if (positioned) {
+							for (const name of positionedFiles(row.job_id, positioned)) published.add(name);
+						} else {
+							const current = await entry((statement) => tx.get(statement), row);
+							(current.available ? published : unavailable).add(filename(row.job_id));
+						}
 					}
 				}
 				for (const file of await readdir(directory, { withFileTypes: true })) {
@@ -573,7 +660,11 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 				if (row?.set_attempt) {
 					for (const member of savedMembers(await setMembers(tx, id, row.set_attempt)))
 						preserved.add(memberName(id, member.writingAttempt, member.position));
-				} else if (row) preserved.add(filename(id));
+				} else if (row) {
+					const positioned = await positionedHeader(tx, id);
+					if (positioned) for (const name of positionedFiles(id, positioned)) preserved.add(name);
+					else preserved.add(filename(id));
+				}
 				const jobHash = hash(id);
 				for (const name of await readdir(directory))
 					if (imageFileJobHash(name) === jobHash && !preserved.has(name))
@@ -596,7 +687,7 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 		},
 		async get(id: string) {
 			const row = await use((db) => db.get<Row>(sql`${withJob} WHERE g.job_id=${id}`));
-			return row && row.state !== "deleting" ? entry(liveUpdate, row) : null;
+			return row && row.state !== "deleting" ? entry(liveUpdate, row, true) : null;
 		},
 		/** Whether a job is the Kling series, whose downloads keep their panel names. */
 		async series(id: string) {
@@ -606,6 +697,39 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 				),
 			);
 			return Boolean(job && isSeries(job));
+		},
+		positionedAttempt(id: string, token: string, count: number) {
+			const save = positionedAttempt(directory, id, token, count);
+			return {
+				signal: save.signal,
+				cancel: save.cancel,
+				stage: save.stage,
+				async publish(proceed: () => void) {
+					const { header, members } = await save.finish();
+					await syncDirectory(directory);
+					return locked<Publication>(async (tx) => {
+						if (!(await fence(tx, id, token))) return "fenced";
+						const previous = await tx.get<Row>(sql`${withPositioned} WHERE g.job_id=${id}`);
+						if (
+							previous &&
+							(!previous.positioned_attempt ||
+								previous.state === "deleting" ||
+								previous.set_attempt)
+						)
+							return "fenced";
+						if (previous?.state === "saved") return "saved";
+						// The charge outlives the swap. Reconciliation removes the retired files while
+						// preserving the replacement named by the committed manifest.
+						await writePositionedManifest(tx, id, header, members);
+						proceed();
+						return "saved";
+					}).catch(async (error): Promise<Publication> => {
+						if ((await use((db) => positionedHeader(db, id)).catch(() => null))?.attempt === token)
+							return "saved";
+						throw error;
+					});
+				},
+			};
 		},
 		/** Automatic Save: publish under the claim's fence, never over a saved item. */
 		imageSetAttempt(id: string, token: string, contract: SetSave) {
@@ -708,6 +832,13 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 				const result = await checkedSet(row, position, true, signal);
 				return result?.bytes ? { mime: result.mime, bytes: result.bytes } : null;
 			}
+			const positioned = row?.positioned_attempt && (await use((db) => positionedHeader(db, id)));
+			if (row && positioned) {
+				const result = await checkedPositioned(row, positioned, position ?? 1, true, signal);
+				return result?.bytes
+					? { mime: result.mime, bytes: result.bytes, positioned: true as const }
+					: null;
+			}
 			if (position !== undefined) return null;
 			const bytes = row && (await checkedImage(row, signal));
 			return row && bytes ? { mime: row.mime as ImageInfo["mime"], bytes } : null;
@@ -725,6 +856,13 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 				const result = await withReadSlot(() => checkedSet(row, position, false, signal));
 				return result && { mime: result.mime, size: result.size };
 			}
+			const positioned = row.positioned_attempt && (await use((db) => positionedHeader(db, id)));
+			if (positioned) {
+				const result = await withReadSlot(() =>
+					checkedPositioned(row, positioned, position ?? 1, false, signal),
+				);
+				return result && { mime: result.mime, size: result.size, positioned: true as const };
+			}
 			if (position !== undefined) return null;
 			try {
 				const stat = await lstat(pathFor(id), { bigint: true });
@@ -736,7 +874,7 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			await markUnavailable(liveUpdate, row);
 			return null;
 		},
-		async remove(id: string) {
+		async remove(id: string, onRemovalCommitted?: (id: string) => Promise<void>) {
 			verified.delete(id);
 			// Commit deletion intent before unlink. Recovery completes either remaining step.
 			// The hold keeps automatic Save from restoring the item; it fences any active attempt.
@@ -747,6 +885,8 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 				await cancelMissingRetry(tx, id);
 				await tx.run(sql`UPDATE gallery_image SET state='deleting' WHERE job_id=${id}`);
 			});
+			// Cancel in-memory Save after the intent commits, outside both storage transactions.
+			if (onRemovalCommitted) await onRemovalCommitted(id);
 			return locked(async (tx) => {
 				const row = await tx.get<Row>(rowQuery(id));
 				if (row?.state !== "deleting") return false;

@@ -2,6 +2,7 @@ import { mediaHeaders } from "../../http/security-headers";
 
 /** A saved image read into memory under one of the route's read permits. */
 export type OpenedImage = {
+	positioned?: true;
 	mime: "image/png" | "image/jpeg" | "image/webp";
 	size: number;
 	/** The verified bytes; null once the response finished with them. */

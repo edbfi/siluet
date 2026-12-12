@@ -10,7 +10,7 @@ import type {
 	SetSave,
 } from "../../../shared/gallery/image-set";
 import { memberReasons } from "../../../shared/gallery/image-set";
-import { namedProfile } from "../../../shared/gallery/limits";
+import { type GalleryProfile, largeProfile, namedProfile } from "../../../shared/gallery/limits";
 import type { SetDelivery } from "../jobs/tracking";
 import { DeliveryPolicyError, type downloadImage, type Transport } from "./download";
 import { type StagedMember, stagedIntact } from "./image-set";
@@ -97,8 +97,7 @@ function delivered(
  * Collects before every member's fetch, so neither this set's previous member nor a buffer left
  * by the slot's last save is still held. Dropping a buffer from scope frees nothing until the
  * collector runs: without a collection, two concurrent sets of 257 MiB 8K members peaked about
- * 600 MiB above two single 8K saves (`budget.test.ts`, multi-output image sets S3). One
- * collection per member is small beside a member's transfer.
+ * 600 MiB above two single 8K saves (`budget.test.ts`, multi-output image sets S3).
  */
 function collectBeforeFetch() {
 	Bun.gc(true);
@@ -149,6 +148,15 @@ export function createSetSave({
 		[...checking.values()].reduce((sum, bytes) => sum + bytes, 0);
 	/** Checked inside a publication just before commit: a shutdown rolls the manifest back. */
 	const stopping = () => signal.throwIfAborted();
+
+	function verifyMember(bytes: Buffer, profile: GalleryProfile) {
+		return verification.run(signal, () => {
+			// Transfer chunks and earlier decodes can become collectible while this member
+			// downloads or waits for the slot. Reclaim them before allocating the 8K raster.
+			if (profile === largeProfile) Bun.gc(true);
+			return verify(bytes, profile);
+		});
+	}
 
 	async function unlink(members: readonly StagedMember[]) {
 		for (const member of members) await rm(member.staged, { force: true }).catch(() => {});
@@ -281,7 +289,7 @@ export function createSetSave({
 						fetched = true;
 						try {
 							const bytes = await transferImage(item.url, transport, signal, profile);
-							const info = await verification.run(signal, () => verify(bytes, profile));
+							const info = await verifyMember(bytes, profile);
 							signal.throwIfAborted();
 							await save.stage(position, bytes, info);
 							progress.saved = save.saved();
@@ -404,7 +412,7 @@ export function createSetSave({
 						collectBeforeFetch();
 						try {
 							const bytes = await transferImage(url, transport, signal, profile);
-							const info = await verification.run(signal, () => verify(bytes, profile));
+							const info = await verifyMember(bytes, profile);
 							signal.throwIfAborted();
 							await save.stage(member.position, bytes, info);
 							changed = true;

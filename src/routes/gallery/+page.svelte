@@ -14,6 +14,7 @@ import SavedImageDetails from "#lib/components/gallery/SavedImageDetails.svelte"
 import { privateSource, readCap } from "#lib/components/media/private-media.ts";
 import { mediaFileName } from "#lib/shared/gallery/file-name.ts";
 import { setBadge, setWords } from "#lib/shared/gallery/image-set.ts";
+import { layerCountText } from "#lib/shared/gallery/positioned-layers.ts";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
@@ -49,20 +50,24 @@ const unavailable = $state<Record<string, boolean>>({});
 						</div>
 						<div class={caption}>
 							<strong
-								>{image.members
-									? setWords(image.series).title
-									: image.mime === "video/mp4"
-										? "Video"
-										: "Image"}
+								>{image.layerCount !== undefined
+									? "Image decomposition"
+									: image.members
+										? setWords(image.series).title
+										: image.mime === "video/mp4"
+											? "Video"
+											: "Image"}
 								{image.jobId.slice(0, 8)}</strong
 							>
-							{#if image.set}
+							{#if image.layerCount !== undefined}
+								<span class={badge}>{layerCountText(image.layerCount)}</span>
+							{:else if image.set}
 								<span class={badge}>{setBadge(image.set)}</span>
 							{/if}
 							<SavedImageDetails {...image} />
 						</div>
 					</a>
-					{#if image.available && !image.members}
+					{#if image.available && !image.members && image.layerCount === undefined}
 						<!-- A sibling of the card link: a download of the authenticated original file. -->
 						<PrivateDownload
 							src={`${href}/media`}

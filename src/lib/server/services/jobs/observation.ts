@@ -1,3 +1,4 @@
+import { layerOperation } from "../../../shared/gallery/positioned-layers";
 import {
 	hasCorrelation,
 	type ImageJob,
@@ -8,12 +9,14 @@ import {
 } from "../../db/image-job-store";
 import { retryTime } from "../../db/provider-gate";
 import type {
+	PositionedEntry,
 	SetEntry,
 	TaskBilling,
 	TaskFailureReason,
 	TaskObservation,
 } from "../../providers/image-job";
 import { retryDelay } from "../queue/submit-gate";
+import { poyoResultWindowMs } from "./result-window";
 import { mergeBilling } from "./settlement";
 import { isActive, storedBilling } from "./summary";
 
@@ -85,6 +88,7 @@ export function statusUpdate(
 	let expiresAt = job.expires_at;
 	let resultUrl: string | null = null;
 	let resultSet: readonly SetEntry[] | undefined;
+	let positionedLayers: readonly PositionedEntry[] | undefined;
 	let saveHold: SaveHold | null = null;
 
 	if (observation.kind === "paused") note = observation.reason;
@@ -95,10 +99,15 @@ export function statusUpdate(
 			job.provider === "toapis" &&
 			((job.state === "completed" && observation.state === "failed") ||
 				(job.state === "failed" && observation.state === "completed"));
+		const regressedLayer =
+			job.operation === layerOperation &&
+			job.state === "running" &&
+			observation.state === "waiting";
 		const validTransition =
-			isActive(job) ||
-			(hasCorrelation(job) && job.state === "unknown") ||
-			job.state === observation.state;
+			!regressedLayer &&
+			(isActive(job) ||
+				(hasCorrelation(job) && job.state === "unknown") ||
+				job.state === observation.state);
 		const merged = mergeBilling(billing, observation.billing, terminalConflict);
 		if (validTransition || merged?.status === "conflicting") billing = merged;
 
@@ -111,23 +120,36 @@ export function statusUpdate(
 			failureReason = observation.failureReason;
 			expiresAt = observation.expiresAt ?? job.expires_at;
 			if (state === "completed") {
+				if (job.operation === layerOperation) {
+					// The Poyo guide caps file URLs at one day and media retention at three days.
+					// A later successful status read does not prove that the links were renewed.
+					expiresAt ??= Math.min(
+						now + 86_400_000,
+						(job.submission_recorded_at ?? job.created_at) + poyoResultWindowMs,
+					);
+				}
 				const expired = expiresAt !== null && expiresAt <= now;
 				resultUrl = expired ? null : observation.resultUrl;
 				resultSet = expired ? undefined : observation.resultSet;
+				positionedLayers = expired ? undefined : observation.positionedLayers;
 				const unsupported =
 					observation.unsupportedVideoResult ||
 					observation.multipleImageResult ||
-					observation.unsupportedImageSet;
-				if (!resultUrl && !resultSet)
-					note = observation.unsupportedVideoResult
-						? "unsupported-video-result"
-						: observation.multipleImageResult
-							? "multiple-image-result"
-							: observation.unsupportedImageSet
-								? "unsupported-image-set"
-								: "result-unavailable";
+					observation.unsupportedImageSet ||
+					observation.unsupportedLayers;
+				if (!resultUrl && !resultSet && !positionedLayers)
+					note = observation.unsupportedLayers
+						? "unsupported-layers"
+						: observation.unsupportedVideoResult
+							? "unsupported-video-result"
+							: observation.multipleImageResult
+								? "multiple-image-result"
+								: observation.unsupportedImageSet
+									? "unsupported-image-set"
+									: "result-unavailable";
 				// A link-less first completion shows its final state at once; the worker clears an expired one.
-				if (!resultUrl && !resultSet && !expired) saveHold = unsupported ? "unsupported" : "failed";
+				if (!resultUrl && !resultSet && !positionedLayers && !expired)
+					saveHold = unsupported ? "unsupported" : "failed";
 			}
 		} else {
 			note = "unknown-status";
@@ -158,5 +180,6 @@ export function statusUpdate(
 		},
 		resultUrl,
 		...(resultSet && { resultSet }),
+		...(positionedLayers && { positionedLayers }),
 	};
 }

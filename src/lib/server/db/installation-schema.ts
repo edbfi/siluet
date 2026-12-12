@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { galleryLayerMemberSchema, galleryPositionedSchema } from "./gallery-positioned";
 import { galleryMissingRetrySchema, galleryStagingSchema } from "./gallery-staging";
 import type { StudioDatabase } from "./installation";
 
@@ -50,6 +51,8 @@ const schema = [
 	CHECK (set_attempt IS NULL OR mime IN ('image/png','image/jpeg','image/webp')),
 	CHECK (mime<>'video/mp4' OR (duration IS NOT NULL AND duration>0 AND duration<=61 AND file_identity IS NOT NULL))
 )`,
+	galleryPositionedSchema,
+	galleryLayerMemberSchema,
 	`CREATE TABLE gallery_member (
 	job_id TEXT NOT NULL REFERENCES gallery_image (job_id),
 	set_attempt TEXT NOT NULL,

@@ -1,3 +1,4 @@
+import { poyoLayerAdmission } from "#lib/server/providers/poyo/layer-admission.ts";
 import { loadStudioPricingFeeds } from "#lib/server/services/pricing/studio-feeds.ts";
 import { imagePrefill } from "#lib/server/services/prompts/image-prefill.ts";
 import { loadRunAgain } from "#lib/server/services/prompts/run-again.ts";
@@ -5,11 +6,21 @@ import { poyoImageComposer, toapisImageComposer } from "#lib/shared/media-catalo
 import { queueImageRows, reviewOnlyImageRows } from "#lib/shared/media-catalog/picker.ts";
 import type { PageServerLoad } from "./$types";
 
+const positionedLayer = poyoLayerAdmission()?.row;
+const layerChoices = positionedLayer
+	? [{ provider: positionedLayer.key.provider, model: positionedLayer.key.model }]
+	: [];
+
 // Pack once per process; the browser expands these projections before mounting the composer.
 const imageComposer = Buffer.from(
-	Bun.gzipSync(JSON.stringify({ poyoImageComposer, toapisImageComposer }), { level: 8 }),
+	Bun.gzipSync(JSON.stringify({ poyoImageComposer, toapisImageComposer, positionedLayer }), {
+		level: 8,
+	}),
 ).toString("base64");
-const imageChoices = queueImageRows.map(({ provider, model }) => ({ provider, model }));
+const imageChoices = [
+	...queueImageRows.map(({ provider, model }) => ({ provider, model })),
+	...layerChoices,
+];
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const pricingNowMs = Date.now();
@@ -41,6 +52,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		...(prefill && { prefill }),
 		imageComposer,
 		queueImageRows: imageChoices,
-		reviewOnlyImageRows,
+		reviewOnlyImageRows: positionedLayer
+			? reviewOnlyImageRows.filter(({ model }) => model !== positionedLayer.key.model)
+			: reviewOnlyImageRows,
 	};
 };

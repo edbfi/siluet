@@ -3,6 +3,7 @@ import { basename } from "node:path";
 import type { SetSave } from "../../../shared/gallery/image-set";
 import { isKlingSet } from "../../../shared/gallery/kling-image-set";
 import { galleryProfile, namedProfile } from "../../../shared/gallery/limits";
+import { layerOperation } from "../../../shared/gallery/positioned-layers";
 import {
 	galleryStagingStore,
 	imageStagingLimit,
@@ -21,11 +22,13 @@ import type { RecordEvent } from "../diagnostics/recorder";
 import { linksExpireAt } from "../jobs/result-window";
 import type { ResultDelivery, SaveRead } from "../jobs/tracking";
 import { contractFrameAllowance, contractReader, contractSetSave } from "../queue/contract";
+import { contractPositionedSave } from "../queue/positioned-contract";
 import { downloadVideo } from "../video-media/download";
 import { UnsupportedVideoError } from "../video-media/errors";
 import { saveBounds } from "../video-media/limits";
 import { verifyVideoFile } from "../video-media/verify-video";
 import { direct, downloadImage, type Transport } from "./download";
+import { PositionedLinksExpired, savePositioned } from "./positioned-save";
 import { createSetSave, observed, retentionLimit } from "./set-save";
 import { createSlots } from "./slots";
 import { galleryStorage, type Publication, unremovedScratch } from "./storage";
@@ -121,6 +124,8 @@ export function createAutoSave(
 		limit: retentionBytes,
 	});
 	const cleanupDue = new Map<string, number>();
+	type PositionedAttempt = ReturnType<typeof storage.positionedAttempt>;
+	const positionedAttempts = new Map<string, PositionedAttempt>();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	// A later look after a failed database operation, even if nothing else wakes the worker.
 	let recheck: ReturnType<typeof setTimeout> | undefined;
@@ -131,7 +136,10 @@ export function createAutoSave(
 	// The last pass left a due job waiting for a transfer slot.
 	let capped = false;
 
-	const expired = (job: ImageJob, at = now()) => job.expires_at !== null && job.expires_at <= at;
+	const expired = (job: ImageJob, at = now()) => {
+		const end = job.operation === layerOperation ? linksExpireAt(job) : job.expires_at;
+		return end !== null && end <= at;
+	};
 	const running = (video: boolean) =>
 		[...active.values()].filter((attempt) => attempt.transfer && attempt.video === video).length;
 
@@ -157,7 +165,7 @@ export function createAutoSave(
 	async function publish(job: ImageJob, token: string, delivery: ResultDelivery) {
 		const { signal } = shutdown;
 		// A one-image job is never saved from a set delivery.
-		if ("set" in delivery) throw new UnsupportedGalleryImage();
+		if (!("url" in delivery)) throw new UnsupportedGalleryImage();
 		if (!isVideoJob(job)) {
 			// Poyo.ai kling-4.0-image's 8K profile, or the standard one (G13b).
 			const profile = galleryProfile(job.provider, job.model, job.operation);
@@ -195,9 +203,20 @@ export function createAutoSave(
 		// The link a try deferred under this claim keeps for the next one.
 		let keep: ResultDelivery | undefined;
 		let contract: SetSave | null = null;
+		let positionedSave: PositionedAttempt | undefined;
 		try {
 			shutdown.signal.throwIfAborted();
 			contract = setContract(job);
+			const positioned = contractPositionedSave(job.contract, job);
+			if (job.operation === layerOperation && !positioned) throw new UnsupportedGalleryImage();
+			// Remove can finish while Download again is still waiting for its status read.
+			if (positioned) {
+				positionedSave = storage.positionedAttempt(id, token, positioned.count);
+				positionedAttempts.set(id, positionedSave);
+			}
+			const signal = positionedSave
+				? AbortSignal.any([shutdown.signal, positionedSave.signal])
+				: shutdown.signal;
 			if (expired(job)) {
 				// A set with retained members publishes them; anything else expires as before.
 				const finished = contract && (await sets.expire(id, token));
@@ -208,7 +227,7 @@ export function createAutoSave(
 			}
 			if (!delivery) {
 				const read = await readForSave(id);
-				if (shutdown.signal.aborted) throw shutdown.signal.reason;
+				signal.throwIfAborted();
 				if (read.kind === "expired" && contract) {
 					const finished = await sets.expire(id, token);
 					if (finished?.kind === "published") {
@@ -247,11 +266,28 @@ export function createAutoSave(
 				else await sets.discard(id);
 				return true;
 			}
-			await settlePublication(id, token, await publish(job, token, delivery));
+			if (positioned && positionedSave) {
+				if (!("layers" in delivery)) throw new UnsupportedGalleryImage();
+				const { layers } = delivery;
+				await settlePublication(
+					id,
+					token,
+					await savePositioned(positionedSave, positioned, layers, {
+						signal,
+						transferImage,
+						transport,
+						verification,
+						expired: () => expired(job),
+					}),
+				);
+			} else await settlePublication(id, token, await publish(job, token, delivery));
 		} catch (error) {
-			// Shutdown never counts as a failure.
-			if (shutdown.signal.aborted) await saves.release(id, token).catch(() => {});
+			// Shutdown and Remove never count as a failure.
+			if (shutdown.signal.aborted || positionedSave?.signal.aborted)
+				await saves.release(id, token).catch(() => {});
 			else if (error instanceof SettleFailure) throw error;
+			else if (error instanceof PositionedLinksExpired)
+				await settling(saves.expire(id, token, now()));
 			else {
 				const hold = refusal(error);
 				const tries = job.save_tries + 1;
@@ -261,10 +297,11 @@ export function createAutoSave(
 					keep = delivery;
 			}
 		} finally {
+			positionedAttempts.delete(id);
 			// A saved, held, expired or fenced attempt forgets its signed link, so a fenced one
 			// cannot hand it to Download again. A newer handoff's link stays.
 			if (deliveries.get(id) === taken) deliveries.delete(id);
-			if (keep && !deliveries.has(id)) deliveries.set(id, keep);
+			if (keep && !positionedSave?.signal.aborted && !deliveries.has(id)) deliveries.set(id, keep);
 			// Only a set waiting for its next try keeps verified members.
 			if (!keep) await sets.discard(id);
 		}
@@ -446,9 +483,12 @@ export function createAutoSave(
 			}
 			const { job, revision } = candidate;
 			const set = contractSetSave(job.contract);
-			const bytes = set
-				? namedProfile(set.profile).bytes * set.count
-				: galleryProfile(job.provider, job.model, job.operation).bytes;
+			const positioned = contractPositionedSave(job.contract, job);
+			const bytes = positioned
+				? positioned.count * positioned.limits.bytes + positioned.limits.metadataBytes
+				: set
+					? namedProfile(set.profile).bytes * set.count
+					: galleryProfile(job.provider, job.model, job.operation).bytes;
 			const token = crypto.randomUUID();
 			if (bytes > stagingLimit) {
 				// A request that can never fit cannot block the queue or start a provider read.
@@ -565,16 +605,21 @@ export function createAutoSave(
 		/** Whether a set's provider links have expired, so Download again cannot recover it. */
 		async linksExpired(id: string) {
 			const job = await jobs.get(id);
-			const end = job && contractSetSave(job.contract) ? linksExpireAt(job) : null;
+			const end =
+				job && (contractSetSave(job.contract) || contractPositionedSave(job.contract, job))
+					? linksExpireAt(job)
+					: null;
 			return end !== null && end <= now();
 		},
 		/** Look again now, as after a key change, so retained members a new key cannot read go. */
 		recheck: () => wake(),
 		/** "Saving k of N" for a set whose try is running. */
 		progress: (id: string) => sets.progress(id),
-		/** Remove dropped this job's item: unlink any members it kept between tries. */
+		/** Remove committed its intent: cancel the positioned attempt and discard retained set members. */
 		async discard(id: string) {
 			deliveries.delete(id);
+			const positioned = positionedAttempts.get(id);
+			if (positioned) await positioned.cancel();
 			await sets.discard(id);
 			wake();
 		},

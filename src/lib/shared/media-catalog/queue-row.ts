@@ -27,7 +27,8 @@ export type ImageQueueOperation =
 	| "text-to-image"
 	| "reference-image-edit"
 	| "image-background-removal"
-	| "sequential-image-set";
+	| "sequential-image-set"
+	| "image-layer-decomposition";
 
 /**
  * The operations a derived Poyo.ai video row can be built for: text, frames (G8) and image

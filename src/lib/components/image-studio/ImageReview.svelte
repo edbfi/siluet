@@ -1,5 +1,4 @@
 <script lang="ts">
-import { Tabs } from "@ark-ui/svelte/tabs";
 import { onDestroy, tick } from "svelte";
 import { activityPoller } from "#lib/shared/activity/poller.ts";
 import { isKlingSet, klingCreditsPerUsd } from "#lib/shared/gallery/kling-image-set.ts";
@@ -153,6 +152,21 @@ const tabs = [
 	{ value: "outgoing", label: "Outgoing request" },
 ];
 const panelId = (value: string) => `${headingId}-${value}`;
+const tabId = (value: string) => `${panelId(value)}-tab`;
+function moveTab(event: KeyboardEvent, index: number) {
+	const last = tabs.length - 1;
+	const stops: Readonly<Record<string, number | undefined>> = {
+		ArrowRight: index === last ? 0 : index + 1,
+		ArrowLeft: index === 0 ? last : index - 1,
+		Home: 0,
+		End: last,
+	};
+	const next = stops[event.key];
+	if (next === undefined) return;
+	event.preventDefault();
+	tabValue = tabs[next].value;
+	document.getElementById(tabId(tabValue))?.focus();
+}
 // The Batch tab's choices. A derived row queues one request with zero retries, so they never
 // follow the creator from a Seedream batch to it.
 let batchCount = $state(1);
@@ -169,6 +183,7 @@ const isEdit = $derived((review?.pricing.operation ?? operation) === "edit");
 // The derived row names the series before the draft validates and sets an entry.
 const seriesKey = $derived(entry?.key ?? catalogRow?.key);
 const pngSeries = $derived(!!seriesKey && isKlingSet(seriesKey));
+const positioned = $derived(seriesKey?.operation === "image-layer-decomposition");
 type FileReference = { kind: "url"; url: string } | { kind: "file"; stage: StageDescriptor };
 type QueueInput = {
 	operationKey: ReleasedImageOperation["key"] | QueueKey;
@@ -883,361 +898,401 @@ $effect(() => {
 
 <section class={styles.panel} aria-labelledby={headingId}>
 	<h2 class={styles.heading} id={headingId} tabindex="-1">Review request</h2>
-	<Tabs.Root
-		value={tabValue}
-		onValueChange={({ value }) => (tabValue = value)}
-		activationMode="automatic"
-		loopFocus
-		ids={{ content: panelId }}
+	<div class={styles.tabList} role="tablist" aria-labelledby={headingId}>
+		{#each tabs as tab, index (tab.value)}
+			<button
+				type="button"
+				class={styles.tab}
+				role="tab"
+				id={tabId(tab.value)}
+				aria-controls={panelId(tab.value)}
+				aria-selected={tabValue === tab.value}
+				data-selected={tabValue === tab.value ? "" : undefined}
+				tabindex={tabValue === tab.value ? 0 : -1}
+				onclick={() => (tabValue = tab.value)}
+				onkeydown={(event) => moveTab(event, index)}
+			>
+				{tab.label}
+			</button>
+		{/each}
+	</div>
+	<div
+		role="tabpanel"
+		tabindex={tabValue === "review" ? 0 : -1}
+		id={panelId("review")}
+		aria-labelledby={tabId("review")}
+		class={styles.tabContent}
+		hidden={tabValue !== "review"}
 	>
-		<Tabs.List class={styles.tabList} aria-labelledby={headingId}>
-			{#each tabs as tab (tab.value)}
-				<Tabs.Trigger class={styles.tab} value={tab.value} aria-controls={panelId(tab.value)}
-					>{tab.label}</Tabs.Trigger
-				>
-			{/each}
-		</Tabs.List>
-
-		<Tabs.Content value="review" class={styles.tabContent}>
-			<dl class={styles.facts}>
+		<dl class={styles.facts}>
+			<div class={styles.fact}>
+				<dt class={styles.term}>API provider</dt>
+				<dd class={styles.detail}>{providerName ?? "None connected"}</dd>
+			</div>
+			{#if wording}
+				<!-- Shown offline: what Siluet checked, and the path this model shares. -->
 				<div class={styles.fact}>
-					<dt class={styles.term}>API provider</dt>
-					<dd class={styles.detail}>{providerName ?? "None connected"}</dd>
+					<dt class={styles.term}>Route evidence</dt>
+					<dd class={styles.detail} data-studio-route-evidence>
+						<p>{wording.access}</p>
+						{#each wording.d4Notes ?? [] as note (note)}
+							<p>{note}</p>
+						{/each}
+						{#if connected && selectedProvider === "toapis"}
+							{@render inventoryStatus()}
+						{/if}
+						{#if filtering?.declaredField}
+							<p>The model contract declares <code>{filtering.declaredField}: false</code>.</p>
+						{/if}
+						{#if refusedAt}
+							<p data-studio-refusal>{refusalNote(refusedAt)}</p>
+						{/if}
+					</dd>
 				</div>
-				{#if wording}
-					<!-- Shown offline: what Siluet checked, and the path this model shares. -->
-					<div class={styles.fact}>
-						<dt class={styles.term}>Route evidence</dt>
-						<dd class={styles.detail} data-studio-route-evidence>
-							<p>{wording.access}</p>
-							{#each wording.d4Notes ?? [] as note (note)}
-								<p>{note}</p>
-							{/each}
-							{#if connected && selectedProvider === "toapis"}
-								{@render inventoryStatus()}
-							{/if}
-							{#if filtering?.declaredField}
-								<p>The model contract declares <code>{filtering.declaredField}: false</code>.</p>
-							{/if}
-							{#if refusedAt}
-								<p data-studio-refusal>{refusalNote(refusedAt)}</p>
-							{/if}
-						</dd>
-					</div>
-					<div class={styles.fact}>
-						<dt class={styles.term}>Contract</dt>
-						<dd class={styles.detail} data-studio-contract>{wording.samePath}</dd>
-					</div>
-				{:else if entry && connected}
-					<div class={styles.fact}>
-						<dt class={styles.term}>Route evidence</dt>
-						<dd class={styles.detail}>
-							{#if entry.key.provider === "poyo"}
-								The balance check accepted this key. Access to this model is unconfirmed.
-							{:else}
-								{@render inventoryStatus()}
-							{/if}
-							{#if filtering?.declaredField}
-								The model contract declares <code>{filtering.declaredField}: false</code>.
-							{/if}
-							{#if refusedAt}
-								<p data-studio-refusal>{refusalNote(refusedAt)}</p>
-							{/if}
-						</dd>
-					</div>
-				{/if}
 				<div class={styles.fact}>
-					<dt class={styles.term}>Operation</dt>
+					<dt class={styles.term}>Contract</dt>
+					<dd class={styles.detail} data-studio-contract>{wording.samePath}</dd>
+				</div>
+			{:else if entry && connected}
+				<div class={styles.fact}>
+					<dt class={styles.term}>Route evidence</dt>
 					<dd class={styles.detail}>
-						{seriesKey?.operation === "sequential-image-set"
+						{#if entry.key.provider === "poyo"}
+							The balance check accepted this key. Access to this model is unconfirmed.
+						{:else}
+							{@render inventoryStatus()}
+						{/if}
+						{#if filtering?.declaredField}
+							The model contract declares <code>{filtering.declaredField}: false</code>.
+						{/if}
+						{#if refusedAt}
+							<p data-studio-refusal>{refusalNote(refusedAt)}</p>
+						{/if}
+					</dd>
+				</div>
+			{/if}
+			<div class={styles.fact}>
+				<dt class={styles.term}>Operation</dt>
+				<dd class={styles.detail}>
+					{positioned
+						? "Decompose image"
+						: seriesKey?.operation === "sequential-image-set"
 							? "Image series"
 							: isEdit
 								? "Reference-guided image edit"
 								: "Text to image"}
-					</dd>
-				</div>
-				<div class={styles.fact}>
-					<dt class={styles.term}>{isEdit ? "Reference images" : "Media on submission"}</dt>
-					<dd class={styles.detail}>
-						{#if review?.sources.length}
-							<!-- biome-ignore lint/a11y/noRedundantRoles: Safari needs an explicit role when list markers are hidden. -->
-							<ol class={styles.mediaList} role="list">
-								{#each review.sources as source, index}
-									<li>
-										{#if sources}
-											{capitalised(slotLabel(index + 1, sources, "reference image"))}
-											({referenceLabels[index]}) ·
-										{:else if modelId !== zImageModel.id}
-											{index + 1}. Reference {referenceLabels[index]} ·
-										{/if}
-										{source.label}{source.kind === "url" ? " (URL reference)" : " (local file)"}
-									</li>
-								{/each}
-							</ol>
-						{:else if isEdit}
-							Complete the request to review the media.
-						{:else}
-							None
-						{/if}
-						{#if isEdit && wording?.edit}
-							<p class={styles.note} data-studio-reference-order>{wording.edit.order}</p>
-							<p class={styles.note} data-studio-reference-limit>{wording.edit.limit}</p>
-							{#if wording.edit.guides}
-								<p class={styles.note} data-studio-guides-order>{wording.edit.guides}</p>
-							{/if}
-							{#each wording.edit.fileLimits ?? [] as line (line)}
-								<p class={styles.note} data-studio-reference-file-limit>{line}</p>
+				</dd>
+			</div>
+			<div class={styles.fact}>
+				<dt class={styles.term}>{isEdit ? "Reference images" : "Media on submission"}</dt>
+				<dd class={styles.detail}>
+					{#if review?.sources.length}
+						<!-- biome-ignore lint/a11y/noRedundantRoles: Safari needs an explicit role when list markers are hidden. -->
+						<ol class={styles.mediaList} role="list">
+							{#each review.sources as source, index}
+								<li>
+									{#if sources}
+										{capitalised(slotLabel(index + 1, sources, "reference image"))}
+										({referenceLabels[index]}) ·
+									{:else if modelId !== zImageModel.id}
+										{index + 1}. Reference {referenceLabels[index]} ·
+									{/if}
+									{source.label}{source.kind === "url" ? " (URL reference)" : " (local file)"}
+								</li>
 							{/each}
+						</ol>
+					{:else if isEdit}
+						Complete the request to review the media.
+					{:else}
+						None
+					{/if}
+					{#if isEdit && wording?.edit}
+						<p class={styles.note} data-studio-reference-order>{wording.edit.order}</p>
+						<p class={styles.note} data-studio-reference-limit>{wording.edit.limit}</p>
+						{#if wording.edit.guides}
+							<p class={styles.note} data-studio-guides-order>{wording.edit.guides}</p>
 						{/if}
-						{#if isEdit && selectedProvider && "aspectRatio" in draft.options}
-							<ImageReferenceGuidance
-								provider={selectedProvider}
-								autoFraming={references.length > 1 && draft.options.aspectRatio === "auto"}
-							/>
-						{/if}
+						{#each wording.edit.fileLimits ?? [] as line (line)}
+							<p class={styles.note} data-studio-reference-file-limit>{line}</p>
+						{/each}
+					{/if}
+					{#if isEdit && selectedProvider && "aspectRatio" in draft.options}
+						<ImageReferenceGuidance
+							provider={selectedProvider}
+							autoFraming={references.length > 1 && draft.options.aspectRatio === "auto"}
+						/>
+					{/if}
+				</dd>
+			</div>
+			{#if positioned}
+				<div class={styles.fact}>
+					<dt class={styles.term}>Separation</dt>
+					<dd class={styles.detail}>{draft.prompt.trim() || "Automatic"}</dd>
+				</div>
+				<div class={styles.fact}>
+					<dt class={styles.term}>Output</dt>
+					<dd class={styles.detail}>
+						{"resolution" in draft.options ? String(draft.options.resolution) : ""} · Text
+						recognition
+						{"text_recognition" in draft.options && draft.options.text_recognition === true
+							? "on"
+							: "off"}
 					</dd>
 				</div>
-				{#if wording?.promptNote}
-					<div class={styles.fact}>
-						<dt class={styles.term}>Prompt limit</dt>
-						<dd class={styles.detail}>{wording.promptNote}</dd>
-					</div>
-				{/if}
-				{#if review?.framing}
-					<div class={styles.fact}>
-						<dt class={styles.term}>Framing</dt>
-						<dd class={styles.detail}>{review.framing}</dd>
-					</div>
-				{/if}
+			{:else if wording?.promptNote}
 				<div class={styles.fact}>
-					<dt class={styles.term}>Expected type</dt>
-					<dd class={styles.detail} data-studio-expected-type>
-						{#if pngSeries && wording}
-							<p data-studio-gallery>{wording.gallery}</p>
+					<dt class={styles.term}>Prompt limit</dt>
+					<dd class={styles.detail}>{wording.promptNote}</dd>
+				</div>
+			{/if}
+			{#if review?.framing}
+				<div class={styles.fact}>
+					<dt class={styles.term}>Framing</dt>
+					<dd class={styles.detail}>{review.framing}</dd>
+				</div>
+			{/if}
+			<div class={styles.fact}>
+				<dt class={styles.term}>Expected type</dt>
+				<dd class={styles.detail} data-studio-expected-type>
+					{#if pngSeries && wording}
+						<p data-studio-gallery>{wording.gallery}</p>
+					{:else}
+						{#if review?.expected}
+							<p>{review.expected.name}, requested as <code>{review.expected.format}</code></p>
+						{:else if review?.stated}
+							<p>{review.stated.name}, as the provider documents for this model.</p>
+						{:else if review}
+							<p>The provider's choice. This model has no output format option.</p>
 						{:else}
-							{#if review?.expected}
-								<p>{review.expected.name}, requested as <code>{review.expected.format}</code></p>
-							{:else if review?.stated}
-								<p>{review.stated.name}, as the provider documents for this model.</p>
-							{:else if review}
-								<p>The provider's choice. This model has no output format option.</p>
-							{:else}
-								<p>Complete the request to see the expected type.</p>
-							{/if}
+							<p>Complete the request to see the expected type.</p>
+						{/if}
+						{#if !positioned}
 							<p class={styles.note}>
 								Save records the type Gallery verifies: PNG, JPEG or still WebP. Any other type
 								stays in Jobs.
 							</p>
 						{/if}
-						{#if wording}
-							{#each wording.defaults ?? [] as line (line)}
-								<p class={styles.note} data-studio-default>{line}</p>
-							{/each}
-							{#each wording.images ?? [] as line (line)}
-								<p class={styles.note} data-studio-images>{line}</p>
-							{/each}
-							{#if !pngSeries}
-								<p class={styles.note} data-studio-gallery>{wording.gallery}</p>
-							{/if}
-						{/if}
-					</dd>
-				</div>
-				<div class={styles.fact}>
-					<dt class={styles.term}>Price</dt>
-					<dd class={styles.detail} data-studio-price aria-live="polite">
-						{#each wording?.priceNotes ?? [] as note (note)}
-							<p class={styles.note}>{note}</p>
-						{/each}
-						{#if wording?.tier}
-							<p data-studio-billed-tier>{wording.tier}</p>
-						{/if}
-						{#if uploadCount && selectedProvider === "toapis"}
-							<p>
-								{uploadCount === 1 ? "Upload cost" : "Upload costs"} unknown.
-								{#if quote && quote.status !== "unknown"}
-									The estimate below covers the edit.
-								{/if}
-							</p>
-						{/if}
-						{#if !catalogRow && selectedProvider === "toapis"}
-							<span class={styles.note}>Standard-route pricing</span>
-						{/if}
-						{#if quote && quote.status !== "unknown" && "images" in quote && quote.images}
-							<p data-studio-images-price>
-								{quotedImagesLine(quote.images, providerName ?? "Poyo.ai")}
-							</p>
-						{/if}
-						{#if quote?.status === "known"}
-							<p>Estimated {quote.perRequest} {providerName} credits per request</p>
-							{#if pngSeries && "images" in quote}
-								<p>
-									Estimated ${(Number(quote.perRequest) / klingCreditsPerUsd).toFixed(2)} USD for
-									{quote.images?.count === 2 ? "both" : `all ${quote.images?.count}`} panels.
-								</p>
-								<!-- The series' rate covers one tier only, so this note goes with a known quote. -->
-								<p class={styles.note}>
-									The estimate assumes
-									{quote.images?.count === 2
-										? "both panels are"
-										: `all ${quote.images?.count} panels are`}
-									delivered.
-								</p>
-							{/if}
-							{#if quote.unit === "toapis_credit"}
-								<p>
-									{catalogRow ? "Estimated" : "Standard-route estimate"} ${quote.usd.perRequest}
-									USD.
-								</p>
-								{#if quote.referenceImages}
-									<p>{reviewReferenceCharge(quote.referenceImages)}</p>
-								{/if}
-							{/if}
-							{#if !current || count > 1 || retryLimit > 0}
-								<p>Estimated {quote.batch} {providerName} credits for the initial batch</p>
-							{/if}
-							{#if count > 1 || retryLimit > 0}
-								<p>
-									Estimated {sumAmounts([quote.perRequest], maxAttempts)} {providerName} credits if
-									all {maxAttempts} submissions are charged at this rate.
-								</p>
-							{/if}
-							{@render rateDates(quote.sourceDate, quote.expiresAt)}
-						{:else if quote?.status === "maximum"}
-							<!-- A maximum is quoted in Poyo.ai credits only. -->
-							<p>{quotedCredits(quote, "Poyo.ai")} per request</p>
-							{#if reserve}
-								<p class={styles.note} data-studio-reserve>{reserve}</p>
-							{/if}
-							{@render rateDates(quote.sourceDate, quote.expiresAt)}
-						{:else if quote?.status === "unknown"}
-							<p>Unknown. {reviewPriceReason(quote)}</p>
-							{#if quote.advertisedUnitRate}
-								{@const rate = quote.advertisedUnitRate}
-								<p>
-									About {rate.approximateCredits} {providerName} credits per million total tokens
-								</p>
-								{@render rateDates(rate.sourceDate, rate.expiresAt)}
-							{/if}
-						{:else}
-							<p>Unknown. Complete the request to see an estimate.</p>
-						{/if}
-					</dd>
-				</div>
-			</dl>
-			{#if modelId !== zImageModel.id && (count > 1 || retryLimit > 0)}
-				<p class={styles.note}>
-					{count} requests · {retryLimit} extra attempts per request · up to
-					{maxAttempts} potentially charged submissions. Queue authorizes these retries. Each
-					attempt sends the same prompt, options{isEdit ? " and full ordered reference URLs" : ""}
-					and can incur a new charge. Dispatch can continue for two minutes if you leave this page.
-				</p>
-				<p class={styles.note}>
-					{selectedProvider === "toapis"
-						? "Maximum spend including fallback is unknown."
-						: "The provider does not enforce the estimated spend as a cap."}
-				</p>
-			{/if}
-			{#each localFiles ?? [] as { position, key, copy } (key)}
-				<LocalCopyDetails
-					{copy}
-					headingId={`${headingId}-file-${key}`}
-					status={localCopies?.statusAt(position) ?? ""}
-					label={fileCount === 1 ? null : nameOf(position)}
-				/>
-			{/each}
-			{#if current?.files?.length}
-				{@const deadline = Math.min(...current.files.map(({ stage }) => stage.deadline))}
-				<p class={styles.note}>
-					Review valid until
-					<time datetime={new Date(deadline).toISOString()}
-						>{new Date(deadline).toISOString().slice(11, 19)} UTC</time
-					>.
-				</p>
-			{/if}
-			{#if disclosure}
-				<h3 class={styles.disclosureHeading} id={`${headingId}-disclosure`}>Provider disclosure</h3>
-				<ul class={styles.disclosure} aria-labelledby={`${headingId}-disclosure`}>
-					{#each disclosure as line, index (index)}
-						<li>{line}</li>
-					{/each}
-				</ul>
-			{/if}
-		</Tabs.Content>
-
-		<Tabs.Content value="batch" class={styles.tabContent}>
-			<div class={styles.batch}>
-				<label class={styles.batchLabel}>
-					Batch count
-					<select
-						class={styles.batchSelect}
-						bind:value={() => count, (value) => (batchCount = value)}
-						disabled={!!catalogRow}
-					>
-						{#each reviewBatchCounts as requests (requests)}
-							<option value={requests}>{requests} {requests === 1 ? "request" : "requests"}</option>
-						{/each}
-					</select>
-				</label>
-				<label class={styles.batchLabel}>
-					Additional attempts per request
-					<select
-						class={styles.batchSelect}
-						bind:value={() => retryLimit, (value) => (batchRetries = value)}
-						disabled={!!catalogRow}
-					>
-						{#each reviewRetryLimits as retries (retries)}
-							<option value={retries}>{retries}</option>
-						{/each}
-					</select>
-				</label>
-			</div>
-			<p class={styles.note}>
-				{catalogRow
-					? "This model queues one request with zero additional attempts."
-					: modelId === zImageModel.id
-						? "Z-Image batches are available for offline estimates. Queue supports one request with zero retries."
-						: "Each request runs independently. Initial batch estimates exclude retries."}
-			</p>
-		</Tabs.Content>
-
-		<Tabs.Content value="outgoing" class={styles.tabContent}>
-			{#if review}
-				<div class={styles.wire}>
-					{#if request?.files && selectedProvider && selectedProvider in fileUploadRoutes}
-						{@const provider = selectedProvider as keyof typeof fileUploadRoutes}
-						{#each request.files as { position, stage } (position)}
-							<p>
-								{fileCount === 1
-									? "Upload"
-									: `Upload ${position === request.files[0].position ? "first" : "then"} · ${nameOf(position)}`}
-							</p>
-							<p><code>POST {fileUploadRoutes[provider]}</code></p>
-							<p><code>Authorization: Bearer [API key hidden]</code></p>
-							<p>
-								Multipart file · {neutralFilename(stage.mime)} · {stage.mime} ·
-								{stage.size.toLocaleString("en-US")} bytes (limit
-								{referenceFileByteLimit(provider, catalogRow?.references).toLocaleString("en-US")})
-							</p>
-						{/each}
-						<p>Edit</p>
 					{/if}
-					<p><code>{review.outgoing.method} {review.outgoing.url}</code></p>
-					<p><code>Authorization: Bearer [API key hidden]</code></p>
-					<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users must be able to scroll the JSON.) -->
-					<!-- biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard access to the scrollable JSON. -->
-					<section class={styles.jsonScroller} tabindex="0" aria-label="JSON request body">
-						<pre class={styles.json}><code>{JSON.stringify(outgoingBody, null, 2)}</code></pre>
-					</section>
-				</div>
-			{:else}
-				<p class={styles.note}>
-					{selectedProvider
-						? "Complete the request to preview its JSON."
-						: "Connect an API provider to preview this request."}
-				</p>
-			{/if}
-		</Tabs.Content>
-	</Tabs.Root>
+					{#if wording}
+						{#each wording.defaults ?? [] as line (line)}
+							<p class={styles.note} data-studio-default>{line}</p>
+						{/each}
+						{#each wording.images ?? [] as line (line)}
+							<p class={styles.note} data-studio-images>{line}</p>
+						{/each}
+						{#if !pngSeries}
+							<p class={styles.note} data-studio-gallery>{wording.gallery}</p>
+						{/if}
+					{/if}
+				</dd>
+			</div>
+			<div class={styles.fact}>
+				<dt class={styles.term}>Price</dt>
+				<dd class={styles.detail} data-studio-price aria-live="polite">
+					{#each wording?.priceNotes ?? [] as note (note)}
+						<p class={styles.note}>{note}</p>
+					{/each}
+					{#if wording?.tier}
+						<p data-studio-billed-tier>{wording.tier}</p>
+					{/if}
+					{#if uploadCount && selectedProvider === "toapis"}
+						<p>
+							{uploadCount === 1 ? "Upload cost" : "Upload costs"} unknown.
+							{#if quote && quote.status !== "unknown"}
+								The estimate below covers the edit.
+							{/if}
+						</p>
+					{/if}
+					{#if !catalogRow && selectedProvider === "toapis"}
+						<span class={styles.note}>Standard-route pricing</span>
+					{/if}
+					{#if quote && quote.status !== "unknown" && "images" in quote && quote.images}
+						<p data-studio-images-price>
+							{quotedImagesLine(quote.images, providerName ?? "Poyo.ai")}
+						</p>
+					{/if}
+					{#if quote?.status === "known"}
+						<p>Estimated {quote.perRequest} {providerName} credits per request</p>
+						{#if pngSeries && "images" in quote}
+							<p>
+								Estimated ${(Number(quote.perRequest) / klingCreditsPerUsd).toFixed(2)} USD for
+								{quote.images?.count === 2 ? "both" : `all ${quote.images?.count}`} panels.
+							</p>
+							<!-- The series' rate covers one tier only, so this note goes with a known quote. -->
+							<p class={styles.note}>
+								The estimate assumes
+								{quote.images?.count === 2
+									? "both panels are"
+									: `all ${quote.images?.count} panels are`}
+								delivered.
+							</p>
+						{/if}
+						{#if quote.unit === "toapis_credit"}
+							<p>
+								{catalogRow ? "Estimated" : "Standard-route estimate"} ${quote.usd.perRequest}
+								USD.
+							</p>
+							{#if quote.referenceImages}
+								<p>{reviewReferenceCharge(quote.referenceImages)}</p>
+							{/if}
+						{/if}
+						{#if !current || count > 1 || retryLimit > 0}
+							<p>Estimated {quote.batch} {providerName} credits for the initial batch</p>
+						{/if}
+						{#if count > 1 || retryLimit > 0}
+							<p>
+								Estimated {sumAmounts([quote.perRequest], maxAttempts)} {providerName} credits if
+								all {maxAttempts} submissions are charged at this rate.
+							</p>
+						{/if}
+						{@render rateDates(quote.sourceDate, quote.expiresAt)}
+					{:else if quote?.status === "maximum"}
+						<!-- A maximum is quoted in Poyo.ai credits only. -->
+						<p>{quotedCredits(quote, "Poyo.ai")} per request</p>
+						{#if reserve}
+							<p class={styles.note} data-studio-reserve>{reserve}</p>
+						{/if}
+						{@render rateDates(quote.sourceDate, quote.expiresAt)}
+					{:else if quote?.status === "unknown"}
+						<p>Unknown. {reviewPriceReason(quote)}</p>
+						{#if quote.advertisedUnitRate}
+							{@const rate = quote.advertisedUnitRate}
+							<p>About {rate.approximateCredits} {providerName} credits per million total tokens</p>
+							{@render rateDates(rate.sourceDate, rate.expiresAt)}
+						{/if}
+					{:else}
+						<p>Unknown. Complete the request to see an estimate.</p>
+					{/if}
+				</dd>
+			</div>
+		</dl>
+		{#if modelId !== zImageModel.id && (count > 1 || retryLimit > 0)}
+			<p class={styles.note}>
+				{count} requests · {retryLimit} extra attempts per request · up to
+				{maxAttempts} potentially charged submissions. Queue authorizes these retries. Each attempt
+				sends the same prompt, options{isEdit ? " and full ordered reference URLs" : ""}
+				and can incur a new charge. Dispatch can continue for two minutes if you leave this page.
+			</p>
+			<p class={styles.note}>
+				{selectedProvider === "toapis"
+					? "Maximum spend including fallback is unknown."
+					: "The provider does not enforce the estimated spend as a cap."}
+			</p>
+		{/if}
+		{#each localFiles ?? [] as { position, key, copy } (key)}
+			<LocalCopyDetails
+				{copy}
+				headingId={`${headingId}-file-${key}`}
+				status={localCopies?.statusAt(position) ?? ""}
+				label={fileCount === 1 ? null : nameOf(position)}
+			/>
+		{/each}
+		{#if current?.files?.length}
+			{@const deadline = Math.min(...current.files.map(({ stage }) => stage.deadline))}
+			<p class={styles.note}>
+				Review valid until
+				<time datetime={new Date(deadline).toISOString()}
+					>{new Date(deadline).toISOString().slice(11, 19)} UTC</time
+				>.
+			</p>
+		{/if}
+		{#if disclosure}
+			<h3 class={styles.disclosureHeading} id={`${headingId}-disclosure`}>Provider disclosure</h3>
+			<ul class={styles.disclosure} aria-labelledby={`${headingId}-disclosure`}>
+				{#each disclosure as line, index (index)}
+					<li>{line}</li>
+				{/each}
+			</ul>
+		{/if}
+	</div>
+
+	<div
+		role="tabpanel"
+		tabindex={tabValue === "batch" ? 0 : -1}
+		id={panelId("batch")}
+		aria-labelledby={tabId("batch")}
+		class={styles.tabContent}
+		hidden={tabValue !== "batch"}
+	>
+		<div class={styles.batch}>
+			<label class={styles.batchLabel}>
+				Batch count
+				<select
+					class={styles.batchSelect}
+					bind:value={() => count, (value) => (batchCount = value)}
+					disabled={!!catalogRow}
+				>
+					{#each reviewBatchCounts as requests (requests)}
+						<option value={requests}>{requests} {requests === 1 ? "request" : "requests"}</option>
+					{/each}
+				</select>
+			</label>
+			<label class={styles.batchLabel}>
+				Additional attempts per request
+				<select
+					class={styles.batchSelect}
+					bind:value={() => retryLimit, (value) => (batchRetries = value)}
+					disabled={!!catalogRow}
+				>
+					{#each reviewRetryLimits as retries (retries)}
+						<option value={retries}>{retries}</option>
+					{/each}
+				</select>
+			</label>
+		</div>
+		<p class={styles.note}>
+			{catalogRow
+				? "This model queues one request with zero additional attempts."
+				: modelId === zImageModel.id
+					? "Z-Image batches are available for offline estimates. Queue supports one request with zero retries."
+					: "Each request runs independently. Initial batch estimates exclude retries."}
+		</p>
+	</div>
+
+	<div
+		role="tabpanel"
+		tabindex={tabValue === "outgoing" ? 0 : -1}
+		id={panelId("outgoing")}
+		aria-labelledby={tabId("outgoing")}
+		class={styles.tabContent}
+		hidden={tabValue !== "outgoing"}
+	>
+		{#if review}
+			<div class={styles.wire}>
+				{#if request?.files && selectedProvider && selectedProvider in fileUploadRoutes}
+					{@const provider = selectedProvider as keyof typeof fileUploadRoutes}
+					{#each request.files as { position, stage } (position)}
+						<p>
+							{fileCount === 1
+								? "Upload"
+								: `Upload ${position === request.files[0].position ? "first" : "then"} · ${nameOf(position)}`}
+						</p>
+						<p><code>POST {fileUploadRoutes[provider]}</code></p>
+						<p><code>Authorization: Bearer [API key hidden]</code></p>
+						<p>
+							Multipart file · {neutralFilename(stage.mime)} · {stage.mime} ·
+							{stage.size.toLocaleString("en-US")} bytes (limit
+							{referenceFileByteLimit(provider, catalogRow?.references).toLocaleString("en-US")})
+						</p>
+					{/each}
+					<p>Edit</p>
+				{/if}
+				<p><code>{review.outgoing.method} {review.outgoing.url}</code></p>
+				<p><code>Authorization: Bearer [API key hidden]</code></p>
+				<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users must be able to scroll the JSON.) -->
+				<!-- biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard access to the scrollable JSON. -->
+				<section class={styles.jsonScroller} tabindex="0" aria-label="JSON request body">
+					<pre class={styles.json}><code>{JSON.stringify(outgoingBody, null, 2)}</code></pre>
+				</section>
+			</div>
+		{:else}
+			<p class={styles.note}>
+				{selectedProvider
+					? "Complete the request to preview its JSON."
+					: "Connect an API provider to preview this request."}
+			</p>
+		{/if}
+	</div>
 
 	{#if !catalogRow && selectedProvider === "toapis"}
 		<p class={styles.note}>
