@@ -59,6 +59,14 @@ repos:
 
   - repo: local
     hooks:
+      - id: just-check
+        name: Check just recipes and formatting
+        language: python
+        additional_dependencies: [just-bin==1.59.0]
+        entry: sh -ec 'just --list >/dev/null; just --fmt --check'
+        files: ^justfile$
+        pass_filenames: false
+
       # package.json: "lint": "bun --bun biome ci". biome.json alone decides which files Biome
       # owns: an extension allowlist, so a language a Biome release adds stays out until listed,
       # and `!!` entries for .agents/skills, .claude, .codex, .impeccable and
