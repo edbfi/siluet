@@ -1,7 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
-// Built-app journeys run in Chromium and Firefox on Linux and also in WebKit on macOS
-// (browser key sessions, D8). The design mockups under design/workspace stay Chromium-only.
+// Linux WebKit is opt-in so the default local smoke run needs only Chromium and Firefox.
+// CI also checks browser-key journeys on WebKit and media playback on macOS (D8).
 const mockups = [
 	"**/workspace-*.spec.ts",
 	"**/composer-inputs.spec.ts",
@@ -23,7 +23,7 @@ export default defineConfig({
 	projects: [
 		{ name: "chromium", use: { browserName: "chromium" }, testIgnore: dedicated },
 		{ name: "firefox", use: { browserName: "firefox" }, testIgnore: [...mockups, ...dedicated] },
-		...(process.platform === "darwin"
+		...(process.platform === "darwin" || process.env.SILUET_WEBKIT === "1"
 			? [{ name: "webkit", use: { browserName: "webkit" as const }, testIgnore: mockups }]
 			: []),
 	],
