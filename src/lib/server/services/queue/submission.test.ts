@@ -40,6 +40,7 @@ import { type Installation, openInstallation } from "../../db/installation";
 import { providerKeyFilename } from "../../db/provider-key";
 import { providerStore } from "../../db/provider-store";
 import { imageContract } from "../../providers/poyo/image-contracts";
+import currentManualPins from "../../providers/poyo/review-manuals.json";
 import { loadBundledPricing } from "../pricing/studio-feeds";
 import { type SentinelPrompts, sentinelPrompts } from "../prompts/sentinel.fixture";
 import { createProviderConnections } from "../providers/connections";
@@ -1458,6 +1459,37 @@ describe("derived text-to-image rows", () => {
 		expect(sent).toHaveLength(1);
 	});
 
+	test("a derived image Review follows its own manual re-pin and a claimed Review still replays", async () => {
+		const unrelated = derivedInput("flux-3-klein");
+		const previous = await derivedQueue({
+			manualPins: {
+				[unrelated.key.model]: currentManualPins["flux-3-klein"],
+				"flux-dev": "113218b643e24480447f09bbff3d1a5c159e11261e556c9fde93d27dc9161a93",
+			},
+		});
+		const current = await derivedQueue();
+		const waiting = derivedInput("flux-dev");
+		const review = await previous.review("owner", waiting);
+		const otherReview = await previous.review("owner", unrelated);
+		if (!("token" in review) || !("token" in otherReview)) throw new Error("Expected Review.");
+
+		const unused = click(waiting, review.token);
+		expect(await current.submit("owner", unused)).toMatchObject({
+			error: "stale",
+			review: { token: expect.any(String) },
+		});
+		expect(sent).toHaveLength(0);
+
+		const claimed = await previous.submit("owner", unused);
+		expect(claimed).toMatchObject({ jobId: expect.any(String) });
+		expect(await current.submit("owner", unused)).toEqual(claimed);
+		expect(sent).toHaveLength(1);
+		expect(await current.submit("owner", click(unrelated, otherReview.token))).toMatchObject({
+			jobId: expect.any(String),
+		});
+		expect(sent).toHaveLength(2);
+	});
+
 	test("a derived row with a paired rate shows its estimate in place of consent", async () => {
 		const feed = decodePoyoPricingFeed(pair.feed);
 		const basis = decodePoyoBasis(pair.basis);
@@ -1745,6 +1777,25 @@ describe("derived URL edits", () => {
 	});
 	beforeEach(() => {
 		sent.length = 0;
+	});
+
+	test("a derived link edit Review follows its own manual re-pin and a claimed Review still replays", async () => {
+		const previous = await editQueue({ manualPins: {} });
+		const current = await editQueue();
+		const input = editInput("flux-3-klein-edit");
+		const old = await previous.review("owner", input);
+		if (!("token" in old)) throw new Error("Expected Review.");
+		const unused = click(input, old.token);
+		expect(await current.submit("owner", unused)).toMatchObject({
+			error: "stale",
+			review: { token: expect.any(String) },
+		});
+		expect(sent).toHaveLength(0);
+
+		const claimed = await previous.submit("owner", unused);
+		expect(claimed).toMatchObject({ jobId: expect.any(String) });
+		expect(await current.submit("owner", unused)).toEqual(claimed);
+		expect(sent).toHaveLength(1);
 	});
 
 	test("an open-absent edit queues only with its disclosure, then sends false and the URLs in order", async () => {

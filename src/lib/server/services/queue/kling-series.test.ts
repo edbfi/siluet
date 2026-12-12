@@ -257,7 +257,7 @@ test("a new series starts at 8K 1:1 and two panels, with every size, every tier 
 	]);
 	expect(field("n")).toEqual({ wire: "n", kind: "integer", min: 2, max: 10, preselect: 2 });
 	expect(row.fixed).toEqual({ enable_sequential: true });
-	// `kling-4-0-image.md:41`: "up to 30 MB, at least 300 pixels wide and high, with an aspect ratio
+	// `kling-4-0-image.md:49`: "up to 30 MB, at least 300 pixels wide and high, with an aspect ratio
 	// (width / height) between 0.4 and 2.5".
 	expect(row.references).toMatchObject({
 		wire: "image_urls",
@@ -397,7 +397,7 @@ describe("a reference-driven series", () => {
 		expect(reviewed.wording.edit).toMatchObject({
 			order: "Poyo.ai uses the references in this order.",
 			limit: "This model takes up to 10 references, or none.",
-			// `kling-4-0-image.md:41`. Siluet never opens a link, so Review states the limits.
+			// `kling-4-0-image.md:49`. Siluet never opens a link, so Review states the limits.
 			fileLimits: [
 				"Poyo.ai reference limits are up to 30 MB per image, at least 300 pixels per side, and a long-to-short side ratio up to 2.5:1.",
 				"Siluet checks prepared local files. Check linked images against these limits before queuing.",

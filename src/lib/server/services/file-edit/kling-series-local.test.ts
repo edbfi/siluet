@@ -184,7 +184,7 @@ async function open(rows = derivedRows) {
 const summary = async (id: string) => (await runtime?.jobs.list())?.find((job) => job.id === id);
 
 /**
- * `kling-4-0-image.md:41`: each reference is "at least 300 pixels wide and high, with an aspect ratio
+ * `kling-4-0-image.md:49`: each reference is "at least 300 pixels wide and high, with an aspect ratio
  * (width / height) between 0.4 and 2.5". 600 × 400 is within both.
  */
 const conforming = { width: 600, height: 400 };

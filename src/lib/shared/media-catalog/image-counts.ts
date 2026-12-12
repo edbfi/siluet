@@ -62,7 +62,7 @@ const toapis = (
 });
 
 export const imageCounts: readonly ImageCount[] = [
-	// `flux-3-klein.md:23, 45` (both modes): `n` is 1 through 4.
+	// `flux-3-klein.md:31, 53` (both modes): `n` is 1 through 4.
 	poyo("flux-3-klein", text, 4),
 	poyo("flux-3-klein-edit", edit, 4),
 	// `grok-imagine-image-2-0.md:18, 148–153`: one model ID for both, `n` is 1–4.
@@ -71,7 +71,7 @@ export const imageCounts: readonly ImageCount[] = [
 	// `ideogram-v4-5.md:29, 420–426`: `n` is 1–8 on both models.
 	poyo("ideogram-v4.5", text, 8),
 	poyo("ideogram-v4.5-edit", edit, 8),
-	// `ideogram-v4-6.md:37` and `ideogram-v4-6-edit.md:52`: `n` is 1–8.
+	// `ideogram-v4-6.md:37` and `ideogram-v4-6-edit.md:60`: `n` is 1–8.
 	poyo("ideogram-v4.6", text, 8),
 	poyo("ideogram-v4.6-edit", edit, 8),
 	// `gpt-4o-image.md:143–151` and `gpt-image-1.5.md:148–156`: `n` is the enum 1–4 on both models
@@ -82,7 +82,7 @@ export const imageCounts: readonly ImageCount[] = [
 	poyo("gpt-image-1.5", text, 4),
 	poyo("gpt-image-1.5", edit, 4),
 	poyo("gpt-image-1.5-edit", edit, 4),
-	// `kling-4-0-image.md:26, 45–46`: up to 9 independent images with `enable_sequential: false`,
+	// `kling-4-0-image.md:34, 53–54`: up to 9 independent images with `enable_sequential: false`,
 	// which both rows send; 10 belongs to the series. Both save on the 8K profile (G13b).
 	poyo("kling-4.0-image", text, 9),
 	poyo("kling-4.0-image", edit, 9),
@@ -100,9 +100,9 @@ export const imageCounts: readonly ImageCount[] = [
 	// references (`:7`), it states no combined rule.
 	poyo("seedream-5.0-lite", text, 15),
 	poyo("seedream-5.0-lite-edit", edit, 15),
-	// `kling-o1.md:29` and `kling-o3.md:30`: `n` is 1–9 on all three models. Their rates are per
-	// request by tier while the model pages say "per image", so more than one image has no known
-	// price.
+	// `image-series/kling-o1.md:29` and `image-series/kling-o3.md:30`: all three models take
+	// 1–9. Their rates are per request by tier while the model pages say "per image", so more than
+	// one image has no known price.
 	poyo("kling-o1-image-edit", edit, 9),
 	poyo("kling-o3-image", text, 9),
 	poyo("kling-o3-image-edit", edit, 9),
@@ -113,7 +113,7 @@ export const imageCounts: readonly ImageCount[] = [
 	poyo("wan-2.7-image", edit, 4),
 	poyo("wan-2.7-image-pro", text, 4),
 	poyo("wan-2.7-image-pro", edit, 4),
-	// `kling-4-0-image.md:45–46`: "`true` generates a coherent image series of `n` images, returned
+	// `kling-4-0-image.md:53–54`: "`true` generates a coherent image series of `n` images, returned
 	// in order", and "When `enable_sequential` is `true`: 2–10, default 4". Images starts on 2, the
 	// documented minimum, as every count starts on its minimum (owner decision, 2026-12-09). The
 	// series saves on the 8K profile (G13b, S9).

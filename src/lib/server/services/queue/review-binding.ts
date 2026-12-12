@@ -9,6 +9,7 @@ import { expectedImageType } from "../../../shared/media-catalog/formats";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { accessBinding, type ModelAccess } from "../../../shared/providers/inventory";
+import { type ReviewManualPins, reviewManualTerms } from "../../providers/poyo/review-manuals";
 import { derivedImageCount, derivedImageFormat, orderedSetFor } from "./contract";
 import type { DerivedLiveRequest, DerivedRequest } from "./derived";
 import type { LiveRequest } from "./request";
@@ -20,6 +21,7 @@ export function reviewBinding(
 	digest: Awaited<ReturnType<typeof reviewSigner>>,
 	discloseEdit: typeof editDisclosure,
 	discloseZImage = zImageDisclosure,
+	manualPins?: ReviewManualPins,
 ) {
 	function signature(id: string, terms: string, owner: string, live: LiveRequest) {
 		if (live.entry.modelId === "z-image")
@@ -155,7 +157,11 @@ export function reviewBinding(
 			requiresConsent,
 			...(live.key.provider === "toapis"
 				? [feeds.toapis ?? null, access && accessBinding(access)]
-				: [feeds.poyo ?? null, feeds.poyoBasis ?? null]),
+				: [
+						feeds.poyo ?? null,
+						feeds.poyoBasis ?? null,
+						...reviewManualTerms(live.key, manualPins),
+					]),
 		];
 		return {
 			quote,

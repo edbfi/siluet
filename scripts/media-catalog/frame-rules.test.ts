@@ -175,7 +175,7 @@ describe("frame narrowings", () => {
 		const target = frameOverrides.find((entry) => entry.model === "seedance-2.5");
 		if (!target?.page) throw new Error("seedance-2.5 override");
 		const page = pageReviews.pages.find((entry) => entry.url === target.page?.url);
-		expect(page?.sha256).toBe("9e40988d886523078b8698a1f7a408e43153684e8cf9f2799d684a8135a370b7");
+		expect(page?.sha256).toBe("33f507ca19837b8d6ab9606b973e19a7bcf6e594a0859f66169b63e92f063946");
 		expect(target.quote).toBe("frame mode uses `aspect_ratio: auto`");
 		expect(
 			(page as { overrides?: Record<string, Record<string, string>> } | undefined)?.overrides?.[

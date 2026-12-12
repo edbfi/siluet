@@ -286,6 +286,43 @@ describe("Review, claim and replay", () => {
 		expect(await removed.jobs.readForSave(claimed.jobId)).toMatchObject({ kind: "delivered" });
 	});
 
+	test("a derived video link Review follows its own manual re-pin and a claimed Review still replays", async () => {
+		const seen = calls();
+		const previous = await connected(seen, { manualPins: {} });
+		const frameKey = { ...keyOf("h3-max"), operation: "first-frame-to-video" } as const;
+		const row = videoQueueRowFor(frameKey);
+		if (!row) throw new Error("Missing H3 Max frame row.");
+		const payload = requestBody("h3-max-turbo", {
+			operationKey: frameKey,
+			draft: createDerivedVideoDraft(row, prompt, ["https://media.example.org/start.png"]),
+		});
+		const input = parseDerivedVideoRequest(payload, "review");
+		if (!input) throw new Error("Invalid frame Review.");
+		const oldReview = await previous.queue.review("owner", input);
+		if (!("token" in oldReview)) throw new Error("Expected a frame Review.");
+		const unused = parseDerivedVideoRequest(
+			{
+				...payload,
+				token: oldReview.token,
+				acceptUnknown: true,
+			},
+			"submit",
+		);
+		if (!unused) throw new Error("Invalid frame submit.");
+		const current = await studio(seen);
+		expect(await current.queue.submit("owner", unused)).toMatchObject({
+			error: "stale",
+			review: { token: expect.any(String) },
+		});
+		expect(seen.posts).toBe(0);
+
+		const priorWriter = await studio(seen, { manualPins: {} });
+		const claimed = await priorWriter.queue.submit("owner", unused);
+		expect(claimed).toMatchObject({ jobId: expect.any(String) });
+		expect(await current.queue.submit("owner", unused)).toEqual(claimed);
+		expect(seen.posts).toBe(1);
+	});
+
 	test("an unclaimed Review of a removed or narrowed row is stale with zero POSTs", async () => {
 		const seen = calls();
 		const { queue } = await connected(seen);

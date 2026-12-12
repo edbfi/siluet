@@ -81,6 +81,7 @@ import { type PromptStorage, readPromptStorageIn } from "../../db/prompt-storage
 import { submitCooldown } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import type { ImageContracts } from "../../providers/poyo/image-contracts";
+import { type ReviewManualPins, reviewManualTerms } from "../../providers/poyo/review-manuals";
 import { toapisAudioUploadUrl } from "../../providers/toapis/upload";
 import { withinGifDimensions } from "../media-cleanup/gif";
 import { cleanupRules } from "../media-cleanup/rules";
@@ -213,6 +214,7 @@ export type FileQueueOptions = {
 	rows?: DerivedRows;
 	/** Where a derived image row's contract digest resolves; tests stand in for a re-pin. */
 	contracts?: ImageContracts;
+	manualPins?: ReviewManualPins;
 	wording?: typeof derivedWording;
 	/** Where derived frame rows resolve, and what their Review binds (G8c). */
 	videoRows?: DerivedVideoRows;
@@ -398,6 +400,7 @@ export async function createFileQueue(
 		inventory,
 		rows = derivedRows,
 		contracts = derivedImageContract,
+		manualPins,
 		wording = derivedWording,
 		videoRows = derivedVideoRows,
 		videoWording = derivedVideoWording,
@@ -589,7 +592,9 @@ export async function createFileQueue(
 				disclosure,
 				quote,
 				feeds[provider] ?? null,
-				...(provider === "poyo" ? [feeds.poyoBasis ?? null] : []),
+				...(provider === "poyo"
+					? [feeds.poyoBasis ?? null, ...reviewManualTerms(live.key, manualPins)]
+					: []),
 				configured,
 				["POST", fileUploadRoutes[provider], "Bearer", "multipart/form-data", "file", "default"],
 				requiresConsent,
@@ -651,6 +656,7 @@ export async function createFileQueue(
 				quote,
 				feeds.poyo ?? null,
 				feeds.poyoBasis ?? null,
+				...reviewManualTerms(resolved.row.key, manualPins),
 				fileByteLimit.poyo,
 				["POST", fileUploadRoutes.poyo, "Bearer", "multipart/form-data", "file", "default"],
 				requiresConsent,

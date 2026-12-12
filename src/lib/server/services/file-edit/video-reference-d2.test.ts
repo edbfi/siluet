@@ -19,6 +19,7 @@ import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runt
 import { saveIntentStore } from "../../db/save-intent";
 import type { CheckFetch } from "../../providers/connection-check";
 import type { UploadOutcome } from "../../providers/file-upload";
+import currentManualPins from "../../providers/poyo/review-manuals.json";
 import { interpretPoyoUpload } from "../../providers/poyo/upload";
 import { createAutoSave } from "../gallery/auto-save";
 import type { Transport } from "../gallery/download";
@@ -572,6 +573,20 @@ test("7. Replay across restart: three positions share slot 2 after its row and k
 	expect((await summary(accepted.id))?.file?.slots).toEqual([
 		{ position: 2, label: "reference images 2, 5 and 9", outcome: "stored" },
 	]);
+});
+
+test("an H3 Max local-reference Review follows its own manual re-pin and a claimed Review still replays", async () => {
+	const manualPins: Record<string, string> = {};
+	runtime = await open("runtime", { manualPins });
+	const claimed = await queue([file(await staged(1))]);
+	const pending = await current([file(await staged(2)), signedLink]);
+	manualPins["h3-max"] = currentManualPins["h3-max"];
+	const stale = await endpoint(pending.click, "submit");
+	expect(stale.status).toBe(409);
+	expect(await stale.json()).toEqual({ error: "stale" });
+	await reopen();
+	expect(await (await endpoint(claimed.click, "submit")).json()).toEqual({ jobId: claimed.id });
+	expect([uploads, posts.length]).toEqual([1, 1]);
 });
 
 test("1. Acceptance: an unused Review issued before the retry statement answers stale", async () => {

@@ -57,10 +57,10 @@ const veoOfficial = "0637c6a9e37f88c8f3c50c25b19bf27799c4e82942861b5fe3086d6442f
 const wan30 = "7842eed6cc1b7324c459565479bfd9860935754a610580aaf99563e1663ee23b";
 const hailuo02 = "fdc2e5aebec6f3cfc3b7ea0ca3719c9281a422def88ba4699cb0250f139e6fc1";
 
-/** PixVerse V6 Max's docs page, read anonymously on 2026-11-30 at this digest. */
+/** PixVerse V6 Max's docs page, read anonymously on 2026-11-30 and re-read on 2026-12-11. */
 export const pixversePage = {
 	url: "https://docs.poyo.ai/api-manual/video-series/pixverse-v6-max.md",
-	sha256: "9215de8bfd6bcf70a4c8b9cf1cc83f772ec619ffa0abb961cdb3616b387814f8",
+	sha256: "63f98400bf898f2e2bdf3a2d176895736f32ef8786260cc55be32c7c4c1c76bb",
 } as const;
 
 /**

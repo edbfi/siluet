@@ -524,13 +524,13 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		{
 			kind: "rest",
 			url: "https://docs.poyo.ai/api-manual/video-series/seedance-1-5-pro.md",
-			sha256: "51a130b7497c18ca2bdfd19e1125262d15628b9a0541eba0600d756545cc079d",
+			sha256: "fc23dae7dcda01958469c5b3887f944b077ec210b82554989e413c8c00d81e95",
 			note: "retired: seedance-1.5-pro",
 		},
 		{
 			kind: "rest",
 			url: "https://docs.poyo.ai/api-manual/video-series/veo-3-1.md",
-			sha256: "0a1ae036c63d2b181338c69d2fc7e5f9bb929bcd9dbeebf8890b722982564064",
+			sha256: "00defe0980940848b9872d11584f9eba09b9585389da90f5400d9d0417abdb94",
 			note: "retired: veo3.1-fast, veo3.1-quality",
 		},
 	]);
@@ -570,27 +570,27 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	).toEqual([
 		{
 			url: `${image}/flux-2.md`,
-			sha256: "33176c65c6127a4b6c4211635da5b47cc7c7f8e2a8478fed767f8e57b381df3a",
+			sha256: "e445ce3996cb10e2e52b677357f531a358903c2d0c59f253ce392501e7f96249",
 			note: "one output: flux-2-flex text-to-image silent, flux-2-pro text-to-image silent, flux-2-flex-edit reference-image-edit silent, flux-2-pro-edit reference-image-edit silent",
 		},
 		{
 			url: `${image}/flux-kontext.md`,
-			sha256: "9e8a3e2b273a0b49e0550accc3cc71da322cab2b9142d8118e61a7cc589fea20",
+			sha256: "2144b427c5d82585b63ccb2d5646c5e6561d4d2679fce7a4d564f8f368f84547",
 			note: "one output: flux-kontext-max text-to-image silent, flux-kontext-pro text-to-image silent, flux-kontext-max-edit reference-image-edit silent, flux-kontext-pro-edit reference-image-edit silent",
 		},
 		{
 			url: `${image}/grok-imagine-image.md`,
-			sha256: "289491a065f6e1ee1167ddec81e5f75a94496bf2b467e038db387b7dadef1189",
+			sha256: "1adf99ecad2dd4149b4115097338882a93c400385a5a474b20ac290422738a2e",
 			note: "one output: grok-imagine-image text-to-image silent, grok-imagine-image reference-image-edit silent",
 		},
 		{
 			url: `${image}/nano-banana-2-new.md`,
-			sha256: "7db9ccc323b66a6ab1d56a90c263a224713f0800598c16c03a764cd764707e03",
+			sha256: "43f70c0c4b67a9307f914b3f2da57cb7938f17f8be0acb50c6647b5d2a0b8bcd",
 			note: "one output: nano-banana-2-new text-to-image silent, nano-banana-2-official text-to-image silent, nano-banana-2-new-edit reference-image-edit silent, nano-banana-2-official-edit reference-image-edit silent",
 		},
 		{
 			url: `${image}/nano-banana.md`,
-			sha256: "0fab78a7b724775e707a12c485848b9c87b79dca6992b0487d10e9207f315858",
+			sha256: "26469f91178257db381b0172d46d15526cd26ca04a310bc26ce54b0328a90af5",
 			note: "one output: nano-banana text-to-image silent, nano-banana-edit reference-image-edit silent",
 		},
 		// G8b: Seedance 2's docs page, whose Seedance 2 Fast reference example binds its ratio.
@@ -601,7 +601,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		},
 		{
 			url: `${image}/gpt-image-2.md`,
-			sha256: "a275bf0e5ef120afd7d08d8880a4492ef7e61f4e5865705a11df4bb90554e3d8",
+			sha256: "991a81b61c8f85cfd76ae64ec31d3110f0c879ca5c9e8dd3ed9c95f28ffa0c45",
 			note: 'one output: gpt-image-2 text-to-image "Each request returns a single image.", gpt-image-2-edit reference-image-edit "Each request returns a single image."; rule constraints: gpt-image-2 size',
 		},
 		...(
@@ -609,22 +609,22 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 				[
 					"gpt-image-2-5-flare",
 					"gpt-image-2.5-flare",
-					"dd8d7b91ae605cb2bd09828223b40d642cda73f7f6fd059292109ec71f3dfc73",
+					"b33566c22ce42c9430279db537edeb7b20712210d64bc32032b81697d91ea9b3",
 				],
 				[
 					"gpt-image-2-5-sunburst",
 					"gpt-image-2.5-sunburst",
-					"bc8d1fd5b0369c87aa6f6cab174d8205c831f8569c17450c906aa9afa27c3b42",
+					"7689c95d7174e0757b486cf27957a0c9c29f8c1b66f3164ffccc723424444a07",
 				],
 				[
 					"gpt-image-2-6-flare",
 					"gpt-image-2.6-flare",
-					"e1882ffaf04e6d800fa08196437703e1b13bd1afacda57d1a00dde1af4503a0d",
+					"73dbf36980eedbf1b256727a65300fe4f6b55fbda72d07397db8d2d3a0bd083a",
 				],
 				[
 					"gpt-image-2-6-sunburst",
 					"gpt-image-2.6-sunburst",
-					"adce26494ee05a7949b77239e6dd0dd064d3d31f3abad663cd10c2d34b4aef06",
+					"c576a0740c0004053cd8585224e26732c772752371d371cb313abb2bfc048f1f",
 				],
 			] as const
 		).map(([slug, model, sha256]) => ({
@@ -635,49 +635,49 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		})),
 		{
 			url: `${image}/nano-banana-2-1.md`,
-			sha256: "1e43bf73a635e43f2e638bf247633a9468c742c3d2c329f5340e3bfcbdc164b3",
+			sha256: "1020e61a35efc681744319672d46d100dfaae0ad08280ad95f6f05e2fd8e6ca2",
 			note: "one output: nano-banana-2.1 text-to-image silent, nano-banana-2.1 reference-image-edit silent",
 		},
 		// G6b: the page's sentence on what Ideogram 4.6 Edit's reference images do.
 		{
 			url: `${image}/ideogram-v4-6-edit.md`,
-			sha256: "2ef31917bc26a43b8a076f806a261684b27e6d8ceb9c39ca2c29e4150c92685d",
+			sha256: "486e5ffadcdac0b4340ceb57df23499519a653d64fbd06da8a2ede72fddbcd55",
 			note: "roles: ideogram-v4.6-edit reference_image_urls",
 		},
 		// G13b: Kling Image 4.0's 8K size, PNG output and timing, which the 8K profile rests on.
 		{
 			url: `${image}/kling-4-0-image.md`,
-			sha256: "a6728387ab8f2a4f2d4350c2014af0cd7522348d6ff356049c93a71164901b86",
+			sha256: "7231163a89a4e449de52dcb3230b5d4de7b9f205d901d58a25ce7d5a8c87fbe7",
 			note: "rule constraints: kling-4.0-image resolution",
 		},
 		// G8: H3 Max's and H3 Max Turbo's image modes, which follow the starting frame (T4, T5).
 		{
 			url: "https://docs.poyo.ai/api-manual/video-series/h3-max.md",
-			sha256: "41b23fb871d980dd8c8b68f0b5f085dab67a1805e1301cb9deca69249f867a09",
+			sha256: "eeb89cf4bd940e772cd1f6286d34d9028eb5f79f88e47ccd905d2b3d4193b646",
 			// G8b: its reference ratios, order and naming, which H3 Max's reference note quotes.
 			note: "following: h3-max; references: h3-max reference_image_urls; ratios: h3-max reference-to-video",
 		},
 		{
 			url: "https://docs.poyo.ai/api-manual/video-series/h3-max-turbo.md",
-			sha256: "a20144bcf81d5f3d5aaf217c22a17180a31c9f446d3f5e9a20ab4ea0ce9cff25",
+			sha256: "725226b2f29c0e567028c4ddf3d5c60500d98cc5650938bfa29fd5c87e6775df",
 			note: "following: h3-max-turbo",
 		},
 		// G8: PixVerse V6 Max's image-to-video mode, which gives its one image the starting role.
 		{
 			url: "https://docs.poyo.ai/api-manual/video-series/pixverse-v6-max.md",
-			sha256: "9215de8bfd6bcf70a4c8b9cf1cc83f772ec619ffa0abb961cdb3616b387814f8",
+			sha256: "63f98400bf898f2e2bdf3a2d176895736f32ef8786260cc55be32c7c4c1c76bb",
 			note: "following: pixverse-v6-max; roles: pixverse-v6-max image_urls",
 		},
 		// G8b: Happy Horse's reference mode, whose order and naming its reference note quotes.
 		{
 			url: "https://docs.poyo.ai/api-manual/video-series/happy-horse.md",
-			sha256: "978610422b243dd37149d128509e4c609990924a3702a6de283c9858acdf9411",
+			sha256: "fe5d8d3e92e1cc5035fbf632f16627b54ae81a63e61965640006427a9e775a20",
 			note: "references: happy-horse reference_image_urls",
 		},
 		// 31c3c39: MAGI-2's and Nano Banana 3's one-output sentences, recorded with no output note.
 		{
 			url: "https://docs.poyo.ai/api-manual/video-series/magi-2.md",
-			sha256: "e559e723505ec4b88ec839f5bfe3442bbbfedd70c55f4a357203f5a7843f2f9a",
+			sha256: "fe807ae794df5ca7bc64787e775bdd8119819e358e3ae8a552aa4d99b5747b3c",
 			note: `one output: ${[
 				"text-to-video",
 				"first-frame-to-video",
@@ -692,7 +692,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		},
 		{
 			url: `${image}/nano-banana-3.md`,
-			sha256: "62c4b07f55bfb3cc913eb557aa6bd9bd866b0129c748b3f0cf62148cc138a94d",
+			sha256: "5488b2e7d3e51e8cd84575be8205ae20e6c39fa1dcc6febad3b153c6689ef16c",
 			note: `one output: ${["text-to-image", "reference-image-edit"]
 				.map(
 					(operation) =>
@@ -1338,13 +1338,13 @@ test("a 4 MiB malformed catalog entry and a flood of findings keep the report sm
 test("drift watches gpt-image-2's page, whose one-output quote and size constraints are recorded", () => {
 	const url = "https://docs.poyo.ai/api-manual/image-series/gpt-image-2.md";
 	const page = committedBaseline().pages.find((candidate) => candidate.url === url);
-	expect(page?.sha256).toBe("a275bf0e5ef120afd7d08d8880a4492ef7e61f4e5865705a11df4bb90554e3d8");
+	expect(page?.sha256).toBe("991a81b61c8f85cfd76ae64ec31d3110f0c879ca5c9e8dd3ed9c95f28ffa0c45");
 });
 
 test("drift watches kling-4.0-image's page, whose 8K output quotes are recorded and no output count", () => {
 	const url = "https://docs.poyo.ai/api-manual/image-series/kling-4-0-image.md";
 	const page = committedBaseline().pages.find((candidate) => candidate.url === url);
-	expect(page?.sha256).toBe("a6728387ab8f2a4f2d4350c2014af0cd7522348d6ff356049c93a71164901b86");
+	expect(page?.sha256).toBe("7231163a89a4e449de52dcb3230b5d4de7b9f205d901d58a25ce7d5a8c87fbe7");
 	expect(page?.note).toBe("rule constraints: kling-4.0-image resolution");
 	const changed = drift(committedBaseline(), (path) =>
 		path === mirrorPath(url) ? "changed page" : undefined,
@@ -1609,7 +1609,7 @@ describe("evidence source pages", () => {
 					kind === "rest" &&
 					url === "https://docs.poyo.ai/api-manual/video-series/veo-3-1-official.md",
 			)?.sha256,
-		).toBe("e73e8c3d5e7d073b2be127dd706bd45dae8abd209d45bbf077e4422a897e4fc5");
+		).toBe("22016a650e0cec0ba093b9b38718b236880506c507f6e679abe7da9a50cce1e2");
 		expect(mirrorPath(google)).toBe(
 			"pages/docs.cloud.google.com/gemini/platform/models/veo/3-1-generate",
 		);

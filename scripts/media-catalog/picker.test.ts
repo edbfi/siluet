@@ -84,9 +84,9 @@ test("HappyWan, added at 31c3c39, stays Review-only on its first unverified requ
 });
 
 test("Nano Banana 3 records one image from its docs page, MAGI-2 one MP4 from its model page", () => {
-	// `nano-banana-3.md` line 58 states one image per request; the note binds the page's pinned
+	// `nano-banana-3.md` line 66 states one image per request; the note binds the page's pinned
 	// SHA-256. MAGI-2's model page shows one MP4 under one model-level Output Schema (G7), and its
-	// docs page agrees ("A finished task returns one MP4 file", `magi-2.md` line 57).
+	// docs page agrees ("A finished task returns one MP4 file", `magi-2.md` line 65).
 	const docs = "https://docs.poyo.ai/api-manual/image-series/nano-banana-3.md";
 	const derived = (model: string) => rows.find((entry) => entry.model === model);
 	for (const operation of ["text-to-image", "reference-image-edit"]) {
@@ -100,7 +100,7 @@ test("Nano Banana 3 records one image from its docs page, MAGI-2 one MP4 from it
 			source: {
 				kind: "page",
 				url: docs,
-				sha256: "62c4b07f55bfb3cc913eb557aa6bd9bd866b0129c748b3f0cf62148cc138a94d",
+				sha256: "5488b2e7d3e51e8cd84575be8205ae20e6c39fa1dcc6febad3b153c6689ef16c",
 			},
 		});
 		expect(pinned.pages?.[docs]?.outputs["nano-banana-3"]?.[operation]).toContain(

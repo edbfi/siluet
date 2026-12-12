@@ -4,6 +4,8 @@ import { sql } from "drizzle-orm";
 import bundledPoyoFeed from "../../../../../pricing/v1/poyo.json";
 import h3Feed from "../../../../../tests/fixtures/h3-rate.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import { POST as queueVideo } from "../../../../routes/video/queue/+server";
+import { POST as reviewVideo } from "../../../../routes/video/review/+server";
 import { h3MaxOperation } from "../../../shared/media-catalog/registry";
 import { decodePricingFeeds, type PricingFeeds } from "../../../shared/pricing/feeds";
 import { parseVideo } from "../../../shared/video-studio/request";
@@ -11,6 +13,7 @@ import { imageJobStore } from "../../db/image-job-store";
 import { type Installation, openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
 import type { CheckFetch } from "../../providers/connection-check";
+import { reviewManualTerms } from "../../providers/poyo/review-manuals";
 import { createJobTracking } from "../jobs/tracking";
 import {
 	createVideoAccess,
@@ -39,14 +42,18 @@ afterEach(async () => {
 	await rm(directory, { recursive: true, force: true });
 });
 
-function request(duration = 5, resolution = "768p", aspect_ratio = "16:9") {
-	const parsed = parseVideo({
+function videoRequest(duration = 5, resolution = "768p", aspect_ratio = "16:9") {
+	return {
 		operationKey: h3MaxOperation.key,
 		count: 1,
 		retryLimit: 0,
 		acceptTerms: false,
 		draft: { prompt: "A blue wheel turns", duration, resolution, aspect_ratio },
-	});
+	};
+}
+
+function request(duration = 5, resolution = "768p", aspect_ratio = "16:9") {
+	const parsed = parseVideo(videoRequest(duration, resolution, aspect_ratio));
 	if (!parsed) throw new Error("Invalid H3 fixture.");
 	return parsed;
 }
@@ -136,6 +143,91 @@ test("replay after restart sends one POST", async () => {
 		video_poll_deadline: null,
 		operation: "text-to-video",
 	});
+});
+
+test("the H3 Max Queue route rejects an unused Review from before the manual re-pin and replays a claimed one", async () => {
+	const seen = calls();
+	const { store, queue } = await studio(poyo(seen, accepted));
+	await store.save("poyo", "balance-only", now, false, 0);
+	const post = <Event>(
+		handler: (event: Event) => Response | Promise<Response>,
+		path: string,
+		body: object,
+	) =>
+		handler({
+			request: new Request(`http://studio.test/video/${path}`, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify(body),
+			}),
+			locals: { owner: "owner", studio: { videoQueue: queue } },
+		} as unknown as Event);
+	const payload = videoRequest();
+	const input = request();
+	const reviewed = await post(reviewVideo, "review", payload);
+	expect(reviewed.status).toBe(200);
+	const review = (await reviewed.json()) as Awaited<ReturnType<typeof queue.review>>;
+	expect(review.blockers).toEqual([]);
+	const record = await db.use((database) => database.get<PoyoVideoAccess>(poyoAccessQuery));
+	if (!record) throw new Error("Missing Poyo.ai access fixture.");
+	const sign = await reviewSigner(db);
+	// Reviews before the re-pin signed these terms without the manual evidence digest.
+	const oldTerms = sign(
+		"video-terms-v1",
+		record.revision,
+		record.state,
+		record.checked_at,
+		review.quote,
+		review.disclosures,
+		[],
+		input.operation.save,
+	);
+	const oldReview = (id: string) => {
+		const signature = sign(
+			"video-review-v1",
+			id,
+			oldTerms,
+			"owner",
+			input.operation.key,
+			input.body,
+			1,
+			0,
+		);
+		return { token: [id, oldTerms, signature].join("."), signature };
+	};
+	const submit = (token: string) =>
+		post(queueVideo, "queue", { ...payload, token, acceptTerms: true });
+
+	const waiting = oldReview(crypto.randomUUID());
+	const stale = await submit(waiting.token);
+	expect(stale.status).toBe(409);
+	const refreshed = (await stale.json()) as { error: string; review: typeof review };
+	expect(refreshed).toMatchObject({
+		error: "stale",
+		review: { quote: review.quote, disclosures: review.disclosures },
+	});
+	expect(await imageJobStore(db).list()).toEqual([]);
+	expect(seen.urls).toEqual([]);
+
+	const claimedId = crypto.randomUUID();
+	const claimed = oldReview(claimedId);
+	const binding = sign("video-accepted-v1", claimed.signature, true);
+	await db.use((conn) =>
+		conn.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,task_id,video_terms,save_seconds)
+			VALUES(${claimedId},${binding},'poyo',${record.revision},'h3-max','text-to-video',${JSON.stringify(review.quote)},1,'completed',${now},${now},'pre_repin_task',${JSON.stringify(review.disclosures)},15)`),
+	);
+	const replay = await submit(claimed.token);
+	expect(replay.status).toBe(200);
+	expect(await replay.json()).toEqual({ jobId: claimedId });
+	expect(seen.urls).toEqual([]);
+
+	const fresh = await submit(refreshed.review.token);
+	const job = await fresh.json();
+	expect(job).toMatchObject({ jobId: expect.any(String) });
+	expect(fresh.status).toBe(200);
+	expect(await (await submit(refreshed.review.token)).json()).toEqual(job);
+	expect(seen.posts).toBe(1);
+	expect(await imageJobStore(db).list()).toHaveLength(2);
 });
 
 const gate = (until: number) =>
@@ -602,6 +694,7 @@ test.each([
 		[],
 		input.operation.save,
 		...(wide ? ["h3-max-1080p-21x9-v1"] : []),
+		...reviewManualTerms(input.operation.key),
 	);
 	expect(review.token).toBe(
 		[
