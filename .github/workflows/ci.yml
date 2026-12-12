@@ -12,9 +12,9 @@ on:
   workflow_dispatch:
   schedule: [{ cron: "43 6 * * 2" }]   # weekly audit + main revalidation; minute unique per repo
 permissions: {}
-# Only fresh PR events supersede one another. Keep reruns and main independent.
+# GitHub can queue pushes out of order. Only replace duplicate runs of the same PR head.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && github.run_attempt == '1' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-run-{0}', github.run_id) }}
+  group: ${{ github.event_name == 'pull_request' && github.run_attempt == '1' && format('ci-pr-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) || format('ci-run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == '1' }}
 jobs:
   checks:
