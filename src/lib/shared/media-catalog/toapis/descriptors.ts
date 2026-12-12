@@ -55,8 +55,7 @@ export const toapisStubPages: readonly ToapisPage[] = [
 ];
 
 /**
- * The 24 admitted pages, typed in full (G10a): each names or links the status route and states
- * one output, for 34 IDs.
+ * Each fully typed G10a page names or links the status route and states that it returns one output.
  */
 export const toapisAdmittedPages: readonly AdmittedPage[] = [
 	minimaxH3ImagePage,
