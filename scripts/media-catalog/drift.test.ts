@@ -1490,9 +1490,9 @@ test("the committed baseline attaches both digests for every reviewed video Mark
 	}
 });
 
-// Google's Gemini Omni delivery passage as read on 2026-12-10, markup removed.
+// Google's Gemini Omni delivery passage as read on 2026-12-11, markup removed.
 const geminiDelivery =
-	"When you configure &quot;delivery&quot;: &quot;uri&quot; in response_format , you must also specify gcs_uri . Omitting gcs_uri when &quot;delivery&quot; is &quot;uri&quot; returns a 400 INVALID_ARGUMENT error. Unary responses return the Cloud Storage URI in steps[].content[].uri and streaming responses return it in delta.uri . To return video bytes inline in the response instead, set &quot;delivery&quot;: &quot;inline&quot; and omit gcs_uri ( gcs_uri isn&#39;t supported when &quot;delivery&quot; is &quot;inline&quot; ). When inline delivery is used, video output is returned as a base64-encoded byte string alongside &quot;mime_type&quot;: &quot;video/mp4&quot; in steps[].content[].data (unary POST and GET ) or delta.data (SSE step.delta ). Unlike text or audio deltas, inline video isn&#39;t chunked across multiple step.delta events—each generated video is delivered as a single, complete base64 payload in one step.delta event. For large or high-resolution videos, use &quot;delivery&quot;: &quot;uri&quot; with gcs_uri to avoid large HTTP or single-event SSE response payloads.";
+	"When you configure &quot;delivery&quot;: &quot;uri&quot; in response_format , you must also specify gcs_uri . Omitting gcs_uri when &quot;delivery&quot; is &quot;uri&quot; returns a 400 INVALID_ARGUMENT error. Unary responses return the Cloud Storage URI in steps[].content[].uri and streaming responses return it in delta.uri . To return video bytes inline in the response instead, set &quot;delivery&quot;: &quot;inline&quot; and omit gcs_uri ( gcs_uri isn&#39;t supported when &quot;delivery&quot; is &quot;inline&quot; ). When inline delivery is used, video output is returned as a base64-encoded byte string alongside &quot;mime_type&quot;: &quot;video/mp4&quot; in steps[].content[].data (unary POST and GET ) or delta.data (SSE step.delta ). Unlike text or audio deltas, inline video isn&#39;t chunked across multiple step.delta events; each generated video is delivered as a single, complete base64 payload in one step.delta event. For large or high-resolution videos, use &quot;delivery&quot;: &quot;uri&quot; with gcs_uri to avoid large HTTP or single-event SSE response payloads.";
 
 describe("evidence source pages", () => {
 	const baseline = committedBaseline();
@@ -1521,7 +1521,7 @@ describe("evidence source pages", () => {
 	test("each lifted WebM example's docs page states no container, and Google's Veo 3.1 and Gemini Omni sections state MP4", () => {
 		const google = "https://docs.cloud.google.com/gemini/platform/models/veo/3-1-generate";
 		const gemini =
-			"https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/generate-videos-from-text";
+			"https://docs.cloud.google.com/gemini/platform/models/video/generate-videos-from-text";
 		expect(
 			pages
 				.filter(({ note }) => note.startsWith("example container: "))
@@ -1559,7 +1559,7 @@ describe("evidence source pages", () => {
 			},
 		]);
 		expect(mirrorPath(gemini)).toBe(
-			"pages/docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/generate-videos-from-text",
+			"pages/docs.cloud.google.com/gemini/platform/models/video/generate-videos-from-text",
 		);
 		expect(mirrorPath("https://poyo.ai/models/omni-flash")).toBe(
 			"pages/poyo.ai/models/omni-flash.html",
