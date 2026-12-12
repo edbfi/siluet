@@ -13,6 +13,12 @@ hooks-install:
 skills-install:
     DO_NOT_TRACK=1 bunx --bun skills@1.10.1 install --frozen-lockfile -a codex claude-code
 
+# Preview the latest workflow skills (--check) or ask before applying
+[no-exit-message]
+[positional-arguments]
+skills-update *args:
+    @bun scripts/skills.ts "$@"
+
 # Run all manual prek checks, including Biome migration
 check:
     prek run --all-files --hook-stage manual
