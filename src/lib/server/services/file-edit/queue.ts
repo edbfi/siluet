@@ -39,6 +39,7 @@ import type {
 	ReadQueueRow,
 } from "../../../shared/media-catalog/queue-row";
 import { seedreamRoutes } from "../../../shared/media-catalog/registry";
+import { seedream55Page } from "../../../shared/media-catalog/toapis/seedream-5.5";
 import {
 	miniImageAudioKey,
 	miniLocalFrameKey,
@@ -506,7 +507,7 @@ export async function createFileQueue(
 				["POST", fileUploadRoutes[provider], "Bearer", "multipart/form-data", "file", "default"],
 				requiresConsent,
 				...(access ? [accessBinding(access)] : []),
-				...(provider === "toapis" ? [seedreamEligibilityNote] : []),
+				...(provider === "toapis" ? [seedreamEligibilityNote, seedream55Page.markdownSha256] : []),
 				...(framing ? [framing] : []),
 			),
 		};
@@ -1089,7 +1090,7 @@ export async function createFileQueue(
 			access,
 		);
 		if (!terms) return stale([position]);
-		if (d4Blocked(row.d4, terms.bound.d4, "toapis")) return invalid;
+		if (!body.prompt || d4Blocked(row.d4, terms.bound.d4, "toapis")) return invalid;
 		const id = crypto.randomUUID();
 		const shown = wav
 			? wavPreview(body)

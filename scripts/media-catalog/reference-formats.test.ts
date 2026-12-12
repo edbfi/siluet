@@ -58,7 +58,7 @@ test("the format inventory separates local and public references with exact oper
 	expect(renderInventory(inventory)).toBe(inventory);
 });
 
-test("pending ToAPIs WebP slots stay held or excluded on their own pinned pages", () => {
+test("ToAPIs WebP slots follow operation and transport eligibility on their own pinned pages", () => {
 	const inventory = renderInventory(
 		"<!-- catalog:coverage reference-formats -->\n\n<!-- /catalog:coverage -->",
 	);
@@ -98,8 +98,13 @@ test("pending ToAPIs WebP slots stay held or excluded on their own pinned pages"
 			.filter((line) => line.startsWith(`| toapis | \`${model}\` |`));
 		expect(lines).toHaveLength(slots.length * 2);
 		for (const [operation, slot] of slots) {
-			const state = operation === "image-layer-decomposition" ? "Provider unsupported" : "Held";
 			for (const transport of ["Public URL", "Local file"]) {
+				const state =
+					operation === "image-layer-decomposition"
+						? "Provider unsupported"
+						: model.endsWith("-global") && transport === "Public URL"
+							? "Offered unchecked"
+							: "Held";
 				const record = lines.find((line) =>
 					line.includes(`\`${operation}\` | \`${slot}\` | WebP | ${transport} | ${state}`),
 				);

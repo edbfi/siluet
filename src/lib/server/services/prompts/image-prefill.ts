@@ -23,6 +23,7 @@ import { createZImageDraft, zImageSizes } from "../../../shared/image-studio/z-i
 import { canonicalSize } from "../../../shared/media-catalog/custom-size";
 import { queueRows } from "../../../shared/media-catalog/image-queue";
 import { releasedImageOperations, zImageModel } from "../../../shared/media-catalog/registry";
+import { standardPromptSupported } from "../../../shared/media-catalog/toapis/seedream-5.5";
 import type { ProviderId } from "../../../shared/providers/connections";
 import { modelRetired, prefillMessage, restoreOptions, sameModel } from "./restore-options";
 import type { PromptDraft } from "./snapshot";
@@ -116,6 +117,11 @@ function seedreamPrefill(
 		options.aspectRatio = take(saved.size, ratios) ?? options.aspectRatio;
 		options.resolution = take(saved.resolution, seedreamResolutions) ?? options.resolution;
 	} else {
+		const optimization = take(
+			saved.optimize_prompt_options,
+			standardPromptSupported ? (["standard"] as const) : [],
+		);
+		if (optimization) options.promptOptimization = optimization;
 		options.watermark = take(saved["metadata.watermark"], [false, true]) ?? options.watermark;
 		options.toapisRatio = take(saved.aspect_ratio, poyoAspectRatios);
 		const pixels = canonicalSize(saved.size);

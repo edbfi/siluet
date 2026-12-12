@@ -1879,6 +1879,7 @@ describe("frame source pages", () => {
 				["media array (Conditionally required)", "url string (Required)"],
 				["resolution string (Optional)", "duration integer (Optional)"],
 				["Reference-based Video Generation Pass in", "curl --location"],
+				["video_url string The URL of the generated video.", "request_id string"],
 			]);
 			for (const { sha256 } of [...sectionsOf(guideUrl), ...sectionsOf(apiUrl)])
 				expect(sha256).toMatch(/^[0-9a-f]{64}$/);

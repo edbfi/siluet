@@ -164,6 +164,16 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 			await expect(providers).toHaveCount(2);
 			await expect(poyo).toBeChecked();
 			await toapis.check();
+			const advanced = request.getByText("Advanced options", { exact: true });
+			await advanced.click();
+			const optimization = request.getByLabel("Prompt optimization (optional)", { exact: true });
+			await optimization.selectOption("standard");
+			await operation.selectOption("edit");
+			await poyo.check();
+			await toapis.check();
+			await operation.selectOption("generate");
+			await expect(optimization.locator("option:checked")).toHaveText("Model default");
+			await advanced.click();
 			await review.getByRole("button", { name: "Review request", exact: true }).click();
 			const absentLine = facts.getByText(
 				/^ToAPIs did not list doubao-seedream-5-5 for this key at /,

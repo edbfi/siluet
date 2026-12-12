@@ -1,19 +1,20 @@
-import {
-	layerOperation,
-	poyoLayerModel,
-	qualifiedLayerMembers,
-} from "../gallery/positioned-layers";
 // The price of a derived Poyo.ai request (catalog engine spec, Pricing). A rate applies only on an
 // exact fit: the selected feed, a basis paired with it, the row's own digest in that basis, and
 // a built request body whose values match a published tier or table cell.
 
 import { setBounds } from "../gallery/image-set";
 import { isKlingSet, klingSetRate } from "../gallery/kling-image-set";
+import {
+	layerOperation,
+	poyoLayerModel,
+	qualifiedLayerMembers,
+} from "../gallery/positioned-layers";
 import { billedTierOf } from "../media-catalog/billed-tier";
 import { imageCountFor, imagesField } from "../media-catalog/image-counts";
 import type { QueuePrice, QueueRow } from "../media-catalog/queue-row";
 import { miniVideoReferenceLimits } from "../media-catalog/toapis-mini";
 import { type FrameRole, readFrames } from "../video-studio/keyframes";
+import { wanGuidance } from "../video-studio/wan-guidance";
 import { creditUnits, formatCredits } from "./decimal";
 import type { PriceEstimate, QuotedImages } from "./estimate";
 import { isPricingClock, isPricingRecord, parsePricingInstant } from "./feed";
@@ -165,7 +166,7 @@ function requestCredits(
 		const seconds = input[price.seconds];
 		if (typeof seconds !== "number" || !Number.isSafeInteger(seconds) || seconds <= 0)
 			return "unsupported-input";
-		return { credits: credits * BigInt(seconds), maximum };
+		return { credits: credits * BigInt(seconds), maximum, each };
 	}
 	// A shipped kind takes no binding, but the per-image tier's count (`flux-3-klein`,
 	// `kling-4.0-image` text).
@@ -433,6 +434,23 @@ export function estimateCatalogPrice(
 	if (count > 1 && !readsCount(rate, row)) return unknown("count-unpriced");
 	const priced = requestCredits(rate, row, input, count);
 	if (typeof priced === "string") return unknown(priced);
+	// Poyo.ai publishes a per-second rate, but the maker's usage.duration includes the source.
+	// Requested output seconds alone cannot establish a total or maximum for G8e.
+	if (wanGuidance(row.key) && Object.hasOwn(input, "reference_video_urls")) {
+		if (rate.kind !== "per-second-table" || priced.each === undefined || priced.maximum)
+			return unknown("rate-unavailable");
+		return {
+			status: "unknown",
+			reason: "billed-seconds-unknown",
+			maxAttempts,
+			advertisedSecondRate: {
+				credits: formatCredits(priced.each),
+				sourceDate: feed.sourceDate,
+				revision: feed.revision,
+				expiresAt: new Date(expiresAt).toISOString(),
+			},
+		};
+	}
 	const perRequest = formatCredits(priced.credits);
 	// Where undelivered images are refunded, N images is the most a request is charged.
 	const refunded = count > 1 && row.price?.count?.refunded === true;

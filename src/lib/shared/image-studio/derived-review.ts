@@ -16,6 +16,7 @@ import { combinationApplies } from "../media-catalog/combination";
 import { d4Wording } from "../media-catalog/filtering";
 import { imageCountFor, imagesField } from "../media-catalog/image-counts";
 import { imageReviewRepresentatives, multipleOutputsClass } from "../media-catalog/image-verified";
+import { promptOptimizationWire } from "../media-catalog/prompt-optimization";
 import {
 	type QueueField,
 	type QueueReferences,
@@ -57,6 +58,20 @@ export const poyoSamePathSentence = (schemaSentence: string) =>
 function toapisPage(row: ReviewedRow) {
 	if (!row.page) throw new Error(`ToAPIs ${row.key.model} has no page.`);
 	return `Options from ToAPIs' model page read ${row.page.accessed} (${row.page.sha256.slice(0, 7)}).`;
+}
+
+function toapisSamePath(row: ReviewedRow) {
+	const page = toapisPage(row);
+	const set = row.key.operation === "sequential-image-set";
+	if (set && row.key.model === "doubao-seedream-4-0")
+		return `${page} This sequential set is fixture-verified on ToAPIs.`;
+	const path = set
+		? "doubao-seedream-4-0's fixture-verified sequential set"
+		: "verified minimax-h3-image";
+	const evidence = row.fields.some(({ wire }) => wire === promptOptimizationWire)
+		? "Prompt optimization was verified with recording-provider fixtures on doubao-seedream-4-5 text-to-image. This operation was not tested individually."
+		: "This model was not tested individually.";
+	return `${page} Same request path as ${path} on ToAPIs. ${evidence}`;
 }
 
 /** A verified representative's own sentence: the classes it was verified for. */
@@ -339,16 +354,7 @@ export function derivedWordingForSchema(
 		samePath: positioned
 			? `This request uses Seedream 5.5 Layer Decomposition. ${schemaSentence}`
 			: (verifiedSentence(row, schemaSentence, localGif) ??
-				(toapis
-					? `${toapisPage(row)} ${
-							// Seedream 4.0's set carries the sequential fixtures for all three sets (T3).
-							row.key.operation !== "sequential-image-set"
-								? "Same request path as verified minimax-h3-image on ToAPIs. This model was not tested individually."
-								: row.key.model === "doubao-seedream-4-0"
-									? "This sequential set is fixture-verified on ToAPIs."
-									: "Same request path as doubao-seedream-4-0's fixture-verified sequential set on ToAPIs. This model was not tested individually."
-						}`
-					: poyoSamePathSentence(schemaSentence))),
+				(toapis ? toapisSamePath(row) : poyoSamePathSentence(schemaSentence))),
 		d4: d4Wording(row.key.provider, row.d4) ?? [],
 		...(positioned && {
 			promptNote: "An empty prompt lets Poyo.ai choose which elements to separate.",

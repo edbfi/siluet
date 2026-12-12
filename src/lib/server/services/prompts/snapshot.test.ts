@@ -5,6 +5,7 @@ import {
 	validateSeedreamDraft,
 } from "../../../shared/image-studio/seedream";
 import { createClaimAdmission } from "./claims";
+import { imagePrefill } from "./image-prefill";
 import { bodySnapshot, fieldSnapshot } from "./snapshot";
 
 const key = { provider: "poyo", model: "flux", operation: "reference-image-edit" };
@@ -170,3 +171,31 @@ test("closing claim admission refuses new claims and waits for admitted ones", a
 	await closing;
 	expect(closed).toBe(true);
 });
+
+test.each(["generate", "edit"] as const)(
+	"Seedream 5.5 %s restores Standard without retaining references",
+	(operation) => {
+		const source = createSeedreamDraft("toapis", operation);
+		source.prompt = "a paper lantern";
+		source.options.promptOptimization = "standard";
+		if (operation === "edit")
+			source.references = [
+				{ kind: "url", url: "https://cdn.example.com/private.png", hostname: "cdn.example.com" },
+			];
+		const valid = validateSeedreamDraft(source);
+		if (!valid.ok) throw new Error("Missing draft");
+		const { body } = buildSeedreamRequest(valid.input, (ref) =>
+			ref.kind === "url" ? ref.url : "",
+		);
+		const { draft } = bodySnapshot("image", valid.entry.key, body);
+		expect(draft.options.optimize_prompt_options).toBe("standard");
+		expect(JSON.stringify(draft)).not.toContain("private.png");
+		expect(imagePrefill(draft, source.prompt, "poyo").composer).toMatchObject({
+			request: { provider: "toapis", options: { promptOptimization: "standard" } },
+		});
+		const invalid = { ...draft, options: { ...draft.options, optimize_prompt_options: "fast" } };
+		expect(imagePrefill(invalid, source.prompt, "toapis").composer).not.toHaveProperty(
+			"request.options.promptOptimization",
+		);
+	},
+);

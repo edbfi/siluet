@@ -37,6 +37,13 @@ for (const provider of ["poyo", "toapis"] as const) {
 					await page.goto(`${origin}/image`);
 					await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 					await page.getByLabel("Operation", { exact: true }).selectOption("edit");
+					const standard = provider === "toapis" && format === "png" && cleaning;
+					if (standard) {
+						await page.getByText("Advanced options", { exact: true }).click();
+						await page
+							.getByLabel("Prompt optimization (optional)", { exact: true })
+							.selectOption("standard");
+					}
 					const firstFile = page.getByLabel("Reference image 1", { exact: true });
 					await firstFile.setInputFiles(attached);
 					await expect(firstFile).toHaveAccessibleDescription(
@@ -100,7 +107,10 @@ for (const provider of ["poyo", "toapis"] as const) {
 					if (cleaning) expect(sent.includes(Buffer.from(localImageMarker))).toBe(false);
 					else expect(sent.equals(attached.buffer)).toBe(true);
 					expect(fixtures.submissions).toEqual([
-						providerPayload(provider, [fixtures.hosted], prompt, "4:3"),
+						{
+							...providerPayload(provider, [fixtures.hosted], prompt, "4:3"),
+							...(standard && { optimize_prompt_options: { mode: "standard" } }),
+						},
 					]);
 					assertOneSubmission();
 					await assertPrivate();

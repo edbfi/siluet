@@ -1,11 +1,11 @@
-// G8b T5: H3 Max's image references from public links, verified for the Poyo.ai video family
-// (catalog engine spec, "References", Check 13; D2 "Verification by contract family"). Each case
-// runs a derived video Review and a Queue whose body sends ordered `reference_image_urls`, through
-// the shipped tracking, automatic Save and Gallery. Every provider response is an offline fixture
-// authored from Poyo.ai's H3 Max documentation; no live call is made.
+// G8b and G8e. Exercise the Poyo.ai video family's D2 cases on H3 Max image references
+// and Wan 3.0 video guidance through Review, Queue, tracking, automatic Save and Gallery.
+// All provider responses use offline fixtures.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
+import poyo from "../../../../../pricing/v1/poyo.json";
+import poyoBasis from "../../../../../pricing/v1/poyo-basis.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { h264Aac, setField } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { derivedVerifiedOperations } from "../../../shared/media-catalog/derived-verified";
@@ -18,9 +18,11 @@ import {
 	videoQueueRevisionDate,
 } from "../../../shared/media-catalog/video-queue";
 import { videoDispositions } from "../../../shared/media-catalog/video-rules";
+import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import { derivedVideoWording } from "../../../shared/video-studio/derived-video-review";
 import { hintDisplay } from "../../../shared/video-studio/poyo-references";
+import { unknownVideoPriceAcceptance } from "../../../shared/video-studio/seedance-review";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
@@ -115,7 +117,7 @@ afterEach(async () => {
 	await rm(directory, { recursive: true, force: true });
 });
 
-async function open() {
+async function open(priced = false, removed = false) {
 	const store = providerStore(installation);
 	const jobs = createJobTracking(installation, store, {
 		fetch,
@@ -135,7 +137,11 @@ async function open() {
 		installation,
 		createVideoAccess(installation, store),
 		jobs.dispatchVideo,
-		{ now: () => now, feeds: async () => ({}) },
+		{
+			now: () => now,
+			rows: removed ? { row: () => undefined, schemas: () => undefined } : undefined,
+			feeds: async () => (priced ? { poyo: decodePoyoPricingFeed(poyo), poyoBasis } : {}),
+		},
 	);
 	await gallery.recover();
 	await saveIntentStore(installation).recoverCrashed(now);
@@ -271,25 +277,246 @@ describe("H3 Max is verified for image references", () => {
 	});
 });
 
-describe("the seven D2 cases on H3 Max references", () => {
+const standard = "wan3.0-reference-to-video";
+const prime = "wan3.0-prime-reference-to-video";
+const url = "https://motion.example.org/input.mov?s=signed-reference-sentinel%2B1#start";
+const guidance = "Use the camera movement in Video1 for a city sunrise.";
+const settings = { ...options, resolution: "720p", audio: true, seed: 0 };
+function guidanceRequest(model: string, token?: string) {
+	const operationKey = { ...key, model };
+	return {
+		operationKey,
+		draft: {
+			model,
+			operation: key.operation,
+			prompt: guidance,
+			options: settings,
+			referenceVideo: ` ${url} `,
+		},
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: !!token,
+		...(token && { token }),
+	};
+}
+const expectedVideo = (model: string) => ({
+	model,
+	input: {
+		prompt: guidance,
+		...settings,
+		reference_video_urls: [url],
+		enable_safety_checker: false,
+	},
+});
+function parse(value: unknown, action: "review" | "submit") {
+	const live = parseDerivedVideoRequest(value, action);
+	if (!live) throw new Error("Guidance request did not parse");
+	return live;
+}
+async function guidanceReview(model: string) {
+	if (!runtime) throw new Error("No runtime");
+	const review = await runtime.queue.review("owner", parse(guidanceRequest(model), "review"));
+	if (!("token" in review)) throw new Error(JSON.stringify(review));
+	return review;
+}
+async function queueVideo(model: string) {
+	if (!runtime) throw new Error("No runtime");
+	const review = await guidanceReview(model);
+	const click = parse(guidanceRequest(model, review.token), "submit");
+	const claimed = await runtime.queue.submit("owner", click);
+	if (!("jobId" in claimed)) throw new Error(JSON.stringify(claimed));
+	return { id: claimed.jobId, click, review };
+}
+describe.each([standard, prime])("%s public video guidance", (model) => {
+	test("a fresh rate is informational, consent covers the precise role and signed video URL", async () => {
+		now = Date.parse(poyo.confirmedAt);
+		runtime = await open(true);
+		const review = await guidanceReview(model);
+		expect(review).toMatchObject({
+			quote: { status: "unknown" },
+			requiresConsent: true,
+			acceptUnknown: false,
+			references: ["Reference video · motion.example.org"],
+			preview: { input: { reference_video_urls: ["[Reference video URL hidden]"] } },
+		});
+		expect(JSON.stringify(review)).not.toContain("signed-reference-sentinel");
+		expect(review.quote).toMatchObject({
+			advertisedSecondRate: { credits: model === standard ? "20" : "28" },
+		});
+		expect(review.wording.price).toContain("billed second");
+		expect(review.wording.acceptance).toBe(unknownVideoPriceAcceptance);
+		expect(review.wording.references?.join(" ")).toContain("MOV");
+		expect(review.wording.references?.join(" ")).toContain("Extend");
+		expect(review.wording.references?.join(" ")).not.toContain("image references");
+		expect(review.wording.samePath).toContain(standard);
+		expect(review.wording.samePath).toContain(videoQueueRevisionDate);
+		if (model === prime) expect(review.wording.samePath).toContain("not tested individually");
+		const click = guidanceRequest(model, review.token);
+		const { referenceVideo, ...rest } = click.draft;
+		const image = { ...click, draft: { ...rest, references: [referenceVideo] } };
+		for (const value of [
+			image,
+			{ ...click, acceptUnknown: false },
+			{ ...click, draft: { ...rest, referenceVideo: `${url}1` } },
+		])
+			expect(await runtime.queue.submit("owner", parse(value, "submit"))).toEqual({
+				error: "invalid",
+			});
+		const imageReview = await runtime.queue.review(
+			"owner",
+			parse({ ...image, token: undefined, acceptUnknown: false }, "review"),
+		);
+		expect(imageReview).toMatchObject({ quote: { status: "known" } });
+		if ("token" in imageReview)
+			expect(
+				await runtime.queue.submit(
+					"owner",
+					parse({ ...click, token: imageReview.token }, "submit"),
+				),
+			).toEqual({ error: "invalid" });
+		expect(posts).toHaveLength(0);
+		await queueVideo(model);
+		expect(posts).toEqual([expectedVideo(model)]);
+	});
+	test("a prior image claim replays unchanged after restart without the catalog row", async () => {
+		runtime = await open();
+		const {
+			draft: { referenceVideo, ...rest },
+			...value
+		} = guidanceRequest(model);
+		const image = { ...value, draft: { ...rest, references: [referenceVideo] } };
+		const review = await runtime.queue.review("owner", parse(image, "review"));
+		if (!("token" in review)) throw new Error(JSON.stringify(review));
+		const click = parse({ ...image, token: review.token, acceptUnknown: true }, "submit");
+		const claimed = await runtime.queue.submit("owner", click);
+		if (!("jobId" in claimed)) throw new Error(JSON.stringify(claimed));
+		await runtime.close();
+		await installation.close();
+		installation = await openRuntimeInstallation(directory);
+		runtime = await open(false, true);
+		expect(await runtime.queue.submit("owner", click)).toEqual(claimed);
+		expect((await summary(claimed.jobId))?.references).toEqual(["Reference image 1"]);
+		expect(posts).toHaveLength(1);
+		expect(posts[0]).toMatchObject({ input: { reference_image_urls: [url] } });
+	});
+	test("480p at both output limits uses the billed-second rate and preserves optional settings", async () => {
+		now = Date.parse(poyo.confirmedAt);
+		runtime = await open(true);
+		const value = guidanceRequest(model);
+		for (const duration of [2, 15]) {
+			const options = { ...settings, duration, resolution: "480p", seed: 2147483647, audio: false };
+			const draft = {
+				...value.draft,
+				options,
+				referenceVideo: "http://cdn.example.org/source.mp4",
+			};
+			const review = await runtime.queue.review("owner", parse({ ...value, draft }, "review"));
+			expect(review).toMatchObject({
+				quote: {
+					status: "unknown",
+					advertisedSecondRate: { credits: model === standard ? "10" : "13.6" },
+				},
+				preview: { input: options },
+				requiresConsent: true,
+			});
+		}
+		expect(posts).toHaveLength(0);
+	});
+	test.each(["MOV", "multiple"])("a billed %s result never enters Gallery", async (problem) => {
+		runtime = await open();
+		const { id } = await queueVideo(model);
+		const file = { file_type: "video", file_url: resultUrl };
+		status = () =>
+			Response.json({
+				code: 200,
+				data: {
+					task_id: taskId,
+					status: "finished",
+					credits_amount: 19,
+					files: problem === "multiple" ? [file, file] : [file],
+				},
+			});
+		media = () => {
+			const bytes = Buffer.from(h264Aac());
+			bytes.write("qt  ", 8);
+			return new Response(bytes);
+		};
+		now += 10_000;
+		await runtime.jobs.refresh(id);
+		await settle();
+		const job = await summary(id);
+		expect(job?.billing).toMatchObject({ status: "reported", credits: "19" });
+		expect(job?.library).not.toBe("saved");
+		expect(await runtime.gallery.get(id)).toBeNull();
+		expect(transfers).toBe(problem === "multiple" ? 0 : 1);
+		expect(posts).toHaveLength(1);
+	});
+	test("expiry of the informational rate invalidates consent without dispatch", async () => {
+		now = Date.parse(poyo.confirmedAt);
+		runtime = await open(true);
+		const review = await guidanceReview(model);
+		now += 31 * 86400_000;
+		expect(
+			await runtime.queue.submit("owner", parse(guidanceRequest(model, review.token), "submit")),
+		).toMatchObject({
+			error: "stale",
+			review: { quote: { status: "unknown" }, requiresConsent: true, acceptUnknown: false },
+		});
+		expect(posts).toHaveLength(0);
+	});
+	test("bad roles, malformed links and options never reach the provider", async () => {
+		runtime = await open();
+		const value = guidanceRequest(model);
+		for (const extra of [
+			{ referenceVideo: [url] },
+			{ references: [url] },
+			{ frames: [] },
+			{ referenceVideo: "http://user@example.com" },
+			{ referenceVideo: "http://localhost" },
+			{ referenceVideo: "" },
+			{ prompt: " " },
+			...[1, 16, 30].map((duration) => ({ options: { ...settings, duration } })),
+			{ options: { ...settings, resolution: "1080p" } },
+			{ options: { ...settings, aspect_ratio: "adaptive" } },
+			{ options: { ...settings, reference_image_urls: [] } },
+		]) {
+			const parsed = parseDerivedVideoRequest({ ...value, draft: { ...value.draft, ...extra } });
+			if (parsed)
+				expect(await runtime.queue.review("owner", parsed)).toMatchObject({ error: "invalid" });
+		}
+		expect(
+			parseDerivedVideoRequest({
+				...value,
+				operationKey: key,
+				draft: { ...value.draft, model: key.model },
+			}),
+		).toBeNull();
+		expect(posts).toHaveLength(0);
+	});
+});
+describe.each(["image", "video"])("D2 on Poyo.ai public %s references", (kind) => {
+	const send = kind === "image" ? queueOnce : () => queueVideo(standard);
+	const sentBody = kind === "image" ? body : () => expectedVideo(standard);
+	const labels =
+		kind === "image" ? ["Reference image 1", "Reference image 2"] : ["Reference video"];
 	test("acceptance: ordered references, an explicit ratio, no image_urls, one POST, then Save", async () => {
 		runtime = await open();
-		const { id } = await queueOnce();
-		expect(posts).toEqual([body()]);
+		const { id } = await send();
+		expect(posts).toEqual([sentBody()]);
 		const sent = posts[0] as { input: Record<string, unknown> };
 		expect(sent.input.image_urls).toBeUndefined();
-		const schemas = queueSchemas(key);
+		const schemas = queueSchemas(kind === "image" ? key : { ...key, model: standard });
 		if (!schemas) throw new Error("No schemas.");
 		expect(
 			validateBody(schemas, sent.input, reviewedRules, {
-				model: "h3-max",
+				model: kind === "image" ? "h3-max" : standard,
 				operation: "reference-to-video",
 				dispositions: videoDispositions,
 			}),
 		).toEqual([]);
 		const job = await summary(id);
 		expect(job).toMatchObject({ state: "waiting", taskId });
-		expect(job?.references).toEqual(["Reference image 1", "Reference image 2"]);
+		expect(job?.references).toEqual(labels);
 		expect(JSON.stringify(await runtime.jobs.list())).not.toContain("signed-reference-sentinel");
 		status = finished;
 		now += 10_000;
@@ -304,21 +531,23 @@ describe("the seven D2 cases on H3 Max references", () => {
 		submit = () =>
 			Response.json({ code: 400, error: { type: "file_format_error", message: "unreadable" } });
 		runtime = await open();
-		const { id, click } = await queueOnce();
+		const { id, click } = await send();
 		expect(await summary(id)).toMatchObject({
 			state: "rejected",
 			retryable: false,
 			message:
-				"The provider refused a reference image before creating a task. Check that each URL is public and readable.",
+				kind === "video"
+					? expect.stringContaining("MP4 or MOV")
+					: "The provider refused a reference image before creating a task. Check that each URL is public and readable.",
 		});
 		expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
-		expect(posts).toEqual([body()]);
+		expect(posts).toEqual([sentBody()]);
 	});
 
 	test("uncertain submission: an unreadable answer leaves the job unknown and it is never resubmitted", async () => {
 		submit = () => new Response("upstream", { status: 502 });
 		runtime = await open();
-		const { id, click } = await queueOnce();
+		const { id, click } = await send();
 		expect(await summary(id)).toMatchObject({ state: "unknown" });
 		await runtime.close();
 		await installation.close();
@@ -327,7 +556,7 @@ describe("the seven D2 cases on H3 Max references", () => {
 		expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
 		now += 60_000;
 		await runtime.jobs.refresh(id);
-		expect(posts).toEqual([body()]);
+		expect(posts).toEqual([sentBody()]);
 		expect(reads).toBe(0);
 	});
 
@@ -338,14 +567,14 @@ describe("the seven D2 cases on H3 Max references", () => {
 				{ status: 429, headers: { "retry-after": "30" } },
 			);
 		runtime = await open();
-		const { id } = await queueOnce();
+		const { id } = await send();
 		expect(await summary(id)).toMatchObject({ state: "unknown", throttled: true });
-		expect(posts).toEqual([body()]);
+		expect(posts).toEqual([sentBody()]);
 	});
 
 	test("expiry: automatic reads stop at the window, and Refresh reads the same task's status only", async () => {
 		runtime = await open();
-		const { id } = await queueOnce();
+		const { id } = await send();
 		now += 121_000;
 		await runtime.jobs.resume();
 		expect(await summary(id)).toMatchObject({ state: "waiting", canRefresh: true });
@@ -360,7 +589,7 @@ describe("the seven D2 cases on H3 Max references", () => {
 	test("failed download: three CDN failures, then Retry download saves with no POST", async () => {
 		media = () => new Response(null, { status: 404 });
 		runtime = await open();
-		const { id } = await queueOnce();
+		const { id } = await send();
 		status = finished;
 		now += 10_000;
 		await runtime.jobs.refresh(id);
@@ -381,17 +610,18 @@ describe("the seven D2 cases on H3 Max references", () => {
 
 	test("replay across restart: the same click returns the same job with no second POST", async () => {
 		runtime = await open();
-		const { id, click } = await queueOnce();
+		const { id, click } = await send();
 		await runtime.close();
 		await installation.close();
 		installation = await openRuntimeInstallation(directory);
-		runtime = await open();
+		runtime = await open(false, true);
 		expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
 		expect(await runtime.queue.submit("other", click)).toEqual({ error: "invalid" });
-		expect((await summary(id))?.references).toEqual(["Reference image 1", "Reference image 2"]);
-		expect(posts).toEqual([body()]);
+		expect((await summary(id))?.references).toEqual(labels);
+		expect(posts).toEqual([sentBody()]);
 	});
-
+});
+describe("H3 Max reference results", () => {
 	test("a 1080p 16:9 clip that comes back 1920 × 1088 is charged and held, with no retry", async () => {
 		const avc1 = "moov/trak#0/mdia/minf/stbl/stsd/avc1";
 		media = () =>

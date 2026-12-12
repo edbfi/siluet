@@ -253,12 +253,12 @@ test.each(["gpt-image-2.6-flare", "gpt-image-2.6-sunburst"])(
 	},
 );
 
-test("all 70 ToAPIs image rows accept their start, reject unknown options and queue on their own route", async () => {
+test("all 72 ToAPIs image rows accept their start, reject unknown options and queue on their own route", async () => {
 	const { toapisQueueRows } = await import("../../../shared/media-catalog/image-queue");
 	const { queueImageRows } = await import("../../../shared/media-catalog/picker");
 	const { parseDerivedRequest } = await import("../../services/queue/derived");
 	const queued = queueImageRows.filter((row) => row.provider === "toapis").map((row) => row.model);
-	expect(toapisQueueRows).toHaveLength(70);
+	expect(toapisQueueRows).toHaveLength(72);
 	for (const row of toapisQueueRows) {
 		const draft = {
 			...createDerivedDraft(row, "Morning light"),

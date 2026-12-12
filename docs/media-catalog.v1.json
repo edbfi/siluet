@@ -55,6 +55,12 @@
 			"queue": "one reviewed image request with the exact optional metadata.negative_prompt and no correlation ID or resubmission",
 			"optionCoverage": "partial"
 		},
+		"toapis-seedream-prompt-optimization": {
+			"addedSinceBaseline": true,
+			"review": "Seedream 4.5 text-to-image with optional Standard prompt optimization and the model page",
+			"queue": "one reviewed image request with metadata.optimize_prompt_options omitted or containing only the selected standard mode",
+			"optionCoverage": "partial"
+		},
 		"toapis-mini-text-scalars": {
 			"addedSinceBaseline": true,
 			"review": "optional integer seed and boolean watermark, a no-video-input token rate and Gallery limits",
@@ -105,8 +111,14 @@
 		},
 		"toapis-wan-text": {
 			"addedSinceBaseline": true,
-			"review": "the ratio wire's duration, tier and ratio with audio, watermark, prompt rewriting and optional seed, the no-lookup warning, the unstated-count and container disclosures, ToAPIs' eligibility note, unknown total and Gallery limits",
+			"review": "the ratio wire's duration, tier and ratio with audio, watermark, prompt rewriting, optional seed and optional negative prompt, the no-lookup warning, the unstated-count and container disclosures, ToAPIs' eligibility note, unknown total and Gallery limits",
 			"queue": "one signed text-to-video generation without a business ID, read only by its acknowledged task ID under the submitting key, with disable_nsfw false, unknown-total consent and zero retries",
+			"optionCoverage": "partial"
+		},
+		"toapis-wan-frames": {
+			"addedSinceBaseline": true,
+			"review": "public HTTPS starting and optional ending links by role and host, optional prompts, explicit ratio and starting-frame uncertainty, eligibility, no lookup, unstated count, unknown charge and Gallery limits",
+			"queue": "one signed request with the ordered links at 480p or 720p, disable_nsfw false and unknown-total consent, no business ID or retries, read only by its acknowledged task ID under the submitting key",
 			"optionCoverage": "partial"
 		},
 		"toapis-mini-image-audio-reference": {
@@ -197,6 +209,12 @@
 			"addedSinceBaseline": true,
 			"review": "derived closed-absent reference edit after the D4 acknowledgement: one source image and 0–4 reference images that guide the style or content, public image URLs or local JPEG and PNG files, prompt, context window, edit precision, quality, size, background and an optional seed, unknown price",
 			"queue": "one reviewed request with a balance-checked Poyo key, one upload per local file, zero retries",
+			"optionCoverage": "partial"
+		},
+		"wan3.0-video-guidance": {
+			"addedSinceBaseline": true,
+			"review": "One public video for motion guidance, 2–15 seconds at 480p or 720p on the five fixed ratios. The provider’s billed duration is unknown.",
+			"queue": "One request after unknown-price consent, zero uploads and zero retries",
 			"optionCoverage": "partial"
 		},
 		"wan3.0-text-to-video-generate": {
@@ -2502,6 +2520,7 @@
 					"route": "POST /api/generate/submit",
 					"operations": ["reference-to-video"],
 					"contract": "documented",
+					"support": { "reference-to-video": "wan3.0-video-guidance" },
 					"sources": ["wan-3-0-video"],
 					"catalogCategory": "video",
 					"d4": "declared"
@@ -2987,7 +3006,9 @@
 					"route": "POST /v1/images/generations",
 					"operations": ["text-to-image", "reference-image-edit", "sequential-image-set"],
 					"contract": "documented",
-					"sources": ["seed45"],
+					"sources": ["seed45", "imageStatus"],
+					"support": { "text-to-image": "toapis-seedream-prompt-optimization" },
+					"d4": "declared",
 					"gaps": [
 						"Image output via the advertised openai-video compatibility family is unverified."
 					]
@@ -4568,7 +4589,11 @@
 						"video-edit",
 						"video-extension"
 					],
-					"support": { "text-to-video": "toapis-wan-text" },
+					"support": {
+						"text-to-video": "toapis-wan-text",
+						"first-frame-to-video": "toapis-wan-frames",
+						"first-and-last-frame-to-video": "toapis-wan-frames"
+					},
 					"contract": "documented",
 					"sources": ["wan3.0"],
 					"d4": "declared",

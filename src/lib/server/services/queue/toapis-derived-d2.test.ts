@@ -1,13 +1,21 @@
 // D2 representatives on the derived ToAPIs image path, using offline provider fixtures.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
+import { toapisQueueRows, toapisSchemas } from "../../../../../scripts/media-catalog/toapis-derive";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
+import { derivedWording } from "../../../shared/image-studio/catalog-review";
 import { createDerivedDraft } from "../../../shared/image-studio/derived";
 import { qwenNegativePromptKey } from "../../../shared/image-studio/qwen-negative-prompt";
+import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
+import { imageQueueRowFor } from "../../../shared/media-catalog/image-queue-row";
 import type { ImageQueueRow } from "../../../shared/media-catalog/queue-row";
+import { seedream45Page } from "../../../shared/media-catalog/toapis/seedream-4.5";
+import type { PricingFeeds } from "../../../shared/pricing/feeds";
+import { toapisRateExpiryMs } from "../../../shared/pricing/toapis-feed";
 import { recordSnapshot } from "../../db/inventory-store";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
@@ -17,10 +25,11 @@ import { createAutoSave } from "../gallery/auto-save";
 import type { Transport } from "../gallery/download";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
+import { loadBundledPricing } from "../pricing/studio-feeds";
 import { imagePrefill } from "../prompts/image-prefill";
 import { type SentinelPrompts, sentinelPrompts } from "../prompts/sentinel.fixture";
 import { parseDerivedRequest } from "./derived";
-import { createSubmissionQueue } from "./submission";
+import { createSubmissionQueue, type DerivedQueueOptions } from "./submission";
 
 const start = 1_800_000_000_000;
 const credential = ["fixture", "toapis", "h3", "key"].join("-");
@@ -36,6 +45,11 @@ const prompt = "A glass lantern on a mossy stone, morning mist";
 // (470–475, 530), and 30-day image retention (514–522).
 // https://docs.toapis.com/docs/en/api-reference/tasks/image-status.md
 // 6dca954ba6183d5f22e30727f51f420ba2dcfe80988aca5ee2e14d9925e81a6f
+// Seedream 4.5 (2026-12-09), 143–152, 163 and 263–318: Standard, one output, omission.
+// Lines 198–259 cover the task and result, with the same status guide as Qwen above.
+// https://docs.toapis.com/docs/en/api-reference/images/seedream-4.5/generation.md
+// 4ed5f0ff1f68fa39e0138a390a15475d85e358c3ebfab17893bc17c794c4c671
+const optimization = "metadata.optimize_prompt_options";
 const negativeMarker = "orchard diffraction sentinel";
 const negative = `  Avoid ${negativeMarker}\nand grain.  `;
 const negativeWire = "metadata.negative_prompt";
@@ -46,8 +60,14 @@ describe.each([
 	[qwenNegativePromptKey.model, qwenNegativePromptKey.operation],
 	// Same request and task contract on Pro; only the standard key qualifies the class.
 	["qwen-image-3.0-pro", "text-to-image"],
+	["doubao-seedream-4-5", "text-to-image"],
+	["doubao-seedream-5-0", "text-to-image"],
+	["doubao-seedream-5-0-pro", "text-to-image"],
+	["doubao-seedream-5-0-pro-global", "text-to-image"],
 ] as const)("%s %s", (model, operation) => {
-	const qwen = model !== "minimax-h3-image";
+	const qwen = model.startsWith("qwen-");
+	const seedream = model.startsWith("doubao-seedream-");
+	const representative = model === "doubao-seedream-4-5";
 	const key = {
 		provider: "toapis",
 		model,
@@ -68,7 +88,22 @@ describe.each([
 		"metadata.prompt_extend": true,
 		[negativeWire]: negative,
 	};
-	const options = qwen ? qwenOptions : h3Options;
+	const defaults = {
+		size: "1:1",
+		"metadata.resolution": "2K",
+		"metadata.watermark": false,
+		...(!representative && { "metadata.output_format": "png" }),
+	};
+	const metadata = {
+		resolution: "2K",
+		watermark: false,
+		...(!representative && { output_format: "png" }),
+	};
+	const options: Record<string, string | boolean | number> = seedream
+		? { ...defaults, [optimization]: "standard" }
+		: qwen
+			? qwenOptions
+			: h3Options;
 	const links = Array.from(
 		{ length: 16 },
 		(_, index) => `https://media.example.net/ref-${index}.png`,
@@ -80,14 +115,16 @@ describe.each([
 	const body = {
 		model: key.model,
 		prompt,
-		...(qwen
-			? {
-					size: "1:1",
-					resolution: "2K",
-					watermark: false,
-					metadata: { prompt_extend: true, negative_prompt: negative },
-				}
-			: h3Options),
+		...(seedream
+			? { size: "1:1", metadata: { ...metadata, optimize_prompt_options: { mode: "standard" } } }
+			: qwen
+				? {
+						size: "1:1",
+						resolution: "2K",
+						watermark: false,
+						metadata: { prompt_extend: true, negative_prompt: negative },
+					}
+				: h3Options),
 		n: 1,
 		disable_nsfw: false,
 		...(operation === "reference-image-edit" && {
@@ -144,7 +181,7 @@ describe.each([
 		transfers = 0;
 		submit = () =>
 			Response.json(
-				qwen
+				qwen || seedream
 					? {
 							id: taskId,
 							object: "generation.task",
@@ -180,7 +217,10 @@ describe.each([
 		await rm(directory, { recursive: true, force: true });
 	});
 
-	async function open(removed = false) {
+	async function open(
+		overrides: DerivedQueueOptions = {},
+		loadFeeds: () => Promise<PricingFeeds> = async () => ({}),
+	) {
 		const store = providerStore(installation);
 		const jobs = createJobTracking(installation, store, {
 			fetch,
@@ -200,13 +240,13 @@ describe.each([
 			installation,
 			store.credential,
 			jobs,
-			async () => ({}),
+			loadFeeds,
 			() => now,
 			undefined,
 			undefined,
 			{
 				prompts: sentinel?.claims,
-				...(removed && { rows: { row: () => undefined, schemas: () => undefined } }),
+				...overrides,
 			},
 		);
 		await gallery.recover();
@@ -277,8 +317,19 @@ describe.each([
 		expect(posts).toHaveLength(1);
 	});
 
-	// Pro shares the standard model's recovery path. Only its request body differs.
-	if (model === "qwen-image-3.0-pro") return;
+	if (seedream)
+		test("Model default omits optimization on the wire and in the saved draft", async () => {
+			sentinel = sentinelPrompts(installation);
+			runtime = await open();
+			const { id } = await queueOnce(defaults);
+			await sentinel.settle();
+			const saved = await sentinel.store.read(id);
+			if (!saved?.prompt) throw new Error("Missing Seedream draft");
+			expect(JSON.parse(saved.draft).options).not.toHaveProperty([optimization]);
+			expect(posts).toEqual([{ ...body, metadata }]);
+		});
+	// Siblings share the representative's recovery path.
+	if (model === "qwen-image-3.0-pro" || (seedream && !representative)) return;
 
 	test("confirmed rejection: one POST, the job is rejected and nothing is resent", async () => {
 		submit = () =>
@@ -338,15 +389,15 @@ describe.each([
 		await runtime.jobs.resume();
 		expect(await summary(id)).toMatchObject({ state: "waiting", canRefresh: true });
 		expect(reads).toBe(0);
-		status = qwen ? () => finished(start) : finished;
+		status = qwen || seedream ? () => finished(start) : finished;
 		await runtime.jobs.refresh(id);
 		await settle();
 		expect(reads).toBe(1);
 		expect(await summary(id)).toMatchObject({
 			state: "completed",
-			library: qwen ? "expired" : "saved",
+			library: qwen || seedream ? "expired" : "saved",
 		});
-		if (qwen) expect(transfers).toBe(0);
+		if (qwen || seedream) expect(transfers).toBe(0);
 		expect(posts).toHaveLength(1);
 	});
 
@@ -423,12 +474,112 @@ describe.each([
 		await runtime.close();
 		await installation.close();
 		installation = await openRuntimeInstallation(directory);
-		runtime = await open(true);
+		runtime = await open({ rows: { row: () => undefined, schemas: () => undefined } });
 		expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
 		expect(await runtime.queue.submit("other", click)).toEqual({ error: "invalid" });
 		expect(posts).toEqual([body]);
 	});
 
+	if (representative) {
+		test("a price expiring between Review and Queue requires fresh consent before any transfer", async () => {
+			const bundled = await loadBundledPricing("toapis");
+			if (bundled?.provider !== "toapis") throw new Error("Missing ToAPIs feed");
+			// Move the entire observation window so the reviewed rate expires in one second.
+			const shift = start + 1000 - toapisRateExpiryMs(bundled, model);
+			const observedAt = new Date(Date.parse(bundled.observedAt) + shift)
+				.toISOString()
+				.replace(".000Z", "Z");
+			const toapis = { ...bundled, observedAt };
+			runtime = await open({}, async () => ({ toapis }));
+			const input = parseDerivedRequest(request(), "review");
+			if (!input) throw new Error("Invalid Seedream draft");
+			const review = await runtime.queue.review("owner", input);
+			if (!("token" in review)) throw new Error("Missing Seedream Review");
+			expect(review.quote).toMatchObject({ status: "known", usd: { perRequest: "0.0357" } });
+			const click = parseDerivedRequest(
+				{ ...request(review.token), acceptUnknown: false },
+				"submit",
+			);
+			if (!click) throw new Error("Invalid Seedream click");
+			now = toapisRateExpiryMs(toapis, model);
+			expect(now - start).toBe(1000);
+			expect(await runtime.queue.submit("owner", click)).toMatchObject({
+				error: "stale",
+				review: {
+					quote: { status: "unknown", reason: "expired-feed" },
+					requiresConsent: true,
+					acceptUnknown: false,
+				},
+			});
+			expect(await runtime.jobs.list()).toEqual([]);
+			expect(posts).toEqual([]);
+		});
+
+		test("a prior claim replays and saves after restart while an unused prior Review expires", async () => {
+			const previous = {
+				...seedream45Page,
+				fields: seedream45Page.fields.filter((field) => field.wire !== optimization),
+			};
+			const row = toapisQueueRows([previous]).find(
+				(candidate) => candidate.key.operation === "text-to-image",
+			);
+			if (!row) throw new Error("Missing prior Seedream contract");
+			const schemas = toapisSchemas(row, previous);
+			const contract = createHash("sha256").update(canonicalJson({ row, schemas })).digest("hex");
+			expect(contract).toBe("a87f7626ab3e0ec6d541ea1a71540b5742b236827deecec9fca2198cc204abc1");
+			runtime = await open({
+				rows: { row: () => imageQueueRowFor([row], row.key), schemas: () => schemas },
+				contracts: () => contract,
+				wording: (row, options) => ({
+					...derivedWording(row, options),
+					samePath:
+						"Options from ToAPIs' model page read 2026-12-09 (4ed5f0f). Same request path as verified minimax-h3-image on ToAPIs. This model was not tested individually.",
+				}),
+			});
+			const input = parseDerivedRequest(request(undefined, defaults), "review");
+			if (!input) throw new Error("Invalid previous draft");
+			const unused = await runtime.queue.review("owner", input);
+			if (!("token" in unused)) throw new Error("Missing prior Review");
+			const stale = parseDerivedRequest(request(unused.token, defaults), "submit");
+			if (!stale) throw new Error("Invalid previous click");
+			const { click, id } = await queueOnce(defaults);
+			await runtime.close();
+			await installation.close();
+			installation = await openRuntimeInstallation(directory);
+			runtime = await open();
+			expect(await runtime.queue.submit("owner", stale)).toMatchObject({ error: "stale" });
+			expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
+			status = finished;
+			now += 10_000;
+			await runtime.jobs.refresh(id);
+			await settle();
+			expect(await summary(id)).toMatchObject({ state: "completed", library: "saved" });
+			expect(await runtime.jobs.list()).toHaveLength(1);
+			expect(posts).toEqual([{ ...body, metadata }]);
+		});
+
+		test("Run again restores the scalar choice and Save prompts opt-out leaves no private data", async () => {
+			sentinel = sentinelPrompts(installation);
+			submit = () =>
+				Response.json({ error: { code: "invalid_request", message: prompt } }, { status: 400 });
+			runtime = await open();
+			const { id } = await queueOnce();
+			await sentinel.expectOnlyInPrompts([prompt]);
+			const saved = await sentinel.store.read(id);
+			if (!saved?.prompt) throw new Error("Missing saved draft");
+			const draft = JSON.parse(saved.draft);
+			expect(draft.options[optimization]).toBe("standard");
+			expect(imagePrefill(draft, saved.prompt, "toapis")).toMatchObject({
+				composer: { request: { options: { [optimization]: "standard" } } },
+			});
+			expect(JSON.stringify(await summary(id))).not.toContain(prompt);
+			await sentinel.turnOffAndExpectNone([prompt]);
+			expect((await queueOnce()).id).not.toBe(id);
+			await sentinel.expectNone([prompt]);
+			sentinel.expectQuiet([prompt]);
+			expect(posts).toEqual([body, body]);
+		});
+	}
 	if (qwen) {
 		test.each(["", " \t\n "])(
 			"a blank negative prompt (%j) is absent from the dispatched metadata",

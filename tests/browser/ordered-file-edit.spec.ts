@@ -73,10 +73,24 @@ for (const provider of ["poyo", "toapis"] as const) {
 				"completed",
 				async ({ origin, fixtures, restart, assertPrivate, assertOneSubmission }) => {
 					if (!cleaning) await turnCleaningOff(page, origin);
+					const standard = provider === "toapis" && cleaning;
+					if (standard) {
+						await page.goto(`${origin}/settings/privacy`);
+						const save = page.getByRole("switch", { name: "Save prompts" });
+						await save.click();
+						await page.getByRole("button", { name: "Turn off and delete" }).click();
+						await expect(save).not.toBeChecked();
+					}
 					const first = await markedFile("png");
 					const last = await markedFile("jpeg", 1);
 					const before = fixtures.requests.length;
 					const { review, file, inspect, queue, consent } = await openEdit(page, origin);
+					if (standard) {
+						await page.getByText("Advanced options", { exact: true }).click();
+						await page
+							.getByLabel("Prompt optimization (optional)", { exact: true })
+							.selectOption("standard");
+					}
 					await file(1).setInputFiles(first);
 					await expect(file(1)).toHaveAccessibleDescription(ready(cleaning));
 					await chooseUrl(page, 2, signedReference);
@@ -147,6 +161,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 						timeout: 30_000,
 					});
 					await expect(job.getByText("3 references · 2 files")).toBeVisible();
+					if (standard) await expect(job).toContainText("Prompt not saved.");
 					await expect(
 						job.getByRole("list", { name: "File uploads" }).getByRole("listitem"),
 					).toHaveText(["Reference 1 · File uploaded", "Reference 3 · File uploaded"]);
@@ -160,12 +175,15 @@ for (const provider of ["poyo", "toapis"] as const) {
 						else expect(sent.equals(attached.buffer)).toBe(true);
 					}
 					expect(fixtures.submissions).toEqual([
-						providerPayload(
-							provider,
-							[fixtures.hostedFor(1), signedReference, fixtures.hostedFor(2)],
-							prompt,
-							"4:3",
-						),
+						{
+							...providerPayload(
+								provider,
+								[fixtures.hostedFor(1), signedReference, fixtures.hostedFor(2)],
+								prompt,
+								"4:3",
+							),
+							...(standard && { optimize_prompt_options: { mode: "standard" } }),
+						},
 					]);
 					assertOneSubmission();
 					await assertPrivate();

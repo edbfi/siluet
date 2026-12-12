@@ -505,6 +505,7 @@ describe("Wan 3.0's two text rows", () => {
 				"watermark",
 				"prompt_extend",
 				"seed",
+				"metadata.negative_prompt",
 			]);
 			expect(row.cells?.fields).toEqual(["resolution", "ratio"]);
 			// Every documented field is typed: sent, fixed, or recorded with why it is left out. The
@@ -518,7 +519,7 @@ describe("Wan 3.0's two text rows", () => {
 				["reference_images", 120, "another operation's media"],
 				["video_list", 126, "another operation's media"],
 				["audio_with_roles", 138, "another operation's media"],
-				["metadata", 145, "held"],
+				["metadata.media", 145, "another operation's media"],
 			]);
 			for (const field of recorded) {
 				// An alias's quote names it beside the canonical field it stands for.

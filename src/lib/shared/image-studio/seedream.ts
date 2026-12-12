@@ -7,7 +7,7 @@ import {
 	seedreamOperation,
 	seedreamRoutes,
 } from "../media-catalog/registry";
-import { seedream55Formats } from "../media-catalog/toapis/seedream-5.5";
+import { seedream55Formats, standardPromptSupported } from "../media-catalog/toapis/seedream-5.5";
 import {
 	parseReferenceUrl,
 	publicReferenceUrlError,
@@ -51,6 +51,7 @@ export type SeedreamDraft = {
 		/** One of the provider's offered formats, sent verbatim. */
 		outputFormat: string;
 		watermark: boolean;
+		promptOptimization?: "standard";
 	};
 };
 
@@ -77,6 +78,7 @@ export type SeedreamReviewInput = CommonReviewInput &
 				resolution?: Resolution;
 				aspectRatio?: SeedreamRatio;
 				watermark: boolean;
+				promptOptimization?: "standard";
 		  }
 	);
 
@@ -156,7 +158,7 @@ function pixelSize(width: number | undefined, height: number | undefined): Pixel
 export function validateSeedreamDraft(
 	draft: SeedreamDraft,
 	eligibleProviders: readonly SeedreamProvider[] = releasedProviders,
-	allowClaimedPrompt = false,
+	allowReplay = false,
 ): DraftValidation {
 	const { provider, operation, options } = draft;
 	const entry = provider && seedreamOperation(provider, operation);
@@ -165,6 +167,14 @@ export function validateSeedreamDraft(
 	}
 
 	const errors: DraftErrors = {};
+	const staleOptimization = options.promptOptimization === "standard" && !standardPromptSupported;
+	if (
+		options.promptOptimization !== undefined &&
+		(provider !== "toapis" ||
+			options.promptOptimization !== "standard" ||
+			(staleOptimization && !allowReplay))
+	)
+		errors.provider = "Prompt optimization is unavailable for this request.";
 	const prompt = draft.prompt.trim();
 	const { min, max } = poyoPromptLimits;
 	if (!prompt) {
@@ -176,7 +186,7 @@ export function validateSeedreamDraft(
 		}
 	}
 	const overPromptLimit = provider === "toapis" && Array.from(prompt).length > toapisPromptMax;
-	if (overPromptLimit && !allowClaimedPrompt)
+	if (overPromptLimit && !allowReplay)
 		errors.prompt = `Use up to ${toapisPromptMax.toLocaleString("en-US")} characters for this request.`;
 
 	const references: SeedreamReference[] = [];
@@ -249,7 +259,7 @@ export function validateSeedreamDraft(
 				: { size };
 	return {
 		ok: true,
-		...(overPromptLimit && { replayOnly: true as const }),
+		...((overPromptLimit || staleOptimization) && { replayOnly: true as const }),
 		entry,
 		input: {
 			...input,
@@ -257,6 +267,7 @@ export function validateSeedreamDraft(
 			model: seedreamRoutes.toapis.model,
 			...framing,
 			...(ratio && options.sizeMode !== "preset" && { aspectRatio: ratio }),
+			...(options.promptOptimization && { promptOptimization: options.promptOptimization }),
 			watermark,
 		},
 	};
@@ -299,6 +310,9 @@ export function buildSeedreamRequest(
 			...(input.resolution !== undefined && { resolution: input.resolution }),
 			...(input.aspectRatio !== undefined && { aspect_ratio: input.aspectRatio }),
 			disable_nsfw: false,
+			...(input.promptOptimization && {
+				optimize_prompt_options: { mode: input.promptOptimization },
+			}),
 			metadata: { ...output, watermark: input.watermark },
 			...references,
 		},

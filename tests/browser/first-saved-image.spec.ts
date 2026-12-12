@@ -47,7 +47,8 @@ for (const path of ["poyo", "toapis", "z-image generate", "z-image edit"] as con
 		const respond = jobResponses();
 		let firstStatus = true;
 		const fixtures = startProviderFixtures(async (request, path) => {
-			if (path === "/poyo/submit") observedBodies.push(await request.clone().json());
+			if (path === "/poyo/submit" || path === "/toapis/submit")
+				observedBodies.push(await request.clone().json());
 			// The edit's completing read carries no usable link, so Jobs offers Retry download.
 			if (edit && path === "/poyo/status/poyo-fixture-1" && firstStatus) {
 				firstStatus = false;
@@ -88,6 +89,10 @@ for (const path of ["poyo", "toapis", "z-image generate", "z-image edit"] as con
 				await page.emulateMedia({ colorScheme: null });
 				await expect(page.getByRole("button", { name: "Queue 1 request" })).toBeDisabled();
 				await picker.selectOption("seedream-5.5");
+				await page.getByText("Advanced options", { exact: true }).click();
+				const optimization = page.getByLabel("Prompt optimization (optional)", { exact: true });
+				await expect(optimization.locator("option:checked")).toHaveText("Model default");
+				await optimization.selectOption("standard");
 				await expect(page.getByLabel("Prompt", { exact: true })).toHaveValue(prompt);
 			}
 			if (zImage) {
@@ -202,6 +207,17 @@ for (const path of ["poyo", "toapis", "z-image generate", "z-image edit"] as con
 					},
 				]);
 			}
+			if (provider === "toapis")
+				expect(observedBodies).toEqual([
+					{
+						model: "doubao-seedream-5-5",
+						prompt,
+						size: "3K",
+						disable_nsfw: false,
+						metadata: { background: "auto", output_format: "png", watermark: false },
+						optimize_prompt_options: { mode: "standard" },
+					},
+				]);
 			// Siluet saves without a click; there is no Save button.
 			const library = article.locator("[data-library]");
 			await expect(article.getByRole("button", { name: "Save to Gallery" })).toHaveCount(0);
@@ -257,7 +273,7 @@ for (const path of ["poyo", "toapis", "z-image generate", "z-image edit"] as con
 					safeLogs((await readFile(join(dir, name))).toString("latin1"));
 			}
 			server = await startStudio(dir, port, false, fixtures.env);
-			if (zImage) {
+			if (zImage || provider === "toapis") {
 				const replay = await ownerRequest(page).post(`${origin}/image/queue`, {
 					headers: { origin },
 					data: submitted,

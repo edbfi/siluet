@@ -1,4 +1,5 @@
 import { imagesField } from "../media-catalog/image-counts";
+import { promptOptimizationWire } from "../media-catalog/prompt-optimization";
 import type { ComposerRow } from "../media-catalog/queue-row";
 import type { DerivedDraft } from "./derived";
 import { slotPlaceholder } from "./file-edit";
@@ -15,7 +16,9 @@ export function buildToapisDerivedTemplate(row: ComposerRow, draft: DerivedDraft
 	const metadata: Options = {};
 	for (const { wire } of row.fields) {
 		if (!Object.hasOwn(draft.options, wire)) continue;
-		if (wire.startsWith("metadata.")) metadata[wire.slice(9)] = draft.options[wire];
+		if (wire === promptOptimizationWire)
+			metadata.optimize_prompt_options = { mode: draft.options[wire] };
+		else if (wire.startsWith("metadata.")) metadata[wire.slice(9)] = draft.options[wire];
 		else top[wire] = draft.options[wire];
 	}
 	if (row.key.operation === "sequential-image-set") {

@@ -78,7 +78,12 @@ test("the access note says what Siluet checked and what Poyo.ai does not publish
 });
 
 test("Poyo.ai video classes ignore ToAPIs representatives", () => {
-	expect(videoQualifiedClasses()).not.toContain("reference video");
+	expect(videoQualifiedClasses()).toContain("reference video");
+	expect(
+		videoQualifiedClasses(
+			derivedVerifiedOperations.filter(({ key }) => key.model !== "wan3.0-reference-to-video"),
+		),
+	).not.toContain("reference video");
 	expect(videoQualifiedClasses()).toContain("image references");
 });
 

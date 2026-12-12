@@ -1,4 +1,4 @@
-// Poyo.ai image references in the built app (G8b): H3 Max's derived reference mode sits beside its
+// Poyo.ai image and video references in the built app (G8b, G8e). H3 Max sits beside its
 // shipped text-to-video. The journey reviews two public reference links that nothing opens, queues
 // one request against offline provider fixtures, saves the one video automatically and reopens it
 // offline after a restart.
@@ -396,3 +396,116 @@ test("Seedance 2.5 Flash reference-to-video after the D4 acknowledgement: no fil
 		await rm(directory, { recursive: true, force: true });
 	}
 });
+
+for (const model of ["wan3.0-reference-to-video", "wan3.0-prime-reference-to-video"]) {
+	test(`${model} guides one clip, requires fresh consent on role changes, saves and reopens offline`, async ({
+		page,
+	}) => {
+		test.setTimeout(150_000);
+		const directory = await createOwnerDirectory();
+		const bytes = h3MaxShape();
+		const sent: unknown[] = [];
+		const fixture = poyoFixtures(bytes, sent);
+		const source = `https://${referenceHost}/clip.mov?sig=video-private%2B1#start`;
+		const prompt = "Use the camera movement in Video1 for a city sunrise.";
+		const reads: string[] = [];
+		let server: Studio | undefined;
+		try {
+			server = await startStudio(directory, "0", false, fixture.env);
+			const { origin, port } = server.origin;
+			await page.route("**/*", (route) => {
+				const url = route.request().url();
+				if (new URL(url).origin === origin) return route.continue();
+				reads.push(url);
+				return route.abort();
+			});
+			await signInWithPoyo(page, server);
+			await page.goto(`${origin}/video`);
+			await page.getByLabel("Video model and provider").selectOption(model);
+			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+			const role = page.getByLabel("Reference type");
+			const review = page.getByRole("region", { name: "Review", exact: true });
+			const request = page.getByRole("button", { name: "Review request" });
+			const accept = review.getByRole("checkbox", { name: /I accept/ });
+			await page.getByRole("textbox", { name: "Reference image 1" }).fill(source);
+			await request.click();
+			await expect(review).toContainText("Estimated");
+			await accept.check();
+			await role.selectOption("video");
+			const input = page.getByRole("textbox", { name: "Reference video", exact: true });
+			await expect(request).toHaveAccessibleDescription(
+				/Queue sends the full video link to Poyo.ai/,
+			);
+			await expect(input).toHaveValue("");
+			await input.fill(source);
+			await request.click();
+			await expect(review).toContainText("Total unknown");
+			await expect(review).toContainText(
+				model.includes("prime") ? "28 credits per billed second" : "20 credits per billed second",
+			);
+			await expect(review).toContainText("Poyo.ai may pass through a MOV");
+			await expect(review).toContainText("extend", { ignoreCase: true });
+			if (model.includes("prime"))
+				await expect(review).toContainText("Prime was not tested individually.");
+			await expect(review).not.toContainText("video-private");
+			await expect(accept).not.toBeChecked();
+			const queue = review.getByRole("button", { name: "Queue 1 request" });
+			await expect(queue).toBeDisabled();
+			await accept.check();
+			await role.selectOption("image");
+			await expect(queue).toHaveCount(0);
+			const duration = page.getByRole("combobox", { name: "Duration (seconds)" });
+			await duration.selectOption("30");
+			await role.selectOption("video");
+			await expect(input).toHaveValue(source);
+			await expect(duration).toHaveValue("30");
+			await expect(page.getByText("Choose 2–15 seconds for video guidance.")).toBeVisible();
+			await duration.selectOption("5");
+			await request.click();
+			await expect(accept).not.toBeChecked();
+			await accept.check();
+			await queue.click();
+			await expect(page).toHaveURL(/\/jobs#job-/);
+			const article = page.getByRole("article");
+			await expect(article).toContainText("Reference video");
+			await expect(article).not.toContainText(referenceHost);
+			const open = article.getByRole("link", { name: "Open saved video" });
+			await expect(open).toBeVisible({ timeout: 25_000 });
+			await open.click();
+			await expect(page).toHaveURL(/\/gallery\/[0-9a-f-]+$/);
+			const path = new URL(page.url()).pathname;
+			expect(server.diagnostics()).not.toContain("video-private");
+			await server.stop();
+			server = await startStudio(directory, port, false, fixture.env);
+			await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
+				headers: { origin, accept: "text/html" },
+				form: { provider: "poyo" },
+			});
+			await page.goto(origin + path);
+			const video = page.getByLabel("Saved video playback");
+			await seekThenPlay(page, video);
+			expect(
+				await (await ownerRequest(page).get(`${origin + path}/media?download=1`)).body(),
+			).toEqual(Buffer.from(bytes));
+			expect(sent).toEqual([
+				{
+					model,
+					input: {
+						prompt,
+						resolution: "720p",
+						aspect_ratio: "16:9",
+						duration: 5,
+						audio: true,
+						reference_video_urls: [source],
+						enable_safety_checker: false,
+					},
+				},
+			]);
+			expect(reads.filter((url) => url.includes(referenceHost))).toEqual([]);
+		} finally {
+			await server?.stop();
+			fixture.stop();
+			await rm(directory, { recursive: true, force: true });
+		}
+	});
+}

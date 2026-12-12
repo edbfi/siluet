@@ -144,15 +144,10 @@ export const seedream50Page: AdmittedPage = {
 		},
 		{
 			wire: "metadata.optimize_prompt_options",
-			kind: "construct",
-			quote: {
-				line: 163,
-				quote: "**metadata.optimize_prompt_options (object)**",
-			},
-			gap: {
-				state: "pending",
-				reason: "uses nested object",
-			},
+			kind: "enum",
+			quote: { line: 168, quote: "- `mode` (string): Optimization mode, supports `standard`" },
+			values: ["standard"],
+			optional: true,
 		},
 		{
 			wire: "metadata.watermark",

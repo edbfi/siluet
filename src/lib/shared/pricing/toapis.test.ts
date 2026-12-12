@@ -542,6 +542,8 @@ test.each([
 	{ size: "2K", metadata: { watermark: true } },
 	{ size: "2K", resolution: "1K" },
 	{ size: "2K", unknown: true },
+	{ size: "2K", optimize_prompt_options: { mode: "fast" } },
+	{ size: "2K", optimize_prompt_options: { mode: "standard", extra: true } },
 ])("keeps an uncovered image request unknown %#", (options) => {
 	expect(estimatePrice(decodeToapisPricingFeed(toapisRates), { ...image, options }, now)).toEqual({
 		status: "unknown",
@@ -1058,4 +1060,22 @@ test("Flash edit shows only the fresh Flash rate for one video at the selected t
 		expect(
 			estimatePrice(feed, { ...input, sourceKinds, sourceCount: sourceKinds.length }, now),
 		).toMatchObject({ status: "unknown", reason: "unsupported-input" });
+});
+
+test("Seedream 5.5 Standard leaves the text and edit quotes unchanged", () => {
+	const feed = decodeToapisPricingFeed(toapisRates);
+	for (const priced of [image, { ...image, operation: "edit" as const, sourceCount: 2 }]) {
+		const quote = estimatePrice(feed, priced, now);
+		expect(quote.status).toBe("known");
+		expect(
+			estimatePrice(
+				feed,
+				{
+					...priced,
+					options: { ...priced.options, optimize_prompt_options: { mode: "standard" } },
+				},
+				now,
+			),
+		).toEqual(quote);
+	}
 });

@@ -7,11 +7,15 @@ export const seedream55Formats = { values: ["png", "jpeg"], default: "png" } as 
  * `metadata.output_format`. G10a completes this descriptor with the page's other fields.
  * The digest is the SHA-256 of the page's Markdown rendering (`<url>.md`).
  */
-export const seedream55Page = {
+const source = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation",
 	accessed: "2026-12-09",
 	markdownSha256: "fe5805e163b2e64116a9965e191eb59ce389980086dd89f973bd6f3c7c903226",
 	models: ["doubao-seedream-5-5"],
+} as const;
+
+export const seedream55Page = {
+	...source,
 	outputFormat: {
 		field: "metadata.output_format",
 		...seedream55Formats,
@@ -19,6 +23,11 @@ export const seedream55Page = {
 			"Accepts `png` or `jpeg`, defaulting to `png`. Transparency requires PNG and rejects JPEG.",
 	},
 } as const;
+
+// Review the optional Standard mode again when the provider page changes.
+const reviewedStandardDigest: string =
+	"fe5805e163b2e64116a9965e191eb59ce389980086dd89f973bd6f3c7c903226";
+export const standardPromptSupported = seedream55Page.markdownSha256 === reviewedStandardDigest;
 
 /**
  * Fields used by coverage and drift. The shipped Seedream 5.5 composer owns the offered
@@ -31,10 +40,7 @@ export const seedream55Page = {
  * 162). Shipped Seedream sends none of those and its feed already charges each reference.
  */
 export const seedream55Descriptor: AdmittedPage = {
-	url: "https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation",
-	accessed: "2026-12-09",
-	markdownSha256: "fe5805e163b2e64116a9965e191eb59ce389980086dd89f973bd6f3c7c903226",
-	models: ["doubao-seedream-5-5"],
+	...source,
 	status: {
 		names: [
 			{
@@ -139,16 +145,14 @@ export const seedream55Descriptor: AdmittedPage = {
 		},
 		{
 			wire: "optimize_prompt_options",
-			kind: "construct",
+			kind: "enum",
 			quote: {
 				line: 111,
 				quote:
 					'Prompt optimization options. Use `{"mode": "standard"}`. Seedream 5.5 rejects `fast`.',
 			},
-			gap: {
-				state: "pending",
-				reason: "uses nested object",
-			},
+			optional: true,
+			values: ["standard"],
 		},
 		{
 			wire: "metadata.output_format",

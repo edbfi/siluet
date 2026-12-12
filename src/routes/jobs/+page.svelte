@@ -18,6 +18,7 @@ import { pickerToken } from "#lib/shared/media-catalog/picker-row.ts";
 import { advancePromptRead, promptReadGeneration } from "#lib/shared/prompts/jobs-read.ts";
 import { subscribePromptNotices } from "#lib/shared/prompts/notices.ts";
 import { canRunAgain } from "#lib/shared/prompts/run-again.ts";
+import { toapisWanFrame } from "#lib/shared/video-studio/wan-frames.ts";
 import { enhance, type SubmitFunction } from "$app/forms";
 import { invalidate } from "$app/navigation";
 import { page } from "$app/state";
@@ -300,6 +301,7 @@ function submit(id: string, action: Action): SubmitFunction {
 {#snippet jobRow(job: Job)}
 	{#if job}
 		{@const operation = job.modelDisplay.operation}
+		{@const fallback = job.provider === "toapis" && !toapisWanFrame(job)}
 		{@const provider = seedreamProviderNames[job.provider]}
 		{@const saved = job.library === "saved"}
 		{@const hasReport = data.reports?.includes(job.id)}
@@ -419,7 +421,7 @@ function submit(id: string, action: Action): SubmitFunction {
 							? job.video
 								? "Accepted video estimate"
 								: "Accepted edit estimate"
-							: "Accepted estimate"}{job.provider === "toapis" ? " · standard route" : ""}
+							: "Accepted estimate"}{fallback ? " · standard route" : ""}
 					</dt>
 					<dd>
 						{#if job.quote.status === "known" || job.quote.status === "maximum"}
@@ -431,7 +433,7 @@ function submit(id: string, action: Action): SubmitFunction {
 						{#if job.filePhase && job.provider === "toapis"}
 							<p class={styles.meta}>Upload cost unknown. Upload settlement timing is unknown.</p>
 						{/if}
-						{#if job.provider === "toapis"}
+						{#if fallback}
 							<p class={styles.meta}>Fallback pricing unknown.</p>
 						{/if}
 					</dd>

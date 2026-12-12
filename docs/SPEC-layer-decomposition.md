@@ -18,7 +18,7 @@ Start at 2K ([D2 largest output](decisions.md#largest-output-by-default)), PNG, 
 
 All three omit `n`, sequential parameters, callbacks, streaming and inline media. Reject unsupported fields and combinations on the server before dispatch, including `max_images` or OCR on 5.0 Pro, custom pixels or ratios on ToAPIs layer mode, and 3K on both ToAPIs keys. A layer Review authorizes one submission with zero submission retries.
 
-**Catalog drift to reconcile.** The 5.0 Pro page names `doubao-seedream-5-0-pro-global` on the same route, and the current public list includes the ID. The dated ledger still marks it advertised with layer support and account access unresolved. Reconcile this in the catalog before G12 freezes the release baseline. Applying the same layer contract to that variant would require evidence and a separately bound row. [5.0 Pro API reference](https://docs.toapis.com/docs/en/api-reference/images/seedream-5.0-pro/generation) · [ToAPIs public catalog](https://docs.toapis.com/docs/en/api-reference/models)
+**Global variant.** The [5.0 Pro API page](https://docs.toapis.com/docs/en/api-reference/images/seedream-5.0-pro/generation.md) and [public catalog](https://docs.toapis.com/docs/en/api-reference/models) (`f8da2117…`, lines 135–137) name `doubao-seedream-5-0-pro-global`. The December 12 ledger records its separate layer operation. Keep it held until its own model binding, access checks, billing disclosure and 17-member delivery path pass the same checks as 5.0 Pro.
 
 ## Input and consent
 

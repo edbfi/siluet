@@ -1,4 +1,5 @@
 import type { HeldCell, OfferedCells } from "../video-studio/cells";
+import { videoPromptBytes } from "../video-studio/prompt-limit";
 import { frameOperations, operationRoles } from "./frame-roles";
 import type { VideoComposerRow } from "./queue-row";
 import { miniSeedLimits, miniTextKey, miniVideoReferenceLimits } from "./toapis-mini";
@@ -189,6 +190,15 @@ const wan = (model: string) =>
 			{ wire: "prompt_extend", kind: "boolean", preselect: true },
 			// Any JSON safe integer: validation refuses anything else, and the page states no bounds.
 			{ wire: "seed", kind: "integer", optional: true },
+			// Wan 3.0 generation, lines 143–151. Siluet limits this independent text input.
+			{
+				wire: "metadata.negative_prompt",
+				kind: "free-text",
+				optional: true,
+				maxBytes: videoPromptBytes,
+				omitted:
+					"Leave empty to omit. ToAPIs does not state a default. Siluet allows 4,000 UTF-8 bytes.",
+			},
 		],
 		combinations: [],
 		cells: wanCells,
@@ -589,6 +599,38 @@ export const geminiOmniTextKey = geminiOmni.key;
 export const geminiOmni11TextKey = geminiOmni11.key;
 export const klingV3TextKey = klingV3.key;
 
+// G11b, generation lines 49–53, 65–83 and 109–116. Media makes the prompt optional.
+// No input-following shape at 1080p clears Gallery’s bounds.
+export const wanFrameComposers = [wanTextKey, wanPrimeTextKey].flatMap(({ model }) => {
+	const base = wan(model);
+	const [duration, resolution, ratio, ...options] = base.fields;
+	return frameOperations.map(
+		(operation) =>
+			({
+				...base,
+				key: { ...base.key, operation },
+				prompt: { ...base.prompt, optional: true },
+				frames: operationRoles[operation].map((role) => ({ role })),
+				fields: [
+					duration,
+					{ ...resolution, values: ["480p", "720p"], preselect: "720p" },
+					{ ...ratio, preselect: "16:9" },
+					...options,
+				],
+				cells: {
+					fields: wanCells.fields,
+					offered: wanCells.offered.filter((cell) => cell.resolution !== "1080p"),
+					held: wanRatios.map((ratio) => ({
+						cell: { resolution: "1080p", ratio },
+						state: "pending",
+						envelope: true,
+						reason: "The output may follow the starting frame and exceed Gallery’s video limits.",
+					})),
+				},
+			}) as const satisfies VideoComposerRow,
+	);
+});
+
 export const toapisVideoRows = [
 	{
 		...mini,
@@ -608,6 +650,7 @@ export const toapisVideoRows = [
 	wan26,
 	wan(wanTextKey.model),
 	wan(wanPrimeTextKey.model),
+	...wanFrameComposers,
 	grok,
 	h3Standard,
 	h3("MiniMax-H3-Highspeed", ["480P", "768P"], 4),

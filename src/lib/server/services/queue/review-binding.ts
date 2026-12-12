@@ -6,6 +6,7 @@ import { estimateReviewPrice } from "../../../shared/image-studio/review-price";
 import { seedreamEligibilityNote } from "../../../shared/image-studio/seedream-options";
 import { zImageDisclosure } from "../../../shared/image-studio/z-image";
 import { expectedImageType } from "../../../shared/media-catalog/formats";
+import { seedream55Page } from "../../../shared/media-catalog/toapis/seedream-5.5";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { accessBinding, type ModelAccess } from "../../../shared/providers/inventory";
@@ -81,7 +82,7 @@ export function reviewBinding(
 			feeds[provider] ?? null,
 			...(access ? [accessBinding(access)] : []),
 			...(provider === "toapis" && live.input.model === "doubao-seedream-5-5"
-				? [seedreamEligibilityNote]
+				? [seedreamEligibilityNote, seedream55Page.markdownSha256]
 				: []),
 			...(framing ? [framing] : []),
 		];

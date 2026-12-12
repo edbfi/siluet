@@ -1,6 +1,7 @@
 // What a derived video Review states and binds (catalog engine spec, "Families and
 // admission", condition 5 and D6). Review shows each part, and the Review terms bind them, so a
 // change to any of them makes an unclaimed Review stale.
+
 import { orderSentence } from "../image-studio/derived-review";
 import { seedreamEligibilityNote } from "../image-studio/seedream-options";
 import { videoVerifiedOperations } from "../media-catalog/derived-verified";
@@ -11,7 +12,7 @@ import { videoQueueRevision, videoQueueRevisionDate } from "../media-catalog/vid
 import { isMiniTextVideo } from "./derived-video";
 import { firstFrameBasis, firstFrameFramingFor, firstFrameShape } from "./first-frame-framing";
 import { labelFrameLimits, videoByteLimit } from "./frame-limits";
-import { frameAt } from "./frame-shape";
+import { frameAt, statedShape } from "./frame-shape";
 import { cellVerdict, explicitRatios, followingRecord } from "./frames";
 import { hintSentence } from "./poyo-references";
 import { saveDisclosure } from "./save-profile";
@@ -21,6 +22,8 @@ import {
 	fallbackPriceDisclosure,
 	unknownVideoPriceAcceptance,
 } from "./seedance-review";
+import { toapisWanFrame } from "./wan-frames";
+import { wanClipLimits, wanGuidance, wanGuidanceModel, wanIntentWarning } from "./wan-guidance";
 
 const schemaSentence = `Options from Poyo.ai's schema dated ${videoQueueRevisionDate} (${videoQueueRevision.slice(0, 7)}).`;
 
@@ -281,14 +284,14 @@ const admittedText: Readonly<
 		title: "Wan 3.0 API reference",
 		representative: null,
 		verifiedFor:
-			"text-to-video with a ratio, prompt rewriting and no request lookup, reading the clip by its task ID",
+			"text-to-video with a ratio, prompt rewriting, an optional negative prompt and no request lookup, reading the clip by its task ID",
 	},
 	"wan3.0-video-prime": {
 		page: `${toapisVideoPage}/wan3.0/generation`,
 		title: "Wan 3.0 API reference",
 		representative: "wan3.0-video",
-		// Its own paid check settled its file format; Siluet's Queue path ran on wan3.0-video.
-		ownCheck,
+		ownCheck:
+			"Siluet checked Prime’s file format in one paid request. The negative prompt was not individually tested on Prime.",
 	},
 	// The explicit generation mode with uncorrelated recovery's verified representative (rule 3).
 	"grok-video-1.5": {
@@ -404,10 +407,12 @@ const admittedText: Readonly<
 	),
 };
 
-/** Seed and watermark as Review states them, where the row offers them. */
+/** Scalar choices and omissions as Review states them. */
 function scalarWording(row: VideoQueueRow, input?: Readonly<Record<string, unknown>>) {
 	const offers = (wire: string) => row.fields.some((field) => field.wire === wire);
 	const scalar: string[] = [];
+	if (offers("metadata.negative_prompt") && !input?.metadata)
+		scalar.push("Negative prompt omitted. ToAPIs does not state a default.");
 	if (offers("seed")) {
 		const seed = input?.seed;
 		if (seed === undefined) scalar.push("Seed unset.");
@@ -427,17 +432,41 @@ function scalarWording(row: VideoQueueRow, input?: Readonly<Record<string, unkno
 }
 
 /** Review on the admitted ToAPIs text rows (G11a), or none on another row. */
-function admittedTextWording(row: VideoQueueRow, input?: Readonly<Record<string, unknown>>) {
+// Wan 3.0 generation lines 65–69 and 219–243. The only frame example uses adaptive.
+// The ranges are Siluet's own shape bounds, independent of Seedance Mini's media terms.
+function wanFrameStatement(input?: Readonly<Record<string, unknown>>) {
+	const tier = String(input?.resolution);
+	const shape = statedShape(tier);
+	return [
+		"ToAPIs receives the full links, including signed queries, and may review the images. Siluet never opens these links. ToAPIs states no Wan image dimensions, file formats or byte limit.",
+		"The only frame example in the Wan 3.0 guide uses adaptive, which the guide links to reference assets. ToAPIs does not say whether the selected ratio or the starting frame sets the result.",
+		shape &&
+			`At ${tier}, Siluet expects a starting frame between ${shape.label} to fit Gallery’s limits.`,
+		"A larger billable clip stays with ToAPIs.",
+	]
+		.filter(Boolean)
+		.join(" ");
+}
+
+function admittedVideoWording(row: VideoQueueRow, input?: Readonly<Record<string, unknown>>) {
 	const admitted = admittedText[row.key.model];
-	if (!admitted || row.key.operation !== "text-to-video" || !row.page) return {};
+	const wanFrames = row.frames && toapisWanFrame(row.key);
+	if (!admitted || (!wanFrames && row.key.operation !== "text-to-video") || !row.page) return {};
 	const read = `Options from ToAPIs’ API reference read ${row.page.accessed} (${row.page.sha256}).`;
 	const limits = `Gallery limits the video to ${count(videoByteLimit / (1024 * 1024))} MiB, ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels.`;
 	const scalarOptions = scalarWording(row, input);
-	const framing = admitted.framing?.(input);
+	const framing = wanFrames ? wanFrameStatement(input) : admitted.framing?.(input);
+	const framePath =
+		wanFrames &&
+		`wan3.0-video is the ToAPIs representative for ${row.key.operation} in offline fixtures. ${read} Siluet checked the file format with a paid text request on this model.`;
 	return {
-		samePath: admitted.representative
-			? `${admitted.shares ? `Same ${admitted.shares} as` : "Same request path as"} verified ${admitted.representative} on ToAPIs. ${read} ${admitted.ownCheck ?? "This model was not tested individually."}`
-			: `${row.key.model} is the verified ToAPIs representative for ${admitted.verifiedFor ?? "text-to-video with seconds, a ratio in size and a fixed 720p"}. ${read}`,
+		samePath: framePath
+			? admitted.representative
+				? `Same request path as Standard. ${framePath} This mode was not individually tested on Prime.`
+				: framePath
+			: admitted.representative
+				? `${admitted.shares ? `Same ${admitted.shares} as` : "Same request path as"} verified ${admitted.representative} on ToAPIs. ${read} ${admitted.ownCheck ?? "This model was not tested individually."}`
+				: `${row.key.model} is the verified ToAPIs representative for ${admitted.verifiedFor ?? "text-to-video with seconds, a ratio in size and a fixed 720p"}. ${read}`,
 		save: [saveDisclosure({ save: row.save ?? null }), admitted.durationNote, limits]
 			.filter(Boolean)
 			.join(" "),
@@ -609,9 +638,17 @@ export function referenceStatements(
 				: verdict.basis.kind === "bound"
 					? `Siluet expects a clip within ${ceiling(verdict.frame)}`
 					: `Siluet expects a ${verdict.frame.width} × ${verdict.frame.height} clip`;
+	const guidance = wanGuidance(row.key) && Array.isArray(input?.reference_video_urls);
 	const frame = expected
-		? `${whose ? `Siluet infers the fixed ratios for image references from ${whose}; Poyo.ai does not state them. ` : ""}${galleryLimits} At ${at.join(" and ")}, ${expected}, but Poyo.ai does not state reference-mode frame sizes. ${staysWithPoyo}`
+		? `${whose ? `Siluet infers the fixed ratios for ${guidance ? "video guidance" : "image references"} from ${whose}; Poyo.ai does not state them. ` : ""}${galleryLimits} At ${at.join(" and ")}, ${expected}, but Poyo.ai does not state reference-mode frame sizes. ${staysWithPoyo}`
 		: null;
+	if (guidance)
+		return [
+			...(frame ? [frame] : []),
+			wanClipLimits,
+			wanIntentWarning,
+			"Queue sends the complete link to Poyo.ai. The model maker documents H.264 MP4 output. Poyo.ai may pass through a MOV source. A returned MOV can still be charged and Gallery cannot save it.",
+		];
 	const sent = input?.[references.wire];
 	return [
 		frame,
@@ -629,7 +666,7 @@ function verifiedSentence(row: VideoQueueRow) {
 			key.model === row.key.model &&
 			key.operation === row.key.operation,
 	);
-	if (!verified) return null;
+	if (!verified || verified.classes.includes("reference video")) return null;
 	// The frame and reference classes are the media themselves, not options.
 	const what = verified.classes.includes("image references")
 		? "image references from public links"
@@ -668,7 +705,7 @@ export function derivedVideoWording(
 			price: row.unpriced ?? null,
 			...(referenceKind && miniReferenceWording(row, referenceKind, input)),
 			...(isMiniTextVideo(row.key) && miniTextScalarWording(row, input)),
-			...admittedTextWording(row, input),
+			...admittedVideoWording(row, input),
 			...(frame && {
 				samePath: "Seedance 2 Mini uses the uploaded JPEG or PNG as the Starting frame.",
 				acceptance:
@@ -676,17 +713,22 @@ export function derivedVideoWording(
 			}),
 		};
 	}
+	const guidance = wanGuidance(row.key) && Array.isArray(input?.reference_video_urls);
 	return {
 		// A row whose model a container check ran on scopes that check instead of "not tested".
-		samePath:
-			verifiedSentence(row) ??
-			(row.samePathNote ? `${videoSamePathLead} ${row.samePathNote}` : videoSamePathSentence),
+		samePath: guidance
+			? `${wanGuidanceModel} is verified with fixtures for public video guidance on this Poyo.ai request path. ${schemaSentence}${row.key.model === wanGuidanceModel ? "" : " Prime was not tested individually."}`
+			: (verifiedSentence(row) ??
+				(row.samePathNote ? `${videoSamePathLead} ${row.samePathNote}` : videoSamePathSentence)),
 		d4: d4Wording("poyo", row.d4) ?? [],
 		save: saveDisclosure({ save: row.save ?? null }),
 		output: row.outputNote ? `${videoOutputSentence} ${row.outputNote}` : videoOutputSentence,
 		access: poyoAccessNote,
 		framing: framingStatement(row, input, frame) ?? hostBoundStatement(row, input),
 		references: referenceStatements(row, input),
-		price: row.unpriced ?? null,
+		...(guidance && { acceptance: unknownVideoPriceAcceptance }),
+		price: guidance
+			? "The reference clip’s duration may affect the charge. Poyo.ai does not say how it counts or rounds billed seconds with a video source."
+			: (row.unpriced ?? null),
 	};
 }

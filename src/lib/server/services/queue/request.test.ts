@@ -486,3 +486,33 @@ describe("derived edits with guides", () => {
 		).toBeNull();
 	});
 });
+
+test.each(["generate", "edit"] as const)(
+	"Seedream 5.5 %s accepts only ToAPIs Standard as a scalar",
+	(operation) => {
+		const parse = (provider: "poyo" | "toapis", options: Record<string, unknown>) => {
+			const base = createSeedreamDraft(provider, operation);
+			return parseQueueRequest({
+				...request,
+				draft: {
+					...base,
+					prompt: draft.prompt,
+					references: operation === "edit" ? editDraft.references : [],
+					options: { ...base.options, ...options },
+				},
+			});
+		};
+		const original = parse("toapis", {})?.request.body;
+		if (!original) throw new Error("Missing Seedream request");
+		expect(original).not.toHaveProperty("optimize_prompt_options");
+		expect<unknown>(parse("toapis", { promptOptimization: "standard" })?.request.body).toEqual({
+			...original,
+			optimize_prompt_options: { mode: "standard" },
+		});
+		for (const value of ["fast", "", true, null, { mode: "standard" }])
+			expect(parse("toapis", { promptOptimization: value })).toBeNull();
+		for (const path of ["metadata.optimize_prompt_options", "optimize_prompt_options"])
+			expect(parse("toapis", { [path]: "standard" })).toBeNull();
+		expect(parse("poyo", { promptOptimization: "standard" })).toBeNull();
+	},
+);

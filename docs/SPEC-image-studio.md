@@ -19,6 +19,12 @@ Use the approved studio layout in production Svelte. List **ByteDance / Seedream
 
 Each request produces one image. Generation omits `image_urls`. Edits require 1–10 ordered references there. Keep local files in browser memory. Validate public HTTP(S) reference URLs without fetching them. Enforce each model’s file formats and size cap (Poyo.ai 10 MB, ToAPIs 30 MB) and require PNG for transparency. Discard the draft on reload or sign-out. Layer decomposition and other models are later coverage. [Poyo.ai model contract](https://docs.poyo.ai/api-manual/image-series/seedream-5-5) · [ToAPIs model contract](https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation)
 
+### Prompt optimization on ToAPIs Seedream 5.5
+
+For ordinary generation and editing only, offer **Model default** (omit) and **Standard** (top-level `"optimize_prompt_options":{"mode":"standard"}`). The [5.5 page](https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation.md) (`fe5805e1…`, 109–111, 160–163, 227–244) rejects Fast and omits the option in its ordinary example. The provider default is unknown. This reviewed omission preserves earlier bodies, estimates and Save bounds. Bind to the exact page and operation. Keep [5.0 Pro's nested spelling](SPEC-catalog-engine.md#families-and-admission) separate.
+
+Keep one optional scalar choice through Review, signed drafts, explicit dispatches, stored prompts and Run again. Switching provider clears it. Preserve old claimed replay. Bind the exact omission or value, recheck consent and reject changed or malformed choices before transfer. Exercise both settings with text and mixed references, verify the wire body, redaction and storage opt-out, and reopen a saved result offline. Reject Fast, raw objects, nested spellings and any Poyo.ai request carrying this choice. Keep both shipped operations verified. Mark this distinct top-level choice verified on each only after the [D2](decisions.md#verification-by-contract-family) lifecycle checks and built-app journeys pass with Standard. Recount each C reason.
+
 ## Review the request
 
 - **Review** names the provider, operation and ordered references. Use filenames for bytes the provider would receive and hostnames for full URLs it would fetch. Surface known schema conflicts before Queue. Preserve filtering rejections without rewriting and resubmitting the request.

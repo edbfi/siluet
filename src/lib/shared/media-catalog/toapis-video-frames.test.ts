@@ -4,7 +4,7 @@ import { toapisVideoRows } from "./toapis-video-rows";
 import type { VideoComposerRow } from "./video-queue";
 
 const rows: readonly VideoComposerRow[] = toapisVideoRows;
-const frameRows = rows.filter((row) => row.frames);
+const frameRows = rows.filter((row) => row.key.model === "seedance-2-mini" && row.frames);
 const options = { duration: 10, resolution: "720p", aspect_ratio: "16:9", generate_audio: true };
 
 test("Mini publishes both ordered HTTPS frame rows with explicit ratios", () => {

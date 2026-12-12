@@ -38,7 +38,7 @@ import {
 	toapisSchemasPath,
 } from "./toapis-derive";
 
-test("the composer reads the 70 ToAPIs page rows after the 67 Poyo rows", () => {
+test("the composer reads the 72 ToAPIs page rows after the 67 Poyo rows", () => {
 	expect(poyoQueueRows).toHaveLength(67);
 	expect(composerRows).toEqual([...poyoQueueRows, ...displayRows(toapisQueueRows())]);
 });
@@ -342,7 +342,7 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 		const expanded = expandQueueRows(file);
 		expect(expanded).toStrictEqual(displayRows(rows));
 		expect(JSON.stringify(expanded)).toBe(canonicalJson(displayRows(rows)));
-		expect(rows).toHaveLength(70);
+		expect(rows).toHaveLength(72);
 		expect(readFileSync(toapisQueuePath, "utf8")).not.toContain('"contract"');
 		const contracts = JSON.parse(readFileSync(toapisContractsPath, "utf8"));
 		expect(contracts.revision).toMatch(/^[0-9a-f]{64}$/);
@@ -381,6 +381,7 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 			"gpt-image-2.6-sunburst-official": ["resolution", "4k"],
 			"kling-image-4.0": ["resolution", "4K"],
 			"doubao-seedream-5-0-pro": ["metadata.resolution", "2K"],
+			"doubao-seedream-5-0-pro-global": ["metadata.resolution", "2K"],
 			"doubao-seedream-4-0": ["metadata.resolution", "4K"],
 			"doubao-seedream-4-5": ["metadata.resolution", "4K"],
 			"doubao-seedream-5-0": ["metadata.resolution", "3K"],

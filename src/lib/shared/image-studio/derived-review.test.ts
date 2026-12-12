@@ -672,7 +672,7 @@ test("a Seedream sequential set states the sizes its page lists for 1:1 and 16:9
 	).toBe(undocumented);
 });
 
-test("Seedream 4.0's sequential set is the fixture-verified path for the three sets; text stays H3's (T3)", () => {
+test("Seedream 4.0 verifies the sequential set and 4.5 text verifies prompt optimization", () => {
 	expect(derivedWording(seedreamSet("doubao-seedream-4-0").row).samePath).toEndWith(
 		" This sequential set is fixture-verified on ToAPIs.",
 	);
@@ -680,7 +680,7 @@ test("Seedream 4.0's sequential set is the fixture-verified path for the three s
 		expect([model, derivedWording(seedreamSet(model).row).samePath]).toEqual([
 			model,
 			expect.stringMatching(
-				/ Same request path as doubao-seedream-4-0's fixture-verified sequential set on ToAPIs\. This model was not tested individually\.$/,
+				/ Same request path as doubao-seedream-4-0's fixture-verified sequential set on ToAPIs\. Prompt optimization was verified with recording-provider fixtures on doubao-seedream-4-5 text-to-image\. This operation was not tested individually\.$/,
 			),
 		]);
 	const text = queueRowFor({
@@ -691,7 +691,7 @@ test("Seedream 4.0's sequential set is the fixture-verified path for the three s
 	});
 	if (!text) throw new Error("Missing Seedream 4.5 text.");
 	expect(derivedWording(text).samePath).toContain(
-		"Same request path as verified minimax-h3-image on ToAPIs.",
+		"doubao-seedream-4-5 is verified on ToAPIs for nested object options using recording-provider fixtures.",
 	);
 });
 

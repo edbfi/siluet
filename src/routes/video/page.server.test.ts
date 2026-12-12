@@ -36,7 +36,7 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 		...expandVideoComposerRows(data.poyoVideoComposer as TabulatedVideoComposer),
 		...expandToapisVideoComposerRows(data.toapisVideoComposer as TabulatedVideoComposer),
 	];
-	expect(rows).toHaveLength(117);
+	expect(rows).toHaveLength(121);
 	expect(JSON.stringify(rows)).toBe(JSON.stringify(videoComposerRows));
 	expect(data.sourceEditCopy).toEqual({
 		regularHint: sourceClipHint,

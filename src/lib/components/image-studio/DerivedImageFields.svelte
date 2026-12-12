@@ -31,6 +31,7 @@ import {
 	typedRatioError,
 } from "#lib/shared/media-catalog/custom-size.ts";
 import { imageCountFor, imagesField } from "#lib/shared/media-catalog/image-counts.ts";
+import { promptOptimizationWire } from "#lib/shared/media-catalog/prompt-optimization.ts";
 import type {
 	ImageQueueOperation,
 	ImageQueueRow,
@@ -121,7 +122,11 @@ const operationNames: Record<ImageQueueOperation, string> = {
 const refused = $derived(refusedValues(row, draft.options));
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const valueLabel = (field: QueueField, value: unknown) =>
-	field.wire === "output_format" ? String(value).toUpperCase() : String(value);
+	field.wire === "output_format"
+		? String(value).toUpperCase()
+		: field.wire === promptOptimizationWire
+			? sentence(String(value))
+			: String(value);
 const hint = $derived(
 	`${row.prompt.min.toLocaleString("en-US")}–${derivedPromptLimit(row, sources.length).toLocaleString("en-US")} characters`,
 );

@@ -80,7 +80,7 @@ const link = /^(?:https?|data|blob|file):/i;
 /**
  * A shipped operation's snapshot, from its reviewed wire body: every scalar it sends by wire name,
  * ToAPIs' `metadata` members as `metadata.<name>`. The wires its descriptor names in `freeText`
- * keep their text as written, links included. Arrays and objects carry media and roles, and any
+ * keep their text as written, links included. Seedream 5.5 keeps only its Standard mode from the optimization object. Other arrays and objects carry media and roles, and any
  * other value written as a URI is a media input, so neither is kept. No shipped body sends free
  * text beside its prompt or a scalar link today (snapshot.test.ts).
  */
@@ -105,6 +105,16 @@ export function bodySnapshot(
 	const fields = poyo ? (body.input as Readonly<Record<string, unknown>>) : body;
 	for (const [name, value] of Object.entries(fields)) {
 		if (name === "prompt" || (!poyo && name === "model")) continue;
+		if (
+			key.provider === "toapis" &&
+			key.model === "doubao-seedream-5-5" &&
+			name === "optimize_prompt_options" &&
+			record(value) &&
+			value.mode === "standard"
+		) {
+			add(name, value.mode);
+			continue;
+		}
 		if (!poyo && name === "metadata" && record(value)) {
 			for (const [member, inner] of Object.entries(value)) add(`metadata.${member}`, inner);
 			continue;

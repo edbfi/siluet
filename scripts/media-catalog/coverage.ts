@@ -16,7 +16,10 @@ import { retiredVideoPages } from "../../src/lib/server/providers/toapis/retired
 import { extensionHolds } from "../../src/lib/server/services/video-studio/extension-holds";
 import { isKlingSet } from "../../src/lib/shared/gallery/kling-image-set";
 import { referenceCap } from "../../src/lib/shared/image-studio/references";
-import { imageVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
+import {
+	imageVerifiedOperations,
+	videoVerifiedOperations,
+} from "../../src/lib/shared/media-catalog/derived-verified";
 import {
 	imageOperations,
 	manyReferencesClass,
@@ -59,6 +62,8 @@ import {
 	textAutoNotes,
 } from "../../src/lib/shared/video-studio/frames";
 import { referenceOperations } from "../../src/lib/shared/video-studio/poyo-references";
+import { videoPromptBytes } from "../../src/lib/shared/video-studio/prompt-limit";
+import { wanGuidance } from "../../src/lib/shared/video-studio/wan-guidance";
 import { assignment, type Key, p3, q } from "./assignment";
 import {
 	type DerivedOption,
@@ -443,15 +448,19 @@ export function optionObligations(
 	// the field on this operation, the omission still belongs to question 6.
 	if (
 		key.provider === "toapis" &&
-		row.media === "image" &&
 		option.kind === "free-text" &&
 		option.field !== "prompt" &&
-		!option.gap &&
+		((row.media === "image" && !option.gap) ||
+			(row.media === "video" && option.gap?.question === 6)) &&
 		domain.maxLength === undefined
 	) {
 		const choice = offered?.[option.field];
 		const available =
-			covered && choice && "maxCodePoints" in choice && choice.maxCodePoints >= imageTextEnvelope;
+			covered &&
+			choice &&
+			(row.media === "image"
+				? "maxCodePoints" in choice && choice.maxCodePoints >= imageTextEnvelope
+				: "maxBytes" in choice && choice.maxBytes >= videoPromptBytes);
 		items.push({
 			...base,
 			values,
@@ -705,6 +714,7 @@ function referenceObligations(
 	const input = (option: string, at: string, state: "pending" | "unknown") =>
 		items.push({
 			...key,
+			...(option === "reference_video_urls" && covered && wanGuidance(key) && { values: "2–5" }),
 			slice: at,
 			option,
 			state,
@@ -964,6 +974,8 @@ const familyOf = (key: Key) =>
 /** Seedance 2.5's generation/edit and Mini's public reference inputs. */
 const toapisVideoClasses = [
 	"prompt",
+	// G11a Wan 3.0 negative prompt on Standard (toapis-wan30-d2.test.ts and toapis-wan30.spec.ts).
+	"free text",
 	"enum",
 	"integer",
 	"boolean",
@@ -1338,7 +1350,9 @@ export function coverage({
 			)?.cells;
 			const celled = covered && cells && !keyReasons(row, key.operation).length ? cells : undefined;
 			const representative = key.verified
-				? imageVerifiedOperations.find((entry) => sameKey(entry.key, key))
+				? (row.media === "video" ? videoVerifiedOperations : imageVerifiedOperations).find(
+						(entry) => sameKey(entry.key, key),
+					)
 				: undefined;
 			for (const option of row.options.filter(({ field }) => !excluded.has(field))) {
 				if (
