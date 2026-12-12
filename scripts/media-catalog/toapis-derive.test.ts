@@ -6,6 +6,7 @@ import {
 	createDerivedDraft,
 	validateDerivedDraft,
 } from "../../src/lib/shared/image-studio/derived";
+import { createImageReview } from "../../src/lib/shared/image-studio/review";
 import { buildToapisDerivedTemplate } from "../../src/lib/shared/image-studio/toapis-derived";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import {
@@ -40,6 +41,60 @@ import {
 test("the composer reads the 71 ToAPIs page rows after the 67 Poyo rows", () => {
 	expect(poyoQueueRows).toHaveLength(67);
 	expect(composerRows).toEqual([...poyoQueueRows, ...displayRows(toapisQueueRows())]);
+});
+
+test("only standard Qwen text generation offers the optional 500-character negative prompt", () => {
+	const wire = "metadata.negative_prompt";
+	const rows = toapisQueueRows();
+	const offered = rows.filter((row) => row.fields.some((field) => field.kind === "free-text"));
+	expect(offered.map(({ key }) => [key.model, key.operation])).toEqual([
+		["qwen-image-3.0", "text-to-image"],
+	]);
+	const [row] = offered;
+	const page = toapisAdmittedPages.find(({ models }) => models.includes(row.key.model));
+	if (!page) throw new Error("Missing Qwen model guide");
+	const schemas = toapisSchemas(row, page);
+	const draft = createDerivedDraft(row, "A glass lamp at dawn");
+	const requestFor = (value: string) => {
+		const check = validateDerivedDraft(row, {
+			...draft,
+			options: { ...draft.options, [wire]: value },
+		});
+		if (!check.ok) throw new Error(JSON.stringify(check.errors));
+		return buildToapisDerivedTemplate(row, check.draft);
+	};
+	expect(draft.options).not.toHaveProperty([wire]);
+	expect(requestFor("").body.metadata).toEqual({ prompt_extend: true });
+	const text = "𠮷".repeat(500);
+	const request = requestFor(text);
+	expect(request.body.metadata).toEqual({ prompt_extend: true, negative_prompt: text });
+	expect(request.body).not.toHaveProperty("negative_prompt");
+	expect(validDerivedBody(row.key, schemas, request)).toBe(true);
+	const privateUrl = "https://example.test/secret?token=private-qwen";
+	const withUrl = requestFor(`  Avoid ${privateUrl}\nand blur.  `);
+	const review = createImageReview(
+		{ provider: "toapis", operation: "generate", references: [] },
+		withUrl,
+	);
+	expect(review.outgoing.body).toMatchObject({
+		metadata: { negative_prompt: "  Avoid [URL hidden]\nand blur.  " },
+	});
+	expect(withUrl.body.metadata?.negative_prompt).toBe(`  Avoid ${privateUrl}\nand blur.  `);
+	const tooLong = `${text}a`;
+	expect(
+		validateDerivedDraft(row, { ...draft, options: { ...draft.options, [wire]: tooLong } }),
+	).toEqual({
+		ok: false,
+		errors: { [wire]: "Use up to 500 characters for negative prompt." },
+	});
+	expect(
+		validateBody(
+			schemas.metadata,
+			{ prompt_extend: true, negative_prompt: tooLong },
+			toapisRules,
+			row.key,
+		),
+	).not.toEqual([]);
 });
 
 const displayRows = (rows: readonly ToapisImageRow[]) =>
@@ -408,11 +463,7 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 		}
 	});
 
-	test("free text beside the prompt is not offered, and Vidu's prompt is capped at 2,000", () => {
-		for (const candidate of rows)
-			expect(
-				candidate.fields.some((field) => /negative_prompt|systemInstruction/.test(field.wire)),
-			).toBe(false);
+	test("Vidu's prompt is capped at 2,000 characters", () => {
 		for (const model of ["vidu-image", "viduq2-fast", "viduq2-pro", "viduq3-fast"])
 			expect(row(model).prompt).toEqual({ min: 1, max: 2000, documented: true });
 		expect(row("flux-2-pro").prompt).toEqual({ min: 1, max: 4000, documented: false });

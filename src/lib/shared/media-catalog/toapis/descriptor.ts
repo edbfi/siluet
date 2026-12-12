@@ -72,6 +72,8 @@ export type PageCustomRatio = { readonly maxComponent: number; readonly maxAspec
  * outside its documented domain.
  */
 export type DescriptorField = {
+	/** Applies only to reference images, not text generation. */
+	readonly editOnly?: true;
 	readonly wire: string;
 	readonly kind: "enum" | "boolean" | "integer" | "number" | "free-text" | "count" | "construct";
 	readonly quote: PageQuote;
@@ -84,6 +86,8 @@ export type DescriptorField = {
 	readonly default?: Json;
 	/** Not offered: why the field has no covered path. */
 	readonly gap?: FieldGap;
+	/** The exact operation where a field otherwise held by a gap is offered. */
+	readonly offerOn?: { readonly model: string; readonly operation: "text-to-image" };
 	/** Custom sizes beside the listed values: offered within the range, or held by a gap. */
 	readonly custom?:
 		| { readonly range: PageCustomRange; readonly pending: string }

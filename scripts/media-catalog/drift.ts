@@ -64,6 +64,7 @@ import pageReviews from "./sources/page-reviews.json";
 import sourceRecord from "./sources/sources.json";
 import toapisPages from "./sources/toapis-pages.json";
 import { textFrameEvidencePages } from "./text-frame-evidence";
+import { videoMarkdownPublications } from "./video-markdown-publications";
 
 const short = (digest: string) => `${digest.slice(0, 12)}…`;
 
@@ -93,6 +94,8 @@ export type WatchedPage = {
 	url: string;
 	/** The body's SHA-256; absent on a page watched by its quotes instead. */
 	sha256?: string;
+	/** Exact SHA-256 of a reviewed publication with an identical pinned Markdown body. */
+	publishedSha256?: string;
 	/** A page whose body does not reproduce: the words a record quotes must still stand on it. */
 	quoted?: Quoted;
 	note: string;
@@ -274,9 +277,19 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 		],
 	},
 	"https://www.alibabacloud.com/help/en/model-studio/legacy-wan-text-to-video-api-reference": {
+		section: { from: "size string (Optional)", to: "duration integer" },
 		lists: [
 			{ from: "720P tier:", to: "1080P tier:", separator: "*" },
 			{ from: "1080P tier:", to: "duration integer", separator: "*" },
+		],
+		sections: [
+			{
+				from: "size string (Optional)",
+				to: "duration integer",
+				// Re-read 2026-12-11. English punctuation changed; all ten Wan 2.6 pairs and the
+				// model's 720p and 1080p text-only scope agree with the prior reading.
+				sha256: "fbd5604eafd3251c2ec96c685dd56fdc551176704de4b2aeda14333d826ed85e",
+			},
 		],
 	},
 	// Wan 3.0's mode table, its frame mode's settings, its reference mode's settings and whole
@@ -323,7 +336,8 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 			{
 				from: "# Model capabilities",
 				to: "# Basic usage",
-				sha256: "296d34a4b79169af92acf53ca15069343b46d4172d18914638ddef6f972958dc",
+				// 2026-12-11 replaced ⬤ / ◯ / — with ◉ / ◐ / ◯. The table otherwise matches.
+				sha256: "7af77a087e07d16d6154166bea18d5f213e1275caad7756c3247ad73bcec0c15",
 			},
 			{
 				from: "### Resolution and aspect ratio",
@@ -658,7 +672,7 @@ export function committedBaseline(): Baseline {
 			kind: "toapis-guide",
 			url: `${imageStatus}.md`,
 			sha256: lifecycleMarkdownPins.imageStatus,
-			note: "Qwen image task envelope and result expiry",
+			note: "Shared image task states, results, expiry, billing and polling",
 		},
 		{
 			kind: "toapis-guide",
@@ -732,7 +746,12 @@ export function committedBaseline(): Baseline {
 			...frameSourcePages(),
 			...firstFrameSourcePages(rest),
 			...evidenceSourcePages(rest),
-		],
+		].map((page) => {
+			const publication = videoMarkdownPublications[page.url];
+			return publication && publication.pinned === page.sha256
+				? { ...page, publishedSha256: publication.published }
+				: page;
+		}),
 	};
 }
 
@@ -1178,7 +1197,7 @@ export function drift(baseline: Baseline, read: Mirror): DriftResult {
 					subject: page.url,
 					detail: `${problem}; reviewed for ${page.note}`,
 				});
-		else if (digest !== page.sha256)
+		else if (digest !== page.sha256 && digest !== page.publishedSha256)
 			findings.push({
 				source,
 				change: "changed",

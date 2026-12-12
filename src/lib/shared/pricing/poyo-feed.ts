@@ -170,7 +170,6 @@ function decodeTierRate(value: Record<string, unknown>): TierRate | undefined {
 
 // Three levels keep a table's deepest record at the fourth level, as every older reader decodes it.
 const maxTableLevels = 3;
-const tableKinds = ["per-request-table", "per-second-table"];
 
 /**
  * How many levels a price table has: every level nonempty, its keys distinct after case folding,
@@ -263,21 +262,6 @@ export function isPerSecondRate(rate: PoyoRate): rate is PerSecondRate {
 /** A tier rate in its exact shape. An unfamiliar rate that reuses a tier kind is not one. */
 export function isTierRate(rate: PoyoRate): rate is TierRate {
 	return tierKinds.includes(rate.kind) && decodeTierRate(rate) !== undefined;
-}
-
-/** A table rate in its exact shape. An unfamiliar rate that reuses a table kind is not one. */
-export function isTableRate(rate: PoyoRate): rate is TableRate {
-	return tableKinds.includes(rate.kind) && isPriceTableRate(rate);
-}
-
-/** A maximum table in its exact shape. An unfamiliar rate that reuses its kind is not one. */
-export function isMaximumTableRate(rate: PoyoRate): rate is MaximumTableRate {
-	return rate.kind === "per-request-maximum-table" && isPriceTableRate(rate);
-}
-
-/** A reference table in its exact shape. An unfamiliar rate that reuses its kind is not one. */
-export function isReferenceTableRate(rate: PoyoRate): rate is ReferenceTableRate {
-	return rate.kind === "per-request-reference-table" && isPriceTableRate(rate);
 }
 
 function decodeRates(value: unknown): Record<string, PoyoRate> | undefined {

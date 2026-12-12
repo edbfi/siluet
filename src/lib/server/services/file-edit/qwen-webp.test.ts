@@ -28,8 +28,10 @@ import { openTestStages } from "./stages.fixture";
 // f60fb7ea3738e2787d486ea88fa242c5c6d8d38383070326f0387bf3f1a61619
 // https://docs.toapis.com/docs/en/api-reference/uploads/images.md
 // add2b17523bc964d0dc7503f90d2c37742064b76788de4dd08b24b17d8778199
-// https://docs.toapis.com/docs/en/api-reference/tasks/image-status.md
-// 0b5564d8b2fe9f47252451a9d21675e5cbafb7ce808f06874ec8b26f82aab018
+// https://docs.toapis.com/docs/en/api-reference/tasks/image-status.md (re-read 2026-12-11)
+// 6dca954ba6183d5f22e30727f51f420ba2dcfe80988aca5ee2e14d9925e81a6f
+// Lines 319–337 describe task identity and states, 359–381 describe the result URL and expiry,
+// and 514–522 retain generated images for 30 days.
 // Qualification of qwenWebpKey, image_urls[0], in both modes:
 // https://github.com/edbfi/siluet/actions/runs/48719605589 (tree e9ab020574bf254c3ce8401111d71f9233e3237c).
 const uploadPath = "https://toapis.com/v1/uploads/images";

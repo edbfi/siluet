@@ -1,4 +1,6 @@
-import { type DerivedVerifiedOperation, imageVerifiedOperations } from "./image-verified";
+import type { FilteringEvidence } from "./filtering";
+import { imageRepresentatives } from "./image-verified";
+import type { QueueKey } from "./queue-row";
 import { miniTextKey } from "./toapis-mini";
 import {
 	extTextKey,
@@ -10,7 +12,65 @@ import {
 	wanTextKey,
 } from "./toapis-video-rows";
 
-export type { DerivedVerifiedOperation } from "./image-verified";
+export type DerivedVerifiedOperation = {
+	readonly key: QueueKey;
+	readonly classes: readonly string[];
+	/** Other offered options keep their existing contract coverage. */
+	readonly classOptionsOnly?: true;
+	readonly profile: string;
+	readonly evidence: FilteringEvidence;
+};
+
+const imageVerification = {
+	bria: {
+		profile: "bria-local-webp",
+		evidence: { d4: "closed-absent", closedBy: "both" },
+	},
+	qwenWebp: {
+		profile: "qwen-local-webp",
+		evidence: { d4: "open-absent" },
+	},
+	qwenNegativePrompt: {
+		classOptionsOnly: true,
+		profile: "toapis-qwen-image-negative-prompt",
+		evidence: { d4: "open-absent" },
+	},
+	klingSet: {
+		profile: "poyo-kling-ordered-image-set",
+		evidence: { d4: "closed-absent", closedBy: "both" },
+	},
+	toapisH3Text: {
+		profile: "toapis-minimax-h3-image-generate",
+		evidence: { d4: "open-absent" },
+	},
+	toapisH3Edit: {
+		profile: "toapis-minimax-h3-image-edit",
+		evidence: { d4: "open-absent" },
+	},
+	poyoQwen: {
+		profile: "qwen-image-2.1-generate",
+		evidence: { d4: "declared" },
+	},
+	poyoMai: {
+		profile: "mai-image-2.7-generate",
+		evidence: { d4: "closed-absent", closedBy: "both" },
+	},
+	poyoH3Edit: {
+		profile: "minimax-h3-image-edit",
+		evidence: { d4: "closed-absent", closedBy: "both" },
+	},
+	ideogramEdit: {
+		profile: "ideogram-v4.6-edit-references",
+		evidence: { d4: "closed-absent", closedBy: "both" },
+	},
+} satisfies Record<
+	keyof typeof imageRepresentatives,
+	Omit<DerivedVerifiedOperation, "key" | "classes">
+>;
+
+export const imageVerifiedOperations: readonly DerivedVerifiedOperation[] = (
+	Object.keys(imageVerification) as (keyof typeof imageVerification)[]
+).map((name) => ({ ...imageRepresentatives[name], ...imageVerification[name] }));
 
 export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 	{

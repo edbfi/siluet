@@ -24,6 +24,7 @@ import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import type { Submission } from "../../providers/image-job";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
+import currentManualPins from "../../providers/poyo/review-manuals.json";
 import { createPoyoVideo } from "../../providers/poyo/video";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
 import type { PromptClaims } from "../prompts/claims";
@@ -31,7 +32,7 @@ import { sentinelPrompts } from "../prompts/sentinel.fixture";
 import { derivedVideoRows } from "../queue/derived-video";
 import { signedSlots } from "./accepted-binding";
 import { fileDispatcher } from "./dispatch";
-import { createFileQueue } from "./queue";
+import { createFileQueue, type FileQueueOptions } from "./queue";
 import { parseFileRequest } from "./request";
 import { openTestStages } from "./stages.fixture";
 
@@ -94,10 +95,12 @@ afterEach(async () => {
 async function open({
 	cacheKey = false,
 	feeds = {},
+	manualPins,
 	prompts,
 }: {
 	cacheKey?: boolean;
 	feeds?: PricingFeeds;
+	manualPins?: FileQueueOptions["manualPins"];
 	prompts?: PromptClaims;
 } = {}) {
 	const store = providerStore(installation);
@@ -133,7 +136,7 @@ async function open({
 				return submitVideo(request.body);
 			},
 		}),
-		{ loadFeeds: async () => feeds, now: () => now, videoRows: rows, prompts },
+		{ loadFeeds: async () => feeds, now: () => now, videoRows: rows, manualPins, prompts },
 	);
 	return {
 		stages,
@@ -733,6 +736,29 @@ describe("claim and dispatch", () => {
 			expect([sent.uploads.length, sent.videos.length]).toEqual([1, 1]);
 		},
 	);
+
+	test("a staged frame Review follows its own manual re-pin and a claimed Review still replays", async () => {
+		const manualPins: Record<string, string> = {};
+		runtime = await open({ manualPins });
+		const stagedFirst = await staged(1000, 1000, 1);
+		const claimed = await queueFrames("h3-max", [stagedFirst]);
+		const { jobId } = claimed.answer;
+		if (typeof jobId !== "string") throw new Error("Expected a frame claim.");
+		const stagedSecond = await staged(1000, 1000, 2);
+		const pending = { ...(await reviewClick("h3-max", [stagedSecond])), acceptTerms: true };
+		manualPins["h3-max"] = currentManualPins["h3-max"];
+		expect(await runtime.files.frames.submit(scope, parsed(pending, "submit"))).toEqual({
+			error: "stale",
+		});
+		await runtime.close();
+		await installation.close();
+		installation = await openRuntimeInstallation(directory);
+		runtime = await open();
+		expect(await runtime.files.frames.submit(scope, parsed(claimed.click, "submit"))).toEqual({
+			jobId,
+		});
+		expect([uploads, posts]).toEqual([1, 1]);
+	});
 
 	describe("claim refusals send nothing", () => {
 		test("an access record at another revision is stale; a fresh verification time is not", async () => {

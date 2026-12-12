@@ -216,8 +216,8 @@ test.each(providers)("%s documents each route, alias and operation once", (provi
 	// The ToAPIs ledger adds HappyWan and HappyWan Prime's seven keys each and both Nano Banana 3
 	// pages' six, with the Official edition's direct upscaling (336 before), and the Official
 	// edition's layered SVG generation since 2026-12-10. Poyo.ai's Flux 3.1 IDs add one key each
-	// that day (350 before). The Standard re-pin adds three ToAPIs modes on 2026-12-11.
-	expect(keys.size).toBe(provider === "poyo" ? 358 : 360);
+	// that day (350 before). The Standard re-pin adds five ToAPIs operations on 2026-12-12.
+	expect(keys.size).toBe(provider === "poyo" ? 358 : 362);
 });
 
 test("G11c assigns and promotes only standard Mini's exact multimodal key", () => {
@@ -306,7 +306,7 @@ test.each(providers)(
 			// Poyo.ai's four Flux 3.1 IDs and their four keys joined on 2026-12-10.
 			discoveredIds: provider === "poyo" ? 181 : 123,
 			unresolvedIds: provider === "poyo" ? 5 : 21,
-			documentedOperations: provider === "poyo" ? 358 : 360,
+			documentedOperations: provider === "poyo" ? 358 : 362,
 			prerequisiteBound: provider === "poyo" ? 2 : 17,
 			// G6 adds mai-image-2.7's text-to-image, verified for custom sizes, on Poyo.ai, G7
 			// wan3.0-text-to-video's, verified for boolean and optional seed, and
@@ -317,10 +317,11 @@ test.each(providers)(
 			// and the G11a admission review seedance-2-ext's text key, and the Wan 3.0 amendment
 			// wan3.0-video's, and rule 3 grok-video-1.5's and happyhorse-1.1's, and batch 2 kling-v3's.
 			// M6 adds Qwen Image 3.0's local still WebP edit on ToAPIs.
-			review: provider === "poyo" ? 16 : 19,
-			queue: provider === "poyo" ? 16 : 19,
-			partialOptions: provider === "poyo" ? 16 : 19,
-			addedSinceBaseline: provider === "poyo" ? 14 : 17,
+			// Its text-to-image operation qualifies ToAPIs image free text.
+			review: provider === "poyo" ? 16 : 20,
+			queue: provider === "poyo" ? 16 : 20,
+			partialOptions: provider === "poyo" ? 16 : 20,
+			addedSinceBaseline: provider === "poyo" ? 14 : 18,
 		});
 	},
 );

@@ -265,6 +265,10 @@ function fieldError(field: QueueField, value: unknown) {
 	}
 	if (field.kind === "boolean")
 		return typeof value === "boolean" ? null : `Choose on or off for ${label}.`;
+	if (field.kind === "free-text" && field.maxLength !== undefined)
+		return typeof value === "string" && [...value].length <= field.maxLength
+			? null
+			: `Use up to ${field.maxLength} characters for ${label}.`;
 	const whole =
 		typeof value === "number" &&
 		Number.isSafeInteger(value) &&
@@ -329,9 +333,12 @@ export function validateDerivedDraft(row: ComposerRow, value: unknown): DerivedV
 			if (!field.optional) missing.push(field);
 			continue;
 		}
-		const error = fieldError(field, options[field.wire]);
+		const value = options[field.wire];
+		if (field.kind === "free-text" && field.optional && typeof value === "string" && !value.trim())
+			continue;
+		const error = fieldError(field, value);
 		if (error) errors[field.wire] = error;
-		else chosen[field.wire] = options[field.wire] as Json;
+		else chosen[field.wire] = value as Json;
 	}
 	// A non-optional field may be missing only where the complete draft leaves it out by mode: a
 	// combination that applies refuses it outright. A custom size still being typed counts as
@@ -846,6 +853,8 @@ export function resetAnnouncement({ wire, from, to, because }: ResetChange) {
 
 /** The help under an optional field: what leaving it empty does. */
 export function optionalHelp(field: QueueField) {
+	if (field.kind === "free-text")
+		return `Describe what to avoid in up to ${field.maxLength} characters.`;
 	if (field.wire === "seed") return "Leave it empty for a random seed.";
 	return field.omitted
 		? `Leave it empty for the model default: ${field.omitted}.`

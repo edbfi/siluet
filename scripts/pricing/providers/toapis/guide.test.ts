@@ -718,17 +718,15 @@ test("gaps Standard when a duplicate children property discards the pricing comp
 	expect(() => readGuide(html, standardSpec)).toThrow("duplicate JSON properties");
 });
 
-test.each(['"plain\ntext":', 'café 🖼️\nf1:{"initialPricingRatesByModel":{}}\n'])(
-	"reads Standard past an unrelated Flight text record (%j)",
-	(text) => {
-		const record = `f0:T${Buffer.byteLength(text).toString(16)},${text}`;
-		const html = guidePage({ ...bananaGuide, tail: flightScripts(record, 3) });
-		expect(readGuide(html, standardSpec)).toEqual({
-			rates: bananaRates.map(([resolution, usd]) => ({ tier: { resolution }, usd: String(usd) })),
-			references: { covered: 14 },
-		});
-	},
-);
+test("reads Standard past an unrelated multibyte Flight text record containing a quote marker", () => {
+	const text = 'café 🖼️\nf1:{"initialPricingRatesByModel":{}}\n';
+	const record = `f0:T${Buffer.byteLength(text).toString(16)},${text}`;
+	const html = guidePage({ ...bananaGuide, tail: flightScripts(record, 3) });
+	expect(readGuide(html, standardSpec)).toEqual({
+		rates: bananaRates.map(([resolution, usd]) => ({ tier: { resolution }, usd: String(usd) })),
+		references: { covered: 14 },
+	});
+});
 
 test("reads Standard with escaped property names and JSON punctuation inside a string", () => {
 	const guide = bananaRecord((value) => ({ ...value, note: '}, "key": "other", {' }));

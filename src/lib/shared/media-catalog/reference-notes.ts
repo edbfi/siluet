@@ -73,7 +73,7 @@ export const videoReferenceNotes: readonly ReferenceNote[] = [
 			hint: imageN,
 			page: docsPage(
 				"h3-max",
-				"41b23fb871d980dd8c8b68f0b5f085dab67a1805e1301cb9deca69249f867a09",
+				"eeb89cf4bd940e772cd1f6286d34d9028eb5f79f88e47ccd905d2b3d4193b646",
 				"Mention references in the prompt as `Image 1`, `Video 1`, and `Audio 1`, following the order in each list.",
 			),
 		},
@@ -94,7 +94,7 @@ export const videoReferenceNotes: readonly ReferenceNote[] = [
 			hint: { template: "character{n}", first: 1 },
 			page: docsPage(
 				"happy-horse",
-				"978610422b243dd37149d128509e4c609990924a3702a6de283c9858acdf9411",
+				"fe5d8d3e92e1cc5035fbf632f16627b54ae81a63e61965640006427a9e775a20",
 				"Reference the images in prompt text as `character1`, `character2`, and so on, matching the order of `reference_image_urls`.",
 			),
 		},
@@ -139,7 +139,7 @@ export const videoReferenceNotes: readonly ReferenceNote[] = [
 		hint: atImage,
 		page: docsPage(
 			"seedance-2.5",
-			"9e40988d886523078b8698a1f7a408e43153684e8cf9f2799d684a8135a370b7",
+			"33f507ca19837b8d6ab9606b973e19a7bcf6e594a0859f66169b63e92f063946",
 			"Mention them in the prompt as `@Image1`, `@Video1`, or `@Audio1`.",
 		),
 	}),
@@ -153,7 +153,7 @@ export const videoReferenceNotes: readonly ReferenceNote[] = [
 			hint: atImage,
 			page: docsPage(
 				"seedance-2-5-flash",
-				"23fd4fffd263007a7332666faac5eda15bd7d190a4731c78adbc3ed4abe122eb",
+				"ab1294a7fba9877b01f3c3448595c92778abd820679c1e04fc8c3cf1ac469c3d",
 				"Reference indexes start at 1 and follow the order of the corresponding input array.",
 			),
 		},

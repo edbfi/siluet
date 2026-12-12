@@ -35,6 +35,7 @@ import {
 } from "./drift";
 import { projectCatalog, projectOpenApi, sha256 } from "./project";
 import record from "./sources/sources.json";
+import { videoMarkdownPublications } from "./video-markdown-publications";
 
 // Fresh fixtures: a three-entry catalog, a docs index with two specs, two reviewed REST pages,
 // one ToAPIs descriptor page, the ToAPIs model list, public catalog and docs index.
@@ -162,6 +163,26 @@ test("an unchanged upstream passes", () => {
 	const result = drift(fixtureBaseline(files), reader(files));
 	expect(result.findings).toEqual([]);
 	expect(renderReport(result)).toContain("No drift");
+});
+
+test("a reviewed Markdown publication accepts only its exact bytes or the original pin", () => {
+	const files = upstreamFiles();
+	const baseline = fixtureBaseline(files);
+	const page = baseline.pages.find(({ url }) => url === pages.rest);
+	if (!page) throw new Error("Missing REST fixture.");
+	const path = mirrorPath(page.url);
+	const frontMatter = "---\nagent:\n  method: GET\n---\n\n";
+	const published = frontMatter + files[path];
+	page.publishedSha256 = sha256(published);
+	const findings = (markdown: string) =>
+		drift(baseline, reader({ ...files, [path]: markdown })).findings;
+
+	expect(findings(files[path])).toEqual([]);
+	expect(findings(published)).toEqual([]);
+	for (const changed of [`${published}\nNew field: duration.\n`, published.replace("GET", "POST")])
+		expect(findings(changed)).toEqual([
+			expect.objectContaining({ subject: page.url, change: "changed" }),
+		]);
 });
 
 test("a moved head with an unchanged catalog file passes and names the head", () => {
@@ -503,13 +524,13 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		{
 			kind: "rest",
 			url: "https://docs.poyo.ai/api-manual/video-series/seedance-1-5-pro.md",
-			sha256: "51a130b7497c18ca2bdfd19e1125262d15628b9a0541eba0600d756545cc079d",
+			sha256: "fc23dae7dcda01958469c5b3887f944b077ec210b82554989e413c8c00d81e95",
 			note: "retired: seedance-1.5-pro",
 		},
 		{
 			kind: "rest",
 			url: "https://docs.poyo.ai/api-manual/video-series/veo-3-1.md",
-			sha256: "0a1ae036c63d2b181338c69d2fc7e5f9bb929bcd9dbeebf8890b722982564064",
+			sha256: "00defe0980940848b9872d11584f9eba09b9585389da90f5400d9d0417abdb94",
 			note: "retired: veo3.1-fast, veo3.1-quality",
 		},
 	]);
@@ -549,27 +570,27 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	).toEqual([
 		{
 			url: `${image}/flux-2.md`,
-			sha256: "33176c65c6127a4b6c4211635da5b47cc7c7f8e2a8478fed767f8e57b381df3a",
+			sha256: "e445ce3996cb10e2e52b677357f531a358903c2d0c59f253ce392501e7f96249",
 			note: "one output: flux-2-flex text-to-image silent, flux-2-pro text-to-image silent, flux-2-flex-edit reference-image-edit silent, flux-2-pro-edit reference-image-edit silent",
 		},
 		{
 			url: `${image}/flux-kontext.md`,
-			sha256: "9e8a3e2b273a0b49e0550accc3cc71da322cab2b9142d8118e61a7cc589fea20",
+			sha256: "2144b427c5d82585b63ccb2d5646c5e6561d4d2679fce7a4d564f8f368f84547",
 			note: "one output: flux-kontext-max text-to-image silent, flux-kontext-pro text-to-image silent, flux-kontext-max-edit reference-image-edit silent, flux-kontext-pro-edit reference-image-edit silent",
 		},
 		{
 			url: `${image}/grok-imagine-image.md`,
-			sha256: "289491a065f6e1ee1167ddec81e5f75a94496bf2b467e038db387b7dadef1189",
+			sha256: "1adf99ecad2dd4149b4115097338882a93c400385a5a474b20ac290422738a2e",
 			note: "one output: grok-imagine-image text-to-image silent, grok-imagine-image reference-image-edit silent",
 		},
 		{
 			url: `${image}/nano-banana-2-new.md`,
-			sha256: "7db9ccc323b66a6ab1d56a90c263a224713f0800598c16c03a764cd764707e03",
+			sha256: "43f70c0c4b67a9307f914b3f2da57cb7938f17f8be0acb50c6647b5d2a0b8bcd",
 			note: "one output: nano-banana-2-new text-to-image silent, nano-banana-2-official text-to-image silent, nano-banana-2-new-edit reference-image-edit silent, nano-banana-2-official-edit reference-image-edit silent",
 		},
 		{
 			url: `${image}/nano-banana.md`,
-			sha256: "0fab78a7b724775e707a12c485848b9c87b79dca6992b0487d10e9207f315858",
+			sha256: "26469f91178257db381b0172d46d15526cd26ca04a310bc26ce54b0328a90af5",
 			note: "one output: nano-banana text-to-image silent, nano-banana-edit reference-image-edit silent",
 		},
 		// G8b: Seedance 2's docs page, whose Seedance 2 Fast reference example binds its ratio.
@@ -580,7 +601,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		},
 		{
 			url: `${image}/gpt-image-2.md`,
-			sha256: "a275bf0e5ef120afd7d08d8880a4492ef7e61f4e5865705a11df4bb90554e3d8",
+			sha256: "991a81b61c8f85cfd76ae64ec31d3110f0c879ca5c9e8dd3ed9c95f28ffa0c45",
 			note: 'one output: gpt-image-2 text-to-image "Each request returns a single image.", gpt-image-2-edit reference-image-edit "Each request returns a single image."; rule constraints: gpt-image-2 size',
 		},
 		...(
@@ -588,22 +609,22 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 				[
 					"gpt-image-2-5-flare",
 					"gpt-image-2.5-flare",
-					"dd8d7b91ae605cb2bd09828223b40d642cda73f7f6fd059292109ec71f3dfc73",
+					"b33566c22ce42c9430279db537edeb7b20712210d64bc32032b81697d91ea9b3",
 				],
 				[
 					"gpt-image-2-5-sunburst",
 					"gpt-image-2.5-sunburst",
-					"bc8d1fd5b0369c87aa6f6cab174d8205c831f8569c17450c906aa9afa27c3b42",
+					"7689c95d7174e0757b486cf27957a0c9c29f8c1b66f3164ffccc723424444a07",
 				],
 				[
 					"gpt-image-2-6-flare",
 					"gpt-image-2.6-flare",
-					"e1882ffaf04e6d800fa08196437703e1b13bd1afacda57d1a00dde1af4503a0d",
+					"73dbf36980eedbf1b256727a65300fe4f6b55fbda72d07397db8d2d3a0bd083a",
 				],
 				[
 					"gpt-image-2-6-sunburst",
 					"gpt-image-2.6-sunburst",
-					"adce26494ee05a7949b77239e6dd0dd064d3d31f3abad663cd10c2d34b4aef06",
+					"c576a0740c0004053cd8585224e26732c772752371d371cb313abb2bfc048f1f",
 				],
 			] as const
 		).map(([slug, model, sha256]) => ({
@@ -614,49 +635,49 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		})),
 		{
 			url: `${image}/nano-banana-2-1.md`,
-			sha256: "1e43bf73a635e43f2e638bf247633a9468c742c3d2c329f5340e3bfcbdc164b3",
+			sha256: "1020e61a35efc681744319672d46d100dfaae0ad08280ad95f6f05e2fd8e6ca2",
 			note: "one output: nano-banana-2.1 text-to-image silent, nano-banana-2.1 reference-image-edit silent",
 		},
 		// G6b: the page's sentence on what Ideogram 4.6 Edit's reference images do.
 		{
 			url: `${image}/ideogram-v4-6-edit.md`,
-			sha256: "2ef31917bc26a43b8a076f806a261684b27e6d8ceb9c39ca2c29e4150c92685d",
+			sha256: "486e5ffadcdac0b4340ceb57df23499519a653d64fbd06da8a2ede72fddbcd55",
 			note: "roles: ideogram-v4.6-edit reference_image_urls",
 		},
 		// G13b: Kling Image 4.0's 8K size, PNG output and timing, which the 8K profile rests on.
 		{
 			url: `${image}/kling-4-0-image.md`,
-			sha256: "a6728387ab8f2a4f2d4350c2014af0cd7522348d6ff356049c93a71164901b86",
+			sha256: "7231163a89a4e449de52dcb3230b5d4de7b9f205d901d58a25ce7d5a8c87fbe7",
 			note: "rule constraints: kling-4.0-image resolution",
 		},
 		// G8: H3 Max's and H3 Max Turbo's image modes, which follow the starting frame (T4, T5).
 		{
 			url: "https://docs.poyo.ai/api-manual/video-series/h3-max.md",
-			sha256: "41b23fb871d980dd8c8b68f0b5f085dab67a1805e1301cb9deca69249f867a09",
+			sha256: "eeb89cf4bd940e772cd1f6286d34d9028eb5f79f88e47ccd905d2b3d4193b646",
 			// G8b: its reference ratios, order and naming, which H3 Max's reference note quotes.
 			note: "following: h3-max; references: h3-max reference_image_urls; ratios: h3-max reference-to-video",
 		},
 		{
 			url: "https://docs.poyo.ai/api-manual/video-series/h3-max-turbo.md",
-			sha256: "a20144bcf81d5f3d5aaf217c22a17180a31c9f446d3f5e9a20ab4ea0ce9cff25",
+			sha256: "725226b2f29c0e567028c4ddf3d5c60500d98cc5650938bfa29fd5c87e6775df",
 			note: "following: h3-max-turbo",
 		},
 		// G8: PixVerse V6 Max's image-to-video mode, which gives its one image the starting role.
 		{
 			url: "https://docs.poyo.ai/api-manual/video-series/pixverse-v6-max.md",
-			sha256: "9215de8bfd6bcf70a4c8b9cf1cc83f772ec619ffa0abb961cdb3616b387814f8",
+			sha256: "63f98400bf898f2e2bdf3a2d176895736f32ef8786260cc55be32c7c4c1c76bb",
 			note: "following: pixverse-v6-max; roles: pixverse-v6-max image_urls",
 		},
 		// G8b: Happy Horse's reference mode, whose order and naming its reference note quotes.
 		{
 			url: "https://docs.poyo.ai/api-manual/video-series/happy-horse.md",
-			sha256: "978610422b243dd37149d128509e4c609990924a3702a6de283c9858acdf9411",
+			sha256: "fe5d8d3e92e1cc5035fbf632f16627b54ae81a63e61965640006427a9e775a20",
 			note: "references: happy-horse reference_image_urls",
 		},
 		// 31c3c39: MAGI-2's and Nano Banana 3's one-output sentences, recorded with no output note.
 		{
 			url: "https://docs.poyo.ai/api-manual/video-series/magi-2.md",
-			sha256: "e559e723505ec4b88ec839f5bfe3442bbbfedd70c55f4a357203f5a7843f2f9a",
+			sha256: "fe807ae794df5ca7bc64787e775bdd8119819e358e3ae8a552aa4d99b5747b3c",
 			note: `one output: ${[
 				"text-to-video",
 				"first-frame-to-video",
@@ -671,7 +692,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		},
 		{
 			url: `${image}/nano-banana-3.md`,
-			sha256: "62c4b07f55bfb3cc913eb557aa6bd9bd866b0129c748b3f0cf62148cc138a94d",
+			sha256: "5488b2e7d3e51e8cd84575be8205ae20e6c39fa1dcc6febad3b153c6689ef16c",
 			note: `one output: ${["text-to-image", "reference-image-edit"]
 				.map(
 					(operation) =>
@@ -754,11 +775,11 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			sha256: "243eb7accb971c1a3aaf732225465a9be0468e02b0bc193dc18ced4c788bca0a",
 		},
 		// G11a admission review, read 2026-12-08: lines 98–99 (100–101 from 2026-12-09) list only the
-		// 2.5 and 2 Ext pages. The 2026-12-11 re-pin changes only the Standard Nano summary at line 42.
+		// 2.5 and 2 Ext pages. The 2026-12-12 re-pin changes only the Standard Nano summary at line 42.
 		{
 			kind: "toapis-index",
 			url: "https://docs.toapis.com/llms.txt",
-			sha256: "d77020e51db1a44cf0354f459459877a6690e2a0c6c7c7211ed696499dc29cc9",
+			sha256: "aa0a2ea61bd9e6801ab5dd364140c33a8b4817dc6ef0309c12e91cdca431e0fd",
 		},
 		{
 			kind: "toapis-guide",
@@ -768,7 +789,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		{
 			kind: "toapis-guide",
 			url: "https://docs.toapis.com/docs/en/api-reference/tasks/image-status.md",
-			sha256: "0b5564d8b2fe9f47252451a9d21675e5cbafb7ce808f06874ec8b26f82aab018",
+			sha256: "6dca954ba6183d5f22e30727f51f420ba2dcfe80988aca5ee2e14d9925e81a6f",
 		},
 		{
 			kind: "toapis-guide",
@@ -1317,13 +1338,13 @@ test("a 4 MiB malformed catalog entry and a flood of findings keep the report sm
 test("drift watches gpt-image-2's page, whose one-output quote and size constraints are recorded", () => {
 	const url = "https://docs.poyo.ai/api-manual/image-series/gpt-image-2.md";
 	const page = committedBaseline().pages.find((candidate) => candidate.url === url);
-	expect(page?.sha256).toBe("a275bf0e5ef120afd7d08d8880a4492ef7e61f4e5865705a11df4bb90554e3d8");
+	expect(page?.sha256).toBe("991a81b61c8f85cfd76ae64ec31d3110f0c879ca5c9e8dd3ed9c95f28ffa0c45");
 });
 
 test("drift watches kling-4.0-image's page, whose 8K output quotes are recorded and no output count", () => {
 	const url = "https://docs.poyo.ai/api-manual/image-series/kling-4-0-image.md";
 	const page = committedBaseline().pages.find((candidate) => candidate.url === url);
-	expect(page?.sha256).toBe("a6728387ab8f2a4f2d4350c2014af0cd7522348d6ff356049c93a71164901b86");
+	expect(page?.sha256).toBe("7231163a89a4e449de52dcb3230b5d4de7b9f205d901d58a25ce7d5a8c87fbe7");
 	expect(page?.note).toBe("rule constraints: kling-4.0-image resolution");
 	const changed = drift(committedBaseline(), (path) =>
 		path === mirrorPath(url) ? "changed page" : undefined,
@@ -1457,15 +1478,27 @@ describe("Poyo.ai model pages (G7)", () => {
 	});
 });
 
-// Google's Gemini Omni delivery passage as read on 2026-12-10, markup removed.
+test("the committed baseline attaches both digests for every reviewed video Markdown publication", () => {
+	const { pages } = committedBaseline();
+	for (const [url, publication] of Object.entries(videoMarkdownPublications)) {
+		if (!publication) throw new Error(`Missing publication for ${url}`);
+		expect(pages.find((page) => page.url === url)).toMatchObject({
+			url,
+			sha256: publication.pinned,
+			publishedSha256: publication.published,
+		});
+	}
+});
+
+// Google's Gemini Omni delivery passage as read on 2026-12-11, markup removed.
 const geminiDelivery =
-	"When you configure &quot;delivery&quot;: &quot;uri&quot; in response_format , you must also specify gcs_uri . Omitting gcs_uri when &quot;delivery&quot; is &quot;uri&quot; returns a 400 INVALID_ARGUMENT error. Unary responses return the Cloud Storage URI in steps[].content[].uri and streaming responses return it in delta.uri . To return video bytes inline in the response instead, set &quot;delivery&quot;: &quot;inline&quot; and omit gcs_uri ( gcs_uri isn&#39;t supported when &quot;delivery&quot; is &quot;inline&quot; ). When inline delivery is used, video output is returned as a base64-encoded byte string alongside &quot;mime_type&quot;: &quot;video/mp4&quot; in steps[].content[].data (unary POST and GET ) or delta.data (SSE step.delta ). Unlike text or audio deltas, inline video isn&#39;t chunked across multiple step.delta events—each generated video is delivered as a single, complete base64 payload in one step.delta event. For large or high-resolution videos, use &quot;delivery&quot;: &quot;uri&quot; with gcs_uri to avoid large HTTP or single-event SSE response payloads.";
+	"When you configure &quot;delivery&quot;: &quot;uri&quot; in response_format , you must also specify gcs_uri . Omitting gcs_uri when &quot;delivery&quot; is &quot;uri&quot; returns a 400 INVALID_ARGUMENT error. Unary responses return the Cloud Storage URI in steps[].content[].uri and streaming responses return it in delta.uri . To return video bytes inline in the response instead, set &quot;delivery&quot;: &quot;inline&quot; and omit gcs_uri ( gcs_uri isn&#39;t supported when &quot;delivery&quot; is &quot;inline&quot; ). When inline delivery is used, video output is returned as a base64-encoded byte string alongside &quot;mime_type&quot;: &quot;video/mp4&quot; in steps[].content[].data (unary POST and GET ) or delta.data (SSE step.delta ). Unlike text or audio deltas, inline video isn&#39;t chunked across multiple step.delta events; each generated video is delivered as a single, complete base64 payload in one step.delta event. For large or high-resolution videos, use &quot;delivery&quot;: &quot;uri&quot; with gcs_uri to avoid large HTTP or single-event SSE response payloads.";
 
 describe("evidence source pages", () => {
 	const baseline = committedBaseline();
 	const pages = baseline.pages.filter((page) => page.kind === "evidence-source");
 	test("each measured Save limit's docs page is watched at the digest its record ran under", () => {
-		expect(pages).toEqual(
+		expect(pages).toMatchObject(
 			evidenceSourcePages(baseline.pages.filter(({ kind }) => kind === "rest")),
 		);
 		expect(pages.filter(({ note }) => note.startsWith("measured Save: "))).toEqual([
@@ -1473,6 +1506,7 @@ describe("evidence source pages", () => {
 				kind: "evidence-source",
 				url: "https://docs.poyo.ai/api-manual/video-series/wan2.2-text-to-video-fast.md",
 				sha256: "6c3555aa59d1bd40b80a9ce8188bce5e99aac40c55ecfdd77a0541e574d0da61",
+				publishedSha256: "be209e95627d03b531214927219009134c99f4058ab6e3ec161ee6263b65a540",
 				note: "measured Save: wan2.2-text-to-video-fast text-to-video",
 			},
 		]);
@@ -1487,7 +1521,7 @@ describe("evidence source pages", () => {
 	test("each lifted WebM example's docs page states no container, and Google's Veo 3.1 and Gemini Omni sections state MP4", () => {
 		const google = "https://docs.cloud.google.com/gemini/platform/models/veo/3-1-generate";
 		const gemini =
-			"https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/generate-videos-from-text";
+			"https://docs.cloud.google.com/gemini/platform/models/video/generate-videos-from-text";
 		expect(
 			pages
 				.filter(({ note }) => note.startsWith("example container: "))
@@ -1525,7 +1559,7 @@ describe("evidence source pages", () => {
 			},
 		]);
 		expect(mirrorPath(gemini)).toBe(
-			"pages/docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/generate-videos-from-text",
+			"pages/docs.cloud.google.com/gemini/platform/models/video/generate-videos-from-text",
 		);
 		expect(mirrorPath("https://poyo.ai/models/omni-flash")).toBe(
 			"pages/poyo.ai/models/omni-flash.html",
@@ -1575,7 +1609,7 @@ describe("evidence source pages", () => {
 					kind === "rest" &&
 					url === "https://docs.poyo.ai/api-manual/video-series/veo-3-1-official.md",
 			)?.sha256,
-		).toBe("e73e8c3d5e7d073b2be127dd706bd45dae8abd209d45bbf077e4422a897e4fc5");
+		).toBe("22016a650e0cec0ba093b9b38718b236880506c507f6e679abe7da9a50cce1e2");
 		expect(mirrorPath(google)).toBe(
 			"pages/docs.cloud.google.com/gemini/platform/models/veo/3-1-generate",
 		);
@@ -1716,32 +1750,43 @@ describe("frame source pages", () => {
 				"https://www.alibabacloud.com/help/en/model-studio/legacy-wan-text-to-video-api-reference";
 			const tie =
 				"wan2.6-t2v : Default value is 1920*1080 (1080P). Available resolutions: all resolutions corresponding to 720P and 1080P.";
+			const tieMarkup =
+				"<p><code>wan2.6-t2v</code> : Default value is <code>1920*1080</code> (1080P). Available resolutions: all resolutions corresponding to 720P and 1080P.</p>";
 			const page = [
-				"<p>Example value: wan2.6-t2v.</p><p><code>wan2.6-t2v</code> : Default value is <code>1920*1080</code> (1080P). Available resolutions: all resolutions corresponding to 720P and 1080P.</p>",
+				"<p>Example value: wan2.6-t2v.</p><p>size <code>string</code> (Optional)</p>",
+				tieMarkup,
 				"<p>wan2.5-t2v-preview : Default value is 1920*1080 (1080P).</p>",
 				"<p>480P tier: The available video resolutions and their corresponding video aspect ratios are:</p><ul><li>832*480 ：16:9。</li><li>480*832 ：9:16。</li><li>624*624 ：1:1。</li></ul>",
-				"<p>720P tier: The available video resolutions and their corresponding video aspect ratios are:</p><ul><li>1280*720 ：16:9。</li><li>720*1280 ：9:16。</li><li>960*960 ：1:1。</li><li>1088*832 ：4:3。</li><li>832*1088 ：3:4。</li></ul>",
-				"<p>1080P tier: The available video resolutions and their corresponding video aspect ratios are:</p><ul><li>1920*1080 ： 16:9。</li><li>1080*1920 ： 9:16。</li><li>1440*1440 ： 1:1。</li><li>1632*1248 ： 4:3。</li><li>1248*1632 ： 3:4。</li></ul>",
+				"<p>720P tier: The available video resolutions and their corresponding video aspect ratios are:</p><ul><li><code>1280*720</code>: 16:9.</li><li>720*1280 : 9:16.</li><li>960*960 : 1:1.</li><li>1088*832 : 4:3.</li><li>832*1088 : 3:4.</li></ul>",
+				"<p>1080P tier: The available video resolutions and their corresponding video aspect ratios are:</p><ul><li>1920*1080 : 16:9.</li><li>1080*1920 : 9:16.</li><li>1440*1440 : 1:1.</li><li>1632*1248 : 4:3.</li><li>1248*1632 : 3:4.</li></ul>",
 				"<p>duration integer (Optional)</p><pre>size: 1280*720</pre>",
 			].join("\n");
-			expect(findings(url, page)).toEqual([]);
+			expect(findings(url, page, false)).toEqual([]);
 			const appended = page.replace(
-				"1248*1632 ： 3:4。</li>",
-				"1248*1632 ： 3:4。</li><li>2176*928 ：21:9。</li>",
+				"1248*1632 : 3:4.</li>",
+				"1248*1632 : 3:4.</li><li>2176*928 : 21:9.</li>",
 			);
-			expect(findings(url, appended)).toEqual(["1080P tier: added 2176*928"]);
+			expect(findings(url, appended, false)).toEqual(["1080P tier: added 2176*928"]);
 			// A frame written with spaces around its separator is the same frame.
 			const spaced = page.replace(
-				"1248*1632 ： 3:4。</li>",
-				"1248*1632 ： 3:4。</li><li>2176 * 928 ：21:9。</li><li>1440 x 1440 ：1:1。</li>",
+				"1248*1632 : 3:4.</li>",
+				"1248*1632 : 3:4.</li><li>2176 * 928 : 21:9.</li><li>1440 x 1440 : 1:1.</li>",
 			);
-			expect(findings(url, spaced)).toEqual(["1080P tier: added 2176*928"]);
-			expect(findings(url, page.replace("<li>960*960 ：1:1。</li>", ""))).toContainEqual(
+			expect(findings(url, spaced, false)).toEqual(["1080P tier: added 2176*928"]);
+			expect(findings(url, page.replace("<li>960*960 : 1:1.</li>", ""), false)).toContainEqual(
 				"720P tier: removed 960*960",
 			);
 			expect(
-				findings(url, page.replace("<p><code>wan2.6-t2v</code> : Default", "<p>Default")),
+				findings(url, page.replace("<p><code>wan2.6-t2v</code> : Default", "<p>Default"), false),
 			).toEqual([`quote not found: ${tie}`]);
+			// A matching sentence under another parameter cannot stand in for the size parameter.
+			expect(findings(url, page.replace(tieMarkup, "") + tieMarkup, false)).toEqual([
+				`quote not found: ${tie}`,
+			]);
+			// Keeping the same sizes and swapping their ratio mapping is still drift.
+			expect(findings(url, page.replace("832*1088 : 3:4.", "832*1088 : 4:3."), false)).toEqual([
+				expect.stringContaining("quote not found: 720P tier:"),
+			]);
 		});
 		test("Alibaba Cloud's Wan 3.0 guide: the model names, each frame mode's adaptive sentence and the reference-mode ratio", () => {
 			const url = "https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide";

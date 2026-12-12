@@ -9,9 +9,14 @@ import { toapisGroundingBillingEvidence } from "./grounding-evidence";
 const rateOf = (model: string) =>
 	toapisGroundingBillingEvidence.find((evidence) => evidence.model === model)?.rate;
 
-test("grounding billing evidence matches every admitted ToAPIs grounding page", () => {
+test("per-query billing evidence matches every ToAPIs page offering grounding", () => {
+	// Standard documents grounding without a surcharge, but does not yet offer it.
 	const groundingModels = toapisAdmittedPages
-		.filter((page) => page.fields.some((field) => field.wire === "metadata.grounding"))
+		.filter((page) =>
+			page.fields.some(
+				(field) => field.wire === "metadata.grounding" && (!field.gap || field.offerOn),
+			),
+		)
 		.flatMap((page) => page.models);
 	expect(toapisGroundingBillingEvidence.map((evidence) => evidence.model).sort()).toEqual(
 		groundingModels.sort(),

@@ -175,7 +175,7 @@ describe("frame narrowings", () => {
 		const target = frameOverrides.find((entry) => entry.model === "seedance-2.5");
 		if (!target?.page) throw new Error("seedance-2.5 override");
 		const page = pageReviews.pages.find((entry) => entry.url === target.page?.url);
-		expect(page?.sha256).toBe("9e40988d886523078b8698a1f7a408e43153684e8cf9f2799d684a8135a370b7");
+		expect(page?.sha256).toBe("33f507ca19837b8d6ab9606b973e19a7bcf6e594a0859f66169b63e92f063946");
 		expect(target.quote).toBe("frame mode uses `aspect_ratio: auto`");
 		expect(
 			(page as { overrides?: Record<string, Record<string, string>> } | undefined)?.overrides?.[
@@ -649,8 +649,9 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 				2 - // Host and maker frame documentation (2026-12-10) lifts nine frame holds.
 				12 + // C1 covers five net pending items and seven unknown items.
 				7 - // ToAPIs Wan 2.6 adds eight uncovered options and clears one pending key.
-				5 + // G14c covers five pending text cells.
-				3, // Nano Banana 3 Standard adds three pending Phase 3 keys.
+				5 - // G14c covers five pending text cells.
+				1 + // Qwen text generation offers its negative prompt.
+				12, // Nano Banana 3 Standard: five pending Phase 3 keys and seven held options.
 		);
 		const elements = result.items.filter(
 			(item) =>

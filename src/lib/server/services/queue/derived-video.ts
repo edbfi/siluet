@@ -53,6 +53,7 @@ import { videoClaimWindowMs } from "../../db/poll-windows";
 import { readPromptStorageIn } from "../../db/prompt-storage";
 import { nextProviderStart } from "../../db/provider-gate";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
+import { type ReviewManualPins, reviewManualTerms } from "../../providers/poyo/review-manuals";
 import { textFrameIssuers } from "../../providers/poyo/text-frame-calibrations";
 import {
 	type TextFrameIssuer,
@@ -346,6 +347,7 @@ export const statements = (bound: DerivedVideoWording) =>
 
 export type DerivedVideoOptions = {
 	readonly rows?: DerivedVideoRows;
+	readonly manualPins?: ReviewManualPins;
 	readonly frameIssuers?: readonly TextFrameIssuer[];
 	readonly wording?: (
 		row: VideoQueueRow,
@@ -365,6 +367,7 @@ export async function createDerivedVideoQueue(
 	dispatch: (id: string, key: string, target: VideoTarget) => Promise<void>,
 	{
 		rows = derivedVideoRows,
+		manualPins,
 		frameIssuers = textFrameIssuers,
 		wording = derivedVideoWording,
 		now = Date.now,
@@ -455,6 +458,7 @@ export async function createDerivedVideoQueue(
 						requiresConsent,
 						pricing.poyo ?? null,
 						pricing.poyoBasis ?? null,
+						...reviewManualTerms(row.key, manualPins),
 						body,
 						row.contract,
 						row.save ?? null,

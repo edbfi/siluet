@@ -12,8 +12,8 @@ import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 // https://docs.poyo.ai/api-manual/image-series/kling-o3.md
 //   9fed0be8093b0e579995839340ee6d067f54504bc79024cda3eb4c4a17f6de90
 //   :16–17 `kling-o3-image` generates from a prompt; `kling-o3-image-edit` edits references.
-//   :27–29 `resolution` `1K`, `2K` or `4K`; `size` eight ratios, plus `auto` on the edit;
-//        `output_format` as on O1. No preset's pixels are stated.
+//   :27–28 `resolution` `1K`, `2K` or `4K`, and `size` eight ratios, plus `auto` on the edit.
+//   :29 `output_format` as on O1. No preset's pixels are stated.
 //   :30 "`n` - Number of output images, `1-9`"; :284–289 integer, minimum 1, maximum 9, default 1.
 // Pinned catalog `ec73207`, all three rows: billing `tiered` per `request`, formula
 // `resolution_credits[resolution]` (3.5 at 1K and 2K, 7 at 4K), while each row's `n` text says

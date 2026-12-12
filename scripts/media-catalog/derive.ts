@@ -2096,10 +2096,12 @@ if (import.meta.main) {
 		videoComposerPath,
 		videoQueuePath,
 	} = await import("./queue");
+	const { renderReviewManuals, reviewManualsPath } = await import("./review-manuals");
 	for (const [path, text, name] of [
 		[queuePath, renderQueue(), "poyo-queue.json"],
 		[imageContractsPath, renderImageContracts(), "image-contracts.json"],
 		[videoQueuePath, renderVideoQueue(), "video-queue.json"],
+		[reviewManualsPath, renderReviewManuals(), "review-manuals.json"],
 		[videoComposerPath, renderVideoComposer(), "poyo-video-queue.json"],
 		[toapisVideoComposerPath, renderToapisVideoComposer(), "toapis-video-queue.json"],
 		[queueSchemasPath, renderQueueSchemas(), "queue-schemas.json"],

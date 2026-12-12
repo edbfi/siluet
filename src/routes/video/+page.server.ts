@@ -16,6 +16,12 @@ import {
 	videoComposerRows,
 } from "#lib/shared/media-catalog/video-queue.ts";
 import {
+	firstFrameBasis,
+	firstFrameFraming,
+	firstFrameOperation,
+	firstFrameShapeLimit,
+} from "#lib/shared/video-studio/first-frame-framing.ts";
+import {
 	editAcceptance,
 	flashSourceHint,
 	sourceClipHint,
@@ -46,6 +52,23 @@ const reviewRows = [
 			!shipped.has(`${provider} ${model}`) && !derived.has(`${provider} ${model}`),
 	),
 ];
+const firstFrameGuidance = new Map(
+	Object.entries(firstFrameFraming).map(([model, framing]) => [
+		model,
+		{
+			hold: framing.hold,
+			reviewDetail: framing.source
+				? `${firstFrameBasis(framing)} Siluet has a starting-frame range at ${framing.tiers.join(" and ")}.${framing.provider ? "" : " Poyo.ai has yet to confirm the same output dimensions for its route."}`
+				: undefined,
+			shapeLimits: new Map(
+				framing.tiers.flatMap((tier) => {
+					const ratio = firstFrameShapeLimit(model, firstFrameOperation, tier);
+					return ratio ? [[tier, ratio] as const] : [];
+				}),
+			),
+		},
+	]),
+);
 
 export const load: PageServerLoad = async ({ url, locals }) => {
 	const flashEditAvailable = flashEditBlocker(flashEditAdmission) === null;
@@ -136,6 +159,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		toapisVideoComposer,
 		poyoSeedance,
 		extensionHolds,
+		firstFrameGuidance,
 		reviewOnlyVideoRows: reviewRows,
 	};
 };

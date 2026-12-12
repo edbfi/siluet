@@ -108,10 +108,22 @@ export const fieldsOf = (page: AdmittedPage, model: string): DescriptorField[] =
 const pinnedCount = (page: AdmittedPage, field: DescriptorField): DescriptorField =>
 	page.sequential && field.wire === "n" && field.kind === "count" ? { ...field, max: 1 } : field;
 
-function operationFields(page: AdmittedPage, model: string, edit?: AdmittedPage["edit"]) {
+function operationFields(
+	page: AdmittedPage,
+	model: string,
+	operation: ToapisImageRow["key"]["operation"],
+) {
+	const edit = operation === "reference-image-edit" ? page.edit : undefined;
 	return fieldsOf(page, model)
-		.filter(({ wire }) => !Object.hasOwn(edit?.fixed ?? {}, wire))
+		.filter(
+			({ wire, editOnly }) =>
+				(!editOnly || edit !== undefined) && !Object.hasOwn(edit?.fixed ?? {}, wire),
+		)
 		.map((field): DescriptorField => {
+			if (field.offerOn?.model === model && field.offerOn.operation === operation) {
+				const { gap: _gap, ...offered } = field;
+				return offered;
+			}
 			if (edit?.directPrompt && field.wire === "metadata.prompt_extend_mode")
 				return { ...field, values: ["direct"], quote: edit.directPrompt };
 			if (edit?.prompt && field.wire === "prompt")
@@ -187,7 +199,9 @@ export function toapisRows(): DerivedRow[] {
 				pending: [],
 				inputs: [],
 				operations: ["text-to-image"],
-				options: fieldsOf(page, model).map((field) => option(pinnedCount(page, field))),
+				options: operationFields(page, model, "text-to-image").map((field) =>
+					option(pinnedCount(page, field)),
+				),
 			});
 			const edit = page.edit;
 			if (edit)
@@ -196,7 +210,7 @@ export function toapisRows(): DerivedRow[] {
 					pending: [],
 					inputs: ["image_urls"],
 					operations: ["reference-image-edit"],
-					options: operationFields(page, model, edit).map((field) =>
+					options: operationFields(page, model, "reference-image-edit").map((field) =>
 						option(pinnedCount(page, field)),
 					),
 					references: {
@@ -233,9 +247,12 @@ type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
 /** Siluet's image envelope where a page documents no character limit (S:140), in code points. */
 const promptEnvelope = 5000;
-/** The free text a page types beside the prompt, which no ToAPIs row offers yet (question 6). */
 const offers = (field: DescriptorField) =>
-	!field.gap && (field.kind === "enum" || field.kind === "boolean" || field.kind === "integer");
+	!field.gap &&
+	(field.kind === "enum" ||
+		field.kind === "boolean" ||
+		field.kind === "integer" ||
+		(field.kind === "free-text" && field.wire !== "prompt" && field.maxLength !== undefined));
 
 /**
  * One admitted ID's composer row: its offered fields in page order, a tier field starting on its
@@ -254,7 +271,7 @@ function queueRowOf(
 	const sequential = operation === "sequential-image-set" ? page.sequential : undefined;
 	if (operation === "sequential-image-set" && (!sequential || !page.edit))
 		throw new Error(`Missing the sequential set for ${model}.`);
-	const own = operationFields(page, model, edit);
+	const own = operationFields(page, model, operation);
 	const prompt = own.find((field) => field.wire === "prompt") as DescriptorField;
 	const fields: QueueField[] = own.filter(offers).map((field) => {
 		const values = field.values?.filter((value) => !field.held?.values.includes(value));
@@ -277,6 +294,7 @@ function queueRowOf(
 			...(!optional && preselect !== undefined && { preselect }),
 			...(field.min !== undefined && { min: field.min }),
 			...(field.max !== undefined && { max: field.max }),
+			...(field.kind === "free-text" && { maxLength: field.maxLength }),
 			...(optional && { optional: true as const }),
 			...(range && { custom: range }),
 			...(followsAuto && { follows: "auto" as const }),
@@ -407,6 +425,8 @@ export type ToapisRowSchemas = { readonly top: RowSchemas; readonly metadata: Ro
 /** A field's declaration: listed values, or a string the field's reviewed rule checks. */
 function declaration(field: QueueField, quote: string): Schema {
 	if (field.kind === "boolean") return { type: "boolean" };
+	if (field.kind === "free-text")
+		return { type: "string", minLength: 1, maxLength: field.maxLength };
 	if (field.kind === "integer")
 		return {
 			type: "integer",

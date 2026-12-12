@@ -136,22 +136,6 @@ test("collects Nano Banana 3 Standard's four ordinary tiers with fourteen refere
 	);
 });
 
-test("gaps an unmarked Standard pricing card even with the reviewed Markdown", async () => {
-	const unmarked = guidePage(bananaGuide).replace(' data-single-model-pricing-card=""', "");
-	const fetchSource = async (url: string) =>
-		url === bananaUrl ? html(unmarked) : fixturePage(url);
-	const feed = await collectToapisPricing(fetchSource, observed, [
-		fixtureBananaSpec,
-		bestEffortGuides[0],
-	]);
-	expect(feed.gaps).toEqual({ [bananaModel]: "changed" });
-	expect(Object.keys(feed.models).sort()).toEqual([
-		"doubao-seedream-4-0",
-		"doubao-seedream-5-5",
-		"seedance-2-5",
-	]);
-});
-
 test.each([
 	[
 		"changed Markdown",

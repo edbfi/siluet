@@ -113,7 +113,7 @@ export const modelPages: Readonly<Record<string, ModelPage>> = {
 	},
 	"magi-2": {
 		models: ["magi-2"],
-		note: 'Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `text-to-video-dialogue-74b0c1bb21e9.mp4`, a text-to-video example; no text-mode sentence promises several outputs, and the one reference-mode sentence that counts videos counts the input\'s. Its docs page agrees: "A finished task returns one MP4 file" (`magi-2.md` line 57).',
+		note: 'Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `text-to-video-dialogue-74b0c1bb21e9.mp4`, a text-to-video example; no text-mode sentence promises several outputs, and the one reference-mode sentence that counts videos counts the input\'s. Its docs page agrees: "A finished task returns one MP4 file" (`magi-2.md` line 65).',
 	},
 	"kling-3-api": {
 		models: ["kling-3.0/standard", "kling-3.0/pro", "kling-3.0/4K"],

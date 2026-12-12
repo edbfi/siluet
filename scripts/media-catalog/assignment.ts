@@ -71,6 +71,7 @@ const assignments: Record<Provider, Record<string, string>> = {
 		"draft-to-final-video": p3("draft and draft-to-final chain"),
 		"text-to-gif": p3("GIF and SVG output"),
 		"image-to-gif": p3("GIF and SVG output"),
+		"image-to-svg": p3("GIF and SVG output"),
 		"text-to-svg": p3("GIF and SVG output"),
 		"image-layer-decomposition": p3("layer decomposition"),
 		"text-to-layered-image": p3("layer decomposition"),

@@ -4,14 +4,8 @@ import { placeholder, truncate } from "../../../shared/diagnostics/patterns";
 import { queuedVideoChoices } from "../../../shared/media-catalog/picker";
 import { releasedOperations } from "../../../shared/media-catalog/registry";
 import { unsafeUploadText } from "./links";
-import {
-	type RecordInput,
-	redactEvent,
-	redactText,
-	type Sensitive,
-	secrets,
-	wordAutomaton,
-} from "./redaction";
+import { type RecordInput, redactEvent } from "./redaction";
+import { redactText, type Sensitive, secrets, wordAutomaton } from "./text-redaction";
 import { eventTypes } from "./types";
 
 const context = {

@@ -29,8 +29,8 @@ export type GuideSpec = Readonly<{
 	}>;
 }>;
 
-const standardBillingSha256 = "bec2d518684c01fb9f67d252be7e9a83d2151d81ae2aeebd9d82e3d12c22f735";
-// Generation Markdown lines 60, 86, 104 and 569–571 establish that the task-omitted rate
+const standardBillingSha256 = "d63bcd6200269a7cd2e43aba6601deea9c440ed09f41190bcf501bb7365ee74f";
+// Generation Markdown lines 61, 90, 121 and 795–797 establish that the task-omitted rate
 // covers one delivered image and up to fourteen input references. Recheck on every re-pin.
 const nanoBanana3Guide: GuideSpec = {
 	...guide("gemini-nano-banana-3", "gemini-nano-banana-3", "Gemini Nano Banana 3"),

@@ -20,20 +20,20 @@ Qualifying the ToAPIs class turns each ToAPIs `n` item from B into C. That appli
 
 ## Evidence
 
-On 2026-12-07 the Markdown pages were read anonymously and hashed with SHA-256; the ToAPIs pages and the Poyo.ai pages cited below were re-read on 2026-12-08 with the same digests. The `kling-4-0-image.md` digest matches the existing pin. Domains agree with the pinned catalog (`ec73207`) and the OpenAPI projection (2026-11-26) except where stated. The pins go beside each adapter test with the fixtures.
+The Markdown pages were read anonymously and hashed with SHA-256 on 2026-12-07 and re-read on 2026-12-08. The table uses the [2026-12-11 re-pin](catalog-engine-inventory.md#poyoai-api-manual-re-pin-2026-12-11) for FLUX 3 Klein, FLUX Dev, FLUX Schnell, Grok Imagine Image Quality, Ideogram 4.6 Edit and Kling Image 4.0. Adapter fixtures retain their 2026-12-08 hashes and line numbers. The cited domains agree with the baseline catalog (`ec73207`) and OpenAPI projection (2026-11-26) except where stated.
 
 | Poyo.ai rows (`image-series/<page>.md`) | `n` domain and source | Billing for N | Page SHA-256 |
 | --- | --- | --- | --- |
-| `flux-3-klein`, `-edit` | 1–4, default 1 (`flux-3-klein.md:45`) | Per image: `n * resolution_credits`, collected as the shipped `per-image-by-resolution` kind, not a reviewed form | `5bfab0667f87fdf5…` |
-| `flux-dev`; `flux-schnell` | Integer, default 1, **no maximum** in the page, catalog or OpenAPI (`flux-dev.md:157–161`, `flux-schnell.md:129–133`) | `output_megapixels * number_of_images * rate` (4 and 0.48). The presets' pixel sizes are undocumented, so their price is unknown; the catalog's explicit `WIDTHxHEIGHT` sizes fix it | `113218b643e24480…`; `f8924bf365a16d3b…` |
+| `flux-3-klein`, `-edit` | 1–4, default 1 (`flux-3-klein.md:53`) | Per image: `n * resolution_credits`, collected as the shipped `per-image-by-resolution` kind, not a reviewed form | `687add0f05de4fb6…` |
+| `flux-dev`; `flux-schnell` | Integer, default 1, **no maximum** in the page, catalog or OpenAPI (`flux-dev.md:165–169`, `flux-schnell.md:137–141`) | `output_megapixels * number_of_images * rate` (4 and 0.48). The presets' pixel sizes are undocumented, so their price is unknown; the catalog's explicit `WIDTHxHEIGHT` sizes fix it | `8aab4a8d0b590ce1…`; `066f52f02e91330e…` |
 | `gpt-4o-image`, `-edit` | enum 1–4 (`gpt-4o-image.md:143–151`) | Catalog: fixed 4 per request. Model page: "per generation". **Unit for N undocumented.** | `f41d964d20faf8aa…` |
 | `gpt-image-1.5`, `-edit` | enum 1–4 (`gpt-image-1.5.md:148–156`) | Fixed 2 per request, "per generation". **Unit for N undocumented.** | `b396f8d1194fe514…` |
 | `grok-imagine-image-2.0` | 1–4 (`grok-imagine-image-2-0.md:18, 153`) | Per image: `number_of_images * price_table + reference_image_count * input_image_credits` | `edf706d7bc0b2d96…` |
-| `grok-imagine-image-quality` | Minimum 1, **no maximum** (`grok-imagine-image-quality.md:144–148`) | Per image: `number_of_images * resolution_credits + refs * 2` | `93dde5a2879b232b…` |
+| `grok-imagine-image-quality` | Minimum 1, **no maximum** (`grok-imagine-image-quality.md:152–156`) | Per image: `number_of_images * resolution_credits + refs * 2` | `039c8c297eefe6ae…` |
 | `ideogram-v4.5`, `-edit` | 1–8 (`ideogram-v4-5.md:29`) | Per image: `n * quality_credits` | `c803eb83ee8a713c…` |
-| `ideogram-v4.6`; `-edit` | 1–8. `files` has one entry per image (`ideogram-v4-6.md:37, 61`; `ideogram-v4-6-edit.md:52, 66`). | Per image. The catalog's `n` text on both: "undelivered images are refunded"; the edit adds "never above the quote". | `d75ca432044607b6…`; `2ef31917bc26a43b…` |
-| `kling-4.0-image` | 1–9 independent; 2–10, default 4, with `enable_sequential` (`kling-4-0-image.md:45–46`). PNG, in order (`:58`). | Per image: `n * resolution_credits + reference_credits * refs`. The series rate is published for 2K only, without references (`pricing/v1/poyo.json`). | `a6728387ab8f2a4f…` |
-| `kling-o1-image-edit`; `kling-o3-image`, `-edit` | 1–9 (`kling-o1.md:29`; `kling-o3.md:30`) | **Disputed.** The catalog formula is per request, while the `n` text says billing "is based on … `n`" and the model pages say "per image". | `6dee9793a6cc4f79…`; `9fed0be8093b0e57…` |
+| `ideogram-v4.6`; `-edit` | 1–8. `files` has one entry per image (`ideogram-v4-6.md:37, 61`; `ideogram-v4-6-edit.md:60, 74`). | Per image. The catalog's `n` text on both: "undelivered images are refunded"; the edit adds "never above the quote". | `d75ca432044607b6…`; `486e5ffadcdac0b4…` |
+| `kling-4.0-image` | 1–9 independent; 2–10, default 4, with `enable_sequential` (`kling-4-0-image.md:53–54`). PNG, in order (`:66`). | Per image: `n * resolution_credits + reference_credits * refs`. The series rate is published for 2K only, without references (`pricing/v1/poyo.json`). | `7231163a89a4e449…` |
+| `kling-o1-image-edit`; `kling-o3-image`, `-edit` | 1–9 (`kling-o1.md:29`; `image-series/kling-o3.md:30`) | **Disputed.** The catalog formula is per request, while the `n` text says billing "is based on … `n`" and the model pages say "per image". | `6dee9793a6cc4f79…`; `9fed0be8093b0e57…` |
 | `seedream-4`, `-edit` | 1–15, and `image_urls` + `n` ≤ 15 (`seedream-4.md:25–26`) | **Disputed.** The catalog charges 5 per request and the model page says "per generation". The `n` text says credits are "pre-deducted based on this count and partially refunded" (`:189–191`). | `3e66311d1477884b…` |
 | `seedream-4.5`, `-edit` | 1–6 (`seedream-4-5.md:314–317`); the catalog says 1–15 (question 8) | **Disputed**, as for Seedream 4 | `2d7089c624a17ee2…` |
 | `seedream-5.0-lite`, `-edit` | 1–15 (`seedream-5-0-lite.md:317–320`); up to 10 references (`:7`), no combined rule | **Disputed**, as for Seedream 4 | `0e7e132ef2785b6b…` |
@@ -56,7 +56,7 @@ Model pages (`poyo.ai/models/<slug>/llms.txt`) are the source of the "per image"
 - **Combined rules.** Add these as reviewed rules with negative fixtures:
   - On Seedream 4, `n` ≤ 15 − `len(image_urls)`. Seedream 4.5 and 5.0 Lite state no combined rule; a fixture at 10 references and `n` = 15 on 5.0 Lite covers both a confirmed rejection and a short delivery.
   - On ToAPIs Seedream `sequential-image-set`, N is 2–15 and references 0–13, with references + N ≤ 15.
-  - On Kling 4.0 text and edit, `n` = 10 belongs to `enable_sequential: true` (`kling-4-0-image.md:46`), so the independent operations offer 1–9 and the rule covers 10 through `sequential-image-set`.
+  - On Kling 4.0 text and edit, `n` = 10 belongs to `enable_sequential: true` (`kling-4-0-image.md:54`), so the independent operations offer 1–9 and the rule covers 10 through `sequential-image-set`.
 - **Wire mapping.** Send each documented field verbatim, with an exact-body fixture per mapping:
   - Poyo.ai: `input.n`.
   - ToAPIs H3 Image and Official GPT Image 2.6: top-level `n` only.

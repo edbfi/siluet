@@ -5,40 +5,38 @@
 import { klingSetKey } from "../gallery/kling-image-set";
 import { localGifClass } from "../image-studio/bria-gif";
 import { briaWebpKey, localWebpClass, qwenWebpKey } from "../image-studio/local-webp";
-import type { FilteringEvidence } from "./filtering";
+import { qwenNegativePromptKey } from "../image-studio/qwen-negative-prompt";
 import type { QueueKey } from "./queue-row";
 
-export type DerivedVerifiedOperation = {
+type ImageReviewRepresentative = {
 	readonly key: QueueKey;
-	/** The option classes this representative is verified for, as its Review names them. */
 	readonly classes: readonly string[];
-	readonly profile: string;
-	readonly evidence: FilteringEvidence;
+	readonly recordingFixture?: true;
 };
 
 export const multipleOutputsClass = "more than one output";
 
-// Image Review reads the image representatives in the browser. Video Review runs on the server.
-export const imageVerifiedOperations: readonly DerivedVerifiedOperation[] = [
-	{
+// Review reads the key and classes offline. The deriver keeps the support profile and evidence.
+export const imageRepresentatives = {
+	bria: {
 		key: briaWebpKey,
 		classes: [localWebpClass, localGifClass],
-		profile: "bria-local-webp",
-		evidence: { d4: "closed-absent", closedBy: "both" },
 	},
-	{
+	qwenWebp: {
 		key: qwenWebpKey,
 		classes: [localWebpClass],
-		profile: "qwen-local-webp",
-		evidence: { d4: "open-absent" },
+		recordingFixture: true,
 	},
-	{
+	qwenNegativePrompt: {
+		key: qwenNegativePromptKey,
+		classes: ["free text"],
+		recordingFixture: true,
+	},
+	klingSet: {
 		key: klingSetKey,
 		classes: [multipleOutputsClass],
-		profile: "poyo-kling-ordered-image-set",
-		evidence: { d4: "closed-absent", closedBy: "both" },
 	},
-	{
+	toapisH3Text: {
 		// More than one output on ToAPIs images (multi-output image sets spec, T2): Images 1–10,
 		// each image saved at its `image_index` with `failed_images` recorded by position.
 		key: {
@@ -55,10 +53,8 @@ export const imageVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 			"typed custom ratio",
 			multipleOutputsClass,
 		],
-		profile: "toapis-minimax-h3-image-generate",
-		evidence: { d4: "open-absent" },
 	},
-	{
+	toapisH3Edit: {
 		key: {
 			provider: "toapis",
 			model: "minimax-h3-image",
@@ -66,10 +62,8 @@ export const imageVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 			operation: "reference-image-edit",
 		},
 		classes: ["more than 10 references"],
-		profile: "toapis-minimax-h3-image-edit",
-		evidence: { d4: "open-absent" },
 	},
-	{
+	poyoQwen: {
 		// Booleans (`prompt_extend`) and integers (`seed`) on Poyo.ai images (G4).
 		key: {
 			provider: "poyo",
@@ -78,10 +72,8 @@ export const imageVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 			operation: "text-to-image",
 		},
 		classes: ["boolean", "integer"],
-		profile: "qwen-image-2.1-generate",
-		evidence: { d4: "declared" },
 	},
-	{
+	poyoMai: {
 		// Custom WIDTHxHEIGHT sizes on Poyo.ai images (G6): "used exactly as given", within Gallery's
 		// limit, after the closed-absent acknowledgement.
 		key: {
@@ -91,10 +83,8 @@ export const imageVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 			operation: "text-to-image",
 		},
 		classes: ["custom size"],
-		profile: "mai-image-2.7-generate",
-		evidence: { d4: "closed-absent", closedBy: "both" },
 	},
-	{
+	poyoH3Edit: {
 		// 11–16 ordered references, at most 10 of them local files, on Poyo.ai image edits (G6b),
 		// after the closed-absent acknowledgement.
 		key: {
@@ -104,10 +94,8 @@ export const imageVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 			operation: "reference-image-edit",
 		},
 		classes: ["more than 10 references"],
-		profile: "minimax-h3-image-edit",
-		evidence: { d4: "closed-absent", closedBy: "both" },
 	},
-	{
+	ideogramEdit: {
 		// A second-role reference input (`reference_image_urls`, 0–4 URLs or local files) beside one
 		// source image on Poyo.ai image edits (G6b), after the closed-absent acknowledgement.
 		key: {
@@ -117,7 +105,8 @@ export const imageVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 			operation: "reference-image-edit",
 		},
 		classes: ["second-role reference"],
-		profile: "ideogram-v4.6-edit-references",
-		evidence: { d4: "closed-absent", closedBy: "both" },
 	},
-];
+} as const satisfies Record<string, ImageReviewRepresentative>;
+
+export const imageReviewRepresentatives: readonly ImageReviewRepresentative[] =
+	/* @__PURE__ */ Object.values(imageRepresentatives);

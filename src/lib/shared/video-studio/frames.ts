@@ -209,10 +209,10 @@ const runway = (quote: string): StatedSource => ({
 	quote,
 	sha256: "73f0a2c583245fa55376109426b6a05fd8ebd1fd9b481081423fa8055865e259",
 });
-/** A Poyo.ai docs page read 2026-12-10 at its digest. */
+/** A Poyo.ai docs page re-read 2026-12-11 at its digest. */
 const poyoDocsPage = (slug: string, sha256: string, quote: string): StatedSource => ({
 	url: `https://docs.poyo.ai/api-manual/video-series/${slug}.md`,
-	accessedAt: "2026-12-10",
+	accessedAt: "2026-12-11",
 	quote,
 	sha256,
 });
@@ -258,7 +258,7 @@ const seedance25Follows =
 const docsPage = (slug: string, sha256: string, quote: string): FrameEvidence => ({
 	kind: "page",
 	url: `https://docs.poyo.ai/api-manual/video-series/${slug}.md`,
-	accessedAt: "2026-11-30",
+	accessedAt: "2026-12-11",
 	sha256,
 	quote,
 });
@@ -272,7 +272,7 @@ export const inputFollowing: readonly InputFollowing[] = [
 		operations: both,
 		source: docsPage(
 			"h3-max",
-			"41b23fb871d980dd8c8b68f0b5f085dab67a1805e1301cb9deca69249f867a09",
+			"eeb89cf4bd940e772cd1f6286d34d9028eb5f79f88e47ccd905d2b3d4193b646",
 			"Image mode follows the starting image; do not pass `aspect_ratio`.",
 		),
 	},
@@ -282,7 +282,7 @@ export const inputFollowing: readonly InputFollowing[] = [
 		operations: both,
 		source: docsPage(
 			"h3-max-turbo",
-			"a20144bcf81d5f3d5aaf217c22a17180a31c9f446d3f5e9a20ab4ea0ce9cff25",
+			"725226b2f29c0e567028c4ddf3d5c60500d98cc5650938bfa29fd5c87e6775df",
 			"Image-guided generation follows the first image's aspect ratio.",
 		),
 	},
@@ -291,7 +291,7 @@ export const inputFollowing: readonly InputFollowing[] = [
 		operations: first,
 		source: docsPage(
 			"pixverse-v6-max",
-			"9215de8bfd6bcf70a4c8b9cf1cc83f772ec619ffa0abb961cdb3616b387814f8",
+			"63f98400bf898f2e2bdf3a2d176895736f32ef8786260cc55be32c7c4c1c76bb",
 			"The output follows the image, so do not send `aspect_ratio`.",
 		),
 	},
@@ -438,7 +438,7 @@ export const inputFollowing: readonly InputFollowing[] = [
 			),
 			poyoDocsPage(
 				"seedance-2.5",
-				"9e40988d886523078b8698a1f7a408e43153684e8cf9f2799d684a8135a370b7",
+				"33f507ca19837b8d6ab9606b973e19a7bcf6e594a0859f66169b63e92f063946",
 				"`image_urls` accepts up to two images. Frame mode and reference mode are separate input modes, and frame mode uses `aspect_ratio: auto`.",
 			),
 		],
@@ -528,8 +528,8 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 		source: {
 			kind: "page",
 			url: "https://docs.poyo.ai/api-manual/video-series/h3-max.md",
-			accessedAt: "2026-12-03",
-			sha256: "41b23fb871d980dd8c8b68f0b5f085dab67a1805e1301cb9deca69249f867a09",
+			accessedAt: "2026-12-11",
+			sha256: "eeb89cf4bd940e772cd1f6286d34d9028eb5f79f88e47ccd905d2b3d4193b646",
 			quote: "Reference mode supports the same ratios plus `adaptive`, which is its default.",
 		},
 	},
@@ -626,8 +626,8 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 		source: {
 			kind: "page",
 			url: "https://docs.poyo.ai/api-manual/video-series/seedance-2-5-flash.md",
-			accessedAt: "2026-12-03",
-			sha256: "23fd4fffd263007a7332666faac5eda15bd7d190a4731c78adbc3ed4abe122eb",
+			accessedAt: "2026-12-11",
+			sha256: "ab1294a7fba9877b01f3c3448595c92778abd820679c1e04fc8c3cf1ac469c3d",
 			quote: "### Reference to Video",
 		},
 	},
@@ -745,9 +745,9 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 /** Poyo.ai's own statement of Kling O3 4K's tier, with no frame. */
 const klingO34K: StatedSource = {
 	url: "https://docs.poyo.ai/api-manual/video-series/kling-o3-4k.md",
-	accessedAt: "2026-12-08",
+	accessedAt: "2026-12-11",
 	quote: "Native 4K resolution output",
-	sha256: "143c760c05d3c3080420933240f3c9573f26a12410dde51d8636b661095eaa3b",
+	sha256: "e759c3aee8fc1964812d5814fdbea387abeec00f984f19ae329394a579d31dc9",
 };
 const bfl: StatedSource = {
 	url: "https://docs.bfl.ml/flux_3/flux3_video.md",
@@ -823,10 +823,10 @@ export const statedFrames: readonly StatedFrame[] = [
 		sources: [
 			{
 				url: "https://docs.poyo.ai/api-manual/video-series/magi-2.md",
-				accessedAt: "2026-12-10",
+				accessedAt: "2026-12-11",
 				quote:
 					"The frame size follows the aspect ratio, for example 1920×1080 at 16:9, 1080×1920 at 9:16 and 2182×950 at 21:9.",
-				sha256: "e559e723505ec4b88ec839f5bfe3442bbbfedd70c55f4a357203f5a7843f2f9a",
+				sha256: "fe807ae794df5ca7bc64787e775bdd8119819e358e3ae8a552aa4d99b5747b3c",
 			},
 		],
 	})),
@@ -938,7 +938,7 @@ const kling = (path: string, sha256: string, quote: string): StatedSource => ({
 });
 const poyoDocs = (slug: string, sha256: string, quote: string): StatedSource => ({
 	url: `https://docs.poyo.ai/api-manual/video-series/${slug}.md`,
-	accessedAt: "2026-12-08",
+	accessedAt: "2026-12-11",
 	quote,
 	sha256,
 });
@@ -956,12 +956,12 @@ const klingTiers = [
 	"| `settings.aspect_ratio` | string | No | `16:9` | `16:9`, `9:16`, `1:1` | The aspect ratio (width:height) of the generated video frames |",
 ].join("\n");
 const kling30 = (quote: string) =>
-	poyoDocs("kling-3-0", "3f508f00df624226fe8688772dfeb4f6a7f5350f973106761a230571250a74c2", quote);
+	poyoDocs("kling-3-0", "7ae2c743a6979c57c615ebe03d3a5e51c218c77ea9820a7cb8cf23aefe06e9d3", quote);
 const kling30Ratios = kling30(
 	"**Aspect Ratios**: 1:1 (square), 16:9 (landscape), and 9:16 (portrait)",
 );
 const klingO3 = (quote: string) =>
-	poyoDocs("kling-o3", "b5be1846d0cae03a275cb276aa6be115c5e44243d8f8ea0371377f701cb4ddda", quote);
+	poyoDocs("kling-o3", "ad11aafcbc4ff9c9dc9b04a050836a315064bef614ec5b051c77ff88bef54e41", quote);
 const kling30Turbo = (quote: string): StatedSource => ({
 	url: "https://poyo.ai/models/kling-3-0-turbo/llms.txt",
 	accessedAt: "2026-12-08",
@@ -1036,11 +1036,11 @@ export const frameBounds: readonly FrameBound[] = [
 		[
 			[
 				"720p",
-				"720P tier: The available video resolutions and their corresponding video aspect ratios are: 1280*720 ：16:9。 720*1280 ：9:16。 960*960 ：1:1。 1088*832 ：4:3。 832*1088 ：3:4。",
+				"720P tier: The available video resolutions and their corresponding video aspect ratios are: 1280*720 : 16:9. 720*1280 : 9:16. 960*960 : 1:1. 1088*832 : 4:3. 832*1088 : 3:4.",
 			],
 			[
 				"1080p",
-				"1080P tier: The available video resolutions and their corresponding video aspect ratios are: 1920*1080 ： 16:9。 1080*1920 ： 9:16。 1440*1440 ： 1:1。 1632*1248 ： 4:3。 1248*1632 ： 3:4。",
+				"1080P tier: The available video resolutions and their corresponding video aspect ratios are: 1920*1080 : 16:9. 1080*1920 : 9:16. 1440*1440 : 1:1. 1632*1248 : 4:3. 1248*1632 : 3:4.",
 			],
 		] as const
 	).map(
@@ -1051,7 +1051,7 @@ export const frameBounds: readonly FrameBound[] = [
 			sources: [
 				{
 					url: "https://www.alibabacloud.com/help/en/model-studio/legacy-wan-text-to-video-api-reference",
-					accessedAt: "2026-12-08",
+					accessedAt: "2026-12-11",
 					// The sentence that ties wan2.6-t2v to these tiers, then the tier's full frame list.
 					quote: `wan2.6-t2v : Default value is 1920*1080 (1080P). Available resolutions: all resolutions corresponding to 720P and 1080P.\n${quote}`,
 				},
@@ -1194,7 +1194,7 @@ export const frameBounds: readonly FrameBound[] = [
 		sources: [
 			poyoDocs(
 				"kling-3-0-4k",
-				"a6da2f4ea9c68ae4745d721e546a6d65aea8c7d214c3c813b4d1e59832361dfb",
+				"6db22971332d2c8fa5a61e000751c0e75e9b65e9e118db3774e76eae2dd022ef",
 				"Native 4K resolution output",
 			),
 		],

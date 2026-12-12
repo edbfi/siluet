@@ -228,8 +228,7 @@ test("Jobs can report an interrupted Seedream batch while its wallet after-read 
 					prompts,
 					gallery: { list: async () => [] },
 					autoSave: {
-						missingRetries: () => new Set(),
-						retryingMissing: () => false,
+						missingRetries: async () => new Set(),
 						progress: () => undefined,
 					},
 				},

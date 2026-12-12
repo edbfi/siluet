@@ -323,6 +323,8 @@ import type { Plugin } from "vite";
  * client. The Run again integration serves those Image projections together in a gzip-packed
  * authenticated response so the client retains its reserve. The server and client expand
  * the composers in the same row and operation-key order.
+ * The Video page also receives rendered first-frame guidance and exact shape limits, keeping
+ * the evidence and its formatter on the server.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
@@ -360,6 +362,7 @@ const serverOnly = [
 	"src/lib/shared/media-catalog/toapis-queue.json",
 	"src/lib/shared/media-catalog/toapis-video-queue.json",
 	"src/lib/shared/media-catalog/toapis-video-rows.ts",
+	"src/lib/shared/video-studio/first-frame-framing.ts",
 ];
 
 /**

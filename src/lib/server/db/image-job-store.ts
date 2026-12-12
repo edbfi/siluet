@@ -10,6 +10,7 @@ import {
 	type TaskState,
 } from "../providers/image-job";
 import { type FilePhase, type FileStop, readFileSlots } from "./file-attempt";
+import { enqueueImageSave } from "./gallery-staging";
 import { markWalletOverlap } from "./image-batch-store";
 import {
 	type CredentialAccess,
@@ -520,6 +521,7 @@ export function imageJobStore({ use }: Installation) {
 							previous.save_due === null &&
 							saved.state === "completed" &&
 							saved.save_due !== null;
+						if (armed && !isVideoJob(saved)) await enqueueImageSave(tx, id);
 						// An earlier completion's intent is still waiting for the worker.
 						const pending =
 							!armed &&

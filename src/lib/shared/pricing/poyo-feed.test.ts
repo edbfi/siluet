@@ -13,10 +13,8 @@ import {
 	decodePoyoPricingFeed,
 	decodePoyoRate,
 	decodeUnfamiliarRate,
-	isMaximumTableRate,
 	isPerSecondRate,
-	isReferenceTableRate,
-	isTableRate,
+	isPriceTableRate,
 	isTierRate,
 	poyoFeedExpiryMs,
 	poyoTierKey,
@@ -263,10 +261,14 @@ describe("price tables", () => {
 		const decoded = decodePoyoPricingFeed(derivedFixture);
 		if (!decoded) throw new Error("The 40-rate fixture must decode.");
 		expect(canonicalJson(decoded)).toBe(canonicalJson(derivedFixture));
-		for (const key of ["veo3.1-fast", "pixverse-v6-max", "seedance-1.5-pro"])
-			expect([key, isTableRate(decoded.rates[key])]).toEqual([key, true]);
-		for (const key of tableKeys)
-			expect([key, isTableRate(decoded.rates[key])]).toEqual([key, true]);
+		expect(tableKeys).toEqual(
+			expect.arrayContaining(["veo3.1-fast", "pixverse-v6-max", "seedance-1.5-pro"]),
+		);
+		for (const key of tableKeys) {
+			const rate = decoded.rates[key];
+			expect([key, isPriceTableRate(rate)]).toEqual([key, true]);
+			expect(["per-request-table", "per-second-table"]).toContain(rate.kind);
+		}
 	});
 
 	test("four levels inside a table (depth 5) make the rate, and so the feed, undecodable", () => {
@@ -288,14 +290,16 @@ describe("price tables", () => {
 			const feed = decodePoyoPricingFeed(withRates({ rate }));
 			if (!feed) throw new Error("An unfamiliar rate keeps the feed.");
 			expect<unknown>(feed.rates.rate).toEqual(rate);
-			expect(isTableRate(feed.rates.rate)).toBe(false);
+			expect(isPriceTableRate(feed.rates.rate)).toBe(false);
 		}
 	});
 
 	test("an extra field beside the table stays unfamiliar", () => {
 		const rate = { kind: "per-second-table", table: { "720p": "1" }, extra: "2" };
 		const feed = decodePoyoPricingFeed(withRates({ rate }));
-		expect(feed && isTableRate(feed.rates.rate)).toBe(false);
+		if (!feed) throw new Error("An unfamiliar rate keeps the feed.");
+		expect<unknown>(feed.rates.rate).toEqual(rate);
+		expect(isPriceTableRate(feed.rates.rate)).toBe(false);
 	});
 });
 
@@ -371,13 +375,16 @@ describe("G7c's maximum and reference tables", () => {
 		expect(canonicalJson(decoded)).toBe(canonicalJson(g7cFixture));
 		expect(ofKind("per-request-maximum-table")).toHaveLength(4);
 		expect(ofKind("per-request-reference-table")).toHaveLength(4);
-		for (const key of ofKind("per-request-maximum-table"))
-			expect([key, isMaximumTableRate(decoded.rates[key])]).toEqual([key, true]);
-		for (const key of ofKind("per-request-reference-table"))
-			expect([key, isReferenceTableRate(decoded.rates[key])]).toEqual([key, true]);
+		for (const kind of ["per-request-maximum-table", "per-request-reference-table"]) {
+			for (const key of ofKind(kind)) {
+				const rate = decoded.rates[key];
+				expect([key, rate.kind, isPriceTableRate(rate)]).toEqual([key, kind, true]);
+			}
+		}
 		// Ideogram v4.6's very_low exists only in the 2K tier: a ragged table at one depth.
 		for (const key of ["ideogram-v4.6", "ideogram-v4.6-edit:reference-image-edit"]) {
-			expect([key, isTableRate(decoded.rates[key])]).toEqual([key, true]);
+			const rate = decoded.rates[key];
+			expect([key, rate.kind, isPriceTableRate(rate)]).toEqual([key, "per-request-table", true]);
 			expect(Object.keys((g7cRates[key].table as Record<string, object>)["4K"])).not.toContain(
 				"very_low",
 			);
@@ -409,9 +416,7 @@ describe("G7c's maximum and reference tables", () => {
 		const feed = decodePoyoPricingFeed(withRates({ rate }));
 		if (!feed) throw new Error("An unfamiliar rate keeps the feed.");
 		expect<unknown>(feed.rates.rate).toEqual(rate);
-		expect(isMaximumTableRate(feed.rates.rate)).toBe(false);
-		expect(isReferenceTableRate(feed.rates.rate)).toBe(false);
-		expect(isTableRate(feed.rates.rate)).toBe(false);
+		expect(isPriceTableRate(feed.rates.rate)).toBe(false);
 	});
 
 	test("a depth-5 table of either kind is refused, as by every older reader", () => {

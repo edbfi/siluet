@@ -651,9 +651,11 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 
 /**
  * Whether a delivered-image rate covers the one-result request at the quoted rate.
- * From 2026-12-09 the Seedream 5.5
- * API page says "Billing uses the per-delivered-image mode (`per_image`)", "Each output image is
- * billed by its resolution tier", and "Ordinary generation returns one image".
+ * The Seedream 5.5 API page says "Billing uses the per-delivered-image mode (`per_image`)",
+ * "Each output image is billed by its resolution tier", and "Ordinary generation returns one
+ * image" (2026-12-09).
+ * With `requireFullTier`, Nano Banana 3 Standard requires the default result conditions
+ * to match every quoted tier parameter.
  */
 function chargesForOneImage(
 	quote: Record<string, unknown>,

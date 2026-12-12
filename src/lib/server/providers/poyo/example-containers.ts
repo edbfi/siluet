@@ -162,12 +162,12 @@ const poyoOmniFlash: QuotedSource = {
 // its intro sentence to the Veo list's heading, the page's inline style rule not being text), over
 // the whole delivery passage from the URI-delivery paragraph to "For more information about using
 // Gemini Omni", so a statement on either delivery is drift, and over the output resolutions, read on
-// 2026-12-10 and again at the same digests that day. The quote keeps the page's own `&quot;`
-// entities, since drift reads text with markup removed, not decoded. The page is about text to
-// video alone.
+// 2026-12-11 after the page moved. Only punctuation changed in the delivery passage. The quote keeps
+// the page's own `&quot;` entities, since drift reads text with markup removed, not decoded. The page covers
+// text to video alone.
 const vertexGeminiOmni: MakerSource = {
-	url: "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/generate-videos-from-text",
-	read: "2026-12-10",
+	url: "https://docs.cloud.google.com/gemini/platform/models/video/generate-videos-from-text",
+	read: "2026-12-11",
 	quote:
 		"When inline delivery is used, video output is returned as a base64-encoded byte string alongside &quot;mime_type&quot;: &quot;video/mp4&quot;",
 	operations: { "omni-flash": ["text-to-video"] },
@@ -182,7 +182,7 @@ const vertexGeminiOmni: MakerSource = {
 		{
 			from: "When you configure &quot;delivery&quot;: &quot;uri&quot;",
 			to: "For more information about using Gemini Omni",
-			sha256: "5335d643ecb70c57d01a505bbf7c201a03a69c7beb8ed0a87b9301117ed6515e",
+			sha256: "ac666aedfad0c8e6b62def8e2abaec708b6ba4e56c57c5d260cfa75a5c28418a",
 		},
 		{
 			from: "OUTPUT_RESOLUTION",
@@ -207,7 +207,7 @@ export const exampleContainerReviews: readonly ExampleContainerReview[] = [
 		},
 		docs: {
 			url: "https://docs.poyo.ai/api-manual/video-series/veo-3-1-official.md",
-			sha256: "e73e8c3d5e7d073b2be127dd706bd45dae8abd209d45bbf077e4422a897e4fc5",
+			sha256: "22016a650e0cec0ba093b9b38718b236880506c507f6e679abe7da9a50cce1e2",
 		},
 		stated: {
 			container: "mp4",

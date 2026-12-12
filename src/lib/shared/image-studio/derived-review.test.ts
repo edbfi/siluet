@@ -62,16 +62,19 @@ test("Bria's verification statement follows the local input class", () => {
 	);
 });
 
-test("Qwen's local WebP Review attributes verification to recording-provider fixtures", () => {
+test("Qwen Review names the class verified on each operation with recording-provider fixtures", () => {
 	const edit = queueRowFor(qwenWebpKey);
 	if (!edit) throw new Error("Missing the ToAPIs Qwen edit row.");
 	expect(derivedWording(edit).samePath).toStartWith(
 		"qwen-image-3.0 is verified on ToAPIs for local WebP using recording-provider fixtures.",
 	);
-	for (const key of [
-		{ ...qwenWebpKey, operation: "text-to-image" },
-		{ ...qwenWebpKey, model: "qwen-image-3.0-pro" },
-	] as const) {
+	const text = queueRowFor({ ...qwenWebpKey, operation: "text-to-image" });
+	if (!text) throw new Error("Missing the ToAPIs Qwen text row.");
+	expect(derivedWording(text).samePath).toStartWith(
+		"qwen-image-3.0 is verified on ToAPIs for free text options using recording-provider fixtures.",
+	);
+	for (const operation of ["text-to-image", "reference-image-edit"] as const) {
+		const key = { ...qwenWebpKey, model: "qwen-image-3.0-pro", operation };
 		const row = queueRowFor(key);
 		if (!row) throw new Error(`Missing the ToAPIs ${key.model} ${key.operation} row.`);
 		expect(derivedWording(row).samePath).not.toContain("recording-provider fixtures");
@@ -348,7 +351,7 @@ test("Kling 4.0's independent images state each tier's documented example, the 8
 		]);
 		expect(wording.gallery).toBe(largeGalleryStatement);
 		expect(wording.priceNotes).toEqual(["The estimate assumes all 9 images are delivered."]);
-		// `kling-4-0-image.md:50–54`: one example per tier; every other pair names ratio and tier.
+		// `kling-4-0-image.md:58–62`: one example per tier; every other pair names ratio and tier.
 		for (const [options, size] of [
 			[{ resolution: "2K", size: "1:1" }, "2048 × 2048"],
 			[{ resolution: "4K", size: "16:9" }, "5440 × 3072"],
@@ -513,7 +516,7 @@ test("S2's Images rows state each image's documented size, the transfer bound an
 		`Poyo.ai may deliver fewer than ${n} images. A refund for an image it does not deliver is not documented.`;
 	const size = (row: ImageQueueRow, options: Record<string, unknown>) =>
 		derivedWording(row, { n: 2, ...options }).images?.[1];
-	// `flux-3-klein.md:51`: the resolution sets the long edge to 1024, 2048 or 4096 pixels; the
+	// `flux-3-klein.md:59`: the resolution sets the long edge to 1024, 2048 or 4096 pixels; the
 	// short edge follows the ratio, rounded to the nearest multiple of 16. Both modes.
 	for (const row of [poyo("flux-3-klein"), edit("flux-3-klein-edit")]) {
 		expect(derivedWording(row, { n: 4, size: "1:1", resolution: "4K" }).images).toEqual([
