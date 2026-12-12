@@ -30,7 +30,8 @@ export function privateLayerText(
 	};
 	const unsafe = (value: string) =>
 		Boolean(key && value.includes(key)) ||
-		/(?:[a-z][a-z0-9+.-]*:\/\/|\bwww\.|\bbearer\s+|[?&](?:token|signature|x-amz-|x-goog-))/i.test(
+		// Match from the last letter of a scheme so successive matches never rescan a long run.
+		/(?:[a-z][0-9+.-]*:\/\/|\bwww\.|\bbearer\s+|[?&](?:token|signature|x-amz-|x-goog-))/i.test(
 			value,
 		);
 	const text = (value: unknown, bytes: number) => {

@@ -790,6 +790,7 @@ test("expiry during the base download prevents the next read and leaves no publi
 	await refresh(id);
 	expect(transfers).toEqual([0]);
 	expect(await job(id)).toMatchObject({ state: "completed", save_due: null, save_tries: 0 });
+	expect((await active.jobs.list())[0].message).toBe("The estimated layer link expiry has passed.");
 	expect(await active.gallery.get(id)).toBeNull();
 	expect(await layerFiles()).toEqual([]);
 	expect(await galleryStagingStore(installation).charged()).toEqual([]);

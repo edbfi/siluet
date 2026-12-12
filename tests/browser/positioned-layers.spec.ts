@@ -25,6 +25,7 @@ for (const local of [false, true]) {
 	test(`positioned ${local ? "local base-only" : "linked layered"} item saves and downloads original bytes offline`, async ({
 		page,
 		browser,
+		browserName,
 	}) => {
 		test.skip(!buildRoot, "Requires the isolated positioned-layer fixture build.");
 		test.setTimeout(55_000);
@@ -169,16 +170,28 @@ for (const local of [false, true]) {
 							(index === 1 ? 20 : 60) / 160,
 						);
 						await expect(layer).toHaveAttribute("src", /^blob:/);
-						const rendered = await sharp(await base.screenshot())
-							.raw()
-							.toBuffer({ resolveWithObject: true });
-						const pixel = (x: number, y: number) => {
-							const start = (y * rendered.info.width + x) * rendered.info.channels;
-							return [...rendered.data.subarray(start, start + 3)];
-						};
-						expect(pixel(5, 5)).toEqual([18, 52, 86]);
-						const [red, green] = pixel(120, 80);
-						expect(index === 1 ? green : red).toBeGreaterThan(140);
+						// Playwright injects an inline stylesheet before every WebKit screenshot.
+						// Check stacking directly there and sample the composited pixels on the other engines.
+						if (browserName === "webkit") {
+							expect(
+								await layer.evaluate(async (element: HTMLImageElement) => {
+									await element.decode();
+									const { x, y, width, height } = element.getBoundingClientRect();
+									return document.elementFromPoint(x + width / 2, y + height / 2) === element;
+								}),
+							).toBe(true);
+						} else {
+							const rendered = await sharp(await base.screenshot())
+								.raw()
+								.toBuffer({ resolveWithObject: true });
+							const pixel = (x: number, y: number) => {
+								const start = (y * rendered.info.width + x) * rendered.info.channels;
+								return [...rendered.data.subarray(start, start + 3)];
+							};
+							expect(pixel(5, 5)).toEqual([18, 52, 86]);
+							const [red, green] = pixel(120, 80);
+							expect(index === 1 ? green : red).toBeGreaterThan(140);
+						}
 					}
 					const preview = offline.getByRole("img", { name: index ? label : "Decomposition base" });
 					await expect(preview).toHaveAttribute("src", /^blob:/);

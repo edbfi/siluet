@@ -590,7 +590,10 @@ export function summarizeJob(
 		message = `${job.state === "unknown" ? "" : message ? `${message} ` : ""}${counts} No video request was sent.`;
 	}
 	if ((!message || video) && job.expires_at !== null && job.expires_at <= now)
-		message = `The provider's last reported ${video ? "video" : "image"} expiry has passed.`;
+		message =
+			job.operation === layerOperation
+				? "The estimated layer link expiry has passed."
+				: `The provider's last reported ${video ? "video" : "image"} expiry has passed.`;
 	if (library === "saved" && layerCount !== undefined) message = layerCountText(layerCount);
 	const cycle = trackingCycle(job, note, now);
 	const referenceKind = video && contractSeedanceReferenceKind(job.contract);
