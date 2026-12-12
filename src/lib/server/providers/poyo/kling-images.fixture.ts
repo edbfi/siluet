@@ -2,7 +2,7 @@ import sharp from "sharp";
 import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 
 // Kling Image 4.0's independent images (multi-output image sets spec, S3). Page read anonymously
-// on 2026-12-08, the digest the spec and `kling-set.fixture.ts` pin:
+// on 2026-12-08, at the original fixture pin shared with `kling-set.fixture.ts`:
 // https://docs.poyo.ai/api-manual/image-series/kling-4-0-image.md
 //   a6728387ab8f2a4f2d4350c2014af0cd7522348d6ff356049c93a71164901b86
 //   :26 "Up to 9 independent images per request."

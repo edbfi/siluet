@@ -687,7 +687,7 @@ describe("gpt-image-2 size", () => {
 		},
 	);
 
-	// The pinned page (SHA-256 a275bf0e…), "Custom Size Constraints" and "Resolution Rules".
+	// The pinned page (SHA-256 991a81b6…), "Custom Size Constraints" and "Resolution Rules".
 	const schemas = row("gpt-image-2");
 	const custom = (size: string, resolution?: string) =>
 		validateBody(

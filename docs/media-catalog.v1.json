@@ -1964,7 +1964,7 @@
 					"sources": ["seedance-1-5-pro"],
 					"d4": "unknown",
 					"gaps": [
-						"Provider unsupported: the docs page says \"Seedance 1.5 Pro was retired on December 7, 2026.\" and that requests now return a \"Model not found\" error (line 11, read 2026-12-09). Catalog 31c3c39 and the docs index no longer list it, and its model page answers 404."
+						"Provider unsupported: the docs page says \"Seedance 1.5 Pro was retired on December 7, 2026.\" and that requests now return a \"Model not found\" error (line 19, re-read 2026-12-11). Catalog 31c3c39 and the docs index no longer list it, and its model page answers 404."
 					]
 				},
 				{
@@ -2068,7 +2068,7 @@
 					"sources": ["veo-3-1"],
 					"d4": "unknown",
 					"gaps": [
-						"Provider unsupported: the docs page says \"`veo3.1-fast` and `veo3.1-quality` were retired on December 10, 2026. Requests using those model IDs return a `Model not found` error and are not charged.\" (line 11, read 2026-12-10). Its OpenAPI spec and model page list only veo3.1-lite, and catalog c7d4ccd (2026-12-10) no longer lists either ID."
+						"Provider unsupported: the docs page says \"`veo3.1-fast` and `veo3.1-quality` were retired on December 10, 2026. Requests using those model IDs return a `Model not found` error and are not charged.\" (line 19, re-read 2026-12-11). Its OpenAPI spec and model page list only veo3.1-lite, and catalog c7d4ccd (2026-12-10) no longer lists either ID."
 					]
 				},
 				{
@@ -2115,7 +2115,7 @@
 					"sources": ["veo-3-1"],
 					"d4": "unknown",
 					"gaps": [
-						"Provider unsupported: the docs page says \"`veo3.1-fast` and `veo3.1-quality` were retired on December 10, 2026. Requests using those model IDs return a `Model not found` error and are not charged.\" (line 11, read 2026-12-10). Its OpenAPI spec and model page list only veo3.1-lite, and catalog c7d4ccd (2026-12-10) no longer lists either ID."
+						"Provider unsupported: the docs page says \"`veo3.1-fast` and `veo3.1-quality` were retired on December 10, 2026. Requests using those model IDs return a `Model not found` error and are not charged.\" (line 19, re-read 2026-12-11). Its OpenAPI spec and model page list only veo3.1-lite, and catalog c7d4ccd (2026-12-10) no longer lists either ID."
 					]
 				},
 				{

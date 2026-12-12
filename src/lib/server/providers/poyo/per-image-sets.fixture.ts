@@ -2,7 +2,7 @@ import sharp from "sharp";
 import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 
 // Images on S2's per-image rows (multi-output image sets spec, S2). Pages read anonymously on
-// 2026-12-08, the digests the spec pins:
+// 2026-12-08, at the original fixture pins:
 // https://docs.poyo.ai/api-manual/image-series/flux-3-klein.md
 //   5bfab0667f87fdf5571ac7b17c4ac70174ea4a333146d32af9234cb8379a0b4a
 //   :23 "Generate 1–4 images per request in PNG, JPEG, or WebP."

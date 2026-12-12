@@ -96,7 +96,7 @@ const formatStatement = (profile: StatedPixels) =>
 /** The 8K profile's statement, on Poyo.ai `kling-4.0-image`'s rows only (G13b). */
 export const largeGalleryStatement = formatStatement(largeStatedPixels);
 /**
- * The Kling series' one expected-type statement: it saves PNG only (`kling-4-0-image.md:58`: "Images
+ * The Kling series' one expected-type statement: it saves PNG only (`kling-4-0-image.md:66`: "Images
  * are returned in `files` as PNG"), so it names PNG's limit on the 8K profile alone (S9).
  */
 export const seriesTypeStatement = `PNG. Poyo.ai returns each panel as PNG, and Gallery saves only PNG panels, each up to ${megapixels(largeStatedPixels.pngPixels)} megapixels. Any other type stays in Jobs, and a completed billable panel over the limit stays with the provider.`;
@@ -301,7 +301,7 @@ export function derivedWordingForSchema(
 				: nanoBanana3 || row.key.model === "kling-image-4.0"
 					? "8K is unavailable because ToAPIs does not document its output dimensions. "
 					: "";
-	// ToAPIs pages and the Kling series' (`kling-4-0-image.md:41`) bound each reference file.
+	// ToAPIs pages and the Kling series' (`kling-4-0-image.md:49`) bound each reference file.
 	const fileLimits = row.references?.file
 		? referenceFileStatements(row.references.file, toapis ? "ToAPIs" : "Poyo.ai")
 		: undefined;
@@ -422,9 +422,10 @@ const klingOSize = (preselect: string) => (options: Options, provider: string) =
 
 const kleinEdges: Readonly<Record<string, number>> = { "1K": 1024, "2K": 2048, "4K": 4096 };
 /**
- * `flux-3-klein.md:51` (both modes, pinned in `per-image-sets.fixture.ts`): "For an aspect ratio,
+ * `flux-3-klein.md:59` (2026-12-11 re-pin, both modes): "For an aspect ratio,
  * `resolution` sets the long edge to 1024, 2048, or 4096 pixels. The short edge follows the
  * requested ratio and is rounded to the nearest multiple of 16." The resolution defaults to 1K.
+ * `per-image-sets.fixture.ts` cites the 2026-12-08 capture at line 51.
  */
 function kleinSize(options: Options, provider: string) {
 	const size = String(options.size ?? "1:1");
@@ -437,9 +438,10 @@ function kleinSize(options: Options, provider: string) {
 }
 
 /**
- * `kling-4-0-image.md:50–54` (pinned in `kling-images.fixture.ts`): each tier's example output,
+ * `kling-4-0-image.md:58–62` (2026-12-11 re-pin): each tier's example output,
  * "2048×2048 at `1:1`", "5440×3072 at `16:9`" and "8192×8192 at `1:1`". Size defaults to `auto`
- * and resolution to 2K; any other pair names its ratio and tier.
+ * and resolution to 2K. Any other pair names its ratio and tier.
+ * `kling-images.fixture.ts` cites the 2026-12-08 capture at lines 50–54.
  */
 const klingExamples: Readonly<Record<string, string>> = {
 	"2K 1:1": "2048 × 2048",
@@ -471,15 +473,15 @@ const wanSize = (_options: Options, provider: string) =>
 	`1024 × 1024, the default ${provider} documents when no size is sent`;
 
 /**
- * Each image's documented size, apart from the tier it bills at, from the guides pinned beside
- * each row's set fixtures. `ideogram-v4-6.md:44–55`: "`auto` (default) | The model picks a size of
- * about 2K", then each preset's pixels; `ideogram-v4-6-edit.md:58–61`: "`auto` (default) keeps the
- * source geometry", and the same presets. `ideogram-v4-5.md:41–45` lists exact sizes but no
+ * Each image's documented size, apart from the tier it bills at. `ideogram-v4-6.md:44–55`: auto
+ * picks about 2K. `ideogram-v4-6-edit.md:66–69`: auto keeps the source geometry. Both list pixels
+ * for each preset. The edit citation uses the 2026-12-11 re-pin, and its set fixture retains the
+ * 2026-12-08 capture. `ideogram-v4-5.md:41–45` lists exact sizes but no
  * preset's pixels; the edit's `auto` "preserves the source size". `grok-imagine-image-2-0.md`
  * names a ratio and a tier, never pixels. `gpt-image-1.5.md:7, 23`: each `size` is the output's
  * own `WIDTHxHEIGHT`, which `sizeLine` reads; `gpt-4o-image.md:135–142` lists ratios without pixels.
- * Kling 4.0 documents one example per tier. `kling-o1.md:26–27` and `kling-o3.md:27–28` (pinned in
- * `kling-o-images.fixture.ts`) name ratios and tiers, never pixels. `wan-2-7-image.md:47` and
+ * Kling 4.0 documents one example per tier. `kling-o1.md:26–27` and `image-series/kling-o3.md:27–28`
+ * (pinned in `kling-o-images.fixture.ts`) name ratios and tiers, never pixels. `wan-2-7-image.md:47` and
  * `wan-2-7-image-pro.md:47` (pinned in `wan-image-sets.fixture.ts`): "Default value: `1024x1024`".
  * The composer offers no size, and the page names no edit-specific default, so edits are assumed to
  * take the same default.
@@ -583,7 +585,7 @@ function setLines(
 	const each = statedMiB(row.key.provider, row.key.model, row.key.operation);
 	const provider = row.key.provider === "toapis" ? "ToAPIs" : "Poyo.ai";
 	return [
-		// `kling-4-0-image.md:58`: "An image series is returned in order." Its type is stated once. A
+		// `kling-4-0-image.md:66`: "An image series is returned in order." Its type is stated once. A
 		// ToAPIs sequential set names no order, so delivery order is the one Siluet can verify (T3).
 		`${
 			isKlingSet(row.key)

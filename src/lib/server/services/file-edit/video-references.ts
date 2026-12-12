@@ -1,6 +1,6 @@
 // G8d combines the pinned H3 Max reference URL contract with the Poyo stream upload contract.
 // https://docs.poyo.ai/api-manual/video-series/h3-max.md
-// SHA-256 41b23fb871d980dd8c8b68f0b5f085dab67a1805e1301cb9deca69249f867a09
+// SHA-256 eeb89cf4bd940e772cd1f6286d34d9028eb5f79f88e47ccd905d2b3d4193b646
 // https://docs.poyo.ai/api-manual/file-series/upload-stream.md
 // SHA-256 a451ed0045ffc5ab3ebedb8a17bdfdab7498a9484cfc54a0bd0ca36d9da52363
 import {

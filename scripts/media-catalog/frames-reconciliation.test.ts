@@ -167,7 +167,7 @@ describe("every Poyo.ai frame key by name", () => {
 				reason:
 					"Poyo.ai retired veo3.1-fast and veo3.1-quality, and its catalog and docs no longer list them",
 			});
-			expect(keyItem(...split(key))?.evidence).toContain("line 11, observed 2026-12-10");
+			expect(keyItem(...split(key))?.evidence).toContain("line 19, observed 2026-12-11");
 		}
 	});
 

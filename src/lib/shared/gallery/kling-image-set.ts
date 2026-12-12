@@ -29,7 +29,7 @@ export const klingCreditsPerUsd = 200;
 
 /**
  * The series' Save contract (v2): N PNGs in order on the 8K profile (G13b, multi-output image
- * sets spec S9). `kling-4-0-image.md:46` and `:58`: "2–10" with `enable_sequential`, "returned in
+ * sets spec S9). `kling-4-0-image.md:54` and `:66`: "2–10" with `enable_sequential`, "returned in
  * `files` as PNG".
  */
 export const klingSeriesSave = (count: number) => orderedSetSave(count, ["image/png"], "8k");

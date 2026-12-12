@@ -93,7 +93,7 @@ const route = "POST /api/generate/submit";
 // The two pinned Kling input schemas in SPEC-kling-ordered-image-set.md.
 const klingSetSchema = "245cf06e3d0ac84782f58c351d3dbacdc23ea132d3c6944f9069df8b24d5d42c";
 /**
- * The series' reference bounds, `kling-4-0-image.md:41` (a6728387…, re-read 2026-12-08): "Each
+ * The series' reference bounds, `kling-4-0-image.md:49` (7231163a…, re-read 2026-12-11): "Each
  * image can be up to 30 MB, at least 300 pixels wide and high, with an aspect ratio (width / height)
  * between 0.4 and 2.5." Siluet checks prepared local files and states them for links.
  */
@@ -724,7 +724,7 @@ function buildQueueRow(
 	if (frame) return frame;
 	// Text-to-image and text-to-video send no references, and a frame operation sends its frame
 	// slots instead; any other operation sends its own references. A series takes none or 1 to its
-	// documented maximum: "reference images" select image-to-image mode (`kling-4-0-image.md:41`).
+	// documented maximum: "reference images" select image-to-image mode (`kling-4-0-image.md:49`).
 	const text = operation === "text-to-image" || operation === "text-to-video";
 	const slots = isFrameOperation(operation) ? row.frames?.[operation] : undefined;
 	const sentReferences = text || slots ? undefined : row.references;
