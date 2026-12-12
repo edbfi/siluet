@@ -76,6 +76,6 @@ See the [spec](docs/SPEC.md), [decisions](docs/decisions.md) and [contributor gu
 
 ## License
 
-[AGPL-3.0-or-later](LICENSE). Bundled development skills keep their upstream licenses in [docs/licenses](docs/licenses/).
+[AGPL-3.0-or-later](LICENSE). Development skills keep their upstream licenses in [docs/licenses](docs/licenses/).
 
 The Graphics Interchange Format is the copyright property of CompuServe Incorporated. GIF is a service mark of CompuServe Incorporated.
