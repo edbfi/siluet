@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { renderInventory } from "./coverage";
+import { committedBaseline } from "./drift";
 
 test("the format inventory separates local and public references with exact operation evidence", () => {
 	const inventory = renderInventory(
@@ -55,4 +56,55 @@ test("the format inventory separates local and public references with exact oper
 		lines.some((line) => line.includes("`wan2.6-video-to-video`") && line.includes("`image_urls`")),
 	).toBe(false);
 	expect(renderInventory(inventory)).toBe(inventory);
+});
+
+test("pending ToAPIs WebP slots stay held or excluded on their own pinned pages", () => {
+	const inventory = renderInventory(
+		"<!-- catalog:coverage reference-formats -->\n\n<!-- /catalog:coverage -->",
+	);
+	const pages = committedBaseline().pages;
+	for (const [model, path, slots] of [
+		[
+			"doubao-seedream-5-0-lite",
+			"images/seedream-5.0",
+			[
+				["reference-image-edit", "image_urls"],
+				["sequential-image-set", "image_urls"],
+			],
+		],
+		[
+			"doubao-seedream-5-0-pro-global",
+			"images/seedream-5.0-pro",
+			[
+				["reference-image-edit", "image_urls"],
+				["image-layer-decomposition", "image_urls"],
+			],
+		],
+		[
+			"magi-2",
+			"videos/magi-2",
+			[
+				["first-frame-to-video", "image_urls"],
+				["first-and-last-frame-to-video", "image_urls"],
+				["first-and-last-frame-to-video", "last_frame_url"],
+				["multimodal-reference-to-video", "image_urls"],
+			],
+		],
+	] as const) {
+		const digest = pages.find(({ url }) => url.endsWith(`/${path}/generation.md`))?.sha256;
+		expect(digest).toBeDefined();
+		const lines = inventory
+			.split("\n")
+			.filter((line) => line.startsWith(`| toapis | \`${model}\` |`));
+		expect(lines).toHaveLength(slots.length * 2);
+		for (const [operation, slot] of slots) {
+			const state = operation === "image-layer-decomposition" ? "Provider unsupported" : "Held";
+			for (const transport of ["Public URL", "Local file"]) {
+				const record = lines.find((line) =>
+					line.includes(`\`${operation}\` | \`${slot}\` | WebP | ${transport} | ${state}`),
+				);
+				expect(record).toContain(String(digest));
+			}
+		}
+	}
 });

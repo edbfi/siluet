@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import openapi from "../../../../scripts/media-catalog/sources/poyo-openapi-2026-12-10.json";
+import openapi from "../../../../scripts/media-catalog/sources/poyo-openapi-2026-12-12.json";
 import { d4Disclosure } from "../media-catalog/filtering";
 import { queueRowFor, poyoQueueRows as queueRows } from "../media-catalog/image-queue";
 import type { ImageQueueRow } from "../media-catalog/queue-row";
@@ -155,28 +155,27 @@ const geminiRow = (
 	if (!row) throw new Error(`Missing the ToAPIs ${model} row`);
 	return row;
 };
-test.each(["gemini-nano-banana-3", "gemini-nano-banana-3-official"])(
-	"%s states PNG only for a sent transparent background on its ordinary operations",
-	(model) => {
-		for (const operation of ["text-to-image", "reference-image-edit"] as const) {
-			const row = geminiRow(model, operation);
-			const draft = createDerivedDraft(row, "Morning light");
-			for (const background of ["transparent", "auto", "opaque"] as const) {
-				const { body } = buildToapisDerivedTemplate(row, {
-					...draft,
-					options: { ...draft.options, background },
-				});
-				expect(statedOutput(row, body)).toBe(background === "transparent" ? "png" : undefined);
-			}
-			const withoutBackground = {
-				...row,
-				fields: row.fields.filter(({ wire }) => wire !== "background"),
-			};
-			expect(statedOutput(withoutBackground, { background: "transparent" })).toBeUndefined();
-			expect(statedOutput(row, { metadata: { background: "transparent" } })).toBeUndefined();
-		}
-	},
-);
+test.each([
+	["gemini-nano-banana-3", "text-to-image"],
+	["gemini-nano-banana-3", "reference-image-edit"],
+	["gemini-nano-banana-3-official", "text-to-image"],
+] as const)("%s %s states PNG only for a sent transparent background", (model, operation) => {
+	const row = geminiRow(model, operation);
+	const draft = createDerivedDraft(row, "Morning light");
+	for (const background of ["transparent", "auto", "opaque"] as const) {
+		const { body } = buildToapisDerivedTemplate(row, {
+			...draft,
+			options: { ...draft.options, background },
+		});
+		expect(statedOutput(row, body)).toBe(background === "transparent" ? "png" : undefined);
+	}
+	const withoutBackground = {
+		...row,
+		fields: row.fields.filter(({ wire }) => wire !== "background"),
+	};
+	expect(statedOutput(withoutBackground, { background: "transparent" })).toBeUndefined();
+	expect(statedOutput(row, { metadata: { background: "transparent" } })).toBeUndefined();
+});
 
 test("transparent background does not imply PNG on an unrelated image row", () => {
 	const row = geminiRow("gemini-nano-banana-2.1-official");
@@ -184,18 +183,29 @@ test("transparent background does not imply PNG on an unrelated image row", () =
 	expect(statedOutput({ ...row, expected: "webp" }, { background: "transparent" })).toBe("webp");
 });
 
-test("Nano Banana 3 explains Auto on edits using each edition's published framing", () => {
-	for (const [model, auto] of [
-		["gemini-nano-banana-3", "ToAPIs offers automatic aspect ratio matching at Auto size."],
-		[
-			"gemini-nano-banana-3-official",
-			"With Auto size, ToAPIs matches the reference image's aspect ratio or uses 1:1.",
-		],
-	] as const) {
-		const row = geminiRow(model, "reference-image-edit");
-		expect(derivedWording(row, { size: "auto" }).edit?.order).toContain(auto);
-		expect(derivedWording(row, { size: "16:9" }).edit?.order).not.toContain("Auto size");
-	}
+test("Nano Banana 3 Standard explains Auto on edits", () => {
+	const row = geminiRow("gemini-nano-banana-3", "reference-image-edit");
+	expect(derivedWording(row, { size: "auto" }).edit?.order).toContain(
+		"ToAPIs offers automatic aspect ratio matching at Auto size.",
+	);
+	expect(derivedWording(row, { size: "16:9" }).edit?.order).not.toContain("Auto size");
+});
+
+test("Nano Banana 3 Official explains token settlement, delivery risk and the separate grounding deposit", () => {
+	const row = geminiRow("gemini-nano-banana-3-official");
+	const off = derivedWording(row, { "metadata.grounding": "none" });
+	expect(off.priceNotes).toContain(
+		"ToAPIs reserves a deposit at submission and settles the charge based on actual token usage.",
+	);
+	expect(off.priceNotes?.join(" ")).not.toContain("queries");
+	expect(off.gallery).toContain("Gallery saves one verified image");
+	expect(off.gallery).toContain(
+		"If several arrive, ToAPIs can still charge you and Gallery saves none. Siluet won’t download them or resubmit automatically. Jobs keeps the result status and billing.",
+	);
+	expect(off.gallery).toContain("8K is unavailable");
+	const on = derivedWording(row, { "metadata.grounding": "web" });
+	expect(on.priceNotes?.join(" ")).toContain("$0.014 per executed search query");
+	expect(on.priceNotes?.join(" ")).toContain("up to 4 queries");
 });
 
 const groundingDeposit =

@@ -150,6 +150,8 @@ test("ToAPIs Seedream 4.0 sequential set: starts on two, four with a reference n
 			expect(response.headers()["content-type"]).toBe(image.mime);
 			expect(await response.body()).toEqual(image.bytes);
 			await positions.getByRole("link", { name: `Image ${position}` }).click();
+			// Image 1 is already visible while its position link is still navigating.
+			await expect(page).toHaveURL(`${origin}${path}?position=${position}`);
 			await expect(page.getByRole("img", { name: `Saved image ${position}` })).toHaveJSProperty(
 				"naturalWidth",
 				64,

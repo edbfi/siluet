@@ -24,8 +24,11 @@ import { addSession, claimOwner, revokeSession } from "../../db/owner-session.fi
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation } from "../../db/runtime-installation";
 import { imageContract } from "../../providers/poyo/image-contracts";
+import { readLog } from "../diagnostics/log";
+import { createDiagnostics, type Diagnostics } from "../diagnostics/recorder";
 import { createAutoSave } from "../gallery/auto-save";
 import { loadBundledPricing } from "../pricing/studio-feeds";
+import { imagePrefill } from "../prompts/image-prefill";
 import { sentinelPrompts } from "../prompts/sentinel.fixture";
 import { derivedRows } from "../queue/derived";
 import { fileDispatcher } from "./dispatch";
@@ -379,7 +382,11 @@ describe("derived file edits", () => {
 	async function harness(
 		options: Parameters<typeof createFileQueue>[5] = {},
 		seedream = false,
-		transfer: { upload?: Upload; wrap?: (dispatch: Dispatch) => Dispatch } = {},
+		transfer: {
+			upload?: Upload;
+			wrap?: (dispatch: Dispatch) => Dispatch;
+			record?: Diagnostics["record"];
+		} = {},
 	) {
 		const root = await createOwnerDirectory();
 		const db = await openRuntimeInstallation(root);
@@ -417,6 +424,7 @@ describe("derived file edits", () => {
 		const posts: { body: { model: string; input: Record<string, unknown> } }[] = [];
 		const edited = Promise.withResolvers<void>();
 		const dispatch = fileDispatcher(db, "runtime", () => {}, {
+			record: transfer.record,
 			pin: async () => async () => {
 				throw new Error("unexpected transport");
 			},
@@ -633,6 +641,117 @@ describe("derived file edits", () => {
 			await h.close();
 		}
 	});
+
+	test.each(["qwen-image-3.0", "qwen-image-3.0-pro", "gemini-nano-banana-2.1-official"])(
+		"%s binds optional text before upload and sends it nested with mixed references",
+		async (model) => {
+			let diagnostics: Diagnostics;
+			const h = await harness({}, false, { record: (event) => diagnostics.record(event) });
+			diagnostics = await createDiagnostics(h.db.directory, { interval: null });
+			const sentinel = sentinelPrompts(h.db);
+			const api = await h.queue({ prompts: sentinel.claims });
+			try {
+				await h.db.use((tx) =>
+					recordSnapshot(tx, {
+						origin: "https://toapis.com",
+						scope: "image",
+						revision: 1,
+						generation: 1,
+						checkedAt: Date.now(),
+						result: { outcome: "succeeded", models: [model] },
+					}),
+				);
+				const row = toapis(model);
+				const stage = await h.staged(1, h.scope.draft, { width: 512, height: 512 });
+				const official = model === "gemini-nano-banana-2.1-official";
+				const marker = "private-edit-ink";
+				const text = `  ${marker} https://example.net/pencil\n𠮷  `;
+				const wire = official ? "metadata.systemInstruction" : "metadata.negative_prompt";
+				const raw = (value: unknown, review?: Reviewed) => {
+					const request = body(
+						row,
+						[remote, review?.files[0].stage ?? stage],
+						review && { token: review.token, acceptUnknown: true },
+					);
+					const draft = request.draft;
+					return {
+						...request,
+						draft: { ...draft, options: { ...draft.options, [wire]: value } },
+					};
+				};
+				const review = await api.review(h.scope, parse(raw(text)));
+				if (!("token" in review)) throw new Error("Expected a file Review");
+				if (official) {
+					expect(parseFileRequest(raw({ parts: [{ text }] }), "review")).toBeNull();
+					const media = { parts: [{ inlineData: { data: "ab" } }] };
+					expect(parseFileRequest(raw(media, review), "submit")).toBeNull();
+				}
+				const click = parse(raw(text, review));
+				expect(await api.submit(h.scope, { ...click, acceptUnknown: false })).toEqual({
+					error: "invalid",
+				});
+				expect(await api.submit(h.scope, parse(raw(`${text}!`, review)))).toEqual({
+					error: "invalid",
+				});
+				expect(h.uploads).toEqual([]);
+				expect(h.posts).toEqual([]);
+				const claim = await api.submit(h.scope, click);
+				if (!("jobId" in claim)) throw new Error("Expected a claim");
+				const { job } = await h.settled(claim.jobId);
+				expect(await api.submit(h.scope, click)).toEqual(claim);
+				expect(h.uploads).toEqual([1]);
+				expect<unknown[]>(h.posts.map((post) => post.body)).toEqual([
+					{
+						model,
+						prompt,
+						size: "1:1",
+						n: 1,
+						disable_nsfw: false,
+						...(official
+							? {
+									metadata: { resolution: "4K", grounding: "none", systemInstruction: text },
+								}
+							: {
+									resolution: "2K",
+									watermark: false,
+									metadata: { prompt_extend: true, negative_prompt: text },
+								}),
+						image_urls: [remote, "https://files.poyo.ai/upload-1.png"],
+					},
+				]);
+				await diagnostics.flush();
+				const log = (report?: string) =>
+					readLog(
+						diagnostics,
+						new URLSearchParams({ job: claim.jobId, ...(report && { report }) }),
+					);
+				const page = await log();
+				const upload = page.events.find((e) => e.type === "upload.succeeded");
+				if (!upload) throw new Error("Missing upload event");
+				const { report } = await log(page.reportIds[upload.id]);
+				if (!report || typeof report === "string") throw new Error("Missing upload support report");
+				expect(report.text).toContain(model);
+				for (const secret of [marker, prompt])
+					expect(JSON.stringify({ job, page, report })).not.toContain(secret);
+				await sentinel.expectOnlyInPrompts([marker, prompt], [h.stages.directory]);
+				const saved = await sentinel.store.read(claim.jobId);
+				if (!saved?.prompt) throw new Error("Missing stored image draft.");
+				const draft = JSON.parse(saved.draft);
+				expect(draft.text).toEqual({ [wire]: text });
+				expect(draft.options).not.toHaveProperty([wire]);
+				expect(imagePrefill(draft, saved.prompt, "toapis")).toMatchObject({
+					composer: { request: { options: { [wire]: text } } },
+				});
+				await sentinel.turnOffAndExpectNone([marker, prompt], [h.stages.directory]);
+				sentinel.expectQuiet([marker, prompt]);
+			} finally {
+				await api.close();
+				await diagnostics.close();
+				await sentinel.close();
+				await h.close();
+			}
+		},
+	);
 
 	test("Review refuses a prepared file above the Qwen row's byte limit before checking provider access", async () => {
 		const h = await harness({

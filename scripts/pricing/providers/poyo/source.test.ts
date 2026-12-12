@@ -2,23 +2,33 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import bundledFeed from "../../../../pricing/v1/poyo.json";
 import bundledBasis from "../../../../pricing/v1/poyo-basis.json";
+import { poyoLayerRow } from "../../../../src/lib/server/providers/poyo/layer-admission.ts";
 import { retiredPoyoVideoPages } from "../../../../src/lib/server/providers/poyo/retired-video.ts";
 import { videoQueueRows } from "../../../../src/lib/server/providers/poyo/video-queue.ts";
 import { canonicalJson as catalogJson } from "../../../../src/lib/shared/media-catalog/canonical.ts";
 import { poyoQueueRows as queueRows } from "../../../../src/lib/shared/media-catalog/image-queue.ts";
+import { estimateDerivedPrice } from "../../../../src/lib/shared/pricing/derived-estimate.ts";
 import { estimatePrice } from "../../../../src/lib/shared/pricing/estimate.ts";
 import { decodePoyoPricingFeed } from "../../../../src/lib/shared/pricing/poyo-feed.ts";
 import derivedRatesFixture from "../../../../tests/fixtures/poyo-derived-rates.json";
 import g7cFixture from "../../../../tests/fixtures/poyo-g7c.json";
 import { g7cRateKeys } from "../../../../tests/fixtures/poyo-g7c-keys.ts";
 import pageReviews from "../../../media-catalog/sources/page-reviews.json";
-import pinned from "../../../media-catalog/sources/poyo-c7d4ccd.json";
+import pinned from "../../../media-catalog/sources/poyo-ecfa180.json";
 import { canonicalJson } from "../../local-feed.ts";
 import { type DerivedOperation, derivedOperations, formRate } from "./catalog.ts";
 import { type PriceForm, priceFormFor, priceForms, rateKeyFor } from "./forms.ts";
 import h3Contract from "./h3-max-contract.json";
 import { collectPoyoPricing } from "./source.ts";
 import { unpricedFor } from "./unpriced.ts";
+
+const layerRate = {
+	"seedream-5.5-layerize:image-layer-decomposition": {
+		kind: "per-request-reference-table",
+		table: { "1K": "4", "1.5K": "4", "2K": "7", auto: "7" },
+		perReference: "1.6",
+	},
+};
 
 // Kling's pricing page lists 13 credits per 2K panel, including sequential delivery.
 // https://poyo.ai/hub/kling-4-0-image-api-pricing
@@ -596,7 +606,7 @@ const keyOf = ({ model, operation }: DerivedOperation) => rateKeyFor(model, oper
 /** Each model's pinned entry once, for operations that share a model ID. */
 const entriesOf = (operations: readonly DerivedOperation[]) =>
 	[...new Set(operations.map(({ model }) => model))].map(pinnedEntry);
-const queuedRows = [...queueRows, ...videoQueueRows];
+const collectorRows = [...queueRows, ...videoQueueRows, poyoLayerRow];
 /** G8's frame rates: H3 Max's whole per-second table, its reference term zero outside reference mode. */
 const h3MaxFrameRate = {
 	kind: "per-second-table",
@@ -745,7 +755,7 @@ const namedGap = ({ model, operation }: DerivedOperation): [string, string] => {
 	return [rateKeyFor(model, operation), `${disposition.slice}: ${disposition.reason}`];
 };
 
-test("the collector reads each queued operation once: text by model, every other by model and operation", () => {
+test("the collector reads each operation once, scoped by model and operation outside text", () => {
 	expect(rateKeyFor("gpt-4o-image", "text-to-image")).toBe("gpt-4o-image");
 	expect(rateKeyFor("h3-max-turbo", "text-to-video")).toBe("h3-max-turbo");
 	expect(rateKeyFor("gpt-4o-image", "reference-image-edit")).toBe(
@@ -754,14 +764,16 @@ test("the collector reads each queued operation once: text by model, every other
 	expect(rateKeyFor("bria-rmbg-3.0", "image-background-removal")).toBe(
 		"bria-rmbg-3.0:image-background-removal",
 	);
-	const pairs = queuedRows.map(({ key }) => `${key.model} ${key.operation}`);
+	const pairs = collectorRows.map(({ key }) => `${key.model} ${key.operation}`);
 	expect(derivedOperations.map(({ model, operation }) => `${model} ${operation}`)).toEqual([
 		...new Set(pairs),
 	]);
-	expect(new Set(derivedOperations.map(keyOf)).size).toBe(derivedOperations.length);
+	const keys = new Set(derivedOperations.map(keyOf));
+	expect(keys.size).toBe(derivedOperations.length);
+	expect(videoQueueRows.every(({ rateKey }) => rateKey === null || keys.has(rateKey))).toBe(true);
 });
 
-test("rates each queued operation whose billing fits a kind exactly and binds the row's own basis", async () => {
+test("rates each operation whose billing fits a kind exactly and binds the row's own basis", async () => {
 	const gaps: [string, string][] = [];
 	const { feed, basis } = await collectPoyoPricing(
 		source(withEntries(entriesOf(derivedOperations))).fetch,
@@ -781,6 +793,7 @@ test("rates each queued operation whose billing fits a kind exactly and binds th
 	expect(Object.keys(formed).length).toBeGreaterThan(0);
 	expect(derived).toEqual({
 		...formed,
+		...layerRate,
 		...klingSetRate,
 		...klingTextRates,
 		"flux-3-klein": {
@@ -818,7 +831,7 @@ test("rates each queued operation whose billing fits a kind exactly and binds th
 	// An unchanged entry's digest is the projection's basis, so its rate applies to the row.
 	expect(basis.digests).toEqual(
 		Object.fromEntries(
-			queuedRows.flatMap(({ key, basis }) => {
+			collectorRows.flatMap(({ key, basis }) => {
 				const rateKey = rateKeyFor(key.model, key.operation);
 				return rateKey in derived ? [[rateKey, basis]] : [];
 			}),
@@ -959,15 +972,38 @@ describe("reviewed price forms", () => {
 		return gaps;
 	};
 
-	test("each of the 107 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
+	test("M7 quotes the layer cap with one input charge while the settlement rule matches", async () => {
+		const { key, rateKey } = poyoLayerRow;
+		const { feed, basis } = await collect([pinnedEntry(key.model)], [key]);
+		const input = {
+			resolution: "2K",
+			max_images: 2,
+			image_urls: ["https://example.com/image.png"],
+		};
+		expect(
+			estimateDerivedPrice({ poyo: feed, poyoBasis: basis }, poyoLayerRow, input, clock()),
+		).toMatchObject({
+			status: "maximum",
+			perRequest: "15.6",
+			images: { count: 2, each: "7", references: { count: 1, each: "1.6" } },
+		});
+		const changed = drifted(key.model, (billing) => {
+			parameters(billing).output_image_count = "charged at max_images even if fewer are returned";
+		});
+		const drift = await collect([changed], [key]);
+		expect(drift.feed.rates[rateKey]).toBeUndefined();
+		expect(drift.basis.digests[rateKey]).toBeUndefined();
+	});
+
+	test("each of the 108 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
 		// G8b T6 and T7 add four reference-to-video forms each, and Kling 2.5 Turbo Pro and 2.6 two
 		// text forms. Wan 3.0's two reference forms take their text siblings'. Seedance 1.5 Pro's
 		// three left at its retirement (31c3c39). Kling 3.0 Standard's and Pro's text add two
 		// (2026-12-10), and Veo 3.1 Fast's and Quality's text and first-and-last-frame forms leave at
 		// their retirement the same day. Host documentation's frame sizes add six that day: Kling O3
 		// Standard's and Pro's and Hailuo 02's text, and three Seedance reference forms.
-		expect(formOperations).toHaveLength(107);
-		expect(new Set(formKeys).size).toBe(107);
+		expect(formOperations).toHaveLength(108);
+		expect(new Set(formKeys).size).toBe(108);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
 			formKeys.flatMap((key) => (key in g7cRates ? [[key, g7cRates[key]]] : [])),
@@ -975,6 +1011,7 @@ describe("reviewed price forms", () => {
 		expect(Object.keys(g7cForms)).toHaveLength(15);
 		expect(derivedRates(feed.rates)).toEqual({
 			...current(derivedRates(fixtureRates)),
+			...layerRate,
 			...klingSetRate,
 			...klingTextRates,
 			...g7cForms,
@@ -985,7 +1022,7 @@ describe("reviewed price forms", () => {
 			Object.fromEntries(formOperations.map((pair) => [keyOf(pair), entryDigest(pair.model)])),
 		);
 		// A queued row's basis is its entry's digest, so its rate applies at once.
-		for (const row of queuedRows) {
+		for (const row of collectorRows) {
 			const key = rateKeyFor(row.key.model, row.key.operation);
 			if (formKeys.includes(key)) expect([key, basis.digests[key]]).toEqual([key, row.basis]);
 		}
@@ -1013,7 +1050,7 @@ describe("reviewed price forms", () => {
 		});
 	});
 
-	test("the 137 bundled rates and 134 digests stay byte-identical", async () => {
+	test("the bundled rates and digests match the pinned catalog", async () => {
 		const { feed, basis } = await collect(entriesOf(derivedOperations), derivedOperations);
 		const published = derivedRates(bundledFeed.rates);
 		// Runway Gen-4.5, Seedance 1.0 Pro, Wan 2.6, Kling 2.5 Turbo Pro and Kling 2.6's text rates
@@ -1076,16 +1113,6 @@ describe("reviewed price forms", () => {
 		expect(priceFormFor("ideogram-v4.6-edit", "text-to-image")).toBeUndefined();
 		expect(priceFormFor("gpt-image-2", "reference-image-edit")).toBeUndefined();
 		expect(priceFormFor("h3-max-turbo", "text-to-video")?.model).toBe("h3-max-turbo");
-	});
-
-	test("the collector derives the queued image and video operations", () => {
-		const keys = derivedOperations.map(keyOf);
-		expect(keys).toEqual([
-			...new Set(queuedRows.map(({ key }) => rateKeyFor(key.model, key.operation))),
-		]);
-		expect(videoQueueRows.every(({ rateKey }) => rateKey === null || keys.includes(rateKey))).toBe(
-			true,
-		);
 	});
 
 	const drifted = (model: string, change: (billing: Record<string, unknown>) => void) => {

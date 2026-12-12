@@ -4,8 +4,8 @@
 // image; an edit sends its references, which a per-reference charge counts by role. The collector
 // emits every billing cell of that operation from the form, and `queue-build.ts` binds the row's
 // `price` from the same form.
-// Billing at https://github.com/PoyoAPI/poyo-devtools/blob/c7d4ccd0d394cc2d9c4d089666cd567fb6b4b3f3/artifacts/capability-catalog.json
-// (each queued entry unchanged since ec73207; c7d4ccd changes no entry 31c3c39 lists)
+// Billing at https://github.com/PoyoAPI/poyo-devtools/blob/ecfa1803c30eb12678cc86fac18a51e5ce5fd697/artifacts/capability-catalog.json
+// (ecfa180 adds Midjourney and changes none of the 277 entries at c7d4ccd)
 
 import type { QueueOperation } from "../../../../src/lib/shared/media-catalog/queue-row.ts";
 import type { BilledTier } from "../../../../src/lib/shared/media-catalog/schema.ts";
@@ -1259,6 +1259,31 @@ const textAndEditForms: readonly PriceForm[] = [
 			unit: "image",
 		},
 		prices: { field: "resolution_credits", steps: [{ wire: "resolution", keys: ["1K", "2K"] }] },
+		references: { credits: "input_image_credits", wires: ["image_urls"] },
+	},
+	// Layerize requires one image. Its cap includes the base and its input charge applies once.
+	{
+		model: "seedream-5.5-layerize",
+		operation: "image-layer-decomposition",
+		kind: "per-request-reference-table",
+		rule: {
+			credits: null,
+			formula: "resolution_credits[resolution] * output_image_count + input_image_credits",
+			input_credits: null,
+			input_image_credits: price,
+			output_credits: null,
+			parameters: {
+				output_image_count:
+					"images returned including the base image; quoted at max_images on submit and settled by the actual count on success",
+				resolution: "1K, 1.5K, 2K or auto (defaults to auto, billed as 2K)",
+			},
+			type: "parameterized",
+			unit: "image",
+		},
+		prices: {
+			field: "resolution_credits",
+			steps: [{ wire: "resolution", keys: ["1K", "1.5K", "2K", "auto"] }],
+		},
 		references: { credits: "input_image_credits", wires: ["image_urls"] },
 	},
 	{

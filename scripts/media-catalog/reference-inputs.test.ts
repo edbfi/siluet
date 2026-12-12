@@ -10,7 +10,7 @@ import {
 	inputObligations,
 } from "./coverage";
 import { deriveRows } from "./derive";
-import catalogSource from "./sources/poyo-c7d4ccd.json";
+import catalogSource from "./sources/poyo-ecfa180.json";
 
 const rows = deriveRows();
 const row = (model: string) => {
@@ -49,7 +49,7 @@ describe("G8b: 59 reference input items", () => {
 		// its key at its retirement (2026-12-10). Flux 3.1's reference key, placed that day, rides its
 		// references in image_urls. Seedance 2.0's and 2.0 Mini's queue on Runway's and BytePlus' pages
 		// (2026-12-10) and offer their documented 9 whole, so theirs leave.
-		expect(count).toHaveLength(15);
+		expect(count).toHaveLength(16);
 		expect(count.some((item) => item.model === "h3-max")).toBe(false);
 		expect(count.filter((item) => item.option === "image_urls").map(({ model }) => model)).toEqual([
 			"flux-3.1/reference-to-video",
@@ -127,8 +127,8 @@ describe("G8b: 59 reference input items", () => {
 		// 57 once 31c3c39 adds HappyWan, HappyWan Prime and MAGI-2's three items each, 56 once Veo 3.1
 		// Fast's count item leaves with its retired key (2026-12-10), and 59 once Flux 3.1's reference
 		// key adds its three that day, then 57 once Seedance 2.0's and 2.0 Mini's count items leave as
-		// their keys queue.
-		expect(items).toHaveLength(57);
+		// their keys queue. Omni 1.1’s seventh reference now adds one disputed item.
+		expect(items).toHaveLength(58);
 		// The running total lives in the reconciliation tests (1,880 at T4).
 	});
 });

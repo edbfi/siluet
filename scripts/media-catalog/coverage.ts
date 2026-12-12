@@ -77,7 +77,7 @@ export { assignment };
 import { queueProjection } from "./queue";
 import { queueRow } from "./queue-build";
 import { referenceFormats } from "./reference-formats";
-import { toapisQueueRows, toapisRows } from "./toapis-derive";
+import { imageTextEnvelope, toapisQueueRows, toapisRows } from "./toapis-derive";
 import { heldTextFact, toapisVideoCoverageRows, toapisVideoOptions } from "./toapis-video-coverage";
 import { type Offered, queueRowOffered, type VerifiedOptions, verifiedOptions } from "./verified";
 
@@ -439,6 +439,28 @@ export function optionObligations(
 	}
 	const items = [...disputed, ...heldItems];
 	const values = range(domain);
+	// A local ceiling never establishes a provider limit. Until the composer actually offers
+	// the field on this operation, the omission still belongs to question 6.
+	if (
+		key.provider === "toapis" &&
+		row.media === "image" &&
+		option.kind === "free-text" &&
+		option.field !== "prompt" &&
+		!option.gap &&
+		domain.maxLength === undefined
+	) {
+		const choice = offered?.[option.field];
+		const available =
+			covered && choice && "maxCodePoints" in choice && choice.maxCodePoints >= imageTextEnvelope;
+		items.push({
+			...base,
+			values,
+			state: "unknown",
+			reason: available ? "character limit not documented" : "free text: question 6",
+			question: available ? 10 : 6,
+		});
+		return items;
+	}
 	const first = blocked(values);
 	if (first) {
 		items.push(first);
@@ -642,6 +664,19 @@ function referenceObligations(
 		references?.wire ??
 		(row.inputs.includes("reference_image_urls") ? "reference_image_urls" : "image_urls");
 	const base = { ...key, slice, option: wire };
+	if (row.disputedReferenceMax) {
+		const { catalog, rest } = row.disputedReferenceMax;
+		const first = Math.min(catalog, rest) + 1;
+		const last = Math.max(catalog, rest);
+		items.push({
+			...base,
+			values: first === last ? String(last) : `${first}–${last}`,
+			state: "unknown",
+			reason: "the catalog and the API schema disagree",
+			evidence: `catalog: "maxItems": ${catalog}; REST: "maxItems": ${rest}`,
+			question: 8,
+		});
+	}
 	if (!references) items.push({ ...base, state: "pending", reason: "reference role not quoted" });
 	else if (!covered) {
 		const reasons = keyReasons(row, key.operation);
@@ -687,6 +722,20 @@ function referenceObligations(
 	return items;
 }
 
+/** Midjourney modes share one input schema per ID, not one set of creator choices.
+ * The catalog pairs iw with image_urls and task_id with index on video. The manual's
+ * two input modes each allow end_image_url; only the last-frame keys take it. */
+function midjourneyField(key: Key, field: string) {
+	if (key.model === "midjourney" && key.operation === "text-prompt")
+		return field !== "image_urls" && field !== "iw";
+	if (key.model === "midjourney-video") {
+		if (field === "index" || field === "task_id") return key.operation.startsWith("parent-");
+		if (field === "image_urls") return key.operation.startsWith("standalone-");
+		if (field === "end_image_url") return key.operation.includes("-and-");
+	}
+	return true;
+}
+
 /**
  * The obligations of one key's media inputs that the full contract documents (spec, "Option
  * obligations"). A reference edit counts its references once: a covered key only its tail above
@@ -701,6 +750,11 @@ export function inputObligations(
 	qualified: readonly string[] = qualifiedClasses(undefined, key.provider),
 ): CoverageItem[] {
 	const items: CoverageItem[] = [];
+	if (key.provider === "poyo" && slice === p3("Midjourney actions")) {
+		return row.inputs
+			.filter((field) => midjourneyField(key, field))
+			.map((option) => ({ ...key, slice, option, state: "pending", reason: slice }));
+	}
 	if (
 		row.media === "video" &&
 		key.provider === "poyo" &&
@@ -1283,13 +1337,23 @@ export function coverage({
 				sameKey(entry.key, key),
 			)?.cells;
 			const celled = covered && cells && !keyReasons(row, key.operation).length ? cells : undefined;
-			const classOptions = key.verified
-				? imageVerifiedOperations.find((entry) => entry.classOptionsOnly && sameKey(entry.key, key))
-						?.classes
+			const representative = key.verified
+				? imageVerifiedOperations.find((entry) => sameKey(entry.key, key))
 				: undefined;
 			for (const option of row.options.filter(({ field }) => !excluded.has(field))) {
+				if (
+					key.provider === "poyo" &&
+					slice === p3("Midjourney actions") &&
+					!midjourneyField(key, option.field)
+				)
+					continue;
+				// An edit verified for local WebP doesn't verify a new free-text field. Only
+				// the representative for that class verifies it; siblings inherit the contract.
+				const name = optionClass(option);
 				const optionCoverage =
-					classOptions && !classOptions.includes(optionClass(option))
+					representative &&
+					(representative.classOptionsOnly || name === untestedClasses.freeText) &&
+					!representative.classes.includes(name)
 						? "contract-covered"
 						: covered;
 				const made = optionObligations(key, row, option, choices, slice, optionCoverage).filter(

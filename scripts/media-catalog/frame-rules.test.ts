@@ -28,7 +28,7 @@ import {
 } from "./derive";
 import { rowSchemas } from "./queue-build";
 import pageReviews from "./sources/page-reviews.json";
-import catalogSource from "./sources/poyo-c7d4ccd.json";
+import catalogSource from "./sources/poyo-ecfa180.json";
 
 const rows = deriveRows();
 const row = (model: string) => {
@@ -650,8 +650,13 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 				12 + // C1 covers five net pending items and seven unknown items.
 				7 - // ToAPIs Wan 2.6 adds eight uncovered options and clears one pending key.
 				5 - // G14c covers five pending text cells.
-				1 + // Qwen text generation offers its negative prompt.
-				12, // Nano Banana 3 Standard: five pending Phase 3 keys and seven held options.
+				4 + // Both Qwen variants offer negative prompt on text and edit.
+				12 + // Nano Banana 3 Standard: five pending Phase 3 keys and seven held options.
+				114 + // Midjourney (15 keys, 98 options) and Omni 1.1’s disputed seventh reference.
+				14 + // ToAPIs: six Seedream, four Muse and four MAGI-2 keys.
+				7 - // Official’s edit, five previously offered options and its reference input.
+				4 + // Qwen documents the full set of named ratios on all four keys.
+				2, // Both 2.1 Official keys still need continuation.
 		);
 		const elements = result.items.filter(
 			(item) =>

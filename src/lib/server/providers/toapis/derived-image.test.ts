@@ -99,7 +99,7 @@ test("derived prices use the model's exact ToAPIs billing dimensions and referen
 	expect(quote("grok-image-2.0", { resolution: "1k" })).toMatchObject({ status: "unknown" });
 });
 
-test("Nano Banana 3 admits the two ordinary operations for each edition", async () => {
+test("Nano Banana 3 admits text on both editions but reference edits only on Standard", async () => {
 	const { parseDerivedRequest, validDerivedBody } = await import("../../services/queue/derived");
 	for (const [model, tier, resolution, generationSize] of [
 		["gemini-nano-banana-3", "metadata.resolution", { metadata: { resolution: "4K" } }, "1:1"],
@@ -114,6 +114,12 @@ test("Nano Banana 3 admits the two ordinary operations for each edition", async 
 		for (const operation of ["text-to-image", "reference-image-edit"] as const) {
 			const operationKey = { ...key, operation };
 			const row = toapisQueueRowFor(operationKey);
+			if (model === "gemini-nano-banana-3-official" && operation === "reference-image-edit") {
+				expect(row).toBeUndefined();
+				expect(toapisSchemas(operationKey)).toBeUndefined();
+				expect(toapisImageContract(operationKey)).toBeUndefined();
+				continue;
+			}
 			if (!row) throw new Error(`Missing ${model} ${operation}`);
 			const edit = operation === "reference-image-edit";
 			const image_urls = Array.from(
@@ -188,6 +194,7 @@ test("Nano Banana 3 admits the two ordinary operations for each edition", async 
 			const injections: DerivedDraft["options"][] = [
 				{ n: 2 },
 				{ n: "1" },
+				...(!edit ? [{ image_urls: [image_urls[0]] }] : []),
 				{ task: "svg_layering" },
 				{ task: "upscale" },
 				{ mask_url: image_urls[0] },
@@ -246,12 +253,12 @@ test.each(["gpt-image-2.6-flare", "gpt-image-2.6-sunburst"])(
 	},
 );
 
-test("all 71 ToAPIs image rows accept their start, reject unknown options and queue on their own route", async () => {
+test("all 70 ToAPIs image rows accept their start, reject unknown options and queue on their own route", async () => {
 	const { toapisQueueRows } = await import("../../../shared/media-catalog/image-queue");
 	const { queueImageRows } = await import("../../../shared/media-catalog/picker");
 	const { parseDerivedRequest } = await import("../../services/queue/derived");
 	const queued = queueImageRows.filter((row) => row.provider === "toapis").map((row) => row.model);
-	expect(toapisQueueRows).toHaveLength(71);
+	expect(toapisQueueRows).toHaveLength(70);
 	for (const row of toapisQueueRows) {
 		const draft = {
 			...createDerivedDraft(row, "Morning light"),

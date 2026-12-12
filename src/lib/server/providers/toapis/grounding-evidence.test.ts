@@ -13,9 +13,7 @@ test("per-query billing evidence matches every ToAPIs page offering grounding", 
 	// Standard documents grounding without a surcharge, but does not yet offer it.
 	const groundingModels = toapisAdmittedPages
 		.filter((page) =>
-			page.fields.some(
-				(field) => field.wire === "metadata.grounding" && (!field.gap || field.offerOn),
-			),
+			page.fields.some((field) => field.wire === "metadata.grounding" && !field.gap),
 		)
 		.flatMap((page) => page.models);
 	expect(toapisGroundingBillingEvidence.map((evidence) => evidence.model).sort()).toEqual(
@@ -46,13 +44,17 @@ test("the grounding rate comes from each official model guide, and is unpublishe
 		"gemini-nano-banana-2.1-official",
 		"gemini-nano-banana-3-official",
 	]);
-	for (const { rate, observedAt } of published) {
+	for (const { rate, observedAt, model, quote } of published) {
 		if (rate.state !== "published") throw new Error("unreachable");
 		expect(rate.url).toStartWith("https://toapis.com/model-guide/");
 		expect(rate.quote).toBe(
 			`Web search (Grounding) · 2.8 credits / query · $${rate.usdPerExecutedQuery} / query`,
 		);
-		expect(rate.observedAt).toBe(observedAt);
+		if (model === "gemini-nano-banana-3-official") {
+			// The re-pinned API page itself confirms the previously observed guide rate.
+			expect(rate.observedAt).toBe("2026-12-11");
+			expect(quote).toContain(`$${rate.usdPerExecutedQuery}`);
+		} else expect(rate.observedAt).toBe(observedAt);
 	}
 	expect(rateOf("gemini-3.1-flash-image-preview")).toMatchObject({
 		state: "unpublished",

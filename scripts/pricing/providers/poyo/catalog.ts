@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { videoQueueRows } from "../../../../src/lib/server/providers/poyo/video-queue.ts";
+import { poyoLayerKey } from "../../../../src/lib/shared/gallery/positioned-layers.ts";
 import { canonicalJson as catalogJson } from "../../../../src/lib/shared/media-catalog/canonical.ts";
 import { poyoQueueRows as queueRows } from "../../../../src/lib/shared/media-catalog/image-queue.ts";
 import type {
@@ -56,10 +57,11 @@ function operationsOf(rows: readonly { readonly key: QueueKey }[]): DerivedOpera
 		return [{ model, operation }];
 	});
 }
-/** The derived image and video Queue rows' operations, which `bun run catalog:derive` writes. */
+/** Collect the generated Queue rows and M7's separate operation before its admission. */
 export const derivedOperations: readonly DerivedOperation[] = operationsOf([
 	...queueRows,
 	...videoQueueRows,
+	{ key: poyoLayerKey },
 ]);
 
 function hasKeys(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
@@ -95,7 +97,7 @@ function credits(value: unknown): string {
 }
 
 // Reviewed inputs and billing at the pinned catalog revision:
-// https://github.com/PoyoAPI/poyo-devtools/blob/c7d4ccd0d394cc2d9c4d089666cd567fb6b4b3f3/artifacts/capability-catalog.json
+// https://github.com/PoyoAPI/poyo-devtools/blob/ecfa1803c30eb12678cc86fac18a51e5ce5fd697/artifacts/capability-catalog.json
 const modelFields = [
 	"billing",
 	"category",

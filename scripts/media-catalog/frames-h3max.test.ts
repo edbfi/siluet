@@ -115,11 +115,12 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// names Lite's check as text-to-video (`2e4369d9…` before). Host documentation's frame sizes
 		// then queue Hailuo 02's and Kling O3 Standard's and Pro's text (`0e8045a6…` before).
 		// G14c opens five text cells on the Seedance 2 and FLUX 3 contracts (`bfd840e7…` before).
+		// ecfa180 rebinds Omni 1.1’s text contract to the narrower REST input.
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("475ea3513ff3cde2c6410bd038b42e63a65a1d83d3d10a683d56b975a49c7720");
+		).toBe("f90865592f6df60ef263c6bfb4265423c0548daa44d90cdcb9d9d4c8cd063c9e");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

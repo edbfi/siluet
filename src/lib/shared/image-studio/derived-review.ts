@@ -271,6 +271,12 @@ export function derivedWordingForSchema(
 	// The series' rate covers one tier only, so Review states its note beside a known quote.
 	if (images && row.price?.count && !series)
 		priceNotes.push(`The estimate assumes all ${withCount.n} images are delivered.`);
+	const nanoBanana3Official = toapis && row.key.model === "gemini-nano-banana-3-official";
+	const officialText = nanoBanana3Official && row.key.operation === "text-to-image";
+	if (officialText)
+		priceNotes.push(
+			"ToAPIs reserves a deposit at submission and settles the charge based on actual token usage.",
+		);
 	const grounding = options["metadata.grounding"];
 	if (
 		toapis &&
@@ -288,7 +294,7 @@ export function derivedWordingForSchema(
 			? `ToAPIs' public model guide lists $${usd} per executed search query; your account's rate may differ.`
 			: "ToAPIs bills each executed search query but publishes no rate for this model.";
 		priceNotes.push(
-			`${rate} It reserves a deposit for up to ${toapisGroundingDepositQueries} queries at submission and refunds unused queries at settlement.`,
+			`${rate} It reserves a${officialText ? " separate" : ""} deposit for up to ${toapisGroundingDepositQueries} queries at submission and refunds unused queries at settlement.`,
 		);
 	}
 	const explicitPixels = row.fields.some(
@@ -299,7 +305,9 @@ export function derivedWordingForSchema(
 			? `The model page limits a custom image to ${row.saveBound.maxPixels.toLocaleString("en-US")} pixels. `
 			: "";
 	const nanoBanana3 = row.key.model === "gemini-nano-banana-3";
-	const nanoBanana3Official = row.key.model === "gemini-nano-banana-3-official";
+	const delivery = officialText
+		? " Gallery saves one verified image. If several arrive, ToAPIs can still charge you and Gallery saves none. Siluet won’t download them or resubmit automatically. Jobs keeps the result status and billing."
+		: "";
 	// G13d holds 8K in these model descriptors.
 	const held8k =
 		!toapis || row.fields.some((field) => field.values?.includes("8K"))
@@ -316,19 +324,15 @@ export function derivedWordingForSchema(
 	const followsAuto = toapis && row.fields.some((field) => field.follows === "auto");
 	let autoSize = "";
 	if (followsAuto) {
-		if (nanoBanana3 || nanoBanana3Official) {
+		if (nanoBanana3) {
 			if (options.size === "auto")
-				autoSize = nanoBanana3
-					? " ToAPIs offers automatic aspect ratio matching at Auto size."
-					: " With Auto size, ToAPIs matches the reference image's aspect ratio or uses 1:1.";
+				autoSize = " ToAPIs offers automatic aspect ratio matching at Auto size.";
 		} else {
 			autoSize = " With Auto size, the first reference sets the shape.";
 		}
 	}
 	const personGenerationNote =
-		toapis &&
-		nanoBanana3Official &&
-		row.fields.some(({ wire }) => wire === "metadata.personGeneration")
+		nanoBanana3Official && row.fields.some(({ wire }) => wire === "metadata.personGeneration")
 			? " Person generation settings depend on your account or region. ToAPIs may reject unsupported choices."
 			: "";
 	return {
@@ -365,7 +369,7 @@ export function derivedWordingForSchema(
 		...(tier && { tier }),
 		...(defaults.length && { defaults }),
 		...(images && { images }),
-		gallery: held8k + saveBound + gallerySentence(row),
+		gallery: held8k + saveBound + gallerySentence(row) + delivery,
 		access: toapis ? toapisAccessNote + personGenerationNote : poyoAccessNote,
 		...(row.references && {
 			edit: {

@@ -30,7 +30,9 @@ test("Qwen negative prompt reviews, queues and saves a verified image for offlin
 			return Response.json({
 				success: true,
 				object: "list",
-				data: [model, `${model}-pro`, "doubao-seedream-5-5"].map((id) => ({ id })),
+				data: [model, `${model}-pro`, "doubao-seedream-5-5", "minimax-h3-image"].map((id) => ({
+					id,
+				})),
 			});
 		const job = { id: task, object: "generation.task", model };
 		if (path === "/toapis/submit") {
@@ -73,11 +75,15 @@ test("Qwen negative prompt reviews, queues and saves a verified image for offlin
 		const picker = page.getByLabel("Model", { exact: true });
 		const operation = page.getByLabel("Operation", { exact: true });
 		const input = page.getByRole("textbox", { name: "Negative prompt (optional)" });
-		await picker.selectOption(`toapis:${model}-pro`);
+		await picker.selectOption("toapis:minimax-h3-image");
 		await expect(input).toHaveCount(0);
-		await picker.selectOption(`toapis:${model}`);
-		await operation.selectOption("reference-image-edit");
-		await expect(input).toHaveCount(0);
+		for (const variant of [`${model}-pro`, model]) {
+			await picker.selectOption(`toapis:${variant}`);
+			await operation.selectOption("text-to-image");
+			await expect(input).toBeVisible();
+			await operation.selectOption("reference-image-edit");
+			await expect(input).toBeVisible();
+		}
 		await operation.selectOption("text-to-image");
 		await expect(input).toHaveValue("");
 		await expect(input).toHaveAccessibleDescription(

@@ -1,4 +1,3 @@
-import { qwenNegativePromptKey } from "../../image-studio/qwen-negative-prompt";
 import type { AdmittedPage } from "./descriptor";
 
 /** ToAPIs' Qwen Image 3.0 page, typed in full (G10a). Each quote is its line on the page. */
@@ -75,6 +74,8 @@ export const qwenImage30Page: AdmittedPage = {
 			},
 		},
 		{
+			// Line 57 recommends these names. Lines 14 and 67 count seven supported ratios,
+			// and 154–164 map all seven at both tiers for both models. Pixels are separate.
 			wire: "size",
 			kind: "enum",
 			quote: {
@@ -90,10 +91,6 @@ export const qwenImage30Page: AdmittedPage = {
 					maxAspect: 8,
 				},
 				pending: "class not yet qualified: custom size",
-			},
-			unlisted: {
-				reason: "ratio names given as recommended values only",
-				values: "other ratio names",
 			},
 		},
 		{
@@ -156,14 +153,10 @@ export const qwenImage30Page: AdmittedPage = {
 			},
 			// Siluet counts Unicode code points. ToAPIs leaves its character-counting unit unspecified.
 			maxLength: 500,
-			// The standard text examples at lines 197–212 and 266–282 send and omit it.
+			// Both models and both modes share these properties (24–27, 121–140). Only agent
+			// is text-only. Standard text sends and omits this field; Pro edit omits it too
+			// (197–212, 215–235, 266–282).
 			optional: true,
-			offerOn: qwenNegativePromptKey,
-			gap: {
-				state: "unknown",
-				reason: "free text: question 6",
-				question: 6,
-			},
 		},
 		{
 			wire: "metadata.seed",

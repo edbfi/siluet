@@ -22,7 +22,7 @@ import {
 import { cellVerdicts, holdSentences } from "./holds";
 import { queueRow } from "./queue";
 import { imageReferencesClass, referenceRefusal } from "./queue-build";
-import catalogSource from "./sources/poyo-c7d4ccd.json";
+import catalogSource from "./sources/poyo-ecfa180.json";
 
 const rows = deriveRows();
 const row = (model: string) => {
@@ -43,7 +43,7 @@ type Expected = [
 ];
 /** The 21 rows whose reference mode sends `reference_image_urls`, as their notes type them. */
 const expected: Record<string, Expected> = {
-	"gemini-omni-1.1-flash": [r2v, [1, 7], 7, "caveat", null],
+	"gemini-omni-1.1-flash": [r2v, [1, 6], 6, "caveat", null],
 	"gemini-omni-1.2-flash": [r2v, [1, 10], 10, "caveat", null],
 	"grok-imagine-video-1.5": [r2v, [1, 7], 7, "caveat", ["<IMAGE_{n}>", 0]],
 	"h3-max": [r2v, [1, 9], 9, "promised", ["Image {n}", 1]],

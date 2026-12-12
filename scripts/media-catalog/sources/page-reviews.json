@@ -479,6 +479,90 @@
 			"note": "Its Output section (line 66) states one image per request, and its Notes repeat \"Each request generates one image.\" (line 163); the input schema has no count field. Nano Banana 3's text and edit output notes bind this page (2026-12-10)."
 		},
 		{
+			"url": "https://docs.poyo.ai/api-manual/image-series/midjourney.md",
+			"sha256": "5d54ac98a32703168ecaaaf5a25da12fae0a2c981513aa78f2677848a9866774",
+			"accessed": "2026-12-12",
+			"silent": {},
+			"watched": "Midjourney operation and output evidence"
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/image-series/midjourney-blend.md",
+			"sha256": "f963a710051882e8d030bebd83b0aa64b8ab8f411213694999326f4a3eb1b5e3",
+			"accessed": "2026-12-12",
+			"silent": {},
+			"watched": "Midjourney operation and output evidence"
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/image-series/midjourney-describe.md",
+			"sha256": "d587082c53eab75a6c4b517ddc2e262567472cd3fd657c1f5e0e552e445f8244",
+			"accessed": "2026-12-12",
+			"silent": {},
+			"watched": "Midjourney operation and output evidence"
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/image-series/midjourney-edit.md",
+			"sha256": "81af486275fcb7512ed7ad50df52f8e2ba5e5d5d51ce0f757275316e8e27a003",
+			"accessed": "2026-12-12",
+			"silent": {},
+			"watched": "Midjourney operation and output evidence"
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/image-series/midjourney-inpaint.md",
+			"sha256": "214cfc8c3af1feee5726a04dcc0fedf46fa8a92af01be15f5ba68e98c379cd7d",
+			"accessed": "2026-12-12",
+			"silent": {},
+			"watched": "Midjourney operation and output evidence"
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/image-series/midjourney-pan.md",
+			"sha256": "5ce0cd1b17c53ff84f0a7132ad324c84bbffccc906f2efbd4955dec6794159e1",
+			"accessed": "2026-12-12",
+			"silent": {},
+			"watched": "Midjourney operation and output evidence"
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/image-series/midjourney-remix.md",
+			"sha256": "7356909ee2293b5fe3b7b494c2bb20995f0b3737aa57a1e6a0ea57290003902a",
+			"accessed": "2026-12-12",
+			"silent": {},
+			"watched": "Midjourney operation and output evidence"
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/image-series/midjourney-reroll.md",
+			"sha256": "e075fd633872cbb79d5624b33f04fbcb1fff3ab7e861bec6f6be881c4616c92d",
+			"accessed": "2026-12-12",
+			"silent": {},
+			"watched": "Midjourney operation and output evidence"
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/image-series/midjourney-upscale.md",
+			"sha256": "39cd7d0c7fcba5d28d4db163091d065bb361c063a20f2720275e9e8f0f8f24c9",
+			"accessed": "2026-12-12",
+			"silent": {},
+			"watched": "Midjourney operation and output evidence"
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/image-series/midjourney-variation.md",
+			"sha256": "6c981cdbba61be5629fafb58ed5ebbe953f3f4d921d6e7df21f9ebaffdc1369e",
+			"accessed": "2026-12-12",
+			"silent": {},
+			"watched": "Midjourney operation and output evidence"
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/video-series/midjourney-video.md",
+			"sha256": "7ba82105328266987aacabc671e52dd02d2b17e2d17f954c3655bdd772bc140a",
+			"accessed": "2026-12-12",
+			"silent": {},
+			"watched": "Midjourney operation and output evidence"
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/image-series/midjourney-zoom.md",
+			"sha256": "abaff7e1e423300846ff25aa4f7c84a83ec0ecff5e487d28990e054dfac1048e",
+			"accessed": "2026-12-12",
+			"silent": {},
+			"watched": "Midjourney operation and output evidence"
+		},
+		{
 			"url": "https://poyo.ai/models/nano-banana-3",
 			"accessed": "2026-12-10",
 			"silent": {},
@@ -812,8 +896,8 @@
 		},
 		{
 			"url": "https://poyo.ai/models/gemini-omni-1-1-flash/llms.txt",
-			"sha256": "ac6b528038219f36f228e688d64034fbba01d919cca0395f978bb5e0313b3865",
-			"accessed": "2026-12-05",
+			"sha256": "91b7de5954e73afc562d8cb4f4eefa9b3129898919ae3b7cd83ac0520fa49a1e",
+			"accessed": "2026-12-12",
 			"silent": {},
 			"outputs": {
 				"gemini-omni-1.1-flash": {
@@ -824,7 +908,7 @@
 				}
 			},
 			"outputSchema": {
-				"sha256": "ac6b528038219f36f228e688d64034fbba01d919cca0395f978bb5e0313b3865",
+				"sha256": "91b7de5954e73afc562d8cb4f4eefa9b3129898919ae3b7cd83ac0520fa49a1e",
 				"problems": [],
 				"frames": [],
 				"references": []

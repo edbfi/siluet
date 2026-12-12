@@ -223,7 +223,7 @@ describe("Review, claim and replay", () => {
 		expect(review.blockers).toEqual([]);
 		expect(review.wording).toEqual(derivedVideoWording(rowOf("h3-max-turbo")));
 		expect(review.wording.samePath).toBe(
-			"Same request path as verified H3 Max on Poyo.ai. Options from Poyo.ai's schema dated 2026-12-10 (c7d4ccd). This model was not tested individually.",
+			"Same request path as verified H3 Max on Poyo.ai. Options from Poyo.ai's schema dated 2026-12-11 (ecfa180). This model was not tested individually.",
 		);
 		expect(review.wording.save).toContain("up to 15 seconds");
 		expect(review.preview).toEqual({
@@ -906,4 +906,65 @@ describe("stored prompts at the derived video seam (SPEC-stored-prompts)", () =>
 			await sentinel.close();
 		}
 	});
+});
+
+test("Omni 1.1 narrows to six references: a seven-image claim replays but an unused Review is stale", async () => {
+	const seen = calls();
+	const key = { ...keyOf("gemini-omni-1.1-flash"), operation: "reference-to-video" } as const;
+	const row = videoQueueRowFor(key);
+	const schemas = derivedVideoRows.schemas(key);
+	if (!row?.references || !schemas?.rest) throw new Error("Missing Omni reference contract.");
+	expect(row.references.max).toBe(6);
+	// The previous REST input allowed seven. No other validation or request field changed.
+	const rest = structuredClone(schemas.rest.schema);
+	const properties = rest.properties as Record<string, Record<string, unknown>>;
+	properties.reference_image_urls.maxItems = 7;
+	properties.reference_image_urls.description =
+		"Optional reference images. At most seven images are supported, or five when a reference video is provided.";
+	const old = {
+		...row,
+		contract: "8ff809563dae5b8416545dcf427ab43566a336e466caa35afffc1a5e3747a916",
+		references: { ...row.references, max: 7, documentedMax: 7 },
+	};
+	const previous = await connected(seen, {
+		rows: {
+			row: () => old,
+			schemas: () => ({
+				...schemas,
+				rest: {
+					schema: rest,
+					sha256: "a74dede5a7998f3469a9be9a3c0f65f9179293a982c89db88dece64af33df61d",
+				},
+			}),
+		},
+	});
+	const links = Array.from({ length: 7 }, (_, i) => `https://media.example.org/${i}.png`);
+	const payload = (urls: string[]) =>
+		requestBody(key.model, {
+			operationKey: key,
+			draft: createDerivedVideoDraft(row, prompt, undefined, urls),
+		});
+	const tap = async () => {
+		const request = parseDerivedVideoRequest(payload(links), "review");
+		if (!request) throw new Error("Invalid Review fixture.");
+		const review = await previous.queue.review("owner", request);
+		if (!("token" in review)) throw new Error(JSON.stringify(review));
+		const click = parseDerivedVideoRequest(
+			{ ...payload(links), token: review.token, acceptUnknown: true, acknowledgeD4: true },
+			"submit",
+		);
+		if (!click) throw new Error("Invalid click fixture.");
+		return click;
+	};
+	const used = await tap();
+	const unused = await tap();
+	const claim = await previous.queue.submit("owner", used);
+	expect(claim).toHaveProperty("jobId");
+	const current = await studio(seen);
+	expect(await current.queue.submit("owner", unused)).toEqual({ error: "stale" });
+	expect(await current.queue.submit("owner", used)).toEqual(claim);
+	const six = parseDerivedVideoRequest(payload(links.slice(0, 6)), "review");
+	if (!six) throw new Error("Invalid six-reference fixture.");
+	expect(await current.queue.review("owner", six)).toHaveProperty("token");
+	expect(seen.posts).toBe(1);
 });

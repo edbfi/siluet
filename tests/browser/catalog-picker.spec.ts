@@ -93,7 +93,7 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		expect(await listed(model, "Poyo.ai image · Queue")).toEqual(queueable);
 		expect(queueable.length).toBeGreaterThan(10);
 		expect(await listed(model, "ToAPIs image")).toEqual(toapisRows);
-		expect(toapisRows).toHaveLength(6);
+		expect(toapisRows).toHaveLength(9);
 		expect(await listed(model, "ToAPIs image · Queue")).toEqual(
 			pickerRows
 				.filter((row) => row.provider === "toapis" && row.queue?.length)
@@ -232,7 +232,7 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
 		await expect(
 			videoReview.getByText(
-				/^Same request path as verified H3 Max on Poyo\.ai\. Options from Poyo\.ai's schema dated 2026-12-10 \(c7d4ccd\)\. This model was not tested individually\.$/,
+				/^Same request path as verified H3 Max on Poyo\.ai\. Options from Poyo\.ai's schema dated 2026-12-11 \(ecfa180\)\. This model was not tested individually\.$/,
 			),
 		).toBeVisible();
 		await expect(videoReview.getByText(/MP4 files up to 15 seconds/)).toBeVisible();

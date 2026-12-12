@@ -191,8 +191,9 @@ describe("T5: the input-following rows without a ratio", () => {
 		// JPEG (`1207fa6f…` before). The c7d4ccd re-pin moves only its revision and date
 		// (`10d0ca07…` before).
 		// Tabulating field descriptors changes only the encoded bytes (`35ca8fdc…` before).
+		// ecfa180 updates the file’s revision and date; image rows and contract digests stand.
 		expect(createHash("sha256").update(readFileSync(queuePath)).digest("hex")).toBe(
-			"171eb3755ad0749868b258541d0797d9289f87c7cb731e3543f76e7ea9e27c95",
+			"3328f62432c830eb19e41b36d0810a4216f6c604e6bb7bb7ea11848e94ccd79f",
 		);
 	});
 
@@ -280,8 +281,13 @@ describe("T5: the input-following rows without a ratio", () => {
 				12 + // C1 covers five net pending items and seven unknown items.
 				7 - // ToAPIs Wan 2.6 adds eight uncovered options and clears one pending key.
 				5 - // G14c covers five pending text cells.
-				1 + // Qwen text generation offers its negative prompt.
-				12, // Nano Banana 3 Standard: five pending Phase 3 keys and seven held options.
+				4 + // Both Qwen variants offer negative prompt on text and edit.
+				12 + // Nano Banana 3 Standard: five pending Phase 3 keys and seven held options.
+				114 + // Midjourney (15 keys, 98 options) and Omni 1.1’s disputed seventh reference.
+				14 + // ToAPIs: six Seedream, four Muse and four MAGI-2 keys.
+				7 - // Official’s edit, five previously offered options and its reference input.
+				4 + // Qwen documents the full set of named ratios on all four keys.
+				2, // Both 2.1 Official keys still need continuation.
 		);
 	});
 });
@@ -535,8 +541,13 @@ describe("T6: the input-following rows with a ratio", () => {
 				12 + // C1 covers five net pending items and seven unknown items.
 				7 - // ToAPIs Wan 2.6 adds eight uncovered options and clears one pending key.
 				5 - // G14c covers five pending text cells.
-				1 + // Qwen text generation offers its negative prompt.
-				12, // Nano Banana 3 Standard: five pending Phase 3 keys and seven held options.
+				4 + // Both Qwen variants offer negative prompt on text and edit.
+				12 + // Nano Banana 3 Standard: five pending Phase 3 keys and seven held options.
+				114 + // Midjourney (15 keys, 98 options) and Omni 1.1’s disputed seventh reference.
+				14 + // ToAPIs: six Seedream, four Muse and four MAGI-2 keys.
+				7 - // Official’s edit, five previously offered options and its reference input.
+				4 + // Qwen documents the full set of named ratios on all four keys.
+				2, // Both 2.1 Official keys still need continuation.
 		);
 	});
 });
@@ -615,7 +626,7 @@ describe("T7: the explicit-ratio rows", () => {
 				"sha256" in source && source.sha256,
 			]),
 		).toEqual([
-			["schema", "rest", "a74dede5a7998f3469a9be9a3c0f65f9179293a982c89db88dece64af33df61d"],
+			["schema", "rest", "cfd55ec1a364f53c50f254007b598c8fd42752bd69263ac7ebb0230d936aa171"],
 			["schema", "rest", "2ba54285b21efbfc23ce5128584e03f227851d7888c4f795440307e7f7d567ba"],
 		]);
 		// G8's frame records; G8b's reference records have their own tests.
@@ -756,8 +767,13 @@ describe("T7: the explicit-ratio rows", () => {
 				12 + // C1 covers five net pending items and seven unknown items.
 				7 - // ToAPIs Wan 2.6 adds eight uncovered options and clears one pending key.
 				5 - // G14c covers five pending text cells.
-				1 + // Qwen text generation offers its negative prompt.
-				12, // Nano Banana 3 Standard: five pending Phase 3 keys and seven held options.
+				4 + // Both Qwen variants offer negative prompt on text and edit.
+				12 + // Nano Banana 3 Standard: five pending Phase 3 keys and seven held options.
+				114 + // Midjourney (15 keys, 98 options) and Omni 1.1’s disputed seventh reference.
+				14 + // ToAPIs: six Seedream, four Muse and four MAGI-2 keys.
+				7 - // Official’s edit, five previously offered options and its reference input.
+				4 + // Qwen documents the full set of named ratios on all four keys.
+				2, // Both 2.1 Official keys still need continuation.
 		);
 	});
 });

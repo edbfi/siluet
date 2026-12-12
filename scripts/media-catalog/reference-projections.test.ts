@@ -69,8 +69,9 @@ test("the image projection and its contract digests are byte-identical", () => {
 	// (`1207fa6f…` and `485eaf04…` before). The c7d4ccd re-pin moves the file's revision and date
 	// alone (`10d0ca07…` before); the contract digests stand.
 	// Tabulating field descriptors changes only the encoded bytes (`35ca8fdc…` before).
+	// ecfa180 updates the file’s revision and date; image rows and contract digests stand.
 	expect(file("../../src/lib/shared/media-catalog/poyo-queue.json")).toBe(
-		"171eb3755ad0749868b258541d0797d9289f87c7cb731e3543f76e7ea9e27c95",
+		"3328f62432c830eb19e41b36d0810a4216f6c604e6bb7bb7ea11848e94ccd79f",
 	);
 	expect(file("../../src/lib/server/providers/poyo/image-contracts.json")).toBe(
 		"e8d7b5e96200c3053eaf9c51e65f72257aeb18d61aac4da46bd138289eccba2b",
@@ -96,9 +97,10 @@ test("C1 keeps E2’s 39 text and 32 frame rows byte-identical", () => {
 	// documentation's frame sizes then queue Hailuo 02's and Kling O3 Standard's and Pro's text
 	// (2026-12-10). G14c opens five cells across the Seedance and FLUX text rows
 	// (`1f049749…` and `b91c858c…` before).
+	// ecfa180 rebinds Omni 1.1’s text and frame contracts to the narrower REST input. Their composer fields stand.
 	expect(others(server.rows)).toHaveLength(71);
 	expect(digest(others(server.rows))).toBe(
-		"0cd73e731f585e112c24008b7d6e45611e73801be4804673097fb6702c26b0fb",
+		"537a51b13dce2f757cfdd2443575835c114c940c522fb2236078760bc804bcc5",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
 		"396b474b10ccf919f94a80d040e095662438b096eb5a390e53411f08a677fe28",
@@ -107,7 +109,7 @@ test("C1 keeps E2’s 39 text and 32 frame rows byte-identical", () => {
 	const withoutHosted = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
 		rows.filter((row) => !hosted.includes(row.key.model));
 	expect(digest(withoutHosted(others(server.rows)))).toBe(
-		"d2964df6bacac84fb6ed01c36b7ada647468769cd005ff7bf33a27c3618025ba",
+		"45740a8472018382fead680c21b1c6b1dad8b275de3df7c39ecccbd3394004e4",
 	);
 	expect(digest(withoutHosted(others(videoQueueRows)))).toBe(
 		"71f7a9356f05f7f3c2a421242e24db7f69e176e5a2e8d05b217732f41f54a721",
@@ -121,7 +123,7 @@ test("C1 keeps E2’s 39 text and 32 frame rows byte-identical", () => {
 	const without = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
 		rows.filter((row) => ![...lifted, ...hosted].includes(row.key.model));
 	expect(digest(without(others(server.rows)))).toBe(
-		"bc9817a7b8e47cdd0c7e72eadf75e8b7d2cd8ec5fb1d4036125c13189c77a804",
+		"754e2788cd6952c394e24556030d58532d5b29978eafb602df5edea40e85c11f",
 	);
 	expect(digest(without(others(videoQueueRows)))).toBe(
 		"d9694c735fff45411961350ae7f902508e17326ffc783de6e2d594f5a24e7930",

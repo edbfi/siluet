@@ -99,6 +99,7 @@ const assignments: Record<Provider, Record<string, string>> = {
  * image row queues only after the acknowledgement, which lands with G6.
  */
 export function assignment({ provider, model, route, operation }: Key, d4?: D4State) {
+	if (provider === "poyo" && /^midjourney(?:-|$)/.test(model)) return p3("Midjourney actions");
 	if (provider === "toapis" && route.startsWith("POST /v1/midjourney/"))
 		return p3("Midjourney actions");
 	if (
