@@ -3008,10 +3008,21 @@
 					"ids": ["gemini-nano-banana-3"],
 					"media": "image",
 					"route": "POST /v1/images/generations",
-					"operations": ["text-to-image", "reference-image-edit"],
+					"operations": [
+						"text-to-image",
+						"reference-image-edit",
+						"image-upscaling",
+						"text-to-layered-image",
+						"image-layer-decomposition",
+						"text-to-svg",
+						"image-to-svg"
+					],
 					"contract": "documented",
 					"sources": ["banana3"],
-					"variant": "Standard edition: image_urls takes 0–14 public references; metadata.resolution 1K, 2K, 4K or 8K, with no stated 8K dimensions; background auto, transparent or opaque since 2026-12-10 (lines 91–103). Mask, grounding, thinking and multi-turn fields are refused (line 138, read 2026-12-10)."
+					"variant": "Ordinary generation and editing omit task and bill one delivered image with 0–14 included references (61, 90, 121, 238, 795–797). The 1K–8K tiers have no exact 8K dimensions (165). Batch upscale takes 1–14 images without a prompt at 2K, 4K or 8K, billed by delivered count. Bitmap layers require a prompt, split 0–14 references into up to 30 outputs or generate from text alone. Layered SVG takes a prompt or 1–14 references with optional prompt at 1K or 2K and bills two images, an SVG and a PNG preview (62–64, 221–230, 785–801).",
+					"gaps": [
+						"Ordinary operations hold 8K, output_format, metadata.grounding and metadata.thinkingConfig. Edits also hold metadata.media_resolution (105–115, 165–214). The guide does not establish a batch upscale rate."
+					]
 				},
 				{
 					"ids": ["gemini-nano-banana-3-official"],

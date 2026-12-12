@@ -199,10 +199,10 @@ test("the 24 admitted pages type 34 IDs, each naming or linking the route and st
 		);
 		const model = page.models[0];
 		expect(page.accessed).toBe(
-			model === "gemini-nano-banana-3-official"
-				? "2026-12-11"
-				: model === "gemini-nano-banana-3"
-					? "2026-12-10"
+			model === "gemini-nano-banana-3"
+				? "2026-12-12"
+				: model === "gemini-nano-banana-3-official"
+					? "2026-12-11"
 					: "2026-12-09",
 		);
 		expect(page.markdownSha256).toMatch(/^[0-9a-f]{64}$/);
@@ -238,9 +238,9 @@ test("Nano Banana 3 pages retain their pinned status route evidence after admiss
 	for (const [model, hash, names, linkLine] of [
 		[
 			"gemini-nano-banana-3",
-			"237c82b31673c630744a3c28b5113d773e9fec76d6bf5e8b5e4bf390cb8f3a5b",
+			"d63bcd6200269a7cd2e43aba6601deea9c440ed09f41190bcf501bb7365ee74f",
 			[],
-			313,
+			785,
 		],
 		[
 			"gemini-nano-banana-3-official",

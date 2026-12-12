@@ -36,6 +36,10 @@ export type GuidePage = {
 	 * others show none.
 	 */
 	referenceToggle?: ReferenceToggle | readonly ReferenceToggle[] | false;
+	/** Pricing card controls preceding the visible table. */
+	controls?: string;
+	/** Additional embedded rows for modes hidden by the current selector. */
+	hiddenTiers?: GuideTier[];
 	tiers: GuideTier[];
 	capabilities?: Record<string, unknown>;
 	/** Common Cost Examples: the spec line and the cost shown, e.g. `["1K · 1 text-to-image", "$0.0429"]`. */
@@ -72,7 +76,8 @@ function round4(value: number): string {
 
 function quoteRecord(page: GuidePage) {
 	const tokens = page.unit === "1M total tokens";
-	const rows = page.tiers.map(({ params, unitPrice, display, quote }, index) => ({
+	const tiers = [...page.tiers, ...(page.hiddenTiers ?? [])];
+	const rows = tiers.map(({ params, unitPrice, display, quote }, index) => ({
 		key: params
 			? Object.entries(params)
 					.map(([key, value]) => `${key}=${value}`)
@@ -153,7 +158,7 @@ export function guidePage(page: GuidePage): string {
 	const flight =
 		page.flight ??
 		flightScripts(quoteFlight({ [page.model]: quoteRecord(page), ...page.others }), page.chunks);
-	return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>${page.title} API</title><link rel="canonical" href="${page.canonical ?? guideUrl(page.slug)}"/></head><body><main><nav><a href="/models">Back to Models</a></nav><h1>${page.title}</h1>${costs}<section id="module-pricing"><div><h2>${page.title} Model Pricing</h2><p>Directly synced with the ToAPIs pricing catalog and live SKU rates.</p></div><div data-single-model-pricing-card=""><table><thead><tr><th scope="col">Model</th><th scope="col">ToAPIs Price</th><th scope="col">Official API</th><th scope="col">Savings</th></tr></thead><tbody><tr><td>${page.title}<span>${page.model}</span></td><td>From${page.tiers[0]?.shown ?? ""}/ ${unit}</td><td>—</td><td>—</td></tr><tr><td colspan="4">${referenceToggle}<div><table><thead><tr><th scope="col">Item / Spec</th><th scope="col">Credit Price (Est.)</th><th scope="col">${page.priceColumn ?? "ToAPIs Price"}</th><th scope="col">Official API</th><th scope="col">Savings</th></tr></thead><tbody>${rows}</tbody></table><p role="status">${page.status ?? "Base generation fee only."}</p></div><div><p>Credit values are estimated at 1 credit ≈ $0.005. Final deductions follow your billing ledger.</p></div></td></tr></tbody></table></div></section><section id="module-params"><table><thead><tr><th>Parameter</th><th>Type</th></tr></thead><tbody><tr><td>resolution</td><td>enum</td></tr></tbody></table></section>${page.tail ?? ""}</main>${flight}</body></html>`;
+	return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>${page.title} API</title><link rel="canonical" href="${page.canonical ?? guideUrl(page.slug)}"/></head><body><main><nav><a href="/models">Back to Models</a></nav><h1>${page.title}</h1>${costs}<section id="module-pricing"><div><h2>${page.title} Model Pricing</h2><p>Directly synced with the ToAPIs pricing catalog and live SKU rates.</p></div><div data-single-model-pricing-card=""><table><thead><tr><th scope="col">Model</th><th scope="col">ToAPIs Price</th><th scope="col">Official API</th><th scope="col">Savings</th></tr></thead><tbody><tr><td>${page.title}<span>${page.model}</span></td><td>From${page.tiers[0]?.shown ?? ""}/ ${unit}</td><td>—</td><td>—</td></tr><tr><td colspan="4">${referenceToggle}${page.controls ?? ""}<div><table><thead><tr><th scope="col">Item / Spec</th><th scope="col">Credit Price (Est.)</th><th scope="col">${page.priceColumn ?? "ToAPIs Price"}</th><th scope="col">Official API</th><th scope="col">Savings</th></tr></thead><tbody>${rows}</tbody></table><p role="status">${page.status ?? "Base generation fee only."}</p></div><div><p>Credit values are estimated at 1 credit ≈ $0.005. Final deductions follow your billing ledger.</p></div></td></tr></tbody></table></div></section><section id="module-params"><table><thead><tr><th>Parameter</th><th>Type</th></tr></thead><tbody><tr><td>resolution</td><td>enum</td></tr></tbody></table></section>${page.tail ?? ""}</main>${flight}</body></html>`;
 }
 
 /**
@@ -376,3 +381,55 @@ export function plainGuide(spec: {
 		],
 	};
 }
+
+export function taskModeSelector(active = "Generate / Edit") {
+	return `<div role="group" aria-label="Task Mode">${[
+		"Generate / Edit",
+		"Image Upscale",
+		"Layered Images",
+	]
+		.map((mode) => `<button aria-pressed="${mode === active}">${mode}</button>`)
+		.join("")}</div>`;
+}
+
+export const bananaRates = [
+	["1K", 0.02],
+	["2K", 0.025],
+	["4K", 0.04],
+	["8K", 0.06],
+] as const;
+
+const bananaTiers = bananaRates.map(([resolution, unitPrice]) => ({
+	label: resolution,
+	shown: `$${unitPrice}`,
+	params: { resolution },
+	unitPrice,
+}));
+
+/** Mixed-mode Standard card, with same-tier upscale quotes and a four-result layer deposit. */
+export const bananaGuide = {
+	model: "gemini-nano-banana-3",
+	slug: "gemini-nano-banana-3",
+	title: "Gemini Nano Banana 3",
+	charge: "per_image",
+	referenceToggle: false,
+	controls: taskModeSelector(),
+	tiers: bananaTiers,
+	hiddenTiers: [
+		...bananaTiers.slice(1).map((tier) => ({
+			...tier,
+			params: { ...tier.params, task: "upscale" },
+		})),
+		...bananaTiers.map((tier) => ({
+			...tier,
+			params: { ...tier.params, task: "layer" },
+			quote: { max_results: 30, estimated_price: tier.unitPrice * 4 },
+		})),
+	],
+	record: (record) => ({
+		...record,
+		param_schema: {
+			input_image_count: { type: "integer", default: 0, min: 0, max: 14, affects: ["routing"] },
+		},
+	}),
+} satisfies GuidePage;

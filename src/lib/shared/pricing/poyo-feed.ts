@@ -170,7 +170,6 @@ function decodeTierRate(value: Record<string, unknown>): TierRate | undefined {
 
 // Three levels keep a table's deepest record at the fourth level, as every older reader decodes it.
 const maxTableLevels = 3;
-const tableKinds = ["per-request-table", "per-second-table"];
 
 /**
  * How many levels a price table has: every level nonempty, its keys distinct after case folding,
@@ -192,29 +191,36 @@ export function priceTableLevels(value: unknown, level = 1): number | undefined 
 }
 
 /** A table rate in its exact shape; any other shape stays an unfamiliar, unquotable rate. */
-function decodeTableRate(value: Record<string, unknown>): TableRate | undefined {
+export function isPriceTableRate(
+	value: Record<string, unknown>,
+): value is TableRate | MaximumTableRate | ReferenceTableRate {
 	const { kind } = value;
-	if (kind !== "per-request-table" && kind !== "per-second-table") return;
-	if (!hasKeys(value, ["kind", "table"]) || priceTableLevels(value.table) === undefined) return;
-	const table = decodeFields(value.table, 2);
-	return table && { kind, table };
+	const chargesReferences = kind === "per-request-reference-table";
+	if (
+		!chargesReferences &&
+		kind !== "per-request-table" &&
+		kind !== "per-second-table" &&
+		kind !== "per-request-maximum-table"
+	)
+		return false;
+	const keys = chargesReferences ? ["kind", "table", "perReference"] : ["kind", "table"];
+	return (
+		hasKeys(value, keys) &&
+		priceTableLevels(value.table) !== undefined &&
+		(!chargesReferences || isCreditRate(value.perReference))
+	);
 }
 
-/** A maximum table in its exact shape; any other shape stays an unfamiliar, unquotable rate. */
-function decodeMaximumTableRate(value: Record<string, unknown>): MaximumTableRate | undefined {
-	if (value.kind !== "per-request-maximum-table") return;
-	if (!hasKeys(value, ["kind", "table"]) || priceTableLevels(value.table) === undefined) return;
+function decodeTableRate(
+	value: Record<string, unknown>,
+): TableRate | MaximumTableRate | ReferenceTableRate | undefined {
+	if (!isPriceTableRate(value)) return;
 	const table = decodeFields(value.table, 2);
-	return table && { kind: value.kind, table };
-}
-
-/** A reference table in its exact shape; any other shape stays an unfamiliar, unquotable rate. */
-function decodeReferenceTableRate(value: Record<string, unknown>): ReferenceTableRate | undefined {
-	if (value.kind !== "per-request-reference-table") return;
-	if (!hasKeys(value, ["kind", "table", "perReference"])) return;
-	if (priceTableLevels(value.table) === undefined || !isCreditRate(value.perReference)) return;
-	const table = decodeFields(value.table, 2);
-	return table && { kind: value.kind, table, perReference: value.perReference };
+	if (!table) return;
+	const { kind } = value;
+	return kind === "per-request-reference-table"
+		? { kind, table, perReference: value.perReference }
+		: { kind, table };
 }
 
 export function decodePoyoRate(value: unknown): PoyoRate | undefined {
@@ -233,11 +239,9 @@ export function decodePoyoRate(value: unknown): PoyoRate | undefined {
 			return decodeTierRate(value) ?? decodeUnfamiliarRate(value);
 		case "per-request-table":
 		case "per-second-table":
-			return decodeTableRate(value) ?? decodeUnfamiliarRate(value);
 		case "per-request-maximum-table":
-			return decodeMaximumTableRate(value) ?? decodeUnfamiliarRate(value);
 		case "per-request-reference-table":
-			return decodeReferenceTableRate(value) ?? decodeUnfamiliarRate(value);
+			return decodeTableRate(value) ?? decodeUnfamiliarRate(value);
 		default:
 			return decodeUnfamiliarRate(value);
 	}
@@ -258,23 +262,6 @@ export function isPerSecondRate(rate: PoyoRate): rate is PerSecondRate {
 /** A tier rate in its exact shape. An unfamiliar rate that reuses a tier kind is not one. */
 export function isTierRate(rate: PoyoRate): rate is TierRate {
 	return tierKinds.includes(rate.kind) && decodeTierRate(rate) !== undefined;
-}
-
-/** A table rate in its exact shape. An unfamiliar rate that reuses a table kind is not one. */
-export function isTableRate(rate: PoyoRate): rate is TableRate {
-	return tableKinds.includes(rate.kind) && decodeTableRate(rate) !== undefined;
-}
-
-/** A maximum table in its exact shape. An unfamiliar rate that reuses its kind is not one. */
-export function isMaximumTableRate(rate: PoyoRate): rate is MaximumTableRate {
-	return rate.kind === "per-request-maximum-table" && decodeMaximumTableRate(rate) !== undefined;
-}
-
-/** A reference table in its exact shape. An unfamiliar rate that reuses its kind is not one. */
-export function isReferenceTableRate(rate: PoyoRate): rate is ReferenceTableRate {
-	return (
-		rate.kind === "per-request-reference-table" && decodeReferenceTableRate(rate) !== undefined
-	);
 }
 
 function decodeRates(value: unknown): Record<string, PoyoRate> | undefined {

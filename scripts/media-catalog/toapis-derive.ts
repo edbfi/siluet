@@ -115,7 +115,10 @@ function operationFields(
 ) {
 	const edit = operation === "reference-image-edit" ? page.edit : undefined;
 	return fieldsOf(page, model)
-		.filter(({ wire }) => !Object.hasOwn(edit?.fixed ?? {}, wire))
+		.filter(
+			({ wire, editOnly }) =>
+				(!editOnly || edit !== undefined) && !Object.hasOwn(edit?.fixed ?? {}, wire),
+		)
 		.map((field): DescriptorField => {
 			if (field.offerOn?.model === model && field.offerOn.operation === operation) {
 				const { gap: _gap, ...offered } = field;

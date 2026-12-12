@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { bestEffortGuides, requiredGuides } from "./catalog.ts";
 import { readGuide } from "./guide.ts";
 import {
+	bananaGuide,
+	bananaRates,
 	flightScripts,
 	type GuidePage,
 	gptImage25Flare,
@@ -13,6 +15,7 @@ import {
 	seedream40,
 	seedream50Pro,
 	seedream55,
+	taskModeSelector,
 } from "./guide-pages.ts";
 
 const [seedreamSpec, seedanceSpec] = requiredGuides;
@@ -473,4 +476,418 @@ test.each([
 	["a per-request guide billed by tokens", { ...grokImage20, unit: "1M total tokens" }],
 ])("rejects %s", (_reason, page) => {
 	expect(() => readGuide(guidePage(page as GuidePage), guideSpec(page.model))).toThrow("changed");
+});
+
+const standardSpec = guideSpec(bananaGuide.model);
+const bananaRecord = (change: (record: Record<string, unknown>) => unknown): GuidePage => ({
+	...bananaGuide,
+	record: (value) => change(bananaGuide.record(value)),
+});
+const bananaRow = (index: number, patch: Record<string, unknown>) =>
+	bananaRecord((value) => ({
+		...value,
+		rows: rows(value).map((row, at) => (at === index ? { ...row, ...patch } : row)),
+	}));
+
+test("the ordinary table selects the Standard rows even when other modes share their rates", () => {
+	const scrambled = bananaRecord((value) => ({ ...value, rows: rows(value).reverse() }));
+	expect(readGuide(guidePage({ ...scrambled, chunks: 7 }), standardSpec)).toEqual({
+		rates: bananaRates.map(([resolution, usd]) => ({ tier: { resolution }, usd: String(usd) })),
+		references: { covered: 14 },
+	});
+});
+
+test("an explicit zero reference surcharge agrees with the Standard terms", () => {
+	const guide = {
+		...tier(bananaGuide, 2, { quote: { input_image_unit_price: 0 } }),
+		capabilities: { reference_image: { input_image_unit_price: 0 } },
+	};
+	expect(readGuide(guidePage(guide), standardSpec).references).toEqual({ covered: 14 });
+});
+
+const cardMarker = ' data-single-model-pricing-card=""';
+const summaryTaskSelector = taskModeSelector()
+	.replace("<div ", "<span ")
+	.replace("</div>", "</span>");
+
+test.each([
+	["no card marker", (html: string) => html.replace(cardMarker, "")],
+	[
+		"only a commented card marker",
+		(html: string) =>
+			html
+				.replace(cardMarker, "")
+				.replace("</section>", `<!-- <div${cardMarker}></div> --></section>`),
+	],
+	[
+		"a second card",
+		(html: string) => html.replace("</section>", `<div${cardMarker}></div></section>`),
+	],
+	[
+		"the selector beside the card",
+		(html: string) =>
+			html
+				.replace(taskModeSelector(), "")
+				.replace(`<div${cardMarker}>`, `${taskModeSelector()}<div${cardMarker}>`),
+	],
+	[
+		"the table beside the card",
+		(html: string) =>
+			html
+				.replace(cardMarker, "")
+				.replace(taskModeSelector(), `<div${cardMarker}>${taskModeSelector()}</div>`),
+	],
+	[
+		"a pricing card in closed details",
+		(html: string) =>
+			html
+				.replace(`<div${cardMarker}>`, `<details><summary>Prices</summary><div${cardMarker}>`)
+				.replace("</section>", "</details></section>"),
+	],
+])("gaps Standard for %s", (_, change) => {
+	expect(() => readGuide(change(guidePage(bananaGuide)), standardSpec)).toThrow();
+});
+
+test.each([
+	[
+		"a trailing CSS comment",
+		`<div${cardMarker}>`,
+		`<div style="display:none/* trailing"${cardMarker}>`,
+	],
+	["a comment before none", `<div${cardMarker}>`, `<div style="display: /**/none"${cardMarker}>`],
+	["an encoded none", `<div${cardMarker}>`, `<div style="display: n&#111;ne"${cardMarker}>`],
+	[
+		"a task selector in closed details without a summary",
+		taskModeSelector(),
+		`<details>${taskModeSelector()}</details>`,
+	],
+	[
+		"a task selector in the second summary of closed details",
+		taskModeSelector(),
+		`<details><summary>Modes</summary><summary>${summaryTaskSelector}</summary></details>`,
+	],
+	["a closed dialog", taskModeSelector(), `<dialog>${taskModeSelector()}</dialog>`],
+	["a hidden card", `<div${cardMarker}>`, `<div hidden${cardMarker}>`],
+	[
+		"a hidden outer ancestor",
+		'<section id="module-pricing">',
+		'<section hidden id="module-pricing">',
+	],
+	[
+		"a hidden table",
+		'<table><thead><tr><th scope="col">Item / Spec',
+		'<table hidden><thead><tr><th scope="col">Item / Spec',
+	],
+	["a hidden data row", "<tr><td>1K</td>", "<tr hidden><td>1K</td>"],
+	[
+		"a hidden task selector",
+		'<div role="group" aria-label="Task Mode">',
+		'<div hidden role="group" aria-label="Task Mode">',
+	],
+	[
+		"an accessibility-hidden task button",
+		'<button aria-pressed="true">Generate / Edit',
+		'<button aria-hidden="true" aria-pressed="true">Generate / Edit',
+	],
+	[
+		"an inline-hidden selector ancestor",
+		taskModeSelector(),
+		`<div style="display: none !important">${taskModeSelector()}</div>`,
+	],
+])("gaps Standard for %s", (_, before, after) => {
+	const html = guidePage(bananaGuide);
+	expect(html).toContain(before);
+	expect(() => readGuide(html.replace(before, after), standardSpec)).toThrow();
+});
+
+test.each([
+	[
+		"the first summary of closed details",
+		`<details>Other modes<summary>${summaryTaskSelector}</summary></details>`,
+	],
+	[
+		"the body of open details",
+		`<details open><summary>Modes</summary>${taskModeSelector()}</details>`,
+	],
+])("reads Standard with its task selector in %s", (_, selector) => {
+	const html = guidePage(bananaGuide);
+	expect(readGuide(html.replace(taskModeSelector(), selector), standardSpec)).toEqual(
+		readGuide(html, standardSpec),
+	);
+});
+
+test.each(["font-family:&quot;Inter&quot;", String.raw`font-family:In\74 er`])(
+	"gaps Standard for a contradictory reference note with style %s",
+	(style) => {
+		const html = guidePage({
+			...bananaGuide,
+			tail: `<p role="status" style="${style}">Includes 1 reference image.</p>`,
+		});
+		expect(() => readGuide(html, standardSpec)).toThrow("included reference");
+	},
+);
+
+test.each([
+	'Includes <span style="font-family:&quot;Inter&quot;">1</span><span style="display:n&#111;ne"> older</span> reference image.',
+	'<span style="display:n&#111;ne">Details </span>Includes 1 reference image.',
+	'Includes <span style="display:n&#111;ne">older terms </span>1 reference image.',
+])(
+	"gaps Standard when uncertain text may obscure a contradictory reference note (%s)",
+	(status) => {
+		const html = guidePage({
+			...bananaGuide,
+			tail: `<p role="status">${status}</p>`,
+		});
+		expect(() => readGuide(html, standardSpec)).toThrow("included reference");
+	},
+);
+
+test.each([
+	'<p role="status" style="display:\u00a0none">Includes 1 reference image.</p>',
+	'<dialog style="display:block"><p role="status">Includes 1 reference image.</p></dialog>',
+	'<p role="status" style="display:none;display:block">Includes 1 reference image.</p>',
+	'<p role="status" aria-hidden="true">Includes 1 reference image.</p>',
+	'<div style="visibility:hidden"><p role="status" style="visibility:visible">Includes 1 reference image.</p></div>',
+])("gaps Standard for a visually available reference note %s", (tail) => {
+	expect(() => readGuide(guidePage({ ...bananaGuide, tail }), standardSpec)).toThrow(
+		"included reference",
+	);
+});
+
+test.each([
+	'<p style="font-family:&quot;Inter&quot;">About this model</p>',
+	'<dialog><p role="status">Includes 1 reference image.</p></dialog>',
+	'<p role="status" style="display:none">Includes 1 reference image.</p>',
+	'<p role="status" aria-hidden="true" style="display:none">Includes 1 reference image.</p>',
+	'<p role="status" hidden style="display:none">Includes 1 reference image.</p>',
+	'<details><summary>Older terms</summary><p role="status">Includes 1 reference image.</p></details>',
+])("reads Standard with unrelated markup %s", (tail) => {
+	expect(readGuide(guidePage({ ...bananaGuide, tail }), standardSpec)).toEqual(
+		readGuide(guidePage(bananaGuide), standardSpec),
+	);
+});
+
+test("reads Standard with uncertain styling on an unused price-table cell", () => {
+	const html = guidePage(bananaGuide);
+	expect(html).toContain('data-label="Official API"');
+	const styled = html.replace('data-label="Official API"', 'style="font-family:&quot;Inter&quot;"');
+	expect(readGuide(styled, standardSpec)).toEqual(readGuide(html, standardSpec));
+});
+
+test.each([
+	["disabled references", { enabled: false, max_count: 0 }],
+	["a narrowed reference maximum", { enabled: true, min_count: 0, max_count: 1 }],
+	["a required reference", { min_count: 1 }],
+	["a lower free allowance", { free_count: 13 }],
+	[
+		"a priced capability",
+		{ key: "reference_image", unit: "image", unit_price_usd: 0.01, effective_price_usd: 0.01 },
+	],
+	["an unreadable capability", null],
+])("gaps Standard for %s in the reference capability", (_, reference_image) => {
+	const guide = { ...bananaGuide, capabilities: { reference_image } };
+	expect(() => readGuide(guidePage(guide), standardSpec)).toThrow("included references");
+});
+
+test("an explicit reference capability agreeing with Standard's allowance preserves all tiers", () => {
+	const guide = {
+		...bananaGuide,
+		capabilities: {
+			reference_image: { enabled: true, min_count: 0, max_count: 14, free_count: 14 },
+		},
+	};
+	expect(readGuide(guidePage(guide), standardSpec)).toEqual({
+		rates: bananaRates.map(([resolution, usd]) => ({ tier: { resolution }, usd: String(usd) })),
+		references: { covered: 14 },
+	});
+});
+
+test("Seedream 5.5 continues to accept its pricing section without a card marker", () => {
+	expect(readGuide(guidePage(seedream55).replace(cardMarker, ""), seedreamSpec)).toEqual(
+		seedreamRates,
+	);
+});
+
+const flightFragment = (json: string) => JSON.stringify(json).slice(1, -1);
+
+test("gaps Standard when a duplicate children property discards the pricing component", () => {
+	const end = '"initialModel":"gemini-nano-banana-3"}';
+	const html = guidePage(bananaGuide)
+		.replace("1a:{", flightFragment('1a:{"children":{'))
+		.replace(flightFragment(end), flightFragment(end + String.raw`,"\u0063hildren":null}`));
+	expect(() => readGuide(html, standardSpec)).toThrow("duplicate JSON properties");
+});
+
+test("reads Standard past an unrelated multibyte Flight text record containing a quote marker", () => {
+	const text = 'café 🖼️\nf1:{"initialPricingRatesByModel":{}}\n';
+	const record = `f0:T${Buffer.byteLength(text).toString(16)},${text}`;
+	const html = guidePage({ ...bananaGuide, tail: flightScripts(record, 3) });
+	expect(readGuide(html, standardSpec)).toEqual({
+		rates: bananaRates.map(([resolution, usd]) => ({ tier: { resolution }, usd: String(usd) })),
+		references: { covered: 14 },
+	});
+});
+
+test("reads Standard with escaped property names and JSON punctuation inside a string", () => {
+	const guide = bananaRecord((value) => ({ ...value, note: '}, "key": "other", {' }));
+	const html = guidePage(guide)
+		.replace(
+			flightFragment('"initialPricingRatesByModel":'),
+			flightFragment(String.raw`"\u0069nitialPricingRatesByModel" : `),
+		)
+		.replace(
+			flightFragment('"key":"resolution=1K"'),
+			flightFragment(String.raw`"\u006bey" : "resolution=1K"`),
+		);
+	expect(readGuide(html, standardSpec).rates).toHaveLength(4);
+});
+
+test("gaps Standard when its enclosing record repeats the decoded rate-map key", () => {
+	const property = flightFragment('"initialModel":');
+	const replacement = flightFragment(
+		String.raw`"\u0069nitialPricingRatesByModel":{},"initialModel":`,
+	);
+	const html = guidePage(bananaGuide);
+	expect(html).toContain(property);
+	expect(() => readGuide(html.replace(property, replacement), standardSpec)).toThrow("ambiguous");
+});
+
+test.each([
+	['"key":"resolution=1K"', '"key":"resolution=1K|task=layer","key":"resolution=1K"'],
+	[
+		'"key":"resolution=1K"',
+		String.raw`"\u006bey":"resolution=1K|task=layer","key":"resolution=1K"`,
+	],
+	[
+		'"params":{"resolution":"1K"}',
+		'"params":{"resolution":"1K","task":"layer"},"params":{"resolution":"1K"}',
+	],
+	[
+		'"params":{"resolution":"2K","task":"upscale"}',
+		'"params":{"resolution":"2K","task":"layer","task":"upscale"}',
+	],
+	['"charge_type":"per_image"', '"charge_type":"per_request","charge_type":"per_image"'],
+])("gaps Standard for duplicate properties in %s", (original, ambiguous) => {
+	const html = guidePage(bananaGuide);
+	expect(html).toContain(flightFragment(original));
+	expect(() =>
+		readGuide(html.replace(flightFragment(original), flightFragment(ambiguous)), standardSpec),
+	).toThrow("duplicate JSON properties");
+});
+
+test.each([
+	["missing selector", { ...bananaGuide, controls: "" }],
+	["selector outside the card", { ...bananaGuide, controls: "", tail: taskModeSelector() }],
+	["upscale selected", { ...bananaGuide, controls: taskModeSelector("Image Upscale") }],
+	["layer selected", { ...bananaGuide, controls: taskModeSelector("Layered Images") }],
+	[
+		"two modes selected",
+		{
+			...bananaGuide,
+			controls: taskModeSelector().replace('false">Image Upscale', 'true">Image Upscale'),
+		},
+	],
+	["duplicate selector", { ...bananaGuide, controls: taskModeSelector() + taskModeSelector() }],
+	[
+		"two buttons with joined labels and states",
+		{
+			...bananaGuide,
+			controls:
+				'<div role="group" aria-label="Task Mode"><button aria-pressed="false">Generate / Edit=true,Image Upscale</button><button aria-pressed="false">Layered Images</button></div>',
+		},
+	],
+	[
+		"an extra task button",
+		{
+			...bananaGuide,
+			controls: taskModeSelector().replace(
+				"</div>",
+				'<button aria-pressed="false">Other</button></div>',
+			),
+		},
+	],
+	[
+		"conflicting reference selector",
+		{ ...bananaGuide, referenceToggle: { none: true, with: false } },
+	],
+	[
+		"conflicting reference select",
+		{
+			...bananaGuide,
+			controls: `${taskModeSelector()}<select aria-label="Reference images"></select>`,
+		},
+	],
+	[
+		"a second task control with another role",
+		{ ...bananaGuide, controls: `${taskModeSelector()}<select aria-label="Task Mode"></select>` },
+	],
+	["upscale key without task in its parameters", bananaRow(4, { params: { resolution: "2K" } })],
+	["inconsistent resolution", bananaRow(5, { key: "resolution=2K|task=upscale" })],
+	["inconsistent task value", bananaRow(4, { key: "resolution=2K|task=layer" })],
+	[
+		"unknown task",
+		bananaRow(4, { key: "resolution=2K|task=other", params: { resolution: "2K", task: "other" } }),
+	],
+	[
+		"ambiguous parameters",
+		bananaRow(4, { params: { resolution: "2K", task: "upscale", input_image_count: 1 } }),
+	],
+	["duplicate ordinary tier", bananaRow(4, { key: "resolution=2K", params: { resolution: "2K" } })],
+	[
+		"missing ordinary 8K",
+		bananaRecord((value) => ({ ...value, rows: rows(value).filter((_, index) => index !== 3) })),
+	],
+	["different charge type alone", tier(bananaGuide, 2, { quote: { charge_type: "per_request" } })],
+	["different embedded unit", tier(bananaGuide, 2, { quote: { unit: "req" } })],
+	["different visible unit", { ...bananaGuide, shownUnit: "req" }],
+	["different billing basis", tier(bananaGuide, 2, { quote: { price_basis: "requests" } })],
+	["different result count", tier(bananaGuide, 2, { quote: { max_results: 2 } })],
+	[
+		"different result rate",
+		tier(bananaGuide, 2, {
+			quote: { result_rates: { default: { conditions: { resolution: "4K" }, unit_price: 0.06 } } },
+		}),
+	],
+	["estimated deposit", tier(bananaGuide, 2, { quote: { estimated_price: 0.16 } })],
+	[
+		"ordinary quote surcharge",
+		{
+			...bananaGuide,
+			tiers: bananaGuide.tiers.map((row) => ({ ...row, quote: { input_image_unit_price: 0.01 } })),
+		},
+	],
+	[
+		"reference capability surcharge",
+		{ ...bananaGuide, capabilities: { reference_image: { input_image_unit_price: 0.01 } } },
+	],
+	[
+		"nonrouting input count",
+		bananaRecord((value) => ({
+			...value,
+			param_schema: {
+				input_image_count: { type: "integer", min: 0, max: 14, affects: ["pricing"] },
+			},
+		})),
+	],
+	[
+		"different input count maximum",
+		bananaRecord((value) => ({
+			...value,
+			param_schema: {
+				input_image_count: { type: "integer", min: 0, max: 10, affects: ["routing"] },
+			},
+		})),
+	],
+	["unreadable price", tier(bananaGuide, 3, { shown: "Quoting…" })],
+	["different displayed 8K price", tier(bananaGuide, 3, { shown: "$0.07" })],
+	["upscale table beside ordinary controls", { ...bananaGuide, tiers: bananaGuide.tiers.slice(1) }],
+	[
+		"layer table beside ordinary controls",
+		{
+			...bananaGuide,
+			tiers: bananaGuide.tiers.map((row) => ({ ...row, shown: `$${row.unitPrice * 4}` })),
+		},
+	],
+] satisfies [string, GuidePage][])("gaps Standard for %s", (_, guide) => {
+	expect(() => readGuide(guidePage(guide), standardSpec)).toThrow();
 });

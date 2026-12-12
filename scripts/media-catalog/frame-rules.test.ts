@@ -650,7 +650,8 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 				12 + // C1 covers five net pending items and seven unknown items.
 				7 - // ToAPIs Wan 2.6 adds eight uncovered options and clears one pending key.
 				5 - // G14c covers five pending text cells.
-				1, // Qwen text generation offers its negative prompt.
+				1 + // Qwen text generation offers its negative prompt.
+				12, // Nano Banana 3 Standard: five pending Phase 3 keys and seven held options.
 		);
 		const elements = result.items.filter(
 			(item) =>

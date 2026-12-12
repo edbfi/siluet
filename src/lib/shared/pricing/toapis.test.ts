@@ -951,7 +951,12 @@ test("Review states the public, global-site scope and, where ToAPIs says so, the
 	const region =
 		"ToAPIs says this rate depends on your account's pricing region, so yours may differ.";
 	expect(toapisPriceScope("doubao-seedream-5-5")).toEqual([global]);
-	for (const model of ["kling-image-4.0", "qwen-image-3.0", "qwen-image-3.0-pro"])
+	for (const model of [
+		"gemini-nano-banana-3",
+		"kling-image-4.0",
+		"qwen-image-3.0",
+		"qwen-image-3.0-pro",
+	])
 		expect(toapisPriceScope(model)).toEqual([global, region]);
 });
 

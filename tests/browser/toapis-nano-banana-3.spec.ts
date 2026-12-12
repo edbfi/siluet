@@ -2,6 +2,10 @@ import { rm } from "node:fs/promises";
 import { expect } from "@playwright/test";
 import sharp from "sharp";
 import pricing from "../../pricing/v1/toapis.json";
+import {
+	pricingCachePath,
+	readLocalPricing,
+} from "../../src/lib/server/services/pricing/local-feed";
 import { d4Disclosure } from "../../src/lib/shared/media-catalog/filtering";
 import { decodeToapisPricingFeed } from "../../src/lib/shared/pricing/toapis-feed";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
@@ -28,6 +32,22 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 	const cacheHome = await createOwnerDirectory("siluet-nano-price-cache-");
 	const { toapisExpiry } = await writeReviewPricing(cacheHome, 0, undefined, {}, feed);
 	const expiredTime = toapisExpiry + 1_000;
+	const cachePath = pricingCachePath(cacheHome, "toapis");
+	const { cache } = await readLocalPricing(undefined, cachePath, "toapis");
+	if (cache?.feed.provider !== "toapis") throw new Error("Missing cached ToAPIs fixture.");
+	const { feed: originalFeed } = cache;
+	const changedFeed = {
+		...originalFeed,
+		rows: originalFeed.rows.map((row) =>
+			originalFeed.tables.model[row.model] === standard &&
+			originalFeed.tables.tier[row.tier].resolution === "1K"
+				? { ...row, usd: "0.03" }
+				: row,
+		),
+	};
+	const changeQuote = () => Bun.write(cachePath, JSON.stringify({ ...cache, feed: changedFeed }));
+	const restoreQuote = () => Bun.write(cachePath, JSON.stringify(cache));
+	const changedQuote = { status: "known", usd: { perRequest: "0.03" } };
 	const png = await sharp({
 		create: { width: 1024, height: 1024, channels: 4, background: "#738c4877" },
 	})
@@ -67,13 +87,18 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 		const status = /^\/toapis\/status\/(tsk_img_orchard_(\d+))$/.exec(path);
 		if (status) {
 			const [, id, index] = status;
+			const { model } = submissions[Number(index) - 1];
 			return Response.json({
 				id,
 				object,
-				model: submissions[Number(index) - 1].model,
+				model,
 				status: "completed",
 				progress: 100,
 				expires_at: Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60,
+				...(model === standard && {
+					usage: { charge_type: "per_image", results: 1 },
+					billing: { status: "settled", credits: "6", cost_usd: "0.03" },
+				}),
 				result: {
 					type: "image",
 					data: [{ url: "https://93.184.216.34/result/image", output_format: "png" }],
@@ -112,7 +137,7 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 		for (const model of [standard, official]) {
 			for (const operation of ["text-to-image", "reference-image-edit"]) {
 				const edit = operation === "reference-image-edit";
-				const local = edit && model === official;
+				const local = edit;
 				const officialEdition = model === official;
 				await page.goto(`${origin}/image`);
 				await page.getByLabel("Model", { exact: true }).selectOption(`toapis:${model}`);
@@ -153,9 +178,13 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 					await file.setInputFiles({ name: "orchard.png", mimeType: "image/png", buffer: png });
 					await expect(file).toHaveAccessibleDescription(/Cleaned copy ready/);
 				}
-				if (local) await size.selectOption("16:9");
+				if (local && officialEdition) await size.selectOption("16:9");
 				const before = fixture.requests.length;
 				const review = page.getByRole("region", { name: "Review request" });
+				const standardText = !officialEdition && !edit;
+				const reviewResponse = standardText
+					? page.waitForResponse((response) => new URL(response.url()).pathname === "/image/review")
+					: undefined;
 				await review.getByRole("button", { name: "Review request", exact: true }).click();
 				await expect(
 					review.getByText("PNG, as the provider documents for this model.", { exact: true }),
@@ -165,7 +194,8 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 					await expect(
 						review.getByText(/automatic aspect ratio matching at Auto size/),
 					).toBeVisible();
-				if (local) await expect(review.getByText(/With Auto size/)).toHaveCount(0);
+				if (local && officialEdition)
+					await expect(review.getByText(/With Auto size/)).toHaveCount(0);
 				await expect(review.getByText(/8K is unavailable/)).toContainText(
 					officialEdition ? "exceed Gallery's limits" : "does not document its output dimensions",
 				);
@@ -186,25 +216,101 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 				} else {
 					await expect(review.getByText("Estimated $0.02 USD.")).toBeVisible();
 					await expect(review.getByText(/^Feed collected .* · Expires /)).toBeVisible();
-					await expect(consents).toHaveCount(0);
+					await expect(
+						review.getByText("When available, estimates use ToAPIs’ advertised global-site rate."),
+					).toBeVisible();
+					await expect(
+						review.getByText(
+							"ToAPIs says this rate depends on your account's pricing region, so yours may differ.",
+						),
+					).toBeVisible();
+					if (local) {
+						await expect(queue).toBeDisabled();
+						await expect(consents).toHaveCount(1);
+						await expect(consents).toHaveAccessibleName("I accept the unknown cost of the upload.");
+						await consents.check();
+					} else await expect(consents).toHaveCount(0);
 					await expect(queue).toBeEnabled();
 				}
+				if (reviewResponse) {
+					const response = await reviewResponse;
+					expect(response.ok()).toBe(true);
+					const input = response.request().postDataJSON();
+					const { token } = await response.json();
+					const claim = { ...input, token };
+					const post = (path: string, data: unknown) =>
+						ownerRequest(page).post(origin + path, { headers: { origin }, data });
+					for (const change of [
+						{ task: "upscale" },
+						{ task: "layer" },
+						{ n: 2 },
+						{ "metadata.resolution": "8K" },
+					]) {
+						const forced = {
+							...input,
+							draft: { ...input.draft, options: { ...input.draft.options, ...change } },
+						};
+						expect((await post("/image/review", forced)).status()).toBe(400);
+						expect((await post("/image/queue", { ...forced, token })).status()).toBe(400);
+					}
+					await changeQuote();
+					try {
+						const stale = await post("/image/queue", claim);
+						expect(stale.status()).toBe(409);
+						expect(await stale.json()).toMatchObject({
+							error: "stale",
+							review: { quote: changedQuote },
+						});
+					} finally {
+						await restoreQuote();
+					}
+				}
 				expect(fixture.requests.length).toBe(before);
+				const queued = standardText
+					? page.waitForResponse((response) => new URL(response.url()).pathname === "/image/queue")
+					: undefined;
 				await queue.click();
 				await expect(page).toHaveURL(/\/jobs/);
-				const open = page
-					.getByRole("article")
-					.first()
-					.getByRole("link", { name: "Open saved image" });
+				const job = page.getByRole("article").first();
+				const open = job.getByRole("link", { name: "Open saved image" });
 				await expect(open).toBeVisible({ timeout: 20_000 });
+				if (model === standard) {
+					await expect(job.getByText("Settled charge", { exact: true })).toBeVisible();
+					await expect(
+						job.getByText("6 ToAPIs credits · $0.03 USD", { exact: true }),
+					).toBeVisible();
+				}
 				const path = (await open.getAttribute("href")) ?? "";
 				expect(galleries).not.toContain(path);
 				galleries.push(path);
+				if (queued && reviewResponse) {
+					const response = await queued;
+					expect(response.ok()).toBe(true);
+					const claim = response.request().postDataJSON();
+					await changeQuote();
+					try {
+						const owner = ownerRequest(page);
+						const current = await owner.post(`${origin}/image/review`, {
+							headers: { origin },
+							data: (await reviewResponse).request().postDataJSON(),
+						});
+						expect(current.ok()).toBe(true);
+						expect(await current.json()).toMatchObject({ quote: changedQuote });
+						const replay = await owner.post(`${origin}/image/queue`, {
+							headers: { origin },
+							data: claim,
+						});
+						expect(replay.ok()).toBe(true);
+						expect(await replay.json()).toEqual(await response.json());
+					} finally {
+						await restoreQuote();
+					}
+				}
 				expect(submissions).toHaveLength(galleries.length);
 				expect(submissions.at(-1)).toEqual({
 					model,
 					prompt,
-					size: local ? "16:9" : defaultSize,
+					size: local && officialEdition ? "16:9" : defaultSize,
 					background: "transparent",
 					n: 1,
 					disable_nsfw: false,
@@ -218,7 +324,10 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 				});
 			}
 		}
-		expect(files.map(({ name, type }) => [name, type])).toEqual([["reference.png", "image/png"]]);
+		expect(files.map(({ name, type }) => [name, type])).toEqual([
+			["reference.png", "image/png"],
+			["reference.png", "image/png"],
+		]);
 		expect(fixture.requests.filter(({ path }) => path === "/unexpected")).toEqual([]);
 		await studio.stop();
 		await page.clock.setFixedTime(new Date(expiredTime));

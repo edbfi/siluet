@@ -20,20 +20,31 @@ export type GuideSpec = Readonly<{
 	tier: readonly string[];
 	/** Parameters every quote row carries with this one value. */
 	fixed?: Readonly<Record<string, string>>;
-	/** Reference allowance explicitly included in the per-request tier by the pinned API contract. */
-	includedReferences?: number;
+	/** The reviewed API terms for the mixed-mode Nano Banana 3 Standard guide. */
+	ordinaryTask?: Readonly<{
+		markdownUrl: string;
+		markdownSha256: string | null;
+		includedReferences: number;
+		resolutions: readonly string[];
+	}>;
 }>;
 
-// Standard's POST /v1/images/generations contract, lines 82 and 317 of generation.md.
-// Text-to-image and ordinary reference edits share each per-request tier through 14 references.
-// Recheck the billing paragraph if the descriptor's catalog:drift pin changes.
+const standardBillingSha256 = "d63bcd6200269a7cd2e43aba6601deea9c440ed09f41190bcf501bb7365ee74f";
+// Generation Markdown lines 61, 90, 121 and 795–797 establish that the task-omitted rate
+// covers one delivered image and up to fourteen input references. Recheck on every re-pin.
 const nanoBanana3Guide: GuideSpec = {
 	...guide("gemini-nano-banana-3", "gemini-nano-banana-3", "Gemini Nano Banana 3"),
-	...(geminiNanoBanana3Page.markdownSha256 ===
-		"237c82b31673c630744a3c28b5113d773e9fec76d6bf5e8b5e4bf390cb8f3a5b" &&
-		geminiNanoBanana3Page.edit?.max === 14 && {
-			includedReferences: geminiNanoBanana3Page.edit.max,
-		}),
+	ordinaryTask: {
+		markdownUrl: `${geminiNanoBanana3Page.url}.md`,
+		markdownSha256:
+			geminiNanoBanana3Page.markdownSha256 === standardBillingSha256 &&
+			geminiNanoBanana3Page.count === 1 &&
+			geminiNanoBanana3Page.edit?.max === 14
+				? standardBillingSha256
+				: null,
+		includedReferences: 14,
+		resolutions: ["1K", "2K", "4K", "8K"],
+	},
 };
 
 /** The guides of the shipped models. A run fails when either is unreadable. */

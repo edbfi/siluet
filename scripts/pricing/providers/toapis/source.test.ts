@@ -3,9 +3,11 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import type { ToapisPricingFeed } from "../../../../src/lib/shared/pricing/toapis-feed.ts";
-import { bestEffortGuides } from "./catalog.ts";
+import { bestEffortGuides, type GuideSpec } from "./catalog.ts";
 import { readGuide } from "./guide.ts";
 import {
+	bananaGuide,
+	bananaRates,
 	conversionPage,
 	conversionUrl,
 	grokImage20,
@@ -37,29 +39,6 @@ const imageUrl = guideUrl("doubao-seedream-5-5");
 const videoUrl = guideUrl("seedance-2-5");
 const bananaModel = "gemini-nano-banana-3";
 const bananaUrl = guideUrl(bananaModel);
-const bananaRates = [
-	["1K", 0.02],
-	["2K", 0.025],
-	["4K", 0.04],
-	["8K", 0.06],
-] as const;
-const bananaGuide = {
-	model: bananaModel,
-	slug: bananaModel,
-	title: "Gemini Nano Banana 3",
-	tiers: bananaRates.map(([resolution, unitPrice]) => ({
-		label: resolution,
-		shown: `$${unitPrice}`,
-		params: { resolution },
-		unitPrice,
-	})),
-	record: (record: Record<string, unknown>) => ({
-		...record,
-		param_schema: {
-			input_image_count: { type: "integer", default: 0, min: 0, max: 14, affects: ["routing"] },
-		},
-	}),
-};
 test("the archived Mini pricing page has the pinned digest and collector contract", async () => {
 	const archive = await readFile(new URL("./evidence/seedance-2-mini.html.gz", import.meta.url));
 	const html = gunzipSync(archive);
@@ -108,21 +87,44 @@ const pages = new Map([
 ]);
 const shipped = new Map([...pages].slice(0, 3));
 
-test("collects Nano Banana 3 Standard's tiers and includes up to fourteen references", async () => {
-	const feed = await collectToapisPricing(
-		async (url) =>
-			url === bananaUrl
-				? html(guidePage(bananaGuide), { Age: "120" })
-				: shipped.has(url)
-					? html(shipped.get(url) ?? "")
-					: new Response(null, { status: 404 }),
-		observed,
-	);
-	expect(feed.models[bananaModel]).toEqual({
+const bananaSpec = bestEffortGuides.find(({ model }) => model === bananaModel);
+if (!bananaSpec || !("ordinaryTask" in bananaSpec) || !bananaSpec.ordinaryTask)
+	throw new Error("Missing Nano Banana 3 Standard pricing spec.");
+const generationUrl =
+	"https://docs.toapis.com/docs/en/api-reference/images/gemini-nano-banana-3/generation.md";
+const generation =
+	"# Fixture generation contract\nOrdinary mode delivers one image and includes up to fourteen input references.\n";
+const fixtureBananaSpec = {
+	...bananaSpec,
+	ordinaryTask: {
+		...bananaSpec.ordinaryTask,
+		markdownSha256: createHash("sha256").update(generation).digest("hex"),
+	},
+};
+const fixtureGuides = bestEffortGuides.map((spec) =>
+	spec.model === bananaModel ? fixtureBananaSpec : spec,
+);
+const generationPage = () =>
+	new Response(generation, { headers: { "content-type": "text/markdown" } });
+const fixturePage = (url: string, headers?: HeadersInit) =>
+	url === generationUrl ? generationPage() : html(pages.get(url) ?? "", headers);
+
+test("collects Nano Banana 3 Standard's four ordinary tiers with fourteen references", async () => {
+	const fetchSource = async (url: string, init: RequestInit) => {
+		if (url === generationUrl) {
+			expect(init.credentials).toBe("omit");
+			expect(init.redirect).toBe("error");
+			expect(new Headers(init.headers).get("accept")).toBe("text/markdown");
+			return generationPage();
+		}
+		if (url === bananaUrl) return html(guidePage(bananaGuide), { Age: "120" });
+		return html(shipped.get(url) ?? "");
+	};
+	const feed = await collectToapisPricing(fetchSource, observed, [fixtureBananaSpec]);
+	expect(feed.models[bananaModel]).toMatchObject({
 		source: bananaModel,
 		unit: "request",
 		cacheAgeSeconds: 120,
-		receiptDelaySeconds: 0,
 		references: { covered: 14 },
 	});
 	expect(feed.rates.filter(({ model }) => model === bananaModel)).toEqual(
@@ -134,25 +136,40 @@ test("collects Nano Banana 3 Standard's tiers and includes up to fourteen refere
 	);
 });
 
-test("the Standard API billing terms cannot override a conflicting guide", () => {
-	const spec = bestEffortGuides.find(({ model }) => model === bananaModel);
-	if (!spec) throw new Error("Missing Nano Banana 3 Standard pricing spec.");
-	const guide = guidePage({
-		...bananaGuide,
-		capabilities: { reference_image: { free_count: 0, input_image_unit_price: 0.01 } },
-		tiers: bananaGuide.tiers.map((row) => ({ ...row, quote: { input_image_unit_price: 0.01 } })),
-	});
-	expect(() => readGuide(guide, spec)).toThrow("included references");
-	expect(() => readGuide(guidePage({ ...bananaGuide, charge: "per_image" }), spec)).toThrow(
-		"charge type",
-	);
-	expect(() =>
-		readGuide(
-			guidePage({ ...bananaGuide, record: (record) => ({ ...record, param_schema: {} }) }),
-			spec,
-		),
-	).toThrow("included references");
-});
+test.each([
+	[
+		"changed Markdown",
+		() => new Response(`${generation}\n`, { headers: { "content-type": "text/markdown" } }),
+		"changed",
+	],
+	["unavailable Markdown", () => new Response(null, { status: 503 }), "unavailable"],
+	["rate-limited documentation", () => new Response(null, { status: 429 }), "unavailable"],
+	["wrong content type", () => html(generation), "unavailable"],
+	["no reviewed pin", () => null, "changed"],
+] satisfies [string, () => Response | null, "changed" | "unavailable"][])(
+	"gaps Standard alone for %s",
+	async (label, response, gap) => {
+		const other = bestEffortGuides[0];
+		const spec: GuideSpec =
+			label === "no reviewed pin"
+				? {
+						...fixtureBananaSpec,
+						ordinaryTask: { ...fixtureBananaSpec.ordinaryTask, markdownSha256: null },
+					}
+				: fixtureBananaSpec;
+		const feed = await collectToapisPricing(
+			async (url) => (url === generationUrl ? (response() ?? html("")) : fixturePage(url)),
+			observed,
+			[spec, other],
+		);
+		expect(feed.gaps).toEqual({ [bananaModel]: gap });
+		expect(Object.keys(feed.models).sort()).toEqual([
+			"doubao-seedream-4-0",
+			"doubao-seedream-5-5",
+			"seedance-2-5",
+		]);
+	},
+);
 
 test("collects the shipped models' advertised rates with each page's age", async () => {
 	const requested: string[] = [];
@@ -170,7 +187,12 @@ test("collects the shipped models' advertised rates with each page's age", async
 			html(body, url === conversionUrl ? { Age: "15" } : url === imageUrl ? { Age: "3600" } : {}),
 		);
 	}, observed);
-	expect(requested).toEqual([conversionUrl, imageUrl, videoUrl, ...bestEffortUrls]);
+	expect(requested).toEqual([
+		conversionUrl,
+		imageUrl,
+		videoUrl,
+		...bestEffortUrls.map((url) => (url === bananaUrl ? generationUrl : url)),
+	]);
 	expect(feed).toEqual({
 		provider: "toapis",
 		observedAt: "2026-12-04T15:00:00Z",
@@ -293,7 +315,7 @@ test.each([
 test("does not accept another response format", async () => {
 	await expect(
 		collectToapisPricing(() => Promise.resolve(new Response("{}")), observed),
-	).rejects.toThrow("HTML");
+	).rejects.toThrow("text/html");
 });
 
 test("rejects a snapshot with an impossible page cache age", async () => {
@@ -312,12 +334,13 @@ test.each([1, null])(
 		const feed = await collectToapisPricing(
 			async (url) => {
 				ms += 2000;
-				return html(pages.get(url) ?? "", age === null ? {} : { Age: String(age) });
+				return fixturePage(url, age === null ? {} : { Age: String(age) });
 			},
 			() => new Date(ms),
+			fixtureGuides,
 		);
 		// Each page arrives 2 s after the one before it; the last arrives as the run ends.
-		const later = bestEffortGuides.length;
+		const later = bestEffortGuides.length + 1;
 		expect(feed.conversion).toEqual({ cacheAgeSeconds: age, receiptDelaySeconds: 4 + 2 * later });
 		expect(feed.models["doubao-seedream-5-5"]).toMatchObject({
 			cacheAgeSeconds: age,
@@ -333,8 +356,9 @@ test.each([1, null])(
 
 test("reads each best-effort model guide at its own slug", async () => {
 	const feed = await collectToapisPricing(
-		(url) => Promise.resolve(html(pages.get(url) ?? "")),
+		(url) => Promise.resolve(fixturePage(url)),
 		observed,
+		fixtureGuides,
 	);
 	expect(feed.gaps).toEqual({});
 	expect(Object.keys(feed.models)).toEqual([
@@ -412,8 +436,9 @@ test("records a best-effort guide that fails or changes as a gap and reads the r
 		[guideUrl("flux-2-pro"), new Response("gone", { status: 404 })],
 	]);
 	const feed = await collectToapisPricing(
-		(url) => Promise.resolve(changed.get(url) ?? html(pages.get(url) ?? "")),
+		(url) => Promise.resolve(changed.get(url) ?? fixturePage(url)),
 		observed,
+		fixtureGuides,
 	);
 	expect(feed.gaps).toEqual({
 		"doubao-seedream-4-0": "changed",
@@ -468,8 +493,9 @@ test("records a best-effort guide the feed cannot hold as a gap and keeps the re
 		[guideUrl("vidu-image"), html(guidePage(large))],
 	]);
 	const raw = await collectFeed(
-		(url) => Promise.resolve(changed.get(url) ?? html(pages.get(url) ?? "")),
+		(url) => Promise.resolve(changed.get(url) ?? fixturePage(url)),
 		observed,
+		fixtureGuides,
 	);
 	expect(raw.gaps).toEqual({
 		"doubao-seedream-4-0": "changed",

@@ -72,6 +72,8 @@ export type PageCustomRatio = { readonly maxComponent: number; readonly maxAspec
  * outside its documented domain.
  */
 export type DescriptorField = {
+	/** Applies only to reference images, not text generation. */
+	readonly editOnly?: true;
 	readonly wire: string;
 	readonly kind: "enum" | "boolean" | "integer" | "number" | "free-text" | "count" | "construct";
 	readonly quote: PageQuote;

@@ -13,6 +13,7 @@ import { parseVideo } from "../../../shared/video-studio/request";
 import { imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation } from "../../db/runtime-installation";
+import { saveBackoff } from "../../db/save-intent";
 import { flashEditReviewEvidence } from "../../providers/toapis/flash-edit";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
@@ -125,7 +126,6 @@ function fixture() {
 		jobs = tracking;
 		const saves = createAutoSave(db, {
 			now: () => now,
-			backoff: [1, 1],
 			readForSave: tracking.readForSave,
 			readability: store.jobReadability,
 			transport: {
@@ -384,9 +384,11 @@ test("Flash uses one fallback after each inaccessible primary and retries only t
 	f.media(() => new Response(null, { status: 404 }));
 	await f.advance();
 	await tracking.refresh(id);
-	for (let i = 0; i < 4; i++) {
-		await Bun.sleep(5);
-		await f.advance();
+	await saves.idle();
+	for (const delay of saveBackoff) {
+		now += delay;
+		saves.recheck();
+		await saves.idle();
 	}
 	expect(await f.job(id)).toMatchObject({
 		state: "completed",

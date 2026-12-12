@@ -14,6 +14,8 @@ export type GuideRates = Readonly<{ rates: readonly GuideRate[]; references?: Gu
 
 export const toapisGuideUrl = (slug: string) => `https://toapis.com/model-guide/${slug}`;
 
+type Visibility = "hidden" | "uncertain";
+
 type Node = {
 	tag: string;
 	id?: string | null;
@@ -22,28 +24,41 @@ type Node = {
 	role?: string | null;
 	label?: string | null;
 	pressed?: string | null;
+	pricingCard?: boolean;
+	visibility?: Visibility;
+	closedDetails?: boolean;
 	children: (Node | string)[];
 };
 
 /** The page's elements with their text, so nested tables keep their own rows. */
-function readTree(html: string): Node {
+function readTree(html: string, checkVisibility: boolean): Node {
 	const root: Node = { tag: "#root", children: [] };
 	const stack = [root];
 	new HTMLRewriter()
 		.on("*", {
 			element(element) {
+				const parent = stack[stack.length - 1];
 				const node: Node = { tag: element.tagName, children: [] };
+				if (checkVisibility) {
+					const firstSummary =
+						parent.closedDetails &&
+						node.tag === "summary" &&
+						!parent.children.some((child) => typeof child !== "string" && child.tag === "summary");
+					node.visibility =
+						parent.visibility === "hidden" || (parent.closedDetails && !firstSummary)
+							? "hidden"
+							: (explicitVisibility(element) ?? parent.visibility);
+					node.closedDetails = node.tag === "details" && !element.hasAttribute("open");
+				}
+				node.role = element.getAttribute("role");
+				node.label = element.getAttribute("aria-label");
+				node.pricingCard = element.hasAttribute("data-single-model-pricing-card");
 				if (element.tagName === "link") {
 					node.rel = element.getAttribute("rel");
 					node.href = element.getAttribute("href");
 				} else if (element.tagName === "section") node.id = element.getAttribute("id");
-				else if (element.tagName === "p") node.role = element.getAttribute("role");
-				else if (element.tagName === "div") {
-					node.role = element.getAttribute("role");
-					node.label = element.getAttribute("aria-label");
-				} else if (element.tagName === "button")
-					node.pressed = element.getAttribute("aria-pressed");
-				stack[stack.length - 1].children.push(node);
+				else if (element.tagName === "button") node.pressed = element.getAttribute("aria-pressed");
+				parent.children.push(node);
 				if (!element.canHaveContent || element.selfClosing) return;
 				stack.push(node);
 				element.onEndTag(() => {
@@ -54,19 +69,58 @@ function readTree(html: string): Node {
 		})
 		.onDocument({
 			text(chunk) {
-				if (chunk.text) stack[stack.length - 1].children.push(chunk.text);
+				const parent = stack[stack.length - 1];
+				if (chunk.text && !parent.closedDetails) parent.children.push(chunk.text);
 			},
 		})
 		.transform(html);
 	return root;
 }
 
+// Read explicit hiding in the markup without resolving stylesheets.
+function explicitVisibility(element: HTMLRewriterTypes.Element): Visibility | undefined {
+	if (element.tagName === "template") return "hidden";
+	const style = element.getAttribute("style");
+	if (style !== null) {
+		// HTMLRewriter returns raw attributes, including entities and CSS escapes.
+		if (/[&\\'"{}]/.test(style)) return "uncertain";
+		// CSS whitespace is ASCII. Other spaces can be part of an identifier.
+		const declarations = style
+			.replace(/\/\*[\s\S]*?(?:\*\/|$)/g, " ")
+			.replace(/[\t\n\f\r ]+/g, " ");
+		if (/^ *display *: *none *(?:! *important *)?;? *$/i.test(declarations)) return "hidden";
+		// An overriding declaration or a descendant can restore visibility.
+		if (/(?:^|;) *(?:display|visibility|content-visibility) *:/i.test(declarations))
+			return "uncertain";
+	}
+	if (
+		element.hasAttribute("hidden") ||
+		(element.tagName === "dialog" && !element.hasAttribute("open"))
+	)
+		return style === null ? "hidden" : "uncertain";
+	// aria-hidden affects accessibility. A sighted reader can still see the text.
+	if (element.getAttribute("aria-hidden")?.trim().toLowerCase() === "true") return "uncertain";
+}
+
 const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
 
-function textOf(node: Node | string): string {
+function textOf(node: Node | string, includeUncertain = true): string {
 	if (typeof node === "string") return node;
-	if (node.tag === "script" || node.tag === "style") return "";
-	return node.children.map(textOf).join("");
+	if (
+		node.visibility === "hidden" ||
+		(!includeUncertain && node.visibility === "uncertain") ||
+		node.tag === "script" ||
+		node.tag === "style"
+	)
+		return "";
+	return node.children.map((child) => textOf(child, includeUncertain)).join("");
+}
+
+// Require the same affirmative evidence under both readings of uncertain markup.
+function evidenceText(node: Node, changed: Error): string {
+	const text = normalize(textOf(node));
+	if (text !== normalize(textOf(node, false))) throw changed;
+	return text;
 }
 
 function normalize(text: string): string {
@@ -110,8 +164,84 @@ function jsonObjectAt(text: string, start: number): string | undefined {
 	}
 }
 
+/** Native JSON parsing validates the syntax first. Only object keys have a colon after them. */
+const jsonTokens = /("(?:[^"\\]|\\.)*")([ \t\r\n]*:[ \t\r\n]*)?|[{}]/g;
+
+function hasDuplicateProperties(json: string): boolean {
+	const objects: Set<string>[] = [];
+	for (const [token, literal, property] of json.matchAll(jsonTokens)) {
+		if (token === "{") objects.push(new Set());
+		else if (token === "}") objects.pop();
+		else if (property) {
+			const name: string = JSON.parse(literal);
+			const fields = objects[objects.length - 1];
+			if (fields.has(name)) return true;
+			fields.add(name);
+		}
+	}
+	return false;
+}
+
+/** Flight model rows end at a newline. A T row has a hexadecimal UTF-8 byte length instead. */
+function* flightModelRows(payload: string): Iterable<string> {
+	const bytes = Buffer.from(payload);
+	const invalid = new Error("Invalid Flight record.");
+	let start = 0;
+	while (start < bytes.length) {
+		const colon = bytes.indexOf(":", start);
+		if (colon < 0 || !/^[0-9a-f]*$/.test(bytes.toString("utf8", start, colon))) {
+			throw invalid;
+		}
+		const body = colon + 1;
+		if (bytes[body] === "T".charCodeAt(0)) {
+			const comma = bytes.indexOf(",", body + 1);
+			if (comma < 0) throw invalid;
+			const length = bytes.toString("utf8", body + 1, comma);
+			if (!/^[0-9a-f]+$/.test(length)) throw invalid;
+			start = comma + 1 + Number.parseInt(length, 16);
+			if (start > bytes.length) throw invalid;
+		} else {
+			const end = bytes.indexOf("\n", body);
+			if (end < 0) throw invalid;
+			const row = bytes.toString("utf8", body, end);
+			if (/^[ \t\r]*[[{]/.test(row)) yield row;
+			start = end + 1;
+		}
+	}
+}
+
+function readStandardQuoteJson(payload: string, title: string): string {
+	const rateMaps: { row: string; json: string }[] = [];
+	try {
+		for (const row of flightModelRows(payload)) {
+			// Only scan keys in valid JSON. Preserve their original spelling to detect duplicates
+			// that JSON.parse would collapse in the enclosing record or in the rate map.
+			JSON.parse(row);
+			for (const match of row.matchAll(jsonTokens)) {
+				if (match[2] && JSON.parse(match[1]) === quoteMarker) {
+					rateMaps.push({ row, json: jsonObjectAt(row, match.index + match[0].length) ?? "" });
+				}
+			}
+		}
+	} catch {
+		throw new Error(`Unreadable ToAPIs ${title} quote data.`);
+	}
+	if (rateMaps.length !== 1)
+		throw new Error(`The ToAPIs ${title} quote data is ambiguous or missing.`);
+	const { row, json } = rateMaps[0];
+	if (hasDuplicateProperties(row)) {
+		throw new Error(`The ToAPIs ${title} quote data has duplicate JSON properties.`);
+	}
+	return json;
+}
+
 /** The page's quote data by model, read from its flight strings in order. */
-function readQuoteData(html: string, root: Node, title: string): Record<string, unknown> {
+function readQuoteData(
+	html: string,
+	root: Node,
+	title: string,
+	requireUniqueProperties: boolean,
+): Record<string, unknown> {
 	const payload = findAll(root, byTag("script"))
 		.map((script) => {
 			const source = script.children.filter((child) => typeof child === "string").join("");
@@ -125,16 +255,20 @@ function readQuoteData(html: string, root: Node, title: string): Record<string, 
 			}
 		})
 		.join("");
-	const key = `"${quoteMarker}":`;
-	const start = payload.indexOf(key);
-	// Any other copy, escaped or not, makes the source ambiguous.
-	if (start < 0 || payload.indexOf(key, start + 1) >= 0 || html.split(quoteMarker).length !== 2) {
-		throw new Error(`The ToAPIs ${title} quote data has changed or is missing.`);
+	let json: string;
+	if (requireUniqueProperties) {
+		json = readStandardQuoteJson(payload, title);
+	} else {
+		const key = `"${quoteMarker}":`;
+		const start = payload.indexOf(key);
+		if (start < 0 || payload.indexOf(key, start + 1) >= 0 || html.split(quoteMarker).length !== 2) {
+			throw new Error(`The ToAPIs ${title} quote data has changed or is missing.`);
+		}
+		json = jsonObjectAt(payload, start + key.length) ?? "";
 	}
-	const json = jsonObjectAt(payload, start + key.length);
 	let data: unknown;
 	try {
-		data = JSON.parse(json ?? "");
+		data = JSON.parse(json);
 	} catch {
 		throw new Error(`Unreadable ToAPIs ${title} quote data.`);
 	}
@@ -162,25 +296,26 @@ function roundsTo(usd: string, shown: string): boolean {
 type PriceRow = { label: string; price: string; group: string | undefined };
 
 /**
- * The rows of the one table headed by Item / Spec, below any group headings, and the one pricing
- * card that holds it.
+ * The rows of the one table headed by Item / Spec, below any group headings, and the pricing
+ * section and table nodes used to locate their controls.
  */
-function readPriceTable(root: Node, title: string): { rows: PriceRow[]; card: Node } {
+function readPriceTable(root: Node, title: string) {
 	const tables = findAll(root, byTag("table")).filter((table) => {
 		const head = findAll(table, byTag("th"), "table").map((cell) => normalize(textOf(cell)));
 		return head[0] === "Item / Spec";
 	});
 	const changed = new Error(`Unexpected ToAPIs ${title} price table.`);
 	if (tables.length !== 1) throw changed;
-	const cards = findAll(
+	const sections = findAll(
 		root,
 		(node) =>
 			node.tag === "section" &&
 			node.id === "module-pricing" &&
 			findAll(node, (inner) => inner === tables[0]).length === 1,
 	);
-	if (cards.length !== 1) throw changed;
-	const head = findAll(tables[0], byTag("th"), "table").map((cell) => normalize(textOf(cell)));
+	if (sections.length !== 1) throw changed;
+	const tableText = (cell: Node) => evidenceText(cell, changed);
+	const head = findAll(tables[0], byTag("th"), "table").map(tableText);
 	if (
 		head.length !== 5 ||
 		head[1] !== "Credit Price (Est.)" ||
@@ -192,14 +327,15 @@ function readPriceTable(root: Node, title: string): { rows: PriceRow[]; card: No
 	const rows: PriceRow[] = [];
 	let group: string | undefined;
 	for (const row of findAll(tables[0], byTag("tr"), "table")) {
-		const cells = findAll(row, byTag("td"), "table").map((cell) => normalize(textOf(cell)));
+		const cells = findAll(row, byTag("td"), "table");
 		if (!cells.length) continue;
-		if (cells.length === 1) group = cells[0];
-		else if (cells.length === 5) rows.push({ label: cells[0], price: cells[2], group });
+		if (cells.length === 1) group = tableText(cells[0]);
+		else if (cells.length === 5)
+			rows.push({ label: tableText(cells[0]), price: tableText(cells[2]), group });
 		else throw changed;
 	}
 	if (!rows.length) throw changed;
-	return { rows, card: cards[0] };
+	return { rows, section: sections[0], table: tables[0] };
 }
 
 /** The cost each Common Cost Examples card shows, by its spec line. */
@@ -226,14 +362,88 @@ function readCostExamples(root: Node): [string, string][] {
  * reference images" alone selected, or in another state.
  */
 function readReferenceToggle(card: Node): "absent" | "none" | "other" {
-	const groups = findAll(
-		card,
-		(node) => node.tag === "div" && node.role === "group" && node.label === "Reference images",
+	const groups = labelledControls(card, "Reference images").filter(
+		(node) => node.tag === "div" && node.role === "group",
 	);
 	if (!groups.length) return "absent";
-	const buttons = groups.length === 1 ? findAll(groups[0], byTag("button")) : [];
-	const state = buttons.map((button) => `${normalize(textOf(button))}=${button.pressed}`).join();
-	return state === "No reference images=true,With reference images=false" ? "none" : "other";
+	const states = selectorButtons(groups).map(
+		(button) => `${normalize(textOf(button))}=${button.pressed}`,
+	);
+	return states.join() === "No reference images=true,With reference images=false"
+		? "none"
+		: "other";
+}
+
+const labelledControls = (card: Node, label: string) =>
+	findAll(card, (node) => node.label === label);
+
+function selectorButtons(groups: readonly Node[]): Node[] {
+	return groups.length === 1 && groups[0].role === "group"
+		? findAll(groups[0], byTag("button"))
+		: [];
+}
+
+const ordinaryTaskModes = [
+	["Generate / Edit", "true"],
+	["Image Upscale", "false"],
+	["Layered Images", "false"],
+] as const;
+
+function showsOrdinaryTask(card: Node, changed: Error): boolean {
+	const buttons = selectorButtons(labelledControls(card, "Task Mode"));
+	if (buttons.length !== ordinaryTaskModes.length) return false;
+	const states = buttons.map((button) => ({
+		label: evidenceText(button, changed),
+		pressed: button.pressed,
+	}));
+	return ordinaryTaskModes.every(([label, pressed]) =>
+		states.some((state) => state.label === label && state.pressed === pressed),
+	);
+}
+
+/** The Standard guide embeds ordinary, upscale and layer rows under a single pricing card. */
+function ordinaryRows(
+	rows: readonly unknown[],
+	shown: readonly PriceRow[],
+	resolutions: readonly string[],
+	changed: (what: string) => Error,
+) {
+	const ordinary = new Map<string, Record<string, unknown>>();
+	for (const row of rows) {
+		if (!isRecord(row) || !isRecord(row.params)) throw changed("unreadable task parameters");
+		const { resolution, task } = row.params;
+		const hasTask = Object.hasOwn(row.params, "task");
+		if (
+			typeof resolution !== "string" ||
+			!resolutions.includes(resolution) ||
+			Object.keys(row.params).length !== (hasTask ? 2 : 1)
+		)
+			throw changed("unexpected task parameters");
+		const resolutionKey = `resolution=${resolution}`;
+		if (hasTask) {
+			if (task !== "upscale" && task !== "layer") throw changed("unknown task mode");
+			if (
+				row.key !== `${resolutionKey}|task=${task}` &&
+				row.key !== `task=${task}|${resolutionKey}`
+			)
+				throw changed("the row key and task parameters disagree");
+			continue;
+		}
+		if (row.key !== resolutionKey) throw changed("the row key and task parameters disagree");
+		if (ordinary.has(resolution)) throw changed("an ordinary tier appears twice");
+		ordinary.set(resolution, row);
+	}
+	if (ordinary.size !== resolutions.length || shown.length !== resolutions.length)
+		throw changed("missing ordinary tiers or a visible table for another mode");
+	const seen = new Set<string>();
+	return shown.map(({ label, group }) => {
+		const tier = label.toUpperCase();
+		const row = ordinary.get(tier);
+		if (group || !row || seen.has(tier))
+			throw changed("the visible table differs from the ordinary tiers");
+		seen.add(tier);
+		return row;
+	});
 }
 
 const referenceNote = "Includes 1 reference image.";
@@ -254,36 +464,59 @@ function sameParts(label: string, tier: Readonly<Record<string, string>>): boole
 
 /** One model's rates from its guide page, or an error naming what changed. */
 export function readGuide(html: string, spec: GuideSpec): GuideRates {
-	const { model, title } = spec;
-	const root = readTree(html);
+	const { model, title, ordinaryTask } = spec;
+	const root = readTree(html, ordinaryTask !== undefined);
 	const canonical = findAll(root, (node) => node.tag === "link" && node.rel === "canonical");
 	if (canonical.length !== 1 || canonical[0].href !== toapisGuideUrl(spec.slug)) {
 		throw new Error(`Unexpected ToAPIs canonical URL for ${title}.`);
 	}
 	const main = findAll(root, byTag("main"));
 	const headings = main.flatMap((node) => findAll(node, byTag("h1")));
-	if (main.length !== 1 || headings.length !== 1 || normalize(textOf(headings[0])) !== title) {
-		throw new Error(`Unexpected ToAPIs page title for ${title}.`);
+	const changedTitle = new Error(`Unexpected ToAPIs page title for ${title}.`);
+	if (
+		main.length !== 1 ||
+		headings.length !== 1 ||
+		evidenceText(headings[0], changedTitle) !== title
+	) {
+		throw changedTitle;
 	}
 
-	const { rows: shown, card } = readPriceTable(main[0], title);
-	const data = readQuoteData(html, root, title);
+	const { rows: shown, section, table } = readPriceTable(main[0], title);
 	const changed = (what: string) =>
 		new Error(`The ToAPIs ${title} quote data has changed: ${what}.`);
+	if (ordinaryTask) {
+		const cards = findAll(root, (node) => node.pricingCard === true);
+		const [card] = cards;
+		if (
+			cards.length !== 1 ||
+			!findAll(section, (node) => node === card).length ||
+			!findAll(card, (node) => node === table).length
+		)
+			throw changed("an ambiguous or missing pricing card");
+		const changedSelector = changed("an ambiguous or conflicting task selector");
+		if (
+			labelledControls(card, "Reference images").length ||
+			!showsOrdinaryTask(card, changedSelector)
+		)
+			throw changedSelector;
+	}
+	const data = readQuoteData(html, root, title, ordinaryTask !== undefined);
 	const record = Object.hasOwn(data, model) ? data[model] : undefined;
 	if (!isRecord(record) || record.model !== model) {
 		throw new Error(`The ToAPIs ${title} quote data has changed or is missing.`);
 	}
 	if (record.sales_region !== "global") throw changed("not the global site");
 	if (record.currency !== "USD") throw changed("not in USD");
-	const rows = record.rows;
-	if (!Array.isArray(rows) || rows.length !== shown.length) {
-		throw changed("its rows differ from the visible table");
-	}
+	const dataRows = record.rows;
+	if (!Array.isArray(dataRows)) throw changed("its quote rows are missing");
+	const toggle = ordinaryTask ? "absent" : readReferenceToggle(section);
+	const rows = ordinaryTask
+		? ordinaryRows(dataRows, shown, ordinaryTask.resolutions, changed)
+		: dataRows;
+	if (rows.length !== shown.length) throw changed("its rows differ from the visible table");
 
 	const tokens = spec.unit === "million-total-tokens";
 	const costs = readCostExamples(main[0]);
-	const toggle = readReferenceToggle(card);
 	const seen = new Set<string>();
 	let counted: boolean | undefined;
 	let noted = 0;
@@ -294,15 +527,14 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		if (quote.model !== model) throw changed("a row quotes another model");
 		const params = row.params ?? {};
 		if (!isRecord(params)) throw changed("unreadable parameters");
-		// The included-reference allowance is pinned to per-request billing on the model page.
+		// Standard requires per-image billing, even if a different charge type quotes the same amount.
 		if (
 			tokens
 				? quote.charge_type !== "per_token" ||
 					quote.price_basis !== "total_tokens" ||
 					quote.unit !== "1m_tokens"
-				: spec.includedReferences !== undefined
-					? quote.charge_type !== "per_request"
-					: !chargesPerRequest(quote, params)
+				: (ordinaryTask || quote.charge_type !== "per_request") &&
+					!chargesForOneImage(quote, params, ordinaryTask !== undefined)
 		)
 			throw changed("another charge type");
 		const usd = decimal(quote.unit_price);
@@ -331,10 +563,11 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		const name = spec.tier.map((key) => `${key}=${tier[key].toLowerCase()}`).join("|");
 		if (seen.has(name)) throw changed(`a tier appears twice`);
 		seen.add(name);
+		const surcharge = quote.input_image_unit_price;
 		referenceRates.add(
-			quote.input_image_unit_price === undefined
+			surcharge === undefined || (ordinaryTask && surcharge === 0)
 				? undefined
-				: (decimal(quote.input_image_unit_price) ?? "invalid"),
+				: (decimal(surcharge) ?? "invalid"),
 		);
 
 		// The page shows each rate rounded to 4 places, or "Quoting…" with a Common Cost Example.
@@ -359,7 +592,10 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		const plain = note ? label.slice(0, -referenceNote.length).trim() : label;
 		if (!sameParts(plain, tier)) throw changed(`a visible label for another tier`);
 		// The table shows base rates only without references, which a per-image table must state.
-		if (quote.charge_type === "per_image" ? toggle !== "none" : toggle === "other") {
+		if (
+			!ordinaryTask &&
+			(quote.charge_type === "per_image" ? toggle !== "none" : toggle === "other")
+		) {
 			throw changed("a price table not shown without reference images");
 		}
 		// A table shown without reference images prices none.
@@ -386,7 +622,12 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 	});
 	// Rows priced for one reference say so on every row, or once under the table.
 	const statusNote = findAll(main[0], (node) => node.tag === "p" && node.role === "status").some(
-		(node) => normalize(textOf(node)).startsWith(referenceNote),
+		(node) =>
+			ordinaryTask
+				? evidenceText(node, changed("the included reference disclosure is ambiguous")).includes(
+						referenceNote,
+					)
+				: normalize(textOf(node)).startsWith(referenceNote),
 	);
 	if (counted ? !(noted === rows.length || (noted === 0 && statusNote)) : noted > 0 || statusNote)
 		throw changed("the included reference is stated differently");
@@ -402,23 +643,25 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 			record,
 			referenceRates,
 			counted === true,
-			spec.includedReferences,
+			ordinaryTask?.includedReferences,
 			changed,
 		),
 	};
 }
 
 /**
- * Whether a quote's rate is the charge for one request: billed per request, or per delivered image
- * with at most one result and one result rate equal to the rate. From 2026-12-09 the Seedream 5.5
- * API page says "Billing uses the per-delivered-image mode (`per_image`)", "Each output image is
- * billed by its resolution tier", and "Ordinary generation returns one image".
+ * Whether a delivered-image rate covers the one-result request at the quoted rate.
+ * The Seedream 5.5 API page says "Billing uses the per-delivered-image mode (`per_image`)",
+ * "Each output image is billed by its resolution tier", and "Ordinary generation returns one
+ * image" (2026-12-09).
+ * With `requireFullTier`, Nano Banana 3 Standard requires the default result conditions
+ * to match every quoted tier parameter.
  */
-function chargesPerRequest(
+function chargesForOneImage(
 	quote: Record<string, unknown>,
 	params: Record<string, unknown>,
+	requireFullTier = false,
 ): boolean {
-	if (quote.charge_type === "per_request") return true;
 	if (
 		quote.charge_type !== "per_image" ||
 		quote.price_basis !== "results" ||
@@ -435,9 +678,26 @@ function chargesPerRequest(
 	return (
 		result.unit_price === quote.unit_price &&
 		isRecord(conditions) &&
+		(!requireFullTier || Object.keys(conditions).length === Object.keys(params).length) &&
 		Object.entries(conditions).every(
 			([key, value]) => Object.hasOwn(params, key) && params[key] === value,
 		)
+	);
+}
+
+/** Optional capability fields must agree with the documented ordinary-operation allowance. */
+function agreesWithIncludedReferences(capability: unknown, included: number): boolean {
+	if (capability === undefined) return true;
+	if (!isRecord(capability)) return false;
+	const reviewed: Record<string, number | boolean> = {
+		enabled: true,
+		min_count: 0,
+		max_count: included,
+		free_count: included,
+		input_image_unit_price: 0,
+	};
+	return Object.entries(capability).every(
+		([field, value]) => Object.hasOwn(reviewed, field) && reviewed[field] === value,
 	);
 }
 
@@ -449,9 +709,8 @@ function readReferences(
 	included: number | undefined,
 	changed: (what: string) => Error,
 ): GuideReferences {
-	const capability = isRecord(record.capabilities)
-		? record.capabilities.reference_image
-		: undefined;
+	const { capabilities } = record;
+	const capability = isRecord(capabilities) ? capabilities.reference_image : undefined;
 	const capabilityRate = isRecord(capability) ? capability.input_image_unit_price : undefined;
 	if (perRow.size !== 1) throw changed("the reference rate differs by row");
 	const [rowRate] = perRow;
@@ -462,7 +721,8 @@ function readReferences(
 		if (
 			counted ||
 			rowRate !== undefined ||
-			capabilityRate !== undefined ||
+			(capabilities !== undefined && !isRecord(capabilities)) ||
+			!agreesWithIncludedReferences(capability, included) ||
 			!isRecord(count) ||
 			count.type !== "integer" ||
 			count.min !== 0 ||

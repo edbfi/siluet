@@ -15,9 +15,7 @@ import { isPricingClock, isPricingRecord, parsePricingInstant } from "./feed";
 import type { PricingFeeds } from "./feeds";
 import {
 	isFixedRate,
-	isMaximumTableRate,
-	isReferenceTableRate,
-	isTableRate,
+	isPriceTableRate,
 	isTierRate,
 	type PoyoRate,
 	type PriceTable,
@@ -135,29 +133,27 @@ function requestCredits(
 ): Credits | Reason {
 	// A row's price binding and its rate's kind must agree: a table needs one, other kinds none; a
 	// maximum table needs `maximum`, and a reference table its counted arrays.
-	const table =
-		isTableRate(rate) || isMaximumTableRate(rate) || isReferenceTableRate(rate) ? rate : undefined;
-	if (table) {
+	if (isPriceTableRate(rate)) {
 		const { price } = row;
-		const perSecond = table.kind === "per-second-table";
+		const perSecond = rate.kind === "per-second-table";
+		const reservesMaximum = rate.kind === "per-request-maximum-table";
+		const chargesReferences = rate.kind === "per-request-reference-table";
 		if (!price || perSecond !== (price.seconds !== undefined)) return "rate-unavailable";
-		if ((table.kind === "per-request-maximum-table") !== (price.maximum === "reserve"))
-			return "rate-unavailable";
-		if ((table.kind === "per-request-reference-table") !== (price.references !== undefined))
-			return "rate-unavailable";
-		if (priceTableLevels(table.table) !== price.dims.length) return "rate-unavailable";
+		if (reservesMaximum !== (price.maximum === "reserve")) return "rate-unavailable";
+		if (chargesReferences !== (price.references !== undefined)) return "rate-unavailable";
+		if (priceTableLevels(rate.table) !== price.dims.length) return "rate-unavailable";
 		const resolved = tableKeys(price, row, input);
 		if (typeof resolved === "string") return resolved;
-		const cellCredits = tableCredits(table.table, resolved.keys);
+		const cellCredits = tableCredits(rate.table, resolved.keys);
 		if (cellCredits === undefined) return "unsupported-input";
 		const each = creditUnits(cellCredits);
 		let credits = each * BigInt(count);
-		const maximum = resolved.maximum || table.kind === "per-request-maximum-table";
+		const maximum = resolved.maximum || reservesMaximum;
 		let references: Credits["references"];
-		if (table.kind === "per-request-reference-table") {
+		if (chargesReferences) {
 			const counted = referenceCount(price.references ?? [], input);
 			if (counted === undefined) return "unsupported-input";
-			references = { count: counted, each: creditUnits(table.perReference) };
+			references = { count: counted, each: creditUnits(rate.perReference) };
 			credits += BigInt(counted) * references.each;
 		}
 		if (!price.seconds) return { credits, maximum, each, ...(references && { references }) };
@@ -210,15 +206,39 @@ const readsCount = (rate: PoyoRate, row: PricedRow) =>
 
 function toapisQuote(
 	feed: ToapisPricingFeed | undefined,
-	model: string,
+	row: PricedRow,
 	input: Readonly<Record<string, unknown>>,
 	now: number,
 ) {
+	const { model, operation } = row.key;
+	const metadata = isPricingRecord(input.metadata) ? input.metadata : {};
+	const references = input.image_urls;
+	const referenceCount = Array.isArray(references) ? references.length : 0;
+	if (model === "gemini-nano-banana-3") {
+		const { resolution } = metadata;
+		const supported = row.fields.find(({ wire }) => wire === "metadata.resolution")?.values;
+		if (
+			Object.hasOwn(input, "task") ||
+			(references !== undefined && !Array.isArray(references)) ||
+			(metadata.grounding !== undefined && metadata.grounding !== "none") ||
+			typeof resolution !== "string" ||
+			!supported?.includes(resolution) ||
+			(operation !== "text-to-image" && operation !== "reference-image-edit") ||
+			(operation === "text-to-image" ? referenceCount !== 0 : referenceCount === 0)
+		)
+			return unknown("unsupported-input");
+		const terms = feed?.models[model]?.references;
+		if (feed && (terms?.covered !== 14 || terms.usdEach !== undefined))
+			return unknown("rate-unavailable");
+		return estimateToapisImage(
+			feed,
+			{ model, tier: { resolution }, references: referenceCount },
+			now,
+		);
+	}
 	if (!feed) return unknown("missing-feed");
 	const rates = toapisModelRates(feed, model);
 	if (!rates.length) return unknown("rate-unavailable");
-	const metadata = isPricingRecord(input.metadata) ? input.metadata : {};
-	const references = input.image_urls;
 	if (references !== undefined && !Array.isArray(references)) return unknown("unsupported-input");
 	const matches = rates.filter(({ tier }) =>
 		Object.entries(tier).every(([key, expected]) => {
@@ -232,7 +252,7 @@ function toapisQuote(
 		{
 			model,
 			tier: matches[0].tier,
-			references: references?.length ?? 0,
+			references: referenceCount,
 			grounding: metadata.grounding !== undefined && metadata.grounding !== "none",
 		},
 		now,
@@ -355,7 +375,7 @@ export function estimateCatalogPrice(
 			return unknown(
 				imageCountFor(row.key)?.refund === "undelivered" ? "count-unestimated" : "count-unpriced",
 			);
-		return toapisQuote(toapis, row.key.model, input, nowMs);
+		return toapisQuote(toapis, row, input, nowMs);
 	}
 	// A row that offers Images reads `n` only through its count binding, so without one more than
 	// one image is unpriced whatever the feed holds (`readsCount`).
