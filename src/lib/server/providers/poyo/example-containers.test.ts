@@ -76,7 +76,7 @@ describe("the WebM example holds lifted on documentation (owner decisions, 2026-
 		});
 		const [gemini] = omni.stated?.sources ?? [];
 		expect(gemini.url).toBe(
-			"https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/generate-videos-from-text",
+			"https://docs.cloud.google.com/gemini/platform/models/video/generate-videos-from-text",
 		);
 		expect(gemini.quote).toContain("&quot;mime_type&quot;: &quot;video/mp4&quot;");
 		expect(gemini.sections.map(({ from, to }) => [from, to])).toEqual([
