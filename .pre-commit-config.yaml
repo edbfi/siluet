@@ -67,6 +67,13 @@ repos:
         files: ^justfile$
         pass_filenames: false
 
+      - id: skills-lock
+        name: Check workflow skill pins and ignore rules
+        language: system
+        entry: bun scripts/skills.ts --offline
+        pass_filenames: false
+        always_run: true
+
       # package.json: "lint": "bun --bun biome ci". biome.json alone decides which files Biome
       # owns: an extension allowlist, so a language a Biome release adds stays out until listed,
       # and `!!` entries for .agents/skills, .claude, .codex, .impeccable and

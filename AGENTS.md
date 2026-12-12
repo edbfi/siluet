@@ -37,11 +37,13 @@ Use signed-off Conventional Commits (`git commit -s`). File PRs with `file-pr` a
 
 ## Project skills
 
-In each new clone or worktree, restore the workflow skills from the repository root before using them. The installer reads `skills-lock.json`, puts the skills in `.agents/skills/` for Codex and links them under `.claude/skills/` for Claude Code. When changing the selection, commit the lockfile and matching paths in `.gitignore`.
+In each new clone or worktree, restore the workflow skills from the repository root before using them. The installer reads `skills-lock.json`, puts the skills in `.agents/skills/` for Codex and links them under `.claude/skills/` for Claude Code. When changing the selection, update the list in `scripts/skills.ts`, the lockfile and matching paths in `.gitignore`.
 
 ```sh
 DO_NOT_TRACK=1 bunx --bun skills@1.10.1 install --frozen-lockfile -a codex claude-code
 ```
+
+Use `just skills-update --check` to preview the latest stable Agent Skills release. It exits 0 when current, 1 for an update or 2 on error. Run `just skills-update` in a terminal to review the skill diff and approve the update. It stops on local edits to the files it would replace. Commit only `skills-lock.json`, then pull and run `just skills-install` in other worktrees after saving any local skill edits. The frozen installer can overwrite them. The `skills-lock` prek hook checks pins and ignore rules offline.
 
 Impeccable is checked in separately. To reproduce its builds, run the following command and leave the installer output untouched.
 
