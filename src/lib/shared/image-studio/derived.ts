@@ -3,6 +3,7 @@
 // server validate the same draft against the same row: strict keys, offered values only, the
 // row's combinations, its prompt limits and its reference range. The server then re-validates
 // the serialized body against both pinned schemas.
+
 import {
 	combinationApplies,
 	matchesValue,
@@ -17,6 +18,7 @@ import {
 } from "../media-catalog/custom-size";
 import { imageCountFor, imagesField } from "../media-catalog/image-counts";
 import { nearestTier, tierField, tierRank, verifiedRatio } from "../media-catalog/largest-output";
+import { promptOptimizationWire } from "../media-catalog/prompt-optimization";
 import type {
 	ComposerRow,
 	ImageQueueOperation,
@@ -108,6 +110,7 @@ export function fieldLabel(wire: string) {
 	if (wire === "n") return "images";
 	if (wire === "max_images") return "maximum images";
 	if (wire === "text_recognition") return "recognize text";
+	if (wire === promptOptimizationWire) return "prompt optimization";
 	if (wire === "metadata.systemInstruction") return "system instruction";
 	if (wire === "metadata.personGeneration") return "person generation";
 	return wire.replace(/^metadata\./, "").replaceAll("_", " ");
@@ -856,6 +859,8 @@ export function resetAnnouncement({ wire, from, to, because }: ResetChange) {
 
 /** The help under an optional field: what leaving it empty does. */
 export function optionalHelp(field: QueueField) {
+	if (field.wire === promptOptimizationWire)
+		return "Model default leaves this option out. ToAPIs does not document the default.";
 	if (field.wire === "metadata.systemInstruction")
 		return `Guide the style or content. Siluet accepts up to ${field.maxLength?.toLocaleString("en-US")} characters.`;
 	if (field.kind === "free-text")

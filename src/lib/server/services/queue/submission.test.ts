@@ -26,6 +26,7 @@ import {
 import type { ImageQueueRow, QueueKey } from "../../../shared/media-catalog/queue-row";
 import { reviewedRules } from "../../../shared/media-catalog/rules";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
+import { seedream55Page } from "../../../shared/media-catalog/toapis/seedream-5.5";
 import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
 import { type PricingFeeds, pricingSourceDate } from "../../../shared/pricing/feeds";
 import { decodePoyoBasis } from "../../../shared/pricing/poyo-basis";
@@ -417,6 +418,7 @@ test.each(["poyo", "toapis"] as const)(
 				? [
 						access,
 						seedreamEligibilityNote,
+						seedream55Page.markdownSha256,
 						"ToAPIs defaults to 2880 × 2880 (1:1) at 3K without an aspect ratio.",
 					]
 				: []),

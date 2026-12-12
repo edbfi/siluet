@@ -40,6 +40,7 @@ const optionFields = [
 	"width",
 	"height",
 	"watermark",
+	"promptOptimization",
 	"toapisRatio",
 ];
 
@@ -111,6 +112,7 @@ export function parseQueueRequest(
 		typeof options.outputFormat !== "string" ||
 		(options.toapisRatio !== undefined && !member(options.toapisRatio, poyoAspectRatios)) ||
 		!member(options.sizeMode, ["tier", "pixels", "preset", "resolution"] as const) ||
+		(options.promptOptimization !== undefined && options.promptOptimization !== "standard") ||
 		typeof options.watermark !== "boolean"
 	)
 		return null;
@@ -168,6 +170,7 @@ export function parseQueueRequest(
 				width,
 				height,
 				watermark: options.watermark,
+				promptOptimization: options.promptOptimization,
 			},
 		},
 		releasedProviders,

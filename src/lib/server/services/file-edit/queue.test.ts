@@ -509,7 +509,7 @@ describe("derived file edits", () => {
 		return row;
 	};
 
-	test.each(["doubao-seedream-5-0", "doubao-seedream-5-0-pro"])(
+	test.each(["doubao-seedream-5-0", "doubao-seedream-5-0-pro", "doubao-seedream-5-0-pro-global"])(
 		"%s stores the selected nested format and Gallery verifies the delivered image",
 		async (model) => {
 			const feed = await loadBundledPricing("toapis");
@@ -543,6 +543,7 @@ describe("derived file edits", () => {
 				const review = await h.api.review(h.scope, parse({ ...request, draft }));
 				if (!("token" in review)) throw new Error("Expected a file Review");
 				if (model === "doubao-seedream-5-0-pro") expect(review.quote.status).toBe("known");
+				if (model.endsWith("-global")) expect(review.quote.status).toBe("unknown");
 				expect(review.requiresConsent).toBe(true);
 				expect(review.editDisclosure.join(" ")).toMatch(
 					/Upload (price and )?settlement time (?:is|are) unknown/,
@@ -583,64 +584,152 @@ describe("derived file edits", () => {
 		},
 	);
 
-	test("a Seedream sequential set takes a local PNG beside a public URL, as its edit does, and claims a set (T3)", async () => {
-		const h = await harness();
-		try {
-			const row = queueRowFor({
-				provider: "toapis",
-				model: "doubao-seedream-5-0",
-				operation: "sequential-image-set",
-				route: "POST /v1/images/generations",
-			});
-			if (!row) throw new Error("Missing the Seedream 5.0 set row.");
-			await h.db.use((tx) =>
-				recordSnapshot(tx, {
-					origin: "https://toapis.com",
-					scope: "image",
-					revision: 1,
-					generation: 1,
-					checkedAt: Date.now(),
-					result: { outcome: "succeeded", models: [row.key.model] },
-				}),
-			);
-			const stage = await h.staged(1, h.scope.draft, { width: 512, height: 512 });
-			const slots = [remote, stage];
-			const review = await h.api.review(h.scope, parse(body(row, slots)));
-			if (!("token" in review)) throw new Error(`Expected Review, got ${JSON.stringify(review)}`);
-			expect(review.quote).toMatchObject({ status: "unknown", reason: "count-unpriced" });
-			expect(review.requiresConsent).toBe(true);
-			const claim = await h.api.submit(h.scope, click(row, slots, review));
-			if (!("jobId" in claim)) throw new Error(`Expected a claim, got ${JSON.stringify(claim)}`);
-			const { job } = await h.settled(claim.jobId);
-			expect(h.uploads).toEqual([1]);
-			expect<unknown[]>(h.posts.map((post) => post.body)).toEqual([
-				{
-					model: "doubao-seedream-5-0",
-					prompt,
-					size: "1:1",
-					n: 2,
-					disable_nsfw: false,
-					image_urls: [remote, "https://files.poyo.ai/upload-1.png"],
-					metadata: {
-						resolution: "3K",
-						output_format: "png",
-						watermark: false,
-						sequential_image_generation: "auto",
-						sequential_image_generation_options: { max_images: 2 },
-					},
-				},
-			]);
-			expect(JSON.parse(job.contract ?? "").save).toEqual({
-				version: 2,
-				kind: "ordered-image-set",
-				count: 2,
-				mimes: ["image/png"],
-				profile: "standard",
-			});
-		} finally {
-			await h.close();
-		}
-	});
+	async function expectPrivateUpload(
+		diagnostics: Diagnostics,
+		jobId: string,
+		model: string,
+		job: unknown,
+		...markers: string[]
+	) {
+		await diagnostics.flush();
+		const log = (report?: string) =>
+			readLog(diagnostics, new URLSearchParams({ job: jobId, ...(report && { report }) }));
+		const page = await log();
+		const upload = page.events.find((e) => e.type === "upload.succeeded");
+		if (!upload) throw new Error("Missing upload event");
+		const { report } = await log(page.reportIds[upload.id]);
+		if (!report || typeof report === "string") throw new Error("Missing upload support report");
+		expect(report.text).toContain(model);
+		for (const secret of [prompt, remote, ...markers])
+			expect(JSON.stringify({ job, page, report })).not.toContain(secret);
+	}
+
+	const seedreamCases = [
+		["doubao-seedream-4-5", "reference-image-edit", "4K"],
+		["doubao-seedream-4-5", "sequential-image-set", "4K"],
+		["doubao-seedream-5-0", "reference-image-edit", "3K"],
+		["doubao-seedream-5-0", "sequential-image-set", "3K"],
+		["doubao-seedream-5-0-pro", "reference-image-edit", "2K"],
+		["doubao-seedream-5-0-pro-global", "reference-image-edit", "2K"],
+	] as const;
+	for (const standard of [false, true])
+		test.each(seedreamCases)(
+			`%s %s binds prompt optimization (${standard ? "Standard" : "Model default"}) before uploading a mixed reference`,
+			async (model, operation, resolution) => {
+				let diagnostics: Diagnostics;
+				const h = await harness({}, false, { record: (event) => diagnostics.record(event) });
+				diagnostics = await createDiagnostics(h.db.directory, { interval: null });
+				try {
+					const row = queueRowFor({
+						provider: "toapis",
+						model,
+						operation,
+						route: "POST /v1/images/generations",
+					});
+					if (!row) throw new Error("Missing Seedream row");
+					const set = operation === "sequential-image-set";
+					const list = (generation: number, models: string[]) =>
+						h.db.use((tx) =>
+							recordSnapshot(tx, {
+								origin: "https://toapis.com",
+								scope: "image",
+								revision: 1,
+								generation,
+								checkedAt: Date.now(),
+								result: { outcome: "succeeded", models },
+							}),
+						);
+					await list(1, [model]);
+					const stage = await h.staged(1, h.scope.draft, { width: 512, height: 512 });
+					const raw = (value: unknown, review?: Reviewed) => {
+						const request = body(
+							row,
+							[remote, review?.files[0].stage ?? stage],
+							review && { token: review.token, acceptUnknown: true },
+						);
+						const draft = request.draft;
+						return {
+							...request,
+							draft: {
+								...draft,
+								options: {
+									...draft.options,
+									...(value !== undefined && { "metadata.optimize_prompt_options": value }),
+								},
+							},
+						};
+					};
+					const mode = standard ? "standard" : undefined;
+					const review = await h.api.review(h.scope, parse(raw(mode)));
+					if (!("token" in review))
+						throw new Error(`Expected Review, got ${JSON.stringify(review)}`);
+					if (set)
+						expect(review.quote).toMatchObject({ status: "unknown", reason: "count-unpriced" });
+					expect(review.requiresConsent).toBe(true);
+					const submit = parse(raw(mode, review));
+					expect(await h.api.submit(h.scope, { ...submit, acceptUnknown: false })).toEqual({
+						error: "invalid",
+					});
+					expect(
+						await h.api.submit(h.scope, parse(raw(standard ? undefined : "standard", review))),
+					).toEqual({ error: "invalid" });
+					expect(parseFileRequest(raw({ mode: "standard" }, review), "submit")).toBeNull();
+					await list(2, [
+						model.endsWith("-global")
+							? "doubao-seedream-5-0-pro"
+							: "doubao-seedream-5-0-pro-global",
+					]);
+					expect(await h.api.submit(h.scope, submit)).toMatchObject({ error: "stale" });
+					expect(h.uploads).toEqual([]);
+					expect(h.posts).toEqual([]);
+					await list(3, [model]);
+					const fresh = await h.api.review(h.scope, parse(raw(mode)));
+					if (!("token" in fresh)) throw new Error("Missing refreshed Review");
+					const click = parse(raw(mode, fresh));
+					const claim = await h.api.submit(h.scope, click);
+					if (!("jobId" in claim))
+						throw new Error(`Expected a claim, got ${JSON.stringify(claim)}`);
+					const { job } = await h.settled(claim.jobId);
+					expect(await h.api.submit(h.scope, click)).toEqual(claim);
+					expect(h.uploads).toEqual([1]);
+					expect<unknown[]>(h.posts.map((post) => post.body)).toEqual([
+						{
+							model,
+							prompt,
+							size: "1:1",
+							n: set ? 2 : 1,
+							disable_nsfw: false,
+							image_urls: [remote, "https://files.poyo.ai/upload-1.png"],
+							metadata: {
+								resolution,
+								watermark: false,
+								...(model !== "doubao-seedream-4-5" && { output_format: "png" }),
+								...(standard && { optimize_prompt_options: { mode: "standard" } }),
+								...(set && {
+									sequential_image_generation: "auto",
+									sequential_image_generation_options: { max_images: 2 },
+								}),
+							},
+						},
+					]);
+					await expectPrivateUpload(diagnostics, claim.jobId, model, job);
+					if (set)
+						expect(JSON.parse(job.contract ?? "").save).toEqual({
+							version: 2,
+							kind: "ordered-image-set",
+							count: 2,
+							mimes:
+								model === "doubao-seedream-4-5"
+									? ["image/png", "image/jpeg", "image/webp"]
+									: ["image/png"],
+							profile: "standard",
+						});
+				} finally {
+					await diagnostics.close();
+					await h.close();
+				}
+			},
+		);
 
 	test.each(["qwen-image-3.0", "qwen-image-3.0-pro", "gemini-nano-banana-2.1-official"])(
 		"%s binds optional text before upload and sends it nested with mixed references",
@@ -719,20 +808,7 @@ describe("derived file edits", () => {
 						image_urls: [remote, "https://files.poyo.ai/upload-1.png"],
 					},
 				]);
-				await diagnostics.flush();
-				const log = (report?: string) =>
-					readLog(
-						diagnostics,
-						new URLSearchParams({ job: claim.jobId, ...(report && { report }) }),
-					);
-				const page = await log();
-				const upload = page.events.find((e) => e.type === "upload.succeeded");
-				if (!upload) throw new Error("Missing upload event");
-				const { report } = await log(page.reportIds[upload.id]);
-				if (!report || typeof report === "string") throw new Error("Missing upload support report");
-				expect(report.text).toContain(model);
-				for (const secret of [marker, prompt])
-					expect(JSON.stringify({ job, page, report })).not.toContain(secret);
+				await expectPrivateUpload(diagnostics, claim.jobId, model, job, marker);
 				await sentinel.expectOnlyInPrompts([marker, prompt], [h.stages.directory]);
 				const saved = await sentinel.store.read(claim.jobId);
 				if (!saved?.prompt) throw new Error("Missing stored image draft.");

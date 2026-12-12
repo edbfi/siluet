@@ -2,8 +2,10 @@
 // deriver checks the static conditions when it writes the queue projection; the server's derived
 // Review and Queue (services/queue/submission.ts) and the browser's Review (ImageReview.svelte)
 // check D4, the price consent and the key.
+
 import { isKlingSet } from "../gallery/kling-image-set";
 import { type DerivedVerifiedOperation, derivedVerifiedOperations } from "./derived-verified";
+import { promptOptimizationWire } from "./prompt-optimization";
 import { isVideoQueueOperation } from "./queue-row";
 
 export {
@@ -97,9 +99,10 @@ export type OptionShape = {
 
 /**
  * The class of one option the row sends. A reviewed rule whose domain is a listed set projects
- * as an enum; anything else keeps its own kind as its class.
+ * as an enum. Prompt optimization uses a scalar control for a nested wire object.
  */
 export function optionClass({ field, kind, domain }: OptionShape) {
+	if (field === promptOptimizationWire && kind === "enum") return "nested object";
 	if (field === "prompt") return "prompt";
 	if (field === "output_format") return "output_format";
 	if (kind === "enum" || (kind === "rule" && domain.values)) return "enum";

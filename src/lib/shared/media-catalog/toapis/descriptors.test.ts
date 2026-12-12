@@ -188,9 +188,9 @@ test("drift watches each stub's page beside Seedream 5.5's", () => {
 	]);
 });
 
-test("the 24 admitted pages type 34 IDs, each naming or linking the route and stating one output", () => {
+test("the 24 admitted pages type 35 IDs, each naming or linking the route and stating one output", () => {
 	expect(toapisAdmittedPages).toHaveLength(24);
-	expect(toapisAdmittedPages.flatMap((page) => page.models)).toHaveLength(34);
+	expect(toapisAdmittedPages.flatMap((page) => page.models)).toHaveLength(35);
 	for (const page of toapisAdmittedPages) {
 		expect([page.url, routeEvidenced(page.status)]).toEqual([page.url, true]);
 		// Only Seedream 5.0 Pro carries a verdict: its sequential set is provider-unsupported (T1).

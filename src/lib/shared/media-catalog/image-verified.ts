@@ -32,6 +32,16 @@ export const imageRepresentatives = {
 		classes: ["free text"],
 		recordingFixture: true,
 	},
+	seedreamOptimization: {
+		key: {
+			provider: "toapis",
+			model: "doubao-seedream-4-5",
+			route: "POST /v1/images/generations",
+			operation: "text-to-image",
+		},
+		classes: ["nested object"],
+		recordingFixture: true,
+	},
 	klingSet: {
 		key: klingSetKey,
 		classes: [multipleOutputsClass],

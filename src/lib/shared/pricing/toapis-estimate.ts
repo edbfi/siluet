@@ -48,6 +48,10 @@ function standardMetadata(value: unknown): boolean {
 function standardImageOptions(options: Record<string, unknown>): boolean {
 	return Object.entries(options).every(([key, value]) => {
 		switch (key) {
+			case "optimize_prompt_options":
+				return (
+					isPricingRecord(value) && Object.keys(value).length === 1 && value.mode === "standard"
+				);
 			case "size":
 				return true;
 			case "resolution":

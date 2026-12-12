@@ -25,6 +25,7 @@ import {
 	releasedProviders,
 	seedreamModel,
 } from "#lib/shared/media-catalog/registry.ts";
+import { standardPromptSupported } from "#lib/shared/media-catalog/toapis/seedream-5.5.ts";
 import { css } from "#styled-system/css";
 import ImagePrompt from "./ImagePrompt.svelte";
 import ImageReferenceGuidance from "./ImageReferenceGuidance.svelte";
@@ -155,6 +156,9 @@ function select(provider: SeedreamProvider | null, operation: SeedreamOperation 
 			options: { ...draft.options },
 			source: ratioSource,
 		});
+	}
+	if (provider !== draft.provider) {
+		for (const saved of rememberedOptions.values()) delete saved.options.promptOptimization;
 	}
 	const previousOptions = rememberedOptions.get(`${provider}/${operation}`);
 	if (previousOptions) next.options = { ...previousOptions.options };
@@ -350,6 +354,23 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 			<p class={[requestHelp, css({ marginTop: "0.375rem" })]}>Transparency requires PNG.</p>
 		{/if}
 		{#if draft.provider === "toapis"}
+			{#if standardPromptSupported}
+				<div class={[requestField, requestLabel]}>
+					<label for={`${id}-optimization`}>Prompt optimization (optional)</label>
+					<select
+						class={requestControl}
+						id={`${id}-optimization`}
+						aria-describedby={`${id}-optimization-help`}
+						bind:value={draft.options.promptOptimization}
+					>
+						<option value={undefined}>Model default</option>
+						<option value="standard">Standard</option>
+					</select>
+					<p id={`${id}-optimization-help`} class={requestHelp}>
+						Model default leaves this option out. ToAPIs does not document the default.
+					</p>
+				</div>
+			{/if}
 			<label
 				class={[
 					requestLabel,

@@ -5,6 +5,7 @@
 import { writeFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
 import { retiredPoyoVideoPages } from "../../src/lib/server/providers/poyo/retired-video";
+import { wanGuidancePins } from "../../src/lib/server/providers/poyo/wan-guidance";
 import { maxReferenceSlots, referenceCap } from "../../src/lib/shared/image-studio/references";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import type { CustomRange } from "../../src/lib/shared/media-catalog/custom-size";
@@ -2073,12 +2074,30 @@ export function crossCheck(
 	}
 }
 
+/** A re-pin must recheck the full Wan operation, including the role and cross-field prose. */
+export function checkWanGuidance(rows: readonly DerivedRow[], sources: RowSources = pinned) {
+	for (const [model, pin] of Object.entries(wanGuidancePins)) {
+		const row = rows.find((candidate) => candidate.model === model);
+		if (
+			row?.spec !== pin.spec ||
+			row.catalog !== "7842eed6cc1b7324c459565479bfd9860935754a610580aaf99563e1663ee23b" ||
+			row.rest !== "9997b8bed51e8cc454f1cc9c6f2304bf0f18e607c386f5eba20faaf93984887c" ||
+			sources.manifest?.[pin.spec] !== pin.openapi ||
+			sources.pages?.[pin.page]?.sha256 !== pin.output ||
+			!row.inputs.includes("reference_video_urls")
+		)
+			throw new Error(`Recheck ${model} video guidance evidence before deriving.`);
+	}
+}
+
 /** Canonical compact JSON, with the one final newline the repository's hooks expect. */
 export function renderRows() {
+	const rows = deriveRows();
+	checkWanGuidance(rows);
 	return `${canonicalJson({
 		catalog: { revision: record.catalog.revision, sha256: record.catalog.projectionSha256 },
 		openapi: { date: record.openapi.date, sha256: record.openapi.projectionSha256 },
-		rows: deriveRows(),
+		rows,
 	})}\n`;
 }
 

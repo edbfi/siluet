@@ -174,3 +174,34 @@ test("Standard's ordinary rate requires one supported output and compatible refe
 		reason: "rate-unavailable",
 	});
 });
+
+test.each([
+	["doubao-seedream-4-5", "0.0357"],
+	["doubao-seedream-5-0", "0.0315"],
+	["doubao-seedream-5-0-pro", "0.085714"],
+	["doubao-seedream-5-0-pro-global", null],
+] as const)(
+	"%s prompt optimization preserves the 2K price, reference limits and expiry",
+	(model, usd) => {
+		const explicit = { "metadata.optimize_prompt_options": "standard" };
+		const resolution = { "metadata.resolution": "2K" };
+		for (const references of [0, 1, 2]) {
+			const quote = (settings: Record<string, string>, at = now) => {
+				const { row, input } = imageRequest(model, { ...resolution, ...settings }, references);
+				return estimateDerivedPrice({ toapis: feed }, row, input, at);
+			};
+			expect(quote(explicit)).toEqual(quote({}));
+			const known = usd !== null && (!references || (references === 1 && model.endsWith("-pro")));
+			expect(quote(explicit)).toMatchObject(
+				known
+					? { status: "known", usd: { perRequest: usd } }
+					: { status: "unknown", reason: "rate-unavailable" },
+			);
+			if (known)
+				expect(quote(explicit, toapisRateExpiryMs(feed, model))).toMatchObject({
+					status: "unknown",
+					reason: "expired-feed",
+				});
+		}
+	},
+);

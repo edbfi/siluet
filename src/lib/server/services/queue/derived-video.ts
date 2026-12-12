@@ -4,7 +4,7 @@
 // replays from storage, and only a new claim resolves the row and re-validates the exact body.
 import { timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { referenceCap } from "../../../shared/image-studio/references";
+import { parseReferenceUrl, referenceCap } from "../../../shared/image-studio/references";
 import { redactPrompt } from "../../../shared/image-studio/review";
 import { filteringFields } from "../../../shared/media-catalog/filtering";
 import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
@@ -47,6 +47,7 @@ import {
 	seedanceReferenceKind,
 	seedanceReferenceLabelsFor,
 } from "../../../shared/video-studio/seedance-references";
+import { wanGuidance } from "../../../shared/video-studio/wan-guidance";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import { inventoryAccess } from "../../db/inventory-store";
 import { videoClaimWindowMs } from "../../db/poll-windows";
@@ -62,6 +63,7 @@ import {
 	textFrameProfiles,
 } from "../../providers/poyo/text-frame-qualification";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
+import { wanGuidanceMaker, wanGuidancePins } from "../../providers/poyo/wan-guidance";
 import { containerNoteProblem } from "../../providers/toapis/container-notes";
 import { countNoteProblem } from "../../providers/toapis/count-notes";
 import { defaultModelListOrigin } from "../../providers/toapis/model-list";
@@ -125,6 +127,7 @@ const requestKeys = [
 ];
 const draftKeys = ["model", "operation", "prompt", "options"];
 const frameDraftKeys = [...draftKeys, "frames"];
+const videoDraftKeys = [...draftKeys, "referenceVideo"];
 const referenceDraftKeys = [...draftKeys, "references"];
 const keyKeys = ["provider", "model", "route", "operation"];
 // Far above any frame URL Siluet sends; the row's own checks read each one once it resolves.
@@ -172,7 +175,9 @@ export function parseDerivedVideoRequest(
 	// The exact ToAPIs operation selects its reference kind and slot limit.
 	const referenceKind = plain(key) ? seedanceReferenceKind(key) : null;
 	const poyoReferences = plain(key) && key.operation === "reference-to-video";
-	const referenced = poyoReferences || referenceKind !== null;
+	const guidance =
+		plain(key) && wanGuidance(key) && plain(draft) && Object.hasOwn(draft, "referenceVideo");
+	const referenced = !guidance && (poyoReferences || referenceKind !== null);
 	// Only the image-and-audio key takes a transfer acknowledgement: a submit's boolean (G11c).
 	if (
 		Object.hasOwn(value, "acceptTerms") &&
@@ -206,7 +211,19 @@ export function parseDerivedVideoRequest(
 		key.model.includes("..") ||
 		resolveOperationKey(key) !== undefined ||
 		!plain(draft) ||
-		!exactly(draft, framed ? frameDraftKeys : referenced ? referenceDraftKeys : draftKeys) ||
+		(guidance &&
+			(typeof draft.referenceVideo !== "string" ||
+				draft.referenceVideo.length > frameUrlCeiling)) ||
+		!exactly(
+			draft,
+			guidance
+				? videoDraftKeys
+				: framed
+					? frameDraftKeys
+					: referenced
+						? referenceDraftKeys
+						: draftKeys,
+		) ||
 		(referenced &&
 			(!Array.isArray(draft.references) ||
 				draft.references.length < 1 ||
@@ -267,7 +284,9 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 		// The reviewed values, an optional field left empty dropped, for the saved draft.
 		options: validated.draft.options,
 		frames: validated.draft.frames ?? [],
-		references: validated.draft.references ?? [],
+		references: validated.draft.referenceVideo
+			? [validated.draft.referenceVideo]
+			: (validated.draft.references ?? []),
 	};
 }
 
@@ -322,6 +341,8 @@ export function redacted(
 				index === slot.index ? hidden : value,
 			);
 	}
+	if (Array.isArray(input.reference_video_urls))
+		input.reference_video_urls = ["[Reference video URL hidden]"];
 	const wire = row?.references?.wire;
 	if (wire && Array.isArray(input[wire]))
 		input[wire] = (input[wire] as unknown[]).map((_, index) => hiddenReference(index + 1));
@@ -459,6 +480,9 @@ export async function createDerivedVideoQueue(
 						pricing.poyo ?? null,
 						pricing.poyoBasis ?? null,
 						...reviewManualTerms(row.key, manualPins),
+						...(Object.hasOwn(input, "reference_video_urls") && wanGuidance(row.key)
+							? [wanGuidancePins[row.key.model], wanGuidanceMaker]
+							: []),
 						body,
 						row.contract,
 						row.save ?? null,
@@ -539,7 +563,10 @@ export async function createDerivedVideoQueue(
 					? redacted(body, row)
 					: {
 							...body,
-							prompt: redactPrompt(body.prompt),
+							...(body.prompt !== undefined && { prompt: redactPrompt(body.prompt) }),
+							...(body.metadata && {
+								metadata: { negative_prompt: redactPrompt(body.metadata.negative_prompt) },
+							}),
 							...(body.image_with_roles && {
 								image_with_roles: body.image_with_roles.map(({ role }, i) => ({
 									role,
@@ -568,9 +595,12 @@ export async function createDerivedVideoQueue(
 						},
 			frames: frameLabels,
 			...(row.references && {
-				references: referenceKind
-					? seedanceReferenceLabelsFor(referenceKind, references)
-					: poyoReferenceLabelsFor(references),
+				references:
+					live.draft.referenceVideo !== undefined
+						? [`Reference video · ${parseReferenceUrl(references[0])?.hostname}`]
+						: referenceKind
+							? seedanceReferenceLabelsFor(referenceKind, references)
+							: poyoReferenceLabelsFor(references),
 			}),
 		};
 	}
@@ -667,6 +697,7 @@ export async function createDerivedVideoQueue(
 								: videoJobContract(row.key, row.contract, {
 										frames: row.frames?.map(({ role }) => role),
 										references: row.references ? references.length : undefined,
+										referenceVideo: live.draft.referenceVideo !== undefined,
 										frameAllowance: current.allowance,
 										frameCell: current.frameCell,
 									});

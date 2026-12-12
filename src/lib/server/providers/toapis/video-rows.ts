@@ -6,7 +6,10 @@ import {
 	sameQueueKey,
 	type VideoQueueRow,
 } from "../../../shared/media-catalog/queue-row";
-import { toapisVideoRows } from "../../../shared/media-catalog/toapis-video-rows";
+import {
+	toapisVideoRows,
+	type wanFrameComposers,
+} from "../../../shared/media-catalog/toapis-video-rows";
 import { rectangular } from "../../../shared/video-studio/cells";
 import {
 	seedanceMediaWires,
@@ -15,6 +18,7 @@ import {
 } from "../../../shared/video-studio/seedance-references";
 import { containerNotes } from "./container-notes";
 import { countNotes } from "./count-notes";
+import inventory from "./video-rows-inventory.json";
 
 // https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation
 const page = {
@@ -244,15 +248,7 @@ const wanContract = (model: string) =>
 				),
 				media("video_list", "object[]", 126, "Array of reference videos, up to `5` clips", 5),
 				media("audio_with_roles", "object[]", 138, "Array of reference audio, up to `5` clips", 5),
-				// `negative_prompt` is free text the family has not qualified; `media` is another operation's.
-				{
-					wire: "metadata",
-					type: "object",
-					reason: "held",
-					line: 145,
-					quote:
-						"Extended parameters. Supports non-billing options and the native `metadata.media` multimodal array",
-				},
+				media("metadata.media", "object[]", 145, "the native `metadata.media` multimodal array"),
 			],
 		},
 	);
@@ -990,36 +986,81 @@ const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> =
 	),
 };
 
+// Wan generation, lines 113–116. The order and role count come from the operation.
+// Pin the frame review independently of future renewals of the text evidence.
+function wanFrameContract(row: (typeof wanFrameComposers)[number]) {
+	const { model, operation } = row.key;
+	if (model !== "wan3.0-video" && model !== "wan3.0-video-prime")
+		throw new Error("Unknown Wan frame model.");
+	const base = wanContract(model);
+	const note = {
+		page: "1b65e95d8b79a23028fff546ce7c2b5de257899ae7000ada8efe297502f08c89",
+		statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
+	};
+	const record =
+		model === "wan3.0-video"
+			? "200132052915298a4d0ee22f6788d7e9a93e8f00a5c9bae874be7cf2a65bff84"
+			: "d3b47f069b704c0f09aea48f6bc5f3d5e20208e16b3523466e526c80a46bc0a3";
+	const current = inventory.text.find((entry) => entry.model === model);
+	const reviewed = (candidate: typeof base.countNote | undefined) =>
+		candidate?.page === note.page && candidate.statusGuide === note.statusGuide;
+	return {
+		...base,
+		countNote:
+			current?.disposition === "covered" &&
+			"sha256" in current &&
+			current.sha256 === note.page &&
+			reviewed(base.countNote)
+				? note
+				: null,
+		containerNote:
+			base.containerNote?.record === record && reviewed(base.containerNote)
+				? base.containerNote
+				: null,
+		recorded: base.recorded?.filter(({ wire }) => wire !== "image_with_roles"),
+		rateKey: `${model}:${operation}`,
+		following: true,
+		frames: row.frames.map(({ role }, index) => ({
+			role,
+			index,
+			wire: "image_with_roles",
+			quote: "Provide at most one `first_frame` and one `last_frame`.",
+		})),
+	} as const;
+}
+
 const rows: readonly VideoQueueRow[] = toapisVideoRows.map((option) => {
 	// Local admission has separate signed terms. Keep the existing public-link digest.
 	const { localFrames, ...composer } = { localFrames: undefined, ...option };
 	const descriptor: Omit<VideoQueueRow, "contract"> =
-		"frames" in composer
-			? {
-					...composer,
-					...miniContract,
-					cells: miniFrameCells,
-					following: true,
-					frames: composer.frames.map(({ role }, index) => ({
-						role,
-						wire: "image_with_roles",
-						index,
-						quote: roleQuotes[role],
-					})),
-				}
-			: "references" in composer
+		"frames" in composer && "cells" in composer
+			? { ...composer, ...wanFrameContract(composer) }
+			: "frames" in composer
 				? {
 						...composer,
 						...miniContract,
-						cells: cellsOf(composer.fields),
-						references: {
-							...composer.references,
-							// A mixed row names its first medium's wire; each medium keeps its own array.
-							...referenceWire(composer.key),
-							order: { caveat: true },
-						},
+						cells: miniFrameCells,
+						following: true,
+						frames: composer.frames.map(({ role }, index) => ({
+							role,
+							wire: "image_with_roles",
+							index,
+							quote: roleQuotes[role],
+						})),
 					}
-				: { ...composer, ...(admittedContracts[composer.key.model] ?? miniContract) };
+				: "references" in composer
+					? {
+							...composer,
+							...miniContract,
+							cells: cellsOf(composer.fields),
+							references: {
+								...composer.references,
+								// A mixed row names its first medium's wire; each medium keeps its own array.
+								...referenceWire(composer.key),
+								order: { caveat: true },
+							},
+						}
+					: { ...composer, ...(admittedContracts[composer.key.model] ?? miniContract) };
 	return {
 		...descriptor,
 		...(localFrames && { localFrames }),

@@ -1,6 +1,4 @@
-// G8b T8: every Poyo.ai reference key by name. 10 queue (H3 Max verified, 9 contract-covered) and
-// 15 stay Review-only, each with the reason the plan gives it. Flux 3.1's, placed on 2026-12-10, makes 16.
-// Host documentation (2026-12-10) queues Seedance 2.0's, 2.0 Mini's and 2.5's: 15 queue, 13 Review-only.
+// G8b and G8e. Every Poyo.ai reference key by name, including the two fixture-tested roles.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { coverage, inventoryPath, poyoLinkOnlyVideoReferences, renderInventory } from "./coverage";
@@ -19,8 +17,9 @@ const keys = Object.fromEntries(
 const covered = ["contract-covered", "Queue-eligible through the family's verified adapter", null];
 const frame = ["unknown", "Poyo.ai does not document this model's video frame size", 11];
 
-test("the 15 queueing reference keys: H3 Max verified and 14 contract-covered", () => {
+test("the 15 queueing reference keys: H3 Max and Wan 3.0 verified and 13 contract-covered", () => {
 	expect(keys["h3-max"]).toEqual(["verified", "shipped operation", null]);
+	expect(keys["wan3.0-reference-to-video"]).toEqual(["verified", "shipped operation", null]);
 	for (const model of [
 		"grok-imagine-video-1.5",
 		"happy-horse",
@@ -32,7 +31,6 @@ test("the 15 queueing reference keys: H3 Max verified and 14 contract-covered", 
 		"kling-4.0-flash",
 		"seedance-2.5-flash",
 		// On Alibaba Cloud's reference-mode ratio (decisions, "Vendor frame evidence").
-		"wan3.0-reference-to-video",
 		"wan3.0-prime-reference-to-video",
 		// On Runway's and BytePlus' pages (owner decisions, 2026-12-10).
 		"seedance-2",

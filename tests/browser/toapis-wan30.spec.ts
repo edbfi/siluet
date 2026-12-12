@@ -3,7 +3,7 @@
 // and byte-identical download. Offline fixtures only; the clip is the synthetic H.264/AAC fixture.
 // https://docs.toapis.com/docs/en/api-reference/videos/wan3.0/generation
 import { readFile, rm } from "node:fs/promises";
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import check from "../../src/lib/server/providers/toapis/wan3.0-video.check.json";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
@@ -14,6 +14,7 @@ import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { test } from "./studio-test";
 
 const model = "wan3.0-video";
+const negative = "No rain https://example.com/hidden?sig=private";
 const taskId = check.acknowledgement.body.id;
 const priceAcceptance = "I accept the unknown price and Gallery Save limitations.";
 const eligibility =
@@ -52,9 +53,34 @@ function wanProvider(bytes: Buffer, expiresAt: number, submitted: (body: unknown
 	};
 }
 
-test("ToAPIs wan3.0-video queues one uncorrelated text-to-video task and reopens its saved clip offline", async ({
-	page,
-}) => {
+for (const operation of [
+	"text-to-video",
+	"first-frame-to-video",
+	"first-and-last-frame-to-video",
+] as const) {
+	test(`ToAPIs wan3.0-video queues one uncorrelated ${operation} task and reopens its saved clip offline`, async ({
+		page,
+	}) => {
+		await wanJourney(page, operation);
+	});
+}
+
+async function wanJourney(
+	page: Page,
+	operation: "text-to-video" | "first-frame-to-video" | "first-and-last-frame-to-video",
+) {
+	const framed = operation !== "text-to-video";
+	const paired = operation === "first-and-last-frame-to-video";
+	const first = "https://first.example.com/start.png?sig=private-first#start";
+	const last = "https://last.example.com/end.jpg?sig=private-last#end";
+	const frames = paired ? [first, last] : [first];
+	const labels = paired
+		? ["Starting frame · first.example.com", "Ending frame · last.example.com"]
+		: ["Starting frame · first.example.com"];
+	const image_with_roles = frames.map((url, i) => ({
+		url,
+		role: i ? "last_frame" : "first_frame",
+	}));
 	test.setTimeout(60_000);
 	const directory = await createOwnerDirectory();
 	const cacheHome = await createOwnerDirectory();
@@ -96,23 +122,50 @@ test("ToAPIs wan3.0-video queues one uncorrelated text-to-video task and reopens
 		await expect(
 			page.getByRole("heading", { name: `${model} · ToAPIs`, exact: true }),
 		).toBeVisible();
-		await expect(page.getByText("Text to video", { exact: true })).toBeVisible();
+		if (framed) {
+			await page
+				.getByRole("radio", {
+					name: paired ? "First and last frame" : "Animate a still",
+					exact: true,
+				})
+				.check();
+			await expect(page.locator('input[type="file"]')).toHaveCount(0);
+			const starting = page.getByRole("textbox", { name: "Starting frame" });
+			await starting.fill(first.replace("https:", "http:"));
+			await expect(page.getByRole("button", { name: "Review request" })).toBeDisabled();
+			await starting.fill(first);
+			const ending = page.getByRole("textbox", { name: "Ending frame" });
+			await expect(ending).toHaveCount(paired ? 1 : 0);
+			if (paired) await ending.fill(last);
+		} else {
+			await expect(page.getByRole("radio", { name: "Text to video", exact: true })).toBeChecked();
+			await expect(page.getByRole("textbox", { name: "Starting frame" })).toHaveCount(0);
+		}
 		// The largest admitted cell closest to 16:9: 1080p at 4:3, where 16:9, 9:16 and 21:9 are held.
 		const resolution = page.getByRole("combobox", { name: "Resolution", exact: true });
 		const ratio = page.getByRole("combobox", { name: "Ratio", exact: true });
 		const duration = page.getByRole("combobox", { name: "Duration (seconds)", exact: true });
-		await expect(resolution).toHaveValue("1080p");
-		await expect(ratio).toHaveValue("4:3");
+		await expect(resolution).toHaveValue(framed ? "720p" : "1080p");
+		await expect(ratio).toHaveValue(framed ? "16:9" : "4:3");
 		await expect(duration).toHaveValue("5");
 		await expect(duration.getByRole("option")).toHaveCount(29);
-		await expect(ratio.locator("option:not([disabled])")).toHaveText(["1:1", "4:3", "3:4"]);
+		if (framed) await expect(resolution.getByRole("option")).toHaveText(["480p", "720p"]);
+		else await expect(ratio.locator("option:not([disabled])")).toHaveText(["1:1", "4:3", "3:4"]);
 		await expect(page.getByLabel("Audio", { exact: true })).toBeChecked();
 		await expect(page.getByLabel("Watermark", { exact: true })).not.toBeChecked();
 		await expect(page.getByLabel("Prompt extend", { exact: true })).toBeChecked();
 		await expect(
 			page.getByText("Leave empty to let ToAPIs choose.", { exact: true }),
 		).toBeVisible();
-		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(` ${prompt} `);
+		const draftPrompt = operation === "first-frame-to-video" ? "" : ` ${prompt} `;
+		if (draftPrompt)
+			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(draftPrompt);
+		const exclude = page.getByRole("textbox", { name: "Negative prompt (optional)" });
+		await expect(exclude).toHaveValue("");
+		await expect(
+			page.getByText("ToAPIs does not state a default.", { exact: false }),
+		).toBeVisible();
+		await exclude.fill(`  ${negative}  `);
 		// At 720p every explicit ratio is offered.
 		await resolution.selectOption("720p");
 		await expect(ratio.locator("option:not([disabled])")).toHaveText([
@@ -147,16 +200,33 @@ test("ToAPIs wan3.0-video queues one uncorrelated text-to-video task and reopens
 			prompt_extend: true,
 			disable_nsfw: false,
 			model,
-			prompt,
+			...(draftPrompt && { prompt }),
+			...(framed && { image_with_roles }),
+			metadata: { negative_prompt: negative },
 		};
 		// No business ID: ToAPIs offers no lookup on this page.
-		expect(reply.preview).toEqual(body);
+		expect(reply.preview).toEqual({
+			...body,
+			...(framed && {
+				image_with_roles: image_with_roles.map(({ role }, i) => ({ role, url: labels[i] })),
+			}),
+			metadata: { negative_prompt: "No rain [URL hidden]" },
+		});
+		expect(JSON.stringify(reply)).not.toContain("sig=private");
 		const panel = page.getByRole("region", { name: "Review", exact: true });
 		for (const sentence of [eligibility, lookup, count, container])
 			await expect(panel.getByText(sentence, { exact: false })).toBeVisible();
-		await expect(
-			panel.getByText(/verified ToAPIs representative for text-to-video with a ratio/),
-		).toBeVisible();
+		if (framed) {
+			expect(reply.frames).toEqual(labels);
+			await expect(panel.getByText(/only frame example.*adaptive.*reference assets/)).toBeVisible();
+			await expect(
+				panel.getByText(`representative for ${operation} in offline fixtures`, { exact: false }),
+			).toBeVisible();
+			await expect(panel).not.toContainText("30 MB");
+		} else
+			await expect(
+				panel.getByText(/verified ToAPIs representative for text-to-video with a ratio/),
+			).toBeVisible();
 		await expect(panel.getByText(/H\.264\/AAC MP4 files up to 30 seconds.+1 second/)).toBeVisible();
 		await expect(panel.getByText(/1,920 px per edge and 2,073,600 total pixels/)).toBeVisible();
 		await expect(
@@ -173,8 +243,8 @@ test("ToAPIs wan3.0-video queues one uncorrelated text-to-video task and reopens
 		const draftRequest = {
 			draft: {
 				model,
-				operation: "text-to-video",
-				prompt: ` ${prompt} `,
+				operation,
+				prompt: draftPrompt,
 				options: {
 					duration: 8,
 					resolution: "720p",
@@ -182,13 +252,15 @@ test("ToAPIs wan3.0-video queues one uncorrelated text-to-video task and reopens
 					audio: true,
 					watermark: false,
 					prompt_extend: true,
+					"metadata.negative_prompt": `  ${negative}  `,
 				},
+				...(framed && { frames }),
 			},
 			operationKey: {
 				provider: "toapis",
 				model,
 				route: "POST /v1/videos/generations",
-				operation: "text-to-video",
+				operation,
 			},
 			count: 1,
 			retryLimit: 0,
@@ -228,6 +300,15 @@ test("ToAPIs wan3.0-video queues one uncorrelated text-to-video task and reopens
 		const job = page.locator(`#job-${jobId}`);
 		await expect(page).toHaveURL(`${origin}/jobs#job-${jobId}`);
 		await expect(job.getByText("Completed", { exact: true })).toBeVisible({ timeout: 25_000 });
+		if (framed) {
+			await expect(job).not.toContainText("Fallback pricing unknown.");
+			expect(await page.content()).not.toMatch(
+				/first\.example|last\.example|private-first|private-last/,
+			);
+			expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(
+				/first\.example|last\.example|private-first|private-last/,
+			);
+		}
 		await job.getByRole("link", { name: "Open saved video" }).click();
 		const gallery = `${origin}/gallery/${jobId}`;
 		await expect(page).toHaveURL(gallery);
@@ -282,4 +363,4 @@ test("ToAPIs wan3.0-video queues one uncorrelated text-to-video task and reopens
 		await rm(directory, { recursive: true, force: true });
 		await rm(cacheHome, { recursive: true, force: true });
 	}
-});
+}

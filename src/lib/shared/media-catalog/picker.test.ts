@@ -46,10 +46,12 @@ test("every derived image row sits in exactly one picker group: Queue when any o
 	expect(ofProvider(reviewOnlyImageRows, "poyo")).toHaveLength(39);
 	expect(queued).toContain("nano-banana-3");
 	const held = ofProvider(reviewOnlyImageRows, "toapis");
-	expect(held).toHaveLength(9);
-	for (const model of ["doubao-seedream-5-0-lite", "doubao-seedream-5-0-pro-global", "muse-image"])
+	expect(held).toHaveLength(8);
+	for (const model of ["doubao-seedream-5-0-lite", "muse-image"])
 		expect(held.some((row) => row.model === model)).toBe(true);
-	expect(ofProvider(queueImageRows, "toapis")).toHaveLength(34);
+	const offered = ofProvider(queueImageRows, "toapis");
+	expect(offered).toHaveLength(35);
+	expect(offered.some((row) => row.model === "doubao-seedream-5-0-pro-global")).toBe(true);
 	for (const provider of ["poyo", "toapis"])
 		expect(
 			ofProvider(queueImageRows, provider).length +

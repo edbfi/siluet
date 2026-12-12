@@ -1,7 +1,9 @@
-// The reviewed rules a ToAPIs body is checked by (G10a D3): one per field whose page types custom
-// sizes or a typed ratio beside its listed values, bound to the page's digest. The server and the
-// deriver read them; the browser checks the same limits through each field's `custom` or `ratio`.
+// ToAPIs body rules for custom sizes, typed ratios and nested options (G10a D3).
+// Each check is bound to the exact page digest and operation. The browser offers the
+// corresponding enum, range or ratio, never a free-form object.
+
 import { customSizeError, typedRatioError } from "../custom-size";
+import { promptOptimizationWire } from "../prompt-optimization";
 import type { ReviewedRule } from "../schema";
 import { toapisAdmittedPages } from "./descriptors";
 
@@ -58,8 +60,51 @@ const sequentialRules = toapisAdmittedPages.flatMap((page): ReviewedRule[] => {
 	];
 });
 
+// A descriptor re-pin needs a fresh review of Standard before it inherits this rule.
+const reviewedPromptPages = new Map([
+	["doubao-seedream-4-5", "4ed5f0ff1f68fa39e0138a390a15475d85e358c3ebfab17893bc17c794c4c671"],
+	["doubao-seedream-5-0", "d18e46bb8782f56e10e99a7bcff4c22a4b8c0d4213e20c3d606b64a8ebb99b07"],
+	["doubao-seedream-5-0-pro", "23663c392970a3a054edd9d98577769d44241fd1dc13aee142955956bf53fb0b"],
+	[
+		"doubao-seedream-5-0-pro-global",
+		"23663c392970a3a054edd9d98577769d44241fd1dc13aee142955956bf53fb0b",
+	],
+]);
+
 const fieldRules = toapisAdmittedPages.flatMap((page) =>
 	page.fields.flatMap((field): ReviewedRule[] => {
+		// Only the reviewed mode is selectable. The same wire on 4.0 remains a held construct.
+		if (field.wire === promptOptimizationWire && field.kind === "enum") {
+			const schemaSha256 = reviewedPromptPages.get(page.models[0]);
+			if (schemaSha256 !== page.markdownSha256) return [];
+			return [
+				{
+					id: `toapis ${page.models[0]} optimize_prompt_options`,
+					model: page.models[0],
+					models: page.models.filter((model) => reviewedPromptPages.get(model) === schemaSha256),
+					operations: [
+						"text-to-image",
+						"reference-image-edit",
+						...(page.sequential ? ["sequential-image-set"] : []),
+					],
+					source: "catalog",
+					schemaSha256,
+					field: "optimize_prompt_options",
+					constructs: ["nested object"],
+					quote: field.quote.quote,
+					check: (value) =>
+						typeof value === "object" &&
+						value !== null &&
+						!Array.isArray(value) &&
+						Object.keys(value).length === 1 &&
+						Object.hasOwn(value, "mode") &&
+						"mode" in value &&
+						value.mode === "standard"
+							? null
+							: 'must contain only mode "standard"',
+				},
+			];
+		}
 		const range = field.custom && "range" in field.custom ? field.custom.range : undefined;
 		const ratio = field.customRatio;
 		if (!range && !ratio) return [];

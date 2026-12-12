@@ -34,6 +34,7 @@ import { css } from "#styled-system/css";
 type Value = string | number | boolean;
 let {
 	row,
+	guidance = false,
 	onchange,
 	options = $bindable(),
 	ratioSource = $bindable("default"),
@@ -42,6 +43,7 @@ let {
 	errors = {},
 }: {
 	row: VideoComposerRow;
+	guidance?: boolean;
 	onchange: () => void;
 	/** One value per field the row sends; an empty optional field is left out. */
 	options: Record<string, Value>;
@@ -209,7 +211,8 @@ const choice = css({
 						{#each values as value (String(value))}
 							<option
 								value={String(value)}
-								disabled={!selectableValue(row, options, field.wire, value as Value)}
+								disabled={(guidance && field.wire === "duration" && Number(value) > 15) ||
+									!selectableValue(row, options, field.wire, value as Value)}
 							>
 								{frameValueLabel(field.wire, value as Value)}
 							</option>
@@ -312,7 +315,8 @@ const choice = css({
 						</p>
 					{:else if field.optional}
 						<p class={requestHelp}>
-							{boundedSeedHint(field) ??
+							{field.omitted ??
+								boundedSeedHint(field) ??
 								`Leave empty to let ${row.key.provider === "toapis" ? "ToAPIs" : "Poyo.ai"} choose.`}
 						</p>
 					{/if}

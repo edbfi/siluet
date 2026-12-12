@@ -5,7 +5,7 @@ export const seedream50ProPage: AdmittedPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/seedream-5.0-pro/generation",
 	accessed: "2026-12-09",
 	markdownSha256: "23663c392970a3a054edd9d98577769d44241fd1dc13aee142955956bf53fb0b",
-	models: ["doubao-seedream-5-0-pro"],
+	models: ["doubao-seedream-5-0-pro", "doubao-seedream-5-0-pro-global"],
 	status: {
 		names: [
 			{
@@ -132,15 +132,10 @@ export const seedream50ProPage: AdmittedPage = {
 		},
 		{
 			wire: "metadata.optimize_prompt_options",
-			kind: "construct",
-			quote: {
-				line: 152,
-				quote: "Prompt optimization options",
-			},
-			gap: {
-				state: "pending",
-				reason: "uses nested object",
-			},
+			kind: "enum",
+			quote: { line: 155, quote: "- `mode` (string): Optimization mode, supports `standard`" },
+			values: ["standard"],
+			optional: true,
 		},
 		{
 			wire: "metadata.watermark",

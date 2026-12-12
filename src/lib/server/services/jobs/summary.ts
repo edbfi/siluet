@@ -30,6 +30,7 @@ import {
 	seedanceImageAudioSlots,
 	seedanceReferenceLabel,
 } from "../../../shared/video-studio/seedance-references";
+import { toapisWanFrame } from "../../../shared/video-studio/wan-frames";
 import type { SlotOutcome } from "../../db/file-attempt";
 import {
 	cycleSpan,
@@ -52,6 +53,7 @@ import {
 	contractSetSave,
 	contractShared,
 	contractSources,
+	contractWanVideo,
 } from "../queue/contract";
 import { linksExpireAt } from "./result-window";
 
@@ -214,6 +216,7 @@ type MediaKind =
 	| "source"
 	| "reference"
 	| "mini-image"
+	| "wan-video"
 	| "mini-video"
 	| "mini-image-audio"
 	| "other";
@@ -224,6 +227,7 @@ function mediaKind(job: ImageJob, video: boolean): MediaKind {
 	if (!video) return "reference";
 	// A Poyo.ai frame job (G8, G8c) stores its frames in its contract, and a reference job (G8b) how
 	// many references it sent.
+	if (job.provider === "poyo" && contractWanVideo(job.contract)) return "wan-video";
 	if (job.provider !== "toapis")
 		return contractFrames(job.contract)
 			? "frame"
@@ -238,6 +242,8 @@ function mediaKind(job: ImageJob, video: boolean): MediaKind {
 	return keyframeOperations.includes(job.operation) ? "frame" : "other";
 }
 const mediaRejections: Record<MediaKind, string> = {
+	"wan-video":
+		"Poyo.ai could not use the reference video and created no task. Check that the link is public and points to an MP4 or MOV clip lasting 1–15 seconds at 16 fps or more.",
 	frame:
 		"ToAPIs refused a frame before creating a task. Check that each URL is publicly reachable, points to a readable still image within 30 MB, and has no credentials.",
 	source:
@@ -264,6 +270,7 @@ const unreadableMedia: Record<MediaKind, string | null> = {
 	source: "The provider could not read the source clip.",
 	reference: "The provider could not read one or more reference images.",
 	"mini-image": null,
+	"wan-video": null,
 	"mini-video": null,
 	"mini-image-audio": null,
 	other: null,
@@ -500,6 +507,9 @@ export function summarizeJob(
 			const fileAdvice = "Use still JPEG or PNG files.";
 			message = `Poyo.ai could not use a reference image and created no task. ${referenceUploads?.allLocal ? fileAdvice : `Check that each public link points to a readable still image. ${fileAdvice}`}`;
 		} else if (job.provider === "poyo" && kind === "frame") message = poyoFrameRejection(job);
+		else if (toapisWanFrame(job))
+			message =
+				"ToAPIs refused a frame before creating a task. Check that each frame link is public and points to a readable still image.";
 		else if (
 			job.provider === "toapis" &&
 			kind === "frame" &&
@@ -597,6 +607,8 @@ export function summarizeJob(
 	if (library === "saved" && layerCount !== undefined) message = layerCountText(layerCount);
 	const cycle = trackingCycle(job, note, now);
 	const referenceKind = video && contractSeedanceReferenceKind(job.contract);
+	const wanVideo =
+		referenceCount === 1 && job.provider === "poyo" && contractWanVideo(job.contract);
 	// The image-and-audio key names its slots from its stored per-medium counts (G11c).
 	const mediaCounts = video ? contractMediaCounts(job.contract) : undefined;
 	return {
@@ -629,7 +641,9 @@ export function summarizeJob(
 			references: Array.from({ length: referenceCount }, (_, index) =>
 				referenceKind
 					? seedanceReferenceLabel(referenceKind, index + 1, referenceCount)
-					: poyoReferenceLabel(index + 1),
+					: wanVideo
+						? "Reference video"
+						: poyoReferenceLabel(index + 1),
 			),
 		}),
 		...(mediaCounts && {

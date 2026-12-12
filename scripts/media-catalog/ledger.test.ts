@@ -332,11 +332,12 @@ test.each(providers)(
 			// and the G11a admission review seedance-2-ext's text key, and the Wan 3.0 amendment
 			// wan3.0-video's, and rule 3 grok-video-1.5's and happyhorse-1.1's, and batch 2 kling-v3's.
 			// M6 adds Qwen Image 3.0's local still WebP edit on ToAPIs.
-			// Its text-to-image operation qualifies ToAPIs image free text.
-			review: provider === "poyo" ? 16 : 20,
-			queue: provider === "poyo" ? 16 : 20,
-			partialOptions: provider === "poyo" ? 16 : 20,
-			addedSinceBaseline: provider === "poyo" ? 14 : 18,
+			// Its text-to-image operation qualifies ToAPIs image free text. Seedream 4.5 qualifies nested objects.
+			// Wan 3.0 adds two verified Standard frame operations.
+			review: provider === "poyo" ? 17 : 23,
+			queue: provider === "poyo" ? 17 : 23,
+			partialOptions: provider === "poyo" ? 17 : 23,
+			addedSinceBaseline: provider === "poyo" ? 15 : 21,
 		});
 	},
 );

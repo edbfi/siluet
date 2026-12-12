@@ -37,6 +37,7 @@ import {
 	type SeedanceMediaCounts,
 	seedanceReferenceKind,
 } from "../../../shared/video-studio/seedance-references";
+import { wanGuidance } from "../../../shared/video-studio/wan-guidance";
 import { textFrameIssuers } from "../../providers/poyo/text-frame-calibrations";
 import {
 	type TextFrameIssuer,
@@ -148,12 +149,14 @@ export function videoJobContract(
 		frames,
 		shared,
 		references,
+		referenceVideo,
 		frameAllowance,
 		frameCell,
 	}: {
 		frames?: readonly FrameRole[];
 		shared?: Readonly<Record<string, number>>;
 		references?: number;
+		referenceVideo?: boolean;
 		frameAllowance?: FrameAllowance;
 		frameCell?: { resolution: "1080p"; aspect_ratio: string };
 	} = {},
@@ -168,6 +171,7 @@ export function videoJobContract(
 		result: { envelope: poyoVideoAdapter, responseModel: "none" },
 		...(frames?.length && { frames }),
 		...(references && { references }),
+		...(referenceVideo && { referenceVideo: true }),
 		...(shared && Object.keys(shared).length && { shared }),
 		...(frameAllowance && { frameAllowance }),
 		...(frameCell && { frameCell }),
@@ -349,6 +353,24 @@ export function contractReferences(contract: string | null): number | undefined 
 	}
 }
 
+/** Older Wan reference claims contain only images. Never infer a video's role from the URL or count. */
+export function contractWanVideo(contract: string | null) {
+	if (!contract) return false;
+	try {
+		const stored = JSON.parse(contract) as StoredContract;
+		return (
+			stored.v === 1 &&
+			stored.adapter === poyoVideoAdapter &&
+			stored.referenceVideo === true &&
+			stored.references === 1 &&
+			!!stored.operationKey &&
+			wanGuidance(stored.operationKey)
+		);
+	} catch {
+		return false;
+	}
+}
+
 /** The frame roles a stored video contract holds, or undefined, never throwing. */
 export function contractFrames(contract: string | null): FrameRole[] | undefined {
 	if (contract === null) return undefined;
@@ -444,6 +466,7 @@ type StoredContract = {
 	formats?: { sent?: unknown; expected?: unknown };
 	frames?: unknown;
 	references?: unknown;
+	referenceVideo?: unknown;
 	mediaCounts?: unknown;
 	frameAllowance?: unknown;
 	frameCell?: Readonly<Record<string, unknown>>;

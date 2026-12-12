@@ -40,7 +40,8 @@ const textAndReferenceOptions: readonly VerifiedOptions[] = rows
 	.map((row) => ({
 		key: row.key,
 		offered: offeredToapisVideo(row),
-		...(row.key.operation === "text-to-video" && row.cells && { cells: row.cells }),
+		...(row.cells &&
+			(row.key.operation === "text-to-video" || row.cells.held.length) && { cells: row.cells }),
 	}));
 
 /**
@@ -464,7 +465,7 @@ function wan26Options(): DerivedOption[] {
 /**
  * Wan 3.0's documented text options on the `ratio` wire (G11a Wan 3.0 amendment). `adaptive`, the
  * page's default ratio (65), is a documented cell the composer leaves out; smart duration `-1` (61)
- * has no output bound; `metadata.negative_prompt` (149) is free text the family has not qualified.
+ * has no output bound. The optional negative prompt (143–151) has no documented length limit.
  * The `seconds`, `aspect_ratio` and `generate_audio` aliases are the same options.
  */
 function wanOptions(): DerivedOption[] {
@@ -825,7 +826,16 @@ export function toapisVideoCoverageRows(
 				...coverageRow(row),
 				pending: stale ? [`G11a: ${stale}`] : [],
 				...(stale && { countHeld: true as const }),
-				options: [...admitted],
+				options: admitted.map((option) =>
+					row.frames && option.field === "prompt"
+						? {
+								...option,
+								default: unresolved(
+									"frames satisfy the input requirement, so the prompt may be omitted",
+								),
+							}
+						: option,
+				),
 			};
 		const text = row.key.operation === "text-to-video";
 		// Text and the image-and-audio key (G11c) hold both Auto durations under question 11.

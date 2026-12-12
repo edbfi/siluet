@@ -49,6 +49,7 @@ const priceReasons = {
 	"expired-feed": "The local rate evidence is 30 days old or older.",
 	"invalid-clock": "The current time does not match the local rate evidence.",
 	"rate-unavailable": "No local rate is available for this request.",
+	"billed-seconds-unknown": "Poyo.ai publishes a rate per billed second.",
 	"token-usage-unknown": "The total depends on token usage.",
 	"count-unpriced": "Billing for more than one image is not documented.",
 	"count-unestimated": "No local estimate is available for more than one image.",
@@ -105,7 +106,9 @@ export function reviewReserve(
 
 export function reviewPriceExpiry(estimate: PriceEstimate | undefined): number | undefined {
 	const expiry =
-		estimate?.status === "unknown" ? estimate.advertisedUnitRate?.expiresAt : estimate?.expiresAt;
+		estimate?.status === "unknown"
+			? (estimate.advertisedUnitRate?.expiresAt ?? estimate.advertisedSecondRate?.expiresAt)
+			: estimate?.expiresAt;
 	if (expiry !== undefined) return parsePricingInstant(expiry);
 }
 

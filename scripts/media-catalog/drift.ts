@@ -29,6 +29,7 @@ import { exampleContainerReviews } from "../../src/lib/server/providers/poyo/exa
 import { poyoLayerEvidence } from "../../src/lib/server/providers/poyo/layer-evidence";
 import { measuredSaves } from "../../src/lib/server/providers/poyo/measured-saves";
 import { retiredPoyoVideoPages } from "../../src/lib/server/providers/poyo/retired-video";
+import { wanGuidanceMaker } from "../../src/lib/server/providers/poyo/wan-guidance";
 import { seedancePricingGuide } from "../../src/lib/server/providers/toapis/flash-edit";
 import {
 	assertKlingInventoryPins,
@@ -306,7 +307,7 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 			{
 				from: "Model Capabilities",
 				to: "Prompt Tips",
-				sha256: "6119d0c2bfac23efd11cb5dd63c8cf38a4c4238f428963fcf15e0aef966468b7",
+				sha256: wanGuidanceMaker.capabilities,
 			},
 			{
 				from: "I2V (First Frame / First and Last Frames)",
@@ -318,12 +319,12 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 				to: "2. Reference file or web page",
 				wanExamples: true,
 				tableCells: true,
-				sha256: "2f637592aa25dfacc6f82100cb31bab4b899e482b5d069040fbb13a95c2eaa36",
+				sha256: wanGuidanceMaker.guidance,
 			},
 			{
 				from: "Input media",
 				to: "Billing and rate limits",
-				sha256: "0af6616aed0ac8e8ca0cc0ec8d472167ffb5f01a3f02dae4cc9996152355dc1e",
+				sha256: wanGuidanceMaker.media,
 			},
 		],
 	},
@@ -371,22 +372,28 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 			{
 				from: "Wan3.0 is an All-in-One",
 				to: "Prerequisites",
-				sha256: "2319c6a3a3c7db15ed31cd06b7f56108e1cc3742edd548e6fc3583c3d3cb6b8a",
+				sha256: wanGuidanceMaker.intent,
 			},
 			{
 				from: "media array (Conditionally required)",
 				to: "url string (Required)",
-				sha256: "450fc0ed84566156e752b619b3e8490ec3451db71347b70e614d1e80ada72969",
+				sha256: wanGuidanceMaker.roles,
 			},
 			{
 				from: "resolution string (Optional)",
 				to: "duration integer (Optional)",
-				sha256: "4493643e1cfb188cfee906722d51e317a8ccb30493d73f2db2bc2aa87085ee7f",
+				sha256: wanGuidanceMaker.resolution,
 			},
 			{
 				from: "Reference-based Video Generation Pass in",
 				to: "curl --location",
-				sha256: "a2579161fcc057b68f7f29fa4da368b1d2a5fb76e681ec1143f0eead84a97fea",
+				sha256: wanGuidanceMaker.example,
+			},
+			{
+				// G8e: output H.264 MP4 and the maker’s usage.duration with reference video.
+				from: "video_url string The URL of the generated video.",
+				to: "request_id string",
+				sha256: wanGuidanceMaker.result,
 			},
 		],
 	},

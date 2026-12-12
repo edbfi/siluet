@@ -4,6 +4,7 @@
 // the row's combinations and offered frame cells (the server also refuses its held cells), and its
 // prompt limit. The server then re-validates the body against both pinned schemas.
 import { fieldLabel } from "../image-studio/derived";
+import { parseReferenceUrl } from "../image-studio/references";
 import { combinationApplies, refusedBy } from "../media-catalog/combination";
 import { nearestTier, tierField, verifiedRatio } from "../media-catalog/largest-output";
 import type { VideoComposerRow, VideoQueueRow } from "../media-catalog/queue-row";
@@ -26,7 +27,6 @@ import {
 	type PromptLimit,
 	promptProblem,
 } from "./prompt-limit";
-
 import {
 	seedanceCrossMediaRepeat,
 	seedanceImageAudioCountError,
@@ -34,6 +34,7 @@ import {
 	seedanceReferenceProblem,
 	seedanceVideoReferenceCountError,
 } from "./seedance-references";
+import { wanGuidance } from "./wan-guidance";
 
 export const isMiniTextVideo = (key: QueueKey) => sameQueueKey(key, miniTextKey);
 
@@ -49,6 +50,7 @@ export type DerivedVideoDraft = {
 	frames?: string[];
 	/** A reference row's public media URLs, in the order sent (G8b, G11c). */
 	references?: string[];
+	referenceVideo?: string;
 };
 
 type Errors = Partial<Record<string, string>>;
@@ -58,6 +60,7 @@ export type DerivedVideoValidation =
 
 const draftKeys = ["model", "operation", "prompt", "options"];
 const frameDraftKeys = [...draftKeys, "frames"];
+const videoDraftKeys = [...draftKeys, "referenceVideo"];
 const referenceDraftKeys = [...draftKeys, "references"];
 const toapisFrameRole = { start: "first_frame", end: "last_frame" } as const;
 
@@ -141,7 +144,18 @@ export function validateDerivedVideoDraft(
 	row: VideoComposerRow,
 	value: unknown,
 ): DerivedVideoValidation {
-	const keys = row.frames ? frameDraftKeys : row.references ? referenceDraftKeys : draftKeys;
+	const guidance =
+		plain(value) &&
+		Object.hasOwn(value, "referenceVideo") &&
+		!!row.references &&
+		wanGuidance(row.key);
+	const keys = guidance
+		? videoDraftKeys
+		: row.frames
+			? frameDraftKeys
+			: row.references
+				? referenceDraftKeys
+				: draftKeys;
 	if (
 		!plain(value) ||
 		Object.keys(value).length !== keys.length ||
@@ -170,11 +184,15 @@ export function validateDerivedVideoDraft(
 		errors.prompt = `Remove ${row.prompt.refuses.map((sequence) => `“${sequence}”`).join(" and ")} from the prompt: ToAPIs refuses them for this model.`;
 	const chosen: Record<string, Value> = {};
 	for (const field of row.fields) {
-		const given = options[field.wire];
-		// Clearing a ToAPIs scalar removes its key. Reject an explicitly supplied empty string there.
+		const value = options[field.wire];
+		const given =
+			field.wire === "metadata.negative_prompt" && typeof value === "string" ? value.trim() : value;
+		// A cleared negative prompt is omitted. ToAPIs numbers and switches still reject an empty string.
 		if (
 			!Object.hasOwn(options, field.wire) ||
-			(field.optional && given === "" && row.key.provider !== "toapis")
+			(field.optional &&
+				given === "" &&
+				(row.key.provider !== "toapis" || field.kind === "free-text"))
 		) {
 			if (!field.optional) errors[field.wire] = fieldError(field, undefined) as string;
 			continue;
@@ -230,7 +248,13 @@ export function validateDerivedVideoDraft(
 	// A reference row's URLs, in the order sent: trimmed and sent exactly, never opened (G8b). The
 	// row offers its own documented maximum, so H3 Max refuses a tenth.
 	let references: string[] | undefined;
-	if (row.references) {
+	let referenceVideo: string | undefined;
+	if (guidance) {
+		if (typeof value.referenceVideo === "string") referenceVideo = value.referenceVideo.trim();
+		if (!referenceVideo || !parseReferenceUrl(referenceVideo))
+			errors.referenceVideo = "Enter a public HTTP or HTTPS video URL without credentials.";
+		if (Number(chosen.duration) > 15) errors.duration = "Choose 2–15 seconds for video guidance.";
+	} else if (row.references) {
 		const given = value.references;
 		const kind = seedanceReferenceKind(row.key);
 		if (!Array.isArray(given) || !Array.from(given).every((entry) => typeof entry === "string"))
@@ -271,6 +295,7 @@ export function validateDerivedVideoDraft(
 			options: chosen,
 			...(frames && { frames }),
 			...(references && { references }),
+			...(referenceVideo && { referenceVideo }),
 		},
 	};
 }
@@ -294,7 +319,9 @@ export function buildDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDra
 			...options,
 			...(row.frames && frameInput(row.frames, draft.frames ?? [])),
 			// A reference row's links, in order, on its reference wire (G8b).
-			...(row.references && { [row.references.wire]: draft.references ?? [] }),
+			...(draft.referenceVideo !== undefined
+				? { reference_video_urls: [draft.referenceVideo] }
+				: row.references && { [row.references.wire]: draft.references ?? [] }),
 			...(row.fixed as Record<string, Value> | undefined),
 			// A closed-absent row omits the field after its acknowledgement (spec, D4).
 			...(row.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),
@@ -304,7 +331,8 @@ export function buildDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDra
 
 /** The reviewed fields sent to ToAPIs' unified video route. */
 export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDraft) {
-	const options = Object.fromEntries(
+	// Only the reviewed scalar can create metadata. Never expand arbitrary dotted paths.
+	const { "metadata.negative_prompt": negative, ...options } = Object.fromEntries(
 		row.fields
 			.filter(({ wire }) => Object.hasOwn(draft.options, wire))
 			.map(({ wire }) => [wire, draft.options[wire]]),
@@ -316,7 +344,8 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 		...options,
 		...row.fixed,
 		model: row.key.model,
-		prompt: draft.prompt,
+		...((draft.prompt !== "" || !row.prompt.optional) && { prompt: draft.prompt }),
+		...(typeof negative === "string" && { metadata: { negative_prompt: negative } }),
 		...(row.frames &&
 			frames && {
 				image_with_roles: row.frames.map(({ role }, i) => ({

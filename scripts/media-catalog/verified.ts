@@ -21,7 +21,10 @@ import {
 	h3MaxOperation,
 	releasedOperations,
 } from "../../src/lib/shared/media-catalog/registry";
-import { seedream55Page } from "../../src/lib/shared/media-catalog/toapis/seedream-5.5";
+import {
+	seedream55Page,
+	standardPromptSupported,
+} from "../../src/lib/shared/media-catalog/toapis/seedream-5.5";
 import { type OfferedCells, rectangular } from "../../src/lib/shared/video-studio/cells";
 import { seedanceMediaWires } from "../../src/lib/shared/video-studio/seedance-references";
 import type { DerivedRow } from "./derive";
@@ -105,6 +108,7 @@ const toapisSeedream: Record<string, Offered> = {
 	resolution: { values: toapisSeedreamResolutions },
 	aspect_ratio: { values: poyoAspectRatios },
 	prompt: { maxCodePoints: 5000 },
+	...(standardPromptSupported && { optimize_prompt_options: { values: ["standard"] } }),
 	"metadata.output_format": { values: seedream55Page.outputFormat.values },
 	"metadata.background": { values: seedreamBackgrounds },
 	"metadata.watermark": { values: [false, true] },
@@ -175,12 +179,11 @@ export function queueRowOffered(
 export function derivedOffered(rows: readonly DerivedRow[], key: QueueKey) {
 	if (key.provider === "toapis") {
 		const video = toapisVideoQueueRowFor(key);
-		// A text row that holds frame cells (Wan 3.0) names them, as a Poyo.ai row does.
+		// A row that holds frame cells (Wan 3.0) names them, as a Poyo.ai row does.
 		if (video)
 			return {
 				offered: offeredToapisVideo(video),
-				...(video.key.operation === "text-to-video" &&
-					video.cells?.held.length && { cells: video.cells }),
+				...(video.cells?.held.length && { cells: video.cells }),
 			};
 		const row = toapisQueueRows().find(
 			(row) => row.key.model === key.model && row.key.operation === key.operation,

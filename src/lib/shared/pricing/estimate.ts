@@ -46,6 +46,7 @@ type UnknownReason =
 	| "invalid-clock"
 	| "rate-unavailable"
 	| "token-usage-unknown"
+	| "billed-seconds-unknown"
 	/** More than one image on a rate that does not read the count (multi-output image sets). */
 	| "count-unpriced"
 	/**
@@ -117,6 +118,12 @@ export type PriceEstimate =
 			status: "unknown";
 			reason: UnknownReason;
 			maxAttempts: number | null;
+			advertisedSecondRate?: {
+				credits: string;
+				sourceDate: string;
+				revision: string;
+				expiresAt: string;
+			};
 			advertisedUnitRate?: {
 				unit: "million-total-tokens";
 				usd: string;

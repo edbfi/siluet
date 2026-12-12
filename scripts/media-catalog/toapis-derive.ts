@@ -2,6 +2,7 @@
 // page descriptors, never from derive.ts. It writes the browser's picker projection of ToAPIs'
 // text-to-image IDs from the ledger and each page's key verdicts, in the compact format of
 // projection-tables.ts, and gives coverage each admitted page's typed rows.
+
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
@@ -11,6 +12,7 @@ import { imageCountFor } from "../../src/lib/shared/media-catalog/image-counts";
 import { largestOffered, tierField } from "../../src/lib/shared/media-catalog/largest-output";
 import type { ReviewOnlyRow } from "../../src/lib/shared/media-catalog/picker-row";
 import { tabulate } from "../../src/lib/shared/media-catalog/projection-tables";
+import { promptOptimizationWire } from "../../src/lib/shared/media-catalog/prompt-optimization";
 import { tabulateQueue } from "../../src/lib/shared/media-catalog/queue-fields-projection";
 import type {
 	QueueCombination,
@@ -170,7 +172,7 @@ function option(field: DescriptorField): DerivedOption {
 }
 
 /**
- * Each typed ToAPIs text-to-image row, as coverage reads it: the 34 admitted IDs and released
+ * Each typed ToAPIs text-to-image row, as coverage reads it: the 35 admitted IDs and released
  * Seedream 5.5, whose composer keeps its own offers until G10a-3.
  */
 export function toapisRows(): DerivedRow[] {
@@ -421,8 +423,9 @@ export const toapisQueueRows = (pages = toapisAdmittedPages): ToapisImageRow[] =
 /** A ToAPIs body's two closed, flat schemas: the body without `metadata`, and `metadata` itself. */
 export type ToapisRowSchemas = { readonly top: RowSchemas; readonly metadata: RowSchemas };
 
-/** A field's declaration: listed values, or a string the field's reviewed rule checks. */
+/** Nested objects and custom strings need a reviewed rule beside their declaration. */
 function declaration(field: QueueField, quote: string): Schema {
+	if (field.wire === promptOptimizationWire) return { type: "object", description: quote };
 	if (field.kind === "boolean") return { type: "boolean" };
 	if (field.kind === "free-text")
 		return { type: "string", minLength: 1, maxLength: field.maxLength };
@@ -439,7 +442,7 @@ function declaration(field: QueueField, quote: string): Schema {
 
 /**
  * One row's schemas: `model`, `prompt`, the D4 `false` and a pinned `n: 1` beside its top-level
- * fields, and its `metadata.*` fields apart. Both refuse any other key and any nested value.
+ * fields, and its `metadata.*` fields apart. Both refuse other keys. Nested values require a reviewed rule.
  */
 export function toapisSchemas(row: ToapisImageRow, page: AdmittedPage): ToapisRowSchemas {
 	const quote = (wire: string) =>

@@ -1,4 +1,5 @@
 import type { FilteringEvidence } from "./filtering";
+import { frameOperations } from "./frame-roles";
 import { imageRepresentatives } from "./image-verified";
 import type { QueueKey } from "./queue-row";
 import { miniTextKey } from "./toapis-mini";
@@ -34,6 +35,11 @@ const imageVerification = {
 		classOptionsOnly: true,
 		profile: "toapis-qwen-image-negative-prompt",
 		evidence: { d4: "open-absent" },
+	},
+	seedreamOptimization: {
+		classOptionsOnly: true,
+		profile: "toapis-seedream-prompt-optimization",
+		evidence: { d4: "declared" },
 	},
 	klingSet: {
 		profile: "poyo-kling-ordered-image-set",
@@ -103,6 +109,16 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		profile: "toapis-wan-text",
 		evidence: { d4: "declared" },
 	},
+	// G11b Standard exercises both role counts with uncorrelated recovery and verified Save.
+	...frameOperations.map(
+		(operation) =>
+			({
+				key: { ...wanTextKey, operation },
+				classes: ["frames", "enum", "integer", "boolean", "optional seed", "free text"],
+				profile: "toapis-wan-frames",
+				evidence: { d4: "declared" },
+			}) as const,
+	),
 	{
 		// `video_generation_mode` on the `aspect_ratio` wire with uncorrelated recovery and a
 		// `generation.task` acknowledgement (rule 3): a container settled by its own paid check.
@@ -166,6 +182,19 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		},
 		classes: ["boolean", "optional seed"],
 		profile: "wan3.0-text-to-video-generate",
+		evidence: { d4: "declared" },
+	},
+	{
+		// Only G8e's one-clip choice is verified. G8b image drafts retain their contract coverage.
+		key: {
+			provider: "poyo",
+			model: "wan3.0-reference-to-video",
+			route: "POST /api/generate/submit",
+			operation: "reference-to-video",
+		},
+		classes: ["reference video"],
+		profile: "wan3.0-video-guidance",
+		classOptionsOnly: true,
 		evidence: { d4: "declared" },
 	},
 	{

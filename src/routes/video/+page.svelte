@@ -96,6 +96,11 @@ import {
 } from "#lib/shared/video-studio/seedance.ts";
 import { seedanceReferenceKind } from "#lib/shared/video-studio/seedance-references.ts";
 import { unknownVideoPriceAcceptance } from "#lib/shared/video-studio/seedance-review.ts";
+import {
+	wanClipLimits,
+	wanGuidance,
+	wanIntentWarning,
+} from "#lib/shared/video-studio/wan-guidance.ts";
 import { css, cx } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
 import { goto } from "$app/navigation";
@@ -170,6 +175,10 @@ let ratioSource = $state<RatioSource>("default");
 // A derived frame row's public frame URLs by role, in this page's memory only (G8).
 let derivedFrames = $state<Record<string, string>>({ start: "", end: "" });
 // A reference row's public links, in the order sent, in this page's memory only.
+let referenceType = $state("image");
+let referenceVideo = $state("");
+const canGuide = $derived(!!derivedRow?.references && wanGuidance(derivedRow.key));
+const guidance = $derived(canGuide && referenceType === "video");
 let derivedReferences = $state<string[]>(
 	Array.from({ length: initialDerived?.references?.min ?? 0 }, () => ""),
 );
@@ -432,15 +441,17 @@ const size = $derived(promptSize(promptLimit, draft.prompt));
 // The row's own checks; an empty prompt keeps "Enter a video prompt." below.
 const derivedErrors = $derived.by(() => {
 	if (!derivedRow) return {};
-	const checked = validateDerivedVideoDraft(derivedRow, {
-		...createDerivedVideoDraft(
-			derivedRow,
-			draft.prompt || "x",
-			derivedFrameValues,
-			derivedRow.references ? derivedReferenceValues : undefined,
-		),
-		options: derivedOptions,
-	});
+	const template = createDerivedVideoDraft(
+		derivedRow,
+		draft.prompt || "x",
+		derivedFrameValues,
+		derivedRow.references ? derivedReferenceValues : undefined,
+	);
+	if (guidance) {
+		delete template.references;
+		template.referenceVideo = referenceVideo;
+	}
+	const checked = validateDerivedVideoDraft(derivedRow, { ...template, options: derivedOptions });
 	return checked.ok ? {} : checked.errors;
 });
 // Each frame field's own error, by role, as the frame fields show it.
@@ -544,6 +555,8 @@ function chooseDerived(provider: QueueKey["provider"], model: string, chosen: Vi
 	if (derivedRow) derivedOptions = createDerivedVideoDraft(derivedRow).options;
 	ratioSource = "default";
 	referenceFiles = [null];
+	referenceType = "image";
+	referenceVideo = "";
 	derivedReferences = derivedRow?.references
 		? Array.from({ length: derivedRow.references.min }, () => "")
 		: [];
@@ -908,11 +921,13 @@ async function act(queue: boolean, replay?: string) {
 									return stageSlot(index, queue);
 								}),
 							}),
-							...(derivedRow.references && {
-								references: derivedReferences.map((url, index) =>
-									localReferenceFiles && referenceFiles[index] ? stageSlot(index, queue) : url,
-								),
-							}),
+							...(guidance
+								? { referenceVideo }
+								: derivedRow.references && {
+										references: derivedReferences.map((url, index) =>
+											localReferenceFiles && referenceFiles[index] ? stageSlot(index, queue) : url,
+										),
+									}),
 						},
 						operationKey: derivedRow.key,
 						count: 1,
@@ -1201,6 +1216,9 @@ const frame = css({
 				>
 				<p class={style.note} id="prompt-help">
 					{promptError || `${size.used} of ${size.of.toLocaleString("en-US")} ${size.unit}`}
+					{#if guidance}
+						{wanIntentWarning}
+					{/if}
 				</p>
 				{#if derivedRow}
 					<!-- A fresh component per row, so a reset announced on one row never returns with it. -->
@@ -1224,7 +1242,35 @@ const frame = css({
 								limitNote={derivedRow.localFrames ? localFrameLimit : ""}
 							/>
 						{/if}
-						{#if derivedRow.references}
+						{#if canGuide}
+							<label class={requestField}
+								><span class={requestLabel}>Reference type</span>
+								<select class={requestControl} bind:value={referenceType} onchange={edit}>
+									<option value="image">Reference images</option>
+									<option value="video">Reference video</option>
+								</select></label
+							>
+						{/if}
+						{#if guidance}
+							<label class={requestField}
+								><span class={requestLabel}>Reference video</span>
+								<input
+									type="text"
+									inputmode="url"
+									autocomplete="off"
+									spellcheck="false"
+									class={requestControl}
+									required
+									bind:value={referenceVideo}
+									aria-describedby="wan-clip"
+									aria-invalid={!!referenceVideo && !!derivedErrors.referenceVideo}
+								>
+							</label>
+							<p class={style.note} id="wan-clip">
+								Queue sends the full video link to Poyo.ai.
+								{(referenceVideo && derivedErrors.referenceVideo) || wanClipLimits}
+							</p>
+						{:else if derivedRow.references}
 							<VideoReferenceFields
 								references={derivedRow.references}
 								kind={seedanceReferences}
@@ -1237,6 +1283,7 @@ const frame = css({
 							/>
 						{/if}
 						<DerivedVideoFields
+							{guidance}
 							onchange={edit}
 							row={derivedRow}
 							bind:options={derivedOptions}
@@ -1341,7 +1388,11 @@ const frame = css({
 						...(derivedRow
 							? frameRoleNames(derivedRow).map((role) => `${role}-help`)
 							: roles.map((role) => `${role}-help`)),
-						...(derivedRow?.references ? referenceHelpIds(derivedReferences.length) : []),
+						...(guidance
+							? ["wan-clip"]
+							: derivedRow?.references
+								? referenceHelpIds(derivedReferences.length)
+								: []),
 					].join(" ")}
 				>
 					{pendingWav ? "Review when ready" : "Review request"}
@@ -1412,13 +1463,15 @@ const frame = css({
 				{#if reviewed.references?.length}
 					<ul
 						class={cx(style.mediaList, style.detail)}
-						aria-label={seedanceReferences === "video"
-							? reviewed.references.length === 1
-								? "Video reference"
-								: "Video references"
-							: seedanceReferences === "image-audio"
-								? "Reference image and audio"
-								: "Reference images"}
+						aria-label={guidance
+							? "Reference video"
+							: seedanceReferences === "video"
+								? reviewed.references.length === 1
+									? "Video reference"
+									: "Video references"
+								: seedanceReferences === "image-audio"
+									? "Reference image and audio"
+									: "Reference images"}
 					>
 						{#each reviewed.references as reference (reference)}
 							<li>{reference}</li>
@@ -1450,6 +1503,19 @@ const frame = css({
 					</p>
 				{:else if reviewed.quote.status === "unknown"}
 					<p>Total unknown. {reviewPriceReason(reviewed.quote)}</p>
+					{#if reviewed.quote.advertisedSecondRate}
+						{@const rate = reviewed.quote.advertisedSecondRate}
+						<p>
+							Public rate · {rate.credits} credits per billed second ·
+							<a
+								href={`https://github.com/PoyoAPI/poyo-devtools/blob/${rate.revision}/artifacts/capability-catalog.json`}
+								rel="noreferrer"
+								>Poyo.ai, {rate.sourceDate.slice(0, 10)}</a
+							>
+							· Rate expires
+							<time datetime={rate.expiresAt}>{utcTime(Date.parse(rate.expiresAt))}</time>
+						</p>
+					{/if}
 					{#if reviewed.quote.advertisedUnitRate}
 						{@const rate = reviewed.quote.advertisedUnitRate}
 						<p>

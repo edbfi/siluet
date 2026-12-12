@@ -9,7 +9,7 @@ import {
 	framesWithReferences,
 	inputObligations,
 } from "./coverage";
-import { deriveRows } from "./derive";
+import { checkWanGuidance, deriveRows, pinned } from "./derive";
 import catalogSource from "./sources/poyo-ecfa180.json";
 
 const rows = deriveRows();
@@ -75,7 +75,17 @@ describe("G8b: 59 reference input items", () => {
 		});
 	});
 
-	test("24 video or audio reference items: reference_video_urls on 14 keys and reference_audio_urls on 10", () => {
+	test("Wan 3.0 guidance covers only one clip on each reference key", () => {
+		expect(
+			items
+				.filter((item) => item.option === "reference_video_urls" && item.model.startsWith("wan3.0"))
+				.map(({ model, values }) => [model, values]),
+		).toEqual([
+			["wan3.0-prime-reference-to-video", "2–5"],
+			["wan3.0-reference-to-video", "2–5"],
+		]);
+	});
+	test("the remaining public video and audio reference obligations", () => {
 		const media = items.filter((item) => item.slice === "P3 · video or audio references");
 		// 31c3c39 adds both on HappyWan, HappyWan Prime and MAGI-2: 17 and 13. Flux 3.1's reference
 		// key (2026-12-10) adds both: 18 and 14.
@@ -175,5 +185,31 @@ test("each frames-beside-references quote stands in its row's catalog image_urls
 			{ description?: string }
 		>;
 		expect([model, properties.image_urls?.description?.includes(quote)]).toEqual([model, true]);
+	}
+});
+
+test("G8e binds both input schemas, the role, OpenAPI and output evidence per key", () => {
+	checkWanGuidance(rows);
+	for (const model of ["wan3.0-reference-to-video", "wan3.0-prime-reference-to-video"]) {
+		const current = row(model);
+		const stale = "0".repeat(64);
+		for (const patch of [
+			{ catalog: stale },
+			{ rest: stale },
+			{ inputs: current.inputs.filter((input) => input !== "reference_video_urls") },
+		])
+			expect(() =>
+				checkWanGuidance(rows.map((entry) => (entry === current ? { ...entry, ...patch } : entry))),
+			).toThrow(model);
+		expect(() =>
+			checkWanGuidance(rows, {
+				...pinned,
+				manifest: { ...pinned.manifest, [String(current.spec)]: stale },
+			}),
+		).toThrow(model);
+		const pages = Object.fromEntries(
+			Object.entries(pinned.pages ?? {}).filter(([, page]) => !page.outputs?.[model]),
+		);
+		expect(() => checkWanGuidance(rows, { ...pinned, pages })).toThrow(model);
 	}
 });
