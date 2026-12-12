@@ -9,12 +9,16 @@ import type { ProviderId } from "../../shared/providers/connections";
  * "one 8K image about 2.5 minutes", pinned page snapshot `7231163a…`), the same 2× the 600 s
  * video window gives Poyo.ai's "Videos: 90-300 seconds".
  *
- * ToAPIs: 300 s, because a status query is documented as free. `tasks/image-status.md`
- * (SHA-256 `b04bbdc8678308b8bb12f54e6538b4c95b8f8a27f2a85102bf3f1d02f3df163a`), "Billing Status and
- * Spend Tracking": "These billing rules apply to image-task queries across models and channels."
- * … "Querying does not charge, add charges, refund, or recalculate using current model prices."
- * Queries have their own rate bucket (`rate-limits/async-tasks.md`, `c4d45942…`: "asynchronous
- * task status queries … 3,000" RPM).
+ * ToAPIs: 300 s under G13c. The guide cited in that decision (`tasks/image-status.md`,
+ * `b04bbdc8…`) described queries across models and channels as free. The 2026-12-11 guide
+ * (`6dca954ba6183d5f22e30727f51f420ba2dcfe80988aca5ee2e14d9925e81a6f`, lines 445–455)
+ * says querying does not charge within the section for models that support the billing
+ * mode described there. The 2026-12-10 pin (`0b5564d8…`) already used that scope.
+ * Query charges outside it are undocumented.
+ * The guide illustrates a 120 s polling wait and recommends 5–10 s or slower with jitter
+ * and honoring Retry-After (470–475, 530). Queries have their own bucket:
+ * `rate-limits/async-tasks.md` (`e2caf22b…`, 2026-12-11, line 23) lists 3,000 RPM for
+ * the default group.
  *
  * Poyo.ai: 300 s, by the owner's direction (2026-12-01) to check for 5 minutes and keep
  * checking in cycles (G13e). `status.md` (`05a97f39a230efc7233ec8bb0e5d7711ef0002f0d4b802d6cd9a818a670f4ef0`),

@@ -26,6 +26,7 @@ type ReviewInput = Readonly<{
 type ImageFields = Readonly<
 	{
 		prompt?: string;
+		metadata?: Readonly<Record<string, unknown>>;
 		image_urls?: readonly string[];
 		reference_image_urls?: readonly string[];
 	} & Record<string, unknown>
@@ -66,9 +67,13 @@ export function createImageReview(
 	const slot = (index: number) =>
 		references[index]?.kind === "file" ? "[local image]" : "[remote URL hidden]";
 	const offset = urls?.length ?? 0;
+	const negativePrompt = fields.metadata?.negative_prompt;
 	const safeFields: ImageFields = {
 		...fields,
 		...(prompt !== undefined && { prompt: redactPrompt(prompt) }),
+		...(typeof negativePrompt === "string" && {
+			metadata: { ...fields.metadata, negative_prompt: redactPrompt(negativePrompt) },
+		}),
 		...(urls && { image_urls: urls.map((_, index) => slot(index)) }),
 		...(guides && { reference_image_urls: guides.map((_, index) => slot(offset + index)) }),
 	};

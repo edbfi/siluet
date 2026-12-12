@@ -64,12 +64,6 @@ import {
 	rowPromptLimit,
 	validateDerivedVideoDraft,
 } from "#lib/shared/video-studio/derived-video.ts";
-import {
-	firstFrameBasis,
-	firstFrameFramingFor,
-	firstFrameOperation,
-	firstFrameShapeLimit,
-} from "#lib/shared/video-studio/first-frame-framing.ts";
 import { frameShapeRefusal } from "#lib/shared/video-studio/frame-shape.ts";
 import {
 	h3CombinedMediaMessage,
@@ -575,13 +569,9 @@ const extensionOnly = $derived(
 );
 const extensionReview = $derived(extensionSelected || extensionOnly ? extensionHold : undefined);
 const heldReview = $derived(extensionReview ?? reviewOnly);
-const firstFrame = $derived(
-	firstFrameFramingFor(reviewOnly?.model ?? currentModel, firstFrameOperation),
-);
+const firstFrame = $derived(data.firstFrameGuidance.get(reviewOnly?.model ?? currentModel));
 const reviewOnlyFraming = $derived(
-	reviewOnly?.provider === "poyo" && firstFrame?.source
-		? `${firstFrameBasis(firstFrame)} Siluet has a starting-frame range at ${firstFrame.tiers.join(" and ")}.${firstFrame.provider ? "" : " Poyo.ai has yet to confirm the same output dimensions for its route."}`
-		: undefined,
+	reviewOnly?.provider === "poyo" ? firstFrame?.reviewDetail : undefined,
 );
 const queueOperationChoices = $derived([
 	...(derivedRow && (!poyo || !shippedPoyo.has(derivedRow.key.model))
@@ -852,7 +842,10 @@ function frameRefusal(status: number, answer: Record<string, unknown> | null) {
 		if (derivedRow.key.provider === "toapis")
 			return `The Starting frame is ${width} × ${height} px. Choose a file with an aspect ratio between 2:5 and 5:2.`;
 		const { model, operation } = derivedRow.key;
-		const shape = firstFrameShapeLimit(model, operation, tier);
+		const shape =
+			operation === "first-frame-to-video"
+				? data.firstFrameGuidance.get(model)?.shapeLimits.get(tier.toLowerCase())
+				: undefined;
 		return frameShapeRefusal(tier, width, height, offeredTiers(derivedRow), shape);
 	}
 	if (status === 400 && answer.error === "combined-media") return h3CombinedMediaMessage;

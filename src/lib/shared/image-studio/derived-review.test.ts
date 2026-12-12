@@ -62,16 +62,19 @@ test("Bria's verification statement follows the local input class", () => {
 	);
 });
 
-test("Qwen's local WebP Review attributes verification to recording-provider fixtures", () => {
+test("Qwen Review names the class verified on each operation with recording-provider fixtures", () => {
 	const edit = queueRowFor(qwenWebpKey);
 	if (!edit) throw new Error("Missing the ToAPIs Qwen edit row.");
 	expect(derivedWording(edit).samePath).toStartWith(
 		"qwen-image-3.0 is verified on ToAPIs for local WebP using recording-provider fixtures.",
 	);
-	for (const key of [
-		{ ...qwenWebpKey, operation: "text-to-image" },
-		{ ...qwenWebpKey, model: "qwen-image-3.0-pro" },
-	] as const) {
+	const text = queueRowFor({ ...qwenWebpKey, operation: "text-to-image" });
+	if (!text) throw new Error("Missing the ToAPIs Qwen text row.");
+	expect(derivedWording(text).samePath).toStartWith(
+		"qwen-image-3.0 is verified on ToAPIs for free text options using recording-provider fixtures.",
+	);
+	for (const operation of ["text-to-image", "reference-image-edit"] as const) {
+		const key = { ...qwenWebpKey, model: "qwen-image-3.0-pro", operation };
 		const row = queueRowFor(key);
 		if (!row) throw new Error(`Missing the ToAPIs ${key.model} ${key.operation} row.`);
 		expect(derivedWording(row).samePath).not.toContain("recording-provider fixtures");

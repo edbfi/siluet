@@ -154,7 +154,9 @@ export function queueRowOffered(
 							...((field.custom || field.ratio) && { custom: true as const }),
 						}
 					: field.kind === "free-text"
-						? { maxBytes: field.maxBytes ?? 0 }
+						? field.maxLength === undefined
+							? { maxBytes: field.maxBytes ?? 0 }
+							: { maxCodePoints: field.maxLength }
 						: field.kind === "boolean"
 							? { values: [false, true] }
 							: {

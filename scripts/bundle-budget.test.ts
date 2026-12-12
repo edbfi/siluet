@@ -164,9 +164,12 @@ test("projections served in page data stay out of client chunks", () => {
 	}
 });
 
-test("full video evidence stays out of client chunks", () => {
-	for (const file of ["derived-verified.ts", "toapis-video-rows.ts"]) {
-		const path = `src/lib/shared/media-catalog/${file}`;
+test("full derived verification and video evidence stay out of client chunks", () => {
+	for (const path of [
+		"src/lib/shared/media-catalog/derived-verified.ts",
+		"src/lib/shared/media-catalog/toapis-video-rows.ts",
+		"src/lib/shared/video-studio/first-frame-framing.ts",
+	]) {
 		const evidence = { "video.js": { type: "chunk", code: "x", moduleIds: [`/repo/${path}`] } };
 		expect(() => run(10_000, "client", evidence)).toThrow(
 			`The client bundle includes the server-only ${path}.`,

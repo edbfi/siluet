@@ -268,15 +268,16 @@ function commaAsPoint(event: InputEvent & { currentTarget: HTMLInputElement }) {
 		new InputEvent("input", { bubbles: true, inputType: "insertText", data: typed }),
 	);
 }
-// An empty seed is left out of the request; anything else is checked as a whole number.
+// Text keeps its whitespace. Numeric fields are checked as whole numbers.
 function enter(field: QueueField, text: string) {
 	const { [field.wire]: _previous, ...rest } = draft.options;
-	const trimmed = text.trim();
-	if (trimmed === "" && field.optional) return apply(field, undefined);
+	const isText = field.kind === "free-text";
+	const value = isText ? text : text.trim();
+	if (value === "" && field.optional && !isText) return apply(field, undefined);
 	draft.options =
-		trimmed === ""
+		value === ""
 			? rest
-			: { ...rest, [field.wire]: /^-?\d+$/.test(trimmed) ? Number(trimmed) : trimmed };
+			: { ...rest, [field.wire]: !isText && /^-?\d+$/.test(value) ? Number(value) : value };
 }
 </script>
 <div class={requestFields}>
@@ -561,24 +562,44 @@ function enter(field: QueueField, text: string) {
 					<p class={requestError} role="status">{errors[field.wire]}</p>
 				{/if}
 			{:else}
-				<div class={[requestField, requestLabel]}>
-					<label for={`${id}-${field.wire}`}
+				{@const fieldId = `${id}-${field.wire}`}
+				{@const error = errors[field.wire]}
+				{@const isText = field.kind === "free-text"}
+				<div class={[requestField, requestLabel, isText && css({ gridColumn: "1 / -1" })]}>
+					<label for={fieldId}
 						>{sentence(fieldLabel(field.wire))}{field.optional ? " (optional)" : ""}</label
 					>
-					<input
-						class={requestControl}
-						id={`${id}-${field.wire}`}
-						inputmode="numeric"
-						autocomplete="off"
-						disabled={refusedBy(refused[field.wire], 0)}
-						value={String(draft.options[field.wire] ?? "")}
-						aria-invalid={!!errors[field.wire]}
-						oninput={(event) => enter(field, event.currentTarget.value)}
-					>
-					{#if errors[field.wire]}
-						<p class={requestError} role="status">{errors[field.wire]}</p>
-					{:else if field.optional}
-						<p class={requestHelp}>{optionalHelp(field)}</p>
+					{#if isText}
+						<textarea
+							class={requestControl}
+							id={fieldId}
+							rows="2"
+							autocomplete="off"
+							value={String(draft.options[field.wire] ?? "")}
+							aria-invalid={!!error}
+							aria-describedby={`${fieldId}-help`}
+							oninput={(event) => enter(field, event.currentTarget.value)}
+						></textarea>
+					{:else}
+						<input
+							class={requestControl}
+							id={fieldId}
+							inputmode="numeric"
+							autocomplete="off"
+							disabled={refusedBy(refused[field.wire], 0)}
+							value={String(draft.options[field.wire] ?? "")}
+							aria-invalid={!!error}
+							oninput={(event) => enter(field, event.currentTarget.value)}
+						>
+					{/if}
+					{#if error || field.optional || isText}
+						<p
+							id={`${fieldId}-help`}
+							class={error ? requestError : requestHelp}
+							role={error ? "status" : undefined}
+						>
+							{error ?? optionalHelp(field)}
+						</p>
 					{/if}
 				</div>
 			{/if}

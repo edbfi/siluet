@@ -150,6 +150,8 @@ export type QueueGuides = {
 export type QueueField = {
 	readonly wire: string;
 	readonly kind: "enum" | "boolean" | "integer" | "free-text";
+	/** Free text's documented limit in Unicode code points. */
+	readonly maxLength?: number;
 	/** Free text's UTF-8 byte limit: 4 bytes per documented code point, else the 4,000-byte envelope. */
 	readonly maxBytes?: number;
 	/** An enum's offered values, in schema order and sent verbatim. */

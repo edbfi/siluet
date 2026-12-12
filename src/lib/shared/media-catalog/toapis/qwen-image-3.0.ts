@@ -1,3 +1,4 @@
+import { qwenNegativePromptKey } from "../../image-studio/qwen-negative-prompt";
 import type { AdmittedPage } from "./descriptor";
 
 /** ToAPIs' Qwen Image 3.0 page, typed in full (G10a). Each quote is its line on the page. */
@@ -153,7 +154,11 @@ export const qwenImage30Page: AdmittedPage = {
 				quote:
 					"Negative prompt describing content to avoid. Official limit is up to 500 characters.",
 			},
+			// Siluet counts Unicode code points. ToAPIs leaves its character-counting unit unspecified.
 			maxLength: 500,
+			// The standard text examples at lines 197–212 and 266–282 send and omit it.
+			optional: true,
+			offerOn: qwenNegativePromptKey,
 			gap: {
 				state: "unknown",
 				reason: "free text: question 6",

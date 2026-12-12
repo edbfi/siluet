@@ -8,17 +8,18 @@ const day = 86_400_000;
  * 5 minutes, pause, then check for the next 5 minutes, respecting the providers' APIs.
  *
  * The first span runs from acknowledgement to the job's stored deadline `d0` (`poll_deadline`, or
- * a video's own window). Then a 300 s pause and a 300 s span repeat, measured from `d0`, until the
- * provider's documented retention from acknowledgement or a reported expiry ends them:
+ * a video's own window). Then a 300 s pause and a 300 s span repeat, measured from `d0`.
+ * Siluet adds the provider's documented retention duration to acknowledgement to cap the cycles.
+ * A reported expiry can end them earlier:
  * - Poyo.ai `index.md` §8 (SHA-256 `00d01043d96b1829b480fd771e9f0a4ea8c343136881cd5957227152d3b6086e`):
  *   "Generated media files · Stored for 3 days, then automatically deleted". `image-status.md`
  *   (`cf439b0a…`) and `video-status.md` (`4ab63b2677026a2f01d47c196003e50591c19693723598082eb759bba2d0b2a4`):
  *   "accessible for 3 days after creation".
- * - ToAPIs `tasks/image-status.md` (`b04bbdc8…`) and `tasks/video-status.md` (SHA-256
- *   `36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63`, re-read 2026-12-09, line 561):
- *   "retained for 30 days"; "Expired videos cannot be accessed; to regenerate, submit a new task".
- *   A stored `expires_at` ends reads defensively: the video page says it is "only returned on
- *   completion", and Poyo.ai returns none.
+ * - ToAPIs retains generated images for 30 days (`tasks/image-status.md`, `6dca954b…`,
+ *   re-read 2026-12-11, lines 514–522) and generated videos for 30 days (`tasks/video-status.md`,
+ *   `36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63`, re-read 2026-12-09, line 561).
+ *   A stored `expires_at` ends reads defensively. ToAPIs documents the field on completion
+ *   for both media types, and Poyo.ai returns none.
  */
 export const statusCycle = {
 	activeMs: 300_000,
@@ -37,7 +38,7 @@ export type CycleSpan = {
 export type CycleEnd = { endAt: number; kind: "retention" | "expiry" };
 export type Cycle = { open: true; closesAt: number } | { open: false; opensAt: number };
 
-/** When automatic reads end: retention from acknowledgement, or an earlier reported expiry. */
+/** The local retention cutoff from acknowledgement, or an earlier reported expiry. */
 export function endOf({ d0, provider, acknowledgedAt, expiresAt }: CycleSpan): CycleEnd | null {
 	if (d0 === null || acknowledgedAt === null) return null;
 	const retention = acknowledgedAt + statusCycle.endMs[provider];

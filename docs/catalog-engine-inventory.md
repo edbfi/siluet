@@ -3,15 +3,15 @@
 Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27, to `31c3c39` on 2026-12-09 and to `c7d4ccd` on 2026-12-10, with its OpenAPI specs re-read that day) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
-Expanded keys: 715, of which Poyo.ai 358 (16 verified) and ToAPIs 357 (19 verified). Engine slices hold 479, Phase 3 170 and evidence questions 66. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
+Expanded keys: 715, of which Poyo.ai 358 (16 verified) and ToAPIs 357 (20 verified). Engine slices hold 479, Phase 3 170 and evidence questions 66. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 35, contract-covered 231, pending 347, unsupported 20, unknown 82. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 2870 (Poyo.ai 2040, ToAPIs 830); verified 150, contract-covered 988, pending 1126, unsupported 0, unknown 606. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 36, contract-covered 230, pending 347, unsupported 20, unknown 82. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 2870 (Poyo.ai 2040, ToAPIs 830); verified 151, contract-covered 988, pending 1126, unsupported 0, unknown 605. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
 The 4 verified ToAPIs operations each add one placeholder item until their page descriptors type their options. Each is pending, and its operation counts as an incomplete composer (C).
 
-**Tag-blocking count: 554.** It counts operations, not options: Blocking operations (A) 385; untested classes (B) 15; local-file kinds (B-local) 3; operations that can queue with an incomplete composer (C) 72; operations that can queue with output Gallery cannot save yet (D) 79; items a guard catches (E) 0.
+**Tag-blocking count: 555.** It counts operations, not options: Blocking operations (A) 385; untested classes (B) 14; local-file kinds (B-local) 3; operations that can queue with an incomplete composer (C) 74; operations that can queue with output Gallery cannot save yet (D) 79; items a guard catches (E) 0.
 
-Untested classes: Poyo.ai image: oneOf, elements, anyOf, nested object; Poyo.ai video: reference video, reference audio, frames beside references, elements, more than 10 references; ToAPIs image: nested object, number, free text; ToAPIs video: number, nested object, free text. Local-file kinds: ToAPIs video: local audio (WAV), local source video (MP4), local reference video (MP4).
+Untested classes: Poyo.ai image: oneOf, elements, anyOf, nested object; Poyo.ai video: reference video, reference audio, frames beside references, elements, more than 10 references; ToAPIs image: nested object, number; ToAPIs video: number, nested object, free text. Local-file kinds: ToAPIs video: local audio (WAV), local source video (MP4), local reference video (MP4).
 
 Listed gaps, which never block: image operations whose docs don't state their output count 36; facts an approved check could not settle, including reviewed pages with no status route 8; single values left out because no bound is documented 5.
 
@@ -37,7 +37,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G8 | Poyo.ai | `first-frame-to-video` | 30 | 1 |
 | G8 | Poyo.ai | `first-and-last-frame-to-video` | 23 | 1 |
 | G8b | Poyo.ai | `reference-to-video` | 20 | 1 |
-| G10a | ToAPIs | `text-to-image` | 41 | 2 |
+| G10a | ToAPIs | `text-to-image` | 41 | 3 |
 | G10b | ToAPIs | `reference-image-edit` | 41 | 3 |
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-ecommerce-image` | 1 |  |
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-webpage-image` | 1 |  |

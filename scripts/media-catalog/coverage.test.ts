@@ -148,7 +148,8 @@ test("the tag-blocking count matches the ledger", () => {
 	// explicit generation mode's representative, and happyhorse-1.1's, the action wire's. Batch 2
 	// adds kling-v3's, the representative of Kling's mode wire and the legacy Kling reply.
 	// M6 adds Qwen Image 3.0's local still WebP edit on ToAPIs.
-	expect(shipped).toHaveLength(35);
+	// Its text-to-image operation qualifies ToAPIs image free text.
+	expect(shipped).toHaveLength(36);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -671,7 +672,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			8 - // ToAPIs Nano Banana 3: four prompt caps, two Standard 4K tiers and two free-text gaps.
 			13 - // Host and maker frame documentation (2026-12-10) lifts nine keys' frame holds.
 			7 + // C1 moves three frame keys and their options to Queue and lifts Wan 2.5's frame hold.
-			4, // Wan 2.6 holds unlisted sizes, seed bounds and both beside-prompt free-text options.
+			4 - // Wan 2.6 holds unlisted sizes, seed bounds and both beside-prompt free-text options.
+			1, // Qwen Image 3.0 text generation offers its negative prompt.
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -867,7 +869,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 - // Host and maker frame documentation (2026-12-10): pending +8, envelope +3, without a path −13.
 			12 + // C1 covers five net pending items and seven unknown items.
 			7 - // Wan 2.6 adds three net pending items and four unknowns.
-			5, // G14c qualifies five text cells in the envelope.
+			5 - // G14c qualifies five text cells in the envelope.
+			1, // Qwen text generation offers its negative prompt.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -2557,11 +2560,12 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// reference mode holds its stated 1080p at 21:9, 4:3 and 3:4 (envelope +3).
 	// Wan 2.6 clears one pending key and adds four pending options and four unknowns.
 	// G14c qualifies five text cells (envelope −5).
+	// Qwen Image 3.0 text generation verifies its negative prompt (without a path −1).
 	expect(uncovered(result.items)).toEqual({
 		pending: 1399,
 		envelope: 78,
-		withoutPath: 688,
-		total: 2165,
+		withoutPath: 687,
+		total: 2164,
 	});
 	// Of 715 keys, 235 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -2631,8 +2635,9 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// Wan 2.6 moves its text key from A to C (557 → 557).
 	// M6 qualifies ToAPIs image local WebP and Poyo.ai image local GIF (B-local −2).
 	// D11 defers only ToAPIs image local GIF for v0.1.0 (B-local −1).
-	expect(result.tagBlocking).toBe(554);
-	expect(result.blocking).toEqual({ A: 385, B: 15, "B-local": 3, C: 72, D: 79, E: 0 });
+	// Qwen text generation qualifies ToAPIs image free text (B −1, C +2).
+	expect(result.tagBlocking).toBe(555);
+	expect(result.blocking).toEqual({ A: 385, B: 14, "B-local": 3, C: 74, D: 79, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -2724,8 +2729,8 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 78,
 		pending: 1404,
-		withoutPath: 688,
-		total: 2170,
+		withoutPath: 687,
+		total: 2169,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3053,16 +3058,57 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 		);
 	});
 
-	test("free text beside the prompt is unknown with question 6, and Poyo.ai's H3 rules never reach ToAPIs H3", () => {
+	test("only Qwen text generation qualifies its negative prompt and the ToAPIs image free-text class", () => {
+		const wire = "metadata.negative_prompt";
+		expect(
+			ofToapis("qwen-image-3.0", wire).map(({ operation, state, question }) => [
+				operation,
+				state,
+				question,
+			]),
+		).toEqual([
+			["text-to-image", "verified", undefined],
+			["reference-image-edit", "unknown", 6],
+		]);
+		expect(
+			ofToapis("qwen-image-3.0", "watermark").find(({ operation }) => operation === "text-to-image")
+				?.state,
+		).toBe("contract-covered");
+		expect(
+			result.tag
+				.filter(({ kind, class: name }) => kind === "B" && name === "free text")
+				.map(({ family }) => family),
+		).toEqual(["ToAPIs video"]);
+		expect(
+			result.tag.some(
+				({ kind, family, class: name }) =>
+					kind === "B" && family === "ToAPIs image" && name === "nested object",
+			),
+		).toBe(true);
 		for (const [model, option] of [
-			["qwen-image-3.0", "metadata.negative_prompt"],
-			["qwen-image-3.0-pro", "metadata.negative_prompt"],
+			["qwen-image-3.0-pro", wire],
 			["gemini-nano-banana-2.1-official", "metadata.systemInstruction"],
 		])
 			expect(ofToapis(model, option).map(({ state, question }) => [state, question])).toEqual([
 				["unknown", 6],
 				["unknown", 6],
 			]);
+		expect(
+			result.tag
+				.filter(
+					({ kind, family, reason }) =>
+						kind === "C" && family === "ToAPIs image" && reason === "free text: question 6",
+				)
+				.map(({ key }) => [key?.model, key?.operation]),
+		).toEqual([
+			["gemini-nano-banana-2.1-official", "text-to-image"],
+			["gemini-nano-banana-2.1-official", "reference-image-edit"],
+			["gemini-nano-banana-3-official", "text-to-image"],
+			["gemini-nano-banana-3-official", "reference-image-edit"],
+		]);
+	});
+
+	test("Poyo.ai's H3 rules never reach ToAPIs H3", () => {
 		// Poyo.ai's H3 size is a reviewed rule kind; ToAPIs H3's size keeps its page's one value.
 		expect(
 			rows.find((row) => row.model === "minimax-h3-image")?.options.find((o) => o.field === "size")
@@ -3308,7 +3354,6 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 				"Poyo.ai video: more than 10 references",
 				"Poyo.ai video: reference audio",
 				"Poyo.ai video: reference video",
-				"ToAPIs image: free text",
 				"ToAPIs image: nested object",
 				"ToAPIs image: number",
 				"ToAPIs video: free text",
@@ -3422,7 +3467,7 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 			rows,
 			qualified: qualifiedClasses().filter((name) => name !== localGifClass),
 		});
-		expect(withoutBriaGif.tagBlocking).toBe(555);
+		expect(withoutBriaGif.tagBlocking).toBe(result.tagBlocking + 1);
 		expect(withoutBriaGif.blocking).toEqual({ ...result.blocking, "B-local": 4 });
 		expect(
 			withoutBriaGif.tag.filter(
@@ -3443,7 +3488,8 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		// rule (+2), and Kling v3 Omni's (+1). Rule 7 adds Kling 4.0's and 4.0 Flash's `auto` (+2).
 		// One output by default offers Kling Image 4.0's `n` on text and edit (−2).
 		// Official Nano Banana 3 has two incomplete composers (+2).
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(41);
+		// Qualifying image free text moves two incomplete composers to C (+2).
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(43);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -3801,8 +3847,9 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// three Seedance reference keys) and leaves three pending.
 	// ToAPIs Nano Banana 3 turns four pending text and edit keys into contract-covered keys.
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
+	// Qwen Image 3.0 text generation verifies its negative prompt.
 	expect(report).toContain(
-		"Keys: verified 35, contract-covered 231, pending 347, unsupported 20, unknown 82.",
+		"Keys: verified 36, contract-covered 230, pending 347, unsupported 20, unknown 82.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -3860,7 +3907,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// ToAPIs Nano Banana 3 adds 36 options (16 covered, 12 pending, eight unknown).
 	// G14c qualifies five Poyo.ai text cells (pending −5).
 	expect(report).toContain(
-		"2870 (Poyo.ai 2040, ToAPIs 830); verified 150, contract-covered 988, pending 1126, unsupported 0, unknown 606.",
+		"2870 (Poyo.ai 2040, ToAPIs 830); verified 151, contract-covered 988, pending 1126, unsupported 0, unknown 605.",
 	);
 	// The ToAPIs ledger's 20 HappyWan and Nano Banana 3 keys add no option items: no descriptor
 	// types them yet. T2 qualifies ToAPIs' more than one output: −1 B, +8 C. T3: −3 A, −6 C.
@@ -3869,7 +3916,8 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// 3.1's four keys: +4 A, which stay A when c7d4ccd lists them. The lifted WebM example holds:
 	// −4 A, +3 D. Host and maker frame documentation: −6 A, +1 B, +3 C, +2 D.
 	// ToAPIs Nano Banana 3: −4 A, +2 C, +4 D.
-	expect(result.tagBlocking).toBe(554);
+	// The D11 GIF deferral and Qwen image free-text qualification together leave the total unchanged.
+	expect(result.tagBlocking).toBe(555);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&
@@ -4088,7 +4136,8 @@ describe("G11a admission review", () => {
 		// notes of 2026-12-10 −4 (A −7, D +3), rule 7's +1 and one output by default's −2 (C); the
 		// 2026-12-10 re-pin −6 (A −2, D −4); Flux 3.1's four keys +4 (A); the lifted WebM example
 		// holds −1 (A −4, D +3); Nano Banana 3 +2 (A −4, C +2, D +4).
-		expect(result.tagBlocking).toBe(554);
+		// The D11 GIF deferral and Qwen image free-text qualification together leave the total unchanged.
+		expect(result.tagBlocking).toBe(555);
 	});
 
 	test("the Wan 3.0 amendment: each text key leaves A for C and D, and free text is one B", () => {

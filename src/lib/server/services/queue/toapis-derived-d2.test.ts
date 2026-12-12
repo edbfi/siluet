@@ -1,10 +1,11 @@
-// The H3 text-to-image contract, exercised against offline ToAPIs submission, status and media fixtures.
+// D2 representatives on the derived ToAPIs image path, using offline provider fixtures.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
 import { createDerivedDraft } from "../../../shared/image-studio/derived";
+import { qwenNegativePromptKey } from "../../../shared/image-studio/qwen-negative-prompt";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import type { ImageQueueRow } from "../../../shared/media-catalog/queue-row";
 import { recordSnapshot } from "../../db/inventory-store";
@@ -16,28 +17,56 @@ import { createAutoSave } from "../gallery/auto-save";
 import type { Transport } from "../gallery/download";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
+import { imagePrefill } from "../prompts/image-prefill";
+import { type SentinelPrompts, sentinelPrompts } from "../prompts/sentinel.fixture";
 import { parseDerivedRequest } from "./derived";
 import { createSubmissionQueue } from "./submission";
 
 const start = 1_800_000_000_000;
 const credential = ["fixture", "toapis", "h3", "key"].join("-");
-const taskId = "h3-task-1";
-const resultUrl = "https://cdn.example.net/h3-result.png?sig=signed-result-sentinel";
+const taskId = "tsk_img_lantern_1";
+const resultUrl = "https://cdn.example.net/lantern.png?sig=signed-result-sentinel";
 const prompt = "A glass lantern on a mossy stone, morning mist";
-describe.each(["text-to-image", "reference-image-edit"] as const)("%s", (operation) => {
+// Re-read 2026-12-11. The model guide's lines 138–140, 197–212 and 266–282 document the field,
+// the standard text request, and omission. Lines 80–84 pin one image; 293–342 show its task and expiry.
+// https://docs.toapis.com/docs/en/api-reference/images/qwen-image-3.0/generation.md
+// f60fb7ea3738e2787d486ea88fa242c5c6d8d38383070326f0387bf3f1a61619
+// The status guide's completed example shows one result URL with expires_at in Unix seconds
+// (208–215, 359–381). The guide documents optional billing (387–403), polling and throttling
+// (470–475, 530), and 30-day image retention (514–522).
+// https://docs.toapis.com/docs/en/api-reference/tasks/image-status.md
+// 6dca954ba6183d5f22e30727f51f420ba2dcfe80988aca5ee2e14d9925e81a6f
+const negativeMarker = "orchard diffraction sentinel";
+const negative = `  Avoid ${negativeMarker}\nand grain.  `;
+const negativeWire = "metadata.negative_prompt";
+
+describe.each([
+	["minimax-h3-image", "text-to-image"],
+	["minimax-h3-image", "reference-image-edit"],
+	[qwenNegativePromptKey.model, qwenNegativePromptKey.operation],
+] as const)("%s %s", (model, operation) => {
+	const qwen = model === qwenNegativePromptKey.model;
 	const key = {
 		provider: "toapis",
-		model: "minimax-h3-image",
+		model,
 		route: "POST /v1/images/generations",
 		operation,
 	} as const;
-	const options = {
+	const h3Options = {
 		aspect_ratio: "7:5",
 		resolution: "2K",
 		output_format: "png",
 		aigc_watermark: false,
 		...(operation === "text-to-image" && { disable_prompt_enhanced: true }),
 	} as const;
+	const qwenOptions = {
+		size: "1:1",
+		resolution: "2K",
+		watermark: false,
+		"metadata.prompt_extend": true,
+		[negativeWire]: negative,
+	};
+	const options = qwen ? qwenOptions : h3Options;
 	const links = Array.from(
 		{ length: 16 },
 		(_, index) => `https://media.example.net/ref-${index}.png`,
@@ -49,7 +78,14 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("%s", (operati
 	const body = {
 		model: key.model,
 		prompt,
-		...options,
+		...(qwen
+			? {
+					size: "1:1",
+					resolution: "2K",
+					watermark: false,
+					metadata: { prompt_extend: true, negative_prompt: negative },
+				}
+			: h3Options),
 		n: 1,
 		disable_nsfw: false,
 		...(operation === "reference-image-edit" && {
@@ -62,6 +98,7 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("%s", (operati
 	let directory: string;
 	let installation: RuntimeInstallation;
 	let runtime: Awaited<ReturnType<typeof open>> | undefined;
+	let sentinel: SentinelPrompts | undefined;
 	let posts: unknown[];
 	let reads: number;
 	let transfers: number;
@@ -69,10 +106,14 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("%s", (operati
 	let status: () => Response;
 	let media: () => Response;
 
-	const finished = () =>
+	const finished = (expiresAt = start + 30 * 24 * 60 * 60 * 1000) =>
 		Response.json({
 			id: taskId,
+			object: "generation.task",
+			model,
 			status: "completed",
+			progress: 100,
+			expires_at: expiresAt / 1000,
 			result: { type: "image", data: [{ url: resultUrl }] },
 		});
 	const fetch: CheckFetch = async (url, init) => {
@@ -99,7 +140,19 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("%s", (operati
 		posts = [];
 		reads = 0;
 		transfers = 0;
-		submit = () => Response.json({ id: taskId, status: "pending" });
+		submit = () =>
+			Response.json(
+				qwen
+					? {
+							id: taskId,
+							object: "generation.task",
+							model,
+							status: "queued",
+							progress: 0,
+							created_at: start / 1000,
+						}
+					: { id: taskId, status: "pending" },
+			);
 		status = () => Response.json({ id: taskId, status: "processing" });
 		media = () => new Response(referencePng, { headers: { "content-type": "image/png" } });
 		directory = await createOwnerDirectory();
@@ -119,6 +172,8 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("%s", (operati
 	afterEach(async () => {
 		await runtime?.close();
 		runtime = undefined;
+		await sentinel?.close();
+		sentinel = undefined;
 		await installation.close();
 		await rm(directory, { recursive: true, force: true });
 	});
@@ -147,7 +202,10 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("%s", (operati
 			() => now,
 			undefined,
 			undefined,
-			removed ? { rows: { row: () => undefined, schemas: () => undefined } } : {},
+			{
+				prompts: sentinel?.claims,
+				...(removed && { rows: { row: () => undefined, schemas: () => undefined } }),
+			},
 		);
 		await gallery.recover();
 		await saveIntentStore(installation).recoverCrashed(now);
@@ -168,10 +226,10 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("%s", (operati
 		await Bun.sleep(5);
 		await runtime?.autoSave.idle();
 	};
-	const request = (token?: string) => ({
+	const request = (token?: string, chosen = options) => ({
 		draft: {
 			...createDerivedDraft(queueRowFor(key) as ImageQueueRow, prompt),
-			options,
+			options: chosen,
 			...draftReferences,
 		},
 		operationKey: key,
@@ -181,13 +239,13 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("%s", (operati
 		...(token !== undefined && { token }),
 	});
 	/** Review, accept the unknown price and Queue: one claim, its dispatch awaited. */
-	async function queueOnce() {
+	async function queueOnce(chosen = options) {
 		if (!runtime) throw new Error("No runtime.");
-		const reviewed = parseDerivedRequest(request(), "review");
-		if (!reviewed) throw new Error("The H3 draft does not review.");
+		const reviewed = parseDerivedRequest(request(undefined, chosen), "review");
+		if (!reviewed) throw new Error(`The ${model} draft does not review.`);
 		const review = await runtime.queue.review("owner", reviewed);
 		if (!("token" in review)) throw new Error(`No Review: ${JSON.stringify(review)}`);
-		const click = parseDerivedRequest(request(review.token), "submit");
+		const click = parseDerivedRequest(request(review.token, chosen), "submit");
 		if (!click) throw new Error("The click does not parse.");
 		const claimed = await runtime.queue.submit("owner", click);
 		if (!("jobId" in claimed)) throw new Error(`No claim: ${JSON.stringify(claimed)}`);
@@ -218,7 +276,13 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("%s", (operati
 	});
 
 	test("confirmed rejection: one POST, the job is rejected and nothing is resent", async () => {
-		submit = () => Response.json({ error: { code: "invalid_params" } }, { status: 400 });
+		submit = () =>
+			Response.json(
+				{
+					error: qwen ? { code: "invalid_request", message: negative } : { code: "invalid_params" },
+				},
+				{ status: 400 },
+			);
 		runtime = await open();
 		const { id } = await queueOnce();
 		expect(await summary(id)).toMatchObject({ state: "rejected", retryable: false });
@@ -269,11 +333,15 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("%s", (operati
 		await runtime.jobs.resume();
 		expect(await summary(id)).toMatchObject({ state: "waiting", canRefresh: true });
 		expect(reads).toBe(0);
-		status = finished;
+		status = qwen ? () => finished(start) : finished;
 		await runtime.jobs.refresh(id);
 		await settle();
 		expect(reads).toBe(1);
-		expect(await summary(id)).toMatchObject({ state: "completed", library: "saved" });
+		expect(await summary(id)).toMatchObject({
+			state: "completed",
+			library: qwen ? "expired" : "saved",
+		});
+		if (qwen) expect(transfers).toBe(0);
 		expect(posts).toHaveLength(1);
 	});
 
@@ -355,4 +423,62 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("%s", (operati
 		expect(await runtime.queue.submit("other", click)).toEqual({ error: "invalid" });
 		expect(posts).toEqual([body]);
 	});
+
+	if (qwen) {
+		test.each(["", " \t\n "])(
+			"a blank negative prompt (%j) is absent from the dispatched metadata",
+			async (blank) => {
+				runtime = await open();
+				await queueOnce({ ...qwenOptions, [negativeWire]: blank });
+				expect(posts).toEqual([{ ...body, metadata: { prompt_extend: true } }]);
+			},
+		);
+
+		test("Review binds both the presence and exact text of the negative prompt", async () => {
+			runtime = await open();
+			const draft = request();
+			const reviewed = parseDerivedRequest(draft, "review");
+			if (!reviewed) throw new Error("The Qwen draft does not review.");
+			const review = await runtime.queue.review("owner", reviewed);
+			if (!("token" in review)) throw new Error(JSON.stringify(review));
+			for (const replacement of ["", ` ${negative}`]) {
+				const submitted = request(review.token);
+				const click = parseDerivedRequest(
+					{
+						...submitted,
+						draft: { ...submitted.draft, options: { ...options, [negativeWire]: replacement } },
+					},
+					"submit",
+				);
+				if (!click) throw new Error("The modified click does not parse.");
+				expect(await runtime.queue.submit("owner", click)).toEqual({ error: "invalid" });
+			}
+			expect(posts).toEqual([]);
+			expect(await runtime.jobs.list()).toEqual([]);
+		});
+
+		test("the negative prompt follows Save prompts and stays out of other files and Jobs", async () => {
+			sentinel = sentinelPrompts(installation);
+			submit = () =>
+				Response.json({ error: { code: "invalid_request", message: negative } }, { status: 400 });
+			runtime = await open();
+			const { id } = await queueOnce();
+			await sentinel.expectOnlyInPrompts([negativeMarker]);
+			const saved = await sentinel.store.read(id);
+			if (!saved?.prompt) throw new Error("Missing Qwen saved draft.");
+			const draft = JSON.parse(saved.draft);
+			expect(draft.text).toEqual({ [negativeWire]: negative });
+			expect(draft.options).not.toHaveProperty([negativeWire]);
+			expect(imagePrefill(draft, saved.prompt, "toapis")).toMatchObject({
+				composer: { request: { options: { [negativeWire]: negative } } },
+			});
+			expect(JSON.stringify(await summary(id))).not.toContain(negativeMarker);
+			await sentinel.turnOffAndExpectNone([negativeMarker]);
+			const next = await queueOnce();
+			expect(next.id).not.toBe(id);
+			await sentinel.expectNone([negativeMarker]);
+			sentinel.expectQuiet([negativeMarker]);
+			expect(posts).toEqual([body, body]);
+		});
+	}
 });
