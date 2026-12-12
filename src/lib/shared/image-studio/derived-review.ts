@@ -1,3 +1,4 @@
+import { layerOperation } from "../gallery/positioned-layers";
 // What a derived Poyo.ai image Review states and binds (catalog engine spec, "Families and
 // admission", "Gallery size limits" and condition 5). Review shows each part, and the Review
 // terms bind them, so a change to any of them makes an unclaimed Review stale.
@@ -103,6 +104,8 @@ export const seriesTypeStatement = `PNG. Poyo.ai returns each panel as PNG, and 
 /** The statement for the profile the row's jobs save on. */
 const gallerySentence = (row: ReviewedRow) => {
 	if (isKlingSet(row.key)) return seriesTypeStatement;
+	if (row.key.operation === layerOperation)
+		return "Gallery saves the entire decomposition together, with the original PNG or JPEG base and transparent PNG layers in position. Each file may be up to 80 MiB, 20 megapixels and 16,384 pixels per edge. A completed result can still incur a charge if Gallery cannot save it.";
 	const profile = statedPixels(row.key.provider, row.key.model, row.key.operation);
 	return profile.pngPixels === profile.pixels ? galleryStatement : formatStatement(profile);
 };
@@ -250,6 +253,11 @@ export function derivedWordingForSchema(
 	);
 	const toapis = row.key.provider === "toapis";
 	const priceNotes = toapis ? toapisPriceScope(row.key.model) : [];
+	const positioned = row.key.operation === layerOperation;
+	if (positioned)
+		priceNotes.push(
+			`The limit of ${options.max_images} includes the base image. Poyo.ai may return fewer images and charges for the images delivered plus the reference.`,
+		);
 	const series = isKlingSet(row.key);
 	// The series rate is published for 2K without references only (S9).
 	if (series)
@@ -324,19 +332,23 @@ export function derivedWordingForSchema(
 			? " Person generation settings depend on your account or region. ToAPIs may reject unsupported choices."
 			: "";
 	return {
-		samePath:
-			verifiedSentence(row, schemaSentence, localGif) ??
-			(toapis
-				? `${toapisPage(row)} ${
-						// Seedream 4.0's set carries the sequential fixtures for all three sets (T3).
-						row.key.operation !== "sequential-image-set"
-							? "Same request path as verified minimax-h3-image on ToAPIs. This model was not tested individually."
-							: row.key.model === "doubao-seedream-4-0"
-								? "This sequential set is fixture-verified on ToAPIs."
-								: "Same request path as doubao-seedream-4-0's fixture-verified sequential set on ToAPIs. This model was not tested individually."
-					}`
-				: poyoSamePathSentence(schemaSentence)),
+		samePath: positioned
+			? `This request uses Seedream 5.5 Layer Decomposition. ${schemaSentence}`
+			: (verifiedSentence(row, schemaSentence, localGif) ??
+				(toapis
+					? `${toapisPage(row)} ${
+							// Seedream 4.0's set carries the sequential fixtures for all three sets (T3).
+							row.key.operation !== "sequential-image-set"
+								? "Same request path as verified minimax-h3-image on ToAPIs. This model was not tested individually."
+								: row.key.model === "doubao-seedream-4-0"
+									? "This sequential set is fixture-verified on ToAPIs."
+									: "Same request path as doubao-seedream-4-0's fixture-verified sequential set on ToAPIs. This model was not tested individually."
+						}`
+					: poyoSamePathSentence(schemaSentence))),
 		d4: d4Wording(row.key.provider, row.d4) ?? [],
+		...(positioned && {
+			promptNote: "An empty prompt lets Poyo.ai choose which elements to separate.",
+		}),
 		...(row.accountRegion && {
 			d4Notes: [seedreamEligibilityNote],
 		}),

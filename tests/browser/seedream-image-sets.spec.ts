@@ -188,7 +188,8 @@ test("Seedream 4 edit Images: refuse references plus images above 15, one image 
 			expect(response.headers()["cache-control"]).toBe("private, no-store");
 			expect(response.headers()["content-type"]).toBe(image.mime);
 			expect(await response.body()).toEqual(image.bytes);
-			await positions.getByRole("link", { name: `Image ${position}` }).click();
+			// Image 1 opens by default. Navigating to it again can reset focus during Download.
+			if (index) await positions.getByRole("link", { name: `Image ${position}` }).click();
 			await expect(page.getByRole("img", { name: `Saved image ${position}` })).toHaveJSProperty(
 				"naturalWidth",
 				96,

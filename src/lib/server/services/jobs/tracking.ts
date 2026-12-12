@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { layerOperation } from "../../../shared/gallery/positioned-layers";
 import { imageCountFor } from "../../../shared/media-catalog/image-counts";
 import { seedanceOperation } from "../../../shared/media-catalog/registry";
 import { canRunAgain } from "../../../shared/prompts/run-again";
@@ -22,6 +23,7 @@ import { retryTime } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import { cycleAt, nextCheckAt } from "../../db/status-cycle";
 import type { CheckFetch } from "../../providers/connection-check";
+import type { PositionedEntry } from "../../providers/image-job";
 import {
 	type ReviewedImageRequest,
 	type SetEntry,
@@ -34,6 +36,7 @@ import { createToapisImage } from "../../providers/toapis/image";
 import { createToapisVideo } from "../../providers/toapis/video";
 import { type BatchAuthorization, dispatchBatch } from "../queue/batch-dispatch";
 import { contractReader, contractRecovery, contractSetSave } from "../queue/contract";
+import { contractPositionedSave } from "../queue/positioned-contract";
 import { createSubmitGate } from "../queue/submit-gate";
 import type { VideoTarget } from "../queue/video";
 import type { VideoDelivery } from "../video-media/download";
@@ -46,7 +49,8 @@ export type { JobSummary } from "./summary";
 
 /** A set's delivered entries by position (multi-output image sets spec). */
 export type SetDelivery = { set: readonly SetEntry[] };
-export type ResultDelivery = VideoDelivery | SetDelivery;
+export type PositionedDelivery = { layers: readonly PositionedEntry[] };
+export type ResultDelivery = VideoDelivery | SetDelivery | PositionedDelivery;
 
 /** What a status read for automatic Save found (D9). `failed` ends in Download failed. */
 export type SaveRead =
@@ -242,7 +246,10 @@ export function createJobTracking(
 		}
 
 		const media = isVideoJob(reserved) ? "video" : "image";
-		const contract = contractReader(reserved.contract, media, reserved.provider, reserved);
+		const positioned = contractPositionedSave(reserved.contract, reserved);
+		const contract = positioned
+			? "current"
+			: contractReader(reserved.contract, media, reserved.provider, reserved);
 		const toapisVideo = reserved.provider === "toapis" && media === "video";
 		const { business_id: business, model } = reserved;
 		// A ToAPIs video without a business ID is read only when its contract records uncorrelated
@@ -251,6 +258,7 @@ export function createJobTracking(
 			toapisVideo && contract === "current" ? contractRecovery(reserved.contract) : null;
 		const held =
 			contract === "held" ||
+			(reserved.operation === layerOperation && !positioned) ||
 			(toapisVideo &&
 				((business === null && recovery?.mode !== "uncorrelated") ||
 					(contract === "shipped" && model !== seedanceOperation.key.model)));
@@ -266,31 +274,33 @@ export function createJobTracking(
 				: null;
 		const observation: TaskObservation = held
 			? { kind: "paused", reason: "held-contract", retryAfter: null }
-			: setSave && reserved.provider === "toapis"
-				? await adapters.toapis.status(key, reserved.task_id ?? "", {
-						count: setSave.count,
-						indexed: imageCountFor(reserved)?.order === "position",
-					})
-				: setSave
-					? await poyo.status(key, reserved.task_id ?? "", {
-							kind: setSave.kind,
+			: positioned
+				? await poyo.status(key, reserved.task_id ?? "", positioned)
+				: setSave && reserved.provider === "toapis"
+					? await adapters.toapis.status(key, reserved.task_id ?? "", {
 							count: setSave.count,
+							indexed: imageCountFor(reserved)?.order === "position",
 						})
-					: (videoRead ??
-						(await (media === "video" ? poyoVideo : adapters[reserved.provider]).status(
-							key,
-							reserved.task_id ?? "",
-						)));
+					: setSave
+						? await poyo.status(key, reserved.task_id ?? "", {
+								kind: setSave.kind,
+								count: setSave.count,
+							})
+						: (videoRead ??
+							(await (media === "video" ? poyoVideo : adapters[reserved.provider]).status(
+								key,
+								reserved.task_id ?? "",
+							)));
 		const finished = now();
 		const interval = readInterval(reserved, random);
-		const limited = observation.kind === "temporary" && observation.limited === true;
+		const limited = observation.limited === true;
 		limitedCount[reserved.provider] = limited ? limitedCount[reserved.provider] + 1 : 0;
 		// Poyo.ai: "On rate limit (429) … wait 1s, 2s, 4s, 8s…"; ToAPIs: "use exponential backoff
 		// after 429 or 503". A 429 holds every read on its provider.
 		const limitedUntil = limited
 			? finished + Math.min(limitedBackoffMs, interval * 2 ** limitedCount[reserved.provider])
 			: 0;
-		const { update, resultUrl, resultSet } = statusUpdate(
+		const { update, resultUrl, resultSet, positionedLayers } = statusUpdate(
 			reserved,
 			observation,
 			finished,
@@ -309,7 +319,9 @@ export function createJobTracking(
 			recoveredTask: lookup ? videoRead?.taskId : undefined,
 			queryAfter: Math.max(
 				observation.queryAfter ?? 0,
-				observation.kind === "temporary" ? retryTime(observation.retryAfter, finished) : 0,
+				limited || observation.kind === "temporary"
+					? retryTime(observation.retryAfter, finished)
+					: 0,
 				limitedUntil,
 			),
 		});
@@ -319,11 +331,13 @@ export function createJobTracking(
 			return null;
 		}
 		const { job: saved, armed, pending, resumed } = recorded;
-		const delivery = resultSet
-			? { set: resultSet }
-			: resultUrl
-				? { url: resultUrl, fallback: videoRead?.fallback ?? null }
-				: null;
+		const delivery = positionedLayers
+			? { layers: positionedLayers }
+			: resultSet
+				? { set: resultSet }
+				: resultUrl
+					? { url: resultUrl, fallback: videoRead?.fallback ?? null }
+					: null;
 		// Commit first, then hand over: a first completion always, a waiting intent when this
 		// read brought a link or ended a read pause. Refresh on any other completed job does nothing.
 		if (handoff && (armed || (pending && (delivery || resumed)))) handOff(id, delivery);
@@ -432,15 +446,22 @@ export function createJobTracking(
 		)
 			? await credentials.jobReadability()
 			: () => false;
-		const { gallery, sets } = await installation.use(async (db) => {
+		const { gallery, sets, layers } = await installation.use(async (db) => {
 			// A publication cannot change the Gallery state between these two reads.
 			const rows = await db.all<{ job_id: string; state: Exclude<GalleryState, null> }>(
-				sql`SELECT job_id, CASE WHEN state='unavailable' AND set_attempt IS NOT NULL
+				sql`SELECT job_id, CASE WHEN state='unavailable' AND (set_attempt IS NOT NULL OR EXISTS (SELECT 1 FROM gallery_positioned p WHERE p.job_id=gallery_image.job_id))
 					THEN 'unavailable-set' ELSE state END AS state FROM gallery_image`,
 			);
 			return {
 				gallery: new Map(rows.map((row) => [row.job_id, row.state])),
 				sets: await savedSets(db),
+				layers: new Map(
+					(
+						await db.all<{ job_id: string; delivered: number }>(
+							sql`SELECT job_id,delivered FROM gallery_positioned`,
+						)
+					).map(({ job_id, delivered }) => [job_id, delivered - 1]),
+				),
 			};
 		});
 		const slots = Map.groupBy(slotRows, (slot) => slot.job_id);
@@ -454,6 +475,7 @@ export function createJobTracking(
 				slots.get(job.id)?.map(({ position, outcome }) => ({ position, outcome })),
 				set?.summary,
 				set?.revision,
+				layers.get(job.id),
 			);
 		});
 	}
@@ -616,6 +638,18 @@ export function createJobTracking(
 				jobs: groups.get(null) ?? [],
 				batches: snapshot.batches.map((batch) => batchHistory(batch, groups.get(batch.id) ?? [])),
 			};
+		},
+
+		async refreshPausedSave(id: string) {
+			const job = await store.get(id);
+			if (
+				job?.state !== "completed" ||
+				job.pause_reason !== "status-size" ||
+				job.save_due === null ||
+				(job.expires_at !== null && job.expires_at <= now())
+			)
+				return false;
+			return Boolean(await readStatus(id, false, false, true));
 		},
 
 		async refresh(id: string) {

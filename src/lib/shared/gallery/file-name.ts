@@ -16,3 +16,9 @@ export function mediaFileName(jobId: string, mime: string, position?: SetPositio
 	const member = position === undefined ? "" : series ? `-panel-${position}` : `-${position}`;
 	return `siluet-image-${name}${member}.${imageExtension[mime] ?? "jpg"}`;
 }
+
+export function layerFileName(jobId: string, mime: string, position: number) {
+	const name = jobId.slice(0, 8).replace(/[^a-zA-Z0-9-]/g, "");
+	const role = position === 1 ? "base" : `layer-${String(position - 1).padStart(2, "0")}`;
+	return `siluet-${name}-${role}.${imageExtension[mime] ?? "jpg"}`;
+}

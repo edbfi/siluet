@@ -163,16 +163,7 @@ async function openOwner(dev: boolean) {
 			jobs.dispatchVideo,
 			{ inventory, prompts },
 		);
-		const galleryItems = createGallery(installation, { record });
-		const gallery: typeof galleryItems = {
-			...galleryItems,
-			async remove(id) {
-				const removed = await galleryItems.remove(id);
-				// Remove also drops members a set kept between tries, at once.
-				await autoSave.discard(id);
-				return removed;
-			},
-		};
+		const gallery = createGallery(installation, { record, onRemovalCommitted: autoSave.discard });
 		const queue = await createSubmissionQueue(
 			installation,
 			store.credential,
@@ -207,7 +198,7 @@ async function openOwner(dev: boolean) {
 				await cleanUnusedKeys(ownerInstallation);
 				// This runtime alone holds the installation, so earlier attempts and scratch ended.
 				await gallery.recover();
-				// A claim left behind is a save a crash interrupted: it counts one try (D9).
+				// Reclaim interrupted attempts and count the unfinished Saves that used a try (D9).
 				await saveIntentStore(installation).recoverCrashed(Date.now());
 				// File attempts settle through their own phases before ordinary recovery.
 				await fileAttemptStore(installation, nonce).recover(Date.now());

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
+import { galleryLayerMemberSchema, galleryPositionedSchema } from "./gallery-positioned";
 import { galleryMissingRetrySchema, galleryStagingSchema } from "./gallery-staging";
 import type { InstallationTransaction, StudioDatabase } from "./installation";
 
@@ -7,7 +8,8 @@ const withoutStaging = "8cdf10b44997816919666e88202c03df5f35f129ad70ddbbae935cb2
 // The intermediate v7 layout already owns staging positions and charges.
 const stagingWithoutMissingRetry =
 	"a7e6502e7a0243e8905c06a33d8296b5e164edc4299c18a47906c706019bc0e3";
-export const currentSchema = "4e700f58d375ac82842ee52f17805a17f1d847abffa14edaf72d1a36fc648cd6";
+const stagingWithMissingRetry = "4e700f58d375ac82842ee52f17805a17f1d847abffa14edaf72d1a36fc648cd6";
+export const currentSchema = "bfa66cfb55804325dc2cd59d74aea942f85d356c48cd057e966eb13355ad33fa";
 
 /** SHA-256 of the installation's non-internal DDL. */
 export async function schemaFingerprint(db: StudioDatabase | InstallationTransaction) {
@@ -21,7 +23,8 @@ export async function verifyInstallationSchema(db: StudioDatabase) {
 	if (
 		fingerprint !== currentSchema &&
 		fingerprint !== withoutStaging &&
-		fingerprint !== stagingWithoutMissingRetry
+		fingerprint !== stagingWithoutMissingRetry &&
+		fingerprint !== stagingWithMissingRetry
 	)
 		throw new Error("Unrecognized studio schema.");
 	const version = await db.get<{ version: number }>(
@@ -52,7 +55,7 @@ export async function verifyInstallationSchema(db: StudioDatabase) {
 	return fingerprint;
 }
 
-/** Upgrade either known older v7 layout without replacing its data or marker. */
+/** Upgrade known older v7 layouts without replacing their data or marker. */
 export async function upgradeInstallationSchema(db: StudioDatabase, fingerprint: string) {
 	if (fingerprint === currentSchema) return;
 	await db.transaction(
@@ -67,9 +70,11 @@ export async function upgradeInstallationSchema(db: StudioDatabase, fingerprint:
 						AND (g.state!='unavailable' OR g.set_attempt IS NULL))
 					ORDER BY COALESCE(phase_changed_at, created_at), created_at, id`);
 			}
-			await tx.run(sql.raw(galleryMissingRetrySchema));
+			if (fingerprint !== stagingWithMissingRetry) await tx.run(sql.raw(galleryMissingRetrySchema));
+			await tx.run(sql.raw(galleryPositionedSchema));
+			await tx.run(sql.raw(galleryLayerMemberSchema));
 			if ((await schemaFingerprint(tx)) !== currentSchema)
-				throw new Error("Unrecognized studio schema after adding Gallery staging.");
+				throw new Error("Unrecognized studio schema after upgrading Gallery storage.");
 		},
 		{ behavior: "immediate" },
 	);

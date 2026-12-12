@@ -26,6 +26,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import ledger from "../../docs/media-catalog.v1.json";
 import { exampleContainerReviews } from "../../src/lib/server/providers/poyo/example-containers";
+import { poyoLayerEvidence } from "../../src/lib/server/providers/poyo/layer-evidence";
 import { measuredSaves } from "../../src/lib/server/providers/poyo/measured-saves";
 import { retiredPoyoVideoPages } from "../../src/lib/server/providers/poyo/retired-video";
 import { seedancePricingGuide } from "../../src/lib/server/providers/toapis/flash-edit";
@@ -787,7 +788,21 @@ export function evidenceSourcePages(rest: readonly WatchedPage[] = []): WatchedP
 			),
 		];
 	});
-	return [...measured, ...containers, ...textFrameEvidencePages(), seedanceHevcFramePage];
+	const layers = [
+		poyoLayerEvidence.guide,
+		poyoLayerEvidence.openapi,
+		poyoLayerEvidence.status,
+		poyoLayerEvidence.upload,
+	].flatMap(({ url, sha256 }) =>
+		unwatched(url, sha256, "Poyo.ai Seedream 5.5 positioned layer contract"),
+	);
+	return [
+		...measured,
+		...containers,
+		...textFrameEvidencePages(),
+		seedanceHevcFramePage,
+		...layers,
+	];
 }
 
 /** A watched redirect as the mirror records it: its status and `Location`, never followed. */

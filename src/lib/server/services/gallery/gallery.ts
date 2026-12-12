@@ -11,7 +11,13 @@ const imageReads = 2;
 /** The owner's view of the local Gallery. Automatic Save (auto-save.ts) publishes into it. */
 export function createGallery(
 	installation: RuntimeInstallation,
-	{ record }: { record?: RecordEvent } = {},
+	{
+		record,
+		onRemovalCommitted,
+	}: {
+		record?: RecordEvent;
+		onRemovalCommitted?: (id: string) => Promise<void>;
+	} = {},
 ) {
 	const storage = galleryStorage(installation, record);
 	const reads = createSlots(imageReads);
@@ -40,8 +46,7 @@ export function createGallery(
 				signal.throwIfAborted();
 				const image = await storage.read(id, signal, position);
 				signal.throwIfAborted();
-				if (image)
-					return { mime: image.mime, size: image.bytes.length, bytes: image.bytes, release };
+				if (image) return { ...image, size: image.bytes.length, release };
 			} catch (error) {
 				release();
 				// An aborted read rejects with the request's own reason.
@@ -51,6 +56,6 @@ export function createGallery(
 			release();
 			return null;
 		},
-		remove: storage.remove,
+		remove: (id: string) => storage.remove(id, onRemovalCommitted),
 	};
 }

@@ -24,7 +24,8 @@ if (mode === "--route-budget") {
 	const runtime = join(root, "src/lib/server/services/owner/runtime.ts");
 	const source = await readFile(runtime, "utf8");
 	const startWorker = "\t\t\t\tautoSave.start();";
-	const gallery = "\t\tconst galleryItems = createGallery(installation, { record });";
+	const gallery =
+		"\t\tconst gallery = createGallery(installation, { record, onRemovalCommitted: autoSave.discard });";
 	const stageStore = 'const stages = createStages(await scratch.scope("image"));';
 	if (![startWorker, gallery, stageStore].every((line) => source.includes(line)))
 		throw new Error("Cannot attach the W1 budget to the studio runtime.");
@@ -39,7 +40,7 @@ if (mode === "--route-budget") {
 					'const faults = process.argv.includes("--wav-route-faults") ? wavRouteFaults(installation, scratch) : undefined;\n' +
 						'\t\tconst stages = createStages(await scratch.scope("image"), { writeFile: faults?.writeStage });',
 				)
-				.replace(gallery, `${gallery}\n\t\tattachWavBudget(installation, galleryItems, faults);`),
+				.replace(gallery, `${gallery}\n\t\tattachWavBudget(installation, gallery, faults);`),
 	);
 } else if (mode !== undefined) {
 	throw new Error("Unknown W1 fixture mode.");

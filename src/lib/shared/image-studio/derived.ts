@@ -106,6 +106,8 @@ const plain = (value: unknown): value is Record<string, unknown> =>
  */
 export function fieldLabel(wire: string) {
 	if (wire === "n") return "images";
+	if (wire === "max_images") return "maximum images";
+	if (wire === "text_recognition") return "recognize text";
 	if (wire === "metadata.personGeneration") return "person generation";
 	return wire.replace(/^metadata\./, "").replaceAll("_", " ");
 }

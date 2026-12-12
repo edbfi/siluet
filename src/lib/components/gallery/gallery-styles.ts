@@ -74,6 +74,8 @@ export const positions = {
 		padding: 0,
 		margin: 0,
 		fontVariantNumeric: "tabular-nums",
+		overflowWrap: "anywhere",
+		"& li": { minWidth: 0 },
 	}),
 	current: css({ fontWeight: "600", color: "ink" }),
 	gap: css({ color: "muted", fontSize: "0.9rem" }),
@@ -84,3 +86,22 @@ export const badge = css({
 	fontSize: "0.9rem",
 	fontVariantNumeric: "tabular-nums",
 });
+
+export const layerCanvas = css({
+	position: "relative",
+	display: "grid",
+	width: "100%",
+	maxWidth: "min(100%, 56rem)",
+	background: "canvas",
+	overflow: "hidden",
+	borderRadius: "8px",
+});
+export const layerBase = css({ display: "block", width: "100%", height: "auto" });
+export const layerOverlay = css({
+	position: "absolute",
+	width: "var(--layer-width)",
+	height: "var(--layer-height)",
+	left: "var(--layer-left)",
+	top: "var(--layer-top)",
+});
+export const layerText = css({ whiteSpace: "pre-wrap", overflowWrap: "anywhere" });

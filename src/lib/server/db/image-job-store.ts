@@ -31,6 +31,7 @@ export type StatusNote =
 	| "result-unavailable"
 	| "unsupported-video-result"
 	| "unsupported-image-set"
+	| "unsupported-layers"
 	| "multiple-image-result";
 
 export type SaveHold = "removed" | "unsupported" | "webm" | "failed";
@@ -216,9 +217,10 @@ export const currentCredential = sql`EXISTS (
 			AND c.revision=image_job.revision AND c.ciphertext IS NOT NULL AND (${credentialPermitsImage(sql`image_job.model`)} OR ${videoJobSql})
 	)`;
 
-/** An unavailable set keeps its manifest until an eligible retry replaces it. */
-export const noGalleryItemSql = sql`NOT EXISTS (SELECT 1 FROM gallery_image g WHERE g.job_id=image_job.id
-	AND (g.state!='unavailable' OR g.set_attempt IS NULL))`;
+/** Unavailable sets and decompositions keep their manifest until an eligible retry replaces it. */
+export const noGalleryItemSql = sql`NOT EXISTS (SELECT 1 FROM gallery_image g
+	LEFT JOIN gallery_positioned p ON p.job_id=g.job_id WHERE g.job_id=image_job.id
+	AND (g.state!='unavailable' OR (g.set_attempt IS NULL AND p.attempt IS NULL)))`;
 /**
  * A set that saved no member and whose every recorded position is final (refused, failed or
  * undelivered): another download cannot change it, so Retry download keeps its outcomes. Its

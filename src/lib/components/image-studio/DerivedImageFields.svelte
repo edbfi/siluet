@@ -115,6 +115,7 @@ const operationNames: Record<ImageQueueOperation, string> = {
 	"reference-image-edit": "Edit with references",
 	"image-background-removal": "Remove background",
 	"sequential-image-set": "Create image series",
+	"image-layer-decomposition": "Decompose image",
 };
 // A value the row's combinations refuse beside the current choices is offered but disabled.
 const refused = $derived(refusedValues(row, draft.options));
@@ -242,14 +243,14 @@ const isListed = (field: QueueField) =>
 const images = $derived(imagesField(row));
 // A documented total of references and images (`seedream-4.md:26`), which Review enforces.
 const imagesTotal = $derived(images && imageCountFor(row.key)?.total);
-function chooseImages(details: { value: string; valueAsNumber: number }) {
+function chooseImages(wire: string, details: { value: string; valueAsNumber: number }) {
 	const { valueAsNumber: count, value } = details;
 	const n = Number.isSafeInteger(count) && String(count) === value.trim() ? count : value;
-	if (n === draft.options.n) return;
+	if (n === draft.options[wire]) return;
 	onEdit();
 	draft.options = {
 		...draft.options,
-		n,
+		[wire]: n,
 	};
 }
 // Ark parses Images in en-US and drops a typed comma, so "2,5" would read as 25 and clamp to 8. A
@@ -504,7 +505,7 @@ function enter(field: QueueField, text: string) {
 						<p class={requestHelp} id={`${id}-${field.wire}-help`}>{optionalHelp(field)}</p>
 					{/if}
 				</div>
-			{:else if field === images}
+			{:else if field === images || field.wire === "max_images"}
 				<NumberInput.Root
 					class={requestField}
 					ids={{ input: `${id}-${field.wire}`, label: `${id}-${field.wire}-label` }}
@@ -514,9 +515,11 @@ function enter(field: QueueField, text: string) {
 					value={String(draft.options[field.wire] ?? "")}
 					formatOptions={{ useGrouping: false }}
 					invalid={!!errors[field.wire]}
-					onValueChange={chooseImages}
+					onValueChange={(details) => chooseImages(field.wire, details)}
 				>
-					<NumberInput.Label class={requestLabel}>Images</NumberInput.Label>
+					<NumberInput.Label class={requestLabel}
+						>{field.wire === "max_images" ? "Maximum images" : "Images"}</NumberInput.Label
+					>
 					<NumberInput.Control class={imagesControl}>
 						<NumberInput.DecrementTrigger class={imagesStep} aria-label="Fewer images"
 							>−</NumberInput.DecrementTrigger
@@ -536,9 +539,13 @@ function enter(field: QueueField, text: string) {
 						</p>
 					{:else}
 						<p class={requestHelp} id={`${id}-${field.wire}-help`}>
-							{field.min}–{field.max}{imagesTotal
-								? `, and at most ${imagesTotal} references and images together`
-								: ""}. Two or more save together as one Gallery set.
+							{#if field.wire === "max_images"}
+								2–15 including the base. The provider may return fewer images.
+							{:else}
+								{field.min}–{field.max}{imagesTotal
+									? `, and at most ${imagesTotal} references and images together`
+									: ""}. Two or more save together as one Gallery set.
+							{/if}
 						</p>
 					{/if}
 				</NumberInput.Root>

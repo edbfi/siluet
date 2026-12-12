@@ -84,6 +84,7 @@ let { data }: PageProps = $props();
 type Catalog = {
 	poyoImageComposer: TabulatedQueue & { revision: string; publishedAt: string };
 	toapisImageComposer: TabulatedQueue;
+	positionedLayer?: ImageQueueRow;
 };
 const packedComposer = $derived(data.imageComposer);
 let catalog = $state.raw<Catalog | null>();
@@ -208,6 +209,7 @@ const composerRows = $derived(
 		? [
 				...expandQueueRows<ImageQueueRow>(catalog.poyoImageComposer),
 				...expandQueueRows<ToapisImageRow>(catalog.toapisImageComposer),
+				...(catalog.positionedLayer ? [catalog.positionedLayer] : []),
 			]
 		: [],
 );
@@ -228,6 +230,7 @@ const derivedOperations: readonly ImageQueueOperation[] = [
 	"reference-image-edit",
 	"image-background-removal",
 	"sequential-image-set",
+	"image-layer-decomposition",
 ];
 // The picker's value: a released model's ID, or a derived row's `provider:model` token.
 const composerModel = $derived(

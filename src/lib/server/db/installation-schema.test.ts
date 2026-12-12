@@ -432,6 +432,7 @@ test("a fresh installation has the private v7 marker and fresh schema fingerprin
 test.each([
 	["original", "8cdf10b44997816919666e88202c03df5f35f129ad70ddbbae935cb2ea15a26c"],
 	["with staging", "a7e6502e7a0243e8905c06a33d8296b5e164edc4299c18a47906c706019bc0e3"],
+	["with queued retries", "4e700f58d375ac82842ee52f17805a17f1d847abffa14edaf72d1a36fc648cd6"],
 ] as const)(
 	"stopped-service recovery accepts the %s v7 schema and startup upgrades it in place",
 	async (layout, predecessor) => {
@@ -439,16 +440,18 @@ test.each([
 		const expected =
 			layout === "original"
 				? [
-						{ position: 1, job_id: "first", bytes: 0 },
-						{ position: 2, job_id: "second", bytes: 0 },
-						{ position: 3, job_id: "legacy-a", bytes: 0 },
-						{ position: 4, job_id: "legacy-b", bytes: 0 },
-						{ position: 5, job_id: "unavailable-set", bytes: 0 },
+						{ position: 1, job_id: "first", attempt: null, bytes: 0 },
+						{ position: 2, job_id: "second", attempt: null, bytes: 0 },
+						{ position: 3, job_id: "legacy-a", attempt: null, bytes: 0 },
+						{ position: 4, job_id: "legacy-b", attempt: null, bytes: 0 },
+						{ position: 5, job_id: "unavailable-set", attempt: null, bytes: 0 },
 					]
 				: [
-						{ position: 5, job_id: "second", bytes: 17 },
-						{ position: 9, job_id: "first", bytes: 0 },
+						{ position: 5, job_id: "second", attempt: "staged-attempt", bytes: 17 },
+						{ position: 9, job_id: "first", attempt: null, bytes: 0 },
 					];
+		if (layout === "with queued retries")
+			expected.push({ position: 12, job_id: "partial-set", attempt: null, bytes: 23 });
 		try {
 			const first = await openInstallation(directory);
 			try {
@@ -479,11 +482,27 @@ test.each([
 						VALUES ('saved','saved','image/png',32,24,128,'fixture',27,NULL,NULL,NULL,NULL),
 						('unavailable-single','unavailable','image/png',32,24,128,'fixture',27,NULL,NULL,NULL,NULL),
 						('unavailable-set','unavailable','image/png',32,24,128,'fixture',27,'fixture-set',2,2,'standard')`);
-					await db.run(sql`DROP TABLE gallery_missing_retry`);
+					await db.run(sql`DROP TABLE gallery_layer_member`);
+					await db.run(sql`DROP TABLE gallery_positioned`);
+					if (layout !== "with queued retries") await db.run(sql`DROP TABLE gallery_missing_retry`);
 					if (layout === "original") await db.run(sql`DROP TABLE gallery_staging`);
 					else
+						await db.run(sql`INSERT INTO gallery_staging (position,job_id,attempt,bytes)
+						VALUES (5,'second','staged-attempt',17),(9,'first',NULL,0)`);
+					if (layout === "with queued retries") {
+						await db.run(sql`INSERT INTO image_job
+							(id,binding,provider,revision,quote,state,model,created_at)
+							VALUES ('partial-set','m','poyo',1,'{}','completed','kling-4.0-image',28)`);
+						await db.run(sql`INSERT INTO gallery_image
+							(job_id,state,mime,width,height,size,digest,saved_at,set_attempt,requested,delivered,profile)
+							VALUES ('partial-set','saved','image/png',32,24,128,'fixture',29,'partial-attempt',2,2,'standard')`);
+						await db.run(sql`INSERT INTO gallery_member (job_id,set_attempt,position,state,reason)
+							VALUES ('partial-set','partial-attempt',2,'unavailable','transfer')`);
 						await db.run(sql`INSERT INTO gallery_staging (position,job_id,bytes)
-						VALUES (5,'second',17),(9,'first',0)`);
+							VALUES (12,'partial-set',23)`);
+						await db.run(sql`INSERT INTO gallery_missing_retry (job_id,revision,due)
+							VALUES ('partial-set','partial-attempt',50)`);
+					}
 					expect(await schemaFingerprint(db)).toBe(predecessor);
 				});
 			} finally {
@@ -505,7 +524,7 @@ ${first.id}`);
 					await startup.use(async (db) => {
 						expect(
 							await db.all(
-								sql`SELECT position,job_id,bytes FROM gallery_staging ORDER BY position`,
+								sql`SELECT position,job_id,attempt,bytes FROM gallery_staging ORDER BY position`,
 							),
 						).toEqual(expected);
 						expect(
@@ -514,7 +533,11 @@ ${first.id}`);
 						expect(
 							await db.get(sql`SELECT state,digest FROM gallery_image WHERE job_id='saved'`),
 						).toEqual({ state: "saved", digest: "fixture" });
-						expect(await db.all(sql`SELECT * FROM gallery_missing_retry`)).toEqual([]);
+						expect(await db.all(sql`SELECT * FROM gallery_missing_retry`)).toEqual(
+							layout === "with queued retries"
+								? [{ job_id: "partial-set", revision: "partial-attempt", due: 50 }]
+								: [],
+						);
 					});
 				} finally {
 					await startup.close();
@@ -719,6 +742,8 @@ test.each([
 					if (
 						entry.name !== "gallery_staging" &&
 						entry.name !== "gallery_missing_retry" &&
+						entry.name !== "gallery_positioned" &&
+						entry.name !== "gallery_layer_member" &&
 						!omitted.some((name) => name === entry.name)
 					)
 						await predecessor.run(sql.raw(entry.sql.replace("version=7", "version=6")));

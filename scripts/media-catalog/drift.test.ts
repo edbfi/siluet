@@ -1518,6 +1518,25 @@ describe("evidence source pages", () => {
 		expect(changed.findings.some((finding) => finding.subject === page.url)).toBe(true);
 	});
 
+	test("layer model, OpenAPI, status and upload watching identifies an exact digest change", () => {
+		const layers = pages.filter(
+			({ note }) => note === "Poyo.ai Seedream 5.5 positioned layer contract",
+		);
+		expect(layers).toHaveLength(4);
+		for (const page of layers) {
+			const result = drift({ ...baseline, pages: [page] }, (path) =>
+				path === mirrorPath(page.url) ? "Changed" : undefined,
+			);
+			expect(result.findings).toContainEqual(
+				expect.objectContaining({
+					source: "Evidence source page",
+					change: "changed",
+					subject: page.url,
+				}),
+			);
+		}
+	});
+
 	test("each lifted WebM example's docs page states no container, and Google's Veo 3.1 and Gemini Omni sections state MP4", () => {
 		const google = "https://docs.cloud.google.com/gemini/platform/models/veo/3-1-generate";
 		const gemini =

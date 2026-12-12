@@ -1,0 +1,114 @@
+{
+	"catalog": {
+		"schema": {
+			"additionalProperties": false,
+			"description": "Split one image into a base image and transparent PNG layers. The task returns one file per image, base image first; each file has a layer object.",
+			"properties": {
+				"enable_safety_checker": {
+					"default": true,
+					"description": "Content safety check.",
+					"type": "boolean"
+				},
+				"image_urls": {
+					"description": "Exactly 1 image URL to decompose. Must be an array. The URL must be a publicly accessible HTTP or HTTPS URL pointing to a JPEG or PNG image of up to 10 MB, from 512x512 to 6000x6000 pixels, with an aspect ratio between 1:16 and 16:1.",
+					"example": ["https://example.com/poster.png"],
+					"items": {
+						"format": "uri",
+						"type": "string"
+					},
+					"maxItems": 1,
+					"minItems": 1,
+					"type": "array"
+				},
+				"max_images": {
+					"default": 30,
+					"description": "Maximum number of output images, including the base image (2–100). Larger values give finer decomposition. The number of returned images follows the image content, and credits are charged for the images actually returned.",
+					"maximum": 100,
+					"minimum": 2,
+					"type": "integer"
+				},
+				"output_format": {
+					"default": "png",
+					"description": "Format of the base image. Layers are always PNG with transparency.",
+					"enum": ["png", "jpeg"],
+					"type": "string"
+				},
+				"prompt": {
+					"description": "Optional instruction for how to split the image, up to 2000 characters (for example, put each animal on its own layer and keep the rest in the base image). When the prompt is omitted, the model finds the main elements and puts each on its own layer.",
+					"maxLength": 2000,
+					"type": "string"
+				},
+				"resolution": {
+					"default": "auto",
+					"description": "Output size tier. auto keeps the original size when it is between 1K and 2K, upscales smaller images to 1K, and downscales larger images to 2K; auto is billed as 2K. The base image keeps the aspect ratio of the input; each layer keeps its own aspect ratio at about the selected tier.",
+					"enum": ["1K", "1.5K", "2K", "auto"],
+					"type": "string"
+				},
+				"text_recognition": {
+					"default": false,
+					"description": "Return OCR results for regular text layers in layer.text_recognition: the full text, line positions, and approximate styles (font, color, bold, italic, underline, strikethrough, shadow, translucency).",
+					"type": "boolean"
+				}
+			},
+			"required": ["image_urls"],
+			"type": "object"
+		},
+		"sha256": "1ed6378095e14246a9f05aeb7b0f9926a1fb61502447041146b877b44897a29d"
+	},
+	"rest": {
+		"schema": {
+			"additionalProperties": false,
+			"description": "Split one image into a base image and transparent PNG layers. The task returns one file per image, base image first; each file has a layer object.",
+			"properties": {
+				"enable_safety_checker": {
+					"default": true,
+					"description": "Content safety check.",
+					"type": "boolean"
+				},
+				"image_urls": {
+					"description": "Exactly 1 image URL to decompose. Must be an array. The URL must be a publicly accessible HTTP or HTTPS URL pointing to a JPEG or PNG image of up to 10 MB, from 512x512 to 6000x6000 pixels, with an aspect ratio between 1:16 and 16:1.",
+					"example": ["https://example.com/poster.png"],
+					"items": {
+						"format": "uri",
+						"type": "string"
+					},
+					"maxItems": 1,
+					"minItems": 1,
+					"type": "array"
+				},
+				"max_images": {
+					"default": 30,
+					"description": "Maximum number of output images, including the base image (2–100). Larger values give finer decomposition. The number of returned images follows the image content, and credits are charged for the images actually returned.",
+					"maximum": 100,
+					"minimum": 2,
+					"type": "integer"
+				},
+				"output_format": {
+					"default": "png",
+					"description": "Format of the base image. Layers are always PNG with transparency.",
+					"enum": ["png", "jpeg"],
+					"type": "string"
+				},
+				"prompt": {
+					"description": "Optional instruction for how to split the image, up to 2000 characters (for example, put each animal on its own layer and keep the rest in the base image). When the prompt is omitted, the model finds the main elements and puts each on its own layer.",
+					"maxLength": 2000,
+					"type": "string"
+				},
+				"resolution": {
+					"default": "auto",
+					"description": "Output size tier. auto keeps the original size when it is between 1K and 2K, upscales smaller images to 1K, and downscales larger images to 2K; auto is billed as 2K. The base image keeps the aspect ratio of the input; each layer keeps its own aspect ratio at about the selected tier.",
+					"enum": ["1K", "1.5K", "2K", "auto"],
+					"type": "string"
+				},
+				"text_recognition": {
+					"default": false,
+					"description": "Return OCR results for regular text layers in layer.text_recognition: the full text, line positions, and approximate styles (font, color, bold, italic, underline, strikethrough, shadow, translucency).",
+					"type": "boolean"
+				}
+			},
+			"required": ["image_urls"],
+			"type": "object"
+		},
+		"sha256": "1ed6378095e14246a9f05aeb7b0f9926a1fb61502447041146b877b44897a29d"
+	}
+}

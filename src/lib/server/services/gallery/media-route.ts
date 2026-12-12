@@ -1,5 +1,5 @@
 import { error } from "@sveltejs/kit";
-import { mediaFileName } from "../../../shared/gallery/file-name";
+import { layerFileName, mediaFileName } from "../../../shared/gallery/file-name";
 import type { SetPosition } from "../../../shared/gallery/image-set";
 import type { createGallery } from "./gallery";
 import { imageHead, imageResponse } from "./image-response";
@@ -25,6 +25,10 @@ export async function savedMedia(
 		if (video) return videoResponse(request, url, video, mediaFileName(jobId, "video/mp4"));
 	}
 	const series = position !== undefined && (await gallery.series(jobId));
+	const filename = ({ mime, positioned }: { mime: string; positioned?: true }) =>
+		positioned
+			? layerFileName(jobId, mime, position ?? 1)
+			: mediaFileName(jobId, mime, position, series);
 	const abort = (cause: unknown): never => {
 		if (request.signal.aborted) error(503, "The request ended before the file was read.");
 		throw cause;
@@ -32,9 +36,9 @@ export async function savedMedia(
 	if (head) {
 		const image = await gallery.headImage(jobId, request.signal, position).catch(abort);
 		if (!image) error(404, "The saved file is unavailable.");
-		return imageHead(image, url, mediaFileName(jobId, image.mime, position, series));
+		return imageHead(image, url, filename(image));
 	}
 	const image = await gallery.openImage(jobId, request.signal, position).catch(abort);
 	if (!image) error(404, "The saved file is unavailable.");
-	return imageResponse(image, url, mediaFileName(jobId, image.mime, position, series));
+	return imageResponse(image, url, filename(image));
 }
