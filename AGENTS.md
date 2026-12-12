@@ -37,11 +37,15 @@ Use signed-off Conventional Commits (`git commit -s`). File PRs with `file-pr` a
 
 ## Project skills
 
-Codex discovers the locked workflow skills in `.agents/skills/`. Claude Code loads them through project-local links in `.claude/skills/`. Use the installers to upgrade and leave their output untouched. To reproduce the selection, run these commands from the repository root in a POSIX shell.
+In each new clone or worktree, restore the workflow skills from the repository root before using them. The installer reads `skills-lock.json`, puts the skills in `.agents/skills/` for Codex and links them under `.claude/skills/` for Claude Code. When changing the selection, commit the lockfile and matching paths in `.gitignore`.
 
 ```sh
-DO_NOT_TRACK=1 bunx --bun skills@1.9.0 add 'addyosmani/agent-skills#0.6.19' \
-  -a codex -a claude-code -s $(jq -r '.skills | keys[]' skills-lock.json) -y
+DO_NOT_TRACK=1 bunx --bun skills@1.10.1 install --frozen-lockfile -a codex claude-code
+```
+
+Impeccable is checked in separately. To reproduce its builds, run the following command and leave the installer output untouched.
+
+```sh
 DO_NOT_TRACK=1 bunx --bun impeccable@4.10.0 install \
   --providers=codex,claude --scope=project --no-hooks --yes
 ```

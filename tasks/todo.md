@@ -63,7 +63,7 @@ Order and gates: [plan](plan.md), [D11](../docs/decisions.md#d11--v010-waits-for
 
 ## After v0.1.0
 
-- [ ] Once v0.1.0 is published, clean up the Impeccable and workflow-skill artifacts and files the repository no longer needs, with the scope confirmed by the owner ([decision](../docs/decisions.md#owner-decisions-2026-12-09)).
+- [ ] Once v0.1.0 is published, clean up any remaining skill artifacts the repository no longer needs, with the scope confirmed by the owner ([decision](../docs/decisions.md#owner-decisions-2026-12-09)).
 
 ## v0.1.0 scoped preview (superseded 2026-11-26)
 

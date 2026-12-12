@@ -394,7 +394,7 @@ Safari: on 2026-11-26 the owner accepted an agent-browser check of the browser-k
 ### Owner decisions, 2026-12-09
 
 - **Every image and video model is in scope.** v0.1.0 covers every image and video model in the D2 baseline from both providers. The owner admitted the eight IDs that the 2026-12-09 Poyo.ai re-pin and ToAPIs ledger placements added to the baseline: Poyo.ai `happywan`, `happywan-prime`, `magi-2` and `nano-banana-3`, and ToAPIs `happywan`, `happywan-prime`, `gemini-nano-banana-3` and `gemini-nano-banana-3-official`. Each of their operations follows its family's admission rules and is counted under the gates above, like every other operation in the baseline. Models published later join through re-pins and ledger placements until G12 freezes the baseline; a re-pin before the tag reopens G12's recount ([re-pins](SPEC-catalog-engine.md#deriving-and-validating-rows)).
-- **The artifact cleanup follows the release.** The thorough cleanup of the Impeccable and workflow-skill artifacts, which the owner made a tag gate on 2026-11-26, moves after v0.1.0. Its scope (the skills `AGENTS.md` installs, `skills-lock.json`, and keeping or removing license notices with the files they cover) is settled then.
+- **The artifact cleanup follows the release.** The thorough cleanup of the Impeccable and workflow-skill artifacts, which the owner made a tag gate on 2026-11-26, moves after v0.1.0. On 2026-12-12 the owner approved one change before release. In each checkout, restore workflow skills from `skills-lock.json` to keep generated files and links out of Git. Impeccable and the license notices stay in place.
 
 Later the same day the owner decided these too:
 
