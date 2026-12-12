@@ -72,6 +72,8 @@ bun run --bun smoke
 prek run --all-files --hook-stage manual
 ```
 
+If you use `just`, run it without arguments to list the shortcuts. `just typecheck` runs `bun run --bun check`. `just check` runs the manual prek hooks, including Biome's migration step, which can update `biome.json`.
+
 See the [spec](docs/SPEC.md), [decisions](docs/decisions.md) and [contributor guide](AGENTS.md).
 
 ## License
