@@ -165,6 +165,14 @@
 			"firstMissing": "container: the page does not state MP4 output, and its 2026-12-10 paid check was refused with HTTP 400 and no task ID; another attempt needs the owner's express approval"
 		},
 		{
+			"model": "magi-2",
+			"source": "https://docs.toapis.com/docs/en/api-reference/videos/magi-2/generation",
+			"accessed": "2026-12-12",
+			"sha256": "28e6d67afe16661511ff714f1ef85beb2a4c4a84513d94a248c05cbd1612c8a3",
+			"disposition": "request",
+			"firstMissing": "request: no descriptor types the page's fields"
+		},
+		{
 			"model": "MiniMax-H3",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation",
 			"accessed": "2026-12-09",
@@ -215,6 +223,14 @@
 			"sha256": "75dc932f62542b63b5b37b99586f0925d3ef48e23040168940a7321ca12a6f8b",
 			"disposition": "correlation",
 			"firstMissing": "frames: the page documents no aspect_ratio and no output dimensions, so no cell has a label reading; its paid check settled MP4 and measured 1366 × 768 at 768P, evidence for that cell alone"
+		},
+		{
+			"model": "muse-video",
+			"source": "https://docs.toapis.com/docs/en/api-reference/videos/muse-video/generation",
+			"accessed": "2026-12-12",
+			"sha256": "bf1cf11749188eb566c02dfc4914a2d2c8cc23b2b5935abf0487c9975189201e",
+			"disposition": "request",
+			"firstMissing": "request: no descriptor types the page's fields"
 		},
 		{
 			"model": "seedance-2",

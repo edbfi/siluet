@@ -44,8 +44,10 @@ describe.each([
 	["minimax-h3-image", "text-to-image"],
 	["minimax-h3-image", "reference-image-edit"],
 	[qwenNegativePromptKey.model, qwenNegativePromptKey.operation],
+	// Same request and task contract on Pro; only the standard key qualifies the class.
+	["qwen-image-3.0-pro", "text-to-image"],
 ] as const)("%s %s", (model, operation) => {
-	const qwen = model === qwenNegativePromptKey.model;
+	const qwen = model !== "minimax-h3-image";
 	const key = {
 		provider: "toapis",
 		model,
@@ -274,6 +276,9 @@ describe.each([
 		expect(transfers).toBe(1);
 		expect(posts).toHaveLength(1);
 	});
+
+	// Pro shares the standard model's recovery path. Only its request body differs.
+	if (model === "qwen-image-3.0-pro") return;
 
 	test("confirmed rejection: one POST, the job is rejected and nothing is resent", async () => {
 		submit = () =>

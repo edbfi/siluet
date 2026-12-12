@@ -120,10 +120,6 @@ function operationFields(
 				(!editOnly || edit !== undefined) && !Object.hasOwn(edit?.fixed ?? {}, wire),
 		)
 		.map((field): DescriptorField => {
-			if (field.offerOn?.model === model && field.offerOn.operation === operation) {
-				const { gap: _gap, ...offered } = field;
-				return offered;
-			}
 			if (edit?.directPrompt && field.wire === "metadata.prompt_extend_mode")
 				return { ...field, values: ["direct"], quote: edit.directPrompt };
 			if (edit?.prompt && field.wire === "prompt")
@@ -207,7 +203,7 @@ export function toapisRows(): DerivedRow[] {
 			if (edit)
 				rows.push({
 					...root,
-					pending: [],
+					pending: edit.hold ? [edit.hold] : [],
 					inputs: ["image_urls"],
 					operations: ["reference-image-edit"],
 					options: operationFields(page, model, "reference-image-edit").map((field) =>
@@ -246,13 +242,13 @@ export function toapisRows(): DerivedRow[] {
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
 /** Siluet's image envelope where a page documents no character limit (S:140), in code points. */
-const promptEnvelope = 5000;
+export const imageTextEnvelope = 5000;
 const offers = (field: DescriptorField) =>
 	!field.gap &&
 	(field.kind === "enum" ||
 		field.kind === "boolean" ||
 		field.kind === "integer" ||
-		(field.kind === "free-text" && field.wire !== "prompt" && field.maxLength !== undefined));
+		(field.kind === "free-text" && field.wire !== "prompt" && field.optional));
 
 /**
  * One admitted ID's composer row: its offered fields in page order, a tier field starting on its
@@ -294,7 +290,7 @@ function queueRowOf(
 			...(!optional && preselect !== undefined && { preselect }),
 			...(field.min !== undefined && { min: field.min }),
 			...(field.max !== undefined && { max: field.max }),
-			...(field.kind === "free-text" && { maxLength: field.maxLength }),
+			...(field.kind === "free-text" && { maxLength: field.maxLength ?? imageTextEnvelope }),
 			...(optional && { optional: true as const }),
 			...(range && { custom: range }),
 			...(followsAuto && { follows: "auto" as const }),
@@ -336,10 +332,11 @@ function queueRowOf(
 		key,
 		prompt: {
 			min: 1,
-			max: prompt.maxLength ?? promptEnvelope,
+			max: prompt.maxLength ?? imageTextEnvelope,
 			documented: !prompt.gap,
 		},
 		count: page.count,
+		...(operation === "text-to-image" && page.edit?.hold && { heldEdit: page.edit.hold }),
 		...(edit && {
 			references: {
 				wire: "image_urls" as const,
@@ -406,13 +403,15 @@ function imagesOffer(
 	return { wire: "n", kind: "integer", min, max: admission.max, preselect: min } as QueueField;
 }
 
-/** Every admitted text model has an ordinary edit on the same documented route. */
-export const toapisQueueRows = (): ToapisImageRow[] => [
-	...toapisAdmittedPages.flatMap((page) => page.models.map((model) => queueRowOf(page, model))),
-	...toapisAdmittedPages.flatMap((page) =>
-		page.models.map((model) => queueRowOf(page, model, "reference-image-edit")),
+/** Keep held edits in coverage, out of the composer, schemas and Queue contracts. */
+export const toapisQueueRows = (pages = toapisAdmittedPages): ToapisImageRow[] => [
+	...pages.flatMap((page) => page.models.map((model) => queueRowOf(page, model))),
+	...pages.flatMap((page) =>
+		page.edit?.hold
+			? []
+			: page.models.map((model) => queueRowOf(page, model, "reference-image-edit")),
 	),
-	...toapisAdmittedPages.flatMap((page) =>
+	...pages.flatMap((page) =>
 		page.sequential
 			? page.models.map((model) => queueRowOf(page, model, "sequential-image-set"))
 			: [],

@@ -91,9 +91,9 @@ export const toapisGroundingBillingEvidence: readonly ToapisGroundingBillingEvid
 	{
 		model: "gemini-nano-banana-3-official",
 		url: "https://docs.toapis.com/docs/en/api-reference/images/gemini-nano-banana-3-official/generation",
-		markdownSha256: "b30814bcc58150175494b225eea4e62c0567d149a23019e3da9381790a4f612b",
-		observedAt: "2026-12-11",
-		line: 175,
+		markdownSha256: "bbcfc6f6b51db49d842a40e67ecdaf6fa0f6a52dfc3c45312584225867d634cf",
+		observedAt: "2026-12-12",
+		line: 176,
 		quote:
 			"Billed per executed search query at `$0.014` per query; a deposit for up to `4` queries is reserved on submission and unused queries are refunded at settlement.",
 		rate: {

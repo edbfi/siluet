@@ -4,7 +4,7 @@ import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { toapisAdmittedPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import type { CoverageItem } from "./coverage";
 import { pinned } from "./derive";
-import catalog from "./sources/poyo-c7d4ccd.json";
+import catalog from "./sources/poyo-ecfa180.json";
 
 type Format = "WebP" | "GIF";
 type InputQuote = {
@@ -76,7 +76,7 @@ function poyoQuotes(item: CoverageItem) {
 	const slots = [
 		...(imageInputOperations.has(operation) ? ["image_urls"] : []),
 		...(referenceMode ? [referenceWire] : []),
-		...(operation === "mask-image-edit" ? ["mask_url"] : []),
+		...(operation === "mask-image-edit" || operation === "inpaint" ? ["mask_url"] : []),
 		...(operation === "reference-guided-long-image-generation"
 			? ["style_image_url", "subject_image_url"]
 			: []),
@@ -98,7 +98,68 @@ function poyoQuotes(item: CoverageItem) {
 	return [...result.values()];
 }
 
+// Input evidence for the ledger placements without descriptors. These records grant no admission.
+function pendingWebp({ model, operation, route }: CoverageItem): InputQuote[] {
+	if (route === "POST /v1/images/generations") {
+		const edit = operation === "reference-image-edit";
+		if (model === "doubao-seedream-5-0-lite" && (edit || operation === "sequential-image-set"))
+			// Seedream 5.0, lines 99–110 and 189.
+			return quotedFormats(
+				"image_urls",
+				["- Image formats: jpeg, png, webp"],
+				"d18e46bb8782f56e10e99a7bcff4c22a4b8c0d4213e20c3d606b64a8ebb99b07",
+			);
+		if (
+			model === "doubao-seedream-5-0-pro-global" &&
+			(edit || operation === "image-layer-decomposition")
+		)
+			// Seedream 5.0 Pro, lines 103–116. The same field excludes WebP in layer mode.
+			return [
+				{
+					slot: "image_urls",
+					format: "WebP",
+					quote:
+						"- Image formats: jpeg, png, webp for ordinary generation/editing; jpeg, png only for layer decomposition",
+					digest: "23663c392970a3a054edd9d98577769d44241fd1dc13aee142955956bf53fb0b",
+					...(!edit && { unsupported: true as const }),
+				},
+			];
+	}
+	if (
+		model !== "magi-2" ||
+		route !== "POST /v1/videos/generations" ||
+		![
+			"first-frame-to-video",
+			"first-and-last-frame-to-video",
+			"multimodal-reference-to-video",
+		].includes(operation)
+	)
+		return [];
+	// MAGI-2, lines 100–114. Only an ending frame takes last_frame_url.
+	const digest = "28e6d67afe16661511ff714f1ef85beb2a4c4a84513d94a248c05cbd1612c8a3";
+	const slots = quotedFormats(
+		"image_urls",
+		[
+			"Public HTTP(S) image URLs (JPG / PNG / WEBP). Upload local images first via [Upload Images](/docs/en/api-reference/uploads/images).",
+		],
+		digest,
+	);
+	if (operation === "first-and-last-frame-to-video")
+		slots.push(
+			...quotedFormats(
+				"last_frame_url",
+				[
+					"Optional single public HTTP(S) image URL (JPG / PNG / WEBP) specifying the ending frame.",
+				],
+				digest,
+			),
+		);
+	return slots;
+}
+
 function toapisQuotes(item: CoverageItem) {
+	const pending = pendingWebp(item);
+	if (pending.length) return pending;
 	const { model, operation } = item;
 	if (model === "seedance-2-mini") {
 		const slot =

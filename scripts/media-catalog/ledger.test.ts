@@ -52,7 +52,7 @@ test("the frozen discovery scope accounts for snapshot, regional and documentati
 	const discovery = poyo.discovery;
 	expect(poyo.sources.catalog).toContain(discovery.snapshot.revision);
 	expect(discovery.snapshot.sha256).toBe(
-		"4dbd5702c90ee51c18dc08822af7a301fc4c2d178f6d5cfb6f32ad4fd2a7f11a",
+		"75893a2f0d1a356978ce024d7b9cc82c84c49d344b7f5812a57767c761d0ce5d",
 	);
 	expect(
 		poyo.rows
@@ -94,8 +94,8 @@ test.each(providers)(
 		// Counts alone miss a case change or one ID silently replacing another.
 		expect(createHash("sha256").update(JSON.stringify(ids)).digest("hex")).toBe(
 			provider === "poyo"
-				? "51fc9ab1d444ab9c693bd3a278b243eb6cc8f7f843cba296a2379f5d307d65b5"
-				: "919780fd0d8db12c0c2660e66dbc9a46bada4bb3ec885b60275b7c31c890bc9a",
+				? "f51b5a75ecbbb2ef5a94048d4a2e3655ed5f2ddaf46ea1bc5283b906e5c3a9f1"
+				: "31d2147bd015b1f197e42d8de6e0fd74478a9c9fd35a7209edfe083253f2420a",
 		);
 		const sources = [
 			...catalog.lifecycleSources,
@@ -105,6 +105,7 @@ test.each(providers)(
 				? [
 						poyo.discovery.index,
 						poyo.discovery.catalogDocs,
+						...poyo.outOfScope.map((row) => row.source),
 						...poyo.history.flatMap((row) => row.sources),
 					]
 				: [
@@ -217,7 +218,19 @@ test.each(providers)("%s documents each route, alias and operation once", (provi
 	// pages' six, with the Official edition's direct upscaling (336 before), and the Official
 	// edition's layered SVG generation since 2026-12-10. Poyo.ai's Flux 3.1 IDs add one key each
 	// that day (350 before). The Standard re-pin adds five ToAPIs operations on 2026-12-12.
-	expect(keys.size).toBe(provider === "poyo" ? 358 : 362);
+	// Seedream Lite and Pro Global add three each, both Muse IDs two each and MAGI-2 four.
+	expect(keys.size).toBe(provider === "poyo" ? 373 : 376);
+});
+
+test("ToAPIs lists Flash Global without inheriting Flash and closes MAGI-2's request fields", () => {
+	const flash = "seedance-2-5-flash-global";
+	expect(toapis.rows.find((row) => row.ids.includes(flash))).toMatchObject({
+		contract: "unresolved",
+		route: null,
+		operations: [],
+		sources: ["snapshot", "seedance-2-5-flash"],
+	});
+	expect(toapis.rows.find((row) => row.ids.includes("magi-2"))?.d4).toBe("closed-absent");
 });
 
 test("G11c assigns and promotes only standard Mini's exact multimodal key", () => {
@@ -304,10 +317,12 @@ test.each(providers)(
 		);
 		expect(catalogCoverage(provider)).toEqual({
 			// Poyo.ai's four Flux 3.1 IDs and their four keys joined on 2026-12-10.
-			discoveredIds: provider === "poyo" ? 181 : 123,
-			unresolvedIds: provider === "poyo" ? 5 : 21,
-			documentedOperations: provider === "poyo" ? 358 : 362,
-			prerequisiteBound: provider === "poyo" ? 2 : 17,
+			// ecfa180 adds 11 IDs and 15 keys, nine requiring a parent task.
+			// ToAPIs adds four IDs, one unresolved, and documents both Seedream variants.
+			discoveredIds: provider === "poyo" ? 192 : 127,
+			unresolvedIds: provider === "poyo" ? 5 : 20,
+			documentedOperations: provider === "poyo" ? 373 : 376,
+			prerequisiteBound: provider === "poyo" ? 11 : 17,
 			// G6 adds mai-image-2.7's text-to-image, verified for custom sizes, on Poyo.ai, G7
 			// wan3.0-text-to-video's, verified for boolean and optional seed, and
 			// wan2.5-text-to-video's, for free text, and G6b minimax-h3-image's edit, for more than

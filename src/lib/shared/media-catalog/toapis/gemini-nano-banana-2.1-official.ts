@@ -126,11 +126,7 @@ export const geminiNanoBanana21OfficialPage: AdmittedPage = {
 				quote:
 					'- Accepts a non-empty plain string or a Gemini text-only object `{"parts": [{"text": "..."}]}`',
 			},
-			gap: {
-				state: "unknown",
-				reason: "free text: question 6",
-				question: 6,
-			},
+			optional: true,
 		},
 		{
 			wire: "metadata.safetySettings",
@@ -191,12 +187,13 @@ export const geminiNanoBanana21OfficialPage: AdmittedPage = {
 			values: ["ALLOW_ALL", "ALLOW_ADULT", "ALLOW_NONE"],
 			optional: true,
 		},
-	],
-	combinations: [],
-	recorded: [
 		{
 			wire: "previous_task_id",
-			reason: "parent task",
+			kind: "construct",
+			gap: {
+				state: "pending",
+				reason: "Phase 3: multi-turn continuation requires a completed parent task",
+			},
 			quote: {
 				line: 98,
 				quote:
@@ -204,4 +201,6 @@ export const geminiNanoBanana21OfficialPage: AdmittedPage = {
 			},
 		},
 	],
+	combinations: [],
+	recorded: [],
 };

@@ -33,12 +33,13 @@ test("the video composer rows keep today's values and property order", () => {
 	// Standard's and Pro's text and Seedance 2.0's, 2.0 Mini's and 2.5's reference modes; without them
 	// the rows keep `d85a4ed6…` and order `2c2fab20…`. G14c opens five cells on the Seedance 2
 	// and FLUX 3 text rows (`445f9eb1…` and order `c738e5c4…` before).
+	// ecfa180 narrows only Omni 1.1’s image-reference maximum, from seven to six.
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"197820f8a2a5bd67c2110f0b29ee55736e78cd5874d2816facde32579d238459",
+		"79c5bcc45626393dc1c35e27282b9710940e176ec18e95fa104c3130c940e683",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"fa971c7b9a777a55a21e6db24a7e50dfc4586c6790267da86e10534a2c6597e5",
+		"fb1d5d822020caed7747380da4e8c205ef4eb53873795b3f7d12f55194f58afd",
 	);
 	const added = [
 		"grok-imagine-video-1.5 first-frame-to-video",
@@ -53,9 +54,9 @@ test("the video composer rows keep today's values and property order", () => {
 	];
 	const kept = videoQueueRows.filter(({ key }) => !added.includes(`${key.model} ${key.operation}`));
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: kept })).toBe(
-		"34537c947327ae5ace0ea585f829c362d84822a5bb148a62bfbee9bc338c3f92",
+		"0f5eb594843f38e601f96e2c399d027e63d6de282f1cdab204f2bc79db81d2a7",
 	);
-	expect(order(kept)).toBe("2874d1b55cfe610216bb5d4d7fab5f5d7cf27c3926c3f8019171c4ad35bbc516");
+	expect(order(kept)).toBe("59fffe9e5cec45997092cff759e800bec021dc68694cdaa80f24f5872ed14305");
 });
 
 test("the image queue rows keep today's values and property order", () => {
@@ -72,9 +73,10 @@ test("the image queue rows keep today's values and property order", () => {
 	// rows their spec's WebP (`438a17a8…` before). Nano Banana 3's text and edit then queued on its
 	// docs page, its 8K held (`54d5f7a2…` before), and refused a transparent JPEG (`6033886c…` before).
 	// The c7d4ccd re-pin moves the revision and date alone (`75b25cff…` before; the order stands).
+	// ecfa180 moves only the revision and date. The rows and their order stand.
 	const { publishedAt } = imageProjection;
 	expect(canonical({ publishedAt, revision: queueRevision, rows: queueRows })).toBe(
-		"6a570a1ee8e5dfca86c60e87db15ee9b43d4c249446ffeada76ab8833baf4f5a",
+		"39c4bf8c5f266e2de48ac95bd20abc9e5076bdbeeb55c9e157f3cbddcaa9a85d",
 	);
 	// S2 adds a price binding to the two Flux 3 Klein rows, and S4–S7 an integer Images field to
 	// the six GPT, six Seedream, three Kling O and four Wan 2.7 rows, so their property order
@@ -119,18 +121,19 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// and the three Seedance rows' newly queued operations to Queue, and Kling O3's and Seedance 2.5's
 	// remaining modes name their next missing fact (`ac07fc6b…` and order `1f2392f7…` before; without
 	// the provider, `b6a815b7…` and `c94196b9…`).
+	// ecfa180 adds eleven Review-only Midjourney rows.
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"e7fb7738cf557b4067913495327a26e8832b83769634d9ec9883ce5d3f2ad6ad",
+		"81c53a71628ce1032dd59a1c3935833270bc5c63512c314cdf7376e1c9ee1fb5",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"988ffb1aa73e0d6da2aa979a8b98f6dfd30b03f6ed0cf87b22f23c0268e5c023",
+		"ba1504247ef3ea3f64332201cb3a697c4df38e89fce20358ca63efd97768aa9c",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"58e3dd61c1d151520b7af68ffb25b90216d2a6270d80a39d7562e02486695ac9",
+		"caf88ff5d9f1c3a0541d62e7d83244b5bd6bcfccd13c300488626bba27759042",
 	);
-	expect(order(rows)).toBe("f183094f2cbbd4d4e41a06ea90736d423b167f3c0fedbc255d9ac353acfe1017");
+	expect(order(rows)).toBe("9487c30f82b0c8c12b72398f99122cf3f668c532af9169eb81135081643a5097");
 });

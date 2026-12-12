@@ -318,6 +318,11 @@ function enter(field: QueueField, text: string) {
 		<div class={requestField}>
 			<span class={requestLabel}>Operation</span>
 			<span>{operationNames[row.key.operation]}</span>
+			{#if row.heldEdit}
+				<p class={requestHelp}>
+					{operationNames["reference-image-edit"]} · Review only. {row.heldEdit}
+				</p>
+			{/if}
 		</div>
 	{/if}
 </div>

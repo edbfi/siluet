@@ -306,11 +306,11 @@
 			"discovery": {
 				"snapshot": {
 					"source": "catalog",
-					"revision": "c7d4ccd0d394cc2d9c4d089666cd567fb6b4b3f3",
-					"publishedAt": "2026-12-10T08:55:08Z",
-					"schemaVersion": "v1-7c7c94497e7e",
-					"sha256": "4dbd5702c90ee51c18dc08822af7a301fc4c2d178f6d5cfb6f32ad4fd2a7f11a",
-					"rows": 277
+					"revision": "ecfa1803c30eb12678cc86fac18a51e5ce5fd697",
+					"publishedAt": "2026-12-11T05:10:36Z",
+					"schemaVersion": "v1-c483eae075dd",
+					"sha256": "75893a2f0d1a356978ce024d7b9cc82c84c49d344b7f5812a57767c761d0ce5d",
+					"rows": 289
 				},
 				"index": "index",
 				"keyContract": null,
@@ -320,6 +320,7 @@
 					"audio": 16,
 					"audio2audio": 11,
 					"chat": 43,
+					"image": 1,
 					"moderation": 1,
 					"text2audio": 11
 				},
@@ -364,7 +365,7 @@
 			"sources": {
 				"bria-rmbg-3-0": "https://docs.poyo.ai/api-manual/image-series/bria-rmbg-3-0.md",
 				"capability": "https://docs.poyo.ai/integrations/catalog",
-				"catalog": "https://raw.githubusercontent.com/PoyoAPI/poyo-devtools/c7d4ccd0d394cc2d9c4d089666cd567fb6b4b3f3/artifacts/capability-catalog.json",
+				"catalog": "https://raw.githubusercontent.com/PoyoAPI/poyo-devtools/ecfa1803c30eb12678cc86fac18a51e5ce5fd697/artifacts/capability-catalog.json",
 				"flux-2": "https://docs.poyo.ai/api-manual/image-series/flux-2.md",
 				"flux-3": "https://docs.poyo.ai/api-manual/video-series/flux-3.md",
 				"flux-3-1": "https://docs.poyo.ai/api-manual/video-series/flux-3-1.md",
@@ -430,6 +431,18 @@
 				"mai-image-2-6-flash": "https://docs.poyo.ai/api-manual/image-series/mai-image-2-6-flash.md",
 				"mai-image-2-7": "https://docs.poyo.ai/api-manual/image-series/mai-image-2-7.md",
 				"mai-image-2-7-flash": "https://docs.poyo.ai/api-manual/image-series/mai-image-2-7-flash.md",
+				"midjourney": "https://docs.poyo.ai/api-manual/image-series/midjourney.md",
+				"midjourney-blend": "https://docs.poyo.ai/api-manual/image-series/midjourney-blend.md",
+				"midjourney-describe": "https://docs.poyo.ai/api-manual/image-series/midjourney-describe.md",
+				"midjourney-edit": "https://docs.poyo.ai/api-manual/image-series/midjourney-edit.md",
+				"midjourney-inpaint": "https://docs.poyo.ai/api-manual/image-series/midjourney-inpaint.md",
+				"midjourney-pan": "https://docs.poyo.ai/api-manual/image-series/midjourney-pan.md",
+				"midjourney-remix": "https://docs.poyo.ai/api-manual/image-series/midjourney-remix.md",
+				"midjourney-reroll": "https://docs.poyo.ai/api-manual/image-series/midjourney-reroll.md",
+				"midjourney-upscale": "https://docs.poyo.ai/api-manual/image-series/midjourney-upscale.md",
+				"midjourney-variation": "https://docs.poyo.ai/api-manual/image-series/midjourney-variation.md",
+				"midjourney-video": "https://docs.poyo.ai/api-manual/video-series/midjourney-video.md",
+				"midjourney-zoom": "https://docs.poyo.ai/api-manual/image-series/midjourney-zoom.md",
 				"minimax-h3-image": "https://docs.poyo.ai/api-manual/image-series/minimax-h3-image.md",
 				"musicCover": "https://docs.poyo.ai/api-manual/music-series/generate-music-cover",
 				"musicResult": "https://docs.poyo.ai/api-manual/music-series/query-music-detail",
@@ -955,6 +968,158 @@
 					"sources": ["mai-image-2-7-flash"],
 					"catalogCategory": "image",
 					"d4": "closed-absent"
+				},
+				{
+					"ids": ["midjourney"],
+					"media": "image",
+					"route": "POST /api/generate/submit",
+					"operations": ["text-prompt", "image-prompt"],
+					"contract": "documented",
+					"sources": ["midjourney"],
+					"catalogCategory": "image",
+					"d4": "declared",
+					"variant": "Text prompt alone or with 1–4 image_urls. Standard returns 4 individual images plus a grid; draft returns 24 previews plus a grid."
+				},
+				{
+					"ids": ["midjourney-blend"],
+					"media": "image",
+					"route": "POST /api/generate/submit",
+					"operations": ["blend"],
+					"contract": "documented",
+					"sources": ["midjourney-blend"],
+					"catalogCategory": "image",
+					"d4": "declared",
+					"variant": "Blend 2–4 images into four compositions."
+				},
+				{
+					"ids": ["midjourney-edit"],
+					"media": "image",
+					"route": "POST /api/generate/submit",
+					"operations": ["edit"],
+					"contract": "documented",
+					"sources": ["midjourney-edit"],
+					"catalogCategory": "image",
+					"d4": "declared",
+					"variant": "Edit 1–4 input images with a prompt; four variations and a grid."
+				},
+				{
+					"ids": ["midjourney-inpaint"],
+					"media": "image",
+					"route": "POST /api/generate/submit",
+					"operations": ["inpaint"],
+					"contract": "documented",
+					"sources": ["midjourney-inpaint"],
+					"catalogCategory": "image",
+					"d4": "declared",
+					"variant": "Parent image at 1:1, standard quality. White in mask_url marks the area to repaint.",
+					"requires": {
+						"inpaint": {
+							"kind": "parent-media-task",
+							"upstreamOperationInScope": true
+						}
+					}
+				},
+				{
+					"ids": ["midjourney-pan"],
+					"media": "image",
+					"route": "POST /api/generate/submit",
+					"operations": ["pan"],
+					"contract": "documented",
+					"sources": ["midjourney-pan"],
+					"catalogCategory": "image",
+					"d4": "declared",
+					"variant": "Extend the selected parent image left, right, up or down.",
+					"requires": {
+						"pan": {
+							"kind": "parent-media-task",
+							"upstreamOperationInScope": true
+						}
+					}
+				},
+				{
+					"ids": ["midjourney-remix"],
+					"media": "image",
+					"route": "POST /api/generate/submit",
+					"operations": ["remix"],
+					"contract": "documented",
+					"sources": ["midjourney-remix"],
+					"catalogCategory": "image",
+					"d4": "declared",
+					"variant": "Subtle or strong remix with the parent prompt.",
+					"requires": {
+						"remix": {
+							"kind": "parent-media-task",
+							"upstreamOperationInScope": true
+						}
+					}
+				},
+				{
+					"ids": ["midjourney-reroll"],
+					"media": "image",
+					"route": "POST /api/generate/submit",
+					"operations": ["reroll"],
+					"contract": "documented",
+					"sources": ["midjourney-reroll"],
+					"catalogCategory": "image",
+					"d4": "declared",
+					"variant": "Reuse the parent task’s prompt and settings, not a selected image.",
+					"requires": {
+						"reroll": {
+							"kind": "parent-media-task",
+							"upstreamOperationInScope": true
+						}
+					}
+				},
+				{
+					"ids": ["midjourney-upscale"],
+					"media": "image",
+					"route": "POST /api/generate/submit",
+					"operations": ["upscale"],
+					"contract": "documented",
+					"sources": ["midjourney-upscale"],
+					"catalogCategory": "image",
+					"d4": "declared",
+					"variant": "Subtle or creative 2× upscale of the selected parent image.",
+					"requires": {
+						"upscale": {
+							"kind": "parent-media-task",
+							"upstreamOperationInScope": true
+						}
+					}
+				},
+				{
+					"ids": ["midjourney-variation"],
+					"media": "image",
+					"route": "POST /api/generate/submit",
+					"operations": ["variation"],
+					"contract": "documented",
+					"sources": ["midjourney-variation"],
+					"catalogCategory": "image",
+					"d4": "declared",
+					"variant": "Four subtle or strong variations of the selected parent image.",
+					"requires": {
+						"variation": {
+							"kind": "parent-media-task",
+							"upstreamOperationInScope": true
+						}
+					}
+				},
+				{
+					"ids": ["midjourney-zoom"],
+					"media": "image",
+					"route": "POST /api/generate/submit",
+					"operations": ["zoom"],
+					"contract": "documented",
+					"sources": ["midjourney-zoom"],
+					"catalogCategory": "image",
+					"d4": "declared",
+					"variant": "Zoom out 1.5× or 2× around the selected parent image.",
+					"requires": {
+						"zoom": {
+							"kind": "parent-media-task",
+							"upstreamOperationInScope": true
+						}
+					}
 				},
 				{
 					"ids": ["minimax-h3-image"],
@@ -1871,6 +2036,32 @@
 					"variant": "image_urls selects one or two frames; reference_image_urls, reference_video_urls and reference_audio_urls select references. Each task uses one mode."
 				},
 				{
+					"ids": ["midjourney-video"],
+					"media": "video",
+					"route": "POST /api/generate/submit",
+					"operations": [
+						"parent-image-to-video",
+						"parent-image-and-end-frame-to-video",
+						"standalone-first-frame-to-video",
+						"standalone-first-and-last-frame-to-video"
+					],
+					"contract": "documented",
+					"sources": ["midjourney-video"],
+					"catalogCategory": "video",
+					"d4": "declared",
+					"variant": "Use either task_id and index 1–4 from a completed same-account Midjourney task within 72 hours, or one standalone first frame in image_urls. Each accepts an optional end_image_url. batch_size selects 1, 2 or 4 clips of about 5 seconds at 480p or 720p.",
+					"requires": {
+						"parent-image-to-video": {
+							"kind": "parent-media-task",
+							"upstreamOperationInScope": true
+						},
+						"parent-image-and-end-frame-to-video": {
+							"kind": "parent-media-task",
+							"upstreamOperationInScope": true
+						}
+					}
+				},
+				{
 					"ids": ["omni-flash"],
 					"media": "video",
 					"route": "POST /api/generate/submit",
@@ -2326,6 +2517,14 @@
 					"catalogCategory": "video",
 					"d4": "declared"
 				}
+			],
+			"outOfScope": [
+				{
+					"id": "midjourney-describe",
+					"operation": "describe",
+					"output": "text",
+					"source": "midjourney-describe"
+				}
 			]
 		},
 		"toapis": {
@@ -2469,6 +2668,7 @@
 				"klingimg": "https://docs.toapis.com/docs/en/api-reference/images/kling-image-4.0/generation",
 				"klinglong": "https://docs.toapis.com/docs/en/api-reference/images/kling-image-4.0-long/generation",
 				"kontext": "https://docs.toapis.com/docs/en/api-reference/images/flux-kontext/generation",
+				"magi-2": "https://docs.toapis.com/docs/en/api-reference/videos/magi-2/generation",
 				"market": "https://toapis.com/market?type=image",
 				"marketCn": "https://toapis.cn/en/model?type=video",
 				"marketCN": "https://toapis.cn/en/model?type=image",
@@ -2493,6 +2693,8 @@
 				"mj:variation": "https://docs.toapis.com/docs/en/api-reference/images/midjourney/variation",
 				"mj:video": "https://docs.toapis.com/docs/en/api-reference/images/midjourney/video",
 				"mj:zoom": "https://docs.toapis.com/docs/en/api-reference/images/midjourney/zoom",
+				"muse-image": "https://docs.toapis.com/docs/en/api-reference/images/muse-image/generation",
+				"muse-video": "https://docs.toapis.com/docs/en/api-reference/videos/muse-video/generation",
 				"omni11": "https://docs.toapis.com/docs/en/api-reference/videos/gemini-omni-flash/generation-1-1",
 				"omni12": "https://docs.toapis.com/docs/en/api-reference/videos/gemini-omni-flash/generation-1-2",
 				"omniVip": "https://docs.toapis.com/docs/en/api-reference/videos/gemini-omni-flash/generation-1-1-vip",
@@ -2732,6 +2934,10 @@
 					"catalogListedOn": "2026-12-09"
 				},
 				{
+					"ids": ["magi-2", "muse-image", "muse-video", "seedance-2-5-flash-global"],
+					"catalogListedOn": "2026-12-12"
+				},
+				{
 					"ids": [
 						"seedance-2-5-global",
 						"seedance-2-ext",
@@ -2797,15 +3003,12 @@
 				{
 					"ids": ["doubao-seedream-5-0-lite"],
 					"media": "image",
-					"route": null,
-					"operations": [],
-					"contract": "advertised",
-					"sources": ["guide:doubao-seedream-5-0-lite", "seed50"],
-					"advertisedOperations": ["text-to-image", "reference-image-edit"],
-					"variant": "Public guide advertises generation and references; similarly named 5.0 Lite API reference specifies doubao-seedream-5-0.",
-					"gaps": [
-						"Exact alias relationship, request field names and limits, sequential mode and web search for this ID."
-					]
+					"route": "POST /v1/images/generations",
+					"operations": ["text-to-image", "reference-image-edit", "sequential-image-set"],
+					"contract": "documented",
+					"sources": ["seed50", "guide:doubao-seedream-5-0-lite"],
+					"d4": "declared",
+					"variant": "The page names this exact selector and shows a Lite request (12, 42, 325). Sequential mode permits at most 15 references and outputs combined. Web search uses metadata.tools (13–14, 157–205)."
 				},
 				{
 					"ids": ["doubao-seedream-5-0-pro"],
@@ -2823,15 +3026,12 @@
 				{
 					"ids": ["doubao-seedream-5-0-pro-global"],
 					"media": "image",
-					"route": null,
-					"operations": [],
-					"contract": "advertised",
-					"sources": ["guide:doubao-seedream-5-0-pro-global", "seed50pro"],
-					"advertisedOperations": ["text-to-image", "reference-image-edit"],
-					"variant": "Dated snapshot and standalone image guide; regional suffix is part of the exact ID.",
-					"gaps": [
-						"Current catalog/key eligibility, alias relationship to 5.0 Pro, layer and sequential options for this ID."
-					]
+					"route": "POST /v1/images/generations",
+					"operations": ["text-to-image", "reference-image-edit", "image-layer-decomposition"],
+					"contract": "documented",
+					"sources": ["seed50pro", "guide:doubao-seedream-5-0-pro-global"],
+					"d4": "declared",
+					"variant": "The Global selector bills by resolution tier, not by reference count (12–15, 42, 124). One ordinary output or a base and up to 16 layers from one reference. Sequential generation is unsupported (88–103, 174)."
 				},
 				{
 					"ids": ["doubao-seedream-5-5"],
@@ -3037,10 +3237,10 @@
 					],
 					"contract": "documented",
 					"sources": ["banana3o"],
-					"variant": "The 2026-12-11 re-pin keeps all four documented modes (lines 21–26). Ordinary generation and editing omit task. quality is 1K–8K (dimension table at 258–267). A mask_url beside image_urls selects hard-mask editing of image_urls[0] (121–129, 253). task: \"upscale\" selects direct upscaling: no prompt, 1–14 public image_urls, n omitted or equal to their count, quality 2K, 4K or 8K, each output keeping its source's aspect ratio and returned in input order (25, 117, 138, 252, 676). task: \"svg_layering\" selects layered SVG generation: required prompt, 0–14 optional image_urls, n fixed at 1, quality 1K–8K, returning an editable SVG and a flattened PNG preview in result.data[0] and [1] (26, 68, 677).",
+					"variant": "Ordinary requests omit task. Text alone returns one image (283). With references, n: 1 can deliver a transparent image per input, separate cutouts, 3–6 registered bitmap layers per input or several perception maps (329, 356, 385, 440). These share the edit inputs and ordered result.data[].url delivery without a separate selector or positioned metadata (866). The 65,536-token limit gives no explicit image-count bound (252). A mask_url beside image_urls selects hard-mask editing of image_urls[0] (122–130, 254). task: \"upscale\" selects direct upscaling: no prompt, 1–14 public image_urls, n omitted or equal to their count, quality 2K, 4K or 8K, each output keeping its source's aspect ratio and returned in input order (26, 118, 139, 253, 866). task: \"svg_layering\" selects layered SVG generation: required prompt, 0–14 optional image_urls, n fixed at 1, quality 1K–8K, returning an editable SVG and a flattened PNG preview in result.data[0] and [1] (27, 69, 867).",
 					"gaps": [
-						"Ordinary generation and editing keep 8K and the nested thinkingConfig, safetySettings and imageOutputOptions options held. imageOutputOptions includes PNG, JPEG and WebP, with JPEG-only compression quality 0–100. Transparent background excludes JPEG (lines 104–108, 177–194, 203–235).",
-						"Multi-turn continuation remains a pending field on ordinary generation and editing. previous_task_id needs a completed parent from this model and account, with n: 1 and continuation_available confirmed in the result (lines 140–146, 679).",
+						"Ordinary generation and editing keep 8K and the nested thinkingConfig, safetySettings and imageOutputOptions options held. imageOutputOptions includes PNG, JPEG and WebP, with JPEG-only compression quality 0–100. Transparent background excludes JPEG (lines 105–109, 178–195, 204–236).",
+						"Multi-turn continuation remains a pending field on ordinary generation and editing. previous_task_id needs a completed parent from this model and account, with n: 1 and continuation_available confirmed in the result (lines 24, 141–146, 869).",
 						"The page (lines 5, 13) and its llms.txt entry (line 43) name toapis.com. The API Manual names api.toapis.com. The model page also names toapis.cn for mainland China."
 					]
 				},
@@ -3484,6 +3684,17 @@
 					]
 				},
 				{
+					"ids": ["muse-image"],
+					"media": "image",
+					"route": "POST /v1/images/generations",
+					"operations": ["text-to-image", "reference-image-edit"],
+					"contract": "documented",
+					"sources": ["muse-image"],
+					"d4": "open-absent",
+					"variant": "One image. Omit image_urls for generation or supply 1–10 public URLs for editing (11–14, 62–69).",
+					"gaps": ["The page lists aspect ratios but no pixel bound for Save (45–56)."]
+				},
+				{
 					"ids": ["qwen-image-3.0"],
 					"media": "image",
 					"route": "POST /v1/images/generations",
@@ -3896,6 +4107,21 @@
 					}
 				},
 				{
+					"ids": ["magi-2"],
+					"media": "video",
+					"route": "POST /v1/videos/generations",
+					"operations": [
+						"text-to-video",
+						"first-frame-to-video",
+						"first-and-last-frame-to-video",
+						"multimodal-reference-to-video"
+					],
+					"contract": "documented",
+					"sources": ["magi-2"],
+					"d4": "closed-absent",
+					"variant": "Set video_generation_mode for media. First-frame mode takes an optional last_frame_url. References combine images, video and audio, including audio alone (21–27, 141). The “strict flat top-level JSON parameter whitelist” rejects unknown parameters (19); disable_nsfw is absent. Qualify ToAPIs omission and acknowledgement before Queue."
+				},
+				{
 					"ids": ["MiniMax-H3", "MiniMax-H3-Highspeed", "MiniMax-H3-Lite", "MiniMax-H3-Max"],
 					"media": "video",
 					"route": "POST /v1/videos/generations",
@@ -3949,6 +4175,16 @@
 					"contract": "documented",
 					"sources": ["minimax-hailuo-2.3"],
 					"variant": "Fast requires a first frame via image_urls. No text-only mode."
+				},
+				{
+					"ids": ["muse-video"],
+					"media": "video",
+					"route": "POST /v1/videos/generations",
+					"operations": ["text-to-video", "image-reference-to-video"],
+					"contract": "documented",
+					"sources": ["muse-video"],
+					"d4": "open-absent",
+					"variant": "One 720p MP4 with sound. Omit image_urls for text or supply 1–9 reference images up to 11 MiB combined, not frames (11–18, 67–76). metadata.nsfw_check is separate from disable_nsfw (86–96)."
 				},
 				{
 					"ids": ["seedance-2", "seedance-2-fast"],
@@ -4051,6 +4287,17 @@
 					"sources": ["seedance-2-5-flash"],
 					"d4": "declared",
 					"variant": "Same video_operation forms and adaptive ratio/duration rules as 2.5. Faster/lower-cost 480p/720p option, up to 10 image/5 video/5 audio refs; audio-only reference allowed. Draft explicitly unsupported."
+				},
+				{
+					"ids": ["seedance-2-5-flash-global"],
+					"media": "video",
+					"route": null,
+					"operations": [],
+					"contract": "unresolved",
+					"sources": ["snapshot", "seedance-2-5-flash"],
+					"gaps": [
+						"The public catalog lists this exact ID (216), but the Flash generation page does not name it. The Global request and result contract is unverified."
+					]
 				},
 				{
 					"ids": ["seedance-2-5-global"],

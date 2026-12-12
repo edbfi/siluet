@@ -296,6 +296,8 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	readonly page?: QueuePage;
 	/** A ToAPIs row's Save bound (G10a). */
 	readonly saveBound?: QueueSaveBound;
+	/** A reference edit held for this model, shown beside text generation. */
+	readonly heldEdit?: string;
 	/** The page makes disable_nsfw conditional on the account and region. */
 	readonly accountRegion?: true;
 	/**

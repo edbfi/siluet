@@ -1,7 +1,7 @@
 import { poyoVideoOperations } from "../../src/lib/shared/media-catalog/registry";
 import { committedBaseline, type WatchedPage } from "./drift";
 import { queueProjection } from "./queue";
-import openapi from "./sources/poyo-openapi-2026-12-10.json";
+import openapi from "./sources/poyo-openapi-2026-12-12.json";
 
 const models: Readonly<Record<string, { readonly spec: string }>> = openapi.models;
 const docsOrigin = "https://docs.poyo.ai";

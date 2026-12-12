@@ -20,10 +20,11 @@ const official = "gemini-nano-banana-3-official";
 const reference = "https://images.example.com/orchard.webp";
 const hosted = "https://storage.example.com/upload.png";
 const prompt = "A leaf silhouette with a transparent background";
+const instruction = "  Use https://example.com/nano-private\nfor the lighting.  ";
 const feed = decodeToapisPricingFeed(pricing);
 if (!feed) throw new Error("The bundled ToAPIs feed does not decode.");
 
-test("both Nano Banana 3 editions Review, Queue and save one image per ordinary operation", async ({
+test("Nano Banana 3 saves Standard text and edits, while Official offers only text", async ({
 	page,
 }) => {
 	test.setTimeout(120_000);
@@ -135,13 +136,23 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 		expect(connected.ok()).toBe(true);
 		const galleries: string[] = [];
 		for (const model of [standard, official]) {
-			for (const operation of ["text-to-image", "reference-image-edit"]) {
+			const operations =
+				model === official ? ["text-to-image"] : ["text-to-image", "reference-image-edit"];
+			for (const operation of operations) {
 				const edit = operation === "reference-image-edit";
-				const local = edit;
 				const officialEdition = model === official;
 				await page.goto(`${origin}/image`);
 				await page.getByLabel("Model", { exact: true }).selectOption(`toapis:${model}`);
-				await page.getByLabel("Operation", { exact: true }).selectOption(operation);
+				const operationPicker = page.getByLabel("Operation", { exact: true });
+				if (officialEdition) {
+					await expect(
+						page.getByText(
+							"Edit with references · Review only. ToAPIs can return several images even for one reference. Gallery cannot save that delivery yet.",
+						),
+					).toBeVisible();
+					await expect(operationPicker).toHaveCount(0);
+					await expect(page.getByText("Use a URL", { exact: true })).toHaveCount(0);
+				} else await operationPicker.selectOption(operation);
 				await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 				const tier = page.getByLabel(officialEdition ? "Quality" : "Resolution", { exact: true });
 				const size = page.getByLabel("Size", { exact: true });
@@ -152,7 +163,10 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 				await tier.selectOption("1K");
 				await page.getByLabel("Background", { exact: true }).selectOption("transparent");
 				const personGeneration = page.getByLabel("Person generation (optional)", { exact: true });
+				const system = page.getByRole("textbox", { name: "System instruction (optional)" });
 				if (officialEdition) {
+					await expect(system).toHaveAccessibleDescription(/Siluet accepts up to 5,000 characters/);
+					await system.fill(instruction);
 					await page.getByLabel("Grounding", { exact: true }).selectOption("web");
 					await expect(personGeneration).toHaveValue("");
 					await expect(personGeneration.locator("option")).toHaveText([
@@ -161,9 +175,9 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 						"ALLOW_ADULT",
 						"ALLOW_NONE",
 					]);
-					if (edit) await personGeneration.selectOption("ALLOW_ADULT");
 				} else {
 					await expect(personGeneration).toHaveCount(0);
+					await expect(system).toHaveCount(0);
 				}
 				if (edit) {
 					await page.getByText("Use a URL", { exact: true }).first().press("Enter");
@@ -172,15 +186,19 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 					});
 					await url.fill(reference);
 					await url.press("Enter");
-				}
-				if (local) {
 					const file = page.getByLabel("Reference image 2", { exact: true });
 					await file.setInputFiles({ name: "orchard.png", mimeType: "image/png", buffer: png });
 					await expect(file).toHaveAccessibleDescription(/Cleaned copy ready/);
 				}
-				if (local && officialEdition) await size.selectOption("16:9");
 				const before = fixture.requests.length;
 				const review = page.getByRole("region", { name: "Review request" });
+				if (officialEdition) {
+					await review.getByRole("tab", { name: "Outgoing request" }).click();
+					const preview = review.locator("pre code");
+					await expect(preview).toContainText('"systemInstruction": "  Use [URL hidden]');
+					await expect(preview).not.toContainText("nano-private");
+					await review.getByRole("tab", { name: "Review", exact: true }).click();
+				}
 				const standardText = !officialEdition && !edit;
 				const reviewResponse = standardText
 					? page.waitForResponse((response) => new URL(response.url()).pathname === "/image/review")
@@ -190,18 +208,22 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 					review.getByText("PNG, as the provider documents for this model.", { exact: true }),
 				).toBeVisible();
 				await expect(review.getByText(d4Disclosure("toapis"), { exact: true })).toBeVisible();
-				if (edit && !officialEdition)
+				if (edit)
 					await expect(
 						review.getByText(/automatic aspect ratio matching at Auto size/),
 					).toBeVisible();
-				if (local && officialEdition)
-					await expect(review.getByText(/With Auto size/)).toHaveCount(0);
 				await expect(review.getByText(/8K is unavailable/)).toContainText(
 					officialEdition ? "exceed Gallery's limits" : "does not document its output dimensions",
 				);
 				if (officialEdition) {
+					await expect(
+						review.getByText(/settles the charge based on actual token usage/),
+					).toBeVisible();
+					await expect(review.getByText(/Gallery saves one verified image/)).toContainText(
+						"ToAPIs can still charge you and Gallery saves none",
+					);
 					await expect(review.getByText(/\$0\.014 per executed search query/)).toContainText(
-						"up to 4 queries",
+						"separate deposit for up to 4 queries",
 					);
 					await expect(
 						review.getByText(/Person generation settings depend on your account or region/),
@@ -211,8 +233,9 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 				const consents = review.getByRole("checkbox", { name: /^I accept the unknown cost/ });
 				if (officialEdition) {
 					await expect(queue).toBeDisabled();
-					await expect(consents.first()).toBeVisible();
-					for (const consent of await consents.all()) await consent.check();
+					await expect(consents).toHaveCount(1);
+					await expect(consents).not.toBeChecked();
+					await consents.check();
 				} else {
 					await expect(review.getByText("Estimated $0.02 USD.")).toBeVisible();
 					await expect(review.getByText(/^Feed collected .* · Expires /)).toBeVisible();
@@ -224,7 +247,7 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 							"ToAPIs says this rate depends on your account's pricing region, so yours may differ.",
 						),
 					).toBeVisible();
-					if (local) {
+					if (edit) {
 						await expect(queue).toBeDisabled();
 						await expect(consents).toHaveCount(1);
 						await expect(consents).toHaveAccessibleName("I accept the unknown cost of the upload.");
@@ -274,6 +297,7 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 				const job = page.getByRole("article").first();
 				const open = job.getByRole("link", { name: "Open saved image" });
 				await expect(open).toBeVisible({ timeout: 20_000 });
+				await expect(job).not.toContainText("nano-private");
 				if (model === standard) {
 					await expect(job.getByText("Settled charge", { exact: true })).toBeVisible();
 					await expect(
@@ -310,24 +334,21 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 				expect(submissions.at(-1)).toEqual({
 					model,
 					prompt,
-					size: local && officialEdition ? "16:9" : defaultSize,
+					size: defaultSize,
 					background: "transparent",
 					n: 1,
 					disable_nsfw: false,
 					...(officialEdition
 						? {
 								quality: "1K",
-								metadata: { grounding: "web", ...(edit && { personGeneration: "ALLOW_ADULT" }) },
+								metadata: { grounding: "web", systemInstruction: instruction },
 							}
 						: { metadata: { resolution: "1K" } }),
-					...(edit && { image_urls: local ? [reference, hosted] : [reference] }),
+					...(edit && { image_urls: [reference, hosted] }),
 				});
 			}
 		}
-		expect(files.map(({ name, type }) => [name, type])).toEqual([
-			["reference.png", "image/png"],
-			["reference.png", "image/png"],
-		]);
+		expect(files.map(({ name, type }) => [name, type])).toEqual([["reference.png", "image/png"]]);
 		expect(fixture.requests.filter(({ path }) => path === "/unexpected")).toEqual([]);
 		await studio.stop();
 		await page.clock.setFixedTime(new Date(expiredTime));
@@ -361,7 +382,7 @@ test("both Nano Banana 3 editions Review, Queue and save one image per ordinary 
 			expect(media.headers()["content-type"]).toBe("image/png");
 			expect(await media.body()).toEqual(png);
 		}
-		expect(submissions).toHaveLength(4);
+		expect(submissions).toHaveLength(3);
 	} finally {
 		await studio?.stop();
 		if (!stopped) await fixture.stop();

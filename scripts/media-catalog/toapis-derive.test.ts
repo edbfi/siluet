@@ -38,63 +38,166 @@ import {
 	toapisSchemasPath,
 } from "./toapis-derive";
 
-test("the composer reads the 71 ToAPIs page rows after the 67 Poyo rows", () => {
+test("the composer reads the 70 ToAPIs page rows after the 67 Poyo rows", () => {
 	expect(poyoQueueRows).toHaveLength(67);
 	expect(composerRows).toEqual([...poyoQueueRows, ...displayRows(toapisQueueRows())]);
 });
 
-test("only standard Qwen text generation offers the optional 500-character negative prompt", () => {
+test("both Qwen variants offer the optional 500-character negative prompt on text and edit", () => {
 	const wire = "metadata.negative_prompt";
 	const rows = toapisQueueRows();
-	const offered = rows.filter((row) => row.fields.some((field) => field.kind === "free-text"));
+	const offered = rows.filter((row) =>
+		row.fields.some((field) => field.kind === "free-text" && field.wire === wire),
+	);
 	expect(offered.map(({ key }) => [key.model, key.operation])).toEqual([
 		["qwen-image-3.0", "text-to-image"],
+		["qwen-image-3.0-pro", "text-to-image"],
+		["qwen-image-3.0", "reference-image-edit"],
+		["qwen-image-3.0-pro", "reference-image-edit"],
 	]);
-	const [row] = offered;
-	const page = toapisAdmittedPages.find(({ models }) => models.includes(row.key.model));
-	if (!page) throw new Error("Missing Qwen model guide");
-	const schemas = toapisSchemas(row, page);
-	const draft = createDerivedDraft(row, "A glass lamp at dawn");
-	const requestFor = (value: string) => {
-		const check = validateDerivedDraft(row, {
-			...draft,
-			options: { ...draft.options, [wire]: value },
+	for (const row of offered) {
+		const edit = row.key.operation === "reference-image-edit";
+		const page = toapisAdmittedPages.find(({ models }) => models.includes(row.key.model));
+		if (!page) throw new Error("Missing Qwen model guide");
+		const schemas = toapisSchemas(row, page);
+		const draft = createDerivedDraft(row, "A glass lamp at dawn");
+		const reference = {
+			kind: "url" as const,
+			url: "https://media.example.com/lamp.png",
+			hostname: "media.example.com",
+		};
+		if (edit) draft.references = [{ kind: "url", url: reference.url }];
+		const requestFor = (value: string) => {
+			const check = validateDerivedDraft(row, {
+				...draft,
+				options: { ...draft.options, [wire]: value },
+			});
+			if (!check.ok) throw new Error(JSON.stringify(check.errors));
+			return buildToapisDerivedTemplate(row, check.draft);
+		};
+		expect(draft.options).not.toHaveProperty([wire]);
+		for (const blank of ["", " \t\n "])
+			expect(requestFor(blank).body.metadata).toEqual({ prompt_extend: true });
+		const text = "𠮷".repeat(500);
+		const request = requestFor(text);
+		expect(
+			validateDerivedDraft(row, {
+				...draft,
+				options: { ...draft.options, [wire]: text, "metadata.prompt_extend_mode": "agent" },
+			}).ok,
+		).toBe(!edit);
+		expect(request.body.metadata).toEqual({ prompt_extend: true, negative_prompt: text });
+		expect(request.body).not.toHaveProperty("negative_prompt");
+		expect(validDerivedBody(row.key, schemas, request)).toBe(true);
+		const privateUrl = "https://example.test/secret?token=private-qwen";
+		const withUrl = requestFor(`  Avoid ${privateUrl}\nand blur.  `);
+		const review = createImageReview(
+			{
+				provider: "toapis",
+				operation: edit ? "edit" : "generate",
+				references: edit ? [reference] : [],
+			},
+			withUrl,
+		);
+		expect(review.outgoing.body).toMatchObject({
+			metadata: { negative_prompt: "  Avoid [URL hidden]\nand blur.  " },
 		});
-		if (!check.ok) throw new Error(JSON.stringify(check.errors));
-		return buildToapisDerivedTemplate(row, check.draft);
-	};
-	expect(draft.options).not.toHaveProperty([wire]);
-	expect(requestFor("").body.metadata).toEqual({ prompt_extend: true });
-	const text = "𠮷".repeat(500);
-	const request = requestFor(text);
-	expect(request.body.metadata).toEqual({ prompt_extend: true, negative_prompt: text });
-	expect(request.body).not.toHaveProperty("negative_prompt");
-	expect(validDerivedBody(row.key, schemas, request)).toBe(true);
-	const privateUrl = "https://example.test/secret?token=private-qwen";
-	const withUrl = requestFor(`  Avoid ${privateUrl}\nand blur.  `);
-	const review = createImageReview(
-		{ provider: "toapis", operation: "generate", references: [] },
-		withUrl,
+		expect(withUrl.body.metadata?.negative_prompt).toBe(`  Avoid ${privateUrl}\nand blur.  `);
+		const tooLong = `${text}a`;
+		expect(
+			validateDerivedDraft(row, { ...draft, options: { ...draft.options, [wire]: tooLong } }),
+		).toEqual({
+			ok: false,
+			errors: { [wire]: "Use up to 500 characters for negative prompt." },
+		});
+		expect(
+			validateBody(
+				schemas.metadata,
+				{ prompt_extend: true, negative_prompt: tooLong },
+				toapisRules,
+				row.key,
+			),
+		).not.toEqual([]);
+	}
+});
+
+test("Official image instructions accept one optional string independently of the prompt", () => {
+	const wire = "metadata.systemInstruction";
+	const rows = toapisQueueRows().filter((row) =>
+		row.fields.some((field) => field.kind === "free-text" && field.wire === wire),
 	);
-	expect(review.outgoing.body).toMatchObject({
-		metadata: { negative_prompt: "  Avoid [URL hidden]\nand blur.  " },
-	});
-	expect(withUrl.body.metadata?.negative_prompt).toBe(`  Avoid ${privateUrl}\nand blur.  `);
-	const tooLong = `${text}a`;
-	expect(
-		validateDerivedDraft(row, { ...draft, options: { ...draft.options, [wire]: tooLong } }),
-	).toEqual({
-		ok: false,
-		errors: { [wire]: "Use up to 500 characters for negative prompt." },
-	});
-	expect(
-		validateBody(
-			schemas.metadata,
-			{ prompt_extend: true, negative_prompt: tooLong },
-			toapisRules,
-			row.key,
-		),
-	).not.toEqual([]);
+	expect(rows.map(({ key }) => [key.model, key.operation])).toEqual([
+		["gemini-nano-banana-2.1-official", "text-to-image"],
+		["gemini-nano-banana-3-official", "text-to-image"],
+		["gemini-nano-banana-2.1-official", "reference-image-edit"],
+	]);
+	for (const row of rows) {
+		const edit = row.key.operation === "reference-image-edit";
+		const page = toapisAdmittedPages.find(({ models }) => models.includes(row.key.model));
+		if (!page) throw new Error("Missing Official model guide");
+		const schemas = toapisSchemas(row, page);
+		const text = "𠮷".repeat(5000);
+		const draft = createDerivedDraft(row, text);
+		const reference = {
+			kind: "url" as const,
+			url: "https://media.example.com/lamp.png",
+			hostname: "media.example.com",
+		};
+		if (edit) draft.references = [{ kind: "url", url: reference.url }];
+		const validate = (value: string) =>
+			validateDerivedDraft(row, {
+				...draft,
+				options: { ...draft.options, [wire]: value },
+			});
+		const requestFor = (value: string) => {
+			const check = validate(value);
+			if (!check.ok) throw new Error(JSON.stringify(check.errors));
+			const request = buildToapisDerivedTemplate(row, check.draft);
+			expect(validDerivedBody(row.key, schemas, request)).toBe(true);
+			return request;
+		};
+		expect(draft.options).not.toHaveProperty([wire]);
+		for (const blank of ["", " \t\n "])
+			expect(requestFor(blank).body.metadata).not.toHaveProperty("systemInstruction");
+		const request = requestFor(text);
+		expect(request.body.prompt).toBe(text);
+		expect(request.body.metadata?.systemInstruction).toBe(text);
+		expect(request.body).not.toHaveProperty("previous_task_id");
+		const tooLong = `${text}𠮷`;
+		expect(validate(tooLong)).toEqual({
+			ok: false,
+			errors: { [wire]: "Use up to 5000 characters for system instruction." },
+		});
+		for (const value of [
+			tooLong,
+			{ parts: [{ text }] },
+			{ parts: [{ inlineData: { data: "ab" } }] },
+		])
+			expect(
+				validateBody(
+					schemas.metadata,
+					{ ...request.body.metadata, systemInstruction: value },
+					toapisRules,
+					row.key,
+				),
+			).not.toEqual([]);
+		const instruction =
+			"  Draw like https://example.test/secret?token=private-nano\nwith charcoal.  ";
+		const withUrl = requestFor(instruction);
+		const review = createImageReview(
+			{
+				provider: "toapis",
+				operation: edit ? "edit" : "generate",
+				references: edit ? [reference] : [],
+			},
+			withUrl,
+		);
+		expect(review.outgoing.body).toMatchObject({
+			metadata: { systemInstruction: "  Draw like [URL hidden]\nwith charcoal.  " },
+			...(edit && { image_urls: ["[remote URL hidden]"] }),
+		});
+		expect(withUrl.body.metadata?.systemInstruction).toBe(instruction);
+	}
 });
 
 const displayRows = (rows: readonly ToapisImageRow[]) =>
@@ -129,7 +232,7 @@ test("the ToAPIs picker projection reproduces byte for byte and round-trips", ()
 	);
 });
 
-test("the picker lists the 43 text-to-image IDs less released Seedream 5.5 and the two retired VIP IDs", () => {
+test("the picker lists the 46 text-to-image IDs less released Seedream 5.5 and the two retired VIP IDs", () => {
 	const textToImage = ledger.providers.toapis.rows
 		.filter(
 			(row) =>
@@ -137,15 +240,15 @@ test("the picker lists the 43 text-to-image IDs less released Seedream 5.5 and t
 				(row.operations as readonly string[]).includes("text-to-image"),
 		)
 		.flatMap((row) => row.ids);
-	// 41 until the ToAPIs ledger added both Nano Banana 3 pages on 2026-12-09.
-	expect(textToImage).toHaveLength(43);
+	// The December 12 ledger places Seedream Lite, Pro Global and Muse Image.
+	expect(textToImage).toHaveLength(46);
 	const left = [
 		"doubao-seedream-5-5",
 		"gemini-3-pro-image-preview-vip",
 		"gemini-3.1-flash-image-preview-vip",
 	];
 	expect(picker.map((row) => row.model)).toEqual(textToImage.filter((id) => !left.includes(id)));
-	expect(picker).toHaveLength(40);
+	expect(picker).toHaveLength(43);
 	for (const row of picker) {
 		const ledgerRow = ledger.providers.toapis.rows.find((entry) => entry.ids.includes(row.model));
 		const queue = toapisQueueRows()
@@ -239,7 +342,7 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 		const expanded = expandQueueRows(file);
 		expect(expanded).toStrictEqual(displayRows(rows));
 		expect(JSON.stringify(expanded)).toBe(canonicalJson(displayRows(rows)));
-		expect(rows).toHaveLength(71);
+		expect(rows).toHaveLength(70);
 		expect(readFileSync(toapisQueuePath, "utf8")).not.toContain('"contract"');
 		const contracts = JSON.parse(readFileSync(toapisContractsPath, "utf8"));
 		expect(contracts.revision).toMatch(/^[0-9a-f]{64}$/);

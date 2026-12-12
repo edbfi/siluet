@@ -1,7 +1,7 @@
 // The queued Poyo.ai operations that carry no collected rate, each with why its price stays
 // unknown (catalog engine spec, "Pricing"). Each quotes an unknown price with consent.
-// Billing at https://github.com/PoyoAPI/poyo-devtools/blob/c7d4ccd0d394cc2d9c4d089666cd567fb6b4b3f3/artifacts/capability-catalog.json
-// (each queued entry unchanged since ec73207; c7d4ccd changes no entry 31c3c39 lists)
+// Billing at https://github.com/PoyoAPI/poyo-devtools/blob/ecfa1803c30eb12678cc86fac18a51e5ce5fd697/artifacts/capability-catalog.json
+// (ecfa180 adds Midjourney and changes none of the 277 entries at c7d4ccd)
 import type { QueueOperation } from "../../../../src/lib/shared/media-catalog/queue-row.ts";
 
 export type Disposition = {
@@ -87,7 +87,7 @@ export const unpriced: readonly Entry[] = [
 			"Poyo.ai's catalog bills it at one rate per second of video, with no resolution table for Siluet to read, so its price is unknown.",
 	},
 	{
-		// `tiered` per image: the pinned catalog (c7d4ccd, sha256 4dbd5702…) bills
+		// `tiered` per image: the pinned catalog (ecfa180, sha256 75893a2f…) bills
 		// `resolution_credits` {"1K": 4, "2K": 6, "4K": 10, "8K": 30}. Poyo.ai's model pricing, read
 		// anonymously on 2026-12-10, says "4K: 9 credits ($0.045) per image" and "8K: 18 credits
 		// ($0.090) per image" (https://poyo.ai/models/nano-banana-3/llms.txt lines 22–23, sha256

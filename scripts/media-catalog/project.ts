@@ -44,6 +44,8 @@ const projectedFields = [
 
 /** Whether a catalog entry belongs to the projection: by its category or as a music prerequisite. */
 export function inScope(item: { model_id: string; category: string }) {
+	// Midjourney Describe is classified as image, but returns a text description only.
+	if (item.model_id === "midjourney-describe") return false;
 	return (
 		(inScopeCategories as readonly string[]).includes(item.category) ||
 		(musicPrerequisites as readonly string[]).includes(item.model_id)

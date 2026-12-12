@@ -86,8 +86,6 @@ export type DescriptorField = {
 	readonly default?: Json;
 	/** Not offered: why the field has no covered path. */
 	readonly gap?: FieldGap;
-	/** The exact operation where a field otherwise held by a gap is offered. */
-	readonly offerOn?: { readonly model: string; readonly operation: "text-to-image" };
 	/** Custom sizes beside the listed values: offered within the range, or held by a gap. */
 	readonly custom?:
 		| { readonly range: PageCustomRange; readonly pending: string }
@@ -118,13 +116,7 @@ export type DescriptorField = {
 export type RecordedField = {
 	readonly wire: string;
 	readonly quote: PageQuote;
-	readonly reason:
-		| "alias"
-		| "pinned"
-		| "fixed"
-		| "callback"
-		| "business identifier"
-		| "parent task";
+	readonly reason: "alias" | "pinned" | "fixed" | "callback" | "business identifier";
 };
 
 /** Values that cannot go together, as the composer and Queue refuse them (`QueueCombination`). */
@@ -157,6 +149,8 @@ export type AdmittedPage = ToapisPage & {
 	readonly count: 1 | null;
 	/** The ordinary reference edit on the same JSON route, with page-bound limits. */
 	readonly edit?: {
+		/** A documented edit that cannot queue yet, with its creator-facing reason. */
+		readonly hold?: string;
 		readonly max: number;
 		readonly countQuote: PageQuote;
 		readonly file: NonNullable<QueueReferences["file"]>;

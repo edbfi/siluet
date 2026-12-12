@@ -108,6 +108,7 @@ export function fieldLabel(wire: string) {
 	if (wire === "n") return "images";
 	if (wire === "max_images") return "maximum images";
 	if (wire === "text_recognition") return "recognize text";
+	if (wire === "metadata.systemInstruction") return "system instruction";
 	if (wire === "metadata.personGeneration") return "person generation";
 	return wire.replace(/^metadata\./, "").replaceAll("_", " ");
 }
@@ -855,6 +856,8 @@ export function resetAnnouncement({ wire, from, to, because }: ResetChange) {
 
 /** The help under an optional field: what leaving it empty does. */
 export function optionalHelp(field: QueueField) {
+	if (field.wire === "metadata.systemInstruction")
+		return `Guide the style or content. Siluet accepts up to ${field.maxLength?.toLocaleString("en-US")} characters.`;
 	if (field.kind === "free-text")
 		return `Describe what to avoid in up to ${field.maxLength} characters.`;
 	if (field.wire === "seed") return "Leave it empty for a random seed.";

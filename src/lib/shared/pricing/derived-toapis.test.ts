@@ -131,17 +131,11 @@ test("the Nano Banana 3 Standard rate covers neither a fifteenth reference nor O
 	expect(
 		estimateDerivedPrice({ toapis: feed }, edit.row, { ...edit.input, image_urls }, now),
 	).toMatchObject({ status: "unknown", reason: "rate-unavailable" });
-	for (const references of [0, 1]) {
-		const { row, input } = imageRequest(
-			"gemini-nano-banana-3-official",
-			{ quality: "2K" },
-			references,
-		);
-		expect(estimateDerivedPrice({ toapis: feed }, row, input, now)).toMatchObject({
-			status: "unknown",
-			reason: "rate-unavailable",
-		});
-	}
+	const { row, input } = imageRequest("gemini-nano-banana-3-official", { quality: "2K" });
+	expect(estimateDerivedPrice({ toapis: feed }, row, input, now)).toMatchObject({
+		status: "unknown",
+		reason: "rate-unavailable",
+	});
 });
 
 test.each(["upscale", "layer", "svg_layering"])(

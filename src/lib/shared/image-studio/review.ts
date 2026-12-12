@@ -67,13 +67,14 @@ export function createImageReview(
 	const slot = (index: number) =>
 		references[index]?.kind === "file" ? "[local image]" : "[remote URL hidden]";
 	const offset = urls?.length ?? 0;
-	const negativePrompt = fields.metadata?.negative_prompt;
+	const metadata = fields.metadata && { ...fields.metadata };
+	if (metadata)
+		for (const key of ["negative_prompt", "systemInstruction"])
+			if (typeof metadata[key] === "string") metadata[key] = redactPrompt(metadata[key]);
 	const safeFields: ImageFields = {
 		...fields,
 		...(prompt !== undefined && { prompt: redactPrompt(prompt) }),
-		...(typeof negativePrompt === "string" && {
-			metadata: { ...fields.metadata, negative_prompt: redactPrompt(negativePrompt) },
-		}),
+		...(metadata && { metadata }),
 		...(urls && { image_urls: urls.map((_, index) => slot(index)) }),
 		...(guides && { reference_image_urls: guides.map((_, index) => slot(offset + index)) }),
 	};

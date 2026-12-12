@@ -90,9 +90,12 @@ test("three C1 keys move from A to D and the five Review-only keys remain A", ()
 	// Wan 2.6 text also moved from A to C. Its admission leaves these first-frame verdicts intact.
 	// D11 defers ToAPIs image local GIF for v0.1.0 (B-local −1).
 	// Qwen text generation qualifies ToAPIs image free text (B −1, C +2).
-	// Nano Banana 3 Standard adds five pending operations and two incomplete composers (A +5, C +2).
-	expect(result.tagBlocking).toBe(562);
-	expect(result.blocking).toEqual({ A: 390, B: 14, "B-local": 3, C: 76, D: 79, E: 0 });
+	// Nano Banana 3 Standard adds five pending operations and two incomplete composers (A +5, C +2). Midjourney adds 15 A.
+	// The ToAPIs ledger adds 14 pending keys (A).
+	// Holding Official’s reference edit costs availability: A +1, C −1, D −1.
+	// The seven named Qwen ratios cover all four keys (C −4).
+	expect(result.tagBlocking).toBe(586);
+	expect(result.blocking).toEqual({ A: 420, B: 14, "B-local": 3, C: 71, D: 78, E: 0 });
 	const expected = [
 		["grok-imagine-video-1.5", "D", "no qualified starting-frame range"],
 		["happy-horse", "D", "no qualified starting-frame range"],

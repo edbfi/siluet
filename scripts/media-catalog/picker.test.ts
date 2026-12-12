@@ -36,7 +36,8 @@ test("the picker projection states each repeated reason and operation list once"
 	// example output for this model is WebM, which Gallery cannot save yet": Google's statements
 	// cover their text alone. Seedance 2.5's frame hold lifts on BytePlus' words (2026-12-10), so
 	// its row reads its next blocker, "Poyo.ai does not say which frame each image sets".
-	expect(file.tables?.reason).toHaveLength(30);
+	// All eleven Midjourney IDs share one new Phase 3 reason.
+	expect(file.tables?.reason).toHaveLength(31);
 	const expanded = expandRows(file);
 	expect(expanded).toStrictEqual(picker);
 	expect(JSON.stringify(expanded)).toBe(canonicalJson(picker));
@@ -345,7 +346,8 @@ test("every image row appears in exactly one picker group: Queue when any operat
 	// G6: 31 image rows are Review-only once bria-rmbg-3.0 queues (30 with Nano Banana 2.1), and
 	// 29 once Seedream 5.0 Pro's text and edit queue on their model page; 30 with Nano Banana 3
 	// (31c3c39), and 29 again once Nano Banana 3's docs page binds its one image (2026-12-10).
-	expect(reviewOnly).toHaveLength(29);
+	// ecfa180 adds ten Midjourney image rows.
+	expect(reviewOnly).toHaveLength(39);
 });
 
 test("a reference operation's refusals read plainly (G8b)", () => {

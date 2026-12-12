@@ -36,9 +36,9 @@ test("each section lists every ToAPIs ledger ID of its media, shipped first", as
 	await inventory.check("video");
 	const image = await inventorySection(inventory, "image");
 	const video = await inventorySection(inventory, "video");
-	// Both Nano Banana 3 IDs and both HappyWan IDs joined the ledger on 2026-12-09.
-	expect(image.models).toHaveLength(60);
-	expect(video.models).toHaveLength(66);
+	// The December 12 ledger adds Muse Image, Muse Video, MAGI-2 and Seedance 2.5 Flash Global.
+	expect(image.models).toHaveLength(61);
+	expect(video.models).toHaveLength(69);
 	expect(image.models[0]).toEqual({ id: "doubao-seedream-5-5", status: "listed" });
 	expect(video.models[0]).toEqual({ id: "seedance-2-5", status: "listed" });
 	// Midjourney and the official Grok Imagine video rows appear in both.

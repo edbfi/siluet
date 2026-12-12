@@ -8,11 +8,21 @@ test("the picker exposes exactly the operations the queue projection implements"
 		);
 });
 
-test("every admitted text model has an ordinary edit with its page's local and public limits", () => {
+test("only single-delivery edits expose their page's local and public limits", () => {
 	const rows = toapisQueueRows();
 	const text = rows.filter(({ key }) => key.operation === "text-to-image");
 	const edits = rows.filter(({ key }) => key.operation === "reference-image-edit");
-	expect(edits.map(({ key }) => key.model)).toEqual(text.map(({ key }) => key.model));
+	const held = "gemini-nano-banana-3-official";
+	expect(edits.map(({ key }) => key.model)).toEqual(
+		text.map(({ key }) => key.model).filter((model) => model !== held),
+	);
+	expect(text.find(({ key }) => key.model === held)?.heldEdit).toContain(
+		"several images even for one reference",
+	);
+	expect(toapisPickerRows().find(({ model }) => model === held)).toMatchObject({
+		operations: expect.arrayContaining(["reference-image-edit"]),
+		queue: ["text-to-image"],
+	});
 	for (const { references } of edits) {
 		if (!references || references.documentedMax === null)
 			throw new Error("An admitted ToAPIs edit must document its reference cap.");

@@ -23,8 +23,8 @@ test("the merged list is Poyo.ai's rows, then ToAPIs' image rows", () => {
 	expect(poyoPickerRows.every((row) => row.provider === "poyo")).toBe(true);
 	expect(pickerRows.slice(0, poyoPickerRows.length)).toEqual([...poyoPickerRows]);
 	const toapis = pickerRows.slice(poyoPickerRows.length);
-	// 40 since the ToAPIs ledger added both Nano Banana 3 pages.
-	expect(toapis).toHaveLength(40);
+	// Three additional Review-only ToAPIs image rows on December 12.
+	expect(toapis).toHaveLength(43);
 	expect(toapis.every((row) => row.provider === "toapis" && row.media === "image")).toBe(true);
 });
 
@@ -43,9 +43,12 @@ test("every derived image row sits in exactly one picker group: Queue when any o
 	expect(queued).toContain("bria-rmbg-3.0");
 	// Counted per provider: ToAPIs H3 queues on its own contract.
 	// 30 with Nano Banana 3 (31c3c39), and 29 once its docs page's one image queues it (2026-12-10).
-	expect(ofProvider(reviewOnlyImageRows, "poyo")).toHaveLength(29);
+	expect(ofProvider(reviewOnlyImageRows, "poyo")).toHaveLength(39);
 	expect(queued).toContain("nano-banana-3");
-	expect(ofProvider(reviewOnlyImageRows, "toapis")).toHaveLength(6);
+	const held = ofProvider(reviewOnlyImageRows, "toapis");
+	expect(held).toHaveLength(9);
+	for (const model of ["doubao-seedream-5-0-lite", "doubao-seedream-5-0-pro-global", "muse-image"])
+		expect(held.some((row) => row.model === model)).toBe(true);
 	expect(ofProvider(queueImageRows, "toapis")).toHaveLength(34);
 	for (const provider of ["poyo", "toapis"])
 		expect(

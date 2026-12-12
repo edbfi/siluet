@@ -85,8 +85,8 @@ import { excludedOn, narrowedDomain } from "./domains";
 import { firstFrameEvidenceProblems } from "./first-frame-evidence";
 import { sha256 } from "./project";
 import pageReviews from "./sources/page-reviews.json";
-import catalog from "./sources/poyo-c7d4ccd.json";
-import openapi from "./sources/poyo-openapi-2026-12-10.json";
+import catalog from "./sources/poyo-ecfa180.json";
+import openapi from "./sources/poyo-openapi-2026-12-12.json";
 import record from "./sources/sources.json";
 import { verifiedOptions } from "./verified";
 
@@ -117,6 +117,16 @@ const silentPages = new Set(
  * unknown with question 11.
  */
 const proseDomains: Record<string, string> = {
+	"midjourney size": "Phase 3 Midjourney actions",
+	"midjourney-edit size": "Phase 3 Midjourney actions",
+	"midjourney-inpaint task_id": "Phase 3 prerequisites",
+	"midjourney-pan task_id": "Phase 3 prerequisites",
+	"midjourney-remix task_id": "Phase 3 prerequisites",
+	"midjourney-reroll task_id": "Phase 3 prerequisites",
+	"midjourney-upscale task_id": "Phase 3 prerequisites",
+	"midjourney-variation task_id": "Phase 3 prerequisites",
+	"midjourney-video task_id": "Phase 3 prerequisites",
+	"midjourney-zoom task_id": "Phase 3 prerequisites",
 	"poyo-ai/image-translator source_language": "question 6",
 	"poyo-ai/image-translator target_language": "question 6",
 	"wan2.7-edit-video audio_setting": "Phase 3 source-video work",
@@ -274,6 +284,8 @@ export type DerivedRow = {
 	combinations?: Combination[];
 	/** The ordered references an edit or a background removal sends, when the row has one. */
 	references?: References;
+	/** Above the schemas' intersection: an unknown coverage tail, never a Queue choice. */
+	disputedReferenceMax?: { catalog: number; rest: number };
 	/** The second-role input an edit sends after its references, where a role note binds it. */
 	guides?: Guides;
 	/**
@@ -1189,6 +1201,8 @@ export function deriveRow(
 					inputs.includes("reference_image_urls")
 				? referencesOf(model, row.operations, sides, sources.referenceNotes ?? [], pages, true)
 				: undefined;
+	const catalogMax = references && ownDeclaration(catalogSchema, references.wire)?.maxItems;
+	const restMax = references && ownDeclaration(apiSchema, references.wire)?.maxItems;
 	const guides =
 		row.media === "image" &&
 		row.operations.includes("reference-image-edit") &&
@@ -1234,6 +1248,10 @@ export function deriveRow(
 		options,
 		...(combinations.length && { combinations }),
 		...(references && { references }),
+		...(row.media === "video" &&
+			typeof catalogMax === "number" &&
+			typeof restMax === "number" &&
+			catalogMax !== restMax && { disputedReferenceMax: { catalog: catalogMax, rest: restMax } }),
 		...(guides && { guides }),
 		...(frames && { frames }),
 	};

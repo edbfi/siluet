@@ -700,6 +700,13 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 				)
 				.join(", ")}`,
 		},
+		...Object.entries<string>(read("../../docs/media-catalog.v1.json").providers.poyo.sources)
+			.filter(([id]) => id.startsWith("midjourney"))
+			.map(([, url]) => ({
+				url,
+				sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+				note: "watched: Midjourney operation and output evidence",
+			})),
 		// Nano Banana 3's rendered model page, watched by its quoted sections for its 8K sizes and rates.
 		{
 			url: "https://poyo.ai/models/nano-banana-3",
@@ -715,12 +722,20 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	expect(toapis.pages.catalog.accessed).toBe("2026-12-09");
 	// G11a: each inventory page on the docs host not watched above, once, at its pinned digest. The
 	// 30 text-to-video pages and three Phase 3 Gemini pages, less Mini's and the two Kling guides,
-	// then HappyWan's, which the ToAPIs ledger added on 2026-12-09.
+	// then HappyWan's, MAGI-2's and Muse Video's.
 	// Model guides on toapis.com embed their fetch time and are not watched.
 	const inventoryWatched = baseline.pages.filter(({ note }) => note.startsWith("G11a inventory: "));
-	expect(inventoryWatched).toHaveLength(31);
+	expect(inventoryWatched).toHaveLength(33);
 	expect(inventoryWatched.every(({ kind }) => kind === "toapis-guide")).toBe(true);
-	expect(new Set(inventoryWatched.map(({ url }) => url)).size).toBe(31);
+	expect(new Set(inventoryWatched.map(({ url }) => url)).size).toBe(33);
+	for (const [model, sha256] of [
+		["magi-2", "28e6d67afe16661511ff714f1ef85beb2a4c4a84513d94a248c05cbd1612c8a3"],
+		["muse-video", "bf1cf11749188eb566c02dfc4914a2d2c8cc23b2b5935abf0487c9975189201e"],
+	])
+		expect(inventoryWatched.find(({ url }) => url === `${ledger[model]}.md`)).toMatchObject({
+			sha256,
+			note: `G11a inventory: ${model}`,
+		});
 	expect(inventoryWatched.find(({ url }) => url.includes("/happywan/"))).toMatchObject({
 		sha256: "7b67eb41dad8ac196ef5518977b68f75c4ee2d6147a73f5e0795283f9b599c5c",
 		note: "G11a inventory: happywan, happywan-prime",
@@ -780,6 +795,11 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			kind: "toapis-index",
 			url: "https://docs.toapis.com/llms.txt",
 			sha256: "aa0a2ea61bd9e6801ab5dd364140c33a8b4817dc6ef0309c12e91cdca431e0fd",
+		},
+		{
+			kind: "toapis-guide",
+			url: "https://docs.toapis.com/docs/en/api-reference/images/muse-image/generation.md",
+			sha256: "4c4c8fd35a348b19a7faf55e10c7217756723ab9518671f8837255e880dfacab",
 		},
 		{
 			kind: "toapis-guide",
@@ -845,8 +865,12 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	expect(sha256(baseline.catalog)).toBe(record.catalog.projectionSha256);
 	expect(sha256(baseline.openapi)).toBe(record.openapi.projectionSha256);
 	// Every kind of page is watched, so the report names nothing as not yet covered.
-	const report = renderReport(drift(baseline, () => undefined));
-	expect(report).not.toContain("Not yet covered");
+	const missing = drift(baseline, () => undefined);
+	expect(renderReport(missing)).not.toContain("Not yet covered");
+	// Keep these examples visible even when the full report hits its display limit.
+	const report = renderReport({
+		findings: missing.findings.filter(({ source }) => source.startsWith("ToAPIs")),
+	});
 	expect(report).toContain(
 		"ToAPIs descriptor page unreadable: `https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation.md`",
 	);

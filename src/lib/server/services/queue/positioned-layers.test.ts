@@ -290,7 +290,7 @@ test("production holds the operation while the fixture supports the exact reques
 			}).ok,
 		).toBe(false);
 	const at = new Date(now).toISOString();
-	const revision = "c7d4ccd0d394cc2d9c4d089666cd567fb6b4b3f3";
+	const revision = "ecfa1803c30eb12678cc86fac18a51e5ce5fd697";
 	const feeds: PricingFeeds = {
 		poyo: {
 			provider: "poyo",

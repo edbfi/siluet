@@ -471,7 +471,7 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 		rule: "example",
 		source: modelPage(
 			"gemini-omni-1-1-flash",
-			"ac6b528038219f36f228e688d64034fbba01d919cca0395f978bb5e0313b3865",
+			"91b7de5954e73afc562d8cb4f4eefa9b3129898919ae3b7cd83ac0520fa49a1e",
 			"First and last frame video:",
 		),
 	},
@@ -483,7 +483,7 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 			kind: "schema",
 			source: "rest",
 			field: "aspect_ratio",
-			sha256: "a74dede5a7998f3469a9be9a3c0f65f9179293a982c89db88dece64af33df61d",
+			sha256: "cfd55ec1a364f53c50f254007b598c8fd42752bd69263ac7ebb0230d936aa171",
 			quote: geminiRatio,
 		},
 	},
@@ -590,7 +590,7 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 			[
 				"gemini-omni-1.1-flash",
 				"gemini-omni-1-1-flash",
-				"ac6b528038219f36f228e688d64034fbba01d919cca0395f978bb5e0313b3865",
+				"91b7de5954e73afc562d8cb4f4eefa9b3129898919ae3b7cd83ac0520fa49a1e",
 			],
 			[
 				"gemini-omni-1.2-flash",

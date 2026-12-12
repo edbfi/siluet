@@ -657,12 +657,17 @@ export function committedBaseline(): Baseline {
 		sources: { keyList, snapshot, upload, imageStatus },
 		lifecycleMarkdownPins,
 	} = ledger.providers.toapis;
-	const { modelList, catalog, index, llms } = toapisPages.pages;
+	const { modelList, catalog, index, llms, museImage } = toapisPages.pages;
 	const toapis: WatchedPage[] = [
 		{ ...modelList, kind: "toapis-model-list", url: `${keyList}.md` },
 		{ ...catalog, kind: "toapis-catalog", url: `${snapshot}.md` },
 		{ ...index, kind: "toapis-index" },
 		{ ...llms, kind: "toapis-index" },
+		{
+			...museImage,
+			kind: "toapis-guide",
+			url: `${ledger.providers.toapis.sources["muse-image"]}.md`,
+		},
 		{
 			kind: "toapis-guide",
 			url: `${upload}.md`,

@@ -3,10 +3,11 @@
 // named entry in unpriced.ts. A queued operation with neither fails here. ToAPIs rows belong to
 // G10 and G11.
 import { expect, test } from "bun:test";
+import { poyoLayerRow } from "../../../../src/lib/server/providers/poyo/layer-admission.ts";
 import { videoQueueRows } from "../../../../src/lib/server/providers/poyo/video-queue.ts";
 import { poyoQueueRows as queueRows } from "../../../../src/lib/shared/media-catalog/image-queue.ts";
 import type { ReadQueueRow } from "../../../../src/lib/shared/media-catalog/queue-row.ts";
-import pinned from "../../../media-catalog/sources/poyo-c7d4ccd.json";
+import pinned from "../../../media-catalog/sources/poyo-ecfa180.json";
 import { derivedOperations, normalizeRates } from "./catalog.ts";
 import { unpriced, unpricedFor } from "./unpriced.ts";
 
@@ -90,7 +91,9 @@ test("every queued Poyo.ai operation has exactly one price disposition", () => {
 	// (2026-12-10) queue six, each priced by its form: Kling O3 Standard's and Pro's and Hailuo 02's
 	// text, and Seedance 2.0's, 2.0 Mini's and 2.5's reference modes.
 	expect(queued.length).toBe(156);
-	expect(derivedOperations).toHaveLength(156);
+	// Layerize has its own collected rate while it waits for Queue admission.
+	expect(derivedOperations).toHaveLength(queued.length + 1);
+	expect(collected(poyoLayerRow)).toBe(true);
 	expect(undisposed(queued)).toEqual([]);
 	// Every row carries its rate key: the bare model for text, `<model>:<operation>` otherwise.
 	expect(queued.filter(({ rateKey }) => rateKey === null)).toEqual([]);
