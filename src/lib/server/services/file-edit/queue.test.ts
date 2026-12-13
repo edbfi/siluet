@@ -599,6 +599,8 @@ describe("derived file edits", () => {
 		["doubao-seedream-4-5", "sequential-image-set", "4K"],
 		["doubao-seedream-5-0", "reference-image-edit", "3K"],
 		["doubao-seedream-5-0", "sequential-image-set", "3K"],
+		["doubao-seedream-5-0-lite", "reference-image-edit", "3K"],
+		["doubao-seedream-5-0-lite", "sequential-image-set", "3K"],
 		["doubao-seedream-5-0-pro", "reference-image-edit", "2K"],
 		["doubao-seedream-5-0-pro-global", "reference-image-edit", "2K"],
 	] as const;
@@ -664,11 +666,8 @@ describe("derived file edits", () => {
 						await h.api.submit(h.scope, parse(raw(standard ? undefined : "standard", review))),
 					).toEqual({ error: "invalid" });
 					expect(parseFileRequest(raw({ mode: "standard" }, review), "submit")).toBeNull();
-					await list(2, [
-						model.endsWith("-global")
-							? "doubao-seedream-5-0-pro"
-							: "doubao-seedream-5-0-pro-global",
-					]);
+					// Listing every sibling still grants no access to the selected ID.
+					await list(2, [...new Set(seedreamCases.map(([id]) => id).filter((id) => id !== model))]);
 					expect(await h.api.submit(h.scope, submit)).toMatchObject({ error: "stale" });
 					expect(h.uploads).toEqual([]);
 					expect(h.posts).toEqual([]);

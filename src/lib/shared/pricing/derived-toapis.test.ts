@@ -178,6 +178,7 @@ test("Standard's ordinary rate requires one supported output and compatible refe
 test.each([
 	["doubao-seedream-4-5", "0.0357"],
 	["doubao-seedream-5-0", "0.0315"],
+	["doubao-seedream-5-0-lite", null],
 	["doubao-seedream-5-0-pro", "0.085714"],
 	["doubao-seedream-5-0-pro-global", null],
 ] as const)(

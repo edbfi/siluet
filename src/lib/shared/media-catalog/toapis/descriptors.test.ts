@@ -188,9 +188,9 @@ test("drift watches each stub's page beside Seedream 5.5's", () => {
 	]);
 });
 
-test("the 24 admitted pages type 35 IDs, each naming or linking the route and stating one output", () => {
+test("the 24 admitted pages type 36 IDs, each naming or linking the route and stating one output", () => {
 	expect(toapisAdmittedPages).toHaveLength(24);
-	expect(toapisAdmittedPages.flatMap((page) => page.models)).toHaveLength(35);
+	expect(toapisAdmittedPages.flatMap((page) => page.models)).toHaveLength(36);
 	for (const page of toapisAdmittedPages) {
 		expect([page.url, routeEvidenced(page.status)]).toEqual([page.url, true]);
 		// Only Seedream 5.0 Pro carries a verdict: its sequential set is provider-unsupported (T1).
@@ -269,12 +269,13 @@ test("Nano Banana 3 pages retain their pinned status route evidence after admiss
 	}
 });
 
-test("T3: Seedream 4.0, 4.5 and 5.0 type their sequential set; 5.0 Pro's is provider unsupported", () => {
+test("T3: Seedream 4.0, 4.5, 5.0 and 5.0 Lite type their sequential set; 5.0 Pro's is provider unsupported", () => {
 	const sequential = toapisAdmittedPages.filter((page) => page.sequential);
 	expect(sequential.flatMap((page) => page.models)).toEqual([
 		"doubao-seedream-4-0",
 		"doubao-seedream-4-5",
 		"doubao-seedream-5-0",
+		"doubao-seedream-5-0-lite",
 	]);
 	for (const page of sequential) {
 		const set = page.sequential as NonNullable<typeof page.sequential>;

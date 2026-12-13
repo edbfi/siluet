@@ -1,5 +1,5 @@
 // D2 fixtures for T3's sequential sets (multi-output image sets spec, T3): ToAPIs Seedream 4.0, 4.5
-// and 5.0, N 2–15 with 0–13 references and references + N ≤ 15. A set's price is unknown, so Review
+// and 5.0 including Lite, N 2–15 with 0–13 references and references + N ≤ 15. A set's price is unknown, so Review
 // asks for consent. Each row: exact bodies at both ends of N and with references. Seedream 4.0, the
 // D2 representative, covers Review's set lines, a set saved in delivery order and replayed across
 // restart with one POST, the most images a set offers, the submission outcomes, structural holds, a
@@ -29,6 +29,7 @@ import {
 } from "../../providers/toapis/image-sets.fixture";
 import {
 	type SequentialSetRow,
+	seedreamLiteSet,
 	sequentialImages,
 	sequentialPaths,
 	sequentialPrompt,
@@ -63,9 +64,9 @@ const request = (
 		prompt: sequentialPrompt,
 		// The composer's start (owner decision, 2026-12-09: Images starts on its minimum, 2).
 		options: {
-			"metadata.resolution": row.key.model === "doubao-seedream-5-0" ? "3K" : "4K",
+			"metadata.resolution": row.resolution,
 			size: "1:1",
-			...(row.key.model === "doubao-seedream-5-0" && { "metadata.output_format": "png" }),
+			...(row.format && { "metadata.output_format": row.format }),
 			"metadata.watermark": false,
 			...(n !== omitted && { n }),
 		},
@@ -230,7 +231,7 @@ async function queue(n = 3, references: readonly string[] = []) {
 	const reviewed = await review(n, references);
 	const result = await claim(reviewed.token, n, references);
 	if (!("jobId" in result)) throw new Error(`Unexpected claim response ${JSON.stringify(result)}.`);
-	return { id: result.jobId as string, token: reviewed.token };
+	return { id: result.jobId as string, token: reviewed.token, quote: reviewed.quote };
 }
 const dbJob = (id: string) => imageJobStore(installation).get(id);
 const setFiles = async () =>
@@ -575,6 +576,31 @@ describe("doubao-seedream-4-0, the D2 representative", () => {
 		expect(reads()).toHaveLength(1);
 		sentOnce();
 	});
+});
+
+test("Seedream 5.0 Lite keeps expired and undelivered positions distinct across restart and replay", async () => {
+	row = seedreamLiteSet;
+	const expiresAt = Math.floor((epoch + 30_000) / 1000);
+	status = () => statusOf(sequentialResult(2), { expires_at: expiresAt });
+	deliver = (position) => {
+		time = expiresAt * 1000 + 1;
+		return toapisSetDelivery(images[position].bytes, images[position].mime);
+	};
+	const { id, token, quote } = await queue();
+	expect(quote).toMatchObject({ status: "unknown", reason: "count-unpriced" });
+	await refresh(id);
+	await restart();
+	expect(await claim(token)).toEqual({ jobId: id });
+	expect(await studio().gallery.get(id)).toMatchObject({
+		set: { requested: 3, delivered: 2, saved: 1 },
+		members: [
+			{ position: 1, state: "saved" },
+			{ position: 2, state: "unavailable", reason: "expired" },
+			{ position: 3, state: "undelivered", reason: "undelivered" },
+		],
+	});
+	expect(transfers).toEqual([0]);
+	sentOnce();
 });
 
 describe("doubao-seedream-5-0 with references", () => {

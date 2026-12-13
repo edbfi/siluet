@@ -545,10 +545,12 @@ const documentedSizes: Readonly<Record<string, (options: Options, provider: stri
 // ToAPIs Seedream's "Resolution reference sizes" at 16:9 by tier (`seedream-4.0.md:138–142`,
 // `seedream-4.5.md:138–141`, `seedream-5.0.md:140–143`); at 1:1 each side is the tier × 1024.
 const seedreamWide = "1K1280×720 2K2560×1440 4K5404×3040";
+const seedream50Wide = "2K2848×1600 3K4096×2304";
 const seedreamTiers: Record<string, string> = {
 	"doubao-seedream-4-0": seedreamWide,
 	"doubao-seedream-4-5": seedreamWide.slice(11),
-	"doubao-seedream-5-0": "2K2848×1600 3K4096×2304",
+	"doubao-seedream-5-0": seedream50Wide,
+	"doubao-seedream-5-0-lite": seedream50Wide,
 };
 
 /** A ToAPIs Seedream size its page lists for the request's tier and ratio, or undefined. */

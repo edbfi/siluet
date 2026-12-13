@@ -1,7 +1,7 @@
 import sharp from "sharp";
 import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 
-// ToAPIs Seedream 4.0, 4.5 and 5.0 sequential image sets (multi-output image sets spec, T3). The
+// ToAPIs Seedream 4.0, 4.5, 5.0 and 5.0 Lite sequential sets (multi-output image sets spec, T3). The
 // three model pages, read anonymously on 2026-12-10 through `catalog:drift`'s mirror, match the
 // digests their descriptors pin (`shared/media-catalog/toapis/seedream-4.0.ts`, `-4.5.ts`,
 // `-5.0.ts`, accessed 2026-12-09). Line numbers are 4.0's, then 4.5's and 5.0's where they differ.
@@ -40,6 +40,8 @@ const route = "POST /v1/images/generations";
 export type SequentialSetRow = {
 	readonly label: string;
 	readonly key: QueueKey;
+	readonly resolution: string;
+	readonly format?: "png";
 	/** The MIME type the fixture delivers: 5.0's PNG output format, else Seedream's example PNG. */
 	readonly mime: "image/png";
 	/** The MIME types the set's Save contract accepts: 5.0 asks for PNG, 4.0 and 4.5 for none. */
@@ -50,6 +52,8 @@ export type SequentialSetRow = {
 
 const row = (model: string, resolution: string, format?: "png"): SequentialSetRow => ({
 	label: model,
+	resolution,
+	...(format && { format }),
 	key: { provider: "toapis", model, route, operation: "sequential-image-set" } as QueueKey,
 	mime: "image/png",
 	mimes: format ? ["image/png"] : ["image/png", "image/jpeg", "image/webp"],
@@ -70,11 +74,14 @@ const row = (model: string, resolution: string, format?: "png"): SequentialSetRo
 	}),
 });
 
-/** T3's three rows, each with the exact body its composer sends. */
+export const seedreamLiteSet = row("doubao-seedream-5-0-lite", "3K", "png");
+
+/** T3's rows, each with the exact body its composer sends. */
 export const sequentialSetRows: readonly SequentialSetRow[] = [
 	row("doubao-seedream-4-0", "4K"),
 	row("doubao-seedream-4-5", "4K"),
 	row("doubao-seedream-5-0", "3K", "png"),
+	seedreamLiteSet,
 ];
 
 // Fifteen links in reverse lexical order: only the array orders the set (delivery order).

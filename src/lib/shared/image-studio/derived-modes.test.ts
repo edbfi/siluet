@@ -160,13 +160,14 @@ describe("ToAPIs rows leave a field out by mode and restore it after (R7.3)", ()
 		),
 	);
 
-	test("the table is pinned: 15 (ID, field) pairs on 10 IDs", () => {
+	test("the table is pinned: 16 (ID, field) pairs on 11 IDs", () => {
 		const pairs = [...new Set(cases.map(({ model, field }) => `${model} ${field}`))].sort();
 		expect(pairs).toEqual(
 			[
 				"doubao-seedream-4-0 metadata.resolution",
 				"doubao-seedream-4-5 metadata.resolution",
 				"doubao-seedream-5-0 metadata.resolution",
+				"doubao-seedream-5-0-lite metadata.resolution",
 				...[
 					"gpt-image-2.5-flare-official",
 					"gpt-image-2.5-sunburst-official",
@@ -179,7 +180,7 @@ describe("ToAPIs rows leave a field out by mode and restore it after (R7.3)", ()
 				"qwen-image-3.0-pro resolution",
 			].sort(),
 		);
-		expect(new Set(cases.map(({ model }) => model)).size).toBe(10);
+		expect(new Set(cases.map(({ model }) => model)).size).toBe(11);
 	});
 
 	for (const { model, field, combination } of cases) {

@@ -16,12 +16,12 @@ import { toapisQueueRows, toapisSchemas } from "./toapis-derive";
 const wire = "metadata.optimize_prompt_options";
 const rows = toapisQueueRows().filter((row) => row.fields.some((field) => field.wire === wire));
 
-test("only ten Seedream operations offer prompt optimization", () => {
+test("only thirteen Seedream operations offer prompt optimization", () => {
 	const ordinary = ["text-to-image", "reference-image-edit"];
 	expect(rows.map(({ key }) => [key.model, key.operation]).sort()).toEqual(
 		[
-			...["doubao-seedream-4-5", "doubao-seedream-5-0"].flatMap((model) =>
-				[...ordinary, "sequential-image-set"].map((op) => [model, op]),
+			...["doubao-seedream-4-5", "doubao-seedream-5-0", "doubao-seedream-5-0-lite"].flatMap(
+				(model) => [...ordinary, "sequential-image-set"].map((op) => [model, op]),
 			),
 			...["doubao-seedream-5-0-pro", "doubao-seedream-5-0-pro-global"].flatMap((model) =>
 				ordinary.map((op) => [model, op]),

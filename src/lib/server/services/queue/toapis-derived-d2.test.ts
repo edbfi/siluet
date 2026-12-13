@@ -62,6 +62,7 @@ describe.each([
 	["qwen-image-3.0-pro", "text-to-image"],
 	["doubao-seedream-4-5", "text-to-image"],
 	["doubao-seedream-5-0", "text-to-image"],
+	["doubao-seedream-5-0-lite", "text-to-image"],
 	["doubao-seedream-5-0-pro", "text-to-image"],
 	["doubao-seedream-5-0-pro-global", "text-to-image"],
 ] as const)("%s %s", (model, operation) => {
@@ -327,6 +328,60 @@ describe.each([
 			if (!saved?.prompt) throw new Error("Missing Seedream draft");
 			expect(JSON.parse(saved.draft).options).not.toHaveProperty([optimization]);
 			expect(posts).toEqual([{ ...body, metadata }]);
+		});
+	if (model === "doubao-seedream-5-0-lite")
+		test("Lite needs its own listing and consent even with a fresh Standard price", async () => {
+			const bundled = await loadBundledPricing("toapis");
+			if (bundled?.provider !== "toapis") throw new Error("Missing ToAPIs feed");
+			const toapis = { ...bundled, observedAt: new Date(now).toISOString().replace(".000Z", "Z") };
+			runtime = await open({}, async () => ({ toapis }));
+			const input = parseDerivedRequest(request(), "review");
+			if (!input) throw new Error("Missing Lite draft");
+			const review = await runtime.queue.review("owner", input);
+			if (!("token" in review)) throw new Error("Missing Lite Review");
+			expect(review).toMatchObject({
+				quote: { status: "unknown", reason: "rate-unavailable" },
+				requiresConsent: true,
+				access: { state: "listed" },
+			});
+			const click = parseDerivedRequest(request(review.token), "submit");
+			if (!click) throw new Error("Missing Lite submission");
+			expect(await runtime.queue.submit("owner", { ...click, acceptUnknown: false })).toEqual({
+				error: "invalid",
+			});
+			const standard = "doubao-seedream-5-0";
+			await installation.use((conn) =>
+				recordSnapshot(conn, {
+					origin: "https://toapis.com",
+					scope: "image",
+					revision: 1,
+					generation: 2,
+					checkedAt: now,
+					result: { outcome: "succeeded", models: [standard] },
+				}),
+			);
+			expect(await runtime.queue.submit("owner", click)).toMatchObject({
+				error: "stale",
+				review: { access: { state: "absent" } },
+			});
+			const base = request();
+			const switched = {
+				...base,
+				draft: { ...base.draft, model: standard },
+				operationKey: { ...key, model: standard },
+			};
+			const priced = parseDerivedRequest(switched);
+			const other = parseDerivedRequest(
+				{ ...switched, token: review.token, acceptUnknown: true },
+				"submit",
+			);
+			if (!priced || !other) throw new Error("Missing Standard request");
+			expect(await runtime.queue.review("owner", priced)).toMatchObject({
+				quote: { status: "known", usd: { perRequest: "0.0315" } },
+				access: { state: "listed" },
+			});
+			expect(await runtime.queue.submit("owner", other)).toEqual({ error: "invalid" });
+			expect(posts).toEqual([]);
 		});
 	// Siblings share the representative's recovery path.
 	if (model === "qwen-image-3.0-pro" || (seedream && !representative)) return;

@@ -43,7 +43,7 @@ Model pages (`poyo.ai/models/<slug>/llms.txt`) are the source of the "per image"
 
 | ToAPIs rows (`images/<page>/generation.md`) | Evidence | Page SHA-256 |
 | --- | --- | --- |
-| `doubao-seedream-4-0`, `-4-5`, `-5-0` | `n` is 1–15. "Passing `n > 1` alone does not automatically enable sequential mode." Several images need `metadata.sequential_image_generation: "auto"` (default `"disabled"`) and `metadata.sequential_image_generation_options.max_images` 1–15, "and match `n` if specified"; references plus outputs must be ≤ 15 (`seedream-4.0.md:86–92, 159–188`; the same text at `4.5:86–92, 156–185` and `5.0:88–94, 176–205`). Both fields are Doubao-specific. `max_images` is a maximum. Results are in `result.data[].url`, and `expires_at` falls 30 days after completion (`4.0:244–262`). | `274d1130d3d3ed74…`, `3cc845419fef5d51…`, `5778d12d9702e073…` |
+| `doubao-seedream-4-0`, `-4-5`, `-5-0`, `-5-0-lite` | `n` is 1–15. "Passing `n > 1` alone does not automatically enable sequential mode." Several images need `metadata.sequential_image_generation: "auto"` (default `"disabled"`) and `metadata.sequential_image_generation_options.max_images` 1–15, "and match `n` if specified"; references plus outputs must be ≤ 15 (`seedream-4.0.md:86–92, 159–188`; the same text at `4.5:86–92, 156–185` and `5.0:88–94, 176–205`). Both fields are Doubao-specific. `max_images` is a maximum. Results are in `result.data[].url`, and `expires_at` falls 30 days after completion (`4.0:244–262`). | `274d1130d3d3ed74…`, `3cc845419fef5d51…`, `5778d12d9702e073…` |
 | `doubao-seedream-5-0-pro` | "supports `1` or omitted only (sequential multi-image generation is not supported)" (`seedream-5.0-pro.md:88`, again at `:174`). **Provider unsupported** for `sequential-image-set`. | `9cdcd224fba110fe…` |
 | `minimax-h3-image` | Top-level `n` 1–10. "The actual number of successful images may be lower than requested" (`minimax-h3-image/generation.md:37`). Each `result.data[]` item's `image_index` is "the zero-based index of the original request"; failures arrive in `result.failed_images` with `image_index` and `error` (`:165–166`). Charges follow tokens, "not … request `n`" (`:168`). | `9b34e37d3f5e020b…` |
 | `gpt-image-2.6-{flare,sunburst}-official` | Top-level `n`, "Generates 1 to 4 images per request" (`gpt-image-2.6-official.md:95`); the existing descriptor pins this page. 2–4 is the pending tail. | `bf3d28e00da37cab…` |
@@ -54,7 +54,7 @@ Model pages (`poyo.ai/models/<slug>/llms.txt`) are the source of the "per image"
 - **One control.** Add **Images**, an Ark UI number input with up and down buttons over the operation's offered domain. It starts at 1, or at the documented minimum where 1 is not allowed: 2 on the Kling series (Kling documents a default of 4) and on the ToAPIs Seedream sets ([G16](SPEC-catalog-engine.md#largest-output-by-default-g16), [open question 2](#open-questions); implemented 2026-12-10). Review repeats the value. Refuse values outside the domain on the server before provider contact.
 - **One image stays one image.** Images = 1 keeps today's single-image Save contract and Gallery tile. `ordered-image-set` applies to N ≥ 2, with at most N delivered.
 - **Combined rules.** Add these as reviewed rules with negative fixtures:
-  - On Seedream 4, `n` ≤ 15 − `len(image_urls)`. Seedream 4.5 and 5.0 Lite state no combined rule; a fixture at 10 references and `n` = 15 on 5.0 Lite covers both a confirmed rejection and a short delivery.
+  - On Poyo.ai Seedream 4, `n` ≤ 15 − `len(image_urls)`. Poyo.ai states no combined rule for Seedream 4.5 or 5.0 Lite. A fixture at 10 references and `n` = 15 on 5.0 Lite covers both a confirmed rejection and a short delivery.
   - On ToAPIs Seedream `sequential-image-set`, N is 2–15 and references 0–13, with references + N ≤ 15.
   - On Kling 4.0 text and edit, `n` = 10 belongs to `enable_sequential: true` (`kling-4-0-image.md:54`), so the independent operations offer 1–9 and the rule covers 10 through `sequential-image-set`.
 - **Wire mapping.** Send each documented field verbatim, with an exact-body fixture per mapping:
@@ -145,7 +145,7 @@ Hashing every member on every read does not scale, since 15 × 80 MiB is 1.2 GB.
 
 ## ToAPIs sequential sets
 
-Admitting `sequential-image-set` on Seedream 4.0, 4.5 and 5.0 needs these:
+Admitting `sequential-image-set` on Seedream 4.0, 4.5, 5.0 and 5.0 Lite needs these:
 
 1. A typed page descriptor binding the Seedream wire mapping above, N 2–15.
 2. References 0–13, with references + N ≤ 15, through G10b exactly as the model's `reference-image-edit` admits them: public URLs and local JPEG or PNG.

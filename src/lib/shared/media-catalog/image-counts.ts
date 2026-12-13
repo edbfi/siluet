@@ -137,7 +137,7 @@ export const imageCounts: readonly ImageCount[] = [
 	toapis("kling-image-4.0", edit, 9, { refund: "undelivered" }),
 	// ToAPIs Seedream sequential sets (T3): N 2–15 with references + N ≤ 15; evidence in
 	// `providers/toapis/sequential-sets.fixture.ts`.
-	...["4-0", "4-5", "5-0"].map((version) =>
+	...["4-0", "4-5", "5-0", "5-0-lite"].map((version) =>
 		toapis(`doubao-seedream-${version}`, "sequential-image-set", 15, { min: 2, total: 15 }),
 	),
 ];
