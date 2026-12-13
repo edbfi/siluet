@@ -176,7 +176,11 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			business: string | null,
 			taskId: string | null,
 			expectedModel: string = seedanceOperation.key.model,
-			{ container = false, flashEdit = false }: { container?: boolean; flashEdit?: boolean } = {},
+			{
+				container = false,
+				flashEdit = false,
+				primaryMp4 = false,
+			}: { container?: boolean; flashEdit?: boolean; primaryMp4?: boolean } = {},
 		): Promise<Observation> {
 			const id = taskId ?? business;
 			if (id === null) return { kind: "paused", reason: "unknown-status", retryAfter: null };
@@ -216,7 +220,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			const resultUrl = item && imageResultUrl(item.url);
 			const unsupportedVideoResult =
 				completed &&
-				(strictEdit
+				(strictEdit || primaryMp4
 					? !item || !resultUrl || heldFormat(item)
 					: media != null &&
 						(!isRecord(media) ||
@@ -254,7 +258,8 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 						: null,
 				expiresAt: expiry(result.expires_at),
 				resultUrl: unsupportedVideoResult ? null : resultUrl,
-				fallback: !unsupportedVideoResult && item ? imageResultUrl(item.fallback_url) : null,
+				fallback:
+					!primaryMp4 && !unsupportedVideoResult && item ? imageResultUrl(item.fallback_url) : null,
 				...limits,
 			};
 		},

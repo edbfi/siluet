@@ -6,6 +6,7 @@ import { orderSentence } from "../image-studio/derived-review";
 import { seedreamEligibilityNote } from "../image-studio/seedream-options";
 import { videoVerifiedOperations } from "../media-catalog/derived-verified";
 import { d4Wording } from "../media-catalog/filtering";
+import { happyWanFrame, isHappyWanKey } from "../media-catalog/happywan";
 import type { VideoQueueRow } from "../media-catalog/queue-row";
 import { poyoAccessNote, toapisAccessNote } from "../media-catalog/review-evidence";
 import { videoQueueRevision, videoQueueRevisionDate } from "../media-catalog/video-queue";
@@ -15,7 +16,7 @@ import { labelFrameLimits, videoByteLimit } from "./frame-limits";
 import { frameAt, statedShape } from "./frame-shape";
 import { cellVerdict, explicitRatios, followingRecord } from "./frames";
 import { hintSentence } from "./poyo-references";
-import { saveDisclosure } from "./save-profile";
+import { saveAllowanceSeconds, saveDisclosure } from "./save-profile";
 import { seedanceImageAudioPromptHint, seedanceReferenceKind } from "./seedance-references";
 import {
 	assetReviewDisclosure,
@@ -496,6 +497,50 @@ export const imageAudioTransferTerms =
 	"I agree to send both complete reference links, including signed queries, to ToAPIs and accept Gallery's Save limits.";
 export const unknownTotalAcceptance = "I accept the unknown total charge.";
 
+// HappyWan generation 52, 84–95, 113, 121–132, 188–199 and 251–265. The pixel
+// table applies to the selected ratio. Only the offline candidate tests this
+// interpretation for frame links. Avoid Mini's fallback and frame assumptions.
+function happyWanWording(
+	row: VideoQueueRow,
+	input?: Readonly<Record<string, unknown>>,
+): DerivedVideoWording {
+	const pixels = happyWanFrame(input);
+	const framing = [
+		pixels &&
+			`At ${pixels.cell.resolution} and ${pixels.cell.ratio}, Siluet expects ${count(pixels.width)} × ${count(pixels.height)} px.`,
+		row.frames &&
+			"ToAPIs recommends adaptive framing and shows no fixed-ratio frame example. A fixed ratio may crop or pad the input or produce a different frame that Gallery cannot save.",
+		row.frames &&
+			"ToAPIs receives the full links, including signed queries and fragments. Siluet never opens them and cannot check their contents.",
+		row.frames &&
+			"ToAPIs lists JPEG/JPG, PNG (opaque recommended), BMP, WebP, HEIC, HEIF, TIFF and GIF for reference_images, up to 30 MB each, 240–8,000 px per side and at most 8:1. It does not say whether these limits apply to image_with_roles. For GIF frames, ToAPIs uses only the first image.",
+	]
+		.filter(Boolean)
+		.join(" ");
+	const prime = row.key.model === "happywan-prime";
+	return {
+		samePath: `HappyWan Standard is the ToAPIs representative for ${row.key.operation} in offline fixtures. Options from ToAPIs’ API reference read ${row.page?.accessed} (${row.page?.sha256}).${prime ? " Prime uses the same request path. Prime was not tested individually." : ""}`,
+		evidence: row.page && {
+			url: `${toapisVideoPage}/happywan/generation`,
+			date: row.page.accessed,
+			title: "HappyWan API reference",
+		},
+		routing:
+			"After a lost or unexpected reply, ToAPIs may still charge you even if Siluet cannot find the task. ToAPIs may truncate the prompt because it does not specify how it counts the 25,000 characters.",
+		framing: framing || null,
+		d4: [seedreamEligibilityNote],
+		output: `${unstatedCountDisclosure} MP4 and the default 24 fps give no guarantee of codec or file size.`,
+		save: `Gallery saves MP4 clips up to ${row.save?.seconds} seconds plus ${saveAllowanceSeconds} second for rounding. It accepts AVC SDR with optional AAC-LC audio, up to ${count(videoByteLimit / (1024 * 1024))} MiB, ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels. A billable clip outside those limits stays with ToAPIs.`,
+		scalarOptions: scalarWording(row, input),
+		access: toapisAccessNote,
+		references: null,
+		price: row.unpriced ?? null,
+		acceptance: unknownTotalAcceptance,
+		terms:
+			"I accept Gallery’s Save limits and the risk of a charge for an unsaved clip. I authorize one potentially billable submission with no uploads and no submission retries.",
+	};
+}
+
 // G11c: one public reference image and one public audio reference on Mini's multimodal key.
 function miniImageAudioWording(
 	row: VideoQueueRow,
@@ -689,6 +734,7 @@ export function derivedVideoWording(
 	frame?: CheckedFrame,
 ): DerivedVideoWording {
 	if (row.key.provider === "toapis") {
+		if (isHappyWanKey(row.key)) return happyWanWording(row, input);
 		const referenceKind = seedanceReferenceKind(row.key);
 		return {
 			samePath: `Same request path as verified Seedance 2.5 on ToAPIs. Options from ToAPIs' API reference read ${row.page?.accessed} (${row.page?.sha256.slice(0, 7)}). This model was not tested individually.`,

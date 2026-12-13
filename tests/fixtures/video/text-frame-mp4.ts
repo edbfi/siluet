@@ -63,7 +63,12 @@ export type BoundOverride = {
 	moovBytes?: number;
 	videoSamples?: number;
 	audioSamples?: number;
+	frameLength?: 960 | 1024;
 };
+
+function audioFrameLength(fps: ClipShape["fps"], overrides: BoundOverride) {
+	return overrides.frameLength ?? (fps === 60 ? 960 : 1024);
+}
 
 /** Uses the authored closed AVC GOP for the requested frame. */
 export async function writeTextFrameClip(
@@ -82,7 +87,7 @@ export async function writeTextFrameClip(
 		...fixture,
 		encoding: {
 			video: "AVC Constrained Baseline Level 4.2, 8-bit 4:2:0",
-			audio: `AAC-LC, mono, 48 kHz, ${fps === 60 ? 960 : 1024} PCM samples per access unit`,
+			audio: `AAC-LC, mono, 48 kHz, ${audioFrameLength(fps, overrides)} PCM samples per access unit`,
 			colour: "Limited range, BT.709 matrix, unspecified primaries and transfer in SPS",
 		},
 	};
@@ -98,7 +103,7 @@ export async function writeRepeatedVideoClip(
 ) {
 	const { seconds, fps } = shape;
 	const combined = fps === 60;
-	const frameLength = combined ? 960 : 1024;
+	const frameLength = audioFrameLength(fps, overrides);
 	const priming = combined ? 17 : 1;
 	const audioSamples =
 		overrides.audioSamples ?? Math.ceil((seconds * audioSampleRate) / frameLength) + priming;
@@ -127,7 +132,10 @@ export async function writeRepeatedVideoClip(
 	const audio = Buffer.concat(Array.from({ length: audioSamples }, () => silence));
 	const ftyp = topLevelBox(source, "ftyp");
 	let template = topLevelBox(source, "moov");
-	const audioFields = setAudioConfig(audioTemplate, Buffer.from([0x11, combined ? 0x8c : 0x88]));
+	const audioFields = setAudioConfig(
+		audioTemplate,
+		Buffer.from([0x11, frameLength === 960 ? 0x8c : 0x88]),
+	);
 	const audioTrak = Buffer.from(payload(audioFields, audioTrack));
 	template = appendChild(template, "moov", box("trak", audioTrak));
 	const time = Math.round(seconds * timescale);

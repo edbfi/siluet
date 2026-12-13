@@ -23,6 +23,7 @@ import {
 	isFrameOperation,
 	operationRoles,
 } from "../../../shared/media-catalog/frame-roles";
+import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
 import { imageCountFor } from "../../../shared/media-catalog/image-counts";
 import { queueRevision } from "../../../shared/media-catalog/image-queue";
 import { flashEditOperation, isFlashEditKey } from "../../../shared/media-catalog/registry";
@@ -270,6 +271,7 @@ export function contractRecovery(contract: string | null) {
 				stored.recovery === "uncorrelated" ? ("uncorrelated" as const) : ("business-id" as const),
 			containerChecked: stored.container === "checked",
 			...(isFlashEditKey(stored.operationKey) && { flashEdit: true as const }),
+			...(isHappyWanKey(stored.operationKey) && { primaryMp4: true as const }),
 		};
 	} catch {
 		return null;

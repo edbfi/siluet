@@ -1,10 +1,10 @@
 import { isFrameOperation } from "../media-catalog/frame-roles";
 
-/** Wan's frame guide declares neither a fallback route nor a per-image byte limit. */
+/** These Wan guides do not specify a fallback route or an image_with_roles byte limit. */
 export function toapisWanFrame(key: { provider: string; model: string; operation: string | null }) {
 	return (
 		key.provider === "toapis" &&
-		(key.model === "wan3.0-video" || key.model === "wan3.0-video-prime") &&
+		["wan3.0-video", "wan3.0-video-prime", "happywan", "happywan-prime"].includes(key.model) &&
 		key.operation !== null &&
 		isFrameOperation(key.operation)
 	);
