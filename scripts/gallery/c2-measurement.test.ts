@@ -1,6 +1,7 @@
 import { beforeAll, expect, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import { c2Admission } from "../../src/lib/server/providers/poyo/c2-qualification";
 import { createOwnerDirectory } from "../../tests/fixtures/owner-directory";
 import { writeC2Measurement } from "../../tests/fixtures/video/c2-measurement";
 import { c2QualificationFixture } from "../../tests/fixtures/video/c2-qualification";
@@ -80,6 +81,7 @@ test("C2 reports and enforces each calibrated ceiling down to the byte", async (
 			expect(JSON.parse(line.slice("GALLERY-C2 ".length))).toMatchObject({
 				scenario,
 				calibrated: true,
+				admissionDigest: c2Admission.digest,
 				budgetBytes,
 				peakBytes: budgetBytes,
 			});

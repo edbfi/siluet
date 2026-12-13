@@ -4,8 +4,9 @@ import { sql } from "drizzle-orm";
 import bundled from "../../../../../pricing/v1/poyo.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { addC2PrefixSei, c2Hevc } from "../../../../../tests/fixtures/video/c2-hevc";
-import { c2QualificationFixture } from "../../../../../tests/fixtures/video/c2-qualification";
+import { c2ProductionRows } from "../../../../../tests/fixtures/video/c2-qualification";
 import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
+import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import {
@@ -15,7 +16,15 @@ import {
 import { imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
-import { type C2Qualification, c2Key, c2Profile } from "../../providers/poyo/c2-qualification";
+import {
+	type C2Qualification,
+	c2Candidate,
+	c2Key,
+	c2Profile,
+	c2Projection,
+} from "../../providers/poyo/c2-qualification";
+import check from "../../providers/poyo/seedance-2.5-c2.check.json";
+import { currentC2 as qualification } from "../../providers/poyo/video-queue";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
@@ -29,7 +38,10 @@ import {
 } from "./derived-video";
 import { reviewSigner } from "./review-signature";
 
-const { held, qualified, qualification, literal } = c2QualificationFixture();
+const { held, qualified } = c2ProductionRows();
+const literal = c2Candidate(held, qualification.pins, true);
+if (!literal) throw new Error("Missing C2 literal control.");
+const contradiction = literal.contract;
 const { pins, issuers } = qualification;
 const prompt = "A blue balloon floating in the mountains.";
 const draft = createDerivedVideoDraft(qualified, prompt);
@@ -59,7 +71,7 @@ let downloads: number;
 let media: Uint8Array<ArrayBuffer>;
 let duringPricing: (() => void) | undefined;
 
-async function open() {
+async function open(production = false) {
 	const store = providerStore(db);
 	const jobs = createJobTracking(db, store, {
 		fetch: async (url, init) => {
@@ -87,7 +99,6 @@ async function open() {
 		onDelivery: (id, delivery) => saves.deliver(id, delivery),
 	});
 	const saves = createAutoSave(db, {
-		c2Issuers: issuers,
 		readForSave: jobs.readForSave,
 		readability: store.jobReadability,
 		now: () => now,
@@ -109,13 +120,20 @@ async function open() {
 				duringPricing?.();
 				return feeds;
 			},
-			rows: {
-				...derivedVideoRows,
-				row: (key) => (removed ? undefined : derivedVideoRows.row(key)),
-				get c2() {
-					return current;
-				},
-			},
+			rows: production
+				? undefined
+				: {
+						...derivedVideoRows,
+						row: (key) =>
+							removed
+								? undefined
+								: current === qualification
+									? derivedVideoRows.row(key)
+									: c2Projection(held, current),
+						get c2() {
+							return current;
+						},
+					},
 		},
 	);
 	await jobs.resume();
@@ -229,7 +247,7 @@ for (const issue of ["missing", "stale", "incompatible"])
 	});
 
 test("a reviewed AVC contradiction admits only the literal body with ordinary D6", async () => {
-	current = { ...qualification, contradiction: literal.contract };
+	current = { ...qualification, contradiction };
 	expect(await runtime.queue.review("owner", request())).toEqual({ error: "invalid" });
 	const sample = { ...draft, prompt: "A red paper lantern sways gently in a quiet courtyard." };
 	const { result, click } = await review(sample);
@@ -291,7 +309,7 @@ for (const change of ["re-pin", "contradiction", "row removal"])
 		await runtime.close();
 		if (change === "re-pin")
 			current = { ...qualification, pins: { ...pins, maker: "c".repeat(64) } };
-		if (change === "contradiction") current = { ...qualification, contradiction: literal.contract };
+		if (change === "contradiction") current = { ...qualification, contradiction };
 		if (change === "row removal") removed = true;
 		db = await openRuntimeInstallation(directory);
 		runtime = await open();
@@ -347,7 +365,8 @@ test("the C2 seal authenticates the canonical body, accepted Review, job and his
 	expect(
 		contractC2Colour(sign, job, [...issuers, { digest: "f".repeat(64), profile: c2Profile }]),
 	).toBe("bt709");
-	expect(contractC2Colour(sign, job)).toBeUndefined();
+	expect(contractC2Colour(sign, job)).toBe("bt709");
+	expect(contractC2Colour(sign, job, [])).toBeUndefined();
 	expect(
 		contractC2Colour(sign, job, [{ digest: "e".repeat(64), profile: c2Profile }]),
 	).toBeUndefined();
@@ -392,3 +411,52 @@ test("the C2 seal authenticates the canonical body, accepted Review, job and his
 	expect(await createGallery(db).list()).toHaveLength(0);
 	expect(posts).toHaveLength(2);
 });
+
+test("production Queue seals the reviewed sample body and saves the observed SDR profile with no injected evidence", async () => {
+	await runtime.close();
+	db = await openRuntimeInstallation(directory);
+	runtime = await open(true);
+	const sample = createDerivedVideoDraft(qualified, check.request.body.input.prompt);
+	const { click } = await review(sample);
+	const result = await runtime.queue.submit("owner", click);
+	if (!("jobId" in result)) throw Error("C2 claim failed.");
+	const [job] = await imageJobStore(db).list();
+	const sign = await reviewSigner(db);
+	expect(posts).toEqual([JSON.stringify(buildDerivedVideoBody(qualified, sample))]);
+	expect(JSON.parse(posts[0])).toEqual(check.request.body);
+	expect(JSON.parse(job.contract ?? "{}")).toMatchObject({
+		rowDigest: check.admissionRowSha256,
+		c2: {
+			profile: c2Profile,
+			options: sample.options,
+			request: sign("c2-request-v1", job.id, canonicalJson(check.request.body)),
+		},
+	});
+	expect(contractC2Colour(sign, job)).toBe("bt709");
+	expect(await finish(job.id)).toMatchObject({
+		library: "saved",
+		billing: { status: "reported", credits: check.billedCredits },
+	});
+	expect(await createGallery(db).get(job.id)).toMatchObject({
+		codec: "hevc-main10",
+		colour: "bt709",
+	});
+	expect(await runtime.queue.submit("owner", click)).toEqual(result);
+	expect(posts).toHaveLength(1);
+});
+
+for (const row of [held, qualified])
+	test(`a 720p claim from the ${row === held ? "held" : "admitted"} row replays without a C2 allowance`, async () => {
+		if (row === held) current = undefined;
+		const { click } = await review(ordinary);
+		const result = await runtime.queue.submit("owner", click);
+		if (!("jobId" in result)) throw Error("Ordinary claim failed.");
+		const [job] = await imageJobStore(db).list();
+		expect(JSON.parse(job.contract ?? "{}")).toMatchObject({ rowDigest: row.contract });
+		current = qualification;
+		expect(await runtime.queue.submit("owner", click)).toEqual(result);
+		expect(posts).toHaveLength(1);
+		expect(contractC2Colour(await reviewSigner(db), job)).toBeUndefined();
+		expect(await finish(job.id)).toMatchObject({ library: "unsupported" });
+		expect(await createGallery(db).list()).toHaveLength(0);
+	});

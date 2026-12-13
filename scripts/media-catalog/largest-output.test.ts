@@ -156,7 +156,7 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	"seedance-2-fast text-to-video": { resolution: ["480p", "720p"] },
 	"seedance-2-fast first-frame-to-video": { resolution: ["480p", "720p"] },
 	"seedance-2-fast first-and-last-frame-to-video": { resolution: ["480p", "720p"] },
-	"seedance-2.5 text-to-video": { resolution: ["480p", "720p"] },
+	"seedance-2.5 text-to-video": { aspect_ratio: ["21:9", "16:9"], resolution: ["480p", "1080p"] },
 	"seedance-2.5 first-frame-to-video": { resolution: ["480p", "720p"] },
 	"seedance-2.5 first-and-last-frame-to-video": { resolution: ["480p", "720p"] },
 	// Runway's and BytePlus' pages queue their reference modes (2026-12-10).
@@ -319,7 +319,7 @@ describe("G16 T3: image rows start on their largest verifiable tier", () => {
 		expect(pickerRows(rows).length).toBeGreaterThan(0);
 	});
 
-	test("Kling 4.0's three rows carry the verified map on resolution, and no other row carries one", () => {
+	test("only Kling 4.0 images and C2 carry verified settings on resolution", () => {
 		const shipped = queueRows as unknown as {
 			key: { model: string; operation: string };
 			fields: (QueueField & { verified?: unknown })[];
@@ -333,9 +333,21 @@ describe("G16 T3: image rows start on their largest verifiable tier", () => {
 			["kling-4.0-image sequential-image-set", "resolution", { "8K": { size: ["1:1"] } }],
 		]);
 		const server = JSON.parse(readFileSync(videoQueuePath, "utf8")) as {
-			rows: { fields: object[] }[];
+			rows: { key: { model: string; operation: string }; fields: QueueField[] }[];
 		};
-		expect(server.rows.some((row) => row.fields.some((item) => "verified" in item))).toBe(false);
+		expect(
+			server.rows.flatMap((row) =>
+				row.fields
+					.filter((item) => item.verified)
+					.map((item) => [id(row), item.wire, item.verified]),
+			),
+		).toEqual([
+			[
+				"seedance-2.5 text-to-video",
+				"resolution",
+				{ "1080p": { aspect_ratio: ["16:9"], duration: [4], generate_audio: [false] } },
+			],
+		]);
 		for (const row of shipped.filter((row) => row.key.model === "kling-4.0-image")) {
 			// The ranking and the shipped row read the same map: the default is a cell it accepts,
 			// and 8K at auto is not one.
@@ -344,7 +356,7 @@ describe("G16 T3: image rows start on their largest verifiable tier", () => {
 		}
 	});
 
-	test("the verified map sits outside the contract digest", () => {
+	test("the image verified map sits outside the contract digest", () => {
 		const contracts = JSON.parse(readFileSync(imageContractsPath, "utf8")) as Record<
 			string,
 			string

@@ -10,7 +10,7 @@ import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys } from "../fixtures/provider-connections";
 import { writeC2Measurement } from "../fixtures/video/c2-measurement";
 import { startStudio } from "./built-studio";
-import { c2Provider, queueC2 } from "./c2-studio";
+import { c2Provider, checkC2Claim, queueC2 } from "./c2-studio";
 import { claimOwner, connectProvider, signedInPage } from "./owner-session";
 import { test } from "./studio-test";
 import { publishDelivery } from "./text-frame-delivery-fixture";
@@ -19,8 +19,7 @@ import { originalVideo } from "./text-frame-original";
 import { peakEnv, readPeak } from "./text-frame-studio";
 import { verifyGalleryTab } from "./text-frame-tab";
 
-const build = process.env.SILUET_C2_BUILD;
-test.skip(!build, "Run prepare-c2-build.ts first.");
+test.skip(!process.env.SILUET_C2_BUILD, "Run prepare-c2-build.ts first.");
 
 for (const kind of ["control", "maxima", "slices"] as const) {
 	test(`C2 ${kind} automatic Save and offline restart`, async ({ page }) => {
@@ -36,7 +35,7 @@ for (const kind of ["control", "maxima", "slices"] as const) {
 			await mkdir(directory, { mode: 0o700 });
 			const env = { ...provider.env, XDG_CACHE_HOME: join(scratch, "cache") };
 			await writeBundledPricing(env.XDG_CACHE_HOME);
-			server = await startStudio(directory, "0", false, peakEnv(directory, env), build);
+			server = await startStudio(directory, "0", false, peakEnv(directory, env));
 			const { origin, port } = server.origin;
 			await claimOwner(page, server, crypto.randomUUID());
 			await connectProvider(page, origin, "poyo", providerFixtureKeys.poyo);
@@ -46,6 +45,7 @@ for (const kind of ["control", "maxima", "slices"] as const) {
 			provider.checkSubmission();
 			expect(provider.requests.filter(({ path }) => path === "/media/video")).toHaveLength(1);
 			const peak = await readPeak(directory, unit);
+			await checkC2Claim(directory, id);
 			const outbound = provider.requests.length;
 			provider.goOffline();
 			server = await startStudio(directory, port, false, env);

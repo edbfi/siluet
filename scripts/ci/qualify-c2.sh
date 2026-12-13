@@ -7,7 +7,7 @@ EXPECTED_RUNNER="$2" bun -e '
   if (actual !== process.env.EXPECTED_RUNNER) throw new Error("Unexpected C2 runner: " + actual);
 '
 
-# Save through the disposable issuer, then restart under the ordinary build.
+# Qualify the ordinary build. Only the held control uses a temporary projection.
 scratch="$(mktemp -d /var/tmp/agent.XXXXXXXX)"
 trap 'rm -rf "$scratch"' EXIT
 export TMPDIR="$scratch"

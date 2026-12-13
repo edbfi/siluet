@@ -20,8 +20,14 @@ export const c2Options = {
 
 export type C2Pins = Readonly<Record<"provider" | "status" | "maker" | "host", string>>;
 export type C2Issuer = { readonly digest: string; readonly profile: typeof c2Profile };
-/** Append only. The offline candidate has no production issuance. */
-export const c2Issuers: readonly C2Issuer[] = [];
+// Sampling and issuance are distinct. Only the regenerated settings-level digest issues claims.
+const sampledRow = "5fab5f15763264bc81b6c9536362615f5e5037f9fa23a8e6111881558f756137";
+export const c2Admission: C2Issuer = {
+	digest: "07f38b08e5ecc379a69e04bee18915ca35a3c5743e1e6ede4a7440d925df724b",
+	profile: c2Profile,
+};
+/** Append only. Save does not depend on the current catalog or fresh admission. */
+export const c2Issuers: readonly C2Issuer[] = [c2Admission];
 export type C2Qualification = {
 	readonly pins: C2Pins;
 	readonly issuers: readonly C2Issuer[];
@@ -32,6 +38,12 @@ export type C2Qualification = {
 const sha256 = (value: unknown) => createHash("sha256").update(canonicalJson(value)).digest("hex");
 // The literal sampled body in SPEC-first-saved-video, distinct from the settings-level scope.
 const sample = "5b1d8667bf9a1346c3fcb0246bba0c2b5cba74a86c08a691717a87d30c3bbb92";
+
+const admissionDigest = (candidate: VideoQueueRow, pins: C2Pins, literal = false) =>
+	sha256({ candidate, pins, scope: literal ? { sample } : c2Profile });
+
+const issued = (current: C2Qualification, digest: string) =>
+	current.issuers.some((issuer) => issuer.digest === digest && issuer.profile === c2Profile);
 
 /** Bind the original row, projected choices and reviewed sources before comparing with issuance. */
 export function c2Candidate(
@@ -76,7 +88,7 @@ export function c2Candidate(
 	};
 	return {
 		...candidate,
-		contract: sha256({ candidate, pins, scope: literal ? { sample } : c2Profile }),
+		contract: admissionDigest(candidate, pins, literal),
 	};
 }
 
@@ -84,12 +96,7 @@ export function c2Candidate(
 export function c2Projection(row: VideoQueueRow, current?: C2Qualification) {
 	if (!current || current.contradiction !== undefined) return row;
 	const candidate = c2Candidate(row, current.pins);
-	return candidate &&
-		current.issuers.some(
-			({ digest, profile }) => digest === candidate.contract && profile === c2Profile,
-		)
-		? candidate
-		: row;
+	return candidate && issued(current, candidate.contract) ? candidate : row;
 }
 
 export function c2BodyMatches(body: PoyoVideoBody, literal: boolean) {
@@ -103,15 +110,25 @@ export function c2BodyMatches(body: PoyoVideoBody, literal: boolean) {
 	);
 }
 
-/** Queue starts from the held row. Only a matching admission may relax its 1080p hold. */
+/** Never promote a held server row during Queue. Recheck the entire projected row
+ * against the sampled contract and current evidence, including its default and verified tier. */
 export function c2Selection(
 	row: VideoQueueRow,
 	current: C2Qualification | undefined,
 	resolution: unknown,
 ) {
-	const projected = c2Projection(row, current);
-	if (resolution !== "1080p") return { row: projected };
-	if (projected !== row) return { row: projected, scope: c2Profile } as const;
+	if (row.cells?.offered.some((cell) => cell.resolution === c2Options.resolution)) {
+		// Inconsistent pins stale the entire projection until it is regenerated.
+		if (
+			!current ||
+			current.contradiction !== undefined ||
+			!issued(current, row.contract) ||
+			admissionDigest({ ...row, contract: sampledRow }, current.pins) !== row.contract
+		)
+			return null;
+		return resolution === c2Options.resolution ? ({ row, scope: c2Profile } as const) : { row };
+	}
+	if (resolution !== c2Options.resolution) return { row };
 	if (current?.contradiction) {
 		const literal = c2Candidate(row, current.pins, true);
 		if (literal?.contract === current.contradiction)

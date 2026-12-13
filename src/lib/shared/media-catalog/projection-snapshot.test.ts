@@ -34,12 +34,13 @@ test("the video composer rows keep today's values and property order", () => {
 	// the rows keep `d85a4ed6…` and order `2c2fab20…`. G14c opens five cells on the Seedance 2
 	// and FLUX 3 text rows (`445f9eb1…` and order `c738e5c4…` before).
 	// ecfa180 narrows only Omni 1.1’s image-reference maximum, from seven to six.
+	// C2 admits one Seedance 2.5 text setting and starts there (f8552d35…, order 8c0709ba… before).
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"f8552d351a29ef977292fb5a5924eb4d2a8276f57979c3e13a45f0cdb5129f42",
+		"76c3d6c712d57369be87238541a7bc37b2106294950b41c794765b3b8a1b78f5",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"8c0709ba16e325c7f401e424337badda1e5463ecdc049aba67fdb9e7c9dbbebe",
+		"bd623099c4278b19afbdd2f2f909cf3e91e60ea3f3a01400fbf5e62e6a174e28",
 	);
 	const added = [
 		"seedance-2.5 first-frame-to-video",
@@ -61,9 +62,9 @@ test("the video composer rows keep today's values and property order", () => {
 	];
 	const kept = videoQueueRows.filter(({ key }) => !added.includes(`${key.model} ${key.operation}`));
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: kept })).toBe(
-		"0f5eb594843f38e601f96e2c399d027e63d6de282f1cdab204f2bc79db81d2a7",
+		"84a2070134c6282caa324d19dea6efa31b6281c50e2dc54b21932dca315d6771",
 	);
-	expect(order(kept)).toBe("59fffe9e5cec45997092cff759e800bec021dc68694cdaa80f24f5872ed14305");
+	expect(order(kept)).toBe("8ce42b40d4b9d5d1353f66e39300cf598e0319c382fa254aa2cacd495faed4d0");
 });
 
 test("the image queue rows keep today's values and property order", () => {

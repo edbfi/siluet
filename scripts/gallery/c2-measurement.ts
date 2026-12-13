@@ -1,6 +1,7 @@
 import { appendFile, readFile } from "node:fs/promises";
 import { c2Key } from "../../src/lib/server/providers/poyo/c2-qualification";
 import type { C2Case, writeC2Measurement } from "../../tests/fixtures/video/c2-measurement";
+import { c2ProductionRows } from "../../tests/fixtures/video/c2-qualification";
 import { c2Budgets, c2Calibration, c2ClipDigests } from "./c2-calibration";
 import { report } from "./measure-video-save";
 import { runner, type Scenario } from "./text-frame-measurement";
@@ -59,6 +60,7 @@ export async function reportC2(
 			model: c2Key.model,
 			heldDigest: c2Calibration.heldDigest,
 			fixtureDigest: c2Calibration.fixtureDigest,
+			admissionDigest: c2ProductionRows().qualified.contract,
 			scenario,
 			control,
 			fixture,

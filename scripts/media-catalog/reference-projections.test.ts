@@ -93,7 +93,7 @@ test("the image projection and its contract digests are byte-identical", () => {
 	);
 });
 
-test("later additions keep E2’s 39 text and 32 frame rows byte-identical", () => {
+test("the 39 text and 32 frame rows from E2 include C2’s one text setting", () => {
 	// Runway Gen-4.5, Seedance 1.0 Pro, Wan 2.6, Kling 2.5 Turbo Pro and Kling 2.6 queue their text
 	// on vendor frame bounds. Wan 3.0's four frame rows then offer adaptive at 480p and 720p
 	// (`51c6072c…`, `0a94a949…` in the composer). At 31c3c39 Seedance 1.5 Pro's text and two frame
@@ -106,6 +106,7 @@ test("later additions keep E2’s 39 text and 32 frame rows byte-identical", () 
 	// Lite's text contract binds its own spec input (`61ac0d17…` and `f7ef67d1…` before). The text
 	// rows of Veo 3.1 Fast, Quality and Lite Official and Omni Flash then join, their WebM example
 	// holds lifted on documentation; without them the 64 rows keep `8694f737…` and `937adbf0…`.
+	// C2 changes only Seedance 2.5 text (537a51b1… server, 396b474b… composer before).
 	// Their Review then names Google's statement for Omni Flash and Lite's checked request
 	// (`7a1fb707…` before), then words Omni Flash's as far as Google's inline delivery goes and names
 	// Lite's check as text-to-video (`459f567e…` before); the composer's rows do not change. Host
@@ -115,19 +116,19 @@ test("later additions keep E2’s 39 text and 32 frame rows byte-identical", () 
 	// ecfa180 rebinds Omni 1.1’s text and frame contracts to the narrower REST input. Their composer fields stand.
 	expect(others(server.rows)).toHaveLength(71);
 	expect(digest(others(server.rows))).toBe(
-		"537a51b13dce2f757cfdd2443575835c114c940c522fb2236078760bc804bcc5",
+		"e9916a27d23cdefed4f38faa7582a5c4155f83a775b2688e3a7890fef3fdce5f",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
-		"396b474b10ccf919f94a80d040e095662438b096eb5a390e53411f08a677fe28",
+		"c30837ab152a65ecdfd665f77ef4c5c55a7d6aa513a13675077d8071c55536da",
 	);
 	const hosted = ["hailuo-02", "kling-o3/pro", "kling-o3/standard"];
 	const withoutHosted = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
 		rows.filter((row) => !hosted.includes(row.key.model));
 	expect(digest(withoutHosted(others(server.rows)))).toBe(
-		"45740a8472018382fead680c21b1c6b1dad8b275de3df7c39ecccbd3394004e4",
+		"20afe2cf28977b36a1fc72204889fd9b88b7b636781b8417219e1f14acf0721d",
 	);
 	expect(digest(withoutHosted(others(videoQueueRows)))).toBe(
-		"71f7a9356f05f7f3c2a421242e24db7f69e176e5a2e8d05b217732f41f54a721",
+		"6e406b01392c813a0a7f4db87d8335e9e0e9975f7f289988fa3c4bbd7db7694d",
 	);
 	const lifted = [
 		"omni-flash",
@@ -138,10 +139,10 @@ test("later additions keep E2’s 39 text and 32 frame rows byte-identical", () 
 	const without = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
 		rows.filter((row) => ![...lifted, ...hosted].includes(row.key.model));
 	expect(digest(without(others(server.rows)))).toBe(
-		"754e2788cd6952c394e24556030d58532d5b29978eafb602df5edea40e85c11f",
+		"b4cb2646497be04ee517e4a5c04b22fef3eb99672caa87cda60f9a91df71663e",
 	);
 	expect(digest(without(others(videoQueueRows)))).toBe(
-		"d9694c735fff45411961350ae7f902508e17326ffc783de6e2d594f5a24e7930",
+		"649dc13b7ae6a0d2329aef2f1d06c60f3f6eaa5b214bc5daf9d2dacd81b29067",
 	);
 });
 

@@ -18,10 +18,6 @@ import {
 } from "../../db/image-job-store";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import { saveBackoff, saveIntentStore, saveTryLimit } from "../../db/save-intent";
-import {
-	type C2Issuer,
-	c2Issuers as historicalC2Issuers,
-} from "../../providers/poyo/c2-qualification";
 import type { RecordEvent } from "../diagnostics/recorder";
 import { linksExpireAt } from "../jobs/result-window";
 import type { ResultDelivery, SaveRead } from "../jobs/tracking";
@@ -51,9 +47,8 @@ type AutoSaveDependencies = {
 	transferImage?: typeof downloadImage;
 	transferVideo?: typeof downloadVideo;
 	frameAllowanceFor?: typeof contractFrameAllowance;
-	/** Resolves the colour from an authenticated historical C2 claim. C2 has no live issuer. */
+	/** Resolves the colour from an authenticated historical C2 claim. */
 	c2ColourFor?: (job: ImageJob) => C2Colour | undefined;
-	c2Issuers?: readonly C2Issuer[];
 	verify?: typeof verifyImage;
 	/** Delays before the second and third try of a failed download. */
 	backoff?: readonly [number, number];
@@ -104,7 +99,6 @@ export function createAutoSave(
 		transferImage = downloadImage,
 		transferVideo = downloadVideo,
 		frameAllowanceFor = contractFrameAllowance,
-		c2Issuers = historicalC2Issuers,
 		c2ColourFor,
 		verify = verifyImage,
 		backoff = saveBackoff,
@@ -117,10 +111,7 @@ export function createAutoSave(
 	const saves = saveIntentStore(installation);
 	const readC2 =
 		c2ColourFor ??
-		(async (job: ImageJob) =>
-			c2Issuers.length
-				? contractC2Colour(await reviewSigner(installation), job, c2Issuers)
-				: undefined);
+		(async (job: ImageJob) => contractC2Colour(await reviewSigner(installation), job));
 	const staging = galleryStagingStore(installation);
 	const stagingLimit = Math.min(stagingBytes, imageStagingLimit);
 	const jobs = imageJobStore(installation);

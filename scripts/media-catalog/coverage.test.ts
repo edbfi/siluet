@@ -4188,7 +4188,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3174 (Poyo.ai 2170, ToAPIs 1004); verified 173, contract-covered 1046, pending 1310, unsupported 0, unknown 645.",
+		"3175 (Poyo.ai 2171, ToAPIs 1004); verified 173, contract-covered 1047, pending 1310, unsupported 0, unknown 645.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

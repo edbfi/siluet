@@ -10,7 +10,7 @@ type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 /**
  * The cells a tier is verified at, by tier value, when its documented size is bound to them:
  * `{"8K": {"size": ["1:1"]}}` verifies Kling 4.0's 8K at `1:1` only. The deriver projects it on
- * the tier field, outside the contract digest.
+ * the tier field. C2 binds the projected settings in its own digest.
  */
 export type VerifiedTiers = Readonly<Record<string, Readonly<Record<string, readonly Json[]>>>>;
 

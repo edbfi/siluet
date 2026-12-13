@@ -187,7 +187,7 @@ export type QueueField = {
 	readonly billedTier?: BilledTier;
 	/**
 	 * A tier field's tiers whose documented size binds them to some cells, and those cells (G16):
-	 * Kling 4.0's `{"8K": {"size": ["1:1"]}}`. Outside the contract digest.
+	 * Kling 4.0's `{"8K": {"size": ["1:1"]}}`. C2 also binds the audio and duration in its digest.
 	 */
 	readonly verified?: VerifiedTiers;
 	/**
