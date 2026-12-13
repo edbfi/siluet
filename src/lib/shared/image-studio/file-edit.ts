@@ -41,7 +41,7 @@ const megabytes = (size: number) => `${(size / 1_000_000).toFixed(1)} MB`;
 export function fileUnavailableMessage(error: unknown, action: "Queue" | "Retry" | "Review") {
 	switch (error) {
 		case "dispatch-full":
-			return `All ${fileDispatchLimit} dispatch places are in use. Nothing sent. Try Queue again when a place opens.`;
+			return `All ${fileDispatchLimit} dispatch places are in use. Nothing sent. ${action === "Retry" ? "Retry" : `Try ${action} again`} when a place opens.`;
 		case "busy":
 			return `Upload busy · nothing sent. ${action === "Queue" ? "Queue this Review again" : action === "Review" ? "Review again" : "Retry"} when another upload finishes.`;
 		case "unavailable":

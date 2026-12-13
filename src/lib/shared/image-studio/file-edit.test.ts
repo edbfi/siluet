@@ -14,6 +14,7 @@ test("only known file refusals say nothing was sent, and a cooldown rounds up", 
 	expect(fileUnavailableMessage("dispatch-full", "Queue")).toBe(
 		"All 20 dispatch places are in use. Nothing sent. Try Queue again when a place opens.",
 	);
+	expect(fileUnavailableMessage("dispatch-full", "Retry")).toEndWith("Retry when a place opens.");
 	expect(fileUnavailableMessage(undefined, "Queue")).toBeNull();
 	expect(fileUnavailableMessage("closing", "Retry")).toContain("this Retry sent nothing");
 	expect(cooldownMessage(1001, "Queue again")).toEndWith(
