@@ -9,7 +9,7 @@ import {
 
 export type TextFramePeaks = {
 	readonly linuxArm64: number;
-	readonly macOSArm64: number;
+	readonly linuxX64: number;
 };
 
 export type TextFrameCalibration = {
@@ -29,7 +29,7 @@ export type TextFrameCalibration = {
 // Linux arm64: https://github.com/edbfi/siluet/actions/runs/48711412292/job/149735438915
 // macOS arm64: https://github.com/edbfi/siluet/actions/runs/48711412292/job/149735438835
 // Linux x64: https://github.com/edbfi/siluet/actions/runs/48711412292/job/149735438941
-export const textFrameCalibrations: readonly TextFrameCalibration[] = [
+const historical = [
 	{
 		model: "seedance-2",
 		digest: "c896ade93f1dd953bf572d2eb16bd35ffa7b0b5f0b9f38b006d1b6f3223f3a41",
@@ -53,17 +53,25 @@ export const textFrameCalibrations: readonly TextFrameCalibration[] = [
 		videoDelivery: { linuxArm64: 183_713_792, macOSArm64: 111_052_800 },
 		mixedDelivery: { linuxArm64: 943_632_384, macOSArm64: 786_698_240 },
 	},
-];
+] as const;
 
-export function textFrameBudget(peaks: TextFramePeaks) {
-	const { linuxArm64, macOSArm64 } = peaks;
-	if (![linuxArm64, macOSArm64].every((peak) => Number.isSafeInteger(peak) && peak > 0))
-		throw new Error("Missing or invalid arm64 text-frame peaks.");
+// Only the original issued records use the former arm64 pair. Append Linux pins here.
+const linux: readonly TextFrameCalibration[] = [];
+type IssuedCalibration = TextFrameCalibration | (typeof historical)[number];
+export const textFrameCalibrations: readonly IssuedCalibration[] = [...historical, ...linux];
+
+function ceiling(first: number, second: number) {
+	if (![first, second].every((peak) => Number.isSafeInteger(peak) && peak > 0))
+		throw new Error("Missing or invalid text-frame peaks.");
 	const increment = 32 * 1024 * 1024;
-	return Math.ceil((1.5 * Math.max(linuxArm64, macOSArm64)) / increment) * increment;
+	return Math.ceil((1.5 * Math.max(first, second)) / increment) * increment;
 }
 
-export function textFrameBudgets(calibration: TextFrameCalibration) {
+export function textFrameBudget(peaks: TextFramePeaks) {
+	return ceiling(peaks.linuxArm64, peaks.linuxX64);
+}
+
+export function textFrameBudgets(calibration: IssuedCalibration) {
 	if (!/^[a-f0-9]{64}$/.test(calibration.digest)) throw new Error("Invalid text-frame digest.");
 	const { model, digest, allowances } = calibration;
 	const forModel = textFrameIssuer(model, digest).allowances;
@@ -73,13 +81,15 @@ export function textFrameBudgets(calibration: TextFrameCalibration) {
 		allowances.some((id) => !forModel.includes(id))
 	)
 		throw new Error(`Invalid allowance scope for issued digest ${digest}.`);
-	const verifier = textFrameBudget(calibration.verifier);
+	const budget = (peaks: TextFramePeaks | { linuxArm64: number; macOSArm64: number }) =>
+		"linuxX64" in peaks ? textFrameBudget(peaks) : ceiling(peaks.linuxArm64, peaks.macOSArm64);
+	const verifier = budget(calibration.verifier);
 	if (verifier > 128 * 1024 * 1024) throw new Error("Text-frame verifier exceeds 128 MiB.");
 	return {
 		verifier,
-		automaticSave: textFrameBudget(calibration.automaticSave),
-		videoDelivery: textFrameBudget(calibration.videoDelivery),
-		mixedDelivery: textFrameBudget(calibration.mixedDelivery),
+		automaticSave: budget(calibration.automaticSave),
+		videoDelivery: budget(calibration.videoDelivery),
+		mixedDelivery: budget(calibration.mixedDelivery),
 	};
 }
 

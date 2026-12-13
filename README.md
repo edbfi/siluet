@@ -82,9 +82,11 @@ Use `bun run --bun test:browser tests/browser/studio.spec.ts --project=chromium`
 
 **Qualification** runs weekly and on demand in Actions. Linux x64 runs extended Bun tests, selected Chromium and Firefox journeys, focused WebKit tests and a frozen install of the Apple Silicon packages without running their code. Both Linux architectures exercise media budgets, native code and recovery. The workflow also audits dependencies and checks published pricing.
 
-Before admitting a new or wider media profile or tagging a release, dispatch **Qualification** and run `bun run --bun qualify` on physical Apple Silicon from a clean checkout with the pinned Bun. The Mac command installs dependencies and WebKit. Record the results and measurements for the same SHA under [D8](docs/decisions.md#d8--linux-and-macos-only). A PR merge commit can differ from its head. Also dispatch **CI** on the exact commit to tag. Linux cannot verify macOS native bindings, filesystem behavior or playback. Playwright WebKit alone cannot verify Safari.
+Before admitting a new or wider media profile, run **Qualification** on the candidate and record both Linux results under [D8](docs/decisions.md#d8--linux-and-macos-only). Development and dependency updates need no Mac.
 
-For Bun runtime, sharp, libvips or Turso updates, run the Mac command on the PR head before merge. Record the result in the PR description and include a separate line `Apple Silicon verified <full head SHA>` with the actual SHA. Editing the description reruns `pr-policy`. This also holds automated updates until verified.
+For a release candidate, open **Actions → Release → Run workflow** and select `main` or the branch whose tip is the commit to tag. This runs CI and Qualification again and adds the only macOS job, on hosted Apple Silicon. Linux cannot verify Mac native bindings, filesystem behavior or playback. Playwright WebKit alone cannot verify Safari.
+
+Wait for all jobs to pass and verify the run SHA matches the commit to tag. If the candidate changes, run Release again. The owner tags and publishes after the remaining [D11 checks](docs/decisions.md#d11--v010-waits-for-full-d2-coverage).
 
 See the [spec](docs/SPEC.md), [decisions](docs/decisions.md) and [contributor guide](AGENTS.md).
 

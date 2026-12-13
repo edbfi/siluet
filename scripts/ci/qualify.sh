@@ -28,10 +28,6 @@ case "$runner" in
     browsers=(webkit)
     sw_vers
     sysctl machdep.cpu.brand_string hw.memsize
-    RUNNER_TEMP="$scratch" GITHUB_PATH="$scratch/path" bash scripts/ci/bun-only.sh
-    export PATH="$scratch/bun-only:$PATH"
-    bun ci
-    bunx --bun --no-install playwright install webkit
     ;;
   *) echo "Unsupported qualification platform" >&2; exit 1 ;;
 esac

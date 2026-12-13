@@ -53,20 +53,3 @@ jobs:
                 or ($trusted and (.author.login == "dependabot[bot]" or .author.login == "github-actions[bot]"))
                 or signed)
           ' "$RUNNER_TEMP/pr-commits.json" > /dev/null || { echo '::error::PR title, current head, or DCO validation failed'; exit 1; }
-      # Auto-merge may already be armed by shared maintenance automation.
-      - name: Require Apple Silicon verification for runtime and native updates
-        run: |
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" > "$RUNNER_TEMP/pr-files.json"
-          jq -e --slurpfile pr "$RUNNER_TEMP/pr-policy.json" '
-            def native:
-              (.filename == "package.json" or .filename == "bun.lock") and
-              (.patch == null or (.patch | split("\n") |
-                any(test("^[+-][[:space:]]*\"(packageManager|sharp|@img/sharp[^\"]*|@tursodatabase/[^\"]*)\"[ ]*:"))));
-            $pr[0] as $p | add
-            | length == $p.changed_files and
-              (all(.[]; native | not) or
-                (($p.body // "") | split("\n") | any(rtrimstr("\r") == ("Apple Silicon verified " + $p.head.sha))))
-          ' "$RUNNER_TEMP/pr-files.json" > /dev/null || {
-            echo '::error::Check the PR file list and record Apple Silicon verification for this head as described in README.md.'
-            exit 1
-          }

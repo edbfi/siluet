@@ -8,7 +8,7 @@ EXPECTED_RUNNER="$2" bun -e '
 '
 
 # Save through the disposable issuer, then restart under the ordinary build.
-# Record arm64 peaks before setting the calibrated ceilings for admission.
+# Record both Linux peaks before setting the calibrated ceilings for admission.
 scratch="$(mktemp -d /var/tmp/agent.XXXXXXXX)"
 trap 'rm -rf "$scratch"' EXIT
 export TMPDIR="$scratch"
