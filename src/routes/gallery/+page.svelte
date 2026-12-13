@@ -75,7 +75,7 @@ const unavailable = $state<Record<string, boolean>>({});
 							{kind}
 							size={kind === "image" ? image.size : undefined}
 							name={mediaFileName(image.jobId, image.mime)}
-							label={`Download ${kind} ${image.jobId.slice(0, 8)}`}
+							label={`Download ${image.codec ? "original" : kind} ${image.jobId.slice(0, 8)}`}
 						/>
 					{/if}
 				</li>

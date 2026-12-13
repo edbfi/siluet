@@ -7,7 +7,7 @@ import type { StudioDatabase } from "./installation";
 const schema = [
 	`CREATE TABLE installation_schema (
 	singleton INTEGER PRIMARY KEY CHECK (singleton=1),
-	version INTEGER NOT NULL CHECK (version=8)
+	version INTEGER NOT NULL CHECK (version=9)
 )`,
 	`CREATE TABLE auth_attempt (
 	id TEXT PRIMARY KEY NOT NULL,
@@ -42,6 +42,8 @@ const schema = [
 	saved_at INTEGER NOT NULL,
 	duration REAL,
 	file_identity TEXT,
+	video_codec TEXT CHECK (video_codec='hevc-main10'),
+	video_colour TEXT CHECK (video_colour IN ('bt709','hlg')),
 	set_attempt TEXT,
 	requested INTEGER CHECK (typeof(requested) IN ('integer','null') AND requested BETWEEN 2 AND 15),
 	delivered INTEGER CHECK (typeof(delivered) IN ('integer','null') AND delivered BETWEEN 1 AND requested),
@@ -49,6 +51,7 @@ const schema = [
 	CHECK ((set_attempt IS NULL) = (requested IS NULL) AND (set_attempt IS NULL) = (delivered IS NULL)
 		AND (set_attempt IS NULL) = (profile IS NULL)),
 	CHECK (set_attempt IS NULL OR mime IN ('image/png','image/jpeg','image/webp')),
+	CHECK ((video_codec IS NULL) = (video_colour IS NULL) AND (video_codec IS NULL OR mime='video/mp4')),
 	CHECK (mime<>'video/mp4' OR (duration IS NOT NULL AND duration>0 AND duration<=61 AND file_identity IS NOT NULL))
 )`,
 	galleryPositionedSchema,
@@ -306,7 +309,7 @@ const schema = [
 	`CREATE INDEX image_batch_recent ON image_batch (closed_at) WHERE closed_reason<>'finished'`,
 	`CREATE INDEX image_job_phase_changed ON image_job (phase_changed_at)`,
 	`CREATE INDEX image_job_file_dispatch ON image_job (file_owner, provider, created_at) WHERE file_dispatch_place=1`,
-	`INSERT INTO installation_schema VALUES (1,8)`,
+	`INSERT INTO installation_schema VALUES (1,9)`,
 	`INSERT INTO provider_credential(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO provider_gate(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO factor_budget VALUES (1,0,0)`,

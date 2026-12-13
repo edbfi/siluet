@@ -1,5 +1,4 @@
 <script lang="ts">
-import type { Attachment } from "svelte/attachments";
 import {
 	layerBase,
 	layerCanvas,
@@ -13,8 +12,8 @@ import {
 	viewerActions,
 } from "#lib/components/gallery/gallery-styles.ts";
 import PrivateDownload from "#lib/components/gallery/PrivateDownload.svelte";
-import { playability } from "#lib/components/gallery/playability.ts";
 import SavedImageDetails from "#lib/components/gallery/SavedImageDetails.svelte";
+import SavedVideo from "#lib/components/gallery/SavedVideo.svelte";
 import { privateSource, readCap } from "#lib/components/media/private-media.ts";
 import { layerFileName, mediaFileName } from "#lib/shared/gallery/file-name.ts";
 import { memberReasonText, setBadge, setWords } from "#lib/shared/gallery/image-set.ts";
@@ -49,22 +48,6 @@ const base = $derived(layers?.[0]);
 const layer = $derived(layers?.find((member) => member.position === selected?.position));
 const href = $derived(`/gallery/${encodeURIComponent(data.image.jobId)}`);
 const source = $derived(`${href}/media${selected ? `/${selected.position}` : ""}`);
-// The job whose clip this browser cannot play; another item starts without the note.
-let failed = $state<string | null>(null);
-const unplayable = $derived(failed === data.image.jobId);
-/** Watch one job's player; its reports concern that job only, and its note goes with it. */
-const watch =
-	(job: string): Attachment<HTMLVideoElement> =>
-	(video) => {
-		const detach = playability((cannot) => {
-			if (cannot) failed = job;
-			else if (failed === job) failed = null;
-		})(video);
-		return () => {
-			detach?.();
-			if (failed === job) failed = null;
-		};
-	};
 let missing = $state<string | null>(null);
 const unavailable = () => (missing = data.image.jobId);
 </script>
@@ -113,23 +96,8 @@ const unavailable = () => (missing = data.image.jobId);
 		<p role="status">The saved {kind} could not be opened here. Download it, or reload to retry.</p>
 	{:else if video}
 		{#key data.image.jobId}
-			<!-- svelte-ignore a11y_media_has_caption (Creator-generated media has no caption source.) -->
-			<!-- biome-ignore lint/a11y/useMediaCaption: Creator-generated media has no caption source. -->
-			<video
-				controls
-				playsinline
-				preload="metadata"
-				aria-label="Saved video playback"
-				class={viewer}
-				{@attach privateSource(`${href}/media`, data.image.mime, "video", { failed: unavailable })}
-				{@attach watch(data.image.jobId)}
-			></video>
+			<SavedVideo src={source} hevc={data.image.codec === "hevc-main10"} {unavailable} />
 		{/key}
-		<p class={meta} role="status">
-			{#if unplayable}
-				This browser can't play this video. Download it to open it in another player.
-			{/if}
-		</p>
 	{:else if base}
 		<div
 			class={layerCanvas}
@@ -223,7 +191,9 @@ const unavailable = () => (missing = data.image.jobId);
 						? layer.position === 1
 							? "Download base image"
 							: `Download layer ${layer.position - 1}`
-						: `Download ${kind}`}
+						: data.image.codec === "hevc-main10"
+							? "Download original"
+							: `Download ${kind}`}
 					onunavailable={layer ? unavailable : undefined}
 					fresh={!!layer}
 				/>

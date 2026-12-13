@@ -81,11 +81,7 @@ export const positions = {
 	gap: css({ color: "muted", fontSize: "0.9rem" }),
 };
 /** "N images" or "k of N" on a set's tile. */
-export const badge = css({
-	color: "muted",
-	fontSize: "0.9rem",
-	fontVariantNumeric: "tabular-nums",
-});
+export const badge = meta;
 
 export const layerCanvas = css({
 	position: "relative",

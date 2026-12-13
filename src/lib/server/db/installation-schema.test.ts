@@ -98,10 +98,10 @@ test("fresh storage has a single schema, without the development history and sup
 		try {
 			await installation.use(async (db) => {
 				expect(await db.all(sql`SELECT singleton, version FROM installation_schema`)).toEqual([
-					{ singleton: 1, version: 8 },
+					{ singleton: 1, version: 9 },
 				]);
 				await expect(
-					db.run(sql`UPDATE installation_schema SET version=9`).execute(),
+					db.run(sql`UPDATE installation_schema SET version=0`).execute(),
 				).rejects.toThrow();
 				expect(
 					await db.all(
@@ -164,7 +164,7 @@ test("an initialization failure rolls back every new table and leaves existing d
 });
 
 const corruptions = [
-	["wrong schema version", "UPDATE installation_schema SET version=9"],
+	["wrong schema version", "UPDATE installation_schema SET version=0"],
 	["missing schema version", "DELETE FROM installation_schema"],
 	["missing signing key", "DELETE FROM image_review_key"],
 	["short secret", "UPDATE image_review_key SET secret=hex(zeroblob(31))"],
@@ -222,9 +222,9 @@ for (const [label, ...damage] of corruptions) {
 }
 
 for (const [label, marker] of [
-	["wrong version", `v9\n${crypto.randomUUID()}`],
-	["trailing newline", `v8\n${crypto.randomUUID()}\n`],
-	["non-v4 UUID", "v8\n00000000-0000-0000-0000-000000000000"],
+	["wrong version", `v0\n${crypto.randomUUID()}`],
+	["trailing newline", `v9\n${crypto.randomUUID()}\n`],
+	["non-v4 UUID", "v9\n00000000-0000-0000-0000-000000000000"],
 ] as const) {
 	test(`startup refuses a marker with ${label}`, async () => {
 		const directory = await createOwnerDirectory();
@@ -273,7 +273,7 @@ test("a truncated marker with loose permissions gets the generic storage refusal
 		const installation = await openInstallation(directory);
 		await installation.close();
 		const marker = join(directory, "installation.id");
-		await writeFile(marker, "v8\n");
+		await writeFile(marker, "v9\n");
 		await chmod(marker, 0o644);
 		await expect(openInstallation(directory)).rejects.toThrow(
 			"Studio storage could not be verified.",
@@ -406,14 +406,14 @@ test("job rows enforce operation identifiers, failure reasons, file ownership an
 	}
 });
 
-test("v8 startup, restart and stopped-service recovery agree on the marker and schema", async () => {
+test("v9 startup, restart and stopped-service recovery agree on the marker and schema", async () => {
 	const directory = await createOwnerDirectory();
 	try {
 		await expect(openInstallation(directory, "recovery")).rejects.toThrow();
 		expect(await readdir(directory)).toEqual([]);
 		const first = await openInstallation(directory);
 		try {
-			expect(await readFile(join(directory, "installation.id"), "utf8")).toBe(`v8\n${first.id}`);
+			expect(await readFile(join(directory, "installation.id"), "utf8")).toBe(`v9\n${first.id}`);
 			expect(await first.use(schemaFingerprint)).toBe(currentSchema);
 			await first.use(async (db) => {
 				await db.run(sql`INSERT INTO owner VALUES(1,'creator','fixture',0)`);
@@ -424,6 +424,9 @@ test("v8 startup, restart and stopped-service recovery agree on the marker and s
 				await db.run(sql`INSERT INTO gallery_staging(position,job_id,bytes)
 					VALUES (10,'save',17)`);
 				await db.run(sql`INSERT INTO gallery_missing_retry VALUES ('save','revision',30)`);
+				await db.run(sql`INSERT INTO gallery_image
+					(job_id,state,mime,width,height,size,digest,saved_at,duration,file_identity)
+					VALUES ('legacy','saved','video/mp4',96,64,100,'digest',1,2,'file')`);
 				// The named index must serve dispatch reads, and both sets of constraints must apply.
 				expect(
 					await db.all(sql`SELECT id FROM image_job INDEXED BY image_job_file_dispatch
@@ -435,10 +438,19 @@ test("v8 startup, restart and stopped-service recovery agree on the marker and s
 					sql`UPDATE gallery_staging SET bytes=${imageStagingLimit + 1}`,
 					sql`UPDATE gallery_staging SET bytes=0, attempt='attempt'`,
 					sql`UPDATE gallery_missing_retry SET due=1.5`,
+					sql`UPDATE gallery_image SET video_codec='hevc-main10'`,
+					sql`UPDATE gallery_image SET video_colour='bt709'`,
+					sql`UPDATE gallery_image SET video_codec='avc',video_colour='bt709'`,
+					sql`UPDATE gallery_image SET video_codec='hevc-main10',video_colour='pq'`,
+					sql`UPDATE gallery_image SET mime='image/png',video_codec='hevc-main10',video_colour='bt709'`,
 					sql`UPDATE image_job SET file_phase='waiting' WHERE id='upload'`,
 					sql`UPDATE image_job SET file_dispatch_place=1 WHERE id='upload'`,
 				])
 					await expect(db.run(invalid).execute()).rejects.toThrow();
+				await db.run(sql`INSERT INTO gallery_image
+					(job_id,state,mime,width,height,size,digest,saved_at,duration,file_identity,video_codec,video_colour)
+					VALUES ('sdr','saved','video/mp4',1920,1080,100,'digest',2,4,'file','hevc-main10','bt709'),
+					('hlg','saved','video/mp4',1920,1080,100,'digest',3,4,'file','hevc-main10','hlg')`);
 				await db.run(sql`UPDATE image_job SET file_owner='creator',file_phase='waiting',
 					file_dispatch_place=1 WHERE id='upload'`);
 				await expect(
@@ -462,6 +474,15 @@ test("v8 startup, restart and stopped-service recovery agree on the marker and s
 						{ job_id: "save", revision: "revision", due: 30 },
 					]);
 					expect(
+						await db.all(
+							sql`SELECT job_id,video_codec,video_colour FROM gallery_image ORDER BY saved_at`,
+						),
+					).toEqual([
+						{ job_id: "legacy", video_codec: null, video_colour: null },
+						{ job_id: "sdr", video_codec: "hevc-main10", video_colour: "bt709" },
+						{ job_id: "hlg", video_codec: "hevc-main10", video_colour: "hlg" },
+					]);
+					expect(
 						await db.all(sql`SELECT id, file_phase FROM image_job
 						INDEXED BY image_job_file_dispatch WHERE file_dispatch_place=1`),
 					).toEqual([{ id: "upload", file_phase: "waiting" }]);
@@ -470,19 +491,19 @@ test("v8 startup, restart and stopped-service recovery agree on the marker and s
 				await reopened.close();
 			}
 		}
-		expect(await readFile(join(directory, "installation.id"), "utf8")).toBe(`v8\n${first.id}`);
+		expect(await readFile(join(directory, "installation.id"), "utf8")).toBe(`v9\n${first.id}`);
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
 });
 
-test("a concurrent startup sees a busy initializer before the complete v8 marker becomes visible", async () => {
+test("a concurrent startup sees a busy initializer before the complete v9 marker becomes visible", async () => {
 	const directory = await createOwnerDirectory();
 	const ready = Promise.withResolvers<void>();
 	const finish = Promise.withResolvers<void>();
 	const write = fs.writeFile;
 	const pause = spyOn(fs, "writeFile").mockImplementation(async (path, data, options) => {
-		if (typeof data !== "string" || !data.startsWith("v8\n")) return write(path, data, options);
+		if (typeof data !== "string" || !data.startsWith("v9\n")) return write(path, data, options);
 		const file = await fs.open(path as string, "wx", 0o600);
 		try {
 			ready.resolve();
@@ -513,7 +534,7 @@ test("a concurrent startup sees a busy initializer before the complete v8 marker
 	}
 });
 
-test("startup recognizes a held initialization lock after the v8 marker is published", async () => {
+test("startup recognizes a held initialization lock after the v9 marker is published", async () => {
 	const directory = await createOwnerDirectory();
 	try {
 		const first = await openInstallation(directory);
@@ -539,7 +560,7 @@ test("failure to publish the complete marker removes the temporary file and keep
 			throw new Error("Marker rename failed");
 		});
 		await expect(openInstallation(directory)).rejects.toThrow("restore the installation backup");
-		expect(staged).toStartWith("v8\n");
+		expect(staged).toStartWith("v9\n");
 		const temporary = `${marker}.${staged.slice(3)}.tmp`;
 		expect(publish.mock.calls).toEqual([[temporary, marker]]);
 		await expect(lstat(temporary)).rejects.toMatchObject({ code: "ENOENT" });
@@ -557,7 +578,7 @@ test("a marker changed after the first layout check keeps the database closed", 
 		const installation = await openInstallation(directory);
 		await installation.close();
 		const marker = join(directory, "installation.id");
-		const changed = `v8\n${crypto.randomUUID()}`;
+		const changed = `v9\n${crypto.randomUUID()}`;
 		const acquire = recoveryLock.acquireRecoveryLock;
 		using lock = spyOn(recoveryLock, "acquireRecoveryLock").mockImplementationOnce(
 			async (...args) => {
@@ -605,7 +626,7 @@ test("startup and recovery refuse the v5, v4, v3, v2, v1 and bare-UUID predecess
 					await db.run(
 						sql.raw(
 							entry.sql
-								.replace(/version=8/, "version=3")
+								.replace(/version=9/, "version=3")
 								.replace(/\n\tphase_changed_at INTEGER,\n\tsave_claimed_at INTEGER,/, ""),
 						),
 					);
@@ -626,7 +647,7 @@ test("startup and recovery refuse the v5, v4, v3, v2, v1 and bare-UUID predecess
 					await expect(openInstallation(predecessor, mode)).rejects.toThrow(guidance);
 				expect(await readFile(marker, "utf8")).toBe(text);
 			}
-			for (const text of [`v9\n${id}`, `v8\n${id}\n`, "x".repeat(36)]) {
+			for (const text of [`v0\n${id}`, `v9\n${id}\n`, "x".repeat(36)]) {
 				await writeFile(marker, text);
 				for (const mode of ["startup", "recovery"] as const)
 					await expect(openInstallation(predecessor, mode)).rejects.toThrow("storage");

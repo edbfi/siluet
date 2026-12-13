@@ -15,14 +15,20 @@ async function streamIdentity(response: Response) {
 	return { sha256: hash.digest("hex"), bytes };
 }
 
-export async function originalVideo(path: string, url: string, bearer: string, origin: string) {
+export async function originalVideo(
+	path: string,
+	url: string,
+	bearer: string,
+	origin: string,
+	expectedBytes = videoByteLimit,
+) {
 	const get = (init: RequestInit = {}, suffix = "") =>
 		fetch(url + suffix, {
 			...init,
 			headers: { authorization: `Bearer ${bearer}`, ...init.headers },
 		});
 	const identity = await fileIdentity(path);
-	expect(identity.bytes).toBe(videoByteLimit);
+	expect(identity.bytes).toBe(expectedBytes);
 	expect((await fetch(url)).status).toBe(401);
 	const invalid = await get({ headers: { authorization: "Bearer invalid-fixture-bearer" } });
 	expect(invalid.status).toBe(401);
@@ -63,6 +69,7 @@ export async function originalVideo(path: string, url: string, bearer: string, o
 	expect(await refused.text()).toBe("");
 	const full = await get();
 	expect(full.status).toBe(200);
+	expect(full.headers.get("content-type")).toBe("video/mp4");
 	expect(full.headers.get("content-range")).toBeNull();
 	expect(full.headers.get("x-siluet-length")).toBe(String(identity.bytes));
 	expect(full.headers.get("content-disposition")).toBe("inline");
@@ -70,6 +77,10 @@ export async function originalVideo(path: string, url: string, bearer: string, o
 	const attachment = await get({}, "?download=1");
 	expect(attachment.status).toBe(200);
 	expect(attachment.headers.get("x-siluet-length")).toBe(String(identity.bytes));
-	expect(attachment.headers.get("content-disposition")).toMatch(/^attachment; filename=".+\.mp4"$/);
+	expect(attachment.headers.get("content-type")).toBe("video/mp4");
+	const name = new URL(url).pathname.split("/").at(-2)?.slice(0, 8);
+	expect(attachment.headers.get("content-disposition")).toBe(
+		`attachment; filename="siluet-video-${name}.mp4"`,
+	);
 	expect(await streamIdentity(attachment)).toEqual(identity);
 }

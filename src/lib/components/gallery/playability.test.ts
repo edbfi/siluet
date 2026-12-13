@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
-import { pictureWaitMs, playability } from "./playability";
+import { type PlaybackIssue, pictureWaitMs, playability } from "./playability";
 
 /** The page's window: animation frames and, when present, intersection observers. */
 class FakeWindow {
@@ -129,17 +129,15 @@ class FakeVideo extends EventTarget {
 	}
 }
 
-/** Every report, in order: true when the clip cannot play here. */
-let reports: boolean[] = [];
+/** A slow start can recover. Only failure releases the HEVC player. */
+let reports: PlaybackIssue[] = [];
 let video: FakeVideo;
 let detach: (() => void) | undefined;
 function mount(element: FakeVideo = new FakeVideo(), src: string | null = "blob:clip") {
 	detach?.();
 	video = element;
 	if (src !== null) video.load(src);
-	detach = playability((unplayable) => reports.push(unplayable))(video as never) as
-		| (() => void)
-		| undefined;
+	detach = playability((issue) => reports.push(issue))(video as never) as (() => void) | undefined;
 }
 /** Play past the wait with no frame: the note shows. */
 function stall() {
@@ -159,13 +157,13 @@ afterEach(() => {
 test("a media error says the clip cannot play, including one raised before the viewer attached", () => {
 	mount();
 	video.fail();
-	expect(reports).toEqual([true]);
+	expect(reports).toEqual(["failed"]);
 	const failed = new FakeVideo();
 	failed.load();
 	failed.error = { code: 4 };
 	reports = [];
 	mount(failed, null);
-	expect(reports).toEqual([true]);
+	expect(reports).toEqual(["failed"]);
 });
 
 test("playing with no frame for the wait says the clip cannot play, as WebKit plays the sound alone", () => {
@@ -174,9 +172,12 @@ test("playing with no frame for the wait says the clip cannot play, as WebKit pl
 	jest.advanceTimersByTime(pictureWaitMs - 1);
 	expect(reports).toEqual([]);
 	jest.advanceTimersByTime(1);
-	expect(reports).toEqual([true]);
+	expect(reports).toEqual(["slow"]);
 	jest.advanceTimersByTime(pictureWaitMs * 3);
-	expect(reports).toEqual([true]);
+	expect(reports).toEqual(["slow"]);
+	video.pause(true);
+	video.turns();
+	expect(reports).toEqual(["slow", "failed"]);
 });
 
 test("a presented frame keeps the note away, before or during playback", () => {
@@ -199,7 +200,7 @@ test("a frame after a slow start takes the note away again", () => {
 	mount();
 	stall();
 	video.present();
-	expect(reports).toEqual([true, false]);
+	expect(reports).toEqual(["slow", null]);
 });
 
 test("a clip that ends with no frame cannot play once a rendering turn shows none", () => {
@@ -210,17 +211,17 @@ test("a clip that ends with no frame cannot play once a rendering turn shows non
 	video.turns(1);
 	expect(reports).toEqual([]);
 	video.turns(1);
-	expect(reports).toEqual([true]);
+	expect(reports).toEqual(["failed"]);
 	jest.advanceTimersByTime(pictureWaitMs * 3);
 	video.turns();
-	expect(reports).toEqual([true]);
+	expect(reports).toEqual(["failed"]);
 	mount();
 	video.play();
 	video.paused = true;
 	video.ended = true;
 	video.emit("ended");
 	video.turns();
-	expect(reports).toEqual([true, true]);
+	expect(reports).toEqual(["failed", "failed"]);
 });
 
 test("the last frame, composited as the clip ends, arrives before the note", () => {
@@ -243,7 +244,7 @@ test("playing again, a new source or detaching drops the note deferred at the en
 	video.turns();
 	expect(reports).toEqual([]);
 	jest.advanceTimersByTime(pictureWaitMs);
-	expect(reports).toEqual([true]);
+	expect(reports).toEqual(["slow"]);
 	reports = [];
 	mount();
 	video.play();
@@ -266,7 +267,7 @@ test("without animation frames the end says so at once", () => {
 	mount(plain);
 	video.play();
 	video.pause(true);
-	expect(reports).toEqual([true]);
+	expect(reports).toEqual(["failed"]);
 });
 
 test("pausing stops the wait and playing again starts it over", () => {
@@ -280,7 +281,7 @@ test("pausing stops the wait and playing again starts it over", () => {
 	jest.advanceTimersByTime(pictureWaitMs - 1);
 	expect(reports).toEqual([]);
 	jest.advanceTimersByTime(1);
-	expect(reports).toEqual([true]);
+	expect(reports).toEqual(["slow"]);
 });
 
 test("a hidden page presents no frames, so only visible playback counts", () => {
@@ -301,7 +302,7 @@ test("a hidden page presents no frames, so only visible playback counts", () => 
 	expect(reports).toEqual([]);
 	video.ownerDocument.setVisible(true);
 	jest.advanceTimersByTime(pictureWaitMs);
-	expect(reports).toEqual([true]);
+	expect(reports).toEqual(["slow"]);
 });
 
 test("only a viewer on screen is timed, and the wait starts over when it returns", () => {
@@ -324,7 +325,7 @@ test("only a viewer on screen is timed, and the wait starts over when it returns
 	jest.advanceTimersByTime(pictureWaitMs - 1);
 	expect(reports).toEqual([]);
 	jest.advanceTimersByTime(1);
-	expect(reports).toEqual([true]);
+	expect(reports).toEqual(["slow"]);
 	detach?.();
 	detach = undefined;
 	expect(observer?.disconnected).toBe(true);
@@ -338,9 +339,9 @@ test("playback before any source waits for it, and that source's frame clears th
 	video.load();
 	expect(video.paused).toBe(false);
 	jest.advanceTimersByTime(pictureWaitMs);
-	expect(reports).toEqual([true]);
+	expect(reports).toEqual(["slow"]);
 	video.present();
-	expect(reports).toEqual([true, false]);
+	expect(reports).toEqual(["slow", null]);
 });
 
 test("a new source needs its own frame and clears the note, as the viewer moves to another job", () => {
@@ -348,13 +349,13 @@ test("a new source needs its own frame and clears the note, as the viewer moves 
 	video.present();
 	video.load("blob:second");
 	stall();
-	expect(reports).toEqual([true]);
+	expect(reports).toEqual(["slow"]);
 	video.load("blob:third");
-	expect(reports).toEqual([true, false]);
+	expect(reports).toEqual(["slow", null]);
 	jest.advanceTimersByTime(pictureWaitMs * 3);
-	expect(reports).toEqual([true, false]);
+	expect(reports).toEqual(["slow", null]);
 	stall();
-	expect(reports).toEqual([true, false, true]);
+	expect(reports).toEqual(["slow", null, "slow"]);
 });
 
 test("an error after a frame says the clip cannot play, and a later frame does not hide it", () => {
@@ -362,13 +363,13 @@ test("an error after a frame says the clip cannot play, and a later frame does n
 	video.play();
 	video.present();
 	video.fail();
-	expect(reports).toEqual([true]);
+	expect(reports).toEqual(["failed"]);
 	reports = [];
 	mount();
 	stall();
 	video.fail();
 	video.present();
-	expect(reports).toEqual([true]);
+	expect(reports).toEqual(["slow", "failed"]);
 });
 
 test("an error stops the wait and playback in the error state starts none", () => {
@@ -384,7 +385,7 @@ test("an error stops the wait and playback in the error state starts none", () =
 	jest.advanceTimersByTime(pictureWaitMs * 3);
 	video.pause(true);
 	video.turns();
-	expect(reports).toEqual([true]);
+	expect(reports).toEqual(["failed"]);
 	expect(jest.getTimerCount()).toBe(0);
 	expect(video.ownerDocument.defaultView.turns.size).toBe(0);
 });
@@ -399,7 +400,7 @@ test("an engine without frame callbacks reports only media errors", () => {
 	video.turns();
 	expect(reports).toEqual([]);
 	video.fail();
-	expect(reports).toEqual([true]);
+	expect(reports).toEqual(["failed"]);
 });
 
 test("a detached viewer reports nothing and cancels its frame request", () => {
@@ -424,5 +425,5 @@ test("a batch of intersection entries is read by its newest entry", () => {
 	expect(reports).toEqual([]);
 	video.scroll(false, true);
 	jest.advanceTimersByTime(pictureWaitMs);
-	expect(reports).toEqual([true]);
+	expect(reports).toEqual(["slow"]);
 });
