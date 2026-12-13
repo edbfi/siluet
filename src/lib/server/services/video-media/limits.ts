@@ -64,6 +64,7 @@ export {
 export const mp4SampleByteLimit = 8 * 1024 * 1024;
 export const mp4PreparationMilliseconds = 30_000;
 export const mp4InputMinimumSeconds = 4;
+export const mp4MiniMinimumSeconds = 2;
 export const mp4InputMaximumSeconds = 15;
 export const mp4InputSampleLimit = 900;
 export const mp4InputSamples = {
@@ -88,6 +89,8 @@ export type Mp4InputProfile = {
 	layout: "original" | "cleaned";
 	/** M2 admits one optional AAC-LC track. M1 remains video-only. */
 	audio?: true;
+	/** Mini references use a shorter minimum and count the full uploaded timelines. */
+	mini?: true;
 };
 export type VideoProfile =
 	| { kind: "save"; bounds: SaveBounds; frameAllowance?: FrameAllowance; c2Colour?: C2Colour }

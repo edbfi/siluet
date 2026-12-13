@@ -5,10 +5,11 @@ import { join } from "node:path";
 import type { RequestEvent } from "@sveltejs/kit";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { m1Clip, words } from "../../../../../tests/fixtures/video/m1-mp4";
-import { m2Clip } from "../../../../../tests/fixtures/video/m2-mp4";
+import { m2Clip, trimmedLowRateClip } from "../../../../../tests/fixtures/video/m2-mp4";
 import { h264Aac, replaceBox, retimeClip } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { DELETE, POST } from "../../../../routes/video/files/[draft]/video/+server";
 import {
+	miniMp4ProfileHeader,
 	parseMp4StageDescriptor,
 	parseStageDescriptor,
 	parseWavStageDescriptor,
@@ -16,6 +17,7 @@ import {
 } from "../../../shared/media-staging/descriptor";
 import { openRuntimeInstallation } from "../../db/runtime-installation";
 import { createStreamedMp4Preparation } from "../media-cleanup/mp4-preparation";
+import { verifyVideoFile } from "../video-media/verify-video";
 import { stageFile } from "./http";
 import { createScratchPool } from "./scratch";
 import { createStages, type StageOptions } from "./stages";
@@ -94,7 +96,7 @@ test("the held production route refuses staging and removal without touching the
 
 async function setup(
 	enabled: boolean,
-	{ audio, ...options }: StageOptions & { audio?: boolean } = {},
+	{ audio, mini, ...options }: StageOptions & { audio?: boolean; mini?: boolean } = {},
 	beforePrepare?: (directory: string) => Promise<void>,
 ) {
 	const root = await createOwnerDirectory();
@@ -109,6 +111,7 @@ async function setup(
 	});
 	const prepareLocalMp4 = await createStreamedMp4Preparation(installation, scratch, {
 		audio,
+		mini,
 		readCleaning: async () => {
 			await beforePrepare?.(av.sourceDirectory);
 			return { enabled, revision: 3 };
@@ -120,9 +123,11 @@ async function setup(
 		av,
 		stages,
 		scope,
+		prepareLocalMp4,
 		async stage(
 			body: Buffer | { stream: ReadableStream<Uint8Array>; length: number },
 			signal?: AbortSignal,
+			miniHeader?: string,
 		) {
 			const event = videoEvent(
 				Buffer.isBuffer(body) ? new Uint8Array(body) : body.stream,
@@ -131,6 +136,7 @@ async function setup(
 				scope.draft,
 				signal,
 			);
+			if (miniHeader !== undefined) event.request.headers.set(miniMp4ProfileHeader, miniHeader);
 			const timings: number[] = [];
 			const response = await stageFile(
 				{
@@ -240,7 +246,7 @@ test.each([true, false])(
 	},
 );
 
-test.each([true, false])("only M2 stages AAC-LC, cleaning %s", async (clean) => {
+test.each([true, false])("M2 stages optional AAC-LC, cleaning %s", async (clean) => {
 	const source = m2Clip();
 	expect(source.includes("Lavc")).toBeTrue();
 	await using m1 = await setup(clean);
@@ -268,6 +274,91 @@ test.each([true, false])("only M2 stages AAC-LC, cleaning %s", async (clean) => 
 	else expect(bytes).toEqual(source);
 	expect(stage.digest).toBe(createHash("sha256").update(bytes).digest("hex"));
 	expect(m2.scratch.used).toBe(bytes.length);
+});
+
+test("Mini requests require both prerequisites and the exact opt-in before receipt", async () => {
+	for (const [audio, mini, value] of [
+		[false, false, "1"],
+		[true, false, "1"],
+		[false, true, "1"],
+		[true, true, ""],
+		[true, true, "01"],
+		[true, true, "1, 1"],
+	] as const) {
+		await using fixture = await setup(false, { audio, mini });
+		const body = Uint8Array.of(0);
+		const { request } = videoEvent(body, body.length, 1);
+		request.headers.set("x-siluet-mini-mp4", value);
+		await expect(
+			fixture.prepareLocalMp4(
+				request,
+				async () => {},
+				() => {},
+			),
+		).rejects.toThrow("profile unavailable");
+		expect(request.bodyUsed).toBeFalse();
+		expect(fixture.scratch.used).toBe(0);
+	}
+});
+
+test.each([true, false])(
+	"Mini binds exact counted seconds to the stage, cleaning %s",
+	async (clean) => {
+		await using fixture = await setup(clean, { audio: true, mini: true });
+		const source = retimeClip(m1Clip(), 1, 2);
+		const standard = await fixture.stage(source);
+		expect(standard.status).toBe(422);
+		expect((await standard.json()).error).toContain("4–15");
+		const short = await fixture.stage(retimeClip(m1Clip(), 1999, 4000), undefined, "1");
+		expect(short.status).toBe(422);
+		expect((await short.json()).error).toContain("2–15");
+		const response = await fixture.stage(source, undefined, "1");
+		expect(response.status).toBe(200);
+		const { stage, mp4 } = await response.json();
+		const expected = {
+			duration: 2,
+			width: 854,
+			height: 480,
+			codec: "avc1",
+			miniDuration: { numerator: "2", denominator: "1" },
+		} as const;
+		expect(mp4).toEqual(expected);
+		expect(parseMp4StageDescriptor(stage)).toEqual(stage);
+		const review = await fixture.stages.review(fixture.scope, stage.handle, stage);
+		expect(review?.mp4).toEqual(expected);
+		if (!review?.mp4?.miniDuration) throw new Error("Missing Mini duration");
+		review.mp4.miniDuration.numerator = "99";
+		const claim = await fixture.stages.claimAll(
+			fixture.scope,
+			[stage],
+			"mini",
+			async (_live, _durable, modes) => {
+				expect(modes[0].mp4).toEqual(expected);
+				return true;
+			},
+		);
+		if (!("held" in claim)) throw new Error("Missing Mini claim");
+		await claim.held.release();
+	},
+);
+
+test("Mini keeps the full 8 kHz audio timeline through cleaning and stage readback", async () => {
+	const source = trimmedLowRateClip();
+	await using fixture = await setup(true, { audio: true, mini: true });
+	const response = await fixture.stage(source, undefined, "1");
+	expect(response.status).toBe(200);
+	const { stage, mp4 } = await response.json();
+	const expected = { duration: 2, miniDuration: { numerator: "15", denominator: "1" } };
+	expect(mp4).toMatchObject({ ...expected, audio: "aac-lc" });
+	const path = join(fixture.av.directory, stage.handle);
+	expect(
+		await verifyVideoFile(path, {
+			kind: "mp4-input",
+			layout: "cleaned",
+			audio: true,
+			mini: true,
+		}),
+	).toMatchObject(expected);
 });
 
 test("failed, cancelled and corrupted remuxes roll back the file and generation", async () => {

@@ -27,6 +27,7 @@ import { type ClaimTarget, studioComposer } from "#lib/components/studio/compose
 import DerivedVideoFields from "#lib/components/video-studio/DerivedVideoFields.svelte";
 import KeyframeFields from "#lib/components/video-studio/KeyframeFields.svelte";
 import Mp4Source from "#lib/components/video-studio/Mp4Source.svelte";
+import { measuredReview, overMiniDuration } from "#lib/components/video-studio/mp4.ts";
 import PoyoFrameFields from "#lib/components/video-studio/PoyoFrameFields.svelte";
 import VideoReferenceFields, {
 	referenceHelpIds,
@@ -71,7 +72,7 @@ import {
 	expandToapisVideoComposerRows,
 	expandVideoComposerRows,
 } from "#lib/shared/media-catalog/video-cells-projection.ts";
-import { localImageLimit } from "#lib/shared/media-staging/limits.ts";
+import { miniMp4ProfileHeader } from "#lib/shared/media-staging/descriptor.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
 import { consumePrefill } from "#lib/shared/prompts/consume-prefill.ts";
 import { utcTime } from "#lib/shared/providers/inventory.ts";
@@ -83,22 +84,16 @@ import {
 	validateDerivedVideoDraft,
 } from "#lib/shared/video-studio/derived-video.ts";
 import { frameShapeRefusal } from "#lib/shared/video-studio/frame-shape.ts";
-import {
-	h3CombinedMediaMessage,
-	h3ReferenceFileLimits,
-	isH3LocalReference,
-} from "#lib/shared/video-studio/h3-local-references.ts";
+import { isH3LocalReference } from "#lib/shared/video-studio/h3-local-references.ts";
 import {
 	duplicateFrames,
 	type FrameRole,
 	frameLabels,
 	frameUrlProblem,
-	imageFrameHints,
 } from "#lib/shared/video-studio/keyframes.ts";
 import {
 	frameLimitMessage,
 	frameLimitNote,
-	poyoFrameHint,
 	poyoFrameLabels,
 	poyoFrameNote,
 } from "#lib/shared/video-studio/poyo-frames.ts";
@@ -114,11 +109,7 @@ import {
 } from "#lib/shared/video-studio/seedance.ts";
 import { seedanceReferenceKind } from "#lib/shared/video-studio/seedance-references.ts";
 import { unknownVideoPriceAcceptance } from "#lib/shared/video-studio/seedance-review.ts";
-import {
-	wanClipLimits,
-	wanGuidance,
-	wanIntentWarning,
-} from "#lib/shared/video-studio/wan-guidance.ts";
+import { wanGuidance } from "#lib/shared/video-studio/wan-guidance.ts";
 import { css, cx } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
 
@@ -189,7 +180,7 @@ let derivedOptions = $state<Record<string, string | number | boolean>>(
 let ratioSource = $state<RatioSource>("default");
 // A derived frame row's public frame URLs by role, in this page's memory only (G8).
 let derivedFrames = $state<Record<string, string>>({ start: "", end: "" });
-// A reference row's public links, in the order sent, in this page's memory only.
+// One reference group per operation. Mini's videos use either links or files throughout.
 let referenceType = $state("image");
 let referenceVideo = $state("");
 const canGuide = $derived(!!derivedRow?.references && wanGuidance(derivedRow.key));
@@ -208,7 +199,9 @@ const frameFiles = $derived(
 const localReferences = $derived(!!derivedRow && isH3LocalReference(derivedRow.key));
 const seedanceReferences = $derived(derivedRow ? seedanceReferenceKind(derivedRow.key) : null);
 const localWav = $derived(data.localWavQualified && seedanceReferences === "image-audio");
-const localReferenceFiles = $derived(localReferences || localWav);
+const canAttachVideos = $derived(data.localMiniMp4Qualified && seedanceReferences === "video");
+const localVideo = $derived(canAttachVideos && referenceType === "files");
+const localReferenceFiles = $derived(localReferences || localWav || localVideo);
 let referenceFiles = $state<(File | null)[]>([null]);
 // Operation identity excludes Flash, and a derived row can have the edit set aside.
 const localMp4 = $derived(
@@ -227,9 +220,9 @@ const derivedReferenceValues = $derived(
 );
 const localFrameLimit = $derived(
 	localReferences
-		? h3ReferenceFileLimits
+		? data.referenceHints.h3ReferenceFileLimits
 		: derivedRow?.key.provider === "toapis"
-			? `Choose a ${localImageLimit}. Its staged copy must fit ToAPIs’ 30 MB upload limit and 2:5 to 5:2 aspect range.`
+			? data.frameHints.miniLimit
 			: derivedRow
 				? frameLimitNote(derivedRow.key.model)
 				: "",
@@ -250,12 +243,13 @@ const startInput = $derived.by((): RatioInput => {
 const localCopies = new LocalCopies(
 	() => localFiles.map((file, index) => (file ? { key: index + 1, file } : null)),
 	() => data.cleaning,
-	() => (localWav || localMp4 ? "" : localFrameLimit),
-	() => (localMp4 ? "video" : localWav ? "audio" : "image"),
+	() => (localWav || localMp4 || localVideo ? "" : localFrameLimit),
+	() => (localMp4 || localVideo ? "video" : localWav ? "audio" : "image"),
+	(): Record<string, string> => (localVideo ? { [miniMp4ProfileHeader]: "1" } : {}),
 );
 const canReviewFiles = $derived(
 	localFiles.every((file, index) => {
-		if (!file) return true;
+		if (!file) return !localVideo;
 		const copy = localCopies.at(index + 1);
 		return copy?.file === file && !!reviewSlot(copy);
 	}),
@@ -276,17 +270,6 @@ const offeredTiers = (row: VideoComposerRow) => [
 	),
 ];
 const frameRoleNames = (row: VideoComposerRow) => row.frames?.map(({ role }) => role) ?? [];
-const miniFrameHint = "Public HTTPS image URL, up to 2,048 UTF-8 bytes. Siluet never opens it.";
-const operationNames: Record<VideoQueueOperation, string> = {
-	"text-to-video": "Text to video",
-	"first-frame-to-video": "Animate a still",
-	"first-and-last-frame-to-video": "First and last frame",
-	"reference-to-video": "Guide with reference images",
-	"image-reference-to-video": "Guide with reference images",
-	"video-reference-to-video": "Guide with reference videos",
-	"multimodal-reference-to-video": "Guide with an image and audio",
-};
-
 // A model with a shipped operation keeps its picker entry; its frame operations derive (G8).
 const shippedPoyo = new Set<string>(
 	releasedVideoOperations.filter(({ key }) => key.provider === "poyo").map(({ key }) => key.model),
@@ -466,7 +449,14 @@ const derivedErrors = $derived.by(() => {
 		template.referenceVideo = referenceVideo;
 	}
 	const checked = validateDerivedVideoDraft(derivedRow, { ...template, options: derivedOptions });
-	return checked.ok ? {} : checked.errors;
+	const errors = checked.ok ? {} : checked.errors;
+	return localVideo && overMiniDuration(localCopies.files)
+		? { ...errors, references: "The videos exceed 15 seconds in total. Choose shorter clips." }
+		: errors;
+});
+// The last pending slot can put the group over its limit, even before Review when ready is pressed.
+$effect(() => {
+	if (localVideo && reviewed?.provisional && derivedErrors.references) clearReview();
 });
 // Each frame field's own error, by role, as the frame fields show it.
 const derivedFrameErrors = $derived(
@@ -527,7 +517,7 @@ function switchMode(key: string) {
 // The ToAPIs note names the Poyo.ai modes and the picker's reason for any remaining hold.
 const poyoSeedance = $derived(data.poyoSeedance);
 const poyoSeedanceModes = new Intl.ListFormat("en").format(
-	derivedOperationsOf("poyo", "seedance-2.5").map((mode) => operationNames[mode]),
+	derivedOperationsOf("poyo", "seedance-2.5").map((mode) => data.operationNames[mode]),
 );
 // A Review-only derived row. Choosing it sets the shipped draft aside, so nothing can queue.
 let reviewOnly = $state.raw<ReviewOnlyRow | null>(untrack(() => data.initialReviewOnly ?? null));
@@ -608,7 +598,7 @@ const queueOperationChoices = $derived([
 		: modes.map((mode) => ({ value: mode.key.operation as string, label: mode.label }))),
 	...derivedOperationsOf(provider, currentModel).map((value) => ({
 		value,
-		label: operationNames[value],
+		label: data.operationNames[value],
 	})),
 	...(data.flashEditAvailable &&
 	provider === flashEditOperation.key.provider &&
@@ -632,7 +622,7 @@ const composer = studioComposer(
 	(purpose) => {
 		const options = { ...derivedOptions };
 		const chosen = purpose === "review" && ratioSource === "chosen";
-		if (purpose === "review" && !chosen && localFiles[0] && !derivedToapisFrames)
+		if (purpose === "review" && !chosen && localFiles[0] && !derivedToapisFrames && !localVideo)
 			delete options.aspect_ratio;
 		return [
 			currentModel,
@@ -815,18 +805,22 @@ function shown(
 		uploadDisclosure?: string[];
 	},
 ) {
-	if (usesMp4) {
-		// A local edit must never fall back to the public link's consent or the image upload route.
+	if (usesMp4 || localVideo) {
+		// A local MP4 needs its measured disclosures and its own upload route.
 		if (
 			!result.uploadEndpoint ||
-			(!result.provisional && (!result.acceptance?.trim() || !result.uploadDisclosure?.length))
+			(localVideo && (!result.wording || result.quote.status !== "unknown")) ||
+			(!result.provisional &&
+				(!(localVideo ? result.wording : result)?.acceptance?.trim() ||
+					!result.uploadDisclosure?.length))
 		)
 			throw new Error("Missing local source terms.");
+		result = measuredReview(result);
+	}
+	if (usesMp4) {
 		return {
 			...result,
 			disclosures: [...result.disclosures, ...(result.uploadDisclosure ?? [])],
-			// A measured clip always needs a final Review, even if the server omitted the reason.
-			...(result.provisional && !result.unresolved.length && { unresolved: ["video properties"] }),
 		};
 	}
 	if (!result.wording) return result;
@@ -914,15 +908,19 @@ function frameHold(
 		? fileUnavailableMessage(answer?.error, retry ? "Retry" : queue ? "Queue" : "Review")
 		: null;
 }
-/** Local file slots' lowercase names: frames by role, else "reference image k". */
+/** Lowercase names for local slots, by role and position. */
 const localSlotNames = (positions: readonly number[]) =>
 	usesMp4
 		? "source clip"
-		: labelList(
-				positions,
-				{ frames: derivedRow?.frames?.map(({ role }) => role) ?? [] },
-				localReferences ? "reference image" : "reference",
-			);
+		: localVideo
+			? derivedReferences.length === 1
+				? "video reference"
+				: labelList(positions, undefined, "video reference")
+			: labelList(
+					positions,
+					{ frames: derivedRow?.frames?.map(({ role }) => role) ?? [] },
+					localReferences ? "reference image" : "reference",
+				);
 /** What a local-frame Review or Queue refusal tells the creator, or null for the shared paths. */
 function frameRefusal(status: number, answer: Record<string, unknown> | null) {
 	if (!answer || (!derivedRow && !usesMp4)) return null;
@@ -939,7 +937,7 @@ function frameRefusal(status: number, answer: Record<string, unknown> | null) {
 		const frames = localSlotNames(positions);
 		return `Siluet is preparing the ${frames} again. Review the request again when ${positions.length === 1 ? "it is" : "they are"} ready.`;
 	}
-	if (!derivedRow) {
+	if (!derivedRow || localVideo) {
 		if (status === 413) return "The MP4 to upload exceeds 50 MB. Choose a smaller clip.";
 		return null;
 	}
@@ -956,7 +954,8 @@ function frameRefusal(status: number, answer: Record<string, unknown> | null) {
 				: undefined;
 		return frameShapeRefusal(tier, width, height, offeredTiers(derivedRow), shape);
 	}
-	if (status === 400 && answer.error === "combined-media") return h3CombinedMediaMessage;
+	if (status === 400 && answer.error === "combined-media")
+		return data.referenceHints.h3CombinedMediaMessage;
 	if (status === 413) {
 		if (localWav)
 			return "The WAV to upload exceeds 15 MB. Attach a smaller file or turn on metadata removal in Settings.";
@@ -1061,7 +1060,9 @@ async function act(
 								? { referenceVideo }
 								: derivedRow.references && {
 										references: derivedReferences.map((url, index) =>
-											localReferenceFiles && referenceFiles[index] ? stageSlot(index, queue) : url,
+											localVideo || (localReferenceFiles && referenceFiles[index])
+												? stageSlot(index, queue)
+												: url,
 										),
 									}),
 						},
@@ -1361,7 +1362,7 @@ const frame = css({
 					</div>
 				</fieldset>
 			{:else if !heldReview}
-				<p>{derivedRow ? operationNames[derivedRow.key.operation] : operation.label}</p>
+				<p>{derivedRow ? data.operationNames[derivedRow.key.operation] : operation.label}</p>
 			{/if}
 		</header>
 		{#if !heldReview}
@@ -1384,7 +1385,7 @@ const frame = css({
 				<p class={style.note} id="prompt-help">
 					{promptError || `${size.used} of ${size.of.toLocaleString("en-US")} ${size.unit}`}
 					{#if guidance}
-						{wanIntentWarning}
+						{data.referenceHints.wanIntentWarning}
 					{/if}
 				</p>
 				{#if derivedRow}
@@ -1399,17 +1400,29 @@ const frame = css({
 								errors={derivedFrameErrors}
 								labels={poyoFrameLabels}
 								hints={derivedToapisFrames
-									? { start: miniFrameHint, end: miniFrameHint }
-									: { start: poyoFrameHint, end: poyoFrameHint }}
-								note={derivedToapisFrames
-									? "ToAPIs does not say whether the selected ratio or the starting frame sets the clip's shape."
-									: poyoFrameNote(derivedRow)}
+									? { start: data.referenceHints.image, end: data.referenceHints.image }
+									: { start: data.frameHints.poyoFrameHint, end: data.frameHints.poyoFrameHint }}
+								note={derivedToapisFrames ? data.frameHints.miniNote : poyoFrameNote(derivedRow)}
 								copies={localCopies}
 								local={!!derivedRow.localFrames}
 								limitNote={derivedRow.localFrames ? localFrameLimit : ""}
 							/>
 						{/if}
-						{#if canGuide}
+						{#if canAttachVideos}
+							<label class={requestLabel}>
+								<input
+									type="checkbox"
+									checked={localVideo}
+									onchange={(event) => {
+										referenceType = event.currentTarget.checked ? "files" : "links";
+										derivedReferences = [""];
+										referenceFiles = [null];
+										edit();
+									}}
+								>
+								Use local MP4 files
+							</label>
+						{:else if canGuide}
 							<label class={requestField}
 								><span class={requestLabel}>Reference type</span>
 								<select class={requestControl} bind:value={referenceType} onchange={edit}>
@@ -1435,19 +1448,24 @@ const frame = css({
 							</label>
 							<p class={style.note} id="wan-clip">
 								Queue sends the full video link to Poyo.ai.
-								{(referenceVideo && derivedErrors.referenceVideo) || wanClipLimits}
+								{(referenceVideo && derivedErrors.referenceVideo) ||
+									data.referenceHints.wanClipLimits}
 							</p>
 						{:else if derivedRow.references}
-							<VideoReferenceFields
-								references={derivedRow.references}
-								kind={seedanceReferences}
-								bind:values={derivedReferences}
-								bind:files={referenceFiles}
-								copies={localReferenceFiles ? localCopies : undefined}
-								{localWav}
-								errors={derivedErrors}
-								onchange={edit}
-							/>
+							{#key localVideo}
+								<VideoReferenceFields
+									hints={data.referenceHints}
+									references={derivedRow.references}
+									kind={seedanceReferences}
+									bind:values={derivedReferences}
+									bind:files={referenceFiles}
+									copies={localReferenceFiles ? localCopies : undefined}
+									{localWav}
+									mp4Hint={localVideo ? data.mp4Hints.mini : ""}
+									errors={derivedErrors}
+									onchange={edit}
+								/>
+							{/key}
 						{/if}
 						<DerivedVideoFields
 							{guidance}
@@ -1469,7 +1487,7 @@ const frame = css({
 						errors={frameErrors}
 						labels={frameLabels}
 						hints={{
-							...imageFrameHints,
+							...data.frameHints.imageFrameHints,
 							reference_video: flashEdit
 								? data.sourceEditCopy.flashHint
 								: data.sourceEditCopy.regularHint,
@@ -1482,7 +1500,7 @@ const frame = css({
 					/>
 					{#if localMp4}
 						<Mp4Source
-							audioQualified={data.localMp4AudioQualified}
+							hint={data.mp4Hints.source}
 							file={sourceFile}
 							copies={localCopies}
 							onchange={(file) => {
@@ -1613,7 +1631,7 @@ const frame = css({
 							·
 							{localCopies.statusAt(position)} ·
 							{copy.cleaned
-								? localWav || usesMp4
+								? localWav || usesMp4 || localVideo
 									? "Cleaned"
 									: "Cleaned; re-encoded if rotated"
 								: "Not cleaned"}
@@ -1641,7 +1659,7 @@ const frame = css({
 			{#if reviewed}
 				<p>
 					{derivedRow
-						? `${operationNames[derivedRow.key.operation]} · ${videoRowLabel(derivedRow.key.model)} · ${providerName(provider)}`
+						? `${data.operationNames[derivedRow.key.operation]} · ${videoRowLabel(derivedRow.key.model)} · ${providerName(provider)}`
 						: `${operation.label} · ${title}${poyo ? "" : " · MP4"}`}
 				</p>
 				{#if newUploads}
@@ -1744,7 +1762,7 @@ const frame = css({
 							{reviewed.provisional ? "Up to " : ""}{uploadsWord(newUploads)} ·
 							{`POST ${uploadEndpoint}`}
 							{newUploads > 1
-								? reviewed.chargeRisk
+								? reviewed.chargeRisk || localVideo
 									? " · in reference order"
 									: " · starting frame first"
 								: ""}

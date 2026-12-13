@@ -7,6 +7,7 @@ import {
 	isStageGeneration,
 	type StagedMediaDescriptor,
 } from "../../../shared/media-staging/descriptor";
+import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-references";
 import { isRecord } from "../../providers/connection-check";
 import { opaqueId } from "../media-staging/opaque-id";
 import type { FileStages, StageMode } from "../media-staging/stages";
@@ -37,10 +38,11 @@ export function projectPending(body: Record<string, unknown>, scope: FileScope) 
 			const wav =
 				name === "references" && draft.operation === miniImageAudioKey.operation && index === 1;
 			const mp4 =
-				name === "frames" &&
-				index === 0 &&
 				isRecord(body.operationKey) &&
-				body.operationKey.operation === seedanceEditOperation.key.operation;
+				((name === "frames" &&
+					index === 0 &&
+					body.operationKey.operation === seedanceEditOperation.key.operation) ||
+					(name === "references" && seedanceReferenceKind(body.operationKey) === "video"));
 			let stage = projected.get(id);
 			if (!stage) {
 				const handle = crypto.randomUUID();

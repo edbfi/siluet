@@ -27,41 +27,42 @@ import {
 import { checkReferenceFile, referenceFileAccept } from "#lib/shared/image-studio/references.ts";
 import type { VideoComposerRow } from "#lib/shared/media-catalog/queue-row.ts";
 import { maxWavAttachedBytes } from "#lib/shared/media-staging/limits.ts";
-import { h3ReferenceFileLimits } from "#lib/shared/video-studio/h3-local-references.ts";
 import {
 	hintDisplay,
-	poyoReferenceHint,
 	poyoReferenceLabel,
 	referenceErrorKey,
 } from "#lib/shared/video-studio/poyo-references.ts";
+import type { referenceHints } from "#lib/shared/video-studio/reference-hints.ts";
 import {
 	type SeedanceReferenceKind,
-	seedanceImageAudioPromptHint,
-	seedanceReferenceHint,
 	seedanceReferenceLabel,
-	seedanceVideoReferencePromptHint,
 } from "#lib/shared/video-studio/seedance-references.ts";
 import { css } from "#styled-system/css";
+import { mp4FileProblem, mp4Summary } from "./mp4.ts";
 
 // Siluet sends the public URLs in list order without opening them. When the provider documents
 // a prompt token for each position, show it beside the slot. Otherwise show the hint once.
 // Adding, removing and moving references keeps keyboard focus on the list.
 let {
+	hints,
 	references,
 	kind,
 	values = $bindable(),
 	files = $bindable([]),
 	copies,
 	localWav = false,
+	mp4Hint,
 	errors,
 	onchange,
 }: {
+	hints: typeof referenceHints;
 	references: NonNullable<VideoComposerRow["references"]>;
 	kind: SeedanceReferenceKind | null;
 	values: string[];
 	files?: (File | null)[];
 	copies?: LocalCopies;
 	localWav?: boolean;
+	mp4Hint?: string;
 	errors: Partial<Record<string, string>>;
 	/** Called after a change that is not typing, so the page sets its Review aside. */
 	onchange: () => void;
@@ -75,14 +76,15 @@ const shown = $derived(kind === null ? hintDisplay(references, values.length) : 
 const labelFor = (index: number) =>
 	kind ? seedanceReferenceLabel(kind, index + 1, values.length) : poyoReferenceLabel(index + 1);
 const media = $derived(kind === "video" ? "video" : "image");
+const localVideo = $derived(kind === "video" && !!copies);
 // The image-and-audio slots are fixed: one image, then one audio clip, each with its own hint.
 const fixed = $derived(kind === "image-audio");
 const urlHint = (index: number) =>
 	references.httpsOnly
-		? seedanceReferenceHint("image")
-		: kind
-			? seedanceReferenceHint(kind, index + 1)
-			: poyoReferenceHint;
+		? hints.image
+		: kind === "image-audio"
+			? hints.pair[index]
+			: hints[kind ?? "poyo"];
 const tokens = $derived(shown && "slots" in shown ? shown.slots : null);
 const actions = css({ display: "flex", flexWrap: "wrap", gap: "0 0.75rem" });
 
@@ -147,11 +149,13 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 	if (!file) return;
 	checking = true;
 	try {
-		const problem = localWav
-			? file.size > maxWavAttachedBytes
-				? "The attached WAV exceeds 32 MB."
-				: null
-			: await checkReferenceFile(null, file);
+		const problem = localVideo
+			? mp4FileProblem(file)
+			: localWav
+				? file.size > maxWavAttachedBytes
+					? "The attached WAV exceeds 32 MB."
+					: null
+				: await checkReferenceFile(null, file);
 		if (!control.isConnected) return;
 		// The slot's label is added when shown, so a moved slot names its current position.
 		fileErrors[index] = problem ?? "";
@@ -159,6 +163,7 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 		files[index] = file;
 		values[index] = "";
 		onchange();
+		if (localVideo) await focusInput(index);
 	} finally {
 		checking = false;
 	}
@@ -178,14 +183,16 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 				? "Reference image and audio"
 				: "Reference images"}
 	</legend>
-	<p class={style.note} id={`${id}-count`}>
-		{fixed
-			? "Add one public HTTPS image link and one public HTTP or HTTPS audio link."
-			: copies
-				? `Add ${references.min} to ${references.max} public image links or local files, in the order to send them. ${h3ReferenceFileLimits}`
-				: references.min === references.max
-					? `Add ${references.max} public ${media} link${references.max === 1 ? "" : "s"}.`
-					: `Add ${references.min} to ${references.max} public ${media} links, in the order to send them.`}
+	<p class={style.note} id={`${id}-count`} role={localVideo ? "status" : undefined}>
+		{localVideo
+			? mp4Hint
+			: fixed
+				? hints.pairCount
+				: copies
+					? `Add ${references.min} to ${references.max} public image links or local files, in the order to send them. ${hints.h3ReferenceFileLimits}`
+					: references.min === references.max
+						? `Add ${references.max} public ${media} link${references.max === 1 ? "" : "s"}.`
+						: `Add ${references.min} to ${references.max} public ${media} links, in the order to send them.`}
 		{errors.references ?? ""}
 	</p>
 	{#each values as _, index (index)}
@@ -200,7 +207,7 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 				<p class={requestLabel}>
 					{label}{tokens ? ` · prompt name ${tokens[index]}` : ""}
 				</p>
-			{:else}
+			{:else if !localVideo}
 				<label class={requestField}
 					><span class={requestLabel}
 						>{label}{tokens ? ` · prompt name ${tokens[index]}` : ""}</span
@@ -225,10 +232,12 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 					? copy
 						? (copies?.statusAt(index + 1) ?? "")
 						: ""
-					: kind === "video"
-						? urlHint(index)
-						: (values[index] && error) || urlHint(index)}
-				{#if kind === "video" && error}
+					: localVideo
+						? ""
+						: kind === "video"
+							? urlHint(index)
+							: (values[index] && error) || urlHint(index)}
+				{#if kind === "video" && !localVideo && error}
 					<br><span>{error}</span>
 				{/if}
 			</p>
@@ -238,7 +247,12 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 			{#if local}
 				{#if file}
 					<div class={actions}>
-						<span class={css({ overflowWrap: "anywhere" })}>{file.name}</span>
+						<span class={css({ overflowWrap: "anywhere" })}>
+							{file.name}
+							{#if localVideo && copy?.mp4 && copy.stage}
+								· {mp4Summary(copy.mp4, copy.stage.size)}
+							{/if}
+						</span>
 						<button
 							type="button"
 							id={`${inputId(index)}-file`}
@@ -260,11 +274,18 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 					</div>
 				{:else}
 					<label class={requestField}>
-						<span class={requestLabel}>{localWav ? "Attach WAV" : `${label} file`}</span>
+						<span class={requestLabel}
+							>{localVideo ? label : localWav ? "Attach WAV" : `${label} file`}</span
+						>
 						<input
 							type="file"
 							id={`${inputId(index)}-file`}
-							accept={localWav ? "audio/wav,.wav" : referenceFileAccept(null)}
+							accept={localVideo
+								? "video/mp4,.mp4"
+								: localWav
+									? "audio/wav,.wav"
+									: referenceFileAccept(null)}
+							class={css({ maxWidth: "100%" })}
 							aria-describedby={`${id}-count ${inputId(index)}-status`}
 							disabled={checking}
 							onchange={(event) => chooseFile(index, event)}
@@ -275,7 +296,7 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 					{fileErrors[index]
 						? `${label}. ${fileErrors[index]}`
 						: localWav && !file
-							? "16- or 24-bit PCM WAV, mono or stereo, 2–15 seconds. Attach up to 32 MB. The copy sent must fit 15 MB."
+							? hints.wav
 							: ""}
 				</p>
 			{/if}
@@ -326,11 +347,11 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 		</button>
 	{/if}
 	{#if kind === "video"}
-		<p class={style.note}>{seedanceVideoReferencePromptHint(values.length)}</p>
+		<p class={style.note}>{values.length > 1 ? hints.videosPrompt : hints.videoPrompt}</p>
 	{:else if fixed}
-		<p class={style.note}>{seedanceImageAudioPromptHint}</p>
+		<p class={style.note}>{hints.pairPrompt}</p>
 	{:else if kind === "image"}
-		<p class={style.note}>Refer to images as image 1, image 2 and so on in your prompt.</p>
+		<p class={style.note}>{hints.imagePrompt}</p>
 	{:else if shown && "once" in shown}
 		<p class={style.note}>{shown.once}</p>
 	{/if}

@@ -1,5 +1,6 @@
 import { flashEditAdmission, flashEditBlocker } from "#lib/server/providers/toapis/flash-edit.ts";
 import {
+	localMiniMp4Qualified,
 	localMp4AudioQualified,
 	localMp4Qualified,
 } from "#lib/server/services/file-edit/mp4-qualification.ts";
@@ -13,6 +14,7 @@ import {
 	queuedVideoChoices,
 	reviewOnlyVideoRows,
 } from "#lib/shared/media-catalog/picker.ts";
+import type { VideoQueueOperation } from "#lib/shared/media-catalog/queue-row.ts";
 import { releasedVideoOperations, seedanceOperation } from "#lib/shared/media-catalog/registry.ts";
 import {
 	poyoVideoComposer,
@@ -20,11 +22,19 @@ import {
 	videoComposerRows,
 } from "#lib/shared/media-catalog/video-queue.ts";
 import {
+	localImageLimit,
+	maxMp4AttachedBytes,
+	maxMp4SentBytes,
+} from "#lib/shared/media-staging/limits.ts";
+import {
 	firstFrameBasis,
 	firstFrameFraming,
 	firstFrameOperation,
 	firstFrameShapeLimit,
 } from "#lib/shared/video-studio/first-frame-framing.ts";
+import { imageFrameHints } from "#lib/shared/video-studio/keyframes.ts";
+import { poyoFrameHint } from "#lib/shared/video-studio/poyo-frames.ts";
+import { referenceHints } from "#lib/shared/video-studio/reference-hints.ts";
 import {
 	editAcceptance,
 	flashSourceHint,
@@ -33,7 +43,19 @@ import {
 import ledger from "../../../docs/media-catalog.v1.json";
 import type { PageServerLoad } from "./$types";
 
+const operationNames: Record<VideoQueueOperation, string> = {
+	"text-to-video": "Text to video",
+	"first-frame-to-video": "Animate a still",
+	"first-and-last-frame-to-video": "First and last frame",
+	"reference-to-video": "Guide with reference images",
+	"image-reference-to-video": "Guide with reference images",
+	"video-reference-to-video": "Guide with reference videos",
+	"multimodal-reference-to-video": "Guide with an image and audio",
+};
+
 const providers = ["poyo", "toapis"] as const;
+const miniMp4 = localMp4Qualified && localMp4AudioQualified && localMiniMp4Qualified;
+const mp4Limits = `Attach up to ${maxMp4AttachedBytes / 1_000_000} MB per file. Each prepared copy must fit ${maxMp4SentBytes / 1_000_000} MB.`;
 const releasedFamilies = ["seedance", "hailuo"];
 // A derived row is listed once, in its own Queue or Review-only group. A model with a
 // shipped operation keeps its route here; its derived frame operations are its modes (G8).
@@ -146,8 +168,26 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		// and Review refuse on the server.
 		cleaning: await locals.studio.cleaning.read().catch(() => null),
 		localWavQualified,
+		operationNames,
+		referenceHints,
+		frameHints: {
+			poyoFrameHint,
+			imageFrameHints,
+			miniLimit: `Choose a ${localImageLimit}. Its staged copy must fit ToAPIs’ 30 MB upload limit and 2:5 to 5:2 aspect range.`,
+			miniNote:
+				"ToAPIs does not say whether the selected ratio or the starting frame sets the clip's shape.",
+		},
 		localMp4Qualified,
 		localMp4AudioQualified: localMp4Qualified && localMp4AudioQualified,
+		localMiniMp4Qualified: miniMp4,
+		mp4Hints: {
+			source: localMp4Qualified
+				? `Attaching a file clears the link. Choose H.264 video ${localMp4AudioQualified ? "with optional AAC-LC audio" : "without audio"}, 4–15 seconds at 24–60 fps. ${mp4Limits}`
+				: "",
+			mini: miniMp4
+				? `Add 1 to 3 H.264 MP4 files with optional AAC-LC audio, 2–15 seconds each at 24–60 fps. Repeats count toward the 15-second total. ${mp4Limits}`
+				: "",
+		},
 		flashEditAvailable,
 		sourceEditCopy: {
 			regularHint: sourceClipHint,

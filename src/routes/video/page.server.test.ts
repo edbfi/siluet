@@ -27,7 +27,12 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 
 	expect(data.localMp4Qualified).toBe(false);
 	expect(data.localMp4AudioQualified).toBe(false);
+	expect(data.localMiniMp4Qualified).toBe(false);
+	expect(data.mp4Hints).toEqual({ source: "", mini: "" });
 	expect(data.queueVideoModels).toStrictEqual(models);
+	expect(data.referenceHints).toMatchObject({
+		pair: [expect.stringContaining("JPEG"), expect.stringContaining("WAV")],
+	});
 	expect(data).not.toHaveProperty("queuedVideoChoices");
 	expect(data.poyoSeedance).toEqual(
 		[...queuedVideoChoices, ...reviewOnlyVideoRows].find(

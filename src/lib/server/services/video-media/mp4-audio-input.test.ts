@@ -220,3 +220,99 @@ test("only plain AAC-LC configurations without leftover bytes reach the input sa
 	}
 	expect(parse(setAudioConfig(source, Buffer.of(0x11, 0x90))).tracks[1].audio?.channels).toBe(2);
 });
+
+const mini = { ...m2, mini: true } as const;
+
+test("Mini alone admits two seconds and measures all three video durations exactly", () => {
+	// Keep the 96 frames, doubling the media clock to give 48 fps.
+	const faster = setField(videoSource, `${trak}/mdia/mdhd`, 12, 24_576);
+	const short = setField(setField(faster, "moov/mvhd", 16, 2000), `${trak}/edts/elst`, 8, 2000);
+	const movie = topLevelBox(short, "moov");
+	expect(() => parse(movie, m2)).toThrow("movie duration");
+	expect(parse(movie, mini).info).toMatchObject({
+		duration: 2,
+		miniDuration: { numerator: "2", denominator: "1" },
+	});
+	for (const [path, offset, reason] of [
+		["moov/mvhd", 16, "movie duration"],
+		[`${trak}/edts/elst`, 8, "presented duration"],
+	] as const) {
+		expect(() => parse(setField(movie, path, offset, 1999), mini)).toThrow(reason);
+		expect(parse(setField(movie, path, offset, 2001), mini).info.miniDuration).toEqual({
+			...(path === "moov/mvhd" && { longer: true }),
+			numerator: "2001",
+			denominator: "1000",
+		});
+	}
+	expect(() => parse(setField(movie, `${trak}/mdia/mdhd`, 12, 24_577), mini)).toThrow(
+		"media duration",
+	);
+	const trimmed = setField(movie, `${trak}/mdia/mdhd`, 12, 12_288);
+	expect(parse(trimmed, mini).info).toMatchObject({
+		duration: 2,
+		miniDuration: { numerator: "4", denominator: "1" },
+	});
+	expect(parse(source, m2).info).not.toHaveProperty("miniDuration");
+});
+
+test("Mini reports composition time without an edit but counts the full media timeline", () => {
+	const raw = replaceBox(topLevelBox(videoSource, "moov"), `${trak}/edts`, null);
+	// Offset the last three frames by -1,536 ticks, so the presentation ends at 3.875 s.
+	const shifted = rewrite(raw, `${stbl}/ctts`, () => words(1 << 24, 2, 93, 0, 3, 0xfffffa00));
+	const movie = setField(setField(shifted, "moov/mvhd", 16, 3875), `${trak}/tkhd`, 20, 3875);
+	expect(parse(movie, mini).info).toMatchObject({
+		duration: 3.875,
+		miniDuration: { numerator: "4", denominator: "1" },
+	});
+});
+
+test("Mini deducts a leading AAC unit only for D6's verified priming exception", () => {
+	// The sound edit skips 1,024 samples in both files. Only the second mdhd excludes them.
+	let movie = setField(source, "moov/mvhd", 16, 2000);
+	movie = setField(movie, `${trak}/edts/elst`, 8, 2000);
+	movie = setField(movie, `${trak}/mdia/mdhd`, 12, 24_576);
+	expect(parse(movie, mini).info.miniDuration).toEqual({
+		numerator: "758",
+		denominator: "375",
+		longer: true,
+	});
+	const primed = setField(movie, `${audio}/mdia/mdhd`, 16, 96_000);
+	expect(parse(primed, mini).info.miniDuration).toEqual({ numerator: "2", denominator: "1" });
+	// A longer movie header counts its extra tick without changing playback.
+	expect(parse(setField(primed, "moov/mvhd", 16, 2001), mini).info).toMatchObject({
+		duration: 2,
+		miniDuration: { numerator: "2001", denominator: "1000", longer: true },
+	});
+	// One tick of presentation rounding remains countable after the deduction.
+	expect(parse(setField(primed, `${audio}/edts/elst`, 8, 2001), mini).info.miniDuration).toEqual({
+		numerator: "2001",
+		denominator: "1000",
+	});
+	expect(() => parse(setField(primed, `${audio}/edts/elst`, 12, 1023), mini)).toThrow(
+		"stts duration differs from mdhd",
+	);
+});
+
+test("Mini counts all 15 seconds of 8 kHz audio behind a two-second edit", () => {
+	let movie = setAudioConfig(source, Buffer.of(0x15, 0x88));
+	movie = setField(movie, "moov/mvhd", 16, 2000);
+	movie = setField(movie, `${trak}/edts/elst`, 8, 2000);
+	movie = setField(movie, `${audio}/mdia/mdhd`, 12, 8000);
+	const timed = (ticks: number) =>
+		setField(
+			setField(movie, `${audio}/mdia/mdhd`, 16, ticks),
+			`${table}/stts`,
+			20,
+			ticks - 94 * 1024,
+		);
+	expect(parse(timed(120_000), mini).info).toMatchObject({
+		duration: 2,
+		miniDuration: { numerator: "15", denominator: "1" },
+	});
+	expect(parse(timed(120_001), mini).info.miniDuration).toEqual({
+		numerator: "120001",
+		longer: true,
+		denominator: "8000",
+	});
+	expect(() => parse(timed(120_000 + 17 * 1024 + 1), mini)).toThrow("audio media duration");
+});

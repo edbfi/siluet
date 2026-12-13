@@ -1,0 +1,34 @@
+import type { Mp4Facts } from "#lib/shared/media-staging/descriptor.ts";
+import { maxMp4AttachedBytes, overMiniLimit } from "#lib/shared/media-staging/limits.ts";
+import type { BatchReview } from "../studio/batch.ts";
+
+export const mp4FileProblem = (file: File) =>
+	file.size > maxMp4AttachedBytes ? "The attached MP4 exceeds 60 MB. Choose a smaller file." : "";
+
+export function mp4Summary(
+	{ duration, width, height, audio, miniDuration }: Mp4Facts,
+	size: number,
+) {
+	const counted = miniDuration && Number(miniDuration.numerator) / Number(miniDuration.denominator);
+	const extra = miniDuration?.longer ? ` · ${counted} seconds counted` : "";
+	return `${duration.toFixed(3)} seconds${extra} · ${width} × ${height} px · H.264 · ${audio ? "AAC-LC audio" : "Video only"} · ${size.toLocaleString("en-US")} bytes`;
+}
+
+// Count slots, not distinct uploads. The signed Review repeats this check on the server.
+export function overMiniDuration(
+	files: readonly { copy: { mp4: Pick<Mp4Facts, "miniDuration"> | null } }[],
+) {
+	const durations = [];
+	for (const { copy } of files) {
+		if (!copy.mp4?.miniDuration) continue;
+		durations.push(copy.mp4.miniDuration);
+	}
+	return overMiniLimit(durations);
+}
+
+// A measured clip always needs a final Review, even if the server omitted the reason.
+export function measuredReview<T extends BatchReview>(result: T) {
+	return result.provisional && !result.unresolved.length
+		? { ...result, unresolved: ["video properties"] }
+		: result;
+}

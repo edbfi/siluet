@@ -21,3 +21,15 @@ export const maxWavSentBytes = 15_000_000;
 
 export const maxMp4AttachedBytes = 60_000_000;
 export const maxMp4SentBytes = 50_000_000;
+
+// Add exact durations per position, including repeats. A rounded total can conceal one extra tick.
+export function overMiniLimit(durations: readonly { numerator: string; denominator: string }[]) {
+	let sum = 0n;
+	let scale = 1n;
+	for (const duration of durations) {
+		const denominator = BigInt(duration.denominator);
+		sum = sum * denominator + BigInt(duration.numerator) * scale;
+		scale *= denominator;
+	}
+	return sum > 15n * scale;
+}

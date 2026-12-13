@@ -21,6 +21,7 @@ import {
 	words,
 } from "../../../../../tests/fixtures/video/m1-mp4";
 import { budgetAnchorPath } from "../../../../../tests/fixtures/video/m1-mp4-bounds";
+import { m2Clip } from "../../../../../tests/fixtures/video/m2-mp4";
 import {
 	afterFileType,
 	appendChild,
@@ -115,6 +116,25 @@ test("remuxes the decodable four-second 854×480 clip and keeps Save compatible"
 });
 
 const isUserSei = (unit: Buffer) => nalType(unit) === 6 && unit[5] === 5;
+
+test("Mini remux preserves a trimmed video timeline and reports the same exact count on readback", async () => {
+	let clip = setField(m2Clip(), "moov/mvhd", 16, 96_000);
+	clip = setField(clip, edit, 8, 96_000);
+	clip = setField(clip, `${trak}/tkhd`, 20, 96_000);
+	// 96 samples totalling 49,152 ticks at 12,289 Hz. Only two seconds are presented.
+	clip = setField(clip, `${mdia}/mdhd`, 12, 12_289);
+	await Bun.write(source, clip);
+	await expect(prepareMp4(source, { audio: true })).rejects.toThrow("movie duration");
+	const mini = { audio: true, mini: true } as const;
+	const expected = { duration: 2, miniDuration: { numerator: "49152", denominator: "12289" } };
+	expect(await prepareMp4(source, mini)).toMatchObject(expected);
+	expect(await prepareMp4(source, { ...mini, cleanedPath })).toMatchObject(expected);
+	expect(await verifyVideoFile(cleanedPath, { ...cleaned, ...mini })).toMatchObject(expected);
+	await expect(verifyVideoFile(cleanedPath, { ...cleaned, audio: true })).rejects.toThrow(
+		"movie duration",
+	);
+	expect(await verifyVideoFile(cleanedPath, 15)).not.toHaveProperty("miniDuration");
+});
 
 test("keeps single-picture MBAFF samples in both preparation modes", async () => {
 	const bytes = await readFile(m1MbaffPath);

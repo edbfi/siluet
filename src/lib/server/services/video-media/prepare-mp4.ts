@@ -4,7 +4,7 @@ import { type FileHandle, open, unlink } from "node:fs/promises";
 import { scanAacSample } from "./aac-samples";
 import { avcTrackScanner, scanAvcSample } from "./avc-samples";
 import { check, UnsupportedVideoError } from "./errors";
-import { mp4PreparationMilliseconds, mp4SentByteLimit } from "./limits";
+import { type Mp4InputProfile, mp4PreparationMilliseconds, mp4SentByteLimit } from "./limits";
 import type { ParsedMovie } from "./mp4";
 import { readInto, writeAt } from "./positional-io";
 import { compareMovies, remuxMovie, trackChunks } from "./remux-movie";
@@ -48,6 +48,7 @@ async function writeAndVerify(
 	source: FileHandle,
 	output: FileHandle,
 	movie: ParsedMovie,
+	profile: Mp4InputProfile,
 	sizes: number[],
 	buffer: Buffer,
 	checkDeadline: () => void,
@@ -89,11 +90,7 @@ async function writeAndVerify(
 	check(position === end, "prepared media size");
 
 	// Re-read the actual file before comparing its retained tables and sample bytes.
-	const copy = await readVideoFile(
-		output,
-		{ kind: "mp4-input", layout: "cleaned", audio: movie.tracks.length > 1 ? true : undefined },
-		checkDeadline,
-	);
+	const copy = await readVideoFile(output, { ...profile, layout: "cleaned" }, checkDeadline);
 	check(copy.size === end, "prepared file size");
 	compareMovies(movie, copy, sizes);
 	const other = Buffer.allocUnsafe(Math.max(...copy.tracks.flatMap((track) => track.sampleSizes)));
@@ -141,10 +138,12 @@ export async function prepareMp4(
 	{
 		cleanedPath,
 		audio,
+		mini,
 		stage,
 	}: {
 		cleanedPath?: string;
 		audio?: true;
+		mini?: true;
 		/** S2 owns the exclusive destination and hashes the intended bytes before disk verification. */
 		stage?: {
 			source: BigIntStats;
@@ -172,12 +171,9 @@ export async function prepareMp4(
 				before.ctimeNs !== stage.source.ctimeNs)
 		)
 			throw new ChangedVideoSource();
+		const profile: Mp4InputProfile = { kind: "mp4-input", layout: "original", audio, mini };
 		check(before.isFile(), "video source must be a regular file");
-		const movie = await readVideoFile(
-			source,
-			{ kind: "mp4-input", layout: "original", audio },
-			checkDeadline,
-		);
+		const movie = await readVideoFile(source, profile, checkDeadline);
 		const track = movie.tracks.find((track) => track.avc);
 		const avc = track?.avc;
 		check(track && avc, "one AVC track");
@@ -217,6 +213,7 @@ export async function prepareMp4(
 				source,
 				stage.cleaned.file,
 				movie,
+				profile,
 				sizes,
 				buffer,
 				checkDeadline,
@@ -227,7 +224,15 @@ export async function prepareMp4(
 			const output = await open(cleanedPath, "wx+", 0o600);
 			try {
 				try {
-					bytes = await writeAndVerify(source, output, movie, sizes, buffer, checkDeadline);
+					bytes = await writeAndVerify(
+						source,
+						output,
+						movie,
+						profile,
+						sizes,
+						buffer,
+						checkDeadline,
+					);
 					await verifySource();
 				} finally {
 					await output.close();

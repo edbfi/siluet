@@ -21,6 +21,7 @@ export type MediaDescriptor<P extends StageProfile = ImageStageProfile> = P & {
 	deadline: number;
 };
 export const stageGenerationHeader = "x-siluet-stage-generation";
+export const miniMp4ProfileHeader = "x-siluet-mini-mp4";
 export const isStageGeneration = (value: unknown): value is number =>
 	typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 export type StagedMediaDescriptor = MediaDescriptor<StageProfile>;
@@ -29,6 +30,8 @@ export type Mp4StageDescriptor = MediaDescriptor<Mp4StageProfile>;
 export type Mp4Facts = {
 	/** Presented duration in seconds. */
 	duration: number;
+	/** Mini stages only. Exact seconds counted toward the reference group limit. */
+	miniDuration?: { numerator: string; denominator: string; longer?: true };
 	width: number;
 	height: number;
 	codec: "avc1";
