@@ -11,8 +11,16 @@ for (const provider of ["poyo", "toapis"] as const) {
 		? { file_id: "abc", file_url: url, file_size: 12, mime_type: file.mime }
 		: { id: "abc", url, size: 12, mime_type: file.mime };
 	const good = { success: true, ...(poyo ? { code: 200 } : {}), data };
-	test(`${provider} only accepts consistent storage with a usable exact URL`, () => {
+	const invalidExpiry = { kind: "ready", url, invalidExpiry: true } as const;
+	test(`${provider} distinguishes a missing expiry from an unusable one for batch reuse`, () => {
 		expect(interpret(200, good, file)).toEqual({ kind: "ready", url });
+		for (const expires_at of [null, 0, "", "2099-02-29T12:00:00Z", "not a date"]) {
+			expect(interpret(200, { ...good, data: { ...data, expires_at } }, file)).toEqual(
+				invalidExpiry,
+			);
+		}
+	});
+	test(`${provider} only accepts consistent storage with a usable exact URL`, () => {
 		for (const [field, value] of [
 			[poyo ? "file_size" : "size", 11],
 			["mime_type", "image/jpeg"],
@@ -28,7 +36,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 		).toEqual({ kind: "stored", reason: "expired-link" });
 		expect(
 			interpret(200, { ...good, data: { ...data, expires_at: "2000-01-01T00:00:00" } }, file),
-		).toEqual(poyo ? { kind: "stored", reason: "expired-link" } : { kind: "ready", url });
+		).toEqual(poyo ? { kind: "stored", reason: "expired-link" } : invalidExpiry);
 		const expires = "2099-03-04T12:00:00+02:00";
 		expect(interpret(200, { ...good, data: { ...data, expires_at: expires } }, file)).toEqual({
 			kind: "ready",
@@ -44,14 +52,14 @@ for (const provider of ["poyo", "toapis"] as const) {
 		try {
 			Date.now = () => instant;
 			expect(suffixlessReceipt(fractional)).toEqual(
-				poyo ? { kind: "ready", url, expiresAt: instant + 1 } : { kind: "ready", url },
+				poyo ? { kind: "ready", url, expiresAt: instant + 1 } : invalidExpiry,
 			);
 			expect(suffixlessReceipt("2099-03-04T12:00:00.123000")).toEqual(
-				poyo ? { kind: "stored", reason: "expired-link" } : { kind: "ready", url },
+				poyo ? { kind: "stored", reason: "expired-link" } : invalidExpiry,
 			);
 			Date.now = () => instant + 1;
 			expect(suffixlessReceipt(fractional)).toEqual(
-				poyo ? { kind: "stored", reason: "expired-link" } : { kind: "ready", url },
+				poyo ? { kind: "stored", reason: "expired-link" } : invalidExpiry,
 			);
 			Date.now = () => instant;
 			expect(suffixlessReceipt(zonedFractional)).toEqual({

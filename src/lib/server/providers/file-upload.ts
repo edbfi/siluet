@@ -30,7 +30,8 @@ export type UploadOutcome =
 	 */
 	| { kind: "unknown"; row?: UploadRow; retry?: boolean; reason?: UploadReason; sent?: false }
 	| { kind: "stored"; reason?: "expired-link" }
-	| { kind: "ready"; url: string; expiresAt?: number }
+	/** An invalid expiry permits at most first use. Only ToAPIs can reuse an absent expiry. */
+	| { kind: "ready"; url: string; expiresAt?: number; invalidExpiry?: true }
 	| { kind: "rejected"; reason: Rejection };
 const stop = (row: UploadRow, reason: UploadReason) =>
 	({ kind: "unknown", row, retry: false, reason }) as const;
@@ -111,5 +112,7 @@ export function storedUpload(
 		return { kind: "stored" };
 	if (expiresAt !== undefined && expiresAt <= Date.now())
 		return { kind: "stored", reason: "expired-link" };
-	return { kind: "ready", url, ...(expiresAt !== undefined && { expiresAt }) };
+	// An omitted JSON field reads as undefined. An explicit null is a supplied, invalid value.
+	if (expiresAt !== undefined) return { kind: "ready", url, expiresAt };
+	return { kind: "ready", url, ...(expires !== undefined && { invalidExpiry: true }) };
 }

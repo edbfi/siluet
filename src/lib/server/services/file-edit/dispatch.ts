@@ -13,6 +13,7 @@ import { pinUploadPost } from "../../providers/upload-post";
 import type { RecordInput } from "../diagnostics/redaction";
 import type { ClaimHandle } from "../media-staging/stages";
 import { submitRetryAt } from "../queue/submit-gate";
+import { receiptUse } from "./receipt";
 import type { FileDispatch } from "./request";
 import { fileSendBoundary, recordEditCooldown } from "./send-boundary";
 import { sendFileEdit, sendFileVideo, sendToapisFileVideo, uploadFile } from "./transfer";
@@ -218,11 +219,10 @@ export function fileDispatcher(
 							...(other !== undefined && { other }),
 						});
 					};
-					if (referenceFiles) {
-						if (!Number.isFinite(uploaded.expiresAt)) return await unusable("unusable");
-						if (uploaded.expiresAt !== undefined && uploaded.expiresAt <= now())
-							return await unusable("expired-link");
-					}
+					const use = receiptUse(provider, uploaded, now());
+					if (use === "expired") return await unusable("expired-link");
+					// H3 Max references require a usable deadline even for the first submission.
+					if (referenceFiles && use === "first-use-only") return await unusable("unusable");
 					// A receipt any of its slots' own constraints refuses is never stored.
 					if (live.accepts && !positions.every((target) => live.accepts?.(target, uploaded.url)))
 						return await unusable("unusable");

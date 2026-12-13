@@ -2,7 +2,7 @@ import { isJpegOrPng } from "../../../shared/media-staging/descriptor";
 // Local frames on derived Poyo.ai frame rows (G8c, catalog engine spec "Local files on derived
 // video rows"): a frame slot carries a public URL or a staged JPEG or PNG, and the same file may
 // fill both slots. Review and the claim read each distinct stage handle once, and one upload
-// serves every slot that carries its digest.
+// serves every slot with the same digest, size and MIME.
 
 import {
 	type DisclosedFile,
@@ -54,7 +54,7 @@ export type SignedFrame = string | { readonly kind: "file" };
 export type FrameHandle = { readonly stage: StageDescriptor; readonly positions: number[] };
 
 /**
- * One distinct digest, in role order: the slot it uploads from, every slot its hosted URL fills
+ * One compatible upload, in role order: the slot it uploads from, every slot its hosted URL fills
  * and the index of the handle whose bytes it sends.
  */
 export type FrameUpload = {
@@ -117,24 +117,28 @@ export function frameHandles(files: readonly { position: number; stage: StageDes
 	return handles;
 }
 
-/** One upload per distinct digest, in role order, from the first slot that carries it. */
+/** Use the first matching slot for each upload. Frames and H3 share one image upload contract. */
 export function frameUploads(
 	files: readonly { position: number; stage: StageDescriptor }[],
 	handles: readonly FrameHandle[],
 ): FrameUpload[] {
-	const uploads: (FrameUpload & { digest: string })[] = [];
+	const uploads: FrameUpload[] = [];
 	for (const { position, stage } of files) {
-		const found = uploads.find((entry) => entry.digest === stage.digest);
+		const found = uploads.find(({ handle }) => {
+			const first = handles[handle].stage;
+			return (
+				first.digest === stage.digest && first.size === stage.size && first.mime === stage.mime
+			);
+		});
 		if (found) found.positions.push(position);
 		else
 			uploads.push({
-				digest: stage.digest,
 				position,
 				positions: [position],
 				handle: handles.findIndex((entry) => entry.stage.handle === stage.handle),
 			});
 	}
-	return uploads.map(({ digest: _digest, ...upload }) => upload);
+	return uploads;
 }
 
 /**
