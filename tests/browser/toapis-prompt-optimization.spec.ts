@@ -37,6 +37,7 @@ test("Seedream Standard prompt optimization reviews, queues and saves a verified
 					"doubao-seedream-4-0",
 					model,
 					"doubao-seedream-5-0",
+					"doubao-seedream-5-0-lite",
 					"doubao-seedream-5-0-pro",
 					"doubao-seedream-5-0-pro-global",
 				].map((id) => ({ id })),
@@ -83,6 +84,7 @@ test("Seedream Standard prompt optimization reviews, queues and saves a verified
 			"doubao-seedream-5-0-pro-global",
 			"doubao-seedream-5-0-pro",
 			"doubao-seedream-5-0",
+			"doubao-seedream-5-0-lite",
 			model,
 		]) {
 			await picker.selectOption(`toapis:${id}`);

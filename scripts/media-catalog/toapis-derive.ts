@@ -172,7 +172,7 @@ export function descriptorOption(field: DescriptorField): DerivedOption {
 }
 
 /**
- * Each typed ToAPIs text-to-image row, as coverage reads it: the 35 admitted IDs and released
+ * Each typed ToAPIs text-to-image row, as coverage reads it: the 36 admitted IDs and released
  * Seedream 5.5, whose composer keeps its own offers until G10a-3.
  */
 export function toapisRows(): DerivedRow[] {

@@ -5,7 +5,10 @@ export const seedream50Page: AdmittedPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/seedream-5.0/generation",
 	accessed: "2026-12-09",
 	markdownSha256: "d18e46bb8782f56e10e99a7bcff4c22a4b8c0d4213e20c3d606b64a8ebb99b07",
-	models: ["doubao-seedream-5-0"],
+	// Lines 12, 42 and 325 name Lite. Restoring toapis.com and toapis.cn in the API URLs
+	// recovers the 2026-12-04 page (POST at 5, status at 223) on the shipped origin.
+	// SHA-256 5778d12d9702e0731c321b747ba644b83633f85bd82a05904a48bbe62a6e3b9c.
+	models: ["doubao-seedream-5-0", "doubao-seedream-5-0-lite"],
 	status: {
 		names: [
 			{

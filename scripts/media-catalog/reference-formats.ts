@@ -2,6 +2,7 @@ import { offersBriaGif } from "../../src/lib/shared/image-studio/bria-gif";
 import { isBriaWebpKey, isQwenWebpKey } from "../../src/lib/shared/image-studio/local-webp";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { toapisAdmittedPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
+import { seedream50Page } from "../../src/lib/shared/media-catalog/toapis/seedream-5.0";
 import type { CoverageItem } from "./coverage";
 import { pinned } from "./derive";
 import catalog from "./sources/poyo-ecfa180.json";
@@ -98,11 +99,11 @@ function poyoQuotes(item: CoverageItem) {
 	return [...result.values()];
 }
 
-// Input evidence for the ledger placements without descriptors. These records grant no admission.
-function pendingWebp({ model, operation, route }: CoverageItem): InputQuote[] {
+// Input quotes missing from the descriptors. These records grant no admission.
+function additionalWebp({ model, operation, route }: CoverageItem): InputQuote[] {
 	if (route === "POST /v1/images/generations") {
 		const edit = operation === "reference-image-edit";
-		if (model === "doubao-seedream-5-0-lite" && (edit || operation === "sequential-image-set"))
+		if (seedream50Page.models.includes(model) && (edit || operation === "sequential-image-set"))
 			// Seedream 5.0, lines 99–110 and 189.
 			return quotedFormats(
 				"image_urls",
@@ -158,8 +159,8 @@ function pendingWebp({ model, operation, route }: CoverageItem): InputQuote[] {
 }
 
 function toapisQuotes(item: CoverageItem) {
-	const pending = pendingWebp(item);
-	if (pending.length) return pending;
+	const additional = additionalWebp(item);
+	if (additional.length) return additional;
 	const { model, operation } = item;
 	if (model === "seedance-2-mini") {
 		const slot =

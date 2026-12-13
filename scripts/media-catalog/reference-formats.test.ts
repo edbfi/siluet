@@ -102,7 +102,7 @@ test("ToAPIs WebP slots follow operation and transport eligibility on their own 
 				const state =
 					operation === "image-layer-decomposition"
 						? "Provider unsupported"
-						: model.endsWith("-global") && transport === "Public URL"
+						: model.startsWith("doubao-seedream-") && transport === "Public URL"
 							? "Offered unchecked"
 							: "Held";
 				const record = lines.find((line) =>

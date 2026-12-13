@@ -461,7 +461,7 @@ test("each image contract stores the revision of its provider's rows regardless 
 	// Sunburst edits now preselect Auto size. Both Nano page re-pins move their text and edit bindings.
 	// Qwen text and edit both offer negative prompt. Poyo.ai's revision moves with each re-pin.
 	// The December 12 Official re-pin holds its edit and rebinds its text row.
-	// Seedream adds Standard optimization and two Pro Global rows.
+	// Seedream adds Standard optimization, two Pro Global rows and three Lite rows.
 	// Claimed jobs replay from their stored contracts regardless of the current revision.
 	const revision = (provider: "poyo" | "toapis", route: string) =>
 		JSON.parse(
@@ -475,7 +475,7 @@ test("each image contract stores the revision of its provider's rows regardless 
 		"ecfa1803c30eb12678cc86fac18a51e5ce5fd697",
 	);
 	expect(revision("toapis", "POST /v1/images/generations")).toBe(
-		"35dac0961bfbbea492cd91bd59650317d58ad699bd566a351de30c2b907e11a3",
+		"8189f78b5477da8aabb16fec406eea597419e3698232910237e4a6a0ecdf0235",
 	);
 	expect(JSON.parse(videoJobContract(key("text-to-video"), null)).revision).toBe(
 		"ecfa1803c30eb12678cc86fac18a51e5ce5fd697",

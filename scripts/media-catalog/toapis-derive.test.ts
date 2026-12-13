@@ -38,7 +38,7 @@ import {
 	toapisSchemasPath,
 } from "./toapis-derive";
 
-test("the composer reads the 72 ToAPIs page rows after the 67 Poyo rows", () => {
+test("the composer reads the 75 ToAPIs page rows after the 67 Poyo rows", () => {
 	expect(poyoQueueRows).toHaveLength(67);
 	expect(composerRows).toEqual([...poyoQueueRows, ...displayRows(toapisQueueRows())]);
 });
@@ -342,7 +342,7 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 		const expanded = expandQueueRows(file);
 		expect(expanded).toStrictEqual(displayRows(rows));
 		expect(JSON.stringify(expanded)).toBe(canonicalJson(displayRows(rows)));
-		expect(rows).toHaveLength(72);
+		expect(rows).toHaveLength(75);
 		expect(readFileSync(toapisQueuePath, "utf8")).not.toContain('"contract"');
 		const contracts = JSON.parse(readFileSync(toapisContractsPath, "utf8"));
 		expect(contracts.revision).toMatch(/^[0-9a-f]{64}$/);
@@ -385,6 +385,7 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 			"doubao-seedream-4-0": ["metadata.resolution", "4K"],
 			"doubao-seedream-4-5": ["metadata.resolution", "4K"],
 			"doubao-seedream-5-0": ["metadata.resolution", "3K"],
+			"doubao-seedream-5-0-lite": ["metadata.resolution", "3K"],
 			"gemini-2.5-flash-image-official": undefined,
 			"gemini-2.5-flash-image-preview": ["metadata.resolution", "1K"],
 			"gemini-3-pro-image-preview": ["metadata.resolution", "4K"],
@@ -418,6 +419,7 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 			["doubao-seedream-4-0", "4K"],
 			["doubao-seedream-4-5", "4K"],
 			["doubao-seedream-5-0", "3K"],
+			["doubao-seedream-5-0-lite", "3K"],
 			["doubao-seedream-5-0-pro", "2K"],
 		])
 			expect(draft(model).options).toMatchObject({ size: "1:1", "metadata.resolution": tier });
@@ -576,7 +578,12 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 });
 
 describe("ToAPIs Seedream sequential image sets (multi-output image sets spec, T3)", () => {
-	const seedreams = ["doubao-seedream-4-0", "doubao-seedream-4-5", "doubao-seedream-5-0"];
+	const seedreams = [
+		"doubao-seedream-4-0",
+		"doubao-seedream-4-5",
+		"doubao-seedream-5-0",
+		"doubao-seedream-5-0-lite",
+	];
 	const rows = toapisQueueRows();
 	const rowOf = (model: string, operation: string) =>
 		rows.find(
@@ -595,7 +602,7 @@ describe("ToAPIs Seedream sequential image sets (multi-output image sets spec, T
 		];
 	};
 
-	test("only Seedream 4.0, 4.5 and 5.0 queue a sequential set; 5.0 Pro stays provider unsupported", () => {
+	test("only Seedream 4.0, 4.5, 5.0 and 5.0 Lite queue a sequential set; 5.0 Pro stays provider unsupported", () => {
 		expect(
 			rows
 				.filter((candidate) => candidate.key.operation === "sequential-image-set")

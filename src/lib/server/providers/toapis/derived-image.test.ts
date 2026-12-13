@@ -253,12 +253,59 @@ test.each(["gpt-image-2.6-flare", "gpt-image-2.6-sunburst"])(
 	},
 );
 
-test("all 72 ToAPIs image rows accept their start, reject unknown options and queue on their own route", async () => {
+test("Seedream 5.0 Lite pins its model and one output for edits with 1–14 references", async () => {
+	const { parseDerivedRequest, validDerivedBody } = await import("../../services/queue/derived");
+	const model = "doubao-seedream-5-0-lite";
+	const operationKey = {
+		provider: "toapis",
+		route: "POST /v1/images/generations",
+		model,
+		operation: "reference-image-edit",
+	} as const;
+	const row = toapisQueueRowFor(operationKey);
+	const schemas = toapisSchemas(operationKey);
+	if (!row || !schemas) throw new Error(model);
+	expect(row.references).toMatchObject({ min: 1, max: 14, localMax: 14 });
+	const draft = createDerivedDraft(row, "Morning light");
+	const edit = (count: number, options: DerivedDraft["options"] = {}) =>
+		parseDerivedRequest({
+			operationKey,
+			count: 1,
+			retryLimit: 0,
+			acceptUnknown: true,
+			draft: {
+				...draft,
+				options: { ...draft.options, ...options },
+				references: Array.from({ length: count }, (_, i) => ({
+					kind: "url",
+					url: `https://images.example.com/${i}.png`,
+				})),
+			},
+		});
+	for (const n of [0, 15]) expect(edit(n)).toBeNull();
+	expect(edit(1)?.request?.body).toMatchObject({ model, n: 1 });
+	expect(edit(1, { "metadata.tools": "web_search" })).toBeNull();
+	const request = edit(14, { seed: 2147483647 })?.request;
+	if (request?.url !== "https://toapis.com/v1/images/generations") throw new Error(model);
+	expect(request.body).toMatchObject({ model, n: 1, seed: 2147483647, disable_nsfw: false });
+	expect(request.body.image_urls).toHaveLength(14);
+	const changes: DerivedDraft["options"][] = [
+		{ model: "doubao-seedream-5-0" },
+		{ n: 2 },
+		{ disable_nsfw: true },
+	];
+	for (const change of changes)
+		expect(
+			validDerivedBody(operationKey, schemas, { ...request, body: { ...request.body, ...change } }),
+		).toBe(false);
+});
+
+test("all 75 ToAPIs image rows accept their start, reject unknown options and queue on their own route", async () => {
 	const { toapisQueueRows } = await import("../../../shared/media-catalog/image-queue");
 	const { queueImageRows } = await import("../../../shared/media-catalog/picker");
 	const { parseDerivedRequest } = await import("../../services/queue/derived");
 	const queued = queueImageRows.filter((row) => row.provider === "toapis").map((row) => row.model);
-	expect(toapisQueueRows).toHaveLength(72);
+	expect(toapisQueueRows).toHaveLength(75);
 	for (const row of toapisQueueRows) {
 		const draft = {
 			...createDerivedDraft(row, "Morning light"),

@@ -92,9 +92,11 @@ test("ToAPIs Review binds the declared page's eligibility and the model's pricin
 		if (!match) throw new Error(model);
 		return match;
 	};
-	const declared = derivedWording(row("doubao-seedream-5-0"));
-	expect(declared.d4).toEqual([]);
-	expect(declared.d4Notes?.[0]).toContain("eligible accounts and regions");
+	for (const model of ["doubao-seedream-5-0", "doubao-seedream-5-0-lite"]) {
+		const declared = derivedWording(row(model));
+		expect(declared.d4).toEqual([]);
+		expect(declared.d4Notes?.[0]).toContain("eligible accounts and regions");
+	}
 	const h3 = derivedWording(row("minimax-h3-image"), { size: "1536x1024" });
 	expect(h3.d4Notes).toBeUndefined();
 	expect(h3.promptNote).toBeUndefined();
@@ -612,6 +614,12 @@ test("a ToAPIs set with an explicit pixel size states it; without one, the size 
 	}
 });
 
+const sequentialModels = [
+	"doubao-seedream-4-0",
+	"doubao-seedream-4-5",
+	"doubao-seedream-5-0",
+	"doubao-seedream-5-0-lite",
+];
 const seedreamSet = (model: string) => {
 	const row = queueRowFor({
 		provider: "toapis",
@@ -624,7 +632,7 @@ const seedreamSet = (model: string) => {
 };
 
 test("a Seedream sequential set is a series in delivery order, the only order Siluet can verify (T3)", () => {
-	for (const model of ["doubao-seedream-4-0", "doubao-seedream-4-5", "doubao-seedream-5-0"]) {
+	for (const model of sequentialModels) {
 		const { row, start } = seedreamSet(model);
 		expect([model, derivedWording(row, { ...start, n: 3 }).images?.[0]]).toEqual([
 			model,
@@ -644,6 +652,7 @@ test("a Seedream sequential set states the sizes its page lists for 1:1 and 16:9
 	expect(size("doubao-seedream-4-0", {})).toBe(expected(4096, 4096));
 	expect(size("doubao-seedream-4-5", {})).toBe(expected(4096, 4096));
 	expect(size("doubao-seedream-5-0", {})).toBe(expected(3072, 3072));
+	expect(size("doubao-seedream-5-0-lite", {})).toBe(expected(3072, 3072));
 	// `seedream-4.0.md:138–142` and `seedream-4.5.md:138–141`; `seedream-5.0.md:140–143`.
 	for (const [model, resolution, ratio, width, height] of [
 		["doubao-seedream-4-0", "1K", "1:1", 1024, 1024],
@@ -655,6 +664,8 @@ test("a Seedream sequential set states the sizes its page lists for 1:1 and 16:9
 		["doubao-seedream-5-0", "2K", "1:1", 2048, 2048],
 		["doubao-seedream-5-0", "2K", "16:9", 2848, 1600],
 		["doubao-seedream-5-0", "3K", "16:9", 4096, 2304],
+		["doubao-seedream-5-0-lite", "2K", "16:9", 2848, 1600],
+		["doubao-seedream-5-0-lite", "3K", "16:9", 4096, 2304],
 	] as const)
 		expect([
 			model,
@@ -676,7 +687,7 @@ test("Seedream 4.0 verifies the sequential set and 4.5 text verifies prompt opti
 	expect(derivedWording(seedreamSet("doubao-seedream-4-0").row).samePath).toEndWith(
 		" This sequential set is fixture-verified on ToAPIs.",
 	);
-	for (const model of ["doubao-seedream-4-5", "doubao-seedream-5-0"])
+	for (const model of ["doubao-seedream-4-5", "doubao-seedream-5-0", "doubao-seedream-5-0-lite"])
 		expect([model, derivedWording(seedreamSet(model).row).samePath]).toEqual([
 			model,
 			expect.stringMatching(
@@ -696,7 +707,7 @@ test("Seedream 4.0 verifies the sequential set and 4.5 text verifies prompt opti
 });
 
 test("Review with Images left out states the two-image set the request sends, as validation does (T3)", () => {
-	for (const model of ["doubao-seedream-4-0", "doubao-seedream-4-5", "doubao-seedream-5-0"]) {
+	for (const model of sequentialModels) {
 		const { row, start } = seedreamSet(model);
 		const { n: _n, ...omitted } = start;
 		expect([model, derivedWording(row, omitted).images]).toEqual([
