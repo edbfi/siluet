@@ -1,22 +1,10 @@
-import { expect, type Page } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { d4Disclosure } from "../../src/lib/shared/media-catalog/filtering";
 import { localFilenameMarker, localImageMarker, markedFile } from "../fixtures/local-image";
 import { signedReference } from "../fixtures/reference-edit";
-import { prompt, withEditStudio } from "./edit-studio-fixture";
+import { chooseUrl, prompt, withEditStudio } from "./edit-studio-fixture";
 import { ownerRequest } from "./owner-session";
 import { test } from "./studio-test";
-
-async function chooseUrl(page: Page, slot: number, url: string) {
-	await page
-		.getByText("Use a URL", { exact: true })
-		.nth(slot - 1)
-		.press("Enter");
-	const field = page.getByRole("textbox", {
-		name: `HTTP or HTTPS URL for reference image ${slot}`,
-	});
-	await field.fill(url);
-	await field.press("Enter");
-}
 
 test("wan-2.7-image edits with a URL and a local PNG in order: one upload, one POST, a verified Save and an offline reopen", async ({
 	page,

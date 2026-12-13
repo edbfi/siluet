@@ -56,6 +56,7 @@ export function referenceEditFixtures(
 	models?: readonly string[],
 	options?: {
 		retryFirstUpload?: boolean;
+		taskModel?: string;
 		beforeUploadReceipt?: (upload: number) => Promise<void>;
 		resultPng?: Uint8Array<ArrayBuffer>;
 		beforeFirstSubmissionCrash?: (
@@ -65,6 +66,9 @@ export function referenceEditFixtures(
 ) {
 	const submissions: unknown[] = [];
 	const statusPaths: string[] = [];
+	const identity = options?.taskModel
+		? { object: "generation.task", model: options.taskModel }
+		: {};
 	const uploads: { file: File; parts: string[] }[] = [];
 	const hosted = "https://different.storage.net/reference?sig=fixture-upload-link";
 	// Each upload's own hosted link: the first is `hosted`, later ones add their number.
@@ -141,7 +145,7 @@ export function referenceEditFixtures(
 			statusPaths.push(`/${provider}/status/${taskId}`);
 			return provider === "poyo"
 				? Response.json({ code: 200, data: { task_id: taskId, metadata: echo } })
-				: Response.json({ id: taskId, status: "pending", metadata: echo });
+				: Response.json({ ...identity, id: taskId, status: "pending", metadata: echo });
 		}
 		if (statusPaths.includes(path)) {
 			const taskId = path.split("/").at(-1);
@@ -178,6 +182,7 @@ export function referenceEditFixtures(
 					})
 				: Response.json({
 						id: taskId,
+						...identity,
 						status: "completed",
 						billing: { status: "settled", credits: "5.6", cost_usd: "0.028" },
 						result: { type: "image", data: files },
