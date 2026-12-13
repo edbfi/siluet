@@ -1,5 +1,6 @@
 import { flashEditAdmission, flashEditBlocker } from "#lib/server/providers/toapis/flash-edit.ts";
 import {
+	localFlashMp4Qualified,
 	localMiniMp4Qualified,
 	localMp4AudioQualified,
 	localMp4Qualified,
@@ -54,6 +55,7 @@ const operationNames: Record<VideoQueueOperation, string> = {
 };
 
 const providers = ["poyo", "toapis"] as const;
+const flashMp4 = localMp4Qualified && localFlashMp4Qualified;
 const miniMp4 = localMp4Qualified && localMp4AudioQualified && localMiniMp4Qualified;
 const mp4Limits = `Attach up to ${maxMp4AttachedBytes / 1_000_000} MB per file. Each prepared copy must fit ${maxMp4SentBytes / 1_000_000} MB.`;
 const releasedFamilies = ["seedance", "hailuo"];
@@ -103,7 +105,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		saved &&
 		("draft" in saved
 			? {
-					...videoPrefill(saved.draft, saved.prompt, flashEditAvailable),
+					...videoPrefill(saved.draft, saved.prompt, flashEditAvailable || flashMp4),
 					revision: saved.revision,
 					startupId: locals.studio.startupId,
 					sessionId: locals.session?.sessionId,
@@ -180,9 +182,13 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		localMp4Qualified,
 		localMp4AudioQualified: localMp4Qualified && localMp4AudioQualified,
 		localMiniMp4Qualified: miniMp4,
+		localFlashMp4Qualified: flashMp4,
 		mp4Hints: {
 			source: localMp4Qualified
 				? `Attaching a file clears the link. Choose H.264 video ${localMp4AudioQualified ? "with optional AAC-LC audio" : "without audio"}, 4–15 seconds at 24–60 fps. ${mp4Limits}`
+				: "",
+			flash: flashMp4
+				? `Source clip · Choose an H.264 MP4 without audio, 4–15 seconds at 24–60 fps. Generate audio applies to the edited video. ${mp4Limits}`
 				: "",
 			mini: miniMp4
 				? `Add 1 to 3 H.264 MP4 files with optional AAC-LC audio, 2–15 seconds each at 24–60 fps. Repeats count toward the 15-second total. ${mp4Limits}`

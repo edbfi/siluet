@@ -468,7 +468,7 @@ function track(walk: Walker, trak: Box, media: Span[], movieScale: number, profi
 		check(inputAudioFits(mediaDuration, scale, audio), "audio media duration");
 	} else {
 		// Standard edits without an edit list use the media duration alone.
-		if (presented.edit || profile.mini)
+		if (presented.edit || profile.mini || profile.flash)
 			inputDuration(profile, presented.num, presentedScale, "presented duration");
 		inputDuration(profile, BigInt(mediaDuration), BigInt(scale), "media duration");
 		const frames = BigInt(samples) * BigInt(scale);
@@ -584,7 +584,7 @@ export function parseMovie(ftyp: Buffer, moov: Buffer, media: Span[], profile: V
 		: video.mediaSeconds;
 	let durationSeconds: number;
 	if (!input) durationSeconds = Math.min(presentedSeconds, profile.bounds.presented);
-	else if (profile.mini) durationSeconds = inputSeconds(longest, scale);
+	else if (profile.mini || profile.flash) durationSeconds = inputSeconds(longest, scale);
 	else if (sound)
 		durationSeconds = Math.max(duration / scale, pictureSeconds, inputSeconds(sound, scale));
 	else durationSeconds = pictureSeconds;

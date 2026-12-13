@@ -519,7 +519,7 @@ test("a file job reports each file slot and its stop", () => {
 		{ position: 1, outcome: "unsent", attempts: 0, uncertain: 0, label: "reference 1" },
 	]);
 	expect(unsent.message).toBe(
-		"Reference 1 changed on this computer after Review, so nothing more was sent.",
+		"Reference 1 changed or could not be read after Review, so nothing more was sent.",
 	);
 	const unknown = summarizeJob(
 		fileJob({ file_phase: "upload-unknown", state: "unknown" }),
@@ -626,7 +626,7 @@ test("a second-role job names each slot by role, and a contract it cannot read n
 		},
 	);
 	expect(changed.message).toBe(
-		"Source image changed on this computer after Review, so nothing more was sent.",
+		"Source image changed or could not be read after Review, so nothing more was sent.",
 	);
 	// No sources, a malformed value, or counts that miss file_references: positions, never a throw.
 	for (const sources of [
@@ -802,7 +802,7 @@ test("a source-video edit names the source clip in every failure and refusal", (
 			"ToAPIs refused the uploaded clip before creating a task. Check the video limits shown in Review.",
 	});
 	expect(failed({ file_phase: "unsent", file_stop: "stage-changed", file_stop_slot: 1 })).toContain(
-		"Source clip changed",
+		"Source clip changed or could not be read",
 	);
 	expect(
 		summarizeJob({ ...edit, task_id: null, state: "rejected", rejection: "media-input" }, true, now)
@@ -906,7 +906,7 @@ test("a local-frame video job names its frames by role and says video (G8c)", ()
 	).toBe("Siluet stopped before the video was sent.");
 	expect(
 		summarizeJob(frameJob({ file_stop: "stage-changed", file_stop_slot: 2 }), false, now).message,
-	).toBe("Ending frame changed on this computer after Review, so nothing more was sent.");
+	).toBe("Ending frame changed or could not be read after Review, so nothing more was sent.");
 	// One file in both frames, read back from the stored contract after a restart.
 	const shared = summarizeJob(
 		frameJob({
@@ -1046,7 +1046,7 @@ test("Mini Jobs names a confirmed refusal after the local WAV was uploaded", () 
 	expect(summarizeJob({ ...job, file_phase: null }, true, now).message).toContain("both URLs");
 	const stopped = { ...job, file_phase: "unsent", rejection: null, file_stop_slot: 2 } as const;
 	expect(summarizeJob({ ...stopped, file_stop: "stage-changed" }, true, now).message).toBe(
-		"Audio reference changed on this computer after Review, so nothing more was sent.",
+		"Audio reference changed or could not be read after Review, so nothing more was sent.",
 	);
 	expect(
 		summarizeJob({ ...stopped, file_phase: "stored", file_stop: "expired-link" }, true, now)

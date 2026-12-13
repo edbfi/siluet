@@ -5,6 +5,8 @@ import { expect, type Page } from "@playwright/test";
 import { sql } from "drizzle-orm";
 import { openDiagnosticStore } from "../../src/lib/server/db/diagnostic-store";
 import { openInstallation } from "../../src/lib/server/db/installation";
+import { flashEditOperation } from "../../src/lib/shared/media-catalog/registry";
+import { flashTotalAcceptance } from "../../src/lib/shared/video-studio/source-edit";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { writeReviewPricing } from "../fixtures/review-pricing";
@@ -13,8 +15,17 @@ import { toapisFeed, toapisSnapshot } from "../fixtures/toapis-feed";
 import { m1Clip } from "../fixtures/video/m1-mp4";
 import { writeMp4BudgetFixture } from "../fixtures/video/m1-mp4-bounds";
 import { m2Clip } from "../fixtures/video/m2-mp4";
-import { box, h264Aac, payload, retimeClip } from "../fixtures/video/mp4-boxes";
+import { box, declareAvcSize, h264Aac, payload, retimeClip } from "../fixtures/video/mp4-boxes";
 import { startStudio } from "./built-studio";
+import {
+	flashComposer,
+	flashModel,
+	flashPrompt,
+	listFlash,
+	refuseFlashStaging,
+	refusePublicFlash,
+	timedSource,
+} from "./flash-mp4";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import { seekThenPlay } from "./saved-video-playback";
@@ -31,7 +42,7 @@ const secondHosted = "https://private-upload.example.org/hosted-take-2.mp4?sig=p
 const uploadId = "private-upload-id";
 const endpoint = "https://api.toapis.com/v1/uploads/videos";
 const privateData =
-	/private-take|private-mp4-metadata|private-upload|hosted-take|private-receipt|secret-result/;
+	/private-take|private-mp4-metadata|private-upload|hosted-take|private-receipt|secret-result|private-source|source-sentinel|fixture-toapis-restricted-secret/;
 const stageRoute = "**/video/files/*/video";
 
 async function edit(page: Page, origin: string) {
@@ -85,13 +96,44 @@ test("M1b production keeps the local source picker and staging route closed", as
 	}
 });
 
+test("G11d production refuses Flash staging and public Queue with fresh access and all consents", async ({
+	page,
+}) => {
+	test.skip(!!build, "Exercise the production hold on the ordinary build.");
+	const directory = await createOwnerDirectory();
+	const fixture = mp4Fixture(m1Clip(), flashModel);
+	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
+	try {
+		server = await startStudio(directory, "0", false, fixture.env);
+		const { origin } = server.origin;
+		await claimOwner(page, server, crypto.randomUUID());
+		await listFlash(page, origin);
+		const before = fixture.requests.length;
+		await refusePublicFlash(page, origin);
+		await refuseFlashStaging(page, origin);
+		await server.stop();
+		server = undefined;
+		expect(fixture.requests).toHaveLength(before);
+		const db = await openInstallation(directory);
+		try {
+			expect(await db.use((tx) => tx.all(sql`SELECT id FROM image_job`))).toEqual([]);
+		} finally {
+			await db.close();
+		}
+	} finally {
+		await server?.stop();
+		await fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
 // The video-first M2 clip carries the encoder name in its first AAC access unit.
 function aacEncoder(bytes: Buffer) {
 	const offset = payload(bytes, "moov/trak#1/mdia/minf/stbl/stco").readUInt32BE(8);
 	return bytes.subarray(offset + 2, offset + 14);
 }
 
-async function sourceClip(path: string, source: "limit" | "original" | "aac") {
+async function sourceClip(path: string, source: "limit" | "original" | "aac" | "flash") {
 	const extra = box("free", Buffer.from(marker));
 	if (source === "aac") {
 		const clip = m2Clip();
@@ -105,7 +147,7 @@ async function sourceClip(path: string, source: "limit" | "original" | "aac") {
 			sizes: [2048, ...Array<number>(899).fill(512)],
 			fullTables: true,
 		});
-	} else await writeFile(path, m1Clip());
+	} else await writeFile(path, source === "flash" ? timedSource(15) : m1Clip());
 	await appendFile(path, extra);
 }
 
@@ -163,8 +205,13 @@ async function checkRecords(directory: string, jobId: string, ...sizes: number[]
 		for (const event of events.filter(({ type }) => type.startsWith("upload.")))
 			expect(event.detail).not.toHaveProperty("duration");
 		expect(JSON.stringify(events)).not.toMatch(privateData);
+		expect(JSON.stringify(events)).not.toContain(flashPrompt);
 	} finally {
 		await store.close();
+	}
+	for (const file of await readdir(directory)) {
+		if (/^(?:studio|diagnostics)\.db(?:-(?:wal|shm))?$/.test(file))
+			expect((await readFile(join(directory, file))).includes("private-receipt")).toBe(false);
 	}
 }
 
@@ -182,7 +229,19 @@ async function offlineOriginal(page: Page, gallery: string, result: Buffer) {
 	expect((await readFile(await (await downloading).path())).equals(result)).toBe(true);
 }
 
-for (const { source, seconds, journey } of [
+for (const scenario of [
+	{
+		source: "flash",
+		seconds: 15,
+		flashWidth: 1100,
+		journey: "G11d fixture MP4 Flash keyboard edit at 1100px · 720p cleaned",
+	},
+	{
+		source: "original",
+		seconds: 4,
+		flashWidth: 320,
+		journey: "G11d fixture MP4 Flash keyboard edit at 320px · 480p original",
+	},
 	{ source: "limit", seconds: 15, journey: "M1b fixture MP4 cleaned at 60 MB" },
 	{ source: "original", seconds: 4, journey: "M1b fixture MP4 original with Review when ready" },
 	{
@@ -191,8 +250,13 @@ for (const { source, seconds, journey } of [
 		journey: "M2 fixture MP4 cleaned with AAC-LC and Generate audio off",
 	},
 ] as const) {
+	const { source, seconds, journey } = scenario;
+	const flashWidth = "flashWidth" in scenario ? scenario.flashWidth : undefined;
+	const selectedModel = flashWidth ? flashModel : model;
+	const resolution = flashWidth === 320 ? "480p" : "720p";
 	const clean = source !== "original";
 	const audio = source === "aac";
+	const generateAudio = !audio && flashWidth !== 320;
 	test(`${journey} reaches verified Save and reopens offline`, async ({ page }) => {
 		test.skip(!build, "Requires the isolated MP4 fixture build.");
 		test.setTimeout(120_000);
@@ -200,7 +264,7 @@ for (const { source, seconds, journey } of [
 		const directory = join(root, "studio");
 		const path = join(root, name);
 		const result = retimeClip(m1Clip(), seconds, 4);
-		const fixture = mp4Fixture(result);
+		const fixture = mp4Fixture(result, selectedModel);
 		const env = { ...fixture.env, XDG_CACHE_HOME: join(root, "pricing") };
 		const external: string[] = [];
 		const release = Promise.withResolvers<void>();
@@ -218,39 +282,58 @@ for (const { source, seconds, journey } of [
 				},
 			);
 			await claimOwner(page, server, crypto.randomUUID());
-			await connectProvider(page, origin, "toapis", providerFixtureKeys.restricted);
-			if (clean) {
+			if (flashWidth) await listFlash(page, origin);
+			else await connectProvider(page, origin, "toapis", providerFixtureKeys.restricted);
+			if (clean && !flashWidth) {
 				await page.goto(`${origin}/settings/providers/toapis/models`);
 				await page.getByRole("button", { name: "Check again: video models" }).click();
 				await expect(page.getByText(/ToAPIs listed seedance-2-5 for this key/)).toBeVisible();
-			} else {
+			} else if (!clean) {
 				await page.goto(`${origin}/settings/privacy`);
-				await page.getByRole("switch", { name: "Remove metadata before upload" }).uncheck();
+				await page.getByRole("switch", { name: "Remove metadata before upload" }).press("Space");
 				await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
 			}
-			await edit(page, origin);
 			let preflight = fixture.requests.length;
+			if (flashWidth) {
+				await refusePublicFlash(page, origin);
+				expect(fixture.requests).toHaveLength(preflight);
+				await flashComposer(page, origin, flashWidth);
+			} else await edit(page, origin);
 			const panel = page.getByRole("region", { name: "Review", exact: true });
 			const review = panel.getByRole("button", { name: "Review request" });
 			const attach = page.getByLabel("Attach MP4", { exact: true });
 			const scratch = join(directory, "scratch", "av");
 			if (audio) await expect(attach).toHaveAccessibleDescription(/with optional AAC-LC audio/);
-			if (source === "limit") {
-				// A 3.9 s clip fails locally, before any provider transfer or Review.
-				const refused = page.waitForResponse(stageRoute);
-				await attach.setInputFiles({
-					name,
-					mimeType: "video/mp4",
-					buffer: retimeClip(m1Clip(), 39, 40),
-				});
-				expect((await refused).status()).toBe(422);
+			const outsideProfile =
+				flashWidth === 320
+					? [
+							timedSource(4, -1),
+							timedSource(15, 1),
+							timedSource(15, 1, true),
+							m2Clip(),
+							declareAvcSize(m1Clip(), 100, 100),
+						]
+					: source === "limit"
+						? [retimeClip(m1Clip(), 39, 40)]
+						: [];
+			for (const buffer of outsideProfile) {
+				const refused = page.waitForResponse(
+					(response) =>
+						response.request().method() === "POST" && response.url().includes("/video/files/"),
+				);
+				await attach.setInputFiles({ name, mimeType: "video/mp4", buffer });
+				const reply = await refused;
+				if (flashWidth) expect(reply.request().headers()["x-siluet-flash-mp4"]).toBe("1");
+				expect(reply.status()).toBe(422);
 				await expect(page.getByText(/outside the supported MP4 profile/)).toBeVisible();
 				await expect(page.getByText(/300–6,000 px per edge/).first()).toBeVisible();
 				await expect(review).toBeDisabled();
 				expect(await readdir(scratch)).toEqual([]);
 				expect(fixture.requests).toHaveLength(preflight);
-				await page.getByRole("button", { name: "Remove the source clip file" }).click();
-			} else if (!clean) {
+				await page.getByRole("button", { name: "Remove the source clip file" }).press("Enter");
+				await expect(attach).toBeFocused();
+			}
+			if (!clean) {
 				await page.route(stageRoute, async (route) => {
 					if (route.request().method() === "POST") await release.promise;
 					await route.continue();
@@ -263,13 +346,21 @@ for (const { source, seconds, journey } of [
 					response.url().endsWith("/video") &&
 					response.url().includes("/video/files/"),
 			);
-			await attach.setInputFiles(path);
+			if (flashWidth) {
+				const chooser = page.waitForEvent("filechooser");
+				await attach.press("Enter");
+				await (await chooser).setFiles(path);
+			} else await attach.setInputFiles(path);
 			await expect(page.getByRole("textbox", { name: "Source clip" })).toHaveCount(0);
 			let reviewing = page.waitForResponse("**/video/file-review");
+			let provisionalToken: string | undefined;
 			if (!clean) {
 				await expect(page.getByRole("progressbar", { name: / · Source clip$/ })).toBeVisible();
-				await review.click();
-				expect(await (await reviewing).json()).toMatchObject({
+				await review.press("Enter");
+				const provisional = await (await reviewing).json();
+				provisionalToken = provisional.token;
+				expect(provisional).toMatchObject({
+					token: expect.any(String),
 					provisional: true,
 					files: [],
 					unresolved: ["video properties"],
@@ -279,13 +370,14 @@ for (const { source, seconds, journey } of [
 				reviewing = page.waitForResponse("**/video/file-review");
 				const wait = panel.getByRole("button", { name: "Review when ready" });
 				await expect(wait).toBeEnabled();
-				await wait.click();
+				await wait.press("Enter");
 				await expect(panel).toContainText("Preparing files · will open Review when ready");
 				expect(fixture.requests).toHaveLength(preflight);
 				release.resolve();
 			}
 
 			const staged = await staging;
+			if (flashWidth) expect(staged.request().headers()["x-siluet-flash-mp4"]).toBe("1");
 			expect(staged.status()).toBe(200);
 			await expect(
 				page.getByText(clean ? "Cleaned copy ready." : "File checked · Not cleaned."),
@@ -300,9 +392,9 @@ for (const { source, seconds, journey } of [
 				await page.getByText("Advanced options", { exact: true }).click();
 				await page.getByRole("checkbox", { name: "Generate audio" }).uncheck();
 			}
-			if (clean) await review.click();
+			if (clean) await review.press("Enter");
 			let response = await reviewing;
-			if (!clean) {
+			if (!clean && !flashWidth) {
 				const blocked = await response.json();
 				expect(blocked.blockers.length).toBeGreaterThan(0);
 				expect(blocked.files).toHaveLength(1);
@@ -343,7 +435,7 @@ for (const { source, seconds, journey } of [
 			expect(terms).toMatchObject({
 				uploadEndpoint: endpoint,
 				preview: {
-					generate_audio: !audio,
+					generate_audio: generateAudio,
 					video_with_roles: [{ role: "reference_video", url: "[Source clip MP4 upload]" }],
 				},
 				blockers: [],
@@ -374,25 +466,53 @@ for (const { source, seconds, journey } of [
 			);
 			await expect(panel).toContainText(`${prepared.length.toLocaleString("en-US")} bytes`);
 			await expect(panel).toContainText("Slot 1 · Copy 1 · First upload");
-			await expect(panel).toContainText("$6 per million total tokens");
+			if (flashWidth) {
+				expect(reviewed.operationKey).toEqual(flashEditOperation.key);
+				expect(terms.access.state).toBe("listed");
+				expect(terms.preview.prompt).toBe("[Prompt hidden]");
+				expect(await response.text()).not.toContain(flashPrompt);
+				await expect(panel).toContainText("Seedance 2.5 Flash");
+				await expect(panel).toContainText("Total unknown.");
+				await expect(panel).not.toContainText("per million total tokens");
+				await expect(panel).toContainText("15 seconds");
+				await expect(panel).toContainText(/not individually live-tested/);
+				await expect(panel).toContainText(/adaptive framing/i);
+				await expect(panel).toContainText(/result count/i);
+			} else await expect(panel).toContainText("$6 per million total tokens");
 			await expect(panel).not.toContainText(/complete source-clip URL|30-second Save limit/);
-			await panel.getByText("Outgoing request", { exact: true }).click();
+			await panel.getByText("Outgoing request", { exact: true }).press("Enter");
+			if (flashWidth)
+				expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+					flashWidth,
+				);
 			await expect(panel).toContainText(`1 upload · POST ${endpoint}`);
 			const queue = panel.getByRole("button", { name: "Queue 1 request" });
 			const editConsent = panel.getByRole("checkbox", {
-				name: /let ToAPIs use this MP4.*unknown charge.*15-second Save limit/,
+				name: flashWidth
+					? /Gallery/i
+					: /let ToAPIs use this MP4.*unknown charge.*15-second Save limit/,
 			});
 			const transfer = panel.getByRole("checkbox", {
 				name: "I accept the unknown cost of the new uploads.",
 			});
-			await expect(editConsent).not.toBeChecked();
-			await expect(transfer).not.toBeChecked();
-			await editConsent.check();
-			await expect(queue).toBeDisabled();
+			const consents = [editConsent, transfer];
+			if (flashWidth) consents.push(panel.getByRole("checkbox", { name: flashTotalAcceptance }));
+			await expect(panel.getByRole("checkbox")).toHaveCount(consents.length);
+			for (const consent of consents) {
+				await expect(consent).not.toBeChecked();
+				await expect(queue).toBeDisabled();
+				await consent.press("Space");
+			}
+			for (const consent of consents) {
+				await consent.press("Space");
+				await expect(queue).toBeDisabled();
+				await consent.press("Space");
+			}
 			const accepted = {
 				...reviewed,
 				token: terms.token,
 				acceptTerms: true,
+				...(flashWidth && { acceptUnknown: true }),
 				batch: { ...reviewed.batch, terms: terms.batch.terms, acceptUploadCost: true },
 				draft: { ...reviewed.draft, frames: [{ kind: "file", stage: reviewedStage }] },
 			};
@@ -404,16 +524,40 @@ for (const { source, seconds, journey } of [
 					: { ...accepted, batch: { ...accepted.batch, acceptUploadCost: false } },
 			});
 			expect(refused.status()).toBe(audio ? 400 : 409);
-			await transfer.check();
+			if (flashWidth) {
+				for (const change of [
+					{ acceptTerms: false },
+					{ acceptUnknown: false },
+					...(provisionalToken ? [{ token: provisionalToken }] : []),
+				]) {
+					const missing = await ownerRequest(page).post(`${origin}/video/file-queue`, {
+						headers: { origin },
+						data: { ...accepted, ...change },
+					});
+					expect(missing.status()).toBe(400);
+				}
+			}
 			await expect(queue).toBeEnabled();
 			expect(fixture.requests).toHaveLength(preflight);
 			const queued = page.waitForResponse("**/video/file-queue");
-			await queue.click();
+			const responses: Promise<string>[] = [];
+			const collect = (response: import("@playwright/test").Response) => {
+				if (
+					response.ok() &&
+					/application\/json|text\/html/.test(response.headers()["content-type"] ?? "")
+				)
+					responses.push(response.text());
+			};
+			if (flashWidth) page.on("response", collect);
+			await queue.press("Enter");
 			const submission = await queued;
 			expect(submission.status(), await submission.text()).toBe(200);
 			expect(submission.request().postDataJSON()).toEqual(accepted);
 			const { jobId } = await submission.json();
-			await viewQueuedJob(page, jobId);
+			const receipt = page.getByRole("link", { name: "View job", exact: true });
+			await expect(receipt).toHaveAttribute("href", `/jobs/${jobId}`);
+			await receipt.press("Enter");
+			await expect(page).toHaveURL(`${origin}/jobs/${jobId}`);
 			const open = page.getByRole("link", { name: "Open saved video" });
 			await expect(open).toBeVisible({ timeout: 25_000 });
 			await expect(page.getByRole("list", { name: "File uploads" })).toContainText(
@@ -438,31 +582,38 @@ for (const { source, seconds, journey } of [
 			]);
 			const wire = Buffer.from(await uploaded.arrayBuffer());
 			expect(prepared.equals(wire)).toBe(true);
+			expect(createHash("sha256").update(wire).digest("hex")).toBe(reviewedStage.digest);
 			if (audio) {
 				expect(aacEncoder(wire)).toEqual(Buffer.alloc(12));
 				expect(wire.includes("Lavc")).toBe(false);
 			}
 			expect(fixture.bodies).toEqual([
 				{
-					model,
-					prompt,
+					model: selectedModel,
+					prompt: flashWidth ? flashPrompt : prompt,
 					video_operation: "edit",
 					duration: -1,
 					aspect_ratio: "adaptive",
-					resolution: "720p",
-					generate_audio: !audio,
+					resolution,
+					generate_audio: generateAudio,
 					output_format: "mp4",
 					return_last_frame: false,
 					disable_nsfw: false,
 					video_with_roles: [{ url: hosted, role: "reference_video" }],
-					client_business_id: expect.stringMatching(/^siluet-[a-f0-9-]{36}$/),
+					client_business_id: `siluet-${jobId}`,
 				},
 			]);
 			expect(fixture.requests.map(({ path }) => path).join(" ")).not.toMatch(privateData);
+			expect(fixture.requests.map(({ path }) => path)).not.toContain("/unexpected");
 			const storage = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]));
 			expect(storage).not.toMatch(privateData);
-			await open.click();
+			await open.press("Enter");
 			await expect(page).toHaveURL(/\/gallery\/[a-f0-9-]+$/);
+			if (flashWidth) {
+				page.off("response", collect);
+				expect(responses.length).toBeGreaterThan(0);
+				for (const body of await Promise.all(responses)) expect(body).not.toMatch(privateData);
+			}
 			const gallery = page.url();
 			await server.stop();
 			expect(server.diagnostics()).not.toMatch(privateData);

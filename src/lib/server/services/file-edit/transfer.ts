@@ -1,7 +1,11 @@
 import { fileUploadRoutes, neutralFilename } from "../../../shared/image-studio/file-edit";
 import type { SeedreamProvider } from "../../../shared/image-studio/seedream-options";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
-import { seedanceEditOperation, seedreamRoutes } from "../../../shared/media-catalog/registry";
+import {
+	isFlashEditKey,
+	seedanceEditOperation,
+	seedreamRoutes,
+} from "../../../shared/media-catalog/registry";
 import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-mini";
 import { parseMp4StageDescriptor } from "../../../shared/media-staging/descriptor";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
@@ -55,7 +59,7 @@ const uploadFilename = (mime: UploadFile["mime"]) =>
 			? "reference.wav"
 			: neutralFilename(mime);
 
-/** Only draft dispatch supplies a reviewed route for Mini. Legacy dispatch
+/** Only draft dispatch supplies a reviewed route for Mini and Flash. Legacy dispatch
  * retains the sole-source standard edit. Check every slot, including repeats. */
 export function matchesSourceUpload(
 	live: FileDispatch,
@@ -64,10 +68,11 @@ export function matchesSourceUpload(
 	route?: string,
 ) {
 	const { key } = seedanceEditOperation;
+	const source = { provider: live.input.provider, model, route, operation };
 	const edit =
-		live.input.provider === key.provider && model === key.model && operation === key.operation;
-	const mini =
-		seedanceReferenceKind({ provider: live.input.provider, model, route, operation }) === "video";
+		(live.input.provider === key.provider && model === key.model && operation === key.operation) ||
+		isFlashEditKey(source);
+	const mini = seedanceReferenceKind(source) === "video";
 	if (!edit && !mini)
 		return (
 			!live.files.some(({ stage }) => stage.mime === "video/mp4") &&

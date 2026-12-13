@@ -21,6 +21,7 @@ export type MediaDescriptor<P extends StageProfile = ImageStageProfile> = P & {
 	deadline: number;
 };
 export const stageGenerationHeader = "x-siluet-stage-generation";
+export const flashMp4ProfileHeader = "x-siluet-flash-mp4";
 export const miniMp4ProfileHeader = "x-siluet-mini-mp4";
 export const isStageGeneration = (value: unknown): value is number =>
 	typeof value === "number" && Number.isSafeInteger(value) && value > 0;
@@ -28,6 +29,8 @@ export type StagedMediaDescriptor = MediaDescriptor<StageProfile>;
 export type WavStageDescriptor = MediaDescriptor<WavStageProfile>;
 export type Mp4StageDescriptor = MediaDescriptor<Mp4StageProfile>;
 export type Mp4Facts = {
+	/** Flash alone verifies the 4–15 s presentation even without an edit list. */
+	flash?: true;
 	/** Presented duration in seconds. */
 	duration: number;
 	/** Mini stages only. Exact seconds counted toward the reference group limit. */

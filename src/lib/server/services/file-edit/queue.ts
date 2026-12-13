@@ -29,7 +29,7 @@ import {
 } from "../../../shared/image-studio/local-webp";
 import { localReferenceLimit } from "../../../shared/image-studio/references";
 import { createImageReview, redactPrompt } from "../../../shared/image-studio/review";
-import { estimateReviewPrice } from "../../../shared/image-studio/review-price";
+import { estimateReviewPrice, reviewPriceExpiry } from "../../../shared/image-studio/review-price";
 import { seedreamEligibilityNote } from "../../../shared/image-studio/seedream-options";
 import { billedTierOf } from "../../../shared/media-catalog/billed-tier";
 import { filteringFields, queueEvidenceProblem } from "../../../shared/media-catalog/filtering";
@@ -40,7 +40,11 @@ import type {
 	QueueReferences,
 	ReadQueueRow,
 } from "../../../shared/media-catalog/queue-row";
-import { seedanceEditOperation, seedreamRoutes } from "../../../shared/media-catalog/registry";
+import {
+	flashEditOperation,
+	seedanceEditOperation,
+	seedreamRoutes,
+} from "../../../shared/media-catalog/registry";
 import { seedream55Page } from "../../../shared/media-catalog/toapis/seedream-5.5";
 import {
 	miniImageAudioKey,
@@ -63,6 +67,7 @@ import {
 	accessQueues,
 	type InventoryKey,
 	type InventoryScope,
+	isFresh,
 	type ModelAccess,
 } from "../../../shared/providers/inventory";
 import { videoRatioFor } from "../../../shared/video-studio/derived-video";
@@ -92,6 +97,11 @@ import { submitCooldown } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import type { ImageContracts } from "../../providers/poyo/image-contracts";
 import { type ReviewManualPins, reviewManualTerms } from "../../providers/poyo/review-manuals";
+import {
+	measuredFlashEvidence,
+	measuredFlashEvidenceProblem,
+	measuredFlashReviewEvidence,
+} from "../../providers/toapis/flash-edit";
 import { toapisAudioUploadUrl, toapisVideoUploadUrl } from "../../providers/toapis/upload";
 import { recordCopyLine } from "../diagnostics/copy-events";
 import type { RecordInput } from "../diagnostics/redaction";
@@ -116,6 +126,7 @@ import {
 import {
 	derivedImageCount,
 	derivedImageFormat,
+	flashEditRevision,
 	imageJobContract,
 	orderedSetFor,
 	toapisVideoJobContract,
@@ -165,6 +176,7 @@ import {
 } from "./draft-review";
 import {
 	clipDisclosure,
+	flashMp4Profile,
 	type LocalMp4Request,
 	localEditAcceptance,
 	localEditProfile,
@@ -195,6 +207,7 @@ import {
 	withWavStage,
 } from "./mini-wav";
 import {
+	localFlashMp4Qualified as releasedFlashMp4Qualified,
 	localMp4AudioQualified as releasedLocalMp4AudioQualified,
 	localMp4Qualified as releasedLocalMp4Qualified,
 	localMiniMp4Qualified as releasedMiniMp4Qualified,
@@ -293,6 +306,8 @@ export type FileQueueOptions = {
 	record?: (event: RecordInput) => void;
 	/** Allows service tests to exercise local WAV while the release gate is held. */
 	localWavQualified?: boolean;
+	localFlashMp4Qualified?: boolean;
+	readMeasuredFlashEvidence?: typeof measuredFlashEvidence;
 	localMp4Qualified?: boolean;
 	localMp4AudioQualified?: boolean;
 	localMiniMp4Qualified?: boolean;
@@ -481,6 +496,8 @@ export async function createFileQueue(
 		prompts,
 		record = () => {},
 		localWavQualified = releasedLocalWavQualified,
+		localFlashMp4Qualified = releasedFlashMp4Qualified,
+		readMeasuredFlashEvidence = measuredFlashEvidence,
 		localMp4Qualified = releasedLocalMp4Qualified,
 		localMiniMp4Qualified = releasedMiniMp4Qualified,
 		localMp4AudioQualified = releasedLocalMp4AudioQualified,
@@ -1327,13 +1344,28 @@ export async function createFileQueue(
 
 	const miniQualified =
 		!!drafts && localMp4Qualified && localMp4AudioQualified && localMiniMp4Qualified;
-	const mp4 = localEditProfile(localMp4AudioQualified);
+	const standardMp4 = localEditProfile(localMp4AudioQualified);
+	const mp4Qualified = (live: LocalMp4Request) =>
+		localMp4Qualified && (!live.flash || (localFlashMp4Qualified && !!drafts));
 	function mp4Intent(live: LocalMp4Request): FileIntent {
 		return {
 			key: live.key,
 			roles: ["reference_video"],
-			mp4Profile: mp4.id,
-			contract: null,
+			mp4Profile: live.flash ? flashMp4Profile.id : standardMp4.id,
+			contract: live.flash
+				? toapisVideoJobContract(
+						live.key,
+						mac(
+							"flash-mp4-contract-v1",
+							live.key,
+							measuredFlashReviewEvidence,
+							flashMp4Profile,
+							localEditSave,
+						),
+						flashEditRevision,
+						"mp4",
+					)
+				: null,
 			snapshot: () => bodySnapshot("video", live.key, live.body),
 		};
 	}
@@ -1349,11 +1381,23 @@ export async function createFileQueue(
 	) {
 		if (!agrees(setting, live)) return null;
 		const facts = mode.mp4;
-		if (!pending && (!facts || !measuredClip(facts, localMp4AudioQualified))) return null;
+		const mp4 = live.flash ? flashMp4Profile : standardMp4;
+		const pins = live.flash ? readMeasuredFlashEvidence() : null;
+		if (
+			!pending &&
+			(!facts ||
+				!measuredClip(
+					facts,
+					!live.flash && localMp4AudioQualified,
+					live.flash ? "flash" : "standard",
+				))
+		)
+			return null;
 		const stage = live.files[0].stage;
 		const line = accessLine(access, live.key.model);
-		const evidence = seedanceEditOperation.evidence;
+		const evidence = (live.flash ? flashEditOperation : seedanceEditOperation).evidence;
 		const blockers = [
+			pins && measuredFlashEvidenceProblem(pins),
 			queueEvidenceProblem(evidence, "toapis", mp4.disclosures),
 			closedAbsentProblem(evidence, filteringFields.toapis, live.body),
 			line.queues ? null : line.text,
@@ -1376,9 +1420,17 @@ export async function createFileQueue(
 			"Any new MP4 upload to ToAPIs has an unknown cost.",
 			retryStatement("toapis", modelLabel(live.key) ?? live.key.model),
 		];
+		const consent = live.flash
+			? {
+					terms: flashMp4Profile.terms,
+					acceptance: flashMp4Profile.acceptance,
+					evidence: flashMp4Profile.evidence,
+				}
+			: { acceptance: localEditAcceptance };
 		const wording = {
 			disclosures: mp4.disclosures,
-			acceptance: localEditAcceptance,
+			...consent,
+			...(pins && { pins }),
 			profile: mp4.id,
 			endpoint: toapisVideoUploadUrl,
 		};
@@ -1390,6 +1442,7 @@ export async function createFileQueue(
 			requiresConsent: true,
 			acceptance: { feeds, wording, save: localEditSave, nonImage: true, uploads: 1 },
 			statements: mp4.disclosures,
+			consent: live.flash && blockers.length ? { acceptance: undefined } : consent,
 			terms: mac(
 				"source-mp4-terms-v1",
 				live.key,
@@ -1474,13 +1527,13 @@ export async function createFileQueue(
 				quote: terms.quote,
 				uploadEndpoint: toapisVideoUploadUrl,
 				uploadDisclosure: terms.disclosure,
-				disclosures: mp4.disclosures,
-				acceptance: localEditAcceptance,
+				disclosures: terms.statements,
+				...terms.consent,
 				blockers: terms.blockers,
 				access: { state: terms.access.state, text: terms.access.text },
 				preview: {
 					...live.body,
-					prompt: redactPrompt(live.draft.prompt),
+					prompt: live.flash ? "[Prompt hidden]" : redactPrompt(live.draft.prompt),
 					video_with_roles: [{ role: "reference_video", url: "[Source clip MP4 upload]" }],
 					client_business_id: "[Siluet assigns a correlation ID at Queue]",
 				},
@@ -1915,12 +1968,20 @@ export async function createFileQueue(
 					if (scope.batch && (!editor || !claims || !draftLine)) return refuse(invalid);
 					// Recheck after the last write, including the numbered slots for draft jobs.
 					// Shutdown wins because closing preserves Retry for a lost response.
+					let listedAt: number | null = null;
+					let quoteExpiry: number | undefined;
 					const checkAdmission = () => {
 						if (closed) {
 							refused = closing;
 							throw new StageError("Shutting down.");
 						}
-						if (proof && proof.deadline <= now()) throw new StageError("Review expired.");
+						const at = now();
+						if (
+							(proof && proof.deadline <= at) ||
+							(listedAt !== null && !isFresh(listedAt, at)) ||
+							(quoteExpiry !== undefined && at >= quoteExpiry)
+						)
+							throw new StageError("Review expired.");
 					};
 					const insert = async (
 						trx: InstallationTransaction,
@@ -1996,6 +2057,8 @@ export async function createFileQueue(
 							refused = stale();
 							return false;
 						}
+						listedAt = access?.checkedAt ?? null;
+						quoteExpiry = reviewPriceExpiry(termsNow.quote);
 						if (proof && proof.deadline <= now()) return false;
 						// Replay precedes admission. Check consent against the current signed terms.
 						if (
@@ -2518,9 +2581,9 @@ export async function createFileQueue(
 		},
 		mp4: {
 			review: async (scope: FileScope, live: LocalMp4Request) =>
-				!localMp4Qualified ? invalid : closed ? closing : reviewMp4(scope, live),
+				!mp4Qualified(live) ? invalid : closed ? closing : reviewMp4(scope, live),
 			submit: (scope: FileScope, live: LocalMp4Request) =>
-				!localMp4Qualified
+				!mp4Qualified(live)
 					? Promise.resolve(invalid)
 					: closed
 						? Promise.resolve(closing)

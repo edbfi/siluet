@@ -1,7 +1,7 @@
 import { filePlaceholder } from "../../../shared/image-studio/file-edit";
 import { parseReferenceUrl } from "../../../shared/image-studio/references";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
-import { seedanceEditOperation } from "../../../shared/media-catalog/registry";
+import { flashEditOperation, seedanceEditOperation } from "../../../shared/media-catalog/registry";
 import { miniTextKey } from "../../../shared/media-catalog/toapis-mini";
 import {
 	buildToapisDerivedVideoBody,
@@ -22,6 +22,7 @@ import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
 import { submitRetryAt } from "../queue/submit-gate";
 import type { createDraftBatches } from "./draft-batches";
 import { draftIdentity, type ResolvedDraft } from "./draft-identity";
+import { flashMp4Profile, measuredClip } from "./local-mp4";
 import { receiptUse } from "./receipt";
 import type { FileDispatch } from "./request";
 import { fileSendBoundary, recordEditCooldown } from "./send-boundary";
@@ -51,6 +52,21 @@ const placeholderHost = new URL(filePlaceholder).hostname;
 const unusable = { reason: "unusable" } as const;
 
 export function matchesDraft(live: FileDispatch, draft: ResolvedDraft) {
+	if (
+		draft.model === flashEditOperation.key.model &&
+		draft.operation === flashEditOperation.key.operation
+	) {
+		const [slot] = draft.slots;
+		if (
+			draft.provider !== flashEditOperation.key.provider ||
+			draft.route !== flashEditOperation.key.route ||
+			slot?.kind !== "file" ||
+			slot.profile !== flashMp4Profile.id ||
+			!slot.mode.mp4 ||
+			!measuredClip(slot.mode.mp4, false, "flash")
+		)
+			return false;
+	}
 	return (
 		matchesSourceUpload(live, draft.model, draft.operation, draft.route) &&
 		(live.files[0]?.stage.mime !== "video/mp4" ||
@@ -188,7 +204,7 @@ function fill(
 	} else if (live.files[0]?.stage.mime === "video/mp4") {
 		const { resolution, generate_audio } = draft.options;
 		const expected = seedanceRequest(
-			seedanceEditOperation,
+			draft.model === flashEditOperation.key.model ? flashEditOperation : seedanceEditOperation,
 			{
 				resolution,
 				generate_audio,

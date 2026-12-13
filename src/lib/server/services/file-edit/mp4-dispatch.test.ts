@@ -6,10 +6,11 @@ import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { fileUploadRoutes } from "../../../shared/image-studio/file-edit";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
-import { seedanceEditOperation } from "../../../shared/media-catalog/registry";
+import { flashEditOperation, seedanceEditOperation } from "../../../shared/media-catalog/registry";
 import { miniTextKey } from "../../../shared/media-catalog/toapis-mini";
 import { seedanceRequest } from "../../../shared/video-studio/seedance";
 import { draftAssignments } from "../../db/draft-batch";
+import { fileAttemptStore } from "../../db/file-attempt";
 import { imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
@@ -19,14 +20,16 @@ import { summarizeJob } from "../jobs/summary";
 import { createJobTracking } from "../jobs/tracking";
 import { createScratchPool } from "../media-staging/scratch";
 import { createStages } from "../media-staging/stages";
-import { toapisVideoJobContract } from "../queue/contract";
+import { flashEditRevision, toapisVideoJobContract } from "../queue/contract";
 import { createDraftBatches, type DraftScope } from "./draft-batches";
 import { createDraftClaims } from "./draft-claim";
+import { matchesDraft } from "./draft-handoff";
 import { draftIdentity, type ResolvedDraft } from "./draft-identity";
 import { createDraftLine } from "./draft-line";
 import type { FileDispatch } from "./request";
 import { orderedBody, parsedRequest } from "./request.fixture";
 import { matchesSourceUpload } from "./transfer";
+import type { PinPost } from "./upload-attempts";
 import { frameHandles, frameUploads } from "./video-frames";
 
 const scope = { owner: "owner", session: "session", composer: "studio", revision: 1 };
@@ -40,24 +43,38 @@ let line: ReturnType<typeof createDraftLine>;
 let time: number;
 const now = () => time;
 const calls: string[] = [];
+const authorizations: (string | null)[] = [];
 const posts: unknown[] = [];
 let tamper: boolean;
-const receipts: { url: string; expires_at?: string }[] = [];
+type Receipt = {
+	url?: string;
+	id?: string | undefined;
+	mime_type?: string;
+	size?: number;
+	expires_at?: string;
+};
+const receipts: (Receipt | Response)[] = [];
 const streamedValues: number[] = [];
-let submission: Response | undefined;
+let submission: Response | Error | undefined;
 let business: string;
 let draft: ResolvedDraft;
 let live: FileDispatch;
 let batches: ReturnType<typeof createDraftBatches>;
 let claims: ReturnType<typeof createDraftClaims>;
 
-async function stageClip(size: number, value: number) {
+async function stageClip(size: number, value: number, flash = false) {
 	const mode = {
 		revision: 1,
 		rotated: false,
 		width: 854,
 		height: 480,
-		mp4: { duration: 4, width: 854, height: 480, codec: "avc1" as const },
+		mp4: {
+			duration: 4,
+			width: 854,
+			height: 480,
+			codec: "avc1" as const,
+			...(flash && { flash: true as const }),
+		},
 	};
 	const stage = await stages.put(
 		{ ...scope, draft: crypto.randomUUID() },
@@ -89,16 +106,21 @@ async function stageClip(size: number, value: number) {
 	} as const;
 }
 
+type Transport = Parameters<typeof createDraftLine>[5] & {
+	onPin?: (endpoint: string) => void | Promise<void>;
+};
+
 async function setup(
 	size = 65_537,
 	buffers = 1,
-	transport: Parameters<typeof createDraftLine>[5] = {},
+	{ onPin, ...transport }: Transport = {},
+	operation: typeof seedanceEditOperation | typeof flashEditOperation = seedanceEditOperation,
 ) {
 	time = Date.now();
 	receipts.length = streamedValues.length = 0;
 	tamper = false;
 	submission = undefined;
-	calls.length = posts.length = 0;
+	calls.length = posts.length = authorizations.length = 0;
 	db = await openRuntimeInstallation(await createOwnerDirectory());
 	await providerStore(db).save("toapis", "fixture", time, false, 0);
 	await providerStore(db).save("poyo", "fixture", time, true, 0);
@@ -109,12 +131,17 @@ async function setup(
 	batches = createDraftBatches(2, now);
 	claims = createDraftClaims(db, stages, owner, batches, now);
 	// Synthetic stage after admission. The dispatch buffer cannot hold even one pull.
-	const slot = await stageClip(size, 7);
+	const flash = operation === flashEditOperation;
+	const clip = await stageClip(size, 7, flash);
+	const profile = "flash-mp4-avc1-video-only-v1";
+	const slot = flash ? { ...clip, profile, uploadContract: profile } : clip;
 	const { stage } = slot;
 	draft = {
-		...seedanceEditOperation.key,
+		...operation.key,
 		credentialRevision: 1,
-		contract: null,
+		contract: flash
+			? toapisVideoJobContract(flashEditOperation.key, "a".repeat(64), flashEditRevision, "mp4")
+			: null,
 		prompt: "Change the sky",
 		options,
 		cleaning: { enabled: true, revision: 1 },
@@ -128,7 +155,7 @@ async function setup(
 		accepts: (position) => position === 1,
 		build: ([source]) => {
 			const request = seedanceRequest(
-				seedanceEditOperation,
+				operation,
 				{ ...options, frames: [{ role: "reference_video", url: source }] },
 				draft.prompt,
 			);
@@ -136,11 +163,12 @@ async function setup(
 		},
 	};
 	const path = join(streamed.directory, stage.handle);
-	line = createDraftLine(db, owner, batches, claims, () => {}, {
-		now,
-		pin: async (endpoint) => async (target, init) => {
+	const pin: PinPost = async (endpoint) => {
+		await onPin?.(endpoint);
+		return async (target, init) => {
 			calls.push(target);
-			if (endpoint !== target) throw new Error("Wrong pin");
+			authorizations.push(new Headers(init.headers).get("authorization"));
+			if (endpoint !== target || init.method !== "POST") throw new Error("Unexpected POST");
 			if (target === upload) {
 				if (tamper) await writeFile(path, new Uint8Array(size));
 				const data = Buffer.from(await new Response(init.body).arrayBuffer());
@@ -148,18 +176,20 @@ async function setup(
 				expect(data.toString("utf8", 0, header)).toContain(
 					'filename="source.mp4"\r\nContent-Type: video/mp4',
 				);
+				if (flash) {
+					const bytes = data.subarray(header + 4, data.lastIndexOf("\r\n--"));
+					expect(createHash("sha256").update(bytes).digest("hex")).toBe(stage.digest);
+				}
 				streamedValues.push(data[header + 4]);
+				const receipt = receipts.shift();
+				if (receipt instanceof Response) return receipt;
 				return Response.json({
 					success: true,
-					data: {
-						id: "stored",
-						mime_type: stage.mime,
-						size: stage.size,
-						...(receipts.shift() ?? { url }),
-					},
+					data: { id: "stored", mime_type: stage.mime, size: stage.size, url, ...receipt },
 				});
 			}
 			posts.push(JSON.parse(String(init.body)));
+			if (submission instanceof Error) throw submission;
 			return (
 				submission ??
 				Response.json({
@@ -169,9 +199,9 @@ async function setup(
 					client_business_id: business,
 				})
 			);
-		},
-		...transport,
-	});
+		};
+	};
+	line = createDraftLine(db, owner, batches, claims, () => {}, { now, pin, ...transport });
 	return path;
 }
 
@@ -188,14 +218,20 @@ function review(draftToReview = draft, context = scope) {
 	return plan;
 }
 
-async function enqueue(job: string, draft: ResolvedDraft, live: FileDispatch, scope: DraftScope) {
-	if (draft.provider === "toapis") business = job;
+async function enqueue(
+	job: string,
+	draft: ResolvedDraft,
+	live: FileDispatch,
+	scope: DraftScope,
+	reserved = job,
+) {
+	if (draft.provider === "toapis") business = reserved;
 	const { terms } = review(draft, scope);
 	const claimed = await claims.claim(
 		{ scope, draft, terms, job, binding: job, acceptUploadCost: true },
 		async (tx) => {
 			await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,operation,created_at,file_phase,file_owner,file_references,business_id,contract)
-			VALUES (${job},${job},${draft.provider},1,'{}','submitting',${draft.model},${draft.operation},${time},'waiting',${owner},${draft.slots.length},${draft.provider === "toapis" ? job : null},${draft.contract})`);
+			VALUES (${job},${job},${draft.provider},1,'{}','submitting',${draft.model},${draft.operation},${time},'waiting',${owner},${draft.slots.length},${draft.provider === "toapis" ? reserved : null},${draft.contract})`);
 			return true;
 		},
 	);
@@ -210,8 +246,8 @@ async function enqueue(job: string, draft: ResolvedDraft, live: FileDispatch, sc
 	});
 }
 
-async function run(job: string) {
-	await enqueue(job, draft, live, scope);
+async function run(job: string, reserved = job) {
+	await enqueue(job, draft, live, scope, reserved);
 	return settled(job);
 }
 
@@ -227,6 +263,204 @@ async function settled(job: string) {
 	}
 	throw new Error("Dispatch did not settle");
 }
+
+const flash = (transport?: Transport) => setup(undefined, undefined, transport, flashEditOperation);
+
+test("Flash streams one MP4 and reuses its signed receipt only within the open batch", async () => {
+	await flash();
+	expect(matchesSourceUpload(live, draft.model, draft.operation)).toBe(false);
+	expect(await run("edit")).toMatchObject({ state: "waiting", task_id: "task-edit" });
+	expect(review()).toMatchObject({
+		status: ["no-expiry"],
+		terms: { requiresUploadConsent: false },
+	});
+	expect(await run("reuse")).toMatchObject({ state: "waiting", task_id: "task-reuse" });
+	expect(calls).toEqual([upload, toapisVideoSubmitUrl, toapisVideoSubmitUrl]);
+	expect(streamedValues).toEqual([7]);
+	expect(posts).toEqual(
+		["edit", "reuse"].map((client_business_id) => ({
+			model: "seedance-2-5-flash",
+			prompt: "Change the sky",
+			video_operation: "edit",
+			duration: -1,
+			aspect_ratio: "adaptive",
+			resolution: "720p",
+			generate_audio: false,
+			output_format: "mp4",
+			return_last_frame: false,
+			disable_nsfw: false,
+			video_with_roles: [{ role: "reference_video", url }],
+			client_business_id,
+		})),
+	);
+});
+
+test.each([
+	{ problem: "missing ID", receipt: { id: undefined }, outcome: "unknown" },
+	{ problem: "blank ID", receipt: { id: " \t" }, outcome: "unknown" },
+	{ problem: "wrong MIME", receipt: { mime_type: "video/quicktime" }, outcome: "unusable" },
+	{ problem: "wrong size", receipt: { size: 65_536 }, outcome: "unusable" },
+	{
+		problem: "insecure URL",
+		receipt: { url: "http://storage.example.org/source.mp4" },
+		outcome: "unusable",
+	},
+])("Flash sends no edit for an upload receipt with $problem", async ({ receipt, outcome }) => {
+	await flash();
+	receipts.push(receipt);
+	expect(await run("edit")).toMatchObject(
+		outcome === "unknown"
+			? { state: "unknown", file_phase: "upload-unknown" }
+			: { state: "rejected", file_stop: "unusable" },
+	);
+	expect(await db.use((tx) => draftAssignments(tx, "edit"))).toMatchObject([
+		{ outcome, attempts: 1, used: 0 },
+	]);
+	expect(streamedValues).toEqual([7]);
+	expect(calls).toEqual([upload]);
+});
+
+test.each([5, 6])("Flash retries only the upload after %i transient failures", async (failures) => {
+	await flash({
+		random: () => 0,
+		sleep: async (ms) => {
+			time += ms;
+		},
+	});
+	for (let i = 0; i < failures; i++) receipts.push(new Response(null, { status: 503 }));
+	const job = await run("edit");
+	const recovered = failures === 5;
+	expect(streamedValues).toEqual(Array(6).fill(7));
+	expect(calls).toEqual([...Array(6).fill(upload), ...(recovered ? [toapisVideoSubmitUrl] : [])]);
+	expect(job).toMatchObject(
+		recovered
+			? { state: "waiting", task_id: "task-edit" }
+			: { state: "unknown", file_phase: "upload-unknown" },
+	);
+	expect(await db.use((tx) => draftAssignments(tx, "edit"))).toMatchObject([
+		{ attempts: 6, retries_used: 5, uncertain: failures, used: Number(recovered) },
+	]);
+});
+
+test("Flash stops when the stored receipt expires while pinning the edit", async () => {
+	await flash({
+		onPin(endpoint) {
+			if (endpoint === toapisVideoSubmitUrl) time = deadline;
+		},
+	});
+	const deadline = time + 60_000;
+	receipts.push({ expires_at: new Date(deadline).toISOString() });
+	expect(await run("edit")).toMatchObject({ state: "rejected", file_stop: "expired-link" });
+	expect(await db.use((tx) => draftAssignments(tx, "edit"))).toMatchObject([
+		{ outcome: "stored", expires_at: deadline, used: 0 },
+	]);
+	expect(calls).toEqual([upload]);
+	expect(review()).toMatchObject({ status: ["replace"], terms: { requiresUploadConsent: true } });
+});
+
+async function rotateKey() {
+	await db.use((tx) =>
+		tx.run(
+			sql`UPDATE provider_credential SET revision=2,ciphertext='replacement' WHERE provider='toapis'`,
+		),
+	);
+	await line.credentialsChanged();
+}
+
+test("a Flash clip changed during the granted upload cannot reach the edit", async () => {
+	await flash();
+	tamper = true;
+	expect(await run("edit")).toMatchObject({ file_stop: "stage-changed" });
+	expect(calls).toEqual([upload]);
+	expect(stages.buffered).toBe(0);
+});
+
+test("a key change before the Flash upload grant stops the waiting claim", async () => {
+	await flash();
+	await db.use((tx) =>
+		tx.run(sql`UPDATE provider_gate SET submit_after=${time + 10_000} WHERE provider='toapis'`),
+	);
+	await enqueue("edit", draft, live, scope);
+	await rotateKey();
+	time += 10_000;
+	await line.wake();
+	expect(await settled("edit")).toMatchObject({ state: "rejected", file_stop: "key-changed" });
+	expect(await db.use((tx) => draftAssignments(tx, "edit"))).toMatchObject([
+		{ attempts: 0, granted_to: null, used: 0 },
+	]);
+	expect(calls).toEqual([]);
+});
+
+test("a granted Flash upload and edit keep the captured key but the next key cannot reuse the copy", async () => {
+	await flash({
+		async onPin(endpoint) {
+			if (endpoint === upload) await rotateKey();
+		},
+	});
+	const { batch } = review().terms;
+	expect(await run("edit")).toMatchObject({ state: "waiting", task_id: "task-edit", revision: 1 });
+	expect(calls).toEqual([upload, toapisVideoSubmitUrl]);
+	expect(authorizations).toEqual(["Bearer fixture", "Bearer fixture"]);
+	expect(batches.preview(scope, batch)).toBeNull();
+	expect(review({ ...draft, credentialRevision: 2 })).toMatchObject({
+		status: ["upload"],
+		terms: { requiresUploadConsent: true },
+	});
+});
+
+test("Flash accepts only its exact route, sole video role and measured video-only profile", async () => {
+	await flash();
+	const slot = draft.slots[0];
+	if (slot.kind !== "file" || !slot.mode.mp4) throw Error("Missing clip");
+	const { mode } = slot;
+	const miniDuration = { numerator: "4", denominator: "1" };
+	expect(matchesDraft(live, draft)).toBe(true);
+	expect(matchesDraft(live, { ...draft, route: "POST /v1/videos/edits" })).toBe(false);
+	for (const changed of [
+		{ ...slot, role: "reference_audio" },
+		{ ...slot, profile: "mp4-avc1-video-only-v1" },
+		{ ...slot, profile: "mini-mp4-avc1-optional-aac-lc-v1" },
+		{ ...slot, mode: { ...mode, mp4: undefined } },
+		{ ...slot, mode: { ...mode, mp4: { ...slot.mode.mp4, audio: "aac-lc" as const } } },
+		{ ...slot, mode: { ...mode, mp4: { ...slot.mode.mp4, miniDuration } } },
+	])
+		expect(matchesDraft(live, { ...draft, slots: [changed] })).toBe(false);
+	const stage = { ...slot.stage, mime: "audio/wav", transform: "none" } as const;
+	expect(
+		matchesDraft(
+			{ ...live, slots: [{ kind: "file", stage }], files: [{ position: 1, stage }] },
+			{ ...draft, slots: [{ ...slot, stage }] },
+		),
+	).toBe(false);
+	expect(
+		matchesDraft(
+			{ ...live, slots: [slot, slot], files: [...live.files, { position: 2, stage: slot.stage }] },
+			{ ...draft, slots: [slot, slot] },
+		),
+	).toBe(false);
+});
+
+test.each(["receipt", "business ID", "extra field"])(
+	"Flash revalidates the %s before handoff",
+	async (change) => {
+		await flash();
+		if (live.video !== "toapis") throw Error("Missing Flash dispatch");
+		const build = live.build;
+		live = {
+			...live,
+			build: (urls) => {
+				const request = build(change === "receipt" ? [secondUrl] : urls);
+				if (!request) return null;
+				if (change === "business ID") return { ...request, business: "another" };
+				if (change === "extra field")
+					return { ...request, body: { ...request.body, audio_with_roles: [] } };
+				return request;
+			},
+		};
+		expect(await run("invalid")).toMatchObject({ state: "rejected", file_stop: "unusable" });
+		expect(calls).toEqual([upload]);
+	},
+);
 
 test.each(["wrong role", "wrong model", "wrong source", "wrong kind"])(
 	"an MP4 with the %s cannot reach the edit",
@@ -249,10 +483,16 @@ test.each(["wrong role", "wrong model", "wrong source", "wrong kind"])(
 	},
 );
 
-test.each([400, 503])(
-	"a %i edit response leaves the MP4 eligible without resubmitting",
-	async (status) => {
-		await setup();
+test.each([
+	{ model: "standard", status: 400 },
+	{ model: "standard", status: 503 },
+	{ model: "Flash", status: 400 },
+	{ model: "Flash", status: 503 },
+])(
+	"a $status $model edit response leaves the MP4 eligible without resubmitting",
+	async ({ model, status }) => {
+		if (model === "Flash") await flash();
+		else await setup();
 		submission = Response.json({ error: { code: "invalid_private_assets" } }, { status });
 		expect(await run("edit")).toMatchObject(
 			status === 400 ? { state: "rejected", rejection: "media-input" } : { state: "unknown" },
@@ -262,6 +502,51 @@ test.each([400, 503])(
 		expect(review().status).toEqual(["no-expiry"]);
 	},
 );
+
+test("Flash recovers a lost edit acknowledgement only on an exact business ID echo", async () => {
+	await flash();
+	const reserved = "siluet-00000000-0000-4000-8000-000000000001";
+	submission = new Error("Connection closed after the edit POST");
+	expect(await run("edit", reserved)).toMatchObject({
+		state: "unknown",
+		file_phase: "edit-unknown",
+		task_id: null,
+		business_id: reserved,
+	});
+	expect(posts).toMatchObject([{ client_business_id: reserved, video_with_roles: [{ url }] }]);
+	const reads: string[] = [];
+	const echoes = [undefined, reserved.toUpperCase(), reserved];
+	const tracking = createJobTracking(db, providerStore(db), {
+		now,
+		random: () => 0,
+		scheduleRead: () => () => {},
+		fetch: async (target, init) => {
+			reads.push(`${init.method} ${target}`);
+			return Response.json({
+				object: "generation.task",
+				model: "seedance-2-5-flash",
+				id: "recovered",
+				status: "queued",
+				client_business_id: echoes[reads.length - 1],
+			});
+		},
+	});
+	try {
+		for (const echo of echoes) {
+			time += 6000;
+			await tracking.lookup("edit");
+			expect(await imageJobStore(db).get("edit")).toMatchObject(
+				echo === reserved
+					? { state: "waiting", task_id: "recovered", file_phase: "edit-recorded" }
+					: { state: "unknown", task_id: null, file_phase: "edit-unknown" },
+			);
+		}
+		expect(reads).toEqual(echoes.map(() => `GET ${toapisVideoSubmitUrl}/${reserved}`));
+		expect(calls).toEqual([upload, toapisVideoSubmitUrl]);
+	} finally {
+		await tracking.close();
+	}
+});
 
 async function reportUnreadable(job: string) {
 	time += 5000;
@@ -330,6 +615,65 @@ test.each(["intact", "changed"])(
 		expect(stages.buffered).toBe(0);
 	},
 );
+
+test("Flash recovery after storage and before handoff sends no edit or business-ID lookup", async () => {
+	await flash({
+		onPin: async (target) => {
+			if (target === toapisVideoSubmitUrl) {
+				// Run startup recovery while the old runtime is still outside the send fence.
+				await fileAttemptStore(db, "next").recover(time);
+			}
+		},
+	});
+	const job = await run("interrupted");
+	expect(job).toMatchObject({
+		state: "rejected",
+		file_stop: "interrupted",
+		file_phase: "stored",
+		task_id: null,
+	});
+	const slots = await db.use((tx) => draftAssignments(tx, "interrupted"));
+	expect(slots).toMatchObject([{ outcome: "stored", attempts: 1, used: 0 }]);
+	expect(JSON.stringify([job, slots])).not.toContain(url);
+	const tracking = createJobTracking(db, providerStore(db), {
+		now,
+		fetch: async (target) => {
+			calls.push(target);
+			return new Response(null, { status: 404 });
+		},
+	});
+	try {
+		await tracking.resume();
+		await tracking.refresh("interrupted");
+		expect(calls).toEqual([upload]);
+	} finally {
+		await tracking.close();
+	}
+});
+
+test("Flash requires fresh consent and a new URL after a verified unreadable source", async () => {
+	await flash();
+	expect(await run("edit")).toMatchObject({ state: "waiting" });
+	await reportUnreadable("edit");
+	const { terms } = review();
+	expect(terms).toMatchObject({
+		requiresUploadConsent: true,
+		slots: [{ position: 1, copy: 2, transfer: "unreadable" }],
+	});
+	expect(batches.prepare(scope, draft, terms, "no-consent", false)).toBe("changed");
+	expect(calls).toEqual([upload, toapisVideoSubmitUrl]);
+	expect(await run("retired")).toMatchObject({ state: "rejected", file_stop: "unusable" });
+	expect(calls).toEqual([upload, toapisVideoSubmitUrl, upload]);
+	expect(await db.use((tx) => draftAssignments(tx, "retired"))).toMatchObject([
+		{ copy: 2, outcome: "unusable", used: 0 },
+	]);
+	receipts.push({ url: secondUrl });
+	expect(await run("replacement")).toMatchObject({ state: "waiting" });
+	expect(posts).toMatchObject([
+		{ video_with_roles: [{ url }] },
+		{ video_with_roles: [{ url: secondUrl }] },
+	]);
+});
 
 async function enqueueImage(bytes: Uint8Array<ArrayBuffer>) {
 	const mode = { revision: 1, rotated: false, width: 256, height: 256 };

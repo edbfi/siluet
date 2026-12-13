@@ -9,6 +9,7 @@ import { pendingHold } from "./provider-gate";
 
 export type DraftDispatchAction =
 	| { kind: "grant"; key: CopyKey; registered?: (job: string) => boolean }
+	| { kind: "stage-changed"; key: CopyKey }
 	| { kind: "shutdown" }
 	| { kind: "retry"; key: CopyKey; at: number }
 	| { kind: "unreadable"; key: CopyKey }
@@ -137,6 +138,12 @@ export async function reconcileDraftDispatch(
 			continue;
 		}
 		if (reason) await stop(slot.job, reason);
+		else if (
+			action?.kind === "stage-changed" &&
+			slot.outcome === "reserved" &&
+			identity(slot) === identity(action.key)
+		)
+			await stop(slot.job, { file: slot.file, reason: "stage-changed", phase: "unsent" });
 	}
 
 	const reservations = new Set<Assignment[]>();

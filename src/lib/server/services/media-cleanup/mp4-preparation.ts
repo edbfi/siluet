@@ -2,12 +2,14 @@ import { createHash } from "node:crypto";
 import type { FileHandle } from "node:fs/promises";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import {
+	flashMp4ProfileHeader,
 	type Mp4StageProfile,
 	miniMp4ProfileHeader,
 } from "../../../shared/media-staging/descriptor";
 import { maxMp4AttachedBytes, maxMp4SentBytes } from "../../../shared/media-staging/limits";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import {
+	localFlashMp4Qualified,
 	localMiniMp4Qualified,
 	localMp4AudioQualified,
 	localMp4Qualified,
@@ -70,8 +72,10 @@ async function mp4Stage(
 	cleaning: CleaningSetting,
 	check: () => void,
 	audio: boolean,
-	mini?: true,
+	profile?: "mini" | "flash",
 ) {
+	const mini = profile === "mini" || undefined;
+	const flash = profile === "flash" || undefined;
 	const { identity } = source;
 	if (identity.size !== BigInt(source.size)) throw new ChangedStage();
 	const checkIdentity = async () => {
@@ -98,6 +102,7 @@ async function mp4Stage(
 					source.path,
 					{
 						audio: audio || undefined,
+						flash,
 						mini,
 						stage: { source: identity, check, cleaned },
 					},
@@ -110,6 +115,7 @@ async function mp4Stage(
 				media.mp4 = {
 					duration,
 					...(miniDuration && { miniDuration }),
+					...(flash && { flash }),
 					width,
 					height,
 					codec: "avc1",
@@ -145,11 +151,15 @@ export function createStreamedMp4Preparation(
 	scratch: ScratchPool,
 	{
 		audio = localMp4Qualified && localMp4AudioQualified,
+		flash = localMp4Qualified && localFlashMp4Qualified,
 		mini = localMp4Qualified && localMp4AudioQualified && localMiniMp4Qualified,
 		...options
-	}: StreamedPreparationOptions & { audio?: boolean; mini?: boolean } = {},
+	}: StreamedPreparationOptions & { audio?: boolean; mini?: boolean; flash?: boolean } = {},
 ) {
-	return createStreamedPreparation<StreamedStageMedia<Mp4StageProfile>, true | undefined>(
+	return createStreamedPreparation<
+		StreamedStageMedia<Mp4StageProfile>,
+		"mini" | "flash" | undefined
+	>(
 		installation,
 		scratch,
 		{
@@ -157,16 +167,17 @@ export function createStreamedMp4Preparation(
 			failure: (reason) => new PreparationError(reason, failures[reason]),
 			select(headers) {
 				const requested = headers.get(miniMp4ProfileHeader);
-				if (requested === null) return undefined;
-				if (requested !== "1" || !audio || !mini)
-					throw new PreparationError("declined", [
-						"MP4 preparation profile unavailable.",
-						"Select the file again to retry.",
-					]);
-				return true;
+				const edit = headers.get(flashMp4ProfileHeader);
+				if (requested === null && edit === null) return undefined;
+				if (edit === null && requested === "1" && audio && mini) return "mini";
+				if (requested === null && edit === "1" && flash) return "flash";
+				throw new PreparationError("declined", [
+					"MP4 preparation profile unavailable.",
+					"Select the file again to retry.",
+				]);
 			},
 			prepare: (source, cleaning, check, selected) =>
-				mp4Stage(source, cleaning, check, audio, selected),
+				mp4Stage(source, cleaning, check, audio && selected !== "flash", selected),
 		},
 		options,
 	);

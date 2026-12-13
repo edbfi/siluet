@@ -154,7 +154,7 @@ export function miniMp4Disclosure(
 		}
 		const facts = modes[live.handles.findIndex((h) => h.stage.handle === stage.handle)]?.mp4;
 		const length = facts?.miniDuration;
-		if (!facts || !length || !measuredClip(facts, true, true)) return null;
+		if (!facts || !length || !measuredClip(facts, true, "mini")) return null;
 		const denominator = BigInt(length.denominator);
 		if (denominator <= 0n || BigInt(length.numerator) < BigInt(mp4MiniMinimumSeconds) * denominator)
 			return null;

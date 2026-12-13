@@ -59,6 +59,8 @@ export function createDraftLine(
 	const handoff = createDraftHandoff(db, owner, batches, { ...options, balance, shutdown: signal });
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let pending: Promise<void> | undefined;
+	let checking: Promise<void> | undefined;
+	let checked: { key: CopyKey; transfer: Transfer; valid: boolean } | undefined;
 	let changed = false;
 
 	function run(job: string, task: () => Promise<void>, key?: CopyKey) {
@@ -186,7 +188,15 @@ export function createDraftLine(
 			if (await dispatch.release(id)) releases.delete(id);
 		}
 		if (signal.aborted && running.size) return;
-		const changes = await dispatch.reconcile(signal.aborted ? { kind: "shutdown" } : undefined);
+		const result = checked;
+		checked = undefined;
+		const changes = await dispatch.reconcile(
+			signal.aborted
+				? { kind: "shutdown" }
+				: result && !result.valid
+					? { kind: "stage-changed", key: result.key }
+					: undefined,
+		);
 		const rows = await db.use((tx) => draftLineMembers(tx, owner));
 		for (const { job, stopped, ready } of rows) {
 			const member = members.get(job);
@@ -205,12 +215,29 @@ export function createDraftLine(
 				});
 			}
 		}
-		if (!signal.aborted) await grantHeads(changes.nextDeadline ?? Infinity);
+		if (!signal.aborted)
+			await grantHeads(
+				changes.nextDeadline ?? Infinity,
+				result?.valid ? result.transfer : undefined,
+			);
+	}
+
+	// Flash has one streamed source. Hash its pin outside the wake loop and
+	// database, then use the result only on the next admission pass.
+	async function verify(key: CopyKey, transfer: Transfer) {
+		const { held, index } = transfer;
+		let valid = false;
+		try {
+			valid = (await held.check?.(index)) === null;
+		} catch {
+			// A failed read cannot authorize a grant.
+		}
+		if (!signal.aborted) checked = { key, transfer, valid };
 	}
 
 	// Respect the durable claim order among providers whose slot and
 	// submit gate are open. Streamed entries never contend for the buffer.
-	async function grantHeads(next: number) {
+	async function grantHeads(next: number, verified?: Transfer) {
 		const blocked = await attempts.restoreHolds(now());
 		const heads = new Set<ProviderId>();
 		let waiting = false;
@@ -224,6 +251,17 @@ export function createDraftLine(
 			}
 			const transfer = await claims.transfer(key);
 			if (signal.aborted) return;
+			if (
+				transfer?.verifyBeforeGrant &&
+				(verified?.held !== transfer.held || verified.index !== transfer.index)
+			) {
+				if (!checking && !checked)
+					checking = verify(key, transfer).finally(() => {
+						checking = undefined;
+						void wake();
+					});
+				continue;
+			}
 			if (!transfer || (transfer.held.bufferBytes > 0 && (waiting || !transfer.held.tryBuffer()))) {
 				waiting = true;
 				continue;
@@ -300,7 +338,9 @@ export function createDraftLine(
 		async close() {
 			stopping.abort();
 			void wake();
-			while (pending || running.size) await Promise.allSettled([pending, ...running.values()]);
+			while (pending || checking || running.size)
+				await Promise.allSettled([pending, checking, ...running.values()]);
+			checked = undefined;
 			members.clear();
 			batches.shutdown();
 			await claims.close();

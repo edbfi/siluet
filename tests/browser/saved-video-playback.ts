@@ -15,11 +15,12 @@ export async function seekThenPlay(page: Page, video: Locator) {
 	}
 	await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThan(0);
 	await watchNote(video);
-	await video.evaluate((v: HTMLVideoElement) => {
+	const duration = await video.evaluate((v: HTMLVideoElement) => {
 		v.dataset.seeked = "0";
 		v.addEventListener("seeked", () => {
 			v.dataset.seeked = String(Number(v.dataset.seeked) + 1);
 		});
+		return v.duration;
 	});
 	await video.focus();
 	await video.press("ArrowRight");
@@ -38,9 +39,9 @@ export async function seekThenPlay(page: Page, video: Locator) {
 		.poll(() => video.evaluate((v: HTMLVideoElement) => v.played.length && v.played.end(0)))
 		.toBeGreaterThan(0);
 	// Gallery says a clip cannot play when it ends with no frame shown, so play it to the end.
-	await expect
-		.poll(() => video.evaluate((v: HTMLVideoElement) => v.ended), { timeout: 15_000 })
-		.toBe(true);
+	// A keyboard seek may advance only a fraction of a 15-second clip.
+	const timeout = Math.max(15_000, Math.ceil(duration * 1000) + 5000);
+	await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.ended), { timeout }).toBe(true);
 	// Gallery decides at the end only after two rendering turns, so wait them out first.
 	await video.evaluate(
 		() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
