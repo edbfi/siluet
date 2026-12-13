@@ -94,8 +94,11 @@ export type QueueKey<Op extends QueueOperation = QueueOperation> =
 			readonly operation: Op;
 	  };
 
-/** Whether two operation keys name the same exact operation. */
-export const sameQueueKey = (a: QueueKey, b: QueueKey) =>
+/** Pricing can identify a model without its route or operation. Such a key never matches exactly. */
+export type PricedKey = Pick<QueueKey, "provider" | "model"> &
+	Partial<Pick<QueueKey, "route" | "operation">>;
+
+export const sameQueueKey = (a: QueueKey, b: PricedKey) =>
 	a.provider === b.provider &&
 	a.model === b.model &&
 	a.route === b.route &&

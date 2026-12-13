@@ -18,6 +18,7 @@ import { estimatePrice } from "../../../shared/pricing/estimate";
 import { decodePoyoBasis, poyoBasisByteLimit } from "../../../shared/pricing/poyo-basis";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { decodeToapisPricingFeed } from "../../../shared/pricing/toapis-feed";
+import { poyoLayerRow } from "../../providers/poyo/layer-admission";
 import { videoQueueRows } from "../../providers/poyo/video-queue";
 import {
 	loadLocalPoyoPricing,
@@ -476,7 +477,8 @@ describe("the Poyo.ai price basis", () => {
 		const at = Date.parse(poyoBundle.confirmedAt);
 		const studio = await loadStudioPricingFeeds(at, directory);
 		const digests: Readonly<Record<string, string>> = poyoBasisBundle.digests;
-		const derived = [...queueRows, ...videoQueueRows];
+		// M7 collects its operation rate while production Queue remains held.
+		const derived = [...queueRows.concat(poyoLayerRow), ...videoQueueRows];
 		const bound = derived.filter(
 			(row) =>
 				row.rateKey !== null &&
@@ -508,7 +510,7 @@ describe("the Poyo.ai price basis", () => {
 			};
 			return estimateDerivedPrice(studio, row, input, at).status;
 		};
-		// A row whose preselect is billed at most a published amount (Flare's reserve, Ideogram's auto) quotes a maximum; the rest are known.
+		// Flare's reserve, Ideogram's auto tier and Layerize's image cap quote a maximum.
 		const maximum = bound
 			.filter((row) => status(row) === "maximum")
 			.map(({ key }) => `${key.model} ${key.operation}`);
@@ -518,6 +520,7 @@ describe("the Poyo.ai price basis", () => {
 			"gpt-image-2.6-flare text-to-image",
 			"gpt-image-2.6-sunburst text-to-image",
 			"ideogram-v4.6-edit reference-image-edit",
+			"seedream-5.5-layerize image-layer-decomposition",
 		]);
 		// The Kling series starts at 8K (G16), but its published rate covers 2K without references
 		// only, so its start quotes unknown (multi-output image sets spec, S9).

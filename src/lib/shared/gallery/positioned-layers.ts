@@ -38,6 +38,7 @@ export type LayerText = {
 
 export const poyoLayerModel = "seedream-5.5-layerize";
 export const layerOperation = "image-layer-decomposition";
+export const poyoLayerRate = `${poyoLayerModel}:${layerOperation}` as const;
 export const poyoLayerKey = {
 	provider: "poyo",
 	model: poyoLayerModel,
