@@ -26,21 +26,22 @@ if (mode === "--route-budget") {
 	const startWorker = "\t\t\t\tautoSave.start();";
 	const gallery =
 		"\t\tconst gallery = createGallery(installation, { record, onRemovalCommitted: autoSave.discard });";
-	const stageStore = 'const stages = createStages(await scratch.scope("image"));';
-	if (![startWorker, gallery, stageStore].every((line) => source.includes(line)))
-		throw new Error("Cannot attach the W1 budget to the studio runtime.");
+	const stagePool = "streamed: await scratch.streamed(),";
+	if (![startWorker, gallery, stagePool].every((line) => source.includes(line)))
+		throw new Error("Cannot attach the S2 budget to the studio runtime.");
 	await writeFile(
 		runtime,
-		'import { attachWavBudget } from "../../../../../scripts/media-cleanup/wav-budget-server";\n' +
+		'import { createWavBudget } from "../../../../../scripts/media-cleanup/wav-budget-server";\n' +
 			'import { wavRouteFaults } from "../../../../../scripts/media-cleanup/wav-route-faults";\n' +
 			source
 				.replace(startWorker, "")
 				.replace(
-					stageStore,
+					"const stages = createStages",
 					'const faults = process.argv.includes("--wav-route-faults") ? wavRouteFaults(installation, scratch) : undefined;\n' +
-						'\t\tconst stages = createStages(await scratch.scope("image"), { writeFile: faults?.writeStage });',
+						"\t\tconst budget = createWavBudget(installation, faults);\n\t\tconst stages = createStages",
 				)
-				.replace(gallery, `${gallery}\n\t\tattachWavBudget(installation, gallery, faults);`),
+				.replace(stagePool, `${stagePool} writeStreamed: budget.writeStreamed,`)
+				.replace(gallery, `${gallery}\n\t\tbudget.attach(gallery, stages);`),
 	);
 } else if (mode !== undefined) {
 	throw new Error("Unknown W1 fixture mode.");

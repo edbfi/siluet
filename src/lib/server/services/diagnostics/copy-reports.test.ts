@@ -283,10 +283,11 @@ test("a local line stop records a terminal event without a request or a retry", 
 test("filtering includes local shared stops but never another copy, slot or provider", async () => {
 	await changeGrant();
 	const record = copyRecorder(diagnostics.record, { id: winner, provider }, key);
-	record({
-		type: "upload.failed",
-		detail: { reason: "stage-changed", sent: false, retriesUsed: 0 },
-	});
+	for (const reason of ["stage-changed", "body-read"])
+		record({
+			type: "upload.failed",
+			detail: { reason, sent: false, retriesUsed: 0 },
+		});
 	for (const [position, copy] of [
 		[2, 2],
 		[3, 1],
@@ -305,7 +306,7 @@ test("filtering includes local shared stops but never another copy, slot or prov
 	});
 	await diagnostics.flush();
 	const page = await log({ job: waiter, report: "latest" });
-	expect(page.events.map((e) => e.id)).toEqual([1]);
+	expect(page.events.map((e) => e.id)).toEqual([2, 1]);
 	expect(page.report).toBe("no-problem");
 	expect((await log()).reportIds).toEqual({});
 	expect(await diagnostics.jobsWithReports([waiter, winner, later])).toEqual([]);

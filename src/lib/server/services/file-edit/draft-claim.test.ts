@@ -237,6 +237,7 @@ test("one granted copy keeps its retry budget and captured sender for a remainin
 		submit,
 		db,
 		runtime,
+		bytes,
 		scope,
 		draft,
 		terms,
@@ -244,7 +245,6 @@ test("one granted copy keeps its retry budget and captured sender for a remainin
 		batches,
 		claims,
 		insert,
-		bytes,
 		close,
 	} = await fixture();
 	try {
@@ -300,7 +300,7 @@ test("one granted copy keeps its retry budget and captured sender for a remainin
 				expiredLink: () => {},
 				urls: () => [],
 			},
-			{ position: 2, stage: slot.stage, bytes },
+			{ position: 2, stage: slot.stage, source: bytes },
 		);
 		if (result.kind !== "ready") throw Error("No receipt");
 		expect(await copy.finish(result)).toBeDefined();
@@ -325,7 +325,7 @@ test("one granted copy keeps its retry budget and captured sender for a remainin
 test.each(["rollback", "unsent", "dns"] as const)(
 	"a shared transfer that ends at %s records only its actual retry cost",
 	async (failure) => {
-		const { submit, db, runtime, draft, terms, dispatch, claims, bytes, close } = await fixture();
+		const { submit, db, runtime, bytes, draft, terms, dispatch, claims, close } = await fixture();
 		try {
 			const key = { batch: terms.batch, file: 2, copy: 1 };
 			await submit("a");
@@ -371,7 +371,7 @@ test.each(["rollback", "unsent", "dns"] as const)(
 					expiredLink: () => {},
 					urls: () => [],
 				},
-				{ position: 2, stage: slot.stage, bytes },
+				{ position: 2, stage: slot.stage, source: bytes },
 			);
 			expect(result.kind).toBe("stop");
 			expect(await copy.finish(result)).toBeDefined();

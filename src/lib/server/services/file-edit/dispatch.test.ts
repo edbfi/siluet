@@ -617,6 +617,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 				},
 				balance: async () => "10",
 				async upload(_provider, _key, _stage, bytes) {
+					if (!(bytes instanceof Uint8Array)) throw new Error("Expected a buffered image.");
 					sent.push([...bytes]);
 					return sent.length === 1
 						? { kind: "ready", url: "https://storage.example.org/1" }
@@ -722,6 +723,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 				},
 				balance: async () => "10",
 				async upload(_provider, _key, _stage, bytes) {
+					if (!(bytes instanceof Uint8Array)) throw new Error("Expected a buffered image.");
 					sent.push([...bytes]);
 					return { kind: "ready", url: "https://storage.example.org/1" };
 				},

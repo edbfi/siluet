@@ -29,6 +29,7 @@ export type UploadOutcome =
 	 * file. `sent: false` only when the transport proved no request byte left.
 	 */
 	| { kind: "unknown"; row?: UploadRow; retry?: boolean; reason?: UploadReason; sent?: false }
+	| { kind: "stage-changed"; sent?: false }
 	| { kind: "stored"; reason?: "expired-link" }
 	/** An invalid expiry permits at most first use. Only ToAPIs can reuse an absent expiry. */
 	| { kind: "ready"; url: string; expiresAt?: number; invalidExpiry?: true }

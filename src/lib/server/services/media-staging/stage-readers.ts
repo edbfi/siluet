@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { constants } from "node:fs";
 import { type FileHandle, open } from "node:fs/promises";
@@ -7,7 +8,8 @@ export class ChangedStage extends StageError {
 		super("Staged file changed.");
 	}
 }
-const openStage = (path: string) => open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+const openStage = (path: string) =>
+	open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
 
 // A lease pins the opened inode. Revocation waits for opens already in flight, and
 // each reader closes its file only after its own reads and checks settle, before
@@ -73,6 +75,7 @@ export function stageReaders(
 			signal.throwIfAborted();
 			return {
 				close,
+				verify,
 				read: async (bytes: Uint8Array, offset: number, length: number, position: number) => {
 					signal.throwIfAborted();
 					if (closing) throw new StageError("Reader closed.");
@@ -88,7 +91,7 @@ export function stageReaders(
 				},
 			};
 		} catch (error) {
-			await close();
+			await close().catch(() => {});
 			throw error;
 		}
 	}
@@ -108,3 +111,38 @@ export function stageReaders(
 		},
 	};
 }
+
+export const stageChunkBytes = 65_536;
+
+/** One open inode per attempt, read in order. Withhold the final chunk until verified. */
+export async function openStageChunks(
+	readers: ReturnType<typeof stageReaders>,
+	size: number,
+	digest: string,
+	pace?: () => Promise<void>,
+) {
+	const file = await readers.open();
+	const hash = createHash("sha256");
+	let offset = 0;
+	return {
+		close: file.close,
+		verify: file.verify,
+		async next(bytes: Uint8Array<ArrayBuffer>) {
+			const length = Math.min(bytes.length, size - offset);
+			let read = 0;
+			while (read < length) {
+				await pace?.();
+				const { bytesRead } = await file.read(bytes, read, length - read, offset + read);
+				if (!bytesRead) throw new ChangedStage();
+				read += bytesRead;
+			}
+			const chunk = bytes.subarray(0, length);
+			hash.update(chunk);
+			offset += length;
+			if (offset === size && hash.digest("hex") !== digest) throw new ChangedStage();
+			return chunk;
+		},
+	};
+}
+
+export type StageChunks = Awaited<ReturnType<typeof openStageChunks>>;

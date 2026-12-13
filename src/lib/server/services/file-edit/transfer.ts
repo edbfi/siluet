@@ -17,10 +17,8 @@ import {
 	toapisVideoSubmitUrl,
 } from "../../providers/toapis/video";
 import { answeredEarly, UploadTransportError } from "../../providers/upload-post";
+import { ChangedStage, type StageChunks, stageChunkBytes } from "../media-staging/stage-readers";
 import { transportOutcome } from "./upload-policy";
-
-// Bytes copied out of the shared dispatch buffer per pull.
-const chunkBytes = 65_536;
 
 export const uploadEndpoint = (provider: SeedreamProvider, mime: UploadFile["mime"]) =>
 	mime === "audio/wav" && provider === "toapis" ? toapisAudioUploadUrl : fileUploadRoutes[provider];
@@ -47,7 +45,7 @@ export type UploadProgress = {
 };
 
 /**
- * Upload one staged file from the dispatcher's buffer. The body copies the buffer out in
+ * Upload one staged file from a verified buffer or an opened disk copy. It produces
  * small chunks as transport pulls them and stops producing once the request settles, so
  * this resolves only after the body has drained or stopped: the next file can then reuse
  * the buffer without reaching bytes still in flight.
@@ -56,7 +54,7 @@ export async function uploadFile(
 	provider: SeedreamProvider,
 	key: string,
 	file: UploadFile,
-	bytes: Uint8Array<ArrayBuffer>,
+	bytes: Uint8Array<ArrayBuffer> | StageChunks,
 	read: CheckFetch,
 	progress: UploadProgress = {},
 ): Promise<UploadOutcome> {
@@ -66,29 +64,70 @@ export async function uploadFile(
 		`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${uploadFilename(file.mime)}"\r\nContent-Type: ${file.mime}\r\n\r\n`,
 	);
 	const suffix = Buffer.from(`\r\n--${boundary}--\r\n`);
+	const buffered = bytes instanceof Uint8Array;
+	const size = buffered ? bytes.length : file.size;
 	let offset = 0;
+	let diskFailure: UploadOutcome | undefined;
+	let activePull: Promise<void> | undefined;
+	// The stream serializes pulls. Cancellation can resolve read() before the
+	// producer finishes its identity and digest checks. Settle that last pull first.
+	async function stopPulls() {
+		stopped = true;
+		await activePull;
+	}
+	const transportFailure = (error: unknown) =>
+		error instanceof UploadTransportError
+			? transportOutcome(error.failure, error.unsent, produced)
+			: transportOutcome("reset", false, produced);
 	let started = false;
 	let stopped = false;
 	// The producer reached the end of the multipart body.
 	let produced = false;
+	const enqueue = (controller: ReadableStreamDefaultController<Uint8Array>, part: Uint8Array) => {
+		if (stopped) return;
+		controller.enqueue(part);
+		offset += part.length;
+		progress.onSent?.(offset);
+	};
+	const pullDisk = async (controller: ReadableStreamDefaultController<Uint8Array>) => {
+		if (buffered) return;
+		try {
+			if (!started) {
+				await bytes.verify();
+				if (!stopped) {
+					started = true;
+					controller.enqueue(prefix);
+				}
+			} else {
+				const chunk = await bytes.next(new Uint8Array(Math.min(stageChunkBytes, size - offset)));
+				enqueue(controller, chunk);
+			}
+		} catch (error) {
+			diskFailure =
+				error instanceof ChangedStage
+					? { kind: "stage-changed" }
+					: { kind: "unknown", reason: "body-read", row: 12, retry: false };
+			if (!stopped) controller.error(error);
+		}
+	};
 	const body = new ReadableStream<Uint8Array>(
 		{
-			// Nothing is produced before the transport asks: the prefix is the first pull.
 			pull(controller) {
 				if (stopped) {
 					controller.error(new Error("Upload settled."));
 					return;
+				}
+				if (!buffered && (!started || offset < size)) {
+					activePull = pullDisk(controller);
+					return activePull;
 				}
 				if (!started) {
 					started = true;
 					controller.enqueue(prefix);
 					return;
 				}
-				if (offset < bytes.length) {
-					const end = Math.min(offset + chunkBytes, bytes.length);
-					controller.enqueue(bytes.slice(offset, end));
-					offset = end;
-					progress.onSent?.(offset);
+				if (buffered && offset < size) {
+					enqueue(controller, bytes.slice(offset, Math.min(offset + stageChunkBytes, size)));
 					return;
 				}
 				controller.enqueue(suffix);
@@ -109,26 +148,34 @@ export async function uploadFile(
 			headers: {
 				Authorization: `Bearer ${key}`,
 				"content-type": `multipart/form-data; boundary=${boundary}`,
-				"content-length": String(prefix.length + bytes.length + suffix.length),
+				"content-length": String(prefix.length + size + suffix.length),
 			},
 			body,
 		});
 		// Whether the body was complete when the response headers arrived, not after its JSON
 		// was read: the pinned transport buffers the response first and says so.
 		const complete = produced && !answeredEarly(response);
+		if (!buffered) await stopPulls();
 		const interpret = provider === "poyo" ? interpretPoyoUpload : interpretToapisUpload;
 		const outcome = interpret(response.status, parseJson(await response.bytes()), file);
+		if (diskFailure && (diskFailure.kind === "stage-changed" || outcome.kind !== "rejected"))
+			return diskFailure;
 		// A success before the whole body was produced cannot describe the reviewed file: row 4.
 		return complete || outcome.kind === "rejected" || outcome.kind === "unknown"
 			? outcome
 			: transportOutcome("reset", false, false);
 	} catch (error) {
-		return error instanceof UploadTransportError
-			? transportOutcome(error.failure, error.unsent, produced)
-			: transportOutcome("reset", false, produced);
+		if (!buffered) await stopPulls();
+		if (diskFailure)
+			return {
+				...diskFailure,
+				...(error instanceof UploadTransportError && error.unsent && { sent: false }),
+			};
+		return transportFailure(error);
 	} finally {
-		// From here on, no chunk of this buffer reaches the body.
+		// In-flight reads settle before the attempt gives back its descriptor.
 		stopped = true;
+		if (!buffered) await bytes.close().catch(() => {});
 	}
 }
 

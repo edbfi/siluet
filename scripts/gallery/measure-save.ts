@@ -252,7 +252,11 @@ async function workerSaves(
 	concurrency: Concurrency,
 	stages: Record<string, number>,
 	job: ProfileJob,
-	verifying?: { path?: string; start: (isActive: () => boolean, order: number) => void },
+	verifying?: {
+		path?: string;
+		synchronize?: boolean;
+		start: (isActive: () => boolean, order: number) => void;
+	},
 	members = 0,
 ) {
 	const ids = paths.map(() => crypto.randomUUID());
@@ -279,6 +283,17 @@ async function workerSaves(
 	const verifications = counter(concurrency, "verifications");
 	// Follow the selected transfer's buffer into verification without retaining it for sampling.
 	const target = verifying?.path === undefined ? undefined : new WeakSet<Buffer>();
+	// In the S2 fixture both transfer buffers must be resident before the Adam7 decode.
+	// Publishing the other image first would hold a database write during HTTP authentication.
+	const pair = verifying?.synchronize
+		? { downloaded: Promise.withResolvers<void>(), verifying: Promise.withResolvers<void>() }
+		: undefined;
+	const deadlineSignal = pair && AbortSignal.timeout(15_000);
+	const releasePair = () => {
+		pair?.downloaded.resolve();
+		pair?.verifying.resolve();
+	};
+	deadlineSignal?.addEventListener("abort", releasePair, { once: true });
 	let verified = 0;
 	const autoSave = modules.createAutoSave(installation, {
 		readForSave: async () => {
@@ -289,15 +304,25 @@ async function workerSaves(
 		transferImage: (...args) => {
 			const transfer = () => transfers.around(() => modules.downloadImage(...args));
 			const downloaded = perSet?.get(setOf(args[0]))?.around(transfer) ?? transfer();
-			if (!target || files.get(setOf(args[0])) !== verifying?.path) return downloaded;
-			return downloaded.then((bytes) => {
-				target.add(bytes);
+			if (!target) return downloaded;
+			const selected = files.get(setOf(args[0])) === verifying?.path;
+			return downloaded.then(async (bytes) => {
+				if (selected) target.add(bytes);
+				if (pair) {
+					if (selected) await pair.downloaded.promise;
+					else {
+						pair.downloaded.resolve();
+						await pair.verifying.promise;
+					}
+					deadlineSignal?.throwIfAborted();
+				}
 				return bytes;
 			});
 		},
 		verify: (...args) =>
 			verifications.around(() => {
 				const number = ++verified;
+				pair?.verifying.resolve();
 				if (!target || target.has(args[0]))
 					verifying?.start(() => verifications.running === 1 && verified === number, number);
 				return timed(stages, `verify${number}`, () => modules.verifyImage(...args));
@@ -328,6 +353,7 @@ async function workerSaves(
 		}
 	} finally {
 		await autoSave.close();
+		deadlineSignal?.removeEventListener("abort", releasePair);
 	}
 }
 
@@ -620,7 +646,8 @@ async function seedSaved(modules: Modules, installation: RuntimeInstallation, pa
 	const mimes = { png: "image/png", jpeg: "image/jpeg", webp: "image/webp" } as const;
 	const mime = mimes[format as keyof typeof mimes];
 	if (!mime) throw new Error("The read fixture is not a Gallery image.");
-	const bytes = Buffer.from(await Bun.file(path).arrayBuffer());
+	const seed = await Bun.file(path).arrayBuffer();
+	const bytes = Buffer.from(seed);
 	const digest = createHash("sha256").update(bytes).digest("hex");
 	if (
 		(await modules.galleryStorage(installation).publish(id, token, bytes, {
@@ -630,6 +657,9 @@ async function seedSaved(modules: Modules, installation: RuntimeInstallation, pa
 		})) !== "saved"
 	)
 		throw new Error("The read fixture was not saved.");
+	// Publication owns the file now. Release the setup copy before the four
+	// measured reads, whose buffers follow the normal response lifetime.
+	seed.transfer(0);
 	return { id, digest };
 }
 
@@ -849,6 +879,7 @@ export async function measureGalleryContention(
 	gallery: ReturnType<Modules["createGallery"]>,
 	[png, adam7, saved]: [png: string, adam7: string, saved: string],
 	prepareCleanup: () => Promise<string>,
+	{ synchronize = false } = {},
 ) {
 	let preparationVerification = 0;
 	let preparedDuringVerify = false;
@@ -869,7 +900,7 @@ export async function measureGalleryContention(
 			return outcome;
 		},
 		// The upload and commit need the longer Adam7 verification even if PNG verifies first.
-		{ prepareDuring: adam7 },
+		{ prepareDuring: { path: adam7, synchronize } },
 	);
 	const concurrency: Concurrency = {
 		...result.concurrency,
@@ -891,7 +922,7 @@ async function combinedGallery(
 	{
 		checkDecodeOverlap = false,
 		prepareDuring,
-	}: { checkDecodeOverlap?: boolean; prepareDuring?: string } = {},
+	}: { checkDecodeOverlap?: boolean; prepareDuring?: { path: string; synchronize: boolean } } = {},
 ) {
 	const readPath = paths[2];
 	const concurrency: Concurrency = {};
@@ -927,7 +958,7 @@ async function combinedGallery(
 				stages,
 				job,
 				{
-					path: prepareDuring,
+					...prepareDuring,
 					start: (isVerifying, verification) => {
 						if (cleaning) return;
 						const isOverlapping = () => isVerifying() && reads.running === 2;

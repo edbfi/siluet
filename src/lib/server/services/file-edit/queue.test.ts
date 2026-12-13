@@ -82,7 +82,7 @@ test("one claim returns while upload is pending, keeps the reviewed key and repl
 			async upload(_provider, key, _stage, body) {
 				received.push(key);
 				posts.push("upload");
-				expect([...body]).toEqual([...bytes]);
+				expect(body).toEqual(bytes);
 				started.resolve();
 				await release.promise;
 				return { kind: "ready", url: "https://storage.example.org/ref" };

@@ -1,6 +1,6 @@
 import { maxWavAttachedBytes, WavPreparationError } from "./wav";
 
-/** Read a W1 request body under the preparation slot, with one full-size allocation. */
+/** In-memory W1 measurement baseline. The streamed listener uses createSourceReceiver. */
 export async function readWavAttachment(
 	{
 		body,

@@ -1,8 +1,12 @@
 import { expect, test } from "bun:test";
+import { mkdtemp, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileUploadRoutes } from "../../../shared/image-studio/file-edit";
 import type { CheckFetch } from "../../providers/connection-check";
 import type { Send } from "../../providers/file-post";
 import { pinUploadPost } from "../../providers/upload-post";
+import { openStageChunks, stageReaders } from "../media-staging/stage-readers";
 import { uploadFile } from "./transfer";
 import { uploadBounds } from "./upload-policy";
 
@@ -256,3 +260,71 @@ test("against a slow loopback provider, the body is produced before the receipt 
 		server.stop(true);
 	}
 });
+
+test.each([
+	{ status: 401, expected: { kind: "rejected", reason: "authorization" } },
+	{ status: 503, expected: { kind: "unknown", reason: "body-read", row: 12, retry: false } },
+])(
+	"a disk read failure preserves confirmed rejections and stops the upload ($status)",
+	async ({ status, expected }) => {
+		const disk = {
+			async verify() {},
+			async next(): Promise<never> {
+				throw new Error("EIO");
+			},
+			async close() {},
+		};
+		const result = await uploadFile("poyo", "fixture", file(1), disk, async (_url, init) => {
+			await expect(new Response(init.body).bytes()).rejects.toThrow();
+			return Response.json({ success: false, code: status }, { status });
+		});
+		expect(result).toEqual(expected);
+	},
+);
+
+test.each(["drain", "cancel"])(
+	"a streamed digest mismatch withholds the final file pull and overrides the reply (%s)",
+	async (mode) => {
+		const directory = await mkdtemp(join(tmpdir(), "siluet-transfer-"));
+		try {
+			const path = join(directory, "copy");
+			await Bun.write(path, new Uint8Array(65_537).fill(7));
+			const info = await stat(path, { bigint: true });
+			const readers = stageReaders(path, info, () => {});
+			const finalRead = Promise.withResolvers<void>();
+			let pulls = 0;
+			const opened = await openStageChunks(readers, Number(info.size), "0".repeat(64), async () => {
+				if (++pulls === 2) finalRead.resolve();
+			});
+			try {
+				const seen: number[] = [];
+				const early: CheckFetch = async (_url, init) => {
+					if (!(init.body instanceof ReadableStream)) throw new Error("Missing multipart body");
+					const body = init.body.getReader();
+					try {
+						expect((await body.read()).done).toBe(false); // multipart prefix
+						seen.push((await body.read()).value?.length ?? 0);
+						const last = body.read();
+						if (mode === "cancel") {
+							await finalRead.promise;
+							await body.cancel();
+							await last;
+							return Response.json({}, { status: 503 });
+						}
+						await expect(last).rejects.toThrow("Staged file changed.");
+						return accepted(Number(info.size));
+					} finally {
+						body.releaseLock();
+					}
+				};
+				const result = await uploadFile("poyo", "fixture", file(Number(info.size)), opened, early);
+				expect(result).toEqual({ kind: "stage-changed" });
+				expect(seen).toEqual([65_536]);
+			} finally {
+				await readers.retire();
+			}
+		} finally {
+			await rm(directory, { recursive: true, force: true });
+		}
+	},
+);

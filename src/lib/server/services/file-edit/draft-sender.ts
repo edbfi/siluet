@@ -101,8 +101,8 @@ export function createDraftSender(
 			);
 			const changed = await held.check?.(started ? index : undefined);
 			if (changed != null) return await reject("stage-changed", files[changed]?.position);
-			const bytes = await held.next(index).catch(() => undefined);
-			if (!bytes) return await reject("stage-changed");
+			const source = held.stream?.(index) ?? (await held.next(index).catch(() => undefined));
+			if (!source) return await reject("stage-changed");
 			if (!signal?.aborted && !assigned.some((s) => s.file !== position && s.granted_to === id))
 				await onFirstGrant?.();
 			const urls = draft.slots.flatMap((s) => (s.kind === "url" ? [s.url.trim()] : []));
@@ -139,7 +139,7 @@ export function createDraftSender(
 					urls: () => urls,
 					upload,
 				},
-				{ position, stage, bytes },
+				{ position, stage, source },
 			);
 			if (result.kind === "stop") return await copy.finish(result);
 			const use = receiptUse(provider, result, now());

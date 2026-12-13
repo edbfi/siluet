@@ -49,7 +49,6 @@ export class WavPreparationError extends Error {
 
 function pcm(format: Buffer, dataBytes: number) {
 	const size = format.length;
-	if (size !== 16 && size !== 18 && size !== 40) throw new WavPreparationError("pcm");
 	const tag = format.readUInt16LE(0);
 	const channels = format.readUInt16LE(2);
 	const sampleRate = format.readUInt32LE(4);
@@ -98,45 +97,45 @@ function pcm(format: Buffer, dataBytes: number) {
 	};
 }
 
-/** Views into the source keep inspection independent of the size of discarded chunks. */
-function inspect(input: Uint8Array<ArrayBuffer>) {
-	if (input.length > maxWavAttachedBytes) throw new WavPreparationError("attached-size");
-	const bytes = Buffer.from(input.buffer, input.byteOffset, input.byteLength);
-	if (
-		bytes.length < 12 ||
-		bytes.toString("latin1", 0, 4) !== "RIFF" ||
-		bytes.toString("latin1", 8, 12) !== "WAVE"
-	) {
+type Region = { start: number; size: number };
+
+/** The RIFF parser asks for headers and small fields only, for both memory and disk. */
+export function* wavLayout(length: number): Generator<Region, WavLayout, Buffer> {
+	if (length > maxWavAttachedBytes) throw new WavPreparationError("attached-size");
+	if (length < 12) throw new WavPreparationError("format");
+	const riff = yield { start: 0, size: 12 };
+	if (riff.toString("latin1", 0, 4) !== "RIFF" || riff.toString("latin1", 8, 12) !== "WAVE")
 		throw new WavPreparationError("format");
-	}
-	if (bytes.readUInt32LE(4) !== bytes.length - 8) throw new WavPreparationError("structure");
+	if (riff.readUInt32LE(4) !== length - 8) throw new WavPreparationError("structure");
 	let format: Buffer | undefined;
-	let data: Buffer | undefined;
+	let data: Region | undefined;
 	let chunks = 0;
 	let offset = 12;
-	while (offset < bytes.length) {
-		if (++chunks > maxChunks || bytes.length - offset < 8)
-			throw new WavPreparationError("structure");
-		const id = bytes.toString("latin1", offset, offset + 4);
-		const size = bytes.readUInt32LE(offset + 4);
+	while (offset < length) {
+		if (++chunks > maxChunks || length - offset < 8) throw new WavPreparationError("structure");
+		const header = yield { start: offset, size: 8 };
+		const id = header.toString("latin1", 0, 4);
+		const size = header.readUInt32LE(4);
 		const start = offset + 8;
 		const end = start + size;
 		offset = end + (size % 2);
-		if (offset > bytes.length) throw new WavPreparationError("structure");
+		if (offset > length) throw new WavPreparationError("structure");
 
 		switch (id) {
 			case "fmt ":
 				if (format) throw new WavPreparationError("structure");
-				format = bytes.subarray(start, end);
+				if (size !== 16 && size !== 18 && size !== 40) throw new WavPreparationError("pcm");
+				format = yield { start, size };
 				break;
 			case "data":
-				if (!format || data || (size % 2 && bytes[end] !== 0))
+				if (!format || data) throw new WavPreparationError("structure");
+				if (size % 2 && (yield { start: end, size: 1 })[0] !== 0)
 					throw new WavPreparationError("structure");
-				data = bytes.subarray(start, end);
+				data = { start, size };
 				break;
 			case "LIST":
 				if (size < 4) throw new WavPreparationError("structure");
-				if (bytes.toString("latin1", start, start + 4) === "wavl")
+				if ((yield { start, size: 4 }).toString("latin1") === "wavl")
 					throw new WavPreparationError("playback");
 				break;
 			case "ds64":
@@ -146,7 +145,52 @@ function inspect(input: Uint8Array<ArrayBuffer>) {
 		}
 	}
 	if (!format || !data) throw new WavPreparationError("structure");
-	return { format, data, chunks, facts: pcm(format, data.length) };
+	return { format, data, chunks, facts: pcm(format, data.size) };
+}
+
+export type WavLayout = {
+	format: Buffer;
+	data: Region;
+	chunks: number;
+	facts: ReturnType<typeof pcm>;
+};
+
+function inspect(input: Uint8Array<ArrayBuffer>) {
+	const bytes = Buffer.from(input.buffer, input.byteOffset, input.byteLength);
+	const parser = wavLayout(bytes.length);
+	let step = parser.next();
+	while (!step.done) {
+		const { start, size } = step.value;
+		step = parser.next(bytes.subarray(start, start + size));
+	}
+	const { data, ...fields } = step.value;
+	return { ...fields, data: bytes.subarray(data.start, data.start + data.size) };
+}
+
+/** The RIFF and chunk headers, up to the start of the sample payload. */
+export function wavHeader(format: Buffer, dataSize: number) {
+	const header = Buffer.alloc(28 + format.length);
+	header.write("RIFF", 0);
+	header.writeUInt32LE(header.length + dataSize + (dataSize % 2) - 8, 4);
+	header.write("WAVEfmt ", 8);
+	header.writeUInt32LE(format.length, 16);
+	header.set(format, 20);
+	const dataHeader = 20 + format.length;
+	header.write("data", dataHeader);
+	header.writeUInt32LE(dataSize, dataHeader + 4);
+	return header;
+}
+
+export function verifyWavLayout(
+	source: Pick<WavLayout, "format" | "facts">,
+	cleaned: Pick<WavLayout, "format" | "facts" | "chunks">,
+) {
+	if (
+		cleaned.chunks !== 2 ||
+		!source.format.equals(cleaned.format) ||
+		source.facts.frames !== cleaned.facts.frames
+	)
+		throw new WavPreparationError("verification");
 }
 
 function sha256(bytes: Uint8Array) {
@@ -161,14 +205,8 @@ function verify(source: ReturnType<typeof inspect>, output: Uint8Array<ArrayBuff
 		if (error instanceof WavPreparationError) throw new WavPreparationError("verification");
 		throw error;
 	}
-	if (
-		cleaned.chunks !== 2 ||
-		!source.format.equals(cleaned.format) ||
-		source.facts.frames !== cleaned.facts.frames ||
-		sha256(source.data) !== sha256(cleaned.data)
-	) {
-		throw new WavPreparationError("verification");
-	}
+	verifyWavLayout(source, cleaned);
+	if (sha256(source.data) !== sha256(cleaned.data)) throw new WavPreparationError("verification");
 }
 
 export function verifyCleanedWav(source: Uint8Array<ArrayBuffer>, output: Uint8Array<ArrayBuffer>) {
@@ -203,15 +241,9 @@ export function prepareWav(
 	let bytes = input;
 	if (clean) {
 		const output = Buffer.alloc(size);
-		output.write("RIFF", 0);
-		output.writeUInt32LE(size - 8, 4);
-		output.write("WAVEfmt ", 8);
-		output.writeUInt32LE(format.length, 16);
-		output.set(format, 20);
-		const dataHeader = 20 + format.length;
-		output.write("data", dataHeader);
-		output.writeUInt32LE(data.length, dataHeader + 4);
-		output.set(data, dataHeader + 8);
+		const header = wavHeader(format, data.length);
+		output.set(header);
+		output.set(data, header.length);
 		verify(source, output);
 		bytes = output;
 	}

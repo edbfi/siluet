@@ -198,7 +198,6 @@ export function fileDispatcher(
 		const ready = await (async () => {
 			try {
 				if (referenceFiles && !live.validateTemplate?.()) return await halt({ stop: "unusable" });
-				if (referenceFiles && !held.check) return await stageChanged(live.files[0]?.position);
 				if (held.check) {
 					const changed = await held.check();
 					if (changed !== null)
@@ -207,6 +206,8 @@ export function fileDispatcher(
 								planned.find(({ handle }) => handle === changed)?.position ??
 								live.files[changed]?.position,
 						);
+				} else if (referenceFiles || planned.some(({ handle }) => held.stream?.(handle))) {
+					return await stageChanged(live.files[0].position);
 				}
 				if (closing()) return await halt({ stop: "interrupted" });
 				const job = await jobs.get(id);
@@ -230,8 +231,8 @@ export function fileDispatcher(
 						expiredLink(overdue.slot);
 						return await halt({ stop: overdue.reason, slot: overdue.slot });
 					}
-					const bytes = await held.next(handle).catch(() => null);
-					if (!bytes) return await stageChanged(position);
+					const source = held.stream?.(handle) ?? (await held.next(handle).catch(() => undefined));
+					if (!source) return await stageChanged(position);
 					const uploaded = await uploadWithRetries(
 						{
 							db,
@@ -255,7 +256,7 @@ export function fileDispatcher(
 							expiredLink,
 							urls: () => [...sent.keys()],
 						},
-						{ position, stage, bytes },
+						{ position, stage, source },
 					);
 					if (uploaded.kind === "stop") return await halt(uploaded.end);
 					const { verdict, pendingHold } = uploaded;

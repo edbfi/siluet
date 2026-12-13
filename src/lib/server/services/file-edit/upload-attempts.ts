@@ -26,6 +26,7 @@ import {
 } from "../../providers/upload-post";
 import { unsafeUploadText } from "../diagnostics/links";
 import type { RecordInput } from "../diagnostics/redaction";
+import { ChangedStage, type StageChunks } from "../media-staging/stage-readers";
 import type { draftAttempts } from "./draft-attempts";
 import { fileSendBoundary } from "./send-boundary";
 import { type UploadProgress, uploadEndpoint } from "./transfer";
@@ -51,7 +52,7 @@ export type Upload = (
 	provider: SeedreamProvider,
 	key: string,
 	file: Pick<StagedMediaDescriptor, "mime" | "size">,
-	bytes: Uint8Array<ArrayBuffer>,
+	bytes: Uint8Array<ArrayBuffer> | StageChunks,
 	read: CheckFetch,
 	progress: UploadProgress,
 ) => Promise<UploadOutcome>;
@@ -147,19 +148,23 @@ type BoundaryStop =
  */
 export async function uploadWithRetries(
 	ctx: UploadContext,
-	file: { position: number; stage: StagedMediaDescriptor; bytes: Uint8Array<ArrayBuffer> },
+	file: {
+		position: number;
+		stage: StagedMediaDescriptor;
+		source: Uint8Array<ArrayBuffer> | (() => Promise<StageChunks>);
+	},
 ): Promise<UploadRun> {
 	const { db, owner, id, provider, now, record, copy } = ctx;
-	const { position, stage, bytes } = file;
+	const { position, stage, source } = file;
 	const phases = fileAttemptStore(db, owner);
 	const endpoint = uploadEndpoint(provider, stage.mime);
-	const bounds = uploadBounds(provider, bytes.length);
+	const bounds = uploadBounds(provider, stage.size);
 	const base = {
 		position,
 		...(copy && { copy: copy.number }),
 		files: ctx.files,
 		mime: stage.mime,
-		bytes: bytes.length,
+		bytes: stage.size,
 	};
 	// A provider can echo GIF metadata in any response field. Keep only the upload facts
 	// Siluet records or classifies itself, in either preparation mode.
@@ -216,9 +221,14 @@ export async function uploadWithRetries(
 			if (value !== undefined && value !== null) kept[name] = value;
 		if (unsafe) kept.providerTextWithheld = true;
 		const response = facts !== null && responded(facts);
+		// A local read failure belongs in a support report only if a send remains uncertain.
+		const local =
+			(detail.reason === "body-read" || detail.reason === "stage-changed") &&
+			detail.sent === false &&
+			!sent;
 		record({
 			type,
-			provider,
+			...(!local && { provider }),
 			model: ctx.model,
 			operation: ctx.operation,
 			ids: { job: id, request: crypto.randomUUID() },
@@ -254,7 +264,7 @@ export async function uploadWithRetries(
 	): UploadRun => {
 		event("upload.failed", facts, attempt, {
 			reason,
-			...(end.outcome && { outcome: end.outcome }),
+			...(end.outcome && { outcome: end.unsent && !sent ? "unsent" : end.outcome }),
 			...detail,
 		});
 		return { kind: "stop", end };
@@ -308,7 +318,7 @@ export async function uploadWithRetries(
 	const wait = async (until: number, kind: "window" | "hold" | "backoff") => {
 		ctx.progress.wait(id, {
 			position,
-			total: bytes.length,
+			total: stage.size,
 			attempt: Math.min(sent + 1, sentAttemptLimit),
 			wait: kind,
 			until,
@@ -369,6 +379,22 @@ export async function uploadWithRetries(
 			});
 			continue;
 		}
+		const gateStop = between();
+		if (gateStop) return gateStop;
+		let bytes: Uint8Array<ArrayBuffer> | StageChunks;
+		try {
+			bytes = typeof source === "function" ? await source() : source;
+		} catch (error) {
+			const changed = error instanceof ChangedStage;
+			return stop(
+				changed ? { stop: "stage-changed", slot: position } : interrupted(),
+				null,
+				null,
+				changed ? "stage-changed" : "body-read",
+				sent ? { outcome: "unknown" } : { outcome: "unsent", sent: false },
+			);
+		}
+		const disk = bytes instanceof Uint8Array ? undefined : bytes;
 		// 3. The send boundary rechecks the hold, cooldown and window under the lock.
 		const guard = guardFilePost(read, (): BoundaryStop | undefined =>
 			ctx.closing() || copy?.expired(now())
@@ -403,7 +429,7 @@ export async function uploadWithRetries(
 			() => {
 				const sink = ctx.progress.start(id, {
 					position,
-					total: bytes.length,
+					total: stage.size,
 					attempt: sent + 1,
 				});
 				return ctx.upload(provider, ctx.key, stage, bytes, guard.read, {
@@ -422,9 +448,13 @@ export async function uploadWithRetries(
 					if (windowStart !== null) await undoPoyoUploadStart(tx, windowStart, at);
 				},
 			},
-		);
+		).catch(async (error) => {
+			await disk?.close().catch(() => {});
+			throw error;
+		});
 		if (handoff.stop) {
 			copy?.refused();
+			await disk?.close().catch(() => {});
 			const reason = handoff.stop.reason;
 			// A gate that closed meanwhile is a wait, and the next attempt pins afresh.
 			if (reason === "cooldown" || reason === "hold" || reason === "window") continue;
@@ -443,7 +473,8 @@ export async function uploadWithRetries(
 			ctx.signal,
 		);
 		judge(facts);
-		const unsent = outcome.kind === "unknown" && outcome.sent === false;
+		const unsent =
+			(outcome.kind === "unknown" || outcome.kind === "stage-changed") && outcome.sent === false;
 		if (!unsent) sent = attempt;
 		const spent = charge(!unsent);
 		// Every response may carry a hold, even on a file's final attempt.
@@ -473,6 +504,22 @@ export async function uploadWithRetries(
 				pendingHold = holdUntil;
 			}
 		}
+		if (outcome.kind === "stage-changed")
+			return stop(
+				{
+					stop: "stage-changed",
+					pendingHold,
+					slot: position,
+					outcome: "unknown",
+					unsent,
+					windowStart,
+					attemptStart,
+				},
+				facts,
+				unsent ? null : attempt,
+				"stage-changed",
+				{ ...detail, ...(unsent && { sent: false }) },
+			);
 		if (outcome.kind === "ready") {
 			return {
 				...outcome,

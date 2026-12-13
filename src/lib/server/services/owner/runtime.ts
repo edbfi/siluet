@@ -21,7 +21,8 @@ import { recordUploadLine } from "../file-edit/waiting-line";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
-import { createMediaPreparation, createWavPreparation } from "../media-cleanup/preparation";
+import { createMediaPreparation } from "../media-cleanup/preparation";
+import { createStreamedWavPreparation } from "../media-cleanup/wav-preparation";
 import { createScratchPool } from "../media-staging/scratch";
 import { createStages } from "../media-staging/stages";
 import { createClaimAdmission, promptClaims } from "../prompts/claims";
@@ -101,7 +102,9 @@ async function openOwner(dev: boolean) {
 		const shutdown = new AbortController();
 		const claimAdmission = createClaimAdmission(shutdown.signal);
 		const prompts = promptClaims(claimAdmission, promptStore);
-		const stages = createStages(await scratch.scope("image"));
+		const stages = createStages(await scratch.scope("image"), {
+			streamed: await scratch.streamed(),
+		});
 		// Owner changes that remove sessions also retire their bearers and staged copies, in
 		// the storage turn that committed them.
 		const bearers = createBearers();
@@ -122,7 +125,7 @@ async function openOwner(dev: boolean) {
 			shutdown: shutdown.signal,
 			readCleaning: cleaning.read,
 		});
-		const prepareLocalWav = createWavPreparation(installation, {
+		const prepareLocalWav = await createStreamedWavPreparation(installation, scratch, {
 			shutdown: shutdown.signal,
 			readCleaning: cleaning.read,
 		});
@@ -262,6 +265,7 @@ async function openOwner(dev: boolean) {
 					await claimAdmission.close();
 					// File Queue stops admitting at once; claimed file and job dispatches drain together.
 					await Promise.all([files.close(), jobs.close()]);
+					await Promise.all(runtimeEntry(installation).sourceReceives);
 					await runtimeEntry(installation).preparation?.settled;
 					await stages.close();
 					// Active saves give their claims back before storage closes.

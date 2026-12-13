@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import sharp from "sharp";
 import type { qwenWebpProfile } from "../../../shared/image-studio/local-webp";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
-import type { PreparedStageMedia, WavStageProfile } from "../../../shared/media-staging/descriptor";
+import type { PreparedStageMedia } from "../../../shared/media-staging/descriptor";
 import { maxLocalWebpBytes } from "../../../shared/media-staging/limits";
 import { mediaCleaning } from "../../db/media-cleaning";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
@@ -12,8 +12,6 @@ import { cleanJpeg, JpegCleanupError } from "./jpeg";
 import { type VerifiedOriginal, verifyOriginal } from "./original";
 import { cleanPng, PngCleanupError } from "./png";
 import { failure, maxPreparationBytes, mediaMime, PreparationError } from "./preparation-bytes";
-import { maxWavAttachedBytes, prepareWav, WavPreparationError } from "./wav";
-import { readWavAttachment } from "./wav-attachment";
 import { prepareWebp } from "./webp";
 
 // libvips' operation cache would retain decoded pixels between requests. Disable it
@@ -138,7 +136,6 @@ function createPreparationSlot(
 		commit: (media: M, stop: PreparationStop) => Promise<T>,
 		profile: {
 			limit: number;
-			read?: (stop: PreparationStop) => Promise<Uint8Array>;
 			received?: (input: Uint8Array) => void;
 			process: (
 				input: Uint8Array,
@@ -190,10 +187,9 @@ function createPreparationSlot(
 					? source
 					: // A cancelled body read holds no native work, so it need not hold the slot.
 						await Promise.race([
-							profile.read?.(stop) ??
-								readBounded(source, profile.limit, check, stopped).catch((error) => {
-									throw error instanceof BodyLimitError ? profile.stop("limit") : error;
-								}),
+							readBounded(source, profile.limit, check, stopped).catch((error) => {
+								throw error instanceof BodyLimitError ? profile.stop("limit") : error;
+							}),
 							interrupted,
 						]);
 			check();
@@ -300,62 +296,6 @@ export function createMediaPreparation(
 									transform: cleaned.transform === "original" ? "original" : "none",
 								};
 					return media;
-				},
-			},
-			noted,
-		);
-}
-
-export type PreparedWav = PreparedStageMedia<WavStageProfile>;
-
-export function createWavPreparation(installation: RuntimeInstallation, options?: SlotOptions) {
-	const prepare = createPreparationSlot(installation, options);
-	return <T>(
-		source: ReadableStream<Uint8Array<ArrayBuffer>>,
-		signal: AbortSignal,
-		commit: (media: PreparedWav, stop: PreparationStop) => Promise<T>,
-		received: () => void,
-		headers: Headers,
-		noted?: NoteSetting,
-	) =>
-		prepare(
-			source,
-			signal,
-			commit,
-			{
-				limit: maxWavAttachedBytes,
-				read: (stop) => readWavAttachment({ body: source, headers }, stop),
-				received(input) {
-					received();
-					if (mediaMime(input) !== "audio/wav") throw new WavPreparationError("format");
-				},
-				stop: (code) => new WavPreparationError(code === "limit" ? "attached-size" : code),
-				failed: (error) =>
-					error instanceof WavPreparationError ? error : new WavPreparationError("failed"),
-				async process(input, cleaning, stop) {
-					const {
-						duration,
-						sampleRate,
-						bitsPerSample,
-						channels,
-						bytes,
-						digest,
-						size,
-						mime,
-						transform,
-					} = prepareWav(exact(input), { ...stop, clean: cleaning.enabled });
-					return {
-						bytes,
-						digest,
-						size,
-						mime,
-						transform,
-						revision: cleaning.revision,
-						wav: { duration, sampleRate, bitsPerSample, channels },
-						rotated: false,
-						width: 0,
-						height: 0,
-					};
 				},
 			},
 			noted,

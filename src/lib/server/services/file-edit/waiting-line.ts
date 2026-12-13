@@ -114,6 +114,7 @@ export function fileWaitingLine(
 			await claim.run({
 				check: claim.held.check,
 				next: claim.held.next,
+				stream: claim.held.stream,
 				release,
 				transferSettled: () => releaseSlot(provider, id),
 			});
@@ -153,6 +154,7 @@ export function fileWaitingLine(
 		}
 		if (closing() || !waiting.length) return;
 		const blocked = await attempts.restoreHolds(now());
+		let bufferWaiting = false;
 		for (const { id, provider, current, until } of waiting) {
 			if (!current) continue;
 			if (slots.has(provider) || heads.has(provider)) continue;
@@ -165,10 +167,13 @@ export function fileWaitingLine(
 				next = Math.min(next, until);
 				continue;
 			}
-			// Both providers compete in claim order once they are eligible for their own slot.
-			// Hold this order while a committed claim hands off its stages or waits for buffer.
+			// Keep buffer FIFO even while an earlier claim hands off its stages.
+			// A streamed-only head on the other provider needs no place in that queue.
 			const claim = claims.get(id);
-			if (!claim?.held.tryBuffer()) break;
+			if (!claim || (claim.held.bufferBytes > 0 && (bufferWaiting || !claim.held.tryBuffer()))) {
+				bufferWaiting = true;
+				continue;
+			}
 			let granted = false;
 			try {
 				granted = await store.grant(id, provider, now, closing);
