@@ -102,7 +102,7 @@ Another operation in a verified family becomes **contract-covered** once it pass
 
 - D4 allows the operation.
 - The price is known (a published maximum counts), or the creator accepts an unknown one.
-- A qualified Save check (D5 or D6) covers the output. Otherwise Siluet fails closed.
+- A qualified Save check (D5, D6 or the [D9 original delivery path](#keep-the-original)) covers the output. Otherwise Siluet fails closed.
 - On ToAPIs, the key's inventory lists the model.
 
 Review names the verified model on the same path and the schema date, and states that the model was not tested individually.
@@ -390,6 +390,12 @@ Every completed result is downloaded into the private Gallery in the data folder
 
 Amended on 2026-11-30 by the orchestrator under the owner's delegation. The orchestrator settled the shutdown behavior on 2026-12-01. Reason: G13b raises a single save's peak about 3×, and a crash during a save would repeat on every boot with no UI lever. A clean stop waits for a verification already running, up to 13 s at 8K, so a service manager with a shorter stop grace (Docker's default 10 s) can leave that save's claim to count one try; `saveTryLimit` and Retry bound it.
 
+### Keep the original
+
+On 2026-12-13 the owner approved [separate original capture and previews](SPEC-gallery-originals.md). A provider can charge for a result outside the dimensions or codecs we predicted. Keep complete deliveries privately for offline export and limit the work of decoding and displaying them. Ten edits should load ten small tiles. Preserve D1 browser authentication and the provider delivery checks.
+
+As each path qualifies, this supersedes D5 and D6 refusal solely for preview limits, and D2 and D11's requirement to predict maximum output sizes for that path. D5 and D6 still govern verification. Existing limits and coverage holds stay in force until the corresponding built-app and resource checks pass.
+
 ## D10 · Cleaning is a standing opt-out
 
 Siluet cleans every attached file automatically (owner decision 2026-11-22). The owner can turn this off in Settings or during setup. The choice is a revisioned setting that Review binds like spending consent. It is never a fallback. A preparation failure blocks Queue, and a declined file is never sent. An original image must meet its [qualified still SDR profile](SPEC-provider-media-cleanup.md#supported-media) and pass a bounded full decode. A change retires staged copies and unconsumed file Reviews. Claimed jobs keep what they reviewed.
@@ -401,6 +407,8 @@ The [Bria still WebP slice](SPEC-catalog-engine.md#local-webp-on-poyoai-bria-rmb
 ## D11 · v0.1.0 waits for full D2 coverage
 
 Approved by the owner on 2026-11-24 as a scoped preview and revised by the owner on 2026-11-26: the first release, v0.1.0, ships the complete feature set, so it waits for D2 coverage of a dated baseline under the [coverage acceptance](SPEC.md#d2-coverage-acceptance). GitHub generates the change list from the merged pull requests; there is no CHANGELOG file. Release preparation adds short hand-written notes that also name each listed gap and the provider-unsupported pairs. `package.json` on `main` already reads `0.1.0`; it becomes the release only when tagged. The GitHub release is titled `v0.1.0` and its tag is `0.1.0`, the owner's convention (2026-11-25). The orchestrator prepares the release and the owner tags it. v1.0 still means D2 is complete for a dated baseline under the coverage acceptance, or the owner approves a scope change (owner delegated 2026-11-24; council recommendation). v0.1.0 now needs that coverage too.
+
+Apply [D9](#keep-the-original) to output coverage only after original capture and offline export qualify. Real-sample requirements still apply to verification and playback.
 
 Tag only when every gate holds:
 
