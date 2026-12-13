@@ -16,7 +16,16 @@ checkPublicAssets("static");
 
 const bunAdapter = adapter({ envPrefix: serverEnvPrefix, serverOptions });
 
+// The root layout imports StudioShell on every route. Co-locate its static dependencies
+// to avoid fetching many small chunks. Keep the layout outside the group and the shell's
+// static imports free of $app/* and Kit runtime modules. SvelteKit must initialize its
+// payload before loading the client runtime.
+const shell = { name: "shell", test: /\/src\/lib\/components\/workspace\/StudioShell\.svelte$/ };
+
 export default defineConfig({
+	environments: {
+		client: { build: { rolldownOptions: { output: { codeSplitting: { groups: [shell] } } } } },
+	},
 	plugins: [
 		guardPublicAssets("static"),
 		refuseStorageAliases(),
