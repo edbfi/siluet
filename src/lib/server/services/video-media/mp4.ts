@@ -4,10 +4,11 @@ import { check } from "./errors";
 import { checkHevcConfig } from "./hevc-config";
 import {
 	type FrameAllowance,
+	inputAudioFits,
 	inputPictureFits,
 	mp4InputMaximumSeconds,
 	mp4InputMinimumSeconds,
-	mp4InputSampleLimit,
+	mp4InputSamples,
 	mp4SampleByteLimit,
 	pictureFits,
 	saveProfile,
@@ -100,11 +101,16 @@ function sampleEntry(walk: Walker, stbl: Box[], video: boolean, profile: VideoPr
 	const read = fields(entry);
 	check(read.u16(6) === 1, "data reference index");
 	const extensions = walk.children(entry);
+	const input = profile.kind === "mp4-input";
 	if (!video) {
 		check(read.u16(8) === 0, "sound sample entry version");
+		if (input) {
+			const rates = extensions.filter((box) => box.type === "btrt");
+			check(rates.length <= 1 && (!rates.length || rates[0].data.length === 12), "btrt layout");
+		}
 		return {
 			picture: null,
-			audio: checkAacConfig(only(extensions, "esds").data),
+			audio: checkAacConfig(only(extensions, "esds").data, input),
 			avc: null,
 			hevc: null,
 		};
@@ -120,7 +126,6 @@ function sampleEntry(walk: Walker, stbl: Box[], video: boolean, profile: VideoPr
 			hevc: checkHevcConfig(extensions, hevcColour),
 		};
 	}
-	const input = profile.kind === "mp4-input";
 	check(
 		input ? inputPictureFits(width, height) : pictureFits(width, height, profile.frameAllowance),
 		"picture size",
@@ -173,7 +178,8 @@ function timing(stbl: Box[], samples: number, limit: number) {
 
 /** Map every sample into one `mdat` span and record its byte range. */
 function placement(stbl: Box[], media: Span[], limit: number, input: boolean, checkSync: boolean) {
-	const sizes = fields(only(stbl, "stsz"));
+	const sizeBox = only(stbl, "stsz");
+	const sizes = fields(sizeBox);
 	const fixed = sizes.u32(4);
 	const samples = sizes.u32(8);
 	check(samples > 0 && samples <= limit, "sample count");
@@ -226,6 +232,7 @@ function placement(stbl: Box[], media: Span[], limit: number, input: boolean, ch
 		samples,
 		sampleSizes,
 		chunks: spans,
+		sizeBox,
 		offsetBox: offsets[0],
 		fixed,
 		sync: sampleTables?.sync,
@@ -356,7 +363,7 @@ function track(walk: Walker, trak: Box, media: Span[], movieScale: number, profi
 	const handlerBox = only(mdia, "hdlr");
 	const handler = fields(handlerBox).latin1(8, 4);
 	check(
-		handler === "vide" || (!input && handler === "soun"),
+		handler === "vide" || (handler === "soun" && (!input || profile.audio)),
 		input ? "one video track" : `${handler} track`,
 	);
 	const video = handler === "vide";
@@ -366,8 +373,15 @@ function track(walk: Walker, trak: Box, media: Span[], movieScale: number, profi
 		preparationDates(trackHeader, "tkhd", cleaned);
 		preparationDates(mediaHeader, "mdhd", cleaned);
 		checkHandler(handlerBox, cleaned);
-		checkVideoHeader(only(minf, "vmhd"));
-		check(!minf.some((box) => box.type === "smhd"), "sound media header in video track");
+		if (video) {
+			checkVideoHeader(only(minf, "vmhd"));
+			check(!minf.some((box) => box.type === "smhd"), "sound media header in video track");
+		} else {
+			const sound = only(minf, "smhd");
+			fullBox(sound);
+			check(sound.data.length === 8, "smhd layout");
+			check(!minf.some((box) => box.type === "vmhd"), "video media header in sound track");
+		}
 	}
 	const dref = only(walk.children(only(minf, "dinf")), "dref");
 	check(fields(dref).u32(0) === 0 && fields(dref).u32(4) === 1, "one data reference");
@@ -396,11 +410,8 @@ function track(walk: Walker, trak: Box, media: Span[], movieScale: number, profi
 		);
 	}
 	// The audio bound follows the frame length `esds` declares.
-	const limit = input
-		? mp4InputSampleLimit
-		: audio
-			? profile.bounds.audio(audio.frameLength)
-			: profile.bounds.video;
+	const bounds = input ? mp4InputSamples : profile.bounds;
+	const limit = audio ? bounds.audio(audio.frameLength) : bounds.video;
 	const layout = placement(stbl, media, limit, input, input || hevc !== null);
 	const { samples } = layout;
 	const { durations, offsets } = timing(stbl, samples, limit);
@@ -418,7 +429,18 @@ function track(walk: Walker, trak: Box, media: Span[], movieScale: number, profi
 		"stts duration differs from mdhd",
 	);
 	const presentedScale = BigInt(movieScale) * presented.den;
-	if (input) {
+	if (!input) {
+		check(
+			presented.num > 0n && presented.num <= BigInt(profile.bounds.presented) * presentedScale,
+			"presented duration",
+		);
+	} else if (audio) {
+		check(
+			presented.num <= BigInt(mp4InputMaximumSeconds) * presentedScale,
+			"audio presented duration",
+		);
+		check(inputAudioFits(mediaDuration, scale, audio), "audio media duration");
+	} else {
 		// With no edit the input profile uses the media duration already checked below.
 		// Composition timing still feeds the ordinary mvhd consistency check.
 		if (presented.edit) inputDuration(presented.num, presentedScale, "presented duration");
@@ -428,16 +450,12 @@ function track(walk: Walker, trak: Box, media: Span[], movieScale: number, profi
 			frames >= 24n * BigInt(mediaDuration) && frames <= 60n * BigInt(mediaDuration),
 			"mean frame rate",
 		);
-	} else {
-		check(
-			presented.num > 0n && presented.num <= BigInt(profile.bounds.presented) * presentedScale,
-			"presented duration",
-		);
 	}
 	return {
 		type: video ? ("video" as const) : ("audio" as const),
 		...layout,
 		picture,
+		audio,
 		avc,
 		hevc,
 		presented,
@@ -490,7 +508,7 @@ export function parseMovie(ftyp: Buffer, moov: Buffer, media: Span[], profile: V
 	}
 	const traks = parts.filter((b) => b.type === "trak");
 	check(
-		traks.length >= 1 && traks.length <= (input ? 1 : 2),
+		traks.length >= 1 && traks.length <= (input && !profile.audio ? 1 : 2),
 		input ? "one video track" : "track count",
 	);
 	const tracks = traks.map((t) => track(walk, t, media, scale, profile));
@@ -520,12 +538,20 @@ export function parseMovie(ftyp: Buffer, moov: Buffer, media: Span[], profile: V
 	const gap = BigInt(duration) * longest.den - longest.num;
 	check(gap <= longest.den && gap >= -longest.den, "mvhd duration differs from the tracks");
 	const presentedSeconds = Number(longest.num) / Number(longest.den) / scale;
-	const firstTrack = tracks[0];
-	const durationSeconds = input
-		? firstTrack.presented.edit
-			? presentedSeconds
-			: firstTrack.mediaSeconds
-		: Math.min(presentedSeconds, profile.bounds.presented);
+	// A soundtrack can extend past the picture. Review must cover the whole movie.
+	const sound = tracks.find((track) => track.audio)?.presented;
+	const pictureSeconds = video.presented.edit
+		? video.presented.edit.segment / scale
+		: video.mediaSeconds;
+	let durationSeconds: number;
+	if (!input) durationSeconds = Math.min(presentedSeconds, profile.bounds.presented);
+	else if (sound) {
+		// Cancel the movie scale before conversion so an exact 15 s cannot round above the cap.
+		const seconds = sound.edit
+			? sound.edit.segment / scale
+			: Number(sound.num / BigInt(scale)) / Number(sound.den);
+		durationSeconds = Math.max(duration / scale, pictureSeconds, seconds);
+	} else durationSeconds = pictureSeconds;
 	return {
 		movie,
 		tracks,

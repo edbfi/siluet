@@ -12,10 +12,12 @@ import { maxMp4AttachedBytes, maxMp4SentBytes } from "#lib/shared/media-staging/
 import { css } from "#styled-system/css";
 
 let {
+	audioQualified,
 	file,
 	copies,
 	onchange,
 }: {
+	audioQualified: boolean;
 	file: File | null;
 	copies: LocalCopies;
 	onchange: (file: File | null) => void;
@@ -70,8 +72,12 @@ async function clear() {
 		{#if copy?.mp4 && copy.stage}
 			<p class={style.note}>
 				{copy.mp4.duration.toFixed(3)} seconds · {copy.mp4.width} × {copy.mp4.height} px · H.264 ·
+				{copy.mp4.audio ? "AAC-LC audio" : "Video only"} ·
 				{copy.stage.size.toLocaleString("en-US")} bytes
 			</p>
+			{#if copy.mp4.audio}
+				<p class={style.note}>Turning off Generate audio leaves the source audio in the upload.</p>
+			{/if}
 		{/if}
 		{#if copy?.showsProgress}
 			<LocalCopyProgress {copy} label="Source clip" />
@@ -89,7 +95,8 @@ async function clear() {
 			>
 		</label>
 		<p class={style.note} id="mp4-limit">
-			Attaching a file clears the link. Choose H.264 video without audio, 4–15 seconds at 24–60 fps.
+			Attaching a file clears the link. Choose H.264 video
+			{audioQualified ? "with optional AAC-LC audio" : "without audio"}, 4–15 seconds at 24–60 fps.
 			Attach up to {maxMp4AttachedBytes / 1_000_000} MB. The copy sent must fit
 			{maxMp4SentBytes / 1_000_000} MB.
 		</p>

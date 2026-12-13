@@ -26,6 +26,7 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 		.map(({ provider, model }) => ({ provider, model }));
 
 	expect(data.localMp4Qualified).toBe(false);
+	expect(data.localMp4AudioQualified).toBe(false);
 	expect(data.queueVideoModels).toStrictEqual(models);
 	expect(data).not.toHaveProperty("queuedVideoChoices");
 	expect(data.poyoSeedance).toEqual(

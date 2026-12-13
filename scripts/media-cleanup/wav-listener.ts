@@ -4,13 +4,15 @@ import { mkdir, stat } from "node:fs/promises";
 import { request } from "node:http";
 import { join } from "node:path";
 import {
+	type Mp4Facts,
+	parseMp4StageDescriptor,
 	parseWavStageDescriptor,
+	stageGenerationHeader,
 	type WavFacts,
 } from "../../src/lib/shared/media-staging/descriptor";
 import { maxWavSentBytes } from "../../src/lib/shared/media-staging/limits";
 import { startProviderFixtures } from "../../tests/fixtures/provider-connections";
 import { createOwnerClient } from "../../tests/owner-client";
-import { launchStudio } from "../start";
 import type { BudgetCommand, BudgetEvent } from "./wav-budget-server";
 import { wavPreparationMs } from "./wav-budgets";
 
@@ -28,14 +30,15 @@ export async function connectWavOwner(origin: string, token: string, clean: bool
 	}
 
 	return {
-		draft() {
+		draft(kind: "audio" | "video" = "audio") {
 			const id = crypto.randomUUID();
-			const url = `${origin}/video/files/${id}/audio`;
+			const url = `${origin}/video/files/${id}/${kind}`;
 			const headers = (size: number) =>
 				client.headers({
 					"content-type": "application/octet-stream",
 					"content-length": String(size),
 					"sec-fetch-site": "same-origin",
+					...(kind === "video" && { [stageGenerationHeader]: "1" }),
 				});
 			return {
 				id,
@@ -79,12 +82,20 @@ export async function connectWavOwner(origin: string, token: string, clean: bool
 	};
 }
 
-export async function readStage(response: Response) {
+export async function readStage(response: Response, kind: "audio" | "video" = "audio") {
 	if (!response.ok)
 		throw new Error(`S2 stage route refused (${response.status}): ${await response.text()}`);
-	const result: { stage: unknown; enabled?: boolean; revision?: number; wav?: WavFacts } =
-		await response.json();
-	const descriptor = parseWavStageDescriptor(result.stage);
+	const result: {
+		stage: unknown;
+		enabled?: boolean;
+		revision?: number;
+		wav?: WavFacts;
+		mp4?: Mp4Facts;
+	} = await response.json();
+	const descriptor =
+		kind === "video"
+			? parseMp4StageDescriptor(result.stage)
+			: parseWavStageDescriptor(result.stage);
 	if (!descriptor) throw new Error("Missing S2 stage descriptor.");
 	return { ...result, descriptor };
 }
@@ -131,6 +142,10 @@ export async function withWavListener<T>(
 	});
 	let result: { value: T } | undefined;
 	try {
+		// Use the measured fixture's listener limit. Only the isolated MP4 build accepts 60 MB.
+		const { launchStudio }: typeof import("../start") = await import(
+			join(build, "scripts/start.ts")
+		);
 		const exit = await launchStudio(
 			{ SILUET_SERVER_PORT: "0", SILUET_DATA_DIR: directory },
 			async (env) => {
@@ -138,7 +153,7 @@ export async function withWavListener<T>(
 				const failed = Promise.withResolvers<never>();
 				const events = new EventEmitter();
 				void failed.promise.catch(() => {});
-				// Sample the built adapter child with the production origin and body limit.
+				// Sample the built adapter child with the fixture origin and body limit.
 				const command = [process.execPath, join(build, "scripts/start.ts"), "--serve"];
 				if (faults) command.push("--wav-route-faults");
 				const server = Bun.spawn(command, {

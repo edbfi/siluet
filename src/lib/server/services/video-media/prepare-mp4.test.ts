@@ -842,6 +842,8 @@ for (const [name, bytes, detail] of [
 	],
 	["missing SEI escape", Buffer.of(6, 1, 3, 0, 0, 1, 0x80), "missing SEI emulation prevention"],
 	["bad SEI trailing bits", Buffer.of(6, 1, 0, 0), "SEI trailing bits"],
+	["invalid first filler byte", Buffer.of(12, 0x7f, 0xff, 0x80), "filler NAL payload"],
+	["missing filler trailing bits", Buffer.of(12, 0xff, 0xff), "filler NAL payload"],
 	["filler metadata", Buffer.of(12, 0xff, 0xa5, 0x80), "filler NAL payload"],
 	["changed SPS", Buffer.of(0x67, 0xff), "in-band parameter set"],
 	["changed PPS", Buffer.of(0x68, 0xff), "in-band parameter set"],

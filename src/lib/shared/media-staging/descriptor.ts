@@ -32,6 +32,8 @@ export type Mp4Facts = {
 	width: number;
 	height: number;
 	codec: "avc1";
+	/** Present only when the staged source includes a verified AAC-LC track. */
+	audio?: "aac-lc";
 };
 export type WavFacts = {
 	duration: number;

@@ -1482,6 +1482,7 @@ const frame = css({
 					/>
 					{#if localMp4}
 						<Mp4Source
+							audioQualified={data.localMp4AudioQualified}
 							file={sourceFile}
 							copies={localCopies}
 							onchange={(file) => {

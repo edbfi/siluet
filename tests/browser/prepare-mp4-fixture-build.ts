@@ -1,11 +1,12 @@
 import { readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { checkClientHeadroom } from "./client-headroom";
+import { installRouteBudget } from "./install-route-budget";
 
-const [destination, tree = "HEAD"] = Bun.argv.slice(2);
-if (!destination) throw new Error("Provide an empty directory for the M1b fixture build.");
+const [destination, tree = "HEAD", mode] = Bun.argv.slice(2);
+if (!destination) throw new Error("Provide an empty directory for the MP4 fixture build.");
 const root = resolve(destination);
-if ((await readdir(root)).length) throw new Error("The M1b fixture directory is not empty.");
+if ((await readdir(root)).length) throw new Error("The MP4 fixture directory is not empty.");
 
 const archive = Bun.spawn(["git", "archive", tree], { stdout: "pipe", stderr: "inherit" });
 const extract = Bun.spawn(["tar", "-x", "-C", root], { stdin: archive.stdout, stderr: "inherit" });
@@ -35,11 +36,19 @@ await replaceOnce(
 	'SILUET_SERVER_BODY_SIZE_LIMIT: "32000000"',
 	'SILUET_SERVER_BODY_SIZE_LIMIT: "60000000"',
 );
-await replaceOnce(
-	"src/lib/server/services/file-edit/mp4-qualification.ts",
-	"export const localMp4Qualified: boolean = false;",
-	"export const localMp4Qualified: boolean = true;",
-);
+for (const flag of ["localMp4Qualified", "localMp4AudioQualified"]) {
+	await replaceOnce(
+		"src/lib/server/services/file-edit/mp4-qualification.ts",
+		`export const ${flag}: boolean = false;`,
+		`export const ${flag}: boolean = true;`,
+	);
+}
+if (mode === "--route-budget") {
+	await installRouteBudget(root);
+} else if (mode !== undefined) {
+	throw new Error("Unknown fixture mode.");
+}
+
 await symlink(resolve("node_modules"), join(root, "node_modules"), "dir");
 for (const step of ["prepare", "build"]) {
 	const command = Bun.spawn([process.execPath, "run", step], {
@@ -47,6 +56,6 @@ for (const step of ["prepare", "build"]) {
 		stdout: "inherit",
 		stderr: "inherit",
 	});
-	if (await command.exited) throw new Error(`M1b fixture build failed during ${step}.`);
+	if (await command.exited) throw new Error(`MP4 fixture build failed during ${step}.`);
 }
-await checkClientHeadroom(root, "M1b");
+await checkClientHeadroom(root, "MP4");

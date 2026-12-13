@@ -1,5 +1,8 @@
 import { flashEditAdmission, flashEditBlocker } from "#lib/server/providers/toapis/flash-edit.ts";
-import { localMp4Qualified } from "#lib/server/services/file-edit/mp4-qualification.ts";
+import {
+	localMp4AudioQualified,
+	localMp4Qualified,
+} from "#lib/server/services/file-edit/mp4-qualification.ts";
 import { localWavQualified } from "#lib/server/services/file-edit/wav-qualification.ts";
 import { loadRunAgain } from "#lib/server/services/prompts/run-again.ts";
 import { videoPrefill } from "#lib/server/services/prompts/video-prefill.ts";
@@ -144,6 +147,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		cleaning: await locals.studio.cleaning.read().catch(() => null),
 		localWavQualified,
 		localMp4Qualified,
+		localMp4AudioQualified: localMp4Qualified && localMp4AudioQualified,
 		flashEditAvailable,
 		sourceEditCopy: {
 			regularHint: sourceClipHint,

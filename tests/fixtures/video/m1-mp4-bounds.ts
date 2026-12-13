@@ -1,6 +1,7 @@
 import { open, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { avc1, fixtureLayout, fixtureSamples, m1Clip, words } from "./m1-mp4";
+import { budgetAudio } from "./m2-mp4-bounds";
 import { replaceBox } from "./mp4-boxes";
 
 const MiB = 1024 * 1024;
@@ -32,20 +33,29 @@ export const mp4BudgetCases = {
 export async function writeMp4BudgetFixture(
 	path: string,
 	{ attached, sizes, fullTables }: (typeof mp4BudgetCases)[keyof typeof mp4BudgetCases],
+	audio = false,
 ) {
 	const source = fullTables ? await readFile(budgetAnchorPath) : m1Clip();
 	const coded = fixtureSamples(source);
 	const first = coded[0];
 	// Keep the first sample's user SEI once, then alternate the encoded IDRs.
 	if (fullTables) coded[0] = first.subarray(4 + first.readUInt32BE());
-	const { ftyp, moov, mediaBytes } = fixtureLayout({
-		source: replaceBox(source, `${avc1}/btrt`, null), // padding changes the muxer's bit rates
+	const video = replaceBox(source, `${avc1}/btrt`, null); // padding changes the muxer's bit rates
+	const sound = audio ? budgetAudio(video, fullTables) : null;
+	const {
+		ftyp,
+		moov,
+		mediaBytes: videoBytes,
+	} = fixtureLayout({
+		source: sound?.source ?? video,
 		sizes,
 		chunkCounts: sizes.map(() => 1),
 		wide: true,
 		fullTables,
 		...(fullTables && { movieBytes: 4 * MiB }),
 	});
+	sound?.place(moov, ftyp.length + moov.length + 8 + videoBytes);
+	const mediaBytes = videoBytes + (sound?.data.length ?? 0);
 	const header = (type: string, length: number) =>
 		Buffer.concat([words(length), Buffer.from(type)]);
 	const file = await open(path, "wx", 0o600);
@@ -79,6 +89,7 @@ export async function writeMp4BudgetFixture(
 			}
 			await write(Buffer.of(0x80));
 		}
+		if (sound) await write(sound.data);
 		const topLevelPadding = attached - position;
 		if (topLevelPadding < 8) throw new Error("The fixture exceeds its attached size.");
 		await write(header("free", topLevelPadding));
@@ -91,6 +102,7 @@ export async function writeMp4BudgetFixture(
 		mediaBytes,
 		movieBytes: moov.length,
 		samples: sizes.length,
+		...(sound && { audioSamples: sound.samples }),
 		largestSample: Math.max(...sizes),
 	};
 }

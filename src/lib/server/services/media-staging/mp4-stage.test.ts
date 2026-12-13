@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { RequestEvent } from "@sveltejs/kit";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { m1Clip, words } from "../../../../../tests/fixtures/video/m1-mp4";
+import { m2Clip } from "../../../../../tests/fixtures/video/m2-mp4";
 import { h264Aac, replaceBox, retimeClip } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { DELETE, POST } from "../../../../routes/video/files/[draft]/video/+server";
 import {
@@ -93,7 +94,7 @@ test("the held production route refuses staging and removal without touching the
 
 async function setup(
 	enabled: boolean,
-	options: StageOptions = {},
+	{ audio, ...options }: StageOptions & { audio?: boolean } = {},
 	beforePrepare?: (directory: string) => Promise<void>,
 ) {
 	const root = await createOwnerDirectory();
@@ -107,6 +108,7 @@ async function setup(
 		...options,
 	});
 	const prepareLocalMp4 = await createStreamedMp4Preparation(installation, scratch, {
+		audio,
 		readCleaning: async () => {
 			await beforePrepare?.(av.sourceDirectory);
 			return { enabled, revision: 3 };
@@ -237,6 +239,36 @@ test.each([true, false])(
 		}
 	},
 );
+
+test.each([true, false])("only M2 stages AAC-LC, cleaning %s", async (clean) => {
+	const source = m2Clip();
+	expect(source.includes("Lavc")).toBeTrue();
+	await using m1 = await setup(clean);
+	const held = await m1.stage(source);
+	expect(held.status).toBe(422);
+	expect((await held.json()).error).toContain("without audio");
+	expect(m1.scratch.used).toBe(0);
+
+	await using m2 = await setup(clean, { audio: true });
+	const invalid = Buffer.from(source);
+	// Change the AAC fill extension type to an unsupported extension.
+	invalid[invalid.lastIndexOf("Lavc") - 1] |= 0x40;
+	const declined = await m2.stage(invalid);
+	expect(declined.status).toBe(422);
+	expect((await declined.json()).error).toContain("AAC-LC");
+	expect(m2.scratch.used).toBe(0);
+	const response = await m2.stage(source);
+	expect(response.status).toBe(200);
+	const { stage, mp4 } = await response.json();
+	expect(mp4).toEqual({ duration: 4, width: 854, height: 480, codec: "avc1", audio: "aac-lc" });
+	expect(parseMp4StageDescriptor(stage)).toEqual(stage);
+	expect(await m2.stages.review(m2.scope, stage.handle, stage)).toMatchObject({ mp4 });
+	const bytes = await readFile(join(m2.av.directory, stage.handle));
+	if (clean) expect(bytes.includes("Lavc")).toBeFalse();
+	else expect(bytes).toEqual(source);
+	expect(stage.digest).toBe(createHash("sha256").update(bytes).digest("hex"));
+	expect(m2.scratch.used).toBe(bytes.length);
+});
 
 test("failed, cancelled and corrupted remuxes roll back the file and generation", async () => {
 	const controller = new AbortController();

@@ -29,4 +29,14 @@ fi
 MP4_RSS_MIB='{"15MB":96,"30MB":96,"60MB":96,"maximum":128}' \
   measure scripts/media-cleanup/measure-mp4.ts --hosted
 
+# M2 is held. Record each hosted peak before setting separate AAC ceilings.
+measure scripts/media-cleanup/measure-mp4.ts --record --audio
+
+mkdir "$scratch/mp4"
+if bun tests/browser/prepare-mp4-fixture-build.ts "$scratch/mp4" HEAD --route-budget; then
+  measure scripts/media-cleanup/measure-mp4.ts --combined "$scratch/mp4"
+else
+  failed=1
+fi
+
 exit "$failed"

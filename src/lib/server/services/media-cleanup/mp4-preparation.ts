@@ -4,6 +4,7 @@ import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import type { Mp4StageProfile } from "../../../shared/media-staging/descriptor";
 import { maxMp4AttachedBytes, maxMp4SentBytes } from "../../../shared/media-staging/limits";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
+import { localMp4AudioQualified, localMp4Qualified } from "../file-edit/mp4-qualification";
 import type { ReceivedSource } from "../media-staging/receive-source";
 import type { ScratchPool } from "../media-staging/scratch";
 import { ChangedStage } from "../media-staging/stage-readers";
@@ -15,9 +16,9 @@ import { ChangedVideoSource, prepareMp4 } from "../video-media/prepare-mp4";
 import { PreparationError } from "./preparation";
 import { createStreamedPreparation, type StreamedPreparationOptions } from "./streamed-preparation";
 
-// Only a uniform stsz expanding to one uint32 per sample and a missing
-// hdlr name terminator can grow during the single-track remux.
-const maxRemuxGrowth = 4 * mp4InputSampleLimit + 1;
+// Only the video stsz can expand to one uint32 per sample. Each track's
+// hdlr may need a missing name terminator. AAC fill changes in place.
+const maxRemuxGrowth = 4 * mp4InputSampleLimit + 2;
 
 const failures = {
 	busy: ["Another file is being prepared.", "Retry after the current preparation finishes."],
@@ -53,7 +54,12 @@ async function verifyReceipt(
 	if (digest.digest("hex") !== source.digest) throw new ChangedStage();
 }
 
-async function mp4Stage(source: ReceivedSource, cleaning: CleaningSetting, check: () => void) {
+async function mp4Stage(
+	source: ReceivedSource,
+	cleaning: CleaningSetting,
+	check: () => void,
+	audio: boolean,
+) {
 	const { identity } = source;
 	if (identity.size !== BigInt(source.size)) throw new ChangedStage();
 	const checkIdentity = async () => {
@@ -76,7 +82,8 @@ async function mp4Stage(source: ReceivedSource, cleaning: CleaningSetting, check
 		async write(file) {
 			const cleaned = cleaning.enabled ? { file, digest: createHash("sha256") } : undefined;
 			try {
-				const { duration, width, height, bytes } = await prepareMp4(source.path, {
+				const { duration, width, height, bytes, tracks } = await prepareMp4(source.path, {
+					audio: audio || undefined,
 					stage: { source: identity, check, cleaned },
 				});
 				await verifyReceipt(source, cleaned ? undefined : file, check);
@@ -84,7 +91,13 @@ async function mp4Stage(source: ReceivedSource, cleaning: CleaningSetting, check
 				media.size = bytes;
 				media.width = width;
 				media.height = height;
-				media.mp4 = { duration, width, height, codec: "avc1" };
+				media.mp4 = {
+					duration,
+					width,
+					height,
+					codec: "avc1",
+					...(tracks.some((track) => track.type === "audio") && { audio: "aac-lc" }),
+				};
 				return cleaned ? cleaned.digest.digest("hex") : source.digest;
 			} catch (error) {
 				// A concurrent write can also look like a truncated or unsupported MP4.
@@ -102,7 +115,7 @@ async function mp4Stage(source: ReceivedSource, cleaning: CleaningSetting, check
 					]);
 				throw new PreparationError("declined", [
 					"The clip is outside the supported MP4 profile.",
-					"Choose a 4–15 second H.264 MP4 without audio, 24–60 fps and up to 50 MB after preparation. Use 300–6,000 px per edge, 407,696–8,847,360 pixels in total and a width-to-height ratio of 0.4–2.5.",
+					`Choose a 4–15 second H.264 MP4 ${audio ? "with optional AAC-LC audio" : "without audio"}, 24–60 fps and up to 50 MB after preparation. Use 300–6,000 px per edge, 407,696–8,847,360 pixels in total and a width-to-height ratio of 0.4–2.5.`,
 				]);
 			}
 		},
@@ -113,7 +126,10 @@ async function mp4Stage(source: ReceivedSource, cleaning: CleaningSetting, check
 export function createStreamedMp4Preparation(
 	installation: RuntimeInstallation,
 	scratch: ScratchPool,
-	options?: StreamedPreparationOptions,
+	{
+		audio = localMp4Qualified && localMp4AudioQualified,
+		...options
+	}: StreamedPreparationOptions & { audio?: boolean } = {},
 ) {
 	return createStreamedPreparation<StreamedStageMedia<Mp4StageProfile>>(
 		installation,
@@ -121,7 +137,7 @@ export function createStreamedMp4Preparation(
 		{
 			limit: maxMp4AttachedBytes,
 			failure: (reason) => new PreparationError(reason, failures[reason]),
-			prepare: mp4Stage,
+			prepare: (source, cleaning, check) => mp4Stage(source, cleaning, check, audio),
 		},
 		options,
 	);

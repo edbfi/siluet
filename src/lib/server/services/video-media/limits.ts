@@ -33,6 +33,11 @@ const framesPerSecond = 60;
 const audioRate = 48_000;
 const primingFrames = 17;
 
+// Whole access units of the declared frame length at 48 kHz, plus encoder priming.
+function audioSampleLimit(seconds: number, frameLength: number) {
+	return Math.ceil((seconds * audioRate) / frameLength) + primingFrames;
+}
+
 /**
  * The presented-duration and sample-table bounds for a job's Save limit, or for the legacy
  * rule when it has none (D6). Any other value is a programming error, thrown as a TypeError.
@@ -46,14 +51,12 @@ export function saveBounds(seconds: number | null) {
 	return {
 		presented,
 		video: presented * framesPerSecond,
-		// Whole access units of the declared frame length at 48 kHz, plus encoder priming.
-		audio: (frameLength: number) =>
-			Math.ceil((presented * audioRate) / frameLength) + primingFrames,
+		audio: (frameLength: number) => audioSampleLimit(presented, frameLength),
 	};
 }
 export type SaveBounds = ReturnType<typeof saveBounds>;
 
-/** Uploads 2 M1 uses the exact input limits, without Gallery's Save allowance. */
+/** Uploads 2 uses the exact input limits, without Gallery's Save allowance. */
 export {
 	maxMp4AttachedBytes as mp4AttachedByteLimit,
 	maxMp4SentBytes as mp4SentByteLimit,
@@ -63,8 +66,29 @@ export const mp4PreparationMilliseconds = 30_000;
 export const mp4InputMinimumSeconds = 4;
 export const mp4InputMaximumSeconds = 15;
 export const mp4InputSampleLimit = 900;
+export const mp4InputSamples = {
+	video: mp4InputSampleLimit,
+	audio: (frameLength: number) => audioSampleLimit(mp4InputMaximumSeconds, frameLength),
+};
 
-export type Mp4InputProfile = { kind: "mp4-input"; layout: "original" | "cleaned" };
+/** Priming is measured in AAC samples, which need not be media ticks. */
+export function inputAudioFits(
+	duration: number,
+	scale: number,
+	audio: { sampleRate: number; frameLength: number },
+) {
+	const extra = BigInt(duration) - BigInt(mp4InputMaximumSeconds) * BigInt(scale);
+	return (
+		extra * BigInt(audio.sampleRate) <= BigInt(primingFrames * audio.frameLength) * BigInt(scale)
+	);
+}
+
+export type Mp4InputProfile = {
+	kind: "mp4-input";
+	layout: "original" | "cleaned";
+	/** M2 admits one optional AAC-LC track. M1 remains video-only. */
+	audio?: true;
+};
 export type VideoProfile =
 	| { kind: "save"; bounds: SaveBounds; frameAllowance?: FrameAllowance; c2Colour?: C2Colour }
 	| Mp4InputProfile;

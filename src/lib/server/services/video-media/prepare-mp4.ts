@@ -1,12 +1,13 @@
 import type { Hash } from "node:crypto";
 import { type BigIntStats, constants } from "node:fs";
 import { type FileHandle, open, unlink } from "node:fs/promises";
+import { scanAacSample } from "./aac-samples";
 import { avcTrackScanner, scanAvcSample } from "./avc-samples";
 import { check, UnsupportedVideoError } from "./errors";
 import { mp4PreparationMilliseconds, mp4SentByteLimit } from "./limits";
 import type { ParsedMovie } from "./mp4";
 import { readInto, writeAt } from "./positional-io";
-import { compareMovies, remuxMovie } from "./remux-movie";
+import { compareMovies, remuxMovie, trackChunks } from "./remux-movie";
 import { readVideoFile } from "./verify-video";
 
 export class ChangedVideoSource extends UnsupportedVideoError {
@@ -15,23 +16,29 @@ export class ChangedVideoSource extends UnsupportedVideoError {
 	}
 }
 
-type Track = ParsedMovie["tracks"][number];
+type Chunk = ReturnType<typeof trackChunks>[number];
 
 async function visitSamples(
 	file: FileHandle,
-	track: Track,
-	chunks: Track["chunks"],
+	movie: ParsedMovie,
+	chunks: Chunk[],
 	buffer: Buffer,
 	checkDeadline: () => void,
-	visit: (sample: Buffer, index: number, chunk: Track["chunks"][number]) => void | Promise<void>,
+	visit: (
+		sample: Buffer,
+		index: number,
+		track: ParsedMovie["tracks"][number],
+		chunk: Chunk,
+	) => void | Promise<void>,
 ) {
 	for (const chunk of chunks) {
+		const track = movie.tracks[chunk.trackIndex];
 		let position = chunk.start;
 		const end = chunk.firstSample + chunk.count;
 		for (let i = chunk.firstSample; i < end; i++) {
 			const sample = buffer.subarray(0, track.sampleSizes[i]);
 			await readInto(file, position, sample, checkDeadline);
-			await visit(sample, i, chunk);
+			await visit(sample, i, track, chunk);
 			position += sample.length;
 		}
 	}
@@ -46,9 +53,9 @@ async function writeAndVerify(
 	checkDeadline: () => void,
 	digest?: Hash,
 ) {
-	const [track] = movie.tracks;
-	const avc = track.avc;
-	check(avc, "one AVC track");
+	const track = movie.tracks.find((track) => track.avc);
+	const avc = track?.avc;
+	check(track && avc, "one AVC track");
 	const { bytes, mediaStart, end, chunks } = remuxMovie(movie, sizes);
 	check(end <= mp4SentByteLimit, "prepared file size");
 	const mdat = Buffer.alloc(8);
@@ -61,7 +68,14 @@ async function writeAndVerify(
 	// Source admission already checked picture boundaries in decode order.
 	// These passes follow the physical chunk order preserved by the remux.
 	let position = mediaStart;
-	await visitSamples(source, track, chunks, buffer, checkDeadline, async (sample, i) => {
+	await visitSamples(source, movie, chunks, buffer, checkDeadline, async (sample, i, current) => {
+		if (current.audio) {
+			scanAacSample(sample, current.audio, true);
+			digest?.update(sample);
+			await writeAt(output, position, sample, checkDeadline);
+			position += sample.length;
+			return;
+		}
 		let kept = 0;
 		const { length } = scanAvcSample(sample, avc, (start, end) => {
 			if (kept !== start) sample.copyWithin(kept, start, end);
@@ -75,33 +89,50 @@ async function writeAndVerify(
 	check(position === end, "prepared media size");
 
 	// Re-read the actual file before comparing its retained tables and sample bytes.
-	const copy = await readVideoFile(output, { kind: "mp4-input", layout: "cleaned" }, checkDeadline);
+	const copy = await readVideoFile(
+		output,
+		{ kind: "mp4-input", layout: "cleaned", audio: movie.tracks.length > 1 ? true : undefined },
+		checkDeadline,
+	);
 	check(copy.size === end, "prepared file size");
 	compareMovies(movie, copy, sizes);
-	const [prepared] = copy.tracks;
-	const other = Buffer.allocUnsafe(Math.max(...sizes));
+	const other = Buffer.allocUnsafe(Math.max(...copy.tracks.flatMap((track) => track.sampleSizes)));
 	let outputPosition = mediaStart;
-	await visitSamples(source, track, chunks, buffer, checkDeadline, async (sample, i, chunk) => {
-		if (i === chunk.firstSample) outputPosition = prepared.chunks[chunk.index].start;
-		const actual = other.subarray(0, prepared.sampleSizes[i]);
-		await readInto(output, outputPosition, actual, checkDeadline);
-		let compared = 0;
-		scanAvcSample(sample, avc, (start, end) => {
-			const length = end - start;
-			check(
-				sample.subarray(start, end).equals(actual.subarray(compared, compared + length)),
-				"prepared sample differs from source",
-			);
-			compared += length;
-		});
-		check(compared === actual.length, "prepared sample size");
-		outputPosition += actual.length;
-	});
+	await visitSamples(
+		source,
+		movie,
+		chunks,
+		buffer,
+		checkDeadline,
+		async (sample, i, current, chunk) => {
+			const prepared = copy.tracks[chunk.trackIndex];
+			if (i === chunk.firstSample) outputPosition = prepared.chunks[chunk.index].start;
+			const actual = other.subarray(0, prepared.sampleSizes[i]);
+			await readInto(output, outputPosition, actual, checkDeadline);
+			if (current.audio) {
+				scanAacSample(sample, current.audio, true);
+				check(actual.equals(sample), "prepared audio sample differs from source");
+				outputPosition += actual.length;
+				return;
+			}
+			let compared = 0;
+			scanAvcSample(sample, avc, (start, end) => {
+				const length = end - start;
+				check(
+					sample.subarray(start, end).equals(actual.subarray(compared, compared + length)),
+					"prepared sample differs from source",
+				);
+				compared += length;
+			});
+			check(compared === actual.length, "prepared sample size");
+			outputPosition += actual.length;
+		},
+	);
 	return copy.size;
 }
 
 /**
- * Inspect a private MP4 source under Uploads 2 M1's video-only profile.
+ * Inspect a private MP4 source with video only (M1) or optional plain AAC-LC (M2).
  * Supplying a new private destination enables cleaning. Without one, the caller
  * can stage the admitted source as-is. The caller owns the source in either mode.
  */
@@ -109,9 +140,11 @@ export async function prepareMp4(
 	sourcePath: string,
 	{
 		cleanedPath,
+		audio,
 		stage,
 	}: {
 		cleanedPath?: string;
+		audio?: true;
 		/** S2 owns the exclusive destination and hashes the intended bytes before disk verification. */
 		stage?: {
 			source: BigIntStats;
@@ -142,26 +175,37 @@ export async function prepareMp4(
 		check(before.isFile(), "video source must be a regular file");
 		const movie = await readVideoFile(
 			source,
-			{ kind: "mp4-input", layout: "original" },
+			{ kind: "mp4-input", layout: "original", audio },
 			checkDeadline,
 		);
-		const [track] = movie.tracks;
-		const avc = track.avc;
-		check(avc, "one AVC track");
+		const track = movie.tracks.find((track) => track.avc);
+		const avc = track?.avc;
+		check(track && avc, "one AVC track");
 		let bytes = movie.size;
 		if (!stage?.cleaned && cleanedPath === undefined)
 			check(bytes <= mp4SentByteLimit, "original file size");
-		const buffer = Buffer.allocUnsafe(Math.max(...track.sampleSizes));
+		const buffer = Buffer.allocUnsafe(
+			Math.max(...movie.tracks.flatMap((track) => track.sampleSizes)),
+		);
 		const sizes = new Array<number>(track.samples);
 		const scanSource = avcTrackScanner(avc);
-		await visitSamples(source, track, track.chunks, buffer, checkDeadline, (sample, i) => {
-			const { primary, length } = scanSource(sample);
-			// ISO/IEC 14496-12 §8.6.2 and 14496-15 §5.4.5. An absent stss
-			// claims every sample is sync. An explicit table may omit IDRs.
-			const sync = track.sync?.has(i + 1) ?? true;
-			check(!sync || primary.idr, "sync sample must contain an IDR picture");
-			sizes[i] = length;
-		});
+		// Inspect pictures in decode order before interleaving chunks for output.
+		await visitSamples(
+			source,
+			movie,
+			trackChunks(movie),
+			buffer,
+			checkDeadline,
+			(sample, i, current) => {
+				if (current.audio) return scanAacSample(sample, current.audio, false);
+				const { primary, length } = scanSource(sample);
+				// ISO/IEC 14496-12 §8.6.2 and 14496-15 §5.4.5. An absent stss
+				// claims every sample is sync. An explicit table may omit IDRs.
+				const sync = track.sync?.has(i + 1) ?? true;
+				check(!sync || primary.idr, "sync sample must contain an IDR picture");
+				sizes[i] = length;
+			},
+		);
 		const verifySource = async () => {
 			const after = await source.stat({ bigint: true });
 			if (before.size !== after.size || before.ctimeNs !== after.ctimeNs)
