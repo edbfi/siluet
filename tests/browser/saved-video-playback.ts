@@ -107,3 +107,30 @@ export const playerState = (video: Locator) =>
 /** Whether this engine decodes the H.264 fixture clips at all. */
 export const playsH264 = (video: Locator) =>
 	video.evaluate((v: HTMLVideoElement) => v.canPlayType('video/mp4; codecs="avc1.42E01E"') !== "");
+
+/** Seek while paused, then require a presented frame beyond the seek point. */
+export async function playAfterSeek(video: Locator, target: number) {
+	await watchNote(video);
+	await video.evaluate((v: HTMLVideoElement, at) => {
+		v.addEventListener(
+			"seeked",
+			() => {
+				v.dataset.seeked = "yes";
+			},
+			{ once: true },
+		);
+		v.currentTime = at;
+	}, target);
+	await expect(video).toHaveAttribute("data-seeked", "yes");
+	expect(await video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(target);
+	await startPlayback(video);
+	await expect
+		.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
+		.toBeGreaterThan(target);
+	// Audio may advance the clock even if only the paused seek frame was decoded.
+	await expect
+		.poll(() => video.evaluate((v: HTMLVideoElement) => Number(v.dataset.frameTime)))
+		.toBeGreaterThan(target);
+	expect(await noteShown(video)).toBe(false);
+	await video.evaluate((v: HTMLVideoElement) => v.pause());
+}

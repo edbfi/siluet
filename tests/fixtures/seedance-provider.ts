@@ -2,7 +2,7 @@ import { expect } from "@playwright/test";
 
 /** ToAPIs Seedance fixtures: one accepted task that completes with `bytes` at a public media URL. */
 export function seedanceProvider(
-	bytes: Buffer,
+	bytes: Buffer | Bun.BunFile,
 	submit: (request: Request) => Promise<string>,
 	model = "seedance-2-5",
 ) {
@@ -33,7 +33,7 @@ export function seedanceProvider(
 		if (path === "/media/video") {
 			expect(request.headers.has("authorization")).toBe(false);
 			expect(request.headers.has("cookie")).toBe(false);
-			return new Response(new Uint8Array(bytes));
+			return new Response(Buffer.isBuffer(bytes) ? new Uint8Array(bytes) : bytes);
 		}
 		return null;
 	};
