@@ -470,6 +470,26 @@ describe("claim and dispatch", () => {
 		}
 	}
 
+	test("Flux 3.1 uploads one starting frame only after D4 acknowledgement", async () => {
+		override = (row) => row;
+		runtime = await open();
+		const model = "flux-3.1/image-to-video";
+		const options = { duration: 5, resolution: "720p", aspect_ratio: "16:9" };
+		const frame = await staged(1000, 4000);
+		const click = { ...(await reviewClick(model, [frame], options)), acceptTerms: true };
+		const { frames } = runtime.files;
+		const submit = (value: unknown) => frames.submit(scope, parsed(value, "submit"));
+		expect(await submit(click)).toEqual({ error: "invalid" });
+		expect([uploads, posts]).toEqual([0, 0]);
+		const result = await submit({ ...click, acknowledgeD4: true });
+		if (!("jobId" in result)) throw new Error(JSON.stringify(result));
+		await dispatched(result.jobId);
+		expect(sent.uploads).toEqual([frame.digest]);
+		expect(sent.videos).toEqual([
+			{ model, input: { prompt, ...options, image_urls: ["https://files.poyo.ai/frame-1.jpg"] } },
+		]);
+	});
+
 	test("a file-backed video claim saves its prompt only in prompts/, and a turn-off deletes it", async () => {
 		const sentinel = sentinelPrompts(installation);
 		try {

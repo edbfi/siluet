@@ -52,9 +52,8 @@ export type DerivedVideoWording = {
 	readonly output: string;
 	readonly access: string;
 	/**
-	 * On an input-following frame request, Siluet's framing expectation at the chosen tier (G8,
-	 * decision 4); on a text request only a host sizes, that host and its ceiling; null on every
-	 * other request.
+	 * The starting-frame shape range, the maker’s expected dimensions for Flux 3.1 or a host’s
+	 * ceiling for a text request. Null when no framing statement applies.
 	 */
 	readonly framing: string | null;
 	/**
@@ -662,20 +661,28 @@ const galleryLimits = `Gallery saves clips up to ${count(labelFrameLimits.edge)}
 const staysWithPoyo = "A clip outside Gallery's limits is still charged and stays with Poyo.ai.";
 
 /**
- * The maker's expected frame or a named host's ceiling on a text request.
+ * The maker's expected frame or a named host's ceiling.
  */
 export function hostBoundStatement(
 	row: Pick<VideoQueueRow, "key" | "cells">,
 	input?: Readonly<Record<string, unknown>>,
 ) {
-	if (row.key.operation !== "text-to-video") return null;
+	const fluxStart =
+		row.key.model === "flux-3.1/image-to-video" && row.key.operation === "first-frame-to-video";
+	if (row.key.operation !== "text-to-video" && !fluxStart) return null;
 	const verdict = inputVerdict(row, input);
 	if (
 		verdict.state === "offered" &&
 		verdict.basis.kind === "stated" &&
-		(row.key.model === "flux-3.1/text-to-video" || row.key.model === "flux-3.1-fast/text-to-video")
-	)
-		return `Black Forest Labs lists ${verdict.frame.width} × ${verdict.frame.height} pixels for this setting. Poyo.ai may return a different size. ${galleryLimits} ${staysWithPoyo}`;
+		(fluxStart ||
+			row.key.model === "flux-3.1/text-to-video" ||
+			row.key.model === "flux-3.1-fast/text-to-video")
+	) {
+		const mapping = fluxStart
+			? `Siluet uses the ${input?.resolution === "720p" ? "hd" : "fhd"} dimensions for Poyo.ai’s ${input?.resolution} tier. `
+			: "";
+		return `${mapping}Black Forest Labs lists ${verdict.frame.width} × ${verdict.frame.height} pixels for this setting. Poyo.ai may return a different size. ${galleryLimits} ${staysWithPoyo}`;
+	}
 	if (verdict.state !== "offered" || verdict.basis.kind !== "bound" || !verdict.basis.host)
 		return null;
 	return `Poyo.ai does not state this model's frame size. ${verdict.basis.host}, which serves the same model under its name, documents its clips within ${ceiling(verdict.frame)}. ${galleryLimits} ${staysWithPoyo}`;

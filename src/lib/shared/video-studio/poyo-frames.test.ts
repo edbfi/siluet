@@ -15,7 +15,7 @@ test("the composer's framing note follows whether the row follows its starting f
 	expect(poyoFrameNote({ following: true, fields: ratio })).toBe(
 		"Review states what sets this clip's framing.",
 	);
-	// An explicit-ratio row: the chosen ratio sets the shape, as Review states no framing.
+	// An explicit ratio sets the shape even when Review also names the expected dimensions.
 	expect(poyoFrameNote({ fields: ratio })).toBe("The chosen ratio sets this clip's shape.");
 	const row = (model: string, operation: string) =>
 		videoQueueRows.find((entry) => entry.key.model === model && entry.key.operation === operation);
@@ -37,6 +37,12 @@ test("the composer's framing note follows whether the row follows its starting f
 // read 2026-11-30 and not hash-bound. Veo 3.1 Fast's and Quality's 10 MB ("Maximum file size:
 // 10MB.", `e3883fad…`) left with their catalog entries at c7d4ccd, after their retirement.
 const capQuotes = [
+	[
+		"flux-3.1/image-to-video",
+		20,
+		"96c7b6fef051e05779bb1ff35746d8766cb476256515c459551571aef87f5256",
+		"PNG, JPEG, or WebP, up to 20 MB",
+	],
 	[
 		"seedance-2.5-flash",
 		30,
@@ -88,9 +94,9 @@ describe("local frame limits (G8c)", () => {
 		expect(frameLimitNote("h3-max")).toBe(
 			`${base} H3 Max's page accepts frames up to 30 MB (read 2026-11-30).`,
 		);
-		for (const model of ["seedance-2", "seedance-2-fast", "seedance-2.5-flash"])
+		for (const [model, cap] of capQuotes)
 			expect(frameLimitNote(model)).toBe(
-				`${base} Poyo.ai documents frames up to 30 MB for this model.`,
+				`${base} Poyo.ai documents frames up to ${cap} MB for this model.`,
 			);
 	});
 
@@ -112,6 +118,9 @@ describe("local frame limits (G8c)", () => {
 		);
 		expect(frameLimitMessage(over, "h3-max-turbo")).toBe(
 			`${lead} Export a smaller image. Poyo.ai states no frame size for this model.`,
+		);
+		expect(frameLimitMessage(over, "flux-3.1/image-to-video")).toContain(
+			"or use a public link. Poyo.ai documents frames up to 20 MB",
 		);
 		expect(frameLimitMessage(over, "seedance-2")).toContain("or use a public link");
 		for (const model of ["veo3.1-lite-official", "h3-max-turbo"])

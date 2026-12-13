@@ -640,6 +640,7 @@ const c1Rates = {
 	},
 };
 const g8Rates: Record<string, unknown> = {
+	"flux-3.1/image-to-video:first-frame-to-video": flux31TextRates["flux-3.1/text-to-video"],
 	"h3-max:first-frame-to-video": h3MaxFrameRate,
 	"h3-max:first-and-last-frame-to-video": h3MaxFrameRate,
 	// T5: the input-following rows without a ratio.
@@ -1013,15 +1014,15 @@ describe("reviewed price forms", () => {
 		expect(drift.basis.digests[rateKey]).toBeUndefined();
 	});
 
-	test("each of the 112 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
+	test("each of the 113 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
 		// G8b T6 and T7 add four reference-to-video forms each, and Kling 2.5 Turbo Pro and 2.6 two
 		// text forms. Wan 3.0's two reference forms take their text siblings'. Seedance 1.5 Pro's
 		// three left at its retirement (31c3c39). Kling 3.0 Standard's and Pro's text add two
 		// (2026-12-10), and Veo 3.1 Fast's and Quality's text and first-and-last-frame forms leave at
 		// their retirement the same day. Host documentation's frame sizes add six that day: Kling O3
 		// Standard's and Pro's and Hailuo 02's text, and three Seedance reference forms.
-		expect(formOperations).toHaveLength(112);
-		expect(new Set(formKeys).size).toBe(112);
+		expect(formOperations).toHaveLength(113);
+		expect(new Set(formKeys).size).toBe(113);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
 			formKeys.flatMap((key) => (key in g7cRates ? [[key, g7cRates[key]]] : [])),
@@ -1082,8 +1083,8 @@ describe("reviewed price forms", () => {
 		// Kling O3 Standard's and Pro's and Hailuo 02's text rates, and Seedance 2.0's, 2.0 Mini's and
 		// 2.5's reference rates, were added at c7d4ccd when host documentation's frame sizes queued
 		// them (2026-12-10); Poyo.ai's model pages agree with all six.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(145);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(142);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(146);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(143);
 		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
 			[],
 		);

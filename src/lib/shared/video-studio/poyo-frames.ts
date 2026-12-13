@@ -69,12 +69,11 @@ export function frameInput(
 }
 
 /**
- * The frame size a row's Poyo.ai docs quote, in MB, where they quote one (G8c): 30 MB for H3 Max
- * (its rendered page, read 2026-11-30) and Seedance 2, 2 Fast and 2.5 Flash (the quotes and
- * their schema digests are in `poyo-frames.test.ts`). Every other frame row states none. Veo 3.1
- * Fast's and Quality's 10 MB left with their catalog entries at c7d4ccd.
+ * Documented frame limits above the local upload cap, in MB (G8c). H3 Max quotes its rendered
+ * page. The other caps bind catalog quotes and schema digests in `poyo-frames.test.ts`.
  */
-export const frameCaps: Readonly<Record<string, 30>> = {
+export const frameCaps: Readonly<Record<string, 20 | 30>> = {
+	"flux-3.1/image-to-video": 20,
 	"h3-max": 30,
 	"seedance-2": 30,
 	"seedance-2-fast": 30,
@@ -86,10 +85,11 @@ const uploadLimit = 10_000_000;
 
 /** The sentence naming a row's quoted frame size above Siluet's limit, or null. */
 function largerCap(model: string) {
-	if (frameCaps[model] !== 30) return null;
+	const cap = frameCaps[model];
+	if (typeof cap !== "number") return null;
 	return model === "h3-max"
 		? "H3 Max's page accepts frames up to 30 MB (read 2026-11-30)."
-		: "Poyo.ai documents frames up to 30 MB for this model.";
+		: `Poyo.ai documents frames up to ${cap} MB for this model.`;
 }
 
 /** What a frame slot states before a file is chosen: both limits, and a larger quoted cap. */
@@ -117,10 +117,9 @@ export function frameLimitMessage(answer: unknown, model: string, { links = true
 		typeof size === "number" && Number.isSafeInteger(size)
 			? `the ${role} is ${size.toLocaleString("en-US")} bytes (${megabytesUp(size)})`
 			: `the ${role} is larger`;
-	const cap = frameCaps[model];
-	const advice =
-		cap === 30
-			? `Export a smaller image${links ? " or use a public link" : ""}. ${largerCap(model)}`
-			: "Export a smaller image. Poyo.ai states no frame size for this model.";
+	const cap = largerCap(model);
+	const advice = cap
+		? `Export a smaller image${links ? " or use a public link" : ""}. ${cap}`
+		: "Export a smaller image. Poyo.ai states no frame size for this model.";
 	return `Siluet uploads frames up to ${uploadLimit.toLocaleString("en-US")} bytes (10 MB) to Poyo.ai's file service; ${over}. ${advice}`;
 }

@@ -175,7 +175,7 @@
 				"flux-3.1/reference-to-video": ["prompt"],
 				"flux-3.1/text-to-video": ["prompt"]
 			},
-			"note": "Read anonymously on 2026-12-10 when the docs index first listed flux-3-1.json; catalog 31c3c39 did not list the four IDs, and c7d4ccd, published later that day, lists them. Re-read the manual on 2026-12-11. It requires a non-empty prompt (line 53) but states no limit. Its Output section (line 70) reads \"A finished task returns an MP4 video file at 24 fps with a synchronized audio track included in every generated video.\" It states no count and the input has no count field. Both text IDs bind the one-file example on the model page under G7."
+			"note": "Read anonymously on 2026-12-10 when the docs index first listed flux-3-1.json; catalog 31c3c39 did not list the four IDs, and c7d4ccd, published later that day, lists them. Re-read the manual on 2026-12-11. It requires a non-empty prompt (line 53) but states no limit. Its Output section (line 70) reads \"A finished task returns an MP4 video file at 24 fps with a synchronized audio track included in every generated video.\" It states no count and the input has no count field. The model page binds the one-file example for text and first-frame requests. The manual (54, 84, 159–176) names one starting frame, says explicit ratios lock framing and shows 16:9 in image mode."
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/flux-3.md",
@@ -1479,13 +1479,22 @@
 				},
 				"flux-3.1-fast/text-to-video": {
 					"text-to-video": "### Output Schema\n\nSubmit returns a `task_id`. Poll `GET /api/generate/status/{task_id}` until `status` is `finished` or `failed`. Completed media is in `data.files`.\n\nResponse fields:\n\n- `code` (`CodeEnum`, required):\n  Business status code. `200` means success; any other value means the request failed. Always check this field: some validation errors return HTTP 200 with `code: 400` in the body.\n  \n  - `200`: Success\n  - `400`: Invalid request parameters\n  - `401`: Missing or invalid API key\n  - `402`: Insufficient credits\n  - `403`: Permission denied\n  - `404`: Resource not found\n  - `408`: Request timeout\n  - `429`: Rate limit exceeded\n  - `500`: Internal server error\n  - `502`: Upstream service error\n  - `503`: Service unavailable\n  \n  See [Error Codes](/api-manual/error-codes) for details.\n  - Options: `200`, `400`, `401`, `402`, `403`, `404`, `408`, `429`, `500`, `502`, `503`\n  - Examples: `200`\n- `data` (`object`, required):\n\nExample Response:\n\n```json\n{\n  \"code\": 200,\n  \"data\": {\n    \"task_id\": \"task_example\",\n    \"status\": \"finished\",\n    \"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/flux-3-1/examples/e1-viking-longship-f6c7aaed33b0.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]\n  }\n}\n```\n"
+				},
+				"flux-3.1/image-to-video": {
+					"first-frame-to-video": "### Output Schema\n\nSubmit returns a `task_id`. Poll `GET /api/generate/status/{task_id}` until `status` is `finished` or `failed`. Completed media is in `data.files`.\n\nResponse fields:\n\n- `code` (`CodeEnum`, required):\n  Business status code. `200` means success; any other value means the request failed. Always check this field: some validation errors return HTTP 200 with `code: 400` in the body.\n  \n  - `200`: Success\n  - `400`: Invalid request parameters\n  - `401`: Missing or invalid API key\n  - `402`: Insufficient credits\n  - `403`: Permission denied\n  - `404`: Resource not found\n  - `408`: Request timeout\n  - `429`: Rate limit exceeded\n  - `500`: Internal server error\n  - `502`: Upstream service error\n  - `503`: Service unavailable\n  \n  See [Error Codes](/api-manual/error-codes) for details.\n  - Options: `200`, `400`, `401`, `402`, `403`, `404`, `408`, `429`, `500`, `502`, `503`\n  - Examples: `200`\n- `data` (`object`, required):\n\nExample Response:\n\n```json\n{\n  \"code\": 200,\n  \"data\": {\n    \"task_id\": \"task_example\",\n    \"status\": \"finished\",\n    \"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/flux-3-1/examples/e1-viking-longship-f6c7aaed33b0.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]\n  }\n}\n```\n"
 				}
 			},
 			"outputSchema": {
 				"sha256": "b357f520c3779979f46f0a008488133ca61e5eb3fa68bd3b1e99b25ad5ebe7c7",
-				"problems": []
+				"problems": [],
+				"frames": []
 			},
-			"note": "Output Schema read by hand: both text IDs share one model-level Output Schema. Its only example holds one video, `e1-viking-longship-f6c7aaed33b0.mp4`, in `files`. Neither mode has a count field or promises several outputs. The playground at https://poyo.ai/models/flux-3-1 shows “Run 1x” with “Select batch run count” (2026-12-13). The manual (`flux-3-1.md`, line 70) states MP4 at 24 fps with synchronized audio."
+			"note": "Output Schema read by hand: both text IDs and the first-frame ID share one model-level Output Schema. Its only example holds one video, `e1-viking-longship-f6c7aaed33b0.mp4`, in `files`. None of these modes has a count field or promises several outputs. The playground at https://poyo.ai/models/flux-3-1 shows “Run 1x” with “Select batch run count” (2026-12-13). The manual (`flux-3-1.md`, line 70) states MP4 at 24 fps with synchronized audio.",
+			"ratios": {
+				"flux-3.1/image-to-video": {
+					"first-frame-to-video": "Image to video:\n\n```json\n{\n  \"model\": \"flux-3.1/image-to-video\",\n  \"input\": {\n    \"prompt\": \"The dragon on the horizon lets out a ground-shaking roar and dives straight toward the knight, each wingbeat whipping up storms of embers. The knight raises the sword and braces as the dragon unleashes a torrent of fire that sweeps across the wheat field in a roaring wall of flame. Slow push-in on the knight, then the camera shakes violently as the dragon thunders overhead. Sound: dragon roar, crackling fire, wingbeats like thunder, armor clanking.\",\n    \"image_urls\": [\n      \"https://storage.poyo.ai/models/flux-3-1/examples/inputs/e3-knight-dragon-first-frame-4de0bb4e2c7b.png\"\n    ],\n    \"duration\": 5,\n    \"resolution\": \"720p\",\n    \"aspect_ratio\": \"16:9\"\n  }\n}\n```"
+				}
+			}
 		}
 	]
 }

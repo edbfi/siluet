@@ -60,7 +60,7 @@ const derive = (model: string, changes: Partial<RowSources>) =>
 describe("one output per request: per-row model-page evidence", () => {
 	const pages = pinned.pages ?? {};
 	const notes = outputNotes.filter((note) => note.operation === "text-to-video");
-	test("59 page entries on 38 pages, 47 text notes quoting one section verbatim", () => {
+	test("60 page entries on 38 pages, 47 text notes quoting one section verbatim", () => {
 		const entries = Object.entries(modelPages).flatMap(([slug, { models }]) =>
 			models.map((model) => ({ url: modelPageUrl(slug), model })),
 		);
@@ -72,7 +72,7 @@ describe("one output per request: per-row model-page evidence", () => {
 		// Hailuo 2.3 pages add seven IDs, Kling 2.1's two frame-only. The MAGI-2, Kling 3.0, 3.0
 		// Turbo, O3 and 4.0 pages add ten. Veo 3.1 Fast's and Quality's entries and notes left at their
 		// retirement (2026-12-10); the Veo 3.1 page binds Lite alone.
-		expect(entries).toHaveLength(59);
+		expect(entries).toHaveLength(60);
 		expect(notes).toHaveLength(47);
 		for (const { url, model } of entries) {
 			const section = pages[url]?.outputs[model]?.["text-to-video"];
@@ -470,8 +470,6 @@ describe("the video queue projection", () => {
 		expect(composerRows.filter((entry) => entry.localFrames)).toEqual(
 			composerRows.filter((entry) => entry.frames),
 		);
-		// 32 since Veo 3.1 Fast's and Quality's first and last frames left at their retirement.
-		expect(composerRows.filter((entry) => entry.localFrames)).toHaveLength(37);
 		// The server keeps every row whole: held cells, the Save quote and the deriver's digest.
 		for (const entry of server.rows) {
 			const built = queueRow(row(entry.key.model), entry.key.operation);

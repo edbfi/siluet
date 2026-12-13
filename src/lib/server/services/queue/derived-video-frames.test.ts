@@ -684,6 +684,48 @@ describe("T6: the input-following rows with a ratio", () => {
 });
 
 describe("T7: the explicit-ratio rows", () => {
+	test("Flux 3.1 binds a single public start, the maker’s frame and D4", async () => {
+		model = "flux-3.1/image-to-video";
+		operation = "first-frame-to-video";
+		const poyo = decodePoyoPricingFeed(bundledPoyo);
+		if (!poyo) throw new Error("Missing bundled pricing.");
+		now = Date.parse(poyo.confirmedAt) + 1000;
+		runtime = await open({ feeds: async () => ({ poyo, poyoBasis: bundledPoyoBasis }) });
+		const options = { resolution: "1080p", aspect_ratio: "4:3", duration: 20 };
+		const draft = { options, frames: [` ${startUrl} `] };
+		expect(await review({ options, frames: [startUrl, endUrl] })).not.toHaveProperty("token");
+		expect(
+			await review({ options: { resolution: "720p", aspect_ratio: "16:9", duration: 5 } }),
+		).toMatchObject({
+			quote: { status: "known", perRequest: "120" },
+			wording: { framing: expect.stringContaining("hd dimensions for Poyo.ai’s 720p") },
+		});
+		for (const aspect_ratio of ["16:9", "auto"])
+			expect(await review({ options: { ...options, aspect_ratio } })).not.toHaveProperty("token");
+		const reviewed = await review(draft);
+		if (!("token" in reviewed)) throw new Error(JSON.stringify(reviewed));
+		expect(reviewed.requiresAcknowledgement).toBe(true);
+		expect(reviewed.quote).toMatchObject({ status: "known", perRequest: "880" });
+		expect(reviewed.wording.framing).toContain("Black Forest Labs");
+		expect(reviewed.wording.framing).toContain("fhd dimensions for Poyo.ai’s 1080p");
+		expect(reviewed.wording.framing).toContain("1632 × 1216");
+		const click = parseDerivedVideoRequest(
+			{ ...request(reviewed.token, draft), acceptUnknown: false },
+			"submit",
+		);
+		if (!click) throw new Error("Expected a parsed Queue request.");
+		expect(await runtime.queue.submit("owner", click)).toEqual({ error: "invalid" });
+		expect(posts).toEqual([]);
+		expect(await runtime.queue.submit("owner", { ...click, acknowledgeD4: true })).toHaveProperty(
+			"jobId",
+		);
+		expect(posts).toEqual([{ model, input: { prompt, ...options, image_urls: [startUrl] } }]);
+		expect(opened).toEqual([]);
+		const [job] = await imageJobStore(installation).list();
+		expect(job.save_seconds).toBe(20);
+		expect(JSON.parse(job.contract ?? "{}")).not.toHaveProperty("frameAllowance");
+	});
+
 	test("both Gemini rows need the D4 acknowledgement; their Review binds no framing statement", async () => {
 		runtime = await open();
 		for (const model of ["gemini-omni-1.1-flash", "gemini-omni-1.2-flash"]) {

@@ -18,21 +18,29 @@ const covered = (model: string, offered: VerifiedOptions["offered"] = {}): Verif
 });
 
 describe("every documented frame cell has one state", () => {
-	test.each(["flux-3.1/text-to-video", "flux-3.1-fast/text-to-video"])(
+	test.each([
+		["flux-3.1/text-to-video", "text-to-video"],
+		["flux-3.1-fast/text-to-video", "text-to-video"],
+		["flux-3.1/image-to-video", "first-frame-to-video"],
+	] as const)(
 		"%s uses the Flux 3.1 grid and holds both oversized widescreen orientations",
-		(model) => {
-			expect(cellVerdict(model, { aspect_ratio: "16:9", resolution: "720p" })).toMatchObject({
+		(model, operation) => {
+			expect(
+				cellVerdict(model, { aspect_ratio: "16:9", resolution: "720p" }, {}, operation),
+			).toMatchObject({
 				state: "offered",
 				frame: { width: 1280, height: 704 },
 				basis: { kind: "stated" },
 			});
-			const cells = videoCells(row(model), "text-to-video");
+			const cells = videoCells(row(model), operation);
 			expect(cells.offered).toHaveLength(11);
 			for (const [aspect_ratio, width, height] of [
 				["16:9", 1920, 1088],
 				["9:16", 1088, 1920],
 			] as const)
-				expect(cellVerdict(model, { aspect_ratio, resolution: "1080p" })).toMatchObject({
+				expect(
+					cellVerdict(model, { aspect_ratio, resolution: "1080p" }, {}, operation),
+				).toMatchObject({
 					state: "envelope",
 					frame: { width, height },
 				});

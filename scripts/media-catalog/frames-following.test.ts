@@ -447,6 +447,7 @@ describe("T7: the explicit-ratio rows", () => {
 				source.kind === "page" && !operations.includes("reference-to-video"),
 		);
 		expect(pageNotes.map(({ model, operations }) => `${model} ${operations.join(",")}`)).toEqual([
+			`flux-3.1/image-to-video ${ff}`,
 			`gemini-omni-1.1-flash ${flf}`,
 			`gemini-omni-1.2-flash ${flf}`,
 			`seedance-2 ${flf}`,

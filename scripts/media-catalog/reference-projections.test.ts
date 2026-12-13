@@ -14,7 +14,7 @@ const file = (path: string) =>
 	createHash("sha256")
 		.update(readFileSync(new URL(path, import.meta.url)))
 		.digest("hex");
-// The E2 non-reference baseline, before C1, G7’s three new text keys and Seedance 2.5 frames.
+// The E2 non-reference baseline excludes the text and frame keys added later.
 const others = <Row extends { key: { model: string; operation: string } }>(rows: readonly Row[]) =>
 	rows.filter(
 		({ key }) =>
@@ -30,7 +30,12 @@ const others = <Row extends { key: { model: string; operation: string } }>(rows:
 			) &&
 			!(
 				key.operation === "first-frame-to-video" &&
-				["grok-imagine-video-1.5", "happy-horse", "happy-horse-1.1"].includes(key.model)
+				[
+					"grok-imagine-video-1.5",
+					"happy-horse",
+					"happy-horse-1.1",
+					"flux-3.1/image-to-video",
+				].includes(key.model)
 			),
 	);
 
@@ -87,7 +92,7 @@ test("the image projection and its contract digests are byte-identical", () => {
 	);
 });
 
-test("C1, G7 and Seedance 2.5 frames keep E2’s 39 text and 32 frame rows byte-identical", () => {
+test("later additions keep E2’s 39 text and 32 frame rows byte-identical", () => {
 	// Runway Gen-4.5, Seedance 1.0 Pro, Wan 2.6, Kling 2.5 Turbo Pro and Kling 2.6 queue their text
 	// on vendor frame bounds. Wan 3.0's four frame rows then offer adaptive at 480p and 720p
 	// (`51c6072c…`, `0a94a949…` in the composer). At 31c3c39 Seedance 1.5 Pro's text and two frame

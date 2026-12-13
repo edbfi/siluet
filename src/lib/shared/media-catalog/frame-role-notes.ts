@@ -79,6 +79,13 @@ export const frameRoleNotes: readonly FrameRoleNote[] = [
 		"One starting image",
 		"optionally followed by an ending image",
 	),
+	...ordered(
+		"flux-3.1/image-to-video",
+		"96c7b6fef051e05779bb1ff35746d8766cb476256515c459551571aef87f5256",
+		"Exactly 1 starting frame image URL.",
+		"",
+		[ff],
+	),
 	...ordered("flux-3/image-to-video", flux3, "item 0 is the first frame", "", [ff]),
 	...ordered(
 		"flux-3/first-last-frame-to-video",

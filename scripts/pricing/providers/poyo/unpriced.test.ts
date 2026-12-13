@@ -90,14 +90,16 @@ test("every queued Poyo.ai operation has exactly one price disposition", () => {
 	// Veo 3.1 Fast, Quality and Lite Official and Omni Flash. Host documentation's frame sizes
 	// (2026-12-10) queue six, each priced by its form: Kling O3 Standard's and Pro's and Hailuo 02's
 	// text, and Seedance 2.0's, 2.0 Mini's and 2.5's reference modes.
-	expect(queued.length).toBe(161);
+	// Wan 2.2 Fast and both Flux 3.1 text keys, both Seedance 2.5 frame keys and the
+	// Flux 3.1 starting frame each have an operation-specific rate.
+	expect(queued.length).toBe(162);
 	// Layerize has its own collected rate while it waits for Queue admission.
 	expect(derivedOperations).toHaveLength(queued.length + 1);
 	expect(collected(poyoLayerRow)).toBe(true);
 	expect(undisposed(queued)).toEqual([]);
 	// Every row carries its rate key: the bare model for text, `<model>:<operation>` otherwise.
 	expect(queued.filter(({ rateKey }) => rateKey === null)).toEqual([]);
-	expect(queued.filter(collected)).toHaveLength(141);
+	expect(queued.filter(collected)).toHaveLength(142);
 	expect(queued.filter((row) => !collected(row))).toHaveLength(20);
 });
 
