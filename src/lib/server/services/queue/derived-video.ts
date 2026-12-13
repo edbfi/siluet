@@ -2,12 +2,14 @@
 // replay"). Review resolves the row in the current video projection. A submit is parsed
 // structurally and never looks the row up: its signature is checked first, then a claimed Review
 // replays from storage, and only a new claim resolves the row and re-validates the exact body.
+
 import { timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { parseReferenceUrl, referenceCap } from "../../../shared/image-studio/references";
 import { redactPrompt } from "../../../shared/image-studio/review";
 import { filteringFields } from "../../../shared/media-catalog/filtering";
 import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
+import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
 import {
 	type QueueKey,
 	sameQueueKey,
@@ -66,6 +68,7 @@ import { videoQueueRowFor } from "../../providers/poyo/video-queue";
 import { wanGuidanceMaker, wanGuidancePins } from "../../providers/poyo/wan-guidance";
 import { containerNoteProblem } from "../../providers/toapis/container-notes";
 import { countNoteProblem } from "../../providers/toapis/count-notes";
+import { happyWanEvidenceProblem } from "../../providers/toapis/happywan";
 import { defaultModelListOrigin } from "../../providers/toapis/model-list";
 import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
@@ -178,11 +181,11 @@ export function parseDerivedVideoRequest(
 	const guidance =
 		plain(key) && wanGuidance(key) && plain(draft) && Object.hasOwn(draft, "referenceVideo");
 	const referenced = !guidance && (poyoReferences || referenceKind !== null);
-	// Only the image-and-audio key takes a transfer acknowledgement: a submit's boolean (G11c).
+	// Separate transfer or Save-risk acceptance is carried only on submit.
 	if (
 		Object.hasOwn(value, "acceptTerms") &&
 		(action !== "submit" ||
-			referenceKind !== "image-audio" ||
+			(referenceKind !== "image-audio" && !isHappyWanKey(key)) ||
 			typeof value.acceptTerms !== "boolean")
 	)
 		return null;
@@ -299,7 +302,12 @@ export function resolveQueueVideo(live: DerivedVideoRequest, rows: DerivedVideoR
 	// This curated ToAPIs row is itself the reviewed schema. The same strict draft validation
 	// checks each field, its domain, and the row's exact frame slots.
 	const row = rows.row(live.key);
-	if (!row || !sameQueueKey(row.key, live.key)) return null;
+	if (
+		!row ||
+		!sameQueueKey(row.key, live.key) ||
+		(isHappyWanKey(row.key) && happyWanEvidenceProblem(row))
+	)
+		return null;
 	const validated = validateDerivedVideoDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const body = buildToapisDerivedVideoBody(row, validated.draft);

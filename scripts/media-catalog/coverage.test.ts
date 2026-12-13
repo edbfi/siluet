@@ -4364,9 +4364,13 @@ describe("G11a admission review", () => {
 		// Each names its first missing fact.
 		for (const { key } of held)
 			expect(keyItem(key?.model ?? "", "text-to-video")?.reason).toMatch(
-				/^G11a; first missing fact: (availability|request|acknowledgement|status route|count|container|frames): /,
+				/^G11a; first missing fact: (availability|request|acknowledgement|recovery|status route|count|container|frames): /,
 			);
-		for (const model of ["happywan", "happywan-prime", "magi-2", "muse-video"])
+		for (const model of ["happywan", "happywan-prime"])
+			expect(keyItem(model, "text-to-video")?.reason).toStartWith(
+				"G11a; first missing fact: recovery: ",
+			);
+		for (const model of ["magi-2", "muse-video"])
 			expect(keyItem(model, "text-to-video")?.reason).toBe(
 				"G11a; first missing fact: request: no descriptor types the page's fields",
 			);

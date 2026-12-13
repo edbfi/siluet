@@ -9,7 +9,7 @@ const endpoints = new Map([
 	["https://toapis.com/v1/models?type=image", "/toapis/models"],
 ]);
 
-if (!fixtureOrigin || new URL(fixtureOrigin).hostname !== "127.0.0.1")
+if (!fixtureOrigin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(fixtureOrigin))
 	throw new Error("Missing loopback provider fixture origin.");
 
 const fixtureTime = process.env.SILUET_TEST_PROVIDER_TIME;
@@ -100,3 +100,6 @@ globalThis.fetch = new Proxy(globalThis.fetch, {
 		throw new Error("Unexpected outbound request in provider fixture.");
 	},
 });
+
+// A disposable build can verify the actual transport before it admits held rows.
+Reflect.set(globalThis, Symbol.for("siluet.fixture.fetch"), globalThis.fetch);

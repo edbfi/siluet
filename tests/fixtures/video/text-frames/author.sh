@@ -3,7 +3,8 @@
 # Author these small AVC GOPs with FFmpeg 9.1 and libx264. CI builds the MP4s using Bun.
 set -euo pipefail
 cd "$(dirname "$0")"
-for sample in 1664x1248:24 1248x1664:24 2206x946:24 2176x928:24 2016x1024:24 1920x1088:24 1088x1920:24 2208x946:24 2206x946:60 2176x928:60 1440x1440:60; do
+for sample in 1664x1248:24 1248x1664:24 2206x946:24 2176x928:24 2016x1024:24 1920x1088:24 1088x1920:24 2208x946:24 2206x946:60 2176x928:60 1440x1440:60 \
+  1920x1080:24 1440x1440:24 1080x1920:24 1920x1080:60; do
   frame="${sample%:*}"
   rate="${sample#*:}"
   ffmpeg -y -hide_banner -loglevel error -f lavfi \

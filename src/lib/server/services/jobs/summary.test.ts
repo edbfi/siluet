@@ -730,6 +730,10 @@ test("media input wording follows the job's operation", () => {
 		"The provider refused a reference image before creating a task. Check that each URL is public and readable.";
 	const generic = "The provider rejected the request's media input.";
 	for (const [job, expected] of [
+		[
+			{ ...seedance, model: "happywan", operation: "first-frame-to-video" },
+			"ToAPIs refused a frame before creating a task. Check that each frame link is public and points to a readable still image.",
+		],
 		[{ ...seedance, operation: "first-frame-to-video" }, frame],
 		[{ ...seedance, operation: "first-and-last-frame-to-video" }, frame],
 		[{ ...seedance, operation: "text-to-video" }, generic],
