@@ -25,7 +25,8 @@ import { contractFrameAllowance, contractReader, contractSetSave } from "../queu
 import { contractPositionedSave } from "../queue/positioned-contract";
 import { downloadVideo } from "../video-media/download";
 import { UnsupportedVideoError } from "../video-media/errors";
-import { saveBounds } from "../video-media/limits";
+import type { C2Colour } from "../video-media/hevc-vui";
+import { saveProfile } from "../video-media/limits";
 import { verifyVideoFile } from "../video-media/verify-video";
 import { direct, downloadImage, type Transport } from "./download";
 import { PositionedLinksExpired, savePositioned } from "./positioned-save";
@@ -44,6 +45,8 @@ type AutoSaveDependencies = {
 	transferImage?: typeof downloadImage;
 	transferVideo?: typeof downloadVideo;
 	frameAllowanceFor?: typeof contractFrameAllowance;
+	/** Resolves the colour from an authenticated historical C2 claim. C2 has no live issuer. */
+	c2ColourFor?: (job: ImageJob) => C2Colour | undefined;
 	verify?: typeof verifyImage;
 	/** Delays before the second and third try of a failed download. */
 	backoff?: readonly [number, number];
@@ -94,6 +97,7 @@ export function createAutoSave(
 		transferImage = downloadImage,
 		transferVideo = downloadVideo,
 		frameAllowanceFor = contractFrameAllowance,
+		c2ColourFor,
 		verify = verifyImage,
 		backoff = saveBackoff,
 		settleRetryDelay = 30_000,
@@ -176,12 +180,17 @@ export function createAutoSave(
 			return storage.publish(job.id, token, bytes, info);
 		}
 		// A malformed stored limit fails before any transfer, not after a download.
-		saveBounds(job.save_seconds);
+		const c2Colour =
+			job.provider === "poyo" && job.model === "seedance-2.5" && job.operation === "text-to-video"
+				? c2ColourFor?.(job)
+				: undefined;
+		const profile = saveProfile(job.save_seconds, frameAllowanceFor(job), c2Colour);
 		const path = storage.scratchPath(token);
 		try {
 			const bytes = await transferVideo(delivery, path, transport, signal);
 			// The limit the job was reviewed and claimed with (D6); null keeps the legacy rule.
-			const info = await verifyVideoFile(path, job.save_seconds, frameAllowanceFor(job));
+			const info = await verifyVideoFile(path, profile, undefined, () => signal.throwIfAborted());
+			signal.throwIfAborted();
 			return await storage.publishVideo(job.id, path, token, { ...bytes, ...info });
 		} finally {
 			// Publication renames the scratch away; any other outcome discards only this attempt's file.

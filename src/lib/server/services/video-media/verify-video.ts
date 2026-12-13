@@ -7,6 +7,7 @@ import {
 	contentCredentialsPrefix,
 } from "./content-credentials";
 import { check, TruncatedVideoError } from "./errors";
+import { checkHevcTrack } from "./hevc-samples";
 import {
 	type FrameAllowance,
 	movieByteLimit,
@@ -26,7 +27,7 @@ const fileTypeByteLimit = 4096;
 const topLevelBoxLimit = 4096;
 const truncated = () => new TruncatedVideoError();
 
-/** Read a single file descriptor, buffering only its type, movie and part of one C2PA box. */
+/** Read one file descriptor with bounded box buffers and positional reads for C2 samples. */
 export async function readVideoFile(
 	file: FileHandle,
 	profile: VideoProfile,
@@ -80,7 +81,11 @@ export async function readVideoFile(
 	check(ftyp, "file type box");
 	// A download cut exactly at a box boundary ends before the movie or its media.
 	if (!moov || !media.length) throw truncated();
-	return { ...parseMovie(ftyp, moov, media, profile), size };
+	const movie = parseMovie(ftyp, moov, media, profile);
+	for (const track of movie.tracks) {
+		if (track.hevc) await checkHevcTrack(file, track, track.hevc, checkDeadline);
+	}
+	return { ...movie, size };
 }
 
 /**
@@ -91,6 +96,7 @@ export async function verifyVideoFile(
 	path: string,
 	profile: VideoProfile | number | null,
 	frameAllowance?: FrameAllowance,
+	checkDeadline?: () => void,
 ) {
 	const selected =
 		typeof profile === "object" && profile !== null
@@ -98,7 +104,7 @@ export async function verifyVideoFile(
 			: saveProfile(profile, frameAllowance);
 	const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
 	try {
-		return (await readVideoFile(file, selected)).info;
+		return (await readVideoFile(file, selected, checkDeadline)).info;
 	} finally {
 		await file.close();
 	}

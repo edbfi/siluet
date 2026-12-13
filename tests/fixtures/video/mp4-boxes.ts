@@ -20,6 +20,7 @@ const skips: Record<string, number> = {
 	dref: 8,
 	meta: 4,
 	avc1: 78,
+	hvc1: 78,
 	mp4a: 28,
 };
 

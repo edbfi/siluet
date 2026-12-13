@@ -2,10 +2,15 @@ import { check } from "./errors";
 
 /** A bounded MSB-first bit reader for codec configuration records. */
 export function bitReader(bytes: Uint8Array, what: string) {
+	return readBits(bytes.length, (at) => bytes[at], what);
+}
+
+/** Read a bounded byte source on demand, leaving unread coded payload untouched. */
+export function readBits(length: number, byteAt: (at: number) => number, what: string) {
 	let position = 0;
 	const bit = () => {
-		check(position < bytes.length * 8, `${what} ends early`);
-		const value = (bytes[position >> 3] >> (7 - (position & 7))) & 1;
+		check(position < length * 8, `${what} ends early`);
+		const value = (byteAt(position >> 3) >> (7 - (position & 7))) & 1;
 		position++;
 		return value;
 	};
@@ -24,7 +29,7 @@ export function bitReader(bytes: Uint8Array, what: string) {
 		bit,
 		bits,
 		/** The bits left unread. */
-		remaining: () => bytes.length * 8 - position,
+		remaining: () => length * 8 - position,
 		ue,
 		se() {
 			const code = ue();

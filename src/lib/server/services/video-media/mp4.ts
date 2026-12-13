@@ -1,6 +1,7 @@
 import { checkAacConfig } from "./aac";
 import { checkAvcConfig, checkTransfer } from "./avc";
 import { check } from "./errors";
+import { checkHevcConfig } from "./hevc-config";
 import {
 	type FrameAllowance,
 	inputPictureFits,
@@ -16,6 +17,7 @@ import {
 	admissionMovieRules,
 	type Box,
 	boxWalker,
+	c2MovieRules,
 	cleanedMovieRules,
 	fields,
 	movieRules,
@@ -38,7 +40,7 @@ import {
 
 // Checks a buffered `moov` against the file's `mdat` spans (D6). Sample tables must
 // map every sample into media data, and each track's timeline must agree with its
-// header and edit list. The browser validates the coded samples when it plays them.
+// header and edit list. The file reader checks C2 sample headers before playback.
 
 export type Span = { start: number; end: number };
 type Chunk = Span & { index: number; firstSample: number; count: number };
@@ -61,6 +63,18 @@ function header(box: Box) {
 	return { scale, duration };
 }
 
+/** ISO/IEC 14496-12 §§8.2.2, 8.3.2. The C2 presentation uses unity matrices. */
+function checkHevcDisplayMatrix(box: Box, type: "mvhd" | "tkhd") {
+	timedHeader(box, type);
+	const read = fields(box);
+	const matrixAt = 36 + (type === "tkhd" ? 4 : 0) + (read.u8(0) === 1 ? 12 : 0);
+	const unity = [0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000];
+	check(
+		unity.every((value, i) => read.u32(matrixAt + i * 4) === value),
+		`HEVC ${type} display matrix`,
+	);
+}
+
 /** Entries of a full-box table whose rows are `width` bytes after an entry count. */
 function table(box: Box, width: number, max: number) {
 	const read = fields(box);
@@ -75,8 +89,10 @@ function sampleEntry(walk: Walker, stbl: Box[], video: boolean, profile: VideoPr
 	const entries = walk.children(description);
 	check(entries.length === 1, "one sample description");
 	const [entry] = entries;
+	const c2Colour = profile.kind === "save" && profile.c2Colour;
+	const hevcColour = video && entry.type === "hvc1" && c2Colour;
 	check(
-		entry.type === (video ? "avc1" : "mp4a"),
+		hevcColour || entry.type === (video ? "avc1" : "mp4a"),
 		profile.kind === "save"
 			? `${entry.type} in a ${video ? "video" : "sound"} track`
 			: "video sample entry",
@@ -86,10 +102,24 @@ function sampleEntry(walk: Walker, stbl: Box[], video: boolean, profile: VideoPr
 	const extensions = walk.children(entry);
 	if (!video) {
 		check(read.u16(8) === 0, "sound sample entry version");
-		return { picture: null, audio: checkAacConfig(only(extensions, "esds").data), avc: null };
+		return {
+			picture: null,
+			audio: checkAacConfig(only(extensions, "esds").data),
+			avc: null,
+			hevc: null,
+		};
 	}
 	const width = read.u16(24);
 	const height = read.u16(26);
+	if (hevcColour) {
+		check(width === 1920 && height === 1080, "HEVC picture size");
+		return {
+			picture: { width, height },
+			audio: null,
+			avc: null,
+			hevc: checkHevcConfig(extensions, hevcColour),
+		};
+	}
 	const input = profile.kind === "mp4-input";
 	check(
 		input ? inputPictureFits(width, height) : pictureFits(width, height, profile.frameAllowance),
@@ -106,7 +136,7 @@ function sampleEntry(walk: Walker, stbl: Box[], video: boolean, profile: VideoPr
 		check(["nclx", "nclc"].includes(value.latin1(0, 4)), "colour description");
 		checkTransfer(value.u16(6));
 	}
-	return { picture: { width, height }, audio: null, avc };
+	return { picture: { width, height }, audio: null, avc, hevc: null };
 }
 
 /** Each sample's decode time, composition offset and duration, in media ticks. */
@@ -142,13 +172,13 @@ function timing(stbl: Box[], samples: number, limit: number) {
 }
 
 /** Map every sample into one `mdat` span and record its byte range. */
-function placement(stbl: Box[], media: Span[], limit: number, input: boolean) {
+function placement(stbl: Box[], media: Span[], limit: number, input: boolean, checkSync: boolean) {
 	const sizes = fields(only(stbl, "stsz"));
 	const fixed = sizes.u32(4);
 	const samples = sizes.u32(8);
 	check(samples > 0 && samples <= limit, "sample count");
 	check(sizes.length === 12 + (fixed ? 0 : samples * 4), "stsz entries");
-	const sync = input ? checkInputSampleTables(stbl, samples) : undefined;
+	const sampleTables = checkSync ? checkInputSampleTables(stbl, samples) : undefined;
 	const sampleSizes: number[] = [];
 	const spans: Chunk[] = [];
 	const offsets = stbl.filter((b) => b.type === "co64" || b.type === "stco");
@@ -192,7 +222,15 @@ function placement(stbl: Box[], media: Span[], limit: number, input: boolean) {
 		spans.push({ start, end, index: i, firstSample, count });
 	}
 	check(sample === samples, "chunk map misses samples");
-	return { samples, sampleSizes, chunks: spans, offsetBox: offsets[0], fixed, sync };
+	return {
+		samples,
+		sampleSizes,
+		chunks: spans,
+		offsetBox: offsets[0],
+		fixed,
+		sync: sampleTables?.sync,
+		sampleDependencies: sampleTables?.sampleDependencies,
+	};
 }
 
 /** The presented duration of one track in movie ticks, from its composition timeline and edits. */
@@ -341,14 +379,29 @@ function track(walk: Walker, trak: Box, media: Span[], movieScale: number, profi
 	const stbl = walk.children(only(minf, "stbl"));
 	for (const group of stbl.filter((b) => b.type === "sgpd" || b.type === "sbgp"))
 		check(["roll", "prol"].includes(fields(group).latin1(4, 4)), "sample group");
-	const { picture, audio, avc } = sampleEntry(walk, stbl, video, profile);
+	const { picture, audio, avc, hevc } = sampleEntry(walk, stbl, video, profile);
+	if (hevc) {
+		checkHevcDisplayMatrix(trackHeader, "tkhd");
+		const header = fields(trackHeader);
+		const flags = header.u32(0);
+		// ISO/IEC 14496-12 §8.3.2.3: Track_enabled and Track_in_movie.
+		check((flags & 3) === 3, "HEVC video track flags");
+		const width = header.u32(header.length - 8);
+		const height = header.u32(header.length - 4);
+		check(
+			flags & 8 // Track_size_is_aspect_ratio makes the units of the two fields unspecified.
+				? width > 0 && width * picture.height === height * picture.width
+				: width === picture.width * 0x10000 && height === picture.height * 0x10000,
+			"HEVC track display size",
+		);
+	}
 	// The audio bound follows the frame length `esds` declares.
 	const limit = input
 		? mp4InputSampleLimit
 		: audio
 			? profile.bounds.audio(audio.frameLength)
 			: profile.bounds.video;
-	const layout = placement(stbl, media, limit, input);
+	const layout = placement(stbl, media, limit, input, input || hevc !== null);
 	const { samples } = layout;
 	const { durations, offsets } = timing(stbl, samples, limit);
 	const presented = presentation(walk, parts, movieScale, { scale, durations, offsets }, input);
@@ -386,6 +439,7 @@ function track(walk: Walker, trak: Box, media: Span[], movieScale: number, profi
 		...layout,
 		picture,
 		avc,
+		hevc,
 		presented,
 		mediaSeconds: mediaDuration / scale,
 	};
@@ -408,7 +462,13 @@ export function inspectMovie(
 export function parseMovie(ftyp: Buffer, moov: Buffer, media: Span[], profile: VideoProfile) {
 	const input = profile.kind === "mp4-input";
 	const cleaned = input && profile.layout === "cleaned";
-	const rules = input ? (cleaned ? cleanedMovieRules : admissionMovieRules) : movieRules;
+	const rules = input
+		? cleaned
+			? cleanedMovieRules
+			: admissionMovieRules
+		: profile.c2Colour
+			? c2MovieRules
+			: movieRules;
 	const walk = boxWalker(rules, input);
 	const type = fields(walk.root(ftyp).data);
 	check(
@@ -434,8 +494,10 @@ export function parseMovie(ftyp: Buffer, moov: Buffer, media: Span[], profile: V
 		input ? "one video track" : "track count",
 	);
 	const tracks = traks.map((t) => track(walk, t, media, scale, profile));
-	const picture = tracks.find((t) => t.type === "video")?.picture;
+	const video = tracks.find((t) => t.type === "video");
+	const picture = video?.picture;
 	check(picture && tracks.filter((t) => t.type === "video").length === 1, "one video track");
+	if (video.hevc) checkHevcDisplayMatrix(movieHeader, "mvhd");
 	const occupied = tracks.flatMap((t) => t.chunks).sort((a, b) => a.start - b.start);
 	check(
 		occupied.every((span, i) => !i || span.start >= occupied[i - 1].end),
@@ -479,6 +541,7 @@ export function parseMovie(ftyp: Buffer, moov: Buffer, media: Span[], profile: V
 		},
 		info: {
 			...picture,
+			...(video.hevc && { codec: "hevc-main10" as const, colour: video.hevc.colour }),
 			duration: durationSeconds,
 			tracks: tracks.map(({ type, samples }) => ({ type, samples })),
 		},
