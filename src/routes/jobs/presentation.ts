@@ -1,4 +1,4 @@
-import { dispatchAttempt, jobLabel } from "#lib/shared/activity/presentation.ts";
+import { dispatchAttempt, jobLabel, uploadLineStatus } from "#lib/shared/activity/presentation.ts";
 import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
 import type { PageData } from "./$types";
 import { fileStateLabel } from "./file-state";
@@ -33,16 +33,6 @@ const states = {
 	completed: "Completed",
 	failed: "Job failed",
 };
-// One file slot's upload, by its 1-based reference position.
-export const slotStates = {
-	unsent: "Not sent",
-	uploading: "Uploading",
-	retrying: "Retrying upload",
-	stored: "File uploaded",
-	unusable: "File uploaded · link unusable",
-	unknown: "Upload outcome unknown",
-	rejected: "Upload rejected",
-} as const;
 export const filters = [
 	["all", "All"],
 	["active", "Active"],
@@ -105,7 +95,7 @@ function matches(job: FilterJob, filter: Exclude<Filter, "all">, retrying: boole
 // What automatic Save has done with a completed result (D9).
 type LibraryJob = Pick<Job, "video" | "library" | "set" | "unsupportedSet">;
 type OutcomeJob = LibraryJob &
-	Pick<Job, "state" | "filePhase" | "file" | "throttled" | "batchId" | "tracking">;
+	Pick<Job, "state" | "filePhase" | "ahead" | "file" | "throttled" | "batchId" | "tracking">;
 
 export function libraryText(job: LibraryJob, progress?: { saved: number; requested: number }) {
 	const kind = job.video ? "video" : "image";
@@ -144,6 +134,7 @@ export function libraryText(job: LibraryJob, progress?: { saved: number; request
 
 export function stateText(job: OutcomeJob) {
 	if (job.throttled && job.batchId) return "Not admitted · throttled";
+	if (job.filePhase === "waiting") return uploadLineStatus(job.ahead);
 	return (
 		(job.filePhase && fileStateLabel(job.filePhase, job.file?.slots ?? [], job.video)) ??
 		states[job.state]

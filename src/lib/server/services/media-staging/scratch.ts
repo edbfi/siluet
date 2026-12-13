@@ -4,7 +4,7 @@ import { isRuntimeInstallation, type RuntimeInstallation } from "../../db/runtim
 
 export const scratchPoolBytes = 128 * 1024 * 1024;
 export const scratchFullMessage =
-	"Local scratch full. Remove a staged file or wait for idle expiry.";
+	"Local scratch full. Remove a staged file, wait for idle expiry, or leave the line on a waiting job in Jobs.";
 
 export class ScratchFull extends Error {
 	constructor() {

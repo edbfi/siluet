@@ -4,8 +4,6 @@ import { retryAfterMs } from "../../providers/retry-after";
 import { uploadLimit } from "../../providers/toapis/rate-limits";
 import type { UploadFailure } from "../../providers/upload-post";
 
-/** SPEC-upload-activity §5: the first attempt and 5 retries. */
-export const sentAttemptLimit = 6;
 /** No file starts a new attempt this long after its first attempt started. */
 export const fileCapMs = 90 * 60_000;
 /** Proven-unsent failures keep retrying until this long after the file's first attempt. */

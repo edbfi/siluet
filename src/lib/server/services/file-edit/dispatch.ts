@@ -21,10 +21,16 @@ import {
 	type PinPost,
 	type Sleep,
 	type Upload,
+	UploadHoldWriteError,
 	uploadWithRetries,
 	sleep as waitFor,
 } from "./upload-attempts";
 import { createUploadProgress, type UploadProgressMap } from "./upload-progress";
+
+export type FileDispatchHandle = ClaimHandle & {
+	/** Only a settled transfer may hand its provider slot to the next job. */
+	transferSettled?(): void;
+};
 
 /** An edit's pin takes its deadline; an upload's, its bounds, facts and shutdown. */
 const pinPost: PinPost = (endpoint, bound) =>
@@ -92,11 +98,15 @@ export function fileDispatcher(
 		id: string,
 		key: string,
 		live: FileDispatch,
-		held: ClaimHandle,
+		held: FileDispatchHandle,
 		closingQueue: () => boolean = () => false,
+		queueSignal?: AbortSignal,
 	) => {
-		// The queue's own close or the runtime's shutdown: either stops every send.
-		const closing = () => closingQueue() || shutdown?.aborted === true;
+		const signal =
+			shutdown && queueSignal
+				? AbortSignal.any([shutdown, queueSignal])
+				: (shutdown ?? queueSignal);
+		const closing = () => closingQueue() || signal?.aborted === true;
 		const provider = live.input.provider;
 		const finishWallet = async (job: ImageJob | undefined) => {
 			if (!job?.wallet_open || job.state === "unknown") return;
@@ -123,7 +133,14 @@ export function fileDispatcher(
 		// waits until the buffer and the Poyo.ai upload slot are free.
 		let stopped: { job: ImageJob | undefined } | undefined;
 		const halt = async (end: StopFileJob) => {
-			stopped = { job: await phases.stop(id, end, now()) };
+			try {
+				stopped = { job: await phases.stop(id, end, now()) };
+			} catch (error) {
+				if (end.pendingHold !== undefined) throw new UploadHoldWriteError(end, error);
+				throw error;
+			}
+			// Keep the provider slot fenced until the waiting line restores the durable deadline.
+			if (end.pendingHold !== undefined) throw new Error("Upload hold pending recovery.");
 		};
 		// Image edits upload each file from its own stage; a frame job once per distinct file.
 		const planned =
@@ -154,26 +171,53 @@ export function fileDispatcher(
 				sensitive: { credential: key, urls: [...sent.keys()] },
 			});
 		};
+		const stageChanged = (position: number) => {
+			// A local stop has no provider request or support report.
+			record({
+				type: "upload.failed",
+				ids: { job: id },
+				attempt: null,
+				http: null,
+				detail: {
+					position,
+					files: planned.length,
+					outcome: "unsent",
+					reason: "stage-changed",
+					sent: false,
+					retriesUsed: 0,
+				},
+			});
+			return halt({ stop: "stage-changed", slot: position });
+		};
 		const ready = await (async () => {
 			try {
-				if (referenceFiles) {
-					if (!live.validateTemplate?.()) return await halt({ stop: "unusable" });
-					if (!held.check)
-						return await halt({ stop: "stage-changed", slot: live.files[0]?.position });
+				if (referenceFiles && !live.validateTemplate?.()) return await halt({ stop: "unusable" });
+				if (referenceFiles && !held.check) return await stageChanged(live.files[0]?.position);
+				if (held.check) {
 					const changed = await held.check();
 					if (changed !== null)
-						return await halt({ stop: "stage-changed", slot: live.positionOfHandle?.(changed) });
-					if (closing()) return await halt({ stop: "interrupted" });
+						return await stageChanged(
+							(referenceFiles ? live.positionOfHandle?.(changed) : undefined) ??
+								planned.find(({ handle }) => handle === changed)?.position ??
+								live.files[changed]?.position,
+						);
 				}
-				if (!(await jobs.beginDispatch(id, provider, now(), owner))) return false;
+				if (closing()) return await halt({ stop: "interrupted" });
 				const job = await jobs.get(id);
-				model = job?.model ?? null;
-				operation = job?.operation ?? null;
+				if (
+					!job ||
+					job.file_owner !== owner ||
+					job.file_phase !== "claimed" ||
+					job.state !== "submitting"
+				)
+					return false;
+				model = job.model;
+				operation = job.operation;
 				if (provider === "poyo")
 					await jobs.recordBefore(id, await balance(key).catch(() => null), now());
 				for (const { position, positions, handle } of planned) {
 					const stage = live.files.find((file) => file.position === position)?.stage;
-					if (!stage) return await halt({ stop: "stage-changed", slot: position });
+					if (!stage) return await stageChanged(position);
 					if (closing()) return await halt({ stop: "interrupted", slot: position });
 					const overdue = expired();
 					if (overdue) {
@@ -181,7 +225,7 @@ export function fileDispatcher(
 						return await halt({ stop: overdue.reason, slot: overdue.slot });
 					}
 					const bytes = await held.next(handle).catch(() => null);
-					if (!bytes) return await halt({ stop: "stage-changed", slot: position });
+					if (!bytes) return await stageChanged(position);
 					const uploaded = await uploadWithRetries(
 						{
 							db,
@@ -199,7 +243,7 @@ export function fileDispatcher(
 							now,
 							random,
 							sleep,
-							signal: shutdown,
+							signal,
 							closing,
 							expired,
 							expiredLink,
@@ -208,12 +252,13 @@ export function fileDispatcher(
 						{ position, stage, bytes },
 					);
 					if (uploaded.kind === "stop") return await halt(uploaded.end);
-					const { verdict } = uploaded;
+					const { verdict, pendingHold } = uploaded;
 					// Row 11: confirmed storage with an unusable, expired or colliding URL.
 					const unusable = async (stop: FileStop, other?: number) => {
 						verdict.failed(stop === "expired-link" ? "expired" : "unusable");
 						return halt({
 							outcome: "unusable",
+							pendingHold,
 							stop,
 							slot: position,
 							...(other !== undefined && { other }),
@@ -236,8 +281,12 @@ export function fileDispatcher(
 							expiresAt: uploaded.expiresAt,
 							unsafe: uploaded.unsafe,
 						});
-					if (!(await phases.stored(id, position, now()))) return false;
+					// The receipt passed every slot check. A local write failure must not
+					// erase this provider response from the attempt log.
 					verdict.succeeded();
+					if (pendingHold !== undefined)
+						return await halt({ outcome: "stored", stop: "interrupted", pendingHold });
+					if (!(await phases.stored(id, position, now()))) return false;
 					// A Retry-After over 10 minutes stops the job; the stored copy stays recorded.
 					if (uploaded.throttledUntil !== undefined)
 						return await halt({ stop: "cooldown", slot: position, until: uploaded.throttledUntil });
@@ -245,10 +294,11 @@ export function fileDispatcher(
 				return true;
 			} finally {
 				progress.clear(id);
-				// Frees the buffer, the Poyo.ai upload slot and every copy not yet read.
+				// A failed settlement still frees the buffer for the other provider.
 				await held.release();
 			}
 		})();
+		held.transferSettled?.();
 		if (stopped) return finishWallet(stopped.job);
 		if (!ready) return;
 		const urls = live.slots.map((slot, index) =>

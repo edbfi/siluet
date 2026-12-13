@@ -321,26 +321,8 @@ describe.each(["first-frame-to-video", "first-and-last-frame-to-video"] as const
 			expect(reads).toBe(0);
 		});
 
-		test("throttling: a full upload window answers cooldown before any upload; a submit 429 closes the gate", async () => {
+		test("throttling: a model 429 closes the submit gate", async () => {
 			runtime = await open();
-			const frames =
-				op === "first-frame-to-video" ? [await staged(3)] : [await staged(3), await staged(4)];
-			for (let started = 0; started < 10; started++)
-				await installation.use((db) =>
-					db.run(sql`INSERT INTO poyo_upload_start(started) VALUES(${now - 1000 + started})`),
-				);
-			const reviewed = await runtime.files.frames.review(scope, parsed(request(frames), "review"));
-			if (!("token" in reviewed)) throw new Error("No Review.");
-			const click = parsed(
-				request(
-					reviewed.files.map(({ stage }) => stage),
-					{ token: reviewed.token, acceptUnknown: true, acceptTerms: true },
-				),
-				"submit",
-			);
-			expect(await runtime.files.frames.submit(scope, click)).toMatchObject({ error: "cooldown" });
-			expect([uploads, posts.length]).toEqual([0, 0]);
-			await installation.use((db) => db.run(sql`DELETE FROM poyo_upload_start`));
 			submit = () =>
 				Response.json(
 					{ code: 429, error: { type: "rate_limit_error", message: "fixture limiter" } },

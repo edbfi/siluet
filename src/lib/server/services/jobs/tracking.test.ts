@@ -1442,7 +1442,9 @@ test("Jobs reads a file job's phase and slots from one snapshot", async () => {
 			await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,file_owner,file_phase)
 				VALUES('file','binding','toapis',1,${JSON.stringify(quote)},'submitting','doubao-seedream-5-5',${now},${now + imagePollWindowMs.toapis},'runtime','claimed')`);
 			await claimFileSlots(tx, "file", [1, 2], 2);
-			await tx.run(sql`UPDATE file_slot SET outcome='stored' WHERE job_id='file' AND position=1`);
+			await tx.run(
+				sql`UPDATE file_slot SET outcome='stored', attempts=3, uncertain=2 WHERE job_id='file' AND position=1`,
+			);
 			await tx.run(sql`UPDATE image_job SET file_phase='uploaded' WHERE id='file'`);
 		}),
 	);
@@ -1467,8 +1469,8 @@ test("Jobs reads a file job's phase and slots from one snapshot", async () => {
 		file: {
 			references: 2,
 			slots: [
-				{ position: 1, outcome: "stored" },
-				{ position: 2, outcome: "unsent" },
+				{ position: 1, outcome: "stored", attempts: 3, uncertain: 2 },
+				{ position: 2, outcome: "unsent", attempts: 0, uncertain: 0 },
 			],
 		},
 	};
@@ -1507,7 +1509,9 @@ test.each([
 					VALUES(${id},${id},'toapis',1,${JSON.stringify(quote)},'submitting',${operationKey.model},${operationKey.operation},
 						${business},'["terms"]',${contract},${now},${now + videoClaimWindowMs},'prior-runtime',${id})`);
 				await claimFileSlots(tx, id, [1], 1);
-				await tx.run(sql`UPDATE file_slot SET outcome=${slot} WHERE job_id=${id}`);
+				await tx.run(
+					sql`UPDATE file_slot SET outcome=${slot}, attempts=${slot === "unsent" ? 0 : 1} WHERE job_id=${id}`,
+				);
 			}),
 		);
 		expect(await imageJobStore(installation).needsCredential("toapis", now)).toBe(true);
@@ -1527,7 +1531,14 @@ test.each([
 			});
 		});
 		await jobs.resume();
-		expect(await latest(id)).toMatchObject({ filePhase, canLookup: needsKey });
+		const recovered = await latest(id);
+		expect(recovered).toMatchObject({ filePhase, canLookup: needsKey });
+		if (slot === "uploading")
+			expect(recovered?.file?.slots[0]).toMatchObject({
+				attempts: 1,
+				uncertain: 1,
+				outcome: "unknown",
+			});
 		expect(await jobs.needsCredential("toapis")).toBe(needsKey);
 		await jobs.lookup(id);
 		if (needsKey) {

@@ -20,7 +20,12 @@ import { connect } from "@tursodatabase/database";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/tursodatabase/database";
 import { createDevelopmentInstallation } from "../../../../tests/fixtures/db/development-installation";
+import {
+	createDevelopmentLayout,
+	developmentLayouts,
+} from "../../../../tests/fixtures/db/development-layout";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
+import { imageStagingLimit } from "./gallery-staging";
 import { openInstallation } from "./installation";
 import { initializeSchema } from "./installation-schema";
 import * as recoveryLock from "./recovery-lock";
@@ -93,10 +98,10 @@ test("fresh storage has a single schema, without the development history and sup
 		try {
 			await installation.use(async (db) => {
 				expect(await db.all(sql`SELECT singleton, version FROM installation_schema`)).toEqual([
-					{ singleton: 1, version: 7 },
+					{ singleton: 1, version: 8 },
 				]);
 				await expect(
-					db.run(sql`UPDATE installation_schema SET version=8`).execute(),
+					db.run(sql`UPDATE installation_schema SET version=9`).execute(),
 				).rejects.toThrow();
 				expect(
 					await db.all(
@@ -159,7 +164,7 @@ test("an initialization failure rolls back every new table and leaves existing d
 });
 
 const corruptions = [
-	["wrong schema version", "UPDATE installation_schema SET version=8"],
+	["wrong schema version", "UPDATE installation_schema SET version=9"],
 	["missing schema version", "DELETE FROM installation_schema"],
 	["missing signing key", "DELETE FROM image_review_key"],
 	["short secret", "UPDATE image_review_key SET secret=hex(zeroblob(31))"],
@@ -217,9 +222,9 @@ for (const [label, ...damage] of corruptions) {
 }
 
 for (const [label, marker] of [
-	["wrong version", `v8\n${crypto.randomUUID()}`],
-	["trailing newline", `v7\n${crypto.randomUUID()}\n`],
-	["non-v4 UUID", "v7\n00000000-0000-0000-0000-000000000000"],
+	["wrong version", `v9\n${crypto.randomUUID()}`],
+	["trailing newline", `v8\n${crypto.randomUUID()}\n`],
+	["non-v4 UUID", "v8\n00000000-0000-0000-0000-000000000000"],
 ] as const) {
 	test(`startup refuses a marker with ${label}`, async () => {
 		const directory = await createOwnerDirectory();
@@ -268,7 +273,7 @@ test("a truncated marker with loose permissions gets the generic storage refusal
 		const installation = await openInstallation(directory);
 		await installation.close();
 		const marker = join(directory, "installation.id");
-		await writeFile(marker, "v7\n");
+		await writeFile(marker, "v8\n");
 		await chmod(marker, 0o644);
 		await expect(openInstallation(directory)).rejects.toThrow(
 			"Studio storage could not be verified.",
@@ -401,161 +406,83 @@ test("job rows enforce operation identifiers, failure reasons, file ownership an
 	}
 });
 
-test("a fresh installation has the private v7 marker and fresh schema fingerprint", async () => {
+test("v8 startup, restart and stopped-service recovery agree on the marker and schema", async () => {
 	const directory = await createOwnerDirectory();
 	try {
 		await expect(openInstallation(directory, "recovery")).rejects.toThrow();
 		expect(await readdir(directory)).toEqual([]);
 		const first = await openInstallation(directory);
 		try {
-			expect(await readFile(join(directory, "installation.id"), "utf8")).toBe(`v7\n${first.id}`);
+			expect(await readFile(join(directory, "installation.id"), "utf8")).toBe(`v8\n${first.id}`);
 			expect(await first.use(schemaFingerprint)).toBe(currentSchema);
 			await first.use(async (db) => {
 				await db.run(sql`INSERT INTO owner VALUES(1,'creator','fixture',0)`);
 				await db.run(sql`UPDATE installation SET claimed=1`);
+				await db.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at)
+					VALUES ('save','save-binding','poyo',1,'{}','completed','image',1),
+					('upload','upload-binding','poyo',1,'{}','submitting','image',2)`);
+				await db.run(sql`INSERT INTO gallery_staging(position,job_id,bytes)
+					VALUES (10,'save',17)`);
+				await db.run(sql`INSERT INTO gallery_missing_retry VALUES ('save','revision',30)`);
+				// The named index must serve dispatch reads, and both sets of constraints must apply.
+				expect(
+					await db.all(sql`SELECT id FROM image_job INDEXED BY image_job_file_dispatch
+					WHERE file_dispatch_place=1`),
+				).toEqual([]);
+				for (const invalid of [
+					sql`INSERT INTO gallery_staging(job_id) VALUES ('save')`,
+					sql`UPDATE gallery_staging SET bytes=-1`,
+					sql`UPDATE gallery_staging SET bytes=${imageStagingLimit + 1}`,
+					sql`UPDATE gallery_staging SET bytes=0, attempt='attempt'`,
+					sql`UPDATE gallery_missing_retry SET due=1.5`,
+					sql`UPDATE image_job SET file_phase='waiting' WHERE id='upload'`,
+					sql`UPDATE image_job SET file_dispatch_place=1 WHERE id='upload'`,
+				])
+					await expect(db.run(invalid).execute()).rejects.toThrow();
+				await db.run(sql`UPDATE image_job SET file_owner='creator',file_phase='waiting',
+					file_dispatch_place=1 WHERE id='upload'`);
+				await expect(
+					db.run(sql`UPDATE image_job SET file_dispatch_place=2 WHERE id='upload'`).execute(),
+				).rejects.toThrow();
 			});
 		} finally {
 			await first.close();
 		}
-		const recovery = await openInstallation(directory, "recovery");
-		try {
-			expect(recovery.id).toBe(first.id);
-			expect(await recovery.use(schemaFingerprint)).toBe(currentSchema);
-		} finally {
-			await recovery.close();
+		for (const mode of ["startup", "recovery"] as const) {
+			const reopened = await openInstallation(directory, mode);
+			try {
+				expect(reopened.id).toBe(first.id);
+				expect(await reopened.hasOwner()).toBe(true);
+				expect(await reopened.use(schemaFingerprint)).toBe(currentSchema);
+				await reopened.use(async (db) => {
+					expect(await db.all(sql`SELECT position,job_id,bytes FROM gallery_staging`)).toEqual([
+						{ position: 10, job_id: "save", bytes: 17 },
+					]);
+					expect(await db.all(sql`SELECT * FROM gallery_missing_retry`)).toEqual([
+						{ job_id: "save", revision: "revision", due: 30 },
+					]);
+					expect(
+						await db.all(sql`SELECT id, file_phase FROM image_job
+						INDEXED BY image_job_file_dispatch WHERE file_dispatch_place=1`),
+					).toEqual([{ id: "upload", file_phase: "waiting" }]);
+				});
+			} finally {
+				await reopened.close();
+			}
 		}
+		expect(await readFile(join(directory, "installation.id"), "utf8")).toBe(`v8\n${first.id}`);
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
 });
 
-test.each([
-	["original", "8cdf10b44997816919666e88202c03df5f35f129ad70ddbbae935cb2ea15a26c"],
-	["with staging", "a7e6502e7a0243e8905c06a33d8296b5e164edc4299c18a47906c706019bc0e3"],
-	["with queued retries", "4e700f58d375ac82842ee52f17805a17f1d847abffa14edaf72d1a36fc648cd6"],
-] as const)(
-	"stopped-service recovery accepts the %s v7 schema and startup upgrades it in place",
-	async (layout, predecessor) => {
-		const directory = await createOwnerDirectory();
-		const expected =
-			layout === "original"
-				? [
-						{ position: 1, job_id: "first", attempt: null, bytes: 0 },
-						{ position: 2, job_id: "second", attempt: null, bytes: 0 },
-						{ position: 3, job_id: "legacy-a", attempt: null, bytes: 0 },
-						{ position: 4, job_id: "legacy-b", attempt: null, bytes: 0 },
-						{ position: 5, job_id: "unavailable-set", attempt: null, bytes: 0 },
-					]
-				: [
-						{ position: 5, job_id: "second", attempt: "staged-attempt", bytes: 17 },
-						{ position: 9, job_id: "first", attempt: null, bytes: 0 },
-					];
-		if (layout === "with queued retries")
-			expected.push({ position: 12, job_id: "partial-set", attempt: null, bytes: 23 });
-		try {
-			const first = await openInstallation(directory);
-			try {
-				await first.use(async (db) => {
-					await db.run(sql`INSERT INTO owner VALUES(1,'creator','fixture',0)`);
-					await db.run(sql`UPDATE installation SET claimed=1`);
-					await db.run(sql`INSERT INTO image_job
-						(id,binding,provider,revision,quote,state,model,created_at,phase_changed_at,save_due,save_tries)
-						VALUES ('second','b','poyo',1,'{}','completed','seedream-5.5',1,20,20,0),
-						('first','a','poyo',1,'{}','completed','seedream-5.5',2,10,40,1),
-						('legacy-b','c','poyo',1,'{}','completed','seedream-5.5',25,NULL,26,0),
-						('legacy-a','d','poyo',1,'{}','completed','seedream-5.5',25,NULL,27,0),
-						('saved','e','poyo',1,'{}','completed','seedream-5.5',26,27,40,0),
-						('unavailable-single','f','poyo',1,'{}','completed','seedream-5.5',26,27,40,0),
-						('unavailable-set','g','poyo',1,'{}','completed','kling-4.0-image',26,27,40,0),
-						('video-terms','h','poyo',1,'{}','completed','h3-max',26,27,40,0),
-						('video-business','i','poyo',1,'{}','completed','h3-max',26,27,40,0),
-						('held','j','poyo',1,'{}','completed','seedream-5.5',26,27,40,0),
-						('unarmed','k','poyo',1,'{}','completed','seedream-5.5',26,27,NULL,0),
-						('running','l','poyo',1,'{}','running','seedream-5.5',26,27,40,0)`);
-					await db.run(sql`UPDATE image_job SET video_terms='{}' WHERE id='video-terms'`);
-					await db.run(
-						sql`UPDATE image_job SET business_id='fixture-video' WHERE id='video-business'`,
-					);
-					await db.run(sql`UPDATE image_job SET save_hold='failed' WHERE id='held'`);
-					await db.run(sql`INSERT INTO gallery_image
-						(job_id,state,mime,width,height,size,digest,saved_at,set_attempt,requested,delivered,profile)
-						VALUES ('saved','saved','image/png',32,24,128,'fixture',27,NULL,NULL,NULL,NULL),
-						('unavailable-single','unavailable','image/png',32,24,128,'fixture',27,NULL,NULL,NULL,NULL),
-						('unavailable-set','unavailable','image/png',32,24,128,'fixture',27,'fixture-set',2,2,'standard')`);
-					await db.run(sql`DROP TABLE gallery_layer_member`);
-					await db.run(sql`DROP TABLE gallery_positioned`);
-					if (layout !== "with queued retries") await db.run(sql`DROP TABLE gallery_missing_retry`);
-					if (layout === "original") await db.run(sql`DROP TABLE gallery_staging`);
-					else
-						await db.run(sql`INSERT INTO gallery_staging (position,job_id,attempt,bytes)
-						VALUES (5,'second','staged-attempt',17),(9,'first',NULL,0)`);
-					if (layout === "with queued retries") {
-						await db.run(sql`INSERT INTO image_job
-							(id,binding,provider,revision,quote,state,model,created_at)
-							VALUES ('partial-set','m','poyo',1,'{}','completed','kling-4.0-image',28)`);
-						await db.run(sql`INSERT INTO gallery_image
-							(job_id,state,mime,width,height,size,digest,saved_at,set_attempt,requested,delivered,profile)
-							VALUES ('partial-set','saved','image/png',32,24,128,'fixture',29,'partial-attempt',2,2,'standard')`);
-						await db.run(sql`INSERT INTO gallery_member (job_id,set_attempt,position,state,reason)
-							VALUES ('partial-set','partial-attempt',2,'unavailable','transfer')`);
-						await db.run(sql`INSERT INTO gallery_staging (position,job_id,bytes)
-							VALUES (12,'partial-set',23)`);
-						await db.run(sql`INSERT INTO gallery_missing_retry (job_id,revision,due)
-							VALUES ('partial-set','partial-attempt',50)`);
-					}
-					expect(await schemaFingerprint(db)).toBe(predecessor);
-				});
-			} finally {
-				await first.close();
-			}
-			const recovery = await openInstallation(directory, "recovery");
-			try {
-				expect(await recovery.use(schemaFingerprint)).toBe(predecessor);
-			} finally {
-				await recovery.close();
-			}
-			for (let opening = 0; opening < 2; opening++) {
-				const startup = await openInstallation(directory);
-				try {
-					expect(startup.id).toBe(first.id);
-					expect(await startup.use(schemaFingerprint)).toBe(currentSchema);
-					expect(await readFile(join(directory, "installation.id"), "utf8")).toBe(`v7
-${first.id}`);
-					await startup.use(async (db) => {
-						expect(
-							await db.all(
-								sql`SELECT position,job_id,attempt,bytes FROM gallery_staging ORDER BY position`,
-							),
-						).toEqual(expected);
-						expect(
-							await db.get(sql`SELECT binding,save_tries,save_due FROM image_job WHERE id='first'`),
-						).toEqual({ binding: "a", save_tries: 1, save_due: 40 });
-						expect(
-							await db.get(sql`SELECT state,digest FROM gallery_image WHERE job_id='saved'`),
-						).toEqual({ state: "saved", digest: "fixture" });
-						expect(await db.all(sql`SELECT * FROM gallery_missing_retry`)).toEqual(
-							layout === "with queued retries"
-								? [{ job_id: "partial-set", revision: "partial-attempt", due: 50 }]
-								: [],
-						);
-					});
-				} finally {
-					await startup.close();
-				}
-			}
-		} finally {
-			await rm(directory, { recursive: true, force: true });
-		}
-	},
-);
-
-test("a concurrent startup sees a busy initializer before the complete v7 marker becomes visible", async () => {
+test("a concurrent startup sees a busy initializer before the complete v8 marker becomes visible", async () => {
 	const directory = await createOwnerDirectory();
 	const ready = Promise.withResolvers<void>();
 	const finish = Promise.withResolvers<void>();
 	const write = fs.writeFile;
 	const pause = spyOn(fs, "writeFile").mockImplementation(async (path, data, options) => {
-		if (typeof data !== "string" || !data.startsWith("v7\n")) return write(path, data, options);
+		if (typeof data !== "string" || !data.startsWith("v8\n")) return write(path, data, options);
 		const file = await fs.open(path as string, "wx", 0o600);
 		try {
 			ready.resolve();
@@ -586,7 +513,7 @@ test("a concurrent startup sees a busy initializer before the complete v7 marker
 	}
 });
 
-test("startup recognizes a held initialization lock after the v7 marker is published", async () => {
+test("startup recognizes a held initialization lock after the v8 marker is published", async () => {
 	const directory = await createOwnerDirectory();
 	try {
 		const first = await openInstallation(directory);
@@ -612,7 +539,7 @@ test("failure to publish the complete marker removes the temporary file and keep
 			throw new Error("Marker rename failed");
 		});
 		await expect(openInstallation(directory)).rejects.toThrow("restore the installation backup");
-		expect(staged).toStartWith("v7\n");
+		expect(staged).toStartWith("v8\n");
 		const temporary = `${marker}.${staged.slice(3)}.tmp`;
 		expect(publish.mock.calls).toEqual([[temporary, marker]]);
 		await expect(lstat(temporary)).rejects.toMatchObject({ code: "ENOENT" });
@@ -630,7 +557,7 @@ test("a marker changed after the first layout check keeps the database closed", 
 		const installation = await openInstallation(directory);
 		await installation.close();
 		const marker = join(directory, "installation.id");
-		const changed = `v7\n${crypto.randomUUID()}`;
+		const changed = `v8\n${crypto.randomUUID()}`;
 		const acquire = recoveryLock.acquireRecoveryLock;
 		using lock = spyOn(recoveryLock, "acquireRecoveryLock").mockImplementationOnce(
 			async (...args) => {
@@ -669,11 +596,16 @@ test("startup and recovery refuse the v5, v4, v3, v2, v1 and bare-UUID predecess
 			const db = drizzle({ client });
 			// v3 had no phase_changed_at or save_claimed_at column and no activity or tracking indexes.
 			for (const entry of ddl)
-				if (!entry.name.startsWith("image_job_") && !entry.name.startsWith("image_batch_"))
+				if (
+					!entry.name.startsWith("image_job_") &&
+					!entry.name.startsWith("image_batch_") &&
+					!entry.name.startsWith("gallery_staging") &&
+					!entry.name.startsWith("gallery_missing_retry")
+				)
 					await db.run(
 						sql.raw(
 							entry.sql
-								.replace(/version=[67]/, "version=3")
+								.replace(/version=8/, "version=3")
 								.replace(/\n\tphase_changed_at INTEGER,\n\tsave_claimed_at INTEGER,/, ""),
 						),
 					);
@@ -694,7 +626,7 @@ test("startup and recovery refuse the v5, v4, v3, v2, v1 and bare-UUID predecess
 					await expect(openInstallation(predecessor, mode)).rejects.toThrow(guidance);
 				expect(await readFile(marker, "utf8")).toBe(text);
 			}
-			for (const text of [`v8\n${id}`, `v7\n${id}\n`, "x".repeat(36)]) {
+			for (const text of [`v9\n${id}`, `v8\n${id}\n`, "x".repeat(36)]) {
 				await writeFile(marker, text);
 				for (const mode of ["startup", "recovery"] as const)
 					await expect(openInstallation(predecessor, mode)).rejects.toThrow("storage");
@@ -712,50 +644,13 @@ test("startup and recovery refuse the v5, v4, v3, v2, v1 and bare-UUID predecess
 	}
 });
 
-test.each([
-	[
-		"stored prompts",
-		["image_batch_activity", "image_batch_recent"],
-		"7fb3c55fc83e772871ee425892dbe9efe03f219592d1573706c09dae6bd7e62b",
-	],
-	[
-		"Activity",
-		["prompt_storage"],
-		"a613ebb06c60a336f36d965f97fc0a1736a08e4f8d00d4669f9a6ae66dc3b5da",
-	],
-] as const)(
-	"startup and recovery refuse the v6 %s layout before the lock or database open",
-	async (_label, omitted, fingerprint) => {
+test.each(developmentLayouts)(
+	"startup and recovery refuse the $name v$version layout before the lock or database open",
+	async (layout) => {
 		const directory = await createOwnerDirectory();
-		const source = await connect(":memory:");
 		try {
-			const db = drizzle({ client: source });
-			const id = crypto.randomUUID();
-			await initializeSchema(db, id);
-			const ddl = await db.all<{ name: string; sql: string }>(sql`SELECT name,sql FROM sqlite_schema
-			WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END,name`);
-			const database = join(directory, "studio.db");
-			const client = await connect(database);
-			try {
-				const predecessor = drizzle({ client });
-				for (const entry of ddl)
-					if (
-						entry.name !== "gallery_staging" &&
-						entry.name !== "gallery_missing_retry" &&
-						entry.name !== "gallery_positioned" &&
-						entry.name !== "gallery_layer_member" &&
-						!omitted.some((name) => name === entry.name)
-					)
-						await predecessor.run(sql.raw(entry.sql.replace("version=7", "version=6")));
-				expect(await schemaFingerprint(predecessor)).toBe(fingerprint);
-				await predecessor.run(sql`INSERT INTO installation_schema VALUES (1,6)`);
-			} finally {
-				await client.close();
-			}
-			const marker = join(directory, "installation.id");
-			const text = `v6
-${id}`;
-			await writeFile(marker, text, { mode: 0o600 });
+			const { database, marker, text } = await createDevelopmentLayout(directory, layout);
+			const names = (await readdir(directory)).sort();
 			const bytes = await readFile(database);
 			using lock = spyOn(recoveryLock, "acquireRecoveryLock");
 			using open = spyOn(turso, "connect");
@@ -765,8 +660,8 @@ ${id}`;
 			expect(open).toHaveBeenCalledTimes(0);
 			expect(await readFile(marker, "utf8")).toBe(text);
 			expect(await readFile(database)).toEqual(bytes);
+			expect((await readdir(directory)).sort()).toEqual(names);
 		} finally {
-			await source.close();
 			await rm(directory, { recursive: true, force: true });
 		}
 	},

@@ -7,7 +7,7 @@ import type { StudioDatabase } from "./installation";
 const schema = [
 	`CREATE TABLE installation_schema (
 	singleton INTEGER PRIMARY KEY CHECK (singleton=1),
-	version INTEGER NOT NULL CHECK (version=7)
+	version INTEGER NOT NULL CHECK (version=8)
 )`,
 	`CREATE TABLE auth_attempt (
 	id TEXT PRIMARY KEY NOT NULL,
@@ -156,9 +156,10 @@ const schema = [
 	save_tries INTEGER NOT NULL DEFAULT 0 CHECK(save_tries BETWEEN 0 AND 3),
 	file_owner TEXT,
 	file_phase TEXT CHECK((file_phase IS NULL AND file_owner IS NULL)
-		OR (file_owner IS NOT NULL AND file_phase IN ('claimed','uploading','uploaded','editing','unsent','upload-unknown','stored','upload-rejected','edit-unknown','edit-recorded'))),
+		OR (file_owner IS NOT NULL AND file_phase IN ('waiting','claimed','uploading','uploaded','editing','unsent','upload-unknown','stored','upload-rejected','edit-unknown','edit-recorded'))),
+	file_dispatch_place INTEGER NOT NULL DEFAULT 0 CHECK(file_dispatch_place=0 OR (file_dispatch_place=1 AND file_owner IS NOT NULL)),
 	file_stop TEXT CHECK(file_stop IN
-		('stage-changed','duplicate','expired-link','cooldown','interrupted','destination','unusable')),
+		('stage-changed','duplicate','expired-link','cooldown','interrupted','destination','unusable','key-changed','cancelled')),
 	save_seconds INTEGER CHECK(save_seconds IS NULL OR (typeof(save_seconds)='integer' AND save_seconds>0 AND (video_terms IS NOT NULL OR business_id IS NOT NULL))),
 	contract TEXT,
 	file_references INTEGER CHECK(file_references BETWEEN 1 AND 16),
@@ -304,7 +305,8 @@ const schema = [
 	`CREATE INDEX image_batch_activity ON image_batch (deadline) WHERE closed_reason IS NULL`,
 	`CREATE INDEX image_batch_recent ON image_batch (closed_at) WHERE closed_reason<>'finished'`,
 	`CREATE INDEX image_job_phase_changed ON image_job (phase_changed_at)`,
-	`INSERT INTO installation_schema VALUES (1,7)`,
+	`CREATE INDEX image_job_file_dispatch ON image_job (file_owner, provider, created_at) WHERE file_dispatch_place=1`,
+	`INSERT INTO installation_schema VALUES (1,8)`,
 	`INSERT INTO provider_credential(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO provider_gate(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO factor_budget VALUES (1,0,0)`,

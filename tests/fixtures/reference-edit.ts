@@ -56,6 +56,7 @@ export function referenceEditFixtures(
 	models?: readonly string[],
 	options?: {
 		retryFirstUpload?: boolean;
+		beforeUploadReceipt?: (upload: number) => Promise<void>;
 		resultPng?: Uint8Array<ArrayBuffer>;
 		beforeFirstSubmissionCrash?: (
 			requests: ReturnType<typeof startProviderFixtures>["requests"],
@@ -82,6 +83,7 @@ export function referenceEditFixtures(
 			const file = parts.get("file");
 			if (!(file instanceof File)) return new Response(null, { status: 400 });
 			uploads.push({ file, parts: [...parts.keys()] });
+			await options?.beforeUploadReceipt?.(uploads.length);
 			if (options?.retryFirstUpload && uploads.length === 1)
 				return Response.json({ success: false, code: 500 }, { status: 500 });
 			const url = hostedFor(uploads.length);

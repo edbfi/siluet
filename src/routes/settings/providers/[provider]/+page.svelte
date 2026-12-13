@@ -123,7 +123,8 @@ function save(
 						<strong>Jobs still need this key.</strong>
 						Replacing or removing it pauses status checks and stops downloads of their unsaved
 						results. It also stops future submissions in any open batch, including batches waiting
-						for cooldown or settlement. An active upload or edit finishes using the reviewed key.
+						for cooldown or settlement. Jobs waiting for an upload slot stop, and an active upload
+						or edit finishes using the reviewed key.
 					</p>
 				</div>
 			{/if}

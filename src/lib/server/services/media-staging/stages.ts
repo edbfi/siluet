@@ -46,10 +46,15 @@ export type ClaimHandle = {
 	/** Free the buffer, any reservation, and every stage not yet read. */
 	release(): Promise<void>;
 };
-export type ClaimResult =
-	| { held: ClaimHandle }
-	/** Indexes whose stages are missing, expired, changed or retired; `changed` when a read failed verification. */
-	| { stale: number[]; changed?: true }
+export type PinnedClaim = ClaimHandle & {
+	/** Reserve the dispatch buffer when the job reaches the front of the line. */
+	tryBuffer(): boolean;
+	releaseBuffer(): void;
+};
+type ClaimResult =
+	| { held: PinnedClaim }
+	/** Indexes whose stages are missing, expired, changed or retired. */
+	| { stale: number[] }
 	/** The commit refused for its own reasons; every stage stays staged. */
 	| { refused: true }
 	/** An identical claim held these stages. Look up its job before admitting again. */
@@ -204,24 +209,29 @@ export function createStages(
 			throw error;
 		}
 	}
-	async function read(stage: Stage, bytes: Uint8Array) {
+	async function verifyBytes(
+		stage: Stage,
+		handle: Awaited<ReturnType<typeof openReader>>,
+		bytes?: Uint8Array,
+	) {
+		const size = stage.descriptor.size;
+		const chunk = bytes ?? new Uint8Array(Math.min(65536, size));
+		const hash = createHash("sha256");
+		let offset = 0;
+		while (offset < size) {
+			await pace?.();
+			const start = bytes ? offset : 0;
+			const { bytesRead } = await handle.read(chunk, start, Math.min(65536, size - offset), offset);
+			if (!bytesRead) throw new ChangedStage();
+			hash.update(chunk.subarray(start, start + bytesRead));
+			offset += bytesRead;
+		}
+		if (hash.digest("hex") !== stage.descriptor.digest) throw new ChangedStage();
+	}
+	async function read(stage: Stage, bytes?: Uint8Array) {
 		const handle = await openReader(stage);
 		try {
-			let offset = 0;
-			while (offset < bytes.length) {
-				await pace?.();
-				const { bytesRead } = await handle.read(
-					bytes,
-					offset,
-					Math.min(65536, bytes.length - offset),
-					offset,
-				);
-				if (!bytesRead) throw new ChangedStage();
-				offset += bytesRead;
-			}
-			if (createHash("sha256").update(bytes).digest("hex") !== stage.descriptor.digest)
-				throw new ChangedStage();
-			return bytes;
+			await verifyBytes(stage, handle, bytes);
 		} catch (error) {
 			if (error instanceof ChangedStage) await serialize(() => remove(stage));
 			throw error;
@@ -230,24 +240,10 @@ export function createStages(
 		}
 	}
 	/** A claimed stage is read through a fresh reader that checks the written file's identity. */
-	async function readDetached(stage: Stage, bytes: Uint8Array) {
+	async function readDetached(stage: Stage, bytes?: Uint8Array) {
 		const readers = stageReaders(stage.path, stage.identity, () => {});
-		const handle = await readers.open();
 		try {
-			let offset = 0;
-			while (offset < bytes.length) {
-				await pace?.();
-				const { bytesRead } = await handle.read(
-					bytes,
-					offset,
-					Math.min(65536, bytes.length - offset),
-					offset,
-				);
-				if (!bytesRead) throw new ChangedStage();
-				offset += bytesRead;
-			}
-			if (createHash("sha256").update(bytes).digest("hex") !== stage.descriptor.digest)
-				throw new ChangedStage();
+			await verifyBytes(stage, await readers.open(), bytes);
 		} finally {
 			await readers.retire();
 		}
@@ -313,18 +309,15 @@ export function createStages(
 	}
 	/**
 	 * Claim every stage for one durable job, or none. Every handle is checked and marked
-	 * synchronously: a distinct holder is busy, an identical binding joins it. One buffer of
-	 * the largest size is charged, every digest is verified before the commit, the first file
-	 * last so the buffer keeps its snapshot, and the commit detaches every stage from the
-	 * store so no sweep, publish, flip, sign-out, discard or close can remove it. Previews
-	 * end at the claim.
+	 * synchronously: a distinct holder is busy, an identical binding joins it. Every digest
+	 * is verified before commit. Commit ends previews and pins the files on scratch.
+	 * The waiting line acquires the dispatch buffer separately at grant.
 	 */
 	async function claimAll(
 		scope: OwnerScope,
 		descriptors: readonly StagedMediaDescriptor[],
 		binding: string,
 		commit: Commit,
-		reserve: () => (() => void) | null = () => () => {},
 	): Promise<ClaimResult> {
 		const held = descriptors.map((d) => stages.get(d.handle));
 		const valid = (index: number) => {
@@ -350,26 +343,12 @@ export function createStages(
 		if (stale.length) return { stale };
 		const claimed = held as Stage[];
 		const size = Math.max(...descriptors.map((d) => d.size));
-		if (buffers + size > bufferLimit) throw new StageError("Upload busy · nothing sent");
-		const unreserve = reserve();
-		if (!unreserve) throw new StageError("Upload busy · nothing sent");
-		buffers += size;
+		if (size > bufferLimit) throw new StageError("Upload busy · nothing sent");
 		const settled = Promise.withResolvers<void>();
 		const holder = { binding, settled: settled.promise };
 		for (const stage of claimed) stage.holder = holder;
-		// The buffer stays charged until every read settles and the bytes are released,
-		// even when a stage is retired while its read is in flight.
-		const bytes = new Uint8Array(size);
-		let released = false,
-			committed = false;
-		const freeBuffer = () => {
-			if (released) return;
-			released = true;
-			if (bytes.byteLength) bytes.buffer.transfer(0);
-			buffers -= size;
-			unreserve();
-		};
-		const allValid = () => !released && descriptors.every((_, index) => valid(index));
+		let committed = false;
+		const allValid = () => descriptors.every((_, index) => valid(index));
 		const detach = () => {
 			committed = true;
 			for (const stage of claimed) {
@@ -397,9 +376,8 @@ export function createStages(
 			}
 		};
 		try {
-			// The first stage last, so the buffer holds its verified snapshot at commit.
-			for (const index of [...descriptors.keys()].slice(1).concat(0)) {
-				await read(claimed[index], bytes.subarray(0, descriptors[index].size));
+			for (const stage of claimed) {
+				await read(stage);
 				if (!allValid()) return { stale: invalid() };
 			}
 			const success = await commit(allValid, durable, claimed.map(modeOf));
@@ -412,7 +390,6 @@ export function createStages(
 			if (!committed) {
 				// A changed, missing or expired stage names its positions.
 				const stale = invalid();
-				if (stale.length && error instanceof ChangedStage) return { stale, changed: true };
 				if (stale.length && error instanceof StageError) return { stale };
 				const aborted = claimed.some((stage) => stage.readers.signal.aborted);
 				if (aborted && !(error instanceof ChangedStage)) return { stale };
@@ -420,19 +397,35 @@ export function createStages(
 			throw error;
 		} finally {
 			for (const stage of claimed) if (stage.holder === holder) stage.holder = undefined;
-			if (!committed) freeBuffer();
 			settled.resolve();
 		}
-		// Previews end at the claim. The first stage's bytes are already in the buffer.
+		// Previews end at the claim. Detached copies remain charged to scratch.
 		await Promise.allSettled(claimed.map((stage) => stage.readers.retire()));
+		let bytes: Uint8Array<ArrayBuffer> | undefined;
+		const tryBuffer = () => {
+			if (released) return false;
+			if (bytes) return true;
+			if (buffers + size > bufferLimit) return false;
+			bytes = new Uint8Array(size);
+			buffers += size;
+			return true;
+		};
+		let released = false;
+		function releaseBuffer() {
+			if (!bytes) return;
+			bytes.buffer.transfer(0);
+			bytes = undefined;
+			buffers -= size;
+		}
 		const remaining = new Set(claimed.keys());
 		const drop = async (index: number) => {
 			if (!remaining.delete(index)) return;
 			await unlink(claimed[index].path, claimed[index].reservation);
 		};
-		await drop(0);
 		return {
 			held: {
+				tryBuffer,
+				releaseBuffer,
 				async check() {
 					for (const [index, stage] of claimed.entries()) {
 						const descriptor = descriptors[index];
@@ -442,22 +435,10 @@ export function createStages(
 							stage.descriptor.digest !== descriptor.digest
 						)
 							return index;
-						if (index === 0) {
-							if (
-								createHash("sha256").update(bytes.subarray(0, descriptor.size)).digest("hex") !==
-								descriptor.digest
-							)
-								return index;
-							continue;
-						}
-						const readers = stageReaders(stage.path, stage.identity, () => {});
 						try {
-							const file = await readers.open();
-							await file.close();
+							await readDetached(stage);
 						} catch {
 							return index;
-						} finally {
-							await readers.retire();
 						}
 					}
 					return null;
@@ -465,8 +446,8 @@ export function createStages(
 				async next(index) {
 					const d = descriptors[index];
 					if (released || !d) throw new StageError("Claim released.");
+					if (!bytes) throw new StageError("Claim buffer unavailable.");
 					const view = bytes.subarray(0, d.size);
-					if (index === 0) return view;
 					if (!remaining.has(index)) throw new StageError("Stage already read.");
 					try {
 						await readDetached(claimed[index], view);
@@ -476,33 +457,12 @@ export function createStages(
 					}
 				},
 				async release() {
-					freeBuffer();
+					released = true;
+					releaseBuffer();
 					await Promise.all([...remaining].map(drop));
 				},
 			},
 		};
-	}
-	/** One stage's claim: `claimAll` with that stage and a fresh binding. */
-	async function claim(
-		scope: StageScope,
-		descriptor: StagedMediaDescriptor,
-		commit: (
-			live: () => boolean,
-			durable: (write: () => Promise<boolean>) => Promise<boolean>,
-			stage: StageMode,
-		) => Promise<boolean>,
-	) {
-		if (descriptor.draft !== scope.draft) return null;
-		const result = await claimAll(
-			scope,
-			[descriptor],
-			crypto.randomUUID(),
-			(valid, durable, modes) => commit(valid, durable, modes[0]),
-		);
-		if ("changed" in result) throw new ChangedStage();
-		if (!("held" in result)) return null;
-		const { held } = result;
-		return { bytes: await held.next(0), release: () => void held.release() };
 	}
 	type PutOptions = {
 		valid?: () => Promise<boolean>;
@@ -665,12 +625,10 @@ export function createStages(
 		async preview(scope: StageScope, handle: string) {
 			const stage = await find(scope, handle);
 			if (!stage) return null;
-			return {
-				bytes: await read(stage, new Uint8Array(stage.descriptor.size)),
-				mime: stage.descriptor.mime,
-			};
+			const bytes = new Uint8Array(stage.descriptor.size);
+			await read(stage, bytes);
+			return { bytes, mime: stage.descriptor.mime };
 		},
-		claim,
 		claimAll,
 		/**
 		 * Remove every copy of this draft, including one a request the browser

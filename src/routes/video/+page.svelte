@@ -20,7 +20,12 @@ import VideoReferenceFields, {
 	referenceHelpIds,
 } from "#lib/components/video-studio/VideoReferenceFields.svelte";
 import { activityPoller } from "#lib/shared/activity/poller.ts";
-import { fileUploadRoutes, slotPlaceholder } from "#lib/shared/image-studio/file-edit.ts";
+import {
+	cooldownMessage,
+	fileUnavailableMessage,
+	fileUploadRoutes,
+	slotPlaceholder,
+} from "#lib/shared/image-studio/file-edit.ts";
 import { capitalised, labelList } from "#lib/shared/image-studio/references.ts";
 import {
 	reviewPriceExpiry,
@@ -817,26 +822,14 @@ function frameHold(
 	queue: boolean,
 	retry: boolean,
 ) {
-	const again = retry ? "Retry" : queue ? "Queue this Review again" : "Review again";
-	if (status === 409 && answer?.error === "cooldown") {
-		// Rounded up to the second; a time no date can hold reads as "shortly".
-		const until =
-			typeof answer.until === "number" && Number.isFinite(answer.until)
-				? new Date(Math.ceil(answer.until / 1000) * 1000)
-				: null;
-		const valid = until && Number.isFinite(until.getTime()) ? until : null;
-		return `Nothing sent. The upload window is full or a provider cooldown is active. ${again}${valid ? ` after ${utcTime(valid.getTime())}` : " shortly"}.`;
-	}
-	if (status !== 503) return null;
-	if (answer?.error === "busy")
-		return `Upload busy · nothing sent. ${again} when another upload finishes.`;
-	if (answer?.error === "unavailable")
-		return `${queue ? "Queue" : "Review"} is unavailable. Nothing was sent. Check the provider connection and try again.`;
-	if (answer?.error === "closing")
-		return retry
-			? "Siluet is shutting down · this Retry sent nothing. Check Jobs after it restarts, or Retry then."
-			: "Siluet is shutting down · nothing sent. Review again after it restarts.";
-	return null;
+	if (status === 409 && answer?.error === "cooldown")
+		return cooldownMessage(
+			answer.until,
+			retry ? "Retry" : queue ? "Queue this Review again" : "Review again",
+		);
+	return status === 503
+		? fileUnavailableMessage(answer?.error, retry ? "Retry" : queue ? "Queue" : "Review")
+		: null;
 }
 /** Local file slots' lowercase names: frames by role, else "reference image k". */
 const localSlotNames = (positions: readonly number[]) =>

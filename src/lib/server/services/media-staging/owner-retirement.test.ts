@@ -66,17 +66,25 @@ test("rotateSecurity retires open previews and tentative claims, retaining commi
 	const { installation, stages, access, password, raw, stage } = await studio();
 	const old = await stage(raw.digest);
 	const winner = await stage(raw.digest);
-	const held = await stages.claim(winner.scope, winner.descriptor, (_valid, durable) =>
-		durable(async () => true),
+	const claim = await stages.claimAll(
+		winner.scope,
+		[winner.descriptor],
+		"winner",
+		(_valid, durable) => durable(async () => true),
 	);
 	const ready = Promise.withResolvers<void>();
 	const resume = Promise.withResolvers<void>();
 	cleanup.push(async () => resume.resolve());
-	const tentative = stages.claim(old.scope, old.descriptor, async (_valid, durable) => {
-		ready.resolve();
-		await resume.promise;
-		return durable(async () => true);
-	});
+	const tentative = stages.claimAll(
+		old.scope,
+		[old.descriptor],
+		"tentative",
+		async (_valid, durable) => {
+			ready.resolve();
+			await resume.promise;
+			return durable(async () => true);
+		},
+	);
 	await ready.promise;
 	const grant = await access.security.authorize("enable", raw.digest, password, "");
 	if (!("manual" in grant)) throw new Error("Missing authenticator candidate");
@@ -95,9 +103,11 @@ test("rotateSecurity retires open previews and tentative claims, retaining commi
 	const rotated = await access.security.activate("enable", raw.digest, grant.digest, step);
 	expect(old.preview.signal.aborted).toBeTrue();
 	resume.resolve();
-	expect(await tentative).toBeNull();
-	expect(held?.bytes).toEqual(media.bytes);
-	held?.release();
+	expect(await tentative).toEqual({ stale: [0] });
+	if (!("held" in claim)) throw new Error("Missing committed claim");
+	expect(claim.held.tryBuffer()).toBeTrue();
+	expect(await claim.held.next(0)).toEqual(media.bytes);
+	await claim.held.release();
 	const next = await stage(rotated.digest);
 	expect(next.preview.signal.aborted).toBeFalse();
 	await installation.use((db) => db.run(sql`DELETE FROM recovery_code`));

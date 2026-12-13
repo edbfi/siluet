@@ -532,16 +532,31 @@ test("Jobs shows the shared file bar and a wait before the first send", async ({
 		await expect(strip.getByRole("link", { name: /Seedream/ })).toContainText(
 			"Waiting for the provider · file 1",
 		);
-		await expect(slots.getByRole("listitem")).toContainText("Waiting for the provider");
+		await expect(slots.getByRole("listitem")).toContainText(
+			/Waiting for the provider · about \d+ s · 0 of 6 attempts sent/,
+		);
 		await expect(slots.getByRole("progressbar")).toHaveCount(0);
 
-		// Keep the real fixture held before the send, and drive the browser through two snapshots
-		// of the transfer so its measured and confirming presentations can be asserted.
+		// Keep the real fixture held before the send while the browser sees backoff, transfer
+		// and confirmation. A wait names the next attempt, not a second sent attempt.
 		const job = new URL(page.url()).hash.slice("#job-".length);
-		let item: UploadActivity = { ...uploading, job };
+		let item: UploadActivity | null = {
+			...uploading,
+			job,
+			attempt: 2,
+			wait: "backoff",
+			waitUntil: Date.now() + 10_000,
+			sent: 0,
+		};
 		await page.route(`${origin}/activity`, (route) =>
-			route.fulfill({ json: { items: [item], recent: [], overflow: 0 } satisfies Activity }),
+			route.fulfill({
+				json: { items: [item ?? uploading], recent: [], overflow: item ? 0 : 1 } satisfies Activity,
+			}),
 		);
+		await expect(slots.getByRole("listitem")).toHaveText(
+			/^Reference 1 · Waiting to retry upload · about \d+ s · 1 of 6 attempts sent\s*$/,
+		);
+		item = { ...uploading, job, attempt: 2 };
 		const bar = slots.getByRole("progressbar", { name: /Reference 1.*Uploading/ });
 		await expect(bar).toHaveAttribute("aria-valuetext", "About 240 of 400 bytes sent");
 		await expect(bar).toHaveAttribute("aria-valuenow", "60");
@@ -554,6 +569,11 @@ test("Jobs shows the shared file bar and a wait before the first send", async ({
 		await expect(range).toHaveCSS("animation-name", "none");
 		await expect(range).toHaveCSS("height", "5px");
 		await expect(strip.getByRole("log")).not.toContainText("%");
+		// When older activity fills the strip, Jobs can still read this upload's real hold.
+		item = null;
+		await expect(slots.getByRole("listitem")).toContainText(
+			/Waiting for the provider · about \d+ s · 0 of 6 attempts sent/,
+		);
 		expect(fixtures.uploads).toEqual([]);
 	});
 });

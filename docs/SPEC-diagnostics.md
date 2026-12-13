@@ -225,7 +225,7 @@ Generated: 2026-12-08T21:40:05Z (UTC)
 Siluet 0.1.0 · Bun 1.4.5 · linux x64
 
 Problem
-  Summary: File 1 of 2 could not be uploaded after 6 attempts.
+  Summary: File in slot 1 could not be uploaded after 6 attempts.
   Provider: ToAPIs
   Method: POST · Endpoint: https://toapis.com/v1/uploads/images
   Model: doubao-seedream-5-5 · Operation: edit
@@ -244,7 +244,7 @@ Provider response (excerpt, redacted)
   error.message (provider text): upstream timeout
 
 Related events (UTC, oldest first; none omitted)
-  2026-12-08 21:31:02.120  info   upload.started         File 1 of 2 · image/png · 18,204,331 bytes
+  2026-12-08 21:31:02.120  info   upload.started         File in slot 1 · image/png · 18,204,331 bytes
   2026-12-08 21:32:02.120  warn   upload.attempt.failed  Attempt 1 of 6 timed out after 60.0 s · retry in 2 s
   2026-12-08 21:33:04.120  warn   upload.attempt.failed  Attempt 2 of 6 timed out after 60.0 s · retry in 4 s
   2026-12-08 21:33:20.520  warn   upload.attempt.failed  Attempt 3 of 6 · HTTP 502 after 12.4 s · retry in 8 s

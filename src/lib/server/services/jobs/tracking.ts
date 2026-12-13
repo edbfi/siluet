@@ -67,7 +67,7 @@ export type SaveRead =
 export type DeliveryHandoff = (id: string, delivery: ResultDelivery | null) => unknown;
 
 /** Jobs and their file slots from one read. */
-type Snapshot = { jobs: ImageJob[]; slots: FileSlotRow[] };
+type Snapshot = { jobs: ImageJob[]; slots: FileSlotRow[]; ahead?: ReadonlyMap<string, number> };
 type JobCredentials = Pick<ReturnType<typeof providerStore>, "credential" | "jobReadability">;
 type TrackingDependencies = {
 	fetch?: CheckFetch;
@@ -440,7 +440,7 @@ export function createJobTracking(
 		return work;
 	}
 
-	async function summarize({ jobs: rows, slots: slotRows }: Snapshot) {
+	async function summarize({ jobs: rows, slots: slotRows, ahead }: Snapshot) {
 		const readable = rows.some(
 			(job) => hasModelHandoff(job) && (job.task_id || hasCorrelation(job)),
 		)
@@ -467,16 +467,24 @@ export function createJobTracking(
 		const slots = Map.groupBy(slotRows, (slot) => slot.job_id);
 		return rows.map((job) => {
 			const set = sets.get(job.id);
-			return summarizeJob(
+			const summary = summarizeJob(
 				job,
 				readable(job),
 				now(),
 				gallery.get(job.id) ?? null,
-				slots.get(job.id)?.map(({ position, outcome }) => ({ position, outcome })),
+				slots.get(job.id)?.map(({ position, outcome, attempts, uncertain }) => ({
+					position,
+					outcome,
+					attempts,
+					uncertain,
+				})),
 				set?.summary,
 				set?.revision,
 				layers.get(job.id),
 			);
+			const position = ahead?.get(job.id);
+			if (position !== undefined) summary.ahead = position;
+			return summary;
 		});
 	}
 
@@ -632,7 +640,11 @@ export function createJobTracking(
 		},
 		async history() {
 			const snapshot = await batches.history();
-			const jobs = await summarize({ jobs: snapshot.attempts, slots: snapshot.slots });
+			const jobs = await summarize({
+				jobs: snapshot.attempts,
+				slots: snapshot.slots,
+				ahead: snapshot.ahead,
+			});
 			const groups = Map.groupBy(jobs, (job) => job.batchId);
 			return {
 				jobs: groups.get(null) ?? [],

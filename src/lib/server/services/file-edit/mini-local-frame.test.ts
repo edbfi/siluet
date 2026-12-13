@@ -564,12 +564,20 @@ test("Mini records confirmed generation rejection separately from upload and a t
 		const second = await api.review((await api.stage()).stage);
 		const throttled = await api.submit(second.click);
 		expect(throttled).toMatchObject({ state: "unknown", file_phase: "edit-unknown", throttle: 1 });
-		const third = await api.review((await api.stage()).stage);
-		expect(await api.runtime.queue.frames.submit(scope, third.click)).toMatchObject({
+		const { stage } = await api.stage();
+		const third = await api.review(stage);
+		expect(await api.runtime.queue.frames.submit(scope, third.click)).toEqual({
 			error: "cooldown",
+			until: api.hooks.now + 30_000,
 		});
+		expect(await imageJobStore(api.db).list()).toHaveLength(2);
 		expect(api.calls.posts).toHaveLength(2);
 		expect(api.calls.uploads).toHaveLength(2);
+		api.hooks.now += 30_000;
+		api.hooks.replyPost = (business) => task(business);
+		expect(await api.submit(third.click)).toMatchObject({ file_phase: "edit-recorded" });
+		expect(api.calls.posts).toHaveLength(3);
+		expect(api.calls.uploads).toHaveLength(3);
 	}));
 
 test("Mini recovers a matching business ID after an uncertain generation and skips an expired result", () =>

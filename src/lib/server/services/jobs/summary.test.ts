@@ -493,15 +493,15 @@ test("a file job reports each file slot and its stop", () => {
 		now,
 		null,
 		[
-			{ position: 1, outcome: "stored" },
-			{ position: 3, outcome: "unsent" },
+			{ position: 1, outcome: "stored", attempts: 1, uncertain: 0 },
+			{ position: 3, outcome: "unsent", attempts: 0, uncertain: 0 },
 		],
 	);
 	expect(job.file).toEqual({
 		references: 3,
 		slots: [
-			{ position: 1, outcome: "stored", label: "reference 1" },
-			{ position: 3, outcome: "unsent", label: "reference 3" },
+			{ position: 1, outcome: "stored", attempts: 1, uncertain: 0, label: "reference 1" },
+			{ position: 3, outcome: "unsent", attempts: 0, uncertain: 0, label: "reference 3" },
 		],
 	});
 	expect(job.message).toBe(
@@ -512,9 +512,12 @@ test("a file job reports each file slot and its stop", () => {
 		false,
 		now,
 		null,
-		[{ position: 1, outcome: "unsent" }],
+		[{ position: 1, outcome: "unsent", attempts: 0, uncertain: 0 }],
 	);
-	expect(unsent.file?.slots).toEqual([{ position: 1, outcome: "unsent", label: "reference 1" }]);
+	expect(unsent.wallet).toBeNull();
+	expect(unsent.file?.slots).toEqual([
+		{ position: 1, outcome: "unsent", attempts: 0, uncertain: 0, label: "reference 1" },
+	]);
 	expect(unsent.message).toBe(
 		"Reference 1 changed on this computer after Review, so nothing more was sent.",
 	);
@@ -524,16 +527,49 @@ test("a file job reports each file slot and its stop", () => {
 		now,
 		null,
 		[
-			{ position: 1, outcome: "stored" },
-			{ position: 2, outcome: "unknown" },
+			{ position: 1, outcome: "stored", attempts: 1, uncertain: 0 },
+			{ position: 2, outcome: "unknown", attempts: 1, uncertain: 1 },
 		],
 	);
 	expect(unknown.file?.slots).toEqual([
-		{ position: 1, outcome: "stored", label: "reference 1" },
-		{ position: 2, outcome: "unknown", label: "reference 2" },
+		{ position: 1, outcome: "stored", attempts: 1, uncertain: 0, label: "reference 1" },
+		{ position: 2, outcome: "unknown", attempts: 1, uncertain: 1, label: "reference 2" },
 	]);
 	expect(unknown.message).toBeNull();
-	expect(unknown.wallet).toEqual({ status: "unavailable", reason: "uncertain" });
+	expect(unknown.wallet).toEqual({ status: "unavailable", reason: "upload-uncertain" });
+});
+
+test("a completed edit can have an uncertain upload without an uncertain submission", () => {
+	const job = fileJob({
+		state: "completed",
+		file_phase: "edit-recorded",
+		task_id: "edit-task",
+		uncertain_from: 1,
+		uncertain_until: 600_001,
+	});
+	expect(summarizeJob(job, true, now).wallet).toEqual({
+		status: "unavailable",
+		reason: "upload-uncertain",
+	});
+});
+
+test("a later rejected video reference does not erase an earlier upload uncertainty", () => {
+	const job = fileJob({
+		model: "h3-max",
+		operation: "reference-to-video",
+		file_phase: "upload-rejected",
+		file_references: 2,
+		uncertain_from: 1,
+		uncertain_until: 600_001,
+	});
+	const slots = [
+		{ position: 1, outcome: "stored", attempts: 2, uncertain: 1 },
+		{ position: 2, outcome: "rejected", attempts: 1, uncertain: 0 },
+	] as const;
+	expect(summarizeJob(job, true, now, null, [...slots]).wallet).toEqual({
+		status: "unavailable",
+		reason: "upload-uncertain",
+	});
 });
 
 test("an uncertain model submission still warns about credits and provider history", () => {
@@ -558,8 +594,8 @@ test("a second-role job names each slot by role, and a contract it cannot read n
 			now,
 			null,
 			[
-				{ position: 1, outcome: "stored" },
-				{ position: 3, outcome: "unsent" },
+				{ position: 1, outcome: "stored", attempts: 1, uncertain: 0 },
+				{ position: 3, outcome: "unsent", attempts: 0, uncertain: 0 },
 			],
 		);
 	const roles = ideogram(
@@ -574,8 +610,8 @@ test("a second-role job names each slot by role, and a contract it cannot read n
 		references: 3,
 		sources: { references: 1, guides: 2 },
 		slots: [
-			{ position: 1, outcome: "stored", label: "source image" },
-			{ position: 3, outcome: "unsent", label: "reference image 2" },
+			{ position: 1, outcome: "stored", attempts: 1, uncertain: 0, label: "source image" },
+			{ position: 3, outcome: "unsent", attempts: 0, uncertain: 0, label: "reference image 2" },
 		],
 	});
 	expect(roles.message).toBe(
@@ -613,9 +649,9 @@ test("a second-role job names each slot by role, and a contract it cannot read n
 	}
 	expect(
 		summarizeJob(fileJob({ contract: "not json" }), false, now, null, [
-			{ position: 1, outcome: "stored" },
+			{ position: 1, outcome: "stored", attempts: 1, uncertain: 0 },
 		]).file?.slots,
-	).toEqual([{ position: 1, outcome: "stored", label: "reference 1" }]);
+	).toEqual([{ position: 1, outcome: "stored", attempts: 1, uncertain: 0, label: "reference 1" }]);
 });
 
 test("a cooldown stop, including an R1b one, reports the next allowed time", () => {
@@ -631,7 +667,14 @@ test("a cooldown stop, including an R1b one, reports the next allowed time", () 
 			false,
 			now,
 			null,
-			[{ position: 1, outcome: phase === "unsent" ? "unsent" : "stored" }],
+			[
+				{
+					position: 1,
+					outcome: phase === "unsent" ? "unsent" : "stored",
+					attempts: phase === "unsent" ? 0 : 1,
+					uncertain: 0,
+				},
+			],
 		);
 		expect(job.message).toBe(
 			`Provider cooldown until ${new Date(5_000).toISOString()}. Review again before queuing.`,
@@ -640,7 +683,7 @@ test("a cooldown stop, including an R1b one, reports the next allowed time", () 
 	// A rejection's `retry_at` without a cooldown stop is no cooldown.
 	expect(
 		summarizeJob(fileJob({ retry_at: 5_000 }), false, now, null, [
-			{ position: 1, outcome: "stored" },
+			{ position: 1, outcome: "stored", attempts: 1, uncertain: 0 },
 		]).message ?? "",
 	).not.toContain("cooldown");
 });
@@ -813,16 +856,16 @@ test("a local-frame video job names its frames by role and says video (G8c)", ()
 		now,
 		null,
 		[
-			{ position: 1, outcome: "stored" },
-			{ position: 2, outcome: "unusable" },
+			{ position: 1, outcome: "stored", attempts: 1, uncertain: 0 },
+			{ position: 2, outcome: "unusable", attempts: 1, uncertain: 0 },
 		],
 	);
 	expect(two.file).toEqual({
 		references: 2,
 		sources: { frames: ["start", "end"] },
 		slots: [
-			{ position: 1, outcome: "stored", label: "starting frame" },
-			{ position: 2, outcome: "unusable", label: "ending frame" },
+			{ position: 1, outcome: "stored", attempts: 1, uncertain: 0, label: "starting frame" },
+			{ position: 2, outcome: "unusable", attempts: 1, uncertain: 0, label: "ending frame" },
 		],
 	});
 	expect(two.message).toBe("The upload for the ending frame returned a link the video cannot use.");
@@ -853,14 +896,20 @@ test("a local-frame video job names its frames by role and says video (G8c)", ()
 		true,
 		now,
 		null,
-		[{ position: 1, outcome: "stored" }],
+		[{ position: 1, outcome: "stored", attempts: 1, uncertain: 0 }],
 	);
 	expect(shared.file?.slots).toEqual([
-		{ position: 1, outcome: "stored", label: "starting frame and ending frame" },
+		{
+			position: 1,
+			outcome: "stored",
+			attempts: 1,
+			uncertain: 0,
+			label: "starting frame and ending frame",
+		},
 	]);
 	// An unreadable contract names positions, as an image job does.
 	const unread = summarizeJob(frameJob({ contract: "{" }), false, now, null, [
-		{ position: 1, outcome: "stored" },
+		{ position: 1, outcome: "stored", attempts: 1, uncertain: 0 },
 	]);
 	expect(unread.file?.slots[0].label).toBe("reference 1");
 });
@@ -882,7 +931,7 @@ test("the contract's share map is read defensively", () => {
 			false,
 			now,
 			null,
-			[{ position: 1, outcome: "stored" }],
+			[{ position: 1, outcome: "stored", attempts: 1, uncertain: 0 }],
 		).file?.slots[0].label;
 	for (const malformed of [null, [], { 2: "1" }, { 3: 1 }, { 2: 2 }, { 1: 1 }, "x"])
 		expect(job(malformed)).toBe("starting frame");
@@ -966,9 +1015,10 @@ test("Mini Jobs names a confirmed refusal after the local WAV was uploaded", () 
 			mediaCounts: seedanceImageAudioCounts,
 		}),
 	} as const;
-	expect(summarizeJob(job, true, now, null, [{ position: 2, outcome: "stored" }])).toMatchObject({
+	const slot = { position: 2, outcome: "stored", attempts: 1, uncertain: 0 } as const;
+	expect(summarizeJob(job, true, now, null, [slot])).toMatchObject({
 		references: ["Reference image", "Audio reference"],
-		file: { slots: [{ position: 2, outcome: "stored", label: "Audio reference" }] },
+		file: { slots: [{ ...slot, label: "Audio reference" }] },
 		message:
 			"The WAV uploaded successfully. ToAPIs refused the reference image or the uploaded audio before creating a task. Check the image and audio limits shown in Review.",
 	});

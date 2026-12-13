@@ -72,6 +72,23 @@ test("each sent attempt counts, a retry restarts from retrying, and a sixth retr
 	});
 });
 
+test("restart in DNS backoff settles the file unsent without a window or an uncertain attempt", async () => {
+	await withJob([1], async (db) => {
+		const store = fileAttemptStore(db, "first");
+		expect(await store.dnsBackoff("job", 1, 10)).toBeTrue();
+		await fileAttemptStore(db, "next").recover(20);
+		expect(await slots(db)).toEqual([
+			{ position: 1, outcome: "unsent", attempts: 0, uncertain: 0 },
+		]);
+		expect(await windowStarts(db)).toEqual([]);
+		expect(await job(db)).toMatchObject({
+			file_phase: "unsent",
+			file_stop: "interrupted",
+			uncertain_from: null,
+		});
+	});
+});
+
 test("a proven-unsent attempt is corrected with its window start in the same transaction", async () => {
 	await withJob([1], async (db) => {
 		const store = fileAttemptStore(db, "first");

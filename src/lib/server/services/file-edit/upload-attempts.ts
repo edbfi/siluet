@@ -1,3 +1,4 @@
+import { sentAttemptLimit } from "../../../shared/activity/activity";
 import type { DetailValue } from "../../../shared/diagnostics/event";
 import type { SeedreamProvider } from "../../../shared/image-studio/seedream-options";
 import type { StagedMediaDescriptor } from "../../../shared/media-staging/descriptor";
@@ -30,7 +31,6 @@ import { type UploadProgress, uploadEndpoint } from "./transfer";
 import {
 	backoffMs,
 	fileCapMs,
-	sentAttemptLimit,
 	transportOutcome,
 	unsentRetryMs,
 	uploadBounds,
@@ -86,8 +86,20 @@ export type UploadRun =
 			unsafe: boolean;
 			/** A `Retry-After` over 10 minutes came with the receipt: the job stops until then. */
 			throttledUntil?: number;
+			/** A failed gate write stops the job after the dispatcher validates this receipt. */
+			pendingHold?: number;
 	  })
 	| { kind: "stop"; end: StopFileJob };
+
+/** Keep the observed deadline for fenced local recovery, never a new POST. */
+export class UploadHoldWriteError extends Error {
+	constructor(
+		readonly end: StopFileJob,
+		cause: unknown,
+	) {
+		super("Upload hold write failed.", { cause });
+	}
+}
 
 export type UploadContext = {
 	readonly db: Installation;
@@ -333,6 +345,8 @@ export async function uploadWithRetries(
 			if (!dns) return stop(unreached(), facts, null, "policy");
 			const outcome = transportOutcome("dns", true, false);
 			if (charge(false)) return stop(unreached(), facts, null, "dns", { sent: false });
+			if (!(await phases.dnsBackoff(id, position, now())))
+				return stop(interrupted(), facts, null, "shutdown");
 			retryAt = now() + backoffMs(++failures, ctx.random);
 			event("upload.attempt.failed", facts, null, {
 				reason: outcome.reason,
@@ -424,14 +438,24 @@ export async function uploadWithRetries(
 						now(),
 					)
 				: null;
-		if (hold?.until) await db.use((tx) => recordUploadHold(tx, provider, hold.until as number));
 		const detail = {
 			bytesRead,
 			retryAfterMs: hold?.retryAfterMs ?? undefined,
 		};
+		let pendingHold: number | undefined;
+		const holdUntil = hold?.until;
+		if (holdUntil) {
+			try {
+				await db.use((tx) => recordUploadHold(tx, provider, holdUntil));
+			} catch {
+				// Stop after classifying this attempt. Settlement saves the deadline with its outcome.
+				pendingHold = holdUntil;
+			}
+		}
 		if (outcome.kind === "ready") {
 			return {
 				...outcome,
+				pendingHold,
 				...(hold?.throttled && hold.until !== null && { throttledUntil: hold.until }),
 				unsafe,
 				verdict: {
@@ -444,7 +468,7 @@ export async function uploadWithRetries(
 		}
 		if (outcome.kind === "rejected")
 			return stop(
-				{ outcome: "rejected", rejection: outcome.reason },
+				{ outcome: "rejected", rejection: outcome.reason, pendingHold },
 				facts,
 				attempt,
 				outcome.reason,
@@ -453,7 +477,7 @@ export async function uploadWithRetries(
 		if (outcome.kind === "stored") {
 			const stopReason = outcome.reason === "expired-link" ? "expired-link" : "unusable";
 			return stop(
-				{ outcome: "unusable", stop: stopReason, slot: position },
+				{ outcome: "unusable", stop: stopReason, slot: position, pendingHold },
 				facts,
 				attempt,
 				outcome.reason === "expired-link" ? "expired" : "unusable",
@@ -464,12 +488,14 @@ export async function uploadWithRetries(
 		const end = now();
 		const failed: StopFileJob = {
 			outcome: "unknown",
+			pendingHold,
 			unsent,
 			windowStart,
 			attemptStart,
 		};
 		const numbered = unsent ? null : attempt;
 		const sentDetail = { ...detail, sent: unsent ? false : undefined };
+		if (pendingHold !== undefined) return stop(failed, facts, numbered, reason, sentDetail);
 		// A stop: no retry for this row, shutdown, a throttle past 10 minutes, or no retry left.
 		if (!outcome.retry || ctx.closing())
 			return stop(

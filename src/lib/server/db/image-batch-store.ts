@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { type SeedreamOperation, seedreamOperation } from "../../shared/media-catalog/registry";
 import type { ProviderId } from "../../shared/providers/connections";
 import { readFileSlots } from "./file-attempt";
+import { waitingUploadCounts } from "./file-line-position";
 import type { ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { imagePollWindowMs } from "./poll-windows";
@@ -81,7 +82,14 @@ export function imageBatchStore({ use }: Installation) {
 						sql`SELECT * FROM image_job ORDER BY created_at DESC,id`,
 					);
 					// The file slots in the same read, so each phase agrees with its slots.
-					return { batches, attempts, slots: await readFileSlots(tx, attempts) };
+					return {
+						batches,
+						attempts,
+						slots: await readFileSlots(tx, attempts),
+						ahead: attempts.some(({ file_phase }) => file_phase === "waiting")
+							? await waitingUploadCounts(tx)
+							: undefined,
+					};
 				}),
 			),
 

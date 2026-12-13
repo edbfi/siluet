@@ -676,10 +676,10 @@ test("one local file fills both H3 Max frames: one upload, and its copy survives
 		const consent = review.getByRole("checkbox", { name: videoEstimateConsent });
 		await consent.check();
 		const queue = review.getByRole("button", { name: "Queue 1 request" });
-		// A busy upload slot, then a full upload window: nothing was claimed, so the Review and its
-		// consent stay, and Queue sends the same Review afterwards.
+		// Local capacity and provider cooldown refusals preserve the Review and its consent.
 		const holds = [
 			{ status: 503, json: { error: "busy" } },
+			{ status: 503, json: { error: "dispatch-full" } },
 			{ status: 409, json: { error: "cooldown", until: Date.parse("2026-11-24T09:59:59.200Z") } },
 		];
 		await page.route("**/video/file-queue", (route) => {
@@ -696,7 +696,15 @@ test("one local file fills both H3 Max frames: one upload, and its copy survives
 		await queue.press("Enter");
 		await expect(
 			page.getByText(
-				"Nothing sent. The upload window is full or a provider cooldown is active. Queue this Review again after 2026-11-24 10:00:00 UTC.",
+				"All 20 dispatch places are in use. Nothing sent. Try Queue again when a place opens.",
+			),
+		).toBeVisible();
+		await expect(consent).toBeChecked();
+		expect(uploads).toHaveLength(0);
+		await queue.press("Enter");
+		await expect(
+			page.getByText(
+				"The provider is cooling down. Nothing was sent. Queue this Review again after 2026-11-24 10:00:00 UTC.",
 			),
 		).toBeVisible();
 		await expect(consent).toBeChecked();

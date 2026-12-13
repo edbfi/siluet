@@ -72,18 +72,19 @@ import { saveLimitProblem } from "../../../shared/video-studio/save-profile";
 import { seedanceImageAudioCounts } from "../../../shared/video-studio/seedance-references";
 import { idleMs, lifetimeMs } from "../../db/access-store";
 import { claimFileSlots } from "../../db/file-attempt";
+import { fileDispatchFull } from "../../db/file-dispatch";
 import { credentialPermitsImage, imageCredentialAccess } from "../../db/image-credential-access";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import { inventoryAccess, inventoryListedSql } from "../../db/inventory-store";
 import { mediaCleaning, readCleaningIn } from "../../db/media-cleaning";
 import { imagePollWindowMs, videoClaimWindowMs } from "../../db/poll-windows";
-import { nextPoyoUploadStart } from "../../db/poyo-upload-window";
 import { type PromptStorage, readPromptStorageIn } from "../../db/prompt-storage";
 import { submitCooldown } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import type { ImageContracts } from "../../providers/poyo/image-contracts";
 import { type ReviewManualPins, reviewManualTerms } from "../../providers/poyo/review-manuals";
 import { toapisAudioUploadUrl } from "../../providers/toapis/upload";
+import type { RecordInput } from "../diagnostics/redaction";
 import { withinGifDimensions } from "../media-cleanup/gif";
 import { cleanupRules } from "../media-cleanup/rules";
 import { withinWebpDimensions } from "../media-cleanup/webp";
@@ -149,7 +150,6 @@ import {
 	withWavStage,
 } from "./mini-wav";
 import type { DerivedFileRequest, FileDispatch, FileRequest } from "./request";
-import { uploadSlot } from "./upload-slot";
 import {
 	type DerivedVideoFileRequest,
 	frameDisclosure,
@@ -178,10 +178,12 @@ import {
 	referenceFileSend,
 	referencePlaceholderRequest,
 } from "./video-references";
+import { fileWaitingLine } from "./waiting-line";
 import { localWavQualified as releasedLocalWavQualified } from "./wav-qualification";
 
 const invalid = { error: "invalid" } as const;
 const busy = { error: "busy" } as const;
+const dispatchFull = { error: "dispatch-full" } as const;
 const closing = { error: "closing" } as const;
 // The provider key or the setting cannot be read. Preparing the files again would not help.
 const unavailable = { error: "unavailable" } as const;
@@ -192,6 +194,7 @@ type Answer =
 	| { jobId: string }
 	| typeof invalid
 	| typeof busy
+	| typeof dispatchFull
 	| typeof closing
 	| typeof unavailable
 	| ReturnType<typeof stale>
@@ -227,6 +230,8 @@ export type FileQueueOptions = {
 	referenceDisclosure?: typeof referenceFileDisclosure;
 	/** Saves each new claim's prompt, and stops admission at shutdown. */
 	prompts?: PromptClaims;
+	/** Diagnostics' synchronous and nonthrowing event sink. */
+	record?: (event: RecordInput) => void;
 	/** Allows service tests to exercise local WAV while the release gate is held. */
 	localWavQualified?: boolean;
 };
@@ -409,6 +414,7 @@ export async function createFileQueue(
 		disclosure: disclose = fileDisclosure,
 		referenceDisclosure = referenceFileDisclosure,
 		prompts,
+		record = () => {},
 		localWavQualified = releasedLocalWavQualified,
 	}: FileQueueOptions = {},
 ) {
@@ -454,7 +460,6 @@ export async function createFileQueue(
 			1,
 			0,
 		);
-	const poyoUploads = uploadSlot();
 	/**
 	 * The terms a file Review binds: the setting and its revision, every slot's rules and
 	 * preparation, the disclosure, the price, each upload's wire and a ToAPIs key's access
@@ -1132,18 +1137,6 @@ export async function createFileQueue(
 		JOIN owner_security ON singleton=1 AND recovery_required=0
 		WHERE digest=${scope.session} AND owner.id=1 AND username=${scope.owner}
 		AND last_activity BETWEEN ${time - idleMs + 1} AND ${time} AND session.created_at BETWEEN ${time - lifetimeMs + 1} AND ${time})`;
-	/** A provider cooldown, or the Poyo.ai window too full for this job's uploads. */
-	async function blockedUntil(
-		tx: Pick<InstallationTransaction, "get">,
-		provider: FileRequest["input"]["provider"],
-		uploads: number,
-		time: number,
-	) {
-		return Math.max(
-			await submitCooldown(tx, provider),
-			provider === "poyo" ? await nextPoyoUploadStart(tx, time, uploads) : 0,
-		);
-	}
 	/** A ToAPIs file Review's access evidence, with one automatic check on a stale snapshot. */
 	async function toapisAccess(key: InventoryKey, revision: number, refresh = true) {
 		if (refresh && inventory) return inventory.review(key, "image");
@@ -1160,10 +1153,15 @@ export async function createFileQueue(
 	// Identical authenticated first uses share one admission and one answer.
 	const admitting = new Map<string, Promise<Answer>>();
 	let closed = !!shutdown?.aborted;
+	const stopping = new AbortController();
+	if (closed) stopping.abort();
+	const line = fileWaitingLine(db, nonce, now, () => closed, record);
 	shutdown?.addEventListener(
 		"abort",
 		() => {
 			closed = true;
+			stopping.abort();
+			line.wake();
 		},
 		{ once: true },
 	);
@@ -1286,11 +1284,8 @@ export async function createFileQueue(
 				);
 				if (!saved) return refuse(unavailable);
 				if (!(await readCleaning().catch(() => null))) return refuse(unavailable);
-				const uploads = plan.uploads.length;
 				const positionsOf = (indexes: readonly number[]) =>
 					indexes.flatMap((index) => plan.claimed[index]?.positions ?? []).sort((a, b) => a - b);
-				const preclaim = await db.use((tx) => blockedUntil(tx, provider, uploads, now()));
-				if (preclaim > now()) return refuse({ error: "cooldown", until: preclaim });
 				let refused: Answer = stale();
 				try {
 					// A video claim rechecks its signed rate when the claim consumes the staged files.
@@ -1384,14 +1379,18 @@ export async function createFileQueue(
 												refused = invalid;
 												return false;
 											}
+											const until = await submitCooldown(trx, provider);
 											if (closed) {
 												refused = closing;
 												return false;
 											}
 											if (!valid()) return false;
-											const until = await blockedUntil(trx, provider, uploads, time);
-											if (until > time) {
+											if (until > now()) {
 												refused = { error: "cooldown", until };
+												return false;
+											}
+											if (await fileDispatchFull(trx, nonce)) {
+												refused = dispatchFull;
 												return false;
 											}
 											// The key must still pass the check this model needs: Seedream's for Poyo.ai's
@@ -1413,8 +1412,8 @@ export async function createFileQueue(
 														? sql`1=1`
 														: credentialPermitsImage(model);
 											const inserted =
-												await trx.get(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,file_owner,file_phase,contract,video_terms,save_seconds,business_id)
-							SELECT ${id},${binding},${provider},${saved.revision},${JSON.stringify(termsNow.quote)},${Number(termsNow.requiresConsent)},'submitting',${time},${model},${plan.key.operation},${time + (video ? videoClaimWindowMs : imagePollWindowMs[provider])},${nonce},'claimed',${plan.contract},${video?.terms ?? null},${video?.save ?? null},${business}
+												await trx.get(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,file_owner,file_phase,contract,video_terms,save_seconds,business_id,file_dispatch_place)
+							SELECT ${id},${binding},${provider},${saved.revision},${JSON.stringify(termsNow.quote)},${Number(termsNow.requiresConsent)},'submitting',${time},${model},${plan.key.operation},${time + (video ? videoClaimWindowMs : imagePollWindowMs[provider])},${nonce},'waiting',${plan.contract},${video?.terms ?? null},${video?.save ?? null},${business},1
 								WHERE EXISTS(SELECT 1 FROM provider_credential c WHERE c.provider=${provider} AND c.revision=${saved.revision} AND c.ciphertext IS NOT NULL
 									AND ${permits})
 								AND ${authenticated(scope, time)} RETURNING id`);
@@ -1438,14 +1437,25 @@ export async function createFileQueue(
 										},
 										{ behavior: "immediate" },
 									),
-								),
+								).then((committed) => {
+									// Record only after commit and before Leave can see the row.
+									if (committed)
+										line.joined(
+											{ id, provider, model, operation: plan.key.operation },
+											plan.uploads,
+										);
+									return committed;
+								}),
 							),
-						provider === "poyo" ? poyoUploads.take : undefined,
 					);
 					if ("held" in claim) {
 						// Queued before the claim leaves admission, so shutdown drains it.
 						if (storage) prompts?.save(id, storage, plan.snapshot);
-						supervise(dispatch(id, saved.key, plan.send, claim.held, () => closed));
+						await line.add(id, {
+							held: claim.held,
+							run: (held) =>
+								dispatch(id, saved.key, plan.send, held, () => closed, stopping.signal),
+						});
 						return { jobId: id };
 					}
 					// The identical winner rolled back without a job: admit again.
@@ -1771,8 +1781,14 @@ export async function createFileQueue(
 		},
 		async close() {
 			closed = true;
+			stopping.abort();
+			line.wake();
 			while (active.size) await Promise.allSettled(active);
+			await line.close();
 		},
+		credentialsChanged: line.wake,
+		leave: (id: string) =>
+			closed ? Promise.resolve("closing" as const) : supervise(line.leave(id)),
 	};
 }
 export type FileQueue = Awaited<ReturnType<typeof createFileQueue>>;

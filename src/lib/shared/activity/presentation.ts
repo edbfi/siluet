@@ -28,16 +28,23 @@ const saveFailureLabel: Record<SaveFailure, string> = {
 
 const waitLabel: Record<ActivityWait, string> = {
 	line: "Waiting for the upload slot",
-	window: "Waiting for the upload window",
+	window: "Waiting for Poyo.ai's upload allowance",
 	hold: "Waiting for the provider",
 	backoff: "Waiting to retry upload",
 };
 
-export function activityStatus(item: ActivityItem, includePosition = true) {
+export function uploadLineStatus(ahead?: number) {
+	return ahead
+		? `${waitLabel.line} · ${ahead} upload ${ahead === 1 ? "entry" : "entries"} ahead`
+		: waitLabel.line;
+}
+
+export function activityStatus(item: ActivityItem, includeDetails = true) {
 	if ("dispatch" in item) {
 		const status = item.members.length ? `${item.members.length} active` : "Awaiting dispatch";
 		return `${status} · ${item.requests} ${item.requests === 1 ? "request" : "requests"}`;
 	}
+	if ("files" in item && item.ahead !== null) return uploadLineStatus(item.ahead);
 	if (!("files" in item) || (item.phase !== "uploading" && !item.wait))
 		return phaseLabel[item.phase];
 	const phase = item.wait
@@ -45,7 +52,8 @@ export function activityStatus(item: ActivityItem, includePosition = true) {
 		: item.confirming
 			? "Confirming upload"
 			: phaseLabel[item.phase];
-	const file = includePosition && item.position !== null ? ` · file ${item.position}` : "";
+	if (!includeDetails) return phase;
+	const file = item.position !== null ? ` · file ${item.position}` : "";
 	const attempt = item.attempt && item.attempt > 1 ? ` · attempt ${item.attempt}` : "";
 	return `${phase}${file}${attempt}`;
 }
@@ -113,7 +121,9 @@ export function activityAnnouncements(started: number) {
 						phaseLabel[member.phase],
 					);
 			} else {
-				phase(item.job, item.since, jobLabel(item.name, item.job), activityStatus(item));
+				const status =
+					"files" in item && item.ahead !== null ? waitLabel.line : activityStatus(item);
+				phase(item.job, item.since, jobLabel(item.name, item.job), status);
 			}
 		}
 		for (const ending of [...recent].reverse()) {

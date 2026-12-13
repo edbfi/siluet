@@ -14,11 +14,7 @@ import {
 	installationInUse as inUse,
 	lockFilename,
 } from "./recovery-lock";
-import {
-	upgradeInstallationSchema,
-	verifyInstallationSchema,
-	verifyRecoverySchema,
-} from "./recovery-schema";
+import { verifyInstallationSchema, verifyRecoverySchema } from "./recovery-schema";
 
 const storageError = () =>
 	new Error(
@@ -30,7 +26,7 @@ const oldSchemaMessage =
 const markerModeMessage =
 	"The installation marker must be private. In the data directory, run chmod 600 installation.id, then try again.";
 /** The canonical schema's marker version (D3). */
-export const markerVersion = "v7";
+export const markerVersion = "v8";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const inspect = (path: string) =>
 	lstat(path).catch((error: NodeJS.ErrnoException) => {
@@ -72,8 +68,7 @@ async function inspectLayout(directory: string, recovery: boolean) {
 	const database = file?.isFile() && file.size > 0;
 	if (marker !== null) {
 		const id = marker.slice(3);
-		// The two development v6 layouts each lack one of prompt storage or dispatch activity.
-		if (database && (uuid.test(marker) || (/^v[1-6]\n/.test(marker) && uuid.test(id))))
+		if (database && (uuid.test(marker) || (/^v[1-7]\n/.test(marker) && uuid.test(id))))
 			throw new DirectoryPolicyError(oldSchemaMessage);
 		if (!marker.startsWith(`${markerVersion}\n`) || !uuid.test(id)) throw storageError();
 		if (database) return id;
@@ -130,7 +125,7 @@ export async function openInstallation(
 			lock.exec("COMMIT; BEGIN");
 			lock.query("SELECT version FROM recovery_lock").get();
 		} else if (recovery) await verifyRecoverySchema(db);
-		const fingerprint = fresh || recovery ? null : await verifyInstallationSchema(db);
+		else await verifyInstallationSchema(db);
 		async function hasOwner() {
 			const row = await db.get<{ installation_id: string; claimed: number; owners: number }>(
 				sql`SELECT installation_id, claimed, (SELECT count(*) FROM owner) AS owners FROM installation WHERE singleton=1`,
@@ -145,7 +140,6 @@ export async function openInstallation(
 			return row.claimed === 1;
 		}
 		if (!(await hasOwner()) && recovery) throw storageError();
-		if (fingerprint !== null) await upgradeInstallationSchema(db, fingerprint);
 		// Older versions created the database under the shell's umask. The entry points now
 		// set 0077; tighten files that already exist.
 		for (const name of ["studio.db", "studio.db-wal", "studio.db-shm"]) {

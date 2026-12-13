@@ -2,6 +2,7 @@ import { type SQL, sql } from "drizzle-orm";
 import type { RecentPhase, SaveFailure } from "../../shared/activity/activity";
 import type { ProviderId } from "../../shared/providers/connections";
 import type { FilePhase } from "./file-attempt";
+import { waitingUploadCounts } from "./file-line-position";
 import {
 	currentCredential,
 	type JobCredentialScope,
@@ -233,6 +234,9 @@ export async function activityRows(
 			ON endings.phase='completed' AND g.job_id=endings.id AND g.state='saved'
 		ORDER BY endings.time DESC, endings.id`);
 		const counts = new Map(slots.map((slot) => [slot.job_id, slot]));
+		const ahead = items.some(({ phase }) => phase === "waiting")
+			? await waitingUploadCounts(db)
+			: null;
 		return {
 			items: items.map((item) => ({
 				...item,
@@ -240,6 +244,7 @@ export async function activityRows(
 				unsent: counts.get(item.id)?.unsent ?? 0,
 				sending: counts.get(item.id)?.sending ?? null,
 				next: counts.get(item.id)?.next ?? null,
+				ahead: ahead?.get(item.id) ?? null,
 			})),
 			total: items[0]?.total ?? 0,
 			recent,
