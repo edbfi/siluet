@@ -101,8 +101,9 @@ test("three C1 keys move from A to D and the five Review-only keys remain A", ()
 	// G8e clears the video reference class and exposes three incomplete composers.
 	// Standard Seedance 2.5 keeps four C items and adds four D items.
 	// Wan 2.2 Fast text leaves A. Both Flux 3.1 text keys move from A to C and D.
+	// Poyo.ai Seedance 2.5’s two frame keys move from A to D (1080p and 4k codec holds).
 	expect(result.tagBlocking).toBe(609);
-	expect(result.blocking).toEqual({ A: 411, B: 11, "B-local": 3, C: 96, D: 88, E: 0 });
+	expect(result.blocking).toEqual({ A: 409, B: 11, "B-local": 3, C: 96, D: 90, E: 0 });
 	const expected = [
 		["grok-imagine-video-1.5", "D", "no qualified starting-frame range"],
 		["happy-horse", "D", "no qualified starting-frame range"],

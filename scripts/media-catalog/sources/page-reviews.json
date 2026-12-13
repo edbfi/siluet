@@ -254,6 +254,11 @@
 					"aspect_ratio": "`image_urls` accepts up to two images. Frame mode and reference mode are separate input modes, and frame mode uses `aspect_ratio: auto`."
 				}
 			},
+			"roles": {
+				"seedance-2.5": {
+					"image_urls": "Use `image_urls` with one starting frame and an optional ending frame."
+				}
+			},
 			"references": {
 				"seedance-2.5": {
 					"reference_image_urls": "* Use `reference_image_urls`, `reference_video_urls`, and `reference_audio_urls` for multimodal references. Mention them in the prompt as `@Image1`, `@Video1`, or `@Audio1`."

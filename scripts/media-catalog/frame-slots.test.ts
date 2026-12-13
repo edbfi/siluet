@@ -87,7 +87,7 @@ const expected: Record<string, Record<string, Slot[] | null>> = {
 	"seedance-2": pair,
 	"seedance-2-fast": pair,
 	"seedance-2-mini": pair,
-	"seedance-2.5": { [ff]: null, [flf]: null },
+	"seedance-2.5": pair,
 	"seedance-2.5-flash": pair,
 	// Retired on 2026-12-10, and gone from the catalog at c7d4ccd: their role notes went with it.
 	"veo3.1-fast": { [ff]: null, [flf]: null },
@@ -139,8 +139,7 @@ describe("frame slots come from reviewed role notes", () => {
 		deriveRow(ledgerRow(model), model, entryOf(model), { ...pinned, frameRoleNotes: notes });
 
 	test("each role note passes, fails on a changed quote and is stale on a changed hash", () => {
-		// 71 until Veo 3.1 Fast's and Quality's two left with their catalog entries (c7d4ccd).
-		expect(frameRoleNotes).toHaveLength(69);
+		expect(frameRoleNotes).toHaveLength(71);
 		for (const note of frameRoleNotes) {
 			const swap = (next: FrameRoleNote) =>
 				derive(
@@ -176,11 +175,17 @@ describe("frame slots come from reviewed role notes", () => {
 		expect(staleBindings(rows)).toEqual([]);
 	});
 
-	test("a page-bound note is stale when its page's digest changes", () => {
-		const pixverse = frameRoleNotes.find((note) => note.model === "pixverse-v6-max");
-		if (!pixverse?.page) throw new Error("pixverse note");
-		const moved = { ...pixverse, page: { ...pixverse.page, sha256: "1".repeat(64) } };
-		expect(() => derive("pixverse-v6-max", [moved])).toThrow("pinned review lacks");
+	test.each([
+		["pixverse-v6-max", ff],
+		["seedance-2.5", ff],
+		["seedance-2.5", flf],
+	] as const)("%s %s rejects a changed role page digest", (model, operation) => {
+		const note = frameRoleNotes.find(
+			(entry) => entry.model === model && entry.operation === operation,
+		);
+		if (!note?.page) throw new Error("Missing page-bound role note.");
+		const moved = { ...note, page: { ...note.page, sha256: "1".repeat(64) } };
+		expect(() => derive(model, [moved])).toThrow("pinned review lacks");
 		expect(
 			staleBindings(
 				rows,
@@ -194,7 +199,7 @@ describe("frame slots come from reviewed role notes", () => {
 				[],
 				[],
 			),
-		).toEqual(["pixverse-v6-max first-frame-to-video (frame role note)"]);
+		).toEqual([`${model} ${operation} (frame role note)`]);
 	});
 
 	test("scalar kling-2.1/pro first-and-last frame sends start_image_url and end_image_url", () => {

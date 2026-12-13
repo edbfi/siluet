@@ -36,12 +36,14 @@ test("the video composer rows keep today's values and property order", () => {
 	// ecfa180 narrows only Omni 1.1’s image-reference maximum, from seven to six.
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"0505ca16281731577102f0c2012a73ab841e710dcbdeddb8c7214bbef5b304d2",
+		"351e913e66fb5e8982b88f072df5c544dedbbc1563b9c91841dc5ef51ad1fa0c",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"58901d5a3e27398e2a819c92ae0337e4f5b4850fe39b101ede59be328667c0fc",
+		"4c28f649f7381257925069a41f66ea4e4355724fcea5feebbf60fe320a97805d",
 	);
 	const added = [
+		"seedance-2.5 first-frame-to-video",
+		"seedance-2.5 first-and-last-frame-to-video",
 		"wan2.2-text-to-video-fast text-to-video",
 		"flux-3.1/text-to-video text-to-video",
 		"flux-3.1-fast/text-to-video text-to-video",
@@ -126,17 +128,17 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// the provider, `b6a815b7…` and `c94196b9…`).
 	// ecfa180 adds eleven Review-only Midjourney rows. Wan 2.2 Fast and both Flux 3.1 text IDs join Queue.
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"a253276d1d0dd6ec0ecb3b68a79c0e9fdabedfcbd02e8b53d142ad62a1408b1e",
+		"4450929991ff23504508c91ebae0bf33b6fd62a1b8fe6520e30942ef9d66d22a",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"be4ffd8a6a49ceb9f8e240d1c2acf24ae8b94467a4c05a37854208b18f9589da",
+		"5eee3ef88333958d499569c5e23d38857f60c1e6a76a8c5fe0c9685bad725ab9",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"7e39bd68a491b4a3ac2daa58dc12360b6d398a571950fea200ec1a2e1c8feafa",
+		"196f16e7149c17c9364166f5462ad710d081ec06ee1016aeb472cb12f69d8930",
 	);
-	expect(order(rows)).toBe("2ea58e4f9006d33236be05a7a1c4dde6fc59af69d5598ba3e9ded4de5b437ff2");
+	expect(order(rows)).toBe("02d3949ccd7bc3b7690c6a838a2be63f72d1d3f8d1ee5e54ee73e1890b9d3ed1");
 });

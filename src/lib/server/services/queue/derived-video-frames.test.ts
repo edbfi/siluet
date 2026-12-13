@@ -14,6 +14,7 @@ import type { VideoQueueOperation } from "../../../shared/media-catalog/queue-ro
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import { derivedVideoWording } from "../../../shared/video-studio/derived-video-review";
+import { imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
@@ -708,6 +709,73 @@ describe("T7: the explicit-ratio rows", () => {
 		expect(posts).toEqual([]);
 	});
 });
+
+test.each([
+	["first-frame-to-video", "480p", 4, "112", [startUrl]],
+	["first-and-last-frame-to-video", "720p", 30, "1890", [startUrl, endUrl]],
+] as const)(
+	"Seedance 2.5 %s binds the ordered links, auto framing, D4 and price",
+	async (op, resolution, duration, credits, urls) => {
+		model = "seedance-2.5";
+		operation = op;
+		const feed = decodePoyoPricingFeed(bundledPoyo);
+		if (!feed) throw new Error("Missing bundled pricing.");
+		now = Date.parse(feed.confirmedAt) + 60_000;
+		runtime = await open({ feeds: async () => ({ poyo: feed, poyoBasis: bundledPoyoBasis }) });
+		const { queue } = runtime;
+		const options = { duration, generate_audio: false, resolution };
+		const draft = { options, frames: urls.map((url) => ` ${url} `) };
+		const reviewed = await review(draft);
+		if (!("token" in reviewed)) throw new Error(JSON.stringify(reviewed));
+		expect(reviewed.requiresAcknowledgement).toBe(true);
+		expect(reviewed.quote).toMatchObject({ status: "known", perRequest: credits });
+		expect(reviewed.wording.framing).toStartWith(
+			"The model maker's documentation says this value follows the starting frame",
+		);
+		expect(reviewed.wording.framing).toContain(
+			resolution === "480p" ? "1:4 and 4:1" : "3:8 and 8:3",
+		);
+		expect(reviewed.wording.save).toContain("up to 30 seconds");
+		const submit = (change: Draft, acknowledgeD4 = true) => {
+			const click = parseDerivedVideoRequest(
+				{
+					...request(reviewed.token, change),
+					...(acknowledgeD4 && { acknowledgeD4 }),
+					acceptUnknown: false,
+				},
+				"submit",
+			);
+			if (!click) throw new Error("Expected a parsed Queue request.");
+			return queue.submit("owner", click);
+		};
+		expect(await submit(draft, false)).toEqual({ error: "invalid" });
+		for (const bad of [
+			{ resolution: "1080p" },
+			{ resolution: "4k" },
+			{ aspect_ratio: "16:9" },
+			{ duration: 31 },
+		]) {
+			const change = { options: { ...options, ...bad } };
+			expect(await review(change)).not.toHaveProperty("token");
+			expect(await submit(change)).not.toHaveProperty("jobId");
+		}
+		const changedFrames = urls.length === 1 ? [endUrl] : [endUrl, startUrl];
+		expect(await submit({ options, frames: changedFrames })).toEqual({ error: "invalid" });
+		expect(posts).toEqual([]);
+		const claimed = await submit(draft);
+		expect(claimed).toHaveProperty("jobId");
+		expect(postBytes).toEqual([
+			JSON.stringify({
+				model,
+				input: { prompt, ...options, image_urls: urls, aspect_ratio: "auto" },
+			}),
+		]);
+		const [job] = await imageJobStore(installation).list();
+		expect(job).toMatchObject({ model, operation, save_seconds: 30 });
+		expect(contractFrames(job.contract)).toEqual(urls.length === 1 ? ["start"] : ["start", "end"]);
+		expect(JSON.parse(job.contract ?? "{}")).not.toHaveProperty("frameAllowance");
+	},
+);
 
 describe("C1 first-frame Review and Queue", () => {
 	const feed = decodePoyoPricingFeed(bundledPoyo);
