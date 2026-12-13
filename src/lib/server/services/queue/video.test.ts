@@ -18,7 +18,7 @@ import {
 } from "../../../shared/video-studio/request";
 import { type SaveLimit, saveLimitBlocker } from "../../../shared/video-studio/save-profile";
 import { videoDefaults } from "../../../shared/video-studio/seedance";
-import { editDisclosures } from "../../../shared/video-studio/source-edit";
+import { editAcceptance, editDisclosures } from "../../../shared/video-studio/source-edit";
 import { imageJobStore } from "../../db/image-job-store";
 import { type Installation, openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
@@ -1054,7 +1054,7 @@ describe("Seedance source-video edit", () => {
 		expect(review.frames).toEqual(["Source clip · clips.example.com"]);
 		expect(review.disclosures).toEqual([
 			...editDisclosures,
-			"Gallery saves complete H.264/AAC MP4 files up to 15 seconds, the provider's documented maximum for this mode, plus 1 second for container rounding, within its size and dimension limits. A completed billable clip outside them stays with the provider.",
+			"Gallery saves complete H.264/AAC MP4 files up to 30 seconds, the provider's documented maximum for this mode, plus 1 second for container rounding, within its size and dimension limits. A completed billable clip outside them stays with the provider.",
 		]);
 		expect(review.blockers).toEqual([]);
 		const serialized = JSON.stringify(review);
@@ -1129,7 +1129,7 @@ describe("Seedance source-video edit", () => {
 		expect(await imageJobStore(db).get(result.jobId)).toMatchObject({
 			operation: "video-edit",
 			video_terms: JSON.stringify(videoReviewDisclosures(seedanceEditOperation)),
-			save_seconds: 15,
+			save_seconds: 30,
 		});
 		const rows = await durable();
 		for (const secret of ["X-Amz-Signature", "clips.example.com", "take-3", "Make it dusk"])
@@ -1176,7 +1176,51 @@ describe("Seedance source-video edit", () => {
 		expect(await imageJobStore(db).list()).toHaveLength(0);
 	});
 
-	test("an identical replay across restart returns the same job after one POST", async () => {
+	// The same edit before the 2026-12-13 duration correction. Only the terms change.
+	function previousEdit(): VideoRequest {
+		const operation = {
+			...seedanceEditOperation,
+			save: { seconds: 15, basis: "provider" },
+		} as const;
+		const disclosures = videoReviewDisclosures(operation);
+		disclosures[2] =
+			"ToAPIs' video_with_roles field caps each file at an official 50 MB; its platform media-preparation ceiling is 100 MiB. ToAPIs documents 2–15 seconds per video_with_roles clip. Upstream, BytePlus lists MP4 or MOV (H.264 or HEVC), 4–30 seconds for an edit, 300–6,000 px per edge, a width-to-height ratio of 0.4–2.5, 24–60 fps and 200 MB. It refuses direct videos with real human faces. This route's enforcement is unverified; Siluet does not check them.";
+		disclosures[3] =
+			"The edit follows the source duration. ToAPIs documents 2–15 seconds per video_with_roles clip; ToAPIs' model guide says editing reaches 30 seconds; BytePlus documents 4–30 seconds for an edit upstream; enforcement is unverified. Siluet does not measure a public URL. A source longer than 15 seconds can be charged for an edit Gallery may not save. A 15-second source plus its matching 15-second output accounts for 30 seconds of media handled. Gallery allows the returned clip up to 1 second over its limit for container rounding.";
+		return { ...parse(), operation, disclosures } as VideoRequest;
+	}
+
+	test("the previous edit terms require a fresh Review and consent before a claim", async () => {
+		const { access } = await eligible();
+		let posts = 0;
+		const queue = await createVideoQueue(
+			db,
+			access,
+			async () => {
+				posts++;
+			},
+			undefined,
+			() => now,
+		);
+		const old = await queue.review("owner", previousEdit());
+		expect(old.blockers).toEqual([]);
+		const click = { ...parse(), token: old.token, acceptTerms: true };
+		const refused = await queue.submit("owner", click);
+		expect(refused).toMatchObject(staleWithReview);
+		if (!("review" in refused)) throw new Error("Missing fresh Review");
+		expect(refused.review.acceptance).toBe(editAcceptance);
+		expect(refused.review.disclosures).toEqual(videoReviewDisclosures(seedanceEditOperation));
+		const fresh = { ...click, token: refused.review.token };
+		expect(await queue.submit("owner", { ...fresh, acceptTerms: false })).toEqual({
+			error: "invalid",
+		});
+		expect(posts).toBe(0);
+		expect(await imageJobStore(db).list()).toHaveLength(0);
+		expect(await queue.submit("owner", fresh)).toHaveProperty("jobId");
+		expect(posts).toBe(1);
+	});
+
+	test.each(["current", "previous"])("%s edit replays after restart", async (terms) => {
 		const { access } = await eligible();
 		let posts = 0;
 		const bodies: unknown[] = [];
@@ -1199,11 +1243,12 @@ describe("Seedance source-video edit", () => {
 				},
 			});
 		jobs = tracker();
-		const live = parse();
+		const live = terms === "previous" ? previousEdit() : parse();
 		const api = await createVideoQueue(db, access, jobs.dispatchVideo, undefined, () => now);
 		const review = await api.review("owner", live);
 		const click = { ...live, token: review.token, acceptTerms: true };
 		const first = await api.submit("owner", click);
+		if (!("jobId" in first)) throw new Error("Missing edit claim");
 		expect(posts).toBe(1);
 		expect(bodies[0]).toEqual({
 			...live.body,
@@ -1229,8 +1274,13 @@ describe("Seedance source-video edit", () => {
 			undefined,
 			() => now,
 		);
-		expect(await restarted.submit("owner", click)).toEqual(first);
-		expect(await restarted.submit("owner", { ...click, ...parse(`${source}&v=2`) })).toEqual({
+		const replay = (url = source) => ({ ...parse(url), token: review.token, acceptTerms: true });
+		expect(await restarted.submit("owner", replay())).toEqual(first);
+		expect(await imageJobStore(db).get(first.jobId)).toMatchObject({
+			save_seconds: terms === "previous" ? 15 : 30,
+			video_terms: JSON.stringify(review.disclosures),
+		});
+		expect(await restarted.submit("owner", replay(`${source}&v=2`))).toEqual({
 			error: "invalid",
 		});
 		expect(posts).toBe(1);

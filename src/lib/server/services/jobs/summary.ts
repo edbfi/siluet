@@ -522,6 +522,9 @@ export function summarizeJob(
 		else if (localWav && job.file_phase === "edit-recorded")
 			message =
 				"The WAV uploaded successfully. ToAPIs refused the reference image or the uploaded audio before creating a task. Check the image and audio limits shown in Review.";
+		else if (kind === "source" && job.model === seedanceEditOperation.key.model && !job.file_phase)
+			message =
+				"ToAPIs refused the source clip before creating a task. Check that the URL is publicly reachable, points to a readable MP4 or MOV video within the official 50 MB per-file limit (100 MiB platform preparation ceiling), and has no credentials. ToAPIs lists 2–30 seconds per clip and 30 seconds total.";
 		else if (kind === "mini-video" && (referenceCount ?? 0) > 1)
 			message =
 				"ToAPIs refused the video references before creating a task. Check that each URL is publicly reachable, points to an MP4 or MOV video that is 2–15 seconds long and within 50 MB, and has no credentials.";

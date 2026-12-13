@@ -43,6 +43,7 @@ import videoInventory from "../../src/lib/server/providers/toapis/video-rows-inv
 import { videoStatusGuide } from "../../src/lib/server/providers/toapis/video-status-guide";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { toapisDescriptorPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
+import { seedance25Page } from "../../src/lib/shared/media-catalog/toapis/seedance-2-5";
 import { statusRoute } from "../../src/lib/shared/media-catalog/toapis/status-route";
 import {
 	explicitRatios,
@@ -722,6 +723,12 @@ export function committedBaseline(): Baseline {
 				model: "kling-v3",
 				records: klingOperationEvidence.filter(({ key }) => key.model === "kling-v3"),
 			},
+		},
+		{
+			kind: "toapis-descriptor",
+			url: `${seedance25Page.url}.md`,
+			sha256: seedance25Page.markdownSha256,
+			note: `descriptor: ${seedance25Page.model} (${seedance25Page.accessed})`,
 		},
 		...toapisDescriptorPages.map(
 			(page): WatchedPage => ({

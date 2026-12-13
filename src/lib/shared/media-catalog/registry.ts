@@ -115,12 +115,9 @@ export const seedanceKeyframeOperations = [
 		"last_frame",
 	]),
 ] as const;
-// The edit source uses ToAPIs' `video_with_roles` field, documented at 2–15 s per clip. The
-// upstream BytePlus edit guide says 4–30 s and ToAPIs' model guide says up to 30 s, so Review
-// discloses the conflict. New measured local inputs use the conservative 4–15 s intersection.
-// Public URLs remain unmeasured. Editing follows the source, so Gallery's new-job Save limit is
-// 15 s with the existing one-second container allowance. (2026-12-06.)
-const seedanceEditSave = { seconds: 15, basis: "provider" } as SaveLimit | null;
+// ToAPIs' video_with_roles allows 2–30 s per clip and 30 s total (2026-12-13). The edit
+// follows the source. This limit covers the public link path only (D2).
+const seedanceEditSave = { seconds: 30, basis: "provider" } as SaveLimit | null;
 export const seedanceEditOperation = {
 	...seedanceMediaEntry("video-edit", "edit", "Edit video", ["reference_video"]),
 	save: seedanceEditSave,
