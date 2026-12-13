@@ -31,6 +31,18 @@ export const bundledObservation = { poyo: poyoBundle.sourceDate, toapis: toapisB
 // Bundled rates are current from their latest confirmation, which may follow the source date.
 export const bundledCurrent = { poyo: poyoBundle.confirmedAt, toapis: toapisBundle.observedAt };
 
+export async function chooseUrl(page: Page, slot: number, url: string) {
+	await page
+		.getByText("Use a URL", { exact: true })
+		.nth(slot - 1)
+		.press("Enter");
+	const field = page.getByRole("textbox", {
+		name: `HTTP or HTTPS URL for reference image ${slot}`,
+	});
+	await field.fill(url);
+	await field.press("Enter");
+}
+
 export function providerPayload(
 	provider: SeedreamProvider,
 	urls = [signedReference],
@@ -86,6 +98,7 @@ export async function withEditStudio(
 	options?: {
 		provider?: Parameters<typeof referenceEditFixtures>[4];
 		privateMarkers?: readonly string[];
+		buildRoot?: string;
 	},
 ) {
 	const dir = await createOwnerDirectory();
@@ -104,7 +117,7 @@ export async function withEditStudio(
 			fixtureTime === undefined
 				? await writeReviewPricing(cacheHome, 0)
 				: { observedAt, observedMs: Date.parse(bundledCurrent[provider]) };
-		studio = await startStudio(dir, "0", false, env);
+		studio = await startStudio(dir, "0", false, env, options?.buildRoot);
 		const origin = studio.origin.origin;
 		const port = studio.origin.port;
 		const browserRequests: string[] = [];
@@ -220,7 +233,7 @@ export async function withEditStudio(
 				for (const file of paths.filter((file) => file.startsWith("studio.db"))) {
 					assertRedacted((await readFile(join(dir, file))).toString("latin1"));
 				}
-				studio = await startStudio(dir, port, false, env);
+				studio = await startStudio(dir, port, false, env, options?.buildRoot);
 				return prepared;
 			},
 			async newSession() {
