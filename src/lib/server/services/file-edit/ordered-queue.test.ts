@@ -8,6 +8,8 @@ import { filePlaceholder } from "../../../shared/image-studio/file-edit";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import type { SeedreamProvider } from "../../../shared/image-studio/seedream-options";
 import type { MediaDescriptor } from "../../../shared/media-staging/descriptor";
+import { draftAssignments } from "../../db/draft-batch";
+import { draftQueue, eligibleDraftGrant } from "../../db/draft-dispatch";
 import { fileAttemptStore, type PreGrantStop } from "../../db/file-attempt";
 import { imageJobStore } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
@@ -27,6 +29,8 @@ import { type StageOptions, stageIdleMs } from "../media-staging/stages";
 import type { PromptClaims } from "../prompts/claims";
 import { acceptedFileBinding, r1bReviewSignature, signedSlots } from "./accepted-binding";
 import { fileDispatcher } from "./dispatch";
+import { createDraftBatches } from "./draft-batches";
+import { projectPending } from "./pending";
 import { createFileQueue } from "./queue";
 import { type FileRequest, parseFileRequest } from "./request";
 import { bodyOf, clickFor, orderedBody, parsedRequest } from "./request.fixture";
@@ -52,6 +56,7 @@ async function harness(
 		shutdown,
 		prompts,
 		record,
+		drafts = false,
 		advanceUploadWaits = false,
 		dispatch,
 	}: {
@@ -62,6 +67,7 @@ async function harness(
 		shutdown?: AbortSignal;
 		prompts?: PromptClaims;
 		record?: (event: RecordInput) => void;
+		drafts?: boolean;
 		advanceUploadWaits?: boolean;
 		dispatch?: Parameters<typeof fileDispatcher>[3];
 	} = {},
@@ -80,7 +86,7 @@ async function harness(
 	const uploads: number[][] = [];
 	const edits: string[][] = [];
 	const settled: Promise<unknown>[] = [];
-	const dispatcher = fileDispatcher(db, "runtime", () => {}, {
+	const options: NonNullable<Parameters<typeof fileDispatcher>[3]> = {
 		now: () => clock,
 		...(advanceUploadWaits && {
 			sleep: async (ms: number) => {
@@ -103,18 +109,21 @@ async function harness(
 		},
 		...(record && { record }),
 		...dispatch,
-	});
+	};
+	const dispatcher = fileDispatcher(db, "runtime", () => {}, options);
 	const open = async (installation: Installation, signal?: AbortSignal) => {
 		const opened = await createFileQueue(
 			installation,
 			"runtime",
 			stages,
 			credentials.credential,
-			(...args) => {
-				const work = dispatcher(...args);
-				settled.push(work);
-				return work;
-			},
+			drafts
+				? { batches: createDraftBatches(8, () => clock), schedule: () => {}, options }
+				: (...args) => {
+						const work = dispatcher(...args);
+						settled.push(work);
+						return work;
+					},
 			{
 				loadFeeds: async () => ({}),
 				now: () => clock,
@@ -143,6 +152,7 @@ async function harness(
 				width: 1,
 				height: 1,
 			},
+			drafts ? { generation: 1 } : {},
 		);
 	};
 	const request = (references: (MediaDescriptor | string)[], target = provider) =>
@@ -173,6 +183,295 @@ async function harness(
 	};
 }
 const jobs = (h: Harness) => imageJobStore(h.db).list();
+
+function draftReviews(
+	h: Harness,
+	references: (MediaDescriptor | string)[],
+	provider?: SeedreamProvider,
+) {
+	const editor = {
+		composer: crypto.randomUUID(),
+		revision: 1,
+		attachments: references.flatMap((reference) =>
+			typeof reference === "string" ? [] : [crypto.randomUUID()],
+		),
+	};
+	const scope = { ...owner, batch: editor };
+	return async () => {
+		const live = h.request(references, provider);
+		const result = await h.queue.review(scope, live);
+		if (!("token" in result) || !result.batch) throw new Error("Missing draft Review");
+		const click = clickFor(live, result);
+		return {
+			click,
+			disclosure: result.editDisclosure.join(" "),
+			batch: result.batch,
+			accepted: {
+				...owner,
+				batch: {
+					...editor,
+					terms: result.batch.terms,
+					acceptUploadCost: result.batch.terms.requiresUploadConsent,
+				},
+			},
+		};
+	};
+}
+
+function trackFailure(h: Harness, task = "task") {
+	const tracking = createJobTracking(h.db, providerStore(h.db), {
+		now: h.now,
+		random: () => 0,
+		commitUnreadable: h.queue.commitUnreadable,
+		fetch: async () =>
+			Response.json({
+				id: task,
+				status: "failed",
+				error: { reason: "reference_media_unreadable", message: url },
+			}),
+		scheduleRead: () => () => {},
+	});
+	cleanup.push(async () => {
+		await tracking.close();
+	});
+	h.advance(5000);
+	return tracking;
+}
+
+async function submittedDraft(h: Harness, references?: MediaDescriptor[]) {
+	const store = imageJobStore(h.db);
+	const review = draftReviews(h, references ?? [await h.stage(1)]);
+	const first = await review();
+	const claimed = await h.queue.submit(first.accepted, first.click);
+	if (!("jobId" in claimed)) throw new Error(JSON.stringify(claimed));
+	const id = claimed.jobId;
+	await until(async () => (await store.get(id))?.state === "waiting");
+	return { id, store, review, first, claimed };
+}
+
+test("a task failure naming no position leaves both distinct uploaded references eligible", async () => {
+	const h = await harness("toapis", { drafts: true });
+	const { id, store, review } = await submittedDraft(h, [await h.stage(1), await h.stage(2)]);
+	await trackFailure(h).refresh(id);
+	expect(await store.get(id)).toMatchObject({
+		state: "failed",
+		failure_reason: "reference_media_unreadable",
+	});
+	expect((await review()).batch.status).toEqual(["no-expiry", "no-expiry"]);
+	expect(h.uploads).toEqual([[1], [2]]);
+	expect(h.edits).toHaveLength(1);
+});
+
+test("a verified unreadable reference invalidates reuse and needs signed replacement consent", async () => {
+	const h = await harness("toapis", { drafts: true });
+	const { review, first, claimed, id } = await submittedDraft(h);
+	const stale = await review();
+	expect(stale.batch.status).toEqual(["no-expiry"]);
+	await trackFailure(h).refresh(id);
+	expect(await imageJobStore(h.db).get(id)).toMatchObject({
+		state: "failed",
+		failure_reason: "reference_media_unreadable",
+	});
+	expect(await h.db.use((tx) => draftAssignments(tx, id))).toMatchObject([
+		{ used: 1, retired: "unreadable" },
+	]);
+	expect(await h.queue.submit(stale.accepted, stale.click)).toEqual({
+		error: "changed",
+		categories: ["batch"],
+	});
+	expect(await h.queue.submit(first.accepted, first.click)).toEqual(claimed);
+	const replacement = await review();
+	expect(replacement.batch).toMatchObject({
+		position: 2,
+		status: ["replace"],
+		terms: {
+			batch: first.batch.terms.batch,
+			requiresUploadConsent: true,
+			slots: [{ position: 1, copy: 2, transfer: "unreadable" }],
+		},
+	});
+	const { batch } = replacement.accepted;
+	expect(
+		await h.queue.submit(
+			{ ...owner, batch: { ...batch, acceptUploadCost: false } },
+			replacement.click,
+		),
+	).toEqual({ error: "stale" });
+	expect(await h.queue.submit(replacement.accepted, stale.click)).toEqual({ error: "invalid" });
+	expect(await jobs(h)).toHaveLength(1);
+	expect(h.uploads).toEqual([[1]]);
+	expect(h.edits).toHaveLength(1);
+	expect(await h.queue.submit(replacement.accepted, replacement.click)).toHaveProperty("jobId");
+	await until(() => h.edits.length === 2);
+	expect(h.uploads).toEqual([[1], [1]]);
+	expect(h.edits).toEqual([["https://storage.example.org/1"], ["https://storage.example.org/2"]]);
+});
+
+test.each([true, false])(
+	"tracked retirement races a second handoff (sent first %j)",
+	async (sent) => {
+		const blocked = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		let posts = 0;
+		async function pause() {
+			blocked.resolve();
+			await release.promise;
+		}
+		const h = await harness("toapis", {
+			drafts: true,
+			dispatch: {
+				pin: async () => {
+					if (!sent && posts === 1) await pause();
+					return async () => {
+						throw new Error("Unexpected transport");
+					};
+				},
+				edit: async () => {
+					if (++posts === 2 && sent) await pause();
+					return { kind: "accepted", taskId: posts === 1 ? "task" : "second" };
+				},
+			},
+		});
+		const { review, store, id } = await submittedDraft(h);
+		const reuse = await review();
+		const next = await h.queue.submit(reuse.accepted, reuse.click);
+		if (!("jobId" in next)) throw new Error(JSON.stringify(next));
+		try {
+			await blocked.promise;
+			await trackFailure(h).refresh(id);
+			expect(await h.db.use((tx) => draftAssignments(tx, next.jobId))).toMatchObject([
+				{ used: Number(sent), retired: "unreadable" },
+			]);
+		} finally {
+			release.resolve();
+		}
+		await until(async () => (await store.get(next.jobId))?.state !== "submitting");
+		expect(await store.get(next.jobId)).toMatchObject(
+			sent
+				? { state: "waiting", task_id: "second" }
+				: { state: "rejected", file_phase: "unsent", file_stop: "unusable" },
+		);
+		expect(posts).toBe(sent ? 2 : 1);
+		expect(h.uploads).toEqual([[1]]);
+	},
+);
+
+test("a failed retirement transaction rolls back task status and leaves the open receipt intact", async () => {
+	const h = await harness("toapis", { drafts: true });
+	const { review, store, id } = await submittedDraft(h);
+	await trackFailure(h, "other-task").refresh(id);
+	expect(await store.get(id)).toMatchObject({ state: "waiting", failure_reason: null });
+	expect((await review()).batch.status).toEqual(["no-expiry"]);
+	await h.db.use((tx) =>
+		tx.run(sql`CREATE TRIGGER lose_retirement BEFORE UPDATE OF retired ON draft_copy
+		WHEN NEW.retired='unreadable' BEGIN SELECT RAISE(ABORT,'storage'); END`),
+	);
+	h.advance(5000);
+	await expect(trackFailure(h).refresh(id)).rejects.toThrow();
+	expect(await store.get(id)).toMatchObject({ state: "waiting", failure_reason: null });
+	expect((await review()).batch.status).toEqual(["no-expiry"]);
+	expect(h.uploads).toEqual([[1]]);
+	expect(h.edits).toHaveLength(1);
+});
+
+test("a late failed task keeps the expiry reason of a receipt already due for replacement", async () => {
+	let expiry = 0;
+	const h = await harness("toapis", {
+		drafts: true,
+		dispatch: {
+			upload: async () => ({
+				kind: "ready",
+				url: "https://storage.example.org/1",
+				expiresAt: expiry,
+			}),
+		},
+	});
+	expiry = h.now() + 1000;
+	const { review, id } = await submittedDraft(h);
+	const tracker = trackFailure(h);
+	const replacement = await review();
+	expect(replacement.batch.terms.slots[0].transfer).toBe("expired");
+	await tracker.refresh(id);
+	expect(await h.queue.submit(replacement.accepted, replacement.click)).toHaveProperty("jobId");
+});
+
+test("two signed ToAPIs Reviews reuse one upload, recheck consent and replay the first claim", async () => {
+	const grant = Promise.withResolvers<void>();
+	const h = await harness("toapis", { drafts: true, hold: grant.promise });
+	const stage = await h.stage(1, 2);
+	const review = draftReviews(h, [url, stage]);
+	expect(stage.generation).toBe(1);
+	expect(signedSlots(h.request([url, stage]).slots)[1]).toHaveProperty("generation", 1);
+	const first = await review();
+	expect(first.batch).toMatchObject({
+		position: 1,
+		status: ["upload"],
+		terms: { requiresUploadConsent: true, slots: [{ position: 2, copy: 1, transfer: "first" }] },
+	});
+	expect(await h.queue.submit(owner, first.click)).toEqual({ error: "invalid" });
+	expect(
+		await h.queue.submit(
+			{ ...owner, batch: { ...first.accepted.batch, acceptUploadCost: false } },
+			first.click,
+		),
+	).toEqual({ error: "stale" });
+	expect(h.uploads).toEqual([]);
+	const claimed = await h.queue.submit(first.accepted, first.click);
+	if (!("jobId" in claimed)) throw new Error(JSON.stringify(claimed));
+	try {
+		for (let n = 0; n < 100 && !h.uploads.length; n++) await Bun.sleep(5);
+		expect(h.uploads).toEqual([[1, 2]]);
+		const sharing = await review();
+		expect(sharing.batch.status).toEqual(["in-progress"]);
+		const waiter = await h.queue.submit(sharing.accepted, sharing.click);
+		if (!("jobId" in waiter)) throw new Error(JSON.stringify(waiter));
+		expect(await h.queue.leave(waiter.jobId)).toBe("left");
+		expect(await h.queue.leave(claimed.jobId)).toBe("started");
+		expect(h.edits).toHaveLength(0);
+	} finally {
+		grant.resolve();
+	}
+	for (let n = 0; n < 100 && !h.edits.length; n++) await Bun.sleep(5);
+	expect(h.edits).toHaveLength(1);
+	// A confirmed failure could refer to the public link or the uploaded file.
+	const store = imageJobStore(h.db);
+	await until(async () => (await store.get(claimed.jobId))?.state === "waiting");
+	await trackFailure(h).refresh(claimed.jobId);
+	expect(await store.get(claimed.jobId)).toMatchObject({
+		state: "failed",
+		failure_reason: "reference_media_unreadable",
+	});
+	const second = await review();
+	expect(second.batch).toMatchObject({
+		position: 3,
+		status: ["no-expiry"],
+		terms: {
+			batch: first.batch.terms.batch,
+			requiresUploadConsent: false,
+			slots: [{ position: 2, copy: 1, transfer: "share" }],
+		},
+	});
+	expect(second.disclosure).toContain("reuses");
+	expect(second.disclosure).not.toContain("Queue first uploads");
+	expect(second.disclosure).not.toContain("releases its copy after the transfer");
+	expect(await h.queue.review(owner, h.request([url, stage]))).toMatchObject({ error: "stale" });
+	const next = await h.queue.submit(second.accepted, second.click);
+	expect(next).toHaveProperty("jobId");
+	expect(next).not.toEqual(claimed);
+	for (let n = 0; n < 100 && h.edits.length < 2; n++) await Bun.sleep(5);
+	expect(h.uploads).toEqual([[1, 2]]);
+	expect(h.edits).toEqual(Array(2).fill([url, "https://storage.example.org/1"]));
+	await h.queue.close();
+	const restarted = await h.reopen();
+	expect(await restarted.submit(first.accepted, first.click)).toEqual(claimed);
+	expect(
+		await restarted.submit(
+			{ ...owner, batch: { ...first.accepted.batch, acceptUploadCost: false } },
+			first.click,
+		),
+	).toEqual({ error: "invalid" });
+	expect(h.edits).toHaveLength(2);
+});
 
 for (const provider of ["poyo", "toapis"] as const)
 	test(`${provider}: file, URL, file uploads each file once in order, then one edit`, async () => {
@@ -331,6 +630,99 @@ const inClaim =
 				),
 			),
 	});
+
+test.each(["stage", "consent", "shutdown"])(
+	"a late %s change during draft slot writes rolls back the claim",
+	async (boundary) => {
+		let stageClock = Date.now();
+		const stopping = new AbortController();
+		let writing = false;
+		const h = await harness("poyo", {
+			drafts: true,
+			shutdown: stopping.signal,
+			stages: { now: () => stageClock },
+			wrap: inClaim("run", () => {
+				if (!writing) return;
+				writing = false;
+				if (boundary === "shutdown") stopping.abort();
+				else if (boundary === "stage") stageClock += stageIdleMs + 1;
+				else h.advance(1);
+			}),
+		});
+		const stage = await h.stage(1);
+		const editor = {
+			composer: crypto.randomUUID(),
+			revision: 1,
+			attachments: [crypto.randomUUID()],
+		};
+		const scope = { ...owner, batch: editor };
+		const live = h.request([stage]);
+		const pending = {
+			...bodyOf(live),
+			draft: {
+				...live.draft,
+				references: [{ kind: "pending", draft: stage.draft, generation: 1 }],
+			},
+			ratioChosen: true,
+		};
+		const provisional = { ...scope };
+		expect(projectPending(pending, provisional)).toBeTrue();
+		const consent = await h.queue.review(provisional, parsedRequest(pending));
+		if (!("deadline" in consent)) throw new Error("Missing provisional Review");
+		h.advance(consent.deadline - h.now() - 1);
+		const final = await h.queue.review(scope, live);
+		if (!("token" in final) || !final.batch) throw new Error("Missing final Review");
+		writing = true;
+		const answer = await h.queue.submit(
+			{
+				...scope,
+				whenReady: consent.token,
+				batch: { ...editor, terms: final.batch.terms, acceptUploadCost: false },
+			},
+			clickFor(live, final),
+		);
+		expect(writing).toBeFalse();
+		expect(answer).toEqual(
+			boundary === "shutdown"
+				? { error: "closing" }
+				: boundary === "stage"
+					? { error: "stale", positions: [1] }
+					: { error: "stale" },
+		);
+		expect(await jobs(h)).toEqual([]);
+		expect(h.uploads).toEqual([]);
+	},
+);
+
+test("receipt expiry during a claim rolls back the job and asks for replacement consent", async () => {
+	let expiry = 0;
+	let expire = false;
+	const h = await harness("toapis", {
+		drafts: true,
+		dispatch: {
+			upload: async () => ({
+				kind: "ready",
+				url: "https://storage.example.org/1",
+				expiresAt: expiry,
+			}),
+		},
+		wrap: inClaim("get", (row) => {
+			if (expire && row && typeof row === "object" && "expires_at" in row) h.advance(60_000);
+		}),
+	});
+	expiry = h.now() + 60_000;
+	const { review } = await submittedDraft(h);
+	const reuse = await review();
+	expect(reuse.batch.terms.requiresUploadConsent).toBeFalse();
+	expire = true;
+	expect(await h.queue.submit(reuse.accepted, reuse.click)).toEqual({
+		error: "changed",
+		categories: ["batch"],
+	});
+	expect(await jobs(h)).toHaveLength(1);
+	expect((await review()).batch.terms.slots[0].transfer).toBe("expired");
+	expect(h.edits).toHaveLength(1);
+});
 
 test("a slot that expires after the job row is written answers stale with its position", async () => {
 	let stageClock = Date.now();
@@ -1225,9 +1617,9 @@ test("the last dispatch place admits one contender and exact replay still works 
 	}
 });
 
-async function until(ready: () => boolean) {
+async function until(ready: () => boolean | Promise<boolean>) {
 	for (let attempt = 0; attempt < 100; attempt++) {
-		if (ready()) return;
+		if (await ready()) return;
 		await Bun.sleep(5);
 	}
 	throw new Error("File dispatch did not reach the expected state.");
@@ -1595,96 +1987,119 @@ const breakUploadGate = (db: Installation) =>
 const repairUploadGate = (db: Installation) =>
 	db.use((tx) => tx.run(sql`DROP TRIGGER fail_upload_hold`));
 
-test("a failed final 429 hold write fences the next provider grant, never other providers", async () => {
-	const final = Promise.withResolvers<void>();
-	const posts: number[] = [];
-	const h: Harness = await harness("poyo", {
-		stages: { buffers: 1 },
-		advanceUploadWaits: true,
-		record: (event) => diagnostics.record(event),
-		dispatch: {
-			pin: async (_endpoint, bound) => {
-				if (typeof bound !== "number" && posts.length < 6) {
-					const { facts } = bound;
-					facts.status = 429;
-					facts.ms = 17;
-					facts.body = new TextEncoder().encode(
-						JSON.stringify({
-							code: 429,
-							detail: posts.length === 5 ? "https://cdn.example.org/private-marker" : "busy",
-						}),
-					);
-					if (posts.length === 5) {
-						facts.headers.set("retry-after", "90");
-						facts.headers.set("x-request-id", "private-marker");
+test.each([false, true])(
+	"a failed final 429 hold write fences only its provider (drafts %j)",
+	async (drafts) => {
+		const final = Promise.withResolvers<void>();
+		const posts: number[] = [];
+		const h: Harness = await harness("poyo", {
+			drafts,
+			stages: { buffers: 1 },
+			advanceUploadWaits: true,
+			record: (event) => diagnostics.record(event),
+			dispatch: {
+				pin: async (_endpoint, bound) => {
+					if (typeof bound !== "number" && posts.length < 6) {
+						const { facts } = bound;
+						facts.status = 429;
+						facts.ms = 17;
+						facts.body = new TextEncoder().encode(
+							JSON.stringify({
+								code: 429,
+								detail: posts.length === 5 ? "https://cdn.example.org/private-marker" : "busy",
+							}),
+						);
+						if (posts.length === 5) {
+							facts.headers.set("retry-after", "90");
+							facts.headers.set("x-request-id", "private-marker");
+						}
 					}
-				}
-				return async () => {
-					throw new Error("unexpected transport");
-				};
+					return async () => {
+						throw new Error("unexpected transport");
+					};
+				},
+				upload: async (_provider, _key, file, bytes, _read, progress) => {
+					progress.onSent?.(bytes.length);
+					posts.push(bytes[0]);
+					if (bytes[0] === 1) {
+						if (posts.length === 6) await final.promise;
+						return interpretPoyoUpload(429, { code: 429 }, file);
+					}
+					return { kind: "ready", url: `https://storage.example.org/${posts.length}` };
+				},
 			},
-			upload: async (_provider, _key, file, bytes, _read, progress) => {
-				progress.onSent?.(bytes.length);
-				posts.push(bytes[0]);
-				if (bytes[0] === 1) {
-					if (posts.length === 6) await final.promise;
-					return interpretPoyoUpload(429, { code: 429 }, file);
-				}
-				return { kind: "ready", url: `https://storage.example.org/${posts.length}` };
-			},
-		},
-	});
-	const diagnostics = await createDiagnostics(h.db.directory, { interval: null });
-	cleanup.push(() => diagnostics.close());
-	try {
-		const one = await submitOne(h, 1);
-		await until(() => posts.length === 6);
-		const untilAt = h.now() + 90_000;
-		await breakUploadGate(h.db);
-		const two = await submitOne(h, 2);
-		const three = await submitOne(h, 3, "toapis");
-		final.resolve();
-		await until(() => posts.includes(3));
-		expect(posts).toEqual([1, 1, 1, 1, 1, 1, 3]);
-		expect(await imageJobStore(h.db).get(one)).toMatchObject({ file_dispatch_place: 1 });
-		expect(await imageJobStore(h.db).get(two)).toMatchObject({
-			file_phase: "waiting",
-			dispatch_started_at: null,
 		});
-		expect(await imageJobStore(h.db).get(three)).toMatchObject({
-			dispatch_started_at: expect.any(Number),
-		});
-		await diagnostics.flush();
-		const { events } = await readLog(diagnostics, new URLSearchParams({ job: one }));
-		const failed = events.filter(({ type }) => type === "upload.failed");
-		expect(failed).toHaveLength(1);
-		expect(failed[0]).toMatchObject({
-			attempt: { n: 6, of: 6 },
-			http: { method: "POST", status: 429, ms: 17 },
-			ids: { job: one, providerRequest: null },
-			detail: {
-				bytesRead: 1,
-				outcome: "unknown",
-				reason: "throttled",
-				retriesUsed: 5,
-				retryAfterMs: 90_000,
-				providerTextWithheld: true,
-			},
-			excerpt: null,
-			providerCode: null,
-		});
-		expect(JSON.stringify(events)).not.toContain("private-marker");
-		h.advance(5000);
-		await repairUploadGate(h.db);
-		await h.queue.credentialsChanged();
-		await until(() => posts.includes(2));
-		expect(h.now()).toBe(untilAt);
-		expect(await h.db.use((tx) => readUploadHold(tx, "poyo"))).toBe(untilAt);
-		expect(posts).toEqual([1, 1, 1, 1, 1, 1, 3, 2]);
-	} finally {
-		final.resolve();
-	}
-});
+		const send = async (value: number, provider: SeedreamProvider = "poyo") => {
+			if (!drafts) return submitOne(h, value, provider);
+			const { accepted, click } = await draftReviews(h, [await h.stage(value)], provider)();
+			const result = await h.queue.submit(accepted, click);
+			if (!("jobId" in result)) throw Error(JSON.stringify(result));
+			return result.jobId;
+		};
+		const diagnostics = await createDiagnostics(h.db.directory, { interval: null });
+		cleanup.push(() => diagnostics.close());
+		try {
+			const one = await send(1);
+			await until(() => posts.length === 6);
+			const untilAt = h.now() + 90_000;
+			await breakUploadGate(h.db);
+			const two = await send(2);
+			const three = await send(3, "toapis");
+			final.resolve();
+			await until(() => posts.includes(3));
+			expect(posts).toEqual([1, 1, 1, 1, 1, 1, 3]);
+			expect(await imageJobStore(h.db).get(one)).toMatchObject({ file_dispatch_place: 1 });
+			if (drafts) {
+				// A pass that read holds before settlement can still see the next queued
+				// copy. Recheck the provider in the same transaction that would grant it.
+				const allowed = await h.db.use((db) =>
+					db.transaction(async (tx) => {
+						const head = (await draftQueue(tx, "runtime")).find((c) => c.provider === "poyo");
+						if (!head) throw Error("Missing Poyo.ai waiter");
+						return eligibleDraftGrant(tx, "runtime", head, h.now());
+					}),
+				);
+				expect(allowed).toBeFalse();
+			}
+			expect(await imageJobStore(h.db).get(two)).toMatchObject({
+				file_phase: "waiting",
+				dispatch_started_at: null,
+			});
+			expect(await imageJobStore(h.db).get(three)).toMatchObject({
+				dispatch_started_at: expect.any(Number),
+			});
+			await diagnostics.flush();
+			const { events } = await readLog(diagnostics, new URLSearchParams({ job: one }));
+			const failed = events.filter(({ type }) => type === "upload.failed");
+			expect(failed).toHaveLength(1);
+			expect(failed[0]).toMatchObject({
+				attempt: { n: 6, of: 6 },
+				http: { method: "POST", status: 429, ms: 17 },
+				ids: { job: one, providerRequest: null },
+				detail: {
+					bytesRead: 1,
+					outcome: "unknown",
+					reason: "throttled",
+					retriesUsed: 5,
+					retryAfterMs: 90_000,
+					providerTextWithheld: true,
+				},
+				excerpt: null,
+				providerCode: null,
+			});
+			expect(JSON.stringify(events)).not.toContain("private-marker");
+			h.advance(5000);
+			await repairUploadGate(h.db);
+			await h.queue.credentialsChanged();
+			await until(() => posts.includes(2));
+			expect(h.now()).toBe(untilAt);
+			expect(await h.db.use((tx) => readUploadHold(tx, "poyo"))).toBe(untilAt);
+			expect(posts).toEqual([1, 1, 1, 1, 1, 1, 3, 2]);
+		} finally {
+			final.resolve();
+		}
+	},
+);
 
 test("shutdown before the Leave transaction starts settles the waiter as interrupted", async () => {
 	const release = Promise.withResolvers<void>();

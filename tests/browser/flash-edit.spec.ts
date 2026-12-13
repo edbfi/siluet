@@ -15,6 +15,7 @@ import { seedanceProvider } from "../fixtures/seedance-provider";
 import { toapisFeed, toapisSnapshot } from "../fixtures/toapis-feed";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest, signInOwner } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
 
@@ -134,12 +135,14 @@ for (const width of [1100, 320]) {
 			).toHaveCount(0);
 			const risk = page.getByRole("checkbox", { name: flashSourceAcceptance });
 			const total = page.getByRole("checkbox", { name: flashTotalAcceptance });
+			await page.route("**/video/review", (route) => route.continue());
 			for (let i = 0; i < (width === 1100 ? 3 : 2); i++) {
 				const reply = page.waitForResponse(
 					(response) => new URL(response.url()).pathname === "/video/review",
 				);
 				await review.press("Enter");
-				const text = await (await reply).text();
+				const response = await reply;
+				const text = await response.text();
 				for (const secret of [source, "/private/", "sig=", "#t=2", prompt])
 					expect(text).not.toContain(secret);
 				expect(JSON.parse(text)).toMatchObject({
@@ -184,6 +187,11 @@ for (const width of [1100, 320]) {
 					const reviewed = JSON.parse(text);
 					const accepted = {
 						token: reviewed.token,
+						batch: {
+							...response.request().postDataJSON().batch,
+							terms: reviewed.batch.terms,
+							acceptUploadCost: false,
+						},
 						operationKey: flashEditOperation.key,
 						count: 1,
 						retryLimit: 0,
@@ -254,6 +262,7 @@ for (const width of [1100, 320]) {
 			);
 			await queue.press("Enter");
 			const { jobId } = await (await reply).json();
+			await viewQueuedJob(page, jobId);
 			const job = page.locator(`#job-${jobId}`);
 			await expect(job.getByText(/^Edit video · Created/)).toBeVisible();
 			await expect(job.getByRole("link", { name: "Open saved video" })).toBeVisible({
@@ -498,7 +507,7 @@ test("Flash Run again uses fresh source and consent only in the enabled build", 
 		});
 		expect(firstQueue.ok()).toBe(true);
 		const { jobId } = await firstQueue.json();
-		await page.goto(`${origin}/jobs`);
+		await page.goto(`${origin}/jobs/${jobId}`);
 		const job = page.locator(`#job-${jobId}`);
 		await expect(job.getByText(/^Edit video · Created/)).toBeVisible();
 		await expect(job.getByRole("link", { name: "Run again" })).toHaveAttribute(
@@ -556,8 +565,12 @@ test("Flash Run again uses fresh source and consent only in the enabled build", 
 		await queue.click();
 		const next = await queued;
 		expect(next.ok()).toBe(true);
-		expect((await next.json()).jobId).not.toBe(jobId);
-		await expect(job.getByRole("link", { name: "Run again" })).toBeVisible();
+		const { jobId: nextJobId } = await next.json();
+		expect(nextJobId).not.toBe(jobId);
+		await viewQueuedJob(page, nextJobId);
+		await expect(
+			page.locator(`#job-${nextJobId}`).getByRole("link", { name: "Run again" }),
+		).toBeVisible();
 		expect(writes).toEqual(["/video/review", "/video/queue"]);
 		expect(sent).toHaveLength(2);
 		expect(sent[1]).toMatchObject({

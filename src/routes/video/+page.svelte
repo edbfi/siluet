@@ -1,9 +1,8 @@
 <script lang="ts">
-import { onDestroy, untrack } from "svelte";
+import { onDestroy, tick, untrack } from "svelte";
 import * as style from "#lib/components/image-studio/image-review-styles.ts";
 import { LocalCopies } from "#lib/components/image-studio/local-copy.svelte.ts";
 import {
-	referenceAction,
 	requestControl,
 	requestField,
 	requestFields,
@@ -13,6 +12,18 @@ import {
 	requestLegend,
 } from "#lib/components/image-studio/request-styles.ts";
 import ReviewOnlyPanel from "#lib/components/media-catalog/ReviewOnlyPanel.svelte";
+import BatchPlan from "#lib/components/studio/BatchPlan.svelte";
+import {
+	type Accepted,
+	type BatchReview,
+	changedTerms,
+	type Editor,
+	matchesReview,
+	queueEnvelope,
+	reviewSlot,
+	reviewSlots,
+} from "#lib/components/studio/batch.ts";
+import { type ClaimTarget, studioComposer } from "#lib/components/studio/composer.svelte.ts";
 import DerivedVideoFields from "#lib/components/video-studio/DerivedVideoFields.svelte";
 import KeyframeFields from "#lib/components/video-studio/KeyframeFields.svelte";
 import PoyoFrameFields from "#lib/components/video-studio/PoyoFrameFields.svelte";
@@ -108,7 +119,8 @@ import {
 } from "#lib/shared/video-studio/wan-guidance.ts";
 import { css, cx } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
-import { goto } from "$app/navigation";
+
+import { beforeNavigate } from "$app/navigation";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
@@ -231,31 +243,14 @@ const localCopies = new LocalCopies(
 	() => localFrameLimit,
 	() => localWav,
 );
-// Choosing, sharing or removing a local file sets the current Review aside, as an edit does, and
-// so does a staged copy prepared again for the same file, for example after a setting change.
-$effect(() => {
-	for (const [index, file] of localFiles.entries())
-		if (file) void localCopies.at(index + 1)?.stage?.handle;
-	untrack(() => {
-		if (reviewed) clearReview();
-	});
-});
-/** Every local file has a staged copy ready for Review. */
-const filesReady = $derived(
-	localFiles.every((file, index) => !file || !!localCopies.at(index + 1)?.stage),
+const canReviewFiles = $derived(
+	localFiles.every((file, index) => {
+		if (!file) return true;
+		const copy = localCopies.at(index + 1);
+		return copy?.file === file && !!reviewSlot(copy);
+	}),
 );
-const pendingWav = $derived(localWav && usesFiles && !!localCopies.at(2)?.pending);
-let reviewWhenReady = $state<File | null>(null);
-$effect(() => {
-	if (!reviewWhenReady) return;
-	const copy = localCopies.at(2);
-	if (!copy || copy.file !== reviewWhenReady || copy.failed || copy.stage) {
-		const ready = !!copy?.stage && copy.file === reviewWhenReady;
-		reviewWhenReady = null;
-		if (ready) untrack(() => void act(false));
-		else notice = "Review cancelled.";
-	}
-});
+const preparing = $derived(localCopies.files.some(({ copy }) => !!copy.pendingSlot));
 // A file slot validates as its upload placeholder; the server checks the staged copy itself.
 const derivedFrameValues = $derived(
 	derivedRow?.frames?.map(({ role }, index) =>
@@ -355,32 +350,35 @@ const frameError = $derived(
 let draft = $state(
 	untrack(() => ({ ...videoDefaults, ...controls(operation).defaults, prompt: "" })),
 );
-let reviewed = $state<{
-	token: string;
-	quote: PriceEstimate;
-	preview: Record<string, unknown>;
-	frames: string[];
-	disclosures: string[];
-	blockers: string[];
-	/** A local-frame Review's uploads and its frames' reviewed copies (G8c). */
-	uploads?: number;
-	uploadEndpoint?: string;
-	files?: { position: number; stage: Record<string, unknown> }[];
-	/** An H3 Max local-reference Review's charge-risk acceptance (G8d). */
-	chargeRisk?: string;
-	/** The ToAPIs access line for this exact model; Poyo.ai has none. */
-	access: { state: string; text: string } | null;
-	/** A derived closed-absent row's D4 acknowledgement, which Queue needs beside the consent. */
-	acknowledgement?: string;
-	/** A reference Review's references by position and host (G8b). */
-	references?: string[];
-	/** Why a derived row's price is unknown, beside the consent (G8b). */
-	price?: string | null;
-	acceptance?: string;
-	/** A transfer acknowledgement Queue needs beside the price consent (G11c). */
-	terms?: string;
-	evidence?: { url: string; date: string; title?: string };
-} | null>(null);
+let reviewed = $state.raw<
+	| (BatchReview & {
+			token: string;
+			quote: PriceEstimate;
+			preview: Record<string, unknown>;
+			frames: string[];
+			disclosures: string[];
+			blockers: string[];
+			/** A local-frame Review's uploads and its frames' reviewed copies (G8c). */
+			uploads?: number;
+			uploadEndpoint?: string;
+			files?: { position: number; stage: Record<string, unknown> }[];
+			/** An H3 Max local-reference Review's charge-risk acceptance (G8d). */
+			chargeRisk?: string;
+			/** The ToAPIs access line for this exact model; Poyo.ai has none. */
+			access: { state: string; text: string } | null;
+			/** A derived closed-absent row's D4 acknowledgement, which Queue needs beside the consent. */
+			acknowledgement?: string;
+			/** A reference Review's references by position and host (G8b). */
+			references?: string[];
+			/** Why a derived row's price is unknown, beside the consent (G8b). */
+			price?: string | null;
+			acceptance?: string;
+			/** A transfer acknowledgement Queue needs beside the price consent (G11c). */
+			terms?: string;
+			evidence?: { url: string; date: string; title?: string };
+	  })
+	| null
+>(null);
 // A derived row's acknowledgement belongs to one Review token; a fresh token clears it.
 let acknowledgedToken = $state<string | null>(null);
 // The access line appears once: it leaves the blocker list, and still blocks Queue.
@@ -421,6 +419,9 @@ async function checkAgain() {
 	}
 }
 let acceptTerms = $state(false);
+let acceptUploadCost = $state(false);
+let editor: Editor | undefined;
+const reviewOnlyWhenReady = $derived(!!reviewed?.provisional && reviewed.unresolved.length > 0);
 // The reviewed transfer acknowledgement, which starts unchecked on each Review (G11c).
 let acceptTransfer = $state(false);
 let acceptChargeRisk = $state(false);
@@ -433,7 +434,8 @@ const flashTermsMissing = $derived(flashEdit && !(reviewed?.terms && reviewed.ac
 let pending = $state(false);
 let notice = $state("");
 // The exact body of a Queue whose outcome is unknown. Expiry and edits keep it for a byte-for-byte retry.
-let attempt = $state<string | null>(null);
+let attempt = $state.raw<{ body: string; target?: ClaimTarget } | null>(null);
+const interrupted = $derived(attempt && JSON.parse(attempt.body).token === reviewed?.token);
 const edges = $derived(draft.aspect_ratio.split(":").map(Number));
 const promptLimit = $derived(
 	derivedRow ? rowPromptLimit(derivedRow, draft.prompt) : current.prompt,
@@ -489,7 +491,8 @@ $effect(() => {
 	draft.aspect_ratio = offered;
 });
 function clearReview() {
-	reviewWhenReady = null;
+	acceptUploadCost = false;
+	editor = undefined;
 	reviewed = null;
 	acceptTerms = false;
 	acceptTransfer = false;
@@ -612,6 +615,45 @@ const operationChoices = $derived([
 		: []),
 ]);
 const composerOperation = $derived(derivedRow?.key.operation ?? operation.key.operation);
+const composer = studioComposer(
+	() => provider,
+	(purpose) => {
+		const options = { ...derivedOptions };
+		const chosen = purpose === "review" && ratioSource === "chosen";
+		if (purpose === "review" && !chosen && localFiles[0] && !derivedToapisFrames)
+			delete options.aspect_ratio;
+		return [
+			currentModel,
+			composerOperation,
+			heldReview?.model,
+			draft,
+			options,
+			chosen,
+			frames,
+			derivedFrames,
+			derivedReferences,
+			referenceType,
+			referenceVideo,
+		];
+	},
+	localCopies,
+	() => {
+		if (reviewed) clearReview();
+	},
+	finishWaiting,
+	() => !heldReview && !reviewed && !pending,
+);
+
+beforeNavigate(({ shallow, willUnload }) => {
+	if (!shallow && !willUnload) composer.cancel();
+});
+
+async function finishWaiting() {
+	await tick();
+	const accepted = await composer.finish(async () => !!(await act(false)));
+	if (accepted && mounted && reviewed && !reviewed.provisional)
+		await act(true, undefined, accepted);
+}
 const selectedOperation = $derived(
 	extensionReview ? extensionOperation : reviewOnly ? "" : composerOperation,
 );
@@ -706,10 +748,14 @@ function requestDraft() {
 }
 // An expired estimate withdraws consent and needs a fresh Review.
 $effect(() => {
-	const expiresAt = reviewPriceExpiry(reviewed?.quote);
+	const quoteExpiry = reviewPriceExpiry(reviewed?.quote);
+	const expiresAt = reviewed?.provisional
+		? Math.min(reviewed.deadline, quoteExpiry ?? Infinity)
+		: quoteExpiry;
 	if (!reviewed || expiresAt === undefined) return;
 	const watch = watchReviewExpiry(expiresAt, (time) => {
 		if (time < expiresAt) return;
+		composer.cancel("Review expired. Review the request again before queuing.");
 		reviewed = null;
 		acceptTerms = false;
 		acceptTransfer = false;
@@ -798,13 +844,24 @@ function shown(
 		].filter((part): part is string => !!part),
 	};
 }
+const newUploads = $derived.by(() => {
+	if (!reviewed?.batch) return reviewed?.uploads ?? 0;
+	const transfers = reviewed.batch.terms.slots.filter((slot) => slot.transfer !== "share");
+	// Repeated slots can refer to the same file. Pending slots are an upper bound.
+	return new Set(
+		transfers.map(({ position }) => localCopies.at(position)?.stage?.digest ?? position),
+	).size;
+});
 const uploadsWord = (count: number) => `${count} upload${count === 1 ? "" : "s"}`;
 /** A frame file body sends staged frames, so it goes to the file routes (G8c). */
 const sendsFiles = (body: string) => {
 	const draft = (JSON.parse(body) as { draft?: { frames?: unknown[]; references?: unknown[] } })
 		.draft;
 	return (draft?.frames ?? draft?.references ?? []).some(
-		(slot) => !!slot && typeof slot === "object" && (slot as { kind?: unknown }).kind === "file",
+		(slot) =>
+			!!slot &&
+			typeof slot === "object" &&
+			["file", "pending"].includes(String((slot as { kind?: unknown }).kind)),
 	);
 };
 /**
@@ -860,7 +917,12 @@ function frameRefusal(status: number, answer: Record<string, unknown> | null) {
 			? "The Starting frame exceeds ToAPIs’ 30 MB upload limit. Choose a smaller file."
 			: frameLimitMessage(answer, derivedRow.key.model);
 	}
-	if (status === 409 && answer.error === "stale" && Array.isArray(answer.positions)) {
+	if (
+		status === 409 &&
+		answer.error === "stale" &&
+		Array.isArray(answer.positions) &&
+		answer.positions.length
+	) {
 		const positions = answer.positions.filter((position): position is number =>
 			Number.isSafeInteger(position),
 		);
@@ -872,32 +934,81 @@ function frameRefusal(status: number, answer: Record<string, unknown> | null) {
 		return "This model does not take local frames yet. Use public links instead.";
 	return null;
 }
-const stageSlot = (index: number, queue: boolean) => ({
-	kind: "file",
-	stage:
-		(queue && reviewed?.files?.find(({ position }) => position === index + 1)?.stage) ||
-		localCopies.at(index + 1)?.stage,
-});
-async function act(queue: boolean, replay?: string) {
-	if (pending || heldReview) return;
-	const acknowledged = !reviewed?.acknowledgement || acknowledgedToken === reviewed.token;
-	if (
-		replay === undefined &&
-		(promptError ||
-			frameError ||
-			(derivedRow && derivedError) ||
-			(queue && (!reviewed || flashTermsMissing || !acceptedReview || !acknowledged)) ||
-			(queue && !!reviewed?.terms && !acceptTransfer) ||
-			(usesFiles && !filesReady))
-	)
-		return;
+function stageSlot(index: number, queue: boolean) {
+	const position = index + 1;
+	const stage = queue && reviewed?.files?.find((file) => file.position === position)?.stage;
+	if (stage) return { kind: "file", stage };
+	const copy = localCopies.at(position);
+	return copy && reviewSlot(copy);
+}
+async function act(
+	queue: boolean,
+	replay?: string,
+	automatic?: Accepted,
+): Promise<boolean | undefined> {
+	if (pending || heldReview || !mounted) return;
+	const revision = composer.revision;
+	const provisional = !queue && preparing;
+	const slots = reviewSlots(localCopies.files);
+	const accepted: Accepted = automatic ?? {
+		acceptUploadCost,
+		acceptUnknown: acceptTerms && reviewed?.quote.status === "unknown",
+		...((usesFiles && (reviewed?.chargeRisk ? acceptChargeRisk : acceptTerms)) ||
+		(reviewed?.terms && acceptTransfer)
+			? { acceptTerms: true }
+			: {}),
+		...(reviewed?.acknowledgement && { acknowledgeD4: true }),
+	};
+	if (replay === undefined) {
+		if (promptError || frameError || derivedError || !canReviewFiles) return;
+		if (queue) {
+			if (
+				!reviewed?.batch ||
+				reviewed.blockers.length ||
+				!editor ||
+				editor.revision !== revision ||
+				interrupted ||
+				composer.waiting
+			)
+				return;
+			if (
+				!automatic &&
+				!reviewOnlyWhenReady &&
+				(flashTermsMissing ||
+					!acceptedReview ||
+					(reviewed.acknowledgement && acknowledgedToken !== reviewed.token) ||
+					(reviewed.terms && !acceptTransfer) ||
+					(reviewed.batch.terms.requiresUploadConsent && !acceptUploadCost))
+			)
+				return;
+			if (reviewed.provisional) {
+				composer.wait(reviewed, reviewOnlyWhenReady ? null : accepted, videoRowLabel(currentModel));
+				return;
+			}
+			if (preparing) return;
+		} else {
+			clearReview();
+			editor = composer.review(localCopies.files.map(({ copy }) => copy.attachment));
+		}
+	}
 	cancelPrefill();
 	pending = true;
+	const target = replay
+		? attempt?.target
+		: queue && reviewed?.batch
+			? composer.target(reviewed.batch)
+			: undefined;
+	const envelope =
+		queue && editor && reviewed?.batch
+			? queueEnvelope(editor, reviewed.batch.terms, accepted)
+			: { batch: editor };
 	const body =
 		replay ??
 		JSON.stringify(
 			derivedRow
 				? {
+						...envelope,
+						...(provisional && { ratioChosen: ratioSource === "chosen" }),
 						draft: {
 							model: derivedRow.key.model,
 							operation: derivedRow.key.operation,
@@ -921,16 +1032,14 @@ async function act(queue: boolean, replay?: string) {
 						operationKey: derivedRow.key,
 						count: 1,
 						retryLimit: 0,
-						acceptUnknown: queue && acceptTerms && reviewed?.quote.status === "unknown",
-						// G8d's charge-risk acceptance replaces the Save acceptance a local frame sends.
-						...(queue &&
-							usesFiles &&
-							(reviewed?.chargeRisk ? acceptChargeRisk : acceptTerms) && { acceptTerms: true }),
-						...(queue && reviewed?.terms && acceptTransfer && { acceptTerms: true }),
+						acceptUnknown: queue && accepted.acceptUnknown,
 						...(queue && { token: reviewed?.token }),
-						...(queue && reviewed?.acknowledgement && { acknowledgeD4: true }),
 					}
 				: {
+						batch:
+							queue && editor && reviewed?.batch
+								? { ...editor, terms: reviewed.batch.terms, acceptUploadCost: false }
+								: editor,
 						draft: requestDraft(),
 						operationKey: operation.key,
 						count: 1,
@@ -954,23 +1063,43 @@ async function act(queue: boolean, replay?: string) {
 			headers: { "content-type": "application/json" },
 			body,
 		});
+		if (!mounted) return;
+		if (!queue && revision !== composer.revision) {
+			// A renewed copy invalidates the response, even if the attachment stayed in place.
+			const replaced = slots.flatMap(({ position, handle }, i) => {
+				const copy = localCopies.at(position);
+				return handle &&
+					copy &&
+					copy.attachment === editor?.attachments[i] &&
+					handle !== copy.stage?.handle
+					? [position]
+					: [];
+			});
+			if (replaced.length)
+				notice = `${capitalised(localSlotNames(replaced))} ${replaced.length === 1 ? "was" : "were"} prepared again. Review the request again.`;
+			return;
+		}
 		if (!response.ok && files) {
 			const answer = await response
 				.clone()
 				.json()
 				.catch(() => null);
-			const hold = frameHold(response.status, answer, queue, body === attempt);
+			const hold = frameHold(response.status, answer, queue, body === attempt?.body);
 			if (hold) {
 				notice = hold;
 				return;
 			}
+			// An old body's slot numbers never describe the current attachments.
+			if (replay && answer?.error === "stale") {
+				attempt = null;
+				if (JSON.parse(replay).token === reviewed?.token) clearReview();
+				notice = "The interrupted request was never queued. Nothing was sent.";
+				return;
+			}
 			const message = frameRefusal(response.status, answer);
 			if (message) {
-				if (body === attempt) attempt = null;
-				reviewed = null;
-				acceptTerms = false;
-				acceptTransfer = false;
-				acceptChargeRisk = false;
+				if (body === attempt?.body) attempt = null;
+				if (!replay || JSON.parse(replay).token === reviewed?.token) clearReview();
 				notice = message;
 				return;
 			}
@@ -989,7 +1118,7 @@ async function act(queue: boolean, replay?: string) {
 					.clone()
 					.json()
 					.catch(() => null);
-				const hold = answer?.error === "closing" && frameHold(503, answer, queue, body === attempt);
+				const hold = frameHold(503, answer, queue, body === attempt?.body);
 				if (hold) {
 					notice = hold;
 					return;
@@ -998,8 +1127,9 @@ async function act(queue: boolean, replay?: string) {
 			if (queue && response.status >= 500) throw new Error("Queue interrupted.");
 			// Only the Queue service's own refusal proves that a token was never claimed.
 			// A session, origin or size refusal comes before the token is looked up.
-			const refusal = queue ? await response.json().catch(() => null) : null;
-			const unclaimed = refusal?.error === "stale" || refusal?.error === "invalid";
+			const refusal = await response.json().catch(() => null);
+			const unclaimed =
+				refusal?.error === "stale" || refusal?.error === "invalid" || refusal?.error === "changed";
 			if (replay !== undefined) {
 				if (!unclaimed) {
 					notice =
@@ -1017,36 +1147,50 @@ async function act(queue: boolean, replay?: string) {
 					"The interrupted request was never queued. Nothing was sent. Review the request again before queuing.";
 				return;
 			}
-			if (unclaimed && body === attempt) attempt = null;
+			if (queue && !unclaimed) throw new Error("Queue interrupted.");
+			if (
+				queue &&
+				refusal?.error === "changed" &&
+				!refusal.review &&
+				revision === composer.revision
+			) {
+				pending = false;
+				if (await act(false)) notice = changedTerms(refusal.categories);
+				return;
+			}
 			// A stale refusal carries a fresh Review; its terms need consent again.
-			if (refusal?.error === "stale" && refusal.review?.token) {
+			if (
+				unclaimed &&
+				refusal.review?.token &&
+				editor &&
+				matchesReview(refusal.review, editor, slots) &&
+				revision === composer.revision
+			) {
+				acceptUploadCost = false;
 				reviewed = shown(refusal.review);
 				acceptTerms = false;
 				acceptTransfer = false;
 				acceptChargeRisk = false;
 				acknowledgedToken = null;
-				notice = "The terms changed. Check the updated Review before queuing.";
+				notice = changedTerms(refusal.categories);
 				return;
 			}
 			clearReview();
-			notice = "Review the current request and its terms again.";
+			notice =
+				fileUnavailableMessage(refusal?.error, "Review") ??
+				"Review the current request and its terms again.";
 			return;
 		}
 		const result = await response.json();
 		if (queue) {
+			if (typeof result?.jobId !== "string" || !result.jobId) throw new Error();
 			activityPoller().nudge();
-			await goto(`/jobs#job-${encodeURIComponent(result.jobId)}`);
+			composer.claimed(result.jobId, target);
+			attempt = null;
+			clearReview();
 		} else {
-			// A copy prepared again while Review was in flight makes this answer stale.
-			const replaced = (result.files ?? []).flatMap(
-				({ position, stage }: { position: number; stage?: { handle?: unknown } }) =>
-					stage?.handle === localCopies.at(position)?.stage?.handle ? [] : [position],
-			);
-			if (replaced.length) {
-				clearReview();
-				notice = `${capitalised(localSlotNames(replaced))} ${replaced.length === 1 ? "was" : "were"} prepared again. Review the request again.`;
-				return;
-			}
+			if (!mounted || revision !== composer.revision) return;
+			if (!editor || !matchesReview(result, editor, slots)) throw new Error();
 			reviewed = shown(result);
 			acceptTransfer = false;
 			// Review moved each reviewed copy's idle deadline on the server.
@@ -1058,9 +1202,13 @@ async function act(queue: boolean, replay?: string) {
 			acceptChargeRisk = false;
 			acknowledgedToken = null;
 			notice = "Request reviewed.";
+			return !provisional && !reviewed.blockers.length;
 		}
 	} catch {
-		if (queue) attempt = body;
+		if (queue) {
+			attempt = { body, target };
+		} else if (revision === composer.revision) clearReview();
+		else return;
 		notice = queue
 			? "The Queue response was interrupted. Retry the same reviewed request or check Jobs."
 			: "Review is unavailable. Try again.";
@@ -1094,16 +1242,13 @@ const frame = css({
 {/if}
 <div class={columns}>
 	<form
+		id="video-request"
 		class={style.panel}
 		oninput={edit}
 		onchangecapture={cancelPrefill}
 		onsubmit={(e) => {
 			e.preventDefault();
-			if (pendingWav && !derivedError && !promptError && referenceFiles[1]) {
-				cancelPrefill();
-				reviewWhenReady = referenceFiles[1];
-				notice = "Review will open when the WAV is ready.";
-			} else void act(false);
+			if (!composer.waiting) void act(false);
 		}}
 	>
 		<header>
@@ -1364,30 +1509,6 @@ const frame = css({
 						>
 					</details>
 				{/if}
-				<button
-					type="submit"
-					disabled={!!promptError ||
-						!!frameError ||
-						(!!derivedRow && !!derivedError) ||
-						(usesFiles && !filesReady && !pendingWav) ||
-						!!reviewWhenReady}
-					aria-describedby={[
-						"prompt-help",
-						...(derivedRow
-							? frameRoleNames(derivedRow).map((role) => `${role}-help`)
-							: roles.map((role) => `${role}-help`)),
-						...(guidance
-							? ["wan-clip"]
-							: derivedRow?.references
-								? referenceHelpIds(derivedReferences.length)
-								: []),
-					].join(" ")}
-				>
-					{pendingWav ? "Review when ready" : "Review request"}
-				</button>
-				{#if reviewWhenReady}
-					<button type="button" class={referenceAction} onclick={clearReview}>Cancel review</button>
-				{/if}
 			</fieldset>
 		{/if}
 	</form>
@@ -1403,19 +1524,66 @@ const frame = css({
 		<section class={style.panel} aria-labelledby="video-review">
 			<h2 class={style.heading} id="video-review">Review</h2>
 			<p role="status">{notice}</p>
+			{#if !reviewed}
+				<BatchPlan
+					{composer}
+					review={reviewed}
+					bind:accepted={acceptUploadCost}
+					disabled={pending}
+					files={localCopies.files}
+				/>
+			{/if}
+			<button
+				type="submit"
+				form="video-request"
+				disabled={pending ||
+					!!promptError ||
+					!!frameError ||
+					(!!derivedRow && !!derivedError) ||
+					!canReviewFiles ||
+					composer.waiting}
+				aria-describedby={[
+					"prompt-help",
+					...(derivedRow
+						? frameRoleNames(derivedRow).map((role) => `${role}-help`)
+						: roles.map((role) => `${role}-help`)),
+					...(guidance
+						? ["wan-clip"]
+						: derivedRow?.references
+							? referenceHelpIds(derivedReferences.length)
+							: []),
+				].join(" ")}
+			>
+				Review request
+			</button>
+			{#if reviewed?.provisional}
+				{#each localCopies.files as { position, copy } (position)}
+					{#if copy.pending}
+						<p class={style.note}>
+							{localWav ? "WAV" : capitalised(localSlotNames([position]))} ·
+							{localCopies.statusAt(position)} ·
+							{copy.cleaned
+								? localWav
+									? "Cleaned"
+									: "Cleaned; re-encoded if rotated"
+								: "Not cleaned"}
+						</p>
+					{/if}
+				{/each}
+			{/if}
 			{#if poyo && firstFrame?.hold}
 				<p class={style.note}>Animate a still is Review only. {firstFrame.hold}.</p>
 			{/if}
 			{#if attempt}
 				<p id="queue-retry">
-					Retry sends the same Queue request. If it was already accepted, Retry opens the original
+					Retry sends the same Queue request. If it was already accepted, Retry returns the original
 					job.
 				</p>
 				<button
 					type="button"
-					disabled={pending}
+					disabled={pending || composer.waiting}
 					aria-describedby="queue-retry"
-					onclick={() => act(true, attempt ?? undefined)}
+					onclick={() => act(true, attempt?.body)}
 				>
 					Retry the interrupted request
 				</button>
@@ -1426,9 +1594,10 @@ const frame = css({
 						? `${operationNames[derivedRow.key.operation]} · ${videoRowLabel(derivedRow.key.model)} · ${providerName(provider)}`
 						: `${operation.label} · ${title}${poyo ? "" : " · MP4"}`}
 				</p>
-				{#if reviewed.uploads}
+				{#if newUploads}
 					<p id="video-uploads">
-						{uploadsWord(reviewed.uploads)}, then 1 potentially billable video generation
+						{reviewed.provisional ? "Up to " : ""}{uploadsWord(newUploads)}, then 1 potentially
+						billable video generation
 					</p>
 				{:else}
 					<p>1 potentially billable submission</p>
@@ -1436,7 +1605,7 @@ const frame = css({
 				{#if reviewed.frames.length}
 					<p>
 						One clip, zero retries,
-						{reviewed.uploads ? uploadsWord(reviewed.uploads) : "zero uploads"}
+						{newUploads ? uploadsWord(newUploads) : "zero new uploads"}
 					</p>
 					<ul
 						class={cx(style.mediaList, style.detail)}
@@ -1519,11 +1688,12 @@ const frame = css({
 				{/if}
 				<details>
 					<summary>Outgoing request</summary>
-					{#if reviewed.uploads}
+					{#if newUploads}
 						{@const uploadEndpoint = reviewed.uploadEndpoint ?? fileUploadRoutes[provider]}
 						<p>
-							{uploadsWord(reviewed.uploads)} · {`POST ${uploadEndpoint}`}
-							{reviewed.uploads > 1
+							{reviewed.provisional ? "Up to " : ""}{uploadsWord(newUploads)} ·
+							{`POST ${uploadEndpoint}`}
+							{newUploads > 1
 								? reviewed.chargeRisk
 									? " · in reference order"
 									: " · starting frame first"
@@ -1552,7 +1722,7 @@ const frame = css({
 						<button
 							type="button"
 							class={studioButton({ appearance: "secondary" })}
-							disabled={pending || checking}
+							disabled={pending || checking || composer.waiting}
 							aria-label={checking
 								? "Checking: ToAPIs model access"
 								: "Check again: ToAPIs model access"}
@@ -1563,77 +1733,93 @@ const frame = css({
 						</button>
 					</div>
 				{/if}
+				<BatchPlan
+					{composer}
+					review={reviewed}
+					bind:accepted={acceptUploadCost}
+					disabled={pending}
+					files={localCopies.files}
+				/>
 				<div id="queue-terms">
 					{#each visibleBlockers as blocker (blocker)}
 						<p>{blocker}</p>
 					{/each}
-					{#if reviewed.acknowledgement}
-						<label
-							><input
-								type="checkbox"
-								disabled={pending}
-								checked={acknowledgedToken === reviewed.token}
-								onchange={(event) =>
-									(acknowledgedToken = event.currentTarget.checked
-										? (reviewed?.token ?? null)
-										: null)}
-							>
-							{reviewed.acknowledgement}</label
-						>
-					{/if}
-					{#if reviewed.price}
-						<p>{reviewed.price}</p>
-					{/if}
-					{#if reviewed.terms && !flashTermsMissing}
-						<label
-							><input type="checkbox" disabled={pending} bind:checked={acceptTransfer}>
-							{reviewed.terms}</label
-						>
-					{/if}
-					{#if reviewed.chargeRisk}
-						<label
-							><input type="checkbox" disabled={pending} bind:checked={acceptChargeRisk}>
-							{reviewed.chargeRisk}
-						</label>
-						{#if reviewed.quote.status === "unknown"}
+					{#if !composer.waiting && !reviewOnlyWhenReady}
+						{#if reviewed.acknowledgement}
 							<label
-								><input type="checkbox" disabled={pending} bind:checked={acceptTerms}>
-								I accept that the generation price is unknown.</label
+								><input
+									type="checkbox"
+									disabled={pending}
+									checked={acknowledgedToken === reviewed.token}
+									onchange={(event) =>
+										(acknowledgedToken = event.currentTarget.checked
+											? (reviewed?.token ?? null)
+											: null)}
+								>
+								{reviewed.acknowledgement}</label
 							>
 						{/if}
-					{:else if !flashTermsMissing}
-						<label
-							><input type="checkbox" disabled={pending} bind:checked={acceptTerms}>
-							{reviewed.quote.status === "known"
-								? "I accept the estimate and Gallery Save limitations."
-								: reviewed.quote.status === "maximum"
-									? "I accept the maximum and Gallery Save limitations."
-									: (reviewed.acceptance ??
-										(editing
-											? data.sourceEditCopy.regularAcceptance
-											: unknownVideoPriceAcceptance))}</label
-						>
+						{#if reviewed.price}
+							<p>{reviewed.price}</p>
+						{/if}
+						{#if reviewed.terms && !flashTermsMissing}
+							<label
+								><input type="checkbox" disabled={pending} bind:checked={acceptTransfer}>
+								{reviewed.terms}</label
+							>
+						{/if}
+						{#if reviewed.chargeRisk}
+							<label
+								><input type="checkbox" disabled={pending} bind:checked={acceptChargeRisk}>
+								{reviewed.chargeRisk}
+							</label>
+							{#if reviewed.quote.status === "unknown"}
+								<label
+									><input type="checkbox" disabled={pending} bind:checked={acceptTerms}>
+									I accept that the generation price is unknown.</label
+								>
+							{/if}
+						{:else if !flashTermsMissing}
+							<label
+								><input type="checkbox" disabled={pending} bind:checked={acceptTerms}>
+								{reviewed.quote.status === "known"
+									? "I accept the estimate and Gallery Save limitations."
+									: reviewed.quote.status === "maximum"
+										? "I accept the maximum and Gallery Save limitations."
+										: (reviewed.acceptance ??
+											(editing
+												? data.sourceEditCopy.regularAcceptance
+												: unknownVideoPriceAcceptance))}</label
+							>
+						{/if}
 					{/if}
 				</div>
-				{#if !flashTermsMissing}
+				{#if !flashTermsMissing && !composer.waiting}
 					<button
 						type="button"
 						class={style.queue}
 						disabled={pending ||
-							!acceptedReview ||
-							(!!reviewed.terms && !acceptTransfer) ||
+							!!interrupted ||
 							!!reviewed.blockers.length ||
-							(!!reviewed.acknowledgement && acknowledgedToken !== reviewed.token)}
+							(!reviewOnlyWhenReady &&
+								(!acceptedReview ||
+									(!!reviewed.terms && !acceptTransfer) ||
+									(!!reviewed.batch?.terms.requiresUploadConsent && !acceptUploadCost) ||
+									(!!reviewed.acknowledgement && acknowledgedToken !== reviewed.token)))}
 						aria-describedby={[
 							reviewed.access ? "video-access" : null,
-							reviewed.uploads ? "video-uploads" : null,
+							newUploads ? "video-uploads" : null,
 							"queue-terms",
 						]
 							.filter(Boolean)
 							.join(" ")}
 						onclick={() => act(true)}
 					>
-						Queue 1 request
+						{reviewed.provisional
+							? reviewOnlyWhenReady
+								? "Review when ready"
+								: "Queue when ready"
+							: "Queue 1 request"}
 					</button>
 				{/if}
 			{:else}

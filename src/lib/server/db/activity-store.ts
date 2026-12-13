@@ -1,8 +1,8 @@
 import { type SQL, sql } from "drizzle-orm";
-import type { RecentPhase, SaveFailure } from "../../shared/activity/activity";
+import type { RecentPhase, RecentUpload, SaveFailure } from "../../shared/activity/activity";
 import type { ProviderId } from "../../shared/providers/connections";
 import type { FilePhase } from "./file-attempt";
-import { waitingUploadCounts } from "./file-line-position";
+import { uploadLine } from "./file-line-position";
 import {
 	currentCredential,
 	type JobCredentialScope,
@@ -114,13 +114,20 @@ type Job = {
 	time: number;
 };
 type DispatchFields = { batch_id: string | null; slot: number | null; attempt: number | null };
+type DraftFields = { draft: string | null; member: number | null; multiple: number };
 type ActiveRow = Job &
+	DraftFields &
 	DispatchFields & {
 		phase: FilePhase | null;
 		progress: number | null;
 		requests: number | null;
 		started: number;
 		total: number;
+		queued: number;
+		uploading: number;
+		submitting: number;
+		tracking: number;
+		saving: number;
 	};
 type SlotCount = {
 	job_id: string;
@@ -132,6 +139,7 @@ type SlotCount = {
 	next: number | null;
 };
 type RecentRow = Omit<Job, "state" | "video"> &
+	DraftFields &
 	DispatchFields & {
 		phase: RecentPhase | "stopped";
 		save_failure: SaveFailure | null;
@@ -173,31 +181,57 @@ export async function activityRows(
 		(scope) => !readable({ ...scope, video_terms: scope.video ? "" : null }),
 	);
 	return use(async (db) => {
-		// Group explicit Seedream dispatches before the limit. The bounded set of attempts per
-		// dispatch makes the members of each selected group a bounded read too. Use the dispatch's
-		// start for ordering even as its attempts move in and out of active work.
+		// A grant can outlive its initiating job. It keeps the group visible,
+		// but never contributes a live member or displaces a member's figure.
 		const items =
 			await db.all<ActiveRow>(sql`WITH request_positions(slot) AS (VALUES (1),(2),(3),(4),(5)),
-		work AS MATERIALIZED (${active(
-			now,
-			unreadable,
-			sql`image_job.id, image_job.provider, image_job.model, image_job.operation,
-						image_job.state, image_job.file_phase AS phase, ${videoJobSql} AS video,
-						${since} AS time, image_job.created_at, image_job.batch_id, image_job.slot,
-						image_job.attempt, image_job.video_progress AS progress`,
-		)} UNION ALL ${pendingDispatches(now)}), groups AS (
-			SELECT COALESCE(work.batch_id,work.id) AS group_id, work.batch_id,
-				COALESCE(image_batch.created_at, MIN(work.created_at)) AS started,
-				COUNT(*) OVER () AS total FROM work
-			LEFT JOIN image_batch ON image_batch.id=work.batch_id
-			GROUP BY work.batch_id, COALESCE(work.batch_id,work.id)
-			ORDER BY started, group_id LIMIT ${limit}
-		)
-		SELECT work.*, groups.total, groups.started, image_batch.request_count AS requests FROM groups
-		JOIN work ON work.batch_id IS groups.batch_id AND COALESCE(work.batch_id,work.id)=groups.group_id
-		LEFT JOIN image_batch ON image_batch.id=groups.batch_id
-		ORDER BY groups.started, groups.group_id, work.slot, work.attempt, work.id`);
-		const files = items.filter((item) => item.phase).map((item) => sql`${item.id}`);
+  work AS MATERIALIZED (${active(
+		now,
+		unreadable,
+		sql`image_job.id, image_job.provider, image_job.model, image_job.operation,
+    image_job.state, image_job.file_phase AS phase, ${videoJobSql} AS video,
+    ${since} AS time, image_job.created_at, image_job.batch_id, image_job.slot,
+    image_job.attempt, image_job.video_progress AS progress`,
+	)} UNION ALL ${pendingDispatches(now)}
+   UNION ALL SELECT image_job.id,image_job.provider,image_job.model,image_job.operation,image_job.state,image_job.file_phase,
+   ${videoJobSql},c.granted_at,image_job.created_at,NULL,NULL,NULL,NULL
+   FROM draft_copy c INDEXED BY draft_grants CROSS JOIN image_job
+   WHERE c.outcome IN ('granted','uploading','retrying') AND image_job.id=c.granted_to AND image_job.state<>'submitting'
+  ), grouped AS MATERIALIZED (
+   SELECT work.*, COALESCE(m.batch_id,work.batch_id,work.id) AS group_id,
+   m.batch_id AS draft,m.position AS member,
+   COALESCE(anchor.created_at,b.created_at,work.created_at) AS started
+   FROM work LEFT JOIN draft_member m ON work.batch_id IS NULL AND m.job_id=work.id
+   LEFT JOIN draft_member first_member ON first_member.batch_id=m.batch_id AND first_member.position=1
+   LEFT JOIN image_job anchor ON anchor.id=first_member.job_id
+   LEFT JOIN image_batch b ON b.id=work.batch_id
+  ), groups AS (
+   SELECT group_id, started,COUNT(*) OVER () AS total,
+    SUM(state='submitting' AND phase='waiting') AS queued,
+    SUM(state='submitting' AND phase IN ('claimed','uploading','uploaded')) AS uploading,
+    SUM(state='submitting' AND (phase IS NULL OR phase='editing')) AS submitting,
+    SUM(state IN ('waiting','running')) AS tracking,SUM(state='completed') AS saving
+   FROM grouped GROUP BY group_id,started ORDER BY started,group_id LIMIT ${limit}
+  ), visible AS (
+   SELECT g.*,groups.total,groups.queued,groups.uploading,groups.submitting,groups.tracking,groups.saving,
+    b.request_count AS requests,
+    ROW_NUMBER() OVER (PARTITION BY g.group_id ORDER BY g.state IN ('rejected','unknown'),g.member) AS ordinal
+   FROM grouped g JOIN groups ON groups.group_id=g.group_id
+   LEFT JOIN image_batch b ON b.id=g.batch_id
+  ) SELECT visible.*,EXISTS(SELECT 1 FROM draft_member m WHERE m.batch_id=visible.draft AND m.position=2) AS multiple
+   FROM visible WHERE draft IS NULL OR ordinal<=${limit}
+   ORDER BY started,group_id,CASE WHEN draft IS NOT NULL THEN ordinal END,slot,attempt,id`);
+		const drafts = items.filter((item) => item.draft && item.phase);
+		const line =
+			drafts.length || items.some(({ phase }) => phase === "waiting") ? await uploadLine(db) : null;
+		const draftFiles = drafts.length
+			? await db.all<{ batch_id: string; files: number }>(sql`
+    SELECT batch_id,COUNT(*) AS files FROM json_each(${JSON.stringify([...new Set(drafts.map((item) => item.draft))])}) AS selected
+    CROSS JOIN draft_slot WHERE batch_id=CAST(selected.value AS TEXT)
+    AND member=1 AND position IS file GROUP BY batch_id`)
+			: [];
+		const fileCounts = new Map(draftFiles.map((row) => [row.batch_id, row.files]));
+		const files = items.filter((item) => item.phase && !item.draft).map((item) => sql`${item.id}`);
 		const slots = files.length
 			? await db.all<SlotCount>(sql`SELECT job_id, COUNT(*) AS files,
 					TOTAL(outcome IN ('unsent','uploading','retrying')) AS unsent,
@@ -229,24 +263,36 @@ export async function activityRows(
 		)
 		SELECT endings.id, endings.provider, endings.model, endings.operation, endings.batch_id,
 			endings.slot, endings.attempt, endings.save_failure, endings.time, g.set_attempt,
+   m.batch_id AS draft,m.position AS member,
+   EXISTS(SELECT 1 FROM draft_member second WHERE second.batch_id=m.batch_id AND second.position=2) AS multiple,
 			CASE WHEN g.state='saved' THEN 'saved' ELSE endings.phase END AS phase
-		FROM endings LEFT JOIN gallery_image AS g
+		FROM endings LEFT JOIN draft_member m ON m.job_id=endings.id LEFT JOIN gallery_image AS g
 			ON endings.phase='completed' AND g.job_id=endings.id AND g.state='saved'
 		ORDER BY endings.time DESC, endings.id`);
+		// Settlement can precede a member's handoff or follow its stop. Follow
+		// assignments from the two indexed sets, never scan settled copies.
+		const recentUploads = await db.all<RecentUpload>(sql`WITH candidates AS MATERIALIZED (
+   SELECT m.batch_id,m.position FROM image_job j INDEXED BY image_job_phase_changed
+   CROSS JOIN draft_member m WHERE j.phase_changed_at>${cutoff} AND m.job_id=j.id
+   UNION SELECT batch_id,position FROM draft_member INDEXED BY draft_live WHERE live=1
+  ) SELECT DISTINCT c.batch_id AS batch,c.file,c.copy,c.settled_at AS time,c.outcome,c.uncertain
+  FROM candidates x CROSS JOIN draft_slot s CROSS JOIN draft_copy c
+  WHERE s.batch_id=x.batch_id AND s.member=x.position AND s.position IS s.file
+  AND c.batch_id=s.batch_id AND c.file=s.file AND c.copy=s.copy AND c.settled_at>${cutoff}
+  ORDER BY time DESC,batch,c.file,c.copy DESC LIMIT ${limit}`);
 		const counts = new Map(slots.map((slot) => [slot.job_id, slot]));
-		const ahead = items.some(({ phase }) => phase === "waiting")
-			? await waitingUploadCounts(db)
-			: null;
 		return {
 			items: items.map((item) => ({
 				...item,
-				files: counts.get(item.id)?.files ?? 0,
+				files: item.draft ? (fileCounts.get(item.draft) ?? 0) : (counts.get(item.id)?.files ?? 0),
+				transfer: item.draft ? line?.byBatch.get(item.draft) : undefined,
 				unsent: counts.get(item.id)?.unsent ?? 0,
 				sending: counts.get(item.id)?.sending ?? null,
 				next: counts.get(item.id)?.next ?? null,
-				ahead: ahead?.get(item.id) ?? null,
+				ahead: line?.ahead.get(item.id) ?? null,
 			})),
 			total: items[0]?.total ?? 0,
+			recentUploads,
 			recent,
 		};
 	});

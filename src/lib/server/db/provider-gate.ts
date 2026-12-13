@@ -68,6 +68,12 @@ export async function recordUploadHold(
 	);
 }
 
+// Only a terminal upload still occupying a dispatch place can owe a hold.
+// An ordinary cooldown or a model submission also uses retry_at, but never matches.
+export const pendingHold = sql`file_dispatch_place=1 AND retry_at IS NOT NULL AND task_id IS NULL
+	AND state IN ('rejected','unknown') AND file_stop IS NOT 'cooldown'
+	AND file_phase IN ('upload-rejected','upload-unknown','stored','unsent')`;
+
 export async function readUploadHold(
 	tx: Pick<InstallationTransaction, "get">,
 	provider: ProviderId,

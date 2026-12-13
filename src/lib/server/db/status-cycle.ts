@@ -110,3 +110,15 @@ export function readsInSpanSql(deadlineSql: SQL, now: number) {
 		ELSE ${now}-(${now}-${deadlineSql}-${cooldownMs})%${activeMs + cooldownMs}+${activeMs} END)`;
 	return sql`(${cycleOpenSql(deadlineSql, now)} AND COALESCE(image_job.next_read_at,0)<${closesAt})`;
 }
+
+/** When the current span closes or the next opens. Used to expire a Jobs filter match. */
+export function cycleBoundarySql(deadline: SQL, now: number) {
+	const { activeMs, cooldownMs } = statusCycle;
+	const period = activeMs + cooldownMs;
+	const phase = sql`((${now}-${deadline})%${period})`;
+	return sql`CASE WHEN ${now}<${endSql} THEN
+		CASE WHEN ${now}<${deadline} THEN MIN(${endSql},${deadline})
+		WHEN ${phase}<${cooldownMs} THEN
+			CASE WHEN ${now}-${phase}+${cooldownMs}<${endSql} THEN ${now}-${phase}+${cooldownMs} END
+		ELSE MIN(${endSql},${now}-${phase}+${period}) END END`;
+}

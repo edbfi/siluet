@@ -13,6 +13,7 @@ import { writeReviewPricing } from "../fixtures/review-pricing";
 import { seedanceProvider } from "../fixtures/seedance-provider";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
 
@@ -102,7 +103,7 @@ test("a source-video edit reviews by keyboard, queues once, saves automatically 
 			expect(first.frames).toEqual([label]);
 			expect(first.blockers).toEqual([]);
 			await expect(page.getByText("Edit video · Seedance 2.5 · ToAPIs · MP4")).toBeVisible();
-			await expect(page.getByText("One clip, zero retries, zero uploads")).toBeVisible();
+			await expect(page.getByText("One clip, zero retries, zero new uploads")).toBeVisible();
 			await expect(page.getByText("1 potentially billable submission")).toBeVisible();
 			await expect(sourceList.getByText(label)).toBeVisible();
 			await expect(page.getByText(/\$6 per million total tokens/)).toBeVisible();
@@ -146,7 +147,7 @@ test("a source-video edit reviews by keyboard, queues once, saves automatically 
 		await queue.press("Enter");
 		const { jobId } = await (await queued).json();
 		expect(token).not.toBe("");
-		await expect(page).toHaveURL(`${origin}/jobs#job-${jobId}`);
+		await viewQueuedJob(page, jobId);
 		const job = page.locator(`#job-${jobId}`);
 		await expect(job.getByText(/Edit video/)).toBeVisible();
 		await expect(job.getByText("Completed", { exact: true })).toBeVisible({ timeout: 25_000 });

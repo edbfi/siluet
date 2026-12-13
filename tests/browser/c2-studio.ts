@@ -8,6 +8,7 @@ import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider
 import { c2QualificationFixture } from "../fixtures/video/c2-qualification";
 import { c2Composer, c2Prompt as prompt } from "./c2-composer";
 import { ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 
 const c2Task = "poyo_c2_delivery_fixture";
 const { held, qualified } = c2QualificationFixture();
@@ -22,7 +23,14 @@ export async function queueC2(page: Page, origin: string, journey: "delivery" | 
 	}
 	const draft = createDerivedVideoDraft(qualified, prompt);
 	expect(draft.options).toEqual(c2Options);
-	const expected = { operationKey: c2Key, draft, count: 1, retryLimit: 0, acceptUnknown: false };
+	const expected = {
+		batch: { composer: crypto.randomUUID(), revision: 0, attachments: [] },
+		operationKey: c2Key,
+		draft,
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+	};
 	// Review signs the original key and draft in browser field order. Replay that exact request.
 	let payload = expected;
 	if (composer) {
@@ -41,8 +49,25 @@ export async function queueC2(page: Page, origin: string, journey: "delivery" | 
 		? await composer.requestReview()
 		: await client.post(`${origin}/video/review`, { headers, data: payload });
 	expect(response.status()).toBe(200);
-	expect(payload).toEqual(expected);
+	expect(payload).toEqual({
+		...expected,
+		batch: {
+			composer: expect.stringMatching(/^[a-f0-9-]{36}$/),
+			revision: expect.any(Number),
+			attachments: [],
+		},
+	});
 	const review = await response.json();
+	expect(review.batch).toEqual({
+		position: 1,
+		status: [],
+		terms: {
+			batch: expect.stringMatching(/^[a-f0-9-]{36}$/),
+			revision: payload.batch.revision,
+			requiresUploadConsent: false,
+			slots: [],
+		},
+	});
 	expect(review.preview).toEqual(buildDerivedVideoBody(qualified, draft));
 	expect(JSON.stringify(review)).not.toContain(qualified.contract);
 	if (composer) {
@@ -53,7 +78,12 @@ export async function queueC2(page: Page, origin: string, journey: "delivery" | 
 	expect(review.blockers).toEqual([]);
 	expect(review.quote).toMatchObject({ status: "known", perRequest: "456" });
 	expect(review.requiresAcknowledgement).toBe(true);
-	const accepted = { ...payload, token: review.token, acknowledgeD4: true };
+	const accepted = {
+		...payload,
+		batch: { ...payload.batch, terms: review.batch.terms, acceptUploadCost: false },
+		token: review.token,
+		acknowledgeD4: true,
+	};
 	const submit = (data: typeof accepted) => client.post(`${origin}/video/queue`, { headers, data });
 	let stale: typeof accepted | undefined;
 	if (composer) {
@@ -61,17 +91,22 @@ export async function queueC2(page: Page, origin: string, journey: "delivery" | 
 			(await submit({ ...accepted, draft: { ...draft, prompt: "Changed after Review" } })).status(),
 		).toBe(400);
 		const unused = await client.post(`${origin}/video/review`, { headers, data: payload });
-		stale = { ...accepted, token: (await unused.json()).token };
+		expect(unused.status()).toBe(200);
+		const second = await unused.json();
+		expect(second.batch).toEqual(review.batch);
+		stale = { ...accepted, token: second.token };
 		expect(stale.token).not.toBe(accepted.token);
+		// Without interception Chromium can report null for the signed Queue body below.
+		await page.route("**/video/queue", (route) => route.continue(), { times: 1 });
 	}
 	const started = performance.now();
 	const queued = composer ? await composer.queue() : await submit(accepted);
 	expect(queued.status()).toBe(200);
+	if ("request" in queued) expect(queued.request().postDataJSON()).toEqual(accepted);
 	const { jobId } = await queued.json();
 	expect(jobId).toMatch(/^[a-f0-9-]{36}$/);
-	const jobUrl = `${origin}/jobs#job-${jobId}`;
-	if (composer) await expect(page).toHaveURL(jobUrl);
-	else await page.goto(jobUrl);
+	if (composer) await viewQueuedJob(page, jobId);
+	else await page.goto(`${origin}/jobs/${jobId}`);
 	await expect(page.getByRole("link", { name: "Open saved video" })).toHaveAttribute(
 		"href",
 		`/gallery/${jobId}`,
@@ -83,8 +118,12 @@ export async function queueC2(page: Page, origin: string, journey: "delivery" | 
 		async checkHeldAfterRestart() {
 			if (!stale) throw Error("Only delivery tests issue an unused Review.");
 			client.reset();
-			expect((await submit(stale)).status()).toBe(409);
-			expect(await (await submit(accepted)).json()).toEqual({ jobId });
+			const expired = await submit(stale);
+			expect(expired.status()).toBe(409);
+			expect(await expired.json()).toEqual({ error: "stale" });
+			const replay = await submit(accepted);
+			expect(replay.status()).toBe(200);
+			expect(await replay.json()).toEqual({ jobId });
 			expect(
 				(await client.post(`${origin}/video/review`, { headers, data: payload })).status(),
 			).toBe(400);

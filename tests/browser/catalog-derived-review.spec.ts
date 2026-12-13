@@ -6,6 +6,7 @@ import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 const samePath =
@@ -145,7 +146,7 @@ test("a Queue-eligible derived row composes from its row and Review states what 
 		await expect(review.getByRole("button", { name: "Queue 1 request" })).toBeDisabled();
 		await consent.check();
 		await review.getByRole("button", { name: "Queue 1 request" }).click();
-		await page.waitForURL(/\/jobs/);
+		await viewQueuedJob(page);
 		await expect(
 			page.getByText("Poyo.ai refused this model for this key. The saved key is unchanged."),
 		).toBeVisible();
@@ -267,7 +268,7 @@ test("a refusal recorded for a shipped Poyo.ai model shows in its Review", async
 				.locator("dl > div")
 				.filter({ has: page.getByRole("term").getByText("Route evidence") });
 			const note = `Poyo.ai refused this model for this key on ${new Date().toISOString().slice(0, 10)}.`;
-			for (const [index, id] of [...refused].entries()) {
+			for (const id of refused) {
 				await model.selectOption(id);
 				await prompt.fill(`A refused ${id} crane`);
 				await expect(evidence).toContainText("The balance check accepted this key.");
@@ -278,11 +279,11 @@ test("a refusal recorded for a shipped Poyo.ai model shows in its Review", async
 				await expect(consent.or(queue.and(page.locator(":enabled")))).not.toHaveCount(0);
 				if (await consent.count()) await consent.check();
 				await queue.click();
-				await page.waitForURL(/\/jobs/);
-				// One refused job per model so far, each with its note.
+				await viewQueuedJob(page);
+				// Each receipt opens the refused job for this model.
 				await expect(
 					page.getByText("Poyo.ai refused this model for this key. The saved key is unchanged."),
-				).toHaveCount(index + 1);
+				).toHaveCount(1);
 				await page.goto(`${origin}/image`);
 				await model.selectOption(id);
 				await prompt.fill("Another crane");

@@ -10,6 +10,7 @@ import { seedanceProvider } from "../fixtures/seedance-provider";
 import { h264Aac } from "../fixtures/video/mp4-boxes";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 const model = "seedance-2-ext";
@@ -101,6 +102,8 @@ test("ToAPIs seedance-2-ext queues one text-to-video task and reopens its saved 
 		await seconds.selectOption("8");
 		await size.selectOption("9:16");
 
+		// Intercept so Chromium exposes the composer identity for the signed Queue request.
+		await page.route("**/video/review", (route) => route.continue(), { times: 1 });
 		const reviewing = page.waitForResponse(
 			(response) =>
 				new URL(response.url()).pathname === "/video/review" &&
@@ -142,8 +145,12 @@ test("ToAPIs seedance-2-ext queues one text-to-video task and reopens its saved 
 		await expect(consent).not.toBeChecked();
 		await expect(queue).toBeDisabled();
 		// Unchecked consent and a scalar edit after Review send nothing.
-		// The reviewed draft as the page sends it; Chromium does not expose this request's body.
 		const draftRequest = {
+			batch: {
+				...review.request().postDataJSON().batch,
+				terms: reply.batch.terms,
+				acceptUploadCost: false,
+			},
 			draft: {
 				model,
 				operation: "text-to-video",
@@ -188,7 +195,7 @@ test("ToAPIs seedance-2-ext queues one text-to-video task and reopens its saved 
 		const request = { ...draftRequest, acceptUnknown: true, token: reply.token };
 		const { jobId } = await queued.json();
 		const job = page.locator(`#job-${jobId}`);
-		await expect(page).toHaveURL(`${origin}/jobs#job-${jobId}`);
+		await viewQueuedJob(page, jobId);
 		await expect(job.getByText("Completed", { exact: true })).toBeVisible({ timeout: 25_000 });
 		await job.getByRole("link", { name: "Open saved video" }).click();
 		const gallery = `${origin}/gallery/${jobId}`;

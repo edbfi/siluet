@@ -1,0 +1,245 @@
+import { error, type RequestEvent, redirect } from "@sveltejs/kit";
+import type { UploadActivity } from "#lib/shared/activity/activity.ts";
+import type { HistoryCursor, HistoryFilter } from "#lib/shared/jobs/history.ts";
+import { promptReadHeader } from "#lib/shared/prompts/jobs-read.ts";
+import { filters, type Job } from "./presentation";
+import { batchSummary, copyDetails, groupDescription, jobView, type Link } from "./rows.server";
+
+type Studio = App.Locals["studio"];
+type Group = Awaited<ReturnType<Studio["jobs"]["overview"]>>["items"][number];
+type Dispatch = Extract<Group, { dispatch: unknown }>["dispatch"];
+type Row = {
+	id: string;
+	href?: string;
+	title?: string;
+	description?: string;
+	thumbnails?: Group["thumbnails"];
+	job?: Job;
+	batch?: Dispatch;
+};
+const jobUrl = (id: string) => `/jobs/${encodeURIComponent(id)}`;
+const batchUrl = (id: string) => `/jobs/batch/${encodeURIComponent(id)}`;
+function number(text: string | null, min = 0) {
+	if (!text || !/^\d+$/.test(text) || !Number.isSafeInteger(Number(text)) || Number(text) < min)
+		error(400, "Invalid Jobs cursor.");
+	return Number(text);
+}
+function pair(value: string, min = 0) {
+	const parts = value.split(".");
+	if (parts.length !== 2) error(400, "Invalid upload cursor.");
+	return { file: number(parts[0], 1), copy: number(parts[1], min) };
+}
+function overviewUrl(
+	filter: HistoryFilter,
+	cursor?: HistoryCursor,
+	position: "after" | "at" = "after",
+) {
+	const query = new URLSearchParams();
+	if (filter !== "all") query.set("filter", filter);
+	if (cursor) {
+		query.set("started", String(cursor.started));
+		query.set(position, cursor.id);
+	}
+	return query.size ? `/jobs?${query}` : "/jobs";
+}
+async function readPage(studio: Studio, params: RequestEvent["params"], search: URLSearchParams) {
+	const { jobs } = studio;
+	const rows: Row[] = [];
+	const links: Link[] = [];
+	const copies: ReturnType<typeof copyDetails>[] = [];
+	let selected: HistoryFilter | null = null;
+	let title = "";
+	let summary = "";
+	let polling = false;
+	let checksResumeAt: number | null = null;
+	function schedule({ counts, checksResumeAt: next }: Pick<Group, "counts" | "checksResumeAt">) {
+		const { queued, uploading, submitting, saving, tracking } = counts;
+		polling ||= !!(queued || uploading || submitting || saving || tracking);
+		if (next !== null) checksResumeAt = Math.min(checksResumeAt ?? next, next);
+	}
+	if (params.jobId) {
+		const detail = await jobs.detail(params.jobId);
+		if (!detail) {
+			const anchor = await jobs.dispatchAnchor(params.jobId);
+			if (!anchor) error(404, "Job not found.");
+			redirect(307, `${overviewUrl("all", anchor, "at")}#job-${encodeURIComponent(params.jobId)}`);
+		}
+		const { job, draft } = detail;
+		links.push({ href: "/jobs", label: "All jobs" });
+		title = "Job";
+		if (draft) {
+			title = `Job ${draft.position} of ${draft.total}`;
+			links.push({ href: batchUrl(draft.batch), label: "View batch" });
+			if (draft.previous) links.push({ href: jobUrl(draft.previous), label: "Previous job" });
+			if (draft.next) links.push({ href: jobUrl(draft.next), label: "Next job" });
+		}
+		rows.push({ id: job.id, job });
+	} else if (params.batchId) {
+		const id = params.batchId;
+		const url = batchUrl(id);
+		const uses = search.get("uses");
+		const target = uses === null ? null : pair(uses, 1);
+		const membersAfter = number(search.get("members") ?? "0");
+		const copiesAfter = search.has("copies") ? pair(search.get("copies") ?? "") : undefined;
+		const afterUse = number(search.get("afterUse") ?? "0");
+		const batch = await jobs.batch(id, { membersAfter, copiesAfter });
+		if (!batch) error(404, "Batch not found.");
+		title = `Batch · ${batch.total} ${batch.total === 1 ? "job" : "jobs"}`;
+		summary = batchSummary(batch);
+		schedule(batch);
+		links.push({ href: "/jobs", label: "All jobs" });
+		const page = (member: number, copy: typeof copiesAfter | null = copiesAfter) => {
+			const query = new URLSearchParams();
+			if (member) query.set("members", String(member));
+			if (copy) query.set("copies", `${copy.file}.${copy.copy}`);
+			return query.size ? `${url}?${query}` : url;
+		};
+		if (membersAfter) links.push({ href: page(0), label: "First jobs" });
+		if (batch.nextMember) links.push({ href: page(batch.nextMember), label: "Next jobs" });
+		for (const { job, position } of batch.members)
+			rows.push({ id: job.id, job, title: `Job ${position}`, href: jobUrl(job.id) });
+		if (batch.totalCopies) {
+			if (copiesAfter)
+				links.push({ href: `${page(membersAfter, null)}#uploads`, label: "First uploads" });
+			if (batch.nextCopy)
+				links.push({
+					href: `${page(membersAfter, batch.nextCopy)}#uploads`,
+					label: "Next uploads",
+				});
+			for (const record of batch.copies) {
+				const { file, copy } = record;
+				const key = `${file}.${copy}`;
+				const href = `${page(membersAfter)}${membersAfter || copiesAfter ? "&" : "?"}uses=${key}`;
+				const anchor = `#copy-${key}`;
+				const listing =
+					target?.file === file && target.copy === copy
+						? await jobs.copyUses({ batch: id, file, copy }, afterUse)
+						: null;
+				const usesLinks: Link[] = [];
+				if (listing) {
+					for (const member of listing.members)
+						usesLinks.push({
+							href: jobUrl(member.job),
+							label: `Job ${member.position} · ${member.used ? "used" : "assigned"}`,
+						});
+					if (afterUse) usesLinks.push({ href: href + anchor, label: "First assignments" });
+					if (listing.next)
+						usesLinks.push({
+							href: `${href}&afterUse=${listing.next}${anchor}`,
+							label: "More assignments",
+						});
+				} else usesLinks.push({ href: href + anchor, label: "Show jobs" });
+				copies.push(copyDetails(record, key, usesLinks));
+			}
+		}
+	} else {
+		selected = filters.find(([value]) => value === search.get("filter"))?.[0] ?? "all";
+		const at = search.has("at");
+		const id = search.get(at ? "at" : "after");
+		if (
+			(at && search.has("after")) ||
+			(search.has("started") && !id) ||
+			(id !== null && (!id || id.length > 128))
+		)
+			error(400, "Invalid Jobs cursor.");
+		const cursor = id ? { started: number(search.get("started")), id } : null;
+		const overview = await jobs.overview({
+			filter: selected,
+			...(at && cursor ? { at: cursor } : { after: cursor }),
+		});
+		title = `${overview.total} ${overview.total === 1 ? "result" : "results"}`;
+		if (cursor) links.push({ href: overviewUrl(selected), label: "Newest jobs" });
+		if (overview.next)
+			links.push({ href: overviewUrl(selected, overview.next), label: "Older jobs" });
+		for (const group of overview.items) {
+			const { id, thumbnails } = group;
+			const description = groupDescription(group);
+			if (group.type === "dispatch") {
+				rows.push({ id, batch: group.dispatch, description, thumbnails });
+			} else if (group.total === 1) {
+				const job = group.anchor;
+				rows.push({ id: job.id, job, href: group.href, description, thumbnails });
+			} else {
+				schedule(group);
+				rows.push({
+					id,
+					title: `${group.anchor.modelDisplay.name} · ${group.total} jobs`,
+					href: group.href,
+					description,
+					thumbnails,
+				});
+			}
+		}
+	}
+	return { rows, links, copies, title, summary, selected, polling, checksResumeAt };
+}
+
+export async function loadJobs({
+	locals: { studio },
+	params = {},
+	url,
+	request,
+	depends,
+}: Pick<RequestEvent, "locals" | "params" | "url" | "request"> & {
+	depends: (key: "studio:jobs") => void;
+}) {
+	depends("studio:jobs");
+	const before = await studio.autoSave.missingRetries();
+	const read = () => readPage(studio, params, (url ?? new URL(request.url)).searchParams);
+	let page = await read();
+	// Verify only media shown on this page. Re-read if Gallery recorded a missing file.
+	const saved = new Set(
+		page.rows.flatMap(
+			(row) =>
+				row.thumbnails?.map((t) => t.jobId) ?? (row.job?.library === "saved" ? [row.job.id] : []),
+		),
+	);
+	let changed = false;
+	for (const id of saved) if (!(await studio.gallery.get(id))?.available) changed = true;
+	if (changed) page = await read();
+	const after = await studio.autoSave.missingRetries();
+	const jobs = page.rows.flatMap((row) => (row.job ? [row.job] : []));
+	const batches = page.rows.flatMap((row) => (row.batch ? [row.batch] : []));
+	const all = [...jobs, ...batches.flatMap((batch) => batch.requests.flatMap((r) => r.attempts))];
+	const retrying: Record<string, true> = {};
+	const uploads: Record<string, UploadActivity> = {};
+	const now = Date.now();
+	const views: Record<string, ReturnType<typeof jobView>> = {};
+	for (const job of all) {
+		if (before.has(job.id) || after.has(job.id)) retrying[job.id] = true;
+		const upload = job.state === "submitting" && studio.activity.uploadFor(job);
+		if (upload) uploads[job.id] = upload;
+		views[job.id] = jobView(job, now, studio.autoSave.progress(job.id) ?? undefined);
+	}
+	const failures = all
+		.filter(
+			(job) =>
+				["failed", "rejected", "unknown", "unsent"].includes(job.state) || job.library === "failed",
+		)
+		.map((j) => j.id);
+	const candidates = failures.concat(batches.map((b) => b.id));
+	let reports: string[] = [];
+	if (candidates.length) {
+		await studio.diagnostics.ready;
+		reports = await studio.diagnostics.jobsWithReports(candidates).catch(() => []);
+	}
+	const claimIds = [...jobs, ...batches].map((j) => j.id);
+	const prompts = await studio.prompts.previews(claimIds).catch(() => ({
+		revision: null,
+		state: "unavailable" as const,
+		previews: {},
+		studios: {} as Record<string, "image" | "video">,
+	}));
+	return {
+		...page,
+		jobs,
+		batches,
+		views,
+		uploads,
+		retrying,
+		reports,
+		now,
+		prompts,
+		promptRead: Number(request.headers.get(promptReadHeader)),
+	};
+}

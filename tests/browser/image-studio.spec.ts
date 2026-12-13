@@ -36,6 +36,14 @@ async function saveKey(page: Page, key: string, button: "Connect" | "Replace key
 	await expect(page.getByRole("status")).toHaveText("Key accepted and saved.");
 }
 
+function mockBatch({ revision }: { revision: number }) {
+	return {
+		terms: { batch: "fixture", revision, slots: [], requiresUploadConsent: false },
+		status: [],
+		position: 1,
+	};
+}
+
 test("built Image Studio uses eligible connections and keeps drafts in the signed-in page session", async ({
 	page,
 }) => {
@@ -261,6 +269,7 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 				reviews.push(body.acceptUnknown);
 				return route.fulfill({
 					json: {
+						batch: mockBatch(route.request().postDataJSON().batch),
 						token: `review-${reviews.length}`,
 						quote: { status: "unknown", reason: "missing-feed", maxAttempts: 1 },
 						requiresConsent: true,
@@ -278,6 +287,7 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 					json: {
 						error: "stale",
 						review: {
+							batch: mockBatch(route.request().postDataJSON().batch),
 							token: "updated-review",
 							quote: { status: "unknown", reason: "expired-feed", maxAttempts: 1 },
 							requiresConsent: true,
@@ -358,6 +368,7 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 				return route.fulfill({
 					json: {
 						...terms,
+						batch: mockBatch(route.request().postDataJSON().batch),
 						token: `edit-review-${attempt}`,
 						...(attempt === 1 ? {} : { editDisclosure: attempt === 2 ? [] : originalDisclosure }),
 					},
@@ -372,6 +383,7 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 						error: "stale",
 						review: {
 							...terms,
+							batch: mockBatch(route.request().postDataJSON().batch),
 							token: "updated-edit-review",
 							editDisclosure: queueClicks.length === 1 ? updatedDisclosure : [],
 						},
@@ -484,12 +496,17 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 			const inspect = review.getByRole("button", { name: "Review request", exact: true });
 			const consent = review.getByRole("checkbox", { name: /unknown cost/i });
 			const slots = facts.getByRole("listitem");
-			const reviews: { draft: { references: object[] }; acceptUnknown: boolean }[] = [];
+			const reviews: {
+				draft: { references: object[] };
+				acceptUnknown: boolean;
+				batch: { revision: number };
+			}[] = [];
 			const queues: unknown[] = [];
 			await page.route("**/image/review", (route) => {
 				reviews.push(route.request().postDataJSON());
 				return route.fulfill({
 					json: {
+						batch: mockBatch(route.request().postDataJSON().batch),
 						token: "multi-reference-review",
 						quote: { status: "unknown", reason: "missing-feed", maxAttempts: 1 },
 						requiresConsent: true,
@@ -551,7 +568,16 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 				{ kind: "url", url: firstUrl, hostname: "images.example.org" },
 			]);
 			expect(queues).toEqual([
-				{ ...reviews[0], token: "multi-reference-review", acceptUnknown: true },
+				{
+					...reviews[0],
+					batch: {
+						...reviews[0].batch,
+						terms: mockBatch(reviews[0].batch).terms,
+						acceptUploadCost: false,
+					},
+					token: "multi-reference-review",
+					acceptUnknown: true,
+				},
 			]);
 			expect(JSON.stringify(reviews)).not.toMatch(/private|Reference [AB]/);
 			await inspect.press("Enter");
@@ -1111,7 +1137,9 @@ test("built Image Studio cleans an attached local copy automatically before its 
 			await expect(localCopy).toContainText("Sending to Siluet");
 			await expect(tryAgain).toHaveCount(0);
 			await expect(queue).toBeDisabled();
-			await expect(queue).toHaveAccessibleDescription(/Sending to Siluet/);
+			await expect(
+				review.getByRole("button", { name: "Review request", exact: true }),
+			).toBeEnabled();
 			await release();
 			await fileStatus("Cleaned copy ready.");
 			await expect(firstFile).toBeFocused();

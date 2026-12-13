@@ -32,6 +32,7 @@ async function queueControl(page: Page, origin: string) {
 	const draft = createDerivedVideoDraft(happyWanControl, "A cloud crosses a lake.");
 	draft.options.duration = 45;
 	const input = {
+		batch: { composer: crypto.randomUUID(), revision: 0, attachments: [] },
 		operationKey: happyWanControl.key,
 		draft,
 		count: 1,
@@ -45,13 +46,14 @@ async function queueControl(page: Page, origin: string) {
 	const start = performance.now();
 	const queued = await post("/video/queue", {
 		...input,
+		batch: { ...input.batch, terms: reviewed.batch.terms, acceptUploadCost: false },
 		token: reviewed.token,
 		acceptUnknown: true,
 		acceptTerms: true,
 	});
 	expect(queued.ok()).toBe(true);
 	const { jobId } = await queued.json();
-	await page.goto(`${origin}/jobs#job-${jobId}`);
+	await page.goto(`${origin}/jobs/${jobId}`);
 	await expect(page.getByRole("link", { name: "Open saved video" })).toHaveAttribute(
 		"href",
 		`/gallery/${jobId}`,

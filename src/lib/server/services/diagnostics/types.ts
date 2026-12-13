@@ -103,6 +103,7 @@ const uploadDetail = {
 function file({ detail }: SummaryInput) {
 	// URL slots can precede a file, so its slot is not its upload ordinal.
 	const parts = [`File in slot ${count(detail.position)}`];
+	if (typeof detail.copy === "number") parts.push(`copy ${count(detail.copy)}`);
 	if (typeof detail.mime === "string") parts.push(detail.mime);
 	if (typeof detail.bytes === "number") parts.push(`${count(detail.bytes)} bytes`);
 	return parts.join(" · ");
@@ -119,6 +120,8 @@ function attempt(input: SummaryInput, ending: string) {
 				? "An attempt that was never sent"
 				: file(input),
 	];
+	if ((attempt || detail.sent === false) && typeof detail.copy === "number")
+		parts.push(`slot ${count(detail.position)} · copy ${count(detail.copy)}`);
 	if (http?.status != null) parts.push(`HTTP ${http.status} after ${seconds(http.ms)}`);
 	else if (http) parts.push(`no response after ${seconds(http.ms)}`);
 	if (typeof detail.reason === "string") parts.push(detail.reason);

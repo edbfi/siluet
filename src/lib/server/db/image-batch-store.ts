@@ -39,6 +39,39 @@ export type ImageBatch = {
 	accepted_unknown: number;
 };
 
+// Never persist the shared window on each member. Follow the immutable
+// assignments, including a receipt reused long after its overlap window.
+const uncertainCopies = sql`FROM draft_member m CROSS JOIN draft_slot s CROSS JOIN draft_copy c
+	WHERE m.job_id=image_job.id AND s.batch_id=m.batch_id AND s.member=m.position AND s.position IS s.file
+	AND c.batch_id=s.batch_id AND c.file=s.file AND c.copy=s.copy AND c.uncertain>0
+	AND (c.granted_to=m.job_id OR image_job.file_stop IS NULL OR image_job.file_phase='upload-unknown'
+		OR (image_job.file_stop NOT IN ('cancelled','key-changed') AND c.uncertain_from<=image_job.phase_changed_at))`;
+
+export const uncertainUpload = sql`(uncertain_from IS NOT NULL OR EXISTS(SELECT 1 ${uncertainCopies}))`;
+
+export async function readJobHistory(
+	tx: Pick<InstallationTransaction, "all">,
+	ids?: readonly string[],
+) {
+	const rows = await tx.all<ImageJob & { draft_from: number | null; draft_until: number | null }>(
+		sql`SELECT image_job.*, (SELECT MIN(c.uncertain_from) ${uncertainCopies}) AS draft_from,
+			(SELECT MAX(c.uncertain_until) ${uncertainCopies}) AS draft_until
+			FROM image_job ${
+				ids
+					? sql`WHERE id IN (${sql.join(
+							ids.map((id) => sql`${id}`),
+							sql`,`,
+						)})`
+					: sql.empty()
+			} ORDER BY created_at DESC,id`,
+	);
+	return rows.map(({ draft_from, draft_until, ...job }) => ({
+		...job,
+		uncertain_from: draft_from ?? job.uncertain_from,
+		uncertain_until: draft_until ?? job.uncertain_until,
+	}));
+}
+
 // Another open interval, or a Poyo job whose spend is still unresolved, can move the same
 // wallet. An uncertain submission that began dispatch may have reached Poyo with no open
 // interval, and it withholds later comparisons across key revisions while it stays uncertain.
@@ -51,7 +84,13 @@ export async function markWalletOverlap(tx: InstallationTransaction, now: number
 		AND ((SELECT count(*) FROM image_job WHERE ${open})>1
 			OR EXISTS(SELECT 1 FROM image_job WHERE provider='poyo' AND state='unknown'
 				AND dispatch_started_at IS NOT NULL AND COALESCE(file_phase,'')<>'upload-unknown')
-			OR EXISTS(SELECT 1 FROM image_job WHERE provider='poyo' AND uncertain_until>${now}))`);
+			OR EXISTS(SELECT 1 FROM image_job WHERE provider='poyo' AND uncertain_until>${now})
+			OR EXISTS(SELECT 1 FROM draft_copy c CROSS JOIN image_job j
+				WHERE c.outcome IN ('granted','uploading','retrying') AND c.granted_to<>image_job.id
+				AND j.id=c.granted_to AND j.provider='poyo')
+			OR EXISTS(SELECT 1 FROM draft_copy c CROSS JOIN image_job j
+				WHERE c.uncertain_until>${now} AND c.uncertain_from<=${now} AND c.granted_to<>image_job.id
+				AND j.id=c.granted_to AND j.provider='poyo'))`);
 }
 
 /**
@@ -78,9 +117,7 @@ export function imageBatchStore({ use }: Installation) {
 					const batches = await tx.all<ImageBatch>(
 						sql`SELECT * FROM image_batch ORDER BY created_at DESC`,
 					);
-					const attempts = await tx.all<ImageJob>(
-						sql`SELECT * FROM image_job ORDER BY created_at DESC,id`,
-					);
+					const attempts = await readJobHistory(tx);
 					// The file slots in the same read, so each phase agrees with its slots.
 					return {
 						batches,

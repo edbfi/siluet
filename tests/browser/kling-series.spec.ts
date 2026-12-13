@@ -23,6 +23,7 @@ import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 const hosted = "https://files.poyo.ai/kling-series-upload.png?sig=hosted-sentinel";
@@ -141,6 +142,7 @@ async function queueWithConsent(page: Page, links = false) {
 	await expect(queue).toBeDisabled();
 	await page.getByRole("checkbox", { name: "I accept the unknown cost of this request." }).check();
 	await queue.click();
+	await viewQueuedJob(page);
 	const saved = page.getByRole("link", { name: "Open saved images" });
 	await expect(saved).toBeVisible({ timeout: 30_000 });
 	const path = await saved.getAttribute("href");

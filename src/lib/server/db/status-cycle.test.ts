@@ -7,6 +7,7 @@ import { openRuntimeInstallation } from "./runtime-installation";
 import {
 	type CycleSpan,
 	cycleAt,
+	cycleBoundarySql,
 	cycleOpenSql,
 	endOf,
 	nextCheckAt,
@@ -277,14 +278,27 @@ test("in a real installation readsInSpanSql agrees with readsInSpan for every ro
 				const next = offset === null ? null : at + offset;
 				await installation.use((db) => db.run(sql`UPDATE image_job SET next_read_at=${next}`));
 				const jobs = await installation.use((db) =>
-					db.all<ImageJob & { reads: number }>(
-						sql`SELECT *, ${readsInSpanSql(pollDeadlineSql, at)} AS reads FROM image_job ORDER BY id`,
+					db.all<ImageJob & { reads: number; boundary: number | null }>(
+						sql`SELECT *, ${readsInSpanSql(pollDeadlineSql, at)} AS reads,
+										${cycleBoundarySql(pollDeadlineSql, at)} AS boundary FROM image_job ORDER BY id`,
 					),
 				);
-				expect({ at, next, rows: jobs.map((job) => [job.id, Number(job.reads)]) }).toEqual({
+				expect({
 					at,
 					next,
-					rows: jobs.map((job) => [job.id, Number(readsInSpan(cycleSpan(job), next, at))]),
+					rows: jobs.map((job) => [job.id, Number(job.reads), job.boundary]),
+				}).toEqual({
+					at,
+					next,
+					rows: jobs.map((job) => {
+						const span = cycleSpan(job);
+						const cycle = cycleAt(span, at);
+						return [
+							job.id,
+							Number(readsInSpan(span, next, at)),
+							cycle?.open ? cycle.closesAt : (cycle?.opensAt ?? null),
+						];
+					}),
 				});
 			}
 	} finally {

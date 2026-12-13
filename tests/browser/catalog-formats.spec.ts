@@ -7,6 +7,7 @@ import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider
 import { writeReviewPricing } from "../fixtures/review-pricing";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 const prompt = "A lacquered tea tray under morning light.";
@@ -108,7 +109,7 @@ test("Seedream 5.5 offers its row's formats, sends the chosen one verbatim and S
 		const queue = review.getByRole("button", { name: "Queue 1 request" });
 		await expect(queue).toBeEnabled();
 		await queue.click();
-		await expect(page).toHaveURL(/\/jobs/);
+		await viewQueuedJob(page);
 
 		expect(submitted).toEqual([
 			{

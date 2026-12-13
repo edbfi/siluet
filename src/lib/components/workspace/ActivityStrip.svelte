@@ -5,18 +5,19 @@ import { activityPoller } from "#lib/shared/activity/poller.ts";
 import {
 	activityAnnouncements,
 	activityFigure,
+	activitySegments,
 	activityStatus,
 	attemptLabel,
 	phaseLabel,
 } from "#lib/shared/activity/presentation.ts";
+import { queueIntent } from "#lib/shared/activity/queue-intent.ts";
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
 import { cx } from "#styled-system/css";
-import { goto } from "$app/navigation";
 import ActivityProgress from "./ActivityProgress.svelte";
 import { strip } from "./activity-strip-styles.ts";
 import { shell } from "./studio-shell-styles.ts";
 
-let { hash }: { hash: string } = $props();
+let { hash, pathname }: { hash: string; pathname: string } = $props();
 const bodyId = $props.id();
 let activity = $state.raw<Activity>();
 let open = $state(false);
@@ -25,31 +26,41 @@ const first = $derived(activity?.items[0]);
 const recent = $derived.by(() => {
 	const entries: RecentActivity[] = [];
 	const counts = { failed: 0, uncertain: 0, stopped: 0 };
+	const batches = new Set(activity?.items.flatMap((item) => ("batch" in item ? [item.batch] : [])));
 	for (const ending of activity?.recent ?? []) {
 		if (ending.phase === "saved" || ending.phase === "completed") continue;
+		if (ending.phase !== "stopped" && ending.batch) {
+			if (batches.has(ending.batch)) continue;
+			batches.add(ending.batch);
+		}
 		entries.push(ending);
 		counts[ending.phase]++;
 	}
 	return { entries, ...counts };
 });
 const attention = $derived(recent.entries[0]);
-const total = $derived(activity ? activity.items.length + activity.overflow : 0);
+const total = $derived(
+	(activity ? activity.items.length + activity.overflow : 0) + Number(!!$queueIntent),
+);
 const count = $derived(
 	(total ? `${total} active` : activity ? "Nothing in progress" : "Checking…") +
 		(recent.failed ? ` · ${recent.failed} failed` : "") +
 		(recent.uncertain ? ` · ${recent.uncertain} uncertain` : "") +
 		(recent.stopped ? ` · ${recent.stopped} stopped` : ""),
 );
-const identity = (item: ActivityItem) => ("dispatch" in item ? item.dispatch : item.job);
-const title = (item: ActivityItem) => ("dispatch" in item ? `${item.name} dispatch` : item.name);
+const identity = (item: ActivityItem) =>
+	"dispatch" in item ? item.dispatch : "batch" in item ? item.batch : item.job;
+const title = (item: ActivityItem) =>
+	"dispatch" in item ? `${item.name} dispatch` : "batch" in item ? `${item.name} batch` : item.name;
 
-// A same-page link can be activated before the poll's history reload renders its anchor.
-function openJob(event: MouseEvent & { currentTarget: HTMLAnchorElement }) {
-	if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-	const link = event.currentTarget;
-	if (location.pathname !== "/jobs" || document.getElementById(link.hash.slice(1))) return;
-	event.preventDefault();
-	void goto(link.href, { invalidate: ["studio:jobs"] });
+// Seedream dispatches and attempts redirect to their page in Jobs history.
+function jobLink(id: string, href?: string) {
+	const encoded = encodeURIComponent(id);
+	const target = href ?? `/jobs/${encoded}`;
+	return {
+		href: target,
+		current: pathname === target || (!href && pathname === "/jobs" && hash === `#job-${encoded}`),
+	};
 }
 
 onMount(() => {
@@ -78,11 +89,13 @@ onMount(() => {
 		<svg class={cx(shell.icon, strip.icon)} viewBox="0 0 24 24" aria-hidden="true">
 			<path d="m6 9 6 6 6-6" />
 		</svg>
-		{#if !open && (attention || first)}
+		{#if !open && ($queueIntent || attention || first)}
 			<span class={strip.lead} data-phase={attention?.phase}>
-				{attention
-					? `${phaseLabel[attention.phase]} · ${attention.name}`
-					: first && `${title(first)} · ${activityStatus(first)}`}
+				{$queueIntent
+					? $queueIntent.status
+					: attention
+						? `${phaseLabel[attention.phase]} · ${attention.name}`
+						: first && `${title(first)} · ${activityStatus(first)}`}
 			</span>
 		{/if}
 	</button>
@@ -90,39 +103,54 @@ onMount(() => {
 		<div class={strip.heading}>
 			{@render summary()}
 		</div>
-		{#if recent.entries.length || activity?.items.length}
+		{#if $queueIntent || recent.entries.length || activity?.items.length}
 			<!-- biome-ignore lint/a11y/noRedundantRoles: Safari drops list semantics with list-style: none. -->
 			<ul class={strip.items} role="list" aria-label="Activity entries">
+				{#if $queueIntent}
+					<li>
+						<div class={strip.item}>
+							<span class={strip.name}>{$queueIntent.name}</span>
+							<button type="button" class={strip.cancel} onclick={$queueIntent.cancel}>
+								Cancel
+							</button>
+							<span class={strip.status}>{$queueIntent.status}</span>
+						</div>
+					</li>
+				{/if}
 				{#each recent.entries as ending (ending.job ?? ending.dispatch)}
-					{@const fragment = `#job-${encodeURIComponent(ending.job ?? ending.dispatch)}`}
+					{@const link = jobLink(
+						ending.job ?? ending.dispatch,
+						ending.phase === "stopped" ? undefined : ending.href,
+					)}
 					<li>
 						<a
 							class={strip.item}
 							data-recent
-							href={`/jobs${fragment}`}
-							onclick={openJob}
-							aria-current={hash === fragment ? "location" : undefined}
+							href={link.href}
+							aria-current={link.current ? "location" : undefined}
 						>
 							<span class={strip.attention} data-phase={ending.phase}
 								>{phaseLabel[ending.phase]}</span
 							>
 							<span class={strip.name}>{ending.name}</span>
-							{#if ending.phase !== "stopped" && ending.dispatch !== undefined}
+							{#if ending.phase !== "stopped" && ending.batch}
+								<span class={strip.muted}
+									>Batch {ending.batch.slice(0, 8)} · Job {ending.member}</span
+								>
+							{:else if ending.phase !== "stopped" && ending.dispatch !== undefined}
 								<span class={strip.muted}>{attemptLabel(ending.position, ending.attempt)}</span>
 							{/if}
 						</a>
 					</li>
 				{/each}
 				{#each activity?.items as item (identity(item))}
-					{@const fragment = `#job-${encodeURIComponent(identity(item))}`}
+					{@const link = jobLink(identity(item), "batch" in item ? item.href : undefined)}
 					{@const figure = activityFigure(item)}
-					{@const confirming = "confirming" in item && item.confirming}
 					<li>
 						<a
 							class={strip.item}
-							href={`/jobs${fragment}`}
-							onclick={openJob}
-							aria-current={hash === fragment ? "location" : undefined}
+							href={link.href}
+							aria-current={link.current ? "location" : undefined}
 						>
 							<span class={strip.name}
 								>{title(item)}
@@ -132,30 +160,17 @@ onMount(() => {
 								<span aria-hidden="true">{figure}%</span>
 							{/if}
 							<div class={strip.stages}>
-								{#if "dispatch" in item}
-									{#each item.members as member (member.job)}
-										<span class={strip.marker} aria-hidden="true"></span>
-									{/each}
-								{:else}
-									{@const hasUpload = "files" in item || item.hasUploads}
-									{@const stage =
-										item.phase === "saving"
-											? 2
-											: item.phase === "queued" || item.phase === "uploading"
-												? 0
-												: 1}
-									{#each hasUpload ? [0, 1, 2] : [1, 2] as segment}
-										{#if segment === stage && (figure !== null || confirming)}
-											<ActivityProgress {item} label={`${item.name} ${activityStatus(item)}`} />
-										{:else}
-											<span
-												class={strip.marker}
-												data-done={segment < stage ? "" : undefined}
-												aria-hidden="true"
-											></span>
-										{/if}
-									{/each}
-								{/if}
+								{#each activitySegments(item) as segment}
+									{#if segment.item}
+										<ActivityProgress item={segment.item} label={segment.label ?? item.name} />
+									{:else}
+										<span
+											class={strip.marker}
+											data-done={segment.done ? "" : undefined}
+											aria-hidden="true"
+										></span>
+									{/if}
+								{/each}
 							</div>
 							<span class={strip.status}>{activityStatus(item)}</span>
 							<span class={shell.screenReaderText}>{identity(item).slice(0, 8)}</span>
@@ -175,6 +190,9 @@ onMount(() => {
 		aria-live="polite"
 		aria-relevant="additions"
 	>
+		{#if $queueIntent}
+			<span>{$queueIntent.name} · {$queueIntent.status}</span>
+		{/if}
 		{#key announcement.id}
 			{#if announcement.text}
 				<span>{announcement.text}</span>

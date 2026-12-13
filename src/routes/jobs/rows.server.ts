@@ -1,0 +1,270 @@
+import { sentAttemptLimit } from "#lib/shared/activity/activity.ts";
+import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
+import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
+import type { CopySummary, GroupTotals } from "#lib/shared/jobs/history.ts";
+import { pickerToken } from "#lib/shared/media-catalog/picker-row.ts";
+import { toapisWanFrame } from "#lib/shared/video-studio/wan-frames.ts";
+import { fileCountLabel } from "./file-state";
+import { type Job, jobUpdate, libraryText, stateText, walletReasons } from "./presentation";
+
+export type Link = { href: string; label: string };
+type Group = Awaited<ReturnType<App.Locals["studio"]["jobs"]["overview"]>>["items"][number];
+
+const clock = new Intl.DateTimeFormat("en", {
+	year: "numeric",
+	month: "short",
+	day: "numeric",
+	hour: "2-digit",
+	minute: "2-digit",
+	second: "2-digit",
+	timeZone: "UTC",
+});
+const date = (time: number) => `${clock.format(time)} UTC`;
+const join = (parts: (string | undefined | false | null)[]) => parts.filter(Boolean).join(" · ");
+
+export function batchSummary({ counts, cost }: GroupTotals) {
+	const { credits, subtotal, maximum, unknownUploads, basis } = cost;
+	const amount =
+		credits === null
+			? subtotal
+				? "Cost unknown"
+				: "No recorded charge"
+			: join([
+					subtotal && "Total unknown · known subtotal",
+					`${maximum ? "at most " : ""}${credits} credits`,
+					basis === "part-estimate" ? "part estimate" : basis,
+				]);
+	return join([
+		...Object.entries(counts)
+			.filter(([, n]) => n)
+			.map(([phase, n]) => `${n} ${phase}`),
+		amount,
+		!!unknownUploads &&
+			`${unknownUploads} upload${unknownUploads === 1 ? "" : "s"} at unknown cost`,
+	]);
+}
+
+// Link-only edits store the operation but may have no count or slot labels.
+function inputSummary(job: Job) {
+	if (job.file || job.frames || job.references)
+		return join([
+			job.frames && !job.file ? job.frames.join(" · ") : job.references?.join(" · "),
+			job.file && fileCountLabel(job.file),
+		]);
+	switch (job.operation) {
+		case "reference-image-edit":
+			return "Image references";
+		case "image-background-removal":
+		case "image-layer-decomposition":
+			return "Source image";
+		case "video-edit":
+			return "Source clip";
+		case "first-frame-to-video":
+			return "Starting frame";
+		case "first-and-last-frame-to-video":
+			return "Starting frame · Ending frame";
+		case "sequential-image-set":
+			// A series can include optional links whose presence was not recorded.
+			return "Prompt";
+	}
+}
+
+export function groupDescription(group: Group) {
+	if (group.type !== "dispatch" && group.total === 1) return batchSummary(group);
+	const parts = [date(group.started), batchSummary(group)];
+	if (group.type !== "dispatch" && group.total > 1) {
+		const job = group.anchor;
+		parts.unshift(
+			seedreamProviderNames[job.provider],
+			job.modelDisplay.operation ?? (job.video ? "video" : "image"),
+			job.file ? fileCountLabel(job.file) : (inputSummary(job) ?? "Text"),
+		);
+	}
+	return join(parts);
+}
+const reasons = {
+	expired: "the previous copy expired",
+	unreadable: "the provider could not read the previous copy",
+	"first-use": "the previous copy was for one job only",
+	failed: "the previous upload failed",
+	cancelled: "the previous upload was cancelled",
+};
+export function copyDetails(
+	record: CopySummary & { positions: number[]; assigned: number; used: number },
+	key: string,
+	links: Link[],
+) {
+	const {
+		file,
+		copy,
+		positions,
+		outcome,
+		attempts,
+		uncertain,
+		retriesUsed,
+		replacement,
+		retired,
+		assigned,
+		used,
+	} = record;
+	return {
+		id: `copy-${key}`,
+		title: `File ${file} · Copy ${copy}`,
+		links,
+		description: join([
+			`Staged in Siluet for ${positions.length === 1 ? "position" : "positions"} ${positions.join(", ")}`,
+			`Provider upload ${outcome}`,
+			`${attempts} of ${sentAttemptLimit} attempts sent`,
+			`${retriesUsed} ${retriesUsed === 1 ? "retry" : "retries"} used`,
+			record.firstTryAt != null && `First attempt ${date(record.firstTryAt)}`,
+			record.settledAt != null && `Ended ${date(record.settledAt)}`,
+			record.expiresAt != null && `Provider expiry ${date(record.expiresAt)}`,
+			replacement && `Replaced copy ${copy - 1} because ${reasons[replacement]}`,
+			retired && `Retired (${retired === "first-use" ? "one job only" : retired})`,
+			!!uncertain &&
+				`${uncertain} uncertain attempt${uncertain === 1 ? " may have left a copy" : "s may each have left a copy"}`,
+			`Assigned to ${assigned}, used by ${used}`,
+		]),
+	};
+}
+
+function billing(job: Job, provider: string) {
+	const { quote, billing, wallet } = job;
+	const fallback = job.provider === "toapis" && !toapisWanFrame(job);
+	const rows: { label: string; value: string; notes?: string[] }[] = [];
+	const notes = [];
+	if (job.filePhase && job.provider === "toapis")
+		notes.push("Upload cost unknown. Upload settlement timing is unknown.");
+	if (fallback) notes.push("Fallback pricing unknown.");
+	rows.push({
+		label: join([
+			job.filePhase
+				? job.video
+					? "Accepted video estimate"
+					: "Accepted edit estimate"
+				: "Accepted estimate",
+			fallback && "standard route",
+		]),
+		value:
+			quote.status === "known" || quote.status === "maximum"
+				? `${quotedCredits(quote, provider)} (rates dated ${quote.sourceDate.slice(0, 10)})`
+				: `Unknown. ${reviewPriceReason(quote) ?? ""}`,
+		notes,
+	});
+	const reported = "Provider-reported task credits";
+	if (billing?.status === "reported")
+		rows.push({
+			label: reported,
+			value: `${billing.credits} ${provider} credits. Settlement unverified.`,
+		});
+	else if (billing?.status === "pending")
+		rows.push({ label: "Provider billing", value: "Pending" });
+	else if (billing?.status === "settled" || billing?.status === "refunded")
+		rows.push({
+			label: billing.status === "refunded" ? "Confirmed refund" : "Settled charge",
+			value:
+				join([
+					billing.credits != null && `${billing.credits} ${provider} credits`,
+					billing.usd != null && `$${billing.usd} USD`,
+				]) || "Amount unknown",
+		});
+	else
+		rows.push({ label: job.provider === "poyo" ? reported : "Settled charge", value: "Unknown" });
+	if (billing?.totalTokens !== undefined)
+		rows.push({
+			label: "Provider-reported usage",
+			value: `${billing.totalTokens.toLocaleString("en-US")} total tokens`,
+		});
+	if (wallet && !job.batchId)
+		rows.push({
+			label: "Account-wide wallet change",
+			value:
+				wallet.status === "observed"
+					? `${wallet.delta} credits (${wallet.before} before, ${wallet.after} after).`
+					: `Unavailable. ${walletReasons[wallet.reason]}`,
+			notes:
+				wallet.status === "observed"
+					? ["Top-ups, reservations and other account activity can affect this balance."]
+					: [],
+		});
+	return rows;
+}
+
+export function jobView(job: Job, now: number, saving?: { saved: number; requested: number }) {
+	const {
+		modelDisplay,
+		operationLabel,
+		createdAt,
+		taskId,
+		batchId,
+		file,
+		video,
+		expiresAt,
+		tracking,
+		checksResumeAt,
+		submitAfter,
+	} = job;
+	const provider = seedreamProviderNames[job.provider];
+	const cooldown = job.nextReadAt && job.nextReadAt > now ? job.nextReadAt : null;
+	const notes: string[] = [];
+	if (job.message) notes.push((tracking === "paused" ? "Tracking paused. " : "") + job.message);
+	if (job.filePhase && ["unknown", "rejected", "failed", "unsent"].includes(job.state)) {
+		const one = file?.slots.length === 1;
+		notes.push(
+			file?.slots.some((slot) => slot.assignment)
+				? "Review a new request to try again. Review shows which uploads it can reuse and which may incur new charges."
+				: `To try again, attach the ${one ? "file" : "files"} and review a new request. Queue will upload ${one ? "it" : "them"} and can incur ${job.provider === "toapis" ? "upload and " : ""}${video ? "video" : "edit"} charges.`,
+		);
+	}
+	if (tracking === "resting" && checksResumeAt)
+		notes.push(
+			`Not finished yet. Checking again at ${date(checksResumeAt)}.${job.canRefresh && !cooldown ? " Refresh status to check now." : ""}`,
+		);
+	else if (tracking === "manual")
+		notes.push(
+			(job.trackingEnd === "retention"
+				? "Automatic checks stopped because the provider’s result window ended."
+				: job.trackingEnd === "expiry" && expiresAt !== null
+					? `Automatic checks stopped at the provider-reported expiry ${date(expiresAt)}.`
+					: "Automatic checks have ended.") +
+				(job.canRefresh ? " Refresh status to check the same task." : ""),
+		);
+	if (
+		["waiting", "saving", "failed", "needs-key", "paused"].includes(job.library) &&
+		expiresAt !== null
+	)
+		notes.push(`Provider result expires ${date(expiresAt)}.`);
+	else if (job.library === "failed" && job.retryable)
+		notes.push(
+			(job.provider === "poyo"
+				? "Poyo.ai documents a 3-day result window after creation."
+				: "ToAPIs documents a 30-day result window.") +
+				" Retry download while the result is available.",
+		);
+	if (submitAfter && submitAfter > now)
+		notes.push(`Next submission available after ${date(submitAfter)}.`);
+	if (cooldown && (job.canRefresh || job.canLookup || tracking === "automatic"))
+		notes.push(
+			`${job.canLookup && !job.canRefresh ? "Check submission" : "Refresh status"} available ${date(cooldown)}.`,
+		);
+	return {
+		title: batchId ? `Attempt ${job.attempt}` : `${modelDisplay.name} · ${provider}`,
+		state: stateText(job),
+		update: jobUpdate(job),
+		library: libraryText(job, saving),
+		billing: billing(job, provider),
+		notes,
+		meta: join([
+			job.operation && (modelDisplay.operation ?? operationLabel),
+			`Created ${date(createdAt)}`,
+			taskId && (batchId || file) && `Task ${taskId}`,
+		]),
+		inputs: inputSummary(job) ?? "",
+		review:
+			job.state === "unknown" || (video && job.state === "unsent")
+				? video
+					? `/video?model=${encodeURIComponent(modelDisplay.operation ? job.model : pickerToken(job))}`
+					: "/image"
+				: null,
+	};
+}

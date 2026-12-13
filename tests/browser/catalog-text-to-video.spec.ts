@@ -17,6 +17,7 @@ import { qualifiedSeedance2FixtureRow } from "../fixtures/video/seedance-2-queue
 import { startStudio } from "./built-studio";
 import { checkVideoReservation, seedReservationImages } from "./gallery-video-reservation";
 import { claimOwner, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import {
 	framesShown,
 	noteShown,
@@ -91,7 +92,7 @@ async function queueSaveAndReopen(
 		.getByRole("checkbox", { name: "I accept the estimate and Gallery Save limitations." })
 		.check();
 	await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
-	await expect(page).toHaveURL(/\/jobs#job-/);
+	await viewQueuedJob(page);
 	const article = page.getByRole("article");
 	await expect(article.getByText("Completed", { exact: true })).toBeVisible({ timeout: 25_000 });
 	const open = article.getByRole("link", { name: "Open saved video" });
@@ -649,7 +650,7 @@ for (const ratio of seedanceQualificationRatios) {
 				.getByRole("checkbox", { name: "I accept the estimate and Gallery Save limitations." })
 				.check();
 			await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
-			await expect(page).toHaveURL(/\/jobs#job-/);
+			await viewQueuedJob(page);
 			const open = page.getByRole("link", { name: "Open saved video" });
 			await expect(open).toBeVisible({ timeout: 25_000 });
 			const path = await open.getAttribute("href");

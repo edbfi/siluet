@@ -187,6 +187,16 @@ describe("admit", () => {
 		});
 	});
 
+	test.each(["/jobs/[jobId]", "/jobs/batch/[batchId]"])(
+		"%s opens as a shell but protects data and actions",
+		async (route) => {
+			const { request } = harness();
+			expect((await request("GET", route)).response.status).toBe(200);
+			expect((await request("GET", route, { data: true })).response.status).toBe(401);
+			expect((await request("POST", route, { action: true })).response.status).toBe(401);
+		},
+	);
+
 	test("a live bearer admits private work; the session read for /owner/session is read-only", async () => {
 		const { request, calls } = harness({ session: { username: "owner" } });
 		const ok = await request("GET", "/jobs", { data: true, bearer: "live" });
@@ -264,4 +274,20 @@ describe("admit", () => {
 		expect(await retry("/settings/security", "?offer")).toBe("/settings/security?offer");
 		expect(await retry("/settings/diagnostics", "?offer")).toBe("/");
 	});
+});
+
+test("a composer preview never extends an idle session, an edit still counts as activity", async () => {
+	const { request, calls } = harness({ session: { username: "owner" } });
+	const path = "/owner/composer";
+	expect((await request("POST", path, { query: "?preview" })).response.status).toBe(401);
+	await request("POST", path, { bearer: "live", query: "?preview" });
+	await request("POST", path, { bearer: "live" });
+	expect(calls).toEqual([
+		"checkAccess",
+		"peek:null",
+		"checkAccess",
+		"peek:live",
+		"checkAccess",
+		"session:live",
+	]);
 });

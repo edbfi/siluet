@@ -25,7 +25,7 @@ let {
 let menuReady = $state(false);
 const settings = $derived(pathname.startsWith("/settings"));
 const image = $derived(pathname === "/image");
-const jobs = $derived(pathname === "/jobs");
+const jobs = $derived(pathname === "/jobs" || pathname.startsWith("/jobs/"));
 const gallery = $derived(pathname === "/gallery" || pathname.startsWith("/gallery/"));
 const destination = $derived(
 	settings
@@ -98,7 +98,7 @@ onMount(() => {
 		<a
 			class={shell.navLink}
 			href="/jobs"
-			aria-current={jobs ? "page" : undefined}
+			aria-current={jobs ? (pathname === "/jobs" ? "page" : "location") : undefined}
 			onclick={() => (menuOpen = false)}
 		>
 			<svg class={shell.icon} viewBox="0 0 24 24" aria-hidden="true">
@@ -179,7 +179,7 @@ onMount(() => {
 				<span class={shell.locationCurrent}>{destination}</span>
 			</div>
 		</header>
-		<ActivityStrip hash={jobs ? hash : ""} />
+		<ActivityStrip {pathname} hash={jobs ? hash : ""} />
 		<main id="workspace-main" tabindex="-1" class={cx(shell.frame, shell.content)}>
 			{@render children()}
 		</main>

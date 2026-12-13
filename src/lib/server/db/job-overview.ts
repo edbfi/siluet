@@ -1,0 +1,294 @@
+import { sql } from "drizzle-orm";
+import { SQLiteDialect } from "drizzle-orm/sqlite-core";
+import type { SetMime } from "../../shared/gallery/image-set";
+import {
+	type HistoryCursor,
+	type HistoryFilter,
+	type HistoryPhase,
+	historyLimit,
+	type OverviewQuery,
+} from "../../shared/jobs/history";
+import type { ImageBatch } from "./image-batch-store";
+import {
+	currentCredential,
+	type ImageJob,
+	type JobCredentialScope,
+	pollDeadlineSql,
+	unpausedSql,
+} from "./image-job-store";
+import type { StudioDatabase as Tx } from "./installation";
+import { cycleBoundarySql, readsInSpanSql } from "./status-cycle";
+
+export type HistoryGroup = { id: string; type: "dispatch" | "draft" | "job" };
+type Group = HistoryGroup & { started: number; first: string };
+const missing = sql`(g.state='saved' AND g.set_attempt IS NOT NULL AND EXISTS(
+ SELECT 1 FROM gallery_member p WHERE p.job_id=g.job_id AND p.set_attempt=g.set_attempt AND p.state<>'saved'))`;
+const retry = sql`EXISTS(SELECT 1 FROM gallery_missing_retry r WHERE r.job_id=image_job.id)`;
+/** Metadata alone cannot distinguish a current credential from one whose local
+ * key is unreadable. Check each revision once at the provider level, then let
+ * currentCredential enforce the additional Seedream permission per job. */
+export async function historyState(
+	tx: Tx,
+	readable: (scope: JobCredentialScope) => boolean,
+	now: number,
+) {
+	const revisions = await tx.all<
+		Pick<JobCredentialScope, "provider" | "revision"> & { seedream: number | null }
+	>(
+		sql`SELECT provider,revision,seedream FROM provider_credential WHERE ciphertext IS NOT NULL ORDER BY provider`,
+	);
+	const unavailable = revisions.filter(
+		(scope) => !readable({ ...scope, model: "", video_terms: "" }),
+	);
+	const credential = unavailable.length
+		? sql`(${currentCredential} AND image_job.provider NOT IN (${sql.join(
+				unavailable.map((r) => sql`${r.provider}`),
+				sql`,`,
+			)}))`
+		: currentCredential;
+	const paused = sql`(NOT ${unpausedSql} OR (image_job.task_id IS NOT NULL AND NOT ${credential}))`;
+	const saving = sql`(image_job.state='completed' AND image_job.save_hold IS NULL
+ AND (image_job.save_attempt IS NOT NULL OR (image_job.save_due IS NOT NULL AND ${unpausedSql}
+ AND ${credential} AND (image_job.expires_at IS NULL OR image_job.expires_at>${now})))
+ OR ${retry})`;
+
+	return { now, paused, saving, access: JSON.stringify([revisions, unavailable]) };
+}
+export type HistoryState = Awaited<ReturnType<typeof historyState>>;
+
+type MemberFilter = Exclude<HistoryFilter, "all">;
+function matches(filter: MemberFilter, { now, paused, saving }: HistoryState) {
+	switch (filter) {
+		case "saved":
+			return sql`g.state='saved'`;
+		case "active":
+			return sql`(image_job.state='submitting' OR ${saving}
+  OR (image_job.state IN ('waiting','running') AND NOT ${paused} AND ${readsInSpanSql(pollDeadlineSql, now)}))`;
+		case "attention":
+			return sql`(image_job.state IN ('failed','unknown','rejected')
+  OR (${paused} AND (image_job.state IN ('waiting','running')
+   OR (image_job.state='completed' AND g.state IS NOT 'saved' AND image_job.save_hold IS NULL
+    AND (image_job.save_due IS NOT NULL OR image_job.save_attempt IS NOT NULL))))
+  OR (image_job.state='completed' AND (g.state='unavailable' OR ${missing}
+   OR image_job.save_hold IN ('webm','unsupported','failed')
+   OR (image_job.expires_at<=${now} AND g.state IS NOT 'saved' AND image_job.save_hold IS NULL))))`;
+	}
+}
+
+/** A Seedream request may be pending before its first attempt. Superseded
+ * failures stay on the dispatch, but no longer need attention. */
+function dispatchFilter(filter: MemberFilter, state: HistoryState) {
+	const retryable = sql`(b.closed_reason IS NULL AND image_job.attempt<=b.retry_limit
+  AND image_job.retry_state IN ('ready','watch','settlement')
+  AND NOT EXISTS(SELECT 1 FROM image_job e WHERE e.batch_id=b.id AND e.slot=image_job.slot
+  AND json_extract(e.billing,'$.status')='conflicting'))`;
+	const latest = sql`NOT EXISTS(SELECT 1 FROM image_job n WHERE n.batch_id=b.id
+  AND n.slot=image_job.slot AND n.attempt>image_job.attempt)`;
+	const attempt =
+		filter === "attention"
+			? sql`(${matches(filter, state)} AND
+ (image_job.state='completed' OR (${latest} AND ${retryable} IS NOT TRUE)))`
+			: filter === "active"
+				? sql`(${matches(filter, state)} OR (${latest} AND ${retryable})
+ OR (b.closed_reason IS NULL AND image_job.state IN ('waiting','running') AND NOT ${state.paused}))`
+				: matches(filter, state);
+	return sql`(EXISTS(SELECT 1 FROM image_job INDEXED BY image_attempt LEFT JOIN gallery_image g ON g.job_id=image_job.id
+  WHERE image_job.batch_id=b.id AND ${attempt})
+  ${
+		filter === "saved"
+			? sql.empty()
+			: sql`OR (b.closed_reason IS ${filter === "active" ? sql`NULL` : sql`NOT NULL`}
+  AND NOT EXISTS(SELECT 1 FROM image_job a WHERE a.batch_id=b.id AND a.slot=b.request_count AND a.attempt=1))`
+	})`;
+}
+
+function groupFilters(filter: MemberFilter, state: HistoryState) {
+	// Saved only needs the Gallery key. Active depends on the job and retry
+	// marker. Attention needs outcomes from both sides of the join.
+	const member =
+		filter === "saved"
+			? sql`gallery_image g`
+			: filter === "active"
+				? sql`image_job`
+				: sql`image_job LEFT JOIN gallery_image g ON g.job_id=image_job.id`;
+	const id = filter === "saved" ? sql`g.job_id` : sql`image_job.id`;
+	const match = matches(filter, state);
+	return {
+		job: sql`EXISTS (SELECT 1 FROM ${member} WHERE ${id}=d.id AND ${match})`,
+		draft: sql`EXISTS (SELECT 1 FROM draft_member m CROSS JOIN ${member}
+			WHERE m.batch_id=d.id AND ${id}=m.job_id AND ${match})`,
+		dispatch: sql`EXISTS (SELECT 1 FROM image_batch b WHERE b.id=d.id AND ${dispatchFilter(filter, state)})`,
+	};
+}
+
+// Zero means invalidated by a write. NULL means no dependence on the clock
+// or credentials. A manual job can still change if its key becomes unreadable.
+function nextRefresh(type: HistoryGroup["type"], now: number) {
+	const manual = Number.MAX_SAFE_INTEGER;
+	const next = sql`CASE WHEN image_job.state IN ('waiting','running')
+			THEN COALESCE(${cycleBoundarySql(pollDeadlineSql, now)},${manual})
+		WHEN image_job.state='completed' AND image_job.save_hold IS NULL AND
+			(image_job.save_due IS NOT NULL OR image_job.save_attempt IS NOT NULL
+			OR (image_job.expires_at IS NOT NULL AND g.state IS NOT 'saved'))
+			THEN CASE WHEN image_job.expires_at>${now} THEN image_job.expires_at ELSE ${manual} END END`;
+	const from = sql`image_job LEFT JOIN gallery_image g ON g.job_id=image_job.id`;
+	if (type === "draft")
+		return sql`(SELECT MIN(${next}) FROM draft_member m CROSS JOIN ${from}
+			WHERE m.batch_id=d.id AND image_job.id=m.job_id)`;
+	const id = type === "job" ? sql`image_job.id` : sql`image_job.batch_id`;
+	return sql`(SELECT MIN(${next}) FROM ${from} WHERE ${id}=d.id)`;
+}
+
+// One connection owns the projection. Restart, a backward clock step or
+// changed access rechecks every sensitive group, even after an interrupted read.
+const previous = new WeakMap<Tx, Pick<HistoryState, "now" | "access">>();
+async function refreshFilters(tx: Tx, state: HistoryState) {
+	const last = previous.get(tx);
+	const { now, access } = state;
+	const due =
+		last?.access === access && last.now <= now
+			? sql`refresh IS NOT NULL AND refresh<=${now}`
+			: sql`refresh IS NOT NULL`;
+	const pending = await tx.all<{ type: HistoryGroup["type"] }>(
+		sql`SELECT DISTINCT type FROM draft_overview INDEXED BY draft_overview_refresh WHERE ${due}`,
+	);
+	previous.delete(tx);
+	for (const { type } of pending)
+		await tx.run(sql`UPDATE draft_overview AS d INDEXED BY draft_overview_refresh
+			SET active=${groupFilters("active", state)[type]},
+				attention=${groupFilters("attention", state)[type]},
+				saved=${groupFilters("saved", state)[type]},
+				refresh=${nextRefresh(type, now)}
+			WHERE ${due} AND type=${type}`);
+	previous.set(tx, { now, access });
+}
+
+/** Diagnostics can name the dispatch itself or one of its attempts. */
+export function dispatchAnchor(tx: Tx, id: string) {
+	return tx.get<HistoryCursor>(sql`SELECT started,id FROM draft_overview
+		WHERE type='dispatch' AND id=COALESCE((SELECT batch_id FROM image_job WHERE id=${id}),${id})`);
+}
+
+/** Count matching anchors independently of the cursor. Seek the remaining
+ * ties and the older starts separately so Turso can use both index keys. */
+export async function overviewPage(
+	tx: Tx,
+	{ filter = "all", after, at }: OverviewQuery,
+	state: HistoryState,
+) {
+	const all = filter === "all";
+	if (!all) await refreshFilters(tx, state);
+	const match = all ? sql`1` : sql`${sql.identifier(filter)}=1`;
+	const count = await tx.get<{ total: number }>(
+		all
+			? sql`SELECT COUNT(*) AS total FROM draft_overview`
+			: sql`SELECT ${sql.identifier(filter)} AS total FROM draft_totals WHERE singleton=1`,
+	);
+	if (!count?.total) return { items: [], total: 0, next: null };
+	const index = sql.identifier(`draft_overview_${all ? "order" : filter}`);
+	const select = sql`SELECT id,type,started,first FROM draft_overview d INDEXED BY ${index}`;
+	const limit = historyLimit + 1;
+	// A diagnostic link includes its target. Ordinary pagination skips the previous page's last row.
+	const cursor = at ?? after;
+	const comparison = at ? sql`>=` : sql`>`;
+	const items = cursor
+		? await tx.all<Group>(sql`${select} WHERE started=${cursor.started} AND id ${comparison} ${cursor.id}
+			AND ${match} ORDER BY id LIMIT ${limit}`)
+		: [];
+	if (items.length < limit) {
+		const older = cursor ? sql`started<${cursor.started} AND` : sql.empty();
+		items.push(
+			...(await tx.all<Group>(sql`${select} WHERE ${older} ${match}
+			ORDER BY started DESC,id LIMIT ${limit - items.length}`)),
+		);
+	}
+	const more = items.length > historyLimit;
+	if (more) items.pop();
+	const last = items.at(-1);
+	return {
+		items,
+		total: count.total,
+		next: last && more ? { started: last.started, id: last.id } : null,
+	};
+}
+
+export async function dispatchRows(tx: Tx, id: string) {
+	const batch = await tx.get<ImageBatch>(sql`SELECT * FROM image_batch WHERE id=${id}`);
+	if (!batch) throw Error("Missing dispatch.");
+	const attempts = await tx.all<{ id: string }>(
+		sql`SELECT id FROM image_job WHERE batch_id=${id} ORDER BY slot,attempt`,
+	);
+	return { batch, ids: attempts.map((row) => row.id) };
+}
+
+export type AmountRow = Pick<
+	ImageJob,
+	"provider" | "quote" | "billing" | "state" | "file_phase" | "task_id" | "business_id" | "skipped"
+>;
+type Member = AmountRow &
+	Pick<ImageJob, "submission_recorded_at" | "expires_at" | "next_read_at"> & {
+		position: number;
+		phase: HistoryPhase;
+		deadline: number | null;
+	};
+function groupFrom({ type, id }: HistoryGroup) {
+	if (type === "draft")
+		return {
+			from: sql`draft_member m CROSS JOIN image_job`,
+			where: sql`m.batch_id=${id} AND image_job.id=m.job_id`,
+			position: sql`m.position`,
+		};
+	return {
+		from: sql`image_job`,
+		where: type === "job" ? sql`image_job.id=${id}` : sql`image_job.batch_id=${id}`,
+		position: type === "job" ? sql`1` : sql`(image_job.slot*5+image_job.attempt)`,
+	};
+}
+
+const dialect = new SQLiteDialect();
+/** Stream the visible groups in task order. Each task contributes once and
+ * the accumulator retains one task, even across a large batch. Numeric SQL
+ * aggregates would round the provider's decimal strings. */
+export function memberAmounts(
+	tx: Tx,
+	group: HistoryGroup,
+	{ now, paused, saving }: HistoryState,
+): AsyncIterable<Member> {
+	const { from, where, position } = groupFrom(group);
+	const query = dialect.sqlToQuery(sql`SELECT ${position} AS position,
+ image_job.provider,image_job.quote,image_job.billing,image_job.state,image_job.file_phase,
+ image_job.task_id,image_job.business_id,image_job.skipped,
+ image_job.submission_recorded_at,image_job.expires_at,image_job.next_read_at,${pollDeadlineSql} AS deadline,
+ CASE WHEN image_job.skipped IS NOT NULL OR image_job.file_phase IN ('unsent','stored','upload-unknown','upload-rejected') THEN 'unsent'
+ WHEN image_job.state='unknown' THEN 'uncertain'
+ WHEN image_job.state IN ('rejected','failed') THEN image_job.state
+ WHEN image_job.state='submitting' THEN CASE WHEN image_job.file_phase='waiting' THEN 'queued'
+ WHEN image_job.file_phase IN ('claimed','uploading','uploaded') THEN 'uploading' ELSE 'submitting' END
+ WHEN ${saving} THEN 'saving'
+ WHEN g.state='saved' THEN 'saved'
+ WHEN image_job.state='completed' THEN CASE WHEN image_job.save_hold IN ('failed','unsupported','webm') OR g.state='unavailable'
+ OR (image_job.save_hold IS NULL AND image_job.expires_at<=${now}) THEN 'failed'
+ WHEN image_job.save_due IS NOT NULL THEN 'paused' ELSE 'completed' END
+ WHEN ${paused} THEN 'paused' ELSE 'tracking' END AS phase
+ FROM ${from} LEFT JOIN gallery_image g ON g.job_id=image_job.id
+ WHERE ${where} ORDER BY image_job.task_id,position`);
+	return tx.$client.iterate(query.sql, ...query.params);
+}
+
+export async function uploadCount(tx: Tx, group: HistoryGroup) {
+	const row = await tx.get<{ count: number }>(
+		group.type === "draft"
+			? sql`SELECT COUNT(*) AS count FROM draft_copy WHERE batch_id=${group.id} AND (attempts>0 OR settled_at IS NULL)`
+			: sql`SELECT COUNT(*) AS count FROM file_slot WHERE job_id=${group.id} AND attempts>0`,
+	);
+	return row?.count ?? 0;
+}
+
+export function thumbnails(tx: Tx, group: HistoryGroup) {
+	const { from, where, position } = groupFrom(group);
+	return tx.all<{
+		jobId: string;
+		mime: SetMime | "video/mp4";
+	}>(sql`SELECT g.job_id AS jobId,g.mime FROM ${from}
+ CROSS JOIN gallery_image g WHERE ${where} AND g.job_id=image_job.id AND g.state='saved' ORDER BY ${position} LIMIT 4`);
+}

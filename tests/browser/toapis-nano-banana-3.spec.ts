@@ -13,6 +13,7 @@ import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider
 import { writeReviewPricing } from "../fixtures/review-pricing";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest, signInOwner } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 const standard = "gemini-nano-banana-3";
@@ -250,7 +251,16 @@ test("Nano Banana 3 saves Standard text and edits, while Official offers only te
 					if (edit) {
 						await expect(queue).toBeDisabled();
 						await expect(consents).toHaveCount(1);
-						await expect(consents).toHaveAccessibleName("I accept the unknown cost of the upload.");
+						await expect(consents).toHaveAccessibleName(
+							"I accept the unknown cost of the new uploads.",
+						);
+						await expect(consents).not.toBeChecked();
+						await review
+							.getByRole("checkbox", {
+								name: "I accept the edit estimate. The total cost is unknown.",
+							})
+							.check();
+						await expect(queue).toBeDisabled();
 						await consents.check();
 					} else await expect(consents).toHaveCount(0);
 					await expect(queue).toBeEnabled();
@@ -259,8 +269,12 @@ test("Nano Banana 3 saves Standard text and edits, while Official offers only te
 					const response = await reviewResponse;
 					expect(response.ok()).toBe(true);
 					const input = response.request().postDataJSON();
-					const { token } = await response.json();
-					const claim = { ...input, token };
+					const { token, batch } = await response.json();
+					const claim = {
+						...input,
+						token,
+						batch: { ...input.batch, terms: batch.terms, acceptUploadCost: false },
+					};
 					const post = (path: string, data: unknown) =>
 						ownerRequest(page).post(origin + path, { headers: { origin }, data });
 					for (const change of [
@@ -274,7 +288,9 @@ test("Nano Banana 3 saves Standard text and edits, while Official offers only te
 							draft: { ...input.draft, options: { ...input.draft.options, ...change } },
 						};
 						expect((await post("/image/review", forced)).status()).toBe(400);
-						expect((await post("/image/queue", { ...forced, token })).status()).toBe(400);
+						expect((await post("/image/queue", { ...claim, draft: forced.draft })).status()).toBe(
+							400,
+						);
 					}
 					await changeQuote();
 					try {
@@ -293,8 +309,9 @@ test("Nano Banana 3 saves Standard text and edits, while Official offers only te
 					? page.waitForResponse((response) => new URL(response.url()).pathname === "/image/queue")
 					: undefined;
 				await queue.click();
-				await expect(page).toHaveURL(/\/jobs/);
-				const job = page.getByRole("article").first();
+				const response = await queued;
+				await viewQueuedJob(page, (await response?.json())?.jobId);
+				const job = page.getByRole("article");
 				const open = job.getByRole("link", { name: "Open saved image" });
 				await expect(open).toBeVisible({ timeout: 20_000 });
 				await expect(job).not.toContainText("nano-private");
@@ -307,8 +324,7 @@ test("Nano Banana 3 saves Standard text and edits, while Official offers only te
 				const path = (await open.getAttribute("href")) ?? "";
 				expect(galleries).not.toContain(path);
 				galleries.push(path);
-				if (queued && reviewResponse) {
-					const response = await queued;
+				if (response && reviewResponse) {
 					expect(response.ok()).toBe(true);
 					const claim = response.request().postDataJSON();
 					await changeQuote();

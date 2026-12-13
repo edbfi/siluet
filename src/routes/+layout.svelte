@@ -5,6 +5,7 @@ import icon from "#lib/assets/siluet-icon.svg";
 import RecoveryCodes from "#lib/components/owner/RecoveryCodes.svelte";
 import StudioShell from "#lib/components/workspace/StudioShell.svelte";
 import { type CodesView, sessionClient } from "#lib/shared/owner/session-client.ts";
+import { listenForProviderChanges } from "#lib/shared/providers/notices.ts";
 import { applyAppearance } from "#lib/shared/styles/appearance.ts";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
@@ -21,6 +22,7 @@ const studio = $derived(
 			page.url.pathname === "/image" ||
 			page.url.pathname === "/video" ||
 			page.url.pathname === "/jobs" ||
+			page.url.pathname.startsWith("/jobs/") ||
 			page.url.pathname === "/gallery" ||
 			page.url.pathname.startsWith("/gallery/") ||
 			page.url.pathname.startsWith("/settings/")),
@@ -31,6 +33,9 @@ onMount(() => {
 		applyAppearance(localStorage.getItem("siluet-appearance"));
 	} catch {}
 	const client = sessionClient();
+	const stopListening = listenForProviderChanges(client.installation, (provider) => {
+		window.dispatchEvent(new CustomEvent("siluet:provider-changed", { detail: { provider } }));
+	});
 	let latest = 0;
 	const unsubscribe = client.subscribe(async (state) => {
 		const notification = ++latest;
@@ -55,6 +60,7 @@ onMount(() => {
 	addEventListener("pagehide", pagehide);
 	document.addEventListener("visibilitychange", visible);
 	return () => {
+		stopListening();
 		unsubscribe();
 		removeEventListener("focus", focus);
 		removeEventListener("pageshow", pageshow);

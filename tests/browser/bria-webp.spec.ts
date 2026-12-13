@@ -5,6 +5,7 @@ import { localWebp } from "../fixtures/local-webp";
 import { editedPng } from "../fixtures/reference-edit";
 import { withEditStudio } from "./edit-studio-fixture";
 import { ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 for (const scenario of ["cleaned", "original", "download retry"] as const) {
@@ -73,7 +74,7 @@ for (const scenario of ["cleaned", "original", "download retry"] as const) {
 					await consent.check();
 				}
 				await queue.press("Enter");
-				await expect(page).toHaveURL(/\/jobs/);
+				await viewQueuedJob(page);
 				if (missing) {
 					const retry = page.getByRole("button", { name: "Retry download" });
 					await expect(retry).toBeVisible({ timeout: 30_000 });

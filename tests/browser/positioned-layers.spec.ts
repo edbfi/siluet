@@ -17,6 +17,7 @@ import {
 import { providerFixtureKeys } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest, signInOwner } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 const buildRoot = process.env.SILUET_POSITIONED_FIXTURE_BUILD;
@@ -101,6 +102,7 @@ for (const local of [false, true]) {
 			);
 			await expect(review.getByRole("checkbox", { name: /unknown cost/ })).toHaveCount(0);
 			await queue.press("Enter");
+			await viewQueuedJob(page);
 			const saved = page.getByRole("link", { name: "Open saved image", exact: true });
 			await expect(saved).toBeVisible({ timeout: 25_000 });
 			const billing = page.locator('dl[aria-label="Billing"]');
@@ -139,7 +141,7 @@ for (const local of [false, true]) {
 				const missing = names.find((name) => name.endsWith("-2"));
 				if (!missing) throw new Error("Missing fixture layer file.");
 				await rm(join(directory, missing));
-				await page.goto(`${origin}/jobs`);
+				await page.reload();
 				const reads = () => fixture.requests.filter(({ path }) => path.startsWith("/poyo/status/"));
 				const downloads = () => fixture.requests.filter(({ path }) => path.startsWith("/result/"));
 				const before = { reads: reads().length, downloads: downloads().length };

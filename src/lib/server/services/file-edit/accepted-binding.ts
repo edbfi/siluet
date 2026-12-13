@@ -4,6 +4,7 @@ import type { DispatchSlot, FileRequest } from "./request";
 type Mac = (...parts: unknown[]) => string;
 const stageFields = ({
 	draft,
+	generation,
 	handle,
 	digest,
 	mime,
@@ -12,6 +13,7 @@ const stageFields = ({
 	deadline,
 }: StagedMediaDescriptor) => ({
 	draft,
+	...(generation !== undefined && { generation }),
 	handle,
 	digest,
 	mime,

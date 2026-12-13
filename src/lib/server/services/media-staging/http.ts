@@ -1,10 +1,12 @@
 import { json, type RequestEvent } from "@sveltejs/kit";
 import { qwenWebpProfile, qwenWebpProfileHeader } from "../../../shared/image-studio/local-webp";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
-import type {
-	PreparedStageMedia,
-	StageProfile,
-	WavFacts,
+import {
+	isStageGeneration,
+	type PreparedStageMedia,
+	type StageProfile,
+	stageGenerationHeader,
+	type WavFacts,
 } from "../../../shared/media-staging/descriptor";
 import { PreparationError, type PreparationStop } from "../media-cleanup/preparation";
 import { maxWavAttachedBytes, WavPreparationError } from "../media-cleanup/wav";
@@ -36,6 +38,10 @@ export async function stageFile(event: RequestEvent, kind: "image" | "audio" = "
 	if (!scope || !request.body) return json({ error: "Unavailable." }, { status: 400 });
 	if (request.headers.get("content-type") !== "application/octet-stream")
 		return new Response(null, { status: 415 });
+	const header = request.headers.get(stageGenerationHeader);
+	const generation = header === null ? undefined : Number(header);
+	if (header !== null && (!isStageGeneration(generation) || String(generation) !== header))
+		return json({ error: "Unavailable." }, { status: 400 });
 	const profile = kind === "image" ? request.headers.get(qwenWebpProfileHeader) : null;
 	if (profile !== null && profile !== qwenWebpProfile)
 		return json({ error: "Image preparation profile unavailable." }, { status: 400 });
@@ -54,7 +60,7 @@ export async function stageFile(event: RequestEvent, kind: "image" | "audio" = "
 	const current = async () =>
 		settingFields(admitted ?? (await locals.studio.cleaning.read().catch(() => null)));
 	// The staged bytes' oriented size, which only this owner's browser reads, to preselect the
-	// closest ratio (G15). The seven-key descriptor stays as it is.
+	// closest ratio (G15).
 	let shape: { width: number; height: number } | null = null;
 	let wav: WavFacts | undefined;
 	const commit = <P extends StageProfile>(media: PreparedStageMedia<P>, stop: PreparationStop) => {
@@ -62,6 +68,7 @@ export async function stageFile(event: RequestEvent, kind: "image" | "audio" = "
 		else wav = media.wav;
 		return locals.studio.stages.put(scope, media, {
 			...stop,
+			generation,
 			valid: async () => (await locals.studio.access.live(scope.session)) === scope.owner,
 		});
 	};

@@ -43,7 +43,7 @@ export function authenticatedFetch(client: SessionClient, native: typeof fetch) 
 				// The base includes any Content-Type its body implies, such as a form boundary.
 				const headers = new Headers(base?.headers ?? forwarded.headers ?? request?.headers);
 				// Capture and start receiving notices before authentication can wait or resend.
-				if (url.pathname === "/jobs/__data.json")
+				if (url.pathname.startsWith("/jobs/") && url.pathname.endsWith("/__data.json"))
 					headers.set(promptReadHeader, String(capturePromptRead(client.installation)));
 				return {
 					headers,

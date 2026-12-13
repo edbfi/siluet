@@ -3,7 +3,6 @@
 // structurally and never looks the row up: its signature is checked first, then a claimed Review
 // replays from storage, and only a new claim resolves the row and re-validates the exact body.
 
-import { timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { parseReferenceUrl, referenceCap } from "../../../shared/image-studio/references";
 import { redactPrompt } from "../../../shared/image-studio/review";
@@ -99,6 +98,7 @@ import {
 } from "./acknowledgement";
 import { c2Contract } from "./c2-contract";
 import { toapisVideoJobContract, videoJobContract } from "./contract";
+import { createQueueDrafts, type Editor, type QueueDrafts } from "./draft-queue";
 import { reviewSigner, tokenFormat } from "./review-signature";
 import { closedAbsentProblem, type VideoTarget } from "./video";
 
@@ -430,6 +430,7 @@ export type DerivedVideoOptions = {
 	readonly inventory?: Pick<Inventory, "review" | "origin">;
 	/** Saves each new claim's prompt, and stops admission at shutdown. */
 	readonly prompts?: PromptClaims;
+	readonly drafts?: QueueDrafts;
 };
 
 export async function createDerivedVideoQueue(
@@ -445,9 +446,17 @@ export async function createDerivedVideoQueue(
 		feeds = loadStudioPricingFeeds,
 		inventory,
 		prompts,
+		drafts,
 	}: DerivedVideoOptions = {},
 ) {
 	const sign = await reviewSigner(installation);
+	const members = createQueueDrafts(installation, sign, drafts, now);
+	const draft = ({ row, body }: ResolvedVideo, credentialRevision: number) => ({
+		...row.key,
+		body,
+		credentialRevision,
+		contract: row.contract,
+	});
 	const invalid = { error: "invalid" } as const;
 	/** Shutdown has stopped admission; nothing was claimed or sent. */
 	const closing = { error: "closing" } as const;
@@ -573,7 +582,12 @@ export async function createDerivedVideoQueue(
 		};
 	}
 
-	async function review(owner: string, live: DerivedVideoRequest, automatic = true) {
+	async function review(
+		owner: string,
+		live: DerivedVideoRequest,
+		editor?: Editor,
+		automatic = true,
+	) {
 		const resolved = resolveQueueVideo(live, rows);
 		if (!resolved) return invalid;
 		const { row, body, frames, references, provider } = resolved;
@@ -601,7 +615,7 @@ export async function createDerivedVideoQueue(
 		const id = crypto.randomUUID();
 		const frameLabels = poyoFrameLabelsFor(row.frames ?? [], frames);
 		const referenceKind = seedanceReferenceKind(row.key);
-		return {
+		return members.issue(owner, editor, draft(resolved, saved?.revision ?? 0), {
 			token: [id, digest, signature(id, digest, owner, live)].join("."),
 			quote,
 			requiresConsent,
@@ -659,22 +673,22 @@ export async function createDerivedVideoQueue(
 							? seedanceReferenceLabelsFor(referenceKind, references)
 							: poyoReferenceLabelsFor(references),
 			}),
-		};
+		});
 	}
 
-	async function submit(owner: string, input: DerivedVideoRequest) {
+	async function submit(owner: string, input: DerivedVideoRequest, editor?: Editor) {
 		const live = structuredClone(input);
 		const match = typeof live.token === "string" && tokenFormat.exec(live.token);
 		if (!match) return invalid;
 		const [, id, reviewed, signed] = match;
-		if (!timingSafeEqual(Buffer.from(signed), Buffer.from(signature(id, reviewed, owner, live))))
-			return invalid;
 		const accepted = acceptedBinding(sign, signed, live.acceptUnknown, live.acknowledgeD4);
 		// A transfer acknowledgement binds its own claim, so claims without one replay unchanged.
-		const binding =
+		const consent =
 			live.acceptTerms === undefined
 				? accepted
 				: sign("accepted-terms-v1", accepted, live.acceptTerms);
+		const binding = members.verify(editor, signed, signature(id, reviewed, owner, live), consent);
+		if (!binding) return invalid;
 		const existing = sql`SELECT binding FROM image_job WHERE id=${id}`;
 		const replay = (row: { binding: string }) =>
 			row.binding === binding ? { jobId: id } : invalid;
@@ -701,85 +715,75 @@ export async function createDerivedVideoQueue(
 		const business = provider === "toapis" && !uncorrelated ? `siluet-${id}` : null;
 		const ticket = prompts?.enter();
 		if (ticket === null) return closing;
-		const claim = await installation
-			.use((db) =>
-				db.transaction(
-					async (tx) => {
-						const competing = await tx.get<{ binding: string }>(existing);
-						if (competing) return replay(competing);
-						const time = now();
-						// The key's record and revision, and the feeds, are read again in this transaction.
-						const evidence = await readEvidence(
-							tx,
-							live.key,
-							context.saved?.revision ?? null,
-							time,
-						);
-						const revision =
-							evidence.provider === "poyo" ? evidence.record?.revision : evidence.access.revision;
-						const pricing = await feeds(time);
-						// A re-pin, withdrawal or removal during the asynchronous checks also stales
-						// the ordinary settings on this key. Claimed replay has already returned.
-						if (
-							sameQueueKey(live.key, c2Key) &&
-							resolveDerivedVideo(live, rows)?.row.contract !== row.contract
-						)
-							return stale;
-						const current = terms(resolved, evidence, pricing, time);
-						if (
-							!context.saved ||
-							revision !== context.saved.revision ||
-							current.digest !== reviewed ||
-							current.blockers.length
-						)
-							return stale;
-						// Consent is checked after the digest, so an expired known price is stale, not invalid.
-						if (current.requiresConsent && !live.acceptUnknown) return invalid;
-						const until = await nextProviderStart(tx, provider, "submit", time);
-						if (until > time) return { error: "cooldown" as const, until };
-						const save = row.save?.seconds ?? null;
-						const contract =
-							live.key.provider === "toapis" && live.key.route === "POST /v1/videos/generations"
-								? toapisVideoJobContract(
-										{ ...live.key, provider: live.key.provider, route: live.key.route },
-										row.contract,
-										row.basis,
-										// 2.5 flash sends its documented default `output_format: "mp4"` explicitly.
-										row.fixed?.output_format === "mp4" ? "mp4" : undefined,
-										{
-											...(seedanceReferenceKind(row.key) === "image-audio"
-												? { mediaCounts: seedanceImageAudioCounts }
-												: { references: references.length || undefined }),
-											...(uncorrelated
-												? {
-														uncorrelated: true as const,
-														submitObjects: row.submitObjects ?? ["generation.task"],
-													}
-												: row.submitObjects && { submitObjects: row.submitObjects }),
-											...(row.containerNote !== undefined && { containerChecked: true as const }),
-										},
-									)
-								: resolved.provider === "poyo" && resolved.scope === c2Profile
-									? c2Contract(
-											sign,
-											{ id, revision: context.saved.revision, binding },
-											row.contract,
-											resolved.body,
-										)
-									: videoJobContract(row.key, row.contract, {
-											frames: row.frames?.map(({ role }) => role),
-											references: row.references ? references.length : undefined,
-											referenceVideo: live.draft.referenceVideo !== undefined,
-											frameAllowance: current.allowance,
-											frameCell: current.frameCell,
-										});
-						await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,video_terms,business_id,save_seconds,contract)
+		const claim = await members
+			.claim(owner, editor, id, draft(resolved, context.saved?.revision ?? 0), async (tx) => {
+				const competing = await tx.get<{ binding: string }>(existing);
+				if (competing) return replay(competing);
+				const time = now();
+				// The key's record and revision, and the feeds, are read again in this transaction.
+				const evidence = await readEvidence(tx, live.key, context.saved?.revision ?? null, time);
+				const revision =
+					evidence.provider === "poyo" ? evidence.record?.revision : evidence.access.revision;
+				const pricing = await feeds(time);
+				// A re-pin, withdrawal or removal during the asynchronous checks also stales
+				// the ordinary settings on this key. Claimed replay has already returned.
+				if (
+					sameQueueKey(live.key, c2Key) &&
+					resolveDerivedVideo(live, rows)?.row.contract !== row.contract
+				)
+					return stale;
+				const current = terms(resolved, evidence, pricing, time);
+				if (
+					!context.saved ||
+					revision !== context.saved.revision ||
+					current.digest !== reviewed ||
+					current.blockers.length
+				)
+					return stale;
+				// Consent is checked after the digest, so an expired known price is stale, not invalid.
+				if (current.requiresConsent && !live.acceptUnknown) return invalid;
+				const until = await nextProviderStart(tx, provider, "submit", time);
+				if (until > time) return { error: "cooldown" as const, until };
+				const save = row.save?.seconds ?? null;
+				const contract =
+					live.key.provider === "toapis" && live.key.route === "POST /v1/videos/generations"
+						? toapisVideoJobContract(
+								{ ...live.key, provider: live.key.provider, route: live.key.route },
+								row.contract,
+								row.basis,
+								// 2.5 flash sends its documented default `output_format: "mp4"` explicitly.
+								row.fixed?.output_format === "mp4" ? "mp4" : undefined,
+								{
+									...(seedanceReferenceKind(row.key) === "image-audio"
+										? { mediaCounts: seedanceImageAudioCounts }
+										: { references: references.length || undefined }),
+									...(uncorrelated
+										? {
+												uncorrelated: true as const,
+												submitObjects: row.submitObjects ?? ["generation.task"],
+											}
+										: row.submitObjects && { submitObjects: row.submitObjects }),
+									...(row.containerNote !== undefined && { containerChecked: true as const }),
+								},
+							)
+						: resolved.provider === "poyo" && resolved.scope === c2Profile
+							? c2Contract(
+									sign,
+									{ id, revision: context.saved.revision, binding },
+									row.contract,
+									resolved.body,
+								)
+							: videoJobContract(row.key, row.contract, {
+									frames: row.frames?.map(({ role }) => role),
+									references: row.references ? references.length : undefined,
+									referenceVideo: live.draft.referenceVideo !== undefined,
+									frameAllowance: current.allowance,
+									frameCell: current.frameCell,
+								});
+				await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,video_terms,business_id,save_seconds,contract)
 						VALUES(${id},${binding},${provider},${context.saved.revision},${row.key.model},${row.key.operation},${JSON.stringify(current.quote)},${Number(live.acceptUnknown)},'submitting',${time},${time + videoClaimWindowMs},${JSON.stringify(statements(current.jobWording))},${business},${save},${contract})`);
-						return { key: context.saved.key, storage: prompts && (await readPromptStorageIn(tx)) };
-					},
-					{ behavior: "immediate" },
-				),
-			)
+				return { key: context.saved.key, storage: prompts && (await readPromptStorageIn(tx)) };
+			})
 			// The save is queued before the claim leaves admission, so shutdown drains it.
 			.then((result) => {
 				if ("storage" in result && result.storage)
@@ -791,20 +795,22 @@ export async function createDerivedVideoQueue(
 			.finally(() => ticket?.leave());
 		// A stale claim answers with a fresh Review, which sends nothing to the provider.
 		if ("error" in claim && claim.error === "stale") {
-			const fresh = await review(owner, live, false);
+			const fresh = await review(owner, live, editor, false);
 			return "token" in fresh ? { error: "stale" as const, review: fresh } : stale;
 		}
 		if (!("key" in claim) || typeof claim.key !== "string") return claim;
 		// Only the transaction that inserted the job can dispatch.
-		if (provider === "poyo") await dispatch(id, claim.key, { provider, body });
-		else if (business !== null || uncorrelated)
-			await dispatch(id, claim.key, {
-				provider,
-				body,
-				business,
-				objects: row.submitObjects,
-				statuses: row.submitStatuses,
-			});
+		await members.dispatch(id, async () => {
+			if (provider === "poyo") await dispatch(id, claim.key, { provider, body });
+			else if (business !== null || uncorrelated)
+				await dispatch(id, claim.key, {
+					provider,
+					body,
+					business,
+					objects: row.submitObjects,
+					statuses: row.submitStatuses,
+				});
+		});
 		return { jobId: id };
 	}
 

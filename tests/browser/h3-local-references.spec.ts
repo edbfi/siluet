@@ -7,6 +7,7 @@ import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider
 import { h3MaxShape } from "../fixtures/video/real-clips";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
 
@@ -191,7 +192,7 @@ test("H3 Max local reference uses its staged shape, requires current consent and
 		await risk.check();
 		await unknown.check();
 		await queue.click();
-		await expect(page).toHaveURL(/\/jobs#job-/);
+		await viewQueuedJob(page);
 		const article = page.getByRole("article");
 		await expect(article.getByText("Completed", { exact: true })).toBeVisible({ timeout: 25_000 });
 		await expect(article).not.toContainText(

@@ -3,6 +3,19 @@ import { studioPanel } from "#styled-system/recipes";
 
 export const styles = {
 	page: css({ maxWidth: "64rem" }),
+	uploads: css({ marginBlockStart: "1.5rem" }),
+	thumbnails: css({
+		display: "flex",
+		gap: "0.5rem",
+		flexWrap: "wrap",
+		"& :is(img,video)": {
+			width: "3rem",
+			height: "3rem",
+			objectFit: "cover",
+			borderRadius: "7px",
+			background: "canvas",
+		},
+	}),
 	intro: css({ marginTop: "0.45rem", color: "muted" }),
 	filters: css({ display: "flex", flexWrap: "wrap", gap: "0.25rem", marginBlockStart: "1rem" }),
 	filter: css({
@@ -37,7 +50,12 @@ export const styles = {
 		justifyContent: "space-between",
 		gap: "0.4rem 1rem",
 	}),
-	heading: css({ font: "650 1.125rem / 1.35 system-ui, sans-serif", letterSpacing: "-0.02em" }),
+	heading: css({
+		overflowWrap: "anywhere",
+		"& a": { color: "accent", textUnderlineOffset: "0.18em" },
+		font: "650 1.125rem / 1.35 system-ui, sans-serif",
+		letterSpacing: "-0.02em",
+	}),
 	state: css({
 		fontSize: "0.875rem",
 		fontWeight: 650,

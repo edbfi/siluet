@@ -15,6 +15,7 @@ import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 test("Kling O3 Image Images: one image quotes 7 credits at 4K, four need unknown-price consent, 3 of 4 save, reopen offline and download each original", async ({
@@ -95,6 +96,7 @@ test("Kling O3 Image Images: one image quotes 7 credits at 4K, four need unknown
 		await expect(queue).toBeEnabled();
 		expect(posts).toEqual([]);
 		await queue.click();
+		await viewQueuedJob(page);
 		const saved = page.getByRole("link", { name: "Open saved images" });
 		await expect(saved).toBeVisible({ timeout: 20_000 });
 		const path = await saved.getAttribute("href");

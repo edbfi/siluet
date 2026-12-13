@@ -10,6 +10,7 @@ import { markedFile } from "../fixtures/local-image";
 import { signedReference } from "../fixtures/reference-edit";
 import { referencePng } from "../fixtures/reference-image";
 import { prompt, withEditStudio } from "./edit-studio-fixture";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 const uploading = {
@@ -59,7 +60,7 @@ test("Activity stays in the shell and shows Ark progress, terminal announcements
 		expect(light).toBe("rgb(255, 255, 255)");
 		await expect(strip.getByRole("link", { name: /Seedream/ })).toHaveAttribute(
 			"href",
-			"/jobs#job-upload-job",
+			"/jobs/upload-job",
 		);
 		await expect(strip.getByRole("link", { name: "and 2 more" })).toHaveAttribute("href", "/jobs");
 		await expect(live).toHaveText(/Uploading · file 1/);
@@ -98,7 +99,7 @@ test("Activity stays in the shell and shows Ark progress, terminal announcements
 		await expect(
 			strip.getByText("1 active · 1 failed", { exact: true }).filter({ visible: true }),
 		).toBeVisible();
-		await expect(failure).toHaveAttribute("href", "/jobs#job-failed");
+		await expect(failure).toHaveAttribute("href", "/jobs/failed");
 		await expect(live).not.toContainText("%");
 		const spoken = await live.locator("span").elementHandle();
 		const priorPolls = polls;
@@ -122,7 +123,7 @@ test("Activity stays in the shell and shows Ark progress, terminal announcements
 		await expect(disclosure).toHaveAttribute("aria-expanded", "true");
 		await page.keyboard.press("Tab");
 		await expect(uncertainLink).toBeFocused();
-		await expect(uncertainLink).toHaveAttribute("href", "/jobs#job-uncertain");
+		await expect(uncertainLink).toHaveAttribute("href", "/jobs/uncertain");
 		await expect(uncertainLink).toContainText("request 2, attempt 1");
 		await page.keyboard.press("Tab");
 		await expect(failure).toBeFocused();
@@ -143,7 +144,7 @@ test("Activity stays in the shell and shows Ark progress, terminal announcements
 	});
 });
 
-test("Jobs filters a mixed Seedream dispatch by its requests and preserves existing activity anchors", async ({
+test("Activity reaches a mixed Seedream dispatch and its attempts beyond the first Jobs page", async ({
 	page,
 }) => {
 	await withEditStudio(page, "poyo", "completed", async ({ origin, restart }) => {
@@ -171,6 +172,10 @@ test("Jobs filters a mixed Seedream dispatch by its requests and preserves exist
 						${now - 500},${now + 119500},NULL,NULL,'dispatch',5,1),
 						('standalone','{}','poyo',1,${quote},'completed','seedream-5.5',${now - 200},${now - 200},
 							${now - 200},${now + 119800},NULL,NULL,NULL,NULL,NULL)`);
+					// Together with standalone, these fill the newest page.
+					await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at)
+						WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<19)
+						SELECT 'newer-' || i,'{}','poyo',1,${quote},'completed','seedream-5.5',${now - 300} FROM n`);
 					const digest = createHash("sha256").update(referencePng).digest("hex");
 					await tx.run(sql`INSERT INTO gallery_image(job_id,state,mime,width,height,size,digest,saved_at)
 						VALUES('saved','saved','image/png',1,1,${referencePng.length},${digest},${now - 200})`);
@@ -186,6 +191,7 @@ test("Jobs filters a mixed Seedream dispatch by its requests and preserves exist
 		const rows = page.locator("main :is(section, article)[id^=job-]");
 		await expect(rows.first()).toHaveAttribute("id", "job-standalone");
 		const dispatch = page.getByRole("region", { name: "Image batch" });
+		await expect(dispatch).toHaveCount(0);
 		await filters.getByRole("link", { name: "Active" }).press("Enter");
 		await expect(dispatch).toBeVisible();
 		await expect(page.locator("#job-standalone")).toBeHidden();
@@ -203,9 +209,9 @@ test("Jobs filters a mixed Seedream dispatch by its requests and preserves exist
 			page
 				.getByRole("region", { name: "Activity" })
 				.getByRole("link", { name: /Failed.*Seedream.*request 5, attempt 1/ }),
-		).toHaveAttribute("href", "/jobs#job-refused");
+		).toHaveAttribute("href", "/jobs/refused");
 		await failure.press("Enter");
-		await expect(page).toHaveURL(`${origin}/jobs#job-failed`);
+		await expect(page).toHaveURL(/\/jobs\?started=\d+&at=dispatch#job-failed$/);
 		await expect(
 			dispatch
 				.getByRole("region", { name: "Request 2" })
@@ -216,8 +222,9 @@ test("Jobs filters a mixed Seedream dispatch by its requests and preserves exist
 			.getByRole("region", { name: "Activity" })
 			.getByRole("link", { name: /Seedream 5.5 dispatch/ });
 		await expect(activeDispatch).toContainText("1 active · 5 requests");
+		await expect(activeDispatch).toHaveAttribute("href", "/jobs/dispatch");
 		await activeDispatch.press("Enter");
-		await expect(page).toHaveURL(`${origin}/jobs#job-dispatch`);
+		await expect(page).toHaveURL(/\/jobs\?started=\d+&at=dispatch#job-dispatch$/);
 		await expect(dispatch).toBeVisible();
 		await expect(activeDispatch).toHaveAttribute("aria-current", "location");
 		await page.setViewportSize({ width: 360, height: 800 });
@@ -231,7 +238,7 @@ test("Jobs filters a mixed Seedream dispatch by its requests and preserves exist
 		});
 		await expect(lost).toBeVisible();
 		await lost.press("Enter");
-		await expect(page).toHaveURL(`${origin}/jobs#job-lost`);
+		await expect(page).toHaveURL(/\/jobs\?started=\d+&at=dispatch#job-lost$/);
 		await expect(
 			dispatch
 				.getByRole("region", { name: "Request 4" })
@@ -299,7 +306,7 @@ test("queueing a reviewed local edit wakes the idle Activity poller in the same 
 		});
 		await queue.press("Enter");
 		await expect.poll(() => polled).toBe(true);
-		await expect(page).toHaveURL(/\/jobs#job-/);
+		await viewQueuedJob(page);
 		await expect(
 			page.getByRole("article").getByRole("link", { name: "Open saved image" }),
 		).toBeVisible({ timeout: 15_000 });
@@ -330,7 +337,9 @@ test("an idle Jobs tab refreshes a failed download saved by another tab", async 
 			const review = await post("/image/review", request);
 			expect(review.ok()).toBe(true);
 			const { token } = (await review.json()) as { token: string };
-			expect((await post("/image/queue", { ...request, token })).ok()).toBe(true);
+			const queued = await post("/image/queue", { ...request, token });
+			expect(queued.ok()).toBe(true);
+			const { jobId } = (await queued.json()) as { jobId: string };
 
 			const jobs = `${origin}/jobs`;
 			const retryTab = await context.newPage();
@@ -349,10 +358,11 @@ test("an idle Jobs tab refreshes a failed download saved by another tab", async 
 			const strip = page.getByRole("region", { name: "Activity" });
 			await expect(row.getByText("Download failed", { exact: true })).toBeVisible();
 			await strip.getByRole("link", { name: /Failed.*Seedream/ }).press("Enter");
+			await expect(page).toHaveURL(`${jobs}/${jobId}`);
 			await expect(row).toBeFocused();
 			let reloads = 0;
 			page.on("request", (request) => {
-				if (new URL(request.url()).pathname === "/jobs/__data.json") reloads++;
+				if (new URL(request.url()).pathname === `/jobs/${jobId}/__data.json`) reloads++;
 			});
 
 			await retryRow.getByRole("button", { name: "Retry download" }).press("Enter");
@@ -483,7 +493,13 @@ for (const stops of [false, true]) {
 			} finally {
 				release.resolve();
 			}
-			await expect(page).toHaveURL(composer.url());
+			const target = new URL(composer.url()).hash;
+			await expect(page).toHaveURL(
+				(url) =>
+					url.pathname === "/jobs" &&
+					url.searchParams.get("at") === target.slice(5) &&
+					url.hash === target,
+			);
 			const batch = page.getByRole("region", { name: "Image batch" });
 			await expect(batch).toBeFocused();
 			if (stops)
@@ -525,7 +541,7 @@ test("Jobs shows the shared file bar and a wait before the first send", async ({
 		const queue = review.getByRole("button", { name: "Queue 1 request" });
 		await expect(queue).toBeEnabled();
 		await queue.press("Enter");
-		await expect(page).toHaveURL(/\/jobs#job-/);
+		await viewQueuedJob(page);
 
 		const strip = page.getByRole("region", { name: "Activity" });
 		const slots = page.getByRole("list", { name: "File uploads" });
@@ -539,10 +555,23 @@ test("Jobs shows the shared file bar and a wait before the first send", async ({
 
 		// Keep the real fixture held before the send while the browser sees backoff, transfer
 		// and confirmation. A wait names the next attempt, not a second sent attempt.
-		const job = new URL(page.url()).hash.slice("#job-".length);
-		let item: UploadActivity | null = {
+		const batch = (await slots.getByRole("link").getAttribute("href"))
+			?.split("?")[0]
+			.split("/")
+			.at(-1);
+		expect(batch).toBeTruthy();
+		const transfer = {
 			...uploading,
-			job,
+			job: new URL(page.url()).pathname.slice("/jobs/".length),
+			file: 1,
+			copy: 1,
+			batch,
+			href: `/jobs/batch/${batch}`,
+			counts: { queued: 0, uploading: 1, submitting: 0, tracking: 0, saving: 0 },
+			members: [],
+		};
+		let item: UploadActivity | null = {
+			...transfer,
 			attempt: 2,
 			wait: "backoff",
 			waitUntil: Date.now() + 10_000,
@@ -554,9 +583,9 @@ test("Jobs shows the shared file bar and a wait before the first send", async ({
 			}),
 		);
 		await expect(slots.getByRole("listitem")).toHaveText(
-			/^Reference 1 · Waiting to retry upload · about \d+ s · 1 of 6 attempts sent\s*$/,
+			/^Reference 1 · Waiting to retry upload · about \d+ s · 1 of 6 attempts sent\s+Copy 1 · assigned · Shared attempts\s*$/,
 		);
-		item = { ...uploading, job, attempt: 2 };
+		item = { ...transfer, attempt: 2 };
 		const bar = slots.getByRole("progressbar", { name: /Reference 1.*Uploading/ });
 		await expect(bar).toHaveAttribute("aria-valuetext", "About 240 of 400 bytes sent");
 		await expect(bar).toHaveAttribute("aria-valuenow", "60");

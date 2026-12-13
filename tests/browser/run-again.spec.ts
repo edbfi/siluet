@@ -906,7 +906,10 @@ for (const leaveView of [false, true]) {
 				route.fulfill({ json: { items: [], recent, overflow: 0 } }),
 			);
 			const firstPoll = page.waitForResponse(`${origin}/activity`);
-			await page.goto(`${origin}/jobs`);
+			// Replay the same route's held data when Activity opens the protected job detail.
+			const path = leaveView ? "/jobs/size" : "/jobs";
+			const data = `**${path}/__data.json*`;
+			await page.goto(`${origin}${path}`);
 			await firstPoll;
 			const job = page.locator("#job-size");
 			await expect(again(page, "size")).toBeVisible();
@@ -914,7 +917,7 @@ for (const leaveView of [false, true]) {
 			await privacy.goto(`${origin}/settings/privacy`);
 			await privacy.getByRole("switch", { name: "Save prompts" }).click();
 			const deletion = await holdResponse(privacy, "**/settings/privacy?/prompts");
-			const oldJobs = await holdResponse(page, "**/jobs/__data.json*");
+			const oldJobs = await holdResponse(page, data);
 			const missing = await holdResponse(page, "**/jobs/size/prompt");
 			const incoming = Promise.withResolvers<void>();
 			const resume = Promise.withResolvers<void>();
@@ -952,7 +955,7 @@ for (const leaveView of [false, true]) {
 					await page.getByRole("link", { name: "Gallery", exact: true }).click();
 					await expect(page.getByRole("heading", { name: "Gallery", exact: true })).toBeVisible();
 					await page.route(
-						"**/jobs/__data.json*",
+						data,
 						async (route) => {
 							incoming.resolve();
 							await resume.promise;
@@ -964,7 +967,7 @@ for (const leaveView of [false, true]) {
 					await incoming.promise;
 				}
 
-				fresh = await holdResponse(page, "**/jobs/__data.json*");
+				fresh = await holdResponse(page, data);
 				missing.release();
 				await processed.evaluate(({ finished }) => finished);
 				if (!leaveView) {
@@ -984,7 +987,7 @@ for (const leaveView of [false, true]) {
 				const missingLabel = job.getByText("Prompt not saved.", { exact: true });
 				if (leaveView) {
 					resume.resolve();
-					await expect(page).toHaveURL(`${origin}/jobs#job-size`);
+					await expect(page).toHaveURL(`${origin}${path}`);
 				}
 				// Deliberately deliver the old Activity response after the 404 and any navigation.
 				oldJobs.release();

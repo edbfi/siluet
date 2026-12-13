@@ -10,6 +10,7 @@ import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 type Submitted = { model: string; input: Record<string, unknown> };
@@ -135,7 +136,7 @@ test("a closed-absent row composes its optional fields and resets, quotes at mos
 		await acknowledgement.check();
 		await expect(hint).toHaveText("Ready to queue.");
 		await queue.click();
-		await page.waitForURL(/\/jobs/);
+		await viewQueuedJob(page);
 		// One POST, without the filtering field.
 		expect(submitted).toEqual([
 			{
@@ -283,7 +284,7 @@ test("mai-image-2.7 asks for the acknowledgement and the consent, queues a custo
 		await consent.check();
 		await expect(hint).toHaveText("Ready to queue.");
 		await queue.click();
-		await expect(page).toHaveURL(/\/jobs/);
+		await viewQueuedJob(page);
 		const open = page.getByRole("article").getByRole("link", { name: "Open saved image" });
 		await expect(open).toBeVisible({ timeout: 20_000 });
 		const path = (await open.getAttribute("href")) ?? "";

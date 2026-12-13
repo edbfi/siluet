@@ -14,6 +14,7 @@ import { startStudio } from "./built-studio";
 import { c2Composer, c2Prompt } from "./c2-composer";
 import { c2Provider, queueC2 } from "./c2-studio";
 import { claimOwner, connectProvider, ownerRequest, signedInPage } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { playAfterSeek } from "./saved-video-playback";
 import { test } from "./studio-test";
 import { originalVideo } from "./text-frame-original";
@@ -259,6 +260,7 @@ test("C2 keeps remembered 720p drafts when a fresh draft gains 1080p", async ({ 
 				generate_audio: sound,
 			});
 			const { jobId } = await (await editor.queue()).json();
+			await viewQueuedJob(page, jobId);
 			saved.push({ jobId, aspect, seconds, sound, input: review.preview.input });
 			await expect(
 				page.locator(`#job-${jobId}`).getByRole("link", { name: "Run again" }),
@@ -282,7 +284,7 @@ test("C2 keeps remembered 720p drafts when a fresh draft gains 1080p", async ({ 
 		});
 		await expect(editor.review).toContainText("Estimated 456 Poyo.ai credits");
 		for (const { jobId, aspect, seconds, sound, input } of saved) {
-			await page.goto(`${origin}/jobs`);
+			await page.goto(`${origin}/jobs/${jobId}`);
 			await page.locator(`#job-${jobId}`).getByRole("link", { name: "Run again" }).click();
 			await expect(editor.prompt).toHaveValue(c2Prompt);
 			if (aspect === "16:9" && seconds === "4" && !sound) {

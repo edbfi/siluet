@@ -1,10 +1,9 @@
+import type { CopySummary } from "../jobs/history";
 import type { ProviderId } from "../providers/connections";
 
 /**
  * The `GET /activity` contract ([upload activity §3](../../../../docs/SPEC-upload-activity.md#3-activity)).
  * The response carries no prompt, filename, URL, key, upload ID or provider text.
- * Slice 2 uses the job-keyed store and existing Jobs anchors. The approved D2 build order
- * (e31c98a, upload activity §9) adds numbered copies with slice 4 and Queue intents with slice 6.
  */
 
 /** SPEC-upload-activity §5: the first attempt and 5 retries. */
@@ -47,8 +46,10 @@ type ActivityBase = {
 /** A file job's upload. The current-file fields are null when no file is in flight. */
 export type UploadActivity = ActivityBase & {
 	phase: UploadPhase;
+	copy?: number;
+	file?: number;
 	files: number;
-	/** The jobs ahead in the provider's line; null when not waiting in it. */
+	/** The upload entries ahead in the provider's line; null when not waiting in it. */
 	ahead: number | null;
 } & ({ [K in keyof ActivityFile]: ActivityFile[K] } | { [K in keyof ActivityFile]: null });
 export type JobActivity = ActivityBase & { phase: JobPhase; progress?: number; hasUploads?: true };
@@ -63,13 +64,26 @@ export type DispatchActivity = Pick<ActivityBase, "provider" | "name" | "since">
 	requests: number;
 	members: DispatchMember[];
 };
-export type ActivityItem = UploadActivity | JobActivity | DispatchActivity;
+export type DraftActivity = (UploadActivity | JobActivity) & {
+	batch: string;
+	href: string;
+	counts: Record<JobPhase | UploadPhase, number>;
+	members: (Pick<ActivityBase, "job" | "since"> & {
+		position: number;
+		phase: JobPhase | UploadPhase;
+		progress?: number;
+	})[];
+};
+export type ActivityItem = UploadActivity | JobActivity | DispatchActivity | DraftActivity;
 
 /** How a job's active work ended. */
 export type RecentPhase = "saved" | "completed" | "failed" | "uncertain";
 /** The cause of a failed Save, for Jobs reconciliation and Activity announcements. */
 export type SaveFailure = "download-failed" | "unsupported" | "webm";
 type RecentJob = {
+	batch?: string;
+	member?: number;
+	href?: string;
 	phase: RecentPhase;
 	job: string;
 	saveFailure?: SaveFailure;
@@ -82,7 +96,16 @@ export type RecentActivity = { name: string; time: number } & (
 	| { phase: "stopped"; dispatch: string; job?: undefined }
 );
 
+export type RecentUpload = {
+	batch: string;
+	file: number;
+	copy: number;
+	time: number;
+	outcome: Exclude<CopySummary["outcome"], "reserved" | "granted" | "uploading" | "retrying">;
+	uncertain: number;
+};
 export type Activity = {
+	recentUploads?: RecentUpload[];
 	items: ActivityItem[];
 	/** Active items past the ones returned. */
 	overflow: number;

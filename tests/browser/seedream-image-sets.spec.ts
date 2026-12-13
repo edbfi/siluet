@@ -19,6 +19,7 @@ import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 /** A member's download: Firefox opens its WebP save in a tab, with no download event. */
@@ -145,6 +146,7 @@ test("Seedream 4 edit Images: refuse references plus images above 15, one image 
 		await expect(queue).toBeEnabled();
 		expect(posts).toEqual([]);
 		await queue.click();
+		await viewQueuedJob(page);
 		const saved = page.getByRole("link", { name: "Open saved images" });
 		await expect(saved).toBeVisible({ timeout: 20_000 });
 		const path = await saved.getAttribute("href");

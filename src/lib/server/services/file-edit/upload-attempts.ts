@@ -26,6 +26,7 @@ import {
 } from "../../providers/upload-post";
 import { unsafeUploadText } from "../diagnostics/links";
 import type { RecordInput } from "../diagnostics/redaction";
+import type { draftAttempts } from "./draft-attempts";
 import { fileSendBoundary } from "./send-boundary";
 import { type UploadProgress, uploadEndpoint } from "./transfer";
 import {
@@ -102,6 +103,7 @@ export class UploadHoldWriteError extends Error {
 }
 
 export type UploadContext = {
+	readonly copy?: ReturnType<typeof draftAttempts>;
 	readonly db: Installation;
 	readonly owner: string;
 	readonly id: string;
@@ -147,12 +149,18 @@ export async function uploadWithRetries(
 	ctx: UploadContext,
 	file: { position: number; stage: StagedMediaDescriptor; bytes: Uint8Array<ArrayBuffer> },
 ): Promise<UploadRun> {
-	const { db, owner, id, provider, now, record } = ctx;
+	const { db, owner, id, provider, now, record, copy } = ctx;
 	const { position, stage, bytes } = file;
 	const phases = fileAttemptStore(db, owner);
 	const endpoint = uploadEndpoint(provider, stage.mime);
 	const bounds = uploadBounds(provider, bytes.length);
-	const base = { position, files: ctx.files, mime: stage.mime, bytes: bytes.length };
+	const base = {
+		position,
+		...(copy && { copy: copy.number }),
+		files: ctx.files,
+		mime: stage.mime,
+		bytes: bytes.length,
+	};
 	// A provider can echo GIF metadata in any response field. Keep only the upload facts
 	// Siluet records or classifies itself, in either preparation mode.
 	const withholdGifResponse = stage.mime === "image/gif";
@@ -258,7 +266,9 @@ export async function uploadWithRetries(
 	 */
 	const charge = (wasSent: boolean) => {
 		const free = !wasSent && now() < (firstTry ?? now()) + unsentRetryMs;
-		if (tries++ > 0 && !free) retries++;
+		const used = tries++ > 0 && !free;
+		if (used) retries++;
+		copy?.count(used);
 		return retries >= sentAttemptLimit - 1;
 	};
 	/** "Stopped before it was sent" fits only a slot with no sent attempt. */
@@ -319,6 +329,8 @@ export async function uploadWithRetries(
 		const crossed = between();
 		if (crossed) return crossed;
 		const until = Math.max(retryAt, gate.hold, gate.window);
+		if (copy && !(await copy.needed(Math.max(until, now()))))
+			return stop(interrupted(), null, null, "cancelled");
 		if (until > time) {
 			// A wait that ends at or past the cap, or an earlier receipt's expiry, stops now.
 			if (until >= capAt) return late();
@@ -344,8 +356,10 @@ export async function uploadWithRetries(
 				(read instanceof UploadTransportError && read.failure === "dns") || facts.failure === "dns";
 			if (!dns) return stop(unreached(), facts, null, "policy");
 			const outcome = transportOutcome("dns", true, false);
-			if (charge(false)) return stop(unreached(), facts, null, "dns", { sent: false });
-			if (!(await phases.dnsBackoff(id, position, now())))
+			const exhausted = charge(false);
+			if (copy && !(await copy.dns(firstTry))) return stop(interrupted(), facts, null, "shutdown");
+			if (exhausted) return stop(unreached(), facts, null, "dns", { sent: false });
+			if (!copy && !(await phases.dnsBackoff(id, position, now())))
 				return stop(interrupted(), facts, null, "shutdown");
 			retryAt = now() + backoffMs(++failures, ctx.random);
 			event("upload.attempt.failed", facts, null, {
@@ -357,7 +371,7 @@ export async function uploadWithRetries(
 		}
 		// 3. The send boundary rechecks the hold, cooldown and window under the lock.
 		const guard = guardFilePost(read, (): BoundaryStop | undefined =>
-			ctx.closing()
+			ctx.closing() || copy?.expired(now())
 				? { reason: "interrupted" }
 				: (ctx.expired() ?? (now() >= capAt ? { reason: "limit" } : undefined)),
 		);
@@ -377,7 +391,12 @@ export async function uploadWithRetries(
 					const next = await nextPoyoUploadStart(tx, at);
 					if (next > at) return { reason: "window", until: next };
 				}
-				if (!(await startFileUpload(tx, id, owner, position, at))) return { reason: "interrupted" };
+				if (
+					!(await (copy
+						? copy.begin(tx, at, firstTry ?? at, tries > 0)
+						: startFileUpload(tx, id, owner, position, at)))
+				)
+					return { reason: "interrupted" };
 				attemptStart = at;
 				if (provider === "poyo") windowStart = await recordPoyoUploadStart(tx, at);
 			},
@@ -398,12 +417,14 @@ export async function uploadWithRetries(
 			{
 				check: guard.check,
 				undo: async (tx, at) => {
-					await undoFileUpload(tx, id, owner, position, at);
+					if (copy) await copy.undo(tx, at);
+					else await undoFileUpload(tx, id, owner, position, at);
 					if (windowStart !== null) await undoPoyoUploadStart(tx, windowStart, at);
 				},
 			},
 		);
 		if (handoff.stop) {
+			copy?.refused();
 			const reason = handoff.stop.reason;
 			// A gate that closed meanwhile is a wait, and the next attempt pins afresh.
 			if (reason === "cooldown" || reason === "hold" || reason === "window") continue;
@@ -522,12 +543,14 @@ export async function uploadWithRetries(
 				sentDetail,
 			);
 		if (
-			!(await phases.retrying(id, position, {
-				uncertain: !unsent,
-				start: attemptStart,
-				end,
-				windowStart,
-			}))
+			!(await (copy
+				? copy.retry(unsent, end, windowStart)
+				: phases.retrying(id, position, {
+						uncertain: !unsent,
+						start: attemptStart,
+						end,
+						windowStart,
+					})))
 		)
 			return stop(interrupted(), facts, numbered, "shutdown", sentDetail);
 		retryAt = end + backoffMs(++failures, ctx.random);

@@ -807,8 +807,7 @@ export function derivedVideoWording(
 			...admittedVideoWording(row, input),
 			...(frame && {
 				samePath: "Seedance 2 Mini uses the uploaded JPEG or PNG as the Starting frame.",
-				acceptance:
-					"I accept the unknown upload charge, the unknown video total and Gallery’s Save limits.",
+				acceptance: "I accept the unknown video total and Gallery’s Save limits.",
 			}),
 		};
 	}

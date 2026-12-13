@@ -3,8 +3,7 @@ export function cacheControl(route: string | null, fromHistory = false) {
 	return route?.startsWith("/gallery/[jobId]/media") ||
 		route === "/image/files/[draft]/[handle]" ||
 		route === "/jobs" ||
-		route === "/jobs/[jobId]/prompt" ||
-		route === "/jobs/prompts/state" ||
+		route?.startsWith("/jobs/") ||
 		(fromHistory && (route === "/image" || route === "/video")) ||
 		route === "/activity"
 		? "private, no-store"

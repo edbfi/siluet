@@ -15,7 +15,9 @@ import { localWebp } from "../fixtures/local-webp";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
+import { uploadConsent } from "./edit-studio-fixture";
 import { claimOwner, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 const taskId = "qwen-local-fixture";
@@ -233,7 +235,7 @@ for (const scenario of [
 			await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
 			const response = await signed;
 			expect(response.ok()).toBe(true);
-			const { files } = await response.json();
+			const { files, quote } = await response.json();
 			const expected = clean ? image.cleaned : image.buffer;
 			expect(files[0].stage).toMatchObject({
 				mime: "image/webp",
@@ -268,8 +270,16 @@ for (const scenario of [
 				]);
 				await expect(queue).toBeDisabled();
 			}
+			await uploadConsent(page).check();
+			await expect(queue).toBeDisabled();
 			await review
-				.getByRole("checkbox", { name: /^I accept the unknown cost of the upload/ })
+				.getByRole("checkbox", {
+					name:
+						quote.status === "unknown"
+							? "I accept the unknown cost of this request."
+							: "I accept the edit estimate. The total cost is unknown.",
+					exact: true,
+				})
 				.check();
 			const queueUrl = `${origin}/image/file-queue`;
 			const [queued] = await Promise.all([
@@ -281,7 +291,7 @@ for (const scenario of [
 			expect(queued.ok()).toBe(true);
 			const { jobId } = await queued.json();
 			expect(jobId).toEqual(expect.any(String));
-			await expect(page).toHaveURL(`${origin}/jobs#job-${encodeURIComponent(jobId)}`);
+			await viewQueuedJob(page, jobId);
 			const job = page.getByRole("article");
 			await expect(job).toHaveCount(1);
 			const library = job.locator("[data-library]");

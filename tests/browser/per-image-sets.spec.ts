@@ -18,6 +18,7 @@ import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 const extensions: Readonly<Record<string, string>> = {
@@ -121,6 +122,7 @@ test("Grok Imagine 2.0 edit Images: the reference is charged once, 3 of 4 save i
 		await expect(page.getByText(/At most/)).toHaveCount(0);
 		await expect(page.getByText("The estimate assumes all 4 images are delivered.")).toBeVisible();
 		await page.getByRole("button", { name: "Queue 1 request" }).click();
+		await viewQueuedJob(page);
 		const saved = page.getByRole("link", { name: "Open saved images" });
 		await expect(saved).toBeVisible({ timeout: 20_000 });
 		const path = await saved.getAttribute("href");

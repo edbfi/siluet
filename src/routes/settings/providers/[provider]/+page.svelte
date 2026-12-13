@@ -1,9 +1,11 @@
 <script lang="ts">
 import { badges, dangerAction, setting } from "#lib/components/settings/settings-styles.ts";
+import { sessionClient } from "#lib/shared/owner/session-client.ts";
 import {
 	type ProviderId,
 	providerStorageRepairMessage,
 } from "#lib/shared/providers/connections.ts";
+import { notifyProviderChange } from "#lib/shared/providers/notices.ts";
 import { providerNames } from "#lib/shared/settings/categories.ts";
 import { applyAction, enhance, type SubmitFunction } from "$app/forms";
 import { refreshAll } from "$app/navigation";
@@ -63,6 +65,7 @@ function save(
 						result.data?.outcome === "superseded" ||
 						result.data?.outcome === "job-warning"
 					) {
+						if (result.type === "success") notifyProviderChange(sessionClient().installation, id);
 						const hadFocus = formElement.contains(document.activeElement);
 						await refreshAll();
 						if (

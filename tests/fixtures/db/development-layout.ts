@@ -51,6 +51,12 @@ export const developmentLayouts = [
 		omitted: [],
 		fingerprint: "9889fa583deafc4655c172716eee07c4c87e02b0abef19bda8592287bbe7917e",
 	},
+	{
+		name: "C2 video colour and codec",
+		version: 9,
+		omitted: [],
+		fingerprint: "9434cf74757b6e48ba8ea187312f8925d8fd9b67cd6e71cf9631cb01b435b479",
+	},
 ];
 
 export async function createDevelopmentLayout(
@@ -74,17 +80,18 @@ export async function createDevelopmentLayout(
 	try {
 		const db = drizzle({ client });
 		for (const entry of ddl) {
-			if (layout.omitted.includes(entry.name)) continue;
-			let statement = entry.sql
-				.replace("version=9", `version=${layout.version}`)
-				.replace(
-					" video_codec TEXT CHECK (video_codec='hevc-main10'), video_colour TEXT CHECK (video_colour IN ('bt709','hlg')),",
-					"",
-				)
-				.replace(
-					" CHECK ((video_codec IS NULL) = (video_colour IS NULL) AND (video_codec IS NULL OR mime='video/mp4')),",
-					"",
-				);
+			if (entry.name.startsWith("draft_") || layout.omitted.includes(entry.name)) continue;
+			let statement = entry.sql.replace("version=10", `version=${layout.version}`);
+			if (layout.version < 9)
+				statement = statement
+					.replace(
+						" video_codec TEXT CHECK (video_codec='hevc-main10'), video_colour TEXT CHECK (video_colour IN ('bt709','hlg')),",
+						"",
+					)
+					.replace(
+						" CHECK ((video_codec IS NULL) = (video_colour IS NULL) AND (video_codec IS NULL OR mime='video/mp4')),",
+						"",
+					);
 			if (layout.version < 8) {
 				if (entry.name === "image_job_file_dispatch") continue;
 				statement = statement

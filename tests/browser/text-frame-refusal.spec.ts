@@ -33,7 +33,7 @@ for (const shortBody of [false, true])
 			({ server } = await connectVideo(page, directory, provider));
 			const origin = server.origin.origin;
 			const { jobId } = await queueClip(page, origin, scenario);
-			await page.goto(`${origin}/jobs#job-${jobId}`);
+			await page.goto(`${origin}/jobs/${jobId}`);
 			await expect(
 				page.locator(`[data-library="${shortBody ? "failed" : "unsupported"}"]`),
 			).toBeVisible({ timeout: shortBody ? 175_000 : 25_000 });

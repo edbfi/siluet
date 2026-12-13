@@ -151,7 +151,7 @@ test("the built log pages older and newer, keeps filters in history and opens sa
 		await expect(copy).toHaveValue(/upload stopped.*rate_limited.*\[token hidden\]/is);
 		await expect(rows.getByRole("link", { name: /View job/ })).toHaveAttribute(
 			"href",
-			`/jobs#job-${job}`,
+			`/jobs/${job}`,
 		);
 		const html = await page.content();
 		for (const secret of [key, prompt, filename, absolutePath]) {

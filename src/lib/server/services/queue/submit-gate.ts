@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { ProviderId } from "../../../shared/providers/connections";
+import { reserveDraftSend } from "../../db/draft-send";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import { nextProviderStart, recordProviderStart, retryTime } from "../../db/provider-gate";
 import type { Submission } from "../../providers/image-job";
@@ -40,6 +41,7 @@ export function createSubmitGate(
 		attempt: number,
 		post: () => Promise<Submission>,
 		reservation: {
+			job?: string;
 			allowed: (tx: InstallationTransaction) => Promise<boolean>;
 			blocked: (
 				tx: InstallationTransaction,
@@ -65,6 +67,10 @@ export function createSubmitGate(
 						if (until > time) {
 							await reservation.blocked(tx, "cooldown", until);
 							return { blocked: "cooldown", until } as const;
+						}
+						if (reservation.job && !(await reserveDraftSend(tx, reservation.job, time))) {
+							await reservation.blocked(tx, "interrupted", null);
+							return { blocked: "interrupted" } as const;
 						}
 						await recordProviderStart(tx, provider, "submit", time);
 						return { send: true } as const;

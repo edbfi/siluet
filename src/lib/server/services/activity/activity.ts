@@ -1,8 +1,10 @@
 import {
 	type Activity,
+	type ActivityFile,
 	type ActivityItem,
 	activityLimit,
 	type DispatchActivity,
+	type DraftActivity,
 	type JobPhase,
 	type RecentActivity,
 	recentWindowMs,
@@ -37,6 +39,18 @@ const idle = {
 	confirming: null,
 } as const;
 
+// A grant owner can send only its immutable numbered assignment for this
+// position. A late byte count must also match its durable attempt marker.
+function copyProgress(
+	entry: ActivityFile | undefined,
+	copy: { file: number; outcome: string; attempts: number },
+) {
+	if (!entry || entry.position !== copy.file) return;
+	if (entry.wait)
+		return copy.outcome !== "uploading" && entry.attempt === copy.attempts + 1 ? entry : undefined;
+	return copy.outcome === "uploading" && entry.attempt === copy.attempts ? entry : undefined;
+}
+
 /**
  * This installation's active work for `GET /activity`: the progress map for files in flight and
  * a bounded read of the jobs. A waiting Save counts only if AutoSave's `readability` check
@@ -52,23 +66,35 @@ export function createActivity(
 		/** Jobs reads its own active uploads when older groups fill the Activity strip. */
 		uploadFor(job: JobSummary): UploadActivity | undefined {
 			if (!job.file || !job.filePhase) return;
-			const entry = progress.read(job.id);
-			if (!entry) return;
-			const next = job.file.slots.find(
-				({ outcome }) => outcome === "unsent" || outcome === "uploading" || outcome === "retrying",
+			if (job.state !== "submitting") return;
+			const grant = job.file.slots.find(
+				({ assignment: c }) => c?.grantedTo && c.settledAt === null,
 			);
+			const assigned = grant?.assignment;
+			if (!assigned && job.file.slots.some((slot) => slot.assignment)) return;
+			const entry = assigned?.grantedTo
+				? copyProgress(progress.read(assigned.grantedTo), assigned)
+				: progress.read(job.id);
+			if (!entry) return;
+			const next =
+				grant ??
+				job.file.slots.find(
+					({ outcome }) =>
+						outcome === "unsent" || outcome === "uploading" || outcome === "retrying",
+				);
 			if (next?.position !== entry.position || (!entry.wait && next.outcome !== "uploading"))
 				return;
-			const phase = uploadPhase(job.filePhase, 1);
+			const phase = grant ? "uploading" : uploadPhase(job.filePhase, 1);
 			if (!phase || phase === "submitting") return;
 			return {
 				job: job.id,
 				provider: job.provider,
 				kind: job.video ? "video" : "image",
 				name: job.modelDisplay.name,
-				since: job.updatedAt,
+				since: assigned?.grantedAt ?? job.updatedAt,
 				files: job.file.slots.length,
 				ahead: job.ahead ?? null,
+				...(assigned && { file: assigned.file, copy: assigned.copy }),
 				phase,
 				...entry,
 			};
@@ -77,6 +103,7 @@ export function createActivity(
 			const rows = await activityRows(db, now(), recentWindowMs, activityLimit, readability);
 			const items: ActivityItem[] = [];
 			const dispatches = new Map<string, DispatchActivity>();
+			const drafts = new Map<string, DraftActivity>();
 			for (const row of rows.items) {
 				const base = {
 					job: row.id,
@@ -91,6 +118,64 @@ export function createActivity(
 						: row.state === "completed"
 							? "saving"
 							: "tracking";
+				if (row.draft && row.member !== null) {
+					const { draft, transfer } = row;
+					const memberPhase =
+						row.state !== "submitting"
+							? phase
+							: row.phase === "waiting"
+								? "queued"
+								: row.phase === "claimed" || row.phase === "uploading" || row.phase === "uploaded"
+									? "uploading"
+									: "submitting";
+					let group = drafts.get(draft);
+					if (!group) {
+						const current = transfer?.granted_to
+							? copyProgress(progress.read(transfer.granted_to), transfer)
+							: undefined;
+						const upload = transfer
+							? {
+									phase: transfer.granted_to ? ("uploading" as const) : ("queued" as const),
+									files: row.files,
+									copy: transfer.copy,
+									ahead: transfer.ahead,
+									...(current ?? idle),
+									file: transfer.file,
+									since: transfer.granted_at ?? transfer.created_at,
+								}
+							: { phase, ...(row.files > 0 && { hasUploads: true as const }) };
+						group = {
+							...base,
+							...upload,
+							batch: draft,
+							href: row.multiple
+								? `/jobs/batch/${encodeURIComponent(draft)}`
+								: `/jobs/${encodeURIComponent(row.id)}`,
+							counts: {
+								queued: row.queued ?? 0,
+								uploading: row.uploading ?? 0,
+								submitting: row.submitting ?? 0,
+								tracking: row.tracking,
+								saving: row.saving,
+							},
+							members: [],
+						};
+						drafts.set(draft, group);
+						items.push(group);
+					}
+					if (row.state !== "rejected" && row.state !== "unknown")
+						group.members.push({
+							job: row.id,
+							since: row.time,
+							position: row.member,
+							phase: memberPhase,
+							...(phase === "tracking" &&
+								row.progress !== null &&
+								row.progress >= 0 &&
+								row.progress <= 100 && { progress: row.progress }),
+						});
+					continue;
+				}
 				if (row.batch_id && row.requests !== null) {
 					let dispatch = dispatches.get(row.batch_id);
 					if (!dispatch) {
@@ -149,6 +234,14 @@ export function createActivity(
 					...details,
 					job: row.id,
 					phase: row.phase,
+					...(row.draft &&
+						row.member !== null && {
+							batch: row.draft,
+							member: row.member,
+							href: row.multiple
+								? `/jobs/batch/${encodeURIComponent(row.draft)}`
+								: `/jobs/${encodeURIComponent(row.id)}`,
+						}),
 					...(row.save_failure && { saveFailure: row.save_failure }),
 					...(row.set_attempt !== null && { setRevision: activitySetRevision(row.set_attempt) }),
 				};
@@ -157,7 +250,12 @@ export function createActivity(
 					: base;
 			});
 			const total = rows.total;
-			return { items, overflow: Math.max(0, total - items.length), recent };
+			return {
+				items,
+				overflow: Math.max(0, total - items.length),
+				recent,
+				...(rows.recentUploads.length && { recentUploads: rows.recentUploads }),
+			};
 		},
 	};
 }

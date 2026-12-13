@@ -8,6 +8,7 @@ import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider
 import { startStudio } from "./built-studio";
 import { prompt, withEditStudio } from "./edit-studio-fixture";
 import { claimOwner, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 const rows = poyoPickerRows;
@@ -280,7 +281,7 @@ async function openEdit(page: Page, origin: string) {
 		review,
 		inspect: review.getByRole("button", { name: "Review request", exact: true }),
 		queue: review.getByRole("button", { name: "Queue 1 request" }),
-		consent: review.getByRole("checkbox", { name: /unknown cost of the upload/ }),
+		consent: review.getByRole("checkbox", { name: /unknown cost .*fallback/ }),
 	};
 }
 
@@ -293,6 +294,7 @@ test("a lost Queue keeps its Retry across a Review-only row, and the Model picke
 		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
 		await inspect.press("Enter");
 		await consent.press("Space");
+		await review.getByRole("checkbox", { name: /unknown cost of the new uploads/ }).check();
 		const bodies: string[] = [];
 		const answer = Promise.withResolvers<void>();
 		let lost = true;
@@ -318,7 +320,7 @@ test("a lost Queue keeps its Retry across a Review-only row, and the Model picke
 		await model.selectOption("seedream-5.5");
 		await expect(status).toContainText("Queue confirmation is unavailable");
 		await review.getByRole("button", { name: "Retry", exact: true }).press("Enter");
-		await expect(page).toHaveURL(/\/jobs/);
+		await viewQueuedJob(page);
 		expect(bodies).toHaveLength(2);
 		expect(bodies[1]).toBe(bodies[0]);
 		await expect.poll(() => fixtures.uploads.length, { timeout: 20_000 }).toBe(1);

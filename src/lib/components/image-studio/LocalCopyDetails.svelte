@@ -51,7 +51,9 @@ const caption = $derived.by(() => {
 	{#if status}
 		<p class={copy.failed ? styles.failure : styles.note}>{status}</p>
 	{/if}
-	{#if copy.stage}
+	{#if copy.pending}
+		<p class={styles.note}>{copy.cleaned ? "Cleaned; re-encoded if rotated" : "Not cleaned"}</p>
+	{:else if copy.stage}
 		{@const stage = copy.stage}
 		<figure class={styles.figure}>
 			<img

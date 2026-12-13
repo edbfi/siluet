@@ -10,6 +10,7 @@ import {
 	signedReference,
 } from "../fixtures/reference-edit";
 import { chooseUrl, prompt, withEditStudio } from "./edit-studio-fixture";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 const buildRoot = process.env.SILUET_TOAPIS_IMAGE_FIXTURE_BUILD;
@@ -48,17 +49,27 @@ for (const operation of ["text-to-image", "reference-image-edit"]) {
 					const response = await reviewing;
 					expect(response.ok()).toBe(true);
 					assertRedacted(await response.text());
-					const terms = await response.json();
-					expect(terms).toMatchObject({
+					const input = response.request().postDataJSON();
+					const reply = await response.json();
+					expect(reply).toMatchObject({
 						token: expect.any(String),
 						quote: { status: "unknown", reason: "rate-unavailable" },
 						access: { state: "listed" },
+						batch: {
+							position: 1,
+							terms: { revision: input.batch.revision, requiresUploadConsent: false, slots: [] },
+						},
 					});
 					await expect(consent).not.toBeChecked();
 					await expect(queue).toBeDisabled();
 					await consent.check();
 					await expect(queue).toBeEnabled();
-					return terms.token;
+					return {
+						...input,
+						batch: { ...input.batch, terms: reply.batch.terms, acceptUploadCost: false },
+						token: reply.token,
+						acceptUnknown: true,
+					};
 				}
 
 				if (edit) {
@@ -74,7 +85,7 @@ for (const operation of ["text-to-image", "reference-image-edit"]) {
 					await expect(queue).toBeDisabled();
 				} else await expect(page.getByText("Use a URL", { exact: true })).toHaveCount(0);
 
-				const token = await acceptReview();
+				const accepted = await acceptReview();
 				await expect(review).toContainText(d4Disclosure("toapis"));
 				await expect(review).toContainText("Gallery saves images up to 20 megapixels");
 				if (edit) {
@@ -98,8 +109,9 @@ for (const operation of ["text-to-image", "reference-image-edit"]) {
 				await queue.click();
 				const queued = await queuing;
 				expect(queued.ok()).toBe(true);
-				expect(queued.request().postDataJSON()).toMatchObject({ token, acceptUnknown: true });
+				expect(queued.request().postDataJSON()).toEqual(accepted);
 				const { jobId } = await queued.json();
+				await viewQueuedJob(page, jobId);
 				const gallery = `/gallery/${jobId}`;
 				await expect(page.getByRole("link", { name: "Open saved image" })).toHaveAttribute(
 					"href",

@@ -555,6 +555,8 @@ $effect(() => {
 				{#key draftVersion}
 					<ImageReview
 						{cancelPrefill}
+						{ratioSource}
+						held={!!reviewOnly}
 						catalog={reviewCatalog}
 						modelId={composer.model === "derived" ? composer.request.model : composer.model}
 						connected={composer.model === "seedream-5.5"

@@ -10,6 +10,7 @@ import { toapisFeed, toapisSnapshot } from "../fixtures/toapis-feed";
 import { h264Aac } from "../fixtures/video/mp4-boxes";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 const model = "seedance-2-mini";
@@ -525,6 +526,11 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 		const review = await reviewRequest(page);
 		const reply = await review.json();
 		const { token, blockers, quote } = reply;
+		const input = review.request().postDataJSON();
+		const draftRequest = {
+			...input,
+			batch: { ...input.batch, terms: reply.batch.terms, acceptUploadCost: false },
+		};
 		if (scalars) {
 			expect(reply.preview).toMatchObject(scalars);
 			await expect(page.getByText(/Seed 0 selected.*no repeatability guarantee/)).toBeVisible();
@@ -600,15 +606,14 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 		if (scalars) {
 			const preview = page.locator("pre").filter({ hasText: model });
 			expect(JSON.parse((await preview.textContent()) ?? "{}")).toMatchObject(scalars);
-			const request = review.request().postDataJSON();
 			const refusals = [
-				{ ...request, acceptUnknown: false },
+				{ ...draftRequest, acceptUnknown: false },
 				{
-					...request,
+					...draftRequest,
 					acceptUnknown: true,
 					draft: {
-						...request.draft,
-						options: { ...request.draft.options, watermark: true },
+						...draftRequest.draft,
+						options: { ...draftRequest.draft.options, watermark: true },
 					},
 				},
 			];
@@ -626,7 +631,7 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 			const preview = page.locator("pre").filter({ hasText: model });
 			await expect(preview).toContainText(frameHost);
 			await expect(preview).not.toContainText("private-");
-			await expect(page.getByText("One clip, zero retries, zero uploads")).toBeVisible();
+			await expect(page.getByText("One clip, zero retries, zero new uploads")).toBeVisible();
 			await expect(page.getByText(/Asset review can keep the task queued/)).toBeVisible();
 			await expect(page.getByText(/1,920 px per edge and 2,073,600 total pixels/)).toBeVisible();
 			await expect(page.getByText(/15 seconds.+1 second for container rounding/)).toBeVisible();
@@ -686,7 +691,6 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 				expect(shownPreview[mode.wire]).toEqual(hidden);
 			}
 			await expect(page.getByText(/1,920 px per edge and 2,073,600 total pixels/)).toBeVisible();
-			const draftRequest = review.request().postDataJSON();
 			const links = references.map(({ url }) => url);
 			const changed = links.map((url, index) =>
 				index === 0 ? url.replace("sig=", "sig=changed-") : url,
@@ -740,9 +744,9 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 		expect(queued.ok()).toBe(true);
 		const request = queued.request().postDataJSON();
 		const { jobId } = await queued.json();
-		const jobs = `${origin}/jobs#job-${jobId}`;
+		const jobs = `${origin}/jobs/${jobId}`;
 		const job = page.locator(`#job-${jobId}`);
-		await expect(page).toHaveURL(jobs);
+		await viewQueuedJob(page, jobId);
 		await expect(
 			job.getByText(outcome === "saved" ? "Completed" : "Job failed", { exact: true }),
 		).toBeVisible({ timeout: 25_000 });

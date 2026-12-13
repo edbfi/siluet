@@ -10,6 +10,7 @@ import { seedanceProvider } from "../fixtures/seedance-provider";
 import { seedanceShape } from "../fixtures/video/real-clips";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 const keys = { listed: providerFixtureKeys.toapis, absent: "fixture-toapis-absent-secret" };
@@ -130,7 +131,7 @@ test("Settings and Review show listed, absent or unknown per exact ToAPIs model,
 			await expect(facts.getByText(listed("doubao-seedream-5-5"))).toBeVisible();
 			await review.getByRole("checkbox", { name: /unknown/i }).check();
 			await queue.press("Enter");
-			await expect(page).toHaveURL(/\/jobs/);
+			await viewQueuedJob(page);
 			const open = page.getByRole("article").getByRole("link", { name: "Open saved image" });
 			await expect(open).toBeVisible({ timeout: 30_000 });
 			saved = (await open.getAttribute("href")) ?? "";
@@ -236,7 +237,7 @@ test("Settings and Review show listed, absent or unknown per exact ToAPIs model,
 			expect(count("/toapis/models")).toBe(imageReads + 1);
 			await review.getByRole("checkbox", { name: /unknown/i }).check();
 			await queue.press("Enter");
-			await expect(page).toHaveURL(/\/jobs/);
+			await viewQueuedJob(page);
 			expect(count("/toapis/submit", "POST")).toBe(2);
 			const videoReads = count("/toapis/video-models");
 			const reopened = await (await post("/video/review", video)).json();

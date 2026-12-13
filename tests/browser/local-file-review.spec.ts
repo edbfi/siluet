@@ -4,8 +4,9 @@ import sharp from "sharp";
 import { cmykJpeg, markedFile } from "../fixtures/local-image";
 import { writeReviewPricing } from "../fixtures/review-pricing";
 import { toapisFeed, toapisSnapshot } from "../fixtures/toapis-feed";
-import { prompt, withEditStudio } from "./edit-studio-fixture";
+import { acceptSeedreamCosts, prompt, uploadConsent, withEditStudio } from "./edit-studio-fixture";
 import { ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 // A JPEG with an APP9 segment the cleaner cannot classify. An original may carry it.
@@ -36,7 +37,6 @@ async function openEdit(page: Page, origin: string) {
 		review,
 		inspect: review.getByRole("button", { name: "Review request", exact: true }),
 		queue: review.getByRole("button", { name: "Queue 1 request" }),
-		consent: review.getByRole("checkbox", { name: /unknown cost of the upload/ }),
 	};
 }
 
@@ -97,15 +97,15 @@ test("a file the cleaner declines is checked unchanged after cleaning is turned 
 
 test("showing the tab with no change keeps an active Review and its consent", async ({ page }) => {
 	await withEditStudio(page, "toapis", "completed", async ({ origin }) => {
-		const { file, inspect, consent, queue } = await openEdit(page, origin);
+		const { file, inspect, queue } = await openEdit(page, origin);
 		await file.setInputFiles(await markedFile("png"));
 		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
 		await inspect.press("Enter");
-		await consent.press("Space");
+		await acceptSeedreamCosts(page);
 		await expect(queue).toBeEnabled();
 		await shown(page);
 		await page.waitForTimeout(300);
-		await expect(consent).toBeChecked();
+		await expect(uploadConsent(page)).toBeChecked();
 		await expect(queue).toBeEnabled();
 	});
 });
@@ -125,13 +125,20 @@ test("an unpriced ToAPIs edit asks for the unknown upload and edit charges", asy
 			}),
 		);
 		const before = fixtures.requests.length;
-		const { file, inspect, consent, queue } = await openEdit(page, origin);
+		const { file, inspect, queue } = await openEdit(page, origin);
 		await file.setInputFiles(await markedFile("png"));
 		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
 		await inspect.press("Enter");
-		await expect(consent).toHaveAccessibleName(
-			"I accept the unknown cost of the upload and the unknown edit charge on the standard route or a fallback.",
-		);
+		await expect(uploadConsent(page)).not.toBeChecked();
+		await uploadConsent(page).check();
+		await expect(queue).toBeDisabled();
+		const edit = page.getByRole("checkbox", {
+			name: "I accept the unknown cost on the standard route or a fallback.",
+			exact: true,
+		});
+		await edit.check();
+		await expect(queue).toBeEnabled();
+		await uploadConsent(page).uncheck();
 		await expect(queue).toBeDisabled();
 		expect(fixtures.requests).toHaveLength(before);
 	});
@@ -141,16 +148,16 @@ test("a setting change after Review prepares the file again and clears consent",
 	page,
 }) => {
 	await withEditStudio(page, "toapis", "completed", async ({ origin, fixtures }) => {
-		const { file, inspect, consent, queue, review } = await openEdit(page, origin);
+		const { file, inspect, queue, review } = await openEdit(page, origin);
 		await file.setInputFiles(await markedFile("jpeg"));
 		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
 		await inspect.press("Enter");
-		await consent.press("Space");
+		await acceptSeedreamCosts(page);
 		await changeElsewhere(page, origin, false);
 		// Queue finds the Review stale, sends nothing and prepares the file under the new setting.
 		await queue.press("Enter");
 		await expect(file).toHaveAccessibleDescription(/File checked · Not cleaned\./);
-		await expect(consent).toHaveCount(0);
+		await expect(uploadConsent(page)).toHaveCount(0);
 		expect(fixtures.uploads).toHaveLength(0);
 		await inspect.press("Enter");
 		await expect(
@@ -159,33 +166,42 @@ test("a setting change after Review prepares the file again and clears consent",
 	});
 });
 
+// Discard the response only after the server has claimed the request.
+async function loseQueueResponses(page: Page, count: number) {
+	const bodies: string[] = [];
+	const jobs: string[] = [];
+	await page.route("**/image/file-queue", async (route) => {
+		bodies.push(route.request().postData() ?? "");
+		const response = await route.fetch();
+		const { jobId } = await response.json();
+		jobs.push(jobId);
+		if (jobs.length <= count) return route.abort();
+		return route.fulfill({ response });
+	});
+	return async () => {
+		expect(jobs[0]).toEqual(expect.any(String));
+		await viewQueuedJob(page, jobs[0]);
+		expect(jobs).toEqual(Array(count + 1).fill(jobs[0]));
+		expect(bodies).toEqual(Array(count + 1).fill(bodies[0]));
+		await expect(page.getByRole("heading", { name: "Job 1 of 1", exact: true })).toBeVisible();
+		await expect(page.getByRole("article")).toHaveCount(1);
+	};
+}
+
 test("a lost Queue response keeps the request, and Retry sends exactly it again", async ({
 	page,
 }) => {
 	await withEditStudio(page, "toapis", "completed", async ({ origin, fixtures }) => {
-		const { file, inspect, consent, queue, review } = await openEdit(page, origin);
+		const { file, inspect, queue, review } = await openEdit(page, origin);
 		await file.setInputFiles(await markedFile("png"));
 		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
 		await inspect.press("Enter");
-		await consent.press("Space");
-		const bodies: string[] = [];
-		let lost = true;
-		await page.route("**/image/file-queue", async (route) => {
-			bodies.push(route.request().postData() ?? "");
-			const response = await route.fetch();
-			if (lost) {
-				lost = false;
-				return route.abort();
-			}
-			return route.fulfill({ response });
-		});
+		await acceptSeedreamCosts(page);
+		const verifyReplay = await loseQueueResponses(page, 1);
 		await queue.press("Enter");
 		await expect(review.getByRole("status")).toContainText("Queue confirmation is unavailable");
 		await review.getByRole("button", { name: "Retry", exact: true }).press("Enter");
-		await expect(page).toHaveURL(/\/jobs/);
-		expect(bodies).toHaveLength(2);
-		expect(bodies[1]).toBe(bodies[0]);
-		await expect(page.getByRole("article")).toHaveCount(1);
+		await verifyReplay();
 		await expect.poll(() => fixtures.uploads.length, { timeout: 20_000 }).toBe(1);
 	});
 });
@@ -194,11 +210,11 @@ test("Retry's answers stay beside Retry and only a definite refusal drops the re
 	page,
 }) => {
 	await withEditStudio(page, "toapis", "completed", async ({ origin, fixtures }) => {
-		const { file, inspect, consent, queue, review } = await openEdit(page, origin);
+		const { file, inspect, queue, review } = await openEdit(page, origin);
 		await file.setInputFiles(await markedFile("png"));
 		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
 		await inspect.press("Enter");
-		await consent.press("Space");
+		await acceptSeedreamCosts(page);
 		const answers: (Parameters<Route["fulfill"]>[0] | "lost")[] = [
 			{ status: 503, contentType: "application/json", body: JSON.stringify({ error: "closing" }) },
 			{ status: 409, body: "" },
@@ -249,7 +265,7 @@ test("Retry's answers stay beside Retry and only a definite refusal drops the re
 		await expect(inspect).toBeEnabled();
 		// A limit refusal is final for a Retry too.
 		await inspect.press("Enter");
-		await consent.press("Space");
+		await acceptSeedreamCosts(page);
 		await queue.press("Enter");
 		await expect(retry).toBeVisible();
 		await retry.press("Enter");
@@ -267,7 +283,7 @@ test("a provider that cannot be reached is reported without preparing the file a
 	page,
 }) => {
 	await withEditStudio(page, "toapis", "completed", async ({ origin, fixtures }) => {
-		const { file, inspect, consent, queue, review } = await openEdit(page, origin);
+		const { file, inspect, queue, review } = await openEdit(page, origin);
 		const staging: string[] = [];
 		page.on("request", (request) => {
 			if (request.method() === "POST" && /\/image\/files\/[^/]+$/.test(request.url()))
@@ -286,17 +302,17 @@ test("a provider that cannot be reached is reported without preparing the file a
 		);
 		await inspect.press("Enter");
 		await expect(review.getByRole("status")).toHaveText(
-			"Review is unavailable. Check the provider connection and try again.",
+			"Review is unavailable. Nothing was sent. Check the provider connection and try again.",
 		);
 		refuseReview = false;
 		await inspect.press("Enter");
-		await consent.press("Space");
+		await acceptSeedreamCosts(page);
 		await page.route("**/image/file-queue", (route) => route.fulfill(unavailable));
 		await queue.press("Enter");
 		await expect(review.getByRole("status")).toHaveText(
 			"Queue is unavailable. Nothing was sent. Check the provider connection and try again.",
 		);
-		await expect(consent).toBeChecked();
+		await expect(uploadConsent(page)).toBeChecked();
 		expect(staging).toHaveLength(1);
 		expect(fixtures.uploads).toHaveLength(0);
 	});
@@ -344,11 +360,11 @@ test("a copy prepared again after a stale Queue shows the current mode while it 
 	page,
 }) => {
 	await withEditStudio(page, "toapis", "completed", async ({ origin, fixtures }) => {
-		const { file, inspect, consent, queue } = await openEdit(page, origin);
+		const { file, inspect, queue } = await openEdit(page, origin);
 		await file.setInputFiles(await markedFile("png"));
 		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
 		await inspect.press("Enter");
-		await consent.press("Space");
+		await acceptSeedreamCosts(page);
 		await changeElsewhere(page, origin, false);
 		const staging = await holdNextStaging(page);
 		await queue.press("Enter");
@@ -368,11 +384,11 @@ test("a renewal that learns of a later change prepares again instead of showing 
 }) => {
 	await withEditStudio(page, "toapis", "completed", async ({ origin, fixtures }) => {
 		await changeElsewhere(page, origin, false);
-		const { file, inspect, consent, queue } = await openEdit(page, origin);
+		const { file, inspect, queue } = await openEdit(page, origin);
 		await file.setInputFiles(await vendorJpeg());
 		await expect(file).toHaveAccessibleDescription(/File checked · Not cleaned\./);
 		await inspect.press("Enter");
-		await consent.press("Space");
+		await acceptSeedreamCosts(page);
 		// Cleaning is turned on elsewhere: Queue finds the Review stale and the file is
 		// prepared again. The renewal's own settings check answers only after cleaning
 		// was turned off again, and the cleaner's refusal arrives after that.
@@ -401,11 +417,11 @@ test("a renewal whose settings check answers after the earlier mode's refusal pr
 }) => {
 	await withEditStudio(page, "toapis", "completed", async ({ origin, fixtures }) => {
 		await changeElsewhere(page, origin, false);
-		const { file, inspect, consent, queue } = await openEdit(page, origin);
+		const { file, inspect, queue } = await openEdit(page, origin);
 		await file.setInputFiles(await vendorJpeg());
 		await expect(file).toHaveAccessibleDescription(/File checked · Not cleaned\./);
 		await inspect.press("Enter");
-		await consent.press("Space");
+		await acceptSeedreamCosts(page);
 		await changeElsewhere(page, origin, true);
 		const read = Promise.withResolvers<void>();
 		await page.route("**/settings/privacy/state", async (route) => {
@@ -425,11 +441,11 @@ test("a renewal whose settings check answers after the earlier mode's refusal pr
 
 test("a refused Retry keeps a newer Review and its consent", async ({ page }) => {
 	await withEditStudio(page, "toapis", "completed", async ({ origin, fixtures }) => {
-		const { file, inspect, consent, queue, review } = await openEdit(page, origin);
+		const { file, inspect, queue, review } = await openEdit(page, origin);
 		await file.setInputFiles(await markedFile("png"));
 		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
 		await inspect.press("Enter");
-		await consent.press("Space");
+		await acceptSeedreamCosts(page);
 		// The Queue request never reaches the server, and its answer is lost.
 		let lost = true;
 		await page.route("**/image/file-queue", (route) => {
@@ -443,36 +459,29 @@ test("a refused Retry keeps a newer Review and its consent", async ({ page }) =>
 		await shown(page);
 		await expect(file).toHaveAccessibleDescription(/File checked · Not cleaned\./);
 		await inspect.press("Enter");
-		await consent.press("Space");
+		await acceptSeedreamCosts(page);
 		await expect(queue).toBeEnabled();
 		const retry = review.getByRole("button", { name: "Retry", exact: true });
 		await retry.press("Enter");
 		await expect(review.getByText("The earlier request was not queued.")).toBeVisible();
 		await expect(retry).toHaveCount(0);
-		await expect(consent).toBeChecked();
+		await expect(uploadConsent(page)).toBeChecked();
 		await expect(queue).toBeEnabled();
 		expect(fixtures.uploads).toHaveLength(0);
 		await queue.press("Enter");
-		await expect(page).toHaveURL(/\/jobs/);
+		await viewQueuedJob(page);
 		await expect.poll(() => fixtures.uploads.length, { timeout: 20_000 }).toBe(1);
 	});
 });
 
 test("Retry after an edit resends the earlier request and says so", async ({ page }) => {
 	await withEditStudio(page, "toapis", "completed", async ({ origin, fixtures }) => {
-		const { file, inspect, consent, queue, review } = await openEdit(page, origin);
+		const { file, inspect, queue, review } = await openEdit(page, origin);
 		await file.setInputFiles(await markedFile("png"));
 		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
 		await inspect.press("Enter");
-		await consent.press("Space");
-		const bodies: string[] = [];
-		await page.route("**/image/file-queue", async (route) => {
-			bodies.push(route.request().postData() ?? "");
-			const response = await route.fetch();
-			// The first answer and the first Retry's answer are lost.
-			if (bodies.length < 3) return route.abort();
-			return route.fulfill({ response });
-		});
+		await acceptSeedreamCosts(page);
+		const verifyReplay = await loseQueueResponses(page, 2);
 		await queue.press("Enter");
 		await expect(review.getByRole("status")).toContainText("Queue confirmation is unavailable");
 		const promptBox = page.getByRole("textbox", { name: "Prompt", exact: true });
@@ -484,11 +493,7 @@ test("Retry after an edit resends the earlier request and says so", async ({ pag
 		await retry.press("Enter");
 		await expect(review.getByText(/^Queue confirmation is unavailable/)).toBeVisible();
 		await retry.press("Enter");
-		await expect(page).toHaveURL(/\/jobs/);
-		expect(bodies).toHaveLength(3);
-		expect(bodies[1]).toBe(bodies[0]);
-		expect(bodies[2]).toBe(bodies[0]);
-		await expect(page.getByRole("article")).toHaveCount(1);
+		await verifyReplay();
 		await expect.poll(() => fixtures.uploads.length, { timeout: 20_000 }).toBe(1);
 	});
 });
@@ -519,16 +524,16 @@ test("showing the tab after a change elsewhere renews the copy and clears an act
 	page,
 }) => {
 	await withEditStudio(page, "toapis", "completed", async ({ origin, fixtures }) => {
-		const { file, inspect, consent, queue } = await openEdit(page, origin);
+		const { file, inspect, queue } = await openEdit(page, origin);
 		await file.setInputFiles(await markedFile("png"));
 		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
 		await inspect.press("Enter");
-		await consent.press("Space");
+		await acceptSeedreamCosts(page);
 		await expect(queue).toBeEnabled();
 		await changeElsewhere(page, origin, false);
 		await shown(page);
 		await expect(file).toHaveAccessibleDescription(/File checked · Not cleaned\./);
-		await expect(consent).toHaveCount(0);
+		await expect(uploadConsent(page)).toHaveCount(0);
 		await expect(queue).toBeDisabled();
 		await expect(inspect).toBeEnabled();
 		expect(fixtures.uploads).toHaveLength(0);
@@ -539,7 +544,7 @@ test("a Review answer that arrives after the copy was prepared again is dropped"
 	page,
 }) => {
 	await withEditStudio(page, "toapis", "completed", async ({ origin }) => {
-		const { file, inspect, consent, queue } = await openEdit(page, origin);
+		const { file, inspect, queue } = await openEdit(page, origin);
 		const staging: string[] = [];
 		page.on("request", (request) => {
 			if (request.method() === "POST" && /\/image\/files\/[^/]+$/.test(request.url()))
@@ -571,7 +576,7 @@ test("a Review answer that arrives after the copy was prepared again is dropped"
 		await page.waitForTimeout(500);
 		expect(staging).toHaveLength(2);
 		await expect(file).toHaveAccessibleDescription(/File checked · Not cleaned\./);
-		await expect(consent).toHaveCount(0);
+		await expect(uploadConsent(page)).toHaveCount(0);
 		await expect(queue).toBeDisabled();
 	});
 });
@@ -580,27 +585,19 @@ test("a claimed request whose answer was lost replays exactly after a change els
 	page,
 }) => {
 	await withEditStudio(page, "toapis", "completed", async ({ origin, fixtures }) => {
-		const { file, inspect, consent, queue, review } = await openEdit(page, origin);
+		const { file, inspect, queue, review } = await openEdit(page, origin);
 		await file.setInputFiles(await markedFile("png"));
 		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
 		await inspect.press("Enter");
-		await consent.press("Space");
-		const bodies: string[] = [];
-		await page.route("**/image/file-queue", async (route) => {
-			bodies.push(route.request().postData() ?? "");
-			const response = await route.fetch();
-			if (bodies.length === 1) return route.abort();
-			return route.fulfill({ response });
-		});
+		await acceptSeedreamCosts(page);
+		const verifyReplay = await loseQueueResponses(page, 1);
 		await queue.press("Enter");
 		await expect(review.getByRole("status")).toContainText("Queue confirmation is unavailable");
 		await changeElsewhere(page, origin, false);
 		await shown(page);
 		await expect(file).toHaveAccessibleDescription(/File checked · Not cleaned\./);
 		await review.getByRole("button", { name: "Retry", exact: true }).press("Enter");
-		await expect(page).toHaveURL(/\/jobs/);
-		expect(bodies).toEqual([bodies[0], bodies[0]]);
-		await expect(page.getByRole("article")).toHaveCount(1);
+		await verifyReplay();
 		await expect.poll(() => fixtures.uploads.length, { timeout: 20_000 }).toBe(1);
 		// The claimed job keeps the cleaned copy it reviewed.
 		const sent = Buffer.from(await fixtures.uploads[0].file.arrayBuffer());

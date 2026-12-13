@@ -22,6 +22,7 @@ import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 test("Kling saves an ordered 2K PNG pair of a series and serves both originals privately after restart", async ({
@@ -98,6 +99,7 @@ test("Kling saves an ordered 2K PNG pair of a series and serves both originals p
 		await expect(queue).toBeDisabled();
 		await page.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
 		await queue.click();
+		await viewQueuedJob(page);
 		const saved = page.getByRole("link", { name: "Open saved image" });
 		await expect(saved).toBeVisible({ timeout: 20_000 });
 		const path = await saved.getAttribute("href");

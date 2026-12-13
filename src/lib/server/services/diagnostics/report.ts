@@ -8,6 +8,7 @@ import {
 	type SupportReport,
 } from "../../../shared/diagnostics/report";
 import { providerNames } from "../../../shared/settings/categories";
+import { type CopyIndex, eventCopy, type ReportCopy } from "../../db/diagnostic-copies";
 import type { StoreOps } from "../../db/diagnostic-store";
 import { endpoints, isRegisteredEndpoint } from "./endpoints";
 import type { Clock } from "./recorder";
@@ -42,6 +43,7 @@ function timeout({ timeoutKind, timeoutMs }: DiagnosticEvent["detail"]) {
 export type ReportSelector = "latest" | { generation: string; id: number };
 export async function selectReport(
 	ops: StoreOps,
+	copies: CopyIndex,
 	generation: string,
 	job: string | undefined,
 	selector: ReportSelector,
@@ -51,12 +53,17 @@ export async function selectReport(
 		if (!job) return "unavailable";
 	} else if (selector.generation !== generation) return "unavailable";
 
-	const anchor = await ops.reportAnchor(job, selector === "latest" ? undefined : selector.id);
+	const anchor = await ops.reportAnchor(
+		copies,
+		job,
+		selector === "latest" ? undefined : selector.id,
+	);
 	if (!anchor) {
 		if (selector !== "latest") return "unavailable";
-		return (await ops.page({ job, limit: 1 })).length ? "no-problem" : "no-events";
+		return (await ops.page({ copies, job, limit: 1 })).length ? "no-problem" : "no-events";
 	}
 	const { first, terminal, earlier, count, lastRequest } = await ops.reportTimeline(
+		copies,
 		anchor,
 		reportRows - 1,
 	);
@@ -66,6 +73,7 @@ export async function selectReport(
 		relatedEvents(anchor, first, terminal, earlier, count),
 		clock,
 		lastRequest,
+		eventCopy(copies, anchor)?.assignment,
 	);
 }
 
@@ -117,6 +125,7 @@ export function buildReport(
 	timeline: ReturnType<typeof relatedEvents>,
 	clock: Clock,
 	lastRequest: DiagnosticEvent = anchor,
+	copy?: ReportCopy["assignment"],
 ): SupportReport {
 	const generated = new Date(clock.now()).toISOString().replace(/\.\d{3}Z$/u, "Z");
 	const { detail } = anchor;
@@ -163,6 +172,12 @@ export function buildReport(
 			`  Error code: ${response.providerCode ?? absent} · Provider reason: ${response.excerpt?.["error.reason"] ?? absent}`,
 			`  Siluet reason: ${detail.reason ?? absent}`,
 			`  File: ${file || absent}`,
+			...(copy
+				? [
+						`  Slot ${copy.file} · Copy ${copy.copy}${copy.replacement ? ` · Replacement reason: ${copy.replacement}` : ""}`,
+						`  Upload outcome: ${copy.outcome} · Uncertain attempts: ${copy.uncertain} · Retries used: ${copy.retries_used}`,
+					]
+				: []),
 			"",
 			"Provider response (excerpt, redacted)",
 			...excerptLines(response),

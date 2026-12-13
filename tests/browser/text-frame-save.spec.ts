@@ -87,7 +87,7 @@ for (const scenario of scenarios) {
 				).toBeChecked({ checked: !seedance });
 			}
 			const { jobId, elapsed } = await queueClip(page, origin, scenario);
-			await page.goto(`${origin}/jobs#job-${jobId}`);
+			await page.goto(`${origin}/jobs/${jobId}`);
 			const link = page.getByRole("link", { name: "Open saved video" });
 			await expect(link).toBeVisible({ timeout: 35_000 });
 			const saveElapsedMs = elapsed();

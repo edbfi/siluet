@@ -1,0 +1,306 @@
+import { filePlaceholder } from "../../../shared/image-studio/file-edit";
+import { parseReferenceUrl } from "../../../shared/image-studio/references";
+import { canonicalJson } from "../../../shared/media-catalog/canonical";
+import { seedreamRoutes } from "../../../shared/media-catalog/registry";
+import { isH3LocalReference } from "../../../shared/video-studio/h3-local-references";
+import { draftHandoffState, startDraftHandoff, stopDraftHandoff } from "../../db/draft-copy";
+import { imageJobStore } from "../../db/image-job-store";
+import type { Installation } from "../../db/installation";
+import { submitCooldown } from "../../db/provider-gate";
+import { isRecord } from "../../providers/connection-check";
+import { guardFilePost, pinFilePost } from "../../providers/file-post";
+import type { Submission } from "../../providers/image-job";
+import { toapisVideoSubmitUrl } from "../../providers/toapis/video";
+import { submitRetryAt } from "../queue/submit-gate";
+import type { createDraftBatches } from "./draft-batches";
+import { draftIdentity, type ResolvedDraft } from "./draft-identity";
+import { receiptUse } from "./receipt";
+import type { FileDispatch } from "./request";
+import { fileSendBoundary, recordEditCooldown } from "./send-boundary";
+import { sendFileEdit, sendFileVideo, sendToapisFileVideo } from "./transfer";
+
+type Batches = Pick<ReturnType<typeof createDraftBatches>, "read">;
+type Request = NonNullable<ReturnType<FileDispatch["build"]>>;
+type State = NonNullable<Awaited<ReturnType<typeof draftHandoffState>>>;
+type Stop = Parameters<typeof stopDraftHandoff>[4];
+export type DraftHandoff = {
+	job: string;
+	batch: string;
+	key: string;
+	/** Capture draftIdentity(draft).fingerprint with the accepted claim, including every role. */
+	fingerprint: string;
+	draft: ResolvedDraft;
+	live: FileDispatch;
+};
+
+const placeholderHost = new URL(filePlaceholder).hostname;
+const unusable = { reason: "unusable" } as const;
+
+function matchesDraft(live: FileDispatch, draft: ResolvedDraft) {
+	return (
+		live.slots.length === draft.slots.length &&
+		live.slots.every((slot, index) => {
+			const accepted = draft.slots[index];
+			return slot.kind === "url"
+				? accepted.kind === "url" && slot.url === accepted.url.trim()
+				: accepted.kind === "file" && canonicalJson(slot.stage) === canonicalJson(accepted.stage);
+		})
+	);
+}
+
+function publicLink(url: string) {
+	const parsed = parseReferenceUrl(url);
+	return parsed && parsed.url === url && parsed.hostname.replace(/\.$/, "") !== placeholderHost;
+}
+
+function fill(
+	{ job, batch, draft, live, fingerprint, key }: DraftHandoff,
+	state: State,
+	batches: Batches,
+	now: number,
+): Stop | { request: Request; urls: string[] } {
+	if (state.key_changed) return { reason: "key-changed" };
+	const { provider } = draft;
+	const identity = draftIdentity(draft);
+	const h3 = isH3LocalReference(draft);
+	if (
+		!key ||
+		identity.fingerprint !== fingerprint ||
+		provider !== state.provider ||
+		provider !== live.input.provider ||
+		state.model !== draft.model ||
+		state.operation !== draft.operation ||
+		state.contract !== draft.contract ||
+		state.revision !== draft.credentialRevision ||
+		state.file_references !== draft.slots.length ||
+		identity.files.length !== state.slots.length ||
+		live.files.length !== state.slots.length ||
+		!matchesDraft(live, draft) ||
+		(live.video === true && provider !== "poyo") ||
+		(live.video === "toapis" && provider !== "toapis") ||
+		h3 !== (live.video === true && !!live.referenceFiles) ||
+		(h3 && live.video === true && !live.validateTemplate?.())
+	)
+		return unusable;
+	const urls = live.slots.map((slot) => (slot.kind === "url" ? slot.url : ""));
+	const seen = new Map<string, number>();
+	for (const [i, slot] of live.slots.entries()) {
+		if (slot.kind !== "url") continue;
+		if (!publicLink(slot.url)) return unusable;
+		const other = seen.get(slot.url);
+		if (other === undefined) seen.set(slot.url, i + 1);
+		else if (!h3) return { reason: "duplicate", slot: i + 1, other };
+	}
+	for (const [i, s] of state.slots.entries()) {
+		const { position, first } = identity.files[i];
+		const file = live.files[i];
+		const slot = live.slots[position - 1];
+		if (
+			s.batch_id !== batch ||
+			s.position !== position ||
+			s.file !== first ||
+			file.position !== position ||
+			slot.kind !== "file" ||
+			canonicalJson(file.stage) !== canonicalJson(slot.stage)
+		)
+			return unusable;
+		if (s.retired === "expired" || (s.expires_at !== null && s.expires_at <= now))
+			return { reason: "expired-link", slot: first };
+		const receipt = batches.read(job, { batch, file: first, copy: s.copy });
+		if (
+			receipt?.kind !== "ready" ||
+			s.retired === "unreadable" ||
+			s.expires_at !== (receipt.expiresAt ?? null)
+		)
+			return { ...unusable, slot: position };
+		const use = receiptUse(provider, receipt, now);
+		if (use === "expired") return { reason: "expired-link", slot: first };
+		if (
+			(use === "first-use-only") !== (s.retired === "first-use") ||
+			(use === "first-use-only" && (h3 || s.granted_to !== job))
+		)
+			return { ...unusable, slot: position };
+		const { url } = receipt;
+		if (
+			typeof url !== "string" ||
+			!publicLink(url) ||
+			url.length > 8192 ||
+			!/^https:\/\//i.test(url) ||
+			new URL(url).port ||
+			(live.accepts && !live.accepts(position, url))
+		)
+			return { ...unusable, slot: position };
+		const other = seen.get(url);
+		if (
+			other !== undefined &&
+			(other !== first ||
+				!live.uploads?.some((u) => u.position === first && u.positions.includes(position)))
+		)
+			return { reason: "duplicate", slot: position, other };
+		seen.set(url, first);
+		urls[position - 1] = url;
+	}
+	const request = live.build(urls);
+	const route = seedreamRoutes[provider];
+	const endpoint = live.video === "toapis" ? toapisVideoSubmitUrl : route.origin + route.path;
+	if (
+		!request ||
+		request.url !== endpoint ||
+		draft.route !== `POST ${new URL(endpoint).pathname}` ||
+		request.body.model !== draft.model ||
+		state.business_id !== ("business" in request ? request.business : null) ||
+		"method" in request !== (live.video === undefined)
+	)
+		return unusable;
+	const fields = "input" in request.body ? request.body.input : request.body;
+	if (!isRecord(fields) || (fields.prompt ?? "") !== draft.prompt) return unusable;
+	return { request, urls };
+}
+
+/** Run only for members with settled copies. The runtime keeps the captured key
+ * through settlement and owns wallet completion, tracking and place release. */
+export function createDraftHandoff(
+	db: Installation,
+	owner: string,
+	batches: Batches,
+	{
+		pin = pinFilePost,
+		edit = sendFileEdit,
+		video = sendFileVideo,
+		toapisVideo = sendToapisFileVideo,
+		now = Date.now,
+		random = Math.random,
+		shutdown,
+		balance,
+	}: {
+		pin?: typeof pinFilePost;
+		edit?: typeof sendFileEdit;
+		video?: typeof sendFileVideo;
+		toapisVideo?: typeof sendToapisFileVideo;
+		now?: () => number;
+		random?: () => number;
+		shutdown?: AbortSignal;
+		balance?: (key: string) => Promise<string | null>;
+	} = {},
+) {
+	const jobs = imageJobStore(db);
+	return async (input: DraftHandoff) => {
+		const member = { ...input };
+		const {
+			job,
+			key,
+			draft: { provider },
+		} = member;
+		const state = await db.use((tx) => draftHandoffState(tx, owner, job));
+		if (!state) return;
+		const stop = async (reason: Stop) => {
+			const stopped = await db.use((c) =>
+				c.transaction((tx) => stopDraftHandoff(tx, owner, job, now(), reason), {
+					behavior: "immediate",
+				}),
+			);
+			if (stopped) return jobs.get(job);
+		};
+		// A rejected template cannot leave a claim waiting indefinitely. Keep
+		// validation failures separate from errors recording the durable boundary.
+		const validate = (current: State, time: number) => {
+			try {
+				return fill(member, current, batches, time);
+			} catch {
+				return unusable;
+			}
+		};
+		if (shutdown?.aborted) return stop({ reason: "interrupted" });
+		const initial = validate(state, now());
+		if ("reason" in initial) return stop(initial);
+		const { request, urls } = initial;
+		// A sharing-only member has no grant. Read outside the send lock and
+		// commit the observation only if this member wins the final boundary.
+		let before: { balance: string; at: number } | undefined;
+		if (provider === "poyo" && balance && state.slots.every((s) => s.granted_to !== job)) {
+			const until = await db.use((tx) => submitCooldown(tx, provider));
+			if (until > now()) return stop({ reason: "cooldown", until });
+			if (shutdown?.aborted) return stop({ reason: "interrupted" });
+			const starting = await balance(key).catch(() => null);
+			if (starting !== null) before = { balance: starting, at: now() };
+			if (shutdown?.aborted) return stop({ reason: "interrupted" });
+		}
+		let read: Awaited<ReturnType<typeof pin>>;
+		try {
+			read = await pin(request.url, 30_000);
+		} catch {
+			return stop({ reason: "destination" });
+		}
+		// The database lease serializes retirement through transport handoff.
+		// Expiry, shutdown and memory eviction can still win after the durable marker.
+		const guard = guardFilePost<Stop>(read, () => {
+			if (shutdown?.aborted) return { reason: "interrupted" };
+			const time = now();
+			for (const slot of state.slots) {
+				if (slot.expires_at !== null && time >= slot.expires_at)
+					return { reason: "expired-link", slot: slot.file };
+				const receipt = batches.read(job, {
+					batch: slot.batch_id,
+					file: slot.file,
+					copy: slot.copy,
+				});
+				if (
+					!receipt ||
+					receipt.url !== urls[slot.position - 1] ||
+					(receipt.expiresAt ?? null) !== slot.expires_at
+				)
+					return { ...unusable, slot: slot.position };
+			}
+		});
+		let withdrawn = false;
+		const handoff = await fileSendBoundary<Submission, Stop>(
+			db,
+			provider,
+			"edit",
+			now,
+			async (tx, time) => {
+				const current = await draftHandoffState(tx, owner, job);
+				if (!current) return { reason: "interrupted" };
+				const checked = validate(current, time);
+				if ("reason" in checked) return checked;
+				if (canonicalJson(request) !== canonicalJson(checked.request)) return unusable;
+				if (!(await startDraftHandoff(tx, owner, job, time, before)))
+					return { reason: "interrupted" };
+			},
+			// Enter the adapter synchronously under the fence. Even a synchronous
+			// throw can lose an acknowledgement and must never reopen the claim.
+			async () =>
+				"business" in request
+					? toapisVideo(key, request, guard.read)
+					: "method" in request
+						? edit(provider, key, request, guard.read)
+						: video(key, request, guard.read),
+			{
+				check: guard.check,
+				undo: async (tx, time) => {
+					withdrawn = await stopDraftHandoff(
+						tx,
+						owner,
+						job,
+						now(),
+						guard.check() ?? { reason: "interrupted" },
+						time,
+					);
+				},
+			},
+		);
+		if (handoff.stop) return withdrawn ? jobs.get(job) : stop(handoff.stop);
+		const result = await handoff.receipt.catch(() => ({ kind: "unknown" }) as const);
+		const until =
+			result.kind === "throttled" ? submitRetryAt(result.retryAfter, now(), 1, random) : 0;
+		if (until) await recordEditCooldown(db, provider, until);
+		return jobs.recordSubmission(
+			job,
+			result,
+			now(),
+			provider === "poyo" ? 2000 : 5000,
+			until,
+			owner,
+		);
+	};
+}

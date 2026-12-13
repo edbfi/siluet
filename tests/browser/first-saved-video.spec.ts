@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { copyFile, cp, mkdir, mkdtemp, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, type Response } from "@playwright/test";
 import { pictureWaitMs } from "../../src/lib/components/gallery/playability";
 import { seedanceOperation } from "../../src/lib/shared/media-catalog/registry";
 import { videoDefaults } from "../../src/lib/shared/video-studio/seedance";
@@ -13,6 +13,7 @@ import { h264Aac, undecodableH264Aac } from "../fixtures/video/mp4-boxes";
 import { seedanceShape } from "../fixtures/video/real-clips";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import {
 	framesShown,
 	noteShown,
@@ -99,7 +100,19 @@ test("video-only key reviews once, saves one video and reopens its original byte
 				page.getByRole("status").filter({ hasText: /ToAPIs listed seedance-2-5 for this key/ }),
 			).toBeVisible();
 			await page.goto(`${origin}/video`);
-			let review: { token: string; blockers: string[] } | undefined;
+			await page.route("**/video/review", (route) => route.continue());
+			const reviewedClaim = async (response: Response) => {
+				const review = await response.json();
+				expect(review.blockers).toEqual([]);
+				const editor = response.request().postDataJSON().batch;
+				return {
+					...input,
+					token: review.token,
+					acceptTerms: true,
+					batch: { ...editor, terms: review.batch.terms, acceptUploadCost: false },
+				};
+			};
+			let click: Awaited<ReturnType<typeof reviewedClaim>> | undefined;
 			for (const width of [1100, 320]) {
 				await page.setViewportSize({ width, height: 800 });
 				const promptField = page.getByRole("textbox", { name: "Prompt" });
@@ -113,7 +126,7 @@ test("video-only key reviews once, saves one video and reopens its original byte
 				await expect(page.getByText("Framing · 9:16")).toBeVisible();
 				const reviewed = page.waitForResponse((r) => new URL(r.url()).pathname === "/video/review");
 				await page.getByRole("button", { name: "Review request" }).press("Enter");
-				review = await (await reviewed).json();
+				click = await reviewedClaim(await reviewed);
 				await expect(page.getByText("1 potentially billable submission")).toBeVisible();
 				await expect(page.getByText(/MP4 files up to 30 seconds, the provider's/)).toBeVisible();
 				expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -121,15 +134,13 @@ test("video-only key reviews once, saves one video and reopens its original byte
 				);
 			}
 
-			if (!review) throw new Error("Review was unavailable.");
-			const click = { ...input, token: review.token, acceptTerms: true };
+			if (!click) throw new Error("Review was unavailable.");
 			expect((await post("/video/queue", { ...click, acceptTerms: false })).status()).toBe(400);
 			expect(
 				(
 					await post("/video/queue", { ...click, draft: { ...draft, prompt: "replacement" } })
 				).status(),
 			).toBe(400);
-			expect(review.blockers).toEqual([]);
 			const button = page.getByRole("button", { name: "Queue 1 request" });
 			await expect(button).toBeDisabled();
 			const acceptance = page.getByRole("checkbox", { name: /I accept/ });
@@ -156,9 +167,9 @@ test("video-only key reviews once, saves one video and reopens its original byte
 				(r) => new URL(r.url()).pathname === "/video/review",
 			);
 			await page.getByRole("button", { name: "Review request" }).press("Enter");
-			const nextReview = await (await replacement).json();
+			const nextReview = await reviewedClaim(await replacement);
 			expect(nextReview.token).not.toBe(click.token);
-			click.token = nextReview.token;
+			click = nextReview;
 			await expect(acceptance).not.toBeChecked();
 			await expect(button).toBeDisabled();
 			await acceptance.press("Space");
@@ -167,7 +178,7 @@ test("video-only key reviews once, saves one video and reopens its original byte
 			const { jobId } = await (await response).json();
 			expect(await duplicate.json()).toEqual({ jobId });
 			expect(posts).toBe(1);
-			await expect(page).toHaveURL(`${origin}/jobs#job-${jobId}`);
+			await viewQueuedJob(page, jobId);
 			await expect(page.getByText("Completed", { exact: true })).toBeVisible({ timeout: 25000 });
 			// Siluet saves the clip without a click.
 			await expect(page.getByRole("button", { name: "Save to Gallery" })).toHaveCount(0);
@@ -299,7 +310,7 @@ async function openSavedClip(page: Page, directory: string, bytes: Buffer) {
 		const { jobId } = await (
 			await post("/video/queue", { ...input, token: review.token, acceptTerms: true })
 		).json();
-		await page.goto(`${origin}/jobs#job-${jobId}`);
+		await page.goto(`${origin}/jobs/${jobId}`);
 		await expect(page.getByText("Completed", { exact: true })).toBeVisible({ timeout: 25000 });
 		await page.getByRole("link", { name: "Open saved video" }).click({ timeout: 20000 });
 		const video = page.getByLabel("Saved video playback");

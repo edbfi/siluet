@@ -15,6 +15,7 @@ import { referenceGif, referencePng } from "../fixtures/reference-image";
 import { writeReviewPricing } from "../fixtures/review-pricing";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 const prompt = "A folded paper fan beside a blue vase, private fixture.";
@@ -185,7 +186,7 @@ for (const path of ["poyo", "toapis", "z-image generate", "z-image edit"] as con
 			);
 			await queue.press("Enter");
 			const submitted = (await click).postDataJSON();
-			await expect(page).toHaveURL(/\/jobs/);
+			await viewQueuedJob(page);
 			const article = page.getByRole("article");
 			await expect(article.getByText("Completed", { exact: true })).toBeVisible({
 				timeout: 20_000,
@@ -440,7 +441,8 @@ for (const point of ["before-dispatch", "after-acceptance"] as const) {
 			expect(replay.status()).toBe(200);
 			expect(await replay.json()).toHaveProperty("jobId");
 			await page.goto(`${origin}/jobs`);
-			await expect(page.getByText("May have been submitted", { exact: true })).toBeVisible();
+			const status = point === "before-dispatch" ? "Not submitted" : "May have been submitted";
+			await expect(page.getByText(status, { exact: true })).toBeVisible();
 			expect(fixture.requests.length).toBe(count);
 			expect(fixture.requests.filter((r) => r.path === "/poyo/submit").length).toBe(
 				point === "before-dispatch" ? 0 : 1,
@@ -496,7 +498,7 @@ test("429 shows the deadline and the next Queue reuses the same token", async ({
 		expect(fixtures.requests.filter((row) => row.path.endsWith("/submit"))).toEqual([]);
 
 		await queue.press("Enter");
-		await expect(page).toHaveURL(/\/jobs#job-/);
+		await viewQueuedJob(page);
 		expect(reviews).toHaveLength(1);
 		expect(queued).toHaveLength(2);
 		expect(queued[1].token).toBe(queued[0].token);

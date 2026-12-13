@@ -33,7 +33,7 @@ export type FileDispatchHandle = ClaimHandle & {
 };
 
 /** An edit's pin takes its deadline; an upload's, its bounds, facts and shutdown. */
-const pinPost: PinPost = (endpoint, bound) =>
+export const pinPost: PinPost = (endpoint, bound) =>
 	typeof bound === "number"
 		? pinFilePost(endpoint, bound)
 		: pinUploadPost(endpoint, bound.bounds, {
