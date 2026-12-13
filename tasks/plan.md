@@ -25,9 +25,9 @@ On 2026-11-26 the owner moved v0.1.0 from a scoped preview to the complete featu
 9. Local keyframe files, and a source-video edit from one local MP4 with a TypeScript MP4 cleaner.
 10. More local image formats, each qualified under the cleanup spec.
 11. Layer decomposition, stored as private files with a database manifest (D3).
-12. Happy Horse, extension (after its spec is re-reviewed) and the remaining documented operations.
+12. Happy Horse, video extension and the remaining documented operations.
 
-Diagnostics and multi-output T2 and T3 proceed alongside, from their approved specs. Upload activity proceeds once the council confirms the batch revisions the owner's choice of the batch mockup (option D2) needs ([tasks](todo.md#v010-the-complete-feature-set)).
+The approved [batch revision](../docs/SPEC-upload-activity.md) ties shared uploads to an unchanged draft. Verify waiting and copy reuse with Jobs and diagnostics before enabling local WAV and MP4 inputs. See the [release checklist](todo.md#v010-the-complete-feature-set) for shipped slices and remaining gates.
 
 ## Phase 4 · coverage closure
 

@@ -1,6 +1,6 @@
 # Catalog engine · remaining-work inventory
 
-Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27, to `31c3c39` on 2026-12-09, to `c7d4ccd` on 2026-12-10 and to `ecfa180` on 2026-12-12, with its OpenAPI specs re-read that day) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
+Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27, to `31c3c39` on 2026-12-09, to `c7d4ccd` on 2026-12-10 and to `ecfa180` on 2026-12-12, with its OpenAPI specs re-read on 2026-12-13) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
 Expanded keys: 749, of which Poyo.ai 373 (17 verified) and ToAPIs 376 (23 verified). Engine slices hold 490, Phase 3 193 and evidence questions 66. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
@@ -414,7 +414,7 @@ On the original base, the mirror gave 85 drift findings before the re-pin and 41
 
 ## Re-pin to `ecfa180`
 
-The 2026-12-12 D2 baseline uses Poyo.ai’s [`ecfa180`](https://github.com/PoyoAPI/poyo-devtools/blob/ecfa1803c30eb12678cc86fac18a51e5ce5fd697/artifacts/capability-catalog.json) (published 2026-12-11, SHA-256 `75893a2f…`). All 277 entries from `c7d4ccd` are unchanged. Of the 289 now listed, 189 are in scope. The price feed and basis already use this revision. The same mirror reports 29 Poyo.ai drift findings before the re-pin and none after.
+The 2026-12-12 D2 baseline uses Poyo.ai’s [`ecfa180`](https://github.com/PoyoAPI/poyo-devtools/blob/ecfa1803c30eb12678cc86fac18a51e5ce5fd697/artifacts/capability-catalog.json) (published 2026-12-11, SHA-256 `75893a2f…`). All 277 entries from `c7d4ccd` are unchanged. Of the 289 now listed, 189 are in scope. The same mirror reports 29 Poyo.ai drift findings before the re-pin and none after.
 
 - All 12 additions have catalog and REST inputs declaring `enable_safety_checker`. The [Describe manual](https://docs.poyo.ai/api-manual/image-series/midjourney-describe.md) (`d587082c…`, line 22) specifies a text description, not media. Its spec stays in the manifest only. The other 11 IDs bring the documented D4 counts to 42 declared, 56 closed-absent, 86 open-absent and three unknown.
 - The [Midjourney manual](https://docs.poyo.ai/api-manual/image-series/midjourney.md) (`5d54ac98…`, lines 39–40) distinguishes text prompts from prompts with images. Blend and Edit take external images. Inpaint, Pan, Remix, Reroll, Upscale, Variation and Zoom require a parent task. [Video](https://docs.poyo.ai/api-manual/video-series/midjourney-video.md) (`7ba82105…`, lines 30–43) starts from a parent selection or one standalone frame, each with or without an end frame. The ledger links all 12 manuals, read on 2026-12-12. All 15 media keys and their 98 options are pending under Phase 3 Midjourney actions. None queues.
@@ -775,9 +775,11 @@ Projection size, measured with a second throwaway script on 2026-11-26: keeping 
 | `31c3c39` | 176 | 171 | 31 | 50 | 90 | 5 |
 | `31c3c39`, OpenAPI 2026-12-10 | 176 | 169 | 31 | 50 | 88 | 7 |
 | `c7d4ccd`, OpenAPI 2026-12-10 | 178 | 173 | 31 | 54 | 88 | 5 |
-| `ecfa180`, OpenAPI 2026-12-12 | 189 | 184 | 42 | 54 | 88 | 5 |
+| `ecfa180`, OpenAPI 2026-12-13 | 189 | 184 | 42 | 54 | 88 | 5 |
 
-On 2026-12-12 the index (`8d4736d3…`) lists 186 specs. The manifest hashes to `26bda520050cba945d88c189b9d994e0256790b2b0ccb6bda7fb0b1d948f1646`; the projection holds 121 distinct inputs in 281,553 bytes.
+On 2026-12-13 the index (`8d4736d3…`) lists 186 specs. The manifest hashes to `816376af61cbaf153d852373d31a9642cb37bdbe977440f9cd7ff3b28369be1c`; the projection holds 121 distinct inputs in 281,553 bytes.
+
+Only the [chat completions](https://docs.poyo.ai/api-manual/chat-series/chat-completions.json) and [OpenAI](https://docs.poyo.ai/api-manual/chat-series/openai.json) hashes changed since December 12. Neither spec lists a media model. The 184 model mappings and their inputs are unchanged. The media catalog stays at `ecfa180`. Both Poyo.ai price feeds pair with their bases at `acf5d25`, which adds only a chat model and leaves all 189 media entries unchanged.
 
 No spec at `747e5d7`: `gpt-image-1-edit-official`, `gpt-image-1-official`, `gpt-image-1.5-edit-official`, `gpt-image-1.5-official`, `veo3.1-extend`, all discovery-only. At `ec73207` also: `recraft-v4.1`, `recraft-v4.1-flash`, `recraft-v4.1-pro`, `recraft-v4.1-pro-vector`, `recraft-v4.1-vector`, `ltx-2.5-fast`, `ltx-2.5-pro`, `sync-lipsync-3`. With the 2026-12-10 specs also: `veo3.1-fast` and `veo3.1-quality`, which Poyo.ai retired that day. At `c7d4ccd` both leave the catalog, and Flux 3.1's four IDs join it with their spec, so the five discovery-only IDs again have none.
 

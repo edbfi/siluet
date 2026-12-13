@@ -82,7 +82,7 @@ import {
 import { sha256 } from "./project";
 import pageReviews from "./sources/page-reviews.json";
 import catalog from "./sources/poyo-ecfa180.json";
-import openapi from "./sources/poyo-openapi-2026-12-12.json";
+import openapi from "./sources/poyo-openapi-2026-12-13.json";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
