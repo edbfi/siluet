@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
 	g14cTextFrameIssuers,
 	historicalSeedanceIssuers,
+	textFrameBudget,
 	textFrameBudgets,
 	textFrameCalibrations,
 	textFrameIssuer,
@@ -200,17 +201,17 @@ test("only a matching issued digest and wire cell give a stored job an exception
 	}
 });
 
-test("arm64 controls derive independent budgets, and missing or oversized verifier measurements fail", () => {
+test("Linux controls derive independent budgets, and missing or oversized verifier measurements fail", () => {
 	const MiB = 1024 * 1024;
-	const peaks = { linuxArm64: 65 * MiB, macOSArm64: 38 * MiB };
+	const peaks = { linuxArm64: 65 * MiB, linuxX64: 38 * MiB };
 	const calibration = {
 		model: "seedance-2",
 		digest: "a".repeat(64),
 		allowances: textFrameIssuer("seedance-2", "a".repeat(64)).allowances,
 		verifier: peaks,
-		automaticSave: { ...peaks, macOSArm64: 100 * MiB },
-		videoDelivery: { linuxArm64: 50 * MiB, macOSArm64: 40 * MiB },
-		mixedDelivery: { linuxArm64: 520 * MiB, macOSArm64: 530 * MiB },
+		automaticSave: { ...peaks, linuxX64: 100 * MiB },
+		videoDelivery: { linuxArm64: 50 * MiB, linuxX64: 40 * MiB },
+		mixedDelivery: { linuxArm64: 520 * MiB, linuxX64: 530 * MiB },
 	} as const;
 	for (const allowances of [
 		[],
@@ -229,8 +230,11 @@ test("arm64 controls derive independent budgets, and missing or oversized verifi
 		textFrameBudgets({ ...calibration, verifier: { ...peaks, linuxArm64: 86 * MiB } }),
 	).toThrow("128 MiB");
 	expect(() =>
-		textFrameBudgets({ ...calibration, mixedDelivery: { ...peaks, macOSArm64: 0 } }),
-	).toThrow("arm64");
+		textFrameBudgets({ ...calibration, mixedDelivery: { ...peaks, linuxX64: 0 } }),
+	).toThrow("text-frame peaks");
+	// HappyWan accepts JSON from the environment, including data outside the typed pins.
+	const oldPeaks = JSON.parse('{"linuxArm64":65000000,"macOSArm64":38000000}');
+	expect(() => textFrameBudget(oldPeaks)).toThrow("text-frame peaks");
 });
 
 test("drift watches the candidate pages and detects changes in the exact BytePlus table rows", () => {

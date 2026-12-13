@@ -37,7 +37,7 @@ export async function reportHappyWan(
 	)
 		throw new Error("HappyWan measurement fixture missed its required bounds.");
 
-	// Collect each workload independently until both arm64 runners have measured this candidate.
+	// Collect each workload independently until both Linux architectures have measured this candidate.
 	const ceiling = 128 * mib;
 	const peaks = scenario === "verifier" ? process.env.SILUET_HAPPYWAN_VERIFIER_PEAKS : undefined;
 	const budgetBytes =

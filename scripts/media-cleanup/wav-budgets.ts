@@ -5,7 +5,7 @@ export const MiB = 1024 * 1024;
 export const wavPreparationMs = 30_000;
 export const wavSizes = [8_000_000, 16_000_000, maxWavAttachedBytes] as const;
 export type WavSize = (typeof wavSizes)[number];
-export const wavRunners = ["linux-x64", "linux-arm64", "darwin-arm64"] as const;
+export const wavRunners = ["linux-x64", "linux-arm64"] as const;
 
 export const wavCase = (clean: boolean, bytes: WavSize) =>
 	`${clean ? "clean" : "original"}-${bytes}` as const;

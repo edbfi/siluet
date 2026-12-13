@@ -1,4 +1,4 @@
-// Uploads 2 W1. WAV-ROUTE-BUDGET lines are collected on both Linux architectures and local Apple Silicon.
+// Uploads 2 W1. WAV-ROUTE-BUDGET lines calibrate both Linux architectures. Apple Silicon checks the ceilings at release.
 // wav-route-budget-figures.json records scope, hosted run {id, head, bun}, and
 // runners keyed by platform-arch, each mapping cases to raw listener peakBytes.
 import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
