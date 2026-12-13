@@ -929,8 +929,8 @@ Each is an evidence question until the named source answers it. G2a re-derives o
 | ToAPIs | Minimum valid combinations and whether an image-only or video-only request is accepted remain unclear. | `viduq3-ad`, `viduq3-drama`, `viduq3-mix` |
 | ToAPIs | Reference-to-SVG acceptance. | `gpt-image-2.6-flare`, `gpt-image-2.6-sunburst` |
 | ToAPIs | Scope of additional reference_images unknown. Page says exactly one input image, yet lists additional refs and seven total; preserve contradiction. Exact image-generation contract unknown despite catalog label. | `grok-imagine-video-1.5-official` |
-| ToAPIs | Shared page does not resolve compatible resolutions or reference modes for every official variant. Person-generation safety setting is distinct from D4. | `Veo3.1-fast-official`, `Veo3.1-lite-official`, `Veo3.1-quality-official` |
-| ToAPIs | Shared response section says model always MiniMax-H3 despite exact request variant IDs. Preserve submitted model independently. Max with disable_nsfw=true also disables prompt expansion. | `MiniMax-H3`, `MiniMax-H3-Highspeed`, `MiniMax-H3-Lite`, `MiniMax-H3-Max` |
+| ToAPIs | Shared page does not specify every combination of resolution, duration and reference mode by variant. metadata.personGeneration is distinct from D4. | `Veo3.1-fast-official`, `Veo3.1-lite-official`, `Veo3.1-quality-official` |
+| ToAPIs | Shared response docs give MiniMax-H3 as an example. Match model to the exact submitted variant ID. The 2026-11-22 listings show all four globally and only standard and Max in China. Account and regional eligibility for disable_nsfw=false remains unknown. | `MiniMax-H3`, `MiniMax-H3-Highspeed`, `MiniMax-H3-Lite`, `MiniMax-H3-Max` |
 | ToAPIs | Standard and draft-stage parameters document D4; acceptance or effect of disable_nsfw on the final draft_task_id request is unknown. | `seedance-2-5` |
 | ToAPIs | The page lists aspect ratios but no pixel bound for Save (45–56). | `muse-image` |
 | ToAPIs | The public catalog lists this exact ID (216), but the Flash generation page does not name it. The Global request and result contract is unverified. | `seedance-2-5-flash-global` |
