@@ -516,6 +516,8 @@ export function createStages(
 						try {
 							await readDetached(stage, reader);
 						} catch {
+							// A cancelled reservation can leave the set during its read.
+							if (copies && only === undefined && !released && !readers.has(index)) continue;
 							return index;
 						}
 					}

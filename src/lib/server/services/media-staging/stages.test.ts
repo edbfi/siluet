@@ -781,7 +781,13 @@ test("a shared WAV stays buffered after the initiating member and attachments le
 });
 
 test("one numbered copy can be cancelled without charging its buffer or dropping another", async () => {
-	const { stages, pool, files } = await setup(5);
+	let drop: (() => Promise<void>) | undefined;
+	let reads = 0;
+	const { stages, pool, files } = await setup(5, {
+		pace: async () => {
+			if (drop && ++reads === 2) await drop();
+		},
+	});
 	const [a] = await stageMany(stages, 1);
 	const b = await stages.put(scope(), png(3, 4, 5));
 	const transfers = new Set<number>();
@@ -801,11 +807,13 @@ test("one numbered copy can be cancelled without charging its buffer or dropping
 	const { held } = result;
 	expect(held.bufferBytes).toBe(3);
 	await stages.revoke(owner.session);
-	await held.releaseStage(1);
+	// Cancel the second copy during its preflight read.
+	drop = () => held.releaseStage(1);
+	expect(await held.check?.()).toBeNull();
+	expect(await held.check?.(1)).toBe(1);
 	expect(await files()).toEqual([a.handle]);
 	expect(pool.used).toBe(a.size);
 	expect(held.bufferBytes).toBe(2);
-	expect(await held.check?.()).toBeNull();
 	expect(held.tryBuffer()).toBeTrue();
 	expect(stages.buffered).toBe(2);
 	await expect(held.next(1)).rejects.toThrow();
