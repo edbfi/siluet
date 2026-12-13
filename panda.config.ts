@@ -10,6 +10,8 @@ function appearanceColor(light: string, dark: string) {
 export default defineConfig({
 	presets: ["@pandacss/preset-base"],
 	preflight: false,
+	// Keep named recipes stable for markup that uses their classes directly.
+	hash: { cssVar: true, className: false },
 	include: ["./src/**/*.{ts,svelte}"],
 	importMap: "#styled-system",
 	outdir: "styled-system",

@@ -385,7 +385,7 @@ export const settingsSlotRecipes = {
 				minBlockSize: "2.75rem",
 				fontSize: "0.875rem",
 				fontWeight: 650,
-				"& input": { margin: 0, padding: 0, accentColor: "var(--colors-accent)" },
+				"& input": { margin: 0, padding: 0, accentColor: "accent" },
 			},
 			// Fixed pictures of each theme, never the page's own tokens: a rail, then a light
 			// half, a dark half, or both for System. Each half is a top bar over a card.
