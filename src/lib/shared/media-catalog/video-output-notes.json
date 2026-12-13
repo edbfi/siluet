@@ -198,6 +198,17 @@
 		}
 	},
 	{
+		"model": "wan2.2-text-to-video-fast",
+		"operation": "text-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/wan-2-2-fast/examples/dragon-warrior-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/wan-2-2-fast/llms.txt",
+			"sha256": "96bd6e76f5f89af540b9fe064f60c4dce3b0ebe77526cc4574625f7bc02c285c"
+		}
+	},
+	{
 		"model": "wan2.5-text-to-video",
 		"operation": "text-to-video",
 		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/wan-2-5/examples/dragon-warrior-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
@@ -382,6 +393,28 @@
 			"kind": "page",
 			"url": "https://poyo.ai/models/flux-3/llms.txt",
 			"sha256": "a0c699dcfa7b344ddf9ec4ff9951ae3805c4e65b9b3c56351bb42ade7addd3b9"
+		}
+	},
+	{
+		"model": "flux-3.1/text-to-video",
+		"operation": "text-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/flux-3-1/examples/e1-viking-longship-f6c7aaed33b0.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/flux-3-1/llms.txt",
+			"sha256": "b357f520c3779979f46f0a008488133ca61e5eb3fa68bd3b1e99b25ad5ebe7c7"
+		}
+	},
+	{
+		"model": "flux-3.1-fast/text-to-video",
+		"operation": "text-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/flux-3-1/examples/e1-viking-longship-f6c7aaed33b0.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/flux-3-1/llms.txt",
+			"sha256": "b357f520c3779979f46f0a008488133ca61e5eb3fa68bd3b1e99b25ad5ebe7c7"
 		}
 	},
 	{

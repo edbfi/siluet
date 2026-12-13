@@ -36,12 +36,15 @@ test("the video composer rows keep today's values and property order", () => {
 	// ecfa180 narrows only Omni 1.1’s image-reference maximum, from seven to six.
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"79c5bcc45626393dc1c35e27282b9710940e176ec18e95fa104c3130c940e683",
+		"0505ca16281731577102f0c2012a73ab841e710dcbdeddb8c7214bbef5b304d2",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"fb1d5d822020caed7747380da4e8c205ef4eb53873795b3f7d12f55194f58afd",
+		"58901d5a3e27398e2a819c92ae0337e4f5b4850fe39b101ede59be328667c0fc",
 	);
 	const added = [
+		"wan2.2-text-to-video-fast text-to-video",
+		"flux-3.1/text-to-video text-to-video",
+		"flux-3.1-fast/text-to-video text-to-video",
 		"grok-imagine-video-1.5 first-frame-to-video",
 		"happy-horse first-frame-to-video",
 		"happy-horse-1.1 first-frame-to-video",
@@ -121,19 +124,19 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// and the three Seedance rows' newly queued operations to Queue, and Kling O3's and Seedance 2.5's
 	// remaining modes name their next missing fact (`ac07fc6b…` and order `1f2392f7…` before; without
 	// the provider, `b6a815b7…` and `c94196b9…`).
-	// ecfa180 adds eleven Review-only Midjourney rows.
+	// ecfa180 adds eleven Review-only Midjourney rows. Wan 2.2 Fast and both Flux 3.1 text IDs join Queue.
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"81c53a71628ce1032dd59a1c3935833270bc5c63512c314cdf7376e1c9ee1fb5",
+		"a253276d1d0dd6ec0ecb3b68a79c0e9fdabedfcbd02e8b53d142ad62a1408b1e",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"ba1504247ef3ea3f64332201cb3a697c4df38e89fce20358ca63efd97768aa9c",
+		"be4ffd8a6a49ceb9f8e240d1c2acf24ae8b94467a4c05a37854208b18f9589da",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"caf88ff5d9f1c3a0541d62e7d83244b5bd6bcfccd13c300488626bba27759042",
+		"7e39bd68a491b4a3ac2daa58dc12360b6d398a571950fea200ec1a2e1c8feafa",
 	);
-	expect(order(rows)).toBe("9487c30f82b0c8c12b72398f99122cf3f668c532af9169eb81135081643a5097");
+	expect(order(rows)).toBe("2ea58e4f9006d33236be05a7a1c4dde6fc59af69d5598ba3e9ded4de5b437ff2");
 });

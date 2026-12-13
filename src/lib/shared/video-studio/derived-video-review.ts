@@ -662,8 +662,7 @@ const galleryLimits = `Gallery saves clips up to ${count(labelFrameLimits.edge)}
 const staysWithPoyo = "A clip outside Gallery's limits is still charged and stays with Poyo.ai.";
 
 /**
- * On a text request whose only frame evidence is a host serving the model under its name, the host
- * and its ceiling, which Poyo.ai does not state; null on every other request.
+ * The maker's expected frame or a named host's ceiling on a text request.
  */
 export function hostBoundStatement(
 	row: Pick<VideoQueueRow, "key" | "cells">,
@@ -671,6 +670,12 @@ export function hostBoundStatement(
 ) {
 	if (row.key.operation !== "text-to-video") return null;
 	const verdict = inputVerdict(row, input);
+	if (
+		verdict.state === "offered" &&
+		verdict.basis.kind === "stated" &&
+		(row.key.model === "flux-3.1/text-to-video" || row.key.model === "flux-3.1-fast/text-to-video")
+	)
+		return `Black Forest Labs lists ${verdict.frame.width} × ${verdict.frame.height} pixels for this setting. Poyo.ai may return a different size. ${galleryLimits} ${staysWithPoyo}`;
 	if (verdict.state !== "offered" || verdict.basis.kind !== "bound" || !verdict.basis.host)
 		return null;
 	return `Poyo.ai does not state this model's frame size. ${verdict.basis.host}, which serves the same model under its name, documents its clips within ${ceiling(verdict.frame)}. ${galleryLimits} ${staysWithPoyo}`;
@@ -791,7 +796,7 @@ export function derivedVideoWording(
 	}
 	const guidance = wanGuidance(row.key) && Array.isArray(input?.reference_video_urls);
 	return {
-		// A row whose model a container check ran on scopes that check instead of "not tested".
+		// A recorded check scopes what was tested on this model.
 		samePath: guidance
 			? `${wanGuidanceModel} is verified with fixtures for public video guidance on this Poyo.ai request path. ${schemaSentence}${row.key.model === wanGuidanceModel ? "" : " Prime was not tested individually."}`
 			: (verifiedSentence(row) ??

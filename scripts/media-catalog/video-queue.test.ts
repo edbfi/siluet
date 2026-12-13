@@ -60,20 +60,20 @@ const derive = (model: string, changes: Partial<RowSources>) =>
 describe("one output per request: per-row model-page evidence", () => {
 	const pages = pinned.pages ?? {};
 	const notes = outputNotes.filter((note) => note.operation === "text-to-video");
-	test("56 page entries on 36 pages, 44 text notes quoting one section verbatim", () => {
+	test("59 page entries on 38 pages, 47 text notes quoting one section verbatim", () => {
 		const entries = Object.entries(modelPages).flatMap(([slug, { models }]) =>
 			models.map((model) => ({ url: modelPageUrl(slug), model })),
 		);
 		// Seedance 1.5 Pro's page and note left at its retirement (31c3c39). MAGI-2's, Kling 3.0's,
 		// 3.0 Turbo's, O3's and 4.0's pages bind their ten IDs (2026-12-10).
-		expect(Object.keys(modelPages)).toHaveLength(36);
+		expect(Object.keys(modelPages)).toHaveLength(38);
 		// G8 T6 adds the six frame-only IDs the pages also document (Flux 3's and Wan's image IDs),
 		// and G8b the three Wan reference IDs. The Kling 2.1, 2.5 Turbo Pro, 2.6, Hailuo 02 and
 		// Hailuo 2.3 pages add seven IDs, Kling 2.1's two frame-only. The MAGI-2, Kling 3.0, 3.0
 		// Turbo, O3 and 4.0 pages add ten. Veo 3.1 Fast's and Quality's entries and notes left at their
 		// retirement (2026-12-10); the Veo 3.1 page binds Lite alone.
-		expect(entries).toHaveLength(56);
-		expect(notes).toHaveLength(44);
+		expect(entries).toHaveLength(59);
+		expect(notes).toHaveLength(47);
 		for (const { url, model } of entries) {
 			const section = pages[url]?.outputs[model]?.["text-to-video"];
 			// G8 also records the frame modes' verdict where the page's rows take frame operations.
@@ -149,9 +149,19 @@ describe("one output per request: per-row model-page evidence", () => {
 			"no evidence of one output: the page's Output Schema is not checked at its pinned hash",
 		);
 	});
-	test("the nine closed-absent rows are evaluated on text-to-video", () => {
+	test("Wan 2.2 Fast's measured Save limit still needs one-output evidence", () => {
+		const model = "wan2.2-text-to-video-fast";
+		const unbound = derive(model, {
+			outputNotes: pinned.outputNotes?.filter((note) => note.model !== model),
+		});
+		expect(queueRow(unbound, "text-to-video")).toBe("no evidence of one output");
+		expect(reviewOnlyReason(unbound)).toBe("Poyo.ai does not document that it returns one video");
+	});
+	test("the closed-absent rows are evaluated on text-to-video", () => {
 		for (const model of [
 			"flux-3-max/text-to-video",
+			"flux-3.1-fast/text-to-video",
+			"flux-3.1/text-to-video",
 			"gemini-omni-1.1-flash",
 			"gemini-omni-1.2-flash",
 			"kling-4.0-flash",
@@ -171,6 +181,8 @@ describe("the video queue projection", () => {
 	test("every firm row with an MP4 example queues: booleans and optional seed qualify on wan3.0 (T8), free text on wan2.5 (T9)", () => {
 		expect(queued.map((entry) => entry.key.model).sort()).toEqual([
 			"flux-3-max/text-to-video",
+			"flux-3.1-fast/text-to-video",
+			"flux-3.1/text-to-video",
 			"flux-3/text-to-video",
 			"gemini-omni-1.1-flash",
 			"gemini-omni-1.2-flash",
@@ -206,6 +218,7 @@ describe("the video queue projection", () => {
 			"veo3.1-lite",
 			"veo3.1-lite-official",
 			"veo3.1-quality-official",
+			"wan2.2-text-to-video-fast",
 			"wan2.5-text-to-video",
 			"wan2.6-text-to-video",
 			"wan2.7-text-to-video",
@@ -262,9 +275,11 @@ describe("the video queue projection", () => {
 	});
 	test("closed-absent text-to-video projects through queueingD4, omitting the D4 field", () => {
 		const closed = queued.filter((entry) => entry.d4.d4 === "closed-absent");
-		// The ten closed-absent rows, after the acknowledgement; MAGI-2 joined on 2026-12-10.
+		// The closed-absent rows, after the acknowledgement; MAGI-2 joined on 2026-12-10.
 		expect(closed.map((entry) => entry.key.model).sort()).toEqual([
 			"flux-3-max/text-to-video",
+			"flux-3.1-fast/text-to-video",
+			"flux-3.1/text-to-video",
 			"gemini-omni-1.1-flash",
 			"gemini-omni-1.2-flash",
 			"kling-4.0-flash",
@@ -296,7 +311,9 @@ describe("the video queue projection", () => {
 		for (const entry of queued) {
 			expect(entry.references).toBeUndefined();
 			expect(entry.gallery).toBeUndefined();
-			expect(entry.save?.basis).toBe("provider");
+			if (entry.key.model === "wan2.2-text-to-video-fast")
+				expect(entry.save).toMatchObject({ basis: "measured", seconds: 5 });
+			else expect(entry.save?.basis).toBe("provider");
 			expect(entry.prompt.maxBytes).toBeGreaterThanOrEqual(entry.prompt.max);
 		}
 		const veo = queued.find((entry) => entry.key.model === "veo3.1-lite");
@@ -509,10 +526,6 @@ describe("the picker with the video composer (T7)", () => {
 			"Poyo.ai's input schema uses forms Siluet does not read yet",
 		);
 		expect(reason("hailuo-02")).toBe(holdSentences.frame);
-		// Its measured Save limit lifts the Save hold; it still lacks one-output evidence.
-		expect(reason("wan2.2-text-to-video-fast")).toBe(
-			"Poyo.ai does not document that it returns one video",
-		);
 		expect(reason("kling-1.6/pro")).toBe(holdSentences.frame);
 	});
 	test("a video row without one-output evidence and without a hold reads 'returns one video'", () => {
@@ -554,7 +567,7 @@ describe("an example output Gallery cannot save holds the row", () => {
 		// Veo 3.1 Fast and Quality left the same day. The four WebM rows joined that day on their
 		// example-container reviews. Hailuo 02 and Kling O3 Standard and Pro joined on host
 		// documentation's frame sizes the same day.
-		expect(queued).toHaveLength(39);
+		expect(queued).toHaveLength(42);
 		for (const entry of queued) {
 			const lifted = webm.includes(entry.key.model);
 			expect([
@@ -563,8 +576,10 @@ describe("an example output Gallery cannot save holds the row", () => {
 			]).toEqual([entry.key.model, true]);
 			expect(row(entry.key.model).examples?.["text-to-video"]).toBe(lifted ? "webm" : "mp4");
 			expect(entry.outputNote === undefined).toBe(!lifted);
-			// Only Lite's own container check scopes its same-path sentence.
-			expect(entry.samePathNote === undefined).toBe(entry.key.model !== "veo3.1-lite-official");
+			// Review scopes Lite's container check and Wan 2.2 Fast's measured length.
+			expect(entry.samePathNote !== undefined).toBe(
+				["veo3.1-lite-official", "wan2.2-text-to-video-fast"].includes(entry.key.model),
+			);
 		}
 	});
 	test("an example file is not a container statement: the four WebM rows queue on their reviews (owner decisions, 2026-12-10)", () => {

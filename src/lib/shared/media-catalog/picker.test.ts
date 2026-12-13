@@ -99,6 +99,8 @@ const videos = poyoPickerRows.filter((row) => row.media === "video");
 // Turbo Pro and 2.6 on those bounds and their model pages' one output.
 const projected = [
 	"flux-3-max/text-to-video",
+	"flux-3.1-fast/text-to-video",
+	"flux-3.1/text-to-video",
 	"flux-3/text-to-video",
 	"gemini-omni-1.1-flash",
 	"gemini-omni-1.2-flash",
@@ -134,6 +136,7 @@ const projected = [
 	"veo3.1-lite",
 	"veo3.1-lite-official",
 	"veo3.1-quality-official",
+	"wan2.2-text-to-video-fast",
 	"wan2.5-text-to-video",
 	"wan2.6-text-to-video",
 	"wan2.7-text-to-video",

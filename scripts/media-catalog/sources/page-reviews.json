@@ -175,7 +175,7 @@
 				"flux-3.1/reference-to-video": ["prompt"],
 				"flux-3.1/text-to-video": ["prompt"]
 			},
-			"note": "Read anonymously on 2026-12-10 when the docs index first listed flux-3-1.json; catalog 31c3c39 did not list the four IDs, and c7d4ccd, published later that day, lists them. Re-read the manual on 2026-12-11. It requires a non-empty prompt (line 53) but states no limit. Its Output section (line 70) reads \"A finished task returns an MP4 video file at 24 fps with a synchronized audio track included in every generated video.\" It states no count and the input has no count field, so no one-output evidence is recorded."
+			"note": "Read anonymously on 2026-12-10 when the docs index first listed flux-3-1.json; catalog 31c3c39 did not list the four IDs, and c7d4ccd, published later that day, lists them. Re-read the manual on 2026-12-11. It requires a non-empty prompt (line 53) but states no limit. Its Output section (line 70) reads \"A finished task returns an MP4 video file at 24 fps with a synchronized audio track included in every generated video.\" It states no count and the input has no count field. Both text IDs bind the one-file example on the model page under G7."
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/flux-3.md",
@@ -1446,6 +1446,41 @@
 			},
 			"watched": "nano-banana-3 4K and 8K rates",
 			"note": "Its Pricing (lines 20–23) says \"4K: 9 credits ($0.045) per image\" and \"8K: 18 credits ($0.090) per image\", against the catalog's 10 and 30, so Nano Banana 3 stays unpriced until Poyo.ai reconciles them. Its Output Schema holds one image example and is checked as an image page's; no output note binds it, since the docs page's sentence carries the count."
+		},
+		{
+			"url": "https://poyo.ai/models/wan-2-2-fast/llms.txt",
+			"sha256": "96bd6e76f5f89af540b9fe064f60c4dce3b0ebe77526cc4574625f7bc02c285c",
+			"accessed": "2026-12-13",
+			"silent": {},
+			"outputs": {
+				"wan2.2-text-to-video-fast": {
+					"text-to-video": "### Output Schema\n\nSubmit returns a `task_id`. Poll `GET /api/generate/status/{task_id}` until `status` is `finished` or `failed`. Completed media is in `data.files`.\n\nResponse fields:\n\n- `code` (`CodeEnum`, required):\n  Business status code. `200` means success; any other value means the request failed. Always check this field: some validation errors return HTTP 200 with `code: 400` in the body.\n  \n  - `200`: Success\n  - `400`: Invalid request parameters\n  - `401`: Missing or invalid API key\n  - `402`: Insufficient credits\n  - `403`: Permission denied\n  - `404`: Resource not found\n  - `408`: Request timeout\n  - `429`: Rate limit exceeded\n  - `500`: Internal server error\n  - `502`: Upstream service error\n  - `503`: Service unavailable\n  \n  See [Error Codes](/api-manual/error-codes) for details.\n  - Options: `200`, `400`, `401`, `402`, `403`, `404`, `408`, `429`, `500`, `502`, `503`\n  - Examples: `200`\n- `data` (`object`, required):\n\nExample Response:\n\n```json\n{\n  \"code\": 200,\n  \"data\": {\n    \"task_id\": \"task_example\",\n    \"status\": \"finished\",\n    \"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/wan-2-2-fast/examples/dragon-warrior-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]\n  }\n}\n```\n"
+				}
+			},
+			"outputSchema": {
+				"sha256": "96bd6e76f5f89af540b9fe064f60c4dce3b0ebe77526cc4574625f7bc02c285c",
+				"problems": []
+			},
+			"note": "Output Schema read by hand: one model-level section on a page naming the text ID. Its example holds one video, `dragon-warrior-output.mp4`, with no mode in the name. No output shape varies by mode and no text-mode prose promises several outputs. The playground labels its 1x control \"Select batch run count\". The text schema has no count field."
+		},
+		{
+			"url": "https://poyo.ai/models/flux-3-1/llms.txt",
+			"sha256": "b357f520c3779979f46f0a008488133ca61e5eb3fa68bd3b1e99b25ad5ebe7c7",
+			"accessed": "2026-12-13",
+			"silent": {},
+			"outputs": {
+				"flux-3.1/text-to-video": {
+					"text-to-video": "### Output Schema\n\nSubmit returns a `task_id`. Poll `GET /api/generate/status/{task_id}` until `status` is `finished` or `failed`. Completed media is in `data.files`.\n\nResponse fields:\n\n- `code` (`CodeEnum`, required):\n  Business status code. `200` means success; any other value means the request failed. Always check this field: some validation errors return HTTP 200 with `code: 400` in the body.\n  \n  - `200`: Success\n  - `400`: Invalid request parameters\n  - `401`: Missing or invalid API key\n  - `402`: Insufficient credits\n  - `403`: Permission denied\n  - `404`: Resource not found\n  - `408`: Request timeout\n  - `429`: Rate limit exceeded\n  - `500`: Internal server error\n  - `502`: Upstream service error\n  - `503`: Service unavailable\n  \n  See [Error Codes](/api-manual/error-codes) for details.\n  - Options: `200`, `400`, `401`, `402`, `403`, `404`, `408`, `429`, `500`, `502`, `503`\n  - Examples: `200`\n- `data` (`object`, required):\n\nExample Response:\n\n```json\n{\n  \"code\": 200,\n  \"data\": {\n    \"task_id\": \"task_example\",\n    \"status\": \"finished\",\n    \"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/flux-3-1/examples/e1-viking-longship-f6c7aaed33b0.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]\n  }\n}\n```\n"
+				},
+				"flux-3.1-fast/text-to-video": {
+					"text-to-video": "### Output Schema\n\nSubmit returns a `task_id`. Poll `GET /api/generate/status/{task_id}` until `status` is `finished` or `failed`. Completed media is in `data.files`.\n\nResponse fields:\n\n- `code` (`CodeEnum`, required):\n  Business status code. `200` means success; any other value means the request failed. Always check this field: some validation errors return HTTP 200 with `code: 400` in the body.\n  \n  - `200`: Success\n  - `400`: Invalid request parameters\n  - `401`: Missing or invalid API key\n  - `402`: Insufficient credits\n  - `403`: Permission denied\n  - `404`: Resource not found\n  - `408`: Request timeout\n  - `429`: Rate limit exceeded\n  - `500`: Internal server error\n  - `502`: Upstream service error\n  - `503`: Service unavailable\n  \n  See [Error Codes](/api-manual/error-codes) for details.\n  - Options: `200`, `400`, `401`, `402`, `403`, `404`, `408`, `429`, `500`, `502`, `503`\n  - Examples: `200`\n- `data` (`object`, required):\n\nExample Response:\n\n```json\n{\n  \"code\": 200,\n  \"data\": {\n    \"task_id\": \"task_example\",\n    \"status\": \"finished\",\n    \"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/flux-3-1/examples/e1-viking-longship-f6c7aaed33b0.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]\n  }\n}\n```\n"
+				}
+			},
+			"outputSchema": {
+				"sha256": "b357f520c3779979f46f0a008488133ca61e5eb3fa68bd3b1e99b25ad5ebe7c7",
+				"problems": []
+			},
+			"note": "Output Schema read by hand: both text IDs share one model-level Output Schema. Its only example holds one video, `e1-viking-longship-f6c7aaed33b0.mp4`, in `files`. Neither mode has a count field or promises several outputs. The playground at https://poyo.ai/models/flux-3-1 shows “Run 1x” with “Select batch run count” (2026-12-13). The manual (`flux-3-1.md`, line 70) states MP4 at 24 fps with synchronized audio."
 		}
 	]
 }

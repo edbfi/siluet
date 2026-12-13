@@ -772,6 +772,52 @@ const seedance2 = ["seedance-2"];
 
 /** Frames a vendor, Poyo.ai or a measured clip states for a tier and ratio. */
 export const statedFrames: readonly StatedFrame[] = [
+	// The Poyo.ai manual matches BFL's hd at 720p 16:9. Use the maker's hd/fhd
+	// grid for the two text modes only, with no Flux 3 Gallery allowances.
+	...(
+		[
+			["16:9", 1280, 704, 1920, 1088],
+			["9:16", 704, 1280, 1088, 1920],
+			["1:1", 960, 960, 1440, 1440],
+			["21:9", 1440, 608, 2176, 928],
+			["2:1", 1344, 672, 2016, 1024],
+			["4:3", 1088, 800, 1632, 1216],
+			["3:4", 800, 1088, 1216, 1632],
+			["9:21", 608, 1440, 928, 2176],
+		] as const
+	).flatMap(([ratio, w, h, fw, fh]) => {
+		const models = ["flux-3.1/text-to-video", "flux-3.1-fast/text-to-video"];
+		const sources = [
+			{
+				url: "https://docs.bfl.ml/flux_3_1/flux31_video_overview.md",
+				accessedAt: "2026-12-13",
+				quote: `| \`${ratio}\` | ${w} × ${h} | ${fw} × ${fh} |`,
+				sha256: "4c58de26936ed52b12c1b637845e45eb9289e8c03312d1c60d351b6c3fed2c8d",
+			},
+		];
+		return [
+			{
+				models,
+				tier: "720p",
+				ratio,
+				width: w,
+				height: h,
+				sources:
+					ratio === "16:9"
+						? [
+								...sources,
+								{
+									url: "https://docs.poyo.ai/api-manual/video-series/flux-3-1.md",
+									accessedAt: "2026-12-13",
+									quote: "For `16:9` output at `720p`, the rendered frame size is `1280×704`.",
+									sha256: "6883359812f9bceb4b1783087e448fea14eaa119046121b87c25de5961c2c866",
+								},
+							]
+						: sources,
+			},
+			{ models, tier: "1080p", ratio, width: fw, height: fh, sources },
+		];
+	}),
 	...(
 		[
 			["21:9", 2176, 928],

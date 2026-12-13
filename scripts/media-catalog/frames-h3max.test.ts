@@ -94,12 +94,12 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		expect(typeof built === "object" && built.frames?.length).toBe(1);
 	});
 
-	test("the 39 text-to-video contract digests include the G14c text qualifications", () => {
+	test("the 42 text-to-video contract digests include the G14c text qualifications", () => {
 		const server = JSON.parse(readFileSync(videoQueuePath, "utf8")) as {
 			rows: { key: { operation: string }; contract: string }[];
 		};
 		const text = server.rows.filter(({ key }) => key.operation === "text-to-video");
-		expect(text).toHaveLength(39);
+		expect(text).toHaveLength(42);
 		// The contract digests of the rows, joined in order: main's at 7ab9d54a, then G16 T4's,
 		// which starts 18 of them on their largest tier (largest-output.test.ts lists them),
 		// G14b, which qualifies two Seedance 2 text cells on a single row, and the five text rows
@@ -116,11 +116,12 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// then queue Hailuo 02's and Kling O3 Standard's and Pro's text (`0e8045a6…` before).
 		// G14c opens five text cells on the Seedance 2 and FLUX 3 contracts (`bfd840e7…` before).
 		// ecfa180 rebinds Omni 1.1’s text contract to the narrower REST input.
+		// Wan 2.2 Fast, Flux 3.1 and Flux 3.1 Fast add their text contracts under G7 (f9086559… before).
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("f90865592f6df60ef263c6bfb4265423c0548daa44d90cdcb9d9d4c8cd063c9e");
+		).toBe("94e9bf53ded7ffc44321618c580cf3b59c46564c01d4094f40ec9df9ed348d6b");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

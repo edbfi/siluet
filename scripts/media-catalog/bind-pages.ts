@@ -53,6 +53,10 @@ export const modelPages: Readonly<Record<string, ModelPage>> = {
 		models: ["happy-horse-1.1"],
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `text-to-video-example.mp4`, a text-to-video example; no text-mode sentence promises several outputs.",
 	},
+	"wan-2-2-fast": {
+		models: ["wan2.2-text-to-video-fast"],
+		note: 'Output Schema read by hand: one model-level section on a page naming the text ID. Its example holds one video, `dragon-warrior-output.mp4`, with no mode in the name. No output shape varies by mode and no text-mode prose promises several outputs. The playground labels its 1x control "Select batch run count". The text schema has no count field.',
+	},
 	"wan-2-5": {
 		models: ["wan2.5-text-to-video"],
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `dragon-warrior-output.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
@@ -90,6 +94,10 @@ export const modelPages: Readonly<Record<string, ModelPage>> = {
 	"flux-3": {
 		models: ["flux-3/text-to-video", "flux-3/image-to-video", "flux-3/first-last-frame-to-video"],
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `text-to-video-output.mp4`, a text-to-video example; no text-mode sentence promises several outputs.",
+	},
+	"flux-3-1": {
+		models: ["flux-3.1/text-to-video", "flux-3.1-fast/text-to-video"],
+		note: "Output Schema read by hand: both text IDs share one model-level Output Schema. Its only example holds one video, `e1-viking-longship-f6c7aaed33b0.mp4`, in `files`. Neither mode has a count field or promises several outputs. The playground at https://poyo.ai/models/flux-3-1 shows “Run 1x” with “Select batch run count” (2026-12-13). The manual (`flux-3-1.md`, line 70) states MP4 at 24 fps with synchronized audio.",
 	},
 	"flux-3-max": {
 		models: ["flux-3-max/text-to-video", "flux-3-max/image-to-video"],

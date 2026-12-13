@@ -796,7 +796,10 @@ function buildQueueRow(
 	if (video && !save) return "no Save bound";
 	// A lifted example-output hold: Review says what the documentation and checks show instead.
 	const lifted = video ? liftedExample(row, operation) : undefined;
-	const checkScope = lifted && exampleContainerCheckScope(lifted, row.model, operation);
+	const checkScope =
+		save?.basis === "measured"
+			? "Siluet measured the length of one clip from this model. Its options were not tested individually."
+			: lifted && exampleContainerCheckScope(lifted, row.model, operation);
 	// A video prompt: its documented code points and 4 bytes each, else the 4,000-byte envelope.
 	// A shorter limit a reviewed rule states for this operation applies (PixVerse's 2,048, G8).
 	const promptLength = narrowedDomain(row, prompt, operation).maxLength;

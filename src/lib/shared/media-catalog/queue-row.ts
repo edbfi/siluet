@@ -387,7 +387,7 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	readonly price?: QueuePrice;
 	/** Review shows the Gallery size statement: no derived image request bounds its output. Image rows only. */
 	readonly gallery?: true;
-	/** A video row's Save limit (D6): the documented maximum duration, with the provider's words. */
+	/** A video row's documented or measured Save limit (D6) and its evidence. */
 	readonly save?: QueueSave;
 	/**
 	 * Review's sentence on a video row's output container where Poyo.ai states none and its model
@@ -396,8 +396,8 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	 */
 	readonly outputNote?: string;
 	/**
-	 * Review's scope for a lifted row whose model a container check ran on, in place of "not tested
-	 * individually" on its same-path sentence: what the check covers. Server rows only.
+	 * What a recorded check established about this model's container or duration, in place of
+	 * "not tested individually" on the same-path sentence. Server rows only.
 	 */
 	readonly samePathNote?: string;
 	/** A video row's frame cells: the composer offers only these, and Queue refuses a held one. */
