@@ -51,7 +51,10 @@ import {
 	validateZImageDraft,
 } from "#lib/shared/image-studio/z-image.ts";
 import { decodeProjection } from "#lib/shared/media-catalog/decode-projection.ts";
-import { imageQueueRowFor } from "#lib/shared/media-catalog/image-queue-row.ts";
+import {
+	expandImageComposer,
+	imageQueueRowFor,
+} from "#lib/shared/media-catalog/image-queue-row.ts";
 import {
 	type PickerProvider,
 	parsePickerToken,
@@ -59,15 +62,7 @@ import {
 	type ReviewOnlyRow,
 	reviewOnlyFamily,
 } from "#lib/shared/media-catalog/picker-row.ts";
-import {
-	expandQueueRows,
-	type TabulatedQueue,
-} from "#lib/shared/media-catalog/queue-fields-projection.ts";
-import type {
-	ImageQueueOperation,
-	ImageQueueRow,
-	ToapisImageRow,
-} from "#lib/shared/media-catalog/queue-row.ts";
+import type { ImageQueueOperation } from "#lib/shared/media-catalog/queue-row.ts";
 import type { RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import {
 	releasedImageOperations,
@@ -81,24 +76,22 @@ import { page } from "$app/state";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
-type Catalog = {
-	poyoImageComposer: TabulatedQueue & { revision: string; publishedAt: string };
-	toapisImageComposer: TabulatedQueue;
-	positionedLayer?: ImageQueueRow;
-};
+type Catalog = ReturnType<typeof expandImageComposer>;
 const packedComposer = $derived(data.imageComposer);
 let catalog = $state.raw<Catalog | null>();
 $effect(() => {
 	let current = true;
 	catalog = undefined;
-	void decodeProjection(packedComposer).then(
-		(value: Catalog) => {
-			if (current) catalog = value;
-		},
-		() => {
-			if (current) catalog = null;
-		},
-	);
+	void decodeProjection(packedComposer)
+		.then(expandImageComposer)
+		.then(
+			(value: Catalog) => {
+				if (current) catalog = value;
+			},
+			() => {
+				if (current) catalog = null;
+			},
+		);
 	return () => {
 		current = false;
 	};
@@ -204,15 +197,6 @@ function editField({ target }: Event) {
 	if (target instanceof Element && target.closest('form, input[type="file"]')) cancelPrefill();
 	else editDraft();
 }
-const composerRows = $derived(
-	catalog
-		? [
-				...expandQueueRows<ImageQueueRow>(catalog.poyoImageComposer),
-				...expandQueueRows<ToapisImageRow>(catalog.toapisImageComposer),
-				...(catalog.positionedLayer ? [catalog.positionedLayer] : []),
-			]
-		: [],
-);
 // A Queue-eligible derived row for one operation, by its provider and exact model ID.
 const queueRow = (
 	provider: PickerProvider,
@@ -220,7 +204,7 @@ const queueRow = (
 	operation: ImageQueueOperation = "text-to-image",
 ) =>
 	imageQueueRowFor(
-		composerRows,
+		catalog?.rows ?? [],
 		provider === "poyo"
 			? { provider, model, route: "POST /api/generate/submit", operation }
 			: { provider, model, route: "POST /v1/images/generations", operation },
@@ -464,7 +448,7 @@ $effect(() => {
 </script>
 <svelte:head><title>Image Studio · Siluet</title></svelte:head>
 {#if catalog}
-	{@const reviewCatalog = catalog.poyoImageComposer}
+	{@const reviewCatalog = catalog}
 	<ImageComposer
 		bind:this={shell}
 		{stageGif}

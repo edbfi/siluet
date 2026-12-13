@@ -333,6 +333,10 @@ import type { Plugin } from "vite";
  * navigation drawer at build time cuts emitted JS and CSS from 720,033 to 700,996 bytes.
  * That leaves 23,996 bytes under the same ceiling.
  *
+ * Serving Image Review's verification, Gallery and reference limits in the packed composer
+ * reduces the client from 720,830 to 716,168 bytes (8,824 free). The packed
+ * Image data grows from 10,116 to 11,796 bytes. Draft-dependent wording stays offline.
+ *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
@@ -360,6 +364,7 @@ const serverOnly = [
 	"src/lib/server/providers/toapis/queue-schemas.json",
 	"src/lib/shared/media-catalog/derived-verified.ts",
 	"src/lib/shared/media-catalog/follow-notes.ts",
+	"src/lib/shared/media-catalog/image-verified.ts",
 	"src/lib/shared/media-catalog/poyo-picker.json",
 	"src/lib/shared/media-catalog/poyo-queue.json",
 	"src/lib/shared/media-catalog/poyo-video-queue.json",

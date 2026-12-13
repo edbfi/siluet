@@ -11,9 +11,9 @@ import {
 } from "#lib/shared/image-studio/derived.ts";
 import {
 	type DerivedWording,
-	derivedWordingForSchema,
-	poyoSchemaSentence,
+	draftWording,
 	queueHint,
+	type ReviewGuidance,
 	refusalNote,
 } from "#lib/shared/image-studio/derived-review.ts";
 import {
@@ -107,7 +107,7 @@ let {
 	modelId: string;
 	ratioSource: RatioSource;
 	held: boolean;
-	catalog: { revision: string; publishedAt: string };
+	catalog: { guidanceFor(key: QueueKey): ReviewGuidance };
 	cancelPrefill: () => void;
 	connected: boolean;
 	/** The exact operation and its D4 evidence: a released operation or a derived row's. */
@@ -136,8 +136,8 @@ const briaCopy = $derived(catalogRow && offersBriaGif(catalogRow.key) ? localCop
 // toward a documented total with Images, above which it names no set.
 const bound = $derived(
 	catalogRow
-		? derivedWordingForSchema(
-				poyoSchemaSentence(catalog.revision, catalog.publishedAt),
+		? draftWording(
+				catalog.guidanceFor(catalogRow.key),
 				catalogRow,
 				"options" in draft ? (draft.options as Record<string, unknown>) : {},
 				("references" in draft ? draft.references : undefined)?.length ?? 0,

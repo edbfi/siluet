@@ -16,7 +16,7 @@ type ImageReviewRepresentative = {
 
 export const multipleOutputsClass = "more than one output";
 
-// Review reads the key and classes offline. The deriver keeps the support profile and evidence.
+// The server renders these classes for offline Review. The deriver keeps the evidence.
 export const imageRepresentatives = {
 	bria: {
 		key: briaWebpKey,
