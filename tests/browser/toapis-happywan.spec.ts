@@ -16,8 +16,8 @@ import {
 } from "./saved-video-playback";
 import { test } from "./studio-test";
 
-const build = process.env.SILUET_HAPPYWAN_FIXTURE_BUILD;
-test.skip(!build, "HappyWan is held. Run the isolated HappyWan fixture build.");
+const build = process.env.SILUET_TOAPIS_VIDEO_FIXTURE_BUILD;
+test.skip(!build, "HappyWan is held. Run the isolated ToAPIs video fixture build.");
 const model = "happywan";
 const key = providerFixtureKeys.restricted;
 const first = "https://first.example.com/start.png?sig=private-first%2B#opening";

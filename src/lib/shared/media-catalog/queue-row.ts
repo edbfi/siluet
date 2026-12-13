@@ -62,7 +62,7 @@ export type VideoComposerRow = Pick<
 	/** The frame roles in order. Wires, indexes and quotes stay on the server. */
 	readonly frames?: readonly Pick<FrameSlot, "role">[];
 	/** The offered count, order and hint. The wire and documented maximum stay on the server. */
-	readonly references?: Pick<QueueReferences, "min" | "max" | "hint"> &
+	readonly references?: Pick<QueueReferences, "min" | "max" | "hint" | "httpsOnly"> &
 		Partial<Pick<QueueReferences, "order" | "media">>;
 };
 
@@ -117,6 +117,8 @@ export type QueueReferences = {
 	readonly max: number;
 	/** The documented maximum, or null when Poyo.ai documents none. */
 	readonly documentedMax: number | null;
+	/** Public image links subject to G11c's HTTPS and byte limits. */
+	readonly httpsOnly?: true;
 	/** Maximum local files this provider row accepts in one request. Defaults to Poyo's ten. */
 	readonly localMax?: number;
 	readonly file?: {

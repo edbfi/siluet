@@ -10,6 +10,7 @@ import { redactPrompt } from "../../../shared/image-studio/review";
 import { filteringFields } from "../../../shared/media-catalog/filtering";
 import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
+import { isMuseKey } from "../../../shared/media-catalog/muse";
 import {
 	type QueueKey,
 	sameQueueKey,
@@ -70,6 +71,7 @@ import { containerNoteProblem } from "../../providers/toapis/container-notes";
 import { countNoteProblem } from "../../providers/toapis/count-notes";
 import { happyWanEvidenceProblem } from "../../providers/toapis/happywan";
 import { defaultModelListOrigin } from "../../providers/toapis/model-list";
+import { museBodyProblem } from "../../providers/toapis/muse";
 import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { PromptClaims } from "../prompts/claims";
@@ -177,10 +179,12 @@ export function parseDerivedVideoRequest(
 	const framed = plain(key) && typeof key.operation === "string" && isFrameOperation(key.operation);
 	// The exact ToAPIs operation selects its reference kind and slot limit.
 	const referenceKind = plain(key) ? seedanceReferenceKind(key) : null;
+	const museReferences =
+		plain(key) && key.operation === "image-reference-to-video" && isMuseKey(key);
 	const poyoReferences = plain(key) && key.operation === "reference-to-video";
 	const guidance =
 		plain(key) && wanGuidance(key) && plain(draft) && Object.hasOwn(draft, "referenceVideo");
-	const referenced = !guidance && (poyoReferences || referenceKind !== null);
+	const referenced = !guidance && (poyoReferences || museReferences || referenceKind !== null);
 	// Separate transfer or Save-risk acceptance is carried only on submit.
 	if (
 		Object.hasOwn(value, "acceptTerms") &&
@@ -192,7 +196,7 @@ export function parseDerivedVideoRequest(
 	const maxReferences =
 		referenceKind === "video"
 			? miniVideoReferenceLimits.max
-			: referenceKind === "image"
+			: referenceKind === "image" || museReferences
 				? 9
 				: referenceKind === "image-audio"
 					? seedanceImageAudioSlots.length
@@ -207,7 +211,7 @@ export function parseDerivedVideoRequest(
 				(key.operation === "text-to-video" || framed || poyoReferences)) ||
 			(key.provider === "toapis" &&
 				key.route === "POST /v1/videos/generations" &&
-				(key.operation === "text-to-video" || framed || referenceKind !== null))
+				(key.operation === "text-to-video" || framed || museReferences || referenceKind !== null))
 		) ||
 		typeof key.model !== "string" ||
 		!poyoRateKey.test(key.model) ||
@@ -311,6 +315,7 @@ export function resolveQueueVideo(live: DerivedVideoRequest, rows: DerivedVideoR
 	const validated = validateDerivedVideoDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const body = buildToapisDerivedVideoBody(row, validated.draft);
+	if (isMuseKey(row.key) && museBodyProblem(row, body)) return null;
 	return {
 		row,
 		body,
@@ -574,6 +579,9 @@ export async function createDerivedVideoQueue(
 							...(body.prompt !== undefined && { prompt: redactPrompt(body.prompt) }),
 							...(body.metadata && {
 								metadata: { negative_prompt: redactPrompt(body.metadata.negative_prompt) },
+							}),
+							...(body.image_urls && {
+								image_urls: body.image_urls.map((_, i) => hiddenReference(i + 1)),
 							}),
 							...(body.image_with_roles && {
 								image_with_roles: body.image_with_roles.map(({ role }, i) => ({

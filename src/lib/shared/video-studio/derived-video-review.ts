@@ -7,6 +7,7 @@ import { seedreamEligibilityNote } from "../image-studio/seedream-options";
 import { videoVerifiedOperations } from "../media-catalog/derived-verified";
 import { d4Wording } from "../media-catalog/filtering";
 import { happyWanFrame, isHappyWanKey } from "../media-catalog/happywan";
+import { isMuseKey, museCombinedMiB } from "../media-catalog/muse";
 import type { VideoQueueRow } from "../media-catalog/queue-row";
 import { poyoAccessNote, toapisAccessNote } from "../media-catalog/review-evidence";
 import { videoQueueRevision, videoQueueRevisionDate } from "../media-catalog/video-queue";
@@ -144,10 +145,7 @@ function miniFrameStatement(input?: Readonly<Record<string, unknown>>, frame?: C
 }
 
 const miniPageUrl = "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation";
-function miniReferenceFraming(
-	input?: Readonly<Record<string, unknown>>,
-	result = "reference generation",
-) {
+function toapisFraming(input?: Readonly<Record<string, unknown>>, result = "reference generation") {
 	const tier = input?.resolution;
 	const ratio = input?.aspect_ratio;
 	if (typeof tier !== "string" || typeof ratio !== "string") return null;
@@ -541,6 +539,37 @@ function happyWanWording(
 	};
 }
 
+// Only offline fixtures resolve the held Muse descriptors.
+function museWording(
+	row: VideoQueueRow,
+	input?: Readonly<Record<string, unknown>>,
+): DerivedVideoWording {
+	return {
+		samePath: `Muse Video is under offline review. Options from ToAPIs’ API reference read ${row.page?.accessed} (${row.page?.sha256.slice(0, 7)}).`,
+		evidence: row.page && {
+			url: `${toapisVideoPage}/muse-video/generation`,
+			date: row.page.accessed,
+			title: "Muse Video API reference",
+		},
+		d4: d4Wording("toapis", row.d4) ?? [],
+		routing:
+			"Siluet omits the separate moderation option (metadata.nsfw_check) and error language (metadata.language). ToAPIs does not state their defaults.",
+		output: "ToAPIs specifies one 720p MP4 with sound. The codecs are unspecified.",
+		framing: toapisFraming(input, "Muse Video"),
+		save: saveDisclosure({ save: row.save ?? null }),
+		access: toapisAccessNote,
+		references: row.references
+			? [
+					"Siluet sends the complete links to ToAPIs in the order shown, including queries and fragments. ToAPIs does not say whether it uses that order or accepts repeated links.",
+					`ToAPIs may reject images over the combined ${museCombinedMiB} MiB limit. Siluet checks only the link syntax and count. It never opens the links or measures the images.`,
+				]
+			: null,
+		price:
+			"ToAPIs bills per second. Siluet has no rate for Muse Video. The rounding rules and any extra charges for references are unknown.",
+		acceptance: unknownTotalAcceptance,
+	};
+}
+
 // G11c: one public reference image and one public audio reference on Mini's multimodal key.
 function miniImageAudioWording(
 	row: VideoQueueRow,
@@ -555,7 +584,7 @@ function miniImageAudioWording(
 			"ToAPIs offers optional likeness and voiceprint groups for media depicting real people. Siluet omits both, and acceptance of real-person media without them is unverified.",
 			fallbackPriceDisclosure,
 		].join(" "),
-		framing: miniReferenceFraming(input, "an image-plus-audio result"),
+		framing: toapisFraming(input, "an image-plus-audio result"),
 		references: [
 			"ToAPIs retrieves the reference image and the audio reference from their links. Siluet never opens either link and cannot check format, dimensions, duration or size.",
 			"Reference image: ToAPIs lists JPEG, PNG or WebP up to 30 MB, with an aspect ratio from 2:5 to 5:2 and recommended dimensions of 300–6,000 px.",
@@ -584,7 +613,7 @@ function miniReferenceWording(
 		samePath: `Standard Seedance 2 Mini is the verified ToAPIs representative for ${video ? "one to three public video references" : "public image references"} in generation.`,
 		evidence: row.page && { url: miniPageUrl, date: row.page.accessed },
 		routing: miniMediaNotes,
-		framing: miniReferenceFraming(input),
+		framing: toapisFraming(input),
 		references: video
 			? [
 					`ToAPIs lists MP4 or MOV, 2–15 seconds and up to 50 MB per file, with a separate 100 MiB platform preparation limit. Siluet never opens the ${multipleVideos ? "links" : "link"} to check these limits.`,
@@ -735,6 +764,7 @@ export function derivedVideoWording(
 ): DerivedVideoWording {
 	if (row.key.provider === "toapis") {
 		if (isHappyWanKey(row.key)) return happyWanWording(row, input);
+		if (isMuseKey(row.key)) return museWording(row, input);
 		const referenceKind = seedanceReferenceKind(row.key);
 		return {
 			samePath: `Same request path as verified Seedance 2.5 on ToAPIs. Options from ToAPIs' API reference read ${row.page?.accessed} (${row.page?.sha256.slice(0, 7)}). This model was not tested individually.`,

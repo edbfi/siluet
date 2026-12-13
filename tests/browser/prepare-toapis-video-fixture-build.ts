@@ -3,9 +3,10 @@ import { join, resolve } from "node:path";
 import { checkClientHeadroom } from "./client-headroom";
 
 const [destination, tree = "HEAD"] = Bun.argv.slice(2);
-if (!destination) throw new Error("Provide an empty directory for the HappyWan fixture build.");
+if (!destination) throw new Error("Provide an empty directory for the ToAPIs video fixture build.");
 const root = resolve(destination);
-if ((await readdir(root)).length) throw new Error("The HappyWan fixture directory is not empty.");
+if ((await readdir(root)).length)
+	throw new Error("The ToAPIs video fixture directory is not empty.");
 
 const archive = Bun.spawn(["git", "archive", tree], { stdout: "pipe", stderr: "inherit" });
 const extract = Bun.spawn(["tar", "-x", "-C", root], { stdin: archive.stdout, stderr: "inherit" });
@@ -34,21 +35,24 @@ await inject(
 // Keep the ordinary server descriptors untouched. Only the fixture resolver can issue these rows.
 await inject(
 	"src/lib/server/services/queue/derived-video.ts",
-	'import { happyWanCandidateFor } from "../../providers/toapis/happywan";',
+	`import { happyWanCandidateFor } from "../../providers/toapis/happywan";
+import { museCandidateFor } from "../../providers/toapis/muse";`,
 	"row: (key) => (key.provider",
-	"row: (key) => happyWanCandidateFor(key) ?? (key.provider",
+	"row: (key) => happyWanCandidateFor(key) ?? museCandidateFor(key) ?? (key.provider",
 );
 await inject(
 	"src/lib/shared/media-catalog/picker.ts",
-	'import { happyWanComposers } from "./happywan";',
+	`import { happyWanComposers } from "./happywan";
+import { museComposers } from "./muse";`,
 	"of toapisVideoRows)",
-	"of [...toapisVideoRows, ...happyWanComposers])",
+	"of [...toapisVideoRows, ...happyWanComposers, ...museComposers])",
 );
 await inject(
 	"scripts/media-catalog/queue.ts",
-	'import { happyWanComposers } from "../../src/lib/shared/media-catalog/happywan";',
+	`import { happyWanComposers } from "../../src/lib/shared/media-catalog/happywan";
+import { museComposers } from "../../src/lib/shared/media-catalog/muse";`,
 	"const rows: readonly VideoComposerRow[] = toapisVideoRows;",
-	"const rows: readonly VideoComposerRow[] = [...toapisVideoRows, ...happyWanComposers];",
+	"const rows: readonly VideoComposerRow[] = [...toapisVideoRows, ...happyWanComposers, ...museComposers];",
 );
 await symlink(resolve("node_modules"), join(root, "node_modules"), "dir");
 for (const args of [
@@ -65,6 +69,6 @@ for (const args of [
 		stderr: "inherit",
 	});
 	if (await command.exited)
-		throw new Error(`HappyWan fixture build failed during ${args.join(" ")}.`);
+		throw new Error(`ToAPIs video fixture build failed during ${args.join(" ")}.`);
 }
-await checkClientHeadroom(root, "HappyWan");
+await checkClientHeadroom(root, "ToAPIs video");

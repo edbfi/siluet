@@ -164,7 +164,9 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			return refusal(
 				response.status,
 				response.body,
-				"image_with_roles" in body || "video_with_roles" in body,
+				"image_with_roles" in body ||
+					"video_with_roles" in body ||
+					(body.model === "muse-video" && "image_urls" in body),
 			);
 		},
 		/**
@@ -179,8 +181,12 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			{
 				container = false,
 				flashEdit = false,
-				primaryMp4 = false,
-			}: { container?: boolean; flashEdit?: boolean; primaryMp4?: boolean } = {},
+				strictMp4,
+			}: {
+				container?: boolean;
+				flashEdit?: boolean;
+				strictMp4?: "primary" | "allow-fallback";
+			} = {},
 		): Promise<Observation> {
 			const id = taskId ?? business;
 			if (id === null) return { kind: "paused", reason: "unknown-status", retryAfter: null };
@@ -220,7 +226,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			const resultUrl = item && imageResultUrl(item.url);
 			const unsupportedVideoResult =
 				completed &&
-				(strictEdit || primaryMp4
+				(strictEdit || strictMp4
 					? !item || !resultUrl || heldFormat(item)
 					: media != null &&
 						(!isRecord(media) ||
@@ -259,7 +265,9 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				expiresAt: expiry(result.expires_at),
 				resultUrl: unsupportedVideoResult ? null : resultUrl,
 				fallback:
-					!primaryMp4 && !unsupportedVideoResult && item ? imageResultUrl(item.fallback_url) : null,
+					strictMp4 !== "primary" && !unsupportedVideoResult && item
+						? imageResultUrl(item.fallback_url)
+						: null,
 				...limits,
 			};
 		},

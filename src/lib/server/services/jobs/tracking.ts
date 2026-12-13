@@ -270,7 +270,7 @@ export function createJobTracking(
 						// A paid check settled the container, whichever recovery the row has (rule 3).
 						container: recovery?.containerChecked ?? false,
 						flashEdit: recovery?.flashEdit ?? false,
-						primaryMp4: recovery?.primaryMp4 ?? false,
+						strictMp4: recovery?.strictMp4,
 					})
 				: null;
 		const observation: TaskObservation = held
