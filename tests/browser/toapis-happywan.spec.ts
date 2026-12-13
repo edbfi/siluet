@@ -7,13 +7,7 @@ import { happyWanClips } from "../fixtures/video/happywan";
 import { fileIdentity, writeTextFrameClip } from "../fixtures/video/text-frame-mp4";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider } from "./owner-session";
-import {
-	framesShown,
-	noteShown,
-	playsH264,
-	startPlayback,
-	watchNote,
-} from "./saved-video-playback";
+import { playAfterSeek, playsH264 } from "./saved-video-playback";
 import { test } from "./studio-test";
 
 const build = process.env.SILUET_TOAPIS_VIDEO_FIXTURE_BUILD;
@@ -214,11 +208,7 @@ for (const [operation, ratio, mode, frames] of [
 						video.evaluate((v: HTMLVideoElement) => [v.videoWidth, v.videoHeight, v.duration]),
 					)
 					.toEqual([shape.width, shape.height, 45]);
-				await watchNote(video);
-				await startPlayback(video);
-				await expect.poll(() => framesShown(video)).toBeGreaterThan(1);
-				expect(await noteShown(video)).toBe(false);
-				await video.evaluate((v: HTMLVideoElement) => v.pause());
+				await playAfterSeek(video, 45 / 2);
 			}
 			const download = page.waitForEvent("download");
 			await page.getByRole("link", { name: "Download video", exact: true }).click();

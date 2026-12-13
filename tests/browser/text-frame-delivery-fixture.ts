@@ -28,25 +28,26 @@ export async function publishDelivery(
 	video: Awaited<ReturnType<typeof writeTextFrameClip>>,
 	image?: GalleryFixture,
 	videoCopies = 1,
+	videoProvider: "poyo" | "toapis" = "poyo",
 ) {
 	const db = await openRuntimeInstallation(directory);
 	try {
 		await providerStore(db).save("poyo", providerFixtureKeys.poyo, Date.now(), true, 0);
 		const storage = galleryStorage(db);
-		const claim = async (model: string, operation: string) => {
+		const claim = async (model: string, operation: string, provider = "poyo") => {
 			const id = crypto.randomUUID();
 			const token = crypto.randomUUID();
 			await db.use((tx) =>
 				tx.run(sql`INSERT INTO image_job
 				(id,binding,provider,revision,quote,state,model,operation,created_at,poll_deadline,save_due)
-				VALUES (${id},${id},'poyo',1,'{}','completed',${model},${operation},0,120000,0)`),
+				VALUES (${id},${id},${provider},1,'{}','completed',${model},${operation},0,120000,0)`),
 			);
 			expect(await saveIntentStore(db).claim(id, token, Date.now())).toBeTruthy();
 			return { id, token };
 		};
 		const videos: string[] = [];
 		for (let i = 0; i < videoCopies; i++) {
-			const { id, token } = await claim(model, "text-to-video");
+			const { id, token } = await claim(model, "text-to-video", videoProvider);
 			const from = i === videoCopies - 1 ? path : `${path}.${i}`;
 			if (from !== path) await copyFile(path, from);
 			expect(

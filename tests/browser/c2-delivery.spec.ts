@@ -14,7 +14,7 @@ import { startStudio } from "./built-studio";
 import { c2Composer, c2Prompt } from "./c2-composer";
 import { c2Provider, queueC2 } from "./c2-studio";
 import { claimOwner, connectProvider, ownerRequest, signedInPage } from "./owner-session";
-import { noteShown, startPlayback, watchNote } from "./saved-video-playback";
+import { playAfterSeek } from "./saved-video-playback";
 import { test } from "./studio-test";
 import { originalVideo } from "./text-frame-original";
 
@@ -97,29 +97,7 @@ async function playback(page: Page, nativeRequired: boolean, positive: boolean, 
 		.toEqual([1920, 1080]);
 	expect(await video.evaluate((v: HTMLVideoElement) => v.duration)).toBeCloseTo(seconds, 1);
 	const target = seconds - 2;
-	await watchNote(video);
-	await video.evaluate((v: HTMLVideoElement, at) => {
-		v.addEventListener(
-			"seeked",
-			() => {
-				v.dataset.seeked = "yes";
-			},
-			{ once: true },
-		);
-		v.currentTime = at;
-	}, target);
-	await expect(video).toHaveAttribute("data-seeked", "yes");
-	expect(await video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(target);
-	await startPlayback(video);
-	await expect
-		.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
-		.toBeGreaterThan(target);
-	// Audio may advance the clock even if only the paused seek frame was decoded.
-	await expect
-		.poll(() => video.evaluate((v: HTMLVideoElement) => Number(v.dataset.frameTime)))
-		.toBeGreaterThan(target);
-	expect(await noteShown(video)).toBe(false);
-	await video.evaluate((v: HTMLVideoElement) => v.pause());
+	await playAfterSeek(video, target);
 	return true;
 }
 
