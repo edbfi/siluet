@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
+import { reviewGuidance } from "#lib/shared/image-studio/catalog-review.ts";
 import { decodeProjection } from "#lib/shared/media-catalog/decode-projection.ts";
 import {
 	poyoImageComposer,
 	queueRows,
 	toapisImageComposer,
 } from "#lib/shared/media-catalog/image-queue.ts";
-import { expandQueueRows } from "#lib/shared/media-catalog/queue-fields-projection.ts";
+import { expandImageComposer } from "#lib/shared/media-catalog/image-queue-row.ts";
 import { load } from "./+page.server";
 
 test("Image Studio loads key refusals and expands its packed composer projections", async () => {
@@ -32,10 +33,11 @@ test("Image Studio loads key refusals and expands its packed composer projection
 	const decoded = await decodeProjection(data.imageComposer);
 	expect(JSON.stringify(decoded.poyoImageComposer)).toBe(JSON.stringify(poyoImageComposer));
 	expect(JSON.stringify(decoded.toapisImageComposer)).toBe(JSON.stringify(toapisImageComposer));
-	expect(
-		JSON.stringify([
-			...expandQueueRows(decoded.poyoImageComposer),
-			...expandQueueRows(decoded.toapisImageComposer),
-		]),
-	).toBe(JSON.stringify(queueRows));
+	const { rows, guidanceFor } = expandImageComposer(decoded);
+	expect(JSON.stringify(rows)).toBe(JSON.stringify(queueRows));
+
+	// A change of projection order must never show another operation's signed disclosure.
+	for (const row of queueRows) {
+		expect(guidanceFor(row.key)).toStrictEqual(reviewGuidance(row));
+	}
 });

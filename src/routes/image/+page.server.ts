@@ -2,8 +2,14 @@ import { poyoLayerAdmission } from "#lib/server/providers/poyo/layer-admission.t
 import { loadStudioPricingFeeds } from "#lib/server/services/pricing/studio-feeds.ts";
 import { imagePrefill } from "#lib/server/services/prompts/image-prefill.ts";
 import { loadRunAgain } from "#lib/server/services/prompts/run-again.ts";
-import { poyoImageComposer, toapisImageComposer } from "#lib/shared/media-catalog/image-queue.ts";
+import { reviewGuidance } from "#lib/shared/image-studio/catalog-review.ts";
+import {
+	poyoImageComposer,
+	queueRows,
+	toapisImageComposer,
+} from "#lib/shared/media-catalog/image-queue.ts";
 import { queueImageRows, reviewOnlyImageRows } from "#lib/shared/media-catalog/picker.ts";
+import { tabulate } from "#lib/shared/media-catalog/projection-tables.ts";
 import type { PageServerLoad } from "./$types";
 
 const positionedLayer = poyoLayerAdmission()?.row;
@@ -12,10 +18,16 @@ const layerChoices = positionedLayer
 	: [];
 
 // Pack once per process; the browser expands these projections before mounting the composer.
+// Guidance follows the same row order, including the optional layer operation last.
+const guidance = tabulate(
+	[...queueRows, ...(positionedLayer ? [positionedLayer] : [])].map(reviewGuidance),
+	{ columns: true, tables: ["samePath", "gallery", "fileLimits"] },
+);
 const imageComposer = Buffer.from(
-	Bun.gzipSync(JSON.stringify({ poyoImageComposer, toapisImageComposer, positionedLayer }), {
-		level: 8,
-	}),
+	Bun.gzipSync(
+		JSON.stringify({ poyoImageComposer, toapisImageComposer, positionedLayer, guidance }),
+		{ level: 8 },
+	),
 ).toString("base64");
 const imageChoices = [
 	...queueImageRows.map(({ provider, model }) => ({ provider, model })),

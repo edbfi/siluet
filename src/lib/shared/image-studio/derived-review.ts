@@ -32,7 +32,8 @@ import {
 } from "../media-catalog/review-evidence";
 
 /** A row as Review reads it: an image row ships without its contract digest. */
-type ReviewedRow = Omit<ReadQueueRow, "contract">;
+export type ReviewedRow = Omit<ReadQueueRow, "contract">;
+type GuidanceRow = Pick<ReviewedRow, "key" | "fields" | "page" | "references">;
 
 import { canonicalSize } from "../media-catalog/custom-size";
 import type { BilledTier } from "../media-catalog/schema";
@@ -55,12 +56,12 @@ export const poyoSamePathSentence = (schemaSentence: string) =>
 	`Same request path as verified Seedream 5.5 on Poyo.ai. ${schemaSentence} This model was not tested individually.`;
 
 /** A ToAPIs row's family sentence: options from its page, named by date and digest (G10a). */
-function toapisPage(row: ReviewedRow) {
+function toapisPage(row: GuidanceRow) {
 	if (!row.page) throw new Error(`ToAPIs ${row.key.model} has no page.`);
 	return `Options from ToAPIs' model page read ${row.page.accessed} (${row.page.sha256.slice(0, 7)}).`;
 }
 
-function toapisSamePath(row: ReviewedRow) {
+function toapisSamePath(row: GuidanceRow) {
 	const page = toapisPage(row);
 	const set = row.key.operation === "sequential-image-set";
 	if (set && row.key.model === "doubao-seedream-4-0")
@@ -75,7 +76,7 @@ function toapisSamePath(row: ReviewedRow) {
 }
 
 /** A verified representative's own sentence: the classes it was verified for. */
-function verifiedSentence(row: ReviewedRow, schemaSentence: string, localGif: boolean) {
+function verifiedSentence(row: GuidanceRow, schemaSentence: string, localGif: boolean) {
 	const verified = imageReviewRepresentatives.find(({ key }) => sameQueueKey(key, row.key));
 	if (!verified) return null;
 	// Keep existing signed wording for other inputs to the same operation.
@@ -110,14 +111,14 @@ const megapixels = (pixels: number) => Math.floor(pixels / 1_000_000);
 const formatStatement = (profile: StatedPixels) =>
 	`Gallery saves PNG images up to ${megapixels(profile.pngPixels)} megapixels and JPEG and WebP images up to ${megapixels(profile.pixels)} megapixels. A completed billable image over its limit stays with the provider.`;
 /** The 8K profile's statement, on Poyo.ai `kling-4.0-image`'s rows only (G13b). */
-export const largeGalleryStatement = formatStatement(largeStatedPixels);
+export const largeGalleryStatement = /* @__PURE__ */ formatStatement(largeStatedPixels);
 /**
  * The Kling series' one expected-type statement: it saves PNG only (`kling-4-0-image.md:66`: "Images
  * are returned in `files` as PNG"), so it names PNG's limit on the 8K profile alone (S9).
  */
-export const seriesTypeStatement = `PNG. Poyo.ai returns each panel as PNG, and Gallery saves only PNG panels, each up to ${megapixels(largeStatedPixels.pngPixels)} megapixels. Any other type stays in Jobs, and a completed billable panel over the limit stays with the provider.`;
+export const seriesTypeStatement = `PNG. Poyo.ai returns each panel as PNG, and Gallery saves only PNG panels, each up to ${/* @__PURE__ */ megapixels(largeStatedPixels.pngPixels)} megapixels. Any other type stays in Jobs, and a completed billable panel over the limit stays with the provider.`;
 /** The statement for the profile the row's jobs save on. */
-const gallerySentence = (row: ReviewedRow) => {
+const gallerySentence = (row: GuidanceRow) => {
 	if (isKlingSet(row.key)) return seriesTypeStatement;
 	if (row.key.operation === layerOperation)
 		return "Gallery saves the entire decomposition together, with the original PNG or JPEG base and transparent PNG layers in position. Each file may be up to 80 MiB, 20 megapixels and 16,384 pixels per edge. A completed result can still incur a charge if Gallery cannot save it.";
@@ -174,6 +175,29 @@ function referenceFileStatements(file: NonNullable<QueueReferences["file"]>, pro
 			]
 		: undefined;
 }
+
+/** Render once for the composer. Only Bria has separate verification for a local GIF. */
+export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow) {
+	const toapis = row.key.provider === "toapis";
+	const samePath =
+		row.key.operation === layerOperation
+			? `This request uses Seedream 5.5 Layer Decomposition. ${schemaSentence}`
+			: (verifiedSentence(row, schemaSentence, false) ??
+				(toapis ? toapisSamePath(row) : poyoSamePathSentence(schemaSentence)));
+	const gifPath = verifiedSentence(row, schemaSentence, true);
+	// ToAPIs pages and the Kling series (kling-4-0-image.md:49) bound each reference file.
+	const fileLimits = row.references?.file
+		? referenceFileStatements(row.references.file, toapis ? "ToAPIs" : "Poyo.ai")
+		: undefined;
+	return {
+		samePath,
+		gallery: gallerySentence(row),
+		...(gifPath && { gifPath }),
+		...(fileLimits && { fileLimits }),
+	};
+}
+
+export type ReviewGuidance = ReturnType<typeof reviewGuidanceForSchema>;
 
 /** Review's caveat under an edit's second-role references: no source states an order (G6b). */
 export const guidesCaveat = "Poyo.ai does not say whether the order of reference images matters.";
@@ -249,8 +273,8 @@ export function billedTierSentence(field: QueueField, options: Readonly<Record<s
  * draft's options, it also states the billed tier and each omitted optional field's default; given
  * its reference count, it names no set above a documented total of references and images.
  */
-export function derivedWordingForSchema(
-	schemaSentence: string,
+export function draftWording(
+	guidance: ReviewGuidance,
 	row: ReviewedRow,
 	options: Readonly<Record<string, unknown>> = {},
 	references = 0,
@@ -332,10 +356,6 @@ export function derivedWordingForSchema(
 				: nanoBanana3 || row.key.model === "kling-image-4.0"
 					? "8K is unavailable because ToAPIs does not document its output dimensions. "
 					: "";
-	// ToAPIs pages and the Kling series' (`kling-4-0-image.md:49`) bound each reference file.
-	const fileLimits = row.references?.file
-		? referenceFileStatements(row.references.file, toapis ? "ToAPIs" : "Poyo.ai")
-		: undefined;
 	const followsAuto = toapis && row.fields.some((field) => field.follows === "auto");
 	let autoSize = "";
 	if (followsAuto) {
@@ -351,10 +371,7 @@ export function derivedWordingForSchema(
 			? " Person generation settings depend on your account or region. ToAPIs may reject unsupported choices."
 			: "";
 	return {
-		samePath: positioned
-			? `This request uses Seedream 5.5 Layer Decomposition. ${schemaSentence}`
-			: (verifiedSentence(row, schemaSentence, localGif) ??
-				(toapis ? toapisSamePath(row) : poyoSamePathSentence(schemaSentence))),
+		samePath: localGif && guidance.gifPath ? guidance.gifPath : guidance.samePath,
 		d4: d4Wording(row.key.provider, row.d4) ?? [],
 		...(positioned && {
 			promptNote: "An empty prompt lets Poyo.ai choose which elements to separate.",
@@ -375,14 +392,14 @@ export function derivedWordingForSchema(
 		...(tier && { tier }),
 		...(defaults.length && { defaults }),
 		...(images && { images }),
-		gallery: held8k + saveBound + gallerySentence(row) + delivery,
+		gallery: held8k + saveBound + guidance.gallery + delivery,
 		access: toapis ? toapisAccessNote + personGenerationNote : poyoAccessNote,
 		...(row.references && {
 			edit: {
 				disclosure: editDisclosure(row.key.provider),
 				order: orderSentence(row.references, row.key.provider) + autoSize,
 				limit: referenceLimitSentence(row.references, row.key.provider),
-				...(fileLimits && { fileLimits }),
+				...(guidance.fileLimits && { fileLimits: guidance.fileLimits }),
 				...(row.guides && { guides: guidesCaveat }),
 			},
 		}),

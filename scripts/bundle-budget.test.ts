@@ -167,6 +167,7 @@ test("projections served in page data stay out of client chunks", () => {
 test("full derived verification and video evidence stay out of client chunks", () => {
 	for (const path of [
 		"src/lib/shared/media-catalog/derived-verified.ts",
+		"src/lib/shared/media-catalog/image-verified.ts",
 		"src/lib/shared/media-catalog/toapis-video-rows.ts",
 		"src/lib/shared/video-studio/first-frame-framing.ts",
 	]) {
