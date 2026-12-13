@@ -1,27 +1,33 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test } from "bun:test";
 
+type MatrixJob<T> = { name: string; strategy: { matrix: T } };
 const workflow = Bun.YAML.parse(
 	await Bun.file(new URL("../../.github/workflows/ci.yml", import.meta.url)).text(),
 ) as {
-	jobs: Record<
-		string,
-		{ needs: string[]; steps: { name?: string; run: string; env?: Record<string, string> }[] }
-	>;
+	jobs: {
+		"ci-ok": { needs: string[]; steps: { run: string; env?: Record<string, string> }[] };
+		webkit: { name: string };
+		smoke: MatrixJob<{ browser: string[]; lane: string[] }>;
+		"media-cleanup": MatrixJob<{ runner: string[] }>;
+		"text-frame-qualification": MatrixJob<{ include: { runner: string }[] }>;
+	};
 };
 const gate = workflow.jobs["ci-ok"];
 const required = ["checks", "smoke", "webkit", "media-cleanup", "text-frame-qualification"];
 const needs = Object.fromEntries(required.map((name) => [name, { result: "success" }]));
+// Generate the API fixtures from the workflow so an added leg must also pass the by-name gate.
+const { smoke, webkit, "media-cleanup": media, "text-frame-qualification": frames } = workflow.jobs;
+const { browser: browsers, lane: lanes } = smoke.strategy.matrix;
+function jobName(template: string, values: Record<string, string>) {
+	return template.replace(/\$\{\{ matrix\.(\w+) \}\}/g, (_, key: string) => values[key]);
+}
 const jobs = [
 	"checks",
-	"WebKit",
-	...["chromium", "firefox"].flatMap((browser) =>
-		["shard-1", "shard-2", "gallery"].map((lane) => `Smoke (${browser}, ${lane})`),
-	),
-	...["ubuntu-24.04", "ubuntu-24.04-arm"].flatMap((runner) => [
-		`Media cleanup (${runner})`,
-		`G14c text frames (${runner})`,
-	]),
+	webkit.name,
+	...browsers.flatMap((browser) => lanes.map((lane) => jobName(smoke.name, { browser, lane }))),
+	...media.strategy.matrix.runner.map((runner) => jobName(media.name, { runner })),
+	...frames.strategy.matrix.include.map((entry) => jobName(frames.name, entry)),
 ].map((name) => ({ name, conclusion: "success", run_attempt: 1 }));
 
 // Exercise both steps with paginated responses, including failure after printing valid JSON.
