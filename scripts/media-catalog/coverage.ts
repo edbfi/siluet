@@ -5,6 +5,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
+import { c2Key, c2Options } from "../../src/lib/server/providers/poyo/c2-qualification";
 import { retiredPoyoVideoPages } from "../../src/lib/server/providers/poyo/retired-video";
 import {
 	assertKlingInventoryPins,
@@ -321,7 +322,7 @@ export const keyReasons = (row: DerivedRow, operation: string) => [
 /** Frame-bearing options, whose items a frame-held key reports unknown with question 11. */
 const frameBearing = new Set<string>(frameFields);
 
-const sameKey = (a: Omit<Key, "provider"> & { provider: string }, b: typeof a) =>
+export const sameKey = (a: Omit<Key, "provider"> & { provider: string }, b: typeof a) =>
 	a.provider === b.provider &&
 	a.model === b.model &&
 	a.route === b.route &&
@@ -1412,6 +1413,31 @@ export function coverage({
 					items.push(item);
 				};
 				for (const held of celled.held) cellItem(held);
+				// C2 lifts one of 54 duration/audio combinations. The other 53
+				// remain one codec obligation on that cell, even with 1080p offered.
+				if (
+					sameKey(key, c2Key) &&
+					celled.offered.some(
+						(cell) =>
+							cell.resolution === c2Options.resolution &&
+							cell.aspect_ratio === c2Options.aspect_ratio,
+					)
+				) {
+					const frame = { ...key, slice, option: celled.fields.join(" × ") };
+					const pending: CoverageItem = {
+						...frame,
+						values: '"16:9" × "1080p" × (4 s with audio on or 5–30 s with audio off or on)',
+						state: "pending",
+						reason: codecReason,
+					};
+					cellKinds.set(pending, "D");
+					items.push(pending, {
+						...frame,
+						values: '"16:9" × "1080p" × 4 s with audio off',
+						state: "contract-covered",
+						reason: "C2 Main 10 BT.709 SDR",
+					});
+				}
 				const named = [...celled.offered, ...celled.held.map((held) => held.cell)];
 				// A tier sent on another wire, such as Kling's `mode`, is no frame-bearing field: it joins
 				// the documented grid with its own documented values, so each of its cells is named too.

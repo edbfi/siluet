@@ -5,7 +5,7 @@ Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-
 <!-- catalog:coverage summary -->
 Expanded keys: 749, of which Poyo.ai 373 (17 verified) and ToAPIs 376 (23 verified). Engine slices hold 492, Phase 3 193 and evidence questions 64. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 40, contract-covered 240, pending 369, unsupported 20, unknown 80. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3174 (Poyo.ai 2170, ToAPIs 1004); verified 173, contract-covered 1046, pending 1310, unsupported 0, unknown 645. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 40, contract-covered 240, pending 369, unsupported 20, unknown 80. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3175 (Poyo.ai 2171, ToAPIs 1004); verified 173, contract-covered 1047, pending 1310, unsupported 0, unknown 645. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
 **Tag-blocking count: 610.** It counts operations, not options: Blocking operations (A) 405; untested classes (B) 11; local-file kinds (B-local) 3; operations that can queue with an incomplete composer (C) 100; operations that can queue with output Gallery cannot save yet (D) 91; items a guard catches (E) 0.
 

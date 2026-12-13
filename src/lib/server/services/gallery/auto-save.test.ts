@@ -1412,7 +1412,7 @@ test.each([
 	},
 );
 
-test("C2 stays held without an issuer and cannot extend another model's Save profile", async () => {
+test("C2 stays held without an authenticated claim and cannot extend another model's Save profile", async () => {
 	media = () => new Response(addC2PrefixSei(c2Hevc()));
 	runtime = open();
 	await runtime.start();

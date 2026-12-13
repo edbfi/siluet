@@ -12,15 +12,15 @@ import { afterFileType, c2paBox } from "../fixtures/video/mp4-boxes";
 import { fileIdentity } from "../fixtures/video/text-frame-mp4";
 import { startStudio } from "./built-studio";
 import { c2Composer, c2Prompt } from "./c2-composer";
-import { c2Provider, queueC2 } from "./c2-studio";
+import { c2Provider, checkC2Claim, queueC2 } from "./c2-studio";
 import { claimOwner, connectProvider, ownerRequest, signedInPage } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import { playAfterSeek } from "./saved-video-playback";
 import { test } from "./studio-test";
 import { originalVideo } from "./text-frame-original";
 
-const fixtureBuild = process.env.SILUET_C2_BUILD;
-test.skip(!fixtureBuild, "Run prepare-c2-build.ts first.");
+const heldBuild = process.env.SILUET_C2_BUILD;
+test.skip(!heldBuild, "Run prepare-c2-build.ts first.");
 // Exercise both fallback paths independently of the host's HEVC decoders.
 const fallback = process.env.SILUET_C2_FALLBACK === "1";
 if (fallback)
@@ -130,7 +130,7 @@ async function checkOriginal(page: Page, browser: Browser, browserName: string, 
 		const identity = await fileIdentity(path);
 		const env = { ...fixture.env, XDG_CACHE_HOME: join(scratch, "cache") };
 		await writeBundledPricing(env.XDG_CACHE_HOME);
-		server = await startStudio(directory, "0", false, env, fixtureBuild);
+		server = await startStudio(directory, "0", false, env);
 		const { origin, port } = server.origin;
 		await claimOwner(page, server, crypto.randomUUID());
 		await connectProvider(page, origin, "poyo", providerFixtureKeys.poyo);
@@ -162,7 +162,8 @@ async function checkOriginal(page: Page, browser: Browser, browserName: string, 
 				await server.stop();
 				server = undefined;
 				fixture.goOffline();
-				server = await startStudio(directory, port, false, env);
+				await checkC2Claim(directory, id);
+				server = await startStudio(directory, port, false, env, heldBuild);
 			}
 			const positive = fallback && restarted;
 			const observer = await observePlayback(page, positive);
@@ -226,7 +227,7 @@ test("C2 keeps remembered 720p drafts when a fresh draft gains 1080p", async ({ 
 		await mkdir(directory, { mode: 0o700 });
 		const env = { ...provider.env, XDG_CACHE_HOME: join(scratch, "cache") };
 		await writeBundledPricing(env.XDG_CACHE_HOME);
-		studio = await startStudio(directory, "0", false, env);
+		studio = await startStudio(directory, "0", false, env, heldBuild);
 		const { origin, port } = studio.origin;
 		await claimOwner(page, studio, crypto.randomUUID());
 		await connectProvider(page, origin, "poyo", providerFixtureKeys.poyo);
@@ -270,7 +271,7 @@ test("C2 keeps remembered 720p drafts when a fresh draft gains 1080p", async ({ 
 		studio = undefined;
 		expect(provider.requests.filter(({ method }) => method === "POST")).toHaveLength(drafts.length);
 		const outbound = provider.requests.length;
-		studio = await startStudio(directory, port, false, env, fixtureBuild);
+		studio = await startStudio(directory, port, false, env);
 		await page.goto(`${origin}/video?model=poyo:seedance-2.5`);
 		await editor.switchOptions();
 		await editor.prompt.fill(c2Prompt);

@@ -72,7 +72,7 @@ import {
 	textFrameModel,
 	textFrameProfiles,
 } from "../../providers/poyo/text-frame-qualification";
-import { videoQueueRowFor } from "../../providers/poyo/video-queue";
+import { currentC2, videoQueueRowFor } from "../../providers/poyo/video-queue";
 import { wanGuidanceMaker, wanGuidancePins } from "../../providers/poyo/wan-guidance";
 import { containerNoteProblem } from "../../providers/toapis/container-notes";
 import { countNoteProblem } from "../../providers/toapis/count-notes";
@@ -125,6 +125,7 @@ export type DerivedVideoRows = {
 	readonly schemas: (key: QueueKey) => RowSchemas | undefined;
 };
 export const derivedVideoRows: DerivedVideoRows = {
+	c2: currentC2,
 	row: (key) => (key.provider === "toapis" ? toapisVideoQueueRowFor(key) : videoQueueRowFor(key)),
 	schemas: (key) => (key.provider === "poyo" ? queueSchemas(key) : undefined),
 };

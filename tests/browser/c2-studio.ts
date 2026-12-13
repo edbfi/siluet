@@ -1,17 +1,38 @@
 import { expect, type Page } from "@playwright/test";
-import { c2Key, c2Options } from "../../src/lib/server/providers/poyo/c2-qualification";
+import { imageJobStore } from "../../src/lib/server/db/image-job-store";
+import { openInstallation } from "../../src/lib/server/db/installation";
+import { c2Key, c2Options, c2Profile } from "../../src/lib/server/providers/poyo/c2-qualification";
+import { contractC2Colour } from "../../src/lib/server/services/queue/c2-contract";
+import { reviewSigner } from "../../src/lib/server/services/queue/review-signature";
 import {
 	buildDerivedVideoBody,
 	createDerivedVideoDraft,
 } from "../../src/lib/shared/video-studio/derived-video";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
-import { c2QualificationFixture } from "../fixtures/video/c2-qualification";
+import { c2ProductionRows } from "../fixtures/video/c2-qualification";
 import { c2Composer, c2Prompt as prompt } from "./c2-composer";
 import { ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 
 const c2Task = "poyo_c2_delivery_fixture";
-const { held, qualified } = c2QualificationFixture();
+const { held, qualified } = c2ProductionRows();
+
+/** Read the stopped app's actual persisted claim, including the authenticated request. */
+export async function checkC2Claim(directory: string, id: string) {
+	const db = await openInstallation(directory);
+	try {
+		const job = await imageJobStore(db).get(id);
+		if (!job) throw Error("Missing C2 job.");
+		const sign = await reviewSigner(db);
+		expect(contractC2Colour(sign, job)).toBe("bt709");
+		expect(JSON.parse(job.contract ?? "{}")).toMatchObject({
+			rowDigest: qualified.contract,
+			c2: { profile: c2Profile, options: c2Options },
+		});
+	} finally {
+		await db.close();
+	}
+}
 
 // Keep the measurement path on the same HTTP routes without loading the composer into the sample.
 export async function queueC2(page: Page, origin: string, journey: "delivery" | "measurement") {

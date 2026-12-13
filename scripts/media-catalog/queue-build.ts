@@ -2,6 +2,12 @@
 // The queue projections and the verified options share it; it imports no deriver at runtime, so
 // the deriver's own imports stay acyclic.
 
+import { c2Evidence } from "../../src/lib/server/providers/poyo/c2-evidence";
+import {
+	type C2Qualification,
+	c2Key,
+	c2Projection,
+} from "../../src/lib/server/providers/poyo/c2-qualification";
 import {
 	exampleContainerCheckScope,
 	exampleContainerStatement,
@@ -48,6 +54,7 @@ import type {
 	QueueReferences,
 	QueueRow,
 	QueueSave,
+	VideoQueueRow,
 } from "../../src/lib/shared/media-catalog/queue-row";
 import { reviewedRules } from "../../src/lib/shared/media-catalog/rules";
 import { type Schema, validateBody } from "../../src/lib/shared/media-catalog/schema";
@@ -136,7 +143,7 @@ function followsOf(key: QueueKey, item: QueueField, catalog: string) {
 /**
  * The row the browser and the server read: without the fields only the deriver reads, and with
  * each tier field's verified cells (G16), each follow value (G15) and a video row's unknown-price
- * reason (G8b), which sit outside the contract digest.
+ * reason (G8b). C2 binds its projected tier settings in a second digest.
  */
 export function shippedRow({ schemas, references, ...built }: BuiltQueueRow): QueueRow {
 	const verified = verifiedTiers(built.key.model, built.key.operation, schemas.catalog);
@@ -554,7 +561,14 @@ export function frameRefusal(
 	return null;
 }
 
+const c2 = c2Evidence(
+	pageReviews.pages.find(
+		(page) => page.url === "https://docs.poyo.ai/api-manual/video-series/seedance-2.5.md",
+	)?.sha256 ?? "",
+);
+
 type QueueRowOptions = {
+	readonly qualification?: C2Qualification | null;
 	readonly records?: FrameRecords;
 	readonly classes?: readonly string[];
 	readonly largest?: boolean;
@@ -578,6 +592,7 @@ export function queueRow(
 		largest = true,
 		seedanceDigests = seedanceFrameIssuanceDigests,
 		textFrameIssuers = g14cTextFrameIssuers,
+		qualification = c2,
 	}: QueueRowOptions = {},
 ): BuiltQueueRow | string {
 	const model = textFrameModel({ provider: "poyo", model: row.model, route: row.route, operation });
@@ -612,7 +627,25 @@ export function queueRow(
 		)
 			return candidate;
 	}
-	return buildQueueRow(row, operation, records, classes, largest);
+	const base = buildQueueRow(row, operation, records, classes, largest);
+	if (
+		typeof base !== "string" &&
+		largest &&
+		qualification &&
+		row.model === c2Key.model &&
+		operation === c2Key.operation
+	) {
+		const held = shippedRow(base) as VideoQueueRow;
+		const projected = c2Projection(held, qualification);
+		if (projected !== held)
+			return {
+				...base,
+				fields: projected.fields,
+				cells: projected.cells,
+				contract: projected.contract,
+			};
+	}
+	return base;
 }
 
 function hasFrameSaveContract(

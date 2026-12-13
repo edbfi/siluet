@@ -4,6 +4,7 @@
 	"date": "2026-12-11",
 	"canonicalBodySha256": "5b1d8667bf9a1346c3fcb0246bba0c2b5cba74a86c08a691717a87d30c3bbb92",
 	"samplingRowSha256": "5fab5f15763264bc81b6c9536362615f5e5037f9fa23a8e6111881558f756137",
+	"admissionRowSha256": "07f38b08e5ecc379a69e04bee18915ca35a3c5743e1e6ede4a7440d925df724b",
 	"billedCredits": "456",
 	"returnedModel": "unspecified",
 	"reportedFormat": "unspecified",
@@ -24,8 +25,14 @@
 	},
 	"releasedSave": "unsupported-profile",
 	"c2": {
-		"outcome": "held",
-		"reason": "The revised four-array profile passes offline. Production admission still requires claim, delivery and hosted qualification.",
+		"outcome": "Main 10 limited-range BT.709 SDR with the revised four-array profile",
+		"scope": "Poyo.ai Seedance 2.5 text only, 1080p 16:9, four seconds, audio off. Admission requires hosted qualification on the candidate commit.",
+		"pins": {
+			"provider": "33f507ca19837b8d6ab9606b973e19a7bcf6e594a0859f66169b63e92f063946",
+			"status": "540295769ceee3d41c3b866f45086b10514ade31487a3877d4a7db11766cdcbb",
+			"maker": "b5176e691f637719064cb03ddad6e5689299880dc878d949322320b8baaf7c7c",
+			"host": "44a85ef0773288c8f7039e67edd6fab48e107261fa038135d635b7ee3c6518ad"
+		},
 		"arrayTypes": [32, 33, 34, 39],
 		"extraArrayOffset": 7872692,
 		"extraArrayCompleteness": 0,
