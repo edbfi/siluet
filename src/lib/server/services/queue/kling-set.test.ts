@@ -47,7 +47,7 @@ import { reviewSigner } from "./review-signature";
 import { createSubmissionQueue } from "./submission";
 
 // The shipped two-panel 2K square series, the one cell the published series rate prices. The rest
-// of the series (S9) is `kling-series.test.ts`.
+// of the series (S9) is `kling-series.qualification.test.ts`.
 const prompt = "A paper boat leaves a rainy street and reaches a calm lake, in two panels.";
 const input = { prompt, enable_sequential: true, n: 2, resolution: "2K", size: "1:1" };
 const options = { resolution: "2K", size: "1:1", n: 2 };

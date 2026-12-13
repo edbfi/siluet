@@ -67,7 +67,7 @@ bun run --bun lint
 bun run --bun test
 bun run --bun build
 bun test --timeout 60000 ./tests/media-cleanup ./tests/installation
-bunx --bun --no-install playwright install chromium firefox  # and webkit on macOS
+bunx --bun --no-install playwright install --only-shell chromium
 bun run --bun smoke
 prek run --all-files --hook-stage manual
 ```
@@ -76,11 +76,15 @@ If you use `just`, run it without arguments to list the shortcuts. `just typeche
 
 ### CI and platform checks
 
-The [edbfi-ci](https://github.com/edbfi/edbfi-ci/blob/main/SETUP.md) merge checks are `ci-ok` and `pr-policy`. Ordinary PRs run on Linux. For Dependabot and the shared Bun runtime and audit PRs, the WebKit job runs on Apple Silicon and also checks native startup, recovery and playback. If GitHub cannot assign a Mac runner, re-run the failed jobs manually.
+The required checks are `ci-ok` and `pr-policy`. On PRs and manual **CI** runs, Linux x64 runs the manual prek hooks, builds once, tests the built server and runs one Chromium smoke test. It checks health, claims a fresh studio and verifies that the owner session survives reload. Pushes to `main` repeat just the build, built-server checks and smoke.
 
-To run the focused WebKit tests locally after building, install WebKit once with `bunx --bun --no-install playwright install --with-deps webkit`, then run `bash scripts/ci/webkit.sh`. The positioned-layer fixture uses the committed tree at `HEAD`.
+Use `bun run --bun test:browser tests/browser/studio.spec.ts --project=chromium` for a specific journey. Run deferred Bun tests with `bun test --timeout 60000 .qualification.test.ts`. Use the `.qualification.test.ts` suffix for expensive fixtures and resource measurements.
 
-Before a new media profile or release, run **CI** and **macOS** from Actions on the same branch. Verify that `ci-ok` and `macOS (darwin)` passed on the exact candidate SHA. A PR merge commit can differ from the branch head. The shorter `macOS smoke` check on `main` covers native startup, recovery and playback. See [D8](docs/decisions.md#d8--linux-and-macos-only) for the full qualification rule.
+**Qualification** runs weekly and on demand in Actions. Linux x64 runs extended Bun tests, selected Chromium and Firefox journeys, focused WebKit tests and a frozen install of the Apple Silicon packages without running their code. Both Linux architectures exercise media budgets, native code and recovery. The workflow also audits dependencies and checks published pricing.
+
+Before admitting a new or wider media profile or tagging a release, dispatch **Qualification** and run `bun run --bun qualify` on physical Apple Silicon from a clean checkout with the pinned Bun. The Mac command installs dependencies and WebKit. Record the results and measurements for the same SHA under [D8](docs/decisions.md#d8--linux-and-macos-only). A PR merge commit can differ from its head. Also dispatch **CI** on the exact commit to tag. Linux cannot verify macOS native bindings, filesystem behavior or playback. Playwright WebKit alone cannot verify Safari.
+
+For Bun runtime, sharp, libvips or Turso updates, run the Mac command on the PR head before merge. Record the result in the PR description and include a separate line `Apple Silicon verified <full head SHA>` with the actual SHA. Editing the description reruns `pr-policy`. This also holds automated updates until verified.
 
 See the [spec](docs/SPEC.md), [decisions](docs/decisions.md) and [contributor guide](AGENTS.md).
 

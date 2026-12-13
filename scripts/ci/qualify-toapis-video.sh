@@ -29,11 +29,11 @@ bun scripts/gallery/measure-happywan-verifier.ts
 export SILUET_TOAPIS_VIDEO_FIXTURE_BUILD="$scratch/fixture"
 mkdir "$SILUET_TOAPIS_VIDEO_FIXTURE_BUILD"
 bun tests/browser/prepare-toapis-video-fixture-build.ts "$SILUET_TOAPIS_VIDEO_FIXTURE_BUILD" "$tree"
-bun run --bun smoke tests/browser/happywan-resources.spec.ts --project="$browser" \
+bun run --bun test:browser tests/browser/happywan-resources.spec.ts --project="$browser" \
   --workers=1 --reporter=list --output=test-results/happywan-resources
 
 journeys() {
-  bun run --bun smoke tests/browser/toapis-happywan.spec.ts tests/browser/toapis-muse.spec.ts \
+  bun run --bun test:browser tests/browser/toapis-happywan.spec.ts tests/browser/toapis-muse.spec.ts \
     --project="$1" --workers=1 --reporter=list --output="test-results/toapis-video-$1"
 }
 journeys "$browser"

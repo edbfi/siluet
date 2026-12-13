@@ -123,13 +123,13 @@ Today preparation reads the body into memory under a 30 s preparation slot, up t
   - **Listener limit.** The hook keeps 512 KiB elsewhere and 32,000,000 bytes for image and W1 staging. The listener rises to the largest admitted attached limit: 60,000,000 bytes for M1, and 100,000,000 bytes only when a Poyo.ai video route is admitted.
 - **Time limits.** The owner confirmed S2's three time limits on 2026-12-09: a stalled receive gives up after 30 s, a whole receive is capped at 5 minutes, and a received file waits at most 30 s for the preparation slot.
 - **Disk budget.** From S2, audio and video stages reserve from their own 256 MiB pool, separate from the image pool. One preparation (source plus copy) and two staged clips fit within it. Admission also refuses when the volume's free space would fall below 512 MiB after the reservation. Both pools live under `<data>/scratch/` and share the one boot `reclaim()` under the installation lock ([runtime.ts:77](../src/lib/server/services/owner/runtime.ts)). Release claimed custody after the last dependent transfer settles. A still-attached stage keeps only its existing idle lease, subject to removal or sign-out.
-- **Memory budget.** W1's in-memory path holds the whole file, so it gets a measured ceiling at its 32,000,000-byte cap. On S2's streamed path, peak RSS must stay flat as the payload grows at a fixed parser workload (table sizes and sample count). Measure each case in a fresh Bun process on the `Media cleanup` jobs (Linux x64 and arm64) and the `macOS (darwin)` job (`macos-15`):
+- **Memory budget.** W1's in-memory path holds the whole file, so it gets a measured ceiling at its 32,000,000-byte cap. On S2's streamed path, peak RSS must stay flat as the payload grows at a fixed parser workload (table sizes and sample count). Measure each case in a fresh Bun process on all three [D8 platforms](decisions.md#d8--linux-and-macos-only).
   - WAV preparation at 8, 16 and 32,000,000 bytes attached, on W1's path and again on S2's;
   - MP4 preparation at 15, 30 and 60,000,000 bytes at a fixed sample count, and once with the maximum sample count, the largest tables and 8 MiB samples, measured in M1a and again with audio tables in M2;
   - the [D5 combined scenario](decisions.md#gallery-image-limits-g13b) with a 32,000,000-byte WAV preparation on W1's path; from S2, with the larger A/V preparation, a concurrent receive and a streamed dispatch beside the image dispatch buffers;
   - an A/V receive or dispatch during an image preparation.
 
-  Each ceiling is 1.5 × the worse runner, rounded up to 32 MiB. The combined case must stay within 2,464 MiB, and each preparation within 30 s. Exercise reservation failure and `ENOSPC` cleanup on all three runners, with D9 Save staging on the same volume.
+  Each ceiling is 1.5 × the highest measured peak, rounded up to 32 MiB. The combined case must stay within 2,464 MiB, and each preparation within 30 s. Exercise reservation failure and `ENOSPC` cleanup on all three platforms, with D9 Save staging on the same volume.
 - **Browser progress.** Byte-level progress, its transport, the [Leg A phases](SPEC-upload-activity.md#leg-a-tab-to-server) and the Leg B upload ceiling belong to upload activity. This spec supplies the declared length. W1 depends on upload activity's Review when ready and retries, and on diagnostics' `upload.*` events. M1b also waits for the byte progress and the sized ceiling.
 
 ## (d) Per-operation enablement
@@ -192,12 +192,12 @@ Queue transfers newly needed files in input order and fills each reviewed slot f
    - the golden body equals G11c's, with one upload and one model POST on first use. Give the WAV receipt no expiry field. On the unchanged open batch past the former 60-minute cutoff, a second job with fresh Review and consent uses the same WAV receipt and sends one new model POST and zero upload POSTs;
    - every listed fixture passes;
    - Chromium and Firefox complete the journey through Save and offline reopen, once with the WAV ready at Review and once with it still pending, through Review when ready;
-   - WAV preparation peak RSS and the D5 combined case with a 32,000,000-byte WAV preparation are measured on the three runners and stay within their ceilings.
+   - WAV preparation peak RSS and the D5 combined case with a 32,000,000-byte WAV preparation are measured on the three platforms and stay within their ceilings.
 2. **S2 · streamed staging and dispatch.** Implement (c). WAV moves onto it with identical staged bytes. *Accept when:*
    - WAV peak RSS stays flat as the payload grows on the streamed path, and the shared receive and dispatch stay within their ceilings;
    - the pool, free-space, receive-permit, length and receive-timeout refusals send zero bytes and leave no partial file;
    - interruption and restart reclaim everything;
-   - the combined budget holds on all three runners.
+   - the combined budget holds on all three platforms.
 3. **M1a · MP4 remux library.** Implement (b) without AAC: inspect, remux, verify, and refactor the reuse map. *Accept when:*
    - every Save test and the D11 release clips still pass `verifyVideoFile`;
    - removal markers are absent under ExifTool;

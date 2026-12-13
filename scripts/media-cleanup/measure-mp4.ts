@@ -128,5 +128,5 @@ else if (mode === "--record" && args.length === 1) await runCases(null);
 else if (mode === "--hosted" && args.length === 1) {
 	const value = process.env.MP4_RSS_MIB;
 	await runCases(value ? parseCeilings(value) : null);
-	if (!value) throw new Error("Set MP4_RSS_MIB from the three hosted runner summaries to qualify.");
+	if (!value) throw new Error("Set MP4_RSS_MIB from the recorded calibration to qualify.");
 } else throw new Error("Use measure-mp4.ts --record for local measurement.");

@@ -974,7 +974,7 @@ const familyOf = (key: Key) =>
 /** Seedance 2.5's generation/edit and Mini's public reference inputs. */
 const toapisVideoClasses = [
 	"prompt",
-	// G11a Wan 3.0 negative prompt on Standard (toapis-wan30-d2.test.ts and toapis-wan30.spec.ts).
+	// G11a Wan 3.0 negative prompt on Standard (toapis-wan30-d2.qualification.test.ts and toapis-wan30.spec.ts).
 	"free text",
 	"enum",
 	"integer",

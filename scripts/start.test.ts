@@ -64,6 +64,7 @@ test("a foreign launcher refuses before selecting a port", async () => {
 				env: {
 					...process.env,
 					SILUET_SERVER_PORT: "0",
+					FORCE_COLOR: "0",
 					SILUET_TEST_PLATFORM: "freebsd",
 					SILUET_TEST_SENTINEL: sentinel,
 				},

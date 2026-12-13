@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Run each budget in isolation. The x64 checks job covers the first group through
-# its explicit measurements and prek's unit tests (including budget.test.ts).
 set -euo pipefail
 
 # Finish independent measurements even when an earlier budget fails.
@@ -10,17 +8,9 @@ measure() {
   bun "$@" || failed=1
 }
 
-case "$(bun -p 'process.platform + "/" + process.arch')" in
-  darwin/arm64|linux/arm64)
-    measure scripts/gallery/measure-video-save.ts
-    measure scripts/gallery/measure-video-save.ts --seedance
-    measure test --timeout 60000 ./src/lib/server/services/gallery/budget.test.ts
-    measure scripts/gallery/measure-positioned-save.ts
-    ;;
-  linux/x64) ;;
-  *) echo "::error::Unsupported media budget runner"; exit 1 ;;
-esac
-
+measure scripts/gallery/measure-video-save.ts
+measure scripts/gallery/measure-video-save.ts --seedance
+measure scripts/gallery/measure-positioned-save.ts
 measure scripts/gallery/measure-local-webp.ts
 measure scripts/gallery/measure-local-webp.ts --qwen
 measure scripts/gallery/measure-bria-gif.ts

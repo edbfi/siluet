@@ -97,7 +97,7 @@ function delivered(
  * Collects before every member's fetch, so neither this set's previous member nor a buffer left
  * by the slot's last save is still held. Dropping a buffer from scope frees nothing until the
  * collector runs: without a collection, two concurrent sets of 257 MiB 8K members peaked about
- * 600 MiB above two single 8K saves (`budget.test.ts`, multi-output image sets S3).
+ * 600 MiB above two single 8K saves (`budget.qualification.test.ts`, multi-output image sets S3).
  */
 function collectBeforeFetch() {
 	Bun.gc(true);

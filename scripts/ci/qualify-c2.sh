@@ -16,7 +16,7 @@ bun scripts/gallery/measure-c2-verifier.ts
 export SILUET_C2_BUILD="$scratch/fixture"
 mkdir "$SILUET_C2_BUILD"
 bun tests/browser/prepare-c2-build.ts "$SILUET_C2_BUILD"
-bun run --bun smoke c2-resources c2-delivery --project="$1" --workers=1 --reporter=list --output=test-results/c2
+bun run --bun test:browser c2-resources c2-delivery --project="$1" --workers=1 --reporter=list --output=test-results/c2
 if [ "$2" = linux/x64 ]; then
-  SILUET_C2_FALLBACK=1 bun run --bun smoke c2-delivery --grep "C2 four-array" --project=firefox --workers=1 --reporter=list --output=test-results/c2-fallback
+  SILUET_C2_FALLBACK=1 bun run --bun test:browser c2-delivery --grep "C2 four-array" --project=firefox --workers=1 --reporter=list --output=test-results/c2-fallback
 fi

@@ -1,7 +1,7 @@
 /**
  * Build a disposable Queue + automatic Save fixture from the staged tree.
  * bun tests/browser/prepare-c2-build.ts <empty-directory>
- * SILUET_C2_BUILD=<directory> bun run smoke c2-delivery --workers=1
+ * SILUET_C2_BUILD=<directory> bun run --bun test:browser c2-delivery --project=chromium --workers=1
  * On Linux, repeat with SILUET_C2_FALLBACK=1 and --project=firefox.
  * The normal build (bun run build) is used for the offline restart.
  */

@@ -94,12 +94,12 @@ for (const scenario of [
 	"failed media transfer",
 	"expired",
 ] as const) {
-	test(`Qwen local WebP ${scenario} uses one task and verifies the Gallery result`, async ({
-		page,
-	}) => {
+	const title = `Qwen local WebP ${scenario} uses one task and verifies the Gallery result`;
+	const failedTransfer = scenario === "failed media transfer";
+	const tag = failedTransfer ? "@server-timing" : [];
+	test(title, { tag }, async ({ page }) => {
 		const clean = scenario !== "original";
 		const missingLink = scenario === "missing result link";
-		const failedTransfer = scenario === "failed media transfer";
 		// The production Save backoffs are 30 s and 120 s.
 		test.setTimeout(failedTransfer ? 240_000 : 120_000);
 		page.setDefaultTimeout(15_000);
