@@ -16,6 +16,7 @@ import { startDiagnostics } from "../diagnostics/recorder";
 import { fileDispatcher } from "../file-edit/dispatch";
 import { createFileQueue } from "../file-edit/queue";
 import { createUploadProgress } from "../file-edit/upload-progress";
+import { recordUploadLine } from "../file-edit/waiting-line";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
@@ -128,11 +129,13 @@ async function openOwner(dev: boolean) {
 			...connections,
 			async connect(...args) {
 				const outcome = await connections.connect(...args);
+				if (outcome === "connected") await files.credentialsChanged().catch(() => {});
 				autoSave.recheck();
 				return outcome;
 			},
 			async remove(...args) {
 				const outcome = await connections.remove(...args);
+				if (outcome === "removed") await files.credentialsChanged().catch(() => {});
 				autoSave.recheck();
 				return outcome;
 			},
@@ -189,7 +192,7 @@ async function openOwner(dev: boolean) {
 				record,
 				shutdown: shutdown.signal,
 			}),
-			{ readCleaning: cleaning.read, shutdown: shutdown.signal, inventory, prompts },
+			{ readCleaning: cleaning.read, shutdown: shutdown.signal, inventory, prompts, record },
 		);
 		let workers: Promise<void> | undefined;
 		async function checkAccess() {
@@ -201,7 +204,9 @@ async function openOwner(dev: boolean) {
 				// Reclaim interrupted attempts and count the unfinished Saves that used a try (D9).
 				await saveIntentStore(installation).recoverCrashed(Date.now());
 				// File attempts settle through their own phases before ordinary recovery.
-				await fileAttemptStore(installation, nonce).recover(Date.now());
+				const stopped = await fileAttemptStore(installation, nonce).recover(Date.now());
+				for (const { job, positions } of stopped)
+					recordUploadLine(record, job, positions, "upload.failed");
 				await jobs.resume();
 				autoSave.start();
 			})().catch((e) => {

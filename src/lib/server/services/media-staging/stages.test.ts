@@ -3,7 +3,10 @@ import { createHash } from "node:crypto";
 import { readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
-import type { MediaDescriptor } from "../../../shared/media-staging/descriptor";
+import type {
+	MediaDescriptor,
+	StagedMediaDescriptor,
+} from "../../../shared/media-staging/descriptor";
 import { openRuntimeInstallation } from "../../db/runtime-installation";
 import { createScratchPool } from "./scratch";
 import { CleaningChangedError, createStages, type StageOptions, stageIdleMs } from "./stages";
@@ -70,12 +73,12 @@ test("only the reviewing session and draft can use the verified bytes, within in
 			transform: "reencoded-rotation",
 		}),
 	).toBe(null);
-	const held = await stages.claim(owner, later, async () => true);
-	if (!held) throw new Error("expected bytes");
-	expect([...held.bytes]).toEqual([1, 2, 3]);
+	const held = await claimed(stages, [later]);
+	expect(held.tryBuffer()).toBeTrue();
+	expect([...(await held.next(0))]).toEqual([1, 2, 3]);
 	await writeFile(join(scratch.directory, b.handle), new Uint8Array([0, 0, 0]));
-	await expect(stages.claim(other, b, async () => true)).rejects.toThrow("changed");
-	held.release();
+	expect(await stages.claimAll(other, [b], "changed", async () => true)).toEqual({ stale: [0] });
+	await held.release();
 	clock = b.deadline;
 	expect(await stages.preview(other, b.handle)).toBeNull();
 });
@@ -91,7 +94,10 @@ test("full pool refuses before writing; drafts survive; release lets staging suc
 	// Replacing a draft in a full pool also refuses and keeps the earlier copy.
 	await expect(stages.put(first, png(8))).rejects.toThrow("Local scratch full");
 	expect((await files()).sort()).toEqual([kept.handle, second.handle].sort());
-	expect(await stages.preview(first, kept.handle)).toMatchObject({ mime: "image/png" });
+	expect(await stages.preview(first, kept.handle)).toMatchObject({
+		mime: "image/png",
+		bytes: new Uint8Array([1, 2, 3]),
+	});
 	await stages.discardDraft(first);
 	expect(pool.used).toBe(3);
 	await stages.put(third, png(7));
@@ -125,7 +131,7 @@ test("unlink failure stays charged until a retry succeeds", async () => {
 	expect(await files()).not.toContain(staged.handle);
 });
 
-test("cancelled claim holds its buffer until the read settles", async () => {
+test("revoking a claim during verification prevents commit without reserving the buffer", async () => {
 	const gate = Promise.withResolvers<void>();
 	const entered = Promise.withResolvers<void>();
 	const { stages } = await setup(16, {
@@ -138,61 +144,36 @@ test("cancelled claim holds its buffer until the read settles", async () => {
 	const owner = scope();
 	const staged = await stages.put(owner, png(1, 2, 3, 4));
 	let commits = 0;
-	const pending = stages.claim(owner, staged, async () => {
+	const pending = stages.claimAll(owner, [staged], "binding", async () => {
 		commits++;
 		return true;
 	});
 	await entered.promise;
-	expect(stages.buffered).toBe(4);
+	expect(stages.buffered).toBe(0);
 	await stages.revoke(owner.session);
-	expect(stages.buffered).toBe(4);
-	const other = scope();
-	const next = await stages.put(other, png(5, 6, 7, 8));
-	await expect(stages.claim(other, next, async () => true)).rejects.toThrow("Upload busy");
 	gate.resolve();
-	expect(await pending).toBeNull();
+	expect(await pending).toEqual({ stale: [0] });
 	expect(commits).toBe(0);
 	expect(stages.buffered).toBe(0);
-	const held = await stages.claim(other, next, async () => true);
-	expect(held?.bytes).toEqual(new Uint8Array([5, 6, 7, 8]));
-	held?.release();
 });
 
-test("distinct drafts share buffer capacity, preserve refused stages and send immutable snapshots", async () => {
-	const { stages, scratch } = await setup(9, { buffers: 6 });
-	const [a, b, c] = [scope(), scope(), scope()];
-	const media = png(2, 4, 6);
-	const [da, db, dc] = await Promise.all([a, b, c].map((s) => stages.put(s, media)));
-	let claims = 0;
-	const [one, two] = await Promise.all([
-		stages.claim(a, da, async () => {
-			claims++;
-			await writeFile(join(scratch.directory, da.handle), new Uint8Array([9, 9, 9]));
-			return true;
-		}),
-		stages.claim(b, db, async () => {
-			claims++;
-			return true;
-		}),
-	]);
-	if (!one || !two) throw new Error("Missing transfer");
-	expect([...one.bytes]).toEqual([2, 4, 6]);
-	await expect(
-		stages.claim(c, dc, async () => {
-			claims++;
-			return true;
-		}),
-	).rejects.toThrow("Upload busy · nothing sent");
-	expect(claims).toBe(2);
-	expect(await stages.preview(c, dc.handle)).toBeTruthy();
-	one.release();
-	const again = await stages.claim(c, dc, async () => {
-		claims++;
-		return true;
-	});
-	expect(claims).toBe(3);
-	two.release();
-	again?.release();
+test("a lost grant returns its buffer without giving up the claimed stage", async () => {
+	const { stages } = await setup(9, { buffers: 3 });
+	const [a, b] = await stageMany(stages, 2);
+	const first = await claimed(stages, [a]);
+	const second = await claimed(stages, [b]);
+	expect(stages.buffered).toBe(0);
+	await expect(first.next(0)).rejects.toThrow("buffer unavailable");
+	expect(first.tryBuffer()).toBeTrue();
+	expect(second.tryBuffer()).toBeFalse();
+	first.releaseBuffer();
+	expect(second.tryBuffer()).toBeTrue();
+	await second.release();
+	expect(first.tryBuffer()).toBeTrue();
+	expect(await first.next(0)).toEqual(new Uint8Array([1, 2]));
+	await first.release();
+	expect(first.tryBuffer()).toBeFalse();
+	expect(stages.buffered).toBe(0);
 });
 
 test("a later Review extends idle staging but never the first Review deadline", async () => {
@@ -205,9 +186,13 @@ test("a later Review extends idle staging but never the first Review deadline", 
 	if (!fresh) throw new Error("Missing explicit Review");
 	now = descriptor.deadline;
 	expect(await stages.preview(owner, descriptor.handle)).toBeTruthy();
-	expect(await stages.claim(owner, descriptor, async () => true)).toBeNull();
+	expect(await stages.claimAll(owner, [descriptor], "binding", async () => true)).toEqual({
+		stale: [0],
+	});
 	now = fresh.deadline;
-	expect(await stages.claim(owner, fresh, async () => true)).toBeNull();
+	expect(await stages.claimAll(owner, [fresh], "binding", async () => true)).toEqual({
+		stale: [0],
+	});
 	expect(await stages.preview(owner, descriptor.handle)).toBeNull();
 });
 
@@ -233,22 +218,18 @@ test("an idle copy still expires when its timer fires early after the clock step
 
 test("a full scratch pool still supplies dispatch buffers", async () => {
 	const { stages } = await setup(12, { buffers: 6 });
-	const entries: { owner: ReturnType<typeof scope>; stage: MediaDescriptor }[] = [];
-	for (let i = 0; i < 4; i++) {
-		const owner = scope();
-		entries.push({ owner, stage: await stages.put(owner, png(i, i, i)) });
-	}
+	const entries: MediaDescriptor[] = [];
+	for (let i = 0; i < 4; i++) entries.push(await stages.put(scope(), png(i, i, i)));
 	await expect(stages.put(scope(), png(1))).rejects.toThrow("Local scratch full");
-	const claim = (index: number) =>
-		stages.claim(entries[index].owner, entries[index].stage, async () => true);
-	const [first, second] = await Promise.all([claim(0), claim(1)]);
-	if (!first || !second) throw new Error("Missing transfers at capacity");
-	await expect(claim(2)).rejects.toThrow("Upload busy");
-	first.release();
-	const third = await claim(2);
-	if (!third) throw new Error("Same Review should remain usable");
-	second.release();
-	third.release();
+	const [first, second] = await Promise.all(entries.slice(0, 2).map((d) => claimed(stages, [d])));
+	expect(first.tryBuffer()).toBeTrue();
+	expect(second.tryBuffer()).toBeTrue();
+	const third = await claimed(stages, [entries[2]]);
+	expect(third.tryBuffer()).toBeFalse();
+	await first.release();
+	expect(third.tryBuffer()).toBeTrue();
+	await second.release();
+	await third.release();
 	await stages.put(scope(), png(1));
 });
 
@@ -258,19 +239,20 @@ test("a missing scratch file refuses a claim and its reservation can be reclaime
 	const descriptor = await stages.put(owner, png(1));
 	await rm(join(scratch.directory, descriptor.handle));
 	let claims = 0;
-	await expect(
-		stages.claim(owner, descriptor, async () => {
+	expect(
+		await stages.claimAll(owner, [descriptor], "binding", async () => {
 			claims++;
 			return true;
 		}),
-	).rejects.toThrow("Staged file changed.");
+	).toEqual({ stale: [0] });
 	expect(claims).toBe(0);
 	await stages.discardDraft(owner);
 	const next = scope();
 	const replacement = await stages.put(next, png(1));
-	const held = await stages.claim(next, replacement, async () => true);
-	expect(held?.bytes).toEqual(new Uint8Array([1]));
-	held?.release();
+	const held = await claimed(stages, [replacement]);
+	expect(held.tryBuffer()).toBeTrue();
+	expect(await held.next(0)).toEqual(new Uint8Array([1]));
+	await held.release();
 });
 
 test("closing removes every staged file and returns its space", async () => {
@@ -463,7 +445,7 @@ test("close during a write still reports a stage error, not a cleaning change", 
 	await closing;
 });
 
-test("a flip during a claim's read sends nothing and releases its buffer", async () => {
+test("a flip during a claim's read sends nothing and takes no buffer", async () => {
 	const gate = Promise.withResolvers<void>();
 	const entered = Promise.withResolvers<void>();
 	const { stages } = await setup(16, {
@@ -476,14 +458,14 @@ test("a flip during a claim's read sends nothing and releases its buffer", async
 	const owner = scope();
 	const staged = await stages.put(owner, media(0, 1, 2, 3, 4));
 	let commits = 0;
-	const pending = stages.claim(owner, staged, async () => {
+	const pending = stages.claimAll(owner, [staged], "binding", async () => {
 		commits++;
 		return true;
 	});
 	await entered.promise;
 	void stages.retireAll(1);
 	gate.resolve();
-	expect(await pending).toBeNull();
+	expect(await pending).toEqual({ stale: [0] });
 	expect(commits).toBe(0);
 	expect(stages.buffered).toBe(0);
 });
@@ -493,12 +475,18 @@ test("a claim passes the stage's revision and rotation to its commit", async () 
 	const owner = scope();
 	const staged = await stages.put(owner, { ...media(2, 1), transform: "original", rotated: true });
 	let seen: unknown;
-	const held = await stages.claim(owner, staged, async (_live, _durable, stage) => {
-		seen = stage;
-		return true;
-	});
+	const result = await stages.claimAll(
+		owner,
+		[staged],
+		"binding",
+		async (_live, _durable, [stage]) => {
+			seen = stage;
+			return true;
+		},
+	);
 	expect(seen).toEqual({ revision: 2, rotated: true, width: 3, height: 2 });
-	held?.release();
+	if (!("held" in result)) throw new Error("Missing claim");
+	await result.held.release();
 });
 
 test("concurrent flips never lower the generation; off, on, off refuses the first copy everywhere", async () => {
@@ -508,7 +496,9 @@ test("concurrent flips never lower the generation; off, on, off refuses the firs
 	await Promise.all([stages.retireAll(3), stages.retireAll(2)]);
 	expect(await stages.preview(owner, staged.handle)).toBeNull();
 	expect(await stages.review(owner, staged.handle)).toBeNull();
-	expect(await stages.claim(owner, staged, async () => true)).toBeNull();
+	expect(await stages.claimAll(owner, [staged], "binding", async () => true)).toEqual({
+		stale: [0],
+	});
 	await expect(stages.put(owner, media(2, 3))).rejects.toBeInstanceOf(CleaningChangedError);
 	expect(await stages.put(owner, media(3, 3))).toMatchObject({ size: 1 });
 });
@@ -522,10 +512,12 @@ const stageMany = async (stages: Awaited<ReturnType<typeof setup>>["stages"], co
 };
 const claimed = async (
 	stages: Awaited<ReturnType<typeof setup>>["stages"],
-	descriptors: MediaDescriptor[],
+	descriptors: readonly StagedMediaDescriptor[],
 	binding = "binding",
 ) => {
-	const result = await stages.claimAll(owner, descriptors, binding, async () => true);
+	const result = await stages.claimAll(owner, descriptors, binding, (_valid, durable) =>
+		durable(async () => true),
+	);
 	if (!("held" in result)) throw new Error(`Expected a claim, got ${JSON.stringify(result)}`);
 	return result.held;
 };
@@ -554,6 +546,8 @@ test("ten small files claim once with one buffer of the largest size", async () 
 	const { stages, files } = await setup(64, { buffers: 3 });
 	const staged = await stageMany(stages, 10);
 	const held = await claimed(stages, staged);
+	expect(stages.buffered).toBe(0);
+	expect(held.tryBuffer()).toBeTrue();
 	expect(stages.buffered).toBe(2);
 	for (const [index, descriptor] of staged.entries())
 		expect([...(await held.next(index))]).toEqual([index + 1, index + 2].slice(0, descriptor.size));
@@ -610,7 +604,7 @@ test("detached stages survive every remover until their dispatcher reads them", 
 	const { stages, files } = await setup(64, { now: () => clock });
 	const staged = await stageMany(stages, 3);
 	const held = await claimed(stages, staged);
-	expect((await files()).length).toBe(2);
+	expect(await files()).toHaveLength(3);
 	// Sign-out, flip, discard, a new copy in the same draft and expiry.
 	await stages.revoke("session");
 	await stages.retireAll(5);
@@ -618,6 +612,8 @@ test("detached stages survive every remover until their dispatcher reads them", 
 	for (const d of staged.slice(0, 2)) await stages.discardDraft({ ...owner, draft: d.draft });
 	clock += stageIdleMs * 2;
 	await stages.reviewAll(owner, []);
+	expect(held.tryBuffer()).toBeTrue();
+	expect(await held.check?.()).toBeNull();
 	expect([...(await held.next(0))]).toEqual([1, 2]);
 	expect([...(await held.next(1))]).toEqual([2, 3]);
 	expect([...(await held.next(2))]).toEqual([3, 4]);
@@ -629,6 +625,8 @@ test("next() verifies a detached stage and unlinks it; release removes the unrea
 	const { stages, scratch, files, pool } = await setup(64);
 	const staged = await stageMany(stages, 3);
 	const held = await claimed(stages, staged);
+	expect(held.tryBuffer()).toBeTrue();
+	await held.next(0);
 	await writeFile(join(scratch.directory, staged[1].handle), new Uint8Array([9, 9]));
 	await expect(held.next(1)).rejects.toThrow("changed");
 	expect(await files()).toEqual([staged[2].handle]);
@@ -638,15 +636,18 @@ test("next() verifies a detached stage and unlinks it; release removes the unrea
 	await expect(held.next(2)).rejects.toThrow("released");
 });
 
-test("the first file is verified into the buffer before commit; later edits never reach it", async () => {
+test("grant detects a change to the first file during commit", async () => {
 	const { stages, scratch } = await setup(64);
 	const [a, b] = await stageMany(stages, 2);
-	const result = await stages.claimAll(owner, [a, b], "binding", async () => {
-		await writeFile(join(scratch.directory, a.handle), new Uint8Array([7, 7]));
-		return true;
-	});
+	const result = await stages.claimAll(owner, [a, b], "binding", (_valid, durable) =>
+		durable(async () => {
+			await writeFile(join(scratch.directory, a.handle), new Uint8Array([7, 7]));
+			return true;
+		}),
+	);
 	if (!("held" in result)) throw new Error("Expected a claim");
-	expect([...(await result.held.next(0))]).toEqual([1, 2]);
+	expect(result.held.tryBuffer()).toBeTrue();
+	expect(await result.held.check?.()).toBe(0);
 	await result.held.release();
 });
 
@@ -659,6 +660,7 @@ test("a paused preview of the last slot is aborted at claim and stays aborted th
 	expect(preview.signal.aborted).toBeTrue();
 	await stages.revoke("session");
 	expect(preview.signal.aborted).toBeTrue();
+	expect(held.tryBuffer()).toBeTrue();
 	expect([...(await held.next(2))]).toEqual([3, 4]);
 	await held.release();
 });
@@ -679,33 +681,6 @@ test("a full pool keeps sibling stages and stages again after space frees", asyn
 	});
 });
 
-test("a reservation that cannot be taken is busy and charges nothing", async () => {
-	const { stages } = await setup(64);
-	const [a] = await stageMany(stages, 1);
-	await expect(
-		stages.claimAll(
-			owner,
-			[a],
-			"binding",
-			async () => true,
-			() => null,
-		),
-	).rejects.toThrow("Upload busy");
-	expect(stages.buffered).toBe(0);
-	let freed = 0;
-	const result = await stages.claimAll(
-		owner,
-		[a],
-		"binding",
-		async () => true,
-		() => () => freed++,
-	);
-	if (!("held" in result)) throw new Error("Expected a claim");
-	expect(freed).toBe(0);
-	await result.held.release();
-	expect(freed).toBe(1);
-});
-
 test("two handles with one digest claim once each: the first is read, the second unlinked by release, each once", async () => {
 	const { stages, files, pool } = await setup(64, { buffers: 4 });
 	const first = await stages.put({ ...owner, draft: crypto.randomUUID() }, png(7, 8));
@@ -713,7 +688,7 @@ test("two handles with one digest claim once each: the first is read, the second
 	expect(first.digest).toBe(second.digest);
 	expect(await files()).toHaveLength(2);
 	const held = await claimed(stages, [first, second]);
-	// The first stage's verified snapshot; the second is never read.
+	expect(held.tryBuffer()).toBeTrue();
 	expect([...(await held.next(0))]).toEqual([7, 8]);
 	expect(await files()).toHaveLength(1);
 	await held.release();

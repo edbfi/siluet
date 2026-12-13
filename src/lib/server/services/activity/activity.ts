@@ -6,6 +6,7 @@ import {
 	type JobPhase,
 	type RecentActivity,
 	recentWindowMs,
+	type UploadActivity,
 	type UploadPhase,
 } from "../../../shared/activity/activity";
 import { modelName } from "../../../shared/media-catalog/model-name";
@@ -15,10 +16,11 @@ import { activitySetRevision } from "../../db/gallery-set";
 import type { JobCredentialScope } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
 import type { UploadProgressMap } from "../file-edit/upload-progress";
+import type { JobSummary } from "../jobs/summary";
 
 // `uploaded` follows each receipt: the job submits only once no file is left to upload.
 const uploadPhase = (phase: FilePhase, unsent: number): UploadPhase | undefined =>
-	phase === "claimed"
+	phase === "waiting" || phase === "claimed"
 		? "queued"
 		: phase === "uploading" || (phase === "uploaded" && unsent > 0)
 			? "uploading"
@@ -47,6 +49,30 @@ export function createActivity(
 	now = Date.now,
 ) {
 	return {
+		/** Jobs reads its own active uploads when older groups fill the Activity strip. */
+		uploadFor(job: JobSummary): UploadActivity | undefined {
+			if (!job.file || !job.filePhase) return;
+			const entry = progress.read(job.id);
+			if (!entry) return;
+			const next = job.file.slots.find(
+				({ outcome }) => outcome === "unsent" || outcome === "uploading" || outcome === "retrying",
+			);
+			if (next?.position !== entry.position || (!entry.wait && next.outcome !== "uploading"))
+				return;
+			const phase = uploadPhase(job.filePhase, 1);
+			if (!phase || phase === "submitting") return;
+			return {
+				job: job.id,
+				provider: job.provider,
+				kind: job.video ? "video" : "image",
+				name: job.modelDisplay.name,
+				since: job.updatedAt,
+				files: job.file.slots.length,
+				ahead: job.ahead ?? null,
+				phase,
+				...entry,
+			};
+		},
 		async read(): Promise<Activity> {
 			const rows = await activityRows(db, now(), recentWindowMs, activityLimit, readability);
 			const items: ActivityItem[] = [];
@@ -112,7 +138,7 @@ export function createActivity(
 					...base,
 					phase: upload,
 					files: row.files,
-					ahead: null,
+					ahead: row.ahead,
 					...(file ?? idle),
 				});
 			}

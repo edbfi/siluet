@@ -8,6 +8,128 @@ import { prompt, providerPayload, withEditStudio } from "./edit-studio-fixture";
 import { ownerRequest } from "./owner-session";
 import { test } from "./studio-test";
 
+test("Jobs lets one upload leave while the next waiter reaches Gallery", async ({ page }) => {
+	test.setTimeout(60_000);
+	const held = Promise.withResolvers<void>();
+	await withEditStudio(
+		page,
+		"poyo",
+		"completed",
+		async ({ origin, fixtures }) => {
+			try {
+				const queue = async (label: string) => {
+					await page.goto(`${origin}/image`);
+					await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(label);
+					await page.getByLabel("Operation", { exact: true }).selectOption("edit");
+					const file = page.getByLabel("Reference image 1", { exact: true });
+					await file.setInputFiles(await markedFile("png"));
+					await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
+					const review = page.getByRole("region", { name: "Review request", exact: true });
+					await review.getByRole("button", { name: "Review request", exact: true }).click();
+					await review.getByRole("button", { name: "Queue 1 request" }).click();
+					await expect(page).toHaveURL(/\/jobs#job-/);
+					return new URL(page.url()).hash.slice("#job-".length);
+				};
+				const leave = async (id: string) => {
+					const response = await ownerRequest(page).post(`${origin}/jobs?/leave`, {
+						headers: { origin, accept: "application/json", "x-sveltekit-action": "true" },
+						form: { id },
+					});
+					return response.json();
+				};
+				const firstId = await queue("First upload");
+				await expect.poll(() => fixtures.uploads.length).toBe(1);
+				const queueUrl = `${origin}/image/file-queue`;
+				await page.route(queueUrl, (route) => route.continue(), { times: 1 });
+				const queuing = page.waitForResponse(
+					(response) => response.url() === queueUrl && response.request().method() === "POST",
+				);
+				const id = await queue("Leave this upload");
+				const receipt = (await queuing).request().postDataBuffer();
+				if (!receipt) throw new Error("Missing file Queue request body.");
+				const waiting = page.getByRole("article").filter({
+					has: page.getByRole("button", { name: "Leave the line", exact: true }),
+				});
+				await expect(waiting).toContainText("Waiting for the upload slot · 1 upload entry ahead");
+				await expect(waiting).toHaveAttribute("id", `job-${id}`);
+				const denied = await page.request.post(`${origin}/jobs?/leave`, {
+					headers: { origin, accept: "text/html" },
+					form: { id },
+				});
+				expect(denied.status()).toBe(401);
+				expect(await leave(firstId)).toMatchObject({
+					type: "failure",
+					status: 409,
+					data: expect.stringContaining("The upload already started."),
+				});
+				const pending = Promise.withResolvers<void>();
+				await page.route(
+					`${origin}/jobs?/leave`,
+					async (route) => {
+						await pending.promise;
+						await route.continue();
+					},
+					{ times: 1 },
+				);
+				const leaveButton = waiting.getByRole("button", { name: "Leave the line", exact: true });
+				try {
+					await leaveButton.press("Enter");
+					await expect(leaveButton).toBeDisabled();
+				} finally {
+					pending.resolve();
+				}
+				await expect(page.getByText("Left the upload line. Nothing was sent.")).toBeVisible();
+				await expect(page.getByRole("button", { name: "Leave the line" })).toHaveCount(0);
+				expect(await leave(id)).toMatchObject({
+					type: "failure",
+					status: 409,
+					data: expect.stringContaining("This job is no longer waiting."),
+				});
+				const replay = await ownerRequest(page).post(queueUrl, {
+					headers: { origin, "content-type": "application/json" },
+					data: receipt,
+				});
+				expect(replay.ok()).toBe(true);
+				expect(await replay.json()).toEqual({ jobId: id });
+				await expect(waiting).toHaveCount(0);
+				const nextId = await queue("Next upload");
+				await expect(waiting).toHaveAttribute("id", `job-${nextId}`);
+				await expect(waiting).toContainText("Waiting for the upload slot · 1 upload entry ahead");
+				expect(fixtures.uploads).toHaveLength(1);
+				expect(fixtures.submissions).toHaveLength(0);
+
+				held.resolve();
+				for (const savedId of [firstId, nextId]) {
+					const job = page.locator(`[id="job-${savedId}"]`);
+					const saved = job.getByRole("link", { name: "Open saved image" });
+					await expect(saved).toBeVisible({ timeout: 30_000 });
+					const gallery = await saved.getAttribute("href");
+					const response = await ownerRequest(page).get(`${origin}${gallery}/media`);
+					expect(await response.body()).toEqual(editedPng);
+				}
+				await expect(page.locator(`[id="job-${id}"]`)).toContainText(
+					"Left the upload line. Nothing was sent.",
+				);
+				expect(fixtures.uploads).toHaveLength(2);
+				expect(fixtures.submissions).toMatchObject([
+					{ input: { prompt: "First upload" } },
+					{ input: { prompt: "Next upload" } },
+				]);
+				expect(fixtures.mediaStatuses).toEqual([200, 200]);
+			} finally {
+				held.resolve();
+			}
+		},
+		undefined,
+		undefined,
+		{
+			provider: {
+				beforeUploadReceipt: (upload) => (upload === 1 ? held.promise : Promise.resolve()),
+			},
+		},
+	);
+});
+
 for (const provider of ["poyo", "toapis"] as const) {
 	for (const [format, cleaning] of [
 		["jpeg", true],
@@ -228,7 +350,7 @@ test("Jobs reports each file slot, its stop and the cost of a new request", asyn
 				);
 				await db.use((tx) =>
 					tx.run(
-						sql`INSERT INTO file_slot(job_id,position,outcome) VALUES('ordered',1,'stored'),('ordered',3,'stored'),('ordered',4,'unsent'),('cooldown',1,'unsent')`,
+						sql`INSERT INTO file_slot(job_id,position,outcome,attempts,uncertain) VALUES('ordered',1,'stored',3,2),('ordered',3,'stored',1,0),('ordered',4,'unsent',0,0),('cooldown',1,'unsent',0,0)`,
 					),
 				);
 				// An acknowledged edit whose task later failed.
@@ -266,8 +388,8 @@ test("Jobs reports each file slot, its stop and the cost of a new request", asyn
 		await expect(
 			ordered.getByRole("list", { name: "File uploads" }).getByRole("listitem"),
 		).toHaveText([
-			"Reference 1 · File uploaded",
-			"Reference 3 · File uploaded",
+			"Reference 1 · File uploaded · Attempt 3 of 6. 2 uncertain attempts may have left copies on Poyo.ai. Poyo.ai deletes uploads after 72 hours.",
+			"Reference 3 · File uploaded · Attempt 1 of 6",
 			"Reference 4 · Not sent",
 		]);
 		await expect(

@@ -1,4 +1,5 @@
 import { error, fail, type RequestEvent } from "@sveltejs/kit";
+import type { UploadActivity } from "#lib/shared/activity/activity.ts";
 import { promptReadHeader } from "#lib/shared/prompts/jobs-read.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
@@ -15,7 +16,10 @@ export const load: PageServerLoad = async ({ locals, depends, request }) => {
 	const saving: Record<string, { saved: number; requested: number }> = {};
 	// Sets whose Retry missing positions is queued or running; Jobs reloads until it ends.
 	const retrying: Record<string, true> = {};
+	const uploads: Record<string, UploadActivity> = {};
 	for (const job of history.jobs) {
+		const upload = job.state === "submitting" && locals.studio.activity.uploadFor(job);
+		if (upload) uploads[job.id] = upload;
 		const progress = locals.studio.autoSave.progress(job.id);
 		if (progress) saving[job.id] = progress;
 		if (retriedBefore.has(job.id) || retriedAfter.has(job.id)) retrying[job.id] = true;
@@ -50,6 +54,7 @@ export const load: PageServerLoad = async ({ locals, depends, request }) => {
 	}));
 	return {
 		...history,
+		uploads,
 		saving,
 		retrying,
 		reports,
@@ -66,6 +71,26 @@ async function jobId({ request }: RequestEvent) {
 }
 
 export const actions = {
+	leave: async (event) => {
+		const id = await jobId(event);
+		const outcome = await event.locals.studio.files.leave(id).catch(() => null);
+		if (outcome === null)
+			return fail(503, {
+				id,
+				message: "Couldn’t confirm whether you left the line. Check this job before trying again.",
+			});
+		if (outcome === "left") return { id, message: "" };
+		if (outcome === "closing")
+			return fail(503, {
+				id,
+				message: "Siluet is shutting down. Check this job after it restarts.",
+			});
+		return fail(409, {
+			id,
+			message:
+				outcome === "started" ? "The upload already started." : "This job is no longer waiting.",
+		});
+	},
 	lookup: async (event) => {
 		const id = await jobId(event);
 		await event.locals.studio.jobs.lookup(id);

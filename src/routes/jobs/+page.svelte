@@ -9,9 +9,7 @@ import {
 	type UploadActivity,
 } from "#lib/shared/activity/activity.ts";
 import { activityPoller } from "#lib/shared/activity/poller.ts";
-import { activityStatus } from "#lib/shared/activity/presentation.ts";
 import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
-import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
 import { pickerToken } from "#lib/shared/media-catalog/picker-row.ts";
@@ -23,7 +21,7 @@ import { enhance, type SubmitFunction } from "$app/forms";
 import { invalidate } from "$app/navigation";
 import { page } from "$app/state";
 import type { PageProps } from "./$types";
-import { fileCountLabel } from "./file-state.ts";
+import { fileCountLabel, fileSlotLabel, fileSlotProgress } from "./file-state.ts";
 import { styles } from "./jobs-styles.ts";
 import {
 	active,
@@ -35,7 +33,6 @@ import {
 	libraryText,
 	matchesFilter,
 	outcomeLabels,
-	slotStates,
 	stateText,
 	stopReasons,
 } from "./presentation.ts";
@@ -55,7 +52,7 @@ function promptGone(id: string) {
 	unavailableClaims = new Set(unavailableClaims).add(id);
 }
 
-type Action = "refresh" | "download" | "lookup" | "missing";
+type Action = "refresh" | "download" | "lookup" | "missing" | "leave";
 let pending = $state<Record<string, Action | undefined>>({});
 const selected = $derived(
 	filters.find(([value]) => value === page.url.searchParams.get("filter"))?.[0] ?? "all",
@@ -107,6 +104,7 @@ $effect(() => {
 });
 
 let uploads = $state.raw<Map<string, UploadActivity>>(new Map());
+let overflow = $state(0);
 onMount(() => {
 	const stopNotices = subscribePromptNotices(() => {
 		if (promptRead >= 0) promptRead = promptReadGeneration;
@@ -131,8 +129,8 @@ onMount(() => {
 	document.addEventListener("visibilitychange", onVisibility);
 	const stopActivity = activityPoller().subscribe((activity) => {
 		const files = new Map<string, UploadActivity>();
-		for (const item of activity.items)
-			if ("files" in item && item.position !== null) files.set(item.job, item);
+		for (const item of activity.items) if ("files" in item) files.set(item.job, item);
+		overflow = activity.overflow;
 		uploads = files;
 		snapshot = activity;
 	});
@@ -199,6 +197,7 @@ const walletReasons = {
 	missing: "A balance reading is missing.",
 	overlap: "Other jobs may have overlapped this attempt.",
 	uncertain: "The submission outcome is uncertain.",
+	"upload-uncertain": "An upload attempt had an uncertain outcome.",
 };
 const clock = new Intl.DateTimeFormat("en", {
 	year: "numeric",
@@ -249,6 +248,9 @@ function submit(id: string, action: Action): SubmitFunction {
 			if (action === "download") {
 				await tick();
 				document.getElementById(`job-${id}-library`)?.focus();
+			} else if (action === "leave") {
+				await tick();
+				document.getElementById(`job-${id}`)?.focus();
 			}
 		};
 	};
@@ -307,7 +309,10 @@ function submit(id: string, action: Action): SubmitFunction {
 		{@const hasReport = data.reports?.includes(job.id)}
 		{@const unsaved = ["waiting", "saving", "failed", "needs-key", "paused"].includes(job.library)}
 		{@const cooldown = job.nextReadAt && job.nextReadAt > data.now ? job.nextReadAt : null}
-		{@const upload = job.state === "submitting" ? uploads.get(job.id) : undefined}
+		{@const upload =
+			job.state === "submitting"
+				? (uploads.get(job.id) ?? (overflow ? data.uploads?.[job.id] : undefined))
+				: undefined}
 		<article
 			class={styles.job}
 			aria-labelledby={`job-${job.id}-title`}
@@ -362,22 +367,19 @@ function submit(id: string, action: Action): SubmitFunction {
 				<!-- biome-ignore lint/a11y/noRedundantRoles: Safari needs an explicit role when list markers are hidden. -->
 				<ul class={styles.slots} role="list" aria-label="File uploads">
 					{#each job.file.slots as slot (slot.position)}
+						{@const progress = fileSlotProgress(slot, upload, data.now)}
+						{@const label = fileSlotLabel(slot, job.provider, progress)}
 						<li>
-							{capitalised(slot.label)} ·
-							{#if upload &&
-								upload.position === slot.position &&
-								(slot.outcome === "unsent" ||
-									slot.outcome === "uploading" ||
-									slot.outcome === "retrying")}
-								{@const status = activityStatus(upload, false)}
-								{status}
-								<ActivityProgress item={upload} label={`${capitalised(slot.label)} · ${status}`} />
-							{:else}
-								{slotStates[slot.outcome]}
+							{label}
+							{#if progress}
+								<ActivityProgress item={progress} {label} />
 							{/if}
 						</li>
 					{/each}
 				</ul>
+			{/if}
+			{#if job.filePhase === "waiting"}
+				{@render jobAction(job.id, "leave", "Leave the line")}
 			{/if}
 			{#if job.filePhase &&
 				(job.state === "unknown" ||

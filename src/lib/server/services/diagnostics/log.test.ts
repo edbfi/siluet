@@ -419,6 +419,21 @@ test("scopes a job timeline and omission count to the selected provider and file
 		expect(report.text).not.toContain(text);
 });
 
+test("a successful transfer keeps its hold and receipt reportable but not its local line entry", async () => {
+	const upload = { provider: "poyo", ids: { job } } as const;
+	for (const wait of ["line", "hold"])
+		record({ ...upload, type: "upload.waiting", detail: { position: 1, wait } });
+	record({ ...upload, type: "upload.succeeded", detail: { position: 1, outcome: "stored" } });
+	await diagnostics.flush();
+	const page = await log({ job });
+	expect(ids(page)).toEqual([3, 2, 1]);
+	expect(Object.keys(page.reportIds)).toEqual(["2", "3"]);
+	expect((await log({ report: `${diagnostics.generation}.1` })).report).toBe("unavailable");
+	const selected = await log({ job, report: page.reportIds[3] });
+	expect(selected.report).toMatchObject({ text: expect.stringContaining("upload.waiting") });
+	expect(JSON.stringify(selected.report)).not.toContain("waiting in line");
+});
+
 test("selects provider-tagged app events and excludes providerless and D2 copy events", async () => {
 	const batch = crypto.randomUUID();
 	const copyOnly = crypto.randomUUID();

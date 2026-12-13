@@ -112,16 +112,6 @@ test("one claim returns while upload is pending, keeps the reviewed key and repl
 		});
 		expect(await api.submit(scope, resized)).toEqual({ error: "invalid" });
 		expect(await api.submit({ ...scope, session: "other" }, click)).toEqual({ error: "invalid" });
-		// Legacy single-file jobs share this provider's rolling upload allowance.
-		await db.use((tx) =>
-			tx.run(
-				sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<10) INSERT INTO poyo_upload_start SELECT ${clock} FROM n`,
-			),
-		);
-		expect(await api.submit(scope, click)).toEqual({ error: "cooldown", until: clock + 60000 });
-		expect(await imageJobStore(db).list()).toEqual([]);
-		expect(await stages.preview(scope, stage.handle)).toBeTruthy();
-		await db.use((tx) => tx.run(sql`DELETE FROM poyo_upload_start`));
 		// An exhausted generation window does not block the upload. It clears before the edit.
 		await db.use((tx) =>
 			tx.run(

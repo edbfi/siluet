@@ -1,4 +1,6 @@
+import { fileDispatchLimit } from "../activity/activity";
 import type { ImageTransform, MediaDescriptor } from "../media-staging/descriptor";
+import { utcTime } from "../providers/inventory";
 import { editDisclosure } from "./edit-disclosure";
 import {
 	capitalised,
@@ -34,6 +36,31 @@ export const neutralFilename = (mime: StageDescriptor["mime"]) =>
 	`reference.${imageFileExtension[mime]}`;
 
 const megabytes = (size: number) => `${(size / 1_000_000).toFixed(1)} MB`;
+
+/** Only a recognized refusal can confirm that this request sent nothing. */
+export function fileUnavailableMessage(error: unknown, action: "Queue" | "Retry" | "Review") {
+	switch (error) {
+		case "dispatch-full":
+			return `All ${fileDispatchLimit} dispatch places are in use. Nothing sent. Try Queue again when a place opens.`;
+		case "busy":
+			return `Upload busy · nothing sent. ${action === "Queue" ? "Queue this Review again" : action === "Review" ? "Review again" : "Retry"} when another upload finishes.`;
+		case "unavailable":
+			return `${action} is unavailable. Nothing was sent. Check the provider connection and try again.`;
+		case "closing":
+			return action === "Retry"
+				? "Siluet is shutting down · this Retry sent nothing. Check Jobs after it restarts, or Retry then."
+				: "Siluet is shutting down · nothing sent. Review again after it restarts.";
+		default:
+			return null;
+	}
+}
+
+/** A refused claim keeps its Review and consent. Round up so retrying at this time is safe. */
+export function cooldownMessage(until: unknown, again: string) {
+	const at = typeof until === "number" ? Math.ceil(until / 1000) * 1000 : Number.NaN;
+	const when = Number.isFinite(new Date(at).getTime()) ? `after ${utcTime(at)}` : "shortly";
+	return `The provider is cooling down. Nothing was sent. ${again} ${when}.`;
+}
 
 /**
  * Explain a 413 from file Review or Queue: the provider that refused, its limit, the

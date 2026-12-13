@@ -17,8 +17,10 @@ import {
 } from "#lib/shared/image-studio/derived-review.ts";
 import {
 	answerPositions,
+	cooldownMessage,
 	fileAnswerMessage,
 	fileLimitMessage,
+	fileUnavailableMessage,
 	fileUploadRoutes,
 	neutralFilename,
 	type StageDescriptor,
@@ -627,23 +629,9 @@ async function sendFile(
 		const response = await post("/image/file-queue", body);
 		if (response.status === 503) {
 			const result: { error?: unknown } | null = await response.json().catch(() => null);
-			if (result?.error === "closing") {
-				tell(
-					input
-						? "Siluet is shutting down · nothing sent. Review again after it restarts."
-						: "Siluet is shutting down · this Retry sent nothing. Check Jobs after it restarts, or Retry then.",
-				);
-				return;
-			}
-			if (result?.error === "unavailable") {
-				tell(
-					`${input ? "Queue" : "Retry"} is unavailable. Nothing was sent. Check the provider connection and try again.`,
-				);
-				return;
-			}
-			tell(
-				`Upload busy · nothing sent. ${input ? "Queue this Review" : "Retry"} again when another upload finishes.`,
-			);
+			const message = fileUnavailableMessage(result?.error, input ? "Queue" : "Retry");
+			if (!message) throw new Error();
+			tell(message);
 			return;
 		}
 		if (response.status === 413) {
@@ -663,16 +651,7 @@ async function sendFile(
 				.json()
 				.catch(() => null);
 			if (result?.error === "cooldown") {
-				// Nothing was claimed: the Review and its consent queue it after the cooldown.
-				// Rounded up to the second; a time no date can hold reads as "shortly".
-				const until =
-					typeof result.until === "number" && Number.isFinite(result.until)
-						? new Date(Math.ceil(result.until / 1000) * 1000)
-						: null;
-				const valid = until && Number.isFinite(until.getTime()) ? until : null;
-				tell(
-					`The provider is cooling down. Nothing was sent. ${input ? "Queue" : "Retry"} again${valid ? ` after ${valid.toISOString().slice(0, 19).replace("T", " ")} UTC` : " shortly"}.`,
-				);
+				tell(cooldownMessage(result.until, input ? "Queue again" : "Retry"));
 				return;
 			}
 			if (result?.error !== "stale") throw new Error();

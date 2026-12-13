@@ -804,7 +804,7 @@ describe("claim and dispatch", () => {
 			expect([sent.uploads.length, sent.videos.length]).toEqual([0, 0]);
 		});
 
-		test("the upload window counts distinct uploads: with nine starts, two files wait and one shared file claims", async () => {
+		test("the upload window counts the shared frame once when nine starts already exist", async () => {
 			runtime = await open();
 			const nineStarts = () =>
 				installation.use(async (db) => {
@@ -814,14 +814,6 @@ describe("claim and dispatch", () => {
 							sql`INSERT INTO poyo_upload_start(started) VALUES(${now - 1000 + started})`,
 						);
 				});
-			const two = await queueFrames(
-				"h3-max",
-				[await staged(2000, 2000, 12), await staged(2000, 2000, 13)],
-				undefined,
-				nineStarts,
-			);
-			expect(two.answer).toMatchObject({ error: "cooldown" });
-			expect([sent.uploads.length, sent.videos.length]).toEqual([0, 0]);
 			const shared = await staged(2000, 2000, 14);
 			const one = await queueFrames("h3-max", [shared, shared], undefined, nineStarts);
 			expect(one.answer).toHaveProperty("jobId");

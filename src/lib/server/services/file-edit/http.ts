@@ -16,6 +16,7 @@ export async function stagedPreview(event: RequestEvent) {
 
 const statusFor = {
 	busy: 503,
+	"dispatch-full": 503,
 	closing: 503,
 	unavailable: 503,
 	stale: 409,

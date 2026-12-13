@@ -401,6 +401,7 @@ export function startDiagnostics(dataDirectory: string, options: RecorderOptions
 							event.level !== "info" &&
 							event.provider &&
 							event.detail.copy == null &&
+							!(event.type === "upload.failed" && event.detail.reason === "cancelled") &&
 							event.ids.job &&
 							candidates.has(event.ids.job),
 					),

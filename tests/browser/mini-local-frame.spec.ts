@@ -142,7 +142,7 @@ for (const format of ["jpeg", "png"] as const) {
 			await queue.press("Enter");
 			await expect(
 				page.getByText(
-					"Nothing sent. The upload window is full or a provider cooldown is active. Queue this Review again shortly.",
+					"The provider is cooling down. Nothing was sent. Queue this Review again shortly.",
 				),
 			).toBeVisible();
 			expect(sends).toEqual([]);

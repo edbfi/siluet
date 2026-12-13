@@ -1,19 +1,28 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { createHash, createHmac } from "node:crypto";
-import { rm, writeFile } from "node:fs/promises";
+import { rm, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { sql } from "drizzle-orm";
+import { SQL, StringChunk, sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { filePlaceholder } from "../../../shared/image-studio/file-edit";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import type { SeedreamProvider } from "../../../shared/image-studio/seedream-options";
 import type { MediaDescriptor } from "../../../shared/media-staging/descriptor";
+import { fileAttemptStore, type PreGrantStop } from "../../db/file-attempt";
 import { imageJobStore } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
 import { claimOwner, revokeSession } from "../../db/owner-session.fixture";
 import * as promptStorage from "../../db/prompt-storage";
+import { readUploadHold } from "../../db/provider-gate";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation } from "../../db/runtime-installation";
+import { interpretPoyoUpload } from "../../providers/poyo/upload";
+import { UploadTransportError } from "../../providers/upload-post";
+import { createActivity } from "../activity/activity";
+import { readLog } from "../diagnostics/log";
+import { createDiagnostics } from "../diagnostics/recorder";
+import type { RecordInput } from "../diagnostics/redaction";
+import { createJobTracking } from "../jobs/tracking";
 import { type StageOptions, stageIdleMs } from "../media-staging/stages";
 import type { PromptClaims } from "../prompts/claims";
 import { acceptedFileBinding, r1bReviewSignature, signedSlots } from "./accepted-binding";
@@ -22,6 +31,8 @@ import { createFileQueue } from "./queue";
 import { type FileRequest, parseFileRequest } from "./request";
 import { bodyOf, clickFor, orderedBody, parsedRequest } from "./request.fixture";
 import { openTestStages } from "./stages.fixture";
+import { createUploadProgress } from "./upload-progress";
+import { recordUploadLine } from "./waiting-line";
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -40,13 +51,19 @@ async function harness(
 		readCleaning,
 		shutdown,
 		prompts,
+		record,
+		advanceUploadWaits = false,
+		dispatch,
 	}: {
 		stages?: StageOptions;
 		wrap?: (db: Installation) => Installation;
-		hold?: Promise<void>;
+		hold?: Promise<void> | ((bytes: Uint8Array) => Promise<void> | undefined);
 		readCleaning?: () => Promise<{ enabled: boolean; revision: number }>;
 		shutdown?: AbortSignal;
 		prompts?: PromptClaims;
+		record?: (event: RecordInput) => void;
+		advanceUploadWaits?: boolean;
+		dispatch?: Parameters<typeof fileDispatcher>[3];
 	} = {},
 ) {
 	const root = await createOwnerDirectory();
@@ -58,19 +75,25 @@ async function harness(
 	let clock = Date.now();
 	const credentials = providerStore(db);
 	await claimOwner(db, owner.owner, owner.session, clock);
-	await credentials.save(provider, "reviewed-key", clock, true, 0);
+	for (const target of ["poyo", "toapis"] as const)
+		await credentials.save(target, "reviewed-key", clock, true, 0);
 	const uploads: number[][] = [];
 	const edits: string[][] = [];
 	const settled: Promise<unknown>[] = [];
 	const dispatcher = fileDispatcher(db, "runtime", () => {}, {
 		now: () => clock,
+		...(advanceUploadWaits && {
+			sleep: async (ms: number) => {
+				clock += ms;
+			},
+		}),
 		pin: async () => async () => {
 			throw new Error("unexpected transport");
 		},
 		balance: async () => "10",
 		async upload(_provider, _key, _stage, bytes) {
 			uploads.push([...bytes]);
-			await hold;
+			await (typeof hold === "function" ? hold(bytes) : hold);
 			return { kind: "ready", url: `https://storage.example.org/${uploads.length}` };
 		},
 		async edit(_provider, _key, wire) {
@@ -78,6 +101,8 @@ async function harness(
 			edits.push(body.input?.image_urls ?? body.image_urls ?? []);
 			return { kind: "accepted", taskId: "task" };
 		},
+		...(record && { record }),
+		...dispatch,
 	});
 	const open = async (installation: Installation, signal?: AbortSignal) => {
 		const opened = await createFileQueue(
@@ -96,6 +121,7 @@ async function harness(
 				...(readCleaning && { readCleaning }),
 				...(signal && { shutdown: signal }),
 				...(prompts && { prompts }),
+				...(record && { record }),
 			},
 		);
 		cleanup.push(() => opened.close());
@@ -119,9 +145,9 @@ async function harness(
 			},
 		);
 	};
-	const request = (references: (MediaDescriptor | string)[]) =>
+	const request = (references: (MediaDescriptor | string)[], target = provider) =>
 		parsedRequest(
-			orderedBody({ ...createSeedreamDraft(provider, "edit"), prompt: "Blend them" }, references),
+			orderedBody({ ...createSeedreamDraft(target, "edit"), prompt: "Blend them" }, references),
 		);
 	const review = async (live: FileRequest) => {
 		const terms = await queue.review(owner, live);
@@ -272,7 +298,7 @@ test("a corrupt scratch copy at claim answers stale with its position", async ()
 
 /** Runs `after` with each result of `method` inside the claim transaction. */
 const inClaim =
-	(method: "get" | "run", after: (result: unknown) => void) =>
+	(method: "get" | "run" | "all", after: (result: unknown) => void) =>
 	(db: Installation): Installation => ({
 		...db,
 		use: (work) =>
@@ -289,7 +315,9 @@ const inClaim =
 												get(inner, name) {
 													if (name !== method) return Reflect.get(inner, name);
 													return async (query: Parameters<typeof inner.get>[0]) => {
-														const result = await inner[method](query);
+														const result = await (method === "all"
+															? inner.all(query)
+															: inner[method](query));
 														after(result);
 														return result;
 													};
@@ -440,21 +468,49 @@ test("an unreadable setting answers unavailable before and inside the claim", as
 	expect(h.uploads).toEqual([]);
 });
 
-test("eight Poyo.ai upload starts refuse three files; the same Review queues after the window", async () => {
-	const h = await harness("poyo");
-	const live = h.request([await h.stage(1), await h.stage(2), await h.stage(3)]);
-	const { click } = await h.review(live);
+test("a claim progresses through the rolling upload window without another Queue", async () => {
+	const h = await harness("poyo", { advanceUploadWaits: true });
+	const { click } = await h.review(
+		h.request([await h.stage(1), await h.stage(2), await h.stage(3)]),
+	);
+	const started = h.now();
 	await h.db.use((db) =>
 		db.run(sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<8)
+			INSERT INTO poyo_upload_start SELECT ${started} FROM n`),
+	);
+	const claim = await h.queue.submit(owner, click);
+	expect(claim).toHaveProperty("jobId");
+	await until(() => h.edits.length === 1);
+	expect(h.now()).toBe(started + 60_000);
+	expect(h.uploads).toEqual([[1], [2], [3]]);
+});
+
+test("a full window holds the grant without a send and shutdown wakes both jobs", async () => {
+	const progress = createUploadProgress();
+	const h = await harness("poyo", { dispatch: { progress } });
+	await h.db.use((db) =>
+		db.run(sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<10)
 			INSERT INTO poyo_upload_start SELECT ${h.now()} FROM n`),
 	);
-	expect(await h.queue.submit(owner, click)).toEqual({
-		error: "cooldown",
-		until: h.now() + 60_000,
-	});
-	expect(await jobs(h)).toEqual([]);
-	h.advance(60_001);
-	expect(await h.queue.submit(owner, click)).toHaveProperty("jobId");
+	const one = await submitOne(h, 1);
+	await until(() => progress.read(one)?.wait === "window");
+	const two = await submitOne(h, 2);
+	const activity = createActivity(h.db, progress, async () => () => true);
+	const { items } = await activity.read();
+	expect(items).toContainEqual(
+		expect.objectContaining({ job: one, wait: "window", waitUntil: h.now() + 60_000, attempt: 1 }),
+	);
+	expect(items).toContainEqual(expect.objectContaining({ job: two, phase: "queued", ahead: 1 }));
+	expect(await h.queue.leave(one)).toBe("started");
+	await h.queue.close();
+	for (const job of [one, two])
+		expect(await imageJobStore(h.db).get(job)).toMatchObject({
+			file_phase: "unsent",
+			file_stop: "interrupted",
+			file_dispatch_place: 0,
+		});
+	expect(h.uploads).toEqual([]);
+	expect(h.edits).toEqual([]);
 });
 
 test("two identical first uses share one admission and one answer", async () => {
@@ -521,17 +577,660 @@ test("reversed overlapping Reviews: one claims, the other is busy, then stale fo
 	await Promise.all(h.settled);
 });
 
-test("a busy buffer refuses before claim and the same Review queues once it frees", async () => {
+test("standalone claims wait durably in provider order and use free buffer across providers", async () => {
 	const release = Promise.withResolvers<void>();
-	const h = await harness("toapis", { stages: { buffers: 3 }, hold: release.promise });
-	const first = await h.review(h.request([await h.stage(1, 2, 3)]));
-	const second = await h.review(h.request([await h.stage(4, 5)]));
-	expect(await h.queue.submit(owner, first.click)).toHaveProperty("jobId");
-	expect(await h.queue.submit(owner, second.click)).toEqual({ error: "busy" });
-	release.resolve();
-	await Promise.all(h.settled);
-	expect(await h.queue.submit(owner, second.click)).toHaveProperty("jobId");
+	const h = await harness("poyo", { stages: { buffers: 4 }, hold: release.promise });
+	const first = await h.review(h.request([await h.stage(1, 2)]));
+	const second = await h.review(h.request([await h.stage(3, 4)]));
+	const parallel = await h.review(h.request([await h.stage(5, 6)], "toapis"));
+	try {
+		const one = await h.queue.submit(owner, first.click);
+		const two = await h.queue.submit(owner, second.click);
+		const three = await h.queue.submit(owner, parallel.click);
+		if (!("jobId" in one && "jobId" in two && "jobId" in three))
+			throw new Error(JSON.stringify({ one, two, three }));
+		expect(await h.queue.submit(owner, second.click)).toEqual(two);
+		expect(await imageJobStore(h.db).get(two.jobId)).toMatchObject({
+			file_phase: "waiting",
+			dispatch_started_at: null,
+		});
+		const activity = createActivity(h.db, { read: () => undefined }, async () => () => true);
+		expect((await activity.read()).items).toContainEqual(
+			expect.objectContaining({ job: two.jobId, phase: "queued", ahead: 1 }),
+		);
+		await until(() => h.uploads.length === 2);
+		expect(h.uploads).toEqual([
+			[1, 2],
+			[5, 6],
+		]);
+	} finally {
+		release.resolve();
+	}
+	await until(() => h.edits.length === 3);
+	expect(h.uploads).toEqual([
+		[1, 2],
+		[5, 6],
+		[3, 4],
+	]);
 });
+
+test("Jobs history gives waiting positions beyond the 20 active groups", async () => {
+	const active = Promise.withResolvers<void>();
+	const h = await harness("poyo", { hold: active.promise });
+	const credentials = providerStore(h.db);
+	const tracker = createJobTracking(h.db, credentials);
+	cleanup.push(async () => void (await tracker.close()));
+	await h.db.use((tx) =>
+		tx.run(sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<20)
+			INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at)
+			SELECT 'older-'||i,'binding','toapis',1,'{}','submitting','doubao-seedream-5-5',${h.now() - 1} FROM n`),
+	);
+	try {
+		const submit = async (value: number, provider: SeedreamProvider = "poyo") => {
+			const { click } = await h.review(h.request([await h.stage(value)], provider));
+			const answer = await h.queue.submit(owner, click);
+			if (!("jobId" in answer)) throw new Error(JSON.stringify(answer));
+			return answer.jobId;
+		};
+		const poyo = await submit(1);
+		const toapis = await submit(2, "toapis");
+		const first = await submit(3);
+		const second = await submit(4);
+		await until(() => h.uploads.length === 2);
+		const activity = await createActivity(
+			h.db,
+			{ read: () => undefined },
+			async () => () => true,
+		).read();
+		expect(activity.items).toHaveLength(20);
+		expect(activity.overflow).toBe(4);
+		expect(activity.items.some((item) => "job" in item && item.job === first)).toBeFalse();
+		const history = await tracker.history();
+		expect(history.jobs.find(({ id }) => id === poyo)?.ahead).toBeUndefined();
+		expect(history.jobs.find(({ id }) => id === toapis)?.ahead).toBeUndefined();
+		expect(history.jobs.find(({ id }) => id === first)).toMatchObject({
+			filePhase: "waiting",
+			ahead: 1,
+		});
+		expect(history.jobs.find(({ id }) => id === second)).toMatchObject({
+			filePhase: "waiting",
+			ahead: 2,
+		});
+	} finally {
+		active.resolve();
+	}
+});
+
+test.each([
+	["Leave", "cancelled"],
+	["key rotation", "key-changed"],
+	["shutdown", "interrupted"],
+] as const)("%s records exact pre-grant facts without a provider report", verifyPreGrantStop);
+
+async function verifyPreGrantStop(
+	stop: "Leave" | "key rotation" | "shutdown",
+	fileStop: PreGrantStop,
+) {
+	const active = Promise.withResolvers<void>();
+	const committed = Promise.withResolvers<void>();
+	const handoff = Promise.withResolvers<void>();
+	const shutdown = new AbortController();
+	let pauseHandoff = false;
+	const record = (event: RecordInput) => diagnostics.record(event);
+	const h = await harness("poyo", {
+		hold: active.promise,
+		record,
+		shutdown: shutdown.signal,
+		wrap: (db) => ({
+			...db,
+			use: async (work) => {
+				const result = await db.use(work);
+				if (pauseHandoff && result === true) {
+					pauseHandoff = false;
+					committed.resolve();
+					await handoff.promise;
+				}
+				return result;
+			},
+		}),
+	});
+	let pruneCancelled: (() => Promise<void>) | undefined;
+	const diagnostics = await createDiagnostics(h.db.directory, {
+		interval: null,
+		wrap: (connection) => {
+			pruneCancelled = () =>
+				connection.run(
+					"prune",
+					sql`DELETE FROM event WHERE type='upload.failed'
+				AND json_extract(body, '$.detail.reason')='cancelled'`,
+				);
+			return connection;
+		},
+	});
+	cleanup.push(() => diagnostics.close());
+	try {
+		const first = await h.review(h.request([await h.stage(1)]));
+		const stage = await h.stage(2);
+		const second = await h.review(h.request([url, stage, await h.stage(3)]));
+		const one = await h.queue.submit(owner, first.click);
+		if (!("jobId" in one)) throw new Error("Missing first claim.");
+		pauseHandoff = true;
+		const submit = h.queue.submit(owner, second.click);
+		await committed.promise;
+		const two = (await jobs(h)).find(({ id }) => id !== one.jobId);
+		if (!two) throw new Error("Missing waiting claim.");
+		const log = (report = "latest") =>
+			readLog(diagnostics, new URLSearchParams({ job: two.id, report }));
+		await diagnostics.flush();
+		const waiting = (await log()).events;
+		expect(waiting.map(({ summary }) => summary)).toEqual([
+			"File in slot 3 · waiting in line",
+			"File in slot 2 · waiting in line",
+		]);
+		expect(waiting.map(({ type, detail }) => ({ type, detail }))).toEqual([
+			{ type: "upload.waiting", detail: { position: 3, files: 2, wait: "line" } },
+			{ type: "upload.waiting", detail: { position: 2, files: 2, wait: "line" } },
+		]);
+		expect((await log()).reportIds).toEqual({});
+		if (stop === "Leave") {
+			expect(await Promise.all([h.queue.leave(two.id), h.queue.leave(two.id)])).toEqual([
+				"left",
+				"unavailable",
+			]);
+			expect(await h.queue.leave(one.jobId)).toBe("started");
+		} else if (stop === "key rotation") {
+			await providerStore(h.db).save("poyo", "replacement", h.now(), true, 1);
+			await h.queue.credentialsChanged();
+		} else {
+			shutdown.abort();
+			await h.queue.credentialsChanged();
+			expect(await h.queue.leave(two.id)).toBe("closing");
+		}
+		handoff.resolve();
+		expect(await submit).toEqual({ jobId: two.id });
+		expect(await imageJobStore(h.db).get(two.id)).toMatchObject({
+			file_phase: "unsent",
+			file_stop: fileStop,
+			dispatch_started_at: null,
+			file_dispatch_place: 0,
+		});
+		if (stop !== "shutdown")
+			expect(await h.queue.submit(owner, second.click)).toEqual({ jobId: two.id });
+		expect(await Bun.file(join(h.stages.directory, stage.handle)).exists()).toBeFalse();
+		await diagnostics.flush();
+		const cancelled = await log();
+		expect(cancelled.events.slice(0, 2).map(({ summary }) => summary)).toEqual([
+			"File in slot 3 · cancelled before upload",
+			"File in slot 2 · cancelled before upload",
+		]);
+		expect(cancelled.events.map(({ type, detail }) => ({ type, detail }))).toEqual([
+			...[3, 2].map((position) => ({
+				type: "upload.failed",
+				detail: {
+					position,
+					files: 2,
+					outcome: "unsent",
+					reason: "cancelled",
+					sent: false,
+					retriesUsed: 0,
+				},
+			})),
+			...waiting.map(({ type, detail }) => ({ type, detail })),
+		]);
+		for (const { id, ids, attempt, http } of cancelled.events) {
+			expect(ids).toMatchObject({ job: two.id, request: null, providerRequest: null });
+			expect(attempt).toBeNull();
+			expect(http).toBeNull();
+			expect((await log(`${diagnostics.generation}.${id}`)).report).toBe("unavailable");
+		}
+		expect(cancelled.reportIds).toEqual({});
+		expect(cancelled.report).toBe("no-problem");
+		expect(await diagnostics.jobsWithReports([two.id])).toEqual([]);
+		expect(h.uploads).toEqual([[1]]);
+		if (stop !== "Leave") return;
+		if (!pruneCancelled) throw new Error("Missing diagnostics connection.");
+		await pruneCancelled();
+		const pruned = await log();
+		expect(pruned.events).toEqual(waiting);
+		expect(pruned.reportIds).toEqual({});
+		expect((await log(`${diagnostics.generation}.${waiting[0].id}`)).report).toBe("unavailable");
+		record({
+			type: "upload.failed",
+			provider: "poyo",
+			ids: { job: two.id },
+			detail: { position: 2, reason: "quota" },
+		});
+		await diagnostics.flush();
+		expect(await diagnostics.jobsWithReports([two.id])).toEqual([two.id]);
+		const separate = await log();
+		expect(separate.report).toMatchObject({ text: expect.stringContaining("quota") });
+		expect(JSON.stringify(separate.report)).not.toMatch(/cancelled|upload\.waiting/u);
+	} finally {
+		handoff.resolve();
+		active.resolve();
+	}
+}
+
+test.each(["Leave", "dispatch"] as const)(
+	"%s settles a dispatch place after its first release write fails",
+	async (ending) => {
+		const active = Promise.withResolvers<void>();
+		const removed: string[] = [];
+		let rejectRelease = true;
+		const h = await harness("poyo", {
+			hold: (bytes) => (bytes[0] === 1 ? active.promise : undefined),
+			stages: {
+				removeFile: async (path) => {
+					removed.push(path);
+					await unlink(path);
+				},
+			},
+			wrap: (db) => ({
+				...db,
+				use: (work) =>
+					db.use((tx) =>
+						work(
+							new Proxy(tx, {
+								get(target, key) {
+									if (key !== "run") return Reflect.get(target, key);
+									return async (query: Parameters<typeof target.run>[0]) => {
+										const first = query instanceof SQL ? query.queryChunks[0] : null;
+										if (
+											rejectRelease &&
+											first instanceof StringChunk &&
+											String(first.value).includes("UPDATE image_job SET file_dispatch_place=0")
+										) {
+											rejectRelease = false;
+											throw new Error("Transient dispatch place write failure");
+										}
+										return target.run(query);
+									};
+								},
+							}),
+						),
+					),
+			}),
+		});
+		const firstStage = await h.stage(1);
+		const first = await h.review(h.request([firstStage]));
+		try {
+			const one = await h.queue.submit(owner, first.click);
+			if (!("jobId" in one)) throw new Error("Missing first claim.");
+			await until(() => h.uploads.length === 1);
+			const place = (id: string) =>
+				h.db.use((tx) => tx.get(sql`SELECT file_dispatch_place FROM image_job WHERE id=${id}`));
+			if (ending === "Leave") {
+				const stage = await h.stage(2);
+				const second = await h.review(h.request([stage]));
+				const two = await h.queue.submit(owner, second.click);
+				if (!("jobId" in two)) throw new Error("Missing waiting claim.");
+				const outcomes = await Promise.allSettled([
+					h.queue.leave(two.jobId),
+					h.queue.leave(two.jobId),
+				]);
+				await until(() => !rejectRelease);
+				expect(await place(two.jobId)).toEqual({ file_dispatch_place: 1 });
+				await h.queue.credentialsChanged();
+				expect(await place(two.jobId)).toEqual({ file_dispatch_place: 0 });
+				expect(await place(one.jobId)).toEqual({ file_dispatch_place: 1 });
+				expect(await h.queue.submit(owner, second.click)).toEqual(two);
+				expect(outcomes).toEqual([
+					{ status: "fulfilled", value: "left" },
+					{ status: "fulfilled", value: "unavailable" },
+				]);
+				expect(
+					removed.filter((path) => path === join(h.stages.directory, stage.handle)),
+				).toHaveLength(1);
+			} else {
+				active.resolve();
+				await until(() => !rejectRelease);
+				await h.queue.close();
+				expect(await place(one.jobId)).toEqual({ file_dispatch_place: 0 });
+				expect(h.edits).toHaveLength(1);
+				expect(
+					removed.filter((path) => path === join(h.stages.directory, firstStage.handle)),
+				).toHaveLength(1);
+			}
+			expect(h.uploads).toEqual([[1]]);
+		} finally {
+			active.resolve();
+		}
+	},
+);
+
+test("a newer small upload cannot overtake the other provider's head when buffer frees", async () => {
+	const active = Promise.withResolvers<void>();
+	const large = Promise.withResolvers<void>();
+	const h = await harness("poyo", {
+		stages: { buffers: 4 },
+		hold: (bytes) => (bytes[0] === 1 ? active.promise : bytes[0] === 2 ? large.promise : undefined),
+	});
+	const first = await h.review(h.request([await h.stage(1, 1, 1)]));
+	const older = await h.review(h.request([await h.stage(2, 2, 2, 2)], "toapis"));
+	const newer = await h.review(h.request([await h.stage(3)]));
+	try {
+		expect(await h.queue.submit(owner, first.click)).toHaveProperty("jobId");
+		expect(await h.queue.submit(owner, older.click)).toHaveProperty("jobId");
+		const small = await h.queue.submit(owner, newer.click);
+		if (!("jobId" in small)) throw new Error("Missing file claim.");
+		expect(h.stages.buffered).toBe(3);
+		active.resolve();
+		await until(() => h.uploads.length === 2);
+		expect(h.uploads).toEqual([
+			[1, 1, 1],
+			[2, 2, 2, 2],
+		]);
+		expect(await imageJobStore(h.db).get(small.jobId)).toMatchObject({ file_phase: "waiting" });
+	} finally {
+		active.resolve();
+		large.resolve();
+	}
+	await until(() => h.uploads.length === 3);
+	expect(h.uploads[2]).toEqual([3]);
+});
+
+test("a cooled-down head leaves the buffer to the other provider and rechecks its stage at grant", async () => {
+	const active = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	const h = await harness("poyo", {
+		stages: { buffers: 3 },
+		hold: (bytes) => (bytes[0] === 0 ? active.promise : release.promise),
+	});
+	const head = await h.review(h.request([await h.stage(0)]));
+	const stage = await h.stage(1, 2, 3);
+	const first = await h.review(h.request([stage]));
+	const parallel = await h.review(h.request([await h.stage(4, 5, 6)], "toapis"));
+	try {
+		expect(await h.queue.submit(owner, head.click)).toHaveProperty("jobId");
+		await until(() => h.uploads.length === 1);
+		const poyo = await h.queue.submit(owner, first.click);
+		await h.db.use((tx) =>
+			tx.run(sql`UPDATE provider_gate SET submit_after=${h.now() + 60_000} WHERE provider='poyo'`),
+		);
+		const toapis = await h.queue.submit(owner, parallel.click);
+		if (!("jobId" in poyo && "jobId" in toapis)) throw new Error("Missing file claims.");
+		expect(await h.queue.submit(owner, first.click)).toEqual(poyo);
+		active.resolve();
+		await until(() => h.uploads.length === 2);
+		expect(h.uploads).toEqual([[0], [4, 5, 6]]);
+		expect(h.stages.buffered).toBe(3);
+		expect(await imageJobStore(h.db).get(poyo.jobId)).toMatchObject({ file_phase: "waiting" });
+		const activity = createActivity(h.db, { read: () => undefined }, async () => () => true);
+		expect((await activity.read()).items).toContainEqual(
+			expect.objectContaining({
+				job: poyo.jobId,
+				phase: "queued",
+				ahead: 0,
+				position: null,
+				sent: null,
+				total: null,
+				attempt: null,
+				wait: null,
+				waitUntil: null,
+				confirming: null,
+			}),
+		);
+		await writeFile(join(h.stages.directory, stage.handle), new Uint8Array([9, 9, 9]));
+		h.advance(60_001);
+		release.resolve();
+		await h.queue.credentialsChanged();
+		await until(() => h.settled.length === 3);
+		await Promise.all(h.settled);
+		expect(await imageJobStore(h.db).get(poyo.jobId)).toMatchObject({
+			file_phase: "unsent",
+			file_stop: "stage-changed",
+			file_stop_slot: 1,
+		});
+		expect(await h.queue.leave(poyo.jobId)).toBe("started");
+		expect(h.uploads).toEqual([[0], [4, 5, 6]]);
+	} finally {
+		active.resolve();
+		release.resolve();
+	}
+});
+
+test.each(["poyo", "toapis"] as const)(
+	"%s refuses a new ordered claim during cooldown, preserves the stages, and replays a winner",
+	async (provider) => {
+		let afterStageRead: (() => Promise<void>) | undefined;
+		const h = await harness(provider, { stages: { pace: async () => afterStageRead?.() } });
+		const first = await h.review(h.request([await h.stage(1)]));
+		const stage = await h.stage(2);
+		const second = await h.review(h.request([url, stage]));
+		const one = await h.queue.submit(owner, first.click);
+		if (!("jobId" in one)) throw new Error("Missing first claim.");
+		await Promise.all(h.settled);
+		const until = h.now() + 5000;
+		const cool = async () => {
+			afterStageRead = undefined;
+			await h.db.use((tx) =>
+				tx.run(sql`UPDATE provider_gate SET submit_after=${until} WHERE provider=${provider}`),
+			);
+		};
+		if (provider === "poyo") await cool();
+		else afterStageRead = cool;
+		expect(await h.queue.submit(owner, second.click)).toEqual({ error: "cooldown", until });
+		expect(await h.queue.submit(owner, first.click)).toEqual(one);
+		expect(await jobs(h)).toHaveLength(1);
+		expect(h.uploads).toEqual([[1]]);
+		expect(await Bun.file(join(h.stages.directory, stage.handle)).exists()).toBeTrue();
+		h.advance(5000);
+		expect(await h.queue.submit(owner, second.click)).toHaveProperty("jobId");
+		await Promise.all(h.settled);
+		expect(h.uploads).toEqual([[1], [2]]);
+	},
+);
+
+test("a later file changed during an upload stops the job and preserves the earlier receipt", async () => {
+	const held = Promise.withResolvers<void>();
+	const events: RecordInput[] = [];
+	const h = await harness("poyo", { hold: held.promise, record: (event) => events.push(event) });
+	const second = await h.stage(2);
+	const { click } = await h.review(h.request([await h.stage(1), second]));
+	const claim = await h.queue.submit(owner, click);
+	if (!("jobId" in claim)) throw new Error("Missing file claim.");
+	try {
+		await until(() => h.uploads.length === 1);
+		await writeFile(join(h.stages.directory, second.handle), new Uint8Array([9]));
+	} finally {
+		held.resolve();
+	}
+	await Promise.all(h.settled);
+	expect(await imageJobStore(h.db).get(claim.jobId)).toMatchObject({
+		file_phase: "stored",
+		file_stop: "stage-changed",
+		file_stop_slot: 2,
+	});
+	expect(events.filter(({ type }) => type === "upload.failed")).toEqual([
+		expect.objectContaining({
+			detail: expect.objectContaining({ position: 2, reason: "stage-changed", sent: false }),
+		}),
+	]);
+	expect(h.uploads).toEqual([[1]]);
+	expect(h.edits).toEqual([]);
+});
+
+test("a replacement-key job grants while the retired head is still handing off its stages", async () => {
+	const committed = Promise.withResolvers<void>();
+	const handoff = Promise.withResolvers<void>();
+	let pauseHandoff = true;
+	let missedGrants = 0;
+	const h = await harness("poyo", {
+		wrap: (db) => ({
+			...db,
+			use: async (work) => {
+				const result = await db.use(work);
+				if (pauseHandoff && result === true) {
+					pauseHandoff = false;
+					committed.resolve();
+					await handoff.promise;
+				}
+				// Bound the reproduction of a repeated grant against the same stale head.
+				if (result === false && ++missedGrants > 2) throw new Error("Repeated missed grant");
+				return result;
+			},
+		}),
+	});
+	const original = await h.stage(1);
+	const first = await h.review(h.request([original]));
+	const retired = h.queue.submit(owner, first.click);
+	try {
+		await committed.promise;
+		const [head] = await jobs(h);
+		await providerStore(h.db).save("poyo", "replacement", h.now(), true, 1);
+		const next = await h.review(h.request([await h.stage(2)]));
+		const replacement = await h.queue.submit(owner, next.click);
+		expect(replacement).toHaveProperty("jobId");
+		expect(missedGrants).toBe(0);
+		await until(() => h.uploads.length === 1);
+		await Promise.all(h.settled);
+		expect(await imageJobStore(h.db).get(head.id)).toMatchObject({
+			file_phase: "unsent",
+			file_stop: "key-changed",
+			file_dispatch_place: 1,
+		});
+		expect(await Bun.file(join(h.stages.directory, original.handle)).exists()).toBeTrue();
+		expect(await h.queue.submit(owner, next.click)).toEqual(replacement);
+		handoff.resolve();
+		expect(await retired).toEqual({ jobId: head.id });
+		expect(await h.queue.submit(owner, first.click)).toEqual({ jobId: head.id });
+		expect(await imageJobStore(h.db).get(head.id)).toMatchObject({ file_dispatch_place: 0 });
+		expect(await Bun.file(join(h.stages.directory, original.handle)).exists()).toBeFalse();
+		expect(h.uploads).toEqual([[2]]);
+		expect(h.edits).toHaveLength(1);
+	} finally {
+		handoff.resolve();
+		await retired;
+	}
+});
+
+test("a thrown upload receipt write retries local recovery before releasing its dispatch place", async () => {
+	const active = Promise.withResolvers<void>();
+	const events: RecordInput[] = [];
+	const h = await harness("poyo", {
+		hold: (bytes) => (bytes[0] === 1 ? active.promise : undefined),
+		record: (event) => events.push(event),
+	});
+	try {
+		const first = await h.review(h.request([await h.stage(1)]));
+		const answer = await h.queue.submit(owner, first.click);
+		if (!("jobId" in answer)) throw new Error("Missing file claim.");
+		const { jobId } = answer;
+		await until(() => h.uploads.length === 1);
+		const started = h.now();
+		await h.db.use(async (db) => {
+			await db.run(sql`CREATE TRIGGER fail_upload_receipt BEFORE UPDATE OF outcome ON file_slot
+				WHEN NEW.outcome='stored'
+				BEGIN SELECT RAISE(ABORT, 'Receipt write failed'); END`);
+			await db.run(sql`CREATE TRIGGER fail_upload_recovery BEFORE UPDATE OF outcome ON file_slot
+				WHEN NEW.outcome='unknown'
+				BEGIN SELECT RAISE(ABORT, 'Recovery write failed'); END`);
+			await db.run(sql`CREATE TRIGGER fail_recovered_place BEFORE UPDATE OF file_dispatch_place ON image_job
+				WHEN NEW.file_dispatch_place=0 AND OLD.file_phase='upload-unknown'
+				BEGIN SELECT RAISE(ABORT, 'Place release failed'); END`);
+		});
+		h.advance(1000);
+		active.resolve();
+		await Promise.allSettled(h.settled);
+		await h.queue.credentialsChanged().catch(() => {});
+		const read = () => imageJobStore(h.db).get(jobId);
+		expect(await read()).toMatchObject({
+			file_phase: "uploading",
+			file_dispatch_place: 1,
+		});
+		// The provider returned a valid receipt. Only the local write failed.
+		expect(events.map(({ type }) => type)).toEqual([
+			"upload.waiting",
+			"upload.started",
+			"upload.succeeded",
+		]);
+		expect(await h.queue.submit(owner, first.click)).toEqual(answer);
+		await h.db.use((db) => db.run(sql`DROP TRIGGER fail_upload_receipt`));
+		const next = await submitOne(h, 2);
+		expect(await imageJobStore(h.db).get(next)).toMatchObject({
+			file_phase: "waiting",
+			dispatch_started_at: null,
+		});
+		expect(h.uploads).toEqual([[1]]);
+		expect(h.stages.buffered).toBe(0);
+		await h.db.use((db) => db.run(sql`DROP TRIGGER fail_upload_recovery`));
+		await fileAttemptStore(h.db, "different-runtime").recoverDispatch(jobId, h.now());
+		expect(await read()).toMatchObject({ file_phase: "uploading" });
+		await expect(h.queue.credentialsChanged()).rejects.toThrow(
+			"File dispatch places did not settle.",
+		);
+		expect(await read()).toMatchObject({
+			state: "unknown",
+			file_phase: "upload-unknown",
+			file_dispatch_place: 1,
+			wallet_open: 0,
+			uncertain_from: started,
+			uncertain_until: h.now() + 600_000,
+		});
+		// A failed place release alone no longer blocks the provider slot.
+		await until(() => h.uploads.length === 2);
+		await Promise.allSettled(h.settled);
+		expect(h.edits).toHaveLength(1);
+		await h.db.use((db) => db.run(sql`DROP TRIGGER fail_recovered_place`));
+		await h.queue.credentialsChanged();
+		expect(await read()).toMatchObject({ file_phase: "upload-unknown", file_dispatch_place: 0 });
+		expect(
+			await h.db.use((db) =>
+				db.get(sql`SELECT outcome,attempts,uncertain FROM file_slot WHERE job_id=${jobId}`),
+			),
+		).toEqual({ outcome: "unknown", attempts: 1, uncertain: 1 });
+		expect(await h.queue.submit(owner, first.click)).toEqual(answer);
+		expect(h.uploads).toEqual([[1], [2]]);
+		expect(h.edits).toHaveLength(1);
+	} finally {
+		active.resolve();
+	}
+});
+
+test("the last dispatch place admits one contender and exact replay still works at capacity", async () => {
+	const active = Promise.withResolvers<void>();
+	const h = await harness("poyo", { stages: { buffers: 1 }, hold: active.promise });
+	const reviews = [];
+	for (let index = 0; index < 21; index++) {
+		const provider = index === 20 ? "toapis" : "poyo";
+		reviews.push(await h.review(h.request([await h.stage(index)], provider)));
+	}
+	try {
+		const first = await h.queue.submit(owner, reviews[0].click);
+		const second = await h.queue.submit(owner, reviews[1].click);
+		if (!("jobId" in first && "jobId" in second)) throw new Error("Missing file claims.");
+		await until(() => h.uploads.length === 1);
+		for (const { click } of reviews.slice(2, 19))
+			expect(await h.queue.submit(owner, click)).toHaveProperty("jobId");
+		const answers = await Promise.all(
+			reviews.slice(19).map(({ click }) => h.queue.submit(owner, click)),
+		);
+		expect(answers.filter((answer) => "jobId" in answer)).toHaveLength(1);
+		expect(answers).toContainEqual({ error: "dispatch-full" });
+		expect(await jobs(h)).toHaveLength(20);
+		expect(h.uploads).toEqual([[0]]);
+		expect(h.edits).toEqual([]);
+		expect(await h.queue.submit(owner, reviews[0].click)).toEqual(first);
+		expect(await h.queue.leave(second.jobId)).toBe("left");
+		const refused = answers.findIndex((answer) => "error" in answer);
+		expect(await h.queue.submit(owner, reviews[19 + refused].click)).toHaveProperty("jobId");
+		const closing = h.queue.close();
+		active.resolve();
+		await closing;
+		expect((await jobs(h)).filter((job) => job.file_phase === "unsent")).toHaveLength(20);
+		expect(h.uploads).toEqual([[0]]);
+	} finally {
+		active.resolve();
+	}
+});
+
+async function until(ready: () => boolean) {
+	for (let attempt = 0; attempt < 100; attempt++) {
+		if (ready()) return;
+		await Bun.sleep(5);
+	}
+	throw new Error("File dispatch did not reach the expected state.");
+}
 
 test("a previous file3 claim replays and unused signed terms need a fresh Review", async () => {
 	const h = await harness("poyo");
@@ -724,3 +1423,506 @@ test("terms drift answers stale without positions and keeps every staged copy", 
 	expect(await h.queue.submit(owner, click)).toEqual({ error: "stale" });
 	expect(await h.queue.review(owner, parsedRequest(bodyOf(live)))).toHaveProperty("token");
 });
+
+async function submitOne(h: Harness, value: number, provider: SeedreamProvider = "poyo") {
+	const { click } = await h.review(h.request([await h.stage(value)], provider));
+	const answer = await h.queue.submit(owner, click);
+	if (!("jobId" in answer)) throw new Error(JSON.stringify(answer));
+	return answer.jobId;
+}
+
+test("grant verification owns one upload slot; a pending submit charges a place but does not count ahead", async () => {
+	const grant = Promise.withResolvers<void>();
+	const submit = Promise.withResolvers<void>();
+	const upload = Promise.withResolvers<void>();
+	let verifying = false;
+	let submitting = false;
+	let balances = 0;
+	const h: Harness = await harness("poyo", {
+		stages: {
+			buffers: 2,
+			pace: async () => {
+				if (h.settled.length === 1 && !verifying) {
+					verifying = true;
+					await grant.promise;
+				}
+			},
+		},
+		hold: (bytes) => (bytes[0] === 2 ? upload.promise : undefined),
+		dispatch: {
+			balance: async () => {
+				balances++;
+				return "10";
+			},
+			edit: async () => {
+				submitting = true;
+				await submit.promise;
+				return { kind: "accepted", taskId: "task" };
+			},
+		},
+	});
+	const activity = createActivity(h.db, { read: () => undefined }, async () => () => true);
+	const tracker = createJobTracking(h.db, providerStore(h.db));
+	cleanup.push(async () => void (await tracker.close()));
+	try {
+		const one = await submitOne(h, 1);
+		await until(() => verifying);
+		const two = await submitOne(h, 2);
+		const three = await submitOne(h, 3);
+		expect(balances).toBe(0);
+		expect(h.uploads).toEqual([]);
+		expect(await h.queue.leave(one)).toBe("started");
+		const check = async (active: string, next: string) => {
+			const { items } = await activity.read();
+			expect(items).toContainEqual(expect.objectContaining({ job: active, ahead: null }));
+			expect(items).toContainEqual(
+				expect.objectContaining({ job: next, phase: "queued", ahead: 1 }),
+			);
+			const { jobs } = await tracker.history();
+			expect(jobs.find(({ id }) => id === active)?.ahead).toBeUndefined();
+			expect(jobs.find(({ id }) => id === next)).toMatchObject({ filePhase: "waiting", ahead: 1 });
+		};
+		await check(one, two);
+		grant.resolve();
+		await until(() => submitting && h.uploads.length === 2);
+		expect(h.stages.buffered).toBe(1);
+		await check(two, three);
+		for (const id of [one, two])
+			expect(await imageJobStore(h.db).get(id)).toMatchObject({
+				file_dispatch_place: 1,
+				wallet_open: 1,
+				wallet_overlap: 1,
+			});
+		// A late settlement of the first model request cannot release the second transfer's slot.
+		submit.resolve();
+		await h.settled[0];
+		await h.queue.credentialsChanged();
+		expect(await imageJobStore(h.db).get(three)).toMatchObject({ file_phase: "waiting" });
+		expect(h.uploads).toEqual([[1], [2]]);
+	} finally {
+		grant.resolve();
+		submit.resolve();
+		upload.resolve();
+	}
+});
+
+test("a post-grant digest mismatch closes its wallet with zero provider calls", async () => {
+	let reads = 0;
+	let rechecking = false;
+	const verify = Promise.withResolvers<void>();
+	const h: Harness = await harness("poyo", {
+		stages: {
+			pace: async () => {
+				if (h.settled.length && !rechecking) {
+					rechecking = true;
+					await verify.promise;
+				}
+			},
+		},
+		dispatch: {
+			balance: async () => {
+				reads++;
+				return "10";
+			},
+		},
+		record: (event) => diagnostics.record(event),
+	});
+	const diagnostics = await createDiagnostics(h.db.directory, { interval: null });
+	cleanup.push(() => diagnostics.close());
+	const second = await h.stage(2);
+	const { click } = await h.review(h.request([await h.stage(1), second]));
+	const answer = await h.queue.submit(owner, click);
+	if (!("jobId" in answer)) throw new Error(JSON.stringify(answer));
+	const { jobId } = answer;
+	try {
+		await until(() => rechecking);
+		await writeFile(join(h.stages.directory, second.handle), new Uint8Array([9]));
+	} finally {
+		verify.resolve();
+	}
+	await Promise.all(h.settled);
+	expect(await imageJobStore(h.db).get(jobId)).toMatchObject({
+		file_phase: "unsent",
+		file_stop: "stage-changed",
+		file_stop_slot: 2,
+		wallet_open: 0,
+		wallet_before: null,
+		wallet_after: null,
+	});
+	expect(reads).toBe(0);
+	expect(h.uploads).toEqual([]);
+	expect(h.edits).toEqual([]);
+	await diagnostics.flush();
+	const log = await readLog(diagnostics, new URLSearchParams({ job: jobId, report: "latest" }));
+	expect(log.report).toBe("no-problem");
+	expect(await diagnostics.jobsWithReports([jobId])).toEqual([]);
+	expect(log.events.map((event) => event.type)).toEqual([
+		"upload.failed",
+		"upload.waiting",
+		"upload.waiting",
+	]);
+	expect(log.events[0]).toMatchObject({
+		ids: { job: jobId, request: null, providerRequest: null },
+		attempt: null,
+		http: null,
+		excerpt: null,
+		detail: {
+			position: 2,
+			files: 2,
+			outcome: "unsent",
+			reason: "stage-changed",
+			sent: false,
+			retriesUsed: 0,
+		},
+	});
+	expect(JSON.stringify(log.events)).not.toContain(second.handle);
+	expect(log.reportIds).toEqual({});
+	for (const row of log.events) {
+		const selected = await readLog(
+			diagnostics,
+			new URLSearchParams({ job: jobId, report: `${diagnostics.generation}.${row.id}` }),
+		);
+		expect(selected.report).toBe("unavailable");
+	}
+});
+
+const breakUploadGate = (db: Installation) =>
+	db.use((tx) =>
+		tx.run(sql`CREATE TRIGGER fail_upload_hold BEFORE UPDATE OF upload_after ON provider_gate
+			WHEN OLD.provider='poyo' BEGIN SELECT RAISE(ABORT,'Hold write failed'); END`),
+	);
+const repairUploadGate = (db: Installation) =>
+	db.use((tx) => tx.run(sql`DROP TRIGGER fail_upload_hold`));
+
+test("a failed final 429 hold write fences the next provider grant, never other providers", async () => {
+	const final = Promise.withResolvers<void>();
+	const posts: number[] = [];
+	const h: Harness = await harness("poyo", {
+		stages: { buffers: 1 },
+		advanceUploadWaits: true,
+		record: (event) => diagnostics.record(event),
+		dispatch: {
+			pin: async (_endpoint, bound) => {
+				if (typeof bound !== "number" && posts.length < 6) {
+					const { facts } = bound;
+					facts.status = 429;
+					facts.ms = 17;
+					facts.body = new TextEncoder().encode(
+						JSON.stringify({
+							code: 429,
+							detail: posts.length === 5 ? "https://cdn.example.org/private-marker" : "busy",
+						}),
+					);
+					if (posts.length === 5) {
+						facts.headers.set("retry-after", "90");
+						facts.headers.set("x-request-id", "private-marker");
+					}
+				}
+				return async () => {
+					throw new Error("unexpected transport");
+				};
+			},
+			upload: async (_provider, _key, file, bytes, _read, progress) => {
+				progress.onSent?.(bytes.length);
+				posts.push(bytes[0]);
+				if (bytes[0] === 1) {
+					if (posts.length === 6) await final.promise;
+					return interpretPoyoUpload(429, { code: 429 }, file);
+				}
+				return { kind: "ready", url: `https://storage.example.org/${posts.length}` };
+			},
+		},
+	});
+	const diagnostics = await createDiagnostics(h.db.directory, { interval: null });
+	cleanup.push(() => diagnostics.close());
+	try {
+		const one = await submitOne(h, 1);
+		await until(() => posts.length === 6);
+		const untilAt = h.now() + 90_000;
+		await breakUploadGate(h.db);
+		const two = await submitOne(h, 2);
+		const three = await submitOne(h, 3, "toapis");
+		final.resolve();
+		await until(() => posts.includes(3));
+		expect(posts).toEqual([1, 1, 1, 1, 1, 1, 3]);
+		expect(await imageJobStore(h.db).get(one)).toMatchObject({ file_dispatch_place: 1 });
+		expect(await imageJobStore(h.db).get(two)).toMatchObject({
+			file_phase: "waiting",
+			dispatch_started_at: null,
+		});
+		expect(await imageJobStore(h.db).get(three)).toMatchObject({
+			dispatch_started_at: expect.any(Number),
+		});
+		await diagnostics.flush();
+		const { events } = await readLog(diagnostics, new URLSearchParams({ job: one }));
+		const failed = events.filter(({ type }) => type === "upload.failed");
+		expect(failed).toHaveLength(1);
+		expect(failed[0]).toMatchObject({
+			attempt: { n: 6, of: 6 },
+			http: { method: "POST", status: 429, ms: 17 },
+			ids: { job: one, providerRequest: null },
+			detail: {
+				bytesRead: 1,
+				outcome: "unknown",
+				reason: "throttled",
+				retriesUsed: 5,
+				retryAfterMs: 90_000,
+				providerTextWithheld: true,
+			},
+			excerpt: null,
+			providerCode: null,
+		});
+		expect(JSON.stringify(events)).not.toContain("private-marker");
+		h.advance(5000);
+		await repairUploadGate(h.db);
+		await h.queue.credentialsChanged();
+		await until(() => posts.includes(2));
+		expect(h.now()).toBe(untilAt);
+		expect(await h.db.use((tx) => readUploadHold(tx, "poyo"))).toBe(untilAt);
+		expect(posts).toEqual([1, 1, 1, 1, 1, 1, 3, 2]);
+	} finally {
+		final.resolve();
+	}
+});
+
+test("shutdown before the Leave transaction starts settles the waiter as interrupted", async () => {
+	const release = Promise.withResolvers<void>();
+	const busy = Promise.withResolvers<void>();
+	const blocked = Promise.withResolvers<void>();
+	const shutdown = new AbortController();
+	const h = await harness("poyo", { hold: release.promise, shutdown: shutdown.signal });
+	try {
+		await submitOne(h, 1);
+		await until(() => h.uploads.length === 1);
+		const two = await submitOne(h, 2);
+		const occupying = h.db.use(async () => {
+			blocked.resolve();
+			await busy.promise;
+		});
+		await blocked.promise;
+		const leave = h.queue.leave(two);
+		shutdown.abort();
+		busy.resolve();
+		await occupying;
+		const outcome = await leave;
+		await h.queue.credentialsChanged();
+		expect({ outcome, stop: (await imageJobStore(h.db).get(two))?.file_stop }).toEqual({
+			outcome: "closing",
+			stop: "interrupted",
+		});
+	} finally {
+		busy.resolve();
+		release.resolve();
+	}
+});
+
+test("recovery records a pre-grant stop even when its line never flushed, preserving post-grant reports", async () => {
+	const release = Promise.withResolvers<void>();
+	let retrying = false;
+	let lost = false;
+	const h = await harness("poyo", {
+		record: (event) => {
+			if (!lost) diagnostics.record(event);
+		},
+		dispatch: {
+			pin: async () => {
+				throw new UploadTransportError("dns", true);
+			},
+			sleep: async () => {
+				retrying = true;
+				await release.promise;
+			},
+		},
+	});
+	const diagnostics = await createDiagnostics(h.db.directory, { interval: null });
+	cleanup.push(() => diagnostics.close());
+	try {
+		const one = await submitOne(h, 1);
+		await until(() => retrying);
+		// The crash loses the next job's queued line events, not the granted job's failures.
+		lost = true;
+		const { click } = await h.review(h.request([url, await h.stage(2), await h.stage(3)]));
+		const answer = await h.queue.submit(owner, click);
+		if (!("jobId" in answer)) throw new Error(JSON.stringify(answer));
+		const { jobId } = answer;
+		const recovery = fileAttemptStore(h.db, "fresh-runtime");
+		const stopped = await recovery.recover(h.now());
+		expect(stopped).toHaveLength(1);
+		for (const { job, positions } of stopped)
+			recordUploadLine(diagnostics.record, job, positions, "upload.failed");
+		expect(await recovery.recover(h.now())).toEqual([]);
+		await diagnostics.flush();
+		for (const id of [one, jobId])
+			expect(await imageJobStore(h.db).get(id)).toMatchObject({
+				file_stop: "interrupted",
+				file_phase: "unsent",
+				file_dispatch_place: 0,
+			});
+		const log = (job: string, report = "latest") =>
+			readLog(diagnostics, new URLSearchParams({ job, report }));
+		const boot = await log(jobId);
+		expect(boot.reportIds).toEqual({});
+		expect(boot.report).toBe("no-problem");
+		expect(boot.events).toHaveLength(2);
+		for (const [index, event] of boot.events.entries()) {
+			expect(event).toMatchObject({
+				type: "upload.failed",
+				ids: { job: jobId, request: null },
+				attempt: null,
+				http: null,
+			});
+			expect(event.detail).toEqual({
+				position: 3 - index,
+				files: 2,
+				outcome: "unsent",
+				reason: "cancelled",
+				sent: false,
+				retriesUsed: 0,
+			});
+			expect((await log(jobId, `${diagnostics.generation}.${event.id}`)).report).toBe(
+				"unavailable",
+			);
+		}
+		expect(await diagnostics.jobsWithReports([one, jobId])).toEqual([one]);
+		const granted = await log(one);
+		expect(granted.report).toMatchObject({ text: expect.stringContaining("dns") });
+		expect(Object.keys(granted.reportIds)).toHaveLength(1);
+		expect(JSON.stringify(granted.report)).not.toContain("waiting in line");
+		const line = granted.events.find((event) => event.type === "upload.waiting");
+		if (!line) throw new Error("Missing line entry");
+		expect((await log(one, `${diagnostics.generation}.${line.id}`)).report).toBe("unavailable");
+		expect(h.uploads).toEqual([]);
+	} finally {
+		const close = h.queue.close();
+		release.resolve();
+		await close;
+	}
+});
+
+test.each(["grant", "Leave"] as const)(
+	"shutdown after the %s mutation rolls it back and interrupts the waiter",
+	async (operation) => {
+		const shutdown = new AbortController();
+		const active = Promise.withResolvers<void>();
+		let armed = false;
+		const h = await harness("poyo", {
+			shutdown: shutdown.signal,
+			hold: active.promise,
+			wrap: inClaim(operation === "grant" ? "run" : "all", () => {
+				if (armed) shutdown.abort();
+			}),
+		});
+		try {
+			await submitOne(h, 1);
+			await until(() => h.uploads.length === 1);
+			const waiting = await submitOne(h, 2);
+			armed = true;
+			if (operation === "grant") {
+				active.resolve();
+				await h.settled[0];
+			} else expect(await h.queue.leave(waiting)).toBe("closing");
+			await h.queue.credentialsChanged();
+			expect(shutdown.signal.aborted).toBeTrue();
+			expect(await imageJobStore(h.db).get(waiting)).toMatchObject({
+				file_phase: "unsent",
+				file_stop: "interrupted",
+				file_dispatch_place: 0,
+				dispatch_started_at: null,
+				wallet_open: 0,
+				wallet_overlap: 0,
+			});
+			expect(h.uploads).toEqual([[1]]);
+		} finally {
+			active.resolve();
+		}
+	},
+);
+
+test.each([
+	[{ kind: "unknown", reason: "throttled" }, "unknown", "upload-unknown", null],
+	[{ kind: "rejected", reason: "validation" }, "rejected", "upload-rejected", null],
+	[{ kind: "stored", reason: "expired-link" }, "unusable", "stored", "expired-link"],
+	[{ kind: "ready", url: "https://storage.example.org/file" }, "stored", "stored", "interrupted"],
+	[{ kind: "ready", url }, "unusable", "stored", "duplicate"],
+] as const)(
+	"a failed hold retains the %j outcome and deadline through restart",
+	async (outcome, slot, phase, stop) => {
+		let uploads = 0;
+		const events: RecordInput[] = [];
+		const h = await harness("poyo", {
+			record: (event) => events.push(event),
+			dispatch: {
+				pin: async (_endpoint, bound) => {
+					if (typeof bound !== "number") {
+						bound.facts.status =
+							outcome.kind === "unknown" ? 429 : outcome.kind === "rejected" ? 400 : 200;
+						bound.facts.headers.set("retry-after", "90");
+					}
+					return async () => {
+						throw new Error("unexpected transport");
+					};
+				},
+				upload: async () => {
+					uploads++;
+					return outcome;
+				},
+			},
+		});
+		await breakUploadGate(h.db);
+		const untilAt = h.now() + 90_000;
+		const { click } = await h.review(h.request([await h.stage(1), url]));
+		const answer = await h.queue.submit(owner, click);
+		if (!("jobId" in answer)) throw new Error("Missing file claim.");
+		const id = answer.jobId;
+		await Promise.allSettled(h.settled);
+		expect(await imageJobStore(h.db).get(id)).toMatchObject({
+			file_phase: phase,
+			file_dispatch_place: 1,
+			retry_at: untilAt,
+			wallet_open: 0,
+		});
+		expect(events.map(({ type }) => type)).toEqual([
+			"upload.waiting",
+			"upload.started",
+			slot === "stored" ? "upload.succeeded" : "upload.failed",
+		]);
+		expect(events.at(-1)?.detail).toMatchObject({ outcome: slot, retryAfterMs: 90_000 });
+		await h.queue.close();
+		// Drop the fault trigger for the exact schema check, then restore it before recovery.
+		await repairUploadGate(h.db);
+		await h.stages.close();
+		await h.db.close();
+		const db = await openRuntimeInstallation(h.db.directory);
+		cleanup.push(() => db.close());
+		await breakUploadGate(db);
+		const next = fileAttemptStore(db, "reopened");
+		await next.recover(h.now() + 5_000);
+		expect(await next.restoreHolds(h.now() + 6_000)).toEqual(new Set(["poyo"]));
+		const row = () => imageJobStore(db).get(id);
+		expect(await row()).toMatchObject({
+			file_phase: phase,
+			file_dispatch_place: 1,
+			wallet_open: 0,
+			wallet_finish_by: null,
+			rejection: outcome.kind === "rejected" ? "validation" : null,
+			file_stop: stop,
+			uncertain_from: slot === "unknown" ? h.now() : null,
+			uncertain_until: slot === "unknown" ? h.now() + 600_000 : null,
+		});
+		expect(
+			await db.use((tx) =>
+				tx.get(sql`SELECT outcome,attempts,uncertain FROM file_slot WHERE job_id=${id}`),
+			),
+		).toEqual({ outcome: slot, attempts: 1, uncertain: slot === "unknown" ? 1 : 0 });
+		await repairUploadGate(db);
+		await next.recover(h.now() + 10_000);
+		expect(await db.use((tx) => readUploadHold(tx, "poyo"))).toBe(untilAt);
+		expect(await db.use((tx) => readUploadHold(tx, "toapis"))).toBe(0);
+		expect(await row()).toMatchObject({
+			file_phase: phase,
+			file_dispatch_place: 0,
+			retry_at: null,
+		});
+		expect({ uploads, edits: h.edits }).toEqual({ uploads: 1, edits: [] });
+	},
+);

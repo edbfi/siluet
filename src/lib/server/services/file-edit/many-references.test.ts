@@ -130,7 +130,7 @@ afterEach(async () => {
 	await rm(directory, { recursive: true, force: true });
 });
 
-async function open(rows: DerivedRows = derivedRows) {
+async function open(rows: DerivedRows = derivedRows, advanceUploadWaits = false) {
 	const store = providerStore(installation);
 	const stages = await openTestStages(installation);
 	const jobs = createJobTracking(installation, store, {
@@ -164,6 +164,11 @@ async function open(rows: DerivedRows = derivedRows) {
 		store.credential,
 		fileDispatcher(installation, "runtime", jobs.schedule, {
 			now: () => now,
+			...(advanceUploadWaits && {
+				sleep: async (ms: number) => {
+					now += ms;
+				},
+			}),
 			pin: async () => fetch,
 			balance: async () => "10",
 			async upload() {
@@ -465,8 +470,8 @@ for (const shape of shapes) {
 				expect(posts).toHaveLength(1);
 			});
 		else {
-			test(`cooldown: ${files} ${files === 1 ? "file waits" : "files wait"} for room in the upload window, then claim`, async () => {
-				runtime = await open();
+			test(`cooldown: ${files} ${files === 1 ? "file waits" : "files wait"} for room in the upload window after claim`, async () => {
+				runtime = await open(derivedRows, true);
 				// Other uploads on the account leave room for fewer files than this request holds.
 				await installation.use((db) =>
 					db.run(
@@ -475,10 +480,6 @@ for (const shape of shapes) {
 					),
 				);
 				const click = await reviewed(shape);
-				expect(await send(click)).toEqual({ error: "cooldown", until: now + 60_000 });
-				expect(await imageJobStore(installation).list()).toEqual([]);
-				expect(uploads).toBe(0);
-				now += 60_001;
 				const claimed = await send(click);
 				if (!("jobId" in claimed)) throw new Error(`No claim: ${JSON.stringify(claimed)}`);
 				await dispatched(claimed.jobId);

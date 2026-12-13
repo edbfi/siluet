@@ -407,11 +407,12 @@ test("at most 20 active items with an overflow count, and 20 recent endings from
 	const db = await installation();
 	await providerStore(db).save("poyo", "fixture-key", now, true, 0);
 	await seed(db, [
-		...Array.from({ length: 23 }, (_, i) => ({
+		...Array.from({ length: 22 }, (_, i) => ({
 			id: `a${String(i).padStart(2, "0")}`,
 			state: "running",
 			created: now - 100_000 + i,
 		})),
+		{ id: "latest", state: "submitting", phase: "claimed", slots: [1] },
 		...Array.from({ length: 22 }, (_, i) => ({
 			id: `r${String(i).padStart(2, "0")}`,
 			state: "failed",
@@ -423,12 +424,26 @@ test("at most 20 active items with an overflow count, and 20 recent endings from
 		terms_digest,disclosure_version,accepted_unknown,request_count,retry_limit,created_at,deadline,closed_reason,closed_at)
 		VALUES('stopped','{}','poyo',1,'{}','seedream-5.5','generate','terms','v1',0,2,0,${now - 1100},${now + 118900},'cooldown',${now - 900})`),
 	);
-	const read = await createActivity(
-		db,
-		createUploadProgress(),
-		providerStore(db).jobReadability,
-		() => now,
-	).read();
+	const progress = createUploadProgress();
+	progress.wait("latest", {
+		position: 1,
+		total: 1024,
+		attempt: 1,
+		wait: "window",
+		until: now + 5000,
+	});
+	const activity = createActivity(db, progress, providerStore(db).jobReadability, () => now);
+	const read = await activity.read();
+	const latest = await imageJobStore(db).get("latest");
+	if (!latest) throw new Error("Missing file job.");
+	const job = summarizeJob(latest, true, now, null, [
+		{ position: 1, outcome: "unsent", attempts: 0, uncertain: 0 },
+	]);
+	expect(activity.uploadFor(job)).toMatchObject({
+		job: "latest",
+		wait: "window",
+		waitUntil: now + 5000,
+	});
 	expect(read.items.map((item) => ("dispatch" in item ? item.dispatch : item.job))).toEqual(
 		Array.from({ length: 20 }, (_, i) => `a${String(i).padStart(2, "0")}`),
 	);

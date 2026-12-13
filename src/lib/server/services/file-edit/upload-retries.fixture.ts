@@ -6,6 +6,7 @@ import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-direct
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import type { ImageStageProfile } from "../../../shared/media-staging/descriptor";
 import { claimFileSlots } from "../../db/file-attempt";
+import { fileDispatchStore } from "../../db/file-dispatch";
 import { type ImageJob, imageJobStore } from "../../db/image-job-store";
 import { type Installation, openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
@@ -100,8 +101,8 @@ export async function uploadRun(
 		await db.use((c) =>
 			c.transaction(async (tx) => {
 				await tx.run(
-					sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,file_owner,file_phase,wallet_open)
-					VALUES(${jobId},'binding',${provider},1,'{}','submitting',${provider === "poyo" ? "seedream-5.5" : "doubao-seedream-5-5"},${start},${start + 120_000},'runtime','claimed',1)`,
+					sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,file_owner,file_phase,file_dispatch_place)
+					VALUES(${jobId},'binding',${provider},1,'{}','submitting',${provider === "poyo" ? "seedream-5.5" : "doubao-seedream-5-5"},${start},${start + 120_000},'runtime','waiting',1)`,
 				);
 				await claimFileSlots(
 					tx,
@@ -110,6 +111,12 @@ export async function uploadRun(
 					files,
 				);
 			}),
+		);
+		await fileDispatchStore(db, "runtime").grant(
+			jobId,
+			provider,
+			() => start,
+			() => false,
 		);
 		await options.setup?.(db);
 		const stage = (_: unknown, index: number) => ({

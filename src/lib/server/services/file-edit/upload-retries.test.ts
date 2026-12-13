@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { gifForReview, gifMarker } from "../../../../../tests/fixtures/bria-gif";
 import type { FilePhase } from "../../db/file-attempt";
+import type { Installation } from "../../db/installation";
 import { type RecordInput, redactEvent } from "../diagnostics/redaction";
 import { summarizeJob } from "../jobs/summary";
 import { withProviderSendLock } from "../queue/submit-gate";
@@ -287,14 +288,51 @@ describe("attempt counts", () => {
 		});
 	});
 
+	const slotDuringBackoff = (db: Installation, position: number) =>
+		db.use((tx) =>
+			tx.get(sql`SELECT file_phase, outcome, attempts, uncertain
+				FROM image_job JOIN file_slot ON image_job.id=file_slot.job_id
+				WHERE image_job.id=${jobId} AND position=${position}`),
+		);
+	const waitingForFirstSend = {
+		file_phase: "uploading",
+		outcome: "retrying",
+		attempts: 0,
+		uncertain: 0,
+	};
+
+	test("DNS backoff for the second file is durable before its first send", async () => {
+		let lookups = 0;
+		const waits: unknown[] = [];
+		const run = await uploadRun("toapis", [receipt("toapis"), receipt("toapis", 2)], {
+			files: 2,
+			dns: async () => {
+				if (++lookups === 2) throw new Error("ENOTFOUND");
+				return "93.184.216.34";
+			},
+			onSleep: async (db) => {
+				waits.push(await slotDuringBackoff(db, 2));
+			},
+		});
+		expect(waits).toEqual([waitingForFirstSend]);
+		expect(run.slots[1]).toMatchObject({ outcome: "stored", attempts: 1, uncertain: 0 });
+		expect(run.posts).toHaveLength(2);
+		expect(run.edits).toBe(1);
+	});
+
 	test("a DNS failure is not sent and uses no window start; it is free for 10 minutes, then uses a retry", async () => {
 		const lookups: number[] = [];
+		let firstWait: unknown;
 		const run = await uploadRun("poyo", [], {
 			dns: async (clock) => {
 				lookups.push(clock.now - start);
 				throw new Error("ENOTFOUND");
 			},
+			onSleep: async (db) => {
+				if (lookups.length === 1) firstWait = await slotDuringBackoff(db, 1);
+			},
 		});
+		expect(firstWait).toEqual(waitingForFirstSend);
 		expect(run.posts).toHaveLength(0);
 		expect(run.windowStarts).toEqual([]);
 		expect(run.job.file_phase).toBe("unsent");
@@ -1203,7 +1241,7 @@ describe("failure records", () => {
 		expect(own?.detail).toMatchObject({ reason: "expired" });
 		expect(own?.detail?.sent).toBeUndefined();
 		expect(stored(own)?.summary).toBe(
-			"File 2 of 2 · image/png · 1 bytes · expired · upload stopped",
+			"File in slot 2 · image/png · 1 bytes · expired · upload stopped",
 		);
 	});
 

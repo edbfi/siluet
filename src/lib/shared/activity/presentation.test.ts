@@ -25,6 +25,25 @@ const file = {
 	confirming: false,
 } satisfies UploadActivity;
 
+test.each([
+	[0, "Waiting for the upload slot"],
+	[1, "Waiting for the upload slot · 1 upload entry ahead"],
+	[2, "Waiting for the upload slot · 2 upload entries ahead"],
+] as const)("waiting behind %i upload entries", (ahead, label) => {
+	expect(
+		activityStatus({
+			...file,
+			phase: "queued",
+			ahead,
+			position: null,
+			attempt: null,
+			total: null,
+			sent: null,
+			confirming: null,
+		}),
+	).toBe(label);
+});
+
 test("announces status and a terminal job missed by active polling, once and without figures", () => {
 	const announce = activityAnnouncements(1000);
 	const old = { job: "older", name: "Seedream", phase: "saved", time: 999 } as const;

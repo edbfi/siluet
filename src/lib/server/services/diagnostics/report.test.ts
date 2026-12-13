@@ -96,7 +96,7 @@ Provider response (excerpt, redacted)
   error.message (provider text): upstream timeout
 
 Related events (UTC, oldest first; none omitted)
-  2026-12-08 21:31:02.120  info   upload.started         File 1 of 2 · image/png · 18,204,331 bytes
+  2026-12-08 21:31:02.120  info   upload.started         File in slot 1 · image/png · 18,204,331 bytes
   2026-12-08 21:32:02.120  error  upload.failed          Attempt 6 of 6 · HTTP 504 after 56.0 s · http-5xx · upload stopped
 
 Prompt (included by you)
@@ -139,7 +139,7 @@ Provider response (excerpt, redacted)
   error.message (provider text): upstream timeout
 
 Related events (UTC, oldest first; none omitted)
-  2026-12-08 21:31:02.120  info   upload.started         File 1 of 2 · image/png · 18,204,331 bytes
+  2026-12-08 21:31:02.120  info   upload.started         File in slot 1 · image/png · 18,204,331 bytes
   2026-12-08 21:32:02.120  error  upload.failed          Attempt 6 of 6 · HTTP 429 after 56.0 s · throttled · upload stopped
 
 Prompt (included by you)

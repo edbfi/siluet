@@ -303,14 +303,14 @@ export function imageJobStore({ use }: Installation) {
 			);
 		},
 
-		beginDispatch(id: string, provider: ProviderId, now: number, fileOwner?: string) {
+		beginDispatch(id: string, provider: ProviderId, now: number) {
 			return use((db) =>
 				db.transaction(
 					async (tx) => {
 						const job = await tx.get<{ id: string }>(sql`UPDATE image_job
 						SET dispatch_started_at=${now}, updated_at=${now}, wallet_open=${Number(provider === "poyo")}
 						WHERE id=${id} AND provider=${provider} AND state='submitting' AND dispatch_started_at IS NULL
-						AND ${fileOwner ? sql`file_owner=${fileOwner} AND file_phase='claimed'` : sql`file_phase IS NULL`}
+						AND file_phase IS NULL
 						RETURNING id`);
 						if (!job || provider !== "poyo") return job;
 						// Replacement keys can still debit the same wallet. An uncertain send

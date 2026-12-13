@@ -63,6 +63,7 @@ const uploadDetail = {
 		"shutdown",
 		"expired",
 		"cancelled",
+		"stage-changed",
 		// SPEC-upload-activity §5: a lost acknowledgement (row 5), a contradictory receipt or
 		// envelope (row 1), a transport-policy violation (row 1), an unknown status (rows 9 and
 		// 12), an HTTP or business 408, confirmed storage that is unusable (row 11), and the
@@ -100,7 +101,8 @@ const uploadDetail = {
 } satisfies Record<string, DetailRule>;
 
 function file({ detail }: SummaryInput) {
-	const parts = [`File ${count(detail.position)} of ${count(detail.files)}`];
+	// URL slots can precede a file, so its slot is not its upload ordinal.
+	const parts = [`File in slot ${count(detail.position)}`];
 	if (typeof detail.mime === "string") parts.push(detail.mime);
 	if (typeof detail.bytes === "number") parts.push(`${count(detail.bytes)} bytes`);
 	return parts.join(" · ");
@@ -221,7 +223,12 @@ export const eventTypes: ReadonlyMap<string, EventType> = new Map<string, EventT
 			level: "error",
 			category: "upload",
 			detail: uploadDetail,
-			summary: (input) => attempt(input, "upload stopped"),
+			summary: (input) =>
+				input.detail.reason === "cancelled"
+					? `${file(input)} · cancelled before upload`
+					: input.detail.reason === "stage-changed"
+						? `${file(input)} · staged file changed before upload`
+						: attempt(input, "upload stopped"),
 		},
 	],
 	...appEvents,

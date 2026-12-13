@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { type FileSlot, fileCountLabel, fileStateLabel } from "./file-state.ts";
+import type { UploadActivity } from "#lib/shared/activity/activity.ts";
+import {
+	type FileSlot,
+	fileCountLabel,
+	fileSlotLabel,
+	fileSlotProgress,
+	fileStateLabel,
+} from "./file-state.ts";
 
 const slots = (...outcomes: FileSlot["outcome"][]) =>
 	outcomes.map((outcome, index) => ({
@@ -20,8 +27,9 @@ test("several files are labelled from their slots", () => {
 		"Uploading reference 3 · file 2 of 3",
 	);
 	// A file waiting to retry keeps its place in the count.
+	expect(fileStateLabel("uploading", slots("retrying"))).toBe("Waiting to retry upload");
 	expect(fileStateLabel("uploading", slots("stored", "retrying", "unsent"))).toBe(
-		"Uploading reference 3 · file 2 of 3",
+		"Waiting to retry reference 3 · file 2 of 3",
 	);
 	expect(fileStateLabel("uploaded", slots("stored", "stored", "unsent"))).toBe(
 		"2 of 3 files uploaded",
@@ -112,4 +120,71 @@ test("a frame video job names its frames with the article and says video (G8c)",
 	expect(
 		fileCountLabel({ references: 1, slots: [0], sources: { frames: ["start"] as const } }),
 	).toBe("Starting frame · 1 file");
+});
+
+test("backoff reports completed sent attempts and the provider’s copy retention", () => {
+	const slot = {
+		position: 1,
+		label: "reference 1",
+		outcome: "retrying",
+		attempts: 1,
+		uncertain: 1,
+	} as const;
+	expect(fileSlotLabel(slot, "toapis")).toBe(
+		"Reference 1 · Waiting to retry · 1 of 6 attempts sent. 1 uncertain attempt may have left a copy on ToAPIs. ToAPIs keeps uploads for the account’s retention period, 30 days by default.",
+	);
+	expect(fileSlotLabel({ ...slot, attempts: 0, uncertain: 0 }, "poyo")).toBe(
+		"Reference 1 · Waiting to retry · 0 of 6 attempts sent",
+	);
+});
+
+test("live progress names the current send, but a wait names only completed sends", () => {
+	const slot = { ...slots("unsent")[0], attempts: 0, uncertain: 0 };
+	const live = {
+		job: "job",
+		provider: "poyo",
+		kind: "image",
+		name: "Seedream",
+		phase: "uploading",
+		since: 1,
+		files: 1,
+		ahead: null,
+		position: 1,
+		sent: 0,
+		total: 400,
+		attempt: 1,
+		wait: "backoff",
+		waitUntil: 100,
+		confirming: false,
+	} satisfies UploadActivity;
+	expect(fileSlotLabel(slot, "poyo", live, 0)).toBe(
+		"Reference 1 · Waiting to retry upload · about 1 s · 0 of 6 attempts sent",
+	);
+	expect(fileSlotLabel(slot, "poyo", { ...live, wait: "window", waitUntil: 40_100 }, 100)).toBe(
+		"Reference 1 · Waiting for Poyo.ai's upload allowance · about 40 s · 0 of 6 attempts sent",
+	);
+	expect(fileSlotLabel(slot, "toapis", { ...live, wait: "hold", waitUntil: 9000 }, 100)).toBe(
+		"Reference 1 · Waiting for the provider · about 9 s · 0 of 6 attempts sent",
+	);
+	const retry = { ...slot, outcome: "retrying", attempts: 1, uncertain: 1 } as const;
+	expect(fileSlotLabel(retry, "poyo", { ...live, attempt: 2 }, 100)).toBe(
+		"Reference 1 · Waiting to retry upload · 1 of 6 attempts sent. 1 uncertain attempt may have left a copy on Poyo.ai. Poyo.ai deletes uploads after 72 hours.",
+	);
+	const sending = { ...live, attempt: 2, wait: null, waitUntil: null, sent: 400, confirming: true };
+	// The prior connect failed before pulling any bytes. Its attempt number is reusable.
+	const connecting = { ...live, wait: null, waitUntil: null };
+	const waiting = { ...slot, outcome: "retrying" } as const;
+	expect(fileSlotProgress(waiting, connecting, 99)).toBeUndefined();
+	expect(fileSlotProgress(retry, { ...connecting, attempt: 2 }, 99)).toBeUndefined();
+	expect(fileSlotProgress(waiting, live, 99)).toBe(live);
+	const hold = { ...live, wait: "hold" } as const;
+	expect(fileSlotProgress(waiting, hold, 99)).toBe(hold);
+	expect(fileSlotProgress(waiting, hold, 100)).toBeUndefined();
+	expect(fileSlotProgress(retry, sending, 99)).toBe(sending);
+	expect(fileSlotProgress(retry, { ...sending, attempt: 1 }, 99)).toBeUndefined();
+	expect(fileSlotProgress({ ...retry, outcome: "stored" }, sending, 99)).toBeUndefined();
+	expect(fileSlotProgress({ ...retry, position: 2 }, sending, 99)).toBeUndefined();
+	expect(fileSlotLabel(retry, "poyo", sending)).toBe(
+		"Reference 1 · Confirming upload · Attempt 2 of 6. 1 uncertain attempt may have left a copy on Poyo.ai. Poyo.ai deletes uploads after 72 hours.",
+	);
 });

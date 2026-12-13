@@ -1,0 +1,94 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { connect } from "@tursodatabase/database";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/tursodatabase/database";
+import { initializeSchema } from "../../../src/lib/server/db/installation-schema";
+import { schemaFingerprint } from "../../../src/lib/server/db/recovery-schema";
+
+const withoutLayers = ["gallery_positioned", "gallery_layer_member"];
+const withoutGallery = [...withoutLayers, "gallery_staging", "gallery_missing_retry"];
+export const developmentLayouts = [
+	{
+		name: "stored prompts",
+		version: 6,
+		omitted: [...withoutGallery, "image_batch_activity", "image_batch_recent"],
+		fingerprint: "7fb3c55fc83e772871ee425892dbe9efe03f219592d1573706c09dae6bd7e62b",
+	},
+	{
+		name: "Activity",
+		version: 6,
+		omitted: [...withoutGallery, "prompt_storage"],
+		fingerprint: "a613ebb06c60a336f36d965f97fc0a1736a08e4f8d00d4669f9a6ae66dc3b5da",
+	},
+	{
+		name: "original",
+		version: 7,
+		omitted: withoutGallery,
+		fingerprint: "8cdf10b44997816919666e88202c03df5f35f129ad70ddbbae935cb2ea15a26c",
+	},
+	{
+		name: "Gallery staging",
+		version: 7,
+		omitted: [...withoutLayers, "gallery_missing_retry"],
+		fingerprint: "a7e6502e7a0243e8905c06a33d8296b5e164edc4299c18a47906c706019bc0e3",
+	},
+	{
+		name: "Gallery staging and missing retry",
+		version: 7,
+		omitted: withoutLayers,
+		fingerprint: "4e700f58d375ac82842ee52f17805a17f1d847abffa14edaf72d1a36fc648cd6",
+	},
+	{
+		name: "Gallery positioned layers",
+		version: 7,
+		omitted: [],
+		fingerprint: "bfa66cfb55804325dc2cd59d74aea942f85d356c48cd057e966eb13355ad33fa",
+	},
+];
+
+export async function createDevelopmentLayout(
+	directory: string,
+	layout: (typeof developmentLayouts)[number],
+) {
+	const id = crypto.randomUUID();
+	const source = await connect(":memory:");
+	let ddl: { name: string; sql: string }[];
+	try {
+		const db = drizzle({ client: source });
+		await initializeSchema(db, id);
+		ddl = await db.all<{ name: string; sql: string }>(sql`SELECT name,sql FROM sqlite_schema
+			WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END,name`);
+	} finally {
+		await source.close();
+	}
+
+	const database = join(directory, "studio.db");
+	const client = await connect(database);
+	try {
+		const db = drizzle({ client });
+		for (const entry of ddl) {
+			if (entry.name === "image_job_file_dispatch" || layout.omitted.includes(entry.name)) continue;
+			await db.run(
+				sql.raw(
+					entry.sql
+						.replace("version=8", `version=${layout.version}`)
+						.replace("('waiting','claimed'", "('claimed'")
+						.replace(",'key-changed','cancelled'", "")
+						.replace(/ file_dispatch_place INTEGER.*?, file_stop TEXT/, " file_stop TEXT"),
+				),
+			);
+		}
+		if ((await schemaFingerprint(db)) !== layout.fingerprint)
+			throw new Error(`Fixture differs from the original ${layout.name} v${layout.version} DDL.`);
+		await db.run(sql`INSERT INTO installation_schema VALUES (1,${layout.version})`);
+		await db.run(sql`INSERT INTO installation VALUES (1,${id},1)`);
+		await db.run(sql`INSERT INTO owner VALUES (1,'creator','fixture',0)`);
+	} finally {
+		await client.close();
+	}
+	const marker = join(directory, "installation.id");
+	const text = `v${layout.version}\n${id}`;
+	await writeFile(marker, text, { mode: 0o600 });
+	return { database, marker, text };
+}

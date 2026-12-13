@@ -2,8 +2,11 @@ import { type SQL, sql } from "drizzle-orm";
 import { type DiagnosticEvent, type StoredEvent, severity } from "../../shared/diagnostics/event";
 import type { Queries } from "./diagnostic-store";
 
-// The D2 assignment lookup must establish membership and exclude pre-grant cancellations.
-const eligible = sql`provider IS NOT NULL AND json_extract(body, '$.detail.copy') IS NULL`;
+// Standalone line waits and pre-grant stops are local, regardless of the job's later outcome.
+// Numbered copies stay out until D2 supplies their assignment lookup.
+const eligible = sql`provider IS NOT NULL AND json_extract(body, '$.detail.copy') IS NULL
+	AND (type <> 'upload.waiting' OR json_extract(body, '$.detail.wait') IS NOT 'line')
+	AND (type <> 'upload.failed' OR json_extract(body, '$.detail.reason') IS NOT 'cancelled')`;
 const problem = sql`${eligible} AND level >= ${severity.warn}`;
 
 function where(...clauses: SQL[]) {

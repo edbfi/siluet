@@ -1,10 +1,72 @@
+import { sentAttemptLimit, type UploadActivity } from "#lib/shared/activity/activity.ts";
+import { activityStatus, uploadLineStatus } from "#lib/shared/activity/presentation.ts";
+import { capitalised } from "#lib/shared/image-studio/references.ts";
+import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
 import type { PageProps } from "./$types";
 
 type Job = PageProps["data"]["jobs"][number];
 export type FileSlot = NonNullable<Job["file"]>["slots"][number];
 
+// One file slot's upload, by its 1-based reference position.
+const slotStates = {
+	unsent: "Not sent",
+	uploading: "Uploading",
+	retrying: "Waiting to retry",
+	stored: "File uploaded",
+	unusable: "File uploaded · link unusable",
+	unknown: "Upload outcome unknown",
+	rejected: "Upload rejected",
+} as const;
+
+/** Activity and Jobs poll independently. A completed send must not regain its old progress bar. */
+export function fileSlotProgress(
+	slot: FileSlot,
+	upload: UploadActivity | undefined,
+	snapshotAt: number,
+) {
+	if (!upload?.attempt || upload.position !== slot.position) return;
+	if (slot.outcome !== "unsent" && slot.outcome !== "uploading" && slot.outcome !== "retrying")
+		return;
+	// A refused connection rolls back its attempt number before backoff. Until the
+	// transfer pulls bytes, a new send looks just like that stale Activity snapshot.
+	if (slot.outcome === "retrying" && !upload.wait && upload.sent === 0) return;
+	// A DNS failure can start backoff with the same attempt number as an expired hold.
+	if (upload.wait && upload.waitUntil !== null && upload.waitUntil <= snapshotAt) return;
+	if (upload.attempt < slot.attempts) return;
+	if (upload.attempt === slot.attempts && (upload.wait || slot.outcome === "retrying")) return;
+	return upload;
+}
+
+/** Activity names the next attempt during a wait. Only earlier attempts have been sent. */
+export function fileSlotLabel(
+	slot: FileSlot,
+	provider: Job["provider"],
+	live?: UploadActivity,
+	now = Date.now(),
+) {
+	const status = live ? activityStatus(live, false) : slotStates[slot.outcome];
+	let label = `${capitalised(slot.label)} · ${status}`;
+	if (live?.wait && live.waitUntil !== null && live.waitUntil > now)
+		label += ` · about ${Math.ceil((live.waitUntil - now) / 1000)} s`;
+	const attempts = live?.attempt ? live.attempt - Number(!!live.wait) : slot.attempts;
+	if (live ? live.wait : slot.outcome === "retrying")
+		label += ` · ${attempts} of ${sentAttemptLimit} attempts sent`;
+	else if (attempts) label += ` · Attempt ${attempts} of ${sentAttemptLimit}`;
+	if (!slot.uncertain) return label;
+	const copies =
+		slot.uncertain === 1
+			? "1 uncertain attempt may have left a copy"
+			: `${slot.uncertain} uncertain attempts may have left copies`;
+	const retention =
+		provider === "poyo"
+			? "Poyo.ai deletes uploads after 72 hours."
+			: "ToAPIs keeps uploads for the account’s retention period, 30 days by default.";
+	return `${label}. ${copies} on ${seedreamProviderNames[provider]}. ${retention}`;
+}
+
 // A local-file edit's upload and edit boundary, when it says more than the job state.
 const editStates = {
+	waiting: uploadLineStatus(),
 	claimed: "Preparing upload",
 	uploading: "Uploading file",
 	uploaded: "File uploaded · preparing edit",
@@ -37,27 +99,29 @@ const named = (label: string) => (/^(starting|ending) frame/.test(label) ? `the 
  */
 export function fileStateLabel(
 	phase: NonNullable<Job["filePhase"]>,
-	slots: readonly FileSlot[],
+	slots: readonly Pick<FileSlot, "outcome" | "label" | "position">[],
 	video = false,
 ): string | null {
 	const fileStates = video ? videoStates : editStates;
 	const what = video ? "video" : "edit";
 	const total = slots.length;
+	if (phase === "uploading") {
+		const current = slots.findIndex(
+			({ outcome }) => outcome === "uploading" || outcome === "retrying",
+		);
+		if (current < 0) return fileStates.uploading;
+		const retrying = slots[current].outcome === "retrying";
+		if (total === 1) return retrying ? "Waiting to retry upload" : fileStates.uploading;
+		const action = retrying ? "Waiting to retry" : "Uploading";
+		return `${action} ${named(slots[current].label)} · file ${current + 1} of ${total}`;
+	}
 	if (total < 2) return fileStates[phase];
 	// An unusable link was still uploaded.
 	const uploaded = slots.filter(
 		({ outcome }) => outcome === "stored" || outcome === "unusable",
 	).length;
 	const waiting = slots.some(({ outcome }) => outcome === "unsent");
-	// A file waiting to retry is still the current one.
-	const current = slots.findIndex(
-		({ outcome }) => outcome === "uploading" || outcome === "retrying",
-	);
 	switch (phase) {
-		case "uploading":
-			return current < 0
-				? fileStates.uploading
-				: `Uploading ${named(slots[current].label)} · file ${current + 1} of ${total}`;
 		case "uploaded":
 			return waiting
 				? `${uploaded} of ${total} files uploaded`

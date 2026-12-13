@@ -1,12 +1,26 @@
 import { describe, expect, test } from "bun:test";
 import {
 	answerPositions,
+	cooldownMessage,
 	fileAnswerMessage,
 	fileDisclosure,
 	fileLimitMessage,
+	fileUnavailableMessage,
 	notCleanedLead,
 	originalRotationNote,
 } from "./file-edit";
+
+test("only known file refusals say nothing was sent, and a cooldown rounds up", () => {
+	expect(fileUnavailableMessage("dispatch-full", "Queue")).toBe(
+		"All 20 dispatch places are in use. Nothing sent. Try Queue again when a place opens.",
+	);
+	expect(fileUnavailableMessage(undefined, "Queue")).toBeNull();
+	expect(fileUnavailableMessage("closing", "Retry")).toContain("this Retry sent nothing");
+	expect(cooldownMessage(1001, "Queue again")).toEndWith(
+		"Queue again after 1970-01-01 00:00:02 UTC.",
+	);
+	expect(cooldownMessage(1e300, "Retry")).toEndWith("Retry shortly.");
+});
 
 test("an over-limit answer names the refusing provider and suggests ToAPIs only after Poyo.ai", () => {
 	expect(

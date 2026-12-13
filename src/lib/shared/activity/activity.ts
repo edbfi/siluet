@@ -7,6 +7,11 @@ import type { ProviderId } from "../providers/connections";
  * (e31c98a, upload activity §9) adds numbered copies with slice 4 and Queue intents with slice 6.
  */
 
+/** SPEC-upload-activity §5: the first attempt and 5 retries. */
+export const sentAttemptLimit = 6;
+/** Across both providers, including jobs still waiting for a submission response. */
+export const fileDispatchLimit = 20;
+
 /** What an upload is waiting for before its next attempt. */
 export type ActivityWait = "line" | "window" | "hold" | "backoff";
 

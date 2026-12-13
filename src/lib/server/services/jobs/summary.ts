@@ -31,7 +31,7 @@ import {
 	seedanceReferenceLabel,
 } from "../../../shared/video-studio/seedance-references";
 import { toapisWanFrame } from "../../../shared/video-studio/wan-frames";
-import type { SlotOutcome } from "../../db/file-attempt";
+import type { FileSlotRow } from "../../db/file-attempt";
 import {
 	cycleSpan,
 	hasCorrelation,
@@ -66,7 +66,7 @@ type JobWallet =
 			beforeAt: number;
 			delta: string;
 	  }
-	| { status: "unavailable"; reason: "missing" | "overlap" | "uncertain" };
+	| { status: "unavailable"; reason: "missing" | "overlap" | "uncertain" | "upload-uncertain" };
 
 /** Where a completed result stands in the local Gallery (D9), most decisive first. */
 export type LibraryState =
@@ -105,6 +105,8 @@ export type JobSummary = {
 	operationLabel?: string;
 	/** A local-file edit's upload and edit boundary. */
 	filePhase?: NonNullable<ImageJob["file_phase"]>;
+	/** Earlier entries in this provider's upload line, when waiting. */
+	ahead?: number;
 	/** A file edit's references and each file slot's upload outcome by its lowercase name. */
 	file?: {
 		references: number;
@@ -155,7 +157,7 @@ export type JobSummary = {
 	references?: string[];
 };
 
-export type FileSlotSummary = { position: number; outcome: SlotOutcome };
+type FileSlotSummary = Omit<FileSlotRow, "job_id">;
 
 /**
  * Why a file job stopped before its edit, naming the slots it concerns, by role where it has them.
@@ -192,6 +194,10 @@ function fileStopMessage(
 			return slot
 				? `Siluet stopped before ${slotName(slot)} was sent.`
 				: `Siluet stopped before the ${what} was sent.`;
+		case "key-changed":
+			return "The provider key changed while this job was waiting. Nothing was sent.";
+		case "cancelled":
+			return "Left the upload line. Nothing was sent.";
 		case "destination":
 			return slot
 				? `The provider address could not be verified, so ${slotName(slot)} was not sent.`
@@ -325,9 +331,11 @@ export function storedBilling(job: ImageJob): TaskBilling | null {
 
 function walletSummary(job: ImageJob): JobWallet | null {
 	if (job.provider !== "poyo") return null;
-	// An uncertain upload withholds the job's own comparison (upload activity §5, "Wallet").
-	if (job.state === "unknown" || job.uncertain_from !== null)
+	if (job.state === "unknown" && job.file_phase !== "upload-unknown")
 		return { status: "unavailable", reason: "uncertain" };
+	// An uncertain upload withholds the comparison even after a successful retry.
+	if (job.file_phase === "upload-unknown" || job.uncertain_from !== null)
+		return { status: "unavailable", reason: "upload-uncertain" };
 	if (job.wallet_overlap) return { status: "unavailable", reason: "overlap" };
 	if (
 		!job.wallet_before ||
@@ -686,7 +694,8 @@ export function summarizeJob(
 			(job.task_id && job.provider === "toapis" ? { status: "unknown" } : null),
 		wallet:
 			job.skipped ||
-			(stoppedBeforeGeneration && job.state !== "unknown") ||
+			(job.file_phase === "unsent" && job.uncertain_from === null) ||
+			(stoppedBeforeGeneration && job.state !== "unknown" && job.uncertain_from === null) ||
 			(job.batch_id && (job.slot !== 1 || job.attempt !== 1))
 				? null
 				: walletSummary(job),

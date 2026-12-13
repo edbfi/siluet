@@ -164,7 +164,10 @@ for (const provider of ["poyo", "toapis"] as const) {
 					if (standard) await expect(job).toContainText("Prompt not saved.");
 					await expect(
 						job.getByRole("list", { name: "File uploads" }).getByRole("listitem"),
-					).toHaveText(["Reference 1 · File uploaded", "Reference 3 · File uploaded"]);
+					).toHaveText([
+						"Reference 1 · File uploaded · Attempt 1 of 6",
+						"Reference 3 · File uploaded · Attempt 1 of 6",
+					]);
 					expect(fixtures.uploads.map(({ file }) => file.type)).toEqual([
 						"image/png",
 						"image/jpeg",
@@ -457,7 +460,12 @@ test("a lost three-file Queue answer after the edit, a restart and Retry: one jo
 		await restart();
 		await review.getByRole("button", { name: "Retry", exact: true }).press("Enter");
 		await expect(page).toHaveURL(/\/jobs#job-/);
-		await expect(page.getByRole("article")).toHaveCount(1);
+		const job = page.getByRole("article");
+		await expect(job).toHaveCount(1);
+		await expect(job.getByRole("link", { name: "Open saved image" })).toBeVisible({
+			timeout: 30_000,
+		});
+		expect(fixtures.mediaStatuses).toEqual([200]);
 		expect(fixtures.uploads).toHaveLength(3);
 		expect(fixtures.submissions).toHaveLength(1);
 	});
@@ -495,16 +503,21 @@ test("a provider cooldown at Queue keeps a priced Review", async ({ page }) => {
 		await expect(file(2)).toHaveAccessibleDescription(ready(true));
 		await inspect.press("Enter");
 		// A time within a second rounds up; one no date can hold reads as "shortly".
-		const cooldowns = [Date.parse("2026-11-24T09:59:59.200Z"), 1e300];
-		await page.route("**/image/file-queue", (route) =>
-			cooldowns.length
-				? route.fulfill({
-						status: 409,
-						contentType: "application/json",
-						body: JSON.stringify({ error: "cooldown", until: cooldowns.shift() }),
-					})
-				: route.fallback(),
+		const holds = [
+			{ status: 503, json: { error: "dispatch-full" } },
+			{ status: 409, json: { error: "cooldown", until: Date.parse("2026-11-24T09:59:59.200Z") } },
+			{ status: 409, json: { error: "cooldown", until: 1e300 } },
+		];
+		await page.route("**/image/file-queue", (route) => {
+			const hold = holds.shift();
+			return hold ? route.fulfill(hold) : route.fallback();
+		});
+		await expect(queue).toBeEnabled();
+		await queue.press("Enter");
+		await expect(review.getByRole("status")).toHaveText(
+			"All 20 dispatch places are in use. Nothing sent. Try Queue again when a place opens.",
 		);
+		expect(fixtures.uploads).toHaveLength(0);
 		await expect(queue).toBeEnabled();
 		await queue.press("Enter");
 		await expect(review.getByRole("status")).toHaveText(

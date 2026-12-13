@@ -5,6 +5,7 @@ import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-direct
 import { fileUploadRoutes } from "../../../shared/image-studio/file-edit";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import { claimFileSlots } from "../../db/file-attempt";
+import { fileDispatchStore } from "../../db/file-dispatch";
 import { imageJobStore } from "../../db/image-job-store";
 import { openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
@@ -27,10 +28,16 @@ async function claimedFile(
 	await db.use((c) =>
 		c.transaction(async (tx) => {
 			await tx.run(
-				sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,file_owner,file_phase) VALUES('file','binding',${provider},1,'{}','submitting',${provider === "poyo" ? "seedream-5.5" : "doubao-seedream-5-5"},0,120000,'runtime','claimed')`,
+				sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,file_owner,file_phase,file_dispatch_place) VALUES('file','binding',${provider},1,'{}','submitting',${provider === "poyo" ? "seedream-5.5" : "doubao-seedream-5-5"},0,120000,'runtime','waiting',1)`,
 			);
 			await claimFileSlots(tx, "file", [1], 1);
 		}),
+	);
+	await fileDispatchStore(db, "runtime").grant(
+		"file",
+		provider,
+		() => 10,
+		() => false,
 	);
 	return parsedRequest(
 		orderedBody(
@@ -552,10 +559,16 @@ async function claimedOrdered(
 	await db.use((c) =>
 		c.transaction(async (tx) => {
 			await tx.run(
-				sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,file_owner,file_phase) VALUES('file','binding',${provider},1,'{}','submitting',${provider === "poyo" ? "seedream-5.5" : "doubao-seedream-5-5"},0,120000,'runtime','claimed')`,
+				sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,file_owner,file_phase,file_dispatch_place) VALUES('file','binding',${provider},1,'{}','submitting',${provider === "poyo" ? "seedream-5.5" : "doubao-seedream-5-5"},0,120000,'runtime','waiting',1)`,
 			);
 			await claimFileSlots(tx, "file", [1, 3], 3);
 		}),
+	);
+	await fileDispatchStore(db, "runtime").grant(
+		"file",
+		provider,
+		() => 10,
+		() => false,
 	);
 	const stage = (digest: string) => ({
 		draft: crypto.randomUUID(),
@@ -739,10 +752,16 @@ for (const provider of ["poyo", "toapis"] as const) {
 			await db.use((c) =>
 				c.transaction(async (tx) => {
 					await tx.run(
-						sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,file_owner,file_phase) VALUES('file','binding',${provider},1,'{}','submitting','seedream-5.5',0,120000,'runtime','claimed')`,
+						sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,file_owner,file_phase,file_dispatch_place) VALUES('file','binding',${provider},1,'{}','submitting','seedream-5.5',0,120000,'runtime','waiting',1)`,
 					);
 					await claimFileSlots(tx, "file", [1, 2, 3], 3);
 				}),
+			);
+			await fileDispatchStore(db, "runtime").grant(
+				"file",
+				provider,
+				() => 10,
+				() => false,
 			);
 			const stage = (digest: string) => ({
 				draft: crypto.randomUUID(),
@@ -852,10 +871,16 @@ describe("a derived template dispatch", () => {
 		await db.use((c) =>
 			c.transaction(async (tx) => {
 				await tx.run(
-					sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,file_owner,file_phase) VALUES('file','binding','poyo',1,'{}','submitting','wan-2.7-image',0,120000,'runtime','claimed')`,
+					sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,file_owner,file_phase,file_dispatch_place) VALUES('file','binding','poyo',1,'{}','submitting','wan-2.7-image',0,120000,'runtime','waiting',1)`,
 				);
 				await claimFileSlots(tx, "file", [1, 3], 3);
 			}),
+		);
+		await fileDispatchStore(db, "runtime").grant(
+			"file",
+			"poyo",
+			() => 10,
+			() => false,
 		);
 		const stage = () => ({
 			draft: crypto.randomUUID(),

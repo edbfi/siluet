@@ -7,16 +7,10 @@ const windowMs = 60_000;
 // One request uploads at most this many local files: the whole window.
 const limit = localReferenceCap;
 
-/** When `needed` more uploads (1–10) fit the account's rolling window; 0 when they fit now. */
-export async function nextPoyoUploadStart(
-	tx: Pick<InstallationTransaction, "get">,
-	now: number,
-	needed = 1,
-) {
-	if (!Number.isInteger(needed) || needed < 1 || needed > limit)
-		throw new Error("Upload count outside the Poyo.ai window.");
+/** When the next attempt fits the account's rolling window, or 0 if it fits now. */
+export async function nextPoyoUploadStart(tx: Pick<InstallationTransaction, "get">, now: number) {
 	const blocked = await tx.get<{ until: number }>(sql`SELECT started+${windowMs} AS until
-		FROM poyo_upload_start WHERE started>${now - windowMs} ORDER BY started DESC LIMIT 1 OFFSET ${limit - needed}`);
+		FROM poyo_upload_start WHERE started>${now - windowMs} ORDER BY started DESC LIMIT 1 OFFSET ${limit - 1}`);
 	return blocked?.until ?? 0;
 }
 

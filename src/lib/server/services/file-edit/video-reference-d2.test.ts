@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { readdir, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import type { RequestEvent } from "@sveltejs/kit";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
@@ -257,7 +258,7 @@ async function current(references: Reference[]) {
 async function waitForDispatch(id: string) {
 	for (let wait = 0; wait < 400; wait++) {
 		const phase = (await job(id))?.file_phase;
-		if (!["claimed", "uploading", "uploaded", "editing"].includes(String(phase))) return;
+		if (!["waiting", "claimed", "uploading", "uploaded", "editing"].includes(String(phase))) return;
 		await Bun.sleep(5);
 	}
 	throw new Error("Dispatch did not settle.");
@@ -391,7 +392,7 @@ test("3. Uncertain submission: a lost receipt is retried to its last attempt, le
 	expect(await summary(lost.id)).toMatchObject({
 		state: "unknown",
 		message: "1 acknowledged upload and 1 unconfirmed. No video request was sent.",
-		wallet: { status: "unavailable", reason: "uncertain" },
+		wallet: { status: "unavailable", reason: "upload-uncertain" },
 	});
 	// The second file's lost receipt was retried until its six sent attempts ran out.
 	expect([uploads, posts.length]).toEqual([7, 0]);
@@ -455,7 +456,7 @@ test("3. Uncertain submission: a restart during the second upload reports both u
 	expect([uploads, posts.length]).toEqual([2, 0]);
 });
 
-test("4. Throttling: nine uploads fit with one prior start, refuse with two, and reserve the sequence", async () => {
+test("4. Throttling: two jobs claim independently and each upload sequence waits its turn", async () => {
 	runtime = await open();
 	const first: Reference[] = [];
 	const second: Reference[] = [];
@@ -468,30 +469,24 @@ test("4. Throttling: nine uploads fit with one prior start, refuse with two, and
 	);
 	const firstReview = await current(first);
 	const secondReview = await current(second);
-	expect(await (await endpoint(firstReview.click, "submit")).json()).toMatchObject({
-		error: "cooldown",
-	});
-	expect([uploads, posts.length]).toEqual([0, 0]);
-	await installation.use((db) =>
-		db.run(sql`DELETE FROM poyo_upload_start WHERE started=${now - 1000}`),
-	);
-
 	const release = Promise.withResolvers<void>();
 	afterClaim = () => release.promise;
 	const response = await endpoint(firstReview.click, "submit");
 	expect(response.status).toBe(200);
 	const { jobId } = await response.json();
+	let secondId: string;
 	try {
-		expect(await (await endpoint(secondReview.click, "submit")).json()).toEqual({ error: "busy" });
+		const secondResponse = await endpoint(secondReview.click, "submit");
+		expect(secondResponse.status).toBe(200);
+		secondId = (await secondResponse.json()).jobId;
+		expect(await job(secondId)).toMatchObject({ file_phase: "waiting" });
 		expect(uploads).toBe(0);
 	} finally {
 		release.resolve();
 	}
 	await waitForDispatch(jobId);
-	expect(await (await endpoint(secondReview.click, "submit")).json()).toMatchObject({
-		error: "cooldown",
-	});
-	expect([uploads, posts.length]).toEqual([9, 1]);
+	await waitForDispatch(secondId);
+	expect([uploads, posts.length]).toEqual([18, 2]);
 });
 
 test("5. Expiry: documented zone-less receipt expires at the second transport handoff", async () => {
@@ -571,7 +566,13 @@ test("7. Replay across restart: three positions share slot 2 after its row and k
 		/Keep%2BCase|images\.example\.com|files\.poyo\.ai|h3-local-reference-key/,
 	);
 	expect((await summary(accepted.id))?.file?.slots).toEqual([
-		{ position: 2, label: "reference images 2, 5 and 9", outcome: "stored" },
+		{
+			position: 2,
+			label: "reference images 2, 5 and 9",
+			outcome: "stored",
+			attempts: 1,
+			uncertain: 0,
+		},
 	]);
 });
 
@@ -715,14 +716,11 @@ test.each(["known", "maximum"] as const)(
 
 test("1. Acceptance: lost custody of a later distinct stage after the atomic claim stops before the first transfer", async () => {
 	runtime = await open();
-	const a = file(await staged(1));
-	const b = file(await staged(2));
-	afterClaim = async () => {
-		const [remaining] = await readdir(runtime?.stages.directory ?? "", { withFileTypes: true });
-		if (!remaining?.isFile()) throw new Error("No detached stage.");
-		await rm(`${remaining.parentPath}/${remaining.name}`);
-	};
-	const { id } = await queue([a, b]);
+	const { stages } = runtime;
+	const a = await staged(1);
+	const b = await staged(2);
+	afterClaim = () => rm(join(stages.directory, b.handle));
+	const { id } = await queue([file(a), file(b)]);
 	expect(await job(id)).toMatchObject({ file_stop: "stage-changed", file_stop_slot: 2 });
 	expect([uploads, posts.length, pins.length]).toEqual([0, 0, 0]);
 });
