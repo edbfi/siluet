@@ -714,6 +714,7 @@ async function verifyPreGrantStop(
 		const second = await h.review(h.request([url, stage, await h.stage(3)]));
 		const one = await h.queue.submit(owner, first.click);
 		if (!("jobId" in one)) throw new Error("Missing first claim.");
+		await until(() => h.uploads.length === 1);
 		pauseHandoff = true;
 		const submit = h.queue.submit(owner, second.click);
 		await committed.promise;
