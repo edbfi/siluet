@@ -68,9 +68,9 @@ export const pixversePage = {
  * frame operations stay pending with "role not quoted": `grok-imagine`, `omni-flash`,
  * `runway-gen-4.5`, `seedance-1.0-pro`, `wan2.2-image-to-video-fast`, `wan2.5-` and
  * `wan2.6-image-to-video`, both Veo first-frame keys ("Frame mode: first image is the start
- * frame" binds two images, not one), the Veo Official first-frame keys, and `seedance-2.5`, whose
- * schema has no description. `hailuo-02`, `hailuo-02-pro` and `kling-2.6` quote only their ending
- * frame: `image_urls` reads as references, so their start slot is unquoted.
+ * frame" binds two images, not one), and the Veo Official first-frame keys.
+ * `hailuo-02`, `hailuo-02-pro` and `kling-2.6` quote only their ending frame:
+ * `image_urls` reads as references, so their start slot is unquoted.
  */
 export const frameRoleNotes: readonly FrameRoleNote[] = [
 	...ordered(
@@ -233,6 +233,19 @@ export const frameRoleNotes: readonly FrameRoleNote[] = [
 		"Index 0 is the starting frame",
 		"index 1 is the optional ending frame",
 	),
+	// The catalog leaves image_urls undescribed. The manual names both roles (line 29)
+	// and sends first.jpg before last.jpg in its first-last-frame example (lines 82–91).
+	...ordered(
+		"seedance-2.5",
+		"a111be3789d0bad2c0c918fc59ff626db35f64e5aae6af68c670cbe5f8c3c921",
+		...both("one starting frame and an optional ending frame"),
+	).map((note) => ({
+		...note,
+		page: {
+			url: "https://docs.poyo.ai/api-manual/video-series/seedance-2.5.md",
+			sha256: "33f507ca19837b8d6ab9606b973e19a7bcf6e594a0859f66169b63e92f063946",
+		},
+	})),
 	...ordered(
 		"seedance-2.5-flash",
 		"d357039429b5bd9a6d57297e3a09d07d878300426ac0c9ae0fa19211d0723b86",

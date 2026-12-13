@@ -1365,6 +1365,7 @@ const frameScoped: readonly [
 	["h3-max-turbo", both],
 	["pixverse-v6-max", first],
 	["kling-4.0-flash", first],
+	["seedance-2.5", both],
 	["seedance-2.5-flash", both],
 	// The input-following frame rows with a ratio.
 	["flux-3-max/image-to-video", both, "flux-3-max/text-to-video"],

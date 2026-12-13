@@ -70,7 +70,7 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		);
 	});
 
-	test("local frames: registered in place on H3 Max's two frame entries, and on exactly the 35 queued frame keys (G8c)", () => {
+	test("local frames: registered in place on H3 Max's two frame entries, and on exactly the 37 queued frame keys (G8c)", () => {
 		const h3 = derivedVerifiedOperations.filter(
 			({ key }) => key.model === "h3-max" && key.operation !== "reference-to-video",
 		);
@@ -86,9 +86,9 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// 36 until Seedance 1.5 Pro's two left at its retirement (31c3c39), 34 until Veo 3.1 Fast's and
 		// Quality's first and last frames left at theirs (2026-12-10).
 		const framed = queueProjection(rows).rows.filter(({ frames }) => frames);
-		expect(framed).toHaveLength(35);
-		expect(framed.filter(({ localFrames }) => localFrames)).toHaveLength(35);
-		expect(queueProjection(rows).rows.filter(({ localFrames }) => localFrames)).toHaveLength(35);
+		expect(framed).toHaveLength(37);
+		expect(framed.filter(({ localFrames }) => localFrames)).toHaveLength(37);
+		expect(queueProjection(rows).rows.filter(({ localFrames }) => localFrames)).toHaveLength(37);
 		const built = queueRow(row("h3-max"), ff, { classes: videoQualifiedClasses(without) });
 		expect(typeof built === "object" && built.localFrames).toBeFalsy();
 		expect(typeof built === "object" && built.frames?.length).toBe(1);
@@ -139,7 +139,6 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 describe("the frame hold covers G8's keys", () => {
 	test("seedance-2.5 follows on BytePlus' words: 480p and 720p offered at auto, 1080p and 4k a codec", () => {
 		for (const operation of [ff, flf]) {
-			// Its frame hold lifts (2026-12-10); its role notes keep it pending.
 			expect(holds(row("seedance-2.5"), operation)).toEqual({});
 			const verdicts = cellVerdicts(row("seedance-2.5"), operation).cells.map(
 				({ cell, verdict }) => [cell.resolution, cell.aspect_ratio, verdict.state],

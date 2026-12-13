@@ -210,10 +210,9 @@ test("the tag-blocking count matches the ledger", () => {
 			// Retired at 31c3c39.
 			["seedance-1.5-pro", "unsupported"],
 			["seedance-1.5-pro", "unsupported"],
-			// BytePlus' words lift Seedance 2.5's frame hold (2026-12-10); its role notes keep both
-			// keys pending.
-			["seedance-2.5", "pending"],
-			["seedance-2.5", "pending"],
+			// Poyo.ai names both frame roles and BytePlus documents automatic framing.
+			["seedance-2.5", "contract-covered"],
+			["seedance-2.5", "contract-covered"],
 			["seedance-2.5-flash", "contract-covered"],
 			["seedance-2.5-flash", "contract-covered"],
 			// Retired on 2026-12-10: their first-and-last-frame keys queued (T6), their first-frame keys
@@ -834,7 +833,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			8 + // The four Wan frame keys leave pending and add three adaptive cells each.
 			17 - // Standard 2.5: 21 pending options replace four placeholders.
 			5 - // Wan 2.2 Fast text and its four options leave pending.
-			8, // Flux 3.1 covers two text keys and three options each.
+			8 - // Flux 3.1 covers two text keys and three options each.
+			4, // Two Seedance 2.5 frame keys and six options covered, four codec cells held.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -935,7 +935,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			48 + // Four Wan frame keys leave pending and add 12 pending, 24 held and 16 unknown options.
 			46 - // Standard 2.5: 32 pending (11 held), 18 unknown, minus four placeholders.
 			4 + // Wan 2.2 Fast text, prompt, aspect ratio and resolution are covered.
-			6, // Flux 3.1 adds fourteen held cells and clears eight pending items.
+			6 - // Flux 3.1 adds fourteen held cells and clears eight pending items.
+			4, // Seedance 2.5 frame keys and options, net of the four codec cells.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1544,7 +1545,8 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// maker documentation lifts the frame hold of Seedance 2.5's two frame keys, pending on their role
 	// notes, and Kling O3 4K's reference key, pending on no offered cell (+3).
 	// Four ToAPIs Nano Banana 3 keys become contract-covered. C1 leaves Wan 2.5 pending.
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(373);
+	// Poyo.ai’s frame roles clear both Seedance 2.5 keys (−2).
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(371);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -2707,12 +2709,12 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// G14c qualifies five text cells (envelope −5).
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1547,
+		pending: 1543,
 		envelope: 123,
 		withoutPath: 724,
-		total: 2394,
+		total: 2390,
 	});
-	// Of 749 keys, 274 can queue, 20 are provider-unsupported and 44 are listed gaps.
+	// Of 749 keys, 276 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
 	// G11c moves the image-and-audio key from A to one C and one D.
@@ -2790,8 +2792,9 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// G8e clears the video reference class and exposes three incomplete composers.
 	// Standard Seedance 2.5 keeps four C items and adds four D items.
 	// Wan 2.2 Fast text leaves A. Both Flux 3.1 text keys move from A to C and D.
+	// Poyo.ai Seedance 2.5’s two frame keys move from A to D (1080p and 4k codec holds).
 	expect(result.tagBlocking).toBe(609);
-	expect(result.blocking).toEqual({ A: 411, B: 11, "B-local": 3, C: 96, D: 88, E: 0 });
+	expect(result.blocking).toEqual({ A: 409, B: 11, "B-local": 3, C: 96, D: 90, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -2882,9 +2885,9 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 123,
-		pending: 1552,
+		pending: 1548,
 		withoutPath: 724,
-		total: 2399,
+		total: 2395,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4098,7 +4101,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 40, contract-covered 234, pending 373, unsupported 20, unknown 82.",
+		"Keys: verified 40, contract-covered 236, pending 371, unsupported 20, unknown 82.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4158,7 +4161,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3132 (Poyo.ai 2153, ToAPIs 979); verified 173, contract-covered 1020, pending 1297, unsupported 0, unknown 642.",
+		"3136 (Poyo.ai 2157, ToAPIs 979); verified 173, contract-covered 1026, pending 1295, unsupported 0, unknown 642.",
 	);
 	// The ToAPIs ledger's 20 HappyWan and Nano Banana 3 keys add no option items: no descriptor
 	// types them yet. T2 qualifies ToAPIs' more than one output: −1 B, +8 C. T3: −3 A, −6 C.

@@ -69,7 +69,8 @@ test("the video composer's helpers never write to a row", () => {
 	// 80 since the lifted WebM example holds queue four text rows (2026-12-10), and 86 since host
 	// and maker frame documentation queues three text and three reference rows the same day.
 	// C1 adds three first-frame keys. Wan 2.2 Fast and Flux 3.1 add three text keys.
-	expect(rows).toHaveLength(92);
+	// Seedance 2.5 adds two frame keys.
+	expect(rows).toHaveLength(94);
 	const link = (name: string) => `https://media.example.com/${name}.png`;
 	for (const row of rows) {
 		// A frame or reference row validates whole only with its links.

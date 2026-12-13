@@ -149,6 +149,8 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	"seedance-2-fast first-frame-to-video": { resolution: ["480p", "720p"] },
 	"seedance-2-fast first-and-last-frame-to-video": { resolution: ["480p", "720p"] },
 	"seedance-2.5 text-to-video": { resolution: ["480p", "720p"] },
+	"seedance-2.5 first-frame-to-video": { resolution: ["480p", "720p"] },
+	"seedance-2.5 first-and-last-frame-to-video": { resolution: ["480p", "720p"] },
 	// Runway's and BytePlus' pages queue their reference modes (2026-12-10).
 	"seedance-2 reference-to-video": { resolution: ["480p", "1080p"] },
 	"seedance-2.5 reference-to-video": { resolution: ["480p", "720p"] },
@@ -374,9 +376,9 @@ describe("G16 T4: video rows start on their largest offered tier", () => {
 	// Seedance 1.5 Pro's three rows, which moved from 480p to 1080p, left at its retirement (31c3c39).
 	// Veo 3.1 Fast's and Quality's text rows, which moved from 720p to 1080p, and their first and last
 	// frames, which stayed, left at theirs (2026-12-10).
-	test("exactly the 37 listed video rows change, each as listed; the 55 others keep their start", () => {
-		expect(video).toHaveLength(92);
-		expect(Object.keys(changedVideo)).toHaveLength(37);
+	test("exactly the 39 listed video rows change, each as listed; the 55 others keep their start", () => {
+		expect(video).toHaveLength(94);
+		expect(Object.keys(changedVideo)).toHaveLength(39);
 		expect(Object.keys(unchangedVideo)).toHaveLength(55);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));
