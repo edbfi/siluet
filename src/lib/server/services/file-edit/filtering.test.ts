@@ -37,7 +37,15 @@ test.each(["poyo", "toapis"] as const)(
 		try {
 			const credentials = providerStore(db);
 			await claimOwner(db, scope.owner, scope.session, Date.now());
-			await credentials.save(provider, "reviewed-credential", Date.now(), true, 0);
+			await credentials.save(
+				provider,
+				"reviewed-credential",
+				Date.now(),
+				true,
+				0,
+				false,
+				provider === "toapis" ? ["doubao-seedream-5-5"] : undefined,
+			);
 			const bytes = new Uint8Array([4, 2]);
 			const stage = await stages.put(scope, {
 				bytes,

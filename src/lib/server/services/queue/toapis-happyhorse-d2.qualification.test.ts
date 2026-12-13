@@ -33,7 +33,7 @@ import {
 } from "./derived-video";
 
 const credential = "fixture-happyhorse-key";
-const endpoint = "https://toapis.com/v1/videos/generations";
+const endpoint = "https://api.toapis.com/v1/videos/generations";
 const cdnHost = "cdn.example.net";
 const resultPath = "/happyhorse.mp4?sig=happyhorse-result-fixture";
 const resultUrl = `https://${cdnHost}${resultPath}`;
@@ -120,7 +120,7 @@ beforeEach(async () => {
 	await providerStore(db).save("toapis", credential, now, false, 0);
 	await db.use((c) =>
 		c.run(sql`INSERT INTO provider_inventory VALUES
-		('toapis','https://toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([happyhorse])})`),
+		('toapis','https://api.toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([happyhorse])})`),
 	);
 });
 afterEach(async () => {
@@ -237,7 +237,7 @@ const jobRow = (id: string) =>
 
 const wording = {
 	samePath:
-		"happyhorse-1.1 is the verified ToAPIs representative for text-to-video with an action, a video acknowledgement and no request lookup, reading the clip by its task ID. Options from ToAPIs’ API reference read 2026-12-09 (6d7f96c2c8f3f757532594ec194f149438f6e24a2e3db157c99f5346bb14a093).",
+		"happyhorse-1.1 is the verified ToAPIs representative for text-to-video with an action, a video acknowledgement and no request lookup, reading the clip by its task ID. Options from ToAPIs’ API reference read 2026-12-09 (6d7f96c2c8f3f757532594ec194f149438f6e24a2e3db157c99f5346bb14a093). Siluet ran its check on toapis.com. New requests go to api.toapis.com.",
 	routing: uncorrelatedDisclosure,
 	d4: [d4Disclosure("toapis")],
 	output: `${unstatedCountDisclosure} ${checkedContainerDisclosure}`,

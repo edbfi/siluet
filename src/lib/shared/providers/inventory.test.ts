@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { accessText, type ModelAccess, rateLimitText } from "./inventory";
+import { accessText, type ModelAccess, rateLimitText, resolveAccess } from "./inventory";
 
 const at = Date.UTC(2026, 10, 28, 9, 30, 5);
 const access = (state: ModelAccess["state"], extra: Partial<ModelAccess> = {}): ModelAccess => ({
@@ -30,14 +30,26 @@ test.each([
 		access("disconnected", { checkedAt: null, revision: null }),
 		"Connect a readable ToAPIs model key in Settings.",
 	],
-	[
-		access("exception", { checkedAt: null, basis: "pre-snapshot" }),
-		"Seedream 5.5 was listed for this key.",
-	],
 ] as const)("Review and Settings say what the evidence says", (state, text) => {
 	expect(accessText(state, "doubao-seedream-5-5")).toBe(text);
 });
 
 test("a refused check says when to try again", () => {
 	expect(rateLimitText(41.2)).toBe("Three checks a minute per scope. Try again in 42 s.");
+});
+
+test("an exact ID on another origin or in another scope leaves access unchecked", () => {
+	const key = {
+		provider: "toapis",
+		model: "fixture",
+		route: "POST /fixture",
+		operation: "text-to-image",
+	};
+	const listed = { revision: 1, checkedAt: at, outcome: "succeeded", models: [key.model] } as const;
+	for (const snapshot of [
+		{ ...listed, origin: "https://toapis.com", scope: "image" },
+		{ ...listed, origin: "https://api.toapis.com", scope: "video" },
+	] as const) {
+		expect(resolveAccess(key, "image", { revision: 1, snapshot }, at).state).toBe("unchecked");
+	}
 });

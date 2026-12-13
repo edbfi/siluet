@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
+import { installLegacyToapis } from "../../../../../tests/fixtures/legacy-toapis";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { inventoryFreshMs } from "../../../shared/providers/inventory";
 import { type Installation, openInstallation } from "../../db/installation";
@@ -9,7 +10,7 @@ import { providerStore } from "../../db/provider-store";
 import type { CheckFetch } from "../../providers/connection-check";
 import { createInventory } from "./inventory";
 
-const origin = "https://toapis.com";
+const origin = "https://api.toapis.com";
 const seedream = {
 	provider: "toapis",
 	model: "doubao-seedream-5-5",
@@ -62,7 +63,7 @@ const unreachable = async (): Promise<Response> => {
 
 test("Check again records the listing, and a fourth check in a minute sends nothing", async () => {
 	const { store, inventory, snapshots } = setup();
-	await store.save("toapis", "fixture-key", now, false, 0);
+	await store.save("toapis", "fixture-key", now, false, 0, false, []);
 	for (let attempt = 0; attempt < 3; attempt++)
 		expect(await inventory.check("image")).toMatchObject({ outcome: "recorded" });
 	expect(await inventory.check("image")).toEqual({ outcome: "rate-limited", retryAfter: 60 });
@@ -93,12 +94,60 @@ test("with no readable key a check makes no request and records nothing", async 
 	expect(await snapshots.current(origin, "image")).toBeNull();
 });
 
+test("a legacy key cannot check either scope or reuse its old listing after reconnect", async () => {
+	const { store, inventory, snapshots } = setup();
+	await installLegacyToapis(db, "fixture-key", now);
+	await db.use((conn) =>
+		conn.run(sql`INSERT INTO provider_inventory VALUES
+			('toapis','https://toapis.com','image',1,1,${now},'succeeded','["doubao-seedream-5-5"]'),
+			('toapis','https://toapis.com','video',1,1,${now},'succeeded','["seedance-2-5"]')`),
+	);
+	for (const scope of ["image", "video"] as const) {
+		expect(await inventory.check(scope)).toEqual({ outcome: "disconnected" });
+		expect(await inventory.check(scope, "automatic")).toEqual({ outcome: "disconnected" });
+		expect(await inventory.snapshot(scope)).toBeNull();
+	}
+	expect((await inventory.review(seedream, "image")).access.state).toBe("disconnected");
+	expect(
+		await snapshots.record({
+			origin,
+			scope: "image",
+			revision: 1,
+			generation: 1,
+			checkedAt: now,
+			result: { outcome: "succeeded", models: [seedream.model] },
+		}),
+	).toBe(false);
+	expect(calls).toHaveLength(0);
+
+	expect(await store.save("toapis", "fixture-key", now, false, 1, false, ["new-image"], 0)).toBe(
+		true,
+	);
+	expect(await inventory.access(seedream, "image")).toMatchObject({ state: "absent", revision: 2 });
+	expect(await inventory.snapshot("image")).toMatchObject({
+		origin,
+		models: ["new-image"],
+		fresh: true,
+	});
+	expect(await inventory.snapshot("video")).toBeNull();
+	reply = async () => list("new-video");
+	expect(await inventory.check("video")).toMatchObject({ outcome: "recorded" });
+	expect(calls.map(({ url }) => url)).toEqual([`${origin}/v1/models?type=video`]);
+	expect(await inventory.snapshot("video")).toMatchObject({
+		origin,
+		models: ["new-video"],
+		revision: 2,
+	});
+	expect((await inventory.snapshot("image"))?.models).toEqual(["new-image"]);
+});
+
 test("an unreachable host skips an automatic check and records a manual one as failed", async () => {
 	const { store, inventory, snapshots } = setup();
-	await store.save("toapis", "fixture-key", now, true, 0);
+	await store.save("toapis", "fixture-key", now, true, 0, false, [seedream.model]);
+	const initial = await snapshots.current(origin, "image");
 	reply = unreachable;
 	expect(await inventory.check("image", "automatic")).toEqual({ outcome: "skipped" });
-	expect(await snapshots.current(origin, "image")).toBeNull();
+	expect(await snapshots.current(origin, "image")).toEqual(initial);
 	expect(await inventory.check("image")).toMatchObject({ outcome: "recorded" });
 	expect(await snapshots.current(origin, "image")).toMatchObject({ outcome: "unavailable" });
 });
@@ -109,7 +158,7 @@ test.each([
 	["a 429", () => new Response(null, { status: 429 })],
 ])("%s is recorded as a failed check, even when automatic", async (_, response) => {
 	const { store, inventory, snapshots } = setup();
-	await store.save("toapis", "fixture-key", now, true, 0);
+	await store.save("toapis", "fixture-key", now, true, 0, false, [seedream.model]);
 	reply = async () => {
 		const answer = response();
 		// A real fetch with redirect: "error" rejects on a 3xx.
@@ -125,7 +174,7 @@ test.each([
 
 test("an automatic check joins one in flight only for the same revision", async () => {
 	const { store, inventory, snapshots } = setup();
-	await store.save("toapis", "fixture-key", now, true, 0);
+	await store.save("toapis", "fixture-key", now, true, 0, false, [seedream.model]);
 	const answers: PromiseWithResolvers<Response>[] = [];
 	reply = () => {
 		const answer = Promise.withResolvers<Response>();
@@ -147,7 +196,7 @@ test("an automatic check joins one in flight only for the same revision", async 
 	// A key replaced mid-check never joins the old check, and the old answer writes nothing.
 	const old = inventory.check("image");
 	await sentAll(2);
-	await store.save("toapis", "fixture-replaced", now, true, 1);
+	await store.save("toapis", "fixture-replaced", now, true, 1, false, [seedream.model]);
 	const replaced = inventory.check("image", "automatic");
 	await sentAll(3);
 	answers[2].resolve(list("fixture-new"));
@@ -162,8 +211,9 @@ test("an automatic check joins one in flight only for the same revision", async 
 
 test("Review runs one automatic check only on a stale successful snapshot", async () => {
 	const { store, inventory } = setup();
-	await store.save("toapis", "fixture-key", now, false, 0);
-	// No snapshot: the manual flow stays; nothing is sent.
+	await store.save("toapis", "fixture-key", now, false, 0, false, []);
+	// A missing snapshot leaves the manual flow in place.
+	await db.use((conn) => conn.run(sql`DELETE FROM provider_inventory`));
 	expect((await inventory.review(seedream, "image")).access.state).toBe("unchecked");
 	expect(calls).toHaveLength(0);
 	await inventory.check("image");
@@ -188,7 +238,7 @@ test("Review runs one automatic check only on a stale successful snapshot", asyn
 
 test("a stale Review shows the newer check that superseded its automatic one", async () => {
 	const { store, inventory } = setup();
-	await store.save("toapis", "fixture-key", now, false, 0);
+	await store.save("toapis", "fixture-key", now, false, 0, false, []);
 	await inventory.check("image");
 	now += inventoryFreshMs;
 	const answers: PromiseWithResolvers<Response>[] = [];
@@ -216,7 +266,7 @@ test("a stale Review shows the newer check that superseded its automatic one", a
 
 test("an unreachable automatic check is not reported once a newer check has answered", async () => {
 	const { store, inventory } = setup();
-	await store.save("toapis", "fixture-key", now, false, 0);
+	await store.save("toapis", "fixture-key", now, false, 0, false, []);
 	await inventory.check("image");
 	now += inventoryFreshMs;
 	const answers: PromiseWithResolvers<Response>[] = [];
@@ -245,7 +295,7 @@ test("an unreachable automatic check is not reported once a newer check has answ
 
 test("a stale Review whose automatic check cannot reach ToAPIs stays stale and records nothing", async () => {
 	const { store, inventory, snapshots } = setup();
-	await store.save("toapis", "fixture-key", now, false, 0);
+	await store.save("toapis", "fixture-key", now, false, 0, false, []);
 	await inventory.check("image");
 	const recorded = await snapshots.current(origin, "image");
 	now += inventoryFreshMs;
@@ -257,9 +307,24 @@ test("a stale Review whose automatic check cannot reach ToAPIs stays stale and r
 	expect(await snapshots.current(origin, "image")).toEqual(recorded);
 });
 
+test("an unreachable check cannot mark another revision's equally old listing skipped", async () => {
+	const { store, inventory } = setup();
+	const checkedAt = now - inventoryFreshMs;
+	await store.save("toapis", "fixture-key", checkedAt, true, 0, false, [seedream.model]);
+	reply = async () => {
+		await store.save("toapis", "fixture-replaced", checkedAt, false, 1, false, []);
+		return unreachable();
+	};
+	expect(await inventory.review(seedream, "image")).toMatchObject({
+		access: { state: "stale", revision: 2 },
+		skipped: false,
+	});
+	expect(calls).toHaveLength(1);
+});
+
 test("a stale Review with no free check stays stale", async () => {
 	const { store, inventory } = setup();
-	await store.save("toapis", "fixture-key", now, false, 0);
+	await store.save("toapis", "fixture-key", now, false, 0, false, []);
 	for (let attempt = 0; attempt < 3; attempt++) await inventory.check("image");
 	now += inventoryFreshMs;
 	expect(await inventory.review(seedream, "image")).toMatchObject({
@@ -271,7 +336,7 @@ test("a stale Review with no free check stays stale", async () => {
 
 test("a video check leaves the credential and the image snapshot byte-identical", async () => {
 	const { store, inventory } = setup();
-	await store.save("toapis", "fixture-key", now, true, 0);
+	await store.save("toapis", "fixture-key", now, true, 0, false, [seedream.model]);
 	await inventory.check("image");
 	const before = await db.use((conn) =>
 		Promise.all([
@@ -303,6 +368,8 @@ test("Connect records the image snapshot it read, then Check again replaces it",
 		await store.save("toapis", "fixture-key", now, true, 0, false, ["doubao-seedream-5-5"]),
 	).toBe(true);
 	expect(await snapshots.current(origin, "image")).toEqual({
+		origin,
+		scope: "image",
 		revision: 1,
 		checkedAt: now,
 		outcome: "succeeded",

@@ -20,7 +20,7 @@ import type {
 	ToapisImageRow,
 	ValueMatch,
 } from "../../src/lib/shared/media-catalog/queue-row";
-import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
+import { releasedOperations, seedreamRoutes } from "../../src/lib/shared/media-catalog/registry";
 import type { RowSchemas, Schema } from "../../src/lib/shared/media-catalog/schema";
 import type {
 	AdmittedPage,
@@ -33,6 +33,13 @@ import {
 } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { seedream55Descriptor } from "../../src/lib/shared/media-catalog/toapis/seedream-5.5";
 import type { DerivedOption, DerivedRow } from "./derive";
+
+// A typed page remains evidence for prior jobs even while its global POST is unavailable.
+const { origin, path } = seedreamRoutes.toapis;
+const originHold = (page: AdmittedPage) =>
+	page.origin.quote === `**API:** POST ${origin}${path}`
+		? undefined
+		: `ToAPIs does not document this model at ${new URL(origin).hostname}`;
 
 /** One plain sentence for a text-to-image verdict that keeps a row Review-only. */
 function verdictReason(model: string, verdict: KeyVerdict) {
@@ -73,6 +80,7 @@ export function toapisPickerRows(): ReviewOnlyRow[] {
 				);
 				if (!operations.includes("text-to-image")) return [];
 				const held = verdict(model, "text-to-image");
+				const typed = toapisAdmittedPages.find((page) => page.models.includes(model));
 				const queue = queueRows
 					.filter((row) => row.key.model === model)
 					.map((row) => row.key.operation);
@@ -85,7 +93,7 @@ export function toapisPickerRows(): ReviewOnlyRow[] {
 						...(queue.length && { queue }),
 						reason: held
 							? verdictReason(model, held)
-							: "This operation is available only in Review",
+							: ((typed && originHold(typed)) ?? "This operation is available only in Review"),
 					},
 				];
 			}),
@@ -93,7 +101,7 @@ export function toapisPickerRows(): ReviewOnlyRow[] {
 }
 
 /** ToAPIs' one image route, as the ledger and the registry state it. */
-const route = "POST /v1/images/generations";
+const route = `POST ${path}` as const;
 
 /** One ID's fields: those the page gives every ID or this one, with any per-ID values. */
 export const fieldsOf = (page: AdmittedPage, model: string): DescriptorField[] =>
@@ -178,6 +186,8 @@ export function descriptorOption(field: DescriptorField): DerivedOption {
 export function toapisRows(): DerivedRow[] {
 	const rows: DerivedRow[] = [];
 	for (const page of [...toapisAdmittedPages, seedream55Descriptor]) {
+		const hold = originHold(page);
+		const pending = hold ? [hold] : [];
 		for (const model of page.models) {
 			const root = {
 				model,
@@ -189,12 +199,10 @@ export function toapisRows(): DerivedRow[] {
 				spec: null,
 				basis: null,
 				d4: { d4: page.d4.state },
-				pending: [],
-				inputs: [],
+				pending,
 			} as const;
 			rows.push({
 				...root,
-				pending: [],
 				inputs: [],
 				operations: ["text-to-image"],
 				options: operationFields(page, model, "text-to-image").map((field) =>
@@ -205,7 +213,7 @@ export function toapisRows(): DerivedRow[] {
 			if (edit)
 				rows.push({
 					...root,
-					pending: edit.hold ? [edit.hold] : [],
+					pending: edit.hold ? [edit.hold, ...pending] : pending,
 					inputs: ["image_urls"],
 					operations: ["reference-image-edit"],
 					options: operationFields(page, model, "reference-image-edit").map((field) =>
@@ -224,7 +232,6 @@ export function toapisRows(): DerivedRow[] {
 			if (sequential)
 				rows.push({
 					...root,
-					pending: [],
 					inputs: ["image_urls"],
 					operations: ["sequential-image-set"],
 					options: fieldsOf(page, model).map(descriptorOption),
@@ -253,11 +260,12 @@ const offers = (field: DescriptorField) =>
 		(field.kind === "free-text" && field.wire !== "prompt" && field.optional));
 
 /**
- * One admitted ID's composer row: its offered fields in page order, a tier field starting on its
+ * One typed contract, including historical fixtures. Only toapisQueueRows admits new work.
+ * The composer row has its offered fields in page order, a tier field starting on its
  * largest offered tier (G16), the page's combinations on those fields, its prompt limit and count,
  * D4 state, page and Save bound. Quotes stay in the descriptor.
  */
-function queueRowOf(
+export function toapisContractRow(
 	page: AdmittedPage,
 	model: string,
 	operation: "text-to-image" | "reference-image-edit" | "sequential-image-set" = "text-to-image",
@@ -405,20 +413,23 @@ function imagesOffer(
 	return { wire: "n", kind: "integer", min, max: admission.max, preselect: min } as QueueField;
 }
 
-/** Keep held edits in coverage, out of the composer, schemas and Queue contracts. */
-export const toapisQueueRows = (pages = toapisAdmittedPages): ToapisImageRow[] => [
-	...pages.flatMap((page) => page.models.map((model) => queueRowOf(page, model))),
-	...pages.flatMap((page) =>
-		page.edit?.hold
-			? []
-			: page.models.map((model) => queueRowOf(page, model, "reference-image-edit")),
-	),
-	...pages.flatMap((page) =>
-		page.sequential
-			? page.models.map((model) => queueRowOf(page, model, "sequential-image-set"))
-			: [],
-	),
-];
+/** Keep held operations in coverage, out of the composer, schemas and Queue contracts. */
+export function toapisQueueRows(typed = toapisAdmittedPages): ToapisImageRow[] {
+	const pages = typed.filter((page) => !originHold(page));
+	return [
+		...pages.flatMap((page) => page.models.map((model) => toapisContractRow(page, model))),
+		...pages.flatMap((page) =>
+			page.edit?.hold
+				? []
+				: page.models.map((model) => toapisContractRow(page, model, "reference-image-edit")),
+		),
+		...pages.flatMap((page) =>
+			page.sequential
+				? page.models.map((model) => toapisContractRow(page, model, "sequential-image-set"))
+				: [],
+		),
+	];
+}
 
 /** A ToAPIs body's two closed, flat schemas: the body without `metadata`, and `metadata` itself. */
 export type ToapisRowSchemas = { readonly top: RowSchemas; readonly metadata: RowSchemas };

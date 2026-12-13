@@ -12,7 +12,7 @@ import { seedanceProvider } from "../fixtures/seedance-provider";
 import { h264Aac, undecodableH264Aac } from "../fixtures/video/mp4-boxes";
 import { seedanceShape } from "../fixtures/video/real-clips";
 import { startStudio } from "./built-studio";
-import { claimOwner, ownerRequest } from "./owner-session";
+import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import {
 	framesShown,
@@ -86,10 +86,7 @@ test("video-only key reviews once, saves one video and reopens its original byte
 				).toBe(401);
 				expect((await post(path, input, "http://localhost:4444")).status()).toBe(403);
 			}
-			await ownerRequest(page).post(`${origin}/settings/providers/toapis?/connect`, {
-				headers: { origin, accept: "text/html" },
-				form: { provider: "toapis", key: providerFixtureKeys.restricted },
-			});
+			await connectProvider(page, origin, "toapis", providerFixtureKeys.restricted);
 			expect((await (await post("/video/review", input)).json()).blockers.join(" ")).toContain(
 				"Check ToAPIs model access.",
 			);
@@ -290,10 +287,7 @@ async function openSavedClip(page: Page, directory: string, bytes: Buffer) {
 		const { origin } = server.origin;
 		await expect.poll(server.token).not.toBe("");
 		await claimOwner(page, server, crypto.randomUUID());
-		await ownerRequest(page).post(`${origin}/settings/providers/toapis?/connect`, {
-			headers: { origin, accept: "text/html" },
-			form: { provider: "toapis", key: providerFixtureKeys.restricted },
-		});
+		await connectProvider(page, origin, "toapis", providerFixtureKeys.restricted);
 		await page.goto(`${origin}/settings/providers/toapis/models`);
 		await page.getByRole("button", { name: "Check again: video models" }).click();
 		await expect(page.getByText(/ToAPIs listed seedance-2-5 for this key/)).toBeVisible();

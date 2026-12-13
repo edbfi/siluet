@@ -450,7 +450,11 @@ function admittedVideoWording(row: VideoQueueRow, input?: Readonly<Record<string
 	const admitted = admittedText[row.key.model];
 	const wanFrames = row.frames && toapisWanFrame(row.key);
 	if (!admitted || (!wanFrames && row.key.operation !== "text-to-video") || !row.page) return {};
-	const read = `Options from ToAPIs’ API reference read ${row.page.accessed} (${row.page.sha256}).`;
+	const read =
+		`Options from ToAPIs’ API reference read ${row.page.accessed} (${row.page.sha256}).` +
+		(row.containerNote
+			? " Siluet ran its check on toapis.com. New requests go to api.toapis.com."
+			: "");
 	const limits = `Gallery limits the video to ${count(videoByteLimit / (1024 * 1024))} MiB, ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels.`;
 	const scalarOptions = scalarWording(row, input);
 	const framing = wanFrames ? wanFrameStatement(input) : admitted.framing?.(input);

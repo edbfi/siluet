@@ -7,6 +7,7 @@ import {
 } from "../../../shared/media-catalog/filtering";
 import { flashEditOperation, seedanceEditOperation } from "../../../shared/media-catalog/registry";
 import { accessLine, type ModelAccess } from "../../../shared/providers/inventory";
+import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { frameReviewLabels, roleMedia } from "../../../shared/video-studio/keyframes";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { previewVideo, type VideoRequest } from "../../../shared/video-studio/request";
@@ -29,7 +30,6 @@ import {
 	flashEditProvenance,
 	flashPricingReference,
 } from "../../providers/toapis/flash-edit";
-import { defaultModelListOrigin } from "../../providers/toapis/model-list";
 import type { SubmitObject, ToapisVideoBody } from "../../providers/toapis/video";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { PromptClaims } from "../prompts/claims";
@@ -124,7 +124,7 @@ export async function createVideoQueue(
 	feeds = loadStudioPricingFeeds,
 	now = Date.now,
 	/** Runs a Review's automatic check on a stale snapshot. Without it, Review only reads. */
-	inventory?: Pick<Inventory, "review" | "origin">,
+	inventory?: Pick<Inventory, "review">,
 	/** Saves each new claim's prompt, and stops admission at shutdown. */
 	prompts?: PromptClaims,
 	readFlashEditAdmission = () => flashEditAdmission,
@@ -143,7 +143,6 @@ export async function createVideoQueue(
 	const invalid = { error: "invalid" } as const;
 	/** Shutdown has stopped admission; nothing was claimed or sent. */
 	const closing = { error: "closing" } as const;
-	const origin = inventory?.origin ?? defaultModelListOrigin;
 	// Each operation signs its own exact key; text-to-video keeps its original signature bytes.
 	function signature(id: string, terms: string, owner: string, input: VideoRequest) {
 		return sign("video-review-v1", id, terms, owner, input.operation.key, input.body, 1, 0);
@@ -213,6 +212,7 @@ export async function createVideoQueue(
 					)
 				: sign(
 						"video-terms-v1",
+						toapisOrigin,
 						evidence.access.revision,
 						evidence.access.state,
 						evidence.access.checkedAt,
@@ -256,7 +256,7 @@ export async function createVideoQueue(
 			provider: "toapis",
 			access: await inventoryAccess(
 				tx,
-				{ origin, scope: "video", key: input.operation.key, readable },
+				{ origin: toapisOrigin, scope: "video", key: input.operation.key, readable },
 				time,
 			),
 			skipped: false,

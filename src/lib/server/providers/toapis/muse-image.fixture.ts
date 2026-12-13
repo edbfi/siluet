@@ -1,6 +1,5 @@
-// Offline only. Both guides name api.toapis.com on line 5. Keep these keys out
-// of the registry until the provider-wide origin decision. The recording
-// transport exercises the shipped toapis.com path and establishes no alias.
+// Offline only. Both guides name api.toapis.com on line 5. The recording
+// transport exercises that host. Production still requires separate admission.
 import { createHash } from "node:crypto";
 import ledger from "../../../../../docs/media-catalog.v1.json";
 import sources from "../../../../../scripts/media-catalog/sources/toapis-pages.json";

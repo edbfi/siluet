@@ -1,9 +1,8 @@
 import type { DiagnosticProvider } from "../../../shared/diagnostics/event";
 import { fileUploadRoutes } from "../../../shared/image-studio/file-edit";
+import { legacyToapisOrigin, toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { poyoErrorCodes, poyoVideoSubmitUrl } from "../../providers/poyo/video";
 import { toapisErrorCodes } from "../../providers/toapis/image";
-import { toapisAudioUploadUrl } from "../../providers/toapis/upload";
-import { toapisVideoSubmitUrl } from "../../providers/toapis/video";
 
 /** How an allowlisted excerpt value is checked (SPEC-diagnostics, item 6). */
 export type FieldKind = "id" | "code" | "bool" | "text";
@@ -63,21 +62,27 @@ const toapisTask: Allowlist = {
 
 export type Endpoint = { provider: DiagnosticProvider; excerpt: Allowlist };
 
+// Historical reports keep their original templates, as do reads for pre-transition jobs.
+const toapisEndpoints = [legacyToapisOrigin, toapisOrigin].flatMap((origin) => {
+	const upload: Endpoint = { provider: "toapis", excerpt: toapisUpload };
+	const task: Endpoint = { provider: "toapis", excerpt: toapisTask };
+	return [
+		[`${origin}/v1/uploads/images`, upload],
+		[`${origin}/v1/uploads/audios`, upload],
+		[`${origin}/v1/uploads/videos`, upload],
+		[`${origin}/v1/images/generations`, task],
+		[`${origin}/v1/images/generations/{task_id}`, task],
+		[`${origin}/v1/videos/generations`, task],
+		[`${origin}/v1/videos/generations/{task_id}`, task],
+	] as const;
+});
+
 /** Registered origin and path templates, each with its excerpt allowlist. */
-export const endpoints: ReadonlyMap<string, Endpoint> = new Map([
+export const endpoints: ReadonlyMap<string, Endpoint> = new Map<string, Endpoint>([
 	[fileUploadRoutes.poyo, { provider: "poyo", excerpt: poyoUpload }],
 	[poyoVideoSubmitUrl, { provider: "poyo", excerpt: poyoTask }],
 	["https://api.poyo.ai/api/generate/status/{task_id}", { provider: "poyo", excerpt: poyoTask }],
-	[fileUploadRoutes.toapis, { provider: "toapis", excerpt: toapisUpload }],
-	[toapisAudioUploadUrl, { provider: "toapis", excerpt: toapisUpload }],
-	["https://toapis.com/v1/uploads/videos", { provider: "toapis", excerpt: toapisUpload }],
-	["https://toapis.com/v1/images/generations", { provider: "toapis", excerpt: toapisTask }],
-	[
-		"https://toapis.com/v1/images/generations/{task_id}",
-		{ provider: "toapis", excerpt: toapisTask },
-	],
-	[toapisVideoSubmitUrl, { provider: "toapis", excerpt: toapisTask }],
-	[`${toapisVideoSubmitUrl}/{task_id}`, { provider: "toapis", excerpt: toapisTask }],
+	...toapisEndpoints,
 ]);
 
 /** A URL equal to a registered endpoint's fixed form survives the pattern pass. */

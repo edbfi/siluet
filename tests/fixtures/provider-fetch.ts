@@ -5,8 +5,8 @@ import { pinnedAddress, pinnedPostHost, pinnedUploadHosts } from "./pinned-post"
 const fixtureOrigin = process.env.SILUET_TEST_PROVIDER_ORIGIN;
 const endpoints = new Map([
 	["https://api.poyo.ai/api/user/balance", "/poyo/balance"],
-	["https://toapis.com/v1/models?type=video", "/toapis/video-models"],
-	["https://toapis.com/v1/models?type=image", "/toapis/models"],
+	["https://api.toapis.com/v1/models?type=video", "/toapis/video-models"],
+	["https://api.toapis.com/v1/models?type=image", "/toapis/models"],
 ]);
 
 if (!fixtureOrigin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(fixtureOrigin))
@@ -51,14 +51,20 @@ globalThis.fetch = new Proxy(globalThis.fetch, {
 		if (host) url.hostname = host;
 		let path = endpoints.get(url.href);
 		if (url.href === "https://api.poyo.ai/api/common/upload/stream") path = "/poyo/upload";
-		if (url.href === "https://toapis.com/v1/uploads/images") path = "/toapis/upload";
-		if (url.href === "https://toapis.com/v1/uploads/audios") path = "/toapis/audio-upload";
+		if (url.href === "https://api.toapis.com/v1/uploads/images") path = "/toapis/upload";
+		if (url.href === "https://api.toapis.com/v1/uploads/audios") path = "/toapis/audio-upload";
 		if (url.origin === "https://api.poyo.ai") {
 			if (url.pathname === "/api/generate/submit") path = "/poyo/submit";
 			if (url.pathname.startsWith("/api/generate/status/"))
 				path = url.pathname.replace("/api/generate/status/", "/poyo/status/");
 		}
 		if (url.origin === "https://toapis.com") {
+			if (url.pathname.startsWith("/v1/videos/generations/"))
+				path = url.pathname.replace("/v1/videos/generations/", "/legacy-toapis/video-status/");
+			if (url.pathname.startsWith("/v1/images/generations/"))
+				path = url.pathname.replace("/v1/images/generations/", "/legacy-toapis/status/");
+		}
+		if (url.origin === "https://api.toapis.com") {
 			if (url.pathname === "/v1/videos/generations") path = "/toapis/video-submit";
 			if (url.pathname.startsWith("/v1/videos/generations/"))
 				path = url.pathname.replace("/v1/videos/generations/", "/toapis/video-status/");

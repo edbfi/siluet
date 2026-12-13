@@ -283,7 +283,9 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 			await expect(panel.getByText(/The cost of a new upload is unknown/)).toBeVisible();
 			await panel.getByText("Outgoing request", { exact: true }).click();
 			await expect(
-				panel.getByText("1 upload · POST https://toapis.com/v1/uploads/audios", { exact: true }),
+				panel.getByText("1 upload · POST https://api.toapis.com/v1/uploads/audios", {
+					exact: true,
+				}),
 			).toBeVisible();
 			const queue = panel.getByRole("button", { name: "Queue 1 request" });
 			const askQueue = (data: unknown) =>
@@ -429,7 +431,7 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 				const successes = events.filter(({ type }) => type === "upload.succeeded");
 				expect(successes).toHaveLength(1);
 				expect(successes[0]).toMatchObject({
-					http: { method: "POST", endpoint: "https://toapis.com/v1/uploads/audios" },
+					http: { method: "POST", endpoint: "https://api.toapis.com/v1/uploads/audios" },
 					detail: {
 						bytes: stage.size,
 						mime: "audio/wav",
@@ -458,7 +460,7 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 				const preview = dialog.getByRole("textbox", { name: "Report preview" });
 				await expect(close).toBeFocused();
 				await expect(preview).toHaveValue(
-					/Provider: ToAPIs.*Endpoint: https:\/\/toapis\.com\/v1\/uploads\/audios.*Last HTTP status: 503.*File: audio\/wav/su,
+					/Provider: ToAPIs.*Endpoint: https:\/\/api\.toapis\.com\/v1\/uploads\/audios.*Last HTTP status: 503.*File: audio\/wav/su,
 				);
 				await expect(preview).not.toHaveValue(
 					/private-name|private-WAV-marker|private-upload|private-image/u,

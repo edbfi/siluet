@@ -14,7 +14,7 @@ import {
 import { referenceGif, referencePng } from "../fixtures/reference-image";
 import { writeReviewPricing } from "../fixtures/review-pricing";
 import { startStudio } from "./built-studio";
-import { claimOwner, ownerRequest } from "./owner-session";
+import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
@@ -24,11 +24,7 @@ async function connect(page: Page, server: Studio, provider: "toapis" | "poyo") 
 	const origin = server.origin.origin;
 	await expect.poll(server.token).not.toBe("");
 	await claimOwner(page, server, crypto.randomUUID());
-	const saved = await ownerRequest(page).post(`${origin}/settings/providers/${provider}?/connect`, {
-		headers: { origin, accept: "text/html" },
-		form: { provider, key: providerFixtureKeys[provider] },
-	});
-	expect(saved.ok()).toBe(true);
+	await connectProvider(page, origin, provider, providerFixtureKeys[provider]);
 }
 
 for (const path of ["poyo", "toapis", "z-image generate", "z-image edit"] as const) {

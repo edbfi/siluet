@@ -52,6 +52,7 @@ import { createSubmissionQueue } from "./submission";
 let db: Installation;
 let dir: string;
 let posted: string[];
+let checkedAt: number;
 const referenceUrl =
 	"https://photo-fixture.example.org/private%2Ffan?sig=private%2Bnz&v=1&v=2#layer-id";
 const secondReferenceUrl = referenceUrl.replace("private%2Bnz", "alternate%2Bqy");
@@ -94,8 +95,10 @@ beforeEach(async () => {
 	dir = await createOwnerDirectory();
 	db = await openInstallation(dir);
 	posted = [];
-	for (const id of ["poyo", "toapis"] as const)
-		await providerStore(db).save(id, `fixture-${id}`, 123, true, 0);
+	checkedAt = Date.now();
+	const store = providerStore(db);
+	await store.save("poyo", "fixture-poyo", 123, true, 0);
+	await store.save("toapis", "fixture-toapis", checkedAt, true, 0, false, ["doubao-seedream-5-5"]);
 });
 afterEach(async () => {
 	await db.close();
@@ -406,8 +409,7 @@ test.each(["poyo", "toapis"] as const)(
 		const unusedReview = await previous.review("owner", input);
 		if ("error" in acceptedReview || "error" in unusedReview) throw new Error("Expected Review.");
 		const digest = await installationReviewDigest();
-		// A ToAPIs Review also binds its access evidence: here the pre-snapshot exception.
-		const access = { revision: 1, state: "exception", checkedAt: null, basis: "pre-snapshot" };
+		const access = { revision: 1, state: "listed", checkedAt, basis: "snapshot" };
 		const oldTerms = digest(
 			"edit-review-terms-v1",
 			1,
@@ -416,6 +418,7 @@ test.each(["poyo", "toapis"] as const)(
 			null,
 			...(provider === "toapis"
 				? [
+						"https://api.toapis.com",
 						access,
 						seedreamEligibilityNote,
 						seedream55Page.markdownSha256,
@@ -663,6 +666,11 @@ test("a ToAPIs edit reviewed against an older reference rate is stale at Queue a
 	if (!reviewed || !changed) throw new Error("Invalid fixture rate.");
 	let feed = reviewed;
 	const input = makeInput("toapis", referenceUrl, secondReferenceUrl);
+	await db.use((c) =>
+		c.run(
+			sql`UPDATE provider_inventory SET checked_at=${Date.parse(reviewed.observedAt)} WHERE scope='image'`,
+		),
+	);
 	const api = await createSubmissionQueue(
 		db,
 		providerStore(db).credential,
@@ -691,6 +699,11 @@ test.each(["generate", "edit"] as const)(
 		const feed = decodeToapisPricingFeed(toapisRates);
 		if (!feed) throw new Error("Invalid fixture rate.");
 		let time = Date.parse(feed.observedAt) + 100;
+		const refreshListing = () =>
+			db.use((c) =>
+				c.run(sql`UPDATE provider_inventory SET checked_at=${time} WHERE scope='image'`),
+			);
+		await refreshListing();
 		let available = true;
 		const input =
 			operation === "edit"
@@ -724,6 +737,7 @@ test.each(["generate", "edit"] as const)(
 		});
 		available = true;
 		time += pricingMaxAgeMs;
+		await refreshListing();
 		const changed = await api.submit("owner", {
 			...input,
 			token: terms.token,
@@ -741,7 +755,7 @@ test.each(["generate", "edit"] as const)(
 	},
 );
 
-test("the ordered-edit release's encrypted keys, unused token and durable claim survive the registry upgrade", async () => {
+test("the ordered-edit release's signed URL replays only for a durable claim", async () => {
 	// Captured with synthetic keys, empty pricing feeds and a local dispatch stub at 3a2432b.
 	const terms = "069d582975eb60730f949c8373ebb2469a906e95dac320cf7e0768addcdfb0d8";
 	const claimed = "8ae41568-2837-4ec9-b983-dc1a71635208";
@@ -775,18 +789,36 @@ test("the ordered-edit release's encrypted keys, unused token and durable claim 
 	const live = parseQueueRequest({ draft, count: 1, retryLimit: 0, acceptUnknown: true });
 	if (!live) throw new Error("Expected the pre-registry draft to resolve.");
 	const api = await queue();
-	// G9 binds a ToAPIs Review's access evidence, so the unused token is stale and sends nothing;
-	// its fresh Review queues under the pre-snapshot exception.
-	const refused = await api.submit("owner", { ...live, token: unusedToken });
-	expect(refused).toMatchObject({ error: "stale", review: { access: { state: "exception" } } });
-	expect(posted).toEqual([]);
-	if (!("review" in refused)) throw new Error("Expected a fresh Review.");
-	expect(await api.submit("owner", { ...live, token: refused.review.token })).toHaveProperty(
-		"jobId",
-	);
-	expect(posted).toEqual(["fixture-global-image-key"]);
-	await providerStore(db).remove("toapis");
+	expect(await api.submit("owner", { ...live, token: unusedToken })).toEqual({ error: "stale" });
 	expect(await api.submit("owner", { ...live, token: originalToken })).toEqual({ jobId: claimed });
+	const store = providerStore(db);
+	expect(await store.credential("toapis", 1, "toapis-image", "job")).toEqual({
+		key: "fixture-global-image-key",
+		revision: 1,
+		origin: "https://toapis.com",
+	});
+	expect(
+		await store.save(
+			"toapis",
+			"fixture-global-image-key",
+			Date.now(),
+			true,
+			1,
+			false,
+			["doubao-seedream-5-5"],
+			1,
+		),
+	).toBe(true);
+	const refused = await api.submit("owner", { ...live, token: unusedToken });
+	expect(refused).toMatchObject({ error: "stale", review: { acceptUnknown: false, blockers: [] } });
+	expect(await api.submit("owner", { ...live, token: originalToken })).toEqual({ jobId: claimed });
+	expect(posted).toBeEmpty();
+	if (!("review" in refused)) throw new Error("Missing fresh Review.");
+	const refreshed = { ...live, token: refused.review.token };
+	expect(await api.submit("owner", { ...refreshed, acceptUnknown: false })).toEqual({
+		error: "invalid",
+	});
+	expect(await api.submit("owner", refreshed)).toHaveProperty("jobId");
 	expect(posted).toEqual(["fixture-global-image-key"]);
 });
 
@@ -1942,27 +1974,43 @@ test("ToAPIs H3 claims only a listed model, spends once and replays its own cont
 	const write = (generation: number, models: string[]) =>
 		db.use((conn) =>
 			recordSnapshot(conn, {
-				origin: "https://toapis.com",
+				origin: "https://api.toapis.com",
 				scope: "image",
 				revision: 1,
 				generation,
-				checkedAt: Date.now(),
+				checkedAt,
 				result: { outcome: "succeeded", models },
 			}),
 		);
 	const unlisted = await open();
 	expect(unlisted).toHaveProperty("blockers.0");
-	await write(1, [key.model]);
+	await write(2, [key.model]);
 	const reviewed = await open();
 	if (!("token" in reviewed)) throw new Error("Expected Review");
+	const sign = await installationReviewDigest();
+	const oldTerms = sign(
+		"derived-terms-v1",
+		1,
+		reviewed.quote,
+		true,
+		null,
+		{ revision: 1, state: "listed", checkedAt, basis: "snapshot" },
+		input.request?.body,
+		input.row?.contract,
+		reviewed.wording,
+	);
+	const id = crypto.randomUUID();
+	const signed = sign("derived-review-v1", id, oldTerms, "owner", input.key, input.draft, 1, 0);
+	const old = { ...input, token: [id, oldTerms, signed].join("."), acceptUnknown: true };
+	expect(await api.submit("owner", old)).toMatchObject({ error: "stale" });
 	const click = { ...input, token: reviewed.token, acceptUnknown: true };
 	expect(await api.submit("owner", { ...click, acceptUnknown: false })).toMatchObject({
 		error: "invalid",
 	});
-	await write(2, []);
+	await write(3, []);
 	expect(await api.submit("owner", click)).toMatchObject({ error: "stale" });
 	expect(posted).toEqual([]);
-	await write(3, [key.model]);
+	await write(4, [key.model]);
 	const current = await open();
 	if (!("token" in current)) throw new Error("Expected fresh Review");
 	const accepted = { ...click, token: current.token };

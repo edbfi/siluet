@@ -57,7 +57,7 @@ const poyoWire = {
 const toapisInput = { provider: "toapis", operation: "generate", references: [] } as const;
 const toapisWire = {
 	method: "POST",
-	url: "https://toapis.com/v1/images/generations",
+	url: "https://api.toapis.com/v1/images/generations",
 	body: {
 		model: "doubao-seedream-5-5",
 		prompt: "Tiles from <https://private.example.test/sample> by the sea",

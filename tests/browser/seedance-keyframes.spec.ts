@@ -7,7 +7,7 @@ import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { seedanceProvider } from "../fixtures/seedance-provider";
 import { startStudio } from "./built-studio";
-import { claimOwner, ownerRequest } from "./owner-session";
+import { claimOwner, connectProvider } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import { seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
@@ -55,10 +55,7 @@ test("URL keyframes review by keyboard, queue once, save automatically and reope
 		});
 		await expect.poll(server.token).not.toBe("");
 		await claimOwner(page, server, crypto.randomUUID());
-		await ownerRequest(page).post(`${origin}/settings/providers/toapis?/connect`, {
-			headers: { origin, accept: "text/html" },
-			form: { provider: "toapis", key: providerFixtureKeys.restricted },
-		});
+		await connectProvider(page, origin, "toapis", providerFixtureKeys.restricted);
 		await page.goto(`${origin}/settings/providers/toapis/models`);
 		await page.getByRole("button", { name: "Check again: video models" }).press("Enter");
 		await expect(page.getByText(/ToAPIs listed seedance-2-5 for this key/)).toBeVisible();

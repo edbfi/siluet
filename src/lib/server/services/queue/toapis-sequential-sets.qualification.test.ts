@@ -1,8 +1,8 @@
-// D2 fixtures for T3's sequential sets (multi-output image sets spec, T3): ToAPIs Seedream 4.0, 4.5
-// and 5.0 including Lite, N 2–15 with 0–13 references and references + N ≤ 15. A set's price is unknown, so Review
-// asks for consent. Each row: exact bodies at both ends of N and with references. Seedream 4.0, the
-// D2 representative, covers Review's set lines, a set saved in delivery order and replayed across
-// restart with one POST, the most images a set offers, the submission outcomes, structural holds, a
+// D2 fixtures for ToAPIs Seedream 4.0, 4.5, 5.0 and 5.0 Lite sequential sets (T3).
+// Each set has 2–15 outputs and 0–13 references, with at most 15 combined. Review asks for
+// consent because the price is unknown. Check each row at both ends of N and with references.
+// Seedream 4.0, the D2 representative, covers Review's set lines, a set saved in order and replayed
+// across restart with one POST, the most images a set offers, submission outcomes, structural holds, a
 // short delivery, `expires_at` passing mid-set and before any member, a transient last member with
 // Retry missing positions, a failed download and replay past a removed admission; Seedream 5.0
 // covers references. The evidence sits with the fixture.
@@ -46,7 +46,7 @@ import { createSubmissionQueue } from "./submission";
 
 const epoch = Date.parse("2026-12-10T10:00:00Z");
 const owner = "fixture-owner";
-const submitUrl = "https://toapis.com/v1/images/generations";
+const submitUrl = "https://api.toapis.com/v1/images/generations";
 /** A draft that leaves Images out. */
 const omitted = Symbol("omitted");
 const sources = (count: number) =>
@@ -117,7 +117,7 @@ beforeEach(async () => {
 	await providerStore(installation).save("toapis", "fixture-toapis-set-key", time, false, 0);
 	await installation.use((conn) =>
 		recordSnapshot(conn, {
-			origin: "https://toapis.com",
+			origin: "https://api.toapis.com",
 			scope: "image",
 			revision: 1,
 			generation: 1,

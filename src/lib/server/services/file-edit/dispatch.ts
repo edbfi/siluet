@@ -16,7 +16,13 @@ import { submitRetryAt } from "../queue/submit-gate";
 import { receiptUse } from "./receipt";
 import type { FileDispatch } from "./request";
 import { fileSendBoundary, recordEditCooldown } from "./send-boundary";
-import { sendFileEdit, sendFileVideo, sendToapisFileVideo, uploadFile } from "./transfer";
+import {
+	fileSubmitEndpoint,
+	sendFileEdit,
+	sendFileVideo,
+	sendToapisFileVideo,
+	uploadFile,
+} from "./transfer";
 import {
 	type PinPost,
 	type Sleep,
@@ -306,7 +312,8 @@ export function fileDispatcher(
 		);
 		const request = live.build(urls);
 		// A filled request that fails either schema sends nothing; no slot is at fault alone.
-		if (!request) return stop({ stop: "unusable" });
+		if (!request || request.url !== fileSubmitEndpoint(provider, live.video))
+			return stop({ stop: "unusable" });
 		// A shutdown during the last upload stops before the edit's destination is resolved.
 		if (closing()) return stop({ stop: "interrupted" });
 		const read = await pin(request.url, 30_000).catch(() => null);

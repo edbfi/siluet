@@ -43,7 +43,7 @@ import {
 } from "./derived-video";
 
 const credential = "fixture-wan-key";
-const endpoint = "https://toapis.com/v1/videos/generations";
+const endpoint = "https://api.toapis.com/v1/videos/generations";
 const cdnHost = "cdn.example.net";
 const resultPath = "/wan.mp4?sig=wan-result-fixture";
 const resultUrl = `https://${cdnHost}${resultPath}`;
@@ -162,7 +162,7 @@ beforeEach(async () => {
 	await providerStore(db).save("toapis", credential, now, false, 0);
 	await db.use((c) =>
 		c.run(sql`INSERT INTO provider_inventory VALUES
-		('toapis','https://toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([wan, prime])})`),
+		('toapis','https://api.toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([wan, prime])})`),
 	);
 });
 afterEach(async () => {
@@ -288,8 +288,8 @@ const jobRow = (id: string) =>
 const wording = (model: string) => ({
 	samePath:
 		model === wan
-			? "wan3.0-video is the verified ToAPIs representative for text-to-video with a ratio, prompt rewriting, an optional negative prompt and no request lookup, reading the clip by its task ID. Options from ToAPIs’ API reference read 2026-12-09 (1b65e95d8b79a23028fff546ce7c2b5de257899ae7000ada8efe297502f08c89)."
-			: "Same request path as verified wan3.0-video on ToAPIs. Options from ToAPIs’ API reference read 2026-12-09 (1b65e95d8b79a23028fff546ce7c2b5de257899ae7000ada8efe297502f08c89). Siluet checked Prime’s file format in one paid request. The negative prompt was not individually tested on Prime.",
+			? "wan3.0-video is the verified ToAPIs representative for text-to-video with a ratio, prompt rewriting, an optional negative prompt and no request lookup, reading the clip by its task ID. Options from ToAPIs’ API reference read 2026-12-09 (1b65e95d8b79a23028fff546ce7c2b5de257899ae7000ada8efe297502f08c89). Siluet ran its check on toapis.com. New requests go to api.toapis.com."
+			: "Same request path as verified wan3.0-video on ToAPIs. Options from ToAPIs’ API reference read 2026-12-09 (1b65e95d8b79a23028fff546ce7c2b5de257899ae7000ada8efe297502f08c89). Siluet ran its check on toapis.com. New requests go to api.toapis.com. Siluet checked Prime’s file format in one paid request. The negative prompt was not individually tested on Prime.",
 	routing: uncorrelatedDisclosure,
 	d4: [seedreamEligibilityNote],
 	output: `${unstatedCountDisclosure} ${checkedContainerDisclosure}`,

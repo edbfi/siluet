@@ -33,7 +33,7 @@ import {
 } from "./derived-video";
 
 const credential = "fixture-omni-key";
-const endpoint = "https://toapis.com/v1/videos/generations";
+const endpoint = "https://api.toapis.com/v1/videos/generations";
 const cdnHost = "cdn.example.net";
 const resultPath = "/omni.mp4?sig=omni-result-fixture";
 const resultUrl = `https://${cdnHost}${resultPath}`;
@@ -123,7 +123,7 @@ beforeEach(async () => {
 	await providerStore(db).save("toapis", credential, now, false, 0);
 	await db.use((c) =>
 		c.run(sql`INSERT INTO provider_inventory VALUES
-		('toapis','https://toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([omni, omni11])})`),
+		('toapis','https://api.toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([omni, omni11])})`),
 	);
 });
 afterEach(async () => {
@@ -257,7 +257,7 @@ test.each([omni, omni11])(
 		};
 		expect(reviewed.preview as Record<string, unknown>).toEqual(body);
 		expect(reviewed.wording).toMatchObject({
-			samePath: `Same request path as verified happyhorse-1.1 on ToAPIs. Options from ToAPIs’ API reference read 2026-12-09 (${pages[target].sha256}). Siluet tested this model only with one paid check of its file format.`,
+			samePath: `Same request path as verified happyhorse-1.1 on ToAPIs. Options from ToAPIs’ API reference read 2026-12-09 (${pages[target].sha256}). Siluet ran its check on toapis.com. New requests go to api.toapis.com. Siluet tested this model only with one paid check of its file format.`,
 			routing: uncorrelatedDisclosure,
 			d4: [d4Disclosure("toapis")],
 			// The page states one output, so no count disclosure.

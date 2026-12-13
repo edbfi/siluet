@@ -10,6 +10,7 @@ import { seedream55Page } from "../../../shared/media-catalog/toapis/seedream-5.
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { accessBinding, type ModelAccess } from "../../../shared/providers/inventory";
+import { legacyToapisOrigin, toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { type ReviewManualPins, reviewManualTerms } from "../../providers/poyo/review-manuals";
 import { derivedImageCount, derivedImageFormat, orderedSetFor } from "./contract";
 import type { DerivedLiveRequest, DerivedRequest } from "./derived";
@@ -25,9 +26,20 @@ export function reviewBinding(
 	discloseZImage = zImageDisclosure,
 	manualPins?: ReviewManualPins,
 ) {
-	function signature(id: string, terms: string, owner: string, live: LiveRequest) {
+	function signature(
+		id: string,
+		terms: string,
+		owner: string,
+		live: LiveRequest,
+		endpoint: "current" | "legacy" = "current",
+	) {
 		if (live.entry.modelId === "z-image")
 			return digest("z-image-review-v1", id, terms, owner, live.entry.key, live.request, 1, 0);
+		// The former URL exists only in the signed bytes, never in a dispatchable request.
+		const request =
+			endpoint === "legacy"
+				? { ...live.request, url: `${legacyToapisOrigin}/v1/images/generations` }
+				: live.request;
 		if (live.count !== 1 || live.retryLimit !== 0) {
 			return digest(
 				"batch-review-v1",
@@ -36,13 +48,13 @@ export function reviewBinding(
 				owner,
 				live.input.operation,
 				live.input.provider,
-				live.request,
+				request,
 				live.count,
 				live.retryLimit,
 			);
 		}
 		if (live.input.operation === "edit") {
-			const { method, url, body } = live.request;
+			const { method, url, body } = request;
 			return digest(
 				"edit-review-v1",
 				id,
@@ -80,6 +92,7 @@ export function reviewBinding(
 			quote,
 			requiresConsent,
 			feeds[provider] ?? null,
+			...(provider === "toapis" ? [toapisOrigin] : []),
 			...(access ? [accessBinding(access)] : []),
 			...(provider === "toapis" && live.input.model === "doubao-seedream-5-5"
 				? [seedreamEligibilityNote, seedream55Page.markdownSha256]
@@ -160,7 +173,7 @@ export function reviewBinding(
 			quote,
 			requiresConsent,
 			...(live.key.provider === "toapis"
-				? [feeds.toapis ?? null, access && accessBinding(access)]
+				? [feeds.toapis ?? null, toapisOrigin, access && accessBinding(access)]
 				: [
 						feeds.poyo ?? null,
 						feeds.poyoBasis ?? null,

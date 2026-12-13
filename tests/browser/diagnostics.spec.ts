@@ -54,7 +54,7 @@ const test = studioTest.extend<{ directory: string }>({
 					attempt: { n: 2, of: 6 },
 					http: {
 						method: "POST",
-						endpoint: "https://toapis.com/v1/uploads/images",
+						endpoint: "https://api.toapis.com/v1/uploads/images",
 						status: 429,
 						ms: 125,
 					},

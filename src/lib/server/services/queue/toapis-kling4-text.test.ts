@@ -36,7 +36,7 @@ import {
 } from "./derived-video";
 
 const credential = "fixture-kling4-key";
-const endpoint = "https://toapis.com/v1/videos/generations";
+const endpoint = "https://api.toapis.com/v1/videos/generations";
 const cdnHost = "cdn.example.net";
 const resultPath = "/kling4.mp4?sig=kling4-result-fixture";
 const resultUrl = `https://${cdnHost}${resultPath}`;
@@ -136,7 +136,7 @@ beforeEach(async () => {
 	await providerStore(db).save("toapis", credential, now, false, 0);
 	await db.use((c) =>
 		c.run(sql`INSERT INTO provider_inventory VALUES
-		('toapis','https://toapis.com','video',1,1,${now},'succeeded',${JSON.stringify(models)})`),
+		('toapis','https://api.toapis.com','video',1,1,${now},'succeeded',${JSON.stringify(models)})`),
 	);
 });
 afterEach(async () => {
@@ -249,7 +249,7 @@ test.each(models)(
 			client_business_id: "[Siluet assigns a correlation ID at Queue]",
 		});
 		expect(reviewed.wording).toMatchObject({
-			samePath: `Same request lookup as verified kling-v3 on ToAPIs. Options from ToAPIs’ API reference read 2026-12-09 (${pages[target].sha256}). Siluet tested this model only with one paid check of its reply and file format.`,
+			samePath: `Same request lookup as verified kling-v3 on ToAPIs. Options from ToAPIs’ API reference read 2026-12-09 (${pages[target].sha256}). Siluet ran its check on toapis.com. New requests go to api.toapis.com. Siluet tested this model only with one paid check of its reply and file format.`,
 			d4: [d4Disclosure("toapis")],
 			output,
 			evidence: {

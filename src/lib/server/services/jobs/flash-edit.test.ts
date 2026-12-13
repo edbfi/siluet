@@ -40,7 +40,7 @@ const request = {
 };
 const primary = "https://93.184.216.34/flash.mp4?secret=primary";
 const fallback = "https://93.184.216.34/backup.mp4?secret=fallback";
-const expected = "https://toapis.com/v1/videos/generations";
+const expected = "https://api.toapis.com/v1/videos/generations";
 const task = { id: "tsk_flash_fixture", object: "generation.task", model: key.model };
 const settled = {
 	billing: { status: "settled", credits: "4.5", cost_usd: "0.0225" },
@@ -77,10 +77,10 @@ beforeEach(async () => {
 	directory = await createOwnerDirectory();
 	db = await openRuntimeInstallation(directory);
 	now = Date.parse("2026-12-11T00:00:00Z");
-	await providerStore(db).save("toapis", credential, now, false, 0);
+	await providerStore(db).save("toapis", credential, now, false, 0, false, []);
 	await db.use((c) =>
 		c.run(sql`INSERT INTO provider_inventory VALUES
-		('toapis','https://toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([key.model])})`),
+		('toapis','https://api.toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([key.model])})`),
 	);
 });
 afterEach(async () => {

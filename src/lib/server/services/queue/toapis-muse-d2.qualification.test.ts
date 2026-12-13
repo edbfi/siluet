@@ -35,7 +35,7 @@ import {
 } from "./derived-video";
 
 const credential = "offline-muse";
-const endpoint = "https://toapis.com/v1/videos/generations";
+const endpoint = "https://api.toapis.com/v1/videos/generations";
 const [text, reference] = museCandidates;
 const candidates = { ...derivedVideoRows, row: museCandidateFor };
 const first = "https://first.example.org/pier.png?sig=X%2b+Y#crop";
@@ -145,7 +145,7 @@ beforeEach(async () => {
 	await providerStore(db).save("toapis", credential, now, false, 0);
 	await db.use((c) =>
 		c.run(sql`INSERT INTO provider_inventory VALUES
-		('toapis','https://toapis.com','video',1,1,${now},'succeeded','["muse-video"]')`),
+		('toapis','https://api.toapis.com','video',1,1,${now},'succeeded','["muse-video"]')`),
 	);
 	app = await open();
 });

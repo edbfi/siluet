@@ -71,7 +71,7 @@ function fixture() {
 	const service = createInventory(db, store, {
 		read: async (url, init) => {
 			reads.push(url);
-			expect(url).toBe("https://toapis.com/v1/models?type=video");
+			expect(url).toBe("https://api.toapis.com/v1/models?type=video");
 			expect(init.method).toBe("GET");
 			if (inventory instanceof Error) throw inventory;
 			return inventory instanceof Response ? inventory : Response.json(inventory);

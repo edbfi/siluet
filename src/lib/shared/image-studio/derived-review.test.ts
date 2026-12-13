@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import openapi from "../../../../scripts/media-catalog/sources/poyo-openapi-2026-12-13.json";
+import { priorOfficialText } from "../../../../tests/fixtures/toapis-nano-official";
 import { d4Disclosure } from "../media-catalog/filtering";
 import { queueRowFor, poyoQueueRows as queueRows } from "../media-catalog/image-queue";
 import type { ImageQueueRow } from "../media-catalog/queue-row";
@@ -162,7 +163,8 @@ test.each([
 	["gemini-nano-banana-3", "reference-image-edit"],
 	["gemini-nano-banana-3-official", "text-to-image"],
 ] as const)("%s %s states PNG only for a sent transparent background", (model, operation) => {
-	const row = geminiRow(model, operation);
+	const row =
+		model === "gemini-nano-banana-3-official" ? priorOfficialText() : geminiRow(model, operation);
 	const draft = createDerivedDraft(row, "Morning light");
 	for (const background of ["transparent", "auto", "opaque"] as const) {
 		const { body } = buildToapisDerivedTemplate(row, {
@@ -193,8 +195,8 @@ test("Nano Banana 3 Standard explains Auto on edits", () => {
 	expect(derivedWording(row, { size: "16:9" }).edit?.order).not.toContain("Auto size");
 });
 
-test("Nano Banana 3 Official explains token settlement, delivery risk and the separate grounding deposit", () => {
-	const row = geminiRow("gemini-nano-banana-3-official");
+test("the historical Nano Banana 3 Official offer explains token settlement, delivery risk and the separate grounding deposit", () => {
+	const row = priorOfficialText();
 	const off = derivedWording(row, { "metadata.grounding": "none" });
 	expect(off.priceNotes).toContain(
 		"ToAPIs reserves a deposit at submission and settles the charge based on actual token usage.",

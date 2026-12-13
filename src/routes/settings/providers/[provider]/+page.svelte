@@ -6,6 +6,7 @@ import {
 	providerStorageRepairMessage,
 } from "#lib/shared/providers/connections.ts";
 import { notifyProviderChange } from "#lib/shared/providers/notices.ts";
+import { legacyToapisOrigin, toapisOrigin } from "#lib/shared/providers/toapis-origin.ts";
 import { providerNames } from "#lib/shared/settings/categories.ts";
 import { applyAction, enhance, type SubmitFunction } from "$app/forms";
 import { refreshAll } from "$app/navigation";
@@ -36,6 +37,8 @@ const dateFormat = new Intl.DateTimeFormat("en", {
 });
 const provider = $derived(data.providers.find(({ id }) => id === data.provider));
 const name = $derived(providerNames[data.provider]);
+const legacyJobs = $derived(data.toapis?.legacyJobs);
+const showWarning = $derived(legacyJobs !== undefined || provider?.neededByJobs);
 const pending = $derived(provider && pendingByProvider[provider.id]);
 const feedback = $derived(
 	provider && !pending
@@ -94,7 +97,7 @@ function save(
 <svelte:head><title>{name} · Settings · Siluet</title></svelte:head>
 
 {#if provider}
-	{#key provider.id}
+	{#key `${provider.id}/${data.toapis?.revision}/${legacyJobs}`}
 		<div class={setting.rows}>
 			<section class={setting.row} aria-labelledby="connection-title">
 				<div class={setting.text}>
@@ -112,6 +115,10 @@ function save(
 						{#if provider.id === "poyo" && !provider.seedream}
 							<p class={setting.alert}>Seedream 5.5 access unavailable.</p>
 						{/if}
+					{:else if provider.state === "reconnect" && legacyJobs !== undefined}
+						<p class={setting.para}>
+							The key was saved for {legacyToapisOrigin}. Reconnect to start new work.
+						</p>
 					{:else if provider.state === "reconnect"}
 						<p class={setting.alert}>Enter a key again to restore this connection.</p>
 					{:else if provider.state === "disconnected"}
@@ -119,7 +126,26 @@ function save(
 					{/if}
 				</div>
 			</section>
-			{#if provider.neededByJobs}
+			{#if legacyJobs !== undefined}
+				<div class={setting.band}>
+					<p class={setting.notice} id="job-key-warning">
+						<strong
+							>{legacyJobs === 1 ? "1 job still needs" : `${legacyJobs} jobs still need`} the legacy
+							key.</strong
+						>
+						If you replace or remove the key, jobs that need it cannot resume, even if you enter the
+						same key again.
+						{#if provider.neededByJobs}
+							Queued uploads and new requests in open batches also stop. Active uploads and edits
+							finish with the reviewed key.
+						{/if}
+						{#if legacyJobs > 0}
+							Keep the key until you finish tracking jobs, checking pending charges or refunds and
+							downloading missing results.
+						{/if}
+					</p>
+				</div>
+			{:else if provider.neededByJobs}
 				<div class={setting.band}>
 					<p class={setting.notice} id="job-key-warning">
 						<strong>Jobs still need this key.</strong>
@@ -135,8 +161,13 @@ function save(
 				<div class={setting.text}>
 					<div class={setting.title}><h3 id="key-title">API key</h3></div>
 					<p class={setting.para} id="key-help">
-						Siluet checks the key with {name} when you submit it and stores it encrypted on this
-						machine.
+						{#if data.toapis}
+							Siluet sends the key you enter to {toapisOrigin} for verification and stores it
+							encrypted on this machine.
+						{:else}
+							Siluet checks the key with {name} when you submit it and stores it encrypted on this
+							machine.
+						{/if}
 					</p>
 				</div>
 				{#if provider.state === "repair"}
@@ -145,6 +176,25 @@ function save(
 					<form method="POST" action="?/connect" use:enhance={save(provider.id, "connect")}>
 						{#if provider.neededByJobs}
 							<input type="hidden" name="jobWarning" value="seen">
+						{/if}
+						{#if data.toapis}
+							<input type="hidden" name="origin" value={toapisOrigin}>
+							<input type="hidden" name="revision" value={data.toapis.revision}>
+						{/if}
+						{#if legacyJobs !== undefined}
+							<input type="hidden" name="legacyJobs" value={legacyJobs}>
+							<label class={setting.toggle}>
+								<input
+									type="checkbox"
+									name="replaceLegacy"
+									value="yes"
+									required
+									disabled={!!pending}
+									autocomplete="off"
+									aria-describedby="job-key-warning"
+								>
+								Replace the legacy key
+							</label>
 						{/if}
 						<div class={setting.control}>
 							<input
@@ -163,7 +213,7 @@ function save(
 								class={setting.action}
 								type="submit"
 								aria-disabled={!!pending}
-								aria-describedby={provider.neededByJobs ? "job-key-warning" : undefined}
+								aria-describedby={showWarning ? "job-key-warning" : undefined}
 							>
 								{pending === "connect"
 									? pendingMessages.connect
@@ -198,7 +248,7 @@ function save(
 							class={dangerAction}
 							type="submit"
 							aria-disabled={!!pending}
-							aria-describedby={provider.neededByJobs ? "job-key-warning" : undefined}
+							aria-describedby={showWarning ? "job-key-warning" : undefined}
 						>
 							{pending === "remove" ? pendingMessages.remove : "Remove key"}
 						</button>

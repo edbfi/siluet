@@ -224,7 +224,9 @@ test("revocation, changed terms and replacement prevent first use without dispat
 	let feeds: PricingFeeds = {};
 	try {
 		await claimOwner(db, scope.owner, scope.session, now);
-		await credentials.save("toapis", "first-credential", now, true, 0);
+		await credentials.save("toapis", "first-credential", now, true, 0, false, [
+			"doubao-seedream-5-5",
+		]);
 		const stage = await stages.put(scope, media);
 		const draft = { ...createSeedreamDraft("toapis", "edit"), prompt: "Color the tree" };
 		const body = orderedBody(draft, [stage], { acceptUnknown: true });
@@ -295,7 +297,9 @@ test("revocation, changed terms and replacement prevent first use without dispat
 			tx.run(sql`UPDATE provider_gate SET submit_after=0 WHERE provider='toapis'`),
 		);
 		const changed = await review();
-		await credentials.save("toapis", "second-credential", now + 1, true, 1);
+		await credentials.save("toapis", "second-credential", now + 1, true, 1, false, [
+			"doubao-seedream-5-5",
+		]);
 		expect(await queue.submit(scope, changed)).toEqual({ error: "stale" });
 		const first = await review();
 		now += 100;
@@ -386,7 +390,7 @@ describe("derived file edits", () => {
 		await claimOwner(db, scope.owner, scope.session, clock);
 		const credentials = providerStore(db);
 		await credentials.save("poyo", "balance-key", clock, seedream, 0);
-		await credentials.save("toapis", "model-key", clock, true, 0);
+		await credentials.save("toapis", "model-key", clock, false, 0, false, []);
 		// Each slot's copy has its own draft; one draft holds one stage.
 		const staged = async (
 			seed: number,
@@ -515,10 +519,10 @@ describe("derived file edits", () => {
 			try {
 				await h.db.use((tx) =>
 					recordSnapshot(tx, {
-						origin: "https://toapis.com",
+						origin: "https://api.toapis.com",
 						scope: "image",
 						revision: 1,
-						generation: 1,
+						generation: 2,
 						checkedAt: now,
 						result: { outcome: "succeeded", models: [model] },
 					}),
@@ -623,7 +627,7 @@ describe("derived file edits", () => {
 					const list = (generation: number, models: string[]) =>
 						h.db.use((tx) =>
 							recordSnapshot(tx, {
-								origin: "https://toapis.com",
+								origin: "https://api.toapis.com",
 								scope: "image",
 								revision: 1,
 								generation,
@@ -631,7 +635,7 @@ describe("derived file edits", () => {
 								result: { outcome: "succeeded", models },
 							}),
 						);
-					await list(1, [model]);
+					await list(2, [model]);
 					const stage = await h.staged(1, h.scope.draft, { width: 512, height: 512 });
 					const raw = (value: unknown, review?: Reviewed) => {
 						const request = body(
@@ -667,11 +671,11 @@ describe("derived file edits", () => {
 					).toEqual({ error: "invalid" });
 					expect(parseFileRequest(raw({ mode: "standard" }, review), "submit")).toBeNull();
 					// Listing every sibling still grants no access to the selected ID.
-					await list(2, [...new Set(seedreamCases.map(([id]) => id).filter((id) => id !== model))]);
+					await list(3, [...new Set(seedreamCases.map(([id]) => id).filter((id) => id !== model))]);
 					expect(await h.api.submit(h.scope, submit)).toMatchObject({ error: "stale" });
 					expect(h.uploads).toEqual([]);
 					expect(h.posts).toEqual([]);
-					await list(3, [model]);
+					await list(4, [model]);
 					const fresh = await h.api.review(h.scope, parse(raw(mode)));
 					if (!("token" in fresh)) throw new Error("Missing refreshed Review");
 					const click = parse(raw(mode, fresh));
@@ -731,10 +735,10 @@ describe("derived file edits", () => {
 			try {
 				await h.db.use((tx) =>
 					recordSnapshot(tx, {
-						origin: "https://toapis.com",
+						origin: "https://api.toapis.com",
 						scope: "image",
 						revision: 1,
-						generation: 1,
+						generation: 2,
 						checkedAt: Date.now(),
 						result: { outcome: "succeeded", models: [model] },
 					}),

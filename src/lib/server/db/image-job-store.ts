@@ -21,7 +21,9 @@ import type { Installation, InstallationTransaction } from "./installation";
 import { recordRefusal } from "./model-refusal";
 import { imagePollWindowMs, videoJobPollingWindowMs } from "./poll-windows";
 import { nextProviderStart, recordProviderStart } from "./provider-gate";
+import { liveLinks, missingPositions } from "./set-retry";
 import { type CycleSpan, cycleOpenSql } from "./status-cycle";
+import { legacyToapisSlot } from "./toapis-credential";
 
 export type JobState = "submitting" | "unknown" | "rejected" | TaskState;
 export type StatusNote =
@@ -240,15 +242,42 @@ export const finalSetOutcomeSql = sql`(image_job.save_outcome IS NOT NULL
 export const retryableSql = (now: number) =>
 	sql`image_job.state='completed' AND (image_job.expires_at IS NULL OR image_job.expires_at>${now}) AND ${unpausedSql}`;
 
+// A replacement permanently ends Download again on a legacy ToAPIs revision.
+// A paused read can be refreshed, so the warning must outlast the pause.
+const legacyDownload = sql`image_job.state='completed' AND image_job.task_id IS NOT NULL
+	AND NOT ${finalSetOutcomeSql} AND (
+		(image_job.save_hold='removed' AND ${noGalleryItemSql}) OR
+		(image_job.save_hold IS NULL AND EXISTS (
+			SELECT 1 FROM gallery_image g WHERE g.job_id=image_job.id AND g.state='unavailable'
+		))
+	)`;
+
+// A terminal task can still report a charge or refund on Refresh, even after its link expires.
+// ToAPIs image jobs store pending billing as unknown. Only Refresh can resolve it.
+const unresolvedBilling = sql`image_job.task_id IS NOT NULL AND image_job.state IN ('completed','failed')
+	AND json_extract(image_job.billing, '$.status') IN ('pending','unknown')`;
+
+const jobsUsingCredential = (
+	provider: ProviderId,
+	now: number,
+) => sql`FROM image_job WHERE provider=${provider} AND ${currentCredential}
+	AND (state IN ('submitting','waiting','running') OR (state='unknown' AND business_id IS NOT NULL AND ${modelHandoffSql}) OR (
+		state='completed' AND (expires_at IS NULL OR expires_at>${now}) AND ${noGalleryItemSql}
+		AND ((save_due IS NOT NULL AND save_hold IS NULL) OR (save_hold='failed' AND NOT ${finalSetOutcomeSql}))
+	) OR (
+		${missingPositions()} AND ${liveLinks(now)} AND image_job.task_id IS NOT NULL
+	)
+	OR (image_job.provider='toapis' AND EXISTS (SELECT 1 FROM provider_credential WHERE ${legacyToapisSlot})
+		AND ((${legacyDownload} AND ${liveLinks(now)}) OR (${unresolvedBilling}))))`;
+
+export const legacyToapisJobCount = (now: number) =>
+	sql`(SELECT count(*) ${jobsUsingCredential("toapis", now)})`;
+
 export const jobsNeedCredential = (provider: ProviderId, now: number) => sql`(EXISTS (
 	SELECT 1 FROM image_batch b JOIN provider_credential c ON c.provider=b.provider AND c.revision=b.revision
 	WHERE b.provider=${provider} AND b.closed_reason IS NULL AND c.ciphertext IS NOT NULL
 ) OR EXISTS (
-	SELECT 1 FROM image_job WHERE provider=${provider} AND ${currentCredential}
-	AND (state IN ('submitting','waiting','running') OR (state='unknown' AND business_id IS NOT NULL AND ${modelHandoffSql}) OR (
-		state='completed' AND (expires_at IS NULL OR expires_at>${now}) AND ${noGalleryItemSql}
-		AND ((save_due IS NOT NULL AND save_hold IS NULL) OR (save_hold='failed' AND NOT ${finalSetOutcomeSql}))
-	))
+	SELECT 1 ${jobsUsingCredential(provider, now)}
 ))`;
 
 export async function skipImageSend(

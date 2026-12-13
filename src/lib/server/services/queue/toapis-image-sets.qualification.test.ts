@@ -47,7 +47,7 @@ import { createSubmissionQueue } from "./submission";
 
 const epoch = Date.parse("2026-12-10T10:00:00Z");
 const owner = "fixture-owner";
-const submitUrl = "https://toapis.com/v1/images/generations";
+const submitUrl = "https://api.toapis.com/v1/images/generations";
 
 /** The composer's starting options with Images set to `n`. */
 const startOptions = (row: ToapisSetRow) =>
@@ -120,7 +120,7 @@ beforeEach(async () => {
 	await providerStore(installation).save("toapis", "fixture-toapis-set-key", time, false, 0);
 	await installation.use((conn) =>
 		recordSnapshot(conn, {
-			origin: "https://toapis.com",
+			origin: "https://api.toapis.com",
 			scope: "image",
 			revision: 1,
 			generation: 1,

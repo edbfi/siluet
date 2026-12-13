@@ -14,7 +14,7 @@ import {
 import { type Installation, openInstallation } from "./installation";
 import { inventoryAccess, inventoryListedSql } from "./inventory-store";
 
-const origin = "https://toapis.com";
+const origin = "https://api.toapis.com";
 const now = 1_000_000_000_000;
 const seedream: InventoryKey = {
 	provider: "toapis",
@@ -37,7 +37,7 @@ type Case = {
 	name: string;
 	key: InventoryKey;
 	scope: InventoryScope;
-	inputs: Partial<AccessInputs>;
+	inputs: { revision?: number | null; snapshot?: ReturnType<typeof snapshot>; seedream?: boolean };
 	state: AccessState;
 };
 const snapshot = (
@@ -55,6 +55,20 @@ const cases: Case[] = [
 		scope: "image",
 		inputs: { snapshot: snapshot(["doubao-seedream-5-5"]) },
 		state: "listed",
+	},
+	{
+		name: "an exact video listing",
+		key: seedance,
+		scope: "video",
+		inputs: { snapshot: snapshot([seedance.model]) },
+		state: "listed",
+	},
+	{
+		name: "model IDs are case sensitive",
+		key: seedream,
+		scope: "image",
+		inputs: { snapshot: snapshot([seedream.model.toUpperCase()]) },
+		state: "absent",
 	},
 	{
 		name: "fresh listed derived row",
@@ -120,49 +134,49 @@ const cases: Case[] = [
 		state: "disconnected",
 	},
 	{
-		name: "image exception",
+		name: "Seedream without an image listing",
 		key: seedream,
 		scope: "image",
 		inputs: { seedream: true },
-		state: "exception",
+		state: "unchecked",
 	},
 	{
-		name: "image exception, edit",
+		name: "Seedream without an image listing, edit",
 		key: { ...seedream, operation: "reference-image-edit" },
 		scope: "image",
 		inputs: { seedream: true },
-		state: "exception",
+		state: "unchecked",
 	},
 	{
-		name: "image exception beside another revision's snapshot",
+		name: "Seedream without an image listing beside another revision's snapshot",
 		key: seedream,
 		scope: "image",
 		inputs: { seedream: true, snapshot: snapshot([], now - 1000, "succeeded", 0) },
-		state: "exception",
+		state: "unchecked",
 	},
 	{
-		name: "no exception: key outside the list",
+		name: "unlisted derived image",
 		key: derived,
 		scope: "image",
 		inputs: { seedream: true },
 		state: "unchecked",
 	},
 	{
-		name: "no exception: derived key on the shipped model",
+		name: "unlisted derived Seedream",
 		key: derivedSeedream,
 		scope: "image",
 		inputs: { seedream: true },
 		state: "unchecked",
 	},
 	{
-		name: "no exception: derived video key",
+		name: "unlisted derived video",
 		key: derivedVideo,
 		scope: "video",
 		inputs: {},
 		state: "unchecked",
 	},
 	{
-		name: "no exception: Seedream flag unset",
+		name: "Seedream flag unset without a snapshot",
 		key: seedream,
 		scope: "image",
 		inputs: { seedream: false },
@@ -200,22 +214,13 @@ const cases: Case[] = [
 	},
 ];
 
-const inputsOf = (partial: Partial<AccessInputs>): AccessInputs => ({
-	revision: 1,
-	snapshot: null,
-	seedream: false,
-	...partial,
+const inputsOf = ({ scope, inputs: { revision = 1, snapshot } }: Case): AccessInputs => ({
+	revision,
+	snapshot: snapshot ? { origin, scope, ...snapshot } : null,
 });
 
 test.each(cases.map((c) => [c.name, c] as const))("%s resolves as its case says", (_, c) => {
-	expect(resolveAccess(c.key, c.scope, inputsOf(c.inputs), now).state).toBe(c.state);
-});
-
-test("a video-only snapshot leaves the image exception intact", () => {
-	// Image resolution reads only the image snapshot, which the caller selects by scope.
-	expect(resolveAccess(seedream, "image", inputsOf({ seedream: true }), now).state).toBe(
-		"exception",
-	);
+	expect(resolveAccess(c.key, c.scope, inputsOf(c), now).state).toBe(c.state);
 });
 
 describe("the SQL twin", () => {
@@ -234,12 +239,17 @@ describe("the SQL twin", () => {
 			await conn.run(sql`DELETE FROM provider_inventory`);
 		});
 	});
-	async function seed({ revision, snapshot, seedream }: AccessInputs, scope: InventoryScope) {
+	async function seed(c: Case) {
+		const { revision, snapshot } = inputsOf(c);
+		const {
+			scope,
+			inputs: { seedream = false },
+		} = c;
 		await db.use(async (conn) => {
 			await conn.run(
 				revision === null
 					? sql`UPDATE provider_credential SET revision=1, ciphertext=NULL, verified_at=NULL, seedream=NULL WHERE provider='toapis'`
-					: sql`UPDATE provider_credential SET revision=${revision}, ciphertext='sealed', verified_at=1,
+					: sql`UPDATE provider_credential SET revision=${revision}, ciphertext='v2:https://api.toapis.com:sealed', verified_at=1,
 						seedream=${Number(seedream)} WHERE provider='toapis'`,
 			);
 			if (snapshot)
@@ -247,13 +257,13 @@ describe("the SQL twin", () => {
 					${snapshot.checkedAt},${snapshot.outcome},${snapshot.models && JSON.stringify(snapshot.models)})`);
 			// A snapshot of the other scope never changes this one.
 			await conn.run(sql`INSERT INTO provider_inventory VALUES ('toapis',${origin},${scope === "image" ? "video" : "image"},
-				${revision ?? 1},1,${now},'succeeded','[]')`);
+				${revision ?? 1},1,${now},'succeeded',${JSON.stringify([c.key.model])})`);
 		});
 	}
 
 	test.each(cases.map((c) => [c.name, c] as const))("%s agrees with resolution", async (_, c) => {
-		const inputs = inputsOf(c.inputs);
-		await seed(inputs, c.scope);
+		const inputs = inputsOf(c);
+		await seed(c);
 		const row = await db.use((conn) =>
 			conn.get<{
 				queues: number;
@@ -268,10 +278,46 @@ describe("the SQL twin", () => {
 		expect(read).toEqual(expected);
 	});
 
+	test.each(["https://toapis.com", "https://fixture.example"])(
+		"a list for %s cannot authorize even a matching origin query",
+		async (other) => {
+			await seed(cases[0]);
+			await db.use(async (conn) => {
+				await conn.run(sql`UPDATE provider_inventory SET origin=${other}`);
+				for (const requested of [origin, other]) {
+					const query = { origin: requested, scope: "image", key: seedream } as const;
+					const access = await inventoryAccess(conn, { ...query, readable: 1 }, now);
+					expect(accessQueues(access)).toBe(false);
+					const row = await conn.get<{ queues: number }>(
+						sql`SELECT ${inventoryListedSql(query, now)} AS queues FROM provider_credential c WHERE c.provider='toapis'`,
+					);
+					expect(row?.queues).toBe(0);
+				}
+			});
+		},
+	);
+
+	test("an old credential cannot use a listing for the new host", async () => {
+		await seed(cases[0]);
+		await db.use(async (conn) => {
+			await conn.run(
+				sql`UPDATE provider_credential SET ciphertext='sealed' WHERE provider='toapis'`,
+			);
+			const query = { origin, scope: "image", key: seedream } as const;
+			expect(await inventoryAccess(conn, { ...query, readable: 1 }, now)).toMatchObject({
+				state: "disconnected",
+			});
+			const row = await conn.get<{ queues: number }>(
+				sql`SELECT ${inventoryListedSql(query, now)} AS queues FROM provider_credential c WHERE c.provider='toapis'`,
+			);
+			expect(row?.queues).toBe(0);
+		});
+	});
+
 	test("a readable revision other than the saved one is disconnected", async () => {
 		const [fresh] = cases;
-		const inputs = inputsOf(fresh.inputs);
-		await seed(inputs, fresh.scope);
+		const inputs = inputsOf(fresh);
+		await seed(fresh);
 		const read = await db.use((conn) =>
 			inventoryAccess(
 				conn,

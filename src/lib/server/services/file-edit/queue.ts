@@ -1644,8 +1644,7 @@ export async function createFileQueue(
 							refused = checked.refused;
 							return false;
 						}
-						// A ToAPIs claim re-reads its access here: only a fresh listing, or the
-						// frozen exception before any snapshot, queues.
+						// Recheck the exact ToAPIs model, scope and origin for this revision at claim.
 						const access =
 							provider === "toapis"
 								? await inventoryAccess(
@@ -1872,7 +1871,7 @@ export async function createFileQueue(
 	}
 
 	/** An identical replay of a claimed Review needs a live session and the exact binding. */
-	const replayer = (scope: FileScope, id: string, binding: string) => ({
+	const replayer = (scope: FileScope, id: string, binding: string, legacy?: () => string) => ({
 		lookup: () =>
 			db.use((tx) =>
 				tx.get<{ binding: string; active: number }>(
@@ -1880,7 +1879,9 @@ export async function createFileQueue(
 				),
 			),
 		replay: (previous: { binding: string; active: number }): Answer =>
-			previous.active && previous.binding === binding ? { jobId: id } : invalid,
+			previous.active && (previous.binding === binding || previous.binding === legacy?.())
+				? { jobId: id }
+				: invalid,
 	});
 
 	async function submit(scope: FileScope, live: FileRequest): Promise<Answer> {
@@ -1888,7 +1889,14 @@ export async function createFileQueue(
 		if (!match) return invalid;
 		const { id, terms, categories, signed, token } = match;
 		const binding = boundFor(scope, acceptedFileBinding(mac, scope.owner, token, live));
-		const { lookup, replay } = replayer(scope, id, binding);
+		const { lookup, replay } = replayer(
+			scope,
+			id,
+			binding,
+			live.input.provider === "toapis"
+				? () => boundFor(scope, acceptedFileBinding(mac, scope.owner, token, live, "legacy-toapis"))
+				: undefined,
+		);
 		// An identical replay of a claimed Review is answered before the setting or scratch is
 		// read, so it survives a later setting change, expiry, restart and upgrade.
 		const prior = await lookup();

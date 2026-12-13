@@ -830,6 +830,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			113 + // Midjourney: 15 keys and 98 options.
 			14 + // ToAPIs: six Seedream, four Muse and four MAGI-2 keys.
 			7 + // Official’s edit, five previously offered options and its reference input.
+			6 + // The origin hold also returns Official text and five options to pending.
 			2 - // Nano Banana 2.1 Official continuation on text and edit.
 			8 - // Seedream prompt optimization on text, edits and sets.
 			2 - // Both ordinary Pro Global operations queue.
@@ -933,6 +934,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			114 + // Midjourney (15 keys, 98 options) and Omni 1.1’s disputed seventh reference.
 			14 + // Pending ToAPIs operations, no new option items.
 			7 + // Official’s edit, five previously offered options and its reference input.
+			6 + // The origin hold also returns Official text and five options to pending.
 			2 - // Nano Banana 2.1 Official continuation on text and edit.
 			8 + // Seedream prompt optimization on text, edits and sets.
 			2 - // Pro Global covers two keys and adds four unknowns.
@@ -1358,23 +1360,28 @@ test("Standard keeps the new controls pending and limits media resolution to ref
 	}
 });
 
-test("Nano Banana 3 Official edits are one delivery blocker, not a listed gap or an available composer", () => {
-	const model = "gemini-nano-banana-3-official";
-	const edit = (key?: { model: string; operation: string }) =>
-		key?.model === model && key.operation === "reference-image-edit";
-	expect(result.tag.filter(({ key }) => edit(key)).map(({ kind }) => kind)).toEqual(["A"]);
-	expect(result.listed.some(({ key }) => edit(key))).toBe(false);
-	const held = result.items.find((item) => edit(item) && !item.option);
-	expect(held?.state).toBe("pending");
-	expect(held?.reason).toContain("several images even for one reference");
-	expect(
-		result.items
-			.filter((item) => item.model === model && item.option === "metadata.personGeneration")
-			.map(({ operation, state }) => [operation, state]),
-	).toEqual([
-		["text-to-image", "contract-covered"],
-		["reference-image-edit", "pending"],
-	]);
+test("Nano Banana 3 Official text and edits each block delivery while Standard stays available", () => {
+	const standard = "gemini-nano-banana-3";
+	const model = `${standard}-official`;
+	for (const operation of ["text-to-image", "reference-image-edit"]) {
+		const held = (key?: { model: string; operation: string }) =>
+			key?.model === model && key.operation === operation;
+		expect(result.tag.filter(({ key }) => held(key)).map(({ kind }) => kind)).toEqual(["A"]);
+		expect(result.listed.some(({ key }) => held(key))).toBe(false);
+		const item = result.items.find((item) => held(item) && !item.option);
+		expect(item?.state).toBe("pending");
+		expect(item?.reason).toContain("api.toapis.com");
+		if (operation === "reference-image-edit")
+			expect(item?.reason).toContain("several images even for one reference");
+		expect(
+			result.items.find((item) => held(item) && item.option === "metadata.personGeneration")?.state,
+		).toBe("pending");
+		expect(
+			result.items.find(
+				(item) => item.model === standard && item.operation === operation && !item.option,
+			)?.state,
+		).toBe("contract-covered");
+	}
 });
 
 test("Nano Banana 3 Official's mask editing, direct upscaling and SVG stay pending Phase 3 keys", () => {
@@ -1554,7 +1561,7 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// notes, and Kling O3 4K's reference key, pending on no offered cell (+3).
 	// Four ToAPIs Nano Banana 3 keys become contract-covered. C1 leaves Wan 2.5 pending.
 	// Poyo.ai’s frame roles clear both Seedance 2.5 keys (−2).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(368);
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(369);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -2717,12 +2724,12 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// G14c qualifies five text cells (envelope −5).
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1540,
+		pending: 1546,
 		envelope: 133,
 		withoutPath: 725,
-		total: 2398,
+		total: 2404,
 	});
-	// Of 749 keys, 281 can queue, 20 are provider-unsupported and 44 are listed gaps.
+	// Of 749 keys, 280 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
 	// G11c moves the image-and-audio key from A to one C and one D.
@@ -2802,8 +2809,9 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// Seedream 5.0 Lite queues text, edit and sets with web search held (A −3, C +3).
 	// Wan 2.2 Fast text leaves A. All four Flux 3.1 keys move from A to C and D.
 	// Poyo.ai Seedance 2.5’s two frame keys move from A to D (1080p and 4k codec holds).
-	expect(result.tagBlocking).toBe(611);
-	expect(result.blocking).toEqual({ A: 404, B: 11, "B-local": 3, C: 101, D: 92, E: 0 });
+	// The Official text origin hold also trades C and D for one A, reducing availability.
+	expect(result.tagBlocking).toBe(610);
+	expect(result.blocking).toEqual({ A: 405, B: 11, "B-local": 3, C: 100, D: 91, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -2894,9 +2902,9 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 133,
-		pending: 1545,
+		pending: 1551,
 		withoutPath: 725,
-		total: 2403,
+		total: 2409,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3329,7 +3337,7 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 		const reason = "Phase 3: multi-turn continuation requires a completed parent task";
 		for (const model of [older, newer]) {
 			expect(ofToapis(model, wire).map(({ state, question }) => [state, question])).toEqual([
-				["unknown", 10],
+				["unknown", model === newer ? 6 : 10],
 				["unknown", model === newer ? 6 : 10],
 			]);
 			expect(ofToapis(model, "previous_task_id").map((item) => item.state)).toEqual([
@@ -3344,7 +3352,6 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 		).toEqual([
 			[older, "text-to-image"],
 			[older, "reference-image-edit"],
-			[newer, "text-to-image"],
 		]);
 		// Withdrawing the control or narrowing the local cap restores the omission.
 		const contract = contractOptions(rows).map((entry) => {
@@ -3751,12 +3758,12 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		// 4.5's and 5.0's `n` to 1 (−6). Batch 2 adds both Vidu Q3 keys' ratios awaiting a reviewed
 		// rule (+2), and Kling v3 Omni's (+1). Rule 7 adds Kling 4.0's and 4.0 Flash's `auto` (+2).
 		// One output by default offers Kling Image 4.0's `n` on text and edit (−2).
-		// Nano Banana 3 Standard has two incomplete composers and Official one (+3).
+		// Nano Banana 3 Standard has two incomplete composers. Official is held (+2).
 		// Qualifying image free text moves two incomplete composers to C (+2).
 		// Qwen’s seven named ratios cover both IDs on text and edit (−4).
 		// Seedream qualifies nested objects and adds Global (+14). Wan free text exposes Kling v2.6 and v3 (+2).
 		// Lite leaves web search pending on all three operations (+3).
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(63);
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(62);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -4121,7 +4128,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 40, contract-covered 241, pending 368, unsupported 20, unknown 80.",
+		"Keys: verified 40, contract-covered 240, pending 369, unsupported 20, unknown 80.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4181,7 +4188,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3174 (Poyo.ai 2170, ToAPIs 1004); verified 173, contract-covered 1051, pending 1305, unsupported 0, unknown 645.",
+		"3174 (Poyo.ai 2170, ToAPIs 1004); verified 173, contract-covered 1046, pending 1310, unsupported 0, unknown 645.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

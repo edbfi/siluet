@@ -10,7 +10,7 @@ test("ToAPIs reads the key's image catalog once and reports access to Seedream 5
 	let reads = 0;
 	const check = checkToapisConnection(async (url, init) => {
 		reads++;
-		expect(url).toBe("https://toapis.com/v1/models?type=image");
+		expect(url).toBe("https://api.toapis.com/v1/models?type=image");
 		expect(init).toMatchObject({
 			method: "GET",
 			redirect: "error",

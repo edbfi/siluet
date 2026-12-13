@@ -4,14 +4,19 @@
 // snapshot's, so a late or superseded answer is discarded.
 import { sql } from "drizzle-orm";
 import {
-	hasSeedreamEvidence,
+	type AccessInputs,
 	type InventoryKey,
 	type InventoryScope,
 	inventoryFreshMs,
 	type ModelAccess,
 	resolveAccess,
 } from "../../shared/providers/inventory";
+import { toapisOrigin } from "../../shared/providers/toapis-origin";
 import type { Installation, InstallationTransaction } from "./installation";
+import { toapisCredentialPrefix } from "./toapis-credential";
+
+// The caller authenticates the credential. SQL also checks the saved revision's origin binding.
+const currentCredential = sql`c.provider='toapis' AND instr(c.ciphertext, ${toapisCredentialPrefix})=1`;
 
 type Statements = Pick<InstallationTransaction, "get" | "run">;
 
@@ -27,12 +32,7 @@ export type InventoryWrite = {
 };
 
 /** The stored snapshot for the saved key's current revision. */
-export type InventorySnapshot = {
-	revision: number;
-	checkedAt: number;
-	outcome: "succeeded" | "rejected" | "unavailable";
-	models: string[] | null;
-};
+export type InventorySnapshot = NonNullable<AccessInputs["snapshot"]>;
 
 /** Issues the next generation for this origin and scope. */
 export async function issueGeneration(tx: Statements, origin: string, scope: InventoryScope) {
@@ -51,12 +51,13 @@ export async function issueGeneration(tx: Statements, origin: string, scope: Inv
  */
 export async function recordSnapshot(tx: Statements, write: InventoryWrite) {
 	const { origin, scope, revision, generation, checkedAt, result } = write;
+	if (origin !== toapisOrigin) return false;
 	const models =
 		result.outcome === "succeeded" ? JSON.stringify([...new Set(result.models)].sort()) : null;
 	const written =
 		await tx.get(sql`INSERT INTO provider_inventory(provider,origin,scope,revision,generation,checked_at,outcome,models)
 		SELECT 'toapis',${origin},${scope},${revision},${generation},${checkedAt},${result.outcome},${models}
-		FROM provider_credential WHERE provider='toapis' AND revision=${revision} AND ciphertext IS NOT NULL
+		FROM provider_credential c WHERE ${currentCredential} AND c.revision=${revision}
 		ON CONFLICT(provider,origin,scope,revision) DO UPDATE SET generation=excluded.generation,
 			checked_at=excluded.checked_at, outcome=excluded.outcome, models=excluded.models
 		WHERE excluded.generation>provider_inventory.generation RETURNING 1`);
@@ -71,32 +72,29 @@ export async function currentSnapshot(
 	origin: string,
 	scope: InventoryScope,
 ): Promise<InventorySnapshot | null> {
+	if (origin !== toapisOrigin) return null;
 	const row = await tx.get<{
 		revision: number;
 		checkedAt: number;
 		outcome: InventorySnapshot["outcome"];
 		models: string | null;
 	}>(sql`SELECT i.revision, i.checked_at AS checkedAt, i.outcome, i.models FROM provider_inventory i
-		JOIN provider_credential c ON c.provider=i.provider AND c.revision=i.revision AND c.ciphertext IS NOT NULL
-		WHERE i.provider='toapis' AND i.origin=${origin} AND i.scope=${scope}`);
-	return row ? { ...row, models: row.models === null ? null : JSON.parse(row.models) } : null;
+		JOIN provider_credential c ON c.provider=i.provider AND c.revision=i.revision
+		WHERE ${currentCredential} AND i.origin=${origin} AND i.scope=${scope}`);
+	return row
+		? { origin, scope, ...row, models: row.models === null ? null : JSON.parse(row.models) }
+		: null;
 }
 
 type AccessQuery = { origin: string; scope: InventoryScope; key: InventoryKey };
 
-/**
- * The SQL twin of `accessQueues(resolveAccess(...))` over the provider_credential row `c`: a
- * fresh snapshot for `c`'s revision lists the exact model, or the frozen pre-snapshot exception
- * holds because no snapshot exists for that revision.
- */
+/** SQL twin of `accessQueues(resolveAccess(...))` over the authenticated credential row c. */
 export function inventoryListedSql({ origin, scope, key }: AccessQuery, now: number) {
-	const snapshot = sql`provider_inventory i WHERE i.provider='toapis' AND i.origin=${origin}
-		AND i.scope=${scope} AND i.revision=c.revision`;
-	const evidence = hasSeedreamEvidence(key, scope) ? sql`c.seedream=1` : sql`0`;
-	return sql`(c.provider='toapis' AND c.ciphertext IS NOT NULL AND (EXISTS(SELECT 1 FROM ${snapshot}
+	if (origin !== toapisOrigin || key.provider !== "toapis") return sql`0`;
+	return sql`(${currentCredential} AND EXISTS(SELECT 1 FROM provider_inventory i
+		WHERE i.provider=c.provider AND i.origin=${origin} AND i.scope=${scope} AND i.revision=c.revision
 		AND i.outcome='succeeded' AND i.checked_at<=${now} AND i.checked_at>${now - inventoryFreshMs}
-		AND EXISTS(SELECT 1 FROM json_each(i.models) WHERE json_each.value=${key.model}))
-		OR (NOT EXISTS(SELECT 1 FROM ${snapshot}) AND ${evidence})))`;
+		AND EXISTS(SELECT 1 FROM json_each(i.models) WHERE json_each.value=${key.model})))`;
 }
 
 /**
@@ -108,11 +106,9 @@ export async function inventoryAccess(
 	{ origin, scope, key, readable }: AccessQuery & { readable: number | null },
 	now: number,
 ): Promise<ModelAccess> {
-	const row = await tx.get<{
-		revision: number;
-		seedream: number;
-	}>(sql`SELECT c.revision, c.seedream FROM provider_credential c
-		WHERE c.provider='toapis' AND c.ciphertext IS NOT NULL`);
+	const row = await tx.get<{ revision: number }>(
+		sql`SELECT c.revision FROM provider_credential c WHERE ${currentCredential}`,
+	);
 	const revision = row && row.revision === readable ? row.revision : null;
 	return resolveAccess(
 		key,
@@ -120,7 +116,6 @@ export async function inventoryAccess(
 		{
 			revision,
 			snapshot: revision === null ? null : await currentSnapshot(tx, origin, scope),
-			seedream: row?.seedream === 1,
 		},
 		now,
 	);

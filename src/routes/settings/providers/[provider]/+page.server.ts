@@ -1,6 +1,15 @@
 import { error, fail, type RequestEvent } from "@sveltejs/kit";
-import { providerIds, providerStorageRepairMessage } from "#lib/shared/providers/connections.ts";
-import type { Actions } from "./$types";
+import {
+	providerIds,
+	providerStorageRepairMessage,
+	type ToapisConsent,
+} from "#lib/shared/providers/connections.ts";
+import { toapisOrigin } from "#lib/shared/providers/toapis-origin.ts";
+import type { Actions, PageServerLoad } from "./$types";
+
+export const load = (async ({ locals, params }) => ({
+	toapis: params.provider === "toapis" ? await locals.studio.providers.toapisConnection() : null,
+})) satisfies PageServerLoad;
 
 const messages = {
 	"job-warning": {
@@ -35,6 +44,35 @@ const messages = {
 	},
 } as const;
 
+function formNumber(data: FormData, name: string) {
+	const entries = data.getAll(name);
+	const value = entries[0];
+	if (entries.length !== 1 || typeof value !== "string" || !/^(0|[1-9]\d*)$/.test(value))
+		return null;
+	const number = Number(value);
+	return Number.isSafeInteger(number) ? number : null;
+}
+
+function toapisConsent(data: FormData): ToapisConsent | undefined {
+	const revision = formNumber(data, "revision");
+	if (
+		data.getAll("origin").length !== 1 ||
+		data.get("origin") !== toapisOrigin ||
+		revision === null
+	)
+		return;
+	if (!data.has("legacyJobs") && !data.has("replaceLegacy"))
+		return { origin: toapisOrigin, revision };
+	const legacyJobs = formNumber(data, "legacyJobs");
+	if (
+		legacyJobs === null ||
+		data.getAll("replaceLegacy").length !== 1 ||
+		data.get("replaceLegacy") !== "yes"
+	)
+		return;
+	return { origin: toapisOrigin, revision, legacyJobs };
+}
+
 async function changeConnection(
 	{ locals, params, request }: RequestEvent<{ provider: string }>,
 	operation: "connect" | "remove",
@@ -45,6 +83,16 @@ async function changeConnection(
 	const data = await request.formData();
 	if (data.has("provider") && data.get("provider") !== provider)
 		error(400, "This form belongs to another provider. Reload Settings and try again.");
+	let consent: ToapisConsent | undefined;
+	if (operation === "connect" && provider === "toapis") {
+		consent = toapisConsent(data);
+		if (!consent)
+			return fail(409, {
+				provider,
+				outcome: "superseded" as const,
+				message: "Reload Settings and review the ToAPIs connection before entering your key.",
+			});
+	}
 	const warningSeen = data.get("jobWarning") === "seen";
 	if (!warningSeen && (await locals.studio.jobs.needsCredential(provider))) {
 		return fail(409, {
@@ -56,10 +104,14 @@ async function changeConnection(
 	const connections = locals.studio.providers;
 	const outcome =
 		operation === "connect"
-			? await connections.connect(provider, data.get("key"), warningSeen)
+			? await connections.connect(provider, data.get("key"), warningSeen, consent)
 			: await connections.remove(provider, warningSeen);
 	const result = messages[outcome];
-	const feedback = { provider, outcome, message: result.message };
+	const message =
+		consent && outcome === "job-warning"
+			? "Review the current jobs and confirm the key change again."
+			: result.message;
+	const feedback = { provider, outcome, message };
 	return "status" in result ? fail(result.status, feedback) : feedback;
 }
 

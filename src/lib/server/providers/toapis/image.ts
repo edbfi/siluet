@@ -1,3 +1,5 @@
+import { seedreamRoutes } from "../../../shared/media-catalog/registry";
+import { type ToapisOrigin, toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { type CheckFetch, isRecord } from "../connection-check";
 import {
 	decimalText,
@@ -14,7 +16,11 @@ import {
 } from "../image-job";
 import { queryLimit, submitThrottled } from "./rate-limits";
 
-const endpoint = "https://toapis.com/v1/images/generations";
+const path = seedreamRoutes.toapis.path;
+const endpoint = `${toapisOrigin}${path}`;
+
+/** Status reads keep the origin authenticated with the job's original credential revision. */
+export type ToapisJobCredential = { readonly key: string; readonly origin: ToapisOrigin };
 
 const states = new Map<unknown, TaskState>([
 	["pending", "waiting"],
@@ -182,11 +188,15 @@ export function createToapisImage(read: CheckFetch = fetch) {
 			return reason ? { kind: "rejected", reason } : { kind: "unknown" };
 		},
 		// https://docs.toapis.com/docs/en/api-reference/tasks/image-status
-		async status(key: string, taskId: string, set?: ToapisSetResult): Promise<TaskObservation> {
+		async status(
+			{ key, origin }: ToapisJobCredential,
+			taskId: string,
+			set?: ToapisSetResult,
+		): Promise<TaskObservation> {
 			if (!isTaskId(taskId)) return { kind: "paused", reason: "missing-task", retryAfter: null };
 			const { ok, status, body, retryAfter, category, remaining, reset } = await requestImageJson(
 				read,
-				`${endpoint}/${taskId}`,
+				`${origin}${path}/${taskId}`,
 				key,
 			);
 			const quota = queryLimit(category, remaining, reset);

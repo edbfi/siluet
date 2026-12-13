@@ -11,6 +11,7 @@ import type { DraftInput, ResolvedDraft } from "./draft-identity";
 import type { DraftTerms } from "./numbered-copies";
 import type { PendingReview } from "./pending";
 import type { DispatchSlot } from "./request";
+import { uploadEndpoint } from "./transfer";
 
 export type Composer = { composer: string; revision: number; attachments: readonly string[] };
 export type AcceptedComposer = Composer & { terms: DraftTerms; acceptUploadCost: boolean };
@@ -143,7 +144,7 @@ export function fileDraft(
 			role,
 			attachment: editor.attachments[file++],
 			profile,
-			uploadContract: profile,
+			uploadContract: provider === "toapis" ? uploadEndpoint(provider, slot.stage.mime) : profile,
 		};
 	});
 	if (file !== editor.attachments.length) return null;

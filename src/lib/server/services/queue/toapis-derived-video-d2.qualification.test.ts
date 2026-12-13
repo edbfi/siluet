@@ -19,7 +19,7 @@ import { createDerivedVideoQueue, parseDerivedVideoRequest } from "./derived-vid
 const model = "seedance-2-mini";
 const taskId = "task_mini_1";
 const credential = "fixture-mini-key";
-const endpoint = "https://toapis.com/v1/videos/generations";
+const endpoint = "https://api.toapis.com/v1/videos/generations";
 const cdnHost = "cdn.example.net";
 const resultUrl = "https://cdn.example.net/mini.mp4?sig=mini-result-fixture";
 const frameHost = "mini-frames.example.com";
@@ -120,7 +120,7 @@ beforeEach(async () => {
 	await providerStore(db).save("toapis", credential, now, false, 0);
 	await db.use((c) =>
 		c.run(sql`INSERT INTO provider_inventory VALUES
-		('toapis','https://toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([model])})`),
+		('toapis','https://api.toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([model])})`),
 	);
 });
 afterEach(async () => {

@@ -356,7 +356,10 @@ export async function connectProvider(page: Page, origin: string, provider: stri
 		`${origin}/settings/providers/${provider}?/connect`,
 		{
 			headers: { origin, "x-sveltekit-action": "true" },
-			form: { provider, key },
+			form:
+				provider === "toapis"
+					? { provider, key, origin: "https://api.toapis.com", revision: "0" }
+					: { provider, key },
 		},
 	);
 	expect(response.ok()).toBe(true);

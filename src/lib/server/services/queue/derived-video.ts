@@ -25,6 +25,7 @@ import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { poyoRateKey } from "../../../shared/pricing/poyo-feed";
 import { accessBinding, accessLine, type ModelAccess } from "../../../shared/providers/inventory";
+import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import {
 	buildDerivedVideoBody,
 	buildToapisDerivedVideoBody,
@@ -76,7 +77,6 @@ import { wanGuidanceMaker, wanGuidancePins } from "../../providers/poyo/wan-guid
 import { containerNoteProblem } from "../../providers/toapis/container-notes";
 import { countNoteProblem } from "../../providers/toapis/count-notes";
 import { happyWanEvidenceProblem } from "../../providers/toapis/happywan";
-import { defaultModelListOrigin } from "../../providers/toapis/model-list";
 import { museBodyProblem } from "../../providers/toapis/muse";
 import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
@@ -427,7 +427,7 @@ export type DerivedVideoOptions = {
 	readonly now?: () => number;
 	/** The pricing feeds a quote reads: the studio's cached or bundled pair by default. */
 	readonly feeds?: (now: number) => Promise<PricingFeeds>;
-	readonly inventory?: Pick<Inventory, "review" | "origin">;
+	readonly inventory?: Pick<Inventory, "review">;
 	/** Saves each new claim's prompt, and stops admission at shutdown. */
 	readonly prompts?: PromptClaims;
 	readonly drafts?: QueueDrafts;
@@ -461,7 +461,6 @@ export async function createDerivedVideoQueue(
 	/** Shutdown has stopped admission; nothing was claimed or sent. */
 	const closing = { error: "closing" } as const;
 	const stale = { error: "stale" } as const;
-	const origin = inventory?.origin ?? defaultModelListOrigin;
 	/** derived-video-review-v1 signs what a submit carries, so a claimed Review replays without its row. */
 	const signature = (id: string, terms: string, owner: string, live: DerivedVideoRequest) =>
 		sign("derived-video-review-v1", id, terms, owner, live.key, live.draft, 1, 0);
@@ -555,6 +554,7 @@ export async function createDerivedVideoQueue(
 					)
 				: sign(
 						"derived-video-terms-v1",
+						toapisOrigin,
 						accessBinding(evidence.access),
 						quote,
 						requiresConsent,
@@ -577,7 +577,11 @@ export async function createDerivedVideoQueue(
 			return { provider: "poyo", record: await tx.get<PoyoVideoAccess>(poyoAccessQuery) };
 		return {
 			provider: "toapis",
-			access: await inventoryAccess(tx, { origin, scope: "video", key, readable }, time),
+			access: await inventoryAccess(
+				tx,
+				{ origin: toapisOrigin, scope: "video", key, readable },
+				time,
+			),
 			skipped: false,
 		};
 	}

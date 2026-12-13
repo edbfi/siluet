@@ -76,7 +76,7 @@ beforeEach(async () => {
 	await db.use(async (conn) => {
 		await conn.run(sql`UPDATE image_review_key SET secret=${"ab".repeat(32)} WHERE singleton=1`);
 		await recordSnapshot(conn, {
-			origin: "https://toapis.com",
+			origin: "https://api.toapis.com",
 			scope: "image",
 			revision: 1,
 			generation: 1,

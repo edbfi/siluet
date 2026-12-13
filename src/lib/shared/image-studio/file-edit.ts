@@ -1,6 +1,7 @@
 import { fileDispatchLimit } from "../activity/activity";
 import type { ImageTransform, MediaDescriptor } from "../media-staging/descriptor";
 import { utcTime } from "../providers/inventory";
+import { toapisOrigin } from "../providers/toapis-origin";
 import { editDisclosure } from "./edit-disclosure";
 import {
 	capitalised,
@@ -21,10 +22,10 @@ export const filePlaceholder = "https://upload-placeholder.example.org/reference
 
 /** The placeholder a file slot's URL takes until its upload returns a hosted URL. */
 export const slotPlaceholder = (position: number) => `${filePlaceholder}#${position}`;
-export const fileUploadRoutes = {
+export const fileUploadRoutes = Object.freeze({
 	poyo: "https://api.poyo.ai/api/common/upload/stream",
-	toapis: "https://toapis.com/v1/uploads/images",
-};
+	toapis: `${toapisOrigin}/v1/uploads/images`,
+});
 export const fileByteLimit = { poyo: 10_000_000, toapis: 30_000_000 };
 export const imageFileExtension = {
 	"image/jpeg": "jpg",

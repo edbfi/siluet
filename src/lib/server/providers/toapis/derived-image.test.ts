@@ -25,7 +25,7 @@ for (const model of ["minimax-h3-image", "gpt-image-2.5-flare"]) {
 		if (!row) throw new Error(model);
 		const draft = { ...createDerivedDraft(row), prompt: "Morning light" };
 		const request = buildToapisDerivedTemplate(row, draft);
-		expect(request.url).toBe("https://toapis.com/v1/images/generations");
+		expect(request.url).toBe("https://api.toapis.com/v1/images/generations");
 		expect(request.body).toMatchObject({ model, prompt: draft.prompt, disable_nsfw: false });
 		expect(request.body).not.toHaveProperty("input");
 		for (const [name, value] of Object.entries(draft.options))
@@ -99,132 +99,116 @@ test("derived prices use the model's exact ToAPIs billing dimensions and referen
 	expect(quote("grok-image-2.0", { resolution: "1k" })).toMatchObject({ status: "unknown" });
 });
 
-test("Nano Banana 3 admits text on both editions but reference edits only on Standard", async () => {
+test("Nano Banana 3 Official has neither text nor edit admission on the current origin", () => {
+	for (const operation of ["text-to-image", "reference-image-edit"] as const) {
+		const key = {
+			provider: "toapis",
+			route: "POST /v1/images/generations",
+			model: "gemini-nano-banana-3-official",
+			operation,
+		} as const;
+		expect(toapisQueueRowFor(key)).toBeUndefined();
+		expect(toapisSchemas(key)).toBeUndefined();
+		expect(toapisImageContract(key)).toBeUndefined();
+	}
+});
+
+test("Nano Banana 3 Standard admits text and reference edits", async () => {
 	const { parseDerivedRequest, validDerivedBody } = await import("../../services/queue/derived");
-	for (const [model, tier, resolution, generationSize] of [
-		["gemini-nano-banana-3", "metadata.resolution", { metadata: { resolution: "4K" } }, "1:1"],
-		[
-			"gemini-nano-banana-3-official",
-			"quality",
-			{ quality: "4K", metadata: { grounding: "none" } },
-			"auto",
-		],
-	] as const) {
-		const key = { provider: "toapis", route: "POST /v1/images/generations", model } as const;
-		for (const operation of ["text-to-image", "reference-image-edit"] as const) {
-			const operationKey = { ...key, operation };
-			const row = toapisQueueRowFor(operationKey);
-			if (model === "gemini-nano-banana-3-official" && operation === "reference-image-edit") {
-				expect(row).toBeUndefined();
-				expect(toapisSchemas(operationKey)).toBeUndefined();
-				expect(toapisImageContract(operationKey)).toBeUndefined();
-				continue;
-			}
-			if (!row) throw new Error(`Missing ${model} ${operation}`);
-			const edit = operation === "reference-image-edit";
-			const image_urls = Array.from(
-				{ length: 14 },
-				(_, index) => `https://images.example.com/${index}.webp`,
-			);
-			const draft = {
-				...createDerivedDraft(row, "Morning light"),
-				...(edit && { references: image_urls.map((url) => ({ kind: "url" as const, url })) }),
-			};
-			const request = { draft, operationKey, count: 1, retryLimit: 0, acceptUnknown: true };
-			const outgoing = parseDerivedRequest(request)?.request;
-			const schemas = toapisSchemas(operationKey);
-			if (outgoing?.url !== "https://toapis.com/v1/images/generations" || !schemas)
-				throw new Error(`Invalid default for ${model} ${operation}`);
-			const body = {
-				model,
-				prompt: draft.prompt,
-				size: edit ? "auto" : generationSize,
-				background: "auto",
-				n: 1,
-				disable_nsfw: false,
-				...resolution,
-				...(edit && { image_urls }),
-			};
-			expect<unknown>(outgoing.body).toEqual(body);
-			const personGeneration = "metadata.personGeneration";
-			const withOptions = (options: DerivedDraft["options"]) =>
+	const model = "gemini-nano-banana-3";
+	const key = { provider: "toapis", route: "POST /v1/images/generations", model } as const;
+	for (const operation of ["text-to-image", "reference-image-edit"] as const) {
+		const operationKey = { ...key, operation };
+		const row = toapisQueueRowFor(operationKey);
+		if (!row) throw new Error(`Missing ${model} ${operation}`);
+		const edit = operation === "reference-image-edit";
+		const image_urls = Array.from(
+			{ length: 14 },
+			(_, index) => `https://images.example.com/${index}.webp`,
+		);
+		const draft = {
+			...createDerivedDraft(row, "Morning light"),
+			...(edit && { references: image_urls.map((url) => ({ kind: "url" as const, url })) }),
+		};
+		const request = { draft, operationKey, count: 1, retryLimit: 0, acceptUnknown: true };
+		const outgoing = parseDerivedRequest(request)?.request;
+		const schemas = toapisSchemas(operationKey);
+		if (outgoing?.url !== "https://api.toapis.com/v1/images/generations" || !schemas)
+			throw new Error(`Invalid default for ${model} ${operation}`);
+		const body = {
+			model,
+			prompt: draft.prompt,
+			size: edit ? "auto" : "1:1",
+			background: "auto",
+			n: 1,
+			disable_nsfw: false,
+			metadata: { resolution: "4K" },
+			...(edit && { image_urls }),
+		};
+		expect<unknown>(outgoing.body).toEqual(body);
+		const personGeneration = "metadata.personGeneration";
+		const withOptions = (options: DerivedDraft["options"]) =>
+			parseDerivedRequest({
+				...request,
+				draft: { ...draft, options: { ...draft.options, ...options } },
+			});
+		for (const choice of ["ALLOW_ALL", "ALLOW_ADULT", "ALLOW_NONE"])
+			expect(withOptions({ [personGeneration]: choice })).toBeNull();
+		const refusedOptions: DerivedDraft["options"][] = [
+			{ "metadata.resolution": "8K" },
+			{ size: "9:21" },
+			{ size: "1024x1024" },
+			{ background: "solid" },
+			{ [personGeneration]: "everyone" },
+		];
+		for (const options of refusedOptions) expect(withOptions(options)).toBeNull();
+		if (edit) {
+			expect<unknown>(withOptions({ size: "16:9" })?.request?.body).toEqual({
+				...body,
+				size: "16:9",
+			});
+			expect(row.references?.file?.maxBytes).toBe(20_000_000);
+			expect(parseDerivedRequest({ ...request, draft: { ...draft, references: [] } })).toBeNull();
+			expect(
 				parseDerivedRequest({
 					...request,
-					draft: { ...draft, options: { ...draft.options, ...options } },
-				});
-			for (const choice of ["ALLOW_ALL", "ALLOW_ADULT", "ALLOW_NONE"]) {
-				const selected = withOptions({ [personGeneration]: choice });
-				if (model === "gemini-nano-banana-3-official") {
-					expect(selected?.request?.body).toEqual({
-						...body,
-						metadata: { ...resolution.metadata, personGeneration: choice },
-					});
-				} else {
-					expect(selected).toBeNull();
-				}
-			}
-			const refusedOptions: DerivedDraft["options"][] = [
-				{ [tier]: "8K" },
-				{ size: "9:21" },
-				{ size: "1024x1024" },
-				{ background: "solid" },
-				{ [personGeneration]: "everyone" },
-			];
-			for (const options of refusedOptions) expect(withOptions(options)).toBeNull();
-			if (edit) {
-				expect<unknown>(withOptions({ size: "16:9" })?.request?.body).toEqual({
-					...body,
-					size: "16:9",
-				});
-				expect(row.references?.file?.maxBytes).toBe(20_000_000);
-				expect(parseDerivedRequest({ ...request, draft: { ...draft, references: [] } })).toBeNull();
-				expect(
-					parseDerivedRequest({
-						...request,
-						draft: {
-							...draft,
-							references: [
-								...(draft.references ?? []),
-								{ kind: "url", url: "https://images.example.com/extra.png" },
-							],
-						},
-					}),
-				).toBeNull();
-			}
-			const injections: DerivedDraft["options"][] = [
-				{ n: 2 },
-				{ n: "1" },
-				...(!edit ? [{ image_urls: [image_urls[0]] }] : []),
-				{ task: "svg_layering" },
-				{ task: "upscale" },
-				{ mask_url: image_urls[0] },
-				{ previous_task_id: "tsk_img_earlier" },
-				{ client_business_id: "local_id" },
-				{
-					metadata: {
-						...resolution.metadata,
-						personGeneration:
-							model === "gemini-nano-banana-3-official" ? "everyone" : "ALLOW_ADULT",
+					draft: {
+						...draft,
+						references: [
+							...(draft.references ?? []),
+							{ kind: "url", url: "https://images.example.com/extra.png" },
+						],
 					},
-				},
-				{ metadata: { imageOutputOptions: { mimeType: "image/jpeg" } } },
-			];
-			for (const injection of injections)
-				expect(
-					validDerivedBody(operationKey, schemas, {
-						...outgoing,
-						body: { ...outgoing.body, ...injection },
-					}),
-				).toBe(false);
-			for (const forbidden of ["mask-image-edit", "image-upscaling", "text-to-svg"])
-				expect(
-					parseDerivedRequest({
-						...request,
-						operationKey: { ...key, operation: forbidden },
-						draft: { ...draft, operation: forbidden },
-					}),
-				).toBeNull();
+				}),
+			).toBeNull();
 		}
+		const injections: DerivedDraft["options"][] = [
+			{ n: 2 },
+			{ n: "1" },
+			...(!edit ? [{ image_urls: [image_urls[0]] }] : []),
+			{ task: "svg_layering" },
+			{ task: "upscale" },
+			{ mask_url: image_urls[0] },
+			{ previous_task_id: "tsk_img_earlier" },
+			{ client_business_id: "local_id" },
+			{ metadata: { resolution: "4K", personGeneration: "ALLOW_ADULT" } },
+			{ metadata: { imageOutputOptions: { mimeType: "image/jpeg" } } },
+		];
+		for (const injection of injections)
+			expect(
+				validDerivedBody(operationKey, schemas, {
+					...outgoing,
+					body: { ...outgoing.body, ...injection },
+				}),
+			).toBe(false);
+		for (const forbidden of ["mask-image-edit", "image-upscaling", "text-to-svg"])
+			expect(
+				parseDerivedRequest({
+					...request,
+					operationKey: { ...key, operation: forbidden },
+					draft: { ...draft, operation: forbidden },
+				}),
+			).toBeNull();
 	}
 });
 
@@ -286,7 +270,7 @@ test("Seedream 5.0 Lite pins its model and one output for edits with 1–14 refe
 	expect(edit(1)?.request?.body).toMatchObject({ model, n: 1 });
 	expect(edit(1, { "metadata.tools": "web_search" })).toBeNull();
 	const request = edit(14, { seed: 2147483647 })?.request;
-	if (request?.url !== "https://toapis.com/v1/images/generations") throw new Error(model);
+	if (request?.url !== "https://api.toapis.com/v1/images/generations") throw new Error(model);
 	expect(request.body).toMatchObject({ model, n: 1, seed: 2147483647, disable_nsfw: false });
 	expect(request.body.image_urls).toHaveLength(14);
 	const changes: DerivedDraft["options"][] = [
@@ -300,12 +284,12 @@ test("Seedream 5.0 Lite pins its model and one output for edits with 1–14 refe
 		).toBe(false);
 });
 
-test("all 75 ToAPIs image rows accept their start, reject unknown options and queue on their own route", async () => {
+test("all 74 ToAPIs image rows accept their start, reject unknown options and queue on their own route", async () => {
 	const { toapisQueueRows } = await import("../../../shared/media-catalog/image-queue");
 	const { queueImageRows } = await import("../../../shared/media-catalog/picker");
 	const { parseDerivedRequest } = await import("../../services/queue/derived");
 	const queued = queueImageRows.filter((row) => row.provider === "toapis").map((row) => row.model);
-	expect(toapisQueueRows).toHaveLength(75);
+	expect(toapisQueueRows).toHaveLength(74);
 	for (const row of toapisQueueRows) {
 		const draft = {
 			...createDerivedDraft(row, "Morning light"),

@@ -1,4 +1,5 @@
 import { flashEditOperation, seedanceOperation } from "../../../shared/media-catalog/registry";
+import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { type CheckFetch, isRecord } from "../connection-check";
 import {
 	decimalText,
@@ -10,11 +11,11 @@ import {
 	type TaskObservation,
 	type TaskState,
 } from "../image-job";
-import { expiry } from "./image";
+import { expiry, type ToapisJobCredential } from "./image";
 import { queryLimit, submitThrottled } from "./rate-limits";
 
-export const toapisVideoSubmitUrl = "https://toapis.com/v1/videos/generations";
-const endpoint = toapisVideoSubmitUrl;
+const path = "/v1/videos/generations";
+export const toapisVideoSubmitUrl = `${toapisOrigin}${path}` as const;
 const states = new Map<unknown, TaskState>([
 	["queued", "waiting"],
 	["in_progress", "running"],
@@ -143,7 +144,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			statuses?: readonly string[],
 		): Promise<Submission> {
 			const payload = business === null ? body : { ...body, client_business_id: business };
-			const response = await requestImageJson(read, endpoint, key, {
+			const response = await requestImageJson(read, toapisVideoSubmitUrl, key, {
 				method: "POST",
 				body: payload,
 			});
@@ -174,7 +175,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 		 * container a paid check settled holds a completed item whose `format` is not MP4.
 		 */
 		async status(
-			key: string,
+			{ key, origin }: ToapisJobCredential,
 			business: string | null,
 			taskId: string | null,
 			expectedModel: string = seedanceOperation.key.model,
@@ -190,7 +191,11 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 		): Promise<Observation> {
 			const id = taskId ?? business;
 			if (id === null) return { kind: "paused", reason: "unknown-status", retryAfter: null };
-			const response = await requestImageJson(read, `${endpoint}/${encodeURIComponent(id)}`, key);
+			const response = await requestImageJson(
+				read,
+				`${origin}${path}/${encodeURIComponent(id)}`,
+				key,
+			);
 			const limits = {
 				retryAfter: response.retryAfter,
 				...queryLimit(response.category, response.remaining, response.reset),

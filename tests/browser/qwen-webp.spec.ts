@@ -16,7 +16,7 @@ import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
 import { uploadConsent } from "./edit-studio-fixture";
-import { claimOwner, ownerRequest } from "./owner-session";
+import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
@@ -38,11 +38,7 @@ async function setup(page: Page, studio: Awaited<ReturnType<typeof startStudio>>
 	await expect.poll(studio.token).not.toBe("");
 	await claimOwner(page, studio, crypto.randomUUID());
 	const origin = studio.origin.origin;
-	const response = await ownerRequest(page).post(`${origin}/settings/providers/toapis?/connect`, {
-		headers: { origin, accept: "text/html" },
-		form: { provider: "toapis", key: providerFixtureKeys.toapis },
-	});
-	expect(response.ok()).toBe(true);
+	await connectProvider(page, origin, "toapis", providerFixtureKeys.toapis);
 	return origin;
 }
 

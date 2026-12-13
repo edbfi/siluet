@@ -1,5 +1,6 @@
 import { fileUploadRoutes, neutralFilename } from "../../../shared/image-studio/file-edit";
 import type { SeedreamProvider } from "../../../shared/image-studio/seedream-options";
+import { seedreamRoutes } from "../../../shared/media-catalog/registry";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import type { CheckFetch } from "../../providers/connection-check";
 import { filePost } from "../../providers/file-post";
@@ -13,7 +14,7 @@ import { interpretToapisUpload, toapisAudioUploadUrl } from "../../providers/toa
 import {
 	createToapisVideo,
 	type ToapisVideoBody,
-	type toapisVideoSubmitUrl,
+	toapisVideoSubmitUrl,
 } from "../../providers/toapis/video";
 import { answeredEarly, UploadTransportError } from "../../providers/upload-post";
 import { transportOutcome } from "./upload-policy";
@@ -23,6 +24,14 @@ const chunkBytes = 65_536;
 
 export const uploadEndpoint = (provider: SeedreamProvider, mime: UploadFile["mime"]) =>
 	mime === "audio/wav" && provider === "toapis" ? toapisAudioUploadUrl : fileUploadRoutes[provider];
+
+/** Check the filled wire URL against the same fixed route before either dispatcher pins it. */
+export function fileSubmitEndpoint(provider: SeedreamProvider, video: true | "toapis" | undefined) {
+	if (video === "toapis") return provider === "toapis" ? toapisVideoSubmitUrl : null;
+	if (video) return provider === "poyo" ? poyoVideoSubmitUrl : null;
+	const route = seedreamRoutes[provider];
+	return route.origin + route.path;
+}
 
 const uploadFilename = (mime: UploadFile["mime"]) =>
 	mime === "audio/wav" ? "reference.wav" : neutralFilename(mime);
@@ -96,6 +105,7 @@ export async function uploadFile(
 	try {
 		const response = await read(url, {
 			method: "POST",
+			redirect: "error",
 			headers: {
 				Authorization: `Bearer ${key}`,
 				"content-type": `multipart/form-data; boundary=${boundary}`,

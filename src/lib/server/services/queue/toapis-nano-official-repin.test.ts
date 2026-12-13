@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
-import { toapisQueueRows, toapisSchemas } from "../../../../../scripts/media-catalog/toapis-derive";
+import {
+	toapisContractRow,
+	toapisQueueRows,
+	toapisSchemas,
+} from "../../../../../scripts/media-catalog/toapis-derive";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
 import { derivedWording } from "../../../shared/image-studio/catalog-review";
@@ -45,13 +49,14 @@ function prior(operation: keyof typeof priorContracts) {
 		markdownSha256: "b30814bcc58150175494b225eea4e62c0567d149a23019e3da9381790a4f612b",
 		edit: { ...page.edit, hold: undefined },
 	};
-	const row = toapisQueueRows([previous]).find(
-		(candidate) => candidate.key.operation === operation,
-	);
-	if (!row) throw new Error("Missing prior Official row.");
-	const schemas = toapisSchemas(row, previous);
+	return historical(previous, operation, priorContracts[operation]);
+}
+
+function historical(guide: typeof page, operation: keyof typeof priorContracts, digest: string) {
+	const row = toapisContractRow(guide, model, operation);
+	const schemas = toapisSchemas(row, guide);
 	const contract = createHash("sha256").update(canonicalJson({ row, schemas })).digest("hex");
-	expect(contract).toBe(priorContracts[operation]);
+	expect(contract).toBe(digest);
 	return {
 		row,
 		options: {
@@ -60,6 +65,14 @@ function prior(operation: keyof typeof priorContracts) {
 		},
 	};
 }
+
+// The final text offer before the origin hold. Its per-row digest predates the new projection.
+const december12 = () =>
+	historical(
+		page,
+		"text-to-image",
+		"487ef6c5bc96ff1efb4524f471f5efd9ccf310da9a5bae8261d6c9a0352086d6",
+	);
 
 async function harness(model = page.models[0], rejection?: string) {
 	const directory = await createOwnerDirectory();
@@ -74,7 +87,7 @@ async function harness(model = page.models[0], rejection?: string) {
 	await providerStore(db).save("toapis", "offline-official-nano-key", now, false, 0);
 	await db.use((conn) =>
 		recordSnapshot(conn, {
-			origin: "https://toapis.com",
+			origin: "https://api.toapis.com",
 			scope: "image",
 			revision: 1,
 			generation: 1,
@@ -106,7 +119,7 @@ async function harness(model = page.models[0], rejection?: string) {
 					});
 				}
 				const id = String(url).split("/").at(-1);
-				expect(url).toBe(`https://toapis.com/v1/images/generations/${id}`);
+				expect(url).toBe(`https://api.toapis.com/v1/images/generations/${id}`);
 				return Response.json({
 					id,
 					model,
@@ -197,12 +210,13 @@ test.each(["gemini-nano-banana-2.1-official", model])(
 		const h = await harness(id, `${echo}: ${instruction}`);
 		const sentinel = sentinelPrompts(h.db);
 		try {
-			const row = toapisQueueRows().find(
-				({ key }) => key.model === id && key.operation === "text-to-image",
-			);
+			const previous = id === model ? december12() : undefined;
+			const row =
+				previous?.row ??
+				toapisQueueRows().find(({ key }) => key.model === id && key.operation === "text-to-image");
 			if (!row) throw new Error("Missing Official row.");
 			const draft = createDerivedDraft(row, prompt);
-			const queue = await h.queue({ prompts: sentinel.claims });
+			const queue = await h.queue({ ...previous?.options, prompts: sentinel.claims });
 			const request = (value: string, token?: string, acceptUnknown = !!token) => {
 				const parsed = parseDerivedRequest(
 					{
@@ -213,7 +227,7 @@ test.each(["gemini-nano-banana-2.1-official", model])(
 						retryLimit: 0,
 						acceptUnknown,
 					},
-					token ? "submit" : "review",
+					token || previous ? "submit" : "review",
 				);
 				if (!parsed) throw new Error("Invalid Official request.");
 				return parsed;
@@ -306,21 +320,22 @@ test.each(["text-to-image", "reference-image-edit"] as const)(
 			});
 			await h.restart();
 			const after = await h.queue();
-			expect(derivedImageContract(row.key)).not.toBe(priorContracts[operation]);
+			expect(derivedImageContract(row.key)).toBeUndefined();
 			expect(await after.submit(h.scope.owner, click(first.token))).toEqual(claimed);
 			expect(await h.finish(claimed.jobId)).toMatchObject({ state: "completed", library: "saved" });
 			expect((await imageJobStore(h.db).get(claimed.jobId))?.contract).toBe(contract);
 			expect(h.downloads).toHaveLength(1);
-			const stale = await after.submit(h.scope.owner, click(unused.token));
-			expect(stale).toMatchObject({ error: "stale" });
+			expect(await after.submit(h.scope.owner, click(unused.token))).toEqual({ error: "stale" });
+			expect(parseDerivedRequest(raw, "review")).toBeNull();
+			expect(await after.review(h.scope.owner, click())).toEqual({ error: "invalid" });
 			expect(await imageJobStore(h.db).list()).toHaveLength(1);
 			expect(h.posts).toHaveLength(1);
-			if (edit) {
-				expect(stale).toEqual({ error: "stale" });
-				expect(parseDerivedRequest(raw, "review")).toBeNull();
-				expect(await after.review(h.scope.owner, click())).toEqual({ error: "invalid" });
-				return;
-			}
+			if (edit) return;
+
+			// Replay the intervening re-pin with its own schemas, then remove that offer too.
+			const repin = december12();
+			const pinned = await h.queue(repin.options);
+			const stale = await pinned.submit(h.scope.owner, click(unused.token));
 			if (!("review" in stale)) throw new Error("Text Review not renewed.");
 			const { review } = stale;
 			expect(review.wording.samePath).toContain("2026-12-12 (bbcfc6f)");
@@ -331,7 +346,7 @@ test.each(["text-to-image", "reference-image-edit"] as const)(
 			expect(review.wording.gallery).toContain(
 				"ToAPIs can still charge you and Gallery saves none",
 			);
-			expect(await after.submit(h.scope.owner, click(review.token, false))).toEqual({
+			expect(await pinned.submit(h.scope.owner, click(review.token, false))).toEqual({
 				error: "invalid",
 			});
 			const noTransfer = " Siluet won’t download them or resubmit automatically.";
@@ -341,6 +356,7 @@ test.each(["text-to-image", "reference-image-edit"] as const)(
 				{ priceNotes: [] },
 			]) {
 				const changed = await h.queue({
+					...repin.options,
 					wording: (row, options) => ({ ...derivedWording(row, options), ...change }),
 				});
 				expect(await changed.submit(h.scope.owner, click(review.token))).toMatchObject({
@@ -349,7 +365,9 @@ test.each(["text-to-image", "reference-image-edit"] as const)(
 			}
 			expect(await imageJobStore(h.db).list()).toHaveLength(1);
 			expect(h.posts).toHaveLength(1);
-			const fresh = await after.submit(h.scope.owner, click(review.token));
+			const unusedPinned = await pinned.review(h.scope.owner, click());
+			if (!("token" in unusedPinned)) throw new Error("Missing December 12 Review.");
+			const fresh = await pinned.submit(h.scope.owner, click(review.token));
 			if (!("jobId" in fresh)) throw new Error("No fresh claim.");
 			expect(h.posts[1]).toEqual({
 				model,
@@ -361,6 +379,13 @@ test.each(["text-to-image", "reference-image-edit"] as const)(
 				disable_nsfw: false,
 				n: 1,
 			});
+			await h.restart();
+			const current = await h.queue();
+			expect(await current.submit(h.scope.owner, click(review.token))).toEqual(fresh);
+			expect(await current.submit(h.scope.owner, click(unusedPinned.token))).toEqual({
+				error: "stale",
+			});
+			expect(await imageJobStore(h.db).list()).toHaveLength(2);
 			expect(await h.finish(fresh.jobId, 2)).toMatchObject({
 				state: "completed",
 				library: "unsupported",

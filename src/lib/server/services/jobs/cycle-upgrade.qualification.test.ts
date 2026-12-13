@@ -140,8 +140,9 @@ test("after an upgrade, legacy and in-flight jobs read only in open spans; ended
 			throw new Error("The replay did not settle.");
 		}
 		try {
-			for (const provider of ["poyo", "toapis"] as const)
-				await providerStore(installation).save(provider, "fixture-key", now, true, 0);
+			const credentials = providerStore(installation);
+			await credentials.save("poyo", "fixture-key", now, true, 0);
+			await credentials.save("toapis", "fixture-key", now, true, 0, false, ["doubao-seedream-5-5"]);
 			const seeded = await installation.use((db) =>
 				db.all<ImageJob>(sql`SELECT * FROM image_job ORDER BY id`),
 			);

@@ -46,10 +46,11 @@ test("every derived image row sits in exactly one picker group: Queue when any o
 	expect(ofProvider(reviewOnlyImageRows, "poyo")).toHaveLength(39);
 	expect(queued).toContain("nano-banana-3");
 	const held = ofProvider(reviewOnlyImageRows, "toapis");
-	expect(held).toHaveLength(7);
+	expect(held).toHaveLength(8);
+	expect(held.some((row) => row.model === "gemini-nano-banana-3-official")).toBe(true);
 	expect(held.some((row) => row.model === "muse-image")).toBe(true);
 	const offered = ofProvider(queueImageRows, "toapis");
-	expect(offered).toHaveLength(36);
+	expect(offered).toHaveLength(35);
 	expect(offered.find((row) => row.model === "doubao-seedream-5-0-lite")?.queue).toEqual([
 		"text-to-image",
 		"reference-image-edit",

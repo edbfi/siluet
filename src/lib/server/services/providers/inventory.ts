@@ -1,12 +1,12 @@
 // Check again and the automatic Review check for the shared ToAPIs inventory snapshot
 // (docs/SPEC-catalog-engine.md "Shared ToAPIs inventory snapshot (G9)").
-import { seedreamRoutes } from "../../../shared/media-catalog/registry";
 import {
 	type InventoryKey,
 	type InventoryScope,
 	isFresh,
 	type ModelAccess,
 } from "../../../shared/providers/inventory";
+import { toapisOrigin as origin } from "../../../shared/providers/toapis-origin";
 import type { Installation } from "../../db/installation";
 import {
 	currentSnapshot,
@@ -32,7 +32,6 @@ const windowMs = 60_000;
 
 export type InventoryOptions = {
 	read?: CheckFetch;
-	origin?: string;
 	/** The check time recorded in a snapshot. */
 	now?: () => number;
 	/** The monotonic clock of the rate limit. */
@@ -42,18 +41,13 @@ export type InventoryOptions = {
 export function createInventory(
 	installation: Installation,
 	store: Pick<ReturnType<typeof providerStore>, "credential">,
-	{
-		read = fetch,
-		origin = seedreamRoutes.toapis.origin,
-		now = Date.now,
-		elapsed = () => performance.now(),
-	}: InventoryOptions = {},
+	{ read = fetch, now = Date.now, elapsed = () => performance.now() }: InventoryOptions = {},
 ) {
-	const list = readModelList(read, { origin });
+	const list = readModelList(read);
 	// Check again and the automatic check share three requests a minute per origin and scope.
 	const sent: Record<InventoryScope, number[]> = { image: [], video: [] };
 	const inFlight = new Map<string, Promise<InventoryCheck>>();
-	const saved = () => store.credential("toapis", undefined, "toapis-video");
+	const saved = (scope: InventoryScope) => store.credential("toapis", undefined, `toapis-${scope}`);
 
 	async function send(
 		scope: InventoryScope,
@@ -94,7 +88,7 @@ export function createInventory(
 		scope: InventoryScope,
 		mode: "manual" | "automatic" = "manual",
 	): Promise<InventoryCheck> {
-		const key = await saved();
+		const key = await saved(scope);
 		if (!key) return { outcome: "disconnected" };
 		const id = `${origin}\n${scope}\n${key.revision}`;
 		const joined = inFlight.get(id);
@@ -117,17 +111,16 @@ export function createInventory(
 	}
 
 	async function access(key: InventoryKey, scope: InventoryScope): Promise<ModelAccess> {
-		const readable = (await saved())?.revision ?? null;
+		const readable = (await saved(scope))?.revision ?? null;
 		return installation.use((db) => inventoryAccess(db, { origin, scope, key, readable }, now()));
 	}
 
 	return {
-		origin,
 		check,
 		access,
 		/** The saved key's snapshot of a scope and whether it is fresh, for Settings. */
 		async snapshot(scope: InventoryScope) {
-			const readable = await saved();
+			const readable = await saved(scope);
 			const time = now();
 			const snapshot = readable
 				? await installation.use((db) => currentSnapshot(db, origin, scope))
@@ -147,7 +140,10 @@ export function createInventory(
 			// A newer check or a key change may have answered first, so read what is saved now, and
 			// report an unreachable check only while the same stale snapshot is still the answer.
 			const after = await access(key, scope);
-			const unchanged = after.state === "stale" && after.checkedAt === current.checkedAt;
+			const unchanged =
+				after.state === "stale" &&
+				after.revision === current.revision &&
+				after.checkedAt === current.checkedAt;
 			return { access: after, skipped: checked.outcome === "skipped" && unchanged };
 		},
 	};

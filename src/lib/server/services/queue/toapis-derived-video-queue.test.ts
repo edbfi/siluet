@@ -5,7 +5,13 @@ import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-direct
 import { type Installation, openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
 import { createVideoAccess } from "../providers/video-access";
-import { createDerivedVideoQueue, parseDerivedVideoRequest } from "./derived-video";
+import {
+	createDerivedVideoQueue,
+	derivedVideoRows,
+	parseDerivedVideoRequest,
+	resolveQueueVideo,
+} from "./derived-video";
+import { reviewSigner } from "./review-signature";
 import type { VideoTarget } from "./video";
 
 const model = "seedance-2-mini";
@@ -38,7 +44,7 @@ afterEach(async () => {
 async function listModel() {
 	await db.use((c) =>
 		c.run(sql`INSERT INTO provider_inventory VALUES
-		('toapis','https://toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([model])})`),
+		('toapis','https://api.toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([model])})`),
 	);
 }
 function service(dispatched: VideoTarget[]) {
@@ -70,6 +76,26 @@ test("a ToAPIs catalog Review uses the exact video inventory and rechecks it in 
 	const offered = await queue.review("owner", parse());
 	if (!("token" in offered)) throw new Error("Missing listed Review.");
 	expect(offered.blockers).toEqual([]);
+	const live = parse();
+	const resolved = resolveQueueVideo(live, derivedVideoRows);
+	if (!resolved) throw new Error("Missing Mini contract.");
+	const sign = await reviewSigner(db);
+	const terms = sign(
+		"derived-video-terms-v1",
+		{ revision: 1, state: "listed", checkedAt: now, basis: "snapshot" },
+		offered.quote,
+		offered.requiresConsent,
+		resolved.body,
+		resolved.row.contract,
+		resolved.row.save,
+		offered.wording,
+		offered.blockers,
+	);
+	const id = crypto.randomUUID();
+	const signed = sign("derived-video-review-v1", id, terms, "owner", live.key, live.draft, 1, 0);
+	expect(await queue.submit("owner", parse([id, terms, signed].join(".")))).toMatchObject({
+		error: "stale",
+	});
 	await db.use((c) => c.run(sql`UPDATE provider_inventory SET models='[]' WHERE scope='video'`));
 	expect(await queue.submit("owner", parse(offered.token))).toMatchObject({ error: "stale" });
 	expect(dispatched).toEqual([]);

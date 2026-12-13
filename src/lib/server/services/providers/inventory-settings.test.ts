@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
+import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { inventoryFreshMs } from "../../../shared/providers/inventory";
 import { type Installation, openInstallation } from "../../db/installation";
@@ -26,7 +27,15 @@ afterEach(async () => {
 });
 const setup = async (seedream = false) => {
 	const store = providerStore(db);
-	await store.save("toapis", "fixture-key", now, seedream, 0);
+	await store.save(
+		"toapis",
+		"fixture-key",
+		now,
+		seedream,
+		0,
+		false,
+		seedream ? ["doubao-seedream-5-5"] : [],
+	);
 	return createInventory(db, store, { read: () => reply(), now: () => now });
 };
 
@@ -94,10 +103,11 @@ test.each([
 	},
 );
 
-test("before any check, a section asks for one, and the shipped exception keeps its text", async () => {
+test("before any check, both scopes ask for a listing even with the Seedream flag", async () => {
 	const inventory = await setup(true);
+	await db.use((conn) => conn.run(sql`DELETE FROM provider_inventory`));
 	const image = await inventorySection(inventory, "image");
-	expect(image.line).toBe("Seedream 5.5 was listed for this key.");
+	expect(image.line).toBe("Check ToAPIs model access.");
 	expect(image.models.every(({ status }) => status === "unknown")).toBe(true);
 	expect((await inventorySection(inventory, "video")).line).toBe("Check ToAPIs model access.");
 });

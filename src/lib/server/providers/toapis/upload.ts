@@ -1,3 +1,4 @@
+import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { isRecord } from "../connection-check";
 import {
 	bodyReadFailed,
@@ -14,7 +15,7 @@ import {
 } from "../file-upload";
 import { uploadThrottled } from "./rate-limits";
 
-export const toapisAudioUploadUrl = "https://toapis.com/v1/uploads/audios";
+export const toapisAudioUploadUrl = `${toapisOrigin}/v1/uploads/audios`;
 
 const receiptKeys = ["id", "url"] as const;
 const validation = [

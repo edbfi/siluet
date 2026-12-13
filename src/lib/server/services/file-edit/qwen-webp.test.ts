@@ -34,8 +34,8 @@ import { openTestStages } from "./stages.fixture";
 // and 514–522 retain generated images for 30 days.
 // Qualification of qwenWebpKey, image_urls[0], in both modes:
 // https://github.com/edbfi/siluet/actions/runs/48719605589 (tree e9ab020574bf254c3ce8401111d71f9233e3237c).
-const uploadPath = "https://toapis.com/v1/uploads/images";
-const submitPath = "https://toapis.com/v1/images/generations";
+const uploadPath = "https://api.toapis.com/v1/uploads/images";
+const submitPath = "https://api.toapis.com/v1/images/generations";
 const url = "https://receipt.example.org/reference.webp?sig=private-qwen-fixture";
 const taskId = "qwen-fixture-task";
 const prompt = "Put the lantern beside a book.";
@@ -162,7 +162,7 @@ test.each([
 		};
 		try {
 			await claimOwner(db, owner.owner, owner.session, now);
-			await providerStore(db).save("toapis", "fixture-qwen-key", now, false, 0);
+			await providerStore(db).save("toapis", "fixture-qwen-key", now, false, 0, false, []);
 			if (!clean) await mediaCleaning(db).set(false, 0);
 			const { inventory, stages, queue, settled } = await start();
 			if (scenario === "accepted") now -= inventoryFreshMs;

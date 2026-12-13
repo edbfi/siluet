@@ -97,7 +97,7 @@ for (const operation of ["text-to-image", "reference-image-edit"]) {
 				}
 				const fields = { model, size: edit ? "4:5" : "1:1", n: 1, disable_nsfw: false };
 				await review.getByRole("tab", { name: "Outgoing request" }).click();
-				await expect(review).toContainText("POST https://toapis.com/v1/images/generations");
+				await expect(review).toContainText("POST https://api.toapis.com/v1/images/generations");
 				expect(JSON.parse((await review.locator("pre code").textContent()) ?? "")).toEqual({
 					...fields,
 					prompt: prompt.replace(/<.*>/, "<[URL hidden]>"),

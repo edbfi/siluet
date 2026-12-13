@@ -17,7 +17,7 @@ import {
 } from "../fixtures/reference-edit";
 import { writeReviewPricing } from "../fixtures/review-pricing";
 import { startStudio } from "./built-studio";
-import { claimOwner, ownerRequest } from "./owner-session";
+import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 
 // A signed-in studio with one connected provider and the Seedream edit fixtures, shared by
 // the URL and local-file edit specs.
@@ -150,14 +150,7 @@ export async function withEditStudio(
 		await expect.poll(studio.token).not.toBe("");
 		const password = crypto.randomUUID();
 		await claimOwner(page, studio, password);
-		const connected = await ownerRequest(page).post(
-			`${origin}/settings/providers/${provider}?/connect`,
-			{
-				headers: { origin, accept: "text/html" },
-				form: { provider, key: providerFixtureKeys[provider] },
-			},
-		);
-		expect(connected.ok()).toBe(true);
+		await connectProvider(page, origin, provider, providerFixtureKeys[provider]);
 
 		function assertRedacted(value: string) {
 			for (const marker of [

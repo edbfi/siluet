@@ -32,8 +32,8 @@ const scope = { owner: "owner", session: "test-session" };
 const receipt = "https://uploads.example.net/start.png?sig=one#start";
 const result = "https://cdn.example.net/primary.mp4?sig=primary";
 const fallback = "https://cdn.example.net/fallback.mp4?sig=fallback";
-const upload = "https://toapis.com/v1/uploads/images";
-const generation = "https://toapis.com/v1/videos/generations";
+const upload = "https://api.toapis.com/v1/uploads/images";
+const generation = "https://api.toapis.com/v1/videos/generations";
 const fixtureKey = "fixture-key";
 const fixtureTask = "task-1";
 const fixtureBody = (stage: StageDescriptor) => ({
@@ -117,10 +117,10 @@ async function openFixture() {
 	);
 	let db = await openRuntimeInstallation(directory);
 	await claimOwner(db, scope.owner, scope.session, start);
-	await providerStore(db).save("toapis", fixtureKey, start, false, 0);
+	await providerStore(db).save("toapis", fixtureKey, start, false, 0, false, []);
 	await db.use((tx) =>
 		tx.run(sql`INSERT INTO provider_inventory VALUES
-		('toapis','https://toapis.com','video',1,1,${start},'succeeded',${JSON.stringify([key.model])})`),
+		('toapis','https://api.toapis.com','video',1,1,${start},'succeeded',${JSON.stringify([key.model])})`),
 	);
 	async function open(nonce: string, buffers?: number, videoRows?: DerivedVideoRows) {
 		const credentials = providerStore(db);

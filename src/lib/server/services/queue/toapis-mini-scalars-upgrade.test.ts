@@ -4,9 +4,9 @@ import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import {
 	miniScalarsCredential as credential,
-	miniScalarsEndpoint as endpoint,
 	miniScalarsModel as model,
 	miniScalarsNow as now,
+	miniScalarsEndpoint as oldEndpoint,
 	miniScalarsOwner as owner,
 	miniScalarsPricing as pricing,
 	priorMiniScalars as prior,
@@ -26,18 +26,18 @@ import {
 
 let directory: string;
 let db: Installation;
-let posts: string[];
+let transfers: { method: string | undefined; url: string; body: string }[];
 let jobs: ReturnType<typeof createJobTracking> | undefined;
 
 beforeEach(async () => {
 	directory = await createOwnerDirectory();
 	db = await openInstallation(directory);
-	posts = [];
+	transfers = [];
 	await providerStore(db).save("toapis", credential, now, false, 0);
 	await db.use(async (c) => {
 		await c.run(sql`UPDATE image_review_key SET secret=${reviewKey} WHERE singleton=1`);
 		await c.run(sql`INSERT INTO provider_inventory VALUES
-			('toapis','https://toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([model])})`);
+			('toapis','https://api.toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([model])})`);
 	});
 });
 
@@ -54,8 +54,7 @@ function queue(rows = derivedVideoRows) {
 		now: () => now,
 		scheduleRead: () => () => {},
 		fetch: async (url, init) => {
-			if (init.method === "POST") posts.push(String(init.body));
-			expect(`${init.method} ${url}`).toBe(`POST ${endpoint}`);
+			transfers.push({ method: init.method, url, body: String(init.body) });
 			return Response.json({ id: taskId, model, object: "generation.task", status: "queued" });
 		},
 	});
@@ -91,7 +90,7 @@ test("a prior claimed Mini text Review replays after restart without the credent
 	const upgraded = await queue({ row: () => undefined, schemas: () => undefined });
 	await jobs?.resume();
 	expect(await upgraded.submit(owner, click(prior.claimedToken))).toEqual({ jobId: job.id });
-	expect(posts).toEqual([]);
+	expect(transfers).toEqual([]);
 });
 
 test("a fresh priced prior Mini text Review goes stale and requires renewed consent", async () => {
@@ -99,7 +98,7 @@ test("a fresh priced prior Mini text Review goes stale and requires renewed cons
 	const old = click(prior.unclaimedToken);
 	const stale = await upgraded.submit(owner, old);
 	expect(stale).toMatchObject({ error: "stale" });
-	expect(posts).toEqual([]);
+	expect(transfers).toEqual([]);
 	expect(await db.use((c) => c.all(sql`SELECT id FROM image_job`))).toEqual([]);
 	if (!("review" in stale)) throw new Error("The old Review should return the updated terms.");
 	const { review } = stale;
@@ -113,9 +112,16 @@ test("a fresh priced prior Mini text Review goes stale and requires renewed cons
 	expect(review.token.split(".")[1]).not.toBe(prior.unclaimedToken.split(".")[1]);
 	expect(derivedVideoRows.row(old.key)?.contract).not.toBe(prior.job.contract.rowDigest);
 	expect(await upgraded.submit(owner, click(review.token, false))).toEqual({ error: "invalid" });
-	expect(posts).toEqual([]);
+	expect(transfers).toEqual([]);
 
 	const result = await upgraded.submit(owner, click(review.token));
 	if (!("jobId" in result)) throw new Error("The renewed Mini Review was refused.");
-	expect(posts).toEqual([prior.post.replace(prior.job.business_id, `siluet-${result.jobId}`)]);
+	expect(transfers[0]?.url).not.toBe(oldEndpoint);
+	expect(transfers).toEqual([
+		{
+			method: "POST",
+			url: "https://api.toapis.com/v1/videos/generations",
+			body: prior.post.replace(prior.job.business_id, `siluet-${result.jobId}`),
+		},
+	]);
 });

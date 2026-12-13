@@ -29,8 +29,8 @@ import { openTestStages } from "./stages.fixture";
 const scope = { owner: "creator", session: "wav-queue-fixture" };
 const image = "https://images.example.com/guide.png?sig=img-fixture#image-fragment";
 const audio = "https://audio.example.net/guide.wav?sig=wav-fixture#audio-fragment";
-const uploadEndpoint = "https://toapis.com/v1/uploads/audios";
-const submitEndpoint = "https://toapis.com/v1/videos/generations";
+const uploadEndpoint = "https://api.toapis.com/v1/uploads/audios";
+const submitEndpoint = "https://api.toapis.com/v1/videos/generations";
 const taskId = "fixture-wav-task";
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const smallWav = () =>
@@ -98,10 +98,10 @@ async function openFixture() {
 	};
 	let db = await openRuntimeInstallation(directory);
 	await claimOwner(db, scope.owner, scope.session, now);
-	await providerStore(db).save("toapis", "fixture-key", now, false, 0);
+	await providerStore(db).save("toapis", "fixture-key", now, false, 0, false, []);
 	await db.use((tx) =>
 		recordSnapshot(tx, {
-			origin: "https://toapis.com",
+			origin: "https://api.toapis.com",
 			scope: "video",
 			revision: 1,
 			generation: 1,

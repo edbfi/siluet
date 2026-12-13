@@ -1034,3 +1034,36 @@ test.each(["ready", "unknown"] as const)(
 		}
 	},
 );
+
+test("a filled ToAPIs request targeting the old host stops before the edit pin", async () => {
+	const dir = await createOwnerDirectory();
+	const db = await openInstallation(dir);
+	try {
+		const live = await claimedFile(db, "toapis");
+		const pins: string[] = [];
+		const dispatch = fileDispatcher(db, "runtime", () => {}, {
+			now: () => 10,
+			pin: async (url) => {
+				pins.push(url);
+				return async () => {
+					throw new Error("unexpected transport");
+				};
+			},
+			upload: async () => ({ kind: "ready", url: "https://storage.example.org/reference" }),
+		});
+		const build = (urls: readonly string[]) => {
+			const wire = live.build(urls);
+			if (wire) Object.assign(wire, { url: "https://toapis.com/v1/images/generations" });
+			return wire;
+		};
+		await dispatch("file", "fixture", { ...live, build }, heldBytes(new Uint8Array(1)));
+		expect(pins).toEqual(["https://api.toapis.com/v1/uploads/images"]);
+		expect(await imageJobStore(db).get("file")).toMatchObject({
+			file_stop: "unusable",
+			state: "rejected",
+		});
+	} finally {
+		await db.close();
+		await rm(dir, { recursive: true, force: true });
+	}
+});
