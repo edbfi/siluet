@@ -70,21 +70,19 @@ test("edit Review discloses the source, asset review, limits, length and charges
 		"Siluet checks for the first 10 minutes, then for 5 minutes after each 5-minute pause. Refresh status in Jobs can check sooner unless ToAPIs asks Siluet to wait.",
 	);
 	expect(editDisclosures[1]).not.toContain("ten-minute");
-	expect(editDisclosures[2]).toContain("official 50 MB");
+	expect(editDisclosures[2]).toBe(
+		"ToAPIs' video_with_roles field caps each file at an official 50 MB. Its platform media-preparation ceiling is 100 MiB. ToAPIs documents 2–30 seconds per clip and 30 seconds total. Upstream, BytePlus lists MP4 or MOV (H.264 or HEVC), 4–30 seconds for an edit, 300–6,000 px per edge, a width-to-height ratio of 0.4–2.5, 24–60 fps and 200 MB. It refuses direct videos with real human faces. This route's enforcement is unverified. Siluet does not check them.",
+	);
 	expect(editDisclosures[3]).toBe(
-		"The edit follows the source duration. ToAPIs documents 2–15 seconds per video_with_roles clip; ToAPIs' model guide says editing reaches 30 seconds; BytePlus documents 4–30 seconds for an edit upstream; enforcement is unverified. Siluet does not measure a public URL. A source longer than 15 seconds can be charged for an edit Gallery may not save. A 15-second source plus its matching 15-second output accounts for 30 seconds of media handled. Gallery allows the returned clip up to 1 second over its limit for container rounding.",
+		"The edit follows the source duration. ToAPIs documents 2–30 seconds per clip and 30 seconds total. BytePlus documents 4–30 seconds for an edit upstream. Enforcement is unverified. Siluet does not measure a public URL. An edit outside Gallery’s limits can still incur a charge. A 30-second source and its matching edit account for 60 seconds of media. Gallery allows the returned clip up to 1 second over its limit for container rounding.",
 	);
 	expect(editDisclosures[4]).toContain("pre-authorizes an estimated token deposit");
 	expect(editDisclosures[4]).toContain("usage.total_tokens");
 	expect(editAcceptance).toBe(
-		"I agree to send the complete source-clip URL to ToAPIs. I accept the unknown charge and Gallery Save limitations, including that a source longer than 15 seconds can be charged for an edit Gallery may not save, that a 15-second source plus its matching output accounts for 30 seconds of media handled, and the returned clip's one-second container allowance.",
+		"I agree to send the complete source-clip URL to ToAPIs. I accept the unknown charge even if Gallery cannot save the edit. I understand the 30-second Save limit, the one-second allowance for container rounding and that a 30-second source and matching edit account for 60 seconds of media.",
 	);
-	for (const text of [sourceClipHint, editAcceptance, ...editDisclosures])
-		expect(text).not.toMatch(/12.second|cannot save an edit/);
-	// The source threshold is the edit's registry Save limit, so the two numbers cannot drift.
-	for (const text of [sourceClipHint, editAcceptance, editDisclosures[3]])
-		expect(text).toContain(`longer than ${seedanceEditOperation.save?.seconds} seconds`);
+	expect(editAcceptance).toContain(`${seedanceEditOperation.save?.seconds}-second Save limit`);
 	expect(sourceClipHint).toBe(
-		"Public HTTP or HTTPS video URL, up to 2,048 UTF-8 bytes. Siluet does not open, check or clean it before sending it to ToAPIs. ToAPIs documents 2–15 seconds per video_with_roles clip and BytePlus documents 4–30 seconds for an edit upstream; enforcement is unverified. Siluet recommends a 4–15-second source for a measured local file, but does not measure a public URL. A source longer than 15 seconds can be charged for an edit Gallery may not save; a 15-second source plus its matching 15-second output accounts for 30 seconds of media handled. Gallery allows the returned clip up to 1 second over its limit for container rounding.",
+		"Public HTTP or HTTPS video URL, up to 2,048 UTF-8 bytes. Siluet does not open, check or clean it before sending it to ToAPIs. ToAPIs documents 2–30 seconds per clip and 30 seconds total. BytePlus documents 4–30 seconds for an edit upstream. Enforcement is unverified. Siluet does not measure a public URL. An edit outside Gallery’s limits can still incur a charge. A 30-second source and its matching edit account for 60 seconds of media. Gallery allows the returned clip up to 1 second over its limit for container rounding.",
 	);
 });

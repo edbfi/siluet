@@ -349,7 +349,8 @@ test("the tag-blocking count matches the ledger", () => {
 			4 +
 			3 -
 			5 +
-			24, // G11b holds all six explicit 1080p cells on four Wan frame keys.
+			24 + // G11b holds all six explicit 1080p cells on four Wan frame keys.
+			11, // Standard Seedance 2.5: MOV and last frame on four keys, three media tier holds.
 	);
 	const envelope = result.items.filter((item) => item.envelope);
 	const heldReferences = envelope.filter((item) => item.operation === "reference-to-video");
@@ -423,6 +424,18 @@ test("the tag-blocking count matches the ledger", () => {
 		["seedance-2-mini", "image-reference-to-video", "return_last_frame", "true", "G11a"],
 		["seedance-2-mini", "video-reference-to-video", "return_last_frame", "true", "G11a"],
 		["seedance-2-mini", "multimodal-reference-to-video", "return_last_frame", "true", "G11a"],
+		...[
+			["text-to-video", "G11a"],
+			["first-frame-to-video", "G11b"],
+			["first-and-last-frame-to-video", "G11b"],
+			["video-edit", "G11d"],
+		].flatMap(([operation, slice]) => [
+			...(operation !== "text-to-video"
+				? [["seedance-2-5", operation, "resolution", '"1080p", "4k"', slice]]
+				: []),
+			["seedance-2-5", operation, "output_format", '"mov"', slice],
+			["seedance-2-5", operation, "return_last_frame", "true", slice],
+		]),
 		// The G11a admission review holds 2.5 flash's MOV and returned last frame.
 		["seedance-2-5-flash", "text-to-video", "output_format", '"mov"', "G11a"],
 		["seedance-2-5-flash", "text-to-video", "return_last_frame", "true", "G11a"],
@@ -448,7 +461,7 @@ test("the tag-blocking count matches the ledger", () => {
 	]);
 	const frames = envelope.filter((item) => frameOperations.includes(item.operation));
 
-	expect(frames).toHaveLength(48);
+	expect(frames).toHaveLength(54);
 	expect(
 		frames.filter(
 			(item) =>
@@ -592,7 +605,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			4 +
 			3 -
 			5 +
-			24, // G11b holds all six explicit 1080p cells on four Wan frame keys.
+			24 + // G11b holds all six explicit 1080p cells on four Wan frame keys.
+			11, // Standard Seedance 2.5: MOV and last frame on four keys, three media tier holds.
 	);
 	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9. T2: kling-4.0-image's
 	// enable_sequential is fixed on two keys, and three edit exclusions remove five options (−7).
@@ -691,7 +705,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			4 + // The Qwen table documents all seven named ratios on the same four keys.
 			1 + // Omni 1.1’s seventh reference is disputed.
 			4 + // Global leaves the prompt limit and custom pixel tier unknown on both keys.
-			16, // Wan frame keys each add two prompt limits, smart duration and seed bounds.
+			16 + // Wan frame keys each add two prompt limits, smart duration and seed bounds.
+			18, // Standard 2.5: four prompt limits, three auto durations, four adaptive and seven unsized text cells.
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -809,7 +824,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			8 - // Seedream prompt optimization on text, edits and sets.
 			2 - // Both ordinary Pro Global operations queue.
 			2 + // Seedream 5.5 offers Standard on generation and edits.
-			8, // The four Wan frame keys leave pending and add three adaptive cells each.
+			8 + // The four Wan frame keys leave pending and add three adaptive cells each.
+			17, // Standard 2.5: 21 pending options replace four placeholders.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -907,7 +923,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			8 + // Seedream prompt optimization on text, edits and sets.
 			2 - // Pro Global covers two keys and adds four unknowns.
 			2 + // Seedream 5.5 offers Standard on generation and edits.
-			48, // Four Wan frame keys leave pending and add 12 pending, 24 held and 16 unknown options.
+			48 + // Four Wan frame keys leave pending and add 12 pending, 24 held and 16 unknown options.
+			46, // Standard 2.5: 32 pending (11 held), 18 unknown, minus four placeholders.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -2166,11 +2183,8 @@ test("G14a removes only the H3 Max text envelope item and leaves every tag count
 	]);
 });
 
-test("the summary reports ToAPIs placeholders apart from Poyo.ai option obligations", () => {
-	// G10a T4 types released Seedream 5.5's text-to-image page, so its placeholder leaves.
-	const placeholders = result.items.filter((item) => item.option === "*");
-	expect(placeholders).toHaveLength(4);
-	expect(placeholders.every((item) => item.provider === "toapis")).toBe(true);
+test("the summary counts typed options for every verified operation", () => {
+	expect(result.items.filter((item) => item.option === "*")).toEqual([]);
 	const options = (provider: string) =>
 		result.items.filter(
 			(item) => item.option !== undefined && item.option !== "*" && item.provider === provider,
@@ -2179,9 +2193,7 @@ test("the summary reports ToAPIs placeholders apart from Poyo.ai option obligati
 	expect(text).toContain(
 		`Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: ${options("poyo") + options("toapis")} (Poyo.ai ${options("poyo")}, ToAPIs ${options("toapis")});`,
 	);
-	expect(text).toContain(
-		"The 4 verified ToAPIs operations each add one placeholder item until their page descriptors type their options.",
-	);
+	expect(text).not.toContain("placeholder");
 });
 
 test("the operations table sorts labels by code unit", () => {
@@ -2684,10 +2696,10 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// G14c qualifies five text cells (envelope −5).
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1543,
-		envelope: 102,
-		withoutPath: 701,
-		total: 2346,
+		pending: 1560,
+		envelope: 113,
+		withoutPath: 719,
+		total: 2392,
 	});
 	// Of 749 keys, 269 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -2765,8 +2777,9 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// Seedream prompt optimization clears one B and exposes 12 incomplete composers after 5.5.
 	// Wan frame links move four keys from A to C and D.
 	// G8e clears the video reference class and exposes three incomplete composers.
-	expect(result.tagBlocking).toBe(604);
-	expect(result.blocking).toEqual({ A: 414, B: 11, "B-local": 3, C: 94, D: 82, E: 0 });
+	// Standard Seedance 2.5 keeps four C items and adds four D items.
+	expect(result.tagBlocking).toBe(608);
+	expect(result.blocking).toEqual({ A: 414, B: 11, "B-local": 3, C: 94, D: 86, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -2856,10 +2869,10 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// Host and maker frame documentation (2026-12-10): pending +8, without a path −13, envelope +3.
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
-		envelope: 102,
-		pending: 1548,
-		withoutPath: 701,
-		total: 2351,
+		envelope: 113,
+		pending: 1565,
+		withoutPath: 719,
+		total: 2397,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4131,7 +4144,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3057 (Poyo.ai 2139, ToAPIs 918); verified 162, contract-covered 1011, pending 1265, unsupported 0, unknown 619.",
+		"3118 (Poyo.ai 2139, ToAPIs 979); verified 173, contract-covered 1011, pending 1297, unsupported 0, unknown 637.",
 	);
 	// The ToAPIs ledger's 20 HappyWan and Nano Banana 3 keys add no option items: no descriptor
 	// types them yet. T2 qualifies ToAPIs' more than one output: −1 B, +8 C. T3: −3 A, −6 C.
@@ -4146,7 +4159,8 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Seedream prompt optimization clears one B and exposes 12 incomplete composers after 5.5.
 	// Wan frame links move four keys from A to C and D.
 	// G8e clears the video reference class and exposes three incomplete composers.
-	expect(result.tagBlocking).toBe(604);
+	// Standard Seedance 2.5 keeps four C items and adds four D items.
+	expect(result.tagBlocking).toBe(608);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&
@@ -4372,7 +4386,8 @@ describe("G11a admission review", () => {
 		// Wan free text clears one B and exposes two more incomplete Kling composers.
 		// Wan frame links move four keys from A to C and D.
 		// G8e clears the video reference class and exposes three incomplete composers.
-		expect(result.tagBlocking).toBe(604);
+		// Standard Seedance 2.5 keeps four C items and adds four D items.
+		expect(result.tagBlocking).toBe(608);
 	});
 
 	test("Wan 3.0 qualifies free text on Standard and keeps C and D for each text key", () => {

@@ -76,7 +76,7 @@ test("each released mode states its own limit", () => {
 		modes.map(([operation, draft]) =>
 			parseVideo({ ...raw, operationKey: operation.key, draft })?.disclosures.at(-1),
 		),
-	).toEqual([savesUpTo(30), savesUpTo(30), savesUpTo(30), savesUpTo(15), savesUpTo(15)]);
+	).toEqual([savesUpTo(30), savesUpTo(30), savesUpTo(30), savesUpTo(30), savesUpTo(15)]);
 });
 
 test("Review picks an operation's disclosures by its mode, not its role count", () => {
@@ -84,7 +84,7 @@ test("Review picks an operation's disclosures by its mode, not its role count", 
 	expect(animate.roles).toHaveLength(seedanceEditOperation.roles.length);
 	expect(videoReviewDisclosures(seedanceEditOperation)).toEqual([
 		...editDisclosures,
-		savesUpTo(15),
+		savesUpTo(30),
 	]);
 	expect(videoReviewDisclosures(animate)).toEqual([...keyframeDisclosures, savesUpTo(30)]);
 	expect(videoReviewDisclosures(seedanceOperation).slice(0, -1)).toEqual([...videoDisclosures]);
@@ -333,7 +333,7 @@ describe("Seedance source-video edit", () => {
 			}),
 		);
 		expect(input?.options).toEqual(options);
-		expect(input?.disclosures).toEqual([...editDisclosures, savesUpTo(15)]);
+		expect(input?.disclosures).toEqual([...editDisclosures, savesUpTo(30)]);
 		expect(input?.body).not.toHaveProperty("image_with_roles");
 		const low = parseVideo({
 			...edit,

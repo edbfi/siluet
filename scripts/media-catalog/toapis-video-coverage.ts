@@ -11,12 +11,17 @@ import { videoStatusGuide } from "../../src/lib/server/providers/toapis/video-st
 import type { QueueField } from "../../src/lib/shared/media-catalog/queue-row";
 import { flashEditOperation } from "../../src/lib/shared/media-catalog/registry";
 import {
+	seedance25Fields,
+	seedance25Page,
+} from "../../src/lib/shared/media-catalog/toapis/seedance-2-5";
+import {
 	miniDocumentedFields,
 	toapisVideoRows,
 	wan26Sizes,
 } from "../../src/lib/shared/media-catalog/toapis-video-rows";
 import { seedanceMediaWires } from "../../src/lib/shared/video-studio/seedance-references";
 import type { DerivedOption, DerivedRow } from "./derive";
+import { descriptorOption } from "./toapis-derive";
 import { offeredToapisVideo, type VerifiedOptions } from "./verified";
 
 const rows = toapisVideoRows.flatMap(({ key }) => {
@@ -893,6 +898,23 @@ export function toapisVideoCoverageRows(
 			],
 		};
 	});
+	// Standard 2.5 queues through the released adapter. These rows only measure coverage.
+	for (const operation of seedance25Page.operations)
+		coverage.push({
+			model: seedance25Page.model,
+			route: seedance25Page.route,
+			media: "video",
+			operations: [operation],
+			category: null,
+			catalog: seedance25Page.markdownSha256,
+			rest: null,
+			spec: null,
+			basis: null,
+			d4: { d4: "declared" },
+			pending: [],
+			inputs: [],
+			options: seedance25Fields(operation).map(descriptorOption),
+		});
 	const edit = flashEditCoverage({ ...flashEditAdmission, statusGuide });
 	return edit ? [...coverage, edit.row] : coverage;
 }

@@ -744,8 +744,16 @@ test("a source-video edit names the source clip in every failure and refusal", (
 		summarizeJob({ ...edit, task_id: null, state: "rejected", rejection: "media-input" }, true, now)
 			.message,
 	).toBe(
-		"ToAPIs refused the source clip before creating a task. Check that the URL is publicly reachable, points to a readable MP4 or MOV video that is 2–15 seconds and within the official 50 MB per-file limit (100 MiB platform preparation ceiling), and has no credentials.",
+		"ToAPIs refused the source clip before creating a task. Check that the URL is publicly reachable, points to a readable MP4 or MOV video within the official 50 MB per-file limit (100 MiB platform preparation ceiling), and has no credentials. ToAPIs lists 2–30 seconds per clip and 30 seconds total.",
 	);
+	expect(
+		failed({
+			model: "seedance-2-5-flash",
+			task_id: null,
+			state: "rejected",
+			rejection: "media-input",
+		}),
+	).toContain("2–15 seconds");
 	expect(failed({ failure_reason: "reference_media_unreadable" })).toBe(
 		"The provider could not read the source clip.",
 	);

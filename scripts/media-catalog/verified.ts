@@ -20,12 +20,17 @@ import {
 	type flashEditOperation,
 	h3MaxOperation,
 	releasedOperations,
+	seedanceOperations,
 } from "../../src/lib/shared/media-catalog/registry";
+import { seedance25Page } from "../../src/lib/shared/media-catalog/toapis/seedance-2-5";
 import {
 	seedream55Page,
 	standardPromptSupported,
 } from "../../src/lib/shared/media-catalog/toapis/seedream-5.5";
 import { type OfferedCells, rectangular } from "../../src/lib/shared/video-studio/cells";
+import { cellVerdict } from "../../src/lib/shared/video-studio/frames";
+import { promptEnvelope } from "../../src/lib/shared/video-studio/prompt-limit";
+import { seedanceResolutions, videoRatios } from "../../src/lib/shared/video-studio/seedance";
 import { seedanceMediaWires } from "../../src/lib/shared/video-studio/seedance-references";
 import type { DerivedRow } from "./derive";
 import { formatEvidence } from "./format-evidence";
@@ -113,7 +118,45 @@ const toapisSeedream: Record<string, Offered> = {
 	"metadata.background": { values: seedreamBackgrounds },
 	"metadata.watermark": { values: [false, true] },
 };
-/** ToAPIs choices per verified key: Seedance 2.5's options wait for its page descriptor (G11a). */
+
+/**
+ * The released Seedance controls in routes/video and seedanceRequest. Only text lets
+ * the creator choose a ratio. The media modes fix adaptive and edit fixes duration too.
+ */
+function seedanceChoices({
+	key,
+	mode,
+	roles,
+}: (typeof seedanceOperations)[number]): VerifiedOptions {
+	const offered: Record<string, Offered> = {
+		prompt: promptEnvelope,
+		resolution: { values: seedanceResolutions },
+		generate_audio: { values: [false, true] },
+		output_format: { values: ["mp4"] },
+		return_last_frame: { values: [false] },
+	};
+	if (mode === "edit") offered.video_with_roles = { minimum: roles.length, maximum: roles.length };
+	else offered.duration = { minimum: 4, maximum: 10 };
+	if (mode !== "generate") return { key, offered };
+	offered.aspect_ratio = { values: videoRatios };
+	return {
+		key,
+		offered,
+		cells: {
+			...rectangular({ resolution: seedanceResolutions, aspect_ratio: videoRatios }),
+			held: rectangular({
+				resolution: seedance25Page.tiers,
+				aspect_ratio: seedance25Page.ratios,
+			}).offered.flatMap((cell) => {
+				// Over-limit nominal dimensions need exact frame evidence (question 11).
+				const verdict = cellVerdict(key.model, cell);
+				return verdict.state === "unknown" ? [{ cell, ...verdict }] : [];
+			}),
+		},
+	};
+}
+
+/** ToAPIs image choices per verified key. */
 const toapisOffered: Record<string, Record<string, Offered>> = {
 	"doubao-seedream-5-5 text-to-image": toapisSeedream,
 	"doubao-seedream-5-5 reference-image-edit": toapisSeedream,
@@ -233,12 +276,18 @@ const shippedCells = (operation: Key) =>
 export function verifiedOptions(rows: readonly DerivedRow[]): readonly VerifiedOptions[] {
 	const offered = poyoOffered(rows);
 	return [
-		...releasedOperations.map(({ key }) => ({
-			key,
-			offered:
-				(key.provider === "poyo" ? offered : toapisOffered)[`${key.model} ${key.operation}`] ?? {},
-			...shippedCells(key),
-		})),
+		...releasedOperations.map((operation) => {
+			const seedance = seedanceOperations.find((entry) => entry === operation);
+			if (seedance) return seedanceChoices(seedance);
+			const { key } = operation;
+			return {
+				key,
+				offered:
+					(key.provider === "poyo" ? offered : toapisOffered)[`${key.model} ${key.operation}`] ??
+					{},
+				...shippedCells(key),
+			};
+		}),
 		...derivedVerifiedOperations.map(({ key }) => ({ key, ...derivedOffered(rows, key) })),
 	];
 }

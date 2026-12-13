@@ -6,13 +6,14 @@ import {
 	filteringFields,
 	queueEvidenceProblem,
 } from "../../../shared/media-catalog/filtering";
-import { flashEditOperation } from "../../../shared/media-catalog/registry";
+import { flashEditOperation, seedanceEditOperation } from "../../../shared/media-catalog/registry";
 import { accessLine, type ModelAccess } from "../../../shared/providers/inventory";
 import { frameReviewLabels, roleMedia } from "../../../shared/video-studio/keyframes";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { previewVideo, type VideoRequest } from "../../../shared/video-studio/request";
 import { saveAllowanceSeconds, saveLimitProblem } from "../../../shared/video-studio/save-profile";
 import {
+	editAcceptance,
 	flashSourceAcceptance,
 	flashTotalAcceptance,
 } from "../../../shared/video-studio/source-edit";
@@ -281,6 +282,8 @@ export async function createVideoQueue(
 			disclosures,
 			frames: frameReviewLabels(input.frames),
 			preview: previewVideo(input),
+			// An open tab may still have the previous edit consent when Queue refreshes a stale Review.
+			...(input.operation === seedanceEditOperation && { acceptance: editAcceptance }),
 			...(flashProvenance && {
 				evidence: flashPricingReference,
 				terms: flashSourceAcceptance,

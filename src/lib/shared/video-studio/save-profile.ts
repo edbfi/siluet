@@ -6,7 +6,7 @@
  * unverified on the provider's route; `measured` a limit a review set from the length Siluet
  * measured on a recorded check of that operation, where it has no duration field and its
  * documentation states no output length (owner decisions, 2026-12-10); `siluet` the product limit
- * on the exact Flash public-source edit under G11d.
+ * set for a specific edit below its documented maximum.
  */
 export type SaveLimit = Readonly<{ seconds: number; basis: SaveBasis }>;
 export type SaveBasis = "provider" | "upstream" | "measured" | "siluet";

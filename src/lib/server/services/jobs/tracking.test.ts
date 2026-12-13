@@ -1966,68 +1966,56 @@ test("edit asset review outlasts automatic tracking; Refresh saves it and Retry 
 	await editRows();
 });
 
-test("a 15-second edit saves within the new 15-second limit with no new POST", async () => {
-	const sample = retimeClip(h264Aac(), 15, 2);
-	const edit = await trackEdit(async () => sample);
-	try {
-		edit.saver.start();
-		await edit.complete(completedEdit());
-		expect(await latest("edit")).toMatchObject({ state: "completed", library: "saved" });
-	} finally {
-		await edit.saver.close();
-	}
-	expect(edit.transfers).toEqual([signedUrl]);
-	expect(edit.posts).toHaveLength(1);
-	const video = await createGallery(installation).openVideo("edit");
-	try {
-		expect(await video?.handle.readFile()).toEqual(sample);
-	} finally {
-		await video?.handle.close();
-	}
-	await editRows();
-});
+test.each([30, 31])(
+	"a %i-second edit saves within the rounding allowance with no new POST",
+	async (seconds) => {
+		const sample = retimeClip(h264Aac(), seconds, 2);
+		const edit = await trackEdit(async () => sample);
+		try {
+			edit.saver.start();
+			await edit.complete(completedEdit());
+			expect(await latest("edit")).toMatchObject({ state: "completed", library: "saved" });
+		} finally {
+			await edit.saver.close();
+		}
+		expect(edit.transfers).toEqual([signedUrl]);
+		expect(edit.posts).toHaveLength(1);
+		const video = await createGallery(installation).openVideo("edit");
+		try {
+			expect(await video?.handle.readFile()).toEqual(sample);
+		} finally {
+			await video?.handle.close();
+		}
+		await editRows();
+	},
+);
 
-test("a 16.1-second edit is held outside the new Gallery profile with no retry, Gallery entry or new POST", async () => {
-	const edit = await trackEdit(async () => retimeClip(h264Aac(), 161, 20));
-	try {
-		edit.saver.start();
-		await edit.complete(completedEdit());
-		expect(await latest("edit")).toMatchObject({
-			state: "completed",
-			library: "unsupported",
-			retryable: false,
-			billing: { status: "settled", credits: "40", usd: "0.2" },
-		});
-		expect(await edit.saver.retry("edit")).toBe(false);
-	} finally {
-		await edit.saver.close();
-	}
-	expect(edit.transfers).toEqual([signedUrl]);
-	expect(edit.posts).toHaveLength(1);
-	expect(await createGallery(installation).openVideo("edit")).toBeFalsy();
-	await editRows();
-});
-
-test("an already-claimed edit keeps its stored 30-second limit after the policy revision", async () => {
-	const sample = retimeClip(h264Aac(), 10);
-	const edit = await trackEdit(async () => sample, 30);
-	try {
-		edit.saver.start();
-		await edit.complete(completedEdit());
-		expect(await latest("edit")).toMatchObject({ state: "completed", library: "saved" });
-	} finally {
-		await edit.saver.close();
-	}
-	expect(edit.transfers).toEqual([signedUrl]);
-	expect(edit.posts).toHaveLength(1);
-	const video = await createGallery(installation).openVideo("edit");
-	try {
-		expect(await video?.handle.readFile()).toEqual(sample);
-	} finally {
-		await video?.handle.close();
-	}
-	await editRows();
-});
+test.each([
+	{ ms: 31001, stored: undefined },
+	{ ms: 16100, stored: 15 },
+])(
+	"an edit beyond its stored limit and allowance (%o) stays billed with no retry, Gallery entry or new POST",
+	async ({ ms, stored }) => {
+		const edit = await trackEdit(async () => retimeClip(h264Aac(), ms, 2000), stored);
+		try {
+			edit.saver.start();
+			await edit.complete(completedEdit());
+			expect(await latest("edit")).toMatchObject({
+				state: "completed",
+				library: "unsupported",
+				retryable: false,
+				billing: { status: "settled", credits: "40", usd: "0.2" },
+			});
+			expect(await edit.saver.retry("edit")).toBe(false);
+		} finally {
+			await edit.saver.close();
+		}
+		expect(edit.transfers).toEqual([signedUrl]);
+		expect(edit.posts).toHaveLength(1);
+		expect(await createGallery(installation).openVideo("edit")).toBeFalsy();
+		await editRows();
+	},
+);
 
 test("an expired edit result makes zero media reads and no new POST", async () => {
 	const edit = await trackEdit(async () => h264Aac());
@@ -2067,8 +2055,7 @@ test("a confirmed invalid_private_assets refusal names the source clip and sends
 	await jobs.dispatchVideo("edit", credential, editTarget());
 	expect(await latest("edit")).toMatchObject({
 		state: "rejected",
-		message:
-			"ToAPIs refused the source clip before creating a task. Check that the URL is publicly reachable, points to a readable MP4 or MOV video that is 2–15 seconds and within the official 50 MB per-file limit (100 MiB platform preparation ceiling), and has no credentials.",
+		message: expect.stringContaining("ToAPIs refused the source clip"),
 	});
 	expect(posts).toBe(1);
 	await editRows();

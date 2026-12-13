@@ -139,7 +139,7 @@ function operationFields(
 }
 
 /** A descriptor field as coverage reads a derived option. */
-function option(field: DescriptorField): DerivedOption {
+export function descriptorOption(field: DescriptorField): DerivedOption {
 	const custom = field.custom
 		? "range" in field.custom
 			? { state: "pending" as const, reason: field.custom.pending, range: field.custom.range }
@@ -198,7 +198,7 @@ export function toapisRows(): DerivedRow[] {
 				inputs: [],
 				operations: ["text-to-image"],
 				options: operationFields(page, model, "text-to-image").map((field) =>
-					option(pinnedCount(page, field)),
+					descriptorOption(pinnedCount(page, field)),
 				),
 			});
 			const edit = page.edit;
@@ -209,7 +209,7 @@ export function toapisRows(): DerivedRow[] {
 					inputs: ["image_urls"],
 					operations: ["reference-image-edit"],
 					options: operationFields(page, model, "reference-image-edit").map((field) =>
-						option(pinnedCount(page, field)),
+						descriptorOption(pinnedCount(page, field)),
 					),
 					references: {
 						wire: "image_urls",
@@ -227,7 +227,7 @@ export function toapisRows(): DerivedRow[] {
 					pending: [],
 					inputs: ["image_urls"],
 					operations: ["sequential-image-set"],
-					options: fieldsOf(page, model).map(option),
+					options: fieldsOf(page, model).map(descriptorOption),
 					references: {
 						wire: "image_urls",
 						min: 0,
