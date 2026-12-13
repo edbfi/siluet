@@ -57,6 +57,9 @@ jobs:
       - name: Qualify G14c text frames in WebKit
         if: *full_webkit
         run: bash scripts/ci/qualify-text-frames.sh darwin arm64 webkit
+      - name: Measure C2 Save and original delivery in WebKit
+        if: *full_webkit
+        run: bash scripts/ci/qualify-c2.sh webkit darwin/arm64
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -67,13 +67,27 @@ function multipleImages(files: unknown) {
 	);
 }
 
-function unsupportedVideo(files: unknown) {
+// Poyo can omit the declarations. Present values must be MP4 strings.
+// Null has no documented meaning and cannot qualify a C2 result.
+function conflictingMp4(file: Record<string, unknown>) {
+	return (
+		("format" in file &&
+			(typeof file.format !== "string" || file.format.toLowerCase() !== "mp4")) ||
+		("content_type" in file &&
+			(typeof file.content_type !== "string" ||
+				file.content_type.split(";", 1)[0].trim().toLowerCase() !== "video/mp4"))
+	);
+}
+
+function unsupportedVideo(files: unknown, c2: boolean) {
 	return (
 		files != null &&
 		(!Array.isArray(files) ||
 			files.length > 1 ||
 			(files.length === 1 &&
-				(!isRecord(files[0]) || (files[0].file_type != null && files[0].file_type !== "video"))))
+				(!isRecord(files[0]) ||
+					(files[0].file_type != null && files[0].file_type !== "video") ||
+					(c2 && conflictingMp4(files[0])))))
 	);
 }
 
@@ -82,6 +96,7 @@ export async function readPoyoStatus(
 	key: string,
 	taskId: string,
 	media: PoyoMedia,
+	c2Model?: string,
 ): Promise<TaskObservation> {
 	if (!isTaskId(taskId)) return { kind: "paused", reason: "missing-task", retryAfter: null };
 	const { ok, status, body, retryAfter, oversized } = await requestImageJson(
@@ -107,22 +122,23 @@ export async function readPoyoStatus(
 	if (!ok || !isRecord(body) || code !== 200 || body.error != null || !isRecord(body.data))
 		return { kind: "temporary", retryAfter };
 	const { data } = body;
+	const expectedModel = layers ? poyoLayerModel : c2Model;
 	const modelMatches =
-		!layers ||
+		expectedModel === undefined ||
 		["model", "model_id"].every(
-			(field) => !Object.hasOwn(data, field) || data[field] === poyoLayerModel,
+			(field) => !Object.hasOwn(data, field) || data[field] === expectedModel,
 		);
 	const state = data.task_id === taskId && modelMatches ? states.get(data.status) : undefined;
 	if (!state) return { kind: "paused", reason: "unknown-status", retryAfter };
 	const credits = poyoAmount(data.credits_amount);
 	const completed = state === "completed";
+	const heldVideo =
+		media === "video" && completed && unsupportedVideo(data.files, c2Model !== undefined);
 	return {
 		kind: "observed",
 		state,
 		failureReason: null,
-		...(media === "video" &&
-			completed &&
-			unsupportedVideo(data.files) && { unsupportedVideoResult: true as const }),
+		...(heldVideo && { unsupportedVideoResult: true as const }),
 		...(media === "image" &&
 			completed &&
 			multipleImages(data.files) && { multipleImageResult: true as const }),
@@ -132,7 +148,8 @@ export async function readPoyoStatus(
 			typeof media === "object" &&
 			media.kind === "ordered-image-set" &&
 			orderedSet(data.files, media.count)),
-		resultUrl: completed && typeof media === "string" ? resultUrl(data.files, media) : null,
+		resultUrl:
+			completed && !heldVideo && typeof media === "string" ? resultUrl(data.files, media) : null,
 		expiresAt: null,
 		retryAfter,
 	};

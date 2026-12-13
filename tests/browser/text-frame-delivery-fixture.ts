@@ -18,6 +18,17 @@ export async function seedDelivery(
 	videoCopies = 1,
 ) {
 	const video = await writeTextFrameClip(path, scenario.shape);
+	return publishDelivery(directory, path, scenario.model, video, image, videoCopies);
+}
+
+export async function publishDelivery(
+	directory: string,
+	path: string,
+	model: string,
+	video: Awaited<ReturnType<typeof writeTextFrameClip>>,
+	image?: GalleryFixture,
+	videoCopies = 1,
+) {
 	const db = await openRuntimeInstallation(directory);
 	try {
 		await providerStore(db).save("poyo", providerFixtureKeys.poyo, Date.now(), true, 0);
@@ -35,7 +46,7 @@ export async function seedDelivery(
 		};
 		const videos: string[] = [];
 		for (let i = 0; i < videoCopies; i++) {
-			const { id, token } = await claim(scenario.model, "text-to-video");
+			const { id, token } = await claim(model, "text-to-video");
 			const from = i === videoCopies - 1 ? path : `${path}.${i}`;
 			if (from !== path) await copyFile(path, from);
 			expect(

@@ -15,17 +15,13 @@ type Track = ParsedMovie["tracks"][number];
 
 async function checkAccessUnit(read: ReadAt, start: number, end: number, config: Hevc) {
 	// Most adjacent NAL headers and SEI bodies fit together in one bounded positional read.
+	let at = start;
 	let windowStart = start;
 	let window: Buffer | undefined;
-	async function sampleRead(position: number, length: number) {
-		if (!window || position + length > windowStart + window.length) {
-			window = await read(position, Math.min(end - position, readWindowBytes));
-			windowStart = position;
-		}
-		const offset = position - windowStart;
-		return window.subarray(offset, offset + length);
+	function refill() {
+		windowStart = at;
+		return read(at, Math.min(end - at, readWindowBytes));
 	}
-	let at = start;
 	let count = 0;
 	let seiBytes = 0;
 	let primary: ReturnType<typeof readHevcSlice> | undefined;
@@ -40,11 +36,12 @@ async function checkAccessUnit(read: ReadAt, start: number, end: number, config:
 	while (at < end) {
 		check(++count <= nalCountLimit, "HEVC access unit NAL count");
 		check(end - at >= 7, "HEVC sample NAL length");
-		const header = await sampleRead(at, 6);
-		const length = header.readUInt32BE(0);
+		if (!window || at + 6 > windowStart + window.length) window = await refill();
+		const offset = at - windowStart;
+		const length = window.readUInt32BE(offset);
 		check(length >= 3 && length <= end - at - 4, "HEVC sample NAL length");
 		at += 6;
-		const nal = hevcNalHeader(header.subarray(4), config.sps.sublayers);
+		const nal = hevcNalHeader(window.subarray(offset + 4, offset + 6), config.sps.sublayers);
 		const { type, temporalId } = nal;
 		const payloadLength = length - 2;
 		const irap = type >= 16 && type <= 21;
@@ -64,8 +61,10 @@ async function checkAccessUnit(read: ReadAt, start: number, end: number, config:
 					type === firstHeader.type && temporalId === firstHeader.temporalId,
 					"HEVC slice NAL picture identity",
 				);
+			const prefix = Math.min(payloadLength, sliceHeaderLimit);
+			if (at + prefix > windowStart + window.length) window = await refill();
 			const slice = readHevcSlice(
-				await sampleRead(at, Math.min(payloadLength, sliceHeaderLimit)),
+				window.subarray(at - windowStart, at - windowStart + prefix),
 				payloadLength,
 				config,
 				type,
@@ -110,7 +109,8 @@ async function checkAccessUnit(read: ReadAt, start: number, end: number, config:
 			}
 		} else if (type === 35) {
 			check(count === 1 && payloadLength === 1, "HEVC access unit delimiter order or size");
-			const [value] = await sampleRead(at, 1);
+			// A leading AUD fits in the initial window.
+			const value = window[at - windowStart];
 			aud = value >> 5;
 			audTemporal = temporalId;
 			check(aud <= 2 && (value & 31) === 16, "HEVC access unit delimiter framing");
@@ -123,7 +123,12 @@ async function checkAccessUnit(read: ReadAt, start: number, end: number, config:
 			suffix ||= !prefix;
 			seiBytes += length;
 			check(seiBytes <= seiBytesLimit, "HEVC access unit SEI byte limit");
-			checkHevcSei(await sampleRead(at, payloadLength), prefix, false);
+			if (at + payloadLength > windowStart + window.length) window = await refill();
+			checkHevcSei(
+				window.subarray(at - windowStart, at - windowStart + payloadLength),
+				prefix,
+				false,
+			);
 		} else {
 			check(false, "HEVC unsupported NAL type");
 		}

@@ -288,10 +288,13 @@ export function createJobTracking(
 								count: setSave.count,
 							})
 						: (videoRead ??
-							(await (media === "video" ? poyoVideo : adapters[reserved.provider]).status(
-								key,
-								reserved.task_id ?? "",
-							)));
+							(media === "video"
+								? await poyoVideo.status(
+										key,
+										reserved.task_id ?? "",
+										contract === "c2" ? model : undefined,
+									)
+								: await adapters[reserved.provider].status(key, reserved.task_id ?? "")));
 		const finished = now();
 		const interval = readInterval(reserved, random);
 		const limited = observation.limited === true;

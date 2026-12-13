@@ -178,7 +178,7 @@ export function readHevcSlice(
 	if (pps.sliceExtension) {
 		const count = boundedUe(read, 256, "slice header extension length");
 		check(count * 8 <= read.remaining(), "HEVC slice header extension ends early");
-		for (let i = 0; i < count; i++) read.bits(8);
+		read.skipBytes(count);
 	}
 	hevcAlignment(read, false);
 	check(

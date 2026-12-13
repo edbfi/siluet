@@ -2,22 +2,19 @@ import { createHash } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { release, version } from "node:os";
 import { join } from "node:path";
-import { expect, type Page } from "@playwright/test";
-import { videoQueueRowFor } from "../../src/lib/server/providers/poyo/video-queue";
-import {
-	buildDerivedVideoBody,
-	createDerivedVideoDraft,
-} from "../../src/lib/shared/video-studio/derived-video";
+import { type Browser, expect, type Page } from "@playwright/test";
 import { writeBundledPricing } from "../fixtures/derived-pricing";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
-import { c2DeliveryRow, c2Key, c2Options, c2Task } from "../fixtures/video/c2-delivery";
 import { addC2PrefixSei, c2Hevc } from "../fixtures/video/c2-hevc";
+import { writeC2Measurement } from "../fixtures/video/c2-measurement";
 import { afterFileType, c2paBox } from "../fixtures/video/mp4-boxes";
 import { fileIdentity } from "../fixtures/video/text-frame-mp4";
 import { startStudio } from "./built-studio";
+import { c2Composer, c2Prompt } from "./c2-composer";
+import { c2Provider, queueC2 } from "./c2-studio";
 import { claimOwner, connectProvider, ownerRequest, signedInPage } from "./owner-session";
-import { framesShown, noteShown, startPlayback, watchNote } from "./saved-video-playback";
+import { noteShown, startPlayback, watchNote } from "./saved-video-playback";
 import { test } from "./studio-test";
 import { originalVideo } from "./text-frame-original";
 
@@ -31,61 +28,6 @@ if (fallback)
 			firefoxUserPrefs: { "media.mp4.enabled": false, "media.ffmpeg.enabled": false },
 		},
 	});
-const prompt = "A painted rectangle moves across blue paper.";
-
-async function queue(page: Page, origin: string) {
-	const row = c2DeliveryRow();
-	const draft = createDerivedVideoDraft(row, prompt);
-	expect(draft.options).toEqual(c2Options);
-	const payload = { operationKey: c2Key, draft, count: 1, retryLimit: 0, acceptUnknown: false };
-	const client = ownerRequest(page);
-	const headers = { origin };
-	const response = await client.post(`${origin}/video/review`, { headers, data: payload });
-	expect(response.status()).toBe(200);
-	const review = await response.json();
-	expect(review.blockers).toEqual([]);
-	expect(review.quote).toMatchObject({ status: "known", perRequest: "456" });
-	expect(review.requiresAcknowledgement).toBe(true);
-	const accepted = { ...payload, token: review.token, acknowledgeD4: true };
-	const submit = (data: typeof accepted) => client.post(`${origin}/video/queue`, { headers, data });
-	expect(
-		(await submit({ ...accepted, draft: { ...draft, prompt: "Changed after Review" } })).status(),
-	).toBe(400);
-	const unused = await client.post(`${origin}/video/review`, { headers, data: payload });
-	const stale = { ...accepted, token: (await unused.json()).token };
-	expect(stale.token).not.toBe(accepted.token);
-	const queued = await submit(accepted);
-	expect(queued.status()).toBe(200);
-	const { jobId } = await queued.json();
-	expect(jobId).toMatch(/^[a-f0-9-]{36}$/);
-	await page.goto(`${origin}/jobs#job-${jobId}`);
-	await expect(page.getByRole("link", { name: "Open saved video" })).toHaveAttribute(
-		"href",
-		`/gallery/${jobId}`,
-		{ timeout: 30000 },
-	);
-	return {
-		id: String(jobId),
-		async checkHeldAfterRestart() {
-			client.reset();
-			expect((await submit(stale)).status()).toBe(409);
-			expect(await (await submit(accepted)).json()).toEqual({ jobId });
-			expect(
-				(await client.post(`${origin}/video/review`, { headers, data: payload })).status(),
-			).toBe(400);
-			const held = videoQueueRowFor(c2Key);
-			if (!held) throw new Error("Missing production Seedance 2.5 row.");
-			const ordinary = createDerivedVideoDraft(held, prompt);
-			expect(ordinary.options).toEqual({ ...c2Options, resolution: "720p", aspect_ratio: "21:9" });
-			const current = await client.post(`${origin}/video/review`, {
-				headers,
-				data: { ...payload, draft: ordinary },
-			});
-			expect((await current.json()).quote).toMatchObject({ status: "known", perRequest: "252" });
-		},
-	};
-}
-
 type Probe = {
 	localOnly?: boolean;
 	answers: string[];
@@ -130,7 +72,7 @@ async function observePlayback(page: Page, positive: boolean) {
 	}, positive);
 }
 
-async function playback(page: Page, nativeRequired: boolean, positive: boolean) {
+async function playback(page: Page, nativeRequired: boolean, positive: boolean, seconds: number) {
 	const video = page.getByLabel("Saved video playback");
 	const state = () => page.evaluate(() => (window as unknown as Viewer).probe);
 	await expect.poll(async () => (await state()).answers.length).toBe(1);
@@ -153,8 +95,10 @@ async function playback(page: Page, nativeRequired: boolean, positive: boolean) 
 	await expect
 		.poll(() => video.evaluate((v: HTMLVideoElement) => [v.videoWidth, v.videoHeight]))
 		.toEqual([1920, 1080]);
+	expect(await video.evaluate((v: HTMLVideoElement) => v.duration)).toBeCloseTo(seconds, 1);
+	const target = seconds - 2;
 	await watchNote(video);
-	await video.evaluate((v: HTMLVideoElement) => {
+	await video.evaluate((v: HTMLVideoElement, at) => {
 		v.addEventListener(
 			"seeked",
 			() => {
@@ -162,26 +106,34 @@ async function playback(page: Page, nativeRequired: boolean, positive: boolean) 
 			},
 			{ once: true },
 		);
-		v.currentTime = 2;
-	});
+		v.currentTime = at;
+	}, target);
 	await expect(video).toHaveAttribute("data-seeked", "yes");
-	expect(await video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(2);
-	const frames = await framesShown(video);
+	expect(await video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(target);
 	await startPlayback(video);
 	await expect
 		.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
-		.toBeGreaterThan(2);
-	await expect.poll(() => framesShown(video)).toBeGreaterThan(frames);
+		.toBeGreaterThan(target);
+	// Audio may advance the clock even if only the paused seek frame was decoded.
+	await expect
+		.poll(() => video.evaluate((v: HTMLVideoElement) => Number(v.dataset.frameTime)))
+		.toBeGreaterThan(target);
 	expect(await noteShown(video)).toBe(false);
 	await video.evaluate((v: HTMLVideoElement) => v.pause());
 	return true;
 }
 
-test("C2 four-array Main 10 original stays local through automatic Save, key removal and restart", async ({
-	page,
-	browser,
-	browserName,
-}) => {
+for (const seconds of [4, 30]) {
+	test(`C2 four-array Main 10 original stays local through automatic Save, key removal and restart at ${seconds} seconds`, async ({
+		page,
+		browser,
+		browserName,
+	}) => {
+		await checkOriginal(page, browser, browserName, seconds);
+	});
+}
+
+async function checkOriginal(page: Page, browser: Browser, browserName: string, seconds: number) {
 	test.skip(
 		fallback && (browserName !== "firefox" || process.platform !== "linux"),
 		"Linux Firefox fallback only.",
@@ -190,32 +142,12 @@ test("C2 four-array Main 10 original stays local through automatic Save, key rem
 	const scratch = await createOwnerDirectory("siluet-c2-");
 	const directory = join(scratch, "studio");
 	const path = join(scratch, "clip.mp4");
-	const bytes = afterFileType(addC2PrefixSei(c2Hevc()), c2paBox(128));
-	const sent: string[] = [];
-	let offline = false;
-	const fixture = startProviderFixtures(async (request, route) => {
-		if (offline) return new Response(null, { status: 503 });
-		if (route === "/poyo/submit" && request.method === "POST") {
-			sent.push(await request.text());
-			return Response.json({ code: 200, data: { task_id: c2Task, status: "not_started" } });
-		}
-		if (route === `/poyo/status/${c2Task}`)
-			return Response.json({
-				code: 200,
-				data: {
-					task_id: c2Task,
-					status: "finished",
-					credits_amount: 456,
-					files: [{ file_type: "video", file_url: "https://93.184.216.34/result/video" }],
-				},
-			});
-		if (route === "/media/video") return new Response(Bun.file(path));
-		return null;
-	});
+	const fixture = c2Provider(path);
 	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
 	try {
 		await mkdir(directory, { mode: 0o700 });
-		await writeFile(path, bytes);
+		if (seconds === 30) await writeC2Measurement(path, "playable");
+		else await writeFile(path, afterFileType(addC2PrefixSei(c2Hevc()), c2paBox(128)));
 		const identity = await fileIdentity(path);
 		const env = { ...fixture.env, XDG_CACHE_HOME: join(scratch, "cache") };
 		await writeBundledPricing(env.XDG_CACHE_HOME);
@@ -223,11 +155,8 @@ test("C2 four-array Main 10 original stays local through automatic Save, key rem
 		const { origin, port } = server.origin;
 		await claimOwner(page, server, crypto.randomUUID());
 		await connectProvider(page, origin, "poyo", providerFixtureKeys.poyo);
-		const { id, checkHeldAfterRestart } = await queue(page, origin);
-		const row = c2DeliveryRow();
-		expect(sent).toEqual([
-			JSON.stringify(buildDerivedVideoBody(row, createDerivedVideoDraft(row, prompt))),
-		]);
+		const { id, checkHeldAfterRestart } = await queueC2(page, origin, "delivery");
+		fixture.checkSubmission();
 		expect(fixture.requests.filter(({ path }) => path === "/media/video")).toEqual([
 			{ path: "/media/video", method: "GET", key: null },
 		]);
@@ -253,7 +182,7 @@ test("C2 four-array Main 10 original stays local through automatic Save, key rem
 				expect((await removed.json()).type).toBe("success");
 				await server.stop();
 				server = undefined;
-				offline = true;
+				fixture.goOffline();
 				server = await startStudio(directory, port, false, env);
 			}
 			const positive = fallback && restarted;
@@ -266,7 +195,7 @@ test("C2 four-array Main 10 original stays local through automatic Save, key rem
 			const label = "HEVC Main 10 · BT.709 SDR";
 			await page.getByRole("link", { name: /Video .+HEVC Main 10/ }).click();
 			await expect(page.getByText(label, { exact: false })).toBeVisible();
-			const played = await playback(page, nativeRequired, positive);
+			const played = await playback(page, nativeRequired, positive, seconds);
 			const probe = await page.evaluate(() => (window as unknown as Viewer).probe);
 			if (fallback) expect(probe.answers).toEqual([positive ? "probably" : ""]);
 			console.log({
@@ -299,6 +228,97 @@ test("C2 four-array Main 10 original stays local through automatic Save, key rem
 	} finally {
 		await server?.stop();
 		await fixture.stop();
+		await rm(scratch, { recursive: true, force: true });
+	}
+}
+
+test("C2 keeps remembered 720p drafts when a fresh draft gains 1080p", async ({ page }) => {
+	test.setTimeout(60_000);
+	const scratch = await createOwnerDirectory("siluet-c2-drafts-");
+	const directory = join(scratch, "studio");
+	// Rejected requests persist the original settings for Run again.
+	const provider = startProviderFixtures((_request, path) =>
+		path === "/poyo/submit"
+			? Response.json({ code: 400, error: { type: "validation_error" } }, { status: 400 })
+			: null,
+	);
+	let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
+	try {
+		await mkdir(directory, { mode: 0o700 });
+		const env = { ...provider.env, XDG_CACHE_HOME: join(scratch, "cache") };
+		await writeBundledPricing(env.XDG_CACHE_HOME);
+		studio = await startStudio(directory, "0", false, env);
+		const { origin, port } = studio.origin;
+		await claimOwner(page, studio, crypto.randomUUID());
+		await connectProvider(page, origin, "poyo", providerFixtureKeys.poyo);
+		const editor = c2Composer(page);
+		const drafts = [
+			{ aspect: "21:9", seconds: "4", sound: false },
+			{ aspect: "16:9", seconds: "4", sound: false },
+			{ aspect: "16:9", seconds: "5", sound: false },
+			{ aspect: "16:9", seconds: "4", sound: true },
+		];
+		const saved = [];
+		for (const { aspect, seconds, sound } of drafts) {
+			await page.goto(`${origin}/video?model=poyo:seedance-2.5`);
+			await editor.blocked("21:9");
+			await editor.prompt.fill(c2Prompt);
+			if (aspect === "16:9") {
+				await editor.ratio(aspect).check();
+				await editor.blocked();
+				await editor.duration.selectOption(seconds);
+				await editor.audio.setChecked(sound);
+			}
+			await editor.blocked(aspect, seconds, sound);
+			const review = await (await editor.requestReview()).json();
+			if (aspect === "21:9")
+				await expect(editor.review).toContainText("Estimated 252 Poyo.ai credits");
+			expect(review.preview.input).toEqual({
+				prompt: c2Prompt,
+				resolution: "720p",
+				aspect_ratio: aspect,
+				duration: Number(seconds),
+				generate_audio: sound,
+			});
+			const { jobId } = await (await editor.queue()).json();
+			saved.push({ jobId, aspect, seconds, sound, input: review.preview.input });
+			await expect(
+				page.locator(`#job-${jobId}`).getByRole("link", { name: "Run again" }),
+			).toBeVisible();
+		}
+		await studio.stop();
+		studio = undefined;
+		expect(provider.requests.filter(({ method }) => method === "POST")).toHaveLength(drafts.length);
+		const outbound = provider.requests.length;
+		studio = await startStudio(directory, port, false, env, fixtureBuild);
+		await page.goto(`${origin}/video?model=poyo:seedance-2.5`);
+		await editor.switchOptions();
+		await editor.prompt.fill(c2Prompt);
+		const restored = await (await editor.requestReview()).json();
+		expect(restored.preview.input).toEqual({
+			prompt: c2Prompt,
+			resolution: "1080p",
+			aspect_ratio: "16:9",
+			duration: 4,
+			generate_audio: false,
+		});
+		await expect(editor.review).toContainText("Estimated 456 Poyo.ai credits");
+		for (const { jobId, aspect, seconds, sound, input } of saved) {
+			await page.goto(`${origin}/jobs`);
+			await page.locator(`#job-${jobId}`).getByRole("link", { name: "Run again" }).click();
+			await expect(editor.prompt).toHaveValue(c2Prompt);
+			if (aspect === "16:9" && seconds === "4" && !sound) {
+				// This tier could move up, but a remembered choice still wins.
+				await editor.settings("720p");
+				await expect(editor.tier).toBeEnabled();
+			} else await editor.blocked(aspect, seconds, sound);
+			const review = await (await editor.requestReview()).json();
+			expect(review.preview.input).toEqual(input);
+		}
+		expect(provider.requests).toHaveLength(outbound);
+	} finally {
+		await studio?.stop();
+		await provider.stop();
 		await rm(scratch, { recursive: true, force: true });
 	}
 });

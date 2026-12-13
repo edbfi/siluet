@@ -136,6 +136,23 @@ export function contractSources(contract: string | null, total: number | null) {
 	}
 }
 
+/** The v1 envelope shared by ordinary and scoped video claims. */
+export function poyoVideoContract(
+	operationKey: OperationKey,
+	rowDigest: string | null,
+	revision = videoQueueRevision,
+) {
+	return {
+		v: 1,
+		operationKey,
+		revision,
+		rowDigest,
+		adapter: poyoVideoAdapter,
+		statusRoute,
+		result: { envelope: poyoVideoAdapter, responseModel: "none" },
+	};
+}
+
 /**
  * The contract JSON for one Poyo video claim. A built-in claim with a frame allowance
  * has no projection row; a derived claim is bound to its queue row’s contract digest. A frame
@@ -164,13 +181,7 @@ export function videoJobContract(
 	} = {},
 ) {
 	return JSON.stringify({
-		v: 1,
-		operationKey,
-		revision: videoQueueRevision,
-		rowDigest,
-		adapter: poyoVideoAdapter,
-		statusRoute,
-		result: { envelope: poyoVideoAdapter, responseModel: "none" },
+		...poyoVideoContract(operationKey, rowDigest),
 		...(frames?.length && { frames }),
 		...(references && { references }),
 		...(referenceVideo && { referenceVideo: true }),
@@ -650,7 +661,7 @@ export function contractReader(
 	media: keyof typeof adapters,
 	provider = "poyo",
 	job?: JobOperation,
-): "shipped" | "current" | "held" {
+): "shipped" | "current" | "held" | "c2" {
 	// The Kling series is a set at every count; other operations are sets from N = 2.
 	const orderedSet = media === "image" && isKlingSet({ provider, ...job });
 	if (contract === null) return orderedSet ? "held" : "shipped";
@@ -669,7 +680,9 @@ export function contractReader(
 				matchesSet(parsed)
 				? "current"
 				: "held";
-		return parsed.adapter === adapter ? "current" : "held";
+		if (parsed.adapter !== adapter) return "held";
+		// A C2 marker only tightens status validation. Save independently verifies the claim seal.
+		return media === "video" && "c2" in parsed ? "c2" : "current";
 	} catch {
 		return "held";
 	}

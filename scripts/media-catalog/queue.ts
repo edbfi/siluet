@@ -222,7 +222,14 @@ export function composerRow({
  * combinations once, and each repeated value once in its table.
  */
 export function renderVideoComposer(rows?: DerivedRow[]) {
-	const { revision, publishedAt, rows: queued } = videoProjection(rows);
+	return renderVideoComposerProjection(videoProjection(rows));
+}
+
+export function renderVideoComposerProjection({
+	revision,
+	publishedAt,
+	rows: queued,
+}: QueueProjection<VideoQueueOperation>) {
 	return `${canonicalJson({
 		revision,
 		publishedAt,
