@@ -1,6 +1,7 @@
 <script lang="ts">
 import { Dialog } from "@ark-ui/svelte/dialog";
 import type { Snippet } from "svelte";
+import { dangerButton, dialog, secondaryButton } from "#lib/components/settings/settings-styles.ts";
 
 /**
  * Confirms one destructive action (docs/SPEC-settings.md "Accessibility"). Render it inside the
@@ -75,21 +76,19 @@ let cancel = $state<HTMLButtonElement>();
 			>{trigger}</Dialog.Trigger
 		>
 	{/if}
-	<Dialog.Backdrop class="confirm-dialog__backdrop" />
-	<Dialog.Positioner class="confirm-dialog__positioner">
-		<Dialog.Content class="confirm-dialog__content">
-			<Dialog.Title class="confirm-dialog__title">{title}</Dialog.Title>
-			<Dialog.Description class="confirm-dialog__description"
-				>{@render children()}</Dialog.Description
-			>
+	<Dialog.Backdrop class={dialog.backdrop} />
+	<Dialog.Positioner class={dialog.positioner}>
+		<Dialog.Content class={dialog.content}>
+			<Dialog.Title class={dialog.title}>{title}</Dialog.Title>
+			<Dialog.Description class={dialog.description}>{@render children()}</Dialog.Description>
 			{#if error}
-				<p class="confirm-dialog__error" role="alert">{error}</p>
+				<p class={dialog.error} role="alert">{error}</p>
 			{/if}
-			<div class="confirm-dialog__actions" data-pending={pending || undefined}>
+			<div class={dialog.actions} data-pending={pending || undefined}>
 				<button
 					bind:this={cancel}
 					type="button"
-					class="studio-button--appearance_secondary"
+					class={secondaryButton}
 					aria-disabled={pending}
 					onclick={() => {
 						if (pending) return;
@@ -100,11 +99,7 @@ let cancel = $state<HTMLButtonElement>();
 					Cancel
 				</button>
 				<!-- aria-disabled keeps focus on the button; the form ignores a submit while pending or disabled. -->
-				<button
-					type="submit"
-					class="studio-button--appearance_dangerSolid"
-					aria-disabled={pending || disabled}
-				>
+				<button type="submit" class={dangerButton} aria-disabled={pending || disabled}>
 					{pending ? pendingLabel : confirm}
 				</button>
 			</div>

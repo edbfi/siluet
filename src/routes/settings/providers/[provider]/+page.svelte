@@ -1,4 +1,5 @@
 <script lang="ts">
+import { badges, dangerAction, setting } from "#lib/components/settings/settings-styles.ts";
 import {
 	type ProviderId,
 	providerStorageRepairMessage,
@@ -91,35 +92,33 @@ function save(
 
 {#if provider}
 	{#key provider.id}
-		<div class="settings__rows">
-			<section class="settings__row" aria-labelledby="connection-title">
-				<div class="settings__text">
-					<div class="settings__title">
+		<div class={setting.rows}>
+			<section class={setting.row} aria-labelledby="connection-title">
+				<div class={setting.text}>
+					<div class={setting.title}>
 						<h3 id="connection-title">Connection</h3>
-						<span class="badge badge--tone_{tones[provider.state]}"
-							>{statuses[provider.state]}</span
-						>
+						<span class={badges[tones[provider.state]]}>{statuses[provider.state]}</span>
 					</div>
 					{#if provider.state === "connected"}
-						<p class="settings__para">
+						<p class={setting.para}>
 							Key last accepted
 							<time datetime={new Date(provider.verifiedAt).toISOString()}
 								>{dateFormat.format(provider.verifiedAt)} UTC</time
 							>
 						</p>
 						{#if provider.id === "poyo" && !provider.seedream}
-							<p class="settings__alert">Seedream 5.5 access unavailable.</p>
+							<p class={setting.alert}>Seedream 5.5 access unavailable.</p>
 						{/if}
 					{:else if provider.state === "reconnect"}
-						<p class="settings__alert">Enter a key again to restore this connection.</p>
+						<p class={setting.alert}>Enter a key again to restore this connection.</p>
 					{:else if provider.state === "disconnected"}
-						<p class="settings__para">No key is saved.</p>
+						<p class={setting.para}>No key is saved.</p>
 					{/if}
 				</div>
 			</section>
 			{#if provider.neededByJobs}
-				<div class="settings__band">
-					<p class="settings__notice" id="job-key-warning">
+				<div class={setting.band}>
+					<p class={setting.notice} id="job-key-warning">
 						<strong>Jobs still need this key.</strong>
 						Replacing or removing it pauses status checks and stops downloads of their unsaved
 						results. It also stops future submissions in any open batch, including batches waiting
@@ -128,22 +127,22 @@ function save(
 				</div>
 			{/if}
 			<!-- Not a region: the key field alone carries the "API key" name. -->
-			<div class="settings__row" data-stack>
-				<div class="settings__text">
-					<div class="settings__title"><h3 id="key-title">API key</h3></div>
-					<p class="settings__para" id="key-help">
+			<div class={setting.row} data-stack>
+				<div class={setting.text}>
+					<div class={setting.title}><h3 id="key-title">API key</h3></div>
+					<p class={setting.para} id="key-help">
 						Siluet checks the key with {name} when you submit it and stores it encrypted on this
 						machine.
 					</p>
 				</div>
 				{#if provider.state === "repair"}
-					<p class="settings__alert">{providerStorageRepairMessage}</p>
+					<p class={setting.alert}>{providerStorageRepairMessage}</p>
 				{:else}
 					<form method="POST" action="?/connect" use:enhance={save(provider.id, "connect")}>
 						{#if provider.neededByJobs}
 							<input type="hidden" name="jobWarning" value="seen">
 						{/if}
-						<div class="settings__control">
+						<div class={setting.control}>
 							<input
 								id="provider-key"
 								type="password"
@@ -157,7 +156,7 @@ function save(
 								aria-describedby="key-help"
 							>
 							<button
-								class="settings__action"
+								class={setting.action}
 								type="submit"
 								aria-disabled={!!pending}
 								aria-describedby={provider.neededByJobs ? "job-key-warning" : undefined}
@@ -175,15 +174,15 @@ function save(
 			{#if provider.state === "connected" ||
 				provider.state === "reconnect" ||
 				(provider.state === "repair" && provider.hasCredential)}
-				<section class="settings__row" aria-labelledby="remove-title">
-					<div class="settings__text">
-						<div class="settings__title"><h3 id="remove-title">Remove key</h3></div>
-						<p class="settings__para">
+				<section class={setting.row} aria-labelledby="remove-title">
+					<div class={setting.text}>
+						<div class={setting.title}><h3 id="remove-title">Remove key</h3></div>
+						<p class={setting.para}>
 							Siluet deletes the stored key from this machine. Connect again with any valid key.
 						</p>
 					</div>
 					<form
-						class="settings__control"
+						class={setting.control}
 						method="POST"
 						action="?/remove"
 						use:enhance={save(provider.id, "remove")}
@@ -192,7 +191,7 @@ function save(
 							<input type="hidden" name="jobWarning" value="seen">
 						{/if}
 						<button
-							class="studio-button--appearance_danger settings__action"
+							class={dangerAction}
 							type="submit"
 							aria-disabled={!!pending}
 							aria-describedby={provider.neededByJobs ? "job-key-warning" : undefined}
@@ -203,10 +202,10 @@ function save(
 				</section>
 			{/if}
 		</div>
-		<p class="settings__band settings__para" role="status" tabindex="-1" id="connection-feedback">
+		<p class={[setting.band, setting.para]} role="status" tabindex="-1" id="connection-feedback">
 			{pending ? pendingMessages[pending] : isSuccess ? feedback?.message : ""}
 		</p>
-		<p class="settings__band settings__alert" role="alert">
+		<p class={[setting.band, setting.alert]} role="alert">
 			{feedback && !isSuccess ? feedback.message : ""}
 		</p>
 	{/key}

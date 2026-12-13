@@ -1,4 +1,4 @@
-import { css, sva } from "#styled-system/css";
+import { css } from "#styled-system/css";
 
 const railHover = {
 	background: "railHover",
@@ -130,29 +130,11 @@ const overlay = {
 	zIndex: 10,
 };
 
-const drawerStyles = sva({
-	slots: ["trigger", "backdrop", "positioner", "content", "title", "closeTrigger"],
-	base: {
-		trigger: {
-			...iconButton,
-			_hover: { background: "canvas" },
-		},
-		backdrop: {
-			...overlay,
-			background: "rgb(10 20 40 / 54%)",
-		},
-		positioner: overlay,
-		content: {
-			width: "min(20rem, 90vw)",
-			height: "100%",
-		},
-		title: { margin: 0 },
-		closeTrigger: {
-			...iconButton,
-			_hover: railHover,
-			_focusVisible: railFocus,
-		},
-	},
-});
-
-export const drawer = drawerStyles();
+export const drawer = {
+	trigger: css({ ...iconButton, _hover: { background: "canvas" } }),
+	backdrop: css({ ...overlay, background: "rgb(10 20 40 / 54%)" }),
+	positioner: css(overlay),
+	content: css({ width: "min(20rem, 90vw)", height: "100%" }),
+	title: css({ margin: 0 }),
+	closeTrigger: css({ ...iconButton, _hover: railHover, _focusVisible: railFocus }),
+};

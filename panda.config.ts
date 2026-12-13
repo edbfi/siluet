@@ -10,8 +10,7 @@ function appearanceColor(light: string, dark: string) {
 export default defineConfig({
 	presets: ["@pandacss/preset-base"],
 	preflight: false,
-	// Keep named recipes stable for markup that uses their classes directly.
-	hash: { cssVar: true, className: false },
+	hash: true,
 	include: ["./src/**/*.{ts,svelte}"],
 	importMap: "#styled-system",
 	outdir: "styled-system",
@@ -89,19 +88,6 @@ export default defineConfig({
 			},
 			slotRecipes: { ...settingsSlotRecipes, diagnosticLog },
 		},
-	},
-	// Settings writes these recipes' class names straight into its markup, which keeps them
-	// static in the compiled components (src/lib/shared/styles/settings-recipes.ts).
-	staticCss: {
-		recipes: Object.fromEntries(
-			[
-				...Object.keys(settingsRecipes),
-				...Object.keys(settingsSlotRecipes),
-				"diagnosticLog",
-				"studioButton",
-				"studioPanel",
-			].map((name) => [name, ["*"]]),
-		),
 	},
 	globalCss: {
 		":root": {

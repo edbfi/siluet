@@ -1,5 +1,6 @@
 <script lang="ts">
 import { tick } from "svelte";
+import { logStyles, secondaryAction, setting } from "#lib/components/settings/settings-styles.ts";
 import type { DiagnosticEvent } from "#lib/shared/diagnostics/event.ts";
 
 let { event, report }: { event: DiagnosticEvent; report: { id: string; href: string } | null } =
@@ -51,7 +52,7 @@ async function copyError() {
 }
 </script>
 
-<dl class="settings__para">
+<dl class={setting.para}>
 	{#each facts as [key, value] (key)}
 		{#if value != null}
 			<div>
@@ -63,7 +64,7 @@ async function copyError() {
 </dl>
 {#if excerpt.length}
 	<h3>Provider text</h3>
-	<dl class="settings__para">
+	<dl class={setting.para}>
 		{#each excerpt as [key, value] (key)}
 			<div>
 				<dt>{key}</dt>
@@ -73,19 +74,13 @@ async function copyError() {
 	</dl>
 {/if}
 {#if event.truncated}
-	<p class="settings__para">Some details were shortened.</p>
+	<p class={setting.para}>Some details were shortened.</p>
 {/if}
-<div class="settings__control">
-	<button
-		class="studio-button--appearance_secondary settings__action"
-		type="button"
-		onclick={copyError}
-	>
-		Copy error
-	</button>
+<div class={setting.control}>
+	<button class={secondaryAction} type="button" onclick={copyError}>Copy error</button>
 	{#if report}
 		<a
-			class="diagnostic-log__link"
+			class={logStyles.link}
 			href={report.href}
 			id={report.id}
 			data-sveltekit-preload-data="off"
@@ -94,11 +89,11 @@ async function copyError() {
 		>
 	{/if}
 	{#if copy === "copied"}
-		<span class="settings__para" role="status">Copied</span>
+		<span class={setting.para} role="status">Copied</span>
 	{/if}
 </div>
 {#if copy === "failed"}
-	<div class="settings__para">
+	<div class={setting.para}>
 		<label for="{uid}-error"><strong>Error text</strong></label>
 		<span role="alert">Copy failed. Select the text and copy it.</span>
 		<textarea id="{uid}-error" bind:this={fallback} readonly rows="4" value={copyText}></textarea>

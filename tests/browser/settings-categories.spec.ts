@@ -244,7 +244,10 @@ test("Clear diagnostics asks first, holds while it runs, reports a failure in th
 	);
 	// The built styles reach Ark's parts: a hairline border, and a fixed, dimmed backdrop.
 	await expect(dialog).toHaveCSS("border-top-width", "1px");
-	await expect(page.locator(".confirm-dialog__backdrop")).toHaveCSS("position", "fixed");
+	await expect(page.locator('[data-scope="dialog"][data-part="backdrop"]')).toHaveCSS(
+		"position",
+		"fixed",
+	);
 	await page.keyboard.press("Escape");
 	await expect(dialog).toHaveCount(0);
 	await expect(trigger).toBeFocused();

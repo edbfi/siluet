@@ -1,6 +1,12 @@
 <script lang="ts">
 import { untrack } from "svelte";
 import ConfirmDialog from "#lib/components/settings/ConfirmDialog.svelte";
+import {
+	secondaryAction,
+	setting,
+	settingsPanel,
+	switchControl,
+} from "#lib/components/settings/settings-styles.ts";
 import { beginPromptDeletion } from "#lib/shared/prompts/deletion-notice.ts";
 import { postPromptNotice } from "#lib/shared/prompts/notices.ts";
 import {
@@ -369,8 +375,8 @@ const countText = $derived(
 {/snippet}
 
 <svelte:head><title>Privacy · Settings · Siluet</title></svelte:head>
-<section class="studio-panel settings__panel" aria-label="Privacy">
-	<div class="settings__rows">
+<section class={settingsPanel} aria-label="Privacy">
+	<div class={setting.rows}>
 		<form
 			method="POST"
 			action="?/cleaning"
@@ -416,12 +422,12 @@ const countText = $derived(
 			}}
 		>
 			<input type="hidden" name="expectedRevision" value={stored.revision}>
-			<div class="settings__row">
-				<div class="settings__text">
-					<div class="settings__title">
+			<div class={setting.row}>
+				<div class={setting.text}>
+					<div class={setting.title}>
 						<h2 id="metadata-title">Remove metadata before upload</h2>
 					</div>
-					<p id="attached-files-effect" class="settings__para">
+					<p id="attached-files-effect" class={setting.para}>
 						{#if enabled}
 							Siluet sends only a cleaned private copy, without location, camera, authorship or
 							AI-source tags. An embedded color profile stays; its creator, copyright and device
@@ -431,13 +437,13 @@ const countText = $derived(
 							checked on this computer first.
 						{/if}
 					</p>
-					<p id="attached-files-review" class="settings__para">
+					<p id="attached-files-review" class={setting.para}>
 						Changing this needs a new Review; jobs already queued keep the file they reviewed.
 					</p>
 				</div>
-				<label class="settings__toggle">
+				<label class={setting.toggle}>
 					<input
-						class="setting-switch"
+						class={switchControl}
 						type="checkbox"
 						role="switch"
 						aria-checked={enabled}
@@ -455,22 +461,22 @@ const countText = $derived(
 			</div>
 		</form>
 		<form method="POST" action="?/prompts" bind:this={promptsElement} use:enhance={promptsEnhance}>
-			<div class="settings__row">
-				<div class="settings__text">
-					<div class="settings__title"><h2 id="prompts-title">Save prompts</h2></div>
-					<p id="prompts-effect" class="settings__para">{promptCopy.effect}</p>
-					<p id="prompts-count" class="settings__para">{countText}</p>
+			<div class={setting.row}>
+				<div class={setting.text}>
+					<div class={setting.title}><h2 id="prompts-title">Save prompts</h2></div>
+					<p id="prompts-effect" class={setting.para}>{promptCopy.effect}</p>
+					<p id="prompts-count" class={setting.para}>{countText}</p>
 					{#if remainsShown}
-						<p id="prompts-remains" class="settings__para">{promptCopy.remains}</p>
+						<p id="prompts-remains" class={setting.para}>{promptCopy.remains}</p>
 					{/if}
 					{#if rowError}
-						<p class="settings__alert" role="alert">{rowError}</p>
+						<p class={setting.alert} role="alert">{rowError}</p>
 					{/if}
 					{#if prompts.state === "deleting" || remainsShown}
-						<div class="settings__control">
+						<div class={setting.control}>
 							<button
 								type="submit"
-								class="studio-button--appearance_secondary settings__action"
+								class={secondaryAction}
 								data-action={prompts.enabled ? "sweep" : "delete"}
 								formaction={prompts.enabled ? "?/sweep" : "?/prompts"}
 								aria-disabled={promptPending || opening}
@@ -480,9 +486,9 @@ const countText = $derived(
 						</div>
 					{/if}
 				</div>
-				<label class="settings__toggle">
+				<label class={setting.toggle}>
 					<input
-						class="setting-switch"
+						class={switchControl}
 						type="checkbox"
 						role="switch"
 						aria-checked={promptsOn}
@@ -509,12 +515,12 @@ const countText = $derived(
 		</form>
 	</div>
 	{#if data.offer}
-		<form class="settings__band" method="POST" action="?/offer" use:enhance={offerEnhance}>
+		<form class={setting.band} method="POST" action="?/offer" use:enhance={offerEnhance}>
 			{@render promptDialog()}
-			<button class="settings__action" type="submit" disabled={pending || promptPending || opening}>
+			<button class={setting.action} type="submit" disabled={pending || promptPending || opening}>
 				Continue to studio
 			</button>
 		</form>
 	{/if}
-	<p class="settings__para settings__band" role="status">{status ?? ""}</p>
+	<p class={[setting.para, setting.band]} role="status">{status ?? ""}</p>
 </section>
