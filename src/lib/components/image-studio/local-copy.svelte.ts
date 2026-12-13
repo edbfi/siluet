@@ -2,6 +2,8 @@ import { untrack } from "svelte";
 import { preparing } from "#lib/shared/activity/queue-intent.ts";
 import type { CleaningSetting } from "#lib/shared/media-staging/cleaning.ts";
 import {
+	type Mp4Facts,
+	parseMp4StageDescriptor,
 	parseStageDescriptor,
 	parseStageShape,
 	parseWavStageDescriptor,
@@ -104,6 +106,25 @@ class CleaningWatch {
 	}
 }
 
+const stageKinds = {
+	image: { label: "Image", parse: parseStageDescriptor, limit: localImageLimitRefusal.join(" ") },
+	audio: { label: "WAV", parse: parseWavStageDescriptor, limit: "The attached WAV exceeds 32 MB." },
+	video: { label: "MP4", parse: parseMp4StageDescriptor, limit: "The attached MP4 exceeds 60 MB." },
+};
+type StageKind = keyof typeof stageKinds;
+
+function mp4Facts(value: unknown): Mp4Facts | null {
+	const { duration, codec, width, height } = record(value);
+	const shape = parseStageShape({ width, height });
+	return shape &&
+		codec === "avc1" &&
+		typeof duration === "number" &&
+		Number.isFinite(duration) &&
+		duration > 0
+		? { ...shape, codec, duration }
+		: null;
+}
+
 type Pool = {
 	watch: CleaningWatch;
 	turn: ReturnType<typeof oneAtATime>;
@@ -126,20 +147,28 @@ export class LocalCopy {
 	get preparationId() {
 		return [this.#draftId, this.#generation];
 	}
-	#audio: boolean;
+	#kind: StageKind;
 	get #unavailable() {
-		return this.#audio ? "WAV preparation unavailable." : "Image preparation unavailable.";
+		return `${stageKinds[this.#kind].label} preparation unavailable.`;
 	}
 	get #route() {
-		return this.#audio ? `/video/files/${this.#draftId}/audio` : `/image/files/${this.#draftId}`;
+		return this.#kind === "image"
+			? `/image/files/${this.#draftId}`
+			: `/video/files/${this.#draftId}/${this.#kind}`;
 	}
 	stage = $state.raw<StagedMediaDescriptor | null>(null);
-	// The staged copy's oriented size, kept with the copy it was measured on (G15).
-	#shaped = $state.raw<{ stage: StagedMediaDescriptor; shape: StageShape | null } | null>(null);
+	// Measurements are for display and framing only. They never enter a file slot.
+	#measured = $state.raw<{
+		stage: StagedMediaDescriptor;
+		shape: StageShape | null;
+		mp4: Mp4Facts | null;
+	} | null>(null);
 	/** The current copy's oriented `width × height`, or null while none is staged. */
 	get shape() {
-		const shaped = this.#shaped;
-		return shaped && shaped.stage === this.stage ? shaped.shape : null;
+		return this.#measured?.stage === this.stage ? this.#measured.shape : null;
+	}
+	get mp4() {
+		return this.#measured?.stage === this.stage ? this.#measured.mp4 : null;
 	}
 	pending = $state(false);
 	#preparation = $state.raw<Preparation>({ phase: "waiting" });
@@ -215,10 +244,10 @@ export class LocalCopy {
 	revision: number | null = null;
 	#disposed = false;
 
-	constructor(file: File, pool: Pool, audio = false) {
+	constructor(file: File, pool: Pool, kind: StageKind = "image") {
 		this.file = file;
 		this.#pool = pool;
-		this.#audio = audio;
+		this.#kind = kind;
 		this.#restart();
 	}
 
@@ -318,9 +347,14 @@ export class LocalCopy {
 		}
 	}
 
-	#show(staged: StagedMediaDescriptor, shape: StageShape | null, serverNow: number) {
+	#show(
+		staged: StagedMediaDescriptor,
+		shape: StageShape | null,
+		mp4: Mp4Facts | null,
+		serverNow: number,
+	) {
 		this.stage = staged;
-		this.#shaped = { stage: staged, shape };
+		this.#measured = { stage: staged, shape, mp4 };
 		this.message = null;
 		this.#schedule(staged, staged.deadline, serverNow);
 	}
@@ -434,12 +468,8 @@ export class LocalCopy {
 					const response = await this.#send(file, abort);
 					const result: unknown = await response.json().catch(() => null);
 					if (this.#preparing !== abort) return;
-					const { stage, shape, error, code } = record(result);
-					const prepared = response.ok
-						? this.#audio
-							? parseWavStageDescriptor(stage)
-							: parseStageDescriptor(stage)
-						: null;
+					const { stage, shape, mp4, error, code } = record(result);
+					const prepared = response.ok ? stageKinds[this.#kind].parse(stage) : null;
 					if (
 						response.ok &&
 						(prepared?.draft !== this.#draftId || prepared.generation !== this.#generation)
@@ -463,6 +493,7 @@ export class LocalCopy {
 						this.#show(
 							staged,
 							parseStageShape(shape),
+							this.#kind === "video" ? mp4Facts(mp4) : null,
 							Date.parse(response.headers.get("date") ?? "") || Date.now(),
 						);
 						return;
@@ -479,9 +510,7 @@ export class LocalCopy {
 					const limited = (message: string) => (note ? `${message} ${note}` : message);
 					this.#fail(
 						response.status === 413
-							? this.#audio
-								? "The attached WAV exceeds 32 MB."
-								: limited(localImageLimitRefusal.join(" "))
+							? limited(stageKinds[this.#kind].limit)
 							: typeof error === "string"
 								? code === "limit"
 									? limited(error)
@@ -504,7 +533,7 @@ export class LocalCopy {
 }
 
 /**
- * The staged copies of a draft's attached JPEG and PNG files, keyed by slot. A File used
+ * The staged copies of a draft's attached files, keyed by slot. A File used
  * in two slots shares one copy. Copies prepare one at a time in reference order; a newer
  * cleaning revision seen by any of them prepares every older copy again, after their
  * deletions settle. Construct it while a component initializes.
@@ -522,7 +551,7 @@ export class LocalCopies {
 		cleaning: () => CleaningSetting | null = () => null,
 		/** A reactive getter for the sentences a size refusal adds (G8c), such as a frame's limits. */
 		limitNote: () => string = () => "",
-		audio: () => boolean = () => false,
+		kind: () => StageKind = () => "image",
 		stageHeaders?: (file: File) => Record<string, string>,
 	) {
 		this.#watch = new CleaningWatch(cleaning);
@@ -534,7 +563,7 @@ export class LocalCopies {
 			stageHeaders,
 		};
 		this.#slots = new SlotFiles(
-			(file) => new LocalCopy(file, pool, audio()),
+			(file) => new LocalCopy(file, pool, kind()),
 			(copy) => copy.dispose(),
 		);
 		this.#watch.onNewer = () => this.#replaceOutdated();

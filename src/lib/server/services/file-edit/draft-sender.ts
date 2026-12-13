@@ -5,7 +5,7 @@ import { pinPost } from "./dispatch";
 import { draftAttempts } from "./draft-attempts";
 import type { createDraftBatches } from "./draft-batches";
 import type { createDraftDispatch } from "./draft-dispatch";
-import type { DraftHandoff } from "./draft-handoff";
+import { type DraftHandoff, matchesDraft } from "./draft-handoff";
 import { draftIdentity } from "./draft-identity";
 import { receiptUse } from "./receipt";
 import { uploadFile } from "./transfer";
@@ -87,6 +87,7 @@ export function createDraftSender(
 				member.batch !== key.batch ||
 				member.fingerprint !== fingerprint ||
 				live.input.provider !== provider ||
+				!matchesDraft(live, draft) ||
 				slot?.kind !== "file" ||
 				targets[0]?.position !== position ||
 				!member.key ||
@@ -101,7 +102,10 @@ export function createDraftSender(
 			);
 			const changed = await held.check?.(started ? index : undefined);
 			if (changed != null) return await reject("stage-changed", files[changed]?.position);
-			const source = held.stream?.(index) ?? (await held.next(index).catch(() => undefined));
+			const openStream = held.stream?.(index);
+			if (stage.mime === "video/mp4" && (!held.check || !openStream))
+				return await reject("stage-changed");
+			const source = openStream ?? (await held.next(index).catch(() => undefined));
 			if (!source) return await reject("stage-changed");
 			if (!signal?.aborted && !assigned.some((s) => s.file !== position && s.granted_to === id))
 				await onFirstGrant?.();

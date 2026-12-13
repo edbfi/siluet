@@ -168,13 +168,14 @@ type FileSlotSummary = Omit<FileSlotRow, "job_id">;
 function fileStopMessage(
 	job: ImageJob,
 	sources: SlotSources | FrameSources | undefined,
-	references: "image" | "audio" | undefined,
+	references: "image" | "audio" | "source" | undefined,
 	uploadLabel: (position: number) => string,
 ) {
 	const slot = job.file_stop_slot;
 	const what = references || (sources && "frames" in sources) ? "video" : "edit";
 	const slotName = (position: number | null) => {
 		if (position === null) return "the file";
+		if (references === "source") return "the source clip";
 		if (references === "audio")
 			return position === audioPosition ? "the audio reference" : "the reference image";
 		return references ? uploadLabel(position) : labelInSentence(position, sources);
@@ -184,7 +185,7 @@ function fileStopMessage(
 			const name =
 				slot === null
 					? "The staged file"
-					: references === "audio"
+					: references === "audio" || references === "source"
 						? uploadLabel(slot)
 						: slotLabel(slot, sources, references ? "reference image" : "reference");
 			return `${capitalised(name)} changed on this computer after Review, so nothing more was sent.`;
@@ -471,6 +472,12 @@ export function summarizeJob(
 				slots.map(({ position }) => position),
 			)
 		: undefined;
+	const localClip =
+		video &&
+		!!job.file_phase &&
+		job.provider === "toapis" &&
+		job.model === seedanceEditOperation.key.model &&
+		mediaKind(job, video) === "source";
 	const localWav = video && !!job.file_phase && mediaKind(job, video) === "mini-image-audio";
 	const roles = video && job.file_phase ? contractFrames(job.contract) : undefined;
 	const sources: SlotSources | FrameSources | undefined = roles
@@ -484,6 +491,7 @@ export function summarizeJob(
 	const max = localReferences ? (job.file_references ?? 0) : (roles?.length ?? 0);
 	const slotWord = localReferences ? "reference image" : "reference";
 	const uploadLabel = (position: number) => {
+		if (localClip && position === 1) return "Source clip";
 		if (localWav && position === audioPosition) return "Audio reference";
 		const assigned = slots.find((slot) => slot.position === position)?.assignment;
 		if (assigned && assigned.positions.length > 1)
@@ -544,6 +552,9 @@ export function summarizeJob(
 		else if (localWav && job.file_phase === "edit-recorded")
 			message =
 				"The WAV uploaded successfully. ToAPIs refused the reference image or the uploaded audio before creating a task. Check the image and audio limits shown in Review.";
+		else if (localClip && job.file_phase === "edit-recorded")
+			message =
+				"ToAPIs refused the uploaded clip before creating a task. Check the video limits shown in Review.";
 		else if (kind === "source" && job.model === seedanceEditOperation.key.model && !job.file_phase)
 			message =
 				"ToAPIs refused the source clip before creating a task. Check that the URL is publicly reachable, points to a readable MP4 or MOV video within the official 50 MB per-file limit (100 MiB platform preparation ceiling), and has no credentials. ToAPIs lists 2–30 seconds per clip and 30 seconds total.";
@@ -581,7 +592,7 @@ export function summarizeJob(
 			fileStopMessage(
 				job,
 				sources,
-				localWav ? "audio" : localReferences ? "image" : undefined,
+				localClip ? "source" : localWav ? "audio" : localReferences ? "image" : undefined,
 				uploadLabel,
 			) ?? message;
 	else if (job.skipped === "retry-evidence")

@@ -4,6 +4,7 @@ import { privateMediaResponse } from "../media/private-response";
 import { ownerScope, scopeFor } from "../media-staging/http";
 import { opaqueId } from "../media-staging/opaque-id";
 import { type FileScope, parseComposer } from "./draft-review";
+import { parseLocalMp4 } from "./local-mp4";
 import { parseMiniWav } from "./mini-wav";
 import { projectPending } from "./pending";
 import { parseFileRequest } from "./request";
@@ -36,7 +37,7 @@ const statusFor = {
 /**
  * Review or Queue a request with ordered staged files and public URLs. Image routes accept
  * edits, Seedream 5.5 and derived Poyo.ai rows. Video routes accept a local frame, an image
- * reference or a Mini WAV.
+ * reference, a Mini WAV or a local source clip.
  */
 export async function fileAction(
 	event: RequestEvent,
@@ -69,6 +70,11 @@ export async function fileAction(
 			return json({ error: "invalid" }, { status: 400 });
 		scope.whenReady = body.whenReady;
 		delete body.whenReady;
+	}
+	const mp4 = media === "video" && parseLocalMp4(body, operation);
+	if (mp4) {
+		const result = await event.locals.studio.files.mp4[operation](scope, mp4);
+		return json(result, { status: "error" in result ? statusFor[result.error] : 200 });
 	}
 	const wav = media === "video" && parseMiniWav(body, operation);
 	if (wav) {

@@ -1,0 +1,128 @@
+import { createHash } from "node:crypto";
+import type { FileHandle } from "node:fs/promises";
+import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
+import type { Mp4StageProfile } from "../../../shared/media-staging/descriptor";
+import { maxMp4AttachedBytes, maxMp4SentBytes } from "../../../shared/media-staging/limits";
+import type { RuntimeInstallation } from "../../db/runtime-installation";
+import type { ReceivedSource } from "../media-staging/receive-source";
+import type { ScratchPool } from "../media-staging/scratch";
+import { ChangedStage } from "../media-staging/stage-readers";
+import type { StreamedStageMedia } from "../media-staging/stages";
+import { TruncatedVideoError, UnsupportedVideoError } from "../video-media/errors";
+import { mp4InputSampleLimit } from "../video-media/limits";
+import { writeAt } from "../video-media/positional-io";
+import { ChangedVideoSource, prepareMp4 } from "../video-media/prepare-mp4";
+import { PreparationError } from "./preparation";
+import { createStreamedPreparation, type StreamedPreparationOptions } from "./streamed-preparation";
+
+// Only a uniform stsz expanding to one uint32 per sample and a missing
+// hdlr name terminator can grow during the single-track remux.
+const maxRemuxGrowth = 4 * mp4InputSampleLimit + 1;
+
+const failures = {
+	busy: ["Another file is being prepared.", "Retry after the current preparation finishes."],
+	cancelled: ["MP4 preparation was cancelled.", "Select the file again to retry."],
+	timeout: ["MP4 preparation timed out.", "Choose a smaller MP4 and try again."],
+	failed: ["The MP4 could not be prepared.", "Select the file again to retry."],
+} as const;
+
+// Reconcile the entire attachment with the receipt, including bytes a remux would drop.
+// When cleaning is off this pass also writes the original to the private stage.
+async function verifyReceipt(
+	source: ReceivedSource,
+	original: FileHandle | undefined,
+	check: () => void,
+) {
+	const digest = createHash("sha256");
+	const buffer = Buffer.allocUnsafe(Math.min(source.size, 1024 * 1024));
+	let offset = 0;
+	while (offset < source.size) {
+		check();
+		const { bytesRead } = await source.file.read(
+			buffer,
+			0,
+			Math.min(buffer.length, source.size - offset),
+			offset,
+		);
+		if (!bytesRead) throw new ChangedStage();
+		const chunk = buffer.subarray(0, bytesRead);
+		digest.update(chunk);
+		if (original) await writeAt(original, offset, chunk, check);
+		offset += bytesRead;
+	}
+	if (digest.digest("hex") !== source.digest) throw new ChangedStage();
+}
+
+async function mp4Stage(source: ReceivedSource, cleaning: CleaningSetting, check: () => void) {
+	const { identity } = source;
+	if (identity.size !== BigInt(source.size)) throw new ChangedStage();
+	const checkIdentity = async () => {
+		const current = await source.file.stat({ bigint: true });
+		if (
+			current.size !== identity.size ||
+			current.mtimeNs !== identity.mtimeNs ||
+			current.ctimeNs !== identity.ctimeNs
+		)
+			throw new ChangedStage();
+	};
+	const media: StreamedStageMedia<Mp4StageProfile> = {
+		mime: "video/mp4",
+		transform: cleaning.enabled ? "none" : "original",
+		revision: cleaning.revision,
+		rotated: false,
+		width: 0,
+		height: 0,
+		size: Math.min(source.size + (cleaning.enabled ? maxRemuxGrowth : 0), maxMp4SentBytes),
+		async write(file) {
+			const cleaned = cleaning.enabled ? { file, digest: createHash("sha256") } : undefined;
+			try {
+				const { duration, width, height, bytes } = await prepareMp4(source.path, {
+					stage: { source: identity, check, cleaned },
+				});
+				await verifyReceipt(source, cleaned ? undefined : file, check);
+				await checkIdentity();
+				media.size = bytes;
+				media.width = width;
+				media.height = height;
+				media.mp4 = { duration, width, height, codec: "avc1" };
+				return cleaned ? cleaned.digest.digest("hex") : source.digest;
+			} catch (error) {
+				// A concurrent write can also look like a truncated or unsupported MP4.
+				if (error instanceof ChangedVideoSource) throw new ChangedStage();
+				if (!(error instanceof TruncatedVideoError || error instanceof UnsupportedVideoError))
+					throw error;
+				await checkIdentity();
+				// A same-size rewrite can share the receipt timestamp on coarse filesystems.
+				await verifyReceipt(source, undefined, check);
+				await checkIdentity();
+				if (error instanceof TruncatedVideoError)
+					throw new PreparationError("declined", [
+						"The MP4 is incomplete.",
+						"Select a complete file.",
+					]);
+				throw new PreparationError("declined", [
+					"The clip is outside the supported MP4 profile.",
+					"Choose a 4–15 second H.264 MP4 without audio, 24–60 fps and up to 50 MB after preparation. Use 300–6,000 px per edge, 407,696–8,847,360 pixels in total and a width-to-height ratio of 0.4–2.5.",
+				]);
+			}
+		},
+	};
+	return media;
+}
+
+export function createStreamedMp4Preparation(
+	installation: RuntimeInstallation,
+	scratch: ScratchPool,
+	options?: StreamedPreparationOptions,
+) {
+	return createStreamedPreparation<StreamedStageMedia<Mp4StageProfile>>(
+		installation,
+		scratch,
+		{
+			limit: maxMp4AttachedBytes,
+			failure: (reason) => new PreparationError(reason, failures[reason]),
+			prepare: mp4Stage,
+		},
+		options,
+	);
+}

@@ -4,7 +4,6 @@ import { readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { pcmFormat, pcmSamples, wave } from "../../../../../tests/fixtures/audio/wav";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
-import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
 import type { StoredEvent } from "../../../shared/diagnostics/event";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import { miniImageAudioKey as key } from "../../../shared/media-catalog/toapis-video-rows";
@@ -22,8 +21,6 @@ import { UploadTransportError } from "../../providers/upload-post";
 import { readLog } from "../diagnostics/log";
 import { createDiagnostics, type Diagnostics } from "../diagnostics/recorder";
 import { redactEvent } from "../diagnostics/redaction";
-import { createAutoSave } from "../gallery/auto-save";
-import { createJobTracking } from "../jobs/tracking";
 import { createStreamedWavPreparation } from "../media-cleanup/wav-preparation";
 import { createScratchPool } from "../media-staging/scratch";
 import { createStages } from "../media-staging/stages";
@@ -35,6 +32,7 @@ import { parseMiniWav, wavTransferTerms } from "./mini-wav";
 import { projectPending } from "./pending";
 import { createFileQueue, type FileQueue, type FileQueueOptions } from "./queue";
 import { clickFor, orderedBody, parsedRequest } from "./request.fixture";
+import { expectVideoRecovery } from "./video-recovery.fixture";
 
 const scope = { owner: "creator", session: "wav-queue-fixture" };
 const image = "https://images.example.com/guide.png?sig=img-fixture#image-fragment";
@@ -807,70 +805,6 @@ test("after an uncertain Mini POST only a matching lookup can save, and Retry do
 		business_id: `siluet-${job.id}`,
 	});
 	await fixture.restart();
-	let time = Date.now() + 6000;
-	const credentials = providerStore(fixture.db);
-	const lookups: string[] = [];
-	let downloads = 0;
-	const jobs = createJobTracking(fixture.db, credentials, {
-		now: () => time,
-		random: () => 0,
-		scheduleRead: () => () => {},
-		fetch: async (url) => {
-			lookups.push(url);
-			return Response.json({
-				id: taskId,
-				object: "generation.task",
-				model: key.model,
-				client_business_id: lookups.length === 1 ? "wrong-business" : job.business_id,
-				status: "completed",
-				expires_at: Math.floor((time + 3_600_000) / 1000),
-				result: {
-					type: "video",
-					data: [{ url: "https://cdn.example.net/clip.mp4", format: "mp4" }],
-				},
-			});
-		},
-		onDelivery: (id, delivery) => save.deliver(id, delivery),
-	});
-	const save = createAutoSave(fixture.db, {
-		now: () => time,
-		readForSave: jobs.readForSave,
-		readability: credentials.jobReadability,
-		transport: {
-			resolve: async () => "93.184.216.34",
-			request: async () =>
-				++downloads <= 3
-					? new Response(null, { status: 404 })
-					: new Response(new Uint8Array(h264Aac())),
-		},
-	});
-	try {
-		await jobs.resume();
-		save.start();
-		await jobs.lookup(job.id);
-		expect((await jobs.list())[0]).toMatchObject({
-			state: "unknown",
-			canLookup: true,
-			taskId: null,
-		});
-		expect(downloads).toBe(0);
-		time += 6000;
-		await jobs.lookup(job.id);
-		await save.idle();
-		for (const wait of [30_000, 120_000]) {
-			time += wait;
-			save.start();
-			await save.idle();
-		}
-		expect((await jobs.list())[0]).toMatchObject({ taskId, library: "failed", retryable: true });
-		expect(await save.retry(job.id)).toBe(true);
-		await save.idle();
-		expect((await jobs.list())[0]).toMatchObject({ library: "saved" });
-		expect(downloads).toBe(4);
-		expect(lookups.slice(0, 2)).toEqual(Array(2).fill(`${submitEndpoint}/${job.business_id}`));
-		expect(fixture.endpoints).toEqual([uploadEndpoint, submitEndpoint]);
-	} finally {
-		await jobs.close();
-		await save.close();
-	}
+	await expectVideoRecovery(fixture.db, job, Date.now());
+	expect(fixture.endpoints).toEqual([uploadEndpoint, submitEndpoint]);
 });

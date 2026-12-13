@@ -40,7 +40,7 @@ import type {
 	QueueReferences,
 	ReadQueueRow,
 } from "../../../shared/media-catalog/queue-row";
-import { seedreamRoutes } from "../../../shared/media-catalog/registry";
+import { seedanceEditOperation, seedreamRoutes } from "../../../shared/media-catalog/registry";
 import { seedream55Page } from "../../../shared/media-catalog/toapis/seedream-5.5";
 import {
 	miniImageAudioKey,
@@ -49,7 +49,11 @@ import {
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import type { StagedMediaDescriptor } from "../../../shared/media-staging/descriptor";
-import { maxLocalWebpBytes, maxWavSentBytes } from "../../../shared/media-staging/limits";
+import {
+	maxLocalWebpBytes,
+	maxMp4SentBytes,
+	maxWavSentBytes,
+} from "../../../shared/media-staging/limits";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import type { PriceEstimate } from "../../../shared/pricing/estimate";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
@@ -88,7 +92,7 @@ import { submitCooldown } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import type { ImageContracts } from "../../providers/poyo/image-contracts";
 import { type ReviewManualPins, reviewManualTerms } from "../../providers/poyo/review-manuals";
-import { toapisAudioUploadUrl } from "../../providers/toapis/upload";
+import { toapisAudioUploadUrl, toapisVideoUploadUrl } from "../../providers/toapis/upload";
 import { recordCopyLine } from "../diagnostics/copy-events";
 import type { RecordInput } from "../diagnostics/redaction";
 import { withinGifDimensions } from "../media-cleanup/gif";
@@ -160,6 +164,16 @@ import {
 	slotModes,
 } from "./draft-review";
 import {
+	type LocalMp4Request,
+	localEditAcceptance,
+	localEditDisclosures,
+	localEditSave,
+	localMp4Send,
+	measuredClip,
+	mp4Profile,
+	mp4Slots,
+} from "./local-mp4";
+import {
 	type MiniWavRequest,
 	miniWavSend,
 	resolveMiniWav,
@@ -170,6 +184,7 @@ import {
 	wavTransferTerms,
 	withWavStage,
 } from "./mini-wav";
+import { localMp4Qualified as releasedLocalMp4Qualified } from "./mp4-qualification";
 import type { DraftTerms } from "./numbered-copies";
 import { reviewStages } from "./pending";
 import type { DerivedFileRequest, FileDispatch, FileRequest } from "./request";
@@ -264,13 +279,14 @@ export type FileQueueOptions = {
 	record?: (event: RecordInput) => void;
 	/** Allows service tests to exercise local WAV while the release gate is held. */
 	localWavQualified?: boolean;
+	localMp4Qualified?: boolean;
 };
 
 const inventoryOrigin = seedreamRoutes.toapis.origin;
 
 type StagedFiles = { files: readonly { position: number; stage: StagedMediaDescriptor }[] };
 type MiniFileRequest = DerivedVideoFileRequest | MiniWavRequest;
-type VideoFileRequest = StagedVideoRequest | MiniWavRequest;
+type VideoFileRequest = StagedVideoRequest | MiniWavRequest | LocalMp4Request;
 const hasWebp = ({ files }: StagedFiles) => files.some(({ stage }) => stage.mime === "image/webp");
 const hasGif = ({ files }: StagedFiles) => files.some(({ stage }) => stage.mime === "image/gif");
 type Provider = FileRequest["input"]["provider"];
@@ -383,6 +399,7 @@ function uploads(live: DerivedFileRequest) {
 }
 
 const slotByteLimit = (configured: number, mime: StagedMediaDescriptor["mime"]) => {
+	if (mime === "video/mp4") return maxMp4SentBytes;
 	if (mime === "audio/wav") return maxWavSentBytes;
 	return mime === "image/webp" ? Math.min(configured, maxLocalWebpBytes) : configured;
 };
@@ -448,6 +465,7 @@ export async function createFileQueue(
 		prompts,
 		record = () => {},
 		localWavQualified = releasedLocalWavQualified,
+		localMp4Qualified = releasedLocalMp4Qualified,
 	}: FileQueueOptions = {},
 ) {
 	const row = await db.use((tx) =>
@@ -856,11 +874,13 @@ export async function createFileQueue(
 	 */
 	const videoSignature = (id: string, terms: string, scope: FileScope, live: VideoFileRequest) =>
 		mac(
-			"wav" in live
-				? "mini-wav-review-v1"
-				: live.referenceFiles
-					? "h3-reference-file-review-v1"
-					: "derived-video-file-review-v1",
+			"mp4" in live
+				? "source-mp4-review-v1"
+				: "wav" in live
+					? "mini-wav-review-v1"
+					: live.referenceFiles
+						? "h3-reference-file-review-v1"
+						: "derived-video-file-review-v1",
 			id,
 			terms,
 			scope.owner,
@@ -893,11 +913,13 @@ export async function createFileQueue(
 		return { row: resolved.row, body: resolved.body, options: resolved.options, schemas };
 	}
 	const videoFilePrefix = (live: VideoFileRequest) =>
-		"wav" in live
-			? "mini-wav1"
-			: live.referenceFiles
-				? "h3-reference-file1"
-				: "derived-video-file1";
+		"mp4" in live
+			? "source-mp41"
+			: "wav" in live
+				? "mini-wav1"
+				: live.referenceFiles
+					? "h3-reference-file1"
+					: "derived-video-file1";
 
 	function localVideoWording(
 		live: StagedVideoRequest,
@@ -1037,6 +1059,25 @@ export async function createFileQueue(
 		if (!signatureMatches()) return invalid;
 		const proof = pendingTokens.verify(scope, live.slots, categories);
 		if (proof?.error) return proof;
+		if ("mp4" in live) {
+			return admit(scope, {
+				proof,
+				id,
+				terms,
+				binding,
+				live,
+				lookup,
+				replay,
+				...mp4Intent(live),
+				send: localMp4Send(live, `siluet-${id}`),
+				claimed: live.handles,
+				uploads: [1],
+				video: { acceptTerms: live.acceptTerms, save: localEditSave.seconds },
+				termsNow(revision, feeds, setting, modes, access) {
+					return access ? mp4Terms(live, revision, feeds, setting, modes[0], access) : null;
+				},
+			});
+		}
 		if ("wav" in live || (live.input.provider === "toapis" && !live.referenceFiles)) {
 			const wav = "wav" in live;
 			const resolved = wav ? resolveMiniWav(live, videoRows) : resolveMiniFrame(live, videoRows);
@@ -1242,6 +1283,178 @@ export async function createFileQueue(
 		);
 	}
 
+	function mp4Intent(live: LocalMp4Request): FileIntent {
+		return {
+			key: live.key,
+			roles: ["reference_video"],
+			contract: null,
+			snapshot: () => bodySnapshot("video", live.key, live.body),
+		};
+	}
+
+	function mp4Terms(
+		live: LocalMp4Request,
+		revision: number | null,
+		feeds: PricingFeeds,
+		setting: CleaningSetting,
+		mode: StageMode,
+		access: ModelAccess,
+		pending = false,
+	) {
+		if (!agrees(setting, live)) return null;
+		const facts = mode.mp4;
+		if (!pending && (!facts || !measuredClip(facts))) return null;
+		const stage = live.files[0].stage;
+		const line = accessLine(access, live.key.model);
+		const evidence = seedanceEditOperation.evidence;
+		const blockers = [
+			queueEvidenceProblem(evidence, "toapis", localEditDisclosures),
+			closedAbsentProblem(evidence, filteringFields.toapis, live.body),
+			line.queues ? null : line.text,
+		].filter((v): v is string => !!v);
+		const quote = estimateReviewPrice(
+			feeds,
+			{
+				provider: "toapis",
+				model: live.key.model,
+				operation: "edit",
+				options: live.options,
+				sourceCount: 1,
+				sourceKinds: ["video"],
+			},
+			{ count: 1, retryLimit: 0 },
+			now(),
+		);
+		const disclosure = [
+			facts
+				? `Source clip · ${facts.duration.toFixed(3)} seconds · ${facts.width} × ${facts.height} px · H.264 (avc1) · ${stage.size.toLocaleString("en-US")} bytes · ${stage.transform === "original" ? "original" : "cleaned"} MP4, video only.`
+				: "Siluet will measure the source clip when preparation finishes.",
+			...(facts
+				? [
+						stage.transform === "original"
+							? "The original MP4 keeps its metadata and will be used unchanged."
+							: "Siluet cleaned and verified the MP4 without re-encoding the video.",
+					]
+				: []),
+			"Any new MP4 upload to ToAPIs has an unknown cost.",
+			retryStatement("toapis", modelLabel(live.key) ?? live.key.model),
+		];
+		const wording = {
+			disclosures: localEditDisclosures,
+			acceptance: localEditAcceptance,
+			profile: mp4Profile,
+			endpoint: toapisVideoUploadUrl,
+		};
+		return {
+			quote,
+			disclosure,
+			blockers,
+			access: line,
+			requiresConsent: true,
+			acceptance: { feeds, wording, save: localEditSave, nonImage: true, uploads: 1 },
+			statements: localEditDisclosures,
+			terms: mac(
+				"source-mp4-terms-v1",
+				live.key,
+				live.body,
+				localEditSave,
+				facts,
+				mode.revision,
+				setting,
+				revision,
+				accessBinding(access),
+				wording,
+				disclosure,
+				blockers,
+				quote,
+				[
+					"POST",
+					toapisVideoUploadUrl,
+					"Bearer",
+					"multipart/form-data",
+					"file",
+					"source.mp4",
+					"video/mp4",
+					maxMp4SentBytes,
+				],
+			),
+		};
+	}
+
+	async function reviewMp4(scope: FileScope, live: LocalMp4Request) {
+		const [saved, feeds, setting] = await Promise.all([
+			credential("toapis", undefined, "toapis-video"),
+			loadFeeds(now()),
+			readCleaning().catch(() => null),
+		]);
+		if (!setting) return unavailable;
+		const [result, access] = await Promise.all([
+			reviewStages(stages, scope, [live.files[0].stage], setting),
+			db.use((tx) =>
+				inventoryAccess(
+					tx,
+					{
+						origin: inventoryOrigin,
+						scope: "video",
+						key: live.key,
+						readable: saved?.revision ?? null,
+					},
+					now(),
+				),
+			),
+		]);
+		if ("stale" in result) return stale([1]);
+		const [mode] = result.reviewed;
+		const reviewed = { ...live, ...mp4Slots(mode.descriptor) };
+		if (scope.pending) scope.pending.unresolved.push("video properties");
+		const terms = mp4Terms(
+			reviewed,
+			saved?.revision ?? null,
+			feeds,
+			setting,
+			mode,
+			access,
+			!!scope.pending,
+		);
+		if (!terms) return invalid;
+		const id = crypto.randomUUID();
+		return issue(
+			scope,
+			reviewed,
+			mp4Intent(reviewed),
+			saved?.revision ?? 0,
+			setting,
+			[mode],
+			terms,
+			{
+				files: reviewed.files,
+				token: [
+					videoFilePrefix(reviewed),
+					id,
+					terms.terms,
+					videoSignature(id, terms.terms, scope, reviewed),
+				].join("."),
+				quote: terms.quote,
+				uploadEndpoint: toapisVideoUploadUrl,
+				uploadDisclosure: terms.disclosure,
+				disclosures: localEditDisclosures,
+				acceptance: localEditAcceptance,
+				blockers: terms.blockers,
+				access: { state: terms.access.state, text: terms.access.text },
+				preview: {
+					...live.body,
+					prompt: redactPrompt(live.draft.prompt),
+					video_with_roles: [{ role: "reference_video", url: "[Source clip MP4 upload]" }],
+					client_business_id: "[Siluet assigns a correlation ID at Queue]",
+				},
+				frames: ["Source clip · local MP4"],
+				uploads: 1,
+				requiresConsent: true,
+				requiresAcknowledgement: false,
+			},
+		);
+	}
+
 	type ResolvedMini = NonNullable<ReturnType<typeof resolveMiniFrame>>;
 
 	function miniFileTerms(
@@ -1303,7 +1516,7 @@ export async function createFileQueue(
 				wording: bound,
 				save: row.save ?? null,
 				fallback: fallbackPriceDisclosure,
-				audio: wav,
+				nonImage: wav,
 				uploads: 1,
 			},
 			statements: [...statements(bound), ...disclosure],
@@ -1375,7 +1588,9 @@ export async function createFileQueue(
 		const descriptor = mode.descriptor;
 		const reviewed = wav
 			? descriptor.mime === "audio/wav" && withWavStage(live, descriptor)
-			: descriptor.mime !== "audio/wav" && withStages<DerivedVideoFileRequest>(live, [descriptor]);
+			: descriptor.mime !== "video/mp4" &&
+				descriptor.mime !== "audio/wav" &&
+				withStages<DerivedVideoFileRequest>(live, [descriptor]);
 		if (!reviewed) return stale([position]);
 		const terms = miniFileTerms(
 			reviewed,
@@ -1551,7 +1766,7 @@ export async function createFileQueue(
 		const provider = live.input.provider;
 		const model = live.input.model;
 		const toapisVideo = provider === "toapis" && !!plan.video;
-		const wav = live.files[0]?.stage.mime === "audio/wav";
+		const sourceMime = live.files[0]?.stage.mime;
 		const business = toapisVideo ? `siluet-${id}` : null;
 		const key = `${id}\n${binding}`;
 		const shared = admitting.get(key);
@@ -1630,7 +1845,7 @@ export async function createFileQueue(
 							return false;
 						}
 						const badShape = toapisVideo
-							? wav
+							? sourceMime === "audio/wav" || sourceMime === "video/mp4"
 								? null
 								: miniFrameShapeAnswer(modes[0])
 							: shapeRefusal(live, modes, plan.references, plan.key);
@@ -2201,6 +2416,16 @@ export async function createFileQueue(
 				closed ? closing : reviewVideoFile(scope, live),
 			submit: (scope: FileScope, live: VideoReferenceFileRequest) =>
 				closed ? Promise.resolve(closing) : supervise(submitVideoFile(scope, live)),
+		},
+		mp4: {
+			review: async (scope: FileScope, live: LocalMp4Request) =>
+				!localMp4Qualified ? invalid : closed ? closing : reviewMp4(scope, live),
+			submit: (scope: FileScope, live: LocalMp4Request) =>
+				!localMp4Qualified
+					? Promise.resolve(invalid)
+					: closed
+						? Promise.resolve(closing)
+						: supervise(submitVideoFile(scope, live)),
 		},
 		wav: {
 			review: async (scope: FileScope, live: MiniWavRequest) =>

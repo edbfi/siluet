@@ -26,6 +26,7 @@ import {
 import { type ClaimTarget, studioComposer } from "#lib/components/studio/composer.svelte.ts";
 import DerivedVideoFields from "#lib/components/video-studio/DerivedVideoFields.svelte";
 import KeyframeFields from "#lib/components/video-studio/KeyframeFields.svelte";
+import Mp4Source from "#lib/components/video-studio/Mp4Source.svelte";
 import PoyoFrameFields from "#lib/components/video-studio/PoyoFrameFields.svelte";
 import VideoReferenceFields, {
 	referenceHelpIds,
@@ -64,6 +65,7 @@ import {
 	isFlashEditKey,
 	releasedModels,
 	releasedVideoOperations,
+	seedanceEditOperation,
 } from "#lib/shared/media-catalog/registry.ts";
 import {
 	expandToapisVideoComposerRows,
@@ -208,7 +210,15 @@ const seedanceReferences = $derived(derivedRow ? seedanceReferenceKind(derivedRo
 const localWav = $derived(data.localWavQualified && seedanceReferences === "image-audio");
 const localReferenceFiles = $derived(localReferences || localWav);
 let referenceFiles = $state<(File | null)[]>([null]);
-const localFiles = $derived(localReferenceFiles ? referenceFiles : frameFiles);
+// Operation identity excludes Flash, and a derived row can have the edit set aside.
+const localMp4 = $derived(
+	data.localMp4Qualified && !derivedRow && operation === seedanceEditOperation,
+);
+let sourceFile = $state<File | null>(null);
+const usesMp4 = $derived(localMp4 && !!sourceFile);
+const localFiles = $derived(
+	localMp4 ? [sourceFile] : localReferenceFiles ? referenceFiles : frameFiles,
+);
 const usesFiles = $derived(localFiles.some(Boolean));
 const derivedReferenceValues = $derived(
 	derivedReferences.map((value, index) =>
@@ -236,12 +246,12 @@ const startInput = $derived.by((): RatioInput => {
 	const link = localReferences ? (usesFiles ? derivedReferences[0] : "") : derivedFrames.start;
 	return link?.trim() ? { kind: "link" } : { kind: "empty" };
 });
-// The staged copies of the frame files, which the server reviews and uploads.
+// Each operation stages only its own kind of file.
 const localCopies = new LocalCopies(
 	() => localFiles.map((file, index) => (file ? { key: index + 1, file } : null)),
 	() => data.cleaning,
-	() => localFrameLimit,
-	() => localWav,
+	() => (localWav || localMp4 ? "" : localFrameLimit),
+	() => (localMp4 ? "video" : localWav ? "audio" : "image"),
 );
 const canReviewFiles = $derived(
 	localFiles.every((file, index) => {
@@ -331,6 +341,7 @@ let frames = $state(noFrames());
 const frameErrors = $derived.by(() => {
 	const errors: Partial<Record<FrameRole, string>> = {};
 	for (const role of roles) {
+		if (role === "reference_video" && usesMp4) continue;
 		const problem = frameUrlProblem(role, frames[role]);
 		if (problem) errors[role] = problem;
 	}
@@ -540,6 +551,7 @@ const cancelPrefill = consumePrefill<NonNullable<PageProps["data"]["prefill"]>>(
 		} else derivedRow = null;
 		draft = saved?.draft ?? { ...videoDefaults };
 		frames = noFrames();
+		sourceFile = null;
 		frameStatus = "";
 		reviewOnly = null;
 		extensionSelected = false;
@@ -659,6 +671,7 @@ const selectedOperation = $derived(
 );
 function chooseOperation(value: string) {
 	if (pending) return;
+	if (value !== composerOperation) sourceFile = null;
 	extensionSelected = value === extensionOperation;
 	if (extensionSelected || reviewOnly || value === composerOperation) return edit();
 	frameStatus = "";
@@ -691,6 +704,7 @@ function chooseOperation(value: string) {
 	edit();
 }
 function switchModel(id: string) {
+	sourceFile = null;
 	frameStatus = "";
 	extensionSelected = false;
 	const selected = parsePickerToken(id);
@@ -735,10 +749,12 @@ function switchModel(id: string) {
 	};
 	edit();
 }
-function requestDraft() {
+function requestDraft(queue: boolean) {
 	if (roles.length) {
 		const { prompt, duration, resolution, generate_audio } = draft;
-		const slots = roles.map((role) => ({ role, url: frames[role] }));
+		const slots = usesMp4
+			? [stageSlot(0, queue)]
+			: roles.map((role) => ({ role, url: frames[role] }));
 		if (editing) return { prompt, resolution, generate_audio, frames: slots };
 		return { prompt, duration, resolution, generate_audio, frames: slots };
 	}
@@ -799,6 +815,20 @@ function shown(
 		uploadDisclosure?: string[];
 	},
 ) {
+	if (usesMp4) {
+		// A local edit must never fall back to the public link's consent or the image upload route.
+		if (
+			!result.uploadEndpoint ||
+			(!result.provisional && (!result.acceptance?.trim() || !result.uploadDisclosure?.length))
+		)
+			throw new Error("Missing local source terms.");
+		return {
+			...result,
+			disclosures: [...result.disclosures, ...(result.uploadDisclosure ?? [])],
+			// A measured clip always needs a final Review, even if the server omitted the reason.
+			...(result.provisional && !result.unresolved.length && { unresolved: ["video properties"] }),
+		};
+	}
 	if (!result.wording) return result;
 	const {
 		samePath,
@@ -886,14 +916,33 @@ function frameHold(
 }
 /** Local file slots' lowercase names: frames by role, else "reference image k". */
 const localSlotNames = (positions: readonly number[]) =>
-	labelList(
-		positions,
-		{ frames: derivedRow?.frames?.map(({ role }) => role) ?? [] },
-		localReferences ? "reference image" : "reference",
-	);
+	usesMp4
+		? "source clip"
+		: labelList(
+				positions,
+				{ frames: derivedRow?.frames?.map(({ role }) => role) ?? [] },
+				localReferences ? "reference image" : "reference",
+			);
 /** What a local-frame Review or Queue refusal tells the creator, or null for the shared paths. */
 function frameRefusal(status: number, answer: Record<string, unknown> | null) {
-	if (!answer || !derivedRow) return null;
+	if (!answer || (!derivedRow && !usesMp4)) return null;
+	if (
+		status === 409 &&
+		answer.error === "stale" &&
+		Array.isArray(answer.positions) &&
+		answer.positions.length
+	) {
+		const positions = answer.positions.filter((position): position is number =>
+			Number.isSafeInteger(position),
+		);
+		localCopies.renew(positions);
+		const frames = localSlotNames(positions);
+		return `Siluet is preparing the ${frames} again. Review the request again when ${positions.length === 1 ? "it is" : "they are"} ready.`;
+	}
+	if (!derivedRow) {
+		if (status === 413) return "The MP4 to upload exceeds 50 MB. Choose a smaller clip.";
+		return null;
+	}
 	if (status === 400 && answer.error === "frame-shape") {
 		const { tier, width, height } = answer;
 		if (typeof tier !== "string" || typeof width !== "number" || typeof height !== "number")
@@ -916,19 +965,6 @@ function frameRefusal(status: number, answer: Record<string, unknown> | null) {
 		return derivedRow.key.provider === "toapis"
 			? "The Starting frame exceeds ToAPIs’ 30 MB upload limit. Choose a smaller file."
 			: frameLimitMessage(answer, derivedRow.key.model);
-	}
-	if (
-		status === 409 &&
-		answer.error === "stale" &&
-		Array.isArray(answer.positions) &&
-		answer.positions.length
-	) {
-		const positions = answer.positions.filter((position): position is number =>
-			Number.isSafeInteger(position),
-		);
-		localCopies.renew(positions);
-		const frames = localSlotNames(positions);
-		return `Siluet is preparing the ${frames} again. Review the request again when ${positions.length === 1 ? "it is" : "they are"} ready.`;
 	}
 	if (status === 400 && typeof answer.reason === "string")
 		return "This model does not take local frames yet. Use public links instead.";
@@ -964,7 +1000,7 @@ async function act(
 		if (queue) {
 			if (
 				!reviewed?.batch ||
-				reviewed.blockers.length ||
+				(!reviewOnlyWhenReady && reviewed.blockers.length) ||
 				!editor ||
 				editor.revision !== revision ||
 				interrupted ||
@@ -1036,11 +1072,8 @@ async function act(
 						...(queue && { token: reviewed?.token }),
 					}
 				: {
-						batch:
-							queue && editor && reviewed?.batch
-								? { ...editor, terms: reviewed.batch.terms, acceptUploadCost: false }
-								: editor,
-						draft: requestDraft(),
+						batch: envelope.batch,
+						draft: requestDraft(queue),
 						operationKey: operation.key,
 						count: 1,
 						retryLimit: 0,
@@ -1431,7 +1464,7 @@ const frame = css({
 					{/key}
 				{:else if roles.length}
 					<KeyframeFields
-						{roles}
+						roles={usesMp4 ? [] : roles}
 						bind:values={frames}
 						errors={frameErrors}
 						labels={frameLabels}
@@ -1447,6 +1480,17 @@ const frame = css({
 								? "Edit length and framing follow the source clip."
 								: "Framing follows the starting frame."}
 					/>
+					{#if localMp4}
+						<Mp4Source
+							file={sourceFile}
+							copies={localCopies}
+							onchange={(file) => {
+								frames.reference_video = "";
+								sourceFile = file;
+								edit();
+							}}
+						/>
+					{/if}
 				{:else}
 					<fieldset class={requestFieldset}>
 						<legend class={requestLegend}>Aspect ratio</legend>
@@ -1560,10 +1604,15 @@ const frame = css({
 				{#each localCopies.files as { position, copy } (position)}
 					{#if copy.pending}
 						<p class={style.note}>
-							{localWav ? "WAV" : capitalised(localSlotNames([position]))} ·
+							{usesMp4
+								? "Source clip · MP4"
+								: localWav
+									? "WAV"
+									: capitalised(localSlotNames([position]))}
+							·
 							{localCopies.statusAt(position)} ·
 							{copy.cleaned
-								? localWav
+								? localWav || usesMp4
 									? "Cleaned"
 									: "Cleaned; re-encoded if rotated"
 								: "Not cleaned"}
@@ -1604,7 +1653,7 @@ const frame = css({
 				{/if}
 				{#if reviewed.frames.length}
 					<p>
-						One clip, zero retries,
+						One clip, {usesMp4 ? "zero submission retries" : "zero retries"},
 						{newUploads ? uploadsWord(newUploads) : "zero new uploads"}
 					</p>
 					<ul
@@ -1782,14 +1831,16 @@ const frame = css({
 						{:else if !flashTermsMissing}
 							<label
 								><input type="checkbox" disabled={pending} bind:checked={acceptTerms}>
-								{reviewed.quote.status === "known"
-									? "I accept the estimate and Gallery Save limitations."
-									: reviewed.quote.status === "maximum"
-										? "I accept the maximum and Gallery Save limitations."
-										: (reviewed.acceptance ??
-											(editing
-												? data.sourceEditCopy.regularAcceptance
-												: unknownVideoPriceAcceptance))}</label
+								{usesMp4
+									? reviewed.acceptance
+									: reviewed.quote.status === "known"
+										? "I accept the estimate and Gallery Save limitations."
+										: reviewed.quote.status === "maximum"
+											? "I accept the maximum and Gallery Save limitations."
+											: (reviewed.acceptance ??
+												(editing
+													? data.sourceEditCopy.regularAcceptance
+													: unknownVideoPriceAcceptance))}</label
 							>
 						{/if}
 					{/if}
@@ -1800,9 +1851,9 @@ const frame = css({
 						class={style.queue}
 						disabled={pending ||
 							!!interrupted ||
-							!!reviewed.blockers.length ||
 							(!reviewOnlyWhenReady &&
-								(!acceptedReview ||
+								(!!reviewed.blockers.length ||
+									!acceptedReview ||
 									(!!reviewed.terms && !acceptTransfer) ||
 									(!!reviewed.batch?.terms.requiresUploadConsent && !acceptUploadCost) ||
 									(!!reviewed.acknowledgement && acknowledgedToken !== reviewed.token)))}

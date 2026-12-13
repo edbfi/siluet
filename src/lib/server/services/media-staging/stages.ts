@@ -5,11 +5,13 @@ import {
 	type ImageStageProfile,
 	isStageGeneration,
 	type MediaDescriptor,
+	type Mp4Facts,
 	type PreparedStageMedia,
 	type StagedMediaDescriptor,
 	type StageProfile,
 	type WavFacts,
 } from "../../../shared/media-staging/descriptor";
+import { maxMp4SentBytes } from "../../../shared/media-staging/limits";
 import {
 	ScratchFull,
 	type ScratchReservation,
@@ -34,13 +36,14 @@ export class CleaningChangedError extends Error {
 		this.name = "CleaningChangedError";
 	}
 }
-/** What a stage's server record adds to its descriptor. Never sent to the browser. */
+/** Server record used for Review and claim. The staging reply returns measured facts separately. */
 export type StageMode = {
 	revision: number;
 	rotated: boolean;
 	width: number;
 	height: number;
 	wav?: WavFacts;
+	mp4?: Mp4Facts;
 };
 export type StageScope = { owner: string; session: string; draft: string };
 /** The signed-in owner and session. Each staged file carries its own draft. */
@@ -79,12 +82,13 @@ type ClaimResult =
 	| { joined: true };
 export type StreamedStageMedia<P extends StageProfile> = P &
 	StageMode & {
+		/** A reservation bound before write. The remux fills in the exact size and MP4 facts during write. */
 		size: number;
 		/** Write and verify the copy, returning the digest of the intended bytes. */
 		write: (file: FileHandle) => Promise<string>;
 	};
 
-type Stage = {
+type Stage = StageMode & {
 	streamed: boolean;
 	scope: StageScope;
 	descriptor: StagedMediaDescriptor;
@@ -94,14 +98,6 @@ type Stage = {
 	/** The written file's identity, checked again by the dispatcher's own reader. */
 	identity: BigIntStats;
 	reservation: ScratchReservation;
-	/** The cleaning setting's revision this copy was prepared under. */
-	revision: number;
-	/** An original declares a rotation. */
-	rotated: boolean;
-	/** The oriented pixel size of the staged bytes. */
-	width: number;
-	height: number;
-	wav?: WavFacts;
 	/** One reference for the attachment and one per committed dispatch reader. */
 	references: number;
 	/** Only this numbered copy can share the stage while it is being claimed or pinned. */
@@ -111,7 +107,7 @@ type Stage = {
 	holder?: { binding: string; settled: Promise<void> };
 };
 export const stageIdleMs = 15 * 60_000;
-// The staging transport limit. Qualified cleaners apply lower per-format limits.
+// Image and WAV staging transport limit. A video stage uses the remux limit.
 export const maxStageBytes = 32_000_000;
 const same = (a: StageScope, b: StageScope) =>
 	a.session === b.session && a.owner === b.owner && a.draft === b.draft;
@@ -269,6 +265,7 @@ export function createStages(
 		width: stage.width,
 		height: stage.height,
 		...(stage.wav && { wav: { ...stage.wav } }),
+		...(stage.mp4 && { mp4: { ...stage.mp4 } }),
 	});
 	const scoped = (scope: OwnerScope, d: Pick<MediaDescriptor, "draft">) => ({
 		...scope,
@@ -590,7 +587,7 @@ export function createStages(
 			if (stopped() || !(await valid())) throw new StageError("Stage unavailable.");
 			await sweep();
 			for (const s of stages.values()) if (!live(s)) await remove(s);
-			const { size } = media;
+			const { size: upperBound } = media;
 			const disk = "write" in media;
 			const pool = disk ? streamed : scratch;
 			if (!pool) throw new StageError("Stage unavailable.");
@@ -598,14 +595,15 @@ export function createStages(
 				media.mime === "image/jpeg"
 					? { mime: media.mime, transform: media.transform }
 					: { mime: media.mime, transform: media.transform };
-			if ((!disk && media.bytes.length !== size) || !size || size > maxStageBytes)
+			const limit = media.mime === "video/mp4" ? maxMp4SentBytes : maxStageBytes;
+			if ((!disk && media.bytes.length !== upperBound) || !upperBound || upperBound > limit)
 				throw new ChangedStage();
 			// Checked again with no await before reserving and starting the write.
 			if (stopped()) throw new StageError("Stage unavailable.");
 			let reservation: ScratchReservation;
 			try {
 				// Reserve before writing so a full pool leaves no partial file.
-				reservation = pool.reserve(size);
+				reservation = pool.reserve(upperBound);
 			} catch (error) {
 				if (error instanceof ScratchFull) throw new StageError(error.message);
 				throw error;
@@ -631,6 +629,7 @@ export function createStages(
 					info = await stat(path, { bigint: true });
 					digest = media.digest;
 				}
+				const { size } = media;
 				const descriptor = {
 					...profile,
 					digest,
@@ -641,7 +640,13 @@ export function createStages(
 					deadline: now() + stageIdleMs,
 				} satisfies StagedMediaDescriptor;
 				if (disk) {
-					if ((media.mime === "audio/wav" && !media.wav) || info.size !== BigInt(size))
+					if (
+						(media.mime === "audio/wav" && !media.wav) ||
+						(media.mime === "video/mp4" && !media.mp4) ||
+						size > upperBound ||
+						size < 1 ||
+						info.size !== BigInt(size)
+					)
 						throw new ChangedStage();
 					const readers = stageReaders(path, info, () => {});
 					try {
@@ -669,6 +674,7 @@ export function createStages(
 					width: media.width,
 					height: media.height,
 					wav: media.wav,
+					mp4: disk && media.mp4 ? { ...media.mp4 } : undefined,
 					identity: info,
 					readers: stageReaders(path, info, () => {
 						const current = stages.get(handle);

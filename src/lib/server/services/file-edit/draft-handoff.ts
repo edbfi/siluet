@@ -1,13 +1,16 @@
 import { filePlaceholder } from "../../../shared/image-studio/file-edit";
 import { parseReferenceUrl } from "../../../shared/image-studio/references";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
+import { seedanceEditOperation } from "../../../shared/media-catalog/registry";
 import { isH3LocalReference } from "../../../shared/video-studio/h3-local-references";
+import { seedanceRequest } from "../../../shared/video-studio/seedance";
 import { draftHandoffState, startDraftHandoff, stopDraftHandoff } from "../../db/draft-copy";
 import { imageJobStore } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
 import { submitCooldown } from "../../db/provider-gate";
 import { isRecord } from "../../providers/connection-check";
 import { guardFilePost, pinFilePost } from "../../providers/file-post";
+import { usableUploadUrl } from "../../providers/file-upload";
 import type { Submission } from "../../providers/image-job";
 import { submitRetryAt } from "../queue/submit-gate";
 import type { createDraftBatches } from "./draft-batches";
@@ -15,7 +18,13 @@ import { draftIdentity, type ResolvedDraft } from "./draft-identity";
 import { receiptUse } from "./receipt";
 import type { FileDispatch } from "./request";
 import { fileSendBoundary, recordEditCooldown } from "./send-boundary";
-import { fileSubmitEndpoint, sendFileEdit, sendFileVideo, sendToapisFileVideo } from "./transfer";
+import {
+	fileSubmitEndpoint,
+	matchesSourceUpload,
+	sendFileEdit,
+	sendFileVideo,
+	sendToapisFileVideo,
+} from "./transfer";
 
 type Batches = Pick<ReturnType<typeof createDraftBatches>, "read">;
 type Request = NonNullable<ReturnType<FileDispatch["build"]>>;
@@ -34,8 +43,12 @@ export type DraftHandoff = {
 const placeholderHost = new URL(filePlaceholder).hostname;
 const unusable = { reason: "unusable" } as const;
 
-function matchesDraft(live: FileDispatch, draft: ResolvedDraft) {
+export function matchesDraft(live: FileDispatch, draft: ResolvedDraft) {
 	return (
+		matchesSourceUpload(live, draft.model, draft.operation) &&
+		(live.files[0]?.stage.mime !== "video/mp4" ||
+			(draft.route === seedanceEditOperation.key.route &&
+				draft.slots[0]?.role === "reference_video")) &&
 		live.slots.length === draft.slots.length &&
 		live.slots.every((slot, index) => {
 			const accepted = draft.slots[index];
@@ -118,11 +131,8 @@ function fill(
 			return { ...unusable, slot: position };
 		const { url } = receipt;
 		if (
-			typeof url !== "string" ||
-			!publicLink(url) ||
-			url.length > 8192 ||
-			!/^https:\/\//i.test(url) ||
-			new URL(url).port ||
+			!usableUploadUrl(url, file.stage.mime) ||
+			new URL(url).hostname.replace(/\.$/, "") === placeholderHost ||
 			(live.accepts && !live.accepts(position, url))
 		)
 			return { ...unusable, slot: position };
@@ -150,6 +160,19 @@ function fill(
 		return unusable;
 	const fields = "input" in request.body ? request.body.input : request.body;
 	if (!isRecord(fields) || (fields.prompt ?? "") !== draft.prompt) return unusable;
+	if (live.files[0]?.stage.mime === "video/mp4") {
+		const { resolution, generate_audio } = draft.options;
+		const expected = seedanceRequest(
+			seedanceEditOperation,
+			{
+				resolution,
+				generate_audio,
+				frames: [{ role: "reference_video", url: urls[0] }],
+			},
+			draft.prompt,
+		);
+		if (!expected || canonicalJson(request.body) !== canonicalJson(expected.body)) return unusable;
+	}
 	return { request, urls };
 }
 

@@ -16,6 +16,7 @@ import {
 import { uploadThrottled } from "./rate-limits";
 
 export const toapisAudioUploadUrl = `${toapisOrigin}/v1/uploads/audios`;
+export const toapisVideoUploadUrl = `${toapisOrigin}/v1/uploads/videos`;
 
 const receiptKeys = ["id", "url"] as const;
 const validation = [
@@ -30,6 +31,9 @@ const quota = ["insufficient_user_quota", "quota_not_enough", "token_quota_not_e
  * One upload response, routed to its row of SPEC-upload-activity §5's retry table.
  * `body` is the parsed JSON, or `undefined` when the body was not JSON.
  * https://docs.toapis.com/docs/en/api-reference/uploads/images
+ * https://docs.toapis.com/docs/en/api-reference/uploads/videos.md (979b4fdb7814)
+ * The video route takes one multipart file up to 50 MB. Its success envelope
+ * uses the same id, url, mime_type and size fields, with no promised expiry.
  * https://docs.toapis.com/docs/en/api-reference/errors
  */
 export function interpretToapisUpload(

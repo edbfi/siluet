@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { BigIntStats } from "node:fs";
 import { type FileHandle, open } from "node:fs/promises";
 import { join } from "node:path";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
@@ -22,6 +23,7 @@ export class SourceReceiveError extends Error {
 
 export type ReceivedSource = {
 	readonly path: string;
+	readonly identity: BigIntStats;
 	readonly file: Pick<FileHandle, "read" | "stat">;
 	readonly size: number;
 	readonly digest: string;
@@ -198,6 +200,7 @@ export async function createSourceReceiver(
 			settled = Promise.withResolvers<void>();
 			entry.sourceReceives.add(settled.promise);
 			let digest: string;
+			let identity: BigIntStats;
 			try {
 				await sweep();
 				signal.throwIfAborted();
@@ -209,6 +212,7 @@ export async function createSourceReceiver(
 					receiveMs,
 					monotonic,
 				});
+				identity = await file.stat({ bigint: true });
 			} catch (error) {
 				if (signal.aborted) throw new SourceReceiveError("cancelled");
 				if (error instanceof SourceReceiveError || error instanceof ScratchFull) throw error;
@@ -218,7 +222,7 @@ export async function createSourceReceiver(
 			}
 			if (signal.aborted) throw new SourceReceiveError("cancelled");
 			reservation.commit(size);
-			return await use({ path, file, size, digest, signal }, releasePermit);
+			return await use({ path, file, identity, size, digest, signal }, releasePermit);
 		} finally {
 			// A refused request can still own an unread body. Cancellation must not
 			// delay release when the peer has stopped sending.

@@ -19,7 +19,7 @@ export type Acceptance = {
 	acceptance: {
 		wording?: unknown;
 		cleaned?: () => readonly string[];
-		audio?: boolean;
+		nonImage?: boolean;
 		rate?: unknown;
 		feeds: PricingFeeds;
 		d4?: boolean;
@@ -35,7 +35,7 @@ const rotation =
 /** Only rotation of a cleaned JPEG is covered in advance. Keep original
  * rotation notes, GIF disclosures and every other signed sentence verbatim. */
 export function acceptedDisclosure({ disclosure, acceptance }: Acceptance, cleaned: boolean) {
-	if (!cleaned || acceptance.audio) return disclosure;
+	if (!cleaned || acceptance.nonImage) return disclosure;
 	return [...(acceptance.cleaned?.() ?? disclosure), rotation];
 }
 

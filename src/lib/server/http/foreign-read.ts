@@ -7,7 +7,7 @@ type Request = { route: string | null; isDataRequest: boolean; headers: Headers 
  */
 export function foreignRead({ route, isDataRequest, headers }: Request, origin: string) {
 	if (
-		!(route?.startsWith("/image/files/") || route === "/video/files/[draft]/audio") &&
+		!(route?.startsWith("/image/files/") || route?.startsWith("/video/files/")) &&
 		!(isDataRequest && route === "/settings/diagnostics")
 	)
 		return false;

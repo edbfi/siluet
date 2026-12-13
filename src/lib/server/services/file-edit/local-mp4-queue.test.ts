@@ -1,0 +1,472 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { readFile, rm } from "node:fs/promises";
+import toapisBundle from "../../../../../pricing/v1/toapis.json";
+import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import { fixtureLayout, fixtureSamples, m1Clip } from "../../../../../tests/fixtures/video/m1-mp4";
+import { budgetAnchorPath } from "../../../../../tests/fixtures/video/m1-mp4-bounds";
+import { box } from "../../../../../tests/fixtures/video/mp4-boxes";
+import type { StoredEvent } from "../../../shared/diagnostics/event";
+import { seedanceEditOperation } from "../../../shared/media-catalog/registry";
+import type { Mp4StageDescriptor } from "../../../shared/media-staging/descriptor";
+import { fileAttemptStore } from "../../db/file-attempt";
+import { type ImageJob, imageJobStore } from "../../db/image-job-store";
+import { recordSnapshot } from "../../db/inventory-store";
+import { mediaCleaning } from "../../db/media-cleaning";
+import { claimOwner } from "../../db/owner-session.fixture";
+import { providerStore } from "../../db/provider-store";
+import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
+import type { CheckFetch } from "../../providers/connection-check";
+import { redactEvent } from "../diagnostics/redaction";
+import { createJobTracking } from "../jobs/tracking";
+import { createStreamedMp4Preparation } from "../media-cleanup/mp4-preparation";
+import { createScratchPool } from "../media-staging/scratch";
+import { createStages } from "../media-staging/stages";
+import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
+import { createDraftBatches } from "./draft-batches";
+import { localEditDisclosures, parseLocalMp4 } from "./local-mp4";
+import { projectPending } from "./pending";
+import { createFileQueue, type FileQueue } from "./queue";
+import type { PinPost } from "./upload-attempts";
+import { expectVideoRecovery } from "./video-recovery.fixture";
+
+const key = seedanceEditOperation.key;
+const scope = {
+	owner: "creator",
+	session: "mp4-queue",
+	batch: { composer: crypto.randomUUID(), revision: 1, attachments: [crypto.randomUUID()] },
+};
+const draft = crypto.randomUUID();
+const prompt = "Match the sky in https://art.example.org/sunset?sig=private-prompt.";
+const upload = "https://api.toapis.com/v1/uploads/videos";
+const submit = "https://api.toapis.com/v1/videos/generations";
+const source = "https://files.example.org/private-source.mp4?sig=private-upload";
+const task = "mp4-edit-task";
+const body = (
+	slot:
+		| { kind: "file"; stage: Mp4StageDescriptor }
+		| { kind: "pending"; draft: string; generation: number },
+) => ({
+	operationKey: key,
+	draft: { prompt, resolution: "720p", generate_audio: false, frames: [slot] },
+	count: 1,
+	retryLimit: 0,
+	acceptTerms: false,
+});
+
+function request(value: unknown, action: "review" | "submit") {
+	const parsed = parseLocalMp4(value, action);
+	if (!parsed) throw new Error("Expected a valid local MP4 edit.");
+	return parsed;
+}
+
+let db: RuntimeInstallation;
+let stages: ReturnType<typeof createStages>;
+let prepare: Awaited<ReturnType<typeof createStreamedMp4Preparation>>;
+let batches: ReturnType<typeof createDraftBatches>;
+let time: number;
+const now = () => time;
+const queues: FileQueue[] = [];
+const events: StoredEvent[] = [];
+const endpoints: string[] = [];
+const posts: unknown[] = [];
+const uploads: unknown[] = [];
+
+const transport: CheckFetch = async (url, init) => {
+	endpoints.push(url);
+	if (init.method !== "POST") throw new Error("Expected POST.");
+	if (url === upload) {
+		const form = await new Response(init.body, { headers: init.headers }).formData();
+		const file = form.get("file");
+		if (!(file instanceof File)) throw new Error("Missing multipart source clip.");
+		uploads.push({
+			name: file.name,
+			size: file.size,
+			mime: file.type,
+			digest: createHash("sha256")
+				.update(new Uint8Array(await file.arrayBuffer()))
+				.digest("hex"),
+		});
+		return Response.json({
+			success: true,
+			data: { id: "private-copy-id", url: source, mime_type: "video/mp4", size: file.size },
+		});
+	}
+	if (url !== submit) throw new Error("Unexpected endpoint.");
+	const post = JSON.parse(String(init.body));
+	posts.push(post);
+	return Response.json({
+		id: task,
+		object: "generation.task",
+		model: key.model,
+		client_business_id: post.client_business_id,
+		status: "queued",
+	});
+};
+
+async function open(directory: string) {
+	db = await openRuntimeInstallation(directory);
+	const scratch = createScratchPool(db);
+	await scratch.reclaim();
+	stages = createStages(await scratch.scope("image"), { now, streamed: await scratch.streamed() });
+	prepare = await createStreamedMp4Preparation(db, scratch);
+	batches = createDraftBatches(8, now);
+}
+
+async function stop() {
+	for (const queue of queues.splice(0)) await queue.close();
+	batches.shutdown();
+	await stages.close();
+	await db.close();
+}
+
+beforeEach(async () => {
+	time = Date.parse(toapisBundle.observedAt) + 86_400_000;
+	endpoints.length = uploads.length = posts.length = events.length = 0;
+	await open(await createOwnerDirectory());
+	await claimOwner(db, scope.owner, scope.session, time);
+	await providerStore(db).save("toapis", "private-fixture-key", time, false, 0);
+	await db.use((tx) =>
+		recordSnapshot(tx, {
+			origin: "https://api.toapis.com",
+			scope: "video",
+			revision: 1,
+			generation: 1,
+			checkedAt: time,
+			result: { outcome: "succeeded", models: [key.model] },
+		}),
+	);
+});
+afterEach(async () => {
+	await stop();
+	await rm(db.directory, { recursive: true, force: true });
+});
+
+async function queue(
+	localMp4Qualified?: boolean,
+	schedule: (job: ImageJob) => void = () => {},
+	pin: PinPost = async () => transport,
+) {
+	const runtime = crypto.randomUUID();
+	const files = await createFileQueue(
+		db,
+		runtime,
+		stages,
+		providerStore(db).credential,
+		{
+			batches,
+			schedule,
+			options: { pin, balance: async () => null },
+		},
+		{
+			now,
+			localMp4Qualified,
+			loadFeeds: (ms) => loadStudioPricingFeeds(ms, db.directory),
+			record: (input) => {
+				const { event } = redactEvent(input, { now: time, runtime, dataDirectory: db.directory });
+				if (event) events.push(event);
+			},
+		},
+	);
+	queues.push(files);
+	return files.mp4;
+}
+
+function stage(bytes = m1Clip(), generation = 1) {
+	return prepare(
+		new Request("https://studio.test", {
+			method: "POST",
+			headers: { "content-length": String(bytes.length) },
+			body: bytes,
+		}),
+		(media, stop) => stages.put({ ...scope, draft }, media, { ...stop, generation }),
+		() => {},
+	);
+}
+
+async function reviewed(api: FileQueue["mp4"], file: Mp4StageDescriptor) {
+	const review = await api.review(scope, request(body({ kind: "file", stage: file }), "review"));
+	if (!("token" in review) || !review.batch) throw new Error(JSON.stringify(review));
+	const accepted = {
+		...scope,
+		batch: { ...scope.batch, terms: review.batch.terms, acceptUploadCost: true },
+	};
+	const click = {
+		...body({ kind: "file", stage: review.files[0].stage }),
+		acceptTerms: true,
+		token: review.token,
+	};
+	return { review, accepted, click };
+}
+
+async function expectUnsent() {
+	expect(await imageJobStore(db).list()).toEqual([]);
+	expect(endpoints).toEqual([]);
+}
+
+test("a signed MP4 edit cannot bypass the production hold at Review or Queue", async () => {
+	const file = await stage();
+	const { click, accepted } = await reviewed(await queue(true), file);
+	const held = await queue();
+	const value = body({ kind: "file", stage: file });
+	expect(parseLocalMp4({ ...value, localMp4Qualified: true }, "review")).toBeNull();
+	expect(parseLocalMp4({ ...click, localMp4Qualified: true }, "submit")).toBeNull();
+	expect(await held.review(scope, request(value, "review"))).toEqual({ error: "invalid" });
+	expect(await held.submit(accepted, request(click, "submit"))).toEqual({ error: "invalid" });
+	await expectUnsent();
+});
+
+test("Review shows measured MP4 facts, the video-input rate and local Save terms", async () => {
+	const file = await stage();
+	const { review } = await reviewed(await queue(true), file);
+	expect(review.blockers).toEqual([]);
+	expect(review.uploadEndpoint).toBe(upload);
+	expect(review.files).toMatchObject([{ position: 1, stage: file }]);
+	expect(review.batch).toMatchObject({
+		status: ["upload"],
+		terms: { requiresUploadConsent: true, slots: [{ position: 1, copy: 1, transfer: "first" }] },
+	});
+	expect(review.quote).toMatchObject({
+		status: "unknown",
+		reason: "token-usage-unknown",
+		advertisedUnitRate: { unit: "million-total-tokens", usd: "6" },
+	});
+	const uploadText = review.uploadDisclosure.join(" ");
+	expect(uploadText).toContain("4.000 seconds");
+	expect(uploadText).toContain(`${file.size.toLocaleString("en-US")} bytes`);
+	expect(uploadText).toContain("854 × 480");
+	expect(uploadText).toContain("H.264");
+	expect(uploadText).toContain("cleaned and verified the MP4 without re-encoding");
+	expect(uploadText).toContain("up to 5 times");
+	const disclosures = review.disclosures.join(" ");
+	expect(disclosures).toContain("up to 15 seconds");
+	expect(review.acceptance).toMatch(/unknown/i);
+	expect(review.acceptance).toMatch(/15[- ]second/);
+	expect(disclosures + review.acceptance).not.toMatch(/source-clip URL|public URL|30-second Save/);
+	expect(review.preview).toMatchObject({
+		video_operation: "edit",
+		duration: -1,
+		aspect_ratio: "adaptive",
+		video_with_roles: [{ role: "reference_video", url: "[Source clip MP4 upload]" }],
+	});
+	for (const secret of [file.handle, file.digest])
+		expect(JSON.stringify(review.preview)).not.toContain(secret);
+	for (const secret of ["private-prompt", "private-fixture-key", db.directory])
+		expect(JSON.stringify(review)).not.toContain(secret);
+	await expectUnsent();
+});
+
+test("a pending source requires fresh Review after its measurements arrive", async () => {
+	const api = await queue(true);
+	const pending = { ...scope };
+	const value = body({ kind: "pending", draft, generation: 1 });
+	expect(projectPending(value, pending)).toBe(true);
+	expect(request(value, "review").files[0].stage.mime).toBe("video/mp4");
+	const provisional = await api.review(pending, request(value, "review"));
+	if (!("token" in provisional)) throw new Error(JSON.stringify(provisional));
+	expect(provisional).toMatchObject({
+		provisional: true,
+		files: [],
+		unresolved: ["video properties"],
+	});
+	const { accepted, click } = await reviewed(api, await stage());
+	expect(
+		await api.submit(accepted, request({ ...click, token: provisional.token }, "submit")),
+	).toEqual({ error: "invalid" });
+	expect(
+		await api.submit({ ...accepted, whenReady: provisional.token }, request(click, "submit")),
+	).toMatchObject({
+		error: "changed",
+		categories: expect.arrayContaining(["disclosure"]),
+	});
+	await expectUnsent();
+});
+
+test("Queue requires both the edit terms and the new upload cost agreement", async () => {
+	const api = await queue(true);
+	const { accepted, click } = await reviewed(api, await stage());
+	const { acceptTerms: _terms, ...missing } = click;
+	expect(parseLocalMp4(missing, "submit")).toBeNull();
+	expect(parseLocalMp4({ ...click, acceptUnknown: true }, "submit")).toBeNull();
+	expect(await api.submit(accepted, request({ ...click, acceptTerms: false }, "submit"))).toEqual({
+		error: "invalid",
+	});
+	const refused = { ...accepted, batch: { ...accepted.batch, acceptUploadCost: false } };
+	expect(await api.submit(refused, request(click, "submit"))).toEqual({ error: "stale" });
+	await expectUnsent();
+});
+
+test("changing the request, its stage identity or the cleaning setting invalidates consent", async () => {
+	const api = await queue(true);
+	const { accepted, click } = await reviewed(api, await stage());
+	const changed = { ...click, draft: { ...click.draft, generate_audio: true } };
+	expect(await api.submit(accepted, request(changed, "submit"))).toEqual({ error: "invalid" });
+	const replacement = await stage(m1Clip(), 2);
+	expect(await api.submit(accepted, request(click, "submit"))).toEqual({
+		error: "stale",
+		positions: [1],
+	});
+	const swapped = {
+		...click,
+		draft: { ...click.draft, frames: [{ kind: "file", stage: replacement }] },
+	};
+	expect(await api.submit(accepted, request(swapped, "submit"))).toEqual({ error: "invalid" });
+	const fresh = await reviewed(api, replacement);
+	await mediaCleaning(db).set(false, 0);
+	expect(await api.submit(fresh.accepted, request(fresh.click, "submit"))).toEqual({
+		error: "changed",
+		categories: ["batch"],
+	});
+	await expectUnsent();
+});
+
+// Repeat the two independent 60 fps pictures in the M1 anchor for exactly 15 seconds.
+async function fifteenSeconds() {
+	const source = await readFile(budgetAnchorPath);
+	const [first, second] = fixtureSamples(source);
+	const picture = first.subarray(4 + first.readUInt32BE());
+	const samples = Array.from({ length: 900 }, (_, i) => (i % 2 ? second : picture));
+	const { ftyp, moov } = fixtureLayout({
+		source,
+		sizes: samples.map((sample) => sample.length),
+		chunkCounts: [samples.length],
+		fullTables: true,
+	});
+	return Buffer.concat([ftyp, moov, box("mdat", ...samples)]);
+}
+
+test.each([{ clean: true }, { clean: false }])(
+	"a 15-second MP4 queues once and replays after restart (cleaning $clean)",
+	async ({ clean }) => {
+		if (!clean) await mediaCleaning(db).set(false, 0);
+		const scheduled = Promise.withResolvers<ImageJob>();
+		const api = await queue(true, scheduled.resolve);
+		const clip = await fifteenSeconds();
+		const file = await stage(clip);
+		const { review, accepted, click } = await reviewed(api, file);
+		if (!clean) {
+			expect(review.uploadDisclosure).toContain(
+				"The original MP4 keeps its metadata and will be used unchanged.",
+			);
+			expect(file.digest).toBe(createHash("sha256").update(clip).digest("hex"));
+		}
+		const queued = await api.submit(accepted, request(click, "submit"));
+		if (!("jobId" in queued)) throw new Error(JSON.stringify(queued));
+		const { jobId } = queued;
+		expect(await scheduled.promise).toMatchObject({
+			id: jobId,
+			state: "waiting",
+			task_id: task,
+			operation: "video-edit",
+			video_terms: JSON.stringify(localEditDisclosures),
+			save_seconds: 15,
+		});
+		expect(uploads).toEqual([
+			{ name: "source.mp4", mime: "video/mp4", size: file.size, digest: file.digest },
+		]);
+		expect(posts).toEqual([
+			{
+				model: "seedance-2-5",
+				prompt,
+				video_operation: "edit",
+				duration: -1,
+				aspect_ratio: "adaptive",
+				resolution: "720p",
+				generate_audio: false,
+				output_format: "mp4",
+				return_last_frame: false,
+				disable_nsfw: false,
+				video_with_roles: [{ role: "reference_video", url: source }],
+				client_business_id: `siluet-${jobId}`,
+			},
+		]);
+		const { review: reuse } = await reviewed(api, file);
+		expect(reuse.batch).toMatchObject({
+			status: ["no-expiry"],
+			terms: { requiresUploadConsent: false, slots: [{ position: 1, copy: 1, transfer: "share" }] },
+		});
+		expect(JSON.stringify(reuse)).not.toMatch(/private-source|private-upload|private-copy-id/);
+		const directory = db.directory;
+		await stop();
+		await open(directory);
+		time += 6000;
+		const restarted = await queue(true);
+		expect(await restarted.submit(accepted, request(click, "submit"))).toEqual(queued);
+		expect(
+			await restarted.submit(accepted, request({ ...click, acceptTerms: false }, "submit")),
+		).toEqual({ error: "invalid" });
+		const jobs = await imageJobStore(db).list();
+		expect(jobs).toMatchObject([{ id: jobId, state: "waiting", save_seconds: 15 }]);
+		expect(events.filter(({ type }) => type === "upload.succeeded")).toMatchObject([
+			{ ids: { job: jobId }, detail: { mime: "video/mp4", position: 1, copy: 1 } },
+		]);
+		const recorded = JSON.stringify({ jobs, events });
+		for (const secret of [
+			file.handle,
+			file.digest,
+			"private-fixture-key",
+			"private-copy-id",
+			"private-source",
+			"private-upload",
+			"private-prompt",
+			directory,
+		])
+			expect(recorded).not.toContain(secret);
+		expect(endpoints).toEqual([upload, submit]);
+	},
+);
+
+test("an uncertain MP4 edit recovers after restart without repeating either POST", async () => {
+	const scheduled = Promise.withResolvers<ImageJob>();
+	const api = await queue(true, scheduled.resolve, async () => async (url, init) => {
+		const response = await transport(url, init);
+		return url === submit ? new Response(null, { status: 503 }) : response;
+	});
+	const { accepted, click } = await reviewed(api, await stage());
+	const queued = await api.submit(accepted, request(click, "submit"));
+	if (!("jobId" in queued)) throw new Error(JSON.stringify(queued));
+	const job = await scheduled.promise;
+	expect(job).toMatchObject({
+		id: queued.jobId,
+		state: "unknown",
+		file_phase: "edit-unknown",
+		business_id: `siluet-${queued.jobId}`,
+	});
+	const directory = db.directory;
+	await stop();
+	await open(directory);
+	await expectVideoRecovery(db, job, time);
+	expect(endpoints).toEqual([upload, submit]);
+});
+
+test("recovery after an MP4 upload but before submission sends no edit or lookup", async () => {
+	const recovered = Promise.withResolvers<void>();
+	const api = await queue(true, undefined, async (endpoint) => {
+		if (endpoint === submit) {
+			await fileAttemptStore(db, "next").recover(time);
+			recovered.resolve();
+		}
+		return transport;
+	});
+	const { accepted, click } = await reviewed(api, await stage());
+	const queued = await api.submit(accepted, request(click, "submit"));
+	if (!("jobId" in queued)) throw new Error(JSON.stringify(queued));
+	await recovered.promise;
+	const directory = db.directory;
+	await stop();
+	await open(directory);
+	expect(await imageJobStore(db).get(queued.jobId)).toMatchObject({
+		state: "rejected",
+		file_stop: "interrupted",
+		file_phase: "stored",
+		task_id: null,
+	});
+	const jobs = createJobTracking(db, providerStore(db), { now, fetch: transport });
+	try {
+		await jobs.resume();
+		await jobs.refresh(queued.jobId);
+		expect(endpoints).toEqual([upload]);
+	} finally {
+		await jobs.close();
+	}
+});

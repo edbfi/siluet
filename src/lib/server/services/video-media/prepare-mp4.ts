@@ -1,12 +1,19 @@
-import { constants } from "node:fs";
+import type { Hash } from "node:crypto";
+import { type BigIntStats, constants } from "node:fs";
 import { type FileHandle, open, unlink } from "node:fs/promises";
 import { avcTrackScanner, scanAvcSample } from "./avc-samples";
-import { check } from "./errors";
+import { check, UnsupportedVideoError } from "./errors";
 import { mp4PreparationMilliseconds, mp4SentByteLimit } from "./limits";
 import type { ParsedMovie } from "./mp4";
 import { readInto, writeAt } from "./positional-io";
 import { compareMovies, remuxMovie } from "./remux-movie";
 import { readVideoFile } from "./verify-video";
+
+export class ChangedVideoSource extends UnsupportedVideoError {
+	constructor() {
+		super("video source changed");
+	}
+}
 
 type Track = ParsedMovie["tracks"][number];
 
@@ -37,6 +44,7 @@ async function writeAndVerify(
 	sizes: number[],
 	buffer: Buffer,
 	checkDeadline: () => void,
+	digest?: Hash,
 ) {
 	const [track] = movie.tracks;
 	const avc = track.avc;
@@ -46,6 +54,7 @@ async function writeAndVerify(
 	const mdat = Buffer.alloc(8);
 	mdat.writeUInt32BE(end - mediaStart + mdat.length);
 	mdat.write("mdat", 4, "latin1");
+	digest?.update(movie.ftyp).update(bytes).update(mdat);
 	await writeAt(output, 0, movie.ftyp, checkDeadline);
 	await writeAt(output, movie.ftyp.length, bytes, checkDeadline);
 	await writeAt(output, mediaStart - mdat.length, mdat, checkDeadline);
@@ -59,6 +68,7 @@ async function writeAndVerify(
 			kept += end - start;
 		});
 		check(length === sizes[i], "source sample size changed");
+		digest?.update(sample.subarray(0, length));
 		await writeAt(output, position, sample.subarray(0, length), checkDeadline);
 		position += length;
 	});
@@ -97,17 +107,38 @@ async function writeAndVerify(
  */
 export async function prepareMp4(
 	sourcePath: string,
-	{ cleanedPath }: { cleanedPath?: string } = {},
+	{
+		cleanedPath,
+		stage,
+	}: {
+		cleanedPath?: string;
+		/** S2 owns the exclusive destination and hashes the intended bytes before disk verification. */
+		stage?: {
+			source: BigIntStats;
+			check: () => void;
+			cleaned?: { file: FileHandle; digest: Hash };
+		};
+	} = {},
 ) {
 	const started = performance.now();
-	const checkDeadline = () =>
+	const checkDeadline = () => {
+		stage?.check();
 		check(performance.now() - started <= mp4PreparationMilliseconds, "video preparation timed out");
+	};
 	const source = await open(
 		sourcePath,
 		constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
 	);
 	try {
 		const before = await source.stat({ bigint: true });
+		if (
+			stage &&
+			(before.dev !== stage.source.dev ||
+				before.ino !== stage.source.ino ||
+				before.size !== stage.source.size ||
+				before.ctimeNs !== stage.source.ctimeNs)
+		)
+			throw new ChangedVideoSource();
 		check(before.isFile(), "video source must be a regular file");
 		const movie = await readVideoFile(
 			source,
@@ -118,7 +149,8 @@ export async function prepareMp4(
 		const avc = track.avc;
 		check(avc, "one AVC track");
 		let bytes = movie.size;
-		if (cleanedPath === undefined) check(bytes <= mp4SentByteLimit, "original file size");
+		if (!stage?.cleaned && cleanedPath === undefined)
+			check(bytes <= mp4SentByteLimit, "original file size");
 		const buffer = Buffer.allocUnsafe(Math.max(...track.sampleSizes));
 		const sizes = new Array<number>(track.samples);
 		const scanSource = avcTrackScanner(avc);
@@ -132,10 +164,22 @@ export async function prepareMp4(
 		});
 		const verifySource = async () => {
 			const after = await source.stat({ bigint: true });
-			check(before.size === after.size && before.ctimeNs === after.ctimeNs, "video source changed");
+			if (before.size !== after.size || before.ctimeNs !== after.ctimeNs)
+				throw new ChangedVideoSource();
 			checkDeadline();
 		};
-		if (cleanedPath !== undefined) {
+		if (stage?.cleaned) {
+			bytes = await writeAndVerify(
+				source,
+				stage.cleaned.file,
+				movie,
+				sizes,
+				buffer,
+				checkDeadline,
+				stage.cleaned.digest,
+			);
+			await verifySource();
+		} else if (cleanedPath !== undefined) {
 			const output = await open(cleanedPath, "wx+", 0o600);
 			try {
 				try {

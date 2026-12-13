@@ -65,6 +65,18 @@ bun test --timeout 60000 ./tests/media-cleanup ./tests/installation
 bash scripts/ci/qualify-text-frames.sh "${runner%/*}" "${runner#*/}" "${browsers[0]}"
 bash scripts/ci/qualify-c2.sh "${browsers[0]}" "$runner"
 bash scripts/ci/qualify-toapis-video.sh "$runner"
+if [[ "$runner" == linux/* ]]; then
+  projects=(--project=chromium)
+  if [[ "$runner" == linux/x64 ]]; then projects+=(--project=firefox); fi
+  mp4_journeys() {
+    bun run --bun test:browser tests/browser/seedance-local-mp4.spec.ts "${projects[@]}" \
+      --workers=1 --forbid-only --reporter=list --output="test-results/$1"
+  }
+  mp4_journeys mp4-production
+  mkdir "$scratch/mp4"
+  bun tests/browser/prepare-mp4-fixture-build.ts "$scratch/mp4"
+  SILUET_MP4_FIXTURE_BUILD="$scratch/mp4" mp4_journeys mp4
+fi
 case "$runner" in
   linux/x64) bash scripts/ci/browser-regression.sh ;;
   darwin/arm64)

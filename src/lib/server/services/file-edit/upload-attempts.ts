@@ -234,7 +234,7 @@ export async function uploadWithRetries(
 			ids: { job: id, request: crypto.randomUUID() },
 			attempt: attempt === null ? null : { n: attempt, of: sentAttemptLimit },
 			http:
-				facts && facts.ms !== null && attempt !== null
+				endpoint && facts && facts.ms !== null && attempt !== null
 					? { method: "POST", endpoint, status: facts.status, ms: facts.ms }
 					: null,
 			detail: kept,
@@ -269,6 +269,11 @@ export async function uploadWithRetries(
 		});
 		return { kind: "stop", end };
 	};
+	if (!endpoint)
+		return stop({ stop: "unusable", slot: position }, null, null, "policy", {
+			sent: false,
+			outcome: "unsent",
+		});
 	/**
 	 * SPEC-upload-activity §5: count one attempt's outcome. The file's first attempt is never a
 	 * retry. Every later one uses a retry, except a proven-unsent one until 10 minutes after the

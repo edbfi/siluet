@@ -1,4 +1,4 @@
-import { maxWavAttachedBytes } from "./limits";
+import { maxMp4SentBytes, maxWavAttachedBytes } from "./limits";
 
 /**
  * How a staged image relates to its source: cleaned (`none`), cleaned and re-encoded
@@ -9,7 +9,8 @@ export type ImageStageProfile =
 	| { mime: "image/jpeg"; transform: ImageTransform }
 	| { mime: "image/png" | "image/webp" | "image/gif"; transform: "none" | "original" };
 export type WavStageProfile = { mime: "audio/wav"; transform: "none" | "original" };
-export type StageProfile = ImageStageProfile | WavStageProfile;
+export type Mp4StageProfile = { mime: "video/mp4"; transform: "none" | "original" };
+export type StageProfile = ImageStageProfile | WavStageProfile | Mp4StageProfile;
 export type MediaDescriptor<P extends StageProfile = ImageStageProfile> = P & {
 	draft: string;
 	/** Absent only on legacy stages, which cannot satisfy a pending slot. */
@@ -24,6 +25,14 @@ export const isStageGeneration = (value: unknown): value is number =>
 	typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 export type StagedMediaDescriptor = MediaDescriptor<StageProfile>;
 export type WavStageDescriptor = MediaDescriptor<WavStageProfile>;
+export type Mp4StageDescriptor = MediaDescriptor<Mp4StageProfile>;
+export type Mp4Facts = {
+	/** Presented duration in seconds. */
+	duration: number;
+	width: number;
+	height: number;
+	codec: "avc1";
+};
 export type WavFacts = {
 	duration: number;
 	sampleRate: number;
@@ -110,6 +119,17 @@ export function parseWavStageDescriptor(value: unknown): WavStageDescriptor | nu
 	return mime === "audio/wav" &&
 		(transform === "none" || transform === "original") &&
 		stage.size <= maxWavAttachedBytes
+		? { mime, transform, ...stage }
+		: null;
+}
+
+export function parseMp4StageDescriptor(value: unknown): Mp4StageDescriptor | null {
+	const parsed = descriptor(value);
+	if (!parsed) return null;
+	const { mime, transform, ...stage } = parsed;
+	return mime === "video/mp4" &&
+		(transform === "none" || transform === "original") &&
+		stage.size <= maxMp4SentBytes
 		? { mime, transform, ...stage }
 		: null;
 }
