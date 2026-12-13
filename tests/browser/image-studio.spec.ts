@@ -241,7 +241,7 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 			await expect(price).toContainText("Estimated 12.64 ToAPIs credits per request");
 			await expect(review).toContainText("Fallback pricing is unknown.");
 			await outgoingTab.click();
-			await expect(outgoing).toContainText("POST https://toapis.com/v1/images/generations");
+			await expect(outgoing).toContainText("POST https://api.toapis.com/v1/images/generations");
 			expect(JSON.parse((await outgoingBody().textContent()) ?? "")).toEqual({
 				model: "doubao-seedream-5-5",
 				prompt: promptText,

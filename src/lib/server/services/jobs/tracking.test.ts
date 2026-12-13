@@ -61,8 +61,8 @@ beforeEach(async () => {
 	directory = await createOwnerDirectory();
 	installation = await openRuntimeInstallation(directory);
 	const store = providerStore(installation);
-	for (const provider of ["poyo", "toapis"] as const)
-		await store.save(provider, credential, now, true, 0);
+	await store.save("poyo", credential, now, true, 0);
+	await store.save("toapis", credential, now, true, 0, false, ["doubao-seedream-5-5"]);
 });
 
 afterEach(async () => {
@@ -173,7 +173,7 @@ test("durable acknowledgement resumes automatic reads without resubmitting", asy
 	});
 	const restarted = await reopen(async (url, request) => {
 		if (request.method === "POST") submits++;
-		expect(url).toBe(`https://toapis.com/v1/images/generations/${taskId}`);
+		expect(url).toBe(`https://api.toapis.com/v1/images/generations/${taskId}`);
 		readArrived.resolve();
 		return completedToapis();
 	});
@@ -206,7 +206,7 @@ test.each([
 		const read: CheckFetch = async (url, request) => {
 			if (request.method === "POST") {
 				submits++;
-				expect(url).toBe("https://toapis.com/v1/images/generations");
+				expect(url).toBe("https://api.toapis.com/v1/images/generations");
 				expect(JSON.parse(String(request.body))).toMatchObject({
 					prompt,
 					image_urls: [referenceUrl],
@@ -214,7 +214,7 @@ test.each([
 				return Response.json({ id: taskId, status: "pending", metadata: echo });
 			}
 			reads++;
-			expect(url).toBe(`https://toapis.com/v1/images/generations/${taskId}`);
+			expect(url).toBe(`https://api.toapis.com/v1/images/generations/${taskId}`);
 			return Response.json(
 				state === "failed"
 					? {
@@ -1543,7 +1543,7 @@ test.each([
 		await jobs.lookup(id);
 		if (needsKey) {
 			expect(requests).toEqual([
-				{ method: "GET", url: `https://toapis.com/v1/videos/generations/${business}` },
+				{ method: "GET", url: `https://api.toapis.com/v1/videos/generations/${business}` },
 			]);
 			expect(await latest(id)).toMatchObject({ filePhase: "edit-recorded", state: "running" });
 		} else {
@@ -1596,8 +1596,8 @@ test("stored ToAPIs video recovery uses the exact model and holds unusable contr
 	now += 10_000;
 	await jobs.refresh("mini");
 	expect(requests).toEqual([
-		`GET https://toapis.com/v1/videos/generations/${business}`,
-		`GET https://toapis.com/v1/videos/generations/${remote.id}`,
+		`GET https://api.toapis.com/v1/videos/generations/${business}`,
+		`GET https://api.toapis.com/v1/videos/generations/${remote.id}`,
 	]);
 
 	for (const [id, model, businessId, stored] of [
@@ -1742,7 +1742,8 @@ test("keyframe asset review outlasts automatic tracking; Refresh saves it and Re
 	expect(posts).toHaveLength(1);
 	expect(transfers).toEqual(Array(4).fill(signedUrl));
 	expect(reads.length).toBeGreaterThan(0);
-	for (const url of reads) expect(url).toBe("https://toapis.com/v1/videos/generations/task_frames");
+	for (const url of reads)
+		expect(url).toBe("https://api.toapis.com/v1/videos/generations/task_frames");
 	const video = await createGallery(installation).openVideo("frames");
 	try {
 		expect(await video?.handle.readFile()).toEqual(sample);
@@ -1967,7 +1968,7 @@ test("edit asset review outlasts automatic tracking; Refresh saves it and Retry 
 	expect(edit.posts).toHaveLength(1);
 	expect(edit.transfers).toEqual(Array(4).fill(signedUrl));
 	for (const url of edit.reads)
-		expect(url).toBe("https://toapis.com/v1/videos/generations/task_edit");
+		expect(url).toBe("https://api.toapis.com/v1/videos/generations/task_edit");
 	const video = await createGallery(installation).openVideo("edit");
 	try {
 		expect(await video?.handle.readFile()).toEqual(sample);

@@ -1,7 +1,6 @@
 import { filePlaceholder } from "../../../shared/image-studio/file-edit";
 import { parseReferenceUrl } from "../../../shared/image-studio/references";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
-import { seedreamRoutes } from "../../../shared/media-catalog/registry";
 import { isH3LocalReference } from "../../../shared/video-studio/h3-local-references";
 import { draftHandoffState, startDraftHandoff, stopDraftHandoff } from "../../db/draft-copy";
 import { imageJobStore } from "../../db/image-job-store";
@@ -10,14 +9,13 @@ import { submitCooldown } from "../../db/provider-gate";
 import { isRecord } from "../../providers/connection-check";
 import { guardFilePost, pinFilePost } from "../../providers/file-post";
 import type { Submission } from "../../providers/image-job";
-import { toapisVideoSubmitUrl } from "../../providers/toapis/video";
 import { submitRetryAt } from "../queue/submit-gate";
 import type { createDraftBatches } from "./draft-batches";
 import { draftIdentity, type ResolvedDraft } from "./draft-identity";
 import { receiptUse } from "./receipt";
 import type { FileDispatch } from "./request";
 import { fileSendBoundary, recordEditCooldown } from "./send-boundary";
-import { sendFileEdit, sendFileVideo, sendToapisFileVideo } from "./transfer";
+import { fileSubmitEndpoint, sendFileEdit, sendFileVideo, sendToapisFileVideo } from "./transfer";
 
 type Batches = Pick<ReturnType<typeof createDraftBatches>, "read">;
 type Request = NonNullable<ReturnType<FileDispatch["build"]>>;
@@ -76,8 +74,6 @@ function fill(
 		identity.files.length !== state.slots.length ||
 		live.files.length !== state.slots.length ||
 		!matchesDraft(live, draft) ||
-		(live.video === true && provider !== "poyo") ||
-		(live.video === "toapis" && provider !== "toapis") ||
 		h3 !== (live.video === true && !!live.referenceFiles) ||
 		(h3 && live.video === true && !live.validateTemplate?.())
 	)
@@ -141,10 +137,10 @@ function fill(
 		urls[position - 1] = url;
 	}
 	const request = live.build(urls);
-	const route = seedreamRoutes[provider];
-	const endpoint = live.video === "toapis" ? toapisVideoSubmitUrl : route.origin + route.path;
+	const endpoint = fileSubmitEndpoint(provider, live.video);
 	if (
 		!request ||
+		!endpoint ||
 		request.url !== endpoint ||
 		draft.route !== `POST ${new URL(endpoint).pathname}` ||
 		request.body.model !== draft.model ||

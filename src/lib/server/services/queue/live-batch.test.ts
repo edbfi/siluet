@@ -137,8 +137,9 @@ beforeEach(async () => {
 	read = async () => {
 		throw new Error("Unexpected fixture call");
 	};
-	for (const provider of ["poyo", "toapis"] as const)
-		await providerStore(db).save(provider, "fixture-key", time, true, 0);
+	const store = providerStore(db);
+	await store.save("poyo", "fixture-key", time, true, 0);
+	await store.save("toapis", "fixture-key", time, true, 0, false, ["doubao-seedream-5-5"]);
 });
 afterEach(async () => {
 	jobs?.close();
@@ -269,6 +270,7 @@ test.each(["poyo", "toapis"] as const)(
 				return balance(80 - balances);
 			}
 			expect(init.method).toBe("POST");
+			if (provider === "toapis") expect(url).toBe("https://api.toapis.com/v1/images/generations");
 			posts.push(JSON.parse(String(init.body)));
 			return throttle(provider);
 		};

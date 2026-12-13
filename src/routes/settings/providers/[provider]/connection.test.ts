@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { ProviderId } from "#lib/shared/providers/connections.ts";
+import { toapisOrigin } from "#lib/shared/providers/toapis-origin.ts";
 import { load } from "../+page.server";
-import { actions } from "./+page.server";
+import { actions, load as connectionPage } from "./+page.server";
 
 type Call = [operation: string, provider: string, ...rest: unknown[]];
 function event(params: { provider: string }, form: Record<string, string>) {
@@ -11,6 +12,7 @@ function event(params: { provider: string }, form: Record<string, string>) {
 	const studio = {
 		jobs: { needsCredential: async () => false },
 		providers: {
+			toapisConnection: async () => ({ revision: 1, legacyJobs: 3 }),
 			connect: async (...args: unknown[]) => {
 				calls.push(["connect", ...(args as [string])]);
 				return "connected";
@@ -41,15 +43,69 @@ const status = async (work: Promise<unknown>) => {
 
 describe("credential actions", () => {
 	test("take the provider from the route", async () => {
-		const connect = event({ provider: "toapis" }, { key: "secret" });
+		const connect = event(
+			{ provider: "toapis" },
+			{ key: "secret", origin: toapisOrigin, revision: "0" },
+		);
 		expect(await actions.connect(connect.event)).toMatchObject({
 			provider: "toapis",
 			outcome: "connected",
 		});
-		expect(connect.calls).toEqual([["connect", "toapis", "secret", false]]);
+		expect(connect.calls).toEqual([
+			["connect", "toapis", "secret", false, { origin: toapisOrigin, revision: 0 }],
+		]);
 		const remove = event({ provider: "poyo" }, { provider: "poyo" });
 		expect(await actions.remove(remove.event)).toMatchObject({ provider: "poyo" });
 		expect(remove.calls).toEqual([["remove", "poyo", false]]);
+	});
+
+	test("only the current ToAPIs form can authorize a key check", async () => {
+		const current = { origin: toapisOrigin, revision: "1" };
+		const stale: Record<string, string>[] = [
+			{},
+			{ revision: "1" },
+			{ origin: toapisOrigin },
+			{ ...current, origin: "https://toapis.com" },
+			{ ...current, revision: "" },
+			{ ...current, revision: "1e0" },
+			{ ...current, legacyJobs: "0" },
+			{ ...current, replaceLegacy: "yes" },
+			{ ...current, legacyJobs: "0", replaceLegacy: "no" },
+			{ ...current, legacyJobs: "-1", replaceLegacy: "yes" },
+		];
+		for (const fields of stale) {
+			const action = event(
+				{ provider: "toapis" },
+				{ key: "secret", jobWarning: "seen", ...fields },
+			);
+			expect(await actions.connect(action.event)).toMatchObject({ status: 409 });
+			expect(action.calls).toEqual([]);
+		}
+	});
+
+	test("General pairs the legacy count with the revision and only passes explicit consent", async () => {
+		const form = event(
+			{ provider: "toapis" },
+			{
+				origin: toapisOrigin,
+				revision: "1",
+				legacyJobs: "3",
+				replaceLegacy: "yes",
+				jobWarning: "seen",
+				key: "candidate",
+			},
+		);
+		expect(await connectionPage(form.event)).toEqual({ toapis: { revision: 1, legacyJobs: 3 } });
+		await actions.connect(form.event);
+		expect(form.calls).toEqual([
+			[
+				"connect",
+				"toapis",
+				"candidate",
+				true,
+				{ origin: toapisOrigin, revision: 1, legacyJobs: 3 },
+			],
+		]);
 	});
 
 	test("refuse a form provider that differs from the route, and an unknown route", async () => {

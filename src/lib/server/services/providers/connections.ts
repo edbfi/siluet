@@ -1,6 +1,7 @@
-import type { ProviderId } from "#lib/shared/providers/connections.ts";
+import type { ProviderId, ToapisConsent } from "#lib/shared/providers/connections.ts";
 import { seedreamProviderNames } from "../../../shared/image-studio/seedream-options";
 import { zImageEligible } from "../../../shared/image-studio/z-image";
+import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { ProviderKeyPolicyError } from "../../db/provider-key";
 import type { providerStore } from "../../db/provider-store";
 import type { ConnectionCheck } from "../../providers/connection-check";
@@ -29,6 +30,7 @@ export function createProviderConnections(
 
 	return {
 		statuses,
+		toapisConnection: store.toapisConnection,
 		async imageAvailability() {
 			const eligibleProviders: ProviderId[] = [];
 			const unavailableProviders: string[] = [];
@@ -56,6 +58,7 @@ export function createProviderConnections(
 			provider: ProviderId,
 			value: FormDataEntryValue | null,
 			warningSeen = false,
+			consent?: ToapisConsent,
 		): Promise<MutationOutcome> {
 			if (typeof value !== "string") return "invalid";
 			const key = value.trim();
@@ -67,11 +70,21 @@ export function createProviderConnections(
 				const recent = attempts[provider].filter((time) => time > now - 60_000);
 				if (recent.length >= 3) return "rate-limited";
 
-				const revision = await store.revision(provider);
+				let revision: number;
+				if (provider === "toapis") {
+					if (consent?.origin !== toapisOrigin) return "superseded";
+					const current = await store.toapisConnection();
+					if (current.revision !== consent.revision) return "superseded";
+					if (current.legacyJobs !== consent.legacyJobs) return "job-warning";
+					revision = current.revision;
+				} else {
+					revision = await store.revision(provider);
+				}
 				await store.checkKeyStorage();
 				attempts[provider] = [...recent, elapsed()];
 				const checked = await checks[provider](key);
 				if (checked.outcome !== "accepted") return checked.outcome;
+				if (provider === "toapis" && !checked.models) return "unavailable";
 				const saved = await store.save(
 					provider,
 					key,
@@ -80,6 +93,7 @@ export function createProviderConnections(
 					revision,
 					!warningSeen,
 					checked.models,
+					consent?.legacyJobs,
 				);
 				if (saved === "job-warning") return saved;
 				return saved ? "connected" : "superseded";

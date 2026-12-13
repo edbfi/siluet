@@ -26,7 +26,7 @@ import {
 } from "./derived-video";
 
 const credential = "offline-happywan";
-const endpoint = "https://toapis.com/v1/videos/generations";
+const endpoint = "https://api.toapis.com/v1/videos/generations";
 const links = [
 	"https://first.example.com/start?sig=X%2b#crop",
 	"https://last.example.com/end?sig=Y",
@@ -115,7 +115,7 @@ beforeEach(async () => {
 	await providerStore(db).save("toapis", credential, now, false, 0);
 	await db.use((c) =>
 		c.run(sql`INSERT INTO provider_inventory VALUES
-		('toapis','https://toapis.com','video',1,1,${now},'succeeded','["happywan","happywan-prime"]')`),
+		('toapis','https://api.toapis.com','video',1,1,${now},'succeeded','["happywan","happywan-prime"]')`),
 	);
 	app = await open();
 });

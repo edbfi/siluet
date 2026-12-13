@@ -38,9 +38,23 @@ import {
 	toapisSchemasPath,
 } from "./toapis-derive";
 
-test("the composer reads the 75 ToAPIs page rows after the 67 Poyo rows", () => {
+test("the composer reads the 74 ToAPIs page rows after the 67 Poyo rows", () => {
 	expect(poyoQueueRows).toHaveLength(67);
 	expect(composerRows).toEqual([...poyoQueueRows, ...displayRows(toapisQueueRows())]);
+});
+
+test("only the exact documented global POST admits new text, edit and sequential rows", () => {
+	const page = toapisAdmittedPages.find((page) => page.sequential);
+	if (!page) throw new Error("Missing sequential guide");
+	expect(toapisQueueRows([page]).map(({ key }) => key.operation)).toContain("sequential-image-set");
+	for (const url of [
+		"https://toapis.com/v1/images/generations",
+		"https://api.toapis.com.example.org/v1/images/generations",
+		"https://api.toapis.com/v1/images/generations/other",
+	]) {
+		const origin = { line: 5, quote: `**API:** POST ${url}` };
+		expect(toapisQueueRows([{ ...page, origin }])).toEqual([]);
+	}
 });
 
 test("both Qwen variants offer the optional 500-character negative prompt on text and edit", () => {
@@ -128,7 +142,6 @@ test("Official image instructions accept one optional string independently of th
 	);
 	expect(rows.map(({ key }) => [key.model, key.operation])).toEqual([
 		["gemini-nano-banana-2.1-official", "text-to-image"],
-		["gemini-nano-banana-3-official", "text-to-image"],
 		["gemini-nano-banana-2.1-official", "reference-image-edit"],
 	]);
 	for (const row of rows) {
@@ -276,12 +289,7 @@ test("each ToAPIs row's reason comes from its page's verdict, else its slice", (
 	for (const model of ["flux-kontext-max", "flux-kontext-pro"])
 		expect(reason(model)).toBe("ToAPIs does not document that it returns one image");
 	expect(reason("minimax-h3-image")).toBe("This operation is available only in Review");
-	for (const model of [
-		"gemini-nano-banana-3",
-		"gemini-nano-banana-3-official",
-		"flux-2-pro",
-		"gpt-image-2.5-flare",
-	])
+	for (const model of ["gemini-nano-banana-3", "flux-2-pro", "gpt-image-2.5-flare"])
 		expect(reason(model)).toBe("This operation is available only in Review");
 });
 
@@ -342,7 +350,7 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 		const expanded = expandQueueRows(file);
 		expect(expanded).toStrictEqual(displayRows(rows));
 		expect(JSON.stringify(expanded)).toBe(canonicalJson(displayRows(rows)));
-		expect(rows).toHaveLength(75);
+		expect(rows).toHaveLength(74);
 		expect(readFileSync(toapisQueuePath, "utf8")).not.toContain('"contract"');
 		const contracts = JSON.parse(readFileSync(toapisContractsPath, "utf8"));
 		expect(contracts.revision).toMatch(/^[0-9a-f]{64}$/);
@@ -367,7 +375,6 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 			"gemini-nano-banana-2.1": ["metadata.resolution", "4K"],
 			"gemini-nano-banana-2.1-official": ["metadata.resolution", "4K"],
 			"gemini-nano-banana-3": ["metadata.resolution", "4K"],
-			"gemini-nano-banana-3-official": ["quality", "4K"],
 			"gemini-3-pro-image-official": ["metadata.resolution", "4K"],
 			"qwen-image-3.0": ["resolution", "2K"],
 			"qwen-image-3.0-pro": ["resolution", "2K"],

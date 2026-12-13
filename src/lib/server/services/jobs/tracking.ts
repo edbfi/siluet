@@ -175,14 +175,13 @@ export function createJobTracking(
 		timers.set(job.id, cancel);
 	}
 
-	async function originalKey(job: ImageJob) {
-		return (await credentials.credential(job.provider, job.revision, jobCredentialAccess(job)))
-			?.key;
+	function originalCredential(job: ImageJob) {
+		return credentials.credential(job.provider, job.revision, jobCredentialAccess(job), "job");
 	}
 
 	async function afterBalance(job: ImageJob) {
 		if (!job.wallet_open || job.provider !== "poyo") return;
-		const key = await originalKey(job);
+		const key = (await originalCredential(job))?.key;
 		const balance =
 			key && job.wallet_finish_by !== null && now() < job.wallet_finish_by
 				? await poyo.balance(key)
@@ -217,12 +216,17 @@ export function createJobTracking(
 			return null;
 		if (automatic && (!autoTrack(job) || ended(job))) return null;
 
-		const key = await originalKey(job);
+		const credential = await originalCredential(job);
 		if (closed) return null;
-		if (!key) {
+		const toapis =
+			job.provider === "toapis" && credential?.origin
+				? { key: credential.key, origin: credential.origin }
+				: null;
+		if (!credential?.key || (job.provider === "toapis" && !toapis)) {
 			await store.recordMissingCredential(id);
 			return null;
 		}
+		const { key } = credential;
 
 		const token = crypto.randomUUID();
 		// The durable reservation covers a read interrupted by a restart before its cooldown is known.
@@ -251,7 +255,7 @@ export function createJobTracking(
 		const contract = positioned
 			? "current"
 			: contractReader(reserved.contract, media, reserved.provider, reserved);
-		const toapisVideo = reserved.provider === "toapis" && media === "video";
+		const toapisVideo = toapis && media === "video";
 		const { business_id: business, model } = reserved;
 		// A ToAPIs video without a business ID is read only when its contract records uncorrelated
 		// recovery (G11a decision 2), and then only by its acknowledged task ID.
@@ -266,36 +270,34 @@ export function createJobTracking(
 		// A set reads its result by position: Poyo.ai's from S1, ToAPIs' from T2.
 		const setSave = !held && media === "image" ? contractSetSave(reserved.contract) : null;
 		const videoRead =
-			!held && toapisVideo && (business !== null || reserved.task_id !== null)
-				? await video.status(key, business, reserved.task_id, model, {
+			!held && toapisVideo
+				? await video.status(toapis, business, reserved.task_id, model, {
 						// A paid check settled the container, whichever recovery the row has (rule 3).
 						container: recovery?.containerChecked ?? false,
 						flashEdit: recovery?.flashEdit ?? false,
 						strictMp4: recovery?.strictMp4,
 					})
 				: null;
-		const observation: TaskObservation = held
-			? { kind: "paused", reason: "held-contract", retryAfter: null }
-			: positioned
-				? await poyo.status(key, reserved.task_id ?? "", positioned)
-				: setSave && reserved.provider === "toapis"
-					? await adapters.toapis.status(key, reserved.task_id ?? "", {
-							count: setSave.count,
-							indexed: imageCountFor(reserved)?.order === "position",
-						})
-					: setSave
-						? await poyo.status(key, reserved.task_id ?? "", {
-								kind: setSave.kind,
-								count: setSave.count,
-							})
-						: (videoRead ??
-							(media === "video"
-								? await poyoVideo.status(
-										key,
-										reserved.task_id ?? "",
-										contract === "c2" ? model : undefined,
-									)
-								: await adapters[reserved.provider].status(key, reserved.task_id ?? "")));
+		const taskId = reserved.task_id ?? "";
+		let observation: TaskObservation;
+		if (held) observation = { kind: "paused", reason: "held-contract", retryAfter: null };
+		else if (videoRead) observation = videoRead;
+		else if (toapis)
+			observation = await adapters.toapis.status(
+				toapis,
+				taskId,
+				setSave
+					? { count: setSave.count, indexed: imageCountFor(reserved)?.order === "position" }
+					: undefined,
+			);
+		else if (media === "video")
+			observation = await poyoVideo.status(key, taskId, contract === "c2" ? model : undefined);
+		else
+			observation = await poyo.status(
+				key,
+				taskId,
+				positioned ?? (setSave ? { kind: setSave.kind, count: setSave.count } : undefined),
+			);
 		const finished = now();
 		const interval = readInterval(reserved, random);
 		const limited = observation.limited === true;

@@ -4,6 +4,7 @@ import {
 	type ProviderId,
 	providerIds,
 } from "#lib/shared/providers/connections.ts";
+import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import type { ConnectionCheck, ConnectionCheckResult } from "../../providers/connection-check";
 import { createProviderConnections } from "./connections";
 
@@ -15,6 +16,7 @@ function setup(poyo: ConnectionCheck, toapis: ConnectionCheck = poyo) {
 	const service = createProviderConnections(
 		{
 			revision: async (id) => revisions[id],
+			toapisConnection: async () => ({ revision: revisions.toapis }),
 			checkKeyStorage: async () => {},
 			statuses: async () =>
 				providerIds.map((id) => connections.get(id) ?? { id, state: "disconnected" }),
@@ -59,13 +61,20 @@ test("eligibility excludes disconnected and unreadable keys, and Poyo.ai keys la
 	const { service, connections } = setup(accepted, async (key) => ({
 		outcome: "accepted",
 		seedream: key === "fixture-toapis-eligible",
+		models: key === "fixture-toapis-eligible" ? ["doubao-seedream-5-5"] : [],
 	}));
 	expect((await service.imageAvailability()).eligibleProviders).toEqual([]);
 	await service.connect("poyo", "fixture-poyo");
 	// Any connected ToAPIs key reviews; its inventory snapshot decides Queue.
-	await service.connect("toapis", "fixture-toapis-restricted");
+	await service.connect("toapis", "fixture-toapis-restricted", false, {
+		origin: toapisOrigin,
+		revision: 0,
+	});
 	expect((await service.imageAvailability()).eligibleProviders).toEqual(["poyo", "toapis"]);
-	await service.connect("toapis", "fixture-toapis-eligible");
+	await service.connect("toapis", "fixture-toapis-eligible", false, {
+		origin: toapisOrigin,
+		revision: 1,
+	});
 	expect((await service.imageAvailability()).eligibleProviders).toEqual(["poyo", "toapis"]);
 	connections.set("poyo", { id: "poyo", state: "connected", verifiedAt: 123, seedream: false });
 	expect(await service.imageAvailability()).toMatchObject({
@@ -95,7 +104,9 @@ test("each provider allows three checks per minute, counting failures and ignori
 	for (let attempt = 0; attempt < 3; attempt++)
 		expect(await service.connect("poyo", "fixture-key")).toBe("rejected");
 	expect(await service.connect("poyo", "fixture-key")).toBe("rate-limited");
-	expect(await service.connect("toapis", "fixture-key")).toBe("rejected");
+	expect(
+		await service.connect("toapis", "fixture-key", false, { origin: toapisOrigin, revision: 0 }),
+	).toBe("rejected");
 	expect(await service.remove("poyo")).toBe("removed");
 	expect(await service.connect("poyo", "fixture-key")).toBe("rate-limited");
 	expect(reads).toBe(4);
@@ -112,13 +123,15 @@ test("a removal supersedes a pending check while the other provider remains avai
 			started.resolve();
 			return pending.promise;
 		},
-		async () => ({ outcome: "accepted", seedream: true }),
+		async () => ({ outcome: "accepted", seedream: true, models: ["doubao-seedream-5-5"] }),
 	);
 	const verification = service.connect("poyo", "fixture-key");
 	await started.promise;
 	expect(await service.connect("poyo", "fixture-another")).toBe("busy");
 	expect(await service.remove("poyo")).toBe("removed");
-	expect(await service.connect("toapis", "fixture-toapis")).toBe("connected");
+	expect(
+		await service.connect("toapis", "fixture-toapis", false, { origin: toapisOrigin, revision: 0 }),
+	).toBe("connected");
 	pending.resolve({ outcome: "accepted", seedream: true });
 	expect(await verification).toBe("superseded");
 	expect((await service.imageAvailability()).eligibleProviders).toEqual(["toapis"]);
@@ -129,6 +142,7 @@ test("a storage error releases the provider for retry and exposes no exception t
 	const service = createProviderConnections(
 		{
 			revision: async () => 0,
+			toapisConnection: async () => ({ revision: 0 }),
 			checkKeyStorage: async () => {},
 			statuses: async () => [],
 			save: async () => {
@@ -155,6 +169,7 @@ test("Connect hands the ToAPIs listing it read to the saved key's snapshot", asy
 	const service = createProviderConnections(
 		{
 			revision: async () => 0,
+			toapisConnection: async () => ({ revision: 0 }),
 			checkKeyStorage: async () => {},
 			statuses: async () => [],
 			save: async (_id, _key, _verifiedAt, _seedream, _revision, _guard, models) => {
@@ -168,7 +183,17 @@ test("Connect hands the ToAPIs listing it read to the saved key's snapshot", asy
 			toapis: async () => ({ outcome: "accepted", seedream: false, models: ["fixture-model"] }),
 		},
 	);
-	expect(await service.connect("toapis", "fixture-toapis")).toBe("connected");
+	expect(
+		await service.connect("toapis", "fixture-toapis", false, { origin: toapisOrigin, revision: 0 }),
+	).toBe("connected");
 	expect(await service.connect("poyo", "fixture-poyo")).toBe("connected");
 	expect(listings).toEqual([["fixture-model"], undefined]);
+});
+
+test("ToAPIs cannot connect without the verified inventory even when the flag is true", async () => {
+	const { service, keys } = setup(async () => ({ outcome: "accepted", seedream: true }));
+	expect(
+		await service.connect("toapis", "candidate", false, { origin: toapisOrigin, revision: 0 }),
+	).toBe("unavailable");
+	expect(keys.has("toapis")).toBe(false);
 });

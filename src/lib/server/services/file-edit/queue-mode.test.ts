@@ -37,7 +37,9 @@ async function harness(root?: string) {
 	const credentials = providerStore(db);
 	if (!root) {
 		await claimOwner(db, scope.owner, scope.session, Date.now());
-		await credentials.save("toapis", "reviewed-key", Date.now(), true, 0);
+		await credentials.save("toapis", "reviewed-key", Date.now(), true, 0, false, [
+			"doubao-seedream-5-5",
+		]);
 	}
 	const settled: Promise<unknown>[] = [];
 	const nonce = crypto.randomUUID();

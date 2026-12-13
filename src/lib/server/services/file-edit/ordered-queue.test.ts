@@ -7,6 +7,7 @@ import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-direct
 import { filePlaceholder } from "../../../shared/image-studio/file-edit";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import type { SeedreamProvider } from "../../../shared/image-studio/seedream-options";
+import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import type { MediaDescriptor } from "../../../shared/media-staging/descriptor";
 import { draftAssignments } from "../../db/draft-batch";
 import { draftQueue, eligibleDraftGrant } from "../../db/draft-dispatch";
@@ -35,6 +36,7 @@ import { createFileQueue } from "./queue";
 import { type FileRequest, parseFileRequest } from "./request";
 import { bodyOf, clickFor, orderedBody, parsedRequest } from "./request.fixture";
 import { openTestStages } from "./stages.fixture";
+import { sendFileEdit, uploadFile } from "./transfer";
 import { createUploadProgress } from "./upload-progress";
 import { recordUploadLine } from "./waiting-line";
 
@@ -81,8 +83,8 @@ async function harness(
 	let clock = Date.now();
 	const credentials = providerStore(db);
 	await claimOwner(db, owner.owner, owner.session, clock);
-	for (const target of ["poyo", "toapis"] as const)
-		await credentials.save(target, "reviewed-key", clock, true, 0);
+	await credentials.save("poyo", "reviewed-key", clock, true, 0);
+	await credentials.save("toapis", "reviewed-key", clock, true, 0, false, ["doubao-seedream-5-5"]);
 	const uploads: number[][] = [];
 	const edits: string[][] = [];
 	const settled: Promise<unknown>[] = [];
@@ -393,6 +395,69 @@ test("a late failed task keeps the expiry reason of a receipt already due for re
 	expect(replacement.batch.terms.slots[0].transfer).toBe("expired");
 	await tracker.refresh(id);
 	expect(await h.queue.submit(replacement.accepted, replacement.click)).toHaveProperty("jobId");
+});
+
+test("ToAPIs rotation closes the batch and stops waiters while a granted retry keeps its host and key", async () => {
+	const release = Promise.withResolvers<void>();
+	const upload = "https://api.toapis.com/v1/uploads/images";
+	const edit = "https://api.toapis.com/v1/images/generations";
+	const calls: unknown[] = [];
+	const h = await harness("toapis", {
+		drafts: true,
+		advanceUploadWaits: true,
+		dispatch: {
+			upload: uploadFile,
+			edit: sendFileEdit,
+			pin: async (endpoint) => async (url, init) => {
+				calls.push([endpoint, url, new Headers(init.headers).get("authorization"), init.redirect]);
+				if (url === edit) return Response.json({ id: "approved" });
+				await new Response(init.body).arrayBuffer();
+				if (calls.length === 1) {
+					await release.promise;
+					return new Response(null, { status: 503 });
+				}
+				return Response.json({
+					success: true,
+					data: {
+						id: "stored",
+						url: "https://storage.example.org/ref",
+						mime_type: "image/png",
+						size: 1,
+					},
+				});
+			},
+		},
+	});
+	const review = draftReviews(h, [url, await h.stage(1)]);
+	const first = await review();
+	const claimed = await h.queue.submit(first.accepted, first.click);
+	if (!("jobId" in claimed)) throw new Error(JSON.stringify(claimed));
+	try {
+		await until(() => calls.length === 1);
+		const sharing = await review();
+		const waiter = await h.queue.submit(sharing.accepted, sharing.click);
+		if (!("jobId" in waiter)) throw new Error(JSON.stringify(waiter));
+		expect(
+			await providerStore(h.db).save("toapis", "replacement", h.now(), true, 1, false, [
+				"doubao-seedream-5-5",
+			]),
+		).toBe(true);
+		await h.queue.credentialsChanged();
+		expect(await imageJobStore(h.db).get(waiter.jobId)).toMatchObject({
+			file_stop: "key-changed",
+			file_phase: "unsent",
+		});
+	} finally {
+		release.resolve();
+	}
+	await until(async () => (await imageJobStore(h.db).get(claimed.jobId))?.task_id === "approved");
+	const fresh = await review();
+	expect(fresh.batch.terms.batch).not.toBe(first.batch.terms.batch);
+	expect(fresh.batch.terms.requiresUploadConsent).toBeTrue();
+	expect(await h.queue.submit(first.accepted, first.click)).toEqual(claimed);
+	expect(calls).toEqual(
+		[upload, upload, edit].map((endpoint) => [endpoint, endpoint, "Bearer reviewed-key", "error"]),
+	);
 });
 
 test("two signed ToAPIs Reviews reuse one upload, recheck consent and replay the first claim", async () => {
@@ -1625,18 +1690,61 @@ async function until(ready: () => boolean | Promise<boolean>) {
 	throw new Error("File dispatch did not reach the expected state.");
 }
 
-test("a previous file3 claim replays and unused signed terms need a fresh Review", async () => {
-	const h = await harness("poyo");
-	const live = h.request([await h.stage(2, 5), url]);
-	const { click: reviewed } = await h.review(live);
+async function reviewMac(h: Harness) {
 	const secret = await h.db.use((db) =>
 		db.get<{ secret: string }>(sql`SELECT secret FROM image_review_key`),
 	);
 	if (!secret) throw new Error("Missing file Review signing key.");
-	const mac = (...parts: unknown[]) =>
+	return (...parts: unknown[]) =>
 		createHmac("sha256", Buffer.from(secret.secret, "hex"))
 			.update(JSON.stringify(parts))
 			.digest("hex");
+}
+
+test("a pre-origin provisional approval cannot authorize a new ToAPIs upload", async () => {
+	const h = await harness("toapis", { drafts: true });
+	const stage = await h.stage(1);
+	const { click, accepted } = await draftReviews(h, [stage])();
+	const mac = await reviewMac(h);
+	const digests = JSON.parse(
+		Buffer.from(String(click.token).split(".")[3], "base64url").toString(),
+	);
+	// Reproduce the old provider category, leaving every other signed term identical.
+	digests.provider = mac(
+		"file-acceptance-v1",
+		"provider",
+		canonicalJson({
+			...click.entry.key,
+			revision: 1,
+			contract: null,
+		}),
+	);
+	const payload = Buffer.from(
+		JSON.stringify({
+			deadline: stage.deadline,
+			unresolved: [],
+			digests,
+			bindings: [`p${mac("pending", 0, stage.draft, stage.generation)}`],
+		}),
+	).toString("base64url");
+	const whenReady = [
+		"pending1",
+		payload,
+		mac("pending-review-v1", owner.owner, owner.session, payload),
+	].join(".");
+	expect(await h.queue.submit({ ...accepted, whenReady }, click)).toEqual({
+		error: "changed",
+		categories: ["provider"],
+	});
+	expect(await jobs(h)).toBeEmpty();
+	expect(h.uploads).toBeEmpty();
+});
+
+test("a previous file3 claim replays and unused signed terms need a fresh Review", async () => {
+	const h = await harness("poyo");
+	const live = h.request([await h.stage(2, 5), url]);
+	const { click: reviewed } = await h.review(live);
+	const mac = await reviewMac(h);
 	// The prior wording is represented by its opaque terms digest. The signature and durable
 	// accepted binding are the previous file3 format over the exact request and its consent.
 	const oldTerms = "c".repeat(64);
@@ -1690,13 +1798,7 @@ test("R1b bodies: Review is invalid, an unused Queue is stale, a claimed one rep
 		acceptUnknown,
 		token,
 	});
-	const secret = await h.db.use((db) =>
-		db.get<{ secret: string }>(sql`SELECT secret FROM image_review_key`),
-	);
-	const mac = (...parts: unknown[]) =>
-		createHmac("sha256", Buffer.from(secret?.secret ?? "", "hex"))
-			.update(JSON.stringify(parts))
-			.digest("hex");
+	const mac = await reviewMac(h);
 	const id = crypto.randomUUID();
 	const terms = "c".repeat(64);
 	const unsigned = parsedRequest(r1bBody(`file2.${id}.${terms}.${"0".repeat(64)}`));
@@ -1739,14 +1841,18 @@ test("R1b bodies: Review is invalid, an unused Queue is stale, a claimed one rep
 	expect(h.uploads).toEqual([]);
 });
 
-test.each([2, 3])(
-	"a claimed file%d ToAPIs edit above the prompt limit replays without a transfer",
-	async (version) => {
+test.each([
+	[2, 5001],
+	[3, 5001],
+	[3, 5],
+] as const)(
+	"an old-origin file%d ToAPIs edit with a %d-character prompt only replays its exact claim",
+	async (version, length) => {
 		const h = await harness("toapis");
 		const stage = await h.stage(1);
 		const draft = createSeedreamDraft("toapis", "edit");
 		draft.options.resolution = "2K";
-		const prompt = "🌿".repeat(5001);
+		const prompt = "🌿".repeat(length);
 		const body = (text: string) => ({
 			draft: {
 				...draft,
@@ -1759,19 +1865,15 @@ test.each([2, 3])(
 			retryLimit: 0,
 			acceptUnknown: true,
 		});
-		expect(parseFileRequest(body(prompt), "submit")).toBeNull();
-		const secret = await h.db.use((db) =>
-			db.get<{ secret: string }>(sql`SELECT secret FROM image_review_key`),
-		);
-		if (!secret) throw new Error("Missing signing key");
-		const mac = (...parts: unknown[]) =>
-			createHmac("sha256", Buffer.from(secret.secret, "hex"))
-				.update(JSON.stringify(parts))
-				.digest("hex");
+		if (length > 5000) expect(parseFileRequest(body(prompt), "submit")).toBeNull();
+		const mac = await reviewMac(h);
 		const id = crypto.randomUUID();
 		const terms = "c".repeat(64);
 		const prefix = `file${version}.${id}.${terms}.`;
 		const unsigned = parsedRequest({ ...body(prompt), token: prefix + "0".repeat(64) }, "submit");
+		// The pre-transition signer and durable claim included the full URL. Reparse
+		// the click below so only the stored fixture has the old request.
+		Object.assign(unsigned.request, { url: "https://toapis.com/v1/images/generations" });
 		const signature =
 			version === 2
 				? r1bReviewSignature(mac, id, terms, owner.owner, owner.session, unsigned)
@@ -1791,18 +1893,23 @@ test.each([2, 3])(
 		const click = (text: string) => parsedRequest({ ...body(text), token }, "submit");
 		const live = click(prompt);
 		expect(await h.queue.submit(owner, live)).toEqual({ error: "invalid" });
-		expect(await h.queue.review(owner, live)).toEqual({ error: "invalid" });
+		if (length > 5000) expect(await h.queue.review(owner, live)).toEqual({ error: "invalid" });
 		expect(await jobs(h)).toBeEmpty();
-		const binding = acceptedFileBinding(mac, owner.owner, token, live);
+		const binding = acceptedFileBinding(mac, owner.owner, token, unsigned);
 		await h.db.use((db) =>
 			db.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,file_owner,file_phase,file_references,task_id,submission_recorded_at)
 		VALUES(${id},${binding},'toapis',1,'{}','waiting','doubao-seedream-5-5',1,300003,'legacy','edit-recorded',1,'task',3)`),
 		);
-		expect(await h.queue.submit(owner, live)).toEqual({ jobId: id });
-		expect(await h.queue.submit({ ...owner, owner: "other" }, live)).toEqual({ error: "invalid" });
-		expect(await h.queue.submit(owner, click(`${prompt}!`))).toEqual({ error: "invalid" });
+		await h.queue.close();
+		await providerStore(h.db).save("toapis", "replacement", h.now(), true, 1, false, [
+			"doubao-seedream-5-5",
+		]);
+		const reopened = await h.reopen();
+		expect(await reopened.submit(owner, live)).toEqual({ jobId: id });
+		expect(await reopened.submit({ ...owner, owner: "other" }, live)).toEqual({ error: "invalid" });
+		expect(await reopened.submit(owner, click(`${prompt}!`))).toEqual({ error: "invalid" });
 		await revokeSession(h.db, owner.session);
-		expect(await h.queue.submit(owner, live)).toEqual({ error: "invalid" });
+		expect(await reopened.submit(owner, live)).toEqual({ error: "invalid" });
 		expect(h.uploads).toBeEmpty();
 		expect(h.edits).toBeEmpty();
 	},
@@ -1812,7 +1919,9 @@ test("terms drift answers stale without positions and keeps every staged copy", 
 	const h = await harness("toapis");
 	const live = h.request([await h.stage(1), await h.stage(2)]);
 	const { click } = await h.review(live);
-	await providerStore(h.db).save("toapis", "replacement", h.now(), true, 1);
+	await providerStore(h.db).save("toapis", "replacement", h.now(), true, 1, false, [
+		"doubao-seedream-5-5",
+	]);
 	expect(await h.queue.submit(owner, click)).toEqual({ error: "stale" });
 	expect(await h.queue.review(owner, parsedRequest(bodyOf(live)))).toHaveProperty("token");
 });

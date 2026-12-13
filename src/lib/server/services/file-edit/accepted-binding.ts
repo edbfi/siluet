@@ -1,4 +1,5 @@
 import type { StagedMediaDescriptor } from "../../../shared/media-staging/descriptor";
+import { legacyToapisOrigin } from "../../../shared/providers/toapis-origin";
 import type { DispatchSlot, FileRequest } from "./request";
 
 type Mac = (...parts: unknown[]) => string;
@@ -30,7 +31,18 @@ export const signedSlots = (slots: readonly DispatchSlot[]) =>
  * token's prefix picks it: `file3.` signs every ordered slot; `file2.` is R1b's single-file
  * binding over its exact inputs, used only to replay a job R1b claimed.
  */
-export function acceptedFileBinding(mac: Mac, owner: string, token: string, live: FileRequest) {
+export function acceptedFileBinding(
+	mac: Mac,
+	owner: string,
+	token: string,
+	live: FileRequest,
+	replay?: "legacy-toapis",
+) {
+	// Only durable file2/file3 replay needs the original full submit URL.
+	const request =
+		replay === "legacy-toapis"
+			? { ...live.request, url: `${legacyToapisOrigin}/v1/images/generations` }
+			: live.request;
 	if (token.startsWith("file2.")) {
 		const [file] = live.files;
 		return mac(
@@ -39,7 +51,7 @@ export function acceptedFileBinding(mac: Mac, owner: string, token: string, live
 			token,
 			stageFields(file.stage),
 			live.draft,
-			live.request,
+			request,
 			1,
 			0,
 			live.acceptUnknown,
@@ -51,7 +63,7 @@ export function acceptedFileBinding(mac: Mac, owner: string, token: string, live
 		token,
 		signedSlots(live.slots),
 		live.draft,
-		live.request,
+		request,
 		1,
 		0,
 		live.acceptUnknown,

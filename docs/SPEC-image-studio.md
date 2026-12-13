@@ -4,7 +4,7 @@
 
 ## Connect a provider
 
-In Settings → Providers, connect, replace or remove either model key independently. On Connect, the server checks the candidate with one rate-limited read. For Poyo.ai, read the balance and discard the account details. For ToAPIs, list accessible image models and flag a valid key lacking Seedream access. Distinguish rejection from an unavailable check. A failed replacement preserves the working key.
+In Settings → Providers, connect, replace or remove either model key independently. On Connect, the server checks the candidate with one rate-limited read. For Poyo.ai, read the balance and discard the account details. For ToAPIs, list accessible image models and flag a valid key lacking Seedream access. Distinguish rejection from an unavailable check. A failed replacement preserves the working key. Follow the [ToAPIs origin transition](SPEC-media-catalog.md#toapis-origin-transition) before using a new host.
 
 Encrypt credentials in the installation database with a separate owner-readable key. On restart, show when the provider last accepted the key, without a network check. Unreadable credentials require reconnection. Removal clears that provider’s credential and status. Apply the existing owner and origin checks. Keep keys out of responses, browser storage and logs.
 

@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
+import { sql } from "drizzle-orm";
+import { installLegacyToapis } from "../../../../../tests/fixtures/legacy-toapis";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import { inventoryFreshMs } from "../../../shared/providers/inventory";
@@ -40,9 +42,19 @@ afterEach(async () => {
 	await rm(root, { recursive: true, force: true });
 });
 
-async function setup(seedream = false) {
+async function setup(seedream: boolean | "legacy" = false) {
 	const credentials = providerStore(db);
-	await credentials.save("toapis", "fixture-toapis", clock, seedream, 0);
+	if (seedream === "legacy") await installLegacyToapis(db, "fixture-toapis", clock);
+	else
+		await credentials.save(
+			"toapis",
+			"fixture-toapis",
+			clock,
+			seedream,
+			0,
+			false,
+			seedream ? ["doubao-seedream-5-5"] : [],
+		);
 	const inventory = createInventory(db, credentials, { read: () => reply(), now: () => clock });
 	const dispatch = fileDispatcher(db, "runtime", () => {}, {
 		pin: async () => async () => {
@@ -82,7 +94,7 @@ async function setup(seedream = false) {
 		if (!("token" in review) || !("access" in review)) throw new Error("Missing file Review");
 		return { review, click: () => api.submit(scope, clickFor(request, review)) };
 	};
-	return { api, inventory, reviewed, credentials };
+	return { api, inventory, reviewed, credentials, request };
 }
 
 const settle = async () => {
@@ -131,13 +143,38 @@ test("a Check again between Review and Queue makes the file Review stale", async
 	await api.close();
 });
 
-test("the Seedream exception queues a file edit before any snapshot", async () => {
+test("the Seedream flag and an old-origin listing cannot authorize a file edit", async () => {
 	const { api, reviewed } = await setup(true);
+	const current = await reviewed();
+	await db.use((tx) => tx.run(sql`UPDATE provider_inventory SET origin='https://toapis.com'`));
+	expect(await current.click()).toEqual({ error: "stale" });
 	const { review, click } = await reviewed();
-	expect(review.access?.state).toBe("exception");
+	expect(review.access?.state).toBe("unchecked");
+	expect(await click()).toEqual({ error: "stale" });
+	expect(sent).toEqual([]);
+	await api.close();
+});
+
+test("a legacy key needs a reconnect before file Review, even for the same key value", async () => {
+	const { api, reviewed, credentials, request } = await setup("legacy");
+	expect(await api.review(scope, request)).toEqual({ error: "unavailable" });
+	expect(sent).toBeEmpty();
+	expect(
+		await credentials.save(
+			"toapis",
+			"fixture-toapis",
+			clock,
+			true,
+			1,
+			false,
+			["doubao-seedream-5-5"],
+			0,
+		),
+	).toBe(true);
+	const { click } = await reviewed();
 	expect(await click()).toHaveProperty("jobId");
 	await settle();
-	expect(sent).toHaveLength(2);
+	expect(sent).toEqual(["upload fixture-toapis", "edit fixture-toapis"]);
 	await api.close();
 });
 

@@ -4,7 +4,7 @@ import { uploadBounds } from "../services/file-edit/upload-policy";
 import { pinFilePost, type Send } from "./file-post";
 import { createUploadFacts, pinUploadPost, type UploadPostBounds } from "./upload-post";
 
-const endpoint = "https://toapis.com/v1/uploads/images";
+const endpoint = "https://api.toapis.com/v1/uploads/images";
 const resolve = async () => "93.184.216.34";
 const servers: { stop(force?: boolean): unknown }[] = [];
 afterAll(() => {
@@ -416,7 +416,7 @@ test("the browser provider fixture recognises both pinned file POSTs", async () 
 	);
 	await pinned("https://api.poyo.ai/api/common/upload/stream", { method: "POST", body: "x" });
 	expect(seen.map(([target, init]) => pinnedPostHost(target, init))).toEqual([
-		"toapis.com",
+		"api.toapis.com",
 		"api.poyo.ai",
 	]);
 });

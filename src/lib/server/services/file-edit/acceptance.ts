@@ -5,6 +5,7 @@ import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import type { PriceEstimate } from "../../../shared/pricing/estimate";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { toapisPriceScope } from "../../../shared/pricing/toapis-estimate";
+import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { stageIdleMs } from "../media-staging/stages";
 import { type FileIntent, type FileScope, uploadCostAcceptance } from "./draft-review";
 import type { DraftTerms } from "./numbered-copies";
@@ -63,7 +64,15 @@ export function acceptanceTerms(
 	const digest = (category: string, value: unknown) =>
 		mac("file-acceptance-v1", category, canonicalJson(value));
 	return {
-		provider: digest("provider", { provider, model, route, operation, revision, contract }),
+		provider: digest("provider", {
+			provider,
+			...(toapis && { origin: toapisOrigin }),
+			model,
+			route,
+			operation,
+			revision,
+			contract,
+		}),
 		request: digest("request", {
 			prompt,
 			options: draft.options,

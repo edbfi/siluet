@@ -71,7 +71,7 @@ test("a released Seedance Review goes stale across per-mode Save limits, and a c
 	await store.save("poyo", "balance-only", now, false, 0);
 	await db.use((c) =>
 		c.run(sql`INSERT INTO provider_inventory VALUES
-		('toapis','https://toapis.com','video',1,1,${now},'succeeded','["seedance-2-5"]')`),
+		('toapis','https://api.toapis.com','video',1,1,${now},'succeeded','["seedance-2-5"]')`),
 	);
 	const sign = await reviewSigner(db);
 	const dispatched: VideoTarget[] = [];
@@ -92,6 +92,22 @@ test("a released Seedance Review goes stale across per-mode Save limits, and a c
 	// only the terms digest it signs.
 	const review = await queue.review("owner", input);
 	const [id, digest, signed] = review.token.split(".");
+	expect(review.blockers).toEqual([]);
+	const previous = sign(
+		"video-terms-v1",
+		1,
+		"listed",
+		now,
+		review.quote,
+		review.disclosures,
+		[],
+		input.operation.save,
+		"snapshot",
+	);
+	const old = sign("video-review-v1", id, previous, "owner", released.key, released.body, 1, 0);
+	expect(
+		await queue.submit("owner", { ...input, token: [id, previous, old].join(".") }),
+	).toMatchObject({ error: "stale" });
 	const termsReleased = sign(
 		"video-terms-v1",
 		1,

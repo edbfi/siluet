@@ -160,11 +160,11 @@ describe.each([
 		if (init.method !== "POST") reads++;
 		expect(new Headers(init.headers).get("authorization")).toBe(`Bearer ${credential}`);
 		if (init.method === "POST") {
-			expect(url).toBe("https://toapis.com/v1/images/generations");
+			expect(url).toBe("https://api.toapis.com/v1/images/generations");
 			posts.push(JSON.parse(String(init.body)));
 			return submit();
 		}
-		expect(url).toBe(`https://toapis.com/v1/images/generations/${taskId}`);
+		expect(url).toBe(`https://api.toapis.com/v1/images/generations/${taskId}`);
 		return status();
 	};
 	const transport: Transport = {
@@ -200,7 +200,7 @@ describe.each([
 		await providerStore(installation).save("toapis", credential, now, false, 0);
 		await installation.use((conn) =>
 			recordSnapshot(conn, {
-				origin: "https://toapis.com",
+				origin: "https://api.toapis.com",
 				scope: "image",
 				revision: 1,
 				generation: 1,
@@ -352,7 +352,7 @@ describe.each([
 			const standard = "doubao-seedream-5-0";
 			await installation.use((conn) =>
 				recordSnapshot(conn, {
-					origin: "https://toapis.com",
+					origin: "https://api.toapis.com",
 					scope: "image",
 					revision: 1,
 					generation: 2,

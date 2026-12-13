@@ -1,6 +1,7 @@
 import { imagesField } from "../media-catalog/image-counts";
 import { promptOptimizationWire } from "../media-catalog/prompt-optimization";
 import type { ComposerRow } from "../media-catalog/queue-row";
+import { toapisOrigin } from "../providers/toapis-origin";
 import type { DerivedDraft } from "./derived";
 import { slotPlaceholder } from "./file-edit";
 
@@ -45,5 +46,5 @@ export function buildToapisDerivedTemplate(row: ComposerRow, draft: DerivedDraft
 		}),
 		...(Object.keys(metadata).length > 0 && { metadata }),
 	};
-	return { method: "POST", url: "https://toapis.com/v1/images/generations", body } as const;
+	return { method: "POST", url: `${toapisOrigin}/v1/images/generations`, body } as const;
 }

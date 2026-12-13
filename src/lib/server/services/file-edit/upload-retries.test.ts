@@ -141,6 +141,10 @@ describe("retried rows", () => {
 		test(`${row.name} is retried once and the job goes on`, async () => {
 			const run = await uploadRun(row.provider, [row.first, receipt(row.provider)]);
 			expect(run.posts).toHaveLength(row.answered + 1);
+			if (row.provider === "toapis")
+				expect(run.posts.map(({ host }) => host)).toEqual(
+					Array(row.answered + 1).fill("api.toapis.com"),
+				);
 			expect(run.edits).toBe(1);
 			expect(run.job.file_phase).toBe("edit-unknown");
 			expect(run.slots).toEqual([

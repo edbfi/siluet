@@ -566,6 +566,40 @@ describe("excerpts", () => {
 		expect(JSON.stringify(result.event)).not.toMatch(/abcdef1234567890|4155550123|verifiedtoken/u);
 	});
 
+	test.each(["https://toapis.com", "https://api.toapis.com"])(
+		"ToAPIs retains only registered templates at %s and redacts the credential",
+		(origin) => {
+			for (const path of [
+				"uploads/images",
+				"uploads/audios",
+				"uploads/videos",
+				"images/generations",
+				"images/generations/{task_id}",
+				"videos/generations",
+				"videos/generations/{task_id}",
+			]) {
+				const endpoint = `${origin}/v1/${path}`;
+				const http = { method: path.includes("{") ? "GET" : "POST", endpoint, status: 400, ms: 5 };
+				const stored = event(
+					upload({
+						http,
+						sensitive,
+						response: {
+							body: JSON.stringify({ error: { code: "invalid_request", message: key } }),
+						},
+					}),
+				);
+				expect(stored.http).toEqual(http);
+				expect(stored.excerpt?.["error.code"]).toBe("invalid_request");
+				expect(JSON.stringify(stored)).not.toContain(key);
+			}
+			const endpoint = `${origin}/v1/videos/generations/private-business-id`;
+			expect(
+				event(upload({ http: { method: "GET", endpoint, status: 400, ms: 5 } })).http,
+			).toBeNull();
+		},
+	);
+
 	test("registered endpoints survive while other provider-origin URLs are hidden", () => {
 		expect(
 			inPlace(`retry ${toapisUpload} not https://toapis.com/v1/uploads/abc or ${toapisUpload}?k=v`),

@@ -37,7 +37,7 @@ async function open(mode?: "drafts" | "expiring") {
 	await claimOwner(db, scope.owner, scope.session, now);
 	const store = providerStore(db);
 	await store.save("poyo", "fixture", now, true, 0);
-	await store.save("toapis", "fixture", now, true, 0);
+	await store.save("toapis", "fixture", now, true, 0, false, ["doubao-seedream-5-5"]);
 	const cleaning = mediaCleaning(db);
 	const batches = createDraftBatches(8, () => now);
 	const uploads: number[][] = [];

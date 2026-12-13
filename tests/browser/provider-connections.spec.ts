@@ -2,15 +2,19 @@ import { randomUUID } from "node:crypto";
 import { readFile, rm, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { type APIRequestContext, expect, type Page } from "@playwright/test";
+import { sql } from "drizzle-orm";
+import { openInstallation } from "../../src/lib/server/db/installation";
 import { jobResponses } from "../fixtures/job-responses";
+import { installLegacyToapis } from "../fixtures/legacy-toapis";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import {
 	providerFixtureKeys as keys,
 	providerFixtureAccount,
 	startProviderFixtures,
 } from "../fixtures/provider-connections";
+import { referencePng } from "../fixtures/reference-image";
 import { startStudio } from "./built-studio";
-import { ownerRequest } from "./owner-session";
+import { connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
@@ -271,6 +275,125 @@ test("built Settings checks, replaces, restores and removes encrypted connection
 	assertRedacted(diagnostics.join("\n"));
 });
 
+async function seedLegacyJobs(directory: string, saved: string, pending: string) {
+	const db = await openInstallation(directory);
+	try {
+		// In the pause between polling cycles, only a manual refresh can finish a job.
+		const ack = Date.now() - 400_000;
+		await installLegacyToapis(db, keys.toapis, ack - 10_000);
+		const quote = JSON.stringify({ status: "unknown", reason: "missing-feed", maxAttempts: 1 });
+		for (const [id, task] of [
+			[saved, "toapis-fixture-1"],
+			[pending, "still-waiting"],
+		] as const)
+			await db.use((tx) =>
+				tx.run(sql`INSERT INTO image_job
+					(id,binding,provider,revision,quote,state,model,operation,created_at,dispatch_started_at,
+						submission_recorded_at,task_id,next_read_at,poll_deadline)
+					VALUES (${id},${id},'toapis',1,${quote},'waiting','doubao-seedream-5-5','text-to-image',
+						${ack - 2000},${ack - 2000},${ack},${task},${ack + 300_000},${ack + 300_000})`),
+			);
+	} finally {
+		await db.close();
+	}
+}
+
+test("upgrading ToAPIs keeps legacy jobs on their host until explicit replacement and saved media offline", async ({
+	page,
+}) => {
+	test.setTimeout(60_000);
+	const directory = await createOwnerDirectory();
+	const saved = randomUUID();
+	const pending = randomUUID();
+	const respond = jobResponses();
+	const fixtures = startProviderFixtures((request, path) =>
+		respond(request, path.replace("/legacy-toapis/status/", "/toapis/status/")),
+	);
+	let server: Studio | undefined;
+	try {
+		await seedLegacyJobs(directory, saved, pending);
+		server = await startStudio(directory, "0", false, fixtures.env);
+		await claimStudio(page, server);
+		const { origin, port } = server.origin;
+		const settings = `${settingsUrl(server)}/toapis`;
+		await page.goto(settings);
+		await showsState(page, "Reconnect required");
+		await expect(connection(page)).toContainText("https://toapis.com");
+		await expect(page.getByLabel("API key")).toHaveAccessibleDescription(
+			/https:\/\/api\.toapis\.com/,
+		);
+		const replace = page.getByRole("checkbox", { name: "Replace the legacy key" });
+		await expect(replace).not.toBeChecked();
+		await expect(replace).toHaveAttribute("required", "");
+		await expect(replace).toHaveAccessibleDescription(
+			/2 jobs still need the legacy key.*same key again/,
+		);
+
+		const consent = { origin: "https://api.toapis.com", revision: "1", legacyJobs: "2" };
+		const refused = async (fields: Record<string, string>) => {
+			const response = await ownerRequest(page).post(`${settings}?/connect`, {
+				headers: { origin, "x-sveltekit-action": "true" },
+				form: { provider: "toapis", key: keys.restricted, jobWarning: "seen", ...fields },
+			});
+			expect(response.status()).toBe(409);
+			assertRedacted(await response.text());
+		};
+		await refused({}); // A pre-upgrade form.
+		await refused(consent); // No explicit replacement.
+		expect(fixtures.requests).toEqual([]);
+		await replace.check();
+		expect(await submit(page, "Connect", keys.rejected)).toBe(422);
+		await showsState(page, "Reconnect required");
+		await expect(replace).not.toBeChecked();
+
+		// A refused replacement leaves the old key usable, including after a restart.
+		await server.stop();
+		assertRedacted(server.diagnostics());
+		server = undefined;
+		server = await startStudio(directory, port, false, fixtures.env);
+		await page.goto(`${origin}/jobs`);
+		const waiting = page.locator(`#job-${pending}`);
+		const refresh = waiting.getByRole("button", { name: "Refresh status" });
+		await expect(refresh).toBeEnabled();
+		const finished = page.locator(`#job-${saved}`);
+		await finished.getByRole("button", { name: "Refresh status" }).click();
+		const open = finished.getByRole("link", { name: "Open saved image" });
+		await expect(open).toBeVisible({ timeout: 15_000 });
+		await page.goto(settings);
+		await expect(replace).toHaveAccessibleDescription(/1 job still needs the legacy key/);
+		await refused({ ...consent, replaceLegacy: "yes" }); // Count changed.
+		await replace.check();
+		expect(await submit(page, "Connect", keys.restricted)).toBe(200);
+		await showsState(page, "Connected");
+		await expect(replace).toHaveCount(0);
+		await refused({ ...consent, legacyJobs: "1", replaceLegacy: "yes" }); // Revision changed.
+		await toapisSection(page, "Models");
+		await expect(
+			page.getByText(/^ToAPIs did not list doubao-seedream-5-5 for this key/),
+		).toBeVisible();
+		await page.goto(`${origin}/jobs`);
+		await expect(waiting).toContainText("original API key");
+		await expect(refresh).toHaveCount(0);
+		await open.click();
+		const media = await ownerRequest(page).get(`${origin}/gallery/${saved}/media`);
+		expect(await media.body()).toEqual(referencePng);
+		const diagnostics = await ownerRequest(page).get(`${origin}/settings/diagnostics/__data.json`);
+		expect(diagnostics.ok()).toBe(true);
+		assertRedacted(await diagnostics.text());
+		assertRedacted(server.diagnostics());
+		expect(fixtures.requests).toEqual([
+			{ path: "/toapis/models", method: "GET", key: keys.rejected },
+			{ path: "/legacy-toapis/status/toapis-fixture-1", method: "GET", key: keys.toapis },
+			{ path: "/media/image", method: "GET", key: null },
+			{ path: "/toapis/models", method: "GET", key: keys.restricted },
+		]);
+	} finally {
+		await server?.stop();
+		await fixtures.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
 test("an open Settings page warns before changing a key needed by a new job", async ({ page }) => {
 	const directory = await createOwnerDirectory();
 	const fixtures = startProviderFixtures(jobResponses());
@@ -338,9 +461,7 @@ test("removing a connection while the built server checks a replacement leaves i
 			expect(
 				(await postAction(ownerRequest(page), server, "connect", "poyo", keys.poyo)).status(),
 			).toBe(409);
-			expect(
-				(await postAction(ownerRequest(page), server, "connect", "toapis", keys.toapis)).status(),
-			).toBe(200);
+			await connectProvider(page, server.origin.origin, "toapis", keys.toapis);
 			expect((await postAction(ownerRequest(page), server, "remove", "poyo")).status()).toBe(200);
 		} finally {
 			fixtures.releaseSlow();

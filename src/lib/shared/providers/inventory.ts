@@ -1,6 +1,8 @@
 // What a ToAPIs model's access evidence says (docs/SPEC-catalog-engine.md "Shared ToAPIs
 // inventory snapshot (G9)"). Browser-safe: Review, Settings and the claim share these rules.
 
+import { toapisOrigin } from "./toapis-origin";
+
 /** The output media of a ToAPIs operation: the model list Siluet reads for it. */
 export type InventoryScope = "image" | "video";
 export const inventoryScopes = ["image", "video"] as const;
@@ -10,48 +12,30 @@ export const inventoryFreshMs = 86_400_000;
 
 export type InventoryKey = { provider: string; model: string; route: string; operation: string };
 
-/** Seedream's saved credential flag is evidence for these two original image operations. */
-export function hasSeedreamEvidence(key: InventoryKey, scope: InventoryScope) {
-	return (
-		scope === "image" &&
-		key.provider === "toapis" &&
-		key.model === "doubao-seedream-5-5" &&
-		key.route === "POST /v1/images/generations" &&
-		(key.operation === "text-to-image" || key.operation === "reference-image-edit")
-	);
-}
-
 export type InventoryOutcome = "succeeded" | "rejected" | "unavailable";
 
-/** What resolution reads: the saved key, its snapshot and the pre-snapshot evidence. */
+/** A readable credential revision and the scoped listing returned for it. */
 export type AccessInputs = {
 	/** The readable saved key's revision, or null without one. */
 	revision: number | null;
 	snapshot: {
+		origin: string;
+		scope: InventoryScope;
 		revision: number;
 		checkedAt: number;
 		outcome: InventoryOutcome;
 		models: readonly string[] | null;
 	} | null;
-	/** The Seedream flag in the saved key's authenticated data. */
-	seedream: boolean;
 };
 
-export type AccessState =
-	| "listed"
-	| "absent"
-	| "unchecked"
-	| "failed"
-	| "stale"
-	| "disconnected"
-	| "exception";
+export type AccessState = "listed" | "absent" | "unchecked" | "failed" | "stale" | "disconnected";
 
 /** The access evidence a Review shows and binds: revision, state, check time and basis. */
 export type ModelAccess = {
 	state: AccessState;
 	revision: number | null;
 	checkedAt: number | null;
-	basis: "snapshot" | "pre-snapshot" | "none";
+	basis: "snapshot" | "none";
 	/** Why a recorded check failed. */
 	failure?: "rejected" | "unavailable";
 };
@@ -65,16 +49,15 @@ export function resolveAccess(
 	inputs: AccessInputs,
 	now: number,
 ): ModelAccess {
-	const { revision } = inputs;
+	const { revision, snapshot } = inputs;
 	if (revision === null) return { state: "disconnected", revision, checkedAt: null, basis: "none" };
-	const snapshot = inputs.snapshot?.revision === revision ? inputs.snapshot : null;
-	if (!snapshot) {
-		// Only while no snapshot exists for this revision, and never for a derived row.
-		const exception = hasSeedreamEvidence(key, scope) && inputs.seedream;
-		return exception
-			? { state: "exception", revision, checkedAt: null, basis: "pre-snapshot" }
-			: { state: "unchecked", revision, checkedAt: null, basis: "none" };
-	}
+	if (
+		key.provider !== "toapis" ||
+		snapshot?.origin !== toapisOrigin ||
+		snapshot.scope !== scope ||
+		snapshot.revision !== revision
+	)
+		return { state: "unchecked", revision, checkedAt: null, basis: "none" };
 	const { checkedAt, outcome } = snapshot;
 	if (outcome !== "succeeded")
 		return { state: "failed", revision, checkedAt, basis: "snapshot", failure: outcome };
@@ -87,9 +70,8 @@ export function resolveAccess(
 	};
 }
 
-/** Only a fresh listing, or the frozen exception before any snapshot, allows Queue. */
-export const accessQueues = (access: ModelAccess) =>
-	access.state === "listed" || access.state === "exception";
+/** Only a fresh listing allows Queue. */
+export const accessQueues = (access: ModelAccess) => access.state === "listed";
 
 /** The state of a check that could not reach ToAPIs, which records nothing. */
 export const skippedText = "Siluet could not reach ToAPIs. Nothing was recorded.";
@@ -117,8 +99,6 @@ export function accessText(access: ModelAccess, model: string) {
 			return uncheckedText;
 		case "disconnected":
 			return disconnectedText;
-		case "exception":
-			return "Seedream 5.5 was listed for this key.";
 	}
 }
 

@@ -14,7 +14,7 @@ import { writeReviewPricing } from "../fixtures/review-pricing";
 import { seedanceProvider } from "../fixtures/seedance-provider";
 import { toapisFeed, toapisSnapshot } from "../fixtures/toapis-feed";
 import { startStudio } from "./built-studio";
-import { claimOwner, ownerRequest, signInOwner } from "./owner-session";
+import { claimOwner, connectProvider, ownerRequest, signInOwner } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import { seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
@@ -89,10 +89,7 @@ for (const width of [1100, 320]) {
 			});
 			await expect.poll(studio.token).not.toBe("");
 			await claimOwner(page, studio, crypto.randomUUID());
-			await ownerRequest(page).post(`${origin}/settings/providers/toapis?/connect`, {
-				headers: { origin, accept: "text/html" },
-				form: { provider: "toapis", key: providerFixtureKeys.restricted },
-			});
+			await connectProvider(page, origin, "toapis", providerFixtureKeys.restricted);
 			await page.goto(`${origin}/settings/providers/toapis/models`);
 			await page.getByRole("button", { name: "Check again: video models" }).press("Enter");
 			await expect(
@@ -358,10 +355,7 @@ test("direct production Review explains the Flash edit hold while Flash text sta
 		const { origin } = studio.origin;
 		await expect.poll(studio.token).not.toBe("");
 		await claimOwner(page, studio, crypto.randomUUID());
-		await ownerRequest(page).post(`${origin}/settings/providers/toapis?/connect`, {
-			headers: { origin, accept: "text/html" },
-			form: { provider: "toapis", key: providerFixtureKeys.restricted },
-		});
+		await connectProvider(page, origin, "toapis", providerFixtureKeys.restricted);
 		await page.goto(`${origin}/settings/providers/toapis/models`);
 		await page.getByRole("button", { name: "Check again: video models" }).press("Enter");
 		await expect(
@@ -475,10 +469,7 @@ test("Flash Run again uses fresh source and consent only in the enabled build", 
 		const password = crypto.randomUUID();
 		await claimOwner(page, studio, password);
 		const session = ownerRequest(page);
-		await session.post(`${origin}/settings/providers/toapis?/connect`, {
-			headers: { origin, accept: "text/html" },
-			form: { provider: "toapis", key: providerFixtureKeys.restricted },
-		});
+		await connectProvider(page, origin, "toapis", providerFixtureKeys.restricted);
 		await page.goto(`${origin}/settings/providers/toapis/models`);
 		await page.getByRole("button", { name: "Check again: video models" }).click();
 		await expect(

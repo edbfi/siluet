@@ -57,7 +57,7 @@ async function fixture(qualified: boolean, feeds: PricingFeeds = {}) {
 	async function list(...models: string[]) {
 		await db.use((c) =>
 			c.run(sql`INSERT OR REPLACE INTO provider_inventory VALUES
-				('toapis','https://toapis.com','video',1,1,${now},'succeeded',${JSON.stringify(models)})`),
+				('toapis','https://api.toapis.com','video',1,1,${now},'succeeded',${JSON.stringify(models)})`),
 		);
 	}
 	await list(key.model);

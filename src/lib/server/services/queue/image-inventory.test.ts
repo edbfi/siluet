@@ -4,6 +4,8 @@ import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
+import { seedreamEligibilityNote } from "../../../shared/image-studio/seedream-options";
+import { seedream55Page } from "../../../shared/media-catalog/toapis/seedream-5.5";
 import { inventoryFreshMs, skippedText, staleText } from "../../../shared/providers/inventory";
 import { imageBatchStore } from "../../db/image-batch-store";
 import { type Installation, openInstallation } from "../../db/installation";
@@ -11,6 +13,7 @@ import { providerStore } from "../../db/provider-store";
 import { createInventory } from "../providers/inventory";
 import type { BatchAuthorization } from "./batch-dispatch";
 import { parseQueueRequest } from "./request";
+import { reviewSigner } from "./review-signature";
 import { createSubmissionQueue } from "./submission";
 
 const referenceUrl = "https://images.example.org/reference.png";
@@ -43,7 +46,7 @@ afterEach(async () => {
 	await rm(dir, { recursive: true, force: true });
 });
 
-function makeInput(urls: string[] = [], count = 1, retryLimit = 0) {
+function makeInput(urls: readonly string[] = [], count = 1, retryLimit = 0) {
 	const draft = createSeedreamDraft("toapis", urls.length ? "edit" : "generate");
 	draft.references = urls.map((url) => ({ kind: "url", url, hostname: "images.example.org" }));
 	const parsed = parseQueueRequest({
@@ -101,7 +104,7 @@ test.each([
 ] as const)("a fresh listing queues %s under a key without the Seedream flag", async (_, urls) => {
 	const { inventory, reviewed } = await setup();
 	await inventory.check("image");
-	const { review, click } = await reviewed(makeInput([...urls]));
+	const { review, click } = await reviewed(makeInput(urls));
 	expect(review.access).toEqual({
 		state: "listed",
 		text: expect.stringMatching(/^ToAPIs listed doubao-seedream-5-5 for this key at /),
@@ -171,20 +174,17 @@ test("a Check again between Review and Queue, or 24 hours passing, makes the Rev
 	expect(posted).toHaveLength(1);
 });
 
-test("the Seedream exception queues before any snapshot and never revives after a failed one", async () => {
+test("the Seedream flag cannot replace a current listing", async () => {
 	const { inventory, reviewed } = await setup(true);
 	const first = await reviewed();
-	expect(first.review.access).toEqual({
-		state: "exception",
-		text: "Seedream 5.5 was listed for this key.",
-	});
-	expect(await first.click()).toHaveProperty("jobId");
+	expect(first.review.access?.state).toBe("unchecked");
+	expect(await first.click()).toMatchObject(staleWithReview);
 	reply = async () => new Response(null, { status: 503 });
 	await inventory.check("image");
 	const second = await reviewed();
 	expect(second.review.access?.state).toBe("failed");
 	expect(await second.click()).toMatchObject(staleWithReview);
-	expect(posted).toHaveLength(1);
+	expect(posted).toBeEmpty();
 });
 
 test("a batch queues under a listed key without the Seedream flag, and a later Check again does not stop it", async () => {
@@ -233,3 +233,92 @@ test("a ToAPIs image job under a key without the Seedream flag stays readable fo
 	);
 	expect(await store.save("toapis", "fixture-other", now, false, 1, true)).toBe("job-warning");
 });
+
+test("an unused Seedream generation Review signed without an origin cannot authorize the same listing", async () => {
+	const { inventory, queue, reviewed } = await setup();
+	await inventory.check("image");
+	const input = makeInput();
+	const { review } = await reviewed(input);
+	const sign = await reviewSigner(db);
+	const id = crypto.randomUUID();
+	const terms = sign(
+		"review-terms-v1",
+		1,
+		review.quote,
+		true,
+		null,
+		{ revision: 1, state: "listed", checkedAt: now, basis: "snapshot" },
+		seedreamEligibilityNote,
+		seedream55Page.markdownSha256,
+		"ToAPIs defaults to 2880 × 2880 (1:1) at 3K without an aspect ratio.",
+	);
+	const signed = sign("review-v1", id, terms, "owner", "toapis", input.request.body, 1, 0);
+	const click = { ...input, token: [id, terms, signed].join("."), acceptUnknown: true };
+	expect(await queue.submit("owner", click)).toMatchObject(staleWithReview);
+	expect(posted).toBeEmpty();
+	expect(reads).toHaveLength(1);
+});
+
+test.each([{ urls: [] }, { urls: [referenceUrl, "https://images.example.org/2.png"] }])(
+	"only a stored batch can replay its old signed URL after replacement and restart (%p)",
+	async ({ urls }) => {
+		const { inventory, queue, reviewed, store } = await setup();
+		await inventory.check("image");
+		const input = makeInput(urls, 2, 1);
+		const { review } = await reviewed(input);
+		const sign = await reviewSigner(db);
+		const [id, terms] = review.token.split(".");
+		// Even a matching terms digest must not let a signature over the old URL authorize work.
+		const request = { ...input.request, url: "https://toapis.com/v1/images/generations" };
+		const signed = sign(
+			"batch-review-v1",
+			id,
+			terms,
+			"owner",
+			input.input.operation,
+			"toapis",
+			request,
+			2,
+			1,
+		);
+		const click = { ...input, token: [id, terms, signed].join("."), acceptUnknown: true };
+		expect(await queue.submit("owner", click)).toMatchObject({
+			error: "stale",
+			review: { acceptUnknown: false, blockers: [] },
+		});
+		expect(reads).toEqual(["https://api.toapis.com/v1/models?type=image"]);
+		expect(batches).toBeEmpty();
+		await db.use((c) =>
+			c.run(sql`INSERT INTO image_batch(id,binding,provider,revision,quote,accepted_unknown,model,operation,
+			terms_digest,disclosure_version,request_count,retry_limit,created_at,deadline)
+			VALUES(${id},${sign("accepted-v1", signed, true)},'toapis',1,'{}',1,'doubao-seedream-5-5',${input.input.operation},
+				${terms},'batch-terms-v1',2,1,${now},${now + 120000})`),
+		);
+		expect(await store.save("toapis", "fixture-replaced", now, false, 1)).toBe(true);
+		await db.close();
+		db = await openInstallation(dir);
+		const unexpected = async (): Promise<never> => {
+			throw new Error("Replay must stay local.");
+		};
+		const reopened = await createSubmissionQueue(
+			db,
+			unexpected,
+			{ dispatch: unexpected, dispatchBatch: unexpected },
+			unexpected,
+		);
+		expect(await reopened.submit("owner", click)).toEqual({ jobId: id });
+		expect(await reopened.submit("owner", { ...click, retryLimit: 2 })).toEqual({
+			error: "invalid",
+		});
+		expect(await reopened.submit("owner", { ...click, acceptUnknown: false })).toEqual({
+			error: "invalid",
+		});
+		if (urls.length)
+			expect(
+				await reopened.submit("owner", {
+					...click,
+					request: makeInput([...urls].reverse(), 2, 1).request,
+				}),
+			).toEqual({ error: "invalid" });
+	},
+);

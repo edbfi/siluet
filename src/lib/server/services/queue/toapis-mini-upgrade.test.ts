@@ -107,7 +107,7 @@ beforeEach(async () => {
 	await db.use(async (c) => {
 		await c.run(sql`UPDATE image_review_key SET secret=${"56".repeat(32)} WHERE singleton=1`);
 		await c.run(sql`INSERT INTO provider_inventory VALUES
-			('toapis','https://toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([model])})`);
+			('toapis','https://api.toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([model])})`);
 	});
 });
 afterEach(async () => {

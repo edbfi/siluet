@@ -34,7 +34,7 @@ import {
 } from "./derived-video";
 
 const credential = "fixture-grok-key";
-const endpoint = "https://toapis.com/v1/videos/generations";
+const endpoint = "https://api.toapis.com/v1/videos/generations";
 const cdnHost = "cdn.example.net";
 const resultPath = "/grok.mp4?sig=grok-result-fixture";
 const resultUrl = `https://${cdnHost}${resultPath}`;
@@ -121,7 +121,7 @@ beforeEach(async () => {
 	await providerStore(db).save("toapis", credential, now, false, 0);
 	await db.use((c) =>
 		c.run(sql`INSERT INTO provider_inventory VALUES
-		('toapis','https://toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([grok])})`),
+		('toapis','https://api.toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([grok])})`),
 	);
 });
 afterEach(async () => {
@@ -238,7 +238,7 @@ const jobRow = (id: string) =>
 
 const wording = {
 	samePath:
-		"grok-video-1.5 is the verified ToAPIs representative for text-to-video with an explicit generation mode and no request lookup, reading the clip by its task ID. Options from ToAPIs’ API reference read 2026-12-09 (d1d173d17c0b03925b2498f3cac7d50c0520965dddfeda8d16ce20873e573089).",
+		"grok-video-1.5 is the verified ToAPIs representative for text-to-video with an explicit generation mode and no request lookup, reading the clip by its task ID. Options from ToAPIs’ API reference read 2026-12-09 (d1d173d17c0b03925b2498f3cac7d50c0520965dddfeda8d16ce20873e573089). Siluet ran its check on toapis.com. New requests go to api.toapis.com.",
 	routing: uncorrelatedDisclosure,
 	d4: [seedreamEligibilityNote],
 	output: `${unstatedCountDisclosure} ${checkedContainerDisclosure}`,

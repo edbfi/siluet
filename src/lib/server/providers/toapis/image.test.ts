@@ -3,7 +3,7 @@ import { createToapisImage } from "./image";
 
 const request = {
 	method: "POST",
-	url: "https://toapis.com/v1/images/generations",
+	url: "https://api.toapis.com/v1/images/generations",
 	body: {
 		model: "doubao-seedream-5-5",
 		prompt: "Two paper kites in an open field",
@@ -13,7 +13,23 @@ const request = {
 	},
 } as const;
 const key = "toapis-fixture-key";
+const jobCredential = { key, origin: "https://api.toapis.com" } as const;
 const taskId = "tsk_img_local_sample";
+
+test("an old image Review cannot submit, and a redirect never sends a second request", async () => {
+	const legacyUrl = "https://toapis.com/v1/images/generations";
+	const calls: string[] = [];
+	const image = createToapisImage(async (url, init) => {
+		calls.push(`${init.method} ${url} ${init.redirect}`);
+		return Response.redirect(legacyUrl, 307);
+	});
+	// A persisted request from before the host changed.
+	const old = JSON.parse(JSON.stringify({ ...request, url: legacyUrl }));
+	expect(await image.submit(key, old)).toEqual({ kind: "unknown" });
+	expect(calls).toEqual([]);
+	expect(await image.submit(key, request)).toEqual({ kind: "unknown" });
+	expect(calls).toEqual([`POST ${request.url} error`]);
+});
 
 test("ToAPIs POST preserves the approved route flag and records the id", async () => {
 	const image = createToapisImage(async (url, init) => {
@@ -97,7 +113,7 @@ test("ToAPIs preserves exact decimal settlement and expiry without retaining res
 			metadata: { echoedPrompt: "don't retain" },
 		});
 	});
-	expect(await image.status(key, taskId)).toEqual({
+	expect(await image.status(jobCredential, taskId)).toEqual({
 		kind: "observed",
 		state: "completed",
 		billing: { status: "settled", credits, usd: "0.50000000005" },
@@ -134,7 +150,10 @@ test("ToAPIs recognizes pending without a charge and failed with a confirmed ref
 		],
 	] as const) {
 		const image = createToapisImage(async () => Response.json({ id: taskId, ...body }));
-		expect(await image.status(key, taskId)).toMatchObject({ kind: "observed", ...expected });
+		expect(await image.status(jobCredential, taskId)).toMatchObject({
+			kind: "observed",
+			...expected,
+		});
 	}
 });
 
@@ -147,7 +166,7 @@ test("ToAPIs exposes only the bounded reason from a matching failed task", async
 	const failed = createToapisImage(async () =>
 		Response.json({ id: taskId, status: "failed", error }),
 	);
-	expect(await failed.status(key, taskId)).toEqual({
+	expect(await failed.status(jobCredential, taskId)).toEqual({
 		kind: "observed",
 		state: "failed",
 		failureReason: "reference_media_unreadable",
@@ -159,11 +178,17 @@ test("ToAPIs exposes only the bounded reason from a matching failed task", async
 	const unrelated = createToapisImage(async () =>
 		Response.json({ id: "different-task", status: "failed", error }),
 	);
-	expect(await unrelated.status(key, taskId)).toEqual({ kind: "temporary", retryAfter: null });
+	expect(await unrelated.status(jobCredential, taskId)).toEqual({
+		kind: "temporary",
+		retryAfter: null,
+	});
 	const running = createToapisImage(async () =>
 		Response.json({ id: taskId, status: "in_progress", error }),
 	);
-	expect(await running.status(key, taskId)).toEqual({ kind: "temporary", retryAfter: null });
+	expect(await running.status(jobCredential, taskId)).toEqual({
+		kind: "temporary",
+		retryAfter: null,
+	});
 });
 
 test("only the async submit limiter without acceptance evidence is retryable", async () => {
@@ -183,7 +208,7 @@ test("only the async submit limiter without acceptance evidence is retryable", a
 // A rate-limited status read (G13e): HTTP 429 is limited; every other temporary failure is not.
 test("a ToAPIs image status 429 is limited; other temporary failures are not", async () => {
 	const read = (reply: () => Response | Promise<Response>) =>
-		createToapisImage(async () => reply()).status(key, taskId);
+		createToapisImage(async () => reply()).status(jobCredential, taskId);
 	for (const reply of [
 		() => new Response(null, { status: 429 }),
 		() =>
@@ -218,7 +243,7 @@ test("ToAPIs holds multiple completed images and keeps a failed image's settleme
 				expires_at: 1700000000,
 				billing: { status: "settled", credits: "2", cost_usd: "0.01" },
 			}),
-		).status(key, taskId);
+		).status(jobCredential, taskId);
 	const url = "https://cdn.example.org/test.png";
 	expect(await status({ data: [{ url }, { url }] })).toMatchObject({
 		state: "completed",
@@ -252,7 +277,7 @@ describe("an ordered set's result (multi-output image sets spec, T2)", () => {
 				expires_at: 1_800_000_000,
 				billing: { status: "settled", credits: "2", cost_usd: "0.01" },
 			}),
-		).status(key, setTask, set);
+		).status(jobCredential, setTask, set);
 	const url = (name: string) => `https://cdn.example.org/${name}.png?sig=private`;
 	const h3 = { count: 4, indexed: true };
 	const official = { count: 3, indexed: false };

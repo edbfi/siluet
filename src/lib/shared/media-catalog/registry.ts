@@ -1,4 +1,5 @@
 import type { ProviderId } from "../providers/connections";
+import { toapisOrigin } from "../providers/toapis-origin";
 import { h3Max } from "../video-studio/h3-max";
 import type { PoyoVideoDescriptor } from "../video-studio/poyo-video";
 import type { SaveLimit } from "../video-studio/save-profile";
@@ -34,7 +35,7 @@ export const seedreamRoutes = {
 	},
 	toapis: {
 		model: "doubao-seedream-5-5",
-		origin: "https://toapis.com",
+		origin: toapisOrigin,
 		path: "/v1/images/generations",
 	},
 } as const;

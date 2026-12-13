@@ -93,7 +93,7 @@ test("ToAPIs maps exact dimensions and watermark for one edit with top-level ref
 	if (!result.ok) throw new Error("Expected a valid ToAPIs edit");
 	expect(buildSeedreamRequest(result.input, () => "[remote URL]")).toEqual({
 		method: "POST",
-		url: "https://toapis.com/v1/images/generations",
+		url: "https://api.toapis.com/v1/images/generations",
 		body: {
 			model: "doubao-seedream-5-5",
 			prompt,

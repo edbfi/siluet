@@ -48,7 +48,7 @@ const extra = "https://images.example.org/extra.png";
 const references = links.map((url) => ({ kind: "url" as const, url }));
 
 const credential = "offline-muse-image";
-const endpoint = "https://toapis.com/v1/images/generations";
+const endpoint = "https://api.toapis.com/v1/images/generations";
 const task = { id: "tsk_img_map", object: "generation.task", model, status: "queued" };
 const result = { url: "https://93.184.216.34/crane.png?sig=delivery" };
 const complete = {
@@ -286,7 +286,7 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 		const snapshot = (generation: number, models: string[]) =>
 			db.use((conn) =>
 				recordSnapshot(conn, {
-					origin: "https://toapis.com",
+					origin: "https://api.toapis.com",
 					scope: "image",
 					revision: 1,
 					generation,

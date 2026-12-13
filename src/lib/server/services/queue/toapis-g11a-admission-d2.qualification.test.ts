@@ -26,7 +26,7 @@ import {
 } from "./derived-video";
 
 const credential = "fixture-g11a-key";
-const endpoint = "https://toapis.com/v1/videos/generations";
+const endpoint = "https://api.toapis.com/v1/videos/generations";
 const cdnHost = "cdn.example.net";
 const resultPath = "/ext.mp4?sig=ext-result-fixture";
 const resultUrl = `https://${cdnHost}${resultPath}`;
@@ -101,7 +101,7 @@ beforeEach(async () => {
 	await providerStore(db).save("toapis", credential, now, false, 0);
 	await db.use((c) =>
 		c.run(sql`INSERT INTO provider_inventory VALUES
-		('toapis','https://toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([ext, ext25, flash])})`),
+		('toapis','https://api.toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([ext, ext25, flash])})`),
 	);
 });
 afterEach(async () => {

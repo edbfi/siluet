@@ -1,3 +1,4 @@
+import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { type CheckFetch, isRecord, readJson } from "../connection-check";
 
 /**
@@ -6,7 +7,6 @@ import { type CheckFetch, isRecord, readJson } from "../connection-check";
  * https://docs.toapis.com/docs/en/api-reference/chat/list-models (Markdown SHA-256
  * `143a9bf1…`, read 2026-12-09, scripts/media-catalog/sources/toapis-pages.json):
  * - `GET https://api.toapis.com/v1/models?type=text|chat|image|video|audio|all`, default `text`.
- *   Until 2026-12-09 the page named `toapis.com`, which Siluet still calls and which still answers.
  *   Siluet reads only `type=<scope>` for the operation's output media, never the union.
  * - The envelope is `{success, object: "list", data: [{id, object: "model", created, owned_by,
  *   supported_endpoint_types}]}`.
@@ -62,16 +62,11 @@ function listedIds(body: unknown): string[] | null {
 	return [...new Set(ids)].sort();
 }
 
-export const defaultModelListOrigin = "https://toapis.com";
-
-export function readModelList(
-	read: CheckFetch = fetch,
-	{ origin = defaultModelListOrigin, timeoutMs = 5000 } = {},
-) {
+export function readModelList(read: CheckFetch = fetch, { timeoutMs = 5000 } = {}) {
 	return async (key: string, scope: "image" | "video"): Promise<ModelListResult> => {
 		let response: Response;
 		try {
-			response = await read(`${origin}/v1/models?type=${scope}`, {
+			response = await read(`${toapisOrigin}/v1/models?type=${scope}`, {
 				method: "GET",
 				headers: { Authorization: `Bearer ${key}`, Accept: "application/json" },
 				redirect: "error",

@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
+import { bodySnapshot } from "../prompts/snapshot";
 import { createDraftBatches } from "./draft-batches";
-import { draftReview, parseComposer } from "./draft-review";
+import { draftReview, fileDraft, parseComposer } from "./draft-review";
 
 const mac = (...parts: unknown[]) =>
 	createHmac("sha256", "test").update(JSON.stringify(parts)).digest("hex");
@@ -79,4 +80,21 @@ test("composer input keeps server identity separate, and Queue needs a complete 
 	])
 		expect(parseComposer(invalid, "review")).toBeNull();
 	expect(parseComposer(editor, "submit")).toBeNull();
+});
+
+test("ToAPIs provisional and checked drafts bind the current upload endpoint", () => {
+	const input = fileDraft(
+		editor,
+		draft.slots,
+		{
+			key: draft,
+			snapshot: () => bodySnapshot("image", draft, { prompt: draft.prompt }),
+			contract: null,
+		},
+		1,
+		draft.cleaning,
+	);
+	expect(input?.slots[0]).toMatchObject({
+		uploadContract: "https://api.toapis.com/v1/uploads/images",
+	});
 });

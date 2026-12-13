@@ -13,9 +13,12 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
+import { installLegacyToapis } from "../../../../tests/fixtures/legacy-toapis";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
+import { legacyToapisOrigin, toapisOrigin } from "../../shared/providers/toapis-origin";
 import { createProviderConnections } from "../services/providers/connections";
 import { type Installation, openInstallation } from "./installation";
+import { currentSnapshot } from "./inventory-store";
 import { providerKeyFilename, readProviderKey } from "./provider-key";
 import { providerStore } from "./provider-store";
 
@@ -285,7 +288,7 @@ test("independent installations save simultaneous provider checks with a single 
 	const check = async () => {
 		if (++reads === 2) started.resolve();
 		await started.promise;
-		return { outcome: "accepted", seedream: true } as const;
+		return { outcome: "accepted", seedream: true, models: ["doubao-seedream-5-5"] } as const;
 	};
 	try {
 		const checks = { poyo: check, toapis: check };
@@ -294,7 +297,7 @@ test("independent installations save simultaneous provider checks with a single 
 		expect(
 			await Promise.all([
 				firstService.connect("poyo", poyoKey),
-				secondService.connect("toapis", toapisKey),
+				secondService.connect("toapis", toapisKey, false, { origin: toapisOrigin, revision: 0 }),
 			]),
 		).toEqual(["connected", "connected"]);
 		expect(reads).toBe(2);
@@ -361,7 +364,7 @@ test("unsafe key permissions require repair before sending a candidate to a prov
 	let reads = 0;
 	const check = async () => {
 		reads++;
-		return { outcome: "accepted", seedream: true } as const;
+		return { outcome: "accepted", seedream: true, models: ["doubao-seedream-5-5"] } as const;
 	};
 	const store = providerStore(installation);
 	const service = createProviderConnections(store, { poyo: check, toapis: check });
@@ -373,13 +376,17 @@ test("unsafe key permissions require repair before sending a candidate to a prov
 			{ id: "toapis", state: "repair", hasCredential: false },
 		]);
 		expect(await service.connect("poyo", poyoKey)).toBe("storage-repair");
-		expect(await service.connect("toapis", toapisKey)).toBe("storage-repair");
+		expect(
+			await service.connect("toapis", toapisKey, false, { origin: toapisOrigin, revision: 0 }),
+		).toBe("storage-repair");
 		expect(reads).toBe(0);
 	} finally {
 		await chmod(keyPath(), 0o600);
 	}
 	expect((await service.imageAvailability()).eligibleProviders).toEqual(["poyo"]);
-	expect(await service.connect("toapis", toapisKey)).toBe("connected");
+	expect(
+		await service.connect("toapis", toapisKey, false, { origin: toapisOrigin, revision: 0 }),
+	).toBe("connected");
 	expect(reads).toBe(1);
 });
 
@@ -437,4 +444,224 @@ test("a key swapped for a FIFO after its checks is refused without blocking", as
 		{ timeout: 10_000 },
 	);
 	expect(child.stdout.toString().trim()).toBe("ProviderKeyPolicyError");
+});
+
+test("pre-origin ToAPIs survives restart solely for its own jobs", async () => {
+	await installLegacyToapis(installation, toapisKey, 123);
+	await installation.close();
+	installation = await openInstallation(directory);
+	const store = providerStore(installation);
+	expect(await statusOf(store, "toapis")).toEqual({ id: "toapis", state: "reconnect" });
+	for (const access of ["seedream", "toapis-image", "toapis-video"] as const) {
+		expect(await store.credential("toapis", 1, access)).toBeNull();
+		expect(await store.credential("toapis", undefined, access, "job")).toBeNull();
+		expect(await store.credential("toapis", 2, access, "job")).toBeNull();
+		expect(await store.credential("toapis", 1, access, "job")).toEqual({
+			key: toapisKey,
+			revision: 1,
+			origin: legacyToapisOrigin,
+		});
+	}
+	expect(await store.credential("toapis")).toBeNull();
+	const readable = await store.jobReadability();
+	const job = { provider: "toapis", revision: 1, model: "doubao-seedream-5-5" } as const;
+	expect(readable(job)).toBe(true);
+	expect(readable({ ...job, business_id: "video" })).toBe(true);
+	expect(readable({ ...job, revision: 2 })).toBe(false);
+	await store.remove("toapis");
+	expect(await store.credential("toapis", 1, "toapis-image", "job")).toBeNull();
+});
+
+test("ToAPIs authenticates its fixed origin and refuses damaged or unknown bindings", async () => {
+	const store = providerStore(installation);
+	await saveCurrent(store, "toapis", toapisKey, 123, true);
+	expect(await store.credential("toapis", 1, "toapis-video", "job")).toEqual({
+		revision: 1,
+		key: toapisKey,
+		origin: toapisOrigin,
+	});
+	const row = await installation.use((db) =>
+		db.get<{ ciphertext: string }>(
+			sql`SELECT ciphertext FROM provider_credential WHERE provider='toapis'`,
+		),
+	);
+	const prefix = "v2:https://api.toapis.com:";
+	const encoded = row?.ciphertext ?? "";
+	expect(encoded.startsWith(prefix)).toBe(true);
+	for (const bad of [
+		encoded.slice(prefix.length),
+		encoded.replace("v2:", "v3:"),
+		encoded.replace(toapisOrigin, legacyToapisOrigin),
+		`${encoded}!`,
+		encoded.slice(0, -4),
+	]) {
+		await installation.use((db) =>
+			db.run(sql`UPDATE provider_credential SET ciphertext=${bad} WHERE provider='toapis'`),
+		);
+		expect(await statusOf(store, "toapis")).toEqual({ id: "toapis", state: "reconnect" });
+		expect(await store.credential("toapis", 1, "toapis-video", "job")).toBeNull();
+		expect(await store.credential("toapis")).toBeNull();
+	}
+
+	await saveCurrent(store, "poyo", poyoKey, 123, true);
+	expect(await store.credential("poyo", 1, "poyo-balance", "job")).toEqual({
+		revision: 1,
+		key: poyoKey,
+	});
+});
+
+test("legacy replacement requires the displayed count even at zero, rechecked at commit", async () => {
+	const store = providerStore(installation);
+	expect(await store.toapisConnection()).toEqual({ revision: 0 });
+	await installLegacyToapis(installation, toapisKey, 123);
+	expect(await store.toapisConnection()).toEqual({ revision: 1, legacyJobs: 0 });
+	const replace = (count?: number) =>
+		store.save("toapis", toapisKey, Date.now(), false, 1, false, ["new-model"], count);
+	expect(await replace()).toBe("job-warning");
+	await installation.use((db) =>
+		db.run(sql`INSERT INTO image_job
+		(id,binding,provider,revision,quote,state,model,created_at,business_id,save_hold)
+		VALUES ('running','b','toapis',1,'{}','running','image',1,NULL,NULL),
+		('unknown','b','toapis',1,'{}','unknown','video',1,'recoverable',NULL),
+		('download','b','toapis',1,'{}','completed','image',1,NULL,'failed'),
+		('old','b','toapis',0,'{}','waiting','image',1,NULL,NULL),
+		('other','b','poyo',1,'{}','waiting','image',1,NULL,NULL),
+		('failed','b','toapis',1,'{}','failed','image',1,NULL,NULL),
+		('removed','b','toapis',1,'{}','completed','image',1,NULL,'removed'),
+		('uncertain','b','toapis',1,'{}','unknown','image',1,NULL,NULL)`),
+	);
+	expect(await store.toapisConnection()).toEqual({ revision: 1, legacyJobs: 3 });
+	expect(await replace(0)).toBe("job-warning");
+	expect(await replace(4)).toBe("job-warning");
+	expect(await store.credential("toapis", 1, "toapis-image", "job")).toMatchObject({
+		origin: legacyToapisOrigin,
+	});
+	expect(await replace(3)).toBe(true);
+	expect(await store.toapisConnection()).toEqual({ revision: 2 });
+	expect(await store.credential("toapis", 1, "toapis-image", "job")).toBeNull();
+	expect(await store.credential("toapis", 2, "toapis-image", "job")).toEqual({
+		revision: 2,
+		key: toapisKey,
+		origin: toapisOrigin,
+	});
+	expect(await statusOf(store, "toapis")).toMatchObject({ state: "connected", seedream: false });
+	expect(await installation.use((db) => currentSnapshot(db, toapisOrigin, "image"))).toMatchObject({
+		revision: 2,
+		models: ["new-model"],
+	});
+	expect(await installation.use((db) => currentSnapshot(db, toapisOrigin, "video"))).toBeNull();
+});
+
+test("legacy replacement counts unresolved image and video billing after Save or failure", async () => {
+	const store = providerStore(installation);
+	await installLegacyToapis(installation, toapisKey, 123);
+	await installation.use(async (db) => {
+		await db.run(sql`INSERT INTO image_job
+			(id,binding,provider,revision,quote,state,model,created_at,business_id,task_id,billing)
+			VALUES ('saved','b','toapis',1,'{}','completed','video',1,'b1','t1','{"status":"pending"}'),
+			('failed','b','toapis',1,'{}','failed','video',1,'b2','t2','{"status":"pending"}'),
+			('image','b','toapis',1,'{}','failed','image',1,NULL,'t3','{"status":"unknown"}')`);
+		await db.run(sql`INSERT INTO gallery_image
+			(job_id,state,mime,width,height,size,digest,saved_at,duration,file_identity)
+			VALUES ('saved','saved','video/mp4',1280,720,1,'d',1,5,'fixture')`);
+	});
+	expect(await store.toapisConnection()).toEqual({ revision: 1, legacyJobs: 3 });
+	await installation.use((db) =>
+		db.run(sql`UPDATE image_job SET billing='{"status":"refunded","credits":"0","usd":"0"}'
+			WHERE id='failed'`),
+	);
+	expect(await store.save("toapis", toapisKey, Date.now(), false, 1, false, ["model"], 3)).toBe(
+		"job-warning",
+	);
+	expect(await store.toapisConnection()).toEqual({ revision: 1, legacyJobs: 2 });
+});
+
+test("a superseded inventory write rolls back the entire reconnect", async () => {
+	const store = providerStore(installation);
+	await installLegacyToapis(installation, toapisKey, 123);
+	await installation.use((db) =>
+		db.run(sql`INSERT INTO provider_inventory
+		(provider,origin,scope,revision,generation,checked_at,outcome,models)
+		VALUES ('toapis',${toapisOrigin},'image',2,2,200,'succeeded','[]')`),
+	);
+	await expect(
+		store.save("toapis", "new-key", 300, false, 1, false, ["new-model"], 0),
+	).rejects.toThrow();
+	expect(await store.credential("toapis", 1, "toapis-image", "job")).toEqual({
+		key: toapisKey,
+		revision: 1,
+		origin: legacyToapisOrigin,
+	});
+});
+
+test("Connect checks consent before verification and rechecks the affected jobs after it", async () => {
+	const store = providerStore(installation);
+	await installLegacyToapis(installation, toapisKey, 123);
+	const checked: string[] = [];
+	const service = createProviderConnections(store, {
+		poyo: async () => ({ outcome: "unavailable" }),
+		toapis: async (key) => {
+			checked.push(key);
+			if (key === "rejected") return { outcome: "rejected" };
+			if (key === "during-check")
+				await installation.use((db) =>
+					db.run(sql`INSERT INTO image_job
+				(id,binding,provider,revision,quote,state,model,created_at)
+				VALUES ('late','b','toapis',1,'{}','running','image',1)`),
+				);
+			return { outcome: "accepted", seedream: false, models: ["fresh"] };
+		},
+	});
+	const form = { origin: toapisOrigin, revision: 1, legacyJobs: 0 } as const;
+	expect((await service.imageAvailability()).eligibleProviders).toEqual([]);
+	expect(await service.connect("toapis", null, true, form)).toBe("invalid");
+	expect(await service.connect("toapis", "", true, form)).toBe("invalid");
+	expect(await service.connect("toapis", "candidate")).toBe("superseded");
+	expect(await service.connect("toapis", "candidate", true, { ...form, revision: 0 })).toBe(
+		"superseded",
+	);
+	expect(
+		await service.connect("toapis", "candidate", true, { ...form, legacyJobs: undefined }),
+	).toBe("job-warning");
+	expect(await service.connect("toapis", "candidate", true, { ...form, legacyJobs: 1 })).toBe(
+		"job-warning",
+	);
+	expect(checked).toEqual([]);
+	expect(await service.connect("toapis", "rejected", false, form)).toBe("rejected");
+	expect(await service.connect("toapis", "during-check", true, form)).toBe("job-warning");
+	expect(await store.credential("toapis", 1, "toapis-image", "job")).toMatchObject({
+		key: toapisKey,
+		origin: legacyToapisOrigin,
+	});
+	expect(await service.connect("toapis", toapisKey, true, { ...form, legacyJobs: 1 })).toBe(
+		"connected",
+	);
+	expect(checked).toEqual(["rejected", "during-check", toapisKey]);
+	expect(await store.credential("toapis", 1, "toapis-image", "job")).toBeNull();
+	expect(await installation.use((db) => currentSnapshot(db, toapisOrigin, "image"))).toMatchObject({
+		revision: 2,
+		models: ["fresh"],
+	});
+});
+
+test("an accepted late reconnect cannot overwrite a different revision or its inventory", async () => {
+	await installLegacyToapis(installation, toapisKey, 123);
+	const store = providerStore(installation);
+	const service = createProviderConnections(store, {
+		poyo: async () => ({ outcome: "unavailable" }),
+		toapis: async () => {
+			await store.save("toapis", "winner", 456, false, 1, false, ["winner-model"], 0);
+			return { outcome: "accepted", seedream: true, models: ["late-model"] };
+		},
+	});
+	const form = { origin: toapisOrigin, revision: 1, legacyJobs: 0 } as const;
+	expect(await service.connect("toapis", "late", false, form)).toBe("superseded");
+	expect(await store.credential("toapis", 2, "toapis-image")).toEqual({
+		revision: 2,
+		key: "winner",
+	});
+	expect(await installation.use((db) => currentSnapshot(db, toapisOrigin, "image"))).toMatchObject({
+		revision: 2,
+		models: ["winner-model"],
+	});
 });

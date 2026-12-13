@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import bundledFeed from "../../../../pricing/v1/toapis.json";
+import { priorOfficialText } from "../../../../tests/fixtures/toapis-nano-official";
 import {
 	buildDerivedFor,
 	createDerivedDraft,
@@ -131,7 +132,8 @@ test("the Nano Banana 3 Standard rate covers neither a fifteenth reference nor O
 	expect(
 		estimateDerivedPrice({ toapis: feed }, edit.row, { ...edit.input, image_urls }, now),
 	).toMatchObject({ status: "unknown", reason: "rate-unavailable" });
-	const { row, input } = imageRequest("gemini-nano-banana-3-official", { quality: "2K" });
+	const row = priorOfficialText();
+	const input = { quality: "2K" };
 	expect(estimateDerivedPrice({ toapis: feed }, row, input, now)).toMatchObject({
 		status: "unknown",
 		reason: "rate-unavailable",

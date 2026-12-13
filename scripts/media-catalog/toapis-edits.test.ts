@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { geminiNanoBanana3OfficialPage } from "../../src/lib/shared/media-catalog/toapis/gemini-nano-banana-3-official";
 import { toapisPickerRows, toapisQueueRows } from "./toapis-derive";
 
 test("the picker exposes exactly the operations the queue projection implements", () => {
@@ -13,16 +14,14 @@ test("only single-delivery edits expose their page's local and public limits", (
 	const text = rows.filter(({ key }) => key.operation === "text-to-image");
 	const edits = rows.filter(({ key }) => key.operation === "reference-image-edit");
 	const held = "gemini-nano-banana-3-official";
-	expect(edits.map(({ key }) => key.model)).toEqual(
-		text.map(({ key }) => key.model).filter((model) => model !== held),
+	expect(edits.map(({ key }) => key.model)).toEqual(text.map(({ key }) => key.model));
+	expect(rows.some(({ key }) => key.model === held)).toBe(false);
+	const official = toapisPickerRows().find(({ model }) => model === held);
+	expect(official?.operations).toEqual(
+		expect.arrayContaining(["text-to-image", "reference-image-edit"]),
 	);
-	expect(text.find(({ key }) => key.model === held)?.heldEdit).toContain(
-		"several images even for one reference",
-	);
-	expect(toapisPickerRows().find(({ model }) => model === held)).toMatchObject({
-		operations: expect.arrayContaining(["reference-image-edit"]),
-		queue: ["text-to-image"],
-	});
+	expect(official?.queue).toBeUndefined();
+	expect(official?.reason).toContain("api.toapis.com");
 	for (const { references } of edits) {
 		if (!references || references.documentedMax === null)
 			throw new Error("An admitted ToAPIs edit must document its reference cap.");
@@ -46,4 +45,15 @@ test("only single-delivery edits expose their page's local and public limits", (
 	]);
 	const gpt = edits.find(({ key }) => key.model === "gpt-image-2.6-flare");
 	expect(gpt?.fields.find(({ wire }) => wire === "size")?.follows).toBe("auto");
+});
+
+test("even with current origin evidence, Official edits still need a single delivery", () => {
+	const rows = toapisQueueRows([
+		{
+			...geminiNanoBanana3OfficialPage,
+			origin: { line: 5, quote: "**API:** POST https://api.toapis.com/v1/images/generations" },
+		},
+	]);
+	expect(rows.map(({ key }) => key.operation)).toEqual(["text-to-image"]);
+	expect(rows[0].heldEdit).toContain("several images even for one reference");
 });

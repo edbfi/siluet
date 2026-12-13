@@ -23,7 +23,7 @@ import {
 
 const model = wan26TextKey.model;
 const credential = "fixture-key";
-const origin = "https://toapis.com";
+const origin = "https://api.toapis.com";
 const endpoint = `${origin}/v1/videos/generations`;
 const recordedAcknowledgement = check.acknowledgement.body;
 const taskId = recordedAcknowledgement.id;

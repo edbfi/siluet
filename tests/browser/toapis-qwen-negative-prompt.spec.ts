@@ -4,7 +4,7 @@ import sharp from "sharp";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
-import { claimOwner, ownerRequest } from "./owner-session";
+import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
@@ -63,14 +63,7 @@ test("Qwen negative prompt reviews, queues and saves a verified image for offlin
 		await expect.poll(studio.token).not.toBe("");
 		const password = crypto.randomUUID();
 		await claimOwner(page, studio, password);
-		const connected = await ownerRequest(page).post(
-			`${origin}/settings/providers/toapis?/connect`,
-			{
-				headers: { origin, accept: "text/html" },
-				form: { provider: "toapis", key: providerFixtureKeys.toapis },
-			},
-		);
-		expect(connected.ok()).toBe(true);
+		await connectProvider(page, origin, "toapis", providerFixtureKeys.toapis);
 
 		await page.goto(`${origin}/image`);
 		const picker = page.getByLabel("Model", { exact: true });

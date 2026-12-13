@@ -25,8 +25,8 @@ afterEach(async () => {
 });
 
 test.each([
-	["image", "https://toapis.com/v1/models?type=image"],
-	["video", "https://toapis.com/v1/models?type=video"],
+	["image", "https://api.toapis.com/v1/models?type=image"],
+	["video", "https://api.toapis.com/v1/models?type=video"],
 ] as const)(
 	"the %s list is one body-less GET that returns the sorted exact IDs",
 	async (scope, url) => {
@@ -62,19 +62,6 @@ test("an empty list is a success that lists nothing, and duplicates collapse to 
 	});
 });
 
-test("a configured origin is read instead of the default", async () => {
-	let seen = "";
-	const read = readModelList(
-		async (url) => {
-			seen = url;
-			return Response.json(listed);
-		},
-		{ origin: "https://fixture.example" },
-	);
-	await read(key, "video");
-	expect(seen).toBe("https://fixture.example/v1/models?type=video");
-});
-
 test.each([401, 403])("HTTP %d is a refused key", async (status) => {
 	const read = readModelList(async () => new Response(key, { status }));
 	expect(await read(key, "image")).toEqual({ outcome: "rejected" });
@@ -106,6 +93,13 @@ test("a timeout is unavailable, never unreachable", async () => {
 	expect(await read(key, "image")).toEqual({ outcome: "unavailable" });
 });
 
+function loopbackList(origin: string) {
+	return readModelList((url, init) => {
+		const { pathname, search } = new URL(url);
+		return fetch(origin + pathname + search, init);
+	});
+}
+
 // Bun's fetch names a failure before any response by its code. Only connect-stage codes are
 // unreachable; a redirect, a reset, a TLS failure or any other rejection is a failed check.
 test("a refused connection is unreachable", async () => {
@@ -113,7 +107,7 @@ test("a refused connection is unreachable", async () => {
 	await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve));
 	const { port } = closed.address() as { port: number };
 	await new Promise((resolve) => closed.close(resolve));
-	const read = readModelList(fetch, { origin: `http://127.0.0.1:${port}` });
+	const read = loopbackList(`http://127.0.0.1:${port}`);
 	expect(await read(key, "image")).toEqual({ outcome: "unreachable" });
 });
 
@@ -137,15 +131,29 @@ test.each(["ECONNRESET", "EPROTO", "CERT_HAS_EXPIRED", "UnexpectedRedirect", und
 	},
 );
 
-test("a redirect is unavailable", async () => {
-	const server = Bun.serve({
+test("a redirect to the legacy host is refused without a second request", async () => {
+	const requests: string[] = [];
+	const legacy = Bun.serve({
 		hostname: "127.0.0.1",
 		port: 0,
-		fetch: () => new Response(null, { status: 302, headers: { location: "/elsewhere" } }),
+		fetch: () => {
+			requests.push("legacy");
+			return Response.json(listed);
+		},
 	});
-	servers.push({ stop: () => server.stop(true) });
-	const read = readModelList(fetch, { origin: server.url.origin });
+	servers.push({ stop: () => legacy.stop(true) });
+	const current = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		fetch: () => {
+			requests.push("current");
+			return Response.redirect(new URL("/v1/models?type=image", legacy.url));
+		},
+	});
+	servers.push({ stop: () => current.stop(true) });
+	const read = loopbackList(current.url.origin);
 	expect(await read(key, "image")).toEqual({ outcome: "unavailable" });
+	expect(requests).toEqual(["current"]);
 });
 
 test("a connection reset after the request starts is unavailable", async () => {
@@ -153,6 +161,6 @@ test("a connection reset after the request starts is unavailable", async () => {
 	await new Promise<void>((resolve) => reset.listen(0, "127.0.0.1", resolve));
 	servers.push({ stop: () => new Promise((resolve) => reset.close(resolve)) });
 	const { port } = reset.address() as { port: number };
-	const read = readModelList(fetch, { origin: `http://127.0.0.1:${port}` });
+	const read = loopbackList(`http://127.0.0.1:${port}`);
 	expect(await read(key, "image")).toEqual({ outcome: "unavailable" });
 });

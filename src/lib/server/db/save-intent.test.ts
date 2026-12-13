@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
+import { installLegacyToapis } from "../../../../tests/fixtures/legacy-toapis";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
 import { linksExpireAt } from "../services/jobs/result-window";
 import { galleryStagingStore, imageStagingLimit } from "./gallery-staging";
@@ -675,4 +676,54 @@ test("Download again and a crash that ends in Download failed clear a set's reco
 	await saves.recoverCrashed(now);
 	expect(await row("crashed")).toMatchObject({ save_hold: "failed", save_tries: saveTryLimit });
 	expect(await recorded("crashed")).toEqual({ save_outcome: null });
+});
+
+test("a saved set with missing positions needs its legacy key until the links expire", async () => {
+	const store = providerStore(installation);
+	const time = Date.now();
+	await installLegacyToapis(installation, "old-key", time);
+	const revision = await savedSetWithGap("partial");
+	await run(sql`UPDATE image_job SET provider='toapis', model='doubao-seedream-5-5',
+		pause_reason='unknown-status', expires_at=${time + 120_000} WHERE id='partial'`);
+	const replace = (count: number) =>
+		store.save("toapis", "new-key", time, true, 1, false, ["doubao-seedream-5-5"], count);
+	expect(await store.toapisConnection()).toEqual({ revision: 1, legacyJobs: 1 });
+	const retry = () => saveIntentStore(installation).queueMissing("partial", revision, Date.now);
+	expect(await retry()).toBe(false);
+	expect(await replace(0)).toBe("job-warning");
+	await run(sql`UPDATE image_job SET pause_reason=NULL WHERE id='partial'`);
+	expect(await retry()).toBe(true);
+	expect(await store.toapisConnection()).toEqual({ revision: 1, legacyJobs: 1 });
+	await run(sql`UPDATE image_job SET expires_at=${time} WHERE id='partial'`);
+	expect(await store.toapisConnection()).toEqual({ revision: 1, legacyJobs: 0 });
+	expect(await replace(1)).toBe("job-warning");
+	expect(await replace(0)).toBe(true);
+});
+
+test("Download again still needs the legacy key for removed and missing files", async () => {
+	const store = providerStore(installation);
+	const time = Date.now();
+	await installLegacyToapis(installation, "old-key", time);
+	await insert(
+		"removed",
+		"completed",
+		sql`UPDATE image_job SET save_hold='removed' WHERE id='removed'`,
+	);
+	await insert(
+		"lost",
+		"completed",
+		sql`INSERT INTO gallery_image (job_id,state,mime,width,height,size,digest,saved_at)
+		VALUES ('lost','unavailable','image/png',1,1,1,'d',1)`,
+	);
+	await run(
+		sql`UPDATE image_job SET provider='toapis', model='doubao-seedream-5-5', expires_at=${time + 120_000}`,
+	);
+	expect(await store.remove("toapis", true, time)).toBe("job-warning");
+	expect(await store.toapisConnection()).toEqual({ revision: 1, legacyJobs: 2 });
+	await run(sql`UPDATE image_job SET expires_at=${time} WHERE id='removed'`);
+	expect(
+		await store.save("toapis", "new-key", time, true, 1, false, ["doubao-seedream-5-5"], 2),
+	).toBe("job-warning");
+	expect(await store.toapisConnection()).toEqual({ revision: 1, legacyJobs: 1 });
+	expect(await saveIntentStore(installation).retry("lost", time, async () => true)).toBe(true);
 });

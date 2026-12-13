@@ -6,7 +6,7 @@ import { type Installation, openInstallation } from "./installation";
 import { type InventoryWrite, inventoryStore } from "./inventory-store";
 import { providerStore } from "./provider-store";
 
-const origin = "https://toapis.com";
+const origin = "https://api.toapis.com";
 let db: Installation;
 let dir: string;
 let store: ReturnType<typeof inventoryStore>;
@@ -15,7 +15,12 @@ beforeEach(async () => {
 	dir = await createOwnerDirectory();
 	db = await openInstallation(dir);
 	store = inventoryStore(db);
-	await providerStore(db).save("toapis", "fixture-toapis", 1, false, 0);
+	await providerStore(db).save("toapis", "fixture-toapis", 1, false, 0, false, []);
+	// Exercise the first write and generation allocation independently of Connect.
+	await db.use(async (conn) => {
+		await conn.run(sql`DELETE FROM provider_inventory`);
+		await conn.run(sql`DELETE FROM provider_inventory_generation`);
+	});
 });
 afterEach(async () => {
 	await db.close();
@@ -43,6 +48,8 @@ test("a second success replaces the whole set, and a failure keeps no IDs", asyn
 	expect(await write(1, listed("a", "b"))).toBe(true);
 	expect(await write(2, listed("c"), 1, 20)).toBe(true);
 	expect(await store.current(origin, "image")).toEqual({
+		origin,
+		scope: "image",
 		revision: 1,
 		checkedAt: 20,
 		outcome: "succeeded",
@@ -50,6 +57,8 @@ test("a second success replaces the whole set, and a failure keeps no IDs", asyn
 	});
 	expect(await write(3, { outcome: "rejected" }, 1, 30)).toBe(true);
 	expect(await store.current(origin, "image")).toEqual({
+		origin,
+		scope: "image",
 		revision: 1,
 		checkedAt: 30,
 		outcome: "rejected",
@@ -72,9 +81,11 @@ test("a late response from an older generation writes nothing, in both completio
 
 test("a key replaced mid-check writes nothing, and the late old-revision answer leaves the new snapshot", async () => {
 	const stale = await store.issue(origin, "image");
-	expect(await providerStore(db).save("toapis", "fixture-replaced", 2, false, 1)).toBe(true);
+	expect(
+		await providerStore(db).save("toapis", "fixture-replaced", 2, false, 1, false, ["replacement"]),
+	).toBe(true);
 	expect(await write(stale, listed("old"))).toBe(false);
-	expect(await store.current(origin, "image")).toBeNull();
+	expect((await store.current(origin, "image"))?.models).toEqual(["replacement"]);
 
 	const fresh = await store.issue(origin, "image");
 	expect(await write(fresh, listed("new"), 2)).toBe(true);
@@ -134,4 +145,22 @@ test("a concurrent reader sees the old set or the new set, never a mix", async (
 			JSON.stringify(snapshot?.models),
 		);
 	expect((await store.current(origin, "image"))?.models).toEqual(replacement);
+});
+
+test("a late response from the previous host cannot create or replace a snapshot", async () => {
+	await write(1, listed("fresh"));
+	const previous = "https://toapis.com";
+	expect(
+		await store.record({
+			origin: previous,
+			scope: "image",
+			revision: 1,
+			generation: 2,
+			checkedAt: 20,
+			result: listed("old"),
+		}),
+	).toBe(false);
+	expect(await store.current(previous, "image")).toBeNull();
+	expect((await store.current(origin, "image"))?.models).toEqual(["fresh"]);
+	expect(await rows()).toHaveLength(1);
 });

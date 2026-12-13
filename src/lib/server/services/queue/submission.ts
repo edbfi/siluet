@@ -376,14 +376,22 @@ export async function createSubmissionQueue(
 		const match = typeof live.token === "string" && tokenFormat.exec(live.token);
 		if (!match) return invalid;
 		const [, id, terms, signed] = match;
-		const binding = members.verify(
+		const batch = live.count !== 1 || live.retryLimit !== 0;
+		const accepted = digest("accepted-v1", signed, live.acceptUnknown);
+		const currentBinding = members.verify(
 			editor,
 			signed,
 			signature(id, terms, owner, live),
-			digest("accepted-v1", signed, live.acceptUnknown),
+			accepted,
 		);
+		// Only Seedream edits and batches signed the endpoint. A former signature can
+		// authenticate an existing claim, but must never reach admission.
+		const binding =
+			currentBinding ??
+			(live.input.provider === "toapis" && (batch || live.input.operation === "edit")
+				? members.verify(editor, signed, signature(id, terms, owner, live, "legacy"), accepted)
+				: null);
 		if (!binding) return invalid;
-		const batch = live.count !== 1 || live.retryLimit !== 0;
 		const existing = batch
 			? sql`SELECT binding FROM image_batch WHERE id=${id}`
 			: sql`SELECT binding FROM image_job WHERE id=${id}`;
@@ -392,6 +400,10 @@ export async function createSubmissionQueue(
 		// An accepted Review keeps its original binding when disclosures or credentials change.
 		const prior = await installation.use((db) => db.get<{ binding: string }>(existing));
 		if (prior) return replay(prior);
+		if (!currentBinding) {
+			const fresh = await reviewShipped(owner, live, editor, false);
+			return "token" in fresh ? { error: "stale" as const, review: fresh } : stale;
+		}
 		if (blocked(live) || (editor && (live.count !== 1 || live.retryLimit !== 0))) return invalid;
 
 		const provider = live.input.provider;
@@ -413,8 +425,7 @@ export async function createSubmissionQueue(
 					WHERE c.provider=${provider} AND c.ciphertext IS NOT NULL AND ${credentialPermitsImage(live.input.model)}`);
 				if (current?.revision !== saved.revision) return stale;
 				const time = now();
-				// A ToAPIs claim re-reads its access in this transaction: only a fresh listing,
-				// or the frozen exception before any snapshot, queues.
+				// Only a fresh listing for this origin and revision can queue.
 				const access: ModelAccess | null =
 					provider === "toapis"
 						? await inventoryAccess(

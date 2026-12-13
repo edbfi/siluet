@@ -1,5 +1,5 @@
 /** The upload hosts the provider fixture resolves to a public documentation address. */
-export const pinnedUploadHosts = new Set(["api.poyo.ai", "toapis.com"]);
+export const pinnedUploadHosts = new Set(["api.poyo.ai", "api.toapis.com"]);
 export const pinnedAddress = "93.184.216.34";
 
 /**

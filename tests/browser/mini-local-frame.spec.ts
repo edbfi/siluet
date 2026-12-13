@@ -127,7 +127,7 @@ for (const format of ["jpeg", "png"] as const) {
 			);
 			await review.getByText("Outgoing request", { exact: true }).press("Enter");
 			await expect(
-				review.getByText("1 upload · POST https://toapis.com/v1/uploads/images"),
+				review.getByText("1 upload · POST https://api.toapis.com/v1/uploads/images"),
 			).toBeVisible();
 			await expect(review.getByText("[Starting frame upload]", { exact: false })).toBeVisible();
 			const consent = review.getByRole("checkbox", {

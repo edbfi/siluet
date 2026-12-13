@@ -34,7 +34,7 @@ import {
 } from "./derived-video";
 
 const credential = "fixture-h3-key";
-const endpoint = "https://toapis.com/v1/videos/generations";
+const endpoint = "https://api.toapis.com/v1/videos/generations";
 const cdnHost = "cdn.example.net";
 const resultPath = "/h3.mp4?sig=h3-result-fixture";
 const resultUrl = `https://${cdnHost}${resultPath}`;
@@ -126,7 +126,7 @@ beforeEach(async () => {
 	await providerStore(db).save("toapis", credential, now, false, 0);
 	await db.use((c) =>
 		c.run(sql`INSERT INTO provider_inventory VALUES
-		('toapis','https://toapis.com','video',1,1,${now},'succeeded',${JSON.stringify(models)})`),
+		('toapis','https://api.toapis.com','video',1,1,${now},'succeeded',${JSON.stringify(models)})`),
 	);
 });
 afterEach(async () => {
@@ -231,7 +231,7 @@ test.each(models)(
 			client_business_id: "[Siluet assigns a correlation ID at Queue]",
 		});
 		expect(reviewed.wording).toMatchObject({
-			samePath: `Same request path as verified Seedance 2 Mini on ToAPIs. Options from ToAPIs’ API reference read 2026-12-09 (${pagePin}). Siluet tested this model only with one paid check of its file format.`,
+			samePath: `Same request path as verified Seedance 2 Mini on ToAPIs. Options from ToAPIs’ API reference read 2026-12-09 (${pagePin}). Siluet ran its check on toapis.com. New requests go to api.toapis.com. Siluet tested this model only with one paid check of its file format.`,
 			d4: [seedreamEligibilityNote],
 			output: `${unstatedCountDisclosure} ${checkedContainerDisclosure}`,
 			evidence: {
