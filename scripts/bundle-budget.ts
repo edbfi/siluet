@@ -326,6 +326,9 @@ import type { Plugin } from "vite";
  * The Video page also receives rendered first-frame guidance and exact shape limits, keeping
  * the evidence and its formatter on the server.
  *
+ * Hashing Panda colour variables while retaining recipe class names saves 1,760 CSS bytes.
+ * On eb12a3b2 the client falls from 721,554 to 719,794 bytes, leaving 5,198 free.
+ *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
