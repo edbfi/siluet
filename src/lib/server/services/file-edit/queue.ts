@@ -164,13 +164,13 @@ import {
 	slotModes,
 } from "./draft-review";
 import {
+	clipDisclosure,
 	type LocalMp4Request,
 	localEditAcceptance,
-	localEditDisclosures,
+	localEditProfile,
 	localEditSave,
 	localMp4Send,
 	measuredClip,
-	mp4Profile,
 	mp4Slots,
 } from "./local-mp4";
 import {
@@ -184,7 +184,10 @@ import {
 	wavTransferTerms,
 	withWavStage,
 } from "./mini-wav";
-import { localMp4Qualified as releasedLocalMp4Qualified } from "./mp4-qualification";
+import {
+	localMp4AudioQualified as releasedLocalMp4AudioQualified,
+	localMp4Qualified as releasedLocalMp4Qualified,
+} from "./mp4-qualification";
 import type { DraftTerms } from "./numbered-copies";
 import { reviewStages } from "./pending";
 import type { DerivedFileRequest, FileDispatch, FileRequest } from "./request";
@@ -280,6 +283,7 @@ export type FileQueueOptions = {
 	/** Allows service tests to exercise local WAV while the release gate is held. */
 	localWavQualified?: boolean;
 	localMp4Qualified?: boolean;
+	localMp4AudioQualified?: boolean;
 };
 
 const inventoryOrigin = seedreamRoutes.toapis.origin;
@@ -466,6 +470,7 @@ export async function createFileQueue(
 		record = () => {},
 		localWavQualified = releasedLocalWavQualified,
 		localMp4Qualified = releasedLocalMp4Qualified,
+		localMp4AudioQualified = releasedLocalMp4AudioQualified,
 	}: FileQueueOptions = {},
 ) {
 	const row = await db.use((tx) =>
@@ -1283,10 +1288,12 @@ export async function createFileQueue(
 		);
 	}
 
+	const mp4 = localEditProfile(localMp4AudioQualified);
 	function mp4Intent(live: LocalMp4Request): FileIntent {
 		return {
 			key: live.key,
 			roles: ["reference_video"],
+			mp4Profile: mp4.id,
 			contract: null,
 			snapshot: () => bodySnapshot("video", live.key, live.body),
 		};
@@ -1303,12 +1310,12 @@ export async function createFileQueue(
 	) {
 		if (!agrees(setting, live)) return null;
 		const facts = mode.mp4;
-		if (!pending && (!facts || !measuredClip(facts))) return null;
+		if (!pending && (!facts || !measuredClip(facts, localMp4AudioQualified))) return null;
 		const stage = live.files[0].stage;
 		const line = accessLine(access, live.key.model);
 		const evidence = seedanceEditOperation.evidence;
 		const blockers = [
-			queueEvidenceProblem(evidence, "toapis", localEditDisclosures),
+			queueEvidenceProblem(evidence, "toapis", mp4.disclosures),
 			closedAbsentProblem(evidence, filteringFields.toapis, live.body),
 			line.queues ? null : line.text,
 		].filter((v): v is string => !!v);
@@ -1326,23 +1333,14 @@ export async function createFileQueue(
 			now(),
 		);
 		const disclosure = [
-			facts
-				? `Source clip · ${facts.duration.toFixed(3)} seconds · ${facts.width} × ${facts.height} px · H.264 (avc1) · ${stage.size.toLocaleString("en-US")} bytes · ${stage.transform === "original" ? "original" : "cleaned"} MP4, video only.`
-				: "Siluet will measure the source clip when preparation finishes.",
-			...(facts
-				? [
-						stage.transform === "original"
-							? "The original MP4 keeps its metadata and will be used unchanged."
-							: "Siluet cleaned and verified the MP4 without re-encoding the video.",
-					]
-				: []),
+			...clipDisclosure(stage, facts),
 			"Any new MP4 upload to ToAPIs has an unknown cost.",
 			retryStatement("toapis", modelLabel(live.key) ?? live.key.model),
 		];
 		const wording = {
-			disclosures: localEditDisclosures,
+			disclosures: mp4.disclosures,
 			acceptance: localEditAcceptance,
-			profile: mp4Profile,
+			profile: mp4.id,
 			endpoint: toapisVideoUploadUrl,
 		};
 		return {
@@ -1352,7 +1350,7 @@ export async function createFileQueue(
 			access: line,
 			requiresConsent: true,
 			acceptance: { feeds, wording, save: localEditSave, nonImage: true, uploads: 1 },
-			statements: localEditDisclosures,
+			statements: mp4.disclosures,
 			terms: mac(
 				"source-mp4-terms-v1",
 				live.key,
@@ -1437,7 +1435,7 @@ export async function createFileQueue(
 				quote: terms.quote,
 				uploadEndpoint: toapisVideoUploadUrl,
 				uploadDisclosure: terms.disclosure,
-				disclosures: localEditDisclosures,
+				disclosures: mp4.disclosures,
 				acceptance: localEditAcceptance,
 				blockers: terms.blockers,
 				access: { state: terms.access.state, text: terms.access.text },

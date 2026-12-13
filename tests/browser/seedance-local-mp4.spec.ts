@@ -11,7 +11,8 @@ import { writeReviewPricing } from "../fixtures/review-pricing";
 import { seedanceProvider } from "../fixtures/seedance-provider";
 import { m1Clip } from "../fixtures/video/m1-mp4";
 import { writeMp4BudgetFixture } from "../fixtures/video/m1-mp4-bounds";
-import { box, retimeClip } from "../fixtures/video/mp4-boxes";
+import { m2Clip } from "../fixtures/video/m2-mp4";
+import { box, payload, retimeClip } from "../fixtures/video/mp4-boxes";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
@@ -67,9 +68,19 @@ test("M1b production keeps the local source picker and staging route closed", as
 	}
 });
 
-async function sourceClip(path: string, clean: boolean) {
+// The video-first M2 clip carries the encoder name in its first AAC access unit.
+function aacEncoder(bytes: Buffer) {
+	const offset = payload(bytes, "moov/trak#1/mdia/minf/stbl/stco").readUInt32BE(8);
+	return bytes.subarray(offset + 2, offset + 14);
+}
+
+async function sourceClip(path: string, source: "limit" | "original" | "aac") {
 	const extra = box("free", Buffer.from(marker));
-	if (clean) {
+	if (source === "aac") {
+		const clip = m2Clip();
+		expect(aacEncoder(clip).toString()).toBe("Lavc63.1.102");
+		await writeFile(path, clip);
+	} else if (source === "limit") {
 		// 900 independently coded frames at 60 fps. Sparse padding exercises the listener
 		// at the attachment ceiling while the remux fits the separate upload limit.
 		await writeMp4BudgetFixture(path, {
@@ -131,11 +142,19 @@ async function checkRecords(directory: string, jobId: string, size: number) {
 	}
 }
 
-for (const clean of [true, false]) {
-	const seconds = clean ? 15 : 4;
-	const journey = clean ? "cleaned at 60 MB" : "original with Review when ready";
-	test(`M1b fixture MP4 ${journey} reaches verified Save and reopens offline`, async ({ page }) => {
-		test.skip(!build, "Requires the isolated M1b fixture build.");
+for (const { source, seconds, journey } of [
+	{ source: "limit", seconds: 15, journey: "M1b fixture MP4 cleaned at 60 MB" },
+	{ source: "original", seconds: 4, journey: "M1b fixture MP4 original with Review when ready" },
+	{
+		source: "aac",
+		seconds: 4,
+		journey: "M2 fixture MP4 cleaned with AAC-LC and Generate audio off",
+	},
+] as const) {
+	const clean = source !== "original";
+	const audio = source === "aac";
+	test(`${journey} reaches verified Save and reopens offline`, async ({ page }) => {
+		test.skip(!build, "Requires the isolated MP4 fixture build.");
 		test.setTimeout(120_000);
 		const root = await createOwnerDirectory();
 		const directory = join(root, "studio");
@@ -148,7 +167,7 @@ for (const clean of [true, false]) {
 		let server: Awaited<ReturnType<typeof startStudio>> | undefined;
 		try {
 			await writeReviewPricing(env.XDG_CACHE_HOME, 0);
-			await sourceClip(path, clean);
+			await sourceClip(path, source);
 			server = await startStudio(directory, "0", false, env, build);
 			const { origin, port } = server.origin;
 			await page.route(
@@ -175,7 +194,8 @@ for (const clean of [true, false]) {
 			const review = panel.getByRole("button", { name: "Review request" });
 			const attach = page.getByLabel("Attach MP4", { exact: true });
 			const scratch = join(directory, "scratch", "av");
-			if (clean) {
+			if (audio) await expect(attach).toHaveAccessibleDescription(/with optional AAC-LC audio/);
+			if (source === "limit") {
 				// A 3.9 s clip fails locally, before any provider transfer or Review.
 				const refused = page.waitForResponse(stageRoute);
 				await attach.setInputFiles({
@@ -190,7 +210,7 @@ for (const clean of [true, false]) {
 				expect(await readdir(scratch)).toEqual([]);
 				expect(fixture.requests).toHaveLength(preflight);
 				await page.getByRole("button", { name: "Remove the source clip file" }).click();
-			} else {
+			} else if (!clean) {
 				await page.route(stageRoute, async (route) => {
 					if (route.request().method() === "POST") await release.promise;
 					await route.continue();
@@ -231,8 +251,15 @@ for (const clean of [true, false]) {
 				page.getByText(clean ? "Cleaned copy ready." : "File checked · Not cleaned."),
 			).toBeVisible();
 			await expect(page.locator("#video-request")).toContainText(
-				`${seconds}.000 seconds · 854 × 480 px · H.264`,
+				`${seconds}.000 seconds · 854 × 480 px · H.264 · ${audio ? "AAC-LC audio" : "Video only"}`,
 			);
+			if (audio) {
+				await expect(
+					page.getByText(/Turning off Generate audio leaves the source audio/),
+				).toBeVisible();
+				await page.getByText("Advanced options", { exact: true }).click();
+				await page.getByRole("checkbox", { name: "Generate audio" }).uncheck();
+			}
 			if (clean) await review.click();
 			let response = await reviewing;
 			if (!clean) {
@@ -276,6 +303,7 @@ for (const clean of [true, false]) {
 			expect(terms).toMatchObject({
 				uploadEndpoint: endpoint,
 				preview: {
+					generate_audio: !audio,
 					video_with_roles: [{ role: "reference_video", url: "[Source clip MP4 upload]" }],
 				},
 				blockers: [],
@@ -296,6 +324,11 @@ for (const clean of [true, false]) {
 			await expect(panel).toContainText(`Source clip · ${seconds}.000 seconds`);
 			await expect(panel).toContainText("854 × 480");
 			await expect(panel).toContainText("H.264");
+			await expect(panel).toContainText(audio ? "cleaned MP4, AAC-LC audio" : "MP4, video only");
+			if (audio)
+				await expect(panel).toContainText(
+					"ToAPIs receives the source audio even when Generate audio is off.",
+				);
 			await expect(panel).toContainText(
 				clean ? /cleaned and verified/ : /keeps its metadata.*unchanged/,
 			);
@@ -323,11 +356,14 @@ for (const clean of [true, false]) {
 				batch: { ...reviewed.batch, terms: terms.batch.terms, acceptUploadCost: true },
 				draft: { ...reviewed.draft, frames: [{ kind: "file", stage: reviewedStage }] },
 			};
+			// The reviewed Generate audio setting is bound to the signed edit.
 			const refused = await ownerRequest(page).post(`${origin}/video/file-queue`, {
 				headers: { origin },
-				data: { ...accepted, batch: { ...accepted.batch, acceptUploadCost: false } },
+				data: audio
+					? { ...accepted, draft: { ...accepted.draft, generate_audio: true } }
+					: { ...accepted, batch: { ...accepted.batch, acceptUploadCost: false } },
 			});
-			expect(refused.status()).toBe(409);
+			expect(refused.status()).toBe(audio ? 400 : 409);
 			await transfer.check();
 			await expect(queue).toBeEnabled();
 			expect(fixture.requests).toHaveLength(preflight);
@@ -360,7 +396,12 @@ for (const clean of [true, false]) {
 				"video/mp4",
 				prepared.length,
 			]);
-			expect(prepared.equals(Buffer.from(await uploaded.arrayBuffer()))).toBe(true);
+			const wire = Buffer.from(await uploaded.arrayBuffer());
+			expect(prepared.equals(wire)).toBe(true);
+			if (audio) {
+				expect(aacEncoder(wire)).toEqual(Buffer.alloc(12));
+				expect(wire.includes("Lavc")).toBe(false);
+			}
 			expect(fixture.bodies).toEqual([
 				{
 					model,
@@ -369,7 +410,7 @@ for (const clean of [true, false]) {
 					duration: -1,
 					aspect_ratio: "adaptive",
 					resolution: "720p",
-					generate_audio: true,
+					generate_audio: !audio,
 					output_format: "mp4",
 					return_last_frame: false,
 					disable_nsfw: false,

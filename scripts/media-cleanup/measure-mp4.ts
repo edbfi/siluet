@@ -1,14 +1,18 @@
-// Run each Uploads 2 M1a scenario in a fresh process. Author fixtures in the parent
+// Run each Uploads 2 M1a or M2 (--audio) scenario in a fresh process. Author fixtures in the parent
 // so allocations for the sample tables and media do not appear in the peak.
 import { appendFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { mp4PreparationMilliseconds } from "../../src/lib/server/services/video-media/limits";
 import { prepareMp4 } from "../../src/lib/server/services/video-media/prepare-mp4";
 import { mp4BudgetCases, writeMp4BudgetFixture } from "../../tests/fixtures/video/m1-mp4-bounds";
+import type { WavRouteMeasurement } from "./wav-route";
 
 const MiB = 1024 * 1024;
 const peak = () => process.resourceUsage().maxRSS;
+const args = Bun.argv.slice(2);
+const audio = args.includes("--audio");
+if (audio) args.splice(args.indexOf("--audio"), 1);
 
 function calibrate() {
 	const before = peak();
@@ -21,12 +25,13 @@ function calibrate() {
 	return unit;
 }
 
-async function isolated(...args: string[]) {
+async function isolated(script: string, ...args: string[]) {
+	if (audio) args.push("--audio");
 	// A shell that forks prevents the parent's high-water RSS from carrying into Bun on Linux.
-	const child = Bun.spawn(
-		["sh", "-c", '"$@"; exit $?', "sh", process.execPath, import.meta.path, ...args],
-		{ stdout: "pipe", stderr: "inherit" },
-	);
+	const child = Bun.spawn(["sh", "-c", '"$@"; exit $?', "sh", process.execPath, script, ...args], {
+		stdout: "pipe",
+		stderr: "inherit",
+	});
 	const result = await new Response(child.stdout).text();
 	if ((await child.exited) !== 0) throw new Error("The MP4 budget child failed.");
 	return result.trim();
@@ -35,12 +40,22 @@ async function isolated(...args: string[]) {
 async function measure(path: string, output: string, unit: number) {
 	const before = peak() * unit;
 	const start = performance.now();
-	const { bytes, duration, tracks } = await prepareMp4(path, { cleanedPath: output });
+	const { bytes, duration, tracks } = await prepareMp4(path, {
+		cleanedPath: output,
+		...(audio && { audio: true }),
+	});
 	const milliseconds = Math.ceil(performance.now() - start);
+	if (
+		tracks[0]?.type !== "video" ||
+		tracks.length !== (audio ? 2 : 1) ||
+		(audio && tracks[1].type !== "audio")
+	)
+		throw new Error("Unexpected MP4 measurement tracks.");
 	return {
 		bytes,
 		duration,
 		samples: tracks[0].samples,
+		...(audio && { audioSamples: tracks[1].samples }),
 		rssBefore: before,
 		peakRss: peak() * unit,
 		milliseconds,
@@ -48,23 +63,24 @@ async function measure(path: string, output: string, unit: number) {
 }
 
 async function report(record: unknown) {
-	const line = `MP4-PREPARATION-BUDGET ${JSON.stringify(record)}`;
+	const label = audio ? "MP4-AUDIO-PREPARATION-BUDGET" : "MP4-PREPARATION-BUDGET";
+	const line = `${label} ${JSON.stringify(record)}`;
 	console.log(line);
 	const summary = process.env.GITHUB_STEP_SUMMARY;
 	if (summary) await appendFile(summary, `\n\`\`\`\n${line}\n\`\`\`\n`);
 }
 
 async function runCases(ceilings: ReadonlyMap<string, number> | null) {
-	const unit = await isolated("--calibrate");
+	const unit = await isolated(import.meta.path, "--calibrate");
 	const directory = await mkdtemp(join(tmpdir(), "siluet-mp4-bounds-"));
 	const fixedPeaks: number[] = [];
 	try {
 		for (const [name, dimensions] of Object.entries(mp4BudgetCases)) {
 			const source = join(directory, `${name}.mp4`);
 			const output = join(directory, `${name}-prepared.mp4`);
-			const fixture = await writeMp4BudgetFixture(source, dimensions);
+			const fixture = await writeMp4BudgetFixture(source, dimensions, audio);
 			const observation: Awaited<ReturnType<typeof measure>> = JSON.parse(
-				await isolated("--measure", source, output, unit),
+				await isolated(import.meta.path, "--measure", source, output, unit),
 			);
 			const ceilingMiB = ceilings?.get(name) ?? null;
 			await report({
@@ -78,6 +94,7 @@ async function runCases(ceilings: ReadonlyMap<string, number> | null) {
 			if (
 				observation.milliseconds > mp4PreparationMilliseconds ||
 				observation.samples !== fixture.samples ||
+				observation.audioSamples !== fixture.audioSamples ||
 				observation.bytes < fixture.mediaBytes ||
 				observation.bytes >= fixture.attached
 			)
@@ -98,7 +115,51 @@ async function runCases(ceilings: ReadonlyMap<string, number> | null) {
 	}
 }
 
-const args = Bun.argv.slice(2);
+// Use the largest A/V preparation, including audio tables. Keep fixture creation
+// outside the measured listener and the process that launches it.
+async function combined(build: string) {
+	const unit = await isolated(import.meta.path, "--calibrate");
+	const { generateGalleryBounds } = await import("../../tests/fixtures/gallery-bounds");
+	const { candidateCeilingMiB, checkWavBudget } = await import("./wav-budgets");
+	const directory = await mkdtemp(join(tmpdir(), "siluet-mp4-combined-"));
+	try {
+		const source = join(directory, "maximum.mp4");
+		const fixture = await writeMp4BudgetFixture(source, mp4BudgetCases.maximum, true);
+		const bounds = await generateGalleryBounds(["png67", "adam7at67"]);
+		try {
+			const { png67, adam7at67 } = bounds.files;
+			const result: WavRouteMeasurement = JSON.parse(
+				await isolated(
+					join(import.meta.dir, "wav-route.ts"),
+					resolve(build),
+					join(directory, "studio"),
+					source,
+					"--mp4",
+					"clean",
+					unit,
+					png67.path,
+					adam7at67.path,
+					png67.path,
+				),
+			);
+			await report({
+				name: "combined",
+				runner: { platform: process.platform, arch: process.arch, bun: Bun.version },
+				fixture,
+				...result,
+				runnerCeilingCandidateMiB: candidateCeilingMiB(result.peakBytes),
+			});
+			if (!result.withinSendLimit || result.preparedBytes < fixture.mediaBytes)
+				throw new Error("The combined MP4 preparation missed its measured bounds.");
+			checkWavBudget("combined", result.peakBytes, result.elapsedMs, null);
+		} finally {
+			await bounds.remove();
+		}
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+}
+
 const [mode, path, output, unit] = args;
 function parseCeilings(value: string) {
 	const entries: unknown = JSON.parse(value);
@@ -124,9 +185,11 @@ function parseCeilings(value: string) {
 if (mode === "--calibrate" && args.length === 1) console.log(calibrate());
 else if (mode === "--measure" && args.length === 4 && (unit === "1" || unit === "1024"))
 	console.log(JSON.stringify(await measure(path, output, Number(unit))));
+else if (mode === "--combined" && args.length === 2 && !audio) await combined(path);
 else if (mode === "--record" && args.length === 1) await runCases(null);
 else if (mode === "--hosted" && args.length === 1) {
-	const value = process.env.MP4_RSS_MIB;
+	const variable = audio ? "MP4_AUDIO_RSS_MIB" : "MP4_RSS_MIB";
+	const value = process.env[variable];
 	await runCases(value ? parseCeilings(value) : null);
-	if (!value) throw new Error("Set MP4_RSS_MIB from the recorded calibration to qualify.");
-} else throw new Error("Use measure-mp4.ts --record for local measurement.");
+	if (!value) throw new Error(`Set ${variable} from the recorded calibration to qualify.`);
+} else throw new Error("Use measure-mp4.ts --record [--audio] for local measurement.");

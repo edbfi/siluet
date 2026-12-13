@@ -184,13 +184,10 @@ function checkNonVcl(nal: Buffer, type: number, avc: Avc) {
 			check(!referenced && nal.length === 1, "end marker NAL");
 			break;
 		case 12:
-			check(
-				!referenced &&
-					nal.length >= 2 &&
-					nal[nal.length - 1] === 0x80 &&
-					nal.subarray(1, -1).every((byte) => byte === 0xff),
-				"filler NAL payload",
-			);
+			check(!referenced && nal.length >= 2 && nal[nal.length - 1] === 0x80, "filler NAL payload");
+			// A filler NAL can span nearly 8 MiB. Avoid a callback per byte on each pass.
+			for (let i = 1; i < nal.length - 1; i++)
+				if (nal[i] !== 0xff) check(false, "filler NAL payload");
 			break;
 		default:
 			check(false, "unsupported NAL type");

@@ -24,21 +24,44 @@ const placeholder = slotPlaceholder(1);
 const placeholderHost = new URL(placeholder).hostname;
 const frame = (url: string) => [{ role: "reference_video", url }];
 export const localEditSave = { seconds: mp4InputMaximumSeconds, basis: "siluet" } as const;
-export const mp4Profile = "mp4-avc1-video-only-v1";
 export const localEditAcceptance =
 	"I agree to let ToAPIs use this MP4. I accept the unknown charge even if Gallery cannot save the edit. I understand the 15-second Save limit and the one-second allowance for container rounding.";
-export const localEditDisclosures = [
-	"Queue sends your prompt to ToAPIs and uses the reviewed source clip. The edit follows the clip’s duration and framing. A 15-second source and its matching edit account for 30 seconds of media.",
-	assetReviewDisclosure,
-	"ToAPIs lists 2–30 seconds per clip and a 50 MB file limit. Siluet accepts one video-only H.264 MP4 lasting 4–15 seconds. BytePlus refuses direct videos with real human faces. Enforcement on this route is unverified.",
-	editChargeDisclosure,
-	saveDisclosure({ save: localEditSave }) as string,
-];
+/** These static disclosures can be kept with the job. Measurements stay in Review. */
+export function localEditProfile(audio: boolean) {
+	const input = audio ? "H.264 MP4 with optional AAC-LC audio" : "video-only H.264 MP4";
+	return {
+		id: audio ? "mp4-avc1-optional-aac-lc-v1" : "mp4-avc1-video-only-v1",
+		disclosures: [
+			"Queue sends your prompt to ToAPIs and uses the reviewed source clip. The edit follows the clip’s duration and framing. A 15-second source and its matching edit account for 30 seconds of media.",
+			assetReviewDisclosure,
+			`ToAPIs lists 2–30 seconds per clip and a 50 MB file limit. Siluet accepts one ${input} lasting 4–15 seconds. BytePlus refuses direct videos with real human faces. Enforcement on this route is unverified.`,
+			editChargeDisclosure,
+			saveDisclosure({ save: localEditSave }) as string,
+		],
+	};
+}
 
-export function measuredClip(facts: Mp4Facts) {
+export function clipDisclosure(stage: Mp4StageDescriptor, facts?: Mp4Facts) {
+	if (!facts) return ["Siluet will measure the source clip when preparation finishes."];
+	const original = stage.transform === "original";
+	return [
+		`Source clip · ${facts.duration.toFixed(3)} seconds · ${facts.width} × ${facts.height} px · H.264 (avc1) · ${stage.size.toLocaleString("en-US")} bytes · ${original ? "original" : "cleaned"} MP4, ${facts.audio ? "AAC-LC audio" : "video only"}.`,
+		original
+			? "The original MP4 keeps its metadata and will be used unchanged."
+			: `Siluet cleaned and verified the MP4 without re-encoding the ${facts.audio ? "video or audio" : "video"}.`,
+		...(facts.audio
+			? [
+					"ToAPIs receives the source audio even when Generate audio is off. How it uses the soundtrack is unknown.",
+				]
+			: []),
+	];
+}
+
+export function measuredClip(facts: Mp4Facts, audio = false) {
 	const { width, height, duration, codec } = facts;
 	return (
 		codec === "avc1" &&
+		(facts.audio === undefined || (audio && facts.audio === "aac-lc")) &&
 		Number.isInteger(width) &&
 		Number.isInteger(height) &&
 		inputPictureFits(width, height) &&

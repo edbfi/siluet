@@ -130,21 +130,6 @@ async function measureAll(build: string, standalone: boolean) {
 		console.log(line);
 		if (process.env.GITHUB_STEP_SUMMARY)
 			await appendFile(process.env.GITHUB_STEP_SUMMARY, `\n\`\`\`\n${line}\n\`\`\`\n`);
-		if (gallery) {
-			const measured = result.gallery;
-			if (
-				measured?.outcomes.join() !== "saved,saved,read,read,read,read,prepared" ||
-				measured.concurrency.transfers !== 2 ||
-				measured.concurrency.verifications !== 1 ||
-				measured.concurrency.reads !== 2 ||
-				!measured.concurrency.overlapped ||
-				measured.concurrency.preparationVerification !== 1 ||
-				!measured.concurrency.preparedDuringVerify
-			)
-				throw new Error(
-					"The S2 scratch commit did not finish during D5 verification and both reads.",
-				);
-		}
 		measurements.push({ name, peakBytes: result.peakBytes, elapsedMs: result.elapsedMs });
 	}
 

@@ -114,14 +114,15 @@ const stageKinds = {
 type StageKind = keyof typeof stageKinds;
 
 function mp4Facts(value: unknown): Mp4Facts | null {
-	const { duration, codec, width, height } = record(value);
+	const { duration, codec, width, height, audio } = record(value);
 	const shape = parseStageShape({ width, height });
 	return shape &&
 		codec === "avc1" &&
+		(audio === undefined || audio === "aac-lc") &&
 		typeof duration === "number" &&
 		Number.isFinite(duration) &&
 		duration > 0
-		? { ...shape, codec, duration }
+		? { ...shape, codec, duration, ...(audio && { audio }) }
 		: null;
 }
 

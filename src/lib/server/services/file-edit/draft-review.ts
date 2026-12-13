@@ -8,7 +8,6 @@ import type { OwnerScope, StageMode } from "../media-staging/stages";
 import type { PromptSnapshot } from "../prompts/snapshot";
 import type { createDraftBatches, DraftScope } from "./draft-batches";
 import type { DraftInput, ResolvedDraft } from "./draft-identity";
-import { mp4Profile } from "./local-mp4";
 import type { DraftTerms } from "./numbered-copies";
 import type { PendingReview } from "./pending";
 import type { DispatchSlot } from "./request";
@@ -124,11 +123,12 @@ export type FileIntent = {
 	contract: string | null;
 	snapshot: () => PromptSnapshot;
 	roles?: readonly string[];
+	mp4Profile?: string;
 };
 export function fileDraft(
 	editor: Composer,
 	slots: readonly DispatchSlot[],
-	{ key, contract, snapshot, roles }: FileIntent,
+	{ key, contract, snapshot, roles, mp4Profile }: FileIntent,
 	credentialRevision: number,
 	cleaning: CleaningSetting,
 ): DraftInput | null {
@@ -145,6 +145,7 @@ export function fileDraft(
 				: slot.stage.mime === "audio/wav"
 					? "wav"
 					: "image";
+		if (!profile) return null;
 		return {
 			...slot,
 			role,
@@ -153,7 +154,7 @@ export function fileDraft(
 			uploadContract: provider === "toapis" ? toapisUploadEndpoint(slot.stage.mime) : profile,
 		};
 	});
-	if (file !== editor.attachments.length) return null;
+	if (file !== editor.attachments.length || !inputs.every((slot) => slot !== null)) return null;
 	return {
 		provider,
 		model,

@@ -1,6 +1,10 @@
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { maxWavSentBytes } from "../../src/lib/shared/media-staging/limits";
+import {
+	maxMp4AttachedBytes,
+	maxMp4SentBytes,
+	maxWavSentBytes,
+} from "../../src/lib/shared/media-staging/limits";
 import type { BudgetEvent, GalleryPaths } from "./wav-budget-server";
 import { type WavSize, wavSizes } from "./wav-budgets";
 import { connectWavOwner, readStage, verifyStage, withWavListener } from "./wav-listener";
@@ -21,15 +25,17 @@ async function measureStage(
 	token: string,
 	directory: string,
 	path: string,
-	attachedBytes: WavSize,
+	fixture: WavSize | "mp4",
 	clean: boolean,
 	startWorkload: (client: Awaited<ReturnType<typeof connectWavOwner>>) => Promise<void>,
 	committed: () => void,
 ) {
 	const client = await connectWavOwner(origin, token, clean);
 	const file = Bun.file(path);
+	const attachedBytes = fixture === "mp4" ? maxMp4AttachedBytes : fixture;
+	const kind = fixture === "mp4" ? "video" : "audio";
 	if ((await stat(path)).size !== attachedBytes) throw new Error("Unexpected S2 attachment size.");
-	const draft = client.draft();
+	const draft = client.draft(kind);
 	const scratch = join(directory, "scratch", "av");
 	await startWorkload(client);
 	const start = performance.now();
@@ -37,19 +43,26 @@ async function measureStage(
 	const elapsedMs = performance.now() - start;
 	// A 200 only follows the awaited scratch commit. Tell the Gallery process immediately.
 	if (response.ok) committed();
-	const result = await readStage(response);
+	const result = await readStage(response, kind);
 	const { descriptor } = result;
-	const preparedBytes = clean ? 68 + 15 * 48_000 * 2 * 3 : attachedBytes;
+	const preparedBytes = descriptor.size;
+	const valid =
+		kind === "video"
+			? result.mp4?.duration === 15 &&
+				result.mp4.codec === "avc1" &&
+				result.mp4.audio === "aac-lc" &&
+				descriptor.generation === 1
+			: preparedBytes === (clean ? 68 + 15 * 48_000 * 2 * 3 : attachedBytes) &&
+				result.wav?.duration === 15 &&
+				result.wav.sampleRate === 48_000 &&
+				result.wav.bitsPerSample === 24 &&
+				result.wav.channels === 2;
 	if (
 		descriptor.draft !== draft.id ||
-		descriptor.size !== preparedBytes ||
+		!valid ||
 		descriptor.transform !== (clean ? "none" : "original") ||
 		result.enabled !== clean ||
 		result.revision !== (clean ? 0 : 1) ||
-		result.wav?.duration !== 15 ||
-		result.wav.sampleRate !== 48_000 ||
-		result.wav.bitsPerSample !== 24 ||
-		result.wav.channels !== 2 ||
 		!(await readdir(scratch)).includes(descriptor.handle)
 	)
 		throw new Error("Unexpected S2 prepared fixture.");
@@ -59,21 +72,22 @@ async function measureStage(
 	return {
 		attachedBytes,
 		preparedBytes,
-		withinSendLimit: preparedBytes <= maxWavSentBytes,
+		withinSendLimit: preparedBytes <= (kind === "video" ? maxMp4SentBytes : maxWavSentBytes),
 		elapsedMs,
 	};
 }
 
-async function measureWavRoute(
+async function measureStreamedRoute(
 	build: string,
 	directory: string,
 	path: string,
-	attachedBytes: WavSize,
+	fixture: WavSize | "mp4",
 	clean: boolean,
 	unit: number,
 	gallery?: GalleryPaths,
 ) {
 	return withWavListener(build, directory, async (listener) => {
+		const kind = fixture === "mp4" ? "video" : "audio";
 		let sample: Promise<Extract<BudgetEvent, { type: "measured" }>> | undefined;
 		let concurrent:
 			| {
@@ -90,7 +104,7 @@ async function measureWavRoute(
 				listener.token,
 				directory,
 				path,
-				attachedBytes,
+				fixture,
 				clean,
 				async (client) => {
 					if (!gallery) return;
@@ -100,7 +114,7 @@ async function measureWavRoute(
 					listener.send({ paths: gallery });
 					await verifying;
 					second = preparing.then(() => {
-						const draft = client.draft();
+						const draft = client.draft(kind);
 						const request = draft.start(bytes, Math.floor(bytes.length / 2));
 						void request.reply.catch(() => {});
 						concurrent = { request, discard: draft.discard };
@@ -116,7 +130,7 @@ async function measureWavRoute(
 			const measured = await sample;
 			if (concurrent) {
 				concurrent.request.finish();
-				await readStage(await concurrent.request.reply);
+				await readStage(await concurrent.request.reply, kind);
 				await concurrent.discard();
 			}
 			for (const kind of ["av", "source"])
@@ -124,6 +138,21 @@ async function measureWavRoute(
 					throw new Error("The S2 route left a scratch file.");
 			if (measured?.pid !== listener.pid || Boolean(measured.gallery) !== Boolean(gallery))
 				throw new Error("The S2 measurement did not come from the expected listener.");
+			if (gallery) {
+				const sample = measured.gallery;
+				if (
+					sample?.outcomes.join() !== "saved,saved,read,read,read,read,prepared" ||
+					sample.concurrency.transfers !== 2 ||
+					sample.concurrency.verifications !== 1 ||
+					sample.concurrency.reads !== 2 ||
+					!sample.concurrency.overlapped ||
+					sample.concurrency.preparationVerification !== 1 ||
+					!sample.concurrency.preparedDuringVerify
+				)
+					throw new Error(
+						`The S2 ${kind} scratch commit did not finish during D5 verification and both reads. ${JSON.stringify({ elapsedMs: route.elapsedMs, gallery: sample })}`,
+					);
+			}
 			return {
 				...route,
 				peakBytes: measured.maxRSS * unit,
@@ -137,7 +166,7 @@ async function measureWavRoute(
 	});
 }
 
-export type WavRouteMeasurement = Awaited<ReturnType<typeof measureWavRoute>>;
+export type WavRouteMeasurement = Awaited<ReturnType<typeof measureStreamedRoute>>;
 
 async function measureImageContention(
 	build: string,
@@ -167,7 +196,7 @@ if (import.meta.main) {
 			throw new Error("Invalid S2 image preparation measurement arguments.");
 		console.log(JSON.stringify(await measureImageContention(build, directory, path, unit)));
 	} else {
-		const size = wavSizes.find((bytes) => String(bytes) === sizeArg);
+		const size = sizeArg === "--mp4" ? "mp4" : wavSizes.find((bytes) => String(bytes) === sizeArg);
 		const unit = Number(unitArg);
 		const [png, adam7, saved] = gallery;
 		if (
@@ -175,6 +204,7 @@ if (import.meta.main) {
 			!directory ||
 			!path ||
 			!size ||
+			(size === "mp4" && (cleaning !== "clean" || gallery.length !== 3)) ||
 			(cleaning !== "clean" && cleaning !== "original") ||
 			(unit !== 1 && unit !== 1024) ||
 			(gallery.length !== 0 && gallery.length !== 3)
@@ -182,7 +212,7 @@ if (import.meta.main) {
 			throw new Error("Invalid S2 route measurement arguments.");
 		console.log(
 			JSON.stringify(
-				await measureWavRoute(
+				await measureStreamedRoute(
 					build,
 					directory,
 					path,

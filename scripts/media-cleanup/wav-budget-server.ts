@@ -118,7 +118,7 @@ export function createWavBudget(
 									await concurrentReceive.promise;
 									for (let tries = 0; !(await receivingBytes()); tries++) {
 										if (tries === 100)
-											throw new Error("The second receive did not overlap WAV preparation.");
+											throw new Error("The second receive did not overlap streamed preparation.");
 										await Bun.sleep(5);
 									}
 									const measured = await dispatch.during(write);
