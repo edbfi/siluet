@@ -5,7 +5,14 @@ import { type SQL, sql } from "drizzle-orm";
 import { SQLiteDialect } from "drizzle-orm/sqlite-core";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { referenceGif, referencePng } from "../../../../../tests/fixtures/reference-image";
-import { declareAvcSize, h264Aac, retimeClip } from "../../../../../tests/fixtures/video/mp4-boxes";
+import { addC2PrefixSei, c2Hevc, prefixSei } from "../../../../../tests/fixtures/video/c2-hevc";
+import {
+	afterFileType,
+	c2paBox,
+	declareAvcSize,
+	h264Aac,
+	retimeClip,
+} from "../../../../../tests/fixtures/video/mp4-boxes";
 import { webpFixtures } from "../../../../../tests/fixtures/webp";
 import { largeProfile, standardProfile } from "../../../shared/gallery/limits";
 import { providerKeyFilename } from "../../db/provider-key";
@@ -162,8 +169,12 @@ async function insert(id: string, state = "running") {
 			${now},${`${id}-task`},${now},${isVideo ? "[]" : null})`),
 	);
 }
-/** A running video job claimed with `limit` as Queue stores it: Seedance on ToAPIs, H3 Max on Poyo.ai. */
-async function insertVideo(id: string, model: "seedance-2-5" | "h3-max", limit: number | null) {
+/** A running video job with the Save limit Queue stores. */
+async function insertVideo(
+	id: string,
+	model: "seedance-2-5" | "seedance-2.5" | "h3-max",
+	limit: number | null,
+) {
 	const toapis = model === "seedance-2-5";
 	await installation.use((db) =>
 		db.run(sql`INSERT INTO image_job
@@ -1402,3 +1413,85 @@ test.each([
 		expect(posts).toBe(0);
 	},
 );
+
+test("C2 stays held without an issuer and cannot extend another model's Save profile", async () => {
+	media = () => new Response(addC2PrefixSei(c2Hevc()));
+	runtime = open();
+	await runtime.start();
+	await insertVideo("video-held", "seedance-2.5", 30);
+	await runtime.jobs.refresh("video-held");
+	await settle();
+	const restarted = await reopen({ c2ColourFor: () => "bt709" });
+	now += 10_000;
+	await insertVideo("video-other", "h3-max", 30);
+	await restarted.jobs.refresh("video-other");
+	await settle();
+	for (const id of ["video-held", "video-other"])
+		expect(await job(id)).toMatchObject({ save_hold: "unsupported", save_tries: 0 });
+	expect(await restarted.gallery.list()).toEqual([]);
+	expect(transfers).toEqual(["video-held", "video-other"]);
+	expect(posts).toBe(0);
+});
+
+test("C2 automatic Save reads a synthetic allowance only for the job it authorizes", async () => {
+	const bytes = afterFileType(addC2PrefixSei(c2Hevc()), c2paBox(128));
+	const unauthorized = "video-unclaimed";
+	const valid = "video-c2";
+	const malformed = "video-bad-array";
+	const incomplete = "video-truncated";
+	const refused = [unauthorized, malformed];
+	const ids = [valid, ...refused, incomplete];
+	const allowed = new Set(ids.filter((id) => id !== unauthorized));
+	const fixtures = new Map([
+		[malformed, addC2PrefixSei(c2Hevc(), prefixSei(15))],
+		[incomplete, bytes.subarray(0, -1)],
+	]);
+	media = (id) => new Response(fixtures.get(id) ?? bytes);
+	status = (id) =>
+		Response.json({
+			code: 200,
+			data: {
+				task_id: `${id}-task`,
+				status: "finished",
+				credits_amount: 456,
+				files: [{ file_type: "video", file_url: signed(id) }],
+			},
+		});
+	runtime = open({
+		c2ColourFor: (job) =>
+			allowed.has(job.id) &&
+			job.provider === "poyo" &&
+			job.model === "seedance-2.5" &&
+			job.operation === "text-to-video"
+				? "bt709"
+				: undefined,
+	});
+	await runtime.start();
+	for (const id of ids) {
+		now += 10_000;
+		await insertVideo(id, "seedance-2.5", 30);
+		await runtime.jobs.refresh(id);
+		await settle();
+	}
+	const restarted = await reopen();
+	expect(await restarted.gallery.list()).toHaveLength(1);
+	const saved = await restarted.gallery.openVideo(valid);
+	try {
+		expect(await saved?.handle.readFile()).toEqual(bytes);
+	} finally {
+		await saved?.handle.close();
+	}
+	for (const id of refused) {
+		expect(await job(id)).toMatchObject({ save_hold: "unsupported", save_tries: 0 });
+		expect(await summary(id)).toMatchObject({ library: "unsupported", retryable: false });
+		const row = await installation.use((db) =>
+			db.get<{ billing: string }>(sql`SELECT billing FROM image_job WHERE id=${id}`),
+		);
+		expect(row?.billing).toContain('"credits":"456"');
+	}
+	expect(await job(incomplete)).toMatchObject({ save_hold: null, save_tries: 1 });
+	expect((await leftovers()).filter((name) => name.endsWith(".part"))).toEqual([]);
+	expect(transfers).toEqual(ids);
+	expect(reads).toEqual(ids);
+	expect(posts).toBe(0);
+});

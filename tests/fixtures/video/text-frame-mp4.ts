@@ -58,25 +58,45 @@ export type ClipShape = {
 	fps: 24 | 60;
 };
 
-type BoundOverride = {
+export type BoundOverride = {
 	bytes?: number;
 	moovBytes?: number;
 	videoSamples?: number;
 	audioSamples?: number;
 };
 
-/** Repeat a one-second closed AVC GOP and author silent AAC-LC mono samples and their tables. */
+/** Uses the authored closed AVC GOP for the requested frame. */
 export async function writeTextFrameClip(
 	path: string,
 	shape: ClipShape,
 	overrides: BoundOverride = {},
 ) {
-	const { width, height, seconds, fps } = shape;
+	const { width, height, fps } = shape;
 	const source = Buffer.from(
 		await Bun.file(
 			join(import.meta.dir, "text-frames", `${width}x${height}-${fps}.mp4`),
 		).arrayBuffer(),
 	);
+	const fixture = await writeRepeatedVideoClip(path, source, shape, overrides);
+	return {
+		...fixture,
+		encoding: {
+			video: "AVC Constrained Baseline Level 4.2, 8-bit 4:2:0",
+			audio: `AAC-LC, mono, 48 kHz, ${fps === 60 ? 960 : 1024} PCM samples per access unit`,
+			colour: "Limited range, BT.709 matrix, unspecified primaries and transfer in SPS",
+		},
+	};
+}
+
+/** Repeat one closed one-second GOP, with optional per-sample NALs, and add silent AAC-LC. */
+export async function writeRepeatedVideoClip(
+	path: string,
+	source: Buffer,
+	shape: ClipShape,
+	overrides: BoundOverride,
+	samplePrefix?: Buffer,
+) {
+	const { seconds, fps } = shape;
 	const combined = fps === 60;
 	const frameLength = combined ? 960 : 1024;
 	const priming = combined ? 17 : 1;
@@ -84,10 +104,21 @@ export async function writeTextFrameClip(
 		overrides.audioSamples ?? Math.ceil((seconds * audioSampleRate) / frameLength) + priming;
 	const videoSamples = overrides.videoSamples ?? fps * seconds;
 	const stsz = payload(source, `${videoTrack}/${samplesTable}/stsz`);
-	const gop = payload(source, "mdat");
+	let gop = payload(source, "mdat");
 	const gopSizes = Array.from({ length: fps }, (_, i) => stsz.readUInt32BE(12 + i * 4));
 	if (stsz.readUInt32BE(8) !== fps || gopSizes.reduce((a, b) => a + b) !== gop.length)
 		throw new Error("The authored GOP must be one chunk of variable-sized samples.");
+	if (samplePrefix) {
+		let at = 0;
+		gop = Buffer.concat(
+			gopSizes.flatMap((size, index) => {
+				const sample = gop.subarray(at, at + size);
+				at += size;
+				gopSizes[index] += samplePrefix.length;
+				return [samplePrefix, sample];
+			}),
+		);
+	}
 	const videoSizes = Array.from({ length: videoSamples }, (_, i) => gopSizes[i % fps]);
 	const videoBytes = videoSizes.reduce((a, b) => a + b);
 	// A single long-window SCE with no scale-factor bands, then END. A zero spectral frame
@@ -163,11 +194,6 @@ export async function writeTextFrameClip(
 		moovBytes,
 		videoSamples,
 		audioSamples,
-		encoding: {
-			video: "AVC Constrained Baseline Level 4.2, 8-bit 4:2:0",
-			audio: `AAC-LC, mono, 48 kHz, ${frameLength} PCM samples per access unit`,
-			colour: "Limited range, BT.709 matrix, unspecified primaries and transfer in SPS",
-		},
 		encodedSampleBytes: videoBytes + audio.length,
 		paddingBytes: moovPadding + freeBytes,
 		...(await fileIdentity(path)),

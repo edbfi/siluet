@@ -274,8 +274,10 @@ function syncSamples(box: Box, samples: number) {
 
 function dependencies(box: Box, samples: number) {
 	check(box.data.length === 4 + samples, "sdtp layout");
-	for (const byte of box.data.subarray(4))
+	const flags = box.data.subarray(4);
+	for (const byte of flags)
 		check((byte & 0x30) !== 0x30 && (byte & 0x0c) !== 0x0c && (byte & 3) !== 3, "sdtp entries");
+	return flags;
 }
 
 export function checkInputSampleTables(stbl: Box[], samples: number) {
@@ -283,6 +285,7 @@ export function checkInputSampleTables(stbl: Box[], samples: number) {
 	const descriptions = new Map<string, number>();
 	const maps: Box[] = [];
 	let sync: Set<number> | undefined;
+	let sampleDependencies: Buffer | undefined;
 	for (const box of stbl) {
 		switch (box.type) {
 			case "sgpd": {
@@ -307,7 +310,7 @@ export function checkInputSampleTables(stbl: Box[], samples: number) {
 				singular.add(box.type);
 				fullBox(box, box.type === "ctts" ? 1 : 0);
 				if (box.type === "stss") sync = syncSamples(box, samples);
-				if (box.type === "sdtp") dependencies(box, samples);
+				if (box.type === "sdtp") sampleDependencies = dependencies(box, samples);
 				break;
 		}
 	}
@@ -320,5 +323,5 @@ export function checkInputSampleTables(stbl: Box[], samples: number) {
 		mapped.add(key);
 		groupMap(box, samples, descriptions.get(group) ?? 0);
 	}
-	return sync;
+	return { sync, sampleDependencies };
 }

@@ -40,6 +40,12 @@ export const movieRules: Rules = {
 	mp4a: { skip: 28, allow: ["esds", "btrt"] },
 };
 
+export const c2MovieRules: Rules = {
+	...movieRules,
+	stsd: { skip: 8, allow: ["avc1", "hvc1", "mp4a"] },
+	hvc1: { skip: 78, allow: ["hvcC", "colr", "fiel", "pasp", "btrt"] },
+};
+
 export const paddingBoxes = ["free", "skip", "wide"];
 export const removableMovieBoxes = new Set(["udta", "meta", "iods", ...paddingBoxes]);
 

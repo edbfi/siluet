@@ -6,6 +6,7 @@ import {
 	type TextFrameAllowance,
 	textFrameForAllowance,
 } from "../../providers/poyo/text-frame-qualification";
+import type { C2Colour } from "./hevc-vui";
 
 // Gallery's video acceptance limits (D6).
 export { videoByteLimit } from "../../../shared/video-studio/frame-limits";
@@ -63,11 +64,19 @@ export const mp4InputSampleLimit = 900;
 
 export type Mp4InputProfile = { kind: "mp4-input"; layout: "original" | "cleaned" };
 export type VideoProfile =
-	| { kind: "save"; bounds: SaveBounds; frameAllowance?: FrameAllowance }
+	| { kind: "save"; bounds: SaveBounds; frameAllowance?: FrameAllowance; c2Colour?: C2Colour }
 	| Mp4InputProfile;
 
-export function saveProfile(seconds: number | null, frameAllowance?: FrameAllowance): VideoProfile {
-	return { kind: "save", bounds: saveBounds(seconds), frameAllowance };
+/** The optional C2 colour comes from a verified, server-side claim. */
+export function saveProfile(
+	seconds: number | null,
+	frameAllowance?: FrameAllowance,
+	c2Colour?: C2Colour,
+): VideoProfile {
+	const bounds = saveBounds(seconds);
+	return (c2Colour === "bt709" || c2Colour === "hlg") && seconds === 30
+		? { kind: "save", bounds, c2Colour }
+		: { kind: "save", bounds, frameAllowance };
 }
 
 export function inputPictureFits(width: number, height: number) {

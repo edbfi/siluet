@@ -25,7 +25,7 @@
 	"releasedSave": "unsupported-profile",
 	"c2": {
 		"outcome": "held",
-		"reason": "The approved hvcC profile requires only VPS, SPS and PPS arrays.",
+		"reason": "The revised four-array profile passes offline. Production admission still requires claim, delivery and hosted qualification.",
 		"arrayTypes": [32, 33, 34, 39],
 		"extraArrayOffset": 7872692,
 		"extraArrayCompleteness": 0,
@@ -71,7 +71,8 @@
 	"independentInspection": {
 		"tool": "ffprobe version 9.1",
 		"observations": "One hvc1 Main 10 video stream, 1920 × 1080, 97 frames at 24 fps, 10-bit 4:2:0 and limited-range BT.709. No audio stream.",
-		"productionComparison": "Released D6 refused the sample entry. Agreement with a revised C2 verifier awaits offline reinspection."
+		"productionComparison": "Released D6 refused the sample entry. On 2026-12-13 the SHA-256-matched original passed the revised verifier only with the synthetic BT.709 allowance. The stream lasts 4.041667 s. The movie and edit list present 4,042 ticks at 1,000 Hz, matching Save's 4.042 s.",
+		"offlineReinspection": "ffprobe 9.1 and FFmpeg trace_headers confirmed the stream profile, untiled pictures and limited-range BT.709 VUI. An independent byte check confirmed the matching nclx tuple, four arrays and one layer-0 prefix SEI with temporal ID 0, the recorded type and lengths, no escapes and exactly one trailing 0x80 byte."
 	},
 	"billingBasis": "Finished status credits_amount. Wallet movement was not measured."
 }
