@@ -4155,9 +4155,9 @@
 					"contract": "documented",
 					"sources": ["minimax-h3"],
 					"d4": "declared",
-					"variant": "Multimodal image/video/audio refs. Lite requires specific ratio on multimodal input; other variants default to adaptive there; frame tasks set adaptive. Catalog and guide list all four; current China artifacts only include standard and Max. Standard offers 2K/768p. Highspeed, Lite and Max list 480P/768P. Standard, Highspeed and Lite run 4–15s, Max 5–15s.",
+					"variant": "Standard offers 2K/768p. Highspeed, Lite and Max offer 480P/768P. Max adds 1080P, which rejects watermark=true. Duration is 4–15s except on Max (5–15s). Frames follow the input ratio. Image/video/audio references default to adaptive except on Lite, which requires a specific ratio. Max follows a lone reference image even with an explicit ratio. On Max, setting disable_nsfw=true or omitting it disables prompt expansion.",
 					"gaps": [
-						"Shared response section says model always MiniMax-H3 despite exact request variant IDs. Preserve submitted model independently. Max with disable_nsfw=true also disables prompt expansion."
+						"Shared response docs give MiniMax-H3 as an example. Match model to the exact submitted variant ID. The 2026-11-22 listings show all four globally and only standard and Max in China. Account and regional eligibility for disable_nsfw=false remains unknown."
 					]
 				},
 				{
@@ -4491,9 +4491,9 @@
 					],
 					"contract": "documented",
 					"sources": ["veo3-official"],
-					"variant": "Case-sensitive official IDs. First-frame image_urls and style/asset referenceImages compete, first-frame input wins. metadata.lastFrame for interpolation; native metadata controls include personGeneration, generateAudio and seed. 4/6/8s. Official lite listed as 720p.",
+					"variant": "Case-sensitive official IDs. All three offer 720p and 1080p. Only quality and fast also offer 4k. Durations are 4/6/8s. 1080p, 4k and metadata.referenceImages typically require 8s. The first image_urls entry takes precedence over metadata.referenceImages and is required for metadata.lastFrame. Optional top-level seed must be a positive integer. metadata.sampleCount accepts 1–4 (default 1). metadata.generateAudio defaults to true on quality and fast, false on lite.",
 					"gaps": [
-						"Shared page does not resolve compatible resolutions or reference modes for every official variant. Person-generation safety setting is distinct from D4."
+						"Shared page does not specify every combination of resolution, duration and reference mode by variant. metadata.personGeneration is distinct from D4."
 					]
 				},
 				{
