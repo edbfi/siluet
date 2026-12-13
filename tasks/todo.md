@@ -17,6 +17,7 @@
 
 Order and gates: [plan](plan.md), [D11](../docs/decisions.md#d11--v010-waits-for-full-d2-coverage). The owner moved the release to full D2 coverage on 2026-11-26.
 
+- [ ] [Gallery originals](../docs/SPEC-gallery-originals.md) · Verify thumbnail-only browsing, offline export and ranged playback, independent capture and recovery, then reassess coverage against the qualified paths.
 - [x] The #71 follow-ups are merged: the Download link's pending state and read-slot wait, `send()` across an early remount and with a `Request` body, key rotation on sign-in, and Gallery's can't-play note in WebKit. In Firefox, the forty-tab restore journey passes, and so does the Image Studio mobile-menu journey under parallel load.
 - [x] Council approved the [catalog engine](../docs/SPEC-catalog-engine.md). The engine and its [coverage report](../docs/catalog-engine-inventory.md) are in use. The full D2 coverage gate below remains open.
 - [ ] Each Phase 3 module has a council-confirmed spec and merges with verified Save in the built app:
