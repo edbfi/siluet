@@ -30,7 +30,10 @@ import { poyoLayerEvidence } from "../../src/lib/server/providers/poyo/layer-evi
 import { measuredSaves } from "../../src/lib/server/providers/poyo/measured-saves";
 import { retiredPoyoVideoPages } from "../../src/lib/server/providers/poyo/retired-video";
 import { wanGuidanceMaker } from "../../src/lib/server/providers/poyo/wan-guidance";
-import { seedancePricingGuide } from "../../src/lib/server/providers/toapis/flash-edit";
+import {
+	seedancePricingGuide,
+	videoUploadGuide,
+} from "../../src/lib/server/providers/toapis/flash-edit";
 import {
 	assertKlingInventoryPins,
 	type KlingModel,
@@ -704,7 +707,13 @@ export function committedBaseline(): Baseline {
 			kind: "toapis-guide",
 			url: seedancePricingGuide.url,
 			sha256: seedancePricingGuide.sha256,
-			note: "G11d Flash public-source edit preauthorization and actual token settlement",
+			note: "G11d Flash edit preauthorization and actual token settlement",
+		},
+		{
+			kind: "toapis-guide",
+			url: videoUploadGuide.url,
+			sha256: videoUploadGuide.sha256,
+			note: "G11d Flash measured edit source upload and receipt",
 		},
 		{
 			kind: "toapis-guide",

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { fileDispatchLimit } from "../../../shared/activity/activity";
 import { maxReferenceSlots } from "../../../shared/image-studio/references";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
+import { isFlashEditKey } from "../../../shared/media-catalog/registry";
 import type { ProviderId } from "../../../shared/providers/connections";
 import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-references";
 import type { OwnerScope } from "../media-staging/stages";
@@ -26,7 +27,7 @@ type Batch = {
 	credentialRevision: number;
 	files: ReturnType<typeof draftIdentity>["files"];
 	copies: Map<number, Copy>;
-	/** Mini replacements must not revive any earlier receipt, even after
+	/** Mini and Flash replacements must not revive any earlier receipt, even after
 	 * a failed replacement. Discard retired URLs and keep only batch-local hashes. */
 	receiptHashes?: Set<string>;
 };
@@ -165,6 +166,10 @@ export function createDraftBatches(maxComposers: number, now = Date.now) {
 		const { fingerprint, files } = draftIdentity(draft);
 		if (composer.target?.fingerprint !== fingerprint) {
 			const family = familyOf(draft);
+			const { provider, model, route, operation } = draft;
+			const trackUrls =
+				seedanceReferenceKind(draft) === "video" ||
+				isFlashEditKey({ provider, model, route, operation });
 			composer.target =
 				composer.open?.fingerprint === fingerprint
 					? composer.open
@@ -177,8 +182,7 @@ export function createDraftBatches(maxComposers: number, now = Date.now) {
 							credentialRevision: draft.credentialRevision,
 							files,
 							copies: new Map(),
-							receiptHashes:
-								files.length && seedanceReferenceKind(draft) === "video" ? new Set() : undefined,
+							receiptHashes: files.length && trackUrls ? new Set() : undefined,
 						};
 		}
 		composer.proposal = undefined;

@@ -139,11 +139,13 @@ export async function prepareMp4(
 		cleanedPath,
 		audio,
 		mini,
+		flash,
 		stage,
 	}: {
 		cleanedPath?: string;
 		audio?: true;
 		mini?: true;
+		flash?: true;
 		/** S2 owns the exclusive destination and hashes the intended bytes before disk verification. */
 		stage?: {
 			source: BigIntStats;
@@ -171,7 +173,7 @@ export async function prepareMp4(
 				before.ctimeNs !== stage.source.ctimeNs)
 		)
 			throw new ChangedVideoSource();
-		const profile: Mp4InputProfile = { kind: "mp4-input", layout: "original", audio, mini };
+		const profile: Mp4InputProfile = { kind: "mp4-input", layout: "original", audio, mini, flash };
 		check(before.isFile(), "video source must be a regular file");
 		const movie = await readVideoFile(source, profile, checkDeadline);
 		const track = movie.tracks.find((track) => track.avc);

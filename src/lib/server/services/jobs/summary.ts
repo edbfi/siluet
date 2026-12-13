@@ -188,7 +188,7 @@ function fileStopMessage(
 					: references === "audio" || references === "source" || references === "video"
 						? uploadLabel(slot)
 						: slotLabel(slot, sources, references ? "reference image" : "reference");
-			return `${capitalised(name)} changed on this computer after Review, so nothing more was sent.`;
+			return `${capitalised(name)} changed or could not be read after Review, so nothing more was sent.`;
 		}
 		case "duplicate":
 			return `The upload for ${slotName(slot)} returned the same link as ${slotName(job.file_other_slot)}, so the ${what} was not sent.`;
@@ -476,7 +476,7 @@ export function summarizeJob(
 		video &&
 		!!job.file_phase &&
 		job.provider === "toapis" &&
-		job.model === seedanceEditOperation.key.model &&
+		(job.model === seedanceEditOperation.key.model || job.model === flashEditOperation.key.model) &&
 		mediaKind(job, video) === "source";
 	const localVideos = video && !!job.file_phase && mediaKind(job, video) === "mini-video";
 	const localWav = video && !!job.file_phase && mediaKind(job, video) === "mini-image-audio";

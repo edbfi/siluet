@@ -5,25 +5,33 @@ import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
+import { flashEditOperation } from "../../../shared/media-catalog/registry";
 import type { ProviderId } from "../../../shared/providers/connections";
 import { draftAssignments } from "../../db/draft-batch";
 import { imageJobStore } from "../../db/image-job-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import type { UploadOutcome } from "../../providers/file-upload";
 import type { RecordInput } from "../diagnostics/redaction";
-import { createDraftBatches } from "./draft-batches";
+import { createScratchPool } from "../media-staging/scratch";
+import { createStages } from "../media-staging/stages";
+import { createDraftBatches, type DraftScope } from "./draft-batches";
 import { createDraftClaims } from "./draft-claim";
 import { createDraftDispatch } from "./draft-dispatch";
 import { draftIdentity, type ResolvedDraft } from "./draft-identity";
 import { createDraftLine } from "./draft-line";
+import { flashMp4Profile } from "./local-mp4";
+import type { FileDispatch } from "./request";
 import { orderedBody, parsedRequest } from "./request.fixture";
-import { openTestStages } from "./stages.fixture";
 
 const owner = "runtime";
 const now = () => time;
 let time: number;
 let db: RuntimeInstallation;
-let stages: Awaited<ReturnType<typeof openTestStages>>;
+let stages: ReturnType<typeof createStages>;
+let imageDirectory: string;
+let clipDirectory: string;
+let pauseRead: (() => Promise<void>) | undefined;
+let posts: string[];
 let claims: ReturnType<typeof createDraftClaims>;
 let batches: ReturnType<typeof createDraftBatches>;
 let line: ReturnType<typeof createDraftLine>;
@@ -68,7 +76,14 @@ const gate = (provider: ProviderId, until: number) =>
 beforeEach(async () => {
 	time = 100;
 	db = await openRuntimeInstallation(await createOwnerDirectory());
-	stages = await openTestStages(db, { buffers: 6 });
+	const pool = createScratchPool(db);
+	await pool.reclaim();
+	const image = await pool.scope("image");
+	const streamed = await pool.streamed();
+	imageDirectory = image.directory;
+	clipDirectory = streamed.directory;
+	pauseRead = undefined;
+	stages = createStages(image, { buffers: 6, streamed, pace: async () => pauseRead?.() });
 	batches = createDraftBatches(10, now);
 	claims = createDraftClaims(db, stages, owner, batches, now);
 	await db.use((tx) =>
@@ -79,6 +94,7 @@ beforeEach(async () => {
 	loseAcknowledgement = false;
 	afterRead = undefined;
 	events = [];
+	posts = [];
 	uploads = [];
 	submissions = [];
 	balances = [];
@@ -86,7 +102,8 @@ beforeEach(async () => {
 	response = async () => ready(String(uploads.length));
 	line = createDraftLine(db, owner, batches, claims, (j) => scheduled.push(j.id), {
 		now,
-		pin: async () => async () => {
+		pin: async () => async (url) => {
+			posts.push(url);
 			throw new Error("Unexpected transport");
 		},
 		record: (event) => events.push(event),
@@ -159,6 +176,11 @@ async function request(provider: ProviderId = "poyo", sizes = [3]) {
 		cleaning: { enabled: true, revision: 1 },
 		slots,
 	};
+	return prepareClaim(scope, draft, live);
+}
+
+function prepareClaim(scope: DraftScope, draft: ResolvedDraft, live: FileDispatch) {
+	const { provider, slots } = draft;
 	function review() {
 		const result = batches.review(scope, draft);
 		if (typeof result === "string") throw new Error(result);
@@ -368,7 +390,7 @@ test.each([false, true])(
 	"verify every stage at grant and on entry to the buffer, changed after first send %j",
 	async (later) => {
 		const input = await (await request("poyo", [2, 3]))("job");
-		const path = join(stages.directory, input.live.files[1].stage.handle);
+		const path = join(imageDirectory, input.live.files[1].stage.handle);
 		const change = () => writeFile(path, new Uint8Array([9, 9, 9]));
 		if (later)
 			response = async () => {
@@ -388,6 +410,135 @@ test.each([false, true])(
 		});
 	},
 );
+
+async function waitingFlash() {
+	await gate("toapis", 10_000);
+	const scope = { owner: "owner", session: "session", composer: "flash", revision: 1 };
+	const mode = {
+		revision: 1,
+		rotated: false,
+		width: 854,
+		height: 480,
+		mp4: { duration: 4, width: 854, height: 480, codec: "avc1", flash: true },
+	} as const;
+	const bytes = new Uint8Array(32).fill(7);
+	const stage = await stages.put(
+		{ ...scope, draft: crypto.randomUUID() },
+		{
+			...mode,
+			mime: "video/mp4",
+			transform: "none",
+			size: bytes.length,
+			async write(file) {
+				await file.writeFile(bytes);
+				return createHash("sha256").update(bytes).digest("hex");
+			},
+		},
+	);
+	const slot = {
+		kind: "file",
+		role: "reference_video",
+		attachment: "source",
+		stage,
+		mode,
+		profile: flashMp4Profile.id,
+		uploadContract: flashMp4Profile.id,
+	} as const;
+	const draft: ResolvedDraft = {
+		...flashEditOperation.key,
+		credentialRevision: 1,
+		contract: null,
+		prompt: "Change the sky",
+		options: { resolution: "720p", generate_audio: false },
+		cleaning: { enabled: true, revision: 1 },
+		slots: [slot],
+	};
+	const claim = prepareClaim(scope, draft, {
+		input: { provider: "toapis" },
+		video: "toapis",
+		slots: [slot],
+		files: [{ position: 1, stage }],
+		accepts: () => true,
+		build: () => null,
+	});
+	const input = await claim("flash");
+	await line.add(input);
+	expect(await job("flash")).toMatchObject({ file_phase: "waiting" });
+	return { stage, batch: input.batch, claim };
+}
+
+test("a Flash clip changed while waiting gets no upload grant or POST", async () => {
+	const { stage, batch, claim } = await waitingFlash();
+	await line.add(await claim("share"));
+	await writeFile(join(clipDirectory, stage.handle), new Uint8Array(stage.size));
+	await gate("toapis", 0);
+	await line.wake();
+	await idle();
+	expect(posts).toEqual([]);
+	expect(await assignments("flash")).toMatchObject([
+		{ granted_to: null, granted_at: null, attempts: 0, outcome: "cancelled" },
+	]);
+	for (const id of ["flash", "share"])
+		expect(await job(id)).toMatchObject({
+			dispatch_started_at: null,
+			file_phase: "unsent",
+			file_stop: "stage-changed",
+			file_stop_slot: 1,
+		});
+	expect(await claims.transfer({ batch, file: 1, copy: 1 })).toBeUndefined();
+	expect(events.map((e) => e.type)).toEqual(["upload.failed"]);
+});
+
+async function pauseFlashCheck() {
+	const reading = Promise.withResolvers<void>();
+	const resume = Promise.withResolvers<void>();
+	pauseRead = async () => {
+		pauseRead = undefined;
+		reading.resolve();
+		await resume.promise;
+	};
+	await gate("toapis", 0);
+	await line.wake();
+	await reading.promise;
+	return resume.resolve;
+}
+
+test("a failed Flash check releases its reservation even if the gate closed meanwhile", async () => {
+	const { stage } = await waitingFlash();
+	const resume = await pauseFlashCheck();
+	try {
+		await gate("toapis", 10_000);
+		await writeFile(join(clipDirectory, stage.handle), new Uint8Array(stage.size));
+	} finally {
+		resume();
+	}
+	await idle();
+	expect(await job("flash")).toMatchObject({
+		file_stop: "stage-changed",
+		dispatch_started_at: null,
+	});
+	expect(posts).toEqual([]);
+});
+
+test("a Flash check lets the other provider run and rechecks the credential before granting", async () => {
+	const { batch } = await waitingFlash();
+	const image = await (await request())("image");
+	const resume = await pauseFlashCheck();
+	try {
+		await line.add(image);
+		await until(() => scheduled.includes("image"));
+		expect(await job("flash")).toMatchObject({ file_phase: "waiting", dispatch_started_at: null });
+		await db.use((tx) =>
+			tx.run(sql`UPDATE provider_credential SET revision=2 WHERE provider='toapis'`),
+		);
+	} finally {
+		resume();
+	}
+	await idle();
+	expect(await job("flash")).toMatchObject({ file_stop: "key-changed", dispatch_started_at: null });
+	expect(await claims.transfer({ batch, file: 1, copy: 1 })).toBeUndefined();
+	expect(posts).toEqual([]);
+});
 
 test("shutdown drains one active shared upload and interrupts a waiting reservation", async () => {
 	const held = Promise.withResolvers<UploadOutcome>();

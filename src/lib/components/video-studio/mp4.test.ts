@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { measuredReview, mp4Summary, overMiniDuration } from "./mp4.ts";
+import { flashEditBlocked, measuredReview, mp4Summary, overMiniDuration } from "./mp4.ts";
 
 const clip = (numerator: string, denominator = "1") => ({
 	copy: { mp4: { miniDuration: { numerator, denominator } } },
@@ -54,4 +54,22 @@ test("a longer counted timeline stays visible when playback rounds to the same m
 	expect(
 		mp4Summary({ ...facts, miniDuration: { numerator: "4", denominator: "2" } }, 5000),
 	).not.toContain("counted");
+});
+
+test("Flash requires current evidence and both edit acceptances before offering any consent", () => {
+	const review = {
+		blockers: [],
+		terms: "Accept Save limits",
+		acceptance: "Accept unknown total",
+		evidence: { url: "https://example.com/pricing", date: "2026-12-11" },
+	};
+	expect(flashEditBlocked(review)).toBeFalse();
+	expect(flashEditBlocked({ ...review, blockers: ["Pricing evidence changed"] })).toBeTrue();
+	expect(flashEditBlocked({ ...review, evidence: undefined })).toBeTrue();
+	expect(flashEditBlocked({ ...review, terms: " " })).toBeTrue();
+	expect(flashEditBlocked({ ...review, acceptance: undefined })).toBeTrue();
+});
+
+test("a pending Flash clip can open measured Review without final terms", () => {
+	expect(flashEditBlocked({ provisional: true, blockers: [] })).toBeFalse();
 });

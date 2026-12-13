@@ -1,5 +1,8 @@
 import { slotPlaceholder } from "../../../shared/image-studio/file-edit";
-import { seedanceEditOperation as edit } from "../../../shared/media-catalog/registry";
+import {
+	seedanceEditOperation as edit,
+	flashEditOperation,
+} from "../../../shared/media-catalog/registry";
 import {
 	type Mp4Facts,
 	type Mp4StageDescriptor,
@@ -9,9 +12,17 @@ import { parseVideo } from "../../../shared/video-studio/request";
 import { saveDisclosure } from "../../../shared/video-studio/save-profile";
 import { seedanceRequest } from "../../../shared/video-studio/seedance";
 import { assetReviewDisclosure } from "../../../shared/video-studio/seedance-review";
-import { editChargeDisclosure } from "../../../shared/video-studio/source-edit";
+import {
+	editChargeDisclosure,
+	flashTotalAcceptance,
+} from "../../../shared/video-studio/source-edit";
 import { isRecord } from "../../providers/connection-check";
 import { usableUploadUrl } from "../../providers/file-upload";
+import {
+	flashEditProvenance,
+	flashPricingReference,
+	videoUploadGuide,
+} from "../../providers/toapis/flash-edit";
 import { toapisVideoSubmitUrl } from "../../providers/toapis/video";
 import {
 	inputPictureFits,
@@ -42,6 +53,26 @@ export function localEditProfile(audio: boolean) {
 	};
 }
 
+export const flashMp4Profile = {
+	id: "flash-mp4-avc1-video-only-v1",
+	disclosures: [
+		...(flashEditProvenance ? [flashEditProvenance] : []),
+		`Siluet sends the measured clip through ToAPIs’ separate video upload endpoint (guide read ${videoUploadGuide.accessed}, ${videoUploadGuide.sha256.slice(0, 7)}). The receipt identifies the upload but cannot verify the bytes or duration ToAPIs later processes.`,
+		"ToAPIs receives your prompt and one video-only H.264 MP4 lasting 4–15 seconds. The edit follows the source duration. A 15-second source and its matching edit account for 30 seconds of media.",
+		assetReviewDisclosure,
+		"An interrupted upload may leave an extra copy under your ToAPIs account’s retention rules. ToAPIs documents 2–30 seconds per MP4 or MOV, 50 MB per file and a separate 100 MiB preparation ceiling.",
+		"ToAPIs chooses adaptive framing. Exact output dimensions, input codec support and the result count are unverified. Gallery accepts a single clip within 1,920 px per edge, 2,073,600 pixels overall, 64 MiB per file and a 4 MiB movie box.",
+		saveDisclosure(flashEditOperation) as string,
+		"The one-second rounding allowance applies only to the result. The source measurement cannot predict the duration ToAPIs measures or bills, the deposit, token usage or final charge.",
+		editChargeDisclosure,
+		"Siluet sends disable_nsfw: false. ToAPIs keeps filtering enabled for restricted accounts and regions.",
+	],
+	evidence: flashPricingReference,
+	terms:
+		"I agree to send this MP4 to ToAPIs. I accept the risk of a charge if adaptive framing, the unstated result count or Gallery’s limits prevent saving the edit.",
+	acceptance: flashTotalAcceptance,
+};
+
 export function clipDisclosure(stage: Mp4StageDescriptor, facts?: Mp4Facts, label = "Source clip") {
 	if (!facts) return ["Siluet will measure the source clip when preparation finishes."];
 	const original = stage.transform === "original";
@@ -58,10 +89,16 @@ export function clipDisclosure(stage: Mp4StageDescriptor, facts?: Mp4Facts, labe
 	];
 }
 
-export function measuredClip(facts: Mp4Facts, audio = false, mini = false) {
+export function measuredClip(
+	facts: Mp4Facts,
+	audio = false,
+	profile: "standard" | "mini" | "flash" = "standard",
+) {
+	const mini = profile === "mini";
 	const { width, height, duration, codec } = facts;
 	return (
 		codec === "avc1" &&
+		(facts.flash === true) === (profile === "flash") &&
 		(facts.audio === undefined || (audio && facts.audio === "aac-lc")) &&
 		Number.isInteger(width) &&
 		Number.isInteger(height) &&
@@ -79,7 +116,7 @@ export function mp4Slots(stage: Mp4StageDescriptor) {
 	} as const;
 }
 
-// Only the standard edit may replace its single reference_video link with a staged clip.
+// Reuse the edit parser for the closed wire shape. File admission is separately gated.
 export function parseLocalMp4(value: unknown, action: "review" | "submit") {
 	if (!isRecord(value) || !isRecord(value.draft)) return null;
 	const { frames, ...draft } = value.draft;
@@ -89,21 +126,33 @@ export function parseLocalMp4(value: unknown, action: "review" | "submit") {
 	const stage = parseMp4StageDescriptor(slot.stage);
 	if (!stage || stage.generation === undefined) return null;
 	const input = parseVideo({ ...value, draft: { ...draft, frames: frame(placeholder) } });
-	if (!input || input.operation !== edit || !("video_with_roles" in input.body)) return null;
-	if (action === "review" ? input.acceptTerms || "token" in value : typeof input.token !== "string")
+	if (
+		!input ||
+		(input.operation !== edit && input.operation !== flashEditOperation) ||
+		!("video_with_roles" in input.body)
+	)
+		return null;
+	const flash = input.operation === flashEditOperation;
+	const unknownAccepted = "acceptUnknown" in input && input.acceptUnknown === true;
+	if (
+		action === "review"
+			? input.acceptTerms || unknownAccepted || "token" in value
+			: typeof input.token !== "string"
+	)
 		return null;
 	const { prompt, resolution, generate_audio } = input.body;
 	return {
 		mp4: true,
-		key: edit.key,
-		input: { provider: "toapis", model: edit.key.model },
+		flash,
+		key: input.operation.key,
+		input: { provider: "toapis", model: input.operation.key.model },
 		draft: { prompt, resolution, generate_audio },
 		body: input.body,
 		options: input.options,
 		...mp4Slots(stage),
 		token: input.token,
 		acceptTerms: input.acceptTerms,
-		acceptUnknown: input.acceptTerms,
+		acceptUnknown: flash ? unknownAccepted : input.acceptTerms,
 	} as const;
 }
 export type LocalMp4Request = NonNullable<ReturnType<typeof parseLocalMp4>>;
@@ -116,7 +165,11 @@ export function localMp4Send(live: LocalMp4Request, business: string): FileDispa
 			new URL(url).hostname.replace(/\.$/, "") === placeholderHost
 		)
 			return null;
-		const parsed = seedanceRequest(edit, { ...live.draft, frames: frame(url) }, live.draft.prompt);
+		const parsed = seedanceRequest(
+			live.flash ? flashEditOperation : edit,
+			{ ...live.draft, frames: frame(url) },
+			live.draft.prompt,
+		);
 		return parsed ? ({ url: toapisVideoSubmitUrl, body: parsed.body, business } as const) : null;
 	};
 	return {

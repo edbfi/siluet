@@ -27,7 +27,11 @@ import { type ClaimTarget, studioComposer } from "#lib/components/studio/compose
 import DerivedVideoFields from "#lib/components/video-studio/DerivedVideoFields.svelte";
 import KeyframeFields from "#lib/components/video-studio/KeyframeFields.svelte";
 import Mp4Source from "#lib/components/video-studio/Mp4Source.svelte";
-import { measuredReview, overMiniDuration } from "#lib/components/video-studio/mp4.ts";
+import {
+	flashEditBlocked,
+	measuredReview,
+	overMiniDuration,
+} from "#lib/components/video-studio/mp4.ts";
 import PoyoFrameFields from "#lib/components/video-studio/PoyoFrameFields.svelte";
 import VideoReferenceFields, {
 	referenceHelpIds,
@@ -72,7 +76,10 @@ import {
 	expandToapisVideoComposerRows,
 	expandVideoComposerRows,
 } from "#lib/shared/media-catalog/video-cells-projection.ts";
-import { miniMp4ProfileHeader } from "#lib/shared/media-staging/descriptor.ts";
+import {
+	flashMp4ProfileHeader,
+	miniMp4ProfileHeader,
+} from "#lib/shared/media-staging/descriptor.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
 import { consumePrefill } from "#lib/shared/prompts/consume-prefill.ts";
 import { utcTime } from "#lib/shared/providers/inventory.ts";
@@ -203,12 +210,15 @@ const canAttachVideos = $derived(data.localMiniMp4Qualified && seedanceReference
 const localVideo = $derived(canAttachVideos && referenceType === "files");
 const localReferenceFiles = $derived(localReferences || localWav || localVideo);
 let referenceFiles = $state<(File | null)[]>([null]);
-// Operation identity excludes Flash, and a derived row can have the edit set aside.
+const offersFlashEdit = $derived(data.flashEditAvailable || data.localFlashMp4Qualified);
+const flashEdit = $derived(!derivedRow && operation === flashEditOperation);
+const localFlash = $derived(flashEdit && data.localFlashMp4Qualified);
 const localMp4 = $derived(
-	data.localMp4Qualified && !derivedRow && operation === seedanceEditOperation,
+	localFlash || (data.localMp4Qualified && !derivedRow && operation === seedanceEditOperation),
 );
 let sourceFile = $state<File | null>(null);
-const usesMp4 = $derived(localMp4 && !!sourceFile);
+// Flash has no link fallback, even before attachment or after removal.
+const usesMp4 = $derived(localFlash || (localMp4 && !!sourceFile));
 const localFiles = $derived(
 	localMp4 ? [sourceFile] : localReferenceFiles ? referenceFiles : frameFiles,
 );
@@ -245,11 +255,16 @@ const localCopies = new LocalCopies(
 	() => data.cleaning,
 	() => (localWav || localMp4 || localVideo ? "" : localFrameLimit),
 	() => (localMp4 || localVideo ? "video" : localWav ? "audio" : "image"),
-	(): Record<string, string> => (localVideo ? { [miniMp4ProfileHeader]: "1" } : {}),
+	(): Record<string, string> =>
+		localFlash
+			? { [flashMp4ProfileHeader]: "1" }
+			: localVideo
+				? { [miniMp4ProfileHeader]: "1" }
+				: {},
 );
 const canReviewFiles = $derived(
 	localFiles.every((file, index) => {
-		if (!file) return !localVideo;
+		if (!file) return !localVideo && !localFlash;
 		const copy = localCopies.at(index + 1);
 		return copy?.file === file && !!reviewSlot(copy);
 	}),
@@ -298,7 +313,6 @@ const derivedOperationsOf = (provider: QueueKey["provider"], model: string) =>
 		.map((row) => row.key.operation);
 const provider = $derived(derivedRow?.key.provider ?? operation.key.provider);
 const poyo = $derived(provider === "poyo");
-const flashEdit = $derived(!derivedRow && operation === flashEditOperation);
 const derivedToapisFrames = $derived(!poyo && !!derivedRow?.frames?.length);
 const model = $derived(releasedModels.find((entry) => entry.id === operation.modelId));
 const title = $derived(
@@ -424,7 +438,7 @@ const acceptedReview = $derived(
 		? acceptChargeRisk && (reviewed.quote.status !== "unknown" || acceptTerms)
 		: acceptTerms,
 );
-const flashTermsMissing = $derived(flashEdit && !(reviewed?.terms && reviewed.acceptance));
+const flashBlocked = $derived(flashEdit && !!reviewed && flashEditBlocked(reviewed));
 let pending = $state(false);
 let notice = $state("");
 // The exact body of a Queue whose outcome is unknown. Expiry and edits keep it for a byte-for-byte retry.
@@ -530,7 +544,7 @@ const cancelPrefill = consumePrefill<NonNullable<PageProps["data"]["prefill"]>>(
 		const saved = prefill && "draft" in prefill ? prefill : null;
 		const key = saved?.model ?? releasedVideoOperations[0].key;
 		operation =
-			data.flashEditAvailable && isFlashEditKey(key)
+			offersFlashEdit && isFlashEditKey(key)
 				? flashEditOperation
 				: (find(key.model, key.operation, key.provider) ?? releasedVideoOperations[0]);
 		if (saved?.derived) {
@@ -592,6 +606,11 @@ const firstFrame = $derived(data.firstFrameGuidance.get(reviewOnly?.model ?? cur
 const reviewOnlyFraming = $derived(
 	reviewOnly?.provider === "poyo" ? firstFrame?.reviewDetail : undefined,
 );
+const flashModel = $derived(
+	offersFlashEdit &&
+		provider === flashEditOperation.key.provider &&
+		currentModel === flashEditOperation.key.model,
+);
 const queueOperationChoices = $derived([
 	...(derivedRow && (!poyo || !shippedPoyo.has(derivedRow.key.model))
 		? []
@@ -600,9 +619,7 @@ const queueOperationChoices = $derived([
 		value,
 		label: data.operationNames[value],
 	})),
-	...(data.flashEditAvailable &&
-	provider === flashEditOperation.key.provider &&
-	currentModel === flashEditOperation.key.model
+	...(flashModel
 		? [{ value: flashEditOperation.key.operation, label: flashEditOperation.label }]
 		: []),
 ]);
@@ -665,12 +682,7 @@ function chooseOperation(value: string) {
 	extensionSelected = value === extensionOperation;
 	if (extensionSelected || reviewOnly || value === composerOperation) return edit();
 	frameStatus = "";
-	if (
-		data.flashEditAvailable &&
-		provider === flashEditOperation.key.provider &&
-		currentModel === flashEditOperation.key.model &&
-		value === flashEditOperation.key.operation
-	) {
+	if (flashModel && value === flashEditOperation.key.operation) {
 		if (!flashEdit) {
 			derivedRow = null;
 			operation = flashEditOperation;
@@ -806,13 +818,14 @@ function shown(
 	},
 ) {
 	if (usesMp4 || localVideo) {
-		// A local MP4 needs its measured disclosures and its own upload route.
+		// A stale Flash Review can withdraw its terms. Show the blocker instead.
 		if (
-			!result.uploadEndpoint ||
-			(localVideo && (!result.wording || result.quote.status !== "unknown")) ||
-			(!result.provisional &&
-				(!(localVideo ? result.wording : result)?.acceptance?.trim() ||
-					!result.uploadDisclosure?.length))
+			!(localFlash && result.blockers.length) &&
+			(!result.uploadEndpoint ||
+				(localVideo && (!result.wording || result.quote.status !== "unknown")) ||
+				(!result.provisional &&
+					(!(localVideo ? result.wording : result)?.acceptance?.trim() ||
+						!result.uploadDisclosure?.length)))
 		)
 			throw new Error("Missing local source terms.");
 		result = measuredReview(result);
@@ -999,6 +1012,7 @@ async function act(
 		if (queue) {
 			if (
 				!reviewed?.batch ||
+				flashBlocked ||
 				(!reviewOnlyWhenReady && reviewed.blockers.length) ||
 				!editor ||
 				editor.revision !== revision ||
@@ -1009,8 +1023,7 @@ async function act(
 			if (
 				!automatic &&
 				!reviewOnlyWhenReady &&
-				(flashTermsMissing ||
-					!acceptedReview ||
+				(!acceptedReview ||
 					(reviewed.acknowledgement && acknowledgedToken !== reviewed.token) ||
 					(reviewed.terms && !acceptTransfer) ||
 					(reviewed.batch.terms.requiresUploadConsent && !acceptUploadCost))
@@ -1500,7 +1513,7 @@ const frame = css({
 					/>
 					{#if localMp4}
 						<Mp4Source
-							hint={data.mp4Hints.source}
+							hint={localFlash ? data.mp4Hints.flash : data.mp4Hints.source}
 							file={sourceFile}
 							copies={localCopies}
 							onchange={(file) => {
@@ -1609,7 +1622,9 @@ const frame = css({
 					"prompt-help",
 					...(derivedRow
 						? frameRoleNames(derivedRow).map((role) => `${role}-help`)
-						: roles.map((role) => `${role}-help`)),
+						: localFlash && !sourceFile
+							? ["mp4-limit", "mp4-status"]
+							: roles.map((role) => `${role}-help`)),
 					...(guidance
 						? ["wan-clip"]
 						: derivedRow?.references
@@ -1665,10 +1680,10 @@ const frame = css({
 				{#if newUploads}
 					<p id="video-uploads">
 						{reviewed.provisional ? "Up to " : ""}{uploadsWord(newUploads)}, then 1 potentially
-						billable video generation
+						billable video {localFlash ? "edit" : "generation"}
 					</p>
 				{:else}
-					<p>1 potentially billable submission</p>
+					<p>1 potentially billable {localFlash ? "video edit" : "submission"}</p>
 				{/if}
 				{#if reviewed.frames.length}
 					<p>
@@ -1754,9 +1769,9 @@ const frame = css({
 						</p>
 					{/if}
 				{/if}
-				<details>
+				<details class={style.detail}>
 					<summary>Outgoing request</summary>
-					{#if newUploads}
+					{#if newUploads && !flashBlocked}
 						{@const uploadEndpoint = reviewed.uploadEndpoint ?? fileUploadRoutes[provider]}
 						<p>
 							{reviewed.provisional ? "Up to " : ""}{uploadsWord(newUploads)} ·
@@ -1767,7 +1782,7 @@ const frame = css({
 									: " · starting frame first"
 								: ""}
 						</p>
-						<p>Video generation</p>
+						<p>{localFlash ? "Video edit" : "Video generation"}</p>
 					{/if}
 					<p>{(derivedRow ?? operation).key.route}</p>
 					<pre class={cx(style.json, style.wire)}>{JSON.stringify(reviewed.preview, null, 2)}</pre>
@@ -1801,18 +1816,20 @@ const frame = css({
 						</button>
 					</div>
 				{/if}
-				<BatchPlan
-					{composer}
-					review={reviewed}
-					bind:accepted={acceptUploadCost}
-					disabled={pending}
-					files={localCopies.files}
-				/>
+				{#if !flashBlocked}
+					<BatchPlan
+						{composer}
+						review={reviewed}
+						bind:accepted={acceptUploadCost}
+						disabled={pending}
+						files={localCopies.files}
+					/>
+				{/if}
 				<div id="queue-terms">
 					{#each visibleBlockers as blocker (blocker)}
 						<p>{blocker}</p>
 					{/each}
-					{#if !composer.waiting && !reviewOnlyWhenReady}
+					{#if !flashBlocked && !composer.waiting && !reviewOnlyWhenReady}
 						{#if reviewed.acknowledgement}
 							<label
 								><input
@@ -1830,7 +1847,7 @@ const frame = css({
 						{#if reviewed.price}
 							<p>{reviewed.price}</p>
 						{/if}
-						{#if reviewed.terms && !flashTermsMissing}
+						{#if reviewed.terms}
 							<label
 								><input type="checkbox" disabled={pending} bind:checked={acceptTransfer}>
 								{reviewed.terms}</label
@@ -1847,7 +1864,7 @@ const frame = css({
 									I accept that the generation price is unknown.</label
 								>
 							{/if}
-						{:else if !flashTermsMissing}
+						{:else}
 							<label
 								><input type="checkbox" disabled={pending} bind:checked={acceptTerms}>
 								{usesMp4
@@ -1864,7 +1881,7 @@ const frame = css({
 						{/if}
 					{/if}
 				</div>
-				{#if !flashTermsMissing && !composer.waiting}
+				{#if !flashBlocked && !composer.waiting}
 					<button
 						type="button"
 						class={style.queue}

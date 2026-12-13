@@ -1,3 +1,4 @@
+import { isFlashEditKey } from "../../../shared/media-catalog/registry";
 import { type CopyKey, claimDraftMember } from "../../db/draft-batch";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import {
@@ -19,7 +20,12 @@ type Claim = {
 	acceptUploadCost: boolean;
 	checkAdmission?: () => void;
 };
-type Entry = { ready: Promise<PinnedClaim>; index: number; remaining: Set<number> };
+type Entry = {
+	ready: Promise<PinnedClaim>;
+	index: number;
+	remaining: Set<number>;
+	verifyBeforeGrant: boolean;
+};
 const identity = ({ batch, file, copy }: CopyKey) => JSON.stringify([batch, file, copy]);
 
 /**
@@ -52,7 +58,8 @@ export function createDraftClaims(
 			const entry = transfers.get(id);
 			if (!entry) return;
 			const held = await entry.ready;
-			if (transfers.get(id) === entry) return { held, index: entry.index };
+			if (transfers.get(id) === entry)
+				return { held, index: entry.index, verifyBeforeGrant: entry.verifyBeforeGrant };
 		},
 		settle,
 		/** Run after exact replay and signature validation. The caller rechecks any competing
@@ -85,6 +92,8 @@ export function createDraftClaims(
 				(valid, durable, modes) =>
 					db.use(async (connection) => {
 						const resolved = checkedDraft(draft, modes);
+						const { provider, model, route, operation } = resolved;
+						const verifyBeforeGrant = isFlashEditKey({ provider, model, route, operation });
 						const plan = batches.prepare(scope, resolved, terms, job, acceptUploadCost);
 						if (typeof plan === "string") {
 							refusal.reason = plan;
@@ -128,6 +137,7 @@ export function createDraftClaims(
 									transfers.set(retainAttachments[index], {
 										ready: ready.promise,
 										index,
+										verifyBeforeGrant,
 										remaining: indexes,
 									});
 							}

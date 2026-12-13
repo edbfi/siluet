@@ -9,6 +9,7 @@ import { m2Clip, trimmedLowRateClip } from "../../../../../tests/fixtures/video/
 import { h264Aac, replaceBox, retimeClip } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { DELETE, POST } from "../../../../routes/video/files/[draft]/video/+server";
 import {
+	flashMp4ProfileHeader,
 	miniMp4ProfileHeader,
 	parseMp4StageDescriptor,
 	parseStageDescriptor,
@@ -96,7 +97,12 @@ test("the held production route refuses staging and removal without touching the
 
 async function setup(
 	enabled: boolean,
-	{ audio, mini, ...options }: StageOptions & { audio?: boolean; mini?: boolean } = {},
+	{
+		audio,
+		mini,
+		flash,
+		...options
+	}: StageOptions & { audio?: boolean; mini?: boolean; flash?: boolean } = {},
 	beforePrepare?: (directory: string) => Promise<void>,
 ) {
 	const root = await createOwnerDirectory();
@@ -112,6 +118,7 @@ async function setup(
 	const prepareLocalMp4 = await createStreamedMp4Preparation(installation, scratch, {
 		audio,
 		mini,
+		flash,
 		readCleaning: async () => {
 			await beforePrepare?.(av.sourceDirectory);
 			return { enabled, revision: 3 };
@@ -128,6 +135,7 @@ async function setup(
 			body: Buffer | { stream: ReadableStream<Uint8Array>; length: number },
 			signal?: AbortSignal,
 			miniHeader?: string,
+			flashHeader?: string,
 		) {
 			const event = videoEvent(
 				Buffer.isBuffer(body) ? new Uint8Array(body) : body.stream,
@@ -137,6 +145,7 @@ async function setup(
 				signal,
 			);
 			if (miniHeader !== undefined) event.request.headers.set(miniMp4ProfileHeader, miniHeader);
+			if (flashHeader !== undefined) event.request.headers.set(flashMp4ProfileHeader, flashHeader);
 			const timings: number[] = [];
 			const response = await stageFile(
 				{
@@ -276,8 +285,11 @@ test.each([true, false])("M2 stages optional AAC-LC, cleaning %s", async (clean)
 	expect(m2.scratch.used).toBe(bytes.length);
 });
 
-test("Mini requests require both prerequisites and the exact opt-in before receipt", async () => {
-	for (const [audio, mini, value] of [
+test("Mini and Flash require their prerequisites and an exclusive opt-in before receipt", async () => {
+	for (const [audio, mini, value, flash, flashHeader] of [
+		[true, true, "1", true, "1"],
+		[true, true, null, true, "01"],
+		[false, false, null, false, "1"],
 		[false, false, "1"],
 		[true, false, "1"],
 		[false, true, "1"],
@@ -285,10 +297,11 @@ test("Mini requests require both prerequisites and the exact opt-in before recei
 		[true, true, "01"],
 		[true, true, "1, 1"],
 	] as const) {
-		await using fixture = await setup(false, { audio, mini });
+		await using fixture = await setup(false, { audio, mini, flash });
 		const body = Uint8Array.of(0);
 		const { request } = videoEvent(body, body.length, 1);
-		request.headers.set("x-siluet-mini-mp4", value);
+		if (value !== null) request.headers.set("x-siluet-mini-mp4", value);
+		if (flashHeader) request.headers.set(flashMp4ProfileHeader, flashHeader);
 		await expect(
 			fixture.prepareLocalMp4(
 				request,
@@ -475,3 +488,24 @@ test("MP4 limits apply independently to the attachment and the staged copy", asy
 	}
 	expect(original.scratch.used).toBe(0);
 }, 20_000);
+
+test.each([true, false])(
+	"Flash stages a distinct video-only profile with cleaning %s",
+	async (clean) => {
+		await using fixture = await setup(clean, { audio: true, mini: true, flash: true });
+		const stage = (source: Buffer, flash = "1", mini?: string) =>
+			fixture.stage(source, undefined, mini, flash);
+		expect((await stage(m2Clip())).status).toBe(422);
+
+		expect((await stage(retimeClip(m1Clip(), 3999, 4000))).status).toBe(422);
+		const response = await stage(m1Clip());
+		expect(response.status).toBe(200);
+		expect((await response.json()).mp4).toEqual({
+			duration: 4,
+			width: 854,
+			height: 480,
+			codec: "avc1",
+			flash: true,
+		});
+	},
+);

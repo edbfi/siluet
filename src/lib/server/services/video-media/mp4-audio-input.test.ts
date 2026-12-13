@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { avc1, m1Clip, stbl, trak, words } from "../../../../../tests/fixtures/video/m1-mp4";
+import {
+	avc1,
+	fixtureLayout,
+	m1Clip,
+	mdia,
+	stbl,
+	trak,
+	words,
+} from "../../../../../tests/fixtures/video/m1-mp4";
 import {
 	appendChild,
 	box,
@@ -315,4 +323,29 @@ test("Mini counts all 15 seconds of 8 kHz audio behind a two-second edit", () =>
 		denominator: "8000",
 	});
 	expect(() => parse(timed(120_000 + 17 * 1024 + 1), mini)).toThrow("audio media duration");
+});
+
+test("Flash checks presentation ticks even without an edit, while Standard keeps its media duration", () => {
+	const raw = replaceBox(topLevelBox(videoSource, "moov"), `${trak}/edts`, null);
+	const shifted = (offset: number) =>
+		rewrite(raw, `${stbl}/ctts`, () => words(1 << 24, 2, 95, 0, 1, offset));
+	expect(parse(shifted(1), m1).info.duration).toBe(4);
+	expect(parse(shifted(1), { ...m1, flash: true }).info.duration).toBe(49153 / 12288);
+	expect(() => parse(shifted(0xffffffff), { ...m1, flash: true })).toThrow("presented duration");
+});
+
+test("Flash counts exactly 15 seconds without rounding across two large timescales", () => {
+	const mediaScale = 100_000_001;
+	const movieScale = 200_000_026;
+	const { moov } = fixtureLayout({ sizes: Array(375).fill(10), chunkCounts: [375] });
+	let raw = replaceBox(moov, `${trak}/edts`, null);
+	raw = setField(raw, "moov/mvhd", 12, movieScale);
+	raw = setField(raw, "moov/mvhd", 16, 15 * movieScale);
+	raw = setField(raw, `${trak}/tkhd`, 20, 15 * movieScale);
+	raw = setField(raw, `${mdia}/mdhd`, 12, mediaScale);
+	raw = setField(raw, `${mdia}/mdhd`, 16, 15 * mediaScale);
+	raw = rewrite(raw, `${stbl}/stts`, () => words(0, 2, 374, 4_000_000, 1, 4_000_015));
+	raw = rewrite(raw, `${stbl}/ctts`, () => words(0, 1, 375, 0));
+	raw = setField(raw, `${stbl}/stco`, 8, 100_000);
+	expect(parse(raw, { ...m1, flash: true }).info.duration).toBe(15);
 });

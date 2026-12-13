@@ -32,3 +32,21 @@ export function measuredReview<T extends BatchReview>(result: T) {
 		? { ...result, unresolved: ["video properties"] }
 		: result;
 }
+
+// Provisional MP4s can only open a measured Review. A blocked final Review offers no consent.
+export function flashEditBlocked(review: {
+	provisional?: boolean;
+	blockers: string[];
+	terms?: string;
+	acceptance?: string;
+	evidence?: { url: string; date: string };
+}) {
+	return (
+		!review.provisional &&
+		(!!review.blockers.length ||
+			!review.evidence?.url ||
+			!review.evidence.date ||
+			!review.terms?.trim() ||
+			!review.acceptance?.trim())
+	);
+}

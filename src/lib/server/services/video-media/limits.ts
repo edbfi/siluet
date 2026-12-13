@@ -91,6 +91,7 @@ export type Mp4InputProfile = {
 	audio?: true;
 	/** Mini references use a shorter minimum and count the full uploaded timelines. */
 	mini?: true;
+	flash?: true;
 };
 export type VideoProfile =
 	| { kind: "save"; bounds: SaveBounds; frameAllowance?: FrameAllowance; c2Colour?: C2Colour }

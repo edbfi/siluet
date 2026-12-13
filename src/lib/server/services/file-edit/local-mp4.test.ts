@@ -20,7 +20,7 @@ const body = {
 	retryLimit: 0,
 	acceptTerms: false,
 };
-test("local edits parse only the standard key and a numbered video, and revalidate the sole filled URL", () => {
+test("local edits require a numbered video, and revalidate the sole filled URL", () => {
 	const request = parseLocalMp4(body, "review");
 	if (!request) throw new Error("Missing local edit");
 	const { acceptTerms: _terms, ...missing } = body;
@@ -35,7 +35,7 @@ test("local edits parse only the standard key and a numbered video, and revalida
 				frames: [{ role: "reference_video", url: "https://cdn.example.com/source.mp4" }],
 			},
 		},
-		{ operationKey: flashEditOperation.key },
+		{ operationKey: flashEditOperation.key, acceptUnknown: true },
 		{ acceptUnknown: true },
 		{ draft: { ...body.draft, duration: -1 } },
 		{ draft: { ...body.draft, frames: [slot, slot] } },

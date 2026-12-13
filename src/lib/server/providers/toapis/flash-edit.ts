@@ -13,6 +13,13 @@ export const seedancePricingGuide = {
 	sha256: "aff1c62af52aa049a6e1f5bab6c605069e0cb3786dab7074fea74ae65ea3b630",
 } as const;
 
+// Lines 33–77 document the multipart file, 50 MB limit and receipt fields.
+export const videoUploadGuide = {
+	url: "https://docs.toapis.com/docs/en/api-reference/uploads/videos.md",
+	accessed: "2026-12-11",
+	sha256: "979b4fdb7814d6fa15be35f57ba7338aafd433b6b48994304e5f8dd5beb400ff",
+} as const;
+
 // G11d only. Read generation.md lines 48–106 and 143–190 with video-status.md lines
 // 337–419 and 501. No count parameter or multi-video promise; check the raw array.
 // Re-pinning any of these sources leaves the edit terms stale until they are reviewed again.
@@ -32,12 +39,14 @@ export const flashEditProvenance = generation?.sha256
 	? `Same request path as the verified Seedance 2.5 source edit on ToAPIs. Options from ToAPIs' API reference read ${generation.accessed} (${generation.sha256.slice(0, 7)}). This Flash edit was not individually live-tested.`
 	: null;
 
-export type FlashEditAdmission = {
-	readonly qualified: boolean;
-	readonly page: string | undefined;
-	readonly statusGuide: string;
-	readonly pricingGuide: string;
+type FlashEditEvidence = {
+	page: string | undefined;
+	statusGuide: string;
+	pricingGuide: string;
 };
+
+export type FlashEditAdmission = Readonly<FlashEditEvidence & { qualified: boolean }>;
+type MeasuredFlashEvidence = FlashEditEvidence & { uploadGuide: string };
 
 export const flashEditAdmission: FlashEditAdmission = {
 	// Public links stay held. G11d qualifies measured local uploads separately.
@@ -47,12 +56,36 @@ export const flashEditAdmission: FlashEditAdmission = {
 	pricingGuide: seedancePricingGuide.sha256,
 };
 
-export function flashEditEvidenceProblem({ page, statusGuide, pricingGuide }: FlashEditAdmission) {
+export function flashEditEvidenceProblem({ page, statusGuide, pricingGuide }: FlashEditEvidence) {
 	if (page !== flashEditReviewEvidence.page || statusGuide !== flashEditReviewEvidence.statusGuide)
 		return countNoteBlocker;
 	return pricingGuide === flashEditReviewEvidence.pricingGuide
 		? null
 		: "Review needs the current ToAPIs Seedance pricing evidence.";
+}
+
+// Only measured edits depend on the upload guide. Bind all four watched digests
+// independently of the held public URL fixture.
+export function measuredFlashEvidence(): MeasuredFlashEvidence {
+	return {
+		page: generation?.sha256,
+		statusGuide: videoStatusGuide.sha256,
+		pricingGuide: seedancePricingGuide.sha256,
+		uploadGuide: videoUploadGuide.sha256,
+	};
+}
+
+export const measuredFlashReviewEvidence = {
+	...flashEditReviewEvidence,
+	uploadGuide: "979b4fdb7814d6fa15be35f57ba7338aafd433b6b48994304e5f8dd5beb400ff",
+} as const;
+export function measuredFlashEvidenceProblem(evidence: MeasuredFlashEvidence) {
+	const problem = flashEditEvidenceProblem(evidence);
+	if (problem) return problem;
+
+	return evidence.uploadGuide === measuredFlashReviewEvidence.uploadGuide
+		? null
+		: "Review needs the current ToAPIs video upload evidence.";
 }
 
 export function flashEditBlocker(admission: FlashEditAdmission) {

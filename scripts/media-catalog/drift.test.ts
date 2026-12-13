@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { measuredFlashEvidence } from "../../src/lib/server/providers/toapis/flash-edit";
 import {
 	type KlingOperationEvidence,
 	klingOperationEvidence,
@@ -376,20 +377,29 @@ test("a changed REST page, ToAPIs descriptor page, model list, public catalog or
 	}
 });
 
-test("the Flash edit pricing watch detects an upstream change to the deposit terms", () => {
-	const url = "https://docs.toapis.com/docs/en/api-reference/videos/seedance/pricing.md";
-	const watched = committedBaseline().pages.find((page) => page.url === url);
-	if (!watched) throw new Error("Missing Seedance pricing watch");
-
+test("drift watches each measured Flash edit source once at the digest used by Review", () => {
+	const evidence = measuredFlashEvidence();
+	const pages = committedBaseline().pages;
 	const files = upstreamFiles();
 	const baseline = fixtureBaseline(files);
-	const original = "# Fixture pricing\n\nFlash deposits include a 10% buffer.\n";
-	const pricing = { ...watched, sha256: sha256(original) };
-	const tracked = { ...baseline, pages: [...baseline.pages, pricing] };
-	const path = mirrorPath(url);
-	files[path] = original;
+	for (const [path, pin] of [
+		["videos/seedance-2-5-flash/generation.md", evidence.page],
+		["tasks/video-status.md", evidence.statusGuide],
+		["videos/seedance/pricing.md", evidence.pricingGuide],
+		["uploads/videos.md", evidence.uploadGuide],
+	] as const) {
+		const url = `https://docs.toapis.com/docs/en/api-reference/${path}`;
+		const watched = pages.filter((page) => page.url === url);
+		expect(watched).toMatchObject([{ kind: "toapis-guide", sha256: pin }]);
+	}
+	const url = "https://docs.toapis.com/docs/en/api-reference/uploads/videos.md";
+	const original = "50 MB maximum";
+	const [upload] = pages.filter((page) => page.url === url);
+	const fixture = { ...upload, sha256: sha256(original) };
+	const tracked = { ...baseline, pages: [...baseline.pages, fixture] };
+	files[mirrorPath(url)] = original;
 	expect(drift(tracked, reader(files)).findings).toEqual([]);
-	files[path] = original.replace("10%", "20%");
+	files[mirrorPath(url)] = "25 MB maximum";
 	expect(drift(tracked, reader(files)).findings).toMatchObject([
 		{ change: "changed", source: "ToAPIs model guide", subject: url },
 	]);
@@ -825,6 +835,11 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			kind: "toapis-guide",
 			url: "https://docs.toapis.com/docs/en/api-reference/videos/seedance/pricing.md",
 			sha256: "aff1c62af52aa049a6e1f5bab6c605069e0cb3786dab7074fea74ae65ea3b630",
+		},
+		{
+			kind: "toapis-guide",
+			url: "https://docs.toapis.com/docs/en/api-reference/uploads/videos.md",
+			sha256: "979b4fdb7814d6fa15be35f57ba7338aafd433b6b48994304e5f8dd5beb400ff",
 		},
 		{
 			kind: "toapis-guide",
