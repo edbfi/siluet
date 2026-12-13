@@ -739,6 +739,14 @@ test("C2 accepts all simultaneous Save bounds and refuses one over each", async 
 			{ type: "audio", samples: 1567 },
 		],
 	});
+	// Past the container reads and well before the last of the 1,860 samples.
+	const cancelled = new Error("Save cancelled during the sample scan");
+	let checks = 0;
+	await expect(
+		verifyVideoFile(path, profile, undefined, () => {
+			if (++checks === 100) throw cancelled;
+		}),
+	).rejects.toBe(cancelled);
 	for (const [bounds, detail] of [
 		[{ bytes: videoByteLimit + 1 }, "file size"],
 		[{ moovBytes: movieByteLimit + 1 }, "movie box over 4 MiB"],

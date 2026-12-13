@@ -90,9 +90,9 @@ function sampleEntry(walk: Walker, stbl: Box[], video: boolean, profile: VideoPr
 	check(entries.length === 1, "one sample description");
 	const [entry] = entries;
 	const c2Colour = profile.kind === "save" && profile.c2Colour;
-	const hevc = video && entry.type === "hvc1" && c2Colour;
+	const hevcColour = video && entry.type === "hvc1" && c2Colour;
 	check(
-		hevc || entry.type === (video ? "avc1" : "mp4a"),
+		hevcColour || entry.type === (video ? "avc1" : "mp4a"),
 		profile.kind === "save"
 			? `${entry.type} in a ${video ? "video" : "sound"} track`
 			: "video sample entry",
@@ -111,13 +111,13 @@ function sampleEntry(walk: Walker, stbl: Box[], video: boolean, profile: VideoPr
 	}
 	const width = read.u16(24);
 	const height = read.u16(26);
-	if (hevc) {
+	if (hevcColour) {
 		check(width === 1920 && height === 1080, "HEVC picture size");
 		return {
 			picture: { width, height },
 			audio: null,
 			avc: null,
-			hevc: checkHevcConfig(extensions, hevc),
+			hevc: checkHevcConfig(extensions, hevcColour),
 		};
 	}
 	const input = profile.kind === "mp4-input";
