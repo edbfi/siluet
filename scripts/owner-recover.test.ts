@@ -131,7 +131,14 @@ test("recovery on a foreign platform refuses before storage", async () => {
 				join(import.meta.dir, "../tests/fixtures/foreign-platform.ts"),
 				join(import.meta.dir, "owner-recover.ts"),
 			],
-			{ env: { ...process.env, SILUET_DATA_DIR: directory, SILUET_TEST_PLATFORM: "freebsd" } },
+			{
+				env: {
+					...process.env,
+					FORCE_COLOR: "0",
+					SILUET_DATA_DIR: directory,
+					SILUET_TEST_PLATFORM: "freebsd",
+				},
+			},
 		);
 		expect(child.stderr.toString()).toBe(`${unsupportedPlatformMessage}\n`);
 		expect(child.exitCode).toBe(1);
