@@ -595,6 +595,18 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 		),
 	},
 	// The closed-absent reference rows, which queue after the D4 acknowledgement.
+	{
+		model: "flux-3.1/reference-to-video",
+		operations: reference,
+		rule: "example",
+		source: {
+			kind: "page",
+			url: "https://docs.poyo.ai/api-manual/video-series/flux-3-1.md",
+			accessedAt: "2026-12-13",
+			sha256: "6883359812f9bceb4b1783087e448fea14eaa119046121b87c25de5961c2c866",
+			quote: "summary: Reference to video",
+		},
+	},
 	...(
 		[
 			[
@@ -783,7 +795,7 @@ const seedance2 = ["seedance-2"];
 /** Frames a vendor, Poyo.ai or a measured clip states for a tier and ratio. */
 export const statedFrames: readonly StatedFrame[] = [
 	// The Poyo.ai manual matches BFL's hd at 720p 16:9. Use the maker's hd/fhd
-	// grid for text and explicit first-frame ratios, with no Flux 3 Gallery allowances.
+	// grid for explicit text, starting-frame and reference ratios, with no Flux 3 Gallery allowances.
 	...(
 		[
 			["16:9", 1280, 704, 1920, 1088],
@@ -800,6 +812,7 @@ export const statedFrames: readonly StatedFrame[] = [
 			"flux-3.1/text-to-video",
 			"flux-3.1-fast/text-to-video",
 			"flux-3.1/image-to-video",
+			"flux-3.1/reference-to-video",
 		];
 		const sources = [
 			{

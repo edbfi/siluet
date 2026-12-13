@@ -22,6 +22,7 @@ describe("every documented frame cell has one state", () => {
 		["flux-3.1/text-to-video", "text-to-video"],
 		["flux-3.1-fast/text-to-video", "text-to-video"],
 		["flux-3.1/image-to-video", "first-frame-to-video"],
+		["flux-3.1/reference-to-video", "reference-to-video"],
 	] as const)(
 		"%s uses the Flux 3.1 grid and holds both oversized widescreen orientations",
 		(model, operation) => {

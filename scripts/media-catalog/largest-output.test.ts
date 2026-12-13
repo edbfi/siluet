@@ -126,6 +126,10 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 		aspect_ratio: ["21:9", "4:3"],
 		resolution: ["720p", "1080p"],
 	},
+	"flux-3.1/reference-to-video reference-to-video": {
+		aspect_ratio: ["21:9", "4:3"],
+		resolution: ["720p", "1080p"],
+	},
 	"flux-3.1/text-to-video text-to-video": {
 		aspect_ratio: ["21:9", "4:3"],
 		resolution: ["720p", "1080p"],
@@ -380,9 +384,9 @@ describe("G16 T4: video rows start on their largest offered tier", () => {
 	// Seedance 1.5 Pro's three rows, which moved from 480p to 1080p, left at its retirement (31c3c39).
 	// Veo 3.1 Fast's and Quality's text rows, which moved from 720p to 1080p, and their first and last
 	// frames, which stayed, left at theirs (2026-12-10).
-	test("exactly the 40 listed video rows change, each as listed; the 55 others keep their start", () => {
-		expect(video).toHaveLength(95);
-		expect(Object.keys(changedVideo)).toHaveLength(40);
+	test("exactly the 41 listed video rows change, each as listed; the 55 others keep their start", () => {
+		expect(video).toHaveLength(96);
+		expect(Object.keys(changedVideo)).toHaveLength(41);
 		expect(Object.keys(unchangedVideo)).toHaveLength(55);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));

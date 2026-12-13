@@ -1,5 +1,5 @@
 // Reviewed reference notes for the Poyo.ai video reference modes (G8b; catalog engine spec,
-// "References"). The engine reads no wire name as a role: each row's `reference_image_urls` is
+// "References"). The engine reads no wire name as a role: each row's reference input is
 // typed as ordered image references only through a note bound to its row's schema digest, whose
 // quote stands in that schema's description, and where the provider gives them, its documented
 // maximum, its order promise and the prompt's naming hint. A row without a note stays pending
@@ -38,8 +38,22 @@ const klingO3 = "9964baaeadb18556a7291ad8f3b4340ccbabf2d3eacf85f5d6570faf63c9322
 const klingO3Four = "Reference image URLs for `reference-to-video`, up to 4 items.";
 const wan30 = "7842eed6cc1b7324c459565479bfd9860935754a610580aaf99563e1663ee23b";
 
-/** One note per row whose reference mode sends `reference_image_urls`. */
+/** One note per reviewed reference mode. */
 export const videoReferenceNotes: readonly ReferenceNote[] = [
+	// The example includes audio. The combined count allows images alone, without a naming promise.
+	note(
+		"flux-3.1/reference-to-video",
+		"f37ad4815b4f770c1540fc5263afc51d0919573f485077328f58fe22987d786a",
+		"Up to 8 reference image URLs (PNG, JPEG, or WebP, up to 20 MB each).",
+		{
+			wire: "image_urls",
+			page: docsPage(
+				"flux-3-1",
+				"6883359812f9bceb4b1783087e448fea14eaa119046121b87c25de5961c2c866",
+				"In `flux-3.1/reference-to-video`, supply 1 to 8 reference assets in total across `image_urls`, `reference_video_urls`, and `reference_audio_urls` combined.",
+			),
+		},
+	),
 	note(
 		"gemini-omni-1.1-flash",
 		"d6766e29ca57916585da8b7cb453339087258d31287b16718d04bfb2be9c017e",

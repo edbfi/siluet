@@ -51,6 +51,7 @@ const queued = [
 	"seedance-2-fast",
 	"wan2.7-reference-to-video",
 	// The closed-absent rows.
+	"flux-3.1/reference-to-video",
 	"gemini-omni-1.1-flash",
 	"gemini-omni-1.2-flash",
 	"kling-4.0-flash",
@@ -164,6 +165,7 @@ test("the reference rows that queue, and what the browser reads of them", () => 
 		expect(keys).not.toContain("documentedMax");
 	}
 	expect(hintless.sort()).toEqual([
+		"flux-3.1/reference-to-video",
 		"gemini-omni-1.1-flash",
 		"gemini-omni-1.2-flash",
 		"happy-horse-1.1",

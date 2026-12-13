@@ -1744,7 +1744,7 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 /**
  * A reviewed reading of one row's references: on an edit, its `image_urls` description's documented
  * maximum where no `maxItems` states it, or a promise that the references are used in order; on a
- * video reference mode (G8b), that `reference_image_urls` are its ordered image references, with
+ * video reference mode (G8b), which wire sends ordered image references, with
  * the documented maximum, the order promise and the prompt's naming hint where its sources give
  * them. It binds its source, that source's schema digest, the model and the operation; the quote
  * must stand in that source's description of the wire, or of the field `quoteAt` names. A video

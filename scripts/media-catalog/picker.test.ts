@@ -47,12 +47,13 @@ test("a retired model is Review-only and says Poyo.ai retired it (31c3c39)", () 
 	expect(row?.queue).toBeUndefined();
 });
 
-test("Flux 3.1 keeps reference mode held without a frame size or a one-output note", () => {
+test("Flux 3.1 queues only reference mode on its reference ID", () => {
 	const model = "flux-3.1/reference-to-video";
 	const row = picker.find((entry) => entry.model === model);
-	expect(row?.reason).toBe("Poyo.ai does not document this model's video frame size");
-	expect(row?.queue).toBeUndefined();
-	expect(outputNotes.some((note) => note.model === model)).toBe(false);
+	expect(row?.queue).toEqual(["reference-to-video"]);
+	expect(
+		outputNotes.some((note) => note.model === model && note.operation === "reference-to-video"),
+	).toBe(true);
 });
 
 test("Veo 3.1 Fast and Quality, retired and gone from c7d4ccd, stay Review-only as retired", () => {

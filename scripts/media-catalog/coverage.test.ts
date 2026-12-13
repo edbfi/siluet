@@ -288,7 +288,7 @@ test("the tag-blocking count matches the ledger", () => {
 				]),
 			),
 			// G8b: the reference keys held by their frame or output hold (question 11). Kling 4.0's
-			// schema keeps its key pending (R); H3 Max and the eleven derived reference rows queue.
+			// schema keeps its key pending (R); H3 Max and the fifteen derived reference rows queue.
 			...g8bHeldKeys.map((model) => [
 				model,
 				model.startsWith("kling-o3/") ? "image-reference-to-video" : "reference-to-video",
@@ -297,8 +297,6 @@ test("the tag-blocking count matches the ledger", () => {
 			// 31c3c39: MAGI-2's reference key has no documented frame size (question 11). HappyWan's
 			// documents its 2–45 s in an anyOf, which keeps its text and reference keys pending.
 			["magi-2", "reference-to-video", 11],
-			// c7d4ccd lists Flux 3.1, whose reference key has no documented frame size either.
-			["flux-3.1/reference-to-video", "reference-to-video", 11],
 		].sort(byJson),
 	);
 	// H3 Max's 1080p 21:9 cell. G7: the A1 text cells over the frame caps on the offered keys (§8
@@ -351,11 +349,15 @@ test("the tag-blocking count matches the ledger", () => {
 			5 +
 			24 + // G11b holds all six explicit 1080p cells on four Wan frame keys.
 			11 + // Standard Seedance 2.5: MOV and last frame on four keys, three media tier holds.
-			15, // Five oversized 1080p frames on each Flux 3.1 text and first-frame key.
+			20, // Five oversized 1080p frames on each of the four Flux 3.1 keys.
 	);
 	const envelope = result.items.filter((item) => item.envelope);
 	const heldReferences = envelope.filter((item) => item.operation === "reference-to-video");
 	expect(heldReferences.map(({ model, values }) => [model, values])).toEqual([
+		...["21:9", "2:1", "16:9", "9:16", "9:21"].map((ratio) => [
+			"flux-3.1/reference-to-video",
+			`"${ratio}" × "1080p"`,
+		]),
 		["h3-max", '"21:9" × "1080p"'],
 		["seedance-2", '"21:9" × "1080p"'],
 		["seedance-2", '"4:3" × "1080p"'],
@@ -611,7 +613,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			5 +
 			24 + // G11b holds all six explicit 1080p cells on four Wan frame keys.
 			11 + // Standard Seedance 2.5: MOV and last frame on four keys, three media tier holds.
-			15, // Five oversized 1080p frames on each Flux 3.1 text and first-frame key.
+			20, // Five oversized 1080p frames on each of the four Flux 3.1 keys.
 	);
 	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9. T2: kling-4.0-image's
 	// enable_sequential is fixed on two keys, and three edit exclusions remove five options (−7).
@@ -713,7 +715,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			16 + // Wan frame keys each add two prompt limits, smart duration and seed bounds.
 			18 + // Standard 2.5: four prompt limits, three auto durations, four adaptive and seven unsized text cells.
 			1 + // Wan 2.2 Fast text offers seed with no documented maximum (question 11).
-			3, // Four text auto holds. The first-frame key replaces three unknowns with two auto holds.
+			2, // Four text auto holds. Frame and reference keys each replace three unknowns with two auto holds.
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -836,7 +838,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			5 - // Wan 2.2 Fast text and its four options leave pending.
 			8 - // Flux 3.1 covers two text keys and three options each.
 			4 - // Two Seedance 2.5 frame keys and six options covered, four codec cells held.
-			1, // Flux 3.1 first-frame duration.
+			3, // Flux 3.1 frame and reference durations and the reference count.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -939,7 +941,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			4 + // Wan 2.2 Fast text, prompt, aspect ratio and resolution are covered.
 			6 - // Flux 3.1 adds fourteen held cells and clears eight pending items.
 			4 + // Seedance 2.5 frame keys and options, net of the four codec cells.
-			3, // Flux 3.1 first-frame adds seven held cells and covers four items.
+			5, // Flux 3.1 frame and reference modes add 14 held cells and cover nine items.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1264,9 +1266,9 @@ test("the expanded operation keys partition into engine slices, Phase 3 and evid
 	// reference keys, Seedance 2.5's two frame and three Seedance reference keys, and Hailuo 02's text.
 	// Kling O3 Pro's and Standard's image reference keys stay: no source sizes a reference-only request.
 	// ToAPIs adds 11 engine keys and three Phase 3 keys: a sequential set, layers and mixed media.
-	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(491);
+	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(492);
 	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(193);
-	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(65);
+	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(64);
 	const toapisText = keys.filter(
 		({ provider, operation }) => provider === "toapis" && operation === "text-to-image",
 	);
@@ -2712,12 +2714,12 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// G14c qualifies five text cells (envelope −5).
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1542,
-		envelope: 128,
-		withoutPath: 723,
-		total: 2393,
+		pending: 1540,
+		envelope: 133,
+		withoutPath: 722,
+		total: 2395,
 	});
-	// Of 749 keys, 277 can queue, 20 are provider-unsupported and 44 are listed gaps.
+	// Of 749 keys, 278 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
 	// G11c moves the image-and-audio key from A to one C and one D.
@@ -2794,10 +2796,10 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// Wan frame links move four keys from A to C and D.
 	// G8e clears the video reference class and exposes three incomplete composers.
 	// Standard Seedance 2.5 keeps four C items and adds four D items.
-	// Wan 2.2 Fast text leaves A. Flux 3.1 text and first-frame keys move from A to C and D.
+	// Wan 2.2 Fast text leaves A. All four Flux 3.1 keys move from A to C and D.
 	// Poyo.ai Seedance 2.5’s two frame keys move from A to D (1080p and 4k codec holds).
-	expect(result.tagBlocking).toBe(610);
-	expect(result.blocking).toEqual({ A: 408, B: 11, "B-local": 3, C: 97, D: 91, E: 0 });
+	expect(result.tagBlocking).toBe(611);
+	expect(result.blocking).toEqual({ A: 407, B: 11, "B-local": 3, C: 98, D: 92, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -2887,10 +2889,10 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// Host and maker frame documentation (2026-12-10): pending +8, without a path −13, envelope +3.
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
-		envelope: 128,
-		pending: 1547,
-		withoutPath: 723,
-		total: 2398,
+		envelope: 133,
+		pending: 1545,
+		withoutPath: 722,
+		total: 2400,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4104,7 +4106,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 40, contract-covered 237, pending 371, unsupported 20, unknown 81.",
+		"Keys: verified 40, contract-covered 238, pending 371, unsupported 20, unknown 80.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4164,7 +4166,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3143 (Poyo.ai 2164, ToAPIs 979); verified 173, contract-covered 1029, pending 1299, unsupported 0, unknown 642.",
+		"3149 (Poyo.ai 2170, ToAPIs 979); verified 173, contract-covered 1032, pending 1302, unsupported 0, unknown 642.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

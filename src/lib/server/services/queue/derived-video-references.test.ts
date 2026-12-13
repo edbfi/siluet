@@ -277,6 +277,99 @@ describe("H3 Max is verified for image references", () => {
 	});
 });
 
+test("Flux 3.1 signs ordered public references, pricing, framing and D4, then replays without the row", async () => {
+	const model = "flux-3.1/reference-to-video";
+	const operationKey = { ...key, model };
+	const composer = composerRowFor(operationKey);
+	if (!composer) throw new Error("Missing Flux reference composer.");
+	expect(composer.references).toEqual({ min: 1, max: 8 });
+	expect(composer.frames).toBeUndefined();
+	const links = [
+		...references,
+		...Array.from({ length: 6 }, (_, i) => `http://media.example.org/${i}.webp`),
+	];
+	const draft = createDerivedVideoDraft(composer, prompt, undefined, links);
+	expect(draft.options).toEqual({ resolution: "1080p", aspect_ratio: "4:3", duration: 5 });
+	const value = { draft, operationKey, count: 1, retryLimit: 0, acceptUnknown: false };
+	now = Date.parse(poyo.confirmedAt);
+	runtime = await open(true);
+	const ninth = parse(
+		{ ...value, draft: { ...draft, references: [...links, links[0]] } },
+		"review",
+	);
+	expect(await runtime.queue.review("owner", ninth)).toEqual({ error: "invalid" });
+	expect(
+		parseDerivedVideoRequest({
+			...value,
+			draft: { ...draft, options: { ...draft.options, image_urls: links } },
+		}),
+	).toBeNull();
+	const low = {
+		...draft,
+		references: [links[0]],
+		options: { resolution: "720p", aspect_ratio: "16:9", duration: 20 },
+	};
+	expect(
+		await runtime.queue.review("owner", parse({ ...value, draft: low }, "review")),
+	).toMatchObject({
+		quote: { status: "known", perRequest: "520" },
+		wording: {
+			references: expect.arrayContaining([expect.stringContaining("Poyo.ai lists 1280 × 704")]),
+		},
+	});
+	const review = await runtime.queue.review("owner", parse(value, "review"));
+	if (!("token" in review)) throw new Error(JSON.stringify(review));
+	expect(review).toMatchObject({
+		quote: { status: "known", perRequest: "230" },
+		requiresAcknowledgement: true,
+		requiresConsent: false,
+		frames: [],
+		preview: {
+			input: { image_urls: links.map((_, i) => `[Reference image ${i + 1} URL hidden]`) },
+		},
+	});
+	expect(review.references?.[0]).toBe("Reference image 1 · images.example.com");
+	expect(JSON.stringify(review)).not.toContain("signed-reference-sentinel");
+	const terms = review.wording.references?.join(" ");
+	for (const wording of [
+		"Black Forest Labs",
+		"fhd",
+		"1632 × 1216",
+		"still charged",
+		"does not say whether order matters",
+		"20 MB",
+		"duration",
+	])
+		expect(terms).toContain(wording);
+	const click = parse({ ...value, token: review.token, acknowledgeD4: true }, "submit");
+	expect(await runtime.queue.submit("owner", { ...click, acknowledgeD4: false })).toEqual({
+		error: "invalid",
+	});
+	const changed = { ...click, draft: { ...draft, references: [...links].reverse() } };
+	expect(await runtime.queue.submit("owner", changed)).toEqual({ error: "invalid" });
+	expect(posts).toEqual([]);
+	const claim = await runtime.queue.submit("owner", click);
+	if (!("jobId" in claim)) throw new Error(JSON.stringify(claim));
+	const stored = await installation.use((db) =>
+		db.get<{ video_terms: string; contract: string; save_seconds: number }>(
+			sql`SELECT video_terms, contract, save_seconds FROM image_job WHERE id=${claim.jobId}`,
+		),
+	);
+	expect(stored?.save_seconds).toBe(20);
+	expect(JSON.parse(stored?.contract ?? "{}")).not.toHaveProperty("frameAllowance");
+	expect(contractReferences(stored?.contract ?? null)).toBe(8);
+	expect(JSON.parse(stored?.video_terms ?? "[]")).toEqual(statements(review.wording));
+	expect(JSON.stringify(stored)).not.toContain("signed-reference-sentinel");
+	await runtime.close();
+	await installation.close();
+	installation = await openRuntimeInstallation(directory);
+	runtime = await open(false, true);
+	expect(await runtime.queue.submit("owner", click)).toEqual(claim);
+	expect((await summary(claim.jobId))?.references?.at(-1)).toBe("Reference image 8");
+	expect(posts).toEqual([{ model, input: { prompt, ...draft.options, image_urls: links } }]);
+	expect(transfers).toBe(0);
+});
+
 const standard = "wan3.0-reference-to-video";
 const prime = "wan3.0-prime-reference-to-video";
 const url = "https://motion.example.org/input.mov?s=signed-reference-sentinel%2B1#start";

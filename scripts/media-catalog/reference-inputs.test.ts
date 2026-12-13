@@ -33,8 +33,8 @@ const counted = (item: CoverageItem) =>
 	[...inputs, "video_urls", "reference_file_urls", "reference_link_urls"].includes(item.option);
 const items = result.items.filter(counted);
 
-describe("G8b: 59 reference input items", () => {
-	test("25 reference count items: reference_image_urls on 21 keys, image_urls on Veo ×3 and Omni Flash", () => {
+describe("G8b reference input items", () => {
+	test("15 reference count items remain, including image_urls on Veo ×2 and Omni Flash", () => {
 		const count = items.filter(
 			(item) =>
 				(item.option === "reference_image_urls" || item.option === "image_urls") &&
@@ -49,15 +49,15 @@ describe("G8b: 59 reference input items", () => {
 		// its key at its retirement (2026-12-10). Flux 3.1's reference key, placed that day, rides its
 		// references in image_urls. Seedance 2.0's and 2.0 Mini's queue on Runway's and BytePlus' pages
 		// (2026-12-10) and offer their documented 9 whole, so theirs leave.
-		expect(count).toHaveLength(16);
+		// Flux 3.1 offers its full range of eight.
+		expect(count).toHaveLength(15);
 		expect(count.some((item) => item.model === "h3-max")).toBe(false);
 		expect(count.filter((item) => item.option === "image_urls").map(({ model }) => model)).toEqual([
-			"flux-3.1/reference-to-video",
 			"omni-flash",
 			"veo3.1-fast-official",
 			"veo3.1-quality-official",
 		]);
-		// A pending key counts its whole range; the four whose role no note quotes say so.
+		// A pending key counts its whole range; the three whose role no note quotes say so.
 		expect(count.find((item) => item.model === "vidu-q4")).toMatchObject({
 			values: "1–12",
 			state: "pending",
@@ -138,7 +138,8 @@ describe("G8b: 59 reference input items", () => {
 		// Fast's count item leaves with its retired key (2026-12-10), and 59 once Flux 3.1's reference
 		// key adds its three that day, then 57 once Seedance 2.0's and 2.0 Mini's count items leave as
 		// their keys queue. Omni 1.1’s seventh reference now adds one disputed item.
-		expect(items).toHaveLength(58);
+		// Flux 3.1’s image count leaves. Audio and video remain pending.
+		expect(items).toHaveLength(57);
 		// The running total lives in the reconciliation tests (1,880 at T4).
 	});
 });

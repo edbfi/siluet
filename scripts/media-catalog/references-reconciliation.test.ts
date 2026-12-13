@@ -17,10 +17,11 @@ const keys = Object.fromEntries(
 const covered = ["contract-covered", "Queue-eligible through the family's verified adapter", null];
 const frame = ["unknown", "Poyo.ai does not document this model's video frame size", 11];
 
-test("the 15 queueing reference keys: H3 Max and Wan 3.0 verified and 13 contract-covered", () => {
+test("the 16 queueing reference keys: H3 Max and Wan 3.0 verified and 14 contract-covered", () => {
 	expect(keys["h3-max"]).toEqual(["verified", "shipped operation", null]);
 	expect(keys["wan3.0-reference-to-video"]).toEqual(["verified", "shipped operation", null]);
 	for (const model of [
+		"flux-3.1/reference-to-video",
 		"grok-imagine-video-1.5",
 		"happy-horse",
 		"happy-horse-1.1",
@@ -40,12 +41,10 @@ test("the 15 queueing reference keys: H3 Max and Wan 3.0 verified and 13 contrac
 		expect([model, keys[model]]).toEqual([model, covered]);
 });
 
-test("the 13 Review-only reference keys, each with its reason, and one retired", () => {
+test("the 12 Review-only reference keys, each with its reason, and one retired", () => {
 	expect({
 		// Frame hold: no tier, or a tier over the cap, and model pages that return 404 (W, q11).
 		"hailuo-03": keys["hailuo-03"],
-		// Placed on 2026-12-10 and listed by catalog c7d4ccd: no documented frame size (q11).
-		"flux-3.1/reference-to-video": keys["flux-3.1/reference-to-video"],
 		// Added at 31c3c39: no reviewed frame size yet (q11). HappyWan's anyOf duration keeps its
 		// keys pending (R) behind that hold.
 		happywan: keys.happywan,
@@ -65,7 +64,6 @@ test("the 13 Review-only reference keys, each with its reason, and one retired",
 		// Its example names no file: a held page (q11).
 		"vidu-q4": keys["vidu-q4"],
 	}).toEqual({
-		"flux-3.1/reference-to-video": frame,
 		"hailuo-03": frame,
 		happywan: ["pending", "G8b", null],
 		"happywan-prime": ["pending", "G8b", null],
@@ -107,8 +105,9 @@ test("the spec marks G8b delivered and records G8d after it", () => {
 	);
 });
 
-test("G8d leaves fourteen URL-only admissions and closes one family-level local item", () => {
+test("G8d leaves fifteen URL-only admissions and closes one family-level local item", () => {
 	expect(poyoLinkOnlyVideoReferences(result.items)).toEqual([
+		"flux-3.1/reference-to-video",
 		"gemini-omni-1.1-flash",
 		"gemini-omni-1.2-flash",
 		"grok-imagine-video-1.5",
