@@ -76,6 +76,6 @@ test("only the latest attempt of each leg counts, regardless of API order", () =
 		const failed = { ...jobs[2], conclusion };
 		expect(passes([failed, ...jobs.slice(3), ...jobs.slice(0, 2)])).toBe(false);
 		expect(passes([retry, failed, ...jobs.slice(3), ...jobs.slice(0, 2)])).toBe(true);
-		expect(passes([{ ...retry, conclusion }, ...jobs])).toBe(false);
+		expect(passes([...jobs, { ...retry, conclusion }])).toBe(false);
 	}
 });
