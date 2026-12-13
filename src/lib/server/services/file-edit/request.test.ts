@@ -330,7 +330,7 @@ describe("derived video frame requests with local files (G8c)", () => {
 		expect(live.uploads).toEqual([{ position: 1, positions: [1, 2], handle: 0 }]);
 	});
 
-	test("two handles with one digest are two handles and one upload", () => {
+	test("two handles with one digest share an upload only for matching size and MIME", () => {
 		const first = stage("a");
 		const second = stage("a");
 		const live = parsed(frameBody([file(first), file(second)]));
@@ -339,6 +339,13 @@ describe("derived video frame requests with local files (G8c)", () => {
 			{ stage: second, positions: [2] },
 		]);
 		expect(live.uploads).toEqual([{ position: 1, positions: [1, 2], handle: 0 }]);
+		for (const other of [
+			{ ...second, mime: "image/jpeg" },
+			{ ...second, size: second.size + 1 },
+		]) {
+			const different = parsed(frameBody([file(first), { kind: "file", stage: other }]));
+			expect(different.uploads.map((upload) => upload.positions)).toEqual([[1], [2]]);
+		}
 	});
 
 	test("distinct files upload in role order, and one handle naming two copies is invalid", () => {

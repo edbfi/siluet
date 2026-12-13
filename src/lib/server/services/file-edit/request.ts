@@ -53,7 +53,7 @@ export type FileDispatch = {
 	readonly input: { readonly provider: FileRequest["input"]["provider"] };
 	readonly slots: readonly DispatchSlot[];
 	readonly files: readonly { position: number; stage: StagedMediaDescriptor }[];
-	/** One upload per distinct digest (G8c); without it, one per file from its own stage. */
+	/** Group compatible slots by digest, size and MIME. Otherwise upload each file separately. */
 	readonly uploads?: readonly PlannedUpload[];
 } & (
 	| (FileSend & { readonly video?: undefined })
