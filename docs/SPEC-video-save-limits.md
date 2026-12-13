@@ -28,6 +28,8 @@ Gallery saved no video over 12 s, whatever the mode. Each Queue-enabled video op
 
 **Out of scope:** the offered ranges stay as they are (Seedance 4–10 s; H3 Max offers Poyo.ai's documented 5–15 s since G7); widening Seedance is a separate owner decision. Also out: `-1` requests, new operations, byte-cap changes and a Jobs message that names the limit.
 
+**[Muse Video offline qualification](SPEC-catalog-engine.md#muse-video-on-toapis), 2026-12-13.** For offline qualification of ToAPIs `muse-video` on `POST /v1/videos/generations`, both `text-to-video` and `image-reference-to-video` use **10 s** (`provider`). The [generation guide](https://docs.toapis.com/docs/en/api-reference/videos/muse-video/generation.md) (lines 11–18, 43–63, 72–76) states one 720p MP4 with sound. All explicit ratios fit D6 by label, up to 1,680 × 720. Exact pixels and codecs are unspecified. Bind the limit and billable Save risk at Review. Test ordinary D6 AVC/AAC fixtures at 11 s and one tick over, even on a 2 s request. Save the first and hold the second. Neither key is admitted.
+
 **Acceptance:**
 
 - For each shipped mode, a clip at limit + 1 s saves and one tick over is held.

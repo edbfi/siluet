@@ -241,6 +241,8 @@ function mediaKind(job: ImageJob, video: boolean): MediaKind {
 				? "reference"
 				: "other";
 	const referenceKind = contractSeedanceReferenceKind(job.contract);
+	if (job.model === "muse-video" && job.operation === "image-reference-to-video")
+		return "reference";
 	if (referenceKind === "image") return "mini-image";
 	if (referenceKind === "video") return "mini-video";
 	if (referenceKind === "image-audio") return "mini-image-audio";

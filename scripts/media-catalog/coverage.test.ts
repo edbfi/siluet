@@ -4359,7 +4359,7 @@ describe("G11a admission review", () => {
 				key.operation === "text-to-video" &&
 				keyItem(key.model, key.operation)?.slice === "G11a",
 		);
-		// Muse Video and MAGI-2 also await descriptors.
+		// Muse Video awaits origin reconciliation and MAGI-2 still needs a descriptor.
 		expect(held).toHaveLength(22);
 		// Each names its first missing fact.
 		for (const { key } of held)
@@ -4370,10 +4370,12 @@ describe("G11a admission review", () => {
 			expect(keyItem(model, "text-to-video")?.reason).toStartWith(
 				"G11a; first missing fact: recovery: ",
 			);
-		for (const model of ["magi-2", "muse-video"])
-			expect(keyItem(model, "text-to-video")?.reason).toBe(
-				"G11a; first missing fact: request: no descriptor types the page's fields",
-			);
+		expect(keyItem("muse-video", "text-to-video")?.reason).toContain(
+			"request: offline descriptor only",
+		);
+		expect(keyItem("magi-2", "text-to-video")?.reason).toBe(
+			"G11a; first missing fact: request: no descriptor types the page's fields",
+		);
 		expect(keyItem("seedance-2-fast-ext", "text-to-video")?.reason).toBe(
 			"G11a; first missing fact: availability: a 308 to seedance-2-ext, and absent from the public catalog and llms.txt",
 		);

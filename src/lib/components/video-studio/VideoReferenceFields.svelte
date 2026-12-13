@@ -78,7 +78,11 @@ const media = $derived(kind === "video" ? "video" : "image");
 // The image-and-audio slots are fixed: one image, then one audio clip, each with its own hint.
 const fixed = $derived(kind === "image-audio");
 const urlHint = (index: number) =>
-	kind ? seedanceReferenceHint(kind, index + 1) : poyoReferenceHint;
+	references.httpsOnly
+		? seedanceReferenceHint("image")
+		: kind
+			? seedanceReferenceHint(kind, index + 1)
+			: poyoReferenceHint;
 const tokens = $derived(shown && "slots" in shown ? shown.slots : null);
 const actions = css({ display: "flex", flexWrap: "wrap", gap: "0 0.75rem" });
 

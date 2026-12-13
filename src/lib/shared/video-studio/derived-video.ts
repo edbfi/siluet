@@ -7,6 +7,7 @@ import { fieldLabel } from "../image-studio/derived";
 import { parseReferenceUrl } from "../image-studio/references";
 import { combinationApplies, refusedBy } from "../media-catalog/combination";
 import { nearestTier, tierField, verifiedRatio } from "../media-catalog/largest-output";
+import { isMuseKey } from "../media-catalog/muse";
 import type { VideoComposerRow, VideoQueueRow } from "../media-catalog/queue-row";
 import {
 	type QueueField,
@@ -256,7 +257,7 @@ export function validateDerivedVideoDraft(
 		if (Number(chosen.duration) > 15) errors.duration = "Choose 2–15 seconds for video guidance.";
 	} else if (row.references) {
 		const given = value.references;
-		const kind = seedanceReferenceKind(row.key);
+		const kind = row.references.httpsOnly ? "image" : seedanceReferenceKind(row.key);
 		if (!Array.isArray(given) || !Array.from(given).every((entry) => typeof entry === "string"))
 			return { ok: false, errors: { draft: "Enter this operation's references again." } };
 		references = given.map((entry: string) => entry.trim());
@@ -339,7 +340,7 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 	);
 	const frames = draft.frames;
 	const kind = seedanceReferenceKind(row.key);
-	const references = draft.references ?? [];
+	const references: readonly string[] = draft.references ?? [];
 	return {
 		...options,
 		...row.fixed,
@@ -353,6 +354,7 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 					url: frames[i],
 				})),
 			}),
+		...(isMuseKey(row.key) && row.references && { image_urls: references }),
 		...(kind === "image" && {
 			image_with_roles: references.map((url) => ({ url, role: "reference_image" as const })),
 		}),
@@ -480,6 +482,9 @@ export function chooseVideoOption(
 	value: Value,
 	match?: { readonly wire: string; readonly shape: Shape },
 ) {
+	// Both Muse selectors disable incompatible pairs. Ignore stale changes too.
+	if (isMuseKey(row.key) && !selectableValue(row, options, wire, value))
+		return { options: { ...options }, changes: [] };
 	const next: Record<string, Value> = { ...options, [wire]: value };
 	const changes: VideoReset[] = [];
 	const move = (field: string, to: Value) => {
