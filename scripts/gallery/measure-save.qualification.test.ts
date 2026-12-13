@@ -187,21 +187,22 @@ test.serial.each(["cleaned", "original"] as const)(
 );
 
 test.serial.each([
-	{ first: "ordinary", late: false },
-	{ first: "adam7", late: false },
-	{ first: "adam7", late: true },
+	{ first: "ordinary", late: false, synchronize: false },
+	{ first: "adam7", late: false, synchronize: true },
+	{ first: "adam7", late: false, synchronize: false },
+	{ first: "adam7", late: true, synchronize: false },
 ] as const)(
-	"W1 measures overlap with Adam7 when $first verifies first (late commit: $late)",
-	async ({ first, late }) => {
+	"WAV overlap with Adam7 when $first verifies first (late commit: $late, synchronized: $synchronize)",
+	async ({ first, late, synchronize }) => {
 		const directory = await mkdtemp(join(tmpdir(), "siluet-w1-verify-order-"));
 		const installation = await openRuntimeInstallation(join(directory, "studio"));
 		const ordinary = join(directory, "ordinary.png");
 		const adam7 = join(directory, "adam7.png");
 		const saved = join(directory, "saved.png");
 		const widths = { ordinary: 384, adam7: 512 };
-		const firstMetadata = Promise.withResolvers<void>();
+		const releaseSecond = Promise.withResolvers<void>();
 		const secondMetadata = Promise.withResolvers<void>();
-		const secondPath = first === "ordinary" ? adam7 : ordinary;
+		const secondPath = synchronize || first === "ordinary" ? adam7 : ordinary;
 		const file = Bun.file;
 		const { metadata } = sharp.prototype;
 		try {
@@ -215,20 +216,26 @@ test.serial.each([
 					.toFile(path);
 			}
 			await providerStore(installation).save("poyo", "fixture-key", Date.now(), true, 0);
-			// Gate delivery of one real file until the other verifier starts. Both transfer
-			// slots are still occupied and the original Sharp calls verify every pixel.
+			const seed = await file(saved).arrayBuffer();
+			// In the synchronized case deliver the ordinary file completely before Adam7.
+			// Otherwise let the first verifier start before finishing the second transfer.
 			using _files = spyOn(Bun, "file").mockImplementation((...args) => {
 				const [path] = args;
 				const source: Bun.BunFile = Reflect.apply(file, Bun, args);
-				if (path !== secondPath) return source;
+				if (path === saved)
+					return Object.defineProperty(source, "arrayBuffer", { value: async () => seed });
+				if (path !== secondPath && !(synchronize && path === ordinary)) return source;
 				const stream = source.stream.bind(source);
 				return Object.defineProperty(source, "stream", {
 					value: () =>
 						stream().pipeThrough(
 							new TransformStream<Uint8Array, Uint8Array>({
 								async transform(chunk, controller) {
-									await firstMetadata.promise;
+									if (path === secondPath) await releaseSecond.promise;
 									controller.enqueue(chunk);
+								},
+								flush() {
+									if (synchronize && path === ordinary) releaseSecond.resolve();
 								},
 							}),
 						),
@@ -242,7 +249,7 @@ test.serial.each([
 					activeMetadata = result.then((value) => {
 						if (value.width !== 64) verificationOrder.push(value.width);
 						if (verificationOrder.length === 2) secondMetadata.resolve();
-						if (value.width === widths[first]) firstMetadata.resolve();
+						if (!synchronize && value.width === widths[first]) releaseSecond.resolve();
 						return value;
 					});
 					return activeMetadata;
@@ -260,7 +267,9 @@ test.serial.each([
 					if (late) await secondMetadata.promise;
 					return "prepared";
 				},
+				{ synchronize },
 			);
+			expect(seed.byteLength).toBe(0);
 			expect(verificationOrder).toEqual(
 				first === "ordinary" ? [widths.ordinary, widths.adam7] : [widths.adam7, widths.ordinary],
 			);
@@ -283,7 +292,7 @@ test.serial.each([
 				preparedDuringVerify: !late,
 			});
 		} finally {
-			firstMetadata.resolve();
+			releaseSecond.resolve();
 			secondMetadata.resolve();
 			sharp.prototype.metadata = metadata;
 			await installation.close();

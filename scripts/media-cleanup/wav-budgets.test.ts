@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import libraryFigures from "./wav-budget-figures.json";
 import {
 	checkWavBudget,
+	checkWavSpread,
+	deriveStreamedWavCeilings,
 	deriveWavCeilings,
 	deriveWavRouteCeilings,
 	wavCases,
@@ -66,4 +68,34 @@ test("the built listener derives its own ceilings independently of the hosted li
 	const route = deriveWavRouteCeilings(routeFigures);
 	expect(route?.["clean-32000000"]).toBe(320);
 	expect(route?.combined).toBe(2336);
+});
+
+test("S2 calibrates the streamed listener separately, including image preparation during dispatch", () => {
+	const name = "image-preparation-with-dispatch";
+	const figures = {
+		scope: "s2-built-http-route",
+		run: routeFigures.run,
+		runners: { "linux-x64": peakRecord(60), "linux-arm64": peakRecord(65) },
+	};
+	expect(deriveStreamedWavCeilings(null, false)).toBeNull();
+	expect(() => deriveStreamedWavCeilings(null, true)).toThrow("S2");
+	expect(() => deriveStreamedWavCeilings(routeFigures, false)).toThrow("S2");
+	figures.runners["linux-x64"][name] = 192 * MiB;
+	expect(() => deriveStreamedWavCeilings(figures, true)).toThrow(name);
+	figures.runners["linux-arm64"][name] = 193 * MiB;
+	const ceilings = deriveStreamedWavCeilings(figures, true);
+	expect(ceilings?.["clean-8000000"]).toBe(128);
+	expect(ceilings?.[name]).toBe(320);
+	expect(() => checkWavBudget(name, 320 * MiB + 1, 100, ceilings)).toThrow("320 MiB");
+	figures.runners["linux-x64"]["clean-32000000"] += 24_000_000;
+	expect(() => deriveStreamedWavCeilings(figures, true)).toThrow("clean");
+});
+
+test("S2 checks RSS spread separately in each cleaning mode at the same sample count", () => {
+	const peaks = peakRecord(100);
+	peaks.combined = 1500 * MiB;
+	for (const name of wavCases) if (name.startsWith("original")) peaks[name] = 130 * MiB;
+	expect(checkWavSpread(peaks)).toEqual({ clean: 0, original: 0 });
+	peaks["original-32000000"] += 24_000_000;
+	expect(() => checkWavSpread(peaks)).toThrow("original");
 });

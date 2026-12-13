@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
 	scratchFullMessage,
-	scratchPoolBytes,
+	streamedPoolBytes,
 } from "../../src/lib/server/services/media-staging/scratch";
 import { maxWavAttachedBytes } from "../../src/lib/shared/media-staging/limits";
 import { pcmFormat, pcmSamples, wave } from "../../tests/fixtures/audio/wav";
@@ -32,7 +32,7 @@ async function checkRoute(build: string, root: string) {
 	await writeFile(retryFile, bytes);
 
 	const directory = join(root, "studio");
-	const scratch = join(directory, "scratch", "image");
+	const scratch = join(directory, "scratch", "av");
 	await withWavListener(
 		build,
 		directory,
@@ -50,10 +50,11 @@ async function checkRoute(build: string, root: string) {
 					{
 						used: state.used,
 						preparing: state.preparing,
+						receiving: state.receiving,
 						writes: state.writes,
 						partialBytes: state.partialBytes,
 					},
-					{ used, preparing: false, writes, partialBytes },
+					{ used, preparing: false, receiving: false, writes, partialBytes },
 				);
 			};
 
@@ -63,7 +64,7 @@ async function checkRoute(build: string, root: string) {
 			await checkScratch(0, 0);
 			deepStrictEqual(await readdir(scratch), []);
 			console.log(
-				`W1 HTTP: ${overLimit} attached bytes refused (413), zero writes or held admission.`,
+				`S2 HTTP: ${overLimit} attached bytes refused (413), zero writes or held admission.`,
 			);
 
 			const { galleryPath } = await command("stage-gallery");
@@ -71,7 +72,7 @@ async function checkRoute(build: string, root: string) {
 			strictEqual((await stat(scratch)).dev, (await stat(galleryPath)).dev);
 
 			// Exhaust the same pool through real staging requests at the attachment cap.
-			const drafts = Array.from({ length: 4 }, () => owner.draft());
+			const drafts = Array.from({ length: 7 }, () => owner.draft());
 			const handles: string[] = [];
 			for (const held of drafts) {
 				const { descriptor } = await readStage(await held.post(Bun.file(capped)));
@@ -79,9 +80,12 @@ async function checkRoute(build: string, root: string) {
 				handles.push(descriptor.handle);
 			}
 			const heldBytes = drafts.length * maxWavAttachedBytes;
-			ok(heldBytes <= scratchPoolBytes && heldBytes + bytes.length > scratchPoolBytes);
+			ok(
+				heldBytes + maxWavAttachedBytes <= streamedPoolBytes &&
+					heldBytes + 2 * maxWavAttachedBytes > streamedPoolBytes,
+			);
 			await checkScratch(heldBytes, drafts.length);
-			const full = await draft.post(Bun.file(retryFile));
+			const full = await draft.post(Bun.file(capped));
 			strictEqual(full.status, 422);
 			deepStrictEqual(await full.json(), {
 				code: "stage",
@@ -95,15 +99,15 @@ async function checkRoute(build: string, root: string) {
 			await checkScratch(0, drafts.length);
 			deepStrictEqual(await readdir(scratch), []);
 			console.log(
-				"W1 HTTP: reservation refused beside same-volume D9 Save staging (422), zero new writes.",
+				"S2 HTTP: reservation refused beside same-volume D9 Save staging (422), zero new writes.",
 			);
 
 			await command("fail-next-write");
 			const failed = await draft.post(Bun.file(retryFile));
 			strictEqual(failed.status, 422);
 			deepStrictEqual(await failed.json(), {
-				code: "unavailable",
-				error: "WAV preparation unavailable.",
+				code: "stage",
+				error: scratchFullMessage,
 				enabled: false,
 				revision: 1,
 			});
@@ -123,17 +127,84 @@ async function checkRoute(build: string, root: string) {
 			await command("clean-gallery");
 			strictEqual(await Bun.file(galleryPath).exists(), false);
 			console.log(
-				"W1 HTTP: ENOSPC after a 4-byte write (422), same-draft retry verified and deleted.",
+				"S2 HTTP: ENOSPC after a 4-byte write (422), same-draft retry verified and deleted.",
+			);
+
+			const source = join(directory, "scratch", "source");
+			const waitForReceive = async (receiving: boolean) => {
+				for (let tries = 0; (await command("inspect-scratch")).receiving !== receiving; tries++) {
+					if (tries === 100) throw new Error("The listener did not settle its receive permit.");
+					await Bun.sleep(20);
+				}
+			};
+
+			const short = wavAt(64_000);
+			const resumed = owner.draft();
+			const pause = resumed.start(short);
+			await waitForReceive(true);
+			const stall = owner.draft().start(short);
+			try {
+				// One receive permit means two stalls cannot share this listener. Send
+				// the second request while the first is paused to prove early refusal.
+				const busy = await stall.reply;
+				strictEqual(busy.status, 422);
+				strictEqual((await busy.json()).code, "busy");
+				await Bun.sleep(25_000);
+				pause.finish();
+				strictEqual((await readStage(await pause.reply)).descriptor.size, short.length);
+				await resumed.discard();
+			} finally {
+				pause.close();
+				stall.close();
+			}
+			const expired = owner.draft().start(short);
+			try {
+				const reply = await expired.reply;
+				strictEqual(reply.status, 422);
+				strictEqual((await reply.json()).code, "timeout");
+			} finally {
+				expired.close();
+			}
+			await checkScratch(0, drafts.length + 3, 4);
+			deepStrictEqual(await readdir(source), []);
+			console.log("S2 HTTP: resumed a 25 s receive; 30 s idle expiry returned scratch and permit.");
+
+			const interrupted = owner.draft().start(short);
+			const disconnected = interrupted.reply.catch(() => null);
+			await waitForReceive(true);
+			interrupted.close();
+			await disconnected;
+			await waitForReceive(false);
+			await checkScratch(0, drafts.length + 3, 4);
+			deepStrictEqual(await readdir(source), []);
+			console.log("S2 HTTP: disconnect returned scratch and the receive permit.");
+
+			await command("slow-next-write");
+			await command("hold-preparation");
+			const waiting = owner.draft();
+			const delayed = waiting.start(short);
+			try {
+				const started = performance.now();
+				delayed.finish();
+				strictEqual((await readStage(await delayed.reply)).descriptor.size, short.length);
+				ok(performance.now() - started > 35_000);
+				await waiting.discard();
+			} finally {
+				delayed.close();
+			}
+			await checkScratch(0, drafts.length + 4, 4);
+			console.log(
+				"S2 HTTP: preparation wait and write exceeded 35 s and the listener still answered.",
 			);
 		},
-		{ faults: true },
+		{ faults: true, bound: 120_000 },
 	);
-	console.log("W1 HTTP: zero outbound requests.");
+	console.log("S2 HTTP: zero outbound requests.");
 }
 
 if (import.meta.main) {
 	const [build] = Bun.argv.slice(2);
-	if (!build) throw new Error("Pass the isolated W1 route budget build directory.");
+	if (!build) throw new Error("Pass the isolated S2 route budget build directory.");
 	const root = await mkdtemp(join(tmpdir(), "siluet-w1-http-"));
 	try {
 		await checkRoute(resolve(build), root);

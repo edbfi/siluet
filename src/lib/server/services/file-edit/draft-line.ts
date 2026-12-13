@@ -209,7 +209,7 @@ export function createDraftLine(
 	}
 
 	// Respect the durable claim order among providers whose slot and
-	// submit gate are open.
+	// submit gate are open. Streamed entries never contend for the buffer.
 	async function grantHeads(next: number) {
 		const blocked = await attempts.restoreHolds(now());
 		const heads = new Set<ProviderId>();
@@ -224,7 +224,7 @@ export function createDraftLine(
 			}
 			const transfer = await claims.transfer(key);
 			if (signal.aborted) return;
-			if (!transfer || waiting || !transfer.held.tryBuffer()) {
+			if (!transfer || (transfer.held.bufferBytes > 0 && (waiting || !transfer.held.tryBuffer()))) {
 				waiting = true;
 				continue;
 			}
@@ -237,7 +237,7 @@ export function createDraftLine(
 				});
 				const member = grantedTo && members.get(grantedTo);
 				if (!member) {
-					waiting = true;
+					waiting ||= transfer.held.bufferBytes > 0;
 					next = Math.min(next, now() + 1000);
 					continue;
 				}

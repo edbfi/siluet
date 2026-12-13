@@ -24,12 +24,18 @@ export const candidateCeilingMiB = (peakBytes: number) =>
 	32 * Math.ceil((1.5 * peakBytes) / (32 * MiB));
 
 export function deriveWavCeilings(figures: WavBudgetFigures | null) {
+	return deriveCeilings(figures, wavCases);
+}
+
+type StreamedCase = WavCase | "image-preparation-with-dispatch";
+
+function deriveCeilings(figures: WavBudgetFigures | null, cases: readonly StreamedCase[]) {
 	if (figures === null) return null;
 	const { id, head, bun } = figures.run;
 	if (!Number.isSafeInteger(id) || id < 1 || !/^[a-f0-9]{7,40}$/.test(head) || !bun)
 		throw new Error("WAV budget figures must identify the hosted run, head and Bun version.");
 	return Object.fromEntries(
-		wavCases.map((name) => {
+		cases.map((name) => {
 			const peaks = wavRunners.map((runner) => {
 				const peak = figures.runners[runner]?.[name];
 				if (peak === undefined || !Number.isSafeInteger(peak) || peak <= 0)
@@ -38,7 +44,7 @@ export function deriveWavCeilings(figures: WavBudgetFigures | null) {
 			});
 			const ceiling = candidateCeilingMiB(Math.max(...peaks));
 			if (name === "combined" && ceiling > rssCeilingsMiB.combined)
-				throw new Error("The W1 combined ceiling must stay within 2,464 MiB.");
+				throw new Error("The combined ceiling must stay within 2,464 MiB.");
 			return [name, ceiling];
 		}),
 	);
@@ -52,8 +58,38 @@ export function deriveWavRouteCeilings(figures: (WavBudgetFigures & { scope?: st
 	return deriveWavCeilings(figures);
 }
 
+export const streamedWavScope = "s2-built-http-route";
+
+export function deriveStreamedWavCeilings(
+	figures: (WavBudgetFigures & { scope?: string }) | null,
+	production: boolean,
+) {
+	if (figures === null) {
+		if (production) throw new Error("Local WAV requires calibrated S2 listener peaks.");
+		return null;
+	}
+	if (figures.scope !== streamedWavScope)
+		throw new Error("S2 figures must come from the streamed HTTP listener.");
+	const ceilings = deriveCeilings(figures, [...wavCases, "image-preparation-with-dispatch"]);
+	for (const runner of wavRunners) checkWavSpread(figures.runners[runner]);
+	return ceilings;
+}
+
+export function checkWavSpread(peaks: Record<string, number>) {
+	function spread(clean: boolean) {
+		const mode = clean ? "clean" : "original";
+		const samples = wavSizes.map((bytes) => peaks[wavCase(clean, bytes)]);
+		const bytes = Math.max(...samples) - Math.min(...samples);
+		// Use the MP4 fresh-process allowance. Buffering the 24 MB payload increase exceeds it.
+		if (!Number.isFinite(bytes) || bytes > 16 * MiB)
+			throw new Error(`S2 ${mode} WAV peak RSS spread was ${bytes} bytes.`);
+		return bytes;
+	}
+	return { clean: spread(true), original: spread(false) };
+}
+
 export function checkWavBudget(
-	name: WavCase,
+	name: StreamedCase,
 	peakBytes: number,
 	elapsedMs: number,
 	ceilings: ReturnType<typeof deriveWavCeilings>,
@@ -64,16 +100,16 @@ export function checkWavBudget(
 		!Number.isFinite(elapsedMs) ||
 		elapsedMs < 0
 	)
-		throw new Error(`Invalid W1 measurement for ${name}.`);
-	if (elapsedMs > wavPreparationMs) throw new Error(`W1 ${name} exceeded 30 s.`);
+		throw new Error(`Invalid WAV workload measurement for ${name}.`);
+	if (elapsedMs > wavPreparationMs) throw new Error(`${name} exceeded 30 s.`);
 	if (name === "combined" && peakBytes > rssCeilingsMiB.combined * MiB)
-		throw new Error("The W1 combined peak RSS must stay within 2,464 MiB.");
+		throw new Error("The combined peak RSS must stay within 2,464 MiB.");
 	if (name === "combined" && ceilings === null) {
 		const candidate = candidateCeilingMiB(peakBytes);
 		if (candidate > rssCeilingsMiB.combined)
-			throw new Error(`The W1 combined peak derives a ${candidate} MiB ceiling, above 2,464 MiB.`);
+			throw new Error(`The combined peak derives a ${candidate} MiB ceiling, above 2,464 MiB.`);
 	}
 	const ceiling = ceilings?.[name];
 	if (ceiling !== undefined && peakBytes > ceiling * MiB)
-		throw new Error(`W1 ${name} exceeded ${ceiling} MiB RSS.`);
+		throw new Error(`${name} exceeded ${ceiling} MiB RSS.`);
 }

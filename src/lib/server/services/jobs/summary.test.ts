@@ -1027,6 +1027,14 @@ test("Mini Jobs names a confirmed refusal after the local WAV was uploaded", () 
 			"The WAV uploaded successfully. ToAPIs refused the reference image or the uploaded audio before creating a task. Check the image and audio limits shown in Review.",
 	});
 	expect(summarizeJob({ ...job, file_phase: null }, true, now).message).toContain("both URLs");
+	const stopped = { ...job, file_phase: "unsent", rejection: null, file_stop_slot: 2 } as const;
+	expect(summarizeJob({ ...stopped, file_stop: "stage-changed" }, true, now).message).toBe(
+		"Audio reference changed on this computer after Review, so nothing more was sent.",
+	);
+	expect(
+		summarizeJob({ ...stopped, file_phase: "stored", file_stop: "expired-link" }, true, now)
+			.message,
+	).toBe("The hosted link for the audio reference expired before the video was sent.");
 });
 
 test("an unavailable set's old revision never stands in for a failed or running Download again", () => {

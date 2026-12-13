@@ -166,7 +166,7 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 				if (new URL(request.url()).pathname === queuePath) queueRequests++;
 			});
 			const audio = page.getByLabel("Attach WAV", { exact: true });
-			const scratch = join(directory, "scratch", "image");
+			const scratch = join(directory, "scratch", "av");
 			const requestReview = page.getByRole("button", { name: "Review request", exact: true });
 			const reviewPath = "/video/file-review";
 			const atReview = () =>

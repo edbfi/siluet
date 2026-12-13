@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
 import { EventEmitter, once } from "node:events";
 import { mkdir, stat } from "node:fs/promises";
+import { request } from "node:http";
 import { join } from "node:path";
 import {
 	parseWavStageDescriptor,
 	type WavFacts,
 } from "../../src/lib/shared/media-staging/descriptor";
+import { maxWavSentBytes } from "../../src/lib/shared/media-staging/limits";
 import { startProviderFixtures } from "../../tests/fixtures/provider-connections";
 import { createOwnerClient } from "../../tests/owner-client";
 import { launchStudio } from "../start";
@@ -29,22 +31,48 @@ export async function connectWavOwner(origin: string, token: string, clean: bool
 		draft() {
 			const id = crypto.randomUUID();
 			const url = `${origin}/video/files/${id}/audio`;
+			const headers = (size: number) =>
+				client.headers({
+					"content-type": "application/octet-stream",
+					"content-length": String(size),
+					"sec-fetch-site": "same-origin",
+				});
 			return {
 				id,
 				post: (file: Bun.BunFile | Uint8Array<ArrayBuffer>) =>
 					fetch(url, {
 						method: "POST",
-						headers: client.headers({
-							"content-type": "application/octet-stream",
-							"content-length": String(file instanceof Uint8Array ? file.byteLength : file.size),
-							"sec-fetch-site": "same-origin",
-						}),
+						headers: headers(file instanceof Uint8Array ? file.byteLength : file.size),
 						body: file,
 						signal: AbortSignal.timeout(wavPreparationMs + 5000),
 					}),
+				/** Write a real Content-Length request, pausing in the middle on demand. */
+				start(file: Uint8Array, initial = 4096) {
+					const reply = Promise.withResolvers<Response>();
+					const connection = request(
+						url,
+						{ method: "POST", headers: headers(file.length) },
+						(incoming) => {
+							const chunks: Uint8Array[] = [];
+							incoming.on("data", (chunk: Uint8Array) => chunks.push(chunk));
+							incoming.on("error", reply.reject);
+							incoming.on("end", () =>
+								reply.resolve(new Response(Buffer.concat(chunks), { status: incoming.statusCode })),
+							);
+						},
+					);
+					connection.on("error", reply.reject);
+					const first = Math.min(file.length - 1, initial);
+					connection.write(file.subarray(0, first));
+					return {
+						reply: reply.promise,
+						finish: () => connection.end(file.subarray(first)),
+						close: () => connection.destroy(),
+					};
+				},
 				async discard() {
 					const deleted = await fetch(url, { method: "DELETE", headers: client.headers() });
-					if (deleted.status !== 204) throw new Error(`W1 discard refused (${deleted.status}).`);
+					if (deleted.status !== 204) throw new Error(`S2 discard refused (${deleted.status}).`);
 				},
 			};
 		},
@@ -53,11 +81,11 @@ export async function connectWavOwner(origin: string, token: string, clean: bool
 
 export async function readStage(response: Response) {
 	if (!response.ok)
-		throw new Error(`W1 stage route refused (${response.status}): ${await response.text()}`);
+		throw new Error(`S2 stage route refused (${response.status}): ${await response.text()}`);
 	const result: { stage: unknown; enabled?: boolean; revision?: number; wav?: WavFacts } =
 		await response.json();
 	const descriptor = parseWavStageDescriptor(result.stage);
-	if (!descriptor) throw new Error("Missing W1 stage descriptor.");
+	if (!descriptor) throw new Error("Missing S2 stage descriptor.");
 	return { ...result, descriptor };
 }
 
@@ -66,7 +94,7 @@ export async function verifyStage(path: string, size: number, digest: string) {
 	const hash = createHash("sha256");
 	for await (const chunk of Bun.file(path).stream()) hash.update(chunk);
 	if (stored.size !== size || (stored.mode & 0o777) !== 0o600 || hash.digest("hex") !== digest)
-		throw new Error("The W1 descriptor did not match its private scratch file.");
+		throw new Error("The S2 descriptor did not match its private scratch file.");
 }
 
 type Listener = {
@@ -81,10 +109,26 @@ export async function withWavListener<T>(
 	build: string,
 	directory: string,
 	work: (listener: Listener) => Promise<T>,
-	{ faults = false } = {},
+	{ faults = false, bound = 60_000 } = {},
 ) {
 	await mkdir(directory, { mode: 0o700 });
-	const fixture = startProviderFixtures();
+	// Receive outside the sampled listener so its peak includes only the sending side.
+	let dispatch = false;
+	const fixture = startProviderFixtures(async (request, path) => {
+		if (!dispatch || path !== "/toapis/audio-upload") return null;
+		const file = (await request.formData()).get("file");
+		if (!(file instanceof File) || file.name !== "reference.wav" || file.size !== maxWavSentBytes)
+			return new Response(null, { status: 400 });
+		return Response.json({
+			success: true,
+			data: {
+				id: "fixture",
+				url: "https://uploads.example.net/ref.wav",
+				mime_type: "audio/wav",
+				size: file.size,
+			},
+		});
+	});
 	let result: { value: T } | undefined;
 	try {
 		const exit = await launchStudio(
@@ -117,11 +161,11 @@ export async function withWavListener<T>(
 				})();
 				void output.catch(failed.reject);
 				void server.exited.then((code) =>
-					failed.reject(new Error(`W1 listener exited with ${code}.`)),
+					failed.reject(new Error(`S2 listener exited with ${code}.`)),
 				);
 				const timer = setTimeout(
-					() => failed.reject(new Error("W1 listener qualification timed out.")),
-					60_000,
+					() => failed.reject(new Error("S2 listener qualification timed out.")),
+					bound,
 				);
 				try {
 					const qualify = async () =>
@@ -129,7 +173,11 @@ export async function withWavListener<T>(
 							origin: env.SILUET_SERVER_ORIGIN,
 							token: await ready.promise,
 							pid: server.pid,
-							send: (command) => server.send(command),
+							send(command) {
+								if (typeof command === "object" && ("image" in command || "paths" in command))
+									dispatch = true;
+								server.send(command);
+							},
 							async next<K extends BudgetEvent["type"]>(type: K) {
 								const [event] = await once(events, type);
 								return event as Extract<BudgetEvent, { type: K }>;
@@ -147,9 +195,10 @@ export async function withWavListener<T>(
 				return server.exitCode ?? 1;
 			},
 		);
-		if (exit !== 0 || !result) throw new Error(`W1 listener stopped with ${exit}.`);
-		if (fixture.requests.length)
-			throw new Error(`W1 listener made ${fixture.requests.length} outbound request(s).`);
+		if (exit !== 0 || !result) throw new Error(`S2 listener stopped with ${exit}.`);
+		const expected = dispatch ? "/dns/api.toapis.com,/toapis/audio-upload" : "";
+		if (fixture.requests.map(({ path }) => path).join() !== expected)
+			throw new Error("The S2 listener did not make exactly the expected fixture requests.");
 		return result.value;
 	} finally {
 		await fixture.stop();

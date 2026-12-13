@@ -733,12 +733,20 @@ test("sharing revalidates the signed descriptor and hashes the stage again befor
 	expect(pool.used).toBe(0);
 });
 
-test("a shared WAV stays buffered after the initiating member and attachments leave", async () => {
+test("a shared transfer can retry its stream after the initiating member and attachments leave", async () => {
+	const root = await createOwnerDirectory();
+	cleanup.push(() => rm(root, { recursive: true, force: true }));
+	const installation = await openRuntimeInstallation(root);
+	cleanup.push(() => installation.close());
 	const bytes = wave([
 		["fmt ", pcmFormat()],
 		["data", pcmSamples(40_000)],
 	]);
-	const { stages, pool, files } = await setup(bytes.length + 2);
+	const pool = createScratchPool(installation, { streamedBytes: bytes.length });
+	await pool.reclaim();
+	const av = await pool.streamed();
+	const stages = createStages(await pool.scope("image"), { streamed: av });
+	cleanup.push(() => stages.close());
 	const [image] = await stageMany(stages, 1);
 	const audio = await stages.put(scope(), {
 		mime: "audio/wav",
@@ -749,8 +757,10 @@ test("a shared WAV stays buffered after the initiating member and attachments le
 		height: 0,
 		size: bytes.length,
 		wav: { duration: 5, sampleRate: 8000, bitsPerSample: 16, channels: 1 },
-		bytes,
-		digest: createHash("sha256").update(bytes).digest("hex"),
+		async write(file) {
+			await file.writeFile(bytes);
+			return createHash("sha256").update(bytes).digest("hex");
+		},
 	});
 	const retainAttachments = ["batch/image/1", "batch/audio/1"];
 	const transfer = await stages.claimAll(owner, [image, audio], "reservation", async () => true, {
@@ -759,24 +769,33 @@ test("a shared WAV stays buffered after the initiating member and attachments le
 	});
 	if (!("held" in transfer)) throw new Error("Missing transfer");
 	const { held } = transfer;
-	expect(held.bufferBytes).toBe(bytes.length);
+	expect(held.bufferBytes).toBe(0);
 	expect(await held.check?.()).toBeNull();
-	expect(held.tryBuffer()).toBeTrue();
-	const attempt = await held.next(1);
+	const open = held.stream?.(1);
+	if (!open) throw new Error("Missing stream");
+	const attempt = await open();
+	const chunk = new Uint8Array(65_536);
+	expect(await attempt.next(chunk)).toEqual(bytes.subarray(0, chunk.length));
 	const member = await stages.claimAll(owner, [image, audio], "member", async () => true, {
 		retainAttachments,
 		transfers: new Set<number>(),
 	});
 	if (!("held" in member)) throw new Error("Missing member");
-	expect(member.held.bufferBytes).toBe(0);
+	expect(member.held.stream?.(1)).toBeUndefined();
 	await stages.revoke(owner.session);
 	await member.held.release();
 	expect(pool.used).toBe(bytes.length);
-	expect(stages.buffered).toBe(bytes.length);
-	expect(attempt).toEqual(bytes);
+	expect(await attempt.next(chunk)).toEqual(bytes.subarray(chunk.length));
+	await attempt.close();
+	const retry = await open();
+	expect(await retry.next(chunk)).toEqual(bytes.subarray(0, chunk.length));
+	expect(await retry.next(chunk)).toEqual(bytes.subarray(chunk.length));
+	await retry.close();
+	await writeFile(join(av.directory, audio.handle), new Uint8Array(bytes.length));
+	await expect(open()).rejects.toThrow("changed");
 	await held.release();
-	expect(stages.buffered).toBe(0);
-	expect(await files()).toEqual([]);
+	await expect(open()).rejects.toThrow();
+	expect(await readdir(av.directory)).toEqual([]);
 	expect(pool.used).toBe(0);
 });
 
@@ -1031,4 +1050,68 @@ test("two handles with one digest claim once each: the first is read, the second
 	expect(pool.used).toBe(0);
 	expect(stages.buffered).toBe(0);
 	await expect(held.next(1)).rejects.toThrow("Claim released.");
+});
+
+test("A mixed claim only charges its buffered image and streams from a pinned lease", async () => {
+	const dir = await createOwnerDirectory();
+	cleanup.push(() => rm(dir, { recursive: true, force: true }));
+	const installation = await openRuntimeInstallation(dir);
+	cleanup.push(() => installation.close());
+	const pool = createScratchPool(installation);
+	await pool.reclaim();
+	const av = await pool.streamed();
+	const stages = createStages(await pool.scope("image"), { streamed: av, buffers: 3 });
+	cleanup.push(() => stages.close());
+	const imageScope = { owner: "owner", session: "session", draft: crypto.randomUUID() };
+	const audioScope = { ...imageScope, draft: crypto.randomUUID() };
+	const image = await stages.put(imageScope, png(1, 2, 3));
+	const bytes = new Uint8Array(80_000).fill(42);
+	const audio = await stages.put(audioScope, {
+		mime: "audio/wav",
+		transform: "none",
+		revision: 0,
+		rotated: false,
+		width: 0,
+		height: 0,
+		size: bytes.length,
+		wav: { duration: 2, sampleRate: 8000, bitsPerSample: 16, channels: 1 },
+		async write(file) {
+			await file.writeFile(bytes);
+			return createHash("sha256").update(bytes).digest("hex");
+		},
+	});
+	expect(await stages.openPreview(audioScope, audio.handle)).toBeNull();
+	expect(await stages.preview(audioScope, audio.handle)).toBeNull();
+	const result = await stages.claimAll(imageScope, [audio, image], "mixed", async () => true);
+	if (!("held" in result)) throw new Error("Missing mixed claim.");
+	const { held } = result;
+	try {
+		expect(stages.buffered).toBe(0);
+		expect(pool.used).toBe(bytes.length + image.size);
+		const other = scope();
+		const busy = await claimed(stages, [await stages.put(other, png(4))]);
+		expect(busy.tryBuffer()).toBeTrue();
+		expect(held.tryBuffer()).toBe(false);
+		expect(stages.buffered).toBe(1);
+		await busy.release();
+		expect(held.tryBuffer()).toBe(true);
+		held.releaseBuffer();
+		expect(stages.buffered).toBe(0);
+		expect(held.tryBuffer()).toBe(true);
+		expect(stages.buffered).toBe(3);
+		await expect(held.next(0)).rejects.toThrow("Claim buffer unavailable.");
+		await stages.discardDraft(audioScope);
+		expect(await readdir(av.directory)).toEqual([audio.handle]);
+		expect(await held.check?.()).toBeNull();
+		expect(await held.next(1)).toEqual(new Uint8Array([1, 2, 3]));
+		const stream = await held.stream?.(0)?.();
+		if (!stream) throw new Error("Missing streamed claim.");
+		expect(await stream.next(new Uint8Array(65_536))).toEqual(bytes.subarray(0, 65_536));
+		expect(await stream.next(new Uint8Array(65_536))).toEqual(bytes.subarray(65_536));
+		await stream.close();
+	} finally {
+		await held.release();
+	}
+	expect(stages.buffered).toBe(0);
+	expect(pool.used).toBe(0);
 });

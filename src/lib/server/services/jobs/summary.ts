@@ -157,6 +157,8 @@ export type JobSummary = {
 	references?: string[];
 };
 
+const audioPosition = seedanceImageAudioSlots.indexOf("audio") + 1;
+
 type FileSlotSummary = Omit<FileSlotRow, "job_id">;
 
 /**
@@ -165,21 +167,28 @@ type FileSlotSummary = Omit<FileSlotRow, "job_id">;
  */
 function fileStopMessage(
 	job: ImageJob,
-	sources?: SlotSources | FrameSources,
-	references = false,
-	uploadLabel?: (position: number) => string,
+	sources: SlotSources | FrameSources | undefined,
+	references: "image" | "audio" | undefined,
+	uploadLabel: (position: number) => string,
 ) {
 	const slot = job.file_stop_slot;
 	const what = references || (sources && "frames" in sources) ? "video" : "edit";
-	const slotName = (position: number | null) =>
-		position === null
-			? "the file"
-			: references
-				? (uploadLabel?.(position) ?? labelInSentence(position, sources, "reference image"))
-				: labelInSentence(position, sources);
+	const slotName = (position: number | null) => {
+		if (position === null) return "the file";
+		if (references === "audio")
+			return position === audioPosition ? "the audio reference" : "the reference image";
+		return references ? uploadLabel(position) : labelInSentence(position, sources);
+	};
 	switch (job.file_stop) {
-		case "stage-changed":
-			return `${capitalised(slot === null ? "The staged file" : slotLabel(slot, sources, references ? "reference image" : "reference"))} changed on this computer after Review, so nothing more was sent.`;
+		case "stage-changed": {
+			const name =
+				slot === null
+					? "The staged file"
+					: references === "audio"
+						? uploadLabel(slot)
+						: slotLabel(slot, sources, references ? "reference image" : "reference");
+			return `${capitalised(name)} changed on this computer after Review, so nothing more was sent.`;
+		}
 		case "duplicate":
 			return `The upload for ${slotName(slot)} returned the same link as ${slotName(job.file_other_slot)}, so the ${what} was not sent.`;
 		case "expired-link":
@@ -475,7 +484,7 @@ export function summarizeJob(
 	const max = localReferences ? (job.file_references ?? 0) : (roles?.length ?? 0);
 	const slotWord = localReferences ? "reference image" : "reference";
 	const uploadLabel = (position: number) => {
-		if (localWav && position === 2) return "Audio reference";
+		if (localWav && position === audioPosition) return "Audio reference";
 		const assigned = slots.find((slot) => slot.position === position)?.assignment;
 		if (assigned && assigned.positions.length > 1)
 			return labelList(assigned.positions, sources, slotWord);
@@ -568,7 +577,13 @@ export function summarizeJob(
 	if (job.file_stop === "cooldown" && job.retry_at !== null)
 		message = `Provider cooldown until ${new Date(job.retry_at).toISOString()}. Review again before queuing.`;
 	else if (job.file_stop)
-		message = fileStopMessage(job, sources, localReferences, uploadLabel) ?? message;
+		message =
+			fileStopMessage(
+				job,
+				sources,
+				localWav ? "audio" : localReferences ? "image" : undefined,
+				uploadLabel,
+			) ?? message;
 	else if (job.skipped === "retry-evidence")
 		message = "Not submitted. New task evidence ruled out this retry.";
 	else if (job.skipped)

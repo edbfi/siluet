@@ -61,6 +61,7 @@ async function open(mode?: "drafts" | "expiring") {
 							},
 							balance: async () => "10",
 							async upload(_provider, _key, _stage, bytes) {
+								if (!(bytes instanceof Uint8Array)) throw new Error("Expected a buffered image.");
 								uploads.push([...bytes]);
 								return {
 									kind: "ready",

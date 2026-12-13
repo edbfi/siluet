@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
 import type { BigIntStats } from "node:fs";
-import { rm, stat, writeFile } from "node:fs/promises";
+import { type FileHandle, open, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+	type ImageStageProfile,
 	isStageGeneration,
 	type MediaDescriptor,
 	type PreparedStageMedia,
@@ -10,8 +10,20 @@ import {
 	type StageProfile,
 	type WavFacts,
 } from "../../../shared/media-staging/descriptor";
-import { ScratchFull, type ScratchReservation, type ScratchScope } from "./scratch";
-import { ChangedStage, StageError, stageReaders } from "./stage-readers";
+import {
+	ScratchFull,
+	type ScratchReservation,
+	type ScratchScope,
+	scratchRemovals,
+} from "./scratch";
+import {
+	ChangedStage,
+	openStageChunks,
+	type StageChunks,
+	StageError,
+	stageChunkBytes,
+	stageReaders,
+} from "./stage-readers";
 
 export { StageError };
 
@@ -42,6 +54,8 @@ type Commit = (
 export type ClaimHandle = {
 	/** The first position of a missing or changed claimed copy, before any transfer. */
 	check?: (only?: number) => Promise<number | null>;
+	/** A streamed copy owns scratch until release, and opens anew on every attempt. */
+	stream?(index: number): (() => Promise<StageChunks>) | undefined;
 	/** The verified bytes of the stage at `index`, valid until the next call or release. */
 	next(index: number): Promise<Uint8Array<ArrayBuffer>>;
 	/** Free the buffer, any reservation, and every stage not yet read. */
@@ -63,7 +77,15 @@ type ClaimResult =
 	| { refused: true }
 	/** An overlapping claim settled. Check replay before attempting admission again. */
 	| { joined: true };
+export type StreamedStageMedia<P extends StageProfile> = P &
+	StageMode & {
+		size: number;
+		/** Write and verify the copy, returning the digest of the intended bytes. */
+		write: (file: FileHandle) => Promise<string>;
+	};
+
 type Stage = {
+	streamed: boolean;
 	scope: StageScope;
 	descriptor: StagedMediaDescriptor;
 	path: string;
@@ -105,6 +127,11 @@ export type StageOptions = {
 	/** Aggregate in-memory dispatch buffers, separate from the scratch pool. */
 	buffers?: number;
 	retryDelays?: readonly number[];
+	streamed?: ScratchScope;
+	writeStreamed?: (
+		file: FileHandle,
+		write: (file: FileHandle) => Promise<string>,
+	) => Promise<string>;
 	removeFile?: (path: string) => Promise<void>;
 	/** Test seam for the exclusive private write of a new stage file. */
 	writeFile?: (path: string, bytes: Uint8Array) => Promise<void>;
@@ -118,15 +145,16 @@ export function createStages(
 		now = Date.now,
 		monotonic = () => performance.now(),
 		buffers: bufferLimit = 32_000_000,
-		retryDelays = [50, 250, 1000],
-		removeFile = (path) => rm(path, { force: true }),
+		retryDelays,
+		streamed,
+		writeStreamed = (file, write) => write(file),
+		removeFile,
 		writeFile: writeStage = (path, bytes) => writeFile(path, bytes, { flag: "wx", mode: 0o600 }),
 		pace,
 	}: StageOptions = {},
 ) {
 	const stages = new Map<string, Stage>();
-	// Files whose unlink failed stay charged until a later sweep removes them.
-	const leftovers = new Map<string, ScratchReservation>();
+	const { unlink, sweep } = scratchRemovals(removeFile, retryDelays);
 	const writes = new Set<{ scope: StageScope; retired: boolean; revision: number }>();
 	// The lowest cleaning revision a stage may have. Only ever raised.
 	let cleaningFloor = 0;
@@ -153,24 +181,6 @@ export function createStages(
 			() => {},
 		);
 		return result;
-	}
-	async function unlink(path: string, reservation: ScratchReservation, delays = retryDelays) {
-		for (const delay of [0, ...delays]) {
-			if (delay) await Bun.sleep(delay);
-			try {
-				await removeFile(path);
-				leftovers.delete(path);
-				reservation.release();
-				return true;
-			} catch {
-				// Retry a transient removal failure such as EIO, then keep it charged.
-			}
-		}
-		leftovers.set(path, reservation);
-		return false;
-	}
-	async function sweep() {
-		for (const [path, reservation] of leftovers) await unlink(path, reservation, []);
 	}
 	async function releaseFile(stage: Stage) {
 		// A failed unlink stays charged in leftovers for the next sweep.
@@ -209,9 +219,9 @@ export function createStages(
 			stage.descriptor.deadline > now()
 		);
 	}
-	async function find(scope: StageScope, handle: string) {
+	async function findImage(scope: StageScope, handle: string) {
 		const stage = stages.get(handle);
-		if (!stage || !same(scope, stage.scope)) return null;
+		if (!stage?.descriptor.mime.startsWith("image/") || !same(scope, stage.scope)) return null;
 		if (!live(stage)) {
 			await serialize(() => remove(stage));
 			return null;
@@ -226,47 +236,30 @@ export function createStages(
 			throw error;
 		}
 	}
-	async function verifyBytes(
-		stage: Stage,
-		handle: Awaited<ReturnType<typeof openReader>>,
-		bytes?: Uint8Array,
-	) {
-		const size = stage.descriptor.size;
-		const chunk = bytes ?? new Uint8Array(Math.min(65536, size));
-		const hash = createHash("sha256");
-		let offset = 0;
-		while (offset < size) {
-			await pace?.();
-			const start = bytes ? offset : 0;
-			const { bytesRead } = await handle.read(chunk, start, Math.min(65536, size - offset), offset);
-			if (!bytesRead) throw new ChangedStage();
-			hash.update(chunk.subarray(start, start + bytesRead));
-			offset += bytesRead;
-		}
-		if (hash.digest("hex") !== stage.descriptor.digest) throw new ChangedStage();
-	}
-	async function read(stage: Stage, bytes?: Uint8Array) {
-		const handle = await openReader(stage);
+	async function read(stage: Stage, bytes?: Uint8Array<ArrayBuffer>) {
 		try {
-			await verifyBytes(stage, handle, bytes);
+			await verifyDisk(stage.descriptor, stage.readers, bytes);
 		} catch (error) {
 			if (error instanceof ChangedStage) await serialize(() => remove(stage));
 			throw error;
-		} finally {
-			await handle.close();
 		}
 	}
-	/** A claimed stage is read through a fresh reader that checks the written file's identity. */
-	async function readDetached(
-		stage: Stage,
+	async function verifyDisk(
+		{ size, digest }: Pick<StagedMediaDescriptor, "size" | "digest">,
 		readers: ReturnType<typeof stageReaders>,
-		bytes?: Uint8Array,
+		bytes?: Uint8Array<ArrayBuffer>,
+		check?: () => void,
 	) {
-		const handle = await readers.open();
+		const stream = await openStageChunks(readers, size, digest, pace);
 		try {
-			await verifyBytes(stage, handle, bytes);
+			const chunk = bytes ?? new Uint8Array(Math.min(stageChunkBytes, size));
+			for (let offset = 0; offset < size; offset += stageChunkBytes) {
+				check?.();
+				await stream.next(bytes ? chunk.subarray(offset, offset + stageChunkBytes) : chunk);
+			}
+			check?.();
 		} finally {
-			await handle.close();
+			await stream.close();
 		}
 	}
 	type Reviewed<D> = { descriptor: D } & StageMode;
@@ -385,7 +378,8 @@ export function createStages(
 		const stale = invalid();
 		if (stale.length) return { stale };
 		const claimed = held as Stage[];
-		if (descriptors.some((d) => d.size > bufferLimit))
+		const bufferBytes = (stage: Stage) => (stage.streamed ? 0 : stage.descriptor.size);
+		if (claimed.some((stage) => bufferBytes(stage) > bufferLimit))
 			throw new StageError("Upload busy · nothing sent");
 		const settled = Promise.withResolvers<void>();
 		const holder = { binding, settled: settled.promise };
@@ -464,8 +458,7 @@ export function createStages(
 			}
 		}
 		const transfers = () => (copies ? readers.keys() : claimed.keys());
-		const required = () =>
-			Math.max(0, ...Array.from(transfers(), (i) => claimed[i].descriptor.size));
+		const required = () => Math.max(0, ...Array.from(transfers(), (i) => bufferBytes(claimed[i])));
 		let bytes: Uint8Array<ArrayBuffer> | undefined;
 		const tryBuffer = () => {
 			if (released) return false;
@@ -514,7 +507,7 @@ export function createStages(
 						)
 							return index;
 						try {
-							await readDetached(stage, reader);
+							await verifyDisk(stage.descriptor, reader);
 						} catch {
 							// A cancelled reservation can leave the set during its read.
 							if (copies && only === undefined && !released && !readers.has(index)) continue;
@@ -523,15 +516,21 @@ export function createStages(
 					}
 					return null;
 				},
+				stream(index) {
+					const reader = readers.get(index);
+					if (!reader || !claimed[index].streamed) return undefined;
+					const { size, digest } = claimed[index].descriptor;
+					return () => openStageChunks(reader, size, digest, pace);
+				},
 				async next(index) {
 					const d = descriptors[index];
 					if (released || !d) throw new StageError("Claim released.");
-					if (!bytes) throw new StageError("Claim buffer unavailable.");
+					if (!bytes || claimed[index].streamed) throw new StageError("Claim buffer unavailable.");
 					const view = bytes.subarray(0, d.size);
 					const reader = readers.get(index);
 					if (!reader || reader.signal.aborted) throw new StageError("Stage already read.");
 					try {
-						await readDetached(claimed[index], reader, view);
+						await verifyDisk(claimed[index].descriptor, reader, view);
 						return view;
 					} finally {
 						// A numbered transfer retains its pin through settlement, including retries.
@@ -555,14 +554,19 @@ export function createStages(
 		/** The preparation's monotonic deadline, checked even when its timer has not fired yet. */
 		deadline?: number;
 	};
-	function put<P extends StageProfile>(
+	function put<P extends ImageStageProfile>(
 		scope: StageScope,
 		media: PreparedStageMedia<P>,
 		options?: PutOptions,
 	): Promise<MediaDescriptor<P>>;
+	function put<P extends StageProfile>(
+		scope: StageScope,
+		media: StreamedStageMedia<P>,
+		options?: PutOptions,
+	): Promise<MediaDescriptor<P>>;
 	function put(
 		scope: StageScope,
-		media: PreparedStageMedia<StageProfile>,
+		media: PreparedStageMedia | StreamedStageMedia<StageProfile>,
 		{ generation, valid = async () => true, signal, deadline = Infinity }: PutOptions = {},
 	) {
 		const write = { scope: { ...scope }, retired: false, revision: media.revision };
@@ -586,56 +590,64 @@ export function createStages(
 			if (stopped() || !(await valid())) throw new StageError("Stage unavailable.");
 			await sweep();
 			for (const s of stages.values()) if (!live(s)) await remove(s);
-			const { bytes, digest, size } = media;
+			const { size } = media;
+			const disk = "write" in media;
+			const pool = disk ? streamed : scratch;
+			if (!pool) throw new StageError("Stage unavailable.");
 			const profile: StageProfile =
 				media.mime === "image/jpeg"
 					? { mime: media.mime, transform: media.transform }
 					: { mime: media.mime, transform: media.transform };
-			if (bytes.length !== size || !size || size > maxStageBytes) throw new ChangedStage();
+			if ((!disk && media.bytes.length !== size) || !size || size > maxStageBytes)
+				throw new ChangedStage();
 			// Checked again with no await before reserving and starting the write.
 			if (stopped()) throw new StageError("Stage unavailable.");
 			let reservation: ScratchReservation;
 			try {
 				// Reserve before writing so a full pool leaves no partial file.
-				reservation = scratch.reserve(size);
+				reservation = pool.reserve(size);
 			} catch (error) {
 				if (error instanceof ScratchFull) throw new StageError(error.message);
 				throw error;
 			}
-			const handle = crypto.randomUUID(),
-				path = join(scratch.directory, handle);
-			const descriptor = {
-				...profile,
-				digest,
-				size,
-				handle,
-				draft: scope.draft,
-				...(generation !== undefined && { generation }),
-				deadline: now() + stageIdleMs,
-			} satisfies StagedMediaDescriptor;
+			const handle = crypto.randomUUID();
+			const path = join(pool.directory, handle);
+			let ownsPath = false;
 			try {
-				await writeStage(path, bytes);
-				const info = await stat(path, { bigint: true });
-				if (media.mime === "audio/wav") {
-					if (!media.wav || info.size !== BigInt(size)) throw new ChangedStage();
+				let digest: string;
+				let info: BigIntStats;
+				if (disk) {
+					const file = await open(path, "wx+", 0o600);
+					ownsPath = true;
+					try {
+						digest = await writeStreamed(file, media.write);
+						info = await file.stat({ bigint: true });
+					} finally {
+						await file.close();
+					}
+				} else {
+					ownsPath = true;
+					await writeStage(path, media.bytes);
+					info = await stat(path, { bigint: true });
+					digest = media.digest;
+				}
+				const descriptor = {
+					...profile,
+					digest,
+					size,
+					handle,
+					draft: scope.draft,
+					...(generation !== undefined && { generation }),
+					deadline: now() + stageIdleMs,
+				} satisfies StagedMediaDescriptor;
+				if (disk) {
+					if ((media.mime === "audio/wav" && !media.wav) || info.size !== BigInt(size))
+						throw new ChangedStage();
 					const readers = stageReaders(path, info, () => {});
 					try {
-						const reader = await readers.open();
-						const chunk = new Uint8Array(65_536);
-						const hash = createHash("sha256");
-						for (let offset = 0; offset < size; ) {
+						await verifyDisk(descriptor, readers, undefined, () => {
 							if (stopped()) throw new StageError("Stage unavailable.");
-							const { bytesRead } = await reader.read(
-								chunk,
-								0,
-								Math.min(chunk.length, size - offset),
-								offset,
-							);
-							if (!bytesRead) throw new ChangedStage();
-							hash.update(chunk.subarray(0, bytesRead));
-							offset += bytesRead;
-						}
-						if (hash.digest("hex") !== digest) throw new ChangedStage();
+						});
 					} finally {
 						await readers.retire();
 					}
@@ -647,6 +659,7 @@ export function createStages(
 				if (stopped()) throw new StageError("Stage unavailable.");
 				stages.set(handle, {
 					references: 1,
+					streamed: disk,
 					scope: { ...scope },
 					descriptor,
 					path,
@@ -666,7 +679,10 @@ export function createStages(
 				if (generation !== undefined) mark(scope, generation);
 				return { ...descriptor };
 			} catch (error) {
-				await unlink(path, reservation);
+				if (ownsPath) await unlink(path, reservation);
+				else reservation.release();
+				if (error instanceof Error && "code" in error && error.code === "ENOSPC")
+					throw new StageError(new ScratchFull().message);
 				throw error;
 			}
 		}).finally(() => writes.delete(write));
@@ -706,8 +722,8 @@ export function createStages(
 		reviewAll,
 		retireAll,
 		async openPreview(scope: StageScope, handle: string) {
-			const stage = await find(scope, handle);
-			if (!stage?.descriptor.mime.startsWith("image/")) return null;
+			const stage = await findImage(scope, handle);
+			if (!stage) return null;
 			const reader = await openReader(stage);
 			if (!live(stage)) {
 				await reader.close();
@@ -721,7 +737,7 @@ export function createStages(
 			};
 		},
 		async preview(scope: StageScope, handle: string) {
-			const stage = await find(scope, handle);
+			const stage = await findImage(scope, handle);
 			if (!stage) return null;
 			const bytes = new Uint8Array(stage.descriptor.size);
 			await read(stage, bytes);

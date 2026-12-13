@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { rm } from "node:fs/promises";
+import { readdir, rename, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { pcmFormat, pcmSamples, wave } from "../../../../../tests/fixtures/audio/wav";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
 import type { StoredEvent } from "../../../shared/diagnostics/event";
+import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import { miniImageAudioKey as key } from "../../../shared/media-catalog/toapis-video-rows";
 import type { WavStageDescriptor } from "../../../shared/media-staging/descriptor";
 import { derivedVideoWording } from "../../../shared/video-studio/derived-video-review";
@@ -15,8 +18,15 @@ import { claimOwner } from "../../db/owner-session.fixture";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation } from "../../db/runtime-installation";
 import type { CheckFetch } from "../../providers/connection-check";
+import { UploadTransportError } from "../../providers/upload-post";
+import { readLog } from "../diagnostics/log";
+import { createDiagnostics, type Diagnostics } from "../diagnostics/recorder";
 import { redactEvent } from "../diagnostics/redaction";
-import { createWavPreparation } from "../media-cleanup/preparation";
+import { createAutoSave } from "../gallery/auto-save";
+import { createJobTracking } from "../jobs/tracking";
+import { createStreamedWavPreparation } from "../media-cleanup/wav-preparation";
+import { createScratchPool } from "../media-staging/scratch";
+import { createStages } from "../media-staging/stages";
 import { sentinelPrompts } from "../prompts/sentinel.fixture";
 import { fileDispatcher } from "./dispatch";
 import { createDraftBatches } from "./draft-batches";
@@ -24,7 +34,7 @@ import type { Composer } from "./draft-review";
 import { parseMiniWav, wavTransferTerms } from "./mini-wav";
 import { projectPending } from "./pending";
 import { createFileQueue, type FileQueue, type FileQueueOptions } from "./queue";
-import { openTestStages } from "./stages.fixture";
+import { clickFor, orderedBody, parsedRequest } from "./request.fixture";
 
 const scope = { owner: "creator", session: "wav-queue-fixture" };
 const image = "https://images.example.com/guide.png?sig=img-fixture#image-fragment";
@@ -63,15 +73,22 @@ function request(value: unknown, action: "review" | "submit") {
 async function openFixture() {
 	const directory = await createOwnerDirectory();
 	let now = Date.now();
+	let afterUpload: (() => Promise<Response>) | undefined;
+	const hooks = {
+		beforePull: async (_body: BodyInit | null | undefined) => {},
+		submission: undefined as Response | undefined,
+	};
 	const endpoints: string[] = [];
 	const uploads: { name: string; size: number; digest: string }[] = [];
 	const posts: unknown[] = [];
 	const events: StoredEvent[] = [];
+	let diagnostics: Diagnostics | undefined;
 	const runtime = crypto.randomUUID();
 	const transport: CheckFetch = async (url, init) => {
 		endpoints.push(url);
 		if (init.method !== "POST") throw new Error("Expected a provider POST.");
 		if (url === uploadEndpoint) {
+			await hooks.beforePull(init.body);
 			const form = await new Response(init.body, { headers: init.headers }).formData();
 			const file = form.get("file");
 			if (!(file instanceof File)) throw new Error("Missing multipart WAV.");
@@ -80,6 +97,7 @@ async function openFixture() {
 				size: file.size,
 				digest: digest(new Uint8Array(await file.arrayBuffer())),
 			});
+			if (afterUpload) return afterUpload();
 			return Response.json({
 				success: true,
 				data: { id: "fixture-wav", url: audio, mime_type: "audio/wav", size: file.size },
@@ -88,6 +106,7 @@ async function openFixture() {
 		if (url !== submitEndpoint) throw new Error("Unexpected provider endpoint.");
 		const post = JSON.parse(String(init.body));
 		posts.push(post);
+		if (hooks.submission) return hooks.submission;
 		return Response.json({
 			id: posts.length === 1 ? taskId : `${taskId}-${posts.length}`,
 			object: "generation.task",
@@ -109,16 +128,36 @@ async function openFixture() {
 			result: { outcome: "succeeded", models: [key.model] },
 		}),
 	);
-	let batches = createDraftBatches(8, () => now);
-	let stages = await openTestStages(db, { now: () => now });
+	async function staging() {
+		const scratch = createScratchPool(db);
+		await scratch.reclaim();
+		return {
+			batches: createDraftBatches(8, () => now),
+			stages: createStages(await scratch.scope("image"), {
+				now: () => now,
+				streamed: await scratch.streamed(),
+				buffers: 1,
+			}),
+			prepare: await createStreamedWavPreparation(db, scratch),
+		};
+	}
+	let { stages, prepare, batches } = await staging();
 	const queues: FileQueue[] = [];
 	async function openQueue({ drafts, ...options }: FileQueueOptions & { drafts?: boolean } = {}) {
 		const nonce = crypto.randomUUID();
 		const transportOptions: Parameters<typeof fileDispatcher>[3] = {
 			now: () => now,
-			pin: async () => transport,
+			pin: async (_endpoint, bound) => async (url, init) => {
+				const response = await transport(url, init);
+				if (typeof bound !== "number") {
+					bound.facts.status = response.status;
+					bound.facts.ms = 17;
+				}
+				return response;
+			},
 			balance: async () => null,
 			record: (input) => {
+				diagnostics?.record(input);
 				const { event } = redactEvent(input, { now, runtime, dataDirectory: directory });
 				if (event) events.push(event);
 			},
@@ -142,17 +181,38 @@ async function openFixture() {
 		for (const queue of queues.splice(0)) await queue.close();
 		batches.shutdown();
 		await stages.close();
+		await diagnostics?.close();
 		await db.close();
 	}
 	return {
+		hooks,
 		get db() {
 			return db;
+		},
+		av: join(directory, "scratch", "av"),
+		buffered: () => stages.buffered,
+		get queue() {
+			return queues[0];
+		},
+		get stages() {
+			return stages;
+		},
+		onUpload(hook: () => Promise<Response>) {
+			afterUpload = hook;
 		},
 		endpoints,
 		uploads,
 		posts,
 		events,
 		openQueue,
+		async diagnostics() {
+			diagnostics = await createDiagnostics(directory, {
+				installation: db,
+				interval: null,
+				clock: { now: () => now },
+			});
+			return diagnostics;
+		},
 		advance(ms: number) {
 			now += ms;
 		},
@@ -160,8 +220,7 @@ async function openFixture() {
 		async restart() {
 			await stop();
 			db = await openRuntimeInstallation(directory);
-			stages = await openTestStages(db, { now: () => now });
-			batches = createDraftBatches(8, () => now);
+			({ stages, prepare, batches } = await staging());
 			return openQueue({ localWavQualified: true });
 		},
 		async close() {
@@ -172,12 +231,14 @@ async function openFixture() {
 		jobs: () => imageJobStore(db).list(),
 		discard: (stage: WavStageDescriptor) => stages.discardDraft({ ...scope, draft: stage.draft }),
 		stage(bytes = smallWav(), draft: string = crypto.randomUUID(), generation?: number) {
-			return createWavPreparation(db)(
-				new Blob([bytes]).stream(),
-				new AbortController().signal,
+			return prepare(
+				new Request("https://studio.test", {
+					method: "POST",
+					headers: { "content-length": String(bytes.length) },
+					body: bytes,
+				}),
 				(media, stop) => stages.put({ ...scope, draft }, media, { ...stop, generation }),
 				() => {},
-				new Headers({ "content-length": String(bytes.length) }),
 			);
 		},
 		async settled(id: string) {
@@ -463,4 +524,353 @@ test("an identical accepted WAV Queue replays after restart without another uplo
 	});
 	expect(await fixture.jobs()).toHaveLength(1);
 	expect(fixture.endpoints).toEqual([uploadEndpoint, submitEndpoint]);
+});
+
+test("a streamed head can run beside a full buffer and an older buffered head on another provider", async () => {
+	await providerStore(fixture.db).save("poyo", "fixture-key", Date.now(), true, 0);
+	const queue = await fixture.openQueue({ localWavQualified: true });
+	const bytes = new Uint8Array([1]);
+	const stageImage = () =>
+		fixture.stages.put(
+			{ ...scope, draft: crypto.randomUUID() },
+			{
+				bytes,
+				size: 1,
+				digest: digest(bytes),
+				mime: "image/png",
+				transform: "none",
+				revision: 0,
+				rotated: false,
+				width: 1,
+				height: 1,
+			},
+		);
+	const blocker = await fixture.stages.claimAll(
+		scope,
+		[await stageImage()],
+		"full",
+		async () => true,
+	);
+	if (!("held" in blocker) || !blocker.held.tryBuffer())
+		throw new Error("Missing buffer reservation.");
+	try {
+		const live = parsedRequest(
+			orderedBody({ ...createSeedreamDraft("poyo", "edit"), prompt: "Blend" }, [
+				await stageImage(),
+			]),
+		);
+		const review = await fixture.queue.review(scope, live);
+		if (!("token" in review)) throw new Error(JSON.stringify(review));
+		const older = await fixture.queue.submit(scope, clickFor(live, review));
+		if (!("jobId" in older)) throw new Error(JSON.stringify(older));
+		const { click } = await reviewFor(queue, await fixture.stage());
+		const wav = await queue.submit(scope, request(click, "submit"));
+		if (!("jobId" in wav)) throw new Error(JSON.stringify(wav));
+		expect((await imageJobStore(fixture.db).get(wav.jobId))?.file_phase).not.toBe("waiting");
+		expect(await fixture.settled(wav.jobId)).toMatchObject({ state: "waiting" });
+		expect(fixture.buffered()).toBe(1);
+		expect(fixture.endpoints).toEqual([uploadEndpoint, submitEndpoint]);
+		expect(await fixture.queue.leave(older.jobId)).toBe("left");
+	} finally {
+		await blocker.held.release();
+	}
+});
+
+test("waiting WAVs keep their files without a buffer until Leave or the provider grant", async () => {
+	const queue = await fixture.openQueue({ localWavQualified: true });
+	const active = Promise.withResolvers<void>();
+	const started = Promise.withResolvers<void>();
+	fixture.hooks.beforePull = async () => {
+		started.resolve();
+		await active.promise;
+	};
+	const enqueue = async () => {
+		const stage = await fixture.stage();
+		const { click } = await reviewFor(queue, stage);
+		const queued = await queue.submit(scope, request(click, "submit"));
+		if (!("jobId" in queued)) throw new Error(JSON.stringify(queued));
+		return { stage, id: queued.jobId };
+	};
+	try {
+		const first = await enqueue();
+		await started.promise;
+		const second = await enqueue();
+		const last = await enqueue();
+		await fixture.discard(second.stage);
+		expect(await imageJobStore(fixture.db).get(second.id)).toMatchObject({
+			file_phase: "waiting",
+			file_dispatch_place: 1,
+		});
+		expect(await fixture.queue.leave(last.id)).toBe("left");
+		expect(await fixture.settled(last.id)).toMatchObject({
+			file_phase: "unsent",
+			file_stop: "cancelled",
+			file_dispatch_place: 0,
+		});
+		expect((await readdir(fixture.av)).sort()).toEqual(
+			[first.stage.handle, second.stage.handle].sort(),
+		);
+		expect(fixture.endpoints).toEqual([uploadEndpoint]);
+		expect(fixture.buffered()).toBe(0);
+		const path = join(fixture.av, second.stage.handle);
+		const changed = await Bun.file(path).bytes();
+		changed[changed.length - 1] ^= 1;
+		await Bun.write(path, changed);
+		active.resolve();
+		expect(await fixture.settled(first.id)).toMatchObject({ state: "waiting" });
+		expect(await fixture.settled(second.id)).toMatchObject({
+			file_phase: "unsent",
+			file_stop: "stage-changed",
+			file_stop_slot: 2,
+		});
+		expect(fixture.endpoints).toEqual([uploadEndpoint, submitEndpoint]);
+		expect(
+			fixture.events.filter(
+				(event) => event.ids.job === second.id && event.type === "upload.failed",
+			),
+		).toEqual([
+			expect.objectContaining({
+				type: "upload.failed",
+				ids: expect.objectContaining({ job: second.id, request: null }),
+				attempt: null,
+				http: null,
+				excerpt: null,
+				detail: {
+					position: 2,
+					files: 1,
+					outcome: "unsent",
+					reason: "stage-changed",
+					retriesUsed: 0,
+					sent: false,
+				},
+			}),
+		]);
+		const recorded = JSON.stringify(fixture.events);
+		for (const privateValue of [
+			image,
+			"img-fixture",
+			second.stage.digest,
+			second.stage.handle,
+			"fixture-key",
+		])
+			expect(recorded).not.toContain(privateValue);
+	} finally {
+		active.resolve();
+	}
+});
+
+test("a streamed WAV stays pinned with no dispatch buffer and an identical-byte replacement refuses its retry", async () => {
+	await replaceBeforeRetry(false);
+});
+
+test("a numbered WAV report explains the changed stage after an uncertain upload", async () => {
+	const diagnostics = await fixture.diagnostics();
+	const job = await replaceBeforeRetry(true);
+	await diagnostics.flush();
+	const page = await readLog(diagnostics, new URLSearchParams({ job, report: "latest" }));
+	expect(page.report).toMatchObject({
+		text: expect.stringMatching(
+			/Last HTTP status: 503.*Siluet reason: stage-changed.*Slot 2 · Copy 1.*upload\.attempt\.failed.*upload\.failed/su,
+		),
+	});
+});
+
+async function replaceBeforeRetry(drafts: boolean) {
+	const queue = await fixture.openQueue({ localWavQualified: true, drafts });
+	const batch = drafts
+		? { composer: crypto.randomUUID(), attachments: [crypto.randomUUID()], revision: 1 }
+		: undefined;
+	const bytes = smallWav();
+	const stage = await fixture.stage(bytes, crypto.randomUUID(), batch?.revision);
+	const { review, click } = await reviewFor(queue, stage, batch);
+	const terms = review.batch?.terms;
+	const accepted =
+		batch && terms
+			? { ...scope, batch: { ...batch, terms, acceptUploadCost: terms.requiresUploadConsent } }
+			: scope;
+	const path = join(fixture.av, stage.handle);
+	fixture.onUpload(async () => {
+		expect(fixture.buffered()).toBe(0);
+		expect(await readdir(fixture.av)).toEqual([stage.handle]);
+		const replacement = join(fixture.av, crypto.randomUUID());
+		await Bun.write(replacement, bytes);
+		await rename(replacement, path);
+		return Response.json({}, { status: 503 });
+	});
+	const queued = await queue.submit(accepted, request(click, "submit"));
+	if (!("jobId" in queued)) throw new Error(JSON.stringify(queued));
+	expect(await fixture.settled(queued.jobId)).toMatchObject({
+		file_stop: "stage-changed",
+		file_stop_slot: 2,
+		file_phase: "upload-unknown",
+	});
+	expect(fixture.endpoints).toEqual([uploadEndpoint]);
+	expect(fixture.posts).toEqual([]);
+	expect(fixture.events.at(-1)).toMatchObject({
+		type: "upload.failed",
+		summary: expect.stringContaining("before retry"),
+		detail: { reason: "stage-changed", outcome: "unknown" },
+	});
+	if (drafts) await fixture.discard(stage);
+	for (let tries = 0; (await readdir(fixture.av)).length && tries < 40; tries++) await Bun.sleep(5);
+	expect(await readdir(fixture.av)).toEqual([]);
+	return queued.jobId;
+}
+
+async function dispatchWav(stage: WavStageDescriptor) {
+	const queue = await fixture.openQueue({ localWavQualified: true });
+	const { click } = await reviewFor(queue, stage);
+	const queued = await queue.submit(scope, request(click, "submit"));
+	if (!("jobId" in queued)) throw new Error(JSON.stringify(queued));
+	return fixture.settled(queued.jobId);
+}
+
+test.each([true, false])(
+	"a change before the first WAV pull stops the attempt (proven unsent: %s)",
+	async (unsent) => {
+		const stage = await fixture.stage();
+		fixture.hooks.beforePull = async (body) => {
+			await Bun.write(join(fixture.av, stage.handle), new Uint8Array(1));
+			if (unsent) {
+				await expect(new Response(body).bytes()).rejects.toThrow();
+				throw new UploadTransportError("connect", true);
+			}
+		};
+		expect(await dispatchWav(stage)).toMatchObject({
+			file_phase: unsent ? "unsent" : "upload-unknown",
+			file_stop: "stage-changed",
+			file_stop_slot: 2,
+		});
+		expect(fixture.uploads).toEqual([]);
+		expect(fixture.endpoints).toEqual([uploadEndpoint]);
+		expect(fixture.events.at(-1)).toMatchObject({
+			type: "upload.failed",
+			summary: expect.stringContaining(unsent ? "before upload" : "Attempt 1 of 6"),
+			detail: {
+				bytesRead: 0,
+				reason: "stage-changed",
+				outcome: unsent ? "unsent" : "unknown",
+				retriesUsed: 0,
+			},
+		});
+	},
+);
+
+test.each([
+	{ status: 400, phase: "upload-rejected", reason: "validation", attempts: 1 },
+	{ status: 408, phase: "upload-unknown", reason: "timeout", attempts: 6 },
+	{ status: 429, phase: "upload-unknown", reason: "throttled", attempts: 6 },
+	{ status: 503, phase: "upload-unknown", reason: "http-5xx", attempts: 6 },
+])(
+	"WAV upload HTTP $status stops before generation and records each attempt",
+	async ({ status, phase, reason, attempts }) => {
+		const stage = await fixture.stage();
+		fixture.onUpload(async () =>
+			Response.json({ success: false, message: "Invalid audio." }, { status }),
+		);
+		expect(await dispatchWav(stage)).toMatchObject({ file_phase: phase });
+		expect(fixture.endpoints).toEqual(Array(attempts).fill(uploadEndpoint));
+		expect(fixture.uploads.map((upload) => upload.digest)).toEqual(
+			Array(attempts).fill(stage.digest),
+		);
+		expect(fixture.events.filter((event) => event.type === "upload.attempt.failed")).toHaveLength(
+			attempts - 1,
+		);
+		expect(fixture.events.at(-1)).toMatchObject({
+			type: "upload.failed",
+			detail: { reason, bytesRead: stage.size, retriesUsed: attempts - 1 },
+		});
+	},
+);
+
+test("Mini records a confirmed input refusal after exactly one WAV upload and one generation POST", async () => {
+	fixture.hooks.submission = Response.json(
+		{ error: { code: "invalid_private_assets", message: audio } },
+		{ status: 400 },
+	);
+	const job = await dispatchWav(await fixture.stage());
+	expect(job).toMatchObject({
+		state: "rejected",
+		file_phase: "edit-recorded",
+		rejection: "media-input",
+	});
+	expect(JSON.stringify(job)).not.toContain(audio);
+	expect(fixture.endpoints).toEqual([uploadEndpoint, submitEndpoint]);
+});
+
+test("after an uncertain Mini POST only a matching lookup can save, and Retry download never sends the WAV again", async () => {
+	fixture.hooks.submission = new Response(null, { status: 503 });
+	const job = await dispatchWav(await fixture.stage());
+	expect(job).toMatchObject({
+		state: "unknown",
+		file_phase: "edit-unknown",
+		business_id: `siluet-${job.id}`,
+	});
+	await fixture.restart();
+	let time = Date.now() + 6000;
+	const credentials = providerStore(fixture.db);
+	const lookups: string[] = [];
+	let downloads = 0;
+	const jobs = createJobTracking(fixture.db, credentials, {
+		now: () => time,
+		random: () => 0,
+		scheduleRead: () => () => {},
+		fetch: async (url) => {
+			lookups.push(url);
+			return Response.json({
+				id: taskId,
+				object: "generation.task",
+				model: key.model,
+				client_business_id: lookups.length === 1 ? "wrong-business" : job.business_id,
+				status: "completed",
+				expires_at: Math.floor((time + 3_600_000) / 1000),
+				result: {
+					type: "video",
+					data: [{ url: "https://cdn.example.net/clip.mp4", format: "mp4" }],
+				},
+			});
+		},
+		onDelivery: (id, delivery) => save.deliver(id, delivery),
+	});
+	const save = createAutoSave(fixture.db, {
+		now: () => time,
+		readForSave: jobs.readForSave,
+		readability: credentials.jobReadability,
+		transport: {
+			resolve: async () => "93.184.216.34",
+			request: async () =>
+				++downloads <= 3
+					? new Response(null, { status: 404 })
+					: new Response(new Uint8Array(h264Aac())),
+		},
+	});
+	try {
+		await jobs.resume();
+		save.start();
+		await jobs.lookup(job.id);
+		expect((await jobs.list())[0]).toMatchObject({
+			state: "unknown",
+			canLookup: true,
+			taskId: null,
+		});
+		expect(downloads).toBe(0);
+		time += 6000;
+		await jobs.lookup(job.id);
+		await save.idle();
+		for (const wait of [30_000, 120_000]) {
+			time += wait;
+			save.start();
+			await save.idle();
+		}
+		expect((await jobs.list())[0]).toMatchObject({ taskId, library: "failed", retryable: true });
+		expect(await save.retry(job.id)).toBe(true);
+		await save.idle();
+		expect((await jobs.list())[0]).toMatchObject({ library: "saved" });
+		expect(downloads).toBe(4);
+		expect(lookups.slice(0, 2)).toEqual(Array(2).fill(`${submitEndpoint}/${job.business_id}`));
+		expect(fixture.endpoints).toEqual([uploadEndpoint, submitEndpoint]);
+	} finally {
+		await jobs.close();
+		await save.close();
+	}
 });

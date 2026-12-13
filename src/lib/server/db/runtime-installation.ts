@@ -4,7 +4,14 @@ import { preparePrivateDirectory } from "./private-directory";
 
 /** Work that must settle before its installation closes, such as one preparation. */
 export type RuntimeSlot = { readonly settled: Promise<void> };
-type Entry = { readonly identity: string; preparation?: RuntimeSlot };
+type Entry = {
+	readonly identity: string;
+	readonly closing: AbortController;
+	readonly sourceReceives: Set<Promise<void>>;
+	readonly sourceSweeps: (() => Promise<void>)[];
+	preparation?: RuntimeSlot;
+	sourceReceive?: symbol;
+};
 
 // The registry and brand survive module reloads, so a re-imported module sees the
 // same claimed installation and the same held preparation slot.
@@ -52,7 +59,12 @@ export async function openRuntimeInstallation(
 	const info = await stat(path, { bigint: true });
 	const identity = info.ino ? `${info.dev}:${info.ino}` : path;
 	if (active.has(identity)) throw new Error("Studio installation is in use.");
-	const entry: Entry = { identity };
+	const entry: Entry = {
+		identity,
+		closing: new AbortController(),
+		sourceReceives: new Set(),
+		sourceSweeps: [],
+	};
 	active.set(identity, entry);
 	try {
 		const installation = await openInstallation(path, mode);
@@ -63,6 +75,10 @@ export async function openRuntimeInstallation(
 			close() {
 				closing ??= (async () => {
 					try {
+						entry.closing.abort();
+						await Promise.all(entry.sourceReceives);
+						// Even the last cancelled receive can leave a source charged after unlink retries.
+						for (const sweep of entry.sourceSweeps) await sweep();
 						await entry.preparation?.settled;
 						await installation.close();
 					} finally {

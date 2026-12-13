@@ -229,8 +229,10 @@ export const eventTypes: ReadonlyMap<string, EventType> = new Map<string, EventT
 			summary: (input) =>
 				input.detail.reason === "cancelled"
 					? `${file(input)} · cancelled before upload`
-					: input.detail.reason === "stage-changed"
-						? `${file(input)} · staged file changed before upload`
+					: input.detail.reason === "stage-changed" && !input.attempt
+						? input.detail.outcome === "unknown"
+							? `${file(input)} · staged file changed before retry · earlier upload uncertain`
+							: `${file(input)} · staged file changed before upload`
 						: attempt(input, "upload stopped"),
 		},
 	],

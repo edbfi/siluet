@@ -63,7 +63,10 @@ export function copyRecorder(
 		record({
 			...event,
 			ids: { job: id, request: event.ids?.request },
-			provider: detail?.reason === "stage-changed" && !event.attempt ? null : provider,
+			provider:
+				(detail?.reason === "stage-changed" || detail?.reason === "body-read") && !event.provider
+					? null
+					: provider,
 			model: model ?? event.model,
 			operation: operation ?? event.operation,
 			detail: {

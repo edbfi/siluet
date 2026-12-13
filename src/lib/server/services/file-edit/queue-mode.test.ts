@@ -48,6 +48,7 @@ async function harness(root?: string) {
 			throw new Error("unexpected transport");
 		},
 		async upload(_provider, _key, _stage, bytes) {
+			if (!(bytes instanceof Uint8Array)) throw new Error("Expected a buffered image.");
 			sent.upload.push(new Uint8Array(bytes));
 			return { kind: "ready", url: "https://storage.example.org/reference" };
 		},

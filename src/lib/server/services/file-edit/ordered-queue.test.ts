@@ -100,6 +100,7 @@ async function harness(
 		},
 		balance: async () => "10",
 		async upload(_provider, _key, _stage, bytes) {
+			if (!(bytes instanceof Uint8Array)) throw new Error("Expected a buffered image.");
 			uploads.push([...bytes]);
 			await (typeof hold === "function" ? hold(bytes) : hold);
 			return { kind: "ready", url: `https://storage.example.org/${uploads.length}` };
@@ -2128,6 +2129,7 @@ test.each([false, true])(
 					};
 				},
 				upload: async (_provider, _key, file, bytes, _read, progress) => {
+					if (!(bytes instanceof Uint8Array)) throw new Error("Expected a buffered image.");
 					progress.onSent?.(bytes.length);
 					posts.push(bytes[0]);
 					if (bytes[0] === 1) {
@@ -2369,6 +2371,7 @@ test.each([
 	[{ kind: "stored", reason: "expired-link" }, "unusable", "stored", "expired-link"],
 	[{ kind: "ready", url: "https://storage.example.org/file" }, "stored", "stored", "interrupted"],
 	[{ kind: "ready", url }, "unusable", "stored", "duplicate"],
+	[{ kind: "stage-changed" }, "unknown", "upload-unknown", "stage-changed"],
 ] as const)(
 	"a failed hold retains the %j outcome and deadline through restart",
 	async (outcome, slot, phase, stop) => {
