@@ -1,5 +1,5 @@
 import type { Attachment } from "svelte/attachments";
-import { largestImageBytes } from "#lib/shared/gallery/limits.ts";
+import { largestImageBytes, thumbnailByteLimit } from "#lib/shared/gallery/limits.ts";
 import type { SessionInit } from "#lib/shared/owner/authenticated-fetch.ts";
 import { sessionClient } from "#lib/shared/owner/session-client.ts";
 
@@ -12,6 +12,7 @@ export const mediaLimits = {
 	video: 64 * MiB,
 	image: largestImageBytes,
 	staged: 32_000_000,
+	thumbnail: thumbnailByteLimit,
 } as const;
 export type MediaKind = keyof typeof mediaLimits;
 /** Per tab: reads in flight and bytes held. */
@@ -34,9 +35,21 @@ export const downloadCap = readCap - largestKind;
 const downloadMs = 60000;
 
 export class MediaUnavailable extends Error {}
+class MissingFile extends MediaUnavailable {}
 
-type Holder = { src: string; blob: Blob | null; visibleAt: number; evict: () => void };
+// Admit visible thumbnails in order, giving explicit focus or hover priority. A full grid
+// must settle instead of repeatedly evicting and re-reading the same visible files.
+let previews = new Set<(admit: boolean) => void>();
+
+type Holder = {
+	revision?: string;
+	src: string;
+	blob: Blob | null;
+	visibleAt: number;
+	evict: () => void;
+};
 const holders = new Set<Holder>();
+const offscreen = new Set<Holder>();
 /** Download blobs whose link is not yet revoked, once per link. */
 const downloads: Blob[] = [];
 /**
@@ -167,7 +180,9 @@ function makeRoom(size: number, keep: Holder | null) {
 	const linked = new Set(downloads);
 	const others = [...holders]
 		.filter((h) => h !== keep && h.blob && !linked.has(h.blob))
-		.sort((a, b) => a.visibleAt - b.visibleAt);
+		.sort(
+			(a, b) => Number(offscreen.has(b)) - Number(offscreen.has(a)) || a.visibleAt - b.visibleAt,
+		);
 	const evictable = new Set(others.flatMap((h) => (h.blob ? [h.blob] : [])));
 	const freeable = [...evictable].reduce((sum, blob) => sum + blob.size, 0);
 	if (held() - freeable + size > readCap) return;
@@ -256,13 +271,32 @@ async function read(
 	let reservation = 0;
 	try {
 		const init: SessionInit = { signal, cache: "no-store", siluetSession: session };
+		// A tab can outlive a removal or replacement in another window. Only reattach a
+		// retained thumbnail after the server confirms the exact saved revision.
+		if (holder?.blob && holder.revision) init.headers = { "x-siluet-revision": holder.revision };
 		const response = await fetch(src, init);
-		if (response.status === 404 || response.status === 410) throw new MediaUnavailable();
+		if (
+			response.status === 204 &&
+			holder?.blob &&
+			holder.revision &&
+			response.headers.get("x-siluet-revision") === holder.revision
+		)
+			return holder.blob;
+		if (kind === "thumbnail" && holder && !signal.aborted) {
+			holder.blob = null;
+			holder.revision = response.headers.get("x-siluet-revision") ?? undefined;
+			released();
+		}
+		if (response.status === 404 || response.status === 410) throw new MissingFile();
 		if (!response.ok || !response.body) throw new TypeError("The file could not be read.");
 		const body = response.body;
 		const limit = mediaLimits[kind];
 		const declared = declaredLength(response.headers);
-		if (declared > limit) {
+		if (
+			declared > limit ||
+			(kind === "thumbnail" &&
+				response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "image/webp")
+		) {
 			await body.cancel().catch(() => {});
 			throw new MediaUnavailable();
 		}
@@ -334,36 +368,45 @@ export async function readPrivate(
 }
 
 /**
- * Show a private file in an `<img>` or `<video>`, a lazy one once it is near the viewport. Its object URL
+ * Show a private file in an `<img>` or `<video>`, loading thumbnails only while visible. Its object URL
  * is revoked on unmount or when the tab needs the room for a more recently visible file.
  */
 export function privateSource(
 	src: string,
 	mime: string,
 	kind: MediaKind,
-	on: { failed?: (unavailable: boolean) => void; lazy?: boolean } = {},
+	on: {
+		failed?: (unavailable: boolean) => void;
+		deferred?: (value: boolean) => void;
+	} = {},
 ): Attachment<HTMLImageElement | HTMLVideoElement> {
 	return (element) => {
 		let controller: AbortController | null = null;
 		let url: string | null = null;
 		let visible = false;
+		const thumbnail = kind === "thumbnail";
+		function detach() {
+			element.removeAttribute("src");
+			if (url) URL.revokeObjectURL(url);
+			url = null;
+		}
 		const holder: Holder = {
 			src,
 			blob: null,
 			visibleAt: 0,
 			evict() {
+				offscreen.delete(holder);
 				controller?.abort();
 				controller = null;
 				holder.blob = null;
-				element.removeAttribute("src");
-				if (url) URL.revokeObjectURL(url);
-				url = null;
+				detach();
+				if (thumbnail && visible) on.deferred?.(true);
 				released();
 			},
 		};
 		holders.add(holder);
 		async function load() {
-			if (holder.blob || controller) return;
+			if (controller) return;
 			const current = new AbortController();
 			controller = current;
 			try {
@@ -372,32 +415,73 @@ export function privateSource(
 				if (controller !== current) return;
 				url = URL.createObjectURL(blob);
 				element.src = url;
+				if (thumbnail) await (element as HTMLImageElement).decode();
 			} catch (error) {
-				if (controller !== current || (error as Error)?.name === "AbortError") return;
-				on.failed?.(error instanceof MediaUnavailable);
+				if (controller !== current || (!thumbnail && (error as Error)?.name === "AbortError"))
+					return;
+				if (thumbnail) {
+					visible = false;
+					prioritize();
+				}
+				on.failed?.(thumbnail ? error instanceof MissingFile : error instanceof MediaUnavailable);
 			} finally {
 				if (controller === current) controller = null;
 			}
 		}
+		function show(next: boolean) {
+			if (next) {
+				if (controller || url) return;
+				on.deferred?.(false);
+				void load();
+			} else if (holder.blob || controller || url) holder.evict();
+			else if (visible) on.deferred?.(true);
+		}
+		function prioritize(event?: Event) {
+			// Keyboard focus can scroll a card into view before the observer fires.
+			if (visible) {
+				offscreen.delete(holder);
+				if (event || card?.matches(":focus, :hover")) previews = new Set([show, ...previews]);
+				else previews.add(show);
+			} else {
+				previews.delete(show);
+				if (holder.blob && !controller) {
+					detach();
+					offscreen.add(holder);
+				} else show(false);
+			}
+			// Retain completed tiles on scroll. Visible tiles have first claim on the 32 slots.
+			for (const cached of offscreen) {
+				if (offscreen.size + previews.size <= 32) break;
+				cached.evict();
+			}
+			let remaining = 32;
+			for (const update of previews) update(remaining-- > 0);
+		}
+		const card = thumbnail ? element.closest("a") : null;
+		card?.addEventListener("focus", prioritize);
+		card?.addEventListener("pointerenter", prioritize);
 		const observer = new IntersectionObserver(
-			([entry]) => {
-				visible = entry?.isIntersecting ?? false;
-				if (visible) {
-					holder.visibleAt = performance.now();
-					void load();
-				}
+			(entries) => {
+				visible = entries.at(-1)?.isIntersecting ?? false;
+				if (visible) holder.visibleAt = performance.now();
+				if (thumbnail) prioritize();
+				else if (visible && !holder.blob) void load();
 			},
-			{ rootMargin: "200px" },
+			{ rootMargin: thumbnail ? "0px" : "200px" },
 		);
 		observer.observe(element);
-		// Only grid tiles wait to be near the viewport; a viewer or staged copy loads at once.
-		if (!on.lazy) {
+		// Viewers and staged copies load at once.
+		if (!thumbnail) {
 			holder.visibleAt = performance.now();
 			void load();
 		}
 		return () => {
 			observer.disconnect();
+			card?.removeEventListener("focus", prioritize);
+			card?.removeEventListener("pointerenter", prioritize);
+			visible = false;
 			holder.evict();
+			if (thumbnail) prioritize();
 			holders.delete(holder);
 		};
 	};

@@ -15,7 +15,7 @@ import { h3MaxShape } from "../fixtures/video/real-clips";
 import { seedanceFixture, seedanceFixtures } from "../fixtures/video/seedance-2-frames";
 import { qualifiedSeedance2FixtureRow } from "../fixtures/video/seedance-2-queue";
 import { startStudio } from "./built-studio";
-import { checkVideoReservation, seedReservationImages } from "./gallery-video-reservation";
+import { checkVideoDownload } from "./gallery-video-download";
 import { claimOwner, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import {
@@ -698,7 +698,6 @@ for (const ratio of seedanceQualificationRatios) {
 			} finally {
 				await installation.close();
 			}
-			const images = await seedReservationImages(directory);
 			server = await startStudio(directory, port, false, env, buildRoot);
 
 			const playback = page.waitForResponse(
@@ -745,10 +744,7 @@ for (const ratio of seedanceQualificationRatios) {
 			expect(range.headers()["content-range"]).toBe(`bytes 32-257/${bytes.length}`);
 			expect(range.headers()["x-siluet-length"]).toBe("226");
 			expect(await range.body()).toEqual(Buffer.from(bytes.subarray(32, 258)));
-			await checkVideoReservation(page, origin, path, images, bytes.length, {
-				header: "bytes=32-257",
-				size: 226,
-			});
+			await checkVideoDownload(page, origin, path, bytes);
 			expect(sent).toHaveLength(1);
 		} finally {
 			await server?.stop();

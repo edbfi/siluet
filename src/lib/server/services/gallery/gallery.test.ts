@@ -14,6 +14,7 @@ import {
 } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { sql } from "drizzle-orm";
+import sharp from "sharp";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
 import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
@@ -23,6 +24,7 @@ import { saveIntentStore } from "../../db/save-intent";
 import { verifyVideoFile } from "../video-media/verify-video";
 import { createGallery } from "./gallery";
 import { imageResponse } from "./image-response";
+import { createSlots } from "./slots";
 import { galleryStorage } from "./storage";
 import { verifyImage } from "./verify-image";
 
@@ -325,6 +327,66 @@ async function until(done: () => boolean) {
 	for (let i = 0; i < 400 && !done(); i++) await Bun.sleep(5);
 	await Bun.sleep(25);
 }
+
+test("the thumbnail is an oriented private WebP, separate from the unchanged original", async () => {
+	const source = await sharp({
+		create: { width: 300, height: 800, channels: 4, background: "#23456780" },
+	})
+		.withMetadata({ orientation: 6 })
+		.png()
+		.toBuffer();
+	const token = await claim();
+	expect(
+		await galleryStorage(installation).publish(
+			jobId,
+			token ?? "",
+			source,
+			await verifyImage(source),
+		),
+	).toBe("saved");
+	const tile = (await gallery.thumbnail(jobId, live()))?.bytes;
+	if (!tile) throw new Error("Missing thumbnail");
+	expect(tile.length).toBeLessThanOrEqual(256 * 1024);
+	const info = await sharp(tile).metadata();
+	expect(info).toMatchObject({ format: "webp", width: 400, height: 300, hasAlpha: true });
+	expect(info.exif).toBeUndefined();
+	const image = await gallery.openImage(jobId, live());
+	expect(image?.bytes).toEqual(source);
+	image?.release();
+	await gallery.remove(jobId);
+	expect(await gallery.thumbnail(jobId, live())).toBeNull();
+});
+
+test("waiting thumbnails leave a reader for originals and wait for Save to release the decoder", async () => {
+	const verification = createSlots(1);
+	gallery = createGallery(installation, { verification });
+	const [first, second, third] = await savedImages(3);
+	const held = await Promise.all([
+		gallery.openImage(first, live()),
+		gallery.openImage(second, live()),
+	]);
+	const abort = new AbortController();
+	const decode = spyOn(verification, "run");
+	const queued = gallery.thumbnail(first, abort.signal);
+	await Bun.sleep(0);
+	expect(verification.held()).toBe(0);
+	const release = await verification.take(live());
+	held[0]?.release();
+	await until(() => decode.mock.calls.length > 0);
+	expect(decode).toHaveBeenCalledTimes(1);
+	held[1]?.release();
+	const waiting = gallery.thumbnail(second, live());
+	const image = await gallery.openImage(third, live());
+	expect(image?.bytes).toEqual(referencePng);
+	image?.release();
+	abort.abort();
+	await expect(queued).rejects.toBe(abort.signal.reason);
+	release();
+	const tile = (await waiting)?.bytes;
+	if (!tile) throw new Error("Missing thumbnail");
+	expect(await sharp(tile).metadata()).toMatchObject({ format: "webp", width: 1, height: 1 });
+	expect(verification.held()).toBe(0);
+});
 
 test("the Gallery hands out image bytes only under a read permit", () => {
 	expect(gallery).not.toHaveProperty("read");

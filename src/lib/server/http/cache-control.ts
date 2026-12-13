@@ -1,6 +1,7 @@
 /** The `cache-control` every response from the hook carries, by route. */
 export function cacheControl(route: string | null, fromHistory = false) {
 	return route?.startsWith("/gallery/[jobId]/media") ||
+		route === "/gallery/[jobId]/thumbnail" ||
 		route === "/image/files/[draft]/[handle]" ||
 		route === "/jobs" ||
 		route?.startsWith("/jobs/") ||

@@ -12,9 +12,9 @@ type TestWindow = Window & { galleryReaders: Readers };
 const MiB = 1024 * 1024;
 
 /** Gate the browser's pulls from authenticated, real Gallery responses. */
-export async function pauseGalleryReads(page: Page, ranged: string, skippedImage: string) {
+async function pauseGalleryReads(page: Page, ranged: string) {
 	await page.addInitScript(
-		({ ranged, skippedImage, rangeLength }) => {
+		({ ranged, rangeLength }) => {
 			const readers = new Map<string, (cancel: boolean) => void>();
 			const state: Readers = {
 				headers: [],
@@ -31,17 +31,10 @@ export async function pauseGalleryReads(page: Page, ranged: string, skippedImage
 				state.revoked.push(url);
 				revoke(url);
 			};
-			let skipped = false;
 			browser.fetch = async (input, init) => {
 				const url = new URL(input instanceof Request ? input.url : String(input), location.href);
 				const id = /^\/gallery\/([^/]+)\/media$/.exec(url.pathname)?.[1];
 				if (!id || url.origin !== location.origin) return fetchMedia(input, init);
-				// For the download-share run, the selected image is available for download
-				// after its initial tile read ends. The other image remains a shown read.
-				if (!skipped && id === skippedImage && location.search === "?share") {
-					skipped = true;
-					return new Response(null, { status: 404 });
-				}
 				if (id === ranged) {
 					const headers = new Headers(
 						init?.headers ?? (input instanceof Request ? input.headers : undefined),
@@ -88,7 +81,7 @@ export async function pauseGalleryReads(page: Page, ranged: string, skippedImage
 				return new Response(body, { status: response.status, headers: response.headers });
 			};
 		},
-		{ ranged, skippedImage, rangeLength: 16 * MiB },
+		{ ranged, rangeLength: 16 * MiB },
 	);
 }
 
@@ -99,11 +92,11 @@ export async function verifyGalleryTab(
 	videos: readonly string[],
 	videoLabel: "video" | "original" = "video",
 ) {
-	const [imageA, imageB] = images;
-	const [full, ranged, next, fourth] = videos;
+	const [imageA] = images;
+	const [full, ranged, fourth] = videos;
 	await page.setViewportSize({ width: 1560, height: 1400 });
 	await page.clock.install();
-	await pauseGalleryReads(page, ranged, imageA);
+	await pauseGalleryReads(page, ranged);
 	const reads = (key: "headers" | "pulling" | "cancelled" | "revoked") =>
 		page.evaluate((key) => (window as unknown as TestWindow).galleryReaders[key], key);
 	const release = (id: string, cancel = false) =>
@@ -126,39 +119,20 @@ export async function verifyGalleryTab(
 
 	await page.goto(`${origin}/gallery`);
 	await expect(page.locator("[data-read-cap]")).toHaveAttribute("data-read-cap", String(594 * MiB));
-	await pull(imageA, 257);
-	await pull(imageB, 257);
-	await link("video", full).click();
-	await pull(full, 64);
-	await link("video", ranged).click();
-	await pull(ranged, 16);
-	expect(((await reads("pulling")) as Read[]).reduce((sum, read) => sum + read.bytes, 0)).toBe(
-		594 * MiB,
-	);
-	await link("video", next).click();
-	await expect(link("video", next)).toHaveAttribute("aria-busy", "true");
-	expect(await reads("headers")).not.toContainEqual(found(next, 64));
-	await finish(full);
-	await expect.poll(() => reads("headers")).toContainEqual(found(next, 64));
-	// The finished full download still pins its 64 MiB. The fifth reader cannot pull.
-	expect(await reads("pulling")).not.toContainEqual(found(next, 64));
-	await release(imageA, true);
-	await expect.poll(() => reads("cancelled")).toContain(imageA);
-	await pull(next, 64);
-	await release(imageB, true);
-	await release(ranged, true);
-	await release(next, true);
-	await expect(link("video", next)).not.toHaveAttribute("aria-busy", "true");
-
-	await page.goto(`${origin}/gallery?share`);
-	await expect(page.getByText("File unavailable")).toHaveCount(1);
-	await pull(imageB, 257);
+	await expect(
+		page.getByRole("list", { name: "Saved media" }).locator('img[src^="blob:"]'),
+	).toHaveCount(images.length, { timeout: 60_000 });
+	expect(await reads("headers")).toEqual([]);
 	await link("video", ranged).click();
 	await pull(ranged, 16);
 	await link("image", imageA).click();
 	await pull(imageA, 257);
 	await link("video", full).click();
 	await pull(full, 64);
+	// One full video, one range and one image fill the 337 MiB Download share.
+	expect(((await reads("pulling")) as Read[]).reduce((sum, read) => sum + read.bytes, 0)).toBe(
+		337 * MiB,
+	);
 	await link("video", fourth).click();
 	await expect(link("video", fourth)).toHaveAttribute("aria-busy", "true");
 	await finish(ranged);
@@ -168,7 +142,6 @@ export async function verifyGalleryTab(
 	// Cancel the other two downloads to open the video viewer and verify URL cleanup on leave.
 	await release(imageA, true);
 	await release(fourth, true);
-	await release(imageB, true);
 	if (videoLabel === "original") {
 		// Exercise the real read even on a host without HEVC. Leave while
 		// the body is paused, before playback capability affects the result.

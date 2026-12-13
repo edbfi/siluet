@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { maxStageBytes } from "#lib/server/services/media-staging/stages.ts";
 import { videoByteLimit } from "#lib/server/services/video-media/limits.ts";
-import { largeProfile, standardProfile } from "#lib/shared/gallery/limits.ts";
+import { largeProfile, standardProfile, thumbnailByteLimit } from "#lib/shared/gallery/limits.ts";
 import { mediaLimits } from "./private-media";
 
 // The browser refuses a private file over its kind's limit, so each limit must equal the size the
@@ -12,6 +12,7 @@ test("the browser's media limits match the server's", () => {
 		video: videoByteLimit,
 		image: Math.max(standardProfile.bytes, largeProfile.bytes),
 		staged: maxStageBytes,
+		thumbnail: thumbnailByteLimit,
 	});
 	expect(mediaLimits.image).toBe(largeProfile.bytes);
 });

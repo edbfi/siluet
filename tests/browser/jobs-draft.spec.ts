@@ -84,6 +84,10 @@ test("Jobs keeps grouped history, member links and shared copies reachable at 32
 		await page.route(`${origin}/activity`, (route) => route.fulfill({ json: activity }));
 		await page.setViewportSize({ width: 1280, height: 900 });
 		await page.emulateMedia({ colorScheme: "light" });
+		const originals: string[] = [];
+		page.on("request", (req) => {
+			if (new URL(req.url()).pathname.endsWith("/media")) originals.push(req.url());
+		});
 		await page.goto(`${origin}/jobs`);
 		const main = page.getByRole("main");
 		const strip = page.getByRole("region", { name: "Activity" });
@@ -93,6 +97,7 @@ test("Jobs keeps grouped history, member links and shared copies reachable at 32
 		await expect(main.locator("img")).toHaveCount(4);
 		await expect(main.locator("img").first()).toHaveAttribute("src", /^blob:/);
 		await expect(main.locator("img").first()).toHaveCSS("width", "48px");
+		expect(originals).toEqual([]);
 		await expect(main.getByRole("link", { name: /21 jobs/ })).toHaveAttribute(
 			"href",
 			"/jobs/batch/draft",

@@ -1,6 +1,7 @@
 import { readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
+import sharp from "sharp";
 import { createSeedreamDraft } from "../../src/lib/shared/image-studio/seedream";
 import { jobResponses } from "../fixtures/job-responses";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
@@ -76,22 +77,38 @@ test("Gallery tiles and the viewer download the original image, and Jobs downloa
 		// Held reads show the link pending; a second press joins the first download.
 		const held: (() => void)[] = [];
 		const mediaRoute = (url: URL) => url.pathname === `/gallery/${jobId}/media`;
+		const previewPath = `/gallery/${jobId}/thumbnail`;
+		const thumbnail = (url: URL) => url.pathname === previewPath;
+		await page.goto("about:blank");
 		await page.route(mediaRoute, async (route) => {
 			const response = await route.fetch();
 			await new Promise<void>((release) => held.push(release));
 			await route.fulfill({ response });
 		});
-		await page.goto(`${origin}/gallery`);
+		const [response] = await Promise.all([
+			page.waitForResponse((response) => thumbnail(new URL(response.url()))),
+			page.goto(`${origin}/gallery`),
+		]);
 		const tileDownload = page.getByRole("link", { name: `Download image ${short}` });
 		await expect(tileDownload).toHaveAttribute("download", name);
 		const status = page.getByRole("listitem").getByRole("status");
 		await expect(status).toBeEmpty();
-		// The tile's own read is held, so the download cannot reuse its blob.
-		await expect.poll(() => held.length).toBe(1);
+		// The small tile never supplies the original, even for this one-pixel image.
+		expect(response.status()).toBe(200);
+		expect(response.headers()).toMatchObject({
+			"content-type": "image/webp",
+			"cache-control": "private, no-store",
+		});
+		expect(await sharp(await response.body()).metadata()).toMatchObject({
+			format: "webp",
+			width: 1,
+			height: 1,
+		});
+		expect(held).toHaveLength(0);
 		const saved = download(page, tileDownload);
 		await expect(tileDownload).toHaveAttribute("aria-busy", "true");
 		await expect(status).toHaveText("Preparing download…");
-		await expect.poll(() => held.length).toBe(2);
+		await expect.poll(() => held.length).toBe(1);
 		await tileDownload.press("Enter");
 		await expect(tileDownload).toHaveAttribute("aria-busy", "true");
 		for (const release of held) release();
@@ -100,8 +117,9 @@ test("Gallery tiles and the viewer download the original image, and Jobs downloa
 		await expect(status).toBeEmpty();
 		await page.unroute(mediaRoute);
 		// The second press sent nothing: the saved file's round trip has outlasted any request it made.
-		expect(held).toHaveLength(2);
+		expect(held).toHaveLength(1);
 		// A file the studio no longer has says so, with nothing to retry.
+		await page.route(thumbnail, (route) => route.fulfill({ status: 404 }));
 		await page.route(mediaRoute, (route) => route.fulfill({ status: 404 }));
 		await page.goto(`${origin}/gallery`);
 		await expect(page.getByText("File unavailable")).toBeVisible();
@@ -111,12 +129,25 @@ test("Gallery tiles and the viewer download the original image, and Jobs downloa
 		await expect(tileDownload).not.toHaveAttribute("aria-busy");
 		await expect(page.getByRole("link", { name: /^Retry/ })).toHaveCount(0);
 		await page.unroute(mediaRoute);
-		// A read that fails turns the link itself into Retry, keeping focus, and Retry starts afresh.
-		await page.route(mediaRoute, (route) => route.abort());
+		await page.unroute(thumbnail);
+		// Preview failures must never trigger an original read or hide the viewer and Download.
+		await page.route(thumbnail, (route) => route.fulfill({ status: 422 }));
+		const originals: string[] = [];
+		await page.route(mediaRoute, (route) => {
+			originals.push(route.request().url());
+			return route.abort();
+		});
 		await page.goto(`${origin}/gallery`);
-		await expect(page.getByText("File unavailable")).toBeVisible();
+		await expect(page.getByText("Preview unavailable")).toBeVisible();
+		await expect(page.getByRole("link", { name: new RegExp(`Image ${short}`) })).toHaveAttribute(
+			"href",
+			`/gallery/${jobId}`,
+		);
+		expect(originals).toEqual([]);
+		// A failed original read turns the link itself into Retry without losing focus.
 		await tileDownload.press("Enter");
 		await expect(failed).toHaveText("The download could not start.");
+		expect(originals).toHaveLength(1);
 		const retry = page.getByRole("link", { name: `Retry download image ${short}` });
 		await expect(retry).toBeFocused();
 		await expect(retry).not.toHaveAttribute("aria-busy");
@@ -138,6 +169,10 @@ test("Gallery tiles and the viewer download the original image, and Jobs downloa
 				"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; sandbox",
 		});
 		// Opened on its own, a media link carries no bearer and gets nothing.
+		await page.unroute(thumbnail);
+		const privatePreview = await page.goto(origin + previewPath);
+		expect(privatePreview?.status()).toBe(401);
+		expect(privatePreview?.headers()["cache-control"]).toBe("private, no-store");
 		const direct = await page.goto(`${origin}/gallery/${jobId}/media`);
 		expect(direct?.status()).toBe(401);
 		expect(direct?.headers()["cache-control"]).toBe("private, no-store");
@@ -184,9 +219,32 @@ test("Gallery tiles and the viewer download the original image, and Jobs downloa
 			).status(),
 		).toBe(403);
 
+		// Scroll a completed thumbnail away. Reusing the retained bytes needs only a
+		// revision check, and a removal from another tab invalidates those same bytes.
+		const grid = await page.context().newPage();
+		await grid.goto(`${origin}/gallery`);
+		const cover = grid.locator("li img").first();
+		const hide = async () => {
+			await cover.evaluate((node) => (node.style.transform = "translateY(200vh)"));
+			await expect(cover).not.toHaveAttribute("src", /.+/);
+		};
+		const reveal = async () => {
+			const seen = grid.waitForResponse((r) => thumbnail(new URL(r.url())));
+			await cover.evaluate((node) => (node.style.transform = ""));
+			return (await seen).status();
+		};
+		await expect(cover).toHaveAttribute("src", /^blob:/);
+		await cover.evaluate((img: HTMLImageElement) => img.decode());
+		await hide();
+		expect(await reveal()).toBe(204);
+		await expect(cover).toHaveAttribute("src", /^blob:/);
+		await cover.evaluate((img: HTMLImageElement) => img.decode());
+		await hide();
 		// A missing file shows as unavailable with no tile download until Download again.
 		const [file] = (await readdir(dir)).filter((entry) => entry.startsWith("gallery-"));
 		await rm(join(dir, file));
+		expect(await reveal()).toBe(404);
+		await expect(grid.getByText("File unavailable")).toBeVisible();
 		await page.goto(`${origin}/gallery`);
 		await expect(page.getByText("File unavailable")).toBeVisible();
 		await expect(page.getByRole("link", { name: /^Download/ })).toHaveCount(0);
@@ -200,10 +258,17 @@ test("Gallery tiles and the viewer download the original image, and Jobs downloa
 		await expect(library).toHaveText("Saved", { timeout: 20_000 });
 		expect(media()).toBe(2);
 
+		await grid.reload();
+		await expect(cover).toHaveAttribute("src", /^blob:/);
+		await cover.evaluate((img: HTMLImageElement) => img.decode());
+		await hide();
 		// Remove holds the item across restart until Download again.
 		await page.goto(`${origin}/gallery/${jobId}/remove`);
 		await page.getByRole("button", { name: /remove/i }).press("Enter");
 		await expect(page).toHaveURL(`${origin}/gallery`);
+		expect(await reveal()).toBe(404);
+		await expect(grid.getByText("File unavailable")).toBeVisible();
+		await grid.close();
 		const port = server.origin.port;
 		await server.stop();
 		server = undefined;

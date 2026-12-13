@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { type SQL, sql } from "drizzle-orm";
 import type { SetPosition, SetProfile, SetSave } from "../../../shared/gallery/image-set";
 import { isKlingSet } from "../../../shared/gallery/kling-image-set";
-import { namedProfile } from "../../../shared/gallery/limits";
+import { galleryImageLimits, namedProfile } from "../../../shared/gallery/limits";
 import type { SavedVideoFormat } from "../../../shared/gallery/video-format";
 import {
 	deletePositionedManifest,
@@ -239,6 +239,8 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			try {
 				const info = await file.stat();
 				if (info.isFile() && info.size === row.size) {
+					// Reclaim finished 8K covers before the next large Gallery read.
+					if (row.size > galleryImageLimits.bytes) Bun.gc(true);
 					const bytes = await file.readFile({ signal });
 					if (hash(bytes) === row.digest) return bytes;
 				}
@@ -294,8 +296,17 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 		for (const member of order) {
 			const isSelected = member === selected;
 			const cached = entry.files.get(member.position);
-			if (!isSelected && !cached) continue;
 			const path = pathOf(row.job_id, member);
+			if (!isSelected && !cached) {
+				// A cover represents the whole set. Check presence even before the first
+				// read of each member, leaving its digest verification lazy.
+				if (position === undefined)
+					unchanged.push(async () => {
+						const stat = await memberStat(path);
+						return Boolean(stat?.isFile() && stat.size === BigInt(member.size));
+					});
+				continue;
+			}
 			if (cached && !(isSelected && retain)) {
 				const current = await memberStat(path);
 				if (current?.isFile() && sameIdentity(current, cached)) {
@@ -303,6 +314,7 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 					continue;
 				}
 			}
+			if (retain && isSelected && member.size > galleryImageLimits.bytes) Bun.gc(true);
 			const file = await checkMember(path, member, limit, retain && isSelected, signal);
 			if (!file) {
 				valid = false;
@@ -823,6 +835,24 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 					throw error;
 				}
 			});
+		},
+		async imageRevision(id: string) {
+			const row = await imageRow(id);
+			if (!row) return null;
+			const attempt = row.set_attempt ?? row.positioned_attempt;
+			if (attempt) return { revision: hash(JSON.stringify([id, attempt])), multiple: true };
+			try {
+				const stat = await lstat(pathFor(id), { bigint: true });
+				if (stat.isFile() && stat.size === BigInt(row.size))
+					return {
+						revision: hash(JSON.stringify([id, row.saved_at, row.digest, identity(stat)])),
+						multiple: false,
+					};
+			} catch (error) {
+				if (!absent(error)) throw error;
+			}
+			await markUnavailable(liveUpdate, row);
+			return null;
 		},
 		async openVideo(id: string, metadataOnly = false) {
 			const row = await use((db) => db.get<Row>(rowQuery(id)));

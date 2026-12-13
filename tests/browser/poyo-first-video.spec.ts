@@ -14,7 +14,7 @@ import {
 } from "../fixtures/video/poyo-h3";
 import { h3MaxShape } from "../fixtures/video/real-clips";
 import { startStudio } from "./built-studio";
-import { checkVideoReservation, seedReservationImages } from "./gallery-video-reservation";
+import { checkVideoDownload } from "./gallery-video-download";
 import { claimOwner, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import {
@@ -309,7 +309,6 @@ test("H3 Max 1080p 21:9 saves a widescreen clip, reopens offline and downloads i
 		await server.stop();
 		await fixture.stop();
 		providerStopped = true;
-		const images = await seedReservationImages(directory);
 		server = await startStudio(directory, port, false, env);
 		const mediaResponse = page.waitForResponse(
 			(response) => new URL(response.url()).pathname === `${galleryPath}/media`,
@@ -379,7 +378,7 @@ test("H3 Max 1080p 21:9 saves a widescreen clip, reopens offline and downloads i
 		expect(unsatisfiable.headers()["x-siluet-length"]).toBeUndefined();
 		expect(await unsatisfiable.body()).toHaveLength(0);
 
-		await checkVideoReservation(page, origin, galleryPath, images, bytes.length);
+		await checkVideoDownload(page, origin, galleryPath, bytes);
 		expect(counts.posts).toBe(1);
 	} finally {
 		await server?.stop();

@@ -65,6 +65,14 @@ bun test --timeout 60000 ./tests/media-cleanup ./tests/installation
 bash scripts/ci/qualify-text-frames.sh "${runner%/*}" "${runner#*/}" "${browsers[0]}"
 bash scripts/ci/qualify-c2.sh "${browsers[0]}" "$runner"
 bash scripts/ci/qualify-toapis-video.sh "$runner"
+# Linux x64 runs the full Gallery suite below.
+if [[ "$runner" != linux/x64 ]]; then
+  gallery_cases="ten simultaneous 8K results"
+  if [[ "$runner" == linux/arm64 ]]; then gallery_cases+="|a held 80 MiB download"; fi
+  SILUET_WEBKIT=1 bun run --bun test:browser tests/browser/gallery-limits.spec.ts \
+    --project="${browsers[0]}" --grep "$gallery_cases" --workers=1 \
+    --forbid-only --reporter=list --output=test-results/gallery-tiles
+fi
 if [[ "$runner" == linux/* ]]; then
   projects=(--project=chromium)
   if [[ "$runner" == linux/x64 ]]; then projects+=(--project=firefox); fi
