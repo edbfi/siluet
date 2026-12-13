@@ -59,6 +59,12 @@ async function readImage(response: Response, limit: number, mime?: string) {
 
 type ByteReader = ReadableStreamDefaultReader<Uint8Array>;
 
+function reclaimOnLargeTransfer(total: number, next: number) {
+	// Two finished 8K reads can leave 514 MiB awaiting collection. Reclaim them and
+	// spent chunks once on a large transfer, before both downloads reach verification.
+	if (total <= encodedLimit && next > encodedLimit) Bun.gc(true);
+}
+
 /** A declared length sizes the buffer once; the body must fill it exactly. */
 async function readDeclared(reader: ByteReader, declared: number) {
 	const buffer = Buffer.allocUnsafe(declared);
@@ -66,9 +72,11 @@ async function readDeclared(reader: ByteReader, declared: number) {
 	while (true) {
 		const chunk = await reader.read();
 		if (chunk.done) break;
-		if (total + chunk.value.byteLength > declared) throw invalid();
+		const next = total + chunk.value.byteLength;
+		if (next > declared) throw invalid();
+		reclaimOnLargeTransfer(total, next);
 		buffer.set(chunk.value, total);
-		total += chunk.value.byteLength;
+		total = next;
 	}
 	if (total === 0 || total !== declared) throw invalid();
 	return buffer;
@@ -82,9 +90,11 @@ async function readUndeclared(reader: ByteReader, limit: number) {
 	while (true) {
 		const chunk = await reader.read();
 		if (chunk.done) break;
-		total += chunk.value.byteLength;
-		if (total > limit) throw new EncodedImageTooLarge();
+		const next = total + chunk.value.byteLength;
+		if (next > limit) throw new EncodedImageTooLarge();
+		reclaimOnLargeTransfer(total, next);
 		sink.write(chunk.value);
+		total = next;
 	}
 	if (total === 0) throw invalid();
 	const bytes = sink.end();
