@@ -271,7 +271,7 @@ export function derivedWordingForSchema(
 	const positioned = row.key.operation === layerOperation;
 	if (positioned)
 		priceNotes.push(
-			`The limit of ${options.max_images} includes the base image. Poyo.ai may return fewer images and charges for the images delivered plus the reference.`,
+			`The limit of ${options.max_images} includes the base image. Your balance must cover that many images. Poyo.ai may return fewer and charges for the images delivered plus the reference.`,
 		);
 	const series = isKlingSet(row.key);
 	// The series rate is published for 2K without references only (S9).

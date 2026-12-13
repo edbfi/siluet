@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect } from "@playwright/test";
 import sharp from "sharp";
 import { poyoLayerKey } from "../../src/lib/shared/gallery/positioned-layers";
+import { bundledPricingHome } from "../fixtures/derived-pricing";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import {
 	layerNameSentinel,
@@ -37,9 +38,11 @@ for (const local of [false, true]) {
 		const baseFormat = local ? "jpeg" : "png";
 		if (local) bytes[0] = await sharp(bytes[0]).jpeg().toBuffer();
 		const fixture = positionedFixtures(bytes, count, baseFormat);
+		const cacheHome = await bundledPricingHome();
+		const env = { ...fixture.env, XDG_CACHE_HOME: cacheHome };
 		let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
 		try {
-			studio = await startStudio(directory, "0", false, fixture.env, buildRoot);
+			studio = await startStudio(directory, "0", false, env, buildRoot);
 			const { origin, port } = studio.origin;
 			const external: string[] = [];
 			await page.route("https://**", async (route) => {
@@ -79,6 +82,9 @@ for (const local of [false, true]) {
 				await page.getByRole("checkbox", { name: "Recognize text" }).check();
 			}
 			const review = page.getByRole("region", { name: "Review request", exact: true });
+			const price = review.locator("[data-studio-price]");
+			const maximum = `At most ${local ? "15.6" : "22.6"} Poyo.ai credits per request`;
+			await expect(price).toContainText(maximum);
 			await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
 			await expect(review.getByText(/up to 80 MiB, 20 megapixels/)).toBeVisible();
 			await expect(review.getByText(/includes the base image/)).toBeVisible();
@@ -87,13 +93,21 @@ for (const local of [false, true]) {
 				fixture.requests.filter(({ path }) => path === "/poyo/upload" || path === "/poyo/submit"),
 			).toEqual([]);
 			const queue = review.getByRole("button", { name: "Queue 1 request" });
-			if (await queue.isDisabled())
-				await review
-					.getByRole("checkbox", { name: "I accept the unknown cost of this request." })
-					.check();
+			await expect(queue).toBeEnabled();
+			await expect(price).toContainText(maximum);
+			await expect(price.getByText(/^Rates dated/)).toBeVisible();
+			await expect(price.locator("[data-studio-images-price]")).toHaveText(
+				`${local ? 2 : 3} images × 7 Poyo.ai credits + 1 reference × 1.6 Poyo.ai credits`,
+			);
+			await expect(review.getByRole("checkbox", { name: /unknown cost/ })).toHaveCount(0);
 			await queue.press("Enter");
 			const saved = page.getByRole("link", { name: "Open saved image", exact: true });
 			await expect(saved).toBeVisible({ timeout: 25_000 });
+			const billing = page.locator('dl[aria-label="Billing"]');
+			await expect(billing).toContainText(`At most ${local ? "15.6" : "22.6"} Poyo.ai credits`);
+			await expect(billing).toContainText(
+				`${local ? "8.6" : "22.6"} Poyo.ai credits. Settlement unverified.`,
+			);
 			if (local) await expect(page.getByText("No layers returned", { exact: true })).toBeVisible();
 			expect(fixture.submissions).toEqual([
 				{
@@ -138,7 +152,7 @@ for (const local of [false, true]) {
 			await studio.stop();
 			studio = undefined;
 			await fixture.stop();
-			studio = await startStudio(directory, port, false, fixture.env, buildRoot);
+			studio = await startStudio(directory, port, false, env, buildRoot);
 			const clean = await browser.newContext({ viewport: { width: 320, height: 830 } });
 			try {
 				const offline = await clean.newPage();
@@ -234,6 +248,7 @@ for (const local of [false, true]) {
 		} finally {
 			await studio?.stop();
 			await fixture.stop();
+			await rm(cacheHome, { recursive: true, force: true });
 			await rm(directory, { recursive: true, force: true });
 		}
 	});

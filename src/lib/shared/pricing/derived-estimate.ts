@@ -6,12 +6,18 @@ import { setBounds } from "../gallery/image-set";
 import { isKlingSet, klingSetRate } from "../gallery/kling-image-set";
 import {
 	layerOperation,
-	poyoLayerModel,
+	poyoLayerKey,
+	poyoLayerRate,
 	qualifiedLayerMembers,
 } from "../gallery/positioned-layers";
 import { billedTierOf } from "../media-catalog/billed-tier";
 import { imageCountFor, imagesField } from "../media-catalog/image-counts";
-import type { QueuePrice, QueueRow } from "../media-catalog/queue-row";
+import {
+	type PricedKey,
+	type QueuePrice,
+	type QueueRow,
+	sameQueueKey,
+} from "../media-catalog/queue-row";
 import { miniVideoReferenceLimits } from "../media-catalog/toapis-mini";
 import { type FrameRole, readFrames } from "../video-studio/keyframes";
 import { wanGuidance } from "../video-studio/wan-guidance";
@@ -37,8 +43,7 @@ import { type ToapisPricingFeed, toapisModelRates } from "./toapis-feed";
 type Reason = Extract<PriceEstimate, { status: "unknown" }>["reason"];
 /** What the estimate reads of an image or a video Queue row: its size fields for a billed tier. */
 export type PricedRow = Pick<QueueRow, "rateKey" | "basis" | "price" | "fields"> & {
-	readonly key: Pick<QueueRow["key"], "provider" | "model"> &
-		Partial<Pick<QueueRow["key"], "route" | "operation">>;
+	readonly key: PricedKey;
 };
 /** A derived row queues one request with zero retries. */
 const maxAttempts = 1;
@@ -192,23 +197,21 @@ const countOnly = (price: QueuePrice) =>
 	price.maximum === undefined;
 
 /**
- * The images a request asks for: its `n`, or 1 without one; null for anything but a whole number
- * from the model's Images minimum (1, or the Kling series' 2) to its maximum, or a set's maximum
- * where it has no Images admission.
+ * Layerize bills at most max_images including the base. Other rows ask for `n`, or 1 without one.
+ * Only whole counts within the model's range (or the set limit without an Images admission) qualify.
  */
 function requestedImages(row: PricedRow, input: Readonly<Record<string, unknown>>) {
-	if (
-		row.key.provider === "poyo" &&
-		row.key.operation === layerOperation &&
-		row.key.model === poyoLayerModel
-	) {
+	if (row.key.operation === layerOperation || row.rateKey === poyoLayerRate) {
 		const cap = input.max_images;
-		return typeof cap === "number" &&
+		return sameQueueKey(poyoLayerKey, row.key) &&
+			row.rateKey === poyoLayerRate &&
+			typeof cap === "number" &&
 			Number.isInteger(cap) &&
 			cap >= 2 &&
 			cap <= qualifiedLayerMembers &&
 			Array.isArray(input.image_urls) &&
 			input.image_urls.length === 1 &&
+			typeof input.image_urls[0] === "string" &&
 			!Object.hasOwn(input, "n")
 			? cap
 			: null;

@@ -975,6 +975,10 @@ describe("reviewed price forms", () => {
 	test("M7 quotes the layer cap with one input charge while the settlement rule matches", async () => {
 		const { key, rateKey } = poyoLayerRow;
 		const { feed, basis } = await collect([pinnedEntry(key.model)], [key]);
+		// pricing-data b7e8ffc collected acf5d25. Its Layerize billing and input schema
+		// match the media pin ecfa180 even though the catalog revisions differ.
+		expect(bundledFeed.rates).toMatchObject(layerRate);
+		expect(bundledBasis.digests).toMatchObject({ [rateKey]: entryDigest(key.model) });
 		const input = {
 			resolution: "2K",
 			max_images: 2,
@@ -1063,8 +1067,8 @@ describe("reviewed price forms", () => {
 		// Kling O3 Standard's and Pro's and Hailuo 02's text rates, and Seedance 2.0's, 2.0 Mini's and
 		// 2.5's reference rates, were added at c7d4ccd when host documentation's frame sizes queued
 		// them (2026-12-10); Poyo.ai's model pages agree with all six.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(139);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(136);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(140);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(137);
 		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
 			[],
 		);

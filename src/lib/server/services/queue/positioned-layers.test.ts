@@ -4,6 +4,7 @@ import { readdir, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { sql } from "drizzle-orm";
 import sharp from "sharp";
+import { bundledPoyoTime } from "../../../../../tests/fixtures/derived-pricing";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import {
 	positionedImages,
@@ -15,6 +16,7 @@ import { layerMetadataBytes, poyoLayerKey } from "../../../shared/gallery/positi
 import { createDerivedDraft, validateDerivedDraft } from "../../../shared/image-studio/derived";
 import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
+import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { positionedHeader } from "../../db/gallery-positioned";
 import { galleryStagingStore, imageStagingLimit } from "../../db/gallery-staging";
@@ -40,6 +42,7 @@ import { galleryStorage } from "../gallery/storage";
 import * as tracking from "../jobs/tracking";
 import { createJobTracking } from "../jobs/tracking";
 import { initializeOwner, type StudioRuntime } from "../owner/runtime";
+import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import { parseDerivedRequest } from "./derived";
 import { positionedContract } from "./positioned-contract";
 import { createSubmissionQueue } from "./submission";
@@ -49,7 +52,6 @@ const scope = {
 	session: "fixture-session",
 	draft: crypto.randomUUID(),
 };
-const epoch = Date.parse("2026-12-11T08:00:00Z");
 const hosted = "https://files.poyo.ai/uploaded-fixture.png";
 const statusPath = "/api/generate/status/";
 const body = {
@@ -75,6 +77,7 @@ const finishedFiles = (reported: Record<string, unknown> = {}) =>
 	}));
 const finished = () => response("finished", 15.6, finishedFiles());
 let now: number;
+let feeds: PricingFeeds;
 let directory: string;
 let installation: RuntimeInstallation;
 let active: Awaited<ReturnType<typeof start>>;
@@ -91,7 +94,7 @@ let uploadFailure: "rejected" | "retry" | undefined;
 let bytes: Awaited<ReturnType<typeof positionedImages>>;
 
 beforeEach(async () => {
-	now = epoch;
+	now = bundledPoyoTime;
 	posts = [];
 	queries = 0;
 	transfers = [];
@@ -105,6 +108,7 @@ beforeEach(async () => {
 	download = (position) =>
 		new Response(new Uint8Array(bytes[position]), { headers: { "content-type": "image/png" } });
 	directory = await createOwnerDirectory();
+	feeds = await loadStudioPricingFeeds(now, directory);
 	installation = await openRuntimeInstallation(directory);
 	await claimOwner(installation, scope.owner, scope.session, now);
 	await providerStore(installation).save("poyo", "fixture-layer-key", now, false, 0);
@@ -176,7 +180,7 @@ async function start(admit = true, afterRecovery?: () => Promise<void>) {
 	});
 	const gallery = createGallery(installation, { onRemovalCommitted: saves.discard });
 	const admission = { rows: admit ? rows : { ...rows, row: () => undefined }, contracts };
-	const loadFeeds = async () => ({});
+	const loadFeeds = async () => feeds;
 	const queue = await createSubmissionQueue(
 		installation,
 		store.credential,
@@ -250,10 +254,10 @@ const parse = (input: unknown) => {
 	if (!parsed) throw new Error("Invalid fixture draft.");
 	return parsed;
 };
-const claim = (token: string, acceptUnknown = true, request = body) =>
+const claim = (token: string, acceptUnknown = false, request = body) =>
 	active.queue.submit(scope.owner, parse({ ...request, acceptUnknown, token }));
-async function review() {
-	const result = await active.queue.review(scope.owner, parse(body));
+async function review(request = body) {
+	const result = await active.queue.review(scope.owner, parse(request));
 	if (!("token" in result)) throw new Error(JSON.stringify(result));
 	return result;
 }
@@ -272,7 +276,7 @@ async function refresh(id: string) {
 const layerFiles = async () =>
 	(await readdir(directory)).filter((name) => name.startsWith("gallery-layer-"));
 
-test("production holds the operation while the fixture supports the exact request and a matched maximum price", async () => {
+test("production holds Layerize and its candidate refuses unsupported options", () => {
 	expect(parseDerivedRequest(body)).toBeNull();
 	for (const options of [
 		{ max_images: 1 },
@@ -289,46 +293,72 @@ test("production holds the operation while the fixture supports the exact reques
 				options: { ...body.draft.options, ...options },
 			}).ok,
 		).toBe(false);
-	const at = new Date(now).toISOString();
-	const revision = "ecfa1803c30eb12678cc86fac18a51e5ce5fd697";
-	const feeds: PricingFeeds = {
-		poyo: {
-			provider: "poyo",
-			revision,
-			sourceDate: at,
-			confirmedAt: at,
-			rates: {
-				[poyoLayerRow.rateKey]: {
-					kind: "per-request-reference-table",
-					table: { "1K": "4", "1.5K": "4", "2K": "7", auto: "7" },
-					perReference: "1.6",
-				},
+});
+
+// The pinned guide's Notes (lines 162–164) require balance at the cap, settle by delivery
+// and bill auto as 2K. The catalog's billing formula adds the single input once.
+test("Review prices the cap including the base and one input from the bundled Layerize rate", async () => {
+	for (const [resolution, max_images, each, total] of [
+		["1K", 2, "4", "9.6"],
+		["1.5K", 15, "4", "61.6"],
+		["2K", 2, "7", "15.6"],
+		["auto", 15, "7", "106.6"],
+	] as const) {
+		const options = { ...body.draft.options, resolution, max_images };
+		const reviewed = await review({ ...body, draft: { ...body.draft, options } });
+		expect(reviewed).toMatchObject({
+			requiresConsent: false,
+			quote: {
+				status: "maximum",
+				perRequest: total,
+				batch: total,
+				maxAttempts: 1,
+				images: { count: max_images, each, references: { count: 1, each: "1.6" } },
+				sourceDate: feeds.poyo?.sourceDate,
+				expiresAt: new Date(bundledPoyoTime + pricingMaxAgeMs).toISOString(),
 			},
-		},
-		poyoBasis: {
-			revision,
-			feedSha256: "a".repeat(64),
-			digests: { [poyoLayerRow.rateKey]: poyoLayerRow.basis },
-		},
-	};
-	for (const [resolution, expected] of [
-		["1K", "61.6"],
-		["1.5K", "61.6"],
-		["2K", "106.6"],
-		["auto", "106.6"],
-	])
-		expect(
-			estimateDerivedPrice(
-				feeds,
-				poyoLayerRow,
-				{ resolution, max_images: 15, image_urls: [sourceLink] },
-				now,
-			),
-		).toMatchObject({ status: "maximum", perRequest: expected, maxAttempts: 1 });
-	const reviewed = await review();
-	expect(reviewed.requiresConsent).toBe(true);
-	expect(await claim(reviewed.token, false)).toEqual({ error: "invalid" });
+		});
+	}
 	expect(posts).toEqual([]);
+});
+
+test("Layerize never quotes a different operation, an ordinary image count or extra references", () => {
+	const input = { ...body.draft.options, image_urls: [sourceLink] };
+	for (const changed of [
+		{ n: 1 },
+		{ max_images: 16 },
+		{ image_urls: [] },
+		{ image_urls: [null] },
+		{ image_urls: [sourceLink, sourceLink] },
+	])
+		expect(estimateDerivedPrice(feeds, poyoLayerRow, { ...input, ...changed }, now)).toMatchObject({
+			status: "unknown",
+		});
+	for (const key of [
+		{ ...poyoLayerKey, operation: "reference-image-edit" },
+		{ ...poyoLayerKey, model: "seedream-5.5" },
+		{ ...poyoLayerKey, route: undefined },
+	] as const)
+		expect(estimateDerivedPrice(feeds, { ...poyoLayerRow, key }, input, now)).toMatchObject({
+			status: "unknown",
+		});
+});
+
+test("Layerize price expiry invalidates unused Review and needs fresh unknown-cost consent", async () => {
+	now += pricingMaxAgeMs - 1;
+	const priced = await review();
+	expect(priced.requiresConsent).toBe(false);
+	now++;
+	expect(await claim(priced.token, true)).toMatchObject({ error: "stale" });
+	const unknown = await review();
+	expect(unknown).toMatchObject({
+		requiresConsent: true,
+		quote: { status: "unknown", reason: "expired-feed" },
+	});
+	expect(await claim(unknown.token)).toEqual({ error: "invalid" });
+	expect(posts).toEqual([]);
+	expect(await claim(unknown.token, true)).toHaveProperty("jobId");
+	expect(posts).toHaveLength(1);
 });
 
 test("D2 completion, replay, stale re-pin and offline Save use the original single submission", async () => {
@@ -914,10 +944,11 @@ const parsedLocal = (input: unknown, action: "review" | "submit") => {
 	return parsed;
 };
 
-test.each(["success", "retry", "rejected"] as const)(
+test.each(["success", "retry", "rejected", "unpaired"] as const)(
 	"local Review and positioned upload: %s",
-	async (failure) => {
-		uploadFailure = failure === "success" ? undefined : failure;
+	async (scenario) => {
+		if (scenario === "retry" || scenario === "rejected") uploadFailure = scenario;
+		if (scenario === "unpaired") feeds = { poyo: feeds.poyo };
 		const bytes = new Uint8Array(
 			await sharp({ create: { width: 512, height: 512, channels: 3, background: "#072529" } })
 				.png()
@@ -938,25 +969,48 @@ test.each(["success", "retry", "rejected"] as const)(
 		const input = localBody(first);
 		const reviewed = await active.file.review(scope, parsedLocal(input, "review"));
 		if (!("token" in reviewed)) throw new Error(JSON.stringify(reviewed));
-		const submitFile = (draft: typeof input.draft) =>
+		const draft = localBody(reviewed.files[0].stage).draft;
+		const submitFile = (draft: typeof input.draft, acceptUnknown = false) =>
 			active.file.submit(
 				scope,
-				parsedLocal({ ...input, draft, token: reviewed.token, acceptUnknown: true }, "submit"),
+				parsedLocal({ ...input, draft, token: reviewed.token, acceptUnknown }, "submit"),
 			);
-		if (failure === "success") {
+		if (scenario === "unpaired") {
+			expect(reviewed).toMatchObject({
+				requiresConsent: true,
+				quote: { status: "unknown", reason: "rate-unavailable" },
+			});
+			expect(await submitFile(draft)).toEqual({ error: "invalid" });
+			expect(uploads).toBe(0);
+			expect(posts).toEqual([]);
+		} else {
+			expect(reviewed).toMatchObject({
+				requiresConsent: false,
+				quote: {
+					status: "maximum",
+					perRequest: "106.6",
+					images: { count: 15, each: "7", references: { count: 1, each: "1.6" } },
+				},
+			});
+		}
+		if (scenario === "success") {
+			const priced = feeds;
+			feeds = {};
+			expect(await submitFile(draft, true)).toMatchObject({ error: "stale" });
+			feeds = priced;
 			const second = await active.stages.put({ ...scope, draft: crypto.randomUUID() }, file);
-			for (const draft of [
+			for (const changed of [
 				localBody(second).draft,
 				{ ...input.draft, prompt: "Changed." },
 				{ ...input.draft, options: { ...input.draft.options, text_recognition: false } },
 			])
-				expect(Object.keys(await submitFile(draft))).toContain("error");
+				expect(Object.keys(await submitFile(changed))).toContain("error");
 			expect(uploads).toBe(0);
 			expect(posts).toEqual([]);
 		}
-		const accepted = await submitFile(localBody(reviewed.files[0].stage).draft);
+		const accepted = await submitFile(draft, scenario === "unpaired");
 		if (!("jobId" in accepted)) throw new Error(JSON.stringify(accepted));
-		if (failure === "rejected") {
+		if (scenario === "rejected") {
 			for (
 				let wait = 0;
 				wait < 200 && (await job(accepted.jobId))?.file_phase !== "upload-rejected";
@@ -969,7 +1023,7 @@ test.each(["success", "retry", "rejected"] as const)(
 			return;
 		}
 		await active.sent;
-		expect(uploads).toBe(failure === "retry" ? 2 : 1);
+		expect(uploads).toBe(scenario === "retry" ? 2 : 1);
 		expect(posts).toEqual([
 			{
 				model: poyoLayerKey.model,
@@ -998,7 +1052,7 @@ test("a failed layer unlink keeps the full reservation through restart until ver
 	};
 	const reviewed = await active.queue.review(scope.owner, parse(capped));
 	if (!("token" in reviewed)) throw new Error(JSON.stringify(reviewed));
-	const result = await claim(reviewed.token, true, capped);
+	const result = await claim(reviewed.token, false, capped);
 	if (!("jobId" in result)) throw new Error(JSON.stringify(result));
 	const failed = result.jobId;
 	const normal = download;
