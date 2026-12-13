@@ -28,6 +28,14 @@ export function readBits(length: number, byteAt: (at: number) => number, what: s
 	return {
 		bit,
 		bits,
+		/** Consume opaque bytes through the source, including any escape checks. */
+		skipBytes(count: number) {
+			check(count * 8 <= length * 8 - position, `${what} ends early`);
+			for (let i = 0; i < count; i++) {
+				position += 8;
+				byteAt((position - 1) >> 3);
+			}
+		},
 		/** The bits left unread. */
 		remaining: () => length * 8 - position,
 		ue,

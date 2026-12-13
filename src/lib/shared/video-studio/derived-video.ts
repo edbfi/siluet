@@ -6,7 +6,12 @@
 import { fieldLabel } from "../image-studio/derived";
 import { parseReferenceUrl } from "../image-studio/references";
 import { combinationApplies, refusedBy } from "../media-catalog/combination";
-import { nearestTier, tierField, verifiedRatio } from "../media-catalog/largest-output";
+import {
+	nearestTier,
+	tierField,
+	verifiedCell,
+	verifiedRatio,
+} from "../media-catalog/largest-output";
 import { isMuseKey } from "../media-catalog/muse";
 import type { VideoComposerRow, VideoQueueRow } from "../media-catalog/queue-row";
 import {
@@ -216,7 +221,7 @@ export function validateDerivedVideoDraft(
 	if (
 		frame.length &&
 		!frame.some((wire) => errors[wire]) &&
-		!offersCell(row.cells, { ...chosen, ...fixed })
+		!offeredSetting(row, { ...chosen, ...fixed })
 	)
 		errors[chosenFrame[0] ?? frame[0]] =
 			`This model does not offer ${frame.map((wire) => String({ ...chosen, ...fixed }[wire])).join(" × ")} yet.`;
@@ -445,6 +450,10 @@ const refusedBeside = (
 			refusedBy(combination.refuses[wire], value),
 	);
 
+function offeredSetting(row: VideoComposerRow, options: Readonly<Record<string, unknown>>) {
+	return verifiedCell(row, options) && offersCell(row.cells, options);
+}
+
 /**
  * Whether the composer offers a value: none a combination refuses beside the other choices, a
  * ratio only beside the current tier, any other frame value when some offered cell has it, and
@@ -459,6 +468,18 @@ export function selectableValue(
 	if (refusedBeside(row, options, wire, value)) return false;
 	const cells = row.cells;
 	if (!cells || !frameFields(row).includes(wire)) return true;
+	const tier = row.fields.find((field) => field.verified);
+	if (tier) {
+		const next = { ...options, [wire]: value };
+		if (wire === tier.wire) return offeredSetting(row, next);
+		// Changing ratio may move a scoped tier down, but never changes the chosen ratio.
+		if (follows(wire))
+			return (
+				tier.values?.some((candidate) =>
+					offeredSetting(row, { ...next, [tier.wire]: candidate }),
+				) ?? false
+			);
+	}
 	if (follows(wire)) return offersCell(cells, { ...options, [wire]: value });
 	return cells.offered.some(
 		(cell) =>
@@ -518,6 +539,18 @@ export function chooseVideoOption(
 		rematch
 			? { options: next, changes: oneVideoChange(changes, options, next, match.wire) }
 			: { options: next, changes };
+	if (tier?.verified && !offeredSetting(row, next)) {
+		if (wire !== tier.wire) {
+			const to = nearestTier(tier, next[tier.wire], (candidate) =>
+				offeredSetting(row, { ...next, [tier.wire]: candidate }),
+			);
+			if (to !== undefined) {
+				move(tier.wire, to as Value);
+				return done();
+			}
+		}
+		return { options: { ...options }, changes: [] };
+	}
 	if (offersCell(row.cells, next)) return done();
 	for (const field of row.fields.filter(
 		(candidate) => candidate.wire !== wire && frameFields(row).includes(candidate.wire),

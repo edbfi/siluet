@@ -1,0 +1,394 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { rm } from "node:fs/promises";
+import { sql } from "drizzle-orm";
+import bundled from "../../../../../pricing/v1/poyo.json";
+import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import { addC2PrefixSei, c2Hevc } from "../../../../../tests/fixtures/video/c2-hevc";
+import { c2QualificationFixture } from "../../../../../tests/fixtures/video/c2-qualification";
+import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
+import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
+import type { PricingFeeds } from "../../../shared/pricing/feeds";
+import {
+	buildDerivedVideoBody,
+	createDerivedVideoDraft,
+} from "../../../shared/video-studio/derived-video";
+import { imageJobStore } from "../../db/image-job-store";
+import { providerStore } from "../../db/provider-store";
+import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
+import { type C2Qualification, c2Key, c2Profile } from "../../providers/poyo/c2-qualification";
+import { createAutoSave } from "../gallery/auto-save";
+import { createGallery } from "../gallery/gallery";
+import { createJobTracking } from "../jobs/tracking";
+import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
+import { createVideoAccess } from "../providers/video-access";
+import { contractC2Colour } from "./c2-contract";
+import {
+	createDerivedVideoQueue,
+	derivedVideoRows,
+	parseDerivedVideoRequest,
+} from "./derived-video";
+import { reviewSigner } from "./review-signature";
+
+const { held, qualified, qualification, literal } = c2QualificationFixture();
+const { pins, issuers } = qualification;
+const prompt = "A blue balloon floating in the mountains.";
+const draft = createDerivedVideoDraft(qualified, prompt);
+const ordinary = createDerivedVideoDraft(held, prompt);
+const request = (input = draft) => {
+	const parsed = parseDerivedVideoRequest({
+		draft: input,
+		operationKey: c2Key,
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+	});
+	if (!parsed) throw new Error("Invalid C2 fixture.");
+	return parsed;
+};
+let directory: string;
+let db: RuntimeInstallation;
+let runtime: Awaited<ReturnType<typeof open>>;
+let current: C2Qualification | undefined;
+let removed: boolean;
+let feeds: PricingFeeds;
+let now: number;
+let posts: string[];
+let responseData: Record<string, string>;
+let fileFields: { format?: string | null; content_type?: string | null };
+let downloads: number;
+let media: Uint8Array<ArrayBuffer>;
+let duringPricing: (() => void) | undefined;
+
+async function open() {
+	const store = providerStore(db);
+	const jobs = createJobTracking(db, store, {
+		fetch: async (url, init) => {
+			if (init.method === "POST") {
+				expect(url).toBe("https://api.poyo.ai/api/generate/submit");
+				posts.push(String(init.body));
+				return Response.json({ code: 200, data: { task_id: "c2-offline-task" } });
+			}
+			return Response.json({
+				code: 200,
+				data: {
+					task_id: "c2-offline-task",
+					status: "finished",
+					credits_amount: 456,
+					...responseData,
+					files: [
+						{ file_type: "video", file_url: "https://cdn.example.net/c2.mp4", ...fileFields },
+					],
+				},
+			});
+		},
+		now: () => now,
+		random: () => 0,
+		scheduleRead: () => () => {},
+		onDelivery: (id, delivery) => saves.deliver(id, delivery),
+	});
+	const saves = createAutoSave(db, {
+		c2Issuers: issuers,
+		readForSave: jobs.readForSave,
+		readability: store.jobReadability,
+		now: () => now,
+		transport: {
+			resolve: async () => "93.184.216.34",
+			request: async () => {
+				downloads++;
+				return new Response(media);
+			},
+		},
+	});
+	const queue = await createDerivedVideoQueue(
+		db,
+		createVideoAccess(db, store),
+		jobs.dispatchVideo,
+		{
+			now: () => now,
+			feeds: async () => {
+				duringPricing?.();
+				return feeds;
+			},
+			rows: {
+				...derivedVideoRows,
+				row: (key) => (removed ? undefined : derivedVideoRows.row(key)),
+				get c2() {
+					return current;
+				},
+			},
+		},
+	);
+	await jobs.resume();
+	saves.start();
+	return {
+		jobs,
+		queue,
+		saves,
+		async close() {
+			jobs.close();
+			await saves.close();
+			await db.close();
+		},
+	};
+}
+
+beforeEach(async () => {
+	directory = await createOwnerDirectory();
+	db = await openRuntimeInstallation(directory);
+	now = Date.parse(bundled.confirmedAt) + 1000;
+	feeds = await loadStudioPricingFeeds(now, directory);
+	posts = [];
+	responseData = {};
+	fileFields = {};
+	downloads = 0;
+	media = addC2PrefixSei(c2Hevc());
+	current = qualification;
+	duringPricing = undefined;
+	removed = false;
+	await providerStore(db).save("poyo", "offline-c2-key", now, false, 0);
+	runtime = await open();
+});
+afterEach(async () => {
+	await runtime.close();
+	await rm(directory, { recursive: true, force: true });
+});
+
+async function review(input = draft) {
+	const live = request(input);
+	const result = await runtime.queue.review("owner", live);
+	if (!("token" in result)) throw new Error(JSON.stringify(result));
+	return { result, click: { ...live, token: result.token, acknowledgeD4: true } };
+}
+
+test("held and qualified defaults quote the actual selection and bind Review before the fixture POST", async () => {
+	current = undefined;
+	expect(await runtime.queue.review("owner", request())).toEqual({ error: "invalid" });
+	const old = await review(ordinary);
+	expect(old.result.quote).toMatchObject({ status: "known", perRequest: "252" });
+	current = qualification;
+	expect(await runtime.queue.submit("owner", old.click)).toMatchObject({ error: "stale" });
+	const { result, click } = await review();
+	expect(result).toMatchObject({
+		quote: { status: "known", perRequest: "456" },
+		requiresConsent: false,
+		requiresAcknowledgement: true,
+		blockers: [],
+	});
+	expect(result.preview).toEqual(buildDerivedVideoBody(qualified, draft));
+	const wording = JSON.stringify(result.wording);
+	for (const text of [
+		"1080p",
+		"16:9",
+		"4 seconds",
+		"audio off",
+		"1,920 × 1,080",
+		"HEVC Main 10",
+		"BT.709",
+		"AVC SDR",
+		"30 seconds",
+		"64 MiB",
+		"play",
+		"charge",
+	])
+		expect(wording).toContain(text);
+	expect(JSON.stringify(result)).not.toContain(qualified.contract);
+	for (const invalid of [
+		{ ...click, acknowledgeD4: false },
+		{ ...click, draft: { ...draft, prompt: "Another request" } },
+	])
+		expect(await runtime.queue.submit("owner", invalid)).toMatchObject({ error: "invalid" });
+	expect(posts).toHaveLength(0);
+	const sent = await runtime.queue.submit("owner", click);
+	expect(sent).toHaveProperty("jobId");
+	expect(posts).toEqual([JSON.stringify(buildDerivedVideoBody(qualified, draft))]);
+	const [job] = await imageJobStore(db).list();
+	expect(job.save_seconds).toBe(30);
+	expect(JSON.stringify(job)).not.toContain(prompt);
+	expect(JSON.parse(job.contract ?? "{}")).toMatchObject({
+		rowDigest: qualified.contract,
+		c2: { profile: c2Profile, options: draft.options },
+	});
+});
+
+for (const issue of ["missing", "stale", "incompatible"])
+	test(`C2 asks for consent when pricing is ${issue}`, async () => {
+		const previous = await review();
+		if (issue === "missing") feeds = {};
+		if (issue === "stale") now += pricingMaxAgeMs;
+		if (issue === "incompatible" && feeds.poyoBasis)
+			feeds = { ...feeds, poyoBasis: { ...feeds.poyoBasis, digests: {} } };
+		expect(await runtime.queue.submit("owner", previous.click)).toMatchObject({ error: "stale" });
+		const { result, click } = await review();
+		expect(result).toMatchObject({ quote: { status: "unknown" }, requiresConsent: true });
+		expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "invalid" });
+		expect(posts).toHaveLength(0);
+		expect(await runtime.queue.submit("owner", { ...click, acceptUnknown: true })).toHaveProperty(
+			"jobId",
+		);
+		expect(posts).toHaveLength(1);
+	});
+
+test("a reviewed AVC contradiction admits only the literal body with ordinary D6", async () => {
+	current = { ...qualification, contradiction: literal.contract };
+	expect(await runtime.queue.review("owner", request())).toEqual({ error: "invalid" });
+	const sample = { ...draft, prompt: "A red paper lantern sways gently in a quiet courtyard." };
+	const { result, click } = await review(sample);
+	expect(result.wording.save).toContain("H.264");
+	expect(result.wording.routing).toContain("Only this exact request");
+	expect(await runtime.queue.submit("owner", click)).toHaveProperty("jobId");
+	const [job] = await imageJobStore(db).list();
+	expect(JSON.parse(job.contract ?? "{}")).not.toHaveProperty("c2");
+	expect(await finish(job.id)).toMatchObject({
+		library: "unsupported",
+		billing: { status: "reported", credits: "456" },
+	});
+	current = { ...current, pins: { ...pins, host: "a".repeat(64) } };
+	expect(await runtime.queue.review("owner", request(sample))).toEqual({ error: "invalid" });
+	expect(posts).toHaveLength(1);
+});
+
+async function claim() {
+	const { click } = await review();
+	const claimed = await runtime.queue.submit("owner", click);
+	if (!("jobId" in claimed)) throw new Error(JSON.stringify(claimed));
+	return { click, id: claimed.jobId };
+}
+
+async function finish(id: string) {
+	now += 10000;
+	await runtime.jobs.refresh(id);
+	await runtime.saves.idle();
+	return (await runtime.jobs.list()).find((job) => job.id === id);
+}
+
+test("a conflicting C2 status model pauses the job before delivery", async () => {
+	const { id } = await claim();
+	responseData = { model: "different-model" };
+	await finish(id);
+	expect((await imageJobStore(db).list())[0]?.pause_reason).toBe("unknown-status");
+	expect(downloads).toBe(0);
+});
+
+test.each([
+	{ format: "webm" },
+	{ content_type: "video/webm" },
+	{ format: null },
+	{ content_type: null },
+])("an invalid C2 file declaration %o retains billing without a download", async (fields) => {
+	const { id } = await claim();
+	fileFields = fields;
+	expect(await finish(id)).toMatchObject({
+		library: "unsupported",
+		billing: { status: "reported", credits: "456" },
+	});
+	expect(downloads).toBe(0);
+});
+
+for (const change of ["re-pin", "contradiction", "row removal"])
+	test(`a ${change} stales new claims while a prior job replays and saves after restart`, async () => {
+		const unused = await review();
+		const { click, id } = await claim();
+		await runtime.close();
+		if (change === "re-pin")
+			current = { ...qualification, pins: { ...pins, maker: "c".repeat(64) } };
+		if (change === "contradiction") current = { ...qualification, contradiction: literal.contract };
+		if (change === "row removal") removed = true;
+		db = await openRuntimeInstallation(directory);
+		runtime = await open();
+		expect(await runtime.queue.submit("owner", unused.click)).toMatchObject({ error: "stale" });
+		expect(await runtime.queue.review("owner", request())).toMatchObject({ error: "invalid" });
+		expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
+		expect(await finish(id)).toMatchObject({
+			state: "completed",
+			library: "saved",
+			billing: { status: "reported", credits: "456" },
+		});
+		expect(await createGallery(db).list()).toMatchObject([
+			{ jobId: id, codec: "hevc-main10", colour: "bt709" },
+		]);
+		await providerStore(db).remove("poyo");
+		expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
+		expect(posts).toHaveLength(1);
+	});
+
+test("C2 allows ordinary AVC SDR under the original 30-second limit", async () => {
+	media = h264Aac();
+	const { id } = await claim();
+	expect(await finish(id)).toMatchObject({ library: "saved" });
+	const item = await createGallery(db).get(id);
+	expect(item).toMatchObject({ available: true, mime: "video/mp4" });
+	expect(item).not.toHaveProperty("codec");
+	expect(item).not.toHaveProperty("colour");
+});
+
+test("C2 checks current evidence again inside first claim and requires the original credential", async () => {
+	const { click } = await review();
+	duringPricing = () => {
+		current = undefined;
+	};
+	expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+	duringPricing = undefined;
+	current = qualification;
+	await providerStore(db).remove("poyo");
+	expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+	expect((await review()).result.blockers.length).toBeGreaterThan(0);
+	expect(posts).toHaveLength(0);
+	expect(await imageJobStore(db).list()).toHaveLength(0);
+});
+
+test("the C2 seal authenticates the canonical body, accepted Review, job and historical allowance", async () => {
+	const { id } = await claim();
+	const [job] = await imageJobStore(db).list();
+	const sign = await reviewSigner(db);
+	const stored = JSON.parse(job.contract ?? "{}");
+	const read = (changes: Partial<typeof job> & { binding?: string } = {}) =>
+		contractC2Colour(sign, { ...job, ...changes }, issuers);
+	expect(read()).toBe("bt709");
+	expect(
+		contractC2Colour(sign, job, [...issuers, { digest: "f".repeat(64), profile: c2Profile }]),
+	).toBe("bt709");
+	expect(contractC2Colour(sign, job)).toBeUndefined();
+	expect(
+		contractC2Colour(sign, job, [{ digest: "e".repeat(64), profile: c2Profile }]),
+	).toBeUndefined();
+	for (const change of [
+		{ id: crypto.randomUUID() },
+		{ model: "seedance-2.5-flash" },
+		{ provider: "toapis" as const },
+		{ operation: "first-frame-to-video" },
+		{ binding: "a".repeat(64) },
+		{ save_seconds: 29 },
+		{ revision: job.revision + 1 },
+		{ contract: null },
+		{ contract: "{" },
+		{ contract: "null" },
+	])
+		expect(read(change)).toBeUndefined();
+	for (const change of [
+		{ adapter: "poyo-image-v1" },
+		{ operationKey: { ...c2Key, route: "POST /another" } },
+		{ rowDigest: "e".repeat(64) },
+		{ revision: "another" },
+		{ seal: null },
+		{ c2: undefined },
+		{ c2: { ...stored.c2, profile: "hlg" } },
+		{ c2: { ...stored.c2, options: { ...draft.options, duration: 5 } } },
+		{ c2: { ...stored.c2, request: "b".repeat(64) } },
+	])
+		expect(read({ contract: JSON.stringify({ ...stored, ...change }) })).toBeUndefined();
+
+	now += 10000;
+	const second = await review({ ...draft, prompt: "A different mountain" });
+	const result = await runtime.queue.submit("owner", second.click);
+	if (!("jobId" in result)) throw new Error(JSON.stringify(result));
+	const other = await imageJobStore(db).get(result.jobId);
+	if (!other?.contract) throw new Error("Missing second C2 contract.");
+	expect(JSON.parse(other.contract).c2.request).not.toBe(stored.c2.request);
+	await db.use((tx) => tx.run(sql`UPDATE image_job SET contract=${other.contract} WHERE id=${id}`));
+	expect(await finish(id)).toMatchObject({
+		library: "unsupported",
+		billing: { status: "reported", credits: "456" },
+	});
+	expect(await createGallery(db).list()).toHaveLength(0);
+	expect(posts).toHaveLength(2);
+});

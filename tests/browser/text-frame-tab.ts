@@ -97,6 +97,7 @@ export async function verifyGalleryTab(
 	origin: string,
 	images: readonly string[],
 	videos: readonly string[],
+	videoLabel: "video" | "original" = "video",
 ) {
 	const [imageA, imageB] = images;
 	const [full, ranged, next, fourth] = videos;
@@ -111,7 +112,9 @@ export async function verifyGalleryTab(
 			[id, cancel] as const,
 		);
 	const link = (kind: "video" | "image", id: string) =>
-		page.getByRole("link", { name: `Download ${kind} ${id.slice(0, 8)}` });
+		page.getByRole("link", {
+			name: `Download ${kind === "video" ? videoLabel : kind} ${id.slice(0, 8)}`,
+		});
 	const found = (id: string, bytes: number) => ({ id, bytes: bytes * MiB });
 	const pull = (id: string, size: number) =>
 		expect.poll(() => reads("pulling")).toContainEqual(found(id, size));
@@ -166,11 +169,24 @@ export async function verifyGalleryTab(
 	await release(imageA, true);
 	await release(fourth, true);
 	await release(imageB, true);
+	if (videoLabel === "original") {
+		// Exercise the real read even on a host without HEVC. Leave while
+		// the body is paused, before playback capability affects the result.
+		await page.evaluate(() => {
+			HTMLMediaElement.prototype.canPlayType = () => "probably";
+		});
+	}
 	await page.getByRole("link", { name: new RegExp(`^Video ${full.slice(0, 8)}`) }).click();
 	await expect(page.getByLabel("Saved video playback")).toBeVisible();
 	await expect
 		.poll(async () => ((await reads("pulling")) as Read[]).filter(({ id }) => id === full).length)
 		.toBe(2);
+	if (videoLabel === "original") {
+		const cancelled = (await reads("cancelled")).length;
+		await page.getByRole("link", { name: "Gallery", exact: true }).first().click();
+		await expect.poll(async () => (await reads("cancelled")).slice(cancelled)).toContain(full);
+		return;
+	}
 	await release(full);
 	const playback = page.getByLabel("Saved video playback");
 	await expect(playback).toHaveAttribute("src", /^blob:/);

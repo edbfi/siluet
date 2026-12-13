@@ -62,7 +62,8 @@ export const watchNote = (video: Locator) =>
 			if (status.textContent?.trim()) v.dataset.noteShown = "true";
 		}).observe(status, { childList: true, characterData: true, subtree: true });
 		v.dataset.frames = "0";
-		const count = () => {
+		const count: VideoFrameRequestCallback = (_, frame) => {
+			v.dataset.frameTime = String(frame.mediaTime);
 			v.dataset.frames = String(Number(v.dataset.frames) + 1);
 			v.requestVideoFrameCallback(count);
 		};

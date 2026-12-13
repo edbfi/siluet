@@ -18,11 +18,17 @@ import {
 } from "../../db/image-job-store";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import { saveBackoff, saveIntentStore, saveTryLimit } from "../../db/save-intent";
+import {
+	type C2Issuer,
+	c2Issuers as historicalC2Issuers,
+} from "../../providers/poyo/c2-qualification";
 import type { RecordEvent } from "../diagnostics/recorder";
 import { linksExpireAt } from "../jobs/result-window";
 import type { ResultDelivery, SaveRead } from "../jobs/tracking";
+import { contractC2Colour } from "../queue/c2-contract";
 import { contractFrameAllowance, contractReader, contractSetSave } from "../queue/contract";
 import { contractPositionedSave } from "../queue/positioned-contract";
+import { reviewSigner } from "../queue/review-signature";
 import { downloadVideo } from "../video-media/download";
 import { UnsupportedVideoError } from "../video-media/errors";
 import type { C2Colour } from "../video-media/hevc-vui";
@@ -47,6 +53,7 @@ type AutoSaveDependencies = {
 	frameAllowanceFor?: typeof contractFrameAllowance;
 	/** Resolves the colour from an authenticated historical C2 claim. C2 has no live issuer. */
 	c2ColourFor?: (job: ImageJob) => C2Colour | undefined;
+	c2Issuers?: readonly C2Issuer[];
 	verify?: typeof verifyImage;
 	/** Delays before the second and third try of a failed download. */
 	backoff?: readonly [number, number];
@@ -97,6 +104,7 @@ export function createAutoSave(
 		transferImage = downloadImage,
 		transferVideo = downloadVideo,
 		frameAllowanceFor = contractFrameAllowance,
+		c2Issuers = historicalC2Issuers,
 		c2ColourFor,
 		verify = verifyImage,
 		backoff = saveBackoff,
@@ -107,6 +115,12 @@ export function createAutoSave(
 	}: AutoSaveDependencies,
 ) {
 	const saves = saveIntentStore(installation);
+	const readC2 =
+		c2ColourFor ??
+		(async (job: ImageJob) =>
+			c2Issuers.length
+				? contractC2Colour(await reviewSigner(installation), job, c2Issuers)
+				: undefined);
 	const staging = galleryStagingStore(installation);
 	const stagingLimit = Math.min(stagingBytes, imageStagingLimit);
 	const jobs = imageJobStore(installation);
@@ -182,7 +196,7 @@ export function createAutoSave(
 		// A malformed stored limit fails before any transfer, not after a download.
 		const c2Colour =
 			job.provider === "poyo" && job.model === "seedance-2.5" && job.operation === "text-to-video"
-				? c2ColourFor?.(job)
+				? await readC2(job)
 				: undefined;
 		const profile = saveProfile(job.save_seconds, frameAllowanceFor(job), c2Colour);
 		const path = storage.scratchPath(token);

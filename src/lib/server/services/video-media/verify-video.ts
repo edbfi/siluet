@@ -38,6 +38,12 @@ export async function readVideoFile(
 	const { size } = await file.stat();
 	const byteLimit = input ? (cleaned ? mp4SentByteLimit : mp4AttachedByteLimit) : videoByteLimit;
 	check(size > 0 && size <= byteLimit, "file size");
+	// Reclaim transfer chunks before a large C2 scan allocates its movie and HEVC tables.
+	// With a full 4 MiB moov, retaining the chunks pushed isolated peaks above 85⅓ MiB.
+	if (profile.kind === "save" && profile.c2Colour && size >= videoByteLimit / 2) {
+		checkDeadline?.();
+		Bun.gc(true);
+	}
 	const read = (at: number, length: number) => readAt(file, at, length, checkDeadline);
 	refuseEbml(await read(0, Math.min(sniffBytes, size)), size, input);
 	let ftyp: Buffer | undefined;

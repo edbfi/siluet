@@ -56,6 +56,13 @@ import { inventoryAccess } from "../../db/inventory-store";
 import { videoClaimWindowMs } from "../../db/poll-windows";
 import { readPromptStorageIn } from "../../db/prompt-storage";
 import { nextProviderStart } from "../../db/provider-gate";
+import {
+	type C2Qualification,
+	c2BodyMatches,
+	c2Key,
+	c2Profile,
+	c2Selection,
+} from "../../providers/poyo/c2-qualification";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
 import { type ReviewManualPins, reviewManualTerms } from "../../providers/poyo/review-manuals";
 import { textFrameIssuers } from "../../providers/poyo/text-frame-calibrations";
@@ -90,6 +97,7 @@ import {
 	parseAcknowledgement,
 	requiresAcknowledgement,
 } from "./acknowledgement";
+import { c2Contract } from "./c2-contract";
 import { toapisVideoJobContract, videoJobContract } from "./contract";
 import { reviewSigner, tokenFormat } from "./review-signature";
 import { closedAbsentProblem, type VideoTarget } from "./video";
@@ -112,6 +120,7 @@ export type DerivedVideoRequest = {
 
 /** Where a derived video row and its pinned schemas come from: the current projection by default. */
 export type DerivedVideoRows = {
+	readonly c2?: C2Qualification;
 	readonly row: (key: QueueKey) => VideoQueueRow | undefined;
 	readonly schemas: (key: QueueKey) => RowSchemas | undefined;
 };
@@ -272,12 +281,18 @@ export function parseDerivedVideoRequest(
  */
 export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVideoRows) {
 	if (live.key.provider !== "poyo") return null;
-	const row = rows.row(live.key);
+	const base = rows.row(live.key);
 	const schemas = rows.schemas(live.key);
-	if (!row || !schemas) return null;
+	if (!base || !schemas || !sameQueueKey(base.key, live.key)) return null;
+	const selection = sameQueueKey(live.key, c2Key)
+		? c2Selection(base, rows.c2, live.draft.options.resolution)
+		: { row: base };
+	if (!selection) return null;
+	const { row, scope } = selection;
 	const validated = validateDerivedVideoDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const body = buildDerivedVideoBody(row, validated.draft);
+	if (scope && !c2BodyMatches(body, scope === "literal")) return null;
 	// G7's reading of `x-server-validation` clears text-to-video on the rows it names.
 	const target = {
 		model: live.key.model,
@@ -288,6 +303,7 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 	return {
 		row,
 		body,
+		scope,
 		// The reviewed values, an optional field left empty dropped, for the saved draft.
 		options: validated.draft.options,
 		frames: validated.draft.frames ?? [],
@@ -379,6 +395,27 @@ export const statements = (bound: DerivedVideoWording) =>
 		bound.terms,
 	].filter((statement): statement is string => !!statement);
 
+function c2Wording(
+	written: DerivedVideoWording,
+	scope: typeof c2Profile | "literal",
+): DerivedVideoWording {
+	const settings = "Poyo.ai Seedance 2.5 text to video at 1080p, 16:9, 4 seconds, audio off.";
+	if (scope === "literal")
+		return {
+			...written,
+			samePath: settings,
+			routing:
+				"Only this exact request was checked for 8-bit AVC SDR. A different result can still incur a charge and stay with Poyo.ai.",
+		};
+	return {
+		...written,
+		samePath: settings,
+		routing:
+			"Expect a 1,920 × 1,080 MP4. Gallery checks HEVC Main 10 with limited-range BT.709 SDR or ordinary 8-bit AVC SDR, with optional AAC-LC audio. If your browser cannot play HEVC, download the original.",
+		save: "Gallery saves up to 64 MiB and 30 seconds plus 1 second for rounding. Poyo.ai may charge for a result outside these limits or in an unsupported format.",
+	};
+}
+
 export type DerivedVideoOptions = {
 	readonly rows?: DerivedVideoRows;
 	readonly manualPins?: ReviewManualPins;
@@ -453,11 +490,14 @@ export async function createDerivedVideoQueue(
 			allowance && frame && model
 				? `${textFrameProfiles[model].source} lists an expected ${frame.width.toLocaleString("en-US")} × ${frame.height.toLocaleString("en-US")} frame for ${textFrameProfiles[model].label} at 1080p and ${frameInput?.aspect_ratio}. Gallery can save that exact frame.${frameCell ? " Gallery checks for 8-bit SDR AVC in MP4 with optional AAC-LC audio, up to 64 MiB." : ""} A different oversized or unsupported result can still incur a charge and stays with Poyo.ai.`
 				: undefined;
-		const jobWording = line
-			? { ...written, access: line.text }
-			: frameRouting
-				? { ...written, routing: frameRouting }
-				: written;
+		const scope = resolved.provider === "poyo" ? resolved.scope : undefined;
+		const jobWording = scope
+			? c2Wording(written, scope)
+			: line
+				? { ...written, access: line.text }
+				: frameRouting
+					? { ...written, routing: frameRouting }
+					: written;
 		// Review signs the hold notice, while Jobs records the selected clip's terms.
 		const bound =
 			model === "seedance-2" && frameInput?.resolution === "1080p" && !issuer
@@ -502,6 +542,7 @@ export async function createDerivedVideoQueue(
 						bound,
 						blockers,
 						...(allowance ? [allowance] : []),
+						...(scope ? [scope] : []),
 					)
 				: sign(
 						"derived-video-terms-v1",
@@ -676,7 +717,15 @@ export async function createDerivedVideoQueue(
 						);
 						const revision =
 							evidence.provider === "poyo" ? evidence.record?.revision : evidence.access.revision;
-						const current = terms(resolved, evidence, await feeds(time), time);
+						const pricing = await feeds(time);
+						// A re-pin, withdrawal or removal during the asynchronous checks also stales
+						// the ordinary settings on this key. Claimed replay has already returned.
+						if (
+							sameQueueKey(live.key, c2Key) &&
+							resolveDerivedVideo(live, rows)?.row.contract !== row.contract
+						)
+							return stale;
+						const current = terms(resolved, evidence, pricing, time);
 						if (
 							!context.saved ||
 							revision !== context.saved.revision ||
@@ -710,13 +759,20 @@ export async function createDerivedVideoQueue(
 											...(row.containerNote !== undefined && { containerChecked: true as const }),
 										},
 									)
-								: videoJobContract(row.key, row.contract, {
-										frames: row.frames?.map(({ role }) => role),
-										references: row.references ? references.length : undefined,
-										referenceVideo: live.draft.referenceVideo !== undefined,
-										frameAllowance: current.allowance,
-										frameCell: current.frameCell,
-									});
+								: resolved.provider === "poyo" && resolved.scope === c2Profile
+									? c2Contract(
+											sign,
+											{ id, revision: context.saved.revision, binding },
+											row.contract,
+											resolved.body,
+										)
+									: videoJobContract(row.key, row.contract, {
+											frames: row.frames?.map(({ role }) => role),
+											references: row.references ? references.length : undefined,
+											referenceVideo: live.draft.referenceVideo !== undefined,
+											frameAllowance: current.allowance,
+											frameCell: current.frameCell,
+										});
 						await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,video_terms,business_id,save_seconds,contract)
 						VALUES(${id},${binding},${provider},${context.saved.revision},${row.key.model},${row.key.operation},${JSON.stringify(current.quote)},${Number(live.acceptUnknown)},'submitting',${time},${time + videoClaimWindowMs},${JSON.stringify(statements(current.jobWording))},${business},${save},${contract})`);
 						return { key: context.saved.key, storage: prompts && (await readPromptStorageIn(tx)) };

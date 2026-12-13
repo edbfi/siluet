@@ -61,6 +61,7 @@ export function createPoyoVideo(read: CheckFetch = fetch) {
 				return { kind: "rejected", reason: "media-input" };
 			return reason ? { kind: "rejected", reason } : { kind: "unknown" };
 		},
-		status: (key: string, taskId: string) => readPoyoStatus(read, key, taskId, "video"),
+		status: (key: string, taskId: string, c2Model?: string) =>
+			readPoyoStatus(read, key, taskId, "video", c2Model),
 	};
 }

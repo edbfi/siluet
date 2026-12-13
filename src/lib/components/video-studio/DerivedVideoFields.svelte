@@ -204,7 +204,13 @@ const choice = css({
 						value={String(options[field.wire] ?? "")}
 						aria-invalid={!!errors[field.wire]}
 						onchange={(event) => {
-							const value = values.find((offered) => String(offered) === event.currentTarget.value);
+							const select = event.currentTarget;
+							// A forced disabled choice leaves the draft unchanged, so restore the DOM too.
+							if (select.selectedOptions[0]?.disabled) {
+								select.value = String(options[field.wire]);
+								return;
+							}
+							const value = values.find((offered) => String(offered) === select.value);
 							if (value !== undefined) choose(field, value as Value);
 						}}
 					>
