@@ -534,11 +534,11 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			note: "retired: veo3.1-fast, veo3.1-quality",
 		},
 	]);
-	// G7: the 36 Poyo.ai model pages behind the video rows' one-output evidence, G8b's held
+	// G7: the 38 Poyo.ai model pages behind the video rows' one-output evidence, G8b's held
 	// Vidu Q4 page and Seedream 5.0 Pro's image page. Seedance 1.5 Pro's left at its retirement.
 	// MAGI-2's, Kling 3.0's, 3.0 Turbo's, O3's and 4.0's joined on 2026-12-10, and Nano Banana 3's,
 	// watched for its disputed rates (its rendered page is watched as a REST page, by quoted sections).
-	expect(models).toHaveLength(39);
+	expect(models).toHaveLength(41);
 	// G8: a model page whose frame-mode example binds an explicit ratio names that review too.
 	expect(models.find((page) => page.url.endsWith("/models/seedance-2/llms.txt"))?.note).toEndWith(
 		"; ratios: seedance-2 first-and-last-frame-to-video",

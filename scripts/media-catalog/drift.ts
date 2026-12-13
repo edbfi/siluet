@@ -897,6 +897,7 @@ export function mirrorPath(url: string) {
 		!(
 			pageHosts.has(parsed.host) ||
 			url === bflFramePage ||
+			url === "https://docs.bfl.ml/flux_3_1/flux31_video_overview.md" ||
 			url === seedanceHevcFramePage.url ||
 			(parsed.host === "poyo.ai" &&
 				(modelPage.test(parsed.pathname) || renderedModelPage.test(parsed.pathname)))

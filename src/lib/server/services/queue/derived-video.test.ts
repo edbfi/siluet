@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
+import bundledFeed from "../../../../../pricing/v1/poyo.json";
+import bundledBasis from "../../../../../pricing/v1/poyo-basis.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import derivedFixture from "../../../../../tests/fixtures/poyo-derived-rates.json";
 import {
@@ -17,6 +19,7 @@ import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
+import { decodePoyoBasis } from "../../../shared/pricing/poyo-basis";
 import { decodePoyoPricingFeed, type PoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import { derivedVideoWording } from "../../../shared/video-studio/derived-video-review";
@@ -213,6 +216,60 @@ describe("the structural parse", () => {
 });
 
 describe("Review, claim and replay", () => {
+	test.each([
+		["flux-3.1/text-to-video", "720p", "480"],
+		["flux-3.1-fast/text-to-video", "1080p", "800"],
+	] as const)(
+		"%s claims one 20-second video only after D4 acknowledgement",
+		async (model, resolution, credits) => {
+			now = Date.parse(bundledFeed.confirmedAt) + 1000;
+			const seen = calls();
+			const { queue } = await connected(seen, {
+				feeds: async () => ({
+					poyo: decodePoyoPricingFeed(bundledFeed) ?? undefined,
+					poyoBasis: decodePoyoBasis(bundledBasis) ?? undefined,
+				}),
+			});
+			const start = reviewed(model);
+			expect(start.draft.options).toEqual({
+				resolution: "1080p",
+				aspect_ratio: "4:3",
+				duration: 5,
+			});
+			const options = {
+				resolution,
+				aspect_ratio: resolution === "720p" ? "16:9" : "4:3",
+				duration: 20,
+			};
+			for (const duration of [4, 5.5, 21]) {
+				const draft = { ...start.draft, options: { ...options, duration } };
+				expect(await queue.review("owner", { ...start, draft })).toEqual({ error: "invalid" });
+			}
+			const request = { ...start, draft: { ...start.draft, options } };
+			const review = await queue.review("owner", request);
+			if (!("token" in review)) throw new Error(JSON.stringify(review));
+			expect(review.requiresAcknowledgement).toBe(true);
+			expect(review.quote).toMatchObject({ status: "known", perRequest: credits });
+			expect(review.wording.output).toContain("one video");
+			expect(review.wording.framing).toContain(
+				resolution === "720p" ? "1280 × 704" : "1632 × 1216",
+			);
+			expect(review.wording.save).toContain("up to 20 seconds");
+			const submit = { ...request, token: review.token };
+			expect(await queue.submit("owner", submit)).toEqual({ error: "invalid" });
+			expect(seen.posts).toBe(0);
+			const acknowledged = { ...submit, acknowledgeD4: true };
+			const claimed = await queue.submit("owner", acknowledged);
+			expect(claimed).toHaveProperty("jobId");
+			expect(await queue.submit("owner", acknowledged)).toEqual(claimed);
+			expect(seen.bodies).toEqual([{ model, input: { prompt, ...options } }]);
+			const [job] = await imageJobStore(db).list();
+			expect(job).toMatchObject({ model, operation: "text-to-video", save_seconds: 20 });
+			expect(contractReader(job.contract, "video")).toBe("current");
+			expect(contractFrameAllowance(job)).toBeUndefined();
+		},
+	);
+
 	test("Review takes unknown-price consent and states the same path, Save limit, output and access", async () => {
 		const seen = calls();
 		const { queue } = await connected(seen);

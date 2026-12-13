@@ -9,14 +9,14 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
-import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
+import { h264Aac, retimeClip } from "../../../../../tests/fixtures/video/mp4-boxes";
 import {
 	type SeedanceFixtureRatio,
 	seedanceFixture,
 } from "../../../../../tests/fixtures/video/seedance-2-frames";
 import { qualifiedSeedance2FixtureRow } from "../../../../../tests/fixtures/video/seedance-2-queue";
 import { videoQualifiedClasses } from "../../../shared/media-catalog/eligibility";
-import { d4Acknowledgement } from "../../../shared/media-catalog/filtering";
+import { d4Acknowledgement, d4Disclosure } from "../../../shared/media-catalog/filtering";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import {
 	videoQueueRevision,
@@ -216,7 +216,7 @@ async function queueOnce(options: Record<string, string | number | boolean> = wi
 	if (!click) throw new Error("The click does not parse.");
 	const claimed = await runtime.queue.submit("owner", click);
 	if (!("jobId" in claimed)) throw new Error(`No claim: ${JSON.stringify(claimed)}`);
-	return { id: claimed.jobId, click };
+	return { id: claimed.jobId, click, review };
 }
 const body = (options: Record<string, unknown>) => ({
 	model: key.model,
@@ -268,6 +268,36 @@ test("wan2.5-text-to-video is verified for free text under the 4,000-byte envelo
 		),
 	).toHaveProperty("token");
 	expect(posts).toEqual([]);
+});
+
+test("Wan 2.2 Fast binds its measured Save limit through replay and saves at the rounding boundary", async () => {
+	key = keyOf("wan2.2-text-to-video-fast");
+	const { options } = createDerivedVideoDraft(row(), prompt);
+	expect(options).toEqual({ aspect_ratio: "16:9", resolution: "720p" });
+	runtime = await open();
+	const { id, click, review } = await queueOnce(options);
+	expect(review.wording.d4).toEqual([d4Disclosure("poyo")]);
+	expect(review.wording.samePath).toContain("verified H3 Max");
+	expect(review.wording.samePath).toContain("measured");
+	expect(review.wording.save).toContain("5 seconds, a limit set from the length Siluet measured");
+	await runtime.close();
+	await installation.close();
+	installation = await openRuntimeInstallation(directory);
+	runtime = await open();
+	expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
+	expect(
+		await installation.use((db) => db.get(sql`SELECT save_seconds FROM image_job WHERE id=${id}`)),
+	).toEqual({ save_seconds: 5 });
+	media = () =>
+		new Response(retimeClip(h264Aac(), 3), { headers: { "content-type": "video/mp4" } });
+	status = finished;
+	now += 10_000;
+	await runtime.jobs.refresh(id);
+	await settle();
+	expect(await summary(id)).toMatchObject({ state: "completed", library: "saved" });
+	expect(posts).toEqual([
+		{ model: key.model, input: { prompt, ...options, enable_safety_checker: false } },
+	]);
 });
 
 describe.each([

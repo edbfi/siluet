@@ -3,6 +3,8 @@
 	"flux-3-klein-edit": "687add0f05de4fb6415b92dc477a7c9c2ec9b9674693648935609e9cfa0b14be",
 	"flux-3-max/image-to-video": "c9d40619ee14b58c4a2aefb3bc70f2f497718ff2d691d51153ef9dda784ce150",
 	"flux-3-max/text-to-video": "c9d40619ee14b58c4a2aefb3bc70f2f497718ff2d691d51153ef9dda784ce150",
+	"flux-3.1-fast/text-to-video": "6883359812f9bceb4b1783087e448fea14eaa119046121b87c25de5961c2c866",
+	"flux-3.1/text-to-video": "6883359812f9bceb4b1783087e448fea14eaa119046121b87c25de5961c2c866",
 	"flux-dev": "8aab4a8d0b590ce1e453ca9f0b9090b94791567bd5bb27cb207835505e4364b0",
 	"flux-schnell": "066f52f02e91330e609a5c2f4c4764d7fedffd2536f72ea622fb8645334f8d31",
 	"gpt-image-2": "991a81b61c8f85cfd76ae64ec31d3110f0c879ca5c9e8dd3ed9c95f28ffa0c45",

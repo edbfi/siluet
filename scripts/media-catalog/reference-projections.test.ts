@@ -1,5 +1,5 @@
 // G8b: queueing a reference key changes no other projection. Pin the image rows and their
-// contract digests, and the 29 text and 34 frame video rows with the G14c Seedance and FLUX text cells.
+// contract digests, and E2’s 39 text and 32 frame rows with the G14c Seedance and FLUX text cells.
 // The browser's composer rows carry no unknown-price reason and no quote.
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -14,11 +14,19 @@ const file = (path: string) =>
 	createHash("sha256")
 		.update(readFileSync(new URL(path, import.meta.url)))
 		.digest("hex");
-// The E2 non-reference baseline, before C1's three exact first-frame admissions.
+// The E2 non-reference baseline, before C1’s three frame admissions and G7’s three new text keys.
 const others = <Row extends { key: { model: string; operation: string } }>(rows: readonly Row[]) =>
 	rows.filter(
 		({ key }) =>
 			key.operation !== "reference-to-video" &&
+			!(
+				key.operation === "text-to-video" &&
+				[
+					"wan2.2-text-to-video-fast",
+					"flux-3.1/text-to-video",
+					"flux-3.1-fast/text-to-video",
+				].includes(key.model)
+			) &&
 			!(
 				key.operation === "first-frame-to-video" &&
 				["grok-imagine-video-1.5", "happy-horse", "happy-horse-1.1"].includes(key.model)
@@ -78,7 +86,7 @@ test("the image projection and its contract digests are byte-identical", () => {
 	);
 });
 
-test("C1 keeps E2’s 39 text and 32 frame rows byte-identical", () => {
+test("C1 and G7 keep E2’s 39 text and 32 frame rows byte-identical", () => {
 	// Runway Gen-4.5, Seedance 1.0 Pro, Wan 2.6, Kling 2.5 Turbo Pro and Kling 2.6 queue their text
 	// on vendor frame bounds. Wan 3.0's four frame rows then offer adaptive at 480p and 720p
 	// (`51c6072c…`, `0a94a949…` in the composer). At 31c3c39 Seedance 1.5 Pro's text and two frame

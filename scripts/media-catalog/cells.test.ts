@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { offersCell } from "../../src/lib/shared/video-studio/cells";
+import { cellVerdict } from "../../src/lib/shared/video-studio/frames";
 import { contractOptions, coverage, keyReasons, tally } from "./coverage";
 import { crossCheck, type DerivedRow, deriveRows } from "./derive";
 import { cellVerdicts, holdSentences, holds, videoCells } from "./holds";
@@ -17,6 +18,35 @@ const covered = (model: string, offered: VerifiedOptions["offered"] = {}): Verif
 });
 
 describe("every documented frame cell has one state", () => {
+	test.each(["flux-3.1/text-to-video", "flux-3.1-fast/text-to-video"])(
+		"%s uses the Flux 3.1 grid and holds both oversized widescreen orientations",
+		(model) => {
+			expect(cellVerdict(model, { aspect_ratio: "16:9", resolution: "720p" })).toMatchObject({
+				state: "offered",
+				frame: { width: 1280, height: 704 },
+				basis: { kind: "stated" },
+			});
+			const cells = videoCells(row(model), "text-to-video");
+			expect(cells.offered).toHaveLength(11);
+			for (const [aspect_ratio, width, height] of [
+				["16:9", 1920, 1088],
+				["9:16", 1088, 1920],
+			] as const)
+				expect(cellVerdict(model, { aspect_ratio, resolution: "1080p" })).toMatchObject({
+					state: "envelope",
+					frame: { width, height },
+				});
+			expect(cells.held.map(({ cell }) => [cell.aspect_ratio, cell.resolution])).toEqual([
+				["auto", "720p"],
+				["auto", "1080p"],
+				["21:9", "1080p"],
+				["2:1", "1080p"],
+				["16:9", "1080p"],
+				["9:16", "1080p"],
+				["9:21", "1080p"],
+			]);
+		},
+	);
 	test("a field dropped for an operation is left out of its combinations", () => {
 		expect(videoCells(row("hailuo-02"), "text-to-video").fields).toEqual([]);
 		expect(videoCells(row("hailuo-02"), "first-frame-to-video").fields).toEqual(["resolution"]);

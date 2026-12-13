@@ -442,6 +442,30 @@ const textAndEditForms: readonly PriceForm[] = [
 		},
 		seconds: "duration",
 	},
+	...["flux-3.1/text-to-video", "flux-3.1-fast/text-to-video"].map(
+		(model): PriceForm => ({
+			model,
+			kind: "per-second-table",
+			rule: {
+				credits: null,
+				formula: "duration * resolution_credits_per_second[resolution]",
+				input_credits: null,
+				output_credits: null,
+				parameters: {
+					duration: "Requested integer output seconds, 5-20; defaults to 5.",
+					resolution:
+						"Output resolution tier: 720p (default) or 1080p. Synchronized audio is included in the rate.",
+				},
+				type: "tiered",
+				unit: "second",
+			},
+			prices: {
+				field: "resolution_credits_per_second",
+				steps: [{ wire: "resolution", keys: ["1080p", "720p"] }],
+			},
+			seconds: "duration",
+		}),
+	),
 	{
 		model: "ltx-2.5-fast",
 		kind: "per-second-table",

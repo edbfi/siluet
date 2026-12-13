@@ -30,6 +30,14 @@ const layerRate = {
 	},
 };
 
+const flux31TextRates = {
+	"flux-3.1/text-to-video": { kind: "per-second-table", table: { "720p": "24", "1080p": "44" } },
+	"flux-3.1-fast/text-to-video": {
+		kind: "per-second-table",
+		table: { "720p": "20", "1080p": "40" },
+	},
+};
+
 // Kling's pricing page lists 13 credits per 2K panel, including sequential delivery.
 // https://poyo.ai/hub/kling-4-0-image-api-pricing
 const klingSetRate = {
@@ -796,6 +804,7 @@ test("rates each operation whose billing fits a kind exactly and binds the row's
 		...layerRate,
 		...klingSetRate,
 		...klingTextRates,
+		...flux31TextRates,
 		"flux-3-klein": {
 			kind: "per-image-by-resolution",
 			resolutions: { "1K": "1.8", "2K": "2.8", "4K": "7.2" },
@@ -821,6 +830,10 @@ test("rates each operation whose billing fits a kind exactly and binds the row's
 		"seedream-5.0-pro-edit:reference-image-edit": perRequest("15"),
 		"wan-2.7-image": perRequest("4.2"),
 		"wan-2.7-image-pro": perRequest("10.5"),
+		"wan2.2-text-to-video-fast": {
+			kind: "per-request-by-resolution",
+			resolutions: { "480p": "6", "720p": "12" },
+		},
 		...g7cRates,
 		...g8Rates,
 		...c1Rates,
@@ -999,15 +1012,15 @@ describe("reviewed price forms", () => {
 		expect(drift.basis.digests[rateKey]).toBeUndefined();
 	});
 
-	test("each of the 108 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
+	test("each of the 110 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
 		// G8b T6 and T7 add four reference-to-video forms each, and Kling 2.5 Turbo Pro and 2.6 two
 		// text forms. Wan 3.0's two reference forms take their text siblings'. Seedance 1.5 Pro's
 		// three left at its retirement (31c3c39). Kling 3.0 Standard's and Pro's text add two
 		// (2026-12-10), and Veo 3.1 Fast's and Quality's text and first-and-last-frame forms leave at
 		// their retirement the same day. Host documentation's frame sizes add six that day: Kling O3
 		// Standard's and Pro's and Hailuo 02's text, and three Seedance reference forms.
-		expect(formOperations).toHaveLength(108);
-		expect(new Set(formKeys).size).toBe(108);
+		expect(formOperations).toHaveLength(110);
+		expect(new Set(formKeys).size).toBe(110);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
 			formKeys.flatMap((key) => (key in g7cRates ? [[key, g7cRates[key]]] : [])),
@@ -1018,6 +1031,7 @@ describe("reviewed price forms", () => {
 			...layerRate,
 			...klingSetRate,
 			...klingTextRates,
+			...flux31TextRates,
 			...g7cForms,
 			...g8Rates,
 			...c1Rates,
@@ -1067,8 +1081,8 @@ describe("reviewed price forms", () => {
 		// Kling O3 Standard's and Pro's and Hailuo 02's text rates, and Seedance 2.0's, 2.0 Mini's and
 		// 2.5's reference rates, were added at c7d4ccd when host documentation's frame sizes queued
 		// them (2026-12-10); Poyo.ai's model pages agree with all six.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(140);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(137);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(143);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(140);
 		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
 			[],
 		);

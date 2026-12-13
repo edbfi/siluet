@@ -14,6 +14,7 @@ import { holds, sentOptions, videoCells } from "./holds";
 import { pickerRows } from "./picker";
 import { sha256 } from "./project";
 import { queueRow, shippedRow } from "./queue-build";
+import firstFramePages from "./sources/first-frame-pages.json";
 
 const operation = "first-frame-to-video";
 const rows = deriveRows();
@@ -99,8 +100,9 @@ test("three C1 keys move from A to D and the five Review-only keys remain A", ()
 	// Wan frame links move four keys from A to C and D.
 	// G8e clears the video reference class and exposes three incomplete composers.
 	// Standard Seedance 2.5 keeps four C items and adds four D items.
-	expect(result.tagBlocking).toBe(608);
-	expect(result.blocking).toEqual({ A: 414, B: 11, "B-local": 3, C: 94, D: 86, E: 0 });
+	// Wan 2.2 Fast text leaves A. Both Flux 3.1 text keys move from A to C and D.
+	expect(result.tagBlocking).toBe(609);
+	expect(result.blocking).toEqual({ A: 411, B: 11, "B-local": 3, C: 96, D: 88, E: 0 });
 	const expected = [
 		["grok-imagine-video-1.5", "D", "no qualified starting-frame range"],
 		["happy-horse", "D", "no qualified starting-frame range"],
@@ -203,11 +205,14 @@ test("each C1 record binds both expanded schemas, tier domain, mode and absent r
 });
 
 test("C1 watches the whole model and framing section through incidental HTML changes", () => {
-	const watched = committedBaseline().pages.filter(({ note }) =>
-		note.startsWith("C1 first frame:"),
-	);
-	expect(watched).toHaveLength(9);
-	expect(new Set(watched.map(({ url }) => url)).size).toBe(9);
+	// Wan 2.2 Fast shares its existing C1 digest with G7’s text-only output review.
+	const pages = committedBaseline().pages;
+	const watched = pages.filter(({ note }) => note.startsWith("C1 first frame:"));
+	expect(watched).toHaveLength(8);
+	expect(new Set(watched.map(({ url }) => url)).size).toBe(8);
+	expect(pages.filter(({ url }) => url === firstFramePages.wan22.url)).toMatchObject([
+		{ ...firstFramePages.wan22, kind: "poyo-model", verdict: { problems: [] } },
+	]);
 	const html =
 		'<article data-trace="first"><h2>Example I2V</h2><table><tr><th>Model</th><th>Resolution</th></tr><tr><td>Example 1.5</td><td>480p, 720p</td></tr></table><p>Output follows the first frame.</p><h2>Other mode</h2></article>';
 	const section =

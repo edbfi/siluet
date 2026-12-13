@@ -588,7 +588,7 @@ test("the Gemini Omni Flash rows close in the catalog and stay open in the API s
 
 test("c7d4ccd lists Flux 3.1's four IDs, so they close in both schemas", () => {
 	// The docs index listed their spec on 2026-12-10 before any catalog did, so until this re-pin
-	// they read their OpenAPI input alone. picker.test.ts checks that they stay Review-only.
+	// they read their OpenAPI input alone. picker.test.ts checks that only the two text IDs queue.
 	for (const model of [
 		"flux-3.1-fast/text-to-video",
 		"flux-3.1/image-to-video",
