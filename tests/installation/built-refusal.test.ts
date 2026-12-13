@@ -18,8 +18,12 @@ for (const version of [undefined, "v3"] as const)
 		}
 	});
 
-test.each(developmentLayouts.filter(({ name }) => name === "Gallery positioned layers"))(
-	"the built studio and interactive recovery refuse the $name v7 database without changing files",
+test.each(
+	developmentLayouts.filter(
+		({ name, version }) => name === "Gallery positioned layers" || version === 8,
+	),
+)(
+	"the built studio and interactive recovery refuse the $name v$version database without changing files",
 	async (layout) => {
 		const directory = await createOwnerDirectory();
 		try {

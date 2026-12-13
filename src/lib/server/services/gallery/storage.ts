@@ -6,6 +6,7 @@ import { type SQL, sql } from "drizzle-orm";
 import type { SetPosition, SetProfile, SetSave } from "../../../shared/gallery/image-set";
 import { isKlingSet } from "../../../shared/gallery/kling-image-set";
 import { namedProfile } from "../../../shared/gallery/limits";
+import type { SavedVideoFormat } from "../../../shared/gallery/video-format";
 import {
 	deletePositionedManifest,
 	type PositionedHeader,
@@ -30,6 +31,7 @@ import {
 import { currentCredential } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
 import type { RecordEvent } from "../diagnostics/recorder";
+import type { verifyVideoFile } from "../video-media/verify-video";
 import {
 	checkMember,
 	type FileIdentity,
@@ -59,10 +61,13 @@ export type Publication = "saved" | "fenced";
 
 type Update = (statement: SQL) => Promise<unknown>;
 type ImageInfo = Awaited<ReturnType<typeof verifyImage>>;
+type VideoInfo = Awaited<ReturnType<typeof verifyVideoFile>>;
 type Row = Omit<ImageInfo, "mime"> & {
 	mime: ImageInfo["mime"] | "video/mp4";
 	duration: number | null;
 	file_identity: string | null;
+	video_codec: SavedVideoFormat["codec"] | null;
+	video_colour: SavedVideoFormat["colour"] | null;
 	set_attempt: string | null;
 	requested: number | null;
 	delivered: number | null;
@@ -425,6 +430,8 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			mime: row.mime,
 			savedAt: row.saved_at,
 			...(row.mime === "video/mp4" && { duration: row.duration }),
+			...(row.video_codec &&
+				row.video_colour && { codec: row.video_codec, colour: row.video_colour }),
 			width: row.width,
 			height: row.height,
 			/** The saved file's bytes, which an image download reserves in the tab. */
@@ -795,7 +802,7 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			id: string,
 			scratch: string,
 			token: string,
-			info: { duration: number; width: number; height: number; size: number; digest: string },
+			info: Omit<VideoInfo, "tracks"> & { size: number; digest: string },
 		) {
 			return locked(async (tx): Promise<Publication> => {
 				if (!(await fence(tx, id, token))) return "fenced";
@@ -807,8 +814,9 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 					const signature = identity(await lstat(path, { bigint: true }));
 					await syncDirectory(directory);
 					await tx.run(sql`INSERT OR REPLACE INTO gallery_image
-						(job_id,state,mime,width,height,size,digest,saved_at,duration,file_identity)
-						VALUES (${id},'saved','video/mp4',${info.width},${info.height},${info.size},${info.digest},${Date.now()},${info.duration},${signature})`);
+						(job_id,state,mime,width,height,size,digest,saved_at,duration,file_identity,video_codec,video_colour)
+						VALUES (${id},'saved','video/mp4',${info.width},${info.height},${info.size},${info.digest},${Date.now()},
+						${info.duration},${signature},${info.codec ?? null},${info.colour ?? null})`);
 					return "saved";
 				} catch (error) {
 					await rm(path, { force: true });

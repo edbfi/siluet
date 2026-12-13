@@ -1,30 +1,29 @@
 import type { Attachment } from "svelte/attachments";
 
-/** Playback on screen this long with no frame presented means the picture cannot play. */
+/** Show the fallback note after this much visible playback without a frame. */
 export const pictureWaitMs = 3000;
 
+export type PlaybackIssue = "slow" | "failed" | null;
+
 /**
- * Report whether this browser can show a saved clip: `true` on a media error, or when playback
- * on screen presents no frame within the wait or before the clip ends; `false` once a frame
- * shows after that, or a new source loads. WebKit on macOS can play the sound of a clip whose
- * H.264 it cannot decode and raise no error, so only a presented frame shows the picture plays.
- * Every saved clip has one verified H.264 track. A browser without `requestVideoFrameCallback`
- * reports errors only.
+ * A late frame clears a slow-start note. A media error or visible playback ending
+ * without a picture signals failure. WebKit can play just the audio without an
+ * error. Browsers without requestVideoFrameCallback report errors only.
  */
-export function playability(report: (unplayable: boolean) => void): Attachment<HTMLVideoElement> {
+export function playability(report: (issue: PlaybackIssue) => void): Attachment<HTMLVideoElement> {
 	return (video) => {
 		const page = video.ownerDocument;
 		const view = page.defaultView;
 		const frames = typeof video.requestVideoFrameCallback === "function";
 		let shown = false;
-		let reported = false;
+		let reported: PlaybackIssue = null;
 		let request: number | null = null;
 		let timer: ReturnType<typeof setTimeout> | null = null;
 		let turn: number | null = null;
-		const tell = (unplayable: boolean) => {
-			if (reported === unplayable) return;
-			reported = unplayable;
-			report(unplayable);
+		const tell = (issue: PlaybackIssue) => {
+			if (reported === issue) return;
+			reported = issue;
+			report(issue);
 		};
 		const stop = () => {
 			if (timer !== null) clearTimeout(timer);
@@ -40,11 +39,11 @@ export function playability(report: (unplayable: boolean) => void): Attachment<H
 		 */
 		const defer = () => {
 			undefer();
-			if (!view) return tell(true);
+			if (!view) return tell("failed");
 			turn = view.requestAnimationFrame(() => {
 				turn = view.requestAnimationFrame(() => {
 					turn = null;
-					tell(true);
+					tell("failed");
 				});
 			});
 		};
@@ -57,7 +56,7 @@ export function playability(report: (unplayable: boolean) => void): Attachment<H
 				shown = true;
 				stop();
 				undefer();
-				if (!video.error) tell(false);
+				if (!video.error) tell(null);
 			});
 		};
 		// Engines present no frames to a hidden page, and may skip them for a viewer off screen.
@@ -78,13 +77,13 @@ export function playability(report: (unplayable: boolean) => void): Attachment<H
 			if (page.visibilityState !== "visible" || !onScreen) return;
 			timer = setTimeout(() => {
 				timer = null;
-				tell(true);
+				tell("slow");
 			}, pictureWaitMs);
 		}
 		const onError = () => {
 			stop();
 			undefer();
-			tell(true);
+			tell("failed");
 		};
 		const onPlay = () => {
 			undefer();
@@ -94,24 +93,26 @@ export function playability(report: (unplayable: boolean) => void): Attachment<H
 		const onLoad = () => {
 			shown = false;
 			undefer();
-			tell(false);
+			tell(null);
 			watch();
 			time();
 		};
 		// Browsers pause with `ended` set, then fire `ended`.
 		const onPause = () => {
-			if (timer !== null && video.ended) defer();
+			if (video.ended && (timer !== null || reported === "slow")) defer();
 			stop();
 		};
-		video.addEventListener("error", onError);
-		video.addEventListener("loadstart", onLoad);
-		video.addEventListener("play", onPlay);
-		video.addEventListener("pause", onPause);
-		video.addEventListener("ended", onPause);
-		page.addEventListener("visibilitychange", time);
+		const listeners = new AbortController();
+		const options = { signal: listeners.signal };
+		video.addEventListener("error", onError, options);
+		video.addEventListener("loadstart", onLoad, options);
+		video.addEventListener("play", onPlay, options);
+		video.addEventListener("pause", onPause, options);
+		video.addEventListener("ended", onPause, options);
+		page.addEventListener("visibilitychange", time, options);
 		observer?.observe(video);
 		// An error raised before the viewer attached leaves the element in its error state.
-		if (video.error) tell(true);
+		if (video.error) tell("failed");
 		watch();
 		time();
 		return () => {
@@ -119,12 +120,7 @@ export function playability(report: (unplayable: boolean) => void): Attachment<H
 			undefer();
 			observer?.disconnect();
 			if (request !== null) video.cancelVideoFrameCallback(request);
-			video.removeEventListener("error", onError);
-			video.removeEventListener("loadstart", onLoad);
-			video.removeEventListener("play", onPlay);
-			video.removeEventListener("pause", onPause);
-			video.removeEventListener("ended", onPause);
-			page.removeEventListener("visibilitychange", time);
+			listeners.abort();
 		};
 	};
 }

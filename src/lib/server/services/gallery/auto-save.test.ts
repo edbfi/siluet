@@ -1474,7 +1474,14 @@ test("C2 automatic Save reads a synthetic allowance only for the job it authoriz
 		await settle();
 	}
 	const restarted = await reopen();
-	expect(await restarted.gallery.list()).toHaveLength(1);
+	expect(await restarted.gallery.list()).toEqual([
+		expect.objectContaining({ jobId: valid, codec: "hevc-main10", colour: "bt709" }),
+	]);
+	expect(await restarted.gallery.get(valid)).toMatchObject({
+		codec: "hevc-main10",
+		colour: "bt709",
+		available: true,
+	});
 	const saved = await restarted.gallery.openVideo(valid);
 	try {
 		expect(await saved?.handle.readFile()).toEqual(bytes);
@@ -1493,5 +1500,85 @@ test("C2 automatic Save reads a synthetic allowance only for the job it authoriz
 	expect((await leftovers()).filter((name) => name.endsWith(".part"))).toEqual([]);
 	expect(transfers).toEqual(ids);
 	expect(reads).toEqual(ids);
+	expect(posts).toBe(0);
+});
+
+test("Gallery reopens verified HLG, ordinary AVC and legacy results without guessing their format", async () => {
+	const hlg = "video-hlg";
+	const fallback = "video-avc-fallback";
+	const legacy = "video-legacy";
+	const image = "image";
+	media = (id) => new Response(id === hlg ? c2Hevc("hlg") : id === image ? referencePng : video);
+	runtime = open({
+		c2ColourFor: (job) => (job.id === hlg || job.id === fallback ? "hlg" : undefined),
+	});
+	await runtime.start();
+	for (const id of [hlg, fallback, legacy, image]) {
+		now += 10_000;
+		if (id === image) await insert(id);
+		else
+			await insertVideo(id, id === legacy ? "h3-max" : "seedance-2.5", id === legacy ? null : 30);
+		await runtime.jobs.refresh(id);
+		await settle();
+	}
+	await rm(join(directory, providerKeyFilename));
+	const restarted = await reopen();
+	const items = await restarted.gallery.list();
+	expect(items).toHaveLength(4);
+	expect(items.find((entry) => entry.jobId === hlg)).toMatchObject({
+		available: true,
+		mime: "video/mp4",
+		codec: "hevc-main10",
+		colour: "hlg",
+	});
+	for (const id of [fallback, legacy, image]) {
+		const item = await restarted.gallery.get(id);
+		expect(item).toMatchObject({ available: true, mime: id === image ? "image/png" : "video/mp4" });
+		expect(item).not.toHaveProperty("codec");
+		expect(item).not.toHaveProperty("colour");
+	}
+	expect(transfers).toEqual([hlg, fallback, legacy, image]);
+	expect(reads).toEqual(transfers);
+	expect(posts).toBe(0);
+});
+
+test("restart during a C2 transfer removes scratch and publishes the original exactly once", async () => {
+	const id = "video-c2-restart";
+	const bytes = afterFileType(addC2PrefixSei(c2Hevc()), c2paBox(128));
+	const c2ColourFor = (job: { id: string }) => (job.id === id ? ("bt709" as const) : undefined);
+	media = () =>
+		new Response(
+			new ReadableStream({
+				start(controller) {
+					controller.enqueue(bytes.subarray(0, 128));
+				},
+			}),
+		);
+	runtime = open({ c2ColourFor });
+	await runtime.start();
+	await insertVideo(id, "seedance-2.5", 30);
+	await runtime.jobs.refresh(id);
+	await until(async () => {
+		const [scratch] = await leftovers();
+		return scratch?.endsWith(".part") && (await readFile(join(directory, scratch))).length === 128;
+	});
+	await runtime.close();
+	expect(await leftovers()).toEqual([]);
+	expect(await job(id)).toMatchObject({ save_hold: null, save_attempt: null, save_tries: 0 });
+	media = () => new Response(bytes);
+	now += 5_000;
+	const recovered = await reopen({ c2ColourFor });
+	const items = await recovered.gallery.list();
+	expect(items).toMatchObject([
+		{ jobId: id, available: true, codec: "hevc-main10", colour: "bt709" },
+	]);
+	const files = await leftovers();
+	expect(files).toEqual([expect.stringMatching(/^gallery-[0-9a-f]{64}$/)]);
+	expect(await readFile(join(directory, files[0]))).toEqual(bytes);
+	const restarted = await reopen();
+	expect(await restarted.gallery.list()).toEqual(items);
+	expect(await leftovers()).toEqual(files);
+	expect(reads).toEqual([id, id]);
+	expect(transfers).toEqual([id, id]);
 	expect(posts).toBe(0);
 });

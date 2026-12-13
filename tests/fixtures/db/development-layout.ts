@@ -45,6 +45,12 @@ export const developmentLayouts = [
 		omitted: [],
 		fingerprint: "bfa66cfb55804325dc2cd59d74aea942f85d356c48cd057e966eb13355ad33fa",
 	},
+	{
+		name: "Gallery positioned layers and provider waiting line",
+		version: 8,
+		omitted: [],
+		fingerprint: "9889fa583deafc4655c172716eee07c4c87e02b0abef19bda8592287bbe7917e",
+	},
 ];
 
 export async function createDevelopmentLayout(
@@ -68,16 +74,25 @@ export async function createDevelopmentLayout(
 	try {
 		const db = drizzle({ client });
 		for (const entry of ddl) {
-			if (entry.name === "image_job_file_dispatch" || layout.omitted.includes(entry.name)) continue;
-			await db.run(
-				sql.raw(
-					entry.sql
-						.replace("version=8", `version=${layout.version}`)
-						.replace("('waiting','claimed'", "('claimed'")
-						.replace(",'key-changed','cancelled'", "")
-						.replace(/ file_dispatch_place INTEGER.*?, file_stop TEXT/, " file_stop TEXT"),
-				),
-			);
+			if (layout.omitted.includes(entry.name)) continue;
+			let statement = entry.sql
+				.replace("version=9", `version=${layout.version}`)
+				.replace(
+					" video_codec TEXT CHECK (video_codec='hevc-main10'), video_colour TEXT CHECK (video_colour IN ('bt709','hlg')),",
+					"",
+				)
+				.replace(
+					" CHECK ((video_codec IS NULL) = (video_colour IS NULL) AND (video_codec IS NULL OR mime='video/mp4')),",
+					"",
+				);
+			if (layout.version < 8) {
+				if (entry.name === "image_job_file_dispatch") continue;
+				statement = statement
+					.replace("('waiting','claimed'", "('claimed'")
+					.replace(",'key-changed','cancelled'", "")
+					.replace(/ file_dispatch_place INTEGER.*?, file_stop TEXT/, " file_stop TEXT");
+			}
+			await db.run(sql.raw(statement));
 		}
 		if ((await schemaFingerprint(db)) !== layout.fingerprint)
 			throw new Error(`Fixture differs from the original ${layout.name} v${layout.version} DDL.`);
