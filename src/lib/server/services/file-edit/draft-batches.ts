@@ -3,6 +3,7 @@ import { fileDispatchLimit } from "../../../shared/activity/activity";
 import { maxReferenceSlots } from "../../../shared/image-studio/references";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import type { ProviderId } from "../../../shared/providers/connections";
+import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-references";
 import type { OwnerScope } from "../media-staging/stages";
 import { type DraftInput, draftIdentity, type ResolvedDraft } from "./draft-identity";
 import {
@@ -25,7 +26,16 @@ type Batch = {
 	credentialRevision: number;
 	files: ReturnType<typeof draftIdentity>["files"];
 	copies: Map<number, Copy>;
+	/** Mini replacements must not revive any earlier receipt, even after
+	 * a failed replacement. Discard retired URLs and keep only batch-local hashes. */
+	receiptHashes?: Set<string>;
 };
+function receiptHash(url: string) {
+	// Match the request destination without changing the literal signed receipt.
+	const destination = new URL(url);
+	destination.hash = "";
+	return createHash("sha256").update(destination.href).digest("hex");
+}
 type Proposal = Pick<Batch, "id" | "provider" | "credentialRevision" | "family">;
 type Composer = OwnerScope & {
 	revision: number;
@@ -73,7 +83,10 @@ function signedTerms(batch: Proposal, revision: number, slots: DraftTerms["slots
  */
 export function createDraftBatches(maxComposers: number, now = Date.now) {
 	const composers = new Map<string, Composer>();
-	const live = new Map<string, { assigned: Map<number, Copy>; authorizes: Set<number> }>();
+	const live = new Map<
+		string,
+		{ assigned: Map<number, Copy>; authorizes: Set<number>; receiptHashes?: Set<string> }
+	>();
 	let closed = false;
 	if (!Number.isSafeInteger(maxComposers) || maxComposers < 1)
 		throw new RangeError("Invalid limit");
@@ -164,6 +177,8 @@ export function createDraftBatches(maxComposers: number, now = Date.now) {
 							credentialRevision: draft.credentialRevision,
 							files,
 							copies: new Map(),
+							receiptHashes:
+								files.length && seedanceReferenceKind(draft) === "video" ? new Set() : undefined,
 						};
 		}
 		composer.proposal = undefined;
@@ -217,7 +232,7 @@ export function createDraftBatches(maxComposers: number, now = Date.now) {
 				batch.members = position;
 				composer.open = batch;
 				batch.copies = new Map(assigned);
-				live.set(job, { assigned, authorizes });
+				live.set(job, { assigned, authorizes, receiptHashes: batch.receiptHashes });
 			},
 			abort() {
 				pending = false;
@@ -273,11 +288,19 @@ export function createDraftBatches(maxComposers: number, now = Date.now) {
 		copyKey(key: CopyKey): Readonly<CopyKey> | undefined {
 			return find(key)?.key;
 		},
+		hasReceiptUrl(job: string, url: string) {
+			return live.get(job)?.receiptHashes?.has(receiptHash(url)) ?? false;
+		},
 		/** Only the fenced grant's initiating job may publish a slot-validated receipt. */
 		store(key: CopyKey, job: string, receipt: Receipt) {
 			const copy = assignment(job, key);
-			if (!copy || !live.get(job)?.authorizes.has(key.file) || copy.receipt || copy.retired)
-				return false;
+			const member = live.get(job);
+			if (!copy || !member?.authorizes.has(key.file) || copy.receipt || copy.retired) return false;
+			if (member.receiptHashes) {
+				const hash = receiptHash(receipt.url);
+				if (member.receiptHashes.has(hash)) return false;
+				member.receiptHashes.add(hash);
+			}
 			copy.receipt = { ...receipt };
 			copy.initiator = job;
 			const reason = replacement(copy, now());

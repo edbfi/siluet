@@ -2,8 +2,14 @@ import { filePlaceholder } from "../../../shared/image-studio/file-edit";
 import { parseReferenceUrl } from "../../../shared/image-studio/references";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { seedanceEditOperation } from "../../../shared/media-catalog/registry";
+import { miniTextKey } from "../../../shared/media-catalog/toapis-mini";
+import {
+	buildToapisDerivedVideoBody,
+	validateDerivedVideoDraft,
+} from "../../../shared/video-studio/derived-video";
 import { isH3LocalReference } from "../../../shared/video-studio/h3-local-references";
 import { seedanceRequest } from "../../../shared/video-studio/seedance";
+import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-references";
 import { draftHandoffState, startDraftHandoff, stopDraftHandoff } from "../../db/draft-copy";
 import { imageJobStore } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
@@ -12,6 +18,7 @@ import { isRecord } from "../../providers/connection-check";
 import { guardFilePost, pinFilePost } from "../../providers/file-post";
 import { usableUploadUrl } from "../../providers/file-upload";
 import type { Submission } from "../../providers/image-job";
+import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
 import { submitRetryAt } from "../queue/submit-gate";
 import type { createDraftBatches } from "./draft-batches";
 import { draftIdentity, type ResolvedDraft } from "./draft-identity";
@@ -45,10 +52,10 @@ const unusable = { reason: "unusable" } as const;
 
 export function matchesDraft(live: FileDispatch, draft: ResolvedDraft) {
 	return (
-		matchesSourceUpload(live, draft.model, draft.operation) &&
+		matchesSourceUpload(live, draft.model, draft.operation, draft.route) &&
 		(live.files[0]?.stage.mime !== "video/mp4" ||
 			(draft.route === seedanceEditOperation.key.route &&
-				draft.slots[0]?.role === "reference_video")) &&
+				draft.slots.every((slot) => slot.role === "reference_video"))) &&
 		live.slots.length === draft.slots.length &&
 		live.slots.every((slot, index) => {
 			const accepted = draft.slots[index];
@@ -74,6 +81,7 @@ function fill(
 	const { provider } = draft;
 	const identity = draftIdentity(draft);
 	const h3 = isH3LocalReference(draft);
+	const miniVideo = seedanceReferenceKind(draft) === "video";
 	if (
 		!key ||
 		identity.fingerprint !== fingerprint ||
@@ -160,7 +168,24 @@ function fill(
 		return unusable;
 	const fields = "input" in request.body ? request.body.input : request.body;
 	if (!isRecord(fields) || (fields.prompt ?? "") !== draft.prompt) return unusable;
-	if (live.files[0]?.stage.mime === "video/mp4") {
+	if (miniVideo) {
+		const row = toapisVideoQueueRowFor({ ...miniTextKey, operation: "video-reference-to-video" });
+		if (!row) return unusable;
+		const { model, operation, prompt, options } = draft;
+		const validated = validateDerivedVideoDraft(row, {
+			model,
+			operation,
+			prompt,
+			options,
+			references: urls,
+		});
+		if (
+			!validated.ok ||
+			canonicalJson(request.body) !==
+				canonicalJson(buildToapisDerivedVideoBody(row, validated.draft))
+		)
+			return unusable;
+	} else if (live.files[0]?.stage.mime === "video/mp4") {
 		const { resolution, generate_audio } = draft.options;
 		const expected = seedanceRequest(
 			seedanceEditOperation,

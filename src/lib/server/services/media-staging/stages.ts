@@ -265,7 +265,7 @@ export function createStages(
 		width: stage.width,
 		height: stage.height,
 		...(stage.wav && { wav: { ...stage.wav } }),
-		...(stage.mp4 && { mp4: { ...stage.mp4 } }),
+		...(stage.mp4 && { mp4: structuredClone(stage.mp4) }),
 	});
 	const scoped = (scope: OwnerScope, d: Pick<MediaDescriptor, "draft">) => ({
 		...scope,
@@ -674,7 +674,7 @@ export function createStages(
 					width: media.width,
 					height: media.height,
 					wav: media.wav,
-					mp4: disk && media.mp4 ? { ...media.mp4 } : undefined,
+					mp4: disk && media.mp4 ? structuredClone(media.mp4) : undefined,
 					identity: info,
 					readers: stageReaders(path, info, () => {
 						const current = stages.get(handle);

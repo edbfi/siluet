@@ -6,9 +6,11 @@ import {
 	type FrameAllowance,
 	inputAudioFits,
 	inputPictureFits,
+	type Mp4InputProfile,
 	mp4InputMaximumSeconds,
 	mp4InputMinimumSeconds,
 	mp4InputSamples,
+	mp4MiniMinimumSeconds,
 	mp4SampleByteLimit,
 	pictureFits,
 	saveProfile,
@@ -344,12 +346,36 @@ function preparationDates(box: Box, type: "mvhd" | "tkhd" | "mdhd", cleaned: boo
 	if (cleaned) check(zeroed(box.data, 4, headerDatesEnd(box)), `${type} dates`);
 }
 
-function inputDuration(duration: bigint, scale: bigint, detail: string) {
+function inputDuration(profile: Mp4InputProfile, duration: bigint, scale: bigint, detail: string) {
+	const minimum = profile.mini ? mp4MiniMinimumSeconds : mp4InputMinimumSeconds;
 	check(
-		duration >= BigInt(mp4InputMinimumSeconds) * scale &&
-			duration <= BigInt(mp4InputMaximumSeconds) * scale,
+		duration >= BigInt(minimum) * scale && duration <= BigInt(mp4InputMaximumSeconds) * scale,
 		detail,
 	);
+}
+
+function longer(a: Ticks, b: Ticks): Ticks {
+	return a.num * b.den >= b.num * a.den ? a : b;
+}
+
+// Edited segments use movie ticks. For unedited tracks cancel the movie scale
+// before conversion so an exact 15 s cannot round above the cap.
+function inputSeconds(ticks: Ticks, movieScale: number) {
+	return ticks.den === 1n
+		? Number(ticks.num) / movieScale
+		: Number(ticks.num / BigInt(movieScale)) / Number(ticks.den);
+}
+
+function exactSeconds(ticks: Ticks, movieScale: number, playback: Ticks) {
+	const denominator = ticks.den * BigInt(movieScale);
+	let divisor = ticks.num;
+	let remainder = denominator;
+	while (remainder) [divisor, remainder] = [remainder, divisor % remainder];
+	return {
+		numerator: String(ticks.num / divisor),
+		denominator: String(denominator / divisor),
+		...(ticks.num * playback.den > playback.num * ticks.den && { longer: true as const }),
+	};
 }
 
 function track(walk: Walker, trak: Box, media: Span[], movieScale: number, profile: VideoProfile) {
@@ -441,10 +467,10 @@ function track(walk: Walker, trak: Box, media: Span[], movieScale: number, profi
 		);
 		check(inputAudioFits(mediaDuration, scale, audio), "audio media duration");
 	} else {
-		// With no edit the input profile uses the media duration already checked below.
-		// Composition timing still feeds the ordinary mvhd consistency check.
-		if (presented.edit) inputDuration(presented.num, presentedScale, "presented duration");
-		inputDuration(BigInt(mediaDuration), BigInt(scale), "media duration");
+		// Standard edits without an edit list use the media duration alone.
+		if (presented.edit || profile.mini)
+			inputDuration(profile, presented.num, presentedScale, "presented duration");
+		inputDuration(profile, BigInt(mediaDuration), BigInt(scale), "media duration");
 		const frames = BigInt(samples) * BigInt(scale);
 		check(
 			frames >= 24n * BigInt(mediaDuration) && frames <= 60n * BigInt(mediaDuration),
@@ -459,6 +485,9 @@ function track(walk: Walker, trak: Box, media: Span[], movieScale: number, profi
 		avc,
 		hevc,
 		presented,
+		// The check above proves mdhd equals stts except for exactly one verified
+		// D6 priming unit. The M2 per-file tolerance never reduces this count.
+		countedMedia: { num: BigInt(duration) * BigInt(movieScale), den: BigInt(scale) },
 		mediaSeconds: mediaDuration / scale,
 	};
 }
@@ -504,7 +533,7 @@ export function parseMovie(ftyp: Buffer, moov: Buffer, media: Span[], profile: V
 	if (input) {
 		if (!cleaned) checkMetadata(walk, parts);
 		preparationDates(movieHeader, "mvhd", cleaned);
-		inputDuration(BigInt(duration), BigInt(scale), "movie duration");
+		inputDuration(profile, BigInt(duration), BigInt(scale), "movie duration");
 	}
 	const traks = parts.filter((b) => b.type === "trak");
 	check(
@@ -532,11 +561,21 @@ export function parseMovie(ftyp: Buffer, moov: Buffer, media: Span[], profile: V
 		);
 	}
 	// mvhd must equal the longest presented track within one movie tick.
-	const longest = tracks
-		.map((t) => t.presented)
-		.reduce((a, b) => (a.num * b.den >= b.num * a.den ? a : b));
+	const longest = tracks.map<Ticks>((t) => t.presented).reduce(longer);
 	const gap = BigInt(duration) * longest.den - longest.num;
 	check(gap <= longest.den && gap >= -longest.den, "mvhd duration differs from the tracks");
+	const miniDuration =
+		input && profile.mini
+			? exactSeconds(
+					[
+						longest,
+						{ num: BigInt(duration), den: 1n },
+						...tracks.map((t) => t.countedMedia),
+					].reduce(longer),
+					scale,
+					longest,
+				)
+			: undefined;
 	const presentedSeconds = Number(longest.num) / Number(longest.den) / scale;
 	// A soundtrack can extend past the picture. Review must cover the whole movie.
 	const sound = tracks.find((track) => track.audio)?.presented;
@@ -545,13 +584,10 @@ export function parseMovie(ftyp: Buffer, moov: Buffer, media: Span[], profile: V
 		: video.mediaSeconds;
 	let durationSeconds: number;
 	if (!input) durationSeconds = Math.min(presentedSeconds, profile.bounds.presented);
-	else if (sound) {
-		// Cancel the movie scale before conversion so an exact 15 s cannot round above the cap.
-		const seconds = sound.edit
-			? sound.edit.segment / scale
-			: Number(sound.num / BigInt(scale)) / Number(sound.den);
-		durationSeconds = Math.max(duration / scale, pictureSeconds, seconds);
-	} else durationSeconds = pictureSeconds;
+	else if (profile.mini) durationSeconds = inputSeconds(longest, scale);
+	else if (sound)
+		durationSeconds = Math.max(duration / scale, pictureSeconds, inputSeconds(sound, scale));
+	else durationSeconds = pictureSeconds;
 	return {
 		movie,
 		tracks,
@@ -569,6 +605,7 @@ export function parseMovie(ftyp: Buffer, moov: Buffer, media: Span[], profile: V
 			...picture,
 			...(video.hevc && { codec: "hevc-main10" as const, colour: video.hevc.colour }),
 			duration: durationSeconds,
+			...(miniDuration && { miniDuration }),
 			tracks: tracks.map(({ type, samples }) => ({ type, samples })),
 		},
 	};

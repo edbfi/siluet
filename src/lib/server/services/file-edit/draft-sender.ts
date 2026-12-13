@@ -151,6 +151,7 @@ export function createDraftSender(
 				use === "expired" ||
 				(live.video === true && live.referenceFiles && use === "first-use-only") ||
 				urls.includes(result.url) ||
+				batches.hasReceiptUrl(id, result.url) ||
 				targets.some((t) => live.accepts && !live.accepts(t.position, result.url))
 			) {
 				result.verdict.failed(use === "expired" ? "expired" : "unusable");

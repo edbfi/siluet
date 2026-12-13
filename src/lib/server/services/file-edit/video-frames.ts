@@ -1,4 +1,4 @@
-import { isJpegOrPng } from "../../../shared/media-staging/descriptor";
+import { isJpegOrPng, type StagedMediaDescriptor } from "../../../shared/media-staging/descriptor";
 // Local frames on derived Poyo.ai frame rows (G8c, catalog engine spec "Local files on derived
 // video rows"): a frame slot carries a public URL or a staged JPEG or PNG, and the same file may
 // fill both slots. Review and the claim read each distinct stage handle once, and one upload
@@ -51,7 +51,10 @@ import type { ToapisFileVideoRequest } from "./transfer";
 export type SignedFrame = string | { readonly kind: "file" };
 
 /** One distinct stage handle, in first-slot order, with every 1-based slot that uses it. */
-export type FrameHandle = { readonly stage: StageDescriptor; readonly positions: number[] };
+export type FrameHandle<D extends StagedMediaDescriptor = StageDescriptor> = {
+	readonly stage: D;
+	readonly positions: number[];
+};
 
 /**
  * One compatible upload, in role order: the slot it uploads from, every slot its hosted URL fills
@@ -106,8 +109,10 @@ export type StagedVideoRequest = DerivedVideoFileRequest | VideoReferenceFileReq
 const placeholderHost = new URL(filePlaceholder).hostname;
 
 /** Every slot each distinct handle fills, in first-slot order; null when one handle names two copies. */
-export function frameHandles(files: readonly { position: number; stage: StageDescriptor }[]) {
-	const handles: FrameHandle[] = [];
+export function frameHandles<D extends StagedMediaDescriptor>(
+	files: readonly { position: number; stage: D }[],
+) {
+	const handles: FrameHandle<D>[] = [];
 	for (const { position, stage } of files) {
 		const found = handles.find((entry) => entry.stage.handle === stage.handle);
 		if (!found) handles.push({ stage, positions: [position] });
@@ -118,9 +123,9 @@ export function frameHandles(files: readonly { position: number; stage: StageDes
 }
 
 /** Use the first matching slot for each upload. Frames and H3 share one image upload contract. */
-export function frameUploads(
-	files: readonly { position: number; stage: StageDescriptor }[],
-	handles: readonly FrameHandle[],
+export function frameUploads<D extends StagedMediaDescriptor>(
+	files: readonly { position: number; stage: D }[],
+	handles: readonly FrameHandle<D>[],
 ): FrameUpload[] {
 	const uploads: FrameUpload[] = [];
 	for (const { position, stage } of files) {

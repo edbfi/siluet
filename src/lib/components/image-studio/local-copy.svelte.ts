@@ -115,6 +115,8 @@ type StageKind = keyof typeof stageKinds;
 
 function mp4Facts(value: unknown): Mp4Facts | null {
 	const { duration, codec, width, height, audio } = record(value);
+	const { numerator, denominator, longer } = record(record(value).miniDuration);
+	const positive = (n: unknown): n is string => typeof n === "string" && /^[1-9]\d{0,39}$/.test(n);
 	const shape = parseStageShape({ width, height });
 	return shape &&
 		codec === "avc1" &&
@@ -122,7 +124,20 @@ function mp4Facts(value: unknown): Mp4Facts | null {
 		typeof duration === "number" &&
 		Number.isFinite(duration) &&
 		duration > 0
-		? { ...shape, codec, duration, ...(audio && { audio }) }
+		? {
+				...shape,
+				codec,
+				duration,
+				...(audio && { audio }),
+				...(positive(numerator) &&
+					positive(denominator) && {
+						miniDuration: {
+							numerator,
+							denominator,
+							...(longer === true && { longer: true as const }),
+						},
+					}),
+			}
 		: null;
 }
 

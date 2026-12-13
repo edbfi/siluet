@@ -448,3 +448,18 @@ test("the MP4 attachment limit is distinct from the upload limit", async () => {
 	expect(copy.pendingSlot).toBeNull();
 	expect(copy.stage).toBeNull();
 });
+
+test("Mini keeps the counted duration separate from playback and the staged MP4 slot", async () => {
+	stub(() => ({}));
+	const shared = pool();
+	const sent = nextUpload();
+	const copy = copyOf(new File(["clip"], "private.mp4"), shared, "video");
+	const { draft } = await sent.started;
+	const stage = { ...descriptor(draft), mime: "video/mp4", transform: "none" } as const;
+	const miniDuration = { numerator: "96001", denominator: "48000", longer: true } as const;
+	const mp4 = { duration: 2, width: 854, height: 480, codec: "avc1", miniDuration } as const;
+	sent.reply(Response.json({ stage, mp4 }));
+	await shared.turn(async () => {});
+	expect(copy.mp4).toEqual(mp4);
+	expect(copy.stage).toEqual(stage);
+});

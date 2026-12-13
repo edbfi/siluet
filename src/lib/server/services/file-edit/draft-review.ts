@@ -170,9 +170,9 @@ export function fileDraft(
 }
 
 /** The stage store deduplicates handles, while a batch binds every ordered file slot. */
-export function slotModes(
+export function slotModes<T extends StageMode & { descriptor: { handle: string } }>(
 	slots: readonly DispatchSlot[],
-	reviewed: readonly (StageMode & { descriptor: { handle: string } })[],
+	reviewed: readonly T[],
 ) {
 	return slots.flatMap((slot) => {
 		if (slot.kind === "url") return [];

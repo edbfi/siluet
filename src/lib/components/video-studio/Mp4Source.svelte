@@ -8,16 +8,16 @@ import {
 	requestField,
 	requestLabel,
 } from "#lib/components/image-studio/request-styles.ts";
-import { maxMp4AttachedBytes, maxMp4SentBytes } from "#lib/shared/media-staging/limits.ts";
 import { css } from "#styled-system/css";
+import { mp4FileProblem, mp4Summary } from "./mp4.ts";
 
 let {
-	audioQualified,
+	hint,
 	file,
 	copies,
 	onchange,
 }: {
-	audioQualified: boolean;
+	hint: string;
 	file: File | null;
 	copies: LocalCopies;
 	onchange: (file: File | null) => void;
@@ -33,11 +33,8 @@ async function choose(input: HTMLInputElement) {
 	const clip = input.files?.[0];
 	input.value = "";
 	if (!clip) return;
-	if (clip.size > maxMp4AttachedBytes) {
-		refusal = "The attached MP4 exceeds 60 MB. Choose a smaller file.";
-		return;
-	}
-	refusal = "";
+	refusal = mp4FileProblem(clip);
+	if (refusal) return;
 	onchange(clip);
 	await tick();
 	remove?.focus();
@@ -70,11 +67,7 @@ async function clear() {
 			{/if}
 		</div>
 		{#if copy?.mp4 && copy.stage}
-			<p class={style.note}>
-				{copy.mp4.duration.toFixed(3)} seconds · {copy.mp4.width} × {copy.mp4.height} px · H.264 ·
-				{copy.mp4.audio ? "AAC-LC audio" : "Video only"} ·
-				{copy.stage.size.toLocaleString("en-US")} bytes
-			</p>
+			<p class={style.note}>{mp4Summary(copy.mp4, copy.stage.size)}</p>
 			{#if copy.mp4.audio}
 				<p class={style.note}>Turning off Generate audio leaves the source audio in the upload.</p>
 			{/if}
@@ -94,12 +87,7 @@ async function clear() {
 				onchange={(event) => choose(event.currentTarget)}
 			>
 		</label>
-		<p class={style.note} id="mp4-limit">
-			Attaching a file clears the link. Choose H.264 video
-			{audioQualified ? "with optional AAC-LC audio" : "without audio"}, 4–15 seconds at 24–60 fps.
-			Attach up to {maxMp4AttachedBytes / 1_000_000} MB. The copy sent must fit
-			{maxMp4SentBytes / 1_000_000} MB.
-		</p>
+		<p class={style.note} id="mp4-limit">{hint}</p>
 	{/if}
 	<p
 		class={[style.note, (refusal || copy?.failed) && css({ color: "danger" })]}

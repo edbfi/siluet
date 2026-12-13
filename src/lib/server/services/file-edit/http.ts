@@ -5,6 +5,7 @@ import { ownerScope, scopeFor } from "../media-staging/http";
 import { opaqueId } from "../media-staging/opaque-id";
 import { type FileScope, parseComposer } from "./draft-review";
 import { parseLocalMp4 } from "./local-mp4";
+import { parseMiniMp4 } from "./mini-mp4";
 import { parseMiniWav } from "./mini-wav";
 import { projectPending } from "./pending";
 import { parseFileRequest } from "./request";
@@ -74,6 +75,11 @@ export async function fileAction(
 	const mp4 = media === "video" && parseLocalMp4(body, operation);
 	if (mp4) {
 		const result = await event.locals.studio.files.mp4[operation](scope, mp4);
+		return json(result, { status: "error" in result ? statusFor[result.error] : 200 });
+	}
+	const mini = media === "video" && parseMiniMp4(body, operation);
+	if (mini) {
+		const result = await event.locals.studio.files.miniMp4[operation](scope, mini);
 		return json(result, { status: "error" in result ? statusFor[result.error] : 200 });
 	}
 	const wav = media === "video" && parseMiniWav(body, operation);

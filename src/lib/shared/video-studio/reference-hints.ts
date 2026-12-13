@@ -1,0 +1,29 @@
+import {
+	h3CombinedMediaMessage,
+	h3ReferenceFileLimits,
+} from "#lib/shared/video-studio/h3-local-references.ts";
+import { poyoReferenceHint } from "#lib/shared/video-studio/poyo-references.ts";
+import {
+	seedanceImageAudioPromptHint,
+	seedanceReferenceHint,
+	seedanceVideoReferencePromptHint,
+} from "#lib/shared/video-studio/seedance-references.ts";
+import { wanClipLimits, wanIntentWarning } from "#lib/shared/video-studio/wan-guidance.ts";
+
+// Resolve the static guidance once in the Video page load. Only the active slots render it.
+export const referenceHints = {
+	image: seedanceReferenceHint("image"),
+	video: seedanceReferenceHint("video"),
+	pair: [seedanceReferenceHint("image-audio", 1), seedanceReferenceHint("image-audio", 2)],
+	pairCount: "Add one public HTTPS image link and one public HTTP or HTTPS audio link.",
+	pairPrompt: seedanceImageAudioPromptHint,
+	imagePrompt: "Refer to images as image 1, image 2 and so on in your prompt.",
+	videoPrompt: seedanceVideoReferencePromptHint(1),
+	videosPrompt: seedanceVideoReferencePromptHint(2),
+	wav: "16- or 24-bit PCM WAV, mono or stereo, 2–15 seconds. Attach up to 32 MB. The copy sent must fit 15 MB.",
+	poyo: poyoReferenceHint,
+	h3ReferenceFileLimits,
+	h3CombinedMediaMessage,
+	wanIntentWarning,
+	wanClipLimits,
+};

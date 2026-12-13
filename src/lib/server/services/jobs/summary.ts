@@ -168,7 +168,7 @@ type FileSlotSummary = Omit<FileSlotRow, "job_id">;
 function fileStopMessage(
 	job: ImageJob,
 	sources: SlotSources | FrameSources | undefined,
-	references: "image" | "audio" | "source" | undefined,
+	references: "image" | "audio" | "source" | "video" | undefined,
 	uploadLabel: (position: number) => string,
 ) {
 	const slot = job.file_stop_slot;
@@ -185,7 +185,7 @@ function fileStopMessage(
 			const name =
 				slot === null
 					? "The staged file"
-					: references === "audio" || references === "source"
+					: references === "audio" || references === "source" || references === "video"
 						? uploadLabel(slot)
 						: slotLabel(slot, sources, references ? "reference image" : "reference");
 			return `${capitalised(name)} changed on this computer after Review, so nothing more was sent.`;
@@ -478,6 +478,7 @@ export function summarizeJob(
 		job.provider === "toapis" &&
 		job.model === seedanceEditOperation.key.model &&
 		mediaKind(job, video) === "source";
+	const localVideos = video && !!job.file_phase && mediaKind(job, video) === "mini-video";
 	const localWav = video && !!job.file_phase && mediaKind(job, video) === "mini-image-audio";
 	const roles = video && job.file_phase ? contractFrames(job.contract) : undefined;
 	const sources: SlotSources | FrameSources | undefined = roles
@@ -491,6 +492,7 @@ export function summarizeJob(
 	const max = localReferences ? (job.file_references ?? 0) : (roles?.length ?? 0);
 	const slotWord = localReferences ? "reference image" : "reference";
 	const uploadLabel = (position: number) => {
+		if (localVideos) return seedanceReferenceLabel("video", position, referenceCount);
 		if (localClip && position === 1) return "Source clip";
 		if (localWav && position === audioPosition) return "Audio reference";
 		const assigned = slots.find((slot) => slot.position === position)?.assignment;
@@ -549,6 +551,9 @@ export function summarizeJob(
 		)
 			message =
 				"The Starting frame uploaded successfully. ToAPIs refused it before creating a video task.";
+		else if (localVideos && job.file_phase === "edit-recorded")
+			message =
+				"ToAPIs refused the uploaded video references before creating a task. Check the video limits shown in Review.";
 		else if (localWav && job.file_phase === "edit-recorded")
 			message =
 				"The WAV uploaded successfully. ToAPIs refused the reference image or the uploaded audio before creating a task. Check the image and audio limits shown in Review.";
@@ -592,7 +597,15 @@ export function summarizeJob(
 			fileStopMessage(
 				job,
 				sources,
-				localClip ? "source" : localWav ? "audio" : localReferences ? "image" : undefined,
+				localVideos
+					? "video"
+					: localClip
+						? "source"
+						: localWav
+							? "audio"
+							: localReferences
+								? "image"
+								: undefined,
 				uploadLabel,
 			) ?? message;
 	else if (job.skipped === "retry-evidence")

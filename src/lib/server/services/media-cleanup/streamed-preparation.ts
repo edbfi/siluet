@@ -13,13 +13,19 @@ export type StreamedPreparationOptions = {
 	readCleaning?: ReturnType<typeof mediaCleaning>["read"];
 };
 
-export async function createStreamedPreparation<M>(
+export async function createStreamedPreparation<M, P = never>(
 	installation: RuntimeInstallation,
 	scratch: ScratchPool,
 	profile: {
 		limit: number;
 		failure: (reason: "busy" | "cancelled" | "timeout" | "failed") => Error;
-		prepare: (source: ReceivedSource, cleaning: CleaningSetting, check: () => void) => Promise<M>;
+		select?: (headers: Headers) => P;
+		prepare: (
+			source: ReceivedSource,
+			cleaning: CleaningSetting,
+			check: () => void,
+			selected: P | undefined,
+		) => Promise<M>;
 	},
 	{
 		shutdown,
@@ -31,13 +37,15 @@ export async function createStreamedPreparation<M>(
 ) {
 	const receive = await createSourceReceiver(installation, scratch, { shutdown });
 
-	return <T>(
+	return async <T>(
 		request: Request,
 		commit: (media: M, stop: PreparationStop) => Promise<T>,
 		received: () => void,
 		noted?: (cleaning: CleaningSetting) => void,
-	) =>
-		receive(request, profile.limit, async (source, releasePermit) => {
+	) => {
+		// Bind the requested profile before reserving scratch space or reading the body.
+		const selected = profile.select?.(request.headers);
+		return receive(request, profile.limit, async (source, releasePermit) => {
 			received();
 			const entry = runtimeEntry(installation);
 			const waitUntil = monotonic() + waitMs;
@@ -88,7 +96,7 @@ export async function createStreamedPreparation<M>(
 				}
 				check();
 				noted?.(cleaning);
-				const media = await profile.prepare(source, cleaning, check);
+				const media = await profile.prepare(source, cleaning, check, selected);
 				check();
 				return await commit(media, stop);
 			} catch (error) {
@@ -99,4 +107,5 @@ export async function createStreamedPreparation<M>(
 				slot.release();
 			}
 		});
+	};
 }

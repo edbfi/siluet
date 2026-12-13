@@ -17,6 +17,7 @@ import {
 	inputPictureFits,
 	mp4InputMaximumSeconds,
 	mp4InputMinimumSeconds,
+	mp4MiniMinimumSeconds,
 } from "../video-media/limits";
 import type { FileDispatch } from "./request";
 
@@ -41,11 +42,11 @@ export function localEditProfile(audio: boolean) {
 	};
 }
 
-export function clipDisclosure(stage: Mp4StageDescriptor, facts?: Mp4Facts) {
+export function clipDisclosure(stage: Mp4StageDescriptor, facts?: Mp4Facts, label = "Source clip") {
 	if (!facts) return ["Siluet will measure the source clip when preparation finishes."];
 	const original = stage.transform === "original";
 	return [
-		`Source clip · ${facts.duration.toFixed(3)} seconds · ${facts.width} × ${facts.height} px · H.264 (avc1) · ${stage.size.toLocaleString("en-US")} bytes · ${original ? "original" : "cleaned"} MP4, ${facts.audio ? "AAC-LC audio" : "video only"}.`,
+		`${label} · ${facts.duration.toFixed(3)} seconds · ${facts.width} × ${facts.height} px · H.264 (avc1) · ${stage.size.toLocaleString("en-US")} bytes · ${original ? "original" : "cleaned"} MP4, ${facts.audio ? "AAC-LC audio" : "video only"}.`,
 		original
 			? "The original MP4 keeps its metadata and will be used unchanged."
 			: `Siluet cleaned and verified the MP4 without re-encoding the ${facts.audio ? "video or audio" : "video"}.`,
@@ -57,7 +58,7 @@ export function clipDisclosure(stage: Mp4StageDescriptor, facts?: Mp4Facts) {
 	];
 }
 
-export function measuredClip(facts: Mp4Facts, audio = false) {
+export function measuredClip(facts: Mp4Facts, audio = false, mini = false) {
 	const { width, height, duration, codec } = facts;
 	return (
 		codec === "avc1" &&
@@ -65,7 +66,8 @@ export function measuredClip(facts: Mp4Facts, audio = false) {
 		Number.isInteger(width) &&
 		Number.isInteger(height) &&
 		inputPictureFits(width, height) &&
-		duration >= mp4InputMinimumSeconds &&
+		(facts.miniDuration !== undefined) === mini &&
+		duration >= (mini ? mp4MiniMinimumSeconds : mp4InputMinimumSeconds) &&
 		duration <= mp4InputMaximumSeconds
 	);
 }

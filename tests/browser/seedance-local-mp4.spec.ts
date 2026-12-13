@@ -9,10 +9,11 @@ import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { writeReviewPricing } from "../fixtures/review-pricing";
 import { seedanceProvider } from "../fixtures/seedance-provider";
+import { toapisFeed, toapisSnapshot } from "../fixtures/toapis-feed";
 import { m1Clip } from "../fixtures/video/m1-mp4";
 import { writeMp4BudgetFixture } from "../fixtures/video/m1-mp4-bounds";
 import { m2Clip } from "../fixtures/video/m2-mp4";
-import { box, payload, retimeClip } from "../fixtures/video/mp4-boxes";
+import { box, h264Aac, payload, retimeClip } from "../fixtures/video/mp4-boxes";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
@@ -21,10 +22,12 @@ import { test } from "./studio-test";
 
 const build = process.env.SILUET_MP4_FIXTURE_BUILD;
 const model = "seedance-2-5";
+const mini = "seedance-2-mini";
 const prompt = "Change the background to a harbour at dawn.";
 const name = "private-take.mp4";
 const marker = "private-mp4-metadata";
 const hosted = "https://private-upload.example.org/hosted-take.mp4?sig=private-receipt";
+const secondHosted = "https://private-upload.example.org/hosted-take-2.mp4?sig=private-receipt-2";
 const uploadId = "private-upload-id";
 const endpoint = "https://api.toapis.com/v1/uploads/videos";
 const privateData =
@@ -35,6 +38,14 @@ async function edit(page: Page, origin: string) {
 	await page.goto(`${origin}/video?model=toapis:${model}`);
 	await page.getByRole("radio", { name: "Edit video" }).check();
 	await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+}
+
+async function miniReferences(page: Page, origin: string) {
+	await page.goto(`${origin}/video?model=toapis:${mini}`);
+	await page.getByRole("radio", { name: "Guide with reference videos" }).check();
+	await expect(page.getByRole("textbox", { name: "Video reference", exact: true })).toBeVisible();
+	await expect(page.locator('input[type="file"]')).toHaveCount(0);
+	return page.getByRole("checkbox", { name: "Use local MP4 files" });
 }
 
 test("M1b production keeps the local source picker and staging route closed", async ({ page }) => {
@@ -60,6 +71,12 @@ test("M1b production keeps the local source picker and staging route closed", as
 		expect((await owner.post(path, { headers, data: Buffer.alloc(512 * 1024 + 1) })).status()).toBe(
 			413,
 		);
+		await expect(await miniReferences(page, origin)).toHaveCount(0);
+		const miniStage = await owner.post(path, {
+			headers: { ...headers, "x-siluet-mini-mp4": "1" },
+			data: m1Clip(),
+		});
+		expect(miniStage.status()).toBe(404);
 		expect(fixture.requests).toEqual([]);
 	} finally {
 		await server?.stop();
@@ -92,30 +109,39 @@ async function sourceClip(path: string, source: "limit" | "original" | "aac") {
 	await appendFile(path, extra);
 }
 
-function editFixture(result: Buffer) {
+function mp4Fixture(result: Buffer, requestedModel = model) {
 	const bodies: unknown[] = [];
 	const uploads: File[] = [];
-	const provider = seedanceProvider(result, async (request) => {
-		const body = await request.json();
-		bodies.push(body);
-		return body.client_business_id;
-	});
+	const provider = seedanceProvider(
+		result,
+		async (request) => {
+			const body = await request.json();
+			bodies.push(body);
+			return body.client_business_id;
+		},
+		requestedModel,
+	);
 	const fixture = startProviderFixtures(async (request, path) => {
 		if (path !== "/toapis/video-upload") return provider(request, path);
 		const form = await request.formData();
 		const file = form.get("file");
 		if (!(file instanceof File) || [...form.keys()].length !== 1)
 			return new Response(null, { status: 400 });
-		uploads.push(file);
+		const index = uploads.push(file);
 		return Response.json({
 			success: true,
-			data: { id: uploadId, url: hosted, mime_type: "video/mp4", size: file.size },
+			data: {
+				id: `${uploadId}-${index}`,
+				url: index === 1 ? hosted : secondHosted,
+				mime_type: "video/mp4",
+				size: file.size,
+			},
 		});
 	});
 	return { ...fixture, bodies, uploads };
 }
 
-async function checkRecords(directory: string, jobId: string, size: number) {
+async function checkRecords(directory: string, jobId: string, ...sizes: number[]) {
 	const db = await openInstallation(directory);
 	try {
 		const jobs = await db.use((tx) => tx.all(sql`SELECT * FROM image_job`));
@@ -127,19 +153,33 @@ async function checkRecords(directory: string, jobId: string, size: number) {
 	const { store } = await openDiagnosticStore(directory);
 	if (!store) throw new Error("Missing upload diagnostics.");
 	try {
-		const events = await store.use((tx) => tx.page());
-		expect(events.filter(({ type }) => type === "upload.succeeded")).toMatchObject([
-			{
+		const events = await store.use((tx) => tx.page({ after: 0 }));
+		expect(events.filter(({ type }) => type === "upload.succeeded")).toMatchObject(
+			sizes.map((bytes, i) => ({
 				http: { method: "POST", endpoint },
-				detail: { bytes: size, mime: "video/mp4", position: 1, retriesUsed: 0 },
-			},
-		]);
+				detail: { bytes, mime: "video/mp4", position: i + 1, retriesUsed: 0 },
+			})),
+		);
 		for (const event of events.filter(({ type }) => type.startsWith("upload.")))
 			expect(event.detail).not.toHaveProperty("duration");
 		expect(JSON.stringify(events)).not.toMatch(privateData);
 	} finally {
 		await store.close();
 	}
+}
+
+async function offlineOriginal(page: Page, gallery: string, result: Buffer) {
+	await page.goto(gallery);
+	const video = page.getByLabel("Saved video playback");
+	await expect(video).toBeVisible();
+	if ((await seekThenPlay(page, video)) === false)
+		test.info().annotations.push({
+			type: "playback",
+			description: "H.264 unavailable, verified fallback.",
+		});
+	const downloading = page.waitForEvent("download");
+	await page.getByRole("link", { name: "Download video" }).press("Enter");
+	expect((await readFile(await (await downloading).path())).equals(result)).toBe(true);
 }
 
 for (const { source, seconds, journey } of [
@@ -160,7 +200,7 @@ for (const { source, seconds, journey } of [
 		const directory = join(root, "studio");
 		const path = join(root, name);
 		const result = retimeClip(m1Clip(), seconds, 4);
-		const fixture = editFixture(result);
+		const fixture = mp4Fixture(result);
 		const env = { ...fixture.env, XDG_CACHE_HOME: join(root, "pricing") };
 		const external: string[] = [];
 		const release = Promise.withResolvers<void>();
@@ -430,17 +470,7 @@ for (const { source, seconds, journey } of [
 			await fixture.stop();
 			await checkRecords(directory, jobId, prepared.length);
 			server = await startStudio(directory, port, false, env, build);
-			await page.goto(gallery);
-			const video = page.getByLabel("Saved video playback");
-			await expect(video).toBeVisible();
-			if ((await seekThenPlay(page, video)) === false)
-				test.info().annotations.push({
-					type: "playback",
-					description: "H.264 unavailable, verified fallback.",
-				});
-			const downloading = page.waitForEvent("download");
-			await page.getByRole("link", { name: "Download video" }).press("Enter");
-			expect((await readFile(await (await downloading).path())).equals(result)).toBe(true);
+			await offlineOriginal(page, gallery, result);
 			expect(external).toEqual([]);
 			expect(server.diagnostics()).not.toMatch(privateData);
 		} finally {
@@ -451,3 +481,205 @@ for (const { source, seconds, journey } of [
 		}
 	});
 }
+
+test("M3 fixture MP4 uploads two Mini references in order, repeats the first and reopens offline", async ({
+	page,
+}) => {
+	test.skip(!build, "Requires the isolated MP4 fixture build.");
+	test.setTimeout(120_000);
+	const root = await createOwnerDirectory();
+	const directory = join(root, "studio");
+	const result = h264Aac();
+	const fixture = mp4Fixture(result, mini);
+	const env = { ...fixture.env, XDG_CACHE_HOME: join(root, "pricing") };
+	const external: string[] = [];
+	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
+	try {
+		const feed = toapisFeed({
+			...toapisSnapshot,
+			models: {
+				...toapisSnapshot.models,
+				[mini]: { ...toapisSnapshot.models[model], source: mini },
+			},
+			rates: [
+				...toapisSnapshot.rates,
+				{ model: mini, tier: { resolution: "720p", has_video_input: "true" }, usd: "3.14159" },
+			],
+		});
+		await writeReviewPricing(env.XDG_CACHE_HOME, 0, undefined, {}, feed);
+		server = await startStudio(directory, "0", false, env, build);
+		const { origin, port } = server.origin;
+		await page.route(
+			(url) => url.origin !== origin,
+			(route) => {
+				external.push(route.request().url());
+				return route.abort();
+			},
+		);
+		await claimOwner(page, server, crypto.randomUUID());
+		await connectProvider(page, origin, "toapis", providerFixtureKeys.restricted);
+		await page.goto(`${origin}/settings/providers/toapis/models`);
+		const inventory = page.waitForResponse("**/providers/inventory");
+		await page.getByRole("button", { name: "Check again: video models" }).click();
+		expect((await inventory).ok()).toBe(true);
+		const local = await miniReferences(page, origin);
+		await local.check();
+		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+		await page.getByLabel("Duration (seconds)").selectOption("4");
+		await page.getByRole("radio", { name: "9:16", exact: true }).check();
+		const preflight = fixture.requests.length;
+		const add = page.getByRole("button", { name: "Add a reference video" });
+		await add.click();
+		await add.click();
+		const group = page.getByRole("group", { name: "Video references", exact: true });
+		await expect(group.getByRole("textbox")).toHaveCount(0);
+		await expect(group).toHaveAccessibleDescription(/Repeats count toward the 15-second total/);
+		await expect(add).toHaveCount(0);
+		const first = join(root, name);
+		const second = join(root, "private-take-2.mp4");
+		await sourceClip(first, "original");
+		await sourceClip(second, "aac");
+		// Choose the same file twice through the picker, then move the AAC clip between them.
+		for (const [index, path] of [first, first, second].entries()) {
+			const staging = page.waitForResponse(stageRoute);
+			await group.getByLabel(`Video reference ${index + 1}`, { exact: true }).setInputFiles(path);
+			const staged = await staging;
+			expect(staged.request().headers()["x-siluet-mini-mp4"]).toBe("1");
+			expect(staged.status()).toBe(200);
+		}
+		await expect(group.getByText("Cleaned copy ready.")).toHaveCount(3);
+		await group.getByRole("button", { name: "Move up video reference 3" }).click();
+		await expect(group.getByText(/private-take/)).toHaveText([
+			/private-take\.mp4/,
+			/private-take-2\.mp4/,
+			/private-take\.mp4/,
+		]);
+		const panel = page.getByRole("region", { name: "Review", exact: true });
+		const reviewing = page.waitForResponse("**/video/file-review");
+		await panel.getByRole("button", { name: "Review request" }).click();
+		const review = await reviewing;
+		expect(review.status(), await review.text()).toBe(200);
+		expect(await review.text()).not.toMatch(privateData);
+		expect(review.request().postData()).not.toMatch(privateData);
+		const terms = await review.json();
+		const [one, two, three] = terms.files;
+		expect(one.stage.digest).toBe(three.stage.digest);
+		expect(one.stage.digest).not.toBe(two.stage.digest);
+		expect(terms).toMatchObject({
+			blockers: [],
+			uploadEndpoint: endpoint,
+			uploads: 2,
+			batch: { terms: { requiresUploadConsent: true } },
+			preview: {
+				video_with_roles: [1, 2, 3].map((position) => ({
+					role: "reference_video",
+					url: `[Video reference ${position} MP4 upload]`,
+				})),
+			},
+		});
+		await expect(panel.getByText(/^Video reference \d · 4\.000 seconds/)).toHaveText([
+			/Video reference 1 .*cleaned MP4, video only/,
+			/Video reference 2 .*cleaned MP4, AAC-LC audio/,
+			/Video reference 3 .*cleaned MP4, video only/,
+		]);
+		await expect(panel).toContainText("repeated upload links");
+		await expect(panel).toContainText("up to 15 seconds");
+		await expect(panel).toContainText("$3.14159 per million total tokens");
+		await expect(panel).not.toContainText(/never opens|public video|signed quer/);
+		await panel.getByText("Outgoing request", { exact: true }).click();
+		await expect(panel).toContainText(`2 uploads · POST ${endpoint} · in reference order`);
+		const queue = panel.getByRole("button", { name: "Queue 1 request" });
+		const consents = [
+			/use the reviewed video references, including any source audio/,
+			/I accept the unknown price and Gallery Save limitations/,
+			/I accept the unknown cost of the new uploads/,
+		].map((name) => panel.getByRole("checkbox", { name }));
+		for (const checkbox of consents) {
+			await expect(checkbox).not.toBeChecked();
+			await checkbox.check();
+		}
+		for (const checkbox of consents) {
+			await checkbox.uncheck();
+			await expect(queue).toBeDisabled();
+			await checkbox.check();
+		}
+		await expect(queue).toBeEnabled();
+		expect(fixture.requests).toHaveLength(preflight);
+		const queued = page.waitForResponse("**/video/file-queue");
+		await queue.click();
+		const submission = await queued;
+		expect(submission.status(), await submission.text()).toBe(200);
+		expect(submission.request().postData()).not.toMatch(privateData);
+		expect(submission.request().postDataJSON()).toMatchObject({
+			operationKey: { model: mini, operation: "video-reference-to-video" },
+			token: terms.token,
+			acceptTerms: true,
+			acceptUnknown: true,
+			batch: { terms: terms.batch.terms, acceptUploadCost: true },
+			draft: { references: [one, two, three].map(({ stage }) => ({ kind: "file", stage })) },
+		});
+		const { jobId } = await submission.json();
+		await viewQueuedJob(page, jobId);
+		const open = page.getByRole("link", { name: "Open saved video" });
+		await expect(open).toBeVisible({ timeout: 25_000 });
+		await expect(
+			page.getByText(
+				"Video reference 1 · Video reference 2 · Video reference 3 · 3 references · 2 files",
+			),
+		).toBeVisible();
+		await expect(page.getByRole("list", { name: "File uploads" }).getByRole("listitem")).toHaveText(
+			[/Video reference 1 · File uploaded/, /Video reference 2 · File uploaded/],
+		);
+		await expect(page.locator("body")).not.toContainText(privateData);
+		expect(
+			fixture.requests
+				.filter(({ method, path }) => method === "POST" && !path.startsWith("/dns/"))
+				.map(({ path }) => path),
+		).toEqual(["/toapis/video-upload", "/toapis/video-upload", "/toapis/video-submit"]);
+		expect(fixture.uploads).toHaveLength(2);
+		for (const [index, file] of fixture.uploads.entries()) {
+			expect([file.name, file.type]).toEqual(["source.mp4", "video/mp4"]);
+			const bytes = Buffer.from(await file.arrayBuffer());
+			expect(createHash("sha256").update(bytes).digest("hex")).toBe(
+				terms.files[index].stage.digest,
+			);
+			expect(bytes.includes(marker)).toBe(false);
+		}
+		expect(fixture.bodies).toEqual([
+			{
+				model: mini,
+				prompt,
+				duration: 4,
+				resolution: "720p",
+				aspect_ratio: "9:16",
+				generate_audio: true,
+				disable_nsfw: false,
+				return_last_frame: false,
+				video_with_roles: [hosted, secondHosted, hosted].map((url) => ({
+					url,
+					role: "reference_video",
+				})),
+				client_business_id: `siluet-${jobId}`,
+			},
+		]);
+		expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(
+			privateData,
+		);
+		await open.click();
+		await expect(page).toHaveURL(/\/gallery\/[a-f0-9-]+$/);
+		const gallery = page.url();
+		await server.stop();
+		expect(server.diagnostics()).not.toMatch(privateData);
+		server = undefined;
+		await fixture.stop();
+		await checkRecords(directory, jobId, one.stage.size, two.stage.size);
+		server = await startStudio(directory, port, false, env, build);
+		await offlineOriginal(page, gallery, result);
+		expect(external).toEqual([]);
+		expect(server.diagnostics()).not.toMatch(privateData);
+	} finally {
+		await server?.stop();
+		await fixture.stop();
+		await rm(root, { recursive: true, force: true });
+	}
+});

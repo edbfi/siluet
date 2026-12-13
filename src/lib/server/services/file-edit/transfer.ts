@@ -2,8 +2,10 @@ import { fileUploadRoutes, neutralFilename } from "../../../shared/image-studio/
 import type { SeedreamProvider } from "../../../shared/image-studio/seedream-options";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { seedanceEditOperation, seedreamRoutes } from "../../../shared/media-catalog/registry";
+import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-mini";
 import { parseMp4StageDescriptor } from "../../../shared/media-staging/descriptor";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
+import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-references";
 import type { CheckFetch } from "../../providers/connection-check";
 import { filePost } from "../../providers/file-post";
 import type { UploadFile, UploadOutcome } from "../../providers/file-upload";
@@ -53,31 +55,38 @@ const uploadFilename = (mime: UploadFile["mime"]) =>
 			? "reference.wav"
 			: neutralFilename(mime);
 
-/** M1b permits just the standard edit's sole source. Check both directions
- * so a different kind cannot fill this edit or borrow its upload route. */
+/** Only draft dispatch supplies a reviewed route for Mini. Legacy dispatch
+ * retains the sole-source standard edit. Check every slot, including repeats. */
 export function matchesSourceUpload(
 	live: FileDispatch,
 	model: string | null,
 	operation: string | null,
+	route?: string,
 ) {
 	const { key } = seedanceEditOperation;
 	const edit =
 		live.input.provider === key.provider && model === key.model && operation === key.operation;
-	if (!edit)
+	const mini =
+		seedanceReferenceKind({ provider: live.input.provider, model, route, operation }) === "video";
+	if (!edit && !mini)
 		return (
 			!live.files.some(({ stage }) => stage.mime === "video/mp4") &&
 			!live.slots.some((slot) => slot.kind === "file" && slot.stage.mime === "video/mp4")
 		);
-	const [slot] = live.slots;
-	const [file] = live.files;
 	return (
 		live.video === "toapis" &&
-		live.slots.length === 1 &&
-		live.files.length === 1 &&
-		file.position === 1 &&
-		slot.kind === "file" &&
-		!!parseMp4StageDescriptor(file.stage) &&
-		canonicalJson(slot.stage) === canonicalJson(file.stage)
+		live.slots.length >= 1 &&
+		live.slots.length <= (mini ? miniVideoReferenceLimits.max : 1) &&
+		live.files.length === live.slots.length &&
+		live.slots.every((slot, index) => {
+			const file = live.files[index];
+			return (
+				file?.position === index + 1 &&
+				slot.kind === "file" &&
+				!!parseMp4StageDescriptor(file.stage) &&
+				canonicalJson(slot.stage) === canonicalJson(file.stage)
+			);
+		})
 	);
 }
 

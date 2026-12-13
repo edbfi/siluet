@@ -487,3 +487,36 @@ test("preview follows the open batch without observing an edit or changing the n
 	batches.close(undo);
 	expect(batches.preview(undo, batch)).toBeNull();
 });
+
+test("a retired Mini receipt cannot return through a later replacement in the same batch", () => {
+	const { batches, prepare, advance } = fixture();
+	const mini = {
+		...text,
+		model: "seedance-2-mini",
+		operation: "video-reference-to-video",
+		route: "POST /v1/videos/generations",
+		slots: [
+			{ ...file, role: "reference_video", stage: { ...file.stage, mime: "video/mp4" as const } },
+		],
+	};
+	const claim = (job: string) => {
+		const member = prepare(job, mini);
+		member.commit();
+		return member.reservations[0];
+	};
+	const first = claim("a");
+	expect(batches.store(first, "a", { ...hosted, expiresAt: 110 })).toBe(true);
+	batches.release("a");
+	advance(10);
+	const failed = claim("b");
+	expect(batches.retire(failed, "failed")).toBe(true);
+	batches.release("b");
+	const third = claim("c");
+	expect(batches.store(third, "c", hosted)).toBe(false);
+	expect(batches.read("c", third)).toBeNull();
+	batches.release("c");
+	batches.close(scope);
+	const next = claim("d");
+	expect(batches.store(next, "d", hosted)).toBe(true);
+	batches.shutdown();
+});

@@ -1,16 +1,27 @@
 import { createHash } from "node:crypto";
 import type { FileHandle } from "node:fs/promises";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
-import type { Mp4StageProfile } from "../../../shared/media-staging/descriptor";
+import {
+	type Mp4StageProfile,
+	miniMp4ProfileHeader,
+} from "../../../shared/media-staging/descriptor";
 import { maxMp4AttachedBytes, maxMp4SentBytes } from "../../../shared/media-staging/limits";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
-import { localMp4AudioQualified, localMp4Qualified } from "../file-edit/mp4-qualification";
+import {
+	localMiniMp4Qualified,
+	localMp4AudioQualified,
+	localMp4Qualified,
+} from "../file-edit/mp4-qualification";
 import type { ReceivedSource } from "../media-staging/receive-source";
 import type { ScratchPool } from "../media-staging/scratch";
 import { ChangedStage } from "../media-staging/stage-readers";
 import type { StreamedStageMedia } from "../media-staging/stages";
 import { TruncatedVideoError, UnsupportedVideoError } from "../video-media/errors";
-import { mp4InputSampleLimit } from "../video-media/limits";
+import {
+	mp4InputMinimumSeconds,
+	mp4InputSampleLimit,
+	mp4MiniMinimumSeconds,
+} from "../video-media/limits";
 import { writeAt } from "../video-media/positional-io";
 import { ChangedVideoSource, prepareMp4 } from "../video-media/prepare-mp4";
 import { PreparationError } from "./preparation";
@@ -59,6 +70,7 @@ async function mp4Stage(
 	cleaning: CleaningSetting,
 	check: () => void,
 	audio: boolean,
+	mini?: true,
 ) {
 	const { identity } = source;
 	if (identity.size !== BigInt(source.size)) throw new ChangedStage();
@@ -82,10 +94,14 @@ async function mp4Stage(
 		async write(file) {
 			const cleaned = cleaning.enabled ? { file, digest: createHash("sha256") } : undefined;
 			try {
-				const { duration, width, height, bytes, tracks } = await prepareMp4(source.path, {
-					audio: audio || undefined,
-					stage: { source: identity, check, cleaned },
-				});
+				const { duration, miniDuration, width, height, bytes, tracks } = await prepareMp4(
+					source.path,
+					{
+						audio: audio || undefined,
+						mini,
+						stage: { source: identity, check, cleaned },
+					},
+				);
 				await verifyReceipt(source, cleaned ? undefined : file, check);
 				await checkIdentity();
 				media.size = bytes;
@@ -93,6 +109,7 @@ async function mp4Stage(
 				media.height = height;
 				media.mp4 = {
 					duration,
+					...(miniDuration && { miniDuration }),
 					width,
 					height,
 					codec: "avc1",
@@ -115,7 +132,7 @@ async function mp4Stage(
 					]);
 				throw new PreparationError("declined", [
 					"The clip is outside the supported MP4 profile.",
-					`Choose a 4–15 second H.264 MP4 ${audio ? "with optional AAC-LC audio" : "without audio"}, 24–60 fps and up to 50 MB after preparation. Use 300–6,000 px per edge, 407,696–8,847,360 pixels in total and a width-to-height ratio of 0.4–2.5.`,
+					`Choose a ${mini ? mp4MiniMinimumSeconds : mp4InputMinimumSeconds}–15 second H.264 MP4 ${audio ? "with optional AAC-LC audio" : "without audio"}, 24–60 fps and up to 50 MB after preparation. Use 300–6,000 px per edge, 407,696–8,847,360 pixels in total and a width-to-height ratio of 0.4–2.5.`,
 				]);
 			}
 		},
@@ -128,16 +145,28 @@ export function createStreamedMp4Preparation(
 	scratch: ScratchPool,
 	{
 		audio = localMp4Qualified && localMp4AudioQualified,
+		mini = localMp4Qualified && localMp4AudioQualified && localMiniMp4Qualified,
 		...options
-	}: StreamedPreparationOptions & { audio?: boolean } = {},
+	}: StreamedPreparationOptions & { audio?: boolean; mini?: boolean } = {},
 ) {
-	return createStreamedPreparation<StreamedStageMedia<Mp4StageProfile>>(
+	return createStreamedPreparation<StreamedStageMedia<Mp4StageProfile>, true | undefined>(
 		installation,
 		scratch,
 		{
 			limit: maxMp4AttachedBytes,
 			failure: (reason) => new PreparationError(reason, failures[reason]),
-			prepare: (source, cleaning, check) => mp4Stage(source, cleaning, check, audio),
+			select(headers) {
+				const requested = headers.get(miniMp4ProfileHeader);
+				if (requested === null) return undefined;
+				if (requested !== "1" || !audio || !mini)
+					throw new PreparationError("declined", [
+						"MP4 preparation profile unavailable.",
+						"Select the file again to retry.",
+					]);
+				return true;
+			},
+			prepare: (source, cleaning, check, selected) =>
+				mp4Stage(source, cleaning, check, audio, selected),
 		},
 		options,
 	);
