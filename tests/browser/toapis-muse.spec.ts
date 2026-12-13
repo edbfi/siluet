@@ -6,7 +6,7 @@ import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider
 import { h264Aac } from "../fixtures/video/mp4-boxes";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider } from "./owner-session";
-import { seekThenPlay } from "./saved-video-playback";
+import { playAfterSeek, seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
 
 const build = process.env.SILUET_TOAPIS_VIDEO_FIXTURE_BUILD;
@@ -80,6 +80,7 @@ async function reviewRequest(page: Page) {
 }
 
 test("Muse Video reviews text, then saves one ordered reference request and reopens it offline", async ({
+	browserName,
 	page,
 }) => {
 	test.setTimeout(60_000);
@@ -197,7 +198,12 @@ test("Muse Video reviews text, then saves one ordered reference request and reop
 		const video = page.getByLabel("Saved video playback");
 		await expect(video).toBeVisible();
 		expect(await page.content()).not.toMatch(privateHosts);
-		await seekThenPlay(page, video);
+		if (browserName === "webkit") {
+			// WebKit does not seek the native player with ArrowRight. Require a decoded
+			// frame after a paused midpoint seek, as in the HappyWan and C2 journeys.
+			await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.duration)).toBe(2);
+			await playAfterSeek(video, 1);
+		} else await seekThenPlay(page, video);
 		const downloading = page.waitForEvent("download");
 		await page.getByRole("link", { name: "Download video", exact: true }).click();
 		expect(await readFile(await (await downloading).path())).toEqual(bytes);
