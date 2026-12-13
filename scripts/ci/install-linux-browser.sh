@@ -6,6 +6,7 @@ BROWSER="$1"
 case "$BROWSER" in
   chromium) dependencies=chromium-headless-shell; install=(--only-shell chromium) ;;
   firefox) dependencies=firefox; install=(firefox) ;;
+  webkit) dependencies=webkit; install=(webkit) ;;
   *) echo "::error::Unknown Playwright browser: $BROWSER"; exit 1 ;;
 esac
 # A stalled apt mirror once held the entire job. Give each of two tries seven minutes

@@ -74,6 +74,14 @@ prek run --all-files --hook-stage manual
 
 If you use `just`, run it without arguments to list the shortcuts. `just typecheck` runs `bun run --bun check`. `just check` runs the manual prek hooks, including Biome's migration step, which can update `biome.json`.
 
+### CI and platform checks
+
+The [edbfi-ci](https://github.com/edbfi/edbfi-ci/blob/main/SETUP.md) merge checks are `ci-ok` and `pr-policy`. Ordinary PRs run on Linux. For Dependabot and the shared Bun runtime and audit PRs, the WebKit job runs on Apple Silicon and also checks native startup, recovery and playback. If GitHub cannot assign a Mac runner, re-run the failed jobs manually.
+
+To run the focused WebKit tests locally after building, install WebKit once with `bunx --bun --no-install playwright install --with-deps webkit`, then run `bash scripts/ci/webkit.sh`. The positioned-layer fixture uses the committed tree at `HEAD`.
+
+Before a new media profile or release, run **CI** and **macOS** from Actions on the same branch. Verify that `ci-ok` and `macOS (darwin)` passed on the exact candidate SHA. A PR merge commit can differ from the branch head. The shorter `macOS smoke` check on `main` covers native startup, recovery and playback. See [D8](docs/decisions.md#d8--linux-and-macos-only) for the full qualification rule.
+
 See the [spec](docs/SPEC.md), [decisions](docs/decisions.md) and [contributor guide](AGENTS.md).
 
 ## License

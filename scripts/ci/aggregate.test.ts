@@ -1,128 +1,87 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test } from "bun:test";
 
+type MatrixJob<T> = { name: string; strategy: { matrix: T } };
 const workflow = Bun.YAML.parse(
 	await Bun.file(new URL("../../.github/workflows/ci.yml", import.meta.url)).text(),
 ) as {
-	jobs: { "ci-ok": { needs: string[]; steps: { name?: string; run: string }[] } };
+	jobs: {
+		"ci-ok": { needs: string[]; steps: { run: string; env?: Record<string, string> }[] };
+		webkit: { name: string };
+		smoke: MatrixJob<{ browser: string[]; lane: string[] }>;
+		"media-cleanup": MatrixJob<{ runner: string[] }>;
+		"text-frame-qualification": MatrixJob<{ include: { runner: string }[] }>;
+	};
 };
 const gate = workflow.jobs["ci-ok"];
-
-type Result = "success" | "failure" | "cancelled" | "abandoned" | "skipped";
-type Needs = Record<string, { result: Result; outputs?: Record<string, string> }>;
-
-function needs(macos = "true", budgets = "true", textFrames = "true"): Needs {
-	return {
-		changes: {
-			result: "success",
-			outputs: { macos, macos_budgets: budgets, text_frames: textFrames },
-		},
-		checks: { result: "success" },
-		smoke: { result: "success", outputs: { job_total: "6" } },
-		macos: { result: macos === "false" ? "skipped" : "success" },
-		"media-cleanup": { result: "success", outputs: { job_total: "2" } },
-		"text-frame-qualification": { result: textFrames === "false" ? "skipped" : "success" },
-	};
+const required = ["checks", "smoke", "webkit", "media-cleanup", "text-frame-qualification"];
+const needs = Object.fromEntries(required.map((name) => [name, { result: "success" }]));
+// Generate the API fixtures from the workflow so an added leg must also pass the by-name gate.
+const { smoke, webkit, "media-cleanup": media, "text-frame-qualification": frames } = workflow.jobs;
+const { browser: browsers, lane: lanes } = smoke.strategy.matrix;
+function jobName(template: string, values: Record<string, string>) {
+	return template.replace(/\$\{\{ matrix\.(\w+) \}\}/g, (_, key: string) => values[key]);
 }
+const jobs = [
+	"checks",
+	webkit.name,
+	...browsers.flatMap((browser) => lanes.map((lane) => jobName(smoke.name, { browser, lane }))),
+	...media.strategy.matrix.runner.map((runner) => jobName(media.name, { runner })),
+	...frames.strategy.matrix.include.map((entry) => jobName(frames.name, entry)),
+].map((name) => ({ name, conclusion: "success", run_attempt: 1 }));
 
-const macosName = "macOS (darwin)";
-const x64Name = "G14c text frames (ubuntu-24.04)";
-const arm64Name = "G14c text frames (ubuntu-24.04-arm)";
-
-function jobs(qualify = true, macos = qualify) {
-	const names = [
-		...["chromium", "firefox"].flatMap((browser) =>
-			["shard-1", "shard-2", "gallery"].map((lane) => `Smoke (${browser}, ${lane})`),
-		),
-		"Media cleanup (ubuntu-24.04)",
-		"Media cleanup (ubuntu-24.04-arm)",
-		...(macos ? [macosName] : []),
-		...(qualify ? [x64Name, arm64Name] : []),
-	];
-	return names.map((name) => ({ name, conclusion: "success", run_attempt: 1 }));
-}
-
-function runStep(name: string, prerequisites: Needs, hosted = jobs(), apiStatus = 0) {
-	const step = gate.steps.find((entry) => entry.name === name);
-	if (!step) throw new Error(`Missing CI step ${name}`);
+// Exercise both steps with paginated responses, including failure after printing valid JSON.
+function passes(hosted = jobs, prerequisites = needs, apiStatus = 0) {
+	const command = gate.steps.map((step) => step.run).join("\n");
 	return Bun.spawnSync({
 		cmd: [
 			"bash",
-			"-e",
-			"-o",
+			"-eo",
 			"pipefail",
 			"-c",
 			`gh() { printf '%s\\n' "$MOCK_JOBS"; return "$MOCK_API_STATUS"; }
-${step.run}`,
+${command}`,
 		],
 		env: {
 			...process.env,
 			NEEDS: JSON.stringify(prerequisites),
-			MOCK_JOBS: JSON.stringify({ jobs: hosted }),
+			ALLOWED_SKIPS: gate.steps[0].env?.ALLOWED_SKIPS,
+			MOCK_JOBS: [hosted.slice(0, 5), hosted.slice(5)]
+				.map((page) => JSON.stringify({ jobs: page }))
+				.join("\n"),
 			MOCK_API_STATUS: String(apiStatus),
 		},
 	}).success;
 }
 
-const checkNeeds = "Check prerequisite results";
-const checkHosted = "Verify every required hosted job completed successfully";
-
-test("ci-ok permits only planned skips and keeps the independent Linux checks required", () => {
-	const skipped = needs("false", "false", "false");
-	expect(gate.needs.toSorted()).toEqual(Object.keys(skipped).sort());
-	expect(runStep(checkNeeds, skipped)).toBe(true);
-	expect(runStep(checkHosted, skipped, jobs(false))).toBe(true);
-
-	const nativeOnly = needs("true", "false", "false");
-	expect(runStep(checkNeeds, nativeOnly)).toBe(true);
-	expect(runStep(checkHosted, nativeOnly, jobs(false, true))).toBe(true);
-
-	for (const job of ["checks", "smoke", "media-cleanup"]) {
-		const prerequisites = { ...skipped, [job]: { result: "skipped" } } as Needs;
-		expect(runStep(checkNeeds, prerequisites)).toBe(false);
+test("ci-ok includes every PR job and refuses unsuccessful prerequisites", () => {
+	expect(gate.needs.toSorted()).toEqual(required.toSorted());
+	expect(
+		Object.keys(workflow.jobs)
+			.filter((name) => !["ci-ok", "audit"].includes(name))
+			.sort(),
+	).toEqual(required.toSorted());
+	expect(passes()).toBe(true);
+	expect(passes(jobs, {})).toBe(false);
+	for (const result of ["skipped", "cancelled", "abandoned", "failure"]) {
+		expect(passes(jobs, { ...needs, webkit: { result } })).toBe(false);
 	}
-	expect(runStep(checkHosted, skipped, jobs(false).slice(1))).toBe(false);
 });
 
-test("ci-ok requires successful classification and the jobs it selects", () => {
-	expect(runStep(checkNeeds, needs())).toBe(true);
-	expect(runStep(checkNeeds, needs("true", "false", "true"))).toBe(true);
-	for (const invalid of [
-		{},
-		{ ...needs(), changes: { result: "success", outputs: { macos: "true" } } },
-		{ ...needs(), changes: { ...needs().changes, result: "failure" } },
-		{ ...needs(), macos: { result: "skipped" } },
-		{ ...needs(), macos: { result: "cancelled" } },
-		{ ...needs(), macos: { result: "abandoned" } },
-		{ ...needs(), "text-frame-qualification": { result: "skipped" } },
-		{ ...needs(), "text-frame-qualification": { result: "failure" } },
-		needs("false", "false", "true"),
-		needs("false", "true", "false"),
-	] as Needs[])
-		expect(runStep(checkNeeds, invalid)).toBe(false);
+test("even with successful needs, ci-ok verifies each job by name and fails on API errors", () => {
+	for (const job of jobs) {
+		expect(passes(jobs.filter((entry) => entry !== job))).toBe(false);
+	}
+	expect(passes([{ ...jobs[0], name: "checks-old" }, ...jobs.slice(1)])).toBe(false);
+	expect(passes(jobs, needs, 1)).toBe(false);
 });
 
-test("ci-ok checks actual qualification runners and lets a successful retry replace a cancellation", () => {
-	const required = needs();
-	const passed = jobs();
-	expect(runStep(checkHosted, required, passed)).toBe(true);
-	for (const name of [macosName, x64Name, arm64Name]) {
-		expect(
-			runStep(
-				checkHosted,
-				required,
-				passed.filter((job) => job.name !== name),
-			),
-		).toBe(false);
-		for (const conclusion of ["failure", "cancelled", "skipped"]) {
-			const failed = passed.map((job) => (job.name === name ? { ...job, conclusion } : job));
-			expect(runStep(checkHosted, required, failed)).toBe(false);
-			expect(
-				runStep(checkHosted, required, [
-					...failed,
-					{ name, conclusion: "success", run_attempt: 2 },
-				]),
-			).toBe(true);
-		}
+test("only the latest attempt of each leg counts, regardless of API order", () => {
+	for (const conclusion of ["failure", "cancelled", "skipped"]) {
+		const retry = { ...jobs[2], run_attempt: 2 };
+		const failed = { ...jobs[2], conclusion };
+		expect(passes([failed, ...jobs.slice(3), ...jobs.slice(0, 2)])).toBe(false);
+		expect(passes([retry, failed, ...jobs.slice(3), ...jobs.slice(0, 2)])).toBe(true);
+		expect(passes([...jobs, { ...retry, conclusion }])).toBe(false);
 	}
-	expect(runStep(checkHosted, required, passed, 1)).toBe(false);
 });

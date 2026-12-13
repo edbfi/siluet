@@ -347,6 +347,7 @@ test("Gallery says when this browser cannot play a saved clip and keeps Download
 // intact shows its picture to the end and Gallery never says it cannot play. No keyboard, so it
 // also runs in macOS WebKit.
 test("Gallery plays a saved clip this browser decodes to its end with no note", async ({
+	browserName,
 	page,
 }) => {
 	test.setTimeout(60_000);
@@ -356,7 +357,9 @@ test("Gallery plays a saved clip this browser decodes to its end with no note", 
 		opened = await openSavedClip(page, directory, h264Aac());
 		const { video } = opened;
 		// Playwright's Linux Firefox has no H.264 decoder; the journey above covers that note.
-		test.skip(!(await playsH264(video)), "This engine decodes no H.264.");
+		const capable = await playsH264(video);
+		if (browserName === "webkit") expect(capable).toBe(true);
+		else test.skip(!capable, "This engine decodes no H.264.");
 		await startPlayback(video);
 		await expect
 			.poll(() => video.evaluate((v: HTMLVideoElement) => v.ended), { timeout: 20_000 })
