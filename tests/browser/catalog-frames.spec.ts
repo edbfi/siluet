@@ -14,6 +14,7 @@ import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider
 import { h3MaxShape } from "../fixtures/video/real-clips";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
 
@@ -191,7 +192,7 @@ async function frameJourney(
 			await review.getByRole("checkbox", { name: videoEstimateConsent }).check();
 		}
 		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
-		await expect(page).toHaveURL(/\/jobs#job-/);
+		await viewQueuedJob(page);
 		const article = page.getByRole("article");
 		await expect(
 			article.getByText(both ? "Starting frame · Ending frame" : "Starting frame", { exact: true }),
@@ -293,7 +294,7 @@ test("Seedance 2.5 Flash first and last frame after the D4 acknowledgement: auto
 		await expect(queue).toBeDisabled();
 		await review.getByRole("checkbox", { name: /no enable_safety_checker field/ }).check();
 		await queue.press("Enter");
-		await expect(page).toHaveURL(/\/jobs#job-/);
+		await viewQueuedJob(page);
 		const article = page.getByRole("article");
 		await expect(article.getByText("Completed", { exact: true })).toBeVisible({ timeout: 25_000 });
 		const open = article.getByRole("link", { name: "Open saved video" });
@@ -367,7 +368,7 @@ test("a frame-only model, Wan 3.0 image-to-video, animates a still with a blank 
 			.getByRole("checkbox", { name: "I accept the estimate and Gallery Save limitations." })
 			.check();
 		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
-		await expect(page).toHaveURL(/\/jobs#job-/);
+		await viewQueuedJob(page);
 		const article = page.getByRole("article");
 		await expect(article.getByText("Completed", { exact: true })).toBeVisible({ timeout: 25_000 });
 		const privacy = await ownerRequest(page).get(`${origin}/settings/privacy/state`);
@@ -565,7 +566,7 @@ async function localFrameJourney(
 		await expect(review.getByText(/\[Starting frame upload\]/)).toBeVisible();
 		await review.getByRole("checkbox", { name: videoEstimateConsent }).check();
 		await queue.press("Enter");
-		await expect(page).toHaveURL(/\/jobs#job-/);
+		await viewQueuedJob(page);
 		const article = page.getByRole("article");
 		await expect(
 			article.getByText(
@@ -632,6 +633,36 @@ test("H3 Max animates a local still at 480p: one upload, one POST, Save and offl
 	await localFrameJourney(page, "Animate a still", "480p");
 });
 
+test("H3 Max sends a local start and the trimmed ending link in order", async ({ page }) => {
+	const directory = await createOwnerDirectory();
+	const sent: unknown[] = [];
+	const uploads: File[] = [];
+	const fixture = poyoFixtures(h3MaxShape(), sent, uploads);
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, fixture.env);
+		await signInWithPoyo(page, server);
+		await page.goto(`${server.origin.origin}/video?model=h3-max`);
+		await page.getByRole("radio", { name: "First and last frame" }).check();
+		await page.getByRole("textbox", { name: "Prompt" }).fill("A boat drifts");
+		await chooseFrame(page, "Starting frame", await frameJpeg("start.jpg", 300, 200));
+		await page.getByRole("textbox", { name: "Ending frame" }).fill(`  ${end}  `);
+		await expect(page.getByText("Cleaned copy ready.")).toBeVisible();
+		await page.getByRole("button", { name: "Review request" }).click();
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		await expect(review.getByText(`Ending frame · ${frameHost}`)).toBeVisible();
+		await review.getByRole("checkbox", { name: videoEstimateConsent }).check();
+		await review.getByRole("button", { name: "Queue 1 request" }).click();
+		await viewQueuedJob(page);
+		await expect.poll(() => sent).toMatchObject([{ input: { image_urls: [hostedFrame(1), end] } }]);
+		expect(uploads).toHaveLength(1);
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
 test("one local file fills both H3 Max frames: one upload, and its copy survives leaving one slot", async ({
 	page,
 }) => {
@@ -671,7 +702,7 @@ test("one local file fills both H3 Max frames: one upload, and its copy survives
 		).toBeVisible();
 		await expect(review.getByText("One clip, zero retries, 1 upload")).toBeVisible();
 		await expect(
-			review.getByText("The starting and ending frames are the same file; Siluet uploads it once."),
+			review.getByText("The starting and ending frames use one hosted copy."),
 		).toBeVisible();
 		const consent = review.getByRole("checkbox", { name: videoEstimateConsent });
 		await consent.check();
@@ -730,7 +761,7 @@ test("one local file fills both H3 Max frames: one upload, and its copy survives
 		await expect(retry).toBeVisible();
 		await expect(consent).toBeChecked();
 		await retry.press("Enter");
-		await expect(page).toHaveURL(/\/jobs#job-/);
+		await viewQueuedJob(page);
 		const article = page.getByRole("article");
 		await expect(article.getByText("Starting frame · Ending frame · 1 file")).toBeVisible();
 		// The count line names the frames; no separate frame line repeats them.
@@ -897,7 +928,7 @@ test("Happy Horse checks cleaned starting frame bounds and replays its saved job
 		const receipt = queued.request().postDataBuffer();
 		if (!receipt) throw new Error("Missing file Queue request body.");
 		const { jobId } = await queued.json();
-		await expect(page).toHaveURL(`${origin}/jobs#job-${jobId}`);
+		await viewQueuedJob(page, jobId);
 		const open = page.getByRole("link", { name: "Open saved video" });
 		await expect(open).toBeVisible({ timeout: 25_000 });
 		await open.press("Enter");

@@ -11,6 +11,7 @@ import {
 } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
 import { ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 type Studio = Awaited<ReturnType<typeof startStudio>>;
@@ -293,7 +294,7 @@ test("an open Settings page warns before changing a key needed by a new job", as
 		await studio.getByRole("button", { name: "Review request", exact: true }).press("Enter");
 		await studio.getByRole("checkbox", { name: /unknown cost/i }).check();
 		await studio.getByRole("button", { name: "Queue 1 request" }).press("Enter");
-		await expect(studio).toHaveURL(/\/jobs/);
+		await viewQueuedJob(studio);
 
 		expect(await submit(page, "Replace key", keys.toapis)).toBe(409);
 		await expect(warning).toBeVisible();

@@ -12,8 +12,9 @@ import { requireSupportedPlatform } from "../../platform";
 import { checkPoyoConnection } from "../../providers/poyo/connection";
 import { checkToapisConnection } from "../../providers/toapis/connection";
 import { createActivity } from "../activity/activity";
+import { recordCopyLine } from "../diagnostics/copy-events";
 import { startDiagnostics } from "../diagnostics/recorder";
-import { fileDispatcher } from "../file-edit/dispatch";
+import { createDraftBatches, type DraftScope } from "../file-edit/draft-batches";
 import { createFileQueue } from "../file-edit/queue";
 import { createUploadProgress } from "../file-edit/upload-progress";
 import { recordUploadLine } from "../file-edit/waiting-line";
@@ -82,7 +83,10 @@ async function openOwner(dev: boolean) {
 	// Diagnostics open after the installation, in the background, and close after it. Startup
 	// never waits on them: events wait in the recorder's queue until the store is ready, and a
 	// store that cannot open leaves diagnostics unavailable while the studio keeps serving.
-	const diagnostics = startDiagnostics(installation.directory, { runtime: startupId });
+	const diagnostics = startDiagnostics(installation.directory, {
+		runtime: startupId,
+		installation,
+	});
 	const { record } = diagnostics;
 	let started: PromptStore | undefined;
 	try {
@@ -101,11 +105,16 @@ async function openOwner(dev: boolean) {
 		// Owner changes that remove sessions also retire their bearers and staged copies, in
 		// the storage turn that committed them.
 		const bearers = createBearers();
+		const nonce = crypto.randomUUID();
+		// Bound abandoned tabs independently of the 20 live dispatch places.
+		const batches = createDraftBatches(1024);
+		const drafts = { batches, runtime: nonce };
 		const ownerInstallation = {
 			...installation,
 			retireSessions(digests: ReadonlySet<string>) {
 				bearers.retireSessions(digests);
 				stages.retireSessions(digests);
+				batches.retireSessions(digests);
 			},
 		};
 		const cleaning = mediaCleaning(installation);
@@ -140,8 +149,26 @@ async function openOwner(dev: boolean) {
 				return outcome;
 			},
 		};
+		const inventory = createInventory(installation, store);
+		// Leg B progress for this installation, in memory only.
+		const uploadProgress = createUploadProgress();
+		const files = await createFileQueue(
+			installation,
+			nonce,
+			stages,
+			store.credential,
+			{ batches, schedule: (job) => jobs.schedule(job), options: { progress: uploadProgress } },
+			{
+				readCleaning: cleaning.read,
+				shutdown: shutdown.signal,
+				inventory,
+				prompts,
+				record,
+			},
+		);
 		// Tracking hands each completed result to automatic Save after its read commits (D9).
 		const jobs = createJobTracking(installation, store, {
+			commitUnreadable: files.commitUnreadable,
 			onDelivery: (id, delivery) => autoSave.deliver(id, delivery),
 		});
 		const autoSave = createAutoSave(installation, {
@@ -149,7 +176,6 @@ async function openOwner(dev: boolean) {
 			readability: store.jobReadability,
 			record,
 		});
-		const inventory = createInventory(installation, store);
 		const videoAccess = createVideoAccess(installation, store);
 		const videoQueue = await createVideoQueue(
 			installation,
@@ -159,12 +185,14 @@ async function openOwner(dev: boolean) {
 			undefined,
 			inventory,
 			prompts,
+			undefined,
+			drafts,
 		);
 		const derivedVideoQueue = await createDerivedVideoQueue(
 			installation,
 			videoAccess,
 			jobs.dispatchVideo,
-			{ inventory, prompts },
+			{ inventory, prompts, drafts },
 		);
 		const gallery = createGallery(installation, { record, onRemovalCommitted: autoSave.discard });
 		const queue = await createSubmissionQueue(
@@ -175,25 +203,9 @@ async function openOwner(dev: boolean) {
 			undefined,
 			undefined,
 			undefined,
-			{ inventory, record, prompts },
+			{ inventory, record, prompts, drafts },
 		);
 		const refusals = modelRefusals(installation);
-		// File attempts carry this runtime's nonce, so a later runtime never sends for them.
-		const nonce = crypto.randomUUID();
-		// Leg B progress for this installation, in memory only.
-		const uploadProgress = createUploadProgress();
-		const files = await createFileQueue(
-			installation,
-			nonce,
-			stages,
-			store.credential,
-			fileDispatcher(installation, nonce, jobs.schedule, {
-				progress: uploadProgress,
-				record,
-				shutdown: shutdown.signal,
-			}),
-			{ readCleaning: cleaning.read, shutdown: shutdown.signal, inventory, prompts, record },
-		);
 		let workers: Promise<void> | undefined;
 		async function checkAccess() {
 			await checkRequestSecurity(ownerInstallation);
@@ -204,7 +216,10 @@ async function openOwner(dev: boolean) {
 				// Reclaim interrupted attempts and count the unfinished Saves that used a try (D9).
 				await saveIntentStore(installation).recoverCrashed(Date.now());
 				// File attempts settle through their own phases before ordinary recovery.
-				const stopped = await fileAttemptStore(installation, nonce).recover(Date.now());
+				const stopped = await fileAttemptStore(installation, nonce).recover(
+					Date.now(),
+					({ job, key }) => recordCopyLine(record, job, key, "upload.failed"),
+				);
 				for (const { job, positions } of stopped)
 					recordUploadLine(record, job, positions, "upload.failed");
 				await jobs.resume();
@@ -320,6 +335,14 @@ async function openOwner(dev: boolean) {
 			queue,
 			refusals,
 			files,
+			previewComposer: (scope: DraftScope, batch: string) =>
+				installation.use(async () => batches.preview(scope, batch)),
+			updateComposer: (scope: DraftScope, close: boolean) =>
+				installation.use(async () => {
+					const status = batches.observe(scope);
+					if (close && status === "ok") batches.close(scope);
+					return status;
+				}),
 			activity: createActivity(installation, uploadProgress, store.jobReadability),
 			access,
 			providers,

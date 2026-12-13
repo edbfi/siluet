@@ -17,6 +17,7 @@ import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 // S3's representative: Kling Image 4.0's edit at its preselected 8K 1:1, whose one reference is
@@ -102,6 +103,7 @@ test("Kling Image 4.0 edit Images: 1–9 at 8K, the reference charged once, 3 of
 		await expect(queue).toBeDisabled();
 		await page.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
 		await queue.click();
+		await viewQueuedJob(page);
 		const saved = page.getByRole("link", { name: "Open saved images" });
 		await expect(saved).toBeVisible({ timeout: 20_000 });
 		const path = await saved.getAttribute("href");

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { stageGenerationHeader } from "../media-staging/descriptor";
 import { advancePromptRead, promptReadHeader } from "../prompts/jobs-read";
 import { authenticatedFetch } from "./authenticated-fetch";
 import { authenticatedXhr } from "./authenticated-xhr";
@@ -223,6 +224,7 @@ test("XHR reports upload completion once per send, including after bearer renewa
 
 	const response = await h.xhr("/image/files/draft", {
 		method: "POST",
+		headers: { [stageGenerationHeader]: "3" },
 		body: file,
 		onStart: (again) => events.push(again ? "resend" : "send"),
 		onProgress: (loaded, total) => events.push(`${loaded}/${total}`),
@@ -231,6 +233,7 @@ test("XHR reports upload completion once per send, including after bearer renewa
 	});
 
 	expect(response.status).toBe(204);
+	expect(h.sent.map(({ headers }) => headers.get(stageGenerationHeader))).toEqual(["3", "3"]);
 	expect(events).toEqual([
 		"send",
 		"2/5",
@@ -277,6 +280,17 @@ describe("a keyed tab", () => {
 			expect(request.headers.has("authorization")).toBe(false);
 		}
 	});
+
+	test.each(["/jobs/one/__data.json", "/jobs/batch/two/__data.json"])(
+		"%s binds the prompt generation",
+		async (path) => {
+			const h = harness();
+			h.resumes.push(session("s1"));
+			const generation = advancePromptRead();
+			await h.fetch(path);
+			expect(h.sent[0].headers.get(promptReadHeader)).toBe(String(generation));
+		},
+	);
 
 	test("a Jobs read binds its generation before initial authentication and keeps it through renewal", async () => {
 		const h = harness();

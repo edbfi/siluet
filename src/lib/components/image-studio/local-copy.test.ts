@@ -1,6 +1,7 @@
 import "../runes.fixture.ts";
 import { afterAll, afterEach, beforeAll, expect, jest, mock, spyOn, test } from "bun:test";
 import { setImmediate } from "node:timers/promises";
+import { stageGenerationHeader } from "#lib/shared/media-staging/descriptor.ts";
 import * as upload from "#lib/shared/owner/authenticated-xhr.ts";
 import { setSessionClient } from "#lib/shared/owner/session-client.ts";
 import { referencePng } from "../../../../tests/fixtures/reference-image.ts";
@@ -46,10 +47,11 @@ afterEach(async () => {
 });
 
 const deadline = Date.now() + 60_000;
-const descriptor = (draft: string) => ({
+const descriptor = (draft: string, generation = 1) => ({
 	mime: "image/png",
 	transform: "none",
 	draft,
+	generation,
 	handle: crypto.randomUUID(),
 	digest: "a".repeat(64),
 	size: referencePng.byteLength,
@@ -85,6 +87,8 @@ function pool() {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 const png = (name = "a.png") => new File([referencePng], name, { type: "image/png" });
+const generationOf = (init: Parameters<Send>[1]) =>
+	new Headers(init.headers).get(stageGenerationHeader);
 
 function nextUpload() {
 	const started = Promise.withResolvers<{ draft: string; init: Parameters<Send>[1] }>();
@@ -107,6 +111,11 @@ test("staging shows byte progress after 500 ms and keeps later files waiting thr
 	const copy = copyOf(file, shared);
 	const queued = copyOf(png("b.png"), shared);
 	const { draft, init } = await first.started;
+	const pending = { kind: "pending", draft, generation: 1 } as const;
+	expect(copy.pendingSlot).toEqual(pending);
+	expect(generationOf(init)).toBe("1");
+	const waitingSlot = queued.pendingSlot;
+	expect(waitingSlot?.generation).toBe(1);
 	expect(init.body).toBe(file);
 	init.onStart?.(false);
 	init.onProgress?.(1, file.size);
@@ -133,17 +142,21 @@ test("staging shows byte progress after 500 ms and keeps later files waiting thr
 	jest.advanceTimersByTime(500);
 	const next = await retry.started;
 	expect(next.draft).toBe(draft);
+	expect(generationOf(next.init)).toBe("1");
 	next.init.onStart?.(false);
 	expect(copy.status(1, 2)).toBe("Waiting for Siluet");
 	next.init.onSent?.();
 	next.init.onRefused?.();
 	expect(copy.status(1, 2)).toBe("Waiting · file 1 of 2");
 	next.init.onStart?.(true);
+	expect(copy.pendingSlot).toEqual(pending);
 	expect(copy.status(1, 2)).toBe("Sending again");
 	next.init.onSent?.();
 	retry.reply(Response.json({ stage: descriptor(draft) }));
 
 	const waiting = await second.started;
+	expect(copy.pendingSlot).toBeNull();
+	expect(waitingSlot?.draft).toBe(waiting.draft);
 	expect(copy.status(1, 2)).toBe("Cleaned copy ready.");
 	expect(copy.progress).toBeNull();
 	expect(waiting.init.body?.name).toBe("b.png");
@@ -152,6 +165,90 @@ test("staging shows byte progress after 500 ms and keeps later files waiting thr
 	second.reply(Response.json({ stage: descriptor(waiting.draft) }));
 	await shared.turn(async () => {});
 	expect(queued.status(2, 2)).toBe("Cleaned copy ready.");
+});
+
+test("a cleaning change and an idle renewal each require a higher generation in the same draft", async () => {
+	jest.useFakeTimers();
+	stub(() => ({}));
+	const initial = nextUpload();
+	const changed = nextUpload();
+	const renewal = nextUpload();
+	const shared = pool();
+	const copy = copyOf(png(), shared);
+	const { draft } = await initial.started;
+	initial.reply(Response.json({ code: "cleaning-changed", revision: 1 }, { status: 409 }));
+	const second = await changed.started;
+	expect(second.draft).toBe(draft);
+	expect(generationOf(second.init)).toBe("2");
+	expect(copy.pendingSlot).toEqual({ kind: "pending", draft, generation: 2 });
+	changed.reply(Response.json({ stage: descriptor(draft, 2) }));
+	await shared.turn(async () => {});
+	expect(copy.stage?.generation).toBe(2);
+	copy.extend(100, 0);
+	jest.advanceTimersByTime(100);
+	const third = await renewal.started;
+	expect(third.draft).toBe(draft);
+	expect(generationOf(third.init)).toBe("3");
+	expect(copy.pendingSlot).toEqual({ kind: "pending", draft, generation: 3 });
+	renewal.reply(Response.json({ stage: descriptor(draft, 3) }));
+	await shared.turn(async () => {});
+	expect(copy.stage?.generation).toBe(3);
+	expect(copy.pendingSlot).toBeNull();
+});
+
+test.each(["lost", "missing", "changed"])(
+	"a %s generation reply retires the draft before retrying",
+	async (failure) => {
+		const deletes: string[] = [];
+		globalThis.fetch = (async (input, init) => {
+			if (init?.method === "DELETE") deletes.push(String(input));
+			return new Response(null, { status: 204 });
+		}) as typeof fetch;
+		const shared = pool();
+		const first = nextUpload();
+		const later = nextUpload();
+		const copy = copyOf(png(), shared);
+		const other = copyOf(png("later.png"), shared);
+		const { draft } = await first.started;
+		first.reply(
+			failure === "lost"
+				? new Response("interrupted")
+				: Response.json({
+						stage: { ...descriptor(draft), generation: failure === "changed" ? 9 : undefined },
+					}),
+		);
+		const next = await later.started;
+		later.reply(Response.json({ stage: descriptor(next.draft) }));
+		await shared.turn(async () => {});
+		expect(copy.failed).toBeTrue();
+		expect(copy.stage).toBeNull();
+		expect(copy.pendingSlot).toBeNull();
+		expect(deletes).toEqual([`/image/files/${draft}`]);
+		const retry = nextUpload();
+		copy.retry();
+		const restarted = await retry.started;
+		expect(restarted.draft).not.toBe(draft);
+		expect(generationOf(restarted.init)).toBe("1");
+		retry.reply(Response.json({ stage: descriptor(restarted.draft) }));
+		await shared.turn(async () => {});
+		expect(copy.stage?.draft).toBe(restarted.draft);
+		expect(other.stage?.draft).toBe(next.draft);
+	},
+);
+
+test("a newer cleaning revision cannot turn a mismatched reply into a retry on that draft", async () => {
+	const shared = pool();
+	shared.watch.known = 2;
+	const requests: string[] = [];
+	stub((draft) => {
+		requests.push(draft);
+		return { stage: descriptor(draft, 2), revision: 1 };
+	});
+	const copy = copyOf(png(), shared);
+	await shared.turn(async () => {});
+	expect(requests).toHaveLength(1);
+	expect(copy.stage).toBeNull();
+	expect(copy.failed).toBeTrue();
 });
 
 test("replaced staging ignores the retired attempt's callbacks and reply", async () => {
@@ -259,4 +356,23 @@ test("an expired copy has no shape", async () => {
 	await settle();
 	expect(copy.failed).toBe(true);
 	expect(copy.shape).toBeNull();
+});
+
+test("the attachment UUID survives retirement of its preparation but not reattachment", async () => {
+	stub((draft) => ({ stage: descriptor(draft) }));
+	const file = png();
+	const shared = pool();
+	const copy = copyOf(file, shared);
+	const attachment = copy.attachment;
+	const initial = copy.preparationId;
+	await shared.turn(async () => {});
+	expect(copy.preparationId).toEqual(initial);
+	copy.replace();
+	await shared.turn(async () => {});
+	expect(copy.attachment).toBe(attachment);
+	expect(copy.preparationId).not.toEqual(initial);
+	copy.dispose();
+	const reattached = copyOf(file, shared);
+	expect(reattached.attachment).not.toBe(attachment);
+	await shared.turn(async () => {});
 });

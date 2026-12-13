@@ -168,7 +168,7 @@ export const wavPreview = (body: NonNullable<ReturnType<typeof resolveMiniWav>>[
 });
 
 export const wavTransferTerms =
-	"I agree to send the complete reference image link, including any signed query, and upload the reviewed WAV to ToAPIs. I accept Gallery's Save limits.";
+	"I agree to send the complete reference image link, including any signed query, and let ToAPIs use the reviewed WAV. I accept Gallery's Save limits.";
 
 export const wavReferences = [
 	"ToAPIs retrieves the reference image from its link. Siluet never opens it.",
@@ -177,14 +177,16 @@ export const wavReferences = [
 	"ToAPIs reviews both assets before generation. Generate audio requests synced output audio. ToAPIs does not guarantee that the reference audio is heard in the result.",
 ];
 
-export function wavDisclosure(stage: WavStageDescriptor, facts: WavFacts) {
+export function wavDisclosure(stage: WavStageDescriptor, facts: WavFacts, batch = false) {
 	const { duration, sampleRate, bitsPerSample, channels } = facts;
 	const mode =
 		stage.transform === "original"
 			? "The WAV was checked and will be sent unchanged, including its metadata."
 			: "The WAV was cleaned and verified. Its PCM samples are unchanged.";
 	return [
-		"Queue uploads one prepared WAV to ToAPIs. The upload cost is unknown.",
+		batch
+			? "Queue reuses the hosted WAV or uploads one copy if approved. The cost of a new upload is unknown."
+			: "Queue uploads one prepared WAV to ToAPIs. The upload cost is unknown.",
 		`Audio reference · ${duration.toFixed(3)} seconds · ${stage.size.toLocaleString("en-US")} bytes · ${sampleRate.toLocaleString("en-US")} Hz · ${bitsPerSample}-bit PCM · ${channels === 1 ? "mono" : "stereo"}.`,
 		mode,
 	];

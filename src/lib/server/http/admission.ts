@@ -13,6 +13,8 @@ export const pageRoutes: ReadonlySet<string> = new Set([
 	"/gallery/[jobId]/remove",
 	"/image",
 	"/jobs",
+	"/jobs/[jobId]",
+	"/jobs/batch/[batchId]",
 	"/settings/appearance",
 	"/settings/diagnostics",
 	"/settings/privacy",
@@ -37,9 +39,11 @@ export const endpointRoutes: ReadonlySet<string> = new Set([
 	"/image/queue",
 	"/image/review",
 	"/jobs/[jobId]/prompt",
+	"/jobs/batch/prompt",
 	"/jobs/prompts/state",
 	"/owner/challenge",
 	"/owner/claim",
+	"/owner/composer",
 	"/owner/factor",
 	"/owner/resume",
 	"/owner/session",
@@ -152,7 +156,8 @@ export async function admit(
 	}
 	const bearer = bearerOf(request);
 	const session =
-		route.id !== null && peekRoutes.has(route.id)
+		(route.id !== null && peekRoutes.has(route.id)) ||
+		(route.id === "/owner/composer" && event.url.searchParams.has("preview"))
 			? await studio.access.peek(bearer)
 			: await studio.access.session(bearer);
 	locals.session = session;

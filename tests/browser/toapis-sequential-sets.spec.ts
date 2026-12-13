@@ -18,6 +18,7 @@ import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 test("ToAPIs Seedream 4.0 sequential set: starts on two, four with a reference need unknown-price consent, a short delivery saves in order, reopens offline and downloads each original", async ({
@@ -108,6 +109,7 @@ test("ToAPIs Seedream 4.0 sequential set: starts on two, four with a reference n
 		await expect(queue).toBeEnabled();
 		expect(posts).toEqual([]);
 		await queue.click();
+		await viewQueuedJob(page);
 		const saved = page.getByRole("link", { name: "Open saved images" });
 		await expect(saved).toBeVisible({ timeout: 20_000 });
 		const path = await saved.getAttribute("href");

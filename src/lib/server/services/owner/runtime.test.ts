@@ -2,15 +2,19 @@ import { afterEach, beforeEach, expect, type Mock, mock, spyOn, test } from "bun
 import type { EventEmitter } from "node:events";
 import { exists, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import * as diagnosticStore from "../../db/diagnostic-store";
 import { files as diagnosticFiles } from "../../db/diagnostic-store";
+import { claimDraftMember, releaseDraftMember, stopDraftMember } from "../../db/draft-batch";
 import * as fileAttempts from "../../db/file-attempt";
+import { openInstallation } from "../../db/installation";
 import * as promptStorage from "../../db/prompt-storage";
 import { providerStore } from "../../db/provider-store";
 import * as runtimeInstallation from "../../db/runtime-installation";
 import { UnsupportedPlatformError } from "../../platform";
+import { readLog } from "../diagnostics/log";
 import { consoleLines } from "../diagnostics/recorder";
 import * as tracking from "../jobs/tracking";
 import * as promptClaims from "../prompts/claims";
@@ -51,6 +55,24 @@ test("a dev reload closes the previous runtime before opening the installation a
 	}
 	const third = await initializeOwner(true);
 	await third.close();
+});
+
+test("Image and Video observe one authenticated composer revision until close or restart", async () => {
+	const runtime = await initializeOwner(true);
+	const editor = { session: "s", composer: crypto.randomUUID(), revision: 1, attachments: [] };
+	const scope = { ...editor, owner: "owner", revision: 3 };
+	try {
+		expect(await runtime.queue.observe("owner", editor)).toBeNull();
+		expect(await runtime.updateComposer(scope, false)).toBe("ok");
+		expect(await runtime.videoQueue.observe("owner", editor)).toBe("stale");
+		expect(await runtime.updateComposer({ ...scope, revision: 2 }, true)).toBe("changed");
+		expect(await runtime.queue.observe("owner", editor)).toBe("stale");
+		expect(await runtime.videoQueue.observe("owner", { ...editor, session: "other" })).toBeNull();
+		expect(await runtime.updateComposer(scope, true)).toBe("ok");
+		expect(await runtime.queue.observe("owner", editor)).toBeNull();
+	} finally {
+		await runtime.close();
+	}
 });
 
 test("file recovery runs before job recovery, and close stops work before storage closes", async () => {
@@ -124,6 +146,79 @@ test("file recovery runs before job recovery, and close stops work before storag
 		// Last, so the events of the closes before it still flush.
 		"diagnostics.close",
 	]);
+});
+
+test("restart logs each reserved copy once for its original reserver and all waiters", async () => {
+	const db = await openInstallation(directory);
+	const reserver = crypto.randomUUID();
+	const authorizer = crypto.randomUUID();
+	const waiter = crypto.randomUUID();
+	const owner = "private-runtime";
+	const batch = "private-batch";
+	try {
+		await db.use((c) =>
+			c.transaction(
+				async (tx) => {
+					for (const job of [reserver, authorizer, waiter]) {
+						await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,operation,
+							created_at,file_phase,file_owner,file_references)
+							VALUES (${job},${`private-${job}`},'toapis',1,'{}','submitting','doubao-seedream-5-5',
+							'edit',10,'waiting',${owner},4)`);
+						const transfer = job === waiter ? null : "first";
+						await claimDraftMember(
+							tx,
+							owner,
+							job,
+							batch,
+							[
+								{ position: 2, file: 2, copy: 1, transfer },
+								{ position: 3, file: 3, copy: 1, transfer },
+								{ position: 4, file: 2, copy: 1, transfer },
+							],
+							() => 10,
+						);
+					}
+					expect(await stopDraftMember(tx, owner, reserver, "cancelled", 11)).toBeTrue();
+					expect(await releaseDraftMember(tx, owner, reserver)).toBeTrue();
+				},
+				{ behavior: "immediate" },
+			),
+		);
+	} finally {
+		await db.close();
+	}
+
+	for (let boot = 0; boot < 2; boot++) {
+		const runtime = await initializeOwner(true);
+		try {
+			const { diagnostics } = runtime;
+			await diagnostics.ready;
+			await diagnostics.flush();
+			const uploads = (await diagnostics.page()).filter((e) => e.category === "upload");
+			expect(uploads.map((e) => e.detail.position).sort()).toEqual([2, 3]);
+			for (const event of uploads) {
+				expect(event).toMatchObject({
+					type: "upload.failed",
+					provider: "toapis",
+					model: "doubao-seedream-5-5",
+					operation: "edit",
+					ids: { job: reserver, request: null, providerRequest: null, providerTask: null },
+					attempt: null,
+					http: null,
+					detail: { copy: 1, reason: "cancelled", outcome: "unsent", sent: false, retriesUsed: 0 },
+				});
+			}
+			for (const job of [reserver, authorizer, waiter]) {
+				const log = await readLog(diagnostics, new URLSearchParams({ job, report: "latest" }));
+				expect(log.events).toEqual(uploads);
+				expect(log.reportIds).toEqual({});
+				expect(log.report).toBe("no-problem");
+				expect(JSON.stringify(log)).not.toContain("private-");
+			}
+		} finally {
+			await runtime.close();
+		}
+	}
 });
 
 test("a started studio still refuses a second runtime in the same process", async () => {
@@ -405,8 +500,6 @@ test("initializeOwner refuses a foreign platform before creating data", async ()
 });
 
 test("startup settles an earlier runtime's file attempts by phase before ordinary recovery", async () => {
-	const { openInstallation } = await import("../../db/installation");
-	const { sql } = await import("drizzle-orm");
 	const seeded = await openInstallation(directory);
 	try {
 		await seeded.use(async (db) => {

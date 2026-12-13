@@ -1,4 +1,5 @@
 import { untrack } from "svelte";
+import { preparing } from "#lib/shared/activity/queue-intent.ts";
 import type { CleaningSetting } from "#lib/shared/media-staging/cleaning.ts";
 import {
 	parseStageDescriptor,
@@ -6,6 +7,7 @@ import {
 	parseWavStageDescriptor,
 	type StagedMediaDescriptor,
 	type StageShape,
+	stageGenerationHeader,
 } from "#lib/shared/media-staging/descriptor.ts";
 import { localImageLimitRefusal } from "#lib/shared/media-staging/limits.ts";
 import type { SessionInit } from "#lib/shared/owner/authenticated-fetch.ts";
@@ -119,6 +121,11 @@ type Pool = {
 export class LocalCopy {
 	#pool: Pool;
 	readonly file: File;
+	/** Independent of the staging draft, which can retire while this attachment stays. */
+	readonly attachment = crypto.randomUUID();
+	get preparationId() {
+		return [this.#draftId, this.#generation];
+	}
 	#audio: boolean;
 	get #unavailable() {
 		return this.#audio ? "WAV preparation unavailable." : "Image preparation unavailable.";
@@ -179,7 +186,16 @@ export class LocalCopy {
 	}
 
 	// One opaque draft per attached file. Preparing again replaces its earlier copy.
-	#draftId = crypto.randomUUID();
+	#draftId = $state<string>(crypto.randomUUID());
+	#generation = $state(0);
+
+	/** Available before this file gets its turn, and stable through transport retries. */
+	get pendingSlot() {
+		return this.pending && !this.stage && !this.failed
+			? { kind: "pending" as const, draft: this.#draftId, generation: this.#generation }
+			: null;
+	}
+
 	// The session this copy was attached under. Its staging and cleanup go out only with that
 	// session's bearer; after a session change they send nothing.
 	#session = sessionClient().bound()?.sessionId;
@@ -297,6 +313,7 @@ export class LocalCopy {
 				} as SessionInit),
 			);
 			this.#draftId = crypto.randomUUID();
+			this.#generation = 0;
 			this.#used = false;
 		}
 	}
@@ -351,6 +368,7 @@ export class LocalCopy {
 				headers: {
 					"Content-Type": "application/octet-stream",
 					...this.#pool.stageHeaders?.(file),
+					[stageGenerationHeader]: String(this.#generation),
 				},
 				signal: abort.signal,
 				siluetSession: this.#session,
@@ -391,6 +409,7 @@ export class LocalCopy {
 		if (this.#disposed) return;
 		const file = this.file;
 		const abort = new AbortController();
+		this.#generation++;
 		this.#preparing = abort;
 		this.#preparation = { phase: "waiting" };
 		this.pending = true;
@@ -416,26 +435,31 @@ export class LocalCopy {
 					const result: unknown = await response.json().catch(() => null);
 					if (this.#preparing !== abort) return;
 					const { stage, shape, error, code } = record(result);
-					this.revision = revisionOf(result) ?? this.revision;
-					watch.learn(result);
-					// The setting changed while this file was prepared: prepare it once more at once.
-					if (code === "cleaning-changed" && !changed) {
-						changed = true;
-						continue;
-					}
-					// Another check already saw a newer setting than this response was admitted under.
-					if (watch.known !== null && this.revision !== null && this.revision < watch.known) {
-						if (!changed) {
-							changed = true;
-							continue;
-						}
-					}
-					staged = response.ok
+					const prepared = response.ok
 						? this.#audio
 							? parseWavStageDescriptor(stage)
 							: parseStageDescriptor(stage)
 						: null;
-					if (staged?.draft === this.#draftId) {
+					if (
+						response.ok &&
+						(prepared?.draft !== this.#draftId || prepared.generation !== this.#generation)
+					) {
+						this.#fail(this.#unavailable);
+						return;
+					}
+					const revision = revisionOf(result);
+					this.revision = revision ?? this.revision;
+					watch.learn(result);
+					// A newer cleaning revision requires a new preparation, even when
+					// the previous one published before we learned of the change.
+					const outdated = watch.known !== null && revision !== null && revision < watch.known;
+					if (!changed && (code === "cleaning-changed" || (code !== "busy" && outdated))) {
+						changed = true;
+						this.#generation++;
+						continue;
+					}
+					if (prepared && !outdated) {
+						staged = prepared;
 						this.#show(
 							staged,
 							parseStageShape(shape),
@@ -443,7 +467,6 @@ export class LocalCopy {
 						);
 						return;
 					}
-					staged = null;
 					if (code === "busy" && Date.now() < waitUntil) {
 						this.#preparation = { phase: "busy" };
 						await pause(busyDelayMs, abort.signal);
@@ -492,6 +515,7 @@ export class LocalCopies {
 	/** File slots in reference order, with their 1-based position and copy. */
 	files = $state.raw<readonly { position: number; key: number; copy: LocalCopy }[]>([]);
 	#checking = false;
+	willQueue = $state(false);
 
 	constructor(
 		source: () => readonly (SlotFile | null)[] | null,
@@ -548,6 +572,10 @@ export class LocalCopies {
 		});
 	}
 
+	get revision() {
+		return this.#watch.setting?.revision;
+	}
+
 	/** Whether attached files are (or will be) cleaned under the current setting. */
 	get cleaned() {
 		return this.#watch.setting?.enabled ?? true;
@@ -573,7 +601,10 @@ export class LocalCopies {
 	}
 
 	#status(index: number) {
-		return this.files[index]?.copy.status(index + 1, this.files.length) ?? "";
+		const copy = this.files[index]?.copy;
+		if (!copy) return "";
+		const phase = copy.status(index + 1, this.files.length);
+		return copy.pending && this.willQueue ? `${preparing}. ${phase}` : phase;
 	}
 
 	/** Positions that share an attached file or a staged digest. */

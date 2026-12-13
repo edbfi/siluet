@@ -1,4 +1,5 @@
 import type { Level, StoredEvent } from "../../../shared/diagnostics/event";
+import { diagnosticCopies, eventCopy } from "../../db/diagnostic-copies";
 import {
 	type DiagnosticStore,
 	type EventFilters,
@@ -7,6 +8,7 @@ import {
 	storeLimits,
 	type Wrap,
 } from "../../db/diagnostic-store";
+import type { Installation } from "../../db/installation";
 import { type RecordInput, redactEvent } from "./redaction";
 import { type ReportSelector, selectReport } from "./report";
 import { type EventType, rateExempt } from "./types";
@@ -29,6 +31,8 @@ const reserve: Record<Level, number> = { info: 40, warn: 20, error: 0 };
 export type Clock = { now(): number };
 export type DiagnosticsState = "available" | "paused" | "unavailable";
 export type RecorderOptions = {
+	/** Enables attribution through durable D2 assignments on reads only. */
+	installation?: Pick<Installation, "use">;
 	clock?: Clock;
 	wrap?: Wrap;
 	/** Fixed console lines; never a driver message or path. */
@@ -347,12 +351,15 @@ export function startDiagnostics(dataDirectory: string, options: RecorderOptions
 		async logPage(filters: EventFilters, cursor?: LogCursor, report?: ReportSelector) {
 			const current = store;
 			if (!current || state === "unavailable") return null;
-			return current.use(async (ops) => {
+			const { installation } = options;
+			const copies = await diagnosticCopies(installation, filters.job ? [filters.job] : []);
+			const { sources, selection, ...page } = await current.use(async (ops) => {
 				const { generation } = current;
 				const cleared = cursor !== undefined && cursor.generation !== generation;
 				const edge = cleared ? undefined : cursor;
 				const slice = await ops.page({
 					...filters,
+					copies,
 					...(edge && { [edge.direction]: edge.id }),
 					limit: logPageSize + 1,
 				});
@@ -365,27 +372,61 @@ export function startDiagnostics(dataDirectory: string, options: RecorderOptions
 				const older =
 					last !== undefined &&
 					(edge?.direction === "after"
-						? (await ops.page({ ...filters, before: last, limit: 1 })).length > 0
+						? (await ops.page({ ...filters, copies, before: last, limit: 1 })).length > 0
 						: more);
 				const newer =
 					first !== undefined &&
 					(edge?.direction === "after"
 						? more
 						: edge !== undefined &&
-							(await ops.page({ ...filters, after: first, limit: 1 })).length > 0);
+							(await ops.page({ ...filters, copies, after: first, limit: 1 })).length > 0);
+				// Without a job filter, resolve just this page and any explicit
+				// anchor outside it. Never hold the write queue on a studio read.
+				const sources = new Set<string>();
+				if (installation && !filters.job) {
+					for (const event of events)
+						if (event.detail.copy != null && event.ids.job) sources.add(event.ids.job);
+					if (
+						report &&
+						report !== "latest" &&
+						report.generation === generation &&
+						!events.some((e) => e.id === report.id)
+					) {
+						const anchor = await ops.event(report.id);
+						if (anchor?.detail.copy != null && anchor.ids.job) sources.add(anchor.ids.job);
+					}
+				}
+				const ids = events.map((e) => e.id);
+				const select = async (reader: StoreOps, assignments: typeof copies) => ({
+					reportIds: Object.fromEntries(
+						(await reader.reportableIds(assignments, ids)).map((id) => [id, `${generation}.${id}`]),
+					),
+					report: report
+						? await selectReport(reader, assignments, generation, filters.job, report, clock)
+						: null,
+				});
 				return {
 					events,
 					older: older ? `${generation}.${last}` : null,
 					newer: newer ? `${generation}.${first}` : null,
 					cleared,
-					reportIds: Object.fromEntries(
-						(await ops.reportableIds(events.map(({ id }) => id))).map((id) => [
-							id,
-							`${generation}.${id}`,
-						]),
-					),
-					report: report ? await selectReport(ops, generation, filters.job, report, clock) : null,
+					sources,
+					selection: sources.size ? { generation, select } : await select(ops, copies),
 				};
+			});
+			if (!("select" in selection)) return { ...page, ...selection };
+			const visible = await diagnosticCopies(installation, [...sources]);
+			return current.use(async (ops) => {
+				if (current.generation !== selection.generation)
+					return {
+						events: [],
+						older: null,
+						newer: null,
+						reportIds: {},
+						report: null,
+						cleared: true,
+					};
+				return { ...page, ...(await selection.select(ops, visible)) };
 			});
 		},
 		async jobsWithReports(jobs: string[]) {
@@ -393,18 +434,20 @@ export function startDiagnostics(dataDirectory: string, options: RecorderOptions
 			if (!current || state === "unavailable" || !jobs.length) return [];
 			const started = epoch;
 			const candidates = new Set(jobs);
+			const copies = await diagnosticCopies(options.installation, [...candidates]);
 			return current.use(async (ops) => {
 				if (epoch !== started) return [];
 				const pending = new Set(
-					queue.filter(
-						({ event }) =>
-							event.level !== "info" &&
-							event.provider &&
-							event.detail.copy == null &&
-							!(event.type === "upload.failed" && event.detail.reason === "cancelled") &&
-							event.ids.job &&
-							candidates.has(event.ids.job),
-					),
+					queue.filter(({ event }) => {
+						if (event.level === "info" || !event.provider || !event.ids.job) return false;
+						if (event.detail.copy == null)
+							return (
+								candidates.has(event.ids.job) &&
+								!(event.type === "upload.failed" && event.detail.reason === "cancelled")
+							);
+						const group = eventCopy(copies, event);
+						return group && group.assignment.outcome !== "cancelled";
+					}),
 				);
 				// Write the matching events already queued when this read got its turn.
 				// A prepended drop notice can take one slot in each batch.
@@ -418,7 +461,7 @@ export function startDiagnostics(dataDirectory: string, options: RecorderOptions
 				)
 					await flushOnce(ops, started).catch(() => pause());
 				if (epoch !== started) return [];
-				const eligible = await ops.reportableJobs(jobs);
+				const eligible = await ops.reportableJobs(copies, jobs);
 				return epoch === started ? jobs.filter((job) => eligible.has(job)) : [];
 			});
 		},

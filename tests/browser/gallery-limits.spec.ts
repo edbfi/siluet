@@ -16,6 +16,7 @@ import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 // G13's raised Gallery limits in the built app (catalog engine spec, "Gallery size limits";
@@ -179,7 +180,7 @@ async function queueDerived(page: Page, origin: string, model: string, resolutio
 	await expect(consent.or(queue.and(page.locator(":enabled")))).not.toHaveCount(0);
 	if (await consent.count()) await consent.check();
 	await queue.click();
-	await expect(page).toHaveURL(/\/jobs/);
+	await viewQueuedJob(page);
 	const open = page.getByRole("article").getByRole("link", { name: "Open saved image" });
 	await expect(open).toBeVisible({ timeout: 60_000 });
 	return ((await open.getAttribute("href")) ?? "").split("/").at(-1) ?? "";
@@ -205,8 +206,8 @@ async function queueKling8K(page: Page, origin: string) {
 	await expect(consent.or(queue.and(page.locator(":enabled")))).not.toHaveCount(0);
 	if (await consent.count()) await consent.check();
 	await queue.click();
-	await page.waitForURL(/\/jobs#job-/);
-	return new URL(page.url()).hash.slice("#job-".length);
+	await viewQueuedJob(page);
+	return new URL(page.url()).pathname.slice("/jobs/".length);
 }
 
 /** Wait until Jobs shows `jobId`'s library state. */

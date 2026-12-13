@@ -9,6 +9,7 @@ import { referencePng } from "../fixtures/reference-image";
 import { webpFixtures } from "../fixtures/webp";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 type Body = { model: string; input: Record<string, unknown> };
@@ -84,7 +85,7 @@ async function journey(
 			await consent.check();
 		}
 		await queue.click();
-		await expect(page).toHaveURL(/\/jobs/);
+		await viewQueuedJob(page);
 		const open = page.getByRole("article").getByRole("link", { name: "Open saved image" });
 		await expect(open).toBeVisible({ timeout: 20_000 });
 		const path = (await open.getAttribute("href")) ?? "";

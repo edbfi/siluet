@@ -12,6 +12,7 @@ import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider
 import { writeReviewPricing } from "../fixtures/review-pricing";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 const task = "poyo_largest_output_1";
@@ -82,7 +83,7 @@ test("Kling Image 4.0 opens at 8K and 1:1, quotes 32 and sends both; gpt-image-2
 		await expect(review.getByText(largeGalleryStatement)).toBeVisible();
 		await review.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
 		await review.getByRole("button", { name: "Queue 1 request" }).click();
-		await page.waitForURL(/\/jobs/);
+		await viewQueuedJob(page);
 		await expect.poll(() => studio.submitted.length).toBe(1);
 		expect(studio.submitted[0]).toMatchObject({
 			model: "kling-4.0-image",

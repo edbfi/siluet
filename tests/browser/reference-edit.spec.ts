@@ -27,6 +27,7 @@ import {
 	withEditStudio,
 } from "./edit-studio-fixture";
 import { ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 const bundledPoyo = decodePoyoPricingFeed(poyoBundle);
@@ -267,7 +268,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 					expect(response.status()).toBe(200);
 					assertRedacted(await response.text());
 					await expect(inspect).toHaveCount(0);
-					return ((await response.json()) as { token: string }).token;
+					return response.json();
 				};
 				await inspectDraft();
 				if (provider === "toapis") {
@@ -317,7 +318,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 				await expect(page.getByRole("textbox", { name: "Prompt", exact: true })).toHaveValue(
 					prompt,
 				);
-				const token = await inspectDraft();
+				const { token, batch } = await inspectDraft();
 				if (provider === "toapis") {
 					await expect(consent).not.toBeChecked();
 					await expect(queue).toBeDisabled();
@@ -382,11 +383,37 @@ for (const provider of ["poyo", "toapis"] as const) {
 						references: urls.map((url) => ({ kind: "url", url, hostname: referenceHost })),
 					},
 				});
-				expect(reviewPosts).toEqual([browserDraft(original), browserDraft(reordered)]);
-				expect(queuePosts).toEqual([
-					{ ...browserDraft(reordered), token, acceptUnknown: provider === "toapis" },
+				const editor = {
+					composer: expect.any(String),
+					revision: expect.any(Number),
+					attachments: [],
+				};
+				expect(reviewPosts).toEqual([
+					{ ...browserDraft(original), batch: editor },
+					{ ...browserDraft(reordered), batch: editor },
 				]);
-				await expect(page).toHaveURL(/\/jobs/);
+				expect(batch.terms).toEqual({
+					batch: expect.any(String),
+					revision: expect.any(Number),
+					slots: [],
+					requiresUploadConsent: false,
+				});
+				expect(queuePosts).toEqual([
+					{
+						...browserDraft(reordered),
+						token,
+						acceptUnknown: provider === "toapis",
+						batch: {
+							...editor,
+							revision: batch.terms.revision,
+							terms: batch.terms,
+							acceptUploadCost: false,
+						},
+					},
+				]);
+				const { jobId } = await queued.json();
+				expect(jobId).toEqual(expect.any(String));
+				await viewQueuedJob(page, jobId);
 				const job = page.getByRole("article");
 				await expect(job).toHaveCount(1);
 				await expect(job.getByText("Completed", { exact: true })).toBeVisible({ timeout: 20_000 });
@@ -404,7 +431,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 				await expect(open).toHaveCount(0);
 				await assertPrivate();
 				const [requested] = await Promise.all([
-					page.waitForResponse(`${origin}/jobs?/download`),
+					page.waitForResponse(`${origin}/jobs/${jobId}?/download`),
 					retry.press("Enter"),
 				]);
 				assertRedacted(await requested.text());

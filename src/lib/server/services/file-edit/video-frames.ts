@@ -358,6 +358,7 @@ export function frameDisclosure(
 	modes: readonly Pick<StageMode, "rotated">[],
 	price: "estimate" | "unknown",
 	roles: readonly FrameRole[],
+	batch = false,
 ) {
 	const files: DisclosedFile[] = live.uploads.map(({ position, handle }) => {
 		const { stage } = live.handles[handle];
@@ -378,6 +379,7 @@ export function frameDisclosure(
 			unread: live.handles.length > live.uploads.length,
 		},
 		modelLabel(live.key),
+		batch,
 	);
 }
 
@@ -493,7 +495,10 @@ export function frameSend(
 	};
 	return {
 		input: live.input,
-		slots: live.slots,
+		// Match the validated frame URLs at handoff. Keep the original request for signed replay.
+		slots: live.slots.map((slot) =>
+			slot.kind === "url" ? { ...slot, url: slot.url.trim() } : slot,
+		),
 		files: live.files,
 		uploads: live.uploads,
 		video: true,

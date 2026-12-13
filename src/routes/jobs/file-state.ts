@@ -2,13 +2,15 @@ import { sentAttemptLimit, type UploadActivity } from "#lib/shared/activity/acti
 import { activityStatus, uploadLineStatus } from "#lib/shared/activity/presentation.ts";
 import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
-import type { PageProps } from "./$types";
+import type { Job } from "./presentation";
 
-type Job = PageProps["data"]["jobs"][number];
 export type FileSlot = NonNullable<Job["file"]>["slots"][number];
 
 // One file slot's upload, by its 1-based reference position.
 const slotStates = {
+	reserved: "Waiting for upload",
+	granted: "Starting upload",
+	cancelled: "Upload cancelled",
 	unsent: "Not sent",
 	uploading: "Uploading",
 	retrying: "Waiting to retry",
@@ -25,6 +27,13 @@ export function fileSlotProgress(
 	snapshotAt: number,
 ) {
 	if (!upload?.attempt || upload.position !== slot.position) return;
+	if (
+		slot.assignment &&
+		(slot.assignment.settledAt !== null ||
+			upload.file !== slot.assignment.file ||
+			upload.copy !== slot.assignment.copy)
+	)
+		return;
 	if (slot.outcome !== "unsent" && slot.outcome !== "uploading" && slot.outcome !== "retrying")
 		return;
 	// A refused connection rolls back its attempt number before backoff. Until the
@@ -44,7 +53,9 @@ export function fileSlotLabel(
 	live?: UploadActivity,
 	now = Date.now(),
 ) {
-	const status = live ? activityStatus(live, false) : slotStates[slot.outcome];
+	const status = live
+		? activityStatus(live, false)
+		: slotStates[slot.assignment?.outcome ?? slot.outcome];
 	let label = `${capitalised(slot.label)} · ${status}`;
 	if (live?.wait && live.waitUntil !== null && live.waitUntil > now)
 		label += ` · about ${Math.ceil((live.waitUntil - now) / 1000)} s`;
@@ -141,7 +152,7 @@ const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ?
  */
 export function fileCountLabel(file: {
 	readonly references: number;
-	readonly slots: readonly unknown[];
+	readonly slots: { readonly length: number };
 	readonly sources?:
 		| { readonly references: number; readonly guides: number }
 		| { readonly frames: readonly ("start" | "end")[] };

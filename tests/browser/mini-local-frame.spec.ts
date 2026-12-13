@@ -8,6 +8,7 @@ import { seedanceProvider } from "../fixtures/seedance-provider";
 import { h264Aac } from "../fixtures/video/mp4-boxes";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 const model = "seedance-2-mini";
@@ -98,6 +99,7 @@ for (const format of ["jpeg", "png"] as const) {
 				buffer: input,
 			});
 			await expect(page.getByText("Cleaned copy ready.")).toBeVisible();
+			await expect(page.getByText("Slot 1 · First upload")).toBeVisible();
 			await expect(page.getByRole("radio", { name: "16:9", exact: true })).toBeChecked();
 			const reviewResponse = page.waitForResponse((response) =>
 				response.url().endsWith("/video/file-review"),
@@ -129,11 +131,18 @@ for (const format of ["jpeg", "png"] as const) {
 			).toBeVisible();
 			await expect(review.getByText("[Starting frame upload]", { exact: false })).toBeVisible();
 			const consent = review.getByRole("checkbox", {
-				name: "I accept the unknown upload charge, the unknown video total and Gallery’s Save limits.",
+				name: "I accept the unknown video total and Gallery’s Save limits.",
 			});
 			const queue = review.getByRole("button", { name: "Queue 1 request" });
 			await expect(queue).toBeDisabled();
 			await consent.press("Space");
+			await expect(queue).toBeDisabled();
+			const upload = review.getByRole("checkbox", {
+				name: "I accept the unknown cost of the new uploads.",
+			});
+			await expect(upload).not.toBeChecked();
+			await upload.press("Space");
+			await expect(queue).toBeEnabled();
 			await page.route(
 				"**/video/file-queue",
 				(route) => route.fulfill({ status: 409, json: { error: "cooldown" } }),
@@ -147,7 +156,17 @@ for (const format of ["jpeg", "png"] as const) {
 			).toBeVisible();
 			expect(sends).toEqual([]);
 			await queue.press("Enter");
-			await expect(page).toHaveURL(/\/jobs#job-/);
+			await expect(review.getByText("Adds job 2 to this batch.")).toBeVisible();
+			await expect(review).toContainText("Reusing this upload · No expiry supplied by ToAPIs");
+			await expect(page.getByRole("textbox", { name: "Prompt", exact: true })).toHaveValue(prompt);
+			await expect(consent).toHaveCount(0);
+			await expect(upload).toHaveCount(0);
+			await page.getByRole("radio", { name: "9:16", exact: true }).check();
+			await expect(review).toContainText("Starts a new batch.");
+			await page.getByRole("radio", { name: "16:9", exact: true }).check();
+			await expect(review).toContainText("Adds job 2 to this batch.");
+			await expect(review).toContainText("Reusing this upload · No expiry supplied by ToAPIs");
+			await viewQueuedJob(page);
 			await expect(page.getByText("Starting frame · 1 file")).toBeVisible();
 			const open = page.getByRole("link", { name: "Open saved video" });
 			await expect(open).toBeVisible({ timeout: 25_000 });

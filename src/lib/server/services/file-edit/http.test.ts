@@ -35,7 +35,10 @@ function event(
 	const studio = {
 		access: { live: async () => "creator" },
 		cleaning: { read: async () => current },
-		stages: { put: async () => descriptor },
+		stages: {
+			put: async (_scope: unknown, _media: unknown, { generation }: { generation?: number }) =>
+				generation === undefined ? descriptor : { ...descriptor, generation },
+		},
 		async prepareMedia(
 			_body: unknown,
 			_signal: AbortSignal,
@@ -69,6 +72,28 @@ test("a staged copy carries the admission setting beside its seven-key descripto
 		enabled: false,
 		revision: 4,
 	});
+});
+
+test("the staging header binds the preparation and rejects malformed values before reading media", async () => {
+	let preparations = 0;
+	const post = (value: string) => {
+		const input = event(async () => {
+			preparations++;
+			return "commit";
+		});
+		input.request.headers.set("x-siluet-stage-generation", value);
+		return stageFile(input);
+	};
+	for (const value of ["", "0", "01", "-1", "1.5", "2e1", "1, 2", "9007199254740992", "private"]) {
+		const response = await post(value);
+		expect(response.status).toBe(400);
+		expect(await response.json()).toEqual({ error: "Unavailable." });
+	}
+	expect(preparations).toBe(0);
+	expect(await (await post("12")).json()).toMatchObject({
+		stage: { ...descriptor, generation: 12 },
+	});
+	expect(preparations).toBe(1);
 });
 
 test("a staged copy's oriented size returns as its shape, beside the unchanged descriptor (G15)", async () => {
@@ -132,13 +157,15 @@ test("a copy overtaken by a setting change answers 409 cleaning-changed", async 
 
 test("duplicate positions answer only the signed-in owner's session, before Queue runs", async () => {
 	const calls: unknown[] = [];
-	const action = (signedIn: boolean, references: unknown[]) =>
+	const observed: unknown[] = [];
+	const action = (signedIn: boolean, references: unknown[], batch?: unknown) =>
 		fileAction(
 			{
 				request: new Request("https://studio.test/image/file-review", {
 					method: "POST",
 					headers: { "content-type": "application/json" },
 					body: JSON.stringify({
+						batch,
 						draft: {
 							...createSeedreamDraft("toapis", "edit"),
 							prompt: "Blend them",
@@ -153,6 +180,12 @@ test("duplicate positions answer only the signed-in owner's session, before Queu
 					owner: signedIn ? "creator" : null,
 					session: signedIn ? { username: "creator", digest: "d".repeat(64) } : null,
 					studio: {
+						queue: {
+							observe: async (...args: unknown[]) => {
+								observed.push(args);
+								return null;
+							},
+						},
 						files: {
 							review: async (...args: unknown[]) => {
 								calls.push(args);
@@ -187,6 +220,19 @@ test("duplicate positions answer only the signed-in owner's session, before Queu
 		owner: "creator",
 		session: "d".repeat(64),
 	});
+	const batch = { composer: crypto.randomUUID(), revision: 1, attachments: [crypto.randomUUID()] };
+	const one = twice.slice(0, 1);
+	expect((await action(true, one, batch)).status).toBe(200);
+	expect(calls[1]).toMatchObject([
+		{ owner: "creator", session: "d".repeat(64), batch },
+		expect.anything(),
+	]);
+	expect((await action(true, twice, { ...batch, revision: 2 })).status).toBe(400);
+	expect((await action(true, one, { ...batch, owner: "other" })).status).toBe(400);
+	expect(observed).toEqual(
+		[1, 2].map((revision) => ["creator", { ...batch, revision, session: "d".repeat(64) }]),
+	);
+	expect(calls).toHaveLength(2);
 });
 
 test("more local files than Poyo.ai uploads in one request answer 400 uploads with the count", async () => {

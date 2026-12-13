@@ -40,6 +40,14 @@ export function uploadLineStatus(ahead?: number) {
 }
 
 export function activityStatus(item: ActivityItem, includeDetails = true) {
+	if ("batch" in item && includeDetails) {
+		const counts = Object.entries(item.counts)
+			.filter(([, n]) => n)
+			.map(([phase, n]) => `${n} ${phase}`);
+		if ("files" in item)
+			counts.unshift(`${activityStatus(item, false)} · file ${item.file}, copy ${item.copy}`);
+		return counts.join(" · ");
+	}
 	if ("dispatch" in item) {
 		const status = item.members.length ? `${item.members.length} active` : "Awaiting dispatch";
 		return `${status} · ${item.requests} ${item.requests === 1 ? "request" : "requests"}`;
@@ -93,7 +101,7 @@ export const dispatchAttempt = (name: string, id: string, position: number, atte
 export function activityAnnouncements(started: number) {
 	const phases = new Map<string, { stamp: string; observed: number }>();
 	const endings = new Map<string, number>();
-	return ({ items, recent }: Activity, now = Date.now()) => {
+	return ({ items, recent, recentUploads }: Activity, now = Date.now()) => {
 		const messages: string[] = [];
 		const cutoff = now - recentWindowMs;
 		for (const [key, time] of endings) if (time <= cutoff) endings.delete(key);
@@ -104,7 +112,23 @@ export function activityAnnouncements(started: number) {
 			phases.set(job, { stamp, observed: now });
 		}
 		for (const item of items) {
-			if ("dispatch" in item) {
+			if ("batch" in item) {
+				const label = `${item.name} batch ${item.batch.slice(0, 8)}`;
+				if ("files" in item)
+					phase(
+						`${item.batch}:${item.file}:${item.copy}`,
+						item.since,
+						`${label}, file ${item.file}, copy ${item.copy}`,
+						item.ahead !== null ? waitLabel.line : activityStatus(item, false),
+					);
+				for (const member of item.members)
+					phase(
+						member.job,
+						member.since,
+						`${label}, job ${member.position}`,
+						phaseLabel[member.phase],
+					);
+			} else if ("dispatch" in item) {
 				if (item.members.length) phases.delete(item.dispatch);
 				else
 					phase(
@@ -126,6 +150,14 @@ export function activityAnnouncements(started: number) {
 				phase(item.job, item.since, jobLabel(item.name, item.job), status);
 			}
 		}
+		for (const { batch, file, copy, time, outcome } of recentUploads ?? []) {
+			const key = `${batch}:${file}:${copy}:${time}`;
+			if (endings.has(key) || time < started) continue;
+			endings.set(key, time);
+			messages.push(
+				`Upload batch ${batch.slice(0, 8)}, file ${file}, copy ${copy}. Upload ${outcome}.`,
+			);
+		}
 		for (const ending of [...recent].reverse()) {
 			const key =
 				ending.phase === "stopped"
@@ -136,9 +168,11 @@ export function activityAnnouncements(started: number) {
 			const label =
 				ending.phase === "stopped"
 					? dispatchLabel(ending.name, ending.dispatch)
-					: ending.dispatch === undefined
-						? jobLabel(ending.name, ending.job)
-						: dispatchAttempt(ending.name, ending.dispatch, ending.position, ending.attempt);
+					: ending.batch
+						? `${ending.name} batch ${ending.batch.slice(0, 8)}, job ${ending.member}`
+						: ending.dispatch === undefined
+							? jobLabel(ending.name, ending.job)
+							: dispatchAttempt(ending.name, ending.dispatch, ending.position, ending.attempt);
 			const status =
 				ending.phase !== "stopped" && ending.saveFailure
 					? saveFailureLabel[ending.saveFailure]
@@ -147,4 +181,48 @@ export function activityAnnouncements(started: number) {
 		}
 		return messages.join(" ");
 	};
+}
+
+/** One shared file segment. A member can fill only its own measured segment. */
+export function activitySegments(item: ActivityItem) {
+	type Segment = { item?: ActivityItem; label?: string; done?: boolean };
+	const segments: Segment[] = [];
+	const live = activityFigure(item) !== null || ("confirming" in item && item.confirming);
+	if ("members" in item) {
+		if ("batch" in item && ("files" in item || item.hasUploads))
+			segments.push(
+				"files" in item && live
+					? { item, label: `${item.name} file ${item.file}, copy ${item.copy} upload` }
+					: {},
+			);
+		for (const member of item.members) {
+			if (
+				"kind" in item &&
+				"progress" in member &&
+				member.progress != null &&
+				member.phase === "tracking"
+			)
+				segments.push({
+					item: {
+						...member,
+						phase: "tracking",
+						kind: item.kind,
+						name: item.name,
+						provider: item.provider,
+					},
+					label: `${item.name} job ${member.position}`,
+				});
+			else segments.push({});
+		}
+	} else {
+		const stage =
+			item.phase === "saving" ? 2 : item.phase === "queued" || item.phase === "uploading" ? 0 : 1;
+		for (let index = ("files" in item) || item.hasUploads ? 0 : 1; index <= 2; index++)
+			segments.push(
+				index === stage && live
+					? { item, label: `${item.name} ${activityStatus(item)}` }
+					: { done: index < stage },
+			);
+	}
+	return segments;
 }

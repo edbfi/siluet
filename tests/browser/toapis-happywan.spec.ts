@@ -6,7 +6,8 @@ import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider
 import { happyWanClips } from "../fixtures/video/happywan";
 import { fileIdentity, writeTextFrameClip } from "../fixtures/video/text-frame-mp4";
 import { startStudio } from "./built-studio";
-import { claimOwner, connectProvider } from "./owner-session";
+import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { playAfterSeek, playsH264 } from "./saved-video-playback";
 import { test } from "./studio-test";
 
@@ -110,6 +111,40 @@ for (const [operation, ratio, mode, frames] of [
 			const review = await reviewing;
 			expect(review.ok()).toBe(true);
 			const reply = await review.json();
+			const input = review.request().postDataJSON();
+			expect(input).toEqual({
+				batch: {
+					composer: expect.stringMatching(/^[a-f0-9-]{36}$/),
+					revision: expect.any(Number),
+					attachments: [],
+				},
+				operationKey: {
+					provider: "toapis",
+					model,
+					route: "POST /v1/videos/generations",
+					operation,
+				},
+				draft: {
+					model,
+					operation,
+					prompt: prompt ? ` ${prompt} ` : "",
+					options: { duration: 45, resolution: "1080p", ratio, audio: true, watermark: false },
+					...(frames.length && { frames }),
+				},
+				count: 1,
+				retryLimit: 0,
+				acceptUnknown: false,
+			});
+			expect(reply.batch).toEqual({
+				position: 1,
+				status: [],
+				terms: {
+					batch: expect.stringMatching(/^[a-f0-9-]{36}$/),
+					revision: input.batch.revision,
+					requiresUploadConsent: false,
+					slots: [],
+				},
+			});
 			expect(reply.blockers).toEqual([]);
 			const labels = [
 				"Starting frame · first.example.com",
@@ -144,12 +179,31 @@ for (const [operation, ratio, mode, frames] of [
 			await expect(queue).toBeDisabled();
 			await total.check();
 			await expect(queue).toBeEnabled();
+			const accepted = {
+				...input,
+				batch: { ...input.batch, terms: reply.batch.terms, acceptUploadCost: false },
+				token: reply.token,
+				acceptUnknown: true,
+				acceptTerms: true,
+			};
+			if (operation === "text-to-video") {
+				for (const missing of [{ acceptUnknown: false }, { acceptTerms: false }]) {
+					const refused = await ownerRequest(page).post(`${origin}/video/queue`, {
+						headers: { origin },
+						data: { ...accepted, ...missing },
+					});
+					expect(refused.status()).toBe(400);
+					expect(await refused.json()).toEqual({ error: "invalid" });
+				}
+			}
 			expect(provider.bodies).toEqual([]);
 			const queuing = page.waitForResponse("**/video/queue");
 			await queue.click();
 			const queued = await queuing;
 			expect(queued.ok()).toBe(true);
+			expect(queued.request().postDataJSON()).toEqual(accepted);
 			const { jobId } = await queued.json();
+			await viewQueuedJob(page, jobId);
 			const job = page.locator(`#job-${jobId}`);
 			await expect(job.getByRole("link", { name: "Open saved video" })).toHaveAttribute(
 				"href",

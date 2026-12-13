@@ -5,6 +5,7 @@ import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 const model = "qwen-image-3.0";
@@ -121,7 +122,7 @@ test("Qwen negative prompt reviews, queues and saves a verified image for offlin
 			.all())
 			await consent.check();
 		await review.getByRole("button", { name: "Queue 1 request" }).click();
-		await expect(page).toHaveURL(/\/jobs/);
+		await viewQueuedJob(page);
 		const saved = page.getByRole("link", { name: "Open saved image" });
 		await expect(saved).toBeVisible({ timeout: 20_000 });
 		const path = await saved.getAttribute("href");

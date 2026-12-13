@@ -11,11 +11,17 @@ import { providerFixtureKeys, type startProviderFixtures } from "../fixtures/pro
 import { editedImagePath } from "../fixtures/reference-edit";
 import { type Outcome, withEditStudio } from "./edit-studio-fixture";
 import { ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 const gifEvidence = "verified on Poyo.ai for local GIF using recording-provider fixtures";
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 type ProviderRequests = ReturnType<typeof startProviderFixtures>["requests"];
+type GifReview = {
+	token: string;
+	batch: { terms: unknown };
+	files: { stage: StageDescriptor }[];
+};
 const providerPosts = (requests: ProviderRequests) =>
 	requests.filter(({ method, path }) => method === "POST" && !path.startsWith("/dns/"));
 async function stage(page: Page, origin: string, buffer: Buffer) {
@@ -65,6 +71,7 @@ test("Bria GIF admits one bounded reference and refuses neighboring keys at Revi
 			references: [{ kind: "file", stage: prepared.stage }],
 		};
 		const request = {
+			batch: { composer: crypto.randomUUID(), revision: 0, attachments: [crypto.randomUUID()] },
 			operationKey: briaWebpKey,
 			draft,
 			count: 1,
@@ -73,8 +80,12 @@ test("Bria GIF admits one bounded reference and refuses neighboring keys at Revi
 		};
 		const review = await post("/image/file-review", request);
 		expect(review.ok()).toBe(true);
-		const { token } = (await review.json()) as { token: string };
+		const { token, batch } = (await review.json()) as GifReview;
 		expect(token).toEqual(expect.any(String));
+		expect(batch.terms).toMatchObject({
+			requiresUploadConsent: false,
+			slots: [{ position: 1, copy: 1, transfer: "first" }],
+		});
 
 		const link = { kind: "url", url: "https://files.example.org/other.png" };
 		const refused = [
@@ -95,6 +106,7 @@ test("Bria GIF admits one bounded reference and refuses neighboring keys at Revi
 				(
 					await post("/image/file-queue", {
 						...candidate,
+						batch: { ...candidate.batch, terms: batch.terms, acceptUploadCost: false },
 						token,
 						acknowledgeD4: true,
 						acceptUnknown: true,
@@ -154,7 +166,7 @@ test("Bria GIF shows a pending and then declined attachment in the file slot", a
 			await expect(file).toHaveAccessibleDescription(/Sending to Siluet|Waiting for Siluet/);
 			await expect.soft(preview).toContainText(message);
 			await expect(page.locator("[data-studio-contract]")).toContainText(gifEvidence);
-			await expect(review).toHaveCount(0);
+			await expect(review).toBeEnabled();
 			await expect(preview.getByRole("img")).toHaveCount(0);
 		} finally {
 			reply.resolve();
@@ -272,7 +284,7 @@ test("Run again adopts a Bria GIF only after preparation succeeds", async ({ pag
 				const response = await queued;
 				expect(response.status()).toBe(200);
 				const { jobId } = await response.json();
-				await expect(page).toHaveURL(`${origin}/jobs#job-${jobId}`);
+				await viewQueuedJob(page, jobId);
 				return jobId as string;
 			}
 
@@ -285,6 +297,7 @@ test("Run again adopts a Bria GIF only after preparation succeeds", async ({ pag
 			await expect(model).toHaveValue("poyo:bria-rmbg-3.0");
 			await expect(file).toHaveValue("");
 			await attach(gifFilename);
+			await expect(file).toHaveAccessibleDescription(/Cleaned copy ready/);
 			await reviewGif();
 			const originalJob = await queueGif();
 			const job = page.locator(`#job-${originalJob}`);
@@ -353,7 +366,7 @@ test("Run again adopts a Bria GIF only after preparation succeeds", async ({ pag
 					await attach(freshName);
 					expect((await staged.promise).ok()).toBe(true);
 					await expect(file).toHaveAccessibleDescription(/Sending to Siluet|Waiting for Siluet/);
-					await expect(review).toHaveCount(0);
+					await expect(review).toBeEnabled();
 					if (action === "remove") {
 						await remove.click();
 						await expect(file).toHaveValue("");
@@ -400,6 +413,7 @@ test("Run again adopts a Bria GIF only after preparation succeeds", async ({ pag
 			expect(body.operationKey).toEqual(briaWebpKey);
 			const wrongGate = await post("/image/file-queue", {
 				...body,
+				batch: { ...body.batch, terms: terms.batch.terms, acceptUploadCost: false },
 				operationKey: { ...briaWebpKey, operation: "image-to-image" },
 				token: terms.token,
 				acknowledgeD4: true,
@@ -510,7 +524,7 @@ for (const { name, clean, outcome } of scenarios) {
 				await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
 				const response = await signed;
 				expect(response.ok()).toBe(true);
-				const { token, files, requiresConsent } = await response.json();
+				const { token, files, requiresConsent, batch } = await response.json();
 				await expect(contract).toContainText(gifEvidence);
 				const reviewed = response.request().postDataJSON();
 				const staged = files[0].stage;
@@ -555,12 +569,10 @@ for (const { name, clean, outcome } of scenarios) {
 					},
 				);
 				expect(removedResponse.status()).toBe(204);
-				const otherTerms = (await signedOther.json()) as {
-					token: string;
-					files: { stage: StageDescriptor }[];
-				};
+				const otherTerms = (await signedOther.json()) as GifReview;
 				const stale = await post("/image/file-queue", {
 					...otherReview,
+					batch: { ...otherReview.batch, terms: otherTerms.batch.terms, acceptUploadCost: false },
 					draft: {
 						...otherReview.draft,
 						references: [{ kind: "file", stage: otherTerms.files[0].stage }],
@@ -571,8 +583,10 @@ for (const { name, clean, outcome } of scenarios) {
 				});
 				expect(stale.status()).toBe(409);
 
+				const accepted = { ...reviewed.batch, terms: batch.terms, acceptUploadCost: false };
 				const refused = await post("/image/file-queue", {
 					...reviewed,
+					batch: accepted,
 					token,
 					acceptUnknown: true,
 				});
@@ -580,6 +594,7 @@ for (const { name, clean, outcome } of scenarios) {
 				const forged = { ...staged, digest: "0".repeat(64) };
 				const rejected = await post("/image/file-queue", {
 					...reviewed,
+					batch: accepted,
 					token,
 					acknowledgeD4: true,
 					acceptUnknown: true,
@@ -604,7 +619,7 @@ for (const { name, clean, outcome } of scenarios) {
 				const admitted = await queued;
 				const claim = await admitted.json();
 				expect(claim).toEqual({ jobId: expect.any(String) });
-				const jobsUrl = `${origin}/jobs#job-${encodeURIComponent(claim.jobId)}`;
+				const jobsUrl = `${origin}/jobs/${encodeURIComponent(claim.jobId)}`;
 				const job = page.getByRole("article");
 				const library = job.locator("[data-library]");
 				const open = job.getByRole("link", { name: "Open saved image" });
@@ -636,7 +651,7 @@ for (const { name, clean, outcome } of scenarios) {
 				if (interrupted) {
 					await expect.poll(() => requestsAtCrash).toBeDefined();
 				} else {
-					await expect(page).toHaveURL(jobsUrl);
+					await viewQueuedJob(page, claim.jobId);
 					const failedGets = failedTransfer ? [mediaGet, mediaGet, mediaGet] : [];
 					const failedStatuses = failedTransfer ? [503, 503, 503] : [];
 					if (missingLink || failedTransfer) {

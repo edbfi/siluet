@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { SetSummary } from "#lib/shared/gallery/image-set.ts";
-import { jobAnnouncement, jobUpdate, libraryText, matchesFilter } from "./presentation";
+import { jobAnnouncement, jobUpdate, libraryText } from "./presentation";
 
 type TestJob = Parameters<typeof jobUpdate>[0] & Parameters<typeof jobAnnouncement>[0];
 const completed: TestJob = {
@@ -26,30 +26,10 @@ const partial: SetSummary = {
 	],
 };
 
-test("Needs attention shows a failed attempt only when its request still needs help", () => {
-	const failed = { ...completed, state: "failed", library: "none" } as const;
-	expect(matchesFilter({ job: failed }, "attention", {})).toBe(true);
-	const dispatch = {
-		reason: "finished",
-		requests: [{ outcome: "successful", attempts: [failed, completed] }],
-	} as const;
-	expect(matchesFilter({ batch: dispatch }, "attention", {})).toBe(false);
-	const downloadFailed = { ...completed, library: "failed" } as const;
-	const pendingSave = {
-		...dispatch,
-		requests: [{ outcome: "successful", attempts: [failed, downloadFailed] }],
-	} as const;
-	expect(matchesFilter({ batch: pendingSave }, "attention", {})).toBe(true);
-});
-
-test("a partial save appears under Saved and Needs attention, with explicit retry state", () => {
+test("a partial save identifies missing images and retry progress", () => {
 	const job = { ...completed, set: partial };
 	expect(libraryText(job)).toBe("Saved 1 of 2");
 	expect(jobUpdate(job)).toBe("Gallery is missing 1 of 2 requested images");
-	expect(matchesFilter({ job }, "attention", {})).toBe(true);
-	expect(matchesFilter({ job }, "saved", {})).toBe(true);
-	expect(matchesFilter({ job }, "active", {})).toBe(false);
-	expect(matchesFilter({ job }, "active", { [job.id]: true })).toBe(true);
 	expect(libraryText({ ...job, library: "saving" }, { saved: 1, requested: 2 })).toBe(
 		"Saving 1 of 2",
 	);

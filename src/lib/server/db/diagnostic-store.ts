@@ -12,7 +12,9 @@ import {
 	severity,
 } from "../../shared/diagnostics/event";
 
+import type { CopyIndex } from "./diagnostic-copies";
 import {
+	logMembership,
 	readEvents,
 	reportAnchor,
 	reportableIds,
@@ -381,12 +383,14 @@ function storeOps(folder: string, state: { connection: Connection }) {
 			category,
 			provider,
 			job,
+			copies,
 			from,
 			to,
 			before,
 			after,
 			limit = 50,
 		}: EventFilters & {
+			copies?: CopyIndex;
 			before?: number;
 			after?: number;
 			limit?: number;
@@ -395,7 +399,7 @@ function storeOps(folder: string, state: { connection: Connection }) {
 			if (level !== undefined) filters.push(sql`level >= ${severity[level]}`);
 			if (category !== undefined) filters.push(sql`category = ${category}`);
 			if (provider !== undefined) filters.push(sql`provider = ${provider}`);
-			if (job !== undefined) filters.push(sql`job_id = ${job}`);
+			if (job !== undefined) filters.push(logMembership(job, copies));
 			if (from !== undefined) filters.push(sql`at >= ${from}`);
 			if (to !== undefined) filters.push(sql`at <= ${to}`);
 			const ascending = before === undefined && after !== undefined;
@@ -408,11 +412,15 @@ function storeOps(folder: string, state: { connection: Connection }) {
 				limit,
 			);
 		},
-		reportAnchor: (job: string | undefined, id?: number) => reportAnchor(state.connection, job, id),
-		reportableJobs: (jobs: string[]) => reportableJobs(state.connection, jobs),
-		reportableIds: (ids: number[]) => reportableIds(state.connection, ids),
-		reportTimeline: (anchor: StoredEvent & { id: number }, limit: number) =>
-			reportTimeline(state.connection, anchor, limit),
+		event: async (id: number) => (await readEvents(state.connection, sql`id = ${id}`, false, 1))[0],
+		reportAnchor: (copies: CopyIndex, job: string | undefined, id?: number) =>
+			reportAnchor(state.connection, copies, job, id),
+		reportableJobs: (copies: CopyIndex, jobs: string[]) =>
+			reportableJobs(state.connection, copies, jobs),
+		reportableIds: (copies: CopyIndex, ids: number[]) =>
+			reportableIds(state.connection, copies, ids),
+		reportTimeline: (copies: CopyIndex, anchor: StoredEvent & { id: number }, limit: number) =>
+			reportTimeline(state.connection, copies, anchor, limit),
 	};
 }
 

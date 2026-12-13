@@ -5,7 +5,8 @@ import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { h264Aac } from "../fixtures/video/mp4-boxes";
 import { startStudio } from "./built-studio";
-import { claimOwner, connectProvider } from "./owner-session";
+import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { playAfterSeek, seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
 
@@ -56,12 +57,51 @@ function museProvider(bytes: Buffer) {
 	};
 }
 
-async function reviewRequest(page: Page) {
+async function reviewRequest(page: Page, references?: string[]) {
 	const reviewing = page.waitForResponse("**/video/review");
 	await page.getByRole("button", { name: "Review request" }).click();
 	const reviewed = await reviewing;
 	expect(reviewed.ok()).toBe(true);
 	expect(await reviewed.text()).not.toMatch(privateData);
+	const input = reviewed.request().postDataJSON();
+	const reply = await reviewed.json();
+	const operation = references ? "image-reference-to-video" : "text-to-video";
+	expect(input).toEqual({
+		batch: {
+			composer: expect.stringMatching(/^[a-f0-9-]{36}$/),
+			revision: expect.any(Number),
+			attachments: [],
+		},
+		operationKey: { provider: "toapis", model, route: "POST /v1/videos/generations", operation },
+		draft: {
+			model,
+			operation,
+			prompt: ` ${prompt} `,
+			options: references
+				? { duration: 2, aspect_ratio: "3:2" }
+				: { duration: 10, aspect_ratio: "16:9" },
+			...(references && { references }),
+		},
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+	});
+	expect(reply.batch).toEqual({
+		position: 1,
+		status: [],
+		terms: {
+			batch: expect.stringMatching(/^[a-f0-9-]{36}$/),
+			revision: input.batch.revision,
+			requiresUploadConsent: false,
+			slots: [],
+		},
+	});
+	const accepted = {
+		...input,
+		batch: { ...input.batch, terms: reply.batch.terms, acceptUploadCost: false },
+		token: reply.token,
+		acceptUnknown: true,
+	};
 	const panel = page.getByRole("region", { name: "Review", exact: true });
 	await expect(panel).toContainText("ToAPIs does not document disable_nsfw");
 	await expect(panel).toContainText("metadata.nsfw_check");
@@ -76,7 +116,7 @@ async function reviewRequest(page: Page) {
 	await panel.getByText("Outgoing request", { exact: true }).click();
 	const preview = panel.locator("pre");
 	await expect(preview).toBeVisible();
-	return { panel, queue, body: JSON.parse((await preview.textContent()) ?? "") };
+	return { panel, queue, accepted, body: JSON.parse((await preview.textContent()) ?? "") };
 }
 
 test("Muse Video reviews text, then saves one ordered reference request and reopens it offline", async ({
@@ -114,20 +154,22 @@ test("Muse Video reviews text, then saves one ordered reference request and reop
 		const fields = { model, prompt, resolution: "720p", n: 1, disable_nsfw: false };
 		const correlation = "[Siluet assigns a correlation ID at Queue]";
 
-		await test.step("Text starts at 10 seconds and 16:9 with no reference slots", async () => {
-			await page.getByRole("radio", { name: "Text to video", exact: true }).check();
-			await expect(page.getByRole("group", { name: "Reference images" })).toHaveCount(0);
-			await expect(duration).toHaveValue("10");
-			await expect(ratio("16:9")).toBeChecked();
-			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(` ${prompt} `);
-			const text = await reviewRequest(page);
-			expect(text.body).toEqual({
-				...fields,
-				duration: 10,
-				aspect_ratio: "16:9",
-				client_business_id: correlation,
+		const textRequest =
+			await test.step("Text starts at 10 seconds and 16:9 with no reference slots", async () => {
+				await page.getByRole("radio", { name: "Text to video", exact: true }).check();
+				await expect(page.getByRole("group", { name: "Reference images" })).toHaveCount(0);
+				await expect(duration).toHaveValue("10");
+				await expect(ratio("16:9")).toBeChecked();
+				await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(` ${prompt} `);
+				const text = await reviewRequest(page);
+				expect(text.body).toEqual({
+					...fields,
+					duration: 10,
+					aspect_ratio: "16:9",
+					client_business_id: correlation,
+				});
+				return text.accepted;
 			});
-		});
 
 		await page.getByRole("radio", { name: "Guide with reference images" }).check();
 		await expect(page.getByRole("button", { name: "Queue 1 request" })).toHaveCount(0);
@@ -144,7 +186,7 @@ test("Muse Video reviews text, then saves one ordered reference request and reop
 			await references.getByRole("textbox", { name: `Reference image ${index + 1}` }).fill(url);
 		}
 		await references.getByRole("button", { name: "Move up reference image 2" }).click();
-		const { panel, queue, body } = await reviewRequest(page);
+		const { panel, queue, body, accepted } = await reviewRequest(page, [first, second, first]);
 		await expect(
 			panel.getByRole("list", { name: "Reference images" }).getByRole("listitem"),
 		).toHaveText([
@@ -165,12 +207,22 @@ test("Muse Video reviews text, then saves one ordered reference request and reop
 			],
 			client_business_id: correlation,
 		});
+		const submit = (data: typeof accepted) =>
+			ownerRequest(page).post(`${origin}/video/queue`, { headers: { origin }, data });
+		expect(accepted.batch.composer).toBe(textRequest.batch.composer);
+		expect(accepted.batch.revision).toBeGreaterThan(textRequest.batch.revision);
+		expect((await submit(textRequest)).status()).toBe(409);
+		const modified = { ...accepted.draft, references: [second, first, first] };
+		expect((await submit({ ...accepted, draft: modified })).status()).toBe(400);
+		expect((await submit({ ...accepted, acceptUnknown: false })).status()).toBe(400);
 		expect(provider.bodies).toEqual([]);
 		const queuing = page.waitForResponse("**/video/queue");
 		await queue.click();
 		const queued = await queuing;
 		expect(queued.ok()).toBe(true);
+		expect(queued.request().postDataJSON()).toEqual(accepted);
 		const { jobId } = await queued.json();
+		await viewQueuedJob(page, jobId);
 		const job = page.locator(`#job-${jobId}`);
 		const gallery = `/gallery/${jobId}`;
 		await expect(job.getByRole("link", { name: "Open saved video" })).toHaveAttribute(
@@ -195,6 +247,10 @@ test("Muse Video reviews text, then saves one ordered reference request and reop
 		provider.goOffline();
 		server = await startStudio(directory, port, false, env, build);
 		await page.goto(origin + gallery);
+		ownerRequest(page).reset();
+		const replay = await submit(accepted);
+		expect(replay.status()).toBe(200);
+		expect(await replay.json()).toEqual({ jobId });
 		const video = page.getByLabel("Saved video playback");
 		await expect(video).toBeVisible();
 		expect(await page.content()).not.toMatch(privateHosts);

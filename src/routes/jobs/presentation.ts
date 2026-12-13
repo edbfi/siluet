@@ -1,10 +1,9 @@
+import type { JobSummary } from "#lib/server/services/jobs/summary.ts";
 import { dispatchAttempt, jobLabel, uploadLineStatus } from "#lib/shared/activity/presentation.ts";
 import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
-import type { PageData } from "./$types";
 import { fileStateLabel } from "./file-state";
 
-export type Job = PageData["jobs"][number];
-type Batch = PageData["batches"][number];
+export type Job = JobSummary;
 
 export const outcomeLabels = {
 	unsent: "Not submitted",
@@ -23,6 +22,12 @@ export const stopReasons = {
 	interrupted: "Dispatch was interrupted.",
 	cooldown: "The provider cooldown exceeded the dispatch window.",
 };
+export const walletReasons = {
+	missing: "A balance reading is missing.",
+	overlap: "Other jobs may have overlapped this attempt.",
+	uncertain: "The submission outcome is uncertain.",
+	"upload-uncertain": "An upload attempt had an uncertain outcome.",
+};
 const states = {
 	unsent: "Not submitted",
 	submitting: "Submitting",
@@ -39,56 +44,13 @@ export const filters = [
 	["attention", "Needs attention"],
 	["saved", "Saved"],
 ] as const;
-type Filter = (typeof filters)[number][0];
-type FilterJob = Pick<Job, "id" | "tracking" | "state" | "library" | "set">;
-type FilterBatch = Pick<Batch, "reason"> & {
-	requests: readonly {
-		outcome: Batch["requests"][number]["outcome"];
-		attempts: readonly FilterJob[];
-	}[];
-};
-
-export function matchesFilter(
-	row: { job: FilterJob } | { batch: FilterBatch },
-	selected: Filter,
-	retrying: Readonly<Record<string, true>>,
-) {
-	if (selected === "all") return true;
-	if ("job" in row) return matches(row.job, selected, !!retrying[row.job.id]);
-	return row.batch.requests.some((request) => {
-		if (selected === "saved") return request.attempts.some((job) => job.library === "saved");
-		if (selected === "active" && request.outcome === "pending" && !row.batch.reason) return true;
-		if (selected === "active")
-			return request.attempts.some((job) => matches(job, selected, !!retrying[job.id]));
-		if (["uncertain", "paused", "unsent", "failed", "rejected"].includes(request.outcome))
-			return true;
-		// A superseded attempt stays in history. A successful request can still need help saving.
-		return request.attempts.some(
-			(job) => job.state === "completed" && matches(job, selected, !!retrying[job.id]),
-		);
-	});
-}
-
-export function active(job: FilterJob, retrying: boolean) {
+export function active(job: Job, retrying: boolean) {
 	return (
 		job.tracking === "automatic" ||
 		job.state === "submitting" ||
 		job.library === "waiting" ||
 		job.library === "saving" ||
 		retrying
-	);
-}
-
-function matches(job: FilterJob, filter: Exclude<Filter, "all">, retrying: boolean) {
-	if (filter === "saved") return job.library === "saved";
-	if (filter === "active") return active(job, retrying);
-	return (
-		job.tracking === "paused" ||
-		["unknown", "failed", "rejected", "unsent"].includes(job.state) ||
-		["unavailable", "unsupported", "webm", "failed", "expired", "needs-key", "paused"].includes(
-			job.library,
-		) ||
-		!!(job.set && job.set.saved < job.set.requested)
 	);
 }
 
@@ -134,7 +96,13 @@ export function libraryText(job: LibraryJob, progress?: { saved: number; request
 
 export function stateText(job: OutcomeJob) {
 	if (job.throttled && job.batchId) return "Not admitted · throttled";
-	if (job.filePhase === "waiting") return uploadLineStatus(job.ahead);
+	if (job.filePhase === "waiting") {
+		if (job.file?.slots.some(({ assignment: c }) => c?.grantedTo && c.settledAt === null))
+			return "Waiting for this batch’s upload";
+		return uploadLineStatus(job.ahead);
+	}
+	if (job.filePhase === "unsent" && job.file?.slots.some((slot) => slot.assignment))
+		return job.video ? "Video not sent" : "Edit not sent";
 	return (
 		(job.filePhase && fileStateLabel(job.filePhase, job.file?.slots ?? [], job.video)) ??
 		states[job.state]

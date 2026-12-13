@@ -4,6 +4,7 @@ import { localFilenameMarker, localImageMarker, markedFile } from "../fixtures/l
 import { signedReference } from "../fixtures/reference-edit";
 import { chooseUrl, prompt, withEditStudio } from "./edit-studio-fixture";
 import { ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 test("wan-2.7-image edits with a URL and a local PNG in order: one upload, one POST, a verified Save and an offline reopen", async ({
@@ -42,7 +43,7 @@ test("wan-2.7-image edits with a URL and a local PNG in order: one upload, one P
 				.getByRole("checkbox", { name: "I accept the unknown cost of this request." })
 				.check();
 			await queue.press("Enter");
-			await expect(page).toHaveURL(/\/jobs/);
+			await viewQueuedJob(page);
 			const open = page.getByRole("article").getByRole("link", { name: "Open saved image" });
 			await expect(open).toBeVisible({ timeout: 30_000 });
 			// One upload for slot 2, and one POST with the URL first and the hosted upload second.

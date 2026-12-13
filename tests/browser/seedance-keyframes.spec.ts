@@ -8,6 +8,7 @@ import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider
 import { seedanceProvider } from "../fixtures/seedance-provider";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
 
@@ -120,7 +121,7 @@ test("URL keyframes review by keyboard, queue once, save automatically and reope
 			const two = await reviewed(page);
 			expect(two.frames).toEqual([`Starting frame · ${frameHost}`, `Ending frame · ${frameHost}`]);
 			expect(two.blockers).toEqual([]);
-			await expect(page.getByText("One clip, zero retries, zero uploads")).toBeVisible();
+			await expect(page.getByText("One clip, zero retries, zero new uploads")).toBeVisible();
 			await expect(page.getByText("1 potentially billable submission")).toBeVisible();
 			await expect(page.getByText(/MP4 files up to 30 seconds, the provider's/)).toBeVisible();
 			await expect(frameList.getByText(`Ending frame · ${frameHost}`)).toBeVisible();
@@ -146,7 +147,7 @@ test("URL keyframes review by keyboard, queue once, save automatically and reope
 		await queue.press("Enter");
 		const { jobId } = await (await queued).json();
 		expect(token).not.toBe("");
-		await expect(page).toHaveURL(`${origin}/jobs#job-${jobId}`);
+		await viewQueuedJob(page, jobId);
 		const job = page.locator(`#job-${jobId}`);
 		await expect(job.getByText(/First and last frame/)).toBeVisible();
 		await expect(job.getByText("Completed", { exact: true })).toBeVisible({ timeout: 25_000 });

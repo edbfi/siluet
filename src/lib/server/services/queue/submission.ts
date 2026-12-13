@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { derivedWording } from "../../../shared/image-studio/catalog-review";
 import type { DerivedWording } from "../../../shared/image-studio/derived-review";
@@ -45,6 +44,7 @@ import {
 	derivedRows,
 	resolveDerived,
 } from "./derived";
+import { createQueueDrafts, type Editor, type QueueDrafts } from "./draft-queue";
 import { positionedContractFor } from "./positioned-contract";
 import type { LiveRequest } from "./request";
 import { batchDisclosureVersion, reviewBinding } from "./review-binding";
@@ -78,6 +78,7 @@ export type DerivedQueueOptions = {
 	readonly record?: RecordEvent;
 	/** Saves each new claim's prompt, and stops admission at shutdown. */
 	readonly prompts?: PromptClaims;
+	readonly drafts?: QueueDrafts;
 };
 
 const inventoryOrigin = seedreamRoutes.toapis.origin;
@@ -100,6 +101,7 @@ export async function createSubmissionQueue(
 		manualPins,
 		record,
 		prompts,
+		drafts,
 	}: DerivedQueueOptions = {},
 ) {
 	const { dispatch, dispatchBatch } =
@@ -112,6 +114,17 @@ export async function createSubmissionQueue(
 		discloseZImage,
 		manualPins,
 	);
+	const members = createQueueDrafts(installation, digest, drafts, now);
+	const shippedDraft = (live: LiveRequest, credentialRevision: number) => ({
+		...live.entry.key,
+		body: live.request.body,
+		credentialRevision,
+		contract: live.entry.profile,
+	});
+	const catalogDraft = (
+		{ row, request }: NonNullable<ReturnType<typeof resolveDerived>>,
+		credentialRevision: number,
+	) => ({ ...row.key, body: request.body, credentialRevision, contract: row.contract });
 	// Image Reviews bind no D4 wording yet, so only a declared row can queue here.
 	const blocked = (live: LiveRequest) =>
 		live.replayOnly || queueEvidenceProblem(live.entry.evidence, live.entry.key.provider) !== null;
@@ -130,8 +143,13 @@ export async function createSubmissionQueue(
 		);
 		return { access, skipped: false };
 	}
-	async function reviewShipped(owner: string, live: LiveRequest, automatic = true) {
-		if (blocked(live)) return invalid;
+	async function reviewShipped(
+		owner: string,
+		live: LiveRequest,
+		editor?: Editor,
+		automatic = true,
+	) {
+		if (blocked(live) || (editor && (live.count !== 1 || live.retryLimit !== 0))) return invalid;
 		const provider = live.input.provider;
 		const [saved, feeds] = await Promise.all([
 			credential(provider, undefined, imageCredentialAccess(provider, live.input.model)),
@@ -149,13 +167,13 @@ export async function createSubmissionQueue(
 		);
 		const line = evidence && accessLine(evidence.access, live.input.model, evidence.skipped);
 		const id = crypto.randomUUID();
-		return {
+		return members.issue(owner, editor, shippedDraft(live, saved.revision), {
 			token: [id, terms, signature(id, terms, owner, live)].join("."),
 			...display,
 			acceptUnknown: false,
 			access: line && { state: line.state, text: line.text },
 			blockers: line && !line.queues ? [line.text] : [],
-		};
+		});
 	}
 
 	const derivedBlocked = (row: ReadQueueRow, bound: DerivedWording) =>
@@ -167,7 +185,12 @@ export async function createSubmissionQueue(
 			imageCredentialAccess(live.key.provider, live.key.model),
 		);
 
-	async function reviewDerived(owner: string, live: DerivedLiveRequest, automatic = true) {
+	async function reviewDerived(
+		owner: string,
+		live: DerivedLiveRequest,
+		editor?: Editor,
+		automatic = true,
+	) {
 		const resolved = resolveDerived(live, rows, contracts);
 		if (!resolved) return invalid;
 		const bound = wording(resolved.row, live.draft.options);
@@ -190,7 +213,7 @@ export async function createSubmissionQueue(
 			access,
 		);
 		const id = crypto.randomUUID();
-		return {
+		return members.issue(owner, editor, catalogDraft(resolved, saved.revision), {
 			token: [id, terms, derivedSignature(id, terms, owner, live)].join("."),
 			...display,
 			acceptUnknown: false,
@@ -200,7 +223,7 @@ export async function createSubmissionQueue(
 			}),
 			// A closed-absent row queues only with its own acknowledgement beside any consent.
 			requiresAcknowledgement: requiresAcknowledgement(resolved.row.d4),
-		};
+		});
 	}
 
 	/**
@@ -208,16 +231,18 @@ export async function createSubmissionQueue(
 	 * after a re-pin removed or narrowed its row. Only a new claim resolves the current row,
 	 * rebuilds and re-validates the body, and requires the reviewed terms.
 	 */
-	async function submitDerived(owner: string, input: DerivedLiveRequest) {
+	async function submitDerived(owner: string, input: DerivedLiveRequest, editor?: Editor) {
 		const live = structuredClone(input);
 		const match = typeof live.token === "string" && tokenFormat.exec(live.token);
 		if (!match) return invalid;
 		const [, id, terms, signed] = match;
-		if (
-			!timingSafeEqual(Buffer.from(signed), Buffer.from(derivedSignature(id, terms, owner, live)))
-		)
-			return invalid;
-		const binding = acceptedBinding(digest, signed, live.acceptUnknown, live.acknowledgeD4);
+		const binding = members.verify(
+			editor,
+			signed,
+			derivedSignature(id, terms, owner, live),
+			acceptedBinding(digest, signed, live.acceptUnknown, live.acknowledgeD4),
+		);
+		if (!binding) return invalid;
 		const existing = sql`SELECT binding FROM image_job WHERE id=${id}`;
 		const replay = (row: { binding: string }) =>
 			row.binding === binding ? { jobId: id } : invalid;
@@ -233,63 +258,58 @@ export async function createSubmissionQueue(
 		const [saved, feeds] = await Promise.all([derivedCredential(live), loadFeeds(now())]);
 		const ticket = prompts?.enter();
 		if (ticket === null) return closing;
-		const claimed = await installation
-			.use((db) =>
-				db.transaction(
-					async (tx) => {
-						const concurrent = await tx.get<{ binding: string }>(existing);
-						if (concurrent) return replay(concurrent);
-						if (!saved) return stale;
-						const current = await tx.get<{
-							revision: number;
-						}>(sql`SELECT c.revision FROM provider_credential c
+		const claimed = await members
+			.claim(owner, editor, id, catalogDraft(resolved, saved?.revision ?? 0), async (tx) => {
+				const concurrent = await tx.get<{ binding: string }>(existing);
+				if (concurrent) return replay(concurrent);
+				if (!saved) return stale;
+				const current = await tx.get<{
+					revision: number;
+				}>(sql`SELECT c.revision FROM provider_credential c
 						WHERE c.provider=${live.key.provider} AND c.ciphertext IS NOT NULL AND ${credentialPermitsImage(live.key.model)}`);
-						if (current?.revision !== saved.revision) return stale;
-						const time = now();
-						const access =
-							live.key.provider === "toapis"
-								? await inventoryAccess(
-										tx,
-										{
-											origin: inventoryOrigin,
-											scope: "image",
-											key: live.key,
-											readable: saved.revision,
-										},
-										time,
-									)
-								: null;
-						if (access && !accessQueues(access)) return stale;
-						const reviewed = derivedTerms(
-							{ ...live, row },
-							request,
-							bound,
-							feeds,
-							saved.revision,
-							time,
-							access,
+				if (current?.revision !== saved.revision) return stale;
+				const time = now();
+				const access =
+					live.key.provider === "toapis"
+						? await inventoryAccess(
+								tx,
+								{
+									origin: inventoryOrigin,
+									scope: "image",
+									key: live.key,
+									readable: saved.revision,
+								},
+								time,
+							)
+						: null;
+				if (access && !accessQueues(access)) return stale;
+				const reviewed = derivedTerms(
+					{ ...live, row },
+					request,
+					bound,
+					feeds,
+					saved.revision,
+					time,
+					access,
+				);
+				if (reviewed.terms !== terms) return stale;
+				if (reviewed.requiresConsent && !live.acceptUnknown) return invalid;
+				const until = await nextProviderStart(tx, live.key.provider, "submit", time);
+				if (until > time) return { error: "cooldown" as const, until };
+				const positioned = positionedContractFor(request);
+				const contract = positioned
+					? JSON.stringify(positioned)
+					: imageJobContract(
+							row.key,
+							row.contract,
+							derivedImageFormat(request),
+							undefined,
+							derivedImageCount(request),
 						);
-						if (reviewed.terms !== terms) return stale;
-						if (reviewed.requiresConsent && !live.acceptUnknown) return invalid;
-						const until = await nextProviderStart(tx, live.key.provider, "submit", time);
-						if (until > time) return { error: "cooldown" as const, until };
-						const positioned = positionedContractFor(request);
-						const contract = positioned
-							? JSON.stringify(positioned)
-							: imageJobContract(
-									row.key,
-									row.contract,
-									derivedImageFormat(request),
-									undefined,
-									derivedImageCount(request),
-								);
-						await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,contract)
+				await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,contract)
 						VALUES(${id},${binding},${live.key.provider},${saved.revision},${JSON.stringify(reviewed.quote)},${Number(live.acceptUnknown)},'submitting',${time},${row.key.model},${row.key.operation},${time + imagePollWindowMs[live.key.provider]},${contract})`);
-						return { key: saved.key, storage: prompts && (await readPromptStorageIn(tx)) };
-					},
-					{ behavior: "immediate" },
-				),
-			)
+				return { key: saved.key, storage: prompts && (await readPromptStorageIn(tx)) };
+			})
 			// The save is queued before the claim leaves admission, so shutdown drains it.
 			.then((result) => {
 				if ("storage" in result && result.storage)
@@ -301,42 +321,68 @@ export async function createSubmissionQueue(
 			.finally(() => ticket?.leave());
 		if (!("key" in claimed) || claimed.key === undefined) {
 			if (!("error" in claimed) || claimed.error !== "stale") return claimed;
-			const fresh = await reviewDerived(owner, live, false);
+			const fresh = await reviewDerived(owner, live, editor, false);
 			return "token" in fresh ? { error: "stale" as const, review: fresh } : stale;
 		}
 		// Only the transaction that inserted the job can dispatch.
-		await dispatch(id, live.key.provider, claimed.key, request);
+		await members.dispatch(id, () => dispatch(id, live.key.provider, claimed.key, request));
 		return { jobId: id };
 	}
 
-	function review(owner: string, live: DerivedLiveRequest): ReturnType<typeof reviewDerived>;
-	function review(owner: string, live: LiveRequest): ReturnType<typeof reviewShipped>;
+	function review(
+		owner: string,
+		live: DerivedLiveRequest,
+		editor?: Editor,
+	): ReturnType<typeof reviewDerived>;
+	function review(
+		owner: string,
+		live: LiveRequest,
+		editor?: Editor,
+	): ReturnType<typeof reviewShipped>;
 	function review(
 		owner: string,
 		live: LiveRequest | DerivedLiveRequest,
+		editor?: Editor,
 	): ReturnType<typeof reviewDerived> | ReturnType<typeof reviewShipped>;
-	function review(owner: string, live: LiveRequest | DerivedLiveRequest) {
-		return "derived" in live ? reviewDerived(owner, live) : reviewShipped(owner, live);
+	function review(owner: string, live: LiveRequest | DerivedLiveRequest, editor?: Editor) {
+		return "derived" in live
+			? reviewDerived(owner, live, editor)
+			: reviewShipped(owner, live, editor);
 	}
-	function submit(owner: string, live: DerivedLiveRequest): ReturnType<typeof submitDerived>;
-	function submit(owner: string, live: LiveRequest): ReturnType<typeof submitShipped>;
+	function submit(
+		owner: string,
+		live: DerivedLiveRequest,
+		editor?: Editor,
+	): ReturnType<typeof submitDerived>;
+	function submit(
+		owner: string,
+		live: LiveRequest,
+		editor?: Editor,
+	): ReturnType<typeof submitShipped>;
 	function submit(
 		owner: string,
 		live: LiveRequest | DerivedLiveRequest,
+		editor?: Editor,
 	): ReturnType<typeof submitDerived> | ReturnType<typeof submitShipped>;
-	function submit(owner: string, live: LiveRequest | DerivedLiveRequest) {
-		return "derived" in live ? submitDerived(owner, live) : submitShipped(owner, live);
+	function submit(owner: string, live: LiveRequest | DerivedLiveRequest, editor?: Editor) {
+		return "derived" in live
+			? submitDerived(owner, live, editor)
+			: submitShipped(owner, live, editor);
 	}
-	return { review, submit };
+	return { observe: members.observe, review, submit };
 
-	async function submitShipped(owner: string, input: LiveRequest) {
+	async function submitShipped(owner: string, input: LiveRequest, editor?: Editor) {
 		const live = structuredClone(input);
 		const match = typeof live.token === "string" && tokenFormat.exec(live.token);
 		if (!match) return invalid;
 		const [, id, terms, signed] = match;
-		if (!timingSafeEqual(Buffer.from(signed), Buffer.from(signature(id, terms, owner, live))))
-			return invalid;
-		const binding = digest("accepted-v1", signed, live.acceptUnknown);
+		const binding = members.verify(
+			editor,
+			signed,
+			signature(id, terms, owner, live),
+			digest("accepted-v1", signed, live.acceptUnknown),
+		);
+		if (!binding) return invalid;
 		const batch = live.count !== 1 || live.retryLimit !== 0;
 		const existing = batch
 			? sql`SELECT binding FROM image_batch WHERE id=${id}`
@@ -346,7 +392,7 @@ export async function createSubmissionQueue(
 		// An accepted Review keeps its original binding when disclosures or credentials change.
 		const prior = await installation.use((db) => db.get<{ binding: string }>(existing));
 		if (prior) return replay(prior);
-		if (blocked(live)) return invalid;
+		if (blocked(live) || (editor && (live.count !== 1 || live.retryLimit !== 0))) return invalid;
 
 		const provider = live.input.provider;
 		const [saved, feeds] = await Promise.all([
@@ -355,70 +401,66 @@ export async function createSubmissionQueue(
 		]);
 		const ticket = prompts?.enter();
 		if (ticket === null) return closing;
-		const claimed = await installation
-			.use((db) =>
-				db.transaction(
-					async (tx) => {
-						const concurrent = await tx.get<{ binding: string }>(existing);
-						if (concurrent) return replay(concurrent);
-						if (!saved) return stale;
-						const current = await tx.get<{
-							revision: number;
-						}>(sql`SELECT c.revision FROM provider_credential c
+		const draft = batch ? null : shippedDraft(live, saved?.revision ?? 0);
+		const claimed = await members
+			.claim(owner, editor, id, draft, async (tx) => {
+				const concurrent = await tx.get<{ binding: string }>(existing);
+				if (concurrent) return replay(concurrent);
+				if (!saved) return stale;
+				const current = await tx.get<{
+					revision: number;
+				}>(sql`SELECT c.revision FROM provider_credential c
 					WHERE c.provider=${provider} AND c.ciphertext IS NOT NULL AND ${credentialPermitsImage(live.input.model)}`);
-						if (current?.revision !== saved.revision) return stale;
-						const time = now();
-						// A ToAPIs claim re-reads its access in this transaction: only a fresh listing,
-						// or the frozen exception before any snapshot, queues.
-						const access: ModelAccess | null =
-							provider === "toapis"
-								? await inventoryAccess(
-										tx,
-										{
-											origin: inventoryOrigin,
-											scope: "image",
-											key: live.entry.key,
-											readable: saved.revision,
-										},
-										time,
-									)
-								: null;
-						if (access && !accessQueues(access)) return stale;
-						const reviewed = reviewTerms(live, feeds, saved.revision, time, access);
-						if (reviewed.terms !== terms) return stale;
-						if (reviewed.requiresConsent && !live.acceptUnknown) return invalid;
-						if (batch) {
-							if (!dispatchBatch || live.entry.modelId !== "seedream-5.5") return invalid;
-							await tx.run(sql`INSERT INTO image_batch(id,binding,provider,revision,quote,accepted_unknown,model,operation,
+				if (current?.revision !== saved.revision) return stale;
+				const time = now();
+				// A ToAPIs claim re-reads its access in this transaction: only a fresh listing,
+				// or the frozen exception before any snapshot, queues.
+				const access: ModelAccess | null =
+					provider === "toapis"
+						? await inventoryAccess(
+								tx,
+								{
+									origin: inventoryOrigin,
+									scope: "image",
+									key: live.entry.key,
+									readable: saved.revision,
+								},
+								time,
+							)
+						: null;
+				if (access && !accessQueues(access)) return stale;
+				const reviewed = reviewTerms(live, feeds, saved.revision, time, access);
+				if (reviewed.terms !== terms) return stale;
+				if (reviewed.requiresConsent && !live.acceptUnknown) return invalid;
+				if (batch) {
+					if (!dispatchBatch || live.entry.modelId !== "seedream-5.5") return invalid;
+					await tx.run(sql`INSERT INTO image_batch(id,binding,provider,revision,quote,accepted_unknown,model,operation,
 								terms_digest,disclosure_version,request_count,retry_limit,created_at,deadline)
 								VALUES(${id},${binding},${provider},${saved.revision},${JSON.stringify(reviewed.quote)},${Number(live.acceptUnknown)},
 								${live.input.model},${live.input.operation},${terms},${batchDisclosureVersion},${live.count},${live.retryLimit},${time},${time + 120_000})`);
-						} else {
-							const until = await nextProviderStart(tx, provider, "submit", time);
-							if (until > time) return { error: "cooldown" as const, until };
-							// A Poyo.ai image job recovers from its stored contract; ToAPIs keeps the shipped path.
-							const contract =
-								provider === "poyo"
-									? imageJobContract(
-											live.entry.key,
-											null,
-											"outputFormat" in live.input ? live.input.outputFormat : undefined,
-										)
-									: null;
-							await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,contract)
+				} else {
+					const until = await nextProviderStart(tx, provider, "submit", time);
+					if (until > time) return { error: "cooldown" as const, until };
+					// A Poyo.ai image job recovers from its stored contract; ToAPIs keeps the shipped path.
+					const contract =
+						provider === "poyo"
+							? imageJobContract(
+									live.entry.key,
+									null,
+									"outputFormat" in live.input ? live.input.outputFormat : undefined,
+								)
+							: null;
+					await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,contract)
 					VALUES(${id},${binding},${provider},${saved.revision},${JSON.stringify(reviewed.quote)},${Number(live.acceptUnknown)},'submitting',${time},${live.input.model},${live.entry.key.operation},${time + imagePollWindowMs[provider]},${contract})`);
-						}
-						return {
-							key: saved.key,
-							revision: saved.revision,
-							deadline: time + 120_000,
-							access,
-							storage: prompts && (await readPromptStorageIn(tx)),
-						};
-					},
-					{ behavior: "immediate" },
-				),
-			)
+				}
+				return {
+					key: saved.key,
+					revision: saved.revision,
+					deadline: time + 120_000,
+					access,
+					storage: prompts && (await readPromptStorageIn(tx)),
+				};
+			})
 			// A single job and a live batch save under the claim's ID, before the claim leaves
 			// admission. A batch's count and retry limit are outside the body, so outside the draft.
 			.then((result) => {
@@ -435,7 +477,7 @@ export async function createSubmissionQueue(
 			.finally(() => ticket?.leave());
 		if (!("key" in claimed) || claimed.key === undefined) {
 			if (!("error" in claimed) || claimed.error !== "stale") return claimed;
-			const fresh = await reviewShipped(owner, live, false);
+			const fresh = await reviewShipped(owner, live, editor, false);
 			return "token" in fresh ? { error: "stale" as const, review: fresh } : stale;
 		}
 		// Only the transaction that inserted the job can dispatch.
@@ -463,7 +505,7 @@ export async function createSubmissionQueue(
 						reviewTerms(live, feeds, claimed.revision, now(), claimed.access).terms === terms;
 				},
 			}).catch(reportInterruption);
-		} else await dispatch(id, provider, claimed.key, live.request);
+		} else await members.dispatch(id, () => dispatch(id, provider, claimed.key, live.request));
 		return { jobId: id };
 	}
 }

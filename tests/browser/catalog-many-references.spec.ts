@@ -4,8 +4,9 @@ import sharp from "sharp";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
 import { markedFile, rotatedJpeg } from "../fixtures/local-image";
 import { editedPng, signedReference } from "../fixtures/reference-edit";
-import { prompt, withEditStudio } from "./edit-studio-fixture";
+import { prompt, uploadConsent, withEditStudio } from "./edit-studio-fixture";
 import { ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 // More than 10 Poyo.ai references on the built app (G6b): minimax-h3-image's 16 ordered slots and
@@ -330,9 +331,14 @@ test("a local source and a rotated local guide: role names in preview, disclosur
 			),
 		).toBeVisible();
 		expect(fixtures.uploads).toHaveLength(0);
-		// Queued for real, Jobs names each slot by role.
+		// A fresh claim after the refused Retry requires a new Review and consent.
+		await expect(retry).toHaveCount(0);
+		await expect(queue).toBeDisabled();
+		await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
+		await review.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
+		await review.getByRole("checkbox", { name: /unknown cost of this request/ }).check();
 		await queue.press("Enter");
-		await expect(page).toHaveURL(/\/jobs/);
+		await viewQueuedJob(page);
 		const job = page.getByRole("article").first();
 		await expect(job.getByRole("link", { name: "Open saved image" })).toBeVisible({
 			timeout: 30_000,
@@ -438,7 +444,7 @@ test("minimax queues 16 references with files at 11 and 16, saves, reopens offli
 			await review.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
 			await review.getByRole("checkbox", { name: /unknown cost of this request/ }).check();
 			await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
-			await expect(page).toHaveURL(/\/jobs/);
+			await viewQueuedJob(page);
 			const open = page.getByRole("article").getByRole("link", { name: "Open saved image" });
 			await expect(open).toBeVisible({ timeout: 60_000 });
 			// Two uploads, then one POST with every reference in its slot.
@@ -511,9 +517,13 @@ test("ToAPIs H3 uploads eleven local images among sixteen references, saves and 
 			).toHaveAccessibleDescription(
 				/Up to 12 potentially billable requests: 11 uploads and one edit/,
 			);
-			await review.getByRole("checkbox", { name: /unknown cost of the uploads/ }).check();
+			await uploadConsent(page).check();
+			await expect(review.getByRole("button", { name: "Queue 1 request" })).toBeDisabled();
+			await review
+				.getByRole("checkbox", { name: "I accept the unknown cost of this request.", exact: true })
+				.check();
 			await review.getByRole("button", { name: "Queue 1 request" }).click();
-			await expect(page).toHaveURL(/\/jobs/);
+			await viewQueuedJob(page);
 			const saved = page.getByRole("link", { name: "Open saved image" });
 			await expect(saved).toBeVisible({ timeout: 30_000 });
 			expect(fixtures.uploads).toHaveLength(11);
@@ -556,12 +566,14 @@ test("ToAPIs Gemini uploads one local reference and saves the edit", async ({ pa
 			await expect(input).toHaveAccessibleDescription(/Cleaned copy ready/);
 			const review = page.getByRole("region", { name: "Review request", exact: true });
 			await review.getByRole("button", { name: "Review request", exact: true }).click();
-			const consent = review.getByRole("checkbox", { name: /unknown cost of the upload/ });
-			await expect(consent).toHaveAccessibleName(
-				"I accept the unknown cost of the upload and edit.",
-			);
-			await consent.check();
-			await review.getByRole("button", { name: "Queue 1 request" }).click();
+			const queue = review.getByRole("button", { name: "Queue 1 request" });
+			await uploadConsent(page).check();
+			await expect(queue).toBeDisabled();
+			await review
+				.getByRole("checkbox", { name: "I accept the unknown cost of this request.", exact: true })
+				.check();
+			await queue.click();
+			await viewQueuedJob(page);
 			await expect(page.getByRole("link", { name: "Open saved image" })).toBeVisible({
 				timeout: 30000,
 			});
@@ -628,7 +640,7 @@ test("ideogram-v4.6-edit queues a local guide, saves, reopens offline, and Jobs 
 			await review.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
 			await review.getByRole("checkbox", { name: /unknown cost of this request/ }).check();
 			await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
-			await expect(page).toHaveURL(/\/jobs/);
+			await viewQueuedJob(page);
 			const job = page.getByRole("article").first();
 			const open = job.getByRole("link", { name: "Open saved image" });
 			await expect(open).toBeVisible({ timeout: 60_000 });

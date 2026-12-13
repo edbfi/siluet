@@ -12,11 +12,16 @@ export type WavStageProfile = { mime: "audio/wav"; transform: "none" | "original
 export type StageProfile = ImageStageProfile | WavStageProfile;
 export type MediaDescriptor<P extends StageProfile = ImageStageProfile> = P & {
 	draft: string;
+	/** Absent only on legacy stages, which cannot satisfy a pending slot. */
+	generation?: number;
 	handle: string;
 	digest: string;
 	size: number;
 	deadline: number;
 };
+export const stageGenerationHeader = "x-siluet-stage-generation";
+export const isStageGeneration = (value: unknown): value is number =>
+	typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 export type StagedMediaDescriptor = MediaDescriptor<StageProfile>;
 export type WavStageDescriptor = MediaDescriptor<WavStageProfile>;
 export type WavFacts = {
@@ -43,11 +48,18 @@ export type PreparedStageMedia<P extends StageProfile = ImageStageProfile> = P &
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const descriptorKeys = ["deadline", "digest", "draft", "handle", "mime", "size", "transform"];
 
-/** Accept exactly the seven descriptor keys the staging route returns. */
+/** Keep the legacy shape distinct from a descriptor with an explicit generation. */
 function descriptor(value: unknown) {
 	if (!value || typeof value !== "object" || Array.isArray(value)) return null;
 	const record = value as Record<string, unknown>;
-	if (Object.keys(record).sort().join() !== descriptorKeys.join()) return null;
+	const numbered = Object.hasOwn(record, "generation");
+	if (
+		Object.keys(record).length !== descriptorKeys.length + Number(numbered) ||
+		!descriptorKeys.every((key) => Object.hasOwn(record, key))
+	)
+		return null;
+	const generation = record.generation;
+	if (numbered && !isStageGeneration(generation)) return null;
 	const { mime, transform, draft, handle, digest, size, deadline } = record;
 	if (
 		typeof draft !== "string" ||
@@ -65,6 +77,7 @@ function descriptor(value: unknown) {
 		mime,
 		transform,
 		draft,
+		...(numbered && { generation: generation as number }),
 		handle,
 		digest,
 		size: size as number,

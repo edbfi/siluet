@@ -2,6 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { markedFile } from "../fixtures/local-image";
 import { signedReference } from "../fixtures/reference-edit";
 import { prompt, withEditStudio } from "./edit-studio-fixture";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 // The derived edit composer and its Review on the built app: edit-only and one-reference rows,
@@ -143,7 +144,7 @@ test("a file Review names the upload's unknown cost without an edit estimate, an
 		await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
 		await review.getByRole("checkbox", { name: /unknown/ }).check();
 		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
-		await expect(page).toHaveURL(/\/jobs/);
+		await viewQueuedJob(page);
 		await expect(
 			page.getByText("Poyo.ai refused this model for this key. The saved key is unchanged."),
 		).toBeVisible({ timeout: 30_000 });

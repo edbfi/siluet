@@ -335,6 +335,11 @@ export function redactEvent(input: RecordInput, context: RedactionContext): Reda
 		else rejected++;
 	}
 
+	// Losing a malformed copy number would reclassify this event as a
+	// standalone upload and bypass the durable assignment check.
+	if (upload && input.detail?.copy !== undefined && detail.copy === undefined)
+		return { event: null, type, rejected };
+
 	let excerpt: Excerpt | null = null;
 	if (input.response) {
 		if (endpoint) excerpt = excerptOf(input.response, endpoint.excerpt, secret, excerpts, upload);

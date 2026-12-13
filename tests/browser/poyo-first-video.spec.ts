@@ -16,6 +16,7 @@ import { h3MaxShape } from "../fixtures/video/real-clips";
 import { startStudio } from "./built-studio";
 import { checkVideoReservation, seedReservationImages } from "./gallery-video-reservation";
 import { claimOwner, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import {
 	framesShown,
 	noteShown,
@@ -148,9 +149,16 @@ test("model switch keeps prompt, clears consent, and a Poyo-only owner saves one
 		await expect(page.getByRole("radio", { name: "16:9", exact: true })).toBeChecked();
 		await expect(page.getByText("Framing · 16:9")).toBeVisible();
 
+		await page.route("**/video/review", (route) => route.continue(), { times: 1 });
 		const first = page.waitForResponse((r) => new URL(r.url()).pathname === "/video/review");
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
-		const reviewed = await (await first).json();
+		const response = await first;
+		const reviewed = await response.json();
+		const batch = {
+			...response.request().postDataJSON().batch,
+			terms: reviewed.batch.terms,
+			acceptUploadCost: false,
+		};
 		expect(reviewed.preview).toEqual({
 			model: "h3-max",
 			input: { ...h3Draft, enable_safety_checker: false },
@@ -170,7 +178,7 @@ test("model switch keeps prompt, clears consent, and a Poyo-only owner saves one
 		// A known quote with the Save disclosure unaccepted sends nothing.
 		expect(
 			(
-				await post("/video/queue", { ...h3Input, token: reviewed.token, acceptTerms: false })
+				await post("/video/queue", { ...h3Input, batch, token: reviewed.token, acceptTerms: false })
 			).status(),
 		).toBe(400);
 		expect(counts.posts).toBe(0);
@@ -196,8 +204,8 @@ test("model switch keeps prompt, clears consent, and a Poyo-only owner saves one
 		await queue.press("Enter");
 		await expect(page.getByText(/Queue response was interrupted/)).toBeVisible();
 		await expect(acceptance).toBeChecked();
-		await queue.press("Enter");
-		await expect(page).toHaveURL(/\/jobs#job-/);
+		await page.getByRole("button", { name: "Retry the interrupted request" }).press("Enter");
+		await viewQueuedJob(page);
 		expect(clicks).toEqual([token, token]);
 		expect(counts.posts).toBe(1);
 
@@ -280,7 +288,7 @@ test("H3 Max 1080p 21:9 saves a widescreen clip, reopens offline and downloads i
 			.getByRole("checkbox", { name: "I accept the unknown price and Gallery Save limitations." })
 			.check();
 		await queue.press("Enter");
-		await expect(page).toHaveURL(/\/jobs#job-/);
+		await viewQueuedJob(page);
 		const article = page.getByRole("article");
 		await expect(article).toHaveCount(1);
 		await expect(article.getByText(/^Create video · Created/)).toBeVisible();
@@ -444,7 +452,7 @@ test("video Queue and Retry explain shutdown, and a lost response still replays 
 		).toBeVisible();
 		await expect(retry).toBeEnabled();
 		await retry.press("Enter");
-		await expect(page).toHaveURL(/\/jobs#job-/);
+		await viewQueuedJob(page);
 		expect(clicks).toHaveLength(4);
 		expect(clicks.slice(1)).toEqual([clicks[1], clicks[1], clicks[1]]);
 		expect(JSON.parse(clicks[1])).toMatchObject({ token, draft: { prompt } });

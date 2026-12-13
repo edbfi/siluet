@@ -169,9 +169,12 @@ export function referenceFileLabels(
 export function referenceFileDisclosure(
 	live: VideoReferenceFileRequest,
 	modes: readonly Pick<StageMode, "rotated">[],
+	batch = false,
 ) {
 	return [
-		`Queue uploads ${live.uploads.length} distinct local ${live.uploads.length === 1 ? "file" : "files"} to Poyo.ai in reference order, then sends one video request with the hosted URLs and any links you entered.`,
+		batch
+			? `Queue reuses hosted copies and uploads only approved new or replacement files in reference order. It sends one video request with ${live.uploads.length} distinct hosted ${live.uploads.length === 1 ? "copy" : "copies"} and any links you entered.`
+			: `Queue uploads ${live.uploads.length} distinct local ${live.uploads.length === 1 ? "file" : "files"} to Poyo.ai in reference order, then sends one video request with the hosted URLs and any links you entered.`,
 		// G8d's operation is not a released one: the model's own label names it.
 		retryStatement("poyo", modelLabel({ ...live.key, operation: null }) ?? "video"),
 		"Poyo.ai allows ten uploads per account in 60 seconds. Other activity can delay a transfer after earlier files have uploaded.",
@@ -183,7 +186,9 @@ export function referenceFileDisclosure(
 					"Siluet applies camera orientation to the pixels and saves the rotated JPEG at quality 95, which can soften detail.",
 				]
 			: []),
-		"Idle staged copies expire after 15 minutes. Siluet releases them when the transfers end.",
+		batch
+			? "Idle staged copies expire after 15 minutes. A transfer keeps its copy until it finishes."
+			: "Idle staged copies expire after 15 minutes. Siluet releases them when the transfers end.",
 		...referenceFileLabels(live, modes).filter((_, index) => live.slots[index].kind === "file"),
 	];
 }

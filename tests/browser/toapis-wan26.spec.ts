@@ -6,6 +6,7 @@ import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider
 import { wan26LimitClip } from "../fixtures/video/wan26";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 const model = "wan2.6";
@@ -35,6 +36,7 @@ const request = {
 };
 
 async function review(page: Page) {
+	await page.route("**/video/review", (route) => route.continue(), { times: 1 });
 	const pending = page.waitForResponse(
 		(response) =>
 			new URL(response.url()).pathname === "/video/review" &&
@@ -43,7 +45,15 @@ async function review(page: Page) {
 	await page.getByRole("button", { name: "Review request" }).click();
 	const response = await pending;
 	expect(response.ok()).toBe(true);
-	return response.json();
+	const reply = await response.json();
+	return {
+		...reply,
+		batch: {
+			...response.request().postDataJSON().batch,
+			terms: reply.batch.terms,
+			acceptUploadCost: false,
+		},
+	};
 }
 
 test("ToAPIs Wan 2.6 reviews explicit dimensions, queues once and reopens original bytes offline", async ({
@@ -127,7 +137,7 @@ test("ToAPIs Wan 2.6 reviews explicit dimensions, queues once and reopens origin
 		await sizeControl.selectOption(size);
 		const stale = await owner.post(url("/video/queue"), {
 			headers: { origin },
-			data: { ...request, acceptUnknown: true, token: first.token },
+			data: { ...request, batch: first.batch, acceptUnknown: true, token: first.token },
 		});
 		expect(stale.status()).toBe(400);
 		expect(await stale.json()).toEqual({ error: "invalid" });
@@ -152,7 +162,7 @@ test("ToAPIs Wan 2.6 reviews explicit dimensions, queues once and reopens origin
 		])
 			await expect(panel.getByText(wording, { exact: false })).toBeVisible();
 
-		const claim = { ...request, acceptUnknown: true, token: reply.token };
+		const claim = { ...request, batch: reply.batch, acceptUnknown: true, token: reply.token };
 		const audioUrl = "https://cdn.example.net/audio.wav";
 		for (const held of [
 			{ metadata: { audio_url: audioUrl } },
@@ -190,6 +200,7 @@ test("ToAPIs Wan 2.6 reviews explicit dimensions, queues once and reopens origin
 		const queued = await queuing;
 		expect(queued.ok()).toBe(true);
 		const { jobId } = await queued.json();
+		await viewQueuedJob(page, jobId);
 		const job = page.locator(`#job-${jobId}`);
 		await job.getByRole("link", { name: "Open saved video" }).click({ timeout: 25_000 });
 		const gallery = url(`/gallery/${jobId}`);

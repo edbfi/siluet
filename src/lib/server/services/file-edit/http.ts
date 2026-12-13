@@ -1,8 +1,11 @@
 import { json, type RequestEvent } from "@sveltejs/kit";
+import { isRecord } from "../../providers/connection-check";
 import { privateMediaResponse } from "../media/private-response";
 import { ownerScope, scopeFor } from "../media-staging/http";
 import { opaqueId } from "../media-staging/opaque-id";
+import { type FileScope, parseComposer } from "./draft-review";
 import { parseMiniWav } from "./mini-wav";
+import { projectPending } from "./pending";
 import { parseFileRequest } from "./request";
 
 export async function stagedPreview(event: RequestEvent) {
@@ -20,6 +23,7 @@ const statusFor = {
 	closing: 503,
 	unavailable: 503,
 	stale: 409,
+	changed: 409,
 	cooldown: 409,
 	limit: 413,
 	invalid: 400,
@@ -41,10 +45,31 @@ export async function fileAction(
 ) {
 	if (event.request.headers.get("content-type")?.split(";")[0] !== "application/json")
 		return json({ error: "invalid" }, { status: 415 });
-	const body = await event.request.json().catch(() => null);
-	const scope = ownerScope(event);
+	const value: unknown = await event.request.json().catch(() => null);
+	const owner = ownerScope(event);
 	// Positions are answered only to the signed-in owner's session.
-	if (!scope) return json({ error: "invalid" }, { status: 400 });
+	if (!owner || !isRecord(value)) return json({ error: "invalid" }, { status: 400 });
+	const { batch, ...body } = value;
+	const scope: FileScope = owner;
+	if ("batch" in value) {
+		const editor = parseComposer(batch, operation);
+		if (!editor?.attachments.length) return json({ error: "invalid" }, { status: 400 });
+		scope.batch = editor;
+		// An incomplete draft invalidates its old Review. Submit checks exact replay first.
+		if (operation === "review") {
+			const queue = media === "image" ? event.locals.studio.queue : event.locals.studio.videoQueue;
+			const error = await queue.observe(scope.owner, { ...editor, session: scope.session });
+			if (error) return json({ error }, { status: statusFor[error] });
+		}
+	}
+	if (operation === "review" && !projectPending(body, scope))
+		return json({ error: "invalid" }, { status: 400 });
+	if (operation === "submit" && "whenReady" in body) {
+		if (typeof body.whenReady !== "string" || body.whenReady.length > 8192)
+			return json({ error: "invalid" }, { status: 400 });
+		scope.whenReady = body.whenReady;
+		delete body.whenReady;
+	}
 	const wav = media === "video" && parseMiniWav(body, operation);
 	if (wav) {
 		const result = await event.locals.studio.files.wav[operation](scope, wav);

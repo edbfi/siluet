@@ -167,6 +167,7 @@ test("the H3 Max Queue route rejects an unused Review from before the manual re-
 	const reviewed = await post(reviewVideo, "review", payload);
 	expect(reviewed.status).toBe(200);
 	const review = (await reviewed.json()) as Awaited<ReturnType<typeof queue.review>>;
+	if ("error" in review) throw new Error(review.error);
 	expect(review.blockers).toEqual([]);
 	const record = await db.use((database) => database.get<PoyoVideoAccess>(poyoAccessQuery));
 	if (!record) throw new Error("Missing Poyo.ai access fixture.");

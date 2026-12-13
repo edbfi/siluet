@@ -98,7 +98,7 @@ test("fresh storage has a single schema, without the development history and sup
 		try {
 			await installation.use(async (db) => {
 				expect(await db.all(sql`SELECT singleton, version FROM installation_schema`)).toEqual([
-					{ singleton: 1, version: 9 },
+					{ singleton: 1, version: 10 },
 				]);
 				await expect(
 					db.run(sql`UPDATE installation_schema SET version=0`).execute(),
@@ -223,8 +223,8 @@ for (const [label, ...damage] of corruptions) {
 
 for (const [label, marker] of [
 	["wrong version", `v0\n${crypto.randomUUID()}`],
-	["trailing newline", `v9\n${crypto.randomUUID()}\n`],
-	["non-v4 UUID", "v9\n00000000-0000-0000-0000-000000000000"],
+	["trailing newline", `v10\n${crypto.randomUUID()}\n`],
+	["non-v4 UUID", "v10\n00000000-0000-0000-0000-000000000000"],
 ] as const) {
 	test(`startup refuses a marker with ${label}`, async () => {
 		const directory = await createOwnerDirectory();
@@ -273,7 +273,7 @@ test("a truncated marker with loose permissions gets the generic storage refusal
 		const installation = await openInstallation(directory);
 		await installation.close();
 		const marker = join(directory, "installation.id");
-		await writeFile(marker, "v9\n");
+		await writeFile(marker, "v10\n");
 		await chmod(marker, 0o644);
 		await expect(openInstallation(directory)).rejects.toThrow(
 			"Studio storage could not be verified.",
@@ -292,7 +292,7 @@ test.each(["hard link", "symbolic link", "foreign owner"] as const)(
 			await installation.close();
 			const marker = join(await realpath(directory), "installation.id");
 			// Use the marker's length so the symlink is rejected for its type.
-			const targetName = "marker-target".padEnd(39, "-");
+			const targetName = "marker-target".padEnd(40, "-");
 			const target = join(directory, targetName);
 			const stat = fs.lstat;
 			using statSpy = spyOn(fs, "lstat");
@@ -406,14 +406,14 @@ test("job rows enforce operation identifiers, failure reasons, file ownership an
 	}
 });
 
-test("v9 startup, restart and stopped-service recovery agree on the marker and schema", async () => {
+test("v10 startup, restart and stopped-service recovery agree on the marker and schema", async () => {
 	const directory = await createOwnerDirectory();
 	try {
 		await expect(openInstallation(directory, "recovery")).rejects.toThrow();
 		expect(await readdir(directory)).toEqual([]);
 		const first = await openInstallation(directory);
 		try {
-			expect(await readFile(join(directory, "installation.id"), "utf8")).toBe(`v9\n${first.id}`);
+			expect(await readFile(join(directory, "installation.id"), "utf8")).toBe(`v10\n${first.id}`);
 			expect(await first.use(schemaFingerprint)).toBe(currentSchema);
 			await first.use(async (db) => {
 				await db.run(sql`INSERT INTO owner VALUES(1,'creator','fixture',0)`);
@@ -491,19 +491,19 @@ test("v9 startup, restart and stopped-service recovery agree on the marker and s
 				await reopened.close();
 			}
 		}
-		expect(await readFile(join(directory, "installation.id"), "utf8")).toBe(`v9\n${first.id}`);
+		expect(await readFile(join(directory, "installation.id"), "utf8")).toBe(`v10\n${first.id}`);
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
 });
 
-test("a concurrent startup sees a busy initializer before the complete v9 marker becomes visible", async () => {
+test("a concurrent startup sees a busy initializer before the complete v10 marker becomes visible", async () => {
 	const directory = await createOwnerDirectory();
 	const ready = Promise.withResolvers<void>();
 	const finish = Promise.withResolvers<void>();
 	const write = fs.writeFile;
 	const pause = spyOn(fs, "writeFile").mockImplementation(async (path, data, options) => {
-		if (typeof data !== "string" || !data.startsWith("v9\n")) return write(path, data, options);
+		if (typeof data !== "string" || !data.startsWith("v10\n")) return write(path, data, options);
 		const file = await fs.open(path as string, "wx", 0o600);
 		try {
 			ready.resolve();
@@ -534,7 +534,7 @@ test("a concurrent startup sees a busy initializer before the complete v9 marker
 	}
 });
 
-test("startup recognizes a held initialization lock after the v9 marker is published", async () => {
+test("startup recognizes a held initialization lock after the v10 marker is published", async () => {
 	const directory = await createOwnerDirectory();
 	try {
 		const first = await openInstallation(directory);
@@ -560,8 +560,8 @@ test("failure to publish the complete marker removes the temporary file and keep
 			throw new Error("Marker rename failed");
 		});
 		await expect(openInstallation(directory)).rejects.toThrow("restore the installation backup");
-		expect(staged).toStartWith("v9\n");
-		const temporary = `${marker}.${staged.slice(3)}.tmp`;
+		expect(staged).toStartWith("v10\n");
+		const temporary = `${marker}.${staged.slice(4)}.tmp`;
 		expect(publish.mock.calls).toEqual([[temporary, marker]]);
 		await expect(lstat(temporary)).rejects.toMatchObject({ code: "ENOENT" });
 		await expect(lstat(marker)).rejects.toMatchObject({ code: "ENOENT" });
@@ -578,7 +578,7 @@ test("a marker changed after the first layout check keeps the database closed", 
 		const installation = await openInstallation(directory);
 		await installation.close();
 		const marker = join(directory, "installation.id");
-		const changed = `v9\n${crypto.randomUUID()}`;
+		const changed = `v10\n${crypto.randomUUID()}`;
 		const acquire = recoveryLock.acquireRecoveryLock;
 		using lock = spyOn(recoveryLock, "acquireRecoveryLock").mockImplementationOnce(
 			async (...args) => {
@@ -618,6 +618,7 @@ test("startup and recovery refuse the v5, v4, v3, v2, v1 and bare-UUID predecess
 			// v3 had no phase_changed_at or save_claimed_at column and no activity or tracking indexes.
 			for (const entry of ddl)
 				if (
+					!entry.name.startsWith("draft_") &&
 					!entry.name.startsWith("image_job_") &&
 					!entry.name.startsWith("image_batch_") &&
 					!entry.name.startsWith("gallery_staging") &&
@@ -626,7 +627,7 @@ test("startup and recovery refuse the v5, v4, v3, v2, v1 and bare-UUID predecess
 					await db.run(
 						sql.raw(
 							entry.sql
-								.replace(/version=9/, "version=3")
+								.replace(/version=10/, "version=3")
 								.replace(/\n\tphase_changed_at INTEGER,\n\tsave_claimed_at INTEGER,/, ""),
 						),
 					);
@@ -647,7 +648,7 @@ test("startup and recovery refuse the v5, v4, v3, v2, v1 and bare-UUID predecess
 					await expect(openInstallation(predecessor, mode)).rejects.toThrow(guidance);
 				expect(await readFile(marker, "utf8")).toBe(text);
 			}
-			for (const text of [`v0\n${id}`, `v9\n${id}\n`, "x".repeat(36)]) {
+			for (const text of [`v0\n${id}`, `v10\n${id}\n`, "x".repeat(36)]) {
 				await writeFile(marker, text);
 				for (const mode of ["startup", "recovery"] as const)
 					await expect(openInstallation(predecessor, mode)).rejects.toThrow("storage");

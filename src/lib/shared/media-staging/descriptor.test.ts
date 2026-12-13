@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parseStageDescriptor, parseStageShape } from "./descriptor";
+import { parseStageDescriptor, parseStageShape, parseWavStageDescriptor } from "./descriptor";
 
 const valid = {
 	mime: "image/jpeg" as const,
@@ -11,7 +11,7 @@ const valid = {
 	deadline: 1_800_000_000_000,
 };
 
-test("seven-key descriptors parse and anything else is refused", () => {
+test("legacy descriptors parse without adding a generation", () => {
 	expect(parseStageDescriptor(valid)).toEqual(valid);
 	expect(parseStageDescriptor({ ...valid, mime: "image/png", transform: "none" })).toMatchObject({
 		mime: "image/png",
@@ -40,6 +40,19 @@ test("seven-key descriptors parse and anything else is refused", () => {
 		[],
 	])
 		expect(parseStageDescriptor(bad)).toBeNull();
+});
+
+test("only a positive safe integer can bind a preparation to an image or WAV descriptor", () => {
+	for (const [parse, stage] of [
+		[parseStageDescriptor, valid],
+		[parseWavStageDescriptor, { ...valid, mime: "audio/wav", transform: "none" }],
+	] as const) {
+		const numbered = { ...stage, generation: 7 };
+		expect(parse(numbered)).toEqual(numbered);
+		expect(parse({ ...numbered, extra: true })).toBeNull();
+		for (const generation of [undefined, null, "7", false, 0, -1, 0.1, 2 ** 53, Infinity])
+			expect(parse({ ...stage, generation })).toBeNull();
+	}
 });
 
 test("a staged shape parses only as exactly two positive whole pixel counts (G15)", () => {

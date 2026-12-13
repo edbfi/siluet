@@ -199,6 +199,7 @@ export function fileDisclosure(
 	video?: VideoFiles,
 	/** The model's display name, for the retry statement. */
 	model?: string,
+	batch = false,
 ) {
 	const name = seedreamProviderNames[provider];
 	const one = files.length === 1;
@@ -214,9 +215,15 @@ export function fileDisclosure(
 	const uploads = `Queue first ${upload}, then submits one ${submission} using the hosted ${one ? "URL" : "URLs"}.`;
 	return [
 		...(video ? [] : editDisclosure(provider)),
-		uploads,
+		batch
+			? `Queue reuses the hosted copies shown in this batch and uploads only the new or replacement files you approve. It then submits one ${submission}.`
+			: uploads,
 		...(video?.shared
-			? ["The starting and ending frames are the same file; Siluet uploads it once."]
+			? [
+					batch
+						? "The starting and ending frames use one hosted copy."
+						: "The starting and ending frames are the same file; Siluet uploads it once.",
+				]
 			: []),
 		retryStatement(provider, model ?? `${what}`),
 		...(provider === "poyo" && !one
@@ -249,18 +256,24 @@ export function fileDisclosure(
 						: `${originalRotationNote} This applies to ${listed(rotated, sources)}.`,
 				]
 			: []),
-		video?.unread
-			? "Idle staged bytes expire after 15 minutes. Siluet uploads one of the identical copies and releases every copy when the uploads end."
-			: one
-				? "Idle staged bytes expire after 15 minutes, and Siluet releases its copy after the transfer."
-				: "Idle staged bytes expire after 15 minutes, and Siluet releases each copy once it is read for upload.",
+		batch
+			? "Idle staged files expire after 15 minutes. Queue does not extend that time. A transfer keeps its copy until it finishes."
+			: video?.unread
+				? "Idle staged bytes expire after 15 minutes. Siluet uploads one of the identical copies and releases every copy when the uploads end."
+				: one
+					? "Idle staged bytes expire after 15 minutes, and Siluet releases its copy after the transfer."
+					: "Idle staged bytes expire after 15 minutes, and Siluet releases each copy once it is read for upload.",
 		...(provider === "toapis"
 			? [
-					price === "unknown"
-						? `The ${what} and upload prices are unknown. Upload settlement time is unknown.`
-						: `The ${what} estimate excludes the ${one ? "upload" : "uploads"}. Upload price and settlement time are unknown.`,
+					batch
+						? `${price === "unknown" ? `The ${what} price is unknown.` : `The ${what} estimate excludes uploads.`} The cost and settlement time of any new uploads are unknown. Reuse starts no new upload.`
+						: price === "unknown"
+							? `The ${what} and upload prices are unknown. Upload settlement time is unknown.`
+							: `The ${what} estimate excludes the ${one ? "upload" : "uploads"}. Upload price and settlement time are unknown.`,
 				]
 			: []),
-		`To start over, prepare the ${one ? "file" : "files"} and review a new request. ${provider === "toapis" ? `The new request can incur upload and ${what} charges.` : `The new ${what} can incur a charge.`}`,
+		batch
+			? "Replacing an unusable copy needs a fresh Review and consent."
+			: `To start over, prepare the ${one ? "file" : "files"} and review a new request. ${provider === "toapis" ? `The new request can incur upload and ${what} charges.` : `The new ${what} can incur a charge.`}`,
 	];
 }

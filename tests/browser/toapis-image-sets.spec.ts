@@ -15,6 +15,7 @@ import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 test("ToAPIs H3 Image Images: starts on one, four need unknown-price consent, saves by request position with a failure apart, reopens offline and downloads each original", async ({
@@ -92,6 +93,7 @@ test("ToAPIs H3 Image Images: starts on one, four need unknown-price consent, sa
 		await expect(queue).toBeEnabled();
 		expect(posts).toEqual([]);
 		await queue.click();
+		await viewQueuedJob(page);
 		const saved = page.getByRole("link", { name: "Open saved images" });
 		await expect(saved).toBeVisible({ timeout: 20_000 });
 		const path = await saved.getAttribute("href");

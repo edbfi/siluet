@@ -16,6 +16,7 @@ import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 const task = "poyo_priced_video_1";
@@ -103,7 +104,7 @@ test("a priced derived video shows its estimate and queues one POST without unkn
 			.getByRole("checkbox", { name: "I accept the estimate and Gallery Save limitations." })
 			.check();
 		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
-		await expect(page).toHaveURL(/\/jobs#job-/);
+		await viewQueuedJob(page);
 		await expect.poll(() => studio.submitted.length).toBe(1);
 		await studio.stopServer();
 		const db = await openInstallation(studio.directory);
@@ -205,7 +206,7 @@ test("Flare's published reserve quotes as at most its cell, needs no consent, an
 		await expect(review.getByRole("checkbox")).toHaveCount(1);
 		await review.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
 		await review.getByRole("button", { name: "Queue 1 request" }).click();
-		await page.waitForURL(/\/jobs/);
+		await viewQueuedJob(page);
 		await expect(page.getByText(`At most ${flareReserve} Poyo.ai credits`)).toBeVisible();
 		await expect.poll(() => studio.submitted.length).toBe(1);
 		await studio.stopServer();
@@ -300,7 +301,7 @@ test("a priced URL-only edit queues one POST without unknown-price consent and s
 		const queue = review.getByRole("button", { name: "Queue 1 request" });
 		await expect(queue).toBeEnabled();
 		await queue.press("Enter");
-		await page.waitForURL(/\/jobs/);
+		await viewQueuedJob(page);
 		await expect.poll(() => studio.submitted.length).toBe(1);
 		expect(studio.submitted[0]).toMatchObject({
 			input: { image_urls: ["https://media.example.com/desk-1.png"] },

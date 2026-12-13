@@ -42,7 +42,7 @@ const meta = $derived(
 	{#if event.ids.job}
 		<a
 			class={logStyles.link}
-			href="/jobs#job-{event.ids.job}"
+			href={`/jobs/${encodeURIComponent(event.ids.job)}`}
 			aria-label="View job {event.ids.job} in Jobs"
 			>View job</a
 		>

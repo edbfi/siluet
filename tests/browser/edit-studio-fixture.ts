@@ -43,6 +43,23 @@ export async function chooseUrl(page: Page, slot: number, url: string) {
 	await field.press("Enter");
 }
 
+export const uploadConsent = (page: Page) =>
+	page.getByRole("checkbox", {
+		name: "I accept the unknown cost of the new uploads.",
+		exact: true,
+	});
+
+export async function acceptSeedreamCosts(page: Page) {
+	await page
+		.getByRole("checkbox", {
+			name: "I accept the unknown cost if ToAPIs uses a fallback.",
+			exact: true,
+		})
+		.press("Space");
+	await expect(page.getByRole("button", { name: "Queue 1 request", exact: true })).toBeDisabled();
+	await uploadConsent(page).press("Space");
+}
+
 export function providerPayload(
 	provider: SeedreamProvider,
 	urls = [signedReference],
@@ -189,7 +206,7 @@ export async function withEditStudio(
 				const markup = await page.evaluate((savedPrompt) => {
 					const root = document.documentElement.cloneNode(true) as HTMLElement;
 					// Jobs may show this fixture's short prompt as plain text in its preview.
-					if (location.pathname === "/jobs")
+					if (location.pathname === "/jobs" || location.pathname.startsWith("/jobs/"))
 						for (const label of root.querySelectorAll("[id^=job-] p:has(+ details) > strong")) {
 							const text = label.nextSibling;
 							if (

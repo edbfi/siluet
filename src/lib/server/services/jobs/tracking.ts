@@ -4,7 +4,6 @@ import { imageCountFor } from "../../../shared/media-catalog/image-counts";
 import { seedanceOperation } from "../../../shared/media-catalog/registry";
 import { canRunAgain } from "../../../shared/prompts/run-again";
 import type { ProviderId } from "../../../shared/providers/connections";
-import type { FileSlotRow } from "../../db/file-attempt";
 import { type BatchStop, imageBatchStore, retryStillSupported } from "../../db/image-batch-store";
 import {
 	cycleSpan,
@@ -15,6 +14,7 @@ import {
 	isReadPaused,
 	isVideoJob,
 	jobCredentialAccess,
+	type StatusCommit,
 	type StatusNote,
 	skipImageSend,
 } from "../../db/image-job-store";
@@ -41,9 +41,10 @@ import { createSubmitGate } from "../queue/submit-gate";
 import type { VideoTarget } from "../queue/video";
 import type { VideoDelivery } from "../video-media/download";
 import { batchHistory } from "./batch-history";
+import { createHistoryReader } from "./history-reader";
+import { type Snapshot, summarizeSnapshot } from "./job-snapshot";
 import { retryEvidence, statusUpdate } from "./observation";
-import { savedSets } from "./set-summary";
-import { type GalleryState, isActive, jobSummaryState, summarizeJob } from "./summary";
+import { isActive, jobSummaryState } from "./summary";
 
 export type { JobSummary } from "./summary";
 
@@ -66,8 +67,6 @@ export type SaveRead =
  */
 export type DeliveryHandoff = (id: string, delivery: ResultDelivery | null) => unknown;
 
-/** Jobs and their file slots from one read. */
-type Snapshot = { jobs: ImageJob[]; slots: FileSlotRow[]; ahead?: ReadonlyMap<string, number> };
 type JobCredentials = Pick<ReturnType<typeof providerStore>, "credential" | "jobReadability">;
 type TrackingDependencies = {
 	fetch?: CheckFetch;
@@ -76,6 +75,7 @@ type TrackingDependencies = {
 	sleep?: (delay: number) => Promise<void>;
 	scheduleRead?: typeof scheduleReadTimer;
 	onDelivery?: DeliveryHandoff;
+	commitUnreadable?: StatusCommit;
 };
 /** A status read that ran, with any usable result link, or none when it was not allowed. */
 type Observed = { delivery: ResultDelivery | null } | null;
@@ -127,6 +127,7 @@ export function createJobTracking(
 		random = Math.random,
 		sleep = (delay) => new Promise((resolve) => setTimeout(resolve, delay).unref()),
 		scheduleRead = scheduleReadTimer,
+		commitUnreadable,
 		onDelivery,
 	}: TrackingDependencies = {},
 ) {
@@ -315,20 +316,31 @@ export function createJobTracking(
 			automatic && reserved.retry_state
 				? retryEvidence(reserved, observation, update.billing, finished, random)
 				: null;
-		const recorded = await store.recordStatus(reserved, token, finished, {
-			...update,
-			retry,
-			lookup,
-			progress: videoRead?.progress,
-			recoveredTask: lookup ? videoRead?.taskId : undefined,
-			queryAfter: Math.max(
-				observation.queryAfter ?? 0,
-				limited || observation.kind === "temporary"
-					? retryTime(observation.retryAfter, finished)
-					: 0,
-				limitedUntil,
-			),
-		});
+		const recorded = await store.recordStatus(
+			reserved,
+			token,
+			finished,
+			{
+				...update,
+				retry,
+				lookup,
+				progress: videoRead?.progress,
+				recoveredTask: lookup ? videoRead?.taskId : undefined,
+				queryAfter: Math.max(
+					observation.queryAfter ?? 0,
+					limited || observation.kind === "temporary"
+						? retryTime(observation.retryAfter, finished)
+						: 0,
+					limitedUntil,
+				),
+			},
+			reserved.provider === "toapis" &&
+				reserved.file_owner &&
+				update.state === "failed" &&
+				update.failureReason === "reference_media_unreadable"
+				? commitUnreadable
+				: undefined,
+		);
 
 		if (!recorded) {
 			if (lookup && videoRead?.taskId) await store.identityConflict(id, videoRead.taskId);
@@ -392,6 +404,7 @@ export function createJobTracking(
 				attempt,
 				() => adapters[provider].submit(key, request),
 				{
+					job: id,
 					allowed: async (tx) => {
 						if (closed) return false;
 						if (!auth) return true;
@@ -444,52 +457,13 @@ export function createJobTracking(
 		return work;
 	}
 
-	async function summarize({ jobs: rows, slots: slotRows, ahead }: Snapshot) {
-		const readable = rows.some(
+	async function summarize(snapshot: Snapshot) {
+		const readable = snapshot.jobs.some(
 			(job) => hasModelHandoff(job) && (job.task_id || hasCorrelation(job)),
 		)
 			? await credentials.jobReadability()
 			: () => false;
-		const { gallery, sets, layers } = await installation.use(async (db) => {
-			// A publication cannot change the Gallery state between these two reads.
-			const rows = await db.all<{ job_id: string; state: Exclude<GalleryState, null> }>(
-				sql`SELECT job_id, CASE WHEN state='unavailable' AND (set_attempt IS NOT NULL OR EXISTS (SELECT 1 FROM gallery_positioned p WHERE p.job_id=gallery_image.job_id))
-					THEN 'unavailable-set' ELSE state END AS state FROM gallery_image`,
-			);
-			return {
-				gallery: new Map(rows.map((row) => [row.job_id, row.state])),
-				sets: await savedSets(db),
-				layers: new Map(
-					(
-						await db.all<{ job_id: string; delivered: number }>(
-							sql`SELECT job_id,delivered FROM gallery_positioned`,
-						)
-					).map(({ job_id, delivered }) => [job_id, delivered - 1]),
-				),
-			};
-		});
-		const slots = Map.groupBy(slotRows, (slot) => slot.job_id);
-		return rows.map((job) => {
-			const set = sets.get(job.id);
-			const summary = summarizeJob(
-				job,
-				readable(job),
-				now(),
-				gallery.get(job.id) ?? null,
-				slots.get(job.id)?.map(({ position, outcome, attempts, uncertain }) => ({
-					position,
-					outcome,
-					attempts,
-					uncertain,
-				})),
-				set?.summary,
-				set?.revision,
-				layers.get(job.id),
-			);
-			const position = ahead?.get(job.id);
-			if (position !== undefined) summary.ahead = position;
-			return summary;
-		});
+		return installation.use((tx) => summarizeSnapshot(tx, snapshot, readable, now()));
 	}
 
 	const runners = {
@@ -507,6 +481,7 @@ export function createJobTracking(
 						? poyoVideo.submit(key, target.body)
 						: video.submit(key, target.body, target.business, target.objects, target.statuses),
 				{
+					job: id,
 					allowed: async (tx) =>
 						!closed &&
 						!!(await tx.get(
@@ -621,6 +596,7 @@ export function createJobTracking(
 			return Promise.allSettled([...dispatches, ...inFlight.values()]);
 		},
 
+		...createHistoryReader(installation, credentials.jobReadability, now),
 		list: async () => summarize(await store.snapshot()),
 		hasPromptClaim: store.hasPromptClaim,
 		async runAgainTarget(studio: "image" | "video", id: string, slot?: number) {

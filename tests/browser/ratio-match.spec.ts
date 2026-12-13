@@ -433,6 +433,32 @@ test("a lost frame Queue's Retry resends its body after the starting frame chang
 	});
 });
 
+test("choosing Mini’s matched frame ratio again restores the open batch before Review", async ({
+	page,
+}) => {
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openFrames(page, origin, "seedance-2-mini");
+		await page.getByRole("textbox", { name: "Prompt" }).fill("A paper boat drifts");
+		await startFrame(page, 600, 800);
+		await expect(ratio(page, "3:4")).toBeChecked();
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		const inspect = review.getByRole("button", { name: "Review request" });
+		await inspect.click();
+		const queue = review.getByRole("button", { name: "Queue 1 request" });
+		await expect(queue).toBeVisible();
+		for (const box of await review.getByRole("checkbox").all()) await box.check();
+		await queue.click();
+		await expect(review).toContainText("Adds job 2 to this batch.");
+		await ratio(page, "16:9").check();
+		await expect(review).toContainText("Starts a new batch.");
+		await ratio(page, "3:4").check();
+		await expect(review).toContainText("Adds job 2 to this batch.");
+		await inspect.click();
+		await expect(queue).toBeVisible();
+		await expect(review).toContainText("Adds job 2 to this batch.");
+	});
+});
+
 test("a chosen ratio sticks across a new frame until another model starts over", async ({
 	page,
 }) => {

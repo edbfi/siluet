@@ -159,6 +159,12 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 			}
 			await composer(page, origin);
 			const preflight = fixture.requests.length;
+			const panel = page.getByRole("region", { name: "Review", exact: true });
+			const queuePath = "/video/file-queue";
+			let queueRequests = 0;
+			page.on("request", (request) => {
+				if (new URL(request.url()).pathname === queuePath) queueRequests++;
+			});
 			const audio = page.getByLabel("Attach WAV", { exact: true });
 			const scratch = join(directory, "scratch", "image");
 			const requestReview = page.getByRole("button", { name: "Review request", exact: true });
@@ -218,10 +224,24 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 					await route.continue();
 				});
 			await audio.setInputFiles(payload(wav));
-			const reviewing = atReview();
+			let provisionalToken: string | undefined;
+			let reviewing = atReview();
 			if (journey === "pending") {
-				await page.getByRole("button", { name: "Review when ready" }).click();
-				await expect(page.getByText("Review will open when the WAV is ready.")).toBeVisible();
+				await requestReview.click();
+				const provisional = await (await reviewing).json();
+				expect(provisional).toMatchObject({
+					provisional: true,
+					unresolved: ["audio properties"],
+					files: [],
+					token: expect.any(String),
+				});
+				provisionalToken = provisional.token;
+				await expect(panel.getByText(/Waiting for audio properties/)).toBeVisible();
+				await expect(panel.getByRole("button", { name: /Queue/ })).toHaveCount(0);
+				await expect(panel.getByRole("checkbox")).toHaveCount(0);
+				reviewing = atReview();
+				await panel.getByRole("button", { name: "Review when ready" }).click();
+				await expect(page.getByText("Preparing files · will open Review when ready")).toBeVisible();
 				expect(fixture.requests).toHaveLength(preflight);
 				release.resolve();
 			} else {
@@ -234,7 +254,16 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 			}
 			const response = await reviewing;
 			expect(response.ok()).toBe(true);
-			const { files, token, preview } = await response.json();
+			const { files, token, preview, batch } = await response.json();
+			expect(token).not.toBe(provisionalToken);
+			expect(batch).toMatchObject({
+				position: 1,
+				status: ["upload"],
+				terms: {
+					requiresUploadConsent: true,
+					slots: [{ position: 2, copy: 1, transfer: "first" }],
+				},
+			});
 			const [{ position, stage }] = files;
 			expect(position).toBe(2);
 			expect(stage.mime).toBe("audio/wav");
@@ -249,19 +278,33 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 				).status(),
 			).toBe(404);
 
-			const panel = page.getByRole("region", { name: "Review", exact: true });
+			await expect(panel.getByText("Slot 2 · Copy 1 · First upload")).toBeVisible();
 			await expect(panel.getByText(/2\.000 seconds.*8,000 Hz.*16-bit PCM.*mono/)).toBeVisible();
-			await expect(panel.getByText(/The upload cost is unknown/)).toBeVisible();
+			await expect(panel.getByText(/The cost of a new upload is unknown/)).toBeVisible();
 			await panel.getByText("Outgoing request", { exact: true }).click();
 			await expect(
-				panel.getByText(/^1 upload · POST https:\/\/toapis\.com\/v1\/uploads\/audios\s*$/),
+				panel.getByText("1 upload · POST https://toapis.com/v1/uploads/audios", { exact: true }),
 			).toBeVisible();
 			const queue = panel.getByRole("button", { name: "Queue 1 request" });
 			const askQueue = (data: unknown) =>
-				ownerRequest(page).post(`${origin}/video/file-queue`, { headers: { origin }, data });
+				ownerRequest(page).post(`${origin}${queuePath}`, { headers: { origin }, data });
 			const reviewed = response.request().postDataJSON();
-			const accepted = { ...reviewed, token, acceptTerms: true, acceptUnknown: true };
+			const accepted = {
+				...reviewed,
+				token,
+				batch: { ...reviewed.batch, terms: batch.terms, acceptUploadCost: true },
+				acceptTerms: true,
+				acceptUnknown: true,
+			};
 			accepted.draft.references[1] = { kind: "file", stage };
+			if (provisionalToken) {
+				const automatic = await askQueue({ ...accepted, whenReady: provisionalToken });
+				expect(automatic.status()).toBe(409);
+				expect(await automatic.json()).toMatchObject({
+					error: "changed",
+					categories: expect.arrayContaining(["disclosure"]),
+				});
+			}
 			expect((await askQueue({ ...accepted, acceptUnknown: false })).status()).toBe(400);
 			expect((await askQueue({ ...accepted, acceptTerms: undefined })).status()).toBe(400);
 			expect(
@@ -275,13 +318,27 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 					})
 				).status(),
 			).toBe(400);
+			const refusedUpload = await askQueue({
+				...accepted,
+				batch: { ...accepted.batch, acceptUploadCost: false },
+			});
+			expect(refusedUpload.status()).toBe(409);
 			expect(fixture.requests).toHaveLength(preflight);
 			await expect(queue).toBeDisabled();
-			await panel
-				.getByRole("checkbox", { name: /agree to send the complete reference image link/ })
-				.check();
+			const transfer = panel.getByRole("checkbox", {
+				name: /agree to send the complete reference image link/,
+			});
+			const total = panel.getByRole("checkbox", { name: "I accept the unknown total charge." });
+			await transfer.check();
 			await expect(queue).toBeDisabled();
-			await panel.getByRole("checkbox", { name: "I accept the unknown total charge." }).check();
+			await total.check();
+			await expect(queue).toBeDisabled();
+			const upload = panel.getByRole("checkbox", {
+				name: "I accept the unknown cost of the new uploads.",
+			});
+			await expect(upload).not.toBeChecked();
+			await upload.check();
+			await expect(queue).toBeEnabled();
 			if (journey === "refused") {
 				const idle = await page.context().newPage();
 				await idle.clock.install();
@@ -320,9 +377,36 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 				await idle.close();
 				return;
 			}
+			expect(queueRequests).toBe(0);
+			expect(fixture.requests).toHaveLength(preflight);
+			const queued = page.waitForResponse(
+				(response) => new URL(response.url()).pathname === queuePath,
+			);
 			await queue.click();
-			await expect(page).toHaveURL(/\/jobs#job-/);
-			const jobs = page.url();
+			const submission = await queued;
+			expect(submission.status()).toBe(200);
+			expect(submission.request().postDataJSON()).toEqual(accepted);
+			const { jobId } = await submission.json();
+			await expect(panel.getByText(/Adds job 2 to this batch/)).toBeVisible();
+			if (journey === "ready") {
+				await expect.poll(() => sends).toEqual(["upload", "generation"]);
+				await requestReview.click();
+				await expect(panel).toContainText(
+					"Slot 2 · Copy 1 · Reusing this upload · No expiry supplied by ToAPIs",
+				);
+				await expect(panel).toContainText("another upload needs fresh Review and consent");
+				await expect(upload).toHaveCount(0);
+				await expect(transfer).not.toBeChecked();
+				await expect(total).not.toBeChecked();
+				await expect(queue).toBeDisabled();
+				await expect(transfer).toHaveAccessibleName(/let ToAPIs use the reviewed WAV/);
+			}
+			// Activity expands above the receipt as dispatch starts. Follow the link by keyboard.
+			const receipt = panel.getByRole("link", { name: "View job", exact: true });
+			await expect(receipt).toHaveAttribute("href", `/jobs/${jobId}`);
+			await receipt.press("Enter");
+			await expect(page).toHaveURL(`${origin}/jobs/${jobId}`);
+			expect(queueRequests).toBe(1);
 			const open = page.getByRole("link", { name: "Open saved video" });
 			await expect(open).toBeVisible({ timeout: 25_000 });
 			await expect(page.getByRole("list", { name: "File uploads" })).toContainText(
@@ -368,8 +452,7 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 			expect(await readFile(await (await downloading).path())).toEqual(video);
 			if (journey === "pending") {
 				// The retry recovered, so this saved job's warning is available in the log.
-				const job = new URL(jobs).hash.slice("#job-".length);
-				await page.goto(`${origin}/settings/diagnostics?job=${job}&report=latest`);
+				await page.goto(`${origin}/settings/diagnostics?job=${jobId}&report=latest`);
 				const dialog = page.getByRole("dialog", { name: "Provider support report" });
 				const close = dialog.getByRole("button", { name: "Close", exact: true });
 				const preview = dialog.getByRole("textbox", { name: "Report preview" });

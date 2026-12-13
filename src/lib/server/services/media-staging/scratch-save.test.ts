@@ -7,6 +7,7 @@ import sharp from "sharp";
 import { pcmFormat, pcmSamples, wave } from "../../../../../tests/fixtures/audio/wav";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { orderedSetSave } from "../../../shared/gallery/image-set";
+import { stageGenerationHeader } from "../../../shared/media-staging/descriptor";
 import { openRuntimeInstallation } from "../../db/runtime-installation";
 import { galleryStorage } from "../gallery/storage";
 import { verifyImage } from "../gallery/verify-image";
@@ -81,6 +82,7 @@ test("shared scratch rolls back a WAV blocked by image staging, ENOSPC, corrupti
 							headers: {
 								"content-type": "application/octet-stream",
 								"content-length": String(declared),
+								[stageGenerationHeader]: "7",
 							},
 							body: bytes,
 						}),
@@ -159,6 +161,15 @@ test("shared scratch rolls back a WAV blocked by image staging, ENOSPC, corrupti
 				const accepted = await stage();
 				expect(accepted.status).toBe(200);
 				const { stage: retry } = await accepted.json();
+				expect(retry.generation).toBe(7);
+				const replay = await stage();
+				expect(replay.status).toBe(422);
+				expect(await replay.json()).toEqual({
+					code: "stage",
+					error: "Stage unavailable.",
+					enabled: true,
+					revision: 0,
+				});
 				expect(await readdir(scratch.directory)).toEqual([retry.handle]);
 				expect(pool.used).toBe(bytes.length);
 				expect(await Bun.file(member.staged).bytes()).toEqual(new Uint8Array(image));

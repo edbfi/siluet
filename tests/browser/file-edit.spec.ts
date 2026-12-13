@@ -4,8 +4,14 @@ import sharp from "sharp";
 import { openInstallation } from "../../src/lib/server/db/installation";
 import { localImageMarker, markedFile, rotatedJpeg } from "../fixtures/local-image";
 import { editedPng } from "../fixtures/reference-edit";
-import { prompt, providerPayload, withEditStudio } from "./edit-studio-fixture";
+import {
+	acceptSeedreamCosts,
+	prompt,
+	providerPayload,
+	withEditStudio,
+} from "./edit-studio-fixture";
 import { ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 test("Jobs lets one upload leave while the next waiter reaches Gallery", async ({ page }) => {
@@ -27,8 +33,8 @@ test("Jobs lets one upload leave while the next waiter reaches Gallery", async (
 					const review = page.getByRole("region", { name: "Review request", exact: true });
 					await review.getByRole("button", { name: "Review request", exact: true }).click();
 					await review.getByRole("button", { name: "Queue 1 request" }).click();
-					await expect(page).toHaveURL(/\/jobs#job-/);
-					return new URL(page.url()).hash.slice("#job-".length);
+					await viewQueuedJob(page);
+					return new URL(page.url()).pathname.slice("/jobs/".length);
 				};
 				const leave = async (id: string) => {
 					const response = await ownerRequest(page).post(`${origin}/jobs?/leave`, {
@@ -64,7 +70,7 @@ test("Jobs lets one upload leave while the next waiter reaches Gallery", async (
 				});
 				const pending = Promise.withResolvers<void>();
 				await page.route(
-					`${origin}/jobs?/leave`,
+					`${origin}/jobs/${id}?/leave`,
 					async (route) => {
 						await pending.promise;
 						await route.continue();
@@ -99,6 +105,7 @@ test("Jobs lets one upload leave while the next waiter reaches Gallery", async (
 				expect(fixtures.submissions).toHaveLength(0);
 
 				held.resolve();
+				await page.goto(`${origin}/jobs`);
 				for (const savedId of [firstId, nextId]) {
 					const job = page.locator(`[id="job-${savedId}"]`);
 					const saved = job.getByRole("link", { name: "Open saved image" });
@@ -183,7 +190,10 @@ for (const provider of ["poyo", "toapis"] as const) {
 						).toHaveAttribute("href", "/settings/privacy");
 					await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
 					const disclosure = review.getByRole("list", { name: "Provider disclosure" });
-					await expect(disclosure).toContainText("Queue first uploads the file");
+					await expect(disclosure).toContainText(
+						"uploads only the new or replacement files you approve",
+					);
+					await expect(review.getByText("Slot 1 · Copy 1 · First upload")).toBeVisible();
 					await expect(disclosure).not.toContainText(/anyone with|retention/i);
 					await expect(disclosure.getByText(/^Not cleaned\./)).toHaveCount(cleaning ? 0 : 1);
 					await review.getByRole("tab", { name: "Outgoing request" }).press("Enter");
@@ -195,11 +205,8 @@ for (const provider of ["poyo", "toapis"] as const) {
 					const consent = review.getByRole("checkbox", { name: /unknown cost/ });
 					const queue = review.getByRole("button", { name: "Queue 1 request" });
 					if (provider === "toapis") {
-						await expect(consent).toHaveAccessibleName(
-							"I accept the unknown cost of the upload and any unknown fallback edit charge.",
-						);
 						await expect(queue).toBeDisabled();
-						await consent.press("Space");
+						await acceptSeedreamCosts(page);
 					} else {
 						await expect(consent).toHaveCount(0);
 						await expect(review).not.toContainText(/upload cost unknown|upload settlement/i);
@@ -211,7 +218,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 					// Preparation and Review make no provider calls.
 					expect(fixtures.requests.length).toBe(before);
 					await queue.press("Enter");
-					await expect(page).toHaveURL(/\/jobs/);
+					await viewQueuedJob(page);
 					const job = page.getByRole("article");
 					await expect(job.getByRole("link", { name: "Open saved image" })).toBeVisible({
 						timeout: 30_000,
@@ -303,12 +310,11 @@ for (const provider of ["poyo", "toapis"] as const) {
 			const { width, height } = await sharp(previewed).metadata();
 			expect([width, height]).toEqual([32, 48]);
 			await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
-			if (provider === "toapis")
-				await review.getByRole("checkbox", { name: /unknown cost of the upload/ }).press("Space");
+			if (provider === "toapis") await acceptSeedreamCosts(page);
 			const queue = review.getByRole("button", { name: "Queue 1 request" });
 			await expect(queue).toBeEnabled();
 			await queue.press("Enter");
-			await expect(page).toHaveURL(/\/jobs/);
+			await viewQueuedJob(page);
 			await expect.poll(() => fixtures.uploads.length, { timeout: 20_000 }).toBe(1);
 			const sent = Buffer.from(await fixtures.uploads[0].file.arrayBuffer());
 			expect(sent.equals(previewed)).toBe(true);

@@ -11,7 +11,7 @@ import {
 } from "../providers/image-job";
 import { type FilePhase, type FileStop, readFileSlots } from "./file-attempt";
 import { enqueueImageSave } from "./gallery-staging";
-import { markWalletOverlap } from "./image-batch-store";
+import { markWalletOverlap, readJobHistory, uncertainUpload } from "./image-batch-store";
 import {
 	type CredentialAccess,
 	credentialPermitsImage,
@@ -190,6 +190,11 @@ export const pollDeadlineSql = sql`COALESCE(image_job.video_poll_deadline,
 const pollWindowSql = (now: number) =>
 	sql`CASE image_job.provider WHEN 'poyo' THEN ${now + imagePollWindowMs.poyo} ELSE ${now + imagePollWindowMs.toapis} END`;
 
+type RecordedStatus = { job: ImageJob; armed: boolean; pending: boolean; resumed: boolean };
+export type StatusCommit = (
+	write: (tx: InstallationTransaction) => Promise<RecordedStatus | undefined>,
+) => Promise<RecordedStatus | undefined>;
+
 type StatusUpdate = {
 	completedObservation: boolean;
 	transientFailure: ImageJob["transient_failure"];
@@ -275,9 +280,7 @@ export function imageJobStore({ use }: Installation) {
 		snapshot: () =>
 			use((db) =>
 				db.transaction(async (tx) => {
-					const jobs = await tx.all<ImageJob>(
-						sql`SELECT * FROM image_job ORDER BY created_at DESC, id`,
-					);
+					const jobs = await readJobHistory(tx);
 					return { jobs, slots: await readFileSlots(tx, jobs) };
 				}),
 			),
@@ -368,8 +371,8 @@ export function imageJobStore({ use }: Installation) {
 					retry_state=CASE WHEN ${taskId} IS NOT NULL THEN retry_state WHEN batch_id IS NOT NULL AND ${result.kind}='throttled' THEN 'ready' END,
 					retry_at=${throttleUntil || null},
 					poll_deadline=CASE WHEN ${taskId} IS NOT NULL THEN ${pollWindowSql(now)} ELSE poll_deadline END,
-					wallet_finish_by=CASE WHEN uncertain_from IS NULL AND batch_id IS NULL AND wallet_open=1 AND ${state}='rejected' THEN ${now + walletFinishWindowMs} END,
-					wallet_open=CASE WHEN uncertain_from IS NOT NULL AND ${state}='rejected' THEN 0 ELSE wallet_open END
+					wallet_finish_by=CASE WHEN batch_id IS NULL AND wallet_open=1 AND NOT ${uncertainUpload} AND ${state}='rejected' THEN ${now + walletFinishWindowMs} END,
+					wallet_open=CASE WHEN wallet_open=1 AND ${uncertainUpload} AND ${state}='rejected' THEN 0 ELSE wallet_open END
 					WHERE id=${id} AND dispatch_started_at IS NOT NULL AND submission_recorded_at IS NULL
 						AND ${fileOwner ? sql`file_owner=${fileOwner} AND file_phase='editing'` : sql`file_phase IS NULL`}
 						AND state IN ('submitting','unknown') AND task_id IS NULL RETURNING *`);
@@ -401,7 +404,9 @@ export function imageJobStore({ use }: Installation) {
 				db.run(sql`UPDATE image_job SET wallet_open=0,
 				wallet_after=CASE WHEN ${currentCredential} AND wallet_finish_by>${now} THEN ${balance} END,
 				wallet_after_at=CASE WHEN ${currentCredential} AND wallet_finish_by>${now} AND ${balance} IS NOT NULL THEN ${now} END
-				WHERE id=${id} AND wallet_open=1 ${fileOwner ? sql`AND file_owner=${fileOwner}` : sql.empty()}`),
+				WHERE id=${id} AND wallet_open=1 ${fileOwner ? sql`AND file_owner=${fileOwner}` : sql.empty()}
+					AND NOT EXISTS(SELECT 1 FROM draft_copy WHERE granted_to=${id}
+						AND outcome IN ('granted','uploading','retrying'))`),
 			);
 		},
 
@@ -468,29 +473,34 @@ export function imageJobStore({ use }: Installation) {
 			);
 		},
 
-		recordStatus({ id, provider }: ImageJob, token: string, now: number, update: StatusUpdate) {
+		recordStatus(
+			{ id, provider }: ImageJob,
+			token: string,
+			now: number,
+			update: StatusUpdate,
+			commit: StatusCommit = (write) =>
+				use((db) => db.transaction(write, { behavior: "immediate" })),
+		) {
 			const retry = update.retry
 				? sql`retry_state=CASE WHEN EXISTS(SELECT 1 FROM image_batch WHERE id=image_job.batch_id AND deadline>${now} AND closed_reason IS NULL)
 					THEN ${update.retry.state} END, retry_at=${update.retry.at},`
 				: sql``;
-			return use((db) =>
-				db.transaction(
-					async (tx) => {
-						const previous = await tx.get<Pick<ImageJob, "state" | "save_due" | "pause_reason">>(
-							sql`SELECT state, save_due, pause_reason FROM image_job WHERE id=${id}`,
-						);
-						// The first transition into completed records the intent to save, or its hold (D9).
-						const first = sql`state<>'completed' AND ${update.state}='completed' AND save_hold IS NULL
+			return commit(async (tx) => {
+				const previous = await tx.get<Pick<ImageJob, "state" | "save_due" | "pause_reason">>(
+					sql`SELECT state, save_due, pause_reason FROM image_job WHERE id=${id}`,
+				);
+				// The first transition into completed records the intent to save, or its hold (D9).
+				const first = sql`state<>'completed' AND ${update.state}='completed' AND save_hold IS NULL
 					AND ${noGalleryItemSql}`;
-						// A later read (recovery, Retry or Refresh) that finds an unsupported clip holds a
-						// pending intent the same way; no download of that result can succeed.
-						const unsupported = sql`state='completed' AND ${update.state}='completed'
+				// A later read (recovery, Retry or Refresh) that finds an unsupported clip holds a
+				// pending intent the same way; no download of that result can succeed.
+				const unsupported = sql`state='completed' AND ${update.state}='completed'
 					AND ${update.saveHold}='unsupported' AND save_due IS NOT NULL AND save_hold IS NULL
 					AND ${noGalleryItemSql}`;
-						// Waiting and running are both tracking; Save's hold is its own ending.
-						const phaseChange = sql`((state<>${update.state} AND NOT (state IN ('waiting','running')
+				// Waiting and running are both tracking; Save's hold is its own ending.
+				const phaseChange = sql`((state<>${update.state} AND NOT (state IN ('waiting','running')
 					AND ${update.state} IN ('waiting','running'))) OR ${unsupported})`;
-						const saved = await tx.get<ImageJob>(sql`UPDATE image_job SET state=${update.state},
+				const saved = await tx.get<ImageJob>(sql`UPDATE image_job SET state=${update.state},
 				save_due=CASE WHEN ${first} THEN CASE WHEN ${update.saveHold} IS NULL THEN ${now} END
 					WHEN ${unsupported} THEN NULL ELSE save_due END,
 				save_hold=CASE WHEN ${first} THEN ${update.saveHold} WHEN ${unsupported} THEN 'unsupported'
@@ -508,39 +518,36 @@ export function imageJobStore({ use }: Installation) {
 				transient_failure=COALESCE(${update.transientFailure},transient_failure),failure_reason=COALESCE(${update.failureReason}, failure_reason),
 				expires_at=${update.expiresAt}, updated_at=${now},
 				phase_changed_at=CASE WHEN ${phaseChange} THEN ${now} ELSE phase_changed_at END,
-				wallet_finish_by=CASE WHEN uncertain_from IS NULL AND batch_id IS NULL AND wallet_open=1 AND state IN ('waiting','running')
+				wallet_finish_by=CASE WHEN batch_id IS NULL AND wallet_open=1 AND NOT ${uncertainUpload} AND state IN ('waiting','running')
 					AND ${update.state} IN ('completed','failed') THEN ${now + walletFinishWindowMs} ELSE wallet_finish_by END,
-				wallet_open=CASE WHEN uncertain_from IS NOT NULL AND ${update.state} IN ('completed','failed') THEN 0 ELSE wallet_open END
+				wallet_open=CASE WHEN wallet_open=1 AND ${uncertainUpload} AND ${update.state} IN ('completed','failed') THEN 0 ELSE wallet_open END
 				WHERE id=${id} AND read_token=${token} AND (NOT ${videoJobSql} OR ${currentCredential}) AND (${!update.lookup ? 1 : 0} OR (state='unknown' AND task_id IS NULL) OR task_id=${update.recoveredTask ?? null}) RETURNING *`);
-						if (update.queryAfter > now)
-							await tx.run(
-								sql`UPDATE provider_gate SET query_after=MAX(query_after,${update.queryAfter}) WHERE provider=${provider}`,
-							);
-						if (!saved || !previous) return;
-						// Computed from the values before and after this read, not from RETURNING alone.
-						const armed =
-							previous.state !== "completed" &&
-							previous.save_due === null &&
-							saved.state === "completed" &&
-							saved.save_due !== null;
-						if (armed && !isVideoJob(saved)) await enqueueImageSave(tx, id);
-						// An earlier completion's intent is still waiting for the worker.
-						const pending =
-							!armed &&
-							previous.state === "completed" &&
-							saved.state === "completed" &&
-							saved.save_due !== null &&
-							saved.save_hold === null &&
-							Boolean(
-								await tx.get(sql`SELECT 1 FROM image_job WHERE id=${id} AND ${noGalleryItemSql}`),
-							);
-						const resumed =
-							pending && isReadPaused(previous.pause_reason) && !isReadPaused(saved.pause_reason);
-						return { job: saved, armed, pending, resumed };
-					},
-					{ behavior: "immediate" },
-				),
-			);
+				if (update.queryAfter > now)
+					await tx.run(
+						sql`UPDATE provider_gate SET query_after=MAX(query_after,${update.queryAfter}) WHERE provider=${provider}`,
+					);
+				if (!saved || !previous) return;
+				// Computed from the values before and after this read, not from RETURNING alone.
+				const armed =
+					previous.state !== "completed" &&
+					previous.save_due === null &&
+					saved.state === "completed" &&
+					saved.save_due !== null;
+				if (armed && !isVideoJob(saved)) await enqueueImageSave(tx, id);
+				// An earlier completion's intent is still waiting for the worker.
+				const pending =
+					!armed &&
+					previous.state === "completed" &&
+					saved.state === "completed" &&
+					saved.save_due !== null &&
+					saved.save_hold === null &&
+					Boolean(
+						await tx.get(sql`SELECT 1 FROM image_job WHERE id=${id} AND ${noGalleryItemSql}`),
+					);
+				const resumed =
+					pending && isReadPaused(previous.pause_reason) && !isReadPaused(saved.pause_reason);
+				return { job: saved, armed, pending, resumed };
+			});
 		},
 
 		async needsCredential(provider: ProviderId, now: number) {

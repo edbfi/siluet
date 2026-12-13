@@ -2,12 +2,13 @@ import { createHash } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type {
-	MediaDescriptor,
-	PreparedStageMedia,
-	StagedMediaDescriptor,
-	StageProfile,
-	WavFacts,
+import {
+	isStageGeneration,
+	type MediaDescriptor,
+	type PreparedStageMedia,
+	type StagedMediaDescriptor,
+	type StageProfile,
+	type WavFacts,
 } from "../../../shared/media-staging/descriptor";
 import { ScratchFull, type ScratchReservation, type ScratchScope } from "./scratch";
 import { ChangedStage, StageError, stageReaders } from "./stage-readers";
@@ -37,16 +38,19 @@ type Commit = (
 	durable: (write: () => Promise<boolean>) => Promise<boolean>,
 	stages: StageMode[],
 ) => Promise<boolean>;
-/** Claimed stages, detached from the store: only their dispatcher reads or removes them. */
+/** A dispatcher's private readers, independent of any surviving attachment. */
 export type ClaimHandle = {
 	/** The first position of a missing or changed claimed copy, before any transfer. */
-	check?: () => Promise<number | null>;
+	check?: (only?: number) => Promise<number | null>;
 	/** The verified bytes of the stage at `index`, valid until the next call or release. */
 	next(index: number): Promise<Uint8Array<ArrayBuffer>>;
 	/** Free the buffer, any reservation, and every stage not yet read. */
 	release(): Promise<void>;
 };
 export type PinnedClaim = ClaimHandle & {
+	readonly bufferBytes: number;
+	/** Drop a cancelled or settled transfer without disturbing other indexes. */
+	releaseStage(index: number): Promise<void>;
 	/** Reserve the dispatch buffer when the job reaches the front of the line. */
 	tryBuffer(): boolean;
 	releaseBuffer(): void;
@@ -57,7 +61,7 @@ type ClaimResult =
 	| { stale: number[] }
 	/** The commit refused for its own reasons; every stage stays staged. */
 	| { refused: true }
-	/** An identical claim held these stages. Look up its job before admitting again. */
+	/** An overlapping claim settled. Check replay before attempting admission again. */
 	| { joined: true };
 type Stage = {
 	scope: StageScope;
@@ -76,7 +80,10 @@ type Stage = {
 	width: number;
 	height: number;
 	wav?: WavFacts;
-	consumed?: boolean;
+	/** One reference for the attachment and one per committed dispatch reader. */
+	references: number;
+	/** Only this numbered copy can share the stage while it is being claimed or pinned. */
+	copy?: string;
 	boundary?: Promise<boolean>;
 	/** The binding of the claim that holds this stage, and when that claim settles. */
 	holder?: { binding: string; settled: Promise<void> };
@@ -87,6 +94,7 @@ export const maxStageBytes = 32_000_000;
 const same = (a: StageScope, b: StageScope) =>
 	a.session === b.session && a.owner === b.owner && a.draft === b.draft;
 function matches(a: StagedMediaDescriptor, b: StagedMediaDescriptor) {
+	if (a.generation !== b.generation) return false;
 	return Object.keys(a).every((k) => k === "deadline" || Reflect.get(a, k) === Reflect.get(b, k));
 }
 
@@ -121,13 +129,19 @@ export function createStages(
 	const leftovers = new Map<string, ScratchReservation>();
 	const writes = new Set<{ scope: StageScope; retired: boolean; revision: number }>();
 	// The lowest cleaning revision a stage may have. Only ever raised.
-	let generation = 0;
-	// Drafts the browser discarded, until any write it abandoned could no longer arrive.
-	const discarded = new Map<string, number>();
-	const draftKey = ({ owner, session, draft }: StageScope) => `${owner}\n${session}\n${draft}`;
-	function wasDiscarded(scope: StageScope) {
-		for (const [key, until] of discarded) if (until <= now()) discarded.delete(key);
-		return discarded.has(draftKey(scope));
+	let cleaningFloor = 0;
+	// A lease can expire, be claimed or be invalidated by cleaning. The staging
+	// draft's last publication or discard lasts for the authenticated session.
+	const drafts = new Map<string, Map<string, number | "discarded">>();
+	const draftKey = ({ owner, draft }: StageScope) => `${owner}\n${draft}`;
+	const markOf = (scope: StageScope) => drafts.get(scope.session)?.get(draftKey(scope));
+	function mark(scope: StageScope, value: number | "discarded") {
+		let session = drafts.get(scope.session);
+		if (!session) {
+			session = new Map();
+			drafts.set(scope.session, session);
+		}
+		session.set(draftKey(scope), value);
 	}
 	let buffers = 0,
 		closed = false,
@@ -158,6 +172,10 @@ export function createStages(
 	async function sweep() {
 		for (const [path, reservation] of leftovers) await unlink(path, reservation, []);
 	}
+	async function releaseFile(stage: Stage) {
+		// A failed unlink stays charged in leftovers for the next sweep.
+		if (--stage.references === 0) await unlink(stage.path, stage.reservation);
+	}
 	async function remove(stage: Stage) {
 		if (stage.boundary) await stage.boundary.catch(() => false);
 		if (!stages.delete(stage.descriptor.handle)) return;
@@ -165,8 +183,7 @@ export function createStages(
 		try {
 			await stage.readers.retire();
 		} finally {
-			// A failed unlink stays charged in leftovers for the next sweep.
-			await unlink(stage.path, stage.reservation);
+			await releaseFile(stage);
 		}
 	}
 	function timer(handle: string, delay = stageIdleMs): ReturnType<typeof setTimeout> {
@@ -185,8 +202,8 @@ export function createStages(
 	function live(stage: Stage) {
 		return (
 			!closed &&
-			!stage.consumed &&
-			stage.revision >= generation &&
+			stage.revision >= cleaningFloor &&
+			markOf(stage.scope) !== "discarded" &&
 			!stage.readers.signal.aborted &&
 			stages.get(stage.descriptor.handle) === stage &&
 			stage.descriptor.deadline > now()
@@ -240,12 +257,16 @@ export function createStages(
 		}
 	}
 	/** A claimed stage is read through a fresh reader that checks the written file's identity. */
-	async function readDetached(stage: Stage, bytes?: Uint8Array) {
-		const readers = stageReaders(stage.path, stage.identity, () => {});
+	async function readDetached(
+		stage: Stage,
+		readers: ReturnType<typeof stageReaders>,
+		bytes?: Uint8Array,
+	) {
+		const handle = await readers.open();
 		try {
-			await verifyBytes(stage, await readers.open(), bytes);
+			await verifyBytes(stage, handle, bytes);
 		} finally {
-			await readers.retire();
+			await handle.close();
 		}
 	}
 	type Reviewed<D> = { descriptor: D } & StageMode;
@@ -309,8 +330,10 @@ export function createStages(
 	}
 	/**
 	 * Claim every stage for one durable job, or none. Every handle is checked and marked
-	 * synchronously: a distinct holder is busy, an identical binding joins it. Every digest
-	 * is verified before commit. Commit ends previews and pins the files on scratch.
+	 * synchronously: identical bindings and claims for the same numbered copy join
+	 * an in-flight claim. Other overlapping claims are busy. Every digest
+	 * is verified before commit. By default commit consumes the attachments. D2
+	 * supplies a server-side batch/file/copy key per descriptor to keep their idle leases.
 	 * The waiting line acquires the dispatch buffer separately at grant.
 	 */
 	async function claimAll(
@@ -318,7 +341,15 @@ export function createStages(
 		descriptors: readonly StagedMediaDescriptor[],
 		binding: string,
 		commit: Commit,
+		options?: {
+			retainAttachments: readonly string[];
+			/** Descriptor indexes needing new transfers, finalized by the committing transaction. */
+			transfers?: ReadonlySet<number>;
+		},
 	): Promise<ClaimResult> {
+		const copies = options?.retainAttachments;
+		if (copies && (copies.length !== descriptors.length || descriptors.some((_, i) => !copies[i])))
+			throw new StageError("Missing numbered copy.");
 		const held = descriptors.map((d) => stages.get(d.handle));
 		const valid = (index: number) => {
 			const stage = held[index];
@@ -332,27 +363,49 @@ export function createStages(
 			);
 		};
 		const invalid = () => descriptors.flatMap((_, index) => (valid(index) ? [] : [index]));
-		const holders = new Set(held.flatMap((stage) => (stage?.holder ? [stage.holder] : [])));
-		if ([...holders].some((holder) => holder.binding !== binding))
-			throw new StageError("Upload busy · nothing sent");
+		const holders = new Set<Promise<void>>();
+		const assignments = new Map<Stage, string>();
+		for (const [index, stage] of held.entries()) {
+			if (!stage) continue;
+			const copy = copies?.[index];
+			const occupied = stage.holder || stage.references > 1;
+			if (
+				(occupied && stage.copy !== copy) ||
+				(!copy && stage.holder && stage.holder.binding !== binding) ||
+				(assignments.has(stage) && assignments.get(stage) !== copy)
+			)
+				throw new StageError("Upload busy · nothing sent");
+			if (copy) assignments.set(stage, copy);
+			if (stage.holder) holders.add(stage.holder.settled);
+		}
 		if (holders.size) {
-			await Promise.all([...holders].map((holder) => holder.settled));
+			await Promise.all(holders);
 			return { joined: true };
 		}
 		const stale = invalid();
 		if (stale.length) return { stale };
 		const claimed = held as Stage[];
-		const size = Math.max(...descriptors.map((d) => d.size));
-		if (size > bufferLimit) throw new StageError("Upload busy · nothing sent");
+		if (descriptors.some((d) => d.size > bufferLimit))
+			throw new StageError("Upload busy · nothing sent");
 		const settled = Promise.withResolvers<void>();
 		const holder = { binding, settled: settled.promise };
-		for (const stage of claimed) stage.holder = holder;
+		for (const stage of claimed) {
+			stage.holder = holder;
+			stage.copy = assignments.get(stage);
+		}
 		let committed = false;
+		const readers = new Map<number, ReturnType<typeof stageReaders>>();
 		const allValid = () => descriptors.every((_, index) => valid(index));
-		const detach = () => {
+		const pin = () => {
 			committed = true;
-			for (const stage of claimed) {
-				stage.consumed = true;
+			for (const [index, stage] of claimed.entries()) {
+				if (options?.transfers && !options.transfers.has(index)) continue;
+				readers.set(
+					index,
+					stageReaders(stage.path, stage.identity, () => {}),
+				);
+				stage.references++;
+				if (copies) continue;
 				stages.delete(stage.descriptor.handle);
 				clearTimeout(stage.expiry);
 			}
@@ -364,8 +417,8 @@ export function createStages(
 			const boundary = Promise.resolve()
 				.then(write)
 				.then((won) => {
-					// Detach at once, before any remover waiting on the boundary resumes.
-					if (won) detach();
+					// Pin before any remover waiting on the boundary resumes.
+					if (won) pin();
 					return won;
 				});
 			for (const stage of claimed) stage.boundary = boundary;
@@ -381,7 +434,7 @@ export function createStages(
 				if (!allValid()) return { stale: invalid() };
 			}
 			const success = await commit(allValid, durable, claimed.map(modeOf));
-			if (!committed && success && allValid()) detach();
+			if (!committed && success && allValid()) pin();
 			if (!committed) {
 				const after = invalid();
 				return after.length ? { stale: after } : { refused: true };
@@ -393,18 +446,31 @@ export function createStages(
 				if (stale.length && error instanceof StageError) return { stale };
 				const aborted = claimed.some((stage) => stage.readers.signal.aborted);
 				if (aborted && !(error instanceof ChangedStage)) return { stale };
+			} else {
+				// The transaction won but the caller never received the dispatch handle.
+				await Promise.all([...readers.keys()].map(drop));
 			}
 			throw error;
 		} finally {
 			for (const stage of claimed) if (stage.holder === holder) stage.holder = undefined;
 			settled.resolve();
+			if (committed && !copies) {
+				await Promise.all(
+					[...new Set(claimed)].map(async (stage) => {
+						await stage.readers.retire();
+						await releaseFile(stage);
+					}),
+				);
+			}
 		}
-		// Previews end at the claim. Detached copies remain charged to scratch.
-		await Promise.allSettled(claimed.map((stage) => stage.readers.retire()));
+		const transfers = () => (copies ? readers.keys() : claimed.keys());
+		const required = () =>
+			Math.max(0, ...Array.from(transfers(), (i) => claimed[i].descriptor.size));
 		let bytes: Uint8Array<ArrayBuffer> | undefined;
 		const tryBuffer = () => {
 			if (released) return false;
-			if (bytes) return true;
+			const size = required();
+			if (!size || bytes) return true;
 			if (buffers + size > bufferLimit) return false;
 			bytes = new Uint8Array(size);
 			buffers += size;
@@ -413,30 +479,42 @@ export function createStages(
 		let released = false;
 		function releaseBuffer() {
 			if (!bytes) return;
+			buffers -= bytes.length;
 			bytes.buffer.transfer(0);
 			bytes = undefined;
-			buffers -= size;
 		}
-		const remaining = new Set(claimed.keys());
-		const drop = async (index: number) => {
-			if (!remaining.delete(index)) return;
-			await unlink(claimed[index].path, claimed[index].reservation);
-		};
+		async function drop(index: number) {
+			const reader = readers.get(index);
+			if (!reader) return;
+			readers.delete(index);
+			await reader.retire();
+			const stage = claimed[index];
+			await releaseFile(stage);
+			if (copies && stages.has(stage.descriptor.handle) && !live(stage))
+				await serialize(() => remove(stage));
+		}
 		return {
 			held: {
+				get bufferBytes() {
+					return required();
+				},
 				tryBuffer,
 				releaseBuffer,
-				async check() {
-					for (const [index, stage] of claimed.entries()) {
+				releaseStage: drop,
+				async check(only?: number) {
+					if (released && claimed.length) return 0;
+					for (const index of only === undefined ? transfers() : [only]) {
+						const reader = readers.get(index);
+						const stage = claimed[index];
 						const descriptor = descriptors[index];
 						if (
-							released ||
+							!reader ||
 							!same(stage.scope, scoped(scope, descriptor)) ||
 							stage.descriptor.digest !== descriptor.digest
 						)
 							return index;
 						try {
-							await readDetached(stage);
+							await readDetached(stage, reader);
 						} catch {
 							return index;
 						}
@@ -448,23 +526,27 @@ export function createStages(
 					if (released || !d) throw new StageError("Claim released.");
 					if (!bytes) throw new StageError("Claim buffer unavailable.");
 					const view = bytes.subarray(0, d.size);
-					if (!remaining.has(index)) throw new StageError("Stage already read.");
+					const reader = readers.get(index);
+					if (!reader || reader.signal.aborted) throw new StageError("Stage already read.");
 					try {
-						await readDetached(claimed[index], view);
+						await readDetached(claimed[index], reader, view);
 						return view;
 					} finally {
-						await drop(index);
+						// A numbered transfer retains its pin through settlement, including retries.
+						if (copies) await reader.retire();
+						else await drop(index);
 					}
 				},
 				async release() {
 					released = true;
 					releaseBuffer();
-					await Promise.all([...remaining].map(drop));
+					await Promise.all([...readers.keys()].map(drop));
 				},
 			},
 		};
 	}
 	type PutOptions = {
+		generation?: number;
 		valid?: () => Promise<boolean>;
 		/** The preparation's request, shutdown and timer. Nothing is written or published once it aborts. */
 		signal?: AbortSignal;
@@ -479,16 +561,26 @@ export function createStages(
 	function put(
 		scope: StageScope,
 		media: PreparedStageMedia<StageProfile>,
-		{ valid = async () => true, signal, deadline = Infinity }: PutOptions = {},
+		{ generation, valid = async () => true, signal, deadline = Infinity }: PutOptions = {},
 	) {
-		const write = { scope: { ...scope }, retired: wasDiscarded(scope), revision: media.revision };
+		const write = { scope: { ...scope }, retired: false, revision: media.revision };
 		// A flip is checked first, so close, abort, deadline and retirement keep their own error.
 		const stopped = () => {
-			if (write.revision < generation) throw new CleaningChangedError();
+			if (write.revision < cleaningFloor) throw new CleaningChangedError();
 			return closed || write.retired || !!signal?.aborted || monotonic() >= deadline;
 		};
 		writes.add(write);
 		return serialize(async () => {
+			// Check inside the writer queue so two requests cannot publish the same
+			// generation. Legacy requests may never replace a numbered stage.
+			const previous = markOf(scope);
+			if (
+				previous === "discarded" ||
+				(generation === undefined
+					? previous !== undefined
+					: !isStageGeneration(generation) || generation <= (previous ?? 0))
+			)
+				throw new StageError("Stage unavailable.");
 			if (stopped() || !(await valid())) throw new StageError("Stage unavailable.");
 			await sweep();
 			for (const s of stages.values()) if (!live(s)) await remove(s);
@@ -516,6 +608,7 @@ export function createStages(
 				size,
 				handle,
 				draft: scope.draft,
+				...(generation !== undefined && { generation }),
 				deadline: now() + stageIdleMs,
 			} satisfies StagedMediaDescriptor;
 			try {
@@ -551,6 +644,7 @@ export function createStages(
 				// Checked again with no await before publishing.
 				if (stopped()) throw new StageError("Stage unavailable.");
 				stages.set(handle, {
+					references: 1,
 					scope: { ...scope },
 					descriptor,
 					path,
@@ -567,6 +661,7 @@ export function createStages(
 					}),
 					expiry: timer(handle),
 				});
+				if (generation !== undefined) mark(scope, generation);
 				return { ...descriptor };
 			} catch (error) {
 				await unlink(path, reservation);
@@ -579,14 +674,15 @@ export function createStages(
 	 * at once; their files are removed in order. Writes in flight fail at publication.
 	 */
 	function retireAll(revision: number) {
-		generation = Math.max(generation, revision);
-		const floor = generation;
+		cleaningFloor = Math.max(cleaningFloor, revision);
+		const floor = cleaningFloor;
 		for (const stage of stages.values()) if (stage.revision < floor) stage.readers.abort();
 		return serialize(async () => {
 			for (const stage of stages.values()) if (stage.revision < floor) await remove(stage);
 		});
 	}
 	function retireSessions(digests: ReadonlySet<string>) {
+		for (const digest of digests) drafts.delete(digest);
 		for (const write of writes) if (digests.has(write.scope.session)) write.retired = true;
 		for (const stage of stages.values())
 			if (digests.has(stage.scope.session)) stage.readers.abort();
@@ -635,8 +731,7 @@ export function createStages(
 		 * abandoned has just written, and refuse later writes to the draft.
 		 */
 		discardDraft(scope: StageScope) {
-			wasDiscarded(scope);
-			discarded.set(draftKey(scope), now() + stageIdleMs);
+			if (!closed) mark(scope, "discarded");
 			for (const write of writes) if (same(write.scope, scope)) write.retired = true;
 			return serialize(async () => {
 				for (const stage of stages.values()) if (same(stage.scope, scope)) await remove(stage);
@@ -647,6 +742,7 @@ export function createStages(
 		},
 		close() {
 			closed = true;
+			drafts.clear();
 			// Stop open previews now rather than after queued writes and unlink retries.
 			for (const stage of stages.values()) stage.readers.abort();
 			return serialize(async () => {

@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onDestroy, tick } from "svelte";
+import { onDestroy, tick, untrack } from "svelte";
 import { activityPoller } from "#lib/shared/activity/poller.ts";
 import { isKlingSet, klingCreditsPerUsd } from "#lib/shared/gallery/kling-image-set.ts";
 import { offersBriaGif } from "#lib/shared/image-studio/bria-gif.ts";
@@ -7,6 +7,7 @@ import {
 	type DerivedDraft,
 	referenceFileByteLimit,
 	referenceFileShapeError,
+	shapeField,
 } from "#lib/shared/image-studio/derived.ts";
 import {
 	type DerivedWording,
@@ -54,11 +55,25 @@ import { seedreamEligibilityNote } from "#lib/shared/image-studio/seedream-optio
 import { type ZImageDraft, zImageDisclosure } from "#lib/shared/image-studio/z-image.ts";
 import type { FilteringEvidence } from "#lib/shared/media-catalog/filtering.ts";
 import type { ImageQueueRow, QueueKey, ReadQueueRow } from "#lib/shared/media-catalog/queue-row.ts";
+import type { RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import { type ReleasedImageOperation, zImageModel } from "#lib/shared/media-catalog/registry.ts";
 import { sumAmounts } from "#lib/shared/pricing/decimal.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
 import type { PricingFeeds, PricingProvider } from "#lib/shared/pricing/feeds.ts";
-import { goto } from "$app/navigation";
+import { beforeNavigate, goto } from "$app/navigation";
+import BatchPlan from "../studio/BatchPlan.svelte";
+import {
+	type Accepted,
+	type BatchReview,
+	changedTerms,
+	type Editor,
+	firstUploads,
+	matchesReview,
+	queueEnvelope,
+	reviewSlot,
+	reviewSlots,
+} from "../studio/batch.ts";
+import { type ClaimTarget, studioComposer } from "../studio/composer.svelte.ts";
 import ImageReferenceGuidance from "./ImageReferenceGuidance.svelte";
 import * as styles from "./image-review-styles.ts";
 import LocalCopyDetails from "./LocalCopyDetails.svelte";
@@ -69,6 +84,8 @@ import { type ReviewedAccess, reviewAccess } from "./review-access.ts";
 
 let {
 	modelId,
+	ratioSource,
+	held,
 	catalog,
 	cancelPrefill,
 	connected,
@@ -82,12 +99,14 @@ let {
 	provider = undefined,
 	operation = "generate",
 	headingId = "studio-review-title",
-	localCopies = undefined,
+	localCopies,
 	catalogRow = null,
 	refusedAt = null,
 	pending = $bindable(null),
 }: {
 	modelId: string;
+	ratioSource: RatioSource;
+	held: boolean;
 	catalog: { revision: string; publishedAt: string };
 	cancelPrefill: () => void;
 	connected: boolean;
@@ -103,7 +122,7 @@ let {
 	operation?: ReviewOperation;
 	headingId?: string;
 	/** The staged copies of the attached JPEG and PNG files, which Review and Queue send in order. */
-	localCopies?: LocalCopies;
+	localCopies: LocalCopies;
 	/** A Queue-eligible derived row. */
 	catalogRow?: Omit<ReadQueueRow, "contract"> | null;
 	/** The date Poyo.ai refused this model for this key, if it did. It never blocks Queue. */
@@ -111,7 +130,7 @@ let {
 	/** The Review or Queue in flight. */
 	pending?: "review" | "queue" | null;
 } = $props();
-const briaCopy = $derived(catalogRow && offersBriaGif(catalogRow.key) ? localCopies?.at(1) : null);
+const briaCopy = $derived(catalogRow && offersBriaGif(catalogRow.key) ? localCopies.at(1) : null);
 // What a derived Review states and binds, shown offline before any Review request: with the
 // draft's options, the billed tier and each omitted optional field's default. Its references count
 // toward a documented total with Images, above which it names no set.
@@ -186,7 +205,10 @@ const isEdit = $derived((review?.pricing.operation ?? operation) === "edit");
 const seriesKey = $derived(entry?.key ?? catalogRow?.key);
 const pngSeries = $derived(!!seriesKey && isKlingSet(seriesKey));
 const positioned = $derived(seriesKey?.operation === "image-layer-decomposition");
-type FileReference = { kind: "url"; url: string } | { kind: "file"; stage: StageDescriptor };
+type FileReference =
+	| { kind: "pending"; draft: string; generation: number }
+	| { kind: "url"; url: string }
+	| { kind: "file"; stage: StageDescriptor };
 type QueueInput = {
 	operationKey: ReleasedImageOperation["key"] | QueueKey;
 	draft: SeedreamDraft | ZImageDraft | FileDraft | DerivedDraft;
@@ -200,31 +222,29 @@ type FileDraft = Omit<SeedreamDraft, "references"> & {
 	guides?: FileReference[];
 };
 type ReviewedFile = { position: number; stage: StageDescriptor };
-// Set only for attached JPEG and PNG files in a Seedream edit, in reference order.
+// Active attachments, with guide files following the primary references.
 const localFiles = $derived(
-	modelId !== zImageModel.id && isEdit && localCopies?.files.length ? localCopies.files : null,
+	modelId !== zImageModel.id && isEdit && localCopies.files.length ? localCopies.files : null,
 );
 const fileStages = $derived(
-	localFiles?.every(({ copy }) => copy.stage)
-		? localFiles.map(({ position, copy }) => ({
-				position,
-				stage: copy.stage as StageDescriptor,
-			}))
-		: null,
+	localFiles?.flatMap(({ position, copy }) =>
+		copy.stage ? [{ position, stage: copy.stage as StageDescriptor }] : [],
+	) ?? null,
 );
 const fileCount = $derived(localFiles?.length ?? 0);
-type ReviewTerms = ReviewedAccess & {
-	files?: ReviewedFile[];
-	token: string;
-	quote: PriceEstimate;
-	requiresConsent: boolean;
-	/** A closed-absent row: Queue needs the D4 acknowledgement beside any consent. */
-	requiresAcknowledgement?: boolean;
-	editDisclosure?: readonly string[];
-	disclosure?: readonly string[];
-	/** What a derived Review bound. */
-	wording?: DerivedWording;
-};
+type ReviewTerms = BatchReview &
+	ReviewedAccess & {
+		files?: ReviewedFile[];
+		token: string;
+		quote: PriceEstimate;
+		requiresConsent: boolean;
+		/** A closed-absent row: Queue needs the D4 acknowledgement beside any consent. */
+		requiresAcknowledgement?: boolean;
+		editDisclosure?: readonly string[];
+		disclosure?: readonly string[];
+		/** What a derived Review bound. */
+		wording?: DerivedWording;
+	};
 // A derived Review binds its D4 wording, so an open-absent row can queue with its disclosure.
 const filtering = $derived(
 	entry && imageReviewFiltering(entry.evidence, entry.key.provider, bound?.d4),
@@ -241,7 +261,10 @@ const unavailable = $derived.by(() => {
 		if (!connected) return "Connect Poyo.ai or ToAPIs in Settings to queue.";
 		if (count !== 1 || retryLimit !== 0)
 			return "Local-file Queue supports one request and zero additional attempts.";
-		if (fileStages) {
+		if (
+			localFiles.length === localFileTotal &&
+			localFiles.every(({ copy }) => copy.stage || copy.pendingSlot)
+		) {
 			const references = catalogRow?.references;
 			if (!references?.file) return null;
 			const limit = referenceFileByteLimit(uploadProvider, references);
@@ -260,7 +283,7 @@ const unavailable = $derived.by(() => {
 			return null;
 		}
 		const waiting = localFiles.find(({ copy }) => !copy.stage);
-		const status = waiting && localCopies?.statusAt(waiting.position);
+		const status = waiting && localCopies.statusAt(waiting.position);
 		if (fileCount === 1) return status || "Preparing the attached file…";
 		return status
 			? `${capitalised(nameOf(waiting.position))}: ${status}`
@@ -297,14 +320,12 @@ const request = $derived.by((): QueueInput | null => {
 	const snapshot = $state.snapshot(draft as object) as QueueInput["draft"];
 	if (!fileStages || modelId === zImageModel.id)
 		return { operationKey: entry.key, draft: snapshot, count, retryLimit };
-	// Each reference and guide in order: its exact URL, or its file's staged descriptor.
-	const staged = new Map(fileStages.map(({ position, stage }) => [position, stage]));
+	// Preserve URL positions while pending slots acquire their staged descriptors.
 	const withStages = (list: readonly { kind: string; url?: string }[], offset: number) =>
 		list.map((reference, index): FileReference => {
-			const stage = staged.get(offset + index + 1);
-			return stage
-				? { kind: "file", stage }
-				: { kind: "url", url: reference.kind === "url" ? (reference.url ?? "") : "" };
+			const copy = localCopies.at(offset + index + 1);
+			if (copy) return reviewSlot(copy) as FileReference;
+			return { kind: "url", url: reference.url ?? "" };
 		});
 	const own = (snapshot as SeedreamDraft).references;
 	const second = "guides" in snapshot ? (snapshot.guides as DerivedDraft["guides"]) : undefined;
@@ -320,17 +341,56 @@ const request = $derived.by((): QueueInput | null => {
 		files: fileStages,
 	};
 });
-// A file Queue whose response was lost. It may already be claimed and charged, so it
-// survives edits and renewals, and Retry sends exactly this body again. `alternatives` records
-// whether its provider had another one to choose, as its 413 advice says.
-// It also keeps the role counts of the body it carries, which name that body's slots.
-let submitted = $state.raw<{
-	body: object;
-	cleaned: boolean;
-	alternatives: boolean;
-	sources?: SlotSources;
-} | null>(null);
-let authorized = $state.raw<{ request: QueueInput; terms: ReviewTerms } | null>(null);
+// Only a manual Retry may repeat a Queue whose response was lost. Keep the serialized
+// body (including both tokens), route and refusal context independent of later edits.
+type Submission = {
+	body: string;
+	files?: { cleaned: boolean; alternatives: boolean; sources?: SlotSources };
+	dispatch: boolean;
+	target?: ClaimTarget;
+};
+let submitted = $state.raw<Submission | null>(null);
+let authorized = $state.raw<{ request: QueueInput; terms: ReviewTerms; editor?: Editor } | null>(
+	null,
+);
+let acceptUploadCost = $state(false);
+const dispatch = $derived(count !== 1 || retryLimit !== 0);
+const composer = studioComposer(
+	() => selectedProvider,
+	(purpose) => {
+		const options: Record<string, unknown> = { ...draft.options };
+		const chosen = purpose === "review" && ratioSource === "chosen";
+		// Matching is part of preparation. A manual selection is always a draft edit.
+		if (purpose === "review" && !chosen && localCopies.at(1)) {
+			const wire = catalogRow ? shapeField(catalogRow as ImageQueueRow)?.wire : "toapisRatio";
+			if (wire) delete options[wire];
+		}
+		return [
+			modelId,
+			held,
+			connected,
+			count,
+			retryLimit,
+			chosen,
+			{ ...draft, options },
+			referenceLabels,
+		];
+	},
+	untrack(() => localCopies),
+	clearTerms,
+	finishWaiting,
+	() => !dispatch && !authorized && !pending,
+);
+
+beforeNavigate(({ shallow, willUnload }) => {
+	if (!shallow && !willUnload) composer.cancel();
+});
+function clearTerms() {
+	authorized = null;
+	acceptUploadCost = false;
+	acceptedToken = null;
+	acknowledgedToken = null;
+}
 let acceptedToken = $state<string | null>(null);
 // The closed-absent acknowledgement (D4), ticked for one Review token, as consent is.
 let acknowledgedToken = $state<string | null>(null);
@@ -342,7 +402,16 @@ let mounted = true;
 onDestroy(() => {
 	mounted = false;
 });
-const terms = $derived(authorized?.request === request ? authorized.terms : null);
+const terms = $derived(
+	authorized &&
+		(authorized.request === request ||
+			(authorized.terms.provisional &&
+				authorized.editor?.revision === composer.revision &&
+				request))
+		? authorized.terms
+		: null,
+);
+const reviewOnly = $derived(!!terms?.provisional && !!terms.unresolved.length);
 // A derived row quotes only from a feed the server paired with its price basis.
 const offlineQuote = $derived(
 	review &&
@@ -358,7 +427,8 @@ const offlineQuote = $derived(
 			: estimateDecodedImageReviewPrice(feeds, review.pricing, batch, browserNow ?? nowMs)),
 );
 const expiry = $derived.by(() => {
-	const price = reviewPriceExpiry(terms?.quote ?? offlineQuote ?? undefined);
+	const quoted = reviewPriceExpiry(terms?.quote ?? offlineQuote ?? undefined);
+	const price = terms?.provisional ? Math.min(terms.deadline, quoted ?? Infinity) : quoted;
 	return terms?.files?.length
 		? Math.min(...terms.files.map(({ stage }) => stage.deadline), price ?? Infinity)
 		: price;
@@ -388,7 +458,14 @@ const missing = $derived({
 	acknowledgement: !!current?.requiresAcknowledgement && acknowledgedToken !== current.token,
 	cost: !!current?.requiresConsent && acceptedToken !== current.token,
 });
-const canQueue = $derived(current && !access.blocked && !missing.acknowledgement && !missing.cost);
+const canQueue = $derived(
+	current &&
+		!access.blocked &&
+		(reviewOnly ||
+			(!missing.acknowledgement &&
+				!missing.cost &&
+				(!current.batch?.terms.requiresUploadConsent || acceptUploadCost))),
+);
 /** The acknowledgement text the Review bound: its D4 wording's first line. */
 const acknowledgement = $derived(current?.requiresAcknowledgement ? wording?.d4[0] : undefined);
 let checking = $state(false);
@@ -418,21 +495,24 @@ async function checkAgain() {
 		checking = false;
 	}
 }
-const fileWord = $derived(localCopies?.cleaned === false ? "file" : "cleaned copy");
-const uploadCount = $derived(request?.files?.length ?? 0);
+const fileWord = $derived(localCopies.cleaned === false ? "file" : "cleaned copy");
+const uploadSlots = $derived(current?.batch?.terms.slots ?? composer.preview?.slots);
+const uploadCount = $derived(
+	uploadSlots?.filter((slot) => slot.transfer !== "share").length ??
+		(request?.files ? firstUploads(localFiles ?? []).length : 0),
+);
 const uploadLabel = $derived(uploadCount === 1 ? "upload" : "uploads");
 const costAcceptance = $derived.by(() => {
 	if (!current) return "";
-	if (current.files?.length && selectedProvider === "toapis") {
-		const uploadCost = `I accept the unknown cost of the ${uploadLabel}`;
-		if (catalogRow)
-			return current.quote.status === "unknown" ? `${uploadCost} and edit.` : `${uploadCost}.`;
-		return current.quote.status === "unknown"
-			? `${uploadCost} and the unknown edit charge on the standard route or a fallback.`
-			: `${uploadCost} and any unknown fallback edit charge.`;
-	}
 	if (count > 1 || retryLimit > 0)
 		return "I accept unknown costs for this batch, including authorized retries and any applicable fallback.";
+	if (
+		catalogRow &&
+		fileCount &&
+		selectedProvider === "toapis" &&
+		current.quote.status !== "unknown"
+	)
+		return "I accept the edit estimate. The total cost is unknown.";
 	if (catalogRow || selectedProvider !== "toapis")
 		return "I accept the unknown cost of this request.";
 	return current.quote.status === "known"
@@ -443,25 +523,21 @@ const costAcceptance = $derived.by(() => {
 const outgoingBody = $derived(
 	hostedPreview(
 		review?.outgoing.body,
-		request?.files ? new Set(request.files.map(({ position }) => position)) : null,
+		request?.files && localFiles ? new Set(localFiles.map(({ position }) => position)) : null,
 		sources,
 	),
 );
 
 $effect(() => {
-	if (authorized && authorized.request !== request) {
-		authorized = null;
-		acceptedToken = null;
-		acknowledgedToken = null;
-	}
+	if (authorized && !terms) clearTerms();
 	if (feedback && feedback.request !== request) feedback = null;
 });
 
-function post(path: string, body: object) {
+function post(path: string, body: object | string) {
 	return fetch(path, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify(body),
+		body: typeof body === "string" ? body : JSON.stringify(body),
 	});
 }
 
@@ -469,10 +545,8 @@ function post(path: string, body: object) {
 // their copies' own status describes the preparation; with none listed only the terms
 // changed, so every staged copy stays and a fresh Review is needed.
 function renewFiles(input: QueueInput, positions: readonly number[]) {
-	authorized = null;
-	acceptedToken = null;
-	acknowledgedToken = null;
-	if (positions.length) localCopies?.renew(positions);
+	clearTerms();
+	if (positions.length) localCopies.renew(positions);
 	else
 		feedback = {
 			request: input,
@@ -480,7 +554,14 @@ function renewFiles(input: QueueInput, positions: readonly number[]) {
 		};
 }
 
-function applyTerms(input: QueueInput, terms: ReviewTerms) {
+function applyTerms(input: QueueInput, terms: ReviewTerms, editor?: Editor) {
+	if (
+		editor &&
+		(!terms.batch ||
+			terms.batch.terms.revision !== editor.revision ||
+			editor.revision !== composer.revision)
+	)
+		return false;
 	// A derived Review must carry what it bound, including an open-absent row's disclosure.
 	if (catalogRow) {
 		const lines = terms.wording?.d4;
@@ -515,7 +596,7 @@ function applyTerms(input: QueueInput, terms: ReviewTerms) {
 			};
 			return false;
 		}
-		authorized = { request: input, terms };
+		authorized = { request: input, terms, editor };
 		return true;
 	}
 	const zImage = input.operationKey.model === zImageModel.id;
@@ -533,7 +614,7 @@ function applyTerms(input: QueueInput, terms: ReviewTerms) {
 		};
 		return false;
 	}
-	authorized = { request: input, terms };
+	authorized = { request: input, terms, editor };
 	return true;
 }
 
@@ -552,68 +633,107 @@ const wire = ({ files: _files, ...input }: QueueInput) => input;
 
 async function inspect() {
 	const input = request;
-	if (!input || pending) return;
+	if (!input || pending || held) return false;
 	cancelPrefill();
 	pending = "review";
-	acceptedToken = null;
-	acknowledgedToken = null;
-	authorized = null;
+	clearTerms();
 	feedback = null;
 	retryMessage = null;
 	checkMessage = null;
 	tabValue = "review";
+	const editor = dispatch
+		? undefined
+		: composer.review(localCopies.files.map(({ copy }) => copy.attachment));
+	const slots = reviewSlots(localFiles ?? []);
+	const provisional = !!input.files && input.files.length < fileCount;
+	const valid = () =>
+		mounted &&
+		!!request &&
+		(!editor || editor.revision === composer.revision) &&
+		(input === request || provisional);
 	try {
 		const response = await post(input.files ? "/image/file-review" : "/image/review", {
 			...wire(input),
 			acceptUnknown: false,
+			...(editor && { batch: editor }),
+			...(provisional && { ratioChosen: ratioSource === "chosen" }),
 		});
-		// A response for copies that are no longer current is dropped.
-		if (!mounted || input !== request) return;
+		const result = await response.json().catch(() => null);
+		if (!valid()) return false;
 		if (input.files && response.status === 409) {
-			const positions = answerPositions(await response.json().catch(() => null));
-			// The request may have changed while the body arrived.
-			if (mounted && input === request) renewFiles(input, positions);
-			return;
+			if (result?.error === "cooldown")
+				feedback = {
+					request: request ?? input,
+					message: cooldownMessage(result.until, "Review again"),
+				};
+			else renewFiles(request ?? input, answerPositions(result));
+			return false;
 		}
-		if (input.files && (response.status === 413 || response.status === 400)) {
-			const message = fileAnswerMessage(response.status, await response.json().catch(() => null), {
-				fileWord,
-				alternatives: !catalogRow,
-				sources,
-			});
-			if (message) {
-				feedback = { request: input, message };
-				return;
-			}
+		if (!response.ok) {
+			const message =
+				response.status === 503
+					? fileUnavailableMessage(result?.error, "Review")
+					: input.files
+						? fileAnswerMessage(response.status, result, {
+								fileWord,
+								alternatives: !catalogRow,
+								sources,
+							})
+						: null;
+			if (!message) throw new Error();
+			feedback = { request: request ?? input, message };
+			return false;
 		}
-		if (!response.ok) throw new Error();
-		const terms: ReviewTerms = await response.json();
-		if (input !== request) return;
+		const answer: ReviewTerms = result;
+		if (!matchesReview(answer, editor, slots)) throw new Error();
 		const serverNow = Date.parse(response.headers.get("date") ?? "") || Date.now();
-		for (const { position, stage } of terms.files ?? [])
-			localCopies?.at(position)?.extend(stage.deadline, serverNow);
-		if (applyTerms(input, terms)) await focusReview("inspect");
+		for (const { position, stage } of answer.files ?? []) {
+			const copy = localCopies.at(position);
+			if (!copy?.stage || copy.stage.handle !== stage.handle) throw new Error();
+			copy.extend(stage.deadline, serverNow);
+		}
+		if (!applyTerms(input, answer, editor)) return false;
+		await focusReview("inspect");
+		return (
+			valid() &&
+			!answer.provisional &&
+			!reviewAccess(answer).blocked &&
+			current?.token === answer.token
+		);
 	} catch {
-		feedback = {
-			request: input,
-			message: "Review is unavailable. Check the provider connection and try again.",
-		};
+		if (valid())
+			feedback = {
+				request: request ?? input,
+				message: "Review is unavailable. Check the provider connection and try again.",
+			};
+		return false;
 	} finally {
 		pending = null;
 	}
 }
 
-// One file Queue POST. An answer that cannot be read keeps the body for an exact Retry.
-// `input` is null for that Retry: its outcome concerns the earlier request, never the
-// current Review, its stages or its consent, and only a parsed `stale`, `invalid`,
-// `limit` or `duplicate` clears it.
-async function sendFile(
-	body: object,
-	cleaned: boolean,
-	alternatives: boolean,
-	input: QueueInput | null,
-	sent?: SlotSources,
-) {
+async function finishWaiting() {
+	await tick();
+	const accepted = await composer.finish(inspect);
+	if (accepted && mounted && current && !current.provisional && request && !pending)
+		await send(request, current, accepted);
+}
+
+async function changed(input: QueueInput, categories?: unknown) {
+	if (!mounted || input !== request) return;
+	pending = null;
+	await inspect();
+	if (mounted && request && current) feedback = { request, message: changedTerms(categories) };
+}
+
+function claimed(jobId: string, target?: ClaimTarget) {
+	composer.claimed(jobId, target);
+	submitted = null;
+	clearTerms();
+	activityPoller().nudge();
+}
+
+async function submit(sent: Submission, input: QueueInput | null) {
 	pending = "queue";
 	feedback = null;
 	retryMessage = null;
@@ -621,70 +741,76 @@ async function sendFile(
 		if (input) feedback = { request: input, message };
 		else retryMessage = message;
 	};
-	const final = (message: string) => {
+	const refused = () => {
 		if (!input) submitted = null;
-		tell(message);
+		tell("The earlier request was not queued. Nothing was sent for it.");
 	};
 	try {
-		const response = await post("/image/file-queue", body);
+		const { files } = sent;
+		const response = await post(files ? "/image/file-queue" : "/image/queue", sent.body);
+		const result = await response.json().catch(() => null);
+		if (response.ok) {
+			const jobId = result?.jobId;
+			if (typeof jobId !== "string" || !jobId) throw new Error();
+			if (!sent.dispatch) return claimed(jobId, sent.target);
+			activityPoller().nudge();
+			submitted = null;
+			clearTerms();
+			if (mounted) void goto(`/jobs#job-${encodeURIComponent(jobId)}`);
+			return;
+		}
 		if (response.status === 503) {
-			const result: { error?: unknown } | null = await response.json().catch(() => null);
 			const message = fileUnavailableMessage(result?.error, input ? "Queue" : "Retry");
 			if (!message) throw new Error();
-			tell(message);
-			return;
+			return tell(message);
 		}
-		if (response.status === 413) {
-			// The words describe the copies this body carries, which a Retry may not share with the form.
-			final(
-				fileLimitMessage(
-					await response.json().catch(() => null),
-					cleaned ? "cleaned copy" : "file",
-					alternatives,
-					sent,
+		if (response.status === 429 || (response.status === 409 && result?.error === "cooldown")) {
+			if (input && !current) return;
+			return tell(
+				cooldownMessage(
+					result?.until,
+					input ? (files ? "Queue again" : "Click Queue again") : "Retry",
 				),
 			);
-			return;
 		}
-		if (response.status === 409) {
-			const result: { error?: unknown; until?: unknown } | null = await response
-				.json()
-				.catch(() => null);
-			if (result?.error === "cooldown") {
-				tell(cooldownMessage(result.until, input ? "Queue again" : "Retry"));
-				return;
-			}
-			if (result?.error !== "stale") throw new Error();
-			if (!input) return final("The earlier request was not queued. Nothing was sent for it.");
-			// An answer about copies that are no longer current is dropped.
-			if (mounted && input === request) renewFiles(input, answerPositions(result));
-			return;
-		}
-		if (response.status === 400) {
-			const result: { error?: unknown } | null = await response.json().catch(() => null);
-			// A duplicate or more local files than one request uploads; nothing was sent.
-			const named = fileAnswerMessage(400, result, {
-				fileWord: cleaned ? "cleaned copy" : "file",
-				alternatives,
-				sources: sent,
+		if (files && (response.status === 413 || response.status === 400)) {
+			const message = fileAnswerMessage(response.status, result, {
+				fileWord: files.cleaned ? "cleaned copy" : "file",
+				alternatives: files.alternatives,
+				sources: files.sources,
 			});
-			if (named) return final(named);
-			if (result?.error !== "invalid") throw new Error();
-			if (!input) return final("The earlier request was not queued. Nothing was sent for it.");
-			authorized = null;
-			acceptedToken = null;
-			acknowledgedToken = null;
-			tell(`Review the ${fileCount === 1 ? "file" : "files"} again before queuing.`);
-			return;
+			if (message) {
+				if (!input) submitted = null;
+				return tell(message);
+			}
 		}
-		if (!response.ok) throw new Error();
-		const { jobId } = await response.json();
-		if (typeof jobId !== "string" || !jobId) throw new Error();
-		submitted = null;
-		activityPoller().nudge();
-		if (mounted) await goto(`/jobs#job-${encodeURIComponent(jobId)}`);
+		if (
+			!(
+				[400, 409].includes(response.status) &&
+				["changed", "stale", "invalid"].includes(result?.error)
+			)
+		)
+			throw new Error();
+		if (!input) return refused();
+		if (!mounted || input !== request) return;
+		if (result.error === "changed" && !result.review)
+			return await changed(input, result.categories);
+		if (files && result.error === "stale") return renewFiles(input, answerPositions(result));
+		const editor = authorized?.editor;
+		clearTerms();
+		if (result.review && matchesReview(result.review, editor, reviewSlots(localFiles ?? []))) {
+			if (applyTerms(input, result.review, editor)) tell(changedTerms(result.categories));
+		} else
+			tell(
+				files
+					? `Review the ${fileCount === 1 ? "file" : "files"} again before queuing.`
+					: "Review is unavailable for these terms. Check the provider connection and review again.",
+			);
+		tabValue = "review";
+		await focusReview("queue");
 	} catch {
-		submitted = { body, cleaned, alternatives, ...(sent && { sources: sent }) };
+		submitted = sent;
+		if (input) clearTerms();
 		tell("Queue confirmation is unavailable. Check Jobs, or Retry to send the same request again.");
 	} finally {
 		pending = null;
@@ -692,125 +818,63 @@ async function sendFile(
 }
 
 function retrySubmitted() {
-	const lost = submitted;
-	if (!lost || pending) return;
+	if (!submitted || pending || composer.waiting) return;
 	cancelPrefill();
-	void sendFile(lost.body, lost.cleaned, lost.alternatives, null, lost.sources);
+	void submit(submitted, null);
 }
 
 async function queue() {
 	const input = request;
-	if (!input || !current || !canQueue || pending || tabValue !== "review") return;
+	if (!input || !current || !canQueue || pending || composer.waiting || tabValue !== "review")
+		return;
 	cancelPrefill();
-	if (input.files && current.files) {
-		const reviewed = new Map(current.files.map(({ position, stage }) => [position, stage]));
-		const draft = input.draft as FileDraft;
-		await sendFile(
-			{
-				...wire(input),
-				draft: {
-					...draft,
-					references: draft.references.map((reference, index) => {
-						const stage = reviewed.get(index + 1);
-						return stage ? { kind: "file", stage } : reference;
-					}),
-					...(draft.guides && {
-						guides: draft.guides.map((reference, index) => {
-							const stage = reviewed.get(draft.references.length + index + 1);
-							return stage ? { kind: "file", stage } : reference;
-						}),
-					}),
-				},
-				token: current.token,
-				acceptUnknown: acceptedToken === current.token,
-				...(current.requiresAcknowledgement && { acknowledgeD4: true }),
-			},
-			input.files.some(({ stage }) => stage.transform !== "original"),
-			// Only a Seedream edit can switch to ToAPIs; a derived Poyo.ai row has no other provider.
-			!catalogRow,
-			input,
-			sources,
-		);
+	const flags: Accepted = {
+		acceptUnknown: acceptedToken === current.token,
+		acceptUploadCost,
+		...(current.requiresAcknowledgement && { acknowledgeD4: true }),
+	};
+	if (current.provisional) {
+		composer.wait(current, reviewOnly ? null : flags, modelId);
 		return;
 	}
+	await send(input, current, flags);
+}
 
-	pending = "queue";
-	feedback = null;
-	retryMessage = null;
-	const token = current.token;
-	try {
-		const response = await post("/image/queue", {
-			...wire(input),
-			token,
-			acceptUnknown: acceptedToken === token,
-			...(current.requiresAcknowledgement && { acknowledgeD4: true }),
-		});
-		if (response.status === 429) {
-			const result: { until?: unknown } | null = await response.json().catch(() => null);
-			// Expiry may have cleared this Review while the request was in flight.
-			if (!mounted || input !== request || current?.token !== token) return;
-			// No job was claimed, so the same Review token and consent queue it later.
-			const until = result?.until;
-			const date = new Date(
-				typeof until === "number" ? Math.ceil(until / 1000) * 1000 : Number.NaN,
-			);
-			const deadline = Number.isNaN(date.getTime())
-				? " shortly"
-				: ` after ${date
-						.toISOString()
-						.replace(/\.\d{3}Z$/, "")
-						.replace("T", " ")} UTC`;
-			feedback = {
-				request: input,
-				message: `The provider is cooling down. Nothing was sent. Click Queue again${deadline}.`,
-			};
-			return;
-		}
-		if (response.status === 503) {
-			const result: { error?: unknown } | null = await response.json().catch(() => null);
-			// Shutting down claims nothing: the Review, its consent and any earlier Retry stay.
-			if (result?.error === "closing") {
-				if (mounted && input === request)
-					feedback = {
-						request: input,
-						message: "Siluet is shutting down · nothing sent. Review again after it restarts.",
-					};
-				return;
-			}
-			throw new Error();
-		}
-		if (response.status === 409 || response.status === 400) {
-			const result: { review?: ReviewTerms } | null = await response.json().catch(() => null);
-			if (!mounted || input !== request) return;
-			const fresh = result?.review;
-			authorized = null;
-			acceptedToken = null;
-			acknowledgedToken = null;
-			if (!fresh || applyTerms(input, fresh)) {
-				feedback = {
-					request: input,
-					message: fresh
-						? "The terms changed. Check the updated Review before queuing."
-						: "Review is unavailable for these terms. Check the provider connection and review again.",
-				};
-			}
-			tabValue = "review";
-			await focusReview("queue");
-			return;
-		}
-		if (!response.ok) throw new Error();
-		const { jobId } = await response.json();
-		if (typeof jobId !== "string" || !jobId) throw new Error();
-		activityPoller().nudge();
-		if (mounted) await goto(`/jobs#job-${encodeURIComponent(jobId)}`);
-	} catch {
-		feedback = {
-			request: input,
-			message: "Queue confirmation is unavailable. Check Jobs before starting another request.",
+async function send(input: QueueInput, reviewed: ReviewTerms, accepted: Accepted) {
+	const editor = authorized?.editor;
+	if (!dispatch && (!editor || !reviewed.batch || editor.revision !== composer.revision)) return;
+	const approval =
+		editor && reviewed.batch
+			? queueEnvelope(editor, reviewed.batch.terms, accepted)
+			: { acceptUnknown: accepted.acceptUnknown };
+	let draft = input.draft;
+	if (input.files) {
+		const stages = new Map(reviewed.files?.map(({ position, stage }) => [position, stage]));
+		const renew = (list: FileReference[], offset = 0) =>
+			list.map((reference, index) => {
+				const stage = stages.get(offset + index + 1);
+				return stage ? { kind: "file" as const, stage } : reference;
+			});
+		const edit = draft as FileDraft;
+		draft = {
+			...edit,
+			references: renew(edit.references),
+			...(edit.guides && { guides: renew(edit.guides, edit.references.length) }),
 		};
-	} finally {
-		pending = null;
 	}
+	await submit(
+		{
+			body: JSON.stringify({ ...wire(input), draft, token: reviewed.token, ...approval }),
+			dispatch,
+			target: reviewed.batch && composer.target(reviewed.batch),
+			files: input.files && {
+				cleaned: input.files.some(({ stage }) => stage.transform !== "original"),
+				alternatives: !catalogRow,
+				sources,
+			},
+		},
+		input,
+	);
 }
 
 $effect(() => {
@@ -820,9 +884,8 @@ $effect(() => {
 	const watch = watchReviewExpiry(expiresAt, (time) => {
 		browserNow = time;
 		if (reviewed && input && expiresAt !== undefined && time >= expiresAt) {
-			authorized = null;
-			acceptedToken = null;
-			acknowledgedToken = null;
+			composer.cancel("Review expired. Review the request again before queuing.");
+			clearTerms();
 			feedback = {
 				request: input,
 				message: reviewed.files?.length
@@ -847,7 +910,7 @@ $effect(() => {
 		<button
 			type="button"
 			class={styles.inlineAction}
-			disabled={checking || !!pending}
+			disabled={checking || !!pending || composer.waiting}
 			aria-label={checking ? "Checking: ToAPIs model access" : "Check again: ToAPIs model access"}
 			aria-describedby={`${headingId}-access`}
 			onclick={checkAgain}
@@ -1162,11 +1225,11 @@ $effect(() => {
 			<LocalCopyDetails
 				{copy}
 				headingId={`${headingId}-file-${key}`}
-				status={localCopies?.statusAt(position) ?? ""}
+				status={localCopies.statusAt(position) ?? ""}
 				label={fileCount === 1 ? null : nameOf(position)}
 			/>
 		{/each}
-		{#if current?.files?.length}
+		{#if current?.files?.length && !current.provisional}
 			{@const deadline = Math.min(...current.files.map(({ stage }) => stage.deadline))}
 			<p class={styles.note}>
 				Review valid until
@@ -1241,18 +1304,24 @@ $effect(() => {
 				{#if request?.files && selectedProvider && selectedProvider in fileUploadRoutes}
 					{@const provider = selectedProvider as keyof typeof fileUploadRoutes}
 					{#each request.files as { position, stage } (position)}
-						<p>
-							{fileCount === 1
-								? "Upload"
-								: `Upload ${position === request.files[0].position ? "first" : "then"} · ${nameOf(position)}`}
-						</p>
-						<p><code>POST {fileUploadRoutes[provider]}</code></p>
-						<p><code>Authorization: Bearer [API key hidden]</code></p>
-						<p>
-							Multipart file · {neutralFilename(stage.mime)} · {stage.mime} ·
-							{stage.size.toLocaleString("en-US")} bytes (limit
-							{referenceFileByteLimit(provider, catalogRow?.references).toLocaleString("en-US")})
-						</p>
+						{#if uploadSlots?.some(
+							(slot) => slot.position === position && slot.transfer === "share",
+						)}
+							<p>{nameOf(position)} · Reusing a hosted upload.</p>
+						{:else}
+							<p>
+								{fileCount === 1
+									? "Upload"
+									: `Upload ${position === request.files[0].position ? "first" : "then"} · ${nameOf(position)}`}
+							</p>
+							<p><code>POST {fileUploadRoutes[provider]}</code></p>
+							<p><code>Authorization: Bearer [API key hidden]</code></p>
+							<p>
+								Multipart file · {neutralFilename(stage.mime)} · {stage.mime} ·
+								{stage.size.toLocaleString("en-US")} bytes (limit
+								{referenceFileByteLimit(provider, catalogRow?.references).toLocaleString("en-US")})
+							</p>
+						{/if}
 					{/each}
 					<p>Edit</p>
 				{/if}
@@ -1279,32 +1348,43 @@ $effect(() => {
 		</p>
 		<p class={styles.note}>{seedreamEligibilityNote}</p>
 	{/if}
-	{#if acknowledgement && current && tabValue === "review"}
-		<label class={styles.consent} for={`${headingId}-acknowledgement`}>
-			<input
-				id={`${headingId}-acknowledgement`}
-				type="checkbox"
-				checked={acknowledgedToken === current.token}
-				onchange={(event) =>
-					(acknowledgedToken = event.currentTarget.checked ? (current?.token ?? null) : null)}
-			>
-			{acknowledgement}
-		</label>
+	{#if !dispatch && (tabValue === "review" || (!current && !unavailable))}
+		<BatchPlan
+			{composer}
+			review={current}
+			bind:accepted={acceptUploadCost}
+			disabled={!!pending}
+			files={localFiles ?? []}
+		/>
 	{/if}
-	{#if current?.requiresConsent && tabValue === "review"}
-		<label class={styles.consent} for={`${headingId}-consent`}>
-			<input
-				id={`${headingId}-consent`}
-				type="checkbox"
-				checked={acceptedToken === current.token}
-				onchange={(event) =>
-					(acceptedToken = event.currentTarget.checked ? (current?.token ?? null) : null)}
-			>
-			{costAcceptance}
-		</label>
+	{#if !composer.waiting && !reviewOnly}
+		{#if acknowledgement && current && tabValue === "review"}
+			<label class={styles.consent} for={`${headingId}-acknowledgement`}>
+				<input
+					id={`${headingId}-acknowledgement`}
+					type="checkbox"
+					checked={acknowledgedToken === current.token}
+					onchange={(event) =>
+						(acknowledgedToken = event.currentTarget.checked ? (current?.token ?? null) : null)}
+				>
+				{acknowledgement}
+			</label>
+		{/if}
+		{#if current?.requiresConsent && tabValue === "review"}
+			<label class={styles.consent} for={`${headingId}-consent`}>
+				<input
+					id={`${headingId}-consent`}
+					type="checkbox"
+					checked={acceptedToken === current.token}
+					onchange={(event) =>
+						(acceptedToken = event.currentTarget.checked ? (current?.token ?? null) : null)}
+				>
+				{costAcceptance}
+			</label>
+		{/if}
 	{/if}
 	<div class={styles.actions}>
-		{#if !unavailable && !current}
+		{#if !unavailable && !current && !composer.waiting}
 			<button
 				type="button"
 				id={`${headingId}-inspect`}
@@ -1316,7 +1396,7 @@ $effect(() => {
 			</button>
 		{/if}
 		<!-- More local files than one request uploads offer no Queue at all (S:59). -->
-		{#if !tooManyLocalFiles}
+		{#if !tooManyLocalFiles && !composer.waiting}
 			<button
 				class={styles.queue}
 				type="button"
@@ -1327,7 +1407,11 @@ $effect(() => {
 			>
 				{pending === "queue"
 					? "Queuing…"
-					: `Queue ${count} ${count === 1 ? "request" : "requests"}`}
+					: current?.provisional
+						? reviewOnly
+							? "Review when ready"
+							: "Queue when ready"
+						: `Queue ${count} ${count === 1 ? "request" : "requests"}`}
 			</button>
 		{/if}
 		{#if submitted || retryMessage}
@@ -1335,14 +1419,14 @@ $effect(() => {
 				<button
 					type="button"
 					class={styles.queue}
-					disabled={!!pending}
+					disabled={!!pending || composer.waiting}
 					onclick={retrySubmitted}
 					aria-describedby={`${headingId}-retry`}
 				>
 					Retry
 				</button>
 				<p id={`${headingId}-retry`} class={styles.exposure}>
-					Retry sends the same Queue request. If it was already accepted, Retry opens the original
+					Retry sends the same Queue request. If it was already accepted, Retry returns the original
 					job.
 				</p>
 			{/if}
@@ -1372,9 +1456,13 @@ $effect(() => {
 			{access.blockers.length
 				? access.blockers.join(" ")
 				: "Queue needs the model access shown under Route evidence."}
-		{:else if current}
-			{canQueue ? "Ready to queue." : queueHint(missing)}
-		{:else}
+		{:else if current && !composer.waiting && !reviewOnly}
+			{current.batch?.terms.requiresUploadConsent && !acceptUploadCost
+				? "Accept the new upload cost to queue."
+				: canQueue
+					? "Ready to queue."
+					: queueHint(missing)}
+		{:else if !composer.waiting && !reviewOnly}
 			Review the completed request to confirm its current terms.
 		{/if}
 	</p>

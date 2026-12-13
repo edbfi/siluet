@@ -188,3 +188,56 @@ test("live progress names the current send, but a wait names only completed send
 		"Reference 1 · Confirming upload · Attempt 2 of 6. 1 uncertain attempt may have left a copy on Poyo.ai. Poyo.ai deletes uploads after 72 hours.",
 	);
 });
+
+test("a shared slot only follows its own numbered copy and exposes cancellation", () => {
+	const assignment = {
+		batch: "draft",
+		file: 1,
+		copy: 2,
+		attempts: 1,
+		outcome: "uploading",
+		retriesUsed: 0,
+		uncertain: 0,
+		positions: [1, 3],
+		grantedAt: 10,
+		grantedTo: "owner",
+		settledAt: null,
+		firstTryAt: 20,
+		expiresAt: null,
+		authorized: false,
+		used: false,
+		retired: null,
+		replacement: "expired",
+	} satisfies NonNullable<FileSlot["assignment"]>;
+	const slot = { ...slots("uploading")[0], assignment, attempts: 1, uncertain: 0 };
+	const live = {
+		job: "owner",
+		provider: "poyo",
+		kind: "image",
+		name: "Seedream",
+		phase: "uploading",
+		since: 10,
+		files: 1,
+		ahead: null,
+		position: 1,
+		sent: 25,
+		total: 100,
+		attempt: 1,
+		wait: null,
+		waitUntil: null,
+		confirming: false,
+		file: 1,
+		copy: 2,
+	} satisfies UploadActivity;
+	expect(fileSlotProgress(slot, live, 20)).toBe(live);
+	expect(fileSlotProgress(slot, { ...live, copy: 1 }, 20)).toBeUndefined();
+	expect(fileSlotProgress(slot, { ...live, file: 2 }, 20)).toBeUndefined();
+	const cancelled = {
+		...slot,
+		assignment: { ...assignment, outcome: "cancelled" as const, settledAt: 25 },
+		outcome: "unsent" as const,
+		attempts: 0,
+	};
+	expect(fileSlotLabel(cancelled, "poyo")).toContain("Upload cancelled");
+	expect(fileSlotProgress(cancelled, live, 30)).toBeUndefined();
+});

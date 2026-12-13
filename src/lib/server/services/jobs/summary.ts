@@ -317,7 +317,7 @@ export function isActive(job: ImageJob) {
 	return job.state === "waiting" || job.state === "running";
 }
 
-export function storedBilling(job: ImageJob): TaskBilling | null {
+export function storedBilling(job: Pick<ImageJob, "billing" | "business_id">): TaskBilling | null {
 	if (!job.billing) return null;
 	const billing = JSON.parse(job.billing) as TaskBilling;
 	if (!hasCorrelation(job) && (billing.status === "settled" || billing.status === "refunded")) {
@@ -476,6 +476,9 @@ export function summarizeJob(
 	const slotWord = localReferences ? "reference image" : "reference";
 	const uploadLabel = (position: number) => {
 		if (localWav && position === 2) return "Audio reference";
+		const assigned = slots.find((slot) => slot.position === position)?.assignment;
+		if (assigned && assigned.positions.length > 1)
+			return labelList(assigned.positions, sources, slotWord);
 		const targets = Object.keys(shared).flatMap((target) =>
 			shared[target] === position && Number(target) <= max ? [Number(target)] : [],
 		);

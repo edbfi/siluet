@@ -9,6 +9,7 @@ import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider
 import { h3MaxShape } from "../fixtures/video/real-clips";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
 
@@ -160,7 +161,7 @@ test("H3 Max guides a clip with two reference links at 768p 16:9: one POST, Save
 			.getByRole("checkbox", { name: "I accept the unknown price and Gallery Save limitations." })
 			.check();
 		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
-		await expect(page).toHaveURL(/\/jobs#job-/);
+		await viewQueuedJob(page);
 		const article = page.getByRole("article");
 		await expect(
 			article.getByText("Reference image 1 · Reference image 2", { exact: true }),
@@ -244,7 +245,7 @@ test("Wan 2.7 reference-to-video with one link: one POST and a verified Save", a
 		).toBeVisible();
 		await review.getByRole("checkbox", { name: /^I accept the / }).check();
 		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
-		await expect(page).toHaveURL(/\/jobs#job-/);
+		await viewQueuedJob(page);
 		const article = page.getByRole("article");
 		await expect(article.getByText("Reference image 1", { exact: true })).toBeVisible();
 		await expect(article.getByRole("link", { name: "Open saved video" })).toBeVisible({
@@ -311,7 +312,7 @@ test("Wan 3.0 reference-to-video with one link at 720p 16:9 on Alibaba Cloud's r
 		for (const box of await review.getByRole("checkbox", { name: /^I accept the / }).all())
 			await box.check();
 		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
-		await expect(page).toHaveURL(/\/jobs#job-/);
+		await viewQueuedJob(page);
 		await expect(
 			page.getByRole("article").getByRole("link", { name: "Open saved video" }),
 		).toBeVisible({
@@ -380,7 +381,7 @@ test("Seedance 2.5 Flash reference-to-video after the D4 acknowledgement: no fil
 		await expect(queue).toBeDisabled();
 		await review.getByRole("checkbox", { name: /no enable_safety_checker field/ }).check();
 		await queue.press("Enter");
-		await expect(page).toHaveURL(/\/jobs#job-/);
+		await viewQueuedJob(page);
 		const article = page.getByRole("article");
 		await expect(article.getByRole("link", { name: "Open saved video" })).toBeVisible({
 			timeout: 25_000,
@@ -465,7 +466,7 @@ for (const model of ["wan3.0-reference-to-video", "wan3.0-prime-reference-to-vid
 			await expect(accept).not.toBeChecked();
 			await accept.check();
 			await queue.click();
-			await expect(page).toHaveURL(/\/jobs#job-/);
+			await viewQueuedJob(page);
 			const article = page.getByRole("article");
 			await expect(article).toContainText("Reference video");
 			await expect(article).not.toContainText(referenceHost);

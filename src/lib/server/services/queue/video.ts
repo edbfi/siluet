@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { estimateReviewPrice } from "../../../shared/image-studio/review-price";
 import {
@@ -56,6 +55,7 @@ import {
 	toapisVideoJobContract,
 	videoJobContract,
 } from "./contract";
+import { createQueueDrafts, type Editor, type QueueDrafts } from "./draft-queue";
 import { reviewSigner, tokenFormat } from "./review-signature";
 
 /**
@@ -128,8 +128,18 @@ export async function createVideoQueue(
 	/** Saves each new claim's prompt, and stops admission at shutdown. */
 	prompts?: PromptClaims,
 	readFlashEditAdmission = () => flashEditAdmission,
+	drafts?: QueueDrafts,
 ) {
 	const sign = await reviewSigner(installation);
+	const members = createQueueDrafts(installation, sign, drafts, now);
+	function draft(input: VideoRequest, credentialRevision: number, reviewed: string) {
+		return {
+			...input.operation.key,
+			body: input.body,
+			credentialRevision,
+			contract: input.operation === flashEditOperation ? reviewed : input.operation.profile,
+		};
+	}
 	const invalid = { error: "invalid" } as const;
 	/** Shutdown has stopped admission; nothing was claimed or sent. */
 	const closing = { error: "closing" } as const;
@@ -253,7 +263,7 @@ export async function createVideoQueue(
 		};
 	}
 	/** A Review. Only an opened Review runs the automatic check; a stale claim's answer only reads. */
-	async function review(owner: string, input: VideoRequest, automatic = true) {
+	async function review(owner: string, input: VideoRequest, editor?: Editor, automatic = true) {
 		const { provider } = input.operation.key;
 		const { record, saved } = await access.current(provider);
 		let evidence: Evidence;
@@ -274,7 +284,7 @@ export async function createVideoQueue(
 			now(),
 		);
 		const id = crypto.randomUUID();
-		return {
+		return members.issue(owner, editor, draft(input, saved?.revision ?? 0, digest), {
 			token: [id, digest, signature(id, digest, owner, input)].join("."),
 			quote,
 			blockers,
@@ -289,24 +299,36 @@ export async function createVideoQueue(
 				terms: flashSourceAcceptance,
 				acceptance: flashTotalAcceptance,
 			}),
-		};
+		});
+	}
+	type Review = Awaited<ReturnType<typeof review>>;
+	function open(owner: string, input: VideoRequest): Promise<Extract<Review, { token: string }>>;
+	function open(owner: string, input: VideoRequest, editor?: Editor): Promise<Review>;
+	function open(owner: string, input: VideoRequest, editor?: Editor) {
+		return review(owner, input, editor);
 	}
 	return {
-		review: (owner: string, input: VideoRequest) => review(owner, input),
-		async submit(owner: string, input: VideoRequest) {
+		observe: members.observe,
+		review: open,
+		async submit(owner: string, input: VideoRequest, editor?: Editor) {
 			const flash = input.operation === flashEditOperation;
 			const acceptUnknown = "acceptUnknown" in input && input.acceptUnknown === true;
 			const match = typeof input.token === "string" && tokenFormat.exec(input.token);
 			if (!match || !input.acceptTerms || (flash && !acceptUnknown)) return invalid;
 			const [, id, reviewed, signed] = match;
-			if (!timingSafeEqual(Buffer.from(signed), Buffer.from(signature(id, reviewed, owner, input))))
-				return invalid;
-			const binding = sign(
+			const accepted = sign(
 				"video-accepted-v1",
 				signed,
 				input.acceptTerms,
 				...(flash ? [acceptUnknown] : []),
 			);
+			const binding = members.verify(
+				editor,
+				signed,
+				signature(id, reviewed, owner, input),
+				accepted,
+			);
+			if (!binding) return invalid;
 			const existing = sql`SELECT binding FROM image_job WHERE id=${id}`;
 			const replay = (row: { binding: string }) =>
 				row.binding === binding ? { jobId: id } : invalid;
@@ -317,56 +339,52 @@ export async function createVideoQueue(
 			const stale = { error: "stale" } as const;
 			const ticket = prompts?.enter();
 			if (ticket === null) return closing;
-			const claim = await installation
-				.use((db) =>
-					db.transaction(
-						async (tx) => {
-							const competing = await tx.get<{ binding: string }>(existing);
-							if (competing) return replay(competing);
-							const pricing = await feeds(now());
-							const time = now();
-							// Freshness and the credential revision are re-read in this transaction.
-							const evidence = await claimEvidence(
-								tx,
-								input,
-								context.saved?.revision ?? null,
-								time,
-							);
-							const revision =
-								evidence.provider === "poyo" ? evidence.record?.revision : evidence.access.revision;
-							const termsNow = terms(input, evidence, pricing, time);
-							if (
-								!context.saved ||
-								revision !== context.saved.revision ||
-								(flash && (evidence.provider !== "toapis" || evidence.access.state !== "listed")) ||
-								termsNow.digest !== reviewed ||
-								termsNow.blockers.length
-							)
-								return stale;
-							const until = await nextProviderStart(tx, provider, "submit", time);
-							if (until > time) return { error: "cooldown" as const, until };
-							const business = provider === "toapis" ? `siluet-${crypto.randomUUID()}` : null;
-							const send = target(input, business);
-							if (!send) return invalid;
-							// No blocker means the operation has a valid Save limit; the job keeps it.
-							const save = input.operation.save?.seconds ?? null;
-							const contract = flash
-								? toapisVideoJobContract(flashEditOperation.key, reviewed, flashEditRevision, "mp4")
-								: termsNow.allowance
-									? videoJobContract(input.operation.key, null, {
-											frameAllowance: termsNow.allowance,
-										})
-									: null;
-							await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,business_id,video_terms,save_seconds,contract)
+			const claim = await members
+				.claim(
+					owner,
+					editor,
+					id,
+					draft(input, context.saved?.revision ?? 0, reviewed),
+					async (tx) => {
+						const competing = await tx.get<{ binding: string }>(existing);
+						if (competing) return replay(competing);
+						const pricing = await feeds(now());
+						const time = now();
+						// Freshness and the credential revision are re-read in this transaction.
+						const evidence = await claimEvidence(tx, input, context.saved?.revision ?? null, time);
+						const revision =
+							evidence.provider === "poyo" ? evidence.record?.revision : evidence.access.revision;
+						const termsNow = terms(input, evidence, pricing, time);
+						if (
+							!context.saved ||
+							revision !== context.saved.revision ||
+							(flash && (evidence.provider !== "toapis" || evidence.access.state !== "listed")) ||
+							termsNow.digest !== reviewed ||
+							termsNow.blockers.length
+						)
+							return stale;
+						const until = await nextProviderStart(tx, provider, "submit", time);
+						if (until > time) return { error: "cooldown" as const, until };
+						const business = provider === "toapis" ? `siluet-${crypto.randomUUID()}` : null;
+						const send = target(input, business);
+						if (!send) return invalid;
+						// No blocker means the operation has a valid Save limit; the job keeps it.
+						const save = input.operation.save?.seconds ?? null;
+						const contract = flash
+							? toapisVideoJobContract(flashEditOperation.key, reviewed, flashEditRevision, "mp4")
+							: termsNow.allowance
+								? videoJobContract(input.operation.key, null, {
+										frameAllowance: termsNow.allowance,
+									})
+								: null;
+						await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,business_id,video_terms,save_seconds,contract)
 					VALUES(${id},${binding},${provider},${context.saved.revision},${input.body.model},${operation},${JSON.stringify(termsNow.quote)},${Number(termsNow.quote.status === "unknown")},'submitting',${time},${time + videoClaimWindowMs},${business},${JSON.stringify(termsNow.disclosures)},${save},${contract})`);
-							return {
-								send,
-								key: context.saved.key,
-								storage: prompts && (await readPromptStorageIn(tx)),
-							};
-						},
-						{ behavior: "immediate" },
-					),
+						return {
+							send,
+							key: context.saved.key,
+							storage: prompts && (await readPromptStorageIn(tx)),
+						};
+					},
 				)
 				// The save is queued before the claim leaves admission, so shutdown drains it.
 				.then((result) => {
@@ -382,10 +400,12 @@ export async function createVideoQueue(
 				})
 				.finally(() => ticket?.leave());
 			// A stale claim answers with a fresh Review, which sends nothing to the provider.
-			if ("error" in claim && claim.error === "stale")
-				return { error: "stale" as const, review: await review(owner, input, false) };
+			if ("error" in claim && claim.error === "stale") {
+				const fresh = await review(owner, input, editor, false);
+				return "token" in fresh ? { error: "stale" as const, review: fresh } : stale;
+			}
 			if (!("send" in claim) || !claim.send || typeof claim.key !== "string") return claim;
-			await dispatch(id, claim.key, claim.send);
+			await members.dispatch(id, () => dispatch(id, claim.key, claim.send));
 			return { jobId: id };
 		},
 	};

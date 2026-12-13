@@ -1,12 +1,16 @@
 import { sql } from "drizzle-orm";
 import { sentAttemptLimit } from "../../shared/activity/activity";
 import { localReferenceCap, maxReferenceSlots } from "../../shared/image-studio/references";
+import type { CopyAssignment } from "../../shared/jobs/history";
 import type { ProviderId } from "../../shared/providers/connections";
 import type { Rejection } from "../providers/image-job";
+import { uncertainSpanMs } from "./draft-copy";
+import { assignedFiles } from "./draft-history";
+import { type DraftCancellation, recoverDraftDispatches } from "./draft-recovery";
 import { markUncertainOverlap } from "./image-batch-store";
 import type { ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
-import { recordUploadHold } from "./provider-gate";
+import { pendingHold, recordUploadHold } from "./provider-gate";
 
 export type FilePhase =
 	| "waiting"
@@ -29,8 +33,6 @@ export type SlotOutcome =
 	| "unusable"
 	| "unknown"
 	| "rejected";
-/** An uncertain attempt widens the job's uncertain window to 10 minutes past its end. */
-const uncertainSpanMs = 10 * 60_000;
 /** Why a file job stopped before its edit, when no slot outcome says it. */
 export type FileStop =
 	| "stage-changed"
@@ -100,6 +102,7 @@ export async function claimFileSlots(
 }
 
 export type FileSlotRow = {
+	assignment?: CopyAssignment;
 	job_id: string;
 	position: number;
 	outcome: SlotOutcome;
@@ -110,7 +113,7 @@ export type FileSlotRow = {
 /** The file jobs' slots in the caller's read, a bounded number of ids per statement. */
 export async function readFileSlots(tx: Pick<Tx, "all">, jobs: readonly ImageJob[]) {
 	const ids = jobs.flatMap((job) => (job.file_phase ? [job.id] : []));
-	const rows: FileSlotRow[] = [];
+	const rows: FileSlotRow[] = ids.length ? await assignedFiles(tx, ids) : [];
 	for (let offset = 0; offset < ids.length; offset += 500) {
 		const batch = sql.join(
 			ids.slice(offset, offset + 500).map((id) => sql`${id}`),
@@ -118,7 +121,7 @@ export async function readFileSlots(tx: Pick<Tx, "all">, jobs: readonly ImageJob
 		);
 		rows.push(
 			...(await tx.all<FileSlotRow>(
-				sql`SELECT job_id, position, outcome, attempts, uncertain FROM file_slot WHERE job_id IN (${batch}) ORDER BY job_id, position`,
+				sql`SELECT job_id, position, outcome, attempts, uncertain FROM file_slot WHERE job_id IN (${batch}) AND NOT EXISTS (SELECT 1 FROM draft_member m WHERE m.job_id=file_slot.job_id) ORDER BY job_id, position`,
 			)),
 		);
 	}
@@ -319,12 +322,6 @@ async function recoverFileDispatch(tx: Tx, prior: DispatchInProgress, now: numbe
 		WHERE ${where}`);
 }
 
-// Only a terminal upload still occupying a dispatch place can owe a hold.
-// An ordinary cooldown or a model submission also uses retry_at, but never matches.
-const pendingHold = sql`file_dispatch_place=1 AND retry_at IS NOT NULL AND task_id IS NULL
-	AND state IN ('rejected','unknown') AND file_stop IS NOT 'cooldown'
-	AND file_phase IN ('upload-rejected','upload-unknown','stored','unsent')`;
-
 // A failed write rolls back both the place release and the deadline transfer.
 async function restoreHold(tx: Tx, id: string, owner: string, now: number) {
 	const held = await tx.get<{ provider: ProviderId; retry_at: number }>(
@@ -336,12 +333,13 @@ async function restoreHold(tx: Tx, id: string, owner: string, now: number) {
 }
 
 export function fileAttemptStore({ use }: Installation, owner: string) {
-	// Retry a previous runtime's holds independently. A failed gate write must
+	// Retry a previous runtime's holds and any pending draft holds independently. A failed gate write must
 	// keep only that provider fenced, including after a second restart.
 	async function restoreHolds(now: number) {
 		const rows = await use((db) =>
 			db.all<{ id: string; provider: ProviderId; file_owner: string }>(
-				sql`SELECT id,provider,file_owner FROM image_job WHERE file_owner<>${owner} AND ${pendingHold}`,
+				sql`SELECT id,provider,file_owner FROM image_job WHERE ${pendingHold}
+					AND (file_owner<>${owner} OR EXISTS(SELECT 1 FROM draft_member WHERE job_id=image_job.id))`,
 			),
 		);
 		const blocked = new Set<ProviderId>();
@@ -505,11 +503,12 @@ export function fileAttemptStore({ use }: Installation, owner: string) {
 		 * in flight is unknown, a restart between sends is interrupted, an edit in flight is
 		 * unknown. Recovery never sends.
 		 */
-		async recover(now: number) {
+		async recover(now: number, onCancelled?: (copy: DraftCancellation) => void) {
 			await restoreHolds(now);
-			return use((db) =>
+			const { stopped, cancelled } = await use((db) =>
 				db.transaction(
 					async (tx) => {
+						const cancelled = await recoverDraftDispatches(tx, owner, now);
 						const pending = await tx.all<
 							| DispatchInProgress
 							| (Omit<DispatchInProgress, "file_phase"> & { file_phase: "waiting" })
@@ -536,11 +535,13 @@ export function fileAttemptStore({ use }: Installation, owner: string) {
 						);
 						await tx.run(sql`UPDATE image_job SET file_dispatch_place=0
 							WHERE file_owner<>${owner} AND file_dispatch_place=1 AND state<>'submitting' AND NOT (${pendingHold})`);
-						return stopped;
+						return { stopped, cancelled };
 					},
 					{ behavior: "immediate" },
 				),
 			);
+			for (const copy of cancelled) onCancelled?.(copy);
+			return stopped;
 		},
 	};
 }
