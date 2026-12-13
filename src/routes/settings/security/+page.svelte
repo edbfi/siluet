@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onDestroy, onMount } from "svelte";
+import { settingsPanel } from "#lib/components/settings/settings-styles.ts";
 import { sessionClient } from "#lib/shared/owner/session-client.ts";
 import { css } from "#styled-system/css";
 import { enhance, type SubmitFunction } from "$app/forms";
@@ -89,7 +90,7 @@ const choices = [
 ] as const;
 </script>
 <svelte:head><title>Security · Settings · Siluet</title></svelte:head>
-<div class="studio-panel settings__panel">
+<div class={settingsPanel}>
 	<section class={panel} aria-labelledby="security-title">
 		<h2
 			id="security-title"

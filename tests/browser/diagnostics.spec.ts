@@ -102,7 +102,7 @@ test("the built log pages older and newer, keeps filters in history and opens sa
 		await expect(rows).toHaveCount(50);
 		await expect(rows.first()).toHaveCSS("content-visibility", "auto");
 		await expect(page.locator("html")).toHaveCSS("background-color", "rgb(21, 30, 46)");
-		const warning = page.getByText("Warning", { exact: true }).and(page.locator(".badge"));
+		const warning = rows.getByText("Warning", { exact: true });
 		await expect(warning).toHaveCSS("color", "rgb(244, 205, 121)");
 		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 

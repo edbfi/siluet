@@ -1,6 +1,12 @@
 <script lang="ts">
 import { Dialog } from "@ark-ui/svelte/dialog";
 import { tick } from "svelte";
+import {
+	dialog,
+	logStyles,
+	secondaryButton,
+	setting,
+} from "#lib/components/settings/settings-styles.ts";
 import { redactPatterns, truncate } from "#lib/shared/diagnostics/patterns.ts";
 import {
 	promptHeading,
@@ -90,15 +96,15 @@ function download() {
 	initialFocusEl={initialFocus}
 	finalFocusEl={returnFocus}
 >
-	<Dialog.Backdrop class="confirm-dialog__backdrop" />
-	<Dialog.Positioner class="confirm-dialog__positioner">
-		<Dialog.Content bind:ref={content} class="confirm-dialog__content diagnostic-log__report">
-			<Dialog.Title class="confirm-dialog__title">Provider support report</Dialog.Title>
-			<Dialog.Description class="confirm-dialog__description">
+	<Dialog.Backdrop class={dialog.backdrop} />
+	<Dialog.Positioner class={dialog.positioner}>
+		<Dialog.Content bind:ref={content} class={[dialog.content, logStyles.report]}>
+			<Dialog.Title class={dialog.title}>Provider support report</Dialog.Title>
+			<Dialog.Description class={dialog.description}>
 				{reportWarning} Read this before you send it.
 			</Dialog.Description>
 			<button
-				class="studio-button--appearance_secondary"
+				class={secondaryButton}
 				type="button"
 				aria-controls="{id}-prompt"
 				aria-expanded={includePrompt}
@@ -109,9 +115,9 @@ function download() {
 			>
 				Add prompt
 			</button>
-			<div id="{id}-prompt" class="diagnostic-log__reportPrompt" hidden={!includePrompt}>
+			<div id="{id}-prompt" class={logStyles.reportPrompt} hidden={!includePrompt}>
 				{#if includePrompt}
-					<p class="settings__para" id="{id}-help">
+					<p class={setting.para} id="{id}-help">
 						ToAPIs says “Do not send API Keys, signed URLs, full prompts, or private media.”
 					</p>
 					<label for="{id}-input">Paste a prompt</label>
@@ -139,22 +145,15 @@ function download() {
 				></textarea>
 			</div>
 			{#if copy === "copied"}
-				<p class="settings__para" role="status">Copied</p>
+				<p class={setting.para} role="status">Copied</p>
 			{:else if copy === "failed"}
-				<p class="settings__para" role="alert">Copy failed. Select the text and copy it.</p>
+				<p class={setting.para} role="alert">Copy failed. Select the text and copy it.</p>
 			{/if}
-			<div class="confirm-dialog__actions">
-				<button
-					bind:this={closeButton}
-					class="studio-button--appearance_secondary"
-					type="button"
-					onclick={close}
-				>
+			<div class={dialog.actions}>
+				<button bind:this={closeButton} class={secondaryButton} type="button" onclick={close}>
 					Close
 				</button>
-				<button class="studio-button--appearance_secondary" type="button" onclick={download}>
-					Download
-				</button>
+				<button class={secondaryButton} type="button" onclick={download}>Download</button>
 				<button type="button" onclick={copyReport}>Copy</button>
 			</div>
 		</Dialog.Content>

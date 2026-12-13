@@ -1,4 +1,5 @@
 <script lang="ts">
+import { models, secondaryAction, setting } from "#lib/components/settings/settings-styles.ts";
 import { disconnectedText, listingCaveat } from "#lib/shared/providers/inventory.ts";
 import { refreshAll } from "$app/navigation";
 import type { PageProps } from "./$types";
@@ -49,27 +50,27 @@ async function checkInventory(scope: InventoryScope) {
 <svelte:head><title>ToAPIs models · Settings · Siluet</title></svelte:head>
 
 {#if data.inventory}
-	<p class="settings__para settings__band">{listingCaveat}</p>
-	<div class="settings__rows">
+	<p class={[setting.para, setting.band]}>{listingCaveat}</p>
+	<div class={setting.rows}>
 		{#each inventorySections as section (section.scope)}
 			{@const current = data.inventory[section.scope]}
 			{@const announced = inventoryFeedback[section.scope]}
-			<section class="settings__row" aria-labelledby={`inventory-${section.scope}`}>
-				<div class="settings__text">
-					<div class="settings__title">
+			<section class={setting.row} aria-labelledby={`inventory-${section.scope}`}>
+				<div class={setting.text}>
+					<div class={setting.title}>
 						<h3 id={`inventory-${section.scope}`}>{section.title}</h3>
 					</div>
 					<p
-						class={announced && !announced.ok ? "settings__alert" : "settings__para"}
+						class={announced && !announced.ok ? setting.alert : setting.para}
 						role={announced ? (announced.ok ? "status" : "alert") : undefined}
 					>
 						{announced?.message || current.line}
 					</p>
 				</div>
-				<div class="settings__control">
+				<div class={setting.control}>
 					<button
 						type="button"
-						class="studio-button--appearance_secondary settings__action"
+						class={secondaryAction}
 						aria-label={checkingInventory[section.scope]
 							? section.action.replace("Check again", "Checking")
 							: section.action}
@@ -79,18 +80,18 @@ async function checkInventory(scope: InventoryScope) {
 						{checkingInventory[section.scope] ? "Checking…" : "Check again"}
 					</button>
 				</div>
-				<details class="model-list__disclosure">
+				<details class={models.disclosure}>
 					<summary>Every ToAPIs {section.scope} model ({current.models.length})</summary>
-					<ul class="model-list__list">
+					<ul class={models.list}>
 						<!-- The model Studio ships comes first. -->
 						{#each current.models as model, index (model.id)}
 							<li>
 								<span
 									><code>{model.id}</code>{#if index === 0}
-										<span class="settings__para"> · in Studio</span>
+										<span class={setting.para}> · in Studio</span>
 									{/if}</span
 								>
-								<span class="model-list__word" data-status={model.status}
+								<span class={models.word} data-status={model.status}
 									>{statusWords[model.status]}</span
 								>
 							</li>
@@ -101,7 +102,7 @@ async function checkInventory(scope: InventoryScope) {
 		{/each}
 	</div>
 {:else}
-	<p class="settings__para settings__band">
+	<p class={[setting.para, setting.band]}>
 		{disconnectedText}
 		<a href="/settings/providers/toapis" data-sveltekit-reset="false">Connect ToAPIs</a>
 	</p>

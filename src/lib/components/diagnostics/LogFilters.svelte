@@ -1,4 +1,5 @@
 <script lang="ts">
+import { logStyles, secondaryAction, setting } from "#lib/components/settings/settings-styles.ts";
 import { categories, levels } from "#lib/shared/diagnostics/event.ts";
 import type { LogFilters, LogView } from "#lib/shared/diagnostics/log.ts";
 import { providerNames } from "#lib/shared/settings/categories.ts";
@@ -24,7 +25,7 @@ function attributes(name: keyof LogFilters, id: string) {
 </script>
 
 <form
-	class="diagnostic-log__filters"
+	class={logStyles.filters}
 	aria-label="Filter diagnostic events"
 	method="GET"
 	action="/settings/diagnostics"
@@ -32,7 +33,7 @@ function attributes(name: keyof LogFilters, id: string) {
 	{#each fields as field (field.name)}
 		{@const { name, label } = field}
 		{@const id = `diagnostic-filter-${name}`}
-		<div class="settings__para">
+		<div class={setting.para}>
 			<label for={id}>{label}</label>
 			{#if "options" in field}
 				<select {...attributes(name, id)} value={filters[name] ?? ""}>
@@ -55,11 +56,9 @@ function attributes(name: keyof LogFilters, id: string) {
 				>
 			{/if}
 			{#if errors[name]}
-				<p class="settings__alert" id="{id}-error">{errors[name]}</p>
+				<p class={setting.alert} id="{id}-error">{errors[name]}</p>
 			{/if}
 		</div>
 	{/each}
-	<button class="studio-button--appearance_secondary settings__action" type="submit">
-		Apply filters
-	</button>
+	<button class={secondaryAction} type="submit">Apply filters</button>
 </form>

@@ -1,4 +1,10 @@
 <script lang="ts">
+import {
+	providerCards,
+	sectionTabs,
+	setting,
+	settingsPanel,
+} from "#lib/components/settings/settings-styles.ts";
 import { providerNames, providerSections } from "#lib/shared/settings/categories.ts";
 import { page } from "$app/state";
 import type { LayoutProps } from "./$types";
@@ -20,12 +26,12 @@ const descriptions = {
 </script>
 
 <nav aria-label="Providers">
-	<ul class="provider-tabs__list">
+	<ul class={providerCards.list}>
 		{#each data.providers as provider (provider.id)}
 			{@const href = `/settings/providers/${provider.id}`}
 			<li>
 				<a
-					class="provider-tabs__link"
+					class={providerCards.link}
 					{href}
 					data-sveltekit-reset="false"
 					aria-current={page.url.pathname === href
@@ -34,8 +40,8 @@ const descriptions = {
 							? "location"
 							: undefined}
 				>
-					<span class="provider-tabs__name">{providerNames[provider.id]}</span>
-					<span class="provider-tabs__state" data-state={provider.state}
+					<span class={providerCards.name}>{providerNames[provider.id]}</span>
+					<span class={providerCards.state} data-state={provider.state}
 						>{states[provider.state]}</span
 					>
 				</a>
@@ -43,22 +49,19 @@ const descriptions = {
 		{/each}
 	</ul>
 </nav>
-<section class="studio-panel settings__panel" aria-labelledby="provider-title">
-	<header class="settings__head">
+<section class={settingsPanel} aria-labelledby="provider-title">
+	<header class={setting.head}>
 		<h2 id="provider-title">{name}</h2>
-		<p class="settings__para">{descriptions[data.provider]}</p>
+		<p class={setting.para}>{descriptions[data.provider]}</p>
 	</header>
 	{#if sections.length > 1}
-		<nav
-			class="settings-tabs__nav settings-tabs__nav--level_section"
-			aria-label={`${name} sections`}
-		>
-			<ul class="settings-tabs__list settings-tabs__list--level_section">
+		<nav class={sectionTabs.nav} aria-label={`${name} sections`}>
+			<ul class={sectionTabs.list}>
 				{#each sections as section (section.path)}
 					{@const href = `/settings/providers/${data.provider}${section.path}`}
 					<li>
 						<a
-							class="settings-tabs__link settings-tabs__link--level_section"
+							class={sectionTabs.link}
 							{href}
 							data-sveltekit-reset="false"
 							aria-current={page.url.pathname === href ? "page" : undefined}

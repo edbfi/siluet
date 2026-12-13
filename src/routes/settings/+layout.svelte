@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { Attachment } from "svelte/attachments";
+import { categoryTabs, setting } from "#lib/components/settings/settings-styles.ts";
 import { categoryOf, settingsCategories } from "#lib/shared/settings/categories.ts";
 import { page } from "$app/state";
 import type { LayoutProps } from "./$types";
@@ -52,17 +53,14 @@ const keepCurrentInView =
 	};
 </script>
 
-<div class="settings__page">
-	<h1 class="settings__heading">Settings</h1>
-	<nav class="settings-tabs__nav settings-tabs__nav--level_category" aria-label="Settings">
-		<ul
-			class="settings-tabs__list settings-tabs__list--level_category"
-			{@attach keepCurrentInView(current?.id)}
-		>
+<div class={setting.page}>
+	<h1 class={setting.heading}>Settings</h1>
+	<nav class={categoryTabs.nav} aria-label="Settings">
+		<ul class={categoryTabs.list} {@attach keepCurrentInView(current?.id)}>
 			{#each settingsCategories as category (category.id)}
 				<li>
 					<a
-						class="settings-tabs__link settings-tabs__link--level_category"
+						class={categoryTabs.link}
 						href={category.href}
 						data-category={category.id}
 						data-sveltekit-reset="false"

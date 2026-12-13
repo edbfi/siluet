@@ -1,4 +1,5 @@
 <script lang="ts">
+import { logStyles, setting } from "#lib/components/settings/settings-styles.ts";
 import type { LogView } from "#lib/shared/diagnostics/log.ts";
 import { afterNavigate, goto } from "$app/navigation";
 import { page } from "$app/state";
@@ -58,43 +59,39 @@ const notices = {
 } as const;
 </script>
 
-<section class="settings__row" data-stack aria-labelledby="diagnostic-log-title">
-	<div class="settings__title">
+<section class={setting.row} data-stack aria-labelledby="diagnostic-log-title">
+	<div class={setting.title}>
 		<h2 id="diagnostic-log-title" tabindex="-1" bind:this={heading}>Diagnostic log</h2>
 	</div>
 	{#key log}
 		<LogFilters filters={log.filters} errors={log.errors} />
 	{/key}
-	<div class="settings__para" role="status" aria-atomic="true">
+	<div class={setting.para} role="status" aria-atomic="true">
 		{#key log}
 			<span>Showing {log.events.length} {log.events.length === 1 ? "event" : "events"}</span>
 		{/key}
 	</div>
 	{#if log.notice}
-		<p class="settings__para">{notices[log.notice]}</p>
+		<p class={setting.para}>{notices[log.notice]}</p>
 	{/if}
-	<nav
-		class="settings__control"
-		aria-label="Diagnostic log pages"
-		data-sveltekit-preload-data="off"
-	>
+	<nav class={setting.control} aria-label="Diagnostic log pages" data-sveltekit-preload-data="off">
 		{#if log.newer}
-			<a class="diagnostic-log__link" href={href("after", log.newer)}>Newer</a>
+			<a class={logStyles.link} href={href("after", log.newer)}>Newer</a>
 		{/if}
 		{#if log.older}
-			<a class="diagnostic-log__link" href={href("before", log.older)}>Older</a>
+			<a class={logStyles.link} href={href("before", log.older)}>Older</a>
 		{/if}
-		<a class="diagnostic-log__link" href={href()} onclick={showNewest}>Show newest</a>
+		<a class={logStyles.link} href={href()} onclick={showNewest}>Show newest</a>
 	</nav>
 	{#if log.events.length}
 		<!-- biome-ignore lint/a11y/noRedundantRoles: Safari needs an explicit role when list markers are hidden. -->
-		<ol class="diagnostic-log__list" role="list" aria-labelledby="diagnostic-log-title">
+		<ol class={logStyles.list} role="list" aria-labelledby="diagnostic-log-title">
 			{#each log.events as event (`${event.id}.${event.at}`)}
 				<EventRow {event} report={reportLink(event.id)} />
 			{/each}
 		</ol>
 	{:else if !log.notice && !Object.keys(log.errors).length}
-		<p class="settings__para">
+		<p class={setting.para}>
 			{Object.keys(log.filters).length
 				? "No events match these filters."
 				: "No diagnostic events yet."}
