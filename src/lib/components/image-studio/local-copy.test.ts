@@ -33,8 +33,12 @@ afterAll(() => {
 const realFetch = globalThis.fetch;
 // Every copy a test makes is disposed before the real fetch returns, so none outlives its test.
 const made: { dispose(): void }[] = [];
-const copyOf = (file: File, shared = pool()) => {
-	const copy = new LocalCopy(file, shared);
+const copyOf = (
+	file: File,
+	shared = pool(),
+	kind?: ConstructorParameters<Copies["LocalCopy"]>[2],
+) => {
+	const copy = new LocalCopy(file, shared, kind);
 	made.push(copy);
 	return copy;
 };
@@ -91,10 +95,14 @@ const generationOf = (init: Parameters<Send>[1]) =>
 	new Headers(init.headers).get(stageGenerationHeader);
 
 function nextUpload() {
-	const started = Promise.withResolvers<{ draft: string; init: Parameters<Send>[1] }>();
+	const started = Promise.withResolvers<{
+		path: string;
+		draft: string;
+		init: Parameters<Send>[1];
+	}>();
 	const answer = Promise.withResolvers<Response>();
 	staging.mockImplementationOnce(() => (path, init) => {
-		started.resolve({ draft: path.split("/").at(-1) as string, init });
+		started.resolve({ path, draft: path.split("/")[3], init });
 		return answer.promise;
 	});
 	return { started: started.promise, reply: answer.resolve };
@@ -375,4 +383,64 @@ test("the attachment UUID survives retirement of its preparation but not reattac
 	const reattached = copyOf(file, shared);
 	expect(reattached.attachment).not.toBe(attachment);
 	await shared.turn(async () => {});
+});
+
+test("an MP4 uses the video route and keeps its measurements off the staged slot", async () => {
+	const deletes: string[] = [];
+	globalThis.fetch = (async (input, init) => {
+		if (init?.method === "DELETE") deletes.push(String(input));
+		return new Response(null, { status: 204 });
+	}) as typeof fetch;
+	const shared = pool();
+	const sent = nextUpload();
+	const file = new File(["clip"], "private-name.mp4", { type: "video/mp4" });
+	const copy = copyOf(file, shared, "video");
+	const { path, draft, init } = await sent.started;
+	expect(path).toBe(`/video/files/${draft}/video`);
+	expect(generationOf(init)).toBe("1");
+	expect(init.body).toBe(file);
+	expect(copy.pendingSlot).toEqual({ kind: "pending", draft, generation: 1 });
+	const stage = { ...descriptor(draft), mime: "video/mp4", transform: "original" } as const;
+	const mp4 = { duration: 4.25, width: 854, height: 480, codec: "avc1" } as const;
+	sent.reply(Response.json({ stage, mp4 }));
+	await shared.turn(async () => {});
+	expect(copy.stage).toEqual(stage);
+	expect(copy.mp4).toEqual(mp4);
+	expect(copy.status(1, 1)).toBe("File checked · Not cleaned.");
+	copy.dispose();
+	expect(deletes).toEqual([path]);
+	expect(copy.mp4).toBeNull();
+});
+
+test.each(["audio", "video"] as const)(
+	"the %s stage rejects the other media kind",
+	async (kind) => {
+		stub(() => ({}));
+		const shared = pool();
+		const sent = nextUpload();
+		const copy = copyOf(new File(["clip"], "private"), shared, kind);
+		const { path, draft } = await sent.started;
+		expect(path).toBe(`/video/files/${draft}/${kind}`);
+		const mime = kind === "audio" ? "video/mp4" : "audio/wav";
+		sent.reply(Response.json({ stage: { ...descriptor(draft), mime } }));
+		await shared.turn(async () => {});
+		expect(copy.stage).toBeNull();
+		expect(copy.failed).toBeTrue();
+		expect(copy.message).toBe(
+			kind === "audio" ? "WAV preparation unavailable." : "MP4 preparation unavailable.",
+		);
+	},
+);
+
+test("the MP4 attachment limit is distinct from the upload limit", async () => {
+	stub(() => ({}));
+	const shared = pool();
+	const sent = nextUpload();
+	const copy = copyOf(new File(["clip"], "private"), shared, "video");
+	await sent.started;
+	sent.reply(new Response(null, { status: 413 }));
+	await shared.turn(async () => {});
+	expect(copy.status(1, 1)).toBe("The attached MP4 exceeds 60 MB.");
+	expect(copy.pendingSlot).toBeNull();
+	expect(copy.stage).toBeNull();
 });

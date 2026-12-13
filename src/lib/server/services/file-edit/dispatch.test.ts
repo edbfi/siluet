@@ -1069,3 +1069,36 @@ test("a filled ToAPIs request targeting the old host stops before the edit pin",
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+
+test("an image job cannot send an MP4 stage to the video endpoint", async () => {
+	const db = await openInstallation(await createOwnerDirectory());
+	try {
+		const live = await claimedFile(db, "toapis");
+		const stage = { ...live.files[0].stage, mime: "video/mp4", transform: "none" } as const;
+		const pins: string[] = [];
+		const dispatch = fileDispatcher(db, "runtime", () => {}, {
+			pin: async (url) => {
+				pins.push(url);
+				throw new Error("Unexpected destination");
+			},
+		});
+		await dispatch(
+			"file",
+			"fixture",
+			{
+				...live,
+				slots: [{ kind: "file", stage }],
+				files: [{ position: 1, stage }],
+			},
+			heldBytes(new Uint8Array(1)),
+		);
+		expect(pins).toEqual([]);
+		expect(await imageJobStore(db).get("file")).toMatchObject({
+			state: "rejected",
+			file_stop: "unusable",
+		});
+	} finally {
+		await db.close();
+		await rm(db.directory, { recursive: true, force: true });
+	}
+});

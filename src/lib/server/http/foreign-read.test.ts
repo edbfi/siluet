@@ -10,6 +10,7 @@ describe("reads private to this origin", () => {
 		"/settings/diagnostics",
 		"/image/files/[draft]/[handle]",
 		"/video/files/[draft]/audio",
+		"/video/files/[draft]/video",
 	];
 
 	test("a foreign Origin or a cross-site Sec-Fetch-Site is refused", () => {

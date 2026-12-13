@@ -54,8 +54,10 @@ export function saveBounds(seconds: number | null) {
 export type SaveBounds = ReturnType<typeof saveBounds>;
 
 /** Uploads 2 M1 uses the exact input limits, without Gallery's Save allowance. */
-export const mp4AttachedByteLimit = 60_000_000;
-export const mp4SentByteLimit = 50_000_000;
+export {
+	maxMp4AttachedBytes as mp4AttachedByteLimit,
+	maxMp4SentBytes as mp4SentByteLimit,
+} from "../../../shared/media-staging/limits";
 export const mp4SampleByteLimit = 8 * 1024 * 1024;
 export const mp4PreparationMilliseconds = 30_000;
 export const mp4InputMinimumSeconds = 4;

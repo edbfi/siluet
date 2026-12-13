@@ -21,6 +21,7 @@ import { recordUploadLine } from "../file-edit/waiting-line";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
+import { createStreamedMp4Preparation } from "../media-cleanup/mp4-preparation";
 import { createMediaPreparation } from "../media-cleanup/preparation";
 import { createStreamedWavPreparation } from "../media-cleanup/wav-preparation";
 import { createScratchPool } from "../media-staging/scratch";
@@ -122,6 +123,10 @@ async function openOwner(dev: boolean) {
 		};
 		const cleaning = mediaCleaning(installation);
 		const prepareMedia = createMediaPreparation(installation, {
+			shutdown: shutdown.signal,
+			readCleaning: cleaning.read,
+		});
+		const prepareLocalMp4 = await createStreamedMp4Preparation(installation, scratch, {
 			shutdown: shutdown.signal,
 			readCleaning: cleaning.read,
 		});
@@ -326,6 +331,7 @@ async function openOwner(dev: boolean) {
 				prefill: promptStore.prefill,
 			},
 			prepareMedia,
+			prepareLocalMp4,
 			prepareLocalWav,
 			origin,
 			checkAccess,

@@ -101,6 +101,7 @@ export function draftIdentity(draft: ResolvedDraft) {
 			width,
 			height,
 			wav,
+			mp4: mode.mp4,
 		};
 	});
 	const identity = canonicalJson({

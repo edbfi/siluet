@@ -1,6 +1,8 @@
 import { fileUploadRoutes, neutralFilename } from "../../../shared/image-studio/file-edit";
 import type { SeedreamProvider } from "../../../shared/image-studio/seedream-options";
-import { seedreamRoutes } from "../../../shared/media-catalog/registry";
+import { canonicalJson } from "../../../shared/media-catalog/canonical";
+import { seedanceEditOperation, seedreamRoutes } from "../../../shared/media-catalog/registry";
+import { parseMp4StageDescriptor } from "../../../shared/media-staging/descriptor";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import type { CheckFetch } from "../../providers/connection-check";
 import { filePost } from "../../providers/file-post";
@@ -10,7 +12,11 @@ import { createPoyoImage } from "../../providers/poyo/image";
 import { interpretPoyoUpload } from "../../providers/poyo/upload";
 import { createPoyoVideo, poyoVideoSubmitUrl } from "../../providers/poyo/video";
 import { createToapisImage } from "../../providers/toapis/image";
-import { interpretToapisUpload, toapisAudioUploadUrl } from "../../providers/toapis/upload";
+import {
+	interpretToapisUpload,
+	toapisAudioUploadUrl,
+	toapisVideoUploadUrl,
+} from "../../providers/toapis/upload";
 import {
 	createToapisVideo,
 	type ToapisVideoBody,
@@ -18,10 +24,19 @@ import {
 } from "../../providers/toapis/video";
 import { answeredEarly, UploadTransportError } from "../../providers/upload-post";
 import { ChangedStage, type StageChunks, stageChunkBytes } from "../media-staging/stage-readers";
+import type { FileDispatch } from "./request";
 import { transportOutcome } from "./upload-policy";
 
-export const uploadEndpoint = (provider: SeedreamProvider, mime: UploadFile["mime"]) =>
-	mime === "audio/wav" && provider === "toapis" ? toapisAudioUploadUrl : fileUploadRoutes[provider];
+export function toapisUploadEndpoint(mime: UploadFile["mime"]) {
+	if (mime === "video/mp4") return toapisVideoUploadUrl;
+	if (mime === "audio/wav") return toapisAudioUploadUrl;
+	return fileUploadRoutes.toapis;
+}
+
+export function uploadEndpoint(provider: SeedreamProvider, mime: UploadFile["mime"]) {
+	if (provider === "toapis") return toapisUploadEndpoint(mime);
+	return mime === "video/mp4" || mime === "audio/wav" ? null : fileUploadRoutes[provider];
+}
 
 /** Check the filled wire URL against the same fixed route before either dispatcher pins it. */
 export function fileSubmitEndpoint(provider: SeedreamProvider, video: true | "toapis" | undefined) {
@@ -32,7 +47,39 @@ export function fileSubmitEndpoint(provider: SeedreamProvider, video: true | "to
 }
 
 const uploadFilename = (mime: UploadFile["mime"]) =>
-	mime === "audio/wav" ? "reference.wav" : neutralFilename(mime);
+	mime === "video/mp4"
+		? "source.mp4"
+		: mime === "audio/wav"
+			? "reference.wav"
+			: neutralFilename(mime);
+
+/** M1b permits just the standard edit's sole source. Check both directions
+ * so a different kind cannot fill this edit or borrow its upload route. */
+export function matchesSourceUpload(
+	live: FileDispatch,
+	model: string | null,
+	operation: string | null,
+) {
+	const { key } = seedanceEditOperation;
+	const edit =
+		live.input.provider === key.provider && model === key.model && operation === key.operation;
+	if (!edit)
+		return (
+			!live.files.some(({ stage }) => stage.mime === "video/mp4") &&
+			!live.slots.some((slot) => slot.kind === "file" && slot.stage.mime === "video/mp4")
+		);
+	const [slot] = live.slots;
+	const [file] = live.files;
+	return (
+		live.video === "toapis" &&
+		live.slots.length === 1 &&
+		live.files.length === 1 &&
+		file.position === 1 &&
+		slot.kind === "file" &&
+		!!parseMp4StageDescriptor(file.stage) &&
+		canonicalJson(slot.stage) === canonicalJson(file.stage)
+	);
+}
 
 /**
  * Leg B progress. `onSent` reports the file bytes the transport has pulled so far, never the
@@ -59,6 +106,10 @@ export async function uploadFile(
 	progress: UploadProgress = {},
 ): Promise<UploadOutcome> {
 	const url = uploadEndpoint(provider, file.mime);
+	if (!url) {
+		if (!(bytes instanceof Uint8Array)) await bytes.close().catch(() => {});
+		return { kind: "unknown", reason: "policy", row: 1, sent: false, retry: false };
+	}
 	const boundary = `siluet-${crypto.randomUUID()}`;
 	const prefix = Buffer.from(
 		`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${uploadFilename(file.mime)}"\r\nContent-Type: ${file.mime}\r\n\r\n`,

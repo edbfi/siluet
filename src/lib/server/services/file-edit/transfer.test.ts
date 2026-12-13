@@ -328,3 +328,66 @@ test.each(["drain", "cancel"])(
 		}
 	},
 );
+
+test("a streamed ToAPIs source uses only the video route and the neutral MP4 part", async () => {
+	const clip = { mime: "video/mp4", size: 65_537 } as const;
+	const url = "https://storage.example.org/source";
+	const requests: string[] = [];
+	const sent: number[] = [];
+	let verified = false;
+	let closed = false;
+	const result = await uploadFile(
+		"toapis",
+		"fixture",
+		clip,
+		{
+			async verify() {
+				verified = true;
+			},
+			async next(bytes) {
+				if (!verified) throw new Error("Missing file check");
+				return bytes.fill(7);
+			},
+			async close() {
+				closed = true;
+			},
+		},
+		async (endpoint, init) => {
+			requests.push(endpoint);
+			const form = await new Response(init.body, { headers: init.headers }).formData();
+			const part = form.get("file");
+			if (!(part instanceof File)) throw new Error("Expected an MP4 file part");
+			expect([...form.keys()]).toEqual(["file"]);
+			expect([part.name, part.type, part.size]).toEqual(["source.mp4", clip.mime, clip.size]);
+			expect((await part.bytes()).every((byte) => byte === 7)).toBeTrue();
+			return Response.json({
+				success: true,
+				data: { id: "video", url, mime_type: part.type, size: part.size },
+			});
+		},
+		{ onSent: (n) => sent.push(n) },
+	);
+	expect(requests).toEqual(["https://api.toapis.com/v1/uploads/videos"]);
+	expect(result).toEqual({ kind: "ready", url });
+	expect(sent).toEqual([65_536, clip.size]);
+	expect(closed).toBeTrue();
+});
+
+test.each(["audio/wav", "video/mp4"] as const)(
+	"%s uploads cannot fall through to Poyo",
+	async (mime) => {
+		let requests = 0;
+		const result = await uploadFile(
+			"poyo",
+			"fixture",
+			{ mime, size: 1 },
+			new Uint8Array(1),
+			async () => {
+				requests++;
+				return accepted(1);
+			},
+		);
+		expect(requests).toBe(0);
+		expect(result).toMatchObject({ kind: "unknown", sent: false, retry: false });
+	},
+);

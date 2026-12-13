@@ -787,6 +787,23 @@ test("a source-video edit names the source clip in every failure and refusal", (
 	const checkSource = "Check the source clip against the limits shown at Review.";
 	const failed = (change: Partial<ImageJob>, readable = true) =>
 		summarizeJob({ ...edit, state: "failed", ...change }, readable, now).message;
+	const uploaded = {
+		...edit,
+		task_id: null,
+		state: "rejected",
+		rejection: "media-input",
+		file_phase: "edit-recorded",
+		file_references: 1,
+	} as const;
+	const slot = { position: 1, outcome: "stored", attempts: 1, uncertain: 0 } as const;
+	expect(summarizeJob(uploaded, true, now, null, [slot])).toMatchObject({
+		file: { slots: [{ ...slot, label: "Source clip" }] },
+		message:
+			"ToAPIs refused the uploaded clip before creating a task. Check the video limits shown in Review.",
+	});
+	expect(failed({ file_phase: "unsent", file_stop: "stage-changed", file_stop_slot: 1 })).toContain(
+		"Source clip changed",
+	);
 	expect(
 		summarizeJob({ ...edit, task_id: null, state: "rejected", rejection: "media-input" }, true, now)
 			.message,

@@ -12,12 +12,15 @@ const editLimits = `${editDuration} Siluet does not measure a public URL. An edi
 
 export const sourceClipHint = `Public HTTP or HTTPS video URL, up to 2,048 UTF-8 bytes. Siluet does not open, check or clean it before sending it to ToAPIs. ${editLimits}`;
 
+export const editChargeDisclosure =
+	"Actual usage and charges are unknown. ToAPIs pre-authorizes an estimated token deposit using the 30-second auto maximum, applicable input duration and a 10% buffer, then settles on usage.total_tokens. Exact edit charge, rounding and soundtrack behavior are unknown. Fallback availability and price are unknown.";
+
 export const editDisclosures = [
 	"Queue sends your prompt and the complete source-clip URL, including any signed query, to ToAPIs. The link must work without cookies or extra headers. Use a new URL when the clip changes.",
 	assetReviewDisclosure,
 	`ToAPIs' video_with_roles field caps each file at an official 50 MB. Its platform media-preparation ceiling is 100 MiB. ${routeDuration} Upstream, BytePlus lists MP4 or MOV (H.264 or HEVC), 4–30 seconds for an edit, 300–6,000 px per edge, a width-to-height ratio of 0.4–2.5, 24–60 fps and 200 MB. It refuses direct videos with real human faces. This route's enforcement is unverified. Siluet does not check them.`,
 	`The edit follows the source duration. ${editLimits}`,
-	"Actual usage and charges are unknown. ToAPIs pre-authorizes an estimated token deposit using the 30-second auto maximum, applicable input duration and a 10% buffer, then settles on usage.total_tokens. Exact edit charge, rounding and soundtrack behavior are unknown. Fallback availability and price are unknown.",
+	editChargeDisclosure,
 ];
 
 export const editAcceptance =

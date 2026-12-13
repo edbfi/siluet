@@ -37,10 +37,10 @@ Bun.dns.lookup = async (hostname) => {
 
 // Gallery downloads resolve through node:dns/promises; record those attempts too.
 const dnsPromises = createRequire(import.meta.url)("node:dns/promises");
-const resolve = dnsPromises.lookup;
-dnsPromises.lookup = async (hostname: string, ...rest: unknown[]) => {
+dnsPromises.lookup = async (hostname: string) => {
 	await record(hostname);
-	return resolve(hostname, ...rest);
+	if (hostname !== pinnedAddress) throw new Error("Unexpected Gallery fixture DNS lookup");
+	return { address: pinnedAddress, family: 4 };
 };
 syncBuiltinESMExports();
 
@@ -53,6 +53,7 @@ globalThis.fetch = new Proxy(globalThis.fetch, {
 		if (url.href === "https://api.poyo.ai/api/common/upload/stream") path = "/poyo/upload";
 		if (url.href === "https://api.toapis.com/v1/uploads/images") path = "/toapis/upload";
 		if (url.href === "https://api.toapis.com/v1/uploads/audios") path = "/toapis/audio-upload";
+		if (url.href === "https://api.toapis.com/v1/uploads/videos") path = "/toapis/video-upload";
 		if (url.origin === "https://api.poyo.ai") {
 			if (url.pathname === "/api/generate/submit") path = "/poyo/submit";
 			if (url.pathname.startsWith("/api/generate/status/"))

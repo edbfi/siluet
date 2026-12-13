@@ -18,6 +18,7 @@ import type { FileDispatch } from "./request";
 import { fileSendBoundary, recordEditCooldown } from "./send-boundary";
 import {
 	fileSubmitEndpoint,
+	matchesSourceUpload,
 	sendFileEdit,
 	sendFileVideo,
 	sendToapisFileVideo,
@@ -220,6 +221,7 @@ export function fileDispatcher(
 					return false;
 				model = job.model;
 				operation = job.operation;
+				if (!matchesSourceUpload(live, model, operation)) return await halt({ stop: "unusable" });
 				if (provider === "poyo")
 					await jobs.recordBefore(id, await balance(key).catch(() => null), now());
 				for (const { position, positions, handle } of planned) {
@@ -231,7 +233,9 @@ export function fileDispatcher(
 						expiredLink(overdue.slot);
 						return await halt({ stop: overdue.reason, slot: overdue.slot });
 					}
-					const source = held.stream?.(handle) ?? (await held.next(handle).catch(() => undefined));
+					const openStream = held.stream?.(handle);
+					if (stage.mime === "video/mp4" && !openStream) return await stageChanged(position);
+					const source = openStream ?? (await held.next(handle).catch(() => undefined));
 					if (!source) return await stageChanged(position);
 					const uploaded = await uploadWithRetries(
 						{

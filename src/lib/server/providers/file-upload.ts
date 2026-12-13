@@ -89,6 +89,23 @@ function expiry(value: unknown, suffixlessUtc: boolean) {
 	// Date.parse truncates sub-millisecond digits, so round up and never refuse before true expiry.
 	return /[1-9]/.test(fraction.slice(3)) ? time + 1 : time;
 }
+/** Check again at draft handoff, including for a reused receipt. */
+export function usableUploadUrl(url: unknown, mime: UploadFile["mime"]): url is string {
+	if (
+		typeof url !== "string" ||
+		url.length > 8192 ||
+		url !== url.trim() ||
+		!/^https:\/\//i.test(url) ||
+		!parseReferenceUrl(url) ||
+		new URL(url).port
+	)
+		return false;
+	// URL.port normalizes an explicit :443 away. Uploads 2 disallows even that port.
+	if (mime === "video/mp4" || mime === "audio/wav")
+		return Buffer.byteLength(url) <= 2048 && !/^https:\/\/[^/?#]*:\d*(?:[/?#]|$)/i.test(url);
+	return true;
+}
+
 export function storedUpload(
 	id: unknown,
 	url: unknown,
@@ -100,16 +117,7 @@ export function storedUpload(
 ): UploadOutcome {
 	const expiresAt = expiry(expires, suffixlessZone === "UTC");
 	if (typeof id !== "string" || !id.trim()) return contradictory;
-	if (
-		typeof url !== "string" ||
-		url.length > 8192 ||
-		url !== url.trim() ||
-		!parseReferenceUrl(url) ||
-		!/^https:\/\//i.test(url) ||
-		new URL(url).port ||
-		mime !== file.mime ||
-		size !== file.size
-	)
+	if (!usableUploadUrl(url, file.mime) || mime !== file.mime || size !== file.size)
 		return { kind: "stored" };
 	if (expiresAt !== undefined && expiresAt <= Date.now())
 		return { kind: "stored", reason: "expired-link" };

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { maxReferenceSlots } from "../../../shared/image-studio/references";
+import { seedanceEditOperation } from "../../../shared/media-catalog/registry";
 import { miniImageAudioKey } from "../../../shared/media-catalog/toapis-video-rows";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import {
@@ -35,6 +36,11 @@ export function projectPending(body: Record<string, unknown>, scope: FileScope) 
 				return false;
 			const wav =
 				name === "references" && draft.operation === miniImageAudioKey.operation && index === 1;
+			const mp4 =
+				name === "frames" &&
+				index === 0 &&
+				isRecord(body.operationKey) &&
+				body.operationKey.operation === seedanceEditOperation.key.operation;
 			let stage = projected.get(id);
 			if (!stage) {
 				const handle = crypto.randomUUID();
@@ -45,7 +51,11 @@ export function projectPending(body: Record<string, unknown>, scope: FileScope) 
 					digest: createHash("sha256").update(handle).digest("hex"),
 					size: 1,
 					deadline: 0,
-					...(wav ? { mime: "audio/wav" as const } : { mime: "image/jpeg" as const }),
+					...(mp4
+						? { mime: "video/mp4" as const }
+						: wav
+							? { mime: "audio/wav" as const }
+							: { mime: "image/jpeg" as const }),
 					transform: "none",
 				};
 				projected.set(id, stage);

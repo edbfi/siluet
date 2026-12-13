@@ -117,3 +117,34 @@ test("upload-specific errors preserve uncertain outcomes", () => {
 		),
 	).toMatchObject({ kind: "unknown", row: 6, retry: true });
 });
+
+test("ToAPIs video receipts require the exact MP4, a storage ID and a public, port-free HTTPS URL", () => {
+	const clip = { mime: "video/mp4", size: 50_000_000 } as const;
+	const atLimit = `${url}${"x".repeat(2048 - url.length - 4)}🎥`;
+	const data = { id: "stored-clip", url: atLimit, mime_type: clip.mime, size: clip.size };
+	const receipt = (changes: Record<string, unknown>, status = 200) =>
+		interpretToapisUpload(status, { success: true, data: { ...data, ...changes } }, clip);
+	expect(receipt({})).toEqual({ kind: "ready", url: atLimit });
+	expect(receipt({ id: undefined })).toMatchObject({ kind: "unknown", retry: false });
+	expect(receipt({}, 503)).toMatchObject({ kind: "unknown", row: 1, retry: false });
+	expect(receipt({ expires_at: "2001-01-01T00:00:00Z" })).toEqual({
+		kind: "stored",
+		reason: "expired-link",
+	});
+	for (const change of [
+		{ mime_type: "audio/wav" },
+		{ mime_type: "image/png" },
+		{ size: clip.size - 1 },
+		{ url: "http://example.org/clip" },
+		{ url: "https://user@example.org/clip" },
+		{ url: "https://127.0.0.1/clip" },
+		{ url: "https://example.org:8443/clip" },
+		{ url: "https://example.org:443/clip" },
+		{ url: `${atLimit}x` },
+	])
+		expect(receipt(change)).toEqual({ kind: "stored" });
+	expect(interpretToapisUpload(400, { success: false, message: "Invalid video" }, clip)).toEqual({
+		kind: "rejected",
+		reason: "validation",
+	});
+});

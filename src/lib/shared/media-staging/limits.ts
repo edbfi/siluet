@@ -18,3 +18,6 @@ export const localGifLimitRefusal = [
 
 export const maxWavAttachedBytes = 32_000_000;
 export const maxWavSentBytes = 15_000_000;
+
+export const maxMp4AttachedBytes = 60_000_000;
+export const maxMp4SentBytes = 50_000_000;

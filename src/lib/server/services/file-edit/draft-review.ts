@@ -8,10 +8,11 @@ import type { OwnerScope, StageMode } from "../media-staging/stages";
 import type { PromptSnapshot } from "../prompts/snapshot";
 import type { createDraftBatches, DraftScope } from "./draft-batches";
 import type { DraftInput, ResolvedDraft } from "./draft-identity";
+import { mp4Profile } from "./local-mp4";
 import type { DraftTerms } from "./numbered-copies";
 import type { PendingReview } from "./pending";
 import type { DispatchSlot } from "./request";
-import { uploadEndpoint } from "./transfer";
+import { toapisUploadEndpoint } from "./transfer";
 
 export type Composer = { composer: string; revision: number; attachments: readonly string[] };
 export type AcceptedComposer = Composer & { terms: DraftTerms; acceptUploadCost: boolean };
@@ -138,13 +139,18 @@ export function fileDraft(
 	const inputs = slots.map((slot, i) => {
 		const role = roles?.[i] ?? "reference";
 		if (slot.kind === "url") return { ...slot, role };
-		const profile = slot.stage.mime === "audio/wav" ? "wav" : "image";
+		const profile =
+			slot.stage.mime === "video/mp4"
+				? mp4Profile
+				: slot.stage.mime === "audio/wav"
+					? "wav"
+					: "image";
 		return {
 			...slot,
 			role,
 			attachment: editor.attachments[file++],
 			profile,
-			uploadContract: provider === "toapis" ? uploadEndpoint(provider, slot.stage.mime) : profile,
+			uploadContract: provider === "toapis" ? toapisUploadEndpoint(slot.stage.mime) : profile,
 		};
 	});
 	if (file !== editor.attachments.length) return null;

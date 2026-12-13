@@ -3,11 +3,14 @@ import { qwenWebpProfile, qwenWebpProfileHeader } from "../../../shared/image-st
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import {
 	isStageGeneration,
+	type Mp4Facts,
+	type Mp4StageProfile,
 	type PreparedStageMedia,
 	stageGenerationHeader,
 	type WavFacts,
 	type WavStageProfile,
 } from "../../../shared/media-staging/descriptor";
+import { maxMp4AttachedBytes } from "../../../shared/media-staging/limits";
 import { PreparationError, type PreparationStop } from "../media-cleanup/preparation";
 import { maxWavAttachedBytes, WavPreparationError } from "../media-cleanup/wav";
 import { opaqueId } from "./opaque-id";
@@ -15,6 +18,11 @@ import { SourceReceiveError } from "./receive-source";
 import { ScratchFull } from "./scratch";
 import { CleaningChangedError, maxStageBytes, StageError, type StreamedStageMedia } from "./stages";
 
+const formats = {
+	image: { name: "Image", limit: maxStageBytes },
+	audio: { name: "WAV", limit: maxWavAttachedBytes },
+	video: { name: "MP4", limit: maxMp4AttachedBytes },
+};
 const settingFields = (setting: CleaningSetting | null) => ({
 	enabled: setting?.enabled ?? null,
 	revision: setting?.revision ?? null,
@@ -31,16 +39,17 @@ export function scopeFor(event: RequestEvent, draft: unknown) {
 }
 
 /**
- * Prepare one local image or WAV and stage the verified copy for this owner, session and
+ * Prepare one local image, WAV or MP4 and stage the verified copy for this owner, session and
  * draft. Staging makes no provider calls and works with no provider connected.
  */
-export async function stageFile(event: RequestEvent, kind: "image" | "audio" = "image") {
+export async function stageFile(event: RequestEvent, kind: keyof typeof formats = "image") {
 	const { locals, request, params } = event;
 	const scope = scopeFor(event, params.draft);
 	if (!scope || !request.body) return json({ error: "Unavailable." }, { status: 400 });
 	if (request.headers.get("content-type") !== "application/octet-stream")
 		return new Response(null, { status: 415 });
 	const header = request.headers.get(stageGenerationHeader);
+	if (kind === "video" && header === null) return json({ error: "Unavailable." }, { status: 400 });
 	const generation = header === null ? undefined : Number(header);
 	if (header !== null && (!isStageGeneration(generation) || String(generation) !== header))
 		return json({ error: "Unavailable." }, { status: 400 });
@@ -48,12 +57,13 @@ export async function stageFile(event: RequestEvent, kind: "image" | "audio" = "
 	if (profile !== null && profile !== qwenWebpProfile)
 		return json({ error: "Image preparation profile unavailable." }, { status: 400 });
 	const declared = request.headers.get("content-length");
-	if (kind === "audio" && declared === null) return new Response(null, { status: 411 });
+	const { name, limit } = formats[kind];
+	if (kind !== "image" && declared === null) return new Response(null, { status: 411 });
 	if (
 		declared !== null &&
 		(!/^\d+$/.test(declared) ||
-			Number(declared) > (kind === "audio" ? maxWavAttachedBytes : maxStageBytes) ||
-			(kind === "audio" && Number(declared) === 0))
+			Number(declared) > limit ||
+			(kind !== "image" && Number(declared) === 0))
 	)
 		return new Response(null, { status: 413 });
 	// Report the setting this preparation was admitted under when available.
@@ -63,6 +73,7 @@ export async function stageFile(event: RequestEvent, kind: "image" | "audio" = "
 	// closest ratio (G15).
 	let shape: { width: number; height: number } | null = null;
 	let wav: WavFacts | undefined;
+	let mp4: Mp4Facts | undefined;
 	const stageOptions = (stop: PreparationStop) => ({
 		...stop,
 		generation,
@@ -88,15 +99,21 @@ export async function stageFile(event: RequestEvent, kind: "image" | "audio" = "
 		shape = { width: media.width, height: media.height };
 		return locals.studio.stages.put(scope, media, stageOptions(stop));
 	};
-	const stageWav = (media: StreamedStageMedia<WavStageProfile>, stop: PreparationStop) => {
+	const stageStreamed = async (
+		media: StreamedStageMedia<WavStageProfile | Mp4StageProfile>,
+		stop: PreparationStop,
+	) => {
+		const descriptor = await locals.studio.stages.put(scope, media, stageOptions(stop));
 		wav = media.wav;
-		return locals.studio.stages.put(scope, media, stageOptions(stop));
+		mp4 = media.mp4;
+		return descriptor;
 	};
 	const noted = (setting: CleaningSetting) => {
 		admitted = setting;
 	};
 	try {
-		if (kind === "audio") event.platform?.server.timeout(request, 35);
+		if (kind !== "image") event.platform?.server.timeout(request, 35);
+		const received = () => event.platform?.server.timeout(request, 65);
 		const stage =
 			kind === "image"
 				? await locals.studio.prepareMedia(
@@ -106,24 +123,25 @@ export async function stageFile(event: RequestEvent, kind: "image" | "audio" = "
 						noted,
 						profile ?? undefined,
 					)
-				: await locals.studio.prepareLocalWav(
-						request,
-						stageWav,
-						() => {
-							event.platform?.server.timeout(request, 65);
-						},
-						noted,
-					);
-		return json({ stage, ...(kind === "image" ? { shape } : { wav }), ...settingFields(admitted) });
+				: kind === "audio"
+					? await locals.studio.prepareLocalWav(request, stageStreamed, received, noted)
+					: await locals.studio.prepareLocalMp4(request, stageStreamed, received, noted);
+		return json({
+			stage,
+			...(kind === "image" && { shape }),
+			wav,
+			mp4,
+			...settingFields(admitted),
+		});
 	} catch (error) {
-		// WAV receipt and preparation have separate deadlines. A refusal must be able to
+		// Streamed receipt and preparation have separate deadlines. A refusal must be able to
 		// answer even when a settings read still holds the preparation slot.
 		if (error instanceof CleaningChangedError)
 			return json(
 				{
 					error: "The cleaning setting changed.",
 					code: "cleaning-changed",
-					...settingFields(kind === "audio" ? null : await current()),
+					...settingFields(kind !== "image" ? null : await current()),
 				},
 				{ status: 409 },
 			);
@@ -134,13 +152,8 @@ export async function stageFile(event: RequestEvent, kind: "image" | "audio" = "
 					? [error.code, error.message]
 					: error instanceof StageError || error instanceof ScratchFull
 						? ["stage", error.message]
-						: [
-								"unavailable",
-								kind === "audio"
-									? "WAV preparation unavailable."
-									: "Image preparation unavailable.",
-							];
-		const setting = admitted ?? (kind === "audio" ? null : await current());
+						: ["unavailable", `${name} preparation unavailable.`];
+		const setting = admitted ?? (kind !== "image" ? null : await current());
 		return json({ error: message, code, ...settingFields(setting) }, { status: 422 });
 	}
 }
