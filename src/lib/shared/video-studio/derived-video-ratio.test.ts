@@ -32,6 +32,7 @@ test("the closest offered ratio at the row's resolution", () => {
 		["gemini-omni-1.1-flash", ff, 2048, 2048, "16:9"],
 		["gemini-omni-1.2-flash", flf, 2048, 2048, "16:9"],
 		["flux-3/image-to-video", ff, 6000, 1500, "21:9"],
+		["flux-3.1/image-to-video", ff, 1080, 1920, "3:4"],
 		["seedance-2-mini", ff, 3024, 4032, "3:4"],
 		["wan2.7-image-to-video", ff, 2000, 3000, "3:4"],
 	];

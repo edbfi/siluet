@@ -324,8 +324,8 @@ describe("reference-mode ratio records (G8b)", () => {
 
 		test("every bound rule (b) excerpt has exactly one aspect_ratio line", () => {
 			const bound = explicitRatios.filter(({ rule }) => rule === "example");
-			// Ten until Seedance 1.5 Pro's two frame examples left at its retirement (31c3c39).
-			expect(bound).toHaveLength(8);
+			// Flux 3.1 adds its starting-frame example to the eight remaining after 31c3c39.
+			expect(bound).toHaveLength(9);
 			for (const record of bound)
 				for (const operation of record.operations) {
 					const text = pages[(record.source as { url: string }).url]?.ratios?.[record.model]?.[

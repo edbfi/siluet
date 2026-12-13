@@ -466,6 +466,16 @@ const geminiRatio =
  */
 export const explicitRatios: readonly ExplicitRatio[] = [
 	{
+		model: "flux-3.1/image-to-video",
+		operations: first,
+		rule: "example",
+		source: modelPage(
+			"flux-3-1",
+			"b357f520c3779979f46f0a008488133ca61e5eb3fa68bd3b1e99b25ad5ebe7c7",
+			"Image to video:",
+		),
+	},
+	{
 		model: "gemini-omni-1.1-flash",
 		operations: last,
 		rule: "example",
@@ -773,7 +783,7 @@ const seedance2 = ["seedance-2"];
 /** Frames a vendor, Poyo.ai or a measured clip states for a tier and ratio. */
 export const statedFrames: readonly StatedFrame[] = [
 	// The Poyo.ai manual matches BFL's hd at 720p 16:9. Use the maker's hd/fhd
-	// grid for the two text modes only, with no Flux 3 Gallery allowances.
+	// grid for text and explicit first-frame ratios, with no Flux 3 Gallery allowances.
 	...(
 		[
 			["16:9", 1280, 704, 1920, 1088],
@@ -786,7 +796,11 @@ export const statedFrames: readonly StatedFrame[] = [
 			["9:21", 608, 1440, 928, 2176],
 		] as const
 	).flatMap(([ratio, w, h, fw, fh]) => {
-		const models = ["flux-3.1/text-to-video", "flux-3.1-fast/text-to-video"];
+		const models = [
+			"flux-3.1/text-to-video",
+			"flux-3.1-fast/text-to-video",
+			"flux-3.1/image-to-video",
+		];
 		const sources = [
 			{
 				url: "https://docs.bfl.ml/flux_3_1/flux31_video_overview.md",

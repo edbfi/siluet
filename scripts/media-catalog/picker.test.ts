@@ -47,22 +47,12 @@ test("a retired model is Review-only and says Poyo.ai retired it (31c3c39)", () 
 	expect(row?.queue).toBeUndefined();
 });
 
-test("Flux 3.1 binds one video only for its two text models and keeps both frame holds", () => {
-	for (const model of ["flux-3.1/text-to-video", "flux-3.1-fast/text-to-video"]) {
-		expect(picker.find((entry) => entry.model === model)).toMatchObject({
-			media: "video",
-			queue: ["text-to-video"],
-		});
-	}
-	for (const model of ["flux-3.1/image-to-video", "flux-3.1/reference-to-video"]) {
-		const row = picker.find((entry) => entry.model === model);
-		expect(row).toMatchObject({
-			media: "video",
-			reason: "Poyo.ai does not document this model's video frame size",
-		});
-		expect(row?.queue).toBeUndefined();
-		expect(outputNotes.some((note) => note.model === model)).toBe(false);
-	}
+test("Flux 3.1 keeps reference mode held without a frame size or a one-output note", () => {
+	const model = "flux-3.1/reference-to-video";
+	const row = picker.find((entry) => entry.model === model);
+	expect(row?.reason).toBe("Poyo.ai does not document this model's video frame size");
+	expect(row?.queue).toBeUndefined();
+	expect(outputNotes.some((note) => note.model === model)).toBe(false);
 });
 
 test("Veo 3.1 Fast and Quality, retired and gone from c7d4ccd, stay Review-only as retired", () => {

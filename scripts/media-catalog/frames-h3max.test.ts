@@ -70,7 +70,7 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		);
 	});
 
-	test("local frames: registered in place on H3 Max's two frame entries, and on exactly the 37 queued frame keys (G8c)", () => {
+	test("local frames: registered in place on H3 Max's two frame entries, and on exactly the 38 queued frame keys (G8c)", () => {
 		const h3 = derivedVerifiedOperations.filter(
 			({ key }) => key.model === "h3-max" && key.operation !== "reference-to-video",
 		);
@@ -85,10 +85,10 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		expect(videoQualifiedClasses(without)).not.toContain("local frames");
 		// 36 until Seedance 1.5 Pro's two left at its retirement (31c3c39), 34 until Veo 3.1 Fast's and
 		// Quality's first and last frames left at theirs (2026-12-10).
-		const framed = queueProjection(rows).rows.filter(({ frames }) => frames);
-		expect(framed).toHaveLength(37);
-		expect(framed.filter(({ localFrames }) => localFrames)).toHaveLength(37);
-		expect(queueProjection(rows).rows.filter(({ localFrames }) => localFrames)).toHaveLength(37);
+		const projected = queueProjection(rows).rows;
+		const framed = projected.filter(({ frames }) => frames);
+		expect(framed).toHaveLength(38);
+		expect(projected.filter(({ localFrames }) => localFrames)).toEqual(framed);
 		const built = queueRow(row("h3-max"), ff, { classes: videoQualifiedClasses(without) });
 		expect(typeof built === "object" && built.localFrames).toBeFalsy();
 		expect(typeof built === "object" && built.frames?.length).toBe(1);

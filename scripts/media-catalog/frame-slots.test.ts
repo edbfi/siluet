@@ -41,8 +41,7 @@ const pair = { [ff]: urls("s"), [flf]: urls("s", "e") };
 /** Every frame row's slots by operation, or null where a role is not quoted. */
 const expected: Record<string, Record<string, Slot[] | null>> = {
 	"flux-3-max/image-to-video": pair,
-	// Placed on 2026-12-10 without a role note: the catalog does not list it.
-	"flux-3.1/image-to-video": { [ff]: null },
+	"flux-3.1/image-to-video": { [ff]: urls("s") },
 	"flux-3/first-last-frame-to-video": { [flf]: urls("s", "e") },
 	"flux-3/image-to-video": { [ff]: urls("s") },
 	"gemini-omni-1.1-flash": pair,
@@ -139,7 +138,7 @@ describe("frame slots come from reviewed role notes", () => {
 		deriveRow(ledgerRow(model), model, entryOf(model), { ...pinned, frameRoleNotes: notes });
 
 	test("each role note passes, fails on a changed quote and is stale on a changed hash", () => {
-		expect(frameRoleNotes).toHaveLength(71);
+		expect(frameRoleNotes).toHaveLength(72);
 		for (const note of frameRoleNotes) {
 			const swap = (next: FrameRoleNote) =>
 				derive(

@@ -418,6 +418,17 @@
 		}
 	},
 	{
+		"model": "flux-3.1/image-to-video",
+		"operation": "first-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/flux-3-1/examples/e1-viking-longship-f6c7aaed33b0.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/flux-3-1/llms.txt",
+			"sha256": "b357f520c3779979f46f0a008488133ca61e5eb3fa68bd3b1e99b25ad5ebe7c7"
+		}
+	},
+	{
 		"model": "flux-3-max/text-to-video",
 		"operation": "text-to-video",
 		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/flux-3-max/examples/max-t2v-bakery-output-56789cf24b79.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",

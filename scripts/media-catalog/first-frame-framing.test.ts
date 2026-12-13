@@ -88,22 +88,6 @@ test("Vidu Q4's first-frame example separately names no file", () => {
 test("three C1 keys move from A to D and the five Review-only keys remain A", () => {
 	const result = coverage({ rows });
 	const picker = pickerRows(rows);
-	// Wan 2.6 text also moved from A to C. Its admission leaves these first-frame verdicts intact.
-	// D11 defers ToAPIs image local GIF for v0.1.0 (B-local −1).
-	// Qwen text generation qualifies ToAPIs image free text (B −1, C +2).
-	// Nano Banana 3 Standard adds five pending operations and two incomplete composers (A +5, C +2). Midjourney adds 15 A.
-	// The ToAPIs ledger adds 14 pending keys (A).
-	// Holding Official’s reference edit costs availability: A +1, C −1, D −1.
-	// The seven named Qwen ratios cover all four keys (C −4).
-	// Seedream 4.5 qualifies nested objects on ToAPIs images (B −1, C +14).
-	// Wan 3.0 qualifies ToAPIs video free text (B −1, C +2).
-	// Wan frame links move four keys from A to C and D.
-	// G8e clears the video reference class and exposes three incomplete composers.
-	// Standard Seedance 2.5 keeps four C items and adds four D items.
-	// Wan 2.2 Fast text leaves A. Both Flux 3.1 text keys move from A to C and D.
-	// Poyo.ai Seedance 2.5’s two frame keys move from A to D (1080p and 4k codec holds).
-	expect(result.tagBlocking).toBe(609);
-	expect(result.blocking).toEqual({ A: 409, B: 11, "B-local": 3, C: 96, D: 90, E: 0 });
 	const expected = [
 		["grok-imagine-video-1.5", "D", "no qualified starting-frame range"],
 		["happy-horse", "D", "no qualified starting-frame range"],

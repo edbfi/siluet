@@ -1380,6 +1380,7 @@ const frameScoped: readonly [
 	["seedance-2", first],
 	["seedance-2-fast", both],
 	// The explicit-ratio frame rows.
+	["flux-3.1/image-to-video", first, "flux-3.1/text-to-video"],
 	["gemini-omni-1.1-flash", both],
 	["gemini-omni-1.2-flash", both],
 	["seedance-2", last],
