@@ -330,9 +330,7 @@ test("an image of exactly 80 MiB saves, reopens offline and downloads unchanged"
 	}
 });
 
-test("an 80 MiB image arriving at 2 MiB/s, past the old 30 s deadline, saves from one transfer", async ({
-	page,
-}) => {
+test("80 MiB at 2 MiB/s saves in one transfer", { tag: "@server-timing" }, async ({ page }) => {
 	test.setTimeout(240_000);
 	page.setDefaultTimeout(30_000);
 	const { encodedBound } = bounds.files;
@@ -640,11 +638,7 @@ test("Kling Image 4.0's 8K PNG saves under the 8K statement, reopens offline and
 	}
 });
 
-test("an 8K PNG arriving at 1.5 MiB/s, past the standard profile's 75 s, saves from one transfer", async ({
-	page,
-	browserName,
-}) => {
-	test.skip(browserName !== "chromium", "The transfer is the server's; one browser drives it.");
+test("8K PNG at 1.5 MiB/s saves in one transfer", { tag: "@server-timing" }, async ({ page }) => {
 	// About 171 s of transfer, under the 8K profile's 241 s, plus the Studio's setup.
 	test.setTimeout(360_000);
 	page.setDefaultTimeout(30_000);

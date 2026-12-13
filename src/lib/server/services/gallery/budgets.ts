@@ -2,8 +2,7 @@
 // save scenario may reach in a fresh Bun process (scripts/gallery/measure-save.ts). Only memory
 // is gated. Each ceiling is 1.5 × the worse of the two recorded CI runners' peaks (in brackets,
 // from budget-figures.json: Linux arm64, macOS arm64), rounded up to 32 MiB; budget.test.ts
-// derives them again from those figures. The x64 runner is gated by the same test but not
-// recorded.
+// derives them again from those figures. Qualification enforces the ceilings on all platforms.
 
 export const rssCeilingsMiB = {
 	/** One 16 MP save at today's bound (160, 93 MiB). */

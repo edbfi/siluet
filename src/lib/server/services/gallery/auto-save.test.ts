@@ -264,8 +264,7 @@ test("duplicate handoffs transfer once and at most two images and one video run 
 		await runtime.jobs.refresh(id);
 	}
 	runtime.autoSave.deliver("image-1", { url: signed("image-1"), fallback: null });
-	await Bun.sleep(20);
-	expect(running).toEqual({ image: 2, video: 1 });
+	await until(() => running.image === 2 && running.video === 1);
 	gate.resolve();
 	await settle();
 	expect(peak).toEqual({ image: 2, video: 1 });
@@ -323,8 +322,7 @@ test("two image saves overlap their transfers while only one verifies at a time"
 	await runtime.start();
 	for (const id of ["image-1", "image-2"]) await insert(id);
 	for (const id of ["image-1", "image-2"]) await runtime.jobs.refresh(id);
-	await Bun.sleep(20);
-	expect(probe.transfers.running).toBe(2);
+	await until(() => probe.transfers.running === 2);
 	probe.transfers.gate.resolve();
 	await probe.firstVerification;
 	// Both transfers finish; the second verification waits for the first.

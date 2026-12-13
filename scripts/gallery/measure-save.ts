@@ -315,7 +315,7 @@ async function workerSaves(
 				: { url: `https://images.example.org/${id}`, fallback: null },
 		);
 	autoSave.start();
-	// Under budget.test.ts's 60 s a test, so a slow run fails with this message (G13b).
+	// Under budget.qualification.test.ts's 60 s a test, so a slow run fails with this message (G13b).
 	const deadline = performance.now() + 55_000;
 	let outcomes: (string | null)[] = [];
 	try {

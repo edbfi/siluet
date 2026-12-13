@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: Qualification
+on:
+  schedule: [{ cron: "19 7 * * 2" }]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  qualify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: x64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version-file: package.json }
+      - name: Enforce Bun-only commands
+        run: bash scripts/ci/bun-only.sh
+      - run: bun ci
+      - run: bash scripts/ci/install-linux-browser.sh chromium
+      - if: matrix.arch == 'x64'
+        run: |
+          bash scripts/ci/install-linux-browser.sh firefox
+          bash scripts/ci/install-linux-browser.sh webkit
+      - run: bun run --bun qualify
+        env: { EXPECT_RUNNER: "linux/${{ matrix.arch }}" }
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qualification-${{ matrix.arch }}-${{ github.run_attempt }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version-file: package.json }
+      - run: bun audit --audit-level=high
+        timeout-minutes: 10
+      # Weekly pricing backstop outside ci-ok. Run even if the package audit fails.
+      # Stage each feed on its own, so one absent branch or file cannot hide the others.
+      - name: Read the published feeds
+        if: &pricing ${{ !cancelled() && steps.bun.outcome == 'success' && github.repository == 'edbfi/siluet' }}
+        run: >-
+          bash scripts/pricing/stage-feeds.sh "$RUNNER_TEMP/pricing-feeds"
+          pricing-data:pricing/v1/poyo.json:poyo.json
+          pricing-data-toapis:pricing/v1/toapis.json:toapis.json
+      - name: Check the published rates
+        if: *pricing
+        run: >-
+          bun scripts/pricing/freshness.ts --fail-within-days 14
+          --poyo "$RUNNER_TEMP/pricing-feeds/poyo.json"
+          --toapis "$RUNNER_TEMP/pricing-feeds/toapis.json"

@@ -451,9 +451,11 @@ const scenarios = [
 ] as const satisfies readonly { name: string; clean: boolean; outcome: Outcome }[];
 
 for (const { name, clean, outcome } of scenarios) {
-	test(`Bria GIF uses the exact reviewed bytes for ${name}`, async ({ page }) => {
+	const title = `Bria GIF uses the exact reviewed bytes for ${name}`;
+	const failedTransfer = outcome === "media-unavailable";
+	const tag = failedTransfer ? "@server-timing" : [];
+	test(title, { tag }, async ({ page }) => {
 		const missingLink = outcome === "link-missing-once";
-		const failedTransfer = outcome === "media-unavailable";
 		const interrupted = outcome === "crash-after-acceptance";
 		// Use the production 30 s and 120 s Save backoffs.
 		test.setTimeout(failedTransfer ? 240_000 : 120_000);

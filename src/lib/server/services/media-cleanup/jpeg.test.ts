@@ -3,8 +3,16 @@ import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { invalidCurves, validCurves, withRedCurve } from "./icc-curves.fixture";
 import { cleanJpeg } from "./jpeg";
-import { type JpegFrame, jpegMaxBytes, readJpeg } from "./jpeg-markers";
-import { compareSamples, encodeOriented, orientationBounds } from "./jpeg-orient";
+import { type JpegFrame, readJpeg } from "./jpeg-markers";
+import { encodeOriented } from "./jpeg-orient";
+import {
+	insert,
+	orientations,
+	photo,
+	sampling,
+	score,
+	withinBounds,
+} from "./jpeg-orientation.fixture";
 import { checkXmpColor } from "./jpeg-xmp";
 import { exifTool, inspectCleanup } from "./metadata-inspection.fixture";
 
@@ -17,10 +25,6 @@ function segment(marker: number, ...fields: (Buffer | string)[]) {
 
 async function clean(bytes: Uint8Array) {
 	return Buffer.from((await cleanJpeg(bytes)).bytes);
-}
-
-function insert(jpeg: Buffer, ...markers: Buffer[]) {
-	return Buffer.concat([jpeg.subarray(0, 2), ...markers, jpeg.subarray(2)]);
 }
 
 test("uses the pinned sRGB profile description when XMP names it", () => {
@@ -629,79 +633,6 @@ describe("cleanJpeg", () => {
 	});
 });
 
-const coordinates = (o: number, x: number, y: number, w: number, h: number) =>
-	[
-		[x, y],
-		[w - 1 - x, y],
-		[w - 1 - x, h - 1 - y],
-		[x, h - 1 - y],
-		[y, x],
-		[y, h - 1 - x],
-		[w - 1 - y, h - 1 - x],
-		[w - 1 - y, x],
-	][o - 1];
-
-function scene(width: number, height: number, noise = 0) {
-	// An asymmetric picture: a bright block near the top-left corner, opposing
-	// gradients and a diagonal texture expose any wrong turn or mirror.
-	const data = Buffer.alloc(width * height * 3);
-	let seed = 7;
-	const random = () => {
-		seed = (seed * 1103515245 + 12345) >>> 0;
-		return seed / 2 ** 32 - 0.5;
-	};
-	for (let y = 0; y < height; y++) {
-		for (let x = 0; x < width; x++) {
-			const offset = (y * width + x) * 3;
-			const block = x < width / 3 && y < height / 4;
-			const values = [block ? 230 : (x * 255) / width, (y * 255) / height, ((x + 2 * y) % 97) * 2];
-			for (let c = 0; c < 3; c++) {
-				data[offset + c] = Math.max(0, Math.min(255, Math.round(values[c] + random() * noise)));
-			}
-		}
-	}
-	return data;
-}
-
-async function photo(
-	width: number,
-	height: number,
-	{ noise = 0, quality = 90, subsampling = "4:2:0" } = {},
-) {
-	return sharp(scene(width, height, noise), { raw: { width, height, channels: 3 } })
-		.jpeg({ quality, chromaSubsampling: subsampling })
-		.toBuffer();
-}
-
-// Score every step-th output pixel against the source pixel it should show.
-async function score(source: Buffer, cleaned: Buffer, orientation: number, step = 1) {
-	const a = await sharp(source, { ignoreIcc: true }).raw().toBuffer({ resolveWithObject: true });
-	const b = await sharp(cleaned, { ignoreIcc: true }).raw().toBuffer({ resolveWithObject: true });
-	expect(b.info.channels).toBe(a.info.channels);
-	const channels = a.info.channels;
-	const expected: number[] = [];
-	const actual: number[] = [];
-	for (let y = 0; y < b.info.height; y += step) {
-		for (let x = 0; x < b.info.width; x += step) {
-			const [sx, sy] = coordinates(orientation, x, y, a.info.width, a.info.height);
-			for (let c = 0; c < channels; c++) {
-				expected.push(a.data[(sy * a.info.width + sx) * channels + c]);
-				actual.push(b.data[(y * b.info.width + x) * channels + c]);
-			}
-		}
-	}
-	return compareSamples(Uint8Array.from(expected), Uint8Array.from(actual), channels);
-}
-
-function withinBounds(result: Awaited<ReturnType<typeof score>>) {
-	expect(result.lumaPsnr).toBeGreaterThanOrEqual(orientationBounds.lumaPsnr);
-	expect(result.lumaP999).toBeLessThanOrEqual(orientationBounds.lumaP999);
-	expect(result.rgbPsnr).toBeGreaterThanOrEqual(orientationBounds.rgbPsnr);
-}
-
-const sampling = (bytes: Buffer) => readJpeg(bytes, { maxBytes: 30_000_000 }).frame.components;
-const orientations = [2, 3, 4, 5, 6, 7, 8];
-
 function grayProfile() {
 	const text = (type: string, value: string) =>
 		Buffer.concat([Buffer.from(`${type}\0\0\0\0`, "latin1"), Buffer.from(`${value}\0`, "ascii")]);
@@ -755,40 +686,6 @@ describe("orientation re-encode", () => {
 			}
 		}
 	}, 60_000);
-
-	test.each([
-		[4000, 3000, "4:2:0"],
-		[3001, 2001, "4:4:4"],
-	] as const)(
-		"orientations 2–8 of %d×%d %s photos stay within bounds",
-		async (width, height, subsampling) => {
-			const jpeg = await photo(width, height, { noise: 20, subsampling });
-			const [luma, ...chroma] = sampling(jpeg);
-			for (const orientation of orientations) {
-				const { bytes } = await cleanJpeg(insert(jpeg, exif([[0x112, orientation]])));
-				const swap = orientation >= 5;
-				expect(readJpeg(bytes).frame).toMatchObject({
-					width: swap ? height : width,
-					height: swap ? width : height,
-				});
-				const [outLuma, ...outChroma] = sampling(bytes);
-				expect([outLuma.h, outLuma.v]).toEqual([luma.h, luma.v]);
-				expect(outChroma.map(({ h, v }) => [h, v])).toEqual(chroma.map(() => [1, 1]));
-				withinBounds(await score(jpeg, bytes, orientation, 3));
-			}
-		},
-		180_000,
-	);
-
-	// The walker reads every progressive scan; the whole cleanup fits the 30 s preparation deadline.
-	test("keeps a 16 MP progressive photo byte-identical within the preparation deadline", async () => {
-		const [width, height] = [4000, 4000];
-		const jpeg = await sharp(scene(width, height, 20), { raw: { width, height, channels: 3 } })
-			.jpeg({ quality: 90, progressive: true })
-			.toBuffer();
-		expect(jpeg.length).toBeLessThanOrEqual(jpegMaxBytes);
-		expect(await cleanJpeg(jpeg)).toEqual({ bytes: jpeg, transform: "none" });
-	}, 30_000);
 
 	test("4:4:4 saturated edge re-encodes 4:4:4 and passes", async () => {
 		const width = 64;
@@ -956,13 +853,7 @@ describe("orientation re-encode", () => {
 		expect(cleaned.bytes).toEqual(jpeg);
 	});
 
-	test("high-entropy 16 MP rotated: size reported, ≤ 30,000,000", async () => {
-		const jpeg = await photo(4000, 4000, { noise: 255, quality: 70, subsampling: "4:4:4" });
-		expect(jpeg.length).toBeLessThan(jpegMaxBytes);
-		const { bytes } = await cleanJpeg(insert(jpeg, exif([[0x112, 6]])));
-		// Larger than the 16 MiB source limit, within ToAPIs' 30,000,000 bytes.
-		expect(bytes.length).toBeGreaterThan(jpegMaxBytes);
-		expect(bytes.length).toBeLessThanOrEqual(30_000_000);
+	test("rejects a re-encoded rotation over 30,000,000 bytes", async () => {
 		const oversized = async () => Buffer.concat([Buffer.alloc(30_000_001)]);
 		await expect(
 			cleanJpeg(insert(await picture(), exif([[0x112, 6]])), { encode: oversized }),

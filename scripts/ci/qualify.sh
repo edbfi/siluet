@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+set -euo pipefail
+
+runner="$(bun -p 'process.platform + "/" + process.arch')"
+commit="$(git rev-parse HEAD)"
+check_tree() {
+  if [[ -n "$(git status --porcelain)" || "$(git rev-parse HEAD)" != "$commit" || "${GITHUB_SHA:-$commit}" != "$commit" ]]; then
+    echo "Qualification requires a clean checkout of $commit" >&2
+    exit 1
+  fi
+}
+check_tree
+export GITHUB_SHA="$commit"
+if [[ "$runner" != "${EXPECT_RUNNER:-$runner}" || "bun@$(bun --version)" != "$(bun -p 'require("./package.json").packageManager')" ]]; then
+  echo "Unexpected platform or Bun version" >&2
+  exit 1
+fi
+
+scratch="$(mktemp -d /var/tmp/agent.XXXXXXXX)"
+trap 'rm -rf "$scratch"' EXIT
+export TMPDIR="$scratch"
+echo "Qualifying $commit on $runner with Bun $(bun --version)"
+case "$runner" in
+  linux/x64) browsers=(chromium firefox webkit) ;;
+  linux/arm64) browsers=(chromium) ;;
+  darwin/arm64)
+    browsers=(webkit)
+    sw_vers
+    sysctl machdep.cpu.brand_string hw.memsize
+    RUNNER_TEMP="$scratch" GITHUB_PATH="$scratch/path" bash scripts/ci/bun-only.sh
+    export PATH="$scratch/bun-only:$PATH"
+    bun ci
+    bunx --bun --no-install playwright install webkit
+    ;;
+  *) echo "Unsupported qualification platform" >&2; exit 1 ;;
+esac
+bun -e '
+  import * as playwright from "@playwright/test";
+  for (const name of Bun.argv.slice(1)) {
+    const browser = await playwright[name].launch();
+    console.log(name, browser.version());
+    await browser.close();
+  }
+' "${browsers[@]}"
+
+if [[ "$runner" == linux/x64 ]]; then
+  # Prove the locked Mac binaries are available. Only a Mac can load them.
+  mkdir "$scratch/darwin"
+  cp -R package.json bun.lock patches "$scratch/darwin/"
+  (
+    cd "$scratch/darwin"
+    bun install --ignore-scripts --frozen-lockfile --os=darwin --cpu=arm64
+    test -s node_modules/@img/sharp-darwin-arm64/lib/*.node
+    test -s node_modules/@img/sharp-libvips-darwin-arm64/lib/*.dylib
+    test -s node_modules/@tursodatabase/database-darwin-arm64/*.node
+  )
+  bun test --timeout 60000 .qualification.test.ts
+else
+  oracle="$(bun scripts/media-cleanup/exiftool.ts)"
+  export SILUET_TEST_EXIFTOOL="${oracle#SILUET_TEST_EXIFTOOL=}"
+  [[ -x "$SILUET_TEST_EXIFTOOL" ]]
+  bun test --timeout 60000 ./src/lib/server/db ./src/routes/settings/security ./scripts/owner-recover.test.ts \
+    ./src/lib/server/services/{owner,gallery,video-media,media-cleanup,media-staging,file-edit}
+fi
+bash scripts/ci/measure-media.sh
+bun run --bun build
+bun test --timeout 60000 ./tests/media-cleanup ./tests/installation
+bash scripts/ci/qualify-text-frames.sh "${runner%/*}" "${runner#*/}" "${browsers[0]}"
+bash scripts/ci/qualify-c2.sh "${browsers[0]}" "$runner"
+bash scripts/ci/qualify-toapis-video.sh "$runner"
+case "$runner" in
+  linux/x64) bash scripts/ci/browser-regression.sh ;;
+  darwin/arm64)
+    bash scripts/ci/webkit.sh
+    # macOS WebKit can play sound without a picture.
+    bun run --bun test:browser tests/browser/first-saved-video.spec.ts --project=webkit \
+      --grep "Gallery (says when this browser cannot play|plays) a saved clip" \
+      --workers=1 --reporter=list --output=test-results/webkit-playability
+    ;;
+esac
+check_tree
+echo "Qualification passed for $commit on $runner"
