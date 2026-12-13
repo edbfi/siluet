@@ -36,16 +36,17 @@ test("the video composer rows keep today's values and property order", () => {
 	// ecfa180 narrows only Omni 1.1’s image-reference maximum, from seven to six.
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"7c90220f54b170fb4a4325a03363d341807e84cd90347bd26306fce561f3e4a8",
+		"f8552d351a29ef977292fb5a5924eb4d2a8276f57979c3e13a45f0cdb5129f42",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"375dd31cebdf5dcecc9a8d9be15a99fdb8aeecc70d6fff2c905e76495b2c5c1a",
+		"8c0709ba16e325c7f401e424337badda1e5463ecdc049aba67fdb9e7c9dbbebe",
 	);
 	const added = [
 		"seedance-2.5 first-frame-to-video",
 		"seedance-2.5 first-and-last-frame-to-video",
 		"wan2.2-text-to-video-fast text-to-video",
 		"flux-3.1/image-to-video first-frame-to-video",
+		"flux-3.1/reference-to-video reference-to-video",
 		"flux-3.1/text-to-video text-to-video",
 		"flux-3.1-fast/text-to-video text-to-video",
 		"grok-imagine-video-1.5 first-frame-to-video",
@@ -127,19 +128,19 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// and the three Seedance rows' newly queued operations to Queue, and Kling O3's and Seedance 2.5's
 	// remaining modes name their next missing fact (`ac07fc6b…` and order `1f2392f7…` before; without
 	// the provider, `b6a815b7…` and `c94196b9…`).
-	// ecfa180 adds eleven Review-only Midjourney rows. Wan 2.2 Fast and Flux 3.1’s text and first-frame IDs join Queue.
+	// ecfa180 adds eleven Review-only Midjourney rows. Wan 2.2 Fast and all four Flux 3.1 IDs join Queue.
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"df488e5ed0ca4294b5d40db470ecd2dfca123c6a9ed3cfba21bc9f5dd7aa0a2c",
+		"e0b09e38145f8afc02b79bbb56eda3444f6556c57171d5371d5e0d9ef44971ea",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"020e29b15ca6899436498be1dc7a8879e3a1f82ca20b54371d884fcd51a1c7c3",
+		"56a3859f36bcc189318570365e4809849365b3d015d4fa291033357aa3db95ea",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"b52993f8d6a7aa76d2794d8aa674c24a378a78894aeca85ccc6b20ec96750379",
+		"cbef54f7a7e8da7d49a00ae3c242a36b64bbc556289e2ba621e4584cfe422131",
 	);
-	expect(order(rows)).toBe("2f832bddcd7ccd33d5ada0275fc2eedc42971ff07b2c1df3236bf0b7e0f01457");
+	expect(order(rows)).toBe("7087f196ba7dae3cc721b953b3876332bf28cb2a87f2b152e66951766a87451e");
 });

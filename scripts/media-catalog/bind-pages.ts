@@ -96,8 +96,13 @@ export const modelPages: Readonly<Record<string, ModelPage>> = {
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `text-to-video-output.mp4`, a text-to-video example; no text-mode sentence promises several outputs.",
 	},
 	"flux-3-1": {
-		models: ["flux-3.1/text-to-video", "flux-3.1-fast/text-to-video", "flux-3.1/image-to-video"],
-		note: "Output Schema read by hand: both text IDs and the first-frame ID share one model-level Output Schema. Its only example holds one video, `e1-viking-longship-f6c7aaed33b0.mp4`, in `files`. None of these modes has a count field or promises several outputs. The playground at https://poyo.ai/models/flux-3-1 shows “Run 1x” with “Select batch run count” (2026-12-13). The manual (`flux-3-1.md`, line 70) states MP4 at 24 fps with synchronized audio.",
+		models: [
+			"flux-3.1/text-to-video",
+			"flux-3.1-fast/text-to-video",
+			"flux-3.1/image-to-video",
+			"flux-3.1/reference-to-video",
+		],
+		note: "Output Schema read by hand: the two text IDs, starting-frame ID and reference ID share one model-level Output Schema. Its only example holds one video, `e1-viking-longship-f6c7aaed33b0.mp4`, in `files`. None of these modes has a count field or promises several outputs. The playground at https://poyo.ai/models/flux-3-1 shows “Run 1x” with “Select batch run count” (2026-12-13). The manual (`flux-3-1.md`, line 70) states MP4 at 24 fps with synchronized audio.",
 	},
 	"flux-3-max": {
 		models: ["flux-3-max/text-to-video", "flux-3-max/image-to-video"],

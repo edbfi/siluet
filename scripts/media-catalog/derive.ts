@@ -215,7 +215,7 @@ export type Combination = {
  * How a reference edit sends its ordered `image_urls`: 1 to the documented maximum, at most 10
  * (an undocumented maximum keeps Siluet's cap). Order is promised only where a reviewed quote
  * says so on each source; otherwise Review states the caveat. A video reference mode (G8b) sends
- * `reference_image_urls`, 1 to the smaller of its documented maximum and 10, with its order
+ * its reviewed wire, 1 to the smaller of its documented maximum and 10, with its order
  * promised where a bound quote says so and the prompt's naming hint where one is quoted.
  */
 export type References = {
@@ -1190,6 +1190,8 @@ export function deriveRow(
 		digest: digest as string,
 		source,
 	}));
+	const referenceMode = row.operations.find((operation) => referenceOperations.includes(operation));
+	const videoWire = referenceMode && videoReferenceWire(model, referenceMode);
 	const references =
 		row.media === "image" &&
 		(row.operations.includes("reference-image-edit") ||
@@ -1197,10 +1199,8 @@ export function deriveRow(
 		inputs.includes("image_urls")
 			? referencesOf(model, row.operations, sides, sources.referenceNotes ?? [], pages)
 			: // A video reference mode's references, where a reviewed note types them (G8b).
-				row.media === "video" &&
-					row.operations.some((operation) => referenceOperations.includes(operation)) &&
-					inputs.includes("reference_image_urls")
-				? referencesOf(model, row.operations, sides, sources.referenceNotes ?? [], pages, true)
+				row.media === "video" && videoWire && inputs.includes(videoWire)
+				? referencesOf(model, row.operations, sides, sources.referenceNotes ?? [], pages, videoWire)
 				: undefined;
 	const catalogMax = references && ownDeclaration(catalogSchema, references.wire)?.maxItems;
 	const restMax = references && ownDeclaration(apiSchema, references.wire)?.maxItems;
@@ -1258,6 +1258,12 @@ export function deriveRow(
 	};
 }
 
+/** G8b gives image_urls a reference role on exactly one model and operation. */
+const videoReferenceWire = (model: string, operation: string) =>
+	model === "flux-3.1/reference-to-video" && operation === "reference-to-video"
+		? "image_urls"
+		: "reference_image_urls";
+
 /**
  * Whether an example request sends non-empty media on a wire and an explicit `W:H` `aspect_ratio`,
  * in JSON or YAML, and names only the record's own model, each on the excerpt's one line for it
@@ -1269,10 +1275,11 @@ function exampleSends(excerpt: string, wire: "image_urls" | "reference_image_url
 	// The wire, `aspect_ratio` and `model` each appear on exactly one line of the excerpt, so
 	// another block or prose cannot lend the example its media, its ratio or its model.
 	const once = (key: RegExp) => lines.filter((line) => key.test(line)).length === 1;
+	// The Flux manual folds the URL onto the next line. A bare YAML >- is an empty value.
 	const media =
 		once(new RegExp(`(^|[^\\w])${wire}\\b`)) &&
 		(new RegExp(`(^|\\n)\\s*"${wire}": \\[\\s*"`).test(text) ||
-			new RegExp(`(^|\\n)\\s*${wire}:\\n\\s+- \\S`).test(text));
+			new RegExp(`(^|\\n)\\s*${wire}:\\n\\s+- (?:>-\\n[ \\t]+https?://\\S+|[^>|\\s])`).test(text));
 	// An explicit `W:H` ratio only: `auto` or `adaptive` leaves the output shape to the provider.
 	// In YAML only a `#` after whitespace starts a comment; `9:16#x` is one plain string.
 	const ratioLines = lines.filter((line) => line.includes("aspect_ratio"));
@@ -1299,7 +1306,7 @@ const namesReferenceMode = (quote: string) => /reference/i.test(quote);
  * Whether a frame record still stands where it was read (G8): a page's words in its review at the
  * pinned digest (`following`, or `ratios` per operation for an explicit-ratio record), or a field's
  * description in the row's catalog or REST schema at that schema's digest. An explicit-ratio
- * `example` must send non-empty media (`image_urls` for frames, `reference_image_urls` for a
+ * `example` must send non-empty media (`image_urls` for frames, the reviewed wire for a
  * reference mode) with an explicit `W:H` `aspect_ratio` (never `auto` or `adaptive`) on the
  * excerpt's only `aspect_ratio` line, in JSON or YAML, and name its own model; a reference mode's
  * `prose` must name reference mode (G8b). A stale record would widen a row beyond its evidence.
@@ -1339,7 +1346,9 @@ export function frameRecordBinds(
 			const text = page.ratios?.[record.model]?.[operation];
 			if (typeof text !== "string" || !text.includes(source.quote)) return false;
 			if (rule === "prose") return true;
-			const wire = referenceOperations.includes(operation) ? "reference_image_urls" : "image_urls";
+			const wire = referenceOperations.includes(operation)
+				? videoReferenceWire(record.model, operation)
+				: "image_urls";
 			return exampleSends(text, wire, record.model);
 		});
 	}
@@ -1479,7 +1488,7 @@ function guidesOf(
 
 /**
  * A reference note binds when its source, digest, model and operation are this row's: an edit's
- * `image_urls`, or a video reference mode's `reference_image_urls` (G8b).
+ * `image_urls`, or a video reference mode's reviewed input (G8b).
  */
 const binds = (
 	note: ReferenceNote,
@@ -1494,7 +1503,8 @@ const binds = (
 	row.operations.includes(note.operation) &&
 	(note.operation === "reference-image-edit"
 		? (note.wire ?? "image_urls") === "image_urls"
-		: referenceOperations.includes(note.operation) && note.wire === "reference_image_urls") &&
+		: referenceOperations.includes(note.operation) &&
+			note.wire === videoReferenceWire(row.model, note.operation)) &&
 	note.schemaSha256 === (note.source === "catalog" ? row.catalog : row.rest);
 
 /** Whether a video note's page quote stands in its page's `references` review at its digest. */
@@ -1513,7 +1523,7 @@ const pageBinds = (note: ReferenceNote, pages: NonNullable<RowSources["pages"]>)
 /**
  * One row's references: the documented maximum from `maxItems` or a bound note, the offered range
  * within Siluet's cap, and order only where each source carries a bound order quote. A video
- * reference mode (G8b) reads `reference_image_urls` and needs a bound note, without which it has
+ * reference mode (G8b) reads its own wire and needs a bound note, without which it has
  * none; it offers at most 10, so a documented maximum above Siluet's 16 stored image positions
  * still derives, and its order is promised where any bound note promises it.
  */
@@ -1523,9 +1533,9 @@ function referencesOf(
 	sides: readonly { schema: Schema; digest: string; source: "catalog" | "rest" }[],
 	notes: readonly ReferenceNote[],
 	pages: NonNullable<RowSources["pages"]>,
-	video = false,
+	videoWire?: References["wire"],
 ): References | undefined {
-	const wire = video ? "reference_image_urls" : "image_urls";
+	const wire = videoWire ?? "image_urls";
 	const digest = (source: "catalog" | "rest") =>
 		sides.find((side) => side.source === source)?.digest ?? null;
 	const row = {
@@ -1535,7 +1545,7 @@ function referencesOf(
 		rest: digest("rest"),
 	};
 	const bound = notes.filter((note) => binds(note, row) && (note.wire ?? "image_urls") === wire);
-	if (video && !bound.length) return undefined;
+	if (videoWire && !bound.length) return undefined;
 	for (const note of bound) {
 		const name = `The ${model} reference note`;
 		const schema = sides.find((side) => side.source === note.source)?.schema ?? null;
@@ -1564,7 +1574,7 @@ function referencesOf(
 	];
 	const documentedMax = documented.length ? Math.min(...documented) : null;
 	const min = Math.max(1, ...numbers("minItems"));
-	if (video) {
+	if (videoWire) {
 		// A video row offers at most Siluet's 10 (G8b); coverage counts the rest as its tail.
 		const promise = bound.find((note) => note.order);
 		const hint = bound.find((note) => note.hint)?.hint;

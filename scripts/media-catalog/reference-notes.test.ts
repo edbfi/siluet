@@ -41,8 +41,9 @@ type Expected = [
 	order: "promised" | "caveat",
 	hint: [template: string, first: number] | null,
 ];
-/** The 21 rows whose reference mode sends `reference_image_urls`, as their notes type them. */
+const flux = "flux-3.1/reference-to-video";
 const expected: Record<string, Expected> = {
+	[flux]: [r2v, [1, 8], 8, "caveat", null],
 	"gemini-omni-1.1-flash": [r2v, [1, 6], 6, "caveat", null],
 	"gemini-omni-1.2-flash": [r2v, [1, 10], 10, "caveat", null],
 	"grok-imagine-video-1.5": [r2v, [1, 7], 7, "caveat", ["<IMAGE_{n}>", 0]],
@@ -68,17 +69,11 @@ const expected: Record<string, Expected> = {
 	"wan3.0-reference-to-video": [r2v, [1, 10], 10, "caveat", null],
 };
 /**
- * The reference keys whose references ride in `image_urls`: no note names their role. `veo3.1-fast`
+ * These `image_urls` reference keys have no note naming their role. `veo3.1-fast`
  * is retired and provider unsupported (it never queues); it stays because the ledger still lists
  * its reference key.
  */
-const unquoted = [
-	"flux-3.1/reference-to-video",
-	"omni-flash",
-	"veo3.1-fast",
-	"veo3.1-fast-official",
-	"veo3.1-quality-official",
-];
+const unquoted = ["omni-flash", "veo3.1-fast", "veo3.1-fast-official", "veo3.1-quality-official"];
 /** The reference keys added at 31c3c39, whose reference_image_urls no note has reviewed yet. */
 const unreviewed = ["happywan", "happywan-prime", "magi-2"];
 
@@ -90,7 +85,7 @@ const videoNotes = reviewedReferenceNotes.filter((note) =>
 );
 
 describe("reference rows are typed from reviewed reference notes", () => {
-	test("the 29 reference keys: 21 typed in reference_image_urls, 5 without a quoted role, 3 unreviewed", () => {
+	test("the 29 reference keys: 22 typed, 4 without a quoted role, 3 unreviewed", () => {
 		expect(referenceRows).toHaveLength(29);
 		expect(referenceRows.map(({ model }) => model).sort()).toEqual(
 			[...Object.keys(expected), ...unquoted, ...unreviewed].sort(),
@@ -108,7 +103,15 @@ describe("reference rows are typed from reviewed reference notes", () => {
 				references?.documentedMax,
 				references && ("promised" in references.order ? "promised" : "caveat"),
 				references?.hint ? [references.hint.template, references.hint.first] : null,
-			]).toEqual([model, "reference_image_urls", min, max, documentedMax, order, hint]);
+			]).toEqual([
+				model,
+				model === flux ? "image_urls" : "reference_image_urls",
+				min,
+				max,
+				documentedMax,
+				order,
+				hint,
+			]);
 		}
 		for (const model of [...unquoted, ...unreviewed])
 			expect([model, row(model).references]).toEqual([model, undefined]);
@@ -182,10 +185,19 @@ describe("each video reference note binds its source and quotes it", () => {
 			reviewedReferenceNotes.map((entry) => (entry === note ? next : entry)),
 		);
 
+	test("only the Flux reference key can bind image_urls as a video reference wire", () => {
+		const note = videoNotes.find((candidate) => candidate.model === flux) as ReferenceNote;
+		expect(swap(note, { ...note, wire: "reference_image_urls" }).references).toBeUndefined();
+		for (const model of unquoted.filter((id) => row(id).catalog)) {
+			const schemaSha256 = row(model).catalog as string;
+			expect(derive(model, [{ ...note, model, schemaSha256 }]).references).toBeUndefined();
+		}
+	});
+
 	test("one note per reference row, and each passes, fails on a changed quote and is stale on a changed hash", () => {
 		expect(videoNotes.map(({ model }) => model).sort()).toEqual(Object.keys(expected).sort());
 		for (const note of videoNotes) {
-			expect(swap(note, note).references?.wire).toBe("reference_image_urls");
+			expect(swap(note, note).references?.wire).toBe(note.wire);
 			expect(() => swap(note, { ...note, quote: `${note.quote} (changed)` })).toThrow(
 				"reference note",
 			);
@@ -193,7 +205,7 @@ describe("each video reference note binds its source and quotes it", () => {
 			// A note on another hash binds no row: the row has no references and the note is stale.
 			expect(swap(note, stale).references).toBeUndefined();
 			expect(staleBindings(rows, undefined, [stale], [], [], undefined, [], [], [], [])).toEqual([
-				`${note.model} reference_image_urls (${note.source} note)`,
+				`${note.model} ${note.wire} (${note.source} note)`,
 			]);
 		}
 		expect(staleBindings(rows)).toEqual([]);
@@ -202,6 +214,7 @@ describe("each video reference note binds its source and quotes it", () => {
 	test("a page-backed quote stands in the page's references review at its pinned digest", () => {
 		const paged = videoNotes.filter((note) => note.page);
 		expect(paged.map(({ model }) => model).sort()).toEqual([
+			flux,
 			"grok-imagine-video-1.5",
 			"h3-max",
 			"happy-horse",
@@ -216,7 +229,7 @@ describe("each video reference note binds its source and quotes it", () => {
 			const moved = { ...note, page: { ...page, sha256: "1".repeat(64) } };
 			expect(() => swap(note, moved)).toThrow("pinned review lacks");
 			expect(staleBindings(rows, undefined, [moved], [], [], undefined, [], [], [], [])).toEqual([
-				`${note.model} reference_image_urls (page ${page.url})`,
+				`${note.model} ${note.wire} (page ${page.url})`,
 			]);
 		}
 	});
@@ -283,7 +296,7 @@ describe("queueRow refuses a reference operation before it can queue", () => {
 		);
 	});
 
-	test("the image_urls reference keys: reference role not quoted", () => {
+	test("the other image_urls reference keys: reference role not quoted", () => {
 		for (const model of unquoted)
 			expect([model, referenceRefusal(row(model), r2v, withImageReferences)]).toEqual([
 				model,

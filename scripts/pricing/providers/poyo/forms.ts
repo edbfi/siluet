@@ -1395,6 +1395,7 @@ const frameScoped: readonly [
 	["wan3.0-reference-to-video", reference, "wan3.0-text-to-video"],
 	["wan3.0-prime-reference-to-video", reference, "wan3.0-prime-text-to-video"],
 	// The closed-absent reference rows (G8b T7), with no input video.
+	["flux-3.1/reference-to-video", reference, "flux-3.1/text-to-video"],
 	["gemini-omni-1.1-flash", reference],
 	["gemini-omni-1.2-flash", reference],
 	["kling-4.0-flash", reference],

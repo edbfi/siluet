@@ -1,5 +1,4 @@
-// G8b T7: the closed-absent reference rows queue after G7's D4 acknowledgement: Gemini Omni 1.1 and
-// 1.2 Flash, Kling 4.0 Flash and Seedance 2.5 Flash, each on its ratio record's cells.
+// G8b closed-absent reference rows queue after G7’s D4 acknowledgement.
 import { describe, expect, test } from "bun:test";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
 import { videoQueueRows } from "../../src/lib/shared/media-catalog/video-queue";
@@ -23,6 +22,7 @@ const queued = (model: string) => {
 	return found;
 };
 const group = [
+	"flux-3.1/reference-to-video",
 	"gemini-omni-1.1-flash",
 	"gemini-omni-1.2-flash",
 	"kling-4.0-flash",

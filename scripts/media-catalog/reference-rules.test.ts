@@ -1,5 +1,5 @@
 // G8b: the reference-mode ratio records (rule (a) prose and rule (b) example), the cells they
-// release, the 13 held reference keys' holds, and the per-row rules of reference mode.
+// release, the remaining holds and the per-row rules of reference mode.
 import { describe, expect, test } from "bun:test";
 import {
 	reviewedFieldExclusions,
@@ -55,6 +55,7 @@ const registeredRecords: Record<string, "prose" | "example"> = {
 	"seedance-2-fast": "example",
 	"wan2.7-reference-to-video": "example",
 	// The closed-absent rows.
+	"flux-3.1/reference-to-video": "example",
 	"gemini-omni-1.1-flash": "example",
 	"gemini-omni-1.2-flash": "example",
 	"kling-4.0-flash": "prose",
@@ -219,7 +220,25 @@ describe("reference-mode ratio records (G8b)", () => {
 		test("JSON (Gemini Omni 1.1 Flash) and YAML (Seedance 2 Fast) both bind", () => {
 			expect(recorded(geminiExample)).toContain('"reference_image_urls": [');
 			expect(recorded(fastExample)).toContain("reference_image_urls:\n");
+			const quoted = recorded(fastExample).replace(/- (https?:\/\/\S+)/, '- "$1"');
+			expect(quoted).not.toBe(recorded(fastExample));
+			expect(frameRecordBinds(fastExample, true, rows, withText(fastExample, quoted))).toBe(true);
 			expect(recorded(fastExample)).toContain("aspect_ratio: '9:16'");
+		});
+
+		test("Flux 3.1 binds only its reference example and its own image wire", () => {
+			const record = recordOf("flux-3.1/reference-to-video");
+			const text = recorded(record);
+			expect(text).toContain("reference_audio_urls:");
+			expect(text).toContain("aspect_ratio: '16:9'");
+			for (const changed of [
+				text.replace("image_urls:", "reference_image_urls:"),
+				text.replace("image_urls:", "image_urls: []"),
+				text.replace(/https:.*\.png/, ""),
+				text.replace(record.model, "flux-3.1/image-to-video"),
+				text.replace("16:9", "auto"),
+			])
+				expect(frameRecordBinds(record, true, rows, withText(record, changed))).toBe(false);
 		});
 
 		test("an example without a ratio, with empty references, or naming another model is refused", () => {
@@ -324,8 +343,8 @@ describe("reference-mode ratio records (G8b)", () => {
 
 		test("every bound rule (b) excerpt has exactly one aspect_ratio line", () => {
 			const bound = explicitRatios.filter(({ rule }) => rule === "example");
-			// Flux 3.1 adds its starting-frame example to the eight remaining after 31c3c39.
-			expect(bound).toHaveLength(9);
+			// The two Flux 3.1 examples replace retired Seedance 1.5 Pro’s two.
+			expect(bound).toHaveLength(10);
 			for (const record of bound)
 				for (const operation of record.operations) {
 					const text = pages[(record.source as { url: string }).url]?.ratios?.[record.model]?.[

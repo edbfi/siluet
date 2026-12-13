@@ -106,7 +106,7 @@ export const sameQueueKey = (a: QueueKey, b: PricedKey) =>
 
 /**
  * The ordered references an edit sends in `image_urls`: 1 to its documented maximum (up to 16),
- * at most 10 of them local files; or those a video reference mode sends in `reference_image_urls`
+ * at most 10 of them local files; or those a video reference mode sends on its reviewed wire
  * (G8b), 1 to the smaller of its documented maximum and 10, public URLs only.
  * Order is promised only on a reviewed quote, which the deriver checks and the contract digest
  * binds; otherwise Review states the caveat.

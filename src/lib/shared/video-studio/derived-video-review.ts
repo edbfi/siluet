@@ -637,6 +637,8 @@ function miniReferenceWording(
 
 /** A model's own words on references Siluet cannot check (G8b). */
 const referenceNotes: Readonly<Record<string, string>> = {
+	"flux-3.1/reference-to-video":
+		"Poyo.ai accepts PNG, JPEG or WebP up to 20 MB each. Siluet cannot check these links. Black Forest Labs sets a shared limit on duration and references. Poyo.ai does not publish that limit and may refuse the combination.",
 	"h3-max":
 		"H3 Max accepts reference images shaped 1:1, 4:3, 3:4, 16:9, 9:16, 5:2 or 2:5. Siluet does not open reference links, so it cannot check their shape, format or file size, and Poyo.ai may refuse them. Poyo.ai rejects a request whose references it cannot use, and Siluet does not resend it.",
 };
@@ -690,9 +692,8 @@ export function hostBoundStatement(
 
 /**
  * The statements a reference request binds at Review (G8b): the frame Siluet
- * expects at the chosen tier and ratio, read from the cell's verdict, and that Poyo.ai states no
- * reference-mode frame size, after saying whose words tie the ratio to reference mode where only the
- * model maker's pages do; the order promise or caveat; the prompt's names for the references sent;
+ * expects at the chosen tier and ratio, read from the cell's verdict, and whose documentation
+ * supports the size and ratio; the order promise or caveat; the prompt's names for the references sent;
  * and the model's own note. Null on a row without references.
  */
 export function referenceStatements(
@@ -725,7 +726,7 @@ export function referenceStatements(
 					? `Siluet expects a clip within ${ceiling(verdict.frame)}`
 					: `Siluet expects a ${verdict.frame.width} × ${verdict.frame.height} clip`;
 	const guidance = wanGuidance(row.key) && Array.isArray(input?.reference_video_urls);
-	const frame = expected
+	let frame = expected
 		? `${whose ? `Siluet infers the fixed ratios for ${guidance ? "video guidance" : "image references"} from ${whose}; Poyo.ai does not state them. ` : ""}${galleryLimits} At ${at.join(" and ")}, ${expected}, but Poyo.ai does not state reference-mode frame sizes. ${staysWithPoyo}`
 		: null;
 	if (guidance)
@@ -735,6 +736,16 @@ export function referenceStatements(
 			wanIntentWarning,
 			"Queue sends the complete link to Poyo.ai. The model maker documents H.264 MP4 output. Poyo.ai may pass through a MOV source. A returned MOV can still be charged and Gallery cannot save it.",
 		];
+	const flux =
+		row.key.model === "flux-3.1/reference-to-video" && row.key.operation === "reference-to-video";
+	if (flux && verdict.state === "offered") {
+		const pixels = `${verdict.frame.width} × ${verdict.frame.height}`;
+		const source =
+			input?.resolution === "720p" && input.aspect_ratio === "16:9"
+				? `Poyo.ai lists ${pixels} pixels at 720p and 16:9.`
+				: `Siluet uses Black Forest Labs’ ${input?.resolution === "720p" ? "hd" : "fhd"} dimensions for Poyo.ai’s ${input?.resolution} tier. At ${input?.aspect_ratio}, Siluet expects a ${pixels} clip. Poyo.ai may return a different size.`;
+		frame = `${source} ${galleryLimits} ${staysWithPoyo}`;
+	}
 	const sent = input?.[references.wire];
 	return [
 		frame,
