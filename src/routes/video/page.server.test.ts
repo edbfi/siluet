@@ -26,12 +26,12 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 		.map(({ provider, model }) => ({ provider, model }));
 
 	expect(data.localMp4Qualified).toBe(true);
-	expect(data.localMp4AudioQualified).toBe(false);
+	expect(data.localMp4AudioQualified).toBe(true);
 	expect(data.localMiniMp4Qualified).toBe(false);
 	expect(data.localFlashMp4Qualified).toBe(false);
 	expect(data.flashEditAvailable).toBe(false);
 	expect(data.mp4Hints).toEqual({
-		source: expect.stringContaining("H.264 video without audio, 4–15 seconds"),
+		source: expect.stringContaining("H.264 video with optional AAC-LC audio, 4–15 seconds"),
 		mini: "",
 		flash: "",
 	});

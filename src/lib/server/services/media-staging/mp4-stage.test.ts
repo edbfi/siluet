@@ -4,7 +4,11 @@ import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { m1Clip, words } from "../../../../../tests/fixtures/video/m1-mp4";
-import { m2Clip, trimmedLowRateClip } from "../../../../../tests/fixtures/video/m2-mp4";
+import {
+	m2Clip,
+	trimmedLowRateClip,
+	unsupportedAacClip,
+} from "../../../../../tests/fixtures/video/m2-mp4";
 import { h264Aac, replaceBox, retimeClip } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { DELETE, POST } from "../../../../routes/video/files/[draft]/video/+server";
 import {
@@ -234,7 +238,7 @@ test.each([true, false])(
 );
 
 test.each([true, false])(
-	"M1 rejects wrong kind, duration, frame size, audio and truncation with cleaning %s",
+	"Standard rejects wrong kind, duration, frame size and truncation with cleaning %s",
 	async (clean) => {
 		await using fixture = await setup(clean);
 		for (const bytes of [
@@ -242,7 +246,6 @@ test.each([true, false])(
 			retimeClip(m1Clip(), 39, 40),
 			retimeClip(m1Clip(), 151, 40),
 			replaceBox(retimeClip(h264Aac(), 2), "moov/trak#1", null),
-			retimeClip(h264Aac(), 2),
 			m1Clip().subarray(0, -1),
 		]) {
 			const response = await fixture.stage(bytes);
@@ -260,17 +263,14 @@ test.each([true, false])(
 test.each([true, false])("M2 stages optional AAC-LC, cleaning %s", async (clean) => {
 	const source = m2Clip();
 	expect(source.includes("Lavc")).toBeTrue();
-	await using m1 = await setup(clean);
+	await using m1 = await setup(clean, { audio: false });
 	const held = await m1.stage(source);
 	expect(held.status).toBe(422);
 	expect((await held.json()).error).toContain("without audio");
 	expect(m1.scratch.used).toBe(0);
 
-	await using m2 = await setup(clean, { audio: true });
-	const invalid = Buffer.from(source);
-	// Change the AAC fill extension type to an unsupported extension.
-	invalid[invalid.lastIndexOf("Lavc") - 1] |= 0x40;
-	const declined = await m2.stage(invalid);
+	await using m2 = await setup(clean);
+	const declined = await m2.stage(unsupportedAacClip());
 	expect(declined.status).toBe(422);
 	expect((await declined.json()).error).toContain("AAC-LC");
 	expect(m2.scratch.used).toBe(0);

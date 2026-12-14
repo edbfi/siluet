@@ -4,7 +4,7 @@ The [provider privacy decision](decisions.md#provider-privacy-notices) supersede
 
 **Approved 2026-11-24. Duration evidence updated 2026-12-13** under [per-mode Save limits](SPEC-video-save-limits.md). [Roadmap](SPEC.md) · [Decisions](decisions.md) · [First saved video](SPEC-first-saved-video.md) · [Keyframes](SPEC-seedance-keyframes.md)
 
-In Video Studio, choose **Edit video** on ToAPIs Seedance 2.5 Standard, supply one source clip and describe the change. Paste a public URL or attach a [silent H.264 MP4 lasting 4–15 seconds](SPEC-uploads-2.md#f-slices-and-acceptance). The following URL and Review rules cover linked clips. Siluet does not clean a linked clip.
+In Video Studio, choose **Edit video** on ToAPIs Seedance 2.5 Standard, supply one source clip and describe the change. Paste a public URL or attach an [H.264 MP4 lasting 4–15 seconds with an optional AAC-LC track](SPEC-uploads-2.md#f-slices-and-acceptance). The following URL and Review rules cover linked clips. Siluet does not clean a linked clip.
 
 ## Operation
 
@@ -14,7 +14,7 @@ Key `(toapis, seedance-2-5, POST /v1/videos/generations, video-edit)`, profile `
 
 Queue sends one Bearer-authenticated JSON POST to `https://api.toapis.com/v1/videos/generations` with `model: "seedance-2-5"`, the trimmed prompt (1–4,000 UTF-8 bytes), `video_operation: "edit"`, `duration: -1` and `aspect_ratio: "adaptive"` (both required for edits), `resolution` 480p or 720p (default 720p), boolean `generate_audio` (default on), `output_format: "mp4"`, `return_last_frame: false`, top-level `disable_nsfw: false`, the reserved `client_business_id` and `video_with_roles: [{url, role: "reference_video"}]`.
 
-An edit draft carries exactly prompt, resolution, generate_audio and one source slot. Studio shows "Edit length and framing follow the source clip." Siluet sends no `image_with_roles`, other media, web search, draft/final or 1080p; other operations' bytes are unchanged. Each Queue with a public source makes zero uploads, zero retries and one potentially billable POST; a local source adds one upload of up to 6 sent attempts, and the edit POST is still sent once ([Uploads 2 M1b](SPEC-uploads-2.md#f-slices-and-acceptance)).
+An edit draft carries exactly prompt, resolution, generate_audio and one source slot. Studio shows "Edit length and framing follow the source clip." Siluet sends no `image_with_roles`, other media, web search, draft/final or 1080p; other operations' bytes are unchanged. Each Queue with a public source makes zero uploads, zero retries and one potentially billable POST; a local source adds one upload of up to 6 sent attempts, and the edit POST is still sent once ([Uploads 2 M1b and M2](SPEC-uploads-2.md#f-slices-and-acceptance)).
 
 ## Source URL
 
@@ -45,7 +45,7 @@ The video Review signature binds the owner, the exact operation key and the orde
 
 Submission, authorization, throttling and recovery follow [First saved video](SPEC-first-saved-video.md).
 
-**Save limit.** The [generation reference](https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5/generation.md) checked on 2026-12-13 allows 2–30 s per source and 30 s total. The edit follows the source. For new public-link edits, use 30 s with the ordinary 1 s container allowance and the [provider basis](SPEC-video-save-limits.md). Require a fresh Review for unused earlier terms. Keep the stored limit for claimed jobs, including 15 s on earlier claims. Siluet never measures a public link. The M1b local source profile retains its strict 4–15 s input and 15 s Save limit.
+**Save limit.** The [generation reference](https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5/generation.md) checked on 2026-12-13 allows 2–30 s per source and 30 s total. The edit follows the source. For new public-link edits, use 30 s with the ordinary 1 s container allowance and the [provider basis](SPEC-video-save-limits.md). Require a fresh Review for unused earlier terms. Keep the stored limit for claimed jobs, including 15 s on earlier claims. Siluet never measures a public link. Local H.264 MP4 sources with or without AAC-LC audio (M1b and M2) retain the strict 4–15 s input and 15 s Save limit.
 
 Offline qualification at 480p and 720p on 2026-12-13 used 64 MiB H.264/AAC results with a 4 MiB `moov`. Both tiers saved and reopened 30 s and 31 s results byte-for-byte and refused 31.001 s. Before admission, repeat the journeys with the revised Review and require [D8 Linux qualification](decisions.md#d8--linux-and-macos-only) on the same candidate. Keep the other format, framing and delivery holds.
 
@@ -62,7 +62,7 @@ Completion saves automatically (D9) under the full [First saved video Save contr
 
 ## Poyo.ai and out of scope
 
-Poyo.ai Seedance 2.5 edit stays unavailable under D4 until slice G. Also out of scope here: local clips, specified in [Uploads 2 M1b](SPEC-uploads-2.md#f-slices-and-acceptance), more than one source, extension, references or audio with a source, draft/final, 1080p, MOV output and returned last frames.
+Poyo.ai Seedance 2.5 edit stays unavailable under D4 until slice G. [Uploads 2 M1b and M2](SPEC-uploads-2.md#f-slices-and-acceptance) cover local clips. Multiple sources, extension, references or separate audio alongside the source, draft/final, 1080p, MOV output and returned last frames remain out of scope.
 
 ## Acceptance
 

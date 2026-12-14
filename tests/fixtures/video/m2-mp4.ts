@@ -39,6 +39,14 @@ export function m2Clip(audioFirst = false) {
 	return file;
 }
 
+export function unsupportedAacClip() {
+	const clip = m2Clip();
+	// Change the first AAC access unit's EXT_FILL to an unsupported extension.
+	const offset = payload(clip, "moov/trak#1/mdia/minf/stbl/stco").readUInt32BE(8);
+	clip[offset + 1] |= 0x40;
+	return clip;
+}
+
 export function trimmedLowRateClip() {
 	// One chunk of silent mono AAC-LC units with a nonzero EXT_FILL. The last
 	// access unit ends at 15 seconds. The edit only plays two seconds.

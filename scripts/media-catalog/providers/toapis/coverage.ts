@@ -12,7 +12,7 @@ const toapisVideoClasses = [
 	"boolean",
 	"frames",
 	"source video",
-	// M1b covers silent MP4 sources on Standard Seedance 2.5 edits.
+	// M1b and M2 cover Standard Seedance 2.5 edits with optional AAC-LC.
 	"local source video (MP4)",
 	"image references",
 	"reference video",
