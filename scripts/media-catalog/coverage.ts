@@ -25,17 +25,15 @@ import {
 	imageOperations,
 	manyReferencesClass,
 	optionClass,
-	qualifiedClasses,
 	queueingD4,
 	secondRoleClass,
 	unqualifiedClass,
-	videoQualifiedClasses,
 } from "../../src/lib/shared/media-catalog/eligibility";
 import { isFrameOperation, operationRoles } from "../../src/lib/shared/media-catalog/frame-roles";
 import { multipleOutputsClass } from "../../src/lib/shared/media-catalog/image-verified";
+import type { PageEvidence } from "../../src/lib/shared/media-catalog/page-evidence";
 import type { QueueOperation } from "../../src/lib/shared/media-catalog/queue-row";
 import { undocumentedTiers } from "../../src/lib/shared/media-catalog/rules";
-import type { ToapisPage } from "../../src/lib/shared/media-catalog/toapis/descriptor";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import {
 	miniLocalFrameKey,
@@ -80,6 +78,8 @@ import { countingBlockers, firstHold, frameCells, holdSentences, holds } from ".
 
 export { assignment };
 
+import { poyoCoverage } from "./providers/poyo/coverage";
+import { toapisCoverage } from "./providers/toapis/coverage";
 import { queueProjection } from "./queue";
 import { queueRow } from "./queue-build";
 import { referenceFormats } from "./reference-formats";
@@ -89,6 +89,7 @@ import { type Offered, queueRowOffered, type VerifiedOptions, verifiedOptions } 
 
 type Provider = keyof typeof ledger.providers;
 type Row = (typeof ledger.providers)[Provider]["rows"][number];
+const ledgerProviders = Object.keys(ledger.providers) as Provider[];
 
 /** A documented row's primary route. An alias is the same contract and adds no key. */
 export function primaryRoute(row: { route: string | null }) {
@@ -136,7 +137,7 @@ export type { Key };
 
 /** Every documented (provider, exact ID, primary route, operation). */
 export function expandKeys(): (Key & { verified: boolean })[] {
-	return (Object.keys(ledger.providers) as Provider[]).flatMap((provider) =>
+	return ledgerProviders.flatMap((provider) =>
 		(ledger.providers[provider].rows as Row[]).flatMap((row) => {
 			const route = primaryRoute(row);
 			if (row.contract !== "documented" || route === null) return [];
@@ -758,8 +759,10 @@ export function inputObligations(
 	row: DerivedRow,
 	slice: string,
 	covered: "verified" | "contract-covered" | null = key.verified ? "verified" : null,
-	qualified: readonly string[] = qualifiedClasses(undefined, key.provider),
+	classes?: readonly string[],
 ): CoverageItem[] {
+	const policy = policyFor(key.provider, policies);
+	const qualified = classes ?? policy.imageClasses();
 	const items: CoverageItem[] = [];
 	if (key.provider === "poyo" && slice === p3("Midjourney actions")) {
 		return row.inputs
@@ -798,7 +801,7 @@ export function inputObligations(
 				...base,
 				values: `${max + 1}–…`,
 				state: "unknown",
-				reason: "Poyo.ai does not document how many references this model accepts",
+				reason: `${policy.name} does not document how many references this model accepts`,
 				question: 11,
 			});
 		else if (
@@ -811,10 +814,7 @@ export function inputObligations(
 				...base,
 				values: `${referenceCap + 1}–${documentedMax}`,
 				state: "pending",
-				reason:
-					key.provider === "toapis"
-						? "G10b: more than 10 references"
-						: "G6b: more than 10 references",
+				reason: manyReferencesReason(policy),
 			});
 	}
 	// A second-role reference input on an image edit, such as Ideogram's reference_image_urls, is
@@ -842,11 +842,11 @@ export function inputObligations(
 }
 
 /**
- * The item a ToAPIs page's verdict gives one key: provider-unsupported with the page's line as
+ * The item a provider page's verdict gives one key: provider-unsupported with the page's line as
  * evidence, unknown with its question, or pending with what its slice still needs. A verdict
  * without its line and quote carries no evidence, so it blocks the tag.
  */
-function verdictItem(key: Key, slice: string, page: ToapisPage): CoverageItem | undefined {
+function verdictItem(key: Key, slice: string, page: PageEvidence): CoverageItem | undefined {
 	const verdict =
 		page.verdicts?.[key.operation] ??
 		(key.operation === "reference-image-edit" &&
@@ -957,38 +957,56 @@ export type ListedGap = {
 	evidence?: string;
 };
 
-const providerNames = { poyo: "Poyo.ai", toapis: "ToAPIs" } as const;
+type CoveragePolicy = {
+	name: string;
+	manyReferencesSlice: string;
+	imageClasses(): readonly string[];
+	videoClasses(): readonly string[];
+	localKinds: Record<"image" | "video", readonly string[]>;
+	indexRows(rows: readonly DerivedRow[]): (key: Key) => DerivedRow | undefined;
+};
+
+const policies: Record<Provider, CoveragePolicy> = { poyo: poyoCoverage, toapis: toapisCoverage };
+// Reports follow policy order even if the source ledger changes its key order.
+const providerOrder = Object.keys(policies) as Provider[];
+const manyReferencesReason = (policy: CoveragePolicy) =>
+	`${policy.manyReferencesSlice}: more than 10 references`;
+
+function policyFor<T>(provider: Provider, registry: Record<Provider, T>) {
+	if (!Object.hasOwn(registry, provider)) throw new Error(`No coverage policy for ${provider}.`);
+	return registry[provider];
+}
+
+function coverageSource(
+	provider: Provider,
+	rows: readonly DerivedRow[],
+	qualified?: readonly string[],
+) {
+	const policy = policies[provider];
+	return {
+		name: policy.name,
+		localKinds: policy.localKinds,
+		rowFor: policy.indexRows(rows),
+		image: qualified ?? policy.imageClasses(),
+		video: policy.videoClasses(),
+	};
+}
 
 /** Each documented row's media, by provider, exact ID and route. */
 const rowMedia = new Map(
-	(Object.keys(ledger.providers) as Provider[]).flatMap((provider) =>
+	ledgerProviders.flatMap((provider) =>
 		(ledger.providers[provider].rows as Row[]).flatMap((row) =>
 			row.ids.map((model) => [`${provider} ${model} ${row.route}`, row.media] as const),
 		),
 	),
 );
 
-/** A key's D2 contract family, named by its provider and media. */
-const familyOf = (key: Key) =>
-	`${providerNames[key.provider]} ${rowMedia.get(`${key.provider} ${key.model} ${key.route}`)}`;
-
-/** Seedance 2.5's generation/edit and Mini's public reference inputs. */
-const toapisVideoClasses = [
-	"prompt",
-	// G11a Wan 3.0 negative prompt on Standard (toapis-wan30-d2.qualification.test.ts and toapis-wan30.spec.ts).
-	"free text",
-	"enum",
-	"integer",
-	"boolean",
-	"frames",
-	"source video",
-	"image references",
-	"reference video",
-	// G11c Mini public image-and-audio reference. Local WAV stays a B-local item.
-	"reference audio",
-	// G11b Mini Starting frame. The D2 and built-app mini-local-frame tests exercise both formats.
-	"local frames",
-];
+/** Use the ledger's media even when the key has no derived row. */
+function mediaOf(key: Key) {
+	const media = rowMedia.get(`${key.provider} ${key.model} ${key.route}`);
+	if (media !== "image" && media !== "video") throw new Error(`Unknown media for ${key.model}.`);
+	return media;
+}
 
 /**
  * The classes the docs-first rule names beyond today's qualified ones. With each family's
@@ -1007,31 +1025,6 @@ export const untestedClasses = {
 	anyOf: "anyOf",
 	nested: "nested object",
 } as const;
-
-/**
- * The local-file kinds each family needs for v0.1.0 (B-local), named as in the qualification
- * registries. D11 defers local single-frame GIF for the ToAPIs image family.
- */
-const localKinds: Readonly<Record<string, readonly string[]>> = {
-	// The pinned bria-rmbg-3.0 image_urls schema accepts WebP and GIF as inputs.
-	"Poyo.ai image": ["local WebP", "local GIF"],
-	"Poyo.ai video": ["local frames", "local reference images"],
-	"ToAPIs image": ["local WebP"],
-	"ToAPIs video": [
-		"local frames",
-		"local audio (WAV)",
-		"local source video (MP4)",
-		"local reference video (MP4)",
-	],
-};
-
-/** The classes one family's registry qualifies; `image` is Poyo.ai image's, which tests replace. */
-function familyClasses(family: string, image: readonly string[], toapisImage: readonly string[]) {
-	if (family === "Poyo.ai image") return image;
-	if (family === "Poyo.ai video") return videoQualifiedClasses();
-	if (family === "ToAPIs image") return toapisImage;
-	return family === "ToAPIs video" ? toapisVideoClasses : [];
-}
 
 /** Classify held and omitted cells against Gallery limits, including input-following tiers and
  * automatic ratios. A documented text-mode auto ratio is evaluated at 16:9. */
@@ -1126,10 +1119,7 @@ export function itemKind(
 		return item.reason === noMaximumCount && qualifies(untestedClasses.outputs)
 			? { kind: "listed" }
 			: untested(untestedClasses.outputs);
-	if (
-		item.reason === "G6b: more than 10 references" ||
-		item.reason === "G10b: more than 10 references"
-	)
+	if (item.reason === manyReferencesReason(policyFor(item.provider, policies)))
 		return untested(manyReferencesClass);
 	if (option?.kind === "free-text" && item.question === 6)
 		return untested(untestedClasses.freeText);
@@ -1199,7 +1189,7 @@ function outputCountOnly(row: DerivedRow, operation: string) {
  */
 export function retiredPageFor(
 	key: { readonly provider: string; readonly model: string },
-	pages: Readonly<Record<Provider, ReadonlyMap<string, ToapisPage>>>,
+	pages: Readonly<Record<Provider, ReadonlyMap<string, PageEvidence>>>,
 ) {
 	return Object.hasOwn(pages, key.provider)
 		? pages[key.provider as Provider].get(key.model)
@@ -1210,8 +1200,8 @@ export function coverage({
 	rows = deriveRows(),
 	offered = verifiedOptions(rows),
 	contract = contractOptions(rows),
-	qualified = qualifiedClasses(),
-	toapisQualified = qualifiedClasses(undefined, "toapis"),
+	qualified,
+	toapisQualified,
 	pages = toapisPages,
 	retired = retiredVideoPages,
 	retiredPoyo = retiredPoyoVideoPages,
@@ -1227,11 +1217,11 @@ export function coverage({
 	offered?: readonly VerifiedOptions[];
 	contract?: readonly VerifiedOptions[];
 	/** The ToAPIs pages whose key verdicts settle their keys (G10a). */
-	pages?: readonly ToapisPage[];
+	pages?: readonly PageEvidence[];
 	/** The ToAPIs video pages whose retired IDs' keys are provider unsupported (G11a). */
-	retired?: readonly ToapisPage[];
+	retired?: readonly PageEvidence[];
 	/** The Poyo.ai docs pages whose retired IDs' keys are provider unsupported. */
-	retiredPoyo?: readonly ToapisPage[];
+	retiredPoyo?: readonly PageEvidence[];
 	/** Typed ToAPIs image and video operations. */
 	toapis?: readonly DerivedRow[];
 } = {}) {
@@ -1239,9 +1229,10 @@ export function coverage({
 	const evidenceProblems = klingEvidenceSetProblems(klingEvidence);
 	if (evidenceProblems.length)
 		throw new Error(evidenceProblems.map(({ detail }) => detail).join("; "));
-	const derived = new Map(rows.map((row) => [`poyo ${row.model}`, row]));
-	for (const row of toapis)
-		for (const operation of row.operations) derived.set(`toapis ${row.model} ${operation}`, row);
+	const sources = {
+		poyo: coverageSource("poyo", rows, qualified),
+		toapis: coverageSource("toapis", toapis, toapisQualified),
+	} satisfies Record<Provider, ReturnType<typeof coverageSource>>;
 	const pageOf = new Map(
 		[...pages, ...retired].flatMap((page) => page.models.map((model) => [model, page])),
 	);
@@ -1255,10 +1246,8 @@ export function coverage({
 	const keys = expandKeys();
 	const aliases = operationAliases(keys, klingEvidence);
 	for (const expanded of keys) {
-		const row =
-			expanded.provider === "toapis"
-				? derived.get(`toapis ${expanded.model} ${expanded.operation}`)
-				: derived.get(`poyo ${expanded.model}`);
+		const source = policyFor(expanded.provider, sources);
+		const row = source.rowFor(expanded);
 		// A verified ToAPIs key whose count note is stale is Review-only until a review rebinds it.
 		const key = row?.countHeld ? { ...expanded, verified: false } : expanded;
 		const slice = assignment(key, row?.d4.d4);
@@ -1396,15 +1385,7 @@ export function coverage({
 						: made),
 				);
 			}
-			items.push(
-				...inputObligations(
-					key,
-					row,
-					slice,
-					covered,
-					key.provider === "poyo" ? qualified : toapisQualified,
-				),
-			);
+			items.push(...inputObligations(key, row, slice, covered, source.image));
 			// Each held cell is one item, and so is each documented cell the composer leaves out.
 			if (celled) {
 				const cellItem = (held: HeldCell) => {
@@ -1483,7 +1464,8 @@ export function coverage({
 			});
 		// The operation's tag items (docs-first rule): every item a guard catches, then its own state.
 		const own = items.slice(start);
-		const family = familyOf(key);
+		const media = mediaOf(key);
+		const family = `${source.name} ${media}`;
 		const [keyItem] = own;
 		for (const item of own)
 			if (guarded(item)) tag.push({ kind: "E", family, key, reason: item.reason });
@@ -1506,8 +1488,7 @@ export function coverage({
 			else tag.push({ kind: "A", family, key, reason: additionalHold || keyItem.reason });
 			continue;
 		}
-		const qualifies = (name: string) =>
-			familyClasses(family, qualified, toapisQualified).includes(name);
+		const qualifies = (name: string) => source[media].includes(name);
 		const found = { C: undefined as string | undefined, D: undefined as string | undefined };
 		for (const item of own) {
 			const cell = cellKinds.get(item);
@@ -1536,15 +1517,18 @@ export function coverage({
 		}
 	}
 	tag.push(...untested.values());
-	for (const [family, kinds] of Object.entries(localKinds))
-		for (const name of kinds)
-			if (!familyClasses(family, qualified, toapisQualified).includes(name))
-				tag.push({
-					kind: "B-local",
-					family,
-					class: name,
-					reason: "local-file kind not yet qualified",
-				});
+	for (const provider of providerOrder) {
+		const source = policyFor(provider, sources);
+		for (const media of ["image", "video"] as const)
+			for (const name of source.localKinds[media])
+				if (!source[media].includes(name))
+					tag.push({
+						kind: "B-local",
+						family: `${source.name} ${media}`,
+						class: name,
+						reason: "local-file kind not yet qualified",
+					});
+	}
 	return { items, tag, listed, aliases, ...tally(tag) };
 }
 
@@ -1637,7 +1621,6 @@ function operationsTable(items: readonly CoverageItem[]) {
 		if (item.state === "verified") group.verified++;
 		groups.set(id, group);
 	}
-	const names = { poyo: "Poyo.ai", toapis: "ToAPIs" };
 	// Engine slices in slice order, then evidence questions, then Phase 3 by family.
 	const rank = (label: string) => {
 		const slice = /^G(\d+)([a-z]?)/.exec(label);
@@ -1648,7 +1631,7 @@ function operationsTable(items: readonly CoverageItem[]) {
 		(a, b) =>
 			rank(a.reason) - rank(b.reason) ||
 			(rank(a.reason) < 100 ? 0 : byCodeUnit(a.reason, b.reason)) ||
-			(a.provider === b.provider ? 0 : a.provider === "poyo" ? -1 : 1) ||
+			providerOrder.indexOf(a.provider) - providerOrder.indexOf(b.provider) ||
 			b.keys - a.keys ||
 			byCodeUnit(a.operation, b.operation),
 	);
@@ -1657,7 +1640,7 @@ function operationsTable(items: readonly CoverageItem[]) {
 		"| --- | --- | --- | ---: | ---: |",
 		...ordered.map(
 			(row) =>
-				`| ${row.reason} | ${names[row.provider]} | \`${row.operation}\` | ${row.keys} | ${row.verified || ""} |`,
+				`| ${row.reason} | ${policies[row.provider].name} | \`${row.operation}\` | ${row.keys} | ${row.verified || ""} |`,
 		),
 	].join("\n");
 }
@@ -1721,7 +1704,7 @@ function optionGaps(items: readonly CoverageItem[]) {
 	}
 	const label = (id: string) => {
 		const [provider, model] = id.split(" ");
-		return `${providerNames[provider as Provider]} \`${model}\``;
+		return `${policies[provider as Provider].name} \`${model}\``;
 	};
 	return [
 		"| ID | Options beyond the row's slice |",
@@ -1748,7 +1731,7 @@ function promptLimits(items: readonly CoverageItem[]) {
 			row.ids.includes(item.model),
 		)?.media;
 		const envelope = media === "video" ? "4,000 UTF-8 bytes" : "5,000 code points";
-		const id = `${providerNames[item.provider]}\n${envelope}\n${item.option}`;
+		const id = `${policies[item.provider].name}\n${envelope}\n${item.option}`;
 		rows.set(id, (rows.get(id) ?? new Set()).add(item.model));
 	}
 	return [
@@ -1786,7 +1769,7 @@ function valueGaps(listed: readonly ListedGap[]) {
 			.filter(({ category }) => category === 3)
 			.map(
 				({ key, reason }) =>
-					`| ${providerNames[key.provider]} | \`${key.model}\` | \`${key.operation}\` | ${reason.replaceAll("|", "\\|")} |`,
+					`| ${policies[key.provider].name} | \`${key.model}\` | \`${key.operation}\` | ${reason.replaceAll("|", "\\|")} |`,
 			),
 	].join("\n");
 }
@@ -1802,7 +1785,7 @@ function unsupportedPairs(
 		"| --- | --- | --- | --- | --- |",
 		...pairs.map(
 			(item) =>
-				`| ${providerNames[item.provider]} | \`${item.model}\` | \`${item.operation}\` | ${item.reason.replaceAll("|", "\\|")} | ${(item.evidence ?? "none").replaceAll("|", "\\|")} |`,
+				`| ${policies[item.provider].name} | \`${item.model}\` | \`${item.operation}\` | ${item.reason.replaceAll("|", "\\|")} | ${(item.evidence ?? "none").replaceAll("|", "\\|")} |`,
 		),
 		"",
 		"## Operation aliases",
@@ -1813,7 +1796,7 @@ function unsupportedPairs(
 		"| --- | --- | --- | --- | --- | --- |",
 		...aliases.map(
 			(record) =>
-				`| ${providerNames[record.key.provider]} | \`${record.key.model}\` | \`${record.key.route}\` | \`${record.key.operation}\` | ${providerNames[record.target.provider]} \`${record.target.model}\` \`${record.target.route}\` \`${record.target.operation}\` | ${evidenceText(record).replaceAll("|", "\\|")} |`,
+				`| ${policies[record.key.provider].name} | \`${record.key.model}\` | \`${record.key.route}\` | \`${record.key.operation}\` | ${policies[record.target.provider].name} \`${record.target.model}\` \`${record.target.route}\` \`${record.target.operation}\` | ${evidenceText(record).replaceAll("|", "\\|")} |`,
 		),
 	].join("\n");
 }

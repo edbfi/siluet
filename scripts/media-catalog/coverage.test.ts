@@ -22,6 +22,7 @@ import {
 	coverage,
 	coverageStates,
 	expandKeys,
+	inputObligations,
 	inventoryPath,
 	itemKind,
 	offerGap,
@@ -3212,6 +3213,14 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 			[1, "flux-kontext-pro", "text-to-image"],
 			[1, "flux-kontext-pro", "reference-image-edit"],
 		]);
+	});
+
+	test("an unknown provider cannot inherit a reference qualification or slice", () => {
+		const key = toapisKey("minimax-h3-image", "reference-image-edit");
+		const unknown = { ...key, provider: "unregistered" } as unknown as typeof key;
+		expect(() =>
+			inputObligations(unknown, toapisRow(key.model), "G10b", "contract-covered", []),
+		).toThrow("No coverage policy for unregistered");
 	});
 
 	test("ToAPIs and Poyo qualify their larger reference counts independently", () => {
