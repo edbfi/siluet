@@ -172,15 +172,17 @@ for (const row of museCandidates) {
 		}
 		expect(museBodyProblem({ ...row, contract: "stale" }, body)).toBeString();
 	});
-	test(`Muse ${mode} Review binds the chosen frame, omissions, cost and Save risk`, () => {
+	test(`Muse ${mode} Review binds the chosen settings, omissions, cost and Save risk`, () => {
 		const wording = derivedVideoWording(row, {
 			aspect_ratio: "21:9",
 			resolution: "720p",
 			...(row.references && { image_urls: references }),
 		});
 		expect(wording.d4).toEqual([d4Disclosure("toapis")]);
-		expect(wording.framing).toContain("1,680 × 720");
-		expect(wording.framing).toContain("21:9");
+		expect(wording.framing).toContain(
+			row.references ? "720p · 21:9 · 3 reference images." : "720p · 21:9.",
+		);
+		expect(wording.framing).not.toContain("1,680 × 720");
 		expect(wording.save).toContain("10 seconds");
 		expect(wording.save).toContain("plus 1 second");
 		expect(wording.save).toContain("billable");

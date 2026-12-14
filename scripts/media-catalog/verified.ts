@@ -265,7 +265,7 @@ export function offeredToapisVideo(row: NonNullable<ReturnType<typeof toapisVide
 	};
 }
 
-/** H3 Max holds two 1080p area-tier cells. Other shipped operations are rectangular. */
+/** Keep H3 Max’s explicit cell order so coverage tracks omitted adaptive ratios per tier. */
 const shippedCells = (operation: Key) =>
 	operation.model === h3MaxOperation.descriptor.model &&
 	operation.operation === h3MaxOperation.descriptor.operation

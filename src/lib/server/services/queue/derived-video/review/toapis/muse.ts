@@ -22,7 +22,7 @@ export function museWording(
 		routing:
 			"Siluet omits the separate moderation option (metadata.nsfw_check) and error language (metadata.language). ToAPIs does not state their defaults.",
 		output: "ToAPIs specifies one 720p MP4 with sound. The codecs are unspecified.",
-		framing: toapisFraming(input, "Muse Video"),
+		framing: toapisFraming(input),
 		save: saveDisclosure({ save: row.save ?? null }),
 		access: toapisAccessNote,
 		references: row.references

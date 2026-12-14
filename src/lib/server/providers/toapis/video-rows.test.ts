@@ -656,7 +656,7 @@ describe("the rule 3 text rows", () => {
 		},
 	);
 
-	test("H3 holds its 2K tier, which has no label reading; Max holds 1080P at 21:9, 4:3 and 3:4", () => {
+	test("H3 holds its 2K tier, which has no label reading; Max holds only 1080P at 21:9", () => {
 		expect(labelFrame("2K", "16:9")).toBeNull();
 		const h3 = text("MiniMax-H3");
 		expect(h3.cells?.offered).toHaveLength(6);
@@ -664,11 +664,9 @@ describe("the rule 3 text rows", () => {
 			Array(6).fill(["2K", "unknown"]),
 		);
 		const max = text("MiniMax-H3-Max");
-		expect(max.cells?.offered).toHaveLength(15);
+		expect(max.cells?.offered).toHaveLength(17);
 		expect(max.cells?.held.map(({ cell }) => cell)).toEqual([
 			{ resolution: "1080P", aspect_ratio: "21:9" },
-			{ resolution: "1080P", aspect_ratio: "4:3" },
-			{ resolution: "1080P", aspect_ratio: "3:4" },
 		]);
 		expect(max.combinations).toEqual([
 			{ when: { resolution: "1080P" }, refuses: { watermark: [true] } },

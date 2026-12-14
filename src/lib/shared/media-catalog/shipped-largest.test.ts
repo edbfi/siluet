@@ -4,7 +4,6 @@ import { expect, test } from "bun:test";
 import { createSeedreamDraft } from "../image-studio/seedream";
 import { seedreamResolutions, toapisSeedreamResolutions } from "../image-studio/seedream-options";
 import { createZImageDraft, zImageSizes } from "../image-studio/z-image";
-import { offersCell } from "../video-studio/cells";
 import { h3Max } from "../video-studio/h3-max";
 import { seedanceResolutions, videoDefaults } from "../video-studio/seedance";
 import { largestOffered, tierField } from "./largest-output";
@@ -34,7 +33,7 @@ test("ToAPIs Seedance starts on its largest tier", () => {
 	expect(resolution).toBe("720p");
 });
 
-test("H3 Max text-to-video keeps the 1080p 16:9 default and also offers widescreen", () => {
+test("H3 Max text-to-video keeps the 1080p 16:9 default", () => {
 	const row = {
 		fields: [
 			enumField("resolution", h3Max.fields.resolution.values),
@@ -45,7 +44,4 @@ test("H3 Max text-to-video keeps the 1080p 16:9 default and also offers widescre
 	const defaults = { ...h3Max.defaults };
 	expect(defaults).toEqual({ duration: 5, resolution: "1080p", aspect_ratio: "16:9" });
 	expect(largestOffered(row, defaults)[0]).toEqual(defaults);
-	expect(offersCell(h3Max.cells, { resolution: "1080p", aspect_ratio: "21:9" })).toBe(true);
-	for (const ratio of ["4:3", "3:4"])
-		expect(offersCell(h3Max.cells, { resolution: "1080p", aspect_ratio: ratio })).toBe(false);
 });

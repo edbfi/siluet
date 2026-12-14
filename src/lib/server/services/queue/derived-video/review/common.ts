@@ -12,14 +12,12 @@ export type DerivedVideoWording = {
 	readonly output: string;
 	readonly access: string;
 	/**
-	 * The starting-frame shape range, the maker’s expected dimensions for Flux 3.1 or a host’s
-	 * ceiling for a text request. Null when no framing statement applies.
+	 * Starting-frame requirements, documented output sizes or ToAPIs reference settings.
+	 * Null when no framing statement applies.
 	 */
 	readonly framing: string | null;
 	/**
-	 * On a reference request (G8b): Siluet's frame expectation at the chosen cell, the order promise or
-	 * caveat, the prompt's names for the references, and the model's own reference note; null on
-	 * every other request.
+	 * Reference terms including Poyo.ai's selected settings, ordering and prompt hints.
 	 */
 	readonly references: readonly string[] | null;
 	/** Why the price is unknown, where `unpriced.ts` names it (G8b), shown beside the consent. */
@@ -39,3 +37,23 @@ export type DerivedVideoWording = {
 export type CheckedFrame = { readonly width: number; readonly height: number };
 
 export const count = (value: number) => value.toLocaleString("en-US");
+
+/** Count request positions, including repeated links and files sharing one upload. */
+export function referenceSummary(
+	input: Readonly<Record<string, unknown>> | undefined,
+	{ images, videos, audio }: { images?: unknown; videos?: unknown; audio?: unknown },
+) {
+	const slots = (values: unknown, label: string) =>
+		Array.isArray(values) && values.length
+			? `${values.length} ${label}${values.length === 1 ? "" : "s"}`
+			: null;
+	return [
+		input?.resolution,
+		input?.aspect_ratio,
+		slots(images, "reference image"),
+		slots(videos, "reference video"),
+		slots(audio, "audio reference"),
+	]
+		.filter(Boolean)
+		.join(" · ");
+}

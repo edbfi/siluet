@@ -80,7 +80,7 @@ function miniImageAudioWording(
 			"ToAPIs offers optional likeness and voiceprint groups for media depicting real people. Siluet omits both, and acceptance of real-person media without them is unverified.",
 			fallbackPriceDisclosure,
 		].join(" "),
-		framing: toapisFraming(input, "an image-plus-audio result"),
+		framing: toapisFraming(input),
 		references: [
 			"ToAPIs retrieves the reference image and the audio reference from their links. Siluet never opens either link and cannot check format, dimensions, duration or size.",
 			"Reference image: ToAPIs lists JPEG, PNG or WebP up to 30 MB, with an aspect ratio from 2:5 to 5:2 and recommended dimensions of 300–6,000 px.",

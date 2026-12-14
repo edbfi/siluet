@@ -51,9 +51,9 @@ test.each([
 	});
 });
 
-test("the 1080p widescreen text cell uses the resolution rate", () => {
+test.each(["21:9", "4:3", "3:4"])("1080p %s uses the resolution rate", (aspect_ratio) => {
 	expect(
-		estimatePrice(h3Feed, withOptions({ resolution: "1080p", aspect_ratio: "21:9" }), at),
+		estimatePrice(h3Feed, withOptions({ resolution: "1080p", aspect_ratio }), at),
 	).toMatchObject({ status: "known", perRequest: "160" });
 });
 
@@ -68,9 +68,6 @@ describe("inputs are checked before the clock and the feed", () => {
 		withOptions({ duration: 16 }),
 		withOptions({ duration: "5" }),
 		withOptions({ resolution: "1440p" }),
-		// A held cell never reaches a body, so it has no estimate.
-		withOptions({ resolution: "1080p", aspect_ratio: "3:4" }),
-		withOptions({ resolution: "1080p", aspect_ratio: "4:3" }),
 		withOptions({ aspect_ratio: "adaptive" }),
 		withOptions({ enable_safety_checker: true }),
 		withOptions({ generate_audio: true }),

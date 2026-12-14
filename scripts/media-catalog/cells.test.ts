@@ -157,25 +157,20 @@ describe("the hold resolver reads the cells", () => {
 	});
 });
 
-test("H3 Max text offers the documented widescreen cell and retains both area-tier holds", async () => {
+test("H3 Max text offers all 18 fixed settings including the qualified widescreen cell", async () => {
 	const { h3Max } = await import("../../src/lib/shared/video-studio/h3-max");
 	const derived = videoCells(row("h3-max"), "text-to-video");
 	expect(derived.offered).toContainEqual({ resolution: "1080p", aspect_ratio: "21:9" });
-	expect([...h3Max.cells.held]).toEqual([...derived.held]);
+	expect(derived.offered).toHaveLength(18);
+	expect(derived.held).toHaveLength(0);
+	expect(h3Max.cells.held).toHaveLength(0);
 	expect([...h3Max.cells.offered].sort()).toEqual([...derived.offered].sort());
 	const items = coverage().items.filter(
 		(item) => item.model === "h3-max" && item.operation === "text-to-video",
 	);
 	for (const option of ["prompt", "duration", "resolution", "aspect_ratio"])
 		expect(items.find((item) => item.option === option)?.state).toBe("verified");
-	expect(
-		items
-			.filter((item) => item.option === "aspect_ratio × resolution")
-			.map(({ values, state }) => [values, state]),
-	).toEqual([
-		['"4:3" × "1080p"', "unknown"],
-		['"3:4" × "1080p"', "unknown"],
-	]);
+	expect(items.some((item) => item.option === "aspect_ratio × resolution")).toBe(false);
 });
 
 test("Seedance 2 opens both exact cells only for the digest of the candidate built with both", () => {

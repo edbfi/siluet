@@ -58,17 +58,6 @@ export type FrameBound = {
 /** A row whose text mode reads `auto` as 16:9, in the row's own words. */
 export type AutoNote = { readonly model: string; readonly quote: string };
 
-/**
- * A tier that bounds area rather than its label's height, or whose frame no source states for the
- * mode: these ratios may come out over Gallery's limits, so they stay held (D).
- */
-export type AreaTier = {
-	readonly model: string;
-	readonly tier: string;
-	readonly ratios: readonly string[];
-	readonly reason: string;
-};
-
 /** A label reading recorded with the row's own words where no page states its frame. */
 export type LabelNote = { readonly model: string; readonly tier: string } & StatedSource;
 
@@ -157,7 +146,6 @@ export type FrameRecords = {
 	readonly stated?: readonly StatedFrame[];
 	readonly bounds?: readonly FrameBound[];
 	readonly autoNotes?: readonly AutoNote[];
-	readonly areaTiers?: readonly AreaTier[];
 	readonly following?: readonly InputFollowing[];
 	readonly firstFrames?: FirstFrameRecords;
 	readonly explicit?: readonly ExplicitRatio[];

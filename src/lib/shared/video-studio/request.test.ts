@@ -134,9 +134,8 @@ describe("H3 input boundaries", () => {
 		[{ resolution: "1080p" }, true],
 		[{ resolution: "1080p", aspect_ratio: "1:1" }, true],
 		[{ resolution: "1080p", aspect_ratio: "21:9" }, true],
-		// The two area-tier holds remain.
-		[{ resolution: "1080p", aspect_ratio: "4:3" }, false],
-		[{ resolution: "1080p", aspect_ratio: "3:4" }, false],
+		[{ resolution: "1080p", aspect_ratio: "4:3" }, true],
+		[{ resolution: "1080p", aspect_ratio: "3:4" }, true],
 		[{ aspect_ratio: "21:9" }, true],
 		[{ aspect_ratio: "4:3" }, true],
 		[{ aspect_ratio: "1:1" }, true],

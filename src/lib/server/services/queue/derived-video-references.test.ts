@@ -7,7 +7,8 @@ import { sql } from "drizzle-orm";
 import poyo from "../../../../../pricing/v1/poyo.json";
 import poyoBasis from "../../../../../pricing/v1/poyo-basis.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
-import { h264Aac, setField } from "../../../../../tests/fixtures/video/mp4-boxes";
+import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
+import { seedanceFixture } from "../../../../../tests/fixtures/video/seedance-2-frames";
 import { derivedVerifiedOperations } from "../../../shared/media-catalog/derived-verified";
 import { videoQualifiedClasses } from "../../../shared/media-catalog/eligibility";
 import { validateBody } from "../../../shared/media-catalog/schema";
@@ -76,6 +77,7 @@ const finished = () =>
 		data: {
 			task_id: taskId,
 			status: "finished",
+			credits_amount: 19,
 			files: [{ file_type: "video", file_url: resultUrl }],
 		},
 	});
@@ -242,12 +244,13 @@ describe("H3 Max is verified for image references", () => {
 		);
 	});
 
-	test("Review binds the reference-mode statement, the order promise, the hint and H3 Max's shape note", async () => {
+	test("Review binds tier, ratio, count, order, hint and H3 Max's shape note", async () => {
 		runtime = await open();
 		const review = await reviewOf();
 		if (!("token" in review)) throw new Error(JSON.stringify(review));
 		expect(review.wording.references).toEqual([
-			"Gallery saves clips up to 1,920 px per edge and 2,073,600 px. At 768p and 16:9, Siluet expects a 1365 × 768 clip, but Poyo.ai does not state reference-mode frame sizes. A clip outside Gallery's limits is still charged and stays with Poyo.ai.",
+			"768p · 16:9 · 2 reference images",
+			"Gallery saves clips up to 1,920 px per edge and 2,073,600 px. A clip outside Gallery's limits is still charged and stays with Poyo.ai.",
 			"Poyo.ai uses the references in this order.",
 			"Poyo.ai names them in the prompt as Image 1 to Image 2, in this order.",
 			"H3 Max accepts reference images shaped 1:1, 4:3, 3:4, 16:9, 9:16, 5:2 or 2:5. Siluet does not open reference links, so it cannot check their shape, format or file size, and Poyo.ai may refuse them. Poyo.ai rejects a request whose references it cannot use, and Siluet does not resend it.",
@@ -332,6 +335,7 @@ test("Flux 3.1 signs ordered public references, pricing, framing and D4, then re
 	expect(JSON.stringify(review)).not.toContain("signed-reference-sentinel");
 	const terms = review.wording.references?.join(" ");
 	for (const wording of [
+		"1080p · 4:3 · 8 reference images",
 		"Black Forest Labs",
 		"fhd",
 		"1632 × 1216",
@@ -438,6 +442,7 @@ describe.each([standard, prime])("%s public video guidance", (model) => {
 		});
 		expect(review.wording.price).toContain("billed second");
 		expect(review.wording.acceptance).toBe(unknownVideoPriceAcceptance);
+		expect(review.wording.references?.[0]).toBe("720p · 16:9 · 1 reference video");
 		expect(review.wording.references?.join(" ")).toContain("MOV");
 		expect(review.wording.references?.join(" ")).toContain("Extend");
 		expect(review.wording.references?.join(" ")).not.toContain("image references");
@@ -569,7 +574,7 @@ describe.each([standard, prime])("%s public video guidance", (model) => {
 			{ referenceVideo: "" },
 			{ prompt: " " },
 			...[1, 16, 30].map((duration) => ({ options: { ...settings, duration } })),
-			{ options: { ...settings, resolution: "1080p" } },
+			{ options: { ...settings, resolution: "4k" } },
 			{ options: { ...settings, aspect_ratio: "adaptive" } },
 			{ options: { ...settings, reference_image_urls: [] } },
 		]) {
@@ -715,34 +720,26 @@ describe.each(["image", "video"])("D2 on Poyo.ai public %s references", (kind) =
 	});
 });
 describe("H3 Max reference results", () => {
-	test("a 1080p 16:9 clip that comes back 1920 × 1088 is charged and held, with no retry", async () => {
-		const avc1 = "moov/trak#0/mdia/minf/stbl/stsd/avc1";
+	test("1080p 3:4 counts repeated inputs and queues once even when Gallery rejects the delivered size", async () => {
+		// A valid 1248 × 1664 clip, qualified only for the matching Seedance 2 text cell.
 		media = () =>
-			new Response(setField(setField(h264Aac(), avc1, 24, 1920, 2), avc1, 26, 1088, 2), {
-				headers: { "content-type": "video/mp4" },
-			});
+			new Response(seedanceFixture("3:4"), { headers: { "content-type": "video/mp4" } });
 		runtime = await open();
-		const review = await reviewOf(references, {
-			options: { ...options, resolution: "1080p" },
-		});
+		const links = [...references, references[0]];
+		const draft = { options: { ...options, resolution: "1080p", aspect_ratio: "3:4" } };
+		const review = await reviewOf(links, draft);
 		if (!("token" in review)) throw new Error(JSON.stringify(review));
-		expect(review.wording.references?.[0]).toContain(
-			"At 1080p and 16:9, Siluet expects a 1920 × 1080 clip",
-		);
-		const click = parseDerivedVideoRequest(
-			{
-				...request(references, review.token),
-				draft: { ...request(references).draft, options: { ...options, resolution: "1080p" } },
-			},
-			"submit",
-		);
-		const claimed = await runtime.queue.submit("owner", click as never);
+		expect(review.wording.references?.[0]).toBe("1080p · 3:4 · 3 reference images");
+		const click = parse(request(links, review.token, draft), "submit");
+		const claimed = await runtime.queue.submit("owner", click);
 		if (!("jobId" in claimed)) throw new Error(JSON.stringify(claimed));
+		expect(posts[0]).toMatchObject({ input: { ...draft.options, reference_image_urls: links } });
 		status = finished;
 		now += 10_000;
 		await runtime.jobs.refresh(claimed.jobId);
 		await settle();
 		const job = await summary(claimed.jobId);
+		expect(job?.billing).toMatchObject({ status: "reported", credits: "19" });
 		expect(job?.library).not.toBe("saved");
 		expect(job?.state).toBe("completed");
 		expect(await runtime.gallery.get(claimed.jobId)).toBeNull();

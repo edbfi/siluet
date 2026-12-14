@@ -146,9 +146,7 @@ test("H3 Max guides a clip with two reference links at 768p 16:9: one POST, Save
 		await expect(
 			review.getByRole("list", { name: "Reference images" }).getByRole("listitem"),
 		).toHaveText([`Reference image 1 · ${referenceHost}`, `Reference image 2 · ${referenceHost}`]);
-		await expect(
-			review.getByText("At 768p and 16:9, Siluet expects a 1365 × 768 clip"),
-		).toBeVisible();
+		await expect(review.getByText("768p · 16:9 · 2 reference images")).toBeVisible();
 		await expect(review.getByText("Poyo.ai uses the references in this order.")).toBeVisible();
 		await expect(
 			review.getByText("H3 Max accepts reference images shaped 1:1, 4:3, 3:4, 16:9"),
@@ -266,7 +264,7 @@ test("Wan 2.7 reference-to-video with one link: one POST and a verified Save", a
 	}
 });
 
-test("Wan 3.0 reference-to-video with one link at 720p 16:9 on Alibaba Cloud's ratio: a known quote, one POST and a verified Save", async ({
+test("Wan 3.0 reference-to-video with one link at 1080p 16:9 on Alibaba Cloud's ratio: a known quote, one POST and a verified Save", async ({
 	page,
 }) => {
 	test.setTimeout(150_000);
@@ -288,26 +286,20 @@ test("Wan 3.0 reference-to-video with one link at 720p 16:9 on Alibaba Cloud's r
 			.getByRole("group", { name: "Reference images" })
 			.getByRole("textbox", { name: "Reference image 1" })
 			.fill(subject);
-		// It starts on its largest admitted tier at 16:9: 1080p is held in reference mode, whose
-		// frame no source states, and adaptive follows the references and stays held.
-		await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("720p");
+		await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("1080p");
 		await expect(page.getByRole("radio", { name: "16:9" })).toBeChecked();
 		await expect(page.getByRole("radio", { name: "adaptive" })).toBeDisabled();
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
 		const review = page.getByRole("region", { name: "Review", exact: true });
-		await expect(
-			review.getByText("Siluet expects a 1280 × 720 clip, but Poyo.ai does not state", {
-				exact: false,
-			}),
-		).toBeVisible();
+		await expect(review.getByText("1080p · 16:9 · 1 reference image")).toBeVisible();
 		await expect(
 			review.getByText(
-				"Siluet infers the fixed ratios for image references from the model maker's documentation; Poyo.ai does not state them.",
+				"Siluet infers the fixed ratios for image references from the model maker's documentation.",
 				{ exact: false },
 			),
 		).toBeVisible();
-		// The bundled feed prices it: 5 s at 20 credits a second at 720p, with no unknown-price consent.
-		await expect(review.getByText("Estimated 100 Poyo.ai credits", { exact: false })).toBeVisible();
+		// The bundled feed prices it: 5 s at 40 credits a second at 1080p, with no unknown-price consent.
+		await expect(review.getByText("Estimated 200 Poyo.ai credits", { exact: false })).toBeVisible();
 		await expect(review.getByRole("checkbox", { name: /unknown (price|cost)/ })).toHaveCount(0);
 		for (const box of await review.getByRole("checkbox", { name: /^I accept the / }).all())
 			await box.check();
@@ -324,7 +316,7 @@ test("Wan 3.0 reference-to-video with one link at 720p 16:9 on Alibaba Cloud's r
 				input: expect.objectContaining({
 					prompt: "Image1 walks through a sunlit greenhouse",
 					reference_image_urls: [subject],
-					resolution: "720p",
+					resolution: "1080p",
 					aspect_ratio: "16:9",
 					enable_safety_checker: false,
 				}),
@@ -440,9 +432,10 @@ for (const model of ["wan3.0-reference-to-video", "wan3.0-prime-reference-to-vid
 			await expect(input).toHaveValue("");
 			await input.fill(source);
 			await request.click();
+			await expect(review).toContainText("1080p · 16:9 · 1 reference video");
 			await expect(review).toContainText("Total unknown");
 			await expect(review).toContainText(
-				model.includes("prime") ? "28 credits per billed second" : "20 credits per billed second",
+				model.includes("prime") ? "56 credits per billed second" : "40 credits per billed second",
 			);
 			await expect(review).toContainText("Poyo.ai may pass through a MOV");
 			await expect(review).toContainText("extend", { ignoreCase: true });
@@ -493,7 +486,7 @@ for (const model of ["wan3.0-reference-to-video", "wan3.0-prime-reference-to-vid
 					model,
 					input: {
 						prompt,
-						resolution: "720p",
+						resolution: "1080p",
 						aspect_ratio: "16:9",
 						duration: 5,
 						audio: true,

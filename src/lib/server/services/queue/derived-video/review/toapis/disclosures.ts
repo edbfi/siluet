@@ -3,8 +3,7 @@ import {
 	labelFrameLimits,
 	videoByteLimit,
 } from "../../../../../../shared/video-studio/frame-limits";
-import { frameAt } from "../../../../../../shared/video-studio/frame-shape";
-import { count } from "../common";
+import { count, referenceSummary } from "../common";
 
 /** What Review shows and binds on a row bound to a one-output count note (G11a decision 1). */
 export const unstatedCountDisclosure =
@@ -27,16 +26,15 @@ export const unknownTotalAcceptance = "I accept the unknown total charge.";
 
 export const videoLimits = `Gallery limits the video to ${count(videoByteLimit / (1024 * 1024))} MiB, ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels.`;
 
-export function toapisFraming(
-	input?: Readonly<Record<string, unknown>>,
-	result = "reference generation",
-) {
-	const tier = input?.resolution;
-	const ratio = input?.aspect_ratio;
-	if (typeof tier !== "string" || typeof ratio !== "string") return null;
-	const [width, height] = ratio.split(":").map(Number);
-	const frame = frameAt(tier, width / height);
-	return `At ${tier} and ${ratio}, Siluet expects a ${count(frame.width)} × ${count(frame.height)} clip. ToAPIs does not state exact pixel sizes for ${result}. Gallery checks the completed MP4 against its limits of ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels. A larger billable clip stays with ToAPIs.`;
+export function toapisFraming(input?: Readonly<Record<string, unknown>>) {
+	const summary = referenceSummary(input, {
+		images: input?.image_with_roles ?? input?.image_urls,
+		videos: input?.video_with_roles,
+		audio: input?.audio_with_roles,
+	});
+	return summary
+		? `${summary}. Gallery checks the completed MP4 against its limits of ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels. A larger billable clip stays with ToAPIs.`
+		: null;
 }
 
 /** Scalar choices and omissions as Review states them. */

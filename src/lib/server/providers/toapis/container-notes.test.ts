@@ -110,25 +110,20 @@ describe("each Wan 3.0 paid check record (G11a Wan 3.0 amendment, *Record*)", ()
 		}
 	});
 
-	test("each ID's 480p frame exceeds the 853 × 480 label reading, so 1080p at 16:9 and 9:16 are held", () => {
+	test("a measured 480p frame does not restrict 1080p ratios", () => {
 		expect(labelFrame("480p", "16:9")).toEqual({ width: 853, height: 480 });
 		for (const key of [wanTextKey, wanPrimeTextKey]) {
 			const record = containerRecords.find((entry) => entry.model === key.model);
 			expect(record?.file.frame.width).toBeGreaterThan(853);
 			const { cells } = row(key);
-			expect(cells?.held.map(({ cell }) => cell)).toEqual([
-				{ resolution: "1080p", ratio: "21:9" },
-				{ resolution: "1080p", ratio: "16:9" },
-				{ resolution: "1080p", ratio: "9:16" },
-			]);
+			expect(cells?.held.map(({ cell }) => cell)).toEqual([{ resolution: "1080p", ratio: "21:9" }]);
 			expect(cells?.held.every((held) => held.state === "pending" && held.envelope)).toBe(true);
-			expect(cells?.offered).toHaveLength(15);
-			// Every offered cell fits D6 by its label; the largest is 1080p 4:3.
+			expect(cells?.offered).toHaveLength(17);
 			for (const cell of cells?.offered ?? []) {
 				const frame = labelFrame(String(cell.resolution), String(cell.ratio));
 				expect(frame && fitsLabelFrame(frame)).toBe(true);
 			}
-			expect(row(key).fields.find(({ wire }) => wire === "ratio")?.preselect).toBe("4:3");
+			expect(row(key).fields.find(({ wire }) => wire === "ratio")?.preselect).toBe("16:9");
 		}
 	});
 });

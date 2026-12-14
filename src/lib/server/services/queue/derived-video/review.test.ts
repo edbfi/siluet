@@ -103,7 +103,8 @@ test.each([
 	});
 	expect(wording.routing).toContain("refund only when billing confirms it");
 	expect(wording.references?.join(" ")).toContain(formats);
-	expect(wording.framing).toContain("1,280 × 720");
+	expect(wording.framing).toStartWith("720p · 16:9");
+	expect(wording.framing).not.toMatch(/1,280 × 720|exact pixel sizes/);
 	expect(wording.framing).toContain("1,920 px per edge and 2,073,600 total pixels");
 	expect(wording.save).toContain("plus 1 second for container rounding");
 });
@@ -120,6 +121,9 @@ test.each([1, 2, 3])("Mini Review binds video terms for %i submitted references"
 		})),
 	});
 	const disclosures = wording.references?.join(" ");
+	expect(wording.framing).toStartWith(
+		`720p · 16:9 · ${total} reference video${total === 1 ? "" : "s"}`,
+	);
 	expect(disclosures).toContain("MP4 or MOV, 2–15 seconds and up to 50 MB per file");
 	expect(disclosures).toContain("separate 100 MiB platform preparation limit");
 	expect(disclosures).toContain("at most 15 seconds of combined reference duration");
@@ -187,11 +191,13 @@ test("Wan 3.0's reference-mode ratio is the model maker's claim; H3 Max's own pa
 		return found;
 	};
 	for (const model of ["wan3.0-reference-to-video", "wan3.0-prime-reference-to-video"])
-		expect(referenceStatements(row(model), { resolution: "720p", aspect_ratio: "16:9" })?.[0]).toBe(
-			"Siluet infers the fixed ratios for image references from the model maker's documentation; Poyo.ai does not state them. Gallery saves clips up to 1,920 px per edge and 2,073,600 px. At 720p and 16:9, Siluet expects a 1280 × 720 clip, but Poyo.ai does not state reference-mode frame sizes. A clip outside Gallery's limits is still charged and stays with Poyo.ai.",
+		expect(
+			referenceStatements(row(model), { resolution: "720p", aspect_ratio: "16:9" })?.[1],
+		).toContain(
+			"Siluet infers the fixed ratios for image references from the model maker's documentation.",
 		);
 	expect(
-		referenceStatements(row("h3-max"), { resolution: "768p", aspect_ratio: "16:9" })?.[0],
+		referenceStatements(row("h3-max"), { resolution: "768p", aspect_ratio: "16:9" })?.[1],
 	).toStartWith("Gallery saves clips up to 1,920 px per edge");
 });
 
@@ -207,22 +213,22 @@ test("Seedance's reference ratios are Runway's and BytePlus' claim, and its labe
 		return found;
 	};
 	const attributed =
-		"Siluet infers the fixed ratios for image references from Runway's documentation, which serves the same model under its name, and BytePlus's, the model maker's; Poyo.ai does not state them. Gallery saves clips up to 1,920 px per edge and 2,073,600 px.";
+		"Siluet infers the fixed ratios for image references from Runway and BytePlus.";
 	// BytePlus lists 640 × 640 at 480p and 1:1, not the label's 480 × 480: no size is promised.
 	for (const model of ["seedance-2", "seedance-2-mini", "seedance-2.5"])
 		for (const [resolution, aspect_ratio] of [
 			["480p", "1:1"],
 			["720p", "21:9"],
-		])
-			expect(referenceStatements(row(model), { resolution, aspect_ratio })?.[0]).toBe(
-				`${attributed} At ${resolution} and ${aspect_ratio}, Runway's documentation lists a size within those limits, but Poyo.ai does not state reference-mode frame sizes. A clip outside Gallery's limits is still charged and stays with Poyo.ai.`,
-			);
+		]) {
+			const details = referenceStatements(row(model), { resolution, aspect_ratio })?.[1];
+			expect(details).toContain(attributed);
+			expect(details).toContain("Runway lists a size within Gallery's limits.");
+			expect(details).not.toContain(" × ");
+		}
 	// Seedance 2's 1080p cells read BytePlus' stated frames.
 	expect(
-		referenceStatements(row("seedance-2"), { resolution: "1080p", aspect_ratio: "16:9" })?.[0],
-	).toBe(
-		`${attributed} At 1080p and 16:9, Siluet expects a 1920 × 1080 clip, but Poyo.ai does not state reference-mode frame sizes. A clip outside Gallery's limits is still charged and stays with Poyo.ai.`,
-	);
+		referenceStatements(row("seedance-2"), { resolution: "1080p", aspect_ratio: "16:9" })?.[1],
+	).toContain(`${attributed} BytePlus lists 1920 × 1080 pixels for this setting.`);
 });
 
 test("a text row sized only by a host names the host and its ceiling beside the Save limit", () => {

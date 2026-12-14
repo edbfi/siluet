@@ -68,16 +68,12 @@ describe("stated frames win over labels", () => {
 			frame: { width: 2196, height: 942 },
 		});
 	});
-	test("h3-max 1080p is an area tier: 1:1, 16:9 and 9:16 offered, 4:3 and 3:4 unknown", () => {
-		for (const ratio of ["1:1", "16:9", "9:16"])
-			expect(cellVerdict("h3-max", { resolution: "1080p", aspect_ratio: ratio }).state).toBe(
-				"offered",
-			);
-		for (const ratio of ["4:3", "3:4"])
-			expect(cellVerdict("h3-max", { resolution: "1080p", aspect_ratio: ratio })).toMatchObject({
-				state: "unknown",
-				question: 11,
-			});
+	test("H3 Max and MAGI-2 use the selected tier when only another ratio has stated dimensions", () => {
+		for (const model of ["h3-max", "magi-2"])
+			for (const ratio of ["1:1", "16:9", "9:16", "4:3", "3:4"])
+				expect(cellVerdict(model, { resolution: "1080p", aspect_ratio: ratio }).state).toBe(
+					"offered",
+				);
 	});
 	test("an over-cap cell is held with the envelope only on a stated frame, otherwise unknown", () => {
 		expect(cellVerdict("veo3.1-lite", { resolution: "4k", aspect_ratio: "16:9" }).state).toBe(

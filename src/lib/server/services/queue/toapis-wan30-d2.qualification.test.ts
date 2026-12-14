@@ -76,11 +76,11 @@ const textRequest = (model: string, options: Record<string, unknown>) => ({
 	retryLimit: 0,
 	acceptUnknown: false,
 });
-// The composer's starting values (G16): 1080p at 4:3, 5 s, audio on, watermark off, rewriting on.
+// The composer's starting values (G16): 1080p at 16:9, 5 s, audio on, watermark off, rewriting on.
 const start = {
 	duration: 5,
 	resolution: "1080p",
-	ratio: "4:3",
+	ratio: "16:9",
 	audio: true,
 	watermark: false,
 	prompt_extend: true,
@@ -92,7 +92,7 @@ type Request = ReturnType<typeof textRequest>;
 
 const first = "https://first.example.com/start.jpg?sig=private-first#start";
 const last = "https://last.example.com/end.png?sig=private-last#end";
-const frameOptions = { ...start, resolution: "720p", ratio: "16:9" };
+const frameOptions = { ...start, resolution: "720p" };
 function frameRequest(operation: FrameOperation, model = wan) {
 	const paired = operation === "first-and-last-frame-to-video";
 	const request = textRequest(model, { ...frameOptions, [negativeWire]: `  ${negative}  ` });
@@ -435,7 +435,7 @@ test.each([true, false])(
 			expect(saved).not.toHaveProperty("draft");
 		}
 		expect((await jobs.list())[0]).toMatchObject({ state: "rejected" });
-		expect(posts).toEqual([expect.objectContaining({ ratio: "4:3", disable_nsfw: false })]);
+		expect(posts).toEqual([expect.objectContaining({ ratio: "16:9", disable_nsfw: false })]);
 		expect(await queue.submit("owner", click)).toEqual({ jobId: id });
 		expect(posts).toHaveLength(1);
 		expect(reads).toEqual([]);
@@ -636,7 +636,7 @@ test.each([wan, prime])(
 	},
 );
 
-test("the composer starts on 1080p 4:3, 5 s, audio on, watermark off and rewriting on", () => {
+test("the composer starts on 1080p 16:9, 5 s, audio on, watermark off and rewriting on", () => {
 	for (const target of [wan, prime]) {
 		const row = videoQueueRowFor(key(target) as never);
 		if (!row) throw new Error(`Missing ${target}.`);
@@ -648,8 +648,6 @@ test.each([
 	["adaptive", { ratio: "adaptive" }],
 	["smart duration", { duration: -1 }],
 	["1080p at 21:9", { ratio: "21:9" }],
-	["1080p at 16:9", { ratio: "16:9" }],
-	["1080p at 9:16", { ratio: "9:16" }],
 	["31 seconds", { duration: 31 }],
 	["1 second", { duration: 1 }],
 	["the seconds alias", { duration: undefined, seconds: 5 }],
@@ -678,11 +676,12 @@ test.each([
 	expect(requests).toEqual([]);
 });
 
-test("21:9, 16:9 and 9:16 queue below 1080p", async () => {
+test("Wan queues 1080p portrait and lower-tier widescreen clips", async () => {
 	for (const [ratio, resolution] of [
 		["21:9", "720p"],
 		["16:9", "720p"],
 		["9:16", "480p"],
+		["9:16", "1080p"],
 	] as const) {
 		posts = [];
 		const { id } = await queueOnce(textRequest(wan, { ...start, ratio, resolution }));

@@ -652,7 +652,7 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 				for (const statement of [
 					/ToAPIs retrieves the reference image and the audio reference from their links\./,
 					/WAV or MP3, 2–15 seconds and up to 15 MB, with a separate 100 MiB/,
-					/Siluet expects a 1,280 × 720 clip/,
+					/720p · 16:9 · 1 reference image · 1 audio reference/,
 					/pre-authorizes an estimated token deposit at submission/,
 					/disable_nsfw: false takes effect only for eligible accounts and regions/,
 				])
