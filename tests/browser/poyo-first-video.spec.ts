@@ -19,6 +19,7 @@ import { claimOwner, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import {
 	framesShown,
+	loadSavedVideo,
 	noteShown,
 	playerState,
 	seekThenPlay,
@@ -228,7 +229,7 @@ test("model switch keeps prompt, clears consent, and a Poyo-only owner saves one
 		});
 		const requests = fixture.requests.length;
 		await page.goto(origin + path);
-		const video = page.getByLabel("Saved video playback");
+		const video = await loadSavedVideo(page);
 		await expect(video).toBeVisible();
 		await seekThenPlay(page, video);
 		expect(
@@ -314,14 +315,15 @@ test("H3 Max 1080p 21:9 saves a widescreen clip, reopens offline and downloads i
 			(response) => new URL(response.url()).pathname === `${galleryPath}/media`,
 		);
 		await page.goto(origin + galleryPath);
+		const video = await loadSavedVideo(page);
 		const media = await mediaResponse;
-		expect(media.status()).toBe(200);
+		expect(media.status()).toBe(206);
+		expect(media.headers()["content-range"]).toBe(`bytes 0-${bytes.length - 1}/${bytes.length}`);
 		expect(media.headers()["x-siluet-length"]).toBe(String(bytes.length));
 		expect(await media.body()).toEqual(Buffer.from(bytes));
 		const details = page.locator("p").filter({ has: page.locator("time") });
 		await expect(details).toContainText("MP4 · 5.00 seconds · 2200 × 942");
-		const video = page.getByLabel("Saved video playback");
-		await expect(video).toHaveAttribute("src", /^blob:/);
+		await expect(video).toHaveAttribute("src", /^\/gallery\/[\w-]+\/playback$/);
 		// Probe the fixture’s High Profile, level 4.0 AVC stream.
 		const decodes = await video.evaluate(
 			(element: HTMLVideoElement) => element.canPlayType('video/mp4; codecs="avc1.640028"') !== "",

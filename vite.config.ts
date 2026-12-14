@@ -26,7 +26,7 @@ const groups = [
 	{ name: "forms", test: /@sveltejs\/kit\/.*\/runtime\/app\/forms\// },
 	{
 		name: "media",
-		test: /\/src\/lib\/(components\/media\/private-media\.ts|shared\/gallery\/(image-set|limits|positioned-layers)\.ts)$/,
+		test: /\/src\/lib\/(components\/(media\/private-media\.ts|gallery\/VideoTile\.svelte)|shared\/gallery\/(image-set|limits|positioned-layers)\.ts)$/,
 	},
 	{ name: "gallery", test: /\/src\/routes\/gallery\// },
 ];
@@ -40,6 +40,7 @@ export default defineConfig({
 		refuseStorageAliases(),
 		sveltekit({
 			adapter: bunAdapter,
+			serviceWorker: { register: false },
 			// Pages render dynamically, so SvelteKit adds a per-response nonce for its own
 			// inline scripts and styles. The hook adds frame, sniffing and referrer headers.
 			csp: {

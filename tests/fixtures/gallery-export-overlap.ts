@@ -5,8 +5,8 @@ import sharp from "sharp";
 
 const dir = process.env.SILUET_DATA_DIR;
 if (dir && process.argv[2] === "--serve") {
-	sharp.queue.on("change", (queued: number) => {
-		if (!queued) return;
+	// A worker can take the job before sharp reports the queue length.
+	sharp.queue.on("change", () => {
 		const folder = `${dir}/exports`;
 		if (!existsSync(folder) || existsSync(`${dir}/copy-at-verify`)) return;
 		const part = readdirSync(folder).find((name) => name.endsWith(".part"));

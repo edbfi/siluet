@@ -14,6 +14,7 @@ import { h264Aac } from "../fixtures/video/mp4-boxes";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
+import { loadSavedVideo } from "./saved-video-playback";
 import { test } from "./studio-test";
 
 const model = "kling-v3";
@@ -275,7 +276,7 @@ test("ToAPIs kling-v3 queues one text-to-video task on its legacy reply and reop
 		expect(await replay.json()).toEqual({ jobId });
 		fixture.stop();
 		await page.goto(gallery);
-		await expect(page.getByLabel("Saved video playback")).toBeVisible();
+		await expect(await loadSavedVideo(page)).toBeVisible();
 		const downloading = page.waitForEvent("download");
 		await page.getByRole("link", { name: "Download video", exact: true }).click();
 		const file = await downloading;

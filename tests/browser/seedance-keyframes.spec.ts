@@ -9,7 +9,7 @@ import { seedanceProvider } from "../fixtures/seedance-provider";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
-import { seekThenPlay } from "./saved-video-playback";
+import { loadSavedVideo, seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
 
 // Two signed frames on one host. Nothing may read either URL.
@@ -187,7 +187,7 @@ test("URL keyframes review by keyboard, queue once, save automatically and reope
 		}
 		server = await startStudio(directory, port, false, fixture.env);
 		await page.goto(`${origin}/gallery/${jobId}`);
-		const video = page.getByLabel("Saved video playback");
+		const video = await loadSavedVideo(page);
 		await expect(video).toBeVisible();
 		await seekThenPlay(page, video);
 		const [file] = await Promise.all([

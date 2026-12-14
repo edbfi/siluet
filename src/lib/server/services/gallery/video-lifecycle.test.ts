@@ -1,8 +1,10 @@
 import { expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import * as fs from "node:fs/promises";
+import { chmod, mkdir, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { sql } from "drizzle-orm";
+import sharp from "sharp";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import {
 	box,
@@ -18,6 +20,8 @@ import { createJobTracking } from "../jobs/tracking";
 import { downloadVideo, type VideoDelivery } from "../video-media/download";
 import { createAutoSave } from "./auto-save";
 import { createGallery } from "./gallery";
+import { savedMedia } from "./media-route";
+import { createSlots } from "./slots";
 
 const sample = h264Aac();
 const digest = createHash("sha256").update(sample).digest("hex");
@@ -482,4 +486,260 @@ test("Poyo single video saves automatically through the structural verifier", as
 		await db.close();
 		await rm(directory, { recursive: true, force: true });
 	}
+});
+
+test("one re-encoded poster is bound to the saved video, survives restart, and leaves on Remove", async () => {
+	await withRuntime(async ({ queue, idle, db, directory, gallery, autoSave }) => {
+		await queue("clip");
+		await idle();
+		const revision = (await gallery.get("clip"))?.revision;
+		expect(revision).toMatch(/^[a-f0-9]{64}$/);
+		if (!revision) throw new Error("Missing video revision");
+		const jpeg = await sharp({
+			create: { width: 640, height: 480, channels: 3, background: "#0856a8" },
+		})
+			.jpeg()
+			.toBuffer();
+		const signal = new AbortController().signal;
+		const post = (rev: string, data = jpeg) =>
+			gallery.savePoster("clip", rev, "image/jpeg", data, signal);
+		// Reject stale and duplicate posts before sending a frame to the shared decoder.
+		expect(await post("0".repeat(64), Buffer.alloc(0))).toBe(false);
+		expect(await post(revision, Buffer.alloc(0))).toBeNull();
+		expect(await gallery.poster("clip")).toBeNull();
+		expect(await post(revision)).toBe(true);
+		const poster = await gallery.poster("clip");
+		if (!poster) throw new Error("Expected a poster");
+		expect(await sharp(poster).metadata()).toMatchObject({
+			width: 640,
+			height: 480,
+			format: "webp",
+		});
+		expect(await post(revision, Buffer.alloc(0))).toBe(false);
+		expect((await gallery.get("clip"))?.revision).toBe(revision);
+		expect((await gallery.list())[0].revision).toBeUndefined();
+		expect((await gallery.list())[0].poster).toBe(true);
+		const files = async () => (await readdir(directory)).filter((x) => x.startsWith("poster-"));
+		const [name] = await files();
+		expect(name).toBeTruthy();
+		expect((await stat(join(directory, name))).mode & 0o777).toBe(0o600);
+		// A damaged derivative must not prevent a later viewing from repairing it.
+		const damaged = await readFile(join(directory, name));
+		// Preserve the WebP header and length while corrupting the compressed frame.
+		damaged.fill(0, Math.floor(damaged.length / 2));
+		await writeFile(join(directory, name), damaged);
+		expect(await gallery.poster("clip")).toBeNull();
+		expect((await gallery.get("clip"))?.poster).toBeUndefined();
+		expect(await post(revision)).toBe(true);
+		// Metadata repair does not replace the saved revision. A poster read must not do that repair.
+		const original = (await readdir(directory)).find((name) => /^gallery-[a-f0-9]{64}$/.test(name));
+		if (!original) throw new Error("Missing original");
+		await chmod(join(directory, original), 0o400);
+		expect(await gallery.poster("clip")).toBeNull();
+		const orphan = name.replace(revision, "0".repeat(64));
+		await writeFile(join(directory, orphan), poster);
+		await writeFile(join(directory, `${name}.part`), poster);
+		const restarted = createGallery(db);
+		{
+			using _remove = spyOn(fs, "rm").mockRejectedValueOnce(new Error("poster busy"));
+			await restarted.recover();
+			expect((await restarted.get("clip"))?.available).toBe(true);
+			expect(await files()).toHaveLength(2);
+		}
+		await restarted.recover();
+		expect(await files()).toEqual([name]);
+		expect(await restarted.poster("clip")).toEqual(poster);
+		await restarted.remove("clip");
+		expect(await restarted.poster("clip")).toBeNull();
+		expect(await post(revision)).toBe(false);
+		expect(await files()).toEqual([]);
+		expect(await autoSave.retry("clip")).toBe(true);
+		await idle();
+		const fresh = (await restarted.get("clip"))?.revision;
+		expect(fresh).toBeTruthy();
+		expect(fresh).not.toBe(revision);
+		expect(await post(revision)).toBe(false);
+		expect(await restarted.poster("clip")).toBeNull();
+	});
+});
+
+test("a poster waiting on the shared decoder cannot publish after removal", async () => {
+	await withRuntime(async ({ queue, idle, db }) => {
+		await queue("clip");
+		await idle();
+		const verification = createSlots(1);
+		const gallery = createGallery(db, { verification });
+		const rev = (await gallery.get("clip"))?.revision;
+		if (!rev) throw new Error("Missing video revision");
+		const source = await sharp({
+			create: { width: 64, height: 48, channels: 3, background: "#090" },
+		})
+			.webp()
+			.toBuffer();
+		const signal = new AbortController().signal;
+		const release = await verification.take(signal);
+		const saving = gallery.savePoster("clip", rev, "image/webp", source, signal);
+		await gallery.remove("clip");
+		release();
+		expect(await saving).toBe(false);
+		expect(await gallery.poster("clip")).toBeNull();
+		expect(verification.held()).toBe(0);
+	});
+});
+
+test("a poster read error leaves the original available for viewing and export", async () => {
+	await withRuntime(async ({ queue, idle, directory, gallery }) => {
+		await queue("clip");
+		await idle();
+		const revision = (await gallery.get("clip"))?.revision;
+		if (!revision) throw new Error("Missing revision.");
+		const frame = await sharp({
+			create: { width: 80, height: 60, channels: 3, background: "#0856a8" },
+		})
+			.webp()
+			.toBuffer();
+		expect(
+			await gallery.savePoster("clip", revision, "image/webp", frame, new AbortController().signal),
+		).toBe(true);
+		const handle = await open(directory);
+		await handle.close();
+		const proto = Object.getPrototypeOf(handle) as typeof handle;
+		using _read = spyOn(proto, "read").mockRejectedValueOnce(new Error("poster read failed"));
+		expect(await gallery.get("clip")).toMatchObject({ available: true, revision });
+		expect(await gallery.poster("clip")).toBeTruthy();
+	});
+});
+
+test("aborting a seek stops metadata repair without losing the saved clip", async () => {
+	await withRuntime(async ({ queue, idle, directory, gallery }) => {
+		await queue("clip");
+		await idle();
+		const name = (await readdir(directory)).find((name) => /^gallery-[a-f0-9]{64}$/.test(name));
+		if (!name) throw new Error("Missing clip.");
+		await chmod(join(directory, name), 0o400);
+		const handle = await open(directory);
+		await handle.close();
+		const proto = Object.getPrototypeOf(handle) as typeof handle;
+		const read = proto.read;
+		const cancel = new AbortController();
+		using _read = spyOn(proto, "read").mockImplementationOnce(async function (
+			this: typeof handle,
+			...args: unknown[]
+		) {
+			const result = await Reflect.apply(read, this, args);
+			cancel.abort();
+			return result;
+		});
+		const origin = new URL("http://studio.test");
+		const url = new URL("/gallery/clip/media", origin);
+		const seek = (signal?: AbortSignal) =>
+			savedMedia(
+				{ gallery, origin },
+				"clip",
+				url,
+				new Request(url, { headers: { Range: "bytes=0-127" }, signal }),
+			);
+		await expect(seek(cancel.signal)).rejects.toMatchObject({ status: 503 });
+		expect(Buffer.from(await (await seek()).arrayBuffer())).toEqual(sample.subarray(0, 128));
+	});
+});
+
+test("a mounted player cannot seek into a same-size replacement of its clip", async () => {
+	let bytes = sample;
+	await withRuntime(
+		async ({ queue, idle, gallery, autoSave }) => {
+			await queue("clip");
+			await idle();
+			const origin = new URL("http://studio.test");
+			const url = new URL("/gallery/clip/media", origin);
+			const read = (revision: string) =>
+				savedMedia(
+					{ gallery, origin },
+					"clip",
+					url,
+					new Request(url, {
+						headers: {
+							Range: "bytes=0-127",
+							"x-siluet-revision": revision,
+						},
+					}),
+				);
+			const old = (await gallery.get("clip"))?.revision;
+			if (!old) throw new Error("Missing revision.");
+			expect(Buffer.from(await (await read(old)).arrayBuffer())).toEqual(sample.subarray(0, 128));
+			await gallery.remove("clip");
+			bytes = setField(sample, "moov/mvhd", 4, 17);
+			expect(bytes.length).toBe(sample.length);
+			expect(bytes).not.toEqual(sample);
+			expect(await autoSave.retry("clip")).toBe(true);
+			await idle();
+			const next = (await gallery.get("clip"))?.revision;
+			if (!next) throw new Error("Missing replacement.");
+			expect(next).not.toBe(old);
+			await expect(read(old)).rejects.toMatchObject({ status: 404 });
+			expect(Buffer.from(await (await read(next)).arrayBuffer())).toEqual(bytes.subarray(0, 128));
+		},
+		async (_source, path) => {
+			await writeFile(path, bytes, { flag: "wx", mode: 0o600 });
+			return { size: bytes.length, digest: createHash("sha256").update(bytes).digest("hex") };
+		},
+	);
+});
+
+test("Download again retires the unavailable clip's poster before its revision is forgotten", async () => {
+	await withRuntime(async ({ queue, idle, directory, gallery, autoSave }) => {
+		await queue("clip");
+		await idle();
+		const old = (await gallery.get("clip"))?.revision;
+		if (!old) throw new Error("Missing revision.");
+		const frame = await sharp({
+			create: { width: 64, height: 48, channels: 3, background: "#ff0" },
+		})
+			.webp()
+			.toBuffer();
+		expect(
+			await gallery.savePoster("clip", old, "image/webp", frame, new AbortController().signal),
+		).toBe(true);
+		const files = await readdir(directory);
+		expect(files).toContain(`poster-${old}`);
+		const clip = files.find((name) => /^gallery-[a-f0-9]{64}$/.test(name));
+		if (!clip) throw new Error("Missing original.");
+		await rm(join(directory, clip));
+		expect((await gallery.get("clip"))?.available).toBe(false);
+		expect(await autoSave.retry("clip")).toBe(true);
+		expect(await readdir(directory)).not.toContain(`poster-${old}`);
+		await idle();
+		expect((await gallery.get("clip"))?.available).toBe(true);
+	});
+});
+
+test("failed poster cleanup does not block Remove or Download again", async () => {
+	await withRuntime(async ({ queue, idle, directory, gallery, autoSave }) => {
+		await queue("clip");
+		await idle();
+		const old = (await gallery.get("clip"))?.revision;
+		if (!old) throw new Error("Missing revision.");
+		const path = join(directory, `poster-${old}`);
+		await writeFile(path, "damaged");
+		{
+			using _remove = spyOn(fs, "rm").mockRejectedValueOnce(new Error("poster busy"));
+			await gallery.remove("clip");
+		}
+		expect(await gallery.get("clip")).toBeNull();
+		expect(await readdir(directory)).toContain(`poster-${old}`);
+		await gallery.recover();
+		expect(await readdir(directory)).not.toContain(`poster-${old}`);
+		expect(await autoSave.retry("clip")).toBe(true);
+		await idle();
+		const revision = (await gallery.get("clip"))?.revision;
+		if (!revision) throw new Error("Missing replacement.");
+		const clip = (await readdir(directory)).find((name) => /^gallery-[a-f0-9]{64}$/.test(name));
+		if (!clip) throw new Error("Missing original.");
+		await mkdir(join(directory, `poster-${revision}`));
+		await rm(join(directory, clip));
+		expect((await gallery.get("clip"))?.available).toBe(false);
+		expect(await autoSave.retry("clip")).toBe(true);
+		await idle();
+		expect((await gallery.get("clip"))?.available).toBe(true);
+	});
 });

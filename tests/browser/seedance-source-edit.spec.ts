@@ -14,7 +14,7 @@ import { seedanceProvider } from "../fixtures/seedance-provider";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
-import { seekThenPlay } from "./saved-video-playback";
+import { loadSavedVideo, seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
 
 // One signed source clip on a maximal 63-character DNS label. Nothing may read or resolve it.
@@ -188,7 +188,7 @@ test("a source-video edit reviews by keyboard, queues once, saves automatically 
 		}
 		server = await startStudio(directory, port, false, env);
 		await page.goto(`${origin}/gallery/${jobId}`);
-		const video = page.getByLabel("Saved video playback");
+		const video = await loadSavedVideo(page);
 		await expect(video).toBeVisible();
 		await seekThenPlay(page, video);
 		const [file] = await Promise.all([

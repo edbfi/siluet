@@ -1,54 +1,71 @@
 <script lang="ts">
 import type { Attachment } from "svelte/attachments";
-import { privateSource } from "#lib/components/media/private-media.ts";
+import { capturePoster } from "./capture-poster";
 import { meta, viewer } from "./gallery-styles";
 import { type PlaybackIssue, playability } from "./playability";
+import { videoSource } from "./video-source";
 
 let {
 	src,
-	hevc,
+	clip,
 	unavailable,
 }: {
 	src: string;
-	hevc: boolean;
+	clip: { revision?: string; size: number; poster?: boolean; codec?: string };
 	unavailable: () => void;
 } = $props();
 
+const hevc = $derived(clip.codec === "hevc-main10");
+let opened = $state(false);
 let issue = $state<PlaybackIssue>(null);
 const attach: Attachment<HTMLVideoElement> = (video) => {
+	const { revision } = clip;
+	if (!revision) return;
 	// Probe Main 10 before reserving a private read. A positive or inconclusive
 	// answer still needs an actual picture from this file.
 	if (hevc && video.canPlayType('video/mp4; codecs="hvc1.2.4.L120.90"') === "") {
 		issue = "failed";
 		return;
 	}
-	if (hevc) video.setAttribute("disableremoteplayback", "");
+	video.setAttribute("disableremoteplayback", "");
 	const detach = playability((value) => {
 		issue = value;
 	})(video);
-	const release = privateSource(src, "video/mp4", "video", { failed: unavailable })(video);
+	const release = videoSource(video, src, clip.size, unavailable, revision);
+	const cancel = clip.poster ? undefined : capturePoster(video, src, revision);
 	return () => {
+		cancel?.();
 		detach?.();
-		release?.();
-		if (hevc) video.load();
+		release();
 	};
 };
 </script>
 
-<!-- A failed HEVC player unmounts once, releasing its blob and read budget.
-	 A slow first frame leaves both players mounted so the next frame can clear the note. -->
-{#if !hevc || issue !== "failed"}
-	<!-- svelte-ignore a11y_media_has_caption (Creator-generated media has no caption source.) -->
-	<!-- biome-ignore lint/a11y/useMediaCaption: Creator-generated media has no caption source. -->
-	<video
-		controls
-		playsinline
-		preload="metadata"
-		aria-label="Saved video playback"
-		class={viewer}
-		{@attach attach}
-	></video>
+<svelte:window
+	onpagehide={() => {
+		opened = false;
+		issue = null;
+	}}
+/>
+
+{#if !opened}
+	<div><button type="button" onclick={() => (opened = true)}>Load video</button></div>
+{:else}
+	<!-- A failed HEVC player unmounts once, releasing its source and read budget.
+		 A slow first frame leaves both players mounted so the next frame can clear the note. -->
+	{#if !hevc || issue !== "failed"}
+		<!-- svelte-ignore a11y_media_has_caption (Creator-generated media has no caption source.) -->
+		<!-- biome-ignore lint/a11y/useMediaCaption: Creator-generated media has no caption source. -->
+		<video
+			controls
+			playsinline
+			preload="metadata"
+			aria-label="Saved video playback"
+			class={viewer}
+			{@attach attach}
+		></video>
+	{/if}
+	<p class={meta} role="status">
+		{issue ? "This browser can't play this video. Download it to open it in another player." : ""}
+	</p>
 {/if}
-<p class={meta} role="status">
-	{issue ? "This browser can't play this video. Download it to open it in another player." : ""}
-</p>

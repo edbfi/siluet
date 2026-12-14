@@ -28,7 +28,7 @@ import {
 } from "./flash-mp4";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
-import { seekThenPlay } from "./saved-video-playback";
+import { loadSavedVideo, seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
 
 const build = process.env.SILUET_MP4_FIXTURE_BUILD;
@@ -217,7 +217,7 @@ async function checkRecords(directory: string, jobId: string, ...sizes: number[]
 
 async function offlineOriginal(page: Page, gallery: string, result: Buffer) {
 	await page.goto(gallery);
-	const video = page.getByLabel("Saved video playback");
+	const video = await loadSavedVideo(page);
 	await expect(video).toBeVisible();
 	if ((await seekThenPlay(page, video)) === false)
 		test.info().annotations.push({

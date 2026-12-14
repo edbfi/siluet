@@ -1,6 +1,7 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { galleryImageLimits } from "#lib/shared/gallery/limits.ts";
 import { setSessionClient } from "#lib/shared/owner/session-client.ts";
+import { videoSource } from "../gallery/video-source";
 import {
 	downloadCap,
 	downloadPrivate,
@@ -11,6 +12,7 @@ import {
 	privateSource,
 	readCap,
 	readPrivate,
+	readVideoRange,
 } from "./private-media";
 
 // The tab's media limits ([browser key sessions](../../../../docs/SPEC-browser-key.md#media)):
@@ -1423,4 +1425,127 @@ test("a denied writable file cancels the private response", async () => {
 	await deliver(fileUrl);
 	expect(await result).toBeInstanceOf(Error);
 	expect(cancelled).toBe(true);
+});
+
+test("playback requests a bounded window with the original session, including after a seek", async () => {
+	const signal = new AbortController().signal;
+	const seek = 10 * MiB;
+	const size = 14 * MiB;
+	const headers = {
+		"Content-Type": "video/mp4",
+		"Content-Range": `bytes ${seek}-${seek + MiB - 1}/${size}`,
+		"X-Siluet-Length": String(MiB),
+	};
+	responses.set("clip", new Response(bytes.subarray(0, MiB), { status: 206, headers }));
+	const result = readVideoRange("clip", size, `bytes=${seek}-`, signal, "fixture-revision");
+	await tick();
+	const { init } = calls[0];
+	expect(new Headers(init.headers).get("range")).toBe(`bytes=${seek}-${seek + MiB - 1}`);
+	expect(new Headers(init.headers).get("x-siluet-revision")).toBe("fixture-revision");
+	expect(init.siluetSession).toBe("s1");
+	expect(init.cache).toBe("no-store");
+	await deliver("clip");
+	const { blob, start, last, size: total } = await result;
+	expect(blob).toHaveProperty("size", MiB);
+	expect([start, last, total]).toEqual([seek, size - 1, size]);
+});
+
+test("a player can request the tail without fetching the whole video", async () => {
+	const signal = new AbortController().signal;
+	responses.set(
+		"tail",
+		new Response("end", {
+			status: 206,
+			headers: {
+				"Content-Type": "video/mp4",
+				"Content-Range": "bytes 7-9/10",
+				"X-Siluet-Length": "3",
+			},
+		}),
+	);
+	const result = readVideoRange("tail", 10, "bytes=-3", signal, "fixture-revision").catch(
+		(error: unknown) => error,
+	);
+	await tick();
+	await deliver("tail");
+	expect(await result).toMatchObject({ start: 7, last: 9, size: 10 });
+	expect(new Headers(calls[0].init.headers).get("range")).toBe("bytes=7-9");
+});
+
+test("playback rejects mismatched partial responses", async () => {
+	const signal = new AbortController().signal;
+	const headers = {
+		"Content-Type": "video/mp4",
+		"Content-Range": "bytes 8-9/10",
+		"X-Siluet-Length": "2",
+	};
+	for (const [i, [body, init]] of (
+		[
+			["ab", { status: 200, headers }],
+			["ab", { status: 206, headers: { ...headers, "Content-Type": "text/plain" } }],
+			["ab", { status: 206, headers: { ...headers, "Content-Range": "bytes 0-1/10" } }],
+			["a", { status: 206, headers: { ...headers, "X-Siluet-Length": "1" } }],
+			["a", { status: 206, headers }],
+			["abc", { status: 206, headers }],
+		] as const
+	).entries()) {
+		const key = String(i);
+		responses.set(key, new Response(body, init));
+		const result = readVideoRange(key, 10, "bytes=8-9", signal, "fixture-revision").catch(
+			(error: unknown) => error,
+		);
+		await tick();
+		await deliver(key);
+		expect(await result).toBeInstanceOf(Error);
+	}
+});
+
+test("playback rejects malformed and out-of-bounds requests without fetching", async () => {
+	const signal = new AbortController().signal;
+	for (const range of ["bytes=1-2,4-5", "bytes=10-"]) {
+		await expect(readVideoRange("clip", 10, range, signal, "fixture-revision")).rejects.toThrow();
+	}
+	session = null;
+	await expect(
+		readVideoRange("clip", 10, "bytes=0-", signal, "fixture-revision"),
+	).rejects.toThrow();
+	expect(calls).toHaveLength(0);
+});
+
+test("a playback request waiting behind four reads leaves the queue on cancellation", async () => {
+	const current = new AbortController();
+	const first = Array.from({ length: 4 }, (_, i) =>
+		readPrivate(String(i), "image/png", "image", current.signal),
+	);
+	const waiting = new AbortController();
+	const result = readVideoRange("clip", 10, "bytes=0-1", waiting.signal, "fixture-revision").catch(
+		(error: unknown) => error,
+	);
+	await tick();
+	expect(calls).toHaveLength(4);
+	waiting.abort();
+	expect(await result).toBeInstanceOf(Error);
+	await drain();
+	await Promise.all(first);
+	expect(calls).toHaveLength(4);
+});
+
+test("the direct blob player resets its decoder after unmount revokes its source", async () => {
+	const resets: string[] = [];
+	const video = {
+		src: "",
+		removeAttribute() {
+			video.src = "";
+		},
+		load() {
+			resets.push(video.src);
+		},
+	};
+	const stop = videoSource(video as never, "clip", 1, () => {}, "fixture-revision");
+	await tick();
+	await deliver("clip");
+	expect(video.src).toMatch(/^blob:/);
+	stop?.();
+	expect(resets).toEqual([""]);
+	expect(new Headers(calls[0].init.headers).get("x-siluet-revision")).toBe("fixture-revision");
 });

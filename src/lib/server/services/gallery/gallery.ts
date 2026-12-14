@@ -5,7 +5,7 @@ import type { OpenedImage } from "./image-response";
 import { originalExports } from "./original-export";
 import { createSlots } from "./slots";
 import { galleryStorage } from "./storage";
-import { encodeThumbnail } from "./thumbnail";
+import { encodePoster, encodeThumbnail } from "./thumbnail";
 
 /** Image buffers the Gallery route holds at once, from read to the end of each response (D5). */
 const imageReads = 2;
@@ -35,6 +35,22 @@ export function createGallery(
 		},
 		exportOriginal: exports.exportOriginal,
 		openVideo: storage.openVideo,
+		poster: storage.poster,
+		async savePoster(
+			id: string,
+			revision: string,
+			mime: string,
+			bytes: Buffer,
+			signal: AbortSignal,
+		) {
+			if (!(await storage.needsPoster(id, revision))) return false;
+			const poster = await verification.run(signal, () =>
+				encodePoster(bytes, mime).catch(() => null),
+			);
+			signal.throwIfAborted();
+			if (!poster) return null;
+			return storage.savePoster(id, revision, poster, signal);
+		},
 		get: storage.get,
 		series: storage.series,
 		list: storage.list,

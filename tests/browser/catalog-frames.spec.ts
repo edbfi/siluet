@@ -15,7 +15,7 @@ import { h3MaxShape } from "../fixtures/video/real-clips";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
-import { seekThenPlay } from "./saved-video-playback";
+import { loadSavedVideo, seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
 
 type Studio = Awaited<ReturnType<typeof startStudio>>;
@@ -97,7 +97,7 @@ async function removePoyoKey(page: Page, origin: string) {
 
 async function expectOfflineGallery(page: Page, gallery: string, bytes: Uint8Array<ArrayBuffer>) {
 	await page.goto(gallery);
-	const video = page.getByLabel("Saved video playback");
+	const video = await loadSavedVideo(page);
 	await expect(video).toBeVisible();
 	await seekThenPlay(page, video);
 	const downloading = page.waitForEvent("download");
@@ -211,7 +211,7 @@ async function frameJourney(
 		server = await startStudio(directory, port, false, fixture.env);
 		await removePoyoKey(page, origin);
 		await page.goto(origin + path);
-		const video = page.getByLabel("Saved video playback");
+		const video = await loadSavedVideo(page);
 		await expect(video).toBeVisible();
 		await seekThenPlay(page, video);
 		expect(
@@ -309,7 +309,7 @@ test("Seedance 2.5 Flash first and last frame after the D4 acknowledgement: auto
 			form: { provider: "poyo" },
 		});
 		await page.goto(origin + path);
-		const video = page.getByLabel("Saved video playback");
+		const video = await loadSavedVideo(page);
 		await expect(video).toBeVisible();
 		await seekThenPlay(page, video);
 		expect(sent).toEqual([
@@ -387,7 +387,7 @@ test("a frame-only model, Wan 3.0 image-to-video, animates a still with a blank 
 			form: { provider: "poyo" },
 		});
 		await page.goto(origin + path);
-		const video = page.getByLabel("Saved video playback");
+		const video = await loadSavedVideo(page);
 		await expect(video).toBeVisible();
 		await seekThenPlay(page, video);
 		expect(sent).toEqual([

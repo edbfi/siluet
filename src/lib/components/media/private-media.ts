@@ -1,10 +1,11 @@
 import type { Attachment } from "svelte/attachments";
 import { largestImageBytes, thumbnailByteLimit } from "#lib/shared/gallery/limits.ts";
+import { byteRange } from "#lib/shared/media/range.ts";
 import type { SessionInit } from "#lib/shared/owner/authenticated-fetch.ts";
 import { sessionClient } from "#lib/shared/owner/session-client.ts";
 
 /**
- * Private media reaches the page only as bearer-fetched blobs, never as a URL another page
+ * Private media reaches the page only through authenticated reads, never as a URL another page
  * could open ([browser key sessions](../../../../docs/SPEC-browser-key.md#media)).
  */
 const MiB = 1024 * 1024;
@@ -34,6 +35,7 @@ export const downloadCap = readCap - largestKind;
 /** A download link outlives its click long enough for the browser to start saving. */
 const downloadMs = 60000;
 
+export const revisionHeader = "x-siluet-revision";
 export class MediaUnavailable extends Error {}
 class MissingFile extends MediaUnavailable {}
 const readError = () => new TypeError("The file could not be read.");
@@ -240,7 +242,11 @@ function declaredLength(headers: Headers) {
 
 /** Only images reserve their saved size before headers. A chosen file of any kind
  * must still match its saved size before the writer starts. */
-type Share = { bytes: number; saved?: number };
+type Share = {
+	bytes: number;
+	saved?: number;
+	segment?: { revision: string; request: string; range: string; length: number };
+};
 function shareOf(kind: MediaKind, size: number | undefined): Share {
 	const limit = mediaLimits[kind];
 	if (size === undefined || !Number.isSafeInteger(size) || size < 0 || size > limit)
@@ -274,31 +280,40 @@ async function read(
 		const init: SessionInit = { signal, cache: "no-store", siluetSession: session };
 		// A tab can outlive a removal or replacement in another window. Only reattach a
 		// retained thumbnail after the server confirms the exact saved revision.
-		if (holder?.blob && holder.revision) init.headers = { "x-siluet-revision": holder.revision };
+		if (holder?.revision && (holder.blob || kind === "video"))
+			init.headers = { [revisionHeader]: holder.revision };
+		const { segment } = share;
+		if (segment) init.headers = { Range: segment.request, [revisionHeader]: segment.revision };
 		const response = await fetch(src, init);
 		if (
 			response.status === 204 &&
 			holder?.blob &&
 			holder.revision &&
-			response.headers.get("x-siluet-revision") === holder.revision
+			response.headers.get(revisionHeader) === holder.revision
 		)
 			return holder.blob;
 		if (kind === "thumbnail" && holder && !signal.aborted) {
 			holder.blob = null;
-			holder.revision = response.headers.get("x-siluet-revision") ?? undefined;
+			holder.revision = response.headers.get(revisionHeader) ?? undefined;
 			released();
 		}
 		if (response.status === 404 || response.status === 410) throw new MissingFile();
 		if (!response.ok || !response.body) throw readError();
 		const body = response.body;
+		const cancel = () => body.cancel().catch(() => {});
+		const type = response.headers.get("content-type");
 		const limit = mediaLimits[kind];
 		const declared = declaredLength(response.headers);
 		if (
 			declared > limit ||
-			(kind === "thumbnail" &&
-				response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "image/webp")
+			(segment &&
+				(response.status !== 206 ||
+					declared !== segment.length ||
+					response.headers.get("content-range") !== segment.range ||
+					type !== mime)) ||
+			(kind === "thumbnail" && type?.split(";")[0].trim().toLowerCase() !== "image/webp")
 		) {
-			await body.cancel().catch(() => {});
+			await cancel();
 			throw new MediaUnavailable();
 		}
 		// A file of unknown or malformed length may use the kind's whole limit.
@@ -308,12 +323,10 @@ async function read(
 			// take more than the share, so it fails as a read the owner can retry.
 			if (
 				file
-					? response.status !== 200 ||
-						declared !== share.saved ||
-						response.headers.get("content-type") !== mime
+					? response.status !== 200 || declared !== share.saved || type !== mime
 					: share.saved !== undefined && !(declared <= share.saved)
 			) {
-				await body.cancel().catch(() => {});
+				await cancel();
 				throw readError();
 			}
 			// Keep only the declared size.
@@ -324,7 +337,7 @@ async function read(
 		try {
 			await reserve(expected, holder, signal);
 		} catch (error) {
-			await body.cancel().catch(() => {});
+			await cancel();
 			throw error;
 		}
 		reservation = expected;
@@ -332,7 +345,7 @@ async function read(
 			// The server checks SHA-256. Only close the browser's temporary file on an exact
 			// byte count. pipeTo aborts the write on cancellation, truncation or stream errors.
 			const sink = await file.createWritable().catch((error) => {
-				void body.cancel().catch(() => {});
+				void cancel();
 				throw error;
 			});
 			let left = expected;
@@ -397,6 +410,30 @@ export async function readPrivate(
 	return read(src, mime, kind, signal, holder, session) as Promise<Blob>;
 }
 
+/** One seek or continuation, bounded even when the player requests the rest of the file. */
+export async function readVideoRange(
+	src: string,
+	size: number,
+	request: string,
+	signal: AbortSignal,
+	revision: string,
+) {
+	const session = currentSession();
+	if (!session || !Number.isSafeInteger(size) || size <= 0) throw new MediaUnavailable();
+	const requested = byteRange(request, size);
+	if (!requested || requested === "unsatisfiable") throw new MediaUnavailable();
+	const [start, last] = requested;
+	const end = Math.min(start + MiB - 1, last);
+	const range = `bytes ${start}-${end}/${size}`;
+	await slot(signal);
+	const blob = await read(src, "video/mp4", "video", signal, null, session, {
+		bytes: 0,
+		segment: { revision, request: `bytes=${start}-${end}`, range, length: end - start + 1 },
+	});
+	signal.throwIfAborted();
+	return { blob, start, last, size };
+}
+
 /**
  * Show a private file in an `<img>` or `<video>`, loading thumbnails only while visible. Its object URL
  * is revoked on unmount or when the tab needs the room for a more recently visible file.
@@ -408,6 +445,7 @@ export function privateSource(
 	on: {
 		failed?: (unavailable: boolean) => void;
 		deferred?: (value: boolean) => void;
+		revision?: string;
 	} = {},
 ): Attachment<HTMLImageElement | HTMLVideoElement> {
 	return (element) => {
@@ -421,6 +459,7 @@ export function privateSource(
 			url = null;
 		}
 		const holder: Holder = {
+			revision: on.revision,
 			src,
 			blob: null,
 			visibleAt: 0,

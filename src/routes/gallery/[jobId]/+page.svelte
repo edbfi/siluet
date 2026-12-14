@@ -102,9 +102,9 @@ function unavailable(permanent = true) {
 		<p role="status">The saved {kind} file is unavailable.</p>
 	{:else if missing === data.image.jobId || failed === source}
 		<p role="status">The saved {kind} could not be opened here. Download it, or reload to retry.</p>
-	{:else if video}
-		{#key data.image.jobId}
-			<SavedVideo src={source} hevc={data.image.codec === "hevc-main10"} {unavailable} />
+	{:else if data.image.revision}
+		{#key data.image.revision}
+			<SavedVideo src={source} clip={data.image} {unavailable} />
 		{/key}
 	{:else if base}
 		<div

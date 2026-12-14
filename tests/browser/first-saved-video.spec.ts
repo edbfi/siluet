@@ -9,14 +9,16 @@ import { videoDefaults } from "../../src/lib/shared/video-studio/seedance";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { seedanceProvider } from "../fixtures/seedance-provider";
-import { h264Aac, undecodableH264Aac } from "../fixtures/video/mp4-boxes";
+import { afterFileType, box, h264Aac, undecodableH264Aac } from "../fixtures/video/mp4-boxes";
 import { seedanceShape } from "../fixtures/video/real-clips";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import {
 	framesShown,
+	loadSavedVideo,
 	noteShown,
+	playAfterSeek,
 	playerState,
 	playsH264,
 	seekThenPlay,
@@ -202,7 +204,7 @@ test("video-only key reviews once, saves one video and reopens its original byte
 			});
 			expect(await (await post("/video/queue", click)).json()).toEqual({ jobId });
 			await page.goto(origin + path);
-			const video = page.getByLabel("Saved video playback");
+			const video = await loadSavedVideo(page);
 			await expect(video).toBeVisible();
 			await seekThenPlay(page, video);
 			// The saved clip's own headers keep it sandboxed and unframeable.
@@ -307,9 +309,9 @@ async function openSavedClip(page: Page, directory: string, bytes: Buffer) {
 		await page.goto(`${origin}/jobs/${jobId}`);
 		await expect(page.getByText("Completed", { exact: true })).toBeVisible({ timeout: 25000 });
 		await page.getByRole("link", { name: "Open saved video" }).click({ timeout: 20000 });
-		const video = page.getByLabel("Saved video playback");
-		// The clip arrives as a blob.
-		await expect(video).toHaveAttribute("src", /^blob:/);
+		const video = await loadSavedVideo(page);
+		// This journey covers the worker-backed native player.
+		await expect(video).toHaveAttribute("src", /^\/gallery\/[\w-]+\/playback$/);
 		await watchNote(video);
 		return { origin, video, close };
 	} catch (error) {
@@ -380,6 +382,190 @@ test("Gallery plays a saved clip this browser decodes to its end with no note", 
 		expect(await framesShown(video), state).toBeGreaterThan(0);
 		expect(await noteShown(video), state).toBe(false);
 	} finally {
+		await opened?.close();
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+// A native player may probe just the first two bytes before requesting a window.
+function expectInitialRange(range: string, size: number) {
+	expect(range).toMatch(/^bytes=0-\d+$/);
+	expect(Number(range.slice("bytes=0-".length))).toBeLessThan(Math.min(size, 1024 * 1024));
+}
+
+test("Gallery private video ranges stay with the requesting tab and survive reload", async ({
+	page,
+}) => {
+	test.setTimeout(80000);
+	const directory = await createOwnerDirectory();
+	// Move the video beyond the first two windows, preserving playable sample offsets.
+	const bytes = afterFileType(h264Aac(), box("free", Buffer.alloc(2 * 1024 * 1024)));
+	const revisions = new Set<string>();
+	const windows = (tab: Page) => {
+		const reads: string[] = [];
+		tab.on("request", (request) => {
+			if (new URL(request.url()).pathname.endsWith("/media")) {
+				reads.push(request.headers().range ?? "whole");
+				revisions.add(request.headers()["x-siluet-revision"]);
+			}
+		});
+		return reads;
+	};
+	const reads = windows(page);
+	const other = await page.context().newPage();
+	const sibling = windows(other);
+	const service = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		fetch: () =>
+			new Response("<!doctype html><video></video>", { headers: { "Content-Type": "text/html" } }),
+	});
+	let opened: Awaited<ReturnType<typeof openSavedClip>> | undefined;
+	try {
+		opened = await openSavedClip(page, directory, bytes);
+		const { video } = opened;
+		const url = page.url();
+		const path = new URL(url).pathname;
+		await expect(video).toHaveAttribute("src", `${path}/playback`);
+		if (await playsH264(video)) {
+			await expect
+				.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState))
+				.toBeGreaterThan(0);
+			await playAfterSeek(video, 0.5);
+		} else {
+			await expect(
+				page.getByText("This browser can't play this video.", { exact: false }),
+			).toBeVisible();
+			await expect(page.getByRole("link", { name: "Download video" })).toBeVisible();
+		}
+		expectInitialRange(reads[0], bytes.length);
+		expect(reads.some((range) => range.endsWith(`-${bytes.length - 1}`))).toBe(true);
+		for (const range of reads) {
+			const [start, end] = range.slice(6).split("-").map(Number);
+			expect(end - start + 1).toBeLessThanOrEqual(1024 * 1024);
+		}
+		expect(await page.evaluate(() => caches.keys())).toEqual([]);
+		const seen = reads.length;
+		// The same host on another port cannot make the owner fetch for its video.
+		await other.goto(service.url.href);
+		expect(
+			await other.locator("video").evaluate(
+				(v: HTMLVideoElement, src) =>
+					new Promise((resolve) => {
+						v.onerror = () => resolve("refused");
+						v.onloadedmetadata = () => resolve("played");
+						v.src = src;
+					}),
+				`${url}/playback`,
+			),
+		).toBe("refused");
+		expect(sibling).toEqual([]);
+		await other.goto(url);
+		await loadSavedVideo(other);
+		await expect.poll(() => sibling.length).toBeGreaterThan(0);
+		expectInitialRange(sibling[0], bytes.length);
+		expect(reads).toHaveLength(seen);
+		await page.reload();
+		await loadSavedVideo(page);
+		await expect.poll(() => reads.length).toBeGreaterThan(seen);
+		expectInitialRange(reads[seen], bytes.length);
+		// An unavailable worker still leaves local, bounded playback and the exact original.
+		await other.addInitScript(() =>
+			Object.defineProperty(navigator, "serviceWorker", { value: undefined }),
+		);
+		await other.reload();
+		await expect(other.getByRole("link", { name: "Download video", exact: true })).toBeVisible();
+		await other.getByRole("button", { name: "Export on this machine" }).click();
+		await expect(other.getByText(/^Exported to /)).toBeVisible();
+		expect(sibling).not.toContain("whole");
+		await expect(other.locator("video")).toHaveCount(0);
+		await expect(await loadSavedVideo(other)).toHaveAttribute("src", /^blob:/);
+		expect(sibling.at(-1)).toBe("whole");
+		// Native seeks, reloads and the no-worker fallback all refer to the displayed revision.
+		expect([...revisions]).toEqual([expect.stringMatching(/^[a-f0-9]{64}$/)]);
+		const download = other.waitForEvent("download");
+		await other.getByRole("link", { name: "Download video" }).click();
+		expect((await readFile(await (await download).path())).equals(bytes)).toBe(true);
+		await other.goto(opened.origin);
+		await other.getByRole("button", { name: "Sign out" }).click();
+		await expect(page).toHaveURL(/\/sign-in/);
+		await expect(page.getByLabel("Saved video playback")).toHaveCount(0);
+	} finally {
+		service.stop(true);
+		await other.close();
+		await opened?.close();
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("Gallery private video ranges abort on leave and never retry a removed original", async ({
+	page,
+}) => {
+	test.setTimeout(60_000);
+	const directory = await createOwnerDirectory();
+	const other = await page.context().newPage();
+	let opened: Awaited<ReturnType<typeof openSavedClip>> | undefined;
+	try {
+		opened = await openSavedClip(page, directory, h264Aac());
+		// Hold this tab's authenticated range just before it reaches the server.
+		await other.addInitScript(() => {
+			const browser: Window = window;
+			const native = browser.fetch;
+			browser.fetch = async (input, init) => {
+				const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+				if (url.pathname.endsWith("/media") && new Headers(init?.headers).has("range")) {
+					const state = document.documentElement.dataset;
+					state.videoRead = "waiting";
+					await new Promise<void>((resolve, reject) => {
+						window.addEventListener("release-video", () => resolve(), { once: true });
+						init?.signal?.addEventListener(
+							"abort",
+							() => {
+								state.videoRead = "aborted";
+								reject(init?.signal?.reason);
+							},
+							{ once: true },
+						);
+					});
+				}
+				return native(input, init);
+			};
+		});
+		const html = other.locator("html");
+		const held = async () => {
+			await other.goto(page.url());
+			await loadSavedVideo(other);
+			await expect(html).toHaveAttribute("data-video-read", "waiting");
+		};
+		await held();
+		await other.evaluate(() =>
+			dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })),
+		);
+		await expect(html).toHaveAttribute("data-video-read", "aborted");
+		await other.evaluate(() =>
+			dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
+		);
+		await expect(other.getByRole("button", { name: "Load video", exact: true })).toBeVisible();
+		await held();
+		await other.getByRole("link", { name: "Back to Gallery" }).click();
+		await expect(html).toHaveAttribute("data-video-read", "aborted");
+		await held();
+		await page.getByRole("link", { name: "Remove from Gallery" }).click();
+		await page.getByRole("button", { name: "Remove from Gallery" }).click();
+		await expect(page).toHaveURL(`${opened.origin}/gallery`);
+		const sent: string[] = [];
+		other.on("request", (request) => {
+			if (new URL(request.url()).pathname.endsWith("/media"))
+				sent.push(request.headers().range ?? "whole");
+		});
+		await other.evaluate(() => window.dispatchEvent(new Event("release-video")));
+		await expect(
+			other.getByText("The saved video could not be opened here.", { exact: false }),
+		).toBeVisible();
+		expect(sent).toHaveLength(1);
+		expectInitialRange(sent[0], h264Aac().length);
+	} finally {
+		await other.close();
 		await opened?.close();
 		await rm(directory, { recursive: true, force: true });
 	}

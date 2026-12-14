@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { FileHandle } from "node:fs/promises";
+import { byteRange } from "../../../shared/media/range";
 import { mediaHeaders } from "../../http/security-headers";
-import { byteRange } from "../media/range";
 export async function videoResponse(
 	request: Request,
 	url: URL,

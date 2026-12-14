@@ -490,7 +490,9 @@ test("retry arms each eligible case and refuses the rest", async () => {
 	};
 	for (const [id, setup] of Object.entries(eligible)) {
 		await insert(id, "completed", setup);
-		expect(await saves.retry(id, now, async (fileId) => fileId === "unavailable"), id).toBe(true);
+		expect(await saves.retry(id, now, async (file) => file.job_id === "unavailable"), id).toBe(
+			true,
+		);
 		expect(await row(id), id).toEqual({
 			save_due: id === "failed" ? later : now,
 			save_hold: null,

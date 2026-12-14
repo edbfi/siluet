@@ -7,6 +7,7 @@ import { wan26LimitClip } from "../fixtures/video/wan26";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
+import { loadSavedVideo } from "./saved-video-playback";
 import { test } from "./studio-test";
 
 const model = "wan2.6";
@@ -227,7 +228,7 @@ test("ToAPIs Wan 2.6 reviews explicit dimensions, queues once and reopens origin
 		expect(replay.ok()).toBe(true);
 		expect(await replay.json()).toEqual({ jobId });
 		await page.goto(gallery);
-		await expect(page.getByLabel("Saved video playback")).toBeVisible();
+		await expect(await loadSavedVideo(page)).toBeVisible();
 		const downloading = page.waitForEvent("download");
 		await page.getByRole("link", { name: "Download video", exact: true }).click();
 		const file = await downloading;

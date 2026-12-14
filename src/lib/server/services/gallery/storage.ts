@@ -30,6 +30,7 @@ import {
 } from "../../db/gallery-staging";
 import { currentCredential } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
+import type { UnavailableFile } from "../../db/save-intent";
 import type { RecordEvent } from "../diagnostics/recorder";
 import type { verifyVideoFile } from "../video-media/verify-video";
 import {
@@ -55,6 +56,14 @@ import {
 	readPositionedText,
 	removePositionedFiles,
 } from "./positioned-storage";
+import {
+	hasPoster,
+	posterFilename,
+	posterName,
+	posterRevision,
+	publishPoster,
+	readPoster,
+} from "./poster-storage";
 import type { verifyImage } from "./verify-image";
 
 /** A publication either saved the result or lost its claim to Remove, a new key or restart. */
@@ -122,17 +131,19 @@ const absent = (error: unknown) =>
 const identity = (s: { dev: bigint; ino: bigint; ctimeNs: bigint }) =>
 	[s.dev, s.ino, s.ctimeNs].join("/");
 
-async function matchesSavedBytes(handle: FileHandle, row: Row) {
+async function matchesSavedBytes(handle: FileHandle, row: Row, signal?: AbortSignal) {
 	const digest = createHash("sha256");
 	const buffer = Buffer.allocUnsafe(65536);
 	let offset = 0;
 	while (offset < row.size) {
+		signal?.throwIfAborted();
 		const { bytesRead } = await handle.read(
 			buffer,
 			0,
 			Math.min(buffer.length, row.size - offset),
 			offset,
 		);
+		signal?.throwIfAborted();
 		if (!bytesRead) return false;
 		digest.update(buffer.subarray(0, bytesRead));
 		offset += bytesRead;
@@ -187,7 +198,12 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 		await update(sql`UPDATE gallery_image SET state='unavailable' WHERE job_id=${row.job_id}
 			AND state='saved' AND saved_at=${row.saved_at} AND digest=${row.digest} AND file_identity IS ${row.file_identity}`);
 	}
-	async function checkedVideo(update: Update, row: Row, metadataOnly = false) {
+	async function checkedVideo(
+		update: Update,
+		row: Row,
+		metadataOnly = false,
+		signal?: AbortSignal,
+	) {
 		try {
 			const handle = await open(
 				pathFor(row.job_id),
@@ -196,13 +212,14 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			let valid = false;
 			try {
 				const stat = await handle.stat({ bigint: true });
+				signal?.throwIfAborted();
 				if (stat.isFile() && stat.size === BigInt(row.size)) {
 					const signature = identity(stat);
 					valid = signature === row.file_identity;
 					if (!valid) {
 						// HEAD cannot read payload. GET or Gallery reconciliation can verify changed metadata.
 						if (metadataOnly) return null;
-						const matches = await matchesSavedBytes(handle, row);
+						const matches = await matchesSavedBytes(handle, row, signal);
 						if (identity(await handle.stat({ bigint: true })) !== signature) {
 							throw new Error("The saved video changed during verification.");
 						}
@@ -446,7 +463,12 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			}
 			if (!available) await markUnavailable(update, row);
 		}
+		const video = available && row.mime === "video/mp4";
+		const poster =
+			video && (detail ? await readPoster(directory, row) : await hasPoster(directory, row));
 		return {
+			...(poster && { poster: true }),
+			...(detail && video && { revision: posterRevision(row) }),
 			jobId: row.job_id,
 			mime: row.mime,
 			savedAt: row.saved_at,
@@ -511,9 +533,15 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 		if (await positionedHeader(tx, row.job_id)) return true;
 		if ((await entry(update, row)).available) return true;
 	}
+	// Retired posters are unreachable by revision. Startup retries leftover files.
+	async function discardPoster(name: string) {
+		await rm(join(directory, name), { force: true }).catch(() => {});
+	}
+
 	async function finishRemoval(tx: Write, row: Row) {
 		const id = row.job_id;
 		verified.delete(id);
+		if (row.mime === "video/mp4") await discardPoster(posterName(row));
 		if (await positionedHeader(tx, id)) {
 			await removePositionedFiles(directory, id);
 			await deletePositionedManifest(tx, id);
@@ -588,7 +616,34 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 		};
 	}
 
+	// A poster must never trigger digest recovery or open the original for reading.
+	async function posterRow(tx: Pick<Write, "get">, id: string) {
+		const row = await tx.get<Row>(rowQuery(id));
+		if (row?.mime !== "video/mp4" || row.state !== "saved") return null;
+		const stat = await lstat(pathFor(id), { bigint: true }).catch(() => null);
+		return stat?.isFile() && stat.size === BigInt(row.size) && identity(stat) === row.file_identity
+			? row
+			: null;
+	}
 	return {
+		poster: (id: string) =>
+			use(async (tx) => {
+				const row = await posterRow(tx, id);
+				return row ? readPoster(directory, row) : null;
+			}),
+		needsPoster: (id: string, revision: string) =>
+			use(async (tx) => {
+				const row = await posterRow(tx, id);
+				return row && posterRevision(row) === revision && !(await readPoster(directory, row));
+			}),
+		savePoster: (id: string, revision: string, bytes: Buffer, signal: AbortSignal) =>
+			locked(async (tx) => {
+				const row = await posterRow(tx, id);
+				signal.throwIfAborted();
+				return row && posterRevision(row) === revision
+					? publishPoster(directory, row, bytes)
+					: false;
+			}),
 		/** The members a committed revision lists. */
 		setMembers: sets.members,
 		/** The committed set revision, if the job has a saved set. */
@@ -647,12 +702,25 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 						if (positioned) {
 							for (const name of positionedFiles(row.job_id, positioned)) published.add(name);
 						} else {
-							const current = await entry((statement) => tx.get(statement), row);
+							const current = await entry(
+								(statement) => tx.get(statement),
+								row,
+								row.mime === "video/mp4",
+							);
 							(current.available ? published : unavailable).add(filename(row.job_id));
+							if (current.poster) published.add(posterName(row));
 						}
 					}
 				}
 				for (const file of await readdir(directory, { withFileTypes: true })) {
+					if (
+						posterFilename.test(file.name) &&
+						!published.has(file.name) &&
+						(file.isFile() || file.isSymbolicLink())
+					) {
+						await discardPoster(file.name);
+						continue;
+					}
 					const jobHash = imageFileJobHash(file.name);
 					if ((file.isFile() || file.isSymbolicLink()) && jobHash && !published.has(file.name)) {
 						await rm(join(directory, file.name), { force: true }).catch((error: unknown) => {
@@ -669,9 +737,10 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			});
 		},
 		/** Called under Retry's write transaction while the unavailable row still owns this path. */
-		async retireUnavailableFile(id: string) {
+		async retireUnavailableFile(row: UnavailableFile) {
 			try {
-				await rm(pathFor(id), { force: true });
+				if (row.mime === "video/mp4") await discardPoster(posterName(row));
+				await rm(pathFor(row.job_id), { force: true });
 				await syncDirectory(directory);
 				return true;
 			} catch {
@@ -713,9 +782,11 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			for (const row of rows) entries.push(await entry(liveUpdate, row));
 			return entries;
 		},
-		async get(id: string) {
+		async get(id: string, view: "detail" | "tile" = "detail") {
 			const row = await use((db) => db.get<Row>(sql`${withJob} WHERE g.job_id=${id}`));
-			return row && row.state !== "deleting" ? entry(liveUpdate, row, true) : null;
+			return row && row.state !== "deleting"
+				? entry(liveUpdate, row, view === "detail" || row.mime !== "video/mp4")
+				: null;
 		},
 		/** Whether a job is the Kling series, whose downloads keep their panel names. */
 		async series(id: string) {
@@ -912,10 +983,17 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			await markUnavailable(liveUpdate, row);
 			return null;
 		},
-		async openVideo(id: string, metadataOnly = false) {
+		async openVideo(
+			id: string,
+			metadataOnly = false,
+			revision: string | null = null,
+			signal?: AbortSignal,
+		) {
 			const row = await use((db) => db.get<Row>(rowQuery(id)));
-			return row?.state === "saved" && row.mime === "video/mp4"
-				? checkedVideo(liveUpdate, row, metadataOnly)
+			return row?.state === "saved" &&
+				row.mime === "video/mp4" &&
+				(revision === null || revision === posterRevision(row))
+				? checkedVideo(liveUpdate, row, metadataOnly, signal)
 				: null;
 		},
 		/**

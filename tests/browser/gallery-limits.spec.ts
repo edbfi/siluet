@@ -27,6 +27,8 @@ import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest, signedInPage } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
+import { savedClip } from "./saved-clip";
+import { loadSavedVideo, playsH264 } from "./saved-video-playback";
 import { test } from "./studio-test";
 import { peakEnv, readPeak } from "./text-frame-studio";
 
@@ -142,8 +144,9 @@ async function openStudio(
 	page: Page,
 	provider: ReturnType<typeof galleryProvider>,
 	measure = false,
+	directory?: string,
 ) {
-	const dir = await createOwnerDirectory();
+	const dir = directory ?? (await createOwnerDirectory());
 	const env = provider.fixtures.env;
 	const server = await startStudio(dir, "0", false, measure ? peakEnv(dir, env) : env);
 	const origin = server.origin.origin;
@@ -601,7 +604,10 @@ async function holdDownloads(page: Page, origin: string, count: number) {
 	await page.goto(`${origin}/gallery`);
 	await expect(page.locator("[data-read-cap]")).toHaveAttribute("data-read-cap", String(594 * MiB));
 	await expect(
-		page.getByRole("list", { name: "Saved media" }).locator('img[src^="blob:"]'),
+		page
+			.getByRole("list", { name: "Saved media" })
+			.getByRole("link", { name: /^Image / })
+			.locator('img[src^="blob:"]'),
 	).toHaveCount(count, { timeout: 60_000 });
 	expect(held).toEqual([]);
 	return held;
@@ -880,7 +886,9 @@ test("on /gallery, a held 80 MiB download never blocks an 8K one, and a second 8
 	let studio: Awaited<ReturnType<typeof openStudio>> | undefined;
 	try {
 		provider.fixtures.env.BUN_OPTIONS += " --preload ./tests/fixtures/gallery-export-overlap.ts";
-		studio = await openStudio(page, provider, true);
+		const dir = await createOwnerDirectory();
+		const clip = await savedClip(dir);
+		studio = await openStudio(page, provider, true, dir);
 		const { origin } = studio;
 		provider.deliver({ bytes: large });
 		const jobs = [await queueKling8K(page, origin)];
@@ -896,9 +904,48 @@ test("on /gallery, a held 80 MiB download never blocks an 8K one, and a second 8
 		});
 		jobs.push(await queueKling8K(page, origin));
 		await expect.poll(() => saveBytesSent, { timeout: 60_000 }).toBe(256 * MiB);
-		const { path, ...overlap } = await mixedRead(page, jobs[0], studio.dir, releaseSave.resolve);
+		await page.goto(`${origin}/gallery`);
+		await expect(page.locator(`a[href="/gallery/${jobs[0]}"] img`)).toHaveAttribute(
+			"src",
+			/^blob:/,
+		);
+		const detail = await page.context().newPage();
+		await detail.goto(origin + clip);
+		await expect(detail.getByRole("button", { name: "Load video" })).toBeVisible();
+
+		// Start playback while the export is copying and Save is verifying. Keep the
+		// poster upload behind the first sharp operation so only Save can trip the probe.
+		const probe = `${dir}/copy-at-verify`;
+		const endpoint = `${origin}${clip}/poster`;
+		let posterStatus: number | undefined;
+		detail.on("response", (response) => {
+			if (response.url() === endpoint) posterStatus = response.status();
+		});
+		await detail.route(endpoint, async (route) => {
+			await expect.poll(() => Bun.file(probe).exists(), { timeout: 15_000 }).toBe(true);
+			await route.continue();
+		});
+		const [{ path, ...overlap }, decoding] = await Promise.all([
+			mixedRead(page, jobs[0], dir, releaseSave.resolve),
+			releaseSave.promise.then(async () => {
+				const player = await loadSavedVideo(detail);
+				await expect(player).toHaveAttribute("src", `${clip}/playback`);
+				if (!(await playsH264(player))) {
+					await expect(
+						detail.getByText("This browser can't play this video.", { exact: false }),
+					).toBeVisible();
+					return false;
+				}
+				await player.evaluate(async (video: HTMLVideoElement) => {
+					video.muted = true;
+					await video.play();
+				});
+				await expect.poll(() => posterStatus, { timeout: 15_000 }).toBe(204);
+				return true;
+			}),
+		]);
 		expect(await fileIdentity(path)).toEqual(expected(png67));
-		const exportAtVerify = Number(await readFile(`${studio.dir}/copy-at-verify`, "utf8"));
+		const exportAtVerify = Number(await readFile(probe, "utf8"));
 		expect(exportAtVerify).toBeGreaterThan(0);
 		expect(exportAtVerify).toBeLessThan(png67.size);
 		expect(overlap.readAtPreview).toBeGreaterThan(0);
@@ -911,6 +958,7 @@ test("on /gallery, a held 80 MiB download never blocks an 8K one, and a second 8
 		const browserPeaksMiB = browserName === "webkit" ? null : await recordBrowserMemory();
 		if (browserPeaksMiB) expect(browserPeaksMiB.length).toBeGreaterThan(0);
 		expect(provider.transfers()).toBe(2);
+		await detail.close();
 
 		provider.deliver({ bytes: await bytesOf(encodedBound) });
 		const standard = await queueSeedream(page, origin);
@@ -922,6 +970,7 @@ test("on /gallery, a held 80 MiB download never blocks an 8K one, and a second 8
 		const report = JSON.stringify({
 			browserName,
 			saveBytesSent,
+			posterCaptured: decoding,
 			exportBytes: png67.size,
 			exportAtVerify,
 			...overlap,
