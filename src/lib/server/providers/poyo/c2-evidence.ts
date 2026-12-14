@@ -1,14 +1,11 @@
 import { createHash } from "node:crypto";
 import { type C2Qualification, c2Admission } from "./c2-qualification";
 import { poyoLayerEvidence } from "./layer-evidence";
+import reissue from "./seedance-2.5-c2.2026-12-14.json";
 import { textFrameEvidence } from "./text-frame-evidence";
 
-// Runware's 2026-12-11 Markdown corroborates the 1,920 × 1,080 frame for
-// bytedance:seedance@2.5. Only Poyo.ai's retained sample establishes its codec.
-export const c2Host = {
-	url: "https://runware.ai/docs/models/bytedance-seedance-2-5.md",
-	sha256: "44a85ef0773288c8f7039e67edd6fab48e107261fa038135d635b7ee3c6518ad",
-} as const;
+// Drift watches the full Runware Markdown used by the current issuance.
+export const c2Host = reissue.host;
 
 // BytePlus publishes both Seedance 2.5 and 2.0 in the same 1080p table row.
 // Drift hashes the embedded Markdown, excluding the page's dynamic markup.

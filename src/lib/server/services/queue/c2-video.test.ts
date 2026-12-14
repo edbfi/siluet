@@ -124,12 +124,12 @@ async function open(production = false) {
 				? undefined
 				: {
 						...derivedVideoRows,
-						row: (key) =>
-							removed
-								? undefined
-								: current === qualification
-									? derivedVideoRows.row(key)
-									: c2Projection(held, current),
+						row(key) {
+							if (removed) return;
+							if (current === qualification) return derivedVideoRows.row(key);
+							// Match the shipped JSON key order in the signed Review terms.
+							return JSON.parse(canonicalJson(c2Projection(held, current)));
+						},
 						get c2() {
 							return current;
 						},
@@ -302,6 +302,26 @@ test.each([
 	expect(downloads).toBe(0);
 });
 
+test("the Runware refresh stales unused Reviews but replays and saves the original claim after restart", async () => {
+	current = {
+		pins: check.c2.pins,
+		issuers: [{ digest: check.admissionRowSha256, profile: c2Profile }],
+	};
+	const unused = await review();
+	const { click, id } = await claim();
+	const [job] = await imageJobStore(db).list();
+	expect(JSON.parse(job.contract ?? "{}").rowDigest).toBe(check.admissionRowSha256);
+	expect(posts).toHaveLength(1);
+	await runtime.close();
+	db = await openRuntimeInstallation(directory);
+	runtime = await open(true);
+	expect(await runtime.queue.submit("owner", unused.click)).toMatchObject({ error: "stale" });
+	expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
+	expect(await finish(id)).toMatchObject({ library: "saved" });
+	expect(await createGallery(db).get(id)).toMatchObject({ codec: "hevc-main10", colour: "bt709" });
+	expect(posts).toHaveLength(1);
+});
+
 for (const change of ["re-pin", "contradiction", "row removal"])
 	test(`a ${change} stales new claims while a prior job replays and saves after restart`, async () => {
 		const unused = await review();
@@ -425,7 +445,7 @@ test("production Queue seals the reviewed sample body and saves the observed SDR
 	expect(posts).toEqual([JSON.stringify(buildDerivedVideoBody(qualified, sample))]);
 	expect(JSON.parse(posts[0])).toEqual(check.request.body);
 	expect(JSON.parse(job.contract ?? "{}")).toMatchObject({
-		rowDigest: check.admissionRowSha256,
+		rowDigest: qualified.contract,
 		c2: {
 			profile: c2Profile,
 			options: sample.options,
