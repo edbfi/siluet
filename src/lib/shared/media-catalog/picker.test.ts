@@ -208,47 +208,20 @@ test("standard ToAPIs Mini has one model choice for text, frame and reference ge
 	]);
 });
 
-test("a ToAPIs text key held after its container settled is listed Review-only with its first missing fact", async () => {
-	const { default: inventory } = await import(
-		"../../server/providers/toapis/video-rows-inventory.json"
+test("ToAPIs offers only text on Hailuo 02 and 2.3", () => {
+	expect(ofProvider(reviewOnlyVideoRows, "toapis")).toEqual([]);
+	const hailuo = ofProvider(queuedVideoChoices, "toapis").filter((row) =>
+		row.model.startsWith("MiniMax-Hailuo"),
 	);
-	const held = ofProvider(reviewOnlyVideoRows, "toapis");
-	expect(held).toEqual([
-		// Its owner-approved retry settled MP4 on 2026-12-10; its page states no frame either.
-		{
-			provider: "toapis",
-			model: "MiniMax-Hailuo-02",
-			media: "video",
-			operations: ["text-to-video"],
-			reason: "ToAPIs does not document this model's video frame size",
-		},
-		{
-			provider: "toapis",
-			model: "MiniMax-Hailuo-2.3",
-			media: "video",
-			operations: ["text-to-video"],
-			reason: "ToAPIs does not document this model's video frame size",
-		},
+	expect(hailuo.map(({ model, operations }) => [model, operations])).toEqual([
+		["MiniMax-Hailuo-02", ["text-to-video"]],
+		["MiniMax-Hailuo-2.3", ["text-to-video"]],
 	]);
-	// Each inventory entry holds it on frames, and it never queues.
-	for (const row of held) {
-		const entry = inventory.text.find(({ model }) => model === row.model);
-		expect(entry && "firstMissing" in entry && entry.firstMissing).toMatch(/^frames: /);
-		expect(queuedVideoChoices.some((choice) => pickerToken(choice) === pickerToken(row))).toBe(
-			false,
-		);
-	}
-	expect(reviewOnlyFamily("video", "toapis")).toBe("ToAPIs video");
 });
 
 test("the video picker's Review-only groups list each provider with rows, and none empty", () => {
 	expect(
 		reviewOnlyGroups(reviewOnlyVideoRows).map(({ provider, rows }) => [provider, rows.length]),
-	).toEqual([
-		["poyo", ofProvider(reviewOnlyVideoRows, "poyo").length],
-		["toapis", 2],
-	]);
-	const poyoOnly = ofProvider(reviewOnlyVideoRows, "poyo");
-	expect(reviewOnlyGroups(poyoOnly).map(({ provider }) => provider)).toEqual(["poyo"]);
+	).toEqual([["poyo", ofProvider(reviewOnlyVideoRows, "poyo").length]]);
 	expect(reviewOnlyGroups([])).toEqual([]);
 });

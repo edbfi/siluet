@@ -1,5 +1,6 @@
 import type { FilteringEvidence } from "./filtering";
 import { frameOperations } from "./frame-roles";
+import { hailuo02Key } from "./hailuo";
 import { imageRepresentatives } from "./image-verified";
 import type { QueueKey } from "./queue-row";
 import { miniTextKey } from "./toapis-mini";
@@ -126,6 +127,12 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		classes: ["enum", "integer"],
 		profile: "toapis-grok-text",
 		evidence: { d4: "declared" },
+	},
+	{
+		key: hailuo02Key,
+		classes: ["enum", "integer"],
+		profile: "toapis-hailuo-text",
+		evidence: { d4: "open-absent" },
 	},
 	{
 		// `action` on the `aspect_ratio` wire with uncorrelated recovery and a `video`

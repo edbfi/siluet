@@ -1,3 +1,4 @@
+import { isHailuoText } from "../../../src/lib/shared/media-catalog/hailuo";
 import {
 	type HeldCell,
 	type OfferedCells,
@@ -103,6 +104,9 @@ export function cellObligations(
 			values.map((value) => ({ ...cell, [field]: value as string | number | boolean })),
 		);
 	}
+	// Both Hailuo guides list 1080P only at 6 s. The separate 512P × 6 s refusal still counts.
+	if (isHailuoText(key))
+		grid = grid.filter((cell) => cell.resolution !== "1080P" || cell.duration === 6);
 	for (const cell of grid)
 		if (!named.some((other) => sameCell(fields, other, cell)))
 			cellItem({ cell, state: "pending", reason: "not offered by the composer" });

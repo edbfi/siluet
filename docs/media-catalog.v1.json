@@ -91,6 +91,12 @@
 			"queue": "one signed text-to-video generation without a business ID, read only by its acknowledged task ID under the submitting key, with disable_nsfw false, unknown-total consent and zero retries",
 			"optionCoverage": "partial"
 		},
+		"toapis-hailuo-text": {
+			"addedSinceBaseline": true,
+			"review": "duration and resolution tiers, omitted metadata defaults, the open-absent filtering disclosure, no-lookup warning, output count and format disclosures, unknown total and Gallery limits",
+			"queue": "one signed text-to-video request with disable_nsfw false and no ratio or business ID, tracked by its acknowledged task ID under the submitting key with unknown-total consent and zero retries",
+			"optionCoverage": "partial"
+		},
 		"toapis-happyhorse-text": {
 			"addedSinceBaseline": true,
 			"review": "duration, tier, ratio, watermark and optional seed with the text action fixed, the prompt's refused sequences, the no-lookup warning, ToAPIs' open-absent disable_nsfw disclosure, the unstated-count and container disclosures, unknown total and Gallery limits",
@@ -4175,7 +4181,9 @@
 					"media": "video",
 					"route": "POST /v1/videos/generations",
 					"operations": ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"],
+					"support": { "text-to-video": "toapis-hailuo-text" },
 					"contract": "documented",
+					"d4": "open-absent",
 					"sources": ["minimax-hailuo"],
 					"variant": "First image via image_urls, last via metadata. Resolution/duration combinations depend on mode; camera directives."
 				},
@@ -4185,6 +4193,7 @@
 					"route": "POST /v1/videos/generations",
 					"operations": ["text-to-video", "first-frame-to-video"],
 					"contract": "documented",
+					"d4": "open-absent",
 					"sources": ["minimax-hailuo-2.3"],
 					"variant": "Standard supports T2V/I2V; 768P/1080P, 6s/10s subject to combination limits, camera directives."
 				},

@@ -1,6 +1,7 @@
 import type { OfferedCells } from "../video-studio/cells";
 import { videoPromptBytes } from "../video-studio/prompt-limit";
 import { frameOperations, operationRoles } from "./frame-roles";
+import { hailuoTextRows } from "./hailuo";
 import type { VideoComposerRow } from "./queue-row";
 import { miniSeedLimits, miniTextKey, miniVideoReferenceLimits } from "./toapis-mini";
 
@@ -584,6 +585,7 @@ export const toapisVideoRows = [
 	h3("MiniMax-H3-Highspeed", ["480P", "768P"], 4),
 	h3("MiniMax-H3-Lite", ["480P", "768P"], 4),
 	h3Max,
+	...hailuoTextRows,
 	happyhorse,
 	geminiOmni,
 	geminiOmni11,

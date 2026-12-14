@@ -17,6 +17,19 @@ export type CountNote = {
 };
 
 export const countNotes: readonly CountNote[] = [
+	// Hailuo generation tables specify one duration and resolution but no output count.
+	{
+		model: "MiniMax-Hailuo-02",
+		reviewed: "2026-12-14",
+		page: "d83b376f3b1ff59dcaae35422ab6579e7068d52963f96893a4d59dd214ad7733",
+		statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
+	},
+	{
+		model: "MiniMax-Hailuo-2.3",
+		reviewed: "2026-12-14",
+		page: "75dc932f62542b63b5b37b99586f0925d3ef48e23040168940a7321ca12a6f8b",
+		statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
+	},
 	{
 		model: "seedance-2-5-flash",
 		reviewed: "2026-12-11",

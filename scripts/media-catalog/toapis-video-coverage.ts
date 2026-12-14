@@ -5,6 +5,7 @@ import {
 	flashEditAdmission,
 	flashEditBlocker,
 } from "../../src/lib/server/providers/toapis/flash-edit";
+import { hailuoEvidenceProblem } from "../../src/lib/server/providers/toapis/video/hailuo";
 import { toapisVideoQueueRowFor } from "../../src/lib/server/providers/toapis/video-rows";
 import inventory from "../../src/lib/server/providers/toapis/video-rows-inventory.json";
 import { videoStatusGuide } from "../../src/lib/server/providers/toapis/video-status-guide";
@@ -34,7 +35,9 @@ const rows = toapisVideoRows.flatMap(({ key }) => {
  * paid-check container note (rule 3) is missing or stale. Null when neither holds it.
  */
 const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStatusGuide.sha256) =>
-	countNoteProblem(row, statusGuide) ?? containerNoteProblem(row, statusGuide);
+	countNoteProblem(row, statusGuide) ??
+	containerNoteProblem(row, statusGuide) ??
+	hailuoEvidenceProblem(row, statusGuide);
 
 /**
  * The Queue rows' composer choices, with the frame cells a row offers and holds. A row held by a
@@ -151,6 +154,29 @@ const envelopePrompt: DerivedOption = {
 	},
 };
 
+function hailuoOptions(tiers: string[]): DerivedOption[] {
+	const metadata = (wire: string, value: boolean): DerivedOption => ({
+		field: `metadata.${wire}`,
+		kind: "construct",
+		domain: { values: [false, true] },
+		default: resolved(value),
+		gap: { state: "pending", reason: "uses nested object" },
+	});
+	return [
+		{
+			field: "prompt",
+			kind: "free-text",
+			domain: { maxLength: 2000 },
+			default: unresolved("a prompt is required"),
+		},
+		{ field: "duration", kind: "integer", domain: { values: [6, 10] }, default: resolved(6) },
+		{ field: "resolution", kind: "enum", domain: { values: tiers }, default: resolved("768P") },
+		metadata("prompt_optimizer", true),
+		metadata("fast_pretreatment", false),
+		metadata("aigc_watermark", false),
+	];
+}
+
 /**
  * The documented text-to-video options of the G11a admission review's three rows, beside their
  * Queue rows. Callback, trace and business IDs are platform fields, and the Ext pages' `duration`
@@ -240,6 +266,8 @@ const admittedOptions: Readonly<Record<string, readonly DerivedOption[]>> = {
 		},
 	],
 	// https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation
+	"MiniMax-Hailuo-02": hailuoOptions(["512P", "768P", "1080P"]),
+	"MiniMax-Hailuo-2.3": hailuoOptions(["768P", "1080P"]),
 	"MiniMax-H3": h3Options(4, ["2K", "768p"], "2K", true),
 	"MiniMax-H3-Highspeed": h3Options(4, ["480P", "768P"], "768P", true),
 	"MiniMax-H3-Lite": h3Options(4, ["480P", "768P"], "768P", true),

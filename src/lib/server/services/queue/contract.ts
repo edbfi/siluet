@@ -25,6 +25,7 @@ import {
 	isFrameOperation,
 	operationRoles,
 } from "../../../shared/media-catalog/frame-roles";
+import { isHailuoText } from "../../../shared/media-catalog/hailuo";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
 import { imageCountFor } from "../../../shared/media-catalog/image-counts";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
@@ -283,7 +284,9 @@ export function contractRecovery(contract: string | null) {
 				stored.recovery === "uncorrelated" ? ("uncorrelated" as const) : ("business-id" as const),
 			containerChecked: stored.container === "checked",
 			...(isFlashEditKey(stored.operationKey) && { flashEdit: true as const }),
-			...(isHappyWanKey(stored.operationKey) && { strictMp4: "primary" as const }),
+			...((isHappyWanKey(stored.operationKey) || isHailuoText(stored.operationKey)) && {
+				strictMp4: "primary" as const,
+			}),
 			...(isMuseKey(stored.operationKey) && { strictMp4: "allow-fallback" as const }),
 		};
 	} catch {
