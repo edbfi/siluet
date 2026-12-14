@@ -3,11 +3,11 @@
 Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27, to `31c3c39` on 2026-12-09, to `c7d4ccd` on 2026-12-10 and to `ecfa180` on 2026-12-12, with its OpenAPI specs re-read on 2026-12-14) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
-Expanded keys: 749, of which Poyo.ai 373 (17 verified) and ToAPIs 376 (32 verified). Engine slices hold 493, Phase 3 193 and evidence questions 63. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
+Expanded keys: 749, of which Poyo.ai 373 (17 verified) and ToAPIs 376 (34 verified). Engine slices hold 493, Phase 3 193 and evidence questions 63. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 49, contract-covered 257, pending 344, unsupported 20, unknown 79. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3325 (Poyo.ai 2155, ToAPIs 1170); verified 217, contract-covered 1112, pending 1382, unsupported 0, unknown 614. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 51, contract-covered 259, pending 340, unsupported 20, unknown 79. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3354 (Poyo.ai 2155, ToAPIs 1199); verified 225, contract-covered 1118, pending 1394, unsupported 0, unknown 617. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
-**Tag-blocking count: 603.** It counts operations, not options: Blocking operations (A) 379; untested classes (B) 11; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 107; operations that can queue with output Gallery cannot save yet (D) 106; items a guard catches (E) 0.
+**Tag-blocking count: 606.** It counts operations, not options: Blocking operations (A) 375; untested classes (B) 11; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 110; operations that can queue with output Gallery cannot save yet (D) 110; items a guard catches (E) 0.
 
 Untested classes: Poyo.ai image: oneOf, elements, anyOf, nested object; Poyo.ai video: reference audio, frames beside references, elements, more than 10 references; ToAPIs image: number; ToAPIs video: number, nested object. Local-file kinds: none.
 
@@ -40,8 +40,8 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-ecommerce-image` | 1 |  |
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-webpage-image` | 1 |  |
 | G11a | ToAPIs | `text-to-video` | 47 | 11 |
-| G11b | ToAPIs | `first-frame-to-video` | 46 | 4 |
-| G11b | ToAPIs | `first-and-last-frame-to-video` | 29 | 5 |
+| G11b | ToAPIs | `first-frame-to-video` | 46 | 5 |
+| G11b | ToAPIs | `first-and-last-frame-to-video` | 29 | 6 |
 | G11b | ToAPIs | `image-to-video` | 1 |  |
 | G11c | ToAPIs | `image-reference-to-video` | 23 | 2 |
 | G11c | ToAPIs | `video-reference-to-video` | 9 | 1 |
@@ -184,14 +184,14 @@ The Starting and Ending frame dispositions follow each documented G11b operation
 | `happywan-prime` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | Queue | Pending |
 | `happywan-prime` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | Queue | Pending |
 | `happywan-prime` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | Queue | Pending |
-| `kling-3.0-turbo` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `kling-3.0-turbo` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | Queue | Held |
 | `kling-4.0-flash` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
-| `kling-v2-6` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `kling-v2-6` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | Queue | Held |
 | `kling-v2-6` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
 | `kling-v2-6` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
-| `kling-v3` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
-| `kling-v3` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
-| `kling-v3` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `kling-v3` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | Queue | Held |
+| `kling-v3` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | Queue | Held |
+| `kling-v3` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | Queue | Held |
 | `kling-v3-omni` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
 | `kling-v3-omni` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
 | `kling-v3-omni` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
@@ -737,11 +737,12 @@ Generated by `catalog:coverage` from the derived rows (`poyo-rows.json`) and the
 | ToAPIs `happyhorse-1.1` | `seed`: question 11: the page passes seed 0 only as metadata.seed, a nested object; `resolution × aspect_ratio`: 1080P × 9:21: 1,080 × 2,520 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: 1080P × 21:9: 2,520 × 1,080 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: 1080P × 9:21: exceeds Gallery’s ordinary 1,920 px edge limit under G11a check 8; `resolution × aspect_ratio`: 1080P × 21:9: exceeds Gallery’s ordinary 1,920 px edge limit under G11a check 8 |
 | ToAPIs `happywan` | `duration`: Smart duration preauthorizes 45 seconds and settles on the actual duration; `output_format`: Gallery saves only MP4; `return_last_frame`: Gallery cannot save the separate last-frame image; `resolution × ratio`: 1080p × 4:3 exceeds Gallery's limits at 1664 × 1248 px.; `resolution × ratio`: 1080p × 3:4 exceeds Gallery's limits at 1248 × 1664 px.; `resolution × ratio`: 1080p × 21:9 exceeds Gallery's limits at 2206 × 946 px.; `resolution × ratio`: not offered by the composer |
 | ToAPIs `happywan-prime` | `duration`: Smart duration preauthorizes 45 seconds and settles on the actual duration; `output_format`: Gallery saves only MP4; `return_last_frame`: Gallery cannot save the separate last-frame image; `resolution × ratio`: 1080p × 4:3 exceeds Gallery's limits at 1664 × 1248 px.; `resolution × ratio`: 1080p × 3:4 exceeds Gallery's limits at 1248 × 1664 px.; `resolution × ratio`: 1080p × 21:9 exceeds Gallery's limits at 2206 × 946 px.; `resolution × ratio`: not offered by the composer |
+| ToAPIs `kling-3.0-turbo` | `resolution`: 1080p has no frame bound covering 2:5 to 5:2 within Gallery's limits. |
 | ToAPIs `kling-4.0` | `dynamic_range`: HDR is 10-bit output Gallery cannot save yet; `resolution × aspect_ratio`: 1080p × 21:9: 2,520 × 1,080 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: 4k × 16:9: 3,840 × 2,160 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: 4k × 9:16: 2,160 × 3,840 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: 4k × 1:1: 2,160 × 2,160 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: 4k × 21:9: 5,040 × 2,160 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: not offered by the composer |
 | ToAPIs `kling-4.0-flash` | `aspect_ratio`: composer omits "auto" |
 | ToAPIs `kling-image-4.0` | `prompt`: question 11: the limit depends on the prompt's language (50,000 English, 21,000 other); `resolution`: G13d: 8K is held because only the standard 20 MP Gallery profile is qualified; `resolution`: question 11: 4K: output size not documented; Review states Gallery's limit; `prompt`: question 11: the prompt limit depends on language and reference count (8–10 references: 10,000 English, 4,200 other) |
-| ToAPIs `kling-v2-6` | `metadata.negative_prompt`: question 6: free text: question 6; `metadata.cfg_scale`: not offered by the composer; `metadata.camera_control`: uses nested object |
-| ToAPIs `kling-v3` | `metadata.negative_prompt`: question 6: free text: question 6; `metadata.cfg_scale`: not offered by the composer; `metadata.camera_control`: uses nested object; `mode × aspect_ratio`: 4k × 16:9: 3,840 × 2,160 by label, over Gallery's video frame limits; `mode × aspect_ratio`: 4k × 9:16: 2,160 × 3,840 by label, over Gallery's video frame limits; `mode × aspect_ratio`: 4k × 1:1: 2,160 × 2,160 by label, over Gallery's video frame limits |
+| ToAPIs `kling-v2-6` | `metadata.negative_prompt`: question 6: free text: question 6; `metadata.cfg_scale`: not offered by the composer; `metadata.camera_control`: uses nested object; `mode`: pro (1080p) has no frame bound covering 2:5 to 5:2 within Gallery's limits. |
+| ToAPIs `kling-v3` | `metadata.negative_prompt`: question 6: free text: question 6; `metadata.cfg_scale`: not offered by the composer; `metadata.camera_control`: uses nested object; `mode × aspect_ratio`: 4k × 16:9: 3,840 × 2,160 by label, over Gallery's video frame limits; `mode × aspect_ratio`: 4k × 9:16: 2,160 × 3,840 by label, over Gallery's video frame limits; `mode × aspect_ratio`: 4k × 1:1: 2,160 × 2,160 by label, over Gallery's video frame limits; `mode`: pro (1080p) has no frame bound covering 2:5 to 5:2 within Gallery's limits.; `mode`: 4k has no frame bound covering 2:5 to 5:2 within Gallery's limits. |
 | ToAPIs `kling-v3-omni` | `metadata.negative_prompt`: question 6: free text: question 6; `mode × aspect_ratio`: 4k × 16:9: 3,840 × 2,160 by label, over Gallery's video frame limits; `mode × aspect_ratio`: 4k × 9:16: 2,160 × 3,840 by label, over Gallery's video frame limits; `mode × aspect_ratio`: 4k × 1:1: 2,160 × 2,160 by label, over Gallery's video frame limits |
 | ToAPIs `magi-2` | `aspect_ratio`: 1080p at 21:9 fails Gallery’s ordinary edge limit under G11a check 8. |
 | ToAPIs `minimax-h3-image` | `resolution`: question 11: 4K: output size not documented; Review states Gallery's limit |

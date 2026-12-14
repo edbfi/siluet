@@ -259,6 +259,16 @@ const derivedOperationsOf = (provider: QueueKey["provider"], model: string) =>
 		.map((row) => row.key.operation);
 const provider = $derived(derivedRow?.key.provider ?? operation.key.provider);
 const poyo = $derived(provider === "poyo");
+function frameGuidance(row: VideoComposerRow) {
+	const hints = data.frameHints;
+	if (row.key.provider === "poyo") return { link: hints.poyoFrameHint, note: poyoFrameNote(row) };
+	if (isMagiKey(row.key)) return { link: hints.magiLink, note: hints.magiNote };
+	const kling = hints.kling[row.key.model];
+	if (kling) return kling;
+	return row.following
+		? { link: hints.h3Link, note: hints.followingNote }
+		: { link: data.referenceHints.image, note: hints.miniNote };
+}
 const derivedToapisFrames = $derived(provider === "toapis" && !!derivedRow?.frames?.length);
 const model = $derived(releasedModels.find((entry) => entry.id === operation.modelId));
 const title = $derived(
@@ -1061,6 +1071,7 @@ const frame = css({
 					<!-- A fresh component per row, so a reset announced on one row never returns with it. -->
 					{#key `${pickerToken(derivedRow.key)} ${derivedRow.key.operation}`}
 						{#if derivedRow.frames}
+							{@const frameHelp = frameGuidance(derivedRow)}
 							<PoyoFrameFields
 								onchange={edit}
 								roles={frameRoleNames(derivedRow)}
@@ -1068,20 +1079,8 @@ const frame = css({
 								bind:files={derivedFrameFiles}
 								errors={derivedFrameErrors}
 								labels={poyoFrameLabels}
-								hints={isMagiKey(derivedRow.key)
-									? { start: data.frameHints.magiLink, end: data.frameHints.magiLink }
-									: derivedToapisFrames
-										? derivedRow.following
-											? { start: data.frameHints.h3Link, end: data.frameHints.h3Link }
-											: { start: data.referenceHints.image, end: data.referenceHints.image }
-										: { start: data.frameHints.poyoFrameHint, end: data.frameHints.poyoFrameHint }}
-								note={isMagiKey(derivedRow.key)
-									? data.frameHints.magiNote
-									: derivedToapisFrames
-										? derivedRow.following
-											? data.frameHints.followingNote
-											: data.frameHints.miniNote
-										: poyoFrameNote(derivedRow)}
+								hints={{ start: frameHelp.link, end: frameHelp.link }}
+								note={frameHelp.note}
 								copies={localCopies}
 								local={!!derivedRow.localFrames}
 								limitNote={derivedRow.localFrames ? localFrameLimit : ""}

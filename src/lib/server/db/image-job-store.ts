@@ -593,13 +593,15 @@ export function imageJobStore({ use }: Installation) {
 				// save_due when it starts, retaining the attempt until verification.
 				const captured = sql`(${originalSet} AND json_type(save_outcome,'$.captureSet') IS 'text')`;
 				const malformed = sql`state='completed' AND ${update.state}='completed'
-					AND ${update.saveHold}='unsupported' AND save_hold IS NULL`;
-				const unsupported = sql`${malformed}
-					AND (save_due IS NOT NULL OR (${captured} AND save_attempt IS NOT NULL))
-					AND ${noGalleryItemSql}`;
+					AND ${update.saveHold}='unsupported'`;
+				// An unsupported video result also ends Retry after a failed download.
+				// A later Refresh can clear the status note, but cannot undo this hold.
+				const unsupported = sql`${malformed} AND ${noGalleryItemSql}
+					AND (((save_due IS NOT NULL OR (${captured} AND save_attempt IS NOT NULL)) AND save_hold IS NULL)
+						OR (save_hold='failed' AND ${Number(update.note === "unsupported-video-result")}))`;
 				// A missing-position retry already has a manifest. Retire both the
 				// transfer and any pending publication without changing that revision.
-				const cancelMissing = sql`(${malformed} AND ${originalSet} AND NOT ${noGalleryItemSql}
+				const cancelMissing = sql`(${malformed} AND save_hold IS NULL AND ${originalSet} AND NOT ${noGalleryItemSql}
 					AND (save_attempt IS NOT NULL OR json_type(save_outcome,'$.missing') IS 'text'))`;
 				// Preserve the work marker until every committed original is classified.
 				const stopSet = sql`(${captured} AND ((${unsupported}) OR ${cancelMissing}))`;

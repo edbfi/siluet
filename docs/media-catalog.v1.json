@@ -109,6 +109,12 @@
 			"queue": "one signed text-to-video generation without a business ID, read only by its acknowledged task ID under the submitting key, with disable_nsfw false, unknown-total consent and zero retries",
 			"optionCoverage": "partial"
 		},
+		"toapis-kling-frames": {
+			"addedSinceBaseline": true,
+			"review": "public HTTPS starting and optional ending frames by role and host, automatic framing, 720p std mode and optional Sound billing, undocumented filtering controls, inferred count and MP4, unknown charge and Gallery limits",
+			"queue": "one signed std submission with ordered image_with_roles, disable_nsfw false and unknown-total consent, legacy video acknowledgement, business ID lookup and no resubmission",
+			"optionCoverage": "partial"
+		},
 		"toapis-kling-text": {
 			"addedSinceBaseline": true,
 			"review": "duration, Kling mode, ratio, audio and watermark, what each mode makes, ToAPIs' open-absent disable_nsfw disclosure, the unstated-count and container disclosures, unknown total and Gallery limits",
@@ -4071,7 +4077,7 @@
 					"contract": "documented",
 					"sources": ["kling-3.0-turbo"],
 					"d4": "open-absent",
-					"variant": "Turbo only uses the first reference_images entry as first frame."
+					"variant": "Turbo accepts a single public first_frame role at 720p. Audio controls and tail frames are unsupported."
 				},
 				{
 					"ids": ["kling-4.0"],
@@ -4116,7 +4122,7 @@
 					"contract": "documented",
 					"sources": ["kling-2-6"],
 					"d4": "open-absent",
-					"variant": "mode=std 720P silent / pro 1080P with optional audio. Explicit frame roles; reference_images positions do not infer last frame."
+					"variant": "Public start only at std 720P with audio off. A pair or audio forces pro 1080P. Only an explicit last_frame role sets the end."
 				},
 				{
 					"ids": ["kling-v3"],
@@ -4130,11 +4136,15 @@
 						"image-and-motion-video-to-video",
 						"multi-shot-video-generation"
 					],
-					"support": { "text-to-video": "toapis-kling-text" },
+					"support": {
+						"text-to-video": "toapis-kling-text",
+						"first-frame-to-video": "toapis-kling-frames",
+						"first-and-last-frame-to-video": "toapis-kling-frames"
+					},
 					"contract": "documented",
 					"sources": ["kling-v3"],
 					"d4": "open-absent",
-					"variant": "mode=std 720P / pro 1080P, audio supported. Explicit last-frame role. Motion control uses one appearance image and video_list, excludes last_frame and follows the motion clip duration. For multi-shot, multi_shot=true enables automatic shots by default. With multi_shot=true, shot_type=customize selects custom shots."
+					"variant": "Public start or explicit pair at std 720P with optional audio. Pair example uses pro 1080P. Motion control uses one appearance image and video_list, excludes last_frame and follows the motion clip duration. For multi-shot, multi_shot=true enables automatic shots by default. With multi_shot=true, shot_type=customize selects custom shots."
 				},
 				{
 					"ids": ["kling-v3-omni"],

@@ -9,6 +9,10 @@ import {
 	happyHorseCandidate,
 	happyHorseEvidenceProblem,
 } from "#lib/server/providers/toapis/video/happyhorse.ts";
+import {
+	klingFrameCandidates,
+	klingFrameEvidenceProblem,
+} from "#lib/server/providers/toapis/video/kling-frames.ts";
 import { magiCandidates, magiEvidenceProblem } from "#lib/server/providers/toapis/video/magi.ts";
 import {
 	h3FrameCandidates,
@@ -21,6 +25,7 @@ import {
 	localMp4AudioQualified,
 	localMp4Qualified,
 } from "#lib/server/services/file-edit/mp4-qualification.ts";
+import { klingFrameHints } from "#lib/server/services/queue/derived-video/review/toapis/kling.ts";
 import { magiFrameNote } from "#lib/server/services/queue/derived-video/review/toapis/magi.ts";
 import { extensionHolds } from "#lib/server/services/video-studio/extension-holds.ts";
 import {
@@ -164,6 +169,7 @@ export function prepareVideoComposer(
 	const operationHolds = [
 		...sourceHolds([happyHorseCandidate], happyHorseEvidenceProblem),
 		...sourceHolds(h3FrameCandidates, h3FrameEvidenceProblem),
+		...sourceHolds(klingFrameCandidates, klingFrameEvidenceProblem),
 	];
 	for (const [rows, problem] of [
 		[museCandidates, museEvidenceProblem],
@@ -210,6 +216,9 @@ export function prepareVideoComposer(
 			imageFrameHints,
 			miniLimit: `Choose a ${localImageLimit}. Its staged copy must fit ToAPIs’ 30 MB upload limit and 2:5 to 5:2 aspect range.`,
 			magiNote: magiFrameNote,
+			kling: Object.fromEntries(
+				klingFrameCandidates.map(({ key }) => [key.model, klingFrameHints(key.model)]),
+			),
 			followingNote: "ToAPIs automatically follows the input shape.",
 			h3Link:
 				"Public HTTPS image URL, up to 2,048 UTF-8 bytes. ToAPIs accepts JPEG, PNG, WebP, HEIC and HEIF. Siluet never opens the link.",

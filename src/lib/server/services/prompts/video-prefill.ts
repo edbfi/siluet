@@ -1,5 +1,6 @@
 import { isH3Frame } from "../../../shared/media-catalog/h3-frames";
 import { isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
+import { isLegacyKlingFrame } from "../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
 import {
@@ -75,6 +76,7 @@ export function videoPrefill(saved: PromptDraft, prompt: string, flashEditAvaila
 		row &&
 		(!(
 			isH3Frame(row.key) ||
+			isLegacyKlingFrame(row.key) ||
 			isMuseKey(row.key) ||
 			isMagiKey(row.key) ||
 			isHappyHorseReference(row.key)
@@ -111,6 +113,8 @@ export function videoPrefill(saved: PromptDraft, prompt: string, flashEditAvaila
 				? "HappyHorse 1.1 image references are on hold. Your prompt is filled in."
 				: row && isH3Frame(row.key)
 					? "MiniMax H3 frame requests are on hold. Your prompt is filled in."
-					: modelRetired,
+					: row && isLegacyKlingFrame(row.key)
+						? "Kling frame requests are on hold. Your prompt is filled in."
+						: modelRetired,
 	};
 }

@@ -7,6 +7,7 @@ import {
 import { hailuoEvidenceProblem } from "../../src/lib/server/providers/toapis/video/hailuo";
 import { happyHorseEvidenceProblem } from "../../src/lib/server/providers/toapis/video/happyhorse";
 import { happyWanEvidenceProblem } from "../../src/lib/server/providers/toapis/video/happywan";
+import { klingFrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/kling-frames";
 import { magiEvidenceProblem } from "../../src/lib/server/providers/toapis/video/magi";
 import { h3FrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/minimax-h3";
 import { museEvidenceProblem } from "../../src/lib/server/providers/toapis/video/muse";
@@ -20,6 +21,7 @@ import {
 import { isH3Frame } from "../../src/lib/shared/media-catalog/h3-frames";
 import { isHappyHorseReference } from "../../src/lib/shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../src/lib/shared/media-catalog/happywan";
+import { isLegacyKlingFrame } from "../../src/lib/shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../src/lib/shared/media-catalog/magi";
 import { isMuseKey } from "../../src/lib/shared/media-catalog/muse";
 import type { QueueField, VideoQueueRow } from "../../src/lib/shared/media-catalog/queue-row";
@@ -52,6 +54,7 @@ const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStat
 	containerNoteProblem(row, statusGuide) ??
 	hailuoEvidenceProblem(row, statusGuide) ??
 	(isH3Frame(row.key) ? h3FrameEvidenceProblem(row, statusGuide) : null) ??
+	(isLegacyKlingFrame(row.key) ? klingFrameEvidenceProblem(row, statusGuide) : null) ??
 	(isHappyHorseReference(row.key) ? happyHorseEvidenceProblem(row) : null) ??
 	(isHappyWanKey(row.key) ? happyWanEvidenceProblem(row) : null) ??
 	(isMagiKey(row.key) ? magiEvidenceProblem(row, statusGuide) : null) ??
@@ -1023,8 +1026,13 @@ export function toapisVideoCoverageRows(
 			? museOptions(!!row.references)
 			: isHappyHorseReference(row.key)
 				? [...admittedOptions[row.key.model], ...referenceCounts(row)]
-				: isH3Frame(row.key)
-					? admittedOptions[row.key.model].filter((option) => option.field !== "aspect_ratio")
+				: isH3Frame(row.key) || isLegacyKlingFrame(row.key)
+					? admittedOptions[row.key.model].filter(
+							(option) =>
+								option.field !== "aspect_ratio" &&
+								// v2.6 audio forces pro. Its 1080p hold is already counted under the tier.
+								!(row.key.model === "kling-v2-6" && option.field === "audio"),
+						)
 					: admittedOptions[row.key.model];
 		const stale = noteProblem(row, statusGuide);
 		if (admitted)

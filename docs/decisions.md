@@ -222,6 +222,12 @@ The guide assigns the ratio to reference mode (111). Show the selected tier and 
 
 For G11a fact 8, use G8’s automatic framing test on these keys. ToAPIs explicitly ties both modes to the input shape and bounds each image at 2:5–5:2. Retain the full-range requirement because Siluet never opens frame links and cannot restrict them to narrower shapes. Keep the 2K and 1080P holds and ordinary D6. Under the December 14 [D2 clarification](#docs-first), show the tier and automatic behavior, leave output pixels to ToAPIs and check the delivered file.
 
+### Legacy Kling frame links on ToAPIs
+
+**Approved for implementation only, 2026-12-14. Admission remains conditional on qualification.** Extend [rule 1](#toapis-text-to-video-admission) only to the [four public Kling frame keys](SPEC-catalog-engine.md#legacy-kling-frame-links-on-toapis). No guide states a count, offers a count control or describes multiple outputs. V3 multi-shot divides one duration into scenes. Status reads item zero. Infer one clip per key, sign the charge warning and verify the raw count. Rules 4 and 6 carry only MP4 and the recorded acknowledgement from the same ID, route and guide digests under the [origin transition](#toapis-api-origin). No new spend.
+
+Apply the December 14 [D2](#docs-first) clarification across providers. Trust the selected operation’s documented tier and ratio. Use published dimensions where given and otherwise leave pixels to the provider. Preserve explicit maker and provider restrictions. Missing sizes alone add no hold, warning or acceptance. G8 independently gates automatic framing over the full input range because Siluet never opens these links. Gallery checks the delivered file under D6. Neither check predicts a size or promises a Save.
+
 ### H3 Max local reference charge risk
 
 **Owner decision, 2026-12-07.** On the exact Poyo.ai H3 Max local-reference operation, the creator must check an initially unchecked acceptance on the current Review before Queue can send anything. It states that Poyo.ai may charge for the generation and that the result may exceed Gallery’s Save limits. This applies at every quote. An unknown generation price requires its own acceptance. G8d enables local Queue on that key after fixture qualification. [G8d spec](SPEC-catalog-engine.md#local-reference-images-on-poyoai-h3-max-g8d)

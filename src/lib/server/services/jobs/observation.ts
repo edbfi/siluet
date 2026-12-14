@@ -142,10 +142,11 @@ export function statusUpdate(
 					else if (observation.multipleImageResult) note = "multiple-image-result";
 					else if (observation.unsupportedImageSet) note = "unsupported-image-set";
 					else note = "result-unavailable";
-					// A malformed image result has no valid delivery whose expiry could explain the hold.
+					// A malformed image or video remains unsupported even after its links expire.
 					if (
 						!expired ||
 						note === "unsupported-image-result" ||
+						note === "unsupported-video-result" ||
 						(note === "unsupported-image-set" && hasSetBinding(job))
 					)
 						saveHold = note === "result-unavailable" ? "failed" : "unsupported";

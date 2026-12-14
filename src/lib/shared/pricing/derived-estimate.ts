@@ -14,6 +14,7 @@ import { billedTierOf } from "../media-catalog/billed-tier";
 import { isH3Frame } from "../media-catalog/h3-frames";
 import { isHappyHorseReference } from "../media-catalog/happyhorse";
 import { imageCountFor, imagesField } from "../media-catalog/image-counts";
+import { isLegacyKlingFrame } from "../media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../media-catalog/magi";
 import { isMuseKey } from "../media-catalog/muse";
 import {
@@ -383,10 +384,13 @@ export function estimateDerivedPrice(
 	else if (operation === "first-frame-to-video" || operation === "first-and-last-frame-to-video") {
 		const parsed = readFrames(toapisFrameRoles[operation], image_with_roles);
 		if ("error" in parsed || video_with_roles !== undefined) return unknown("unsupported-input");
-		if (isH3Frame(row.key)) {
+		if (isH3Frame(row.key) || isLegacyKlingFrame(row.key)) {
 			if (
 				Object.keys(options).some(
-					(wire) => wire !== "disable_nsfw" && !row.fields.some((field) => field.wire === wire),
+					(wire) =>
+						wire !== "disable_nsfw" &&
+						!(model === "kling-v2-6" && wire === "audio" && options.audio === false) &&
+						!row.fields.some((field) => field.wire === wire),
 				) ||
 				parsed.frames.some(({ url }) => !/^https:/i.test(url))
 			)

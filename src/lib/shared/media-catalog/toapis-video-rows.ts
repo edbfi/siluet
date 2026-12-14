@@ -6,6 +6,7 @@ import { happyHorseReferenceKey } from "./happyhorse";
 import { happyWanComposers } from "./happywan";
 import type { VideoComposerRow } from "./queue-row";
 import { h3FrameComposers } from "./toapis/video/h3-frames";
+import { klingFrameComposers } from "./toapis/video/legacy-kling-frames";
 import { magiComposers } from "./toapis/video/magi";
 import { museComposers } from "./toapis/video/muse";
 import { toapisImageLinks } from "./toapis-image-links";
@@ -622,6 +623,7 @@ export const toapisBaseVideoRows = [
 
 export const toapisVideoRows = [
 	...toapisBaseVideoRows,
+	...klingFrameComposers,
 	...h3FrameComposers,
 	...happyWanComposers,
 	...museComposers,

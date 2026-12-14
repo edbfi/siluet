@@ -30,6 +30,7 @@ import { isHailuoText } from "../../../shared/media-catalog/hailuo";
 import { isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
 import { imageCountFor } from "../../../shared/media-catalog/image-counts";
+import { isLegacyKlingFrame } from "../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
 import { flashEditOperation, isFlashEditKey } from "../../../shared/media-catalog/registry";
@@ -302,6 +303,7 @@ export function contractRecovery(contract: string | null) {
 				strictMp4: "primary" as const,
 			}),
 			...(isH3Frame(stored.operationKey) && { strictMp4: "retry-missing-primary" as const }),
+			...(isLegacyKlingFrame(stored.operationKey) && { strictMp4: "kling-frame" as const }),
 			...((isMuseKey(stored.operationKey) ||
 				isMagiKey(stored.operationKey) ||
 				isHappyHorseReference(stored.operationKey)) && {

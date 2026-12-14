@@ -1,6 +1,7 @@
 import { isH3Frame } from "../../../../shared/media-catalog/h3-frames";
 import { isHappyHorseReference } from "../../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../../shared/media-catalog/happywan";
+import { isLegacyKlingFrame } from "../../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../../shared/media-catalog/muse";
 import { type QueueKey, sameQueueKey } from "../../../../shared/media-catalog/queue-row";
@@ -23,6 +24,10 @@ import { queueSchemas } from "../../../providers/poyo/queue-schemas";
 import { currentC2, videoQueueRowFor } from "../../../providers/poyo/video-queue";
 import { happyHorseEvidenceProblem } from "../../../providers/toapis/video/happyhorse";
 import { happyWanEvidenceProblem } from "../../../providers/toapis/video/happywan";
+import {
+	klingFrameBodyProblem,
+	klingFrameEvidenceProblem,
+} from "../../../providers/toapis/video/kling-frames";
 import { magiBodyProblem, magiEvidenceProblem } from "../../../providers/toapis/video/magi";
 import {
 	h3FrameBodyProblem,
@@ -94,6 +99,7 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 // Undefined leaves the ordinary count-note check in place.
 export function videoEvidenceProblem(row: VideoQueueRow) {
 	if (isH3Frame(row.key)) return h3FrameEvidenceProblem(row);
+	if (isLegacyKlingFrame(row.key)) return klingFrameEvidenceProblem(row);
 	if (isHappyWanKey(row.key)) return happyWanEvidenceProblem(row);
 	if (isMagiKey(row.key)) return magiEvidenceProblem(row);
 	if (isHappyHorseReference(row.key)) return happyHorseEvidenceProblem(row);
@@ -120,6 +126,7 @@ export function resolveQueueVideo(
 	const body = buildToapisDerivedVideoBody(row, validated.draft);
 	if (isMuseKey(row.key) && museBodyProblem(row, body, purpose)) return null;
 	if (isH3Frame(row.key) && h3FrameBodyProblem(row, body, validated.draft)) return null;
+	if (isLegacyKlingFrame(row.key) && klingFrameBodyProblem(row, body, validated.draft)) return null;
 	if (isMagiKey(row.key) && magiBodyProblem(row, body, validated.draft)) return null;
 	return {
 		row,

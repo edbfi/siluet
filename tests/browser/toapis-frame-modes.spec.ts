@@ -31,7 +31,11 @@ function clipProvider(model: string, bytes: Buffer) {
 		) {
 			const body = await request.json();
 			bodies.push(body);
-			return Response.json({ ...task, status: "queued" });
+			return Response.json(
+				model === "kling-v3"
+					? { ...task, object: "video", task_id: task.id, status: "" }
+					: { ...task, status: "queued" },
+			);
 		}
 		if (path === `/toapis/video-status/${task.id}`)
 			return Response.json({
@@ -56,16 +60,23 @@ function clipProvider(model: string, bytes: Buffer) {
 	};
 }
 
-for (const [operation, ratio, mode, frames] of [
-	["text-to-video", "4:3", "Text to video", []],
-	["first-frame-to-video", "1:1", "Animate a still", [first]],
-	["first-and-last-frame-to-video", "3:4", "First and last frame", [first, last]],
-	["first-frame-to-video", null, "Animate a still", [first]],
-	["first-and-last-frame-to-video", null, "First and last frame", [first, last]],
+for (const [model, operation, ratio, mode, frames] of [
+	["magi-2", "text-to-video", "4:3", "Text to video", []],
+	["magi-2", "first-frame-to-video", "1:1", "Animate a still", [first]],
+	["magi-2", "first-and-last-frame-to-video", "3:4", "First and last frame", [first, last]],
+	["MiniMax-H3", "first-frame-to-video", null, "Animate a still", [first]],
+	["MiniMax-H3", "first-and-last-frame-to-video", null, "First and last frame", [first, last]],
+	["kling-v3", "first-frame-to-video", null, "Animate a still", [first]],
+	["kling-v3", "first-and-last-frame-to-video", null, "First and last frame", [first, last]],
 ] as const) {
-	const h3 = ratio === null;
-	const model = h3 ? "MiniMax-H3" : "magi-2";
-	const reviewOnly = !h3 && frames.length === 1;
+	const automatic = ratio === null;
+	const kling = model === "kling-v3";
+	const options = kling
+		? { duration: 5, mode: "std", audio: false, watermark: false }
+		: automatic
+			? { duration: 5, resolution: "768p", watermark: false }
+			: { duration: 5, aspect_ratio: ratio, generate_audio: true };
+	const reviewOnly = !automatic && frames.length === 1;
 	test(`${model} ${operation} at ${ratio ?? "automatic"} ${reviewOnly ? "reviews only the starting frame" : "saves and reopens offline"}`, async ({
 		page,
 		browserName,
@@ -114,17 +125,24 @@ for (const [operation, ratio, mode, frames] of [
 			await promptField.fill(` ${prompt} `);
 			await expect(
 				page.getByText(
-					h3
-						? "ToAPIs accepts JPEG, PNG, WebP, HEIC and HEIF."
-						: "ToAPIs lists JPEG, PNG and WebP.",
+					kling
+						? "Use JPEG or PNG"
+						: automatic
+							? "ToAPIs accepts JPEG, PNG, WebP, HEIC and HEIF."
+							: "ToAPIs lists JPEG, PNG and WebP.",
 					{ exact: false },
 				),
 			).toHaveCount(frames.length);
 			await expect(page.locator('input[type="file"]')).toHaveCount(0);
-			if (h3) {
+			if (automatic) {
 				await expect(page.getByRole("radio", { name: "16:9", exact: true })).toHaveCount(0);
 				await expect(
-					page.getByText("ToAPIs automatically follows the input shape.", { exact: true }),
+					page.getByText(
+						kling
+							? "Siluet infers automatic framing from the input shape because ToAPIs specifies this for image-to-video."
+							: "ToAPIs automatically follows the input shape.",
+						{ exact: true },
+					),
 				).toBeVisible();
 			} else {
 				await expect(page.getByRole("radio", { name: "16:9", exact: true })).toBeChecked();
@@ -138,7 +156,7 @@ for (const [operation, ratio, mode, frames] of [
 				page.getByText("ToAPIs does not say whether the selected ratio", { exact: false }),
 			).toHaveCount(0);
 			await expect(page.getByText(matchStart, { exact: true })).toHaveCount(
-				!h3 && frames.length ? 1 : 0,
+				!automatic && frames.length ? 1 : 0,
 			);
 
 			const reviewing = page.waitForResponse("**/video/review");
@@ -163,9 +181,7 @@ for (const [operation, ratio, mode, frames] of [
 					model,
 					operation,
 					prompt: ` ${prompt} `,
-					options: h3
-						? { duration: 5, resolution: "768p", watermark: false }
-						: { duration: 5, aspect_ratio: ratio, generate_audio: true },
+					options,
 					...(frames.length && { frames }),
 				},
 				count: 1,
@@ -190,15 +206,30 @@ for (const [operation, ratio, mode, frames] of [
 			expect(reply.frames).toEqual(labels);
 			expect(JSON.stringify(reply)).not.toMatch(/start\.png|end\.jpg|private-first|private-last/);
 			const panel = page.getByRole("region", { name: "Review", exact: true });
-			if (h3) {
-				await expectVideoOutput(panel, "768p");
+			if (automatic) {
+				await expectVideoOutput(panel, kling ? "Mode std" : "768p");
 				for (const text of [
-					"MiniMax-H3 Standard",
-					"ToAPIs automatically follows the input shape",
+					...(kling
+						? [
+								`kling-v3 · ${operation} · 5 seconds`,
+								"This mode requests 720p.",
+								"Siluet infers automatic framing",
+								"Audio is off",
+								"Sound rate",
+								"Watermark is off",
+								"disable_nsfw: false",
+								"Siluet expects one clip",
+								"ab1fdbf",
+							]
+						: [
+								"MiniMax-H3 Standard",
+
+								"ToAPIs automatically follows the input shape",
+								"82b777c",
+							]),
 					"15 seconds",
 					"64 MiB",
 					"2026-12-14",
-					"82b777c",
 					"api.toapis.com",
 					"1 potentially billable submission",
 				]) {
@@ -206,6 +237,8 @@ for (const [operation, ratio, mode, frames] of [
 				}
 				await expect(panel).not.toContainText(/×|margin|dimensions|starting frame sets/i);
 				await expect(panel).not.toContainText(prompt);
+				if (kling && frames.length === 2)
+					await expect(panel).toContainText("pair example uses pro");
 				if (frames.length === 2) await expect(panel).toContainText("matching shapes");
 			} else {
 				await expect(panel).toContainText("MAGI-2 is the offline ToAPIs representative");
@@ -224,11 +257,11 @@ for (const [operation, ratio, mode, frames] of [
 				await expect(panel.getByRole("list", { name: "Frames" }).getByRole("listitem")).toHaveText(
 					labels,
 				);
-				if (!h3) await expect(panel).toContainText(matchStart);
+				if (!automatic) await expect(panel).toContainText(matchStart);
 			}
 			const roles = frames.map((url, i) => ({ url, role: i === 0 ? "first_frame" : "last_frame" }));
-			const outgoing = h3
-				? { model, prompt, duration: 5, resolution: "768p", watermark: false, disable_nsfw: false }
+			const outgoing = automatic
+				? { model, prompt, ...options, disable_nsfw: false }
 				: {
 						model,
 						prompt,
@@ -241,20 +274,21 @@ for (const [operation, ratio, mode, frames] of [
 			expect(reply.preview).toEqual({
 				...outgoing,
 				client_business_id: "[Siluet assigns a correlation ID at Queue]",
-				...(h3
+				...(automatic
 					? {
 							prompt: "[Prompt hidden]",
 							image_with_roles: roles.map(({ role }, i) => ({ role, url: labels[i] })),
 						}
 					: frames.length && { image_urls: ["[Starting frame URL hidden]"] }),
-				...(!h3 && frames.length === 2 && { last_frame_url: "[Ending frame URL hidden]" }),
+				...(!automatic && frames.length === 2 && { last_frame_url: "[Ending frame URL hidden]" }),
 			});
 			const queue = page.getByRole("button", { name: "Queue 1 request" });
 			const risk = panel.getByRole("checkbox", {
 				name: /ToAPIs allows only the fields listed for MAGI-2/,
 			});
 			const total = panel.getByRole("checkbox", { name: "I accept the unknown total charge." });
-			if (h3) {
+			if (automatic) {
+				await expect(panel.getByRole("checkbox")).toHaveCount(1);
 				const consent = panel.getByRole("checkbox", {
 					name: "I accept the unknown price and Gallery Save limitations.",
 				});
@@ -277,7 +311,7 @@ for (const [operation, ratio, mode, frames] of [
 				batch: { ...input.batch, terms: reply.batch.terms, acceptUploadCost: false },
 				token: reply.token,
 				acceptUnknown: true,
-				...(!h3 && { acknowledgeD4: true }),
+				...(!automatic && { acknowledgeD4: true }),
 			};
 			if (operation === "text-to-video") {
 				for (const missing of [{ acceptUnknown: false }, { acknowledgeD4: undefined }]) {
@@ -316,7 +350,7 @@ for (const [operation, ratio, mode, frames] of [
 			expect(provider.bodies).toEqual([
 				{
 					...outgoing,
-					...(h3
+					...(automatic
 						? { image_with_roles: roles }
 						: frames.length && { image_urls: [first], last_frame_url: last }),
 					client_business_id: `siluet-${jobId}`,
