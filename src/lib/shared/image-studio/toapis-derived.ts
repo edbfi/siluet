@@ -5,6 +5,8 @@ import { toapisOrigin } from "../providers/toapis-origin";
 import type { DerivedDraft } from "./derived";
 import { slotPlaceholder } from "./file-edit";
 
+export const toapisImageUrl = `${toapisOrigin}/v1/images/generations`;
+
 type Options = DerivedDraft["options"];
 
 /**
@@ -46,5 +48,5 @@ export function buildToapisDerivedTemplate(row: ComposerRow, draft: DerivedDraft
 		}),
 		...(Object.keys(metadata).length > 0 && { metadata }),
 	};
-	return { method: "POST", url: `${toapisOrigin}/v1/images/generations`, body } as const;
+	return { method: "POST", url: toapisImageUrl, body } as const;
 }

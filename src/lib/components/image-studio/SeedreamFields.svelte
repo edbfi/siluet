@@ -27,10 +27,7 @@ import {
 import { standardPromptSupported } from "#lib/shared/media-catalog/toapis/seedream-5.5.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
 import { css } from "#styled-system/css";
-import ImagePrompt from "./ImagePrompt.svelte";
-import ImageReferenceGuidance from "./ImageReferenceGuidance.svelte";
-import ImageReferenceSlots from "./ImageReferenceSlots.svelte";
-import type { LocalCopies } from "./local-copy.svelte.ts";
+import type { LocalCopies } from "../studio/local-copy.svelte.ts";
 import {
 	requestControl,
 	requestError,
@@ -41,7 +38,10 @@ import {
 	requestLabel,
 	requestLegend,
 	requestLink,
-} from "./request-styles.ts";
+} from "../studio/request-styles.ts";
+import ImagePrompt from "./ImagePrompt.svelte";
+import ImageReferenceGuidance from "./ImageReferenceGuidance.svelte";
+import ImageReferenceSlots from "./ImageReferenceSlots.svelte";
 import SeedreamSize from "./SeedreamSize.svelte";
 
 const alignFields = css({ alignItems: "start" });

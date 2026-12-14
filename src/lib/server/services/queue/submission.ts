@@ -35,7 +35,7 @@ import {
 	requiresAcknowledgement,
 } from "./acknowledgement";
 import type { BatchAuthorization } from "./batch-dispatch";
-import { derivedImageCount, derivedImageFormat, imageJobContract } from "./contract";
+import { derivedImageOutput, imageJobContract } from "./contract";
 import {
 	type DerivedLiveRequest,
 	type DerivedRows,
@@ -296,16 +296,11 @@ export async function createSubmissionQueue(
 				if (reviewed.requiresConsent && !live.acceptUnknown) return invalid;
 				const until = await nextProviderStart(tx, live.key.provider, "submit", time);
 				if (until > time) return { error: "cooldown" as const, until };
+				const { format, count } = derivedImageOutput(request);
 				const positioned = positionedContractFor(request);
 				const contract = positioned
 					? JSON.stringify(positioned)
-					: imageJobContract(
-							row.key,
-							row.contract,
-							derivedImageFormat(request),
-							undefined,
-							derivedImageCount(request),
-						);
+					: imageJobContract(row.key, row.contract, format, undefined, count);
 				await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,contract)
 						VALUES(${id},${binding},${live.key.provider},${saved.revision},${JSON.stringify(reviewed.quote)},${Number(live.acceptUnknown)},'submitting',${time},${row.key.model},${row.key.operation},${time + imagePollWindowMs[live.key.provider]},${contract})`);
 				return { key: saved.key, storage: prompts && (await readPromptStorageIn(tx)) };

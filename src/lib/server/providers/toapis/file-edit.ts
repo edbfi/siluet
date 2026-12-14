@@ -53,5 +53,4 @@ export const toapisFileEdit = {
 	video: "toapis",
 	videoUrl: toapisVideoSubmitUrl,
 	sendVideo: sendToapisFileVideo,
-	initialWait: 5_000,
 } as const;

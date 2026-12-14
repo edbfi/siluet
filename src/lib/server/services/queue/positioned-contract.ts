@@ -6,7 +6,8 @@ import {
 	poyoLayerKey,
 	qualifiedLayerMembers,
 } from "../../../shared/gallery/positioned-layers";
-import type { DerivedRequest, ToapisDerivedRequest } from "../../../shared/image-studio/derived";
+import type { ImageTemplate } from "../../../shared/image-studio/derived-request";
+import { poyoImageUrl } from "../../../shared/image-studio/poyo-derived";
 import { isRecord } from "../../providers/connection-check";
 import { maxImageResponseBytes } from "../../providers/image-job";
 import { poyoLayerContractDigest } from "../../providers/poyo/layer-admission";
@@ -74,12 +75,8 @@ export function contractPositionedSave(
 }
 
 /** The canonical Poyo request binds the layer cap, OCR and the base format to its Save policy. */
-export function positionedContractFor(request: DerivedRequest | ToapisDerivedRequest) {
-	if (
-		request.url !== "https://api.poyo.ai/api/generate/submit" ||
-		request.body.model !== poyoLayerKey.model
-	)
-		return null;
+export function positionedContractFor(request: ImageTemplate) {
+	if (request.url !== poyoImageUrl || request.body.model !== poyoLayerKey.model) return null;
 	const { max_images, output_format, text_recognition } = request.body.input;
 	if (
 		typeof max_images !== "number" ||

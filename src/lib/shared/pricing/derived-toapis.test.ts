@@ -1,12 +1,8 @@
 import { expect, test } from "bun:test";
 import bundledFeed from "../../../../pricing/v1/toapis.json";
 import { priorOfficialText } from "../../../../tests/fixtures/toapis-nano-official";
-import {
-	buildDerivedFor,
-	createDerivedDraft,
-	derivedPricedInput,
-	validateDerivedDraft,
-} from "../image-studio/derived";
+import { createDerivedDraft, validateDerivedDraft } from "../image-studio/derived";
+import { buildDerivedFor, derivedPricedInput } from "../image-studio/derived-request";
 import { queueRowFor } from "../media-catalog/image-queue";
 import { estimateDerivedPrice } from "./derived-estimate";
 import { decodeToapisPricingFeed, toapisRateExpiryMs } from "./toapis-feed";

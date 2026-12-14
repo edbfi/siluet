@@ -24,7 +24,7 @@ import {
 	requestHelp,
 	requestLabel,
 	requestLegend,
-} from "./request-styles.ts";
+} from "../studio/request-styles.ts";
 
 const framingButton = {
 	display: "grid",

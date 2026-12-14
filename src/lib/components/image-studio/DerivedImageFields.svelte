@@ -36,12 +36,10 @@ import type {
 	QueueField,
 } from "#lib/shared/media-catalog/queue-row.ts";
 import type { RatioInput, RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
+import { providerNames } from "#lib/shared/providers/connections.ts";
 import { css } from "#styled-system/css";
 import { RatioFollower } from "../media-catalog/ratio-follower.svelte.ts";
-import ImageCount from "./ImageCount.svelte";
-import ImagePrompt from "./ImagePrompt.svelte";
-import ImageReferenceSlots from "./ImageReferenceSlots.svelte";
-import type { LocalCopies } from "./local-copy.svelte.ts";
+import type { LocalCopies } from "../studio/local-copy.svelte.ts";
 import {
 	referenceAction,
 	requestControl,
@@ -53,7 +51,10 @@ import {
 	requestLabel,
 	requestLegend,
 	requestLink,
-} from "./request-styles.ts";
+} from "../studio/request-styles.ts";
+import ImageCount from "./ImageCount.svelte";
+import ImagePrompt from "./ImagePrompt.svelte";
+import ImageReferenceSlots from "./ImageReferenceSlots.svelte";
 
 let {
 	draft = $bindable(),
@@ -129,7 +130,7 @@ const valueLabel = (field: QueueField, value: unknown) =>
 const hint = $derived(
 	`${row.prompt.min.toLocaleString("en-US")}–${derivedPromptLimit(row, sources.length).toLocaleString("en-US")} characters`,
 );
-const providerName = $derived(row.key.provider === "toapis" ? "ToAPIs" : "Poyo.ai");
+const providerName = $derived(providerNames[row.key.provider]);
 const references = $derived(row.references);
 const guides = $derived(row.guides);
 // On a row with guides, each slot is named by its role: "Source image", "Reference image k".

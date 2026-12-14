@@ -6,12 +6,12 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { derivedWording } from "../image-studio/catalog-review";
 import {
-	buildDerivedRequest,
 	chooseOption,
 	createDerivedDraft,
 	type DerivedDraft,
 	validateDerivedDraft,
 } from "../image-studio/derived";
+import { buildPoyoDerivedTemplate } from "../image-studio/poyo-derived";
 import {
 	chooseVideoOption,
 	createDerivedVideoDraft,
@@ -117,7 +117,7 @@ test("the image composer's and Review's helpers never write to a row", () => {
 			...(row.guides && { guides: links(row.guides.min) }),
 		};
 		expect([row.key.model, validateDerivedDraft(row, draft).ok]).toEqual([row.key.model, true]);
-		buildDerivedRequest(row, draft);
+		buildPoyoDerivedTemplate(row, draft);
 		derivedWording(row, draft.options);
 		for (const field of row.fields)
 			for (const value of field.values ?? []) chooseOption(row, draft.options, field.wire, value);

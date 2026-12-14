@@ -1,0 +1,174 @@
+import type { SetMime, SetPosition } from "../../../../shared/gallery/image-set";
+import * as items from "../../../db/gallery-items";
+import { type PositionedHeader, positionedHeader } from "../../../db/gallery-positioned";
+import type { gallerySetStore } from "../../../db/gallery-set";
+import type { Installation } from "../../../db/installation";
+import type { FileIdentity } from "../image-set";
+import {
+	positionedManifest,
+	positionedPresent,
+	readPositionedMember,
+	readPositionedText,
+} from "../positioned-storage";
+import { posterRevision } from "../poster-storage";
+import { isSeries } from "./entries";
+import { checkedImage, checkedVideo, hash, identity, originalPath, savedImageStat } from "./files";
+import type { verifiedSetReader } from "./sets";
+
+export function galleryReads(
+	installation: Installation,
+	sets: ReturnType<typeof gallerySetStore>,
+	verified: ReturnType<typeof verifiedSetReader>,
+) {
+	const { checkedSet } = verified;
+	const { directory, use } = installation;
+	const liveUpdate = items.liveUpdate(installation);
+
+	// Only the row lookup holds the installation connection; the file is opened, read and
+	// hashed outside it, as a video is.
+	async function imageRow(id: string) {
+		const row = await use((db) => items.galleryWithPosition(db, id));
+		return row?.state === "saved" && row.mime !== "video/mp4" ? row : null;
+	}
+	async function checkedPositioned(
+		row: items.GalleryRow,
+		header: PositionedHeader,
+		position: number,
+		mode: "read" | "head" | "export",
+		signal?: AbortSignal,
+	) {
+		const id = row.job_id;
+		if (!Number.isInteger(position) || position < 1 || position > header.delivered) return null;
+		const manifest = await use((db) => positionedManifest(db, id, header));
+		const found =
+			manifest &&
+			(await positionedPresent(directory, id, manifest)) &&
+			(await readPositionedText(directory, id, header)) &&
+			(await readPositionedMember(directory, id, manifest, position, mode, signal));
+		signal?.throwIfAborted();
+		if (!found) {
+			await items.markPositionedUnavailable(liveUpdate, id, header);
+			return null;
+		}
+		return (await use((db) => items.currentPositioned(db, id, header))) ? found : null;
+	}
+
+	return {
+		/** Pin one original and publish its copy only while the same revision is current. */
+		async exportSource(id: string, signal: AbortSignal, position?: SetPosition) {
+			const row = await use((db) => items.galleryWithJob(db, id));
+			if (row?.state !== "saved") return null;
+			if (position === undefined && (row.set_attempt || row.positioned_attempt)) return null;
+			const header = row.positioned_attempt
+				? await use((db) => positionedHeader(db, id))
+				: undefined;
+			if (row.positioned_attempt && header?.attempt !== row.positioned_attempt) return null;
+			const source = row.set_attempt
+				? await checkedSet(row, position, "export", signal)
+				: header && position !== undefined
+					? await checkedPositioned(row, header, position, "export", signal)
+					: position === undefined
+						? {
+								path: originalPath(directory, id),
+								mime: row.mime,
+								size: row.size,
+								digest: row.digest,
+							}
+						: null;
+			if (!source) return null;
+			return {
+				...source,
+				positioned: Boolean(header),
+				series: isSeries(row),
+				async unavailable() {
+					if (row.set_attempt) await sets.unavailable(id, row.set_attempt);
+					else if (header) await items.markPositionedUnavailable(liveUpdate, id, header);
+					else await items.markUnavailable(liveUpdate, row);
+				},
+				publish: (identity: FileIdentity, commit: () => Promise<string>) =>
+					use(async (db) => {
+						const current = await items.currentExport(db, row);
+						if (!current) return null;
+						const path = await commit();
+						if (row.set_attempt && position !== undefined) {
+							// A cold export verifies the selected member while copying. Merge
+							// with sibling reads only after confirming the same saved revision.
+							verified.exported(id, row.set_attempt, position, identity);
+						}
+						return path;
+					}),
+			};
+		},
+		async imageRevision(id: string) {
+			const row = await imageRow(id);
+			if (!row) return null;
+			const attempt = row.set_attempt ?? row.positioned_attempt;
+			if (attempt) return { revision: hash(JSON.stringify([id, attempt])), multiple: true };
+			const stat = await savedImageStat(directory, liveUpdate, row);
+			if (!stat) return null;
+			return {
+				revision: hash(JSON.stringify([id, row.saved_at, row.digest, identity(stat)])),
+				multiple: false,
+			};
+		},
+		async openVideo(
+			id: string,
+			metadataOnly = false,
+			revision: string | null = null,
+			signal?: AbortSignal,
+		) {
+			const row = await use((db) => items.galleryRow(db, id));
+			return row?.state === "saved" &&
+				row.mime === "video/mp4" &&
+				(revision === null || revision === posterRevision(row))
+				? checkedVideo(directory, liveUpdate, row, metadataOnly, signal)
+				: null;
+		},
+		/**
+		 * A saved image's bytes after its digest check, or null once it is unavailable. An abort of
+		 * `signal` stops the file read and rejects; the image stays available.
+		 */
+		async read(id: string, signal?: AbortSignal, position?: SetPosition) {
+			const row = await imageRow(id);
+			if (row?.set_attempt) {
+				const result = await checkedSet(row, position, "read", signal);
+				return result?.bytes ? { mime: result.mime, bytes: result.bytes } : null;
+			}
+			const positioned = row?.positioned_attempt && (await use((db) => positionedHeader(db, id)));
+			if (row && positioned) {
+				const result = await checkedPositioned(row, positioned, position ?? 1, "read", signal);
+				return result?.bytes
+					? { mime: result.mime, bytes: result.bytes, positioned: true as const }
+					: null;
+			}
+			if (position !== undefined) return null;
+			const bytes = row && (await checkedImage(directory, liveUpdate, row, signal));
+			return row && bytes ? { mime: row.mime as SetMime, bytes } : null;
+		},
+		/** A saved image's type and size. For an image set, check the member without retaining bytes. */
+		async headImage(
+			id: string,
+			withReadSlot: (work: () => ReturnType<typeof checkedSet>) => ReturnType<typeof checkedSet>,
+			signal?: AbortSignal,
+			position?: SetPosition,
+		) {
+			const row = await imageRow(id);
+			if (!row) return null;
+			if (row.set_attempt) {
+				const result = await withReadSlot(() => checkedSet(row, position, "head", signal));
+				return result && { mime: result.mime, size: result.size };
+			}
+			const positioned = row.positioned_attempt && (await use((db) => positionedHeader(db, id)));
+			if (positioned) {
+				const result = await withReadSlot(() =>
+					checkedPositioned(row, positioned, position ?? 1, "head", signal),
+				);
+				return result && { mime: result.mime, size: result.size, positioned: true as const };
+			}
+			if (position !== undefined) return null;
+			if (await savedImageStat(directory, liveUpdate, row))
+				return { mime: row.mime as SetMime, size: row.size };
+			return null;
+		},
+	};
+}

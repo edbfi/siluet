@@ -7,8 +7,9 @@ import { estimateDerivedPrice } from "../pricing/derived-estimate";
 import { decodePricingFeeds } from "../pricing/feeds";
 import type { PoyoPricingFeed } from "../pricing/poyo-feed";
 import { derivedWording, samePathSentence } from "./catalog-review";
-import { buildDerivedRequest, createDerivedDraft, validateDerivedDraft } from "./derived";
+import { createDerivedDraft, validateDerivedDraft } from "./derived";
 import { guidesCaveat, queueHint, refusalNote, refusedValues } from "./derived-review";
+import { buildPoyoDerivedTemplate } from "./poyo-derived";
 import { createImageReview, type ReviewReference } from "./review";
 import {
 	estimateReviewPrice,
@@ -612,7 +613,7 @@ describe("derived text-to-image Review", () => {
 			options: { output_format: "jpeg" },
 		});
 		if (!validated.ok) throw new Error("Expected a valid draft.");
-		const request = buildDerivedRequest(target, validated.draft);
+		const request = buildPoyoDerivedTemplate(target, validated.draft);
 		const review = createImageReview(
 			{ provider: "poyo", operation: "generate", references: [], outputFormat: "jpeg" },
 			request,

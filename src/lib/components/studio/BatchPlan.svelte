@@ -1,8 +1,8 @@
 <script lang="ts">
 import { preparing } from "#lib/shared/activity/queue-intent.ts";
-import * as style from "../image-studio/image-review-styles.ts";
 import { type BatchReview, copyLine, firstUploads } from "./batch.ts";
 import type { StudioComposer } from "./composer.svelte.ts";
+import * as style from "./review-styles.ts";
 
 let {
 	composer,

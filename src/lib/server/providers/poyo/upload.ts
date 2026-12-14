@@ -9,11 +9,21 @@ import {
 	transientUpload,
 	type UploadFile,
 	type UploadOutcome,
+	type UploadPolicy,
 	unknownStatus,
 	unprovenPayment,
 } from "../file-upload";
 
 const receiptKeys = ["file_id", "file_url"] as const;
+
+export const poyoUploadPolicy: UploadPolicy = {
+	stallMs: 90_000,
+	receiptBaseMs: 120_000,
+	reuseWithoutExpiry: false,
+	holdUntil: ({ status, reason }, now) =>
+		status === 429 || reason === "throttled" ? now + 60_000 : undefined,
+	receiptUrl: (body) => (isRecord(body) && isRecord(body.data) ? body.data.file_url : undefined),
+};
 
 /**
  * One upload response, routed to its row of SPEC-upload-activity §5's retry table.

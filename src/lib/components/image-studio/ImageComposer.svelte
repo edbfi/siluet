@@ -12,7 +12,6 @@ import { releasedImageModels, zImageModel } from "#lib/shared/media-catalog/regi
 import { providerIds } from "#lib/shared/providers/connections.ts";
 import { css } from "#styled-system/css";
 import { studioPanel } from "#styled-system/recipes";
-import ImageReferencePreview from "./ImageReferencePreview.svelte";
 import {
 	fieldHeading,
 	requestControl,
@@ -20,7 +19,8 @@ import {
 	requestLabel,
 	requestLink,
 	setAside,
-} from "./request-styles.ts";
+} from "../studio/request-styles.ts";
+import ImageReferencePreview from "./ImageReferencePreview.svelte";
 
 const id = $props.id();
 let {

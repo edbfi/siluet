@@ -23,6 +23,22 @@ export type UploadReason =
 	| "policy"
 	| "status"
 	| "shutdown";
+export type HoldEvidence = {
+	readonly status: number | null;
+	readonly reason: UploadReason | undefined;
+	readonly headers: Headers;
+};
+
+/** Provider terms for one transfer. Retry accounting and shared bounds stay in the service. */
+export type UploadPolicy = {
+	readonly stallMs: number;
+	readonly receiptBaseMs: number;
+	readonly reuseWithoutExpiry: boolean;
+	readonly holdUntil: (evidence: HoldEvidence, now: number) => number | undefined;
+	/** Include the receipt's URL in redaction even if the response fails validation. */
+	readonly receiptUrl: (body: unknown) => unknown;
+};
+
 export type UploadOutcome =
 	/**
 	 * No receipt. `retry` is set only for rows the table retries; an unknown without it ends the

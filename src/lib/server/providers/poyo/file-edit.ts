@@ -33,5 +33,4 @@ export const poyoFileEdit = {
 	video: true,
 	videoUrl: poyoVideoSubmitUrl,
 	sendVideo: sendFileVideo,
-	initialWait: 2_000,
 } as const;

@@ -1,7 +1,8 @@
 <script lang="ts">
-import * as styles from "#lib/components/image-studio/image-review-styles.ts";
-import { requestLink } from "#lib/components/image-studio/request-styles.ts";
+import { requestLink } from "#lib/components/studio/request-styles.ts";
+import * as styles from "#lib/components/studio/review-styles.ts";
 import type { ReviewOnlyRow } from "#lib/shared/media-catalog/picker-row.ts";
+import { providerNames } from "#lib/shared/providers/connections.ts";
 import { css } from "#styled-system/css";
 
 let {
@@ -29,7 +30,7 @@ const operationLabel = (operation: string) =>
 			.join(" "),
 	);
 const operations = $derived(row.operations.map(operationLabel).join(", "));
-const providerName = $derived(row.provider === "toapis" ? "ToAPIs" : "Poyo.ai");
+const providerName = $derived(providerNames[row.provider]);
 </script>
 
 <!-- A Review-only row offers no Queue and sends no request. -->

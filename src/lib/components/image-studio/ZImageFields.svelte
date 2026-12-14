@@ -9,7 +9,6 @@ import {
 } from "#lib/shared/image-studio/z-image.ts";
 import { releasedImageOperations, zImageModel } from "#lib/shared/media-catalog/registry.ts";
 import { css } from "#styled-system/css";
-import ImagePrompt from "./ImagePrompt.svelte";
 import {
 	referenceAction,
 	requestControl,
@@ -21,7 +20,8 @@ import {
 	requestLabel,
 	requestLegend,
 	requestLink,
-} from "./request-styles.ts";
+} from "../studio/request-styles.ts";
+import ImagePrompt from "./ImagePrompt.svelte";
 
 let {
 	draft = $bindable(),

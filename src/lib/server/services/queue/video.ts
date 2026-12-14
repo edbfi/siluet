@@ -6,7 +6,7 @@ import {
 	queueEvidenceProblem,
 } from "../../../shared/media-catalog/filtering";
 import { flashEditOperation, seedanceEditOperation } from "../../../shared/media-catalog/registry";
-import { accessLine, type ModelAccess } from "../../../shared/providers/inventory";
+import { accessLine } from "../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { frameReviewLabels, roleMedia } from "../../../shared/video-studio/keyframes";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
@@ -17,8 +17,7 @@ import {
 	flashSourceAcceptance,
 	flashTotalAcceptance,
 } from "../../../shared/video-studio/source-edit";
-import type { Installation, InstallationTransaction } from "../../db/installation";
-import { inventoryAccess } from "../../db/inventory-store";
+import type { Installation } from "../../db/installation";
 import { videoClaimWindowMs } from "../../db/poll-windows";
 import { readPromptStorageIn } from "../../db/prompt-storage";
 import { nextProviderStart } from "../../db/provider-gate";
@@ -37,9 +36,10 @@ import { bodySnapshot } from "../prompts/snapshot";
 import type { Inventory } from "../providers/inventory";
 import {
 	type createVideoAccess,
-	type PoyoVideoAccess,
 	poyoAccessMessage,
-	poyoAccessQuery,
+	readVideoAccess,
+	type VideoAccessEvidence,
+	videoAccessRevision,
 } from "../providers/video-access";
 import {
 	areaLimit,
@@ -106,13 +106,8 @@ export function closedAbsentProblem(evidence: FilteringEvidence, field: string, 
 	return Object.hasOwn(sent, field) ? closedAbsentSendsField : null;
 }
 
-/** What a video Review shows and binds about the key's access to its exact operation. */
-type Evidence =
-	| { provider: "poyo"; record: PoyoVideoAccess | null | undefined }
-	| { provider: "toapis"; access: ModelAccess; skipped: boolean };
-
 /** The ToAPIs access line a Review shows for its exact model. Poyo.ai keeps its balance note. */
-function videoAccessLine(input: VideoRequest, evidence: Evidence) {
+function videoAccessLine(input: VideoRequest, evidence: VideoAccessEvidence) {
 	if (evidence.provider !== "toapis") return null;
 	return accessLine(evidence.access, input.operation.key.model, evidence.skipped);
 }
@@ -149,7 +144,7 @@ export async function createVideoQueue(
 	}
 	function terms(
 		input: VideoRequest,
-		evidence: Evidence,
+		evidence: VideoAccessEvidence,
 		pricing: Awaited<ReturnType<typeof feeds>>,
 		time: number,
 	) {
@@ -243,30 +238,11 @@ export async function createVideoQueue(
 					);
 		return { quote, blockers, digest, line, allowance, disclosures, flashProvenance };
 	}
-	/** The access evidence read in a claim's transaction, against the key the claim decrypted. */
-	async function claimEvidence(
-		tx: Pick<InstallationTransaction, "get">,
-		input: VideoRequest,
-		readable: number | null,
-		time: number,
-	): Promise<Evidence> {
-		if (input.operation.key.provider === "poyo")
-			return { provider: "poyo", record: await tx.get<PoyoVideoAccess>(poyoAccessQuery) };
-		return {
-			provider: "toapis",
-			access: await inventoryAccess(
-				tx,
-				{ origin: toapisOrigin, scope: "video", key: input.operation.key, readable },
-				time,
-			),
-			skipped: false,
-		};
-	}
 	/** A Review. Only an opened Review runs the automatic check; a stale claim's answer only reads. */
 	async function review(owner: string, input: VideoRequest, editor?: Editor, automatic = true) {
 		const { provider } = input.operation.key;
 		const { record, saved } = await access.current(provider);
-		let evidence: Evidence;
+		let evidence: VideoAccessEvidence;
 		if (provider === "poyo") evidence = { provider, record };
 		else if (inventory && automatic && saved) {
 			const reviewed = await inventory.review(input.operation.key, "video");
@@ -274,7 +250,7 @@ export async function createVideoQueue(
 		} else {
 			const time = now();
 			evidence = await installation.use((db) =>
-				claimEvidence(db, input, saved?.revision ?? null, time),
+				readVideoAccess(db, input.operation.key, saved?.revision ?? null, time),
 			);
 		}
 		const { quote, blockers, digest, line, disclosures, flashProvenance } = terms(
@@ -351,9 +327,13 @@ export async function createVideoQueue(
 						const pricing = await feeds(now());
 						const time = now();
 						// Freshness and the credential revision are re-read in this transaction.
-						const evidence = await claimEvidence(tx, input, context.saved?.revision ?? null, time);
-						const revision =
-							evidence.provider === "poyo" ? evidence.record?.revision : evidence.access.revision;
+						const evidence = await readVideoAccess(
+							tx,
+							input.operation.key,
+							context.saved?.revision ?? null,
+							time,
+						);
+						const revision = videoAccessRevision(evidence);
 						const termsNow = terms(input, evidence, pricing, time);
 						if (
 							!context.saved ||

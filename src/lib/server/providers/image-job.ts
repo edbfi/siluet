@@ -1,12 +1,11 @@
 import type { LayerBox, LayerText } from "../../shared/gallery/positioned-layers";
-import type { buildDerivedFor } from "../../shared/image-studio/derived";
+import type { ImageTemplate } from "../../shared/image-studio/derived-request";
 import type { buildSeedreamRequest } from "../../shared/image-studio/seedream";
 import type { buildZImageRequest } from "../../shared/image-studio/z-image";
 import type { CheckFetch } from "./connection-check";
 
-export type ReviewedImageRequest = ReturnType<
-	typeof buildSeedreamRequest | typeof buildZImageRequest | typeof buildDerivedFor
->;
+export type ReviewedImageRequest =
+	ImageTemplate | ReturnType<typeof buildSeedreamRequest | typeof buildZImageRequest>;
 
 export type Rejection =
 	"validation" | "permission" | "authorization" | "quota" | "filtering" | "media-input";

@@ -1,5 +1,5 @@
-import type { LocalCopy } from "../image-studio/local-copy.svelte.ts";
 import type { Approval, Provisional, StudioComposer } from "./composer.svelte.ts";
+import type { LocalCopy } from "./local-copy.svelte.ts";
 
 type Permission = {
 	position: number;

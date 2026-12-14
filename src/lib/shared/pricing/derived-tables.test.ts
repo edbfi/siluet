@@ -8,11 +8,8 @@ import bundledBasis from "../../../../pricing/v1/poyo-basis.json";
 import pinned from "../../../../scripts/media-catalog/sources/poyo-ecfa180.json";
 import derivedFixture from "../../../../tests/fixtures/poyo-derived-rates.json";
 import { videoQueueRows } from "../../server/providers/poyo/video-queue";
-import {
-	buildDerivedTemplate,
-	createDerivedDraft,
-	validateDerivedDraft,
-} from "../image-studio/derived";
+import { createDerivedDraft, validateDerivedDraft } from "../image-studio/derived";
+import { buildPoyoDerivedTemplate } from "../image-studio/poyo-derived";
 import { poyoQueueRows as queueRows } from "../media-catalog/image-queue";
 import type { QueueField, QueueRow } from "../media-catalog/queue-row";
 import {
@@ -230,7 +227,7 @@ test("every queued derived table or form row quotes the pinned billing at each o
 				options: { ...start.options, ...options },
 			});
 			if (!validated.ok) continue;
-			const { input } = buildDerivedTemplate(row, validated.draft).body;
+			const { input } = buildPoyoDerivedTemplate(row, validated.draft).body;
 			const expected = oracle(row.key.model, input);
 			const quote = estimateDerivedPrice(feedsFor(row), row, input, now);
 			expect([row.key.model, input, quote]).toMatchObject([

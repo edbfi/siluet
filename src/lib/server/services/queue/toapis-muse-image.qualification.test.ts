@@ -4,13 +4,12 @@ import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-direct
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
 import { galleryProfile } from "../../../shared/gallery/limits";
 import {
-	buildDerivedFor,
 	createDerivedDraft,
 	type DerivedDraft,
-	fillTemplate,
 	referenceFileByteLimit,
 	validateDerivedDraft,
 } from "../../../shared/image-studio/derived";
+import { buildDerivedFor, fillTemplate } from "../../../shared/image-studio/derived-request";
 import { slotPlaceholder } from "../../../shared/image-studio/file-edit";
 import { d4Disclosure } from "../../../shared/media-catalog/filtering";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";

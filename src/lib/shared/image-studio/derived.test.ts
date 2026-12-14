@@ -10,18 +10,17 @@ import { queueRowFor, poyoQueueRows as queueRows } from "../media-catalog/image-
 import type { ImageQueueOperation, ImageQueueRow } from "../media-catalog/queue-row";
 import { type RowSchemas, type Schema, validateBody } from "../media-catalog/schema";
 import {
-	buildDerivedRequest,
-	buildDerivedTemplate,
 	chooseOption,
 	createDerivedDraft,
 	type DerivedDraft,
-	fillTemplate,
 	optionalHelp,
 	resetAnnouncement,
 	validateDerivedDraft,
 } from "./derived";
+import { fillTemplate } from "./derived-request";
 import { refusedValues } from "./derived-review";
 import { slotPlaceholder } from "./file-edit";
+import { buildPoyoDerivedTemplate } from "./poyo-derived";
 import { createImageReview } from "./review";
 
 const rows = queueRows;
@@ -161,7 +160,7 @@ test("an edit draft is strict: its range, at most 10 local files, no duplicates 
 test("an edit sends image_urls in slot order with n: 1; a file slot holds its placeholder until filled", () => {
 	const valid = validateDerivedDraft(wanEdit, editDraft(wanEdit, urls(3)));
 	if (!valid.ok) throw new Error(JSON.stringify(valid.errors));
-	expect(buildDerivedRequest(wanEdit, valid.draft).body.input).toEqual({
+	expect(buildPoyoDerivedTemplate(wanEdit, valid.draft).body.input).toEqual({
 		prompt,
 		...valid.draft.options,
 		image_urls: urls(3).map(({ url }) => url),
@@ -174,8 +173,7 @@ test("an edit sends image_urls in slot order with n: 1; a file slot holds its pl
 	);
 	if (!mixed.ok) throw new Error(JSON.stringify(mixed.errors));
 	// A request with file slots is only a template.
-	expect(() => buildDerivedRequest(kleinEdit, mixed.draft)).toThrow("upload");
-	const template = buildDerivedTemplate(kleinEdit, mixed.draft);
+	const template = buildPoyoDerivedTemplate(kleinEdit, mixed.draft);
 	expect(template.body.input.image_urls).toEqual([
 		slotPlaceholder(1),
 		"https://media.example.com/0.png",
@@ -219,14 +217,14 @@ const bria: ImageQueueRow = {
 test("an optional prompt is omitted when empty, and kept within its limit when given", () => {
 	const empty = validateDerivedDraft(bria, editDraft(bria, urls(1), { prompt: "  " }));
 	if (!empty.ok) throw new Error(JSON.stringify(empty.errors));
-	const request = buildDerivedRequest(bria, empty.draft);
+	const request = buildPoyoDerivedTemplate(bria, empty.draft);
 	expect(request.body.input).toEqual({
 		image_urls: ["https://media.example.com/0.png"],
 		enable_safety_checker: false,
 	});
 	// A closed-absent row omits the D4 field.
 	const closed = { ...bria, d4: { d4: "closed-absent", closedBy: "api" } } as ImageQueueRow;
-	expect(buildDerivedRequest(closed, empty.draft).body.input).toEqual({
+	expect(buildPoyoDerivedTemplate(closed, empty.draft).body.input).toEqual({
 		image_urls: ["https://media.example.com/0.png"],
 	});
 	expect(errors(bria, editDraft(bria, urls(1), { prompt: "𝄞".repeat(2000) }))).toBeNull();
@@ -311,17 +309,17 @@ test("seed is omitted when empty and refused as a float or an unsafe integer", (
 		});
 	const validated = validateDerivedDraft(qwen, base);
 	if (!validated.ok) throw new Error("Expected a valid draft.");
-	expect(buildDerivedRequest(qwen, validated.draft).body.input).not.toHaveProperty("seed");
+	expect(buildPoyoDerivedTemplate(qwen, validated.draft).body.input).not.toHaveProperty("seed");
 	const seeded = validateDerivedDraft(qwen, { ...base, options: { ...base.options, seed: 42 } });
 	if (!seeded.ok) throw new Error("Expected a valid draft.");
-	expect(buildDerivedRequest(qwen, seeded.draft).body.input).toMatchObject({ seed: 42 });
+	expect(buildPoyoDerivedTemplate(qwen, seeded.draft).body.input).toMatchObject({ seed: 42 });
 });
 
 test("n: 1 is sent only where the row has a count field, and the D4 field always as false", () => {
 	const valid = (target: ImageQueueRow, value: DerivedDraft) => {
 		const result = validateDerivedDraft(target, value);
 		if (!result.ok) throw new Error(JSON.stringify(result.errors));
-		return buildDerivedRequest(target, result.draft);
+		return buildPoyoDerivedTemplate(target, result.draft);
 	};
 	const flux = valid(row("flux-dev"), draft("flux-dev"));
 	expect(flux).toEqual({
@@ -350,7 +348,7 @@ test("Images on Ideogram 4.6 sends `n` as chosen, last before nothing else, and 
 	expect(start.options.n).toBe(1);
 	const body = (n: unknown) => {
 		const result = validateDerivedDraft(text, { ...start, options: { ...start.options, n } });
-		return result.ok ? buildDerivedRequest(text, result.draft).body : result.errors;
+		return result.ok ? buildPoyoDerivedTemplate(text, result.draft).body : result.errors;
 	};
 	for (const n of [1, 2, 8])
 		expect(body(n)).toEqual({
@@ -369,7 +367,7 @@ test("Images on Ideogram 4.6 sends `n` as chosen, last before nothing else, and 
 	const { n: _omitted, ...prior } = start.options;
 	const priorDraft = validateDerivedDraft(text, { ...start, options: prior });
 	if (!priorDraft.ok) throw new Error(JSON.stringify(priorDraft.errors));
-	expect(buildDerivedRequest(text, priorDraft.draft).body.input.n).toBe(1);
+	expect(buildPoyoDerivedTemplate(text, priorDraft.draft).body.input.n).toBe(1);
 	expect(
 		validateDerivedDraft(text, { ...start, options: { ...prior, n: undefined } }),
 	).toMatchObject({ ok: false });
@@ -386,12 +384,10 @@ test("Images on Ideogram 4.6 sends `n` as chosen, last before nothing else, and 
 		options: { ...editDraft.options, n: 8 },
 	});
 	if (!validated.ok) throw new Error(JSON.stringify(validated.errors));
-	expect(Object.keys(buildDerivedRequest(edit, validated.draft).body.input).slice(-3)).toEqual([
-		"image_urls",
-		"reference_image_urls",
-		"n",
-	]);
-	expect(buildDerivedRequest(edit, validated.draft).body.input.n).toBe(8);
+	expect(Object.keys(buildPoyoDerivedTemplate(edit, validated.draft).body.input).slice(-3)).toEqual(
+		["image_urls", "reference_image_urls", "n"],
+	);
+	expect(buildPoyoDerivedTemplate(edit, validated.draft).body.input.n).toBe(8);
 	// A row without Images refuses `n` as an option and keeps its pinned `n: 1`.
 	expect(
 		validateDerivedDraft(row("flux-dev"), {
@@ -413,7 +409,7 @@ test("Images on Kling 4.0 text and edit sends 1–9 with enable_sequential false
 		expect(start.options).toEqual({ resolution: "8K", size: "1:1", n: 1 });
 		const body = (n: unknown) => {
 			const result = validateDerivedDraft(target, { ...start, options: { ...start.options, n } });
-			return result.ok ? buildDerivedRequest(target, result.draft).body : result.errors;
+			return result.ok ? buildPoyoDerivedTemplate(target, result.draft).body : result.errors;
 		};
 		for (const n of [1, 2, 9])
 			expect(body(n)).toEqual({
@@ -453,7 +449,7 @@ test("a count with no documented maximum keeps one image: `n: 1` on the wire and
 				: editDraft(target, urls(target.references?.min ?? 1));
 		const valid = validateDerivedDraft(target, start);
 		if (!valid.ok) throw new Error(JSON.stringify(valid.errors));
-		expect(buildDerivedRequest(target, valid.draft).body.input.n).toBe(1);
+		expect(buildPoyoDerivedTemplate(target, valid.draft).body.input.n).toBe(1);
 		expect(validateDerivedDraft(target, { ...start, options: { ...start.options, n: 2 } })).toEqual(
 			{ ok: false, errors: { options: "Use only this model's options." } },
 		);
@@ -494,7 +490,7 @@ test("S2's, S4's, S6's and S7's Images rows start on one image, send `n` before 
 		expect([model, start.options.n]).toEqual([model, 1]);
 		const body = (n: unknown) => {
 			const result = validateDerivedDraft(target, { ...start, options: { ...start.options, n } });
-			return result.ok ? buildDerivedRequest(target, result.draft).body.input : result.errors;
+			return result.ok ? buildPoyoDerivedTemplate(target, result.draft).body.input : result.errors;
 		};
 		for (const n of [1, 2, max]) {
 			const input = body(n) as Record<string, unknown>;
@@ -531,7 +527,7 @@ test("S5's Seedream Images rows offer 1 to their page's maximum, and Seedream 4 
 			options: { ...start.options, n },
 			...(target.references && { references: urls(references) }),
 		});
-		return result.ok ? buildDerivedRequest(target, result.draft).body.input : result.errors;
+		return result.ok ? buildPoyoDerivedTemplate(target, result.draft).body.input : result.errors;
 	};
 	for (const [model, operation, max] of cases) {
 		const target = row(model, operation);
@@ -684,7 +680,7 @@ function startingBodies(target: ImageQueueRow) {
 		};
 		const result = validateDerivedDraft(target, value);
 		if (!result.ok) throw new Error(`${target.key.model}: ${JSON.stringify(result.errors)}`);
-		return buildDerivedRequest(target, result.draft).body.input;
+		return buildPoyoDerivedTemplate(target, result.draft).body.input;
 	});
 }
 
@@ -811,7 +807,7 @@ test("a size field carries its listed values and, once qualified, a custom range
 	const valid = validateDerivedDraft(open, custom);
 	expect(valid.ok).toBe(true);
 	if (valid.ok)
-		expect(buildDerivedRequest(open, valid.draft).body.input).toEqual({
+		expect(buildPoyoDerivedTemplate(open, valid.draft).body.input).toEqual({
 			prompt,
 			size: "2048x1536",
 		});
@@ -901,7 +897,7 @@ test("an empty optional enum or integer is left out of the body, and fixed value
 	expect(valid.ok).toBe(true);
 	if (!valid.ok) return;
 	// A closed-absent row omits the D4 field; the fixed value is sent as the row records it.
-	expect(buildDerivedRequest(target, valid.draft).body.input).toEqual({
+	expect(buildPoyoDerivedTemplate(target, valid.draft).body.input).toEqual({
 		prompt,
 		enable_sequential: false,
 	});
@@ -910,7 +906,7 @@ test("an empty optional enum or integer is left out of the body, and fixed value
 		prompt,
 		options: { background: "opaque", size: "16:9" },
 	});
-	expect(chosen.ok && buildDerivedRequest(target, chosen.draft).body.input).toEqual({
+	expect(chosen.ok && buildPoyoDerivedTemplate(target, chosen.draft).body.input).toEqual({
 		prompt,
 		background: "opaque",
 		size: "16:9",
@@ -1055,7 +1051,7 @@ test.each([
 		...references,
 		options: { ...createDerivedDraft(target).options, size: "2048x1536", resolution: "2K" },
 	});
-	expect(valid.ok && buildDerivedRequest(target, valid.draft).body.input).toMatchObject({
+	expect(valid.ok && buildPoyoDerivedTemplate(target, valid.draft).body.input).toMatchObject({
 		size: "2048x1536",
 		resolution: "2K",
 	});
@@ -1093,10 +1089,10 @@ test("Ideogram's guides run on from the source image's position, and an empty li
 	const plain = validateDerivedDraft(v46, withoutGuides);
 	const empty = validateDerivedDraft(v46, g6);
 	if (!plain.ok || !empty.ok) throw new Error("Expected valid drafts.");
-	expect(JSON.stringify(buildDerivedRequest(v46, empty.draft))).toBe(
-		JSON.stringify(buildDerivedRequest(v46, plain.draft)),
+	expect(JSON.stringify(buildPoyoDerivedTemplate(v46, empty.draft))).toBe(
+		JSON.stringify(buildPoyoDerivedTemplate(v46, plain.draft)),
 	);
-	expect(buildDerivedRequest(v46, plain.draft).body.input).not.toHaveProperty(
+	expect(buildPoyoDerivedTemplate(v46, plain.draft).body.input).not.toHaveProperty(
 		"reference_image_urls",
 	);
 	// A local source and guides 1 and 3 local: positions 1, 3 and 5.
@@ -1106,7 +1102,7 @@ test("Ideogram's guides run on from the source image's position, and an empty li
 		guides: [guide(1), { kind: "file" }, guide(3), { kind: "file" }],
 	});
 	if (!mixed.ok) throw new Error(JSON.stringify(mixed.errors));
-	const template = buildDerivedTemplate(v46, mixed.draft);
+	const template = buildPoyoDerivedTemplate(v46, mixed.draft);
 	expect(template.body.input.image_urls).toEqual([slotPlaceholder(1)]);
 	expect(template.body.input.reference_image_urls).toEqual([
 		guide(1).url,
@@ -1114,10 +1110,12 @@ test("Ideogram's guides run on from the source image's position, and an empty li
 		guide(3).url,
 		slotPlaceholder(5),
 	]);
-	expect(() => buildDerivedRequest(v46, mixed.draft)).toThrow();
-	expect(() =>
-		buildDerivedRequest(v46, { ...mixed.draft, references: [source], guides: [{ kind: "file" }] }),
-	).toThrow();
+	const guideOnly = buildPoyoDerivedTemplate(v46, {
+		...mixed.draft,
+		references: [source],
+		guides: [{ kind: "file" }],
+	});
+	expect(fillTemplate(guideOnly, {})).toBeNull();
 	const filled = fillTemplate(template, {
 		1: "https://files.poyo.ai/1.png",
 		3: "https://files.poyo.ai/3.png",
@@ -1160,7 +1158,7 @@ test("Ideogram's guides run on from the source image's position, and an empty li
 		});
 		if (!valid.ok) throw new Error(JSON.stringify(valid.errors));
 		expect(
-			validateBody(both, buildDerivedRequest(v46, valid.draft).body.input, reviewedRules),
+			validateBody(both, buildPoyoDerivedTemplate(v46, valid.draft).body.input, reviewedRules),
 		).toEqual([]);
 	}
 });

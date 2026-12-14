@@ -34,16 +34,10 @@ import { batchHistory } from "./batch-history";
 import { createHistoryReader } from "./history-reader";
 import { type Snapshot, summarizeSnapshot } from "./job-snapshot";
 import { retryEvidence, statusUpdate } from "./observation";
-import {
-	autoTrack,
-	createPolling,
-	initialWait,
-	intervalJitter,
-	readInterval,
-	scheduleReadTimer,
-} from "./polling";
+import { autoTrack, createPolling, readInterval, scheduleReadTimer } from "./polling";
 import { jobAdapters, submitVideo } from "./providers/adapters";
-import { isActive, jobSummaryState } from "./summary";
+import { pollCadence } from "./providers/cadence";
+import { isActive, jobSummaryState } from "./state";
 
 export type { JobSummary } from "./summary";
 
@@ -168,7 +162,8 @@ export function createJobTracking(
 
 		const token = crypto.randomUUID();
 		// The durable reservation covers a read interrupted by a restart before its cooldown is known.
-		const holdMs = statusTimeoutMs + initialWait[job.provider] + intervalJitter[job.provider];
+		const holdMs =
+			statusTimeoutMs + pollCadence[job.provider].initial + pollCadence[job.provider].jitter;
 		let reservedAt = now();
 		const reserved = await store.reserveRead(
 			id,
@@ -328,7 +323,7 @@ export function createJobTracking(
 				id,
 				response.result,
 				now(),
-				initialWait[provider],
+				pollCadence[provider].initial,
 				response.retryAt,
 			);
 			if (job) {
@@ -388,7 +383,7 @@ export function createJobTracking(
 				id,
 				result,
 				now(),
-				initialWait[provider],
+				pollCadence[provider].initial,
 				response.retryAt,
 			);
 			if (job) {

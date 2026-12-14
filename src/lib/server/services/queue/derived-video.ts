@@ -10,7 +10,7 @@ import { sameQueueKey } from "../../../shared/media-catalog/queue-row";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
-import { accessBinding, accessLine, type ModelAccess } from "../../../shared/providers/inventory";
+import { accessBinding, accessLine } from "../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { saveLimitProblem } from "../../../shared/video-studio/save-profile";
 import {
@@ -18,8 +18,7 @@ import {
 	seedanceReferenceKind,
 } from "../../../shared/video-studio/seedance-references";
 import { wanGuidance } from "../../../shared/video-studio/wan-guidance";
-import type { Installation, InstallationTransaction } from "../../db/installation";
-import { inventoryAccess } from "../../db/inventory-store";
+import type { Installation } from "../../db/installation";
 import { videoClaimWindowMs } from "../../db/poll-windows";
 import { readPromptStorageIn } from "../../db/prompt-storage";
 import { nextProviderStart } from "../../db/provider-gate";
@@ -36,9 +35,10 @@ import { fieldSnapshot } from "../prompts/snapshot";
 import type { Inventory } from "../providers/inventory";
 import {
 	type createVideoAccess,
-	type PoyoVideoAccess,
 	poyoAccessMessage,
-	poyoAccessQuery,
+	readVideoAccess,
+	type VideoAccessEvidence,
+	videoAccessRevision,
 } from "../providers/video-access";
 import {
 	acceptedBinding,
@@ -73,10 +73,6 @@ export {
 	resolveQueueVideo,
 } from "./derived-video/rows";
 export { statements } from "./derived-video/wording";
-
-type AccessEvidence =
-	| { provider: "poyo"; record: PoyoVideoAccess | null | undefined }
-	| { provider: "toapis"; access: ModelAccess; skipped: boolean };
 
 export type DerivedVideoOptions = {
 	readonly rows?: DerivedVideoRows;
@@ -132,7 +128,7 @@ export async function createDerivedVideoQueue(
 	 * feed and the price basis it came from: an unknown price asks for consent, and a quote that
 	 * changes or expires before the claim makes the Review stale.
 	 */
-	function terms(resolved: ResolvedVideo, evidence: AccessEvidence, pricing: PricingFeeds) {
+	function terms(resolved: ResolvedVideo, evidence: VideoAccessEvidence, pricing: PricingFeeds) {
 		const { row, body, input } = resolved;
 		// The evidence and feed reads can cross the quote deadline.
 		const quote = estimateDerivedPrice(pricing, row, input, now());
@@ -193,25 +189,6 @@ export async function createDerivedVideoQueue(
 		return { blockers, bound, jobWording, digest, quote, requiresConsent, allowance, frameCell };
 	}
 
-	async function readEvidence(
-		tx: Pick<InstallationTransaction, "get">,
-		key: DerivedVideoRequest["key"],
-		readable: number | null,
-		time: number,
-	): Promise<AccessEvidence> {
-		if (key.provider === "poyo")
-			return { provider: "poyo", record: await tx.get<PoyoVideoAccess>(poyoAccessQuery) };
-		return {
-			provider: "toapis",
-			access: await inventoryAccess(
-				tx,
-				{ origin: toapisOrigin, scope: "video", key, readable },
-				time,
-			),
-			skipped: false,
-		};
-	}
-
 	async function review(
 		owner: string,
 		live: DerivedVideoRequest,
@@ -222,13 +199,13 @@ export async function createDerivedVideoQueue(
 		if (!resolved) return invalid;
 		const { row, provider } = resolved;
 		const { record, saved } = await access.current(provider);
-		const evidence: AccessEvidence =
+		const evidence: VideoAccessEvidence =
 			provider === "poyo"
 				? { provider, record }
 				: inventory && automatic && saved
 					? { provider, ...(await inventory.review(live.key, "video")) }
 					: await installation.use((db) =>
-							readEvidence(db, live.key, saved?.revision ?? null, now()),
+							readVideoAccess(db, live.key, saved?.revision ?? null, now()),
 						);
 		const pricing = await feeds(now());
 		// Sign only after the composer has also finished reading the cleaning settings.
@@ -305,9 +282,8 @@ export async function createDerivedVideoQueue(
 				if (competing) return replay(competing);
 				const time = now();
 				// The key's record and revision, and the feeds, are read again in this transaction.
-				const evidence = await readEvidence(tx, live.key, context.saved?.revision ?? null, time);
-				const revision =
-					evidence.provider === "poyo" ? evidence.record?.revision : evidence.access.revision;
+				const evidence = await readVideoAccess(tx, live.key, context.saved?.revision ?? null, time);
+				const revision = videoAccessRevision(evidence);
 				const pricing = await feeds(time);
 				// A re-pin, withdrawal or removal during the asynchronous checks also stales
 				// the ordinary settings on this key. Claimed replay has already returned.

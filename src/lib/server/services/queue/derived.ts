@@ -6,12 +6,11 @@
 
 import { isKlingSet, klingSetKey } from "../../../shared/gallery/kling-image-set";
 import { layerOperation, poyoLayerModel } from "../../../shared/gallery/positioned-layers";
-import {
-	buildDerivedFor,
-	type DerivedDraft,
-	validateDerivedDraft,
-} from "../../../shared/image-studio/derived";
+import { type DerivedDraft, validateDerivedDraft } from "../../../shared/image-studio/derived";
+import { buildDerivedFor, type ImageTemplate } from "../../../shared/image-studio/derived-request";
+import { poyoImageUrl } from "../../../shared/image-studio/poyo-derived";
 import { maxReferenceSlots, parseReferenceUrl } from "../../../shared/image-studio/references";
+import { toapisImageUrl } from "../../../shared/image-studio/toapis-derived";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import type {
 	ContractedImageRow,
@@ -34,8 +33,6 @@ import {
 } from "../../providers/toapis/image-contracts";
 import { parseAcknowledgement } from "./acknowledgement";
 
-export type DerivedRequest = ReturnType<typeof buildDerivedFor>;
-
 /** A derived Queue request: the draft exactly as submitted, and its row once resolved. */
 export type DerivedLiveRequest = {
 	readonly derived: true;
@@ -52,7 +49,8 @@ export type DerivedLiveRequest = {
 	 * lookup misses.
 	 */
 	readonly row?: ContractedImageRow;
-	readonly request?: DerivedRequest;
+	readonly request?: ImageTemplate;
+	readonly options?: DerivedDraft["options"];
 };
 
 /** Looks up an image row's contract digest by its exact key; tests stand in for a re-pin. */
@@ -232,7 +230,9 @@ export function parseDerivedRequest(
 	};
 	if (action === "submit") return live;
 	const resolved = resolveDerived(live, rows);
-	return resolved ? { ...live, ...resolved } : null;
+	if (!resolved) return null;
+	const { row, request, options } = resolved;
+	return { ...live, row, request, options };
 }
 
 /**
@@ -241,7 +241,7 @@ export function parseDerivedRequest(
  * schemas, no defaults.
  */
 export function resolveDerived(
-	live: DerivedLiveRequest,
+	live: { key: QueueKey; draft: DerivedDraft },
 	rows: DerivedRows = derivedRows,
 	contracts: ImageContracts = derivedImageContract,
 ) {
@@ -253,18 +253,9 @@ export function resolveDerived(
 	const validated = validateDerivedDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const request = buildDerivedFor(row, validated.draft);
-	// A series always asks for a series and never sends elements, which stay with their family.
-	if (
-		isKlingSet(live.key) &&
-		(request.url !== "https://api.poyo.ai/api/generate/submit" ||
-			request.body.model !== klingSetKey.model ||
-			request.body.input.enable_sequential !== true ||
-			Object.hasOwn(request.body.input, "kling_elements"))
-	)
-		return null;
 	// `options` are the reviewed values, with any count validation supplied, for the saved draft.
 	return validDerivedBody(live.key, schemas, request)
-		? { row, request, options: validated.draft.options }
+		? { row, schemas, request, options: validated.draft.options }
 		: null;
 }
 
@@ -272,15 +263,23 @@ export function resolveDerived(
 export function validDerivedBody(
 	key: QueueKey,
 	schemas: RowSchemas | ToapisRowSchemas,
-	request: DerivedRequest,
+	request: ImageTemplate,
 ) {
 	const target = { model: key.model, operation: key.operation };
-	if (request.url === "https://api.poyo.ai/api/generate/submit")
-		return (
-			!("top" in schemas) &&
-			!validateBody(schemas, request.body.input, reviewedRules, target).length
-		);
-	if (!("top" in schemas)) return false;
+	if (request.body.model !== key.model) return false;
+	if (key.provider === "poyo") {
+		if (request.url !== poyoImageUrl || "top" in schemas) return false;
+		const { input } = request.body;
+		// A series always requests a sequence, including after filling local references.
+		if (
+			isKlingSet(key) &&
+			(input.enable_sequential !== true || Object.hasOwn(input, "kling_elements"))
+		)
+			return false;
+		return !validateBody(schemas, input, reviewedRules, target).length;
+	}
+	if (key.provider !== "toapis" || request.url !== toapisImageUrl || !("top" in schemas))
+		return false;
 	const { metadata = {}, ...top } = request.body;
 	// A sequential set asks for its N images twice: `n` and `max_images` must agree (T3).
 	if (

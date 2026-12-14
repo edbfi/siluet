@@ -14,9 +14,14 @@ import {
 } from "#lib/shared/image-studio/references.ts";
 import type { SeedreamProvider } from "#lib/shared/image-studio/seedream-options.ts";
 import { css } from "#styled-system/css";
-import LocalCopyProgress from "./LocalCopyProgress.svelte";
-import type { LocalCopy } from "./local-copy.svelte.ts";
-import { referenceAction, requestControl, requestField, requestLabel } from "./request-styles.ts";
+import LocalCopyProgress from "../studio/LocalCopyProgress.svelte";
+import type { LocalCopy } from "../studio/local-copy.svelte.ts";
+import {
+	referenceAction,
+	requestControl,
+	requestField,
+	requestLabel,
+} from "../studio/request-styles.ts";
 
 const slot = css({ display: "grid", gap: "0.3rem", minWidth: 0, paddingBlock: "0.75rem" });
 const fileName = css({ minWidth: 0, overflowWrap: "anywhere" });
