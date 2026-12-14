@@ -43,7 +43,7 @@ bun -e '
 if [[ "$runner" == linux/x64 ]]; then
   # Prove the locked Mac binaries are available. Only a Mac can load them.
   mkdir "$scratch/darwin"
-  cp -R package.json bun.lock patches "$scratch/darwin/"
+  cp package.json bun.lock "$scratch/darwin/"
   (
     cd "$scratch/darwin"
     bun install --ignore-scripts --frozen-lockfile --os=darwin --cpu=arm64
