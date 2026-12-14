@@ -45,9 +45,7 @@ async function newKey(): Promise<BrowserKey> {
 
 type Answer = { status: number; body?: unknown } | "network";
 type Script =
-	| Answer
-	| Promise<Answer>
-	| ((body: Record<string, unknown>) => Answer | Promise<Answer>);
+	Answer | Promise<Answer> | ((body: Record<string, unknown>) => Answer | Promise<Answer>);
 const session = (sessionId: string, loginId = `login-${sessionId}`): Answer => ({
 	status: 200,
 	body: { bearer: `bearer-${sessionId}`, sessionId, loginId },

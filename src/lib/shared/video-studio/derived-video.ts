@@ -61,8 +61,7 @@ export type DerivedVideoDraft = {
 
 type Errors = Partial<Record<string, string>>;
 export type DerivedVideoValidation =
-	| { ok: true; draft: DerivedVideoDraft }
-	| { ok: false; errors: Errors };
+	{ ok: true; draft: DerivedVideoDraft } | { ok: false; errors: Errors };
 
 const draftKeys = ["model", "operation", "prompt", "options"];
 const frameDraftKeys = [...draftKeys, "frames"];

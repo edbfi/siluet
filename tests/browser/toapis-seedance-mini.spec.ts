@@ -89,10 +89,7 @@ const imageAudioMode = {
 	references: imageAudioReferences,
 } as const;
 type Mode =
-	| (typeof modes)[number]
-	| typeof multiVideoMode
-	| typeof scalarTextMode
-	| typeof imageAudioMode;
+	(typeof modes)[number] | typeof multiVideoMode | typeof scalarTextMode | typeof imageAudioMode;
 
 /** Fill the two fixed slots; the image refuses HTTP and the audio slot names its limits. */
 async function enterImageAudio(page: Page) {
