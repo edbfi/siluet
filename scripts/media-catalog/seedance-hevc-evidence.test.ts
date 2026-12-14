@@ -7,7 +7,7 @@ test("C2 watches the full reviewed Runware Markdown at its exact URL", () => {
 	const baseline = committedBaseline();
 	const pages = baseline.pages.filter((page) => page.url === url);
 	expect(pages).toHaveLength(1);
-	expect(pages[0].sha256).toBe("44a85ef0773288c8f7039e67edd6fab48e107261fa038135d635b7ee3c6518ad");
+	expect(pages[0].sha256).toBe("f05b157ccbc9e8489153069cdbd8270a915c47ef528e2c3186647f3e28cf2f93");
 	expect(pages[0].quoted).toBeUndefined();
 	expect(mirrorPath(url)).toBe("pages/runware.ai/docs/models/bytedance-seedance-2-5.md");
 	expect(() => mirrorPath(url.replace("2-5.md", "2-5-flash.md"))).toThrow("unsafe page URL");

@@ -5,7 +5,9 @@ import {
 	c2Key,
 	c2Options,
 	c2Profile,
+	c2Projection,
 } from "../../src/lib/server/providers/poyo/c2-qualification";
+import reissue from "../../src/lib/server/providers/poyo/seedance-2.5-c2.2026-12-14.json";
 import check from "../../src/lib/server/providers/poyo/seedance-2.5-c2.check.json";
 import { videoQueueRowFor } from "../../src/lib/server/providers/poyo/video-queue";
 import {
@@ -20,6 +22,28 @@ import { type CoverageItem, contractOptions, coverage, sameKey } from "./coverag
 import { deriveRows } from "./derive";
 import { committedBaseline } from "./drift";
 import { sha256 } from "./project";
+
+const refreshedPins = {
+	...check.c2.pins,
+	host: reissue.host.sha256,
+};
+
+test("the Runware refresh changes only the issued digest and retires the original for fresh claims", () => {
+	const { held, qualified } = c2ProductionRows();
+	const current = derivedVideoRows.c2;
+	if (!current) throw Error("Missing live C2 evidence");
+	expect(sha256(canonicalJson(check))).toBe(reissue.canonicalCheckSha256);
+	const original = { digest: check.admissionRowSha256, profile: c2Profile } as const;
+	const refreshed = {
+		digest: reissue.admissionRowSha256,
+		profile: c2Profile,
+	} as const;
+	expect(c2Candidate(held, check.c2.pins)).toEqual({ ...qualified, contract: original.digest });
+	expect(qualified.contract).toBe(refreshed.digest);
+	expect(c2Issuers).toEqual([original, refreshed]);
+	expect(current.issuers).toEqual([refreshed]);
+	expect(c2Projection(held, { ...current, pins: check.c2.pins })).toBe(held);
+});
 
 test("the shipped C2 default and Queue use the exact sampled body and regenerated admission digest", () => {
 	const row = videoQueueRowFor(c2Key);
@@ -40,9 +64,7 @@ test("the shipped C2 default and Queue use the exact sampled body and regenerate
 	expect(result?.body).toEqual(check.request.body);
 	expect(sha256(canonicalJson(result?.body))).toBe(check.canonicalBodySha256);
 	expect(result?.row).toEqual(row);
-	expect(c2Issuers).toContainEqual({ digest: row.contract, profile: c2Profile });
-	expect(row.contract).toBe(check.admissionRowSha256);
-	expect(derivedVideoRows.c2?.pins).toEqual(check.c2.pins);
+	expect(derivedVideoRows.c2?.pins).toEqual(refreshedPins);
 	expect(`${check.request.method} ${check.request.route}`).toBe(c2Key.route);
 	expect(check.operation).toBe(c2Key.operation);
 	expect(check.file.nclx).toEqual([1, 1, 1, 0]);
@@ -83,7 +105,7 @@ test("C2 uses the drift-watched manual, status, BytePlus 1080p table and Runware
 		status: page("https://docs.poyo.ai/api-manual/task-management/status.md"),
 		maker: maker?.quoted?.sections?.find((s) => s.from === "|1080p")?.sha256,
 		host: page("https://runware.ai/docs/models/bytedance-seedance-2-5.md"),
-	}).toEqual(check.c2.pins);
+	}).toEqual(refreshedPins);
 });
 
 test("the C2 offer splits just one D11 obligation into one covered setting and 53 pending", () => {

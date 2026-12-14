@@ -116,9 +116,10 @@ test("the 39 text and 32 frame rows from E2 include C2’s one text setting", ()
 	// (`1f049749…` and `b91c858c…` before).
 	// ecfa180 rebinds Omni 1.1’s text and frame contracts to the narrower REST input. Their composer fields stand.
 	// Only MAGI-2 gains 4:3 and 3:4 in this text and frame projection.
+	// The Runware re-pin changes only the Seedance 2.5 server contract.
 	expect(others(server.rows)).toHaveLength(71);
 	expect(digest(others(server.rows))).toBe(
-		"11c9ec9df2fbbd9abc3e43f6ea7da6c96fce8c52728c32c63d77640c92fee690",
+		"1d228333192d3a0ce324c33dd5935ea2a9d8b8b83788e5fbc51ee386135f2f50",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
 		"1bf7010de6766449bff3079d6d4d44ee553b5394b1e6da5dfdd11de5f344d936",
@@ -127,7 +128,7 @@ test("the 39 text and 32 frame rows from E2 include C2’s one text setting", ()
 	const withoutHosted = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
 		rows.filter((row) => !hosted.includes(row.key.model));
 	expect(digest(withoutHosted(others(server.rows)))).toBe(
-		"7043161687cd37a6ba387268e727bef7895512d7d4a917d7b1506133a13671dd",
+		"084a0976b88d5d7c48d981c9ab1eb43b1a4078d9edcc3f49395914d9c620f670",
 	);
 	expect(digest(withoutHosted(others(videoQueueRows)))).toBe(
 		"e3d90c42c549c432f580ecebc35d236caefdfc5e2c485c14ae5b35b93c1f10c7",
@@ -141,7 +142,7 @@ test("the 39 text and 32 frame rows from E2 include C2’s one text setting", ()
 	const without = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
 		rows.filter((row) => ![...lifted, ...hosted].includes(row.key.model));
 	expect(digest(without(others(server.rows)))).toBe(
-		"4164b52e578a76e2f3dad39e5fb093cf36f8e4e614d11a077976c88398d502e1",
+		"0c789a2c1bf714912b5f2182e84561c85208f06d80668d5430793a8aff176eab",
 	);
 	expect(digest(without(others(videoQueueRows)))).toBe(
 		"541091e2bf6e5f5301e7b2b297e1c2f5e6e87f59d3bb722bf24752e22f9aaa84",

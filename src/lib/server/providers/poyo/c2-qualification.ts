@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { sameQueueKey, type VideoQueueRow } from "../../../shared/media-catalog/queue-row";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
+import reissue from "./seedance-2.5-c2.2026-12-14.json";
 import { textFrameRoute } from "./text-frame-qualification";
 
 export const c2Key = {
@@ -22,12 +23,16 @@ export type C2Pins = Readonly<Record<"provider" | "status" | "maker" | "host", s
 export type C2Issuer = { readonly digest: string; readonly profile: typeof c2Profile };
 // Sampling and issuance are distinct. Only the regenerated settings-level digest issues claims.
 const sampledRow = "5fab5f15763264bc81b6c9536362615f5e5037f9fa23a8e6111881558f756137";
-export const c2Admission: C2Issuer = {
+const originalAdmission: C2Issuer = {
 	digest: "07f38b08e5ecc379a69e04bee18915ca35a3c5743e1e6ede4a7440d925df724b",
 	profile: c2Profile,
 };
+export const c2Admission: C2Issuer = {
+	digest: reissue.admissionRowSha256,
+	profile: c2Profile,
+};
 /** Append only. Save does not depend on the current catalog or fresh admission. */
-export const c2Issuers: readonly C2Issuer[] = [c2Admission];
+export const c2Issuers: readonly C2Issuer[] = [originalAdmission, c2Admission];
 export type C2Qualification = {
 	readonly pins: C2Pins;
 	readonly issuers: readonly C2Issuer[];

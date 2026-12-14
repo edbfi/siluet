@@ -119,11 +119,12 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// Wan 2.2 Fast, Flux 3.1 and Flux 3.1 Fast add their text contracts under G7 (f9086559… before).
 		// C2 changes the Seedance 2.5 text contract (94e9bf53… before).
 		// MAGI-2 now offers 1080p 4:3 and 3:4 alongside its other fixed settings.
+		// The Runware re-pin changes only the Seedance 2.5 text contract.
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("9a23505e98ddf6e535c315e80941c0110ff34230b57e249a4b54ea5a9789c4f6");
+		).toBe("ccdaaefbb3b76086cf36f632df583f80bb67a3573a807be27ae62549826e8d5d");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {
