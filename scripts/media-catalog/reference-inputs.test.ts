@@ -35,7 +35,7 @@ const counted = (item: CoverageItem) =>
 const items = result.items.filter(counted);
 
 describe("G8b reference input items", () => {
-	test("13 reference count items remain, including image_urls on Veo ×2 and Omni Flash", () => {
+	test("11 reference count items remain, including image_urls on Omni Flash", () => {
 		const count = items.filter(
 			(item) =>
 				(item.option === "reference_image_urls" || item.option === "image_urls") &&
@@ -51,14 +51,12 @@ describe("G8b reference input items", () => {
 		// references in image_urls. Seedance 2.0's and 2.0 Mini's queue on Runway's and BytePlus' pages
 		// (2026-12-10) and offer their documented 9 whole, so theirs leave.
 		// Flux 3.1 offers all eight images and MAGI-2 all ten.
-		expect(count).toHaveLength(13);
+		expect(count).toHaveLength(11);
 		expect(count.some((item) => item.model === "h3-max")).toBe(false);
 		expect(count.filter((item) => item.option === "image_urls").map(({ model }) => model)).toEqual([
 			"omni-flash",
-			"veo3.1-fast-official",
-			"veo3.1-quality-official",
 		]);
-		// A pending key counts its whole range; the three whose role no note quotes say so.
+		// A pending key counts its whole range; Omni Flash has no quoted role.
 		expect(count.find((item) => item.model === "vidu-q4")).toMatchObject({
 			values: "1–12",
 			state: "pending",
@@ -155,8 +153,8 @@ describe("G8b reference input items", () => {
 		// Fast's count item leaves with its retired key (2026-12-10), and 59 once Flux 3.1's reference
 		// key adds its three that day, then 57 once Seedance 2.0's and 2.0 Mini's count items leave as
 		// their keys queue. Omni 1.1’s seventh reference now adds one disputed item.
-		// Flux 3.1’s and MAGI-2’s image counts leave. Audio and video remain pending.
-		expect(items).toHaveLength(55);
+		// Flux 3.1’s, MAGI-2’s and both Veo Official image counts leave. Audio and video remain pending.
+		expect(items).toHaveLength(53);
 		// The running total lives in the reconciliation tests (1,880 at T4).
 	});
 });

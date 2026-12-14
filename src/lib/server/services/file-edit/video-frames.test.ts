@@ -27,6 +27,7 @@ import { queueSchemas } from "../../providers/poyo/queue-schemas";
 import currentManualPins from "../../providers/poyo/review-manuals.json";
 import { createPoyoVideo } from "../../providers/poyo/video";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
+import { poyoFeedSha256 } from "../pricing/local-feed";
 import type { PromptClaims } from "../prompts/claims";
 import { sentinelPrompts } from "../prompts/sentinel.fixture";
 import { derivedVideoRows } from "../queue/derived-video";
@@ -399,17 +400,30 @@ describe("Review", () => {
 		});
 	});
 
-	test("a frame over Siluet's upload limit answers 413 with its slot before anything is read", async () => {
-		runtime = await open();
-		const big = await staged(2000, 2000, 5, { size: 10_000_001 });
-		expect(await review(body("h3-max", [link, big]))).toEqual({
-			error: "limit",
-			provider: "poyo",
-			limit: 10_000_000,
-			size: 10_000_001,
-			position: 2,
-		});
-	});
+	test.each(["h3-max", "veo3.1-fast-official", "veo3.1-quality-official"])(
+		"%s answers 413 with the oversized slot before anything is read",
+		async (model) => {
+			runtime = await open();
+			const big = await staged(2000, 2000, 5, { size: 10_000_001 });
+			expect(
+				await review(
+					body(
+						model,
+						[link, big],
+						model === "h3-max"
+							? undefined
+							: { resolution: "1080p", aspect_ratio: "16:9", duration: 4, sound: true },
+					),
+				),
+			).toEqual({
+				error: "limit",
+				provider: "poyo",
+				limit: 10_000_000,
+				size: 10_000_001,
+				position: 2,
+			});
+		},
+	);
 
 	test("a changed setting, an expired stage and a changed tier stale the Review", async () => {
 		runtime = await open();
@@ -677,6 +691,109 @@ describe("claim and dispatch", () => {
 		expect(await submit({ ...click, acceptTerms: true })).toMatchObject({ error: "stale" });
 		expect([uploads, posts]).toEqual([0, 0]);
 	});
+
+	test.each([
+		["veo3.1-fast-official", "60"],
+		["veo3.1-quality-official", "192"],
+	] as const)(
+		"%s signs the pair and price before sharing a repeated frame upload",
+		async (model, perRequest) => {
+			override = (row) => row;
+			const pricedAt = (instant: number) => {
+				const observed = new Date(instant).toISOString().replace(/\.\d{3}Z$/, "Z");
+				const poyo = decodePoyoPricingFeed({
+					...poyoFeed,
+					sourceDate: observed,
+					confirmedAt: observed,
+				});
+				if (!poyo) throw new Error("Missing test pricing feed");
+				return { poyo, poyoBasis: { ...poyoBasis, feedSha256: poyoFeedSha256(poyo) } };
+			};
+			const fresh = pricedAt(now - pricingMaxAgeMs + 60000);
+			const feeds: PricingFeeds = { ...fresh };
+			const manualPins: Record<string, string> = { [model]: currentManualPins[model] };
+			let changeDuringPricing = false;
+			runtime = await open({
+				manualPins,
+				feeds,
+				afterPricing: () => {
+					if (changeDuringPricing) override = (row) => ({ ...row, contract: "0".repeat(64) });
+				},
+			});
+			const start = await staged(1280, 720);
+			const options = { resolution: "1080p", aspect_ratio: "16:9", duration: 4, sound: true };
+			const pair = [start, start];
+			expect(await review(body(model, pair, options))).toMatchObject({
+				quote: { status: "known", perRequest },
+				wording: { routing: "4 seconds · Sound on." },
+				requiresConsent: false,
+				requiresAcknowledgement: false,
+				uploads: 1,
+			});
+			const click = { ...(await reviewClick(model, pair, options)), acceptTerms: true };
+			const { frames } = runtime.files;
+			const submit = () => frames.submit(scope, parsed(click, "submit"));
+			expect(await review(body(model, [link, start], options))).toMatchObject({
+				wording: {
+					framing: expect.stringContaining(
+						"each public frame link to Poyo.ai in full without opening it",
+					),
+				},
+			});
+			const mixed = await reviewClick(model, [start, link], options);
+			expect(
+				await frames.submit(
+					scope,
+					parsed(
+						{
+							...mixed,
+							acceptTerms: true,
+							draft: { ...mixed.draft, frames: [...mixed.draft.frames].reverse() },
+						},
+						"submit",
+					),
+				),
+			).not.toHaveProperty("jobId");
+			delete manualPins[model];
+			expect(await submit()).toMatchObject({ error: "stale" });
+			expect(await review(body(model, pair, options))).toMatchObject({
+				blockers: [expect.stringContaining("Veo")],
+			});
+			manualPins[model] = currentManualPins[model];
+			changeDuringPricing = true;
+			expect(await submit()).toMatchObject({ error: "stale" });
+			changeDuringPricing = false;
+			override = (row) => row;
+			feeds.poyoBasis = undefined;
+			expect(await submit()).toMatchObject({ error: "stale" });
+			expect(await review(body(model, pair, options))).toMatchObject({ requiresConsent: true });
+			Object.assign(feeds, pricedAt(now - pricingMaxAgeMs));
+			expect(await submit()).toMatchObject({ error: "stale" });
+			expect(await review(body(model, pair, options))).toMatchObject({ requiresConsent: true });
+			feeds.poyo = undefined;
+			expect(await submit()).toMatchObject({ error: "stale" });
+			Object.assign(feeds, fresh);
+			expect([uploads, posts]).toEqual([0, 0]);
+			const result = await submit();
+			if (!("jobId" in result)) throw new Error(JSON.stringify(result));
+			await dispatched(result.jobId);
+			now += 60001;
+			expect(await submit()).toEqual(result);
+			expect(sent.uploads).toEqual([start.digest]);
+			expect(sent.videos).toEqual([
+				{
+					model,
+					input: {
+						prompt,
+						...options,
+						image_urls: ["https://files.poyo.ai/frame-1.jpg", "https://files.poyo.ai/frame-1.jpg"],
+						generation_type: "frame",
+						enable_safety_checker: false,
+					},
+				},
+			]);
+		},
+	);
 
 	test("Flux 3.1 uploads one starting frame only after D4 acknowledgement", async () => {
 		override = (row) => row;

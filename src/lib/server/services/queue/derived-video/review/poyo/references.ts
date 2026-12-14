@@ -8,6 +8,7 @@ import {
 	wanIntentWarning,
 } from "../../../../../../shared/video-studio/wan-guidance";
 import { explicitRatios } from "../../../../../providers/poyo/catalog/frames/explicit-ratios";
+import { isVeoImage } from "../../../../../providers/poyo/catalog/video/schemas";
 import { referenceSummary } from "../common";
 import { ceiling, galleryLimits, inputVerdict, staysWithPoyo } from "./frames";
 
@@ -85,7 +86,9 @@ export function referenceStatements(
 		: [
 				orderSentence(references),
 				hintSentence(references, Array.isArray(sent) ? sent.length : references.min),
-				referenceNotes[row.key.model],
+				isVeoImage(row.key)
+					? "Siluet sends public image links to Poyo.ai in full without opening them. References guide the content. Poyo.ai gives no naming or duplicate-acceptance guarantee. Image formats, individual file sizes and the combined limit are unknown."
+					: referenceNotes[row.key.model],
 			];
 	return [summary, evidence, ...notes].filter((statement): statement is string => !!statement);
 }

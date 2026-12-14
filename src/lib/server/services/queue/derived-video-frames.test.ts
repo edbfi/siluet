@@ -8,7 +8,12 @@ import { sql } from "drizzle-orm";
 import bundledPoyo from "../../../../../pricing/v1/poyo.json";
 import bundledPoyoBasis from "../../../../../pricing/v1/poyo-basis.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
-import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
+import {
+	h264Aac,
+	payload,
+	retimeClip,
+	setField,
+} from "../../../../../tests/fixtures/video/mp4-boxes";
 import type { FrameRole } from "../../../shared/media-catalog/frame-roles";
 import type { VideoQueueOperation } from "../../../shared/media-catalog/queue-row";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
@@ -51,7 +56,14 @@ const row = () => {
 const framesFor = (op: VideoQueueOperation) =>
 	op === "first-frame-to-video" ? [startUrl] : [startUrl, endUrl];
 const settings = { duration: 5, resolution: "768p" };
-const selected = () => (model === "h3-max" ? settings : { ...settings, resolution: "720p" });
+const veo = ["veo3.1-fast-official", "veo3.1-quality-official"] as const;
+const isVeo = () => veo.some((id) => id === model);
+const selected = () =>
+	isVeo()
+		? { duration: 4, resolution: "1080p", aspect_ratio: "16:9", sound: true }
+		: model === "h3-max"
+			? settings
+			: { ...settings, resolution: "720p" };
 
 let now: number;
 let directory: string;
@@ -202,6 +214,7 @@ const body = () => ({
 	input: {
 		prompt,
 		...selected(),
+		...(isVeo() && { generation_type: "frame" }),
 		image_urls: framesFor(operation),
 		enable_safety_checker: false,
 	},
@@ -209,6 +222,7 @@ const body = () => ({
 const summary = async (id: string) => (await runtime?.jobs.list())?.find((job) => job.id === id);
 
 describe.each([
+	...veo.map((id) => [id, "first-and-last-frame-to-video"] as const),
 	["h3-max", "first-frame-to-video"],
 	["h3-max", "first-and-last-frame-to-video"],
 	["grok-imagine-video-1.5", "first-frame-to-video"],
@@ -220,7 +234,7 @@ describe.each([
 			operation = op;
 		});
 
-		test("acceptance: image_urls in role order, no aspect_ratio, the D4 false, one POST, then Save", async () => {
+		test("acceptance: image_urls in role order, the D4 false, one POST, then Save", async () => {
 			runtime = await open();
 			const { id } = await queueOnce();
 			expect(posts).toEqual([body()]);
@@ -229,7 +243,8 @@ describe.each([
 					'{"model":"grok-imagine-video-1.5","input":{"prompt":"The paper boat drifts from the first frame toward the last","duration":5,"resolution":"720p","image_urls":["https://images.example.org/boat-start.png?X-Amz-Signature=frame-secret-start"],"enable_safety_checker":false}}',
 				]);
 			}
-			expect(Object.keys((posts[0] as { input: object }).input)).not.toContain("aspect_ratio");
+			if (!isVeo())
+				expect(Object.keys((posts[0] as { input: object }).input)).not.toContain("aspect_ratio");
 			status = finished;
 			now += 10_000;
 			await runtime.jobs.refresh(id);
@@ -1322,5 +1337,91 @@ test.each(["price", "credential", "allOf", "OpenAPI"] as const)(
 		submitting = true;
 		expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
 		expect([posts.length, reads, transfers]).toEqual([0, 0, 0]);
+	},
+);
+
+test.each(veo)(
+	"%s signs the linked pair and price and refuses multiple outputs before download",
+	async (id) => {
+		model = id;
+		const poyo = decodePoyoPricingFeed(bundledPoyo);
+		now = Date.parse(bundledPoyo.confirmedAt);
+		const manualPins: Record<string, string> = { [id]: currentManualPins[id] };
+		runtime = await open({
+			manualPins,
+			feeds: async () => ({ poyo, poyoBasis: bundledPoyoBasis }),
+		});
+		const answer = await review();
+		if (!("token" in answer)) throw new Error(JSON.stringify(answer));
+		expect(answer.quote).toMatchObject({
+			status: "known",
+			perRequest: id === veo[0] ? "60" : "192",
+		});
+		expect(answer.wording.framing).toContain("Google");
+		const click = parseDerivedVideoRequest(
+			{ ...request(answer.token), acceptUnknown: false },
+			"submit",
+		);
+		if (!click) throw new Error("Missing paired-frame request");
+		const { queue } = runtime;
+		expect(
+			await queue.submit("owner", {
+				...click,
+				draft: { ...click.draft, frames: [endUrl, startUrl] },
+			}),
+		).toEqual({ error: "invalid" });
+		manualPins[id] = "0".repeat(64);
+		expect(await review()).toMatchObject({ blockers: [expect.stringContaining("Veo")] });
+		expect(await queue.submit("owner", click)).toMatchObject({ error: "stale" });
+		expect(posts).toHaveLength(0);
+		manualPins[id] = currentManualPins[id];
+		const claimed = await queue.submit("owner", click);
+		if (!("jobId" in claimed)) throw new Error(JSON.stringify(claimed));
+		delete manualPins[id];
+		expect(await queue.submit("owner", click)).toEqual(claimed);
+		expect(posts).toEqual([body()]);
+		const file = { file_type: "video", file_url: resultUrl };
+		status = () =>
+			Response.json({
+				code: 200,
+				data: { task_id: taskId, status: "finished", credits_amount: 19, files: [file, file] },
+			});
+		now += 10000;
+		await runtime.jobs.refresh(claimed.jobId);
+		await settle();
+		expect(await summary(claimed.jobId)).toMatchObject({
+			library: "unsupported",
+			billing: { status: "reported", credits: "19" },
+		});
+		expect(transfers).toBe(0);
+		expect(opened).toEqual([]);
+	},
+);
+
+test.each(["saved", "unsupported", "webm"])(
+	"Veo Save after requesting four seconds at the 9 s limit, one tick over or WebM: %s",
+	async (library) => {
+		model = veo[0];
+		runtime = await open();
+		const { id } = await queueOnce();
+		const edge = retimeClip(h264Aac(), 9, 2);
+		const edit = "moov/trak#0/edts/elst";
+		const bytes =
+			library === "saved"
+				? edge
+				: library === "unsupported"
+					? setField(edge, edit, 8, payload(edge, edit).readUInt32BE(8) + 1)
+					: Buffer.concat([
+							Buffer.from("1a45dfa38b42868101428284", "hex"),
+							Buffer.from("webm"),
+							Buffer.alloc(32),
+						]);
+		media = () => new Response(bytes);
+		status = finished;
+		now += 10000;
+		await runtime.jobs.refresh(id);
+		await settle();
+		expect(await summary(id)).toMatchObject({ library });
+		expect([posts.length, transfers]).toEqual([1, 1]);
 	},
 );

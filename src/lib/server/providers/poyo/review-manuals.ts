@@ -2,6 +2,7 @@ import { isPoyoHappyWan } from "../../../shared/media-catalog/poyo-happywan";
 import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 import { happyWanManual } from "./catalog/video/happywan";
 import { isPoyoKling4, kling4Manual } from "./catalog/video/kling4";
+import { isVeoImage } from "./catalog/video/schemas";
 import projection from "./review-manuals.json";
 
 export type ReviewManualPins = Readonly<Record<string, string>>;
@@ -19,5 +20,11 @@ export function reviewManualProblem(key: QueueKey, pins?: ReviewManualPins) {
 		return "HappyWan documentation changed. Review is required.";
 	if (isPoyoKling4(key) && reviewManualTerms(key, pins)[0] !== kling4Manual.sha256)
 		return "Kling 4.0 documentation changed. Review is required.";
+	if (
+		isVeoImage(key) &&
+		reviewManualTerms(key, pins)[0] !==
+			"22016a650e0cec0ba093b9b38718b236880506c507f6e679abe7da9a50cce1e2"
+	)
+		return "Veo documentation changed. Review is required.";
 	return null;
 }

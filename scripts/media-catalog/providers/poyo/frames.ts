@@ -11,6 +11,7 @@ import {
 import type { Schema } from "../../../../src/lib/shared/media-catalog/schema";
 import { referenceOperations } from "../../../../src/lib/shared/video-studio/poyo-references";
 import type { DerivedRow } from "../../derived-row";
+import { sha256 } from "../../project";
 import catalog from "../../sources/poyo-ecfa180.json";
 import openapi from "../../sources/poyo-openapi-2026-12-14.json";
 import { videoReferenceWire } from "./references";
@@ -99,6 +100,7 @@ export function frameRecordBinds(
 			const text = page.ratios?.[record.model]?.[operation];
 			if (typeof text !== "string" || !text.includes(source.quote)) return false;
 			if (rule === "prose") return true;
+			if ("exampleSha256" in record && sha256(text) !== record.exampleSha256) return false;
 			const wire = referenceOperations.includes(operation)
 				? videoReferenceWire(record.model, operation)
 				: "image_urls";

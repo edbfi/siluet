@@ -123,7 +123,12 @@ describe("local frame limits (G8c)", () => {
 			"or use a public link. Poyo.ai documents frames up to 20 MB",
 		);
 		expect(frameLimitMessage(over, "seedance-2")).toContain("or use a public link");
-		for (const model of ["veo3.1-lite-official", "h3-max-turbo"])
+		for (const model of [
+			"veo3.1-lite-official",
+			"veo3.1-fast-official",
+			"veo3.1-quality-official",
+			"h3-max-turbo",
+		])
 			expect(frameLimitMessage(over, model)).not.toContain("link");
 		// Under the owner's reversal, H3 Max queues no frame links: its cap stays, the link goes.
 		expect(frameLimitMessage(over, "h3-max", { links: false })).toBe(

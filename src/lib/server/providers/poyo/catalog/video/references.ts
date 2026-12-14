@@ -5,15 +5,14 @@ import {
 import type { ReferenceNote } from "../references";
 import { happyWanManual } from "./happywan";
 import { kling4Manual } from "./kling4";
-import { kling4Schemas, magi2, seedance2 } from "./schemas";
+import { kling4Schemas, magi2, seedance2, veoImageModels, veoOfficial } from "./schemas";
 
 // Reviewed reference notes for the Poyo.ai video reference modes (G8b; catalog engine spec,
 // "References"). The engine reads no wire name as a role: each row's reference input is
 // typed as ordered image references only through a note bound to its row's schema digest, whose
 // quote stands in that schema's description, and where the provider gives them, its documented
 // maximum, its order promise and the prompt's naming hint. A row without a note stays pending
-// ("reference role not quoted"), as the Veo 3.1 rows and Omni Flash are, whose references ride in
-// `image_urls`.
+// ("reference role not quoted"), including Omni Flash.
 
 const docsPage = (slug: string, sha256: string, quote: string) => ({
 	url: `https://docs.poyo.ai/api-manual/video-series/${slug}.md`,
@@ -45,6 +44,8 @@ const klingO3 = "9964baaeadb18556a7291ad8f3b4340ccbabf2d3eacf85f5d6570faf63c9322
 const klingO3Four = "Reference image URLs for `reference-to-video`, up to 4 items.";
 const wan30 = "7842eed6cc1b7324c459565479bfd9860935754a610580aaf99563e1663ee23b";
 
+export const veoReferenceQuote = "`reference`: requires exactly 3 `image_urls`";
+
 /** One note per reviewed reference mode. */
 export const videoReferenceNotes: readonly ReferenceNote[] = [
 	// Manual 44 permits images alone. Both pinned schemas cap this array at 50.
@@ -57,6 +58,13 @@ export const videoReferenceNotes: readonly ReferenceNote[] = [
 				quote:
 					"Reference labels count independently per media type (`Image1`, `Video1`, `Audio1`) in array order.",
 			},
+		}),
+	),
+	...veoImageModels.map((model) =>
+		note(model, veoOfficial, veoReferenceQuote, {
+			wire: "image_urls",
+			quoteAt: "generation_type",
+			documentedMax: 3,
 		}),
 	),
 	note(

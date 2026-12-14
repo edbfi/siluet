@@ -429,7 +429,8 @@ test("pending starting frames defer dimensions and pending WAVs defer audio prop
 	const options = { duration: 10, resolution: "720p", aspect_ratio: "16:9", generate_audio: false };
 	const key = { ...h3LocalReferenceKey, operation: "first-frame-to-video" };
 	const seedance = { ...key, model: "seedance-2", operation: "first-and-last-frame-to-video" };
-	for (const operationKey of [key, miniLocalFrameKey, seedance]) {
+	const veo = { ...seedance, model: "veo3.1-fast-official" };
+	for (const operationKey of [key, miniLocalFrameKey, seedance, veo]) {
 		const request = {
 			...body(),
 			operationKey,
@@ -439,15 +440,28 @@ test("pending starting frames defer dimensions and pending WAVs defer audio prop
 				operation: operationKey.operation,
 				prompt: "Meadow",
 				frames:
-					operationKey === seedance
+					operationKey === seedance || operationKey === veo
 						? [pending(), "https://images.example.com/end.png"]
 						: [pending()],
-				options: operationKey === key ? { duration: 5, resolution: "768p" } : options,
+				options:
+					operationKey === veo
+						? { duration: 4, resolution: "1080p", aspect_ratio: "16:9", sound: true }
+						: operationKey === key
+							? { duration: 5, resolution: "768p" }
+							: options,
 			},
 		};
 		const result = await api.post(request, "review", "video");
 		expect(result.unresolved).toContain("starting frame dimensions");
 		expect(JSON.stringify(result)).not.toContain("0 × 0");
+		if (operationKey === veo)
+			expect(result).toMatchObject({
+				wording: {
+					framing: expect.stringContaining(
+						"ending frame link to Poyo.ai in full without opening it",
+					),
+				},
+			});
 	}
 	const request = {
 		...body(),

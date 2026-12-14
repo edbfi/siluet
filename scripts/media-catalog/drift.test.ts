@@ -7,6 +7,7 @@ import { frameBounds } from "../../src/lib/server/providers/poyo/catalog/frames/
 import { explicitRatios } from "../../src/lib/server/providers/poyo/catalog/frames/explicit-ratios";
 import { inputFollowing } from "../../src/lib/server/providers/poyo/catalog/frames/input-following";
 import { translator } from "../../src/lib/server/providers/poyo/catalog/image/translator";
+import { vertexVeo31 } from "../../src/lib/server/providers/poyo/example-containers";
 import { measuredFlashEvidence } from "../../src/lib/server/providers/toapis/flash-edit";
 import {
 	type KlingOperationEvidence,
@@ -1691,7 +1692,7 @@ describe("evidence source pages", () => {
 				url: google,
 				sha256: undefined,
 				note: "example container: veo3.1-fast-official, veo3.1-quality-official, veo3.1-lite-official",
-				sections: 9,
+				sections: 11,
 			},
 			{
 				url: "https://docs.poyo.ai/api-manual/video-series/omni-flash.md",
@@ -1837,6 +1838,7 @@ describe("frame source pages", () => {
 			"https://docs.byteplus.com/en/docs/modelark/create-video-generation-task-api",
 			"https://www.alibabacloud.com/help/en/model-studio/happywan-video-generation-api-reference",
 			"https://www.alibabacloud.com/help/en/model-studio/happywan-guide",
+			"https://docs.cloud.google.com/gemini/platform/models/video/generate-videos-from-first-and-last-frames",
 			"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-api-reference",
 			"https://docs.byteplus.com/en/docs/modelark/video-generation-tutorial",
 		]);
@@ -1845,7 +1847,11 @@ describe("frame source pages", () => {
 			...inputFollowing.flatMap(({ autoSources = [] }) => autoSources),
 			...explicitRatios.flatMap(({ source }) => (source.kind === "vendor" ? source.sources : [])),
 		])
-			expect(pages.map((page) => page.url)).toContain(url);
+			expect(
+				(url === vertexVeo31.url ? evidenceSourcePages() : pages).filter(
+					(page) => page.url === url,
+				),
+			).toHaveLength(1);
 		const runway = pages.find((page) => page.url === "https://docs.dev.runwayml.com/api.md");
 		expect(runway?.note).toBe(
 			"frames: runway-gen-4.5, kling-3.0/pro, kling-3.0/standard, kling-o3/pro, kling-o3/standard, seedance-2, seedance-2-mini, seedance-2.5, kling-o3/4K",

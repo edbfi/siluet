@@ -4,6 +4,7 @@ import { type InventoryKey, modelAccessAt } from "../../../../shared/providers/i
 import { toapisOrigin } from "../../../../shared/providers/toapis-origin";
 import { inventoryAccess } from "../../../db/inventory-store";
 import { isPoyoKling4 } from "../../../providers/poyo/catalog/video/kling4";
+import { isVeoImage } from "../../../providers/poyo/catalog/video/schemas";
 import { measuredFlashEvidence } from "../../../providers/toapis/flash-edit";
 import { toapisVideoUploadUrl } from "../../../providers/toapis/upload";
 import { type PoyoVideoAccess, poyoAccessQuery } from "../../providers/video-access";
@@ -210,7 +211,7 @@ export function createVideoFileQueue(
 					termsNow(revision, feeds, setting, modes, record) {
 						// The feed lookup can cross a catalog withdrawal or schema change.
 						if (
-							isPoyoKling4(live.key) &&
+							(isPoyoKling4(live.key) || isVeoImage(live.key)) &&
 							resolveVideoFile(live, videoRows)?.row.contract !== row.contract
 						)
 							return null;

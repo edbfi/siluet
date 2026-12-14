@@ -21,6 +21,10 @@ const others = <Row extends { key: { model: string; operation: string } }>(rows:
 			key.operation !== "reference-to-video" &&
 			key.model !== "kling-4.0" &&
 			!["happywan", "happywan-prime"].includes(key.model) &&
+			!(
+				key.operation === "first-and-last-frame-to-video" &&
+				["veo3.1-fast-official", "veo3.1-quality-official"].includes(key.model)
+			) &&
 			!(key.model === "seedance-2.5" && key.operation.endsWith("frame-to-video")) &&
 			!(
 				key.operation === "text-to-video" &&
@@ -48,6 +52,8 @@ const others = <Row extends { key: { model: string; operation: string } }>(rows:
 const queued = [
 	"happywan",
 	"happywan-prime",
+	"veo3.1-fast-official",
+	"veo3.1-quality-official",
 	"h3-max",
 	"grok-imagine-video-1.5",
 	"happy-horse",
@@ -183,6 +189,8 @@ test("the reference rows that queue, and what the browser reads of them", () => 
 		"magi-2",
 		// Its reference field quotes no prompt naming (2026-12-10).
 		"seedance-2-mini",
+		"veo3.1-fast-official",
+		"veo3.1-quality-official",
 		"wan2.7-reference-to-video",
 		"wan3.0-prime-reference-to-video",
 		"wan3.0-reference-to-video",

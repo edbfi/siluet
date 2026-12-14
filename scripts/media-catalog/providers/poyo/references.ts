@@ -2,6 +2,8 @@ import type {
 	ReferenceNote,
 	RoleNote,
 } from "../../../../src/lib/server/providers/poyo/catalog/references";
+import { veoReferenceQuote } from "../../../../src/lib/server/providers/poyo/catalog/video/references";
+import { veoImageModels } from "../../../../src/lib/server/providers/poyo/catalog/video/schemas";
 import {
 	maxReferenceSlots,
 	referenceCap,
@@ -16,9 +18,10 @@ import type { BoundSchemas } from "./row-schema";
 import type { RowSources } from "./row-sources";
 import { ownDeclaration, quoted } from "./schema-fields";
 
-/** G8b gives image_urls a reference role on exactly one model and operation. */
+/** G8b gives image_urls a reference role only on reviewed model and operation pairs. */
 export const videoReferenceWire = (model: string, operation: string) =>
-	model === "flux-3.1/reference-to-video" && operation === "reference-to-video"
+	(model === "flux-3.1/reference-to-video" || veoImageModels.includes(model)) &&
+	operation === "reference-to-video"
 		? "image_urls"
 		: "reference_image_urls";
 
@@ -174,7 +177,19 @@ function referencesOf(
 		...bound.flatMap((note) => (note.documentedMax === undefined ? [] : [note.documentedMax])),
 	];
 	const documentedMax = documented.length ? Math.min(...documented) : null;
-	const min = Math.max(1, ...numbers("minItems"));
+	// Only Veo Official's reviewed mode requires more images than the array schema.
+	const veo = videoWire === "image_urls" && veoImageModels.includes(model);
+	if (
+		veo &&
+		!bound.some(
+			(note) =>
+				note.quoteAt === "generation_type" &&
+				note.quote === veoReferenceQuote &&
+				note.documentedMax === 3,
+		)
+	)
+		throw new Error(`The ${model} reference note must quote the three-image mode.`);
+	const min = Math.max(veo ? 3 : 1, ...numbers("minItems"));
 	if (videoWire) {
 		// A video row offers at most Siluet's 10 (G8b); coverage counts the rest as its tail.
 		const promise = bound.find((note) => note.order);

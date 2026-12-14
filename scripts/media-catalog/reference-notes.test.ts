@@ -45,6 +45,8 @@ const flux = "flux-3.1/reference-to-video";
 const expected: Record<string, Expected> = {
 	happywan: [r2v, [1, 10], 50, "promised", ["Image{n}", 1]],
 	"happywan-prime": [r2v, [1, 10], 50, "promised", ["Image{n}", 1]],
+	"veo3.1-fast-official": [r2v, [3, 3], 3, "caveat", null],
+	"veo3.1-quality-official": [r2v, [3, 3], 3, "caveat", null],
 	[flux]: [r2v, [1, 8], 8, "caveat", null],
 	"gemini-omni-1.1-flash": [r2v, [1, 6], 6, "caveat", null],
 	"gemini-omni-1.2-flash": [r2v, [1, 10], 10, "caveat", null],
@@ -76,7 +78,7 @@ const expected: Record<string, Expected> = {
  * is retired and provider unsupported (it never queues); it stays because the ledger still lists
  * its reference key.
  */
-const unquoted = ["omni-flash", "veo3.1-fast", "veo3.1-fast-official", "veo3.1-quality-official"];
+const unquoted = ["omni-flash", "veo3.1-fast"];
 
 const referenceRows = rows.filter((candidate) =>
 	candidate.operations.some((operation) => referenceOperations.includes(operation)),
@@ -86,7 +88,7 @@ const videoNotes = reviewedReferenceNotes.filter((note) =>
 );
 
 describe("reference rows are typed from reviewed reference notes", () => {
-	test("the 29 reference keys: 25 typed, 4 without a quoted role", () => {
+	test("the 29 reference keys: 27 typed, 2 without a quoted role", () => {
 		expect(referenceRows).toHaveLength(29);
 		expect(referenceRows.map(({ model }) => model).sort()).toEqual(
 			[...Object.keys(expected), ...unquoted].sort(),
@@ -106,7 +108,11 @@ describe("reference rows are typed from reviewed reference notes", () => {
 				references?.hint ? [references.hint.template, references.hint.first] : null,
 			]).toEqual([
 				model,
-				model === flux ? "image_urls" : "reference_image_urls",
+				["flux-3.1/reference-to-video", "veo3.1-fast-official", "veo3.1-quality-official"].includes(
+					model,
+				)
+					? "image_urls"
+					: "reference_image_urls",
 				min,
 				max,
 				documentedMax,
@@ -186,7 +192,7 @@ describe("each video reference note binds its source and quotes it", () => {
 			reviewedReferenceNotes.map((entry) => (entry === note ? next : entry)),
 		);
 
-	test("only the Flux reference key can bind image_urls as a video reference wire", () => {
+	test("only Flux and the two Veo Official reference keys can bind image_urls as a video reference wire", () => {
 		const note = videoNotes.find((candidate) => candidate.model === flux) as ReferenceNote;
 		expect(swap(note, { ...note, wire: "reference_image_urls" }).references).toBeUndefined();
 		for (const model of unquoted.filter((id) => row(id).catalog)) {
@@ -195,6 +201,12 @@ describe("each video reference note binds its source and quotes it", () => {
 		}
 	});
 
+	test("Veo requires the generation_type note even when the shared array admits three", () => {
+		for (const note of videoNotes.filter((note) => note.model.startsWith("veo3.1-"))) {
+			expect(() => swap(note, { ...note, quoteAt: undefined })).toThrow("reference note");
+			expect(() => swap(note, { ...note, documentedMax: 2 })).toThrow("three-image mode");
+		}
+	});
 	test("one note per reference row, and each passes, fails on a changed quote and is stale on a changed hash", () => {
 		expect(videoNotes.map(({ model }) => model).sort()).toEqual(Object.keys(expected).sort());
 		for (const note of videoNotes) {

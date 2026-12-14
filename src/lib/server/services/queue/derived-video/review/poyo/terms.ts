@@ -12,6 +12,7 @@ import { saveDisclosure } from "../../../../../../shared/video-studio/save-profi
 import { unknownVideoPriceAcceptance } from "../../../../../../shared/video-studio/seedance-review";
 import { wanGuidance, wanGuidanceModel } from "../../../../../../shared/video-studio/wan-guidance";
 import { isPoyoKling4 } from "../../../../../providers/poyo/catalog/video/kling4";
+import { isVeoImage } from "../../../../../providers/poyo/catalog/video/schemas";
 import type { CheckedFrame, DerivedVideoWording } from "../common";
 import { documentedFrame, framingStatement } from "./frames";
 import { referenceStatements } from "./references";
@@ -65,6 +66,10 @@ export function poyoWording(
 	const happy = isPoyoHappyWan(row.key);
 	const guidance = wanGuidance(row.key) && Array.isArray(input?.reference_video_urls);
 	return {
+		...(input &&
+			isVeoImage(row.key) && {
+				routing: `${input.duration} seconds · Sound ${input.sound ? "on" : "off"}.`,
+			}),
 		// A recorded check scopes what was tested on this model.
 		samePath: guidance
 			? `${wanGuidanceModel} is verified with fixtures for public video guidance on this Poyo.ai request path. ${schemaSentence}${row.key.model === wanGuidanceModel ? "" : " Prime was not tested individually."}`

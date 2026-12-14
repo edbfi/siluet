@@ -11,6 +11,7 @@ import {
 import { followingRecord } from "../../../../../providers/poyo/catalog/frames/input-following";
 import { cellVerdict } from "../../../../../providers/poyo/catalog/frames/verdict";
 import { isPoyoKling4 } from "../../../../../providers/poyo/catalog/video/kling4";
+import { isVeoImage } from "../../../../../providers/poyo/catalog/video/schemas";
 import { type CheckedFrame, count } from "../common";
 
 /** A request's frame cell, read from the materialized input on the row's frame fields. */
@@ -47,12 +48,23 @@ function followingBasis(row: Pick<VideoQueueRow, "key">, ratio: unknown) {
 	return "Poyo.ai says framing follows the starting frame.";
 }
 
-function startingFrame(frame?: CheckedFrame) {
-	if (!frame) return "Siluet sends linked frames without opening them.";
+function endingFrameLink(fullLink: boolean) {
+	const destination = fullLink ? " to Poyo.ai in full" : "";
+	return `Siluet sends the ending frame link${destination} without opening it.`;
+}
+
+export function pendingFrameStatement(row: Pick<VideoQueueRow, "key">, endingLink: boolean) {
+	const pending = "Siluet will check the starting frame dimensions when preparation finishes.";
+	return endingLink ? `${pending} ${endingFrameLink(isVeoImage(row.key))}` : pending;
+}
+
+function startingFrame(frame?: CheckedFrame, fullLinks = false) {
+	if (!frame)
+		return fullLinks
+			? "Siluet sends each public frame link to Poyo.ai in full without opening it."
+			: "Siluet sends linked frames without opening them.";
 	const checked = `Siluet checked this starting frame: ${frame.width} × ${frame.height}.`;
-	return frame.endingLink
-		? `${checked} Siluet sends the ending frame link without opening it.`
-		: checked;
+	return frame.endingLink ? `${checked} ${endingFrameLink(fullLinks)}` : checked;
 }
 
 export function framingStatement(
@@ -120,12 +132,18 @@ export function documentedFrame(
 	if (kling && input?.aspect_ratio === "auto")
 		details.push("Poyo.ai treats auto as 16:9 for text generation.");
 	if (frames) {
-		details.push(
-			isPoyoHappyWan(row.key)
-				? "Siluet infers that Alibaba’s fixed ratios apply to this Poyo.ai frame request. The frame examples use adaptive."
-				: "Poyo.ai uses the selected ratio for this clip.",
-			startingFrame(frame),
-		);
+		const veo = isVeoImage(row.key);
+		if (veo)
+			details.push(
+				"Google documents the selected output ratio for paired frames. Google lists JPEG or PNG at 720p or 1080p and a 20 MB image-to-video limit. Poyo.ai does not confirm these input limits. Siluet uploads up to 10 MB per frame.",
+			);
+		else
+			details.push(
+				isPoyoHappyWan(row.key)
+					? "Siluet infers that Alibaba’s fixed ratios apply to this Poyo.ai frame request. The frame examples use adaptive."
+					: "Poyo.ai uses the selected ratio for this clip.",
+			);
+		details.push(startingFrame(frame, veo));
 	}
 	const verdict = inputVerdict(row, input);
 	if (verdict.state === "offered") {

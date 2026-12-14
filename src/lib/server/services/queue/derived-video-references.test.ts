@@ -1,5 +1,5 @@
 // G8b and G8e. Exercise the Poyo.ai video family's D2 cases on H3 Max image references
-// and Wan 3.0 video guidance through Review, Queue, tracking, automatic Save and Gallery.
+// and Veo Official images, plus Wan 3.0 video guidance through Review, Queue, tracking, automatic Save and Gallery.
 // All provider responses use offline fixtures.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
@@ -28,6 +28,7 @@ import type { CheckFetch } from "../../providers/connection-check";
 import { reviewedRules } from "../../providers/poyo/catalog/rules";
 import { videoDispositions } from "../../providers/poyo/catalog/video/dispositions";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
+import currentManualPins from "../../providers/poyo/review-manuals.json";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
 import { createAutoSave } from "../gallery/auto-save";
 import type { Transport } from "../gallery/download";
@@ -119,7 +120,7 @@ afterEach(async () => {
 	await rm(directory, { recursive: true, force: true });
 });
 
-async function open(priced = false, removed = false) {
+async function open(priced = false, removed = false, manualPins?: Record<string, string>) {
 	const store = providerStore(installation);
 	const jobs = createJobTracking(installation, store, {
 		fetch,
@@ -141,6 +142,7 @@ async function open(priced = false, removed = false) {
 		jobs.dispatchVideo,
 		{
 			now: () => now,
+			manualPins,
 			rows: removed ? { row: () => undefined, schemas: () => undefined } : undefined,
 			feeds: async () => (priced ? { poyo: decodePoyoPricingFeed(poyo), poyoBasis } : {}),
 		},
@@ -752,22 +754,154 @@ describe.each([standard, prime])("%s public video guidance", (model) => {
 		expect(posts).toHaveLength(0);
 	});
 });
-describe.each(["image", "video"])("D2 on Poyo.ai public %s references", (kind) => {
-	const send = kind === "image" ? queueOnce : () => queueVideo(standard);
-	const sentBody = kind === "image" ? body : () => expectedVideo(standard);
+const veoModels = ["veo3.1-fast-official", "veo3.1-quality-official"] as const;
+const veoLinks = [...references, references[0]];
+function veoRequest(model: string) {
+	const operationKey = { ...key, model };
+	const row = composerRowFor(operationKey);
+	if (!row) throw Error(model);
+	return {
+		operationKey,
+		draft: createDerivedVideoDraft(
+			row,
+			prompt,
+			undefined,
+			veoLinks.map((link) => ` ${link} `),
+		),
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+	};
+}
+async function queueVeo(model: string) {
+	if (!runtime) throw Error("No runtime");
+	const request = veoRequest(model);
+	const review = await runtime.queue.review("owner", parse(request, "review"));
+	if (!("token" in review)) throw Error(JSON.stringify(review));
+	const click = parse({ ...request, token: review.token, acceptUnknown: true }, "submit");
+	const claimed = await runtime.queue.submit("owner", click);
+	if (!("jobId" in claimed)) throw Error(JSON.stringify(claimed));
+	return { id: claimed.jobId, click, review };
+}
+test.each(veoModels)(
+	"%s refuses missing unknown-price consent and forged reference settings before transfer",
+	async (model) => {
+		runtime = await open();
+		const request = veoRequest(model);
+		const { queue } = runtime;
+		const review = await queue.review("owner", parse(request, "review"));
+		if (!("token" in review)) throw new Error(JSON.stringify(review));
+		expect(review.requiresConsent).toBe(true);
+		const click = parse({ ...request, token: review.token }, "submit");
+		expect(await queue.submit("owner", click)).toEqual({ error: "invalid" });
+		for (const extra of [
+			{ references },
+			{ references: [...veoLinks, references[1]] },
+			{ frames: references },
+			{ options: { ...request.draft.options, duration: 4 } },
+			{ options: { ...request.draft.options, generation_type: "frame" } },
+		]) {
+			const changed = parseDerivedVideoRequest(
+				{
+					...request,
+					draft: { ...request.draft, ...extra },
+					token: review.token,
+					acceptUnknown: true,
+				},
+				"submit",
+			);
+			if (changed) expect(await queue.submit("owner", changed)).toHaveProperty("error");
+		}
+		expect(posts).toHaveLength(0);
+	},
+);
+test.each(veoModels)(
+	"%s signs exactly three ordered references and refuses a stale manual",
+	async (model) => {
+		const manualPins: Record<string, string> = { [model]: currentManualPins[model] };
+		now = Date.parse(poyo.confirmedAt);
+		runtime = await open(true, false, manualPins);
+		const { queue } = runtime;
+		const request = veoRequest(model);
+		const review = await queue.review("owner", parse(request, "review"));
+		if (!("token" in review)) throw Error(JSON.stringify(review));
+		expect(review.quote).toMatchObject({
+			status: "known",
+			perRequest: model === veoModels[0] ? "120" : "384",
+		});
+		expect(review.references).toEqual([
+			"Reference image 1 · images.example.com",
+			"Reference image 2 · media.example.org",
+			"Reference image 3 · images.example.com",
+		]);
+		expect(JSON.stringify(review)).not.toContain("signed-reference-sentinel");
+		expect(review.wording.references?.[0]).toBe("1080p · 16:9 · 3 reference images");
+		const click = parse({ ...request, token: review.token }, "submit");
+		for (const links of [
+			[references[1], references[0], references[0]],
+			[...references, references[1]],
+		]) {
+			expect(
+				await queue.submit("owner", { ...click, draft: { ...click.draft, references: links } }),
+			).toEqual({ error: "invalid" });
+		}
+		delete manualPins[model];
+		expect(await queue.submit("owner", click)).toMatchObject({ error: "stale" });
+		expect(posts).toHaveLength(0);
+		manualPins[model] = currentManualPins[model];
+		const claimed = await queue.submit("owner", click);
+		if (!("jobId" in claimed)) throw Error(JSON.stringify(claimed));
+		const stored = await installation.use((db) =>
+			db.get<{ video_terms: string; contract: string }>(
+				sql`SELECT video_terms,contract FROM image_job WHERE id=${claimed.jobId}`,
+			),
+		);
+		expect(contractReferences(stored?.contract ?? null)).toBe(3);
+		expect(JSON.parse(stored?.video_terms ?? "[]")).toEqual(statements(review.wording));
+		expect(JSON.stringify(stored)).not.toContain("signed-reference-sentinel");
+	},
+);
+describe.each(["image", "video", ...veoModels])("D2 on Poyo.ai public %s references", (kind) => {
+	const model = kind === "image" ? key.model : kind === "video" ? standard : kind;
+	const send =
+		kind === "image"
+			? queueOnce
+			: kind === "video"
+				? () => queueVideo(standard)
+				: () => queueVeo(model);
+	const sentBody =
+		kind === "image"
+			? body
+			: kind === "video"
+				? () => expectedVideo(standard)
+				: () => ({
+						model,
+						input: {
+							prompt,
+							image_urls: veoLinks,
+							generation_type: "reference",
+							resolution: "1080p",
+							aspect_ratio: "16:9",
+							duration: 8,
+							sound: true,
+							enable_safety_checker: false,
+						},
+					});
 	const labels =
-		kind === "image" ? ["Reference image 1", "Reference image 2"] : ["Reference video"];
-	test("acceptance: ordered references, an explicit ratio, no image_urls, one POST, then Save", async () => {
+		kind === "video"
+			? ["Reference video"]
+			: (kind === "image" ? references : veoLinks).map((_, i) => `Reference image ${i + 1}`);
+	test("acceptance: ordered references, an explicit ratio, one POST, then Save", async () => {
 		runtime = await open();
 		const { id } = await send();
 		expect(posts).toEqual([sentBody()]);
 		const sent = posts[0] as { input: Record<string, unknown> };
-		expect(sent.input.image_urls).toBeUndefined();
-		const schemas = queueSchemas(kind === "image" ? key : { ...key, model: standard });
+		if (kind === "image" || kind === "video") expect(sent.input.image_urls).toBeUndefined();
+		const schemas = queueSchemas({ ...key, model });
 		if (!schemas) throw new Error("No schemas.");
 		expect(
 			validateBody(schemas, sent.input, reviewedRules, {
-				model: kind === "image" ? "h3-max" : standard,
+				model,
 				operation: "reference-to-video",
 				dispositions: videoDispositions,
 			}),
