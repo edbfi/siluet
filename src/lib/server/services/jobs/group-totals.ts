@@ -10,7 +10,7 @@ import {
 	uploadCount,
 } from "../../db/job-overview";
 import { nextCheckAt, readsInSpan } from "../../db/status-cycle";
-import { mergeBilling, storedBilling } from "./settlement";
+import { historyCredits, mergeBilling, storedBilling } from "./settlement";
 
 export async function groupTotals(
 	tx: StudioDatabase,
@@ -44,13 +44,9 @@ export async function groupTotals(
 	let prior: AmountRow | undefined;
 	function charge(row: AmountRow) {
 		const billing = storedBilling(row);
-		if (
-			billing &&
-			"credits" in billing &&
-			billing.credits !== null &&
-			(billing.status === "reported" || billing.usd !== null)
-		) {
-			reported = sumAmounts([reported ?? "0", billing.credits]);
+		const credits = historyCredits(billing, row.video);
+		if (credits !== null) {
+			reported = sumAmounts([reported ?? "0", credits]);
 			return;
 		}
 		const quote = JSON.parse(row.quote) as PriceEstimate;

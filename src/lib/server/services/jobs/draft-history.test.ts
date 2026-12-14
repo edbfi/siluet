@@ -387,6 +387,57 @@ test("numbered replacements page independently, and an earlier stop never adopts
 	).toMatchObject([{ file: 2, copy: 21, replacement: "cancelled" }]);
 });
 
+test("history reports settled video credits without USD and keeps incomplete image amounts unknown", async () => {
+	await write(async (tx) => {
+		await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,task_id,video_terms,billing)
+			VALUES ('clip','private','toapis',1,'{"status":"known","perRequest":"3"}','completed','happywan',10,'task','["private terms"]','{"status":"settled","credits":"5.001","usd":null}'),
+			('image','private','toapis',1,'{"status":"unknown"}','completed','fixture',10,'other',NULL,'{"status":"settled","credits":"7","usd":null}')`);
+	});
+	const reader = jobs();
+	expect((await reader.detail("clip"))?.job.billing).toEqual({
+		status: "settled",
+		credits: "5.001",
+		usd: null,
+	});
+	const { items } = await reader.overview();
+	expect(JSON.stringify(items)).not.toContain("private terms");
+	expect(items.find(({ id }) => id === "clip")?.cost).toMatchObject({
+		credits: "5.001",
+		reported: "5.001",
+		estimate: null,
+		basis: "reported",
+		unknown: 0,
+		subtotal: false,
+	});
+	expect(items.find(({ id }) => id === "image")?.cost).toMatchObject({
+		credits: null,
+		reported: null,
+		unknown: 1,
+		subtotal: true,
+	});
+});
+
+test("a draft keeps credits after a USD-only update and leaves incomplete refunds unknown", async () => {
+	await write(async (tx) => {
+		await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,task_id,video_terms,billing)
+			VALUES ('a','private','toapis',1,'{}','completed','happywan',10,'same','[]','{"status":"settled","credits":"5","usd":null}'),
+			('b','private','toapis',1,'{}','completed','happywan',11,'same','[]','{"status":"settled","credits":null,"usd":"0.025"}'),
+			('c','private','toapis',1,'{}','failed','happywan',12,'other','[]','{"status":"refunded","credits":"0","usd":null}')`);
+		await tx.run(sql`INSERT INTO draft_member(job_id,batch_id,position,owner,live)
+			VALUES ('a','batch',1,'runtime',0),('b','batch',2,'runtime',0),('c','batch',3,'runtime',0)`);
+	});
+	const reader = jobs();
+	const [item] = (await reader.overview()).items;
+	expect(item.cost).toMatchObject({
+		credits: "5",
+		reported: "5",
+		estimate: null,
+		unknown: 1,
+		subtotal: true,
+	});
+	expect((await reader.batch("batch"))?.cost).toEqual(item.cost);
+});
+
 test("cost keeps unknown totals and exact evidence separate from wallet movements and duplicate tasks", async () => {
 	await write(async (tx) => {
 		for (const [index, billing] of [

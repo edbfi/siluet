@@ -1,19 +1,19 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import sources from "../../../../../scripts/media-catalog/sources/toapis-pages.json";
-import { canonicalJson } from "../../../shared/media-catalog/canonical";
-import { happyWanComposers } from "../../../shared/media-catalog/happywan";
-import { videoQueueRowFor } from "../../../shared/media-catalog/video-queue";
+import sources from "../../../../../../scripts/media-catalog/sources/toapis-pages.json";
+import { canonicalJson } from "../../../../shared/media-catalog/canonical";
+import { happyWanComposers } from "../../../../shared/media-catalog/happywan";
+import { videoQueueRowFor } from "../../../../shared/media-catalog/video-queue";
 import {
 	buildToapisDerivedVideoBody,
 	createDerivedVideoDraft,
 	validateDerivedVideoDraft,
-} from "../../../shared/video-studio/derived-video";
-import { countNoteProblem } from "./count-notes";
+} from "../../../../shared/video-studio/derived-video";
+import { countNoteProblem } from "../count-notes";
+import { toapisVideoQueueRowFor } from "../video-rows";
+import inventory from "../video-rows-inventory.json";
+import { videoStatusGuide } from "../video-status-guide";
 import { happyWanCandidateFor, happyWanCandidates, happyWanEvidenceProblem } from "./happywan";
-import { toapisVideoQueueRowFor } from "./video-rows";
-import inventory from "./video-rows-inventory.json";
-import { videoStatusGuide } from "./video-status-guide";
 
 const first = "https://first.example.com/a?Sig=z%2f+1#keep";
 const last = "https://last.example.com/b?Sig=z%2F#crop";
@@ -21,11 +21,11 @@ const page = "7b67eb41dad8ac196ef5518977b68f75c4ee2d6147a73f5e0795283f9b599c5c";
 const digest = (descriptor: unknown) =>
 	createHash("sha256").update(canonicalJson(descriptor)).digest("hex");
 
-test("HappyWan candidates are absent from production Queue and both composer projections", () => {
+test("HappyWan admits only the six reviewed keys in Queue and the composer", () => {
 	expect(happyWanCandidates).toHaveLength(6);
 	for (const { key } of happyWanComposers) {
-		expect(videoQueueRowFor(key)).toBeUndefined();
-		expect(toapisVideoQueueRowFor(key)).toBeUndefined();
+		expect(videoQueueRowFor(key)?.key).toEqual(key);
+		expect(toapisVideoQueueRowFor(key)).toEqual(happyWanCandidateFor(key));
 		expect(happyWanCandidateFor(key)?.key).toEqual(key);
 		expect(
 			happyWanCandidateFor({ ...key, provider: "poyo", route: "POST /api/generate/submit" }),
@@ -44,8 +44,37 @@ test("HappyWan refuses unchanged descriptors when a source is re-pinned", () => 
 		try {
 			source.sha256 = "a".repeat(64);
 			expect(happyWanCandidateFor(row.key)).toBeUndefined();
+			for (const { key } of happyWanCandidates) {
+				if (source === generation && key.model !== row.key.model)
+					expect(toapisVideoQueueRowFor(key)).toBeDefined();
+				else expect(toapisVideoQueueRowFor(key)).toBeUndefined();
+			}
 		} finally {
 			source.sha256 = previous;
+		}
+	}
+});
+
+test("a stale page or status pin invalidates the signed HappyWan notes", () => {
+	const row = happyWanCandidates.find(
+		({ key }) => key.operation === "first-and-last-frame-to-video",
+	);
+	if (!row) throw new Error("Missing paired HappyWan frames.");
+	const { contract: _, ...rest } = row;
+	for (const [field, reason] of [
+		["countNote", "output count"],
+		["recoveryNote", "task recovery rules"],
+		["ratioNote", "frame ratio requirements"],
+	] as const) {
+		const note = row[field];
+		for (const replacement of [
+			{ ...note, page: "a".repeat(64) },
+			...(field === "ratioNote" ? [] : [{ ...note, statusGuide: "b".repeat(64) }]),
+		]) {
+			const descriptor = { ...rest, [field]: replacement };
+			expect(happyWanEvidenceProblem({ ...descriptor, contract: digest(descriptor) })).toContain(
+				reason,
+			);
 		}
 	}
 });
@@ -58,14 +87,13 @@ for (const row of happyWanCandidates) {
 		expect(row.page).toEqual({ sha256: page, accessed: "2026-12-13" });
 		expect(row.catalog).toBe("f8da21172cbde7c3a1edbaccaa8068a2553c25f8722ec09bed25dd24ca06e486");
 		expect(row.countNote).toMatchObject({ key, page, statusGuide: videoStatusGuide.sha256 });
+		expect(row.recoveryNote).toMatchObject({ key, page, statusGuide: videoStatusGuide.sha256 });
 		expect(happyWanEvidenceProblem(row)).toBeNull();
 		if (row.frames) {
 			expect(row.ratioNote).toMatchObject({ key, page, lines: [84, 89, 188, 199] });
-			const descriptor = { key, ...rest, ratioNote: undefined };
-			expect(happyWanEvidenceProblem({ ...descriptor, contract: digest(descriptor) })).toBeString();
 		} else expect(row.ratioNote).toBeUndefined();
 	});
-	test(`${name} sends one exact body before dispatch adds the business ID`, () => {
+	test(`${name} sends one exact body without a business ID`, () => {
 		const framed = key.operation !== "text-to-video";
 		const paired = key.operation === "first-and-last-frame-to-video";
 		const images = [
@@ -94,9 +122,9 @@ for (const row of happyWanCandidates) {
 		expect(row.save).toMatchObject({ seconds: 45, basis: "provider" });
 		expect(row.d4).toEqual({ d4: "declared" });
 		expect(row.accountRegion).toBe(true);
-		expect(row).not.toHaveProperty("recovery");
+		expect(row.recovery).toBe("uncorrelated");
 		expect(row).not.toHaveProperty("containerNote");
-		expect(row).not.toHaveProperty("submitObjects");
+		expect(row.submitObjects).toEqual(["generation.task"]);
 		expect(row.recorded.map(({ wire }) => wire)).toEqual([
 			"video_operation",
 			"aspect_ratio",

@@ -127,6 +127,12 @@
 			"queue": "one signed request with the ordered links at 480p or 720p, disable_nsfw false and unknown-total consent, no business ID or retries, read only by its acknowledged task ID under the submitting key",
 			"optionCoverage": "partial"
 		},
+		"toapis-happywan": {
+			"addedSinceBaseline": true,
+			"review": "text or public HTTPS frames by role and host, fixed output dimensions, duration, audio, watermark, eligibility, no lookup, unstated count, unknown charge and Gallery limits",
+			"queue": "one signed MP4 request with disable_nsfw false and consent to the unknown total and Save risks, no business ID or retries, read only by its acknowledged task ID under the submitting key",
+			"optionCoverage": "partial"
+		},
 		"toapis-mini-image-audio-reference": {
 			"addedSinceBaseline": true,
 			"review": "one public HTTPS reference image and one public HTTP or HTTPS audio reference at 720p and 16:9, their unchecked limits, transfer acknowledgement, no-video-input token rate and Gallery limits",
@@ -3990,7 +3996,33 @@
 					"variant": "action=text-to-video/image-to-video/reference-to-video/video-edit. Omitted action detects first-frame vs text; explicit edit takes url plus optional up to five image refs and audio_setting auto/origin. Reference mode needs 1–9 images."
 				},
 				{
-					"ids": ["happywan", "happywan-prime"],
+					"ids": ["happywan"],
+					"media": "video",
+					"route": "POST /v1/videos/generations",
+					"operations": [
+						"text-to-video",
+						"first-frame-to-video",
+						"first-and-last-frame-to-video",
+						"last-frame-to-video",
+						"multimodal-reference-to-video",
+						"video-edit",
+						"video-extension"
+					],
+					"contract": "documented",
+					"support": {
+						"text-to-video": "toapis-happywan",
+						"first-frame-to-video": "toapis-happywan",
+						"first-and-last-frame-to-video": "toapis-happywan"
+					},
+					"sources": ["happywan"],
+					"d4": "declared",
+					"variant": "Standard and Prime share the All-in-One interface on the ratio wire. reference_task_type auto, reference, edit or extend; frame roles and reference media are mutually exclusive; up to 50 images, 10 videos and 10 audios. Edit needs ratio adaptive and duration -1; extend takes reference_video only and ratio adaptive. No prompt_extend, seed, negative_prompt or file/link media.",
+					"gaps": [
+						"disable_nsfw false takes effect only for eligible accounts and regions, and NSFW generation stays disabled in restricted regions and account types (lines 168–177 at 7b67eb4, read 2026-12-09). This is an eligibility condition, not field rejection."
+					]
+				},
+				{
+					"ids": ["happywan-prime"],
 					"media": "video",
 					"route": "POST /v1/videos/generations",
 					"operations": [

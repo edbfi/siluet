@@ -1,17 +1,21 @@
-// Only the fixture can issue a signed Review for these held keys. All provider and
+// Exercise the production resolver and signed Review. All provider and
 // delivery responses are synthetic. Record every transport call, including DNS.
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
+import sources from "../../../../../scripts/media-catalog/sources/toapis-pages.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
+import { inventoryFreshMs } from "../../../shared/providers/inventory";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import { imageJobStore } from "../../db/image-job-store";
 import { writePromptStorageIn } from "../../db/prompt-storage";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { saveBackoff } from "../../db/save-intent";
-import { happyWanCandidateFor, happyWanCandidates } from "../../providers/toapis/happywan";
+import { happyWanCandidates } from "../../providers/toapis/video/happywan";
+import videoInventory from "../../providers/toapis/video-rows-inventory.json";
+import { videoStatusGuide } from "../../providers/toapis/video-status-guide";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
@@ -34,7 +38,7 @@ const links = [
 const task = { object: "generation.task", model: "happywan", id: "tsk_happywan", status: "queued" };
 const clip = () => new Response(h264Aac());
 const stale = "a".repeat(64);
-const candidates = { ...derivedVideoRows, row: happyWanCandidateFor };
+
 type Candidate = (typeof happyWanCandidates)[number];
 
 let directory: string;
@@ -93,7 +97,7 @@ async function open() {
 		saves,
 		prompts,
 		queueFor,
-		queue: await queueFor(candidates),
+		queue: await queueFor(),
 		async close() {
 			await prompts.close();
 			await jobs.close();
@@ -152,11 +156,27 @@ async function review(row: Candidate) {
 
 for (const row of happyWanCandidates) {
 	const { model, operation } = row.key;
-	test(`${model} ${operation} stays held in production with listed access and both consents`, async () => {
+	test(`${model} ${operation} requires a fresh listing of the exact ID before claiming`, async () => {
 		using direct = spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected fetch"));
-		const { click } = await review(row);
-		const production = await app.queueFor();
-		expect(await production.submit("owner", click)).toEqual({ error: "stale" });
+		const { click, reviewed } = await review(row);
+		expect(reviewed.wording.routing).toContain("no documented lookup");
+		if (model === "happywan-prime")
+			expect(reviewed.wording.samePath).toContain("Prime was not tested individually");
+		now += inventoryFreshMs;
+		expect(await app.queue.submit("owner", click)).toMatchObject({
+			error: "stale",
+			review: { access: { state: "stale" } },
+		});
+		const sibling = model === "happywan" ? "happywan-prime" : "happywan";
+		await db.use((c) =>
+			c.run(
+				sql`UPDATE provider_inventory SET checked_at=${now}, models=${JSON.stringify([sibling])}`,
+			),
+		);
+		expect(await app.queue.submit("owner", click)).toMatchObject({
+			error: "stale",
+			review: { access: { state: "absent" } },
+		});
 		expect(await imageJobStore(db).list()).toEqual([]);
 		expect(calls).toEqual([]);
 		expect(direct).not.toHaveBeenCalled();
@@ -183,9 +203,15 @@ async function claim(row: Candidate) {
 	if (!("jobId" in result)) throw new Error(JSON.stringify(result));
 	const id = result.jobId;
 	const stored = await imageJobStore(db).get(id);
-	if (!stored?.business_id) throw new Error("Missing business ID");
-	expect(posts).toEqual([expect.objectContaining({ client_business_id: stored.business_id })]);
-	return { id, click, reviewed, stored, business: stored.business_id };
+	if (!stored) throw new Error("Missing claim");
+	expect(stored.business_id).toBeNull();
+	expect(posts).toHaveLength(1);
+	expect(posts[0]).not.toHaveProperty("client_business_id");
+	expect(JSON.parse(stored.contract ?? "{}")).toMatchObject({
+		recovery: "uncorrelated",
+		submitObjects: ["generation.task"],
+	});
+	return { id, click, reviewed, stored };
 }
 
 async function refresh(id: string, value: unknown) {
@@ -284,31 +310,8 @@ for (const row of happyWanCandidates) {
 		expect(calls).toEqual([post, poll]);
 	});
 
-	test(`${name} never trusts a video acknowledgement and requires an exact lookup echo`, async () => {
-		submit = () => Response.json({ ...task, object: "video", id: "untrusted" });
-		const { id, business } = await claim(row);
-		const uncertain = { state: "unknown", taskId: null, canLookup: true };
-		expect(await job()).toMatchObject(uncertain);
-		const lookup = `GET ${endpoint}/${business}`;
-		const match = { ...task, client_business_id: business };
-		const rejected = [
-			Response.json(task),
-			Response.json({ ...match, client_business_id: "different" }),
-			Response.json({ ...match, task_id: "other" }),
-			Response.json({ ...match, model: "happywan-prime" }),
-			new Response(null, { status: 404 }),
-		];
-		for (const reply of rejected) {
-			now += 15_000;
-			await app.jobs.refresh(id);
-			status = () => reply;
-			await app.jobs.lookup(id);
-			expect(await job()).toMatchObject(uncertain);
-		}
-		now += 15_000;
-		status = () => Response.json(match);
-		await app.jobs.lookup(id);
-		expect(await job()).toMatchObject({ state: "waiting", taskId: task.id });
+	test(`${name} pauses a conflicting read without losing its acknowledged task`, async () => {
+		const { id } = await claim(row);
 		expect(await refresh(id, { ...complete, task_id: "other" })).toMatchObject({
 			state: "waiting",
 			tracking: "paused",
@@ -318,7 +321,7 @@ for (const row of happyWanCandidates) {
 			state: "failed",
 			taskId: task.id,
 		});
-		expect(calls).toEqual([post, ...Array(rejected.length + 1).fill(lookup), poll, poll]);
+		expect(calls).toEqual([post, poll, poll]);
 	});
 
 	test(`${name} retries a failed primary transfer on the same task and ignores the fallback`, async () => {
@@ -339,34 +342,61 @@ for (const row of happyWanCandidates) {
 		expect(calls).toEqual([post, poll, download, download, download, poll, download]);
 	});
 
-	test(`${name} replays a lost reply after restart and re-pin using the stored claim`, async () => {
-		submit = () => new Response(null, { status: 502 });
-		const { id, click, stored, business } = await claim(row);
-		expect(stored).toMatchObject({ state: "unknown", task_id: null });
+	for (const reply of ["lost", "video", "conflicting ID", "wrong model"] as const) {
+		test(`${name} never looks up a ${reply} reply across restart and replay`, async () => {
+			submit = () =>
+				reply === "lost"
+					? new Response(null, { status: 502 })
+					: Response.json({
+							...task,
+							...(reply === "video" && { object: "video" }),
+							...(reply === "conflicting ID" && { task_id: "other" }),
+							...(reply === "wrong model" && { model: "happywan-prime" }),
+						});
+			const { id, click, stored } = await claim(row);
+			expect(stored).toMatchObject({ state: "unknown", task_id: null });
+			await app.close();
+			db = await openRuntimeInstallation(directory);
+			app = await open();
+			const repinned = await app.queueFor({
+				...derivedVideoRows,
+				row: () => ({ ...row, page: { ...row.page, sha256: stale } }),
+			});
+			expect(await repinned.review("owner", click)).toMatchObject({
+				blockers: [expect.stringContaining("HappyWan")],
+			});
+			expect(await repinned.submit("owner", click)).toEqual({ jobId: id });
+			expect(await repinned.submit("owner", { ...click, acceptTerms: false })).toEqual({
+				error: "invalid",
+			});
+			now += 15_000;
+			await app.jobs.lookup(id);
+			await refresh(id, complete);
+			expect(await job()).toMatchObject({ state: "unknown", taskId: null, canLookup: false });
+			expect(await imageJobStore(db).get(id)).toMatchObject({
+				video_terms: stored.video_terms,
+				contract: stored.contract,
+				save_seconds: 45,
+				task_id: null,
+			});
+			expect(calls).toEqual([post]);
+		});
+	}
+	test(`${name} resumes an acknowledged task by ID after restart and replay`, async () => {
+		const { id, click, stored } = await claim(row);
 		await app.close();
 		db = await openRuntimeInstallation(directory);
 		app = await open();
-		const repinned = await app.queueFor({
-			...candidates,
-			row: () => ({ ...row, page: { ...row.page, sha256: stale } }),
-		});
-		expect(await repinned.review("owner", click)).toEqual({ error: "invalid" });
+		const repinned = await app.queueFor({ ...derivedVideoRows, row: () => undefined });
 		expect(await repinned.submit("owner", click)).toEqual({ jobId: id });
-		expect(await repinned.submit("owner", { ...click, acceptTerms: false })).toEqual({
-			error: "invalid",
-		});
-		now += 15_000;
-		status = () => Response.json({ ...task, client_business_id: business });
-		await app.jobs.lookup(id);
 		const result = { type: "video", data: [{ ...item, format: null }] };
 		expect(await refresh(id, { ...complete, result })).toMatchObject({ library: "saved" });
 		expect(await imageJobStore(db).get(id)).toMatchObject({
 			video_terms: stored.video_terms,
 			contract: stored.contract,
-			save_seconds: 45,
 			task_id: task.id,
 		});
-		expect(calls).toEqual([post, `GET ${endpoint}/${business}`, poll, download]);
+		expect(calls).toEqual([post, poll, download]);
 	});
 }
 
@@ -399,9 +429,89 @@ test("HappyWan refuses changes to signed frames, held options and missing consen
 	expect(calls).toEqual([]);
 });
 
+test("HappyWan Review names the source that changed", async () => {
+	const generation = videoInventory.text.find((item) => item.model === paired.key.model);
+	if (!generation?.sha256) throw new Error("Missing generation page");
+	const { click } = await review(paired);
+	const pins: [{ sha256: string }, string][] = [
+		[generation, "generation page"],
+		[sources.pages.catalog, "model catalog"],
+		[videoStatusGuide, "video status guide"],
+	];
+	for (const [pin, source] of pins) {
+		const previous = pin.sha256;
+		try {
+			pin.sha256 = stale;
+			const held = await app.queue.review("owner", click);
+			expect(held).toMatchObject({ blockers: [expect.stringContaining(source)] });
+			expect(await app.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+		} finally {
+			pin.sha256 = previous;
+		}
+	}
+	expect(calls).toEqual([]);
+	expect(await imageJobStore(db).list()).toEqual([]);
+});
+
+for (const [field, reason] of [
+	["countNote", "output count"],
+	["recoveryNote", "task recovery"],
+	["ratioNote", "frame ratio"],
+] as const) {
+	test(`HappyWan Review names a missing or cross-key ${field} on a supplied row`, async () => {
+		const { click } = await review(paired);
+		const sibling = happyWanCandidates.find(
+			({ key }) => key.model === paired.key.model && key.operation === "first-frame-to-video",
+		);
+		if (!sibling?.[field]) throw Error("Missing first-frame note");
+		const others = [];
+		for (const row of happyWanCandidates) {
+			if (row !== paired) others.push((await review(row)).click);
+		}
+		for (const replacement of [undefined, sibling[field]]) {
+			const queue = await app.queueFor({
+				...derivedVideoRows,
+				row: (key) => {
+					const row = derivedVideoRows.row(key);
+					return row === paired ? { ...paired, [field]: replacement } : row;
+				},
+			});
+			expect(await queue.review("owner", click)).toMatchObject({
+				blockers: [expect.stringContaining(reason)],
+			});
+			expect(await queue.submit("owner", click)).toEqual({ error: "stale" });
+			for (const other of others)
+				expect(await queue.review("owner", other)).toMatchObject({ blockers: [] });
+		}
+		expect(calls).toEqual([]);
+		expect(await imageJobStore(db).list()).toEqual([]);
+	});
+}
+
+test("HappyWan rechecks its evidence in the claim transaction", async () => {
+	const { click } = await review(paired);
+	for (const replacement of [undefined, { ...paired, countNote: undefined }]) {
+		let current = true;
+		const changed = await app.queueFor({
+			...derivedVideoRows,
+			row: (key) => {
+				const selected = current ? derivedVideoRows.row(key) : replacement;
+				current = false;
+				return selected;
+			},
+		});
+		expect(await changed.submit("owner", click)).toMatchObject({ error: "stale" });
+	}
+	expect(calls).toEqual([]);
+	expect(await imageJobStore(db).list()).toEqual([]);
+});
+
 test("HappyWan refuses a new claim after its descriptor or credential changes", async () => {
 	const { click } = await review(paired);
-	const changed = await app.queueFor({ ...candidates, row: () => ({ ...paired, catalog: stale }) });
+	const changed = await app.queueFor({
+		...derivedVideoRows,
+		row: () => ({ ...paired, catalog: stale }),
+	});
 	expect(await changed.submit("owner", click)).toEqual({ error: "stale" });
 	expect(await providerStore(db).save("toapis", "rotated-offline-key", now, false, 1)).toBe(true);
 	expect(await app.queue.submit("owner", click)).toMatchObject({ error: "stale" });
@@ -426,6 +536,10 @@ test("HappyWan honors status Retry-After and never polls under a replacement key
 });
 
 test.each([
+	["no results", { type: "video", data: [] }],
+	["two valid items", { type: "video", data: [item, item] }],
+	["a padded format", { type: "video", data: [{ ...item, format: "mp4 " }] }],
+	["a non-string format", { type: "video", data: [{ ...item, format: true }] }],
 	["a malformed second item", { type: "video", data: [item, null] }],
 	["a MOV hint", { type: "video", data: [{ ...item, format: "mov" }] }],
 	["a missing result type", { data: [item] }],
@@ -434,11 +548,12 @@ test.each([
 	"HappyWan holds %s without transferring, retrying or losing billing",
 	async (_, result) => {
 		const { id } = await claim(paired);
-		expect(await refresh(id, { ...complete, result })).toMatchObject({
+		const billing = { status: "settled", credits: "5" };
+		expect(await refresh(id, { ...complete, result, billing })).toMatchObject({
 			state: "completed",
 			library: "unsupported",
 			retryable: false,
-			billing: charge,
+			billing: { ...billing, usd: null },
 		});
 		expect(await app.saves.retry(id)).toBe(false);
 		expect(await createGallery(db).list()).toEqual([]);

@@ -11,8 +11,6 @@ import { viewQueuedJob } from "./queued-job";
 import { loadSavedVideo, playAfterSeek, playsH264 } from "./saved-video-playback";
 import { test } from "./studio-test";
 
-const build = process.env.SILUET_TOAPIS_VIDEO_FIXTURE_BUILD;
-test.skip(!build, "HappyWan is held. Run the isolated ToAPIs video fixture build.");
 const model = "happywan";
 const key = providerFixtureKeys.restricted;
 const first = "https://first.example.com/start.png?sig=private-first%2B#opening";
@@ -23,7 +21,7 @@ const privateData =
 function clipProvider(file: string) {
 	const bodies: unknown[] = [];
 	let offline = false;
-	const task = { object: "generation.task", model, id: "happywan_clip", client_business_id: "" };
+	const task = { object: "generation.task", model, id: "happywan_clip" };
 	const fixture = startProviderFixtures(async (request, path) => {
 		if (offline) return new Response(null, { status: 503 });
 		if (path === "/toapis/video-models")
@@ -34,7 +32,6 @@ function clipProvider(file: string) {
 		) {
 			const body = await request.json();
 			bodies.push(body);
-			task.client_business_id = body.client_business_id;
 			return Response.json({ ...task, status: "queued" });
 		}
 		if (path === `/toapis/video-status/${task.id}`)
@@ -81,7 +78,7 @@ for (const [operation, ratio, mode, frames] of [
 			await mkdir(directory, { mode: 0o700 });
 			const shape = happyWanClips[ratio];
 			const { bytes, sha256 } = await writeTextFrameClip(file, shape);
-			server = await startStudio(directory, "0", false, env, build);
+			server = await startStudio(directory, "0", false, env);
 			const { origin, port } = server.origin;
 			await page.route("**/*", (route) => {
 				const url = route.request().url();
@@ -158,6 +155,8 @@ for (const [operation, ratio, mode, frames] of [
 			);
 			await expect(panel).toContainText("45 seconds plus 1 second for rounding");
 			await expect(panel).toContainText("lost or unexpected reply");
+			await expect(panel).toContainText("no documented lookup");
+			await expect(panel).toContainText("never sends the request again");
 			await expect(panel).toContainText("If it returns more than one, Siluet saves none.");
 			if (frames.length) {
 				await expect(panel.getByRole("list", { name: "Frames" }).getByRole("listitem")).toHaveText(
@@ -222,7 +221,6 @@ for (const [operation, ratio, mode, frames] of [
 					output_format: "mp4",
 					return_last_frame: false,
 					disable_nsfw: false,
-					client_business_id: expect.stringMatching(/^siluet-[a-f0-9-]{36}$/),
 					...(prompt && { prompt }),
 					...(frames.length && {
 						image_with_roles: frames.map((url, index) => ({
@@ -247,7 +245,7 @@ for (const [operation, ratio, mode, frames] of [
 
 			const outbound = provider.requests.length;
 			provider.goOffline();
-			server = await startStudio(directory, port, false, env, build);
+			server = await startStudio(directory, port, false, env);
 			await page.goto(`${origin}/gallery/${jobId}`);
 			expect(await page.content()).not.toMatch(privateData);
 			const video = await loadSavedVideo(page);

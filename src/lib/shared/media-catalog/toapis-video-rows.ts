@@ -2,6 +2,7 @@ import type { OfferedCells } from "../video-studio/cells";
 import { videoPromptBytes } from "../video-studio/prompt-limit";
 import { frameOperations, operationRoles } from "./frame-roles";
 import { hailuoTextRows } from "./hailuo";
+import { happyWanComposers } from "./happywan";
 import type { VideoComposerRow } from "./queue-row";
 import { miniSeedLimits, miniTextKey, miniVideoReferenceLimits } from "./toapis-mini";
 
@@ -560,7 +561,7 @@ export const wanFrameComposers = [wanTextKey, wanPrimeTextKey].flatMap(({ model 
 	);
 });
 
-export const toapisVideoRows = [
+export const toapisBaseVideoRows = [
 	{
 		...mini,
 		fields: [
@@ -598,3 +599,5 @@ export const toapisVideoRows = [
 	kling4,
 	kling4Flash,
 ] as const satisfies readonly VideoComposerRow[];
+
+export const toapisVideoRows = [...toapisBaseVideoRows, ...happyWanComposers] as const;

@@ -1,5 +1,5 @@
 import type { VideoQueueRow } from "../../../../shared/media-catalog/queue-row";
-import type { toapisVideoRows } from "../../../../shared/media-catalog/toapis-video-rows";
+import type { toapisBaseVideoRows } from "../../../../shared/media-catalog/toapis-video-rows";
 import { rectangular } from "../../../../shared/video-studio/cells";
 import {
 	seedanceMediaWires,
@@ -43,7 +43,7 @@ const cellsOf = (fields: readonly { wire: string; values?: readonly unknown[] }[
 };
 
 type MediaComposer = Extract<
-	(typeof toapisVideoRows)[number],
+	(typeof toapisBaseVideoRows)[number],
 	{ frames: unknown } | { references: unknown }
 >;
 

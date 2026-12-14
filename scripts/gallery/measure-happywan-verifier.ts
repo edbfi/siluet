@@ -12,7 +12,8 @@ if (mode === "--measure" && path && (unit === "1" || unit === "1024")) {
 	// Keep fixture creation and RSS calibration out of each measured process.
 	const { happyWanClips } = await import("../../tests/fixtures/video/happywan");
 	const { writeTextFrameClip } = await import("../../tests/fixtures/video/text-frame-mp4");
-	const { reportHappyWan } = await import("./happywan-measurement");
+	const { happyWanControl, reportHappyWan } = await import("./happywan-measurement");
+	happyWanControl();
 	const { isolated } = await import("./measure-video-save");
 	const { rssUnit } = await import("./text-frame-measurement");
 	const unit = await rssUnit();

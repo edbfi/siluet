@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { happyWanCandidates } from "../../server/providers/toapis/happywan";
+import { happyWanCandidates } from "../../server/providers/toapis/video/happywan";
 import { derivedVideoWording } from "../../server/services/queue/derived-video/review";
 import {
 	unknownTotalAcceptance,
@@ -14,9 +14,9 @@ const links = ["https://first.example.com/a?query=%2B#here", "https://last.examp
 const options = { duration: 5, resolution: "1080p", ratio: "16:9", audio: true, watermark: false };
 const operations = ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"];
 
-test("only the six offline HappyWan keys select a composer", () => {
+test("only the six reviewed HappyWan keys select a composer", () => {
 	expect(happyWanComposers).toHaveLength(6);
-	expect(toapisVideoRows.some(({ key }) => isHappyWanKey(key))).toBe(false);
+	expect(toapisVideoRows.filter(({ key }) => isHappyWanKey(key))).toEqual(happyWanComposers);
 	for (const model of ["happywan", "happywan-prime"]) {
 		const rows = happyWanComposers.filter(({ key }) => key.model === model);
 		expect(operations).toEqual(rows.map(({ key }) => key.operation));
@@ -117,7 +117,7 @@ function check(row: VideoComposerRow) {
 	expect(valid({ frames: [links[0], ` ${links[0]} `] })).toBe(false);
 }
 for (const row of happyWanComposers)
-	test(`${row.key.model} ${row.key.operation} accepts only the documented offline subset`, () =>
+	test(`${row.key.model} ${row.key.operation} accepts only the documented subset`, () =>
 		check(row));
 
 const ratios = ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9"];
@@ -151,6 +151,8 @@ for (const row of happyWanCandidates) {
 		expect(wording.output).toContain(unstatedCountDisclosure);
 		expect(wording.output).toContain("24 fps");
 		expect(wording.routing).toMatch(/lost or unexpected reply.*charge/i);
+		expect(wording.routing).toContain("no documented lookup");
+		expect(wording.routing).toContain("never sends the request again");
 		expect(wording.routing).toContain("truncate");
 		expect(wording.d4.join(" ")).toContain("eligible accounts and regions");
 		for (const phrase of [

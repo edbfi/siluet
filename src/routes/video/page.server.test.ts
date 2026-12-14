@@ -51,7 +51,7 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 		...expandVideoComposerRows(data.poyoVideoComposer as TabulatedVideoComposer),
 		...expandToapisVideoComposerRows(data.toapisVideoComposer as TabulatedVideoComposer),
 	];
-	expect(rows).toHaveLength(131);
+	expect(rows).toHaveLength(137);
 	expect(JSON.stringify(rows)).toBe(JSON.stringify(videoComposerRows));
 	expect(data.sourceEditCopy).toEqual({
 		regularHint: sourceClipHint,
@@ -63,7 +63,16 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 	expect(reviewRows.slice(0, reviewOnlyVideoRows.length)).toEqual([...reviewOnlyVideoRows]);
 	const extensionRows = reviewRows.slice(reviewOnlyVideoRows.length);
 	for (const row of extensionRows) expect(row).toMatchObject({ operations: ["video-extension"] });
-	expect(extensionRows).toEqual(
+	// HappyWan now offers Extend video beside its live modes. Never duplicate the picker entry.
+	for (const model of ["happywan", "happywan-prime"]) {
+		expect(models.filter((row) => row.model === model && row.provider === "toapis")).toHaveLength(
+			1,
+		);
+		expect(extensionRows).not.toContainEqual(
+			expect.objectContaining({ provider: "toapis", model }),
+		);
+	}
+	expect(data.extensionHolds).toEqual(
 		expect.arrayContaining(
 			["happywan", "happywan-prime"].map((model) =>
 				expect.objectContaining({ provider: "toapis", model, operations: ["video-extension"] }),

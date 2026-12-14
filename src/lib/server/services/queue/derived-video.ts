@@ -6,6 +6,7 @@
 import { sql } from "drizzle-orm";
 import { reviewPriceExpiry } from "../../../shared/image-studio/review-price";
 import { filteringFields } from "../../../shared/media-catalog/filtering";
+import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
 import { sameQueueKey } from "../../../shared/media-catalog/queue-row";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
@@ -30,6 +31,7 @@ import { wanGuidanceMaker, wanGuidancePins } from "../../providers/poyo/wan-guid
 import { containerNoteProblem } from "../../providers/toapis/container-notes";
 import { countNoteProblem } from "../../providers/toapis/count-notes";
 import { hailuoEvidenceProblem } from "../../providers/toapis/video/hailuo";
+import { happyWanEvidenceProblem } from "../../providers/toapis/video/happywan";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { PromptClaims } from "../prompts/claims";
 import { fieldSnapshot } from "../prompts/snapshot";
@@ -57,7 +59,6 @@ import {
 	type DerivedVideoRows,
 	derivedVideoRows,
 	type ResolvedVideo,
-	resolveDerivedVideo,
 	resolveQueueVideo,
 } from "./derived-video/rows";
 import { reviewWording, statements } from "./derived-video/wording";
@@ -147,7 +148,7 @@ export async function createDerivedVideoQueue(
 			saveLimitProblem({ save: row.save ?? null }),
 			// A count note bound to a stale page or status guide leaves the row Review-only (G11a), and
 			// so does a container note bound to a stale record or digest (rule 3).
-			countNoteProblem(row),
+			isHappyWanKey(row.key) ? happyWanEvidenceProblem(row) : countNoteProblem(row),
 			containerNoteProblem(row),
 			hailuoEvidenceProblem(row),
 			closedAbsentProblem(row.d4, filteringFields[row.key.provider], input),
@@ -197,7 +198,7 @@ export async function createDerivedVideoQueue(
 		editor?: Editor,
 		automatic = true,
 	) {
-		const resolved = resolveQueueVideo(live, rows);
+		const resolved = resolveQueueVideo(live, rows, "review");
 		if (!resolved) return invalid;
 		const { row, provider } = resolved;
 		const { record, saved } = await access.current(provider);
@@ -288,10 +289,10 @@ export async function createDerivedVideoQueue(
 				const revision = videoAccessRevision(evidence);
 				const pricing = await feeds(time);
 				// A re-pin, withdrawal or removal during the asynchronous checks also stales
-				// the ordinary settings on this key. Claimed replay has already returned.
+				// all settings on these keys. Claimed replay has already returned.
 				if (
-					sameQueueKey(live.key, c2Key) &&
-					resolveDerivedVideo(live, rows)?.row.contract !== row.contract
+					(sameQueueKey(live.key, c2Key) || isHappyWanKey(live.key)) &&
+					resolveQueueVideo(live, rows)?.row.contract !== row.contract
 				)
 					return stale;
 				const current = terms(resolved, evidence, pricing);

@@ -1,6 +1,7 @@
 import type { KlingOperationEvidence } from "../../../src/lib/server/providers/toapis/kling-operation-evidence";
 import { extensionHolds } from "../../../src/lib/server/services/video-studio/extension-holds";
 import type { PageEvidence } from "../../../src/lib/shared/media-catalog/page-evidence";
+import { toapisVideoRows } from "../../../src/lib/shared/media-catalog/toapis-video-rows";
 import { assignment, type Key, q, sameKey } from "../assignment";
 import type { DerivedRow } from "../derive";
 import { countingBlockers, firstHold, holds } from "../holds";
@@ -76,16 +77,18 @@ export function operationCoverage(
 	klingEvidence: readonly KlingOperationEvidence[],
 	contract: readonly VerifiedOptions[],
 ) {
-	// A verified ToAPIs key whose count note is stale is Review-only until a review rebinds it.
-	const key = row?.countHeld ? { ...expanded, verified: false } : expanded;
+	// An ambiguous registration can remove a descriptor while its composer and ledger entry remain.
+	const missing = !row && toapisVideoRows.some(({ key }) => sameKey(key, expanded));
+	const blocked = missing || row?.countHeld;
+	const key = blocked ? { ...expanded, verified: false } : expanded;
 	const slice = assignment(key, row?.d4.d4);
 	const page = retiredPageFor(key, pages);
 	const verdict =
 		klingVerdictItem(key, slice, klingEvidence) ??
 		(page && !key.verified && verdictItem(key, slice, page));
-	// A count-held row has no covered path, whichever contract options were passed in (G11a).
+	// A blocked row has no covered path, whichever contract options were passed in (G11a).
 	const eligible =
-		key.verified || verdict || row?.countHeld
+		key.verified || verdict || blocked
 			? undefined
 			: contract.find((entry) => sameKey(entry.key, key));
 	// A G7 key left Review-only only by its frame, Save or output hold is unknown with question 11.
@@ -136,7 +139,11 @@ export function operationCoverage(
 				: undefined;
 		const reasons = [
 			...(extension ? [extension.reason] : []),
-			...(row ? keyReasons(row, key.operation) : heldTextFact(key)),
+			...(missing
+				? ["no unique Queue registration"]
+				: row
+					? keyReasons(row, key.operation)
+					: heldTextFact(key)),
 		];
 		item =
 			output && /: question 9$/.test(output)

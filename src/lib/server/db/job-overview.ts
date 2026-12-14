@@ -16,6 +16,7 @@ import {
 	jobCredentialState,
 	pollDeadlineSql,
 	unpausedSql,
+	videoJobSql,
 } from "./image-job-store";
 import type { StudioDatabase as Tx } from "./installation";
 import { localSetWork } from "./set-capture";
@@ -227,7 +228,7 @@ export async function dispatchRows(tx: Tx, id: string) {
 export type AmountRow = Pick<
 	ImageJob,
 	"provider" | "quote" | "billing" | "state" | "file_phase" | "task_id" | "business_id" | "skipped"
->;
+> & { video: number };
 type Member = AmountRow &
 	Pick<ImageJob, "submission_recorded_at" | "expires_at" | "next_read_at"> & {
 		position: number;
@@ -261,7 +262,7 @@ export function memberAmounts(
 	const { from, where, position } = groupFrom(group);
 	const query = dialect.sqlToQuery(sql`SELECT ${position} AS position, ${verifying} AS verifying,
  image_job.provider,image_job.quote,image_job.billing,image_job.state,image_job.file_phase,
- image_job.task_id,image_job.business_id,image_job.skipped,
+ image_job.task_id,image_job.business_id,image_job.skipped,${videoJobSql} AS video,
  image_job.submission_recorded_at,image_job.expires_at,image_job.next_read_at,${pollDeadlineSql} AS deadline,
  CASE WHEN image_job.skipped IS NOT NULL OR image_job.file_phase IN ('unsent','stored','upload-unknown','upload-rejected') THEN 'unsent'
  WHEN image_job.state='unknown' THEN 'uncertain'

@@ -110,6 +110,26 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		profile: "toapis-wan-text",
 		evidence: { d4: "declared" },
 	},
+	// HappyWan Standard exercises each text and public-link path with task-ID-only recovery.
+	...(["text-to-video", ...frameOperations] as const).map(
+		(operation) =>
+			({
+				key: {
+					provider: "toapis",
+					model: "happywan",
+					route: "POST /v1/videos/generations",
+					operation,
+				},
+				classes: [
+					"enum",
+					"integer",
+					"boolean",
+					...(operation === "text-to-video" ? [] : ["frames"]),
+				],
+				profile: "toapis-happywan",
+				evidence: { d4: "declared" },
+			}) as const,
+	),
 	// G11b Standard exercises both role counts with uncorrelated recovery and verified Save.
 	...frameOperations.map(
 		(operation) =>

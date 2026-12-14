@@ -27,7 +27,7 @@ import { contractSetSave } from "../queue/contract";
 import { type FileSlotSummary, jobMedia } from "./media";
 import { jobMessage } from "./message";
 import { linksExpireAt, saveExpired } from "./result-window";
-import { storedBilling } from "./settlement";
+import { displayedBilling, storedBilling } from "./settlement";
 import { isActive, jobSummaryState } from "./state";
 
 type JobWallet =
@@ -347,7 +347,7 @@ export function summarizeJob(
 		message,
 		quote: JSON.parse(job.quote) as PriceEstimate,
 		billing:
-			storedBilling(job) ??
+			displayedBilling(storedBilling(job)) ??
 			(job.task_id && job.provider === "toapis" ? { status: "unknown" } : null),
 		wallet:
 			job.skipped ||
