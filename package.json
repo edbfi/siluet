@@ -30,7 +30,7 @@
 	},
 	"devDependencies": {
 		"@ark-ui/svelte": "5.25.4",
-		"@biomejs/biome": "2.6.10",
+		"@biomejs/biome": "2.6.11",
 		"@pandacss/dev": "2.7.0",
 		"@pandacss/preset-base": "2.7.0",
 		"@pandacss/vite": "2.7.0",
