@@ -2,7 +2,7 @@ import type { ProviderId } from "../../../shared/providers/connections";
 import type { HoldEvidence, UploadOutcome } from "../../providers/file-upload";
 import { retryAfterMs } from "../../providers/retry-after";
 import type { UploadFailure, UploadPostBounds } from "../../providers/upload-post";
-import { fileProviders } from "./file-providers";
+import { uploadPolicies } from "./provider-policies";
 
 /** No file starts a new attempt this long after its first attempt started. */
 export const fileCapMs = 90 * 60_000;
@@ -18,7 +18,7 @@ const floorBytesPerSecond = 33_000;
 
 /** SPEC-upload-activity §5 "Timeouts", for one attempt at a file of `size` bytes. */
 export function uploadBounds(provider: ProviderId, size: number): UploadPostBounds {
-	const { stallMs, receiptBaseMs } = fileProviders[provider].uploadPolicy;
+	const { stallMs, receiptBaseMs } = uploadPolicies[provider];
 	const tail = Math.ceil((Math.min(size, tailBytes) / floorBytesPerSecond) * 1000);
 	// 5 min + 1 min per 2,000,000 bytes, at most 60 min.
 	const ceilingMs = Math.min(60 * 60_000, 5 * 60_000 + Math.ceil((size * 60_000) / 2_000_000));
@@ -46,7 +46,7 @@ export function uploadHold(provider: ProviderId, evidence: HoldEvidence, now: nu
 	const retryAfter = retryAfterMs(evidence.headers.get("retry-after"), now);
 	const holds: number[] = [];
 	if (retryAfter !== null) holds.push(now + Math.min(retryAfter, retryAfterCapMs));
-	const providerHold = fileProviders[provider].uploadPolicy.holdUntil(evidence, now);
+	const providerHold = uploadPolicies[provider].holdUntil(evidence, now);
 	if (providerHold !== undefined) holds.push(providerHold);
 	return {
 		until: holds.length ? Math.max(...holds) : null,

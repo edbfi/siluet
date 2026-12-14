@@ -4,7 +4,6 @@ import {
 	recordPoyoUploadStart,
 	undoPoyoUploadStart,
 } from "../../db/poyo-upload-window";
-import type { UploadPolicy } from "../../providers/file-upload";
 import { poyoFileEdit } from "../../providers/poyo/file-edit";
 import { toapisFileEdit } from "../../providers/toapis/file-edit";
 
@@ -21,7 +20,6 @@ export const fileProviders = {
 } as const satisfies {
 	[P in ProviderId]: {
 		readonly provider: P;
-		readonly uploadPolicy: UploadPolicy;
 		readonly uploadWindow: typeof poyoWindow | null;
 	};
 };

@@ -9,12 +9,7 @@ import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-ref
 import type { CheckFetch } from "../connection-check";
 import type { UploadFile } from "../file-upload";
 import { createToapisImage } from "./image";
-import {
-	interpretToapisUpload,
-	toapisAudioUploadUrl,
-	toapisUploadPolicy,
-	toapisVideoUploadUrl,
-} from "./upload";
+import { interpretToapisUpload, toapisAudioUploadUrl, toapisVideoUploadUrl } from "./upload";
 import { createToapisVideo, type ToapisVideoBody, toapisVideoSubmitUrl } from "./video";
 
 function toapisUploadEndpoint(mime: UploadFile["mime"]) {
@@ -52,7 +47,6 @@ export const toapisFileEdit = {
 	uploadEndpoint: toapisUploadEndpoint,
 	uploadContract: toapisUploadEndpoint,
 	interpretUpload: interpretToapisUpload,
-	uploadPolicy: toapisUploadPolicy,
 	mp4Limit,
 	imageUrl: seedreamRoutes.toapis.origin + seedreamRoutes.toapis.path,
 	createImage: createToapisImage,

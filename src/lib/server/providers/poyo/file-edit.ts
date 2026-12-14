@@ -5,7 +5,7 @@ import type { CheckFetch } from "../connection-check";
 import { filePost } from "../file-post";
 import type { UploadFile } from "../file-upload";
 import { createPoyoImage } from "./image";
-import { interpretPoyoUpload, poyoUploadPolicy } from "./upload";
+import { interpretPoyoUpload } from "./upload";
 import { createPoyoVideo, poyoVideoSubmitUrl } from "./video";
 
 export type VideoFileRequest = {
@@ -27,7 +27,6 @@ export const poyoFileEdit = {
 		mime === "video/mp4" || mime === "audio/wav" ? null : fileUploadRoutes.poyo,
 	uploadContract: (_mime: UploadFile["mime"], profile: string) => profile,
 	interpretUpload: interpretPoyoUpload,
-	uploadPolicy: poyoUploadPolicy,
 	mp4Limit: () => 0,
 	imageUrl: seedreamRoutes.poyo.origin + seedreamRoutes.poyo.path,
 	createImage: createPoyoImage,

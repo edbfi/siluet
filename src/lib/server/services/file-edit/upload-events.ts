@@ -5,7 +5,7 @@ import type { UploadFile } from "../../providers/file-upload";
 import type { UploadFacts } from "../../providers/upload-post";
 import { unsafeUploadText } from "../diagnostics/links";
 import type { RecordInput } from "../diagnostics/redaction";
-import { fileProviders } from "./file-providers";
+import { uploadPolicies } from "./provider-policies";
 
 export type UploadEventContext = {
 	readonly id: string;
@@ -27,7 +27,7 @@ function receiptUrls(provider: ProviderId, bytes: Uint8Array | null | undefined)
 	if (!bytes?.length) return [];
 	try {
 		const body: unknown = JSON.parse(new TextDecoder().decode(bytes));
-		const value = fileProviders[provider].uploadPolicy.receiptUrl(body);
+		const value = uploadPolicies[provider].receiptUrl(body);
 		if (typeof value !== "string") return [];
 		new URL(value);
 		return [value];
