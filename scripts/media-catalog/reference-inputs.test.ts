@@ -9,7 +9,8 @@ import {
 	framesWithReferences,
 	inputObligations,
 } from "./coverage";
-import { checkWanGuidance, deriveRows, pinned } from "./derive";
+import { deriveRows, pinned } from "./derive";
+import { checkWanGuidance } from "./providers/poyo/verification";
 import catalogSource from "./sources/poyo-ecfa180.json";
 
 const rows = deriveRows();

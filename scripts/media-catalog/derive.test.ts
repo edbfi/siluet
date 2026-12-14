@@ -33,24 +33,23 @@ import {
 } from "../../src/lib/shared/media-catalog/schema";
 import {
 	type CatalogEntry,
-	countNotes,
-	crossCheck,
 	type DerivedRow,
 	deriveRow,
 	deriveRows,
 	excludedOn,
-	isMedia,
 	narrowedDomain,
 	offeredDomain,
 	pinned,
 	qualifierProblems,
 	type RowSources,
 	renderRows,
-	retiredReason,
 	rowsPath,
 	staleBindings,
 } from "./derive";
 import { sha256 } from "./project";
+import { countNotes, isMedia } from "./providers/poyo/options";
+import { retiredReason } from "./providers/poyo/requests";
+import { crossCheck } from "./providers/poyo/verification";
 import { queueProjection } from "./queue";
 import pageReviews from "./sources/page-reviews.json";
 import catalogSource from "./sources/poyo-ecfa180.json";
@@ -670,7 +669,7 @@ test("a documented ID the pinned catalog lacks is pending and takes the REST sta
 });
 
 test("verified representatives are cross-checked and never rewritten", () => {
-	expect(() => crossCheck(rows)).not.toThrow();
+	expect(() => crossCheck(rows, optionsOf(rows))).not.toThrow();
 	const tampered = optionsOf(rows).map((entry) =>
 		entry.key.model === "seedream-5.5"
 			? { ...entry, offered: { ...entry.offered, resolution: { values: ["1K", "4K"] } } }
@@ -680,7 +679,7 @@ test("verified representatives are cross-checked and never rewritten", () => {
 	const undeclared = rows.map((row) =>
 		row.model === "h3-max" ? { ...row, d4: { d4: "open-absent" as const } } : row,
 	);
-	expect(() => crossCheck(undeclared)).toThrow("h3-max disagrees");
+	expect(() => crossCheck(undeclared, optionsOf(undeclared))).toThrow("h3-max disagrees");
 });
 
 test("a representative is matched by model and operation, and an edit key's offer is its edit row's", () => {
@@ -784,7 +783,9 @@ test("a verified enum choice needs documented values", () => {
 				}
 			: row,
 	);
-	expect(() => crossCheck(valueless)).toThrow("seedream-5.5 resolution offers");
+	expect(() => crossCheck(valueless, optionsOf(valueless))).toThrow(
+		"seedream-5.5 resolution offers",
+	);
 });
 
 describe("fixture rows", () => {

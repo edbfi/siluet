@@ -19,15 +19,9 @@ import {
 	videoPromptBytes,
 } from "../../src/lib/shared/video-studio/prompt-limit";
 import { coverage } from "./coverage";
-import {
-	deriveRows,
-	frameRecordBinds,
-	narrowedDomain,
-	pinned,
-	qualifierProblems,
-	staleBindings,
-} from "./derive";
+import { deriveRows, narrowedDomain, pinned, qualifierProblems, staleBindings } from "./derive";
 import { firstHold, holdSentences, holds, videoCells } from "./holds";
+import { frameRecordBinds } from "./providers/poyo/frames";
 import { queueRow, rowSchemas } from "./queue-build";
 
 const rows = deriveRows();
