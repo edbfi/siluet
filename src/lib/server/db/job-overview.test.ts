@@ -3,7 +3,7 @@ import { connect } from "@tursodatabase/database";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/tursodatabase/database";
 import { initializeSchema } from "./installation-schema";
-import { historyState, overviewPage } from "./job-overview";
+import { historyState, memberAmounts, overviewPage } from "./job-overview";
 
 test("overview seeks into a long tie and then older groups without sorting history", async () => {
 	const client = await connect(":memory:");
@@ -127,3 +127,58 @@ test("filtered refresh reads stable results from the overview, including after a
 		await client.close();
 	}
 });
+
+test.each(["saved", "attention"] as const)(
+	"originals update %s for jobs, drafts and dispatches",
+	async (filter) => {
+		const client = await connect(":memory:");
+		try {
+			const db = drizzle({ client });
+			await initializeSchema(db, crypto.randomUUID());
+			await db.run(sql`INSERT INTO image_batch(id,binding,provider,revision,model,operation,terms_digest,disclosure_version,quote,accepted_unknown,request_count,retry_limit,created_at,deadline)
+			VALUES ('dispatch','binding','poyo',1,'seedream','generate','terms','1','{}',0,1,0,10,120010)`);
+			await db.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,batch_id,slot,attempt)
+			VALUES ('job','a','poyo',1,'{}','completed','fixture',10,NULL,NULL,NULL),
+			('member','b','poyo',1,'{}','completed','fixture',10,NULL,NULL,NULL),
+			('attempt','c','poyo',1,'{}','completed','seedream',10,'dispatch',1,1)`);
+			await db.run(sql`INSERT INTO draft_member(job_id,batch_id,position,owner,live)
+			VALUES ('member','draft',1,'runtime',0)`);
+			await db.run(sql`INSERT INTO gallery_original(job_id,position,revision,writing_attempt,kind,size,file_identity,digest,classification,available,candidate)
+			SELECT id,1,lower(hex(randomblob(16))),${crypto.randomUUID()},'image',1,'1/2/3',${"b".repeat(64)},'pending',1,0 FROM image_job`);
+			const state = await historyState(db, () => true, 1000);
+			const groups = async () =>
+				(await overviewPage(db, { filter }, state)).items.map(({ id }) => id);
+			const all = ["dispatch", "draft", "job"];
+			if (filter === "saved") {
+				expect(await groups()).toEqual(all);
+				await db.run(sql`UPDATE image_job SET save_hold='unsupported' WHERE id='job'`);
+				await db.run(sql`UPDATE image_job SET expires_at=100 WHERE id='member'`);
+				const page = await overviewPage(db, { filter }, state);
+				for (const group of page.items) {
+					const members = await Array.fromAsync(memberAmounts(db, group, state));
+					expect(members.map(({ phase }) => phase)).toEqual(["saved"]);
+				}
+				const attention = async () =>
+					(await overviewPage(db, { filter: "attention" }, state)).items.map(({ id }) => id);
+				expect(await attention()).toEqual(["job"]);
+				await db.run(sql`UPDATE gallery_original SET available=0`);
+				expect(await attention()).toEqual(["draft", "job"]);
+				expect(await groups()).toEqual([]);
+				await db.run(sql`UPDATE gallery_original SET candidate=1,available=1`);
+				expect(await groups()).toEqual([]);
+			} else {
+				await db.run(
+					sql`INSERT INTO gallery_original_removal SELECT job_id,revision FROM gallery_original`,
+				);
+				await db.run(sql`DELETE FROM gallery_original`);
+				expect(await groups()).toEqual([]);
+				await db.run(sql`UPDATE image_job SET save_hold='removed'`);
+				expect(await groups()).toEqual(all);
+				await db.run(sql`DELETE FROM gallery_original_removal`);
+				expect(await groups()).toEqual([]);
+			}
+		} finally {
+			await client.close();
+		}
+	},
+);

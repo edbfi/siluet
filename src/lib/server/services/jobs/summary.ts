@@ -110,6 +110,7 @@ export type JobSummary = {
 	canLookup: boolean;
 	progress: number | null;
 	library: LibraryState;
+	diskFull?: true;
 	/** A held set whose result does not match the request: its status note explains why. */
 	unsupportedSet?: true;
 	/** Retry download or Download again may arm this job now. */
@@ -220,12 +221,13 @@ function trackingCycle(
 		: { tracking: "resting", checksResumeAt: next, trackingEnd: null };
 }
 
-/** A set that saved no member records its outcomes on the job (multi-output image sets spec). */
-function failedSet(job: ImageJob): SetSummary | undefined {
+/** Failed Save records either individual set outcomes or a bounded reason. */
+function saveFailure(job: ImageJob): SetSummary | "disk" | undefined {
 	if (!job.save_outcome) return undefined;
 	try {
-		const parsed = JSON.parse(job.save_outcome) as SetSummary;
-		return Array.isArray(parsed.members) ? parsed : undefined;
+		const parsed = JSON.parse(job.save_outcome) as SetSummary & { reason?: unknown };
+		if (Array.isArray(parsed.members)) return parsed;
+		return parsed.reason === "disk" ? "disk" : undefined;
 	} catch {
 		return undefined;
 	}
@@ -249,7 +251,9 @@ export function summarizeJob(
 	const ending = activityEnding(job, gallery);
 	// A saved set's counts show only while it is saved; an unavailable revision never stands in
 	// for a running or failed Download again.
-	const set = library === "saved" ? savedSet : library === "failed" ? failedSet(job) : undefined;
+	const failure = library === "failed" || library === "removed" ? saveFailure(job) : undefined;
+	const failedSet = failure === "disk" ? undefined : failure;
+	const set = library === "saved" ? savedSet : library === "failed" ? failedSet : undefined;
 	const linkEnd = set ? linksExpireAt(job) : null;
 	const linksExpired = linkEnd !== null && linkEnd <= now;
 	const lookupPending = hasCorrelation(job) && hasModelHandoff(job) && job.state === "unknown";
@@ -335,6 +339,7 @@ export function summarizeJob(
 		progress: job.video_progress ?? null,
 		video,
 		library,
+		...(library === "failed" && failure === "disk" && { diskFull: true as const }),
 		retryable:
 			canRefresh &&
 			!expired &&
@@ -343,7 +348,7 @@ export function summarizeJob(
 				(!isReadPaused(job.pause_reason) &&
 					(library === "failed" || library === "removed" || library === "unavailable"))) &&
 			// A set whose every recorded position is final has nothing left to download.
-			!(library === "failed" && set?.members.every((member) => member.state !== "unavailable")),
+			!failedSet?.members.every((member) => member.state !== "unavailable"),
 		...(set && { set }),
 		...(unsupportedSet && { unsupportedSet: true as const }),
 		missingRetryable:

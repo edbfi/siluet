@@ -1091,3 +1091,43 @@ test("an unavailable set's old revision never stands in for a failed or running 
 	expect(summary.set).toBeUndefined();
 	expect(summarizeJob(job, true, now, "saved", [], old).set).toEqual(old);
 });
+
+test("removed sets keep the retry decision without displaying old outcomes", () => {
+	const removed = (state: "refused" | "unavailable") =>
+		summarizeJob(
+			{
+				...h3,
+				model: "kling-4.0-image",
+				operation: "image-generation",
+				video_terms: null,
+				save_seconds: null,
+				save_hold: "removed",
+				save_outcome: JSON.stringify({
+					requested: 2,
+					delivered: 2,
+					saved: 0,
+					members: [
+						{ position: 1, state: "refused" },
+						{ position: 2, state },
+					],
+				}),
+			},
+			true,
+			now,
+		);
+	const final = removed("refused");
+	expect(final).toMatchObject({ library: "removed", retryable: false });
+	expect(final.set).toBeUndefined();
+	expect(removed("unavailable").retryable).toBe(true);
+});
+
+test("only failed Save with a disk hold tells Jobs to free space", () => {
+	const job = {
+		...h3,
+		save_hold: "failed",
+		save_outcome: '{ "reason": "disk" }',
+	} as const;
+	expect(summarizeJob(job, true, now)).toMatchObject({ diskFull: true, retryable: true });
+	expect(summarizeJob({ ...job, save_outcome: null }, true, now).diskFull).toBeUndefined();
+	expect(summarizeJob(job, true, now, "saved").diskFull).toBeUndefined();
+});

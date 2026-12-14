@@ -8,7 +8,7 @@ export SILUET_WEBKIT=1
 options=(--project=webkit "$@" --workers=1 --forbid-only --reporter=list)
 bun run --bun test:browser "${options[@]}" --output=test-results/sessions \
   tests/browser/{authenticator,key-persistence,key-rotation,tab-sessions}.spec.ts \
-  tests/browser/{owner-restarts,cross-port,gallery-download}.spec.ts
+  tests/browser/{owner-restarts,cross-port,gallery-download,jobs-originals}.spec.ts
 
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT

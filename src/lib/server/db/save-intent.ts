@@ -1,4 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
+import { pendingOriginalRemovals } from "./gallery-original";
 import {
 	cancelMissingRetry,
 	chargeImageSave,
@@ -346,6 +347,8 @@ export function saveIntentStore({ use }: Installation) {
 			return use((db) =>
 				db.transaction(
 					async (tx) => {
+						// A stale Download again action must not clear an unfinished Remove.
+						if ((await pendingOriginalRemovals(tx, [id])).length) return false;
 						const eligible = sql`image_job.id=${id} AND ${retryableSql(now)} AND ${currentCredential}
 							AND save_attempt IS NULL AND NOT ${finalSetOutcomeSql}`;
 						const missing = await tx.get<

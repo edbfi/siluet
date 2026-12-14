@@ -1,4 +1,6 @@
+import { type Original, originalStatus } from "#lib/server/services/gallery/original-status.ts";
 import { sentAttemptLimit } from "#lib/shared/activity/activity.ts";
+import { layerOperation } from "#lib/shared/gallery/positioned-layers.ts";
 import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
 import type { CopySummary, GroupTotals } from "#lib/shared/jobs/history.ts";
 import { pickerToken } from "#lib/shared/media-catalog/picker-row.ts";
@@ -190,7 +192,19 @@ function billing(job: Job, provider: string) {
 	return rows;
 }
 
-export function jobView(job: Job, now: number, saving?: { saved: number; requested: number }) {
+function originalFile(file: Original) {
+	const { position, revision, kind, size, available } = file;
+	return { position, revision, kind, size, available, status: originalStatus(file) };
+}
+
+export function jobView(
+	job: Job,
+	now: number,
+	saving?: { saved: number; requested: number },
+	originals: Original[] = [],
+	detail = false,
+	retryRemoval = false,
+) {
 	const {
 		modelDisplay,
 		operationLabel,
@@ -207,7 +221,42 @@ export function jobView(job: Job, now: number, saving?: { saved: number; request
 	const provider = providerNames[job.provider];
 	const cooldown = job.nextReadAt && job.nextReadAt > now ? job.nextReadAt : null;
 	const notes: string[] = [];
-	if (job.message) notes.push((tracking === "paused" ? "Tracking paused. " : "") + job.message);
+	const layers = job.operation === layerOperation;
+	const available = originals.filter((file) => file.available).length;
+	const summary =
+		originals.length === 1 && !layers
+			? originalStatus(originals[0])
+			: available
+				? `${available} original${available === 1 ? "" : "s"} saved`
+				: "Files unavailable";
+	const library = retryRemoval
+		? "File removal incomplete"
+		: originals.length
+			? summary
+			: libraryText(job, saving);
+	if (job.diskFull)
+		notes.push(
+			job.retryable
+				? "Free space and retry while the provider still has the result."
+				: "Insufficient disk space.",
+		);
+	if (
+		job.message &&
+		!(originals.length && job.library === "unsupported" && (layers || job.unsupportedSet))
+	)
+		notes.push((tracking === "paused" ? "Tracking paused. " : "") + job.message);
+	if (originals.length) {
+		if (layers)
+			notes.push("Individual files only. Gallery needs the complete verified composition.");
+		if (originals.some((file) => file.available && file.classification === "damaged"))
+			notes.push(
+				"Siluet keeps the damaged file until a verified replacement is saved or you remove it.",
+			);
+		if (job.library === "failed" && !job.diskFull) notes.push("Download failed.");
+		if (job.library === "expired" || job.linksExpired || (expiresAt !== null && expiresAt <= now))
+			notes.push("The provider link has expired. You can still export available originals.");
+		if (!detail) notes.push("Open the job to manage its originals.");
+	}
 	if (job.filePhase && ["unknown", "rejected", "failed", "unsent"].includes(job.state)) {
 		const one = file?.slots.length === 1;
 		notes.push(
@@ -231,7 +280,8 @@ export function jobView(job: Job, now: number, saving?: { saved: number; request
 		);
 	if (
 		["waiting", "saving", "failed", "needs-key", "paused"].includes(job.library) &&
-		expiresAt !== null
+		expiresAt !== null &&
+		(!originals.length || expiresAt > now)
 	)
 		notes.push(`Provider result expires ${date(expiresAt)}.`);
 	else if (job.library === "failed" && job.retryable)
@@ -250,8 +300,10 @@ export function jobView(job: Job, now: number, saving?: { saved: number; request
 	return {
 		title: batchId ? `Attempt ${job.attempt}` : `${modelDisplay.name} · ${provider}`,
 		state: stateText(job),
-		update: jobUpdate(job),
-		library: libraryText(job, saving),
+		update: originals.length || retryRemoval ? library : jobUpdate(job),
+		retryRemoval,
+		library,
+		originals: detail && originals.length ? originals.map(originalFile) : undefined,
 		billing: billing(job, provider),
 		notes,
 		meta: join([

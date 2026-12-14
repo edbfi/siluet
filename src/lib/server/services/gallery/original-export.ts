@@ -5,8 +5,9 @@ import type { SetPosition } from "../../../shared/gallery/image-set";
 import { largestImageBytes } from "../../../shared/gallery/limits";
 import { galleryStagingStore } from "../../db/gallery-staging";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
-import { closeAfterFailure, reserveDisk } from "../media-staging/disk-space";
+import { closeAfterFailure, diskFull, reserveDisk } from "../media-staging/disk-space";
 import { videoByteLimit } from "../video-media/limits";
+import { type CaptureRef, capturedSource } from "./captured-original";
 import { checkMember, type FileIdentity } from "./image-set";
 import { createSlots } from "./slots";
 import { type galleryStorage, syncDirectory } from "./storage";
@@ -15,7 +16,33 @@ export class ExportLinkRefused extends Error {}
 
 const partial =
 	/^\.siluet-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.part$/;
-type Source = NonNullable<Awaited<ReturnType<ReturnType<typeof galleryStorage>["exportSource"]>>>;
+async function exportSource(
+	installation: RuntimeInstallation,
+	storage: ReturnType<typeof galleryStorage>,
+	id: string,
+	signal: AbortSignal,
+	position?: SetPosition | CaptureRef,
+) {
+	if (typeof position === "object") {
+		const source = await capturedSource(installation, id, position, signal);
+		return (
+			source && {
+				...source,
+				limit: source.size,
+				publish: (_identity: FileIdentity, commit: () => Promise<string>) => source.publish(commit),
+			}
+		);
+	}
+	const source = await storage.exportSource(id, signal, position);
+	if (!source) return null;
+	return {
+		...source,
+		limit: source.mime === "video/mp4" ? videoByteLimit : largestImageBytes,
+		name: source.positioned
+			? layerFileName(id, source.mime, position ?? 1)
+			: mediaFileName(id, source.mime, position, source.series),
+	};
+}
 
 async function privateFolder(path: string) {
 	const info = await lstat(path);
@@ -36,15 +63,14 @@ async function removePartial(entry: ReturnType<typeof runtimeEntry>) {
 
 async function copy(
 	installation: RuntimeInstallation,
-	source: Source,
+	source: NonNullable<Awaited<ReturnType<typeof exportSource>>>,
 	folder: string,
-	name: string,
 	signal: AbortSignal,
 	allowance: number,
 ) {
 	const nonce = crypto.randomUUID();
 	const temp = join(folder, `.siluet-${nonce}.part`);
-	const target = join(folder, name.replace(".", `-${nonce}.`));
+	const target = join(folder, source.name.replace(".", `-${nonce}.`));
 	const entry = runtimeEntry(installation);
 	// A stale partial can retain its own reservation, never the allowance for other writers.
 	using _legacy = reserveDisk(installation, folder, allowance);
@@ -56,19 +82,25 @@ async function copy(
 	let published = false;
 	try {
 		let identity: FileIdentity | undefined;
-		const limit = source.mime === "video/mp4" ? videoByteLimit : largestImageBytes;
 		try {
-			const valid = await checkMember(source.path, source, limit, false, signal, async (chunk) => {
-				signal.throwIfAborted();
-				await file.writeFile(chunk);
-				disk.written(chunk.byteLength);
+			const valid = await checkMember(source.path, source, source.limit, false, signal, {
+				async write(chunk) {
+					signal.throwIfAborted();
+					await file.writeFile(chunk);
+					disk.written(chunk.byteLength);
+				},
 			});
 			if (valid && (await valid.unchanged())) {
 				identity = valid.identity;
 				await file.sync();
 			}
 		} catch (error) {
-			await closeAfterFailure(file, error);
+			return await closeAfterFailure(file, error).catch(async (failure: unknown) => {
+				if (diskFull(failure) || signal.aborted) throw failure;
+				// A source edit can interrupt the copy before it reaches publication.
+				if ("recheck" in source && !(await source.recheck())?.available) return null;
+				throw failure;
+			});
 		}
 		await file.close();
 		if (!identity) {
@@ -77,9 +109,9 @@ async function copy(
 		}
 		// Check the copy itself before publishing it. A hard link adds a name atomically
 		// and unlike rename it can never replace an earlier export.
-		const checked = await checkMember(temp, source, limit, false, signal);
+		const checked = await checkMember(temp, source, source.limit, false, signal);
 		if (!checked) throw new Error("The export copy failed its integrity check.");
-		const path = await source.publish(identity, async () => {
+		const commit = async () => {
 			if (!(await checked.unchanged())) throw new Error("The export copy changed.");
 			signal.throwIfAborted();
 			try {
@@ -97,7 +129,8 @@ async function copy(
 			published = true;
 			disk.release();
 			return target;
-		});
+		};
+		const path = await source.publish(identity, commit);
 		if (!path) return null;
 		// Publication transfers ownership. Never unlink the public name, even if a
 		// directory sync fails: the creator may already have replaced the file.
@@ -138,7 +171,7 @@ export function originalExports(
 			for (const file of await readdir(folder, { withFileTypes: true }))
 				if (file.isFile() && partial.test(file.name)) await unlink(join(folder, file.name));
 		},
-		exportOriginal(id: string, request: AbortSignal, position?: SetPosition) {
+		exportOriginal(id: string, request: AbortSignal, position?: SetPosition | CaptureRef) {
 			const entry = runtimeEntry(installation);
 			const signal = AbortSignal.any([request, entry.closing.signal]);
 			return slots.run(signal, async () => {
@@ -146,7 +179,7 @@ export function originalExports(
 				const done = Promise.withResolvers<void>();
 				entry.exporting = { settled: done.promise };
 				try {
-					const source = await storage.exportSource(id, signal, position);
+					const source = await exportSource(installation, storage, id, signal, position);
 					if (!source) return null;
 					await mkdir(folder, { mode: 0o700, recursive: true });
 					if (!(await privateFolder(folder)))
@@ -159,10 +192,7 @@ export function originalExports(
 						0,
 					);
 					signal.throwIfAborted();
-					const name = source.positioned
-						? layerFileName(id, source.mime, position ?? 1)
-						: mediaFileName(id, source.mime, position, source.series);
-					return await copy(installation, source, folder, name, signal, images + videoByteLimit);
+					return await copy(installation, source, folder, signal, images + videoByteLimit);
 				} finally {
 					entry.exporting = undefined;
 					done.resolve();

@@ -65,6 +65,33 @@ export const galleryOriginalRemovalSchema = `CREATE TABLE gallery_original_remov
 	revision TEXT PRIMARY KEY NOT NULL CHECK (length(revision)=32 AND revision NOT GLOB '*[^0-9a-f]*')
 )`;
 
+/** Retired replacements alone never authorize removing the job's current files. */
+export async function pendingOriginalRemovals(
+	db: Pick<InstallationTransaction, "all">,
+	ids: readonly string[],
+) {
+	if (!ids.length) return [];
+	const rows = await db.all<{ id: string }>(sql`SELECT DISTINCT j.id FROM gallery_original_removal r
+		JOIN image_job j ON j.id=r.job_id WHERE j.save_hold='removed' AND j.id IN (${sql.join(
+			ids.map((id) => sql`${id}`),
+			sql`,`,
+		)})`);
+	return rows.map((row) => row.id);
+}
+
+export async function canRemoveOriginals(
+	tx: InstallationTransaction,
+	id: string,
+	confirmation: "remove" | "retry",
+) {
+	if (
+		confirmation === "remove" &&
+		(await tx.get(sql`SELECT 1 FROM gallery_original WHERE job_id=${id} AND candidate=0`))
+	)
+		return true;
+	return (await pendingOriginalRemovals(tx, [id])).length > 0;
+}
+
 export async function removeOriginals(tx: InstallationTransaction, id: string, revision?: string) {
 	const target =
 		revision === undefined ? sql`job_id=${id}` : sql`job_id=${id} AND revision=${revision}`;

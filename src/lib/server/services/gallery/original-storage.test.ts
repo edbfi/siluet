@@ -10,6 +10,7 @@ import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
 import { captureOriginal } from "./capture";
+import { deliverCapture } from "./export-route";
 import { createGallery } from "./gallery";
 import { originalStorage } from "./original-storage";
 import { galleryStorage } from "./storage";
@@ -248,8 +249,13 @@ test("retrying Remove finishes a failed unlink even without a preview", async ()
 	}
 	expect(await store.list(id)).toEqual([]);
 	expect(await originals()).toHaveLength(1);
-	expect(await gallery.remove(id)).toBe(true);
+	// Another tab can still have Download again on screen.
+	const rearm = () => saveIntentStore(db).retry(id, 1, async () => true);
+	expect(await rearm()).toBe(false);
+	// Another tab can still submit its original confirmation.
+	expect(await gallery.removeOriginals(id, "remove")).toBe(true);
 	expect(await originals()).toEqual([]);
+	expect(await rearm()).toBe(true);
 });
 
 test("a failed attempt unlink after linking retires both private names", async () => {
@@ -372,4 +378,249 @@ test("streamed video hands off one private revision with a constrained classific
 	expect(
 		await store.classify(row.revision, { classification: "unsupported", reason: "duration" }),
 	).toBe(true);
+});
+
+test("Jobs lists only public capture metadata in position order, without publishing an incomplete set", async () => {
+	const current = await claim();
+	for (const position of [3, 1])
+		expect(await store.publish({ ...current, position }, await capture())).toBe("saved");
+	const gallery = createGallery(db);
+	const rows = await store.list(id);
+	await store.classify(rows[0].revision, { classification: "unsupported", reason: "format" });
+	expect(await gallery.originals([])).toEqual([]);
+	expect(await gallery.originals(["other"])).toEqual([]);
+	expect(await gallery.originals([id, "other", id])).toEqual(
+		[1, 3].map((position, i) => ({
+			jobId: id,
+			position,
+			revision: rows[i].revision,
+			kind: "image",
+			size: referencePng.length,
+			classification: i ? "pending" : "unsupported",
+			reason: i ? null : "format",
+			available: true,
+		})),
+	);
+	expect(await gallery.get(id)).toBeNull();
+});
+
+const origin = new URL("http://studio.test/");
+function delivery(
+	gallery: ReturnType<typeof createGallery>,
+	revision: string,
+	method = "GET",
+	position = "1",
+	options: RequestInit = {},
+	search = "",
+) {
+	const url = new URL(`/jobs/${id}/original/${position}/${revision}${search}`, origin);
+	return deliverCapture(
+		{ gallery, origin },
+		{ jobId: id, revision, position },
+		url,
+		new Request(url, { method, ...options }),
+	);
+}
+
+test("unpreviewable captures export and download offline as exact, inert attachments, never as inline Gallery media", async () => {
+	const bytes = Buffer.concat([Buffer.alloc(131072, 91), Buffer.from("<svg onload='alert()'/>")]);
+	const current = await claim();
+	expect(await store.publish({ ...current, position: 3 }, await capture(bytes))).toBe("saved");
+	const [row] = await store.list(id);
+	await store.classify(row.revision, { classification: "unsupported", reason: "format" });
+	await db.close();
+	db = await openRuntimeInstallation(db.directory);
+	const gallery = createGallery(db);
+	await gallery.recover();
+	await providerStore(db).remove("poyo");
+	expect(await gallery.openImage(id, new AbortController().signal, 3)).toBeNull();
+	expect(await gallery.exportOriginal(id, new AbortController().signal, 3)).toBeNull();
+	const response = await delivery(gallery, row.revision, "GET", "3");
+	expect(response.status).toBe(200);
+	expect(response.headers.get("content-disposition")).toBe(
+		'attachment; filename="siluet-original-a48cfffb-3.bin"',
+	);
+	expect(response.headers.get("content-type")).toBe("application/octet-stream");
+	expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+	expect(response.headers.get("content-security-policy")).toContain("sandbox");
+	expect(response.headers.get("cache-control")).toBe("private, no-store");
+	expect(response.headers.get("x-siluet-length")).toBe(String(bytes.length));
+	expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
+	const result = await delivery(gallery, row.revision, "POST", "3");
+	expect(result.status).toBe(200);
+	const { path } = await result.json();
+	expect(path.startsWith(join(db.directory, "exports", "siluet-original-a48cfffb-3-"))).toBe(true);
+	expect(path.endsWith(".bin")).toBe(true);
+	expect(await gallery.remove(id)).toBe(true);
+	expect(await fs.readFile(path)).toEqual(bytes);
+	for (const method of ["GET", "POST"])
+		expect((await delivery(gallery, row.revision, method, "3")).status).toBe(404);
+});
+
+test("Jobs refuses foreign, caller-named, missing, stale and changed captures", async () => {
+	await store.publish(await claim(), await capture());
+	const [row] = await store.list(id);
+	const gallery = createGallery(db);
+	for (const method of ["GET", "POST"]) {
+		await expect(
+			delivery(gallery, row.revision, method, "1", { headers: { origin: "http://other.test" } }),
+		).rejects.toMatchObject({ status: 403 });
+		expect((await delivery(gallery, row.revision, method, "1", {}, "?file=elsewhere")).status).toBe(
+			400,
+		);
+		for (const position of ["2", "01", "0", "101", "1e0"])
+			expect((await delivery(gallery, row.revision, method, position)).status).toBe(404);
+		expect((await delivery(gallery, "a".repeat(32), method)).status).toBe(404);
+	}
+	expect((await delivery(gallery, row.revision, "POST", "1", { body: "/etc/path" })).status).toBe(
+		400,
+	);
+	await fs.writeFile(row.path, Buffer.alloc(row.size));
+	for (const method of ["POST", "GET"])
+		expect((await delivery(gallery, row.revision, method)).status).toBe(404);
+	expect(await gallery.originals([id])).toMatchObject([{ available: false }]);
+});
+
+test.each(["remove on flush", "change on flush", "change on write"])(
+	"private export refuses %s and reconciles Jobs",
+	async (action) => {
+		await store.publish(await claim(), await capture());
+		const [row] = await store.list(id);
+		const gallery = createGallery(db);
+		const probe = await fs.open(db.directory);
+		const proto = Object.getPrototypeOf(probe) as typeof probe;
+		await probe.close();
+		const step = action === "change on write" ? "writeFile" : "sync";
+		const original = proto[step];
+		using _step = spyOn(proto, step).mockImplementationOnce(async function (
+			this: typeof probe,
+			...args: Parameters<typeof original>
+		) {
+			await Reflect.apply(original, this, args);
+			if (action === "remove on flush") await gallery.remove(id);
+			else await fs.writeFile(row.path, Buffer.alloc(row.size));
+		});
+		expect((await delivery(gallery, row.revision, "POST")).status).toBe(404);
+		expect(await fs.readdir(join(db.directory, "exports"))).toEqual([]);
+		expect(await gallery.originals([id])).toMatchObject(
+			action === "remove on flush" ? [] : [{ revision: row.revision, available: false }],
+		);
+	},
+);
+
+test("Jobs refuses a same-size replacement before the first attachment chunk", async () => {
+	await store.publish(await claim(), await capture(Buffer.alloc(131072, 71)));
+	const [row] = await store.list(id);
+	const gallery = createGallery(db);
+	const open = fs.open;
+	using _open = spyOn(fs, "open").mockImplementation(async (path, flags, mode) => {
+		if (path === row.path) {
+			const replacement = await capture(Buffer.alloc(row.size, 88));
+			await fs.rename(replacement.path, row.path);
+		}
+		return open(path, flags, mode);
+	});
+	const reader = (await delivery(gallery, row.revision)).body?.getReader();
+	if (!reader) throw new Error("Missing reader.");
+	try {
+		await expect(reader.read().then((chunk) => chunk.value?.length)).rejects.toThrow();
+	} finally {
+		await reader.cancel().catch(() => {});
+	}
+});
+
+test("Jobs checks the whole digest before sending any attachment bytes", async () => {
+	await store.publish(await claim(), await capture(Buffer.alloc(131072, 71)));
+	const [row] = await store.list(id);
+	await db.use((tx) =>
+		tx.run(
+			sql`UPDATE gallery_original SET digest=${"a".repeat(64)} WHERE revision=${row.revision}`,
+		),
+	);
+	const reader = (await delivery(createGallery(db), row.revision)).body?.getReader();
+	if (!reader) throw new Error("Missing reader.");
+	await expect(reader.read().then((chunk) => chunk.value?.length)).rejects.toThrow();
+	expect((await store.get(id, 1))?.available).toBe(0);
+});
+
+test.each([
+	["remove", 205000],
+	["change", 205000],
+	["change", 131072],
+	["abort", 205000],
+] as const)("Jobs stops at the next chunk after %s (%i bytes)", async (action, size) => {
+	await store.publish(await claim(), await capture(Buffer.alloc(size, 71)));
+	const [row] = await store.list(id);
+	const gallery = createGallery(db);
+	const abort = new AbortController();
+	const response = await delivery(gallery, row.revision, "GET", "1", { signal: abort.signal });
+	const reader = response.body?.getReader();
+	if (!reader) throw new Error("Missing reader.");
+	expect((await reader.read()).value?.length).toBe(65536);
+	if (action === "remove") await gallery.remove(id);
+	else if (action === "change") await fs.writeFile(row.path, Buffer.alloc(row.size));
+	else abort.abort();
+	await expect(reader.read().then((chunk) => chunk.value?.length)).rejects.toThrow();
+	expect(await gallery.originals([id])).toMatchObject(
+		action === "remove" ? [] : [{ revision: row.revision, available: action === "abort" }],
+	);
+});
+
+test("a replacement candidate stays private and promotion stops the old attachment at the next chunk", async () => {
+	const previous = await claim();
+	await store.publish(previous, await capture(Buffer.alloc(205000, 71)));
+	const [old] = await store.list(id);
+	await store.classify(old.revision, { classification: "damaged", reason: "decode" });
+	await saveIntentStore(db).release(id, previous.attempt);
+	await store.publish({ ...(await claim()), previousRevision: old.revision }, await capture());
+	const [next] = await store.pending();
+	const gallery = createGallery(db);
+	expect(await gallery.originals([id])).toMatchObject([
+		{ revision: old.revision, classification: "damaged" },
+	]);
+	expect((await delivery(gallery, next.revision)).status).toBe(404);
+	const reader = (await delivery(gallery, old.revision)).body?.getReader();
+	if (!reader) throw new Error("Missing reader.");
+	expect((await reader.read()).value?.length).toBe(65536);
+	expect(await store.classify(next.revision, { classification: "verified" })).toBe(true);
+	await expect(reader.read().then((chunk) => chunk.value?.length)).rejects.toThrow();
+	expect(await gallery.originals([id])).toMatchObject([
+		{ revision: next.revision, available: true },
+	]);
+	expect((await delivery(gallery, old.revision, "POST")).status).toBe(404);
+	expect(Buffer.from(await (await delivery(gallery, next.revision)).arrayBuffer())).toEqual(
+		referencePng,
+	);
+});
+
+test("paused Jobs downloads share both original reads and release them on cancellation and abort", async () => {
+	const bytes = Buffer.alloc(150000, 61);
+	await store.publish(await claim(), await capture(bytes));
+	const [row] = await store.list(id);
+	const gallery = createGallery(db);
+	const abort = new AbortController();
+	const a = await delivery(gallery, row.revision, "GET", "1", { signal: abort.signal });
+	const b = await delivery(gallery, row.revision);
+	const waiting = new AbortController();
+	const queued = delivery(gallery, row.revision, "GET", "1", { signal: waiting.signal });
+	waiting.abort();
+	expect((await queued).status).toBe(503);
+	abort.abort();
+	await expect(a.arrayBuffer()).rejects.toThrow();
+	await b.body?.cancel();
+	for (const r of await Promise.all([
+		delivery(gallery, row.revision),
+		delivery(gallery, row.revision),
+	]))
+		expect(Buffer.from(await r.arrayBuffer())).toEqual(bytes);
+	expect((await store.get(id, 1))?.available).toBe(1);
+});
+
+test("Remove while the last checked chunk waits for the reader prevents a complete download", async () => {
+	await store.publish(await claim(), await capture());
+	const [row] = await store.list(id);
+	const gallery = createGallery(db);
+	const response = await delivery(gallery, row.revision);
+	await gallery.remove(id);
+	await expect(response.arrayBuffer()).rejects.toThrow();
 });

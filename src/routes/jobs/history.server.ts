@@ -206,6 +206,20 @@ export async function loadJobs({
 	const jobs = page.rows.flatMap((row) => (row.job ? [row.job] : []));
 	const batches = page.rows.flatMap((row) => (row.batch ? [row.batch] : []));
 	const all = [...jobs, ...batches.flatMap((batch) => batch.requests.flatMap((r) => r.attempts))];
+	// Single page query, including dispatch attempts that have no separate detail page.
+	const ids = all
+		.filter(
+			(job) =>
+				job.state === "completed" &&
+				job.library !== "removed" &&
+				(job.library !== "saved" || (job.set && job.set.saved < job.set.requested)),
+		)
+		.map((job) => job.id);
+	const originals = ids.length ? await studio.gallery.originals(ids) : [];
+	const removed = all.filter((job) => job.library === "removed").map((job) => job.id);
+	const pending = new Set(removed.length ? await studio.gallery.pendingRemovals(removed) : []);
+	const byJob = Map.groupBy(originals, (file) => file.jobId);
+	page.polling ||= originals.some((file) => file.available && file.classification === "pending");
 	const retrying: Record<string, true> = {};
 	const uploads: Record<string, UploadActivity> = {};
 	const now = Date.now();
@@ -214,7 +228,14 @@ export async function loadJobs({
 		if (before.has(job.id) || after.has(job.id)) retrying[job.id] = true;
 		const upload = job.state === "submitting" && studio.activity.uploadFor(job);
 		if (upload) uploads[job.id] = upload;
-		views[job.id] = jobView(job, now, studio.autoSave.progress(job.id) ?? undefined);
+		views[job.id] = jobView(
+			job,
+			now,
+			studio.autoSave.progress(job.id) ?? undefined,
+			byJob.get(job.id),
+			!!params.jobId || !!job.batchId,
+			pending.has(job.id),
+		);
 	}
 	const failures = all
 		.filter(
