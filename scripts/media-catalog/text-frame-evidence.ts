@@ -1,5 +1,5 @@
 import { textFrameEvidence } from "../../src/lib/server/providers/poyo/text-frame-evidence";
-import type { WatchedPage } from "./drift";
+import type { WatchedPage } from "./drift/sources";
 import { sha256 } from "./project";
 
 /** BytePlus' page wraps a Markdown document in JSON. Watch the complete relevant table rows. */

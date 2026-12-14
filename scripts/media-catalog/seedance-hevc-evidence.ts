@@ -1,5 +1,5 @@
 import { c2Host } from "../../src/lib/server/providers/poyo/c2-evidence";
-import type { WatchedPage } from "./drift";
+import type { WatchedPage } from "./drift/sources";
 
 export const seedanceHevcFramePage = {
 	...c2Host,
