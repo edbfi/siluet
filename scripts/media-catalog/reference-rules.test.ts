@@ -51,6 +51,7 @@ const registeredRecords: Record<string, "prose" | "example"> = {
 	"gemini-omni-1.1-flash": "example",
 	"gemini-omni-1.2-flash": "example",
 	"kling-4.0-flash": "prose",
+	"magi-2": "prose",
 	"seedance-2.5-flash": "example",
 	// Wan 3.0 and its Prime, on Alibaba Cloud's pages (decisions, "Vendor frame evidence").
 	"wan3.0-reference-to-video": "prose",

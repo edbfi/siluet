@@ -696,7 +696,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 					(operation) =>
 						`magi-2 ${operation} ${JSON.stringify("A finished task returns one MP4 file: H.264 video at 25 fps with an AAC stereo audio track when `generate_audio` is `true`.")}`,
 				)
-				.join(", ")}`,
+				.join(", ")}; references: magi-2 reference_image_urls`,
 		},
 		{
 			url: `${image}/nano-banana-3.md`,

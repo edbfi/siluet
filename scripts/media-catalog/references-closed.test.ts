@@ -26,6 +26,7 @@ const group = [
 	"gemini-omni-1.1-flash",
 	"gemini-omni-1.2-flash",
 	"kling-4.0-flash",
+	"magi-2",
 	"seedance-2.5-flash",
 ];
 
@@ -55,6 +56,32 @@ describe("T7: the closed-absent reference rows", () => {
 		expect(held("gemini-omni-1.2-flash")).toEqual(["4k 16:9", "4k 9:16"]);
 		expect(held("kling-4.0-flash")).toEqual(["720p auto"]);
 		expect(held("seedance-2.5-flash")).toEqual(["480p auto", "720p auto"]);
+	});
+
+	test("MAGI-2 guides a 1080p clip with public images and holds only the published oversized frame", () => {
+		const entry = queued("magi-2");
+		expect(entry.fixed).toEqual({ resolution: "1080p" });
+		expect(entry.save).toMatchObject({ seconds: 30 });
+		expect(entry.fields.find(({ wire }) => wire === "aspect_ratio")).toMatchObject({
+			preselect: "16:9",
+			values: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
+		});
+		expect(entry.cells?.offered.map((cell) => cell.aspect_ratio)).toEqual([
+			"16:9",
+			"9:16",
+			"1:1",
+			"4:3",
+			"3:4",
+		]);
+		expect(entry.cells?.held).toMatchObject([{ cell: { aspect_ratio: "21:9" }, envelope: true }]);
+		expect(entry.references).toEqual({
+			wire: "reference_image_urls",
+			min: 1,
+			max: 10,
+			documentedMax: 10,
+			order: { caveat: true },
+		});
+		expect(entry.d4).toEqual({ d4: "closed-absent", closedBy: "both" });
 	});
 
 	test("Seedance 2.5 Flash's prompt keeps the 4,000-byte envelope, and each slot names @Image1 to @Image10", () => {

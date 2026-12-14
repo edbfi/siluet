@@ -20,6 +20,12 @@ type Entry = Disposition & {
 
 const mai = ["mai-image-2.6", "mai-image-2.6-flash", "mai-image-2.7", "mai-image-2.7-flash"];
 
+const flatSecond: Disposition = {
+	slice: "until its kind ships",
+	reason:
+		"Poyo.ai's catalog bills it at one rate per second of video, with no resolution table for Siluet to read, so its price is unknown.",
+};
+
 export const unpriced: readonly Entry[] = [
 	{
 		// `dynamic`: "output_megapixels * number_of_images * 4" (0.48 for flux-schnell).
@@ -77,14 +83,15 @@ export const unpriced: readonly Entry[] = [
 	},
 	{
 		// MAGI-2: `parameterized`, "duration * credits_per_second" with `credits_per_second: 14`.
+		models: ["magi-2"],
+		operations: ["text-to-video", "reference-to-video"],
+		...flatSecond,
+	},
+	{
 		// Kling 3.0 Turbo: `dynamic`, "duration * 17" and "duration * 22" with `credits_per_unit`.
-		// Each bills one rate per second with no resolution table, so neither a per-second table form
-		// nor the resolution-keyed kinds have a table to read (2026-12-10).
-		models: ["magi-2", "kling-3.0-turbo/standard", "kling-3.0-turbo/pro"],
+		models: ["kling-3.0-turbo/standard", "kling-3.0-turbo/pro"],
 		operations: ["text-to-video"],
-		slice: "until its kind ships",
-		reason:
-			"Poyo.ai's catalog bills it at one rate per second of video, with no resolution table for Siluet to read, so its price is unknown.",
+		...flatSecond,
 	},
 	{
 		// `tiered` per image: the pinned catalog (ecfa180, sha256 75893a2f…) bills

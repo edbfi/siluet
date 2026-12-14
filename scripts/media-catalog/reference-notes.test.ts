@@ -56,6 +56,7 @@ const expected: Record<string, Expected> = {
 	"kling-o3/4K": [r2v, [1, 4], 4, "caveat", null],
 	"kling-o3/pro": [ir2v, [1, 4], 4, "caveat", null],
 	"kling-o3/standard": [ir2v, [1, 4], 4, "caveat", null],
+	"magi-2": [r2v, [1, 10], 10, "caveat", null],
 	"seedance-2": [r2v, [1, 9], 9, "promised", ["@Image{n}", 1]],
 	"seedance-2-fast": [r2v, [1, 9], 9, "promised", ["@Image{n}", 1]],
 	"seedance-2-mini": [r2v, [1, 9], 9, "caveat", null],
@@ -75,7 +76,7 @@ const expected: Record<string, Expected> = {
  */
 const unquoted = ["omni-flash", "veo3.1-fast", "veo3.1-fast-official", "veo3.1-quality-official"];
 /** The reference keys added at 31c3c39, whose reference_image_urls no note has reviewed yet. */
-const unreviewed = ["happywan", "happywan-prime", "magi-2"];
+const unreviewed = ["happywan", "happywan-prime"];
 
 const referenceRows = rows.filter((candidate) =>
 	candidate.operations.some((operation) => referenceOperations.includes(operation)),
@@ -85,7 +86,7 @@ const videoNotes = reviewedReferenceNotes.filter((note) =>
 );
 
 describe("reference rows are typed from reviewed reference notes", () => {
-	test("the 29 reference keys: 22 typed, 4 without a quoted role, 3 unreviewed", () => {
+	test("the 29 reference keys: 23 typed, 4 without a quoted role, 2 unreviewed", () => {
 		expect(referenceRows).toHaveLength(29);
 		expect(referenceRows.map(({ model }) => model).sort()).toEqual(
 			[...Object.keys(expected), ...unquoted, ...unreviewed].sort(),
@@ -218,6 +219,7 @@ describe("each video reference note binds its source and quotes it", () => {
 			"grok-imagine-video-1.5",
 			"h3-max",
 			"happy-horse",
+			"magi-2",
 			"seedance-2.5",
 			"seedance-2.5-flash",
 		]);

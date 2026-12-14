@@ -14,6 +14,8 @@ import { ceiling, galleryLimits, inputVerdict, staysWithPoyo } from "./frames";
 const referenceNotes: Readonly<Record<string, string>> = {
 	"flux-3.1/reference-to-video":
 		"Poyo.ai accepts PNG, JPEG or WebP up to 20 MB each. Siluet cannot check these links. Black Forest Labs sets a shared limit on duration and references. Poyo.ai does not publish that limit and may refuse the combination.",
+	"magi-2":
+		"Poyo.ai requires directly downloadable public image links. Siluet does not open them. Describe how to use each image in the prompt.",
 	"h3-max":
 		"H3 Max accepts reference images shaped 1:1, 4:3, 3:4, 16:9, 9:16, 5:2 or 2:5. Siluet does not open reference links, so it cannot check their shape, format or file size, and Poyo.ai may refuse them. Poyo.ai rejects a request whose references it cannot use, and Siluet does not resend it.",
 };

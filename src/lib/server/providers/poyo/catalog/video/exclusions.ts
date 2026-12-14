@@ -7,6 +7,7 @@ import {
 	happyHorse11,
 	kling30,
 	klingFlash,
+	magi2,
 	pixverse,
 	r2v,
 	seedance2,
@@ -256,16 +257,16 @@ export const videoOverrides: readonly ReviewedOverride[] = [
 		excludes: ["auto"],
 		quote: "`auto` is supported for image-to-video and first/last-frame generation.",
 	})),
-	// MAGI-2's schema reserves `auto` for image_urls mode; text-to-video names six ratios.
-	{
+	// MAGI-2's schema reserves `auto` for image_urls mode; text and reference modes name six ratios.
+	...["text-to-video", r2v].map((operation) => ({
 		model: "magi-2",
-		operation: "text-to-video",
+		operation,
 		field: "aspect_ratio",
-		schemaSha256: "8a3a835b0cd91613fbe07ab517339c62aea00a1c5521c7b95b3061e9289566b1",
+		schemaSha256: magi2,
 		excludes: ["auto"],
 		quote:
 			"With `image_urls`, the video follows the aspect ratio of the first frame; leave this field empty or send `auto`.",
-	},
+	})),
 	// G8: the frame modes send `auto`, which the schema or page names for them.
 	...frames.map((operation) => ({
 		model: "seedance-2.5-flash",

@@ -29,7 +29,9 @@ const secrets = [
 
 /** Offline Poyo.ai fixtures: one acknowledged submit, a finished task, then the clip itself. */
 function poyoFixtures(bytes: Uint8Array<ArrayBuffer>, sent: unknown[]) {
-	return startProviderFixtures(async (request, path) => {
+	let offline = false;
+	const fixture = startProviderFixtures(async (request, path) => {
+		if (offline) return new Response(null, { status: 503 });
 		if (path === "/poyo/submit") {
 			sent.push(await request.json());
 			return Response.json({ code: 200, data: { task_id: task, status: "not_started" } });
@@ -46,6 +48,12 @@ function poyoFixtures(bytes: Uint8Array<ArrayBuffer>, sent: unknown[]) {
 		if (path === "/media/video") return new Response(bytes);
 		return null;
 	});
+	return {
+		...fixture,
+		goOffline() {
+			offline = true;
+		},
+	};
 }
 
 async function signInWithPoyo(page: Page, server: Studio) {
@@ -205,6 +213,131 @@ test("H3 Max guides a clip with two reference links at 768p 16:9: one POST, Save
 		expect(fixture.requests.filter((request) => request.path === "/poyo/submit")).toHaveLength(1);
 		expect(browserReads.filter((url) => url.includes(referenceHost))).toEqual([]);
 		expect(fixture.requests.some((request) => request.path.includes("subject.png"))).toBe(false);
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("MAGI-2 sends three public references in order once and reopens its saved clip offline", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	const directory = await createOwnerDirectory();
+	const bytes = h3MaxShape();
+	const sent: unknown[] = [];
+	const fixture = poyoFixtures(bytes, sent);
+	const browserReads: string[] = [];
+	const links = [subject, style, subject];
+	const prompt = "Move the subject through the garden in the second image.";
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, fixture.env);
+		const { origin, port } = server.origin;
+		await page.route("**/*", (route) => {
+			const url = route.request().url();
+			if (new URL(url).origin === origin) return route.continue();
+			browserReads.push(url);
+			return route.abort();
+		});
+		await signInWithPoyo(page, server);
+		await page.goto(`${origin}/video`);
+		await page.getByLabel("Video model and provider").selectOption("magi-2");
+		await page.getByRole("radio", { name: "Guide with reference images" }).check();
+		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+		await expect(page.getByRole("radio", { name: "16:9" })).toBeChecked();
+		await page.getByRole("radio", { name: "3:4" }).check();
+		const references = page.getByRole("group", { name: "Reference images" });
+		await expect(references.locator('input[type="file"]')).toHaveCount(0);
+		for (const [i, link] of links.entries()) {
+			if (i > 0)
+				await references.getByRole("button", { name: "Add a reference image" }).press("Enter");
+			await references
+				.getByRole("textbox", { name: `Reference image ${i + 1}`, exact: true })
+				.fill(link);
+		}
+		const reviewing = page.waitForResponse(`${origin}/video/review`);
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		const text = await (await reviewing).text();
+		for (const secret of secrets) expect(text).not.toContain(secret);
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		await expect(review.getByText("1080p · 3:4 · 3 reference images")).toBeVisible();
+		await expect(review.getByText("does not say whether order matters")).toBeVisible();
+		await expect(
+			review.getByRole("list", { name: "Reference images" }).getByRole("listitem"),
+		).toHaveText(links.map((_, i) => `Reference image ${i + 1} · ${referenceHost}`));
+		const d4 = review.getByRole("checkbox", { name: /no enable_safety_checker field/ });
+		const unknown = review.getByRole("checkbox", {
+			name: "I accept the unknown price and Gallery Save limitations.",
+		});
+		const queue = review.getByRole("button", { name: "Queue 1 request" });
+		await expect(unknown).not.toBeChecked();
+		await expect(d4).not.toBeChecked();
+		await d4.check();
+		await expect(queue).toBeDisabled();
+		await unknown.check();
+		const queueUrl = `${origin}/video/queue`;
+		const queuing = page.waitForResponse(queueUrl);
+		await queue.press("Enter");
+		const queued = await queuing;
+		expect(queued.ok()).toBe(true);
+		const receipt = queued.request().postDataBuffer();
+		if (!receipt) throw new Error("Missing MAGI-2 Queue request.");
+		const { jobId } = await queued.json();
+		await viewQueuedJob(page, jobId);
+		const open = page.getByRole("link", { name: "Open saved video" });
+		await expect(open).toBeVisible({ timeout: 25_000 });
+		const displayed = await page.content();
+		for (const secret of secrets) {
+			expect(displayed).not.toContain(secret);
+			expect(server.diagnostics()).not.toContain(secret);
+		}
+		await open.press("Enter");
+		const gallery = `${origin}/gallery/${jobId}`;
+		await expect(page).toHaveURL(gallery);
+		expect(sent).toEqual([
+			{
+				model: "magi-2",
+				input: {
+					prompt,
+					duration: 5,
+					generate_audio: true,
+					aspect_ratio: "3:4",
+					resolution: "1080p",
+					reference_image_urls: links,
+				},
+			},
+		]);
+		expect([...new Set(fixture.requests.map(({ path }) => path))].sort()).toEqual([
+			"/media/video",
+			"/poyo/balance",
+			`/poyo/status/${task}`,
+			"/poyo/submit",
+		]);
+		fixture.goOffline();
+		const count = fixture.requests.length;
+		await server.stop();
+		server = await startStudio(directory, port, false, fixture.env);
+		const removed = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
+			headers: { origin, accept: "text/html" },
+			form: { provider: "poyo" },
+		});
+		expect(removed.ok()).toBe(true);
+		const replay = await ownerRequest(page).post(queueUrl, {
+			headers: { origin, "content-type": "application/json" },
+			data: receipt,
+		});
+		expect(replay.ok()).toBe(true);
+		expect(await replay.json()).toEqual({ jobId });
+		await page.goto(gallery);
+		const video = await loadSavedVideo(page);
+		await seekThenPlay(page, video);
+		expect(await (await ownerRequest(page).get(`${gallery}/media?download=1`)).body()).toEqual(
+			Buffer.from(bytes),
+		);
+		expect(fixture.requests).toHaveLength(count);
+		expect(browserReads.filter((url) => url.includes(referenceHost))).toEqual([]);
 	} finally {
 		await server?.stop();
 		fixture.stop();

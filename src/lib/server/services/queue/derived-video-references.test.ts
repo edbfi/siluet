@@ -7,7 +7,7 @@ import { sql } from "drizzle-orm";
 import poyo from "../../../../../pricing/v1/poyo.json";
 import poyoBasis from "../../../../../pricing/v1/poyo-basis.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
-import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
+import { h264Aac, retimeClip } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { seedanceFixture } from "../../../../../tests/fixtures/video/seedance-2-frames";
 import { derivedVerifiedOperations } from "../../../shared/media-catalog/derived-verified";
 import { videoQualifiedClasses } from "../../../shared/media-catalog/eligibility";
@@ -372,6 +372,166 @@ test("Flux 3.1 signs ordered public references, pricing, framing and D4, then re
 	expect((await summary(claim.jobId))?.references?.at(-1)).toBe("Reference image 8");
 	expect(posts).toEqual([{ model, input: { prompt, ...draft.options, image_urls: links } }]);
 	expect(transfers).toBe(0);
+});
+
+describe("MAGI-2 public image references", () => {
+	const operationKey = { ...key, model: "magi-2" };
+	const ten = Array.from({ length: 10 }, (_, i) =>
+		i % 2 === 0 ? references[0] : "http://media.example.org/one.jpg",
+	);
+	const requestFor = (links: readonly string[]) => {
+		const composer = composerRowFor(operationKey);
+		if (!composer) throw new Error("Missing MAGI-2 reference composer.");
+		expect(composer.references).toEqual({ min: 1, max: 10 });
+		const draft = createDerivedVideoDraft(composer, prompt, undefined, links);
+		expect(draft.options).toEqual({ aspect_ratio: "16:9", duration: 5, generate_audio: true });
+		return { draft, operationKey, count: 1, retryLimit: 0, acceptUnknown: false };
+	};
+
+	// D6 grants a second of rounding. Seedance's 1248 × 1664 exception never applies here.
+	test.each([
+		["16:9", [references[0]], "1920 × 1080", null, null],
+		["9:16", ten, "1080 × 1920", null, null],
+		["1:1", ten, null, () => retimeClip(h264Aac(), 31, 2), true],
+		["4:3", ten, null, () => retimeClip(h264Aac(), 31_001, 2_000), false],
+		["3:4", ten, null, () => seedanceFixture("3:4"), false],
+	] as const)(
+		"binds %s to Review and queues the ordered image links",
+		async (ratio, links, dimensions, delivered, savable) => {
+			const value = requestFor(links);
+			const { draft } = value;
+			draft.options.aspect_ratio = ratio;
+			if (ratio === "9:16")
+				Object.assign(draft.options, { duration: 4, generate_audio: false, seed: 0 });
+			if (ratio === "1:1") {
+				Object.assign(draft.options, { duration: 30, seed: 2147483647 });
+				draft.prompt = "a".repeat(15000);
+			}
+			now = Date.parse(poyo.confirmedAt);
+			runtime = await open(true);
+			const review = await runtime.queue.review("owner", parse(value, "review"));
+			if (!("token" in review)) throw new Error(JSON.stringify(review));
+			expect(review).toMatchObject({
+				quote: { status: "unknown" },
+				requiresAcknowledgement: true,
+				requiresConsent: true,
+				preview: {
+					input: {
+						reference_image_urls: links.map((_, i) => `[Reference image ${i + 1} URL hidden]`),
+					},
+				},
+			});
+			expect(review.references).toEqual(
+				links.map((link, i) => `Reference image ${i + 1} · ${new URL(link).hostname}`),
+			);
+			expect(JSON.stringify(review)).not.toContain("signed-reference-sentinel");
+			expect(review.wording.price).toContain("one rate per second");
+			const terms = review.wording.references?.join(" ");
+			expect(terms).toContain(
+				`1080p · ${ratio} · ${links.length} reference image${links.length === 1 ? "" : "s"}`,
+			);
+			expect(terms).toContain("does not say whether order matters");
+			expect(terms).toContain("directly downloadable");
+			if (dimensions) expect(terms).toContain(dimensions);
+			else expect(terms).not.toContain(" × ");
+			const click = parse(
+				{ ...value, token: review.token, acknowledgeD4: true, acceptUnknown: true },
+				"submit",
+			);
+			const claim = await runtime.queue.submit("owner", click);
+			if (!("jobId" in claim)) throw new Error(JSON.stringify(claim));
+			const input = {
+				prompt: draft.prompt,
+				...draft.options,
+				resolution: "1080p",
+				reference_image_urls: links,
+			};
+			expect(posts).toEqual([{ model: operationKey.model, input }]);
+			if (!delivered) return;
+			media = () => new Response(delivered(), { headers: { "content-type": "video/mp4" } });
+			status = finished;
+			now += 10_000;
+			await runtime.jobs.refresh(claim.jobId);
+			await settle();
+			const job = await summary(claim.jobId);
+			expect(job).toMatchObject({
+				state: "completed",
+				billing: { status: "reported", credits: "19" },
+			});
+			if (!savable) {
+				expect(job).toMatchObject({ library: "unsupported", retryable: false });
+				expect(await runtime.gallery.get(claim.jobId)).toBeNull();
+			} else expect(job?.library).toBe("saved");
+			expect(transfers).toBe(1);
+			expect(posts).toHaveLength(1);
+		},
+	);
+
+	test("refuses held ratios, invalid counts, mixed media, files and controls outside the schema", async () => {
+		const value = requestFor(references);
+		const { draft } = value;
+		runtime = await open();
+		for (const patch of [
+			{ references: [] },
+			{ references: [...ten, references[0]] },
+			{ references: ["file:///tmp/frame.png"] },
+			{ references: [{ file: "local" }] },
+			{ references: ["https://localhost/a.png"] },
+			{ frames: references },
+			{ referenceVideo: references[0] },
+			{ prompt: "  " },
+			{ prompt: "a".repeat(15001) },
+			...[
+				{ aspect_ratio: "21:9" },
+				{ aspect_ratio: "auto" },
+				{ duration: 3 },
+				{ duration: 31 },
+				{ duration: 4.5 },
+				{ seed: -1 },
+				{ seed: 2147483648 },
+				{ seed: 1.5 },
+				{ generate_audio: "true" },
+				{ image_urls: references },
+				{ reference_video_urls: references },
+				{ reference_audio_urls: references },
+			].map((overrides) => ({ options: { ...draft.options, ...overrides } })),
+		]) {
+			const parsed = parseDerivedVideoRequest(
+				{ ...value, draft: { ...draft, ...patch } },
+				"review",
+			);
+			if (parsed) expect(await runtime.queue.review("owner", parsed)).toEqual({ error: "invalid" });
+		}
+		expect(posts).toEqual([]);
+	});
+
+	test("both consents and the original order are required before the first claim", async () => {
+		const value = requestFor([...references, references[0]]);
+		runtime = await open();
+		const review = await runtime.queue.review("owner", parse(value, "review"));
+		if (!("token" in review)) throw new Error(JSON.stringify(review));
+		const accepted = { ...value, token: review.token, acknowledgeD4: true, acceptUnknown: true };
+		for (const field of ["acceptUnknown", "acknowledgeD4"]) {
+			const omitted = Object.fromEntries(
+				Object.entries(accepted).filter(([name]) => name !== field),
+			);
+			for (const attempt of [omitted, { ...accepted, [field]: false }]) {
+				const parsed = parseDerivedVideoRequest(attempt, "submit");
+				if (parsed)
+					expect(await runtime.queue.submit("owner", parsed)).toEqual({ error: "invalid" });
+			}
+		}
+		const changed = parse(
+			{
+				...accepted,
+				draft: { ...value.draft, references: [references[1], references[0], references[0]] },
+			},
+			"submit",
+		);
+		expect(await runtime.queue.submit("owner", changed)).toEqual({ error: "invalid" });
+		expect(await runtime.jobs.list()).toEqual([]);
+		expect(posts).toEqual([]);
+	});
 });
 
 const standard = "wan3.0-reference-to-video";

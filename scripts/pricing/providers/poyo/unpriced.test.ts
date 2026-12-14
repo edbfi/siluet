@@ -92,7 +92,8 @@ test("every queued Poyo.ai operation has exactly one price disposition", () => {
 	// text, and Seedance 2.0's, 2.0 Mini's and 2.5's reference modes.
 	// Wan 2.2 Fast and both Flux 3.1 text keys, both Seedance 2.5 frame keys and the
 	// Flux 3.1 starting frame and reference mode each have an operation-specific rate.
-	expect(queued.length).toBe(163);
+	// MAGI-2 adds its unpriced reference operation.
+	expect(queued.length).toBe(164);
 	// Layerize has its own collected rate while it waits for Queue admission.
 	expect(derivedOperations).toHaveLength(queued.length + 1);
 	expect(collected(poyoLayerRow)).toBe(true);
@@ -100,7 +101,7 @@ test("every queued Poyo.ai operation has exactly one price disposition", () => {
 	// Every row carries its rate key: the bare model for text, `<model>:<operation>` otherwise.
 	expect(queued.filter(({ rateKey }) => rateKey === null)).toEqual([]);
 	expect(queued.filter(collected)).toHaveLength(143);
-	expect(queued.filter((row) => !collected(row))).toHaveLength(20);
+	expect(queued.filter((row) => !collected(row))).toHaveLength(21);
 });
 
 test("the maximum rows are exactly Flare and Sunburst's reserves and ideogram-v4.6-edit at auto", () => {
