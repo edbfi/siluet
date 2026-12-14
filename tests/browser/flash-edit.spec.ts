@@ -48,7 +48,7 @@ for (const width of [1100, 320]) {
 	test(`Flash public edit keyboard journey at ${width}px`, async ({ page }) => {
 		test.skip(
 			!fixtureBuild,
-			"Flash edit is held in production. Run the isolated qualification build.",
+			"Public Flash sources are held in production. Run the isolated qualification build.",
 		);
 		test.setTimeout(90_000);
 		const directory = await createOwnerDirectory();
@@ -340,7 +340,7 @@ for (const width of [1100, 320]) {
 	});
 }
 
-test("direct production Review explains the Flash edit hold while Flash text stays available", async ({
+test("direct production Review explains the Flash public source hold while Flash text stays available", async ({
 	page,
 }) => {
 	const directory = await createOwnerDirectory();
@@ -364,7 +364,9 @@ test("direct production Review explains the Flash edit hold while Flash text sta
 		await page.goto(`${origin}/video?model=toapis:${model}`);
 		await expect(page.getByRole("textbox", { name: "Prompt" })).toBeVisible();
 		await expect(page.getByRole("button", { name: "Review request" })).toBeVisible();
-		await expect(page.getByRole("radio", { name: "Edit video" })).toHaveCount(0);
+		await page.getByRole("radio", { name: "Edit video" }).check();
+		await expect(page.getByLabel("Attach MP4")).toBeVisible();
+		await expect(page.getByRole("textbox", { name: "Source clip" })).toHaveCount(0);
 		const body = {
 			operationKey: flashEditOperation.key,
 			count: 1,
@@ -443,7 +445,7 @@ test("direct production Review explains the Flash edit hold while Flash text sta
 	}
 });
 
-test("Flash Run again uses fresh source and consent only in the enabled build", async ({
+test("Flash Run again requires a fresh source and keeps public links in the isolated build", async ({
 	page,
 }) => {
 	test.skip(!fixtureBuild, "Run the isolated qualification build to create the original claim.");
@@ -579,16 +581,20 @@ test("Flash Run again uses fresh source and consent only in the enabled build", 
 
 		await studio.stop();
 		studio = await startStudio(directory, "0", false, fixture.env);
-		const heldOrigin = studio.origin.origin;
-		await signInOwner(page, heldOrigin, password);
-		await page.goto(`${heldOrigin}/video?from=${jobId}`);
-		await expect(page).toHaveURL(`${heldOrigin}/video`);
+		const ordinaryOrigin = studio.origin.origin;
+		await signInOwner(page, ordinaryOrigin, password);
+		await page.goto(`${ordinaryOrigin}/video?from=${jobId}`);
+		await expect(page).toHaveURL(`${ordinaryOrigin}/video`);
 		await expect(page.getByRole("textbox", { name: "Prompt", exact: true })).toHaveValue(prompt);
+		await expect(page.getByRole("radio", { name: "Edit video" })).toBeChecked();
+		await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("480p");
+		await expect(page.getByRole("heading", { name: "Seedance 2.5 Flash · ToAPIs" })).toBeVisible();
 		await expect(
-			page.getByText("This model is no longer available. Your prompt is filled in."),
+			page.getByText("Attach the files or links again. Siluet doesn't keep them."),
 		).toBeVisible();
-		await expect(page.getByLabel("Video model and provider")).toHaveValue("seedance-2-5");
+		await expect(page.getByLabel("Attach MP4")).toHaveValue("");
 		await expect(sourceField).toHaveCount(0);
+		await expect(review).toBeDisabled();
 		await expect(queue).toHaveCount(0);
 		expect(writes).toEqual(["/video/review", "/video/queue"]);
 		expect(sent).toHaveLength(2);

@@ -1,14 +1,17 @@
 import { containerNoteProblem } from "../../src/lib/server/providers/toapis/container-notes";
 import { countNoteProblem } from "../../src/lib/server/providers/toapis/count-notes";
 import {
-	type FlashEditAdmission,
-	flashEditAdmission,
-	flashEditBlocker,
+	measuredFlashEvidence,
+	measuredFlashEvidenceProblem,
 } from "../../src/lib/server/providers/toapis/flash-edit";
 import { hailuoEvidenceProblem } from "../../src/lib/server/providers/toapis/video/hailuo";
 import { toapisVideoQueueRowFor } from "../../src/lib/server/providers/toapis/video-rows";
 import inventory from "../../src/lib/server/providers/toapis/video-rows-inventory.json";
 import { videoStatusGuide } from "../../src/lib/server/providers/toapis/video-status-guide";
+import {
+	localFlashMp4Qualified,
+	localMp4Qualified,
+} from "../../src/lib/server/services/file-edit/mp4-qualification";
 import type { QueueField } from "../../src/lib/shared/media-catalog/queue-row";
 import { flashEditOperation } from "../../src/lib/shared/media-catalog/registry";
 import {
@@ -800,8 +803,9 @@ function extOptions(max: number, ratios: string[], seconds: number): DerivedOpti
 }
 
 /** G11d's edit obligations under the approved evidence, once the exact key is admitted. */
-export function flashEditCoverage(admission: FlashEditAdmission) {
-	if (flashEditBlocker(admission)) return null;
+export function flashEditCoverage(evidence: ReturnType<typeof measuredFlashEvidence>) {
+	if (!localMp4Qualified || !localFlashMp4Qualified) return null;
+	const stale = measuredFlashEvidenceProblem(evidence);
 	const key = flashEditOperation.key;
 	const text = rows.find(
 		(row) => row.key.model === key.model && row.key.operation === "text-to-video",
@@ -826,7 +830,23 @@ export function flashEditCoverage(admission: FlashEditAdmission) {
 		...coverageRow(text),
 		operations: [key.operation],
 		counts: { [key.operation]: null },
-		options: [...options, roleCount("video_with_roles", 5), likenessGroup],
+		// Keep a stale row explicit so a previously loaded contract cannot cover it.
+		...(stale && { countHeld: true as const, pending: [`G11d: ${stale}`] }),
+		options: [
+			...options,
+			roleCount("video_with_roles", 5),
+			likenessGroup,
+			{
+				field: "video_with_roles[].url",
+				kind: "construct",
+				domain: {},
+				default: unresolved("a source URL is required"),
+				gap: {
+					state: "pending",
+					reason: "public source links are held because Flash edits require a measured local file",
+				},
+			},
+		],
 	};
 	const coverage: VerifiedOptions = {
 		key,
@@ -839,11 +859,11 @@ export function flashEditCoverage(admission: FlashEditAdmission) {
 			video_with_roles: { minimum: 1, maximum: 1 },
 		},
 	};
-	return { row, coverage };
+	return { row, coverage: stale ? null : coverage };
 }
 
-const admittedFlashEdit = flashEditCoverage(flashEditAdmission);
-export const toapisVideoOptions: readonly VerifiedOptions[] = admittedFlashEdit
+const admittedFlashEdit = flashEditCoverage(measuredFlashEvidence());
+export const toapisVideoOptions: readonly VerifiedOptions[] = admittedFlashEdit?.coverage
 	? [...textAndReferenceOptions, admittedFlashEdit.coverage]
 	: textAndReferenceOptions;
 
@@ -943,7 +963,7 @@ export function toapisVideoCoverageRows(
 			inputs: [],
 			options: seedance25Fields(operation).map(descriptorOption),
 		});
-	const edit = flashEditCoverage({ ...flashEditAdmission, statusGuide });
+	const edit = flashEditCoverage({ ...measuredFlashEvidence(), statusGuide });
 	return edit ? [...coverage, edit.row] : coverage;
 }
 

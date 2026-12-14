@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, type Page } from "@playwright/test";
 import { flashEditOperation } from "../../src/lib/shared/media-catalog/registry";
 import { providerFixtureKeys } from "../fixtures/provider-connections";
-import { fixtureLayout, fixtureSamples, m1Clip, mdia, stbl, trak } from "../fixtures/video/m1-mp4";
+import { fixtureLayout, fixtureSamples, mdia, stbl, trak } from "../fixtures/video/m1-mp4";
 import { budgetAnchorPath } from "../fixtures/video/m1-mp4-bounds";
 import { box, setField } from "../fixtures/video/mp4-boxes";
 import { connectProvider, ownerRequest } from "./owner-session";
@@ -74,23 +74,6 @@ export async function refusePublicFlash(page: Page, origin: string) {
 	});
 	for (const response of [review, queue])
 		expect(await response.text()).not.toContain("private-source");
-}
-
-export async function refuseFlashStaging(page: Page, origin: string) {
-	const staging = await ownerRequest(page).post(
-		`${origin}/video/files/${crypto.randomUUID()}/video`,
-		{
-			headers: {
-				origin,
-				"content-type": "application/octet-stream",
-				"x-siluet-stage-generation": "1",
-				"x-siluet-flash-mp4": "1",
-			},
-			data: m1Clip(),
-		},
-	);
-	expect(staging.status()).toBe(422);
-	expect((await staging.json()).error).toContain("profile unavailable");
 }
 
 export async function flashComposer(page: Page, origin: string, width: number) {

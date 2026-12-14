@@ -84,7 +84,6 @@ function request(value: unknown, action: "review" | "submit") {
 let db: RuntimeInstallation;
 let stages: ReturnType<typeof createStages>;
 let prepare: Awaited<ReturnType<typeof createStreamedMp4Preparation>>;
-let prepareFlash: typeof prepare;
 let batches: ReturnType<typeof createDraftBatches>;
 let time: number;
 const now = () => time;
@@ -132,7 +131,6 @@ async function open(directory: string) {
 	await scratch.reclaim();
 	stages = createStages(await scratch.scope("image"), { now, streamed: await scratch.streamed() });
 	prepare = await createStreamedMp4Preparation(db, scratch);
-	prepareFlash = await createStreamedMp4Preparation(db, scratch, { flash: true });
 	batches = createDraftBatches(8, now);
 }
 
@@ -239,13 +237,13 @@ async function queue(
 	return files.mp4;
 }
 
-function stage(bytes = m1Clip(), generation = 1, preparation = prepare) {
-	return preparation(
+function stage(bytes = m1Clip(), generation = 1, flash = false) {
+	return prepare(
 		new Request("https://studio.test", {
 			method: "POST",
 			headers: {
 				"content-length": String(bytes.length),
-				...(preparation === prepareFlash && { [flashMp4ProfileHeader]: "1" }),
+				...(flash && { [flashMp4ProfileHeader]: "1" }),
 			},
 			body: bytes,
 		}),
@@ -277,8 +275,8 @@ async function expectUnsent() {
 }
 
 test("Flash claim needs a fresh listing of the exact model even while the stage remains valid", async () => {
-	const api = await queue(true, { flash: true });
-	const file = await stage(m1Clip(), 1, prepareFlash);
+	const api = await queue();
+	const file = await stage(m1Clip(), 1, true);
 	await listModels(2, [key.model, "seedance-2-5-flash-global"]);
 	const absent = await reviewed(api, file, "720P");
 	expect(absent.review.access.state).toBe("absent");
@@ -298,16 +296,16 @@ test("Flash claim needs a fresh listing of the exact model even while the stage 
 });
 
 test("Flash requires both gates and cannot exchange stages with Standard", async () => {
-	const api = await queue(true, { flash: true, audio: true });
+	const api = await queue();
 	const standard = await stage();
 	const wrong = body({ kind: "file", stage: standard }, "720P");
 	expect(await api.review(scope, request(wrong, "review"))).toEqual({ error: "invalid" });
-	const file = await stage(m1Clip(), 2, prepareFlash);
+	const file = await stage(m1Clip(), 2, true);
 	const slot = { kind: "file", stage: file } as const;
 	expect(await api.review(scope, request(body(slot), "review"))).toEqual({ error: "invalid" });
 	const { accepted, click } = await reviewed(api, file, "720P");
 	const value = body(slot, "720P");
-	for (const held of [await queue(true), await queue(false, { flash: true })]) {
+	for (const held of [await queue(true, { flash: false }), await queue(false)]) {
 		expect(await held.review(scope, request(value, "review"))).toEqual({ error: "invalid" });
 		expect(await held.submit(accepted, request(click, "submit"))).toEqual({ error: "invalid" });
 	}
@@ -333,8 +331,8 @@ test("Flash requires both gates and cannot exchange stages with Standard", async
 
 test("each Flash evidence change blocks a fresh Review and an unused claim", async () => {
 	let evidence = measuredFlashEvidence();
-	const api = await queue(true, { flash: true, readMeasuredFlashEvidence: () => evidence });
-	const file = await stage(m1Clip(), 1, prepareFlash);
+	const api = await queue(true, { readMeasuredFlashEvidence: () => evidence });
+	const file = await stage(m1Clip(), 1, true);
 	const { review, accepted, click } = await reviewed(api, file, "720P");
 	expect(review.blockers).toEqual([]);
 	expect(review).toMatchObject({
@@ -393,14 +391,13 @@ test.each(["inventory", "price"])(
 			await listModels(2, [flashKey.model], time - inventoryFreshMs + 1);
 		let advance = 0;
 		const api = await queue(true, {
-			flash: true,
 			loadFeeds: async () => ({ toapis: feed }),
 			afterWrite: () => {
 				time += advance;
 				advance = 0;
 			},
 		});
-		const { accepted, click } = await reviewed(api, await stage(m1Clip(), 1, prepareFlash), "480P");
+		const { accepted, click } = await reviewed(api, await stage(m1Clip(), 1, true), "480P");
 		advance = boundary === "inventory" ? 1 : 1000;
 		expect(await api.submit(accepted, request(click, "submit"))).toEqual({ error: "stale" });
 		expect(advance).toBe(0);
@@ -410,8 +407,8 @@ test.each(["inventory", "price"])(
 
 test("Flash persists edit throttling and replays without another upload or submission", async () => {
 	const scheduled = Promise.withResolvers<ImageJob>();
-	const api = await queue(true, { flash: true, throttle: true, schedule: scheduled.resolve });
-	const { accepted, click } = await reviewed(api, await stage(m1Clip(), 1, prepareFlash), "480P");
+	const api = await queue(true, { throttle: true, schedule: scheduled.resolve });
+	const { accepted, click } = await reviewed(api, await stage(m1Clip(), 1, true), "480P");
 	const send = () => api.submit(accepted, request(click, "submit"));
 	const queued = await send();
 	if (!("jobId" in queued)) throw Error(JSON.stringify(queued));
@@ -423,8 +420,8 @@ test("Flash persists edit throttling and replays without another upload or submi
 
 test("Flash prices a normalized video-input tier and refuses the expired quote before upload", async () => {
 	const feed = flashFeed();
-	const api = await queue(true, { flash: true, loadFeeds: async () => ({ toapis: feed }) });
-	const file = await stage(m1Clip(), 1, prepareFlash);
+	const api = await queue(true, { loadFeeds: async () => ({ toapis: feed }) });
+	const file = await stage(m1Clip(), 1, true);
 	const { review, accepted, click } = await reviewed(api, file, "480P");
 	expect(review.preview).toMatchObject({ resolution: "480p", generate_audio: false });
 	expect(review.quote).toMatchObject({
@@ -576,9 +573,7 @@ test.each(["M1b", "M2", "Flash"])(
 			unresolved: ["video properties"],
 		});
 		expect(provisional.uploadDisclosure.join(" ")).not.toMatch(/video only|source audio/i);
-		const file = audio
-			? await stage(m2Clip())
-			: await stage(m1Clip(), 1, flash ? prepareFlash : prepare);
+		const file = audio ? await stage(m2Clip()) : await stage(m1Clip(), 1, flash);
 		const { accepted, click } = await reviewed(api, file, tier);
 		expect(
 			await api.submit(accepted, request({ ...click, token: provisional.token }, "submit")),
@@ -595,8 +590,8 @@ test.each(["M1b", "M2", "Flash"])(
 
 test("Flash still requires Save and edit price consent when reusing an authorized upload", async () => {
 	let scheduled = Promise.withResolvers<ImageJob>();
-	const api = await queue(true, { flash: true, schedule: (job) => scheduled.resolve(job) });
-	const file = await stage(m1Clip(), 1, prepareFlash);
+	const api = await queue(true, { schedule: (job) => scheduled.resolve(job) });
+	const file = await stage(m1Clip(), 1, true);
 	for (const first of [true, false]) {
 		const { review, accepted, click } = await reviewed(api, file, "720P");
 		expect(review.batch?.terms.requiresUploadConsent).toBe(first);
@@ -696,9 +691,9 @@ test.each([
 		const flash = !!tier;
 		const model = flash ? "seedance-2-5-flash" : "seedance-2-5";
 		const scheduled = Promise.withResolvers<ImageJob>();
-		const api = await queue(true, { flash, schedule: scheduled.resolve });
+		const api = await queue(true, { schedule: scheduled.resolve });
 		const clip = await fifteenSeconds();
-		const file = await stage(clip, 1, flash ? prepareFlash : prepare);
+		const file = await stage(clip, 1, flash);
 		const { review, accepted, click } = await reviewed(api, file, tier);
 		expect(review.blockers).toEqual([]);
 		expect(review.preview).toMatchObject({ model, resolution: tier === "480P" ? "480p" : "720p" });
