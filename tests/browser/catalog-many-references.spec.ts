@@ -692,10 +692,22 @@ for (const [model, rate] of [
 				await page.goto(`${origin}/image`);
 				await page.getByLabel("Model", { exact: true }).selectOption(`toapis:${model}`);
 				await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
-				await page.getByLabel(/^grounding$/i).selectOption("web");
+				const grounding = page.getByLabel(/^grounding$/i);
 				const review = page.getByRole("region", { name: "Review request", exact: true });
-				await review.getByRole("button", { name: "Review request", exact: true }).click();
 				const price = review.locator("[data-studio-price]");
+				// Changing the draft selects its own billing terms even without a connection.
+				await page.context().setOffline(true);
+				try {
+					await grounding.selectOption("web");
+					await expect(price).toContainText(rate);
+					await grounding.selectOption("none");
+					await expect(price).not.toContainText(rate);
+					await grounding.selectOption("web");
+					await expect(price).toContainText(rate);
+				} finally {
+					await page.context().setOffline(false);
+				}
+				await review.getByRole("button", { name: "Review request", exact: true }).click();
 				await expect(price).toContainText(rate);
 				await expect(price).toContainText("up to 4 queries at submission");
 				await expect(price).toContainText("refunds unused queries at settlement");

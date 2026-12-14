@@ -21,7 +21,24 @@ const layerChoices = positionedLayer
 // Guidance follows the same row order, including the optional layer operation last.
 const guidance = tabulate(
 	[...queueRows, ...(positionedLayer ? [positionedLayer] : [])].map(reviewGuidance),
-	{ columns: true, tables: ["samePath", "gallery", "fileLimits"] },
+	{
+		columns: true,
+		tables: [
+			"samePath",
+			"gallery",
+			"fileLimits",
+			"reference",
+			"access",
+			"d4",
+			"d4Notes",
+			"priceNotes",
+			"groundingNote",
+			"promptNote",
+			"held8k",
+			"autoSize",
+			"unenhancedNote",
+		],
+	},
 );
 const imageComposer = Buffer.from(
 	Bun.gzipSync(
