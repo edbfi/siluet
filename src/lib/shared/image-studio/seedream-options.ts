@@ -1,10 +1,7 @@
-// Seedream's static choices and provider names. Nothing here reads a catalog projection, so the
-// deriver's verified options and every module that only names a provider import it freely.
+// Static choices used by the deriver and pricing CLI without a catalog projection.
 import type { ProviderId } from "../providers/connections";
 
 export type SeedreamProvider = ProviderId;
-
-export const seedreamProviderNames = { poyo: "Poyo.ai", toapis: "ToAPIs" } as const;
 
 export const poyoAspectRatios = [
 	"1:1",

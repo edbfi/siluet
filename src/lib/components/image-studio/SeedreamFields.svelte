@@ -16,7 +16,6 @@ import {
 	poyoPromptLimits,
 	type SeedreamProvider,
 	seedreamBackgrounds,
-	seedreamProviderNames,
 	toapisPromptMax,
 } from "#lib/shared/image-studio/seedream-options.ts";
 import type { RatioInput, RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
@@ -26,6 +25,7 @@ import {
 	seedreamModel,
 } from "#lib/shared/media-catalog/registry.ts";
 import { standardPromptSupported } from "#lib/shared/media-catalog/toapis/seedream-5.5.ts";
+import { providerNames } from "#lib/shared/providers/connections.ts";
 import { css } from "#styled-system/css";
 import ImagePrompt from "./ImagePrompt.svelte";
 import ImageReferenceGuidance from "./ImageReferenceGuidance.svelte";
@@ -204,7 +204,7 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 							checked={draft.provider === provider}
 							onchange={() => select(provider)}
 						>
-						{seedreamProviderNames[provider]}
+						{providerNames[provider]}
 					</label>
 				{/each}
 			</div>

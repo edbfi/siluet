@@ -1,7 +1,7 @@
 import { sentAttemptLimit, type UploadActivity } from "#lib/shared/activity/activity.ts";
 import { activityStatus, uploadLineStatus } from "#lib/shared/activity/presentation.ts";
 import { capitalised } from "#lib/shared/image-studio/references.ts";
-import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
+import { providerNames } from "#lib/shared/providers/connections.ts";
 import type { Job } from "./presentation";
 
 export type FileSlot = NonNullable<Job["file"]>["slots"][number];
@@ -72,7 +72,7 @@ export function fileSlotLabel(
 		provider === "poyo"
 			? "Poyo.ai deletes uploads after 72 hours."
 			: "ToAPIs keeps uploads for the account’s retention period, 30 days by default.";
-	return `${label}. ${copies} on ${seedreamProviderNames[provider]}. ${retention}`;
+	return `${label}. ${copies} on ${providerNames[provider]}. ${retention}`;
 }
 
 // A local-file edit's upload and edit boundary, when it says more than the job state.

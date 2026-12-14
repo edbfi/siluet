@@ -385,10 +385,7 @@ test.each(["poyo", "toapis"] as const)(
 	},
 );
 
-test("Seedream's provider names and type live in the catalog-free options module", async () => {
-	const options = await import("./seedream-options");
-	expect(options.seedreamProviderNames).toEqual({ poyo: "Poyo.ai", toapis: "ToAPIs" });
-	expect(Object.keys(seedreamModule)).not.toContain("seedreamProviderNames");
+test("the Seedream model keeps static options in their own module", () => {
 	for (const name of ["poyoAspectRatios", "seedreamResolutions", "seedreamBackgrounds"])
 		expect(Object.keys(seedreamModule)).not.toContain(name);
 });

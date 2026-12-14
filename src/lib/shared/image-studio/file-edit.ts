@@ -1,5 +1,6 @@
 import { fileDispatchLimit } from "../activity/activity";
 import type { ImageTransform, MediaDescriptor } from "../media-staging/descriptor";
+import { providerNames } from "../providers/connections";
 import { utcTime } from "../providers/inventory";
 import { toapisOrigin } from "../providers/toapis-origin";
 import { editDisclosure } from "./edit-disclosure";
@@ -14,7 +15,7 @@ import {
 	takesArticle,
 	uploadLimitMessageFor,
 } from "./references";
-import { type SeedreamProvider, seedreamProviderNames } from "./seedream-options";
+import type { SeedreamProvider } from "./seedream-options";
 
 export type StageDescriptor = MediaDescriptor;
 
@@ -88,7 +89,7 @@ export function fileLimitMessage(
 	const refused = Number.isSafeInteger(position)
 		? `the ${fileWord} in ${labelInSentence(position as number, sources)}`
 		: `this ${fileWord}`;
-	return `${seedreamProviderNames[provider]} accepts files up to ${megabytes(limit)}; ${refused} is ${megabytes(size)}. ${advice}`;
+	return `${providerNames[provider]} accepts files up to ${megabytes(limit)}; ${refused} is ${megabytes(size)}. ${advice}`;
 }
 
 /** The positions a duplicate answer names, or none when it names none it can be trusted on. */
@@ -179,7 +180,7 @@ export type VideoFiles = {
  * retention, and the model request is sent once.
  */
 export function retryStatement(provider: SeedreamProvider, model: string) {
-	const name = seedreamProviderNames[provider];
+	const name = providerNames[provider];
 	const kept = provider === "poyo" ? "72 hours" : "30 days by default";
 	const cost =
 		provider === "toapis"
@@ -202,7 +203,7 @@ export function fileDisclosure(
 	model?: string,
 	batch = false,
 ) {
-	const name = seedreamProviderNames[provider];
+	const name = providerNames[provider];
 	const one = files.length === 1;
 	const what = video ? "video" : "edit";
 	const gif = one && files[0].mime === "image/gif";

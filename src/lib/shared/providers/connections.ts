@@ -2,6 +2,10 @@ import type { toapisOrigin } from "./toapis-origin";
 
 export const providerIds = ["poyo", "toapis"] as const;
 export type ProviderId = (typeof providerIds)[number];
+export const providerNames = { poyo: "Poyo.ai", toapis: "ToAPIs" } as const satisfies Record<
+	ProviderId,
+	string
+>;
 
 export const providerStorageRepairMessage =
 	"Restore private access to the installation directory and its provider-credentials.key file. Move any link at the key path aside, then reload Settings.";

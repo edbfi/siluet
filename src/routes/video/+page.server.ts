@@ -9,7 +9,6 @@ import { localWavQualified } from "#lib/server/services/file-edit/wav-qualificat
 import { loadRunAgain } from "#lib/server/services/prompts/run-again.ts";
 import { videoPrefill } from "#lib/server/services/prompts/video-prefill.ts";
 import { extensionHolds } from "#lib/server/services/video-studio/extension-holds.ts";
-import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
 import {
 	parsePickerToken,
 	queuedVideoChoices,
@@ -27,6 +26,7 @@ import {
 	maxMp4AttachedBytes,
 	maxMp4SentBytes,
 } from "#lib/shared/media-staging/limits.ts";
+import { providerIds, providerNames } from "#lib/shared/providers/connections.ts";
 import {
 	firstFrameBasis,
 	firstFrameFraming,
@@ -54,7 +54,6 @@ const operationNames: Record<VideoQueueOperation, string> = {
 	"multimodal-reference-to-video": "Guide with an image and audio",
 };
 
-const providers = ["poyo", "toapis"] as const;
 const flashMp4 = localMp4Qualified && localFlashMp4Qualified;
 const miniMp4 = localMp4Qualified && localMp4AudioQualified && localMiniMp4Qualified;
 const mp4Limits = `Attach up to ${maxMp4AttachedBytes / 1_000_000} MB per file. Each prepared copy must fit ${maxMp4SentBytes / 1_000_000} MB.`;
@@ -125,7 +124,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		.map((family) => ({
 			label: family.label,
 			routes: family.models.flatMap((model) =>
-				providers.flatMap((provider) =>
+				providerIds.flatMap((provider) =>
 					model[provider].flatMap((id) => {
 						if (derived.has(`${provider} ${id}`)) return [];
 						// Each provider record answers for itself, so ToAPIs H3 Max never borrows Poyo's route.
@@ -134,10 +133,10 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 						);
 						return {
 							id,
-							label: `${model.label} · ${seedreamProviderNames[provider]}`,
+							label: `${model.label} · ${providerNames[provider]}`,
 							reason: operation
 								? null
-								: `Not available on ${seedreamProviderNames[provider]} in this release`,
+								: `Not available on ${providerNames[provider]} in this release`,
 						};
 					}),
 				),

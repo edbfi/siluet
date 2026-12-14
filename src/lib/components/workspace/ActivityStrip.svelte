@@ -11,7 +11,7 @@ import {
 	phaseLabel,
 } from "#lib/shared/activity/presentation.ts";
 import { queueIntent } from "#lib/shared/activity/queue-intent.ts";
-import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
+import { providerNames } from "#lib/shared/providers/connections.ts";
 import { cx } from "#styled-system/css";
 import ActivityProgress from "./ActivityProgress.svelte";
 import { strip } from "./activity-strip-styles.ts";
@@ -154,7 +154,7 @@ onMount(() => {
 						>
 							<span class={strip.name}
 								>{title(item)}
-								<span class={strip.provider}>· {seedreamProviderNames[item.provider]}</span></span
+								<span class={strip.provider}>· {providerNames[item.provider]}</span></span
 							>
 							{#if figure !== null && "progress" in item}
 								<span aria-hidden="true">{figure}%</span>

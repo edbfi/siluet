@@ -19,7 +19,7 @@ export function categoryOf(pathname: string): SettingsCategory | undefined {
 	);
 }
 
-export const providerNames: Record<ProviderId, string> = { poyo: "Poyo.ai", toapis: "ToAPIs" };
+export { providerNames } from "../providers/connections";
 
 /** A provider's sections, General first. One section shows no sub-tab row. */
 export const providerSections: Record<ProviderId, readonly { label: string; path: string }[]> = {

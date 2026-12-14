@@ -1,5 +1,8 @@
-import type { ProviderId, ToapisConsent } from "#lib/shared/providers/connections.ts";
-import { seedreamProviderNames } from "../../../shared/image-studio/seedream-options";
+import {
+	type ProviderId,
+	providerNames,
+	type ToapisConsent,
+} from "#lib/shared/providers/connections.ts";
 import { zImageEligible } from "../../../shared/image-studio/z-image";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { ProviderKeyPolicyError } from "../../db/provider-key";
@@ -41,7 +44,7 @@ export function createProviderConnections(
 					eligibleProviders.push(status.id);
 					continue;
 				}
-				const name = seedreamProviderNames[status.id];
+				const name = providerNames[status.id];
 				if (status.state === "disconnected") {
 					unavailableProviders.push(`${name} is disconnected.`);
 				} else {
