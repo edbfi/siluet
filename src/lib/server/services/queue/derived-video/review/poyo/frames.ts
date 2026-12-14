@@ -1,5 +1,7 @@
+import { isFrameOperation } from "../../../../../../shared/media-catalog/frame-roles";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
-import { labelFrameLimits } from "../../../../../../shared/video-studio/frame-limits";
+import { type Frame, labelFrameLimits } from "../../../../../../shared/video-studio/frame-limits";
+import type { FrameSource } from "../../../../../providers/poyo/catalog/frames/evidence";
 import {
 	firstFrameBasis,
 	firstFrameFramingFor,
@@ -29,13 +31,28 @@ export const galleryLimits = `Gallery saves clips up to ${count(labelFrameLimits
 export const staysWithPoyo =
 	"A clip outside Gallery's limits is still charged and stays with Poyo.ai.";
 
-/**
- * The framing statement an input-following frame request binds at Review: the tier's stated
- * shape, and that Poyo.ai states no image-mode frame size. An explicit ratio takes the ratio-row
- * sentence first; a quoted `auto`, or a row with no ratio, says framing follows the frame, and an
- * `auto` only the model maker's pages tie to the frame says whose words those are. A local
- * starting frame states the size Siluet checked; a link says Siluet cannot check it.
- */
+/** A fixed ratio can be offered even when its precedence over the image is unknown. */
+function followingBasis(row: Pick<VideoQueueRow, "key">, ratio: unknown) {
+	if (typeof ratio === "string" && /^\d+:\d+$/.test(ratio))
+		return "Poyo.ai does not say whether the ratio or the starting frame sets this clip's shape.";
+	const record = followingRecord(row.key.model, row.key.operation);
+	if (record?.autoSources && ratio === record.autoValue) {
+		if (row.key.model === "seedance-2.5")
+			return "BytePlus says adaptive follows the starting frame’s aspect ratio. Siluet assumes Poyo.ai’s auto works the same way.";
+		const maker = publisher(record.autoSources[0]) ?? "The model maker";
+		return `${maker} says ${ratio} follows the starting frame's aspect ratio.`;
+	}
+	return "Poyo.ai says framing follows the starting frame.";
+}
+
+function startingFrame(frame?: CheckedFrame) {
+	if (!frame) return "Siluet sends linked frames without opening them.";
+	const checked = `Siluet checked this starting frame: ${frame.width} × ${frame.height}.`;
+	return frame.endingLink
+		? `${checked} Siluet sends the ending frame link without opening it.`
+		: checked;
+}
+
 export function framingStatement(
 	row: Pick<VideoQueueRow, "following" | "key">,
 	input?: Readonly<Record<string, unknown>>,
@@ -47,61 +64,88 @@ export function framingStatement(
 	const c1 = firstFrameFramingFor(model, operation);
 	const shape = tier ? firstFrameShape(c1, tier) : null;
 	if (!tier || !shape) return null;
-	if (c1?.source) {
-		const range = c1.happyHorse
+	return [
+		c1?.source ? firstFrameBasis(c1) : followingBasis(row, input?.aspect_ratio),
+		c1?.happyHorse
 			? `${c1.source} documents starting frames from 2:5 to 5:2 at ${tier}.`
-			: `At ${tier}, Siluet expects a starting frame between ${shape.label} to fit.`;
-		return [
-			firstFrameBasis(c1),
-			c1.provider ? null : "Poyo.ai has yet to confirm the same output dimensions for its route.",
-			range,
-			"1080p lacks a qualified starting-frame range.",
-			galleryLimits,
-			frame
-				? `Siluet checked this starting frame: ${frame.width} × ${frame.height}.`
-				: "Siluet sends the frame link without opening it.",
-			staysWithPoyo,
-		]
-			.filter(Boolean)
-			.join(" ");
-	}
-	const ratio = typeof input?.aspect_ratio === "string" && /^\d+:\d+$/.test(input.aspect_ratio);
-	// An `auto` or `adaptive` that only the model maker's pages tie to the frame is their claim.
-	const vendor =
-		typeof input?.aspect_ratio === "string" &&
-		!!followingRecord(row.key.model, row.key.operation)?.autoSources;
-	const first = ratio
-		? "Poyo.ai does not say whether the ratio or the starting frame sets this clip's shape."
-		: vendor
-			? "The model maker's documentation says this value follows the starting frame; Poyo.ai does not say so."
-			: "Framing follows the starting frame.";
-	return `${first} Gallery saves clips up to ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} px. At ${tier}, Siluet expects a starting frame between ${shape.label} to fit, but Poyo.ai does not state image-mode frame sizes. ${frame ? `Siluet checked this starting frame: ${frame.width} × ${frame.height}.` : "Siluet does not open frame links, so it cannot check this one."} A clip Poyo.ai returns larger is still charged and stays with Poyo.ai.`;
+			: `At ${tier}, Siluet recommends a starting frame between ${shape.label}.`,
+		c1 && "1080p lacks a qualified starting-frame range.",
+		startingFrame(frame),
+		galleryLimits,
+		staysWithPoyo,
+	]
+		.filter(Boolean)
+		.join(" ");
 }
 
-/**
- * The maker's expected frame or a named host's ceiling.
- */
-export function hostBoundStatement(
+export function statedFrameDetails({ width, height }: Frame, sources: readonly FrameSource[]) {
+	const details: string[] = [];
+	const names = new Set<string>();
+	for (const source of sources) {
+		if ("measuredAt" in source) {
+			details.push(`Siluet measured ${width} × ${height} pixels on one clip.`);
+			continue;
+		}
+		const attribution = publisher(source);
+		if (attribution) names.add(attribution);
+	}
+	if (names.size)
+		details.push(
+			`${[...names].join(" and ")} ${names.size === 1 ? "lists" : "list"} ${width} × ${height} pixels for this setting.`,
+		);
+	if (names.has("Black Forest Labs") && !names.has("Poyo.ai"))
+		details.push("Poyo.ai may return a different size.");
+	return details;
+}
+
+/** A documented ceiling is not an output size. Never display a frame inferred from a tier. */
+export function documentedFrame(
 	row: Pick<VideoQueueRow, "key" | "cells">,
 	input?: Readonly<Record<string, unknown>>,
+	frame?: CheckedFrame,
 ) {
-	const fluxStart =
-		row.key.model === "flux-3.1/image-to-video" && row.key.operation === "first-frame-to-video";
-	if (row.key.operation !== "text-to-video" && !fluxStart) return null;
-	const verdict = inputVerdict(row, input);
-	if (
-		verdict.state === "offered" &&
-		verdict.basis.kind === "stated" &&
-		(fluxStart ||
-			row.key.model === "flux-3.1/text-to-video" ||
-			row.key.model === "flux-3.1-fast/text-to-video")
-	) {
-		const mapping = fluxStart
-			? `Siluet uses the ${input?.resolution === "720p" ? "hd" : "fhd"} dimensions for Poyo.ai’s ${input?.resolution} tier. `
-			: "";
-		return `${mapping}Black Forest Labs lists ${verdict.frame.width} × ${verdict.frame.height} pixels for this setting. Poyo.ai may return a different size. ${galleryLimits} ${staysWithPoyo}`;
+	const frames = isFrameOperation(row.key.operation);
+	if (row.key.operation !== "text-to-video" && !frames) return null;
+	const details: string[] = [];
+	if (frames) {
+		details.push("Poyo.ai uses the selected ratio for this clip.", startingFrame(frame));
 	}
-	if (verdict.state !== "offered" || verdict.basis.kind !== "bound" || !verdict.basis.host)
-		return null;
-	return `Poyo.ai does not state this model's frame size. ${verdict.basis.host}, which serves the same model under its name, documents its clips within ${ceiling(verdict.frame)}. ${galleryLimits} ${staysWithPoyo}`;
+	const verdict = inputVerdict(row, input);
+	if (verdict.state === "offered") {
+		const { basis } = verdict;
+		if (basis.kind === "stated") {
+			if (row.key.model === "flux-3.1/image-to-video")
+				details.push(
+					`Siluet uses the ${input?.resolution === "720p" ? "hd" : "fhd"} dimensions for Poyo.ai’s ${input?.resolution} tier.`,
+				);
+			details.push(...statedFrameDetails(verdict.frame, basis.sources));
+		} else if (basis.kind === "bound" && basis.host) {
+			details.push(
+				`${basis.host}, which serves the same model under its name, documents its clips within ${ceiling(verdict.frame)}.`,
+			);
+		} else if (basis.kind === "bound") {
+			// Only these sources in frames/bounds.ts list pixel sizes. Other bounds come from tier labels.
+			const maker = basis.sources
+				.map(publisher)
+				.find((name) => name === "Runway" || name === "BytePlus" || name === "Alibaba Cloud");
+			if (maker) details.push(`${maker} lists frames up to ${ceiling(verdict.frame)}.`);
+		} else if (basis.kind === "explicit") {
+			details.push("Poyo.ai takes the selected pixel dimensions directly.");
+		}
+	}
+	return details.length ? [...details, galleryLimits, staysWithPoyo].join(" ") : null;
 }
+
+function publisher(source: { readonly url: string }) {
+	return publishers[new URL(source.url).hostname];
+}
+
+const publishers: Readonly<Record<string, string | undefined>> = {
+	"www.alibabacloud.com": "Alibaba Cloud",
+	"docs.bfl.ml": "Black Forest Labs",
+	"docs.byteplus.com": "BytePlus",
+	"docs.poyo.ai": "Poyo.ai",
+	"poyo.ai": "Poyo.ai",
+	"docs.ltx.io": "Lightricks",
+	"docs.dev.runwayml.com": "Runway",
+};

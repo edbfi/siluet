@@ -16,6 +16,7 @@ import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import { loadSavedVideo } from "./saved-video-playback";
 import { test } from "./studio-test";
+import { expectVideoOutput } from "./video-output";
 
 const model = "kling-v3";
 const taskId = check.acknowledgement.body.id;
@@ -156,6 +157,7 @@ test("ToAPIs kling-v3 queues one text-to-video task on its legacy reply and reop
 			client_business_id: "[Siluet assigns a correlation ID at Queue]",
 		});
 		const panel = page.getByRole("region", { name: "Review", exact: true });
+		await expectVideoOutput(panel, `Mode ${body.mode} · ${body.aspect_ratio}`);
 		for (const sentence of [openAbsent, count, container, modes])
 			await expect(panel.getByText(sentence, { exact: false })).toBeVisible();
 		await expect(panel.getByText(/no lookup for this request/)).toHaveCount(0);

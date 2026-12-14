@@ -21,7 +21,7 @@ import { type PoyoVideoAccess, poyoAccessMessage } from "../../../providers/vide
 import { requiresAcknowledgement } from "../../../queue/acknowledgement";
 import { statements } from "../../../queue/derived-video";
 import type { derivedVideoWording } from "../../../queue/derived-video/review";
-import type { DerivedVideoWording } from "../../../queue/derived-video/review/common";
+import type { CheckedFrame, DerivedVideoWording } from "../../../queue/derived-video/review/common";
 import { closedAbsentProblem } from "../../../queue/video";
 import { signedSlots } from "../../accepted-binding";
 import { matchesCleaning } from "../../staged-files";
@@ -29,7 +29,6 @@ import {
 	frameDisclosure,
 	frameTypedSlots,
 	type StagedVideoRequest,
-	shapeTier,
 	sharedFrames,
 	startSize,
 	withStages,
@@ -60,7 +59,7 @@ export function poyoReviewTerms(
 	function localVideoWording(
 		row: VideoQueueRow,
 		body: PoyoVideoBody,
-		frame?: { width: number; height: number },
+		frame?: CheckedFrame,
 		pendingFrame = false,
 	): DerivedVideoWording {
 		const wording = videoWording(row, body.input, frame);
@@ -162,7 +161,7 @@ export function poyoReviewTerms(
 		record: PoyoVideoAccess,
 	) {
 		const { row, body } = resolved;
-		const frame = shapeTier(row, body.input, live) ? startSize(live, modes) : undefined;
+		const frame = row.frames ? startSize(live, modes) : undefined;
 		const bound = localVideoWording(row, body, frame);
 		const current = videoTermsFor(
 			live,

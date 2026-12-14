@@ -339,18 +339,17 @@ describe("Review", () => {
 		// A link starting frame keeps G8's statement, even with a local ending frame outside the shape.
 		const linked = await review(body("h3-max", [link, end]));
 		expect((linked.wording as { framing: string }).framing).toContain(
-			"Siluet does not open frame links, so it cannot check this one.",
+			"Siluet sends linked frames without opening them.",
 		);
 		const start = await staged(2000, 3000, 3);
 		const local = await review(body("h3-max", [start, link]));
 		expect((local.wording as { framing: string }).framing).toContain(
 			"Siluet checked this starting frame: 2000 × 3000.",
 		);
-		expect((local.wording as { framing: string }).framing).not.toContain(
-			"does not open frame links",
+		expect((local.wording as { framing: string }).framing).toContain(
+			"Siluet sends the ending frame link without opening it.",
 		);
-		// An explicit-ratio row states no framing and checks no shape: Seedance 2's first and last
-		// frames (Seedance 1.5 Pro's first frame until its retirement, 31c3c39).
+		// Explicit-ratio rows report the checked dimensions without imposing a shape gate.
 		const tall = await staged(1000, 4000, 4);
 		const seedance = await review(
 			body("seedance-2", [tall, link], {
@@ -361,7 +360,10 @@ describe("Review", () => {
 			}),
 		);
 		expect(seedance).toHaveProperty("token");
-		expect((seedance.wording as { framing: unknown }).framing).toBeNull();
+		expect(seedance.wording).toMatchObject({
+			selection: "Selected output · 480p · 16:9",
+			framing: expect.stringContaining("1000 × 4000"),
+		});
 	});
 
 	test("a frame over Siluet's upload limit answers 413 with its slot before anything is read", async () => {

@@ -425,15 +425,20 @@ test("pending starting frames defer dimensions and pending WAVs defer audio prop
 	await using api = await open();
 	const options = { duration: 10, resolution: "720p", aspect_ratio: "16:9", generate_audio: false };
 	const key = { ...h3LocalReferenceKey, operation: "first-frame-to-video" };
-	for (const operationKey of [key, miniLocalFrameKey]) {
+	const seedance = { ...key, model: "seedance-2", operation: "first-and-last-frame-to-video" };
+	for (const operationKey of [key, miniLocalFrameKey, seedance]) {
 		const request = {
 			...body(),
 			operationKey,
+			ratioChosen: true,
 			draft: {
 				model: operationKey.model,
 				operation: operationKey.operation,
 				prompt: "Meadow",
-				frames: [pending()],
+				frames:
+					operationKey === seedance
+						? [pending(), "https://images.example.com/end.png"]
+						: [pending()],
 				options: operationKey === key ? { duration: 5, resolution: "768p" } : options,
 			},
 		};

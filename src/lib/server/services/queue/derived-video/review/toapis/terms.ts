@@ -37,7 +37,7 @@ export function toapisWording(
 		save: saveDisclosure({ save: row.save ?? null }),
 		output: "ToAPIs returns one video. Gallery saves the verified MP4.",
 		access: toapisAccessNote,
-		framing: row.frames ? miniFrameStatement(input, frame) : null,
+		framing: row.frames ? miniFrameStatement(frame) : null,
 		references: null,
 		price: row.unpriced ?? null,
 		...(referenceKind && miniReferenceWording(row, referenceKind, input)),

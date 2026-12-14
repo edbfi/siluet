@@ -10,7 +10,7 @@ import { saveDisclosure } from "../../../../../../shared/video-studio/save-profi
 import { unknownVideoPriceAcceptance } from "../../../../../../shared/video-studio/seedance-review";
 import { wanGuidance, wanGuidanceModel } from "../../../../../../shared/video-studio/wan-guidance";
 import type { CheckedFrame, DerivedVideoWording } from "../common";
-import { framingStatement, hostBoundStatement } from "./frames";
+import { documentedFrame, framingStatement } from "./frames";
 import { referenceStatements } from "./references";
 
 const schemaSentence = `Options from Poyo.ai's schema dated ${videoQueueRevisionDate} (${videoQueueRevision.slice(0, 7)}).`;
@@ -60,7 +60,7 @@ export function poyoWording(
 		save: saveDisclosure({ save: row.save ?? null }),
 		output: row.outputNote ? `${videoOutputSentence} ${row.outputNote}` : videoOutputSentence,
 		access: poyoAccessNote,
-		framing: framingStatement(row, input, frame) ?? hostBoundStatement(row, input),
+		framing: framingStatement(row, input, frame) ?? documentedFrame(row, input, frame),
 		references: referenceStatements(row, input),
 		...(guidance && { acceptance: unknownVideoPriceAcceptance }),
 		price: guidance

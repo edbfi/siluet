@@ -475,10 +475,10 @@ describe("the framing statement", () => {
 		const wording = (resolution: string) =>
 			derivedVideoWording(row(), { ...settings, resolution }).framing;
 		expect(wording("768p")).toBe(
-			"Framing follows the starting frame. Gallery saves clips up to 1,920 px per edge and 2,073,600 px. At 768p, Siluet expects a starting frame between 2:5 and 5:2 to fit, but Poyo.ai does not state image-mode frame sizes. Siluet does not open frame links, so it cannot check this one. A clip Poyo.ai returns larger is still charged and stays with Poyo.ai.",
+			"Poyo.ai says framing follows the starting frame. At 768p, Siluet recommends a starting frame between 2:5 and 5:2. Siluet sends linked frames without opening them. Gallery saves clips up to 1,920 px per edge and 2,073,600 px. A clip outside Gallery's limits is still charged and stays with Poyo.ai.",
 		);
 		expect(wording("480p")).toContain(
-			"At 480p, Siluet expects a starting frame between 1:4 and 4:1",
+			"At 480p, Siluet recommends a starting frame between 1:4 and 4:1",
 		);
 		const at480 = await review({ options: { ...settings, resolution: "480p" } });
 		if (!("token" in at480)) throw new Error("No Review.");
@@ -630,7 +630,7 @@ describe("T5: the input-following rows without a ratio", () => {
 			"[Ending frame URL hidden]",
 		]);
 		expect(review.wording.framing).toContain(
-			"At 768p, Siluet expects a starting frame between 2:5 and 5:2",
+			"At 768p, Siluet recommends a starting frame between 2:5 and 5:2",
 		);
 	});
 });
@@ -668,11 +668,11 @@ describe("T6: the input-following rows with a ratio", () => {
 		};
 		const explicit = await reviewOf("16:9");
 		expect(explicit.wording.framing).toStartWith(
-			"Poyo.ai does not say whether the ratio or the starting frame sets this clip's shape. Gallery saves clips up to 1,920 px per edge and 2,073,600 px. At 720p, Siluet expects a starting frame between 3:8 and 8:3 to fit",
+			"Poyo.ai does not say whether the ratio or the starting frame sets this clip's shape. At 720p, Siluet recommends a starting frame between 3:8 and 8:3.",
 		);
 		expect(explicit.requiresAcknowledgement).toBe(true);
 		const auto = await reviewOf("auto");
-		expect(auto.wording.framing).toStartWith("Framing follows the starting frame.");
+		expect(auto.wording.framing).toStartWith("Poyo.ai says framing follows the starting frame.");
 		// The auto Review's token does not claim the 16:9 request: nothing is sent.
 		const click = parseDerivedVideoRequest(
 			{ ...ltx("16:9"), token: auto.token, acceptUnknown: true, acknowledgeD4: true },
@@ -709,6 +709,7 @@ describe("T7: the explicit-ratio rows", () => {
 		expect(reviewed.wording.framing).toContain("Black Forest Labs");
 		expect(reviewed.wording.framing).toContain("fhd dimensions for Poyo.ai’s 1080p");
 		expect(reviewed.wording.framing).toContain("1632 × 1216");
+		expect(reviewed.wording.framing).toContain("Poyo.ai may return a different size.");
 		const click = parseDerivedVideoRequest(
 			{ ...request(reviewed.token, draft), acceptUnknown: false },
 			"submit",
@@ -726,7 +727,7 @@ describe("T7: the explicit-ratio rows", () => {
 		expect(JSON.parse(job.contract ?? "{}")).not.toHaveProperty("frameAllowance");
 	});
 
-	test("both Gemini rows need the D4 acknowledgement; their Review binds no framing statement", async () => {
+	test("both Gemini rows bind the selected ratio and unchecked links alongside D4", async () => {
 		runtime = await open();
 		for (const model of ["gemini-omni-1.1-flash", "gemini-omni-1.2-flash"]) {
 			const key = { ...keyOf("first-and-last-frame-to-video"), model };
@@ -744,7 +745,8 @@ describe("T7: the explicit-ratio rows", () => {
 			const review = await runtime.queue.review("owner", parsed);
 			if (!("token" in review)) throw new Error(JSON.stringify(review));
 			expect(review.requiresAcknowledgement).toBe(true);
-			expect(review.wording.framing).toBeNull();
+			expect(review.wording.selection).toContain("16:9");
+			expect(review.wording.framing).toContain("Siluet sends linked frames without opening them.");
 			if (!("input" in review.preview)) throw new Error("Missing Poyo.ai request preview.");
 			expect(review.preview.input).toMatchObject({ aspect_ratio: "16:9" });
 		}
@@ -772,7 +774,7 @@ test.each([
 		expect(reviewed.requiresAcknowledgement).toBe(true);
 		expect(reviewed.quote).toMatchObject({ status: "known", perRequest: credits });
 		expect(reviewed.wording.framing).toStartWith(
-			"The model maker's documentation says this value follows the starting frame",
+			"BytePlus says adaptive follows the starting frame’s aspect ratio. Siluet assumes Poyo.ai’s auto works the same way.",
 		);
 		expect(reviewed.wording.framing).toContain(
 			resolution === "480p" ? "1:4 and 4:1" : "3:8 and 8:3",
@@ -886,7 +888,7 @@ describe("C1 first-frame Review and Queue", () => {
 		expect(reviewed.quote).toMatchObject({ status: "unknown" });
 		expect(reviewed.requiresConsent).toBe(true);
 		expect(reviewed.wording.framing).toContain("xAI documents that first-frame output follows");
-		expect(reviewed.wording.framing).toContain("Siluet sends the frame link without opening it.");
+		expect(reviewed.wording.framing).toContain("Siluet sends linked frames without opening them.");
 		for (const change of [
 			{ aspect_ratio: "auto" },
 			{ aspect_ratio: "adaptive" },
@@ -940,24 +942,26 @@ describe("C1 first-frame Review and Queue", () => {
 		expect(opened).toEqual([]);
 	});
 
-	test("an unused Happy Horse Review becomes stale on a framing or price change", async () => {
+	test("an unused Happy Horse Review becomes stale on a selection, framing or price change", async () => {
 		model = "happy-horse";
-		let changed = false;
+		let changed: "selection" | "framing" | undefined;
 		let pricing = true;
 		runtime = await open({
 			feeds: async () => (pricing ? current : {}),
 			wording: (row, input) => {
 				const base = derivedVideoWording(row, input);
-				return changed ? { ...base, framing: `${base.framing} Revised framing terms.` } : base;
+				return changed ? { ...base, [changed]: `${base[changed]} Revised terms.` } : base;
 			},
 		});
 		const reviewed = await review({ prompt: "" });
 		if (!("token" in reviewed)) throw new Error("No Review.");
 		const click = parseDerivedVideoRequest(request(reviewed.token, { prompt: "" }), "submit");
 		if (!click) throw new Error("Queue request did not parse.");
-		changed = true;
-		expect(await runtime.queue.submit("owner", click)).not.toHaveProperty("jobId");
-		changed = false;
+		for (const field of ["selection", "framing"] as const) {
+			changed = field;
+			expect(await runtime.queue.submit("owner", click)).not.toHaveProperty("jobId");
+		}
+		changed = undefined;
 		pricing = false;
 		expect(await runtime.queue.submit("owner", click)).not.toHaveProperty("jobId");
 		expect(posts).toEqual([]);

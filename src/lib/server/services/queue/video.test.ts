@@ -869,8 +869,11 @@ describe("Seedance keyframes", () => {
 				operation.roles.length,
 			),
 		);
-		expect(review.disclosures).toEqual(videoReviewDisclosures(operation));
-		expect(review.disclosures.slice(0, -1)).toEqual(keyframeDisclosures);
+		expect(review.disclosures).toEqual([
+			"Selected output · 720p · adaptive",
+			...videoReviewDisclosures(operation),
+		]);
+		expect(review.disclosures.slice(1, -1)).toEqual(keyframeDisclosures);
 		expect(review.blockers).toEqual([]);
 		expect(JSON.stringify(review)).not.toContain("X-Amz-Signature");
 	});
@@ -918,7 +921,7 @@ describe("Seedance keyframes", () => {
 		expect(sent[0]).toMatchObject({ provider: "toapis", body: live.body });
 		expect(await imageJobStore(db).get(result.jobId)).toMatchObject({
 			operation: "first-and-last-frame-to-video",
-			video_terms: JSON.stringify(videoReviewDisclosures(interpolate)),
+			video_terms: JSON.stringify(fresh.disclosures),
 		});
 		const rows = await durable();
 		for (const secret of ["X-Amz-Signature", "frames.example.com", "Drift"])

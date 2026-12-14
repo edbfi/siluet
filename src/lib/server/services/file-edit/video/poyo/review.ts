@@ -26,21 +26,22 @@ export function renewFrames(
 	const pendingStart =
 		pending && live.slots[0]?.kind === "file" && pending.handles.has(live.slots[0].stage.handle);
 	if (pending && live.uploads.length > 1) pending.unresolved.push("upload count");
-	if (pendingStart && tier) pending.unresolved.push("starting frame dimensions");
+	const pendingFrame = pendingStart && !!row.frames;
+	if (pendingFrame) pending.unresolved.push("starting frame dimensions");
 	if (
 		pendingStart &&
 		!pending.ratioChosen &&
 		videoRatioFor(row, resolved.options, { width: 1, height: 1 }) !== null
 	)
 		pending.unresolved.push("aspect ratio");
-	const frame = tier && !pendingStart ? startSize(live, modes) : undefined;
+	const frame = row.frames && !pendingStart ? startSize(live, modes) : undefined;
 	const shape = tier && frame ? frameShapeAnswer(row.key, tier, frame) : null;
 	if (shape) return shape;
 	const reviewed = withStages(
 		live,
 		modes.map(({ descriptor }) => descriptor),
 	);
-	return { reviewed, frame, pendingFrame: pendingStart && !!tier };
+	return { reviewed, frame, pendingFrame };
 }
 
 export function frameReviewPreview(

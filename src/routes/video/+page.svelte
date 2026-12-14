@@ -1154,7 +1154,7 @@ const frame = css({
 							? "Edit length follows the source clip. ToAPIs chooses the framing."
 							: roles.includes("reference_video")
 								? "Edit length and framing follow the source clip."
-								: "Framing follows the starting frame."}
+								: "BytePlus says the video keeps the starting frame’s aspect ratio."}
 					/>
 					{#if localMp4}
 						<Mp4Source

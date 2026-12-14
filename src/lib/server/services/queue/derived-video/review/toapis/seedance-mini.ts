@@ -19,15 +19,11 @@ export const miniMediaNotes = [
 	fallbackPriceDisclosure,
 ].join(" ");
 
-export function miniFrameStatement(
-	input?: Readonly<Record<string, unknown>>,
-	frame?: CheckedFrame,
-) {
-	const tier = input?.resolution;
+export function miniFrameStatement(frame?: CheckedFrame) {
 	const check = frame
 		? `Siluet checked the staged Starting frame at ${frame.width} × ${frame.height} px after accounting for its orientation.`
 		: "Siluet never opens frame links to check those properties.";
-	return `ToAPIs lists JPEG, PNG or WebP images up to 30 MB each, with aspect ratios from 2:5 to 5:2 and recommended dimensions of 300–6,000 px. ${check} ToAPIs does not say whether the selected ratio or the starting frame sets this clip's shape. At ${tier}, Siluet expects a starting frame within that shape range to produce a clip that fits Gallery's limits of ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels. Gallery checks the completed MP4. A larger billable clip stays with ToAPIs.`;
+	return `ToAPIs lists JPEG, PNG or WebP images up to 30 MB each, with aspect ratios from 2:5 to 5:2 and recommended dimensions of 300–6,000 px. ${check} ToAPIs does not say whether the selected ratio or the starting frame sets this clip's shape. Gallery checks the completed MP4 against its limits of ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels. A larger billable clip stays with ToAPIs.`;
 }
 
 const miniPageUrl = "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation";

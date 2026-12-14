@@ -57,6 +57,7 @@ import {
 } from "./contract";
 import { createQueueDrafts, type Editor, type QueueDrafts } from "./draft-queue";
 import { reviewSigner, tokenFormat } from "./review-signature";
+import { videoSelection } from "./video-selection";
 
 /**
  * The provider request of one claimed video job. Only ToAPIs has a correlation ID, and an
@@ -152,13 +153,16 @@ export async function createVideoQueue(
 		const flash = input.operation === flashEditOperation ? readFlashEditAdmission() : null;
 		const flashProvenance = flash && !flashEditEvidenceProblem(flash) ? flashEditProvenance : null;
 		const allowance = frameAllowance(input);
+		const selection = videoSelection(input.operation.key.operation, input.options);
 		const disclosures = flash
 			? flashProvenance
 				? [flashProvenance, ...input.disclosures]
 				: []
-			: allowance
-				? [...input.disclosures, h3WidescreenDisclosure]
-				: input.disclosures;
+			: [
+					...(selection ? [selection] : []),
+					...input.disclosures,
+					...(allowance ? [h3WidescreenDisclosure] : []),
+				];
 		const quote = estimateReviewPrice(
 			pricing,
 			{

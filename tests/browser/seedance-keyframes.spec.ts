@@ -11,6 +11,7 @@ import { claimOwner, connectProvider } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import { loadSavedVideo, seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
+import { expectVideoOutput } from "./video-output";
 
 // Two signed frames on one host. Nothing may read either URL.
 // A maximal 63-character DNS label: a long signed-storage host must still fit 320 px.
@@ -80,7 +81,9 @@ test("URL keyframes review by keyboard, queue once, save automatically and reope
 			await expect(page.getByRole("radio", { name: "Create video" })).toBeFocused();
 			await page.keyboard.press("ArrowRight");
 			await expect(page.getByRole("radio", { name: "Animate a still" })).toBeChecked();
-			await expect(page.getByText("Framing follows the starting frame.")).toBeVisible();
+			await expect(
+				page.getByText("BytePlus says the video keeps the starting frame’s aspect ratio."),
+			).toBeVisible();
 			await expect(page.getByRole("radio", { name: "16:9", exact: true })).toHaveCount(0);
 			await expect(endField).toHaveCount(0);
 			await page.keyboard.press("Tab");
@@ -90,6 +93,11 @@ test("URL keyframes review by keyboard, queue once, save automatically and reope
 			await expect(startField).toBeFocused();
 			await page.keyboard.type(start);
 			const one = await reviewed(page);
+			const panel = page.getByRole("region", { name: "Review", exact: true });
+			await expectVideoOutput(panel, "720p · adaptive");
+			await expect(panel).toContainText(
+				"ToAPIs requires adaptive framing. BytePlus says the video keeps the starting frame’s aspect ratio.",
+			);
 			expect(one.frames).toEqual([`Starting frame · ${frameHost}`]);
 			await expect(page.getByText("Animate a still · Seedance 2.5 · ToAPIs · MP4")).toBeVisible();
 			await expect(frameList.getByText(`Starting frame · ${frameHost}`)).toBeVisible();
@@ -116,6 +124,7 @@ test("URL keyframes review by keyboard, queue once, save automatically and reope
 			await page.keyboard.type(end);
 			await expect(review).toBeEnabled();
 			const two = await reviewed(page);
+			await expectVideoOutput(panel, "720p · adaptive");
 			expect(two.frames).toEqual([`Starting frame · ${frameHost}`, `Ending frame · ${frameHost}`]);
 			expect(two.blockers).toEqual([]);
 			await expect(page.getByText("One clip, zero retries, zero new uploads")).toBeVisible();

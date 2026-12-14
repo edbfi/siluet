@@ -25,7 +25,7 @@ export function happyWanWording(
 	const pixels = happyWanFrame(input);
 	const framing = [
 		pixels &&
-			`At ${pixels.cell.resolution} and ${pixels.cell.ratio}, Siluet expects ${count(pixels.width)} × ${count(pixels.height)} px.`,
+			`At ${pixels.cell.resolution} and ${pixels.cell.ratio}, ToAPIs lists ${count(pixels.width)} × ${count(pixels.height)} px.`,
 		row.frames &&
 			"ToAPIs recommends adaptive framing and shows no fixed-ratio frame example. A fixed ratio may crop or pad the input or produce a different frame that Gallery cannot save.",
 		row.frames &&

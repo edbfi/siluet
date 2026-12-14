@@ -31,6 +31,7 @@ export type VideoReview = BatchReview & {
 
 type DerivedWording = Pick<VideoReview, "acceptance" | "terms" | "evidence"> & {
 	samePath: string;
+	selection?: string;
 	routing?: string;
 	d4: string[];
 	save: string | null;
@@ -109,6 +110,7 @@ export function shownReview(
 		terms,
 		evidence,
 		disclosures: [
+			result.wording.selection,
 			samePath,
 			routing,
 			...rest,

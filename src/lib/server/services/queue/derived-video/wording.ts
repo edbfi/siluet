@@ -11,6 +11,7 @@ import type { ResolvedVideo } from "./rows";
 /** The statements a claim stores beside the job, as a shipped video job stores its disclosures. */
 export const statements = (bound: DerivedVideoWording) =>
 	[
+		bound.selection,
 		bound.samePath,
 		bound.routing,
 		...bound.d4,
@@ -41,7 +42,7 @@ function c2Wording(
 		...written,
 		samePath: settings,
 		routing:
-			"Expect a 1,920 × 1,080 MP4. Gallery checks HEVC Main 10 with limited-range BT.709 SDR or ordinary 8-bit AVC SDR, with optional AAC-LC audio. If your browser cannot play HEVC, download the original.",
+			"BytePlus and Runware list 1,920 × 1,080 for this setting. Gallery checks HEVC Main 10 with limited-range BT.709 SDR or ordinary 8-bit AVC SDR, with optional AAC-LC audio. If your browser cannot play HEVC, download the original.",
 		save: "Gallery saves up to 64 MiB and 30 seconds plus 1 second for rounding. Poyo.ai may charge for a result outside these limits or in an unsupported format.",
 	};
 }

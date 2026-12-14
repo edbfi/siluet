@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { videoQueueRowFor as poyoVideoQueueRowFor } from "../../../providers/poyo/video-queue";
 import { toapisVideoQueueRowFor } from "../../../providers/toapis/video-rows";
 import { derivedVideoWording } from "./review";
-import { framingStatement } from "./review/poyo/frames";
+import { framingStatement, statedFrameDetails } from "./review/poyo/frames";
 import { referenceStatements } from "./review/poyo/references";
 import { videoSamePathSentence } from "./review/poyo/terms";
 
@@ -45,7 +45,13 @@ test.each(["480p", "720p"])(
 	(resolution) => {
 		const frame = toapisVideoQueueRowFor({ ...key, operation: "first-frame-to-video" });
 		assert.ok(frame);
-		const wording = derivedVideoWording(frame, { resolution, aspect_ratio: "16:9" });
+		const wording = derivedVideoWording(
+			frame,
+			{ resolution, aspect_ratio: "16:9" },
+			resolution === "720p" ? { width: 300, height: 750 } : undefined,
+		);
+		if (resolution === "720p") expect(wording.framing).toContain("300 × 750");
+		expect(wording.framing).not.toMatch(/fits Gallery|1,280 × 720|expects a starting frame/);
 		expect(wording.routing).toContain("20 minutes per round");
 		expect(wording.routing).toContain("no video generation fee");
 		expect(wording.routing).toContain("refund only when billing confirms it");
@@ -56,7 +62,7 @@ test.each(["480p", "720p"])(
 		expect(wording.framing).toContain("2:5 to 5:2");
 		expect(wording.routing).toContain("optional verified likeness group");
 		expect(wording.framing).toContain("whether the selected ratio or the starting frame");
-		expect(wording.framing).toContain(`At ${resolution}`);
+		expect(wording.selection).toBe(`Selected output · ${resolution} · 16:9`);
 		expect(wording.framing).toContain("1,920 px per edge and 2,073,600 total pixels");
 		expect(wording.save).toContain("up to 15 seconds");
 		expect(wording.save).toContain("plus 1 second for container rounding");
@@ -171,12 +177,10 @@ test("Wan 3.0's adaptive framing is the model maker's claim; a Poyo.ai-quoted au
 			resolution: "720p",
 			aspect_ratio: "adaptive",
 		}),
-	).toStartWith(
-		"The model maker's documentation says this value follows the starting frame; Poyo.ai does not say so. Gallery saves clips",
-	);
+	).toStartWith("Alibaba Cloud says adaptive follows the starting frame's aspect ratio.");
 	expect(
 		framingStatement(row("ltx-2.5-fast"), { resolution: "720p", aspect_ratio: "auto" }),
-	).toStartWith("Framing follows the starting frame.");
+	).toStartWith("Poyo.ai says framing follows the starting frame.");
 });
 
 test("Wan 3.0's reference-mode ratio is the model maker's claim; H3 Max's own page needs no attribution", () => {
@@ -231,7 +235,7 @@ test("Seedance's reference ratios are Runway's and BytePlus' claim, and its labe
 	).toContain(`${attributed} BytePlus lists 1920 × 1080 pixels for this setting.`);
 });
 
-test("a text row sized only by a host names the host and its ceiling beside the Save limit", () => {
+test("text Review attributes published ceilings and omits sizes inferred from tier labels", () => {
 	const row = (model: string) => {
 		const found = poyoVideoQueueRowFor({
 			provider: "poyo",
@@ -252,13 +256,28 @@ test("a text row sized only by a host names the host and its ceiling beside the 
 		const wording = derivedVideoWording(row(model), { prompt: "a walk", ...input });
 		expect([model, wording.framing]).toEqual([
 			model,
-			`Poyo.ai does not state this model's frame size. ${host}, which serves the same model under its name, documents its clips within ${ceiling}. ${tail}`,
+			`${host}, which serves the same model under its name, documents its clips within ${ceiling}. ${tail}`,
 		]);
 		expect(wording.save).toContain("Gallery saves complete H.264/AAC MP4 files");
 	}
-	// A bound from the model maker's or Poyo.ai's own pages, and a label row, add no statement.
+	// A published list can bound all frames for the tier without predicting one output size.
+	for (const [model, input, maker, ceiling] of [
+		[
+			"wan2.6-text-to-video",
+			{ resolution: "1080p" },
+			"Alibaba Cloud",
+			"1,920 px per edge and 2,073,600 px",
+		],
+		["runway-gen-4.5", { aspect_ratio: "9:16" }, "Runway", "1,280 px per edge and 921,600 px"],
+		["seedance-1.0-pro", { resolution: "720p" }, "BytePlus", "1,504 px per edge and 962,560 px"],
+		["kling-3.0/pro", { aspect_ratio: "16:9" }, "Runway", "1,920 px per edge and 2,073,600 px"],
+	] as const) {
+		const wording = derivedVideoWording(row(model), input);
+		expect(wording.framing).toStartWith(`${maker} lists frames up to ${ceiling}.`);
+	}
+	// Tier labels alone do not establish pixel dimensions.
 	for (const [model, input] of [
-		["kling-3.0/pro", { aspect_ratio: "16:9" }],
+		["kling-3.0-turbo/pro", { aspect_ratio: "16:9" }],
 		["kling-2.6", { aspect_ratio: "16:9" }],
 		["wan3.0-text-to-video", { resolution: "720p", ratio: "16:9" }],
 	] as const)
@@ -307,4 +326,55 @@ test("a row whose WebM example hold lifted binds what its documentation and chec
 	expect(output("veo3.1-lite")).toBe(
 		"Poyo.ai returns one video for this request. Gallery saves it only as a complete MP4 file.",
 	);
+});
+
+test.each([
+	["kling-v3", { mode: "pro", aspect_ratio: "9:16" }, "Mode pro · 9:16"],
+	["seedance-2-ext", { size: "4:3", resolution: "720p" }, "720p · 4:3"],
+	["wan3.0-video", { resolution: "480p", ratio: "4:3" }, "480p · 4:3"],
+	["wan2.6", { size: "1280*720" }, "1280 × 720 px"],
+] as const)(
+	"Review binds the selected output on %s without using the request preview",
+	(model, input, summary) => {
+		const row = toapisVideoQueueRowFor({ ...key, model, operation: "text-to-video" });
+		assert.ok(row);
+		expect(derivedVideoWording(row, input).selection).toBe(`Selected output · ${summary}`);
+	},
+);
+
+test.each([
+	["wan2.5-text-to-video", { aspect_ratio: "1920*1080" }, "1920 × 1080 px", "Poyo.ai"],
+	[
+		"magi-2",
+		{ resolution: "1080p", aspect_ratio: "9:16" },
+		"1080p · 9:16",
+		"Poyo.ai lists 1080 × 1920",
+	],
+	[
+		"seedance-2",
+		{ resolution: "1080p", aspect_ratio: "16:9" },
+		"1080p · 16:9",
+		"BytePlus lists 1920 × 1080",
+	],
+] as const)(
+	"Review separates the selected output from published or measured evidence on %s",
+	(model, input, summary, source) => {
+		const row = poyoVideoQueueRowFor({
+			provider: "poyo",
+			model,
+			route: "POST /api/generate/submit",
+			operation: "text-to-video",
+		});
+		assert.ok(row);
+		const wording = derivedVideoWording(row, input);
+		expect(wording.selection).toBe(`Selected output · ${summary}`);
+		expect(wording.framing).toContain(source);
+	},
+);
+
+test("Review identifies a measured frame as one observation", () => {
+	const source = { clip: "sample.mp4", measuredAt: "2026-12-10", moovSha256: "1".repeat(64) };
+	expect(statedFrameDetails({ width: 1280, height: 704 }, [source])).toEqual([
+		"Siluet measured 1280 × 704 pixels on one clip.",
+	]);
 });
