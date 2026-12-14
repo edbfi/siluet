@@ -9,9 +9,7 @@ import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import { loadSavedVideo, playAfterSeek, seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
-
-const build = process.env.SILUET_TOAPIS_VIDEO_FIXTURE_BUILD;
-test.skip(!build, "Muse Video is held. Run the isolated ToAPIs video fixture build.");
+import { expectVideoOutput } from "./video-output";
 
 const model = "muse-video";
 const key = providerFixtureKeys.restricted;
@@ -104,8 +102,16 @@ async function reviewRequest(page: Page, references?: string[]) {
 	};
 	const panel = page.getByRole("region", { name: "Review", exact: true });
 	await expect(panel).toContainText("ToAPIs does not document disable_nsfw");
+	await expect(panel).toContainText(references ? "Standard Seedance 2 Mini" : "Seedance 2.5");
+	await expect(panel).toContainText("Muse Video was not tested individually against ToAPIs");
+	await expect(panel).toContainText("2026-12-13");
+	await expect(panel).toContainText("bf1cf11");
 	await expect(panel).toContainText("metadata.nsfw_check");
 	await expect(panel).toContainText("metadata.language");
+	if (references) await expect(panel).toContainText("720p · 3:2 · 3 reference images.");
+	else await expectVideoOutput(panel, "720p · 16:9");
+	await expect(panel).not.toContainText(/Siluet expects|exact pixel sizes|\d+ × \d+/);
+	await expect(panel).toContainText("64 MiB, 1,920 px per edge and 2,073,600 total pixels");
 	await expect(panel).toContainText("Gallery saves complete H.264/AAC MP4 files up to 10 seconds");
 	const consent = panel.getByRole("checkbox", { name: "I accept the unknown total charge." });
 	const queue = panel.getByRole("button", { name: "Queue 1 request" });
@@ -133,7 +139,7 @@ test("Muse Video reviews text, then saves one ordered reference request and reop
 	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
 	try {
 		await mkdir(directory, { mode: 0o700 });
-		server = await startStudio(directory, "0", false, env, build);
+		server = await startStudio(directory, "0", false, env);
 		const { origin, port } = server.origin;
 		await page.route("**/*", (route) => {
 			const url = route.request().url();
@@ -245,7 +251,7 @@ test("Muse Video reviews text, then saves one ordered reference request and reop
 
 		const outbound = provider.requests.length;
 		provider.goOffline();
-		server = await startStudio(directory, port, false, env, build);
+		server = await startStudio(directory, port, false, env);
 		await page.goto(origin + gallery);
 		ownerRequest(page).reset();
 		const replay = await submit(accepted);

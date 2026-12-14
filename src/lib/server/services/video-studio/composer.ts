@@ -5,6 +5,7 @@ import {
 	firstFrameShapeLimit,
 } from "#lib/server/providers/poyo/catalog/frames/first-frame.ts";
 import { flashEditAdmission, flashEditBlocker } from "#lib/server/providers/toapis/flash-edit.ts";
+import { museCandidates, museEvidenceProblem } from "#lib/server/providers/toapis/video/muse.ts";
 import {
 	localFlashMp4Qualified,
 	localMiniMp4Qualified,
@@ -15,6 +16,7 @@ import { extensionHolds } from "#lib/server/services/video-studio/extension-hold
 import {
 	parsePickerToken,
 	queuedVideoChoices,
+	type ReviewOnlyRow,
 	reviewOnlyVideoRows,
 } from "#lib/shared/media-catalog/picker.ts";
 import type { VideoQueueOperation } from "#lib/shared/media-catalog/queue-row.ts";
@@ -112,6 +114,22 @@ const routes = ledger.families
 		),
 	}));
 
+// The two Muse modes share all four source pins. Keep the compact descriptors
+// for Review, but do not advertise Queue while those sources need review.
+function museHold(): ReviewOnlyRow | undefined {
+	for (const row of museCandidates) {
+		const reason = museEvidenceProblem(row);
+		if (reason)
+			return {
+				provider: row.key.provider,
+				model: row.key.model,
+				media: "video",
+				operations: museCandidates.map(({ key }) => key.operation),
+				reason: reason.replace(/\.$/, ""),
+			};
+	}
+}
+
 /** Select the requested model on the server and send only the compact projections to the page. */
 export function prepareVideoComposer(
 	{ poyoVideoComposer, toapisVideoComposer, videoComposerRows }: typeof videoQueue,
@@ -124,21 +142,27 @@ export function prepareVideoComposer(
 			key.model === (selected?.model ?? requested) &&
 			(!selected || key.provider === selected.provider),
 	);
+	const held = museHold();
+	const selectedHold =
+		held && selected?.provider === held.provider && selected.model === held.model
+			? held
+			: undefined;
 	const initialDerived =
-		selected && !initialReleased
+		selected && !initialReleased && !selectedHold
 			? videoComposerRows.find(
 					({ key }) => key.provider === selected.provider && key.model === selected.model,
 				)?.key
 			: undefined;
 	const initialReviewOnly =
-		!initialReleased && !initialDerived
+		selectedHold ??
+		(!initialReleased && !initialDerived
 			? reviewRows.find(
 					({ provider, model, operations }) =>
 						provider === (selected?.provider ?? "poyo") &&
 						model === (selected?.model ?? requested) &&
 						operations.includes("video-extension"),
 				)
-			: undefined;
+			: undefined);
 	return {
 		operationNames,
 		referenceHints,
@@ -174,13 +198,17 @@ export function prepareVideoComposer(
 		initialModel: initialReleased?.key ?? seedanceOperation.key,
 		initialDerived,
 		initialReviewOnly,
-		queueVideoModels: videoChoices,
+		queueVideoModels: held
+			? videoChoices.filter(
+					({ provider, model }) => provider !== held.provider || model !== held.model,
+				)
+			: videoChoices,
 		// Serve each compact composer projection with the authenticated Video page.
 		poyoVideoComposer,
 		toapisVideoComposer,
 		poyoSeedance,
 		extensionHolds,
 		firstFrameGuidance,
-		reviewOnlyVideoRows: reviewRows,
+		reviewOnlyVideoRows: held ? [...reviewRows, held] : reviewRows,
 	};
 }

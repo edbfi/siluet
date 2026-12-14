@@ -3,6 +3,7 @@ import { videoPromptBytes } from "../video-studio/prompt-limit";
 import { frameOperations, operationRoles } from "./frame-roles";
 import { hailuoTextRows } from "./hailuo";
 import { happyWanComposers } from "./happywan";
+import { museComposers } from "./muse";
 import type { VideoComposerRow } from "./queue-row";
 import { miniSeedLimits, miniTextKey, miniVideoReferenceLimits } from "./toapis-mini";
 
@@ -600,4 +601,8 @@ export const toapisBaseVideoRows = [
 	kling4Flash,
 ] as const satisfies readonly VideoComposerRow[];
 
-export const toapisVideoRows = [...toapisBaseVideoRows, ...happyWanComposers] as const;
+export const toapisVideoRows = [
+	...toapisBaseVideoRows,
+	...happyWanComposers,
+	...museComposers,
+] as const;

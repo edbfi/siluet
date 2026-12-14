@@ -1,4 +1,5 @@
 import ledger from "../../../../docs/media-catalog.v1.json";
+import { errorGuide } from "../../../../src/lib/server/providers/toapis/error-guide";
 import {
 	seedancePricingGuide,
 	videoUploadGuide,
@@ -54,6 +55,12 @@ export function toapisWatchedPages() {
 			url: videoStatusGuide.url,
 			sha256: videoStatusGuide.sha256,
 			note: "video task envelope, status and result URLs, and the count notes' one-output reading",
+		},
+		{
+			kind: "toapis-guide",
+			url: errorGuide.url,
+			sha256: errorGuide.sha256,
+			note: "Muse Video media-reference refusals",
 		},
 		{
 			kind: "toapis-guide",

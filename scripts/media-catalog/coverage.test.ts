@@ -728,7 +728,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 - // Four text auto holds. Frame and reference keys each replace three unknowns with two auto holds.
 			2 + // MAGI-2 covers reference mode and its ratio.
 			1 + // Hailuo 02’s refused 512P at 6 s.
-			1, // The Flash edit has no documented prompt limit.
+			1 + // The Flash edit has no documented prompt limit.
+			3, // Muse Video holds both prompt bounds and the omitted reference ratio.
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -857,7 +858,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			4 + // Two Hailuo keys leave pending. Six nested controls join.
 			4 + // The Flash edit adds five pending inputs and leaves the pending keys.
 			18 - // HappyWan replaces six pending keys with smart duration and three adaptive tiers each.
-			2, // Muse Image text and edit are covered.
+			2 + // Muse Image text and edit are covered.
+			2, // Muse Video replaces two pending keys with four nested metadata fields.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -965,7 +967,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			6 + // MAGI-2 covers seven items and holds 21:9 on references.
 			5 + // Hailuo adds four net pending items and one refused pair.
 			7 + // The Flash edit adds four net pending items, two Gallery holds and one prompt gap.
-			48, // HappyWan replaces six pending keys with 54 held options.
+			48 + // HappyWan replaces six pending keys with 54 held options.
+			5, // Muse Video replaces two pending keys with seven held options.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1301,7 +1304,7 @@ test("the expanded operation keys partition into engine slices, Phase 3 and evid
 	expect(toapisText.filter(({ slice }) => slice !== "G10a")).toHaveLength(2);
 });
 
-test("Muse Image, Seedream Lite and ordinary Pro Global operations queue among the December 12 ToAPIs placements", () => {
+test("the December 12 ToAPIs placements retain their per-operation holds", () => {
 	const image = ["text-to-image", "reference-image-edit"];
 	const placements: Record<string, string[]> = {
 		"doubao-seedream-5-0-lite": [...image, "sequential-image-set"],
@@ -1318,6 +1321,7 @@ test("Muse Image, Seedream Lite and ordinary Pro Global operations queue among t
 	for (const [model, operations] of Object.entries(placements)) {
 		const covered = (operation: string) =>
 			model === "muse-image" ||
+			model === "muse-video" ||
 			model === "doubao-seedream-5-0-lite" ||
 			(model === "doubao-seedream-5-0-pro-global" && image.includes(operation));
 		const route = operations.includes("text-to-image")
@@ -1338,9 +1342,12 @@ test("Muse Image, Seedream Lite and ordinary Pro Global operations queue among t
 				.filter(({ key }) => key?.provider === "toapis" && key.model === model)
 				.map(({ kind, key }) => [kind, key?.operation]),
 		).toEqual(
-			model === "muse-image"
-				? []
-				: operations.map((operation) => [covered(operation) ? "C" : "A", operation]),
+			operations
+				.filter(
+					(operation) =>
+						model !== "muse-image" && (model !== "muse-video" || operation !== "text-to-video"),
+				)
+				.map((operation) => [covered(operation) ? "C" : "A", operation]),
 		);
 	}
 });
@@ -1586,7 +1593,7 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// notes, and Kling O3 4K's reference key, pending on no offered cell (+3).
 	// Four ToAPIs Nano Banana 3 keys become contract-covered. C1 leaves Wan 2.5 pending.
 	// Poyo.ai’s frame roles clear both Seedance 2.5 keys (−2).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(358);
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(356);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -1853,7 +1860,7 @@ test("from T7 the projected text-to-video keys and their offered options are con
 	// Standard and Pro and Hailuo 02. Wan 2.2 Fast and Flux 3.1 add three text keys.
 	const contractText = contractOptions(rows).filter(({ key }) => key.operation === "text-to-video");
 	// Hailuo 2.3 follows verified 02.
-	expect(contractText).toHaveLength(58);
+	expect(contractText).toHaveLength(59);
 	expect(
 		contractText.filter(({ key }) => key.provider === "toapis").map(({ key }) => key.model),
 	).toEqual([
@@ -1875,6 +1882,7 @@ test("from T7 the projected text-to-video keys and their offered options are con
 		"kling-4.0",
 		"kling-4.0-flash",
 		"happywan-prime",
+		"muse-video",
 	]);
 	const items = (model: string) =>
 		result.items.filter((item) => item.model === model && item.operation === "text-to-video");
@@ -2746,12 +2754,12 @@ test("the release count increases when either G6b registration is removed", () =
 	// G14c qualifies five text cells (envelope −5).
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1565,
+		pending: 1567,
 		envelope: 160,
-		withoutPath: 683,
-		total: 2408,
+		withoutPath: 686,
+		total: 2413,
 	});
-	// Of 749 keys, 292 can queue, 20 are provider-unsupported and 44 are listed gaps.
+	// Of 749 keys, 294 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
 	// G11c moves the image-and-audio key from A to one C and one D.
@@ -2841,9 +2849,9 @@ test("the release count increases when either G6b registration is removed", () =
 	// M2 covers Standard with AAC-LC. M3 closes local reference MP4 on Mini.
 	// The measured Flash edit moves one A to C and D. Public Flash links stay held.
 	// HappyWan moves six keys from A to C and D.
-	// Muse Image covers both keys without adding C or D.
-	expect(result.tagBlocking).toBe(608);
-	expect(result.blocking).toEqual({ A: 393, B: 11, "B-local": 0, C: 106, D: 98, E: 0 });
+	// Muse removes four A items and adds one C item.
+	expect(result.tagBlocking).toBe(607);
+	expect(result.blocking).toEqual({ A: 391, B: 11, "B-local": 0, C: 107, D: 98, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -2934,9 +2942,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 160,
-		pending: 1570,
-		withoutPath: 683,
-		total: 2413,
+		pending: 1572,
+		withoutPath: 686,
+		total: 2418,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3865,7 +3873,7 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		// Lite leaves web search pending on all three operations (+3).
 		// Gemini Omni Flash keeps every explicit duration and lists omission as gap 3 (−1).
 		// Hailuo 02 keeps the refused 512P at 6 s setting (+1). The Flash edit holds public links (+1).
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(67);
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(68);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -4229,7 +4237,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 44, contract-covered 248, pending 358, unsupported 20, unknown 79.",
+		"Keys: verified 44, contract-covered 250, pending 356, unsupported 20, unknown 79.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4287,7 +4295,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3242 (Poyo.ai 2155, ToAPIs 1087); verified 193, contract-covered 1078, pending 1367, unsupported 0, unknown 604.",
+		"3256 (Poyo.ai 2155, ToAPIs 1101); verified 193, contract-covered 1085, pending 1371, unsupported 0, unknown 607.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -4479,17 +4487,14 @@ describe("G11a admission review", () => {
 				key.operation === "text-to-video" &&
 				keyItem(key.model, key.operation)?.slice === "G11a",
 		);
-		// Muse Video awaits origin reconciliation and MAGI-2 still needs a descriptor.
+		// Muse Video leaves A. MAGI-2 still needs a descriptor.
 		// Both Hailuo text keys now have documented tier choices.
-		expect(held).toHaveLength(18);
+		expect(held).toHaveLength(17);
 		// Each names its first missing fact.
 		for (const { key } of held)
 			expect(keyItem(key?.model ?? "", "text-to-video")?.reason).toMatch(
 				/^G11a; first missing fact: (availability|request|acknowledgement|recovery|status route|count|container|frames): /,
 			);
-		expect(keyItem("muse-video", "text-to-video")?.reason).toContain(
-			"request: offline descriptor only",
-		);
 		expect(keyItem("magi-2", "text-to-video")?.reason).toBe(
 			"G11a; first missing fact: request: no descriptor types the page's fields",
 		);
@@ -4522,6 +4527,27 @@ describe("G11a admission review", () => {
 		}
 		expect(tagKinds("MiniMax-Hailuo-02", "first-and-last-frame-to-video")).toEqual(["A"]);
 		expect(tagKinds("MiniMax-Hailuo-2.3-Fast", "first-frame-to-video")).toEqual(["A"]);
+	});
+
+	test("Muse Video holds nested metadata and implicit reference framing", () => {
+		for (const operation of ["text-to-video", "image-reference-to-video"]) {
+			const options = result.items.filter(
+				(item) =>
+					item.provider === "toapis" &&
+					item.model === "muse-video" &&
+					item.operation === operation &&
+					item.option,
+			);
+			expect(
+				options
+					.filter((item) => item.state === "pending")
+					.map((item) => item.option)
+					.sort(),
+			).toEqual(["metadata.language", "metadata.nsfw_check"]);
+			expect(options.filter((item) => item.question === 11).map((item) => item.option)).toEqual(
+				operation === "text-to-video" ? [] : ["aspect_ratio"],
+			);
+		}
 	});
 
 	test("HappyWan moves six keys from A to C and D with public links only", () => {
@@ -4774,7 +4800,7 @@ describe("G11a admission review", () => {
 		).toEqual(["A", "A", "A"]);
 		// The three Wan text keys, the other eight rule 3 keys, batch 2's six and both Kling 4.0 keys bind the
 		// same status guide through their count or container notes, so they join A too.
-		// The same guide binds all four Wan frame keys, both Hailuo text keys and six HappyWan keys.
+		// The same guide binds all four Wan frame keys, both Hailuo text keys and six HappyWan keys. Both Muse Video keys use it too.
 		// The measured Flash edit also depends on the status guide.
 		expect(staleResult.tag).toContainEqual(
 			expect.objectContaining({
@@ -4786,7 +4812,7 @@ describe("G11a admission review", () => {
 				}),
 			}),
 		);
-		expect(staleResult.blocking.A).toBe(result.blocking.A + 28 + 1 + 6);
+		expect(staleResult.blocking.A).toBe(result.blocking.A + 28 + 1 + 6 + 2);
 	});
 
 	test("only a row that fixes the last frame offers it", () => {

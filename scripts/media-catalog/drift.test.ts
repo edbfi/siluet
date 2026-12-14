@@ -826,6 +826,11 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		},
 		{
 			kind: "toapis-guide",
+			url: "https://docs.toapis.com/docs/en/api-reference/errors.md",
+			sha256: "73bdf2e2257cdfcbf1bad06ed16c5b53f17e95a9fe70c7c10bcec239b5c80e1a",
+		},
+		{
+			kind: "toapis-guide",
 			url: "https://docs.toapis.com/docs/en/api-reference/videos/seedance/pricing.md",
 			sha256: "aff1c62af52aa049a6e1f5bab6c605069e0cb3786dab7074fea74ae65ea3b630",
 		},

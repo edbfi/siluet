@@ -1,8 +1,13 @@
 import { videoPromptBytes } from "../video-studio/prompt-limit";
 import type { QueueCombination, VideoComposerRow } from "./queue-row";
 
-// Offline only. Neither key is part of the production composer projection.
 export const museCombinedMiB = 11;
+export const museImageReferences = {
+	min: 1,
+	max: 9,
+	order: { caveat: true },
+	httpsOnly: true,
+} as const;
 const operations = ["text-to-video", "image-reference-to-video"] as const;
 const route = "POST /v1/videos/generations";
 
@@ -42,7 +47,7 @@ export const museComposers = operations.map(
 			],
 			combinations,
 			...(operation === "image-reference-to-video" && {
-				references: { min: 1, max: 9, order: { caveat: true }, httpsOnly: true },
+				references: museImageReferences,
 			}),
 		}) as const satisfies VideoComposerRow,
 );
