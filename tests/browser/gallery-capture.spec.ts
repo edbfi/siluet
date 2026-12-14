@@ -8,7 +8,8 @@ import { rssUnit, runner } from "../../scripts/gallery/text-frame-measurement";
 import { createSeedreamDraft } from "../../src/lib/shared/image-studio/seedream";
 import { h3MaxOperation } from "../../src/lib/shared/media-catalog/registry";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
-import { providerFixtureKeys } from "../fixtures/provider-connections";
+import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
+import { writeReviewPricing } from "../fixtures/review-pricing";
 import { recordBrowserMemory } from "./browser-memory";
 import { startStudio } from "./built-studio";
 import { captureProvider, captureTrial } from "./gallery-capture-fixture";
@@ -37,6 +38,8 @@ async function queue(page: Page, origin: string, kind: "image" | "video") {
 		ownerRequest(page).post(`${origin}/${kind}/${path}`, { data, headers: { origin } });
 	const review = await (await post("review", input)).json();
 	expect(review.token).toBeTruthy();
+	if (kind === "image") expect(review.deliveryNotice).toContain("512 MiB for the original");
+	else expect(review).not.toHaveProperty("deliveryNotice");
 	const consent =
 		kind === "image" ? { acceptUnknown: review.requiresConsent } : { acceptTerms: true };
 	const queued = await post("queue", { ...input, ...consent, token: review.token });
@@ -51,6 +54,49 @@ async function digest(path: string) {
 	for await (const chunk of createReadStream(path)) hash.update(chunk);
 	return hash.digest("hex");
 }
+
+test("Seedream Review shows the signed delivery conditions beside the known price", async ({
+	page,
+}) => {
+	const directory = await createOwnerDirectory();
+	const cache = await createOwnerDirectory();
+	const provider = startProviderFixtures();
+	let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
+	try {
+		await writeReviewPricing(cache, 0);
+		studio = await startStudio(
+			directory,
+			"0",
+			false,
+			{ ...provider.env, XDG_CACHE_HOME: cache },
+			build,
+		);
+		const { origin } = studio.origin;
+		const outbound = await restrictToStudio(page, () => origin);
+		await claimOwner(page, studio, crypto.randomUUID());
+		await connectProvider(page, origin, "poyo", providerFixtureKeys.poyo);
+		await page.goto(`${origin}/image`);
+		await page.getByLabel("Prompt", { exact: true }).fill("Birds over a quiet lake.");
+		await page.getByRole("button", { name: "Review request", exact: true }).click();
+		const output = page.locator("[data-studio-expected-type]");
+		await expect(output).toContainText(
+			"Expect one 2K square PNG. Poyo.ai may charge even if Save fails.",
+		);
+		await expect(output).toContainText("512 MiB for each local export");
+		await expect(output).toContainText("512 MiB free");
+		await expect(output).toContainText("80 MiB and 20 megapixels");
+		await expect(output).toContainText("even if the preview is unavailable");
+		await expect(page.getByText("Estimated 7 Poyo.ai credits per request")).toBeVisible();
+		await expect(page.getByRole("button", { name: "Queue 1 request" })).toBeEnabled();
+		expect(provider.requests.map(({ path }) => path)).toEqual(["/poyo/balance"]);
+		expect(outbound).toEqual([]);
+	} finally {
+		await studio?.stop();
+		await provider.stop();
+		await rm(cache, { recursive: true, force: true });
+		await rm(directory, { recursive: true, force: true });
+	}
+});
 
 test("Jobs exports three unknown-length originals at the capture limit after restart without a key", async ({
 	page,

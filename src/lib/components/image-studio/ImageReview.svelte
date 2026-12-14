@@ -913,8 +913,8 @@ $effect(() => {
 						{/if}
 						{#if !positioned}
 							<p class={styles.note}>
-								Save records the type Gallery verifies: PNG, JPEG or still WebP. Any other type
-								stays in Jobs.
+								{current?.deliveryNotice ??
+									"Save records the type Gallery verifies: PNG, JPEG or still WebP. Any other type stays in Jobs."}
 							</p>
 						{/if}
 					{/if}

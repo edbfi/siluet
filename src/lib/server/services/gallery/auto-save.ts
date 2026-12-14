@@ -23,6 +23,7 @@ import { linksExpireAt } from "../jobs/result-window";
 import type { ResultDelivery, SaveRead } from "../jobs/tracking";
 import { contractC2Colour } from "../queue/c2-contract";
 import { contractFrameAllowance, contractReader, contractSetSave } from "../queue/contract";
+import { hasOriginalClaim } from "../queue/contracts/seedream-delivery";
 import { contractPositionedSave } from "../queue/positioned-contract";
 import { reviewSigner } from "../queue/review-signature";
 import { downloadVideo } from "../video-media/download";
@@ -281,6 +282,11 @@ export function createAutoSave(
 				else await settling(saves.expire(id, token, now()));
 				return true;
 			}
+			const reviewed = hasOriginalClaim(job);
+			if (reviewed) {
+				if (!(await captures?.permits(job))) throw new UnsupportedGalleryImage();
+				signal.throwIfAborted();
+			}
 			if (!delivery) {
 				const read = await readForSave(id);
 				signal.throwIfAborted();
@@ -308,6 +314,11 @@ export function createAutoSave(
 				else if (read.kind === "failed") await settling(saves.hold(id, token, "failed", now()));
 				if (read.kind !== "delivered") return true;
 				delivery = read.delivery;
+			}
+			// A Refresh handoff or a retained retry may predate this claim.
+			if (reviewed || "taskId" in delivery) {
+				if (!reviewed || !("taskId" in delivery) || delivery.taskId !== job.task_id)
+					throw new UnsupportedGalleryImage();
 			}
 			if (contract) {
 				if (!("set" in delivery)) throw new UnsupportedGalleryImage();
@@ -593,7 +604,7 @@ export function createAutoSave(
 		}
 		if (capturedSets)
 			for (const job of pendingSets) {
-				if (!ready(job.id)) continue;
+				if (!ready(job.id) || hasOriginalClaim(job)) continue;
 				const contract = setContract(job);
 				if (!contract) continue;
 				start(job, capturedSets.finish(job, contract, pendingRows));
@@ -603,24 +614,24 @@ export function createAutoSave(
 			if (!ready(row.job_id)) continue;
 			const job = await jobs.get(row.job_id);
 			if (job?.state !== "completed" || job.save_attempt || job.save_hold === "removed") continue;
-			const positioned = contractPositionedSave(job.contract, job);
-			if (
-				!positioned &&
-				(row.position !== 1 ||
-					job.save_due !== null ||
-					job.save_hold ||
-					job.operation === layerOperation ||
-					isKlingSet(job) ||
-					contractSetSave(job.contract))
-			)
-				continue;
-			const finish = positioned
-				? classifyLayer(installation, positioned, row, {
-						signal: shutdown.signal,
-						verification,
-					}).then(() => true)
-				: captures.finish(job, row);
-			start(job, finish);
+			// A sealed single must reach its own validator even if the contract now claims a set.
+			if (!hasOriginalClaim(job)) {
+				const positioned = contractPositionedSave(job.contract, job);
+				if (positioned) {
+					start(
+						job,
+						classifyLayer(installation, positioned, row, {
+							signal: shutdown.signal,
+							verification,
+						}).then(() => true),
+					);
+					return;
+				}
+				if (job.operation === layerOperation || isKlingSet(job) || contractSetSave(job.contract))
+					continue;
+			}
+			if (row.position !== 1 || job.save_due !== null || job.save_hold) continue;
+			start(job, captures.finish(job, row));
 			break;
 		}
 	}

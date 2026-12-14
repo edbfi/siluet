@@ -178,6 +178,7 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 		);
 		// Tracking hands each completed result to automatic Save after its read commits (D9).
 		const jobs = createJobTracking(installation, store, {
+			captureLimits,
 			commitUnreadable: files.commitUnreadable,
 			onDelivery: (id, delivery) => autoSave.deliver(id, delivery),
 		});
@@ -221,7 +222,7 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 			undefined,
 			undefined,
 			undefined,
-			{ inventory, record, prompts, drafts },
+			{ inventory, record, prompts, drafts, captureLimits },
 		);
 		const refusals = modelRefusals(installation);
 		let workers: Promise<void> | undefined;
