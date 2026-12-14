@@ -34,7 +34,7 @@ import { explicitRatios } from "./explicit-ratios";
 import { firstFrameFramingFor, firstFrameShape } from "./first-frame";
 import { followingRecord, inputFollowing } from "./input-following";
 import { statedFrames } from "./stated-frames";
-import { areaTiers, codecCells, codecReason, labelNotes, textAutoNotes } from "./tiers";
+import { codecCells, codecReason, labelNotes, textAutoNotes } from "./tiers";
 
 /** One cell's verdict: offered within the caps, held over them, a codec D6 refuses, or unknown. */
 export type CellVerdict =
@@ -144,7 +144,6 @@ export function cellVerdict(
 		stated = statedFrames,
 		bounds = frameBounds,
 		autoNotes = textAutoNotes,
-		areaTiers: areas = areaTiers,
 		following = inputFollowing,
 		firstFrames,
 		explicit: ratioNotes = explicitRatios,
@@ -274,11 +273,6 @@ export function cellVerdict(
 			return { state: "offered", frame: dimensions, basis };
 		return sized(dimensions, basis, label);
 	}
-	const area = areas.find(
-		(entry) =>
-			entry.model === model && lower(entry.tier) === lower(tier) && entry.ratios.includes(ratio),
-	);
-	if (area) return unknown(`${label}: ${area.reason}`);
 	const read = labelVerdict(tier, ratio, label);
 	if (read.state === "unknown") return read;
 	const note = labelNotes.find(

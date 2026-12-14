@@ -118,11 +118,12 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// ecfa180 rebinds Omni 1.1’s text contract to the narrower REST input.
 		// Wan 2.2 Fast, Flux 3.1 and Flux 3.1 Fast add their text contracts under G7 (f9086559… before).
 		// C2 changes the Seedance 2.5 text contract (94e9bf53… before).
+		// MAGI-2 now offers 1080p 4:3 and 3:4 alongside its other fixed settings.
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("082d4d826f0a2b778158a387a49d672382ff91c11fb4e6787fd9f3415b54674a");
+		).toBe("9a23505e98ddf6e535c315e80941c0110ff34230b57e249a4b54ea5a9789c4f6");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

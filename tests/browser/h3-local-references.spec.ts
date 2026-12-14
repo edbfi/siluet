@@ -94,7 +94,7 @@ test("H3 Max local reference uses its staged shape, requires current consent and
 		const ratio = page.getByRole("group", { name: "Aspect ratio" });
 		await expect(ratio.getByRole("radio", { name: "3:4", exact: false })).toBeChecked();
 		await tier.selectOption("1080p");
-		await expect(ratio.getByRole("radio", { name: "9:16", exact: false })).toBeChecked();
+		await expect(ratio.getByRole("radio", { name: "3:4", exact: false })).toBeChecked();
 		await expect(tier).toHaveValue("1080p");
 		await tier.selectOption("768p");
 		await ratio.getByRole("radio", { name: "16:9", exact: false }).check();

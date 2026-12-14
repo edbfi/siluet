@@ -102,7 +102,7 @@ export function shownReview(
 		frames: result.frames ?? [],
 		access: result.access,
 		acknowledgement,
-		// A reference request states its frame expectation, order and hint after the frame statement,
+		// A reference request states its tier, ratio, count, order and hint after the frame statement,
 		// and its unknown-price reason beside the consent (G8b).
 		price,
 		acceptance,

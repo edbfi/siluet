@@ -42,7 +42,6 @@ export function cellItems(
 
 /** Classify held and omitted cells against Gallery limits. */
 export function cellKind(key: Key, held: HeldCell): "C" | "D" {
-	// ToAPIs marks its area holds on the composer's own cells, including MiniMax-H3-Max.
 	if (held.state === "pending" && held.envelope) return "D";
 	const { resolution } = held.cell;
 	const rawRatio = cellRatio(held.cell);
@@ -50,7 +49,7 @@ export function cellKind(key: Key, held: HeldCell): "C" | "D" {
 		typeof resolution === "string" ? resolution.toLowerCase() : idTier(key.model)?.toLowerCase();
 	const raw = rawRatio === undefined ? undefined : String(rawRatio);
 	const ratio = key.provider === "poyo" ? poyoFrameRatio(key, raw) : raw;
-	if (key.provider === "poyo" && poyoFrameHeld(key, held, tier, ratio)) return "D";
+	if (key.provider === "poyo" && poyoFrameHeld(key, held, tier)) return "D";
 	if (tier === undefined || ratio === undefined) return "C";
 	if (["auto", "adaptive"].includes(ratio.toLowerCase()) && statedShape(tier) === null) return "D";
 	const frame = labelFrame(tier, ratio);

@@ -247,7 +247,7 @@ export function createVideoFileQueue(
 		const renewed = renewFrames(live, resolved, tier, result.reviewed, scope.pending);
 		if ("error" in renewed) return renewed;
 		const { reviewed, frame, pendingFrame } = renewed;
-		const bound = localVideoWording(live, row, body, frame, pendingFrame);
+		const bound = localVideoWording(row, body, frame, pendingFrame);
 		const blockers = videoBlockers(row, body, record);
 		const terms = videoTermsFor(
 			reviewed,

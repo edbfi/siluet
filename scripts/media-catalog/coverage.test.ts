@@ -13,11 +13,7 @@ import {
 } from "../../src/lib/shared/media-catalog/eligibility";
 import type { ToapisPage } from "../../src/lib/shared/media-catalog/toapis/descriptor";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
-import {
-	miniLocalFrameKey,
-	toapisVideoRows,
-} from "../../src/lib/shared/media-catalog/toapis-video-rows";
-import { cellRatio } from "../../src/lib/shared/video-studio/frame-geometry";
+import { miniLocalFrameKey } from "../../src/lib/shared/media-catalog/toapis-video-rows";
 import {
 	assignment,
 	type CoverageItem,
@@ -311,14 +307,14 @@ test("the tag-blocking count matches the ledger", () => {
 	// the stated text-mode frames over the caps on Flux 3's and LTX Fast's frame keys (8 each) and
 	// Seedance 2's first frame (3) are held with the envelope (+19). T7: Seedance 2's first and last
 	// frame reads its stated frames as text, three of them over the caps (+3).
-	// G8b T5: H3 Max's verified reference mode holds the same stated 1080p 21:9 frame (+1).
+	// G8b T5: H3 Max's reference mode holds 1080p 21:9 beyond the nominal edge limit (+1).
 	// G14a qualifies it on the text operation (−1). G14b qualifies both Seedance 2 text orientations (−2).
 	// G11c: Mini's image-and-audio key holds its returned last frame (+1). Seedance 1.0 Pro's text
 	// queues on its vendor bound and holds its 1080p over the caps (+1).
 	// G11a admission review: 2.5 flash holds MOV and its returned last frame (+2).
-	// The Wan 3.0 amendment: each Wan text key holds 1080p at 21:9, 16:9 and 9:16 (+6).
-	// Rule 3: grok-video-1.5 holds 1080p at 21:9 (+1), and MiniMax-H3-Max 1080P at 21:9, 4:3 and
-	// 3:4 (+3), happyhorse-1.1 1080P at 9:21 and 21:9 (+2), and Gemini Omni 1.1 4K (+2).
+	// Wan 3.0 holds 1080p at 21:9 on both text keys (+2).
+	// Rule 3 holds 21:9 on Grok and MiniMax-H3-Max (+1 each), 9:21 and 21:9 on
+	// happyhorse-1.1 (+2), and Gemini Omni 1.1’s 4K (+2).
 	// Batch 2: Kling v3 and v3 Omni hold 4k at each of three ratios (+6).
 	// Nano Banana 3's 8K, over the 20 MP JPEG limit, is held on its text, edit and mask keys (G13d, +3).
 	// MAGI-2's stated 1080p 21:9 frame, 2182 × 950, is over the caps (+1).
@@ -340,9 +336,9 @@ test("the tag-blocking count matches the ledger", () => {
 			1 +
 			1 +
 			2 +
-			6 +
+			2 +
 			1 +
-			3 +
+			1 +
 			2 +
 			2 +
 			6 +
@@ -386,8 +382,7 @@ test("the tag-blocking count matches the ledger", () => {
 		["gemini-nano-banana-3-official", "reference-image-edit", "quality", '"8K"', "G13d"],
 		["kling-image-4.0", "text-to-image", "resolution", '"8K"', "G13d"],
 		["kling-image-4.0", "reference-image-edit", "resolution", '"8K"', "G13d"],
-		// Rule 3 holds Gemini Omni 1.1's 4K, grok-video-1.5's 1080p at 21:9, and MiniMax-H3-Max's
-		// 1080P at 21:9, 4:3 and 3:4,
+		// Rule 3 holds Gemini Omni 1.1’s 4K and Grok’s and MiniMax-H3-Max’s 1080p at 21:9.
 		...['"4K" × "16:9"', '"4K" × "9:16"'].map((values) => [
 			"gemini-omni-1.1-flash-preview-official",
 			"text-to-video",
@@ -396,7 +391,6 @@ test("the tag-blocking count matches the ledger", () => {
 			"G11a",
 		]),
 		["grok-video-1.5", "text-to-video", "resolution × aspect_ratio", '"1080p" × "21:9"', "G11a"],
-		// and happyhorse-1.1's 1080P at 9:21 and 21:9.
 		...['"1080P" × "9:21"', '"1080P" × "21:9"'].map((values) => [
 			"happyhorse-1.1",
 			"text-to-video",
@@ -419,13 +413,7 @@ test("the tag-blocking count matches the ledger", () => {
 				"G11a",
 			]),
 		),
-		...['"1080P" × "21:9"', '"1080P" × "4:3"', '"1080P" × "3:4"'].map((values) => [
-			"MiniMax-H3-Max",
-			"text-to-video",
-			"resolution × aspect_ratio",
-			values,
-			"G11a",
-		]),
+		["MiniMax-H3-Max", "text-to-video", "resolution × aspect_ratio", '"1080P" × "21:9"', "G11a"],
 		["seedance-2-mini", "text-to-video", "return_last_frame", "true", "G11a"],
 		["seedance-2-mini", "first-frame-to-video", "return_last_frame", "true", "G11a"],
 		["seedance-2-mini", "first-and-last-frame-to-video", "return_last_frame", "true", "G11a"],
@@ -447,15 +435,8 @@ test("the tag-blocking count matches the ledger", () => {
 		// The G11a admission review holds 2.5 flash's MOV and returned last frame.
 		["seedance-2-5-flash", "text-to-video", "output_format", '"mov"', "G11a"],
 		["seedance-2-5-flash", "text-to-video", "return_last_frame", "true", "G11a"],
-		// The Wan 3.0 amendment holds each Wan text key's 1080p at 21:9, 16:9 and 9:16.
 		...["wan3.0-video", "wan3.0-video-prime"].flatMap((model) => [
-			...['"1080p" × "21:9"', '"1080p" × "16:9"', '"1080p" × "9:16"'].map((values) => [
-				model,
-				"text-to-video",
-				"resolution × ratio",
-				values,
-				"G11a",
-			]),
+			[model, "text-to-video", "resolution × ratio", '"1080p" × "21:9"', "G11a"],
 			...frameOperations.flatMap((operation) =>
 				["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"].map((ratio) => [
 					model,
@@ -570,14 +551,14 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// and T8 adds the twelve A1 text cells of flux-3, ltx-2.5-fast and seedance-2 that queue then.
 	// G13b: both 8K splits leave the envelope (−2) for the documented 1:1 cell and question 11.
 	// G8 T6: the stated text-mode frames over the caps on the frame keys that queue (+19).
-	// G8b T5: H3 Max's reference mode holds its stated 1080p 21:9 frame over the caps (+1).
+	// G8b T5: H3 Max's reference mode holds 1080p 21:9 beyond the nominal edge limit (+1).
 	// G14a qualifies the separate text cell (−1). G14b qualifies two Seedance 2 text cells (−2).
 	// G11c's Mini image-and-audio key keeps its returned last frame in the envelope (+1).
 	// Seedance 1.0 Pro's vendor bound holds its text 1080p over the caps (+1).
 	// The G11a admission review holds 2.5 flash's MOV and returned last frame (+2).
-	// The Wan 3.0 amendment holds each Wan text key's 1080p at 21:9, 16:9 and 9:16 (+6).
-	// Rule 3 holds grok-video-1.5's 1080p at 21:9 (+1) and MiniMax-H3-Max's 1080P at 21:9, 4:3 and
-	// 3:4 (+3), happyhorse-1.1's 1080P at 9:21 and 21:9 (+2), and Gemini Omni 1.1's 4K (+2).
+	// Wan 3.0 holds 1080p at 21:9 on both text keys (+2).
+	// Rule 3 holds 21:9 on Grok and MiniMax-H3-Max (+1 each), 9:21 and 21:9 on
+	// happyhorse-1.1 (+2), and Gemini Omni 1.1’s 4K (+2).
 	// Batch 2 holds Kling v3's and v3 Omni's 4k at each of three ratios (+6).
 	// Nano Banana 3's 8K, over the 20 MP JPEG limit, is held on its text, edit and mask keys (G13d, +3).
 	// MAGI-2's stated 1080p 21:9 frame, 2182 × 950, is over the caps (+1).
@@ -604,9 +585,9 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 +
 			1 +
 			2 +
-			6 +
+			2 +
 			1 +
-			3 +
+			1 +
 			2 +
 			2 +
 			6 +
@@ -626,8 +607,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// question-8 auto pair (+4) and seven offered 4K tiers are question 11 (+7); pending falls by
 	// 124 (two of them the Ideogram reference_image_urls items it adds).
 	// G7 T2: the 19 held text-to-video keys and their frame-bearing options are question 11 (+27).
-	// T4: h3-max holds 1080p 4:3 and 3:4 as an area tier (+2). T7: the nine contract-covered video
-	// keys hold twelve undocumented 4k or 21:9 cells (+12). T8: the nineteen keys that queue hold
+	// T7: nine contract-covered video keys hold twelve undocumented 4k or 21:9 cells (+12).
+	// T8: the nineteen keys that queue hold
 	// 29 cells without a stated frame (+29). The four rows whose example output is WebM are held
 	// keys on question 11 (+4), and their six 4k cells without a stated frame leave with their
 	// composer (−6).
@@ -641,7 +622,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// T7: the seven explicit-ratio keys queue; their held items leave question 11 (−8 net).
 	// G8b T3: the frame and output holds take the reference keys, so 56 of their items move from
 	// pending to question 11 (+56). T4: Wan 3.0's file and webpage references are question items (+4).
-	// T5: H3 Max's verified reference mode holds 1080p 4:3 and 3:4 and its three adaptive cells (+5).
+	// T5: H3 Max's reference mode holds its three adaptive cells (+3).
 	// T6: five reference keys queue; their held items leave question 11 (−10 net). T7: four more
 	// (−4 net).
 	// G11a records Mini seed and watermark as pending omitted options (pending +2, withoutPath −2).
@@ -658,7 +639,6 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			4 +
 			7 +
 			27 +
-			2 +
 			12 +
 			29 +
 			4 -
@@ -672,7 +652,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			8 +
 			56 +
 			4 +
-			5 -
+			3 -
 			10 -
 			4 +
 			4 +
@@ -689,7 +669,6 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			5 + // G11a admission review: three prompt limits, 2.5 flash's Auto duration and adaptive ratio.
 			2 - // S9: the Kling series offers 4K and 8K beyond 1:1, each on question 11.
 			8 + // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
-			10 + // Wan 3.0's two reference keys hold 1080p at each of five ratios: no stated frame.
 			8 + // Wan 3.0's two text keys: prompt limit, smart duration, seed bounds, negative prompt.
 			32 - // 31c3c39: HappyWan ×2 (10 each), MAGI-2 (6) and LTX 2.5 Pro's question-8 disputes (9), less Seedance 1.5 Pro's three held cells.
 			20 + // 31c3c39 review: HappyWan's anyOf duration keeps its eight held keys and their twelve frame items pending.
@@ -701,8 +680,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			26 + // Batch 2: each Vidu Q3 key's twelve ratio cells awaiting a ratio rule, and its seed bounds,
 			7 + // three Kling negative prompts, and Kling v3 Omni's four ratio cells awaiting a ratio rule.
 			4 - // One-output notes: Nano Banana 3's two 4K tiers and MAGI-2's 1080p at 21:9 and auto.
-			1 + // MAGI-2's text never sends auto, which its schema reserves for image_urls mode.
-			1 - // MAGI-2's 21:9 leaves for the envelope (−1); its 4:3 and 3:4 are held as an area tier (+2).
+			1 - // MAGI-2's text never sends auto, which its schema reserves for image_urls mode.
+			1 - // MAGI-2's stated 21:9 frame moves to the envelope.
 			28 + // 2026-12-10: Veo 3.1 Fast and Quality are retired; three held keys and 25 options leave.
 			1 + // veo3.1-lite's duration: its spec's 8 alone against the catalog's 4, 6 and 8 (question 8).
 			4 + // Flux 3.1's four prompt limits (question 10).
@@ -904,22 +883,20 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 - // S9: the Kling series leaves four pending items and puts two on question 11.
 			9 - // Seedream 5.0 Pro's model page queues its text and edit keys and seven options.
 			8 - // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
-			10 + // Wan 3.0's two reference keys queue on Alibaba Cloud's ratio: five options each,
-			10 + // and hold 1080p at each of five ratios, whose reference-mode frame no source states.
-			18 + // Wan 3.0's two text keys queue (−2) and list ten uncovered options and cells each.
+			10 + // Wan 3.0's two reference keys queue with five options each.
+			14 + // Two Wan text keys leave and each adds three adaptive, one wide and four unknown items.
 			2 + // Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09: `n` 2–9 is pending on its two keys.
 			188 + // 31c3c39: the 156 pending and 32 without a path above.
 			20 - // ToAPIs ledger: the 20 pending HappyWan and Nano Banana 3 keys above.
 			6 + // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
 			1 + // Rule 3: grok-video-1.5's key leaves; its held cell and prompt limit join.
-			9 + // The four H3 keys leave; Max's three held cells and expansion mode and the 12 items above join.
+			7 + // Four H3 keys leave. Max holds 21:9 and expansion mode, and nine items lack a path.
 			2 + // happyhorse-1.1's key leaves; its two held cells and seed 0 join.
 			9 + // Both Gemini Omni keys leave; 1.1's two 4K cells and the eleven items above join.
 			26 + // Batch 2: both Vidu Q3 keys leave, and their metadata and the 26 unknown items above join.
 			13 - // The four Kling keys leave; four metadata items, six 4k cells and seven unknown items join.
 			33 - // One-output notes: 40 pending items leave; three held 8K and four question items join.
 			1 + // MAGI-2's text never sends auto, so its 1080p × auto item leaves.
-			2 + // MAGI-2's 21:9 is held over the caps, and its 4:3 and 3:4 as an area tier.
 			8 - // Rule 7: both Kling 4.0 keys leave; 4.0's six held items and four auto items join.
 			2 - // One output by default (2026-12-10): Images offers ToAPIs Kling Image 4.0's 1–9.
 			28 - // 2026-12-10: the retired Veo keys' 28 items without a path above leave,
@@ -950,7 +927,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			4 + // Wan 2.2 Fast text, prompt, aspect ratio and resolution are covered.
 			6 - // Flux 3.1 adds fourteen held cells and clears eight pending items.
 			4 + // Seedance 2.5 frame keys and options, net of the four codec cells.
-			5, // Flux 3.1 frame and reference modes add 14 held cells and cover nine items.
+			5 - // Flux 3.1 frame and reference modes add 14 held cells and cover nine items.
+			4, // H3 Max offers 1080p 4:3 and 3:4 on text and reference requests.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -2141,7 +2119,7 @@ test("verified composer facts: Z-Image edit offers size, and H3 Max text mode ex
 	).toBe("not offered by the composer");
 });
 
-test("G14a removes only the H3 Max text envelope item and leaves every tag count", () => {
+test("H3 Max text clears its last delivery blocker with G14a while references still hold 21:9", () => {
 	const operation = "text-to-video";
 	const key = {
 		provider: "poyo",
@@ -2193,17 +2171,13 @@ test("G14a removes only the H3 Max text envelope item and leaves every tag count
 		},
 	]);
 	expect(result.items).toHaveLength(prior.items.length - 1);
-	expect(result.blocking).toEqual(prior.blocking);
-	expect(result.tagBlocking).toBe(prior.tagBlocking);
+	expect(result.blocking).toEqual({ ...prior.blocking, D: prior.blocking.D - 1 });
+	expect(result.tagBlocking).toBe(prior.tagBlocking - 1);
 	expect(
 		result.tag
 			.filter(({ kind, key }) => kind === "D" && key?.provider === "poyo" && key.model === "h3-max")
 			.map(({ key, reason }) => [key?.operation, reason]),
 	).toEqual([
-		[
-			operation,
-			"1080p × 4:3: 1080p is an area tier: this ratio may come out at 1664×1248, over the area cap",
-		],
 		[
 			"first-frame-to-video",
 			"1080p × no ratio: no starting-frame shape fits Gallery's limits at this tier",
@@ -2632,7 +2606,7 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	);
 });
 
-test("the measured figure, 526, and without each G6b registration its class returns", () => {
+test("the release count increases when either G6b registration is removed", () => {
 	// T5 registers minimax-h3-image's edit for more than 10 references: its tail and Pro's leave.
 	// T8 registers ideogram-v4.6-edit for second-role references: both Ideogram edits' items leave.
 	// G13b holds it: Kling's two 8K items leave the envelope for question 11.
@@ -2643,11 +2617,11 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// seven explicit-ratio keys (pending −12, envelope +3, without a path −8): 1831.
 	// G8b T3 leaves out two reference audio_setting options and eight one-value reference fields
 	// (−10), and its holds move 56 reference items to question 11: 1821. T4 counts the 59 reference
-	// inputs Siluet does not send (pending +55, without a path +4): 1880. T5 verifies H3 Max's
-	// reference mode: its key, options and count item leave and six held cells arrive (pending −6,
-	// envelope +1, without a path +5): 1880. T6 queues the declared and open-absent reference rows
-	// (pending −20, without a path −10): 1850. T7 queues the closed-absent ones after the D4
-	// acknowledgement (pending −12, without a path −4): 1834.
+	// inputs Siluet does not send (pending +55, without a path +4). T5 verifies H3 Max's
+	// reference mode. Its key, options and count item leave and four held cells arrive
+	// (pending −6, envelope +1, without a path +3). T6 queues the declared and open-absent
+	// reference rows (pending −20, without a path −10). T7 queues the closed-absent ones
+	// after the D4 acknowledgement (pending −12, without a path −4).
 	// The full Mini video-reference range moves one more option out of pending. Its text scalar
 	// slice verifies seed, watermark and fixed duration (pending −3, without a path +1).
 	// G14a and G14b remove one H3 Max and two Seedance 2 envelope items. Kling removes two pending items.
@@ -2667,8 +2641,7 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// Seedream 5.0 Pro's text and edit (pending −9). Wan 3.0's frame keys offer adaptive at 480p
 	// and 720p on Alibaba Cloud's words (without a path −8). Wan 3.0's reference keys queue on its
 	// reference-mode ratio, each leaving five pending options and keeping its adaptive cells held
-	// in place of its frame hold (pending −10), and holding 1080p at its five ratios, whose frame no
-	// source states (without a path +10).
+	// in place of its frame hold (pending −10).
 	// The G11a admission review moves sora-2-vvip's three keys to provider unsupported (pending −3).
 	// It covers three text keys (pending −3) and lists 2.5 flash's tools (pending +1), MOV and last
 	// frame (envelope +2), Auto duration and adaptive ratio, and each row's prompt limit
@@ -2676,7 +2649,7 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// S9 completes the Kling series: its count tail, resolution, size and references leave
 	// pending (−4), and its 4K and 8K beyond 1:1 are question 11 (without a path +2).
 	// The Wan 3.0 amendment covers both Wan text keys (pending −2). Each lists its three adaptive
-	// cells (pending +6), holds 1080p at 21:9, 16:9 and 9:16 (envelope +6), and leaves its prompt
+	// cells (pending +6), holds 1080p at 21:9 (envelope +2), and leaves its prompt
 	// limit, smart duration, seed bounds and negative prompt without a path (+8).
 	// Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09 (pending +2).
 	// The 31c3c39 re-pin adds HappyWan, HappyWan Prime, MAGI-2 and Nano Banana 3 (pending +156,
@@ -2688,8 +2661,8 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// T2: Images offers H3 Image's and both Official IDs' counts, text and edit (pending −6).
 	// Rule 3 verifies grok-video-1.5's text key (pending −1), holds its 1080p at 21:9 (envelope +1)
 	// and leaves its prompt limit without a path (+1). It covers the four MiniMax H3 text keys
-	// (pending −4), lists Max's expansion mode (pending +1) and holds its 1080P at 21:9, 4:3 and 3:4
-	// (envelope +3), and leaves H3's six 2K cells and three seed bounds without a path (+9). It
+	// (pending −4), lists Max's expansion mode (pending +1), holds its 1080P at 21:9
+	// (envelope +1), and leaves H3's six 2K cells and three seed bounds without a path (+9). It
 	// verifies happyhorse-1.1's text key (pending −1), holds its 1080P at 9:21 and 21:9 (envelope
 	// +2) and leaves its top-level seed 0 without a path (+1). It covers both Gemini Omni Official
 	// text keys (pending −2), lists their temperature, topP and task (pending +6), holds 1.1's 4K
@@ -2708,8 +2681,8 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// text (pending −7), leaving its 1080p at 21:9 and auto without a path (+2); and Kling 3.0's
 	// and 3.0 Turbo's Standard and Pro text keys (pending −18). MAGI-2's text then excludes `auto`,
 	// which its schema reserves for image_urls mode (without a path −1). Its stated 21:9 frame,
-	// 2182 × 950, holds that cell over the caps (envelope +1, without a path −1), and 1080p is an
-	// area tier, so 4:3 and 3:4 are held (without a path +2). Rule 7 covers both Kling 4.0 text keys (pending −2), leaves
+	// 2182 × 950, holds that cell over the caps (envelope +1, without a path −1).
+	// Rule 7 covers both Kling 4.0 text keys (pending −2), leaves
 	// Kling 4.0's three auto cells and Flash's auto ratio pending (+4) and holds 4.0's HDR, 1080p at
 	// 21:9 and 4k (envelope +6). One output by default (2026-12-10) offers ToAPIs Kling Image 4.0's
 	// `n` 1–9 on text and edit (pending −2). The 2026-12-10 re-pin retires Veo 3.1 Fast and Quality,
@@ -2730,9 +2703,9 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
 		pending: 1546,
-		envelope: 133,
-		withoutPath: 725,
-		total: 2404,
+		envelope: 127,
+		withoutPath: 709,
+		total: 2382,
 	});
 	// Of 749 keys, 280 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -2751,10 +2724,8 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// ratio undocumented. Seedream 5.0 Pro's model page queues its text and edit, which leave the
 	// listed output-count gaps (38 → 36) and block nothing. Wan 3.0's four frame keys offer adaptive
 	// at 480p and 720p on Alibaba Cloud's words and complete their composers (C −4); each keeps
-	// its 1080p cells under D. Wan 3.0's two reference keys queue on Alibaba Cloud's ratio: each
-	// moves from A to one C (adaptive at 480p and 720p, and the video, audio, file and webpage
-	// references left out) and one D (1080p × adaptive, and 1080p at its five ratios, whose frame
-	// no source states for reference mode) (+2).
+	// its 1080p cells under D. Wan 3.0's two reference keys each move from A to one C
+	// (adaptive at 480p and 720p, and omitted inputs) and one D (1080p × adaptive).
 	// The G11a admission review records sora-2-vvip's three keys as provider unsupported (A −3),
 	// and admits 2.5 flash (A −1, C +1, D +1) and both Ext rows (A −2): 533 → 529, net −4.
 	// S9 completes the Kling series' composer (C −1): 526.
@@ -2770,8 +2741,8 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// and both GPT-Image-2.6 Official IDs. The six Seedream 4.0, 4.5 and 5.0 `n` items, held for T3,
 	// and Kling Image 4.0's two, opened on its page on 2026-12-09, turn from B into C (C +8): 574.
 	// Rule 3 admits grok-video-1.5's text key, from A to one D (1080p at 21:9): net 0. It admits
-	// the four MiniMax H3 text keys (A −4): MiniMax-H3 holds its 2K tier (C +1) and Max its three
-	// 1080P cells (D +1), and Highspeed and Lite leave the tag: 574 → 572, net −2. It admits
+	// the four MiniMax H3 text keys (A −4): MiniMax-H3 holds its 2K tier (C +1) and Max its
+	// 1080P 21:9 cell (D +1), and Highspeed and Lite leave the tag: 574 → 572, net −2. It admits
 	// happyhorse-1.1's text key, from A to one D (1080P at 9:21 and 21:9): net 0. It admits both
 	// Gemini Omni Official text keys (A −2): Flash's omitted duration has no bound (C +1), 1.1's 4K
 	// is over the caps (D +1), and their metadata numbers are the family's first (B +1): 572 → 573.
@@ -2817,8 +2788,10 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// The Official text origin hold also trades C and D for one A, reducing availability.
 	// W1 and S2 qualify local WAV for the ToAPIs video family.
 	// M1b qualifies local silent MP4 sources on Standard Seedance 2.5 edits.
-	expect(result.tagBlocking).toBe(608);
-	expect(result.blocking).toEqual({ A: 405, B: 11, "B-local": 1, C: 100, D: 91, E: 0 });
+	// Among the newly offered fixed ratios, only H3 Max text clears its last D item.
+	// Its reference key still holds 1080p 21:9.
+	expect(result.tagBlocking).toBe(607);
+	expect(result.blocking).toEqual({ A: 405, B: 11, "B-local": 1, C: 100, D: 90, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -2852,7 +2825,7 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	]);
 });
 
-test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 without a path", () => {
+test("the G7 representatives leave both G6b classes unqualified", () => {
 	// The four rows whose bound example output is WebM (omni-flash and the three Veo 3.1 Official
 	// rows) are held: each key moves to question 11 (+4 without a path), their sixteen offered
 	// options return to pending (+16), and their six 4k cells without a stated frame leave (−6).
@@ -2865,7 +2838,7 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// keys and options leave pending (−42), and their held cells become items: veo3.1-lite 4k 16:9
 	// on the envelope (+1) and twelve 4k or 21:9 cells on question 11 (+12).
 	// T4: h3-max offers Poyo.ai's documented 5–15 s, 1080p and 50,000 characters. Its prompt
-	// envelope item becomes the held 1080p 21:9 cell (envelope), and 4:3 and 3:4 are question 11.
+	// envelope item became the 1080p 21:9 cell that G14a later qualified.
 	// G6 ended at 1992 = 1816 / 3 / 173. G7 T2 adds the 30 video kling_elements items, narrows
 	// 20 text-to-video options (11 on keys G7 leaves out, 9 on keys it offers) and moves 27 items
 	// of the 19 frame- or Save-held keys to question 11.
@@ -2880,24 +2853,24 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// (pending +7, envelope +1, without a path −16), and model-page notes queue two of them
 	// (pending −8) and Seedream 5.0 Pro's text and edit (pending −9). Wan 3.0's frame keys
 	// offer adaptive at 480p and 720p (without a path −8), and Wan 3.0's reference keys queue
-	// (pending −10), holding 1080p (without a path +10). The G11a admission review moves
+	// (pending −10). The G11a admission review moves
 	// sora-2-vvip's three keys (pending −3) and
 	// admits three text keys (pending −2, envelope +2, without a path +5).
 	// S9's Kling series leaves four pending items and puts two on question 11. The Wan 3.0
-	// amendment admits two text keys (pending +4, envelope +6, without a path +8). Kling Image
+	// amendment admits two text keys (pending +4, envelope +2, without a path +8). Kling Image
 	// 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09 (pending +2). The 31c3c39 re-pin
 	// (pending +176, without a path +12) follows the test above, and so do the ToAPIs ledger's 20
 	// HappyWan and Nano Banana 3 keys (pending +20). T2's six ToAPIs Images keys (pending −6).
 	// Rule 3 admits grok-video-1.5's text key
 	// (pending −1, envelope +1, without a path +1) and the four MiniMax H3 text keys (pending −3,
-	// envelope +3, without a path +9), and happyhorse-1.1's (pending −1, envelope +2, without a
+	// envelope +1, without a path +9), and happyhorse-1.1's (pending −1, envelope +2, without a
 	// path +1), and both Gemini Omni Official keys' (pending +4, envelope +2, without a path +3).
 	// T3's three sets and six pinned counts (pending −5, without a path +5). Batch 2 admits both
 	// Vidu Q3 text keys (without a path +26) and the four Kling text keys (envelope +6, without a
 	// path +7). The one-output notes follow the test above (pending −40, envelope +3, without a
 	// path +4), but without G6b Nano Banana 3's edit keeps its 11–14 references pending (pending +1).
 	// MAGI-2's text then excludes `auto` (without a path −1), and its frames follow the test above
-	// (envelope +1, without a path +1). Rule 7 admits both Kling 4.0 text keys (pending +2, envelope +6).
+	// (envelope +1, without a path −1). Rule 7 admits both Kling 4.0 text keys (pending +2, envelope +6).
 	// One output by default offers ToAPIs Kling Image 4.0's `n` (pending −2). The 2026-12-10 re-pin
 	// follows the measured figure above (pending −2, without a path −27), and so do Flux 3.1's
 	// placements (pending +19, without a path +4) and their frame hold at c7d4ccd (pending −6,
@@ -2908,10 +2881,10 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// Host and maker frame documentation (2026-12-10): pending +8, without a path −13, envelope +3.
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
-		envelope: 133,
+		envelope: 127,
 		pending: 1551,
-		withoutPath: 725,
-		total: 2409,
+		withoutPath: 709,
+		total: 2387,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3074,8 +3047,11 @@ describe("G14's obligations on text-to-video (G7 T11; G14 §8 tests 2, 3 and 7, 
 		expect(
 			text("h3-max-turbo").find((item) => item.values?.startsWith('"21:9" × "1080p"'))?.values,
 		).toBe('"21:9" × "1080p", "1080P"');
-		expect(cells("h3-max", [["21:9", "1080p"]])).toEqual(["none"]);
-		expect(cells("h3-max", every(["4:3", "3:4"], ["1080p"]))).toEqual(["W", "W"]);
+		expect(cells("h3-max", every(["21:9", "4:3", "3:4"], ["1080p"]))).toEqual([
+			"none",
+			"none",
+			"none",
+		]);
 		expect(cells("happy-horse-1.1", every(["21:9", "9:21"], ["1080p"]))).toEqual(["W", "W"]);
 		expect(cells("pixverse-v6-max", [["21:9", "1080p"]])).toEqual(["W"]);
 		// seedance-1.5-pro's line left with its keys, provider unsupported since its retirement (31c3c39).
@@ -3929,26 +3905,6 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 				unknownCell({ aspect_ratio: "auto", resolution: "720p" }, "720p × auto: no stated frame"),
 			),
 		).toBe("C");
-		// H3 Max's area tier.
-		expect(
-			cellKind(
-				key("h3-max", "reference-to-video"),
-				unknownCell({ aspect_ratio: "4:3", resolution: "1080p" }, "1080p × 4:3: over the area cap"),
-			),
-		).toBe("D");
-	});
-
-	test("only the provider's own area tiers apply when model IDs coincide", () => {
-		const max = toapisVideoRows.find((row) => row.key.model === "MiniMax-H3-Max");
-		if (!max || !("cells" in max) || !max.cells) throw new Error("Missing H3 Max cells.");
-		for (const aspect_ratio of ["4:3", "3:4"]) {
-			const held = max.cells.held.find((entry) => cellRatio(entry.cell) === aspect_ratio);
-			if (!held) throw new Error("Missing ToAPIs area hold.");
-			expect(cellKind(max.key, held)).toBe("D");
-			const gap = unknownCell({ resolution: "1080p", aspect_ratio }, "no stated frame");
-			expect(cellKind(key(max.key.model, "text-to-video"), gap)).toBe("C");
-			expect(cellKind({ ...max.key, model: "h3-max" }, gap)).toBe("C");
-		}
 	});
 
 	test("ToAPIs does not inherit Poyo.ai's starting-frame rules for the same model", () => {
@@ -4169,25 +4125,24 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// cover six options, and the edit's `image_urls`, a qualified reference input on a queued
 	// edit, is no longer an obligation (−1). Wan 3.0's frame keys offer adaptive at 480p and 720p,
 	// whose eight held cells leave (−8). Wan 3.0's reference keys cover six options each, drop
-	// their qualified reference count and hold three adaptive cells in place of two frame items (+4),
-	// and hold 1080p at five ratios each, whose reference-mode frame no source states (+10).
+	// their qualified reference count and hold three adaptive cells in place of two frame items (+4).
 	// The G11a admission review adds 22 option items on its three text keys: three verified on
 	// seedance-2-ext, 11 contract-covered, three pending (MOV, the last frame and tools) and five
 	// unknown.
 	// S9's Kling series verifies its count, resolution and size and offers its references: one
 	// item more, three more verified, four fewer pending and two more unknown (4K, 8K beyond 1:1).
-	// The Wan 3.0 amendment adds 30 option items on its two text keys: five verified on
-	// wan3.0-video, five contract-covered on Prime, twelve pending cells (three adaptive and three
-	// held 1080p each) and eight unknown (prompt limit, smart duration, seed bounds, negative prompt limit).
+	// The Wan 3.0 amendment adds 26 option items on its two text keys. Five are verified on
+	// wan3.0-video and five contract-covered on Prime. Eight are pending (three adaptive and
+	// 1080p 21:9 each) and eight unknown (prompt limit, smart duration, seed bounds, negative prompt limit).
 	// Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09: two more pending items.
 	// The 31c3c39 re-pin adds 170 option items: HappyWan and Prime 59 each, all pending while their
 	// keys are, MAGI-2 24 (21 and three), Nano Banana 3 19 pending, and LTX 2.5 Pro's nine
 	// question-8 disputes. Retired Seedance 1.5 Pro's 18 contract-covered options and three held
-	// cells leave (−21): 2470 → 2619.
+	// cells leave (−21): net +149.
 	// T2 offers H3 Image's `n` (verified +2) and both Official IDs' (contract-covered +4).
 	// Rule 3's grok-video-1.5 adds five: three verified, its held 1080p 21:9 cell pending and its
-	// prompt limit unknown. The four MiniMax H3 text keys add 32: 19 contract-covered, Max's
-	// expansion mode pending, its three held cells pending, and nine unknown (H3's 2K cells and three
+	// prompt limit unknown. The four MiniMax H3 text keys add 30: 19 contract-covered, Max's
+	// expansion mode pending, its held 21:9 cell pending, and nine unknown (H3's 2K cells and three
 	// seed bounds). happyhorse-1.1 adds nine: six verified, its two held cells pending and its
 	// top-level seed 0 unknown. Both Gemini Omni keys add 17: six contract-covered, eight pending
 	// (temperature, topP and task each, and 1.1's two 4K cells) and three unknown (both prompt limits
@@ -4201,8 +4156,8 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// 2026-12-10 add six: MAGI-2's two cells without a stated frame (unknown) and Nano Banana 3's 8K
 	// on text, edit and mask (pending), and cover 32 (pending −30, unknown +4 with both Nano Banana 3
 	// 4K tiers). MAGI-2's text then excludes `auto`, so its 1080p × auto cell leaves (−1). Its stated
-	// 21:9 frame holds that cell over the caps (pending +1, unknown −1), and its 4:3 and 3:4 are held
-	// as an area tier (unknown +2). Rule 7's two Kling 4.0 keys add 20: ten contract-covered and ten
+	// 21:9 frame holds that cell over the caps (pending +1, unknown −1).
+	// Rule 7's two Kling 4.0 keys add 20: ten contract-covered and ten
 	// pending (4.0's HDR, its five held cells and three auto cells, and Flash's auto ratio). One
 	// output by default offers Kling Image 4.0's `n` 1–9 on text and edit (pending −2, covered +2).
 	// The 2026-12-10 re-pin retires Veo 3.1 Fast's and Quality's 38 option items (contract-covered
@@ -4220,7 +4175,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3175 (Poyo.ai 2171, ToAPIs 1004); verified 173, contract-covered 1047, pending 1310, unsupported 0, unknown 645.",
+		"3153 (Poyo.ai 2155, ToAPIs 998); verified 173, contract-covered 1047, pending 1304, unsupported 0, unknown 629.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -4462,11 +4417,9 @@ describe("G11a admission review", () => {
 					item.operation === "text-to-video" &&
 					item.option === "resolution × ratio",
 			);
-			// Three adaptive cells the composer leaves out, and three 1080p cells held over the caps.
+			// Both IDs hold 1080p 21:9 and three adaptive cells.
 			expect(cells.map(({ values }) => values)).toEqual([
 				'"1080p" × "21:9"',
-				'"1080p" × "16:9"',
-				'"1080p" × "9:16"',
 				'"480p" × "adaptive"',
 				'"720p" × "adaptive"',
 				'"1080p" × "adaptive"',

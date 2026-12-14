@@ -657,7 +657,7 @@ test("H3 Max opens at 1080p and 16:9, its unknown 1080p price needs consent, and
 		await expect(page.getByRole("radio", { name: "16:9", exact: true })).toBeChecked();
 		await expect(page.getByRole("radio", { name: "21:9", exact: true })).toBeEnabled();
 		for (const ratio of ["4:3", "3:4"])
-			await expect(page.getByRole("radio", { name: ratio, exact: true })).toBeDisabled();
+			await expect(page.getByRole("radio", { name: ratio, exact: true })).toBeEnabled();
 		await page.getByRole("textbox", { name: "Prompt" }).fill(prompt);
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
 		await expect(page.getByText(/Total unknown\./)).toBeVisible();
@@ -678,35 +678,24 @@ test("H3 Max opens at 1080p and 16:9, its unknown 1080p price needs consent, and
 	}
 });
 
-for (const ratio of ["3:4", "4:3", "21:9"])
-	test(`ToAPIs Seedance at 720p and ${ratio}, switched to H3 Max, opens at 1080p and 21:9`, async ({
-		page,
-	}) => {
-		test.setTimeout(60_000);
-		const directory = await createOwnerDirectory();
-		const fixture = poyoFixtures(new Uint8Array(0), { posts: 0 });
-		let server: Studio | undefined;
-		try {
-			server = await startStudio(directory, "0", false, fixture.env);
-			await signInWithPoyo(page, server);
-			await page.goto(`${server.origin.origin}/video`);
-			await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("720p");
-			await page.getByRole("radio", { name: ratio, exact: true }).check();
-			await page.getByLabel("Video model and provider").selectOption("h3-max");
-			await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("1080p");
-			await expect(page.getByRole("radio", { name: "21:9", exact: true })).toBeChecked();
-			if (ratio === "21:9") {
-				await expect(page.getByText(/^Aspect ratio changed from/)).toHaveCount(0);
-			} else {
-				await expect(
-					page.getByText(
-						`Aspect ratio changed from ${ratio} to 21:9, which this model offers with 1080p.`,
-					),
-				).toBeVisible();
-			}
-		} finally {
-			await server?.stop();
-			fixture.stop();
-			await rm(directory, { recursive: true, force: true });
-		}
-	});
+test("Switching from ToAPIs Seedance at 720p to H3 Max at 1080p keeps 3:4", async ({ page }) => {
+	test.setTimeout(60_000);
+	const directory = await createOwnerDirectory();
+	const fixture = poyoFixtures(new Uint8Array(0), { posts: 0 });
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, fixture.env);
+		await signInWithPoyo(page, server);
+		await page.goto(`${server.origin.origin}/video`);
+		await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("720p");
+		await page.getByRole("radio", { name: "3:4", exact: true }).check();
+		await page.getByLabel("Video model and provider").selectOption("h3-max");
+		await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("1080p");
+		await expect(page.getByRole("radio", { name: "3:4", exact: true })).toBeChecked();
+		await expect(page.getByText(/^Aspect ratio changed from/)).toHaveCount(0);
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});

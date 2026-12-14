@@ -1762,8 +1762,7 @@ test("Mini image-and-audio Review binds both links, both acceptances and the no-
 	expect(wording.d4).toContain(
 		"ToAPIs says disable_nsfw: false takes effect only for eligible accounts and regions. Siluet cannot check whether this key is eligible.",
 	);
-	expect(wording.framing).toContain("Siluet expects a 1,280 × 720 clip");
-	expect(wording.framing).toContain("an image-plus-audio result");
+	expect(wording.framing).toContain("720p · 16:9 · 1 reference image · 1 audio reference");
 	expect(wording.references?.join(" ")).toContain(
 		"ToAPIs retrieves the reference image and the audio reference from their links.",
 	);

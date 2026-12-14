@@ -170,11 +170,13 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	"wan2.5-text-to-video text-to-video": { aspect_ratio: ["832*480", "1920*1080"] },
 	"wan2.6-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 	"wan2.7-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
+	"wan3.0-prime-reference-to-video reference-to-video": { resolution: ["720p", "1080p"] },
+	"wan3.0-reference-to-video reference-to-video": { resolution: ["720p", "1080p"] },
 	"wan3.0-prime-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 	"wan3.0-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 };
 
-/** The 55 video rows G16 leaves, with the reason (plan §1). */
+/** The 53 video rows G16 leaves, with the reason (plan §1). */
 const unchangedVideo: Record<string, string> = {
 	"grok-imagine-video-1.5 first-frame-to-video": "its preselected 720p is already qualified",
 	"happy-horse first-frame-to-video": "720p is the only qualified tier",
@@ -237,9 +239,6 @@ const unchangedVideo: Record<string, string> = {
 	"wan3.0-image-to-video first-and-last-frame-to-video": "1080p is held or not offered",
 	"wan3.0-prime-image-to-video first-frame-to-video": "1080p is held or not offered",
 	"wan3.0-prime-image-to-video first-and-last-frame-to-video": "1080p is held or not offered",
-	// Wan 3.0's reference rows queue on Alibaba Cloud's ratio with 1080p held, so start at 720p 16:9.
-	"wan3.0-prime-reference-to-video reference-to-video": "1080p is held or not offered",
-	"wan3.0-reference-to-video reference-to-video": "1080p is held or not offered",
 };
 
 /** Every row whose start G16 moves. */
@@ -396,10 +395,10 @@ describe("G16 T4: video rows start on their largest offered tier", () => {
 	// Seedance 1.5 Pro's three rows, which moved from 480p to 1080p, left at its retirement (31c3c39).
 	// Veo 3.1 Fast's and Quality's text rows, which moved from 720p to 1080p, and their first and last
 	// frames, which stayed, left at theirs (2026-12-10).
-	test("exactly the 41 listed video rows change, each as listed; the 55 others keep their start", () => {
+	test("exactly the 43 listed video rows change, each as listed; the 53 others keep their start", () => {
 		expect(video).toHaveLength(96);
-		expect(Object.keys(changedVideo)).toHaveLength(41);
-		expect(Object.keys(unchangedVideo)).toHaveLength(55);
+		expect(Object.keys(changedVideo)).toHaveLength(43);
+		expect(Object.keys(unchangedVideo)).toHaveLength(53);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);

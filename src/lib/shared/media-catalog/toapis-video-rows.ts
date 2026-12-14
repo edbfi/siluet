@@ -142,21 +142,14 @@ const wan26 = {
 /** Wan 3.0's explicit ratios (67–75) and tiers (83); `adaptive`, the page default (65), is held. */
 const wanRatios = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] as const;
 const wanTiers = ["480p", "720p", "1080p"] as const;
-const overCaps = (ratio: string, frame: string) => ({
-	cell: { resolution: "1080p", ratio },
-	state: "pending" as const,
-	reason: `1080p × ${ratio}: ${frame} by label, over Gallery's video frame limits`,
-	envelope: true as const,
-});
-// Each ID's paid check recorded an 854 × 480 frame at 480p 16:9, above the 853 × 480 label
-// reading, so 1080p may round past 1,920 × 1,080 (Wan 3.0 amendment, *Frame*).
-const frameReview = (ratio: string) => ({
-	cell: { resolution: "1080p", ratio },
-	state: "pending" as const,
-	reason: `1080p × ${ratio}: the recorded 480p frame is 854 × 480, so this frame may exceed 1,920 × 1,080`,
-	envelope: true as const,
-});
-const wanHeld = [overCaps("21:9", "2,520 × 1,080"), frameReview("16:9"), frameReview("9:16")];
+const wanHeld = [
+	{
+		cell: { resolution: "1080p", ratio: "21:9" },
+		state: "pending" as const,
+		reason: "1080p × 21:9: 2,520 × 1,080 by label, over Gallery's video frame limits",
+		envelope: true as const,
+	},
+];
 const wanCells = {
 	fields: ["resolution", "ratio"],
 	offered: wanTiers.flatMap((resolution) =>
@@ -172,10 +165,9 @@ const wanCells = {
 
 /**
  * Wan 3.0 text-to-video on the `ratio` wire (G11a Wan 3.0 amendment). Both IDs share one schema
- * (11, 49) and, from their own paid checks, the same held 1080p cells, so each starts on 1080p
- * 4:3, its largest admitted cell closest to 16:9 (G16). The page defaults are 5 s (59), audio on,
- * watermark off and prompt rewriting on (87, 93, 99), each always sent. The seed is a JSON safe
- * integer: the page states no bounds (105–107, question 11).
+ * (11, 49) and start at 1080p 16:9 (G16). The 480p samples establish no rounding rule for
+ * other tiers. The page defaults are 5 s (59), audio on, watermark off and prompt rewriting
+ * on (87, 93, 99), each always sent. The seed is a JSON safe integer (105–107, question 11).
  */
 const wan = (model: string) =>
 	({
@@ -184,7 +176,7 @@ const wan = (model: string) =>
 		fields: [
 			{ wire: "duration", kind: "integer", min: 2, max: 30, preselect: 5 },
 			{ wire: "resolution", kind: "enum", values: wanTiers, preselect: "1080p" },
-			{ wire: "ratio", kind: "enum", values: wanRatios, preselect: "4:3" },
+			{ wire: "ratio", kind: "enum", values: wanRatios, preselect: "16:9" },
 			{ wire: "audio", kind: "boolean", preselect: true },
 			{ wire: "watermark", kind: "boolean", preselect: false },
 			{ wire: "prompt_extend", kind: "boolean", preselect: true },
@@ -206,7 +198,7 @@ const wan = (model: string) =>
 
 /**
  * The cells of a tier × ratio key on the `aspect_ratio` wire, holding those listed. Each held cell
- * is pending with the envelope: its label frame is over Gallery's limits, or its frame may be.
+ * is pending with the envelope because its label frame is over Gallery's limits.
  */
 const aspectCells = (
 	tiers: readonly string[],
@@ -297,22 +289,10 @@ const h3Standard = h3("MiniMax-H3", ["768p"], 4, {
 		})),
 	},
 });
-// Max's 1080P is held at 21:9 over the caps by label, and at 4:3 and 3:4, which may exceed the
-// area cap as Poyo.ai H3 Max's 1080p does (`areaTiers`).
 const h3MaxTiers = ["480P", "768P", "1080P"] as const;
-const areaTier = (ratio: string) => ({
-	tier: "1080P",
-	ratio,
-	reason:
-		"1080P may be an area tier, as Poyo.ai H3 Max's 1080p is: this frame may exceed the area cap",
-});
 const h3Max = h3("MiniMax-H3-Max", h3MaxTiers, 5, {
 	seed: false,
-	cells: aspectCells(h3MaxTiers, h3Ratios, [
-		overLabel("1080P", "21:9", "2,520 × 1,080"),
-		areaTier("4:3"),
-		areaTier("3:4"),
-	]),
+	cells: aspectCells(h3MaxTiers, h3Ratios, [overLabel("1080P", "21:9", "2,520 × 1,080")]),
 });
 
 /**
@@ -614,7 +594,7 @@ export const wanFrameComposers = [wanTextKey, wanPrimeTextKey].flatMap(({ model 
 				fields: [
 					duration,
 					{ ...resolution, values: ["480p", "720p"], preselect: "720p" },
-					{ ...ratio, preselect: "16:9" },
+					ratio,
 					...options,
 				],
 				cells: {

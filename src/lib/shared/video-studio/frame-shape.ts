@@ -2,8 +2,8 @@
 // "Input-following frames"): Poyo.ai states no image-mode frame size, so Siluet offers an `Np` tier
 // only when the starting frames it expects to fit reach 5:2. The tier N is the short edge, and
 // each edge rounds up to 16 px: the frame at ratio r ≥ 1 is (roundUp16(r × roundUp16(N)),
-// roundUp16(N)), transposed for r < 1. The area reading, (16/9)·N² at the frame's shape as H3
-// Max's area tier reads, caps it and binds only at 1080p; `areaFrame`, `fitsShape` and
+// roundUp16(N)), transposed for r < 1. The area reading, (16/9)·N² at the frame's shape,
+// caps it and binds only at 1080p; `areaFrame`, `fitsShape` and
 // `widestAreaRatio` keep its tests' evidence for holding 1080p. G8 reads `statedShape` and
 // `frameAt`. G8c checks a local starting frame against the stated shape as exact integers
 // (`frameShapeFits`), at the tier `frameTier` reads, before any upload.

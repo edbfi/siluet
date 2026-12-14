@@ -379,8 +379,6 @@ test.each([
 	["MiniMax-H3-Max", "4 seconds", { duration: 4 }],
 	["MiniMax-H3-Max", "a seed", { seed: 7 }],
 	["MiniMax-H3-Max", "1080P at 21:9", { aspect_ratio: "21:9" }],
-	["MiniMax-H3-Max", "1080P at 4:3", { aspect_ratio: "4:3" }],
-	["MiniMax-H3-Max", "1080P at 3:4", { aspect_ratio: "3:4" }],
 	["MiniMax-H3-Max", "a watermark at 1080P", { watermark: true }],
 	["MiniMax-H3-Max", "the expansion mode", { "metadata.extra.prompt_expansion_mode": "disabled" }],
 	["MiniMax-H3-Max", "a forged D4 value", { disable_nsfw: true }],
@@ -394,24 +392,26 @@ test.each([
 	expect(requests).toEqual([]);
 });
 
-test("Max queues a watermark below 1080P, and 4:3 at 768P", async () => {
-	const options = {
-		...starts["MiniMax-H3-Max"],
-		resolution: "768P",
-		aspect_ratio: "4:3",
-		watermark: true,
-	};
-	const { id } = await queueOnce(textRequest("MiniMax-H3-Max", options));
-	expect(rawPosts).toEqual([
-		JSON.stringify({
-			...options,
-			disable_nsfw: false,
-			model: "MiniMax-H3-Max",
-			prompt,
-			client_business_id: `siluet-${id}`,
-		}),
-	]);
-});
+test.each([
+	["768P", "4:3", true],
+	["1080P", "4:3", false],
+	["1080P", "3:4", false],
+] as const)(
+	"Max queues %s at %s with watermark %j",
+	async (resolution, aspect_ratio, watermark) => {
+		const options = { ...starts["MiniMax-H3-Max"], resolution, aspect_ratio, watermark };
+		const { id } = await queueOnce(textRequest("MiniMax-H3-Max", options));
+		expect(rawPosts).toEqual([
+			JSON.stringify({
+				...options,
+				disable_nsfw: false,
+				model: "MiniMax-H3-Max",
+				prompt,
+				client_business_id: `siluet-${id}`,
+			}),
+		]);
+	},
+);
 
 test("H3 takes a seed and a 7,000-character prompt, and refuses 7,001", async () => {
 	runtime = await open();

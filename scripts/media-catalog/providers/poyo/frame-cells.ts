@@ -5,7 +5,6 @@ import {
 } from "../../../../src/lib/server/providers/poyo/catalog/frames/first-frame";
 import { followingRecord } from "../../../../src/lib/server/providers/poyo/catalog/frames/input-following";
 import {
-	areaTiers,
 	codecReason,
 	textAutoNotes,
 } from "../../../../src/lib/server/providers/poyo/catalog/frames/tiers";
@@ -23,24 +22,12 @@ export function poyoFrameRatio(key: Key, ratio: string | undefined) {
 		: ratio;
 }
 
-export function poyoFrameHeld(
-	key: Key,
-	held: HeldCell,
-	tier: string | undefined,
-	ratio: string | undefined,
-) {
+export function poyoFrameHeld(key: Key, held: HeldCell, tier: string | undefined) {
 	if (held.state === "pending" && held.reason === codecReason) return true;
 	if (tier === undefined) return false;
 	const c1 = firstFrameFramingFor(key.model, key.operation);
 	if (c1?.source && !firstFrameShape(c1, tier)) return true;
-	if (followingRecord(key.model, key.operation) && statedShape(tier) === null) return true;
-	return (
-		ratio !== undefined &&
-		areaTiers.some(
-			(area) =>
-				area.model === key.model && area.tier.toLowerCase() === tier && area.ratios.includes(ratio),
-		)
-	);
+	return !!followingRecord(key.model, key.operation) && statedShape(tier) === null;
 }
 
 // C2 lifts one of 54 duration/audio combinations. The other 53

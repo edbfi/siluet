@@ -159,8 +159,8 @@ test("uses a supported Poyo video framing cell and retains other valid fields", 
 		prompt,
 	);
 	expect(result).toMatchObject({
-		draft: { prompt, aspect_ratio: "16:9", resolution: "1080p", duration: 9 },
-		message: "Some options changed back to their defaults.",
+		draft: { prompt, aspect_ratio: "4:3", resolution: "1080p", duration: 9 },
+		message: "",
 	});
 });
 

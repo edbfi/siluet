@@ -114,21 +114,22 @@ test("the 39 text and 32 frame rows from E2 include C2’s one text setting", ()
 	// (2026-12-10). G14c opens five cells across the Seedance and FLUX text rows
 	// (`1f049749…` and `b91c858c…` before).
 	// ecfa180 rebinds Omni 1.1’s text and frame contracts to the narrower REST input. Their composer fields stand.
+	// Only MAGI-2 gains 4:3 and 3:4 in this text and frame projection.
 	expect(others(server.rows)).toHaveLength(71);
 	expect(digest(others(server.rows))).toBe(
-		"e9916a27d23cdefed4f38faa7582a5c4155f83a775b2688e3a7890fef3fdce5f",
+		"11c9ec9df2fbbd9abc3e43f6ea7da6c96fce8c52728c32c63d77640c92fee690",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
-		"c30837ab152a65ecdfd665f77ef4c5c55a7d6aa513a13675077d8071c55536da",
+		"1bf7010de6766449bff3079d6d4d44ee553b5394b1e6da5dfdd11de5f344d936",
 	);
 	const hosted = ["hailuo-02", "kling-o3/pro", "kling-o3/standard"];
 	const withoutHosted = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
 		rows.filter((row) => !hosted.includes(row.key.model));
 	expect(digest(withoutHosted(others(server.rows)))).toBe(
-		"20afe2cf28977b36a1fc72204889fd9b88b7b636781b8417219e1f14acf0721d",
+		"7043161687cd37a6ba387268e727bef7895512d7d4a917d7b1506133a13671dd",
 	);
 	expect(digest(withoutHosted(others(videoQueueRows)))).toBe(
-		"6e406b01392c813a0a7f4db87d8335e9e0e9975f7f289988fa3c4bbd7db7694d",
+		"e3d90c42c549c432f580ecebc35d236caefdfc5e2c485c14ae5b35b93c1f10c7",
 	);
 	const lifted = [
 		"omni-flash",
@@ -139,10 +140,10 @@ test("the 39 text and 32 frame rows from E2 include C2’s one text setting", ()
 	const without = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
 		rows.filter((row) => ![...lifted, ...hosted].includes(row.key.model));
 	expect(digest(without(others(server.rows)))).toBe(
-		"b4cb2646497be04ee517e4a5c04b22fef3eb99672caa87cda60f9a91df71663e",
+		"4164b52e578a76e2f3dad39e5fb093cf36f8e4e614d11a077976c88398d502e1",
 	);
 	expect(digest(without(others(videoQueueRows)))).toBe(
-		"649dc13b7ae6a0d2329aef2f1d06c60f3f6eaa5b214bc5daf9d2dacd81b29067",
+		"541091e2bf6e5f5301e7b2b297e1c2f5e6e87f59d3bb722bf24752e22f9aaa84",
 	);
 });
 

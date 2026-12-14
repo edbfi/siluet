@@ -455,7 +455,9 @@ test("the built composer offers G14c 1080p text settings and discloses the FLUX 
 	});
 });
 
-test("a frame reset's announcement leaves with the row it belongs to", async ({ page }) => {
+test("frame resets are announced only while the affected ratio and model are active", async ({
+	page,
+}) => {
 	test.setTimeout(60_000);
 	await withVideoStudio(page, async () => {
 		const picker = page.getByLabel("Video model and provider");
@@ -475,41 +477,15 @@ test("a frame reset's announcement leaves with the row it belongs to", async ({ 
 		await picker.selectOption("h3-max-turbo");
 		await expect(page.getByRole("heading", { name: "h3-max-turbo · Poyo.ai" })).toBeVisible();
 		await expect(announcement).toHaveCount(0);
-	});
-});
 
-test("H3 Max announces the ratio a resolution change moves, as the derived rows do", async ({
-	page,
-}) => {
-	test.setTimeout(60_000);
-	await withVideoStudio(page, async () => {
-		const picker = page.getByLabel("Video model and provider");
+		// A ratio still offered at the new tier stays selected without an announcement.
 		await picker.selectOption("h3-max");
 		await expect(page.getByRole("heading", { name: "H3 Max · Poyo.ai" })).toBeVisible();
-		// H3 Max opens at 1080p (G16), where 4:3 is held, so 4:3 is chosen at 768p first.
 		await page.getByRole("combobox", { name: "Resolution" }).selectOption("768p");
 		await page.getByRole("radio", { name: "4:3" }).check();
 		await page.getByRole("combobox", { name: "Resolution" }).selectOption("1080p");
-		await expect(page.getByRole("radio", { name: "21:9" })).toBeChecked();
-		const announcement = page.getByRole("status").filter({
-			hasText: /^Aspect ratio changed from 4:3 to 21:9, which this model offers with 1080p\.$/,
-		});
-		await expect(announcement).toBeVisible();
-		// A later choice that moves nothing replaces it, and another model leaves it behind.
-		await page.getByRole("radio", { name: "1:1" }).check();
-		await expect(announcement).toHaveCount(0);
-		await page.getByRole("combobox", { name: "Resolution" }).selectOption("768p");
-		await page.getByRole("radio", { name: "4:3" }).check();
-		await page.getByRole("combobox", { name: "Resolution" }).selectOption("1080p");
-		await expect(announcement).toBeVisible();
-		await picker.selectOption("wan3.0-text-to-video");
-		await expect(
-			page.getByRole("heading", { name: "wan3.0-text-to-video · Poyo.ai" }),
-		).toBeVisible();
-		await expect(announcement).toHaveCount(0);
-		await picker.selectOption("h3-max");
-		await expect(page.getByRole("heading", { name: "H3 Max · Poyo.ai" })).toBeVisible();
-		await expect(announcement).toHaveCount(0);
+		await expect(page.getByRole("radio", { name: "4:3" })).toBeChecked();
+		await expect(page.getByText(/^Aspect ratio changed from/)).toHaveCount(0);
 	});
 });
 

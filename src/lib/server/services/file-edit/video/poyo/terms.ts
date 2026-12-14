@@ -58,22 +58,12 @@ export function poyoReviewTerms(
 	manualPins?: ReviewManualPins,
 ) {
 	function localVideoWording(
-		live: StagedVideoRequest,
 		row: VideoQueueRow,
 		body: PoyoVideoBody,
 		frame?: { width: number; height: number },
 		pendingFrame = false,
 	): DerivedVideoWording {
-		const bound = videoWording(row, body.input, frame);
-		const wording = !live.referenceFiles
-			? bound
-			: {
-					...bound,
-					references: [
-						...(bound.references ?? []),
-						"Poyo.ai does not guarantee that the video follows a reference image's shape.",
-					],
-				};
+		const wording = videoWording(row, body.input, frame);
 		return pendingFrame
 			? {
 					...wording,
@@ -173,7 +163,7 @@ export function poyoReviewTerms(
 	) {
 		const { row, body } = resolved;
 		const frame = shapeTier(row, body.input, live) ? startSize(live, modes) : undefined;
-		const bound = localVideoWording(live, row, body, frame);
+		const bound = localVideoWording(row, body, frame);
 		const current = videoTermsFor(
 			live,
 			resolved,

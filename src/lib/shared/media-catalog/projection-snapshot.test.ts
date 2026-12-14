@@ -35,12 +35,13 @@ test("the video composer rows keep today's values and property order", () => {
 	// and FLUX 3 text rows (`445f9eb1…` and order `c738e5c4…` before).
 	// ecfa180 narrows only Omni 1.1’s image-reference maximum, from seven to six.
 	// C2 admits one Seedance 2.5 text setting and starts there (f8552d35…, order 8c0709ba… before).
+	// The tier decision opens fixed ratios on MAGI-2 text and on H3 Max and Wan 3.0 references.
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"76c3d6c712d57369be87238541a7bc37b2106294950b41c794765b3b8a1b78f5",
+		"336e1674be4e65638568c8d28d852a8f8affd324ffa25f80b725f0ca1b1e4ee9",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"bd623099c4278b19afbdd2f2f909cf3e91e60ea3f3a01400fbf5e62e6a174e28",
+		"222c881121f21dcdd76b5ce04c3ad3b331b7853c116b8f5e6b7b44c78761faad",
 	);
 	const added = [
 		"seedance-2.5 first-frame-to-video",
@@ -62,9 +63,9 @@ test("the video composer rows keep today's values and property order", () => {
 	];
 	const kept = videoQueueRows.filter(({ key }) => !added.includes(`${key.model} ${key.operation}`));
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: kept })).toBe(
-		"84a2070134c6282caa324d19dea6efa31b6281c50e2dc54b21932dca315d6771",
+		"299c375d42e15b9f5b261860dbd303c8157c4f04f72a485ed89468d4f56a8887",
 	);
-	expect(order(kept)).toBe("8ce42b40d4b9d5d1353f66e39300cf598e0319c382fa254aa2cacd495faed4d0");
+	expect(order(kept)).toBe("261bb3703b3527ff0272cbbf0dd373014a6d1ebcd9d43bed2f3fc98c8db115cd");
 });
 
 test("the image queue rows keep today's values and property order", () => {

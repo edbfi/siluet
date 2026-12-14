@@ -143,16 +143,22 @@ async function wanJourney(
 			await expect(page.getByRole("radio", { name: "Text to video", exact: true })).toBeChecked();
 			await expect(page.getByRole("textbox", { name: "Starting frame" })).toHaveCount(0);
 		}
-		// The largest admitted cell closest to 16:9: 1080p at 4:3, where 16:9, 9:16 and 21:9 are held.
 		const resolution = page.getByRole("combobox", { name: "Resolution", exact: true });
 		const ratio = page.getByRole("combobox", { name: "Ratio", exact: true });
 		const duration = page.getByRole("combobox", { name: "Duration (seconds)", exact: true });
 		await expect(resolution).toHaveValue(framed ? "720p" : "1080p");
-		await expect(ratio).toHaveValue(framed ? "16:9" : "4:3");
+		await expect(ratio).toHaveValue("16:9");
 		await expect(duration).toHaveValue("5");
 		await expect(duration.getByRole("option")).toHaveCount(29);
 		if (framed) await expect(resolution.getByRole("option")).toHaveText(["480p", "720p"]);
-		else await expect(ratio.locator("option:not([disabled])")).toHaveText(["1:1", "4:3", "3:4"]);
+		else
+			await expect(ratio.locator("option:not([disabled])")).toHaveText([
+				"16:9",
+				"9:16",
+				"1:1",
+				"4:3",
+				"3:4",
+			]);
 		await expect(page.getByLabel("Audio", { exact: true })).toBeChecked();
 		await expect(page.getByLabel("Watermark", { exact: true })).not.toBeChecked();
 		await expect(page.getByLabel("Prompt extend", { exact: true })).toBeChecked();
@@ -178,7 +184,13 @@ async function wanJourney(
 			"3:4",
 			"21:9",
 		]);
-		await ratio.selectOption("16:9");
+		const output = framed
+			? { resolution: "720p", ratio: "16:9" }
+			: { resolution: "1080p", ratio: "9:16" };
+		if (!framed) {
+			await resolution.selectOption(output.resolution);
+			await ratio.selectOption(output.ratio);
+		}
 		await duration.selectOption("8");
 
 		// Intercept so Chromium exposes the composer identity for the signed Queue request.
@@ -197,8 +209,7 @@ async function wanJourney(
 		expect(reply.quote.status).toBe("unknown");
 		const body = {
 			duration: 8,
-			resolution: "720p",
-			ratio: "16:9",
+			...output,
 			audio: true,
 			watermark: false,
 			prompt_extend: true,
@@ -255,8 +266,7 @@ async function wanJourney(
 				prompt: draftPrompt,
 				options: {
 					duration: 8,
-					resolution: "720p",
-					ratio: "16:9",
+					...output,
 					audio: true,
 					watermark: false,
 					prompt_extend: true,
@@ -281,7 +291,7 @@ async function wanJourney(
 				acceptUnknown: true,
 				draft: {
 					...draftRequest.draft,
-					options: { ...draftRequest.draft.options, resolution: "1080p" },
+					options: { ...draftRequest.draft.options, resolution: "1080p", ratio: "21:9" },
 				},
 			},
 		]) {
