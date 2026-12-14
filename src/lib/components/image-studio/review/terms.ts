@@ -1,0 +1,109 @@
+import type { DerivedWording, ReviewedRow } from "#lib/shared/image-studio/derived-review.ts";
+import type { ReviewOperation } from "#lib/shared/image-studio/review.ts";
+import { reviewPriceExpiry } from "#lib/shared/image-studio/review-price.ts";
+import { zImageDisclosure } from "#lib/shared/image-studio/z-image.ts";
+import { zImageModel } from "#lib/shared/media-catalog/registry.ts";
+import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
+import type { PricingProvider } from "#lib/shared/pricing/feeds.ts";
+import type { ReviewedAccess } from "../review-access.ts";
+import type { QueueInput, QueueReview } from "./request.ts";
+
+export type ReviewTerms = QueueReview &
+	ReviewedAccess & {
+		quote: PriceEstimate;
+		requiresConsent: boolean;
+		/** A closed-absent row: Queue needs the D4 acknowledgement beside any consent. */
+		requiresAcknowledgement?: boolean;
+		editDisclosure?: readonly string[];
+		disclosure?: readonly string[];
+		/** What a derived Review bound. */
+		wording?: DerivedWording;
+	};
+
+const nonempty = (line: unknown) => typeof line === "string" && !!line.trim();
+const filled = (list: unknown) => Array.isArray(list) && list.length > 0 && list.every(nonempty);
+
+/** Require every applicable disclosure before accepting the Review token. */
+export function hasDisclosure(
+	input: QueueInput,
+	terms: ReviewTerms,
+	catalogRow: ReviewedRow | null,
+	bound: DerivedWording | null,
+) {
+	if (!catalogRow) {
+		if (input.operationKey.model === zImageModel.id) return filled(terms.disclosure);
+		return input.draft.operation !== "edit" || filled(terms.editDisclosure);
+	}
+	const wording = terms.wording;
+	if (!wording) return false;
+	const lines = wording.d4;
+	if (
+		!Array.isArray(lines) ||
+		!lines.every(nonempty) ||
+		![wording.samePath, wording.access, wording.gallery].every(nonempty) ||
+		(catalogRow.d4.d4 !== "declared" && lines.length === 0)
+	)
+		return false;
+	if (!catalogRow.references) return true;
+	const edit = wording.edit;
+	return (
+		!!edit &&
+		filled(edit.disclosure) &&
+		nonempty(edit.order) &&
+		nonempty(edit.limit) &&
+		(!bound?.edit?.fileLimits || filled(edit.fileLimits)) &&
+		(!catalogRow.guides || nonempty(edit.guides)) &&
+		(!input.files || filled(terms.editDisclosure))
+	);
+}
+
+export function reviewExpiry(terms: ReviewTerms | null, quote: PriceEstimate | null) {
+	const quoted = reviewPriceExpiry(quote ?? undefined);
+	const price = terms?.provisional ? Math.min(terms.deadline, quoted ?? Infinity) : quoted;
+	return terms?.files?.length
+		? Math.min(...terms.files.map(({ stage }) => stage.deadline), price ?? Infinity)
+		: price;
+}
+
+export function providerDisclosure(
+	wording: DerivedWording | null,
+	current: ReviewTerms | null,
+	isEdit: boolean,
+	modelId: string,
+	operation: ReviewOperation,
+) {
+	if (wording) {
+		// A derived edit shows its signed upload instructions for files and link requirements for URLs.
+		// A series without references sends no link, so it shows neither.
+		const edit = current?.editDisclosure ?? (isEdit ? wording.edit?.disclosure : undefined) ?? [];
+		const lines = [...wording.d4, ...edit];
+		return lines.length ? lines : undefined;
+	}
+	return modelId === zImageModel.id
+		? (current?.disclosure ?? zImageDisclosure(operation))
+		: current?.editDisclosure;
+}
+
+export function costConsent(
+	current: ReviewTerms | null,
+	{ count, retryLimit }: Pick<QueueInput, "count" | "retryLimit">,
+	catalogRow: ReviewedRow | null,
+	fileCount: number,
+	selectedProvider?: PricingProvider,
+) {
+	if (!current) return "";
+	if (count > 1 || retryLimit > 0)
+		return "I accept unknown costs for this batch, including authorized retries and any applicable fallback.";
+	if (
+		catalogRow &&
+		fileCount &&
+		selectedProvider === "toapis" &&
+		current.quote.status !== "unknown"
+	)
+		return "I accept the edit estimate. The total cost is unknown.";
+	if (catalogRow || selectedProvider !== "toapis")
+		return "I accept the unknown cost of this request.";
+	return current.quote.status === "known"
+		? "I accept the unknown cost if ToAPIs uses a fallback."
+		: "I accept the unknown cost on the standard route or a fallback.";
+}

@@ -6,11 +6,9 @@ import { offersBriaGif } from "#lib/shared/image-studio/bria-gif.ts";
 import {
 	type DerivedDraft,
 	referenceFileByteLimit,
-	referenceFileShapeError,
 	shapeField,
 } from "#lib/shared/image-studio/derived.ts";
 import {
-	type DerivedWording,
 	draftWording,
 	queueHint,
 	type ReviewGuidance,
@@ -20,7 +18,6 @@ import {
 	answerPositions,
 	cooldownMessage,
 	fileAnswerMessage,
-	fileLimitMessage,
 	fileUnavailableMessage,
 	fileUploadRoutes,
 	neutralFilename,
@@ -43,7 +40,6 @@ import {
 	quotedCredits,
 	quotedImagesLine,
 	reviewBatchCounts,
-	reviewPriceExpiry,
 	reviewPriceReason,
 	reviewReferenceCharge,
 	reviewReserve,
@@ -52,25 +48,21 @@ import {
 } from "#lib/shared/image-studio/review-price.ts";
 import type { SeedreamDraft } from "#lib/shared/image-studio/seedream.ts";
 import { seedreamEligibilityNote } from "#lib/shared/image-studio/seedream-options.ts";
-import { type ZImageDraft, zImageDisclosure } from "#lib/shared/image-studio/z-image.ts";
+import type { ZImageDraft } from "#lib/shared/image-studio/z-image.ts";
 import type { FilteringEvidence } from "#lib/shared/media-catalog/filtering.ts";
 import type { ImageQueueRow, QueueKey, ReadQueueRow } from "#lib/shared/media-catalog/queue-row.ts";
 import type { RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import { type ReleasedImageOperation, zImageModel } from "#lib/shared/media-catalog/registry.ts";
 import { sumAmounts } from "#lib/shared/pricing/decimal.ts";
-import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
 import type { PricingFeeds, PricingProvider } from "#lib/shared/pricing/feeds.ts";
 import { beforeNavigate, goto } from "$app/navigation";
 import BatchPlan from "../studio/BatchPlan.svelte";
 import {
 	type Accepted,
-	type BatchReview,
 	changedTerms,
 	type Editor,
 	firstUploads,
 	matchesReview,
-	queueEnvelope,
-	reviewSlot,
 	reviewSlots,
 } from "../studio/batch.ts";
 import { type ClaimTarget, studioComposer } from "../studio/composer.svelte.ts";
@@ -80,7 +72,16 @@ import LocalCopyDetails from "./LocalCopyDetails.svelte";
 import type { LocalCopies } from "./local-copy.svelte.ts";
 import { derivedOfflineQuote } from "./offline-quote.ts";
 import { hostedPreview } from "./outgoing-body.ts";
-import { type ReviewedAccess, reviewAccess } from "./review-access.ts";
+import { fileAvailability, referenceRequirement } from "./review/references.ts";
+import { type QueueInput, queueBody, stagedDraft, wire } from "./review/request.ts";
+import {
+	costConsent,
+	hasDisclosure,
+	providerDisclosure,
+	type ReviewTerms,
+	reviewExpiry,
+} from "./review/terms.ts";
+import { reviewAccess } from "./review-access.ts";
 
 let {
 	modelId,
@@ -205,23 +206,6 @@ const isEdit = $derived((review?.pricing.operation ?? operation) === "edit");
 const seriesKey = $derived(entry?.key ?? catalogRow?.key);
 const pngSeries = $derived(!!seriesKey && isKlingSet(seriesKey));
 const positioned = $derived(seriesKey?.operation === "image-layer-decomposition");
-type FileReference =
-	| { kind: "pending"; draft: string; generation: number }
-	| { kind: "url"; url: string }
-	| { kind: "file"; stage: StageDescriptor };
-type QueueInput = {
-	operationKey: ReleasedImageOperation["key"] | QueueKey;
-	draft: SeedreamDraft | ZImageDraft | FileDraft | DerivedDraft;
-	count: number;
-	retryLimit: number;
-	/** The staged files a file edit reviews, in reference order. */
-	files?: { position: number; stage: StageDescriptor }[];
-};
-type FileDraft = Omit<SeedreamDraft, "references"> & {
-	references: FileReference[];
-	guides?: FileReference[];
-};
-type ReviewedFile = { position: number; stage: StageDescriptor };
 // Active attachments, with guide files following the primary references.
 const localFiles = $derived(
 	modelId !== zImageModel.id && isEdit && localCopies.files.length ? localCopies.files : null,
@@ -232,19 +216,6 @@ const fileStages = $derived(
 	) ?? null,
 );
 const fileCount = $derived(localFiles?.length ?? 0);
-type ReviewTerms = BatchReview &
-	ReviewedAccess & {
-		files?: ReviewedFile[];
-		token: string;
-		quote: PriceEstimate;
-		requiresConsent: boolean;
-		/** A closed-absent row: Queue needs the D4 acknowledgement beside any consent. */
-		requiresAcknowledgement?: boolean;
-		editDisclosure?: readonly string[];
-		disclosure?: readonly string[];
-		/** What a derived Review bound. */
-		wording?: DerivedWording;
-	};
 // A derived Review binds its D4 wording, so an open-absent row can queue with its disclosure.
 const filtering = $derived(
 	entry && imageReviewFiltering(entry.evidence, entry.key.provider, bound?.d4),
@@ -261,33 +232,13 @@ const unavailable = $derived.by(() => {
 		if (!connected) return "Connect Poyo.ai or ToAPIs in Settings to queue.";
 		if (count !== 1 || retryLimit !== 0)
 			return "Local-file Queue supports one request and zero additional attempts.";
-		if (
-			localFiles.length === localFileTotal &&
-			localFiles.every(({ copy }) => copy.stage || copy.pendingSlot)
-		) {
-			const references = catalogRow?.references;
-			if (!references?.file) return null;
-			const limit = referenceFileByteLimit(uploadProvider, references);
-			for (const { position, copy } of localFiles) {
-				const size = copy.stage?.size ?? 0;
-				if (size > limit)
-					return fileLimitMessage(
-						{ provider: uploadProvider, size, limit, position },
-						copy.cleaned ? "cleaned copy" : "file",
-						false,
-						sources,
-					);
-				const problem = copy.shape && referenceFileShapeError(references, copy.shape);
-				if (problem) return `${capitalised(nameOf(position))} ${problem}. Choose another image.`;
-			}
-			return null;
-		}
-		const waiting = localFiles.find(({ copy }) => !copy.stage);
-		const status = waiting && localCopies.statusAt(waiting.position);
-		if (fileCount === 1) return status || "Preparing the attached file…";
-		return status
-			? `${capitalised(nameOf(waiting.position))}: ${status}`
-			: "Preparing the attached files…";
+		return fileAvailability(
+			localCopies,
+			localFileTotal,
+			uploadProvider,
+			catalogRow?.references,
+			sources,
+		);
 	}
 	if (modelId === zImageModel.id && (count !== 1 || retryLimit !== 0))
 		return "Z-Image Queue supports one request and zero additional attempts.";
@@ -300,17 +251,7 @@ const unavailable = $derived.by(() => {
 			// A file that cannot be staged, in either role, never reaches the URL-only route.
 			slots.some((reference) => reference.kind !== "url"))
 	) {
-		const offline = "Other formats stay available for offline Review.";
-		// Optional references: Queue requires none, so it states what it takes.
-		if (!referenceRange.min)
-			return referenceRange.max === 1
-				? `Queue takes one optional reference, a public image URL or a local JPEG or PNG file. ${offline}`
-				: `Queue takes up to ${referenceRange.max} references, each a public image URL or a local JPEG or PNG file. ${offline}`;
-		const range =
-			referenceRange.min === referenceRange.max
-				? `${referenceRange.max}`
-				: `${referenceRange.min}–${referenceRange.max}`;
-		return `Queue requires ${range} public image ${referenceRange.max === 1 ? "URL or local JPEG or PNG file" : "URLs or local JPEG and PNG files"}. ${offline}`;
+		return referenceRequirement(referenceRange);
 	}
 	return null;
 });
@@ -320,22 +261,9 @@ const request = $derived.by((): QueueInput | null => {
 	const snapshot = $state.snapshot(draft as object) as QueueInput["draft"];
 	if (!fileStages || modelId === zImageModel.id)
 		return { operationKey: entry.key, draft: snapshot, count, retryLimit };
-	// Preserve URL positions while pending slots acquire their staged descriptors.
-	const withStages = (list: readonly { kind: string; url?: string }[], offset: number) =>
-		list.map((reference, index): FileReference => {
-			const copy = localCopies.at(offset + index + 1);
-			if (copy) return reviewSlot(copy) as FileReference;
-			return { kind: "url", url: reference.url ?? "" };
-		});
-	const own = (snapshot as SeedreamDraft).references;
-	const second = "guides" in snapshot ? (snapshot.guides as DerivedDraft["guides"]) : undefined;
 	return {
 		operationKey: entry.key,
-		draft: {
-			...(snapshot as SeedreamDraft),
-			references: withStages(own, 0),
-			...(second && { guides: withStages(second, own.length) }),
-		},
+		draft: stagedDraft(snapshot, localCopies),
 		count,
 		retryLimit,
 		files: fileStages,
@@ -426,13 +354,7 @@ const offlineQuote = $derived(
 				)
 			: estimateDecodedImageReviewPrice(feeds, review.pricing, batch, browserNow ?? nowMs)),
 );
-const expiry = $derived.by(() => {
-	const quoted = reviewPriceExpiry(terms?.quote ?? offlineQuote ?? undefined);
-	const price = terms?.provisional ? Math.min(terms.deadline, quoted ?? Infinity) : quoted;
-	return terms?.files?.length
-		? Math.min(...terms.files.map(({ stage }) => stage.deadline), price ?? Infinity)
-		: price;
-});
+const expiry = $derived(reviewExpiry(terms, terms?.quote ?? offlineQuote));
 const expired = $derived(expiry !== undefined && (browserNow ?? nowMs) >= expiry);
 const current = $derived(!expired ? terms : null);
 const quote = $derived(current?.quote ?? offlineQuote);
@@ -440,18 +362,7 @@ const quote = $derived(current?.quote ?? offlineQuote);
 const reserve = $derived(reviewReserve(quote, catalogRow?.price));
 // Once authorised, Review shows what the server bound, which is what Queue claims.
 const wording = $derived(bound && (current?.wording ?? bound));
-const disclosure = $derived.by(() => {
-	if (wording) {
-		// A derived edit shows its signed upload instructions for files and link requirements for URLs.
-		// A series without references sends no link, so it shows neither.
-		const edit = current?.editDisclosure ?? (isEdit ? wording.edit?.disclosure : undefined) ?? [];
-		const lines = [...wording.d4, ...edit];
-		return lines.length ? lines : undefined;
-	}
-	return modelId === zImageModel.id
-		? (current?.disclosure ?? zImageDisclosure(operation))
-		: current?.editDisclosure;
-});
+const disclosure = $derived(providerDisclosure(wording, current, isEdit, modelId, operation));
 // A ToAPIs Review's access line, shown once; any blocker keeps Queue disabled.
 const access = $derived(reviewAccess(current));
 const missing = $derived({
@@ -502,23 +413,9 @@ const uploadCount = $derived(
 		(request?.files ? firstUploads(localFiles ?? []).length : 0),
 );
 const uploadLabel = $derived(uploadCount === 1 ? "upload" : "uploads");
-const costAcceptance = $derived.by(() => {
-	if (!current) return "";
-	if (count > 1 || retryLimit > 0)
-		return "I accept unknown costs for this batch, including authorized retries and any applicable fallback.";
-	if (
-		catalogRow &&
-		fileCount &&
-		selectedProvider === "toapis" &&
-		current.quote.status !== "unknown"
-	)
-		return "I accept the edit estimate. The total cost is unknown.";
-	if (catalogRow || selectedProvider !== "toapis")
-		return "I accept the unknown cost of this request.";
-	return current.quote.status === "known"
-		? "I accept the unknown cost if ToAPIs uses a fallback."
-		: "I accept the unknown cost on the standard route or a fallback.";
-});
+const costAcceptance = $derived(
+	costConsent(current, batch, catalogRow, fileCount, selectedProvider),
+);
 // The redacted preview body, with each file position naming its hosted upload instead.
 const outgoingBody = $derived(
 	hostedPreview(
@@ -562,51 +459,7 @@ function applyTerms(input: QueueInput, terms: ReviewTerms, editor?: Editor) {
 			editor.revision !== composer.revision)
 	)
 		return false;
-	// A derived Review must carry what it bound, including an open-absent row's disclosure.
-	if (catalogRow) {
-		const lines = terms.wording?.d4;
-		const shown = [terms.wording?.samePath, terms.wording?.access, terms.wording?.gallery];
-		// An edit must also carry its edit disclosure, order and reference-limit sentences, and a
-		// file edit its upload disclosure.
-		const edit = terms.wording?.edit;
-		const filled = (list: unknown) =>
-			Array.isArray(list) &&
-			list.length > 0 &&
-			list.every((line) => typeof line === "string" && line.trim());
-		const editBound =
-			!catalogRow.references ||
-			(!!edit &&
-				filled(edit.disclosure) &&
-				[edit.order, edit.limit].every((text) => typeof text === "string" && text.trim()) &&
-				(!bound?.edit?.fileLimits || filled(edit.fileLimits)) &&
-				// A second-role edit also carries its guides' order caveat.
-				(!catalogRow.guides || (typeof edit.guides === "string" && !!edit.guides.trim())) &&
-				(!input.files || filled(terms.editDisclosure)));
-		if (
-			!Array.isArray(lines) ||
-			!lines.every((line) => typeof line === "string" && line.trim()) ||
-			!shown.every((text) => typeof text === "string" && text.trim()) ||
-			(catalogRow.d4.d4 !== "declared" && lines.length === 0) ||
-			!editBound
-		) {
-			authorized = null;
-			feedback = {
-				request: input,
-				message: "Provider disclosure is unavailable. Review again before queuing.",
-			};
-			return false;
-		}
-		authorized = { request: input, terms, editor };
-		return true;
-	}
-	const zImage = input.operationKey.model === zImageModel.id;
-	const disclosure = zImage ? terms.disclosure : terms.editDisclosure;
-	if (
-		(zImage || input.draft.operation === "edit") &&
-		(!Array.isArray(disclosure) ||
-			disclosure.length === 0 ||
-			!disclosure.every((line) => typeof line === "string" && line.trim()))
-	) {
+	if (!hasDisclosure(input, terms, catalogRow, bound)) {
 		authorized = null;
 		feedback = {
 			request: input,
@@ -627,9 +480,6 @@ async function focusReview(trigger: "inspect" | "queue") {
 		document.getElementById(headingId)?.focus();
 	}
 }
-
-// The JSON a Review or Queue POST carries: the request without its local bookkeeping.
-const wire = ({ files: _files, ...input }: QueueInput) => input;
 
 async function inspect() {
 	const input = request;
@@ -843,28 +693,9 @@ async function queue() {
 async function send(input: QueueInput, reviewed: ReviewTerms, accepted: Accepted) {
 	const editor = authorized?.editor;
 	if (!dispatch && (!editor || !reviewed.batch || editor.revision !== composer.revision)) return;
-	const approval =
-		editor && reviewed.batch
-			? queueEnvelope(editor, reviewed.batch.terms, accepted)
-			: { acceptUnknown: accepted.acceptUnknown };
-	let draft = input.draft;
-	if (input.files) {
-		const stages = new Map(reviewed.files?.map(({ position, stage }) => [position, stage]));
-		const renew = (list: FileReference[], offset = 0) =>
-			list.map((reference, index) => {
-				const stage = stages.get(offset + index + 1);
-				return stage ? { kind: "file" as const, stage } : reference;
-			});
-		const edit = draft as FileDraft;
-		draft = {
-			...edit,
-			references: renew(edit.references),
-			...(edit.guides && { guides: renew(edit.guides, edit.references.length) }),
-		};
-	}
 	await submit(
 		{
-			body: JSON.stringify({ ...wire(input), draft, token: reviewed.token, ...approval }),
+			body: queueBody(input, reviewed, accepted, editor),
 			dispatch,
 			target: reviewed.batch && composer.target(reviewed.batch),
 			files: input.files && {
