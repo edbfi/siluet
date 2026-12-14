@@ -467,6 +467,7 @@ test("each image contract stores the revision of its provider's rows regardless 
 	// The December 12 Official re-pin holds its edit and rebinds its text row.
 	// Seedream adds Standard optimization, two Pro Global rows and three Lite rows.
 	// The API host switch holds Official text because its guide still lists the former origin.
+	// Muse Image adds text and edit rows.
 	// Claimed jobs replay from their stored contracts regardless of the current revision.
 	const revision = (provider: "poyo" | "toapis", route: string) =>
 		JSON.parse(
@@ -480,7 +481,7 @@ test("each image contract stores the revision of its provider's rows regardless 
 		"ecfa1803c30eb12678cc86fac18a51e5ce5fd697",
 	);
 	expect(revision("toapis", "POST /v1/images/generations")).toBe(
-		"420772c8f1d3a8ce867db88542fb6a8d978b29f489504580215ececeee7f94f9",
+		"c36bfb12ee377836065fee26735c670e4b3f1f45459e81c03ff5069e94393709",
 	);
 	expect(JSON.parse(videoJobContract(key("text-to-video"), null)).revision).toBe(
 		"ecfa1803c30eb12678cc86fac18a51e5ce5fd697",

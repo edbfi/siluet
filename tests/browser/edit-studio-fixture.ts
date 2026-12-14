@@ -115,7 +115,6 @@ export async function withEditStudio(
 	options?: {
 		provider?: Parameters<typeof referenceEditFixtures>[4];
 		privateMarkers?: readonly string[];
-		buildRoot?: string;
 	},
 ) {
 	const dir = await createOwnerDirectory();
@@ -134,7 +133,7 @@ export async function withEditStudio(
 			fixtureTime === undefined
 				? await writeReviewPricing(cacheHome, 0)
 				: { observedAt, observedMs: Date.parse(bundledCurrent[provider]) };
-		studio = await startStudio(dir, "0", false, env, options?.buildRoot);
+		studio = await startStudio(dir, "0", false, env);
 		const origin = studio.origin.origin;
 		const port = studio.origin.port;
 		const browserRequests: string[] = [];
@@ -243,7 +242,7 @@ export async function withEditStudio(
 				for (const file of paths.filter((file) => file.startsWith("studio.db"))) {
 					assertRedacted((await readFile(join(dir, file))).toString("latin1"));
 				}
-				studio = await startStudio(dir, port, false, env, options?.buildRoot);
+				studio = await startStudio(dir, port, false, env);
 				return prepared;
 			},
 			async newSession() {

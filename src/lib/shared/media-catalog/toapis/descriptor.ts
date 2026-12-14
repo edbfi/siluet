@@ -97,6 +97,8 @@ export type PageCombination = {
  * only the projection `catalog:derive` writes from it.
  */
 export type AdmittedPage = ToapisPage & {
+	/** Additional reviewed pages that must be re-bound together with this descriptor. */
+	readonly evidence?: { readonly catalog: string; readonly imageStatus: string };
 	/** The page's `POST https://api.toapis.com/v1/images/generations` line (`toapis.com` until
 	 * 2026-12-09). */
 	readonly origin: PageQuote;

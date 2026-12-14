@@ -135,25 +135,21 @@ export function statusUpdate(
 				resultUrl = expired ? null : observation.resultUrl;
 				resultSet = expired ? undefined : observation.resultSet;
 				positionedLayers = expired ? undefined : observation.positionedLayers;
-				const unsupported =
-					observation.unsupportedVideoResult ||
-					observation.multipleImageResult ||
-					observation.unsupportedImageSet ||
-					observation.unsupportedLayers;
-				if (!resultUrl && !resultSet && !positionedLayers)
-					note = observation.unsupportedLayers
-						? "unsupported-layers"
-						: observation.unsupportedVideoResult
-							? "unsupported-video-result"
-							: observation.multipleImageResult
-								? "multiple-image-result"
-								: observation.unsupportedImageSet
-									? "unsupported-image-set"
-									: "result-unavailable";
-				// A link-less first completion shows its final state at once; the worker clears an expired one.
-				if (observation.unsupportedImageSet && hasSetBinding(job)) saveHold = "unsupported";
-				else if (!resultUrl && !resultSet && !positionedLayers && !expired)
-					saveHold = unsupported ? "unsupported" : "failed";
+				if (!resultUrl && !resultSet && !positionedLayers) {
+					if (observation.unsupportedLayers) note = "unsupported-layers";
+					else if (observation.unsupportedVideoResult) note = "unsupported-video-result";
+					else if (observation.unsupportedImageResult) note = "unsupported-image-result";
+					else if (observation.multipleImageResult) note = "multiple-image-result";
+					else if (observation.unsupportedImageSet) note = "unsupported-image-set";
+					else note = "result-unavailable";
+					// A malformed image result has no valid delivery whose expiry could explain the hold.
+					if (
+						!expired ||
+						note === "unsupported-image-result" ||
+						(note === "unsupported-image-set" && hasSetBinding(job))
+					)
+						saveHold = note === "result-unavailable" ? "failed" : "unsupported";
+				}
 			}
 		} else {
 			note = "unknown-status";

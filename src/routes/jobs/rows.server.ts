@@ -280,7 +280,7 @@ export function jobView(
 		);
 	if (
 		job.message &&
-		!(originals.length && job.library === "unsupported" && (layers || job.unsupportedSet))
+		!(originals.length && job.library === "unsupported" && (layers || job.unsupportedImageResult))
 	)
 		notes.push((tracking === "paused" ? "Tracking paused. " : "") + job.message);
 	if (originals.length) {

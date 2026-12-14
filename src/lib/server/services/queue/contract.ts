@@ -115,7 +115,13 @@ export function imageJobTerms(
 		rowDigest,
 		adapter,
 		statusRoute,
-		result: { envelope: adapter, responseModel: "none" },
+		result: {
+			envelope: adapter,
+			responseModel:
+				operationKey.provider === "toapis" && operationKey.model === "muse-image"
+					? operationKey.model
+					: "none",
+		},
 		formats: { sent: sentFormat ?? null, expected },
 		...(sources && { sources: { references: sources.references, guides: sources.guides } }),
 		...(save && { save }),
@@ -661,6 +667,27 @@ function matchesToapisVideo(contract: StoredContract, job?: JobOperation) {
 	);
 }
 
+// Retain the claimed image identity even after a re-pin removes or changes the page.
+function matchesMuseImage(contract: StoredContract, job?: JobOperation) {
+	const { adapter, statusRoute } = contracts.toapis.image;
+	const key = contract.operationKey;
+	return (
+		job?.model === "muse-image" &&
+		contract.adapter === adapter &&
+		key?.provider === "toapis" &&
+		key.model === job.model &&
+		key.route === "POST /v1/images/generations" &&
+		key.operation === job.operation &&
+		(key.operation === "text-to-image" || key.operation === "reference-image-edit") &&
+		contract.statusRoute === statusRoute &&
+		contract.result?.envelope === adapter &&
+		contract.result.responseModel === job.model &&
+		contract.save === undefined &&
+		typeof contract.rowDigest === "string" &&
+		/^[0-9a-f]{64}$/.test(contract.rowDigest)
+	);
+}
+
 /** NULL selects the shipped path. Current contracts must use the job's provider and media. */
 export function contractReader(
 	contract: string | null,
@@ -672,12 +699,21 @@ export function contractReader(
 	if (!configured) return "held";
 	// The Kling series is a set at every count; other operations are sets from N = 2.
 	const orderedSet = media === "image" && isKlingSet({ provider, ...job });
-	if (contract === null) return orderedSet ? "held" : "shipped";
+	const toapisImage = provider === "toapis" && media === "image";
+	if (contract === null)
+		return orderedSet || (toapisImage && job?.model === "muse-image") ? "held" : "shipped";
 	try {
 		const parsed = JSON.parse(contract) as StoredContract;
 		if (parsed.v !== 1) return "held";
 		if (provider === "toapis" && media === "video")
 			return matchesToapisVideo(parsed, job) ? "current" : "held";
+		if (
+			toapisImage &&
+			(job?.model === "muse-image" ||
+				parsed.operationKey?.model === "muse-image" ||
+				parsed.result?.responseModel === "muse-image")
+		)
+			return matchesMuseImage(parsed, job) ? "current" : "held";
 		const { adapter } = configured[media];
 		if (orderedSet || parsed.save !== undefined)
 			return media === "image" &&

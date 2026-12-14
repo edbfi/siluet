@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { maxImageResponseBytes } from "../image-job";
 import { createToapisImage } from "./image";
 
 const request = {
@@ -97,6 +98,199 @@ test.each(["invalid_request", "invalid_image_file"])(
 		expect(await timedOut.submit(key, request)).toEqual({ kind: "unknown" });
 	},
 );
+
+const muse = {
+	...request,
+	body: {
+		model: "muse-image",
+		prompt: request.body.prompt,
+		size: "1:1",
+		n: 1,
+		disable_nsfw: false,
+	},
+};
+const museTask = { id: taskId, model: muse.body.model, object: "generation.task" };
+const museResult = { url: "https://cdn.example.org/test.png" };
+const completedMuse = {
+	...museTask,
+	status: "completed",
+	result: { type: "image", data: [museResult] },
+};
+const readMuse = (body: unknown, status = 200) =>
+	createToapisImage(async () =>
+		body === undefined ? new Response(null, { status }) : Response.json(body, { status }),
+	).status(jobCredential, taskId, undefined, "muse-image");
+
+test.each([
+	["missing ID", { id: undefined, task_id: taskId }],
+	["invalid ID", { id: "../other" }],
+	["missing object", { object: undefined }],
+	["wrong object", { object: "image" }],
+	["missing model", { model: undefined }],
+	["wrong model", { model: "muse-image-preview" }],
+	["conflicting task ID", { task_id: "other" }],
+	["negative success flag", { success: false }],
+	["malformed success flag", { success: "true" }],
+] as const)("Muse keeps %s uncertain on submit and pauses on status", async (_, change) => {
+	const image = createToapisImage(async () => Response.json({ ...museTask, ...change }));
+	expect(await image.submit(key, muse)).toEqual({ kind: "unknown" });
+	expect(await readMuse({ ...completedMuse, ...change })).toEqual({
+		kind: "paused",
+		reason: "unknown-status",
+		retryAfter: null,
+	});
+});
+
+const submitMuse = (body: unknown, status = 200) =>
+	createToapisImage(async () => Response.json(body, { status })).submit(key, muse);
+
+test("Muse only treats a request error without task fields as a refusal", async () => {
+	const error = { code: "invalid_params" };
+	for (const change of [
+		{ model: muse.body.model },
+		{ object: "image" },
+		{ result: {} },
+		{ error: { ...error, id: taskId } },
+	])
+		expect(await submitMuse({ error, ...change })).toEqual({ kind: "unknown" });
+	expect(await submitMuse({ success: false, error })).toEqual({
+		kind: "rejected",
+		reason: "validation",
+	});
+	const refusal = { ...error, type: "invalid_request_error", message: "Invalid size", param: null };
+	expect(await submitMuse({ error: refusal, request_id: "req_1" }, 400)).toEqual({
+		kind: "rejected",
+		reason: "validation",
+	});
+});
+
+test("Muse treats structured fields in request errors as uncertain", async () => {
+	const hidden = { task_id: taskId };
+	const error = { code: "invalid_params" };
+	for (const body of [
+		{ error: { ...error, param: hidden } },
+		{ error: { ...error, type: hidden } },
+		{ error: { ...error, message: [hidden] } },
+		{ error, message: hidden },
+		{ error, request_id: hidden },
+	])
+		expect(await submitMuse(body, 400)).toEqual({ kind: "unknown" });
+});
+
+test.each([401, 403])(
+	"Muse recognizes HTTP %i with an empty or message-only refusal",
+	async (status) => {
+		const auth = { kind: "rejected", reason: "authorization" } as const;
+		for (const body of [null, ""]) {
+			const unauthorized = createToapisImage(async () => new Response(body, { status }));
+			expect(await unauthorized.submit(key, muse)).toEqual(auth);
+		}
+		expect(await submitMuse({ message: "Unauthorized" }, status)).toEqual(auth);
+		expect(await submitMuse({ message: "Unauthorized", error: null }, status)).toEqual(auth);
+		expect(await submitMuse({ message: "Unauthorized", task_id: taskId }, status)).toEqual({
+			kind: "unknown",
+		});
+	},
+);
+
+test.each(["oversized", "malformed", "interrupted"])(
+	"Muse keeps the outcome uncertain on %s HTTP error replies",
+	async (kind) => {
+		const image = (status: number) =>
+			createToapisImage(async () => {
+				if (kind === "oversized")
+					return Response.json(
+						{ ...museTask, message: "x".repeat(maxImageResponseBytes) },
+						{ status },
+					);
+				if (kind === "malformed") return new Response('{"task_id":"other",', { status });
+				return new Response(
+					new ReadableStream({
+						start(controller) {
+							controller.error(new Error("lost reply"));
+						},
+					}),
+					{ status },
+				);
+			});
+		expect(await image(401).submit(key, muse)).toEqual({ kind: "unknown" });
+		for (const status of [403, 404])
+			expect(await image(status).status(jobCredential, taskId, undefined, "muse-image")).toEqual({
+				kind: "paused",
+				reason: "unknown-status",
+				retryAfter: null,
+			});
+	},
+);
+
+test("Muse keeps a task array uncertain even on HTTP 401", async () => {
+	expect(await submitMuse([{ task_id: taskId }], 401)).toEqual({ kind: "unknown" });
+});
+
+test.each([
+	[401, "authorization", [{ task_id: "other" }]],
+	[403, "authorization", { error: { code: "access_denied", param: { task_id: "other" } } }],
+	[404, "missing-task", { error: { code: "task_not_found" }, request_id: { id: "other" } }],
+] as const)(
+	"Muse trusts HTTP %i only for task-free status errors",
+	async (status, reason, mixed) => {
+		for (const body of [
+			undefined,
+			{ message: "Unavailable" },
+			{ message: "Unavailable", error: null },
+		])
+			expect(await readMuse(body, status)).toEqual({ kind: "paused", reason, retryAfter: null });
+		expect(await readMuse(mixed, status)).toEqual({
+			kind: "paused",
+			reason: "unknown-status",
+			retryAfter: null,
+		});
+	},
+);
+
+test.each([
+	["missing type", { data: [museResult] }],
+	["wrong type", { type: "video", data: [museResult] }],
+	["missing data", { type: "image" }],
+	["no items", { type: "image", data: [], failed_images: [{}] }],
+	["two images", { type: "image", data: [museResult, museResult] }],
+	["malformed extra item", { type: "image", data: [museResult, null] }],
+] as const)("Muse holds a completed result with %s", async (_, result) => {
+	expect(await readMuse({ ...completedMuse, result })).toMatchObject({
+		kind: "observed",
+		state: "completed",
+		unsupportedImageResult: true,
+		resultUrl: null,
+	});
+});
+
+test("Muse distinguishes a request error from a task without its expected identity", async () => {
+	for (const [body, reason] of [
+		[{ error: { code: 401, type: "authentication_error" } }, "authorization"],
+		[{ success: false, error: { code: "access_denied" } }, "authorization"],
+		[{ error: { code: 404, type: "not_found_error" } }, "missing-task"],
+		[{ error: { code: "task_not_exist" } }, "missing-task"],
+	] as const) {
+		expect(await readMuse(body)).toEqual({ kind: "paused", reason, retryAfter: null });
+	}
+	const error = { code: "task_not_found" };
+	for (const body of [
+		{ ...completedMuse, id: "another-task" },
+		{ error, id: "another-task" },
+		{ error, task_id: taskId },
+		{ error, status: "failed" },
+		{ error, request_id: { id: "different" } },
+		{ error, success: true },
+		{ error: { ...error, task_id: "another-task" } },
+		{ error: { code: "unknown" } },
+	]) {
+		expect(await readMuse(body)).toEqual({
+			kind: "paused",
+			reason: "unknown-status",
+			retryAfter: null,
+		});
+	}
+});
 
 test("ToAPIs preserves exact decimal settlement and expiry without retaining response details", async () => {
 	const credits = "100.0000000001";

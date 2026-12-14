@@ -284,12 +284,12 @@ test("Seedream 5.0 Lite pins its model and one output for edits with 1–14 refe
 		).toBe(false);
 });
 
-test("all 74 ToAPIs image rows accept their start, reject unknown options and queue on their own route", async () => {
+test("all 76 ToAPIs image rows accept their start, reject unknown options and queue on their own route", async () => {
 	const { toapisQueueRows } = await import("../../../shared/media-catalog/image-queue");
 	const { queueImageRows } = await import("../../../shared/media-catalog/picker");
 	const { parseDerivedRequest } = await import("../../services/queue/derived");
 	const queued = queueImageRows.filter((row) => row.provider === "toapis").map((row) => row.model);
-	expect(toapisQueueRows).toHaveLength(74);
+	expect(toapisQueueRows).toHaveLength(76);
 	for (const row of toapisQueueRows) {
 		const draft = {
 			...createDerivedDraft(row, "Morning light"),
