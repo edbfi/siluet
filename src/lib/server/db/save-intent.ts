@@ -16,12 +16,13 @@ import {
 	noGalleryItemSql,
 	retryableSql,
 	type SaveHold,
+	sameDelivery,
 	unpausedSql,
 	videoJobSql,
 } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { localSetWork } from "./set-capture";
-import { linksEnd, liveLinks, missingPositions } from "./set-retry";
+import { linksEnd, liveLinks, missingPositions, originalClaimSql } from "./set-retry";
 
 export type UnavailableFile = { job_id: string; mime: string; saved_at: number; digest: string };
 
@@ -40,8 +41,8 @@ const waiting = sql`image_job.state='completed' AND image_job.save_due IS NOT NU
 	AND (image_job.operation IS NOT ${layerOperation} OR NOT EXISTS (
 		SELECT 1 FROM gallery_original WHERE job_id=image_job.id AND classification='pending' AND available=1))`;
 const claimable = (now: number) => sql`${waiting} AND image_job.save_due<=${now}`;
-const expiredImage = (now: number) =>
-	sql`NOT ${videoJobSql} AND expires_at IS NOT NULL AND expires_at<=${now}`;
+const watchExpiry = sql`(NOT ${videoJobSql} OR ${originalClaimSql})`;
+const expired = (now: number) => sql`expires_at IS NOT NULL AND expires_at<=${now}`;
 
 const automaticStaged = (now: number) =>
 	sql`${claimable(now)} AND (expires_at IS NULL OR expires_at>${now})
@@ -112,17 +113,26 @@ export async function finishSingleCapture(
 	return row.save_due !== null;
 }
 
+// Passing the reviewed job also fences terms that may have changed during an async check.
+function saveTarget(target: string | ImageJob) {
+	return typeof target === "string"
+		? { id: target, current: sql`id=${target}` }
+		: { id: target.id, current: sameDelivery(target) };
+}
+
 /** The durable intent, hold and attempt fence behind automatic Save (D9). */
 export function saveIntentStore({ use }: Installation) {
 	/**
 	 * Every outcome applies only to the attempt that still holds the job, under its current key
-	 * and with no hold, as publication does. A replaced key gets the claim back unchanged.
+	 * and with no hold, as publication does. A replaced key or changed sealed delivery
+	 * gets the claim back unchanged.
 	 */
-	async function settle(id: string, token: string, changes: ReturnType<typeof sql>) {
+	async function settle(target: string | ImageJob, token: string, changes: SQL) {
+		const { id, current } = saveTarget(target);
 		const row = await use(async (db) => {
 			const done =
 				await db.get(sql`UPDATE image_job SET save_attempt=NULL, save_claimed_at=NULL, ${changes}
-				WHERE id=${id} AND save_attempt=${token} AND save_hold IS NULL AND ${currentCredential}
+				WHERE ${current} AND save_attempt=${token} AND save_hold IS NULL AND ${currentCredential}
 				RETURNING id`);
 			if (!done)
 				await db.run(
@@ -134,23 +144,23 @@ export function saveIntentStore({ use }: Installation) {
 		return (row ? "done" : "fenced") satisfies SaveOutcome;
 	}
 	return {
-		/** Due, unclaimed intents and expired image waiters, oldest first. */
+		/** Due, unclaimed intents and expired waiters, oldest first. */
 		pendingSaves(now: number) {
 			return use((db) =>
 				db.all<ImageJob>(
 					sql`SELECT * FROM image_job WHERE ${waiting} AND NOT COALESCE((${localSetWork(now)}),0)
-						AND (save_due<=${now} OR (${expiredImage(now)})) ORDER BY save_due, created_at, id`,
+						AND (save_due<=${now} OR (${watchExpiry} AND ${expired(now)})) ORDER BY save_due, created_at, id`,
 				),
 			);
 		},
-		/** The earliest later time an unclaimed intent becomes due or an image link expires. */
+		/** The earliest later time an unclaimed intent becomes due or a watched link expires. */
 		async nextDue(now: number) {
 			const row = await use((db) =>
 				db.get<{ due: number | null }>(sql`SELECT MIN(due) AS due FROM (
 					SELECT save_due AS due FROM image_job WHERE ${waiting} AND save_due>${now}
 					UNION ALL
 					SELECT expires_at AS due FROM image_job WHERE ${waiting}
-						AND NOT ${videoJobSql} AND expires_at>${now}
+						AND ${watchExpiry} AND expires_at>${now}
 				)`),
 			);
 			return row?.due ?? null;
@@ -218,19 +228,19 @@ export function saveIntentStore({ use }: Installation) {
 		claimExpired(id: string, token: string, now: number) {
 			return use((db) =>
 				db.get<ImageJob>(sql`UPDATE image_job SET save_attempt=${token}, save_claimed_at=${now}
-					WHERE id=${id} AND ${waiting} AND expires_at IS NOT NULL AND expires_at<=${now} RETURNING *`),
+					WHERE id=${id} AND ${waiting} AND ${expired(now)} RETURNING *`),
 			);
 		},
 		/** Try again at `until` with `tries` failures counted. */
-		defer(id: string, token: string, until: number, tries: number) {
-			return settle(id, token, sql`save_due=MAX(save_due,${until}), save_tries=${tries}`);
+		defer(target: string | ImageJob, token: string, until: number, tries: number) {
+			return settle(target, token, sql`save_due=MAX(save_due,${until}), save_tries=${tries}`);
 		},
 		/**
 		 * Save ends without a file at `now`. `outcome` records a set that saved no member: its
 		 * counts and each position.
 		 */
 		hold(
-			id: string,
+			target: string | ImageJob,
 			token: string,
 			reason: SaveHold,
 			now: number,
@@ -238,7 +248,7 @@ export function saveIntentStore({ use }: Installation) {
 			outcome?: string,
 		) {
 			return settle(
-				id,
+				target,
 				token,
 				sql`save_due=NULL, save_hold=${reason}, save_tries=COALESCE(${tries ?? null},save_tries),
 					save_outcome=${outcome ?? null}, phase_changed_at=${now}`,
@@ -256,14 +266,15 @@ export function saveIntentStore({ use }: Installation) {
 			);
 		},
 		/** Record a manual request and its place together, only for the revision the owner saw. */
-		queueMissing(id: string, revision: string, clock: () => number) {
+		queueMissing(job: ImageJob, revision: string, clock: () => number) {
+			const { id } = job;
 			return use((db) =>
 				db.transaction(
 					async (tx) => {
 						const now = clock();
 						if (
 							!(await tx.get(sql`SELECT 1 FROM image_job
-							WHERE id=${id} AND ${missingClaimable(now, revision)}`))
+							WHERE ${sameDelivery(job)} AND ${missingClaimable(now, revision)}`))
 						)
 							return false;
 						await enqueueImageSave(tx, id);

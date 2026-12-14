@@ -1084,6 +1084,43 @@ async function partial(id: string, expiresAt: number | null = null) {
 	reads = [];
 }
 
+test.each(["before request", "during admission", "queued", "during status"])(
+	"Retry missing positions refuses a single marked %s",
+	async (state) => {
+		await partial("marked");
+		await saves.close();
+		const binding = `original-v1:${"a".repeat(64)}`;
+		const mark = () =>
+			install.use((db) => db.run(sql`UPDATE image_job SET binding=${binding} WHERE id='marked'`));
+		saves = createAutoSave(install, {
+			now: () => time,
+			readability: async () => {
+				if (state === "during admission") await mark();
+				return () => true;
+			},
+			readForSave: async (id) => {
+				reads.push(id);
+				if (state === "during status") await mark();
+				return { kind: "delivered", delivery: { set: [{ url: link("0") }, { url: link("1") }] } };
+			},
+			transferImage: async (url) => {
+				transfers.push(url);
+				return pngs[1];
+			},
+		});
+		if (state === "before request") await mark();
+		expect(await saves.retryMissing("marked")).toBe(
+			state === "queued" || state === "during status",
+		);
+		if (state === "queued") await mark();
+		await run();
+		expect(reads).toEqual(state === "during status" ? ["marked"] : []);
+		expect(transfers).toEqual([]);
+		expect(await saves.missingRetries()).toBeEmpty();
+		expect(await galleryStagingStore(install).charges()).toEqual([]);
+	},
+);
+
 test.each(["ready", "cooling"] as const)(
 	"a %s Retry missing positions survives a capacity-blocked restart and younger arrivals",
 	async (state) => {

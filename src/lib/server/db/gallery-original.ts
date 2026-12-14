@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { klingSetKey } from "../../shared/gallery/kling-image-set";
 import { layerOperation } from "../../shared/gallery/positioned-layers";
-import { currentCredential, type ImageJob, videoJobSql } from "./image-job-store";
+import { currentCredential, type ImageJob, sameDelivery, videoJobSql } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 
 /** Capture is independent of preview publication, including incomplete layer sets. */
@@ -39,19 +39,13 @@ export type LayerReport = {
 
 type ReviewedJob = ImageJob & { binding?: string };
 
-/** Check the same sealed image claim after a status read, transfer or decode. */
 export function currentDelivery(
 	db: Pick<InstallationTransaction, "get">,
 	job: ReviewedJob,
 	attempt?: string,
 ) {
-	return db.get(sql`SELECT 1 FROM image_job WHERE id=${job.id} AND revision=${job.revision}
-		AND state='completed' AND task_id IS ${job.task_id} AND save_hold IS NULL
-		AND provider=${job.provider} AND model=${job.model} AND operation IS ${job.operation}
-		AND binding=${job.binding ?? null} AND contract IS ${job.contract}
-		AND video_terms IS ${job.video_terms} AND business_id IS ${job.business_id}
-		AND batch_id IS ${job.batch_id} AND file_phase IS ${job.file_phase}
-		AND save_attempt IS ${attempt ?? null}
+	return db.get(sql`SELECT 1 FROM image_job WHERE ${sameDelivery(job)}
+		AND state='completed' AND save_hold IS NULL AND save_attempt IS ${attempt ?? null}
 		AND ${attempt ? currentCredential : sql`save_due IS NULL`}`);
 }
 

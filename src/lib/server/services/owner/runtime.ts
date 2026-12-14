@@ -202,6 +202,7 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 			prompts,
 			undefined,
 			drafts,
+			captureLimits,
 		);
 		const derivedVideoQueue = await createDerivedVideoQueue(
 			installation,
