@@ -49,7 +49,7 @@ export async function stageFile(event: RequestEvent, kind: keyof typeof formats 
 	if (request.headers.get("content-type") !== "application/octet-stream")
 		return new Response(null, { status: 415 });
 	const header = request.headers.get(stageGenerationHeader);
-	if (kind === "video" && header === null) return json({ error: "Unavailable." }, { status: 400 });
+	if (kind !== "image" && header === null) return json({ error: "Unavailable." }, { status: 400 });
 	const generation = header === null ? undefined : Number(header);
 	if (header !== null && (!isStageGeneration(generation) || String(generation) !== header))
 		return json({ error: "Unavailable." }, { status: 400 });

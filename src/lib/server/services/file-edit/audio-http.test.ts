@@ -3,6 +3,7 @@ import type { RequestEvent } from "@sveltejs/kit";
 import {
 	parseStageDescriptor,
 	parseWavStageDescriptor,
+	stageGenerationHeader,
 } from "../../../shared/media-staging/descriptor";
 import { stageFile } from "../media-staging/http";
 
@@ -28,7 +29,10 @@ test("a WAV descriptor enters only the WAV parser", () => {
 test.each([undefined, "0", "no", "32000001"])(
 	"the audio route refuses declaration %s before starting preparation",
 	async (length) => {
-		const headers = new Headers({ "content-type": "application/octet-stream" });
+		const headers = new Headers({
+			"content-type": "application/octet-stream",
+			[stageGenerationHeader]: "1",
+		});
 		if (length !== undefined) headers.set("content-length", length);
 		const response = await stageFile(
 			{

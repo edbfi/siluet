@@ -219,7 +219,7 @@ async function openFixture() {
 			await stop();
 			db = await openRuntimeInstallation(directory);
 			({ stages, prepare, batches } = await staging());
-			return openQueue({ localWavQualified: true });
+			return openQueue();
 		},
 		async close() {
 			await stop();
@@ -275,18 +275,6 @@ async function expectNoJobOrTransfer() {
 	expect(fixture.endpoints).toEqual([]);
 }
 
-test("the released WAV hold refuses Review and Queue with a valid signed request", async () => {
-	const stage = await fixture.stage();
-	const qualified = await fixture.openQueue({ localWavQualified: true });
-	const { click } = await reviewFor(qualified, stage);
-	const held = await fixture.openQueue();
-	expect(parseMiniWav({ ...body(stage), localWavQualified: true }, "review")).toBeNull();
-	expect(parseMiniWav({ ...click, localWavQualified: true }, "submit")).toBeNull();
-	expect(await held.review(scope, request(body(stage), "review"))).toEqual({ error: "invalid" });
-	expect(await held.submit(scope, request(click, "submit"))).toEqual({ error: "invalid" });
-	await expectNoJobOrTransfer();
-});
-
 test("WAV Review refuses a prepared file above 15 MB and Queue sends exactly 15,000,000 bytes", async () => {
 	const limit = 15_000_000;
 	const base = smallWav();
@@ -298,7 +286,7 @@ test("WAV Review refuses a prepared file above 15 MB and Queue sends exactly 15,
 			["JUNK", Buffer.alloc(size - base.length - 8, 0x61)],
 		]);
 	await fixture.disableCleaning();
-	const queue = await fixture.openQueue({ localWavQualified: true });
+	const queue = await fixture.openQueue();
 	const over = await fixture.stage(original(limit + 2));
 	expect(await queue.review(scope, request(body(over), "review"))).toEqual({
 		error: "limit",
@@ -328,7 +316,7 @@ test("WAV Review refuses a prepared file above 15 MB and Queue sends exactly 15,
 });
 
 test("Mini reuses the same ToAPIs WAV without expiry after 61 minutes and fresh consent", async () => {
-	const queue = await fixture.openQueue({ localWavQualified: true, drafts: true });
+	const queue = await fixture.openQueue({ drafts: true });
 	const editor = { composer: crypto.randomUUID(), attachments: [crypto.randomUUID()] };
 	const draft = crypto.randomUUID();
 	const bytes = smallWav();
@@ -445,7 +433,7 @@ test("Mini reuses the same ToAPIs WAV without expiry after 61 minutes and fresh 
 test("a claimed Mini WAV saves only the prompt and the reviewed non-media fields", async () => {
 	const sentinel = fixture.promptSentinel();
 	try {
-		const queue = await fixture.openQueue({ localWavQualified: true, prompts: sentinel.claims });
+		const queue = await fixture.openQueue({ prompts: sentinel.claims });
 		const { click } = await reviewFor(queue, await fixture.stage());
 		const queued = await queue.submit(scope, request(click, "submit"));
 		if (!("jobId" in queued)) throw new Error(JSON.stringify(queued));
@@ -468,7 +456,7 @@ test("a claimed Mini WAV saves only the prompt and the reviewed non-media fields
 });
 
 test("a discarded WAV stage reports audio position 2 at Review and Queue", async () => {
-	const queue = await fixture.openQueue({ localWavQualified: true });
+	const queue = await fixture.openQueue();
 	const stage = await fixture.stage();
 	const { click } = await reviewFor(queue, stage);
 	await fixture.discard(stage);
@@ -485,7 +473,7 @@ test("a discarded WAV stage reports audio position 2 at Review and Queue", async
 });
 
 test("WAV Queue requires transfer agreement and unknown-cost consent for the signed Review", async () => {
-	const queue = await fixture.openQueue({ localWavQualified: true });
+	const queue = await fixture.openQueue();
 	const { review, click } = await reviewFor(queue, await fixture.stage());
 	expect(review.wording.terms).toBe(wavTransferTerms);
 	expect(review.requiresConsent).toBe(true);
@@ -496,7 +484,6 @@ test("WAV Queue requires transfer agreement and unknown-cost consent for the sig
 		error: "invalid",
 	});
 	const revised = await fixture.openQueue({
-		localWavQualified: true,
 		videoWording: (...args) => ({
 			...derivedVideoWording(...args),
 			output: "Revised output terms.",
@@ -507,7 +494,7 @@ test("WAV Queue requires transfer agreement and unknown-cost consent for the sig
 });
 
 test("an identical accepted WAV Queue replays after restart without another upload or submission", async () => {
-	const queue = await fixture.openQueue({ localWavQualified: true });
+	const queue = await fixture.openQueue();
 	const { click } = await reviewFor(queue, await fixture.stage());
 	const accepted = request(click, "submit");
 	const queued = await queue.submit(scope, accepted);
@@ -526,7 +513,7 @@ test("an identical accepted WAV Queue replays after restart without another uplo
 
 test("a streamed head can run beside a full buffer and an older buffered head on another provider", async () => {
 	await providerStore(fixture.db).save("poyo", "fixture-key", Date.now(), true, 0);
-	const queue = await fixture.openQueue({ localWavQualified: true });
+	const queue = await fixture.openQueue();
 	const bytes = new Uint8Array([1]);
 	const stageImage = () =>
 		fixture.stages.put(
@@ -575,7 +562,7 @@ test("a streamed head can run beside a full buffer and an older buffered head on
 });
 
 test("waiting WAVs keep their files without a buffer until Leave or the provider grant", async () => {
-	const queue = await fixture.openQueue({ localWavQualified: true });
+	const queue = await fixture.openQueue();
 	const active = Promise.withResolvers<void>();
 	const started = Promise.withResolvers<void>();
 	fixture.hooks.beforePull = async () => {
@@ -674,7 +661,7 @@ test("a numbered WAV report explains the changed stage after an uncertain upload
 });
 
 async function replaceBeforeRetry(drafts: boolean) {
-	const queue = await fixture.openQueue({ localWavQualified: true, drafts });
+	const queue = await fixture.openQueue({ drafts });
 	const batch = drafts
 		? { composer: crypto.randomUUID(), attachments: [crypto.randomUUID()], revision: 1 }
 		: undefined;
@@ -716,7 +703,7 @@ async function replaceBeforeRetry(drafts: boolean) {
 }
 
 async function dispatchWav(stage: WavStageDescriptor) {
-	const queue = await fixture.openQueue({ localWavQualified: true });
+	const queue = await fixture.openQueue();
 	const { click } = await reviewFor(queue, stage);
 	const queued = await queue.submit(scope, request(click, "submit"));
 	if (!("jobId" in queued)) throw new Error(JSON.stringify(queued));

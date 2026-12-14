@@ -421,7 +421,7 @@ test("H3 Max accepts a single pending reference and a signed Save acknowledgemen
 	);
 });
 
-test("local starting frames defer checked dimensions, and WAV remains closed", async () => {
+test("pending starting frames defer dimensions and pending WAVs defer audio properties", async () => {
 	await using api = await open();
 	const options = { duration: 10, resolution: "720p", aspect_ratio: "16:9", generate_audio: false };
 	const key = { ...h3LocalReferenceKey, operation: "first-frame-to-video" };
@@ -452,7 +452,11 @@ test("local starting frames defer checked dimensions, and WAV remains closed", a
 			options,
 		},
 	};
-	expect(await api.post(request, "review", "video")).toMatchObject({ status: 400 });
+	expect(await api.post(request, "review", "video")).toMatchObject({
+		status: 200,
+		provisional: true,
+		unresolved: ["audio properties"],
+	});
 });
 
 test("Ideogram defers source area pricing and automatic ratio but accepts a pending guide", async () => {

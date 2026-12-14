@@ -5,7 +5,6 @@ import {
 	localMp4AudioQualified,
 	localMp4Qualified,
 } from "#lib/server/services/file-edit/mp4-qualification.ts";
-import { localWavQualified } from "#lib/server/services/file-edit/wav-qualification.ts";
 import { loadRunAgain } from "#lib/server/services/prompts/run-again.ts";
 import { videoPrefill } from "#lib/server/services/prompts/video-prefill.ts";
 import { extensionHolds } from "#lib/server/services/video-studio/extension-holds.ts";
@@ -168,7 +167,6 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		// A local frame's preparation mode (G8c). An unreadable setting leaves it unknown; preparation
 		// and Review refuse on the server.
 		cleaning: await locals.studio.cleaning.read().catch(() => null),
-		localWavQualified,
 		operationNames,
 		referenceHints,
 		frameHints: {

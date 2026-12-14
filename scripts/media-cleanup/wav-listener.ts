@@ -38,7 +38,7 @@ export async function connectWavOwner(origin: string, token: string, clean: bool
 					"content-type": "application/octet-stream",
 					"content-length": String(size),
 					"sec-fetch-site": "same-origin",
-					...(kind === "video" && { [stageGenerationHeader]: "1" }),
+					[stageGenerationHeader]: "1",
 				});
 			return {
 				id,

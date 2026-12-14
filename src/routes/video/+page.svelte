@@ -206,7 +206,7 @@ const frameFiles = $derived(
 );
 const localReferences = $derived(!!derivedRow && isH3LocalReference(derivedRow.key));
 const seedanceReferences = $derived(derivedRow ? seedanceReferenceKind(derivedRow.key) : null);
-const localWav = $derived(data.localWavQualified && seedanceReferences === "image-audio");
+const localWav = $derived(seedanceReferences === "image-audio");
 const canAttachVideos = $derived(data.localMiniMp4Qualified && seedanceReferences === "video");
 const localVideo = $derived(canAttachVideos && referenceType === "files");
 const localReferenceFiles = $derived(localReferences || localWav || localVideo);

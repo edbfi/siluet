@@ -18,7 +18,7 @@ measure scripts/media-cleanup/measure-wav.ts
 
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
-if bun tests/browser/prepare-wav-fixture-build.ts "$scratch" HEAD --route-budget &&
+if bun tests/browser/prepare-wav-fixture-build.ts "$scratch" &&
     bun scripts/media-cleanup/check-wav-route.ts "$scratch"; then
   measure scripts/media-cleanup/measure-wav-route.ts "$scratch"
 else
