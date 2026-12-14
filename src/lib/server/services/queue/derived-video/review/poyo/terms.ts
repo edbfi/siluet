@@ -1,0 +1,70 @@
+import { videoVerifiedOperations } from "../../../../../../shared/media-catalog/derived-verified";
+import { d4Wording } from "../../../../../../shared/media-catalog/filtering";
+import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
+import { poyoAccessNote } from "../../../../../../shared/media-catalog/review-evidence";
+import {
+	videoQueueRevision,
+	videoQueueRevisionDate,
+} from "../../../../../../shared/media-catalog/video-queue";
+import { saveDisclosure } from "../../../../../../shared/video-studio/save-profile";
+import { unknownVideoPriceAcceptance } from "../../../../../../shared/video-studio/seedance-review";
+import { wanGuidance, wanGuidanceModel } from "../../../../../../shared/video-studio/wan-guidance";
+import type { CheckedFrame, DerivedVideoWording } from "../common";
+import { framingStatement, hostBoundStatement } from "./frames";
+import { referenceStatements } from "./references";
+
+const schemaSentence = `Options from Poyo.ai's schema dated ${videoQueueRevisionDate} (${videoQueueRevision.slice(0, 7)}).`;
+
+const videoSamePathLead = `Same request path as verified H3 Max on Poyo.ai. ${schemaSentence}`;
+
+/** The family's verified representative, named on every derived video Review of an untested row. */
+export const videoSamePathSentence = `${videoSamePathLead} This model was not tested individually.`;
+
+/** What one derived video request returns and how Gallery keeps it. */
+const videoOutputSentence =
+	"Poyo.ai returns one video for this request. Gallery saves it only as a complete MP4 file.";
+
+/** A verified representative's own sentence: the classes it was verified for. */
+function verifiedSentence(row: VideoQueueRow) {
+	const verified = videoVerifiedOperations.find(
+		({ key }) =>
+			key.provider === row.key.provider &&
+			key.model === row.key.model &&
+			key.operation === row.key.operation,
+	);
+	if (!verified || verified.classes.includes("reference video")) return null;
+	// The frame and reference classes are the media themselves, not options.
+	const what = verified.classes.includes("image references")
+		? "image references from public links"
+		: verified.classes.includes("frames")
+			? verified.classes.includes("local frames")
+				? "starting and ending frames from public links and local JPEG or PNG files"
+				: "starting and ending frames from public links"
+			: `${verified.classes.join(" and ")} options`;
+	return `${row.key.model} is verified on Poyo.ai for ${what}. ${schemaSentence}`;
+}
+
+export function poyoWording(
+	row: VideoQueueRow,
+	input?: Readonly<Record<string, unknown>>,
+	frame?: CheckedFrame,
+): DerivedVideoWording {
+	const guidance = wanGuidance(row.key) && Array.isArray(input?.reference_video_urls);
+	return {
+		// A recorded check scopes what was tested on this model.
+		samePath: guidance
+			? `${wanGuidanceModel} is verified with fixtures for public video guidance on this Poyo.ai request path. ${schemaSentence}${row.key.model === wanGuidanceModel ? "" : " Prime was not tested individually."}`
+			: (verifiedSentence(row) ??
+				(row.samePathNote ? `${videoSamePathLead} ${row.samePathNote}` : videoSamePathSentence)),
+		d4: d4Wording("poyo", row.d4) ?? [],
+		save: saveDisclosure({ save: row.save ?? null }),
+		output: row.outputNote ? `${videoOutputSentence} ${row.outputNote}` : videoOutputSentence,
+		access: poyoAccessNote,
+		framing: framingStatement(row, input, frame) ?? hostBoundStatement(row, input),
+		references: referenceStatements(row, input),
+		...(guidance && { acceptance: unknownVideoPriceAcceptance }),
+		price: guidance
+			? "The reference clip’s duration may affect the charge. Poyo.ai does not say how it counts or rounds billed seconds with a video source."
+			: (row.unpriced ?? null),
+	};
+}

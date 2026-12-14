@@ -29,9 +29,9 @@ import {
 } from "./derived-video";
 import {
 	checkedContainerDisclosure,
-	h3MaxExpansionDisclosure,
 	unstatedCountDisclosure,
-} from "./derived-video/review";
+} from "./derived-video/review/toapis/disclosures";
+import { h3MaxExpansionDisclosure } from "./derived-video/review/toapis/model-pages";
 
 const credential = "fixture-h3-key";
 const endpoint = "https://api.toapis.com/v1/videos/generations";

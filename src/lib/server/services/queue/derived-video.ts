@@ -49,7 +49,8 @@ import { c2Contract } from "./c2-contract";
 import { toapisVideoJobContract, videoJobContract } from "./contract";
 import { videoPreview } from "./derived-video/preview";
 import type { DerivedVideoRequest } from "./derived-video/request";
-import { type DerivedVideoWording, derivedVideoWording } from "./derived-video/review";
+import { derivedVideoWording } from "./derived-video/review";
+import type { DerivedVideoWording } from "./derived-video/review/common";
 import {
 	type DerivedVideoRows,
 	derivedVideoRows,

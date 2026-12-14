@@ -11,10 +11,8 @@ import {
 	createDerivedVideoDraft,
 	validateDerivedVideoDraft,
 } from "../../../shared/video-studio/derived-video";
-import {
-	derivedVideoWording,
-	unknownTotalAcceptance,
-} from "../../services/queue/derived-video/review";
+import { derivedVideoWording } from "../../services/queue/derived-video/review";
+import { unknownTotalAcceptance } from "../../services/queue/derived-video/review/toapis/disclosures";
 import { museBodyProblem, museCandidateFor, museCandidates, museEvidenceProblem } from "./muse";
 import { toapisVideoQueueRowFor } from "./video-rows";
 import inventory from "./video-rows-inventory.json";
