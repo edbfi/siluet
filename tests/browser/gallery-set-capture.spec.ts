@@ -46,6 +46,10 @@ async function queue(page: Page, origin: string, n: number) {
 		return response.json();
 	};
 	const review = await post("review", input);
+	expect(review.deliveryNotice).toContain(`${n} independent 8K square PNGs`);
+	expect(review.deliveryNotice).toContain(`${n * 512} MiB for all originals`);
+	expect(review.deliveryNotice).toContain("512 MiB for each local export");
+	expect(review.wording.gallery).toContain("verified images");
 	const { jobId } = await post("queue", {
 		...input,
 		token: review.token,
@@ -56,18 +60,59 @@ async function queue(page: Page, origin: string, n: number) {
 	return String(jobId);
 }
 
+// Keep only the compressed PNGs. Generating and inspecting the images one at a
+// time avoids allocating multiple 8192² pixel buffers in the fixture.
+async function squarePngs() {
+	const files: Buffer[] = [];
+	for (const background of ["#b87333", "#5d8aa8", "#3b3355"]) {
+		const bytes = await sharp({ create: { width: 8192, height: 8192, channels: 3, background } })
+			.png()
+			.toBuffer();
+		expect(await sharp(bytes).metadata()).toMatchObject({
+			width: 8192,
+			height: 8192,
+			format: "png",
+		});
+		files.push(bytes);
+	}
+	return files;
+}
+
+// Complete sets expose each original from Gallery. Export the selected member
+// without asking the browser to decode all the 8K images at once.
+async function exportSet(page: Page, origin: string, id: string, bodies: Buffer[], folder: string) {
+	for (const [i, body] of bodies.entries()) {
+		const position = i + 1;
+		await page.goto(`${origin}/gallery/${id}?position=${position}`);
+		const exported = page.waitForResponse(
+			(r) =>
+				new URL(r.url()).pathname === `/gallery/${id}/export/${position}` &&
+				r.request().method() === "POST",
+		);
+		await page.getByRole("button", { name: "Export on this machine" }).click();
+		const result = await exported;
+		expect(result.status()).toBe(200);
+		const { path } = await result.json();
+		expect(path.startsWith(join(folder, `siluet-image-${id.slice(0, 8)}-${position}-`))).toBe(true);
+		await expect(page.getByText(`Exported to ${path}`, { exact: true })).toBeVisible();
+		expect((await readFile(path)).equals(body)).toBe(true);
+	}
+}
+
 test("ordinary sets preserve every original through a missing-position retry and export offline with or without previews", async ({
 	page,
 }) => {
-	test.setTimeout(75000);
+	test.setTimeout(150000);
+	const square = await squarePngs();
 	const directory = await createOwnerDirectory();
 	const password = crypto.randomUUID();
 	const pngs = await klingImagesPngs();
 	const gif = (i: number) => sharp(pngs[i]).gif().toBuffer();
 	// Different bytes at every position make a sorted or shifted export fail.
-	const mixed = [await gif(0), pngs[1], pngs[2]];
+	const mixed = [await gif(0), square[1], square[2]];
 	const unsupported = [await gif(2), await gif(3)];
-	const second = `${klingImagesTask}-unsupported`;
+	const batches = [mixed, unsupported, square.slice(0, 2), square];
+	const tasks = batches.map((_, i) => (i === 0 ? klingImagesTask : `${klingImagesTask}-${i}`));
 	const posts: unknown[] = [];
 	let retry = false;
 	let offline = false;
@@ -77,20 +122,20 @@ test("ordinary sets preserve every original through a missing-position retry and
 			posts.push(await request.json());
 			return posts.length === 1
 				? klingImagesAck()
-				: Response.json({ code: 200, data: { task_id: second } });
+				: Response.json({ code: 200, data: { task_id: tasks[posts.length - 1] } });
 		}
-		if (path === `/poyo/status/${klingImagesTask}`) {
-			const files = klingImagesFiles.slice(0, 3);
-			if (!retry) files[2] = { ...files[2], file_url: "http://93.184.216.34/insecure" };
-			return klingImagesStatus("finished", files);
+		const task = tasks.findIndex((id) => path === `/poyo/status/${id}`);
+		if (task >= 0) {
+			const files = klingImagesFiles.slice(0, batches[task].length);
+			if (task === 0 && !retry)
+				files[2] = { ...files[2], file_url: "http://93.184.216.34/insecure" };
+			return klingImagesStatus("finished", files, tasks[task], files.length * 32);
 		}
-		if (path === `/poyo/status/${second}`)
-			return klingImagesStatus("finished", klingImagesFiles.slice(0, 2), second, 64);
 		const index = klingImagesPaths.indexOf(path as (typeof klingImagesPaths)[number]);
 		if (index === -1) return null;
 		if (request.headers.has("authorization") || request.headers.has("cookie"))
 			return new Response(null, { status: 403 });
-		const bytes = (posts.length === 1 ? mixed : unsupported)[index];
+		const bytes = batches[posts.length - 1][index];
 		return new Response(new Uint8Array(bytes), {
 			headers: { "content-type": bytes[0] === 0x47 ? "image/gif" : "image/png" },
 		});
@@ -114,7 +159,7 @@ test("ordinary sets preserve every original through a missing-position retry and
 		await page.goto(`${origin}/jobs/${partial}`);
 		const row = page.locator(`#job-${partial}`);
 		const missing = row.getByRole("button", { name: "Retry missing positions" });
-		await expect(missing).toBeVisible({ timeout: 20000 });
+		await expect(missing).toBeVisible({ timeout: 40000 });
 		await expect(
 			row.getByRole("list", { name: "Images by position" }).getByRole("listitem"),
 		).toHaveText([
@@ -125,7 +170,7 @@ test("ordinary sets preserve every original through a missing-position retry and
 		expect(transfers()).toEqual(klingImagesPaths.slice(0, 2));
 		retry = true;
 		await missing.click();
-		await expect(row).toContainText("Requested 3 · delivered 3 · in Gallery 2", { timeout: 20000 });
+		await expect(row).toContainText("Requested 3 · delivered 3 · in Gallery 2", { timeout: 40000 });
 		await expect(missing).toHaveCount(0);
 		expect(transfers()).toEqual(klingImagesPaths.slice(0, 3));
 		const none = await queue(page, origin, 2);
@@ -135,8 +180,21 @@ test("ordinary sets preserve every original through a missing-position retry and
 			timeout: 20000,
 		});
 		await expect(other.getByRole("button", { name: /Retry/ })).toHaveCount(0);
-		expect(posts).toEqual([text.body(3), text.body(2)]);
-		expect(transfers()).toEqual([...klingImagesPaths.slice(0, 3), ...klingImagesPaths.slice(0, 2)]);
+		const complete = new Map<string, Buffer[]>();
+		for (const bodies of batches.slice(2)) {
+			const n = bodies.length;
+			const id = await queue(page, origin, n);
+			await page.goto(`${origin}/jobs/${id}`);
+			await expect(page.locator(`#job-${id}`)).toContainText(
+				`Requested ${n} · delivered ${n} · saved ${n}`,
+				{ timeout: 50000 },
+			);
+			complete.set(id, bodies);
+		}
+		expect(posts).toEqual(batches.map((files) => text.body(files.length)));
+		expect(transfers()).toEqual(
+			batches.flatMap((files) => klingImagesPaths.slice(0, files.length)),
+		);
 		expect(provider.requests.some((r) => r.path === "/unexpected")).toBe(false);
 		await removeFixtureKey(page, origin);
 		await studio.stop();
@@ -150,6 +208,12 @@ test("ordinary sets preserve every original through a missing-position retry and
 		origin = studio.origin.origin;
 		await signInOwner(page, origin, password);
 		const exports = join(directory, "exports");
+		for (const [id, bodies] of complete) {
+			await exportSet(page, origin, id, bodies, exports);
+			await page.getByRole("link", { name: "Remove from Gallery" }).click();
+			await page.getByRole("button", { name: "Remove from Gallery" }).click();
+			await expect(page).toHaveURL(`${origin}/gallery`);
+		}
 		for (const [id, bodies] of [
 			[partial, mixed],
 			[none, unsupported],
@@ -182,7 +246,7 @@ test("ordinary sets preserve every original through a missing-position retry and
 			for (const [i, body] of bodies.entries()) {
 				const position = i + 1;
 				const preview = await ownerRequest(page).get(`${origin}/gallery/${id}/media/${position}`);
-				if (id === partial && i > 0) expect(await preview.body()).toEqual(body);
+				if (id === partial && i > 0) expect((await preview.body()).equals(body)).toBe(true);
 				else expect(preview.status()).toBe(404);
 				const file = files.getByRole("group", { name: new RegExp(`^File ${position} ·`) });
 				await file.getByRole("button", { name: "Export on this machine" }).click();
@@ -192,7 +256,7 @@ test("ordinary sets preserve every original through a missing-position retry and
 				);
 				expect(names).toHaveLength(1);
 				await expect(file).toContainText(names[0]);
-				expect(await readFile(join(exports, names[0]))).toEqual(body);
+				expect((await readFile(join(exports, names[0]))).equals(body)).toBe(true);
 				expect(requests.at(-1)).toMatch(
 					new RegExp(`^POST /jobs/${id}/original/${position}/[a-f0-9]{32}$`),
 				);
@@ -223,7 +287,7 @@ test("ordinary sets preserve every original through a missing-position retry and
 		expect(
 			(await readdir(directory)).filter((name) => /^(gallery-set-|original-|capture-)/.test(name)),
 		).toEqual([]);
-		expect(await readdir(exports)).toHaveLength(5);
+		expect(await readdir(exports)).toHaveLength(10);
 		expect(provider.requests).toHaveLength(calls);
 		expect(outbound).toEqual([]);
 	} finally {

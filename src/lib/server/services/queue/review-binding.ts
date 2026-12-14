@@ -2,7 +2,7 @@ import {
 	derivedPricedInput,
 	type ImageTemplate,
 } from "../../../shared/image-studio/derived-request";
-import type { DerivedWording } from "../../../shared/image-studio/derived-review";
+import { type DerivedWording, setLines } from "../../../shared/image-studio/derived-review";
 import type { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
 import { createImageReview } from "../../../shared/image-studio/review";
 import { estimateReviewPrice } from "../../../shared/image-studio/review-price";
@@ -17,6 +17,8 @@ import { legacyToapisOrigin, toapisOrigin } from "../../../shared/providers/toap
 import { type ReviewManualPins, reviewManualTerms } from "../../providers/poyo/review-manuals";
 import type { CaptureBudget } from "../gallery/capture";
 import { derivedImageOutput, orderedSetFor } from "./contract";
+import { klingImagesDeliveryContract } from "./contracts/kling-images-delivery";
+import { MiB } from "./contracts/original-delivery";
 import { seedreamDeliveryContract } from "./contracts/seedream-delivery";
 import type { DerivedLiveRequest } from "./derived";
 import { positionedContractFor } from "./positioned-contract";
@@ -171,9 +173,21 @@ export function reviewBinding(
 		// A set's Save contract (v2) follows from the key and the count; Review binds it too.
 		const { format, count } = derivedImageOutput(request);
 
+		const original =
+			captureLimits && klingImagesDeliveryContract(live, request, captureLimits, manualPins);
+		// The guarded claim already includes its exact ordered-set contract.
 		const save =
+			original ??
 			positionedContractFor(request) ??
 			orderedSetFor(live.key, count, expectedImageType(format, live.key)?.type ?? null);
+		const bound = original
+			? {
+					...wording,
+					images: setLines(live.row, live.draft.options, 0, original.delivery.capture.bytes / MiB),
+					gallery:
+						"Gallery shows only verified images. Jobs keeps each saved original in delivery order.",
+				}
+			: wording;
 		const requiresConsent = quote.status === "unknown";
 		const priceTerms = [
 			revision,
@@ -190,13 +204,14 @@ export function reviewBinding(
 		return {
 			quote,
 			requiresConsent,
-			wording,
+			wording: bound,
+			...(original && { deliveryNotice: original.delivery.notice, original }),
 			terms: digest(
 				"derived-terms-v1",
 				...priceTerms,
 				request.body,
 				live.row.contract,
-				wording,
+				bound,
 				...(save ? [save] : []),
 			),
 		};

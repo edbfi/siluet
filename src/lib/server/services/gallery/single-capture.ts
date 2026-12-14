@@ -3,6 +3,7 @@ import { type Classification, currentDelivery } from "../../db/gallery-original"
 import { type ImageJob, isVideoJob } from "../../db/image-job-store";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import { finishSingleCapture, holdSinglePreview } from "../../db/save-intent";
+import { saveExpired } from "../jobs/result-window";
 import { hasOriginalClaim, permitsCapture } from "../queue/contracts/original-claim";
 import { reviewSigner } from "../queue/review-signature";
 import type { VideoDelivery } from "../video-media/download";
@@ -161,6 +162,8 @@ export function singleCaptures(
 						resolve: options.transport.resolve,
 						async request(url, init) {
 							if (!(await installation.use((db) => currentDelivery(db, reviewed, attempt))))
+								throw new UnsupportedGalleryImage();
+							if (member && saveExpired(reviewed, options.now()))
 								throw new UnsupportedGalleryImage();
 							return options.transport.request(url, init);
 						},

@@ -2,12 +2,14 @@ import { layerOperation } from "../../../../shared/gallery/positioned-layers";
 import { isVideoJob } from "../../../db/image-job-store";
 import type { CheckFetch } from "../../../providers/connection-check";
 import { createPoyoImage } from "../../../providers/poyo/image";
+import { readPoyoStatus } from "../../../providers/poyo/status";
 import { createPoyoVideo } from "../../../providers/poyo/video";
 import { contractReader, contractSetSave } from "../../queue/contract";
+import { hasOriginalClaim } from "../../queue/contracts/original-claim";
 import { contractPositionedSave } from "../../queue/positioned-contract";
 import { held, type StatusReader } from "./status";
 
-export function poyoJobs(read?: CheckFetch) {
+export function poyoJobs(read: CheckFetch = fetch) {
 	const image = createPoyoImage(read);
 	const video = createPoyoVideo(read);
 	const statusReader: StatusReader =
@@ -23,9 +25,12 @@ export function poyoJobs(read?: CheckFetch) {
 			const media = isVideoJob(job) ? "video" : "image";
 			const reader = contractReader(contract, media, job.provider, job);
 			if (reader === "held") return held;
+			const set = media === "image" ? contractSetSave(contract) : null;
+			// Tracking verified the original claim against this job's model before the read.
+			if (hasOriginalClaim(job))
+				return readPoyoStatus(read, key, task, set ?? media, undefined, model);
 			if (media === "video") return video.status(key, task, reader === "c2" ? model : undefined);
-			const set = contractSetSave(contract);
-			return image.status(key, task, set ? { kind: set.kind, count: set.count } : undefined);
+			return image.status(key, task, set ?? undefined);
 		};
 	return { image, video, statusReader };
 }

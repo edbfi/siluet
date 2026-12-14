@@ -38,7 +38,7 @@ import {
 } from "./acknowledgement";
 import type { BatchAuthorization } from "./batch-dispatch";
 import { derivedImageOutput, imageJobContract } from "./contract";
-import { originalBinding, originalClaim } from "./contracts/original-claim";
+import { originalBinding, originalClaim, originalSetBinding } from "./contracts/original-claim";
 import {
 	type DerivedLiveRequest,
 	type DerivedRows,
@@ -208,7 +208,11 @@ export async function createSubmissionQueue(
 				: null;
 		const access = evidence?.access ?? null;
 		const line = evidence && accessLine(evidence.access, live.key.model, evidence.skipped);
-		const { terms, ...display } = derivedTerms(
+		const {
+			terms,
+			original: _original,
+			...display
+		} = derivedTerms(
 			{ ...live, row: resolved.row },
 			resolved.request,
 			bound,
@@ -250,7 +254,9 @@ export async function createSubmissionQueue(
 		if (!binding) return invalid;
 		const existing = sql`SELECT binding FROM image_job WHERE id=${id}`;
 		const replay = (row: { binding: string }) =>
-			row.binding === binding ? { jobId: id } : invalid;
+			row.binding === binding || row.binding === originalSetBinding(binding)
+				? { jobId: id }
+				: invalid;
 		const prior = await installation.use((db) => db.get<{ binding: string }>(existing));
 		if (prior) return replay(prior);
 		const resolved = resolveDerived(live, rows, contracts);
@@ -303,12 +309,19 @@ export async function createSubmissionQueue(
 				if (until > time) return { error: "cooldown" as const, until };
 				const { format, count } = derivedImageOutput(request);
 				const positioned = positionedContractFor(request);
-				const contract = positioned
-					? JSON.stringify(positioned)
-					: imageJobContract(row.key, row.contract, format, undefined, count);
+				const storedBinding = reviewed.original ? originalSetBinding(binding) : binding;
+				const contract = reviewed.original
+					? originalClaim(digest, id, saved.revision, storedBinding, reviewed.original)
+					: positioned
+						? JSON.stringify(positioned)
+						: imageJobContract(row.key, row.contract, format, undefined, count);
 				await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,contract)
-						VALUES(${id},${binding},${live.key.provider},${saved.revision},${JSON.stringify(reviewed.quote)},${Number(live.acceptUnknown)},'submitting',${time},${row.key.model},${row.key.operation},${time + imagePollWindowMs[live.key.provider]},${contract})`);
-				return { key: saved.key, storage: prompts && (await readPromptStorageIn(tx)) };
+						VALUES(${id},${storedBinding},${live.key.provider},${saved.revision},${JSON.stringify(reviewed.quote)},${Number(live.acceptUnknown)},'submitting',${time},${row.key.model},${row.key.operation},${time + imagePollWindowMs[live.key.provider]},${contract})`);
+				return {
+					key: saved.key,
+					storage: prompts && (await readPromptStorageIn(tx)),
+					quoteExpiry: reviewed.original && reviewPriceExpiry(reviewed.quote),
+				};
 			})
 			// The save is queued before the claim leaves admission, so shutdown drains it.
 			.then((result) => {

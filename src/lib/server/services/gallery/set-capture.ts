@@ -1,15 +1,18 @@
 import type { MemberReason, SetSave } from "../../../shared/gallery/image-set";
 import { namedProfile } from "../../../shared/gallery/limits";
+import { currentDelivery } from "../../db/gallery-original";
 import type { SetMember } from "../../db/gallery-set";
 import type { ImageJob } from "../../db/image-job-store";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import { saveTryLimit } from "../../db/save-intent";
 import { finishSetCapture, type SetWork, setCaptureStore } from "../../db/set-capture";
-import { linksExpireAt } from "../jobs/result-window";
+import { linksExpireAt, saveExpired } from "../jobs/result-window";
 import type { SetDelivery } from "../jobs/tracking";
+import { hasOriginalClaim } from "../queue/contracts/original-claim";
 import { CaptureCleanupFailed, captureDiskFull } from "./capture";
 import type { captureRecovery } from "./capture-recovery";
 import { DeliveryPolicyError } from "./download";
+import { deliveryRevision } from "./original-storage";
 import { gap } from "./set-save";
 import type { singleCaptures } from "./single-capture";
 import type { galleryStorage } from "./storage";
@@ -54,8 +57,8 @@ export function setCaptures(
 	const progress = new Map<string, { saved: number; requested: number }>();
 	const intact = (id: string, contract: SetSave) =>
 		storage.intactMembers(id, contract, signal, (work) => work());
-	async function check(row: Original, contract: SetSave) {
-		const result = await captures.image(row, namedProfile(contract.profile));
+	async function check(row: Original, contract: SetSave, reviewed?: ImageJob) {
+		const result = await captures.image(row, namedProfile(contract.profile), reviewed);
 		signal.throwIfAborted();
 		if (result.classification === "verified" && !contract.mimes.includes(result.info.mime))
 			return { ...result, classification: "unsupported", reason: "format" } as const;
@@ -94,7 +97,7 @@ export function setCaptures(
 			let cleanup: (() => Promise<void>) | undefined;
 			const attempted: number[] = [];
 			const count = { saved: 0, requested: contract.count };
-			if (!(await queue.begin(id, work))) return false;
+			if (!(await queue.begin(job, work, now))) return false;
 			progress.set(id, count);
 			try {
 				for (let i = 0; i < contract.count; i++) {
@@ -154,7 +157,7 @@ export function setCaptures(
 						disk: !!work.disk,
 						async settle(disk) {
 							if (disk) work.disk = true;
-							await queue.release(id, work);
+							await queue.release(job, work);
 						},
 					},
 				});
@@ -162,22 +165,51 @@ export function setCaptures(
 			return true;
 		},
 		/** Rebuild from immutable originals, never from a saved provider URL. */
-		async finish(job: ImageJob, contract: SetSave, pending: Original[]) {
+		async finish(job: ImageJob, qualified: SetSave | null, pending: Original[]) {
 			const { id } = job;
 			const work = JSON.parse(job.save_outcome ?? "null") as SetWork;
 			const { captureSet: token, missing } = work;
-			const checked = new Map<string, Awaited<ReturnType<typeof check>>>();
-			for (const row of pending) {
-				if (row.job_id !== id) continue;
-				const result = await check(row, contract);
+			const reviewed = hasOriginalClaim(job) ? job : undefined;
+			// A valid replacement task seal cannot adopt a prior task's files.
+			const rows = pending.filter((row) => row.job_id === id);
+			const contract =
+				reviewed &&
+				qualified &&
+				[...rows, ...(await originals.list(id))].some(
+					(row) =>
+						row.kind !== "image" ||
+						row.position > qualified.count ||
+						row.revision !==
+							deliveryRevision(reviewed, row.writing_attempt, row.position, row.digest),
+				)
+					? null
+					: qualified;
+			type Checked = Awaited<ReturnType<typeof check>>;
+			const checked = new Map<string, Checked>();
+			for (const row of rows) {
+				const result: Checked = contract
+					? await check(row, contract, reviewed)
+					: { classification: "unsupported", reason: "profile" };
 				const updated = await originals.classify(
 					row.revision,
 					result,
-					async (_tx, _retained, signature) => {
+					async (tx, _retained, signature) => {
+						if (reviewed && !(await currentDelivery(tx, reviewed)))
+							throw new Error("The set claim changed during verification.");
 						captures.assertRead(result, signature);
 					},
 				);
 				if (updated) checked.set(row.revision, result);
+			}
+			if (!contract) {
+				await queue.refuse(job, now());
+				return false;
+			}
+			// A malformed Refresh can stop a retry between transfers. Keep its
+			// checked originals, but never replace the owner's saved revision.
+			if (missing && work.stop) {
+				await queue.end(job, now(), { disk: work.disk });
+				return false;
 			}
 			const prior = missing ? await storage.setMembers(id, missing) : await intact(id, contract);
 			const complete = (tx: Parameters<typeof finishSetCapture>[0]) =>
@@ -210,7 +242,7 @@ export function setCaptures(
 						changed = true;
 						let outcome: Pick<Original, "classification" | "reason"> = file;
 						if (file.classification === "verified") {
-							const result = checked.get(file.revision) ?? (await check(file, contract));
+							const result = checked.get(file.revision) ?? (await check(file, contract, reviewed));
 							captures.assertRead(result, file.file_identity);
 							if (result.classification === "verified") {
 								const { width, height, mime } = result.info;
@@ -244,10 +276,7 @@ export function setCaptures(
 						} else save.settle(gap(position, outcome.reason === "format" ? "mime" : "profile"));
 					} else {
 						const gapCode = work.reasons[i];
-						const reason =
-							gapCode === "transfer" && job.expires_at !== null && job.expires_at <= now()
-								? "expired"
-								: gapCode;
+						const reason = gapCode === "transfer" && saveExpired(job, now()) ? "expired" : gapCode;
 						if (old) {
 							save.settle(old);
 							delivered++;
@@ -276,10 +305,25 @@ export function setCaptures(
 				}
 				if (!save.saved()) {
 					const members = save.gaps();
+					// An omitted position has no link to expire. Keep any known failure or refusal.
+					if (
+						reviewed &&
+						!work.disk &&
+						members.some(({ reason }) => reason === "expired") &&
+						members.every(({ reason }) => reason === "expired" || reason === "undelivered")
+					) {
+						await queue.end(job, now());
+						return false;
+					}
 					await queue.end(job, now(), {
 						summary: { requested: contract.count, delivered, saved: 0, members },
 						disk: work.disk,
-						skipTry: deferred || work.interrupted || work.stop || work.attempted?.length === 0,
+						skipTry:
+							deferred ||
+							work.interrupted ||
+							work.stop ||
+							work.attempted?.length === 0 ||
+							(!!reviewed && saveExpired(job, now())),
 						unsupported: members.every(
 							(member) => member.reason === "mime" || member.reason === "profile",
 						),

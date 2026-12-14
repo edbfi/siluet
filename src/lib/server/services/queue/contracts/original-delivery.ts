@@ -5,7 +5,12 @@ import { freeSpaceFloor } from "../../media-staging/disk-space";
 // Match the offline Gallery trial exactly. Changing a measurement budget does not qualify it.
 export const qualifiedRevision = "ecfa1803c30eb12678cc86fac18a51e5ce5fd697";
 export const MiB = 1024 * 1024;
-const capture = { bytes: 512 * MiB, headersMs: 60_000, stallMs: 30_000, totalMs: 600_000 };
+const capture = Object.freeze({
+	bytes: 512 * MiB,
+	headersMs: 60_000,
+	stallMs: 30_000,
+	totalMs: 600_000,
+});
 
 const freeBytes = 512 * MiB;
 
@@ -19,17 +24,19 @@ export function originalDelivery(
 	preview: object,
 	expected: string,
 	requirement: string,
+	outputs = 1,
 ) {
 	const file = capture.bytes / MiB;
 	const notice = [
-		`Expect one ${expected}. Poyo.ai may charge even if Save fails.`,
-		`Allow up to ${file} MiB for the original and another ${file} MiB for each local export. Keep an additional ${freeBytes / MiB} MiB free.`,
+		`Expect ${outputs === 1 ? "one" : outputs} ${expected}. Poyo.ai may charge even if Save fails.`,
+		`Allow up to ${file} MiB ${outputs === 1 ? "for the original" : `per file (${outputs * file} MiB for all originals)`} and another ${file} MiB for each local export. Keep an additional ${freeBytes / MiB} MiB free.`,
 		`Preview requires a verified ${requirement}. You can export the saved original from Jobs even if the preview is unavailable.`,
 	].join(" ");
 	return {
 		revision,
 		settings,
-		outputs: 1,
+		outputs,
+		...(outputs > 1 && { totalBytes: outputs * capture.bytes }),
 		capture,
 		exportBytes: capture.bytes,
 		freeBytes,

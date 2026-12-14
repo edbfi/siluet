@@ -355,9 +355,10 @@ async function claimedSetRetry() {
 	const sets = setCaptureStore(installation);
 	const prior: SetWork = { captureSet: "first", reasons: ["provider", "transfer"] };
 	await insert("set", "completed", sql`UPDATE image_job SET save_due=${now} WHERE id='set'`);
-	await saves.claim("set", prior.captureSet, now);
-	await sets.begin("set", prior);
-	await sets.release("set", prior);
+	const claimed = await saves.claim("set", prior.captureSet, now);
+	if (!claimed) throw new Error("Missing claim");
+	await sets.begin(claimed, prior, () => now);
+	await sets.release(claimed, prior);
 	const [job] = await sets.pending(now, () => true);
 	const second = now + saveBackoff[0];
 	expect(await sets.defer(job, now, second, 1)).toBeTruthy();
@@ -420,8 +421,9 @@ test("a new transfer replaces the recovered marker and leaves its own try for lo
 	await saves.recoverCrashed(second);
 	const third = second + saveBackoff[1];
 	const work = { ...prior, captureSet: "third" };
-	expect(await saves.claim("set", work.captureSet, third)).toBeTruthy();
-	expect(await sets.begin("set", work)).toBeTruthy();
+	const claimed = await saves.claim("set", work.captureSet, third);
+	if (!claimed) throw new Error("Missing claim");
+	expect(await sets.begin(claimed, work, () => third)).toBeTruthy();
 	await saves.recoverCrashed(third);
 	const [local] = await sets.pending(third, () => true);
 	expect(local).toMatchObject({

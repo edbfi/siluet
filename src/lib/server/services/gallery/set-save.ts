@@ -109,8 +109,11 @@ function collectBeforeFetch() {
  * undelivered and no usable link becomes unavailable.
  */
 export function observed(earlier: SetDelivery, later: SetDelivery): SetDelivery {
+	// A sparse Refresh may fill gaps only in a delivery for the same acknowledged task.
+	if (earlier.taskId !== later.taskId) return later;
 	const length = Math.max(earlier.set.length, later.set.length);
 	return {
+		...later,
 		set: Array.from({ length }, (_, at): Entry => {
 			const before = earlier.set[at] ?? null;
 			const after = later.set[at] ?? null;

@@ -46,7 +46,7 @@ export function currentDelivery(
 ) {
 	return db.get(sql`SELECT 1 FROM image_job WHERE ${sameDelivery(job)}
 		AND state='completed' AND save_hold IS NULL AND save_attempt IS ${attempt ?? null}
-		AND ${attempt ? currentCredential : sql`save_due IS NULL`}`);
+		AND ${attempt ? currentCredential : sql`save_due IS ${job.save_due} AND save_outcome IS ${job.save_outcome}`}`);
 }
 
 export type OriginalClaim = {

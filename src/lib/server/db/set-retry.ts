@@ -1,5 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
 import { poyoResultWindowMs } from "../services/jobs/result-window";
+import { originalSetPrefix } from "../services/queue/contracts/original-set-binding";
 
 // Keep in step with linksExpireAt (covered by Retry missing positions tests).
 export const linksEnd = sql`COALESCE(image_job.expires_at, CASE WHEN image_job.provider='poyo'
@@ -13,9 +14,16 @@ export const originalClaimSql = sql`(image_job.binding GLOB 'original-*'
 		WHEN json_valid(image_job.contract) THEN json_type(image_job.contract,'$.delivery') IS NOT NULL
 		ELSE 1 END)`;
 
+// This prefix lets the SQL queue consider a set. Save authenticates the
+// complete claim again before queuing a retry and before the status read.
+export const originalSet = sql`image_job.binding GLOB ${`${originalSetPrefix}*`}`;
+// Keep in step with saveExpiresAt, including already claimed sets with NULL expires_at.
+export const saveEnd = sql`(CASE WHEN ${originalSet} THEN ${linksEnd} ELSE image_job.expires_at END)`;
+export const expiredSave = (now: number) => sql`COALESCE(${saveEnd}<=${now},0)`;
+
 /** The unavailable position must still belong to the exact saved revision the owner asked for. */
 export const missingPositions = (revision?: string | SQL) =>
-	sql`image_job.state='completed' AND NOT ${originalClaimSql}
+	sql`image_job.state='completed' AND (NOT ${originalClaimSql} OR ${originalSet})
 		AND image_job.save_hold IS NULL AND image_job.save_due IS NULL
 		AND json_type(image_job.save_outcome,'$.captureSet') IS NULL
 		AND EXISTS (SELECT 1 FROM gallery_image g JOIN gallery_member m

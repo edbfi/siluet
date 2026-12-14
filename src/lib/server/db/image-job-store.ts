@@ -22,7 +22,7 @@ import { recordRefusal } from "./model-refusal";
 import { imagePollWindowMs, videoJobPollingWindowMs } from "./poll-windows";
 import { nextProviderStart, recordProviderStart } from "./provider-gate";
 import { bindOriginalTask } from "./review-signature";
-import { liveLinks, missingPositions } from "./set-retry";
+import { expiredSave, liveLinks, missingPositions, originalSet } from "./set-retry";
 import { type CycleSpan, cycleOpenSql } from "./status-cycle";
 import { legacyToapisSlot } from "./toapis-credential";
 
@@ -193,7 +193,13 @@ export const pollDeadlineSql = sql`COALESCE(image_job.video_poll_deadline,
 const pollWindowSql = (now: number) =>
 	sql`CASE image_job.provider WHEN 'poyo' THEN ${now + imagePollWindowMs.poyo} ELSE ${now + imagePollWindowMs.toapis} END`;
 
-type RecordedStatus = { job: ImageJob; armed: boolean; pending: boolean; resumed: boolean };
+type RecordedStatus = {
+	job: ImageJob;
+	armed: boolean;
+	pending: boolean;
+	resumed: boolean;
+	stoppedSet: boolean;
+};
 export type StatusCommit = (
 	write: (tx: InstallationTransaction) => Promise<RecordedStatus | undefined>,
 ) => Promise<RecordedStatus | undefined>;
@@ -275,7 +281,7 @@ export const finalSetOutcomeSql = sql`(image_job.save_outcome IS NOT NULL
 		WHERE json_extract(value, '$.state')='unavailable'))`;
 /** A completed result the creator may retry: its link has not expired and reads are not paused. */
 export const retryableSql = (now: number) =>
-	sql`image_job.state='completed' AND (image_job.expires_at IS NULL OR image_job.expires_at>${now}) AND ${unpausedSql}`;
+	sql`image_job.state='completed' AND NOT ${expiredSave(now)} AND ${unpausedSql}`;
 
 // A replacement permanently ends Download again on a legacy ToAPIs revision.
 // A paused read can be refreshed, so the warning must outlast the pause.
@@ -297,7 +303,7 @@ const jobsUsingCredential = (
 	now: number,
 ) => sql`FROM image_job WHERE provider=${provider} AND ${currentCredential}
 	AND (state IN ('submitting','waiting','running') OR (state='unknown' AND business_id IS NOT NULL AND ${modelHandoffSql}) OR (
-		state='completed' AND (expires_at IS NULL OR expires_at>${now}) AND ${noGalleryItemSql}
+		state='completed' AND NOT ${expiredSave(now)} AND ${noGalleryItemSql}
 		AND ((save_due IS NOT NULL AND save_hold IS NULL) OR (save_hold='failed' AND NOT ${finalSetOutcomeSql}
 			AND json_type(save_outcome,'$.preview') IS NULL))
 	) OR (
@@ -426,7 +432,7 @@ export function imageJobStore({ use }: Installation) {
 									: result.kind;
 						const taskId = result.kind === "accepted" ? result.taskId : null;
 						const contract =
-							taskId && job.binding.startsWith("original-v1:") && job.contract
+							taskId && job.binding.startsWith("original-") && job.contract
 								? sql`contract=${await bindOriginalTask(tx, job.contract, taskId)},`
 								: sql.empty();
 						const rejection = result.kind === "rejected" ? result.reason : null;
@@ -569,30 +575,52 @@ export function imageJobStore({ use }: Installation) {
 				: update.reviewed
 					? sameDelivery(job)
 					: sql`task_id IS ${task_id}`;
+			const authority = update.reviewed
+				? currentCredential
+				: sql`(NOT ${videoJobSql} OR ${currentCredential})`;
 			const retry = update.retry
 				? sql`retry_state=CASE WHEN EXISTS(SELECT 1 FROM image_batch WHERE id=image_job.batch_id AND deadline>${now} AND closed_reason IS NULL)
 					THEN ${update.retry.state} END, retry_at=${update.retry.at},`
 				: sql``;
 			return commit(async (tx) => {
-				const previous = await tx.get<Pick<ImageJob, "state" | "save_due" | "pause_reason">>(
-					sql`SELECT state, save_due, pause_reason FROM image_job WHERE id=${id}`,
-				);
 				// The first transition into completed records the intent to save, or its hold (D9).
 				const first = sql`state<>'completed' AND ${update.state}='completed' AND save_hold IS NULL
 					AND ${noGalleryItemSql}`;
-				// A later read (recovery, Retry or Refresh) that finds an unsupported clip holds a
-				// pending intent the same way; no download of that result can succeed.
-				const unsupported = sql`state='completed' AND ${update.state}='completed'
-					AND ${update.saveHold}='unsupported' AND save_due IS NOT NULL AND save_hold IS NULL
+				// A later malformed result stops an outstanding Save. Set transfer clears
+				// save_due when it starts, retaining the attempt until verification.
+				const captured = sql`(${originalSet} AND json_type(save_outcome,'$.captureSet') IS 'text')`;
+				const malformed = sql`state='completed' AND ${update.state}='completed'
+					AND ${update.saveHold}='unsupported' AND save_hold IS NULL`;
+				const unsupported = sql`${malformed}
+					AND (save_due IS NOT NULL OR (${captured} AND save_attempt IS NOT NULL))
 					AND ${noGalleryItemSql}`;
+				// A missing-position retry already has a manifest. Retire both the
+				// transfer and any pending publication without changing that revision.
+				const cancelMissing = sql`(${malformed} AND ${originalSet} AND NOT ${noGalleryItemSql}
+					AND (save_attempt IS NOT NULL OR json_type(save_outcome,'$.missing') IS 'text'))`;
+				// Preserve the work marker until every committed original is classified.
+				const stopSet = sql`(${captured} AND ((${unsupported}) OR ${cancelMissing}))`;
+				const previous = await tx.get<
+					Pick<ImageJob, "state" | "save_due" | "pause_reason"> & {
+						stoppedSet: number;
+						cancelMissing: number;
+					}
+				>(
+					sql`SELECT state, save_due, pause_reason, ${stopSet} AS stoppedSet, ${cancelMissing} AS cancelMissing FROM image_job WHERE id=${id}`,
+				);
+				const cancelTransfer = Number(Boolean(previous?.stoppedSet || previous?.cancelMissing));
 				// Waiting and running are both tracking; Save's hold is its own ending.
 				const phaseChange = sql`((state<>${update.state} AND NOT (state IN ('waiting','running')
 					AND ${update.state} IN ('waiting','running'))) OR ${unsupported})`;
 				const saved = await tx.get<ImageJob>(sql`UPDATE image_job SET state=${update.state},
 				save_due=CASE WHEN ${first} THEN CASE WHEN ${update.saveHold} IS NULL THEN ${now} END
 					WHEN ${unsupported} THEN NULL ELSE save_due END,
-				save_hold=CASE WHEN ${first} THEN ${update.saveHold} WHEN ${unsupported} THEN 'unsupported'
+				save_hold=CASE WHEN ${first} THEN ${update.saveHold} WHEN ${unsupported} AND NOT ${captured} THEN 'unsupported'
 					ELSE save_hold END,
+				save_attempt=CASE WHEN ${cancelTransfer} THEN NULL ELSE save_attempt END,
+				save_claimed_at=CASE WHEN ${cancelTransfer} THEN NULL ELSE save_claimed_at END,
+				save_outcome=CASE WHEN ${previous?.stoppedSet ?? 0} THEN json_set(save_outcome,'$.stop',json('true'))
+					ELSE save_outcome END,
 				task_id=COALESCE(task_id,${update.recoveredTask ?? null}),
 				file_phase=CASE WHEN file_phase='edit-unknown' AND ${update.recoveredTask ?? null} IS NOT NULL THEN 'edit-recorded' ELSE file_phase END,
 				submission_recorded_at=CASE WHEN task_id IS NULL AND ${update.recoveredTask ?? null} IS NOT NULL THEN ${now} ELSE submission_recorded_at END,
@@ -609,7 +637,7 @@ export function imageJobStore({ use }: Installation) {
 				wallet_finish_by=CASE WHEN batch_id IS NULL AND wallet_open=1 AND NOT ${uncertainUpload} AND state IN ('waiting','running')
 					AND ${update.state} IN ('completed','failed') THEN ${now + walletFinishWindowMs} ELSE wallet_finish_by END,
 				wallet_open=CASE WHEN wallet_open=1 AND ${uncertainUpload} AND ${update.state} IN ('completed','failed') THEN 0 ELSE wallet_open END
-				WHERE id=${id} AND read_token=${token} AND (NOT ${videoJobSql} OR ${currentCredential}) AND ${identity} RETURNING *`);
+				WHERE id=${id} AND read_token=${token} AND ${authority} AND ${identity} RETURNING *`);
 				if (update.queryAfter > now)
 					await tx.run(
 						sql`UPDATE provider_gate SET query_after=MAX(query_after,${update.queryAfter}) WHERE provider=${provider}`,
@@ -634,7 +662,7 @@ export function imageJobStore({ use }: Installation) {
 					);
 				const resumed =
 					pending && isReadPaused(previous.pause_reason) && !isReadPaused(saved.pause_reason);
-				return { job: saved, armed, pending, resumed };
+				return { job: saved, armed, pending, resumed, stoppedSet: Boolean(previous.stoppedSet) };
 			});
 		},
 
