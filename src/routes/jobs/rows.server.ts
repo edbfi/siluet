@@ -64,6 +64,7 @@ function inputSummary(job: Job) {
 	switch (job.operation) {
 		case "reference-image-edit":
 			return "Image references";
+		case "image-translation":
 		case "image-background-removal":
 		case "image-layer-decomposition":
 			return "Source image";

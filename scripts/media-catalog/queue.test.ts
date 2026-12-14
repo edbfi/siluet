@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { translator } from "../../src/lib/server/providers/poyo/catalog/image/translator";
 import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
 import { slotPlaceholder } from "../../src/lib/shared/image-studio/file-edit";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
@@ -255,6 +256,7 @@ test("thirty-seven text-to-image rows queue: G4's firm set, gpt-image-2, G6's ei
 		"text-to-image",
 		edit,
 		"sequential-image-set",
+		"image-translation",
 	]);
 });
 
@@ -345,7 +347,7 @@ test("each image row's contract digest stays on the server, in image-contracts.j
 	for (const built of projection.rows)
 		expect(digests[`${built.key.model} ${built.key.operation}`]).toBe(built.contract);
 	// Nano Banana 3's text and edit joined on 2026-12-10.
-	expect(projection.rows).toHaveLength(67);
+	expect(projection.rows).toHaveLength(68);
 });
 
 test("flux-dev projects both keys with their own contract digests", () => {
@@ -615,7 +617,13 @@ test("each row carries its prompt limits, formats, combinations, rate key and co
 		);
 		expect(entry.gallery).toBe(true);
 		const { contract, ...rest } = entry;
-		expect(contract).toBe(sha256(canonicalJson(rest)));
+		expect(contract).toBe(
+			sha256(
+				canonicalJson(
+					entry.key.operation === translator.operation ? { contract: rest, translator } : rest,
+				),
+			),
+		);
 	}
 	expect(projection.revision).toMatch(/^[0-9a-f]{40}$/);
 	// Review dates the schema from the sources record, never from a literal.
@@ -653,11 +661,16 @@ test("each row's preselected body validates against both of its pinned schemas",
 		const counts = entry.references ? [entry.references.min, entry.references.max] : [0];
 		for (const count of counts) {
 			const body = {
-				prompt: "A".repeat(entry.prompt.min),
+				...(entry.key.operation !== translator.operation && {
+					prompt: "A".repeat(entry.prompt.min),
+				}),
 				...Object.fromEntries(
 					entry.fields
 						.filter((field) => !field.optional)
-						.map((field) => [field.wire, field.preselect]),
+						.map((field) => [
+							field.wire,
+							field.wire === "target_language" ? "ja" : field.preselect,
+						]),
 				),
 				...(count && {
 					image_urls: Array.from({ length: count }, (_, i) => slotPlaceholder(i + 1)),

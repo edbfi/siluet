@@ -823,9 +823,11 @@ $effect(() => {
 						? "Decompose image"
 						: seriesKey?.operation === "sequential-image-set"
 							? "Image series"
-							: isEdit
-								? "Reference-guided image edit"
-								: "Text to image"}
+							: seriesKey?.operation === "image-translation"
+								? "Translate image"
+								: isEdit
+									? "Reference-guided image edit"
+									: "Text to image"}
 				</dd>
 			</div>
 			<div class={styles.fact}>

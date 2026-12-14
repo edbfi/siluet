@@ -89,9 +89,10 @@ const changedImage: Record<string, Record<string, [Json, Json]>> = {
 	"seedream-5.0-pro-edit reference-image-edit": { resolution: ["1K", "2K"] },
 };
 
-/** The 20 image rows G16 leaves, with the reason (plan §1). */
+/** The 21 image rows G16 leaves, with the reason (plan §1). */
 const unchangedImage: Record<string, string> = {
 	"bria-rmbg-3.0 image-background-removal": "no tier",
+	"poyo-ai/image-translator image-translation": "no tier",
 	"flux-dev text-to-image": "no tier",
 	"flux-dev reference-image-edit": "no tier",
 	"flux-schnell text-to-image": "no tier",
@@ -249,10 +250,10 @@ const image = built.rows.filter(isImage);
 const imageBefore = before.rows.filter(isImage);
 
 describe("G16 T3: image rows start on their largest verifiable tier", () => {
-	test("exactly the 47 listed image rows change, each as listed; the 20 others keep their start", () => {
-		expect(image).toHaveLength(67);
+	test("exactly the 47 listed image rows change, each as listed; the 21 others keep their start", () => {
+		expect(image).toHaveLength(68);
 		expect(Object.keys(changedImage)).toHaveLength(47);
-		expect(Object.keys(unchangedImage)).toHaveLength(20);
+		expect(Object.keys(unchangedImage)).toHaveLength(21);
 		for (const row of image) {
 			const was = imageBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);

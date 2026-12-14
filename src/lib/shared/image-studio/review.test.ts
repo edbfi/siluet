@@ -574,7 +574,13 @@ describe("derived text-to-image Review", () => {
 		const standard =
 			"Gallery saves images up to 20 megapixels. A completed billable image over that stays with the provider.";
 		for (const entry of rows)
-			if (entry.key.model !== "kling-4.0-image")
+			if (entry.key.operation === "image-translation") {
+				const { gallery } = derivedWording(entry);
+				expect(gallery).toContain(standard);
+				expect(gallery).toContain("Poyo.ai does not specify output dimensions or format");
+				expect(gallery).toContain("still WebP up to 80 MiB and 16,384 pixels per edge");
+				expect(gallery).toContain("may still charge");
+			} else if (entry.key.model !== "kling-4.0-image")
 				expect(derivedWording(entry).gallery, entry.key.model).toBe(standard);
 	});
 

@@ -27,6 +27,7 @@ export type ImageQueueOperation =
 	| "text-to-image"
 	| "reference-image-edit"
 	| "image-background-removal"
+	| "image-translation"
 	| "sequential-image-set"
 	| "image-layer-decomposition";
 

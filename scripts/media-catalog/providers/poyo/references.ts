@@ -224,7 +224,8 @@ export function deriveReferences(bound: BoundSchemas, inputs: readonly string[])
 	const references =
 		row.media === "image" &&
 		(row.operations.includes("reference-image-edit") ||
-			row.operations.includes("image-background-removal")) &&
+			row.operations.includes("image-background-removal") ||
+			row.operations.includes("image-translation")) &&
 		inputs.includes("image_urls")
 			? referencesOf(model, row.operations, sides, sources.referenceNotes ?? [], pages)
 			: // A video reference mode's references, where a reviewed note types them (G8b).

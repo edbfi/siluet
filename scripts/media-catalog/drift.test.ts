@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { frameBounds } from "../../src/lib/server/providers/poyo/catalog/frames/bounds";
 import { explicitRatios } from "../../src/lib/server/providers/poyo/catalog/frames/explicit-ratios";
 import { inputFollowing } from "../../src/lib/server/providers/poyo/catalog/frames/input-following";
+import { translator } from "../../src/lib/server/providers/poyo/catalog/image/translator";
 import { measuredFlashEvidence } from "../../src/lib/server/providers/toapis/flash-edit";
 import {
 	type KlingOperationEvidence,
@@ -566,7 +567,8 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	// Vidu Q4 page and Seedream 5.0 Pro's image page. Seedance 1.5 Pro's left at its retirement.
 	// MAGI-2's, Kling 3.0's, 3.0 Turbo's, O3's and 4.0's joined on 2026-12-10, and Nano Banana 3's,
 	// watched for its disputed rates (its rendered page is watched as a REST page, by quoted sections).
-	expect(models).toHaveLength(41);
+	// Image Translator adds the public source limits.
+	expect(models).toHaveLength(42);
 	// G8: a model page whose frame-mode example binds an explicit ratio names that review too.
 	expect(models.find((page) => page.url.endsWith("/models/seedance-2/llms.txt"))?.note).toEndWith(
 		"; ratios: seedance-2 first-and-last-frame-to-video",
@@ -596,6 +598,11 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			.filter((page) => !page.note.startsWith("question 10"))
 			.map(({ url, sha256, note }) => ({ url, sha256, note })),
 	).toEqual([
+		{
+			url: translator.guide.url,
+			sha256: translator.guide.sha256,
+			note: 'one output: poyo-ai/image-translator image-translation "A finished task returns one translated image in `files` with `file_type: image`."',
+		},
 		{
 			url: `${image}/flux-2.md`,
 			sha256: "e445ce3996cb10e2e52b677357f531a358903c2d0c59f253ce392501e7f96249",
@@ -1590,6 +1597,41 @@ describe("evidence source pages", () => {
 		expect(changed.findings.some((finding) => finding.subject === page.url)).toBe(true);
 	});
 
+	test("the translator OpenAPI digest is checked by the index without a second page fetch", () => {
+		const { url, sha256 } = translator.openapi;
+		const path = new URL(url).pathname;
+		expect(new URL(path, baseline.record.openapi.index).href).toBe(url);
+		expect(JSON.parse(baseline.openapi).manifest).toContainEqual({ path, sha256 });
+		expect(baseline.pages.some((page) => page.url === url)).toBe(false);
+		const result = drift({ ...baseline, pages: [] }, (file) =>
+			file === "llms.txt" ? index([path]) : file === `openapi${path}` ? "Changed" : undefined,
+		);
+		expect(result.findings).toContainEqual(
+			expect.objectContaining({ source: "OpenAPI spec", change: "changed", subject: path }),
+		);
+	});
+
+	test("the translator watches the pinned catalog and three unique pages, including shared status", () => {
+		expect(baseline.record.catalog).toMatchObject({
+			revision: translator.catalog.revision,
+			upstreamSha256: translator.catalog.sha256,
+		});
+		for (const { url, sha256 } of [translator.guide, translator.page, translator.status]) {
+			const sources = baseline.pages.filter((page) => page.url === url);
+			expect(sources).toHaveLength(1);
+			expect(sources[0].sha256).toBe(sha256);
+			// Layerize exercises drift on the shared status guide below.
+			if (url === translator.status.url) continue;
+			// The model guide's generic file example is evidence for neither image nor video output.
+			const placeholder = modelPage.replace('"file_type": "video"', '"file_type": "file"');
+			const result = drift({ ...baseline, pages: sources }, (path) =>
+				path === mirrorPath(url) ? placeholder : undefined,
+			);
+			expect(result.findings.filter((f) => f.subject === url)).toEqual([
+				expect.objectContaining({ change: "changed", detail: expect.stringMatching(/^sha256 /) }),
+			]);
+		}
+	});
 	test("layer model, OpenAPI, status and upload watching identifies an exact digest change", () => {
 		const layers = pages.filter(
 			({ note }) => note === "Poyo.ai Seedream 5.5 positioned layer contract",

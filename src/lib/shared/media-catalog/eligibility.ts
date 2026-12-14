@@ -20,6 +20,7 @@ export const imageOperations: ReadonlySet<string> = new Set([
 	"text-to-image",
 	"reference-image-edit",
 	"image-background-removal",
+	"image-translation",
 ]);
 
 /**

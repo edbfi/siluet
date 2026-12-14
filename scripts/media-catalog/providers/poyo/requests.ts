@@ -44,7 +44,9 @@ export function minimalAttempts(
 		];
 	}
 	if (
-		(operation === "reference-image-edit" || operation === "image-background-removal") &&
+		(operation === "reference-image-edit" ||
+			operation === "image-background-removal" ||
+			operation === "image-translation") &&
 		inputs.includes("image_urls")
 	)
 		return [[...required, "image_urls"]];

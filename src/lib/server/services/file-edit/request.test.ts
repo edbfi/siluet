@@ -131,6 +131,30 @@ describe("derived file requests", () => {
 		...extra,
 	});
 
+	test("translation admits JPEG and PNG stages only", () => {
+		const operationKey = {
+			...key,
+			model: "poyo-ai/image-translator",
+			operation: "image-translation",
+		};
+		const parse = (mime: string) =>
+			parseFileRequest(
+				derived([], {
+					operationKey,
+					draft: {
+						model: operationKey.model,
+						operation: operationKey.operation,
+						prompt: "",
+						options: { source_language: "auto", target_language: "ja" },
+						references: [{ kind: "file", stage: { ...stage(), mime } }],
+					},
+				}),
+			);
+		for (const mime of ["image/png", "image/jpeg"])
+			expect(parse(mime)).toMatchObject({ key: operationKey });
+		for (const mime of ["image/webp", "image/gif", "image/bmp"]) expect(parse(mime)).toBeNull();
+	});
+
 	test("a derived body parses structurally into ordered slots, with its draft as signed", () => {
 		const first = stage("a");
 		const live = parseFileRequest(derived([file(first), url("https://images.example.com/b.png")]));

@@ -781,7 +781,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			3 + // Muse Video holds both prompt bounds and the omitted reference ratio.
 			1 + // HappyHorse image references also hold metadata.seed zero.
 			6 + // H3 Standard, Highspeed and Lite omit a documented maximum for seed on both modes.
-			3, // Kling v2.6 and v3 negative prompts remain under question 6.
+			3 - // Kling v2.6 and v3 negative prompts remain under question 6.
+			2, // G5 covers source and target languages.
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -916,7 +917,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 - // HappyHorse image references leave pending.
 			6 + // Eight H3 frame keys leave pending. Two Max modes retain expansion options.
 			2 - // Four Kling frame keys leave pending and six metadata options join.
-			5, // Layerize covers one key and four options.
+			5 - // Layerize covers one key and four options.
+			1, // G5 covers translation.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -1029,7 +1031,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 + // HappyHorse image references replace one pending key with three held options.
 			4 + // Eight H3 keys leave pending. Four tier holds, two expansion options and six seed bounds remain.
 			11 - // Kling replaces four pending keys with six tier holds and nine metadata gaps.
-			5, // Layerize covers one key and four options.
+			5 - // Layerize covers one key and four options.
+			3, // G5 covers translation and both language fields.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1648,7 +1651,7 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// notes, and Kling O3 4K's reference key, pending on no offered cell (+3).
 	// Four ToAPIs Nano Banana 3 keys become contract-covered. C1 leaves Wan 2.5 pending.
 	// Poyo.ai’s frame roles clear both Seedance 2.5 keys (−2).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(339);
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(338);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -1769,15 +1772,21 @@ test("Mini's local Starting frame admission keeps public links and other slots i
 	).toEqual(["C", "D"]);
 });
 
-test("closed-absent image keys are assigned to G6, where their acknowledgement lands", () => {
+test("G5 translation reuses G6’s closed-absent acknowledgement", () => {
 	const closed = rows.filter((row) => row.media === "image" && row.d4.d4 === "closed-absent");
 	expect(closed.length).toBeGreaterThan(0);
-	// Only second-role references leave for their own slice, and a held tier for G13d.
+	// Translation stays in G5, second-role references take their own slice, and a held tier takes G13d.
 	for (const row of closed)
 		for (const item of result.items.filter((candidate) => candidate.model === row.model))
 			if (/^G[45]$/.test(assignment(item)))
 				expect(item.slice).toBe(
-					item.option === "reference_image_urls" ? "G6b" : item.envelope ? "G13d" : "G6",
+					item.operation === "image-translation"
+						? "G5"
+						: item.option === "reference_image_urls"
+							? "G6b"
+							: item.envelope
+								? "G13d"
+								: "G6",
 				);
 	const key = (model: string, operation: string) =>
 		result.items.find(
@@ -1791,6 +1800,10 @@ test("closed-absent image keys are assigned to G6, where their acknowledgement l
 		slice: "G6",
 		state: "unknown",
 		question: 9,
+	});
+	expect(key("poyo-ai/image-translator", "image-translation")).toMatchObject({
+		slice: "G5",
+		state: "contract-covered",
 	});
 	expect(key("bria-rmbg-3.0", "image-background-removal")).toMatchObject({ slice: "G6" });
 	expect(key("flux-dev", "text-to-image")).toMatchObject({ slice: "G4" });
@@ -2809,12 +2822,12 @@ test("the release count increases when either G6b registration is removed", () =
 	// G14c qualifies five text cells (envelope −5).
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1554,
+		pending: 1553,
 		envelope: 175,
-		withoutPath: 696,
-		total: 2425,
+		withoutPath: 694,
+		total: 2422,
 	});
-	// Of 749 keys, 311 can queue, 20 are provider-unsupported and 44 are listed gaps.
+	// Of 749 keys, 312 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
 	// G11c moves the image-and-audio key from A to one C and one D.
@@ -2910,8 +2923,9 @@ test("the release count increases when either G6b registration is removed", () =
 	// H3 frames clear eight A items and add four D holds.
 	// Kling frames move from A to D. Three also omit metadata (C).
 	// Layerize moves from A to C because caps 16–100 remain held.
-	expect(result.tagBlocking).toBe(606);
-	expect(result.blocking).toEqual({ A: 374, B: 11, "B-local": 0, C: 111, D: 110, E: 0 });
+	// Image Translator leaves A without new input or output holds.
+	expect(result.tagBlocking).toBe(605);
+	expect(result.blocking).toEqual({ A: 373, B: 11, "B-local": 0, C: 111, D: 110, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -3002,9 +3016,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 175,
-		pending: 1559,
-		withoutPath: 696,
-		total: 2430,
+		pending: 1558,
+		withoutPath: 694,
+		total: 2427,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4298,7 +4312,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 52, contract-covered 259, pending 339, unsupported 20, unknown 79.",
+		"Keys: verified 52, contract-covered 260, pending 338, unsupported 20, unknown 79.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4356,7 +4370,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3354 (Poyo.ai 2155, ToAPIs 1199); verified 229, contract-covered 1118, pending 1390, unsupported 0, unknown 617.",
+		"3354 (Poyo.ai 2155, ToAPIs 1199); verified 229, contract-covered 1120, pending 1390, unsupported 0, unknown 615.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

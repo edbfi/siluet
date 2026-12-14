@@ -3,6 +3,17 @@
 	"note": "Model pages read before assigning question 10, each silent on the listed fields' limits, and the conditional image pages read for one-output evidence. `outputs` records, per ID and operation, the page's one-output quote or that it is silent on the output count. A page without its own `accessed` date was read on the top-level date; the eight output pages were re-read anonymously on 2026-11-28 at their pinned SHA-256 for the edit IDs, `disputed` records a docs page's side of a combination Poyo.ai's sources dispute (the four gpt-image-2.5/2.6 Flare and Sunburst pages, read 2026-11-28 and re-read at the same SHA-256 on 2026-11-29), and Nano Banana 2.1's page (\"generates an image from a prompt\", no count for either mode) on 2026-11-29, and Ideogram 4.6 Edit's page, whose `roles` records its sentence on what `reference_image_urls` does (read 2026-11-29 and re-read anonymously at the same SHA-256 on 2026-11-30), and Kling Image 4.0's page, whose `constraints` record its 8K size, PNG output and timing for G13b's 8K profile (read anonymously on 2026-11-30 at the SHA-256 the plan recorded). MAGI-2's and Nano Banana 3's docs pages were read anonymously on 2026-12-09 at the `31c3c39` re-pin, and their `outputs` record each page's one-output sentence. On 2026-12-10 Nano Banana 3's text and edit notes bind its docs page, and MAGI-2's notes bind its model page, which its docs page agrees with. Flux 3.1's docs page was read anonymously on 2026-12-10, when the docs index first listed its spec, for question 10 on its four IDs.",
 	"pages": [
 		{
+			"url": "https://docs.poyo.ai/api-manual/tools-series/image-translator.md",
+			"sha256": "89ca297a7d604f9e5804e1a523415e811720d7aa5fe74d67eef53c12acce5327",
+			"accessed": "2026-12-13",
+			"silent": {},
+			"outputs": {
+				"poyo-ai/image-translator": {
+					"image-translation": "A finished task returns one translated image in `files` with `file_type: image`."
+				}
+			}
+		},
+		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/flux-2.md",
 			"sha256": "e445ce3996cb10e2e52b677357f531a358903c2d0c59f253ce392501e7f96249",
 			"accessed": "2026-12-11",
@@ -1512,6 +1523,17 @@
 			"ratios": {
 				"flux-3.1/image-to-video": {
 					"first-frame-to-video": "Image to video:\n\n```json\n{\n  \"model\": \"flux-3.1/image-to-video\",\n  \"input\": {\n    \"prompt\": \"The dragon on the horizon lets out a ground-shaking roar and dives straight toward the knight, each wingbeat whipping up storms of embers. The knight raises the sword and braces as the dragon unleashes a torrent of fire that sweeps across the wheat field in a roaring wall of flame. Slow push-in on the knight, then the camera shakes violently as the dragon thunders overhead. Sound: dragon roar, crackling fire, wingbeats like thunder, armor clanking.\",\n    \"image_urls\": [\n      \"https://storage.poyo.ai/models/flux-3-1/examples/inputs/e3-knight-dragon-first-frame-4de0bb4e2c7b.png\"\n    ],\n    \"duration\": 5,\n    \"resolution\": \"720p\",\n    \"aspect_ratio\": \"16:9\"\n  }\n}\n```"
+				}
+			}
+		},
+		{
+			"url": "https://poyo.ai/models/image-translator/llms.txt",
+			"sha256": "d3b29e779013c251ebc40c420031b3ea699b65c58cfd9be5ec4d85190f0f196d",
+			"accessed": "2026-12-13",
+			"silent": {},
+			"constraints": {
+				"poyo-ai/image-translator": {
+					"image_urls": "Exactly one image to translate. JPEG, PNG, GIF, WebP, or BMP, up to 50 MB. Must be a publicly accessible HTTP or HTTPS URL."
 				}
 			}
 		}

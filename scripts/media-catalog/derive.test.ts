@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, normalize, relative, resolve } from "node:path";
 import ledger from "../../docs/media-catalog.v1.json";
 import { documentedTiers } from "../../src/lib/server/providers/poyo/catalog/image/tiers";
+import { translator } from "../../src/lib/server/providers/poyo/catalog/image/translator";
 import { reviewedOverrides } from "../../src/lib/server/providers/poyo/catalog/overrides";
 import {
 	type QualifierDisposition,
@@ -50,7 +51,7 @@ import { sha256 } from "./project";
 import { countNotes, isMedia } from "./providers/poyo/options";
 import { retiredReason } from "./providers/poyo/requests";
 import { crossCheck } from "./providers/poyo/verification";
-import { queueProjection } from "./queue";
+import { queueProjection, queueRow } from "./queue";
 import pageReviews from "./sources/page-reviews.json";
 import catalogSource from "./sources/poyo-ecfa180.json";
 import openapiSource from "./sources/poyo-openapi-2026-12-14.json";
@@ -566,6 +567,34 @@ test("the migrated ledger matches the inventory query: 56 closed-absent, 42 decl
 				expect(fields.d4).toBe("contradiction");
 			}
 		}
+});
+
+test("translation leaves Queue when the route, D4, catalog input, API spec, guides or price basis change", () => {
+	const { model, operation, guide } = translator;
+	const row = ledger.providers.poyo.rows.find((r) => r.ids.includes(model));
+	const entry = catalogSource.entries.find((c) => c.model_id === model) as unknown as CatalogEntry;
+	if (!row || !entry) throw new Error("Missing translation evidence");
+	const derive = (sources: RowSources) => deriveRow(row, model, entry, sources);
+	const current = derive(pinned);
+	expect(queueRow(current, operation)).toMatchObject({
+		key: { model, operation },
+		fields: [{ wire: "source_language", preselect: "auto" }, { wire: "target_language" }],
+	});
+	const changed = "0".repeat(64);
+	for (const stale of [
+		derive({ ...pinned, manifest: { ...pinned.manifest, [pinned.models[model].spec]: changed } }),
+		...[guide, translator.page, translator.status].map(({ url }) =>
+			derive({
+				...pinned,
+				pages: { ...pinned.pages, [url]: { outputs: {}, ...pinned.pages?.[url], sha256: changed } },
+			}),
+		),
+		{ ...current, catalog: changed },
+		{ ...current, basis: changed },
+		{ ...current, route: "POST /another-route" },
+		{ ...current, d4: { d4: "closed-absent" as const, closedBy: "both" as const } },
+	])
+		expect(typeof queueRow(stale, operation)).toBe("string");
 });
 
 test("the Gemini Omni Flash rows close in the catalog and stay open in the API schema", () => {

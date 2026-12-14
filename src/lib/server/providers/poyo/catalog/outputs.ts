@@ -1,4 +1,5 @@
 import type { StatedType } from "../../../../shared/media-catalog/queue-row";
+import { translator } from "./image/translator";
 import imageNotes from "./image-output-notes.json";
 import videoNotes from "./video-output-notes.json";
 
@@ -133,6 +134,12 @@ const imageOutputNotes = imageNotes as readonly OutputNote[];
 export const outputNotes: readonly OutputNote[] = [
 	...videoOutputNotes,
 	...imageOutputNotes,
+	{
+		model: translator.model,
+		operation: translator.operation,
+		quote: "A finished task returns one translated image in `files` with `file_type: image`.",
+		source: { kind: "page", ...translator.guide },
+	},
 	...flareSunburst.map(([model, quote, path, sha256]) => ({
 		model,
 		operation: "text-to-image",

@@ -325,6 +325,12 @@ A damaged image can have valid dimensions and headers. Gallery needs a complete 
 
 On 2026-11-26 the owner asked Gallery to support every output size the providers offer. The catalog engine raises the image dimension limits here, the 32 MiB encoded-image limit, the transfer deadline and the browser's private-media read limits ([browser key](SPEC-browser-key.md)) to fit the documented maximums, with budgets measured across provider transfer, verification and authenticated Gallery reads. D6's video limits rise the same way. An undocumented maximum stays unknown and keeps the current cap. Maximum-size fixtures must save, reopen and download in Gallery.
 
+### Poyo.ai Image Translator and Gallery limits
+
+Approved for implementation after council review on 2026-12-13 under owner delegation. Apply D5's unknown-maximum rule to [Poyo.ai Image Translator](SPEC-catalog-engine.md#g5-image-translation) alone. It returns one image and offers no size or format control. Keep the standard G13 limits and sign the warning that a charged result may exceed them. Poyo.ai's documented language examples support a fixed subset. A paid example would establish neither an exhaustive list nor an output bound.
+
+Long images still need a documented bound. For example, [Kling Long](https://docs.poyo.ai/api-manual/image-series/kling-4-0-long-image.md) shows a 2,048 × 54,941 image. This decision changes no other operation, spending authority or Gallery limit.
+
 ### Gallery image limits (G13)
 
 Amended on 2026-11-28. G13 delivers 20 MP, and [G13b](#gallery-image-limits-g13b) covers `kling-4.0-image` 8K. Gallery saves images up to 20,000,000 px and 80 MiB and holds a complete image up to 25,000,000 px as unsupported. One image verifies at a time beside two transfers.

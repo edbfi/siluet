@@ -123,6 +123,8 @@ export const seriesTypeStatement = `PNG. Poyo.ai returns each panel as PNG, and 
 /** The statement for the profile the row's jobs save on. */
 const gallerySentence = (row: GuidanceRow) => {
 	if (isKlingSet(row.key)) return seriesTypeStatement;
+	if (row.key.operation === "image-translation")
+		return `Poyo.ai does not specify output dimensions or format. ${galleryStatement} Gallery accepts PNG, JPEG or still WebP up to 80 MiB and 16,384 pixels per edge. Poyo.ai may still charge for a result Gallery cannot save.`;
 	if (row.key.operation === layerOperation)
 		return "Gallery saves the entire decomposition together, with the original PNG or JPEG base and transparent PNG layers in position. Each file may be up to 80 MiB, 20 megapixels and 16,384 pixels per edge. A completed result can still incur a charge if Gallery cannot save it.";
 	const profile = statedPixels(row.key.provider, row.key.model, row.key.operation);
@@ -141,6 +143,9 @@ export const orderSentence = (
 			: "Poyo.ai uses the references in this order."
 		: `Siluet sends the references in this order. ${name} does not say whether order matters for this model.`;
 };
+
+const translationInput =
+	"For public HTTP or HTTPS links, Poyo.ai accepts JPEG, PNG, GIF, WebP or BMP up to 50 MB. Siluet does not check the linked file.";
 
 /** How many references the row takes, and where Siluet's cap stops short of the documented one. */
 function referenceLimitSentence(
@@ -196,6 +201,7 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 		? referenceFileStatements(row.references.file, toapis ? "ToAPIs" : "Poyo.ai")
 		: undefined;
 	const priceNotes = toapis ? toapisPriceScope(row.key.model) : [];
+	const translation = row.key.operation === "image-translation";
 	const muse = toapis && row.key.model === "muse-image";
 	if (muse)
 		priceNotes.push(
@@ -253,10 +259,11 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 		samePath,
 		...(row.references && {
 			reference: {
-				order: orderSentence(row.references, row.key.provider),
+				order: translation ? "" : orderSentence(row.references, row.key.provider),
 				limit:
 					referenceLimitSentence(row.references, row.key.provider) +
-					(muse ? " ToAPIs lists no file limits specific to Muse." : ""),
+					(muse ? " ToAPIs lists no file limits specific to Muse." : "") +
+					(translation ? ` ${translationInput}` : ""),
 			},
 		}),
 		gallery:
@@ -476,7 +483,10 @@ export function draftWording(
 		...(guidance.reference && {
 			edit: {
 				disclosure: editDisclosure(row.key.provider),
-				order: guidance.reference.order + autoSize,
+				order:
+					row.key.operation === "image-translation"
+						? `Source language: ${!options.source_language || options.source_language === "auto" ? "automatic detection" : options.source_language}. Target language: ${options.target_language ?? "choose a language"}.`
+						: guidance.reference.order + autoSize,
 				limit: guidance.reference.limit,
 				...(guidance.fileLimits && { fileLimits: guidance.fileLimits }),
 				...(row.guides && { guides: guidesCaveat }),

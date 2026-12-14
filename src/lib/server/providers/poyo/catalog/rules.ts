@@ -8,6 +8,7 @@ import { maiImageRules } from "./image/mai";
 import { minimaxRules } from "./image/minimax";
 import { nanoBanana3Rules } from "./image/nano-banana-3";
 import { seedreamRules } from "./image/seedream";
+import { translationRules } from "./image/translator";
 import { videoRules } from "./video/rules";
 
 // Reviewed rules and overrides, each bound to the SHA-256 of the canonical schema it was checked
@@ -35,6 +36,7 @@ const named = (rule: ReviewedRule): ReviewedRule =>
 		: rule;
 
 const imageRules: readonly ReviewedRule[] = [
+	...translationRules,
 	...fluxKleinRules,
 	...seedreamRules,
 	...gptImage2Rules,

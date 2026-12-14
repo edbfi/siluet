@@ -40,8 +40,8 @@ import {
 	toapisSchemasPath,
 } from "./toapis-derive";
 
-test("the composer reads the 76 ToAPIs page rows between the 67 generated Poyo rows and Layerize", () => {
-	expect(poyoQueueRows).toHaveLength(67);
+test("the composer reads the 76 ToAPIs page rows between the 68 generated Poyo rows and Layerize", () => {
+	expect(poyoQueueRows).toHaveLength(68);
 	expect(composerRows).toEqual([...poyoQueueRows, ...displayRows(toapisQueueRows()), poyoLayerRow]);
 });
 

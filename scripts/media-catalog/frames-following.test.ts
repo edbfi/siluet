@@ -193,7 +193,7 @@ describe("T5: the input-following rows without a ratio", () => {
 		// Tabulating field descriptors changes only the encoded bytes (`35ca8fdc…` before).
 		// ecfa180 updates the file’s revision and date; image rows and contract digests stand.
 		expect(createHash("sha256").update(readFileSync(queuePath)).digest("hex")).toBe(
-			"3328f62432c830eb19e41b36d0810a4216f6c604e6bb7bb7ea11848e94ccd79f",
+			"4638c550faf0416e1aa7b44b78f73abd9ca804e1ec03eb3281a7484bbbe2bdfe",
 		);
 	});
 });

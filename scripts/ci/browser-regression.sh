@@ -20,7 +20,7 @@ journeys studio 2 \
 
 # Keep large Gallery fixtures serial. The local image suites can overlap their retry waits.
 journeys gallery 1 tests/browser/{gallery-limits,gallery-poster}.spec.ts
-journeys local-images 2 tests/browser/{qwen-webp,bria-gif,toapis-muse-image}.spec.ts
+journeys local-images 2 tests/browser/{qwen-webp,bria-gif,toapis-muse-image,image-translation}.spec.ts
 
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT

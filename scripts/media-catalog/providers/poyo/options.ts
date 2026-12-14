@@ -59,8 +59,6 @@ const proseDomains: Record<string, string> = {
 	"midjourney-variation task_id": "Phase 3 prerequisites",
 	"midjourney-video task_id": "Phase 3 prerequisites",
 	"midjourney-zoom task_id": "Phase 3 prerequisites",
-	"poyo-ai/image-translator source_language": "question 6",
-	"poyo-ai/image-translator target_language": "question 6",
 	"wan2.7-edit-video audio_setting": "Phase 3 source-video work",
 	"poyo-ai/video-translator source_language": "Phase 3 source-video work",
 	"poyo-ai/video-translator target_language": "Phase 3 source-video work",

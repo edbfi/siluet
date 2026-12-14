@@ -3,6 +3,7 @@ import { createHmac } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
+import bundledBasis from "../../../../../pricing/v1/poyo-basis.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import pair from "../../../../../tests/fixtures/poyo-basis-pair.json";
 import g7cFixture from "../../../../../tests/fixtures/poyo-g7c.json";
@@ -46,7 +47,7 @@ import currentManualPins from "../../providers/poyo/review-manuals.json";
 import { loadBundledPricing } from "../pricing/studio-feeds";
 import { type SentinelPrompts, sentinelPrompts } from "../prompts/sentinel.fixture";
 import { createProviderConnections } from "../providers/connections";
-import { derivedRows, parseDerivedRequest } from "./derived";
+import { derivedRows, parseDerivedRequest, validDerivedBody } from "./derived";
 import { type LiveRequest, parseQueueRequest } from "./request";
 import { createSubmissionQueue } from "./submission";
 
@@ -1449,6 +1450,144 @@ describe("derived text-to-image rows", () => {
 				);
 			}
 			expect(sent).toEqual([]);
+		});
+
+		test("translation checks both serialized schemas, including source default and the closed envelope", () => {
+			const model = "poyo-ai/image-translator";
+			const key = {
+				provider: "poyo",
+				model,
+				route: "POST /api/generate/submit",
+				operation: "image-translation",
+			} as const;
+			const schemas = derivedRows.schemas(key);
+			if (!schemas || "top" in schemas || !schemas.rest)
+				throw new Error("Missing translator schemas");
+			const input = { image_urls: [referenceUrl], target_language: "ja" };
+			const valid = (change: Record<string, unknown>, top: Record<string, unknown> = {}) =>
+				validDerivedBody(key, schemas, {
+					method: "POST",
+					url: "https://api.poyo.ai/api/generate/submit",
+					body: { model, input: { ...input, ...change }, ...top },
+				});
+			for (const change of [
+				{},
+				{ source_language: "auto" },
+				{ source_language: "ja" },
+				{ image_urls: ["http://media.example.org/input.jpg"] },
+			])
+				expect(valid(change)).toBe(true);
+			for (const change of [
+				{ target_language: "auto" },
+				{ source_language: "JA" },
+				{ source_language: "zh-CN" },
+				{ target_language: "" },
+				{ target_language: 1 },
+				{ prompt: "" },
+				{ n: 1 },
+				{ enable_safety_checker: false },
+				{ protect_text: 0 },
+				{ synthesis_on_image: 1 },
+				{ translate_on_image: 1 },
+				{ callback_url: referenceUrl },
+				{ image_urls: [] },
+				{ image_urls: [{ file_url: referenceUrl }] },
+				{ image_urls: [referenceUrl, secondReferenceUrl] },
+				{ image_urls: ["file"] },
+				{ image_urls: ["https://localhost/input.jpg"] },
+			])
+				expect(valid(change), JSON.stringify(change)).toBe(false);
+			expect(validateBody(schemas, { image_urls: [referenceUrl] }, reviewedRules)).not.toEqual([]);
+			for (const top of [
+				{ callback_url: referenceUrl },
+				{ model: "another-model" },
+				{ file: referenceUrl },
+			])
+				expect(valid({}, top)).toBe(false);
+		});
+
+		test("translation signs languages, URL and 10-credit quote, requires D4, then replays after restart and re-pin", async () => {
+			const model = "poyo-ai/image-translator";
+			const key = {
+				provider: "poyo",
+				model,
+				route: "POST /api/generate/submit",
+				operation: "image-translation",
+			} as const;
+			const row = derivedRows.row(key);
+			const feed = await loadBundledPricing("poyo");
+			const basis = decodePoyoBasis(bundledBasis);
+			if (!row || feed?.provider !== "poyo" || !basis) throw new Error("Missing translator");
+			const draft = {
+				...createDerivedDraft(row),
+				options: { source_language: "auto", target_language: "ja" },
+				references: [{ kind: "url" as const, url: referenceUrl }],
+			};
+			const body = { draft, operationKey: key, count: 1, retryLimit: 0, acceptUnknown: false };
+			const input = parseDerivedRequest(body, "review");
+			if (!input) throw new Error("Missing translation Review");
+			let now = poyoFeedExpiryMs(feed) - 1000;
+			let feeds: PricingFeeds = { poyo: feed, poyoBasis: basis };
+			const api = await derivedQueue(
+				{},
+				() => feeds,
+				() => now,
+			);
+			const reviewed = await api.review("owner", input);
+			if ("error" in reviewed) throw new Error("Missing Review");
+			expect(reviewed).toMatchObject({
+				requiresConsent: false,
+				requiresAcknowledgement: true,
+				quote: { status: "known", perRequest: "10" },
+			});
+			const request = { ...body, token: reviewed.token, acknowledgeD4: true };
+			const submit = (value: Record<string, unknown>) => {
+				const parsed = parseDerivedRequest(value, "submit");
+				if (!parsed) throw new Error("Expected submit shape");
+				return parsed;
+			};
+			const accepted = submit(request);
+			for (const changed of [
+				{ ...body, token: reviewed.token },
+				...[
+					{ options: { ...draft.options, target_language: "fr" } },
+					{ options: { ...draft.options, source_language: "ja" } },
+					{ references: [{ kind: "url", url: secondReferenceUrl }] },
+				].map((change) => ({ ...request, draft: { ...draft, ...change } })),
+			])
+				expect(await api.submit("owner", submit(changed))).toHaveProperty("error");
+			feeds = { poyo: feed };
+			expect(await api.submit("owner", accepted)).toMatchObject({
+				error: "stale",
+				review: { requiresConsent: true },
+			});
+			feeds = { poyo: feed, poyoBasis: basis };
+			now += 1000;
+			const expired = await api.submit("owner", accepted);
+			expect(expired).toMatchObject({
+				error: "stale",
+				review: { requiresConsent: true, quote: { status: "unknown", reason: "expired-feed" } },
+			});
+			if (!("review" in expired) || !expired.review) throw new Error("Expected a renewed review");
+			const unknown = { ...request, token: expired.review.token };
+			expect(await api.submit("owner", submit(unknown))).toMatchObject({ error: "invalid" });
+			expect(sent).toEqual([]);
+			const click = submit({ ...unknown, acceptUnknown: true });
+			const result = await api.submit("owner", click);
+			expect(result).toHaveProperty("jobId");
+			expect(sent).toHaveLength(1);
+			expect(sent[0].request).toEqual({
+				method: "POST",
+				url: "https://api.poyo.ai/api/generate/submit",
+				body: { model, input: { image_urls: [referenceUrl], target_language: "ja" } },
+			});
+			await db.close();
+			db = await openInstallation(dir);
+			const reopened = await derivedQueue({
+				rows: { row: () => undefined, schemas: () => undefined },
+			});
+			expect(await reopened.submit("owner", click)).toEqual(result);
+			expect(sent).toHaveLength(1);
 		});
 
 		test("bria-rmbg-3.0 removes the background of one public URL in one acknowledged POST", async () => {
