@@ -35,8 +35,7 @@ export type ResolvedDraft = {
 };
 
 type UncheckedInput =
-	| Extract<Input, { kind: "url" }>
-	| Omit<Extract<Input, { kind: "file" }>, "mode">;
+	Extract<Input, { kind: "url" }> | Omit<Extract<Input, { kind: "file" }>, "mode">;
 export type DraftInput = Omit<ResolvedDraft, "slots"> & { slots: readonly UncheckedInput[] };
 
 const transferOf = ({ stage, uploadContract }: Extract<UncheckedInput, { kind: "file" }>) => [

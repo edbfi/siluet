@@ -9,12 +9,7 @@ export type ReviewedImageRequest = ReturnType<
 >;
 
 export type Rejection =
-	| "validation"
-	| "permission"
-	| "authorization"
-	| "quota"
-	| "filtering"
-	| "media-input";
+	"validation" | "permission" | "authorization" | "quota" | "filtering" | "media-input";
 
 export type Submission =
 	| { kind: "accepted"; taskId: string }
@@ -26,11 +21,7 @@ export type TaskState = "waiting" | "running" | "completed" | "failed";
 export type TaskFailureReason = "reference_media_unreadable";
 /** `held-contract` is Siluet's own pause: a newer adapter version wrote the job's contract. */
 export type StatusPause =
-	| "authorization"
-	| "missing-task"
-	| "unknown-status"
-	| "held-contract"
-	| "status-size";
+	"authorization" | "missing-task" | "unknown-status" | "held-contract" | "status-size";
 export type TaskBilling = { totalTokens?: number } & (
 	| { status: "reported"; credits: string }
 	| { status: "settled" | "refunded"; credits: string | null; usd: string | null }

@@ -6,10 +6,7 @@ import type { MiniWavRequest } from "../mini-wav";
 import type { StagedVideoRequest } from "../video-frames";
 
 export type VideoFileRequest =
-	| StagedVideoRequest
-	| MiniWavRequest
-	| LocalMp4Request
-	| MiniMp4Request;
+	StagedVideoRequest | MiniWavRequest | LocalMp4Request | MiniMp4Request;
 
 export const videoFilePrefix = (live: VideoFileRequest) =>
 	"mp4" in live

@@ -81,8 +81,7 @@ const seedreamSend = (input: Parameters<typeof buildSeedreamRequest>[0]): FileSe
 
 /** One ordered reference: a public URL as typed, or a staged local file. */
 export type OrderedReference =
-	| { kind: "url"; url: string }
-	| { kind: "file"; stage: StageDescriptor };
+	{ kind: "url"; url: string } | { kind: "file"; stage: StageDescriptor };
 export type DispatchSlot = OrderedReference | { kind: "file"; stage: StagedMediaDescriptor };
 const placeholderHost = new URL(filePlaceholder).hostname;
 

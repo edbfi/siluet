@@ -26,13 +26,7 @@ export type FilePhase =
 	| "edit-recorded";
 /** One file slot's upload: unsent, in flight, in backoff, or how its receipt ended. */
 export type SlotOutcome =
-	| "unsent"
-	| "uploading"
-	| "retrying"
-	| "stored"
-	| "unusable"
-	| "unknown"
-	| "rejected";
+	"unsent" | "uploading" | "retrying" | "stored" | "unusable" | "unknown" | "rejected";
 /** Why a file job stopped before its edit, when no slot outcome says it. */
 export type FileStop =
 	| "stage-changed"
