@@ -1,8 +1,13 @@
 import { expect, test } from "bun:test";
+import audioFigures from "./m2-mp4-budget-figures.json";
+import combinedFigures from "./s2-mp4-budget-figures.json";
+import streamedFigures from "./s2-wav-budget-figures.json";
 import libraryFigures from "./wav-budget-figures.json";
 import {
 	checkWavBudget,
 	checkWavSpread,
+	deriveMp4AudioCeilings,
+	deriveMp4CombinedCeiling,
 	deriveStreamedWavCeilings,
 	deriveWavCeilings,
 	deriveWavRouteCeilings,
@@ -77,18 +82,17 @@ test("S2 calibrates the streamed listener separately, including image preparatio
 		run: routeFigures.run,
 		runners: { "linux-x64": peakRecord(60), "linux-arm64": peakRecord(65) },
 	};
-	expect(deriveStreamedWavCeilings(null, false)).toBeNull();
-	expect(() => deriveStreamedWavCeilings(null, true)).toThrow("S2");
-	expect(() => deriveStreamedWavCeilings(routeFigures, false)).toThrow("S2");
+	expect(() => deriveStreamedWavCeilings(null)).toThrow("S2");
+	expect(() => deriveStreamedWavCeilings(routeFigures)).toThrow("S2");
 	figures.runners["linux-x64"][name] = 192 * MiB;
-	expect(() => deriveStreamedWavCeilings(figures, true)).toThrow(name);
+	expect(() => deriveStreamedWavCeilings(figures)).toThrow(name);
 	figures.runners["linux-arm64"][name] = 193 * MiB;
-	const ceilings = deriveStreamedWavCeilings(figures, true);
+	const ceilings = deriveStreamedWavCeilings(figures);
 	expect(ceilings?.["clean-8000000"]).toBe(128);
 	expect(ceilings?.[name]).toBe(320);
 	expect(() => checkWavBudget(name, 320 * MiB + 1, 100, ceilings)).toThrow("320 MiB");
 	figures.runners["linux-x64"]["clean-32000000"] += 24_000_000;
-	expect(() => deriveStreamedWavCeilings(figures, true)).toThrow("clean");
+	expect(() => deriveStreamedWavCeilings(figures)).toThrow("clean");
 });
 
 test("S2 checks RSS spread separately in each cleaning mode at the same sample count", () => {
@@ -98,4 +102,48 @@ test("S2 checks RSS spread separately in each cleaning mode at the same sample c
 	expect(checkWavSpread(peaks)).toEqual({ clean: 0, original: 0 });
 	peaks["original-32000000"] += 24_000_000;
 	expect(() => checkWavSpread(peaks)).toThrow("original");
+});
+
+test("M1b rejects missing or unrelated combined MP4 figures", () => {
+	expect(() => deriveMp4CombinedCeiling(null)).toThrow("MP4");
+	expect(() => deriveMp4CombinedCeiling(routeFigures)).toThrow("MP4");
+});
+
+test("M2 calibrates all AAC cases independently of silent and combined MP4 peaks", () => {
+	const peaks = { "15MB": 60 * MiB, "30MB": 60 * MiB, "60MB": 62 * MiB, maximum: 84 * MiB };
+	const figures = {
+		scope: "m2-mp4-preparation",
+		run: routeFigures.run,
+		runners: { "linux-x64": peaks, "linux-arm64": { ...peaks, "15MB": 65 * MiB } },
+	};
+	expect(() => deriveMp4AudioCeilings(null)).toThrow("AAC");
+	expect(() => deriveMp4AudioCeilings({ ...figures, scope: "s2-mp4-combined" })).toThrow("AAC");
+	expect(deriveMp4AudioCeilings(figures)).toEqual({
+		"15MB": 128,
+		"30MB": 96,
+		"60MB": 96,
+		maximum: 128,
+	});
+	figures.runners["linux-arm64"].maximum = 0;
+	expect(() => deriveMp4AudioCeilings(figures)).toThrow("linux-arm64 / maximum");
+});
+
+test("the hosted S2 and M2 pins reproduce the three independent upload budgets", () => {
+	expect(deriveStreamedWavCeilings(streamedFigures)).toEqual({
+		"clean-8000000": 320,
+		"original-8000000": 320,
+		"clean-16000000": 320,
+		"original-16000000": 288,
+		"clean-32000000": 320,
+		"original-32000000": 320,
+		"image-preparation-with-dispatch": 512,
+		combined: 2400,
+	});
+	expect(deriveMp4CombinedCeiling(combinedFigures)).toEqual({ combined: 2432 });
+	expect(deriveMp4AudioCeilings(audioFigures)).toEqual({
+		"15MB": 128,
+		"30MB": 128,
+		"60MB": 128,
+		maximum: 160,
+	});
 });

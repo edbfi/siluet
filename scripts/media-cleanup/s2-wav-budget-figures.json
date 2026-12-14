@@ -1,0 +1,30 @@
+{
+	"scope": "s2-built-http-route",
+	"run": {
+		"id": 49163350723,
+		"head": "7fe66fc7f52c8b318e2ed71be4ca30433d800be3",
+		"bun": "1.4.5"
+	},
+	"runners": {
+		"linux-x64": {
+			"clean-8000000": 202633216,
+			"original-8000000": 202256384,
+			"clean-16000000": 202342400,
+			"original-16000000": 200052736,
+			"clean-32000000": 198479872,
+			"original-32000000": 202665984,
+			"image-preparation-with-dispatch": 335912960,
+			"combined": 1669828608
+		},
+		"linux-arm64": {
+			"clean-8000000": 199266304,
+			"original-8000000": 199757824,
+			"clean-16000000": 202260480,
+			"original-16000000": 198160384,
+			"clean-32000000": 205086720,
+			"original-32000000": 199225344,
+			"image-preparation-with-dispatch": 346775552,
+			"combined": 1662341120
+		}
+	}
+}

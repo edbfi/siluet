@@ -24,22 +24,22 @@ export const candidateCeilingMiB = (peakBytes: number) =>
 	32 * Math.ceil((1.5 * peakBytes) / (32 * MiB));
 
 export function deriveWavCeilings(figures: WavBudgetFigures | null) {
+	if (figures === null) return null;
 	return deriveCeilings(figures, wavCases);
 }
 
 type StreamedCase = WavCase | "image-preparation-with-dispatch";
 
-function deriveCeilings(figures: WavBudgetFigures | null, cases: readonly StreamedCase[]) {
-	if (figures === null) return null;
+function deriveCeilings(figures: WavBudgetFigures, cases: readonly string[]) {
 	const { id, head, bun } = figures.run;
 	if (!Number.isSafeInteger(id) || id < 1 || !/^[a-f0-9]{7,40}$/.test(head) || !bun)
-		throw new Error("WAV budget figures must identify the hosted run, head and Bun version.");
+		throw new Error("Budget figures must identify the hosted run, head and Bun version.");
 	return Object.fromEntries(
 		cases.map((name) => {
 			const peaks = wavRunners.map((runner) => {
 				const peak = figures.runners[runner]?.[name];
 				if (peak === undefined || !Number.isSafeInteger(peak) || peak <= 0)
-					throw new Error(`Missing WAV peak bytes for ${runner} / ${name}.`);
+					throw new Error(`Missing peak bytes for ${runner} / ${name}.`);
 				return peak;
 			});
 			const ceiling = candidateCeilingMiB(Math.max(...peaks));
@@ -60,19 +60,26 @@ export function deriveWavRouteCeilings(figures: (WavBudgetFigures & { scope?: st
 
 export const streamedWavScope = "s2-built-http-route";
 
-export function deriveStreamedWavCeilings(
-	figures: (WavBudgetFigures & { scope?: string }) | null,
-	production: boolean,
-) {
-	if (figures === null) {
-		if (production) throw new Error("Local WAV requires calibrated S2 listener peaks.");
-		return null;
-	}
-	if (figures.scope !== streamedWavScope)
+export function deriveStreamedWavCeilings(figures: (WavBudgetFigures & { scope?: string }) | null) {
+	if (figures?.scope !== streamedWavScope)
 		throw new Error("S2 figures must come from the streamed HTTP listener.");
 	const ceilings = deriveCeilings(figures, [...wavCases, "image-preparation-with-dispatch"]);
 	for (const runner of wavRunners) checkWavSpread(figures.runners[runner]);
 	return ceilings;
+}
+
+export const combinedMp4Scope = "s2-mp4-combined";
+
+export function deriveMp4CombinedCeiling(figures: (WavBudgetFigures & { scope?: string }) | null) {
+	if (figures?.scope !== combinedMp4Scope)
+		throw new Error("Local MP4 requires calibrated S2 combined MP4 peaks.");
+	return deriveCeilings(figures, ["combined"]);
+}
+
+export function deriveMp4AudioCeilings(figures: (WavBudgetFigures & { scope?: string }) | null) {
+	if (figures?.scope !== "m2-mp4-preparation")
+		throw new Error("Local AAC requires calibrated M2 MP4 preparation peaks.");
+	return deriveCeilings(figures, ["15MB", "30MB", "60MB", "maximum"]);
 }
 
 export function checkWavSpread(peaks: Record<string, number>) {

@@ -6,6 +6,8 @@ import { join, resolve } from "node:path";
 import { mp4PreparationMilliseconds } from "../../src/lib/server/services/video-media/limits";
 import { prepareMp4 } from "../../src/lib/server/services/video-media/prepare-mp4";
 import { mp4BudgetCases, writeMp4BudgetFixture } from "../../tests/fixtures/video/m1-mp4-bounds";
+import audioFigures from "./m2-mp4-budget-figures.json";
+import combinedFigures from "./s2-mp4-budget-figures.json";
 import type { WavRouteMeasurement } from "./wav-route";
 
 const MiB = 1024 * 1024;
@@ -120,7 +122,9 @@ async function runCases(ceilings: ReadonlyMap<string, number> | null) {
 async function combined(build: string) {
 	const unit = await isolated(import.meta.path, "--calibrate");
 	const { generateGalleryBounds } = await import("../../tests/fixtures/gallery-bounds");
-	const { candidateCeilingMiB, checkWavBudget } = await import("./wav-budgets");
+	const { candidateCeilingMiB, checkWavBudget, combinedMp4Scope, deriveMp4CombinedCeiling } =
+		await import("./wav-budgets");
+	const ceilings = deriveMp4CombinedCeiling(combinedFigures);
 	const directory = await mkdtemp(join(tmpdir(), "siluet-mp4-combined-"));
 	try {
 		const source = join(directory, "maximum.mp4");
@@ -143,6 +147,8 @@ async function combined(build: string) {
 				),
 			);
 			await report({
+				scope: combinedMp4Scope,
+				qualifiedCeilingMiB: ceilings.combined,
 				name: "combined",
 				runner: { platform: process.platform, arch: process.arch, bun: Bun.version },
 				fixture,
@@ -151,7 +157,7 @@ async function combined(build: string) {
 			});
 			if (!result.withinSendLimit || result.preparedBytes < fixture.mediaBytes)
 				throw new Error("The combined MP4 preparation missed its measured bounds.");
-			checkWavBudget("combined", result.peakBytes, result.elapsedMs, null);
+			checkWavBudget("combined", result.peakBytes, result.elapsedMs, ceilings);
 		} finally {
 			await bounds.remove();
 		}
@@ -161,8 +167,7 @@ async function combined(build: string) {
 }
 
 const [mode, path, output, unit] = args;
-function parseCeilings(value: string) {
-	const entries: unknown = JSON.parse(value);
+function parseCeilings(entries: unknown) {
 	if (!entries || typeof entries !== "object" || Array.isArray(entries))
 		throw new Error("Provide an MP4 peak RSS ceiling in MiB for each measured case.");
 	const ceilings = new Map<string, number>();
@@ -188,8 +193,12 @@ else if (mode === "--measure" && args.length === 4 && (unit === "1" || unit === 
 else if (mode === "--combined" && args.length === 2 && !audio) await combined(path);
 else if (mode === "--record" && args.length === 1) await runCases(null);
 else if (mode === "--hosted" && args.length === 1) {
-	const variable = audio ? "MP4_AUDIO_RSS_MIB" : "MP4_RSS_MIB";
-	const value = process.env[variable];
-	await runCases(value ? parseCeilings(value) : null);
-	if (!value) throw new Error(`Set ${variable} from the recorded calibration to qualify.`);
+	if (audio) {
+		const { deriveMp4AudioCeilings } = await import("./wav-budgets");
+		await runCases(parseCeilings(deriveMp4AudioCeilings(audioFigures)));
+	} else {
+		const value = process.env.MP4_RSS_MIB;
+		await runCases(value ? parseCeilings(JSON.parse(value)) : null);
+		if (!value) throw new Error("Set MP4_RSS_MIB from the recorded calibration to qualify.");
+	}
 } else throw new Error("Use measure-mp4.ts --record [--audio] for local measurement.");
