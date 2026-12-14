@@ -569,9 +569,10 @@ test.each([
 	[turbo, "audio", { audio: false }],
 	[turbo, "a mode", { mode: "pro" }],
 	[turbo, "4K", { resolution: "4k" }],
-	[omni, "9:16, which needs a reviewed ratio rule", { aspect_ratio: "9:16" }],
-	[omni, "1:1 in std mode", { mode: "std", aspect_ratio: "1:1" }],
-	[omni, "4k", { mode: "4k" }],
+	[omni, "4:3", { aspect_ratio: "4:3" }],
+	[omni, "4k 16:9", { mode: "4k", aspect_ratio: "16:9" }],
+	[omni, "4k 9:16", { mode: "4k", aspect_ratio: "9:16" }],
+	[omni, "4k 1:1", { mode: "4k", aspect_ratio: "1:1" }],
 ] as const)("%s refuses %s with zero POSTs", async (target, _, edit) => {
 	runtime = await open();
 	const input = parseDerivedVideoRequest(
@@ -580,6 +581,19 @@ test.each([
 	);
 	expect(input && (await runtime.queue.review("owner", input))).not.toHaveProperty("token");
 	expect(requests).toEqual([]);
+});
+
+test("Kling v3 Omni reviews and sends 9:16 with unknown-price consent", async () => {
+	const options = { ...modeStart, mode: "std", aspect_ratio: "9:16" };
+	const { reviewed, id } = await queueOnce(textRequest(omni, options));
+	const body = { ...options, disable_nsfw: false, model: omni, prompt };
+	expect(reviewed.preview).toEqual({
+		...body,
+		client_business_id: "[Siluet assigns a correlation ID at Queue]",
+	});
+	expect(reviewed.quote).toMatchObject({ status: "unknown", reason: "unsupported-model" });
+	expect(reviewed.requiresConsent).toBe(true);
+	expect(rawPosts).toEqual([JSON.stringify({ ...body, client_business_id: `siluet-${id}` })]);
 });
 
 test("v2.6 queues audio in pro mode, and v3 and Turbo queue their other cells", async () => {

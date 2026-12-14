@@ -677,8 +677,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 + // happyhorse-1.1's top-level seed 0, which the page passes only in metadata.
 			3 + // Both Gemini Omni prompt limits, and Gemini Omni Flash's omitted duration.
 			5 + // T3: the Seedream sets' three prompt limits and 4.0's two 4K tiers.
-			26 + // Batch 2: each Vidu Q3 key's twelve ratio cells awaiting a ratio rule, and its seed bounds,
-			7 + // three Kling negative prompts, and Kling v3 Omni's four ratio cells awaiting a ratio rule.
+			2 + // Vidu Q3 Pro and Turbo each leave the seed bounds unknown.
+			3 + // Three Kling negative prompts.
 			4 - // One-output notes: Nano Banana 3's two 4K tiers and MAGI-2's 1080p at 21:9 and auto.
 			1 - // MAGI-2's text never sends auto, which its schema reserves for image_urls mode.
 			1 - // MAGI-2's stated 21:9 frame moves to the envelope.
@@ -893,8 +893,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			7 + // Four H3 keys leave. Max holds 21:9 and expansion mode, and nine items lack a path.
 			2 + // happyhorse-1.1's key leaves; its two held cells and seed 0 join.
 			9 + // Both Gemini Omni keys leave; 1.1's two 4K cells and the eleven items above join.
-			26 + // Batch 2: both Vidu Q3 keys leave, and their metadata and the 26 unknown items above join.
-			13 - // The four Kling keys leave; four metadata items, six 4k cells and seven unknown items join.
+			2 + // Both Vidu Q3 keys leave, and their metadata and two seed bounds join.
+			9 - // Four Kling keys leave. Four metadata items, six 4k cells and three negative prompts join.
 			33 - // One-output notes: 40 pending items leave; three held 8K and four question items join.
 			1 + // MAGI-2's text never sends auto, so its 1080p × auto item leaves.
 			8 - // Rule 7: both Kling 4.0 keys leave; 4.0's six held items and four auto items join.
@@ -2671,11 +2671,10 @@ test("the release count increases when either G6b registration is removed", () =
 	// pin `n` to 1 (pending −6). The sets list their nested-object options (pending +4), and their
 	// prompts and 4.0's two 4K tiers are question items (without a path +5).
 	// Batch 2 covers both Vidu Q3 text keys (pending −2), lists their metadata (pending +2), and
-	// leaves each key's twelve ratio cells awaiting a ratio rule and its seed bounds without a path
-	// (+26). It verifies kling-v3's text key and covers three more Kling keys (pending −4), lists
-	// v3's and v2.6's adherence scale and camera control (pending +4), holds v3's and Omni's 4k
-	// (envelope +6), and leaves three negative prompts and Omni's four ratio cells without a path
-	// (+7).
+	// leaves their seed bounds without a path (+2). It verifies kling-v3's text key and covers three
+	// more Kling keys (pending −4), lists v3's and v2.6's adherence scale and camera control
+	// (pending +4), holds v3's and Omni's 4k (envelope +6), and leaves three negative prompts
+	// without a path (+3).
 	// One-output notes (2026-12-10) queue Nano Banana 3's text and edit (pending −15), holding their
 	// and the mask key's 8K (envelope +3) and leaving both 4K tiers without a path (+2); MAGI-2's
 	// text (pending −7), leaving its 1080p at 21:9 and auto without a path (+2); and Kling 3.0's
@@ -2704,8 +2703,8 @@ test("the release count increases when either G6b registration is removed", () =
 	expect(uncovered(result.items)).toEqual({
 		pending: 1546,
 		envelope: 127,
-		withoutPath: 709,
-		total: 2382,
+		withoutPath: 681,
+		total: 2354,
 	});
 	// Of 749 keys, 280 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -2790,8 +2789,9 @@ test("the release count increases when either G6b registration is removed", () =
 	// M1b qualifies local silent MP4 sources on Standard Seedance 2.5 edits.
 	// Among the newly offered fixed ratios, only H3 Max text clears its last D item.
 	// Its reference key still holds 1080p 21:9.
-	expect(result.tagBlocking).toBe(607);
-	expect(result.blocking).toEqual({ A: 405, B: 11, "B-local": 1, C: 100, D: 90, E: 0 });
+	// Offering the common text ratios clears both Vidu keys from C. Omni still holds negative prompt.
+	expect(result.tagBlocking).toBe(605);
+	expect(result.blocking).toEqual({ A: 405, B: 11, "B-local": 1, C: 98, D: 90, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -2866,8 +2866,8 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	// envelope +1, without a path +9), and happyhorse-1.1's (pending −1, envelope +2, without a
 	// path +1), and both Gemini Omni Official keys' (pending +4, envelope +2, without a path +3).
 	// T3's three sets and six pinned counts (pending −5, without a path +5). Batch 2 admits both
-	// Vidu Q3 text keys (without a path +26) and the four Kling text keys (envelope +6, without a
-	// path +7). The one-output notes follow the test above (pending −40, envelope +3, without a
+	// Vidu Q3 text keys (without a path +2) and the four Kling text keys (envelope +6, without a
+	// path +3). The one-output notes follow the test above (pending −40, envelope +3, without a
 	// path +4), but without G6b Nano Banana 3's edit keeps its 11–14 references pending (pending +1).
 	// MAGI-2's text then excludes `auto` (without a path −1), and its frames follow the test above
 	// (envelope +1, without a path −1). Rule 7 admits both Kling 4.0 text keys (pending +2, envelope +6).
@@ -2883,8 +2883,8 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 127,
 		pending: 1551,
-		withoutPath: 709,
-		total: 2387,
+		withoutPath: 681,
+		total: 2359,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3744,15 +3744,15 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		// the Wan 3.0 amendment each Wan text key's smart duration and adaptive cells (+2). T2 qualifies
 		// ToAPIs' more than one output, so each held `n` is C (+8; see the T2 test below). Rule 3 adds
 		// MiniMax-H3's 2K tier and Gemini Omni Flash's omitted duration (+2). T3 pins Seedream 4.0's,
-		// 4.5's and 5.0's `n` to 1 (−6). Batch 2 adds both Vidu Q3 keys' ratios awaiting a reviewed
-		// rule (+2), and Kling v3 Omni's (+1). Rule 7 adds Kling 4.0's and 4.0 Flash's `auto` (+2).
+		// 4.5's and 5.0's `n` to 1 (−6). Kling v3 Omni's negative prompt remains held (+1).
+		// Rule 7 adds Kling 4.0's and 4.0 Flash's `auto` (+2).
 		// One output by default offers Kling Image 4.0's `n` on text and edit (−2).
 		// Nano Banana 3 Standard has two incomplete composers. Official is held (+2).
 		// Qualifying image free text moves two incomplete composers to C (+2).
 		// Qwen’s seven named ratios cover both IDs on text and edit (−4).
 		// Seedream qualifies nested objects and adds Global (+14). Wan free text exposes Kling v2.6 and v3 (+2).
 		// Lite leaves web search pending on all three operations (+3).
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(62);
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(60);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -4148,11 +4148,10 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// (temperature, topP and task each, and 1.1's two 4K cells) and three unknown (both prompt limits
 	// and Flash's omitted duration). T3's three sequential sets add 25 option items (contract-covered
 	// 16, pending four nested objects, five unknown), and their text and edit keys' six held `n`
-	// items leave (+19). Both Vidu Q3 keys add 38: ten contract-covered, their metadata pending and
-	// 26 unknown (each key's twelve ratio cells awaiting a ratio rule and seed bounds). The four
-	// Kling keys add 40: six verified and 17 contract-covered, ten pending (v3's and v2.6's adherence
-	// scale and camera control, and v3's and Omni's three 4k cells each) and seven unknown (three
-	// negative prompts and Omni's four ratio cells awaiting a ratio rule). The one-output notes of
+	// items leave (+19). Both Vidu Q3 keys add 14: ten contract-covered, two metadata pending
+	// and two seed bounds unknown. The four Kling keys add 36: six verified and 17 contract-covered,
+	// ten pending (v3's and v2.6's adherence scale and camera control, and v3's and Omni's three 4k
+	// cells each) and three unknown negative prompts. The one-output notes of
 	// 2026-12-10 add six: MAGI-2's two cells without a stated frame (unknown) and Nano Banana 3's 8K
 	// on text, edit and mask (pending), and cover 32 (pending −30, unknown +4 with both Nano Banana 3
 	// 4K tiers). MAGI-2's text then excludes `auto`, so its 1080p × auto cell leaves (−1). Its stated
@@ -4175,7 +4174,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3153 (Poyo.ai 2155, ToAPIs 998); verified 173, contract-covered 1047, pending 1304, unsupported 0, unknown 629.",
+		"3125 (Poyo.ai 2155, ToAPIs 970); verified 173, contract-covered 1047, pending 1304, unsupported 0, unknown 601.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -4491,6 +4490,31 @@ describe("G11a admission review", () => {
 		expect(tagKinds("wan2.6", "text-to-video")).toEqual(["C"]);
 		for (const operation of ["first-frame-to-video", "video-reference-to-video"])
 			expect(keyItem("wan2.6", operation)?.state).toBe("pending");
+	});
+
+	test("common text ratios clear Vidu's C items and preserve Omni's negative prompt and 4k holds", () => {
+		const gaps = (model: string) =>
+			result.items
+				.filter(
+					(item) =>
+						item.provider === "toapis" &&
+						item.model === model &&
+						item.operation === "text-to-video" &&
+						item.state !== "contract-covered",
+				)
+				.map(({ option, state, question }) => [option, state, question]);
+		for (const model of ["viduq3-pro", "viduq3-turbo"]) {
+			expect(tagKinds(model, "text-to-video")).toEqual([]);
+			expect(gaps(model)).toEqual([
+				["seed", "unknown", 11],
+				["metadata", "pending", undefined],
+			]);
+		}
+		expect(tagKinds("kling-v3-omni", "text-to-video")).toEqual(["C", "D"]);
+		expect(gaps("kling-v3-omni")).toEqual([
+			["metadata.negative_prompt", "unknown", 6],
+			...Array(3).fill(["mode × aspect_ratio", "pending", undefined]),
+		]);
 	});
 
 	test("a missing ToAPIs contract leaves its key pending without Poyo.ai frame holds", () => {

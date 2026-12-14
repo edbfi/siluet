@@ -1,4 +1,4 @@
-import type { HeldCell, OfferedCells } from "../video-studio/cells";
+import type { OfferedCells } from "../video-studio/cells";
 import { videoPromptBytes } from "../video-studio/prompt-limit";
 import { frameOperations, operationRoles } from "./frame-roles";
 import type { VideoComposerRow } from "./queue-row";
@@ -369,55 +369,10 @@ const geminiOmni11 = {
 } as const satisfies VideoComposerRow;
 
 /**
- * Cells on a page that lists its ratios as "common values" (batch 2): only 16:9, the page's stated
- * default and the ratio its paid check measured, is offered. The others need a reviewed rule on
- * which ratios the model takes, so each is unknown (question 11) at every tier.
- */
-const commonRatioCells = (
-	tierWire: string,
-	tiers: readonly string[],
-	ratios: readonly string[],
-	over: readonly { tier: string; frame: (ratio: string) => string }[] = [],
-): OfferedCells => {
-	const overTier = (tier: string) => over.find((entry) => entry.tier === tier);
-	return {
-		fields: [tierWire, "aspect_ratio"],
-		offered: tiers
-			.filter((tier) => !overTier(tier))
-			.map((tier) => ({ [tierWire]: tier, aspect_ratio: "16:9" })),
-		held: tiers.flatMap((tier) =>
-			ratios.flatMap((ratio): HeldCell[] => {
-				const cell = { [tierWire]: tier, aspect_ratio: ratio };
-				const above = overTier(tier);
-				if (above)
-					return [
-						{
-							cell,
-							state: "pending" as const,
-							reason: `${tier} × ${ratio}: ${above.frame(ratio)} by label, over Gallery's video frame limits`,
-							envelope: true as const,
-						},
-					];
-				return ratio === "16:9"
-					? []
-					: [
-							{
-								cell,
-								state: "unknown" as const,
-								reason: `${tier} × ${ratio}: the page lists ${ratio} among common values, and which ratios this model takes needs a reviewed rule`,
-								question: 11,
-							},
-						];
-			}),
-		),
-	};
-};
-/**
  * Vidu Q3 Pro and Turbo text-to-video (rule 5, batch 2): one page for both IDs, 1–16 s from 5 s
  * (51–58), 540p to 1080p (60–68) and the audio switch, on by default (93–97). The prompt is up to
- * 5,000 characters (45); the seed has no stated bounds (101–103). Its ratios are "common values"
- * among flexible ones (70–78), so only the default 16:9 is offered. Each check measured 960 × 528
- * at 540p 16:9, below its 960 × 540 label reading, so the composer starts at 1080p 16:9 (G16).
+ * 5,000 characters (45); the seed has no stated bounds (101–103). The five common ratios (70–78)
+ * apply to all three text tiers. Send the selection explicitly, starting at 1080p 16:9 (G16).
  */
 const viduTiers = ["540p", "720p", "1080p"] as const;
 const viduRatios = ["16:9", "9:16", "4:3", "3:4", "1:1"] as const;
@@ -433,15 +388,9 @@ const vidu = (model: string) =>
 			{ wire: "seed", kind: "integer", optional: true },
 		],
 		combinations: [],
-		cells: commonRatioCells("resolution", viduTiers, viduRatios),
+		cells: aspectCells(viduTiers, viduRatios, []),
 	}) as const satisfies VideoComposerRow;
 
-// Kling's `4k` mode is a 4K tier (`mode=4k` maps to 4K), over Gallery's limits at every ratio.
-const kling4k = {
-	tier: "4k",
-	frame: (ratio: string) =>
-		({ "16:9": "3,840 × 2,160", "9:16": "2,160 × 3,840" })[ratio] ?? "2,160 × 2,160",
-};
 const klingRatios = ["16:9", "9:16", "1:1"] as const;
 const klingModes = ["std", "pro", "4k"] as const;
 
@@ -470,11 +419,11 @@ const klingV3 = {
 	cells: aspectCells(
 		klingModes,
 		klingRatios,
-		klingRatios.map((ratio) => ({
-			tier: "4k",
-			ratio,
-			reason: `${kling4k.frame(ratio)} by label, over Gallery's video frame limits`,
-		})),
+		[
+			overLabel("4k", "16:9", "3,840 × 2,160"),
+			overLabel("4k", "9:16", "2,160 × 3,840"),
+			overLabel("4k", "1:1", "2,160 × 2,160"),
+		],
 		"mode",
 	),
 } as const satisfies VideoComposerRow;
@@ -513,13 +462,12 @@ const kling30Turbo = {
 } as const satisfies VideoComposerRow;
 /**
  * Kling v3 Omni text-to-video (rule 5): Kling v3's modes and durations (56–70) and audio switch
- * (82–86), but its ratios are "common values" and the default "may vary" (72–80), so only 16:9 is
- * offered, as on Vidu Q3. 4k is held over the caps.
+ * (82–86). The page lists the same three ratios and asks for an explicit choice (72–80).
+ * Both rows hold 4k over Gallery's limits.
  */
 const klingV3Omni = {
 	...klingV3,
 	key: textKey("kling-v3-omni"),
-	cells: commonRatioCells("mode", klingModes, klingRatios, [kling4k]),
 } as const satisfies VideoComposerRow;
 
 /**

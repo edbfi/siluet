@@ -853,23 +853,27 @@ describe("batch 2's text rows", () => {
 		},
 	);
 
-	test("Vidu Q3 and Kling v3 Omni offer only 16:9, the ratio each check measured", () => {
-		for (const [model, tier, tiers] of [
-			["viduq3-pro", "resolution", ["540p", "720p", "1080p"]],
-			["viduq3-turbo", "resolution", ["540p", "720p", "1080p"]],
-			["kling-v3-omni", "mode", ["std", "pro"]],
+	test("Vidu Q3 and Kling v3 Omni offer every listed common ratio on each admitted text tier", () => {
+		const vidu = ["16:9", "9:16", "4:3", "3:4", "1:1"];
+		for (const [model, tier, tiers, ratios] of [
+			["viduq3-pro", "resolution", ["540p", "720p", "1080p"], vidu],
+			["viduq3-turbo", "resolution", ["540p", "720p", "1080p"], vidu],
+			["kling-v3-omni", "mode", ["std", "pro"], ["16:9", "9:16", "1:1"]],
 		] as const) {
-			const { cells } = text(model);
+			const { fields, cells } = text(model);
+			expect(fields.find(({ wire }) => wire === "aspect_ratio")).toEqual({
+				wire: "aspect_ratio",
+				kind: "enum",
+				values: ratios,
+				preselect: "16:9",
+			});
 			expect(cells?.offered).toEqual(
-				tiers.map((value) => ({ [tier]: value, aspect_ratio: "16:9" })),
+				tiers.flatMap((value) => ratios.map((aspect_ratio) => ({ [tier]: value, aspect_ratio }))),
 			);
-			// The other common values wait for a reviewed ratio rule (question 11).
-			for (const held of cells?.held ?? [])
-				if (held.cell[tier] !== "4k")
-					expect(held).toMatchObject({ state: "unknown", question: 11 });
+			expect(cells?.held.map(({ cell }) => cell)).toEqual(
+				tier === "mode" ? ratios.map((aspect_ratio) => ({ mode: "4k", aspect_ratio })) : [],
+			);
 		}
-		// Each Vidu check measured 960 × 528 at 540p 16:9, within the 960 × 540 label reading.
-		expect(labelFrame("540p", "16:9")).toEqual({ width: 960, height: 540 });
 	});
 
 	test("Kling's std and pro modes read as 720p and 1080p, and 4k is held over the caps", () => {
