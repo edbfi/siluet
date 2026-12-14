@@ -195,7 +195,12 @@ export async function loadJobs({
 		),
 	);
 	let changed = false;
-	for (const id of saved) if (!(await studio.gallery.get(id))?.available) changed = true;
+	const posters: string[] = [];
+	for (const id of saved) {
+		const media = await studio.gallery.get(id, "tile");
+		if (!media?.available) changed = true;
+		else if (media.poster) posters.push(id);
+	}
 	if (changed) page = await read();
 	const after = await studio.autoSave.missingRetries();
 	const jobs = page.rows.flatMap((row) => (row.job ? [row.job] : []));
@@ -232,6 +237,7 @@ export async function loadJobs({
 	}));
 	return {
 		...page,
+		posters,
 		jobs,
 		batches,
 		views,

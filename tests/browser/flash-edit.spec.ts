@@ -16,7 +16,7 @@ import { toapisFeed, toapisSnapshot } from "../fixtures/toapis-feed";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest, signInOwner } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
-import { seekThenPlay } from "./saved-video-playback";
+import { loadSavedVideo, seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
 
 const { model } = flashEditOperation.key;
@@ -316,7 +316,7 @@ for (const width of [1100, 320]) {
 				fixtureBuild,
 			);
 			await page.goto(`${origin}/gallery/${jobId}`);
-			const playback = page.getByLabel("Saved video playback");
+			const playback = await loadSavedVideo(page);
 			await expect(playback).toBeVisible();
 			await seekThenPlay(page, playback);
 			const [file] = await Promise.all([

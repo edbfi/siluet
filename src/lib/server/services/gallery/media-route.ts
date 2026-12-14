@@ -23,20 +23,22 @@ export async function savedMedia(
 	position?: SetPosition,
 ) {
 	checkMediaOrigin(origin, request);
+	const abort = (cause: unknown): never => {
+		if (request.signal.aborted) error(503, "The request ended before the file was read.");
+		throw cause;
+	};
 	const head = request.method === "HEAD";
 	if (position === undefined) {
-		const video = await gallery.openVideo(jobId, head);
+		const revision = request.headers.get("x-siluet-revision");
+		const video = await gallery.openVideo(jobId, head, revision, request.signal).catch(abort);
 		if (video) return videoResponse(request, url, video, mediaFileName(jobId, "video/mp4"));
+		if (revision !== null) error(404, "The saved file is unavailable.");
 	}
 	const series = position !== undefined && (await gallery.series(jobId));
 	const filename = ({ mime, positioned }: { mime: string; positioned?: true }) =>
 		positioned
 			? layerFileName(jobId, mime, position ?? 1)
 			: mediaFileName(jobId, mime, position, series);
-	const abort = (cause: unknown): never => {
-		if (request.signal.aborted) error(503, "The request ended before the file was read.");
-		throw cause;
-	};
 	if (head) {
 		const image = await gallery.headImage(jobId, request.signal, position).catch(abort);
 		if (!image) error(404, "The saved file is unavailable.");

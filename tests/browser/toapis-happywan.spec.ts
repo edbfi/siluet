@@ -8,7 +8,7 @@ import { fileIdentity, writeTextFrameClip } from "../fixtures/video/text-frame-m
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
-import { playAfterSeek, playsH264 } from "./saved-video-playback";
+import { loadSavedVideo, playAfterSeek, playsH264 } from "./saved-video-playback";
 import { test } from "./studio-test";
 
 const build = process.env.SILUET_TOAPIS_VIDEO_FIXTURE_BUILD;
@@ -250,7 +250,7 @@ for (const [operation, ratio, mode, frames] of [
 			server = await startStudio(directory, port, false, env, build);
 			await page.goto(`${origin}/gallery/${jobId}`);
 			expect(await page.content()).not.toMatch(privateData);
-			const video = page.getByLabel("Saved video playback");
+			const video = await loadSavedVideo(page);
 			await expect(video).toBeVisible();
 			if (browserName === "firefox" && !(await playsH264(video))) {
 				await expect(

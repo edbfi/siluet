@@ -12,6 +12,7 @@ import { happyWanClips } from "../fixtures/video/happywan";
 import { writeTextFrameClip } from "../fixtures/video/text-frame-mp4";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest, signedInPage } from "./owner-session";
+import { loadSavedVideo } from "./saved-video-playback";
 import { test } from "./studio-test";
 import { publishDelivery } from "./text-frame-delivery-fixture";
 import { deliveryLoad } from "./text-frame-delivery-load";
@@ -126,7 +127,7 @@ test("HappyWan 46 s control measures automatic Save and offline four-stream and 
 		const media = (id: string) => `${origin}/gallery/${id}/media`;
 		server = await startStudio(directory, port, false, env, build);
 		await page.goto(`${origin}/gallery/${id}`);
-		await expect(page.getByLabel("Saved video playback")).toBeVisible();
+		await expect(await loadSavedVideo(page)).toBeVisible();
 		await originalVideo(path, media(id), await resume(page), origin);
 		await server.stop();
 		server = undefined;

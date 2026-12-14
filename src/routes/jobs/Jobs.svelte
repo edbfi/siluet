@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount, tick } from "svelte";
+import VideoTile from "#lib/components/gallery/VideoTile.svelte";
 import JobPrompt from "#lib/components/jobs/JobPrompt.svelte";
 import { privateSource } from "#lib/components/media/private-media.ts";
 import ActivityProgress from "#lib/components/workspace/ActivityProgress.svelte";
@@ -280,7 +281,7 @@ function submit(id: string, action: Action): SubmitFunction {
 					aria-label={`View saved result ${jobId.slice(0, 8)}${notice ? ` · ${notice}` : ""}`}
 				>
 					{#if mime === "video/mp4"}
-						<span aria-hidden="true">▶</span>
+						<VideoTile {href} poster={data.posters.includes(jobId)} />
 					{:else}
 						<img
 							alt=""

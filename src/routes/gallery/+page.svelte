@@ -11,6 +11,7 @@ import {
 } from "#lib/components/gallery/gallery-styles.ts";
 import PrivateDownload from "#lib/components/gallery/PrivateDownload.svelte";
 import SavedImageDetails from "#lib/components/gallery/SavedImageDetails.svelte";
+import VideoTile from "#lib/components/gallery/VideoTile.svelte";
 import { privateSource, readCap } from "#lib/components/media/private-media.ts";
 import { mediaFileName } from "#lib/shared/gallery/file-name.ts";
 import { setBadge, setWords } from "#lib/shared/gallery/image-set.ts";
@@ -37,7 +38,7 @@ const cell = css({ gridArea: "1 / 1" });
 					<a class={card} {href}>
 						<div class={preview}>
 							{#if image.available && image.mime === "video/mp4"}
-								<span aria-hidden="true">▶</span>
+								<VideoTile {href} poster={image.poster} />
 							{:else if image.available && !unavailable[image.jobId]}
 								<img
 									class={cell}

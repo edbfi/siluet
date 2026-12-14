@@ -10,7 +10,7 @@
 		"dev": "bun --bun vite dev",
 		"build": "bun --bun vite build",
 		"start": "bun scripts/start.ts",
-		"check": "bun run prepare && bun --bun svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+		"check": "bun run prepare && bun --bun svelte-check --tsconfig ./tsconfig.json --fail-on-warnings && bun --bun tsc --noEmit -p src/service-worker",
 		"lint": "bun --bun biome ci",
 		"test": "bun test --parallel=2 --path-ignore-patterns='**/*.qualification.test.ts' ./src ./scripts ./design/workspace/tests",
 		"smoke": "bun --bun playwright test tests/browser/smoke.spec.ts --project=chromium --workers=1 --forbid-only",

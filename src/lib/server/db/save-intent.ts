@@ -19,6 +19,8 @@ import {
 import type { Installation } from "./installation";
 import { linksEnd, liveLinks, missingPositions } from "./set-retry";
 
+export type UnavailableFile = { job_id: string; mime: string; saved_at: number; digest: string };
+
 /** Failed downloads before a job shows Download failed. */
 export const saveTryLimit = 3;
 /** Delays before the second and third try of a failed download. */
@@ -336,16 +338,22 @@ export function saveIntentStore({ use }: Installation) {
 		 * link is unexpired, whose key is current and whose reads are not paused. The caller must
 		 * durably retire an unavailable single file before the intent can take ownership.
 		 */
-		retry(id: string, now: number, retireUnavailableFile: (id: string) => Promise<boolean>) {
+		retry(
+			id: string,
+			now: number,
+			retireUnavailableFile: (row: UnavailableFile) => Promise<boolean>,
+		) {
 			return use((db) =>
 				db.transaction(
 					async (tx) => {
 						const eligible = sql`image_job.id=${id} AND ${retryableSql(now)} AND ${currentCredential}
 							AND save_attempt IS NULL AND NOT ${finalSetOutcomeSql}`;
-						const missing = await tx.get<{
-							set_attempt: string | null;
-							positioned_attempt: string | null;
-						}>(sql`SELECT g.set_attempt, p.attempt AS positioned_attempt
+						const missing = await tx.get<
+							UnavailableFile & {
+								set_attempt: string | null;
+								positioned_attempt: string | null;
+							}
+						>(sql`SELECT g.job_id, g.mime, g.saved_at, g.digest, g.set_attempt, p.attempt AS positioned_attempt
 							FROM image_job JOIN gallery_image g ON g.job_id=image_job.id
 							LEFT JOIN gallery_positioned p ON p.job_id=g.job_id WHERE ${eligible}
 							AND save_hold IS NULL AND (save_due IS NULL OR (g.set_attempt IS NULL AND p.attempt IS NULL))
@@ -353,7 +361,7 @@ export function saveIntentStore({ use }: Installation) {
 						if (missing?.set_attempt === null && missing.positioned_attempt === null) {
 							// The unavailable row owns the old file until its removal is durable.
 							// A refused removal rolls no ownership into the staging queue.
-							if (!(await retireUnavailableFile(id))) return false;
+							if (!(await retireUnavailableFile(missing))) return false;
 							await tx.run(sql`DELETE FROM gallery_image WHERE job_id=${id}`);
 						}
 						const armed =

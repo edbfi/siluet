@@ -20,6 +20,7 @@ import { claimOwner, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import {
 	framesShown,
+	loadSavedVideo,
 	noteShown,
 	playsH264,
 	seekThenPlay,
@@ -108,7 +109,7 @@ async function queueSaveAndReopen(
 		form: { provider: "poyo" },
 	});
 	await page.goto(origin + path);
-	const video = page.getByLabel("Saved video playback");
+	const video = await loadSavedVideo(page);
 	await expect(video).toBeVisible();
 	await seekThenPlay(page, video);
 	expect(await (await ownerRequest(page).get(`${origin + path}/media?download=1`)).body()).toEqual(
@@ -704,13 +705,14 @@ for (const ratio of seedanceQualificationRatios) {
 				(response) => new URL(response.url()).pathname === `${path}/media`,
 			);
 			await page.goto(origin + path);
+			const video = await loadSavedVideo(page);
 			const full = await playback;
-			expect(full.status()).toBe(200);
+			expect(full.status()).toBe(206);
+			expect(full.headers()["content-range"]).toBe(`bytes 0-${bytes.length - 1}/${bytes.length}`);
 			expect(full.headers()["x-siluet-length"]).toBe(String(bytes.length));
 			expect(await full.body()).toEqual(Buffer.from(bytes));
 
-			const video = page.getByLabel("Saved video playback");
-			await expect(video).toHaveAttribute("src", /^blob:/);
+			await expect(video).toHaveAttribute("src", /^\/gallery\/[\w-]+\/playback$/);
 			const fallback = page.getByText("This browser can't play this video.", { exact: false });
 			if (await playsH264(video)) {
 				await expect

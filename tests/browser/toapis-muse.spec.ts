@@ -7,7 +7,7 @@ import { h264Aac } from "../fixtures/video/mp4-boxes";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
-import { playAfterSeek, seekThenPlay } from "./saved-video-playback";
+import { loadSavedVideo, playAfterSeek, seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
 
 const build = process.env.SILUET_TOAPIS_VIDEO_FIXTURE_BUILD;
@@ -251,7 +251,7 @@ test("Muse Video reviews text, then saves one ordered reference request and reop
 		const replay = await submit(accepted);
 		expect(replay.status()).toBe(200);
 		expect(await replay.json()).toEqual({ jobId });
-		const video = page.getByLabel("Saved video playback");
+		const video = await loadSavedVideo(page);
 		await expect(video).toBeVisible();
 		expect(await page.content()).not.toMatch(privateHosts);
 		if (browserName === "webkit") {

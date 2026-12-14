@@ -64,7 +64,7 @@ function completePng(bytes: Buffer, positioned: boolean) {
 
 // libjpeg finishes at the first EOI. Walk length-delimited headers and escaped
 // scan data so a second, unchecked image cannot follow the verified pixels.
-function completeJpeg(bytes: Buffer, positioned: boolean) {
+export function completeJpeg(bytes: Buffer, positioned: boolean) {
 	let exif = false;
 	let unsupported = false;
 	if (bytes.length < 4 || bytes.readUInt16BE(0) !== 0xffd8) return false;

@@ -15,7 +15,7 @@ import { c2Composer, c2Prompt } from "./c2-composer";
 import { c2Provider, checkC2Claim, queueC2 } from "./c2-studio";
 import { claimOwner, connectProvider, ownerRequest, signedInPage } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
-import { playAfterSeek } from "./saved-video-playback";
+import { loadSavedVideo, playAfterSeek } from "./saved-video-playback";
 import { test } from "./studio-test";
 import { originalVideo } from "./text-frame-original";
 
@@ -41,6 +41,8 @@ async function observePlayback(page: Page, positive: boolean) {
 	return page.addInitScript((positive) => {
 		const probe: Probe = { answers: [], sources: [], errors: 0, revoked: [] };
 		Object.assign(window, { probe });
+		// The forced-positive probe also exercises blob revocation in the bounded fallback.
+		if (positive) Object.defineProperty(navigator, "serviceWorker", { value: undefined });
 		const original = HTMLMediaElement.prototype.canPlayType;
 		HTMLMediaElement.prototype.canPlayType = function (type) {
 			if (!type.includes("hvc1.2.")) return original.call(this, type);
@@ -74,7 +76,7 @@ async function observePlayback(page: Page, positive: boolean) {
 }
 
 async function playback(page: Page, nativeRequired: boolean, positive: boolean, seconds: number) {
-	const video = page.getByLabel("Saved video playback");
+	const video = await loadSavedVideo(page);
 	const state = () => page.evaluate(() => (window as unknown as Viewer).probe);
 	await expect.poll(async () => (await state()).answers.length).toBe(1);
 	const [answer] = (await state()).answers;
@@ -91,7 +93,7 @@ async function playback(page: Page, nativeRequired: boolean, positive: boolean, 
 		if (positive) expect(observed.localOnly).toBe(true);
 		return false;
 	}
-	await expect(video).toHaveAttribute("src", /^blob:/);
+	await expect(video).toHaveAttribute("src", /^\/gallery\/[\w-]+\/playback$/);
 	await expect(video).toHaveAttribute("disableremoteplayback", "");
 	await expect
 		.poll(() => video.evaluate((v: HTMLVideoElement) => [v.videoWidth, v.videoHeight]))
@@ -147,8 +149,13 @@ async function checkOriginal(page: Page, browser: Browser, browserName: string, 
 			await route.abort();
 		});
 		const local: string[] = [];
+		const windows: string[] = [];
 		page.on("request", (request) => {
-			if (request.url().startsWith(media)) local.push(request.url());
+			if (request.url().startsWith(media)) {
+				const range = request.headers().range;
+				if (range) windows.push(range);
+				else local.push(request.url());
+			}
 		});
 		const nativeRequired = process.platform === "darwin" && browserName === "webkit";
 		const outbound = fixture.requests.length;
@@ -188,7 +195,8 @@ async function checkOriginal(page: Page, browser: Browser, browserName: string, 
 				played,
 				...identity,
 			});
-			expect(local).toEqual(positive || played ? [media] : []);
+			expect(local).toEqual(positive ? [media] : []);
+			expect(windows.length > 0).toBe(played);
 			const download = page.waitForEvent("download");
 			await page.getByRole("link", { name: "Download original", exact: true }).press("Enter");
 			const file = await download;
@@ -203,6 +211,7 @@ async function checkOriginal(page: Page, browser: Browser, browserName: string, 
 			expect(fixture.requests).toHaveLength(outbound);
 			expect(external).toEqual([]);
 			local.length = 0;
+			windows.length = 0;
 			await observer.dispose();
 		}
 	} finally {

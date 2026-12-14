@@ -1,5 +1,5 @@
+import { byteRange } from "../../../shared/media/range";
 import { mediaHeaders } from "../../http/security-headers";
-import { byteRange } from "./range";
 export type PrivateMediaLease = {
 	handle: {
 		read(

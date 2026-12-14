@@ -8,11 +8,16 @@ export const styles = {
 		display: "flex",
 		gap: "0.5rem",
 		flexWrap: "wrap",
-		"& a": { display: "grid" },
-		"& :is(img,span)": {
-			gridArea: "1 / 1",
+		"& a": {
 			display: "grid",
 			placeItems: "center",
+			width: "3rem",
+			height: "3rem",
+			borderRadius: "7px",
+			background: "canvas",
+		},
+		"& a > :is(img,span)": { gridArea: "1 / 1" },
+		"& img": {
 			width: "3rem",
 			height: "3rem",
 			objectFit: "cover",

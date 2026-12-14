@@ -1,5 +1,11 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
+/** Request playback explicitly. An unsupported codec may immediately unmount the player. */
+export async function loadSavedVideo(page: Page) {
+	await page.getByRole("button", { name: "Load video", exact: true }).click();
+	return page.getByLabel("Saved video playback");
+}
+
 /**
  * With the saved clip's native controls focused: seek by keyboard while paused, before any
  * playback, then play with Space to the end. No "can't play" note may appear.

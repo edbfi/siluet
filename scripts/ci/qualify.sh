@@ -87,12 +87,16 @@ if [[ "$runner" == linux/* ]]; then
 fi
 case "$runner" in
   linux/x64) bash scripts/ci/browser-regression.sh ;;
-  darwin/arm64)
-    bash scripts/ci/webkit.sh
-    # macOS WebKit can play sound without a picture.
-    bun run --bun test:browser tests/browser/first-saved-video.spec.ts --project=webkit \
-      --grep "Gallery (says when this browser cannot play|plays) a saved clip" \
-      --workers=1 --reporter=list --output=test-results/webkit-playability
+  linux/arm64|darwin/arm64)
+    playback_cases="Gallery private video ranges|viewing a saved video"
+    if [[ "$runner" == darwin/arm64 ]]; then
+      bash scripts/ci/webkit.sh
+      # macOS WebKit can play sound without a picture.
+      playback_cases+="|Gallery (says when this browser cannot play|plays) a saved clip"
+    fi
+    bun run --bun test:browser tests/browser/{first-saved-video,gallery-poster}.spec.ts \
+      --project="${browsers[0]}" --grep "$playback_cases" --forbid-only \
+      --workers=1 --reporter=list --output=test-results/gallery-playback
     ;;
 esac
 check_tree

@@ -8,7 +8,7 @@ import { h3MaxShape } from "../fixtures/video/real-clips";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
-import { seekThenPlay } from "./saved-video-playback";
+import { loadSavedVideo, seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
 
 test("H3 Max local reference uses its staged shape, requires current consent and saves one video", async ({
@@ -216,7 +216,7 @@ test("H3 Max local reference uses its staged shape, requires current consent and
 			).ok(),
 		).toBe(true);
 		await page.goto(origin + savedPath);
-		await seekThenPlay(page, page.getByLabel("Saved video playback"));
+		await seekThenPlay(page, await loadSavedVideo(page));
 		expect(
 			await (await ownerRequest(page).get(`${origin + savedPath}/media?download=1`)).body(),
 		).toEqual(Buffer.from(video));

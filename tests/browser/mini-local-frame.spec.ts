@@ -9,6 +9,7 @@ import { h264Aac } from "../fixtures/video/mp4-boxes";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
+import { loadSavedVideo } from "./saved-video-playback";
 import { test } from "./studio-test";
 
 const model = "seedance-2-mini";
@@ -183,7 +184,7 @@ for (const format of ["jpeg", "png"] as const) {
 			await fixture.stop();
 			server = await startStudio(directory, port, false, fixture.env);
 			await page.goto(gallery);
-			await expect(page.getByLabel("Saved video playback")).toBeVisible();
+			await expect(await loadSavedVideo(page)).toBeVisible();
 			const downloading = page.waitForEvent("download");
 			await page.getByRole("link", { name: "Download video", exact: true }).press("Enter");
 			expect(await readFile(await (await downloading).path())).toEqual(video);

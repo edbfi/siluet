@@ -16,6 +16,7 @@ import { startStudio } from "./built-studio";
 import { signedInPage } from "./owner-session";
 import {
 	framesShown,
+	loadSavedVideo,
 	noteShown,
 	playsH264,
 	startPlayback,
@@ -137,7 +138,7 @@ for (const scenario of scenarios) {
 				"data-read-cap",
 				String(594 * 1024 * 1024),
 			);
-			const video = page.getByLabel("Saved video playback");
+			const video = await loadSavedVideo(page);
 			await expect(video).toBeVisible();
 			if (!combined) {
 				const capable = await playsH264(video);

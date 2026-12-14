@@ -19,7 +19,7 @@ journeys studio 2 \
   tests/browser/{ordered-file-edit,kling-ordered-image-set,activity-strip,diagnostics,leg-a-progress}.spec.ts
 
 # Keep large Gallery fixtures serial. The two local image suites can overlap their retry waits.
-journeys gallery 1 tests/browser/gallery-limits.spec.ts
+journeys gallery 1 tests/browser/{gallery-limits,gallery-poster}.spec.ts
 journeys local-images 2 tests/browser/{qwen-webp,bria-gif}.spec.ts
 
 scratch="$(mktemp -d)"

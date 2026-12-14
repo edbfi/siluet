@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { loadSavedVideo } from "./saved-video-playback";
 
 type Read = { id: string; bytes: number };
 type Readers = {
@@ -15,6 +16,8 @@ const MiB = 1024 * 1024;
 async function pauseGalleryReads(page: Page, ranged: string) {
 	await page.addInitScript(
 		({ ranged, rangeLength }) => {
+			// Exercise the bounded fallback player, including the full 64 MiB reservation.
+			Object.defineProperty(navigator, "serviceWorker", { value: undefined });
 			const readers = new Map<string, (cancel: boolean) => void>();
 			const state: Readers = {
 				headers: [],
@@ -150,7 +153,8 @@ export async function verifyGalleryTab(
 		});
 	}
 	await page.getByRole("link", { name: new RegExp(`^Video ${full.slice(0, 8)}`) }).click();
-	await expect(page.getByLabel("Saved video playback")).toBeVisible();
+	const playback = await loadSavedVideo(page);
+	await expect(playback).toBeVisible();
 	await expect
 		.poll(async () => ((await reads("pulling")) as Read[]).filter(({ id }) => id === full).length)
 		.toBe(2);
@@ -161,7 +165,6 @@ export async function verifyGalleryTab(
 		return;
 	}
 	await release(full);
-	const playback = page.getByLabel("Saved video playback");
 	await expect(playback).toHaveAttribute("src", /^blob:/);
 	const url = await playback.getAttribute("src");
 	await page.getByRole("link", { name: "Gallery", exact: true }).first().click();
