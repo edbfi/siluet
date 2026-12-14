@@ -139,17 +139,17 @@ describe("a local starting frame against the tier's stated shape (G8c)", () => {
 
 	test("the refusal names the frame's size and only the offered tiers that fit, in row order", () => {
 		expect(frameShapeRefusal("768p", 3000, 1000, ["480p", "768p", "1080p"])).toBe(
-			"At 768p Siluet expects a starting frame between 2:5 and 5:2 so the clip fits Gallery. This frame is 3000 × 1000 (3:1). Crop it or choose 480p (1:4 to 4:1).",
+			"At 768p Siluet accepts a starting frame between 2:5 and 5:2. This frame is 3000 × 1000 (3:1). Crop it or choose 480p (1:4 to 4:1).",
 		);
 		expect(frameShapeRefusal("768p", 1000, 3000, ["480p", "768p"])).toBe(
-			"At 768p Siluet expects a starting frame between 2:5 and 5:2 so the clip fits Gallery. This frame is 1000 × 3000 (1:3). Crop it or choose 480p (1:4 to 4:1).",
+			"At 768p Siluet accepts a starting frame between 2:5 and 5:2. This frame is 1000 × 3000 (1:3). Crop it or choose 480p (1:4 to 4:1).",
 		);
 		expect(frameShapeRefusal("720p", 3000, 1000, ["360p", "540p", "720p", "1080p"])).toBe(
-			"At 720p Siluet expects a starting frame between 3:8 and 8:3 so the clip fits Gallery. This frame is 3000 × 1000 (3:1). Crop it or choose 360p (1:5 to 5:1) or 540p (2:7 to 7:2).",
+			"At 720p Siluet accepts a starting frame between 3:8 and 8:3. This frame is 3000 × 1000 (3:1). Crop it or choose 360p (1:5 to 5:1) or 540p (2:7 to 7:2).",
 		);
 		const none = frameShapeRefusal("768p", 6000, 1000, ["480p", "768p"]);
 		expect(none).toBe(
-			"At 768p Siluet expects a starting frame between 2:5 and 5:2 so the clip fits Gallery. This frame is 6000 × 1000 (6:1). No resolution this model offers fits it; crop it.",
+			"At 768p Siluet accepts a starting frame between 2:5 and 5:2. This frame is 6000 × 1000 (6:1). Crop it to an allowed shape.",
 		);
 		for (const text of [none, frameShapeRefusal("768p", 3000, 1000, ["480p", "768p"])])
 			expect(text).not.toContain("link");

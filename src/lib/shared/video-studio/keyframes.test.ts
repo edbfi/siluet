@@ -106,7 +106,10 @@ test("Review labels name the role and host, never the URL", () => {
 
 // Review appends the operation's Save limit (request.test.ts).
 test("keyframe disclosures are static and leave the Save limit to Review", () => {
-	expect(keyframeDisclosures).toHaveLength(4);
+	expect(keyframeDisclosures.join(" ")).toContain(
+		"ToAPIs requires adaptive framing. BytePlus says the video keeps the starting frame’s aspect ratio.",
+	);
+	expect(keyframeDisclosures.join(" ")).toContain("1,920 px per edge and 2,073,600 total pixels");
 	expect(keyframeDisclosures.join(" ")).not.toContain("Gallery saves");
 	expect(keyframeDisclosures.join(" ")).not.toContain("cdn.example.com");
 	expect(keyframeDisclosures[0]).toContain("20 minutes per round by default");

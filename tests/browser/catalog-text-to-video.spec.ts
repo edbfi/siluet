@@ -33,6 +33,7 @@ import {
 	seedanceQualificationRatios,
 } from "./seedance-qualification";
 import { test } from "./studio-test";
+import { expectVideoOutput } from "./video-output";
 
 type Studio = Awaited<ReturnType<typeof startStudio>>;
 const task = "poyo_derived_video_1";
@@ -80,11 +81,13 @@ async function queueSaveAndReopen(
 	page: Page,
 	studio: { server: Studio; directory: string; env: Record<string, string>; bytes: Uint8Array },
 	acknowledge: boolean,
+	selected: string,
 ) {
 	const review = page.getByRole("region", { name: "Review", exact: true });
 	await page.getByRole("button", { name: "Review request" }).press("Enter");
 	await expect(review.getByText(/Estimated [\d.,]+ Poyo\.ai credits/).first()).toBeVisible();
 	await expect(review.getByText(/^Total unknown\./)).toHaveCount(0);
+	await expectVideoOutput(review, selected);
 	if (acknowledge)
 		await review
 			.getByRole("checkbox", { name: /(?:has|have) no enable_safety_checker field/ })
@@ -142,7 +145,12 @@ test("Wan 3.0 queues one reviewed request with audio and a seed, saves the video
 		await expect(page.getByRole("radio", { name: "16:9" })).toBeChecked();
 		await page.getByRole("checkbox", { name: "Audio" }).uncheck();
 		await page.getByRole("textbox", { name: "Seed (optional)" }).fill("42");
-		server = await queueSaveAndReopen(page, { server, directory, env, bytes }, false);
+		server = await queueSaveAndReopen(
+			page,
+			{ server, directory, env, bytes },
+			false,
+			"1080p · 16:9",
+		);
 		expect(sent).toEqual([
 			{
 				model: "wan3.0-text-to-video",
@@ -187,7 +195,12 @@ test("Wan 2.5 queues an explicit 1280×720 frame with a negative prompt, saves t
 		// Explicit W*H values read as frames.
 		await page.getByRole("radio", { name: "1280×720 frame" }).check();
 		await page.getByRole("textbox", { name: "Negative prompt (optional)" }).fill("blurry");
-		server = await queueSaveAndReopen(page, { server, directory, env, bytes }, false);
+		server = await queueSaveAndReopen(
+			page,
+			{ server, directory, env, bytes },
+			false,
+			"1280 × 720 px",
+		);
 		expect(sent).toEqual([
 			{
 				model: "wan2.5-text-to-video",
@@ -241,7 +254,7 @@ test("Wan 2.6 queues its largest tier on Alibaba Cloud's documented frames at th
 				.getByRole("region", { name: "Review", exact: true })
 				.getByText(/Estimated 240 Poyo\.ai credits/),
 		).toBeVisible();
-		server = await queueSaveAndReopen(page, { server, directory, env, bytes }, false);
+		server = await queueSaveAndReopen(page, { server, directory, env, bytes }, false, "1080p");
 		expect(sent).toEqual([
 			{
 				model: "wan2.6-text-to-video",
@@ -299,7 +312,12 @@ test("LTX 2.5 Fast queues 1080p 16:9 at 25 fps for 10 s after the acknowledgemen
 			),
 		).toBeVisible();
 		await expect(review.getByText("This model's API page was not reviewed.")).toHaveCount(0);
-		server = await queueSaveAndReopen(page, { server, directory, env, bytes }, true);
+		server = await queueSaveAndReopen(
+			page,
+			{ server, directory, env, bytes },
+			true,
+			"1080p · 16:9",
+		);
 		expect(sent).toEqual([
 			{
 				model: "ltx-2.5-fast",

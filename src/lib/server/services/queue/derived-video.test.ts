@@ -278,7 +278,9 @@ describe("Review, claim and replay", () => {
 		expect(review.requiresConsent).toBe(true);
 		expect(review.requiresAcknowledgement).toBe(false);
 		expect(review.blockers).toEqual([]);
-		expect(review.wording).toEqual(derivedVideoWording(rowOf("h3-max-turbo")));
+		expect(review.wording).toEqual(
+			derivedVideoWording(rowOf("h3-max-turbo"), reviewed("h3-max-turbo").draft.options),
+		);
 		expect(review.wording.samePath).toBe(
 			"Same request path as verified H3 Max on Poyo.ai. Options from Poyo.ai's schema dated 2026-12-11 (ecfa180). This model was not tested individually.",
 		);

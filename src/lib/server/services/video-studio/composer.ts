@@ -77,7 +77,7 @@ const firstFrameGuidance = new Map(
 		{
 			hold: framing.hold,
 			reviewDetail: framing.source
-				? `${firstFrameBasis(framing)} Siluet has a starting-frame range at ${framing.tiers.join(" and ")}.${framing.provider ? "" : " Poyo.ai has yet to confirm the same output dimensions for its route."}`
+				? `${firstFrameBasis(framing)} Siluet has a starting-frame range at ${framing.tiers.join(" and ")}.`
 				: undefined,
 			shapeLimits: new Map(
 				framing.tiers.flatMap((tier) => {

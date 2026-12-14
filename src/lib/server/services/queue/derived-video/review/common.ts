@@ -1,5 +1,6 @@
 export type DerivedVideoWording = {
 	readonly samePath: string;
+	readonly selection?: string;
 	/** Model-specific operation and billing details bound by Review. */
 	readonly routing?: string;
 	/**
@@ -34,7 +35,11 @@ export type DerivedVideoWording = {
 };
 
 /** A local starting frame's pixel size, as Siluet checked it before upload (G8c). */
-export type CheckedFrame = { readonly width: number; readonly height: number };
+export type CheckedFrame = {
+	readonly width: number;
+	readonly height: number;
+	readonly endingLink?: boolean;
+};
 
 export const count = (value: number) => value.toLocaleString("en-US");
 

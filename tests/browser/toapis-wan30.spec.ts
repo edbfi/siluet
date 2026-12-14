@@ -14,6 +14,7 @@ import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import { loadSavedVideo } from "./saved-video-playback";
 import { test } from "./studio-test";
+import { expectVideoOutput } from "./video-output";
 
 const model = "wan3.0-video";
 const negative = "No rain https://example.com/hidden?sig=private";
@@ -229,10 +230,16 @@ async function wanJourney(
 		});
 		expect(JSON.stringify(reply)).not.toContain("sig=private");
 		const panel = page.getByRole("region", { name: "Review", exact: true });
+		await expectVideoOutput(panel, `${output.resolution} · ${output.ratio}`);
 		for (const sentence of [eligibility, lookup, count, container])
 			await expect(panel.getByText(sentence, { exact: false })).toBeVisible();
 		if (framed) {
 			expect(reply.frames).toEqual(labels);
+			await expect(panel.getByRole("list", { name: "Frames" }).getByRole("listitem")).toHaveText(
+				labels,
+			);
+			await expect(panel).toContainText("Siluet never opens these links");
+			await expect(panel).toContainText("whether the selected ratio or the starting frame");
 			await expect(panel.getByText(/only frame example.*adaptive.*reference assets/)).toBeVisible();
 			await expect(
 				panel.getByText(`representative for ${operation} in offline fixtures`, { exact: false }),

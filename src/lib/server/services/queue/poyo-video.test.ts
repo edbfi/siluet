@@ -677,7 +677,11 @@ test.each([
 	await store.save("poyo", "balance-only", now, false, 0);
 	const input = request(5, tier, ratio);
 	const { review, click } = await reviewAndClick(queue, input);
-	const disclosures = wide ? [...input.disclosures, wideDisclosure] : input.disclosures;
+	const disclosures = [
+		`Selected output · ${tier} · ${ratio}`,
+		...input.disclosures,
+		...(wide ? [wideDisclosure] : []),
+	];
 	expect(review.disclosures).toEqual(disclosures);
 	expect(review.preview).toMatchObject({ input: { resolution: tier, aspect_ratio: ratio } });
 	expect(review.blockers).toEqual([]);

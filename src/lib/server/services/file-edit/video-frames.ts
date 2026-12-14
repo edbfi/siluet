@@ -321,12 +321,14 @@ export function shapeTier(
 
 /** The starting frame's checked size, read from the stage mode of the handle it uses. */
 export function startSize(
-	live: Pick<StagedVideoRequest, "handles">,
+	live: Pick<StagedVideoRequest, "handles" | "slots">,
 	modes: readonly Pick<StageMode, "width" | "height">[],
 ) {
 	const index = live.handles.findIndex(({ positions }) => positions.includes(1));
 	const mode = modes[index];
-	return mode ? { width: mode.width, height: mode.height } : undefined;
+	return mode
+		? { width: mode.width, height: mode.height, endingLink: live.slots[1]?.kind === "url" }
+		: undefined;
 }
 
 /** A refused starting frame, with zero uploads, or null when it fits the tier's stated shape. */

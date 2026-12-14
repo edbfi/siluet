@@ -9,6 +9,7 @@ import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import { loadSavedVideo } from "./saved-video-playback";
 import { test } from "./studio-test";
+import { expectVideoOutput } from "./video-output";
 
 const model = "wan2.6";
 const acknowledgement = check.acknowledgement.body;
@@ -134,6 +135,7 @@ test("ToAPIs Wan 2.6 reviews explicit dimensions, queues once and reopens origin
 		await sizeControl.selectOption("1280*720");
 		const first = await review(page);
 		expect(first.preview.size).toBe("1280*720");
+		await expectVideoOutput(panel, "1280 × 720 px");
 		await consent.check();
 		await sizeControl.selectOption(size);
 		const stale = await owner.post(url("/video/queue"), {
@@ -144,6 +146,7 @@ test("ToAPIs Wan 2.6 reviews explicit dimensions, queues once and reopens origin
 		expect(await stale.json()).toEqual({ error: "invalid" });
 
 		const reply = await review(page);
+		await expectVideoOutput(panel, "1920 × 1080 px");
 		const body = { ...options, model, prompt, disable_nsfw: false };
 		expect(reply).toMatchObject({
 			preview: body,

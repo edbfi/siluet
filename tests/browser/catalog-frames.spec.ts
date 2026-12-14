@@ -17,6 +17,7 @@ import { claimOwner, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import { loadSavedVideo, seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
+import { expectVideoOutput } from "./video-output";
 
 type Studio = Awaited<ReturnType<typeof startStudio>>;
 const task = "poyo_frames_video_1";
@@ -169,6 +170,7 @@ async function frameJourney(
 		const reviewText = await (await reviewResponse).text();
 		for (const secret of secrets) expect(reviewText).not.toContain(secret);
 		const review = page.getByRole("region", { name: "Review", exact: true });
+		await expectVideoOutput(review, resolution);
 		const frames = review.getByRole("list", { name: "Frames" });
 		await expect(frames.getByRole("listitem")).toHaveText(
 			both
@@ -176,7 +178,7 @@ async function frameJourney(
 				: [`Starting frame · ${frameHost}`],
 		);
 		await expect(
-			review.getByText(`At ${resolution}, Siluet expects a starting frame between`),
+			review.getByText(`At ${resolution}, Siluet recommends a starting frame between`),
 		).toBeVisible();
 		// The bundled feed prices H3 Max's frame keys: 5 s at 10 credits a second at 480p, 16 at 768p.
 		const credits = resolution === "480p" ? "50" : "80";
@@ -284,8 +286,9 @@ test("Seedance 2.5 Flash first and last frame after the D4 acknowledgement: auto
 		await page.getByRole("checkbox", { name: "Generate audio" }).uncheck();
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
 		const review = page.getByRole("region", { name: "Review", exact: true });
+		await expectVideoOutput(review, "480p · auto");
 		await expect(
-			review.getByText("At 480p, Siluet expects a starting frame between 1:4 and 4:1"),
+			review.getByText("At 480p, Siluet recommends a starting frame between 1:4 and 4:1"),
 		).toBeVisible();
 		const queue = review.getByRole("button", { name: "Queue 1 request" });
 		await review
@@ -358,11 +361,11 @@ test("a frame-only model, Wan 3.0 image-to-video, animates a still with a blank 
 		await page.getByRole("checkbox", { name: "Audio" }).uncheck();
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
 		const review = page.getByRole("region", { name: "Review", exact: true });
+		await expectVideoOutput(review, "720p · adaptive");
 		await expect(
-			review.getByText(
-				"The model maker's documentation says this value follows the starting frame; Poyo.ai does not say so.",
-				{ exact: false },
-			),
+			review.getByText("Alibaba Cloud says adaptive follows the starting frame's aspect ratio.", {
+				exact: false,
+			}),
 		).toBeVisible();
 		await review
 			.getByRole("checkbox", { name: "I accept the estimate and Gallery Save limitations." })
@@ -504,6 +507,7 @@ async function localFrameJourney(
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
 		const wide = resolution === "480p" ? "2400 × 240 (10:1)" : "900 × 300 (3:1)";
 		await expect(review.getByText(`This frame is ${wide}.`, { exact: false })).toBeVisible();
+		await expect(review).not.toContainText(/fits Gallery|Siluet expects/);
 		expect(uploads).toEqual([]);
 
 		await page.getByRole("button", { name: "Remove the starting frame file" }).click();
@@ -539,6 +543,7 @@ async function localFrameJourney(
 		await expect(
 			review.getByText("Siluet checked this starting frame: 200 × 300.", { exact: false }),
 		).toBeVisible();
+		await expectVideoOutput(review, resolution);
 		const files = both ? 2 : 1;
 		await expect(
 			review.getByText(

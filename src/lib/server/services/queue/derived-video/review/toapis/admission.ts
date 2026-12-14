@@ -19,8 +19,7 @@ function wanFrameStatement(input?: Readonly<Record<string, unknown>>) {
 	return [
 		"ToAPIs receives the full links, including signed queries, and may review the images. Siluet never opens these links. ToAPIs states no Wan image dimensions, file formats or byte limit.",
 		"The only frame example in the Wan 3.0 guide uses adaptive, which the guide links to reference assets. ToAPIs does not say whether the selected ratio or the starting frame sets the result.",
-		shape &&
-			`At ${tier}, Siluet expects a starting frame between ${shape.label} to fit Gallery’s limits.`,
+		shape && `At ${tier}, Siluet recommends a starting frame between ${shape.label}.`,
 		"A larger billable clip stays with ToAPIs.",
 	]
 		.filter(Boolean)

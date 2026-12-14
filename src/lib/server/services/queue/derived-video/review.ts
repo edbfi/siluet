@@ -4,6 +4,7 @@
 
 import type { VideoQueueRow } from "../../../../shared/media-catalog/queue-row";
 import type { ProviderId } from "../../../../shared/providers/connections";
+import { videoSelection } from "../video-selection";
 import type { CheckedFrame, DerivedVideoWording } from "./review/common";
 import { poyoWording } from "./review/poyo/terms";
 import { toapisWording } from "./review/toapis/terms";
@@ -25,5 +26,7 @@ export function derivedVideoWording(
 ): DerivedVideoWording {
 	const { provider } = row.key;
 	if (!Object.hasOwn(providerWording, provider)) throw new Error("Unknown video Review provider.");
-	return providerWording[provider](row, input, frame);
+	const wording = providerWording[provider](row, input, frame);
+	const selection = videoSelection(row.key.operation, input);
+	return selection ? { ...wording, selection } : wording;
 }

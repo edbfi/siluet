@@ -1,6 +1,6 @@
 // The shape bound of an input-following frame operation's tier (catalog engine spec,
 // "Input-following frames"): Poyo.ai states no image-mode frame size, so Siluet offers an `Np` tier
-// only when the starting frames it expects to fit reach 5:2. The tier N is the short edge, and
+// only when its starting-frame range reaches 5:2. The tier N is the short edge, and
 // each edge rounds up to 16 px: the frame at ratio r ≥ 1 is (roundUp16(r × roundUp16(N)),
 // roundUp16(N)), transposed for r < 1. The area reading, (16/9)·N² at the frame's shape,
 // caps it and binds only at 1080p; `areaFrame`, `fitsShape` and
@@ -12,7 +12,7 @@ import { type Frame, fitsLabelFrame } from "./frame-limits";
 /** Rounds a length up to the next multiple of 16 px. */
 export const roundUp16 = (length: number) => Math.ceil(length / 16 - 1e-9) * 16;
 
-/** A tier's stated shape: the widest ratio Siluet expects to fit, and how Review words it. */
+/** A tier's stated shape: the widest starting-frame ratio Siluet accepts, and how Review words it. */
 export type ShapeTier = { readonly ratio: number; readonly label: string };
 
 /** Each `Np` tier's stated shape, or null where none is offered (1080p). */
@@ -151,6 +151,6 @@ export function frameShapeRefusal(
 		? `Crop it or choose ${fitting
 				.map((other) => `${other} (${span(exactShapes[other.toLowerCase()])})`)
 				.join(" or ")}.`
-		: "No resolution this model offers fits it; crop it.";
-	return `At ${tier} Siluet expects a starting frame between ${q}:${p} and ${p}:${q} so the clip fits Gallery. ${frame} ${advice}`;
+		: "Crop it to an allowed shape.";
+	return `At ${tier} Siluet accepts a starting frame between ${q}:${p} and ${p}:${q}. ${frame} ${advice}`;
 }
