@@ -1,6 +1,7 @@
 import { error } from "@sveltejs/kit";
 import { mediaHeaders } from "#lib/server/http/security-headers.ts";
 import { checkMediaOrigin } from "#lib/server/services/gallery/media-route.ts";
+import { diskFull } from "#lib/server/services/media-staging/disk-space.ts";
 import type { RequestHandler } from "./$types";
 
 export const GET: RequestHandler = async ({ locals, params, request }) => {
@@ -29,6 +30,7 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
 		.savePoster(params.jobId, revision, mime, bytes, request.signal)
 		.catch((cause) => {
 			if (request.signal.aborted) error(503, "Preview interrupted.");
+			if (diskFull(cause)) error(507, "Insufficient space for a preview.");
 			throw cause;
 		});
 	if (saved === null) error(422, "Invalid preview frame.");

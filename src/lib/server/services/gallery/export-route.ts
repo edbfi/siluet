@@ -1,7 +1,8 @@
 import { json, type RequestEvent } from "@sveltejs/kit";
 import { parseMediaPosition } from "../../../shared/gallery/positioned-layers";
-import { ScratchFull } from "../media-staging/scratch";
+import { diskFull } from "../media-staging/disk-space";
 import { checkMediaOrigin } from "./media-route";
+import { ExportLinkRefused } from "./original-export";
 
 export async function exportOriginal({
 	locals,
@@ -21,11 +22,7 @@ export async function exportOriginal({
 		const result = await gallery.exportOriginal(params.jobId, request.signal, position);
 		return result ? json(result) : new Response(null, { status: 404 });
 	} catch (cause) {
-		const full =
-			cause instanceof ScratchFull ||
-			(cause instanceof Error &&
-				"code" in cause &&
-				(cause.code === "ENOSPC" || cause.code === "EDQUOT"));
-		return new Response(null, { status: full ? 507 : 503 });
+		if (cause instanceof ExportLinkRefused) return new Response(null, { status: 501 });
+		return new Response(null, { status: diskFull(cause) ? 507 : 503 });
 	}
 }

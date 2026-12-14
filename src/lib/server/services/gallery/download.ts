@@ -213,3 +213,54 @@ export async function downloadImage(
 		signal?.removeEventListener("abort", cancel);
 	}
 }
+
+async function headers(url: string, transport: Transport, signal: AbortSignal) {
+	const timeout = Promise.withResolvers<never>();
+	const abort = () => timeout.reject(new DeliveryUnavailable());
+	signal.addEventListener("abort", abort, { once: true });
+	try {
+		signal.throwIfAborted();
+		const pending = mediaResponse(url, transport, signal).then((response) => {
+			if (signal.aborted) void response.body?.cancel().catch(() => {});
+			signal.throwIfAborted();
+			return response;
+		});
+		const response = await Promise.race([pending, timeout.promise]);
+		if (!response.ok) {
+			void response.body?.cancel().catch(() => {});
+			throw new DeliveryUnavailable();
+		}
+		return response;
+	} finally {
+		signal.removeEventListener("abort", abort);
+	}
+}
+
+/** Only an unavailable primary delivery can trigger the approved second URL. */
+export async function deliveryResponse(
+	source: { url: string; fallback?: string | null },
+	transport: Transport,
+	budget: AbortSignal,
+	primaryHeadersMs = 30_000,
+) {
+	if (source.fallback) {
+		const deadline = AbortSignal.timeout(primaryHeadersMs);
+		const headerController = new AbortController();
+		const stop = () => headerController.abort();
+		deadline.addEventListener("abort", stop, { once: true });
+		try {
+			return await headers(
+				source.url,
+				transport,
+				AbortSignal.any([budget, headerController.signal]),
+			);
+		} catch (error) {
+			if (!(error instanceof DeliveryUnavailable)) throw error;
+			budget.throwIfAborted();
+			return await headers(source.fallback, transport, budget);
+		} finally {
+			deadline.removeEventListener("abort", stop);
+		}
+	}
+	return headers(source.url, transport, budget);
+}

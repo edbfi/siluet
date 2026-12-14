@@ -1,24 +1,12 @@
-import { statfsSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import {
-	isRuntimeInstallation,
-	type RuntimeInstallation,
-	runtimeEntry,
-} from "../../db/runtime-installation";
+import { isRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
+import { reserveDisk, ScratchFull } from "./disk-space";
+
+export { ScratchFull, scratchFullMessage } from "./disk-space";
 
 export const scratchPoolBytes = 128 * 1024 * 1024;
 export const streamedPoolBytes = 256 * 1024 * 1024;
-const freeSpaceFloor = 512n * 1024n * 1024n;
-export const scratchFullMessage =
-	"Local scratch full. Remove a staged file, wait for idle expiry, or leave the line on a waiting job in Jobs.";
-
-export class ScratchFull extends Error {
-	constructor() {
-		super(scratchFullMessage);
-		this.name = "ScratchFull";
-	}
-}
 
 export type ScratchReservation = {
 	/** Shrink the reservation to the bytes actually written. */
@@ -59,29 +47,25 @@ export function scratchRemovals(
 	};
 }
 
-function scratchBudget(bytes: number, checkFreeSpace?: (pending: number) => void) {
+function scratchBudget(bytes: number, claim: (size: number) => ReturnType<typeof reserveDisk>) {
 	let used = 0;
-	let pending = 0;
 	function reserve(upperBound: number): ScratchReservation {
 		if (!Number.isSafeInteger(upperBound) || upperBound < 1) throw new RangeError("Invalid size.");
 		if (used + upperBound > bytes) throw new ScratchFull();
-		checkFreeSpace?.(pending + upperBound);
+		const disk = claim(upperBound);
 		used += upperBound;
-		pending += upperBound;
 		let held = upperBound;
-		let unwritten = upperBound;
 		return {
 			commit(actual) {
 				if (!Number.isSafeInteger(actual) || actual < 0 || actual > held)
 					throw new RangeError("Invalid size.");
-				pending -= unwritten;
-				unwritten = 0;
+				// The completed file is now reflected in bavail. Keep its logical charge.
+				disk.release();
 				used -= held - actual;
 				held = actual;
 			},
 			release() {
-				pending -= unwritten;
-				unwritten = 0;
+				disk.release();
 				used -= held;
 				held = 0;
 			},
@@ -92,20 +76,7 @@ function scratchBudget(bytes: number, checkFreeSpace?: (pending: number) => void
 		get used() {
 			return used;
 		},
-		get pending() {
-			return pending;
-		},
 	};
-}
-
-function freeBytes(directory: string) {
-	const { bavail, bsize } = statfsSync(directory, { bigint: true });
-	return bavail * bsize;
-}
-
-/** Sample the same volume before charging another private writer. */
-export function hasDiskSpace(directory: string, pending: number, read = freeBytes) {
-	return read(directory) - BigInt(pending) >= freeSpaceFloor;
 }
 
 /** Buffered files and streamed A/V have private budgets under one reclaimed scratch tree. */
@@ -114,7 +85,7 @@ export function createScratchPool(
 	{
 		bytes = scratchPoolBytes,
 		streamedBytes = streamedPoolBytes,
-		readFreeBytes = freeBytes,
+		readFreeBytes,
 		retryDelays = [50, 250, 1000],
 		removeTree = (path: string) => rm(path, { recursive: true, force: true }),
 	}: {
@@ -126,19 +97,9 @@ export function createScratchPool(
 	} = {},
 ) {
 	const root = join(installation.directory, "scratch");
-	const buffered = scratchBudget(bytes);
-	const streamed = scratchBudget(streamedBytes, (pending) => {
-		// Sample the volume and claim space in the same turn. Pending writes are
-		// counted at their full bound until committed; committed files are on disk.
-		if (
-			!hasDiskSpace(
-				root,
-				pending + buffered.pending + (runtimeEntry(installation).exporting?.bytes ?? 0),
-				readFreeBytes,
-			)
-		)
-			throw new ScratchFull();
-	});
+	const claim = (size: number) => reserveDisk(installation, root, size, { readFreeBytes });
+	const buffered = scratchBudget(bytes, claim);
+	const streamed = scratchBudget(streamedBytes, claim);
 	let reclaimed = false;
 	async function directoryFor(kind: string) {
 		if (!reclaimed) throw new Error("Reclaim scratch before use.");
@@ -176,7 +137,6 @@ export function createScratchPool(
 					{ cause: failure },
 				);
 			await mkdir(root, { mode: 0o700 });
-			runtimeEntry(installation).pendingScratch = () => buffered.pending + streamed.pending;
 			reclaimed = true;
 		},
 		async scope(kind: string): Promise<ScratchScope> {

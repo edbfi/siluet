@@ -156,7 +156,7 @@ test("keeps the installation permit through the wait for preparation and release
 });
 
 test("shares the A/V budget between sources and copies and preserves the volume free floor", async () => {
-	let available = freeFloor + 9n;
+	let available = freeFloor + 14n;
 	await withScratch(
 		async (installation, pool) => {
 			const image = await pool.scope("image");
@@ -165,6 +165,7 @@ test("shares the A/V budget between sources and copies and preserves the volume 
 			const copyHold = av.reserve(6);
 			const imageHold = image.reserve(8);
 			try {
+				available = freeFloor + 9n;
 				for (const size of [5, 4]) {
 					const refused = attachment(String(size), [[1]]);
 					await expect(receive(refused, 10, async () => {})).rejects.toBeInstanceOf(ScratchFull);

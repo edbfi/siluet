@@ -1375,7 +1375,7 @@ test.each(["", "/2"])(
 	},
 );
 
-test.each([404, 410, 507, 500])(
+test.each([404, 410, 501, 507, 500])(
 	"machine export reports status %i without echoing errors",
 	async (status) => {
 		responses.set("/gallery/job/export/2", new Response("provider secret", { status }));
@@ -1387,6 +1387,7 @@ test.each([404, 410, 507, 500])(
 		const text = await result;
 		expect(text).not.toContain("provider secret");
 		if (status === 507) expect(text).toContain("space");
+		else if (status === 501) expect(text).toContain("hard links");
 		else if (status === 500) expect(text).toBe("failed");
 		else expect(text).toContain("unavailable");
 	},
