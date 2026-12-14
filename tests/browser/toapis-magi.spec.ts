@@ -1,0 +1,315 @@
+import { mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { expect } from "@playwright/test";
+import { createOwnerDirectory } from "../fixtures/owner-directory";
+import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
+import { h264Aac } from "../fixtures/video/mp4-boxes";
+import { startStudio } from "./built-studio";
+import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
+import { loadSavedVideo, playAfterSeek, playsH264 } from "./saved-video-playback";
+import { test } from "./studio-test";
+import { expectVideoOutput } from "./video-output";
+
+const model = "magi-2";
+const key = providerFixtureKeys.restricted;
+const first = "https://first.example.com/start.png?sig=private-first%2B#opening";
+const last = "https://last.example.com/end.jpg?sig=private-last#closing";
+const privateData =
+	/start\.png|end\.jpg|private-first|private-last|secret-result|provider-echo|first\.example|last\.example/;
+
+function clipProvider(bytes: Buffer) {
+	const bodies: unknown[] = [];
+	let offline = false;
+	const task = { object: "generation.task", model, id: "magi_clip" };
+	const fixture = startProviderFixtures(async (request, path) => {
+		if (offline) return new Response(null, { status: 503 });
+		if (path === "/toapis/video-models")
+			return Response.json({ success: true, object: "list", data: [{ id: model }] });
+		if (
+			path === "/toapis/video-submit" &&
+			request.headers.get("content-type") === "application/json"
+		) {
+			const body = await request.json();
+			bodies.push(body);
+			return Response.json({ ...task, status: "queued" });
+		}
+		if (path === `/toapis/video-status/${task.id}`)
+			return Response.json({
+				...task,
+				status: "completed",
+				progress: 100,
+				prompt: "provider-echo",
+				result: {
+					type: "video",
+					data: [{ url: "https://93.184.216.34/result/video?key=secret-result", format: "mp4" }],
+				},
+			});
+		if (path === "/media/video") return new Response(new Uint8Array(bytes));
+		return null;
+	});
+	return {
+		...fixture,
+		bodies,
+		goOffline: () => {
+			offline = true;
+		},
+	};
+}
+
+for (const [operation, ratio, mode, frames] of [
+	["text-to-video", "4:3", "Text to video", []],
+	["first-frame-to-video", "1:1", "Animate a still", [first]],
+	["first-and-last-frame-to-video", "3:4", "First and last frame", [first, last]],
+] as const) {
+	test(`MAGI-2 ${operation} at ${ratio} ${frames.length === 1 ? "reviews only the starting frame" : "saves and reopens offline"}`, async ({
+		page,
+		browserName,
+	}) => {
+		test.setTimeout(90_000);
+		const scratch = await createOwnerDirectory("siluet-magi-2-");
+		const directory = join(scratch, "studio");
+		const bytes = h264Aac();
+		const provider = clipProvider(bytes);
+		const env = { ...provider.env, XDG_CACHE_HOME: join(scratch, "cache") };
+		const external: string[] = [];
+		let server: Awaited<ReturnType<typeof startStudio>> | undefined;
+		try {
+			await mkdir(directory, { mode: 0o700 });
+
+			server = await startStudio(directory, "0", false, env);
+			const { origin, port } = server.origin;
+			await page.route("**/*", (route) => {
+				const url = route.request().url();
+				if (new URL(url).origin === origin) return route.continue();
+				external.push(url);
+				return route.abort();
+			});
+			await claimOwner(page, server, crypto.randomUUID());
+			await connectProvider(page, origin, "toapis", key);
+			await page.goto(`${origin}/settings/providers/toapis/models`);
+			const checking = page.waitForResponse("**/providers/inventory");
+			await page.getByRole("button", { name: "Check again: video models" }).click();
+			expect((await checking).ok()).toBe(true);
+			await page.goto(`${origin}/video`);
+			await page.getByLabel("Video model and provider").selectOption(`toapis:${model}`);
+			await page.getByRole("radio", { name: mode, exact: true }).check();
+			const prompt = "A paper boat sails through the reeds.";
+			const reviewButton = page.getByRole("button", { name: "Review request" });
+			const promptField = page.getByRole("textbox", { name: "Prompt", exact: true });
+			if (frames.length) await page.getByRole("textbox", { name: "Starting frame" }).fill(first);
+			if (frames.length === 2) {
+				const end = page.getByRole("textbox", { name: "Ending frame" });
+				await end.fill(first);
+				await expect(page.getByText("Choose two distinct frames.", { exact: false })).toBeVisible();
+				await expect(reviewButton).toBeDisabled();
+				await end.fill(last);
+			}
+			await promptField.fill("   ");
+			await expect(reviewButton).toBeDisabled();
+			await promptField.fill(` ${prompt} `);
+			await expect(
+				page.getByText("ToAPIs lists JPEG, PNG and WebP.", { exact: false }),
+			).toHaveCount(frames.length);
+			await expect(page.locator('input[type="file"]')).toHaveCount(0);
+			await expect(page.getByRole("radio", { name: "16:9", exact: true })).toBeChecked();
+			await expect(page.getByRole("radio", { name: "21:9", exact: true })).toBeDisabled();
+			await page.getByRole("radio", { name: ratio, exact: true }).check();
+			await expect(page.getByLabel("Duration (seconds)", { exact: true })).toHaveValue("5");
+			const matchStart =
+				"Match the starting frame to the selected ratio. If the ratios differ, the video may depart from the starting frame.";
+			await expect(
+				page.getByText("ToAPIs does not say whether the selected ratio", { exact: false }),
+			).toHaveCount(0);
+			await expect(page.getByText(matchStart, { exact: true })).toHaveCount(frames.length ? 1 : 0);
+
+			const reviewing = page.waitForResponse("**/video/review");
+			await reviewButton.click();
+			const review = await reviewing;
+			expect(review.ok()).toBe(true);
+			const reply = await review.json();
+			const input = review.request().postDataJSON();
+			expect(input).toEqual({
+				batch: {
+					composer: expect.stringMatching(/^[a-f0-9-]{36}$/),
+					revision: expect.any(Number),
+					attachments: [],
+				},
+				operationKey: {
+					provider: "toapis",
+					model,
+					route: "POST /v1/videos/generations",
+					operation,
+				},
+				draft: {
+					model,
+					operation,
+					prompt: ` ${prompt} `,
+					options: { duration: 5, aspect_ratio: ratio, generate_audio: true },
+					...(frames.length && { frames }),
+				},
+				count: 1,
+				retryLimit: 0,
+				acceptUnknown: false,
+			});
+			expect(reply.batch).toEqual({
+				position: 1,
+				status: [],
+				terms: {
+					batch: expect.stringMatching(/^[a-f0-9-]{36}$/),
+					revision: input.batch.revision,
+					requiresUploadConsent: false,
+					slots: [],
+				},
+			});
+			expect(reply.blockers).toEqual([]);
+			const labels = [
+				"Starting frame · first.example.com",
+				"Ending frame · last.example.com",
+			].slice(0, frames.length);
+			expect(reply.frames).toEqual(labels);
+			expect(JSON.stringify(reply)).not.toMatch(/start\.png|end\.jpg|private-first|private-last/);
+			const panel = page.getByRole("region", { name: "Review", exact: true });
+			await expect(panel).toContainText("MAGI-2 is the offline ToAPIs representative");
+			await expect(panel).toContainText("30 seconds");
+			await expectVideoOutput(panel, `1080p · ${ratio}`);
+			await expect(panel).not.toContainText(
+				/label suggests|dimensions are unknown|does not (state|specify) the dimensions/i,
+			);
+			await expect(panel).toContainText("same billing rules apply to all modes");
+			await expect(panel).toContainText("eligibility for model fallback are unknown");
+			await expect(panel).not.toContainText("enables its fallback");
+			await expect(panel).toContainText("If it returns more than one, Siluet saves none.");
+			await expect(panel).toContainText("28e6d67");
+			if (frames.length) {
+				await expect(panel.getByRole("list", { name: "Frames" }).getByRole("listitem")).toHaveText(
+					labels,
+				);
+				await expect(panel).toContainText(matchStart);
+			}
+			const outgoing = {
+				model,
+				prompt,
+				video_generation_mode: frames.length ? "first_frame_image_to_video" : "text_to_video",
+				duration: 5,
+				resolution: "1080p",
+				aspect_ratio: ratio,
+				generate_audio: true,
+			};
+			expect(reply.preview).toEqual({
+				...outgoing,
+				client_business_id: "[Siluet assigns a correlation ID at Queue]",
+				...(frames.length && { image_urls: ["[Starting frame URL hidden]"] }),
+				...(frames.length === 2 && { last_frame_url: "[Ending frame URL hidden]" }),
+			});
+			const queue = page.getByRole("button", { name: "Queue 1 request" });
+			const risk = panel.getByRole("checkbox", {
+				name: /ToAPIs allows only the fields listed for MAGI-2/,
+			});
+			const total = panel.getByRole("checkbox", { name: "I accept the unknown total charge." });
+			await expect(risk).not.toBeChecked();
+			await expect(total).not.toBeChecked();
+			await total.check();
+			await expect(queue).toBeDisabled();
+			await total.uncheck();
+			await risk.check();
+			await expect(queue).toBeDisabled();
+			await total.check();
+			await expect(queue).toBeEnabled();
+			const accepted = {
+				...input,
+				batch: { ...input.batch, terms: reply.batch.terms, acceptUploadCost: false },
+				token: reply.token,
+				acceptUnknown: true,
+				acknowledgeD4: true,
+			};
+			if (operation === "text-to-video") {
+				for (const missing of [{ acceptUnknown: false }, { acknowledgeD4: undefined }]) {
+					const refused = await ownerRequest(page).post(`${origin}/video/queue`, {
+						headers: { origin },
+						data: { ...accepted, ...missing },
+					});
+					expect(refused.status()).toBe(400);
+					expect(await refused.json()).toEqual({ error: "invalid" });
+				}
+			}
+			expect(provider.bodies).toEqual([]);
+			if (frames.length === 1) {
+				await expect(panel).toContainText("not tested individually");
+				await page.getByRole("radio", { name: "3:4", exact: true }).check();
+				await expect(reviewButton).toBeEnabled();
+				await expect(risk).not.toBeVisible();
+				await expect(total).not.toBeVisible();
+				await expect(queue).not.toBeVisible();
+				expect(external).toEqual([]);
+				return;
+			}
+			const queuing = page.waitForResponse("**/video/queue");
+			await queue.click();
+			const queued = await queuing;
+			expect(queued.ok()).toBe(true);
+			expect(queued.request().postDataJSON()).toEqual(accepted);
+			const { jobId } = await queued.json();
+			await viewQueuedJob(page, jobId);
+			const job = page.locator(`#job-${jobId}`);
+			await expect(job.getByRole("link", { name: "Open saved video" })).toHaveAttribute(
+				"href",
+				`/gallery/${jobId}`,
+				{ timeout: 30_000 },
+			);
+			expect(provider.bodies).toEqual([
+				{
+					...outgoing,
+					...(frames.length && { image_urls: [first], last_frame_url: last }),
+					client_business_id: `siluet-${jobId}`,
+				},
+			]);
+			expect(await page.content()).not.toMatch(privateData);
+			expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(
+				privateData,
+			);
+			await server.stop();
+			const diagnostics = server.diagnostics();
+			server = undefined;
+			expect(diagnostics).not.toMatch(privateData);
+			for (const name of await readdir(directory)) {
+				if (/^(studio|diagnostics)\.db/.test(name))
+					expect(await readFile(join(directory, name), "latin1")).not.toMatch(privateData);
+			}
+
+			const outbound = provider.requests.length;
+			provider.goOffline();
+			server = await startStudio(directory, port, false, env);
+			await page.goto(`${origin}/gallery/${jobId}`);
+			expect(await page.content()).not.toMatch(privateData);
+			const video = await loadSavedVideo(page);
+			await expect(video).toBeVisible();
+			if (browserName === "firefox" && !(await playsH264(video))) {
+				await expect(
+					page.getByText("This browser can't play this video.", { exact: false }),
+				).toBeVisible();
+			} else {
+				await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.duration)).toBe(2);
+				await playAfterSeek(video, 1);
+			}
+			const download = page.waitForEvent("download");
+			await page.getByRole("link", { name: "Download video", exact: true }).click();
+			expect(await readFile(await (await download).path())).toEqual(bytes);
+			expect(provider.requests).toHaveLength(outbound);
+			expect(external).toEqual([]);
+			expect(
+				provider.requests.filter(
+					({ path }) => !["/toapis/models", "/toapis/video-models"].includes(path),
+				),
+			).toEqual([
+				{ path: "/toapis/video-submit", method: "POST", key },
+				{ path: "/toapis/video-status/magi_clip", method: "GET", key },
+				{ path: "/media/video", method: "GET", key: null },
+			]);
+		} finally {
+			await server?.stop();
+			await provider.stop();
+			await rm(scratch, { recursive: true, force: true });
+		}
+	});
+}

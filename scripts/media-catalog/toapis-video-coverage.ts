@@ -6,6 +6,7 @@ import {
 } from "../../src/lib/server/providers/toapis/flash-edit";
 import { hailuoEvidenceProblem } from "../../src/lib/server/providers/toapis/video/hailuo";
 import { happyWanEvidenceProblem } from "../../src/lib/server/providers/toapis/video/happywan";
+import { magiEvidenceProblem } from "../../src/lib/server/providers/toapis/video/magi";
 import { museEvidenceProblem } from "../../src/lib/server/providers/toapis/video/muse";
 import { toapisVideoDescriptorFor } from "../../src/lib/server/providers/toapis/video-rows";
 import inventory from "../../src/lib/server/providers/toapis/video-rows-inventory.json";
@@ -15,6 +16,7 @@ import {
 	localMp4Qualified,
 } from "../../src/lib/server/services/file-edit/mp4-qualification";
 import { isHappyWanKey } from "../../src/lib/shared/media-catalog/happywan";
+import { isMagiKey } from "../../src/lib/shared/media-catalog/magi";
 import { isMuseKey } from "../../src/lib/shared/media-catalog/muse";
 import type { QueueField, VideoQueueRow } from "../../src/lib/shared/media-catalog/queue-row";
 import { flashEditOperation } from "../../src/lib/shared/media-catalog/registry";
@@ -46,6 +48,7 @@ const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStat
 	containerNoteProblem(row, statusGuide) ??
 	hailuoEvidenceProblem(row, statusGuide) ??
 	(isHappyWanKey(row.key) ? happyWanEvidenceProblem(row) : null) ??
+	(isMagiKey(row.key) ? magiEvidenceProblem(row, statusGuide) : null) ??
 	(isMuseKey(row.key) ? museEvidenceProblem(row, statusGuide) : null);
 
 /**
@@ -345,6 +348,45 @@ const admittedOptions: Readonly<Record<string, readonly DerivedOption[]>> = {
 	// https://docs.toapis.com/docs/en/api-reference/videos/happywan/generation
 	happywan: happyWanOptions(),
 	"happywan-prime": happyWanOptions(),
+	// MAGI-2 generation 62–98. The explicit ratio sets the output in all three modes.
+	"magi-2": [
+		{
+			field: "prompt",
+			kind: "free-text",
+			domain: { maxLength: 8000 },
+			default: unresolved("a prompt is required in every mode"),
+		},
+		{
+			field: "duration",
+			kind: "integer",
+			domain: { values: integers(4, 30) },
+			default: resolved(5),
+		},
+		{
+			field: "resolution",
+			kind: "enum",
+			domain: { values: ["1080p"] },
+			default: resolved("1080p"),
+		},
+		{
+			field: "aspect_ratio",
+			kind: "enum",
+			domain: { values: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] },
+			default: resolved("16:9"),
+		},
+		{
+			field: "generate_audio",
+			kind: "boolean",
+			domain: { values: [false, true] },
+			default: resolved(true),
+		},
+		{
+			field: "seed",
+			kind: "integer",
+			domain: { minimum: 0, maximum: 2147483647 },
+			default: unresolved("omit for a random seed"),
+		},
+	],
 	// https://docs.toapis.com/docs/en/api-reference/videos/grok-video-1.5/generation
 	"grok-video-1.5": [
 		envelopePrompt,
@@ -983,7 +1025,7 @@ export function toapisVideoCoverageRows(
 				options: admitted.map((option) =>
 					row.frames && option.held && isHappyWanKey(row.key)
 						? { ...option, held: { ...option.held, slice: "G11b" } }
-						: row.frames && option.field === "prompt"
+						: row.frames && !isMagiKey(row.key) && option.field === "prompt"
 							? {
 									...option,
 									default: unresolved(

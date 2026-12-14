@@ -150,6 +150,8 @@ function mediaRejection(job: ImageJob, media: JobMedia) {
 		return `Poyo.ai could not use a reference image and created no task. ${referenceUploads?.allLocal ? fileAdvice : `Check that each public link points to a readable still image. ${fileAdvice}`}`;
 	}
 	if (job.provider === "poyo" && kind === "frame") return poyoFrameRejection(job);
+	if (job.provider === "toapis" && job.model === "magi-2" && kind === "frame")
+		return "ToAPIs refused a frame before creating a task. Check that each link is public and points to a readable JPEG, PNG or WebP image without requiring credentials.";
 	if (toapisWanFrame(job))
 		return "ToAPIs refused a frame before creating a task. Check that each frame link is public and points to a readable still image.";
 	if (

@@ -3,6 +3,7 @@ import { videoPromptBytes } from "../video-studio/prompt-limit";
 import { frameOperations, operationRoles } from "./frame-roles";
 import { hailuoTextRows } from "./hailuo";
 import { happyWanComposers } from "./happywan";
+import { magiComposers } from "./magi";
 import { museComposers } from "./muse";
 import type { VideoComposerRow } from "./queue-row";
 import { miniSeedLimits, miniTextKey, miniVideoReferenceLimits } from "./toapis-mini";
@@ -605,4 +606,5 @@ export const toapisVideoRows = [
 	...toapisBaseVideoRows,
 	...happyWanComposers,
 	...museComposers,
+	...magiComposers,
 ] as const;

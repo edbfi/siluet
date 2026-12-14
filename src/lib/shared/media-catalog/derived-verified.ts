@@ -110,6 +110,27 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		profile: "toapis-wan-text",
 		evidence: { d4: "declared" },
 	},
+	// MAGI-2 text and paired frame requests qualify the closed-absent API and flat media fields.
+	...(["text-to-video", "first-and-last-frame-to-video"] as const).map(
+		(operation) =>
+			({
+				key: {
+					provider: "toapis",
+					model: "magi-2",
+					route: "POST /v1/videos/generations",
+					operation,
+				},
+				classes: [
+					"enum",
+					"integer",
+					"boolean",
+					"optional seed",
+					...(operation === "text-to-video" ? [] : ["frames"]),
+				],
+				profile: "toapis-magi",
+				evidence: { d4: "closed-absent", closedBy: "api" },
+			}) as const,
+	),
 	// HappyWan Standard exercises each text and public-link path with task-ID-only recovery.
 	...(["text-to-video", ...frameOperations] as const).map(
 		(operation) =>

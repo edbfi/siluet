@@ -3,6 +3,8 @@
 // published schema forbids the field. Each row takes one state, derived mechanically from the
 // pinned catalog schema and the model's OpenAPI input.
 
+import { isMagiKey } from "./magi";
+
 export const d4States = [
 	"declared",
 	"closed-absent",
@@ -98,7 +100,16 @@ export const toapisFallbackNote =
 	"ToAPIs says disable_nsfw: false enables its fallback only for eligible accounts and regions. Siluet cannot check whether this key is eligible.";
 
 /** The wording a Review must bind before Queue accepts this state, or null when none can. */
-export function d4Wording(provider: FilteringProvider, evidence: FilteringEvidence) {
+export function d4Wording(provider: FilteringProvider, evidence: FilteringEvidence, key?: unknown) {
+	if (
+		provider === "toapis" &&
+		evidence.d4 === "closed-absent" &&
+		evidence.closedBy === "api" &&
+		isMagiKey(key)
+	)
+		return [
+			"ToAPIs allows only the fields listed for MAGI-2. Siluet sends this request without disable_nsfw. Filtering is up to ToAPIs. I understand.",
+		];
 	const wording =
 		evidence.d4 === "closed-absent"
 			? provider === "poyo"
@@ -124,6 +135,7 @@ export function queueEvidenceProblem(
 	evidence: FilteringEvidence,
 	provider: FilteringProvider,
 	bound: readonly string[] = [],
+	key?: unknown,
 ) {
 	switch (evidence.d4) {
 		case "contradiction":
@@ -133,7 +145,7 @@ export function queueEvidenceProblem(
 		case "unknown":
 			return "Queue requires confirmation that the provider accepts the filtering flag.";
 	}
-	const wording = d4Wording(provider, evidence);
+	const wording = d4Wording(provider, evidence, key);
 	if (!wording)
 		return "Queue is unavailable because this provider's filtering evidence has no reviewed wording.";
 	if (wording.every((part) => bound.includes(part))) return null;

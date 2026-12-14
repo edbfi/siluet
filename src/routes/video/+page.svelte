@@ -52,6 +52,7 @@ import { fileUnavailableMessage, slotPlaceholder } from "#lib/shared/image-studi
 import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { reviewPriceExpiry, watchReviewExpiry } from "#lib/shared/image-studio/review-price.ts";
 import { isFrameOperation } from "#lib/shared/media-catalog/frame-roles.ts";
+import { isMagiKey } from "#lib/shared/media-catalog/magi.ts";
 import {
 	parsePickerToken,
 	pickerToken,
@@ -498,7 +499,15 @@ const extensionOnly = $derived(
 	reviewOnly?.operations.length === 1 && reviewOnly.operations[0] === extensionOperation,
 );
 const extensionReview = $derived(extensionSelected || extensionOnly ? extensionHold : undefined);
-const heldReview = $derived(extensionReview ?? reviewOnly);
+function operationHold(provider: QueueKey["provider"], model: string, operation: string) {
+	return data.operationHolds.find(
+		(row) => row.provider === provider && row.model === model && row.operations.includes(operation),
+	);
+}
+const heldMode = $derived(
+	derivedRow && operationHold(provider, currentModel, derivedRow.key.operation),
+);
+const heldReview = $derived(extensionReview ?? reviewOnly ?? heldMode);
 const firstFrame = $derived(data.firstFrameGuidance.get(reviewOnly?.model ?? currentModel));
 const reviewOnlyFraming = $derived(
 	reviewOnly?.provider === "poyo" ? firstFrame?.reviewDetail : undefined,
@@ -618,7 +627,9 @@ function switchModel(id: string) {
 	);
 	derivedRow = null;
 	if (queued) {
-		const [first] = derivedOperationsOf(queued.provider, queued.model);
+		const first = derivedOperationsOf(queued.provider, queued.model).find(
+			(mode) => !operationHold(queued.provider, queued.model, mode),
+		);
 		if (first) chooseDerived(queued.provider, queued.model, first);
 	}
 	if (reviewOnly || derivedRow) return edit();
@@ -1057,10 +1068,16 @@ const frame = css({
 								bind:files={derivedFrameFiles}
 								errors={derivedFrameErrors}
 								labels={poyoFrameLabels}
-								hints={derivedToapisFrames
-									? { start: data.referenceHints.image, end: data.referenceHints.image }
-									: { start: data.frameHints.poyoFrameHint, end: data.frameHints.poyoFrameHint }}
-								note={derivedToapisFrames ? data.frameHints.miniNote : poyoFrameNote(derivedRow)}
+								hints={isMagiKey(derivedRow.key)
+									? { start: data.frameHints.magiLink, end: data.frameHints.magiLink }
+									: derivedToapisFrames
+										? { start: data.referenceHints.image, end: data.referenceHints.image }
+										: { start: data.frameHints.poyoFrameHint, end: data.frameHints.poyoFrameHint }}
+								note={isMagiKey(derivedRow.key)
+									? data.frameHints.magiNote
+									: derivedToapisFrames
+										? data.frameHints.miniNote
+										: poyoFrameNote(derivedRow)}
 								copies={localCopies}
 								local={!!derivedRow.localFrames}
 								limitNote={derivedRow.localFrames ? localFrameLimit : ""}
@@ -1239,7 +1256,11 @@ const frame = css({
 			headingId="video-review"
 			title="Review"
 			detail={extensionReview ? undefined : reviewOnlyFraming}
-			heldOperation={extensionReview ? extensionLabel : undefined}
+			heldOperation={extensionReview
+				? extensionLabel
+				: heldMode && derivedRow
+					? data.operationNames[derivedRow.key.operation]
+					: undefined}
 		/>
 	{:else}
 		<section class={style.panel} aria-labelledby="video-review">

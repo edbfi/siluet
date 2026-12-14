@@ -165,10 +165,9 @@
 		{
 			"model": "magi-2",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/magi-2/generation",
-			"accessed": "2026-12-12",
+			"accessed": "2026-12-14",
 			"sha256": "28e6d67afe16661511ff714f1ef85beb2a4c4a84513d94a248c05cbd1612c8a3",
-			"disposition": "request",
-			"firstMissing": "request: no descriptor types the page's fields"
+			"disposition": "covered"
 		},
 		{
 			"model": "MiniMax-H3",

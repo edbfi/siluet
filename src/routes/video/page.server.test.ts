@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { magiCandidates } from "#lib/server/providers/toapis/video/magi.ts";
 import { videoPrefill } from "#lib/server/services/prompts/video-prefill.ts";
 import { queuedVideoChoices, reviewOnlyVideoRows } from "#lib/shared/media-catalog/picker.ts";
 import { releasedVideoOperations } from "#lib/shared/media-catalog/registry.ts";
@@ -53,7 +54,12 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 		...expandVideoComposerRows(data.poyoVideoComposer as TabulatedVideoComposer),
 		...expandToapisVideoComposerRows(data.toapisVideoComposer as TabulatedVideoComposer),
 	];
-	expect(rows).toHaveLength(139);
+	expect(rows).toHaveLength(142);
+	expect(
+		rows
+			.filter(({ key }) => key.provider === "toapis" && key.model === "magi-2")
+			.map(({ key }) => key.operation),
+	).toEqual(["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"]);
 	expect(
 		rows.filter(({ key }) => key.model === "muse-video").map(({ key }) => key.operation),
 	).toEqual(["text-to-video", "image-reference-to-video"]);
@@ -86,27 +92,65 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 	);
 });
 
-test("a stale catalog moves both Muse modes to Review only, including a direct selection", async () => {
-	const pin = sources.pages.catalog;
-	const original = pin.sha256;
-	const model = { provider: "toapis", model: "muse-video" };
-	const operations = ["text-to-video", "image-reference-to-video"];
+for (const [id, operations] of [
+	["muse-video", ["text-to-video", "image-reference-to-video"]],
+	["magi-2", ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"]],
+] as const)
+	test(`a stale catalog moves ${id} to Review only, including direct selection and prefill`, async () => {
+		const pin = sources.pages.catalog;
+		const original = pin.sha256;
+		const model = { provider: "toapis", model: id } as const;
+		const locals = { studio: { cleaning: { read: async () => null } } };
+		const url = new URL(`http://localhost/video?model=toapis:${id}`);
+		try {
+			pin.sha256 = "0".repeat(64);
+			const data = (await load({ locals, url } as never)) as Record<string, unknown>;
+			expect(data.queueVideoModels).not.toContainEqual(model);
+			expect(data.initialDerived).toBeUndefined();
+			expect(data.initialReviewOnly).toMatchObject({
+				...model,
+				operations,
+				reason: expect.stringMatching(/model catalog$/),
+			});
+			expect(data.reviewOnlyVideoRows).toContainEqual(data.initialReviewOnly);
+			for (const operation of operations) {
+				const saved = { v: 1, ...model, operation, options: {}, text: {} } as const;
+				expect(videoPrefill(saved, "Pier")).not.toHaveProperty("derived");
+			}
+		} finally {
+			pin.sha256 = original;
+		}
+	});
+
+test("a stale MAGI-2 starting-frame note holds only that operation", async () => {
+	const note = magiCandidates.find(
+		({ key }) => key.operation === "first-frame-to-video",
+	)?.ratioNote;
+	if (!note) throw new Error("Missing MAGI-2 starting-frame evidence");
+	const model = { provider: "toapis", model: "magi-2" } as const;
 	const locals = { studio: { cleaning: { read: async () => null } } };
-	const url = new URL("http://localhost/video?model=toapis:muse-video");
+	const url = new URL("http://localhost/video?model=toapis:magi-2");
+	const previous = note.page;
 	try {
-		pin.sha256 = "0".repeat(64);
+		Object.assign(note, { page: "0".repeat(64) });
 		const data = (await load({ locals, url } as never)) as Record<string, unknown>;
-		expect(data.queueVideoModels).not.toContainEqual(model);
-		expect(data.initialDerived).toBeUndefined();
-		expect(data.initialReviewOnly).toMatchObject({
-			...model,
-			operations,
-			reason: expect.stringMatching(/model catalog$/),
-		});
-		expect(data.reviewOnlyVideoRows).toContainEqual(data.initialReviewOnly);
-		const saved = { v: 1, ...model, operation: operations[0], options: {}, text: {} } as const;
-		expect(videoPrefill(saved, "Pier")).not.toHaveProperty("derived");
+		expect(data.queueVideoModels).toContainEqual(model);
+		expect(data.initialDerived).toMatchObject({ ...model, operation: "text-to-video" });
+		expect(data.initialReviewOnly).toBeUndefined();
+		expect(data.operationHolds).toEqual([
+			expect.objectContaining({
+				...model,
+				operations: ["first-frame-to-video"],
+				reason: expect.stringContaining("current evidence"),
+			}),
+		]);
+		for (const { key } of magiCandidates) {
+			const saved = { v: 1, ...model, operation: key.operation, options: {}, text: {} } as const;
+			const result = videoPrefill(saved, "Pier");
+			if (key.operation === "first-frame-to-video") expect(result).not.toHaveProperty("derived");
+			else expect(result).toHaveProperty("derived", key);
+		}
 	} finally {
-		pin.sha256 = original;
+		Object.assign(note, { page: previous });
 	}
 });

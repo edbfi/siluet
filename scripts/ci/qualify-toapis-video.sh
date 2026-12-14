@@ -24,9 +24,9 @@ bun run --bun test:browser tests/browser/happywan-resources.spec.ts --project="$
   --workers=1 --reporter=list --output=test-results/happywan-resources
 bun scripts/gallery/happywan-measurement.ts
 
-# Both models' journeys exercise the ordinary production composer and resolver.
+# These journeys exercise the ordinary production composer and resolver.
 journeys() {
-  bun run --bun test:browser tests/browser/toapis-happywan.spec.ts tests/browser/toapis-muse.spec.ts \
+  bun run --bun test:browser tests/browser/toapis-happywan.spec.ts tests/browser/toapis-muse.spec.ts tests/browser/toapis-magi.spec.ts \
     --project="$1" --workers=1 --reporter=list --output="test-results/toapis-video-$1"
 }
 journeys "$browser"
