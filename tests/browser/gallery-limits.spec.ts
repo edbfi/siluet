@@ -24,6 +24,7 @@ import {
 } from "../fixtures/gallery-bounds";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
+import { recordBrowserMemory } from "./browser-memory";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest, signedInPage } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
@@ -389,35 +390,6 @@ test("80 MiB at 2 MiB/s saves in one transfer", { tag: "@server-timing" }, async
 		await cleanup(studio, provider);
 	}
 });
-
-/**
- * On Linux, the peak resident memory of the browser this worker launched and of every
- * process in its tree (renderers, GPU and utility processes, whatever their names), read from
- * `/proc`, largest first. Recorded, never gated.
- */
-async function recordBrowserMemory() {
-	if (process.platform !== "linux") return null;
-	const proc = (path: string) => readFile(`/proc/${path}`, "utf8").catch(() => "");
-	// Each thread lists the children it started, so read every thread's list.
-	const children = async (parent: number) => {
-		const threads = await readdir(`/proc/${parent}/task`).catch(() => []);
-		const lists = await Promise.all(threads.map((task) => proc(`${parent}/task/${task}/children`)));
-		return lists.join(" ").split(/\s+/).filter(Boolean).map(Number);
-	};
-	const peaks: number[] = [];
-	// The browser's root is the first Chromium or Firefox process below this worker; below it, every
-	// descendant belongs to the browser.
-	const walk = async (parent: number, inBrowser: boolean): Promise<void> => {
-		for (const pid of await children(parent)) {
-			const browser = inBrowser || /chrom|headless|firefox/i.test(await proc(`${pid}/comm`));
-			const kib = browser && (await proc(`${pid}/status`)).match(/^VmHWM:\s+(\d+) kB$/m)?.[1];
-			if (kib) peaks.push(Math.ceil(Number(kib) / 1024));
-			await walk(pid, browser);
-		}
-	};
-	await walk(process.pid, false);
-	return peaks.sort((a, b) => b - a);
-}
 
 test("ten simultaneous 8K results use private WebP tiles and download the original offline", async ({
 	page,

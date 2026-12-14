@@ -32,7 +32,9 @@ const members = $derived(removalWords(saved, data.image.series));
 		{data.image.layerCount !== undefined
 			? "the base image, layers and layer details"
 			: data.image.members
-				? members
+				? data.captured
+					? "every original and preview for this job"
+					: members
 				: data.image.mime === "video/mp4"
 					? "the video"
 					: "the image"}

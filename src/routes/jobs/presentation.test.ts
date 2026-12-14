@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { SetSummary } from "#lib/shared/gallery/image-set.ts";
-import { jobAnnouncement, jobUpdate, libraryText } from "./presentation";
+import { announcementUpdate, jobAnnouncement, jobUpdate, libraryText } from "./presentation";
 
 type TestJob = Parameters<typeof jobUpdate>[0] & Parameters<typeof jobAnnouncement>[0];
 const completed: TestJob = {
@@ -35,22 +35,75 @@ test("a partial save identifies missing images and retry progress", () => {
 	);
 });
 
+function savedUpdate(text: string, set: SetSummary, captured?: Record<number, string>) {
+	return announcementUpdate({ library: "saved", set }, { update: text, captured });
+}
+
 test("the same saved count only announces a changed missing position once", () => {
 	const text = jobUpdate({ ...completed, set: partial });
-	const before = { text, set: partial };
+	const before = savedUpdate(text, partial);
 	expect(jobAnnouncement(completed, before, structuredClone(before))).toBeUndefined();
-	const after = {
-		text,
-		set: {
-			...partial,
-			members: [
-				{ position: 1, state: "saved" },
-				{ position: 2, state: "refused", reason: "profile" },
-			],
-		} satisfies SetSummary,
-	};
+	const after = savedUpdate(text, {
+		...partial,
+		members: [partial.members[0], { position: 2, state: "refused", reason: "profile" }],
+	});
 	expect(jobAnnouncement(completed, after, before)).toBe(
 		"Z-Image job job-01. Image 2 was refused. The image is outside Gallery\x27s limits.",
 	);
 	expect(jobAnnouncement(completed, after, structuredClone(after))).toBeUndefined();
+});
+
+test("a retried position with a captured file announces its actual outcome once", () => {
+	const text = libraryText({ ...completed, set: partial });
+	const before = savedUpdate(text, partial);
+	const after = savedUpdate(
+		text,
+		{
+			...partial,
+			members: [partial.members[0], { position: 2, state: "refused", reason: "mime" }],
+		},
+		{ 2: "Original saved · Preview unavailable · Unsupported file format" },
+	);
+	expect(jobAnnouncement(completed, after, before)).toBe(
+		"Z-Image job job-01. Image 2: Original saved · Preview unavailable · Unsupported file format.",
+	);
+	expect(jobAnnouncement(completed, after, structuredClone(after))).toBeUndefined();
+});
+
+test("a set without Gallery previews announces a changed original once at the same count", () => {
+	const job = {
+		...completed,
+		library: "unsupported",
+		set: {
+			requested: 2,
+			delivered: 2,
+			saved: 0,
+			members: [
+				{ position: 1, state: "refused", reason: "mime" },
+				{ position: 2, state: "refused", reason: "decode" },
+			],
+		},
+	} satisfies TestJob;
+	const update = (second: string) =>
+		announcementUpdate(job, {
+			update: "2 originals saved",
+			captured: { 1: "Original saved · Preview unavailable · Unsupported file format", 2: second },
+		});
+	const before = update("Original saved · Verification pending");
+	const after = update("Original saved · Damaged · Decoding failed");
+	expect(jobAnnouncement(job, after, before)).toBe(
+		"Z-Image job job-01. Image 2: Original saved · Damaged · Decoding failed.",
+	);
+	expect(jobAnnouncement(job, after, structuredClone(after))).toBeUndefined();
+});
+
+test("a single captured status is already the job announcement", () => {
+	const status = (text: string) => savedUpdate(text, partial, { 1: text });
+	expect(
+		jobAnnouncement(
+			completed,
+			status("Original saved · Verified"),
+			status("Original saved · Verification pending"),
+		),
+	).toBe("Z-Image job job-01. Original saved · Verified.");
 });

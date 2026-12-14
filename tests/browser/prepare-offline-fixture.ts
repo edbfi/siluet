@@ -2,7 +2,9 @@ import { readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { checkClientHeadroom } from "./client-headroom";
 
-export async function prepareUploadFixture(name: string) {
+export const offlineRefusal = "Offline qualification requires the loopback fixture transport.";
+
+export async function prepareOfflineFixture(name: string) {
 	const [destination, tree = "HEAD", mode] = Bun.argv.slice(2);
 	if (!destination) throw new Error(`Provide an empty directory for the ${name} fixture build.`);
 	const root = resolve(destination);
@@ -23,15 +25,15 @@ export async function prepareUploadFixture(name: string) {
 		await writeFile(file, source.replace(before, after));
 	}
 
-	// Both fixtures require the loopback provider transport before opening
-	// owner storage, even after a rebuild.
+	// Install the guard before any fixture changes. Never open owner storage
+	// without the loopback provider transport, even if the fixture is rebuilt.
 	await replaceOnce(
 		"src/hooks.server.ts",
 		"if (building) return;",
 		`if (building) return;
  if (dev || Reflect.get(globalThis, Symbol.for("siluet.fixture.fetch")) !== globalThis.fetch ||
      !["127.0.0.1", "::1"].includes(process.env.SILUET_SERVER_HOST ?? "")) {
-   throw new Error("Offline qualification requires the loopback fixture transport.");
+   throw new Error(${JSON.stringify(offlineRefusal)});
  }`,
 	);
 	async function build() {

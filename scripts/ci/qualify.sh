@@ -65,6 +65,7 @@ bun test --timeout 60000 ./tests/media-cleanup ./tests/installation
 bash scripts/ci/qualify-text-frames.sh "${runner%/*}" "${runner#*/}" "${browsers[0]}"
 bash scripts/ci/qualify-c2.sh "${browsers[0]}" "$runner"
 bash scripts/ci/qualify-toapis-video.sh "$runner"
+bash scripts/ci/qualify-gallery-capture.sh "$commit" "${browsers[@]}"
 # Linux x64 runs the full Gallery suite below.
 if [[ "$runner" != linux/x64 ]]; then
   gallery_cases="ten simultaneous 8K results"

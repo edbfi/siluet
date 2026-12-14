@@ -8,6 +8,7 @@ import { createGallery } from "#lib/server/services/gallery/gallery.ts";
 import { promptReadHeader } from "#lib/shared/prompts/jobs-read.ts";
 import { createOwnerDirectory } from "../../../tests/fixtures/owner-directory";
 import { actions, load } from "./+page.server";
+import { announcementUpdate, jobAnnouncement } from "./presentation";
 
 const job = (id: string, state = "completed") => ({
 	id,
@@ -597,4 +598,99 @@ test("a local preview retry never requests another download", async () => {
 	expect(await submit()).toMatchObject({ id: "original" });
 	available = false;
 	expect(await submit()).toMatchObject({ status: 409 });
+});
+
+test("Jobs separates Gallery counts from captured originals, including when none have a preview", async () => {
+	const pending = await open(
+		{ overview: async () => ({ items: [group("original")], total: 1, next: null }) },
+		{},
+		"",
+		async () => [capture(1, "verified", null), capture(3, "pending", null)],
+	);
+	expect(pending.views.original.positions).toEqual({
+		1: "Original saved · Verified",
+		3: "Original saved · Verification pending",
+	});
+	expect(pending.views.original.originals).toBeUndefined();
+	const detail = async () => ({
+		job: {
+			...job("original"),
+			library: "unsupported",
+			unsupportedSet: true,
+			set: {
+				requested: 3,
+				delivered: 2,
+				saved: 0,
+				members: [
+					{ position: 1, state: "refused", reason: "mime" },
+					{ position: 2, state: "undelivered", reason: "undelivered" },
+					{ position: 3, state: "refused", reason: "decode" },
+				],
+			},
+		},
+	});
+	const data = await open({ detail }, { jobId: "original" }, "", async () => [
+		capture(1, "unsupported", "format"),
+		capture(3, "damaged", "decode"),
+	]);
+	const view = data.views.original;
+	expect(view.library).toBe("2 originals saved");
+	expect(view.setCounts).toBe("Requested 3 · delivered 2 · in Gallery 0");
+	expect(view.positions).toMatchObject({
+		2: "undelivered · The provider did not deliver this image.",
+	});
+	expect(view.captured).toEqual({
+		1: "Original saved · Preview unavailable · Unsupported file format",
+		3: "Original saved · Damaged · Decoding failed",
+	});
+});
+
+test("Jobs announces verification once whether it polls before or after Gallery publication", async () => {
+	const completed = { ...job("original"), batchId: null, slot: null, attempt: null };
+	const saved = {
+		requested: 2,
+		delivered: 2,
+		saved: 2,
+		members: [
+			{ position: 1, state: "saved" },
+			{ position: 2, state: "saved" },
+		],
+	};
+	async function poll(stage: "first" | "pending" | "verified" | "published" | "legacy") {
+		const published = stage === "published";
+		const legacy = stage === "legacy";
+		const set = legacy
+			? {
+					...saved,
+					saved: 1,
+					members: [saved.members[0], { position: 2, state: "unavailable", reason: "transfer" }],
+				}
+			: published
+				? saved
+				: undefined;
+		const data = await open(
+			{ detail: async () => ({ job: { ...completed, library: set ? "saved" : "saving", set } }) },
+			{ jobId: "original" },
+			"",
+			async () => {
+				if (published) throw new Error("Published sets need no originals lookup.");
+				if (stage === "first") return [capture(1, "pending", null)];
+				return legacy ? [] : [capture(1, "verified", null), capture(2, stage, null)];
+			},
+		);
+		return announcementUpdate(data.jobs[0], data.views.original);
+	}
+	const pending = await poll("pending");
+	const verified = await poll("verified");
+	const published = await poll("published");
+	const message = "Seedream job original. Image 2: Original saved · Verified.";
+	const label = { ...completed, modelDisplay: { ...completed.modelDisplay, operation: undefined } };
+	expect(jobAnnouncement(label, published, await poll("first"))).toBe(
+		"Seedream job original. Image 1: Original saved · Verified.",
+	);
+	expect(jobAnnouncement(label, published, pending)).toBe(message);
+	expect(jobAnnouncement(label, verified, pending)).toBe(message);
+	expect(jobAnnouncement(label, published, verified)).toBeUndefined();
+	expect(jobAnnouncement(label, published, published)).toBeUndefined();
+	expect(jobAnnouncement(label, published, await poll("legacy"))).toBeUndefined();
 });

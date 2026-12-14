@@ -1,0 +1,36 @@
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
+import { captureTrial } from "./gallery-capture-fixture";
+import { offlineRefusal, prepareOfflineFixture } from "./prepare-offline-fixture";
+
+// Only the guarded archive opts into capture. Fail if production already opts in.
+const { root, replaceOnce, build } = await prepareOfflineFixture("Gallery capture");
+await replaceOnce(
+	"src/hooks.server.ts",
+	"studio = await initializeOwner(dev);",
+	`studio = await initializeOwner(dev, ${JSON.stringify(captureTrial)});`,
+);
+await build();
+
+// Exercise the compiled hook directly. With no fixture preload it must refuse
+// before opening the owner directory, even on a numeric loopback listener.
+const data = join(root, "guard-check");
+const probe = Bun.spawn([process.execPath, join(root, "scripts/start.ts"), "--serve"], {
+	cwd: root,
+	env: {
+		...process.env,
+		BUN_OPTIONS: "",
+		SILUET_SERVER_HOST: "127.0.0.1",
+		SILUET_SERVER_PORT: "0",
+		SILUET_SERVER_ORIGIN: "http://127.0.0.1:0",
+		SILUET_DATA_DIR: data,
+	},
+	stdout: "ignore",
+	stderr: "pipe",
+	timeout: 10000,
+});
+const [code, error] = await Promise.all([probe.exited, new Response(probe.stderr).text()]);
+if (code === 0 || !error.includes(offlineRefusal) || (await readdir(root)).includes("guard-check"))
+	throw new Error(
+		"The built capture fixture did not refuse startup without the offline transport.",
+	);

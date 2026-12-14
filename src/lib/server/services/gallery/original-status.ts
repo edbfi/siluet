@@ -2,6 +2,8 @@ import type { originalSummaries } from "../../db/gallery-delivery";
 
 export type Original = Awaited<ReturnType<typeof originalSummaries>>[number];
 
+export const verifiedOriginal = "Original saved · Verified";
+
 const previewReasons = new Map([
 	["format", "Unsupported file format"],
 	["codec", "Unsupported codec"],
@@ -13,7 +15,7 @@ export function originalStatus({ available, classification, reason }: Original) 
 	if (!available) return "File unavailable";
 	switch (classification) {
 		case "verified":
-			return "Original saved · Verified";
+			return verifiedOriginal;
 		case "pending":
 			return "Original saved · Verification pending";
 		case "unsupported":
@@ -27,4 +29,12 @@ export function originalStatus({ available, classification, reason }: Original) 
 				(reason === "decode" ? "Decoding failed" : "Invalid media container")
 			);
 	}
+}
+
+/** Labels for an ordinary set, keyed by delivery position. A missing position
+ * still gets its own transfer outcome. Keep revision handles in Jobs detail only. */
+export function capturedPositions(originals: readonly Original[]) {
+	return originals.length
+		? Object.fromEntries(originals.map((file) => [file.position, originalStatus(file)]))
+		: undefined;
 }

@@ -142,27 +142,54 @@ export function jobUpdate(job: OutcomeJob) {
 	return "";
 }
 
-export type JobUpdate = { text: string; set: Job["set"] };
+export type JobUpdate = {
+	text: string;
+	positions: Record<string, string>;
+	captured?: Record<number, string>;
+};
 
-/** The live region changes only for a new outcome or a changed failed position. */
+// Classification can commit one poll before the Gallery manifest. A capture
+// supersedes the member outcome, unless the summary already says the same thing.
+export function announcementUpdate(
+	job: Pick<Job, "library" | "set">,
+	{
+		update: text,
+		captured,
+		published,
+	}: { update: string; captured?: Record<number, string>; published?: string },
+): JobUpdate {
+	const positions: JobUpdate["positions"] = {};
+	for (const [position, label] of Object.entries(captured ?? {}))
+		positions[position] = `Image ${position}: ${label}.`;
+	if (job.library === "saved" || captured)
+		for (const member of job.set?.members ?? []) {
+			const { position, state } = member;
+			if (state === "saved" && published) positions[position] = `Image ${position}: ${published}.`;
+			else if (state !== "saved" && !captured?.[position])
+				positions[position] = `Image ${position} was ${state}. ${memberReasonText[member.reason]}`;
+		}
+	return { text, positions, captured };
+}
+
+/** The live region changes only for a new outcome or a changed position. */
 export function jobAnnouncement(
 	job: Pick<Job, "id" | "modelDisplay" | "batchId" | "slot" | "attempt">,
 	update: JobUpdate,
 	previous?: JobUpdate,
 ) {
-	const changes = update.text === previous?.text ? [] : [`${update.text}.`];
-	const { set } = update;
-	// A retry can settle a missing position without saving another image.
-	if (previous?.set && set) {
-		for (const member of set.members) {
-			if (member.state === "saved") continue;
-			const before = previous.set.members.find(({ position }) => position === member.position);
-			if (before && (before.state !== member.state || before.reason !== member.reason))
-				changes.push(
-					`Image ${member.position} was ${member.state}. ${memberReasonText[member.reason]}`,
-				);
+	const changes = update.text && update.text !== previous?.text ? [`${update.text}.`] : [];
+	if (previous)
+		for (const [position, message] of Object.entries(update.positions)) {
+			const before = previous.positions[position];
+			// Activity announces publication. Jobs only adds changes to previously observed originals.
+			if (
+				before &&
+				before !== message &&
+				update.captured?.[+position] !== update.text &&
+				(update.text || previous.captured?.[+position])
+			)
+				changes.push(message);
 		}
-	}
 	if (!changes.length) return undefined;
 	const name = job.modelDisplay.name;
 	const label =
