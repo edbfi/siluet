@@ -84,7 +84,6 @@ function request(value: unknown, action: "review" | "submit") {
 let db: RuntimeInstallation;
 let stages: ReturnType<typeof createStages>;
 let prepare: Awaited<ReturnType<typeof createStreamedMp4Preparation>>;
-let prepareAudio: typeof prepare;
 let prepareFlash: typeof prepare;
 let batches: ReturnType<typeof createDraftBatches>;
 let time: number;
@@ -133,7 +132,6 @@ async function open(directory: string) {
 	await scratch.reclaim();
 	stages = createStages(await scratch.scope("image"), { now, streamed: await scratch.streamed() });
 	prepare = await createStreamedMp4Preparation(db, scratch);
-	prepareAudio = await createStreamedMp4Preparation(db, scratch, { audio: true });
 	prepareFlash = await createStreamedMp4Preparation(db, scratch, { flash: true });
 	batches = createDraftBatches(8, now);
 }
@@ -455,17 +453,17 @@ test("a signed Standard MP4 edit cannot override a disabled profile at Review or
 });
 
 test("M2 needs both gates and an M1b Review cannot authorize the wider profile", async () => {
-	const m1 = await queue();
-	const m2 = await queue(true, { audio: true });
+	const m1 = await queue(true, { audio: false });
+	const m2 = await queue();
 	const held = await queue(false, { audio: true });
-	const silent = await stage(m1Clip(), 1, prepareAudio);
+	const silent = await stage(m1Clip());
 	const { review, accepted, click } = await reviewed(m1, silent);
 	expect(review.disclosures.join(" ")).toContain("video-only");
 	expect(await m2.submit(accepted, request(click, "submit"))).toHaveProperty("error");
 	const fresh = await reviewed(m2, silent);
 	expect(fresh.review.batch?.terms.batch).not.toBe(review.batch?.terms.batch);
 	expect(fresh.review.uploadDisclosure.join(" ")).toContain("video only");
-	const audio = await stage(m2Clip(), 2, prepareAudio);
+	const audio = await stage(m2Clip(), 2);
 	const value = body({ kind: "file", stage: audio });
 	expect(parseLocalMp4({ ...value, localMp4AudioQualified: true }, "review")).toBeNull();
 	const forged = { ...audio, audio: "aac-lc" };
@@ -486,9 +484,9 @@ test.each([true, false])(
 	async (clean) => {
 		if (!clean) await mediaCleaning(db).set(false, 0);
 		const scheduled = Promise.withResolvers<ImageJob>();
-		const api = await queue(true, { audio: true, schedule: scheduled.resolve });
+		const api = await queue(true, { schedule: scheduled.resolve });
 		const clip = m2Clip();
-		const file = await stage(clip, 1, prepareAudio);
+		const file = await stage(clip);
 		const { review, accepted, click } = await reviewed(api, file);
 		const text = review.uploadDisclosure.join(" ");
 		expect(text).toContain("AAC-LC");
@@ -579,7 +577,7 @@ test.each(["M1b", "M2", "Flash"])(
 		});
 		expect(provisional.uploadDisclosure.join(" ")).not.toMatch(/video only|source audio/i);
 		const file = audio
-			? await stage(m2Clip(), 1, prepareAudio)
+			? await stage(m2Clip())
 			: await stage(m1Clip(), 1, flash ? prepareFlash : prepare);
 		const { accepted, click } = await reviewed(api, file, tier);
 		expect(
@@ -727,7 +725,7 @@ test.each([
 			state: "waiting",
 			task_id: task,
 			operation: "video-edit",
-			video_terms: JSON.stringify(flash ? review.disclosures : localEditProfile(false).disclosures),
+			video_terms: JSON.stringify(flash ? review.disclosures : localEditProfile(true).disclosures),
 			save_seconds: 15,
 		});
 		expect(uploads).toEqual([

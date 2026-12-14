@@ -14,7 +14,7 @@ import { seedanceProvider } from "../fixtures/seedance-provider";
 import { toapisFeed, toapisSnapshot } from "../fixtures/toapis-feed";
 import { m1Clip } from "../fixtures/video/m1-mp4";
 import { writeMp4BudgetFixture } from "../fixtures/video/m1-mp4-bounds";
-import { m2Clip } from "../fixtures/video/m2-mp4";
+import { m2Clip, unsupportedAacClip } from "../fixtures/video/m2-mp4";
 import { box, declareAvcSize, h264Aac, payload, retimeClip } from "../fixtures/video/mp4-boxes";
 import { startStudio } from "./built-studio";
 import {
@@ -59,8 +59,10 @@ async function miniReferences(page: Page, origin: string) {
 	return page.getByRole("checkbox", { name: "Use local MP4 files" });
 }
 
-test("M1b production offers silent Standard MP4 and refuses AAC and Mini", async ({ page }) => {
-	test.skip(!!build, "Exercise the production hold on the ordinary build.");
+test("M2 production offers optional AAC-LC on Standard and refuses malformed audio and Mini", async ({
+	page,
+}) => {
+	test.skip(!!build, "Check Standard audio support and the Mini hold on the ordinary build.");
 	const directory = await createOwnerDirectory();
 	const fixture = startProviderFixtures();
 	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
@@ -69,7 +71,9 @@ test("M1b production offers silent Standard MP4 and refuses AAC and Mini", async
 		const { origin } = server.origin;
 		await claimOwner(page, server, crypto.randomUUID());
 		await edit(page, origin);
-		await expect(page.getByLabel("Attach MP4")).toHaveAccessibleDescription(/without audio/);
+		await expect(page.getByLabel("Attach MP4")).toHaveAccessibleDescription(
+			/with optional AAC-LC audio/,
+		);
 		await expect(page.getByRole("textbox", { name: "Source clip" })).toBeVisible();
 		const path = `${origin}/video/files/${crypto.randomUUID()}/video`;
 		const headers = {
@@ -78,9 +82,9 @@ test("M1b production offers silent Standard MP4 and refuses AAC and Mini", async
 			"x-siluet-stage-generation": "1",
 		};
 		const owner = ownerRequest(page);
-		const audio = await owner.post(path, { headers, data: m2Clip() });
+		const audio = await owner.post(path, { headers, data: unsupportedAacClip() });
 		expect(audio.status()).toBe(422);
-		expect((await audio.json()).error).toContain("without audio");
+		expect((await audio.json()).error).toContain("AAC-LC");
 		await expect(await miniReferences(page, origin)).toHaveCount(0);
 		const miniStage = await owner.post(path, {
 			headers: { ...headers, "x-siluet-mini-mp4": "1" },
@@ -100,7 +104,7 @@ test("M1b production offers silent Standard MP4 and refuses AAC and Mini", async
 test("G11d production refuses Flash staging and public Queue with fresh access and all consents", async ({
 	page,
 }) => {
-	test.skip(!!build, "Exercise the production hold on the ordinary build.");
+	test.skip(!!build, "Check the Flash hold on the ordinary build.");
 	const directory = await createOwnerDirectory();
 	const fixture = mp4Fixture(m1Clip(), flashModel);
 	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
@@ -248,7 +252,7 @@ for (const scenario of [
 	{
 		source: "aac",
 		seconds: 4,
-		journey: "M2 fixture MP4 cleaned with AAC-LC and Generate audio off",
+		journey: "M2 MP4 cleaned with AAC-LC and Generate audio off",
 	},
 ] as const) {
 	const { source, seconds, journey } = scenario;
@@ -259,7 +263,10 @@ for (const scenario of [
 	const audio = source === "aac";
 	const generateAudio = !audio && flashWidth !== 320;
 	test(`${journey} reaches verified Save and reopens offline`, async ({ page }) => {
-		test.skip(!build && (!!flashWidth || audio), "Wider profiles require the isolated MP4 build.");
+		test.skip(
+			!!build !== !!flashWidth,
+			"Exercise Standard in production and Flash in the isolated build.",
+		);
 		test.setTimeout(120_000);
 		const root = await createOwnerDirectory();
 		const directory = join(root, "studio");
