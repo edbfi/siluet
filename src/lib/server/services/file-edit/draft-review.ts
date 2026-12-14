@@ -119,6 +119,10 @@ export type FileScope = OwnerScope & {
 	pending?: PendingReview;
 	whenReady?: string;
 };
+export function accepted(scope: FileScope): AcceptedComposer | undefined {
+	return scope.batch && "terms" in scope.batch ? scope.batch : undefined;
+}
+
 export type FileIntent = {
 	key: InventoryKey;
 	contract: string | null;
