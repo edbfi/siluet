@@ -25,7 +25,7 @@ import type {
 } from "../../../../src/lib/shared/media-catalog/schema";
 import pageReviews from "../../sources/page-reviews.json";
 import type catalog from "../../sources/poyo-ecfa180.json";
-import openapi from "../../sources/poyo-openapi-2026-12-13.json";
+import openapi from "../../sources/poyo-openapi-2026-12-14.json";
 
 type Entry = (typeof catalog.entries)[number];
 

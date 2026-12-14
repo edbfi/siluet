@@ -91,7 +91,7 @@ test("the OpenAPI projection holds the full manifest and only in-scope inputs", 
 	);
 	// The SHA-256 of the `sha256  path` list in index order, as the inventory records it.
 	expect(projection.manifestSha256).toBe(
-		"816376af61cbaf153d852373d31a9642cb37bdbe977440f9cd7ff3b28369be1c",
+		"be0d4d6430b03afdc4e142c1f7b92e9e6289e8680852c666a86be1269f9a6031",
 	);
 	const scope = openApiScope(catalogFile);
 	const models = Object.keys(projection.models);

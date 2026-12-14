@@ -12,7 +12,7 @@ import type { Schema } from "../../../../src/lib/shared/media-catalog/schema";
 import { referenceOperations } from "../../../../src/lib/shared/video-studio/poyo-references";
 import type { DerivedRow } from "../../derived-row";
 import catalog from "../../sources/poyo-ecfa180.json";
-import openapi from "../../sources/poyo-openapi-2026-12-13.json";
+import openapi from "../../sources/poyo-openapi-2026-12-14.json";
 import { videoReferenceWire } from "./references";
 import type { RowSources } from "./row-sources";
 import { ownDeclaration, quoted } from "./schema-fields";
