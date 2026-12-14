@@ -48,7 +48,7 @@ function command(directory: string) {
 	};
 	return { child, term, wait, output: () => output, prior };
 }
-for (const version of [undefined, "v3"] as const)
+for (const version of [undefined, "v3", "v10"] as const)
 	test(`stopped-service recovery gives recreation guidance before prompting on a ${version ?? "bare-UUID"} development database`, async () => {
 		const directory = await createOwnerDirectory();
 		try {

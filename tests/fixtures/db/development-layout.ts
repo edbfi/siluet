@@ -57,6 +57,12 @@ export const developmentLayouts = [
 		omitted: [],
 		fingerprint: "9434cf74757b6e48ba8ea187312f8925d8fd9b67cd6e71cf9631cb01b435b479",
 	},
+	{
+		name: "Shared draft uploads",
+		version: 10,
+		omitted: [],
+		fingerprint: "453aad98ff66b88543e519e92fe121d0799c3215ed57832608bbb99a89f107a6",
+	},
 ];
 
 export async function createDevelopmentLayout(
@@ -80,8 +86,14 @@ export async function createDevelopmentLayout(
 	try {
 		const db = drizzle({ client });
 		for (const entry of ddl) {
-			if (entry.name.startsWith("draft_") || layout.omitted.includes(entry.name)) continue;
-			let statement = entry.sql.replace("version=10", `version=${layout.version}`);
+			if (
+				entry.name.startsWith("gallery_original") ||
+				entry.name.startsWith("draft_overview_gallery_original_") ||
+				(layout.version < 10 && entry.name.startsWith("draft_")) ||
+				layout.omitted.includes(entry.name)
+			)
+				continue;
+			let statement = entry.sql.replace("version=11", `version=${layout.version}`);
 			if (layout.version < 9)
 				statement = statement
 					.replace(
