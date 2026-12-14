@@ -22,20 +22,15 @@ import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
 import { submitRetryAt } from "../queue/submit-gate";
 import type { createDraftBatches } from "./draft-batches";
 import { draftIdentity, type ResolvedDraft } from "./draft-identity";
+import { fileProviders } from "./file-providers";
 import { flashMp4Profile, measuredClip } from "./local-mp4";
 import { receiptUse } from "./receipt";
 import type { FileDispatch } from "./request";
 import { fileSendBoundary, recordEditCooldown } from "./send-boundary";
-import {
-	fileSubmitEndpoint,
-	matchesSourceUpload,
-	sendFileEdit,
-	sendFileVideo,
-	sendToapisFileVideo,
-} from "./transfer";
+import { matchesSourceUpload } from "./source-upload";
+import { buildFileSubmission, type FileSenders, type FileSubmission } from "./submission";
 
 type Batches = Pick<ReturnType<typeof createDraftBatches>, "read">;
-type Request = NonNullable<ReturnType<FileDispatch["build"]>>;
 type State = NonNullable<Awaited<ReturnType<typeof draftHandoffState>>>;
 type Stop = Parameters<typeof stopDraftHandoff>[4];
 export type DraftHandoff = {
@@ -92,7 +87,7 @@ function fill(
 	state: State,
 	batches: Batches,
 	now: number,
-): Stop | { request: Request; urls: string[] } {
+): Stop | (FileSubmission & { urls: string[] }) {
 	if (state.key_changed) return { reason: "key-changed" };
 	const { provider } = draft;
 	const identity = draftIdentity(draft);
@@ -170,16 +165,13 @@ function fill(
 		seen.set(url, first);
 		urls[position - 1] = url;
 	}
-	const request = live.build(urls);
-	const endpoint = fileSubmitEndpoint(provider, live.video);
+	const submission = buildFileSubmission(provider, live, urls);
+	if (!submission) return unusable;
+	const { request } = submission;
 	if (
-		!request ||
-		!endpoint ||
-		request.url !== endpoint ||
-		draft.route !== `POST ${new URL(endpoint).pathname}` ||
+		draft.route !== `POST ${new URL(request.url).pathname}` ||
 		request.body.model !== draft.model ||
-		state.business_id !== ("business" in request ? request.business : null) ||
-		"method" in request !== (live.video === undefined)
+		state.business_id !== ("business" in request ? request.business : null)
 	)
 		return unusable;
 	const fields = "input" in request.body ? request.body.input : request.body;
@@ -214,7 +206,7 @@ function fill(
 		);
 		if (!expected || canonicalJson(request.body) !== canonicalJson(expected.body)) return unusable;
 	}
-	return { request, urls };
+	return { ...submission, urls };
 }
 
 /** Run only for members with settled copies. The runtime keeps the captured key
@@ -225,18 +217,13 @@ export function createDraftHandoff(
 	batches: Batches,
 	{
 		pin = pinFilePost,
-		edit = sendFileEdit,
-		video = sendFileVideo,
-		toapisVideo = sendToapisFileVideo,
 		now = Date.now,
 		random = Math.random,
 		shutdown,
 		balance,
-	}: {
+		...senders
+	}: FileSenders & {
 		pin?: typeof pinFilePost;
-		edit?: typeof sendFileEdit;
-		video?: typeof sendFileVideo;
-		toapisVideo?: typeof sendToapisFileVideo;
 		now?: () => number;
 		random?: () => number;
 		shutdown?: AbortSignal;
@@ -329,12 +316,7 @@ export function createDraftHandoff(
 			},
 			// Enter the adapter synchronously under the fence. Even a synchronous
 			// throw can lose an acknowledgement and must never reopen the claim.
-			async () =>
-				"business" in request
-					? toapisVideo(key, request, guard.read)
-					: "method" in request
-						? edit(provider, key, request, guard.read)
-						: video(key, request, guard.read),
+			async () => initial.send(key, guard.read, senders),
 			{
 				check: guard.check,
 				undo: async (tx, time) => {
@@ -358,7 +340,7 @@ export function createDraftHandoff(
 			job,
 			result,
 			now(),
-			provider === "poyo" ? 2000 : 5000,
+			fileProviders[provider].initialWait,
 			until,
 			owner,
 		);

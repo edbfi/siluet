@@ -8,22 +8,19 @@ import {
 import { type ImageJob, imageJobStore } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
 import { guardFilePost, pinFilePost } from "../../providers/file-post";
+import type { Submission } from "../../providers/image-job";
 import { createPoyoImage } from "../../providers/poyo/image";
 import { pinUploadPost } from "../../providers/upload-post";
 import type { RecordInput } from "../diagnostics/redaction";
 import type { ClaimHandle } from "../media-staging/stages";
 import { submitRetryAt } from "../queue/submit-gate";
+import { fileProviders } from "./file-providers";
 import { receiptUse } from "./receipt";
 import type { FileDispatch } from "./request";
 import { fileSendBoundary, recordEditCooldown } from "./send-boundary";
-import {
-	fileSubmitEndpoint,
-	matchesSourceUpload,
-	sendFileEdit,
-	sendFileVideo,
-	sendToapisFileVideo,
-	uploadFile,
-} from "./transfer";
+import { matchesSourceUpload } from "./source-upload";
+import { buildFileSubmission, type FileSenders } from "./submission";
+import { uploadFile } from "./transfer";
 import {
 	type PinPost,
 	type Sleep,
@@ -71,9 +68,6 @@ export function fileDispatcher(
 	schedule: (job: ImageJob) => void,
 	{
 		upload = uploadFile,
-		edit = sendFileEdit,
-		video = sendFileVideo,
-		toapisVideo = sendToapisFileVideo,
 		balance = createPoyoImage().balance,
 		now = Date.now,
 		random = Math.random,
@@ -82,11 +76,9 @@ export function fileDispatcher(
 		record = (_event: RecordInput) => {},
 		sleep = waitFor,
 		shutdown,
-	}: {
+		...senders
+	}: FileSenders & {
 		upload?: Upload;
-		edit?: typeof sendFileEdit;
-		video?: typeof sendFileVideo;
-		toapisVideo?: typeof sendToapisFileVideo;
 		balance?: (key: string) => Promise<string | null>;
 		now?: () => number;
 		random?: () => number;
@@ -315,16 +307,14 @@ export function fileDispatcher(
 		const urls = live.slots.map((slot, index) =>
 			slot.kind === "url" ? slot.url : (hosted.get(index + 1)?.url ?? ""),
 		);
-		const request = live.build(urls);
-		// A filled request that fails either schema sends nothing; no slot is at fault alone.
-		if (!request || request.url !== fileSubmitEndpoint(provider, live.video))
-			return stop({ stop: "unusable" });
+		const submission = buildFileSubmission(provider, live, urls);
+		if (!submission) return stop({ stop: "unusable" });
 		// A shutdown during the last upload stops before the edit's destination is resolved.
 		if (closing()) return stop({ stop: "interrupted" });
-		const read = await pin(request.url, 30_000).catch(() => null);
+		const read = await pin(submission.request.url, 30_000).catch(() => null);
 		if (!read) return stop({ stop: "destination" });
 		const guard = guardFilePost(read, () => interrupted() ?? expired());
-		const handoff = await fileSendBoundary<Awaited<ReturnType<typeof edit>>, SendStop>(
+		const handoff = await fileSendBoundary<Submission, SendStop>(
 			db,
 			provider,
 			"edit",
@@ -333,12 +323,7 @@ export function fileDispatcher(
 				if (closing() || !(await startFileEdit(tx, id, owner, time)))
 					return { reason: "interrupted" } as const;
 			},
-			() =>
-				live.video === "toapis"
-					? toapisVideo(key, request as Parameters<typeof toapisVideo>[1], guard.read)
-					: live.video
-						? video(key, request as Parameters<typeof video>[1], guard.read)
-						: edit(provider, key, request as Parameters<typeof edit>[2], guard.read),
+			() => submission.send(key, guard.read, senders),
 			{
 				check: guard.check,
 				undo: (tx, time) => undoFileEdit(tx, id, owner, time),
@@ -362,7 +347,7 @@ export function fileDispatcher(
 			id,
 			result,
 			now(),
-			provider === "poyo" ? 2000 : 5000,
+			fileProviders[provider].initialWait,
 			until,
 			owner,
 		);

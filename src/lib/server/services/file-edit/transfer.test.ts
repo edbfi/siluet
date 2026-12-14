@@ -391,3 +391,31 @@ test.each(["audio/wav", "video/mp4"] as const)(
 		expect(result).toMatchObject({ kind: "unknown", sent: false, retry: false });
 	},
 );
+
+test.each(["poyo", "toapis"] as const)(
+	"%s refuses the other provider's upload receipt",
+	async (provider) => {
+		const result = await uploadFile(
+			provider,
+			"fixture",
+			file(1),
+			new Uint8Array(1),
+			async (_url, init) => {
+				await new Response(init.body).bytes();
+				return provider === "toapis"
+					? accepted(1)
+					: Response.json({
+							success: true,
+							code: 200,
+							data: {
+								id: "id",
+								url: "https://storage.example.org/ref",
+								size: 1,
+								mime_type: "image/png",
+							},
+						});
+			},
+		);
+		expect(result).toMatchObject({ kind: "unknown", reason: "contradictory", retry: false });
+	},
+);

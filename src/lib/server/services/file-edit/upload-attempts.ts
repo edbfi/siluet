@@ -28,8 +28,9 @@ import { unsafeUploadText } from "../diagnostics/links";
 import type { RecordInput } from "../diagnostics/redaction";
 import { ChangedStage, type StageChunks } from "../media-staging/stage-readers";
 import type { draftAttempts } from "./draft-attempts";
+import { uploadEndpoint } from "./file-providers";
 import { fileSendBoundary } from "./send-boundary";
-import { type UploadProgress, uploadEndpoint } from "./transfer";
+import type { UploadProgress } from "./transfer";
 import {
 	backoffMs,
 	fileCapMs,

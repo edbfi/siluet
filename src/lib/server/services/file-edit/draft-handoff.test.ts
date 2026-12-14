@@ -24,7 +24,7 @@ import { miniWavSend, parseMiniWav, resolveMiniWav } from "./mini-wav";
 import type { Receipt } from "./numbered-copies";
 import type { FileDispatch } from "./request";
 import { orderedBody, parsedRequest } from "./request.fixture";
-import { sendFileEdit } from "./transfer";
+import { sendFileEdit } from "./submission";
 
 const owner = "runtime";
 const scope = { owner: "owner", session: "session", composer: "studio", revision: 1 };

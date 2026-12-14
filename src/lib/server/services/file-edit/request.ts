@@ -22,9 +22,10 @@ import {
 import { isH3LocalReference } from "../../../shared/video-studio/h3-local-references";
 import { isRecord } from "../../providers/connection-check";
 import type { ReviewedImageRequest } from "../../providers/image-job";
+import type { VideoFileRequest } from "../../providers/poyo/file-edit";
+import type { ToapisFileVideoRequest } from "../../providers/toapis/file-edit";
 import { derivedShape } from "../queue/derived";
 import { parseQueueRequest } from "../queue/request";
-import type { ToapisFileVideoRequest, VideoFileRequest } from "./transfer";
 import { parseVideoFrameFiles, type StagedVideoRequest } from "./video-frames";
 import { parseVideoReferenceFiles } from "./video-references";
 

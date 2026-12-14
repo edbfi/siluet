@@ -17,7 +17,8 @@ import { fileDispatcher } from "./dispatch";
 import type { FileRequest } from "./request";
 import { orderedBody, parsedRequest } from "./request.fixture";
 import { heldBytes } from "./stages.fixture";
-import { sendFileEdit, uploadFile } from "./transfer";
+import { sendFileEdit } from "./submission";
+import { uploadFile } from "./transfer";
 import { createUploadProgress } from "./upload-progress";
 
 async function claimedFile(

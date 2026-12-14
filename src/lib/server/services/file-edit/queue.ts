@@ -1,51 +1,24 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { allowsBriaGif, singleFrameGifProfile } from "../../../shared/image-studio/bria-gif";
 import { derivedWording } from "../../../shared/image-studio/catalog-review";
 import {
-	buildDerivedFor,
-	derivedPricedInput,
-	fillTemplate,
-	ratioFor,
-	referenceFileByteLimit,
-	referenceFileShapeError,
-	validateDerivedDraft,
-} from "../../../shared/image-studio/derived";
-import type { DerivedWording } from "../../../shared/image-studio/derived-review";
-import {
-	type DisclosedFile,
 	fileByteLimit,
 	fileDisclosure,
 	fileUploadRoutes,
 	neutralFilename,
 	retryStatement,
-	slotPlaceholder,
 } from "../../../shared/image-studio/file-edit";
-import {
-	isBriaWebpKey,
-	isQwenWebpKey,
-	qwenWebpProfile,
-	withinQwenWebpDimensions,
-} from "../../../shared/image-studio/local-webp";
 import { localReferenceLimit } from "../../../shared/image-studio/references";
-import { createImageReview, redactPrompt } from "../../../shared/image-studio/review";
+import { redactPrompt } from "../../../shared/image-studio/review";
 import { estimateReviewPrice, reviewPriceExpiry } from "../../../shared/image-studio/review-price";
-import { seedreamEligibilityNote } from "../../../shared/image-studio/seedream-options";
-import { billedTierOf } from "../../../shared/media-catalog/billed-tier";
 import { filteringFields, queueEvidenceProblem } from "../../../shared/media-catalog/filtering";
-import { expectedImageType } from "../../../shared/media-catalog/formats";
 import { modelLabel } from "../../../shared/media-catalog/model-name";
-import type {
-	ContractedImageRow,
-	QueueReferences,
-	ReadQueueRow,
-} from "../../../shared/media-catalog/queue-row";
+import type { QueueReferences } from "../../../shared/media-catalog/queue-row";
 import {
 	flashEditOperation,
 	seedanceEditOperation,
 	seedreamRoutes,
 } from "../../../shared/media-catalog/registry";
-import { seedream55Page } from "../../../shared/media-catalog/toapis/seedream-5.5";
 import {
 	miniImageAudioKey,
 	miniLocalFrameKey,
@@ -53,11 +26,7 @@ import {
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import type { StagedMediaDescriptor } from "../../../shared/media-staging/descriptor";
-import {
-	maxLocalWebpBytes,
-	maxMp4SentBytes,
-	maxWavSentBytes,
-} from "../../../shared/media-staging/limits";
+import { maxMp4SentBytes, maxWavSentBytes } from "../../../shared/media-staging/limits";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import type { PriceEstimate } from "../../../shared/pricing/estimate";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
@@ -95,7 +64,6 @@ import { imagePollWindowMs, videoClaimWindowMs } from "../../db/poll-windows";
 import { type PromptStorage, readPromptStorageIn } from "../../db/prompt-storage";
 import { submitCooldown } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
-import type { ImageContracts } from "../../providers/poyo/image-contracts";
 import { type ReviewManualPins, reviewManualTerms } from "../../providers/poyo/review-manuals";
 import {
 	measuredFlashEvidence,
@@ -105,9 +73,7 @@ import {
 import { toapisAudioUploadUrl, toapisVideoUploadUrl } from "../../providers/toapis/upload";
 import { recordCopyLine } from "../diagnostics/copy-events";
 import type { RecordInput } from "../diagnostics/redaction";
-import { withinGifDimensions } from "../media-cleanup/gif";
 import { cleanupRules } from "../media-cleanup/rules";
-import { withinWebpDimensions } from "../media-cleanup/webp";
 import { type FileStages, StageError, type StageMode } from "../media-staging/stages";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { PromptClaims } from "../prompts/claims";
@@ -123,21 +89,12 @@ import {
 	d4Blocked,
 	requiresAcknowledgement,
 } from "../queue/acknowledgement";
+import { flashEditRevision, toapisVideoJobContract, videoJobContract } from "../queue/contract";
 import {
-	derivedImageCount,
-	derivedImageFormat,
-	flashEditRevision,
-	imageJobContract,
-	orderedSetFor,
-	toapisVideoJobContract,
-	videoJobContract,
-} from "../queue/contract";
-import {
-	type DerivedRequest,
 	type DerivedRows,
 	derivedImageContract,
 	derivedRows,
-	validDerivedBody,
+	type ImageContracts,
 } from "../queue/derived";
 import {
 	type DerivedVideoRows,
@@ -145,7 +102,6 @@ import {
 	resolveDerivedVideo,
 	statements,
 } from "../queue/derived-video";
-import { positionedContractFor } from "../queue/positioned-contract";
 import { closedAbsentProblem } from "../queue/video";
 import {
 	type Acceptance,
@@ -174,6 +130,15 @@ import {
 	fileDraft,
 	slotModes,
 } from "./draft-review";
+import {
+	recordPendingReference,
+	renewedReferences,
+	shapeRefusal,
+	uploadRefusal,
+} from "./image/references";
+import { resolveImage } from "./image/resolution";
+import { imageReviewBinding } from "./image/review-binding";
+import { derivedIntent, derivedSend, imageClaim, seedreamIntent } from "./image/submission";
 import {
 	clipDisclosure,
 	flashMp4Profile,
@@ -215,6 +180,7 @@ import {
 import type { DraftTerms } from "./numbered-copies";
 import { reviewStages } from "./pending";
 import type { DerivedFileRequest, FileDispatch, FileRequest } from "./request";
+import { matchesCleaning, type StagedFiles, sizeRefusal } from "./staged-files";
 import {
 	type DerivedVideoFileRequest,
 	frameDisclosure,
@@ -265,8 +231,8 @@ type Answer =
 	| typeof unavailable
 	| ReturnType<typeof stale>
 	| { error: "cooldown"; until: number }
-	| NonNullable<ReturnType<typeof uploads>>
-	| NonNullable<ReturnType<typeof limit>>
+	| NonNullable<ReturnType<typeof uploadRefusal>>
+	| NonNullable<ReturnType<typeof sizeRefusal>>
 	| NonNullable<ReturnType<typeof shapeRefusal>>
 	| typeof unqualifiedLocalFrames
 	| NonNullable<ReturnType<typeof frameShapeAnswer>>;
@@ -315,163 +281,13 @@ export type FileQueueOptions = {
 
 const inventoryOrigin = seedreamRoutes.toapis.origin;
 
-type StagedFiles = { files: readonly { position: number; stage: StagedMediaDescriptor }[] };
 type MiniFileRequest = DerivedVideoFileRequest | MiniWavRequest | MiniMp4Request;
 type VideoFileRequest = StagedVideoRequest | MiniWavRequest | LocalMp4Request | MiniMp4Request;
-const hasWebp = ({ files }: StagedFiles) => files.some(({ stage }) => stage.mime === "image/webp");
-const hasGif = ({ files }: StagedFiles) => files.some(({ stage }) => stage.mime === "image/gif");
 type Provider = FileRequest["input"]["provider"];
-
-/** A staged copy agrees with the setting: cleaned while cleaning is on, original while off. */
-const agrees = (setting: CleaningSetting, live: StagedFiles) =>
-	live.files.every(({ stage }) => setting.enabled === (stage.transform !== "original"));
 
 /** D4 blocks the row. File Reviews bind no D4 wording yet, so only a declared row can queue. */
 const filteringBlocked = (live: FileRequest) =>
 	queueEvidenceProblem(live.entry.evidence, live.input.provider) !== null;
-
-/**
- * Only the queueing D4 states queue, as the projection's gate says, and a derived file Review
- * binds its row's D4 wording: the disclosure of an open-absent row, the acknowledgement of a
- * closed-absent one.
- */
-const derivedBlocked = (row: ReadQueueRow, bound: DerivedWording) =>
-	d4Blocked(row.d4, bound.d4, row.key.provider);
-
-/**
- * Each slot as the request template types it: a public URL, or a staged image to upload. A draft
- * with guides also names each slot's wire (`image_urls[0]`, `reference_image_urls[k]`); every
- * other draft binds what it bound before.
- */
-const typedSlots = (live: Pick<DerivedFileRequest, "slots" | "draft">) => {
-	const own = live.draft.references?.length ?? 0;
-	const named = live.draft.guides !== undefined;
-	return live.slots.map((slot, index) => ({
-		position: index + 1,
-		...(named && {
-			wire: index < own ? `image_urls[${index}]` : `reference_image_urls[${index - own}]`,
-		}),
-		...(slot.kind === "url" ? { kind: "url" } : { kind: "staged image", mime: slot.stage.mime }),
-	}));
-};
-
-/** A second-role row's role counts for the stored contract, 0 guides included (G6b). */
-const roleCounts = (row: ReadQueueRow, live: DerivedFileRequest) =>
-	row.guides
-		? { references: live.draft.references?.length ?? 0, guides: live.draft.guides?.length ?? 0 }
-		: undefined;
-
-/**
- * A derived file request's current row, schemas and template, or null when the row is gone or
- * no longer accepts the draft: the shared validation, then both pinned schemas, no defaults.
- */
-function resolveFile(live: DerivedFileRequest, rows: DerivedRows, contracts: ImageContracts) {
-	if (
-		hasWebp(live) &&
-		(live.slots.length !== 1 || !(isBriaWebpKey(live.key) || isQwenWebpKey(live.key)))
-	)
-		return null;
-	if (
-		live.files.some(
-			({ stage }) =>
-				stage.mime === "image/gif" && !allowsBriaGif(live.key, stage.size, live.slots.length),
-		)
-	)
-		return null;
-	const found = rows.row(live.key);
-	const schemas = rows.schemas(live.key);
-	const contract = contracts(live.key);
-	if (!found || !schemas || !contract) return null;
-	const row: ContractedImageRow = { ...found, contract };
-	const validated = validateDerivedDraft(row, live.draft);
-	if (!validated.ok) return null;
-	const template = buildDerivedFor(row, validated.draft);
-	// `options` are the reviewed values, with any count validation supplied, for the saved draft.
-	return validDerivedBody(live.key, schemas, template)
-		? { row, schemas, template, options: validated.draft.options }
-		: null;
-}
-
-/**
- * The dispatcher's send for a derived template: each upload's URL in its slot, then both
- * schemas again before the POST. A receipt is checked in its own slot before it is stored.
- */
-function derivedSend(
-	live: DerivedFileRequest,
-	schemas: NonNullable<ReturnType<DerivedRows["schemas"]>>,
-	template: DerivedRequest,
-): FileDispatch {
-	const filled = (uploaded: (position: number) => string) => {
-		const request = fillTemplate(
-			template,
-			Object.fromEntries(live.files.map(({ position }) => [position, uploaded(position)])),
-		);
-		return request && validDerivedBody(live.key, schemas, request) ? request : null;
-	};
-	return {
-		input: live.input,
-		slots: live.slots,
-		files: live.files,
-		build: (urls) => filled((position) => urls[position - 1]),
-		accepts: (current, url) =>
-			filled((position) => (position === current ? url : slotPlaceholder(position))) !== null,
-	};
-}
-
-/**
- * More local files than the provider uploads in one request, refused before any token, row,
- * stage or upload is read. `claimFileSlots` never stored more, so no claimed job loses its replay.
- */
-function uploads(live: DerivedFileRequest) {
-	const { provider } = live.input;
-	const files = live.files.length;
-	const limit = localReferenceLimit(provider);
-	return files > limit ? ({ error: "uploads", provider, files, limit } as const) : null;
-}
-
-const slotByteLimit = (configured: number, mime: StagedMediaDescriptor["mime"]) => {
-	if (mime === "video/mp4") return maxMp4SentBytes;
-	if (mime === "audio/wav") return maxWavSentBytes;
-	return mime === "image/webp" ? Math.min(configured, maxLocalWebpBytes) : configured;
-};
-
-/** The first file slot over its effective byte limit, refused before anything is sent. */
-function limit(
-	live: StagedFiles & { input: { provider: Provider } },
-	references?: QueueReferences,
-) {
-	const provider = live.input.provider;
-	const configured = referenceFileByteLimit(provider, references);
-	const over = live.files.find(({ stage }) => stage.size > slotByteLimit(configured, stage.mime));
-	return over
-		? ({
-				error: "limit",
-				provider,
-				limit: slotByteLimit(configured, over.stage.mime),
-				size: over.stage.size,
-				position: over.position,
-			} as const)
-		: null;
-}
-
-/** Only the stage registry knows a file's prepared dimensions. Public links have no stage. */
-function shapeRefusal(
-	live: StagedFiles,
-	modes: readonly StageMode[],
-	references: QueueReferences | undefined,
-	key: InventoryKey,
-	pending?: ReadonlySet<string>,
-) {
-	const index = modes.findIndex(
-		(mode, index) =>
-			!pending?.has(live.files[index].stage.handle) &&
-			(referenceFileShapeError(references, mode) ||
-				(live.files[index].stage.mime === "image/webp" &&
-					!(isQwenWebpKey(key) ? withinQwenWebpDimensions(mode) : withinWebpDimensions(mode))) ||
-				(live.files[index].stage.mime === "image/gif" && !withinGifDimensions(mode))),
-	);
-	return index === -1 ? null : { error: "invalid" as const, position: live.files[index].position };
-}
 
 export async function createFileQueue(
 	db: Installation,
@@ -513,6 +329,13 @@ export async function createFileQueue(
 	const pendingTokens = provisionalTokens(mac, now);
 	// Only one coordinator may grant uploads against this runtime's provider slots.
 	const drafts = typeof dispatch === "function" ? undefined : dispatch;
+	const { imageSignature, seedreamTerms, derivedTerms } = imageReviewBinding(
+		mac,
+		now,
+		disclose,
+		!!drafts,
+		manualPins,
+	);
 	const reviewBatch = drafts && draftReview(drafts.batches, mac);
 	const claims = drafts && createDraftClaims(db, stages, nonce, drafts.batches, now);
 	const draftLine =
@@ -614,215 +437,6 @@ export async function createFileQueue(
 			batch: result.batch,
 		};
 	}
-	const signature = (id: string, terms: string, scope: FileScope, live: FileRequest) =>
-		mac(
-			"file-review-v3",
-			id,
-			terms,
-			scope.owner,
-			scope.session,
-			signedSlots(live.slots),
-			live.draft,
-			live.request,
-			1,
-			0,
-		);
-	/**
-	 * derived-file-review-v1 signs what a derived submit carries, so a claimed Review replays
-	 * without its row: the ordered slots, the operation key and the draft as submitted.
-	 */
-	const derivedSignature = (
-		id: string,
-		terms: string,
-		scope: FileScope,
-		live: DerivedFileRequest,
-	) =>
-		mac(
-			"derived-file-review-v1",
-			id,
-			terms,
-			scope.owner,
-			scope.session,
-			signedSlots(live.slots),
-			live.key,
-			live.draft,
-			1,
-			0,
-		);
-	/**
-	 * The terms a file Review binds: the setting and its revision, every slot's rules and
-	 * preparation, the disclosure, the price, each upload's wire and a ToAPIs key's access
-	 * evidence. Files whose mode disagrees with the setting have none.
-	 */
-	function termsFor(
-		live: FileRequest,
-		revision: number,
-		feeds: Awaited<ReturnType<typeof loadFeeds>>,
-		setting: CleaningSetting,
-		modes: readonly StageMode[],
-		access: ModelAccess | null,
-	) {
-		if (!agrees(setting, live)) return null;
-		const provider = live.input.provider;
-		const { pricing, framing } = createImageReview(live.input, live.request);
-		const quote = estimateReviewPrice(feeds, pricing, { count: 1, retryLimit: 0 }, now());
-		const files: DisclosedFile[] = live.files.map(({ position, stage }, index) => ({
-			position,
-			transform: stage.transform,
-			rotated: stage.transform === "original" && modes[index].rotated,
-		}));
-		const price = quote.status === "unknown" ? "unknown" : "estimate";
-		const describe = (input: readonly DisclosedFile[]) =>
-			disclose(
-				provider,
-				input,
-				price,
-				undefined,
-				undefined,
-				modelLabel({ provider, model: live.input.model, operation: null }),
-				!!drafts,
-			);
-		const disclosure = describe(files);
-		const cleaned = () => describe(files.map((file) => ({ ...file, transform: "none" })));
-		const requiresConsent = provider === "toapis" || quote.status === "unknown";
-		return {
-			quote,
-			disclosure,
-			requiresConsent,
-			acceptance: {
-				cleaned,
-				feeds,
-				rate: pricing.model,
-				wording: provider === "toapis" ? [seedreamEligibilityNote, framing] : framing,
-			},
-			terms: mac(
-				"file-disclosure-v3",
-				live.files.map(({ position, stage }) => [
-					position,
-					stage.transform === "original" ? cleanupRules.original : cleanupRules.cleaned,
-					neutralFilename(stage.mime),
-				]),
-				{ enabled: setting.enabled, revision: setting.revision },
-				revision,
-				disclosure,
-				quote,
-				feeds[provider] ?? null,
-				fileByteLimit[provider],
-				["POST", fileUploadRoutes[provider], "Bearer", "multipart/form-data", "file", "default"],
-				requiresConsent,
-				...(access ? [accessBinding(access)] : []),
-				...(provider === "toapis" ? [seedreamEligibilityNote, seedream55Page.markdownSha256] : []),
-				...(framing ? [framing] : []),
-			),
-		};
-	}
-	/**
-	 * derived-file-terms-v1 binds the request template with its typed slots, the row's contract
-	 * digest and every bound statement, the upload disclosure, the setting and its revision,
-	 * each slot's preparation, the upload wire, the quote with its feed and price basis, and a
-	 * set's Save contract.
-	 */
-	function derivedTermsFor(
-		live: DerivedFileRequest,
-		resolved: { row: ReadQueueRow; template: DerivedRequest },
-		bound: DerivedWording,
-		revision: number,
-		feeds: PricingFeeds,
-		setting: CleaningSetting,
-		modes: readonly StageMode[],
-		access: ModelAccess | null,
-	) {
-		if (!agrees(setting, live)) return null;
-		const provider = live.input.provider;
-		const quote = estimateDerivedPrice(
-			feeds,
-			resolved.row,
-			derivedPricedInput(resolved.template),
-			now(),
-		);
-		const files: DisclosedFile[] = live.files.map(({ position, stage }, index) => ({
-			position,
-			transform: stage.transform,
-			rotated: stage.transform === "original" && modes[index].rotated,
-			mime: stage.mime,
-		}));
-		// A second-role row names each slot by role in its bound disclosure (G6b). The edit's own
-		// price is an estimate once a known rate or a published maximum quotes it.
-		const price = quote.status === "unknown" ? "unknown" : "estimate";
-		const describe = (input: readonly DisclosedFile[]) =>
-			disclose(
-				provider,
-				input,
-				price,
-				roleCounts(resolved.row, live),
-				undefined,
-				modelLabel(live.key),
-				!!drafts,
-			);
-		const disclosure = describe(files);
-		const cleaned = () => describe(files.map((file) => ({ ...file, transform: "none" })));
-		const requiresConsent = provider === "toapis" || quote.status === "unknown";
-		// A set's Save contract (v2) follows from the key and the count; Review binds it too.
-		const positioned = positionedContractFor(resolved.template);
-		const save =
-			positioned ??
-			orderedSetFor(
-				live.key,
-				derivedImageCount(resolved.template),
-				expectedImageType(derivedImageFormat(resolved.template), live.key)?.type ?? null,
-			);
-		const configured = referenceFileByteLimit(provider, resolved.row.references);
-		return {
-			quote,
-			disclosure,
-			requiresConsent,
-			acceptance: {
-				cleaned,
-				feeds,
-				rate: [resolved.row.rateKey, resolved.row.basis, resolved.row.price],
-				wording: bound,
-				d4: requiresAcknowledgement(resolved.row.d4),
-			},
-			terms: mac(
-				"derived-file-terms-v1",
-				resolved.template.body,
-				typedSlots(live),
-				resolved.row.contract,
-				bound,
-				live.files.map(({ position, stage }, index) => [
-					position,
-					stage.transform === "original" ? cleanupRules.original : cleanupRules.cleaned,
-					neutralFilename(stage.mime),
-					...(stage.mime === "image/webp"
-						? [
-								// The operation's admission profile applies to the verified bytes from
-								// either staging path. Both paths use the same still WebP verifier.
-								...(isQwenWebpKey(live.key)
-									? [qwenWebpProfile, slotByteLimit(configured, stage.mime)]
-									: ["still-webp-v1"]),
-								modes[index].width,
-								modes[index].height,
-							]
-						: stage.mime === "image/gif"
-							? [singleFrameGifProfile, modes[index].width, modes[index].height]
-							: []),
-				]),
-				{ enabled: setting.enabled, revision: setting.revision },
-				revision,
-				disclosure,
-				quote,
-				feeds[provider] ?? null,
-				...(provider === "poyo"
-					? [feeds.poyoBasis ?? null, ...reviewManualTerms(live.key, manualPins)]
-					: []),
-				configured,
-				["POST", fileUploadRoutes[provider], "Bearer", "multipart/form-data", "file", "default"],
-				requiresConsent,
-				...(access ? [accessBinding(access)] : []),
-				...(save ? [save] : []),
-			),
-		};
-	}
 	/**
 	 * The local-frame terms bind the body with its typed frame slots, the row's contract
 	 * digest, Save limit and bound statements, the blockers and the balance-verified record's
@@ -840,7 +454,7 @@ export async function createFileQueue(
 		setting: CleaningSetting,
 		modes: readonly StageMode[],
 	) {
-		if (!agrees(setting, live)) return null;
+		if (!matchesCleaning(setting, live)) return null;
 		const quote = estimateDerivedPrice(feeds, resolved.row, resolved.body.input, now());
 		const requiresConsent = quote.status === "unknown";
 		const describe = (request: StagedVideoRequest) =>
@@ -1038,53 +652,6 @@ export async function createFileQueue(
 			}),
 		};
 	}
-	function seedreamIntent(live: FileRequest): FileIntent {
-		return {
-			key: live.entry.key,
-			contract: null,
-
-			snapshot: () =>
-				bodySnapshot(
-					"image",
-					{
-						provider: live.input.provider,
-						model: live.input.model,
-						operation: live.entry.key.operation,
-					},
-					live.request.body,
-				),
-		};
-	}
-	function derivedIntent(
-		live: DerivedFileRequest,
-		resolved: NonNullable<ReturnType<typeof resolveFile>>,
-	): FileIntent {
-		const positioned = positionedContractFor(resolved.template);
-		return {
-			key: live.key,
-			roles: live.slots.map((_, i) =>
-				i < (live.draft.references?.length ?? 0) ? "reference" : "guide",
-			),
-			contract: positioned
-				? JSON.stringify(positioned)
-				: imageJobContract(
-						resolved.row.key,
-						resolved.row.contract,
-						derivedImageFormat(resolved.template),
-						roleCounts(resolved.row, live),
-						derivedImageCount(resolved.template),
-					),
-
-			snapshot: () =>
-				fieldSnapshot(
-					"image",
-					resolved.row.key,
-					resolved.template.body,
-					resolved.options,
-					resolved.row.fields,
-				),
-		};
-	}
 	async function submitVideoFile(scope: FileScope, live: VideoFileRequest): Promise<Answer> {
 		const match = parseReviewToken(live.token, videoFilePrefix(live));
 		if (!match) return invalid;
@@ -1246,7 +813,7 @@ export async function createFileQueue(
 		if (!resolved) return invalid;
 		const { row, body } = resolved;
 		if (!live.referenceFiles && !row.localFrames) return unqualifiedLocalFrames;
-		const tooLarge = limit(live);
+		const tooLarge = sizeRefusal(live);
 		if (tooLarge) return tooLarge;
 		const tier = shapeTier(row, body.input, live);
 		if (tier === "invalid") return invalid;
@@ -1379,7 +946,7 @@ export async function createFileQueue(
 		access: ModelAccess,
 		pending = false,
 	) {
-		if (!agrees(setting, live)) return null;
+		if (!matchesCleaning(setting, live)) return null;
 		const facts = mode.mp4;
 		const mp4 = live.flash ? flashMp4Profile : standardMp4;
 		const pins = live.flash ? readMeasuredFlashEvidence() : null;
@@ -1557,7 +1124,7 @@ export async function createFileQueue(
 		access: ModelAccess,
 		pending?: ReadonlySet<string>,
 	) {
-		if (!agrees(setting, live)) return null;
+		if (!matchesCleaning(setting, live)) return null;
 		const accessNote = accessLine(access, row.key.model);
 		const wav = "wav" in live;
 		const mode = modes[0];
@@ -1669,7 +1236,7 @@ export async function createFileQueue(
 					? resolveMiniWav(live, videoRows)
 					: resolveMiniFrame(live, videoRows);
 		if (!resolved) return invalid;
-		const tooLarge = limit(live);
+		const tooLarge = sizeRefusal(live);
 		if (tooLarge) return tooLarge;
 		const { row, body } = resolved;
 		const [saved, feeds, setting] = await Promise.all([
@@ -1903,12 +1470,6 @@ export async function createFileQueue(
 		};
 	};
 
-	/** What an image edit claims: each file's stage once, at its own slot. */
-	const imageClaim = (live: StagedFiles) => ({
-		claimed: live.files.map(({ position, stage }) => ({ stage, positions: [position] })),
-		uploads: live.files.map(({ position }) => position),
-	});
-
 	async function admit(scope: FileScope, plan: Admission): Promise<Answer> {
 		const { id, terms, binding, live, lookup, replay } = plan;
 		if (scope.pending) return invalid;
@@ -1942,7 +1503,7 @@ export async function createFileQueue(
 			let storage: PromptStorage | undefined;
 			for (let attempt = 0; attempt < admissions; attempt++) {
 				if (closed) return refuse(closing);
-				const tooLarge = limit(live, plan.references);
+				const tooLarge = sizeRefusal(live, plan.references);
 				if (tooLarge) return refuse(tooLarge);
 				// A ToAPIs video uses its own inventory scope. A Poyo video needs a verified balance.
 				const saved = await credential(
@@ -2287,7 +1848,8 @@ export async function createFileQueue(
 				verifies(r1bReviewSignature(mac, id, terms, scope.owner, scope.session, live))
 				? stale()
 				: invalid;
-		if (!verifies(signedFor(scope, signature(id, terms, scope, live), categories))) return invalid;
+		if (!verifies(signedFor(scope, imageSignature(id, terms, scope, live), categories)))
+			return invalid;
 		const proof = pendingTokens.verify(scope, live.slots, categories);
 		if (proof?.error) return proof;
 		// After a claimed job's replay, before any stage is read or transferred.
@@ -2301,7 +1863,7 @@ export async function createFileQueue(
 			lookup,
 			replay,
 			termsNow: (revision, feeds, setting, modes, access) =>
-				termsFor(live, revision, feeds, setting, modes, access),
+				seedreamTerms(live, revision, feeds, setting, modes, access),
 			...seedreamIntent(live),
 			send: live,
 			...imageClaim(live),
@@ -2309,13 +1871,12 @@ export async function createFileQueue(
 	}
 
 	/**
-	 * A claimed derived Review replays before either signature check, even after a re-pin
-	 * removed its row. Only a new claim resolves the
-	 * current row and validates its template against both schemas, before any stage is claimed:
-	 * a missing row or a narrowed schema is stale with zero uploads.
+	 * Replay a claimed Review even if a re-pin removed its row. Only a new claim resolves
+	 * the current row and validates the template against both schemas. A missing row or
+	 * a narrowed schema makes the Review stale before any stage is claimed.
 	 */
 	async function submitDerived(scope: FileScope, live: DerivedFileRequest): Promise<Answer> {
-		const tooMany = uploads(live);
+		const tooMany = uploadRefusal(live);
 		if (tooMany) return tooMany;
 		const match = parseReviewToken(live.token, "derived-file1");
 		if (!match) return invalid;
@@ -2327,16 +1888,15 @@ export async function createFileQueue(
 		if (
 			!timingSafeEqual(
 				Buffer.from(signed),
-				Buffer.from(signedFor(scope, derivedSignature(id, terms, scope, live), categories)),
+				Buffer.from(signedFor(scope, imageSignature(id, terms, scope, live), categories)),
 			)
 		)
 			return invalid;
 		const proof = pendingTokens.verify(scope, live.slots, categories);
 		if (proof?.error) return proof;
-		const resolved = resolveFile(live, rows, contracts);
+		const resolved = resolveImage(live, rows, contracts, wording);
 		if (!resolved) return stale();
-		const bound = wording(resolved.row, live.draft.options, undefined, hasGif(live));
-		if (derivedBlocked(resolved.row, bound)) return invalid;
+		if (resolved === "blocked") return invalid;
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
 		if (!acknowledgementMatches(live.acknowledgeD4, resolved.row.d4)) return invalid;
 		return admit(scope, {
@@ -2348,22 +1908,20 @@ export async function createFileQueue(
 			lookup,
 			replay,
 			termsNow: (revision, feeds, setting, modes, access) =>
-				derivedTermsFor(live, resolved, bound, revision, feeds, setting, modes, access),
+				derivedTerms(live, resolved, revision, feeds, setting, modes, access),
 			...derivedIntent(live, resolved),
 			references: resolved.row.references,
-			send: derivedSend(live, resolved.schemas, resolved.template),
+			send: derivedSend(live, resolved),
 			...imageClaim(live),
 		});
 	}
 
 	async function reviewDerived(scope: FileScope, live: DerivedFileRequest) {
-		const tooMany = uploads(live);
+		const tooMany = uploadRefusal(live);
 		if (tooMany) return tooMany;
-		const resolved = resolveFile(live, rows, contracts);
-		if (!resolved) return invalid;
-		const bound = wording(resolved.row, live.draft.options, undefined, hasGif(live));
-		if (derivedBlocked(resolved.row, bound)) return invalid;
-		const tooLarge = limit(live, resolved.row.references);
+		const resolved = resolveImage(live, rows, contracts, wording);
+		if (!resolved || resolved === "blocked") return invalid;
+		const tooLarge = sizeRefusal(live, resolved.row.references);
 		if (tooLarge) return tooLarge;
 		const [saved, feeds, setting] = await Promise.all([
 			credential(
@@ -2383,24 +1941,7 @@ export async function createFileQueue(
 		);
 		if ("stale" in result) return stale(result.stale.map((index) => live.files[index].position));
 		const pending = scope.pending;
-		if (pending) {
-			if (
-				live.slots[0]?.kind === "file" &&
-				pending.handles.has(live.slots[0].stage.handle) &&
-				resolved.row.fields.some((field) => {
-					const tier = billedTierOf(field, resolved.options);
-					return tier && "atMost" in tier;
-				})
-			)
-				pending.unresolved.push("price");
-			if (
-				!pending.ratioChosen &&
-				live.slots[0]?.kind === "file" &&
-				pending.handles.has(live.slots[0].stage.handle) &&
-				ratioFor(resolved.row, resolved.options, { width: 1, height: 1 })?.matched
-			)
-				pending.unresolved.push("aspect ratio");
-		}
+		if (pending) recordPendingReference(live, resolved, pending);
 		const badShape = shapeRefusal(
 			live,
 			result.reviewed,
@@ -2413,35 +1954,19 @@ export async function createFileQueue(
 		// owner action that refreshes it. Queue still requires a fresh listing for this key.
 		const evidence =
 			live.input.provider === "toapis"
-				? await toapisAccess(
-						live.key,
-						saved.revision,
-						!scope.pending && !(isQwenWebpKey(live.key) && hasWebp(live)),
-					)
+				? await toapisAccess(live.key, saved.revision, !scope.pending && !resolved.qwenWebp)
 				: null;
-		const files = live.files.map((file, index) => ({
-			...file,
-			stage: result.reviewed[index].descriptor,
-		}));
-		const reviewed: DerivedFileRequest = {
-			...live,
-			files,
-			slots: live.slots.map((slot, index) => {
-				const file = files.find(({ position }) => position === index + 1);
-				return file ? { kind: "file", stage: file.stage } : slot;
-			}),
-		};
-		const terms = derivedTermsFor(
+		const reviewed = renewedReferences(live, result.reviewed);
+		const terms = derivedTerms(
 			reviewed,
 			resolved,
-			bound,
 			saved.revision,
 			feeds,
 			setting,
 			result.reviewed,
 			evidence?.access ?? null,
 		);
-		if (!terms) return stale(files.map(({ position }) => position));
+		if (!terms) return stale(reviewed.files.map(({ position }) => position));
 		const line = evidence && accessLine(evidence.access, live.input.model, evidence.skipped);
 		const id = crypto.randomUUID();
 		return issue(
@@ -2453,16 +1978,16 @@ export async function createFileQueue(
 			result.reviewed,
 			terms,
 			{
-				files: files.map(({ position, stage }) => ({ position, stage })),
+				files: reviewed.files.map(({ position, stage }) => ({ position, stage })),
 				token: [
 					"derived-file1",
 					id,
 					terms.terms,
-					derivedSignature(id, terms.terms, scope, reviewed),
+					imageSignature(id, terms.terms, scope, reviewed),
 				].join("."),
 				quote: terms.quote,
 				editDisclosure: terms.disclosure,
-				wording: bound,
+				wording: resolved.bound,
 				...(line && {
 					access: { state: line.state, text: line.text },
 					blockers: line.queues ? [] : [line.text],
@@ -2482,7 +2007,7 @@ export async function createFileQueue(
 			if (live.version !== 3 || live.replayOnly) return invalid;
 			if (typeof live.token === "string" && live.token.startsWith("file2.")) return invalid;
 			if (filteringBlocked(live)) return invalid;
-			const tooLarge = limit(live);
+			const tooLarge = sizeRefusal(live);
 			if (tooLarge) return tooLarge;
 			const provider = live.input.provider;
 			const pending = scope.pending;
@@ -2512,19 +2037,8 @@ export async function createFileQueue(
 				setting,
 			);
 			if ("stale" in result) return stale(result.stale.map((index) => live.files[index].position));
-			const files = live.files.map((file, index) => ({
-				...file,
-				stage: result.reviewed[index].descriptor,
-			}));
-			const reviewed: FileRequest = {
-				...live,
-				files,
-				slots: live.slots.map((slot, index) => {
-					const file = files.find(({ position }) => position === index + 1);
-					return file ? { kind: "file", stage: file.stage } : slot;
-				}),
-			};
-			const terms = termsFor(
+			const reviewed = renewedReferences(live, result.reviewed);
+			const terms = seedreamTerms(
 				reviewed,
 				saved.revision,
 				feeds,
@@ -2532,7 +2046,7 @@ export async function createFileQueue(
 				result.reviewed,
 				evidence?.access ?? null,
 			);
-			if (!terms) return stale(files.map(({ position }) => position));
+			if (!terms) return stale(reviewed.files.map(({ position }) => position));
 			const line = evidence && accessLine(evidence.access, live.input.model, evidence.skipped);
 			const id = crypto.randomUUID();
 			return issue(
@@ -2544,8 +2058,10 @@ export async function createFileQueue(
 				result.reviewed,
 				terms,
 				{
-					files: files.map(({ position, stage }) => ({ position, stage })),
-					token: ["file3", id, terms.terms, signature(id, terms.terms, scope, reviewed)].join("."),
+					files: reviewed.files.map(({ position, stage }) => ({ position, stage })),
+					token: ["file3", id, terms.terms, imageSignature(id, terms.terms, scope, reviewed)].join(
+						".",
+					),
 					quote: terms.quote,
 					editDisclosure: terms.disclosure,
 					requiresConsent: terms.requiresConsent,

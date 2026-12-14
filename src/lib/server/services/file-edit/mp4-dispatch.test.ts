@@ -28,7 +28,7 @@ import { draftIdentity, type ResolvedDraft } from "./draft-identity";
 import { createDraftLine } from "./draft-line";
 import type { FileDispatch } from "./request";
 import { orderedBody, parsedRequest } from "./request.fixture";
-import { matchesSourceUpload } from "./transfer";
+import { matchesSourceUpload } from "./source-upload";
 import type { PinPost } from "./upload-attempts";
 import { frameHandles, frameUploads } from "./video-frames";
 

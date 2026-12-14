@@ -1,4 +1,4 @@
-// Queue requests for derived Poyo.ai image rows with public URL references only (catalog engine
+// Queue requests for derived image rows with public URL references only (catalog engine
 // spec, "Claims and replay"). Drafts with a local file take the file-edit path. Review resolves
 // the row in the current projection. A submit is parsed structurally
 // and never looks the row up: its signature is checked first, then a claimed Review replays
@@ -24,7 +24,7 @@ import { reviewedRules } from "../../../shared/media-catalog/rules";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
 import { toapisRules } from "../../../shared/media-catalog/toapis/rules";
 import { poyoRateKey } from "../../../shared/pricing/poyo-feed";
-import { type ImageContracts, imageContract } from "../../providers/poyo/image-contracts";
+import { imageContract } from "../../providers/poyo/image-contracts";
 import { poyoLayerAdmission } from "../../providers/poyo/layer-admission";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
 import {
@@ -55,9 +55,21 @@ export type DerivedLiveRequest = {
 	readonly request?: DerivedRequest;
 };
 
+/** Looks up an image row's contract digest by its exact key; tests stand in for a re-pin. */
+export type ImageContracts = (key: QueueKey) => string | undefined;
+
+// Keep each projection's contract and schema readers paired for both URL and local-file edits.
+const imageReaders = {
+	poyo: { contract: imageContract, schemas: queueSchemas },
+	toapis: { contract: toapisImageContract, schemas: toapisSchemas },
+} satisfies Record<
+	QueueKey["provider"],
+	{ contract: ImageContracts; schemas: DerivedRows["schemas"] }
+>;
+
 export const derivedImageContract: ImageContracts = (key) => {
 	if (key.operation === layerOperation) return poyoLayerAdmission(key)?.contract;
-	return key.provider === "poyo" ? imageContract(key) : toapisImageContract(key);
+	return imageReaders[key.provider].contract(key);
 };
 
 /** Where a derived row and its pinned schemas come from: the current projection by default. */
@@ -70,7 +82,7 @@ export const derivedRows: DerivedRows = {
 		key.operation === layerOperation ? poyoLayerAdmission(key)?.row : queueRowFor(key),
 	schemas: (key) => {
 		if (key.operation === layerOperation) return poyoLayerAdmission(key)?.schemas;
-		return key.provider === "toapis" ? toapisSchemas(key) : queueSchemas(key);
+		return imageReaders[key.provider].schemas(key);
 	},
 };
 
