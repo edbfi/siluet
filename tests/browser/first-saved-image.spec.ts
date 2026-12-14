@@ -430,8 +430,9 @@ for (const point of ["before-dispatch", "after-acceptance"] as const) {
 			server = undefined;
 			server = await startStudio(dir, port, false, fixture.env);
 			const count = fixture.requests.length;
-			// Load a fresh document before renewing the session on the restarted server.
+			// Let sign-in finish redirecting before replay starts its own request.
 			await page.goto(`${origin}/sign-in`);
+			await expect(page.getByRole("heading", { name: "Studio home", exact: true })).toBeVisible();
 			ownerRequest(page).reset();
 			const replay = await post("/image/queue", click);
 			expect(replay.status()).toBe(200);

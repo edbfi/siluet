@@ -686,6 +686,7 @@ for (const [provider, outcome, state, message] of [
 				await assertPrivate();
 				await restart();
 				await page.goto(`${origin}/sign-in`);
+				await expect(page.getByRole("heading", { name: "Studio home", exact: true })).toBeVisible();
 				ownerRequest(page).reset();
 				const replay = await post("/image/queue", click);
 				expect(replay.status()).toBe(200);
