@@ -1,0 +1,80 @@
+import type { VideoQueueRow } from "../../../../shared/media-catalog/queue-row";
+import type { toapisVideoRows } from "../../../../shared/media-catalog/toapis-video-rows";
+import { rectangular } from "../../../../shared/video-studio/cells";
+import {
+	seedanceMediaWires,
+	seedanceReferenceKind,
+	seedanceSlotMedium,
+} from "../../../../shared/video-studio/seedance-references";
+
+// https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation
+const model = "seedance-2-mini";
+const page = {
+	accessed: "2026-12-09",
+	sha256: "8159090d1eb1c2edf73506cc587f07d01f020eb92e625ab928a6c98d8b916950",
+};
+
+const miniContract = {
+	page,
+	accountRegion: true,
+	save: { seconds: 15, basis: "provider", quote: "4-15 seconds" },
+	count: null,
+	// The page explicitly documents the platform flag and the last-frame default.
+	fixed: { disable_nsfw: false, return_last_frame: false },
+	d4: { d4: "declared" },
+	formats: ["mp4"],
+	rateKey: model,
+	basis: page.sha256,
+} as const;
+
+export const miniContracts = { [model]: miniContract };
+
+// Each image role is explicit on the pinned page. The shared rows hold their order and choices.
+const roleQuotes = {
+	start: "`first_frame` for first-frame image-to-video",
+	end: "`first_frame` + `last_frame` for first-last-frame video generation",
+} as const;
+
+// A reference row offers its own tiers and ratios; image-and-audio narrows them to one cell.
+const cellsOf = (fields: readonly { wire: string; values?: readonly unknown[] }[]) => {
+	const values = (wire: string) =>
+		(fields.find((field) => field.wire === wire)?.values ?? []) as readonly string[];
+	return rectangular({ aspect_ratio: values("aspect_ratio"), resolution: values("resolution") });
+};
+
+type MediaComposer = Extract<
+	(typeof toapisVideoRows)[number],
+	{ frames: unknown } | { references: unknown }
+>;
+
+export function miniMediaDescriptor(
+	composer: MediaComposer,
+): Omit<VideoQueueRow, "contract"> | undefined {
+	if (composer.key.model !== model) return;
+	const cells = cellsOf(composer.fields);
+	if ("frames" in composer)
+		return {
+			...composer,
+			...miniContract,
+			cells,
+			following: true,
+			frames: composer.frames.map(({ role }, index) => ({
+				role,
+				wire: "image_with_roles",
+				index,
+				quote: roleQuotes[role],
+			})),
+		};
+
+	// A mixed row names its first medium's wire. Each medium keeps its own array.
+	const kind = seedanceReferenceKind(composer.key);
+	if (!kind) return;
+	const medium = seedanceSlotMedium(kind, 1);
+	const { wire, documentedMax } = seedanceMediaWires[medium === "video" ? "video" : "image"];
+	return {
+		...composer,
+		...miniContract,
+		cells,
+		references: { ...composer.references, wire, documentedMax, order: { caveat: true } },
+	};
+}
