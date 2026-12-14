@@ -2,17 +2,19 @@
 // value overrides. Coverage, the queue rows and the verified options share it. It reads no
 // derived rows and imports no deriver at runtime.
 
-import type { VerifiedTiers } from "../../src/lib/shared/media-catalog/largest-output";
 import {
 	type DocumentedTier,
 	documentedTiers,
+	undocumentedTiers,
+} from "../../src/lib/server/providers/poyo/catalog/image/tiers";
+import {
 	type ReviewedFieldExclusion,
 	type ReviewedOverride,
 	reviewedFieldExclusions,
 	reviewedOverrides,
-	reviewedRules,
-	undocumentedTiers,
-} from "../../src/lib/shared/media-catalog/rules";
+} from "../../src/lib/server/providers/poyo/catalog/overrides";
+import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
+import type { VerifiedTiers } from "../../src/lib/shared/media-catalog/largest-output";
 import { bindsTarget, type ReviewedRule } from "../../src/lib/shared/media-catalog/schema";
 import type { DerivedOption, DerivedRow, Domain } from "./derive";
 import pageReviews from "./sources/page-reviews.json";

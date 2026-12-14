@@ -462,7 +462,7 @@ if (import.meta.main) {
 	writeFileSync(reviewsPath, `${compactLists(JSON.stringify(reviews, null, "\t"))}\n`);
 	const write = (file: string, list: unknown[]) =>
 		writeFileSync(
-			new URL(`../../src/lib/shared/media-catalog/${file}`, import.meta.url),
+			new URL(`../../src/lib/server/providers/poyo/catalog/${file}`, import.meta.url),
 			`${JSON.stringify(list, null, "\t")}\n`,
 		);
 	write("video-output-notes.json", notes);

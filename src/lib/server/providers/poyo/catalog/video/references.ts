@@ -1,3 +1,6 @@
+import type { ReferenceNote } from "../references";
+import { seedance2 } from "./schemas";
+
 // Reviewed reference notes for the Poyo.ai video reference modes (G8b; catalog engine spec,
 // "References"). The engine reads no wire name as a role: each row's reference input is
 // typed as ordered image references only through a note bound to its row's schema digest, whose
@@ -5,7 +8,6 @@
 // maximum, its order promise and the prompt's naming hint. A row without a note stays pending
 // ("reference role not quoted"), as the Veo 3.1 rows and Omni Flash are, whose references ride in
 // `image_urls`.
-import type { ReferenceNote } from "./rules";
 
 const docsPage = (slug: string, sha256: string, quote: string) => ({
 	url: `https://docs.poyo.ai/api-manual/video-series/${slug}.md`,
@@ -30,7 +32,6 @@ const note = (
 
 const atImage = { template: "@Image{n}", first: 1 } as const;
 const imageN = { template: "Image {n}", first: 1 } as const;
-const seedance2 = "ee91018138682f3b7193d282ab79ef0365024e94ab4483473a9fedc550119ae0";
 const seedance2Order =
 	"You can reference images in the prompt by order, such as @Image1 or @Image2.";
 const klingOrder = "Reference images, referenced as @Image1, @Image2, and so on, in array order.";

@@ -4,13 +4,13 @@ import { describe, expect, test } from "bun:test";
 import {
 	reviewedFieldExclusions,
 	reviewedOverrides,
-} from "../../src/lib/shared/media-catalog/rules";
-import { validateBody } from "../../src/lib/shared/media-catalog/schema";
+} from "../../src/lib/server/providers/poyo/catalog/overrides";
 import {
 	dispositionBilling,
 	videoDispositions,
-	videoRules,
-} from "../../src/lib/shared/media-catalog/video-rules";
+} from "../../src/lib/server/providers/poyo/catalog/video/dispositions";
+import { videoRules } from "../../src/lib/server/providers/poyo/catalog/video/rules";
+import { validateBody } from "../../src/lib/shared/media-catalog/schema";
 import {
 	cellVerdict,
 	type ExplicitRatio,

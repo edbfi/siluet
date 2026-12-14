@@ -24,7 +24,6 @@ import {
 	type FilteringEvidence,
 } from "../../../shared/media-catalog/filtering";
 import type { ImageQueueRow, QueueKey } from "../../../shared/media-catalog/queue-row";
-import { reviewedRules } from "../../../shared/media-catalog/rules";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
 import { seedream55Page } from "../../../shared/media-catalog/toapis/seedream-5.5";
 import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
@@ -40,6 +39,7 @@ import { decodeToapisPricingFeed } from "../../../shared/pricing/toapis-feed";
 import { type Installation, openInstallation } from "../../db/installation";
 import { providerKeyFilename } from "../../db/provider-key";
 import { providerStore } from "../../db/provider-store";
+import { reviewedRules } from "../../providers/poyo/catalog/rules";
 import { imageContract } from "../../providers/poyo/image-contracts";
 import currentManualPins from "../../providers/poyo/review-manuals.json";
 import { loadBundledPricing } from "../pricing/studio-feeds";

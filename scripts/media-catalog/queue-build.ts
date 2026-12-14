@@ -8,6 +8,8 @@ import {
 	c2Key,
 	c2Projection,
 } from "../../src/lib/server/providers/poyo/c2-qualification";
+import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
+import { videoDispositions } from "../../src/lib/server/providers/poyo/catalog/video/dispositions";
 import {
 	exampleContainerCheckScope,
 	exampleContainerStatement,
@@ -56,9 +58,7 @@ import type {
 	QueueSave,
 	VideoQueueRow,
 } from "../../src/lib/shared/media-catalog/queue-row";
-import { reviewedRules } from "../../src/lib/shared/media-catalog/rules";
 import { type Schema, validateBody } from "../../src/lib/shared/media-catalog/schema";
-import { videoDispositions } from "../../src/lib/shared/media-catalog/video-rules";
 import type { OfferedCells } from "../../src/lib/shared/video-studio/cells";
 import { firstFrameFramingFor } from "../../src/lib/shared/video-studio/first-frame-framing";
 import {

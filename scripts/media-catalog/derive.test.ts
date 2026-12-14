@@ -3,6 +3,19 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { dirname, join, normalize, relative, resolve } from "node:path";
 import ledger from "../../docs/media-catalog.v1.json";
+import { documentedTiers } from "../../src/lib/server/providers/poyo/catalog/image/tiers";
+import { reviewedOverrides } from "../../src/lib/server/providers/poyo/catalog/overrides";
+import {
+	type QualifierDisposition,
+	qualifierDispositions,
+} from "../../src/lib/server/providers/poyo/catalog/qualifiers";
+import {
+	type ReferenceNote,
+	type RoleNote,
+	reviewedReferenceNotes,
+	reviewedRoleNotes,
+} from "../../src/lib/server/providers/poyo/catalog/references";
+import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
 import {
 	galleryImageLimits,
 	galleryProfile,
@@ -13,17 +26,6 @@ import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
 import { d4States } from "../../src/lib/shared/media-catalog/filtering";
 import { poyoQueueRows as queueRows } from "../../src/lib/shared/media-catalog/image-queue";
-import {
-	documentedTiers,
-	type QualifierDisposition,
-	qualifierDispositions,
-	type ReferenceNote,
-	type RoleNote,
-	reviewedOverrides,
-	reviewedReferenceNotes,
-	reviewedRoleNotes,
-	reviewedRules,
-} from "../../src/lib/shared/media-catalog/rules";
 import {
 	type ReviewedRule,
 	type Schema,

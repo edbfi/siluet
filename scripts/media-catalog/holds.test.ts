@@ -1,15 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import ledger from "../../docs/media-catalog.v1.json";
 import {
-	qualifierDispositions,
 	type ReviewedOverride,
 	reviewedOverrides,
-	reviewedRules,
-} from "../../src/lib/shared/media-catalog/rules";
-import {
-	type OverridePage,
-	videoDispositions,
-} from "../../src/lib/shared/media-catalog/video-rules";
+} from "../../src/lib/server/providers/poyo/catalog/overrides";
+import { qualifierDispositions } from "../../src/lib/server/providers/poyo/catalog/qualifiers";
+import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
+import { videoDispositions } from "../../src/lib/server/providers/poyo/catalog/video/dispositions";
+import type { OverridePage } from "../../src/lib/server/providers/poyo/catalog/video/exclusions";
 import { coverage, keyReasons } from "./coverage";
 import {
 	type CatalogEntry,

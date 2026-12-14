@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
 import { slotPlaceholder } from "../../src/lib/shared/image-studio/file-edit";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { imageCountFor, imagesField } from "../../src/lib/shared/media-catalog/image-counts";
@@ -8,7 +9,6 @@ import {
 	type TabulatedQueue,
 } from "../../src/lib/shared/media-catalog/queue-fields-projection";
 import type { ImageQueueRow } from "../../src/lib/shared/media-catalog/queue-row";
-import { reviewedRules } from "../../src/lib/shared/media-catalog/rules";
 import { type Schema, validateBody } from "../../src/lib/shared/media-catalog/schema";
 import {
 	formDims,

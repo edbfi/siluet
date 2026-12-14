@@ -368,8 +368,6 @@ const serverOnly = [
 	"src/lib/shared/media-catalog/poyo-picker.json",
 	"src/lib/shared/media-catalog/poyo-queue.json",
 	"src/lib/shared/media-catalog/poyo-video-queue.json",
-	"src/lib/shared/media-catalog/reference-notes.ts",
-	"src/lib/shared/media-catalog/rules.ts",
 	"src/lib/shared/media-catalog/toapis-picker.json",
 	"src/lib/shared/media-catalog/toapis-queue.json",
 	"src/lib/shared/media-catalog/toapis-video-queue.json",
@@ -390,9 +388,13 @@ const toapisDescriptor =
  */
 const pandaRuntime = /(?:^|\/)(styled-system\/(?:helpers|recipes\/runtime)\.js)$/;
 
+const poyoCatalog = /(src\/lib\/server\/providers\/poyo\/catalog\/.+)$/;
+
 /** The server-only module a client module ID names, or undefined. */
 const serverOnlyPath = (id: string) =>
-	serverOnly.find((path) => id.endsWith(`/${path}`)) ?? toapisDescriptor.exec(id)?.[1];
+	serverOnly.find((path) => id.endsWith(`/${path}`)) ??
+	toapisDescriptor.exec(id)?.[1] ??
+	poyoCatalog.exec(id)?.[1];
 
 /** The bytes of JavaScript and CSS one client bundle emits. */
 export function clientBytes(bundle: Record<string, Output>) {
