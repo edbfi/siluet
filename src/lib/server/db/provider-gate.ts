@@ -6,14 +6,24 @@ import type { InstallationTransaction } from "./installation";
 // https://docs.toapis.com/docs/en/api-reference/rate-limits/async-tasks
 // Poyo permits 20 submissions/10s. ToAPIs' default group permits 5/s,
 // 50/10s and 300/min. A rolling one-second ceiling of five satisfies all three.
+const submitWindows = {
+	poyo: { span: 10_000, limit: 20 },
+	toapis: { span: 1_000, limit: 5 },
+} satisfies Record<ProviderId, { span: number; limit: number }>;
+// Siluet caps status queries at two per second on every provider (G13e).
+const queryWindow = { span: 1_000, limit: 2 };
+const longestWindow = Math.max(
+	queryWindow.span,
+	...Object.values(submitWindows).map(({ span }) => span),
+);
+
 export async function nextProviderStart(
 	tx: InstallationTransaction,
 	provider: ProviderId,
 	kind: "submit" | "query",
 	now: number,
 ) {
-	const span = provider === "poyo" && kind === "submit" ? 10_000 : 1_000;
-	const limit = kind === "query" ? 2 : provider === "poyo" ? 20 : 5;
+	const { span, limit } = kind === "query" ? queryWindow : submitWindows[provider];
 	const until = kind === "submit" ? sql`submit_after` : sql`query_after`;
 	const gate = await tx.get<{ until: number }>(sql`SELECT MAX(${until},COALESCE((
 		SELECT started+${span} FROM provider_start WHERE provider=${provider} AND kind=${kind}
@@ -39,7 +49,7 @@ export async function recordProviderStart(
 	kind: "submit" | "query",
 	now: number,
 ) {
-	await tx.run(sql`DELETE FROM provider_start WHERE started<=${now - 10_000}`);
+	await tx.run(sql`DELETE FROM provider_start WHERE started<=${now - longestWindow}`);
 	const marked = await tx.get<{ id: number }>(
 		sql`INSERT INTO provider_start VALUES(${provider},${kind},${now}) RETURNING rowid AS id`,
 	);

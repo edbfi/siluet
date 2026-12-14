@@ -1,7 +1,7 @@
 import { sentAttemptLimit } from "../../../shared/activity/activity";
 import type { DetailValue } from "../../../shared/diagnostics/event";
-import type { SeedreamProvider } from "../../../shared/image-studio/seedream-options";
 import type { StagedMediaDescriptor } from "../../../shared/media-staging/descriptor";
+import type { ProviderId } from "../../../shared/providers/connections";
 import {
 	fileAttemptStore,
 	type StopFileJob,
@@ -9,11 +9,6 @@ import {
 	undoFileUpload,
 } from "../../db/file-attempt";
 import type { Installation } from "../../db/installation";
-import {
-	nextPoyoUploadStart,
-	recordPoyoUploadStart,
-	undoPoyoUploadStart,
-} from "../../db/poyo-upload-window";
 import { readUploadHold, recordUploadHold, submitCooldown } from "../../db/provider-gate";
 import type { CheckFetch } from "../../providers/connection-check";
 import { guardFilePost } from "../../providers/file-post";
@@ -24,13 +19,12 @@ import {
 	type UploadPostBounds,
 	UploadTransportError,
 } from "../../providers/upload-post";
-import { unsafeUploadText } from "../diagnostics/links";
-import type { RecordInput } from "../diagnostics/redaction";
 import { ChangedStage, type StageChunks } from "../media-staging/stage-readers";
 import type { draftAttempts } from "./draft-attempts";
-import { uploadEndpoint } from "./file-providers";
+import { fileProviders } from "./file-providers";
 import { fileSendBoundary } from "./send-boundary";
 import type { UploadProgress } from "./transfer";
+import { createUploadEvents, type UploadEventContext } from "./upload-events";
 import {
 	backoffMs,
 	fileCapMs,
@@ -50,7 +44,7 @@ export type UploadPin = {
 };
 export type PinPost = (endpoint: string, bound: number | UploadPin) => Promise<CheckFetch>;
 export type Upload = (
-	provider: SeedreamProvider,
+	provider: ProviderId,
 	key: string,
 	file: Pick<StagedMediaDescriptor, "mime" | "size">,
 	bytes: Uint8Array<ArrayBuffer> | StageChunks,
@@ -104,20 +98,13 @@ export class UploadHoldWriteError extends Error {
 	}
 }
 
-export type UploadContext = {
+export type UploadContext = UploadEventContext & {
 	readonly copy?: ReturnType<typeof draftAttempts>;
 	readonly db: Installation;
 	readonly owner: string;
-	readonly id: string;
-	readonly provider: SeedreamProvider;
-	readonly key: string;
-	readonly model: string | null;
-	readonly operation: string | null;
-	readonly files: number;
 	readonly pin: PinPost;
 	readonly upload: Upload;
 	readonly progress: UploadProgressMap;
-	readonly record: (event: RecordInput) => void;
 	readonly now: () => number;
 	readonly random: () => number;
 	readonly sleep: Sleep;
@@ -127,8 +114,6 @@ export type UploadContext = {
 	readonly expired: (at?: number) => { reason: "expired-link"; slot: number } | undefined;
 	/** Records the expired slot's `upload.failed`, so the event names that slot. */
 	readonly expiredLink: (slot: number) => void;
-	/** Every URL the call holds, so diagnostics can hide it. */
-	readonly urls: () => string[];
 };
 
 type BoundaryStop =
@@ -155,21 +140,12 @@ export async function uploadWithRetries(
 		source: Uint8Array<ArrayBuffer> | (() => Promise<StageChunks>);
 	},
 ): Promise<UploadRun> {
-	const { db, owner, id, provider, now, record, copy } = ctx;
+	const { db, owner, id, provider, now, copy } = ctx;
 	const { position, stage, source } = file;
 	const phases = fileAttemptStore(db, owner);
-	const endpoint = uploadEndpoint(provider, stage.mime);
+	const { uploadEndpoint, uploadWindow } = fileProviders[provider];
+	const endpoint = uploadEndpoint(stage.mime);
 	const bounds = uploadBounds(provider, stage.size);
-	const base = {
-		position,
-		...(copy && { copy: copy.number }),
-		files: ctx.files,
-		mime: stage.mime,
-		bytes: stage.size,
-	};
-	// A provider can echo GIF metadata in any response field. Keep only the upload facts
-	// Siluet records or classifies itself, in either preparation mode.
-	const withholdGifResponse = stage.mime === "image/gif";
 	let firstTry: number | undefined;
 	/** The 90-minute cap: the next attempt starts before this, or the file stops. */
 	let capAt = Number.POSITIVE_INFINITY;
@@ -183,79 +159,11 @@ export async function uploadWithRetries(
 	let retryAt = 0;
 	let waiting: string | undefined;
 	let started = false;
-	/**
-	 * SPEC-upload-activity §6: once a response for this file held a link or an escape, or was not
-	 * read whole, every later event for the file withholds its provider fields and header request
-	 * IDs too, and marks `providerTextWithheld`, whether or not it has a response of its own.
-	 */
-	let unsafe = false;
-	/** Judge an attempt's response: a read that failed or stopped short may have cut a link. */
-	const judge = (facts: UploadFacts) => {
-		if (!unsafe && responded(facts))
-			unsafe =
-				withholdGifResponse ||
-				!facts.body ||
-				unsafeUploadText(new TextDecoder().decode(facts.body));
-	};
-
-	const event = (
-		type: string,
-		facts: UploadFacts | null,
-		attempt: number | null,
-		detail: Record<string, DetailValue | undefined>,
-	) => {
-		const kept: Record<string, DetailValue> = { ...base };
-		for (const [name, value] of Object.entries({
-			...(facts && {
-				resolveMs: facts.resolveMs,
-				firstPullMs: facts.firstPullMs,
-				sendMs: facts.sendMs,
-				receiptMs: facts.receiptMs,
-				requestStartedAt: facts.requestStartedAt,
-				timeoutKind: facts.timeoutKind,
-				timeoutMs: facts.timeoutMs,
-			}),
-			...detail,
-			// A terminal event counts the retries this file used.
-			...((type === "upload.failed" || type === "upload.succeeded") && { retriesUsed: retries }),
-		}))
-			if (value !== undefined && value !== null) kept[name] = value;
-		if (unsafe) kept.providerTextWithheld = true;
-		const response = facts !== null && responded(facts);
-		// A local read failure belongs in a support report only if a send remains uncertain.
-		const local =
-			(detail.reason === "body-read" || detail.reason === "stage-changed") &&
-			detail.sent === false &&
-			!sent;
-		record({
-			type,
-			...(!local && { provider }),
-			model: ctx.model,
-			operation: ctx.operation,
-			ids: { job: id, request: crypto.randomUUID() },
-			attempt: attempt === null ? null : { n: attempt, of: sentAttemptLimit },
-			http:
-				endpoint && facts && facts.ms !== null && attempt !== null
-					? { method: "POST", endpoint, status: facts.status, ms: facts.ms }
-					: null,
-			detail: kept,
-			...(response && {
-				response: withholdGifResponse
-					? { withhold: true }
-					: {
-							headers: Object.fromEntries(facts.headers),
-							contentType: facts.headers.get("content-type"),
-							body: facts.body,
-							...(unsafe && { withhold: true }),
-						},
-			}),
-			// The attempt's own receipt URL is a known value too, whether or not the job can use it.
-			sensitive: {
-				credential: ctx.key,
-				urls: [...ctx.urls(), ...(withholdGifResponse ? [] : receiptUrl(provider, facts?.body))],
-			},
-		});
-	};
+	const { judge, event } = createUploadEvents(
+		ctx,
+		{ position, stage, endpoint, copy: copy?.number },
+		() => ({ sent, retries }),
+	);
 	const stop = (
 		end: StopFileJob,
 		facts: UploadFacts | null,
@@ -318,7 +226,7 @@ export async function uploadWithRetries(
 		db.use(async (tx) => {
 			const hold = await readUploadHold(tx, provider);
 			const cooldown = await submitCooldown(tx, provider);
-			const window = provider === "poyo" ? await nextPoyoUploadStart(tx, time) : 0;
+			const window = uploadWindow ? await uploadWindow.next(tx, time) : 0;
 			return { hold: Math.max(hold, cooldown), window };
 		});
 	const wait = async (until: number, kind: "window" | "hold" | "backoff") => {
@@ -419,8 +327,8 @@ export async function uploadWithRetries(
 				if (ctx.closing()) return { reason: "interrupted" };
 				const hold = await readUploadHold(tx, provider);
 				if (hold > at) return { reason: "hold", until: hold };
-				if (provider === "poyo") {
-					const next = await nextPoyoUploadStart(tx, at);
+				if (uploadWindow) {
+					const next = await uploadWindow.next(tx, at);
 					if (next > at) return { reason: "window", until: next };
 				}
 				if (
@@ -430,7 +338,7 @@ export async function uploadWithRetries(
 				)
 					return { reason: "interrupted" };
 				attemptStart = at;
-				if (provider === "poyo") windowStart = await recordPoyoUploadStart(tx, at);
+				if (uploadWindow) windowStart = await uploadWindow.record(tx, at);
 			},
 			() => {
 				const sink = ctx.progress.start(id, {
@@ -451,7 +359,7 @@ export async function uploadWithRetries(
 				undo: async (tx, at) => {
 					if (copy) await copy.undo(tx, at);
 					else await undoFileUpload(tx, id, owner, position, at);
-					if (windowStart !== null) await undoPoyoUploadStart(tx, windowStart, at);
+					if (uploadWindow && windowStart !== null) await uploadWindow.undo(tx, windowStart, at);
 				},
 			},
 		).catch(async (error) => {
@@ -478,7 +386,7 @@ export async function uploadWithRetries(
 			handoff.receipt.catch(() => ({ kind: "unknown" }) as const),
 			ctx.signal,
 		);
-		judge(facts);
+		const unsafe = judge(facts);
 		const unsent =
 			(outcome.kind === "unknown" || outcome.kind === "stage-changed") && outcome.sent === false;
 		if (!unsent) sent = attempt;
@@ -616,9 +524,6 @@ export async function uploadWithRetries(
 	}
 }
 
-/** Response headers arrived, so the attempt has provider-derived fields to judge. */
-const responded = (facts: UploadFacts) => facts.status !== null || facts.headers.has("cf-ray");
-
 const isTransport = (value: unknown): value is CheckFetch => typeof value === "function";
 
 /** Settle a receipt, or `unknown` once the shutdown's drain bound has passed. */
@@ -640,23 +545,4 @@ function drain(receipt: Promise<UploadOutcome>, signal?: AbortSignal) {
 			resolve(outcome);
 		});
 	});
-}
-
-/**
- * The URL a receipt's documented field holds: Poyo.ai's `data.file_url`
- * (https://docs.poyo.ai/api-manual/file-series/upload-stream) or ToAPIs' `data.url`
- * (https://docs.toapis.com/docs/en/api-reference/uploads/images). Only a value `new URL`
- * accepts counts; any other is skipped.
- */
-function receiptUrl(provider: SeedreamProvider, body: Uint8Array | null | undefined): string[] {
-	if (!body?.length) return [];
-	let value: unknown;
-	try {
-		const data = JSON.parse(new TextDecoder().decode(body))?.data;
-		value = data?.[provider === "poyo" ? "file_url" : "url"];
-		if (typeof value === "string") new URL(value);
-	} catch {
-		return [];
-	}
-	return typeof value === "string" ? [value] : [];
 }

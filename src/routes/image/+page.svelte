@@ -4,11 +4,11 @@ import DerivedImageFields from "#lib/components/image-studio/DerivedImageFields.
 import { getImageDraftContext } from "#lib/components/image-studio/draft-context.ts";
 import ImageComposer from "#lib/components/image-studio/ImageComposer.svelte";
 import ImageReview from "#lib/components/image-studio/ImageReview.svelte";
-import { LocalCopies } from "#lib/components/image-studio/local-copy.svelte.ts";
-import { requestHelp, setAside } from "#lib/components/image-studio/request-styles.ts";
 import SeedreamFields from "#lib/components/image-studio/SeedreamFields.svelte";
 import ZImageFields from "#lib/components/image-studio/ZImageFields.svelte";
 import ReviewOnlyPanel from "#lib/components/media-catalog/ReviewOnlyPanel.svelte";
+import { LocalCopies } from "#lib/components/studio/local-copy.svelte.ts";
+import { requestHelp, setAside } from "#lib/components/studio/request-styles.ts";
 import { offersBriaGif } from "#lib/shared/image-studio/bria-gif.ts";
 import {
 	type ComposerDraft,
@@ -18,11 +18,11 @@ import {
 	restoredRatioSource,
 } from "#lib/shared/image-studio/composer-draft.ts";
 import {
-	buildDerivedFor,
 	createDerivedDraft,
 	type DerivedDraft,
 	validateDerivedDraft,
 } from "#lib/shared/image-studio/derived.ts";
+import { buildDerivedFor } from "#lib/shared/image-studio/derived-request.ts";
 import { statedOutput } from "#lib/shared/image-studio/derived-review.ts";
 import {
 	isBriaWebpKey,

@@ -1,10 +1,8 @@
 import { allowsBriaGif } from "../../../../shared/image-studio/bria-gif";
 import type { derivedWording } from "../../../../shared/image-studio/catalog-review";
-import { buildDerivedFor, validateDerivedDraft } from "../../../../shared/image-studio/derived";
 import { isBriaWebpKey, isQwenWebpKey } from "../../../../shared/image-studio/local-webp";
-import type { ContractedImageRow } from "../../../../shared/media-catalog/queue-row";
 import { d4Blocked } from "../../queue/acknowledgement";
-import { type DerivedRows, type ImageContracts, validDerivedBody } from "../../queue/derived";
+import { type DerivedRows, type ImageContracts, resolveDerived } from "../../queue/derived";
 import type { DerivedFileRequest } from "../request";
 
 /**
@@ -27,15 +25,9 @@ export function resolveImage(
 		)
 	)
 		return null;
-	const found = rows.row(live.key);
-	const schemas = rows.schemas(live.key);
-	const contract = contracts(live.key);
-	if (!found || !schemas || !contract) return null;
-	const row: ContractedImageRow = { ...found, contract };
-	const validated = validateDerivedDraft(row, live.draft);
-	if (!validated.ok) return null;
-	const template = buildDerivedFor(row, validated.draft);
-	if (!validDerivedBody(live.key, schemas, template)) return null;
+	const resolved = resolveDerived(live, rows, contracts);
+	if (!resolved) return null;
+	const { row, schemas, request: template, options } = resolved;
 
 	// A blocked disclosure invalidates even a signed request. A missing row instead
 	// makes an unused Review stale, so Queue distinguishes the two.
@@ -47,7 +39,7 @@ export function resolveImage(
 		schemas,
 		template,
 		// Save the reviewed options, including any count supplied by validation.
-		options: validated.draft.options,
+		options,
 		bound,
 		qwenWebp: webp && isQwenWebpKey(live.key),
 		// Second-role rows bind their counts even with zero guides.

@@ -5,11 +5,7 @@ import JobPrompt from "#lib/components/jobs/JobPrompt.svelte";
 import { privateSource } from "#lib/components/media/private-media.ts";
 import ActivityProgress from "#lib/components/workspace/ActivityProgress.svelte";
 import { shell } from "#lib/components/workspace/studio-shell-styles.ts";
-import {
-	type Activity,
-	recentJobEndingKey,
-	type UploadActivity,
-} from "#lib/shared/activity/activity.ts";
+import type { Activity, UploadActivity } from "#lib/shared/activity/activity.ts";
 import { activityPoller } from "#lib/shared/activity/poller.ts";
 import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
 import { advancePromptRead, promptReadGeneration } from "#lib/shared/prompts/jobs-read.ts";
@@ -20,9 +16,9 @@ import { enhance, type SubmitFunction } from "$app/forms";
 import { invalidate } from "$app/navigation";
 import type { PageProps } from "./$types";
 import { fileSlotLabel, fileSlotProgress } from "./file-state.ts";
+import { historyChanges, historyPollMs, historyRefreshDelay } from "./history-refresh.ts";
 import { styles } from "./jobs-styles.ts";
 import {
-	active,
 	filters,
 	type Job,
 	type JobUpdate,
@@ -59,7 +55,6 @@ const activityStates = $derived(
 		...jobs.map(({ id, activityEnding }) => [id, activityEnding] as const),
 	]),
 );
-const historyPollMs = 2000;
 let refreshing = $state(false);
 let visible = $state(false);
 let revalidate = $state(false);
@@ -136,22 +131,10 @@ $effect(() => {
 	// Keep any Activity received during a history read until its snapshot has been applied.
 	const activity = snapshot;
 	snapshot = undefined;
-	const changes = new Set<string>();
-	if (activity && historyDelay > historyPollMs) {
-		function compare(id: string, state: string) {
-			const previous = activityStates.get(id);
-			if (previous !== state) changes.add(`${id}:${previous}:${state}`);
-		}
-		for (const item of activity.items) {
-			if ("dispatch" in item && !activityStates.has(item.dispatch)) compare(item.dispatch, "open");
-			for (const job of "members" in item ? item.members : [item])
-				compare(job.job, `${job.phase}:${job.since}`);
-		}
-		for (const ending of activity.recent) {
-			if (ending.phase === "stopped") compare(ending.dispatch, ending.phase);
-			else compare(ending.job, recentJobEndingKey(ending));
-		}
-	}
+	const changes =
+		activity && historyDelay > historyPollMs
+			? historyChanges(activity, activityStates)
+			: new Set<string>();
 	const shouldRefresh =
 		revalidate || retryOnPoll || [...changes].some((change) => !requested.has(change));
 	revalidate = false;
@@ -179,25 +162,7 @@ $effect(() => {
 	if (messages.length) updates = messages;
 });
 
-// This reloads local history. Only the server schedules provider status reads.
-const historyDelay = $derived.by(() => {
-	const { now } = data;
-	let delay =
-		data.polling || data.batches.some((batch) => !batch.reason) ? historyPollMs : Infinity;
-	if (data.checksResumeAt !== null)
-		delay = Math.min(delay, Math.max(0, data.checksResumeAt - now) + 50);
-	for (const job of jobs) {
-		// Automatic Save has no read schedule of its own here; check its local progress.
-		if (active(job, !!data.retrying[job.id])) delay = Math.min(delay, historyPollMs);
-		// A provider hold and the next span's start each reload when they arrive.
-		for (const at of [job.nextReadAt, job.checksResumeAt])
-			if (at && at > now) delay = Math.min(delay, at - now + 50);
-		// Reload when a cooldown ends so its line disappears.
-		if (job.submitAfter && job.submitAfter > now)
-			delay = Math.min(delay, job.submitAfter - now + 50);
-	}
-	return delay;
-});
+const historyDelay = $derived(historyRefreshDelay(data, jobs));
 $effect(() => {
 	if (!visible || refreshing || !Number.isFinite(historyDelay)) return;
 	const timer = window.setTimeout(refreshHistory, Math.min(historyDelay, 2_147_483_647));

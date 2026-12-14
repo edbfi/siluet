@@ -1,13 +1,13 @@
 <script lang="ts">
 import { tick } from "svelte";
-import * as style from "#lib/components/image-studio/image-review-styles.ts";
-import LocalCopyProgress from "#lib/components/image-studio/LocalCopyProgress.svelte";
-import type { LocalCopies } from "#lib/components/image-studio/local-copy.svelte.ts";
+import LocalCopyProgress from "#lib/components/studio/LocalCopyProgress.svelte";
+import type { LocalCopies } from "#lib/components/studio/local-copy.svelte.ts";
 import {
 	referenceAction,
 	requestField,
 	requestLabel,
-} from "#lib/components/image-studio/request-styles.ts";
+} from "#lib/components/studio/request-styles.ts";
+import * as style from "#lib/components/studio/review-styles.ts";
 import { css } from "#styled-system/css";
 import { mp4FileProblem, mp4Summary } from "./mp4.ts";
 

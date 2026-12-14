@@ -12,9 +12,9 @@ import type { Submission } from "../../providers/image-job";
 import { createPoyoImage } from "../../providers/poyo/image";
 import { pinUploadPost } from "../../providers/upload-post";
 import type { RecordInput } from "../diagnostics/redaction";
+import { pollCadence } from "../jobs/providers/cadence";
 import type { ClaimHandle } from "../media-staging/stages";
 import { submitRetryAt } from "../queue/submit-gate";
-import { fileProviders } from "./file-providers";
 import { receiptUse } from "./receipt";
 import type { FileDispatch } from "./request";
 import { fileSendBoundary, recordEditCooldown } from "./send-boundary";
@@ -347,7 +347,7 @@ export function fileDispatcher(
 			id,
 			result,
 			now(),
-			fileProviders[provider].initialWait,
+			pollCadence[provider].initial,
 			until,
 			owner,
 		);

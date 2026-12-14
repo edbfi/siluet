@@ -5,12 +5,8 @@ import pinned from "../../../../scripts/media-catalog/sources/poyo-ecfa180.json"
 import pair from "../../../../tests/fixtures/poyo-basis-pair.json";
 import g7cFixture from "../../../../tests/fixtures/poyo-g7c.json";
 import { g7cPricingCases } from "../../../../tests/fixtures/poyo-g7c-keys";
-import {
-	buildDerivedRequest,
-	buildDerivedTemplate,
-	createDerivedDraft,
-	validateDerivedDraft,
-} from "../image-studio/derived";
+import { createDerivedDraft, validateDerivedDraft } from "../image-studio/derived";
+import { buildPoyoDerivedTemplate } from "../image-studio/poyo-derived";
 import { poyoQueueRows as queueRows } from "../media-catalog/image-queue";
 import type { ImageQueueRow, QueueField, QueuePrice } from "../media-catalog/queue-row";
 import type { BilledTier } from "../media-catalog/schema";
@@ -999,7 +995,7 @@ describe("every G7c operation quotes its pinned billing at each offered combinat
 						});
 						if (!validated.ok) continue;
 						offered++;
-						const { input } = buildDerivedTemplate(row, validated.draft).body;
+						const { input } = buildPoyoDerivedTemplate(row, validated.draft).body;
 						const expected = oracle(row.key.model, row.key.operation, input);
 						const quote = estimateDerivedPrice(feeds, row, input, at7c);
 						statuses.add(quote.status);
@@ -1034,7 +1030,7 @@ test("G16's defaults quote from the bundled feed with one link reference on edit
 		return estimateDerivedPrice(
 			bundled,
 			target,
-			buildDerivedRequest(target, checked.draft).body.input,
+			buildPoyoDerivedTemplate(target, checked.draft).body.input,
 			at,
 		);
 	};

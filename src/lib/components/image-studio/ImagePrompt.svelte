@@ -9,7 +9,7 @@ import {
 	requestHelp,
 	requestLabel,
 	requestLink,
-} from "./request-styles.ts";
+} from "../studio/request-styles.ts";
 
 let {
 	prompt = $bindable(),

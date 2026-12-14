@@ -1,10 +1,10 @@
 <script lang="ts">
-import * as style from "#lib/components/image-studio/image-review-styles.ts";
 import {
 	requestControl,
 	requestField,
 	requestLabel,
-} from "#lib/components/image-studio/request-styles.ts";
+} from "#lib/components/studio/request-styles.ts";
+import * as style from "#lib/components/studio/review-styles.ts";
 
 // One public URL field per frame role. Each provider's composer passes its own labels, hints and
 // framing note, so Poyo.ai frames never borrow ToAPIs' copy (G8).

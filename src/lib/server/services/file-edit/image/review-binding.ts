@@ -1,8 +1,6 @@
 import { singleFrameGifProfile } from "../../../../shared/image-studio/bria-gif";
-import {
-	derivedPricedInput,
-	referenceFileByteLimit,
-} from "../../../../shared/image-studio/derived";
+import { referenceFileByteLimit } from "../../../../shared/image-studio/derived";
+import { derivedPricedInput } from "../../../../shared/image-studio/derived-request";
 import {
 	type DisclosedFile,
 	fileByteLimit,
@@ -28,7 +26,7 @@ import { type ReviewManualPins, reviewManualTerms } from "../../../providers/poy
 import { cleanupRules } from "../../media-cleanup/rules";
 import type { StageMode } from "../../media-staging/stages";
 import { requiresAcknowledgement } from "../../queue/acknowledgement";
-import { derivedImageCount, derivedImageFormat, orderedSetFor } from "../../queue/contract";
+import { derivedImageOutput, orderedSetFor } from "../../queue/contract";
 import { positionedContractFor } from "../../queue/positioned-contract";
 import { signedSlots } from "../accepted-binding";
 import type { FileScope } from "../draft-review";
@@ -184,6 +182,7 @@ export function imageReviewBinding(
 	) {
 		if (!matchesCleaning(setting, live)) return null;
 		const provider = live.input.provider;
+		const { format, count } = derivedImageOutput(resolved.template);
 		const quote = estimateDerivedPrice(
 			feeds,
 			resolved.row,
@@ -200,11 +199,7 @@ export function imageReviewBinding(
 		const positioned = positionedContractFor(resolved.template);
 		const save =
 			positioned ??
-			orderedSetFor(
-				live.key,
-				derivedImageCount(resolved.template),
-				expectedImageType(derivedImageFormat(resolved.template), live.key)?.type ?? null,
-			);
+			orderedSetFor(live.key, count, expectedImageType(format, live.key)?.type ?? null);
 		const configured = referenceFileByteLimit(provider, resolved.row.references);
 		return {
 			quote,

@@ -3,8 +3,8 @@ import { activePollMs, idlePollMs } from "#lib/shared/activity/poller.ts";
 import { showQueueIntent } from "#lib/shared/activity/queue-intent.ts";
 import type { SessionInit } from "#lib/shared/owner/authenticated-fetch.ts";
 import { sessionClient } from "#lib/shared/owner/session-client.ts";
-import type { LocalCopies } from "../image-studio/local-copy.svelte.ts";
 import type { BatchPreview } from "./batch.ts";
+import type { LocalCopies } from "./local-copy.svelte.ts";
 
 export type Provisional = {
 	provisional: true;

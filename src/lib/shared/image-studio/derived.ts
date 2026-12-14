@@ -1,8 +1,5 @@
-// The composer draft and wire request of a Queue-eligible derived Poyo.ai image row
-// (poyo-queue.json): text-to-image, or an edit with ordered references. The browser and the
-// server validate the same draft against the same row: strict keys, offered values only, the
-// row's combinations, its prompt limits and its reference range. The server then re-validates
-// the serialized body against both pinned schemas.
+// Image draft validation and option selection shared by the composer and Queue.
+// The server also checks the exact request against its pinned schemas.
 
 import {
 	combinationApplies,
@@ -22,7 +19,6 @@ import { promptOptimizationWire } from "../media-catalog/prompt-optimization";
 import type {
 	ComposerRow,
 	ImageQueueOperation,
-	ImageQueueRow,
 	QueueField,
 	QueueReferences,
 	ValueMatch,
@@ -35,7 +31,7 @@ import {
 	type Shape,
 } from "../media-catalog/ratio-match";
 import type { StageShape } from "../media-staging/descriptor";
-import { fileByteLimit, filePlaceholder, slotPlaceholder } from "./file-edit";
+import { fileByteLimit, filePlaceholder } from "./file-edit";
 import {
 	capitalised,
 	localReferenceLimit,
@@ -45,7 +41,6 @@ import {
 	slotLabel,
 	uploadLimitMessageFor,
 } from "./references";
-import { buildToapisDerivedTemplate } from "./toapis-derived";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
@@ -93,7 +88,6 @@ export function referenceFileShapeError(
 	return limits ? customSizeError(limits, `${shape.width}x${shape.height}`) : null;
 }
 
-const submitUrl = "https://api.poyo.ai/api/generate/submit";
 const draftKeys = ["model", "operation", "prompt", "options"];
 const placeholderHost = new URL(filePlaceholder).hostname;
 
@@ -388,135 +382,6 @@ export function validateDerivedDraft(row: ComposerRow, value: unknown): DerivedV
 			options: chosen,
 			...(references && { references }),
 			...(guides && { guides }),
-		},
-	};
-}
-
-type DerivedInput = {
-	enable_safety_checker?: false;
-	prompt?: string;
-	image_urls?: string[];
-	reference_image_urls?: string[];
-} & Record<string, Json>;
-
-/**
- * The exact request template a validated draft sends: the prompt (omitted when optional and
- * empty), its options in field order (an empty optional field is left out), the row's fixed values,
- * `image_urls` in slot order with `slotPlaceholder(n)` for each local file, then any guides in
- * `reference_image_urls` by their global positions (left out when empty), `n: 1` where the row
- * has a count field, and the D4 field as `false` unless the row is closed-absent. No defaults are
- * added.
- */
-export function buildDerivedTemplate(row: ComposerRow, draft: DerivedDraft) {
-	// Images is the count, so it is sent where the count goes (multi-output image sets spec).
-	const images = imagesField(row);
-	const options = Object.fromEntries(
-		row.fields
-			.filter((field) => field !== images && Object.hasOwn(draft.options, field.wire))
-			.map((field) => [field.wire, draft.options[field.wire]]),
-	);
-	const count = images ? draft.options[images.wire] : row.count;
-	const references = draft.references?.map((reference, index) =>
-		reference.kind === "url" ? reference.url : slotPlaceholder(index + 1),
-	);
-	const offset = references?.length ?? 0;
-	const guides = draft.guides?.map((reference, index) =>
-		reference.kind === "url" ? reference.url : slotPlaceholder(offset + index + 1),
-	);
-	return {
-		method: "POST",
-		url: submitUrl,
-		body: {
-			model: row.key.model,
-			input: {
-				...((draft.prompt || !row.prompt.optional) && { prompt: draft.prompt }),
-				...options,
-				...row.fixed,
-				// A series without references leaves `image_urls` out: text-to-image mode.
-				...(references?.length && { image_urls: references }),
-				...(guides?.length && { reference_image_urls: guides }),
-				...(count !== null && count !== undefined && { n: count }),
-				// A closed-absent row omits the field after its acknowledgement (spec, D4).
-				...(row.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),
-			} as DerivedInput,
-		},
-	} as const;
-}
-
-export type DerivedRequest = ReturnType<typeof buildDerivedTemplate>;
-export type ToapisDerivedRequest = ReturnType<typeof buildToapisDerivedTemplate>;
-
-export function derivedPricedInput(
-	request: DerivedRequest | ToapisDerivedRequest,
-): Readonly<Record<string, unknown>> {
-	if (request.url === "https://api.poyo.ai/api/generate/submit") return request.body.input;
-	const { model: _model, ...options } = request.body;
-	return options;
-}
-export function buildDerivedFor(
-	row: ComposerRow,
-	draft: DerivedDraft,
-): DerivedRequest | ToapisDerivedRequest {
-	if (row.key.provider === "toapis") return buildToapisDerivedTemplate(row, draft);
-	return buildDerivedTemplate(row, draft);
-}
-
-export function buildDerivedRequest(row: ImageQueueRow, draft: DerivedDraft): DerivedRequest {
-	if ([...(draft.references ?? []), ...(draft.guides ?? [])].some(({ kind }) => kind === "file"))
-		throw new Error("A local reference needs its upload before the request can be built.");
-	return buildDerivedTemplate(row, draft);
-}
-
-/**
- * The template with each file slot's placeholder replaced by its upload's hosted URL, by 1-based
- * global slot position across `image_urls` and then `reference_image_urls`, or null when any slot
- * has no URL. The template itself is left unchanged.
- */
-export function fillTemplate(
-	template: DerivedRequest,
-	uploads: Readonly<Record<number, string>>,
-): DerivedRequest | null;
-export function fillTemplate(
-	template: ToapisDerivedRequest,
-	uploads: Readonly<Record<number, string>>,
-): ToapisDerivedRequest | null;
-export function fillTemplate(
-	template: DerivedRequest | ToapisDerivedRequest,
-	uploads: Readonly<Record<number, string>>,
-): DerivedRequest | ToapisDerivedRequest | null;
-export function fillTemplate(
-	template: DerivedRequest | ToapisDerivedRequest,
-	uploads: Readonly<Record<number, string>>,
-): DerivedRequest | ToapisDerivedRequest | null {
-	const fill = (list: readonly string[], offset: number) => {
-		const filled: string[] = [];
-		for (const [index, url] of list.entries()) {
-			const position = offset + index + 1;
-			const hosted = url === slotPlaceholder(position) ? uploads[position] : url;
-			if (typeof hosted !== "string") return null;
-			filled.push(hosted);
-		}
-		return filled;
-	};
-	if (template.url !== submitUrl) {
-		if (!template.body.image_urls) return template;
-		const image_urls = fill(template.body.image_urls, 0);
-		return image_urls && { ...template, body: Object.assign({}, template.body, { image_urls }) };
-	}
-	const { image_urls: urls, reference_image_urls: guides } = template.body.input;
-	if (!urls) return template;
-	const image_urls = fill(urls, 0);
-	const reference_image_urls = guides && fill(guides, urls.length);
-	if (!image_urls || reference_image_urls === null) return null;
-	return {
-		...template,
-		body: {
-			...template.body,
-			input: {
-				...template.body.input,
-				image_urls,
-				...(reference_image_urls && { reference_image_urls }),
-			},
 		},
 	};
 }

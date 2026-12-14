@@ -9,8 +9,9 @@ import pinned from "../../../../../scripts/media-catalog/sources/poyo-ecfa180.js
 import { unpricedFor } from "../../../../../scripts/pricing/providers/poyo/unpriced";
 import h3Fixture from "../../../../../tests/fixtures/h3-rate.json";
 import pair from "../../../../../tests/fixtures/poyo-basis-pair.json";
-import { buildDerivedTemplate, validateDerivedDraft } from "../../../shared/image-studio/derived";
+import { validateDerivedDraft } from "../../../shared/image-studio/derived";
 import { slotPlaceholder } from "../../../shared/image-studio/file-edit";
+import { buildPoyoDerivedTemplate } from "../../../shared/image-studio/poyo-derived";
 import { queueRowFor, poyoQueueRows as queueRows } from "../../../shared/media-catalog/image-queue";
 import type { ImageQueueOperation, ImageQueueRow } from "../../../shared/media-catalog/queue-row";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
@@ -569,7 +570,7 @@ describe("the Poyo.ai price basis", () => {
 				}),
 			});
 			if (!validated.ok) throw new Error(`8K does not validate: ${JSON.stringify(validated)}`);
-			const { input } = buildDerivedTemplate(row, validated.draft).body;
+			const { input } = buildPoyoDerivedTemplate(row, validated.draft).body;
 			expect(input).toMatchObject({ resolution: "8K" });
 			return estimateDerivedPrice(studio, row, input, at);
 		};

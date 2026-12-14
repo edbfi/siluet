@@ -1,7 +1,7 @@
 <script lang="ts">
 import { privateSource } from "#lib/components/media/private-media.ts";
 import type { StagedMediaDescriptor } from "#lib/shared/media-staging/descriptor.ts";
-import type { LocalCopy } from "./local-copy.svelte.ts";
+import type { LocalCopy } from "../studio/local-copy.svelte.ts";
 import * as styles from "./local-copy-styles.ts";
 
 let {

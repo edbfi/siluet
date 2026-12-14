@@ -1,16 +1,15 @@
 <script lang="ts">
 import { useNumberInput } from "@ark-ui/svelte/number-input";
 import type { QueueField } from "#lib/shared/media-catalog/queue-row.ts";
-import { commaAsPoint, keepSelection } from "./image-count-input.ts";
+import { css } from "#styled-system/css";
 import {
-	imagesControl,
-	imagesStep,
 	requestControl,
 	requestError,
 	requestField,
 	requestHelp,
 	requestLabel,
-} from "./request-styles.ts";
+} from "../studio/request-styles.ts";
+import { commaAsPoint, keepSelection } from "./image-count-input.ts";
 
 let {
 	id,
@@ -27,6 +26,22 @@ let {
 	error?: string;
 	onValueChange: (details: { value: string; valueAsNumber: number }) => void;
 } = $props();
+
+/** The Images number input: its steppers flank the typed count (multi-output image sets). */
+const imagesControl = css({
+	display: "grid",
+	gridTemplateColumns: "44px minmax(3.5rem, 1fr) 44px",
+	gap: "0.35rem",
+	alignItems: "stretch",
+});
+const imagesStep = css({
+	minWidth: "44px",
+	minHeight: "44px",
+	padding: 0,
+	fontSize: "1.1rem",
+	lineHeight: 1,
+	_disabled: { opacity: 0.45, cursor: "not-allowed" },
+});
 
 const machineId = $props.id();
 const control = useNumberInput(() => ({

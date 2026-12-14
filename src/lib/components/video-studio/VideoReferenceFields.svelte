@@ -13,9 +13,8 @@ export const referenceHelpIds = (count: number) => [
 
 <script lang="ts">
 import { tick } from "svelte";
-import * as style from "#lib/components/image-studio/image-review-styles.ts";
-import LocalCopyProgress from "#lib/components/image-studio/LocalCopyProgress.svelte";
-import type { LocalCopies } from "#lib/components/image-studio/local-copy.svelte.ts";
+import LocalCopyProgress from "#lib/components/studio/LocalCopyProgress.svelte";
+import type { LocalCopies } from "#lib/components/studio/local-copy.svelte.ts";
 import {
 	referenceAction,
 	requestControl,
@@ -23,7 +22,8 @@ import {
 	requestFieldset,
 	requestLabel,
 	requestLegend,
-} from "#lib/components/image-studio/request-styles.ts";
+} from "#lib/components/studio/request-styles.ts";
+import * as style from "#lib/components/studio/review-styles.ts";
 import { checkReferenceFile, referenceFileAccept } from "#lib/shared/image-studio/references.ts";
 import type { VideoComposerRow } from "#lib/shared/media-catalog/queue-row.ts";
 import { maxWavAttachedBytes } from "#lib/shared/media-staging/limits.ts";

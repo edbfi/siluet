@@ -1,7 +1,7 @@
-import { fillTemplate } from "../../../../shared/image-studio/derived";
+import { fillTemplate } from "../../../../shared/image-studio/derived-request";
 import { slotPlaceholder } from "../../../../shared/image-studio/file-edit";
 import { bodySnapshot, fieldSnapshot } from "../../prompts/snapshot";
-import { derivedImageCount, derivedImageFormat, imageJobContract } from "../../queue/contract";
+import { derivedImageOutput, imageJobContract } from "../../queue/contract";
 import { validDerivedBody } from "../../queue/derived";
 import { positionedContractFor } from "../../queue/positioned-contract";
 import type { FileIntent } from "../draft-review";
@@ -32,6 +32,7 @@ export function seedreamIntent(live: FileRequest): FileIntent {
 }
 
 export function derivedIntent(live: DerivedFileRequest, resolved: ResolvedImage): FileIntent {
+	const { format, count } = derivedImageOutput(resolved.template);
 	const positioned = positionedContractFor(resolved.template);
 	return {
 		key: live.key,
@@ -40,13 +41,7 @@ export function derivedIntent(live: DerivedFileRequest, resolved: ResolvedImage)
 		),
 		contract: positioned
 			? JSON.stringify(positioned)
-			: imageJobContract(
-					resolved.row.key,
-					resolved.row.contract,
-					derivedImageFormat(resolved.template),
-					resolved.sources,
-					derivedImageCount(resolved.template),
-				),
+			: imageJobContract(resolved.row.key, resolved.row.contract, format, resolved.sources, count),
 		snapshot: () =>
 			fieldSnapshot(
 				"image",

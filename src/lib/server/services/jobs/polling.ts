@@ -1,6 +1,7 @@
 import { cycleSpan, type ImageJob, isReadPaused, isVideoJob } from "../../db/image-job-store";
 import { nextCheckAt } from "../../db/status-cycle";
-import { isActive } from "./summary";
+import { pollCadence } from "./providers/cadence";
+import { isActive } from "./state";
 
 // setTimeout's longest delay; a later read wakes early, reads nothing and re-arms.
 const maxTimerMs = 2_147_483_647;
@@ -10,20 +11,14 @@ export function scheduleReadTimer(read: () => Promise<void>, delay: number) {
 	return () => clearTimeout(timer);
 }
 
-export const initialWait = { poyo: 2_000, toapis: 5_000 };
-export const intervalJitter = { poyo: 3_000, toapis: 5_000 };
-// ToAPIs `tasks/video-status.md`, for `in_progress`: "Wait 10-15 seconds" (G13e).
-const runningVideoWait = { initial: 10_000, jitter: 5_000 };
-
 /**
  * The wait before a job's next read. A ToAPIs video waits 10–15 s once its stored state is
  * running, so the first `in_progress` read lags by one interval.
  */
 export function readInterval(job: ImageJob, random: () => number) {
+	const cadence = pollCadence[job.provider];
 	const wait =
-		job.provider === "toapis" && isVideoJob(job) && job.state === "running"
-			? runningVideoWait
-			: { initial: initialWait[job.provider], jitter: intervalJitter[job.provider] };
+		isVideoJob(job) && job.state === "running" ? (cadence.runningVideo ?? cadence) : cadence;
 	return wait.initial + Math.floor(random() * (wait.jitter + 1));
 }
 
@@ -56,7 +51,7 @@ export function createPolling(
 		const cancel = scheduleRead(
 			async () => {
 				timers.delete(job.id);
-				await refresh(job.id).catch(() => schedule(job, now() + initialWait[job.provider]));
+				await refresh(job.id).catch(() => schedule(job, now() + pollCadence[job.provider].initial));
 			},
 			Math.min(maxTimerMs, Math.max(0, due - now())),
 		);

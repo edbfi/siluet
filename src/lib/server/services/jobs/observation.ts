@@ -17,8 +17,8 @@ import type {
 } from "../../providers/image-job";
 import { retryDelay } from "../queue/submit-gate";
 import { poyoResultWindowMs } from "./result-window";
-import { mergeBilling } from "./settlement";
-import { isActive, storedBilling } from "./summary";
+import { mergeBilling, storedBilling } from "./settlement";
+import { isActive } from "./state";
 
 function automaticRetryState(
 	job: ImageJob,

@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as style from "#lib/components/image-studio/image-review-styles.ts";
+import * as style from "#lib/components/studio/review-styles.ts";
 import { reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
 import { utcTime } from "#lib/shared/providers/inventory.ts";

@@ -11,12 +11,14 @@ import {
 } from "../../../shared/gallery/image-set";
 import { isKlingSet, klingSeriesSave } from "../../../shared/gallery/kling-image-set";
 import { profileNameOf } from "../../../shared/gallery/limits";
-import type { DerivedRequest, ToapisDerivedRequest } from "../../../shared/image-studio/derived";
+import type { ImageTemplate } from "../../../shared/image-studio/derived-request";
+import { poyoImageUrl } from "../../../shared/image-studio/poyo-derived";
 import {
 	referenceCap,
 	type SlotSources,
 	validSources,
 } from "../../../shared/image-studio/references";
+import { toapisImageUrl } from "../../../shared/image-studio/toapis-derived";
 import { expectedImageType } from "../../../shared/media-catalog/formats";
 import {
 	type FrameRole,
@@ -61,22 +63,27 @@ type OperationKey = {
 	readonly operation: string;
 };
 
-/** The output format on the exact provider request Queue will send. */
-export function derivedImageFormat(request: DerivedRequest | ToapisDerivedRequest) {
-	const format =
-		request.url === "https://api.poyo.ai/api/generate/submit"
-			? request.body.input.output_format
-			: (request.body.output_format ?? request.body.metadata?.output_format);
-	return typeof format === "string" ? format : undefined;
-}
-
-/** How many images the exact provider request asks for: its `n`, or 1 without one. */
-export function derivedImageCount(request: DerivedRequest | ToapisDerivedRequest) {
-	const n =
-		request.url === "https://api.poyo.ai/api/generate/submit"
-			? request.body.input.n
-			: (request.body as { n?: unknown }).n;
-	return typeof n === "number" ? n : 1;
+/** Read Save requirements from the same wire fields sent to each provider. */
+export function derivedImageOutput(request: ImageTemplate): {
+	format: string | undefined;
+	count: number;
+} {
+	function output(format: unknown, n: unknown) {
+		return {
+			format: typeof format === "string" ? format : undefined,
+			count: typeof n === "number" ? n : 1,
+		};
+	}
+	switch (request.url) {
+		case poyoImageUrl: {
+			const { input } = request.body;
+			return output(input.output_format, input.n);
+		}
+		case toapisImageUrl: {
+			const { body } = request;
+			return output(body.output_format ?? body.metadata?.output_format, body.n);
+		}
+	}
 }
 
 /**

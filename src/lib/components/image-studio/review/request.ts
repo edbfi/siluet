@@ -11,7 +11,7 @@ import {
 	queueEnvelope,
 	reviewSlot,
 } from "../../studio/batch.ts";
-import type { LocalCopies } from "../local-copy.svelte.ts";
+import type { LocalCopies } from "../../studio/local-copy.svelte.ts";
 
 type FileReference =
 	| { kind: "pending"; draft: string; generation: number }

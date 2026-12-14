@@ -1,6 +1,20 @@
 import { sumAmounts } from "../../../shared/pricing/decimal";
+import { hasCorrelation, type ImageJob } from "../../db/image-job-store";
 import type { TaskBilling } from "../../providers/image-job";
-import type { JobSummary } from "./summary";
+
+export function storedBilling(job: Pick<ImageJob, "billing" | "business_id">): TaskBilling | null {
+	if (!job.billing) return null;
+	const billing = JSON.parse(job.billing) as TaskBilling;
+	if (!hasCorrelation(job) && (billing.status === "settled" || billing.status === "refunded")) {
+		if (billing.credits === null || billing.usd === null) return { status: "unknown" };
+		if (
+			billing.status === "refunded" &&
+			(/[1-9]/.test(billing.credits) || /[1-9]/.test(billing.usd))
+		)
+			return { status: "conflicting" };
+	}
+	return billing;
+}
 
 function completeAmount(billing: TaskBilling | null) {
 	if (
@@ -40,7 +54,11 @@ export function mergeBilling(
 }
 
 export function taskSettlement(
-	jobs: Pick<JobSummary, "skipped" | "taskId" | "billing">[],
+	jobs: readonly {
+		skipped: ImageJob["skipped"];
+		taskId: string | null;
+		billing: TaskBilling | null;
+	}[],
 	closed: boolean,
 ) {
 	const tasks = new Map<string, TaskBilling | null>();

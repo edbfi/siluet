@@ -1,5 +1,6 @@
 <script lang="ts">
 import { tick, untrack } from "svelte";
+import { RatioFollower } from "#lib/components/media-catalog/ratio-follower.svelte.ts";
 import {
 	referenceAction,
 	requestControl,
@@ -10,8 +11,7 @@ import {
 	requestHelp,
 	requestLabel,
 	requestLegend,
-} from "#lib/components/image-studio/request-styles.ts";
-import { RatioFollower } from "#lib/components/media-catalog/ratio-follower.svelte.ts";
+} from "#lib/components/studio/request-styles.ts";
 import { fieldLabel } from "#lib/shared/image-studio/derived.ts";
 import type { QueueField, VideoComposerRow } from "#lib/shared/media-catalog/queue-row.ts";
 import {
@@ -20,6 +20,7 @@ import {
 	type RatioRole,
 	type RatioSource,
 } from "#lib/shared/media-catalog/ratio-match.ts";
+import { providerNames } from "#lib/shared/providers/connections.ts";
 import {
 	boundedSeedHint,
 	chooseVideoOption,
@@ -323,7 +324,7 @@ const choice = css({
 						<p class={requestHelp}>
 							{field.omitted ??
 								boundedSeedHint(field) ??
-								`Leave empty to let ${row.key.provider === "toapis" ? "ToAPIs" : "Poyo.ai"} choose.`}
+								`Leave empty to let ${providerNames[row.key.provider]} choose.`}
 						</p>
 					{/if}
 				</div>

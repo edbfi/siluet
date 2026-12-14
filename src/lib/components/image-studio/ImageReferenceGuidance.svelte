@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { SeedreamProvider } from "#lib/shared/image-studio/seedream-options.ts";
 import { css } from "#styled-system/css";
-import { requestHelp } from "./request-styles.ts";
+import { requestHelp } from "../studio/request-styles.ts";
 
 let { provider, autoFraming }: { provider: SeedreamProvider; autoFraming: boolean } = $props();
 </script>

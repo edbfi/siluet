@@ -3,8 +3,8 @@ import { flashEditOperation } from "#lib/shared/media-catalog/registry.ts";
 import type { DerivedVideoDraft } from "#lib/shared/video-studio/derived-video.ts";
 import type { FrameRole } from "#lib/shared/video-studio/keyframes.ts";
 import type { videoDefaults } from "#lib/shared/video-studio/seedance.ts";
-import type { LocalCopies } from "../image-studio/local-copy.svelte.ts";
 import { type Accepted, type Editor, queueEnvelope, reviewSlot } from "../studio/batch.ts";
+import type { LocalCopies } from "../studio/local-copy.svelte.ts";
 import { frameRoles, type Operation } from "./released.ts";
 import type { VideoReview } from "./review.ts";
 

@@ -10,8 +10,7 @@ import {
 	uploadCount,
 } from "../../db/job-overview";
 import { nextCheckAt, readsInSpan } from "../../db/status-cycle";
-import { mergeBilling } from "./settlement";
-import { storedBilling } from "./summary";
+import { mergeBilling, storedBilling } from "./settlement";
 
 export async function groupTotals(
 	tx: StudioDatabase,

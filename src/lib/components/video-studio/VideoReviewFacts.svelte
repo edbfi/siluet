@@ -1,0 +1,102 @@
+<script lang="ts">
+import * as style from "#lib/components/studio/review-styles.ts";
+import { fileUploadRoutes } from "#lib/shared/image-studio/file-edit.ts";
+import type { VideoComposerRow } from "#lib/shared/media-catalog/queue-row.ts";
+import type { SeedanceReferenceKind } from "#lib/shared/video-studio/seedance-references.ts";
+import { cx } from "#styled-system/css";
+import type { Operation } from "./released.ts";
+import type { VideoReview } from "./review.ts";
+import VideoEstimate from "./VideoEstimate.svelte";
+
+let {
+	reviewed,
+	operationKey,
+	videoFiles,
+	editing,
+	guidance,
+	seedanceReferences,
+	newUploads,
+	flashBlocked,
+}: {
+	reviewed: VideoReview;
+	operationKey: VideoComposerRow["key"] | Operation["key"];
+	videoFiles: { localFlash: boolean; usesMp4: boolean; localVideo: boolean };
+	editing: boolean;
+	guidance: boolean;
+	seedanceReferences: SeedanceReferenceKind | null;
+	newUploads: number;
+	flashBlocked: boolean;
+} = $props();
+
+const { localFlash, usesMp4, localVideo } = $derived(videoFiles);
+const uploadsWord = (count: number) => `${count} upload${count === 1 ? "" : "s"}`;
+</script>
+
+{#if newUploads}
+	<p id="video-uploads">
+		{reviewed.provisional ? "Up to " : ""}{uploadsWord(newUploads)}, then 1 potentially billable
+		video {localFlash ? "edit" : "generation"}
+	</p>
+{:else}
+	<p>1 potentially billable {localFlash ? "video edit" : "submission"}</p>
+{/if}
+{#if reviewed.frames.length}
+	<p>
+		One clip, {usesMp4 ? "zero submission retries" : "zero retries"},
+		{newUploads ? uploadsWord(newUploads) : "zero new uploads"}
+	</p>
+	<ul class={cx(style.mediaList, style.detail)} aria-label={editing ? "Source clip" : "Frames"}>
+		{#each reviewed.frames as frame (frame)}
+			<li>{frame}</li>
+		{/each}
+	</ul>
+{/if}
+{#if reviewed.references?.length}
+	<ul
+		class={cx(style.mediaList, style.detail)}
+		aria-label={guidance
+			? "Reference video"
+			: seedanceReferences === "video"
+				? reviewed.references.length === 1
+					? "Video reference"
+					: "Video references"
+				: seedanceReferences === "image-audio"
+					? "Reference image and audio"
+					: "Reference images"}
+	>
+		{#each reviewed.references as reference (reference)}
+			<li>{reference}</li>
+		{/each}
+	</ul>
+{/if}
+<VideoEstimate quote={reviewed.quote} showApproximateCredits={!!seedanceReferences} />
+<details class={style.detail}>
+	<summary>Outgoing request</summary>
+	{#if newUploads && !flashBlocked}
+		{@const uploadEndpoint = reviewed.uploadEndpoint ?? fileUploadRoutes[operationKey.provider]}
+		<p>
+			{reviewed.provisional ? "Up to " : ""}{uploadsWord(newUploads)} ·
+			{`POST ${uploadEndpoint}`}
+			{newUploads > 1
+				? reviewed.chargeRisk || localVideo
+					? " · in reference order"
+					: " · starting frame first"
+				: ""}
+		</p>
+		<p>{localFlash ? "Video edit" : "Video generation"}</p>
+	{/if}
+	<p>{operationKey.route}</p>
+	<pre class={cx(style.json, style.wire)}>{JSON.stringify(reviewed.preview, null, 2)}</pre>
+</details>
+{#if reviewed.evidence}
+	<p class={style.note}>
+		<a href={reviewed.evidence.url} rel="noreferrer">
+			{reviewed.evidence.title ?? "Seedance 2 API reference"} · {reviewed.evidence.date}
+		</a>
+	</p>
+{/if}
+<ul class={style.disclosure}>
+	{#each reviewed.disclosures as disclosure (disclosure)}
+		<li>{disclosure}</li>
+	{/each}
+</ul>

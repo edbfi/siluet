@@ -10,13 +10,10 @@ import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
 import { derivedWording, samePathSentence } from "../../../shared/image-studio/catalog-review";
-import {
-	buildDerivedTemplate,
-	createDerivedDraft,
-	fillTemplate,
-	validateDerivedDraft,
-} from "../../../shared/image-studio/derived";
+import { createDerivedDraft, validateDerivedDraft } from "../../../shared/image-studio/derived";
+import { fillTemplate } from "../../../shared/image-studio/derived-request";
 import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
+import { buildPoyoDerivedTemplate } from "../../../shared/image-studio/poyo-derived";
 import { derivedVerifiedOperations } from "../../../shared/media-catalog/derived-verified";
 import { qualifiedClasses, secondRoleClass } from "../../../shared/media-catalog/eligibility";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
@@ -248,7 +245,7 @@ function expectedBody(shape: Shape) {
 	const valid = validateDerivedDraft(row, draftOf(shape));
 	if (!valid.ok) throw new Error(JSON.stringify(valid.errors));
 	const filled = fillTemplate(
-		buildDerivedTemplate(row, valid.draft),
+		buildPoyoDerivedTemplate(row, valid.draft),
 		Object.fromEntries(shape.files.map((position, index) => [position, hostedOf(index + 1)])),
 	);
 	if (!filled) throw new Error("The template has an unfilled slot.");

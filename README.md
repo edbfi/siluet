@@ -75,6 +75,16 @@ prek run --all-files --hook-stage manual
 
 If you use `just`, run it without arguments to list the shortcuts. `just typecheck` runs `bun run --bun check`. `just check` runs the manual prek hooks, including Biome's migration step, which can update `biome.json`.
 
+### Adding a provider
+
+Start with the provider's documented operations. Keep its transports, upload receipts and status parsing under `src/lib/server/providers/<provider>/`. Share a capability only where two integrations need it.
+
+- Add the identity in `shared/providers/connections.ts` under `src/lib`. Check the installation and recovery schemas, gate seed rows and credential selectors in `server/db/`. Existing installations need a migration for new constraints.
+- Wire the supported paths under `server/services/`. Review `owner/runtime.ts`, `file-edit/file-providers.ts`, `jobs/providers/` and `queue/contracts/adapters.ts`. Check submission limits in `server/db/provider-gate.ts`, expiry in `jobs/result-window.ts` and billing and retention messages in `src/routes/jobs/`.
+- Before adding a rolling upload window, review how `server/db/file-attempt.ts` and `server/db/draft-copy.ts` undo starts for attempts proven unsent. Both currently use Poyo.ai’s ledger.
+- Model release is a separate decision. Review each `QueueKey` in `shared/media-catalog/queue-row.ts`, its request builder, access checks and pricing. Regenerate catalog data with the repository scripts. Keep unsupported operations unavailable.
+- Use fixtures to exercise refusal, uncertain submission, status recovery and failed downloads. Cover upload expiry, progress and retries where supported. Only uploads may retry automatically after an uncertain send.
+
 ### CI and platform checks
 
 The required checks are `ci-ok` and `pr-policy`. On PRs and manual **CI** runs, Linux x64 runs the manual prek hooks, builds once, tests the built server and runs one Chromium smoke test. It checks health, claims a fresh studio and verifies that the owner session survives reload. Pushes to `main` repeat just the build, built-server checks and smoke.

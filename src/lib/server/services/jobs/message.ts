@@ -1,0 +1,261 @@
+import { isKlingSet } from "../../../shared/gallery/kling-image-set";
+import { layerCountText, layerOperation } from "../../../shared/gallery/positioned-layers";
+import {
+	capitalised,
+	type FrameSources,
+	labelInSentence,
+	type SlotSources,
+	slotLabel,
+} from "../../../shared/image-studio/references";
+import { seedanceEditOperation } from "../../../shared/media-catalog/registry";
+import { toapisWanFrame } from "../../../shared/video-studio/wan-frames";
+import { hasModelHandoff, type ImageJob, type StatusNote } from "../../db/image-job-store";
+import type { Rejection } from "../../providers/image-job";
+import { audioPosition, type FileSlotSummary, type JobMedia, type MediaKind } from "./media";
+
+/**
+ * Why a file job stopped before its edit, naming the slots it concerns, by role where it has them.
+ * A local-frame video's (G8c) names its frames and says "video" for "edit".
+ */
+function fileStopMessage(
+	job: ImageJob,
+	sources: SlotSources | FrameSources | undefined,
+	references: JobMedia["local"],
+	uploadLabel: (position: number) => string,
+) {
+	const slot = job.file_stop_slot;
+	const what = references || (sources && "frames" in sources) ? "video" : "edit";
+	const slotName = (position: number | null) => {
+		if (position === null) return "the file";
+		if (references === "source") return "the source clip";
+		if (references === "audio")
+			return position === audioPosition ? "the audio reference" : "the reference image";
+		return references ? uploadLabel(position) : labelInSentence(position, sources);
+	};
+	switch (job.file_stop) {
+		case "stage-changed": {
+			const name =
+				slot === null
+					? "The staged file"
+					: references === "audio" || references === "source" || references === "video"
+						? uploadLabel(slot)
+						: slotLabel(slot, sources, references ? "reference image" : "reference");
+			return `${capitalised(name)} changed or could not be read after Review, so nothing more was sent.`;
+		}
+		case "duplicate":
+			return `The upload for ${slotName(slot)} returned the same link as ${slotName(job.file_other_slot)}, so the ${what} was not sent.`;
+		case "expired-link":
+			return slot
+				? `The hosted link for ${slotName(slot)} expired before the ${what} was sent.`
+				: `A hosted link expired before the ${what} was sent.`;
+		case "unusable":
+			return slot
+				? `The upload for ${slotName(slot)} returned a link the ${what} cannot use.`
+				: `The uploaded links do not fit this model's request, so the ${what} was not sent.`;
+		case "interrupted":
+			return slot
+				? `Siluet stopped before ${slotName(slot)} was sent.`
+				: `Siluet stopped before the ${what} was sent.`;
+		case "key-changed":
+			return "The provider key changed while this job was waiting. Nothing was sent.";
+		case "cancelled":
+			return "Left the upload line. Nothing was sent.";
+		case "destination":
+			return slot
+				? `The provider address could not be verified, so ${slotName(slot)} was not sent.`
+				: `The provider address could not be verified, so the ${what} was not sent.`;
+		default:
+			return null;
+	}
+}
+
+const rejections: Record<Exclude<Rejection, "media-input">, string> = {
+	permission: "Poyo.ai refused this model for this key. The saved key is unchanged.",
+	authorization: "The provider rejected the API key or its permissions.",
+	validation: "The provider rejected the request parameters.",
+	quota: "The provider rejected the submission because of insufficient credits or quota.",
+	filtering: "The provider rejected the submission during content review.",
+};
+
+const mediaRejections: Record<MediaKind, string> = {
+	"wan-video":
+		"Poyo.ai could not use the reference video and created no task. Check that the link is public and points to an MP4 or MOV clip lasting 1–15 seconds at 16 fps or more.",
+	frame:
+		"ToAPIs refused a frame before creating a task. Check that each URL is publicly reachable, points to a readable still image within 30 MB, and has no credentials.",
+	source:
+		"ToAPIs refused the source clip before creating a task. Check that the URL is publicly reachable, points to a readable MP4 or MOV video that is 2–15 seconds and within the official 50 MB per-file limit (100 MiB platform preparation ceiling), and has no credentials.",
+	reference:
+		"The provider refused a reference image before creating a task. Check that each URL is public and readable.",
+	"mini-image":
+		"ToAPIs refused a reference image before creating a task. Check that each URL is publicly reachable, points to a readable JPEG, PNG or WebP within 30 MB, and has no credentials.",
+	"mini-video":
+		"ToAPIs refused the video reference before creating a task. Check that the URL is publicly reachable, points to an MP4 or MOV video that is 2–15 seconds long and within 50 MB, and has no credentials.",
+	// ToAPIs does not say which link it refused, so both slots are named.
+	"mini-image-audio":
+		"ToAPIs refused the reference image or audio reference before creating a task. Check that both URLs are publicly reachable without credentials, that the image is a JPEG, PNG or WebP within 30 MB, and that the audio is a WAV or MP3 that is 2–15 seconds long and within 15 MB.",
+	other: "The provider rejected the request's media input.",
+};
+/**
+ * Poyo.ai's 400 `file_format_error` on a frame body (G8c): a local file's upload, or a link the
+ * creator entered (G8).
+ */
+const poyoFrameRejection = (job: ImageJob) =>
+	`Poyo.ai could not read a frame image and created no task. ${job.file_phase ? "Use a JPEG or PNG still." : "Check that each frame link is public and points to a readable still image."}`;
+const unreadableMedia: Record<MediaKind, string | null> = {
+	frame: "The provider could not read a frame image.",
+	source: "The provider could not read the source clip.",
+	reference: "The provider could not read one or more reference images.",
+	"mini-image": null,
+	"wan-video": null,
+	"mini-video": null,
+	"mini-image-audio": null,
+	other: null,
+};
+
+/** The Kling series keeps its shipped panel wording for a set Gallery cannot save. */
+const klingSeriesNote =
+	"The provider returned an unexpected set of panels. Gallery could not save the series.";
+const statusNotes: Record<StatusNote, string> = {
+	authorization:
+		"The provider denied access to this task. Check the original API key and its permissions.",
+	"missing-task":
+		"The provider could not find this task. Check provider history before reviewing another request.",
+	"unknown-status":
+		"The provider returned an unrecognized task status. Refresh status to check again.",
+	"status-size":
+		"The provider result details exceeded the supported size. Refresh status to check again.",
+	"held-contract":
+		"A newer version of Siluet recorded this job. Update Siluet to check its status.",
+	"credential-changed":
+		"Status and downloads of unsaved results require the original API key for this job.",
+	temporary: "The provider status is temporarily unavailable.",
+	"unsupported-video-result":
+		"The provider did not return a video result Gallery can save. Check provider history.",
+	"multiple-image-result":
+		"The provider returned more than one image for a one-image request, so Siluet saved none of them. Check provider history.",
+	"unsupported-layers":
+		"Gallery could not verify the complete positioned result. Nothing from this result was saved.",
+	"unsupported-image-set":
+		"The provider's result does not match the requested set: more images than requested, a file that is not an image, unexpected image positions or no images at all. Gallery saved nothing from it. Check provider history.",
+	"result-unavailable":
+		"The provider has no usable image link. Try again or check provider history.",
+};
+
+function mediaRejection(job: ImageJob, media: JobMedia) {
+	const { kind, local, referenceUploads, roles, referenceCount } = media;
+	if (local === "image" && job.file_phase === "edit-recorded") {
+		const fileAdvice = "Use still JPEG or PNG files.";
+		return `Poyo.ai could not use a reference image and created no task. ${referenceUploads?.allLocal ? fileAdvice : `Check that each public link points to a readable still image. ${fileAdvice}`}`;
+	}
+	if (job.provider === "poyo" && kind === "frame") return poyoFrameRejection(job);
+	if (toapisWanFrame(job))
+		return "ToAPIs refused a frame before creating a task. Check that each frame link is public and points to a readable still image.";
+	if (
+		job.provider === "toapis" &&
+		kind === "frame" &&
+		roles?.length === 1 &&
+		roles[0] === "start" &&
+		job.file_phase === "edit-recorded"
+	)
+		return "The Starting frame uploaded successfully. ToAPIs refused it before creating a video task.";
+	if (local === "video" && job.file_phase === "edit-recorded")
+		return "ToAPIs refused the uploaded video references before creating a task. Check the video limits shown in Review.";
+	if (local === "audio" && job.file_phase === "edit-recorded")
+		return "The WAV uploaded successfully. ToAPIs refused the reference image or the uploaded audio before creating a task. Check the image and audio limits shown in Review.";
+	if (local === "source" && job.file_phase === "edit-recorded")
+		return "ToAPIs refused the uploaded clip before creating a task. Check the video limits shown in Review.";
+	if (kind === "source" && job.model === seedanceEditOperation.key.model && !job.file_phase)
+		return "ToAPIs refused the source clip before creating a task. Check that the URL is publicly reachable, points to a readable MP4 or MOV video within the official 50 MB per-file limit (100 MiB platform preparation ceiling), and has no credentials. ToAPIs lists 2–30 seconds per clip and 30 seconds total.";
+	if (kind === "mini-video" && (referenceCount ?? 0) > 1)
+		return "ToAPIs refused the video references before creating a task. Check that each URL is publicly reachable, points to an MP4 or MOV video that is 2–15 seconds long and within 50 MB, and has no credentials.";
+	return mediaRejections[kind];
+}
+
+/** A file stop takes precedence over a submission note. Later outcomes can supersede both. */
+export function jobMessage(
+	job: ImageJob,
+	media: JobMedia,
+	slots: readonly FileSlotSummary[],
+	note: StatusNote | null,
+	lookupPending: boolean,
+	expired: boolean,
+	savedLayers: number | undefined,
+) {
+	const { video, kind, local, sources, uploadLabel, stoppedBeforeGeneration } = media;
+	let message =
+		note === "unsupported-image-set" && isKlingSet(job)
+			? klingSeriesNote
+			: note
+				? statusNotes[note]
+				: null;
+	if (job.rejection === "media-input") message = mediaRejection(job, media);
+	else if (job.rejection)
+		message =
+			job.provider === "toapis" && video && job.rejection === "authorization"
+				? "ToAPIs denied this submission."
+				: rejections[job.rejection];
+	if (local === "image" && job.rejection === "quota")
+		message =
+			job.file_phase === "upload-rejected"
+				? "Poyo.ai refused the upload because the account has insufficient credits."
+				: "Poyo.ai reported insufficient credits for this generation.";
+	if (video && note === "unknown-status")
+		message = "Task identity or status could not be verified. Check provider history.";
+	if (video && note === "result-unavailable")
+		message = "No usable video result was available. Check provider history or Retry download.";
+	// Upload-only attempts have no model charge to check.
+	if (job.state === "unknown" && hasModelHandoff(job)) {
+		if (note === "missing-task") message = "The provider could not find this task.";
+		if (lookupPending && note === "unknown-status")
+			message = "Task identity or status could not be verified.";
+		const warning =
+			"This attempt may still cost credits. Check provider history before authorizing another request.";
+		message = message ? `${message} ${warning}` : warning;
+	}
+	if (job.file_stop === "cooldown" && job.retry_at !== null)
+		message = `Provider cooldown until ${new Date(job.retry_at).toISOString()}. Review again before queuing.`;
+	else if (job.file_stop) message = fileStopMessage(job, sources, local, uploadLabel) ?? message;
+	else if (job.skipped === "retry-evidence")
+		message = "Not submitted. New task evidence ruled out this retry.";
+	else if (job.skipped)
+		message =
+			job.skipped === "cooldown"
+				? "Not submitted. A provider cooldown was active. Review again before queuing."
+				: "Not submitted. The dispatch window closed before sending.";
+	else if (job.throttle && job.batch_id) message = "Not admitted · throttled";
+	if (job.state === "failed") {
+		const unreadable =
+			job.failure_reason === "reference_media_unreadable" ? unreadableMedia[kind] : null;
+		if (job.transient_failure) {
+			const reason =
+				job.transient_failure === "service_busy"
+					? "The provider reported that its service was busy."
+					: "The provider reported a task rate limit.";
+			message = message ? `${reason} ${message}` : reason;
+		} else if (unreadable) {
+			message = message ? `${unreadable} ${message}` : unreadable;
+		} else if (kind === "source") {
+			// Any other edit failure points back at the source limits disclosed at Review,
+			// also when a later status read adds its own note.
+			const guidance = "Check the source clip against the limits shown at Review.";
+			message = message
+				? `${guidance} ${message}`
+				: `The provider reported that the job failed. ${guidance}`;
+		} else message ??= "The provider reported that the job failed.";
+	}
+	if (stoppedBeforeGeneration) {
+		const acknowledged = slots.filter(
+			({ outcome }) => outcome === "stored" || outcome === "unusable",
+		).length;
+		const unknown = slots.filter(({ outcome }) => outcome === "unknown").length;
+		const counts = `${acknowledged} acknowledged ${acknowledged === 1 ? "upload" : "uploads"}${unknown ? ` and ${unknown} unconfirmed` : ""}.`;
+		message = `${job.state === "unknown" ? "" : message ? `${message} ` : ""}${counts} No video request was sent.`;
+	}
+	if ((!message || video) && expired)
+		message =
+			job.operation === layerOperation
+				? "The estimated layer link expiry has passed."
+				: `The provider's last reported ${video ? "video" : "image"} expiry has passed.`;
+
+	return savedLayers === undefined ? message : layerCountText(savedLayers);
+}

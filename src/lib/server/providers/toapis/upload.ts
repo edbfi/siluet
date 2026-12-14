@@ -11,14 +11,25 @@ import {
 	transientUpload,
 	type UploadFile,
 	type UploadOutcome,
+	type UploadPolicy,
 	unknownStatus,
 } from "../file-upload";
-import { uploadThrottled } from "./rate-limits";
+import { uploadLimit, uploadThrottled } from "./rate-limits";
 
 export const toapisAudioUploadUrl = `${toapisOrigin}/v1/uploads/audios`;
 export const toapisVideoUploadUrl = `${toapisOrigin}/v1/uploads/videos`;
 
 const receiptKeys = ["id", "url"] as const;
+export const toapisUploadPolicy: UploadPolicy = {
+	stallMs: 120_000,
+	receiptBaseMs: 300_000,
+	// ToAPIs allows repeated use and gives no minimum lifetime.
+	reuseWithoutExpiry: true,
+	holdUntil: ({ headers }, now) =>
+		uploadLimit(headers.get("x-ratelimit-remaining"), headers.get("x-ratelimit-reset"), now),
+	receiptUrl: (body) => (isRecord(body) && isRecord(body.data) ? body.data.url : undefined),
+};
+
 const validation = [
 	"invalid_image",
 	"invalid_image_file",

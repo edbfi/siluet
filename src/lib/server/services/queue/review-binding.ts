@@ -1,4 +1,7 @@
-import { derivedPricedInput } from "../../../shared/image-studio/derived";
+import {
+	derivedPricedInput,
+	type ImageTemplate,
+} from "../../../shared/image-studio/derived-request";
 import type { DerivedWording } from "../../../shared/image-studio/derived-review";
 import type { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
 import { createImageReview } from "../../../shared/image-studio/review";
@@ -12,8 +15,8 @@ import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { accessBinding, type ModelAccess } from "../../../shared/providers/inventory";
 import { legacyToapisOrigin, toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { type ReviewManualPins, reviewManualTerms } from "../../providers/poyo/review-manuals";
-import { derivedImageCount, derivedImageFormat, orderedSetFor } from "./contract";
-import type { DerivedLiveRequest, DerivedRequest } from "./derived";
+import { derivedImageOutput, orderedSetFor } from "./contract";
+import type { DerivedLiveRequest } from "./derived";
 import { positionedContractFor } from "./positioned-contract";
 import type { LiveRequest } from "./request";
 import type { reviewSigner } from "./review-signature";
@@ -149,7 +152,7 @@ export function reviewBinding(
 	 */
 	function derivedTerms(
 		live: DerivedLiveRequest & { row: NonNullable<DerivedLiveRequest["row"]> },
-		request: DerivedRequest,
+		request: ImageTemplate,
 		wording: DerivedWording,
 		feeds: PricingFeeds,
 		revision: number,
@@ -159,14 +162,11 @@ export function reviewBinding(
 		// The quote prices the exact body sent, with the row's fixed values and its `n`.
 		const quote = estimateDerivedPrice(feeds, live.row, derivedPricedInput(request), time);
 		// A set's Save contract (v2) follows from the key and the count; Review binds it too.
-		const format = derivedImageFormat(request);
+		const { format, count } = derivedImageOutput(request);
+
 		const save =
 			positionedContractFor(request) ??
-			orderedSetFor(
-				live.key,
-				derivedImageCount(request),
-				expectedImageType(format, live.key)?.type ?? null,
-			);
+			orderedSetFor(live.key, count, expectedImageType(format, live.key)?.type ?? null);
 		const requiresConsent = quote.status === "unknown";
 		const priceTerms = [
 			revision,

@@ -1,7 +1,7 @@
 <script lang="ts">
 import { onDestroy, tick, untrack } from "svelte";
 import { activityPoller } from "#lib/shared/activity/poller.ts";
-import { isKlingSet, klingCreditsPerUsd } from "#lib/shared/gallery/kling-image-set.ts";
+import { isKlingSet } from "#lib/shared/gallery/kling-image-set.ts";
 import { offersBriaGif } from "#lib/shared/image-studio/bria-gif.ts";
 import {
 	type DerivedDraft,
@@ -31,12 +31,7 @@ import type { ImageReviewData, ReviewOperation } from "#lib/shared/image-studio/
 import {
 	estimateDecodedImageReviewPrice,
 	maximumReviewAttempts,
-	quotedCredits,
-	quotedImagesLine,
 	reviewBatchCounts,
-	reviewPriceReason,
-	reviewReferenceCharge,
-	reviewReserve,
 	reviewRetryLimits,
 	watchReviewExpiry,
 } from "#lib/shared/image-studio/review-price.ts";
@@ -47,8 +42,8 @@ import type { expandImageComposer } from "#lib/shared/media-catalog/image-queue-
 import type { ImageQueueRow, QueueKey, ReadQueueRow } from "#lib/shared/media-catalog/queue-row.ts";
 import type { RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import { type ReleasedImageOperation, zImageModel } from "#lib/shared/media-catalog/registry.ts";
-import { sumAmounts } from "#lib/shared/pricing/decimal.ts";
 import type { PricingFeeds, PricingProvider } from "#lib/shared/pricing/feeds.ts";
+import { providerNames } from "#lib/shared/providers/connections.ts";
 import { beforeNavigate, goto } from "$app/navigation";
 import BatchPlan from "../studio/BatchPlan.svelte";
 import {
@@ -60,12 +55,13 @@ import {
 	reviewSlots,
 } from "../studio/batch.ts";
 import { type ClaimTarget, studioComposer } from "../studio/composer.svelte.ts";
+import type { LocalCopies } from "../studio/local-copy.svelte.ts";
+import * as styles from "../studio/review-styles.ts";
 import ImageReferenceGuidance from "./ImageReferenceGuidance.svelte";
-import * as styles from "./image-review-styles.ts";
 import LocalCopyDetails from "./LocalCopyDetails.svelte";
-import type { LocalCopies } from "./local-copy.svelte.ts";
 import { derivedOfflineQuote } from "./offline-quote.ts";
 import { hostedPreview } from "./outgoing-body.ts";
+import ImageEstimate from "./review/ImageEstimate.svelte";
 import { fileAvailability, referenceRequirement } from "./review/references.ts";
 import { type QueueInput, queueBody, stagedDraft, wire } from "./review/request.ts";
 import {
@@ -161,7 +157,6 @@ const localLimit = $derived(
 );
 const tooManyLocalFiles = $derived(localFileTotal > localLimit);
 
-const providerNames = { poyo: "Poyo.ai", toapis: "ToAPIs" };
 const tabs = [
 	{ value: "review", label: "Review" },
 	{ value: "batch", label: "Batch" },
@@ -350,8 +345,6 @@ const expiry = $derived(reviewExpiry(terms, terms?.quote ?? offlineQuote));
 const expired = $derived(expiry !== undefined && (browserNow ?? nowMs) >= expiry);
 const current = $derived(!expired ? terms : null);
 const quote = $derived(current?.quote ?? offlineQuote);
-// A maximum Poyo.ai reserves states how it settles (G7c).
-const reserve = $derived(reviewReserve(quote, catalogRow?.price));
 // Once authorised, Review shows what the server bound, which is what Queue claims.
 const wording = $derived(bound && (current?.wording ?? bound));
 const disclosure = $derived(providerDisclosure(wording, current, isEdit, modelId, operation));
@@ -748,19 +741,6 @@ $effect(() => {
 	{/if}
 {/snippet}
 
-{#snippet rateDates(sourceDate: string, expiresAt: string)}
-	<p class={styles.note}>
-		{selectedProvider === "toapis" ? "Feed collected" : "Rates dated"}
-		<time datetime={sourceDate}>{sourceDate.slice(0, 10)}</time>
-		· Expires
-		<time datetime={expiresAt}
-			>{current
-				? `${new Date(expiresAt).toISOString().slice(0, 19).replace("T", " ")} UTC`
-				: expiresAt.slice(0, 10)}</time
-		>
-	</p>
-{/snippet}
-
 <section class={styles.panel} aria-labelledby={headingId}>
 	<h2 class={styles.heading} id={headingId} tabindex="-1">Review request</h2>
 	<div class={styles.tabList} role="tablist" aria-labelledby={headingId}>
@@ -951,85 +931,16 @@ $effect(() => {
 					{/if}
 				</dd>
 			</div>
-			<div class={styles.fact}>
-				<dt class={styles.term}>Price</dt>
-				<dd class={styles.detail} data-studio-price aria-live="polite">
-					{#each wording?.priceNotes ?? [] as note (note)}
-						<p class={styles.note}>{note}</p>
-					{/each}
-					{#if wording?.tier}
-						<p data-studio-billed-tier>{wording.tier}</p>
-					{/if}
-					{#if uploadCount && selectedProvider === "toapis"}
-						<p>
-							{uploadCount === 1 ? "Upload cost" : "Upload costs"} unknown.
-							{#if quote && quote.status !== "unknown"}
-								The estimate below covers the edit.
-							{/if}
-						</p>
-					{/if}
-					{#if !catalogRow && selectedProvider === "toapis"}
-						<span class={styles.note}>Standard-route pricing</span>
-					{/if}
-					{#if quote && quote.status !== "unknown" && "images" in quote && quote.images}
-						<p data-studio-images-price>
-							{quotedImagesLine(quote.images, providerName ?? "Poyo.ai")}
-						</p>
-					{/if}
-					{#if quote?.status === "known"}
-						<p>Estimated {quote.perRequest} {providerName} credits per request</p>
-						{#if pngSeries && "images" in quote}
-							<p>
-								Estimated ${(Number(quote.perRequest) / klingCreditsPerUsd).toFixed(2)} USD for
-								{quote.images?.count === 2 ? "both" : `all ${quote.images?.count}`} panels.
-							</p>
-							<!-- The series' rate covers one tier only, so this note goes with a known quote. -->
-							<p class={styles.note}>
-								The estimate assumes
-								{quote.images?.count === 2
-									? "both panels are"
-									: `all ${quote.images?.count} panels are`}
-								delivered.
-							</p>
-						{/if}
-						{#if quote.unit === "toapis_credit"}
-							<p>
-								{catalogRow ? "Estimated" : "Standard-route estimate"} ${quote.usd.perRequest}
-								USD.
-							</p>
-							{#if quote.referenceImages}
-								<p>{reviewReferenceCharge(quote.referenceImages)}</p>
-							{/if}
-						{/if}
-						{#if !current || count > 1 || retryLimit > 0}
-							<p>Estimated {quote.batch} {providerName} credits for the initial batch</p>
-						{/if}
-						{#if count > 1 || retryLimit > 0}
-							<p>
-								Estimated {sumAmounts([quote.perRequest], maxAttempts)} {providerName} credits if
-								all {maxAttempts} submissions are charged at this rate.
-							</p>
-						{/if}
-						{@render rateDates(quote.sourceDate, quote.expiresAt)}
-					{:else if quote?.status === "maximum"}
-						<!-- A maximum is quoted in Poyo.ai credits only. -->
-						<p>{quotedCredits(quote, "Poyo.ai")} per request</p>
-						{#if reserve}
-							<p class={styles.note} data-studio-reserve>{reserve}</p>
-						{/if}
-						{@render rateDates(quote.sourceDate, quote.expiresAt)}
-					{:else if quote?.status === "unknown"}
-						<p>Unknown. {reviewPriceReason(quote)}</p>
-						{#if quote.advertisedUnitRate}
-							{@const rate = quote.advertisedUnitRate}
-							<p>About {rate.approximateCredits} {providerName} credits per million total tokens</p>
-							{@render rateDates(rate.sourceDate, rate.expiresAt)}
-						{/if}
-					{:else}
-						<p>Unknown. Complete the request to see an estimate.</p>
-					{/if}
-				</dd>
-			</div>
+			<ImageEstimate
+				{quote}
+				{selectedProvider}
+				{catalogRow}
+				{wording}
+				{pngSeries}
+				{maxAttempts}
+				{uploadCount}
+				current={!!current}
+			/>
 		</dl>
 		{#if modelId !== zImageModel.id && (count > 1 || retryLimit > 0)}
 			<p class={styles.note}>

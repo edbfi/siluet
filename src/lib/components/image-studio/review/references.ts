@@ -6,7 +6,7 @@ import { fileLimitMessage } from "#lib/shared/image-studio/file-edit.ts";
 import { capitalised, type SlotSources, slotLabel } from "#lib/shared/image-studio/references.ts";
 import type { QueueReferences } from "#lib/shared/media-catalog/queue-row.ts";
 import type { PricingProvider } from "#lib/shared/pricing/feeds.ts";
-import type { LocalCopies } from "../local-copy.svelte.ts";
+import type { LocalCopies } from "../../studio/local-copy.svelte.ts";
 
 /** Check staged files against the model, naming guides after the primary references. */
 export function fileAvailability(

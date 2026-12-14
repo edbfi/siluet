@@ -2,8 +2,9 @@ import { expect, test } from "bun:test";
 import derivedFixture from "../../../../tests/fixtures/poyo-derived-rates.json";
 import g7cFixture from "../../../../tests/fixtures/poyo-g7c.json";
 import { reviewBinding } from "../../server/services/queue/review-binding";
-import { buildDerivedRequest, createDerivedDraft } from "../../shared/image-studio/derived";
+import { createDerivedDraft } from "../../shared/image-studio/derived";
 import { editDisclosure } from "../../shared/image-studio/edit-disclosure";
+import { buildPoyoDerivedTemplate } from "../../shared/image-studio/poyo-derived";
 import { poyoQueueRows as queueRows } from "../../shared/media-catalog/image-queue";
 import type { ImageQueueRow } from "../../shared/media-catalog/queue-row";
 import type { PricingFeeds } from "../../shared/pricing/feeds";
@@ -46,7 +47,14 @@ test("the browser's offline quote equals the server's for a row whose billed fie
 		// The server binds the row's digest, which the browser's row leaves out.
 		row: { ...row, contract: "0".repeat(64) },
 	} as const;
-	const server = derivedTerms(live, buildDerivedRequest(row, draft), {} as never, feeds, 1, now);
+	const server = derivedTerms(
+		live,
+		buildPoyoDerivedTemplate(row, draft),
+		{} as never,
+		feeds,
+		1,
+		now,
+	);
 	// 2K, the largest tier (G16), at low quality, one image: 12 credits in the pinned price table.
 	expect(browser).toMatchObject({ status: "known", perRequest: "12" });
 	expect(server.quote).toEqual(browser);

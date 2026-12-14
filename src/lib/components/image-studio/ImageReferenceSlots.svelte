@@ -7,8 +7,8 @@ import {
 } from "#lib/shared/image-studio/composer-draft.ts";
 import { isGifReference, type SeedreamReference } from "#lib/shared/image-studio/references.ts";
 import type { SeedreamProvider } from "#lib/shared/image-studio/seedream-options.ts";
+import type { LocalCopies } from "../studio/local-copy.svelte.ts";
 import ImageReferenceSlot from "./ImageReferenceSlot.svelte";
-import type { LocalCopies } from "./local-copy.svelte.ts";
 import {
 	moveReference,
 	type ReferenceSlots,

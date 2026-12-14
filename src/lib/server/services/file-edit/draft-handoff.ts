@@ -19,10 +19,10 @@ import { guardFilePost, pinFilePost } from "../../providers/file-post";
 import { usableUploadUrl } from "../../providers/file-upload";
 import type { Submission } from "../../providers/image-job";
 import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
+import { pollCadence } from "../jobs/providers/cadence";
 import { submitRetryAt } from "../queue/submit-gate";
 import type { createDraftBatches } from "./draft-batches";
 import { draftIdentity, type ResolvedDraft } from "./draft-identity";
-import { fileProviders } from "./file-providers";
 import { flashMp4Profile, measuredClip } from "./local-mp4";
 import { receiptUse } from "./receipt";
 import type { FileDispatch } from "./request";
@@ -336,13 +336,6 @@ export function createDraftHandoff(
 		const until =
 			result.kind === "throttled" ? submitRetryAt(result.retryAfter, now(), 1, random) : 0;
 		if (until) await recordEditCooldown(db, provider, until);
-		return jobs.recordSubmission(
-			job,
-			result,
-			now(),
-			fileProviders[provider].initialWait,
-			until,
-			owner,
-		);
+		return jobs.recordSubmission(job, result, now(), pollCadence[provider].initial, until, owner);
 	};
 }

@@ -1,16 +1,5 @@
 <script lang="ts">
 import { onDestroy, tick, untrack } from "svelte";
-import * as style from "#lib/components/image-studio/image-review-styles.ts";
-import { LocalCopies } from "#lib/components/image-studio/local-copy.svelte.ts";
-import {
-	requestControl,
-	requestField,
-	requestFields,
-	requestFieldset,
-	requestHelp,
-	requestLabel,
-	requestLegend,
-} from "#lib/components/image-studio/request-styles.ts";
 import ReviewOnlyPanel from "#lib/components/media-catalog/ReviewOnlyPanel.svelte";
 import BatchPlan from "#lib/components/studio/BatchPlan.svelte";
 import {
@@ -22,6 +11,17 @@ import {
 	reviewSlots,
 } from "#lib/components/studio/batch.ts";
 import { type ClaimTarget, studioComposer } from "#lib/components/studio/composer.svelte.ts";
+import { LocalCopies } from "#lib/components/studio/local-copy.svelte.ts";
+import {
+	requestControl,
+	requestField,
+	requestFields,
+	requestFieldset,
+	requestHelp,
+	requestLabel,
+	requestLegend,
+} from "#lib/components/studio/request-styles.ts";
+import * as style from "#lib/components/studio/review-styles.ts";
 import DerivedVideoFields from "#lib/components/video-studio/DerivedVideoFields.svelte";
 import {
 	frameHold,
@@ -43,16 +43,12 @@ import {
 } from "#lib/components/video-studio/released.ts";
 import { shownReview, type VideoReview } from "#lib/components/video-studio/review.ts";
 import { videoBody, videoEndpoint } from "#lib/components/video-studio/submission.ts";
-import VideoEstimate from "#lib/components/video-studio/VideoEstimate.svelte";
 import VideoReferenceFields, {
 	referenceHelpIds,
 } from "#lib/components/video-studio/VideoReferenceFields.svelte";
+import VideoReviewFacts from "#lib/components/video-studio/VideoReviewFacts.svelte";
 import { activityPoller } from "#lib/shared/activity/poller.ts";
-import {
-	fileUnavailableMessage,
-	fileUploadRoutes,
-	slotPlaceholder,
-} from "#lib/shared/image-studio/file-edit.ts";
+import { fileUnavailableMessage, slotPlaceholder } from "#lib/shared/image-studio/file-edit.ts";
 import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { reviewPriceExpiry, watchReviewExpiry } from "#lib/shared/image-studio/review-price.ts";
 import { isFrameOperation } from "#lib/shared/media-catalog/frame-roles.ts";
@@ -262,7 +258,7 @@ const derivedOperationsOf = (provider: QueueKey["provider"], model: string) =>
 		.map((row) => row.key.operation);
 const provider = $derived(derivedRow?.key.provider ?? operation.key.provider);
 const poyo = $derived(provider === "poyo");
-const derivedToapisFrames = $derived(!poyo && !!derivedRow?.frames?.length);
+const derivedToapisFrames = $derived(provider === "toapis" && !!derivedRow?.frames?.length);
 const model = $derived(releasedModels.find((entry) => entry.id === operation.modelId));
 const title = $derived(
 	`${flashEdit ? "Seedance 2.5 Flash" : model?.label} · ${providerNames[provider]}`,
@@ -674,7 +670,6 @@ const newUploads = $derived.by(() => {
 		transfers.map(({ position }) => localCopies.at(position)?.stage?.digest ?? position),
 	).size;
 });
-const uploadsWord = (count: number) => `${count} upload${count === 1 ? "" : "s"}`;
 async function act(
 	queue: boolean,
 	replay?: string,
@@ -1327,77 +1322,16 @@ const frame = css({
 						? `${data.operationNames[derivedRow.key.operation]} · ${videoRowLabel(derivedRow.key.model)} · ${providerNames[provider]}`
 						: `${operation.label} · ${title}${poyo ? "" : " · MP4"}`}
 				</p>
-				{#if newUploads}
-					<p id="video-uploads">
-						{reviewed.provisional ? "Up to " : ""}{uploadsWord(newUploads)}, then 1 potentially
-						billable video {localFlash ? "edit" : "generation"}
-					</p>
-				{:else}
-					<p>1 potentially billable {localFlash ? "video edit" : "submission"}</p>
-				{/if}
-				{#if reviewed.frames.length}
-					<p>
-						One clip, {usesMp4 ? "zero submission retries" : "zero retries"},
-						{newUploads ? uploadsWord(newUploads) : "zero new uploads"}
-					</p>
-					<ul
-						class={cx(style.mediaList, style.detail)}
-						aria-label={editing ? "Source clip" : "Frames"}
-					>
-						{#each reviewed.frames as frame (frame)}
-							<li>{frame}</li>
-						{/each}
-					</ul>
-				{/if}
-				{#if reviewed.references?.length}
-					<ul
-						class={cx(style.mediaList, style.detail)}
-						aria-label={guidance
-							? "Reference video"
-							: seedanceReferences === "video"
-								? reviewed.references.length === 1
-									? "Video reference"
-									: "Video references"
-								: seedanceReferences === "image-audio"
-									? "Reference image and audio"
-									: "Reference images"}
-					>
-						{#each reviewed.references as reference (reference)}
-							<li>{reference}</li>
-						{/each}
-					</ul>
-				{/if}
-				<VideoEstimate quote={reviewed.quote} showApproximateCredits={!!seedanceReferences} />
-				<details class={style.detail}>
-					<summary>Outgoing request</summary>
-					{#if newUploads && !flashBlocked}
-						{@const uploadEndpoint = reviewed.uploadEndpoint ?? fileUploadRoutes[provider]}
-						<p>
-							{reviewed.provisional ? "Up to " : ""}{uploadsWord(newUploads)} ·
-							{`POST ${uploadEndpoint}`}
-							{newUploads > 1
-								? reviewed.chargeRisk || localVideo
-									? " · in reference order"
-									: " · starting frame first"
-								: ""}
-						</p>
-						<p>{localFlash ? "Video edit" : "Video generation"}</p>
-					{/if}
-					<p>{(derivedRow ?? operation).key.route}</p>
-					<pre class={cx(style.json, style.wire)}>{JSON.stringify(reviewed.preview, null, 2)}</pre>
-				</details>
-				{#if reviewed.evidence}
-					<p class={style.note}>
-						<a href={reviewed.evidence.url} rel="noreferrer">
-							{reviewed.evidence.title ?? "Seedance 2 API reference"} · {reviewed.evidence.date}
-						</a>
-					</p>
-				{/if}
-				<ul class={style.disclosure}>
-					{#each reviewed.disclosures as disclosure (disclosure)}
-						<li>{disclosure}</li>
-					{/each}
-				</ul>
+				<VideoReviewFacts
+					{reviewed}
+					operationKey={(derivedRow ?? operation).key}
+					{videoFiles}
+					{editing}
+					{guidance}
+					{seedanceReferences}
+					{newUploads}
+					{flashBlocked}
+				/>
 				{#if reviewed.access}
 					<div class={style.actions}>
 						<p id="video-access">{reviewed.access.text}</p>
