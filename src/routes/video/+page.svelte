@@ -15,40 +15,46 @@ import ReviewOnlyPanel from "#lib/components/media-catalog/ReviewOnlyPanel.svelt
 import BatchPlan from "#lib/components/studio/BatchPlan.svelte";
 import {
 	type Accepted,
-	type BatchReview,
 	changedTerms,
 	type Editor,
 	matchesReview,
-	queueEnvelope,
 	reviewSlot,
 	reviewSlots,
 } from "#lib/components/studio/batch.ts";
 import { type ClaimTarget, studioComposer } from "#lib/components/studio/composer.svelte.ts";
 import DerivedVideoFields from "#lib/components/video-studio/DerivedVideoFields.svelte";
+import {
+	frameHold,
+	frameRefusal,
+	localSlotNames,
+} from "#lib/components/video-studio/file-response.ts";
 import KeyframeFields from "#lib/components/video-studio/KeyframeFields.svelte";
 import Mp4Source from "#lib/components/video-studio/Mp4Source.svelte";
-import {
-	flashEditBlocked,
-	measuredReview,
-	overMiniDuration,
-} from "#lib/components/video-studio/mp4.ts";
+import { flashEditBlocked, overMiniDuration } from "#lib/components/video-studio/mp4.ts";
 import PoyoFrameFields from "#lib/components/video-studio/PoyoFrameFields.svelte";
+import {
+	controls,
+	findOperation,
+	frameProblems,
+	frameRoles,
+	noFrames,
+	type Operation,
+	switchDraft,
+} from "#lib/components/video-studio/released.ts";
+import { shownReview, type VideoReview } from "#lib/components/video-studio/review.ts";
+import { videoBody, videoEndpoint } from "#lib/components/video-studio/submission.ts";
+import VideoEstimate from "#lib/components/video-studio/VideoEstimate.svelte";
 import VideoReferenceFields, {
 	referenceHelpIds,
 } from "#lib/components/video-studio/VideoReferenceFields.svelte";
 import { activityPoller } from "#lib/shared/activity/poller.ts";
 import {
-	cooldownMessage,
 	fileUnavailableMessage,
 	fileUploadRoutes,
 	slotPlaceholder,
 } from "#lib/shared/image-studio/file-edit.ts";
-import { capitalised, labelList } from "#lib/shared/image-studio/references.ts";
-import {
-	reviewPriceExpiry,
-	reviewPriceReason,
-	watchReviewExpiry,
-} from "#lib/shared/image-studio/review-price.ts";
+import { capitalised } from "#lib/shared/image-studio/references.ts";
+import { reviewPriceExpiry, watchReviewExpiry } from "#lib/shared/image-studio/review-price.ts";
 import { isFrameOperation } from "#lib/shared/media-catalog/frame-roles.ts";
 import {
 	parsePickerToken,
@@ -80,10 +86,8 @@ import {
 	flashMp4ProfileHeader,
 	miniMp4ProfileHeader,
 } from "#lib/shared/media-staging/descriptor.ts";
-import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
 import { consumePrefill } from "#lib/shared/prompts/consume-prefill.ts";
 import { providerIds, providerNames } from "#lib/shared/providers/connections.ts";
-import { utcTime } from "#lib/shared/providers/inventory.ts";
 import { offersCell } from "#lib/shared/video-studio/cells.ts";
 import {
 	createDerivedVideoDraft,
@@ -91,30 +95,15 @@ import {
 	rowPromptLimit,
 	validateDerivedVideoDraft,
 } from "#lib/shared/video-studio/derived-video.ts";
-import { frameShapeRefusal } from "#lib/shared/video-studio/frame-shape.ts";
 import { isH3LocalReference } from "#lib/shared/video-studio/h3-local-references.ts";
+import { frameLabels } from "#lib/shared/video-studio/keyframes.ts";
 import {
-	duplicateFrames,
-	type FrameRole,
-	frameLabels,
-	frameUrlProblem,
-} from "#lib/shared/video-studio/keyframes.ts";
-import {
-	frameLimitMessage,
 	frameLimitNote,
 	poyoFrameLabels,
 	poyoFrameNote,
 } from "#lib/shared/video-studio/poyo-frames.ts";
-import {
-	promptEnvelope,
-	promptProblem,
-	promptSize,
-} from "#lib/shared/video-studio/prompt-limit.ts";
-import {
-	seedanceResolutions,
-	videoDefaults,
-	videoRatios,
-} from "#lib/shared/video-studio/seedance.ts";
+import { promptProblem, promptSize } from "#lib/shared/video-studio/prompt-limit.ts";
+import { videoDefaults } from "#lib/shared/video-studio/seedance.ts";
 import { seedanceReferenceKind } from "#lib/shared/video-studio/seedance-references.ts";
 import { unknownVideoPriceAcceptance } from "#lib/shared/video-studio/seedance-review.ts";
 import { wanGuidance } from "#lib/shared/video-studio/wan-guidance.ts";
@@ -125,50 +114,11 @@ import { beforeNavigate } from "$app/navigation";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
-type Operation = (typeof releasedVideoOperations)[number] | typeof flashEditOperation;
-// A model's first operation is its plain generation, so a model switch starts there.
-const find = (model: string, operation?: string, provider?: QueueKey["provider"]) =>
-	releasedVideoOperations.find(
-		({ key }) =>
-			key.model === model &&
-			(!operation || key.operation === operation) &&
-			(!provider || key.provider === provider),
-	);
-const frameRoles = (operation: Operation): readonly FrameRole[] =>
-	"roles" in operation ? operation.roles : [];
-const range = (min: number, max: number) =>
-	Array.from({ length: max - min + 1 }, (_, index) => min + index);
-
-// A Poyo descriptor lists its reviewed inputs. Seedance keeps its own controls and audio.
-function controls(operation: Operation) {
-	if (!("descriptor" in operation))
-		return {
-			durations: range(4, 10),
-			resolutions: [...seedanceResolutions] as string[],
-			ratios: [...videoRatios] as string[],
-			defaults: videoDefaults as Record<string, string | number | boolean>,
-			audio: true,
-			prompt: promptEnvelope,
-			cells: undefined,
-		};
-	const { duration, resolution, aspect_ratio } = operation.descriptor.fields;
-	return {
-		durations: range(duration.min, duration.max),
-		resolutions: [...resolution.values] as string[],
-		ratios: [...aspect_ratio.values] as string[],
-		defaults: operation.descriptor.defaults as Record<string, string | number | boolean>,
-		audio: false,
-		// Poyo.ai's documented prompt limit, and the frame cells the descriptor holds.
-		prompt: operation.descriptor.prompt ?? promptEnvelope,
-		cells: operation.descriptor.cells,
-	};
-}
-
 // Raw: registry entries are compared by identity and never mutated.
 let operation = $state.raw<Operation>(
 	untrack(
 		() =>
-			find(data.initialModel.model, undefined, data.initialModel.provider) ??
+			findOperation(data.initialModel.model, undefined, data.initialModel.provider) ??
 			releasedVideoOperations[0],
 	),
 );
@@ -220,6 +170,15 @@ const localMp4 = $derived(
 let sourceFile = $state<File | null>(null);
 // Flash has no link fallback, even before attachment or after removal.
 const usesMp4 = $derived(localFlash || (localMp4 && !!sourceFile));
+const videoFiles = $derived({
+	derivedRow,
+	usesMp4,
+	localFlash,
+	localVideo,
+	localReferences,
+	localWav,
+	referenceCount: derivedReferences.length,
+});
 const localFiles = $derived(
 	localMp4 ? [sourceFile] : localReferenceFiles ? referenceFiles : frameFiles,
 );
@@ -277,14 +236,6 @@ const derivedFrameValues = $derived(
 		frameFiles[index] ? slotPlaceholder(index + 1) : (derivedFrames[role] ?? ""),
 	) ?? [],
 );
-/** The tiers a row offers, in its order, as a refused frame names them. */
-const offeredTiers = (row: VideoComposerRow) => [
-	...new Set(
-		(row.cells?.offered ?? [])
-			.map((cell) => cell.resolution)
-			.filter((tier): tier is string => typeof tier === "string"),
-	),
-];
 const frameRoleNames = (row: VideoComposerRow) => row.frames?.map(({ role }) => role) ?? [];
 // A model with a shipped operation keeps its picker entry; its frame operations derive (G8).
 const shippedPoyo = new Set<string>(
@@ -327,28 +278,8 @@ const roles = $derived(derivedRow ? [] : frameRoles(operation));
 // it was chosen from a ToAPIs edit, so its Review names its frames.
 const editing = $derived(!derivedRow && operation.mode === "edit");
 // Frame URLs live only in this page's memory and the reviewed request.
-const noFrames = (): Record<FrameRole, string> => ({
-	first_frame: "",
-	last_frame: "",
-	reference_video: "",
-});
 let frames = $state(noFrames());
-const frameErrors = $derived.by(() => {
-	const errors: Partial<Record<FrameRole, string>> = {};
-	for (const role of roles) {
-		if (role === "reference_video" && usesMp4) continue;
-		const problem = frameUrlProblem(role, frames[role]);
-		if (problem) errors[role] = problem;
-	}
-	if (
-		roles.length === 2 &&
-		!errors.first_frame &&
-		!errors.last_frame &&
-		frames.first_frame.trim() === frames.last_frame.trim()
-	)
-		errors.last_frame = duplicateFrames;
-	return errors;
-});
+const frameErrors = $derived(frameProblems(roles, frames, usesMp4));
 // A derived row checks its own frame fields (derivedFrameErrors), so these never block it.
 const frameError = $derived(
 	derivedRow ? "" : (roles.map((role) => frameErrors[role]).find(Boolean) ?? ""),
@@ -356,35 +287,7 @@ const frameError = $derived(
 let draft = $state(
 	untrack(() => ({ ...videoDefaults, ...controls(operation).defaults, prompt: "" })),
 );
-let reviewed = $state.raw<
-	| (BatchReview & {
-			token: string;
-			quote: PriceEstimate;
-			preview: Record<string, unknown>;
-			frames: string[];
-			disclosures: string[];
-			blockers: string[];
-			/** A local-frame Review's uploads and its frames' reviewed copies (G8c). */
-			uploads?: number;
-			uploadEndpoint?: string;
-			files?: { position: number; stage: Record<string, unknown> }[];
-			/** An H3 Max local-reference Review's charge-risk acceptance (G8d). */
-			chargeRisk?: string;
-			/** The ToAPIs access line for this exact model; Poyo.ai has none. */
-			access: { state: string; text: string } | null;
-			/** A derived closed-absent row's D4 acknowledgement, which Queue needs beside the consent. */
-			acknowledgement?: string;
-			/** A reference Review's references by position and host (G8b). */
-			references?: string[];
-			/** Why a derived row's price is unknown, beside the consent (G8b). */
-			price?: string | null;
-			acceptance?: string;
-			/** A transfer acknowledgement Queue needs beside the price consent (G11c). */
-			terms?: string;
-			evidence?: { url: string; date: string; title?: string };
-	  })
-	| null
->(null);
+let reviewed = $state.raw<VideoReview | null>(null);
 // A derived row's acknowledgement belongs to one Review token; a fresh token clears it.
 let acknowledgedToken = $state<string | null>(null);
 // The access line appears once: it leaves the blocker list, and still blocks Queue.
@@ -519,7 +422,7 @@ function edit() {
 }
 // Another operation of the same model keeps the prompt and settings and clears the frames.
 function switchMode(key: string) {
-	const target = find(operation.key.model, key);
+	const target = findOperation(operation.key.model, key);
 	if (!target || target === operation) return;
 	frameStatus = "";
 	operation = target;
@@ -544,7 +447,7 @@ const cancelPrefill = consumePrefill<NonNullable<PageProps["data"]["prefill"]>>(
 		operation =
 			offersFlashEdit && isFlashEditKey(key)
 				? flashEditOperation
-				: (find(key.model, key.operation, key.provider) ?? releasedVideoOperations[0]);
+				: (findOperation(key.model, key.operation, key.provider) ?? releasedVideoOperations[0]);
 		if (saved?.derived) {
 			const key = saved.derived;
 			chooseDerived(key.provider, key.model, key.operation as VideoQueueOperation);
@@ -692,7 +595,7 @@ function chooseOperation(value: string) {
 	}
 	const shippedMode =
 		!derivedRow || (poyo && shippedPoyo.has(derivedRow.key.model))
-			? find(operation.key.model, value, operation.key.provider)
+			? findOperation(operation.key.model, value, operation.key.provider)
 			: undefined;
 	if (shippedMode) {
 		derivedRow = null;
@@ -723,7 +626,7 @@ function switchModel(id: string) {
 		if (first) chooseDerived(queued.provider, queued.model, first);
 	}
 	if (reviewOnly || derivedRow) return edit();
-	const target = find(selectedModel, undefined, selected?.provider);
+	const target = findOperation(selectedModel, undefined, selected?.provider);
 	// The current model, back from a Review-only or derived row, keeps its operation, frames and
 	// settings; the Review of the row it leaves never carries over.
 	if (
@@ -733,34 +636,8 @@ function switchModel(id: string) {
 		return edit();
 	operation = target;
 	frames = noFrames();
-	const next = controls(target);
-	draft = {
-		prompt: draft.prompt,
-		aspect_ratio: next.ratios.includes(draft.aspect_ratio)
-			? draft.aspect_ratio
-			: String(next.defaults.aspect_ratio),
-		duration: next.durations.includes(draft.duration)
-			? draft.duration
-			: Number(next.defaults.duration),
-		resolution: next.resolutions.includes(draft.resolution)
-			? draft.resolution
-			: String(next.defaults.resolution),
-		generate_audio: videoDefaults.generate_audio,
-	};
+	draft = switchDraft(target, draft);
 	edit();
-}
-function requestDraft(queue: boolean) {
-	if (roles.length) {
-		const { prompt, duration, resolution, generate_audio } = draft;
-		const slots = usesMp4
-			? [stageSlot(0, queue)]
-			: roles.map((role) => ({ role, url: frames[role] }));
-		if (editing) return { prompt, resolution, generate_audio, frames: slots };
-		return { prompt, duration, resolution, generate_audio, frames: slots };
-	}
-	if (current.audio) return draft;
-	const { prompt, duration, resolution, aspect_ratio } = draft;
-	return { prompt, duration, resolution, aspect_ratio };
 }
 // An expired estimate withdraws consent and needs a fresh Review.
 $effect(() => {
@@ -789,96 +666,6 @@ $effect(() => {
 		document.removeEventListener("visibilitychange", watch.refresh);
 	};
 });
-type DerivedWording = {
-	samePath: string;
-	routing?: string;
-	d4: string[];
-	save: string | null;
-	output: string;
-	access: string;
-	framing: string | null;
-	references: string[] | null;
-	scalarOptions?: string[];
-	price: string | null;
-	acceptance?: string;
-	terms?: string;
-	evidence?: { url: string; date: string; title?: string };
-};
-/**
- * A Review as this page shows it. A derived Review states its wording as disclosures, and a
- * closed-absent row's acknowledgement becomes its own checkbox.
- */
-function shown(
-	result: NonNullable<typeof reviewed> & {
-		wording?: DerivedWording;
-		requiresAcknowledgement?: boolean;
-		uploadDisclosure?: string[];
-	},
-) {
-	if (usesMp4 || localVideo) {
-		// A stale Flash Review can withdraw its terms. Show the blocker instead.
-		if (
-			!(localFlash && result.blockers.length) &&
-			(!result.uploadEndpoint ||
-				(localVideo && (!result.wording || result.quote.status !== "unknown")) ||
-				(!result.provisional &&
-					(!(localVideo ? result.wording : result)?.acceptance?.trim() ||
-						!result.uploadDisclosure?.length)))
-		)
-			throw new Error("Missing local source terms.");
-		result = measuredReview(result);
-	}
-	if (usesMp4) {
-		return {
-			...result,
-			disclosures: [...result.disclosures, ...(result.uploadDisclosure ?? [])],
-		};
-	}
-	if (!result.wording) return result;
-	const {
-		samePath,
-		routing,
-		d4,
-		save,
-		output,
-		access,
-		framing,
-		references,
-		scalarOptions,
-		price,
-		acceptance,
-		terms,
-		evidence,
-	} = result.wording;
-	// A local-frame Review (G8c) adds its upload disclosure after the frame statement.
-	const uploads = result.uploadDisclosure ?? [];
-	const [acknowledgement, ...rest] = result.requiresAcknowledgement ? d4 : [undefined, ...d4];
-	return {
-		...result,
-		// A frame row's Review names each frame by role and host (G8).
-		frames: result.frames ?? [],
-		access: result.access,
-		acknowledgement,
-		// A reference request states its frame expectation, order and hint after the frame statement,
-		// and its unknown-price reason beside the consent (G8b).
-		price,
-		acceptance,
-		terms,
-		evidence,
-		disclosures: [
-			samePath,
-			routing,
-			...rest,
-			framing,
-			...(references ?? []),
-			...(scalarOptions ?? []),
-			...uploads,
-			save,
-			output,
-			result.access ? null : access,
-		].filter((part): part is string => !!part),
-	};
-}
 const newUploads = $derived.by(() => {
 	if (!reviewed?.batch) return reviewed?.uploads ?? 0;
 	const transfers = reviewed.batch.terms.slots.filter((slot) => slot.transfer !== "share");
@@ -888,105 +675,6 @@ const newUploads = $derived.by(() => {
 	).size;
 });
 const uploadsWord = (count: number) => `${count} upload${count === 1 ? "" : "s"}`;
-/** A frame file body sends staged frames, so it goes to the file routes (G8c). */
-const sendsFiles = (body: string) => {
-	const draft = (JSON.parse(body) as { draft?: { frames?: unknown[]; references?: unknown[] } })
-		.draft;
-	return (draft?.frames ?? draft?.references ?? []).some(
-		(slot) =>
-			!!slot &&
-			typeof slot === "object" &&
-			["file", "pending"].includes(String((slot as { kind?: unknown }).kind)),
-	);
-};
-/**
- * A file-route answer that sent nothing: the Review, its consent and any interrupted request's
- * Retry stay (G8c). `closing` answers before any lookup, so it proves nothing about an earlier
- * request, and shutting down discards the staged copies, so a Queue reviews again after it.
- */
-function frameHold(
-	status: number,
-	answer: Record<string, unknown> | null,
-	queue: boolean,
-	retry: boolean,
-) {
-	if (status === 409 && answer?.error === "cooldown")
-		return cooldownMessage(
-			answer.until,
-			retry ? "Retry" : queue ? "Queue this Review again" : "Review again",
-		);
-	return status === 503
-		? fileUnavailableMessage(answer?.error, retry ? "Retry" : queue ? "Queue" : "Review")
-		: null;
-}
-/** Lowercase names for local slots, by role and position. */
-const localSlotNames = (positions: readonly number[]) =>
-	usesMp4
-		? "source clip"
-		: localVideo
-			? derivedReferences.length === 1
-				? "video reference"
-				: labelList(positions, undefined, "video reference")
-			: labelList(
-					positions,
-					{ frames: derivedRow?.frames?.map(({ role }) => role) ?? [] },
-					localReferences ? "reference image" : "reference",
-				);
-/** What a local-frame Review or Queue refusal tells the creator, or null for the shared paths. */
-function frameRefusal(status: number, answer: Record<string, unknown> | null) {
-	if (!answer || (!derivedRow && !usesMp4)) return null;
-	if (
-		status === 409 &&
-		answer.error === "stale" &&
-		Array.isArray(answer.positions) &&
-		answer.positions.length
-	) {
-		const positions = answer.positions.filter((position): position is number =>
-			Number.isSafeInteger(position),
-		);
-		localCopies.renew(positions);
-		const frames = localSlotNames(positions);
-		return `Siluet is preparing the ${frames} again. Review the request again when ${positions.length === 1 ? "it is" : "they are"} ready.`;
-	}
-	if (!derivedRow || localVideo) {
-		if (status === 413) return "The MP4 to upload exceeds 50 MB. Choose a smaller clip.";
-		return null;
-	}
-	if (status === 400 && answer.error === "frame-shape") {
-		const { tier, width, height } = answer;
-		if (typeof tier !== "string" || typeof width !== "number" || typeof height !== "number")
-			return null;
-		if (derivedRow.key.provider === "toapis")
-			return `The Starting frame is ${width} × ${height} px. Choose a file with an aspect ratio between 2:5 and 5:2.`;
-		const { model, operation } = derivedRow.key;
-		const shape =
-			operation === "first-frame-to-video"
-				? data.firstFrameGuidance.get(model)?.shapeLimits.get(tier.toLowerCase())
-				: undefined;
-		return frameShapeRefusal(tier, width, height, offeredTiers(derivedRow), shape);
-	}
-	if (status === 400 && answer.error === "combined-media")
-		return data.referenceHints.h3CombinedMediaMessage;
-	if (status === 413) {
-		if (localWav)
-			return "The WAV to upload exceeds 15 MB. Attach a smaller file or turn on metadata removal in Settings.";
-		if (localReferences)
-			return `Reference image ${answer.position} exceeds Siluet's 10,000,000-byte prepared-file limit. Choose a smaller JPEG or PNG.`;
-		return derivedRow.key.provider === "toapis"
-			? "The Starting frame exceeds ToAPIs’ 30 MB upload limit. Choose a smaller file."
-			: frameLimitMessage(answer, derivedRow.key.model);
-	}
-	if (status === 400 && typeof answer.reason === "string")
-		return "This model does not take local frames yet. Use public links instead.";
-	return null;
-}
-function stageSlot(index: number, queue: boolean) {
-	const position = index + 1;
-	const stage = queue && reviewed?.files?.find((file) => file.position === position)?.stage;
-	if (stage) return { kind: "file", stage };
-	const copy = localCopies.at(position);
-	return copy && reviewSlot(copy);
-}
 async function act(
 	queue: boolean,
 	replay?: string,
@@ -1044,65 +732,28 @@ async function act(
 		: queue && reviewed?.batch
 			? composer.target(reviewed.batch)
 			: undefined;
-	const envelope =
-		queue && editor && reviewed?.batch
-			? queueEnvelope(editor, reviewed.batch.terms, accepted)
-			: { batch: editor };
 	const body =
 		replay ??
-		JSON.stringify(
+		videoBody(
+			{ queue, editor, reviewed, accepted },
+			localCopies,
 			derivedRow
 				? {
-						...envelope,
-						...(provisional && { ratioChosen: ratioSource === "chosen" }),
-						draft: {
-							model: derivedRow.key.model,
-							operation: derivedRow.key.operation,
-							prompt: draft.prompt,
-							options: derivedOptions,
-							...(derivedRow.frames && {
-								// A local frame sends its staged copy: the reviewed one on Queue (G8c).
-								frames: derivedRow.frames.map(({ role }, index) => {
-									if (!frameFiles[index]) return derivedFrames[role] ?? "";
-									return stageSlot(index, queue);
-								}),
-							}),
-							...(guidance
-								? { referenceVideo }
-								: derivedRow.references && {
-										references: derivedReferences.map((url, index) =>
-											localVideo || (localReferenceFiles && referenceFiles[index])
-												? stageSlot(index, queue)
-												: url,
-										),
-									}),
-						},
-						operationKey: derivedRow.key,
-						count: 1,
-						retryLimit: 0,
-						acceptUnknown: queue && accepted.acceptUnknown,
-						...(queue && { token: reviewed?.token }),
+						row: derivedRow,
+						prompt: draft.prompt,
+						options: derivedOptions,
+						ratioChosen: provisional ? ratioSource === "chosen" : undefined,
+						frames: derivedFrames,
+						frameFiles,
+						references: derivedReferences,
+						referenceFiles: localReferenceFiles ? referenceFiles : [],
+						localVideo,
+						referenceVideo: guidance ? referenceVideo : undefined,
 					}
-				: {
-						batch: envelope.batch,
-						draft: requestDraft(queue),
-						operationKey: operation.key,
-						count: 1,
-						retryLimit: 0,
-						acceptTerms: flashEdit ? queue && acceptTransfer : acceptTerms,
-						...(flashEdit && { acceptUnknown: queue && acceptTerms }),
-						...(queue && { token: reviewed?.token }),
-					},
+				: { operation, draft, frames, usesMp4, acceptTerms, acceptTransfer },
 		);
 	try {
-		const files = sendsFiles(body);
-		const route = files
-			? queue
-				? "/video/file-queue"
-				: "/video/file-review"
-			: queue
-				? "/video/queue"
-				: "/video/review";
+		const { files, route } = videoEndpoint(body, queue);
 		const response = await fetch(route, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
@@ -1121,7 +772,7 @@ async function act(
 					: [];
 			});
 			if (replaced.length)
-				notice = `${capitalised(localSlotNames(replaced))} ${replaced.length === 1 ? "was" : "were"} prepared again. Review the request again.`;
+				notice = `${capitalised(localSlotNames(replaced, videoFiles))} ${replaced.length === 1 ? "was" : "were"} prepared again. Review the request again.`;
 			return;
 		}
 		if (!response.ok && files) {
@@ -1141,11 +792,12 @@ async function act(
 				notice = "The interrupted request was never queued. Nothing was sent.";
 				return;
 			}
-			const message = frameRefusal(response.status, answer);
-			if (message) {
+			const refusal = frameRefusal(response.status, answer, videoFiles, data);
+			if (refusal) {
+				if (refusal.positions) localCopies.renew(refusal.positions);
 				if (body === attempt?.body) attempt = null;
 				if (!replay || JSON.parse(replay).token === reviewed?.token) clearReview();
-				notice = message;
+				notice = refusal.message;
 				return;
 			}
 		}
@@ -1212,7 +864,7 @@ async function act(
 				revision === composer.revision
 			) {
 				acceptUploadCost = false;
-				reviewed = shown(refusal.review);
+				reviewed = shownReview(refusal.review, videoFiles);
 				acceptTerms = false;
 				acceptTransfer = false;
 				acceptChargeRisk = false;
@@ -1236,7 +888,7 @@ async function act(
 		} else {
 			if (!mounted || revision !== composer.revision) return;
 			if (!editor || !matchesReview(result, editor, slots)) throw new Error();
-			reviewed = shown(result);
+			reviewed = shownReview(result, videoFiles);
 			acceptTransfer = false;
 			// Review moved each reviewed copy's idle deadline on the server.
 			const serverNow = Date.parse(response.headers.get("date") ?? "") || Date.now();
@@ -1640,7 +1292,7 @@ const frame = css({
 								? "Source clip · MP4"
 								: localWav
 									? "WAV"
-									: capitalised(localSlotNames([position]))}
+									: capitalised(localSlotNames([position], videoFiles))}
 							·
 							{localCopies.statusAt(position)} ·
 							{copy.cleaned
@@ -1715,58 +1367,7 @@ const frame = css({
 						{/each}
 					</ul>
 				{/if}
-				{#if reviewed.quote.status !== "unknown" && reviewed.quote.unit === "poyo_credit"}
-					{@const priceLabel = reviewed.quote.status === "maximum" ? "At most" : "Estimated"}
-					<p>
-						{priceLabel} {reviewed.quote.perRequest} Poyo.ai credits ·
-						<a
-							href={`https://github.com/PoyoAPI/poyo-devtools/blob/${reviewed.quote.revision}/artifacts/capability-catalog.json`}
-							rel="noreferrer"
-							>Public catalog, {reviewed.quote.sourceDate.slice(0, 10)}</a
-						>
-					</p>
-					<p class={style.note}>
-						Public list rates can differ from the charge on your account. Task credits and wallet
-						changes appear in Jobs.
-					</p>
-				{:else if reviewed.quote.status === "known" && reviewed.quote.unit === "toapis_credit"}
-					<p>
-						Estimated ${reviewed.quote.usd.perRequest} USD · approximately
-						{reviewed.quote.perRequest}
-						ToAPIs credits ·
-						<a href={reviewed.quote.source.url} rel="noreferrer">
-							ToAPIs, {reviewed.quote.sourceDate.slice(0, 10)}
-						</a>
-					</p>
-				{:else if reviewed.quote.status === "unknown"}
-					<p>Total unknown. {reviewPriceReason(reviewed.quote)}</p>
-					{#if reviewed.quote.advertisedSecondRate}
-						{@const rate = reviewed.quote.advertisedSecondRate}
-						<p>
-							Public rate · {rate.credits} credits per billed second ·
-							<a
-								href={`https://github.com/PoyoAPI/poyo-devtools/blob/${rate.revision}/artifacts/capability-catalog.json`}
-								rel="noreferrer"
-								>Poyo.ai, {rate.sourceDate.slice(0, 10)}</a
-							>
-							· Rate expires
-							<time datetime={rate.expiresAt}>{utcTime(Date.parse(rate.expiresAt))}</time>
-						</p>
-					{/if}
-					{#if reviewed.quote.advertisedUnitRate}
-						{@const rate = reviewed.quote.advertisedUnitRate}
-						<p>
-							Public rate · ${rate.usd} per million total tokens
-							{#if seedanceReferences && rate.approximateCredits}
-								(≈{rate.approximateCredits} ToAPIs credits)
-							{/if}
-							·
-							<a href={rate.source.url} rel="noreferrer">ToAPIs, {rate.sourceDate.slice(0, 10)}</a>
-							· Rate expires
-							<time datetime={rate.expiresAt}>{utcTime(Date.parse(rate.expiresAt))}</time>
-						</p>
-					{/if}
-				{/if}
+				<VideoEstimate quote={reviewed.quote} showApproximateCredits={!!seedanceReferences} />
 				<details class={style.detail}>
 					<summary>Outgoing request</summary>
 					{#if newUploads && !flashBlocked}
