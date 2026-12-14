@@ -33,6 +33,7 @@ async function download(page: Page, link: ReturnType<Page["getByRole"]>) {
 test("Gallery tiles and the viewer download the original image, and Jobs downloads it again", async ({
 	page,
 	browser,
+	browserName,
 }) => {
 	test.setTimeout(90_000);
 	page.setDefaultTimeout(12_000);
@@ -177,14 +178,49 @@ test("Gallery tiles and the viewer download the original image, and Jobs downloa
 		expect(direct?.status()).toBe(401);
 		expect(direct?.headers()["cache-control"]).toBe("private, no-store");
 		await page.goto(`${origin}/gallery`);
+		// Chromium supplies a real writable file handle. Replace only the interactive
+		// picker so the browser can exercise streaming without opening a native dialog.
+		if (browserName === "chromium") {
+			await page.evaluate(() => {
+				Object.defineProperty(window, "showSaveFilePicker", {
+					value: async ({ suggestedName }: { suggestedName: string }) =>
+						(await navigator.storage.getDirectory()).getFileHandle(suggestedName, { create: true }),
+				});
+			});
+		}
 		await page.getByRole("link", { name: new RegExp(`Image ${short}`) }).press("Enter");
 		// Exact, so it cannot match the outgoing tile's "Download image <id>" mid-navigation.
 		const viewerDownload = page.getByRole("link", { name: "Download image", exact: true });
 		expect(await download(page, viewerDownload)).toEqual({ name, bytes: referencePng });
 
+		if (browserName === "chromium") {
+			await page.getByRole("button", { name: "Download to chosen file" }).click();
+			await expect(page.getByText(`Saved ${name}.`, { exact: true })).toBeVisible();
+			const bytes = await page.evaluate(async (name) => {
+				const dir = await navigator.storage.getDirectory();
+				const file = await (await dir.getFileHandle(name)).getFile();
+				const data = Array.from(new Uint8Array(await file.arrayBuffer()));
+				await dir.removeEntry(name);
+				return data;
+			}, name);
+			expect(Buffer.from(bytes)).toEqual(referencePng);
+		}
+		const host = `${origin}/gallery/${jobId}/export`;
+		const saving = page.waitForResponse(host);
+		await page.getByRole("button", { name: "Export on this machine" }).press("Enter");
+		const { path } = await (await saving).json();
+		await expect(page.getByText(`Exported to ${path}`, { exact: true })).toBeVisible();
+		await expect(page.getByText(/Remove leaves exported copies alone/)).toBeVisible();
+
 		// Signed-out and foreign-origin requests cannot download or re-arm anything.
 		const other = await browser.newContext();
 		try {
+			expect((await other.request.post(host, { headers: { origin } })).status()).toBe(401);
+			expect(
+				(
+					await ownerRequest(page).post(host, { headers: { origin: "http://127.0.0.1:9" } })
+				).status(),
+			).toBe(403);
 			expect(
 				(
 					await other.request.post(`${origin}/jobs?/download`, {
@@ -276,6 +312,7 @@ test("Gallery tiles and the viewer download the original image, and Jobs downloa
 		const before = fixtures.requests.length;
 		await page.goto(`${origin}/jobs`);
 		await expect(library).toHaveText("Removed from Gallery");
+		expect(await readFile(path)).toEqual(referencePng);
 		await page.waitForTimeout(1_000);
 		expect(fixtures.requests.length).toBe(before);
 		await article.getByRole("button", { name: "Download again" }).press("Enter");

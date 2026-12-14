@@ -122,7 +122,39 @@ test("Kling saves an ordered 2K PNG pair of a series and serves both originals p
 			1,
 		);
 		await expect(page.getByText("2 images", { exact: true })).toBeVisible();
+		const media = `${origin}${path}/media`;
+		// A temporary failure opening a member must leave its original exportable.
+		await page.route(`${media}/1`, (route) => route.fulfill({ status: 503, body: "Try again" }), {
+			times: 1,
+		});
 		await page.getByRole("link", { name: /Image series/ }).click();
+		await expect(page.getByText(/could not be opened here/)).toBeVisible();
+		// Hold the reply after the host has published the copy. Navigating panels
+		// must keep the original action alive, even if its response is then lost.
+		await page.route(`${media}/2`, (route) => route.fulfill({ status: 404 }), { times: 1 });
+		const published = Promise.withResolvers<string>();
+		const release = Promise.withResolvers<void>();
+		await page.route(`${origin}${path}/export/1`, async (route) => {
+			const response = await route.fetch();
+			published.resolve((await response.json()).path);
+			await release.promise;
+			await route.abort();
+		});
+		await page.getByRole("button", { name: "Export on this machine" }).click();
+		const destination = await published.promise;
+		try {
+			await page.getByRole("link", { name: "Panel 2" }).click();
+			await expect(page.getByText("The saved image series file is unavailable.")).toBeVisible();
+			await page.getByRole("button", { name: "Cancel export" }).click({ timeout: 3000 });
+		} finally {
+			release.resolve();
+		}
+		await expect(
+			page.getByRole("status").filter({ hasText: /check the exports folder/i }),
+		).toBeVisible();
+		expect(await Bun.file(destination).bytes()).toEqual(new Uint8Array(panels[0]));
+		expect(await readdir(join(directory, "exports"))).toHaveLength(1);
+		await page.goto(`${origin}${path}`);
 		const positions = page.getByRole("list", { name: "Panels in this series" });
 		await expect(positions.getByRole("listitem")).toHaveText(["Panel 1", "Panel 2"]);
 		// Only the selected member loads.
@@ -140,7 +172,6 @@ test("Kling saves an ordered 2K PNG pair of a series and serves both originals p
 			page.getByText("This deletes both panels from this device.", { exact: false }),
 		).toBeVisible();
 		await page.getByRole("link", { name: "Cancel" }).click();
-		const media = `${origin}${path}/media`;
 		for (const [index, panel] of panels.entries()) {
 			const position = index + 1;
 			const member = `${media}/${position}`;

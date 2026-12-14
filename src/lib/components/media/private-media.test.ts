@@ -4,6 +4,7 @@ import { setSessionClient } from "#lib/shared/owner/session-client.ts";
 import {
 	downloadCap,
 	downloadPrivate,
+	exportOnMachine,
 	type MediaKind,
 	MediaUnavailable,
 	mediaLimits,
@@ -1216,4 +1217,210 @@ test("byte pressure evicts a retained preview and pointer entry can restore it",
 	await tick();
 	expect(tile.element.src).toStartWith("blob:");
 	expect(tile.deferred).toBe(false);
+});
+
+const original = "/gallery/job/media/2";
+const fileUrl = `${original}?download=1`;
+const destination = (signal?: AbortController) => {
+	const writes: unknown[] = [];
+	const file = {
+		name: "copy.png",
+		async createWritable() {
+			return new WritableStream({
+				write(value: Uint8Array) {
+					writes.push([...value]);
+					signal?.abort();
+				},
+				close() {
+					writes.push("closed");
+				},
+				abort() {
+					writes.push("aborted");
+				},
+			});
+		},
+	} as FileSystemFileHandle;
+	return { writes, file };
+};
+const streamCopy = (file: FileSystemFileHandle, controller = new AbortController()) =>
+	downloadPrivate(fileUrl, "image/png", "image", "copy.png", 3, { file, controller });
+
+test("a chosen video reserves the video limit until headers and checks its saved size", async () => {
+	await withLinks(async (revoke) => {
+		// 63 MiB free, enough for the saved file but short of the pre-header reservation.
+		await fill([image, "image"], [17 * MiB, "image"]);
+		responses.set(
+			fileUrl,
+			new Response(new Uint8Array(3), {
+				headers: { "content-length": "3", "content-type": "video/mp4" },
+			}),
+		);
+		const { file, writes } = destination();
+		const result = downloadPrivate(fileUrl, "video/mp4", "video", "clip.mp4", 3, {
+			file,
+			controller: new AbortController(),
+		});
+		await tick();
+		const sentEarly = calls.some((call) => call.src === fileUrl);
+		revoke.pop()?.();
+		await tick();
+		await deliver(fileUrl);
+		await result;
+		expect(sentEarly).toBe(false);
+		expect(writes).toEqual([[0, 0, 0], "closed"]);
+	});
+});
+
+test("a chosen file streams a checked original even when the viewer already holds it", async () => {
+	const preview = show(original);
+	await tick();
+	await deliver(original);
+	expect(preview.src).toStartWith("blob:");
+	let finish!: () => void;
+	const body = new ReadableStream<Uint8Array>({
+		start(s) {
+			s.enqueue(new Uint8Array([0, 1]));
+			finish = () => {
+				s.enqueue(new Uint8Array([2]));
+				s.close();
+			};
+		},
+	});
+	responses.set(
+		fileUrl,
+		new Response(body, { headers: { "x-siluet-length": "3", "content-type": "image/png" } }),
+	);
+	const { writes, file } = destination();
+	const done = streamCopy(file);
+	await tick();
+	expect(calls.at(-1)?.init).toMatchObject({ siluetSession: "s1", cache: "no-store" });
+	await deliver(fileUrl);
+	const partial = [...writes];
+	finish();
+	await done;
+	expect(partial).toEqual([[0, 1]]);
+	expect(writes).toEqual([[0, 1], [2], "closed"]);
+	expect(clicks).toBe(0);
+});
+
+test.each([
+	["short", 200, "3", 2],
+	["long", 200, "3", 4],
+	["wrong declaration", 200, "2", 2],
+	["unknown", 200, "?", 3],
+	["partial", 206, "3", 3],
+	["gone", 410, "3", 3],
+] as const)("a chosen file never commits a %s response", async (_, status, length, size) => {
+	responses.set(
+		fileUrl,
+		new Response(new Uint8Array(size), {
+			status,
+			headers: { "x-siluet-length": length, "content-type": "image/png" },
+		}),
+	);
+	const { file, writes } = destination();
+	const result = streamCopy(file).catch((error) => error);
+	await tick();
+	await deliver(fileUrl);
+	expect(await result).toBeInstanceOf(Error);
+	expect(writes).not.toContain("closed");
+	if (status === 200 && length === "3") expect(writes).toContain("aborted");
+	expect(clicks).toBe(0);
+});
+
+test("cancelling while a chosen file streams aborts the writer and the response", async () => {
+	let cancelled = false;
+	const body = new ReadableStream<Uint8Array>({
+		start(s) {
+			s.enqueue(new Uint8Array([1]));
+		},
+		cancel() {
+			cancelled = true;
+		},
+	});
+	responses.set(
+		fileUrl,
+		new Response(body, { headers: { "content-length": "3", "content-type": "image/png" } }),
+	);
+	const stop = new AbortController();
+	const { file, writes } = destination(stop);
+	const result = streamCopy(file, stop).catch((error) => error);
+	await tick();
+	await deliver(fileUrl);
+	expect(writes).toEqual([[1], "aborted"]);
+	expect(await result).toMatchObject({ name: "AbortError" });
+	expect(cancelled).toBe(true);
+});
+
+test.each(["", "/2"])(
+	"export on this machine posts only the original identity for member %s",
+	async (suffix) => {
+		const target = `/gallery/job/export${suffix}`;
+		responses.set(
+			target,
+			Response.json({ path: "/exports/selected.png", syncUnconfirmed: !!suffix }),
+		);
+		const controller = new AbortController();
+		const result = exportOnMachine(`/gallery/job/media${suffix}`, controller.signal);
+		await tick();
+		expect(calls.map((c) => c.src)).toEqual([target]);
+		expect(calls[0].init).toMatchObject({ method: "POST", cache: "no-store", siluetSession: "s1" });
+		expect(calls[0].init.signal).toBe(controller.signal);
+		expect(calls[0].init.body).toBeUndefined();
+		await deliver(target);
+		expect(await result).toContain("/exports/selected.png");
+		expect((await result).includes("could not confirm")).toBe(!!suffix);
+	},
+);
+
+test.each([404, 410, 507, 500])(
+	"machine export reports status %i without echoing errors",
+	async (status) => {
+		responses.set("/gallery/job/export/2", new Response("provider secret", { status }));
+		const result = exportOnMachine(original, new AbortController().signal).catch((error) =>
+			error instanceof MediaUnavailable ? "unavailable" : "failed",
+		);
+		await tick();
+		await deliver("/gallery/job/export/2");
+		const text = await result;
+		expect(text).not.toContain("provider secret");
+		if (status === 507) expect(text).toContain("space");
+		else if (status === 500) expect(text).toBe("failed");
+		else expect(text).toContain("unavailable");
+	},
+);
+
+test("the browser file writer waits for the download share and leaves on session change", async () => {
+	await withLinks(async () => {
+		await fill(...fullShare);
+		const { file, writes } = destination();
+		const result = streamCopy(file).catch((error) => error);
+		await tick();
+		expect(calls.some((call) => call.src === fileUrl)).toBe(false);
+		remount();
+		expect(await result).toMatchObject({ name: "AbortError" });
+		expect(writes).toEqual([]);
+	});
+});
+
+test("a denied writable file cancels the private response", async () => {
+	let cancelled = false;
+	const body = new ReadableStream<Uint8Array>({
+		cancel() {
+			cancelled = true;
+		},
+	});
+	responses.set(
+		fileUrl,
+		new Response(body, { headers: { "content-length": "3", "content-type": "image/png" } }),
+	);
+	const { file } = destination();
+	file.createWritable = async () => {
+		throw new Error("Write refused");
+	};
+	const result = streamCopy(file).catch((error) => error);
+	await tick();
+	await deliver(fileUrl);
+	expect(await result).toBeInstanceOf(Error);
+	expect(cancelled).toBe(true);
 });

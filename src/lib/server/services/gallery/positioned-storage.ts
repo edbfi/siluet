@@ -15,7 +15,7 @@ import {
 	positionedMembers,
 } from "../../db/gallery-positioned";
 import type { InstallationTransaction } from "../../db/installation";
-import { checkMember, memberStat } from "./image-set";
+import { checkMember, memberStat, memberUnchanged } from "./image-set";
 import { UnsupportedGalleryImage } from "./verify-image";
 
 const uuid = "[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}";
@@ -89,8 +89,9 @@ export async function positionedPresent(
 }
 
 export async function readPositionedText(directory: string, id: string, header: PositionedHeader) {
+	const path = join(directory, filename(id, header.attempt, "meta"));
 	const metadata = await checkMember(
-		join(directory, filename(id, header.attempt, "meta")),
+		path,
 		{
 			digest: header.metadata_digest,
 			size: header.metadata_size,
@@ -98,7 +99,7 @@ export async function readPositionedText(directory: string, id: string, header: 
 		layerMetadataBytes,
 		true,
 	);
-	if (!metadata?.bytes || !(await metadata.unchanged())) return null;
+	if (!metadata?.bytes || !(await memberUnchanged(path, metadata.identity, true))) return null;
 	try {
 		const parsed: unknown = JSON.parse(metadata.bytes.toString("utf8"));
 		return Array.isArray(parsed) && parsed.length === header.delivered
@@ -114,20 +115,18 @@ export async function readPositionedMember(
 	id: string,
 	manifest: PositionedManifest,
 	position: number,
-	retain: boolean,
+	mode: "read" | "head" | "export",
 	signal?: AbortSignal,
 ) {
 	const member = manifest.members[position - 1];
 	if (!member) return null;
-	const result = await checkMember(
-		join(directory, filename(id, manifest.header.attempt, position)),
-		member,
-		standardProfile.bytes,
-		retain,
-		signal,
-	);
-	return result && (await result.unchanged())
-		? { mime: member.mime, size: member.size, bytes: result.bytes }
+	const path = join(directory, filename(id, manifest.header.attempt, position));
+	const source = { mime: member.mime, size: member.size, digest: member.digest, path };
+	// The copy verifies the selected member while writing, before publication.
+	if (mode === "export") return { ...source, bytes: null };
+	const result = await checkMember(path, member, standardProfile.bytes, mode === "read", signal);
+	return result && (await memberUnchanged(path, result.identity, true))
+		? { ...source, bytes: result.bytes }
 		: null;
 }
 

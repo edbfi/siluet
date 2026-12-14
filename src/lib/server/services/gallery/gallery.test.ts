@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
+import * as disk from "node:fs";
 import * as fs from "node:fs/promises";
 import {
 	chmod,
@@ -21,6 +22,8 @@ import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
+import { createScratchPool, ScratchFull } from "../media-staging/scratch";
+import { videoByteLimit } from "../video-media/limits";
 import { verifyVideoFile } from "../video-media/verify-video";
 import { createGallery } from "./gallery";
 import { imageResponse } from "./image-response";
@@ -558,4 +561,339 @@ test("HEAD checks the row and the file size and reads no file body", async () =>
 		for (const spy of reads) spy.mockRestore();
 	}
 	expect((await gallery.get(missing))?.available).toBe(false);
+});
+
+test("host exports survive restart and Remove, while only interrupted copies are swept", async () => {
+	await publishImage(await claim());
+	await publishVideo(await claim("clip", "h3-max"), "clip");
+	await installation.close();
+	installation = await openRuntimeInstallation(directory);
+	gallery = createGallery(installation);
+	await gallery.recover();
+	const root = join(directory, "exports");
+	const [photo, clip] = await Promise.all([
+		gallery.exportOriginal(jobId, live()),
+		gallery.exportOriginal("clip", live()),
+	]);
+	if (!photo || !clip) throw new Error("Missing export");
+	expect(photo.path).toStartWith(join(root, "siluet-image-"));
+	expect(photo.path).toEndWith(".png");
+	expect(clip.path).toStartWith(join(root, "siluet-video-"));
+	expect(clip.path).toEndWith(".mp4");
+	expect((await fs.stat(root)).mode & 0o777).toBe(0o700);
+	expect((await fs.stat(clip.path)).mode & 0o777).toBe(0o600);
+	expect(await gallery.exportOriginal(jobId, live(), 1)).toBeNull();
+	const another = await gallery.exportOriginal(jobId, live());
+	expect(another?.path).not.toBe(photo.path);
+	await gallery.remove(jobId);
+	await gallery.remove("clip");
+	await writeFile(join(root, `.siluet-${crypto.randomUUID()}.part`), "unfinished");
+	await writeFile(join(root, "unrelated.part"), "owner file");
+	await installation.close();
+	installation = await openRuntimeInstallation(directory);
+	gallery = createGallery(installation);
+	await gallery.recover();
+	expect(await readFile(photo.path)).toEqual(referencePng);
+	expect(await readFile(clip.path)).toEqual(h264Aac());
+	expect(await readdir(root)).toHaveLength(4);
+	expect(await gallery.exportOriginal(jobId, live())).toBeNull();
+});
+
+test("export does not overwrite existing names, follow a linked directory or publish damaged bytes", async () => {
+	await publishImage(await claim());
+	const root = join(directory, "exports");
+	await fs.symlink(directory, root);
+	await gallery.recover();
+	await expect(gallery.exportOriginal(jobId, live())).rejects.toThrow();
+	await fs.unlink(root);
+	const nonce = crypto.randomUUID();
+	using _fixed = spyOn(crypto, "randomUUID").mockReturnValue(nonce);
+	const saved = await gallery.exportOriginal(jobId, live());
+	if (!saved) throw new Error("Missing copy");
+	await writeFile(saved.path, "owner file");
+	await expect(gallery.exportOriginal(jobId, live())).rejects.toThrow();
+	expect(await readFile(saved.path, "utf8")).toBe("owner file");
+	await writeFile(join(directory, (await galleryFiles())[0]), Buffer.alloc(referencePng.length));
+	expect(await gallery.exportOriginal(jobId, live())).toBeNull();
+	expect(await readdir(root)).toEqual([basename(saved.path)]);
+	expect((await gallery.get(jobId))?.available).toBe(false);
+});
+
+test("aborting or removing during a bounded export never commits a partial copy", async () => {
+	await publishImage(await claim());
+	const root = join(directory, "exports");
+	const abort = new AbortController();
+	const proto = await fileHandleMethods();
+	const original = proto.writeFile;
+	using _write = spyOn(proto, "writeFile").mockImplementation(async function (
+		this: typeof proto,
+		...args
+	) {
+		await original.apply(this, args);
+		if (!abort.signal.aborted) abort.abort();
+		else await gallery.remove(jobId);
+	});
+	await expect(gallery.exportOriginal(jobId, abort.signal)).rejects.toThrow();
+	expect(await readdir(root)).toEqual([]);
+	expect(await gallery.exportOriginal(jobId, live())).toBeNull();
+	expect(await readdir(root)).toEqual([]);
+});
+
+async function fileHandleMethods() {
+	const probe = await open(directory);
+	await probe.close();
+	return Object.getPrototypeOf(probe) as typeof probe;
+}
+
+test("a transient short read while opening a saved image leaves the image available", async () => {
+	await publishImage(await claim());
+	const path = join(directory, (await galleryFiles())[0]);
+	const proto = await fileHandleMethods();
+	const read = proto.readFile;
+	using _read = spyOn(proto, "readFile").mockImplementationOnce(async function (
+		this: typeof proto,
+		...args: unknown[]
+	) {
+		// Avoid a same-tick truncate and restore on filesystems with coarse timestamps.
+		await Bun.sleep(20);
+		await fs.truncate(path);
+		const bytes = await Reflect.apply(read, this, args);
+		await writeFile(path, referencePng);
+		return bytes;
+	});
+	await expect(gallery.openImage(jobId, live())).rejects.toThrow("changed during verification");
+	expect((await gallery.get(jobId))?.available).toBe(true);
+	const image = await gallery.openImage(jobId, live());
+	expect(image?.bytes).toEqual(referencePng);
+	image?.release();
+});
+
+test.each(["image", "video"])(
+	"metadata changes during %s export are retryable and preserve the original",
+	async (kind) => {
+		const video = kind === "video";
+		if (video) await publishVideo(await claim(jobId, "h3-max"));
+		else await publishImage(await claim());
+		const path = join(directory, (await galleryFiles())[0]);
+		const proto = await fileHandleMethods();
+		const write = proto.writeFile;
+		using _write = spyOn(proto, "writeFile").mockImplementationOnce(async function (
+			this: typeof proto,
+			...args
+		) {
+			await write.apply(this, args);
+			// Give filesystems with coarse timestamps a distinct ctime.
+			await Bun.sleep(20);
+			await chmod(path, 0o400);
+		});
+		await expect(gallery.exportOriginal(jobId, live())).rejects.toThrow(
+			"changed during verification",
+		);
+		expect(await readdir(join(directory, "exports"))).toEqual([]);
+		expect((await gallery.get(jobId))?.available).toBe(true);
+		const saved = await gallery.exportOriginal(jobId, live());
+		if (!saved) throw new Error("Missing export");
+		expect(await readFile(saved.path)).toEqual(video ? h264Aac() : referencePng);
+	},
+);
+
+test("replacing an intact original at the final export check is retryable", async () => {
+	await publishImage(await claim());
+	const path = join(directory, (await galleryFiles())[0]);
+	const replacement = join(directory, "replacement");
+	await copyFile(path, replacement);
+	const proto = await fileHandleMethods();
+	const close = proto.close;
+	using _close = spyOn(proto, "close").mockImplementationOnce(async function (this: typeof proto) {
+		await close.call(this);
+		await rename(replacement, path);
+	});
+	await expect(gallery.exportOriginal(jobId, live())).rejects.toThrow(
+		"changed during verification",
+	);
+	expect((await gallery.get(jobId))?.available).toBe(true);
+	expect((await gallery.exportOriginal(jobId, live()))?.path).toBeString();
+});
+
+test.each([
+	["export", "meta", 2],
+	["export", "2", 2],
+	["read", "2", 2],
+	["head", "meta", 1],
+] as const)(
+	"positioned %s when %s is replaced after verification",
+	async (mode, file, position) => {
+		const token = await claim(jobId, "seedream-5.5-layerize");
+		if (!token) throw new Error("Missing claim.");
+		const save = galleryStorage(installation).positionedAttempt(jobId, token, 2);
+		const image = { mime: "image/png", width: 1, height: 1 } as const;
+		const layer = await sharp(referencePng).negate().png().toBuffer();
+		await save.stage(referencePng, image, null, {});
+		await save.stage(layer, image, [0, 0, 1, 1], {});
+		expect(await save.publish(() => {})).toBe("saved");
+		await providerStore(installation).remove("poyo");
+		const name = (await galleryFiles()).find((name) => name.endsWith(`-${token}-${file}`));
+		if (!name) throw new Error("Missing saved file.");
+		const path = join(directory, name);
+		const replacement = join(directory, "replacement");
+		await copyFile(path, replacement);
+		const proto = await fileHandleMethods();
+		const close = proto.close;
+		{
+			// Metadata closes first, then the selected member. Replace the checked file
+			// after hashing and immediately before the final path identity check.
+			using swap = spyOn(proto, "close");
+			if (file !== "meta") swap.mockImplementationOnce(close);
+			swap.mockImplementationOnce(async function (this: typeof proto) {
+				await close.call(this);
+				await rename(replacement, path);
+			});
+			const read = mode === "head" ? gallery.headImage : gallery.openImage;
+			await expect(
+				mode === "export"
+					? gallery.exportOriginal(jobId, live(), position)
+					: read(jobId, live(), position),
+			).rejects.toThrow("changed during verification");
+		}
+		expect((await gallery.get(jobId))?.available).toBe(true);
+		const result = await gallery.exportOriginal(jobId, live(), position);
+		if (!result) throw new Error("Missing export.");
+		expect(await readFile(result.path)).toEqual(position === 1 ? referencePng : layer);
+	},
+);
+
+test("a missing export destination does not invalidate the original", async () => {
+	await publishImage(await claim());
+	const proto = await fileHandleMethods();
+	using _write = spyOn(proto, "writeFile").mockRejectedValueOnce(
+		Object.assign(new Error("destination"), { code: "ENOENT" }),
+	);
+	await expect(gallery.exportOriginal(jobId, live())).rejects.toThrow("destination");
+	expect((await gallery.get(jobId))?.available).toBe(true);
+	expect((await gallery.exportOriginal(jobId, live()))?.path).toBeString();
+});
+
+test("a failed directory sync identifies the published copy without deleting its replacement", async () => {
+	await publishVideo(await claim(jobId, "h3-max"));
+	const proto = await fileHandleMethods();
+	const sync = proto.sync;
+	using _sync = spyOn(proto, "sync").mockImplementation(async function (this: typeof proto) {
+		if ((await this.stat()).isDirectory()) throw new Error("directory sync");
+		return sync.call(this);
+	});
+	const result = await gallery.exportOriginal(jobId, live());
+	if (!result) throw new Error("Missing export");
+	expect(result.syncUnconfirmed).toBe(true);
+	_sync.mockRestore();
+	expect(await readFile(result.path)).toEqual(h264Aac());
+	await rename(result.path, join(directory, "moved"));
+	await writeFile(result.path, "owner file");
+	await gallery.recover();
+	expect(await readFile(result.path, "utf8")).toBe("owner file");
+});
+
+test("an interrupted temp unlink leaves a successful export and recovery removes only the temp", async () => {
+	await publishImage(await claim());
+	const root = join(directory, "exports");
+	using _unlink = spyOn(fs, "unlink").mockRejectedValueOnce(new Error("temporary cleanup"));
+	const saved = await gallery.exportOriginal(jobId, live());
+	if (!saved) throw new Error("Missing export");
+	expect(await readdir(root)).toHaveLength(2);
+	await gallery.recover();
+	expect(await readdir(root)).toEqual([basename(saved.path)]);
+	expect(await readFile(saved.path)).toEqual(referencePng);
+});
+
+test("export shares free space with streamed uploads and active Gallery staging", async () => {
+	const path = join(directory, "exports");
+	const floor = 512n * 1024n * 1024n;
+	await publishImage(await claim());
+	const stat = disk.statfsSync(directory, { bigint: true });
+	const supply = floor + BigInt(videoByteLimit + referencePng.length);
+	using _space = spyOn(disk, "statfsSync").mockReturnValue({ ...stat, bsize: 1n, bavail: supply });
+	const pool = createScratchPool(installation, { readFreeBytes: () => floor + 1n });
+	await pool.reclaim();
+	const av = await pool.streamed();
+	const held = av.reserve(1);
+	await expect(gallery.exportOriginal(jobId, live())).rejects.toBeInstanceOf(ScratchFull);
+	held.release();
+	await installation.use((db) =>
+		db.run(sql`INSERT INTO gallery_staging(job_id,attempt,bytes) VALUES (${jobId},'occupied',1)`),
+	);
+	await expect(gallery.exportOriginal(jobId, live())).rejects.toBeInstanceOf(ScratchFull);
+	await installation.use((db) => db.run(sql`DELETE FROM gallery_staging`));
+	expect(await readdir(path)).toEqual([]);
+	const openFile = fs.open;
+	let checked = false;
+	using _open = spyOn(fs, "open").mockImplementation(async (name, ...args) => {
+		if (String(name).endsWith(".part")) {
+			expect(() => av.reserve(1)).toThrow(ScratchFull);
+			checked = true;
+		}
+		return openFile(name, ...args);
+	});
+	expect((await gallery.exportOriginal(jobId, live()))?.path).toBeString();
+	expect(checked).toBe(true);
+	av.reserve(1).release();
+});
+
+test("export writes bounded chunks and checks the actual private copy before publication", async () => {
+	const source = await sharp({
+		create: { width: 256, height: 256, channels: 4, background: "#456789" },
+	})
+		.png({ compressionLevel: 0 })
+		.toBuffer();
+	await galleryStorage(installation).publish(
+		jobId,
+		(await claim()) ?? "",
+		source,
+		await verifyImage(source),
+	);
+	const proto = await fileHandleMethods();
+	const original = proto.writeFile;
+	let writes = 0;
+	let corrupt = true;
+	using _write = spyOn(proto, "writeFile").mockImplementation(async function (
+		this: typeof proto,
+		chunk,
+	) {
+		if (!Buffer.isBuffer(chunk)) throw new Error("Expected an export chunk.");
+		expect(chunk.byteLength).toBeLessThanOrEqual(65536);
+		writes++;
+		await original.call(this, corrupt ? Buffer.alloc(chunk.byteLength) : chunk);
+	});
+	await expect(gallery.exportOriginal(jobId, live())).rejects.toThrow("integrity");
+	expect(await readdir(join(directory, "exports"))).toEqual([]);
+	expect(writes).toBeGreaterThan(1);
+	corrupt = false;
+	const output = await gallery.exportOriginal(jobId, live());
+	if (!output) throw new Error("Missing export.");
+	expect(await readFile(output.path)).toEqual(source);
+});
+
+test("shutdown drains the export before reopening the installation", async () => {
+	await publishImage(await claim());
+	const proto = await fileHandleMethods();
+	const original = proto.writeFile;
+	const writing = Promise.withResolvers<void>();
+	const finish = Promise.withResolvers<void>();
+	using _write = spyOn(proto, "writeFile").mockImplementation(async function (
+		this: typeof proto,
+		...args
+	) {
+		await original.apply(this, args);
+		writing.resolve();
+		await finish.promise;
+	});
+	const pending = gallery.exportOriginal(jobId, live());
+	await writing.promise;
+	const closing = installation.close();
+	const stopped = pending.then(
+		() => false,
+		() => true,
+	);
+	finish.resolve();
+	await closing;
+	expect(await stopped).toBe(true);
+	expect(await readdir(join(directory, "exports"))).toEqual([]);
 });

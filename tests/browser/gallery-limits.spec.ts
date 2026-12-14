@@ -53,6 +53,15 @@ const bytesOf = async (fixture: GalleryFixture) => new Uint8Array(await readFile
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 /** What a download is checked by: its SHA-256 and length, against the fixture's. */
 const identity = (bytes: Uint8Array) => ({ sha256: digest(bytes), size: bytes.length });
+async function fileIdentity(path: string) {
+	const hash = createHash("sha256");
+	let size = 0;
+	for await (const chunk of Bun.file(path).stream()) {
+		hash.update(chunk);
+		size += chunk.length;
+	}
+	return { sha256: hash.digest("hex"), size };
+}
 const expected = (fixture: GalleryFixture) => ({ sha256: fixture.sha256, size: fixture.size });
 
 /** One job's image: its bytes and type, and for a paced body the milliseconds per MiB. */
@@ -229,6 +238,19 @@ async function library(page: Page, origin: string, jobId: string, text: string, 
 async function download(page: Page, link: Locator) {
 	const [file] = await Promise.all([page.waitForEvent("download"), link.press("Enter")]);
 	return identity(await readFile(await file.path()));
+}
+
+async function exportImage(page: Page, dir: string, jobId: string) {
+	const response = page.waitForResponse(
+		(r) => new URL(r.url()).pathname === `/gallery/${jobId}/export`,
+	);
+	await page.getByRole("button", { name: "Export on this machine" }).click();
+	const result = await response;
+	expect(result.status()).toBe(200);
+	const { path } = await result.json();
+	expect(path.startsWith(`${dir}/exports/siluet-image-${jobId.slice(0, 8)}-`)).toBe(true);
+	await expect(page.getByText(`Exported to ${path}`, { exact: true })).toBeVisible();
+	return fileIdentity(path);
 }
 
 /** Restart the Studio with the provider stopped, so only Siluet's own data remains. */
@@ -527,6 +549,11 @@ test("ten simultaneous 8K results use private WebP tiles and download the origin
 				hasAlpha: true,
 			});
 		}
+		const removed = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
+			headers: { origin, accept: "text/html" },
+			form: { provider: "poyo" },
+		});
+		expect(removed.ok()).toBe(true);
 		await restartOffline(studio, provider);
 		const serverPeakBytes = await readPeak(studio.dir, unit);
 		expect(serverPeakBytes).toBeGreaterThan(0);
@@ -542,6 +569,11 @@ test("ten simultaneous 8K results use private WebP tiles and download the origin
 		};
 		test.info().annotations.push({ type: "Gallery 8K", description: JSON.stringify(report) });
 		console.log("Gallery 8K", JSON.stringify(report));
+		for (const job of jobs) {
+			await page.goto(`${origin}/gallery/${job}`);
+			expect(await exportImage(page, studio.dir, job)).toEqual(identity(bytes));
+		}
+		expect(originals).toEqual([]);
 		await page.unroute(media);
 		await page.goto(`${origin}/gallery`);
 		const link = page.getByRole("link", { name: `Download image ${jobs[0].slice(0, 8)}` });
@@ -655,6 +687,7 @@ test("complete images over 20 MP, up to 25 MP, are held as unsupported, never as
 
 test("Kling Image 4.0's 8K PNG saves under the 8K statement, reopens offline and downloads unchanged", async ({
 	page,
+	browserName,
 }) => {
 	test.setTimeout(300_000);
 	page.setDefaultTimeout(60_000);
@@ -673,10 +706,23 @@ test("Kling Image 4.0's 8K PNG saves under the 8K statement, reopens offline and
 		await restartOffline(studio, provider);
 
 		const href = `/gallery/${jobId}`;
+		const reads: string[] = [];
+		page.on("request", (r) => {
+			if (new URL(r.url()).pathname === `${href}/media`) reads.push(r.url());
+		});
+		await page.goto(origin + href);
+		const load = page.getByRole("button", { name: "Load full-size image" });
+		await expect(load).toBeVisible({ timeout: 5000 });
+		expect(await exportImage(page, studio.dir, jobId)).toEqual(expected(png67));
+		expect(reads).toEqual([]);
+		expect(studio.outbound).toEqual([]);
+		// Chromium and Firefox qualify the full-size view. WebKit proves the offline export
+		// without asking its renderer to hold a 257 MiB Blob and the decoded pixels.
+		if (browserName === "webkit") return;
 		const shown = page.waitForResponse(
 			(response) => new URL(response.url()).pathname === `${href}/media`,
 		);
-		await page.goto(origin + href);
+		await load.click();
 		expect((await shown).headers()["x-siluet-length"]).toBe("269484032");
 		await expect(page.getByText("PNG · 8192 × 8192")).toBeVisible();
 		// The browser reads and decodes the whole 8K image in the viewer, which takes seconds
@@ -755,7 +801,7 @@ test("on Kling's 8K profile, a PNG over 8192², up to 1.25 ×, and a JPEG over 2
 });
 
 /** Pause a real 257 MiB response after the first chunk, through the WebP encode and decode. */
-async function mixedRead(page: Page, id: string, releaseSave: () => void) {
+async function mixedRead(page: Page, id: string, dir: string, releaseSave: () => void) {
 	const session = await signedInPage(page, "resume", "/owner/resume", {}, "key");
 	expect(session.status).toBe(200);
 	const paused = await page.evaluateHandle(
@@ -771,20 +817,50 @@ async function mixedRead(page: Page, id: string, releaseSave: () => void) {
 			const bitmap = await createImageBitmap(tile);
 			const dimensions = [bitmap.width, bitmap.height];
 			bitmap.close();
-			return { reader, first: first.value, tileBytes: tile.size, type: tile.type, dimensions };
+			const started = performance.now();
+			const exporting = fetch(`/gallery/${id}/export`, { method: "POST", headers }).then(
+				async (copy) => {
+					if (!copy.ok) throw new Error("Missing export");
+					const { path } = await copy.json();
+					return { path, exportMs: Math.round(performance.now() - started) };
+				},
+			);
+			return {
+				reader,
+				exporting,
+				first: first.value,
+				tileBytes: tile.size,
+				type: tile.type,
+				dimensions,
+			};
 		},
 		{ id, bearer: session.body.bearer },
 	);
-	// Let verification proceed while the browser finishes the original, as for a download.
+	// Release Save only after the export has actually started copying the original.
+	const folder = `${dir}/exports`;
+	await expect
+		.poll(
+			async () => {
+				const part = (await readdir(folder).catch(() => [])).find((name) => name.endsWith(".part"));
+				return part ? Bun.file(`${folder}/${part}`).size : 0;
+			},
+			{ intervals: [10], timeout: 5000 },
+		)
+		.toBeGreaterThan(0);
 	releaseSave();
-	return paused.evaluate(async ({ reader, first, ...tile }) => {
+	return paused.evaluate(async ({ reader, first, exporting, ...tile }) => {
 		const chunks = [first];
 		for (;;) {
 			const next = await reader.read();
 			if (next.done) break;
 			chunks.push(next.value);
 		}
-		return { readAtPreview: first.byteLength, originalBytes: new Blob(chunks).size, ...tile };
+		return {
+			...(await exporting),
+			readAtPreview: first.byteLength,
+			originalBytes: new Blob(chunks).size,
+			...tile,
+		};
 	});
 }
 
@@ -803,6 +879,7 @@ test("on /gallery, a held 80 MiB download never blocks an 8K one, and a second 8
 	const unit = await rssUnit();
 	let studio: Awaited<ReturnType<typeof openStudio>> | undefined;
 	try {
+		provider.fixtures.env.BUN_OPTIONS += " --preload ./tests/fixtures/gallery-export-overlap.ts";
 		studio = await openStudio(page, provider, true);
 		const { origin } = studio;
 		provider.deliver({ bytes: large });
@@ -819,16 +896,20 @@ test("on /gallery, a held 80 MiB download never blocks an 8K one, and a second 8
 		});
 		jobs.push(await queueKling8K(page, origin));
 		await expect.poll(() => saveBytesSent, { timeout: 60_000 }).toBe(256 * MiB);
-		const overlap = await mixedRead(page, jobs[0], releaseSave.resolve);
+		const { path, ...overlap } = await mixedRead(page, jobs[0], studio.dir, releaseSave.resolve);
+		expect(await fileIdentity(path)).toEqual(expected(png67));
+		const exportAtVerify = Number(await readFile(`${studio.dir}/copy-at-verify`, "utf8"));
+		expect(exportAtVerify).toBeGreaterThan(0);
+		expect(exportAtVerify).toBeLessThan(png67.size);
 		expect(overlap.readAtPreview).toBeGreaterThan(0);
 		expect(overlap.readAtPreview).toBeLessThan(png67.size);
 		expect(overlap.originalBytes).toBe(png67.size);
 		expect(overlap.tileBytes).toBeLessThanOrEqual(256 * 1024);
 		expect(overlap.type).toBe("image/webp");
 		expect(overlap.dimensions).toEqual([640, 480]);
+		await library(page, origin, jobs[1], "Saved", 120_000);
 		const browserPeaksMiB = browserName === "webkit" ? null : await recordBrowserMemory();
 		if (browserPeaksMiB) expect(browserPeaksMiB.length).toBeGreaterThan(0);
-		await library(page, origin, jobs[1], "Saved", 120_000);
 		expect(provider.transfers()).toBe(2);
 
 		provider.deliver({ bytes: await bytesOf(encodedBound) });
@@ -841,6 +922,8 @@ test("on /gallery, a held 80 MiB download never blocks an 8K one, and a second 8
 		const report = JSON.stringify({
 			browserName,
 			saveBytesSent,
+			exportBytes: png67.size,
+			exportAtVerify,
 			...overlap,
 			serverPeakBytes,
 			browserPeaksMiB,

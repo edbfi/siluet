@@ -2,6 +2,7 @@ import type { SetPosition } from "../../../shared/gallery/image-set";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import type { RecordEvent } from "../diagnostics/recorder";
 import type { OpenedImage } from "./image-response";
+import { originalExports } from "./original-export";
 import { createSlots } from "./slots";
 import { galleryStorage } from "./storage";
 import { encodeThumbnail } from "./thumbnail";
@@ -23,11 +24,16 @@ export function createGallery(
 	} = {},
 ) {
 	const storage = galleryStorage(installation, record);
+	const exports = originalExports(installation, storage);
 	const reads = createSlots(imageReads);
 	const thumbnails = createSlots(1);
 	return {
 		/** Startup: finish interrupted removal, drop unindexed files and leftover video scratch. */
-		recover: storage.recover,
+		async recover() {
+			await storage.recover();
+			await exports.recover();
+		},
+		exportOriginal: exports.exportOriginal,
 		openVideo: storage.openVideo,
 		get: storage.get,
 		series: storage.series,

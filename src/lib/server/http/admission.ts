@@ -29,6 +29,8 @@ export const pageRoutes: ReadonlySet<string> = new Set([
 /** Every route with a `+server.ts`. A test keeps this equal to the route tree. */
 export const endpointRoutes: ReadonlySet<string> = new Set([
 	"/activity",
+	"/gallery/[jobId]/export",
+	"/gallery/[jobId]/export/[position]",
 	"/gallery/[jobId]/media",
 	"/gallery/[jobId]/media/[position]",
 	"/gallery/[jobId]/thumbnail",

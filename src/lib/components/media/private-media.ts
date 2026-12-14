@@ -36,6 +36,7 @@ const downloadMs = 60000;
 
 export class MediaUnavailable extends Error {}
 class MissingFile extends MediaUnavailable {}
+const readError = () => new TypeError("The file could not be read.");
 
 // Admit visible thumbnails in order, giving explicit focus or hover priority. A full grid
 // must settle instead of repeatedly evicting and re-reading the same visible files.
@@ -54,7 +55,7 @@ const offscreen = new Set<Holder>();
 const downloads: Blob[] = [];
 /**
  * Bytes that reads in flight declared and are still streaming, and the share downloads have
- * taken: a reading download holds its passed size, or else its kind's limit, until it declares
+ * taken: a download holds its saved image size or the limit for its kind until it declares
  * its length.
  */
 let reserved = 0;
@@ -72,8 +73,9 @@ let downloadReads = 0;
 const shownWaiting: (() => void)[] = [];
 /** Downloads waiting for their share and, unless they reuse a shown blob, a read: in click order. */
 type Turn = {
-	src: string;
-	/** The share a fresh read takes: the passed size, or else the kind's limit. */
+	/** A chosen file always gets a new integrity-checked read. */
+	src: string | null;
+	/** The share a fresh read takes: the saved image size or the limit for its kind. */
 	share: Share;
 	/** False once the download's session or page is gone; it then leaves the queue. */
 	live: () => boolean;
@@ -103,7 +105,7 @@ function admit() {
 			continue;
 		}
 		if (turn) {
-			const shown = shownBlob(turn.src);
+			const shown = turn.src && shownBlob(turn.src);
 			const need = shown ? shown.size : turn.share.bytes;
 			const fits = (shown && downloads.includes(shown)) || pinned() + need <= downloadCap;
 			// A shown file goes first unless no download is reading, so neither can starve.
@@ -236,16 +238,14 @@ function declaredLength(headers: Headers) {
 	return value && /^\d+$/.test(value) ? Number(value) : Number.NaN;
 }
 
-/**
- * A download's share of the downloads' cap: the size the page passed, which a response must not
- * exceed, or else the kind's limit, which shrinks to the declared length.
- */
-type Share = { bytes: number; sized: boolean };
-/** The share a passed size reserves: a non-negative safe integer within the kind's limit. */
+/** Only images reserve their saved size before headers. A chosen file of any kind
+ * must still match its saved size before the writer starts. */
+type Share = { bytes: number; saved?: number };
 function shareOf(kind: MediaKind, size: number | undefined): Share {
-	const sized =
-		size !== undefined && Number.isSafeInteger(size) && size >= 0 && size <= mediaLimits[kind];
-	return sized ? { bytes: size, sized } : { bytes: mediaLimits[kind], sized };
+	const limit = mediaLimits[kind];
+	if (size === undefined || !Number.isSafeInteger(size) || size < 0 || size > limit)
+		return { bytes: limit };
+	return { bytes: kind === "image" ? size : limit, saved: size };
 }
 
 /** The session a read belongs to, captured before it waits for a read. */
@@ -264,7 +264,8 @@ async function read(
 	signal: AbortSignal,
 	owner: Holder | Blob[] | null,
 	session: string | undefined,
-	share: Share = { bytes: 0, sized: false },
+	share: Share = { bytes: 0 },
+	file?: FileSystemFileHandle,
 ) {
 	const download = Array.isArray(owner);
 	const holder = download ? null : owner;
@@ -288,7 +289,7 @@ async function read(
 			released();
 		}
 		if (response.status === 404 || response.status === 410) throw new MissingFile();
-		if (!response.ok || !response.body) throw new TypeError("The file could not be read.");
+		if (!response.ok || !response.body) throw readError();
 		const body = response.body;
 		const limit = mediaLimits[kind];
 		const declared = declaredLength(response.headers);
@@ -305,9 +306,15 @@ async function read(
 		if (download) {
 			// A passed size is the saved file's: a response past it, or without a length, could
 			// take more than the share, so it fails as a read the owner can retry.
-			if (share.sized && !(declared <= share.bytes)) {
+			if (
+				file
+					? response.status !== 200 ||
+						declared !== share.saved ||
+						response.headers.get("content-type") !== mime
+					: share.saved !== undefined && !(declared <= share.saved)
+			) {
 				await body.cancel().catch(() => {});
-				throw new TypeError("The file could not be read.");
+				throw readError();
 			}
 			// Keep only the declared size.
 			downloadReserved -= share.bytes - expected;
@@ -321,6 +328,29 @@ async function read(
 			throw error;
 		}
 		reservation = expected;
+		if (file) {
+			// The server checks SHA-256. Only close the browser's temporary file on an exact
+			// byte count. pipeTo aborts the write on cancellation, truncation or stream errors.
+			const sink = await file.createWritable().catch((error) => {
+				void body.cancel().catch(() => {});
+				throw error;
+			});
+			let left = expected;
+			return await body
+				.pipeThrough(
+					new TransformStream<Uint8Array, Uint8Array>({
+						transform(chunk, target) {
+							left -= chunk.byteLength;
+							if (left < 0) throw new Error();
+							target.enqueue(chunk);
+						},
+						flush() {
+							if (left) throw new Error();
+						},
+					}),
+				)
+				.pipeTo(sink, { signal });
+		}
 		const chunks: Uint8Array<ArrayBuffer>[] = [];
 		let size = 0;
 		const reader = body.getReader();
@@ -332,13 +362,12 @@ async function read(
 				await reader.cancel();
 				// A body longer than its declared length is a failed read, as a shorter one is; an
 				// undeclared one past the kind's limit is unavailable.
-				if (Number.isFinite(declared)) throw new TypeError("The file could not be read.");
+				if (Number.isFinite(declared)) throw readError();
 				throw new MediaUnavailable();
 			}
 			chunks.push(value);
 		}
-		if (Number.isFinite(declared) && size !== declared)
-			throw new TypeError("The file could not be read.");
+		if (Number.isFinite(declared) && size !== declared) throw readError();
 		const blob = new Blob(chunks, { type: mime });
 		if (!signal.aborted) {
 			if (Array.isArray(owner)) owner.push(blob);
@@ -364,7 +393,8 @@ export async function readPrivate(
 	session = currentSession(),
 ) {
 	await slot(signal);
-	return read(src, mime, kind, signal, holder, session);
+	// Shown reads never pass a file handle, so read returns their blob.
+	return read(src, mime, kind, signal, holder, session) as Promise<Blob>;
 }
 
 /**
@@ -488,7 +518,7 @@ export function privateSource(
 }
 
 /** Downloads still reading, by session generation and source: a second click joins the first. */
-const downloading = new Map<string, Promise<void>>();
+const downloading = new Map<string | FileSystemFileHandle, Promise<void>>();
 
 /**
  * Download a private file under its Gallery name, reusing a blob already shown on the page.
@@ -503,14 +533,15 @@ export function downloadPrivate(
 	kind: MediaKind,
 	name: string,
 	size?: number,
+	destination?: { file: FileSystemFileHandle; controller: AbortController },
 ) {
 	const client = sessionClient();
 	const started = client.remountKey;
-	const key = `${started}:${src}`;
+	const key = destination?.file ?? `${started}:${src}`;
 	const pending = downloading.get(key);
 	if (pending) return pending;
 	const session = currentSession();
-	const controller = new AbortController();
+	const controller = destination?.controller ?? new AbortController();
 	const { signal } = controller;
 	const live = () => sessionClient().remountKey === started && !sessionClient().leaving;
 	const unsubscribe = client.subscribe(() => {
@@ -525,7 +556,7 @@ export function downloadPrivate(
 				signal,
 				(start) => {
 					const turn: Turn = {
-						src,
+						src: destination ? null : src,
 						share: shareOf(kind, size),
 						live,
 						drop: () => controller.abort(),
@@ -539,8 +570,17 @@ export function downloadPrivate(
 			if ("shown" in from) linked = from.shown;
 			else {
 				// The blob joins the link list before the read releases its share, unless it stopped.
-				const blob = await read(src, mime, kind, signal, downloads, session, from.share);
-				if (downloads.includes(blob)) linked = blob;
+				const blob = await read(
+					src,
+					mime,
+					kind,
+					signal,
+					downloads,
+					session,
+					from.share,
+					destination?.file,
+				);
+				if (blob && downloads.includes(blob)) linked = blob;
 			}
 			if (!linked || !live()) return;
 			url = URL.createObjectURL(linked);
@@ -553,7 +593,7 @@ export function downloadPrivate(
 			link.remove();
 		} catch (error) {
 			// A stale download stops quietly; only a live one reports a failure.
-			if (live()) throw error;
+			if (live() || destination) throw error;
 		} finally {
 			unsubscribe();
 			const href = url;
@@ -569,4 +609,23 @@ export function downloadPrivate(
 	})().finally(() => downloading.delete(key));
 	downloading.set(key, download);
 	return download;
+}
+
+/** The host chooses the output path. Never send a browser path or file name. */
+export async function exportOnMachine(src: string, signal: AbortSignal) {
+	const init: SessionInit = {
+		method: "POST",
+		cache: "no-store",
+		signal,
+		siluetSession: currentSession(),
+	};
+	const response = await fetch(src.replace(/\/media(\/\d+)?$/, "/export$1"), init);
+	if (response.status === 404 || response.status === 410) throw new MissingFile();
+	if (response.status === 507) return "Free space on the Siluet machine and retry.";
+	if (!response.ok) throw new Error();
+	const { path, syncUnconfirmed } = await response.json();
+	if (typeof path !== "string" || !path) throw new Error();
+	return syncUnconfirmed
+		? `Exported to ${path}. The filesystem could not confirm the copy will survive a power loss.`
+		: `Exported to ${path}`;
 }

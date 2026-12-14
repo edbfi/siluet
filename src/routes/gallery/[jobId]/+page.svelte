@@ -1,5 +1,7 @@
 <script lang="ts">
 import {
+	actions,
+	download,
 	layerBase,
 	layerCanvas,
 	layerOverlay,
@@ -8,15 +10,17 @@ import {
 	meta,
 	page,
 	positions,
-	viewer,
 	viewerActions,
 } from "#lib/components/gallery/gallery-styles.ts";
 import PrivateDownload from "#lib/components/gallery/PrivateDownload.svelte";
+import SavedImage from "#lib/components/gallery/SavedImage.svelte";
 import SavedImageDetails from "#lib/components/gallery/SavedImageDetails.svelte";
 import SavedVideo from "#lib/components/gallery/SavedVideo.svelte";
+import PrivateExport from "#lib/components/media/PrivateExport.svelte";
 import { privateSource, readCap } from "#lib/components/media/private-media.ts";
 import { layerFileName, mediaFileName } from "#lib/shared/gallery/file-name.ts";
 import { memberReasonText, setBadge, setWords } from "#lib/shared/gallery/image-set.ts";
+import { galleryImageLimits } from "#lib/shared/gallery/limits.ts";
 import { layerCountText } from "#lib/shared/gallery/positioned-layers.ts";
 import type { PageProps } from "./$types";
 
@@ -49,7 +53,11 @@ const layer = $derived(layers?.find((member) => member.position === selected?.po
 const href = $derived(`/gallery/${encodeURIComponent(data.image.jobId)}`);
 const source = $derived(`${href}/media${selected ? `/${selected.position}` : ""}`);
 let missing = $state<string | null>(null);
-const unavailable = () => (missing = data.image.jobId);
+let failed = $state<string | null>(null);
+function unavailable(permanent = true) {
+	if (permanent) missing = data.image.jobId;
+	else failed = source;
+}
 </script>
 
 <svelte:head><title>Saved {kind} · Siluet</title></svelte:head>
@@ -92,7 +100,7 @@ const unavailable = () => (missing = data.image.jobId);
 	{/if}
 	{#if !data.image.available || (members && missing === data.image.jobId)}
 		<p role="status">The saved {kind} file is unavailable.</p>
-	{:else if missing === data.image.jobId}
+	{:else if missing === data.image.jobId || failed === source}
 		<p role="status">The saved {kind} could not be opened here. Download it, or reload to retry.</p>
 	{:else if video}
 		{#key data.image.jobId}
@@ -145,27 +153,19 @@ const unavailable = () => (missing = data.image.jobId);
 			{#if selected}
 				<h2>{selected.label}</h2>
 			{/if}
-			<img
-				{@attach privateSource(source, details.mime, "image", { failed: unavailable })}
+			<SavedImage
+				src={source}
+				preview={selected ? undefined : `${href}/thumbnail`}
+				mime={details.mime}
+				width={details.width}
+				height={details.height}
+				large={details.width * details.height > galleryImageLimits.pixels ||
+					details.size > galleryImageLimits.bytes}
 				alt={selected
 					? `Saved ${selected.label.toLowerCase()}`
 					: `Saved image from job ${data.image.jobId.slice(0, 8)}`}
-				class={viewer}
-				width={details.width}
-				height={details.height}
-			>
-			{#if selected}
-				<PrivateDownload
-					src={source}
-					mime={details.mime}
-					kind="image"
-					size={details.size}
-					name={mediaFileName(data.image.jobId, details.mime, selected.position, data.image.series)}
-					label={`Download ${selected.label.toLowerCase()}`}
-					onunavailable={unavailable}
-					fresh
-				/>
-			{/if}
+				{unavailable}
+			/>
 		{/key}
 	{/if}
 	<SavedImageDetails
@@ -175,30 +175,53 @@ const unavailable = () => (missing = data.image.jobId);
 		height={details.height}
 	/>
 	<div class={viewerActions}>
-		{#if data.image.available &&
-			(!data.image.members || layer) &&
-			(!positioned || missing !== data.image.jobId)}
-			{#key source}
-				<PrivateDownload
-					src={source}
-					mime={details.mime}
-					kind={video ? "video" : "image"}
-					size={video ? undefined : details.size}
-					name={layer
-						? layerFileName(data.image.jobId, layer.mime, layer.position)
-						: mediaFileName(data.image.jobId, details.mime)}
-					label={layer
-						? layer.position === 1
-							? "Download base image"
-							: `Download layer ${layer.position - 1}`
-						: data.image.codec === "hevc-main10"
-							? "Download original"
-							: `Download ${kind}`}
-					onunavailable={layer ? unavailable : undefined}
-					fresh={!!layer}
+		{#key data.image.jobId}
+			{@const available =
+				data.image.available && (!members || (!!selected && missing !== data.image.jobId))}
+			{@const name = layer
+				? layerFileName(data.image.jobId, layer.mime, layer.position)
+				: mediaFileName(data.image.jobId, details.mime, selected?.position, data.image.series)}
+			{@const media = {
+				src: source,
+				mime: details.mime,
+				name,
+				kind: video ? ("video" as const) : ("image" as const),
+				onunavailable: selected ? unavailable : undefined,
+			}}
+			<div class={download.group}>
+				{#if available}
+					{#key source}
+						<PrivateDownload
+							{...media}
+							size={video ? undefined : details.size}
+							label={layer
+								? layer.position === 1
+									? "Download base image"
+									: `Download layer ${layer.position - 1}`
+								: selected
+									? `Download ${selected.label.toLowerCase()}`
+									: data.image.codec === "hevc-main10"
+										? "Download original"
+										: `Download ${kind}`}
+							fresh={!!selected}
+						/>
+					{/key}
+				{/if}
+				<PrivateExport
+					{available}
+					{...media}
+					downloadUrl={`${source}?download=1`}
+					size={details.size}
+					{actions}
+					status={download.status}
 				/>
-			{/key}
-		{/if}
+				{#if available}
+					<p class={download.status}>
+						Exports go to the Siluet machine. Remove leaves exported copies alone.
+					</p>
+				{/if}
+			</div>
+		{/key}
 		<a class={link} href={`${href}/remove`}>Remove from Gallery</a>
 	</div>
 </section>
