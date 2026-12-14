@@ -8,7 +8,7 @@ import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { toapisFeed, toapisSnapshot } from "../../../../../tests/fixtures/toapis-feed";
-import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
+import { h264Aac, retimeClip } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { d4Disclosure } from "../../../shared/media-catalog/filtering";
 import { videoQueueRowFor } from "../../../shared/media-catalog/video-queue";
 import { decodePricingFeeds } from "../../../shared/pricing/feeds";
@@ -368,6 +368,48 @@ test.each([
 	expect(input && (await runtime.queue.review("owner", input))).not.toHaveProperty("token");
 	expect(requests).toEqual([]);
 });
+
+test.each(["16:9", "9:16"])(
+	"Flash at %s requires an explicit 3–10 second duration",
+	async (aspect_ratio) => {
+		runtime = await open();
+		let token: string | undefined;
+		for (let duration = 3; duration <= 10; duration++) {
+			const { reviewed } = await review(runtime, textRequest(omni, { duration, aspect_ratio }));
+			expect(reviewed.preview).toMatchObject({ duration, aspect_ratio, resolution: "720p" });
+			expect(reviewed.blockers).toEqual([]);
+			token = reviewed.token;
+		}
+		const missing = textRequest(omni, { aspect_ratio });
+		const input = parseDerivedVideoRequest(missing, "review");
+		if (!input) throw new Error("Missing draft.");
+		expect(await runtime.queue.review("owner", input)).toEqual({ error: "invalid" });
+		// Removing duration after a valid Review cannot turn it into an automatic request.
+		const changed = parseDerivedVideoRequest({ ...missing, token, acceptUnknown: true }, "submit");
+		if (!changed) throw new Error("Missing claim.");
+		expect(await runtime.queue.submit("owner", changed)).toEqual({ error: "invalid" });
+		expect(requests).toEqual([]);
+	},
+);
+
+test.each([
+	[11_000, "saved"],
+	[11_001, "unsupported"],
+] as const)(
+	"Flash checks a %i ms delivery against its 10 s limit and 1 s allowance",
+	async (ms, library) => {
+		const api = await queueOnce();
+		media = () =>
+			new Response(retimeClip(h264Aac(), ms, 2_000), { headers: { "content-type": "video/mp4" } });
+		status = () => finished();
+		now += 10_000;
+		await api.jobs.refresh(api.id);
+		await settle(api);
+		expect((await api.jobs.list())[0]).toMatchObject({ state: "completed", library });
+		expect(transfers).toBe(1);
+		expect(posts).toHaveLength(1);
+	},
+);
 
 test("1.1 queues 360p and 720p at 9:16", async () => {
 	for (const resolution of ["360p", "720p"]) {
