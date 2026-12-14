@@ -7,7 +7,7 @@ import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import type { ReviewOnlyRow } from "../../src/lib/shared/media-catalog/picker-row";
 import { tabulate } from "../../src/lib/shared/media-catalog/projection-tables";
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
-import { assignment } from "./coverage";
+import { assignment } from "./assignment";
 import { type DerivedRow, deriveRows } from "./derive";
 import { firstHold, holds } from "./holds";
 import { type PendingQueueRow, queueProjection } from "./queue";

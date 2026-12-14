@@ -1,0 +1,91 @@
+import { referenceCap } from "../../../src/lib/shared/image-studio/references";
+import {
+	manyReferencesClass,
+	secondRoleClass,
+} from "../../../src/lib/shared/media-catalog/eligibility";
+import type { Key } from "../assignment";
+import { type DerivedRow, excludedOn } from "../derive";
+import { poyoActionFields, referenceObligations } from "../providers/poyo/inputs";
+import { type CoverageItem, elementsFamily } from "./items";
+import { keyReasons } from "./keys";
+import { manyReferencesReason, policies, policyFor } from "./policy";
+
+/**
+ * The obligations of one key's media inputs that the full contract documents (spec, "Option
+ * obligations"). A reference edit counts its references once: a covered key only its tail above
+ * Siluet's cap (undocumented: question 11; documented above 10: G6b), and any other key its whole
+ * range, pending with its key's reasons. Kling image elements are a Phase 3 item on every key.
+ */
+export function inputObligations(
+	key: Key & { verified: boolean },
+	row: DerivedRow,
+	slice: string,
+	covered: "verified" | "contract-covered" | null = key.verified ? "verified" : null,
+	classes?: readonly string[],
+): CoverageItem[] {
+	const policy = policyFor(key.provider, policies);
+	const qualified = classes ?? policy.imageClasses();
+	const items: CoverageItem[] = [];
+	const actionField = poyoActionFields(key, slice);
+	if (actionField) {
+		return row.inputs
+			.filter(actionField)
+			.map((option) => ({ ...key, slice, option, state: "pending", reason: slice }));
+	}
+	if (key.provider === "poyo") items.push(...referenceObligations(key, row, slice, covered));
+	const { references } = row;
+	if (references && key.operation === "reference-image-edit") {
+		const base = { ...key, slice, option: references.wire };
+		const { min, max, documentedMax } = references;
+		if (!covered) {
+			const reasons = keyReasons(row, key.operation);
+			items.push({
+				...base,
+				values: `${min}–${documentedMax ?? "…"}`,
+				state: "pending",
+				reason: reasons.length ? reasons.join("; ") : slice,
+			});
+		} else if (documentedMax === null)
+			items.push({
+				...base,
+				values: `${max + 1}–…`,
+				state: "unknown",
+				reason: `${policy.name} does not document how many references this model accepts`,
+				question: 11,
+			});
+		else if (
+			documentedMax > referenceCap &&
+			(max < documentedMax || !qualified.includes(manyReferencesClass))
+		)
+			// The tail above Siluet's cap leaves only once the row offers it whole and a registered
+			// representative qualifies the class (G6b).
+			items.push({
+				...base,
+				values: `${referenceCap + 1}–${documentedMax}`,
+				state: "pending",
+				reason: manyReferencesReason(policy),
+			});
+	}
+	// A second-role reference input on an image edit, such as Ideogram's reference_image_urls, is
+	// documented, and leaves only once a role note binds it on the row and a registered
+	// representative qualifies its class (G6b).
+	if (
+		row.media === "image" &&
+		key.operation === "reference-image-edit" &&
+		row.inputs.includes("reference_image_urls") &&
+		!(row.guides && covered && qualified.includes(secondRoleClass))
+	)
+		items.push({
+			...key,
+			slice: "G6b",
+			option: "reference_image_urls",
+			state: "pending",
+			reason: "class not yet qualified: second-role reference",
+		});
+	const excluded = excludedOn(row, key.operation);
+	for (const input of row.inputs.filter(
+		(name) => /^(kling_)?elements$/.test(name) && !excluded.has(name),
+	))
+		items.push({ ...key, slice, option: input, state: "pending", reason: elementsFamily });
+	return items;
+}

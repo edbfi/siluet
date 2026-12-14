@@ -3,7 +3,7 @@ import { isBriaWebpKey, isQwenWebpKey } from "../../src/lib/shared/image-studio/
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { toapisAdmittedPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { seedream50Page } from "../../src/lib/shared/media-catalog/toapis/seedream-5.0";
-import type { CoverageItem } from "./coverage";
+import type { CoverageItem } from "./coverage/items";
 import { pinned } from "./derive";
 import catalog from "./sources/poyo-ecfa180.json";
 
