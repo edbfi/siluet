@@ -9,6 +9,7 @@ import {
 	reviewOnlyFamily,
 } from "#lib/shared/media-catalog/picker-row.ts";
 import { releasedImageModels, zImageModel } from "#lib/shared/media-catalog/registry.ts";
+import { providerIds } from "#lib/shared/providers/connections.ts";
 import { css } from "#styled-system/css";
 import { studioPanel } from "#styled-system/recipes";
 import ImageReferencePreview from "./ImageReferencePreview.svelte";
@@ -61,7 +62,6 @@ let {
 } = $props();
 // Each provider's derived rows form their own groups, Poyo.ai's first; a provider's Queue group
 // is left out while none of its rows can queue.
-const providers: readonly PickerProvider[] = ["poyo", "toapis"];
 const ofProvider = <Row extends { provider: PickerProvider }>(
 	rows: readonly Row[],
 	provider: PickerProvider,
@@ -153,7 +153,7 @@ export function focusPreview() {
 						</optgroup>
 					{/each}
 					<!-- Per provider: derived rows with any operation that can Queue (text-to-image or a reference edit), then the Review-only rows. -->
-					{#each providers as provider (provider)}
+					{#each providerIds as provider (provider)}
 						{@const queued = ofProvider(queueImageRows, provider)}
 						{#if queued.length}
 							<optgroup label={`${reviewOnlyFamily("image", provider)} · Queue`}>

@@ -53,7 +53,7 @@ import {
 import { decodeProjection } from "#lib/shared/media-catalog/decode-projection.ts";
 import {
 	expandImageComposer,
-	imageQueueRowFor,
+	imageChoiceRowFor,
 } from "#lib/shared/media-catalog/image-queue-row.ts";
 import {
 	type PickerProvider,
@@ -198,17 +198,8 @@ function editField({ target }: Event) {
 	else editDraft();
 }
 // A Queue-eligible derived row for one operation, by its provider and exact model ID.
-const queueRow = (
-	provider: PickerProvider,
-	model: string,
-	operation: ImageQueueOperation = "text-to-image",
-) =>
-	imageQueueRowFor(
-		catalog?.rows ?? [],
-		provider === "poyo"
-			? { provider, model, route: "POST /api/generate/submit", operation }
-			: { provider, model, route: "POST /v1/images/generations", operation },
-	);
+const queueRow = (provider: PickerProvider, model: string, ...operations: ImageQueueOperation[]) =>
+	imageChoiceRowFor(catalog?.rows ?? [], provider, model, ...operations);
 const derivedOperations: readonly ImageQueueOperation[] = [
 	"text-to-image",
 	"reference-image-edit",
@@ -253,19 +244,20 @@ function switchModel(id: string) {
 		cancelPrefill();
 		return;
 	}
-	editDraft();
 	const { prompt } = composer.request;
 	const operation = editing ? "edit" : "generate";
-	keepProvider = false;
 	// The same kind of request where the model offers it, else the model's first.
 	const preferred = editing ? "reference-image-edit" : "text-to-image";
 	const derived = parsePickerToken(id);
 	const eligible =
-		derived &&
-		(queueRow(derived.provider, derived.model, preferred) ??
-			derivedOperations
-				.map((candidate) => queueRow(derived.provider, derived.model, candidate))
-				.find((row) => !!row));
+		derived && queueRow(derived.provider, derived.model, preferred, ...derivedOperations);
+	if (!eligible && id !== zImageModel.id && id !== seedreamModel.id) {
+		cancelPrefill();
+		catalog = null;
+		return;
+	}
+	editDraft();
+	keepProvider = false;
 	ratioSource = "default";
 	composer = eligible
 		? derivedComposer(eligible, prompt)

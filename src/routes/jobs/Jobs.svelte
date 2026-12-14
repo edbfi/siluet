@@ -11,10 +11,10 @@ import {
 } from "#lib/shared/activity/activity.ts";
 import { activityPoller } from "#lib/shared/activity/poller.ts";
 import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
-import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
 import { advancePromptRead, promptReadGeneration } from "#lib/shared/prompts/jobs-read.ts";
 import { subscribePromptNotices } from "#lib/shared/prompts/notices.ts";
 import { canRunAgain } from "#lib/shared/prompts/run-again.ts";
+import { providerNames } from "#lib/shared/providers/connections.ts";
 import { enhance, type SubmitFunction } from "$app/forms";
 import { invalidate } from "$app/navigation";
 import type { PageProps } from "./$types";
@@ -532,7 +532,7 @@ function submit(id: string, action: Action): SubmitFunction {
 				{@const batch = row.batch}
 				<section class={styles.job} id={`job-${batch.id}`} aria-label="Image batch" tabindex="-1">
 					<h2 class={styles.heading} id={`job-${batch.id}-title`}>
-						Seedream 5.5 batch · {seedreamProviderNames[batch.provider]}
+						Seedream 5.5 batch · {providerNames[batch.provider]}
 					</h2>
 					<p class={styles.meta}>{row.description}</p>
 					{@render thumbnails(row.thumbnails)}

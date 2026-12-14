@@ -1,8 +1,8 @@
 import { sentAttemptLimit } from "#lib/shared/activity/activity.ts";
 import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
-import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
 import type { CopySummary, GroupTotals } from "#lib/shared/jobs/history.ts";
 import { pickerToken } from "#lib/shared/media-catalog/picker-row.ts";
+import { providerNames } from "#lib/shared/providers/connections.ts";
 import { toapisWanFrame } from "#lib/shared/video-studio/wan-frames.ts";
 import { fileCountLabel } from "./file-state";
 import { type Job, jobUpdate, libraryText, stateText, walletReasons } from "./presentation";
@@ -75,7 +75,7 @@ export function groupDescription(group: Group) {
 	if (group.type !== "dispatch" && group.total > 1) {
 		const job = group.anchor;
 		parts.unshift(
-			seedreamProviderNames[job.provider],
+			providerNames[job.provider],
 			job.modelDisplay.operation ?? (job.video ? "video" : "image"),
 			job.file ? fileCountLabel(job.file) : (inputSummary(job) ?? "Text"),
 		);
@@ -204,7 +204,7 @@ export function jobView(job: Job, now: number, saving?: { saved: number; request
 		checksResumeAt,
 		submitAfter,
 	} = job;
-	const provider = seedreamProviderNames[job.provider];
+	const provider = providerNames[job.provider];
 	const cooldown = job.nextReadAt && job.nextReadAt > now ? job.nextReadAt : null;
 	const notes: string[] = [];
 	if (job.message) notes.push((tracking === "paused" ? "Tracking paused. " : "") + job.message);

@@ -82,6 +82,7 @@ import {
 } from "#lib/shared/media-staging/descriptor.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
 import { consumePrefill } from "#lib/shared/prompts/consume-prefill.ts";
+import { providerIds, providerNames } from "#lib/shared/providers/connections.ts";
 import { utcTime } from "#lib/shared/providers/inventory.ts";
 import { offersCell } from "#lib/shared/video-studio/cells.ts";
 import {
@@ -289,12 +290,9 @@ const frameRoleNames = (row: VideoComposerRow) => row.frames?.map(({ role }) => 
 const shippedPoyo = new Set<string>(
 	releasedVideoOperations.filter(({ key }) => key.provider === "poyo").map(({ key }) => key.model),
 );
-const queueProviders = ["poyo", "toapis"] as const;
 
 const derivedPickerValue = (provider: QueueKey["provider"], model: string) =>
 	provider === "poyo" ? model : pickerToken({ provider, model });
-const providerName = (provider: QueueKey["provider"]) =>
-	provider === "poyo" ? "Poyo.ai" : "ToAPIs";
 /**
  * The derived operations a Poyo.ai model queues: a shipped model's frame and reference operations
  * only (G8, G8b).
@@ -316,7 +314,7 @@ const poyo = $derived(provider === "poyo");
 const derivedToapisFrames = $derived(!poyo && !!derivedRow?.frames?.length);
 const model = $derived(releasedModels.find((entry) => entry.id === operation.modelId));
 const title = $derived(
-	`${flashEdit ? "Seedance 2.5 Flash" : model?.label} · ${poyo ? "Poyo.ai" : "ToAPIs"}`,
+	`${flashEdit ? "Seedance 2.5 Flash" : model?.label} · ${providerNames[provider]}`,
 );
 const modes = $derived(
 	releasedVideoOperations.filter(
@@ -1321,7 +1319,7 @@ const frame = css({
 							{/each}
 						</optgroup>
 					{/each}
-					{#each queueProviders as id (id)}
+					{#each providerIds as id (id)}
 						<optgroup label={`${reviewOnlyFamily("video", id)} · Queue`}>
 							{#each data.queueVideoModels.filter((row) => row.provider === id) as row (row.model)}
 								<option value={derivedPickerValue(id, row.model)}>
@@ -1350,9 +1348,9 @@ const frame = css({
 			</p>
 			<h2 class={style.heading}>
 				{reviewOnly
-					? `${reviewOnly.model} · ${providerName(reviewOnly.provider)}`
+					? `${reviewOnly.model} · ${providerNames[reviewOnly.provider]}`
 					: derivedRow
-						? `${derivedRow.key.model} · ${providerName(provider)}`
+						? `${derivedRow.key.model} · ${providerNames[provider]}`
 						: title}
 			</h2>
 			{#if operationChoices.length > 1}
@@ -1674,7 +1672,7 @@ const frame = css({
 			{#if reviewed}
 				<p>
 					{derivedRow
-						? `${data.operationNames[derivedRow.key.operation]} · ${videoRowLabel(derivedRow.key.model)} · ${providerName(provider)}`
+						? `${data.operationNames[derivedRow.key.operation]} · ${videoRowLabel(derivedRow.key.model)} · ${providerNames[provider]}`
 						: `${operation.label} · ${title}${poyo ? "" : " · MP4"}`}
 				</p>
 				{#if newUploads}
@@ -1914,7 +1912,7 @@ const frame = css({
 			{/if}
 			<p class={style.note}>
 				{disconnected === provider
-					? `Connect ${providerName(provider)} to queue.`
+					? `Connect ${providerNames[provider]} to queue.`
 					: derivedRow && poyo
 						? `Poyo.ai confirms account access through your balance check. ${derivedRow.key.model} access for this key is unverified until Poyo.ai accepts a request.`
 						: poyo
@@ -1924,7 +1922,7 @@ const frame = css({
 									? `Poyo.ai Seedance 2.5 can queue ${poyoSeedanceModes}.${poyoSeedance.operations.length > poyoSeedance.queue.length ? ` Its other modes are Review only: ${poyoSeedance.reason}.` : ""}`
 									: `Poyo.ai Seedance 2.5 is Review only: ${poyoSeedance.reason}.`
 								: ""}
-				<a href={`/settings/providers/${provider}`}>{providerName(provider)} settings</a>
+				<a href={`/settings/providers/${provider}`}>{providerNames[provider]} settings</a>
 			</p>
 		</section>
 	{/if}
