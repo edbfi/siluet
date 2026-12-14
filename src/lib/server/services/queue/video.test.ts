@@ -9,7 +9,7 @@ import {
 	seedanceKeyframeOperations,
 	seedanceOperation,
 } from "../../../shared/media-catalog/registry";
-import { skippedText, staleText } from "../../../shared/providers/inventory";
+import { inventoryFreshMs, skippedText, staleText } from "../../../shared/providers/inventory";
 import { keyframeDisclosures } from "../../../shared/video-studio/keyframes";
 import {
 	parseVideo,
@@ -97,7 +97,7 @@ describe("ToAPIs inventory access", () => {
 		object: "list",
 		data: ids.map((id) => ({ id })),
 	});
-	async function inventoryQueue(saveFirst = true) {
+	async function inventoryQueue(saveFirst = true, feeds = loadStudioPricingFeeds) {
 		const f = fixture();
 		if (saveFirst) await f.store.save("toapis", "video-only", now, false, 0);
 		const posts: VideoTarget[] = [];
@@ -107,7 +107,7 @@ describe("ToAPIs inventory access", () => {
 			async (_id, _key, send) => {
 				posts.push(send);
 			},
-			undefined,
+			feeds,
 			() => now,
 			f.inventory,
 		);
@@ -185,6 +185,18 @@ describe("ToAPIs inventory access", () => {
 		expect(refused).toMatchObject(staleWithReview);
 		if ("review" in refused) expect(refused.review.blockers).toEqual([]);
 		expect(posts).toHaveLength(0);
+	});
+
+	test("Review blocks a listing that expires while prices load without another GET", async () => {
+		const { check, queueReview, reads } = await inventoryQueue(true, async () => {
+			now += inventoryFreshMs;
+			return {};
+		});
+		await check();
+		const { review } = await queueReview();
+		expect(review.access).toEqual({ state: "stale", text: staleText });
+		expect(review.blockers).toEqual([staleText]);
+		expect(reads).toHaveLength(1);
 	});
 
 	test("24 hours after the check the claim is stale, and its fresh Review sends no GET", async () => {

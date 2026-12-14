@@ -5,7 +5,7 @@ import { toapisOrigin } from "../../../../shared/providers/toapis-origin";
 import { inventoryAccess } from "../../../db/inventory-store";
 import { measuredFlashEvidence } from "../../../providers/toapis/flash-edit";
 import { toapisVideoUploadUrl } from "../../../providers/toapis/upload";
-import { type PoyoVideoAccess, poyoAccessQuery } from "../../providers/video-access";
+import { modelAccessAt, type PoyoVideoAccess, poyoAccessQuery } from "../../providers/video-access";
 import {
 	acknowledgementMatches,
 	d4Blocked,
@@ -312,7 +312,7 @@ export function createVideoFileQueue(
 			readCleaning().catch(() => null),
 		]);
 		if (!setting) return unavailable;
-		const [result, access] = await Promise.all([
+		const [result, snapshot] = await Promise.all([
 			reviewStages(stages, scope, [live.files[0].stage], setting),
 			videoInventory(live.key, saved?.revision),
 		]);
@@ -320,6 +320,7 @@ export function createVideoFileQueue(
 		const [mode] = result.reviewed;
 		const reviewed = { ...live, ...mp4Slots(mode.descriptor) };
 		if (scope.pending) scope.pending.unresolved.push("video properties");
+		const access = modelAccessAt(snapshot, now());
 		const terms = mp4Terms(
 			reviewed,
 			saved?.revision ?? null,
@@ -331,7 +332,7 @@ export function createVideoFileQueue(
 		);
 		if (!terms) return invalid;
 		const id = crypto.randomUUID();
-		return issue(
+		const answer = await issue(
 			scope,
 			reviewed,
 			mp4Intent(reviewed),
@@ -354,6 +355,8 @@ export function createVideoFileQueue(
 				requiresAcknowledgement: false,
 			},
 		);
+		if ("error" in answer) return answer;
+		return modelAccessAt(access, now()).state === access.state ? answer : stale();
 	}
 
 	async function reviewMiniFile<T extends MiniFileRequest>(scope: FileScope, live: T) {
@@ -368,7 +371,7 @@ export function createVideoFileQueue(
 			readCleaning().catch(() => null),
 		]);
 		if (!setting) return unavailable;
-		const [result, access] = await Promise.all([
+		const [result, snapshot] = await Promise.all([
 			reviewStages<StagedMediaDescriptor>(
 				stages,
 				scope,
@@ -383,6 +386,7 @@ export function createVideoFileQueue(
 		const reviewed = renewMiniFiles(live, result.reviewed, scope.pending);
 		if (!reviewed) return stale(positions);
 		if ("error" in reviewed) return reviewed;
+		const access = modelAccessAt(snapshot, now());
 		const terms = miniFileTerms(
 			reviewed,
 			resolved,
@@ -396,7 +400,7 @@ export function createVideoFileQueue(
 		if (!terms) return "miniMp4" in live ? invalid : stale(positions);
 		if (!body.prompt || d4Blocked(row.d4, terms.bound.d4, "toapis")) return invalid;
 		const id = crypto.randomUUID();
-		return issue(
+		const answer = await issue(
 			scope,
 			reviewed,
 			miniIntent(reviewed, resolved),
@@ -419,6 +423,8 @@ export function createVideoFileQueue(
 				requiresAcknowledgement: false,
 			},
 		);
+		if ("error" in answer) return answer;
+		return modelAccessAt(access, now()).state === access.state ? answer : stale();
 	}
 
 	return {

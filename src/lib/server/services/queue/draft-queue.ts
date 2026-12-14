@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { isFresh } from "../../../shared/providers/inventory";
 import { claimDraftMember, DraftDispatchFull } from "../../db/draft-batch";
 import { finishDraftSend } from "../../db/draft-send";
 import type { Installation, InstallationTransaction } from "../../db/installation";
@@ -21,17 +22,17 @@ class Changed extends Error {}
 
 /** The validated wire body already includes every ordered URL and role, including references
  * split across multiple fields. It contains neither a job correlation ID nor any local slot. */
-async function resolveDraft(
-	tx: Pick<InstallationTransaction, "get">,
+function resolveDraft(
+	cleaning: ResolvedDraft["cleaning"],
 	{ body, ...key }: RequestDraft,
-): Promise<ResolvedDraft> {
+): ResolvedDraft {
 	const input = "input" in body && body.input && typeof body.input === "object" ? body.input : body;
 	return {
 		...key,
 		options: { body },
 		prompt: "prompt" in input && typeof input.prompt === "string" ? input.prompt : "",
 		slots: [],
-		cleaning: await readCleaningIn(tx),
+		cleaning,
 	};
 }
 
@@ -51,17 +52,22 @@ export function createQueueDrafts(
 		async issue<T extends { token: string }>(
 			owner: string,
 			editor: Editor | undefined,
-			draft: RequestDraft,
+			draft: RequestDraft | ((digest: string) => RequestDraft),
 			display: T | (() => T | typeof invalid),
 		) {
 			const render = () => (typeof display === "function" ? display() : display);
 			if (!editor) return render();
 			if (!review || editor.attachments.length) return invalid;
 			return db.use(async (tx) => {
-				const resolved = await resolveDraft(tx, draft);
+				const cleaning = await readCleaningIn(tx);
 				const shown = render();
 				if ("error" in shown) return shown;
 				const [id, digest, signature] = shown.token.split(".");
+				// Flash binds the terms signed after the cleaning read into its draft identity.
+				const resolved = resolveDraft(
+					cleaning,
+					typeof draft === "function" ? draft(digest) : draft,
+				);
 				const issued = review.issue({ ...editor, owner }, resolved, signature);
 				if (typeof issued === "string")
 					return issued === "busy" ? ({ error: "busy" } as const) : stale;
@@ -88,7 +94,12 @@ export function createQueueDrafts(
 		/** Replay and operation checks run first. Only the inserting transaction returns the
 		 * dispatch key. A refused membership must roll back that insert, and a committed
 		 * plan must be visible to the next db.use caller. */
-		claim<T extends { key: string; quoteExpiry?: number } | { error: string } | { jobId: string }>(
+		claim<
+			T extends
+				| { key: string; quoteExpiry?: number; listedAt?: number }
+				| { error: string }
+				| { jobId: string },
+		>(
 			owner: string,
 			editor: Editor | undefined,
 			job: string,
@@ -102,9 +113,13 @@ export function createQueueDrafts(
 						async (tx) => {
 							const value = await insert(tx);
 							if (!("key" in value) || !draft) return value;
-							// A price can expire during the final draft writes. Refuse before commit.
+							// Price and inventory evidence can expire during the final draft writes. Refuse before commit.
 							const checked = () => {
-								if (value.quoteExpiry !== undefined && now() >= value.quoteExpiry)
+								const at = now();
+								if (
+									(value.quoteExpiry !== undefined && at >= value.quoteExpiry) ||
+									(value.listedAt !== undefined && !isFresh(value.listedAt, at))
+								)
 									throw new Changed();
 								return value;
 							};
@@ -117,7 +132,7 @@ export function createQueueDrafts(
 							if (!drafts || !("terms" in editor)) throw new Changed();
 							const prepared = drafts.batches.prepare(
 								{ ...editor, owner },
-								await resolveDraft(tx, draft),
+								resolveDraft(await readCleaningIn(tx), draft),
 								editor.terms,
 								job,
 							);

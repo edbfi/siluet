@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { ProviderId } from "../../../shared/providers/connections";
-import type { InventoryKey, ModelAccess } from "../../../shared/providers/inventory";
+import { type InventoryKey, isFresh, type ModelAccess } from "../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import { inventoryAccess } from "../../db/inventory-store";
@@ -17,6 +17,18 @@ export type PoyoVideoAccess = { revision: number; checked_at: number | null; sta
 export type VideoAccessEvidence =
 	| { provider: "poyo"; record: PoyoVideoAccess | null | undefined }
 	| { provider: "toapis"; access: ModelAccess; skipped: boolean };
+
+// Pricing and editor reads can cross the inventory deadline before signing or claiming.
+export function accessAt(evidence: VideoAccessEvidence, time: number): VideoAccessEvidence {
+	if (evidence.provider !== "toapis") return evidence;
+	return { ...evidence, access: modelAccessAt(evidence.access, time) };
+}
+
+export function modelAccessAt(access: ModelAccess, time: number): ModelAccess {
+	if (access.state !== "listed" && access.state !== "absent") return access;
+	if (access.checkedAt !== null && isFresh(access.checkedAt, time)) return access;
+	return { ...access, state: "stale" };
+}
 
 export function videoAccessRevision(evidence: VideoAccessEvidence) {
 	return evidence.provider === "poyo" ? evidence.record?.revision : evidence.access.revision;

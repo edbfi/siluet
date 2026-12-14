@@ -274,6 +274,21 @@ async function expectUnsent() {
 	expect(endpoints).toEqual([]);
 }
 
+test("MP4 Review reports a listing that expired during stage validation", async () => {
+	await listModels(2, [key.model], time - inventoryFreshMs + 1);
+	const file = await stage();
+	const validate = stages.reviewAll;
+	stages.reviewAll = async (owner, descriptors, revision) => {
+		const result = await validate(owner, descriptors, revision);
+		await db.use(async () => {});
+		time++;
+		return result;
+	};
+	const { review } = await reviewed(await queue(), file);
+	expect(review.access.state).toBe("stale");
+	expect(review.blockers).toContain(review.access.text);
+});
+
 test("Flash claim needs a fresh listing of the exact model even while the stage remains valid", async () => {
 	const api = await queue();
 	const file = await stage(m1Clip(), 1, true);
