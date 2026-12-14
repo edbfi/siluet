@@ -5,6 +5,12 @@ import type { D4State } from "../../src/lib/shared/media-catalog/filtering";
 export type Provider = "poyo" | "toapis";
 export type Key = { provider: Provider; model: string; route: string; operation: string };
 
+export const sameKey = (a: Omit<Key, "provider"> & { provider: string }, b: typeof a) =>
+	a.provider === b.provider &&
+	a.model === b.model &&
+	a.route === b.route &&
+	a.operation === b.operation;
+
 export const p3 = (family: string) => `P3 · ${family}`;
 export const q = (question: string) => `Q · ${question}`;
 // Where each documented operation is assigned, as the inventory records it.
