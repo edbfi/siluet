@@ -1,0 +1,45 @@
+import { qualifiedClasses } from "../../../../src/lib/shared/media-catalog/eligibility";
+import type { Key } from "../../assignment";
+import type { DerivedRow } from "../../derive";
+
+/** Seedance 2.5's generation/edit and Mini's public reference inputs. */
+const toapisVideoClasses = [
+	"prompt",
+	// G11a Wan 3.0 negative prompt on Standard (toapis-wan30-d2.qualification.test.ts and toapis-wan30.spec.ts).
+	"free text",
+	"enum",
+	"integer",
+	"boolean",
+	"frames",
+	"source video",
+	"image references",
+	"reference video",
+	// G11c Mini public image-and-audio reference. Local WAV stays a B-local item.
+	"reference audio",
+	// G11b Mini Starting frame. The D2 and built-app mini-local-frame tests exercise both formats.
+	"local frames",
+];
+
+export const toapisCoverage = {
+	name: "ToAPIs",
+	manyReferencesSlice: "G10b",
+	imageClasses: () => qualifiedClasses(undefined, "toapis"),
+	videoClasses: () => toapisVideoClasses,
+	localKinds: {
+		// D11 defers local single-frame GIF for the ToAPIs image family.
+		image: ["local WebP"],
+		video: [
+			"local frames",
+			"local audio (WAV)",
+			"local source video (MP4)",
+			"local reference video (MP4)",
+		],
+	},
+	/** A model's operations can have different typed descriptors. */
+	indexRows(rows: readonly DerivedRow[]) {
+		const byOperation = new Map<string, DerivedRow>();
+		for (const row of rows)
+			for (const operation of row.operations) byOperation.set(`${row.model} ${operation}`, row);
+		return ({ model, operation }: Key) => byOperation.get(`${model} ${operation}`);
+	},
+};

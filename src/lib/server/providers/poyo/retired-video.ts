@@ -1,4 +1,4 @@
-import type { KeyVerdict, ToapisPage } from "../../../shared/media-catalog/toapis/descriptor";
+import type { KeyVerdict, PageEvidence } from "../../../shared/media-catalog/page-evidence";
 
 // https://docs.poyo.ai/api-manual/video-series/seedance-1-5-pro.md, read 2026-12-09 at the
 // 31c3c39 re-pin: catalog 31c3c39 and the docs index no longer list the ID, and its model page
@@ -31,7 +31,7 @@ const veo31: KeyVerdict = {
  * derived row never queues, even while the pinned catalog still lists it. A stored job for such a
  * key still replays, recovers and saves from its contract.
  */
-export const retiredPoyoVideoPages: readonly ToapisPage[] = [
+export const retiredPoyoVideoPages: readonly PageEvidence[] = [
 	{
 		url: "https://docs.poyo.ai/api-manual/video-series/seedance-1-5-pro",
 		accessed: "2026-12-11",
