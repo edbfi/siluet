@@ -1,0 +1,62 @@
+import type { QueueOperation } from "../../../../../src/lib/shared/media-catalog/queue-row.ts";
+import type { BilledTier } from "../../../../../src/lib/shared/media-catalog/schema.ts";
+
+/** Marks a billing number that may take any positive credit value: a price the digest binds. */
+export const price = Object.freeze({ price: true });
+type Price = typeof price;
+type Rule = { readonly [field: string]: string | number | null | Price | Rule };
+
+/** A reviewed public page a mapping rests on, as `page-reviews.json` records it. */
+export type FormPage = {
+	readonly url: string;
+	readonly sha256: string;
+	readonly accessed: string;
+	/** The page's lines the mapping copies, verbatim at that SHA-256. */
+	readonly lines: readonly string[];
+};
+
+/**
+ * One level of the priced billing field, from the outside in: an option the request sends, its
+ * billing keys and any map from sent values to billing keys; the tier its size field's billed-tier
+ * rule computes; or a selection the operation fixes. `keysBy` names the exact keys under each
+ * parent key where the table is ragged (`very_low` only in the 2K tier); `keys` is their union.
+ */
+export type FormStep =
+	| {
+			readonly wire: string;
+			readonly keys: readonly string[];
+			readonly map?: Readonly<Record<string, string>>;
+			readonly keysBy?: Readonly<Record<string, readonly string[]>>;
+	  }
+	| { readonly tier: string; readonly keys: readonly string[] }
+	| { readonly fixed: string; readonly keys: readonly string[] };
+
+/** The operations a form prices besides text, whose rows carry `<model>:<operation>` keys. */
+type ScopedOperation = Exclude<QueueOperation, "text-to-image" | "text-to-video">;
+
+export type PriceForm = {
+	readonly model: string;
+	/** The operation it prices; absent for text-to-image and text-to-video. */
+	readonly operation?: ScopedOperation;
+	readonly kind:
+		| "per-request"
+		| "per-image-by-resolution"
+		| "per-request-table"
+		| "per-second-table"
+		| "per-request-maximum-table"
+		| "per-request-reference-table";
+	/** Every billing field but the priced one, exactly: type, unit, formula and parameter texts. */
+	readonly rule: Rule;
+	/** The billing field that holds the prices, and its levels. */
+	readonly prices: { readonly field: string; readonly steps: readonly FormStep[] };
+	/** A per-second rate's billed seconds: the request field that sends them. */
+	readonly seconds?: "duration";
+	/** The reviewed page a fixed selection or a value map rests on. */
+	readonly page?: FormPage;
+	/** The billing parameter whose text a value map rests on. */
+	readonly quote?: string;
+	/** A reference table's per-reference charge: its billing field and the arrays it counts. */
+	readonly references?: { readonly credits: string; readonly wires: readonly string[] };
+	/** The billed-tier rule of a `tier` step, and the billing parameter whose text it rests on. */
+	readonly tier?: { readonly rule: BilledTier; readonly parameter: string };
+};

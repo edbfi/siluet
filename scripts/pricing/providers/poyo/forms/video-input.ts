@@ -1,0 +1,162 @@
+import type { PriceForm } from "./billing.ts";
+
+export const videoInputModeForms: readonly PriceForm[] = [
+	{
+		model: "seedance-2",
+		kind: "per-second-table",
+		rule: {
+			credits: null,
+			formula: "billed_seconds * credit_rules[resolution][video_input_mode]",
+			input_credits: null,
+			output_credits: null,
+			parameters: {
+				billed_seconds: "output duration plus reference video duration when applicable",
+				video_input_mode:
+					"with_video when reference_video_urls is non-empty; otherwise without_video",
+			},
+			type: "parameterized",
+			unit: "second",
+		},
+		prices: {
+			field: "credit_rules",
+			steps: [
+				{ wire: "resolution", keys: ["1080p", "480p", "4k", "720p"] },
+				{ fixed: "without_video", keys: ["with_video", "without_video"] },
+			],
+		},
+		seconds: "duration",
+	},
+	{
+		model: "seedance-2-fast",
+		kind: "per-second-table",
+		rule: {
+			credits: null,
+			formula: "billed_seconds * credit_rules[resolution][video_input_mode]",
+			input_credits: null,
+			output_credits: null,
+			parameters: {
+				billed_seconds: "output duration plus reference video duration when applicable",
+				video_input_mode:
+					"with_video when reference_video_urls is non-empty; otherwise without_video",
+			},
+			type: "parameterized",
+			unit: "second",
+		},
+		prices: {
+			field: "credit_rules",
+			steps: [
+				{ wire: "resolution", keys: ["480p", "720p"] },
+				{ fixed: "without_video", keys: ["with_video", "without_video"] },
+			],
+		},
+		seconds: "duration",
+	},
+	{
+		model: "seedance-2-mini",
+		kind: "per-second-table",
+		rule: {
+			credits: null,
+			formula: "billed_seconds * credit_rules[resolution][video_input_mode]",
+			input_credits: null,
+			output_credits: null,
+			parameters: {
+				billed_seconds: "output duration plus reference video duration when applicable",
+				video_input_mode:
+					"with_video when reference_video_urls is non-empty; otherwise without_video",
+			},
+			type: "parameterized",
+			unit: "second",
+		},
+		prices: {
+			field: "credit_rules",
+			steps: [
+				{ wire: "resolution", keys: ["480p", "720p"] },
+				{ fixed: "without_video", keys: ["with_video", "without_video"] },
+			],
+		},
+		seconds: "duration",
+	},
+	{
+		model: "seedance-2.5",
+		kind: "per-second-table",
+		rule: {
+			credits: null,
+			formula: "billed_seconds * credit_rules[resolution][video_input_mode]",
+			input_credits: null,
+			output_credits: null,
+			parameters: {
+				billed_seconds: "output duration plus reference video duration when applicable",
+				video_input_mode:
+					"with_video when reference_video_urls is non-empty; otherwise without_video",
+			},
+			type: "parameterized",
+			unit: "second",
+		},
+		prices: {
+			field: "credit_rules",
+			steps: [
+				{ wire: "resolution", keys: ["1080p", "480p", "4k", "720p"] },
+				{ fixed: "without_video", keys: ["with_video", "without_video"] },
+			],
+		},
+		seconds: "duration",
+	},
+	{
+		model: "seedance-2.5-flash",
+		kind: "per-second-table",
+		rule: {
+			credits: null,
+			formula: "billed_seconds * credit_rules[resolution][video_input_mode]",
+			input_credits: null,
+			output_credits: null,
+			parameters: {
+				billed_seconds:
+					"output duration plus the reference video duration (each clip floored to whole seconds) when reference_video_urls is provided",
+				resolution: "Defaults to 720p",
+				video_input_mode:
+					"with_video when reference_video_urls is non-empty; otherwise without_video",
+			},
+			type: "parameterized",
+			unit: "second",
+		},
+		prices: {
+			field: "credit_rules",
+			steps: [
+				{ wire: "resolution", keys: ["480p", "720p"] },
+				{ fixed: "without_video", keys: ["with_video", "without_video"] },
+			],
+		},
+		seconds: "duration",
+	},
+	{
+		model: "kling-4.0-flash",
+		kind: "per-second-table",
+		rule: {
+			credits: null,
+			formula: "billed_seconds * credit_rules[resolution][video_input_mode]",
+			input_credits: null,
+			output_credits: null,
+			parameters: {
+				billed_seconds:
+					"duration without video input; otherwise duration + max(duration, input_video_duration)",
+				duration:
+					"Explicit output duration, otherwise 5 for generation. For editing without duration, use the ceiling of the server-probed source video duration for billing only; omit duration in the upstream request.",
+				input_video_duration:
+					"Ceiling of the sum of server-probed durations from video_url, reference_video_urls, and kling_elements[].element_input_video_urls; round up only after summing all input videos.",
+				resolution: "720p only.",
+				video_input_mode:
+					"with_video when video_url, reference_video_urls, or kling_elements[].element_input_video_urls supplies video input; otherwise without_video",
+			},
+			type: "parameterized",
+			unit: "second",
+		},
+		prices: {
+			field: "credit_rules",
+			steps: [
+				{ wire: "resolution", keys: ["720p"] },
+				{ fixed: "without_video", keys: ["with_video", "without_video"] },
+			],
+		},
+		seconds: "duration",
+	},
+];

@@ -1,0 +1,280 @@
+import { type FormPage, type PriceForm, price } from "./billing.ts";
+
+// Its billing block states no formula: the block's tier table priced per second. The page only
+// marks drift; it bills "1080p - text/image mode: 45 credits ($0.225) per second".
+const grokPage: FormPage = {
+	url: "https://poyo.ai/models/grok-imagine-video-1-5/llms.txt",
+	sha256: "7d9b678354956b8b9532ef47894894ffa3852c441404ea1e54ced36442c6d9f7",
+	accessed: "2026-12-05",
+	lines: [
+		"- 480p: 14.5 credits ($0.072) per second",
+		"- 720p: 25 credits ($0.125) per second",
+		"- 1080p - text/image mode: 45 credits ($0.225) per second",
+	],
+};
+
+// `mode`: text-to-video is `generate`, apart from the video edit.
+const happyPage: FormPage = {
+	url: "https://poyo.ai/models/happy-horse/llms.txt",
+	sha256: "3d1614c4f853c9014a984d09807acbead2a0a05d7a225abf49ec27c77d9d9e14",
+	accessed: "2026-12-05",
+	lines: [
+		"- 720p: 16 credits ($0.080) per second",
+		"- 720p - video edit: 32 credits ($0.160) per second",
+	],
+};
+
+export const resolutionForms: readonly PriceForm[] = [
+	{
+		model: "h3-max-turbo",
+		kind: "per-second-table",
+		rule: {
+			credits: null,
+			formula: "duration * resolution_credits[resolution]",
+			input_credits: null,
+			output_credits: null,
+			type: "tiered",
+			unit: "second",
+		},
+		prices: {
+			field: "resolution_credits",
+			steps: [{ wire: "resolution", keys: ["1080p", "480p", "768p"] }],
+		},
+		seconds: "duration",
+	},
+	{
+		model: "happy-horse-1.1",
+		kind: "per-second-table",
+		rule: {
+			credits: null,
+			formula: "duration * resolution_credits[resolution]",
+			input_credits: null,
+			output_credits: null,
+			type: "tiered",
+			unit: "second",
+		},
+		prices: {
+			field: "resolution_credits",
+			steps: [{ wire: "resolution", keys: ["1080p", "720p"] }],
+		},
+		seconds: "duration",
+	},
+	{
+		model: "wan2.7-text-to-video",
+		kind: "per-second-table",
+		rule: {
+			credits: null,
+			formula: "duration * resolution_credits[resolution]",
+			input_credits: null,
+			output_credits: null,
+			type: "tiered",
+			unit: "second",
+		},
+		prices: {
+			field: "resolution_credits",
+			steps: [{ wire: "resolution", keys: ["1080p", "720p"] }],
+		},
+		seconds: "duration",
+	},
+	{
+		model: "wan3.0-text-to-video",
+		kind: "per-second-table",
+		rule: {
+			credits: null,
+			formula: "duration * resolution_credits[resolution]",
+			input_credits: null,
+			output_credits: null,
+			type: "tiered",
+			unit: "second",
+		},
+		prices: {
+			field: "resolution_credits",
+			steps: [{ wire: "resolution", keys: ["1080p", "480p", "720p"] }],
+		},
+		seconds: "duration",
+	},
+	{
+		model: "wan3.0-prime-text-to-video",
+		kind: "per-second-table",
+		rule: {
+			credits: null,
+			formula: "duration * resolution_credits[resolution]",
+			input_credits: null,
+			output_credits: null,
+			type: "tiered",
+			unit: "second",
+		},
+		prices: {
+			field: "resolution_credits",
+			steps: [{ wire: "resolution", keys: ["1080p", "480p", "720p"] }],
+		},
+		seconds: "duration",
+	},
+	{
+		model: "flux-3/text-to-video",
+		kind: "per-second-table",
+		rule: {
+			credits: null,
+			formula: "duration * resolution_credit_rates[resolution]",
+			input_credits: null,
+			output_credits: null,
+			type: "tiered",
+			unit: "second",
+		},
+		prices: {
+			field: "resolution_credit_rates",
+			steps: [{ wire: "resolution", keys: ["1080p", "720p"] }],
+		},
+		seconds: "duration",
+	},
+	{
+		model: "flux-3-max/text-to-video",
+		kind: "per-second-table",
+		rule: {
+			credits: null,
+			formula: "duration * resolution_credits_per_second[resolution]",
+			input_credits: null,
+			output_credits: null,
+			parameters: {
+				duration: "Requested integer output seconds, 5-20; defaults to 5.",
+				resolution: "Defaults to 720p. Audio does not change the rate.",
+			},
+			type: "tiered",
+			unit: "second",
+		},
+		prices: {
+			field: "resolution_credits_per_second",
+			steps: [{ wire: "resolution", keys: ["1080p", "720p"] }],
+		},
+		seconds: "duration",
+	},
+	...["flux-3.1/text-to-video", "flux-3.1-fast/text-to-video"].map(
+		(model): PriceForm => ({
+			model,
+			kind: "per-second-table",
+			rule: {
+				credits: null,
+				formula: "duration * resolution_credits_per_second[resolution]",
+				input_credits: null,
+				output_credits: null,
+				parameters: {
+					duration: "Requested integer output seconds, 5-20; defaults to 5.",
+					resolution:
+						"Output resolution tier: 720p (default) or 1080p. Synchronized audio is included in the rate.",
+				},
+				type: "tiered",
+				unit: "second",
+			},
+			prices: {
+				field: "resolution_credits_per_second",
+				steps: [{ wire: "resolution", keys: ["1080p", "720p"] }],
+			},
+			seconds: "duration",
+		}),
+	),
+	{
+		model: "ltx-2.5-fast",
+		kind: "per-second-table",
+		rule: {
+			audio_credits_per_second: price,
+			credits: null,
+			formula:
+				"text/image: duration * resolution_credits_per_second[resolution]; audio: ceil(audio_url seconds) * audio_credits_per_second",
+			input_credits: null,
+			output_credits: null,
+			parameters: {
+				audio_url:
+					"Audio-to-video bills the server-probed input audio length rounded up to whole seconds at 26 credits per second (1080p output).",
+				duration: "Requested output seconds for text-to-video and image-to-video; defaults to 6.",
+				resolution:
+					"Defaults to 1080p. Credits per output second: 720p 18, 1080p 26, 1440p 38, 4k 60.",
+			},
+			type: "tiered",
+			unit: "second",
+		},
+		prices: {
+			field: "resolution_credits_per_second",
+			steps: [{ wire: "resolution", keys: ["1080p", "1440p", "4k", "720p"] }],
+		},
+		seconds: "duration",
+	},
+	{
+		model: "ltx-2.5-pro",
+		kind: "per-second-table",
+		rule: {
+			audio_credits_per_second: price,
+			credits: null,
+			formula:
+				"text/image: duration * resolution_credits_per_second[resolution]; audio: ceil(audio_url seconds) * audio_credits_per_second",
+			input_credits: null,
+			output_credits: null,
+			parameters: {
+				audio_url:
+					"Audio-to-video bills the server-probed input audio length rounded up to whole seconds at 34 credits per second (1080p output).",
+				duration: "Requested output seconds for text-to-video and image-to-video; defaults to 6.",
+				resolution: "Defaults to 1080p. Credits per output second: 720p 24, 1080p 34.",
+			},
+			type: "tiered",
+			unit: "second",
+		},
+		prices: {
+			field: "resolution_credits_per_second",
+			steps: [{ wire: "resolution", keys: ["1080p", "720p"] }],
+		},
+		seconds: "duration",
+	},
+	{
+		model: "gemini-omni-1.2-flash",
+		kind: "per-second-table",
+		rule: {
+			credits: null,
+			formula: "billed_seconds * resolution_credits_per_second[resolution]",
+			input_credits: null,
+			output_credits: null,
+			parameters: {
+				billed_seconds:
+					"duration for generation (defaults to 8); for video editing, the ceiling of the server-probed video_url duration",
+				resolution: "Defaults to 720p",
+			},
+			type: "tiered",
+			unit: "second",
+		},
+		prices: {
+			field: "resolution_credits_per_second",
+			steps: [{ wire: "resolution", keys: ["1080p", "360p", "4k", "720p"] }],
+		},
+		seconds: "duration",
+	},
+	{
+		model: "grok-imagine-video-1.5",
+		kind: "per-second-table",
+		rule: { input_image_credits: price, type: "tiered", unit: "second" },
+		prices: {
+			field: "resolution_credits",
+			steps: [{ wire: "resolution", keys: ["1080p", "480p", "720p"] }],
+		},
+		seconds: "duration",
+		page: grokPage,
+	},
+	{
+		model: "happy-horse",
+		kind: "per-second-table",
+		rule: {
+			credits: null,
+			formula: "duration * price_table[mode][resolution]",
+			input_credits: null,
+			output_credits: null,
+			type: "parameterized",
+			unit: "second",
+		},
+		prices: {
+			field: "price_table",
+			steps: [
+				{ fixed: "generate", keys: ["generate", "video_edit"] },
+				{ wire: "resolution", keys: ["1080p", "720p"] },
+			],
+		},
+		seconds: "duration",
+		page: happyPage,
+	},
+];
