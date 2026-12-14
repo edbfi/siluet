@@ -3,22 +3,25 @@ import { readdirSync, statSync } from "node:fs";
 import { appendFile, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
+import { positionedHeader } from "../../src/lib/server/db/gallery-positioned";
 import { galleryStagingStore, imageStagingLimit } from "../../src/lib/server/db/gallery-staging";
 import { providerStore } from "../../src/lib/server/db/provider-store";
 import { openRuntimeInstallation } from "../../src/lib/server/db/runtime-installation";
+import { readPoyoStatus } from "../../src/lib/server/providers/poyo/status";
 import { createAutoSave } from "../../src/lib/server/services/gallery/auto-save";
 import { createGallery } from "../../src/lib/server/services/gallery/gallery";
 import { positionedContract } from "../../src/lib/server/services/queue/positioned-contract";
 import { standardProfile } from "../../src/lib/shared/gallery/limits";
 import {
-	layerMetadataBytes,
 	poyoLayerKey,
 	qualifiedLayerMembers,
 } from "../../src/lib/shared/gallery/positioned-layers";
 import { generateGalleryBounds, padPng } from "../../tests/fixtures/gallery-bounds";
+import { chunkedLayerStatus, maximumLayerStatus } from "../../tests/fixtures/maximum-layer-status";
 import { createOwnerDirectory } from "../../tests/fixtures/owner-directory";
 
 import { calibrateGalleryRss } from "./measure-save";
+import { checkPositionedMeasurement, positionedBudgetBytes } from "./positioned-budget";
 
 // Encoding and measuring each run in a separate process. The launcher allocates neither buffer.
 const [mode, destination] = Bun.argv.slice(2);
@@ -65,26 +68,14 @@ async function measure(path: string) {
 	for await (const chunk of fixture.stream()) expectedDigest.update(chunk);
 	const digest = expectedDigest.digest("hex");
 	const count = qualifiedLayerMembers;
-	const contract = JSON.stringify(positionedContract(count, "image/png", true));
+	const contract = positionedContract(count, "image/png", true);
+	const { statusBytes } = contract.save.limits;
+	if (statusBytes !== 512 * 1024) throw new Error("Expected the Layerize OCR status limit.");
 	const staging = galleryStagingStore(installation);
 	const media = createGallery(installation);
 	const signal = new AbortController().signal;
-	const url = (job: string, index: number) => `https://93.184.216.34/${job}/${index}.png`;
-	const entry = (job: string, index: number) => ({
-		index,
-		url: url(job, index),
-		box: index ? ([500, 300, 4500, 3700] as const) : null,
-		width: 5000,
-		height: 4000,
-		format: "png",
-		contentType: "image/png",
-		size: fixture.size,
-		...(index && {
-			name: `Fixture layer ${index}`,
-			ocr: { text: "Positioned fixture", lines: [] },
-		}),
-	});
-	const charge = count * standardProfile.bytes + layerMetadataBytes;
+	// Match the task ID length of the calibrated status fixture across all three jobs.
+	const taskId = (id: string) => id.padEnd("fixture-positioned-task".length, "-");
 	const ids = ["original", "normal", "repeated"] as const;
 	let now = Date.now();
 	let failures = 0;
@@ -96,10 +87,18 @@ async function measure(path: string) {
 		now: () => now,
 		backoff: [5, 5],
 		readability: async () => () => true,
-		readForSave: async (id) => ({
-			kind: "delivered",
-			delivery: { layers: Array.from({ length: count }, (_, index) => entry(id, index)) },
-		}),
+		readForSave: async (id) => {
+			const json = maximumLayerStatus(taskId(id), id);
+			const observation = await readPoyoStatus(
+				async () => chunkedLayerStatus(json, statusBytes),
+				"fixture-layer-key",
+				taskId(id),
+				contract.save,
+			);
+			if (observation.kind !== "observed" || observation.positionedLayers?.length !== count)
+				throw new Error("The maximum positioned status did not parse.");
+			return { kind: "delivered", delivery: { layers: observation.positionedLayers } };
+		},
 		transport: {
 			async resolve() {
 				throw new Error("Measurement uses a public IP literal.");
@@ -120,7 +119,7 @@ async function measure(path: string) {
 		installation.use((db) =>
 			db.run(sql`INSERT INTO image_job
 		(id,binding,provider,revision,quote,state,model,operation,created_at,save_due,contract,task_id,expires_at)
-		VALUES (${id},${id},'poyo',1,'{}','completed',${poyoLayerKey.model},${poyoLayerKey.operation},${now},${now},${contract},${id},${now + 86_400_000})`),
+		VALUES (${id},${id},'poyo',1,'{}','completed',${poyoLayerKey.model},${poyoLayerKey.operation},${now},${now},${JSON.stringify(contract)},${taskId(id)},${now + 86_400_000})`),
 		);
 	const held: NonNullable<Awaited<ReturnType<typeof media.openImage>>>[] = [];
 	let sampling = false;
@@ -163,27 +162,34 @@ async function measure(path: string) {
 			await saves.idle();
 			now += 8;
 		}
+		const metadataBytes = 228_181;
 		for (const id of ids) {
 			const item = await media.get(id);
 			if (!item?.available || item.layerCount !== count - 1)
 				throw new Error(`The maximum fixture ${id} did not publish.`);
+			const header = await installation.use((db) => positionedHeader(db, id));
+			if (
+				header?.metadata_size !== metadataBytes ||
+				item.layers?.length !== count ||
+				item.layers.some(
+					({ omitted, ocr }, index) => omitted || (index > 0 && ocr?.lines.length !== 32),
+				)
+			)
+				throw new Error(`The maximum fixture ${id} lost OCR data.`);
 		}
-		if (
-			failures !== 3 ||
-			repeatedFetches !== 3 * count ||
-			peakCharge !== 2 * charge ||
-			peakCharge > imageStagingLimit ||
-			peakFiles > 2 * charge ||
-			(await staging.charged()).length
-		)
+		if (failures !== 3 || peakCharge > imageStagingLimit || (await staging.charged()).length)
 			throw new Error(
 				"The concurrent layer reservations or complete retries did not match their bounds.",
 			);
-		const report = `POSITIONED-SAVE ${JSON.stringify({
+		const result = {
+			commit: process.env.GITHUB_SHA ?? null,
+			budgetBytes: positionedBudgetBytes,
 			platform: process.platform,
 			arch: process.arch,
 			bun: Bun.version,
 			members: count,
+			statusBytes,
+			metadataBytes,
 			calibration,
 			maximumFileBytes: fixture.size,
 			peakRssBytes: process.resourceUsage().maxRSS * calibration.unit,
@@ -192,10 +198,12 @@ async function measure(path: string) {
 			repeatedFetches,
 			elapsedMs: Math.round(performance.now() - started),
 			digest,
-		})}`;
+		};
+		const report = `POSITIONED-SAVE ${JSON.stringify(result)}`;
 		console.log(report);
 		if (process.env.GITHUB_STEP_SUMMARY)
 			await appendFile(process.env.GITHUB_STEP_SUMMARY, `\n\`${report}\`\n`);
+		checkPositionedMeasurement(result);
 	} finally {
 		clearInterval(sampler);
 		for (const image of held) image.release();

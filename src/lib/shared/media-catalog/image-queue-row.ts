@@ -17,13 +17,13 @@ type Filtering = ReturnType<typeof imageReviewFiltering>;
 export function expandImageComposer(catalog: {
 	poyoImageComposer: TabulatedQueue;
 	toapisImageComposer: TabulatedQueue;
-	positionedLayer?: ImageQueueRow;
+	positionedLayer: ImageQueueRow;
 	guidance: Tabulated;
 }) {
 	const rows = [
 		...expandQueueRows<ImageQueueRow>(catalog.poyoImageComposer),
 		...expandQueueRows<ToapisImageRow>(catalog.toapisImageComposer),
-		...(catalog.positionedLayer ? [catalog.positionedLayer] : []),
+		catalog.positionedLayer,
 	];
 	// Only the derived rows have Review terms. The final rows carry released filtering.
 	const entries = [...rows, ...releasedImageOperations];

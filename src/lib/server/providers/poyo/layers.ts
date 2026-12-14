@@ -3,7 +3,14 @@ import { layerBox, qualifiedLayerMembers } from "../../../shared/gallery/positio
 import { isRecord } from "../connection-check";
 import { imageResultUrl, type PositionedEntry } from "../image-job";
 import { privateLayerText } from "./layer-text";
-export type PoyoLayerResult = { kind: "positioned-layers"; count: number; ocr: boolean };
+
+export const poyoLayerOcrStatusBytes = 512 * 1024;
+export type PoyoLayerResult = {
+	kind: "positioned-layers";
+	count: number;
+	ocr: boolean;
+	limits: { statusBytes: number };
+};
 
 export function positionedPoyoFiles(files: unknown, { count, ocr }: PoyoLayerResult, key: string) {
 	if (

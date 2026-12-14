@@ -41,9 +41,10 @@ test("every derived image row sits in exactly one picker group: Queue when any o
 		expect(queued).toContain(model);
 	// Background removal queues from G6, after the acknowledgement.
 	expect(queued).toContain("bria-rmbg-3.0");
+	expect(queued).toContain("seedream-5.5-layerize");
 	// Counted per provider: ToAPIs H3 queues on its own contract.
 	// 30 with Nano Banana 3 (31c3c39), and 29 once its docs page's one image queues it (2026-12-10).
-	expect(ofProvider(reviewOnlyImageRows, "poyo")).toHaveLength(39);
+	expect(ofProvider(reviewOnlyImageRows, "poyo")).toHaveLength(38);
 	expect(queued).toContain("nano-banana-3");
 	const held = ofProvider(reviewOnlyImageRows, "toapis");
 	expect(held).toHaveLength(7);

@@ -57,7 +57,7 @@ function operationsOf(rows: readonly { readonly key: QueueKey }[]): DerivedOpera
 		return [{ model, operation }];
 	});
 }
-/** Collect the generated Queue rows and M7's separate operation before its admission. */
+/** Collect the generated Queue rows and M7's separate decomposition operation. */
 export const derivedOperations: readonly DerivedOperation[] = operationsOf([
 	...queueRows,
 	...videoQueueRows,

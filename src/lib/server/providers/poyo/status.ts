@@ -8,7 +8,7 @@ import {
 	type TaskObservation,
 	type TaskState,
 } from "../image-job";
-import { type PoyoLayerResult, positionedPoyoFiles } from "./layers";
+import { type PoyoLayerResult, positionedPoyoFiles, poyoLayerOcrStatusBytes } from "./layers";
 
 // Image and video tasks share one status route and envelope.
 // https://docs.poyo.ai/api-manual/task-management/status
@@ -106,12 +106,16 @@ export async function readPoyoStatus(
 	sealedModel?: string,
 ): Promise<TaskObservation> {
 	if (!isTaskId(taskId)) return { kind: "paused", reason: "missing-task", retryAfter: null };
+	const layers = typeof media === "object" && media.kind === "positioned-layers" ? media : null;
 	const { ok, status, body, retryAfter, oversized } = await requestImageJson(
 		read,
 		`${statusUrl}/${taskId}`,
 		key,
+		undefined,
+		layers?.ocr && layers.limits.statusBytes === poyoLayerOcrStatusBytes
+			? poyoLayerOcrStatusBytes
+			: undefined,
 	);
-	const layers = typeof media === "object" && media.kind === "positioned-layers" ? media : null;
 	if (layers && oversized)
 		return {
 			kind: "paused",

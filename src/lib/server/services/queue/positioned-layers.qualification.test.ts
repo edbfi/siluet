@@ -6,6 +6,7 @@ import { basename, join } from "node:path";
 import { sql } from "drizzle-orm";
 import sharp from "sharp";
 import { bundledPoyoTime } from "../../../../../tests/fixtures/derived-pricing";
+import { chunkedLayerStatus } from "../../../../../tests/fixtures/maximum-layer-status";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import {
 	positionedImages,
@@ -14,8 +15,13 @@ import {
 } from "../../../../../tests/fixtures/positioned-layers";
 import { standardProfile } from "../../../shared/gallery/limits";
 import { layerMetadataBytes, poyoLayerKey } from "../../../shared/gallery/positioned-layers";
-import { createDerivedDraft, validateDerivedDraft } from "../../../shared/image-studio/derived";
+import {
+	createDerivedDraft,
+	referenceFileByteLimit,
+	referenceFileShapeError,
+} from "../../../shared/image-studio/derived";
 import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
+import { poyoLayerRow } from "../../../shared/media-catalog/poyo-layer";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
@@ -29,8 +35,7 @@ import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runt
 import { saveIntentStore } from "../../db/save-intent";
 import type { CheckFetch } from "../../providers/connection-check";
 import { createPoyoImage } from "../../providers/poyo/image";
-import { poyoLayerContractDigest, poyoLayerRow } from "../../providers/poyo/layer-admission";
-import schemas from "../../providers/poyo/layer-schemas.json";
+import * as layers from "../../providers/poyo/layer-admission";
 import { fileDispatcher } from "../file-edit/dispatch";
 import { createFileQueue } from "../file-edit/queue";
 import { parseFileRequest } from "../file-edit/request";
@@ -49,8 +54,8 @@ import { freeSpaceFloor, reserveDisk } from "../media-staging/disk-space";
 import { initializeOwner, type StudioRuntime } from "../owner/runtime";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import { videoByteLimit } from "../video-media/limits";
-import { parseDerivedRequest } from "./derived";
-import { positionedContract } from "./positioned-contract";
+import { derivedRows, parseDerivedRequest } from "./derived";
+import * as positioned from "./positioned-contract";
 import { createSubmissionQueue } from "./submission";
 
 const scope = {
@@ -67,8 +72,6 @@ const body = {
 	retryLimit: 0,
 	acceptUnknown: false,
 };
-const rows = { row: () => poyoLayerRow, schemas: () => schemas };
-const contracts = () => poyoLayerContractDigest;
 const response = (state: string, credits: number, files?: unknown, id = taskId) =>
 	Response.json({
 		code: 200,
@@ -192,7 +195,7 @@ async function start(admit = true, afterRecovery?: () => Promise<void>) {
 		transport: fixtureTransport,
 	});
 	const gallery = createGallery(installation, { onRemovalCommitted: saves.discard });
-	const admission = { rows: admit ? rows : { ...rows, row: () => undefined }, contracts };
+	const admission = admit ? undefined : { rows: { ...derivedRows, row: () => undefined } };
 	const loadFeeds = async () => feeds;
 	const queue = await createSubmissionQueue(
 		installation,
@@ -289,8 +292,35 @@ async function refresh(id: string) {
 const layerFiles = async () =>
 	(await readdir(directory)).filter((name) => name.startsWith("gallery-layer-"));
 
-test("production holds Layerize and its candidate refuses unsupported options", () => {
-	expect(parseDerivedRequest(body)).toBeNull();
+test("the ordinary layer path accepts only the exact key, source and supported options", () => {
+	const { operationKey, draft } = body;
+	expect(parseDerivedRequest(body)?.request?.body).toHaveProperty("model", poyoLayerKey.model);
+	for (const patch of [
+		{ provider: "toapis" },
+		{ operation: "reference-image-edit" },
+		{ route: "POST /v1/images/generations" },
+		{ model: "seedream-5.5" },
+	])
+		expect(
+			parseDerivedRequest({ ...body, operationKey: { ...operationKey, ...patch } }),
+		).toBeNull();
+	const prompt = "🗺".repeat(2000);
+	expect(
+		parseDerivedRequest({ ...body, draft: { ...draft, prompt } })?.request?.body,
+	).toHaveProperty("input.prompt", prompt);
+	for (const changed of [
+		{ prompt: `${prompt}x` },
+		{ references: [] },
+		{ references: [...draft.references, ...draft.references] },
+		{ references: [{ kind: "url", url: "http://127.0.0.1/image.png" }] },
+	])
+		expect(parseDerivedRequest({ ...body, draft: { ...draft, ...changed } })).toBeNull();
+	const limits = derivedRows.row(poyoLayerKey)?.references;
+	expect(referenceFileByteLimit("poyo", limits)).toBe(10_000_000);
+	for (const width of [512, 6000])
+		expect(referenceFileShapeError(limits, { width, height: 512 })).toBeNull();
+	for (const width of [511, 6001])
+		expect(referenceFileShapeError(limits, { width, height: 512 })).not.toBeNull();
 	for (const options of [
 		{ max_images: 1 },
 		{ max_images: 16 },
@@ -301,11 +331,11 @@ test("production holds Layerize and its candidate refuses unsupported options", 
 		{ enable_safety_checker: true },
 	])
 		expect(
-			validateDerivedDraft(poyoLayerRow, {
-				...body.draft,
-				options: { ...body.draft.options, ...options },
-			}).ok,
-		).toBe(false);
+			parseDerivedRequest({
+				...body,
+				draft: { ...draft, options: { ...draft.options, ...options } },
+			}),
+		).toBeNull();
 });
 
 // The pinned guide's Notes (lines 162–164) require balance at the cap, settle by delivery
@@ -374,14 +404,39 @@ test("Layerize price expiry invalidates unused Review and needs fresh unknown-co
 	expect(posts).toHaveLength(1);
 });
 
-test("D2 completion, replay, stale re-pin and offline Save use the original single submission", async () => {
+// Stand in for the previous evidence pins only. The row, schemas, request and Save policy stay live.
+async function queueBeforeRepin() {
+	const prior = { evidence: "a".repeat(64), rowDigest: "b".repeat(64) };
+	const admission = layers.poyoLayerAdmission;
+	using _admission = spyOn(layers, "poyoLayerAdmission").mockImplementation((key) => {
+		const current = admission(key);
+		return current && { ...current, contract: prior.rowDigest };
+	});
+	const contract = positioned.positionedContractFor;
+	using _contract = spyOn(positioned, "positionedContractFor").mockImplementation((request) => {
+		const current = contract(request);
+		return current && { ...current, ...prior };
+	});
 	const unused = await review();
-	const { id, token } = await queue();
-	await refresh(id);
-	expect(await active.gallery.get(id)).toMatchObject({ available: true, layerCount: 1 });
-	await restart(false);
+	return { unused, prior, ...(await queue()) };
+}
+
+test("D2 completion, replay, stale re-pin and offline Save use the original single submission", async () => {
+	const { id, token, unused, prior } = await queueBeforeRepin();
+	const stored = (await job(id))?.contract;
+	expect(JSON.parse(stored ?? "null")).toMatchObject(prior);
+	expect(queries).toBe(0);
+	await restart();
+	const current = await review();
+	expect(current.quote).toEqual(unused.quote);
 	expect(await claim(token)).toEqual({ jobId: id });
 	expect(await claim(unused.token)).toMatchObject({ error: "stale" });
+	await refresh(id);
+	expect(await active.gallery.get(id)).toMatchObject({ available: true, layerCount: 1 });
+	expect((await job(id))?.contract).toBe(stored);
+	await restart(false);
+	expect(await claim(token)).toEqual({ jobId: id });
+	expect(await claim(current.token)).toMatchObject({ error: "stale" });
 	expect(posts).toEqual([
 		{
 			model: poyoLayerKey.model,
@@ -441,53 +496,81 @@ test("D2 a failed member restarts the entire atomic Save and never submits again
 	expect(posts).toHaveLength(1);
 });
 
+test("only previously issued or current Layerize status bounds can be read", () => {
+	for (const [ocr, statusBytes] of [
+		[false, 512 * 1024],
+		[true, 256 * 1024 + 1],
+		[true, 512 * 1024 + 1],
+	] as const) {
+		const contract = structuredClone(positioned.positionedContract(15, "image/png", ocr));
+		contract.save.limits.statusBytes = statusBytes;
+		expect(positioned.contractPositionedSave(JSON.stringify(contract), poyoLayerKey)).toBeNull();
+	}
+});
+
 const oversized = (init?: ResponseInit) => new Response(" ".repeat(256 * 1024 + 1), init);
 
-test("oversized tracking and Save recovery reads pause durably and preserve the last verified state and charge", async () => {
-	const { id } = await queue();
-	status = () => response("running", 2);
-	await refresh(id);
-	status = () => oversized();
-	await refresh(id);
-	expect(await job(id)).toMatchObject({
-		state: "running",
-		pause_reason: "status-size",
-		billing: '{"status":"reported","credits":"2"}',
-	});
-	await restart();
-	expect(queries).toBe(2);
-	expect((await active.jobs.list())[0]).toMatchObject({
-		tracking: "paused",
-		message: expect.stringContaining("exceeded the supported size"),
-	});
-	const deliver = download;
-	download = () => new Response(null, { status: 503 });
-	status = finished;
-	await refresh(id);
-	expect(await job(id)).toMatchObject({ state: "completed", save_tries: 1 });
-	status = () => oversized();
-	now += 8_000;
-	await restart();
-	await active.saves.idle();
-	expect(await job(id)).toMatchObject({
-		state: "completed",
-		pause_reason: "status-size",
-		save_tries: 1,
-		billing: '{"status":"reported","credits":"15.6"}',
-	});
-	const reads = queries;
-	await restart();
-	await active.saves.idle();
-	expect(queries).toBe(reads);
-	status = finished;
-	download = deliver;
-	now += 8_000;
-	expect(await active.jobs.refreshPausedSave(id)).toBe(true);
-	await active.saves.idle();
-	expect(queries).toBe(reads + 1);
-	expect(await active.gallery.get(id)).toMatchObject({ available: true });
-	expect(posts).toHaveLength(1);
-});
+test.each(["no OCR", "OCR", "legacy OCR"])(
+	"%s tracking and Save recovery enforce the issued response bound across restart",
+	async (mode) => {
+		const ocr = mode !== "no OCR";
+		const options = { ...body.draft.options, text_recognition: ocr };
+		const { id } = await queue({ ...body, draft: { ...body.draft, options } });
+		const issued = JSON.parse((await job(id))?.contract ?? "null");
+		expect(issued.save.limits.statusBytes).toBe((ocr ? 512 : 256) * 1024);
+		const limit = (mode === "OCR" ? 512 : 256) * 1024;
+		if (mode === "legacy OCR") {
+			issued.save.limits.statusBytes = limit;
+			await installation.use((db) =>
+				db.run(sql`UPDATE image_job SET contract=${JSON.stringify(issued)} WHERE id=${id}`),
+			);
+		}
+		const running = await response("running", 2).text();
+		const complete = await finished().text();
+		status = () => chunkedLayerStatus(running, limit);
+		await refresh(id);
+		status = () => chunkedLayerStatus(complete, limit + 1);
+		await refresh(id);
+		expect(await job(id)).toMatchObject({
+			state: "running",
+			pause_reason: "status-size",
+			billing: '{"status":"reported","credits":"2"}',
+		});
+		await restart();
+		expect(queries).toBe(2);
+		expect((await active.jobs.list())[0]).toMatchObject({
+			tracking: "paused",
+			message: expect.stringContaining("exceeded the supported size"),
+		});
+		const deliver = download;
+		download = () => new Response(null, { status: 503 });
+		status = () => chunkedLayerStatus(complete, limit);
+		await refresh(id);
+		expect(await job(id)).toMatchObject({ state: "completed", save_tries: 1 });
+		status = () => chunkedLayerStatus(complete, limit + 1);
+		now += 8_000;
+		await restart();
+		await active.saves.idle();
+		expect(await job(id)).toMatchObject({
+			state: "completed",
+			pause_reason: "status-size",
+			save_tries: 1,
+			billing: '{"status":"reported","credits":"15.6"}',
+		});
+		const reads = queries;
+		await restart();
+		await active.saves.idle();
+		expect(queries).toBe(reads);
+		status = () => chunkedLayerStatus(complete, limit);
+		download = deliver;
+		now += 8_000;
+		expect(await active.jobs.refreshPausedSave(id)).toBe(true);
+		await active.saves.idle();
+		expect(queries).toBe(reads + 1);
+		expect(await active.gallery.get(id)).toMatchObject({ available: true });
+		expect(posts).toHaveLength(1);
+	},
+);
 
 test("a crash after the size pause commits releases the claim without using the third try", async () => {
 	const { id } = await queue();
@@ -1065,7 +1148,7 @@ test.each(["success", "retry", "rejected", "unpaired"] as const)(
 
 async function waitingLayers() {
 	const waiting = crypto.randomUUID();
-	const contract = JSON.stringify(positionedContract(2, "image/png", false));
+	const contract = JSON.stringify(positioned.positionedContract(2, "image/png", false));
 	await installation.use((db) =>
 		db.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,
 		model,operation,created_at,save_due,contract,task_id,expires_at) VALUES

@@ -78,7 +78,7 @@ export const statusTimeoutMs = 5_000;
 export const maxImageResponseBytes = 256 * 1024;
 const oversizedBody = Symbol("oversized response");
 
-async function boundedJson(response: Response): Promise<unknown> {
+async function boundedJson(response: Response, maxBytes: number): Promise<unknown> {
 	if (!response.body) return null;
 	const reader = response.body.getReader();
 	const decoder = new TextDecoder();
@@ -89,7 +89,7 @@ async function boundedJson(response: Response): Promise<unknown> {
 			const { done, value } = await reader.read();
 			if (done) return size === 0 ? null : JSON.parse(json + decoder.decode());
 			size += value.byteLength;
-			if (size > maxImageResponseBytes) {
+			if (size > maxBytes) {
 				void reader.cancel().catch(() => {});
 				return oversizedBody;
 			}
@@ -105,6 +105,7 @@ export async function requestImageJson(
 	url: string,
 	key: string,
 	request?: { method: string; body: unknown },
+	maxResponseBytes = maxImageResponseBytes,
 ) {
 	try {
 		const headers = new Headers({ Authorization: `Bearer ${key}`, Accept: "application/json" });
@@ -117,7 +118,7 @@ export async function requestImageJson(
 			signal: AbortSignal.timeout(request ? 30_000 : statusTimeoutMs),
 		});
 		// Empty replies and JSON null have no body. A failed read or decode can conceal task data.
-		const body = await boundedJson(response).catch(() => undefined);
+		const body = await boundedJson(response, maxResponseBytes).catch(() => undefined);
 		const unreadable = body === undefined || body === oversizedBody;
 		return {
 			ok: response.ok,

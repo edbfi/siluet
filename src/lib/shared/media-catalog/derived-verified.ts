@@ -44,6 +44,10 @@ const imageVerification = {
 		profile: "toapis-seedream-prompt-optimization",
 		evidence: { d4: "declared" },
 	},
+	layers: {
+		profile: "poyo-seedream-positioned-layers",
+		evidence: { d4: "declared" },
+	},
 	klingSet: {
 		profile: "poyo-kling-ordered-image-set",
 		evidence: { d4: "closed-absent", closedBy: "both" },

@@ -339,10 +339,10 @@ test.each(providers)(
 			// Its text-to-image operation qualifies ToAPIs image free text. Seedream 4.5 qualifies nested objects.
 			// Wan 3.0 adds two verified Standard frame operations. Hailuo 02 verifies duration and tier. HappyWan Standard adds three modes.
 			// HappyHorse adds ToAPIs image references. MiniMax-H3 and Kling v3 verify both frame modes.
-			review: provider === "poyo" ? 17 : 34,
-			queue: provider === "poyo" ? 17 : 34,
-			partialOptions: provider === "poyo" ? 17 : 34,
-			addedSinceBaseline: provider === "poyo" ? 15 : 32,
+			review: provider === "poyo" ? 18 : 34,
+			queue: provider === "poyo" ? 18 : 34,
+			partialOptions: provider === "poyo" ? 18 : 34,
+			addedSinceBaseline: provider === "poyo" ? 16 : 32,
 		});
 	},
 );

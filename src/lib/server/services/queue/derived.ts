@@ -76,8 +76,7 @@ export type DerivedRows = {
 	readonly schemas: (key: QueueKey) => RowSchemas | ToapisRowSchemas | undefined;
 };
 export const derivedRows: DerivedRows = {
-	row: (key) =>
-		key.operation === layerOperation ? poyoLayerAdmission(key)?.row : queueRowFor(key),
+	row: queueRowFor,
 	schemas: (key) => {
 		if (key.operation === layerOperation) return poyoLayerAdmission(key)?.schemas;
 		return imageReaders[key.provider].schemas(key);

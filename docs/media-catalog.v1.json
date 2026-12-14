@@ -229,6 +229,12 @@
 			"queue": "one reviewed request with a balance-checked Poyo key, zero retries",
 			"optionCoverage": "partial"
 		},
+		"poyo-seedream-positioned-layers": {
+			"addedSinceBaseline": true,
+			"review": "one public image URL or local JPEG or PNG, optional prompt, resolution, base format, OCR and a cap of 2–15 images including the base, with a maximum price or unknown-cost consent",
+			"queue": "one reviewed decomposition with a balance-checked Poyo key, one source with upload retries for a local file, zero submission retries and atomic Gallery Save",
+			"optionCoverage": "partial"
+		},
 		"poyo-kling-ordered-image-set": {
 			"addedSinceBaseline": true,
 			"review": "two ordered PNG panels at 2K square from one prompt, with the D4 acknowledgement and an operation-specific estimate or unknown-cost consent",
@@ -1501,6 +1507,7 @@
 					"operations": ["image-layer-decomposition"],
 					"contract": "documented",
 					"sources": ["seedream-5-5-layerize"],
+					"support": { "image-layer-decomposition": "poyo-seedream-positioned-layers" },
 					"catalogCategory": "image",
 					"d4": "declared"
 				},
