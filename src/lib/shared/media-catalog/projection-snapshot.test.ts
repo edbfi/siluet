@@ -38,12 +38,13 @@ test("the video composer rows keep today's values and property order", () => {
 	// The tier decision opens fixed ratios on MAGI-2 text and on H3 Max and Wan 3.0 references.
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"336e1674be4e65638568c8d28d852a8f8affd324ffa25f80b725f0ca1b1e4ee9",
+		"f185cd29c0afd3e5fcaa7c71901f89f2c8bf11c56780884d8e6fe118cbaf684c",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"222c881121f21dcdd76b5ce04c3ad3b331b7853c116b8f5e6b7b44c78761faad",
+		"524f2005b2c4fa747ee2ecb2083d7053e83dab7be0b83e82ee8373f18d51d8a4",
 	);
 	const added = [
+		"magi-2 reference-to-video",
 		"seedance-2.5 first-frame-to-video",
 		"seedance-2.5 first-and-last-frame-to-video",
 		"wan2.2-text-to-video-fast text-to-video",
@@ -132,17 +133,17 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// the provider, `b6a815b7…` and `c94196b9…`).
 	// ecfa180 adds eleven Review-only Midjourney rows. Wan 2.2 Fast and all four Flux 3.1 IDs join Queue.
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"e0b09e38145f8afc02b79bbb56eda3444f6556c57171d5371d5e0d9ef44971ea",
+		"ba9f5cd03b265c4df2a49e1f36896835129e4ac9e1217b6ad653c5929b0f2db8",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"56a3859f36bcc189318570365e4809849365b3d015d4fa291033357aa3db95ea",
+		"593f711524e2d40422ab107502ba40a941f8428f5273e842b731e9b02468cfb5",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"cbef54f7a7e8da7d49a00ae3c242a36b64bbc556289e2ba621e4584cfe422131",
+		"e5aac4fd327238a11129140cb0e5f1187486df6567b359b8f368b412fc557496",
 	);
-	expect(order(rows)).toBe("7087f196ba7dae3cc721b953b3876332bf28cb2a87f2b152e66951766a87451e");
+	expect(order(rows)).toBe("5386dfcf59b976362ee7e3c81ed12992504c231457b597ab1449187039184af8");
 });

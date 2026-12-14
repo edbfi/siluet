@@ -470,6 +470,11 @@
 			"sha256": "fe807ae794df5ca7bc64787e775bdd8119819e358e3ae8a552aa4d99b5747b3c",
 			"accessed": "2026-12-11",
 			"silent": {},
+			"references": {
+				"magi-2": {
+					"reference_image_urls": "* **Reference to video**: send any combination of `reference_image_urls`, `reference_video_urls` and `reference_audio_urls`, including reference audio on its own, and describe in `prompt` how each reference is used.\n* Use `image_urls` for first and last frames, or the `reference_*` fields for references; each task uses one of these two modes.\n* All media URLs must be publicly accessible and directly downloadable."
+				}
+			},
 			"outputs": {
 				"magi-2": {
 					"text-to-video": "A finished task returns one MP4 file: H.264 video at 25 fps with an AAC stereo audio track when `generate_audio` is `true`.",

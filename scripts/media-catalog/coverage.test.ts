@@ -289,15 +289,12 @@ test("the tag-blocking count matches the ledger", () => {
 				]),
 			),
 			// G8b: the reference keys held by their frame or output hold (question 11). Kling 4.0's
-			// schema keeps its key pending (R); H3 Max and the fifteen derived reference rows queue.
+			// schema keeps its key pending (R); H3 Max and the sixteen derived reference rows queue.
 			...g8bHeldKeys.map((model) => [
 				model,
 				model.startsWith("kling-o3/") ? "image-reference-to-video" : "reference-to-video",
 				11,
 			]),
-			// 31c3c39: MAGI-2's reference key has no documented frame size (question 11). HappyWan's
-			// documents its 2–45 s in an anyOf, which keeps its text and reference keys pending.
-			["magi-2", "reference-to-video", 11],
 		].sort(byJson),
 	);
 	// H3 Max's 1080p 21:9 cell. G7: the A1 text cells over the frame caps on the offered keys (§8
@@ -350,6 +347,7 @@ test("the tag-blocking count matches the ledger", () => {
 			5 +
 			24 + // G11b holds all six explicit 1080p cells on four Wan frame keys.
 			11 + // Standard Seedance 2.5: MOV and last frame on four keys, three media tier holds.
+			1 + // MAGI-2 holds 1080p 21:9 on its reference key.
 			20, // Five oversized 1080p frames on each of the four Flux 3.1 keys.
 	);
 	const envelope = result.items.filter((item) => item.envelope);
@@ -360,6 +358,7 @@ test("the tag-blocking count matches the ledger", () => {
 			`"${ratio}" × "1080p"`,
 		]),
 		["h3-max", '"21:9" × "1080p"'],
+		["magi-2", '"21:9" × "1080p"'],
 		["seedance-2", '"21:9" × "1080p"'],
 		["seedance-2", '"4:3" × "1080p"'],
 		["seedance-2", '"3:4" × "1080p"'],
@@ -599,6 +598,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			5 +
 			24 + // G11b holds all six explicit 1080p cells on four Wan frame keys.
 			11 + // Standard Seedance 2.5: MOV and last frame on four keys, three media tier holds.
+			1 + // MAGI-2 holds 1080p 21:9 on its reference key.
 			20, // Five oversized 1080p frames on each of the four Flux 3.1 keys.
 	);
 	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9. T2: kling-4.0-image's
@@ -700,7 +700,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			3 + // Seedream 5.0 Lite has no documented prompt limit on its three operations.
 			18 + // Standard 2.5: four prompt limits, three auto durations, four adaptive and seven unsized text cells.
 			1 + // Wan 2.2 Fast text offers seed with no documented maximum (question 11).
-			2, // Four text auto holds. Frame and reference keys each replace three unknowns with two auto holds.
+			2 - // Four text auto holds. Frame and reference keys each replace three unknowns with two auto holds.
+			2, // MAGI-2 covers reference mode and its ratio.
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -824,7 +825,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			5 - // Wan 2.2 Fast text and its four options leave pending.
 			8 - // Flux 3.1 covers two text keys and three options each.
 			4 - // Two Seedance 2.5 frame keys and six options covered, four codec cells held.
-			3, // Flux 3.1 frame and reference durations and the reference count.
+			3 - // Flux 3.1 frame and reference durations and the reference count.
+			5, // MAGI-2 covers its image count, duration, prompt, audio switch and seed.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -928,7 +930,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			6 - // Flux 3.1 adds fourteen held cells and clears eight pending items.
 			4 + // Seedance 2.5 frame keys and options, net of the four codec cells.
 			5 - // Flux 3.1 frame and reference modes add 14 held cells and cover nine items.
-			4, // H3 Max offers 1080p 4:3 and 3:4 on text and reference requests.
+			4 - // H3 Max offers 1080p 4:3 and 3:4 on text and reference requests.
+			6, // MAGI-2 covers seven items and holds 21:9 on references.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1253,9 +1256,9 @@ test("the expanded operation keys partition into engine slices, Phase 3 and evid
 	// reference keys, Seedance 2.5's two frame and three Seedance reference keys, and Hailuo 02's text.
 	// Kling O3 Pro's and Standard's image reference keys stay: no source sizes a reference-only request.
 	// ToAPIs adds 11 engine keys and three Phase 3 keys: a sequential set, layers and mixed media.
-	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(492);
+	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(493);
 	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(193);
-	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(64);
+	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(63);
 	const toapisText = keys.filter(
 		({ provider, operation }) => provider === "toapis" && operation === "text-to-image",
 	);
@@ -2701,12 +2704,12 @@ test("the release count increases when either G6b registration is removed", () =
 	// G14c qualifies five text cells (envelope −5).
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1546,
-		envelope: 127,
-		withoutPath: 681,
-		total: 2354,
+		pending: 1541,
+		envelope: 128,
+		withoutPath: 679,
+		total: 2348,
 	});
-	// Of 749 keys, 280 can queue, 20 are provider-unsupported and 44 are listed gaps.
+	// Of 749 keys, 281 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
 	// G11c moves the image-and-audio key from A to one C and one D.
@@ -2791,8 +2794,9 @@ test("the release count increases when either G6b registration is removed", () =
 	// Its reference key still holds 1080p 21:9.
 	// Offering the common text ratios clears both Vidu keys from C. Omni still holds negative prompt.
 	// Only Gemini Omni Flash's omitted duration moves from C to listed gap 3.
-	expect(result.tagBlocking).toBe(604);
-	expect(result.blocking).toEqual({ A: 405, B: 11, "B-local": 1, C: 97, D: 90, E: 0 });
+	// MAGI-2 references leave A, with video input in C and 21:9 in D.
+	expect(result.tagBlocking).toBe(605);
+	expect(result.blocking).toEqual({ A: 404, B: 11, "B-local": 1, C: 98, D: 91, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -2882,10 +2886,10 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	// Host and maker frame documentation (2026-12-10): pending +8, without a path −13, envelope +3.
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
-		envelope: 127,
-		pending: 1551,
-		withoutPath: 681,
-		total: 2359,
+		envelope: 128,
+		pending: 1546,
+		withoutPath: 679,
+		total: 2353,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4154,7 +4158,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 40, contract-covered 240, pending 369, unsupported 20, unknown 80.",
+		"Keys: verified 40, contract-covered 241, pending 369, unsupported 20, unknown 79.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4212,7 +4216,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3125 (Poyo.ai 2155, ToAPIs 970); verified 173, contract-covered 1047, pending 1304, unsupported 0, unknown 601.",
+		"3125 (Poyo.ai 2155, ToAPIs 970); verified 173, contract-covered 1052, pending 1300, unsupported 0, unknown 600.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

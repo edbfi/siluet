@@ -17,7 +17,7 @@ const keys = Object.fromEntries(
 const covered = ["contract-covered", "Queue-eligible through the family's verified adapter", null];
 const frame = ["unknown", "Poyo.ai does not document this model's video frame size", 11];
 
-test("the 16 queueing reference keys: H3 Max and Wan 3.0 verified and 14 contract-covered", () => {
+test("the 17 queueing reference keys: H3 Max and Wan 3.0 verified and 15 contract-covered", () => {
 	expect(keys["h3-max"]).toEqual(["verified", "shipped operation", null]);
 	expect(keys["wan3.0-reference-to-video"]).toEqual(["verified", "shipped operation", null]);
 	for (const model of [
@@ -30,6 +30,7 @@ test("the 16 queueing reference keys: H3 Max and Wan 3.0 verified and 14 contrac
 		"gemini-omni-1.1-flash",
 		"gemini-omni-1.2-flash",
 		"kling-4.0-flash",
+		"magi-2",
 		"seedance-2.5-flash",
 		// On Alibaba Cloud's reference-mode ratio (decisions, "Vendor frame evidence").
 		"wan3.0-prime-reference-to-video",
@@ -41,7 +42,7 @@ test("the 16 queueing reference keys: H3 Max and Wan 3.0 verified and 14 contrac
 		expect([model, keys[model]]).toEqual([model, covered]);
 });
 
-test("the 12 Review-only reference keys, each with its reason, and one retired", () => {
+test("the 11 Review-only reference keys, each with its reason, and one retired", () => {
 	expect({
 		// Frame hold: no tier, or a tier over the cap, and model pages that return 404 (W, q11).
 		"hailuo-03": keys["hailuo-03"],
@@ -49,7 +50,6 @@ test("the 12 Review-only reference keys, each with its reason, and one retired",
 		// keys pending (R) behind that hold.
 		happywan: keys.happywan,
 		"happywan-prime": keys["happywan-prime"],
-		"magi-2": keys["magi-2"],
 		// Poyo.ai's own field ties 4K's ratio to reference mode (2026-12-10), and its stated frames are
 		// all over the caps. Pro's and standard's stay frame-held: no source sizes a reference-only
 		// request (W, q11).
@@ -67,7 +67,6 @@ test("the 12 Review-only reference keys, each with its reason, and one retired",
 		"hailuo-03": frame,
 		happywan: ["pending", "G8b", null],
 		"happywan-prime": ["pending", "G8b", null],
-		"magi-2": frame,
 		"kling-o3/4K": ["pending", "G8b", null],
 		"kling-o3/pro": frame,
 		"kling-o3/standard": frame,
@@ -105,7 +104,7 @@ test("the spec marks G8b delivered and records G8d after it", () => {
 	);
 });
 
-test("G8d leaves fifteen URL-only admissions and closes one family-level local item", () => {
+test("G8d leaves sixteen URL-only admissions and closes one family-level local item", () => {
 	expect(poyoLinkOnlyVideoReferences(result.items)).toEqual([
 		"flux-3.1/reference-to-video",
 		"gemini-omni-1.1-flash",
@@ -114,6 +113,7 @@ test("G8d leaves fifteen URL-only admissions and closes one family-level local i
 		"happy-horse",
 		"happy-horse-1.1",
 		"kling-4.0-flash",
+		"magi-2",
 		"seedance-2",
 		"seedance-2-fast",
 		"seedance-2-mini",

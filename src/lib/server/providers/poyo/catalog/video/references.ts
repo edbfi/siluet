@@ -1,5 +1,5 @@
 import type { ReferenceNote } from "../references";
-import { seedance2 } from "./schemas";
+import { magi2, seedance2 } from "./schemas";
 
 // Reviewed reference notes for the Poyo.ai video reference modes (G8b; catalog engine spec,
 // "References"). The engine reads no wire name as a role: each row's reference input is
@@ -41,6 +41,18 @@ const wan30 = "7842eed6cc1b7324c459565479bfd9860935754a610580aaf99563e1663ee23b"
 
 /** One note per reviewed reference mode. */
 export const videoReferenceNotes: readonly ReferenceNote[] = [
+	note(
+		"magi-2",
+		magi2,
+		"Reference mode. Up to 10 images for characters, objects, scenes or style.",
+		{
+			page: docsPage(
+				"magi-2",
+				"fe807ae794df5ca7bc64787e775bdd8119819e358e3ae8a552aa4d99b5747b3c",
+				"send any combination of `reference_image_urls`, `reference_video_urls` and `reference_audio_urls`",
+			),
+		},
+	),
 	// The example includes audio. The combined count allows images alone, without a naming promise.
 	note(
 		"flux-3.1/reference-to-video",

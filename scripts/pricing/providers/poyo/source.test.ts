@@ -739,7 +739,7 @@ const g8Rates: Record<string, unknown> = {
 const g7cRates = Object.fromEntries(
 	Object.entries(g7cFixture.rates).filter(([key]) => g7cRateKeys.includes(key)),
 ) as Readonly<Record<string, unknown>>;
-/** The 19 queued operations whose price stays unknown, each with its named disposition. */
+/** The queued operations whose price stays unknown, each with its named disposition. */
 const unknownForGood: readonly DerivedOperation[] = [
 	...textOf(["flux-dev", "flux-schnell", "mai-image-2.6", "mai-image-2.6-flash"]),
 	...textOf(["mai-image-2.7", "mai-image-2.7-flash", "gpt-image-2.6-fixed"]),
@@ -756,6 +756,7 @@ const unknownForGood: readonly DerivedOperation[] = [
 	{ model: "grok-imagine-video-1.5", operation: "reference-to-video" },
 	{ model: "grok-imagine-video-1.5", operation: "first-frame-to-video" },
 	// MAGI-2 and Kling 3.0 Turbo bill one flat rate per second, a kind Siluet does not ship yet.
+	{ model: "magi-2", operation: "reference-to-video" },
 	...["magi-2", "kling-3.0-turbo/standard", "kling-3.0-turbo/pro"].map(
 		(model): DerivedOperation => ({ model, operation: "text-to-video" }),
 	),
@@ -1382,8 +1383,8 @@ describe("reviewed price forms", () => {
 		}
 	});
 
-	test("each of the 20 queued operations left unpriced reports its named disposition", async () => {
-		expect(unknownForGood).toHaveLength(20);
+	test("each of the 21 queued operations left unpriced reports its named disposition", async () => {
+		expect(unknownForGood).toHaveLength(21);
 		const gaps = await gapsOf(entriesOf(unknownForGood), unknownForGood);
 		expect(gaps).toEqual(unknownForGood.map(namedGap));
 	});

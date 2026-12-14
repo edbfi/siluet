@@ -1,3 +1,4 @@
+import { magi2 } from "../video/schemas";
 import type { ExplicitRatio, FrameEvidence } from "./evidence";
 import { alibabaWan3, byteplusPage, ratioPage, runway, wan3Models } from "./sources";
 
@@ -144,6 +145,11 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 				"happy-horse-1.1",
 				"997dc360e2a13661ec4cfd9810b28465e96ab91cf2d60104f5782256009151f1",
 				"Output aspect ratio for text-to-video and reference-to-video",
+			],
+			[
+				"magi-2",
+				magi2,
+				"Text-to-video and reference-to-video use `16:9` (default), `9:16`, `1:1`, `4:3`, `3:4` or `21:9`.",
 			],
 		] as const
 	).map(

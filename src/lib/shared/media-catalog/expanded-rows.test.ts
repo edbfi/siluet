@@ -70,7 +70,8 @@ test("the video composer's helpers never write to a row", () => {
 	// and maker frame documentation queues three text and three reference rows the same day.
 	// C1 adds three first-frame keys. Wan 2.2 Fast and Flux 3.1 add three text keys.
 	// Seedance 2.5 adds two frame keys and Flux 3.1 adds one frame and one reference key.
-	expect(rows).toHaveLength(96);
+	// MAGI-2 adds one public image-reference key.
+	expect(rows).toHaveLength(97);
 	const link = (name: string) => `https://media.example.com/${name}.png`;
 	for (const row of rows) {
 		// A frame or reference row validates whole only with its links.

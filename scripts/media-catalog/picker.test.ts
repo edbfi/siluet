@@ -122,13 +122,15 @@ test("Nano Banana 3 records one image from its docs page, MAGI-2 one MP4 from it
 		});
 		expect(derived("magi-2")?.examples?.[operation]).toBe("mp4");
 	}
-	// Nano Banana 3 queues both modes. MAGI-2's text key queues; its frame and reference keys keep
-	// their undocumented frame size.
+	// Nano Banana 3 queues both modes. MAGI-2 queues text and image references while both frame modes stay held.
 	expect(picker.find((row) => row.model === "nano-banana-3")?.queue).toEqual([
 		"text-to-image",
 		"reference-image-edit",
 	]);
-	expect(picker.find((row) => row.model === "magi-2")?.queue).toEqual(["text-to-video"]);
+	expect(picker.find((row) => row.model === "magi-2")?.queue).toEqual([
+		"text-to-video",
+		"reference-to-video",
+	]);
 });
 
 test("each row lists exactly its Queue-eligible operations", () => {

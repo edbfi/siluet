@@ -35,7 +35,7 @@ const counted = (item: CoverageItem) =>
 const items = result.items.filter(counted);
 
 describe("G8b reference input items", () => {
-	test("15 reference count items remain, including image_urls on Veo ×2 and Omni Flash", () => {
+	test("14 reference count items remain, including image_urls on Veo ×2 and Omni Flash", () => {
 		const count = items.filter(
 			(item) =>
 				(item.option === "reference_image_urls" || item.option === "image_urls") &&
@@ -50,8 +50,8 @@ describe("G8b reference input items", () => {
 		// its key at its retirement (2026-12-10). Flux 3.1's reference key, placed that day, rides its
 		// references in image_urls. Seedance 2.0's and 2.0 Mini's queue on Runway's and BytePlus' pages
 		// (2026-12-10) and offer their documented 9 whole, so theirs leave.
-		// Flux 3.1 offers its full range of eight.
-		expect(count).toHaveLength(15);
+		// Flux 3.1 offers all eight images and MAGI-2 all ten.
+		expect(count).toHaveLength(14);
 		expect(count.some((item) => item.model === "h3-max")).toBe(false);
 		expect(count.filter((item) => item.option === "image_urls").map(({ model }) => model)).toEqual([
 			"omni-flash",
@@ -74,6 +74,22 @@ describe("G8b reference input items", () => {
 			state: "pending",
 			reason: "reference role not quoted",
 		});
+	});
+
+	test("MAGI-2 covers all ten images and keeps both other roles pending", () => {
+		expect(
+			items.filter((item) => item.model === "magi-2").map(({ option, state }) => [option, state]),
+		).toEqual([
+			["reference_video_urls", "pending"],
+			["reference_audio_urls", "pending"],
+		]);
+		expect(
+			result.tag
+				.filter(
+					(item) => item.key?.model === "magi-2" && item.key.operation === "reference-to-video",
+				)
+				.map((item) => item.kind),
+		).toEqual(["C", "D"]);
 	});
 
 	test("Wan 3.0 guidance covers only one clip on each reference key", () => {
@@ -139,8 +155,8 @@ describe("G8b reference input items", () => {
 		// Fast's count item leaves with its retired key (2026-12-10), and 59 once Flux 3.1's reference
 		// key adds its three that day, then 57 once Seedance 2.0's and 2.0 Mini's count items leave as
 		// their keys queue. Omni 1.1’s seventh reference now adds one disputed item.
-		// Flux 3.1’s image count leaves. Audio and video remain pending.
-		expect(items).toHaveLength(57);
+		// Flux 3.1’s and MAGI-2’s image counts leave. Audio and video remain pending.
+		expect(items).toHaveLength(56);
 		// The running total lives in the reconciliation tests (1,880 at T4).
 	});
 });

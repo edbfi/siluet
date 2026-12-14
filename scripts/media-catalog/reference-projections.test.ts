@@ -55,6 +55,7 @@ const queued = [
 	"gemini-omni-1.1-flash",
 	"gemini-omni-1.2-flash",
 	"kling-4.0-flash",
+	"magi-2",
 	"seedance-2.5-flash",
 	// On Alibaba Cloud's reference-mode ratio (decisions, "Vendor frame evidence").
 	"wan3.0-reference-to-video",
@@ -171,6 +172,7 @@ test("the reference rows that queue, and what the browser reads of them", () => 
 		"gemini-omni-1.1-flash",
 		"gemini-omni-1.2-flash",
 		"happy-horse-1.1",
+		"magi-2",
 		// Its reference field quotes no prompt naming (2026-12-10).
 		"seedance-2-mini",
 		"wan2.7-reference-to-video",
