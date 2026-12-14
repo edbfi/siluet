@@ -20,6 +20,7 @@ import { createUploadProgress } from "../file-edit/upload-progress";
 import { recordUploadLine } from "../file-edit/waiting-line";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
+import { createSlots } from "../gallery/slots";
 import { createJobTracking } from "../jobs/tracking";
 import { createStreamedMp4Preparation } from "../media-cleanup/mp4-preparation";
 import { createMediaPreparation } from "../media-cleanup/preparation";
@@ -179,7 +180,10 @@ async function openOwner(dev: boolean) {
 			commitUnreadable: files.commitUnreadable,
 			onDelivery: (id, delivery) => autoSave.deliver(id, delivery),
 		});
+		// Save and grid thumbnails share one raster decode across all tabs.
+		const verification = createSlots(1);
 		const autoSave = createAutoSave(installation, {
+			verification,
 			readForSave: jobs.readForSave,
 			readability: store.jobReadability,
 			record,
@@ -202,7 +206,11 @@ async function openOwner(dev: boolean) {
 			jobs.dispatchVideo,
 			{ inventory, prompts, drafts },
 		);
-		const gallery = createGallery(installation, { record, onRemovalCommitted: autoSave.discard });
+		const gallery = createGallery(installation, {
+			verification,
+			record,
+			onRemovalCommitted: autoSave.discard,
+		});
 		const queue = await createSubmissionQueue(
 			installation,
 			store.credential,

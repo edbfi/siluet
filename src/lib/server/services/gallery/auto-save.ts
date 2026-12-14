@@ -50,6 +50,7 @@ type AutoSaveDependencies = {
 	/** Resolves the colour from an authenticated historical C2 claim. */
 	c2ColourFor?: (job: ImageJob) => C2Colour | undefined;
 	verify?: typeof verifyImage;
+	verification?: ReturnType<typeof createSlots>;
 	/** Delays before the second and third try of a failed download. */
 	backoff?: readonly [number, number];
 	/** Delay before looking again after a database write that records an outcome failed. */
@@ -101,6 +102,7 @@ export function createAutoSave(
 		frameAllowanceFor = contractFrameAllowance,
 		c2ColourFor,
 		verify = verifyImage,
+		verification = createSlots(1),
 		backoff = saveBackoff,
 		settleRetryDelay = 30_000,
 		retentionBytes = retentionLimit,
@@ -122,7 +124,6 @@ export function createAutoSave(
 		{ video: boolean; token: string; done: Promise<void>; missing: boolean; transfer: boolean }
 	>();
 	const shutdown = new AbortController();
-	const verification = createSlots(1);
 	const sets = createSetSave({
 		storage,
 		verification,

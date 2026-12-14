@@ -4,6 +4,7 @@ import type { RecordEvent } from "../diagnostics/recorder";
 import type { OpenedImage } from "./image-response";
 import { createSlots } from "./slots";
 import { galleryStorage } from "./storage";
+import { encodeThumbnail } from "./thumbnail";
 
 /** Image buffers the Gallery route holds at once, from read to the end of each response (D5). */
 const imageReads = 2;
@@ -13,14 +14,17 @@ export function createGallery(
 	installation: RuntimeInstallation,
 	{
 		record,
+		verification = createSlots(1),
 		onRemovalCommitted,
 	}: {
 		record?: RecordEvent;
+		verification?: ReturnType<typeof createSlots>;
 		onRemovalCommitted?: (id: string) => Promise<void>;
 	} = {},
 ) {
 	const storage = galleryStorage(installation, record);
 	const reads = createSlots(imageReads);
+	const thumbnails = createSlots(1);
 	return {
 		/** Startup: finish interrupted removal, drop unindexed files and leftover video scratch. */
 		recover: storage.recover,
@@ -28,6 +32,32 @@ export function createGallery(
 		get: storage.get,
 		series: storage.series,
 		list: storage.list,
+		// Queue before taking a reader so thumbnails cannot tie up both original reads.
+		// Wait for the shared decoder only after the checked cover is available.
+		thumbnail(id: string, signal: AbortSignal, retained?: string | null) {
+			return thumbnails.run(signal, async () => {
+				let current = await storage.imageRevision(id);
+				// Retry missing positions can publish a different cover while reading or encoding.
+				for (let attempt = 0; current && attempt < 2; attempt++) {
+					const { revision, multiple } = current;
+					const reuse = revision === retained;
+					if (reuse && !multiple) return { revision, bytes: null };
+					const result = reuse
+						? await storage.headImage(id, (work) => reads.run(signal, work), signal)
+						: await reads.run(signal, async () => {
+								const image = await storage.read(id, signal);
+								if (!image) return null;
+								return verification.run(signal, () => encodeThumbnail(image.bytes));
+							});
+					current = await storage.imageRevision(id);
+					if (current?.revision !== revision) continue;
+					if (!result) throw new Error("Cannot read the saved cover.");
+					return { revision, bytes: Buffer.isBuffer(result) ? result : null };
+				}
+				if (current) throw new Error("The saved cover changed twice.");
+				return null;
+			});
+		},
 		headImage(id: string, signal = new AbortController().signal, position?: SetPosition) {
 			return storage.headImage(id, (work) => reads.run(signal, work), signal, position);
 		},

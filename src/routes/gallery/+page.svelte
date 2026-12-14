@@ -15,10 +15,13 @@ import { privateSource, readCap } from "#lib/components/media/private-media.ts";
 import { mediaFileName } from "#lib/shared/gallery/file-name.ts";
 import { setBadge, setWords } from "#lib/shared/gallery/image-set.ts";
 import { layerCountText } from "#lib/shared/gallery/positioned-layers.ts";
+import { css } from "#styled-system/css";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
-const unavailable = $state<Record<string, boolean>>({});
+const unavailable = $state<Record<string, string>>({});
+const deferred = $state<Record<string, boolean>>({});
+const cell = css({ gridArea: "1 / 1" });
 </script>
 
 <svelte:head><title>Gallery · Siluet</title></svelte:head>
@@ -37,15 +40,22 @@ const unavailable = $state<Record<string, boolean>>({});
 								<span aria-hidden="true">▶</span>
 							{:else if image.available && !unavailable[image.jobId]}
 								<img
+									class={cell}
 									alt=""
 									decoding="async"
-									{@attach privateSource(`${href}/media`, image.mime, "image", {
-										failed: () => (unavailable[image.jobId] = true),
-										lazy: true,
+									{@attach privateSource(`${href}/thumbnail`, "image/webp", "thumbnail", {
+										failed: (missing) =>
+											(unavailable[image.jobId] = missing
+												? "File unavailable"
+												: "Preview unavailable"),
+										deferred: (value) => (deferred[image.jobId] = value),
 									})}
 								>
+								{#if deferred[image.jobId]}
+									<span class={cell}>Focus or hover to preview</span>
+								{/if}
 							{:else}
-								<span>File unavailable</span>
+								<span>{image.available ? unavailable[image.jobId] : "File unavailable"}</span>
 							{/if}
 						</div>
 						<div class={caption}>

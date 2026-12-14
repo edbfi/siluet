@@ -3,6 +3,7 @@
 // the stated "N megapixels" cannot drift from what Save accepts.
 
 const MiB = 1024 * 1024;
+export const thumbnailByteLimit = 256 * 1024;
 // The profiles below are built from these plain values: an object or a property read at module
 // level stays in the browser bundle even where nothing reads it.
 const pixels = 20_000_000;

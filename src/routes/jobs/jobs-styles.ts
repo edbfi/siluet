@@ -8,7 +8,11 @@ export const styles = {
 		display: "flex",
 		gap: "0.5rem",
 		flexWrap: "wrap",
-		"& :is(img,video)": {
+		"& a": { display: "grid" },
+		"& :is(img,span)": {
+			gridArea: "1 / 1",
+			display: "grid",
+			placeItems: "center",
 			width: "3rem",
 			height: "3rem",
 			objectFit: "cover",

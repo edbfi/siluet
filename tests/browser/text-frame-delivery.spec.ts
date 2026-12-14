@@ -57,7 +57,7 @@ for (const model of textFrameModels)
 					const origin = server.origin.origin;
 					// The measurement uses only the scripted real readers, not the page's tile fetches.
 					await page.route(
-						(url) => url.pathname.endsWith("/media"),
+						(url) => url.pathname.endsWith("/thumbnail"),
 						(route) => route.abort(),
 					);
 					await page.goto(`${origin}/gallery`);
@@ -93,7 +93,7 @@ for (const model of textFrameModels)
 				}
 			});
 
-test("G14c Gallery reserves the real mixed bodies and queues downloads at the read and share boundaries", async ({
+test("G14c Gallery reserves real mixed downloads at the 337 MiB share boundary", async ({
 	page,
 }) => {
 	test.setTimeout(150_000);

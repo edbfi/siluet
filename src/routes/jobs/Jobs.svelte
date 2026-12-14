@@ -86,6 +86,7 @@ $effect(() => {
 		revalidate = true;
 });
 
+const previewNotice = $state<Record<string, string>>({});
 let uploads = $state.raw<Map<string, UploadActivity>>(new Map());
 let overflow = $state(0);
 onMount(() => {
@@ -272,20 +273,28 @@ function submit(id: string, action: Action): SubmitFunction {
 		<div class={styles.thumbnails}>
 			{#each images as { jobId, mime } (jobId)}
 				{@const href = `/gallery/${encodeURIComponent(jobId)}`}
-				<a {href} aria-label={`View saved result ${jobId.slice(0, 8)}`}>
+				{@const notice = previewNotice[jobId]}
+				<a
+					{href}
+					title={notice}
+					aria-label={`View saved result ${jobId.slice(0, 8)}${notice ? ` · ${notice}` : ""}`}
+				>
 					{#if mime === "video/mp4"}
-						<video
-							muted
-							playsinline
-							preload="metadata"
-							{@attach privateSource(`${href}/media`, mime, "video", { lazy: true })}
-						></video>
+						<span aria-hidden="true">▶</span>
 					{:else}
 						<img
 							alt=""
 							decoding="async"
-							{@attach privateSource(`${href}/media`, mime, "image", { lazy: true })}
+							{@attach privateSource(`${href}/thumbnail`, "image/webp", "thumbnail", {
+								failed: (missing) =>
+									(previewNotice[jobId] = missing ? "File unavailable" : "Preview unavailable"),
+								deferred: (value) =>
+									(previewNotice[jobId] = value ? "Focus or hover to preview" : ""),
+							})}
 						>
+						{#if notice}
+							<span aria-hidden="true">…</span>
+						{/if}
 					{/if}
 				</a>
 			{/each}

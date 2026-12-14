@@ -113,7 +113,7 @@ test.describe("C2 delivery", () => {
 						);
 					} else {
 						await page.route(
-							(url) => url.pathname.endsWith("/media"),
+							(url) => url.pathname.endsWith("/thumbnail"),
 							(route) => route.abort(),
 						);
 						await page.goto(`${origin}/gallery`);

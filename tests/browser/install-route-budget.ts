@@ -7,10 +7,9 @@ export async function installRouteBudget(root: string) {
 	const runtime = join(root, "src/lib/server/services/owner/runtime.ts");
 	const source = await readFile(runtime, "utf8");
 	const startWorker = "\t\t\t\tautoSave.start();";
-	const gallery =
-		"\t\tconst gallery = createGallery(installation, { record, onRemovalCommitted: autoSave.discard });";
+	const queue = "\t\tconst queue = await createSubmissionQueue(";
 	const stagePool = "streamed: await scratch.streamed(),";
-	if (![startWorker, gallery, stagePool].every((line) => source.includes(line)))
+	if (![startWorker, queue, stagePool].every((line) => source.includes(line)))
 		throw new Error("Cannot attach the S2 budget to the studio runtime.");
 	await writeFile(
 		runtime,
@@ -24,6 +23,6 @@ export async function installRouteBudget(root: string) {
 						"\t\tconst budget = createWavBudget(installation, faults);\n\t\tconst stages = createStages",
 				)
 				.replace(stagePool, `${stagePool} writeStreamed: budget.writeStreamed,`)
-				.replace(gallery, `${gallery}\n\t\tbudget.attach(gallery, stages);`),
+				.replace(queue, `\t\tbudget.attach(gallery, stages);\n${queue}`),
 	);
 }

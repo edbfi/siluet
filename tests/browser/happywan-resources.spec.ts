@@ -135,7 +135,7 @@ test("HappyWan 46 s control measures automatic Save and offline four-stream and 
 
 		// Read the actual saved original in each fresh process. Only the scripted readers
 		// should contribute to the peak, so suppress the Gallery's own tile requests.
-		const tile = (url: URL) => url.pathname.endsWith("/media");
+		const tile = (url: URL) => url.pathname.endsWith("/thumbnail");
 		await page.route(tile, (route) => route.abort());
 
 		const measure = async (images: Awaited<ReturnType<typeof publishDelivery>>["images"]) => {

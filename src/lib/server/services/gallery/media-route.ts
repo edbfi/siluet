@@ -5,13 +5,7 @@ import type { createGallery } from "./gallery";
 import { imageHead, imageResponse } from "./image-response";
 import { videoResponse } from "./video-response";
 
-export async function savedMedia(
-	{ gallery, origin }: { gallery: ReturnType<typeof createGallery>; origin: URL },
-	jobId: string,
-	url: URL,
-	request: Request,
-	position?: SetPosition,
-) {
+export function checkMediaOrigin(origin: URL, request: Request) {
 	const from = request.headers.get("origin");
 	const site = request.headers.get("sec-fetch-site");
 	if (
@@ -19,6 +13,16 @@ export async function savedMedia(
 		(site !== null && !["same-origin", "none"].includes(site))
 	)
 		error(403, "Open the saved media from Gallery.");
+}
+
+export async function savedMedia(
+	{ gallery, origin }: { gallery: ReturnType<typeof createGallery>; origin: URL },
+	jobId: string,
+	url: URL,
+	request: Request,
+	position?: SetPosition,
+) {
+	checkMediaOrigin(origin, request);
 	const head = request.method === "HEAD";
 	if (position === undefined) {
 		const video = await gallery.openVideo(jobId, head);

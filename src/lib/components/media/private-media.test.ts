@@ -63,6 +63,8 @@ const cancelled = new Set<string>();
 // Bun shares globals across test files; the originals come back after this one.
 const originals = { fetch: globalThis.fetch, document: globalThis.document };
 const observer = "IntersectionObserver" in globalThis;
+const visibility = new WeakMap<object, (visible: boolean) => void>();
+const responses = new Map<string, Response>();
 afterAll(() => {
 	Object.assign(globalThis, originals);
 	if (!observer) Reflect.deleteProperty(globalThis, "IntersectionObserver");
@@ -73,6 +75,8 @@ globalThis.fetch = ((input: RequestInfo | URL, init: Call["init"] = {}) => {
 	calls.push({ src, init, answer: resolve });
 	return promise.then(() => {
 		init.signal?.throwIfAborted();
+		const reply = responses.get(src);
+		if (reply) return reply;
 		const size = sizes.get(src) ?? 1;
 		const streamed = Promise.withResolvers<void>();
 		bodies.set(src, streamed.resolve);
@@ -97,7 +101,10 @@ globalThis.fetch = ((input: RequestInfo | URL, init: Call["init"] = {}) => {
 }) as typeof fetch;
 Object.assign(globalThis, {
 	IntersectionObserver: class {
-		observe() {}
+		constructor(private callback: (entries: { isIntersecting: boolean }[]) => void) {}
+		observe(element: object) {
+			visibility.set(element, (visible) => this.callback([{ isIntersecting: visible }]));
+		}
 		disconnect() {}
 	},
 	document: {
@@ -133,6 +140,7 @@ afterEach(async () => {
 	cleanups = [];
 	calls = [];
 	sizes.clear();
+	responses.clear();
 	bodies.clear();
 	undeclared.clear();
 	declared.clear();
@@ -225,10 +233,19 @@ test("reads in flight count against the tab's 594 MiB, evicting the least recent
 	expect(v2.src).not.toBe("");
 });
 
+// Bun can still have server timers from crash simulations in this process.
+function captureLinkExpiry(revoke: (() => void)[]) {
+	const original = globalThis.setTimeout;
+	globalThis.setTimeout = ((callback: () => void, delay?: number, ...args: unknown[]) =>
+		delay === 60_000 ? revoke.push(callback) : original(callback, delay, ...args)) as never;
+	return () => {
+		globalThis.setTimeout = original;
+	};
+}
+
 test("a download's blob counts until its link is revoked", async () => {
 	const revoke: (() => void)[] = [];
-	const realTimeout = globalThis.setTimeout;
-	globalThis.setTimeout = ((callback: () => void) => revoke.push(callback)) as never;
+	const restore = captureLinkExpiry(revoke);
 	try {
 		sizes.set("/download", third);
 		const download = downloadPrivate("/download", "image/png", "image", "a.png");
@@ -236,7 +253,7 @@ test("a download's blob counts until its link is revoked", async () => {
 		await deliver("/download");
 		await download;
 	} finally {
-		globalThis.setTimeout = realTimeout;
+		restore();
 	}
 	const showAll = async (sources: string[]) => {
 		const shown = sources.map((src) => show(src));
@@ -258,8 +275,7 @@ test("a download's blob counts until its link is revoked", async () => {
 
 test("downloads past their 337 MiB share wait for an earlier link to be revoked", async () => {
 	const revoke: (() => void)[] = [];
-	const realTimeout = globalThis.setTimeout;
-	globalThis.setTimeout = ((callback: () => void) => revoke.push(callback)) as never;
+	const restore = captureLinkExpiry(revoke);
 	try {
 		const passed = { "/d1": image, "/d2": standard, "/d3": standard, "/kept": image };
 		for (const [src, size] of Object.entries(passed)) sizes.set(src, size);
@@ -286,7 +302,7 @@ test("downloads past their 337 MiB share wait for an earlier link to be revoked"
 		expect(revoke).toHaveLength(3);
 		for (const link of revoke.slice(1)) link();
 	} finally {
-		globalThis.setTimeout = realTimeout;
+		restore();
 	}
 });
 
@@ -465,12 +481,11 @@ test("a download without a size reserves the image limit, and its share shrinks 
 /** Run `body` with link timers captured instead of scheduled, then revoke every link. */
 async function withLinks(body: (revoke: (() => void)[]) => Promise<void>) {
 	const revoke: (() => void)[] = [];
-	const realTimeout = globalThis.setTimeout;
-	globalThis.setTimeout = ((callback: () => void) => revoke.push(callback)) as never;
+	const restore = captureLinkExpiry(revoke);
 	try {
 		await body(revoke);
 	} finally {
-		globalThis.setTimeout = realTimeout;
+		restore();
 		for (const link of revoke.splice(0)) link();
 	}
 }
@@ -973,4 +988,232 @@ test("a held 2 MiB link never blocks a 257 MiB download, and a second 257 MiB do
 		await second;
 		expect(clicks).toBe(3);
 	});
+});
+
+function thumbnail(id: number, reply?: Response, broken = false) {
+	const src = `/gallery/${id}/thumbnail`;
+	let focused = false;
+	const card = Object.assign(new EventTarget(), { matches: () => focused });
+	card.addEventListener("focus", () => (focused = true));
+	card.addEventListener("blur", () => (focused = false));
+	const failures: boolean[] = [];
+	let deferred = false;
+	const element = {
+		src: "",
+		closest: () => card,
+		removeAttribute() {
+			element.src = "";
+		},
+		async decode() {
+			if (broken) throw Error("Not an image");
+		},
+	};
+	if (reply) responses.set(src, reply);
+	else
+		declared.set(src, {
+			"content-type": "image/webp",
+			"content-length": "1",
+			"x-siluet-revision": "original",
+		});
+	const cleanup = privateSource(src, "image/webp", "thumbnail", {
+		failed: (missing) => failures.push(missing),
+		deferred: (value) => {
+			deferred = value;
+		},
+	})(element as never) as () => void;
+	cleanups.push(cleanup);
+	return {
+		src,
+		element,
+		failures,
+		card,
+		visible: (value: boolean) => visibility.get(element)?.(value),
+		get deferred() {
+			return deferred;
+		},
+	};
+}
+
+test("grid previews share the four reads and never supply the original download", async () => {
+	await withLinks(async () => {
+		const tiles = Array.from({ length: 5 }, (_, i) => thumbnail(i));
+		await tick();
+		expect(calls).toHaveLength(0);
+		for (const tile of tiles) tile.visible(true);
+		await tick();
+		expect(calls).toHaveLength(4);
+		expect(calls[0].init).toMatchObject({ cache: "no-store", siluetSession: "s1" });
+		const download = downloadPrivate("/gallery/0/media", "image/png", "image", "a.png");
+		await tick();
+		expect(calls).toHaveLength(4);
+		await deliver(tiles[0].src);
+		expect(tiles[0].element.src).toStartWith("blob:");
+		expect(calls[4].src).toBe("/gallery/0/media");
+		await deliver("/gallery/0/media");
+		await download;
+		expect(clicks).toBe(1);
+		expect(calls[5].src).toBe(tiles[4].src);
+	});
+});
+
+test("returning to a completed thumbnail reuses it while unfinished reads are cancelled", async () => {
+	const saved = thumbnail(0);
+	const pending = thumbnail(1);
+	saved.visible(true);
+	pending.visible(true);
+	await tick();
+	await deliver(saved.src);
+	const url = saved.element.src;
+	expect(url).toStartWith("blob:");
+	saved.visible(false);
+	pending.visible(false);
+	expect(calls[1].init.signal?.aborted).toBe(true);
+	expect(saved.element.src).toBe("");
+	responses.set(
+		saved.src,
+		new Response(null, { status: 204, headers: { "x-siluet-revision": "original" } }),
+	);
+	saved.visible(true);
+	await tick();
+	expect(saved.element.src).toBe("");
+	expect(calls[2].init.headers).toEqual({ "x-siluet-revision": "original" });
+	calls[2].answer();
+	await tick();
+	expect(saved.element.src).toStartWith("blob:");
+	saved.visible(false);
+	responses.set(saved.src, new Response(null, { status: 404 }));
+	saved.visible(true);
+	await tick();
+	calls[3].answer();
+	await tick();
+	expect(saved.element.src).toBe("");
+	expect(saved.failures).toEqual([true]);
+});
+
+test("more than 32 visible previews settle, admit a focused card and restore deferred tiles", async () => {
+	const tiles = Array.from({ length: 33 }, (_, i) => thumbnail(i));
+	for (const tile of tiles) tile.visible(true);
+	for (let i = 0; i < 8; i++) {
+		await tick();
+		expect(calls).toHaveLength((i + 1) * 4);
+		for (const call of calls.slice(-4)) call.answer();
+	}
+	await tick();
+	const shown = () => tiles.filter((t) => t.element.src);
+	expect(shown()).toEqual(tiles.slice(0, 32));
+	const parked = tiles[32];
+	expect(parked.deferred).toBe(true);
+	const before = calls.length;
+	await tick();
+	expect(calls).toHaveLength(before);
+	parked.visible(false);
+	parked.card.dispatchEvent(new Event("focus"));
+	parked.card.dispatchEvent(new Event("blur"));
+	parked.visible(true);
+	await tick();
+	expect(calls).toHaveLength(before);
+	parked.visible(false);
+	parked.card.dispatchEvent(new Event("focus"));
+	parked.visible(true);
+	await tick();
+	calls.at(-1)?.answer();
+	await tick();
+	expect(parked.element.src).toStartWith("blob:");
+	expect(shown()).toHaveLength(32);
+	const next = tiles.find((t) => t.deferred);
+	if (!next) throw Error("No deferred preview");
+	const leaving = shown()[7];
+	leaving.visible(false);
+	await tick();
+	calls.at(-1)?.answer();
+	await tick();
+	expect(leaving.element.src).toBe("");
+	expect(next.element.src).toStartWith("blob:");
+	expect(shown()).toHaveLength(32);
+	expect(tiles.some((t) => t.deferred)).toBe(false);
+	expect(calls.length).toBeLessThanOrEqual(36);
+});
+
+test.each([
+	[404, true],
+	[410, true],
+	[413, false],
+	[500, false],
+	["image/png", false],
+	["oversize", false],
+	["stream", false],
+	["decode", false],
+] as const)("a thumbnail failure (%s) distinguishes missing originals", async (kind, missing) => {
+	const headers = {
+		"content-type": kind === "image/png" ? kind : "image/webp",
+		...(kind === "oversize" && { "content-length": "262145" }),
+	};
+	const data = kind === "stream" ? new Uint8Array(262145) : new Uint8Array(1);
+	const tile = thumbnail(
+		0,
+		new Response(data, { status: typeof kind === "number" ? kind : 200, headers }),
+		kind === "decode",
+	);
+	tile.visible(true);
+	await tick();
+	await deliver(tile.src);
+	expect(tile.failures).toEqual([missing]);
+	expect(tile.element.src).toBe("");
+	// Admitting another tile must not restart this failed request.
+	const next = thumbnail(1);
+	next.visible(true);
+	await tick();
+	expect(calls.map((c) => c.src)).toEqual([tile.src, next.src]);
+});
+
+test("byte pressure evicts the newer offscreen thumbnail before an older visible tile", async () => {
+	const visible = thumbnail(0);
+	const hidden = thumbnail(1);
+	for (const tile of [visible, hidden]) {
+		tile.visible(true);
+		await tick();
+		await deliver(tile.src);
+	}
+	hidden.visible(false);
+	const before = visible.element.src;
+	expect(before).toStartWith("blob:");
+	// Hold all but one byte of the cap. Only the visible tile should fit.
+	for (const [i, n] of [third, third, third - 1].entries()) {
+		const src = `/pressure${i}`;
+		declared.set(src, { "content-length": String(n) });
+		show(src);
+	}
+	await tick();
+	for (const call of calls.slice(2)) call.answer();
+	await tick();
+	expect(visible.element.src).toBe(before);
+	hidden.visible(true);
+	await tick();
+	expect(calls.at(-1)?.src).toBe(hidden.src);
+	expect(calls.at(-1)?.init.headers).toBeUndefined();
+});
+
+test("byte pressure evicts a retained preview and pointer entry can restore it", async () => {
+	const tile = thumbnail(0);
+	tile.visible(true);
+	await tick();
+	await deliver(tile.src);
+	expect(tile.element.src).toStartWith("blob:");
+	// Declarations fill the cap together, then short bodies release the reservations.
+	for (const src of ["/pressure1", "/pressure2", "/pressure3"]) {
+		declared.set(src, { "content-length": String(third) });
+		show(src);
+	}
+	await tick();
+	for (const call of calls.slice(1)) call.answer();
+	await tick();
+	expect(tile.element.src).toBe("");
+	expect(tile.deferred).toBe(true);
+	tile.card.dispatchEvent(new Event("pointerenter"));
+	await tick();
+	expect(calls.at(-1)?.src).toBe(tile.src);
+	calls.at(-1)?.answer();
+	await tick();
+	expect(tile.element.src).toStartWith("blob:");
+	expect(tile.deferred).toBe(false);
 });

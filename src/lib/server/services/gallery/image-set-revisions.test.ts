@@ -6,6 +6,8 @@ import { type FileHandle, open, readdir, rename, rm, writeFile } from "node:fs/p
 import { basename, join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import { referencePng } from "../../../../../tests/fixtures/reference-image";
+import { GET as thumbnail } from "../../../../routes/gallery/[jobId]/thumbnail/+server";
 import { orderedSetSave } from "../../../shared/gallery/image-set";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
@@ -203,6 +205,91 @@ test("after a restart the same rewrite is caught on that member's first serve", 
 	expect(await read(2)).toBeNull();
 	expect(await read(1)).toBeNull();
 	expect((await gallery.get(jobId))?.available).toBe(false);
+});
+
+test("after restart a cover cannot confirm a missing uncached member", async () => {
+	const token = await firstRevision();
+	await restart();
+	expect(await read()).toEqual(bytes[0]);
+	await rm(join(directory, memberName(jobId, token, 2)));
+	expect(await gallery.headImage(jobId, signal)).toBeNull();
+	expect((await gallery.get(jobId))?.available).toBe(false);
+});
+
+function preview(retained?: string) {
+	const origin = new URL("http://localhost");
+	const request = new Request(origin, {
+		headers: retained ? { "x-siluet-revision": retained } : {},
+	});
+	return thumbnail({
+		locals: { studio: { gallery, origin } },
+		params: { jobId },
+		request,
+	} as never);
+}
+
+test.each([true, false])(
+	"a missing-position retry during a thumbnail read returns the new cover (retained %p)",
+	async (retained) => {
+		const token = crypto.randomUUID();
+		expect(await saveIntentStore(install).claim(jobId, token, 0)).toBeDefined();
+		const initial = galleryStorage(install).imageSetAttempt(jobId, token, three);
+		initial.settle({ position: 1, state: "unavailable", reason: "transfer" });
+		await initial.stage(2, bytes[1], info);
+		await initial.stage(3, bytes[2], info);
+		expect(await initial.publish(3)).toBe("saved");
+		await initial.cleanup();
+		const original = await galleryStorage(install).imageRevision(jobId);
+		if (!original) throw new Error("Missing image set");
+		const { save } = await missingRetry(token);
+		await save.stage(1, referencePng, info);
+		// Publish a new cover while the old revision is checking its other member.
+		const stat = fs.lstat;
+		const paused = spyOn(fs, "lstat").mockImplementationOnce((async (
+			...args: Parameters<typeof fs.lstat>
+		) => {
+			expect(await save.publish(3)).toBe("saved");
+			await save.cleanup();
+			return Reflect.apply(stat, fs, args);
+		}) as typeof fs.lstat);
+		const response = await Promise.resolve(
+			preview(retained ? original.revision : undefined),
+		).finally(() => paused.mockRestore());
+		expect(response.status).toBe(200);
+		expect(response.headers.get("content-type")).toBe("image/webp");
+		const replacement = await galleryStorage(install).imageRevision(jobId);
+		if (!replacement) throw new Error("Missing replacement");
+		expect(response.headers.get("x-siluet-revision")).toBe(replacement.revision);
+	},
+);
+
+test("retained set checks together leave a reader for an original", async () => {
+	await firstRevision();
+	const retained = await galleryStorage(install).imageRevision(jobId);
+	if (!retained) throw new Error("Missing image set");
+	const stat = fs.lstat;
+	const started = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	const paused = spyOn(fs, "lstat").mockImplementation((async (
+		...args: Parameters<typeof fs.lstat>
+	) => {
+		started.resolve();
+		await release.promise;
+		return Reflect.apply(stat, fs, args);
+	}) as typeof fs.lstat);
+	const first = preview(retained.revision);
+	await started.promise;
+	const second = preview(retained.revision);
+	try {
+		// Give the second check a turn, then request an original that needs no filesystem I/O.
+		await Bun.sleep(30);
+		const original = gallery.openImage(jobId, signal, 3);
+		expect(await Promise.race([original, Bun.sleep(1000)])).toBeNull();
+	} finally {
+		paused.mockRestore();
+		release.resolve();
+		for (const result of await Promise.all([first, second])) expect(result.status).toBe(204);
+	}
 });
 
 test("two first reads after a restart both record the members they verified", async () => {
