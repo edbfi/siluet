@@ -1,0 +1,176 @@
+import { referenceCap } from "../../../../shared/image-studio/references";
+import { isFrameOperation } from "../../../../shared/media-catalog/frame-roles";
+import { isHappyWanKey } from "../../../../shared/media-catalog/happywan";
+import { isMuseKey } from "../../../../shared/media-catalog/muse";
+import type { QueueKey, VideoQueueOperation } from "../../../../shared/media-catalog/queue-row";
+import { resolveOperationKey } from "../../../../shared/media-catalog/registry";
+import { miniVideoReferenceLimits } from "../../../../shared/media-catalog/toapis-mini";
+import { poyoRateKey } from "../../../../shared/pricing/poyo-feed";
+import type { DerivedVideoDraft } from "../../../../shared/video-studio/derived-video";
+import {
+	seedanceImageAudioSlots,
+	seedanceReferenceKind,
+} from "../../../../shared/video-studio/seedance-references";
+import { wanGuidance } from "../../../../shared/video-studio/wan-guidance";
+import { parseAcknowledgement } from "../acknowledgement";
+
+/** A derived video Queue request: the draft exactly as submitted, at one request and no retry. */
+export type DerivedVideoRequest = {
+	readonly derivedVideo: true;
+	readonly key: QueueKey<VideoQueueOperation>;
+	readonly draft: DerivedVideoDraft;
+	readonly acceptUnknown: boolean;
+	/**
+	 * The transfer acknowledgement of a row that requires one (G11c), present only on a submit and
+	 * claimed only as `true`.
+	 */
+	readonly acceptTerms?: boolean;
+	/** The closed-absent acknowledgement (D4), present only as `true` on a submit. */
+	readonly acknowledgeD4: boolean;
+	readonly token: unknown;
+};
+
+const requestKeys = [
+	"draft",
+	"operationKey",
+	"count",
+	"retryLimit",
+	"acceptUnknown",
+	"acceptTerms",
+	"acknowledgeD4",
+	"token",
+];
+const draftKeys = ["model", "operation", "prompt", "options"];
+const frameDraftKeys = [...draftKeys, "frames"];
+const videoDraftKeys = [...draftKeys, "referenceVideo"];
+const referenceDraftKeys = [...draftKeys, "references"];
+const keyKeys = ["provider", "model", "route", "operation"];
+// Far above any frame URL Siluet sends; the row's own checks read each one once it resolves.
+const frameUrlCeiling = 8192;
+const frameLimit = 2;
+// The image references class bounds the wire at Siluet's reference cap (G8b); each row checks its
+// own maximum.
+const referenceLimit = referenceCap;
+// Far above any documented prompt limit; the row's own limit is checked once it resolves.
+const promptCeiling = 200_000;
+const maxOptions = 64;
+
+const plain = (value: unknown): value is Record<string, unknown> =>
+	typeof value === "object" &&
+	value !== null &&
+	(Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
+const exactly = (value: Record<string, unknown>, keys: readonly string[]) =>
+	Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+const scalar = (value: unknown) =>
+	typeof value === "string" ||
+	typeof value === "boolean" ||
+	(typeof value === "number" && Number.isFinite(value));
+
+/**
+ * A derived video request checked by shape alone, or null. H3 Max keeps its own reviewed parser.
+ * Only a new claim checks the acknowledgement against the row.
+ */
+export function parseDerivedVideoRequest(
+	value: unknown,
+	action: "review" | "submit" = "review",
+): DerivedVideoRequest | null {
+	if (
+		!plain(value) ||
+		Object.keys(value).some((key) => !requestKeys.includes(key)) ||
+		value.count !== 1 ||
+		value.retryLimit !== 0 ||
+		typeof value.acceptUnknown !== "boolean"
+	)
+		return null;
+	const acknowledgeD4 = parseAcknowledgement(value, action);
+	const key = value.operationKey;
+	const draft = value.draft;
+	// A frame operation's draft carries its frame URLs, and only a frame operation's (G8).
+	const framed = plain(key) && typeof key.operation === "string" && isFrameOperation(key.operation);
+	// The exact ToAPIs operation selects its reference kind and slot limit.
+	const referenceKind = plain(key) ? seedanceReferenceKind(key) : null;
+	const museReferences =
+		plain(key) && key.operation === "image-reference-to-video" && isMuseKey(key);
+	const poyoReferences = plain(key) && key.operation === "reference-to-video";
+	const guidance =
+		plain(key) && wanGuidance(key) && plain(draft) && Object.hasOwn(draft, "referenceVideo");
+	const referenced = !guidance && (poyoReferences || museReferences || referenceKind !== null);
+	// Separate transfer or Save-risk acceptance is carried only on submit.
+	if (
+		Object.hasOwn(value, "acceptTerms") &&
+		(action !== "submit" ||
+			(referenceKind !== "image-audio" && !isHappyWanKey(key)) ||
+			typeof value.acceptTerms !== "boolean")
+	)
+		return null;
+	const maxReferences =
+		referenceKind === "video"
+			? miniVideoReferenceLimits.max
+			: referenceKind === "image" || museReferences
+				? 9
+				: referenceKind === "image-audio"
+					? seedanceImageAudioSlots.length
+					: referenceLimit;
+	if (
+		acknowledgeD4 === null ||
+		!plain(key) ||
+		!exactly(key, keyKeys) ||
+		!(
+			(key.provider === "poyo" &&
+				key.route === "POST /api/generate/submit" &&
+				(key.operation === "text-to-video" || framed || poyoReferences)) ||
+			(key.provider === "toapis" &&
+				key.route === "POST /v1/videos/generations" &&
+				(key.operation === "text-to-video" || framed || museReferences || referenceKind !== null))
+		) ||
+		typeof key.model !== "string" ||
+		!poyoRateKey.test(key.model) ||
+		key.model.includes("..") ||
+		resolveOperationKey(key) !== undefined ||
+		!plain(draft) ||
+		(guidance &&
+			(typeof draft.referenceVideo !== "string" ||
+				draft.referenceVideo.length > frameUrlCeiling)) ||
+		!exactly(
+			draft,
+			guidance
+				? videoDraftKeys
+				: framed
+					? frameDraftKeys
+					: referenced
+						? referenceDraftKeys
+						: draftKeys,
+		) ||
+		(referenced &&
+			(!Array.isArray(draft.references) ||
+				draft.references.length < 1 ||
+				draft.references.length > maxReferences ||
+				!Array.from(draft.references).every(
+					(link) => typeof link === "string" && link.length <= frameUrlCeiling,
+				))) ||
+		(framed &&
+			(!Array.isArray(draft.frames) ||
+				draft.frames.length < 1 ||
+				draft.frames.length > frameLimit ||
+				!draft.frames.every(
+					(frame) => typeof frame === "string" && frame.length <= frameUrlCeiling,
+				))) ||
+		draft.model !== key.model ||
+		draft.operation !== key.operation ||
+		typeof draft.prompt !== "string" ||
+		draft.prompt.length > promptCeiling ||
+		!plain(draft.options) ||
+		Object.keys(draft.options).length > maxOptions ||
+		!Object.values(draft.options).every(scalar)
+	)
+		return null;
+	return {
+		derivedVideo: true,
+		key: key as QueueKey<VideoQueueOperation>,
+		draft: structuredClone(draft) as DerivedVideoDraft,
+		acceptUnknown: value.acceptUnknown,
+		...(typeof value.acceptTerms === "boolean" && { acceptTerms: value.acceptTerms }),
+		acknowledgeD4,
+		token: value.token,
+	};
+}

@@ -1,0 +1,115 @@
+import { isHappyWanKey } from "../../../../shared/media-catalog/happywan";
+import { isMuseKey } from "../../../../shared/media-catalog/muse";
+import { type QueueKey, sameQueueKey } from "../../../../shared/media-catalog/queue-row";
+import { reviewedRules } from "../../../../shared/media-catalog/rules";
+import { type RowSchemas, validateBody } from "../../../../shared/media-catalog/schema";
+import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
+import { videoDispositions } from "../../../../shared/media-catalog/video-rules";
+import {
+	buildDerivedVideoBody,
+	buildToapisDerivedVideoBody,
+	validateDerivedVideoDraft,
+} from "../../../../shared/video-studio/derived-video";
+import {
+	type C2Qualification,
+	c2BodyMatches,
+	c2Key,
+	c2Selection,
+} from "../../../providers/poyo/c2-qualification";
+import { queueSchemas } from "../../../providers/poyo/queue-schemas";
+import { currentC2, videoQueueRowFor } from "../../../providers/poyo/video-queue";
+import { happyWanEvidenceProblem } from "../../../providers/toapis/happywan";
+import { museBodyProblem } from "../../../providers/toapis/muse";
+import { toapisVideoQueueRowFor } from "../../../providers/toapis/video-rows";
+import type { DerivedVideoRequest } from "./request";
+
+/** Where a derived video row and its pinned schemas come from: the current projection by default. */
+export type DerivedVideoRows = {
+	readonly c2?: C2Qualification;
+	readonly row: (key: QueueKey) => VideoQueueRow | undefined;
+	readonly schemas: (key: QueueKey) => RowSchemas | undefined;
+};
+
+const videoReaders = {
+	poyo: videoQueueRowFor,
+	toapis: toapisVideoQueueRowFor,
+} satisfies Record<QueueKey["provider"], DerivedVideoRows["row"]>;
+
+export const derivedVideoRows: DerivedVideoRows = {
+	c2: currentC2,
+	row: (key) =>
+		Object.hasOwn(videoReaders, key.provider) ? videoReaders[key.provider](key) : undefined,
+	schemas: (key) => (key.provider === "poyo" ? queueSchemas(key) : undefined),
+};
+
+/**
+ * The current row and exact body for a derived video draft, or null when the row is gone or no
+ * longer accepts the draft: the browser's validation, then both pinned schemas with the reviewed
+ * rules, no defaults.
+ */
+export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVideoRows) {
+	if (live.key.provider !== "poyo") return null;
+	const base = rows.row(live.key);
+	const schemas = rows.schemas(live.key);
+	if (!base || !schemas || !sameQueueKey(base.key, live.key)) return null;
+	const selection = sameQueueKey(live.key, c2Key)
+		? c2Selection(base, rows.c2, live.draft.options.resolution)
+		: { row: base };
+	if (!selection) return null;
+	const { row, scope } = selection;
+	const validated = validateDerivedVideoDraft(row, live.draft);
+	if (!validated.ok) return null;
+	const body = buildDerivedVideoBody(row, validated.draft);
+	if (scope && !c2BodyMatches(body, scope === "literal")) return null;
+	// G7's reading of `x-server-validation` clears text-to-video on the rows it names.
+	const target = {
+		model: live.key.model,
+		operation: live.key.operation,
+		dispositions: videoDispositions,
+	};
+	if (validateBody(schemas, body.input, reviewedRules, target).length) return null;
+	return {
+		row,
+		body,
+		scope,
+		// The reviewed values, an optional field left empty dropped, for the saved draft.
+		options: validated.draft.options,
+		frames: validated.draft.frames ?? [],
+		references: validated.draft.referenceVideo
+			? [validated.draft.referenceVideo]
+			: (validated.draft.references ?? []),
+	};
+}
+
+export function resolveQueueVideo(live: DerivedVideoRequest, rows: DerivedVideoRows) {
+	if (live.key.provider === "poyo") {
+		const resolved = resolveDerivedVideo(live, rows);
+		return resolved && { ...resolved, provider: "poyo" as const, input: resolved.body.input };
+	}
+	if (live.key.provider !== "toapis" || live.key.route !== "POST /v1/videos/generations")
+		return null;
+	// This curated ToAPIs row is itself the reviewed schema. The same strict draft validation
+	// checks each field, its domain, and the row's exact frame slots.
+	const row = rows.row(live.key);
+	if (
+		!row ||
+		!sameQueueKey(row.key, live.key) ||
+		(isHappyWanKey(row.key) && happyWanEvidenceProblem(row))
+	)
+		return null;
+	const validated = validateDerivedVideoDraft(row, live.draft);
+	if (!validated.ok) return null;
+	const body = buildToapisDerivedVideoBody(row, validated.draft);
+	if (isMuseKey(row.key) && museBodyProblem(row, body)) return null;
+	return {
+		row,
+		body,
+		provider: "toapis" as const,
+		input: body,
+		options: validated.draft.options,
+		frames: validated.draft.frames ?? [],
+		references: validated.draft.references ?? [],
+	};
+}
+
+export type ResolvedVideo = NonNullable<ReturnType<typeof resolveQueueVideo>>;
