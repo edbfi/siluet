@@ -25,7 +25,6 @@ import {
 } from "../../../shared/media-catalog/frame-roles";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
 import { imageCountFor } from "../../../shared/media-catalog/image-counts";
-import { queueRevision } from "../../../shared/media-catalog/image-queue";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
 import { flashEditOperation, isFlashEditKey } from "../../../shared/media-catalog/registry";
 import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-mini";
@@ -47,19 +46,11 @@ import {
 	textFrameModel,
 	textFrameProfiles,
 } from "../../providers/poyo/text-frame-qualification";
-import toapisImageContracts from "../../providers/toapis/image-contracts.json";
 import { type FrameAllowance, h3MaxWidescreenAllowance } from "../video-media/limits";
+import { contracts, contractsFor } from "./contracts/adapters";
 
-/** The Poyo.ai image adapter this build reads: its submit, status route and result envelope. */
-export const poyoImageAdapter = "poyo-image-v1";
-/** The Poyo.ai video adapter this build reads for derived text-to-video jobs. */
-export const poyoVideoAdapter = "poyo-video-v1";
-export const toapisImageAdapter = "toapis-image-v1";
-const toapisVideoAdapter = "toapis-video-v1";
-
-const statusRoute = "GET /api/generate/status/{task_id}";
-const toapisStatusRoute = "GET /v1/images/generations/{task_id}";
-const toapisVideoStatusRoute = "GET /v1/videos/generations/{task_id}";
+const { adapter: poyoVideoAdapter, statusRoute } = contracts.poyo.video;
+const { adapter: toapisVideoAdapter, statusRoute: toapisVideoStatusRoute } = contracts.toapis.video;
 const toapisVideoSubmitRoute = "POST /v1/videos/generations";
 export const flashEditRevision = "g11d-v1";
 
@@ -101,7 +92,9 @@ export function imageJobContract(
 	sources?: SlotSources,
 	images = 1,
 ) {
-	const toapis = operationKey.provider === "toapis";
+	const configured = contractsFor(operationKey.provider)?.image;
+	if (!configured) throw new Error("Unknown image provider.");
+	const { revision, adapter, statusRoute } = configured;
 	const expected = expectedImageType(sentFormat, operationKey)?.type ?? null;
 	const save = orderedSetFor(operationKey, images, expected);
 	// Queue builds only a count its operation offers: one image, or a set it saves under.
@@ -110,11 +103,11 @@ export function imageJobContract(
 	return JSON.stringify({
 		v: 1,
 		operationKey,
-		revision: toapis ? toapisImageContracts.revision : queueRevision,
+		revision,
 		rowDigest,
-		adapter: toapis ? toapisImageAdapter : poyoImageAdapter,
-		statusRoute: toapis ? toapisStatusRoute : statusRoute,
-		result: { envelope: toapis ? toapisImageAdapter : poyoImageAdapter, responseModel: "none" },
+		adapter,
+		statusRoute,
+		result: { envelope: adapter, responseModel: "none" },
 		formats: { sent: sentFormat ?? null, expected },
 		...(sources && { sources: { references: sources.references, guides: sources.guides } }),
 		...(save && { save }),
@@ -472,8 +465,6 @@ export function contractReferenceUploads(
 	}
 }
 
-const adapters = { image: poyoImageAdapter, video: poyoVideoAdapter } as const;
-
 type StoredContract = {
 	v?: unknown;
 	adapter?: unknown;
@@ -548,12 +539,13 @@ function matchesSet(contract: StoredContract) {
 	// A series claimed before S9 keeps the pair's standard-profile contract.
 	const pair = !!key && isKlingSet(key) && !!save && sameSetSave(save, klingPairSave);
 	// A ToAPIs set reads its own status route and envelope (spec, T2).
-	const toapis = key?.provider === "toapis";
+	const configured = key?.provider && contractsFor(key.provider)?.image;
 	return Boolean(
 		save &&
 			((expected && sameSetSave(save, expected)) || pair) &&
-			contract.statusRoute === (toapis ? toapisStatusRoute : statusRoute) &&
-			contract.result?.envelope === (toapis ? toapisImageAdapter : poyoImageAdapter) &&
+			configured &&
+			contract.statusRoute === configured.statusRoute &&
+			contract.result?.envelope === configured.adapter &&
 			contract.result.responseModel === "none",
 	);
 }
@@ -658,10 +650,12 @@ function matchesToapisVideo(contract: StoredContract, job?: JobOperation) {
 /** NULL selects the shipped path. Current contracts must use the job's provider and media. */
 export function contractReader(
 	contract: string | null,
-	media: keyof typeof adapters,
+	media: "image" | "video",
 	provider = "poyo",
 	job?: JobOperation,
 ): "shipped" | "current" | "held" | "c2" {
+	const configured = contractsFor(provider);
+	if (!configured) return "held";
 	// The Kling series is a set at every count; other operations are sets from N = 2.
 	const orderedSet = media === "image" && isKlingSet({ provider, ...job });
 	if (contract === null) return orderedSet ? "held" : "shipped";
@@ -670,7 +664,7 @@ export function contractReader(
 		if (parsed.v !== 1) return "held";
 		if (provider === "toapis" && media === "video")
 			return matchesToapisVideo(parsed, job) ? "current" : "held";
-		const adapter = provider === "toapis" ? toapisImageAdapter : adapters[media];
+		const { adapter } = configured[media];
 		if (orderedSet || parsed.save !== undefined)
 			return media === "image" &&
 				parsed.adapter === adapter &&

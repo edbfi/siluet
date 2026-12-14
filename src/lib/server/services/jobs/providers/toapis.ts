@@ -1,0 +1,46 @@
+import { layerOperation } from "../../../../shared/gallery/positioned-layers";
+import { imageCountFor } from "../../../../shared/media-catalog/image-counts";
+import { seedanceOperation } from "../../../../shared/media-catalog/registry";
+import { isVideoJob } from "../../../db/image-job-store";
+import type { CheckFetch } from "../../../providers/connection-check";
+import { createToapisImage } from "../../../providers/toapis/image";
+import { createToapisVideo } from "../../../providers/toapis/video";
+import { contractReader, contractRecovery, contractSetSave } from "../../queue/contract";
+import { held, type StatusReader } from "./status";
+
+export function toapisJobs(read?: CheckFetch) {
+	const image = createToapisImage(read);
+	const video = createToapisVideo(read);
+	const statusReader: StatusReader = ({ key, origin }) => {
+		if (!origin) return null;
+		const auth = { key, origin };
+		return async (job) => {
+			if (job.provider !== "toapis" || job.operation === layerOperation) return held;
+			const { contract, model, task_id, business_id: business } = job;
+			const media = isVideoJob(job) ? "video" : "image";
+			const reader = contractReader(contract, media, job.provider, job);
+			if (reader === "held") return held;
+			if (media === "image") {
+				const set = contractSetSave(contract);
+				return image.status(
+					auth,
+					task_id ?? "",
+					set ? { count: set.count, indexed: imageCountFor(job)?.order === "position" } : undefined,
+				);
+			}
+			// Without a business ID only acknowledged, explicitly uncorrelated jobs can resume.
+			const recovery = reader === "current" ? contractRecovery(contract) : null;
+			if (
+				(business === null && recovery?.mode !== "uncorrelated") ||
+				(reader === "shipped" && model !== seedanceOperation.key.model)
+			)
+				return held;
+			return video.status(auth, business, task_id, model, {
+				container: recovery?.containerChecked ?? false,
+				flashEdit: recovery?.flashEdit ?? false,
+				strictMp4: recovery?.strictMp4,
+			});
+		};
+	};
+	return { image, video, statusReader };
+}
