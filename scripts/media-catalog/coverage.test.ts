@@ -2790,8 +2790,9 @@ test("the release count increases when either G6b registration is removed", () =
 	// Among the newly offered fixed ratios, only H3 Max text clears its last D item.
 	// Its reference key still holds 1080p 21:9.
 	// Offering the common text ratios clears both Vidu keys from C. Omni still holds negative prompt.
-	expect(result.tagBlocking).toBe(605);
-	expect(result.blocking).toEqual({ A: 405, B: 11, "B-local": 1, C: 98, D: 90, E: 0 });
+	// Only Gemini Omni Flash's omitted duration moves from C to listed gap 3.
+	expect(result.tagBlocking).toBe(604);
+	expect(result.blocking).toEqual({ A: 405, B: 11, "B-local": 1, C: 97, D: 90, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -3514,10 +3515,11 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 	});
 
 	test("listed gap 3: a queued operation's count with no documented maximum leaves out 2 and above", () => {
-		const third = (from: typeof result) => from.listed.filter(({ category }) => category === 3);
+		const poyoCounts = (from: typeof result) =>
+			from.listed.filter(({ category, key }) => category === 3 && key.provider === "poyo");
 		// The five no-maximum rows queue with `n: 1`; each lists its count tail, not C.
 		expect(
-			third(result).map(({ key, reason }) => `${key.model} ${key.operation}: ${reason}`),
+			poyoCounts(result).map(({ key, reason }) => `${key.model} ${key.operation}: ${reason}`),
 		).toEqual(
 			[
 				["flux-dev", "text-to-image"],
@@ -3527,7 +3529,7 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 				["grok-imagine-image-quality", "reference-image-edit"],
 			].map(([model, operation]) => `${model} ${operation}: \`n\` 2–…: no documented maximum`),
 		);
-		for (const { key } of third(result))
+		for (const { key } of poyoCounts(result))
 			expect(kindsOf(key.model, key.operation)).not.toContain("C");
 		// The rule reads the option, not the model. Every bounded count has its Images once S6 and
 		// S7 land, so a synthetic one stands in: flux-schnell's count given a maximum it does not
@@ -3546,15 +3548,15 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		});
 		expect(kindsOf("flux-schnell", "text-to-image", bounded)).toEqual(["C"]);
 		expect(kindsOf("flux-schnell", "text-to-image")).toEqual([]);
-		expect(third(bounded).some(({ key }) => key.model === "flux-schnell")).toBe(false);
-		expect(third(bounded)).toHaveLength(4);
+		expect(poyoCounts(bounded).some(({ key }) => key.model === "flux-schnell")).toBe(false);
+		expect(poyoCounts(bounded)).toHaveLength(4);
 		expect(bounded.tagBlocking).toBe(result.tagBlocking + 1);
 		// A family that has not qualified more than one output keeps the class B and lists no gap.
 		const unqualified = coverage({
 			rows,
 			qualified: qualifiedClasses().filter((name) => name !== untestedClasses.outputs),
 		});
-		expect(third(unqualified)).toEqual([]);
+		expect(poyoCounts(unqualified)).toEqual([]);
 		// Its count item claims no gap; the class decides how it counts.
 		expect(
 			unqualified.items.find((item) => item.model === "flux-schnell" && item.option === "n")
@@ -3572,7 +3574,42 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 			),
 		});
 		expect(kindsOf("flux-schnell", "text-to-image", held)).toEqual(["A"]);
-		expect(third(held).some(({ key }) => key.model === "flux-schnell")).toBe(false);
+		expect(poyoCounts(held).some(({ key }) => key.model === "flux-schnell")).toBe(false);
+	});
+
+	test("listed gap 3 covers only Gemini Omni Flash’s omitted text-to-video duration on ToAPIs", () => {
+		const model = "gemini-omni-flash-preview-official";
+		const key = {
+			provider: "toapis",
+			model,
+			route: "POST /v1/videos/generations",
+			operation: "text-to-video",
+		};
+		const durations = result.items.filter(
+			(item) =>
+				item.model === model && item.operation === key.operation && item.option === "duration",
+		);
+		expect(durations).toMatchObject([
+			{ ...key, state: "unknown", values: "omitted", question: 11 },
+			{ ...key, state: "contract-covered", values: "3, 4, 5, 6, 7, 8, 9, 10" },
+		]);
+		const gaps = result.listed.filter(({ category }) => category === 3);
+		expect(gaps).toHaveLength(6);
+		expect(gaps.filter((gap) => gap.key.provider === "toapis")).toMatchObject([
+			{ key, reason: "`duration` omitted: no documented maximum" },
+		]);
+		expect(kindsOf(model, key.operation, result, "toapis")).not.toContain("C");
+		for (const patch of [
+			{ provider: "poyo" },
+			{ model: "gemini-omni-1.1-flash-preview-official" },
+			{ route: "POST /another" },
+			{ operation: "first-frame-to-video" },
+			{ option: "size" },
+			{ values: "-1" },
+			{ state: "pending" },
+		] as const) {
+			expect(itemKind({ ...durations[0], ...patch }, undefined, () => true)).toEqual({ kind: "C" });
+		}
 	});
 
 	test("Blocking wins over a listed gap: a second hold falls through to its own state", () => {
@@ -3752,7 +3789,8 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		// Qwen’s seven named ratios cover both IDs on text and edit (−4).
 		// Seedream qualifies nested objects and adds Global (+14). Wan free text exposes Kling v2.6 and v3 (+2).
 		// Lite leaves web search pending on all three operations (+3).
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(60);
+		// Gemini Omni Flash keeps every explicit duration and lists omission as gap 3 (−1).
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(59);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented

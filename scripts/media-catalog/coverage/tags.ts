@@ -7,7 +7,7 @@ import {
 } from "../../../src/lib/shared/media-catalog/eligibility";
 import type { QueueOperation } from "../../../src/lib/shared/media-catalog/queue-row";
 import { frameFields } from "../../../src/lib/shared/video-studio/frame-geometry";
-import { p3 } from "../assignment";
+import { p3, sameKey } from "../assignment";
 import type { DerivedRow } from "../derive";
 import { queueRow } from "../queue-build";
 import {
@@ -118,6 +118,19 @@ export function itemKind(
 	}
 	if (item.question === 10) return { kind: "none" };
 	if (item.question === 11) {
+		// D11 gap 3. Only this omitted duration lacks a bound while every explicit second queues.
+		if (
+			item.state === "unknown" &&
+			item.option === "duration" &&
+			item.values === "omitted" &&
+			sameKey(item, {
+				provider: "toapis",
+				model: "gemini-omni-flash-preview-official",
+				route: "POST /v1/videos/generations",
+				operation: "text-to-video",
+			})
+		)
+			return { kind: "listed" };
 		if (
 			item.reason === undocumentedTiers.reason ||
 			item.reason.includes(": output size documented only at ")
