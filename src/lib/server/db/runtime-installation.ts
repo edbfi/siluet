@@ -10,6 +10,8 @@ type Entry = {
 	readonly sourceReceives: Set<Promise<void>>;
 	readonly sourceSweeps: (() => Promise<void>)[];
 	preparation?: RuntimeSlot;
+	exporting?: RuntimeSlot & { bytes: number };
+	pendingScratch?: () => number;
 	sourceReceive?: symbol;
 };
 
@@ -77,6 +79,7 @@ export async function openRuntimeInstallation(
 					try {
 						entry.closing.abort();
 						await Promise.all(entry.sourceReceives);
+						await entry.exporting?.settled;
 						// Even the last cancelled receive can leave a source charged after unlink retries.
 						for (const sweep of entry.sourceSweeps) await sweep();
 						await entry.preparation?.settled;

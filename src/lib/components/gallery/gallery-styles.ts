@@ -61,7 +61,13 @@ export const viewer = css({
 export const download = {
 	group: css({ display: "grid", gap: "0.25rem", justifyItems: "start", position: "relative" }),
 	pending: css({ _loading: { color: "muted", cursor: "progress", textDecorationStyle: "dotted" } }),
-	status: css({ margin: 0, color: "muted", fontSize: "0.9rem", _empty: { position: "absolute" } }),
+	status: css({
+		margin: 0,
+		color: "muted",
+		overflowWrap: "anywhere",
+		fontSize: "0.9rem",
+		_empty: { position: "absolute" },
+	}),
 	failed: css({ margin: 0, color: "danger", fontSize: "0.9rem" }),
 };
 /** A set's positions in order: saved ones link to their member, gaps state their reason. */

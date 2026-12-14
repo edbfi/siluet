@@ -39,6 +39,7 @@ import {
 	memberName,
 	memberPath,
 	memberStat,
+	memberUnchanged,
 	type SetPublisher,
 	sameIdentity,
 	setFilename,
@@ -139,7 +140,7 @@ async function matchesSavedBytes(handle: FileHandle, row: Row) {
 	return digest.digest("hex") === row.digest;
 }
 
-async function syncDirectory(path: string) {
+export async function syncDirectory(path: string) {
 	const handle = await open(path, "r");
 	try {
 		await handle.sync();
@@ -214,7 +215,7 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 						}
 					}
 				}
-				if (valid) return { handle, size: row.size };
+				if (valid) return { handle, size: row.size, digest: row.digest };
 			} finally {
 				if (!valid) await handle.close();
 			}
@@ -237,12 +238,15 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 				constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
 			);
 			try {
-				const info = await file.stat();
-				if (info.isFile() && info.size === row.size) {
+				const info = await file.stat({ bigint: true });
+				if (info.isFile() && info.size === BigInt(row.size)) {
 					// Reclaim finished 8K covers before the next large Gallery read.
 					if (row.size > galleryImageLimits.bytes) Bun.gc(true);
 					const bytes = await file.readFile({ signal });
 					if (hash(bytes) === row.digest) return bytes;
+					const current = await memberStat(pathFor(row.job_id));
+					if (current?.isFile() && !sameIdentity(info, current))
+						throw new Error("The saved image changed during verification.");
 				}
 			} finally {
 				await file.close();
@@ -272,9 +276,10 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 	async function checkedSet(
 		row: Row,
 		position: SetPosition | undefined,
-		retain: boolean,
+		mode: "read" | "head" | "export",
 		signal?: AbortSignal,
 	) {
+		const retain = mode === "read";
 		const setAttempt = row.set_attempt;
 		if (!setAttempt || !row.profile) return null;
 		const limit = namedProfile(row.profile).bytes;
@@ -287,14 +292,12 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 		const fresh = new Map<SetPosition, FileIdentity>();
 		let bytes: Buffer | null = null;
 		let valid = true;
-		const lstatOnly = (path: string, identity: FileIdentity) => async () => {
-			const current = await memberStat(path);
-			return Boolean(current?.isFile() && sameIdentity(current, identity));
-		};
 		// Check the other cached members first, so hashing one never retains two image buffers.
 		const order = [...saved.filter((member) => member !== selected), selected];
 		for (const member of order) {
 			const isSelected = member === selected;
+			// The export hashes this member while copying it, including on a cold cache.
+			if (isSelected && mode === "export" && member.size <= limit) continue;
 			const cached = entry.files.get(member.position);
 			const path = pathOf(row.job_id, member);
 			if (!isSelected && !cached) {
@@ -310,7 +313,7 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			if (cached && !(isSelected && retain)) {
 				const current = await memberStat(path);
 				if (current?.isFile() && sameIdentity(current, cached)) {
-					unchanged.push(lstatOnly(path, cached));
+					unchanged.push(() => memberUnchanged(path, cached, mode === "export"));
 					continue;
 				}
 			}
@@ -320,7 +323,7 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 				valid = false;
 				break;
 			}
-			unchanged.push(file.unchanged);
+			unchanged.push(() => memberUnchanged(path, file.identity, mode === "export"));
 			fresh.set(member.position, file.identity);
 			if (isSelected) bytes = file.bytes;
 		}
@@ -346,7 +349,13 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 		if (current === entry) verified.set(row.job_id, entry);
 		if (current.setAttempt === setAttempt)
 			for (const [at, identity] of fresh) current.files.set(at, identity);
-		return { mime: selected.mime, size: selected.size, bytes };
+		return {
+			mime: selected.mime,
+			size: selected.size,
+			bytes,
+			digest: selected.digest,
+			path: pathOf(row.job_id, selected),
+		};
 	}
 	async function filesPresent(paths: readonly string[], sizes: readonly number[]) {
 		for (const [index, path] of paths.entries()) {
@@ -368,7 +377,7 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 		row: Row,
 		header: PositionedHeader,
 		position: number,
-		retain: boolean,
+		mode: "read" | "head" | "export",
 		signal?: AbortSignal,
 	) {
 		const id = row.job_id;
@@ -378,7 +387,7 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			manifest &&
 			(await positionedPresent(directory, id, manifest)) &&
 			(await readPositionedText(directory, id, header)) &&
-			(await readPositionedMember(directory, id, manifest, position, retain, signal));
+			(await readPositionedMember(directory, id, manifest, position, mode, signal));
 		signal?.throwIfAborted();
 		if (!found) {
 			await markPositionedUnavailable(liveUpdate, id, header);
@@ -836,6 +845,55 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 				}
 			});
 		},
+		/** Pin one original and publish its copy only while the same revision is current. */
+		async exportSource(id: string, signal: AbortSignal, position?: SetPosition) {
+			const row = await use((db) => db.get<Row>(sql`${withJob} WHERE g.job_id=${id}`));
+			if (row?.state !== "saved") return null;
+			if (position === undefined && (row.set_attempt || row.positioned_attempt)) return null;
+			const header = row.positioned_attempt
+				? await use((db) => positionedHeader(db, id))
+				: undefined;
+			if (row.positioned_attempt && header?.attempt !== row.positioned_attempt) return null;
+			const source = row.set_attempt
+				? await checkedSet(row, position, "export", signal)
+				: header && position !== undefined
+					? await checkedPositioned(row, header, position, "export", signal)
+					: position === undefined
+						? { path: pathFor(id), mime: row.mime, size: row.size, digest: row.digest }
+						: null;
+			if (!source) return null;
+			return {
+				...source,
+				positioned: Boolean(header),
+				series: isSeries({
+					provider: row.job_provider,
+					model: row.job_model,
+					operation: row.job_operation,
+				}),
+				async unavailable() {
+					if (row.set_attempt) await sets.unavailable(id, row.set_attempt);
+					else if (header) await markPositionedUnavailable(liveUpdate, id, header);
+					else await markUnavailable(liveUpdate, row);
+				},
+				publish: (identity: FileIdentity, commit: () => Promise<string>) =>
+					use(async (db) => {
+						const current =
+							await db.get(sql`${withPositioned} WHERE g.job_id=${id} AND g.state='saved'
+						AND g.digest=${row.digest} AND g.saved_at=${row.saved_at}
+						AND g.set_attempt IS ${row.set_attempt} AND p.attempt IS ${row.positioned_attempt}`);
+						if (!current) return null;
+						const path = await commit();
+						if (row.set_attempt && position !== undefined) {
+							// A cold export verifies the selected member while copying. Merge
+							// with sibling reads only after confirming the same saved revision.
+							const entry = verifiedEntry(id, row.set_attempt);
+							entry.files.set(position, identity);
+							verified.set(id, entry);
+						}
+						return path;
+					}),
+			};
+		},
 		async imageRevision(id: string) {
 			const row = await imageRow(id);
 			if (!row) return null;
@@ -867,12 +925,12 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 		async read(id: string, signal?: AbortSignal, position?: SetPosition) {
 			const row = await imageRow(id);
 			if (row?.set_attempt) {
-				const result = await checkedSet(row, position, true, signal);
+				const result = await checkedSet(row, position, "read", signal);
 				return result?.bytes ? { mime: result.mime, bytes: result.bytes } : null;
 			}
 			const positioned = row?.positioned_attempt && (await use((db) => positionedHeader(db, id)));
 			if (row && positioned) {
-				const result = await checkedPositioned(row, positioned, position ?? 1, true, signal);
+				const result = await checkedPositioned(row, positioned, position ?? 1, "read", signal);
 				return result?.bytes
 					? { mime: result.mime, bytes: result.bytes, positioned: true as const }
 					: null;
@@ -891,13 +949,13 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			const row = await imageRow(id);
 			if (!row) return null;
 			if (row.set_attempt) {
-				const result = await withReadSlot(() => checkedSet(row, position, false, signal));
+				const result = await withReadSlot(() => checkedSet(row, position, "head", signal));
 				return result && { mime: result.mime, size: result.size };
 			}
 			const positioned = row.positioned_attempt && (await use((db) => positionedHeader(db, id)));
 			if (positioned) {
 				const result = await withReadSlot(() =>
-					checkedPositioned(row, positioned, position ?? 1, false, signal),
+					checkedPositioned(row, positioned, position ?? 1, "head", signal),
 				);
 				return result && { mime: result.mime, size: result.size, positioned: true as const };
 			}

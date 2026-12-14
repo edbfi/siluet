@@ -76,13 +76,13 @@ test("staged previews and saved videos send the media headers, including on HEAD
 		await videoResponse(
 			new Request(url, { method: "HEAD" }),
 			url,
-			{ handle: handle() as unknown as FileHandle, size: 4 },
+			{ handle: handle() as unknown as FileHandle, size: 4, digest: "0".repeat(64) },
 			"clip.mp4",
 		),
 		await videoResponse(
 			new Request(url, { headers: { range: "bytes=9-" } }),
 			url,
-			{ handle: handle() as unknown as FileHandle, size: 4 },
+			{ handle: handle() as unknown as FileHandle, size: 4, digest: "0".repeat(64) },
 			"clip.mp4",
 		),
 	];

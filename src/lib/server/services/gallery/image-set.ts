@@ -260,6 +260,23 @@ export type FileIdentity = { dev: bigint; ino: bigint; size: bigint; ctimeNs: bi
 export const sameIdentity = (a: FileIdentity, b: FileIdentity) =>
 	a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.ctimeNs === b.ctimeNs;
 
+/** Metadata-only races are retryable. Exports and positioned reads retry a replaced file too. */
+export async function memberUnchanged(
+	path: string,
+	identity: FileIdentity,
+	retryReplacement = false,
+) {
+	const current = await memberStat(path);
+	if (!current?.isFile()) return false;
+	if (sameIdentity(current, identity)) return true;
+	if (
+		!retryReplacement &&
+		(current.dev !== identity.dev || current.ino !== identity.ino || current.size !== identity.size)
+	)
+		return false;
+	throw new Error("The saved image set changed during verification.");
+}
+
 /** Hash with fixed reads. Only the member being served is retained in memory. */
 export async function checkMember(
 	path: string,
@@ -268,6 +285,7 @@ export async function checkMember(
 	maxBytes: number,
 	retain: boolean,
 	signal?: AbortSignal,
+	copy?: (chunk: Buffer) => Promise<void>,
 ) {
 	if (!Number.isSafeInteger(member.size) || member.size < 1 || member.size > maxBytes) return null;
 	try {
@@ -288,12 +306,18 @@ export async function checkMember(
 					offset,
 				);
 				if (!bytesRead) break;
-				digest.update(bytes.subarray(start, start + bytesRead));
+				const chunk = bytes.subarray(start, start + bytesRead);
+				digest.update(chunk);
+				if (copy) await copy(chunk);
 				offset += bytesRead;
 			}
 			const after = await file.stat({ bigint: true });
-			if (before.ctimeNs !== after.ctimeNs || before.size !== after.size)
+			if (before.ctimeNs !== after.ctimeNs || before.size !== after.size) {
+				// Remove can unlink a copy's open source. A change to a present file is
+				// retryable, even if the transfer ended before the expected length.
+				if (copy && !(await memberStat(path))?.isFile()) return null;
 				throw new Error("The saved image set changed during verification.");
+			}
 			if (offset !== member.size || digest.digest("hex") !== member.digest) return null;
 			const identity: FileIdentity = {
 				dev: after.dev,
@@ -304,19 +328,7 @@ export async function checkMember(
 			return {
 				bytes: retain ? bytes : null,
 				identity,
-				unchanged: async () => {
-					const current = await memberStat(path);
-					if (
-						!current?.isFile() ||
-						current.dev !== after.dev ||
-						current.ino !== after.ino ||
-						current.size !== after.size
-					)
-						return false;
-					if (current.ctimeNs !== after.ctimeNs)
-						throw new Error("The saved image set changed during verification.");
-					return true;
-				},
+				unchanged: () => memberUnchanged(path, identity, !!copy),
 			};
 		} finally {
 			await file.close();
@@ -324,8 +336,8 @@ export async function checkMember(
 	} catch (error) {
 		// Only a confirmed missing or invalid file makes the manifest unavailable.
 		signal?.throwIfAborted();
-		if (invalidMemberPath(error)) return null;
-		// Some special files, including sockets, refuse open before the descriptor can be checked.
+		// An I/O error can also come from the destination. Check the original path,
+		// including special files that refused open before we could check the descriptor.
 		if (error instanceof Error && "code" in error && !(await memberStat(path))?.isFile())
 			return null;
 		throw error;

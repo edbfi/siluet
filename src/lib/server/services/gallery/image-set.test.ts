@@ -87,6 +87,12 @@ test("one manifest publishes both verified members and invalidates the cover on 
 	await expectPanel(undefined, first);
 	await expectPanel(1, first);
 	await expectPanel(2, second);
+	expect(await gallery.exportOriginal(jobId, signal)).toBeNull();
+	const exported = await gallery.exportOriginal(jobId, signal, 2);
+	if (!exported) throw new Error("Missing exported panel.");
+	expect(exported.path).toContain("-panel-2-");
+	expect(await fs.readFile(exported.path)).toEqual(second);
+	expect(await gallery.exportOriginal(jobId, signal, 3)).toBeNull();
 	const panelTwo = (await files()).find((name) => name.endsWith("-2"));
 	if (!panelTwo) throw new Error("Missing second panel.");
 	await writeFile(join(directory, panelTwo), Buffer.alloc(second.length));

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { open, readFile } from "node:fs/promises";
 import { serverOptions } from "../../../../../scripts/server-options";
 import { GET, HEAD } from "./+server";
@@ -19,7 +20,11 @@ beforeAll(async () => {
 					studio: {
 						origin: server.url,
 						gallery: {
-							openVideo: async () => ({ handle: await open(path), size: bytes.length }),
+							openVideo: async () => ({
+								handle: await open(path),
+								size: bytes.length,
+								digest: createHash("sha256").update(bytes).digest("hex"),
+							}),
 						},
 					},
 				},
@@ -47,6 +52,14 @@ test("video GET streams the original bytes with its exact length and attachment 
 		`attachment; filename="siluet-video-${jobId.slice(0, 8)}.mp4"`,
 	);
 	expect(Buffer.from(await answer.arrayBuffer())).toEqual(bytes);
+});
+
+test("a ranged video download keeps the attachment name and returns just those bytes", async () => {
+	const answer = await media({ headers: { range: "bytes=0-5" } }, "?download=1");
+	expect(answer.status).toBe(206);
+	expect(answer.headers.get("content-disposition")).toStartWith("attachment;");
+	expect(answer.headers.get("content-range")).toBe(`bytes 0-5/${bytes.length}`);
+	expect(Buffer.from(await answer.arrayBuffer())).toEqual(bytes.subarray(0, 6));
 });
 
 test.each([
@@ -88,4 +101,16 @@ test("an unsatisfiable range reports the video size and a zero Content-Length", 
 	expect(answer.headers.get("content-length")).toBe("0");
 	expect(answer.headers.has("x-siluet-length")).toBe(false);
 	expect(await answer.bytes()).toHaveLength(0);
+});
+
+test("an attachment never completes with the wrong video digest", async () => {
+	const { videoResponse } = await import("#lib/server/services/gallery/video-response.ts");
+	const url = new URL("http://127.0.0.1/media?download=1");
+	const response = await videoResponse(
+		new Request(url),
+		url,
+		{ handle: await open(path), size: bytes.length, digest: "0".repeat(64) },
+		"video.mp4",
+	);
+	await expect(response.arrayBuffer()).rejects.toThrow();
 });

@@ -628,7 +628,16 @@ test.each(["recheck", "Remove"])("Download again: refused retirement and %s", as
 	expect((await layerFiles()).filter((name) => old.includes(name))).toEqual([]);
 	expect(await layerFiles()).toHaveLength(3);
 	expect(await galleryStagingStore(installation).charged()).toEqual([]);
+	expect(await active.gallery.exportOriginal(id, new AbortController().signal)).toBeNull();
 	for (const position of [1, 2]) {
+		const exported = await active.gallery.exportOriginal(
+			id,
+			new AbortController().signal,
+			position,
+		);
+		if (!exported) throw new Error("Missing exported layer.");
+		expect(exported.path).toContain(position === 1 ? "-base-" : "-layer-01-");
+		expect(await fs.readFile(exported.path)).toEqual(bytes[position - 1]);
 		const media = await active.gallery.openImage(id, new AbortController().signal, position);
 		try {
 			expect(media?.bytes).toEqual(bytes[position - 1]);

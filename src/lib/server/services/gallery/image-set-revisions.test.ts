@@ -183,17 +183,23 @@ test("a staging write that fails after exclusive creation leaves no partial file
 	expect(await files()).toEqual([]);
 });
 
-test("the read cache catches a same-size rewrite of an unselected member once warmed", async () => {
-	const token = await firstRevision();
-	// Publication seeded both members; a read of member 1 lstat-checks member 2.
-	const path = join(directory, memberName(jobId, token, 2));
-	await Bun.sleep(20);
-	await writeFile(path, Buffer.alloc(bytes[1].length));
-	expect(await read(1)).toBeNull();
-	expect(await read(2)).toBeNull();
-	expect(await read()).toBeNull();
-	expect((await gallery.get(jobId))?.available).toBe(false);
-});
+test.each(["publication", "export"] as const)(
+	"a member verified by %s is checked on sibling reads",
+	async (via) => {
+		const token = await firstRevision();
+		if (via === "export") {
+			await restart();
+			expect((await gallery.exportOriginal(jobId, signal, 2))?.path).toBeString();
+		}
+		const path = join(directory, memberName(jobId, token, 2));
+		await Bun.sleep(20);
+		await writeFile(path, Buffer.alloc(bytes[1].length));
+		expect(await read(1)).toBeNull();
+		expect(await read(2)).toBeNull();
+		expect(await read()).toBeNull();
+		expect((await gallery.get(jobId))?.available).toBe(false);
+	},
+);
 
 test("after a restart the same rewrite is caught on that member's first serve", async () => {
 	const token = await firstRevision();
@@ -589,3 +595,34 @@ test("Retry missing positions keeps the set's saved time and place in Gallery", 
 		setSystemTime();
 	}
 });
+
+test.each(["mode", "replacement", "replacement after rehash"])(
+	"a cached sibling change (%s) during export leaves the set retryable",
+	async (change) => {
+		const token = await firstRevision();
+		await read(2);
+		const sibling = join(directory, memberName(jobId, token, 2));
+		await Bun.sleep(20);
+		if (change === "replacement after rehash") await fs.chmod(sibling, 0o400);
+		const stat = fs.lstat;
+		let count = 0;
+		using _paused = spyOn(fs, "lstat").mockImplementation((async (
+			...args: Parameters<typeof fs.lstat>
+		) => {
+			if (sameFile(args[0], sibling) && ++count === 2) {
+				if (change === "mode") await fs.chmod(sibling, 0o400);
+				else {
+					const replacement = join(directory, "replacement");
+					await writeFile(replacement, bytes[1]);
+					await rename(replacement, sibling);
+				}
+			}
+			return Reflect.apply(stat, fs, args);
+		}) as typeof fs.lstat);
+		await expect(gallery.exportOriginal(jobId, signal, 1)).rejects.toThrow(
+			"changed during verification",
+		);
+		expect((await gallery.exportOriginal(jobId, signal, 1))?.path).toBeString();
+		expect(await read(2)).toEqual(bytes[1]);
+	},
+);

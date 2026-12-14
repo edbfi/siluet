@@ -1,7 +1,11 @@
 import { statfsSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { isRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
+import {
+	isRuntimeInstallation,
+	type RuntimeInstallation,
+	runtimeEntry,
+} from "../../db/runtime-installation";
 
 export const scratchPoolBytes = 128 * 1024 * 1024;
 export const streamedPoolBytes = 256 * 1024 * 1024;
@@ -99,6 +103,11 @@ function freeBytes(directory: string) {
 	return bavail * bsize;
 }
 
+/** Sample the same volume before charging another private writer. */
+export function hasDiskSpace(directory: string, pending: number, read = freeBytes) {
+	return read(directory) - BigInt(pending) >= freeSpaceFloor;
+}
+
 /** Buffered files and streamed A/V have private budgets under one reclaimed scratch tree. */
 export function createScratchPool(
 	installation: RuntimeInstallation,
@@ -121,7 +130,13 @@ export function createScratchPool(
 	const streamed = scratchBudget(streamedBytes, (pending) => {
 		// Sample the volume and claim space in the same turn. Pending writes are
 		// counted at their full bound until committed; committed files are on disk.
-		if (readFreeBytes(root) - BigInt(pending + buffered.pending) < freeSpaceFloor)
+		if (
+			!hasDiskSpace(
+				root,
+				pending + buffered.pending + (runtimeEntry(installation).exporting?.bytes ?? 0),
+				readFreeBytes,
+			)
+		)
 			throw new ScratchFull();
 	});
 	let reclaimed = false;
@@ -161,6 +176,7 @@ export function createScratchPool(
 					{ cause: failure },
 				);
 			await mkdir(root, { mode: 0o700 });
+			runtimeEntry(installation).pendingScratch = () => buffered.pending + streamed.pending;
 			reclaimed = true;
 		},
 		async scope(kind: string): Promise<ScratchScope> {
