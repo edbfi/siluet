@@ -127,7 +127,7 @@ async function open(directory: string) {
 	const scratch = createScratchPool(db);
 	await scratch.reclaim();
 	stages = createStages(await scratch.scope("image"), { now, streamed: await scratch.streamed() });
-	prepare = await createStreamedMp4Preparation(db, scratch, { audio: true, mini: true });
+	prepare = await createStreamedMp4Preparation(db, scratch);
 	batches = createDraftBatches(8, now);
 }
 
@@ -172,9 +172,6 @@ async function queue(
 		{
 			now,
 			loadFeeds: async () => feeds,
-			localMp4Qualified: true,
-			localMp4AudioQualified: true,
-			localMiniMp4Qualified: true,
 			...overrides,
 		},
 	);

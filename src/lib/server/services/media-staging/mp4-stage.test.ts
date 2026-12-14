@@ -319,7 +319,7 @@ test("Mini and Flash require their prerequisites and an exclusive opt-in before 
 test.each([true, false])(
 	"Mini binds exact counted seconds to the stage, cleaning %s",
 	async (clean) => {
-		await using fixture = await setup(clean, { audio: true, mini: true });
+		await using fixture = await setup(clean);
 		const source = retimeClip(m1Clip(), 1, 2);
 		const standard = await fixture.stage(source);
 		expect(standard.status).toBe(422);
@@ -359,7 +359,7 @@ test.each([true, false])(
 
 test("Mini keeps the full 8 kHz audio timeline through cleaning and stage readback", async () => {
 	const source = trimmedLowRateClip();
-	await using fixture = await setup(true, { audio: true, mini: true });
+	await using fixture = await setup(true);
 	const response = await fixture.stage(source, undefined, "1");
 	expect(response.status).toBe(200);
 	const { stage, mp4 } = await response.json();

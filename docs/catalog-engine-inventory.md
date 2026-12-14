@@ -7,9 +7,9 @@ Expanded keys: 749, of which Poyo.ai 373 (17 verified) and ToAPIs 376 (24 verifi
 
 Keys: verified 41, contract-covered 242, pending 367, unsupported 20, unknown 79. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3138 (Poyo.ai 2155, ToAPIs 983); verified 176, contract-covered 1055, pending 1306, unsupported 0, unknown 601. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
-**Tag-blocking count: 604.** It counts operations, not options: Blocking operations (A) 402; untested classes (B) 11; local-file kinds (B-local) 1; operations that can queue with an incomplete composer (C) 99; operations that can queue with output Gallery cannot save yet (D) 91; items a guard catches (E) 0.
+**Tag-blocking count: 603.** It counts operations, not options: Blocking operations (A) 402; untested classes (B) 11; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 99; operations that can queue with output Gallery cannot save yet (D) 91; items a guard catches (E) 0.
 
-Untested classes: Poyo.ai image: oneOf, elements, anyOf, nested object; Poyo.ai video: reference audio, frames beside references, elements, more than 10 references; ToAPIs image: number; ToAPIs video: number, nested object. Local-file kinds: ToAPIs video: local reference video (MP4).
+Untested classes: Poyo.ai image: oneOf, elements, anyOf, nested object; Poyo.ai video: reference audio, frames beside references, elements, more than 10 references; ToAPIs image: number; ToAPIs video: number, nested object. Local-file kinds: none.
 
 Listed gaps, which never block: image operations whose docs don't state their output count 36; facts an approved check could not settle, including reviewed pages with no status route 8; single values left out because no bound is documented 6.
 

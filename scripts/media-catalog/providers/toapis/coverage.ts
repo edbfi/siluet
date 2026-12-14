@@ -2,7 +2,7 @@ import { qualifiedClasses } from "../../../../src/lib/shared/media-catalog/eligi
 import type { Key } from "../../assignment";
 import type { DerivedRow } from "../../derive";
 
-/** Seedance 2.5's generation/edit and Mini's public reference inputs. */
+/** Seedance 2.5's generation/edit and Mini's reference inputs. */
 const toapisVideoClasses = [
 	"prompt",
 	// G11a Wan 3.0 negative prompt on Standard (toapis-wan30-d2.qualification.test.ts and toapis-wan30.spec.ts).
@@ -16,6 +16,8 @@ const toapisVideoClasses = [
 	"local source video (MP4)",
 	"image references",
 	"reference video",
+	// M3 covers local MP4 references on Seedance 2 Mini.
+	"local reference video (MP4)",
 	// G11c covers public image and audio references. W1 and S2 cover the Mini WAV slot.
 	"reference audio",
 	"local audio (WAV)",

@@ -14,7 +14,7 @@ import { seedanceProvider } from "../fixtures/seedance-provider";
 import { toapisFeed, toapisSnapshot } from "../fixtures/toapis-feed";
 import { m1Clip } from "../fixtures/video/m1-mp4";
 import { writeMp4BudgetFixture } from "../fixtures/video/m1-mp4-bounds";
-import { m2Clip, unsupportedAacClip } from "../fixtures/video/m2-mp4";
+import { m2Clip, trimmedLowRateClip, unsupportedAacClip } from "../fixtures/video/m2-mp4";
 import { box, declareAvcSize, h264Aac, payload, retimeClip } from "../fixtures/video/mp4-boxes";
 import { startStudio } from "./built-studio";
 import {
@@ -45,6 +45,15 @@ const privateData =
 	/private-take|private-mp4-metadata|private-upload|hosted-take|private-receipt|secret-result|private-source|source-sentinel|fixture-toapis-restricted-secret/;
 const stageRoute = "**/video/files/*/video";
 
+function waitForStage(page: Page) {
+	return page.waitForResponse(
+		(response) =>
+			response.request().method() === "POST" &&
+			response.url().endsWith("/video") &&
+			response.url().includes("/video/files/"),
+	);
+}
+
 async function edit(page: Page, origin: string) {
 	await page.goto(`${origin}/video?model=toapis:${model}`);
 	await page.getByRole("radio", { name: "Edit video" }).check();
@@ -59,10 +68,8 @@ async function miniReferences(page: Page, origin: string) {
 	return page.getByRole("checkbox", { name: "Use local MP4 files" });
 }
 
-test("M2 production offers optional AAC-LC on Standard and refuses malformed audio and Mini", async ({
-	page,
-}) => {
-	test.skip(!!build, "Check Standard audio support and the Mini hold on the ordinary build.");
+test("Standard and Mini offer optional AAC-LC and refuse malformed audio", async ({ page }) => {
+	test.skip(!!build, "Exercise the ordinary build.");
 	const directory = await createOwnerDirectory();
 	const fixture = startProviderFixtures();
 	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
@@ -75,23 +82,22 @@ test("M2 production offers optional AAC-LC on Standard and refuses malformed aud
 			/with optional AAC-LC audio/,
 		);
 		await expect(page.getByRole("textbox", { name: "Source clip" })).toBeVisible();
-		const path = `${origin}/video/files/${crypto.randomUUID()}/video`;
-		const headers = {
-			origin,
-			"content-type": "application/octet-stream",
-			"x-siluet-stage-generation": "1",
-		};
+		await expect(await miniReferences(page, origin)).not.toBeChecked();
 		const owner = ownerRequest(page);
-		const audio = await owner.post(path, { headers, data: unsupportedAacClip() });
-		expect(audio.status()).toBe(422);
-		expect((await audio.json()).error).toContain("AAC-LC");
-		await expect(await miniReferences(page, origin)).toHaveCount(0);
-		const miniStage = await owner.post(path, {
-			headers: { ...headers, "x-siluet-mini-mp4": "1" },
-			data: m1Clip(),
-		});
-		expect(miniStage.status()).toBe(422);
-		expect((await miniStage.json()).error).toContain("profile unavailable");
+		const data = unsupportedAacClip();
+		for (const mini of [false, true]) {
+			const response = await owner.post(`${origin}/video/files/${crypto.randomUUID()}/video`, {
+				headers: {
+					origin,
+					"content-type": "application/octet-stream",
+					"x-siluet-stage-generation": "1",
+					...(mini && { "x-siluet-mini-mp4": "1" }),
+				},
+				data,
+			});
+			expect(response.status()).toBe(422);
+			expect((await response.json()).error).toContain("AAC-LC");
+		}
 		expect(await readdir(join(directory, "scratch", "av"))).toEqual([]);
 		expect(fixture.requests).toEqual([]);
 	} finally {
@@ -352,12 +358,7 @@ for (const scenario of [
 				});
 			}
 
-			const staging = page.waitForResponse(
-				(response) =>
-					response.request().method() === "POST" &&
-					response.url().endsWith("/video") &&
-					response.url().includes("/video/files/"),
-			);
+			const staging = waitForStage(page);
 			if (flashWidth) {
 				const chooser = page.waitForEvent("filechooser");
 				await attach.press("Enter");
@@ -645,10 +646,10 @@ for (const scenario of [
 	});
 }
 
-test("M3 fixture MP4 uploads two Mini references in order, repeats the first and reopens offline", async ({
+test("M3 MP4 uploads two Mini references in order, repeats the first and reopens offline", async ({
 	page,
 }) => {
-	test.skip(!build, "Requires the isolated MP4 fixture build.");
+	test.skip(!!build, "Exercise Mini in production and Flash in the isolated build.");
 	test.setTimeout(120_000);
 	const root = await createOwnerDirectory();
 	const directory = join(root, "studio");
@@ -704,8 +705,18 @@ test("M3 fixture MP4 uploads two Mini references in order, repeats the first and
 		await sourceClip(second, "aac");
 		// Choose the same file twice through the picker, then move the AAC clip between them.
 		for (const [index, path] of [first, first, second].entries()) {
-			const staging = page.waitForResponse(stageRoute);
-			await group.getByLabel(`Video reference ${index + 1}`, { exact: true }).setInputFiles(path);
+			const input = group.getByLabel(`Video reference ${index + 1}`, { exact: true });
+			if (index === 2) {
+				// A two-second edit still counts the entire 15-second soundtrack.
+				await input.setInputFiles({ name, mimeType: "video/mp4", buffer: trimmedLowRateClip() });
+				await expect(group).toContainText("2.000 seconds · 15 seconds counted");
+				await expect(group).toHaveAccessibleDescription(/exceed 15 seconds in total/);
+				await expect(page.getByRole("button", { name: "Review request" })).toBeDisabled();
+				expect(fixture.requests).toHaveLength(preflight);
+				await group.getByRole("button", { name: "Remove the file for video reference 3" }).click();
+			}
+			const staging = waitForStage(page);
+			await input.setInputFiles(path);
 			const staged = await staging;
 			expect(staged.request().headers()["x-siluet-mini-mp4"]).toBe("1");
 			expect(staged.status()).toBe(200);
@@ -746,6 +757,9 @@ test("M3 fixture MP4 uploads two Mini references in order, repeats the first and
 			/Video reference 3 .*cleaned MP4, video only/,
 		]);
 		await expect(panel).toContainText("repeated upload links");
+		await expect(panel).toContainText(
+			"Siluet has not tested uploaded MP4 links in a live Mini generation.",
+		);
 		await expect(panel).toContainText("up to 15 seconds");
 		await expect(panel).toContainText("$3.14159 per million total tokens");
 		await expect(panel).not.toContainText(/never opens|public video|signed quer/);
