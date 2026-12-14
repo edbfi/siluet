@@ -528,13 +528,17 @@ export function imageJobStore({ use }: Installation) {
 		},
 
 		recordStatus(
-			{ id, provider }: ImageJob,
+			{ id, provider, task_id }: ImageJob,
 			token: string,
 			now: number,
 			update: StatusUpdate,
 			commit: StatusCommit = (write) =>
 				use((db) => db.transaction(write, { behavior: "immediate" })),
 		) {
+			// Only a business-ID lookup may learn a task ID during the read.
+			const identity = update.lookup
+				? sql`((state='unknown' AND task_id IS NULL) OR task_id=${update.recoveredTask ?? null})`
+				: sql`task_id IS ${task_id}`;
 			const retry = update.retry
 				? sql`retry_state=CASE WHEN EXISTS(SELECT 1 FROM image_batch WHERE id=image_job.batch_id AND deadline>${now} AND closed_reason IS NULL)
 					THEN ${update.retry.state} END, retry_at=${update.retry.at},`
@@ -575,7 +579,7 @@ export function imageJobStore({ use }: Installation) {
 				wallet_finish_by=CASE WHEN batch_id IS NULL AND wallet_open=1 AND NOT ${uncertainUpload} AND state IN ('waiting','running')
 					AND ${update.state} IN ('completed','failed') THEN ${now + walletFinishWindowMs} ELSE wallet_finish_by END,
 				wallet_open=CASE WHEN wallet_open=1 AND ${uncertainUpload} AND ${update.state} IN ('completed','failed') THEN 0 ELSE wallet_open END
-				WHERE id=${id} AND read_token=${token} AND (NOT ${videoJobSql} OR ${currentCredential}) AND (${!update.lookup ? 1 : 0} OR (state='unknown' AND task_id IS NULL) OR task_id=${update.recoveredTask ?? null}) RETURNING *`);
+				WHERE id=${id} AND read_token=${token} AND (NOT ${videoJobSql} OR ${currentCredential}) AND ${identity} RETURNING *`);
 				if (update.queryAfter > now)
 					await tx.run(
 						sql`UPDATE provider_gate SET query_after=MAX(query_after,${update.queryAfter}) WHERE provider=${provider}`,

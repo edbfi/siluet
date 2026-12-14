@@ -1,8 +1,10 @@
 import { type GalleryProfile, galleryProfile, largeProfile } from "../../../shared/gallery/limits";
-import type { Classification } from "../../db/gallery-original";
+import { type Classification, currentDelivery } from "../../db/gallery-original";
 import { type ImageJob, isVideoJob } from "../../db/image-job-store";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import { finishSingleCapture, holdSinglePreview } from "../../db/save-intent";
+import { hasOriginalClaim, permitsCapture } from "../queue/contracts/seedream-delivery";
+import { reviewSigner } from "../queue/review-signature";
 import type { VideoDelivery } from "../video-media/download";
 import { TruncatedVideoError, UnsupportedVideoError } from "../video-media/errors";
 import { type VideoProfile, videoByteLimit } from "../video-media/limits";
@@ -11,10 +13,10 @@ import { type CaptureBudget, captureDiskFull, captureOriginal } from "./capture"
 import type { Transport } from "./download";
 import { checkMember, fileIdentity } from "./file-integrity";
 import { imageRefusal } from "./image-refusal";
-import { originalStorage } from "./original-storage";
+import { deliveryRevision, originalStorage } from "./original-storage";
 import type { createSlots } from "./slots";
 import type { galleryStorage } from "./storage";
-import type { verifyImage } from "./verify-image";
+import { UnsupportedGalleryImage, type verifyImage } from "./verify-image";
 
 type Preview =
 	Awaited<ReturnType<typeof verifyImage>> | Awaited<ReturnType<typeof verifyVideoFile>>;
@@ -53,6 +55,7 @@ export function singleCaptures(
 ) {
 	const { signal, storage, videoProfile, verification, verify } = options;
 	const originals = originalStorage(installation);
+	const permits = (job: ImageJob) => permitsCapture(job, limits, () => reviewSigner(installation));
 	// A missing read is conclusive only if the file is still absent at settlement.
 	function assertRead(result: { signature?: string | null }, signature: string) {
 		signal.throwIfAborted();
@@ -63,6 +66,15 @@ export function singleCaptures(
 		job: ImageJob,
 		row: Original,
 	): Promise<Result & { signature?: string | null }> {
+		const reviewed = hasOriginalClaim(job) ? job : undefined;
+		if (
+			reviewed &&
+			(row.kind !== "image" ||
+				row.revision !==
+					deliveryRevision(reviewed, row.writing_attempt, row.position, row.digest) ||
+				!(await permits(job)))
+		)
+			return { classification: "unsupported", reason: "profile" };
 		if (row.kind === "video") {
 			if (row.size > videoByteLimit) return { classification: "unsupported", reason: "size" };
 			const profile = await videoProfile(job);
@@ -88,16 +100,23 @@ export function singleCaptures(
 				? { ...checked.result, signature: fileIdentity(checked.identity) }
 				: { classification: "damaged", reason: "container", signature: null };
 		}
-		return image(row, galleryProfile(job.provider, job.model, job.operation));
+		return image(row, galleryProfile(job.provider, job.model, job.operation), reviewed);
 	}
 
-	async function image(row: Original, profile: GalleryProfile): Promise<ImageResult> {
+	async function image(
+		row: Original,
+		profile: GalleryProfile,
+		reviewed?: ImageJob,
+	): Promise<ImageResult> {
 		if (row.size > profile.bytes) return { classification: "unsupported", reason: "size" };
 		return verification.run<ImageResult>(signal, async () => {
 			const checked = await checkMember(row.path, row, profile.bytes, true, signal);
 			if (!checked?.bytes) return { classification: "damaged", reason: "decode", signature: null };
 			const { bytes } = checked;
 			const read = { signature: fileIdentity(checked.identity), unchanged: checked.unchanged };
+			// The claim may have changed while waiting for the decoder or reading the file.
+			if (reviewed && !(await installation.use((db) => currentDelivery(db, reviewed))))
+				throw new Error("The reviewed delivery changed before verification.");
 			if (profile === largeProfile) Bun.gc(true);
 			try {
 				const info = await verify(bytes, profile);
@@ -111,6 +130,7 @@ export function singleCaptures(
 		image,
 		assertRead,
 		originals,
+		permits,
 		pending: originals.pending,
 		transferBytes: limits.bytes,
 		async transfer(
@@ -128,6 +148,9 @@ export function singleCaptures(
 			const source = video
 				? { kind: "video" as const, ...delivery }
 				: { kind: "image" as const, url: delivery.url };
+			const reviewed = hasOriginalClaim(job) ? job : undefined;
+			if (reviewed && !(await installation.use((db) => currentDelivery(db, reviewed, attempt))))
+				throw new UnsupportedGalleryImage();
 			const file = await captureOriginal(
 				installation,
 				source,
@@ -143,6 +166,7 @@ export function singleCaptures(
 					position: member?.position ?? 1,
 					single: member === undefined,
 					previousRevision,
+					reviewed,
 				},
 				file,
 			);
@@ -159,6 +183,8 @@ export function singleCaptures(
 					// the same revision and digest again before recording the hold.
 					signal.throwIfAborted();
 					if (!publicationFull) assertRead(result, signature);
+					if (hasOriginalClaim(job) && !(await currentDelivery(tx, job)))
+						throw new Error("The reviewed delivery changed during verification.");
 					retry = await finishSingleCapture(
 						tx,
 						job,

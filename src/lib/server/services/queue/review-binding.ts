@@ -15,7 +15,9 @@ import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { accessBinding, type ModelAccess } from "../../../shared/providers/inventory";
 import { legacyToapisOrigin, toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { type ReviewManualPins, reviewManualTerms } from "../../providers/poyo/review-manuals";
+import type { CaptureBudget } from "../gallery/capture";
 import { derivedImageOutput, orderedSetFor } from "./contract";
+import { seedreamDeliveryContract } from "./contracts/seedream-delivery";
 import type { DerivedLiveRequest } from "./derived";
 import { positionedContractFor } from "./positioned-contract";
 import type { LiveRequest } from "./request";
@@ -28,6 +30,7 @@ export function reviewBinding(
 	discloseEdit: typeof editDisclosure,
 	discloseZImage = zImageDisclosure,
 	manualPins?: ReviewManualPins,
+	captureLimits?: CaptureBudget,
 ) {
 	function signature(
 		id: string,
@@ -90,6 +93,12 @@ export function reviewBinding(
 			time,
 		);
 		const requiresConsent = quote.status === "unknown" || provider === "toapis";
+		const original = captureLimits && seedreamDeliveryContract(live, captureLimits);
+		const common = {
+			quote,
+			requiresConsent,
+			...(original && { deliveryNotice: original.delivery.notice, original }),
+		};
 		const priceTerms = [
 			revision,
 			quote,
@@ -101,12 +110,12 @@ export function reviewBinding(
 				? [seedreamEligibilityNote, seedream55Page.markdownSha256]
 				: []),
 			...(framing ? [framing] : []),
+			...(original ? [original] : []),
 		];
 		if (live.entry.modelId === "z-image") {
 			const disclosure = discloseZImage(live.input.operation);
 			return {
-				quote,
-				requiresConsent,
+				...common,
 				disclosure,
 				terms: digest("z-image-terms-v1", ...priceTerms, disclosure),
 			};
@@ -114,8 +123,7 @@ export function reviewBinding(
 		if (live.count !== 1 || live.retryLimit !== 0) {
 			const disclosure = live.input.operation === "edit" ? discloseEdit(provider) : undefined;
 			return {
-				quote,
-				requiresConsent,
+				...common,
 				...(disclosure && { editDisclosure: disclosure }),
 				terms: digest(
 					batchDisclosureVersion,
@@ -129,13 +137,12 @@ export function reviewBinding(
 		if (live.input.operation === "edit") {
 			const disclosure = discloseEdit(provider);
 			return {
-				quote,
-				requiresConsent,
+				...common,
 				editDisclosure: disclosure,
 				terms: digest("edit-review-terms-v1", ...priceTerms, disclosure),
 			};
 		}
-		return { quote, requiresConsent, terms: digest("review-terms-v1", ...priceTerms) };
+		return { ...common, terms: digest("review-terms-v1", ...priceTerms) };
 	}
 	/**
 	 * derived-review-v1 signs what a submit carries, so a claimed Review replays without its row:

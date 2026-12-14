@@ -14,6 +14,7 @@ export type ReviewTerms = QueueReview &
 		requiresConsent: boolean;
 		/** A closed-absent row: Queue needs the D4 acknowledgement beside any consent. */
 		requiresAcknowledgement?: boolean;
+		deliveryNotice?: string;
 		editDisclosure?: readonly string[];
 		disclosure?: readonly string[];
 		/** What a derived Review bound. */

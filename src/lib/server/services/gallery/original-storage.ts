@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { link, readdir, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import {
@@ -15,6 +16,33 @@ type Captured = Awaited<ReturnType<typeof captureOriginal>>;
 const attempt =
 	/^capture-([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})\.part$/;
 const original = /^original-[a-f0-9]{32}$/;
+
+/** Bind the retained bytes to the reviewed claim and its eventual task. The random
+ * Save attempt makes each revision unique, even for identical retries. No task ID
+ * or credential is needed in the filename or a second persistent record. */
+export function deliveryRevision(
+	job: NonNullable<OriginalClaim["reviewed"]>,
+	attempt: string,
+	position: number,
+	digest: string,
+) {
+	return createHash("sha256")
+		.update(
+			JSON.stringify([
+				"delivery-v1",
+				job.id,
+				job.revision,
+				job.binding,
+				job.contract,
+				job.task_id,
+				attempt,
+				position,
+				digest,
+			]),
+		)
+		.digest("hex")
+		.slice(0, 32);
+}
 
 /** Owns capture files independently of the preview and composition manifests. */
 export function originalStorage(installation: Installation) {
@@ -70,9 +98,12 @@ export function originalStorage(installation: Installation) {
 		 * settles the D9 claim when all positions have finished. */
 		async publish(claim: OriginalClaim, file: Captured): Promise<Publication> {
 			const name = basename(file.path);
-			const revision = attempt.exec(name)?.[1].replaceAll("-", "");
-			if (!revision || file.path !== join(directory, name))
+			const transfer = attempt.exec(name)?.[1];
+			if (!transfer || file.path !== join(directory, name))
 				throw new Error("Invalid capture path.");
+			const revision = claim.reviewed
+				? deliveryRevision(claim.reviewed, claim.attempt, claim.position, file.digest)
+				: transfer.replaceAll("-", "");
 			const path = pathOf(revision);
 			let linked = false;
 			let partial = true;

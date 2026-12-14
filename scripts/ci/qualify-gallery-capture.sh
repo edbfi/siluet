@@ -24,6 +24,6 @@ SILUET_WEBKIT=1 PLAYWRIGHT_JSON_OUTPUT_NAME="$scratch/report.json" \
     "${projects[@]}" --workers=1 --forbid-only --reporter=list,json --output=test-results/gallery-capture
 bun -e '
   const { stats } = await Bun.file(Bun.argv[1]).json();
-  // One resource trial, one ordered set, two positioned-layer cases per engine.
-  if (stats.skipped || stats.expected < 4 * Number(Bun.argv[2])) throw new Error("Missing Gallery capture journeys.");
+  // Seedream Review, one resource trial, one ordered set and two positioned-layer cases per engine.
+  if (stats.skipped || stats.expected < 5 * Number(Bun.argv[2])) throw new Error("Missing Gallery capture journeys.");
 ' "$scratch/report.json" "$#"

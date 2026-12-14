@@ -26,7 +26,10 @@ import {
 	type SetEntry,
 	statusTimeoutMs,
 } from "../../providers/image-job";
+import type { CaptureBudget } from "../gallery/capture";
 import { type BatchAuthorization, dispatchBatch } from "../queue/batch-dispatch";
+import { hasOriginalClaim, permitsCapture } from "../queue/contracts/seedream-delivery";
+import { reviewSigner } from "../queue/review-signature";
 import { createSubmitGate } from "../queue/submit-gate";
 import type { VideoTarget } from "../queue/video";
 import type { VideoDelivery } from "../video-media/download";
@@ -37,6 +40,7 @@ import { retryEvidence, statusUpdate } from "./observation";
 import { autoTrack, createPolling, readInterval, scheduleReadTimer } from "./polling";
 import { jobAdapters, submitVideo } from "./providers/adapters";
 import { pollCadence } from "./providers/cadence";
+import { held } from "./providers/status";
 import { isActive, jobSummaryState } from "./state";
 
 export type { JobSummary } from "./summary";
@@ -44,7 +48,8 @@ export type { JobSummary } from "./summary";
 /** A set's delivered entries by position (multi-output image sets spec). */
 export type SetDelivery = { set: readonly SetEntry[] };
 export type PositionedDelivery = { layers: readonly PositionedEntry[] };
-export type ResultDelivery = VideoDelivery | SetDelivery | PositionedDelivery;
+export type ResultDelivery =
+	(VideoDelivery & { taskId?: string }) | SetDelivery | PositionedDelivery;
 
 /** What a status read for automatic Save found (D9). `failed` ends in Download failed. */
 export type SaveRead =
@@ -62,6 +67,7 @@ export type DeliveryHandoff = (id: string, delivery: ResultDelivery | null) => u
 
 type JobCredentials = Pick<ReturnType<typeof providerStore>, "credential" | "jobReadability">;
 type TrackingDependencies = {
+	captureLimits?: CaptureBudget;
 	fetch?: CheckFetch;
 	now?: () => number;
 	random?: () => number;
@@ -82,6 +88,7 @@ export function createJobTracking(
 	installation: Installation,
 	credentials: JobCredentials,
 	{
+		captureLimits,
 		fetch: read,
 		now = Date.now,
 		random = Math.random,
@@ -183,7 +190,12 @@ export function createJobTracking(
 			return null;
 		}
 
-		const observation = await observeTask(reserved);
+		// Refresh and automatic polling can reach the provider before Save gets a handoff.
+		const reviewed = hasOriginalClaim(reserved);
+		const observation: Awaited<ReturnType<typeof observeTask>> =
+			reviewed && !(await permitsCapture(reserved, captureLimits, () => reviewSigner(installation)))
+				? held
+				: await observeTask(reserved);
 		const finished = now();
 		const interval = readInterval(reserved, random);
 		const limited = observation.limited === true;
@@ -240,7 +252,11 @@ export function createJobTracking(
 			: resultSet
 				? { set: resultSet }
 				: resultUrl
-					? { url: resultUrl, fallback: observation.fallback ?? null }
+					? {
+							url: resultUrl,
+							fallback: observation.fallback ?? null,
+							...(reviewed && saved.task_id && { taskId: saved.task_id }),
+						}
 					: null;
 		// Commit first, then hand over: a first completion always, a waiting intent when this
 		// read brought a link or ended a read pause. Refresh on any other completed job does nothing.

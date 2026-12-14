@@ -1,7 +1,7 @@
 import { statfsSync } from "node:fs";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 
-const freeSpaceFloor = 512n * 1024n * 1024n;
+export const freeSpaceFloor = 512n * 1024n * 1024n;
 export const scratchFullMessage =
 	"Local scratch full. Remove a staged file, wait for idle expiry, or leave the line on a waiting job in Jobs.";
 

@@ -88,12 +88,12 @@ export function derivedImageOutput(request: ImageTemplate): {
 }
 
 /**
- * The contract JSON for one image claim. A shipped operation has no projection row, so its row
+ * The contract for one image claim. A shipped operation has no projection row, so its row
  * digest is null; a derived row binds its queue row's contract digest. An edit with a second-role
  * input also stores its ordered role counts last (G6b), so Jobs names each slot by role; every
  * other contract stays as it was.
  */
-export function imageJobContract(
+export function imageJobTerms(
 	operationKey: OperationKey,
 	rowDigest: string | null,
 	sentFormat: string | undefined,
@@ -108,7 +108,7 @@ export function imageJobContract(
 	// Queue builds only a count its operation offers: one image, or a set it saves under.
 	if (images !== 1 && !save)
 		throw new Error(`${operationKey.model} does not offer ${images} images.`);
-	return JSON.stringify({
+	return {
 		v: 1,
 		operationKey,
 		revision,
@@ -119,7 +119,11 @@ export function imageJobContract(
 		formats: { sent: sentFormat ?? null, expected },
 		...(sources && { sources: { references: sources.references, guides: sources.guides } }),
 		...(save && { save }),
-	});
+	};
+}
+
+export function imageJobContract(...args: Parameters<typeof imageJobTerms>) {
+	return JSON.stringify(imageJobTerms(...args));
 }
 
 /**

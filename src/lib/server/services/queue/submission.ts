@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { derivedWording } from "../../../shared/image-studio/catalog-review";
 import type { DerivedWording } from "../../../shared/image-studio/derived-review";
 import { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
+import { reviewPriceExpiry } from "../../../shared/image-studio/review-price";
 import { zImageDisclosure } from "../../../shared/image-studio/z-image";
 import { queueEvidenceProblem } from "../../../shared/media-catalog/filtering";
 import type { ImageQueueRow, ReadQueueRow } from "../../../shared/media-catalog/queue-row";
@@ -24,6 +25,7 @@ import type { providerStore } from "../../db/provider-store";
 import type { ReviewedImageRequest } from "../../providers/image-job";
 import type { ReviewManualPins } from "../../providers/poyo/review-manuals";
 import type { RecordEvent } from "../diagnostics/recorder";
+import type { CaptureBudget } from "../gallery/capture";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { PromptClaims } from "../prompts/claims";
 import { bodySnapshot, fieldSnapshot } from "../prompts/snapshot";
@@ -36,6 +38,7 @@ import {
 } from "./acknowledgement";
 import type { BatchAuthorization } from "./batch-dispatch";
 import { derivedImageOutput, imageJobContract } from "./contract";
+import { originalBinding, originalClaim } from "./contracts/seedream-delivery";
 import {
 	type DerivedLiveRequest,
 	type DerivedRows,
@@ -75,6 +78,7 @@ export type DerivedQueueOptions = {
 	/** Where an image row's contract digest resolves; tests stand in for a re-pin here. */
 	readonly contracts?: ImageContracts;
 	readonly manualPins?: ReviewManualPins;
+	readonly captureLimits?: CaptureBudget;
 	/** Records diagnostic events. */
 	readonly record?: RecordEvent;
 	/** Saves each new claim's prompt, and stops admission at shutdown. */
@@ -100,6 +104,7 @@ export async function createSubmissionQueue(
 		inventory,
 		contracts = derivedImageContract,
 		manualPins,
+		captureLimits,
 		record,
 		prompts,
 		drafts,
@@ -114,6 +119,7 @@ export async function createSubmissionQueue(
 		discloseEdit,
 		discloseZImage,
 		manualPins,
+		captureLimits,
 	);
 	const members = createQueueDrafts(installation, digest, drafts, now);
 	const shippedDraft = (live: LiveRequest, credentialRevision: number) => ({
@@ -159,13 +165,11 @@ export async function createSubmissionQueue(
 		if (!saved) return stale;
 		const evidence =
 			provider === "toapis" ? await toapisAccess(live.entry.key, saved.revision, automatic) : null;
-		const { terms, ...display } = reviewTerms(
-			live,
-			feeds,
-			saved.revision,
-			now(),
-			evidence?.access ?? null,
-		);
+		const {
+			terms,
+			original: _original,
+			...display
+		} = reviewTerms(live, feeds, saved.revision, now(), evidence?.access ?? null);
 		const line = evidence && accessLine(evidence.access, live.input.model, evidence.skipped);
 		const id = crypto.randomUUID();
 		return members.issue(owner, editor, shippedDraft(live, saved.revision), {
@@ -392,7 +396,9 @@ export async function createSubmissionQueue(
 			? sql`SELECT binding FROM image_batch WHERE id=${id}`
 			: sql`SELECT binding FROM image_job WHERE id=${id}`;
 		const replay = (row: { binding: string }) =>
-			row.binding === binding ? { jobId: id } : invalid;
+			row.binding === binding || (!batch && row.binding === originalBinding(binding))
+				? { jobId: id }
+				: invalid;
 		// An accepted Review keeps its original binding when disclosures or credentials change.
 		const prior = await installation.use((db) => db.get<{ binding: string }>(existing));
 		if (prior) return replay(prior);
@@ -449,8 +455,10 @@ export async function createSubmissionQueue(
 					const until = await nextProviderStart(tx, provider, "submit", time);
 					if (until > time) return { error: "cooldown" as const, until };
 					// A Poyo.ai image job recovers from its stored contract; ToAPIs keeps the shipped path.
-					const contract =
-						provider === "poyo"
+					const storedBinding = reviewed.original ? originalBinding(binding) : binding;
+					const contract = reviewed.original
+						? originalClaim(digest, id, saved.revision, storedBinding, reviewed.original)
+						: provider === "poyo"
 							? imageJobContract(
 									live.entry.key,
 									null,
@@ -458,10 +466,11 @@ export async function createSubmissionQueue(
 								)
 							: null;
 					await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,contract)
-					VALUES(${id},${binding},${provider},${saved.revision},${JSON.stringify(reviewed.quote)},${Number(live.acceptUnknown)},'submitting',${time},${live.input.model},${live.entry.key.operation},${time + imagePollWindowMs[provider]},${contract})`);
+					VALUES(${id},${storedBinding},${provider},${saved.revision},${JSON.stringify(reviewed.quote)},${Number(live.acceptUnknown)},'submitting',${time},${live.input.model},${live.entry.key.operation},${time + imagePollWindowMs[provider]},${contract})`);
 				}
 				return {
 					key: saved.key,
+					quoteExpiry: reviewed.original && reviewPriceExpiry(reviewed.quote),
 					revision: saved.revision,
 					deadline: time + 120_000,
 					access,
