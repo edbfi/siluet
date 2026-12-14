@@ -150,8 +150,19 @@ test("the built route stages a large image and keeps 512 KiB on other routes", a
 	expect(between.status).toBe(422);
 	expect(await between.json()).toMatchObject({ code: "limit" });
 	// Above 32,000,000 bytes the route refuses the declared length.
-	const over = await stage(session, new Uint8Array(32_000_001));
-	expect(over.status).toBe(413);
+	const over = new Uint8Array(32_000_001);
+	expect((await stage(session, over)).status).toBe(413);
+	const wav = await fetch(`${session.origin}/video/files/${crypto.randomUUID()}/audio`, {
+		method: "POST",
+		headers: {
+			origin: session.origin,
+			authorization: session.authorization,
+			"content-type": "application/octet-stream",
+			"x-siluet-stage-generation": "1",
+		},
+		body: over,
+	});
+	expect(wav.status).toBe(413);
 	// The listener stays usable for the next file.
 	expect((await stage(session, png)).status).toBe(200);
 	expect(await studio.stop()).toBe(0);

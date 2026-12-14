@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { checkClientHeadroom } from "./client-headroom";
 
 export async function prepareUploadFixture(name: string) {
-	const [destination, tree = "HEAD"] = Bun.argv.slice(2);
+	const [destination, tree = "HEAD", mode] = Bun.argv.slice(2);
 	if (!destination) throw new Error(`Provide an empty directory for the ${name} fixture build.`);
 	const root = resolve(destination);
 	if ((await readdir(root)).length) throw new Error(`The ${name} fixture directory is not empty.`);
@@ -23,8 +23,8 @@ export async function prepareUploadFixture(name: string) {
 		await writeFile(file, source.replace(before, after));
 	}
 
-	// Install the guard before enabling the held route. Never open owner storage
-	// without the loopback provider transport, even if the fixture is rebuilt.
+	// Both fixtures require the loopback provider transport before opening
+	// owner storage, even after a rebuild.
 	await replaceOnce(
 		"src/hooks.server.ts",
 		"if (building) return;",
@@ -46,5 +46,5 @@ export async function prepareUploadFixture(name: string) {
 		}
 		await checkClientHeadroom(root, name);
 	}
-	return { root, replaceOnce, build };
+	return { root, mode, replaceOnce, build };
 }

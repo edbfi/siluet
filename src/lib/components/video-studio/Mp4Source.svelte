@@ -82,7 +82,7 @@ async function clear() {
 				bind:this={picker}
 				type="file"
 				accept="video/mp4,.mp4"
-				class={css({ maxWidth: "100%" })}
+				class={css({ width: "100%", minWidth: 0 })}
 				aria-describedby="mp4-limit mp4-status"
 				onchange={(event) => choose(event.currentTarget)}
 			>

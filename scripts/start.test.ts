@@ -168,11 +168,14 @@ test("launcher cancellation reaches active preparation before the adapter drains
 	}
 });
 
-test("the launcher raises the listener body limit for local image staging", async () => {
+test("the launcher sets the 60 MB listener limit for local MP4 staging", async () => {
 	const limits: (string | undefined)[] = [];
-	await launchStudio({ SILUET_SERVER_PORT: "3100" }, async (env) => {
-		limits.push(env.SILUET_SERVER_BODY_SIZE_LIMIT);
-		return 0;
-	});
-	expect(limits).toEqual(["32000000"]);
+	await launchStudio(
+		{ SILUET_SERVER_PORT: "3100", SILUET_SERVER_BODY_SIZE_LIMIT: "100000000" },
+		async (env) => {
+			limits.push(env.SILUET_SERVER_BODY_SIZE_LIMIT);
+			return 0;
+		},
+	);
+	expect(limits).toEqual(["60000000"]);
 });

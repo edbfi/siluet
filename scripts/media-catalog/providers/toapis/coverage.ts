@@ -12,6 +12,8 @@ const toapisVideoClasses = [
 	"boolean",
 	"frames",
 	"source video",
+	// M1b covers silent MP4 sources on Standard Seedance 2.5 edits.
+	"local source video (MP4)",
 	"image references",
 	"reference video",
 	// G11c covers public image and audio references. W1 and S2 cover the Mini WAV slot.

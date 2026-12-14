@@ -66,9 +66,9 @@ export async function launchStudio(
 		}
 		const code = await start({
 			...settings,
-			// Local image staging accepts up to 32,000,000 bytes. The server hook keeps
-			// every other route at 512 KiB.
-			SILUET_SERVER_BODY_SIZE_LIMIT: "32000000",
+			// MP4 sources need 60 MB. Image and WAV staging enforce 32 MB per route.
+			// The server hook keeps ordinary requests at 512 KiB.
+			SILUET_SERVER_BODY_SIZE_LIMIT: "60000000",
 			SILUET_SERVER_HOST: host,
 			SILUET_SERVER_PORT: String(port),
 			SILUET_SERVER_ORIGIN: origin,

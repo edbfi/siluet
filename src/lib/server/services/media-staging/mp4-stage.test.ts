@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { RequestEvent } from "@sveltejs/kit";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { m1Clip, words } from "../../../../../tests/fixtures/video/m1-mp4";
 import { m2Clip, trimmedLowRateClip } from "../../../../../tests/fixtures/video/m2-mp4";
@@ -19,7 +18,6 @@ import {
 import { openRuntimeInstallation } from "../../db/runtime-installation";
 import { createStreamedMp4Preparation } from "../media-cleanup/mp4-preparation";
 import { verifyVideoFile } from "../video-media/verify-video";
-import { stageFile } from "./http";
 import { createScratchPool } from "./scratch";
 import { createStages, type StageOptions } from "./stages";
 
@@ -82,17 +80,24 @@ test("video requires a generation and declared length before reading any bytes",
 		[1, null, 400],
 	] as const) {
 		const event = videoEvent(new Uint8Array([0]), length, generation);
-		const response = await stageFile(event as unknown as RequestEvent, "video");
+		const response = await POST(event as unknown as Parameters<typeof POST>[0]);
 		expect(response.status).toBe(status);
 		expect(event.request.bodyUsed).toBe(false);
 	}
 });
 
-test("the held production route refuses staging and removal without touching the runtime", async () => {
-	const event = videoEvent(new Uint8Array([0]), 1, 1);
-	for (const handler of [POST, DELETE])
-		expect((await handler(event as unknown as Parameters<typeof handler>[0])).status).toBe(404);
-	expect(event.request.bodyUsed).toBe(false);
+test("the Standard staging route discards its draft and releases the reservation", async () => {
+	await using fixture = await setup(true);
+	expect((await fixture.stage(m1Clip())).status).toBe(200);
+	expect(fixture.scratch.used).toBeGreaterThan(0);
+	const { owner: username, session: digest, draft } = fixture.scope;
+	const response = await DELETE({
+		params: { draft },
+		locals: { session: { username, digest }, studio: { stages: fixture.stages } },
+	} as unknown as Parameters<typeof DELETE>[0]);
+	expect(response.status).toBe(204);
+	expect(fixture.scratch.used).toBe(0);
+	expect(await readdir(fixture.av.directory)).toEqual([]);
 });
 
 async function setup(
@@ -147,24 +152,21 @@ async function setup(
 			if (miniHeader !== undefined) event.request.headers.set(miniMp4ProfileHeader, miniHeader);
 			if (flashHeader !== undefined) event.request.headers.set(flashMp4ProfileHeader, flashHeader);
 			const timings: number[] = [];
-			const response = await stageFile(
-				{
-					...event,
-					locals: {
-						...event.locals,
-						studio: { stages, prepareLocalMp4, access: { live: async () => scope.owner } },
-					},
-					platform: {
-						server: {
-							timeout(request: Request, seconds: number) {
-								expect(request).toBe(event.request);
-								timings.push(seconds);
-							},
+			const response = await POST({
+				...event,
+				locals: {
+					...event.locals,
+					studio: { stages, prepareLocalMp4, access: { live: async () => scope.owner } },
+				},
+				platform: {
+					server: {
+						timeout(request: Request, seconds: number) {
+							expect(request).toBe(event.request);
+							timings.push(seconds);
 						},
 					},
-				} as unknown as RequestEvent,
-				"video",
-			);
+				},
+			} as unknown as Parameters<typeof POST>[0]);
 			expect(timings).toEqual([35, 65]);
 			expect(await readdir(av.sourceDirectory)).toEqual([]);
 			return response;

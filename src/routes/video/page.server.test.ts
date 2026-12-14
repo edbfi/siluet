@@ -25,12 +25,16 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 		.filter(({ provider, model }) => provider !== "poyo" || !shippedPoyo.includes(model))
 		.map(({ provider, model }) => ({ provider, model }));
 
-	expect(data.localMp4Qualified).toBe(false);
+	expect(data.localMp4Qualified).toBe(true);
 	expect(data.localMp4AudioQualified).toBe(false);
 	expect(data.localMiniMp4Qualified).toBe(false);
 	expect(data.localFlashMp4Qualified).toBe(false);
 	expect(data.flashEditAvailable).toBe(false);
-	expect(data.mp4Hints).toEqual({ source: "", mini: "", flash: "" });
+	expect(data.mp4Hints).toEqual({
+		source: expect.stringContaining("H.264 video without audio, 4–15 seconds"),
+		mini: "",
+		flash: "",
+	});
 	expect(data.queueVideoModels).toStrictEqual(models);
 	expect(data.referenceHints).toMatchObject({
 		pair: [expect.stringContaining("JPEG"), expect.stringContaining("WAV")],

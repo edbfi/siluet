@@ -142,7 +142,7 @@ export async function withWavListener<T>(
 	});
 	let result: { value: T } | undefined;
 	try {
-		// Use the measured fixture's listener limit. Only the isolated MP4 build accepts 60 MB.
+		// Use the measured build’s launcher so the listener has its production body limit.
 		const { launchStudio }: typeof import("../start") = await import(
 			join(build, "scripts/start.ts")
 		);

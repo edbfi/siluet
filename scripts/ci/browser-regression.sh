@@ -40,5 +40,7 @@ SILUET_SEEDANCE_QUALIFICATION="$mode" SILUET_SEEDANCE_FIXTURE_BUILD="$fixture" \
 journeys wav 1 tests/browser/mini-local-wav.spec.ts
 journeys mini-public-wav 1 tests/browser/toapis-seedance-mini.spec.ts --grep "one image and one WAV reference"
 
+journeys source-edit 1 tests/browser/seedance-source-edit.spec.ts
+
 bun tests/browser/prepare-flash-edit-fixture-build.ts "$scratch/flash"
 SILUET_FLASH_EDIT_FIXTURE_BUILD="$scratch/flash" journeys flash 1 tests/browser/flash-edit.spec.ts

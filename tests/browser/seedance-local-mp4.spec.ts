@@ -59,7 +59,7 @@ async function miniReferences(page: Page, origin: string) {
 	return page.getByRole("checkbox", { name: "Use local MP4 files" });
 }
 
-test("M1b production keeps the local source picker and staging route closed", async ({ page }) => {
+test("M1b production offers silent Standard MP4 and refuses AAC and Mini", async ({ page }) => {
 	test.skip(!!build, "Exercise the production hold on the ordinary build.");
 	const directory = await createOwnerDirectory();
 	const fixture = startProviderFixtures();
@@ -69,7 +69,7 @@ test("M1b production keeps the local source picker and staging route closed", as
 		const { origin } = server.origin;
 		await claimOwner(page, server, crypto.randomUUID());
 		await edit(page, origin);
-		await expect(page.getByLabel("Attach MP4")).toHaveCount(0);
+		await expect(page.getByLabel("Attach MP4")).toHaveAccessibleDescription(/without audio/);
 		await expect(page.getByRole("textbox", { name: "Source clip" })).toBeVisible();
 		const path = `${origin}/video/files/${crypto.randomUUID()}/video`;
 		const headers = {
@@ -78,16 +78,17 @@ test("M1b production keeps the local source picker and staging route closed", as
 			"x-siluet-stage-generation": "1",
 		};
 		const owner = ownerRequest(page);
-		expect((await owner.post(path, { headers, data: m1Clip() })).status()).toBe(404);
-		expect((await owner.post(path, { headers, data: Buffer.alloc(512 * 1024 + 1) })).status()).toBe(
-			413,
-		);
+		const audio = await owner.post(path, { headers, data: m2Clip() });
+		expect(audio.status()).toBe(422);
+		expect((await audio.json()).error).toContain("without audio");
 		await expect(await miniReferences(page, origin)).toHaveCount(0);
 		const miniStage = await owner.post(path, {
 			headers: { ...headers, "x-siluet-mini-mp4": "1" },
 			data: m1Clip(),
 		});
-		expect(miniStage.status()).toBe(404);
+		expect(miniStage.status()).toBe(422);
+		expect((await miniStage.json()).error).toContain("profile unavailable");
+		expect(await readdir(join(directory, "scratch", "av"))).toEqual([]);
 		expect(fixture.requests).toEqual([]);
 	} finally {
 		await server?.stop();
@@ -242,8 +243,8 @@ for (const scenario of [
 		flashWidth: 320,
 		journey: "G11d fixture MP4 Flash keyboard edit at 320px · 480p original",
 	},
-	{ source: "limit", seconds: 15, journey: "M1b fixture MP4 cleaned at 60 MB" },
-	{ source: "original", seconds: 4, journey: "M1b fixture MP4 original with Review when ready" },
+	{ source: "limit", seconds: 15, journey: "M1b MP4 cleaned at 60 MB" },
+	{ source: "original", seconds: 4, journey: "M1b MP4 original with Review when ready" },
 	{
 		source: "aac",
 		seconds: 4,
@@ -258,7 +259,7 @@ for (const scenario of [
 	const audio = source === "aac";
 	const generateAudio = !audio && flashWidth !== 320;
 	test(`${journey} reaches verified Save and reopens offline`, async ({ page }) => {
-		test.skip(!build, "Requires the isolated MP4 fixture build.");
+		test.skip(!build && (!!flashWidth || audio), "Wider profiles require the isolated MP4 build.");
 		test.setTimeout(120_000);
 		const root = await createOwnerDirectory();
 		const directory = join(root, "studio");
@@ -314,7 +315,11 @@ for (const scenario of [
 							declareAvcSize(m1Clip(), 100, 100),
 						]
 					: source === "limit"
-						? [retimeClip(m1Clip(), 39, 40)]
+						? [
+								retimeClip(m1Clip(), 39, 40),
+								retimeClip(m1Clip(), 151, 40),
+								declareAvcSize(m1Clip(), 848, 480),
+							]
 						: [];
 			for (const buffer of outsideProfile) {
 				const refused = page.waitForResponse(
