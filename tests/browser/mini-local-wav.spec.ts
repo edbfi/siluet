@@ -11,7 +11,6 @@ import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { test } from "./studio-test";
 
-const fixtureRoot = process.env.SILUET_WAV_FIXTURE_BUILD;
 const model = "seedance-2-mini";
 const prompt = "Use image 1 and follow audio 1.";
 const image = "https://mini-image.example.com/private.png?sig=private-image";
@@ -38,47 +37,10 @@ async function composer(page: Page, origin: string) {
 	await page.getByRole("textbox", { name: "Reference image", exact: true }).fill(image);
 }
 
-test("W1 production stays held on both the composer and local audio stage route", async ({
-	page,
-}) => {
-	const directory = await createOwnerDirectory();
-	const fixture = startProviderFixtures();
-	const server = await startStudio(directory, "0", false, fixture.env);
-	try {
-		const origin = server.origin.origin;
-		await claimOwner(page, server, crypto.randomUUID());
-		await composer(page, origin);
-		await expect(page.getByLabel("Attach WAV", { exact: true })).toHaveCount(0);
-		await expect(page.getByRole("textbox", { name: "Audio reference" })).toBeVisible();
-		const response = await ownerRequest(page).post(
-			`${origin}/video/files/${crypto.randomUUID()}/audio`,
-			{
-				headers: { origin, "content-type": "application/octet-stream" },
-				data: wav,
-			},
-		);
-		expect(response.status()).toBe(404);
-		const oversized = await ownerRequest(page).post(
-			`${origin}/video/files/${crypto.randomUUID()}/audio`,
-			{
-				headers: { origin, "content-type": "application/octet-stream" },
-				data: Buffer.alloc(512 * 1024 + 1),
-			},
-		);
-		expect(oversized.status()).toBe(413);
-		expect(fixture.requests).toEqual([]);
-	} finally {
-		await server.stop();
-		await fixture.stop();
-		await rm(directory, { recursive: true, force: true });
-	}
-});
-
 for (const journey of ["ready", "pending", "original", "refused"] as const) {
-	test(`W1 fixture WAV ${journey}: ${journey === "refused" ? "idle Jobs opens an upload report" : "Review, Queue, verified Save and offline reopen"}`, async ({
+	test(`Mini local WAV ${journey}: ${journey === "refused" ? "idle Jobs opens an upload report" : "Review, Queue, verified Save and offline reopen"}`, async ({
 		page,
 	}) => {
-		test.skip(!fixtureRoot, "Requires the isolated W1 fixture build.");
 		test.setTimeout(120_000);
 		const directory = await createOwnerDirectory();
 		const video = h264Aac();
@@ -138,7 +100,7 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 		let server: Awaited<ReturnType<typeof startStudio>> | undefined;
 		const release = Promise.withResolvers<void>();
 		try {
-			server = await startStudio(directory, "0", false, fixture.env, fixtureRoot);
+			server = await startStudio(directory, "0", false, fixture.env);
 			const { origin, port } = server.origin;
 			await page.route(
 				(url) => url.origin !== origin,
@@ -184,15 +146,17 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 				expect((await staging(audioPath, wav, { "sec-fetch-site": "cross-site" })).status()).toBe(
 					403,
 				);
+				expect((await staging(audioPath, wav)).status()).toBe(400);
+				const numbered = { "x-siluet-stage-generation": "1" };
 				const pngHeader = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-				expect(await (await staging(audioPath, pngHeader)).json()).toMatchObject({
+				expect(await (await staging(audioPath, pngHeader, numbered)).json()).toMatchObject({
 					code: "format",
 				});
 				expect(await (await staging(base, wav)).json()).toMatchObject({ code: "format" });
 				expect(await readdir(scratch)).toEqual([]);
 				const cap = marked(Buffer.alloc(32_000_000 - prepared.length - 8));
 				expect(cap.length).toBe(32_000_000);
-				const atCap = await staging(audioPath, cap);
+				const atCap = await staging(audioPath, cap, numbered);
 				expect(atCap.status()).toBe(200);
 				expect(await atCap.json()).toMatchObject({
 					stage: { size: prepared.length, mime: "audio/wav" },
@@ -446,7 +410,7 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 				await store.close();
 			}
 			await fixture.stop();
-			server = await startStudio(directory, port, false, fixture.env, fixtureRoot);
+			server = await startStudio(directory, port, false, fixture.env);
 			await page.goto(gallery);
 			await expect(page.getByLabel("Saved video playback")).toBeVisible();
 			const downloading = page.waitForEvent("download");

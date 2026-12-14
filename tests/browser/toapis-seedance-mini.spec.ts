@@ -101,7 +101,7 @@ async function enterImageAudio(page: Page) {
 	const audio = group.getByRole("textbox", { name: "Audio reference", exact: true });
 	const review = page.getByRole("button", { name: "Review request" });
 	await expect(group.getByRole("textbox")).toHaveCount(2);
-	await expect(group.getByRole("button")).toHaveCount(0);
+	await expect(group.getByRole("button")).toHaveAccessibleName("Attach WAV");
 	await expect(audio).toHaveAccessibleDescription(/WAV or MP3, 2–15 seconds and up to 15 MB/);
 	await image.fill(imageAudioReferences[0].url.replace("https:", "http:"));
 	await audio.fill(` ${imageAudioReferences[1].url} `);
@@ -482,7 +482,7 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 			await expect(page.getByRole("radio", { name: "adaptive", exact: true })).toHaveCount(0);
 		}
 		if (references.length) {
-			await expect(page.locator('input[type="file"]')).toHaveCount(0);
+			await expect(page.locator('input[type="file"]')).toHaveCount(imageAudio ? 1 : 0);
 			await expect(page.getByRole("textbox", { name: "Starting frame" })).toHaveCount(0);
 			await expect(page.getByLabel("Duration (seconds)")).toHaveValue("10");
 			await expect(page.getByRole("radio", { name: "adaptive", exact: true })).toHaveCount(0);

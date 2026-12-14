@@ -8,7 +8,6 @@ import { withSecurityHeaders } from "#lib/server/http/security-headers.ts";
 import { requireSupportedPlatform } from "#lib/server/platform.ts";
 import { requestFailed } from "#lib/server/services/diagnostics/app-events.ts";
 import { localMp4Qualified } from "#lib/server/services/file-edit/mp4-qualification.ts";
-import { localWavQualified } from "#lib/server/services/file-edit/wav-qualification.ts";
 import { ordinaryRequest } from "#lib/server/services/owner/request-limit.ts";
 import type { StudioRuntime } from "#lib/server/services/owner/runtime.ts";
 import { startupHeader } from "#lib/shared/owner/startup.ts";
@@ -91,7 +90,7 @@ const admit: Handle = async ({ event, resolve }) => {
 		request.method === "POST" &&
 		(route.id === "/image/files/[draft]" ||
 			(localMp4Qualified && route.id === "/video/files/[draft]/video") ||
-			(localWavQualified && route.id === "/video/files/[draft]/audio"));
+			route.id === "/video/files/[draft]/audio");
 	const bounded = staging ? request : await ordinaryRequest(request);
 	if (!bounded) return new Response(null, { status: 413, headers });
 	const boundedEvent = bounded === request ? event : { ...event, request: bounded };

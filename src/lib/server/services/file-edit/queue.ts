@@ -102,7 +102,6 @@ import {
 	type VideoReferenceFileRequest,
 } from "./video-frames";
 import { referenceFileDisclosure } from "./video-references";
-import { localWavQualified as releasedLocalWavQualified } from "./wav-qualification";
 
 export type FileQueueOptions = {
 	loadFeeds?: typeof loadStudioPricingFeeds;
@@ -129,8 +128,6 @@ export type FileQueueOptions = {
 	prompts?: PromptClaims;
 	/** Diagnostics' synchronous and nonthrowing event sink. */
 	record?: (event: RecordInput) => void;
-	/** Allows service tests to exercise local WAV while the release gate is held. */
-	localWavQualified?: boolean;
 	localFlashMp4Qualified?: boolean;
 	readMeasuredFlashEvidence?: typeof measuredFlashEvidence;
 	localMp4Qualified?: boolean;
@@ -166,7 +163,6 @@ export async function createFileQueue(
 		referenceDisclosure = referenceFileDisclosure,
 		prompts,
 		record = () => {},
-		localWavQualified = releasedLocalWavQualified,
 		localFlashMp4Qualified = releasedFlashMp4Qualified,
 		readMeasuredFlashEvidence = measuredFlashEvidence,
 		localMp4Qualified = releasedLocalMp4Qualified,
@@ -927,13 +923,9 @@ export async function createFileQueue(
 		},
 		wav: {
 			review: async (scope: FileScope, live: MiniWavRequest) =>
-				!localWavQualified ? invalid : isClosed() ? closing : reviewMiniFile(scope, live),
+				isClosed() ? closing : reviewMiniFile(scope, live),
 			submit: (scope: FileScope, live: MiniWavRequest) =>
-				!localWavQualified
-					? Promise.resolve(invalid)
-					: isClosed()
-						? Promise.resolve(closing)
-						: supervise(submitVideoFile(scope, live)),
+				isClosed() ? Promise.resolve(closing) : supervise(submitVideoFile(scope, live)),
 		},
 		...lifecycle,
 	};

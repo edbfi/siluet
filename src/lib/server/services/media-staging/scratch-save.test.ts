@@ -223,6 +223,7 @@ test("the guarded stage handler waits for preparation after receiving and rolls 
 				headers: {
 					"content-type": "application/octet-stream",
 					"content-length": String(bytes.length),
+					[stageGenerationHeader]: "1",
 				},
 				body: bytes,
 				signal: requestAbort.signal,

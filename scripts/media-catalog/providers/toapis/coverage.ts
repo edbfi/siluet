@@ -14,8 +14,9 @@ const toapisVideoClasses = [
 	"source video",
 	"image references",
 	"reference video",
-	// G11c Mini public image-and-audio reference. Local WAV stays a B-local item.
+	// G11c covers public image and audio references. W1 and S2 cover the Mini WAV slot.
 	"reference audio",
+	"local audio (WAV)",
 	// G11b Mini Starting frame. The D2 and built-app mini-local-frame tests exercise both formats.
 	"local frames",
 ];

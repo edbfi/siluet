@@ -2811,8 +2811,9 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// Wan 2.2 Fast text leaves A. All four Flux 3.1 keys move from A to C and D.
 	// Poyo.ai Seedance 2.5’s two frame keys move from A to D (1080p and 4k codec holds).
 	// The Official text origin hold also trades C and D for one A, reducing availability.
-	expect(result.tagBlocking).toBe(610);
-	expect(result.blocking).toEqual({ A: 405, B: 11, "B-local": 3, C: 100, D: 91, E: 0 });
+	// W1 and S2 qualify local WAV for the ToAPIs video family.
+	expect(result.tagBlocking).toBe(609);
+	expect(result.blocking).toEqual({ A: 405, B: 11, "B-local": 2, C: 100, D: 91, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -3729,7 +3730,6 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 	test("B-local: each required local-file kind its family has not qualified", () => {
 		// G8c and G11b qualified local frames. Blocking operations keep their individual holds.
 		expect(ofKind(result, "B-local").map((item) => `${item.family}: ${item.class}`)).toEqual([
-			"ToAPIs video: local audio (WAV)",
 			"ToAPIs video: local source video (MP4)",
 			"ToAPIs video: local reference video (MP4)",
 		]);
@@ -3748,7 +3748,7 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 			qualified: qualifiedClasses().filter((name) => name !== localGifClass),
 		});
 		expect(withoutBriaGif.tagBlocking).toBe(result.tagBlocking + 1);
-		expect(withoutBriaGif.blocking).toEqual({ ...result.blocking, "B-local": 4 });
+		expect(withoutBriaGif.blocking).toEqual({ ...result.blocking, "B-local": 3 });
 		expect(
 			withoutBriaGif.tag.filter(
 				(item) =>
@@ -4099,10 +4099,10 @@ test("G11c promotes only Mini's image-and-audio key and keeps its tails, C and D
 	).toMatchObject({ values: "-1, 0", question: 11 });
 	const tag = result.tag.filter(({ key }) => key && isKey(key));
 	expect(tag.map(({ kind }) => kind).sort()).toEqual(["C", "D"]);
-	// The family now qualifies reference audio; local WAV and Poyo.ai's reference audio stay open.
+	// Mini qualifies public reference audio and local WAV. Poyo.ai still needs separate evidence.
 	const classes = result.tag.map((item) => `${item.kind} ${item.family}: ${item.class}`);
 	expect(classes).not.toContain("B ToAPIs video: reference audio");
-	expect(classes).toContain("B-local ToAPIs video: local audio (WAV)");
+	expect(classes).not.toContain("B-local ToAPIs video: local audio (WAV)");
 	expect(classes).toContain("B Poyo.ai video: reference audio");
 	// The other multimodal keys still wait in Phase 3.
 	expect(

@@ -24,7 +24,7 @@ journeys local-images 2 tests/browser/{qwen-webp,bria-gif}.spec.ts
 
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
-mkdir "$scratch"/{seedance,wav,flash}
+mkdir "$scratch"/{seedance,flash}
 
 bun tests/browser/prepare-seedance-fixture-build.ts "$scratch/seedance"
 mode="$(cat "$scratch/seedance/seedance-qualification-mode")"
@@ -37,8 +37,8 @@ esac
 SILUET_SEEDANCE_QUALIFICATION="$mode" SILUET_SEEDANCE_FIXTURE_BUILD="$fixture" \
   journeys seedance 1 tests/browser/catalog-text-to-video.spec.ts --grep 'Seedance (held|fixture)'
 
-bun tests/browser/prepare-wav-fixture-build.ts "$scratch/wav"
-SILUET_WAV_FIXTURE_BUILD="$scratch/wav" journeys wav 1 tests/browser/mini-local-wav.spec.ts
+journeys wav 1 tests/browser/mini-local-wav.spec.ts
+journeys mini-public-wav 1 tests/browser/toapis-seedance-mini.spec.ts --grep "one image and one WAV reference"
 
 bun tests/browser/prepare-flash-edit-fixture-build.ts "$scratch/flash"
 SILUET_FLASH_EDIT_FIXTURE_BUILD="$scratch/flash" journeys flash 1 tests/browser/flash-edit.spec.ts
