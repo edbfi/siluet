@@ -96,6 +96,14 @@ describe("submit outcomes", () => {
 			"error message inside an acknowledgement",
 			reply({ code: 200, data: { task_id: task, error_message: "x" } }),
 		],
+		[
+			"error message beside an acknowledgement",
+			reply({ code: 200, error_message: "submission failed", data: { task_id: task } }),
+		],
+		[
+			"failed status inside an acknowledgement",
+			reply({ code: 200, data: { task_id: task, status: "failed" } }),
+		],
 		["invalid task ID", reply({ code: 200, data: { task_id: "bad id" } })],
 		["429 on HTTP 200", reply(error(429, "rate_limit_error"))],
 		[

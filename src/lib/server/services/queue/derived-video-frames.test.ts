@@ -18,6 +18,7 @@ import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
 import type { CheckFetch } from "../../providers/connection-check";
+import currentManualPins from "../../providers/poyo/review-manuals.json";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
 import { createAutoSave } from "../gallery/auto-save";
 import type { Transport } from "../gallery/download";
@@ -27,6 +28,7 @@ import { contractFrames } from "./contract";
 import {
 	createDerivedVideoQueue,
 	type DerivedVideoOptions,
+	derivedVideoRows,
 	parseDerivedVideoRequest,
 } from "./derived-video";
 import { derivedVideoWording } from "./derived-video/review";
@@ -994,3 +996,207 @@ describe("C1 first-frame Review and Queue", () => {
 		expect(posts).toHaveLength(1);
 	});
 });
+
+test.each(["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"] as const)(
+	"Kling 4.0 signs %s price, frame order and maker limits before one dispatch",
+	async (mode) => {
+		model = "kling-4.0";
+		operation = mode;
+		const poyo = decodePoyoPricingFeed(bundledPoyo);
+		if (!poyo) throw new Error("Missing pricing fixture");
+		now = Date.parse(poyo.confirmedAt);
+		const manualPins: Record<string, string> = { [model]: currentManualPins["kling-4.0"] };
+		runtime = await open({
+			manualPins,
+			feeds: async () => ({ poyo, poyoBasis: bundledPoyoBasis }),
+		});
+		const { queue } = runtime;
+		const text = mode === "text-to-video";
+		const links = text ? undefined : framesFor(mode);
+		const base = createDerivedVideoDraft(row(), "🌅".repeat(26000), links);
+		const options = {
+			...base.options,
+			duration: text ? 30 : 3,
+			...(text && { aspect_ratio: "auto" }),
+		};
+		const raw = {
+			operationKey: keyOf(mode),
+			draft: { ...base, options },
+			count: 1,
+			retryLimit: 0,
+			acceptUnknown: false,
+		};
+		for (const bad of [
+			{ prompt: " " },
+			{ prompt: `${base.prompt}!` },
+			{ references: [startUrl] },
+			...(links
+				? [{ frames: links.slice(1) }, { frames: [...links, startUrl] }]
+				: [{ frames: [startUrl] }]),
+			...[
+				{ duration: 2 },
+				{ duration: 31 },
+				{ dynamic_range: "hdr" },
+				{ resolution: "4k" },
+				{ multi_prompt: [] },
+				{ video_url: endUrl },
+				{ reference_video_urls: [endUrl] },
+				{ kling_elements: [] },
+				...(text
+					? [{ aspect_ratio: "21:9" }]
+					: [{ aspect_ratio: "16:9" }, { resolution: "1080p" }]),
+			].map((changes) => ({ options: { ...options, ...changes } })),
+		]) {
+			const candidate = parseDerivedVideoRequest(
+				{ ...raw, draft: { ...raw.draft, ...bad } },
+				"review",
+			);
+			if (candidate) expect(await queue.review("owner", candidate)).toEqual({ error: "invalid" });
+		}
+		const parsed = parseDerivedVideoRequest(raw, "review");
+		if (!parsed) throw new Error("Missing Review request");
+		const answer = await queue.review("owner", parsed);
+		if (!("token" in answer)) throw new Error(JSON.stringify(answer));
+		expect(answer).toMatchObject({
+			quote: { status: "known", perRequest: text ? "1275" : "85.5" },
+			requiresConsent: false,
+			requiresTerms: true,
+			acceptTerms: false,
+			requiresAcknowledgement: true,
+		});
+		expect(answer.wording.routing).toContain("11,000");
+		for (const word of [
+			"1,920",
+			"2,073,600",
+			"charged",
+			...(text ? ["auto", "16:9"] : ["Kling", "30 MB", "300 px", "2:5", "720p", "link"]),
+		])
+			expect([answer.wording.framing, answer.wording.routing].join(" ")).toContain(word);
+		expect(JSON.stringify(answer)).not.toContain("frame-secret");
+		const click = parseDerivedVideoRequest(
+			{ ...raw, token: answer.token, acknowledgeD4: true, acceptTerms: true },
+			"submit",
+		);
+		if (!click) throw new Error("Invalid click");
+		const { acceptTerms: _unchecked, ...withoutTerms } = click;
+		expect(await queue.submit("owner", withoutTerms)).toEqual({ error: "invalid" });
+		expect(await queue.submit("owner", { ...click, acknowledgeD4: false })).toEqual({
+			error: "invalid",
+		});
+		if (links)
+			expect(
+				await queue.submit("owner", {
+					...click,
+					draft: {
+						...click.draft,
+						frames: links.length === 1 ? [endUrl] : [...links].reverse(),
+					},
+				}),
+			).toEqual({ error: "invalid" });
+		const hash = manualPins[model];
+		for (const pin of [null, "0".repeat(64)]) {
+			if (pin) manualPins[model] = pin;
+			else delete manualPins[model];
+			expect(await queue.submit("owner", click)).toMatchObject({ error: "stale" });
+			const blocked = await queue.review("owner", parsed);
+			if (!("token" in blocked)) throw new Error(JSON.stringify(blocked));
+			expect(await queue.submit("owner", { ...click, token: blocked.token })).toMatchObject({
+				error: "stale",
+			});
+			expect(blocked.blockers).toEqual([expect.stringContaining("Kling 4.0")]);
+		}
+		manualPins[model] = hash;
+		expect(posts).toHaveLength(0);
+		const accepted = await queue.submit("owner", click);
+		if (!("jobId" in accepted)) throw new Error(JSON.stringify(accepted));
+		delete manualPins[model];
+		expect(await queue.submit("owner", withoutTerms)).toEqual({ error: "invalid" });
+		expect(await queue.submit("owner", click)).toEqual(accepted);
+		expect(posts).toEqual([
+			{
+				model,
+				input: {
+					prompt: base.prompt,
+					...options,
+					dynamic_range: "sdr",
+					...(links && { image_urls: links }),
+				},
+			},
+		]);
+		expect(JSON.stringify(await summary(accepted.jobId))).not.toContain("frame-secret");
+		const file = { file_type: "video", file_url: resultUrl };
+		const files = text
+			? [{ file_type: "video" }]
+			: links?.length === 1
+				? [file, file]
+				: [file, { file_type: "image" }];
+		status = () =>
+			Response.json({
+				code: 200,
+				data: { task_id: taskId, status: "finished", credits_amount: 19, files },
+			});
+		now += 10000;
+		await runtime.jobs.refresh(accepted.jobId);
+		await settle();
+		expect(await summary(accepted.jobId)).toMatchObject({
+			state: "completed",
+			library: text ? "failed" : "unsupported",
+			retryable: text,
+			billing: { status: "reported", credits: "19" },
+		});
+		expect(transfers).toBe(0);
+		expect(opened).toEqual([]);
+	},
+);
+
+test.each(["price", "credential", "allOf", "OpenAPI"] as const)(
+	"Kling 4.0 rejects an unclaimed Review when %s changes",
+	async (change) => {
+		model = "kling-4.0";
+		const poyo = decodePoyoPricingFeed(bundledPoyo);
+		if (!poyo) throw new Error("Missing pricing fixture");
+		now = Date.parse(poyo.confirmedAt);
+		let submitting = false;
+		let changed = false;
+		runtime = await open({
+			rows: {
+				...derivedVideoRows,
+				schemas(key) {
+					const schemas = derivedVideoRows.schemas(key);
+					if (!schemas || !changed) return schemas;
+					if (change === "OpenAPI" && schemas.rest)
+						return {
+							...schemas,
+							rest: {
+								...schemas.rest,
+								schema: { ...schemas.rest.schema, additionalProperties: true },
+							},
+						};
+					if (change === "allOf")
+						return {
+							...schemas,
+							catalog: { ...schemas.catalog, schema: { ...schemas.catalog.schema, [change]: [] } },
+						};
+					return schemas;
+				},
+			},
+			feeds: async () => {
+				changed = submitting;
+				return changed && change === "price" ? {} : { poyo, poyoBasis: bundledPoyoBasis };
+			},
+		});
+		const answer = await review();
+		if (!("token" in answer)) throw new Error(JSON.stringify(answer));
+		expect(answer.quote).toMatchObject({ status: "known", perRequest: "142.5" });
+		const click = parseDerivedVideoRequest(
+			{ ...request(answer.token), acceptUnknown: false, acknowledgeD4: true, acceptTerms: true },
+			"submit",
+		);
+		if (!click) throw new Error("Invalid click");
+		if (change === "credential")
+			await providerStore(installation).save("poyo", "fixture-kling-key-2", now + 1, false, 1);
+		submitting = true;
+		expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+		expect([posts.length, reads, transfers]).toEqual([0, 0, 0]);
+	},
+);

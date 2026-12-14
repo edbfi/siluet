@@ -1,0 +1,91 @@
+{
+	"klingModel": {
+		"url": "https://poyo.ai/models/kling-4-0/llms.txt",
+		"sha256": "e4fa8d6e46470ad2683accb52b644a5a37a1177cce627a8d566da91d537828c4",
+		"quotes": [
+			"API model ID: `kling-4.0`",
+			"720p / No video input: 28.5 credits",
+			"1080p / No video input: 42.5 credits",
+			"\"file_type\": \"video\""
+		]
+	},
+	"klingManual": {
+		"url": "https://docs.poyo.ai/api-manual/video-series/kling-4-0.md",
+		"sha256": "1ad2a061eed40744ec4874e58d13b6d6a0795e11e6df4ce1525e31f37d71a193",
+		"quotes": [
+			"Output duration from 3 to 30 seconds.",
+			"`aspect_ratio` applies to text and reference modes.",
+			"starting frame followed by an ending frame",
+			"Up to 10 publicly accessible HTTP or HTTPS image URLs.",
+			"Reference indexes start at 1 and follow the order of the corresponding input array.",
+			"existing `@image_1` and `@video_1` references remain supported.",
+			"the optional starting frame and reference images together can total up to 10 images.",
+			"Starting frames, reference images, reference videos, and subjects combined can total up to 15.",
+			"The supplied media selects the mode automatically.",
+			"When omitted, the ratio adapts to supplied materials, and text-only requests default to `16:9`.",
+			"HDR videos are 10-bit.",
+			"After submission, a `task_id` will be returned."
+		]
+	},
+	"klingAPI": {
+		"url": "https://docs.poyo.ai/api-manual/video-series/kling-4-0.json",
+		"sha256": "e4c011c5cd0b1afb7efa0e636121328c8ca47221e7f18548e18d91b0a9f2fcc8",
+		"quotes": [
+			"\"reference-image\": {",
+			"\"reference_image_urls\": [",
+			"\"resolution\": \"1080p\"",
+			"\"aspect_ratio\": \"16:9\"",
+			"Guide the video with a reference image",
+			"https://example.com/character.png"
+		]
+	},
+	"klingGuide": {
+		"url": "https://kling.ai/document-api/api/usage-guide/kling-4-0.md",
+		"sha256": "cf13c67a267937b3ddc0755380962b2aa3619baeecb20b5b6a8589bec17f389e",
+		"quotes": [
+			"/image-to-video/kling-4.0",
+			"The output video uses the same aspect ratio as the first input image.",
+			"**Last frame**: last_frame",
+			"**First frame**: first_frame"
+		]
+	},
+	"klingFrames": {
+		"url": "https://kling.ai/document-api/api/video/4-0/image-to-video/create-image-to-video.md",
+		"sha256": "f92b7bad0dabcf936fb6eadb686d57cbee8de80242296e2f56bc4869781230fe",
+		"quotes": [
+			"E / 26000 + N / 11000 <= 1",
+			"Image format: .jpg, .jpeg, .png.",
+			"image file cannot exceed 30MB",
+			"should not be less than 300px",
+			"should be between 2:5 and 5:2.",
+			"last_frame`: Keyframe image reference input"
+		]
+	},
+	"klingPrompt": {
+		"url": "https://kling.ai/document-api/api/video/4-0/text-to-video/create-text-to-video.md",
+		"sha256": "1a7cabd580613447a515f9a8fb1a07e4c348e5b9c0d58582accb3b4413f54d62",
+		"quotes": [
+			"E / 26000 + N / 11000 <= 1"
+		]
+	},
+	"klingOmni": {
+		"url": "https://kling.ai/document-api/api/video/4-0/video-omni/create-omni-video.md",
+		"sha256": "d00f1850cb629331f7e16d74ad7de6d08fa0d8d1ad31d71cc4415f6162e75a75",
+		"quotes": [
+			"E / 26000 + N / 11000 <= 1",
+			"Image format: .jpg, .jpeg, .png.",
+			"image file cannot exceed 30MB",
+			"should not be less than 300px",
+			"should be between 2:5 and 5:2.",
+			"last_frame / refer_image"
+		]
+	},
+	"klingStatusQuotes": [
+		"GET https://api.poyo.ai/api/generate/status/{task_id}",
+		"HTTP status code (200 for success)",
+		"Credits charged for the task",
+		"Generated media files (when status is `finished`)",
+		"Direct URL to generated file",
+		"Task failed, error details in `error_message`"
+	]
+}

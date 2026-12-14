@@ -301,7 +301,7 @@ export type ReviewedRule = {
 	/** What the provider does when the optional field is left out, as Review states it. */
 	readonly omitted?: string;
 	/** The documented value the composer starts on where the schemas state no shared default. */
-	readonly preselect?: string;
+	readonly preselect?: string | number;
 };
 
 /** A billed size tier, ordered 1K < 2K < 4K. */

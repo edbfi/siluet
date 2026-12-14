@@ -17,6 +17,7 @@ import {
 } from "../../src/lib/server/providers/poyo/catalog/image/translator";
 import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
 import { videoDispositions } from "../../src/lib/server/providers/poyo/catalog/video/dispositions";
+import { isPoyoKling4 } from "../../src/lib/server/providers/poyo/catalog/video/kling4";
 import {
 	exampleContainerCheckScope,
 	exampleContainerStatement,
@@ -97,6 +98,7 @@ import {
 } from "./holds";
 import { sha256 } from "./project";
 import { happyWanEvidence, happyWanRowReady } from "./providers/poyo/happywan";
+import { kling4Evidence, kling4RowReady, klingEvidenceFor } from "./providers/poyo/kling4";
 import pageReviews from "./sources/page-reviews.json";
 import catalog from "./sources/poyo-ecfa180.json";
 import openapi from "./sources/poyo-openapi-2026-12-14.json";
@@ -294,7 +296,7 @@ export function queueField(
 			// An optional integer is never sent empty, and starts empty.
 			...(optional
 				? { optional: true as const, ...omitted }
-				: { preselect: (resolved ?? minimum ?? null) as Json }),
+				: { preselect: (option.preselect ?? resolved ?? minimum ?? null) as Json }),
 		};
 	}
 	let values = (offered.values ?? []) as Json[];
@@ -361,7 +363,8 @@ function startingCell(cells: OfferedCells, fields: readonly QueueField[]) {
  * A video row's Save limit: the documented maximum duration and the words that state it, or a
  * reviewed measured limit and how it was measured where the row has no duration field.
  */
-function saveLimit(row: DerivedRow, operation: QueueOperation): QueueSave | undefined {
+function saveLimit(row: DerivedRow, key: QueueKey): QueueSave | undefined {
+	const { operation } = key;
 	const seconds = saveSeconds(row, operation);
 	if (seconds === null) {
 		const measured = measuredSave(row, operation);
@@ -375,7 +378,9 @@ function saveLimit(row: DerivedRow, operation: QueueOperation): QueueSave | unde
 			(!rule.operations || rule.operations.includes(operation)),
 	);
 	const declared = (rowSchemas(row).catalog.schema.properties as Record<string, Schema>).duration;
-	const quote = typed?.quote ?? (declared?.description as string | undefined) ?? "";
+	const quote = isPoyoKling4(key)
+		? kling4Evidence.manual.quotes[0]
+		: (typed?.quote ?? (declared?.description as string | undefined) ?? "");
 	return { seconds, basis: "provider" as const, quote };
 }
 
@@ -747,6 +752,9 @@ function buildQueueRow(
 		operation,
 	});
 	if (happy && !happyWanRowReady(row, operation)) return "HappyWan generation evidence is stale";
+	const key: QueueKey = { provider: "poyo", model: row.model, route, operation };
+	const kling = isPoyoKling4(key);
+	if (kling && !kling4RowReady(row, operation)) return "Kling 4.0 generation evidence changed";
 	const orderedSet = operation === klingSetKey.operation;
 	if (
 		orderedSet &&
@@ -828,7 +836,9 @@ function buildQueueRow(
 				return_last_frame: false,
 				reference_task_type: operation === "reference-to-video" ? "reference" : "auto",
 			}
-		: {};
+		: kling
+			? { dynamic_range: "sdr" }
+			: {};
 	const configurable = sent.filter((option) => !Object.hasOwn(fixed, option.field));
 	const unqualified = configurable
 		.map((option) =>
@@ -858,14 +868,16 @@ function buildQueueRow(
 	// caps holds with the envelope.
 	if (cells && !cells.offered.length) return "no offered cell";
 	if (cells?.fields.length) {
-		const start = happy
-			? { resolution: "1080p", aspect_ratio: "16:9" }
-			: startingCell(cells, fields);
+		// Poyo.ai defaults references to auto. Siluet chooses 16:9 explicitly for Kling.
+		const start =
+			happy || (kling && operation === "reference-to-video")
+				? { resolution: "1080p", aspect_ratio: "16:9" }
+				: startingCell(cells, fields);
 		for (const item of fields)
 			if (cells.fields.includes(item.wire))
 				Object.assign(item, { preselect: start[item.wire] as Json });
 	}
-	const save = video ? saveLimit(row, operation) : undefined;
+	const save = video ? saveLimit(row, key) : undefined;
 	if (video && !save) return "no Save bound";
 	// A lifted example-output hold: Review says what the documentation and checks show instead.
 	const lifted = video ? liftedExample(row, operation) : undefined;
@@ -973,7 +985,6 @@ function buildQueueRow(
 		fields[index] = target;
 	}
 	const formatField = fields.find((item) => item.wire === "output_format");
-	const key: QueueKey = { provider: "poyo", model: row.model, route, operation };
 	const expected = orderedSet ? "png" : row.expected?.[operation];
 	// A size field states the tier its operation's form bills it at (decision 4).
 	const tiered = priceFormFor(row.model, operation)?.tier;
@@ -1019,7 +1030,13 @@ function buildQueueRow(
 		...contract,
 		contract: sha256(
 			canonicalJson(
-				happy ? { contract, happyWanEvidence } : translating ? { contract, translator } : contract,
+				happy
+					? { contract, happyWanEvidence }
+					: kling
+						? { contract, evidence: klingEvidenceFor(operation) }
+						: translating
+							? { contract, translator }
+							: contract,
 			),
 		),
 	};

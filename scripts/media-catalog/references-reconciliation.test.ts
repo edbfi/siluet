@@ -17,7 +17,7 @@ const keys = Object.fromEntries(
 const covered = ["contract-covered", "Queue-eligible through the family's verified adapter", null];
 const frame = ["unknown", "Poyo.ai does not document this model's video frame size", 11];
 
-test("the 19 queueing reference keys: H3 Max and Wan 3.0 verified and 17 contract-covered", () => {
+test("the 20 queueing reference keys: H3 Max and Wan 3.0 verified and 18 contract-covered", () => {
 	expect(keys["h3-max"]).toEqual(["verified", "shipped operation", null]);
 	expect(keys["wan3.0-reference-to-video"]).toEqual(["verified", "shipped operation", null]);
 	for (const model of [
@@ -31,6 +31,7 @@ test("the 19 queueing reference keys: H3 Max and Wan 3.0 verified and 17 contrac
 		"wan2.7-reference-to-video",
 		"gemini-omni-1.1-flash",
 		"gemini-omni-1.2-flash",
+		"kling-4.0",
 		"kling-4.0-flash",
 		"magi-2",
 		"seedance-2.5-flash",
@@ -44,7 +45,7 @@ test("the 19 queueing reference keys: H3 Max and Wan 3.0 verified and 17 contrac
 		expect([model, keys[model]]).toEqual([model, covered]);
 });
 
-test("the 9 Review-only reference keys, each with its reason, and one retired", () => {
+test("the 8 Review-only reference keys, each with its reason, and one retired", () => {
 	expect({
 		// Frame hold: no tier, or a tier over the cap, and model pages that return 404 (W, q11).
 		"hailuo-03": keys["hailuo-03"],
@@ -75,9 +76,6 @@ test("the 9 Review-only reference keys, each with its reason, and one retired", 
 		"veo3.1-quality-official": frame,
 		"vidu-q4": ["unknown", "Poyo.ai's example output for this model names no file", 11],
 	});
-	// Its row schema keeps Kling 4.0 pending (R).
-	expect(keys["kling-4.0"]?.[0]).toBe("pending");
-	expect(keys["kling-4.0"]?.[1]).toContain("schema uses oneOf in allOf");
 	// Veo 3.1 Fast's, held on its frame until its retirement (2026-12-10), is provider unsupported.
 	expect(keys["veo3.1-fast"]).toEqual([
 		"unsupported",
@@ -100,7 +98,7 @@ test("the spec marks G8b delivered and records G8d after it", () => {
 	);
 });
 
-test("G8d leaves eighteen URL-only admissions and closes one family-level local item", () => {
+test("G8d leaves nineteen URL-only admissions and closes one family-level local item", () => {
 	expect(poyoLinkOnlyVideoReferences(result.items)).toEqual([
 		"flux-3.1/reference-to-video",
 		"gemini-omni-1.1-flash",
@@ -110,6 +108,7 @@ test("G8d leaves eighteen URL-only admissions and closes one family-level local 
 		"happy-horse-1.1",
 		"happywan",
 		"happywan-prime",
+		"kling-4.0",
 		"kling-4.0-flash",
 		"magi-2",
 		"seedance-2",

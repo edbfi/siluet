@@ -1,5 +1,16 @@
 import type { ConstructDisposition } from "../../../../../shared/media-catalog/schema";
-import { ff, frames, gemini12, klingFlash, ltxFast, r2v, text } from "./schemas";
+import {
+	ff,
+	flf,
+	frames,
+	gemini12,
+	kling4Schemas,
+	klingFlash,
+	klingGeneration,
+	ltxFast,
+	r2v,
+	text,
+} from "./schemas";
 
 /**
  * `x-server-validation` read for text-to-video on the four rows that carry it: each key, and
@@ -36,6 +47,54 @@ const referencePriority = {
 };
 const referenceMedia = (reason: string) => ({ applies: false, reason });
 export const videoDispositions: readonly ConstructDisposition[] = [
+	...klingGeneration.map((operation): ConstructDisposition => {
+		const frame = operation === ff || operation === flf;
+		const refs = operation === r2v;
+		return {
+			id: `kling-4.0-server-validation-${operation}`,
+			models: ["kling-4.0"],
+			source: "catalog",
+			schemaSha256: kling4Schemas.catalog,
+			construct: "x-server-validation",
+			operations: [operation],
+			effects: {
+				unsupported_fields: frame ? frameFields : refs ? referenceFields : unsupported,
+				mode_priority: frame ? framePriority : refs ? referencePriority : priority,
+				dynamic_range: {
+					applies: true,
+					reason: "Siluet sends SDR only.",
+					quote: "Case-insensitive sdr or hdr",
+				},
+				billing_duration: {
+					applies: true,
+					reason: "No video input or editing. Bill only the requested duration.",
+					quote: "duration without video input",
+				},
+				multi_prompt: media("Siluet sends a single prompt without shots."),
+				video_duration: media("Siluet sends no source, subject or reference videos."),
+				image_count:
+					frame || refs
+						? {
+								applies: true,
+								reason: refs
+									? "At most ten reference images, without a starting frame or subjects."
+									: "Only the start counts. No references.",
+								quote: "must total at most 10 images",
+							}
+						: media("Text mode has no images."),
+				reference_assets:
+					frame || refs
+						? {
+								applies: true,
+								reason: refs
+									? "At most ten reference images, without a starting frame or subjects."
+									: "Only the start counts. No references or subjects.",
+								quote: "must total at most 15 assets",
+							}
+						: media("Text mode has no assets."),
+			},
+		};
+	}),
 	...(
 		[
 			["ltx-2.5-fast", ltxFast],
@@ -244,6 +303,12 @@ export const videoDispositions: readonly ConstructDisposition[] = [
 
 /** Where a disposition's billing quote stands in its row's catalog entry, by disposition. */
 export const dispositionBilling: Readonly<Record<string, readonly string[]>> = {
+	...Object.fromEntries(
+		klingGeneration.map((operation) => [
+			`kling-4.0-server-validation-${operation}`,
+			["parameters", "billed_seconds"],
+		]),
+	),
 	"kling-4.0-flash-server-validation-text": ["parameters", "billed_seconds"],
 	"kling-4.0-flash-server-validation-frames": ["parameters", "billed_seconds"],
 	"kling-4.0-flash-server-validation-references": ["parameters", "billed_seconds"],

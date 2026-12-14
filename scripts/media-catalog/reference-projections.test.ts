@@ -19,6 +19,7 @@ const others = <Row extends { key: { model: string; operation: string } }>(rows:
 	rows.filter(
 		({ key }) =>
 			key.operation !== "reference-to-video" &&
+			key.model !== "kling-4.0" &&
 			!["happywan", "happywan-prime"].includes(key.model) &&
 			!(key.model === "seedance-2.5" && key.operation.endsWith("frame-to-video")) &&
 			!(
@@ -57,6 +58,7 @@ const queued = [
 	"flux-3.1/reference-to-video",
 	"gemini-omni-1.1-flash",
 	"gemini-omni-1.2-flash",
+	"kling-4.0",
 	"kling-4.0-flash",
 	"magi-2",
 	"seedance-2.5-flash",

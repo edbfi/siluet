@@ -974,3 +974,131 @@ describe("zero POSTs for every request H3 Max's references refuse", () => {
 		expect(posts).toEqual([]);
 	});
 });
+
+test.each([1, 10])(
+	"Kling 4.0 signs and replays %i ordered public images without retaining links",
+	async (count) => {
+		const model = "kling-4.0";
+		const operationKey = { ...key, model };
+		const composer = composerRowFor(operationKey);
+		if (!composer) throw new Error("Missing Kling reference composer");
+		const links = Array.from({ length: count }, (_, i) => references[i % 2]);
+		const text = "Use @Image1 and @image_1 together";
+		const draft = createDerivedVideoDraft(
+			composer,
+			text,
+			undefined,
+			links.map((link) => ` ${link} `),
+		);
+		expect(draft.options).toEqual({ duration: 5, resolution: "1080p", aspect_ratio: "16:9" });
+		const value = { draft, operationKey, count: 1, retryLimit: 0, acceptUnknown: false };
+		now = Date.parse(poyo.confirmedAt);
+		runtime = await open(count === 10);
+		const { queue } = runtime;
+		for (const change of [
+			{ references: [] },
+			{ references: [...Array(11).fill(links[0])] },
+			{ references: [{ file: "local" }] },
+			{ references: ["file:///tmp/image.png"] },
+			{ references: [null] },
+			{ frames: [links[0]] },
+			{ referenceVideo: links[0] },
+			...[
+				{ aspect_ratio: "auto" },
+				{ resolution: "720p", aspect_ratio: "auto" },
+				{ aspect_ratio: "21:9" },
+				{ duration: null },
+				{ callback_url: links[0] },
+				{ image_urls: links },
+				{ enable_safety_checker: false },
+			].map((overrides) => ({ options: { ...draft.options, ...overrides } })),
+		]) {
+			const candidate = parseDerivedVideoRequest(
+				{ ...value, draft: { ...draft, ...change } },
+				"review",
+			);
+			if (candidate) expect(await queue.review("owner", candidate)).toEqual({ error: "invalid" });
+		}
+		const review = await queue.review("owner", parse(value, "review"));
+		if (!("token" in review)) throw new Error(JSON.stringify(review));
+		expect(review).toMatchObject({
+			quote: count === 10 ? { status: "known", perRequest: "212.5" } : { status: "unknown" },
+			requiresConsent: count === 1,
+			requiresAcknowledgement: true,
+			references: links.map((link, i) => `Reference image ${i + 1} · ${new URL(link).hostname}`),
+			preview: {
+				input: {
+					reference_image_urls: links.map((_, i) => `[Reference image ${i + 1} URL hidden]`),
+				},
+			},
+		});
+		const signed = statements(review.wording).join(" ");
+		for (const part of [
+			"1080p",
+			"16:9",
+			"5 seconds",
+			"SDR",
+			`@Image${count}`,
+			"30 MB",
+			"300 px",
+			"2:5",
+			"11,000",
+			"charged",
+		])
+			expect(signed).toContain(part);
+		expect(JSON.stringify(review)).not.toContain("signed-reference-sentinel");
+		const click = parse(
+			{
+				...value,
+				token: review.token,
+				acceptUnknown: count === 1,
+				...(count === 10 && { acceptTerms: true }),
+				acknowledgeD4: true,
+			},
+			"submit",
+		);
+		for (const altered of [
+			{ ...click, acknowledgeD4: false },
+			...(count === 1
+				? [{ ...click, acceptUnknown: false }]
+				: [
+						{ ...click, acceptTerms: false },
+						{ ...click, draft: { ...draft, references: [...links].reverse() } },
+					]),
+			{ ...click, draft: { ...draft, references: [`${links[0]}-edit`, ...links.slice(1)] } },
+		])
+			expect(await queue.submit("owner", altered)).toEqual({ error: "invalid" });
+		expect(posts).toEqual([]);
+		const claim = await queue.submit("owner", click);
+		if (!("jobId" in claim)) throw new Error(JSON.stringify(claim));
+		const stored = await installation.use((db) =>
+			db.get<{ video_terms: string; contract: string }>(
+				sql`SELECT video_terms,contract FROM image_job WHERE id=${claim.jobId}`,
+			),
+		);
+		expect(contractReferences(stored?.contract ?? null)).toBe(count);
+		expect(JSON.parse(stored?.video_terms ?? "[]")).toEqual(statements(review.wording));
+		await runtime.close();
+		await installation.close();
+		installation = await openRuntimeInstallation(directory);
+		runtime = await open(false, true);
+		expect(await runtime.queue.submit("owner", click)).toEqual(claim);
+		const job = await summary(claim.jobId);
+		expect(job?.references).toEqual(links.map((_, i) => `Reference image ${i + 1}`));
+		expect(JSON.stringify({ stored, job })).not.toMatch(
+			/images\.example|media\.example|signed-reference-sentinel/,
+		);
+		expect(posts).toEqual([
+			{
+				model,
+				input: {
+					prompt: text,
+					...draft.options,
+					dynamic_range: "sdr",
+					reference_image_urls: links,
+				},
+			},
+		]);
+		expect(transfers).toBe(0);
+	},
+);

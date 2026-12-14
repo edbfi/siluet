@@ -117,6 +117,7 @@ const unchangedImage: Record<string, string> = {
 
 /** The video rows whose start G16 moves (plan §1). */
 const changedVideo: Record<string, Record<string, [Json, Json]>> = {
+	"kling-4.0 text-to-video": { resolution: ["720p", "1080p"] },
 	"flux-3-max/text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 	"flux-3/text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 	"flux-3.1-fast/text-to-video text-to-video": {
@@ -177,8 +178,11 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	"wan3.0-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 };
 
-/** The 62 video rows G16 leaves, with the reason (plan §1). */
+/** The 65 video rows G16 leaves, with the reason (plan §1). */
 const unchangedVideo: Record<string, string> = {
+	"kling-4.0 reference-to-video": "explicitly starts at 1080p 16:9",
+	"kling-4.0 first-frame-to-video": "720p is the only qualified tier",
+	"kling-4.0 first-and-last-frame-to-video": "720p is the only qualified tier",
 	...Object.fromEntries(
 		["happywan", "happywan-prime"].flatMap((model) =>
 			[
@@ -407,10 +411,10 @@ describe("G16 T4: video rows start on their largest offered tier", () => {
 	// Seedance 1.5 Pro's three rows, which moved from 480p to 1080p, left at its retirement (31c3c39).
 	// Veo 3.1 Fast's and Quality's text rows, which moved from 720p to 1080p, and their first and last
 	// frames, which stayed, left at theirs (2026-12-10).
-	test("exactly the 43 listed video rows change, each as listed; the 62 others keep their start", () => {
-		expect(video).toHaveLength(105);
-		expect(Object.keys(changedVideo)).toHaveLength(43);
-		expect(Object.keys(unchangedVideo)).toHaveLength(62);
+	test("exactly the 44 listed video rows change, each as listed; the 65 others keep their start", () => {
+		expect(video).toHaveLength(109);
+		expect(Object.keys(changedVideo)).toHaveLength(44);
+		expect(Object.keys(unchangedVideo)).toHaveLength(65);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);

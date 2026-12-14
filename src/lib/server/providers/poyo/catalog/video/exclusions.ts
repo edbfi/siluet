@@ -5,8 +5,10 @@ import {
 	hailuo02,
 	happyHorse,
 	happyHorse11,
+	kling4Schemas,
 	kling30,
 	klingFlash,
+	klingGeneration,
 	magi2,
 	pixverse,
 	r2v,
@@ -71,13 +73,18 @@ export const videoExclusions: readonly ReviewedFieldExclusion[] = [
 			"image_urls",
 		),
 	]),
-	exclusion(
-		"kling-4.0",
-		"kling_elements",
-		"cc88ed1db96333ec4fe3061f3a4298184dd67bc6c6dc5f4866f23e8d78bbc276",
-		"non-empty references or subjects",
-		null,
-	),
+	...klingGeneration
+		.filter((mode) => mode !== r2v)
+		.map((operation) =>
+			exclusion(
+				"kling-4.0",
+				"kling_elements",
+				kling4Schemas.catalog,
+				"non-empty references or subjects",
+				null,
+				operation,
+			),
+		),
 	...["hailuo-02", "hailuo-02-pro"].map((model) =>
 		exclusion(model, "resolution", hailuo02, "(hailuo-02 image-to-video only)"),
 	),
@@ -103,7 +110,7 @@ function frameExclusions(): ReviewedFieldExclusion[] {
 		...on(
 			"kling-4.0",
 			"aspect_ratio",
-			"cc88ed1db96333ec4fe3061f3a4298184dd67bc6c6dc5f4866f23e8d78bbc276",
+			kling4Schemas.catalog,
 			"Unsupported for first/last-frame generation and editing.",
 		),
 		...on(

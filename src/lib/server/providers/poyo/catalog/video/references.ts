@@ -4,7 +4,8 @@ import {
 } from "../../../../../shared/media-catalog/poyo-happywan";
 import type { ReferenceNote } from "../references";
 import { happyWanManual } from "./happywan";
-import { magi2, seedance2 } from "./schemas";
+import { kling4Manual } from "./kling4";
+import { kling4Schemas, magi2, seedance2 } from "./schemas";
 
 // Reviewed reference notes for the Poyo.ai video reference modes (G8b; catalog engine spec,
 // "References"). The engine reads no wire name as a role: each row's reference input is
@@ -148,15 +149,14 @@ export const videoReferenceNotes: readonly ReferenceNote[] = [
 		"997dc360e2a13661ec4cfd9810b28465e96ab91cf2d60104f5782256009151f1",
 		"Reference images for reference-to-video.",
 	),
-	note(
-		"kling-4.0",
-		"cc88ed1db96333ec4fe3061f3a4298184dd67bc6c6dc5f4866f23e8d78bbc276",
-		klingOrder,
-		{
-			order: true,
-			hint: atImage,
+	note("kling-4.0", kling4Schemas.catalog, klingOrder, {
+		page: {
+			...kling4Manual,
+			quote: "Reference indexes start at 1 and follow the order of the corresponding input array.",
 		},
-	),
+		order: true,
+		hint: atImage,
+	}),
 	note(
 		"kling-4.0-flash",
 		"166d00d3f049e709803836134ac8ff379d845061f88dab5a85c17dd53927f39a",

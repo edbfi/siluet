@@ -97,6 +97,7 @@ const firstFrameGuidance = new Map(
 		model,
 		{
 			hold: framing.hold,
+			kling4: framing.kling4,
 			reviewDetail: framing.source
 				? `${firstFrameBasis(framing)} Siluet has a starting-frame range at ${framing.tiers.join(" and ")}.`
 				: undefined,

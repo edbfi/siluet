@@ -5,6 +5,7 @@ import {
 } from "../../../../../shared/media-catalog/poyo-happywan";
 import type { Body, ReviewedRule } from "../../../../../shared/media-catalog/schema";
 import { happyHorsePromptLimit } from "../../../../../shared/video-studio/prompt-limit";
+import { kling4Rules } from "./kling4";
 import {
 	ff,
 	flf,
@@ -70,6 +71,7 @@ const optionalPrompt = (
 });
 
 export const videoRules: readonly ReviewedRule[] = [
+	...kling4Rules,
 	...sources.flatMap((source): ReviewedRule[] => [
 		{
 			id: `happywan-generation-duration-${source}`,

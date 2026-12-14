@@ -8,6 +8,7 @@ import { expect, type Page } from "@playwright/test";
 import { sql } from "drizzle-orm";
 import sharp from "sharp";
 import { openInstallation } from "../../src/lib/server/db/installation";
+import { bundledPricingHome } from "../fixtures/derived-pricing";
 import { exifOrientation } from "../fixtures/local-image";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
@@ -1014,6 +1015,110 @@ test("C1 keeps five first-frame keys in Review with their own reasons", async ({
 	} finally {
 		await server?.stop();
 		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("Kling 4.0 reviews text, checks a local end beside a public start and saves one clip", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	const directory = await createOwnerDirectory();
+	const pricing = await bundledPricingHome();
+	const sent: unknown[] = [];
+	const uploads: File[] = [];
+	const fixture = poyoFixtures(h3MaxShape(), sent, uploads);
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, { ...fixture.env, XDG_CACHE_HOME: pricing });
+		const { origin } = server.origin;
+		await signInWithPoyo(page, server);
+		const prompt = "A lantern drifts away";
+		const select = async (mode: string) => {
+			await page.goto(`${origin}/video`);
+			await page.getByLabel("Video model and provider").selectOption("kling-4.0");
+			await page.getByRole("radio", { name: mode }).check();
+			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+		};
+		const check = page.getByRole("button", { name: "Review request" });
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		await select("Text to video");
+		await expect(page.getByRole("radio", { name: "Guide with reference images" })).toBeVisible();
+		const response = page.waitForResponse(
+			(response) => new URL(response.url()).pathname === "/video/review",
+		);
+		await check.press("Enter");
+		const reviewed = await (await response).json();
+		expect(reviewed.quote).toMatchObject({ status: "known", perRequest: "212.5" });
+		expect(reviewed.preview.input).toMatchObject({
+			duration: 5,
+			aspect_ratio: "16:9",
+			resolution: "1080p",
+			dynamic_range: "sdr",
+		});
+		expect(reviewed.preview.input).not.toHaveProperty("enable_safety_checker");
+		await expect(review).toContainText("other characters / 11,000");
+		await expect(review).toContainText("5 seconds · SDR");
+		await expect(review).toContainText("Selected output · 1080p · 16:9");
+		await expect(review).toContainText("still charged");
+		await select("Animate a still");
+		await page.getByRole("textbox", { name: "Starting frame" }).fill(start);
+		await check.press("Enter");
+		await expect(review).toContainText("One starting frame.");
+		await expect(review).toContainText("Selected output · 720p");
+		await expect(review).toContainText("142.5");
+		await select("Guide with reference images");
+		await page
+			.getByRole("textbox", { name: "Reference image 1 · prompt name @Image1" })
+			.fill(start);
+		await check.press("Enter");
+		await expect(review).toContainText("1080p · 16:9 · 1 reference image");
+		await expect(review).toContainText("212.5");
+		await expect(review).toContainText("@Image1");
+		await expect(review).not.toContainText("start-sentinel");
+		await select("First and last frame");
+		await expect(
+			page.getByText(/Kling says the starting frame sets.*Poyo.ai documents/),
+		).toBeVisible();
+		await expect(page.getByRole("group", { name: "Aspect ratio" })).toHaveCount(0);
+		await page.getByRole("textbox", { name: "Starting frame" }).fill(start);
+		await chooseFrame(page, "Ending frame", await frameJpeg("rotated.jpg", 751, 299, true));
+		await expect(page.getByText("Cleaned copy ready.")).toBeVisible();
+		await check.press("Enter");
+		await expect(review).toContainText("Two frames, starting frame first and ending frame second.");
+		await expect(review).toContainText("Ending frame 299 × 751 px");
+		await expect(review).toContainText("at least 300 px");
+		await expect(review).toContainText("142.5");
+		await expect(review.getByRole("checkbox")).toHaveCount(2);
+		const queue = review.getByRole("button", { name: "Queue 1 request" });
+		await review.getByRole("checkbox", { name: videoEstimateConsent }).check();
+		await expect(queue).toBeDisabled();
+		await review.getByRole("checkbox", { name: /no enable_safety_checker field/ }).check();
+		expect([uploads.length, sent.length]).toEqual([0, 0]);
+		await queue.press("Enter");
+		await viewQueuedJob(page);
+		const saved = page.getByRole("link", { name: "Open saved video" });
+		await expect(saved).toBeVisible({ timeout: 25_000 });
+		fixture.goOffline();
+		await saved.press("Enter");
+		await expect(await loadSavedVideo(page)).toBeVisible();
+		expect(uploads).toHaveLength(1);
+		expect(sent).toEqual([
+			{
+				model: "kling-4.0",
+				input: {
+					duration: 5,
+					resolution: "720p",
+					dynamic_range: "sdr",
+					prompt,
+					image_urls: [start, hostedFrame(1)],
+				},
+			},
+		]);
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(pricing, { recursive: true, force: true });
 		await rm(directory, { recursive: true, force: true });
 	}
 });

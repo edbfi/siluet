@@ -3,6 +3,7 @@ import type { StagedMediaDescriptor } from "../../../../shared/media-staging/des
 import { type InventoryKey, modelAccessAt } from "../../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../../shared/providers/toapis-origin";
 import { inventoryAccess } from "../../../db/inventory-store";
+import { isPoyoKling4 } from "../../../providers/poyo/catalog/video/kling4";
 import { measuredFlashEvidence } from "../../../providers/toapis/flash-edit";
 import { toapisVideoUploadUrl } from "../../../providers/toapis/upload";
 import { type PoyoVideoAccess, poyoAccessQuery } from "../../providers/video-access";
@@ -42,7 +43,7 @@ import {
 import { referenceFileDisclosure } from "../video-references";
 import { frameIntent, frameSubmission, resolveVideoFile } from "./poyo/request";
 import { frameReviewPreview, renewFrames } from "./poyo/review";
-import { poyoReviewTerms, videoBlockers } from "./poyo/terms";
+import { poyoReviewTerms } from "./poyo/terms";
 import { type VideoFileRequest, videoFilePrefix, videoReviewTokens } from "./review-token";
 import {
 	type MiniFileRequest,
@@ -102,7 +103,7 @@ export function createVideoFileQueue(
 		readMeasuredFlashEvidence,
 	);
 	const miniFileTerms = miniReviewTerms(mac, now, videoWording, batches);
-	const { localVideoWording, videoTermsFor, frameTermsNow } = poyoReviewTerms(
+	const { localVideoWording, videoTermsFor, frameTermsNow, videoBlockers } = poyoReviewTerms(
 		mac,
 		now,
 		videoWording,
@@ -207,6 +208,12 @@ export function createVideoFileQueue(
 						return shape ? { refused: shape } : { record };
 					},
 					termsNow(revision, feeds, setting, modes, record) {
+						// The feed lookup can cross a catalog withdrawal or schema change.
+						if (
+							isPoyoKling4(live.key) &&
+							resolveVideoFile(live, videoRows)?.row.contract !== row.contract
+						)
+							return null;
 						return frameTermsNow(live, resolved, revision, feeds, setting, modes, record);
 					},
 				},
@@ -247,7 +254,15 @@ export function createVideoFileQueue(
 		const renewed = renewFrames(live, resolved, tier, result.reviewed, scope.pending);
 		if ("error" in renewed) return renewed;
 		const { reviewed, frame, pendingFrame } = renewed;
-		const bound = localVideoWording(row, body, frame, pendingFrame);
+		const bound = localVideoWording(
+			row,
+			body,
+			frame,
+			pendingFrame,
+			live,
+			result.reviewed,
+			scope.pending?.handles,
+		);
 		const blockers = videoBlockers(row, body, record);
 		const terms = videoTermsFor(
 			reviewed,

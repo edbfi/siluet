@@ -798,10 +798,13 @@ test("derived rows record constructs, contradictions and unknowns, and nothing q
 	expect(option("kling-4.0", "dynamic_range")?.gap?.question).not.toBe(7);
 	for (const model of ["kling-4.0", "seedance-2.5"])
 		expect(option(model, "resolution")?.disputed).toBeUndefined();
-	expect(rows.find((row) => row.model === "kling-4.0")?.pending).toEqual([
-		// ec73207 adds `dynamic_range: const hdr` in an `allOf` branch.
-		"schema uses oneOf in allOf, items in allOf, const in allOf, x-server-validation",
-	]);
+	const kling = rows.find((row) => row.model === "kling-4.0");
+	expect(kling?.pending).toEqual([]);
+	const held = ["schema uses oneOf in allOf, items in allOf, const in allOf, x-server-validation"];
+	expect(kling?.operationPending).toEqual({
+		"video-edit": held,
+		"multi-shot-video-generation": held,
+	});
 	expect(rows.find((row) => row.model === "vidu-q4")?.pending).toEqual([]);
 	expect(JSON.stringify(rows)).not.toMatch(/"queue"|"eligible"/);
 });

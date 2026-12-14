@@ -129,6 +129,7 @@ const projected = [
 	"kling-3.0-turbo/standard",
 	"kling-3.0/pro",
 	"kling-3.0/standard",
+	"kling-4.0",
 	"kling-4.0-flash",
 	"kling-o3/pro",
 	"kling-o3/standard",

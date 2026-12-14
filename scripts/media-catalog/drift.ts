@@ -24,6 +24,7 @@ import type { Baseline, Mirror, WatchedPage } from "./drift/sources";
 import { firstFrameSourcePages } from "./first-frame-evidence";
 import { catalogDrift } from "./providers/poyo/catalog-drift";
 import { frameSourcePages } from "./providers/poyo/frame-sources";
+import { klingEvidenceProblem } from "./providers/poyo/kling4";
 import { openApiDrift } from "./providers/poyo/openapi-drift";
 import { modelPageProblems } from "./providers/poyo/page-checks";
 import { repinCheck } from "./providers/poyo/repin";
@@ -95,6 +96,13 @@ function pageFindings(page: WatchedPage, read: Mirror) {
 	const { source, text, findings } = comparison;
 	if (page.klingEvidence) findings.push(...klingGuideFindings(page.klingEvidence, comparison));
 	if (text === undefined) return findings;
+	if (klingEvidenceProblem(page.url, text))
+		findings.push({
+			source,
+			change: "changed",
+			subject: page.url,
+			detail: "Kling 4.0 evidence quote missing",
+		});
 	if (page.kind === "poyo-model")
 		for (const detail of modelPageProblems(page, text))
 			findings.push({ source, change: "changed", subject: page.url, detail });

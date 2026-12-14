@@ -210,12 +210,12 @@ test("the tag-blocking count matches the ledger", () => {
 			["h3-max-turbo", "contract-covered"],
 			["h3-max-turbo", "contract-covered"],
 			["wan2.5-image-to-video", "pending"],
-			// Kling 1.6's number class and Kling 4.0's schema keep their keys pending (R), not held.
+			// Kling 1.6's number class remains pending. Kling 4.0 covers both frame keys.
 			["kling-1.6/pro", "pending"],
 			["kling-1.6/pro", "pending"],
 			["kling-1.6/standard", "pending"],
-			["kling-4.0", "pending"],
-			["kling-4.0", "pending"],
+			["kling-4.0", "contract-covered"],
+			["kling-4.0", "contract-covered"],
 			// HappyWan queues public frames with a positive duration.
 			["happywan", "contract-covered"],
 			["happywan", "contract-covered"],
@@ -811,6 +811,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			4 + // Vidu Q3 frame seed bounds are unstated.
 			3 - // Kling v2.6 and v3 negative prompts remain under question 6.
 			2 + // G5 covers source and target languages.
+			18 + // Kling 4.0 includes held automatic framing and HDR combinations.
 			24, // HappyWan holds adaptive across three tiers on eight Poyo.ai keys.
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
@@ -949,7 +950,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 - // Four Kling frame keys leave pending and six metadata options join.
 			5 - // Layerize covers one key and four options.
 			1 - // G5 covers translation.
-			68, // Eight Poyo.ai HappyWan operations and their pending options.
+			68 + // Eight Poyo.ai HappyWan operations and their pending options.
+			11, // Kling 4.0 adds 15 pending options and clears four pending keys.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -1066,7 +1068,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			11 - // Kling replaces four pending keys with six tier holds and nine metadata gaps.
 			5 - // Layerize covers one key and four options.
 			3 - // G5 covers translation and both language fields.
-			4, // Poyo.ai replaces 68 pending items with 40 envelope and 24 adaptive holds.
+			4 + // Poyo.ai replaces 68 pending items with 40 envelope and 24 adaptive holds.
+			29, // Kling 4.0 adds 11 net pending and 18 unknown items.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1685,7 +1688,7 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// notes, and Kling O3 4K's reference key, pending on no offered cell (+3).
 	// Four ToAPIs Nano Banana 3 keys become contract-covered. C1 leaves Wan 2.5 pending.
 	// Poyo.ai’s frame roles clear both Seedance 2.5 keys (−2).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(326);
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(322);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -1949,7 +1952,7 @@ test("a covered option states an offered undocumented 4K tier under question 11 
 });
 
 test("from T7 the projected text-to-video keys and their offered options are contract-covered", () => {
-	// Poyo.ai queues 42 derived text rows, of which Wan 3.0 and Wan 2.5 are verified. The exact
+	// Poyo.ai queues 45 derived text rows, including verified Wan 3.0, Wan 2.5 and HappyWan. The exact
 	// ToAPIs Mini text row is also verified after the seed and watermark slice. The G11a admission
 	// review adds three ToAPIs text rows, of which seedance-2-ext is the Ext wire's verified
 	// representative. The Wan 3.0 amendment adds two, of which wan3.0-video is verified.
@@ -1962,7 +1965,7 @@ test("from T7 the projected text-to-video keys and their offered options are con
 	// Standard and Pro and Hailuo 02. Wan 2.2 Fast and Flux 3.1 add three text keys.
 	const contractText = contractOptions(rows).filter(({ key }) => key.operation === "text-to-video");
 	// Hailuo 2.3 follows verified 02. HappyWan Prime follows verified Standard on Poyo.ai.
-	expect(contractText).toHaveLength(60);
+	expect(contractText).toHaveLength(61);
 	expect(
 		contractText.filter(({ key }) => key.provider === "toapis").map(({ key }) => key.model),
 	).toEqual([
@@ -2603,8 +2606,8 @@ test("Kling rows carry a P3 elements item on each key, but none on the eight nar
 	const video = all.filter((item) => !elements.includes(item));
 	// Each source limits elements to other modes on text-to-video, so the 8 text keys emit none.
 	expect(video.filter((item) => item.operation === "text-to-video")).toEqual([]);
-	// G8 T3: kling-o3's six frame keys and Kling 4.0 Flash's first frame narrow them too.
-	expect(video).toHaveLength(23);
+	// Kling O3's six frame keys and Kling 4.0's three across base and Flash narrow them too.
+	expect(video).toHaveLength(21);
 	expect(
 		video.every(
 			(item) => item.state === "pending" && item.reason === "P3 · character and object elements",
@@ -2856,12 +2859,12 @@ test("the release count increases when either G6b registration is removed", () =
 	// G14c qualifies five text cells (envelope −5).
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1479,
+		pending: 1490,
 		envelope: 235,
-		withoutPath: 722,
-		total: 2436,
+		withoutPath: 740,
+		total: 2465,
 	});
-	// Of 749 keys, 324 can queue, 20 are provider-unsupported and 44 are listed gaps.
+	// Of 749 keys, 328 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
 	// G11c moves the image-and-audio key from A to one C and one D.
@@ -2960,8 +2963,9 @@ test("the release count increases when either G6b registration is removed", () =
 	// Layerize moves from A to C because caps 16–100 remain held.
 	// Image Translator leaves A without new input or output holds.
 	// G6 Recraft qualifies anyOf and nested object on Poyo.ai images.
-	expect(result.tagBlocking).toBe(611);
-	expect(result.blocking).toEqual({ A: 361, B: 9, "B-local": 0, C: 119, D: 122, E: 0 });
+	// Poyo.ai Kling 4.0 moves four keys from A to D. Only reference mode also adds C.
+	expect(result.tagBlocking).toBe(612);
+	expect(result.blocking).toEqual({ A: 357, B: 9, "B-local": 0, C: 120, D: 126, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -3052,9 +3056,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 235,
-		pending: 1484,
-		withoutPath: 722,
-		total: 2441,
+		pending: 1495,
+		withoutPath: 740,
+		total: 2470,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3157,11 +3161,15 @@ describe("G14's obligations on text-to-video (G7 T11; G14 §8 tests 2, 3 and 7, 
 	test("test 3: D6 codec cells are pending with the codec reason, never envelope or unknown", () => {
 		expect(cells("seedance-2.5", every(all, ["1080p", "4k"]))).toEqual(Array(14).fill("P"));
 		expect(cells("seedance-2", every(all, ["4k"]))).toEqual(Array(7).fill("P"));
-		// kling-4.0's dynamic range stays pending on its schema until the row clears.
-		expect(text("kling-4.0").find((item) => item.option === "dynamic_range")).toMatchObject({
-			state: "pending",
-			reason: expect.stringContaining("schema uses oneOf"),
-		});
+		const hdr = text("kling-4.0").filter(
+			(item) => item.option?.includes(" × ") && item.values?.includes('"hdr"'),
+		);
+		expect(hdr).toHaveLength(15);
+		expect(
+			hdr.every(
+				(item) => item.state === "pending" && item.reason === "D6 codec: 10-bit HEVC or HDR",
+			),
+		).toBe(true);
 	});
 
 	test("test 7: each A3 line reports its After G8b bucket on the text operation", () => {
@@ -3171,8 +3179,8 @@ describe("G14's obligations on text-to-video (G7 T11; G14 §8 tests 2, 3 and 7, 
 		);
 		expect(cells("veo3.1-lite", [["16:9", "4k"]])).toEqual(["E"]);
 		expect(cells("seedance-2", every(["21:9"], ["1080p"]))).toEqual(["none"]);
-		// Lines 6 and 7: codec cells (test 3). Lines 8 and 9: kling-4.0 stays R on its schema.
-		expect(bucket(text("kling-4.0").find((item) => !item.option))).toBe("R");
+		// Lines 6 and 7: codec cells (test 3). Lines 8 and 9: Kling 4.0 offers SDR only.
+		expect(bucket(text("kling-4.0").find((item) => !item.option))).toBe("contract-covered");
 		// Lines 10 to 13: no stated 4K frame, W; line 13's text cells are W once G7's disposition
 		// clears the text key.
 		expect(cells("veo3.1-lite", [["9:16", "4k"]])).toEqual(["W"]);
@@ -3312,7 +3320,7 @@ describe("G14's obligations on text-to-video (G7 T11; G14 §8 tests 2, 3 and 7, 
 			(item) => rows.find((row) => row.model === item.model)?.media === "video",
 		);
 		// G8 T3 narrows kling-o3's frame keys and Kling 4.0 Flash's first frame (30 → 23).
-		expect(video).toHaveLength(23);
+		expect(video).toHaveLength(21);
 		expect(video.filter((item) => item.operation === "text-to-video")).toEqual([]);
 	});
 });
@@ -4346,7 +4354,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 56, contract-covered 268, pending 326, unsupported 20, unknown 79.",
+		"Keys: verified 56, contract-covered 272, pending 322, unsupported 20, unknown 79.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4404,7 +4412,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3442 (Poyo.ai 2199, ToAPIs 1243); verified 244, contract-covered 1167, pending 1388, unsupported 0, unknown 643.",
+		"3489 (Poyo.ai 2246, ToAPIs 1243); verified 244, contract-covered 1181, pending 1403, unsupported 0, unknown 661.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

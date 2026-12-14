@@ -59,6 +59,7 @@ const frameScoped: readonly [
 	// The input-following frame rows without a ratio.
 	["h3-max-turbo", both],
 	["pixverse-v6-max", first],
+	["kling-4.0", [...both, ...reference]],
 	["kling-4.0-flash", first],
 	["seedance-2.5", both],
 	["seedance-2.5-flash", both],

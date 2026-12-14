@@ -6,6 +6,7 @@ import { retiredPoyoVideoPages } from "../../../../src/lib/server/providers/poyo
 import type { WatchedPage } from "../../drift/sources";
 import { seedanceHevcFramePage } from "../../seedance-hevc-evidence";
 import pageReviews from "../../sources/page-reviews.json";
+import { klingOmni, klingPrompt } from "../../sources/poyo-kling4.json";
 import { textFrameEvidencePages } from "../../text-frame-evidence";
 
 /** Reviewed pages carry the notes that explain each digest in the report. */
@@ -200,5 +201,7 @@ export function evidenceSourcePages(rest: readonly WatchedPage[] = []): WatchedP
 		...textFrameEvidencePages(),
 		seedanceHevcFramePage,
 		...layers,
+		...unwatched(klingPrompt.url, klingPrompt.sha256, "Kling 4.0 text prompt guidance"),
+		...unwatched(klingOmni.url, klingOmni.sha256, "Kling 4.0 image reference guidance"),
 	];
 }

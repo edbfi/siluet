@@ -14,6 +14,17 @@
 			}
 		},
 		{
+			"url": "https://docs.poyo.ai/api-manual/video-series/kling-4-0.md",
+			"sha256": "1ad2a061eed40744ec4874e58d13b6d6a0795e11e6df4ce1525e31f37d71a193",
+			"accessed": "2026-12-14",
+			"silent": {},
+			"references": {
+				"kling-4.0": {
+					"reference_image_urls": "Reference indexes start at 1 and follow the order of the corresponding input array."
+				}
+			}
+		},
+		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/happywan.md",
 			"sha256": "f9930c26b9464ffc44cd2faefaa441fc170250d740f7f3060cd2ec8725c848a2",
 			"accessed": "2026-12-14",

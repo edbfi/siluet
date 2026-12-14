@@ -52,6 +52,7 @@ const registeredRecords: Record<string, "prose" | "example"> = {
 	"flux-3.1/reference-to-video": "example",
 	"gemini-omni-1.1-flash": "example",
 	"gemini-omni-1.2-flash": "example",
+	"kling-4.0": "prose",
 	"kling-4.0-flash": "prose",
 	"magi-2": "prose",
 	"seedance-2.5-flash": "example",
@@ -425,7 +426,6 @@ describe("the Review-only reference keys and their holds", () => {
 		"omni-flash": holdSentences.output("webm"),
 		"veo3.1-fast-official": frame,
 		"veo3.1-quality-official": frame,
-		"kling-4.0": frame,
 		"vidu-q4": holdSentences.output("none"),
 	};
 	// Host documentation lifts the frame hold (owner decisions, 2026-12-10): Seedance 2.0, 2.0 Mini

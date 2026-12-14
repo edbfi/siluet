@@ -14,6 +14,7 @@ import {
 	seedanceReferenceKind,
 } from "../../../../shared/video-studio/seedance-references";
 import { wanGuidance } from "../../../../shared/video-studio/wan-guidance";
+import { isPoyoKling4 } from "../../../providers/poyo/catalog/video/kling4";
 import { parseAcknowledgement } from "../acknowledgement";
 
 /** A derived video Queue request: the draft exactly as submitted, at one request and no retry. */
@@ -23,7 +24,7 @@ export type DerivedVideoRequest = {
 	readonly draft: DerivedVideoDraft;
 	readonly acceptUnknown: boolean;
 	/**
-	 * The transfer acknowledgement of a row that requires one (G11c), present only on a submit and
+	 * A transfer acknowledgement (G11c) or known-price Save acceptance, present only on submit and
 	 * claimed only as `true`.
 	 */
 	readonly acceptTerms?: boolean;
@@ -99,14 +100,6 @@ export function parseDerivedVideoRequest(
 	const guidance =
 		plain(key) && wanGuidance(key) && plain(draft) && Object.hasOwn(draft, "referenceVideo");
 	const referenced = !guidance && (poyoReferences || imageLinks || referenceKind !== null);
-	// Separate transfer or Save-risk acceptance is carried only on submit.
-	if (
-		Object.hasOwn(value, "acceptTerms") &&
-		(action !== "submit" ||
-			(referenceKind !== "image-audio" && !isHappyWanKey(key)) ||
-			typeof value.acceptTerms !== "boolean")
-	)
-		return null;
 	const maxReferences =
 		referenceKind === "video"
 			? miniVideoReferenceLimits.max
@@ -168,9 +161,17 @@ export function parseDerivedVideoRequest(
 		!Object.values(draft.options).every(scalar)
 	)
 		return null;
+	const operationKey = key as QueueKey<VideoQueueOperation>;
+	if (
+		Object.hasOwn(value, "acceptTerms") &&
+		(action !== "submit" ||
+			(referenceKind !== "image-audio" && !isHappyWanKey(key) && !isPoyoKling4(operationKey)) ||
+			typeof value.acceptTerms !== "boolean")
+	)
+		return null;
 	return {
 		derivedVideo: true,
-		key: key as QueueKey<VideoQueueOperation>,
+		key: operationKey,
 		draft: structuredClone(draft) as DerivedVideoDraft,
 		acceptUnknown: value.acceptUnknown,
 		...(typeof value.acceptTerms === "boolean" && { acceptTerms: value.acceptTerms }),

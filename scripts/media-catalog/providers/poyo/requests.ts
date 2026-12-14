@@ -1,3 +1,4 @@
+import { klingGeneration } from "../../../../src/lib/server/providers/poyo/catalog/video/schemas";
 import { retiredPoyoVideoPages } from "../../../../src/lib/server/providers/poyo/retired-video";
 import { isFrameOperation } from "../../../../src/lib/shared/media-catalog/frame-roles";
 import {
@@ -9,6 +10,7 @@ import {
 import { referenceOperations } from "../../../../src/lib/shared/video-studio/poyo-references";
 import type { Json } from "../../derived-row";
 import { happyWanSchemaProblem } from "./happywan";
+import { kling4SchemaProblem } from "./kling4";
 import type { BoundSchemas } from "./row-schema";
 import { constructNames, isSchema } from "./schema-fields";
 
@@ -96,6 +98,7 @@ export function requestProblems(bound: BoundSchemas, inputs: string[]) {
 		),
 	] as string[];
 	const pending: string[] = [];
+	if (kling4SchemaProblem(bound)) pending.push("Kling 4.0 generation evidence changed");
 	if (happyWanSchemaProblem(bound))
 		pending.push("HappyWan requires its two reviewed generation schemas");
 	// A docs page's retirement notice outranks a pinned catalog that still lists the ID.
@@ -144,6 +147,13 @@ export function requestProblems(bound: BoundSchemas, inputs: string[]) {
 			);
 			const attempts = minimalAttempts(operation, required, inputs, properties).map((fields) => {
 				const body = minimalBody([...new Set(fields)], properties);
+				// This reviewed branch requires a complete generation request even for the probe.
+				if (model === "kling-4.0" && klingGeneration.some((mode) => mode === operation)) {
+					Object.assign(body, { duration: 5, resolution: "720p", dynamic_range: "sdr" });
+					if (!isFrameOperation(operation)) body.aspect_ratio = "16:9";
+					if (operation === "first-and-last-frame-to-video" && Array.isArray(body.image_urls))
+						body.image_urls.push("https://media.example/1.png");
+				}
 				for (const field of Object.keys(body))
 					if (Object.hasOwn(floors, field)) body[field] = floors[field];
 				return validateBody(schemas, body, allRules, { model, operation, dispositions });

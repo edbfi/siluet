@@ -8,11 +8,12 @@ import {
 import { coverage } from "./coverage";
 import { deriveRows } from "./derive";
 import { excludedOn } from "./domains";
-import { committedBaseline, quoteProblems } from "./drift";
+import { committedBaseline, drift, mirrorPath, quoteProblems } from "./drift";
 import { firstFrameEvidence, firstFrameEvidenceBinds } from "./first-frame-evidence";
 import { holds, sentOptions, videoCells } from "./holds";
 import { pickerRows } from "./picker";
 import { sha256 } from "./project";
+import { kling4Evidence } from "./providers/poyo/kling4";
 import { queueRow, shippedRow } from "./queue-build";
 import firstFramePages from "./sources/first-frame-pages.json";
 
@@ -193,8 +194,8 @@ test("C1 watches the whole model and framing section through incidental HTML cha
 	// Wan 2.2 Fast shares its existing C1 digest with G7’s text-only output review.
 	const pages = committedBaseline().pages;
 	const watched = pages.filter(({ note }) => note.startsWith("C1 first frame:"));
-	expect(watched).toHaveLength(8);
-	expect(new Set(watched.map(({ url }) => url)).size).toBe(8);
+	expect(watched).toHaveLength(11);
+	expect(new Set(watched.map(({ url }) => url)).size).toBe(11);
 	expect(pages.filter(({ url }) => url === firstFramePages.wan22.url)).toMatchObject([
 		{ ...firstFramePages.wan22, kind: "poyo-model", verdict: { problems: [] } },
 	]);
@@ -225,4 +226,69 @@ test("C1 watches the whole model and framing section through incidental HTML cha
 		html.replace("<h2>Other mode", "<p>Wide inputs are now cropped.</p><h2>Other mode"),
 	])
 		expect(quoteProblems(changed, evidence)).toContain("section changed: Example I2V");
+});
+
+test("Kling 4.0 watches its eight sources and binds the provider Save ceiling across modes", () => {
+	const pages = committedBaseline().pages;
+	for (const evidence of Object.values(kling4Evidence)) {
+		const page = pages.find((page) => page.url === evidence.url);
+		if (!page) throw new Error(evidence.url);
+		expect(page.sha256).toBe(evidence.sha256);
+		// A repin to new bytes cannot compensate for a missing quotation.
+		const text = evidence.quotes.slice(1).join("\n");
+		const result = drift(
+			{ ...committedBaseline(), pages: [{ ...page, sha256: sha256(text) }] },
+			(path) => (path === mirrorPath(page.url) ? text : undefined),
+		);
+		expect(result.findings).toContainEqual(
+			expect.objectContaining({ subject: page.url, detail: "Kling 4.0 evidence quote missing" }),
+		);
+	}
+	const source = row("kling-4.0");
+	for (const mode of [
+		"text-to-video",
+		"reference-to-video",
+		operation,
+		"first-and-last-frame-to-video",
+	] as const) {
+		const bound = queueRow(source, mode);
+		if (typeof bound === "string") throw new Error(bound);
+		expect(bound.save).toEqual({
+			seconds: 30,
+			basis: "provider",
+			quote: "Output duration from 3 to 30 seconds.",
+		});
+		expect(queueRow({ ...source, rest: "stale" }, mode)).toContain("evidence changed");
+	}
+});
+
+test("Kling 4.0 requalification is scoped to the operations using each source", () => {
+	for (const [source, page] of Object.entries(kling4Evidence)) {
+		const before = page.sha256;
+		try {
+			Object.assign(page, { sha256: "0".repeat(64) });
+			for (const mode of [
+				"text-to-video",
+				"reference-to-video",
+				operation,
+				"first-and-last-frame-to-video",
+			] as const) {
+				const affected =
+					source === "guide" || source === "frames"
+						? mode.startsWith("first-")
+						: source === "references"
+							? mode === "reference-to-video"
+							: source === "prompt"
+								? mode === "text-to-video"
+								: true;
+				expect([source, mode, typeof queueRow(row("kling-4.0"), mode)]).toEqual([
+					source,
+					mode,
+					affected ? "string" : "object",
+				]);
+			}
+		} finally {
+			Object.assign(page, { sha256: before });
+		}
+	}
 });
