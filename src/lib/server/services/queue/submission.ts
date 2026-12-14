@@ -38,7 +38,7 @@ import {
 } from "./acknowledgement";
 import type { BatchAuthorization } from "./batch-dispatch";
 import { derivedImageOutput, imageJobContract } from "./contract";
-import { originalBinding, originalClaim } from "./contracts/seedream-delivery";
+import { originalBinding, originalClaim } from "./contracts/original-claim";
 import {
 	type DerivedLiveRequest,
 	type DerivedRows,

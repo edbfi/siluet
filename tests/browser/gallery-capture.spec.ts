@@ -10,6 +10,7 @@ import { h3MaxOperation } from "../../src/lib/shared/media-catalog/registry";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { writeReviewPricing } from "../fixtures/review-pricing";
+import { h3Rate } from "../fixtures/video/poyo-h3";
 import { recordBrowserMemory } from "./browser-memory";
 import { startStudio } from "./built-studio";
 import { captureProvider, captureTrial } from "./gallery-capture-fixture";
@@ -38,14 +39,17 @@ async function queue(page: Page, origin: string, kind: "image" | "video") {
 		ownerRequest(page).post(`${origin}/${kind}/${path}`, { data, headers: { origin } });
 	const review = await (await post("review", input)).json();
 	expect(review.token).toBeTruthy();
-	if (kind === "image") expect(review.deliveryNotice).toContain("512 MiB for the original");
-	else expect(review).not.toHaveProperty("deliveryNotice");
+	const notice = kind === "image" ? review.deliveryNotice : review.disclosures.join(" ");
+	expect(notice).toContain("512 MiB for the original");
+	expect(notice).not.toContain("stays with the provider");
 	const consent =
 		kind === "image" ? { acceptUnknown: review.requiresConsent } : { acceptTerms: true };
 	const queued = await post("queue", { ...input, ...consent, token: review.token });
 	expect(queued.status()).toBe(200);
 	const { jobId } = await queued.json();
 	expect(jobId).toMatch(/^[a-f0-9-]{36}$/);
+	const replay = await post("queue", { ...input, ...consent, token: review.token });
+	expect(await replay.json()).toMatchObject({ jobId });
 	return String(jobId);
 }
 
@@ -55,7 +59,7 @@ async function digest(path: string) {
 	return hash.digest("hex");
 }
 
-test("Seedream Review shows the signed delivery conditions beside the known price", async ({
+test("Seedream and H3 Max Review show the signed delivery conditions beside the known price", async ({
 	page,
 }) => {
 	const directory = await createOwnerDirectory();
@@ -63,7 +67,7 @@ test("Seedream Review shows the signed delivery conditions beside the known pric
 	const provider = startProviderFixtures();
 	let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
 	try {
-		await writeReviewPricing(cache, 0);
+		await writeReviewPricing(cache, 0, undefined, { "h3-max": h3Rate });
 		studio = await startStudio(
 			directory,
 			"0",
@@ -88,6 +92,27 @@ test("Seedream Review shows the signed delivery conditions beside the known pric
 		await expect(output).toContainText("even if the preview is unavailable");
 		await expect(page.getByText("Estimated 7 Poyo.ai credits per request")).toBeVisible();
 		await expect(page.getByRole("button", { name: "Queue 1 request" })).toBeEnabled();
+		await page.setViewportSize({ width: 320, height: 800 });
+		await page.goto(`${origin}/video`);
+		await page.getByLabel("Video model and provider").selectOption("h3-max");
+		await page.getByRole("textbox", { name: "Prompt" }).fill("Birds over a quiet lake.");
+		await page.getByRole("combobox", { name: "Resolution" }).selectOption("768p");
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		await expect(review).toContainText("Estimated 80 Poyo.ai credits");
+		await expect(review).toContainText("Selected output · 768p · 16:9");
+		await expect(review).toContainText("Expect one 5-second 768p video at 16:9");
+		await expect(review).toContainText("512 MiB for each local export");
+		await expect(review).toContainText("H.264/AAC MP4 up to 64 MiB");
+		await expect(review).not.toContainText("stays with the provider");
+		await expect(review.getByRole("checkbox")).toHaveCount(1);
+		const queue = page.getByRole("button", { name: "Queue 1 request" });
+		await expect(queue).toBeDisabled();
+		await review.getByRole("checkbox", { name: /I accept the estimate/ }).check();
+		await expect(queue).toBeEnabled();
+		expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+			true,
+		);
 		expect(provider.requests.map(({ path }) => path)).toEqual(["/poyo/balance"]);
 		expect(outbound).toEqual([]);
 	} finally {

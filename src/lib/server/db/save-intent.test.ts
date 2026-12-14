@@ -526,7 +526,7 @@ test.each([
 		expect(end).toBe(expected);
 
 		const before = end === null ? now : end - 1;
-		expect(await saves.queueMissing(id, set, () => before)).toBe(true);
+		expect(await saves.queueMissing(job, set, () => before)).toBe(true);
 		expect(await saves.missingRequests(before)).toMatchObject([{ id, retry_expires: end }]);
 		if (end === null) {
 			expect(await saves.missingRequests(now + 4 * 86_400_000)).toMatchObject([
@@ -534,7 +534,38 @@ test.each([
 			]);
 		} else {
 			expect(await saves.missingRequests(end)).toEqual([]);
-			expect(await saves.queueMissing(id, set, () => end)).toBe(false);
+			expect(await saves.queueMissing(job, set, () => end)).toBe(false);
+		}
+	},
+);
+
+test.each(["queued", "cooldown", "deep contract"])(
+	"a marked single loses its %s request before staging",
+	async (phase) => {
+		const saves = saveIntentStore(installation);
+		const revision = await savedSetWithGap("marked");
+		const marked = await imageJobStore(installation).get("marked");
+		if (!marked) throw new Error("Missing fixture job.");
+		expect(await saves.queueMissing(marked, revision, () => now)).toBe(true);
+		if (phase !== "queued") {
+			expect(
+				await saves.claimStaged("marked", "manual", {
+					bytes: 1024,
+					limit: imageStagingLimit,
+					clock: () => now,
+					canSchedule: () => true,
+					revision,
+				}),
+			).toMatchObject({ save_attempt: "manual" });
+			// JavaScript can read a delivery marker beyond the database JSON depth limit.
+			const other = phase === "deep contract" ? `${"[".repeat(1500)}0${"]".repeat(1500)}` : "0";
+			const contract = `{"delivery":null,"other":${other}}`;
+			await run(sql`UPDATE image_job SET contract=${contract} WHERE id='marked'`);
+			await saves.deferMissing("marked", "manual", revision, now + 60000, now);
+			expect(await saves.missingRetryIds()).toEqual([]);
+		} else {
+			await run(sql`UPDATE image_job SET binding='original-v1:test' WHERE id='marked'`);
+			expect(await saves.missingRequests(now)).toEqual([]);
 		}
 	},
 );
@@ -542,8 +573,10 @@ test.each([
 test("startup clears a crashed Retry missing positions claim without arming automatic Save", async () => {
 	const saves = saveIntentStore(installation);
 	const set = await savedSetWithGap("missing");
-	expect(await saves.queueMissing("missing", "obsolete", () => now)).toBe(false);
-	expect(await saves.queueMissing("missing", set, () => now)).toBe(true);
+	const job = await imageJobStore(installation).get("missing");
+	if (!job) throw new Error("Missing fixture job.");
+	expect(await saves.queueMissing(job, "obsolete", () => now)).toBe(false);
+	expect(await saves.queueMissing(job, set, () => now)).toBe(true);
 	expect(
 		await saves.claimStaged("missing", "manual", {
 			bytes: 1024,
@@ -817,7 +850,9 @@ test("a saved set with missing positions needs its legacy key until the links ex
 	const replace = (count: number) =>
 		store.save("toapis", "new-key", time, true, 1, false, ["doubao-seedream-5-5"], count);
 	expect(await store.toapisConnection()).toEqual({ revision: 1, legacyJobs: 1 });
-	const retry = () => saveIntentStore(installation).queueMissing("partial", revision, Date.now);
+	const partial = await imageJobStore(installation).get("partial");
+	if (!partial) throw new Error("Missing fixture job.");
+	const retry = () => saveIntentStore(installation).queueMissing(partial, revision, Date.now);
 	expect(await retry()).toBe(false);
 	expect(await replace(0)).toBe("job-warning");
 	await run(sql`UPDATE image_job SET pause_reason=NULL WHERE id='partial'`);

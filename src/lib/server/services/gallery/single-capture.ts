@@ -3,7 +3,7 @@ import { type Classification, currentDelivery } from "../../db/gallery-original"
 import { type ImageJob, isVideoJob } from "../../db/image-job-store";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import { finishSingleCapture, holdSinglePreview } from "../../db/save-intent";
-import { hasOriginalClaim, permitsCapture } from "../queue/contracts/seedream-delivery";
+import { hasOriginalClaim, permitsCapture } from "../queue/contracts/original-claim";
 import { reviewSigner } from "../queue/review-signature";
 import type { VideoDelivery } from "../video-media/download";
 import { TruncatedVideoError, UnsupportedVideoError } from "../video-media/errors";
@@ -62,6 +62,11 @@ export function singleCaptures(
 		if (result.signature !== undefined && result.signature !== signature)
 			throw new Error("The captured original changed during verification.");
 	}
+	// The claim may have changed while waiting for the decoder or reading the file.
+	async function checkReview(reviewed: ImageJob) {
+		if (!(await installation.use((db) => currentDelivery(db, reviewed))))
+			throw new Error("The reviewed delivery changed before verification.");
+	}
 	async function classify(
 		job: ImageJob,
 		row: Original,
@@ -69,7 +74,7 @@ export function singleCaptures(
 		const reviewed = hasOriginalClaim(job) ? job : undefined;
 		if (
 			reviewed &&
-			(row.kind !== "image" ||
+			(row.kind !== (isVideoJob(job) ? "video" : "image") ||
 				row.revision !==
 					deliveryRevision(reviewed, row.writing_attempt, row.position, row.digest) ||
 				!(await permits(job)))
@@ -85,6 +90,7 @@ export function singleCaptures(
 				false,
 				signal,
 				async (file): Promise<Result> => {
+					if (reviewed) await checkReview(reviewed);
 					try {
 						const { info } = await readVideoFile(file, profile, () => signal.throwIfAborted());
 						return { classification: "verified", info };
@@ -114,9 +120,7 @@ export function singleCaptures(
 			if (!checked?.bytes) return { classification: "damaged", reason: "decode", signature: null };
 			const { bytes } = checked;
 			const read = { signature: fileIdentity(checked.identity), unchanged: checked.unchanged };
-			// The claim may have changed while waiting for the decoder or reading the file.
-			if (reviewed && !(await installation.use((db) => currentDelivery(db, reviewed))))
-				throw new Error("The reviewed delivery changed before verification.");
+			if (reviewed) await checkReview(reviewed);
 			if (profile === largeProfile) Bun.gc(true);
 			try {
 				const info = await verify(bytes, profile);
@@ -151,13 +155,18 @@ export function singleCaptures(
 			const reviewed = hasOriginalClaim(job) ? job : undefined;
 			if (reviewed && !(await installation.use((db) => currentDelivery(db, reviewed, attempt))))
 				throw new UnsupportedGalleryImage();
-			const file = await captureOriginal(
-				installation,
-				source,
-				options.transport,
-				transferSignal,
-				limits,
-			);
+			// DNS, redirects and the primary response can all yield before another request.
+			const transport: Transport = reviewed
+				? {
+						resolve: options.transport.resolve,
+						async request(url, init) {
+							if (!(await installation.use((db) => currentDelivery(db, reviewed, attempt))))
+								throw new UnsupportedGalleryImage();
+							return options.transport.request(url, init);
+						},
+					}
+				: options.transport;
+			const file = await captureOriginal(installation, source, transport, transferSignal, limits);
 			return originals.publish(
 				{
 					jobId: job.id,

@@ -23,7 +23,7 @@ import { linksExpireAt } from "../jobs/result-window";
 import type { ResultDelivery, SaveRead } from "../jobs/tracking";
 import { contractC2Colour } from "../queue/c2-contract";
 import { contractFrameAllowance, contractReader, contractSetSave } from "../queue/contract";
-import { hasOriginalClaim } from "../queue/contracts/seedream-delivery";
+import { hasOriginalClaim } from "../queue/contracts/original-claim";
 import { contractPositionedSave } from "../queue/positioned-contract";
 import { reviewSigner } from "../queue/review-signature";
 import { downloadVideo } from "../video-media/download";
@@ -45,7 +45,7 @@ import { UnsupportedGalleryImage, verifyImage } from "./verify-image";
 
 type AutoSaveDependencies = {
 	/** One status read for this job under its cooldown, gate and key; never a submission. */
-	readForSave: (id: string) => Promise<SaveRead>;
+	readForSave: (id: string, attempt: string) => Promise<SaveRead>;
 	/** Whether each job's original key is still current and readable. */
 	readability: () => Promise<(job: ImageJob) => boolean>;
 	now?: () => number;
@@ -177,7 +177,10 @@ export function createAutoSave(
 	let capped = false;
 
 	const expired = (job: ImageJob, at = now()) => {
-		const end = job.operation === layerOperation ? linksExpireAt(job) : job.expires_at;
+		const end =
+			job.operation === layerOperation && !hasOriginalClaim(job)
+				? linksExpireAt(job)
+				: job.expires_at;
 		return end !== null && end <= at;
 	};
 	const running = (video: boolean) =>
@@ -252,6 +255,8 @@ export function createAutoSave(
 			admitted ??
 			(expiring ? await saves.claimExpired(id, token, now()) : await saves.claim(id, token, now()));
 		if (!job) return false;
+		const single = hasOriginalClaim(job);
+		const target = single ? job : id;
 		const taken = deliveries.get(id);
 		let delivery = taken;
 		// The link a try deferred under this claim keeps for the next one.
@@ -261,9 +266,11 @@ export function createAutoSave(
 		let signal = shutdown.signal;
 		try {
 			shutdown.signal.throwIfAborted();
-			contract = setContract(job);
-			const positioned = contractPositionedSave(job.contract, job);
-			if (job.operation === layerOperation && !positioned) throw new UnsupportedGalleryImage();
+			// A sealed single cannot become a set or layer job, even at expiry.
+			contract = single ? null : setContract(job);
+			const positioned = single ? null : contractPositionedSave(job.contract, job);
+			if (!single && job.operation === layerOperation && !positioned)
+				throw new UnsupportedGalleryImage();
 			// Remove can finish while Download again is still waiting for its status read.
 			if (positioned) {
 				positionedSave = storage.positionedAttempt(id, token, positioned.count);
@@ -282,13 +289,12 @@ export function createAutoSave(
 				else await settling(saves.expire(id, token, now()));
 				return true;
 			}
-			const reviewed = hasOriginalClaim(job);
-			if (reviewed) {
+			if (single) {
 				if (!(await captures?.permits(job))) throw new UnsupportedGalleryImage();
 				signal.throwIfAborted();
 			}
 			if (!delivery) {
-				const read = await readForSave(id);
+				const read = await readForSave(id, token);
 				signal.throwIfAborted();
 				if (
 					contract &&
@@ -308,16 +314,16 @@ export function createAutoSave(
 				}
 				// A read that ran without a usable link ends in Download failed: D9 allows no further read.
 				if (read.kind === "cooldown")
-					await settling(saves.defer(id, token, read.until, job.save_tries));
+					await settling(saves.defer(target, token, read.until, job.save_tries));
 				else if (read.kind === "paused") await settling(saves.release(id, token));
 				else if (read.kind === "expired") await settling(saves.expire(id, token, now()));
-				else if (read.kind === "failed") await settling(saves.hold(id, token, "failed", now()));
+				else if (read.kind === "failed") await settling(saves.hold(target, token, "failed", now()));
 				if (read.kind !== "delivered") return true;
 				delivery = read.delivery;
 			}
 			// A Refresh handoff or a retained retry may predate this claim.
-			if (reviewed || "taskId" in delivery) {
-				if (!reviewed || !("taskId" in delivery) || delivery.taskId !== job.task_id)
+			if (single || "taskId" in delivery) {
+				if (!single || !("taskId" in delivery) || delivery.taskId !== job.task_id)
 					throw new UnsupportedGalleryImage();
 			}
 			if (contract) {
@@ -410,8 +416,15 @@ export function createAutoSave(
 								return;
 							}
 							if (shortage && !(contract && (await capturedSets?.stop(id, token, "disk"))))
-								await saves.hold(id, token, "failed", now(), job.save_tries, '{"reason":"disk"}');
-							if (shortage || !(await deferFailure(id, token, job.save_tries, failedAt)))
+								await saves.hold(
+									target,
+									token,
+									"failed",
+									now(),
+									job.save_tries,
+									'{"reason":"disk"}',
+								);
+							if (shortage || !(await deferFailure(target, token, job.save_tries, failedAt)))
 								deliveries.delete(id);
 						},
 					},
@@ -424,8 +437,8 @@ export function createAutoSave(
 			else {
 				const hold = refusal(error);
 				const tries = job.save_tries + 1;
-				if (hold) await saves.hold(id, token, hold, now(), contract ? tries : undefined);
-				else if (await deferFailure(id, token, job.save_tries, now())) keep = delivery;
+				if (hold) await saves.hold(target, token, hold, now(), contract ? tries : undefined);
+				else if (await deferFailure(target, token, job.save_tries, now())) keep = delivery;
 			}
 		} finally {
 			captureStops.delete(id);
@@ -454,20 +467,22 @@ export function createAutoSave(
 		const expiry = (end: number | null) => () => end !== null && end <= now();
 		let cooldown: number | undefined;
 		try {
-			if (shutdown.signal.aborted) return true;
+			if (shutdown.signal.aborted || hasOriginalClaim(job)) return true;
 			const contract = contractSetSave(job.contract);
 			const revision = await storage.setHeader(id);
 			// Remove and Download again retire the revision the owner asked about.
 			if (!contract || !revision || revision.setAttempt !== asked || setContract(job) === null)
 				return true;
 			if (expiry(linksExpireAt(job))()) return true;
-			const read = await readForSave(id);
+			const read = await readForSave(id, token);
 			if (shutdown.signal.aborted) return true;
 			// A cooldown or the provider gate: run again when it ends, without counting a try.
 			if (read.kind === "cooldown") cooldown = read.until;
 			if (read.kind !== "delivered" || !("set" in read.delivery)) return true;
 			// A ToAPIs read may record a new expiry.
-			const expired = expiry(linksExpireAt((await jobs.get(id)) ?? job));
+			const latest = await jobs.get(id);
+			if (!latest || hasOriginalClaim(latest)) return true;
+			const expired = expiry(linksExpireAt(latest));
 			if (capturedSets) {
 				const stop = new AbortController();
 				captureStops.set(id, stop);
@@ -636,12 +651,17 @@ export function createAutoSave(
 		}
 	}
 
-	async function deferFailure(id: string, token: string, tries: number, failedAt: number) {
+	async function deferFailure(
+		target: string | ImageJob,
+		token: string,
+		tries: number,
+		failedAt: number,
+	) {
 		if (tries + 1 >= saveTryLimit) {
-			await saves.hold(id, token, "failed", failedAt, saveTryLimit);
+			await saves.hold(target, token, "failed", failedAt, saveTryLimit);
 			return false;
 		}
-		return (await saves.defer(id, token, failedAt + backoff[tries], tries + 1)) === "done";
+		return (await saves.defer(target, token, failedAt + backoff[tries], tries + 1)) === "done";
 	}
 
 	async function fill() {
@@ -884,13 +904,19 @@ export function createAutoSave(
 		async retryMissing(id: string) {
 			if (shutdown.signal.aborted) return false;
 			const job = await jobs.get(id);
-			if (!job || active.has(id) || !contractSetSave(job.contract) || !(await readability())(job))
+			if (
+				!job ||
+				active.has(id) ||
+				hasOriginalClaim(job) ||
+				!contractSetSave(job.contract) ||
+				!(await readability())(job)
+			)
 				return false;
 			const header = await storage.setHeader(id);
 			if (
 				!header ||
 				shutdown.signal.aborted ||
-				!(await saves.queueMissing(id, header.setAttempt, now))
+				!(await saves.queueMissing(job, header.setAttempt, now))
 			)
 				return false;
 			wake();

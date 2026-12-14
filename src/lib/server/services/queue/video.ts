@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { estimateReviewPrice } from "../../../shared/image-studio/review-price";
+import { estimateReviewPrice, reviewPriceExpiry } from "../../../shared/image-studio/review-price";
 import {
 	type FilteringEvidence,
 	filteringFields,
@@ -30,6 +30,7 @@ import {
 	flashPricingReference,
 } from "../../providers/toapis/flash-edit";
 import type { SubmitObject, ToapisVideoBody } from "../../providers/toapis/video";
+import type { CaptureBudget } from "../gallery/capture";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { PromptClaims } from "../prompts/claims";
 import { bodySnapshot } from "../prompts/snapshot";
@@ -55,6 +56,8 @@ import {
 	toapisVideoJobContract,
 	videoJobContract,
 } from "./contract";
+import { h3DeliveryContract, h3Disclosures } from "./contracts/h3-delivery";
+import { originalBinding, originalClaim } from "./contracts/original-claim";
 import { createQueueDrafts, type Editor, type QueueDrafts } from "./draft-queue";
 import { reviewSigner, tokenFormat } from "./review-signature";
 import { videoSelection } from "./video-selection";
@@ -125,6 +128,7 @@ export async function createVideoQueue(
 	prompts?: PromptClaims,
 	readFlashEditAdmission = () => flashEditAdmission,
 	drafts?: QueueDrafts,
+	captureLimits?: CaptureBudget,
 ) {
 	const sign = await reviewSigner(installation);
 	const members = createQueueDrafts(installation, sign, drafts, now);
@@ -153,16 +157,19 @@ export async function createVideoQueue(
 		const flash = input.operation === flashEditOperation ? readFlashEditAdmission() : null;
 		const flashProvenance = flash && !flashEditEvidenceProblem(flash) ? flashEditProvenance : null;
 		const allowance = frameAllowance(input);
+		const original = captureLimits && h3DeliveryContract(input, captureLimits);
 		const selection = videoSelection(input.operation.key.operation, input.options);
-		const disclosures = flash
-			? flashProvenance
-				? [flashProvenance, ...input.disclosures]
-				: []
-			: [
-					...(selection ? [selection] : []),
-					...input.disclosures,
-					...(allowance ? [h3WidescreenDisclosure] : []),
-				];
+		const disclosures = original
+			? h3Disclosures(original.delivery.notice)
+			: flash
+				? flashProvenance
+					? [flashProvenance, ...input.disclosures]
+					: []
+				: [
+						...(selection ? [selection] : []),
+						...input.disclosures,
+						...(allowance ? [h3WidescreenDisclosure] : []),
+					];
 		const quote = estimateReviewPrice(
 			pricing,
 			{
@@ -208,6 +215,7 @@ export async function createVideoQueue(
 						input.operation.save,
 						...(allowance ? [allowance] : []),
 						...reviewManualTerms(input.operation.key),
+						...(original ? [original] : []),
 					)
 				: sign(
 						"video-terms-v1",
@@ -240,7 +248,7 @@ export async function createVideoQueue(
 								]
 							: []),
 					);
-		return { quote, blockers, digest, line, allowance, disclosures, flashProvenance };
+		return { quote, blockers, digest, line, allowance, disclosures, flashProvenance, original };
 	}
 	/** A Review. Only an opened Review runs the automatic check; a stale claim's answer only reads. */
 	async function review(owner: string, input: VideoRequest, editor?: Editor, automatic = true) {
@@ -311,7 +319,9 @@ export async function createVideoQueue(
 			if (!binding) return invalid;
 			const existing = sql`SELECT binding FROM image_job WHERE id=${id}`;
 			const replay = (row: { binding: string }) =>
-				row.binding === binding ? { jobId: id } : invalid;
+				row.binding === binding || row.binding === originalBinding(binding)
+					? { jobId: id }
+					: invalid;
 			const prior = await installation.use((db) => db.get<{ binding: string }>(existing));
 			if (prior) return replay(prior);
 			const context = await access.current(input.operation.key.provider);
@@ -354,18 +364,33 @@ export async function createVideoQueue(
 						if (!send) return invalid;
 						// No blocker means the operation has a valid Save limit; the job keeps it.
 						const save = input.operation.save?.seconds ?? null;
-						const contract = flash
-							? toapisVideoJobContract(flashEditOperation.key, reviewed, flashEditRevision, "mp4")
-							: termsNow.allowance
-								? videoJobContract(input.operation.key, null, {
-										frameAllowance: termsNow.allowance,
-									})
-								: null;
+						const storedBinding = termsNow.original ? originalBinding(binding) : binding;
+						let contract: string | null = null;
+						if (termsNow.original)
+							contract = originalClaim(
+								sign,
+								id,
+								context.saved.revision,
+								storedBinding,
+								termsNow.original,
+							);
+						else if (flash)
+							contract = toapisVideoJobContract(
+								flashEditOperation.key,
+								reviewed,
+								flashEditRevision,
+								"mp4",
+							);
+						else if (termsNow.allowance)
+							contract = videoJobContract(input.operation.key, null, {
+								frameAllowance: termsNow.allowance,
+							});
 						await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,business_id,video_terms,save_seconds,contract)
-					VALUES(${id},${binding},${provider},${context.saved.revision},${input.body.model},${operation},${JSON.stringify(termsNow.quote)},${Number(termsNow.quote.status === "unknown")},'submitting',${time},${time + videoClaimWindowMs},${business},${JSON.stringify(termsNow.disclosures)},${save},${contract})`);
+					VALUES(${id},${storedBinding},${provider},${context.saved.revision},${input.body.model},${operation},${JSON.stringify(termsNow.quote)},${Number(termsNow.quote.status === "unknown")},'submitting',${time},${time + videoClaimWindowMs},${business},${JSON.stringify(termsNow.disclosures)},${save},${contract})`);
 						return {
 							send,
 							key: context.saved.key,
+							quoteExpiry: termsNow.original && reviewPriceExpiry(termsNow.quote),
 							storage: prompts && (await readPromptStorageIn(tx)),
 						};
 					},

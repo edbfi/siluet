@@ -28,7 +28,7 @@ import {
 } from "../../providers/image-job";
 import type { CaptureBudget } from "../gallery/capture";
 import { type BatchAuthorization, dispatchBatch } from "../queue/batch-dispatch";
-import { hasOriginalClaim, permitsCapture } from "../queue/contracts/seedream-delivery";
+import { hasOriginalClaim, permitsCapture } from "../queue/contracts/original-claim";
 import { reviewSigner } from "../queue/review-signature";
 import { createSubmitGate } from "../queue/submit-gate";
 import type { VideoTarget } from "../queue/video";
@@ -102,9 +102,9 @@ export function createJobTracking(
 	const batches = imageBatchStore(installation);
 	const gatedSend = createSubmitGate(installation, now, random);
 	const adapters = jobAdapters(read);
-	const polling = createPolling(now, scheduleRead, (id) => readStatus(id, true, false, true));
+	const polling = createPolling(now, scheduleRead, (id) => readStatus(id, true, false));
 	const { schedule } = polling;
-	const inFlight = new Map<string, Promise<Observed>>();
+	const inFlight = new Map<string, Promise<Observed | "save-cancelled">>();
 	// Consecutive rate-limited reads per provider; the gate time itself is durable.
 	const limitedCount: Record<ProviderId, number> = { poyo: 0, toapis: 0 };
 	let start: Promise<void> | undefined;
@@ -146,7 +146,7 @@ export function createJobTracking(
 		id: string,
 		automatic: boolean,
 		lookup: boolean,
-		handoff: boolean,
+		save?: { attempt?: string },
 	): Promise<Observed> {
 		const job = await store.get(id);
 		if (
@@ -179,6 +179,7 @@ export function createJobTracking(
 			holdMs,
 			automatic,
 			lookup ? job : undefined,
+			save?.attempt,
 		);
 		if (closed || !reserved) return null;
 		// The span open when an automatic read was reserved bounds its ordinary delay, even if the
@@ -192,10 +193,19 @@ export function createJobTracking(
 
 		// Refresh and automatic polling can reach the provider before Save gets a handoff.
 		const reviewed = hasOriginalClaim(reserved);
-		const observation: Awaited<ReturnType<typeof observeTask>> =
-			reviewed && !(await permitsCapture(reserved, captureLimits, () => reviewSigner(installation)))
-				? held
-				: await observeTask(reserved);
+		const authorized =
+			!reviewed ||
+			(await permitsCapture(reserved, captureLimits, () => reviewSigner(installation)));
+		// A lost credential, replaced task or cancelled Save invalidates this reservation.
+		// It says nothing about whether the original contract is supported.
+		const current = reviewed ? await store.currentRead(reserved, token) : reserved;
+		if (!current || (save?.attempt !== undefined && current.save_attempt !== save.attempt)) {
+			await store.releaseUnread(id, token, job.next_read_at ?? reservedAt);
+			return null;
+		}
+		const observation: Awaited<ReturnType<typeof observeTask>> = authorized
+			? await observeTask(reserved)
+			: held;
 		const finished = now();
 		const interval = readInterval(reserved, random);
 		const limited = observation.limited === true;
@@ -222,6 +232,7 @@ export function createJobTracking(
 			finished,
 			{
 				...update,
+				reviewed,
 				retry,
 				lookup,
 				progress: observation.progress,
@@ -260,24 +271,42 @@ export function createJobTracking(
 					: null;
 		// Commit first, then hand over: a first completion always, a waiting intent when this
 		// read brought a link or ended a read pause. Refresh on any other completed job does nothing.
-		if (handoff && (armed || (pending && (delivery || resumed)))) handOff(id, delivery);
+		if (!save && (armed || (pending && (delivery || resumed)))) handOff(id, delivery);
 		if (isActive(reserved) && (saved.state === "completed" || saved.state === "failed"))
 			await finishBalance(saved);
 		return { delivery };
 	}
 
-	function readStatus(id: string, automatic: boolean, lookup: boolean, handoff: boolean) {
+	function readStatus(
+		id: string,
+		automatic: boolean,
+		lookup: boolean,
+		save?: { attempt?: string },
+	) {
 		const active = inFlight.get(id);
 		if (active) return active;
-		const operation = observe(id, automatic, lookup, handoff)
+		const operation = observe(id, automatic, lookup, save)
 			.then(async (observed) => {
 				const job = await store.get(id);
 				if (job) schedule(job);
+				if (!observed && save?.attempt !== undefined && job?.save_attempt !== save.attempt)
+					return "save-cancelled" as const;
 				return observed;
 			})
 			.finally(() => inFlight.delete(id));
 		inFlight.set(id, operation);
 		return operation;
+	}
+
+	async function refreshStatus(id: string) {
+		// A Refresh sharing a cancelled Save still needs its own read under the usual gate.
+		const shared = inFlight.get(id);
+		if (shared) {
+			const result = await shared;
+			if (result !== "save-cancelled") return result;
+		}
+		const result = await readStatus(id, false, false);
+		return result === "save-cancelled" ? null : result;
 	}
 
 	async function finishBatchWallet(id: string) {
@@ -439,13 +468,13 @@ export function createJobTracking(
 		/** Track a job a file dispatcher recorded, as Queue does for its own submissions. */
 		schedule: (job: ImageJob) => schedule(job),
 		async lookup(id: string) {
-			await readStatus(id, false, true, true);
+			await readStatus(id, false, true);
 		},
 		/**
 		 * One status read on behalf of automatic Save, under the same cooldown, provider gate
 		 * and key as Refresh. It never submits and hands nothing over itself.
 		 */
-		async readForSave(id: string): Promise<SaveRead> {
+		async readForSave(id: string, attempt?: string): Promise<SaveRead> {
 			const blocker = async (): Promise<SaveRead | null> => {
 				const job = await store.get(id);
 				if (job?.state !== "completed") return { kind: "failed" };
@@ -462,7 +491,8 @@ export function createJobTracking(
 			if (before && !sharing) return before;
 			// Shutdown: give the attempt back without a try.
 			if (closed) return { kind: "cooldown", until: now() };
-			const observed = await (sharing ?? readStatus(id, false, false, false));
+			const observed = await (sharing ?? readStatus(id, false, false, { attempt }));
+			if (observed === "save-cancelled") return { kind: "cooldown", until: now() };
 			if (observed?.delivery) return { kind: "delivered", delivery: observed.delivery };
 			const after = await blocker();
 			// A read that ran without a usable link fails, even inside its new cooldown.
@@ -542,11 +572,11 @@ export function createJobTracking(
 				(job.expires_at !== null && job.expires_at <= now())
 			)
 				return false;
-			return Boolean(await readStatus(id, false, false, true));
+			return Boolean(await refreshStatus(id));
 		},
 
 		async refresh(id: string) {
-			await readStatus(id, false, false, true);
+			await refreshStatus(id);
 		},
 
 		needsCredential: (provider: ProviderId) => store.needsCredential(provider, now()),

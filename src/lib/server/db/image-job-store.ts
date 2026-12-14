@@ -21,6 +21,7 @@ import type { Installation, InstallationTransaction, StudioDatabase } from "./in
 import { recordRefusal } from "./model-refusal";
 import { imagePollWindowMs, videoJobPollingWindowMs } from "./poll-windows";
 import { nextProviderStart, recordProviderStart } from "./provider-gate";
+import { bindOriginalTask } from "./review-signature";
 import { liveLinks, missingPositions } from "./set-retry";
 import { type CycleSpan, cycleOpenSql } from "./status-cycle";
 import { legacyToapisSlot } from "./toapis-credential";
@@ -197,6 +198,15 @@ export type StatusCommit = (
 	write: (tx: InstallationTransaction) => Promise<RecordedStatus | undefined>,
 ) => Promise<RecordedStatus | undefined>;
 
+/** Match the reviewed claim and its acknowledged task in the statement recording a read or transfer. */
+export function sameDelivery(job: ImageJob & { binding?: string }) {
+	return sql`id=${job.id} AND revision=${job.revision} AND task_id IS ${job.task_id}
+		AND provider=${job.provider} AND model=${job.model} AND operation IS ${job.operation}
+		AND binding=${job.binding ?? null} AND contract IS ${job.contract}
+		AND video_terms IS ${job.video_terms} AND save_seconds IS ${job.save_seconds}
+		AND business_id IS ${job.business_id} AND batch_id IS ${job.batch_id} AND file_phase IS ${job.file_phase}`;
+}
+
 type StatusUpdate = {
 	completedObservation: boolean;
 	transientFailure: ImageJob["transient_failure"];
@@ -205,6 +215,7 @@ type StatusUpdate = {
 	progress?: number | null;
 	recoveredTask?: string;
 	lookup?: boolean;
+	reviewed?: boolean;
 	state: JobState;
 	nextReadAt: number;
 	failures: number;
@@ -400,7 +411,9 @@ export function imageJobStore({ use }: Installation) {
 			return use((db) =>
 				db.transaction(
 					async (tx) => {
-						const job = await tx.get<ImageJob>(sql`SELECT * FROM image_job WHERE id=${id}`);
+						const job = await tx.get<ImageJob & { binding: string }>(
+							sql`SELECT * FROM image_job WHERE id=${id}`,
+						);
 						if (!job) return;
 
 						const state: JobState =
@@ -412,12 +425,16 @@ export function imageJobStore({ use }: Installation) {
 										: "unknown"
 									: result.kind;
 						const taskId = result.kind === "accepted" ? result.taskId : null;
+						const contract =
+							taskId && job.binding.startsWith("original-v1:") && job.contract
+								? sql`contract=${await bindOriginalTask(tx, job.contract, taskId)},`
+								: sql.empty();
 						const rejection = result.kind === "rejected" ? result.reason : null;
 						if (job.batch_id && rejection)
 							await tx.run(sql`UPDATE image_batch SET closed_reason='rejection', closed_at=${now}
 					WHERE id=${job.batch_id} AND closed_reason IS NULL`);
 						const recorded =
-							await tx.get<ImageJob>(sql`UPDATE image_job SET state=${state}, task_id=${taskId},
+							await tx.get<ImageJob>(sql`UPDATE image_job SET state=${state}, task_id=${taskId}, ${contract}
 					file_phase=${fileOwner ? (state === "unknown" ? "edit-unknown" : "edit-recorded") : null},
 					rejection=${rejection}, next_read_at=CASE WHEN business_id IS NOT NULL THEN MAX(COALESCE(next_read_at,0),${now + initialWait}) ELSE ${taskId ? now + initialWait : null} END,
 				video_poll_deadline=CASE WHEN business_id IS NOT NULL AND ${taskId} IS NOT NULL THEN ${now + videoJobPollingWindowMs} END,
@@ -478,6 +495,7 @@ export function imageJobStore({ use }: Installation) {
 			holdMs: number,
 			automatic: boolean,
 			lookup?: ImageJob,
+			saveAttempt?: string,
 		) {
 			return use((db) =>
 				db.transaction(
@@ -491,6 +509,7 @@ export function imageJobStore({ use }: Installation) {
 							: sql``;
 						const job = await tx.get<ImageJob>(byId(id));
 						if (!job || !hasModelHandoff(job)) return;
+						if (saveAttempt !== undefined && job.save_attempt !== saveAttempt) return;
 						const until = await nextProviderStart(tx, job.provider, "query", now);
 						if (until > now) {
 							await tx.run(
@@ -520,6 +539,14 @@ export function imageJobStore({ use }: Installation) {
 				),
 			);
 		},
+		currentRead(job: ImageJob, token: string) {
+			return use((db) =>
+				db.get<
+					Pick<ImageJob, "save_attempt">
+				>(sql`SELECT save_attempt FROM image_job WHERE ${sameDelivery(job)}
+				AND read_token=${token} AND ${currentCredential}`),
+			);
+		},
 		releaseUnread(id: string, token: string, nextReadAt: number) {
 			return use((db) =>
 				db.run(sql`UPDATE image_job SET read_token=NULL, next_read_at=${nextReadAt}
@@ -528,17 +555,20 @@ export function imageJobStore({ use }: Installation) {
 		},
 
 		recordStatus(
-			{ id, provider, task_id }: ImageJob,
+			job: ImageJob,
 			token: string,
 			now: number,
 			update: StatusUpdate,
 			commit: StatusCommit = (write) =>
 				use((db) => db.transaction(write, { behavior: "immediate" })),
 		) {
+			const { id, provider, task_id } = job;
 			// Only a business-ID lookup may learn a task ID during the read.
 			const identity = update.lookup
 				? sql`((state='unknown' AND task_id IS NULL) OR task_id=${update.recoveredTask ?? null})`
-				: sql`task_id IS ${task_id}`;
+				: update.reviewed
+					? sameDelivery(job)
+					: sql`task_id IS ${task_id}`;
 			const retry = update.retry
 				? sql`retry_state=CASE WHEN EXISTS(SELECT 1 FROM image_batch WHERE id=image_job.batch_id AND deadline>${now} AND closed_reason IS NULL)
 					THEN ${update.retry.state} END, retry_at=${update.retry.at},`
