@@ -52,17 +52,21 @@ export function createQueueDrafts(
 			owner: string,
 			editor: Editor | undefined,
 			draft: RequestDraft,
-			display: T,
+			display: T | (() => T | typeof invalid),
 		) {
-			if (!editor) return display;
+			const render = () => (typeof display === "function" ? display() : display);
+			if (!editor) return render();
 			if (!review || editor.attachments.length) return invalid;
-			const [id, digest, signature] = display.token.split(".");
-			const issued = await db.use(async (tx) =>
-				review.issue({ ...editor, owner }, await resolveDraft(tx, draft), signature),
-			);
-			if (typeof issued === "string")
-				return issued === "busy" ? ({ error: "busy" } as const) : stale;
-			return { ...display, token: [id, digest, issued.signature].join("."), batch: issued.batch };
+			return db.use(async (tx) => {
+				const resolved = await resolveDraft(tx, draft);
+				const shown = render();
+				if ("error" in shown) return shown;
+				const [id, digest, signature] = shown.token.split(".");
+				const issued = review.issue({ ...editor, owner }, resolved, signature);
+				if (typeof issued === "string")
+					return issued === "busy" ? ({ error: "busy" } as const) : stale;
+				return { ...shown, token: [id, digest, issued.signature].join("."), batch: issued.batch };
+			});
 		},
 		verify(editor: Editor | undefined, signed: string, original: string, accepted: string) {
 			let expected = original;
@@ -84,7 +88,7 @@ export function createQueueDrafts(
 		/** Replay and operation checks run first. Only the inserting transaction returns the
 		 * dispatch key. A refused membership must roll back that insert, and a committed
 		 * plan must be visible to the next db.use caller. */
-		claim<T extends { key: string } | { error: string } | { jobId: string }>(
+		claim<T extends { key: string; quoteExpiry?: number } | { error: string } | { jobId: string }>(
 			owner: string,
 			editor: Editor | undefined,
 			job: string,
@@ -98,11 +102,17 @@ export function createQueueDrafts(
 						async (tx) => {
 							const value = await insert(tx);
 							if (!("key" in value) || !draft) return value;
+							// A price can expire during the final draft writes. Refuse before commit.
+							const checked = () => {
+								if (value.quoteExpiry !== undefined && now() >= value.quoteExpiry)
+									throw new Changed();
+								return value;
+							};
 							if (!editor) {
 								// A tab without a composer can only create an isolated single job.
 								// Its signed job ID fixes the batch and it still takes a dispatch place.
 								if (drafts) await claimDraftMember(tx, drafts.runtime, job, job, [], now);
-								return value;
+								return checked();
 							}
 							if (!drafts || !("terms" in editor)) throw new Changed();
 							const prepared = drafts.batches.prepare(
@@ -123,7 +133,7 @@ export function createQueueDrafts(
 								now,
 							);
 							if (position !== plan.position) throw new Changed();
-							return value;
+							return checked();
 						},
 						{ behavior: "immediate" },
 					);

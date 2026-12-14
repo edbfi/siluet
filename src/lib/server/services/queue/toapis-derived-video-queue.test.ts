@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
+import bundled from "../../../../../pricing/v1/toapis.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import { decodeToapisPricingFeed, toapisRateExpiryMs } from "../../../shared/pricing/toapis-feed";
 import { type Installation, openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
 import { createVideoAccess } from "../providers/video-access";
 import {
 	createDerivedVideoQueue,
+	type DerivedVideoOptions,
 	derivedVideoRows,
 	parseDerivedVideoRequest,
 	resolveQueueVideo,
@@ -41,20 +44,20 @@ afterEach(async () => {
 	await rm(directory, { recursive: true, force: true });
 });
 
-async function listModel() {
+async function listModel(checkedAt = now) {
 	await db.use((c) =>
 		c.run(sql`INSERT INTO provider_inventory VALUES
-		('toapis','https://api.toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([model])})`),
+		('toapis','https://api.toapis.com','video',1,1,${checkedAt},'succeeded',${JSON.stringify([model])})`),
 	);
 }
-function service(dispatched: VideoTarget[]) {
+function service(dispatched: VideoTarget[], options: DerivedVideoOptions = {}) {
 	return createDerivedVideoQueue(
 		db,
 		createVideoAccess(db, providerStore(db)),
 		async (_id, _credential, target) => {
 			dispatched.push(target);
 		},
-		{ now: () => now, feeds: async () => ({}) },
+		{ now: () => now, feeds: async () => ({}), ...options },
 	);
 }
 function parse(token?: string) {
@@ -109,6 +112,45 @@ test("a ToAPIs catalog Review uses the exact video inventory and rechecks it in 
 	await db.use((c) => c.run(sql`UPDATE provider_inventory SET models='[]' WHERE scope='video'`));
 	expect(await queue.submit("owner", parse(offered.token))).toMatchObject({ error: "stale" });
 	expect(dispatched).toEqual([]);
+});
+
+test("Mini still needs a fresh Review if the advertised unit rate expires during a feed read", async () => {
+	const toapis = decodeToapisPricingFeed(bundled);
+	if (!toapis) throw new Error("Missing bundled pricing");
+	const expiry = toapisRateExpiryMs(toapis, model);
+	let time = expiry - 1;
+	await listModel(time);
+	let submitting = false;
+	const dispatched: VideoTarget[] = [];
+	const queue = await service(dispatched, {
+		now: () => time,
+		feeds: async () => {
+			if (submitting) time = expiry;
+			return { toapis };
+		},
+	});
+	const accepted = await queue.review("owner", parse());
+	if (!("token" in accepted)) throw new Error("Missing first Review.");
+	const claimed = await queue.submit("owner", parse(accepted.token));
+	expect(claimed).toHaveProperty("jobId");
+	const review = await queue.review("owner", parse());
+	if (!("token" in review)) throw new Error("Missing Mini Review.");
+	expect(review).toMatchObject({
+		blockers: [],
+		requiresConsent: true,
+		quote: { status: "unknown", advertisedUnitRate: { expiresAt: new Date(expiry).toISOString() } },
+	});
+	submitting = true;
+	expect(await queue.submit("owner", parse(review.token))).toMatchObject({
+		error: "stale",
+		review: {
+			quote: { status: "unknown", reason: "expired-feed" },
+			requiresConsent: true,
+			acceptUnknown: false,
+		},
+	});
+	expect(await queue.submit("owner", parse(accepted.token))).toEqual(claimed);
+	expect(dispatched).toHaveLength(1);
 });
 
 test("a claimed Mini Review replays after restart and key removal without a second dispatch", async () => {
