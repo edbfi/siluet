@@ -9,16 +9,13 @@ import {
 	markUnavailable,
 	refreshVideoIdentity,
 } from "../../../db/gallery-items";
-import { memberStat, sameIdentity } from "../image-set";
+import { fileIdentity, memberStat, sameIdentity } from "../file-integrity";
 
 export const hash = (value: Buffer | string) => createHash("sha256").update(value).digest("hex");
 export const filename = (id: string) => `gallery-${hash(id)}`;
 export const originalPath = (directory: string, id: string) => join(directory, filename(id));
 const absent = (error: unknown) =>
 	error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ELOOP");
-
-export const identity = (s: { dev: bigint; ino: bigint; ctimeNs: bigint }) =>
-	[s.dev, s.ino, s.ctimeNs].join("/");
 
 async function matchesSavedBytes(handle: FileHandle, row: GalleryRow, signal?: AbortSignal) {
 	const digest = createHash("sha256");
@@ -75,13 +72,13 @@ export async function checkedVideo(
 			const stat = await handle.stat({ bigint: true });
 			signal?.throwIfAborted();
 			if (stat.isFile() && stat.size === BigInt(row.size)) {
-				const signature = identity(stat);
+				const signature = fileIdentity(stat);
 				valid = signature === row.file_identity;
 				if (!valid) {
 					// HEAD cannot read payload. GET or Gallery reconciliation can verify changed metadata.
 					if (metadataOnly) return null;
 					const matches = await matchesSavedBytes(handle, row, signal);
-					if (identity(await handle.stat({ bigint: true })) !== signature) {
+					if (fileIdentity(await handle.stat({ bigint: true })) !== signature) {
 						throw new Error("The saved video changed during verification.");
 					}
 					if (matches) {

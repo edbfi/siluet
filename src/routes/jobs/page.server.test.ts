@@ -180,7 +180,7 @@ function open(
 ) {
 	const studio = {
 		jobs,
-		gallery: { originals },
+		gallery: { originals, get: async () => ({ available: true }) },
 		diagnostics: { ready: Promise.resolve(), jobsWithReports: async () => [] },
 		prompts: {
 			previews: async () => ({ previews: {}, studios: {}, revision: 1, state: "available" }),
@@ -505,4 +505,96 @@ test("an expired single-file layer capture never reports a verified composition"
 	expect(data.views.original.library).toBe("1 original saved");
 	expect(data.views.original.notes.join(" ")).toContain("expired");
 	expect(data.views.original.originals?.[0].status).toBe("Original saved · Verified");
+});
+
+test("a grouped overview polls saved originals until their preview checks finish", async () => {
+	for (const verifying of [true, false]) {
+		const overview = async () => ({
+			items: [{ ...group("draft"), type: "draft", total: 2, counts: { saved: 2 }, verifying }],
+			total: 1,
+			next: null,
+		});
+		const data = await open({ overview }, {});
+		expect(data.polling).toBe(verifying);
+	}
+});
+
+test("Jobs tells the creator to free space before retrying only the missing set positions", async () => {
+	const detail = async () => ({
+		job: {
+			...job("original"),
+			library: "saved",
+			set: { saved: 1, requested: 2, members: [] },
+			missingRetryable: true,
+			diskFull: true,
+		},
+	});
+	const data = await open({ detail }, { jobId: "original" }, "", async () => [
+		capture(1, "verified", null),
+	]);
+	expect(data.views.original.library).toBe("Saved 1 of 2");
+	expect(data.views.original.notes).toContain("Original saved · Verified");
+	expect(data.views.original.notes.join(" ")).toContain("Free space and retry");
+});
+
+test("a missing Gallery link retries the displayed revision without a disk warning", async () => {
+	const file = capture(1, "verified", null);
+	const detail = async () => ({
+		job: {
+			...job("original"),
+			library: "unavailable",
+			retryPreview: true,
+			previewRevision: file.revision,
+		},
+	});
+	const data = await open({ detail }, { jobId: "original" }, "", async () => [file]);
+	const notes = data.views.original.notes.join(" ");
+	expect(notes).toContain("No download is needed");
+	expect(notes).not.toContain("Free space");
+	const submit = (revision: string) =>
+		actions.preview({
+			locals: {
+				studio: {
+					autoSave: {
+						retryPreview: async (id: string, value: string) =>
+							id === "original" && value === file.revision,
+					},
+				},
+			},
+			request: new Request("http://localhost/jobs?/preview", {
+				method: "POST",
+				body: new URLSearchParams({ id: "original", revision }),
+			}),
+		} as never);
+	expect(await submit(file.revision)).toMatchObject({ id: "original" });
+	expect(await submit("stale")).toMatchObject({ status: 400 });
+	expect(await submit("0".repeat(32))).toMatchObject({ status: 409 });
+});
+
+test("a local preview retry never requests another download", async () => {
+	const detail = async () => ({
+		job: { ...job("original"), library: "failed", diskFull: true, retryPreview: true },
+	});
+	const data = await open({ detail }, { jobId: "original" }, "", async () => [
+		capture(1, "verified", null),
+	]);
+	const notes = data.views.original.notes.join(" ");
+	expect(notes).toContain("Free space and retry the preview");
+	expect(notes).not.toContain("provider");
+	let available = true;
+	const submit = () =>
+		actions.preview({
+			locals: {
+				studio: {
+					autoSave: { retryPreview: async (id: string) => id === "original" && available },
+				},
+			},
+			request: new Request("http://localhost/jobs?/preview", {
+				method: "POST",
+				body: new URLSearchParams({ id: "original" }),
+			}),
+		} as never);
+	expect(await submit()).toMatchObject({ id: "original" });
+	available = false;
+	expect(await submit()).toMatchObject({ status: 409 });
 });

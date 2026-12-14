@@ -56,7 +56,8 @@ export type LibraryState =
 	| "waiting"
 	| "none";
 /** The job's Gallery row, if any. */
-export type GalleryState = "saved" | "unavailable" | "unavailable-set" | "deleting" | null;
+export type GalleryState =
+	"verifying" | "saved" | "unavailable" | "unavailable-set" | "deleting" | null;
 
 export type JobSummary = {
 	batchId: string | null;
@@ -111,6 +112,9 @@ export type JobSummary = {
 	progress: number | null;
 	library: LibraryState;
 	diskFull?: true;
+	retryPreview?: true;
+	/** The verified original offered to restore an unavailable Gallery link. */
+	previewRevision?: string;
 	/** A held set whose result does not match the request: its status note explains why. */
 	unsupportedSet?: true;
 	/** Retry download or Download again may arm this job now. */
@@ -176,6 +180,7 @@ function libraryState(
 	if (gallery === "saved") return "saved";
 	if (gallery === "unavailable") return "unavailable";
 	if (job.save_hold) return job.save_hold;
+	if (gallery === "verifying") return "saving";
 	if (gallery === "unavailable-set" && job.save_due === null) return "unavailable";
 	if (expired) return "expired";
 	if (job.save_due === null) return "none";
@@ -221,15 +226,25 @@ function trackingCycle(
 		: { tracking: "resting", checksResumeAt: next, trackingEnd: null };
 }
 
-/** Failed Save records either individual set outcomes or a bounded reason. */
-function saveFailure(job: ImageJob): SetSummary | "disk" | undefined {
-	if (!job.save_outcome) return undefined;
+/** Expose the member report and disk warning independently. Local verification
+ * can still be active after the transfer claim has ended. Keep its token private. */
+function saveReport(job: ImageJob) {
+	if (!job.save_outcome) return;
 	try {
-		const parsed = JSON.parse(job.save_outcome) as SetSummary & { reason?: unknown };
-		if (Array.isArray(parsed.members)) return parsed;
-		return parsed.reason === "disk" ? "disk" : undefined;
+		const parsed = JSON.parse(job.save_outcome) as SetSummary & {
+			reason?: unknown;
+			preview?: unknown;
+			captureSet?: unknown;
+		};
+		const { requested, delivered, saved, members } = parsed;
+		return {
+			set: Array.isArray(members) ? { requested, delivered, saved, members } : undefined,
+			disk: parsed.reason === "disk",
+			preview: parsed.preview === true,
+			capturing: typeof parsed.captureSet === "string",
+		};
 	} catch {
-		return undefined;
+		return;
 	}
 }
 
@@ -247,13 +262,21 @@ export function summarizeJob(
 	const media = jobMedia(job, slots);
 	const { video, stoppedBeforeGeneration } = media;
 	const expired = job.expires_at !== null && job.expires_at <= now;
+	const report = saveReport(job);
 	const library = libraryState(job, gallery, canRefresh, expired);
+	const retryPreview = library === "failed" && report?.disk && report.preview;
 	const ending = activityEnding(job, gallery);
 	// A saved set's counts show only while it is saved; an unavailable revision never stands in
 	// for a running or failed Download again.
-	const failure = library === "failed" || library === "removed" ? saveFailure(job) : undefined;
-	const failedSet = failure === "disk" ? undefined : failure;
-	const set = library === "saved" ? savedSet : library === "failed" ? failedSet : undefined;
+	const failedSet = library === "failed" || library === "removed" ? report?.set : undefined;
+	const set =
+		library === "saved"
+			? savedSet
+			: library === "failed" || library === "unsupported"
+				? report?.set
+				: undefined;
+	const missing =
+		library === "saved" && !!set?.members.some((member) => member.state === "unavailable");
 	const linkEnd = set ? linksExpireAt(job) : null;
 	const linksExpired = linkEnd !== null && linkEnd <= now;
 	const lookupPending = hasCorrelation(job) && hasModelHandoff(job) && job.state === "unknown";
@@ -339,8 +362,10 @@ export function summarizeJob(
 		progress: job.video_progress ?? null,
 		video,
 		library,
-		...(library === "failed" && failure === "disk" && { diskFull: true as const }),
+		...(report?.disk && (library === "failed" || missing) && { diskFull: true as const }),
+		...(retryPreview && { retryPreview: true as const }),
 		retryable:
+			!retryPreview &&
 			canRefresh &&
 			!expired &&
 			!job.save_attempt &&
@@ -352,8 +377,8 @@ export function summarizeJob(
 		...(set && { set }),
 		...(unsupportedSet && { unsupportedSet: true as const }),
 		missingRetryable:
-			library === "saved" &&
-			!!set?.members.some((member) => member.state === "unavailable") &&
+			missing &&
+			!report?.capturing &&
 			canRefresh &&
 			!linksExpired &&
 			!isReadPaused(job.pause_reason) &&

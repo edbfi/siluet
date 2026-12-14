@@ -38,6 +38,8 @@ import * as autoSaveService from "../gallery/auto-save";
 import { createAutoSave } from "../gallery/auto-save";
 import type { Transport } from "../gallery/download";
 import { createGallery } from "../gallery/gallery";
+import { originalStorage } from "../gallery/original-storage";
+import { createSlots } from "../gallery/slots";
 import { galleryStorage } from "../gallery/storage";
 import * as tracking from "../jobs/tracking";
 import { createJobTracking } from "../jobs/tracking";
@@ -90,6 +92,9 @@ let queries: number;
 let transfers: number[];
 let uploads: number;
 let stagingBytes: number;
+const layerCaptureLimits = { bytes: 1024 * 1024, headersMs: 5000, stallMs: 5000, totalMs: 10000 };
+let captureLimits: typeof layerCaptureLimits | undefined;
+let verification: ReturnType<typeof createSlots> | undefined;
 let uploadFailure: "rejected" | "retry" | undefined;
 let bytes: Awaited<ReturnType<typeof positionedImages>>;
 
@@ -101,6 +106,8 @@ beforeEach(async () => {
 	uploads = 0;
 	uploadFailure = undefined;
 	stagingBytes = imageStagingLimit;
+	captureLimits = undefined;
+	verification = undefined;
 	submit = () => response("not_started", 0);
 	status = finished;
 	statusFixture = serveStatusFixture();
@@ -174,6 +181,8 @@ async function start(admit = true, afterRecovery?: () => Promise<void>) {
 		readForSave: jobs.readForSave,
 		readability: store.jobReadability,
 		now: () => now,
+		captureLimits,
+		verification,
 		stagingBytes,
 		backoff: [5, 5],
 		transport: fixtureTransport,
@@ -261,9 +270,9 @@ async function review(request = body) {
 	if (!("token" in result)) throw new Error(JSON.stringify(result));
 	return result;
 }
-async function queue() {
-	const { token } = await review();
-	const result = await claim(token);
+async function queue(request = body) {
+	const { token } = await review(request);
+	const result = await claim(token, false, request);
 	if (!("jobId" in result)) throw new Error(JSON.stringify(result));
 	return { id: result.jobId, token };
 }
@@ -490,7 +499,7 @@ test("a crash after the size pause commits releases the claim without using the 
 	now += 8_000;
 	const token = crypto.randomUUID();
 	const reservation = 2 * standardProfile.bytes + layerMetadataBytes;
-	const claimed = await saveIntentStore(installation).claimImage(id, token, {
+	const claimed = await saveIntentStore(installation).claimStaged(id, token, {
 		bytes: reservation,
 		limit: imageStagingLimit,
 		clock: () => now,
@@ -1219,3 +1228,406 @@ test("publication interrupted after syncing private OCR clears orphan files on r
 	expect(posts).toHaveLength(1);
 	expect(queries).toBe(0);
 });
+
+test.each(["oversize", "damaged", "truncated", "metadata", "valid", "OCR"] as const)(
+	"layer capture retains only complete files across restart and removal: %s",
+	async (scenario) => {
+		captureLimits = layerCaptureLimits;
+		await restart();
+		const ocr = scenario === "OCR" || scenario === "metadata";
+		const valid = scenario === "valid" || scenario === "OCR";
+		const { id } = await queue({
+			...body,
+			draft: { ...body.draft, options: { ...body.draft.options, text_recognition: ocr } },
+		});
+		if (scenario === "oversize")
+			bytes[1] = await sharp({
+				create: { width: 16385, height: 1, channels: 4, background: "#00000080" },
+			})
+				.png()
+				.toBuffer();
+		if (scenario === "damaged") bytes[1] = bytes[1].subarray(0, -8);
+		if (scenario === "truncated") {
+			const accepted = download;
+			download = (position) =>
+				position === 1
+					? new Response(new Uint8Array(bytes[1]), {
+							headers: { "content-length": String(bytes[1].length + 1) },
+						})
+					: accepted(position);
+		}
+		const files = finishedFiles(scenario === "metadata" ? { width: 333 } : {});
+		status = () =>
+			response(
+				"finished",
+				15.6,
+				files.map((file) => ({
+					...file,
+					layer: {
+						...file.layer,
+						name: "private layer name",
+						text_recognition: { text: "private OCR text" },
+					},
+				})),
+			);
+		await refresh(id);
+		const retries = scenario === "damaged" || scenario === "truncated";
+		if (retries) {
+			for (let retry = 0; retry < 2; retry++) {
+				now += 10;
+				active.saves.recheck();
+				await active.saves.idle();
+			}
+		}
+		const rows = await originalStorage(installation).list(id);
+		expect(rows.map((r) => r.position)).toEqual(scenario === "truncated" ? [1] : [1, 2]);
+		expect(rows[0].classification).toBe("verified");
+		if (scenario === "oversize") expect(rows[1].reason).toBe("dimensions");
+		if (scenario !== "truncated")
+			expect(rows[1].classification).toBe(
+				valid ? "verified" : scenario === "damaged" ? "damaged" : "unsupported",
+			);
+		expect(transfers).toEqual(retries ? [0, 1, 0, 1, 0, 1] : [0, 1]);
+		expect((await job(id))?.save_hold).toBe(retries ? "failed" : valid ? null : "unsupported");
+		const reads = queries;
+		await providerStore(installation).remove("poyo");
+		await restart();
+		await active.saves.idle();
+		const stored = originalStorage(installation);
+		expect(await stored.list(id)).toEqual(rows);
+		for (const row of rows) expect(await fs.readFile(row.path)).toEqual(bytes[row.position - 1]);
+		expect(await stored.pending()).toEqual([]);
+		expect(await galleryStagingStore(installation).charged()).toEqual([]);
+		expect(await readdir(directory)).not.toContainEqual(expect.stringMatching(/^capture-/));
+		if (valid) {
+			const saved = await active.gallery.get(id);
+			expect(saved).toMatchObject({ available: true, layerCount: 1 });
+			expect(JSON.stringify(saved)).toContain("private layer name");
+			expect(JSON.stringify(saved).includes("private OCR text")).toBe(ocr);
+		} else {
+			expect(await active.gallery.get(id)).toBeNull();
+			expect(await layerFiles()).toEqual([]);
+		}
+		expect(JSON.stringify(rows)).not.toMatch(/private layer|private OCR|https:/);
+		for (const file of await readdir(directory))
+			if (file.startsWith("studio.db")) {
+				const data = await fs.readFile(join(directory, file));
+				for (const secret of ["private layer name", "private OCR text", "https://93.184.216.34/"])
+					expect(data.includes(Buffer.from(secret))).toBe(false);
+			}
+		expect(queries).toBe(reads);
+		expect(posts).toHaveLength(1);
+		expect(await active.gallery.remove(id)).toBe(true);
+		await restart();
+		expect(await originalStorage(installation).list(id)).toEqual([]);
+		expect(
+			(await readdir(directory)).filter(
+				(name) => name.startsWith("original-") || name.startsWith("gallery-layer-"),
+			),
+		).toEqual([]);
+		expect((await job(id))?.save_hold).toBe("removed");
+	},
+);
+
+test.each(["layer", "handoff", "metadata", "metadata close"] as const)(
+	"layer capture keeps complete originals and the disk hold through failed %s cleanup",
+	async (failure) => {
+		captureLimits = layerCaptureLimits;
+		await restart();
+		const { id } = await queue();
+		const open = fs.open;
+		const link = fs.link;
+		const unlink = fs.rm;
+		const metadata = failure === "metadata" || failure === "metadata close";
+		let reserved = 0n;
+		const charge = () => galleryStagingStore(installation).charged();
+		const diskHold = {
+			save_hold: "failed",
+			save_outcome: '{"reason":"disk"}',
+			save_due: null,
+			save_attempt: null,
+			save_tries: 0,
+		};
+		{
+			using _handoff = spyOn(fs, "link").mockImplementation(async (source, target) => {
+				if (failure === "handoff" && transfers.length === 2)
+					throw Object.assign(new Error("quota"), { code: "EDQUOT" });
+				return link(source, target);
+			});
+			using _open = spyOn(fs, "open").mockImplementation(async (path, flags, mode) => {
+				const file = await open(path, flags, mode);
+				if (transfers.length === 2 && flags === "wx") {
+					const name = basename(String(path));
+					if (failure === "layer" && name.endsWith(".part"))
+						spyOn(file, "writeFile").mockRejectedValueOnce(
+							Object.assign(new Error("quota"), { code: "EDQUOT" }),
+						);
+					if (metadata && name.endsWith("-meta")) {
+						reserved = runtimeInstallation.runtimeEntry(installation).pendingDisk;
+						spyOn(file, "writeFile").mockRejectedValueOnce(
+							failure === "metadata"
+								? Object.assign(new Error("full"), { code: "ENOSPC" })
+								: new Error("write failed"),
+						);
+						const close = file.close.bind(file);
+						spyOn(file, "close").mockImplementationOnce(async () => {
+							await close();
+							if (failure === "metadata close")
+								throw Object.assign(new Error("quota"), { code: "EDQUOT" });
+							throw new Error("close failed too");
+						});
+					}
+				}
+				return file;
+			});
+			using _remove = spyOn(fs, "rm").mockImplementation(async (path, options) => {
+				const name = basename(String(path));
+				if (transfers.length === 2 && (metadata ? name.endsWith("-meta") : name.endsWith(".part")))
+					throw new Error("busy");
+				return unlink(path, options);
+			});
+			await refresh(id);
+			expect(await job(id)).toMatchObject(diskHold);
+			if (metadata) expect(reserved).toBe(BigInt(layerMetadataBytes));
+			expect(await charge()).toMatchObject([
+				{ job_id: id, bytes: 2 * standardProfile.bytes + layerMetadataBytes },
+			]);
+			if (failure === "layer")
+				expect(runtimeInstallation.runtimeEntry(installation).pendingDisk).toBeGreaterThan(0n);
+		}
+		now += 32_000;
+		active.saves.recheck();
+		await active.saves.idle();
+		expect(await charge()).toEqual([]);
+		expect(runtimeInstallation.runtimeEntry(installation).pendingDisk).toBe(0n);
+		expect(await layerFiles()).toEqual([]);
+		expect((await readdir(directory)).filter((name) => name.endsWith(".part"))).toEqual([]);
+		await restart();
+		await active.saves.idle();
+		const rows = await originalStorage(installation).list(id);
+		expect(rows.map((r) => r.position)).toEqual(metadata ? [1, 2] : [1]);
+		for (const row of rows) {
+			expect(row.classification).toBe("verified");
+			expect(await fs.readFile(row.path)).toEqual(bytes[row.position - 1]);
+		}
+		expect(await active.gallery.get(id)).toBeNull();
+		expect(await job(id)).toMatchObject(diskHold);
+		expect(transfers).toEqual([0, 1]);
+		expect(queries).toBe(1);
+		expect(await active.saves.retry(id)).toBe(true);
+		await active.saves.idle();
+		expect(await active.gallery.get(id)).toMatchObject({ available: true, layerCount: 1 });
+		expect(await charge()).toEqual([]);
+		expect(transfers).toEqual([0, 1, 0, 1]);
+		expect(queries).toBe(2);
+		expect(posts).toHaveLength(1);
+	},
+);
+
+function failSecondLayer(report: Record<string, unknown> = {}) {
+	const [base, layer] = finishedFiles();
+	status = () => response("finished", 15.6, [{ ...base, ...report }, layer]);
+	const accepted = download;
+	download = (position) =>
+		position === 1 ? new Response(null, { status: 503 }) : accepted(position);
+	return accepted;
+}
+
+async function waitForLayerRetry(id: string) {
+	now += 8000;
+	await active.jobs.refresh(id);
+	for (let wait = 0; wait < 150 && !(await job(id))?.save_tries; wait++) await Bun.sleep(5);
+	expect((await job(id))?.save_tries).toBe(1);
+}
+
+test.each(["width", "file_size"] as const)(
+	"a failed second layer cannot replace the verified base with a mismatched %s",
+	async (field) => {
+		captureLimits = layerCaptureLimits;
+		await restart();
+		const { id } = await queue();
+		failSecondLayer({ [field]: field === "width" ? 240 : bytes[0].length });
+		await refresh(id);
+		const originals = originalStorage(installation);
+		const [base] = await originals.list(id);
+		expect(base.classification).toBe("verified");
+		bytes[0] = bytes[1];
+		now += 10;
+		active.saves.recheck();
+		await active.saves.idle();
+		expect(transfers).toEqual([0, 1, 0, 1]);
+		expect(await originals.list(id)).toEqual([base]);
+		expect(await originals.pending()).toEqual([]);
+	},
+);
+
+test.each([
+	{ height: 12 },
+	{ format: "private-format" },
+	{ content_type: "image/jpeg" },
+	{ file_size: 1 },
+])(
+	"offline verification keeps a mismatched base unsupported after interruption (%o)",
+	async (report) => {
+		captureLimits = layerCaptureLimits;
+		verification = createSlots(1);
+		const release = await verification.take(new AbortController().signal);
+		try {
+			await restart();
+			const { id } = await queue();
+			failSecondLayer(report);
+			await waitForLayerRetry(id);
+			const pending = await originalStorage(installation).pending();
+			expect(pending).toHaveLength(1);
+			expect(JSON.stringify(pending)).not.toContain("private-format");
+			verification = undefined;
+			await providerStore(installation).remove("poyo");
+			await restart();
+			await active.saves.idle();
+			expect(await originalStorage(installation).list(id)).toMatchObject([
+				{
+					classification: "unsupported",
+					reason: "profile",
+					reported_width: null,
+					reported_height: null,
+					report_mismatch: 0,
+				},
+			]);
+			expect(transfers).toEqual([0, 1]);
+			expect(queries).toBe(1);
+		} finally {
+			release();
+		}
+	},
+);
+
+test.each(["missing once", "report mismatch", "removed"])(
+	"offline layer verification binds the classification to the decoded file (%s)",
+	async (mode) => {
+		captureLimits = layerCaptureLimits;
+		verification = createSlots(1);
+		const release = await verification.take(new AbortController().signal);
+		try {
+			await restart();
+			const { id } = await queue();
+			const accepted = failSecondLayer(mode === "report mismatch" ? { height: 12 } : {});
+			await waitForLayerRetry(id);
+			const originals = originalStorage(installation);
+			const [base] = await originals.pending();
+			if (mode === "removed") {
+				await rm(base.path);
+				release();
+				await active.saves.idle();
+				expect(await originals.get(id, 1)).toMatchObject({ available: 0 });
+				download = accepted;
+				now += 10;
+				active.saves.recheck();
+				await active.saves.idle();
+				expect(await active.gallery.get(id)).toMatchObject({ available: true, layerCount: 1 });
+				return;
+			}
+			await providerStore(installation).remove("poyo");
+			{
+				const missing = Object.assign(new Error("Fixture absent"), { code: "ENOENT" });
+				using _open = spyOn(fs, "open").mockRejectedValueOnce(missing);
+				using _stat = spyOn(fs, "lstat").mockRejectedValueOnce(missing);
+				release();
+				await active.saves.idle();
+			}
+			expect(await originals.list(id)).toEqual([base]);
+			now += 30_000;
+			active.saves.recheck();
+			await active.saves.idle();
+			expect(await originals.get(id, 1)).toMatchObject({
+				revision: base.revision,
+				classification: mode === "report mismatch" ? "unsupported" : "verified",
+				reason: mode === "report mismatch" ? "profile" : null,
+			});
+			expect(transfers).toEqual([0, 1]);
+		} finally {
+			release();
+		}
+	},
+);
+
+test("key replacement after the first capture stops further layer requests", async () => {
+	captureLimits = layerCaptureLimits;
+	await restart();
+	const { id } = await queue();
+	await installation.use((db) =>
+		db.run(sql`CREATE TRIGGER replace_key AFTER INSERT ON gallery_original
+			BEGIN UPDATE provider_credential SET revision=revision+1 WHERE provider='poyo'; END`),
+	);
+	await refresh(id);
+	expect(transfers).toEqual([0]);
+	expect((await originalStorage(installation).list(id)).map((row) => row.position)).toEqual([1]);
+	expect(await active.gallery.get(id)).toBeNull();
+});
+
+test("a due layer retry waiting for verification lets the next image start", async () => {
+	captureLimits = layerCaptureLimits;
+	verification = createSlots(1);
+	const release = await verification.take(new AbortController().signal);
+	try {
+		await restart();
+		const { id } = await queue();
+		const accepted = failSecondLayer();
+		await waitForLayerRetry(id);
+		now += 10;
+		download = accepted;
+		await installation.use((db) =>
+			db.run(sql`INSERT INTO image_job
+			(id,binding,provider,revision,quote,state,model,created_at,save_due,task_id) VALUES
+			('next','next','poyo',1,'{}','completed','z-image',${now},${now},'second-task')`),
+		);
+		active.saves.deliver("next", { url: "https://93.184.216.34/0.png", fallback: null });
+		for (let wait = 0; wait < 150 && transfers.length < 3; wait++) await Bun.sleep(5);
+		expect(transfers).toEqual([0, 1, 0]);
+		expect((await job(id))?.save_attempt).toBeNull();
+	} finally {
+		release();
+	}
+	await active.saves.idle();
+	expect(transfers).toEqual([0, 1, 0, 0, 1]);
+	expect(await active.gallery.get("next")).toMatchObject({ available: true });
+});
+
+test.each(["restart", "Remove"])(
+	"layer capture finishes before any decode and survives %s only when retained",
+	async (action) => {
+		captureLimits = layerCaptureLimits;
+		verification = createSlots(1);
+		const release = await verification.take(new AbortController().signal);
+		try {
+			await restart();
+			const { id } = await queue();
+			now += 8000;
+			await active.jobs.refresh(id);
+			const originals = originalStorage(installation);
+			for (let wait = 0; wait < 150 && (await originals.pending()).length < 2; wait++)
+				await Bun.sleep(5);
+			expect((await originals.pending()).map((item) => item.position)).toEqual([1, 2]);
+			expect(await active.gallery.get(id)).toBeNull();
+			if (action === "Remove") expect(await active.gallery.remove(id)).toBe(true);
+			verification = undefined;
+			await providerStore(installation).remove("poyo");
+			const reads = queries;
+			await restart();
+			await active.saves.idle();
+			const stored = originalStorage(installation);
+			expect(await stored.pending()).toEqual([]);
+			const rows = await stored.list(id);
+			expect(rows.map((r) => r.classification)).toEqual(
+				action === "Remove" ? [] : ["verified", "verified"],
+			);
+			for (const row of rows) expect(await fs.readFile(row.path)).toEqual(bytes[row.position - 1]);
+			expect(await active.gallery.get(id)).toBeNull();
+			expect(await layerFiles()).toEqual([]);
+			expect(transfers).toEqual([0, 1]);
+			expect(queries).toBe(reads);
+			expect(posts).toHaveLength(1);
+		} finally {
+			release();
+		}
+	},
+);

@@ -6,11 +6,11 @@ import type { Installation } from "../../../db/installation";
 import {
 	checkMember,
 	type FileIdentity,
-	memberPath,
 	memberStat,
 	memberUnchanged,
 	sameIdentity,
-} from "../image-set";
+} from "../file-integrity";
+import { memberPath } from "../image-set";
 
 /**
  * The per-process verified-state cache: for one committed revision, each saved member's file

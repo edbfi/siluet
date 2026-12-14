@@ -8,7 +8,7 @@ import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-install
 import { closeAfterFailure, diskFull, reserveDisk } from "../media-staging/disk-space";
 import { videoByteLimit } from "../video-media/limits";
 import { type CaptureRef, capturedSource } from "./captured-original";
-import { checkMember, type FileIdentity } from "./image-set";
+import { checkMember, type FileIdentity } from "./file-integrity";
 import { createSlots } from "./slots";
 import { type galleryStorage, syncDirectory } from "./storage";
 
@@ -73,7 +73,7 @@ async function copy(
 	const target = join(folder, source.name.replace(".", `-${nonce}.`));
 	const entry = runtimeEntry(installation);
 	// A stale partial can retain its own reservation, never the allowance for other writers.
-	using _legacy = reserveDisk(installation, folder, allowance);
+	using _legacy = allowance === 0 ? null : reserveDisk(installation, folder, allowance);
 	const disk = reserveDisk(installation, folder, source.size);
 	const file = await open(temp, "wx", 0o600).catch((error) => {
 		disk.release();
@@ -188,11 +188,17 @@ export function originalExports(
 					// Legacy Save writers do not reserve disk directly. Leave room for
 					// active image attempts (including sets) and the one video writer.
 					const images = (await staging.charged()).reduce(
-						(sum, c) => sum + (c.attempt ? c.bytes : 0),
+						(sum, c) => sum + (c.attempt && !entry.captureWriters?.has(c.attempt) ? c.bytes : 0),
 						0,
 					);
 					signal.throwIfAborted();
-					return await copy(installation, source, folder, signal, images + videoByteLimit);
+					return await copy(
+						installation,
+						source,
+						folder,
+						signal,
+						images + (entry.captureWriters ? 0 : videoByteLimit),
+					);
 				} finally {
 					entry.exporting = undefined;
 					done.resolve();

@@ -2,7 +2,12 @@ import { lstat, open, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { SetSave } from "../../../shared/gallery/image-set";
 import * as items from "../../db/gallery-items";
-import { canRemoveOriginals, originalName, retiringOriginals } from "../../db/gallery-original";
+import {
+	canRemoveOriginals,
+	identifyCapture,
+	originalName,
+	retiringOriginals,
+} from "../../db/gallery-original";
 import {
 	deletePositionedManifest,
 	positionedHeader,
@@ -27,6 +32,7 @@ import type { UnavailableFile } from "../../db/save-intent";
 import type { RecordEvent } from "../diagnostics/recorder";
 import { closeAfterFailure } from "../media-staging/disk-space";
 import type { verifyVideoFile } from "../video-media/verify-video";
+import { fileIdentity, linkCaptured } from "./file-integrity";
 import {
 	imageSetAttempt,
 	memberName,
@@ -49,7 +55,7 @@ import {
 	readPoster,
 } from "./poster-storage";
 import { galleryEntries } from "./reads/entries";
-import { filename, hash, identity, originalPath, singleAvailable } from "./reads/files";
+import { filename, hash, originalPath, singleAvailable } from "./reads/files";
 import { galleryReads } from "./reads/media";
 import { verifiedSetReader } from "./reads/sets";
 import type { verifyImage } from "./verify-image";
@@ -108,6 +114,11 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 		const originals = await retiringOriginals(tx, id);
 		for (const { revision } of originals)
 			await rm(join(directory, originalName(revision)), { force: true });
+		// Classification can roll back after linking the preview. Retire that
+		// unowned name before committing removal, including on startup.
+		for (const job of new Set(originals.map((row) => row.job_id))) {
+			if (!(await items.galleryRow(tx, job))) await rm(pathFor(job), { force: true });
+		}
 		if (originals.length) await syncDirectory(directory);
 		return originals.length > 0;
 	}
@@ -138,12 +149,13 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 		id: string,
 		token: string,
 		decide: (previous: items.GalleryRow | undefined) => "write" | "kept" | "fenced",
+		complete: (tx: Write) => Promise<boolean> = (tx) => items.fence(tx, id, token),
 	): SetPublisher {
 		return async (write, set, seeds) => {
 			let retired: SavedMember[] = [];
 			let wrote = false;
 			const result = await locked<Publication>(async (tx) => {
-				if (!(await items.fence(tx, id, token))) return "fenced";
+				if (!(await complete(tx))) return "fenced";
 				const previous = await items.galleryRow(tx, id);
 				const decision = decide(previous);
 				if (decision !== "write") return decision === "kept" ? "saved" : "fenced";
@@ -181,7 +193,9 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 		const row = await items.galleryRow(tx, id);
 		if (row?.mime !== "video/mp4" || row.state !== "saved") return null;
 		const stat = await lstat(pathFor(id), { bigint: true }).catch(() => null);
-		return stat?.isFile() && stat.size === BigInt(row.size) && identity(stat) === row.file_identity
+		return stat?.isFile() &&
+			stat.size === BigInt(row.size) &&
+			fileIdentity(stat) === row.file_identity
 			? row
 			: null;
 	}
@@ -338,17 +352,27 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			};
 		},
 		/** Automatic Save: publish under the claim's fence, never over a saved item. */
-		imageSetAttempt(id: string, token: string, contract: SetSave) {
+		imageSetAttempt(
+			id: string,
+			token: string,
+			contract: SetSave,
+			complete?: (tx: Write) => Promise<boolean>,
+		) {
 			return imageSetAttempt(
 				installation,
 				id,
 				token,
 				contract,
-				setPublisher(id, token, (previous) => {
-					if (previous?.state === "deleting") return "fenced";
-					if (previous?.state === "saved") return "kept";
-					return "write";
-				}),
+				setPublisher(
+					id,
+					token,
+					(previous) => {
+						if (previous?.state === "deleting") return "fenced";
+						if (previous?.state === "saved") return "kept";
+						return "write";
+					},
+					complete,
+				),
 				() => syncDirectory(directory),
 			);
 		},
@@ -356,18 +380,52 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 		 * Retry missing positions: publish a new revision only while `revision` is still the
 		 * committed one, carrying its saved members forward unchanged.
 		 */
-		missingAttempt(id: string, token: string, contract: SetSave, revision: string) {
+		missingAttempt(
+			id: string,
+			token: string,
+			contract: SetSave,
+			revision: string,
+			complete?: (tx: Write) => Promise<boolean>,
+		) {
 			return imageSetAttempt(
 				installation,
 				id,
 				token,
 				contract,
-				setPublisher(id, token, (previous) =>
-					previous?.state === "saved" && previous.set_attempt === revision ? "write" : "fenced",
+				setPublisher(
+					id,
+					token,
+					(previous) =>
+						previous?.state === "saved" && previous.set_attempt === revision ? "write" : "fenced",
+					complete,
 				),
 				() => syncDirectory(directory),
 				true,
 			);
+		},
+		/** Expose the verified bytes under the existing Gallery name without a second
+		 * copy. This runs inside classification's transaction after the revision check. */
+		async publishCaptured(
+			tx: Write,
+			captured: { job_id: string; path: string; size: number; digest: string; revision: string },
+			verifiedIdentity: string,
+			info: ImageInfo | VideoInfo,
+		) {
+			const id = captured.job_id;
+			if (await items.galleryRow(tx, id)) throw new Error("Gallery already owns this result.");
+			const path = pathFor(id);
+			const stat = await linkCaptured(captured.path, path, verifiedIdentity, captured);
+			try {
+				const signature = fileIdentity(stat);
+				await syncDirectory(directory);
+				const { size, digest } = captured;
+				if ("duration" in info) await items.saveVideo(tx, id, { ...info, size, digest }, signature);
+				else await items.saveImage(tx, id, info, size, digest);
+				await identifyCapture(tx, captured.revision, signature);
+			} catch (error) {
+				await rm(path, { force: true });
+				throw error;
+			}
 		},
 		publish(id: string, token: string, bytes: Buffer, info: ImageInfo) {
 			return locked(async (tx): Promise<Publication> => {
@@ -408,7 +466,7 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 				const path = pathFor(id);
 				await rename(scratch, path);
 				try {
-					const signature = identity(await lstat(path, { bigint: true }));
+					const signature = fileIdentity(await lstat(path, { bigint: true }));
 					await syncDirectory(directory);
 					await items.saveVideo(tx, id, info, signature);
 					return "saved";

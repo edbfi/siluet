@@ -2,8 +2,15 @@ import { sql } from "drizzle-orm";
 import { type FileSlotRow, readFileSlots } from "../../db/file-attempt";
 import { waitingUploadCounts } from "../../db/file-line-position";
 import { readJobHistory } from "../../db/image-batch-store";
-import type { ImageJob, JobCredentialScope } from "../../db/image-job-store";
+import {
+	currentCredential,
+	type ImageJob,
+	type JobCredentialScope,
+	jobCredentialState,
+} from "../../db/image-job-store";
 import type { InstallationTransaction, StudioDatabase } from "../../db/installation";
+import { verifyingJob } from "../../db/job-overview";
+import { previewRevisionSql } from "../../db/save-intent";
 import { savedSets } from "./set-summary";
 import { type GalleryState, summarizeJob } from "./summary";
 
@@ -46,33 +53,43 @@ export async function summarizeSnapshot(
 	if (!rows.length) return [];
 	const ids = rows.map((job) => job.id);
 
+	const credential = rows.some((job) => job.save_due !== null && job.save_outcome)
+		? (await jobCredentialState(db, readable)).credential
+		: currentCredential;
+	const selectedId = sql`CAST(selected.value AS TEXT)`;
 	const entries = await db.all<{
 		job_id: string;
-		state: Exclude<GalleryState, null>;
+		state: GalleryState;
+		preview: string | null;
 		delivered: number | null;
 	}>(sql`
- SELECT job_id,CASE WHEN state='unavailable' AND (set_attempt IS NOT NULL OR EXISTS (SELECT 1 FROM gallery_positioned p WHERE p.job_id=gallery_image.job_id))
+ SELECT ${selectedId} AS job_id,CASE WHEN (state IS NULL OR (state='unavailable' AND set_attempt IS NOT NULL))
+ AND EXISTS(SELECT 1 FROM image_job WHERE image_job.id=${selectedId} AND ${verifyingJob(now, credential)}) THEN 'verifying'
+ WHEN state='unavailable' AND (set_attempt IS NOT NULL OR EXISTS (SELECT 1 FROM gallery_positioned p WHERE p.job_id=gallery_image.job_id))
  THEN 'unavailable-set' ELSE state END AS state,
+ CASE WHEN state='unavailable' THEN (${previewRevisionSql}) END AS preview,
  (SELECT p.delivered FROM gallery_positioned p WHERE p.job_id=gallery_image.job_id) AS delivered
- FROM json_each(${JSON.stringify(ids)}) AS selected CROSS JOIN gallery_image WHERE gallery_image.job_id=CAST(selected.value AS TEXT)`);
-	const gallery = new Map(entries.map((row) => [row.job_id, row.state]));
-	const layers = new Map(
-		entries.map((row) => [row.job_id, row.delivered === null ? undefined : row.delivered - 1]),
-	);
+ FROM json_each(${JSON.stringify(ids)}) AS selected LEFT JOIN gallery_image ON gallery_image.job_id=${selectedId}`);
+	const gallery = new Map(entries.map((row) => [row.job_id, row]));
 	const sets = await savedSets(db, ids);
 	const slots = Map.groupBy(slotRows, (slot) => slot.job_id);
 	return rows.map((job) => {
 		const set = sets.get(job.id);
+		const entry = gallery.get(job.id);
 		const summary = summarizeJob(
 			job,
 			readable(job),
 			now,
-			gallery.get(job.id) ?? null,
+			entry?.state ?? null,
 			slots.get(job.id)?.map(({ job_id: _, ...slot }) => slot),
 			set?.summary,
 			set?.revision,
-			layers.get(job.id),
+			entry?.delivered == null ? undefined : entry.delivered - 1,
 		);
+		if (entry?.preview) {
+			summary.retryPreview = true;
+			summary.previewRevision = entry.preview;
+		}
 		const position = ahead?.get(job.id);
 		if (position !== undefined) summary.ahead = position;
 		return summary;

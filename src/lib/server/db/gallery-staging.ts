@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { Installation, InstallationTransaction } from "./installation";
 
-/** Shared staging ceiling for single images, ordinary sets and 8K sets (M7). */
+/** Shared staging ceiling for images, sets and private captures, including video. */
 export const imageStagingLimit = 6_340 * 1024 * 1024;
 
 export const galleryStagingSchema = `CREATE TABLE gallery_staging (
@@ -39,7 +39,7 @@ export function enqueueImageSave(tx: Pick<InstallationTransaction, "run">, id: s
  * Check against the same snapshot used to set the job's Save fence. A retained charge already
  * counts towards this attempt. A full charge with unfinished cleanup cannot be reused.
  */
-export async function roomForImageSave(
+export async function roomForStagedSave(
 	tx: InstallationTransaction,
 	id: string,
 	bytes: number,
@@ -52,7 +52,7 @@ export async function roomForImageSave(
 	);
 }
 
-export function chargeImageSave(
+export function chargeStagedSave(
 	tx: InstallationTransaction,
 	id: string,
 	attempt: string,
@@ -63,11 +63,16 @@ export function chargeImageSave(
 	);
 }
 
+// Only a primary belongs to the owner. Its replacement still occupies staging
+// until promotion or rejection, including the unlink and directory sync.
+const noCandidate = sql`NOT EXISTS (SELECT 1 FROM gallery_original o WHERE o.job_id=s.job_id AND o.candidate=1)`;
+
 /** A reconciliation may only touch a charge that still belongs to the settled attempt. */
 export function canReconcileStaging(tx: InstallationTransaction, charge: StagingCharge) {
 	return tx.get(sql`SELECT 1 FROM gallery_staging s JOIN image_job j ON j.id=s.job_id
 		WHERE s.position=${charge.position} AND s.job_id=${charge.job_id}
-		AND s.attempt IS ${charge.attempt} AND s.bytes=${charge.bytes} AND j.save_attempt IS NULL`);
+		AND s.attempt IS ${charge.attempt} AND s.bytes=${charge.bytes} AND j.save_attempt IS NULL
+		AND ${noCandidate} AND NOT EXISTS (SELECT 1 FROM gallery_original_removal r WHERE r.job_id=s.job_id)`);
 }
 
 /** Lower the charge in the same transaction that reconciles the files. */
@@ -98,6 +103,12 @@ export function galleryStagingStore({ use }: Installation) {
 		charged: () =>
 			use((db) =>
 				db.all<StagingCharge>(sql`SELECT * FROM gallery_staging WHERE bytes>0 ORDER BY position`),
+			),
+		// Classification wakes the worker. Waiting for it is not a cleanup failure.
+		reconcilable: () =>
+			use((db) =>
+				db.all<StagingCharge>(sql`SELECT s.* FROM gallery_staging s
+					WHERE s.bytes>0 AND ${noCandidate} ORDER BY s.position`),
 			),
 		prune() {
 			return use((db) =>

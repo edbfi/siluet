@@ -6,10 +6,9 @@ import {
 	originalName,
 	originalRecords,
 } from "../../db/gallery-original";
-import type { Installation } from "../../db/installation";
-import type { captureOriginal } from "./capture";
-import { checkMember, memberStat } from "./image-set";
-import { identity } from "./reads/files";
+import type { Installation, InstallationTransaction } from "../../db/installation";
+import { captureDiskFull, type captureOriginal, cleanupCapture } from "./capture";
+import { checkMember, fileIdentity, memberStat } from "./file-integrity";
 import { type Publication, syncDirectory } from "./storage";
 
 type Captured = Awaited<ReturnType<typeof captureOriginal>>;
@@ -30,11 +29,15 @@ export function originalStorage(installation: Installation) {
 		if (!row.available) return row;
 		const path = pathOf(row.revision);
 		const stat = await memberStat(path);
-		if (stat?.isFile() && stat.size === BigInt(row.size) && identity(stat) === row.file_identity)
+		if (
+			stat?.isFile() &&
+			stat.size === BigInt(row.size) &&
+			fileIdentity(stat) === row.file_identity
+		)
 			return row;
 		const checked = await checkMember(path, row, row.size, false, signal);
 		if (checked && (await checked.unchanged())) {
-			const file_identity = identity(checked.identity);
+			const file_identity = fileIdentity(checked.identity);
 			await records.reidentify(row, file_identity);
 			return { ...row, file_identity };
 		}
@@ -45,6 +48,7 @@ export function originalStorage(installation: Installation) {
 	async function retire(revision: string) {
 		await rm(pathOf(revision), { force: true });
 		await syncDirectory(directory);
+		await records.finishRemoval(revision);
 	}
 	return {
 		async get(jobId: string, position: number, signal?: AbortSignal, revision?: string) {
@@ -55,6 +59,9 @@ export function originalStorage(installation: Installation) {
 		},
 		async list(jobId: string) {
 			return (await records.list(jobId)).map(withPath);
+		},
+		async written(jobId: string, attempt: string) {
+			return (await records.written(jobId, attempt)).map(withPath);
 		},
 		async pending() {
 			return (await records.pending()).map(withPath);
@@ -68,11 +75,32 @@ export function originalStorage(installation: Installation) {
 				throw new Error("Invalid capture path.");
 			const path = pathOf(revision);
 			let linked = false;
+			let partial = true;
+			// Retire each name once, even if the other unlink or the final sync fails.
+			const discardAttempt = async () => {
+				if (!partial) return;
+				await rm(file.path, { force: true });
+				partial = false;
+			};
+			const discardRevision = async () => {
+				if (!linked) return;
+				// A lost commit reply can leave the revision owned by the database.
+				if (!(await records.find(revision))) await rm(path, { force: true });
+				linked = false;
+			};
+			const discard = async () => {
+				const results = await Promise.allSettled([discardAttempt(), discardRevision()]);
+				const failures = results.filter((result) => result.status === "rejected");
+				if (failures.length)
+					throw (failures.find(({ reason }) => captureDiskFull(reason)) ?? failures[0]).reason;
+				await syncDirectory(directory);
+			};
 			try {
 				// The new name cannot replace another revision. Make it durable before the row.
 				await link(file.path, path);
 				linked = true;
 				await rm(file.path);
+				partial = false;
 				await syncDirectory(directory);
 				const checked = await checkMember(path, file, file.size, false);
 				if (!checked) throw new Error("The captured original failed its integrity check.");
@@ -82,42 +110,51 @@ export function originalStorage(installation: Installation) {
 						revision,
 						size: file.size,
 						digest: file.digest,
-						file_identity: identity(checked.identity),
+						file_identity: fileIdentity(checked.identity),
 					},
 					checked.unchanged,
 				);
 				if (saved) return "saved";
 			} catch (error) {
-				try {
-					await rm(file.path, { force: true });
-				} finally {
-					if (linked && !(await records.find(revision))) await retire(revision);
-				}
+				await cleanupCapture(discard, captureDiskFull(error));
 				throw error;
 			}
-			await retire(revision);
+			await cleanupCapture(discard);
 			return "fenced";
 		},
-		async classify(revision: string, outcome: Classification) {
+		async classify(
+			revision: string,
+			outcome: Classification,
+			settle?: (
+				tx: InstallationTransaction,
+				retained: Row["classification"],
+				signature: string,
+			) => Promise<void>,
+		) {
 			const row = await records.find(revision);
 			if (row?.classification !== "pending" || !row.available) return false;
 			const checked = await checkMember(pathOf(revision), row, row.size, false);
-			// A prior copy can disappear while the replacement is being verified.
-			// Refresh availability before deciding whether it is safe to discard the retry.
-			if (checked && row.candidate) {
-				const prior = await records.get(row.job_id, row.position);
-				if (prior) await inspect(prior);
+			const classify = (inspectedPrior?: string) =>
+				records.classify(
+					revision,
+					outcome,
+					async () => !!checked && (await checked.unchanged()),
+					checked && settle
+						? (tx, retained) => settle(tx, retained, fileIdentity(checked.identity))
+						: undefined,
+					inspectedPrior,
+				);
+			let result = await classify();
+			if (result.fallback) {
+				await inspect(result.fallback);
+				result = await classify(result.fallback.revision);
 			}
-			const { updated, retired } = await records.classify(
-				revision,
-				outcome,
-				async () => !!checked && (await checked.unchanged()),
-			);
-			if (retired) {
-				await retire(retired);
-				await records.finishRemoval(retired);
-			}
+			const { updated, retired } = result;
+			if (retired) await retire(retired);
 			return updated;
+		},
+		async retryRetired(jobId: string) {
+			for (const { revision } of await records.retiredReplacements(jobId)) await retire(revision);
 		},
 		/** Startup only, before transfers start. Never submit or request a new delivery. */
 		async recover() {

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { claimDraftMember, stopDraftMember } from "../../db/draft-batch";
@@ -14,7 +15,9 @@ import {
 	type InstallationTransaction,
 	openInstallation,
 } from "../../db/installation";
+import { providerKeyFilename } from "../../db/provider-key";
 import { providerStore } from "../../db/provider-store";
+import { setCaptureStore } from "../../db/set-capture";
 import { createActivity } from "../activity/activity";
 import { createUploadProgress } from "../file-edit/upload-progress";
 import { createJobTracking } from "./tracking";
@@ -499,3 +502,52 @@ test("grouped history rests until the first automatic read and stops polling man
 		checksResumeAt: null,
 	});
 });
+
+test("an expired result still under local verification stays active without a key", async () => {
+	await write(async (tx) => {
+		await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,task_id,expires_at)
+		 VALUES('capture','local','poyo',1,'{}','completed','fixture',10,'task',20)`);
+		await tx.run(sql`INSERT INTO gallery_original(job_id,position,revision,writing_attempt,kind,size,file_identity,digest,classification,available,candidate)
+		 VALUES('capture',1,${"a".repeat(32)},${crypto.randomUUID()},'image',100,'0/0/0',${"b".repeat(64)},'pending',1,0)`);
+	});
+	const reader = jobs();
+	expect((await reader.detail("capture"))?.job.library).toBe("saving");
+	const active = await reader.overview({ filter: "active" });
+	expect(active.items[0]).toMatchObject({ verifying: true, counts: { saved: 1 } });
+	expect((await reader.overview({ filter: "attention" })).total).toBe(0);
+});
+
+test.each(["expiry", "key removal", "local key loss", "retry cancellation"])(
+	"a set awaiting retry switches to local verification on %s",
+	async (reason) => {
+		const keys = providerStore(db);
+		await keys.save("poyo", "fixture-key", now, false, 0);
+		const expires = reason === "expiry" ? now + 1 : null;
+		const work = JSON.stringify({
+			captureSet: crypto.randomUUID(),
+			reasons: ["transfer", "transfer"],
+		});
+		await write((tx) =>
+			tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,task_id,expires_at,save_due,save_outcome)
+			 VALUES('capture','local','poyo',1,'{}','completed','fixture',10,'task',${expires},${now + 5000},${work})`),
+		);
+		const worker = setCaptureStore(db);
+		expect(await worker.pending(now, await keys.jobReadability())).toHaveLength(0);
+		expect((await jobs().overview({ filter: "active" })).items[0]?.verifying).toBeUndefined();
+		expect((await jobs().detail("capture"))?.job.library).toBe("waiting");
+
+		if (reason === "key removal") await keys.remove("poyo");
+		if (reason === "local key loss") await rm(join(db.directory, providerKeyFilename));
+		if (reason === "retry cancellation")
+			await write((tx) => tx.run(sql`UPDATE image_job SET save_due=NULL WHERE id='capture'`));
+		const at = reason === "expiry" ? now + 1 : now;
+		expect((await worker.pending(at, await keys.jobReadability())).map((job) => job.id)).toEqual([
+			"capture",
+		]);
+		const reader = createJobTracking(db, keys, { now: () => at });
+		const active = await reader.overview({ filter: "active" });
+		expect(active.items[0]).toMatchObject({ verifying: true, counts: { saving: 1 } });
+		expect((await reader.detail("capture"))?.job.library).toBe("saving");
+		expect((await reader.overview({ filter: "attention" })).total).toBe(0);
+	},
+);

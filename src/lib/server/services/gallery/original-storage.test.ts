@@ -9,7 +9,7 @@ import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
-import { captureOriginal } from "./capture";
+import { CaptureCleanupFailed, captureDiskFull, captureOriginal } from "./capture";
 import { deliverCapture } from "./export-route";
 import { createGallery } from "./gallery";
 import { originalStorage } from "./original-storage";
@@ -218,11 +218,11 @@ test.each(["rejected", "superseded"] as const)(
 	},
 );
 
-async function failNextSync() {
+async function failNextSync(error = new Error("disk")) {
 	const probe = await fs.open(db.directory, "r");
 	const proto = Object.getPrototypeOf(probe) as typeof probe;
 	await probe.close();
-	return spyOn(proto, "sync").mockRejectedValueOnce(new Error("disk"));
+	return spyOn(proto, "sync").mockRejectedValueOnce(error);
 }
 
 test("a superseded revision stays recorded until its directory sync succeeds", async () => {
@@ -256,6 +256,124 @@ test("retrying Remove finishes a failed unlink even without a preview", async ()
 	expect(await gallery.removeOriginals(id, "remove")).toBe(true);
 	expect(await originals()).toEqual([]);
 	expect(await rearm()).toBe(true);
+});
+
+const shortage = (code: "ENOSPC" | "EDQUOT") => Object.assign(new Error(db.directory), { code });
+
+async function cleanupFailure(publication: Promise<unknown>) {
+	const failure = await publication.catch((error: unknown) => error);
+	if (!(failure instanceof CaptureCleanupFailed)) throw new Error("Missing cleanup handle.");
+	expect(captureDiskFull(failure)).toBe(true);
+	expect(failure.cause).toBeUndefined();
+	expect(String(failure) + JSON.stringify(failure)).not.toContain(db.directory);
+	return failure;
+}
+
+test("a full disk before linking retains only the private attempt until cleanup succeeds", async () => {
+	const current = await claim();
+	const receipt = await capture();
+	let failure: CaptureCleanupFailed;
+	{
+		using _link = spyOn(fs, "link").mockRejectedValueOnce(shortage("ENOSPC"));
+		using _remove = spyOn(fs, "rm").mockRejectedValue(new Error(db.directory));
+		failure = await cleanupFailure(store.publish(current, receipt));
+		await cleanupFailure(failure.retry());
+		expect(await originals()).toHaveLength(1);
+	}
+	await Promise.all([failure.retry(), failure.retry()]);
+	expect(await originals()).toEqual([]);
+	await fs.writeFile(receipt.path, "another attempt");
+	await failure.retry();
+	expect(await fs.readFile(receipt.path, "utf8")).toBe("another attempt");
+});
+
+test.each(["publication", "cleanup"])(
+	"a quota failure during %s survives two failed unlinks after linking",
+	async (phase) => {
+		const current = await claim();
+		const receipt = await capture();
+		let failure: CaptureCleanupFailed;
+		{
+			const busy = new Error("busy");
+			const quota = shortage("EDQUOT");
+			using _remove = spyOn(fs, "rm")
+				.mockRejectedValueOnce(phase === "publication" ? quota : busy)
+				.mockRejectedValueOnce(phase === "cleanup" ? quota : busy)
+				.mockRejectedValue(busy);
+			failure = await cleanupFailure(store.publish(current, receipt));
+			expect(await originals()).toHaveLength(2);
+		}
+		await failure.retry();
+		expect(await originals()).toEqual([]);
+		expect(await store.list(id)).toEqual([]);
+	},
+);
+
+test("a failed directory sync and revision cleanup never reclaim a reused attempt name", async () => {
+	const current = await claim();
+	const receipt = await capture();
+	let failure: CaptureCleanupFailed;
+	{
+		using _sync = await failNextSync(shortage("ENOSPC"));
+		const remove = fs.rm;
+		using _remove = spyOn(fs, "rm").mockImplementation(async (path, options) => {
+			if (String(path).includes("/original-")) throw new Error("busy");
+			await remove(path, options);
+		});
+		failure = await cleanupFailure(store.publish(current, receipt));
+		expect(await originals()).toHaveLength(1);
+	}
+	await fs.writeFile(receipt.path, "new owner");
+	await failure.retry();
+	expect(await fs.readFile(receipt.path, "utf8")).toBe("new owner");
+	expect(await originals()).toHaveLength(1);
+});
+
+test("cleanup rechecks a lost publication reply before retiring a committed revision", async () => {
+	const current = await claim();
+	const receipt = await capture();
+	let calls = 0;
+	const uncertain = originalStorage({
+		...db,
+		async use(work) {
+			if (++calls === 2) throw new Error("temporarily unreadable");
+			const result = await db.use(work);
+			if (calls === 1) throw shortage("EDQUOT");
+			return result;
+		},
+	});
+	const failure = await cleanupFailure(uncertain.publish(current, receipt));
+	await failure.retry();
+	const [row] = await store.list(id);
+	expect(await fs.readFile(row.path)).toEqual(referencePng);
+	expect(await originals()).toHaveLength(1);
+});
+
+test("a fenced publication retries a failed retirement without deleting a reused revision", async () => {
+	const current = await claim();
+	const receipt = await capture();
+	const path = receipt.path.replace(
+		/capture-([\da-f-]+)\.part$/,
+		(_, uuid: string) => `original-${uuid.replaceAll("-", "")}`,
+	);
+	let failure: CaptureCleanupFailed;
+	{
+		const probe = await fs.open(db.directory);
+		const proto = Object.getPrototypeOf(probe) as typeof probe;
+		await probe.close();
+		using _sync = spyOn(proto, "sync")
+			.mockResolvedValueOnce(undefined)
+			.mockRejectedValueOnce(shortage("ENOSPC"));
+		failure = await cleanupFailure(store.publish({ ...current, kind: "video" }, receipt));
+	}
+	expect(await originals()).toEqual([]);
+	await fs.writeFile(path, "another revision");
+	await failure.retry();
+	expect(await fs.readFile(path, "utf8")).toBe("another revision");
+	await fs.writeFile(receipt.path, referencePng);
+	await expect(store.publish(current, receipt)).rejects.toMatchObject({ code: "EEXIST" });
+	expect(await fs.readFile(path, "utf8")).toBe("another revision");
+	expect(await originals()).toHaveLength(1);
 });
 
 test("a failed attempt unlink after linking retires both private names", async () => {
@@ -316,6 +434,28 @@ test("a stale replacement after restart cannot overwrite a verified original", a
 	});
 	expect(await fs.readFile(good.path)).toEqual(referencePng);
 	expect(await originals()).toHaveLength(1);
+});
+
+test("publishing a link rejects changed bytes even if size and modification time match", async () => {
+	await store.publish(await claim(), await capture());
+	const [row] = await store.pending();
+	const time = new Date(1700000000000);
+	await fs.utimes(row.path, time, time);
+	const link = fs.link;
+	using _change = spyOn(fs, "link").mockImplementationOnce(async (from, to) => {
+		await link(from, to);
+		await fs.writeFile(to, Buffer.alloc(row.size));
+		await fs.utimes(to, time, time);
+	});
+	const info = await verifyImage(referencePng);
+	const gallery = galleryStorage(db);
+	await expect(
+		store.classify(row.revision, { classification: "verified" }, (tx, _, signature) =>
+			gallery.publishCaptured(tx, row, signature, info),
+		),
+	).rejects.toThrow("The captured file changed.");
+	expect(await createGallery(db).get(id)).toBeNull();
+	expect(await store.get(id, 1)).toMatchObject({ available: 0 });
 });
 
 test("capture and preview have independent records and one durable Remove", async () => {

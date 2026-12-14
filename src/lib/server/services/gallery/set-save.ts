@@ -28,7 +28,7 @@ const MiB = 1024 * 1024;
 export const retentionLimit = 1_200 * MiB;
 
 type Gap = Exclude<MemberOutcome, { state: "saved" }>;
-const gap = (position: SetPosition, reason: MemberReason): Gap => ({
+export const gap = (position: SetPosition, reason: MemberReason): Gap => ({
 	position,
 	state: memberReasons[reason],
 	reason,

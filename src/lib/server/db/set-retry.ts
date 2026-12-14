@@ -10,6 +10,7 @@ export const liveLinks = (now: number) => sql`(${linksEnd} IS NULL OR ${linksEnd
 export const missingPositions = (revision?: string | SQL) =>
 	sql`image_job.state='completed'
 		AND image_job.save_hold IS NULL AND image_job.save_due IS NULL
+		AND json_type(image_job.save_outcome,'$.captureSet') IS NULL
 		AND EXISTS (SELECT 1 FROM gallery_image g JOIN gallery_member m
 			ON m.job_id=g.job_id AND m.set_attempt=g.set_attempt
 			WHERE g.job_id=image_job.id AND g.state='saved' AND m.state='unavailable'

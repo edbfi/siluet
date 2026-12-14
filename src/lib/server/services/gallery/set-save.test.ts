@@ -1,6 +1,7 @@
 // Automatic Save of an ordered set: member outcomes, retention between tries, expiry and the
 // URL policy (multi-output image sets spec, "Member outcomes", "Expiry", "Between tries").
 import { afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import * as disk from "node:fs";
 import * as fs from "node:fs/promises";
 import { readdir, rm } from "node:fs/promises";
 import { basename } from "node:path";
@@ -8,6 +9,7 @@ import { sql } from "drizzle-orm";
 import { SQLiteDialect } from "drizzle-orm/sqlite-core";
 import sharp from "sharp";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import { referenceGif, referencePng } from "../../../../../tests/fixtures/reference-image";
 import { orderedSetSave } from "../../../shared/gallery/image-set";
 import { klingSetKey } from "../../../shared/gallery/kling-image-set";
 import { largeProfile, standardProfile } from "../../../shared/gallery/limits";
@@ -15,19 +17,30 @@ import { galleryStagingStore } from "../../db/gallery-staging";
 import { imageJobStore } from "../../db/image-job-store";
 import type { InstallationTransaction, StudioDatabase } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
-import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
+import {
+	openRuntimeInstallation,
+	type RuntimeInstallation,
+	runtimeEntry,
+} from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
 import type { SetEntry } from "../../providers/image-job";
-import type { SaveRead } from "../jobs/tracking";
+import { summarizeJob } from "../jobs/summary";
+import { createJobTracking, type SaveRead } from "../jobs/tracking";
 import { imageJobContract } from "../queue/contract";
 import { createAutoSave } from "./auto-save";
 import { direct, downloadImage, type Transport } from "./download";
 import { createGallery } from "./gallery";
 import { memberName, memberPath } from "./image-set";
+import { originalStorage } from "./original-storage";
 import { createSetSave } from "./set-save";
 import { createSlots } from "./slots";
 import { galleryStorage } from "./storage";
-import { DamagedGalleryImage, UnsupportedGalleryImage, verifyImage } from "./verify-image";
+import {
+	DamagedGalleryImage,
+	UnsupportedGalleryFormat,
+	UnsupportedGalleryImage,
+	verifyImage,
+} from "./verify-image";
 
 /** Gallery paths sit under the installation's realpath (macOS adds /private), so compare names. */
 function sameFile(path: unknown, expected: string) {
@@ -1345,6 +1358,7 @@ test("Retry missing positions publishes nothing when the links expire during its
 	const files = await setFiles();
 	const storage = galleryStorage(install);
 	const header = await storage.setHeader("renaming");
+	if (!header) throw new Error("Missing set for the expiry test.");
 	const token = crypto.randomUUID();
 	expect(await saveIntentStore(install).claimMissing("renaming", token, time)).toBeDefined();
 	const sets = setWorker(new AbortController().signal);
@@ -1355,7 +1369,7 @@ test("Retry missing positions publishes nothing when the links expire during its
 		const delivery = { set: [{ url: link("0") }, { url: link("1") }] };
 		const two = orderedSetSave(2, ["image/png"], "standard");
 		const linkExpired = () => time >= start + 200_000;
-		expect(await sets.missing("renaming", token, two, header!, delivery, linkExpired)).toBeNull();
+		expect(await sets.missing("renaming", token, two, header, delivery, linkExpired)).toBeNull();
 		expect(renamed).toHaveBeenCalled();
 	} finally {
 		renamed.mockRestore();
@@ -2015,3 +2029,1231 @@ test("two Refreshes during one backoff keep the newest usable link", async () =>
 		{ position: 2, state: "saved" },
 	]);
 });
+
+function captureWorker(
+	verification = createSlots(1),
+	response?: (url: string) => Promise<Response>,
+	verify = verifyImage,
+	stagingBytes?: number,
+) {
+	return createAutoSave(install, {
+		now: () => time,
+		verification,
+		verify,
+		stagingBytes,
+		readability: async () => () => true,
+		captureLimits: {
+			bytes: stagingBytes ?? 1024 * 1024,
+			headersMs: 5000,
+			stallMs: 5000,
+			totalMs: 10000,
+		},
+		readForSave: async (id) => {
+			reads.push(id);
+			return { kind: "delivered", delivery: { set: deliveries.get(id) ?? [] } };
+		},
+		transport: {
+			resolve: async () => "93.184.216.34",
+			request: async (target) => {
+				const url = new URL(target.pathname, link("")).href;
+				transfers.push(url);
+				if (response) return response(url);
+				if (failing.has(url)) return new Response(null, { status: 503 });
+				if (url === link("damaged")) return new Response(pngs[0].subarray(0, -1));
+				return new Response(url === link("gif") ? referenceGif : pngs[url === link("0") ? 0 : 1]);
+			},
+		},
+	});
+}
+
+async function capturing(...options: Parameters<typeof captureWorker>) {
+	await saves.close();
+	saves = captureWorker(...options);
+	return originalStorage(install);
+}
+const deliveredLinks = (...names: string[]) => names.map((name) => ({ url: link(name) }));
+
+test("set capture keeps unsupported originals beside verified previews and preserves delivery positions", async () => {
+	const originals = await capturing();
+	await series("mixed", [...deliveredLinks("gif", "1"), null, { failed: true }], null, 4);
+	await run();
+	expect(await originals.list("mixed")).toMatchObject([
+		{ position: 1, classification: "unsupported", reason: "format" },
+		{ position: 2, classification: "verified" },
+	]);
+	expect(await members("mixed")).toMatchObject([
+		{ position: 1, state: "refused", reason: "mime" },
+		{ position: 2, state: "saved" },
+		{ position: 3, state: "undelivered" },
+		{ position: 4, state: "failed", reason: "provider" },
+	]);
+	const [first, second] = await originals.list("mixed");
+	expect(await fs.readFile(first.path)).toEqual(referenceGif);
+	expect(await fs.readFile(second.path)).toEqual(pngs[1]);
+	expect(await createGallery(install).get("mixed")).toMatchObject({
+		available: true,
+		set: { delivered: 2, requested: 4, saved: 1 },
+	});
+	expect(transfers).toEqual([link("gif"), link("1")]);
+	expect(await staged()).toEqual([]);
+});
+
+test("set capture with no preview retains every original and ordered outcome through restart", async () => {
+	const originals = await capturing();
+	await series("zero", [...deliveredLinks("gif", "gif"), { url: null }], null, 3);
+	await run();
+	await saves.close();
+	await originals.recover();
+	await capturing();
+	await run();
+	expect(await originals.list("zero")).toMatchObject([
+		{ position: 1, classification: "unsupported" },
+		{ position: 2, classification: "unsupported" },
+	]);
+	expect(JSON.parse((await job("zero"))?.save_outcome ?? "null")).toMatchObject({
+		requested: 3,
+		delivered: 3,
+		saved: 0,
+		members: [
+			{ position: 1, state: "refused" },
+			{ position: 2, state: "refused" },
+			{ position: 3, state: "unavailable", reason: "link" },
+		],
+	});
+	expect(await members("zero")).toBeUndefined();
+	expect(transfers).toEqual([link("gif"), link("gif")]);
+	expect(reads).toEqual(["zero"]);
+});
+
+async function captureWithOneImageAllowance() {
+	const reservations: number[] = [];
+	const originals = await capturing(
+		undefined,
+		async (url) => {
+			const [charge] = await galleryStagingStore(install).charged();
+			reservations.push(charge.bytes);
+			if (failing.has(url)) return new Response(null, { status: 503 });
+			return new Response(url === link("damaged") ? referencePng.subarray(0, -1) : referencePng);
+		},
+		undefined,
+		100,
+	);
+	return { originals, reservations };
+}
+
+test("a verified first position leaves the full staging allowance for retrying the second", async () => {
+	const { originals, reservations } = await captureWithOneImageAllowance();
+	failing.add(link("1"));
+	await series("partial", deliveredLinks("0", "1"));
+	await run();
+	expect(await originals.list("partial")).toMatchObject([
+		{ position: 1, classification: "verified" },
+	]);
+	failing.clear();
+	time += 30000;
+	await run();
+	expect(transfers).toEqual([link("0"), link("1"), link("1")]);
+	expect(reservations).toEqual([100, 100, 100]);
+	expect(await members("partial")).toMatchObject([
+		{ position: 1, state: "saved" },
+		{ position: 2, state: "saved" },
+	]);
+	expect(await galleryStagingStore(install).charged()).toEqual([]);
+});
+
+test("losing a retained original cannot spend the same staging allowance twice", async () => {
+	const { originals } = await captureWithOneImageAllowance();
+	failing.add(link("1"));
+	await series("lost", deliveredLinks("0", "1"));
+	await run();
+	const [first] = await originals.list("lost");
+	await rm(first.path);
+	failing.clear();
+	time += 30000;
+	await run();
+	expect(transfers).toEqual([link("0"), link("1"), link("0")]);
+	expect(await members("lost")).toMatchObject([
+		{ position: 1, state: "saved" },
+		{ position: 2, state: "unavailable" },
+	]);
+});
+
+test("a set publishes its verified member when two replacements cannot fit staging", async () => {
+	await captureWithOneImageAllowance();
+	await series("tight", deliveredLinks("0", "damaged", "damaged"), null, 3);
+	await run();
+	expect(await job("tight")).toMatchObject({ save_tries: 1, save_due: start + 30000 });
+	time += 30000;
+	await run();
+	expect(transfers).toEqual([link("0"), link("damaged"), link("damaged")]);
+	expect(await members("tight")).toMatchObject([
+		{ position: 1, state: "saved" },
+		{ position: 2, state: "refused", reason: "decode" },
+		{ position: 3, state: "refused", reason: "decode" },
+	]);
+});
+
+test("set capture retries only damaged or interrupted members and Retry missing keeps verified names", async () => {
+	const originals = await capturing();
+	failing.add(link("1"));
+	await series("recover", deliveredLinks("damaged", "0", "1"), null, 3);
+	await run();
+	expect(await originals.list("recover")).toMatchObject([
+		{ position: 1, classification: "damaged" },
+		{ position: 2, classification: "verified" },
+	]);
+	for (const delay of [30000, 120000]) {
+		time += delay;
+		await run();
+	}
+	expect(transfers).toEqual(["damaged", "0", "1", "damaged", "1", "damaged", "1"].map(link));
+	expect(await members("recover")).toMatchObject([
+		{ state: "refused", reason: "decode" },
+		{ state: "saved" },
+		{ state: "unavailable", reason: "transfer" },
+	]);
+	const previous = await originals.list("recover");
+	// Only the third position is retryable. The damaged refusal is final.
+	await captureWithOneImageAllowance();
+	saves.start();
+	failing.clear();
+	expect(await saves.retryMissing("recover")).toBe(true);
+	await saves.idle();
+	expect(reads).toEqual(["recover", "recover"]);
+	expect(transfers.slice(7)).toEqual([link("1")]);
+	const current = await originals.list("recover");
+	expect(current.map((c) => c.classification)).toEqual(["damaged", "verified", "verified"]);
+	expect(current[0].revision).toBe(previous[0].revision);
+	expect(current[1].revision).toBe(previous[1].revision);
+	expect(await members("recover")).toMatchObject([
+		{ state: "refused" },
+		{ state: "saved" },
+		{ state: "saved" },
+	]);
+});
+
+test("set capture releases transfer slots before classification and resumes offline after expiry and key loss", async () => {
+	const verification = createSlots(1);
+	const release = await verification.take(new AbortController().signal);
+	try {
+		const originals = await capturing(verification);
+		for (const id of ["a", "b", "c"]) await series(id, deliveredLinks("0", "1"), time + 100);
+		saves.start();
+		for (let i = 0; i < 150 && (await originals.pending()).length < 6; i++) await Bun.sleep(10);
+		expect(await originals.pending()).toHaveLength(6);
+		await saves.close();
+		time += 200;
+		await providerStore(install).remove("poyo");
+		await originals.recover();
+		await saveIntentStore(install).recoverCrashed(time);
+		await capturing();
+		await run();
+		expect(await originals.pending()).toEqual([]);
+		for (const id of ["a", "b", "c"])
+			expect(await members(id)).toMatchObject([{ state: "saved" }, { state: "saved" }]);
+		expect(reads).toHaveLength(3);
+		expect(transfers).toHaveLength(6);
+	} finally {
+		release();
+	}
+});
+
+test("set capture finalizes intact positions locally if the remaining links expire during backoff", async () => {
+	const originals = await capturing();
+	failing.add(link("1"));
+	await series("expire", deliveredLinks("0", "1"), time + 5000);
+	await run();
+	expect((await job("expire"))?.save_due).toBe(time + 30000);
+	time += 5000;
+	await run();
+	expect(await members("expire")).toMatchObject([
+		{ state: "saved" },
+		{ state: "unavailable", reason: "expired" },
+	]);
+	expect(await originals.list("expire")).toHaveLength(1);
+	expect(transfers).toEqual([link("0"), link("1")]);
+	expect((await job("expire"))?.save_outcome).toBeNull();
+});
+
+test("set capture preserves completed originals and blocks a later transfer after key replacement", async () => {
+	const originals = await capturing(undefined, async (url) => {
+		if (url === link("1"))
+			await providerStore(install).save("poyo", "replacement-key", time, true, 1);
+		return new Response(pngs[0]);
+	});
+	await series("key", deliveredLinks("0", "1", "2"), null, 3);
+	await run();
+	expect(await originals.list("key")).toMatchObject([{ position: 1, classification: "verified" }]);
+	expect(transfers).toEqual([link("0"), link("1")]);
+	expect(await members("key")).toMatchObject([
+		{ state: "saved" },
+		{ state: "unavailable" },
+		{ state: "unavailable" },
+	]);
+	expect((await job("key"))?.save_attempt).toBeNull();
+});
+
+test("set capture Remove cancels the next body and retires the first position and its pending work", async () => {
+	let cancelled = false;
+	const started = Promise.withResolvers<void>();
+	const originals = await capturing(undefined, async (url) => {
+		if (url === link("0")) return new Response(pngs[0]);
+		return new Response(
+			new ReadableStream<Uint8Array>({
+				start() {
+					started.resolve();
+				},
+				cancel() {
+					cancelled = true;
+				},
+			}),
+		);
+	});
+	await series("discard", deliveredLinks("0", "1"));
+	saves.start();
+	await started.promise;
+	expect(await originals.list("discard")).toHaveLength(1);
+	expect(
+		await createGallery(install, { onRemovalCommitted: saves.discard }).remove("discard"),
+	).toBe(true);
+	await saves.idle();
+	expect(cancelled).toBe(true);
+	expect(await originals.list("discard")).toEqual([]);
+	expect(await job("discard")).toMatchObject({ save_hold: "removed", save_outcome: null });
+	expect(
+		(await readdir(directory)).filter((name) => /^(gallery-set-|original-|capture-)/.test(name)),
+	).toEqual([]);
+});
+
+test("set capture Retry missing cannot replace a revision when links expire during publication", async () => {
+	await capturing();
+	await series("manual", [{ url: link("0") }, { url: null }], time + 1000);
+	await run();
+	const before = await galleryStorage(install).setHeader("manual");
+	deliveries.set("manual", deliveredLinks("0", "1"));
+	const linkFile = fs.link;
+	using _link = spyOn(fs, "link").mockImplementation(async (source, path) => {
+		await linkFile(source, path);
+		if (String(path).includes("gallery-set-")) time += 1000;
+	});
+	expect(await saves.retryMissing("manual")).toBe(true);
+	await saves.idle();
+	expect(transfers).toEqual([link("0"), link("1")]);
+	expect(await galleryStorage(install).setHeader("manual")).toEqual(before);
+	expect((await job("manual"))?.save_outcome).toBeNull();
+});
+
+test("set capture reports complete unsupported originals as such, with every position represented in Jobs", async () => {
+	await capturing();
+	await series("unsupported", deliveredLinks("gif", "gif"));
+	await run();
+	const retained = await job("unsupported");
+	if (!retained) throw new Error("Missing completed set");
+	expect(summarizeJob(retained, true, time)).toMatchObject({
+		library: "unsupported",
+		set: {
+			saved: 0,
+			delivered: 2,
+			members: [
+				{ position: 1, state: "refused" },
+				{ position: 2, state: "refused" },
+			],
+		},
+	});
+	expect(retained.save_tries).toBe(0);
+	expect(await saves.retry("unsupported")).toBe(false);
+});
+
+test("set capture keeps a paused recovery read pending until Refresh resumes the missing position", async () => {
+	await capturing();
+	failing.add(link("1"));
+	await series("paused", deliveredLinks("0", "1"));
+	await run();
+	const pending = await job("paused");
+	expect(pending).toMatchObject({ save_tries: 1, save_due: start + 30000 });
+	await saves.close();
+	time += 30000;
+	saves = createAutoSave(install, {
+		now: () => time,
+		readability: async () => () => true,
+		readForSave: async (id) => {
+			reads.push(id);
+			await install.use((db) =>
+				db.run(sql`UPDATE image_job SET pause_reason='status-size' WHERE id=${id}`),
+			);
+			return { kind: "paused", note: "status-size" };
+		},
+		captureLimits: { bytes: 1024, headersMs: 1000, stallMs: 1000, totalMs: 1000 },
+	});
+	await run();
+	await capturing();
+	await run();
+	const paused = await job("paused");
+	expect(paused).toMatchObject({
+		save_attempt: null,
+		save_due: pending?.save_due,
+		save_tries: 1,
+		save_outcome: pending?.save_outcome,
+		pause_reason: "status-size",
+	});
+	expect(await members("paused")).toBeUndefined();
+	const jobs = imageJobStore(install);
+	const reserved = await jobs.reserveRead("paused", "refresh", () => time, 5000, false);
+	if (!reserved) throw new Error("Could not reserve Refresh.");
+	const refreshed = await jobs.recordStatus(reserved, "refresh", time, {
+		state: "completed",
+		completedObservation: true,
+		note: null,
+		billing: null,
+		expiresAt: null,
+		nextReadAt: time,
+		failures: 0,
+		saveHold: null,
+		transientFailure: null,
+		retry: null,
+		queryAfter: 0,
+		failureReason: null,
+	});
+	expect(refreshed?.resumed).toBe(true);
+	saves.deliver("paused", { set: deliveredLinks("0", "2") });
+	await saves.idle();
+	expect(await members("paused")).toMatchObject([{ state: "saved" }, { state: "saved" }]);
+	expect(transfers).toEqual(["0", "1", "2"].map(link));
+	expect(reads).toEqual(["paused", "paused"]);
+});
+
+test("discard during the last capture cannot restore the delivery for a deferred set", async () => {
+	await capturing();
+	const id = "discard-link";
+	failing.add(link("0"));
+	await series(id, deliveredLinks("0", "1"));
+	// Cancel after transfer, while the last member's private file is being committed.
+	const publish = fs.link;
+	{
+		using _publish = spyOn(fs, "link").mockImplementationOnce(async (source, path) => {
+			await saves.discard(id);
+			await publish(source, path);
+		});
+		await run();
+	}
+	expect(await job(id)).toMatchObject({ save_tries: 1, save_due: time + 30000 });
+	time += 30000;
+	deliveries.set(id, deliveredLinks("2", "1"));
+	await run();
+	expect(reads).toEqual([id, id]);
+	expect(transfers).toEqual([link("0"), link("1"), link("2")]);
+});
+
+test("expiry after a deferred set claim preserves the previous report without another try", async () => {
+	await capturing();
+	const id = "claimed";
+	const expires = time + 30001;
+	failing.add(link("1"));
+	await series(id, [{ failed: true }, { url: link("1") }], expires);
+	await run();
+	expect(await job(id)).toMatchObject({ save_tries: 1, save_due: expires - 1 });
+	time = expires - 1;
+	const db = await install.use(async (db) => db);
+	const transaction = db.transaction.bind(db);
+	using _commit = spyOn(db, "transaction").mockImplementation((work, options) =>
+		transaction(async (tx) => {
+			const result = await work(tx);
+			if (await tx.get(sql`SELECT 1 FROM image_job WHERE id=${id} AND save_attempt IS NOT NULL`))
+				time = expires;
+			return result;
+		}, options),
+	);
+	await run();
+	const row = await job(id);
+	expect(row).toMatchObject({ save_tries: 1, save_due: null, save_hold: "failed" });
+	expect(JSON.parse(row?.save_outcome ?? "null")).toMatchObject({
+		members: [{ reason: "provider" }, { reason: "expired" }],
+	});
+	expect(transfers).toEqual([link("1")]);
+	expect(reads).toEqual([id]);
+});
+
+test("expiry between the local and download scans still publishes a deferred set", async () => {
+	await capturing();
+	failing.add(link("1"));
+	const expires = time + 30001;
+	await series("boundary", deliveredLinks("0", "1"), expires);
+	await run();
+	await saves.close();
+	time = expires - 1;
+	saves = createAutoSave(install, {
+		now: () => Math.min(time++, expires),
+		readability: async () => () => true,
+		readForSave: async () => {
+			throw new Error("Expired set attempted a provider read");
+		},
+		captureLimits: { bytes: 1024, headersMs: 1000, stallMs: 1000, totalMs: 1000 },
+	});
+	saves.start();
+	await saves.idle();
+	expect(await members("boundary")).toMatchObject([
+		{ state: "saved" },
+		{ state: "unavailable", reason: "expired" },
+	]);
+	expect(transfers).toEqual([link("0"), link("1")]);
+});
+
+test("set capture waits through a status-size pause in backoff but settles on expiry without another try", async () => {
+	await capturing(undefined, async () => {
+		// A concurrent Refresh pauses reads before the failed transfer enters backoff.
+		await install.use((db) =>
+			db.run(sql`UPDATE image_job SET pause_reason='status-size' WHERE id='expired'`),
+		);
+		return new Response(null, { status: 503 });
+	});
+	await series("expired", [{ failed: true }, { url: link("1") }], time + 5000);
+	await run();
+	expect(await job("expired")).toMatchObject({ save_due: start + 30000, save_tries: 1 });
+	time += 5000;
+	await run();
+	const row = await job("expired");
+	expect(row).toMatchObject({ save_due: null, save_tries: 1, save_hold: "failed" });
+	expect(JSON.parse(row?.save_outcome ?? "null")).toMatchObject({
+		members: [{ reason: "provider" }, { reason: "expired" }],
+	});
+	expect(transfers).toEqual([link("1")]);
+	expect(reads).toEqual(["expired"]);
+});
+
+test("set capture keeps previously verified positions if a recovery read finds no links", async () => {
+	const originals = await capturing();
+	failing.add(link("1"));
+	await series("read", deliveredLinks("0", "1"));
+	await run();
+	await saves.close();
+	time += 30000;
+	saves = createAutoSave(install, {
+		now: () => time,
+		readability: async () => () => true,
+		readForSave: async () => ({ kind: "failed" }),
+		captureLimits: { bytes: 1024, headersMs: 1000, stallMs: 1000, totalMs: 1000 },
+	});
+	await run();
+	expect(await members("read")).toMatchObject([{ state: "saved" }, { state: "unavailable" }]);
+	expect(await originals.list("read")).toHaveLength(1);
+	expect((await job("read"))?.save_due).toBeNull();
+});
+
+test("set capture never seeds a verified preview from an original swapped during publication", async () => {
+	const originals = await capturing();
+	const actualLink = fs.link;
+	let replaced = false;
+	using _link = spyOn(fs, "link").mockImplementation(async (source, path) => {
+		if (!replaced && String(path).includes("gallery-set-")) {
+			replaced = true;
+			await fs.rename(source, `${String(source)}.moved`);
+			await fs.writeFile(source, Buffer.alloc(pngs[0].length));
+		}
+		await actualLink(source, path);
+	});
+	await series("race", deliveredLinks("0", "1"));
+	await run();
+	expect(replaced).toBe(true);
+	expect(await members("race")).toBeUndefined();
+	expect((await originals.get("race", 1))?.available).toBe(0);
+	expect((await readdir(directory)).filter((name) => name.startsWith("gallery-set-"))).toEqual([]);
+});
+
+test("set capture stops on disk pressure, reports space, and retries just the unsaved body", async () => {
+	const actual = disk.statfsSync(directory, { bigint: true });
+	const space = spyOn(disk, "statfsSync");
+	try {
+		const originals = await capturing(undefined, async (url) => {
+			if (url === link("1")) space.mockReturnValue({ ...actual, bavail: 0n });
+			return new Response(pngs[0]);
+		});
+		await series("space", deliveredLinks("0", "1", "2"), null, 3);
+		await run();
+		expect(await members("space")).toMatchObject([
+			{ state: "saved" },
+			{ state: "unavailable" },
+			{ state: "unavailable" },
+		]);
+		expect((await job("space"))?.save_outcome).toBe('{"reason":"disk"}');
+		expect(transfers).toEqual([link("0"), link("1")]);
+		const first = (await originals.get("space", 1))?.revision;
+		space.mockRestore();
+		await capturing();
+		saves.start();
+		expect(await saves.retryMissing("space")).toBe(true);
+		await saves.idle();
+		expect(transfers.slice(2)).toEqual([link("1"), link("2")]);
+		expect((await originals.get("space", 1))?.revision).toBe(first);
+		expect((await job("space"))?.save_outcome).toBeNull();
+	} finally {
+		space.mockRestore();
+	}
+});
+
+test.each(["automatic", "missing"] as const)(
+	"set capture retains a disk hold and cleanup ownership on a failed %s write",
+	async (mode) => {
+		const originals = await capturing();
+		const id = "quota";
+		const missing = mode === "missing";
+		await series(
+			id,
+			missing ? [{ url: link("0") }, { url: null }, { url: null }] : deliveredLinks("0", "1", "2"),
+			null,
+			3,
+		);
+		if (missing) {
+			await run();
+			deliveries.set(id, deliveredLinks("0", "1", "2"));
+		}
+		const { open, rm: unlink } = fs;
+		{
+			using _open = spyOn(fs, "open").mockImplementation(async (path, flags, mode) => {
+				const file = await open(path, flags, mode);
+				if (transfers.length === 2 && String(path).endsWith(".part") && flags === "wx")
+					spyOn(file, "writeFile").mockRejectedValueOnce(
+						Object.assign(new Error("quota"), { code: "EDQUOT" }),
+					);
+				return file;
+			});
+			using _busy = spyOn(fs, "rm").mockImplementation(async (path, options) => {
+				if (transfers.length === 2 && String(path).endsWith(".part")) throw new Error("busy");
+				return unlink(path, options);
+			});
+			if (missing) expect(await saves.retryMissing(id)).toBe(true);
+			await run();
+			expect(runtimeEntry(install).pendingDisk).toBeGreaterThan(0n);
+			expect(await galleryStagingStore(install).charged()).toHaveLength(1);
+			expect(await job(id)).toMatchObject({
+				save_outcome: '{"reason":"disk"}',
+				save_due: null,
+				save_tries: 0,
+			});
+			expect(await members(id)).toMatchObject([
+				{ state: "saved" },
+				{ state: "unavailable" },
+				{ state: "unavailable" },
+			]);
+			time += 120000;
+			await run();
+		}
+		await run();
+		expect(transfers).toEqual([link("0"), link("1")]);
+		expect(await originals.list(id)).toMatchObject([{ position: 1, classification: "verified" }]);
+		expect(runtimeEntry(install).pendingDisk).toBe(0n);
+		expect(await galleryStagingStore(install).charged()).toEqual([]);
+		expect((await readdir(directory)).filter((name) => name.endsWith(".part"))).toEqual([]);
+		expect(await saves.retryMissing(id)).toBe(true);
+		await saves.idle();
+		expect(transfers.slice(2)).toEqual([link("1"), link("2")]);
+		expect((await job(id))?.save_outcome).toBeNull();
+	},
+);
+
+test("a quota error that first appears during set cleanup prevents automatic retransfer", async () => {
+	await capturing(
+		undefined,
+		async () =>
+			new Response(pngs[0], {
+				headers: { "content-length": String(pngs[0].length + 1) },
+			}),
+	);
+	await series("late", deliveredLinks("0", "1"));
+	const unlink = fs.rm;
+	{
+		let failure = new Error("busy");
+		using _remove = spyOn(fs, "rm").mockImplementation(async (path, options) => {
+			if (String(path).endsWith(".part")) throw failure;
+			return unlink(path, options);
+		});
+		await run();
+		expect(runtimeEntry(install).pendingDisk).toBe(1n);
+		failure = Object.assign(new Error("quota"), { code: "EDQUOT" });
+		await run();
+	}
+	time += 120000;
+	await run();
+	expect(runtimeEntry(install).pendingDisk).toBe(0n);
+	expect(transfers).toEqual([link("0")]);
+	const row = await job("late");
+	expect(row).toMatchObject({ save_hold: "failed", save_due: null, save_tries: 0 });
+	if (row) expect(summarizeJob(row, true, time)).toMatchObject({ diskFull: true, retryable: true });
+});
+
+test("set capture stops before later members if the first private link exhausts disk", async () => {
+	const originals = await capturing();
+	await series("link", deliveredLinks("0", "1"));
+	using _quota = spyOn(fs, "link").mockRejectedValueOnce(
+		Object.assign(new Error("full"), { code: "ENOSPC" }),
+	);
+	await run();
+	time += 120000;
+	await run();
+	expect(transfers).toEqual([link("0")]);
+	expect(await originals.list("link")).toEqual([]);
+	const state = await job("link");
+	expect(state).toMatchObject({ save_hold: "failed", save_due: null, save_tries: 0 });
+	expect(JSON.parse(state?.save_outcome ?? "null")).toMatchObject({
+		reason: "disk",
+		saved: 0,
+		requested: 2,
+	});
+});
+
+test("set capture and Retry missing share one disk floor with a concurrent single and export", async () => {
+	const held: ReadableStreamDefaultController<Uint8Array>[] = [];
+	const bytes = BigInt(pngs[0].length);
+	const entry = runtimeEntry(install);
+	const headers = { "content-length": String(bytes) };
+	const originals = await capturing(undefined, async (url) => {
+		if (url !== link("held")) return new Response(pngs[0], { headers });
+		return new Response(
+			new ReadableStream<Uint8Array>({
+				start(controller) {
+					held.push(controller);
+				},
+			}),
+			{ headers },
+		);
+	});
+	const awaitPending = async (size: bigint) => {
+		for (let i = 0; i < 150 && entry.pendingDisk !== size; i++) await Bun.sleep(10);
+		expect(entry.pendingDisk).toBe(size);
+	};
+	await single("one");
+	saves.deliver("one", { url: link("held"), fallback: null });
+	saves.start();
+	try {
+		await awaitPending(bytes);
+		const stat = disk.statfsSync(directory, { bigint: true });
+		const exact = { ...stat, bsize: 1n, bavail: 512n * 1024n * 1024n + 2n * bytes };
+		using space = spyOn(disk, "statfsSync").mockReturnValue({
+			...exact,
+			bavail: exact.bavail - 1n,
+		});
+		space.mockReturnValueOnce(exact);
+		await series("pair", deliveredLinks("0", "1"));
+		saves.recheck();
+		for (let i = 0; i < 150 && !(await members("pair")); i++) await Bun.sleep(10);
+		expect(await members("pair")).toMatchObject([{ state: "saved" }, { state: "unavailable" }]);
+		expect((await job("pair"))?.save_outcome).toBe('{"reason":"disk"}');
+		space.mockReturnValue(exact);
+		deliveries.set("pair", deliveredLinks("0", "held"));
+		expect(await saves.retryMissing("pair")).toBe(true);
+		await awaitPending(2n * bytes);
+		const gallery = createGallery(install);
+		const signal = new AbortController().signal;
+		space.mockReturnValueOnce({ ...exact, bavail: exact.bavail + bytes - 1n });
+		await expect(gallery.exportOriginal("pair", signal, 1)).rejects.toThrow("scratch full");
+		space.mockReturnValue({ ...exact, bavail: exact.bavail + bytes });
+		expect(await gallery.exportOriginal("pair", signal, 1)).toHaveProperty("path");
+		expect(entry.pendingDisk).toBe(2n * bytes);
+	} finally {
+		for (const body of held) {
+			body.enqueue(pngs[0]);
+			body.close();
+		}
+	}
+	await saves.idle();
+	expect(await members("pair")).toMatchObject([{ state: "saved" }, { state: "saved" }]);
+	expect(await originals.list("one")).toMatchObject([{ classification: "verified" }]);
+	expect(entry.pendingDisk).toBe(0n);
+});
+
+test.each([0, 2])(
+	"set capture resumes after repeated clean shutdown with %i tries spent",
+	async (tries) => {
+		await series("resume", deliveredLinks("0", "1"));
+		await install.use((db) =>
+			db.run(sql`UPDATE image_job SET save_tries=${tries} WHERE id='resume'`),
+		);
+		for (let i = 0; i < 3; i++) {
+			const started = Promise.withResolvers<void>();
+			await capturing(undefined, async (url) => {
+				if (url === link("0")) return new Response(pngs[0]);
+				return new Response(new ReadableStream<Uint8Array>({ start: () => started.resolve() }));
+			});
+			saves.start();
+			await Promise.race([started.promise, saves.idle()]);
+			await saves.close();
+			expect(await job("resume")).toMatchObject({ save_tries: tries, save_attempt: null });
+		}
+		await capturing();
+		await run();
+		expect(await members("resume")).toMatchObject([{ state: "saved" }, { state: "saved" }]);
+		expect(transfers).toEqual([link("0"), link("1"), link("1"), link("1"), link("1")]);
+	},
+);
+
+test("set capture keeps final outcomes through a sparse recovery read", async () => {
+	await capturing();
+	failing.add(link("1"));
+	await series(
+		"sparse",
+		[{ url: link("0") }, { failed: true }, { url: null }, { url: link("1") }],
+		null,
+		4,
+	);
+	await run();
+	await capturing();
+	time += 30000;
+	failing.clear();
+	deliveries.set("sparse", [null, null, null, { url: link("1") }]);
+	await run();
+	expect(await members("sparse")).toMatchObject([
+		{ state: "saved" },
+		{ state: "failed", reason: "provider" },
+		{ state: "unavailable", reason: "link" },
+		{ state: "saved" },
+	]);
+	expect(transfers).toEqual([link("0"), link("1"), link("1")]);
+});
+
+test("set capture rechecks the key between member transfers", async () => {
+	const originals = await capturing();
+	await series("replaced", deliveredLinks("0", "1"));
+	// Change the key alongside the first committed position, before the next request.
+	await install.use((db) =>
+		db.run(sql`CREATE TRIGGER replace_key AFTER INSERT ON gallery_original
+		WHEN NEW.position=1 BEGIN UPDATE provider_credential SET revision=revision+1 WHERE provider='poyo'; END`),
+	);
+	await run();
+	expect(transfers).toEqual([link("0")]);
+	expect(await originals.list("replaced")).toMatchObject([
+		{ position: 1, classification: "verified" },
+	]);
+	expect(await members("replaced")).toMatchObject([{ state: "saved" }, { state: "unavailable" }]);
+});
+
+test.each(["ENOSPC", "EDQUOT"])(
+	"set capture reports preview quota %s and reuses verified originals",
+	async (code) => {
+		const originals = await capturing();
+		const id = "preview";
+		const missing = code === "EDQUOT";
+		await series(id, missing ? [{ url: link("0") }, { url: null }] : deliveredLinks("0", "1"));
+		if (missing) {
+			await run();
+			deliveries.set(id, deliveredLinks("0", "1"));
+		}
+		const before = await galleryStorage(install).setHeader(id);
+		const linkFile = fs.link;
+		let attempts = 0;
+		{
+			using _quota = spyOn(fs, "link").mockImplementation(async (source, path) => {
+				if (String(path).includes("gallery-set-") && String(path).endsWith("-2")) {
+					attempts++;
+					throw Object.assign(new Error("quota"), { code });
+				}
+				await linkFile(source, path);
+			});
+			if (missing) expect(await saves.retryMissing(id)).toBe(true);
+			await run();
+			time += 120000;
+			await run();
+		}
+		expect(attempts).toBe(1);
+		expect(await galleryStorage(install).setHeader(id)).toEqual(before);
+		const row = await job(id);
+		if (!row) throw new Error("Missing quota job");
+		expect(row).toMatchObject({
+			save_tries: 0,
+			save_due: null,
+			save_hold: missing ? null : "failed",
+		});
+		const stored = before && (await galleryStorage(install).setMembers(id, before.setAttempt));
+		const summary = before && stored ? { ...before, saved: 1, members: stored } : undefined;
+		expect(summarizeJob(row, true, time, before ? "saved" : null, [], summary)).toMatchObject({
+			diskFull: true,
+			set: { requested: 2, delivered: 2, saved: missing ? 1 : 0 },
+		});
+		expect(
+			(await readdir(directory)).filter((name) => name.startsWith("gallery-set-")),
+		).toHaveLength(missing ? 1 : 0);
+		expect(await originals.list(id)).toMatchObject([
+			{ classification: "verified" },
+			{ classification: "verified" },
+		]);
+		expect(await (missing ? saves.retryMissing(id) : saves.retry(id))).toBe(true);
+		await saves.idle();
+		expect(await members(id)).toMatchObject([{ state: "saved" }, { state: "saved" }]);
+		expect(transfers).toEqual([link("0"), link("1")]);
+		expect((await job(id))?.save_outcome).toBeNull();
+	},
+);
+
+test.each(["none", "one"])(
+	"set capture finalizes an omitted member with %s of the remaining transfers retried",
+	async (mode) => {
+		const newLink = mode === "one";
+		await capturing();
+		failing.add(link("1"));
+		failing.add(link("2"));
+		await series("omitted", deliveredLinks("0", "1", "2"), null, 3);
+		await run();
+		expect(await job("omitted")).toMatchObject({ save_tries: 1, save_due: time + 30000 });
+		await capturing();
+		time += 30000;
+		failing.clear();
+		deliveries.set(
+			"omitted",
+			newLink ? [{ url: link("0") }, null, { url: link("2") }] : deliveredLinks("0"),
+		);
+		await run();
+		expect(await members("omitted")).toMatchObject([
+			{ state: "saved" },
+			{ state: "unavailable", reason: "transfer" },
+			newLink ? { state: "saved" } : { state: "unavailable", reason: "transfer" },
+		]);
+		expect(transfers).toEqual(["0", "1", "2", ...(newLink ? ["2"] : [])].map(link));
+		expect(await job("omitted")).toMatchObject({ save_due: null, save_outcome: null });
+	},
+);
+
+test("set capture spends no extra try if recovery omits every failed transfer without a preview", async () => {
+	await capturing();
+	failing.add(link("1"));
+	await series("empty", [{ failed: true }, { url: link("1") }]);
+	await run();
+	await capturing();
+	time += 30000;
+	deliveries.set("empty", []);
+	await run();
+	const row = await job("empty");
+	expect(row).toMatchObject({ save_tries: 1, save_due: null, save_hold: "failed" });
+	expect(JSON.parse(row?.save_outcome ?? "null")).toMatchObject({
+		saved: 0,
+		delivered: 1,
+		members: [
+			{ state: "failed", reason: "provider" },
+			{ state: "unavailable", reason: "transfer" },
+		],
+	});
+	expect(transfers).toEqual([link("1")]);
+});
+
+test("set capture charges no try if links expire while stopped before the first capture", async () => {
+	const started = Promise.withResolvers<void>();
+	await capturing(
+		undefined,
+		async () => new Response(new ReadableStream<Uint8Array>({ start: () => started.resolve() })),
+	);
+	await series("stopped", deliveredLinks("0", "1"), time + 1000);
+	saves.start();
+	await started.promise;
+	await saves.close();
+	time += 1000;
+	await capturing();
+	await run();
+	const row = await job("stopped");
+	expect(row).toMatchObject({ save_tries: 0, save_due: null, save_hold: "failed" });
+	expect(JSON.parse(row?.save_outcome ?? "null")).toMatchObject({
+		saved: 0,
+		members: [{ reason: "expired" }, { reason: "expired" }],
+	});
+	expect(transfers).toEqual([link("0")]);
+	expect(reads).toEqual(["stopped"]);
+});
+
+test.each(["initial link", "redirect"])(
+	"set capture counts a policy failure during recovery only after a request (%s)",
+	async (stage) => {
+		await capturing();
+		failing.add(link("0"));
+		await series("policy", [{ url: link("0") }, null]);
+		await run();
+		const redirect = stage === "redirect";
+		const blocked = "http://cdn.example.net/1.png";
+		await capturing(undefined, async () => Response.redirect(blocked));
+		deliveries.set("policy", [null, { url: redirect ? link("1") : blocked }]);
+		time += 30000;
+		await run();
+		const row = await job("policy");
+		expect(transfers).toEqual(redirect ? [link("0"), link("1")] : [link("0")]);
+		if (redirect) {
+			expect(row).toMatchObject({ save_tries: 2, save_due: time + 120000, save_hold: null });
+		} else {
+			expect(row).toMatchObject({ save_tries: 1, save_due: null, save_hold: "failed" });
+			expect(JSON.parse(row?.save_outcome ?? "null")).toMatchObject({
+				saved: 0,
+				members: [{ reason: "transfer" }, { reason: "link" }],
+			});
+		}
+	},
+);
+
+test.each(["missing", "automatic", "single", "busy"])(
+	"shutdown settles an aborted capture after cleanup fails (%s)",
+	async (mode) => {
+		const id = "shutdown-quota";
+		const held = link("held");
+		await capturing(undefined, async (url) =>
+			url === held
+				? new Response(new ReadableStream<Uint8Array>(), { headers: { "content-length": "1777" } })
+				: new Response(pngs[0]),
+		);
+		if (mode === "single" || mode === "busy") {
+			await single(id);
+			saves.deliver(id, { url: held, fallback: null });
+		} else if (mode === "missing") {
+			await series(id, [{ url: link("0") }, { url: null }]);
+			await run();
+			deliveries.set(id, deliveredLinks("0", "held"));
+			expect(await saves.retryMissing(id)).toBe(true);
+		} else await series(id, deliveredLinks("0", "held"));
+		saves.start();
+		const entry = runtimeEntry(install);
+		for (let i = 0; i < 150 && entry.pendingDisk !== 1777n; i++) await Bun.sleep(10);
+		expect(entry.pendingDisk).toBe(1777n);
+		const unlink = fs.rm;
+		let calls = 0;
+		{
+			using _remove = spyOn(fs, "rm").mockImplementation(async (path, options) => {
+				if (String(path).endsWith(".part")) {
+					if (++calls === 1 || mode === "busy") throw new Error("busy");
+					throw Object.assign(new Error("quota"), { code: "EDQUOT" });
+				}
+				return unlink(path, options);
+			});
+			await saves.close();
+			expect(calls).toBe(2);
+		}
+		expect(await job(id)).toMatchObject({ save_attempt: null, save_tries: 0 });
+		if (mode === "busy") {
+			expect(await job(id)).toMatchObject({ save_outcome: null, save_hold: null, save_due: time });
+			return;
+		}
+		await install.close();
+		install = await openRuntimeInstallation(directory);
+		await createGallery(install).recover();
+		await saveIntentStore(install).recoverCrashed(time);
+		saves = captureWorker();
+		await run();
+		expect(await job(id)).toMatchObject({
+			save_attempt: null,
+			save_due: null,
+			save_tries: 0,
+			save_outcome: '{"reason":"disk"}',
+		});
+		expect(transfers).toEqual(mode === "single" ? [held] : [link("0"), held]);
+		expect(await galleryStagingStore(install).charged()).toEqual([]);
+		expect((await readdir(directory)).filter((name) => name.endsWith(".part"))).toEqual([]);
+	},
+);
+
+test.each(["full", "busy"])(
+	"set capture retries a release failure locally without losing saved positions (%s)",
+	async (failure) => {
+		const originals = await capturing();
+		const id = "release";
+		const disk = failure === "full";
+		if (disk) failing.add(link("1"));
+		await series(id, [{ url: link("0") }, { url: disk ? link("1") : null }]);
+		const db = await install.use(async (db) => db);
+		const message = disk ? sql`'database or disk is full'` : sql`'database is locked'`;
+		await db.run(sql`CREATE TRIGGER refuse_release BEFORE UPDATE OF save_attempt ON image_job
+			WHEN OLD.id='release' AND OLD.save_attempt IS NOT NULL AND NEW.save_attempt IS NULL
+				AND json_type(NEW.save_outcome,'$.captureSet')='text'
+			BEGIN SELECT RAISE(ABORT, ${message}); END`);
+		await run();
+		expect(await job(id)).toMatchObject({
+			save_tries: 0,
+			save_hold: null,
+			save_attempt: expect.any(String),
+		});
+		expect(await originals.pending()).toHaveLength(1);
+		await db.run(sql`DROP TRIGGER refuse_release`);
+		time += 30000;
+		await run();
+		expect(await originals.pending()).toEqual([]);
+		expect(await members(id)).toMatchObject([
+			{ state: "saved" },
+			{ state: "unavailable", reason: disk ? "transfer" : "link" },
+		]);
+		expect(await job(id)).toMatchObject({
+			save_attempt: null,
+			save_due: null,
+			save_tries: 0,
+			save_outcome: disk ? '{"reason":"disk"}' : null,
+		});
+		time += 120000;
+		await run();
+		expect(transfers).toEqual(disk ? [link("0"), link("1")] : [link("0")]);
+		expect(reads).toEqual([id]);
+	},
+);
+
+test.each(["decode", "format"])(
+	"set capture updates the original and the manifest after a failed recheck (%s)",
+	async (reason) => {
+		let checks = 0;
+		const originals = await capturing(undefined, undefined, async (bytes, profile) => {
+			if (bytes.equals(pngs[0]) && ++checks > 1)
+				throw reason === "format" ? new UnsupportedGalleryFormat() : new DamagedGalleryImage();
+			return verifyImage(bytes, profile);
+		});
+		failing.add(link("1"));
+		await series("recheck", deliveredLinks("0", "1"));
+		await run();
+		const first = await originals.get("recheck", 1);
+		expect(first?.classification).toBe("verified");
+		time += 30000;
+		failing.clear();
+		await run();
+		expect(await members("recheck")).toMatchObject([
+			{ state: "refused", reason: reason === "format" ? "mime" : "decode" },
+			{ state: "saved" },
+		]);
+		expect(await originals.get("recheck", 1)).toMatchObject({
+			revision: first?.revision,
+			classification: reason === "format" ? "unsupported" : "damaged",
+			reason,
+		});
+		expect(transfers).toEqual([link("0"), link("1"), link("1")]);
+	},
+);
+
+test.each(["EACCES", "ENOENT", "removed", "pending"])(
+	"set capture retries locally after a failed recheck (%s)",
+	async (mode) => {
+		const originals = await capturing();
+		failing.add(link("1"));
+		await series("busy", deliveredLinks("0", "1"));
+		await run();
+		const first = await originals.get("busy", 1);
+		if (!first) throw new Error("Missing first capture");
+		time += 30000;
+		failing.clear();
+		{
+			const { open } = fs;
+			using stat = spyOn(fs, "lstat");
+			let interrupted = false;
+			using _open = spyOn(fs, "open").mockImplementation(async (...args) => {
+				if (
+					interrupted ||
+					typeof args[0] !== "string" ||
+					!basename(args[0]).startsWith("original-")
+				)
+					return open(...args);
+				const path = mode === "pending" ? (await originals.pending())[0]?.path : first.path;
+				if (path && sameFile(args[0], path)) {
+					interrupted = true;
+					if (mode === "removed") await rm(first.path);
+					else {
+						const error = Object.assign(new Error("Fixture read error"), {
+							code: mode === "pending" ? "ENOENT" : mode,
+						});
+						// The path is absent only for this read and its immediate existence check.
+						if (error.code === "ENOENT") stat.mockRejectedValueOnce(error);
+						throw error;
+					}
+				}
+				return open(...args);
+			});
+			await run();
+			expect(interrupted).toBe(true);
+		}
+		expect((await originals.list("busy"))[0]).toMatchObject({
+			revision: first.revision,
+			classification: "verified",
+		});
+		if (mode === "pending") expect(await originals.pending()).toHaveLength(1);
+		expect(await members("busy")).toBeUndefined();
+		time += 30000;
+		await run();
+		if (mode === "removed") {
+			expect((await originals.get("busy", 1))?.available).toBe(0);
+			expect(await members("busy")).toMatchObject([{ state: "unavailable" }, { state: "saved" }]);
+			expect(await saves.retryMissing("busy")).toBe(true);
+			await run();
+		}
+		expect(await members("busy")).toMatchObject([{ state: "saved" }, { state: "saved" }]);
+		expect(transfers).toEqual([
+			link("0"),
+			link("1"),
+			link("1"),
+			...(mode === "removed" ? [link("0")] : []),
+		]);
+	},
+);
+
+test("set capture settles locally before backoff ends when credentials no longer decrypt", async () => {
+	const originals = await capturing();
+	failing.add(link("1"));
+	await series("unreadable", deliveredLinks("0", "1"));
+	await run();
+	expect(await job("unreadable")).toMatchObject({ save_due: time + 30000, expires_at: null });
+	await saves.close();
+	saves = createAutoSave(install, {
+		now: () => time,
+		readability: async () => () => false,
+		readForSave: async (id) => {
+			reads.push(id);
+			return { kind: "failed" };
+		},
+		captureLimits: { bytes: 1024, headersMs: 1000, stallMs: 1000, totalMs: 1000 },
+	});
+	await run();
+	expect(await members("unreadable")).toMatchObject([{ state: "saved" }, { state: "unavailable" }]);
+	expect(await originals.list("unreadable")).toHaveLength(1);
+	expect(await job("unreadable")).toMatchObject({ save_due: null, save_outcome: null });
+	expect(reads).toEqual(["unreadable"]);
+	expect(transfers).toEqual([link("0"), link("1")]);
+});
+
+test.each(["verified", "failed"])(
+	"disk full before a set retry keeps the previous %s position and stops downloads",
+	async (first) => {
+		const originals = await capturing();
+		const id = "retry-quota";
+		const partial = first === "verified";
+		failing.add(link("1"));
+		await series(id, partial ? deliveredLinks("0", "1") : [{ failed: true }, { url: link("1") }]);
+		await run();
+		expect(await job(id)).toMatchObject({ save_tries: 1, save_due: time + 30000 });
+		const original = await originals.get(id, 1);
+		if (partial) expect(original?.classification).toBe("verified");
+
+		const db = await install.use(async (db) => db);
+		const dialect = new SQLiteDialect();
+		const get = db.get.bind(db);
+		let begins = 0;
+		using _get = spyOn(db, "get").mockImplementation((async (query: Parameters<typeof get>[0]) => {
+			if (
+				typeof query !== "string" &&
+				dialect.sqlToQuery(query.getSQL()).sql.startsWith("UPDATE image_job SET save_outcome=") &&
+				++begins === 1
+			)
+				throw new Error("step failed: database or disk is full");
+			return get(query);
+		}) as typeof get);
+		time += 30000;
+		await run();
+		time += 120000;
+		await run();
+		expect(begins).toBe(1);
+		const outcomes = [
+			partial
+				? { position: 1, state: "saved" }
+				: { position: 1, state: "failed", reason: "provider" },
+			{ position: 2, state: "unavailable", reason: "transfer" },
+		];
+		const reader = createJobTracking(install, providerStore(install), { now: () => time });
+		expect((await reader.detail(id))?.job).toMatchObject({
+			library: partial ? "saved" : "failed",
+			diskFull: true,
+			set: { requested: 2, saved: partial ? 1 : 0, members: outcomes },
+		});
+		if (partial) {
+			expect(await members(id)).toMatchObject(outcomes);
+			expect((await originals.get(id, 1))?.revision).toBe(original?.revision);
+		}
+		expect(await job(id)).toMatchObject({
+			save_attempt: null,
+			save_due: null,
+			save_tries: partial ? 0 : 1,
+		});
+		expect(transfers).toEqual(partial ? [link("0"), link("1")] : [link("1")]);
+		expect(reads).toEqual([id]);
+	},
+);

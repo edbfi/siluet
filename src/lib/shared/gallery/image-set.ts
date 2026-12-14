@@ -95,7 +95,7 @@ export const memberReasons = {
 	link: "unavailable",
 	/** The provider's link expired before this image downloaded. */
 	expired: "unavailable",
-	/** The transfer still failed after the last try. */
+	/** Save could not finish the transfer or publish the preview. */
 	transfer: "unavailable",
 } as const satisfies Record<string, Exclude<MemberState, "saved">>;
 
@@ -122,7 +122,7 @@ export const memberReasonText: Record<MemberReason, string> = {
 	undelivered: "The provider did not deliver this image.",
 	link: "The provider's link was not usable.",
 	expired: "The provider's link expired before this image downloaded.",
-	transfer: "The download kept failing.",
+	transfer: "The image could not be saved.",
 };
 
 /** "N images" when every requested image saved, otherwise "k of N". */

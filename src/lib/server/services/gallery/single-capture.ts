@@ -1,0 +1,189 @@
+import { type GalleryProfile, galleryProfile, largeProfile } from "../../../shared/gallery/limits";
+import type { Classification } from "../../db/gallery-original";
+import { type ImageJob, isVideoJob } from "../../db/image-job-store";
+import type { RuntimeInstallation } from "../../db/runtime-installation";
+import { finishSingleCapture, holdSinglePreview } from "../../db/save-intent";
+import type { VideoDelivery } from "../video-media/download";
+import { TruncatedVideoError, UnsupportedVideoError } from "../video-media/errors";
+import { type VideoProfile, videoByteLimit } from "../video-media/limits";
+import { readVideoFile, type verifyVideoFile } from "../video-media/verify-video";
+import { type CaptureBudget, captureDiskFull, captureOriginal } from "./capture";
+import type { Transport } from "./download";
+import { checkMember, fileIdentity } from "./file-integrity";
+import { imageRefusal } from "./image-refusal";
+import { originalStorage } from "./original-storage";
+import type { createSlots } from "./slots";
+import type { galleryStorage } from "./storage";
+import type { verifyImage } from "./verify-image";
+
+type Preview =
+	Awaited<ReturnType<typeof verifyImage>> | Awaited<ReturnType<typeof verifyVideoFile>>;
+type Result<T = Preview> =
+	Exclude<Classification, { classification: "verified" }> | { classification: "verified"; info: T };
+type ImageResult = Result<Awaited<ReturnType<typeof verifyImage>>> & {
+	signature?: string | null;
+	unchanged?: () => Promise<boolean>;
+};
+type Original = Awaited<ReturnType<ReturnType<typeof originalStorage>["pending"]>>[number];
+
+function videoRefusal(error: UnsupportedVideoError): Result {
+	const detail = error.detail;
+	if (error.reason === "webm") return { classification: "unsupported", reason: "format" };
+	if (detail === "presented duration") return { classification: "unsupported", reason: "duration" };
+	if (detail === "video sample entry" || detail === "audio sample entry")
+		return { classification: "unsupported", reason: "codec" };
+	if (detail === "picture size" || detail === "HEVC picture size")
+		return { classification: "unsupported", reason: "dimensions" };
+	return { classification: "unsupported", reason: "profile" };
+}
+
+export function singleCaptures(
+	installation: RuntimeInstallation,
+	limits: CaptureBudget,
+	options: {
+		signal: AbortSignal;
+		transport: Transport;
+		storage: ReturnType<typeof galleryStorage>;
+		videoProfile: (job: ImageJob) => Promise<VideoProfile>;
+		verification: ReturnType<typeof createSlots>;
+		verify: typeof verifyImage;
+		now: () => number;
+		backoff: readonly [number, number];
+	},
+) {
+	const { signal, storage, videoProfile, verification, verify } = options;
+	const originals = originalStorage(installation);
+	// A missing read is conclusive only if the file is still absent at settlement.
+	function assertRead(result: { signature?: string | null }, signature: string) {
+		signal.throwIfAborted();
+		if (result.signature !== undefined && result.signature !== signature)
+			throw new Error("The captured original changed during verification.");
+	}
+	async function classify(
+		job: ImageJob,
+		row: Original,
+	): Promise<Result & { signature?: string | null }> {
+		if (row.kind === "video") {
+			if (row.size > videoByteLimit) return { classification: "unsupported", reason: "size" };
+			const profile = await videoProfile(job);
+			const checked = await checkMember(
+				row.path,
+				row,
+				videoByteLimit,
+				false,
+				signal,
+				async (file): Promise<Result> => {
+					try {
+						const { info } = await readVideoFile(file, profile, () => signal.throwIfAborted());
+						return { classification: "verified", info };
+					} catch (error) {
+						if (error instanceof TruncatedVideoError)
+							return { classification: "damaged", reason: "container" };
+						if (error instanceof UnsupportedVideoError) return videoRefusal(error);
+						throw error;
+					}
+				},
+			);
+			return checked?.result
+				? { ...checked.result, signature: fileIdentity(checked.identity) }
+				: { classification: "damaged", reason: "container", signature: null };
+		}
+		return image(row, galleryProfile(job.provider, job.model, job.operation));
+	}
+
+	async function image(row: Original, profile: GalleryProfile): Promise<ImageResult> {
+		if (row.size > profile.bytes) return { classification: "unsupported", reason: "size" };
+		return verification.run<ImageResult>(signal, async () => {
+			const checked = await checkMember(row.path, row, profile.bytes, true, signal);
+			if (!checked?.bytes) return { classification: "damaged", reason: "decode", signature: null };
+			const { bytes } = checked;
+			const read = { signature: fileIdentity(checked.identity), unchanged: checked.unchanged };
+			if (profile === largeProfile) Bun.gc(true);
+			try {
+				const info = await verify(bytes, profile);
+				return { classification: "verified", info, ...read };
+			} catch (error) {
+				return { ...imageRefusal(error, bytes), ...read };
+			}
+		});
+	}
+	return {
+		image,
+		assertRead,
+		originals,
+		pending: originals.pending,
+		transferBytes: limits.bytes,
+		async transfer(
+			job: ImageJob,
+			attempt: string,
+			delivery: VideoDelivery,
+			transferSignal: AbortSignal,
+			member?: { position: number; previousRevision?: string },
+		) {
+			const video = isVideoJob(job);
+			if (video) await videoProfile(job); // Refuse malformed stored bounds before requesting bytes.
+			const previousRevision = member
+				? member.previousRevision
+				: (await originals.get(job.id, 1))?.revision;
+			const source = video
+				? { kind: "video" as const, ...delivery }
+				: { kind: "image" as const, url: delivery.url };
+			const file = await captureOriginal(
+				installation,
+				source,
+				options.transport,
+				transferSignal,
+				limits,
+			);
+			return originals.publish(
+				{
+					jobId: job.id,
+					attempt,
+					kind: source.kind,
+					position: member?.position ?? 1,
+					single: member === undefined,
+					previousRevision,
+				},
+				file,
+			);
+		},
+		/** No result link or provider key is needed to classify already committed bytes. */
+		async finish(job: ImageJob, row: Original) {
+			const result = await classify(job, row);
+			signal.throwIfAborted();
+			let retry = false;
+			let publicationFull = false;
+			const commit = () =>
+				originals.classify(row.revision, result, async (tx, retained, signature) => {
+					// A failed link can change ctime. The second classification checks
+					// the same revision and digest again before recording the hold.
+					signal.throwIfAborted();
+					if (!publicationFull) assertRead(result, signature);
+					retry = await finishSingleCapture(
+						tx,
+						job,
+						retained === "damaged",
+						options.now(),
+						options.backoff,
+					);
+					if (retained !== "verified" || result.classification !== "verified") return;
+					if (publicationFull) return holdSinglePreview(tx, job.id);
+					try {
+						await storage.publishCaptured(tx, row, signature, result.info);
+					} catch (error) {
+						publicationFull = captureDiskFull(error);
+						throw error;
+					}
+				});
+			try {
+				await commit();
+			} catch (error) {
+				if (!publicationFull) throw error;
+				// SQLite can roll back the entire transaction on SQLITE_FULL.
+				// Never write the hold outside a fresh classification transaction.
+				await commit();
+			}
+			return retry;
+		},
+	};
+}

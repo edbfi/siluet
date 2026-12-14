@@ -44,7 +44,7 @@ function promptGone(id: string) {
 	unavailableClaims = new Set(unavailableClaims).add(id);
 }
 
-type Action = "remove" | "refresh" | "download" | "lookup" | "missing" | "leave";
+type Action = "preview" | "remove" | "refresh" | "download" | "lookup" | "missing" | "leave";
 let pending = $state<Record<string, Action | undefined>>({});
 const jobs = $derived([
 	...data.jobs,
@@ -184,7 +184,7 @@ function submit(id: string, action: Action): SubmitFunction {
 				delete pending[id];
 			}
 			// The download button is gone once the job is armed; keep keyboard focus on its status.
-			if (action === "download") {
+			if (action === "download" || action === "preview") {
 				await tick();
 				document.getElementById(`job-${id}-library`)?.focus();
 			} else if (action === "leave" || action === "remove") {
@@ -198,9 +198,12 @@ function submit(id: string, action: Action): SubmitFunction {
 
 <svelte:head><title>{data.selected ? "Jobs" : data.title} · Siluet</title></svelte:head>
 
-{#snippet jobAction(id: string, action: Action, label: string, held = false)}
+{#snippet jobAction(id: string, action: Action, label: string, held = false, revision?: string)}
 	<form method="POST" action={`?/${action}`} use:enhance={submit(id, action)}>
 		<input type="hidden" name="id" value={id}>
+		{#if revision}
+			<input type="hidden" name="revision" value={revision}>
+		{/if}
 		<button
 			class={styles.button}
 			disabled={!!pending[id] || held}
@@ -423,6 +426,7 @@ function submit(id: string, action: Action): SubmitFunction {
 				hasReport ||
 				saved ||
 				view.retryRemoval ||
+				job.retryPreview ||
 				job.retryable ||
 				job.canRefresh ||
 				job.state === "unknown" ||
@@ -442,6 +446,8 @@ function submit(id: string, action: Action): SubmitFunction {
 						{/if}
 					{:else if view.retryRemoval}
 						{@render jobAction(job.id, "remove", "Retry removal")}
+					{:else if job.retryPreview}
+						{@render jobAction(job.id, "preview", "Retry preview", false, job.previewRevision)}
 					{:else if job.retryable}
 						{@render jobAction(
 							job.id,

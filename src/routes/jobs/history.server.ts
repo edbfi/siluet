@@ -52,9 +52,13 @@ async function readPage(studio: Studio, params: RequestEvent["params"], search: 
 	let summary = "";
 	let polling = false;
 	let checksResumeAt: number | null = null;
-	function schedule({ counts, checksResumeAt: next }: Pick<Group, "counts" | "checksResumeAt">) {
+	function schedule({
+		counts,
+		verifying,
+		checksResumeAt: next,
+	}: Pick<Group, "counts" | "verifying" | "checksResumeAt">) {
 		const { queued, uploading, submitting, saving, tracking } = counts;
-		polling ||= !!(queued || uploading || submitting || saving || tracking);
+		polling ||= !!(verifying || queued || uploading || submitting || saving || tracking);
 		if (next !== null) checksResumeAt = Math.min(checksResumeAt ?? next, next);
 	}
 	if (params.jobId) {

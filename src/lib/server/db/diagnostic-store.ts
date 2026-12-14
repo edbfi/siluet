@@ -12,6 +12,7 @@ import {
 	severity,
 } from "../../shared/diagnostics/event";
 
+import { databaseFull, driverMessage } from "./database-error";
 import type { CopyIndex } from "./diagnostic-copies";
 import {
 	logMembership,
@@ -82,15 +83,6 @@ export type Outcome = {
 
 const notDatabase = /(?:^|: )File is not a database$/u;
 const corrupt = /(?:^|: )Corrupt database(?::|$)/u;
-const full = /(?:^|: )database or disk is full$/u;
-/** Drizzle wraps the driver error as its `cause`; test each message in the chain. */
-function matches(error: unknown, pattern: RegExp) {
-	for (let at = error, depth = 0; at instanceof Error && depth < 4; at = at.cause, depth++)
-		if (pattern.test(at.message)) return true;
-	return false;
-}
-export const isFull = (error: unknown) => matches(error, full);
-
 class Damage extends Error {
 	constructor(readonly reason: ResetReason) {
 		super(reason);
@@ -99,8 +91,8 @@ class Damage extends Error {
 
 function damage(error: unknown): ResetReason | null {
 	if (error instanceof Damage) return error.reason;
-	if (matches(error, notDatabase)) return "not-a-database";
-	if (matches(error, corrupt)) return "corrupt";
+	if (driverMessage(error, notDatabase)) return "not-a-database";
+	if (driverMessage(error, corrupt)) return "corrupt";
 	return null;
 }
 
@@ -323,7 +315,7 @@ function storeOps(folder: string, state: { connection: Connection }) {
 			recovering = true;
 			return {
 				committed: false,
-				failure: isFull(error) ? "full" : "failed",
+				failure: databaseFull(error) ? "full" : "failed",
 				settled: false,
 				rows: 0,
 			};

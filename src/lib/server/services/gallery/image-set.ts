@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { constants } from "node:fs";
 import { lstat, open, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -10,15 +9,18 @@ import {
 	type SetSave,
 } from "../../../shared/gallery/image-set";
 import { namedProfile } from "../../../shared/gallery/limits";
+import { identifyCapture } from "../../db/gallery-original";
 import {
 	fileKey,
 	gallerySetStore,
+	referencedFiles,
 	type SavedMember,
 	type SetManifest,
 	type SetMember,
 	writeRevision,
 } from "../../db/gallery-set";
 import type { Installation, InstallationTransaction } from "../../db/installation";
+import { checkMember, type FileIdentity, fileIdentity, linkCaptured } from "./file-integrity";
 import { UnsupportedGalleryFormat, UnsupportedGalleryImage } from "./verify-image";
 
 const uuid = "[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}";
@@ -91,7 +93,9 @@ export function imageSetAttempt(
 	/** Staged files this try owns: its own and any retention handed it. */
 	const owned = new Map<SetPosition, StagedMember>();
 	/** Final files this try renamed into place. */
-	const renamed: StagedMember[] = [];
+	const renamed: SavedMember[] = [];
+	type Source = { path: string; file_identity: string; revision: string };
+	const captured: (SavedMember & { source: Source })[] = [];
 	const position = (value: number) => {
 		if (!isSetPosition(value) || value > contract.count)
 			throw new Error("Invalid image set position.");
@@ -147,6 +151,11 @@ export function imageSetAttempt(
 			owned.set(position(member.position), member);
 			members.set(member.position, member);
 		},
+		/** Verified originals already have durable private files. Link only after the publication fence. */
+		captured(member: SavedMember, source: Source) {
+			members.set(position(member.position), member);
+			captured.push({ ...member, source });
+		},
 		/** A committed member Retry missing positions carries forward unchanged. */
 		carry(member: SavedMember) {
 			members.set(position(member.position), member);
@@ -201,11 +210,28 @@ export function imageSetAttempt(
 			const seeds = new Map<SetPosition, FileIdentity>();
 			return publish(
 				async (tx) => {
-					for (const member of owned.values()) {
+					const referenced = captured.length ? await referencedFiles(tx, id) : undefined;
+					for (const member of [...owned.values(), ...captured]) {
 						const path = memberPath(directory, id, member);
-						await rename(member.staged, path);
+						let stat: FileIdentity;
+						if ("source" in member) {
+							if (referenced?.has(fileKey(member.writingAttempt, member.position)))
+								throw new Error("Gallery already owns this member.");
+							stat = await linkCaptured(
+								member.source.path,
+								path,
+								member.source.file_identity,
+								member,
+							);
+						} else {
+							await rename(member.staged, path);
+							stat = await lstat(path, { bigint: true });
+						}
 						renamed.push(member);
-						const stat = await lstat(path, { bigint: true });
+						if (stat.size !== BigInt(member.size)) throw new Error("The set member changed.");
+						// A hard link changes the original’s ctime. Commit its checked identity with the set.
+						if ("source" in member)
+							await identifyCapture(tx, member.source.revision, fileIdentity(stat));
 						seeds.set(member.position, {
 							dev: stat.dev,
 							ino: stat.ino,
@@ -236,113 +262,4 @@ export async function stagedIntact(member: StagedMember, maxBytes: number, signa
 	);
 	signal?.throwIfAborted();
 	return Boolean(result && (await result.unchanged().catch(() => false)));
-}
-
-function invalidMemberPath(error: unknown) {
-	return (
-		error instanceof Error &&
-		"code" in error &&
-		(error.code === "ENOENT" || error.code === "ELOOP" || error.code === "EISDIR")
-	);
-}
-
-export async function memberStat(path: string) {
-	try {
-		return await lstat(path, { bigint: true });
-	} catch (error) {
-		if (invalidMemberPath(error)) return null;
-		throw error;
-	}
-}
-
-/** A file's identity, as the read cache records it. */
-export type FileIdentity = { dev: bigint; ino: bigint; size: bigint; ctimeNs: bigint };
-export const sameIdentity = (a: FileIdentity, b: FileIdentity) =>
-	a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.ctimeNs === b.ctimeNs;
-
-/** Metadata-only races are retryable. Exports and positioned reads retry a replaced file too. */
-export async function memberUnchanged(
-	path: string,
-	identity: FileIdentity,
-	retryReplacement = false,
-) {
-	const current = await memberStat(path);
-	if (!current?.isFile()) return false;
-	if (sameIdentity(current, identity)) return true;
-	if (
-		!retryReplacement &&
-		(current.dev !== identity.dev || current.ino !== identity.ino || current.size !== identity.size)
-	)
-		return false;
-	throw new Error("The saved image set changed during verification.");
-}
-
-/** Hash with fixed reads. Only the member being served is retained in memory. */
-export async function checkMember(
-	path: string,
-	member: Pick<SavedMember, "size" | "digest">,
-	/** The set's stored profile's byte limit. */
-	maxBytes: number,
-	retain: boolean,
-	signal?: AbortSignal,
-	copy?: { matches?: (stat: FileIdentity) => boolean; write(chunk: Buffer): Promise<void> },
-) {
-	if (!Number.isSafeInteger(member.size) || member.size < 1 || member.size > maxBytes) return null;
-	try {
-		const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-		try {
-			const before = await file.stat({ bigint: true });
-			if (!before.isFile() || before.size !== BigInt(member.size)) return null;
-			// Bind a streamed attachment to the opened descriptor before sending its first byte.
-			if (copy?.matches && !copy.matches(before))
-				throw new Error("The saved file changed before delivery.");
-			const bytes = retain ? Buffer.allocUnsafe(member.size) : Buffer.allocUnsafe(65_536);
-			const digest = createHash("sha256");
-			let offset = 0;
-			while (offset < member.size) {
-				signal?.throwIfAborted();
-				const start = retain ? offset : 0;
-				const { bytesRead } = await file.read(
-					bytes,
-					start,
-					Math.min(65_536, member.size - offset),
-					offset,
-				);
-				if (!bytesRead) break;
-				const chunk = bytes.subarray(start, start + bytesRead);
-				digest.update(chunk);
-				if (copy) await copy.write(chunk);
-				offset += bytesRead;
-			}
-			const after = await file.stat({ bigint: true });
-			if (before.ctimeNs !== after.ctimeNs || before.size !== after.size) {
-				// Remove can unlink a copy's open source. A change to a present file is
-				// retryable, even if the transfer ended before the expected length.
-				if (copy && !(await memberStat(path))?.isFile()) return null;
-				throw new Error("The saved image set changed during verification.");
-			}
-			if (offset !== member.size || digest.digest("hex") !== member.digest) return null;
-			const identity: FileIdentity = {
-				dev: after.dev,
-				ino: after.ino,
-				size: after.size,
-				ctimeNs: after.ctimeNs,
-			};
-			return {
-				bytes: retain ? bytes : null,
-				identity,
-				unchanged: () => memberUnchanged(path, identity, !!copy),
-			};
-		} finally {
-			await file.close();
-		}
-	} catch (error) {
-		// Only a confirmed missing or invalid file makes the manifest unavailable.
-		signal?.throwIfAborted();
-		// An I/O error can also come from the destination. Check the original path,
-		// including special files that refused open before we could check the descriptor.
-		if (error instanceof Error && "code" in error && !(await memberStat(path))?.isFile())
-			return null;
-		throw error;
-	}
 }

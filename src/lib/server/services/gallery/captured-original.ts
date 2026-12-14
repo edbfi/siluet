@@ -3,10 +3,9 @@ import { deliverCurrent } from "../../db/gallery-delivery";
 import { originalRecords } from "../../db/gallery-original";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { mediaHeaders } from "../../http/security-headers";
+import { checkMember, fileIdentity, memberStat } from "./file-integrity";
 import { imageIdleMs } from "./image-response";
-import { checkMember, memberStat } from "./image-set";
 import { originalStorage } from "./original-storage";
-import { identity } from "./reads/files";
 import type { createSlots } from "./slots";
 
 export type CaptureRef = { position: number; revision: string };
@@ -34,7 +33,7 @@ export async function capturedSource(
 				const stat = await memberStat(row.path);
 				if (
 					!stat?.isFile() ||
-					identity(stat) !== row.file_identity ||
+					fileIdentity(stat) !== row.file_identity ||
 					stat.size !== BigInt(row.size)
 				)
 					return null;
@@ -116,11 +115,11 @@ function attachment(
 				await source.unavailable();
 				throw failure;
 			}
-			if (identity(intact.identity) !== source.file_identity) throw failure;
+			if (fileIdentity(intact.identity) !== source.file_identity) throw failure;
 			let remaining = source.size;
 			let last: Uint8Array | undefined;
 			const checked = await checkMember(source.path, source, source.size, false, signal, {
-				matches: (stat) => identity(stat) === source.file_identity,
+				matches: (stat) => fileIdentity(stat) === source.file_identity,
 				async write(chunk) {
 					remaining -= chunk.length;
 					if (remaining === 0) last = Uint8Array.from(chunk);

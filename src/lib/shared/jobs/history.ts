@@ -59,6 +59,8 @@ export type HistoryPhase =
 export type GroupTotals = {
 	total: number;
 	counts: Record<HistoryPhase, number>;
+	/** A saved original can still be waiting for its local preview. */
+	verifying?: boolean;
 	checksResumeAt: number | null;
 	cost: {
 		credits: string | null;

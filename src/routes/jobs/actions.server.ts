@@ -60,6 +60,19 @@ export const actions = {
 		await event.locals.studio.jobs.refresh(id);
 		return { id, message: "" };
 	},
+	preview: async (event) => {
+		const form = await event.request.formData();
+		const id = readId(form);
+		const revision = form.get("revision") ?? undefined;
+		if (
+			revision !== undefined &&
+			(typeof revision !== "string" || !/^[0-9a-f]{32}$/.test(revision))
+		)
+			return fail(400, { id, message: "Invalid original revision." });
+		if (await event.locals.studio.autoSave.retryPreview(id, revision))
+			return { id, message: "Retrying the preview from the saved original." };
+		return fail(409, { id, message: "This preview cannot be retried now." });
+	},
 	download: async (event) => {
 		const id = await jobId(event);
 		// Retry download and Download again arm the job; the worker downloads in the background.
