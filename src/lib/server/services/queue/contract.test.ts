@@ -34,6 +34,10 @@ test("contractReader reads image and video contracts separately and holds any ot
 	});
 	expect(contractReader(image, "image")).toBe("current");
 	expect(contractReader(video, "video")).toBe("current");
+	// An unregistered provider has no adapter, even for an old job without a contract.
+	expect(contractReader(image, "image", "other")).toBe("held");
+	expect(contractReader(video, "video", "other")).toBe("held");
+	expect(contractReader(null, "image", "other")).toBe("held");
 	// An adapter is read only by its own media.
 	expect(contractReader(image, "video")).toBe("held");
 	expect(contractReader(video, "image")).toBe("held");

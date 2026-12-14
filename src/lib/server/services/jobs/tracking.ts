@@ -1,7 +1,4 @@
 import { sql } from "drizzle-orm";
-import { layerOperation } from "../../../shared/gallery/positioned-layers";
-import { imageCountFor } from "../../../shared/media-catalog/image-counts";
-import { seedanceOperation } from "../../../shared/media-catalog/registry";
 import { canRunAgain } from "../../../shared/prompts/run-again";
 import type { ProviderId } from "../../../shared/providers/connections";
 import { type BatchStop, imageBatchStore, retryStillSupported } from "../../db/image-batch-store";
@@ -21,22 +18,15 @@ import {
 import type { Installation } from "../../db/installation";
 import { retryTime } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
-import { cycleAt, nextCheckAt } from "../../db/status-cycle";
+import { cycleAt } from "../../db/status-cycle";
 import type { CheckFetch } from "../../providers/connection-check";
-import type { PositionedEntry } from "../../providers/image-job";
 import {
+	type PositionedEntry,
 	type ReviewedImageRequest,
 	type SetEntry,
 	statusTimeoutMs,
-	type TaskObservation,
 } from "../../providers/image-job";
-import { createPoyoImage } from "../../providers/poyo/image";
-import { createPoyoVideo } from "../../providers/poyo/video";
-import { createToapisImage } from "../../providers/toapis/image";
-import { createToapisVideo } from "../../providers/toapis/video";
 import { type BatchAuthorization, dispatchBatch } from "../queue/batch-dispatch";
-import { contractReader, contractRecovery, contractSetSave } from "../queue/contract";
-import { contractPositionedSave } from "../queue/positioned-contract";
 import { createSubmitGate } from "../queue/submit-gate";
 import type { VideoTarget } from "../queue/video";
 import type { VideoDelivery } from "../video-media/download";
@@ -44,6 +34,15 @@ import { batchHistory } from "./batch-history";
 import { createHistoryReader } from "./history-reader";
 import { type Snapshot, summarizeSnapshot } from "./job-snapshot";
 import { retryEvidence, statusUpdate } from "./observation";
+import {
+	autoTrack,
+	createPolling,
+	initialWait,
+	intervalJitter,
+	readInterval,
+	scheduleReadTimer,
+} from "./polling";
+import { jobAdapters, submitVideo } from "./providers/adapters";
 import { isActive, jobSummaryState } from "./summary";
 
 export type { JobSummary } from "./summary";
@@ -80,43 +79,10 @@ type TrackingDependencies = {
 /** A status read that ran, with any usable result link, or none when it was not allowed. */
 type Observed = { delivery: ResultDelivery | null } | null;
 
-// setTimeout's longest delay; a later read wakes early, reads nothing and re-arms.
-const maxTimerMs = 2_147_483_647;
-
-function scheduleReadTimer(read: () => Promise<void>, delay: number) {
-	const timer = setTimeout(() => void read(), Math.min(maxTimerMs, delay)).unref();
-	return () => clearTimeout(timer);
-}
-
-const initialWait = { poyo: 2_000, toapis: 5_000 };
-// The query gate's span: a refused read for automatic Save looks again after it.
+// A refused automatic Save read can try again after the query gate's span.
 const saveReadRetryMs = 1_000;
-const intervalJitter = { poyo: 3_000, toapis: 5_000 };
-// ToAPIs `tasks/video-status.md`, for `in_progress`: "Wait 10-15 seconds" (G13e).
-const runningVideoWait = { initial: 10_000, jitter: 5_000 };
-// The longest provider-wide back-off after consecutive 429s; a Retry-After is never capped.
+// Bound consecutive provider-wide 429 backoff, but never cap Retry-After.
 const limitedBackoffMs = 60_000;
-
-/**
- * The wait before a job's next read. A ToAPIs video waits 10–15 s once its stored state is
- * running, so the first `in_progress` read lags by one interval.
- */
-function readInterval(job: ImageJob, random: () => number) {
-	const wait =
-		job.provider === "toapis" && isVideoJob(job) && job.state === "running"
-			? runningVideoWait
-			: { initial: initialWait[job.provider], jitter: intervalJitter[job.provider] };
-	return wait.initial + Math.floor(random() * (wait.jitter + 1));
-}
-
-function autoTrack(job: ImageJob) {
-	if (job.pause_reason === "credential-changed") return false;
-	return (
-		(isActive(job) && !isReadPaused(job.pause_reason)) ||
-		job.retry_state === "watch" ||
-		job.retry_state === "settlement"
-	);
-}
 
 export function createJobTracking(
 	installation: Installation,
@@ -134,11 +100,9 @@ export function createJobTracking(
 	const store = imageJobStore(installation);
 	const batches = imageBatchStore(installation);
 	const gatedSend = createSubmitGate(installation, now, random);
-	const video = createToapisVideo(read);
-	const poyo = createPoyoImage(read);
-	const poyoVideo = createPoyoVideo(read);
-	const adapters = { poyo, toapis: createToapisImage(read) };
-	const timers = new Map<string, () => void>();
+	const adapters = jobAdapters(read);
+	const polling = createPolling(now, scheduleRead, (id) => readStatus(id, true, false, true));
+	const { schedule } = polling;
 	const inFlight = new Map<string, Promise<Observed>>();
 	// Consecutive rate-limited reads per provider; the gate time itself is durable.
 	const limitedCount: Record<ProviderId, number> = { poyo: 0, toapis: 0 };
@@ -153,28 +117,6 @@ export function createJobTracking(
 		return cycleAt(cycleSpan(job), now())?.open !== true;
 	}
 
-	function cancelTimer(id: string) {
-		timers.get(id)?.();
-		timers.delete(id);
-	}
-
-	function schedule(job: ImageJob, earliest = 0) {
-		cancelTimer(job.id);
-		if (closed || !autoTrack(job) || job.next_read_at === null) return;
-		const due = nextCheckAt(cycleSpan(job), job.next_read_at, now(), earliest);
-		if (due === null) return;
-		const cancel = scheduleRead(
-			async () => {
-				timers.delete(job.id);
-				await readStatus(job.id, true, false, true).catch(() =>
-					schedule(job, now() + initialWait[job.provider]),
-				);
-			},
-			Math.min(maxTimerMs, Math.max(0, due - now())),
-		);
-		timers.set(job.id, cancel);
-	}
-
 	function originalCredential(job: ImageJob) {
 		return credentials.credential(job.provider, job.revision, jobCredentialAccess(job), "job");
 	}
@@ -184,7 +126,7 @@ export function createJobTracking(
 		const key = (await originalCredential(job))?.key;
 		const balance =
 			key && job.wallet_finish_by !== null && now() < job.wallet_finish_by
-				? await poyo.balance(key)
+				? await adapters.poyo.image.balance(key)
 				: null;
 		await store.finishWallet(job.id, balance, now());
 	}
@@ -218,15 +160,11 @@ export function createJobTracking(
 
 		const credential = await originalCredential(job);
 		if (closed) return null;
-		const toapis =
-			job.provider === "toapis" && credential?.origin
-				? { key: credential.key, origin: credential.origin }
-				: null;
-		if (!credential?.key || (job.provider === "toapis" && !toapis)) {
+		const observeTask = credential?.key ? adapters[job.provider].statusReader(credential) : null;
+		if (!observeTask) {
 			await store.recordMissingCredential(id);
 			return null;
 		}
-		const { key } = credential;
 
 		const token = crypto.randomUUID();
 		// The durable reservation covers a read interrupted by a restart before its cooldown is known.
@@ -250,54 +188,7 @@ export function createJobTracking(
 			return null;
 		}
 
-		const media = isVideoJob(reserved) ? "video" : "image";
-		const positioned = contractPositionedSave(reserved.contract, reserved);
-		const contract = positioned
-			? "current"
-			: contractReader(reserved.contract, media, reserved.provider, reserved);
-		const toapisVideo = toapis && media === "video";
-		const { business_id: business, model } = reserved;
-		// A ToAPIs video without a business ID is read only when its contract records uncorrelated
-		// recovery (G11a decision 2), and then only by its acknowledged task ID.
-		const recovery =
-			toapisVideo && contract === "current" ? contractRecovery(reserved.contract) : null;
-		const held =
-			contract === "held" ||
-			(reserved.operation === layerOperation && !positioned) ||
-			(toapisVideo &&
-				((business === null && recovery?.mode !== "uncorrelated") ||
-					(contract === "shipped" && model !== seedanceOperation.key.model)));
-		// A set reads its result by position: Poyo.ai's from S1, ToAPIs' from T2.
-		const setSave = !held && media === "image" ? contractSetSave(reserved.contract) : null;
-		const videoRead =
-			!held && toapisVideo
-				? await video.status(toapis, business, reserved.task_id, model, {
-						// A paid check settled the container, whichever recovery the row has (rule 3).
-						container: recovery?.containerChecked ?? false,
-						flashEdit: recovery?.flashEdit ?? false,
-						strictMp4: recovery?.strictMp4,
-					})
-				: null;
-		const taskId = reserved.task_id ?? "";
-		let observation: TaskObservation;
-		if (held) observation = { kind: "paused", reason: "held-contract", retryAfter: null };
-		else if (videoRead) observation = videoRead;
-		else if (toapis)
-			observation = await adapters.toapis.status(
-				toapis,
-				taskId,
-				setSave
-					? { count: setSave.count, indexed: imageCountFor(reserved)?.order === "position" }
-					: undefined,
-			);
-		else if (media === "video")
-			observation = await poyoVideo.status(key, taskId, contract === "c2" ? model : undefined);
-		else
-			observation = await poyo.status(
-				key,
-				taskId,
-				positioned ?? (setSave ? { kind: setSave.kind, count: setSave.count } : undefined),
-			);
+		const observation = await observeTask(reserved);
 		const finished = now();
 		const interval = readInterval(reserved, random);
 		const limited = observation.limited === true;
@@ -326,8 +217,8 @@ export function createJobTracking(
 				...update,
 				retry,
 				lookup,
-				progress: videoRead?.progress,
-				recoveredTask: lookup ? videoRead?.taskId : undefined,
+				progress: observation.progress,
+				recoveredTask: lookup ? observation.taskId : undefined,
 				queryAfter: Math.max(
 					observation.queryAfter ?? 0,
 					limited || observation.kind === "temporary"
@@ -345,7 +236,7 @@ export function createJobTracking(
 		);
 
 		if (!recorded) {
-			if (lookup && videoRead?.taskId) await store.identityConflict(id, videoRead.taskId);
+			if (lookup && observation.taskId) await store.identityConflict(id, observation.taskId);
 			return null;
 		}
 		const { job: saved, armed, pending, resumed } = recorded;
@@ -354,7 +245,7 @@ export function createJobTracking(
 			: resultSet
 				? { set: resultSet }
 				: resultUrl
-					? { url: resultUrl, fallback: videoRead?.fallback ?? null }
+					? { url: resultUrl, fallback: observation.fallback ?? null }
 					: null;
 		// Commit first, then hand over: a first completion always, a waiting intent when this
 		// read brought a link or ended a read pause. Refresh on any other completed job does nothing.
@@ -395,7 +286,7 @@ export function createJobTracking(
 		before: boolean,
 		auth?: BatchAuthorization,
 	): Promise<BatchStop | undefined> {
-		if (before) await store.recordBefore(id, await poyo.balance(key), now());
+		if (before) await store.recordBefore(id, await adapters.poyo.image.balance(key), now());
 		const deadline = auth?.deadline ?? Infinity;
 		for (;;) {
 			if (closed) return "interrupted";
@@ -404,7 +295,7 @@ export function createJobTracking(
 				provider,
 				deadline,
 				attempt,
-				() => adapters[provider].submit(key, request),
+				() => adapters[provider].image.submit(key, request),
 				{
 					job: id,
 					allowed: async (tx) => {
@@ -473,15 +364,13 @@ export function createJobTracking(
 			const { provider } = target;
 			if (closed || !(await store.beginDispatch(id, provider, now()))) return;
 			// A Poyo wallet interval opens with a before-read on the claimed key.
-			if (provider === "poyo") await store.recordBefore(id, await poyo.balance(key), now());
+			if (provider === "poyo")
+				await store.recordBefore(id, await adapters.poyo.image.balance(key), now());
 			const response = await gatedSend(
 				provider,
 				Infinity,
 				1,
-				() =>
-					target.provider === "poyo"
-						? poyoVideo.submit(key, target.body)
-						: video.submit(key, target.body, target.business, target.objects, target.statuses),
+				() => submitVideo(adapters, key, target),
 				{
 					job: id,
 					allowed: async (tx) =>
@@ -593,8 +482,7 @@ export function createJobTracking(
 		close() {
 			closed = true;
 			shutdown.resolve();
-			for (const cancel of timers.values()) cancel();
-			timers.clear();
+			polling.close();
 			return Promise.allSettled([...dispatches, ...inFlight.values()]);
 		},
 
