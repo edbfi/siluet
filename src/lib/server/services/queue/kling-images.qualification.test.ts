@@ -231,6 +231,31 @@ function sentOnce(n = 3) {
 	expect(requests.filter(({ method }) => method === "POST")).toHaveLength(1);
 }
 
+test.each([1, 3])(
+	"Kling Auto binds the edit reference at Review and claim for n = %i",
+	async (n) => {
+		const edit = klingImagesRows.find(({ label }) => label === "edit");
+		if (!edit) throw new Error("Missing the Kling edit row.");
+		const input = request(edit, n);
+		input.draft.options.size = "auto";
+		const live = parseDerivedRequest(input);
+		if (!live) throw new Error("Expected an Auto edit.");
+		const reviewed = await studio().queue.review(owner, live);
+		if (!("token" in reviewed)) throw new Error("Expected a signed Review.");
+		const line = n === 1 ? reviewed.wording.gallery : reviewed.wording.images?.[1];
+		expect(line).toStartWith(
+			"At 8K, Poyo.ai chooses the ratio automatically from the prompt and reference images.",
+		);
+		const click = parseDerivedRequest(
+			{ ...input, token: reviewed.token, acknowledgeD4: true },
+			"submit",
+		);
+		if (!click) throw new Error("Expected a claim.");
+		expect(await studio().queue.submit(owner, click)).toHaveProperty("jobId");
+		expect(sent).toMatchObject([{ input: { size: "auto", n, image_urls: [klingImagesSource] } }]);
+	},
+);
+
 describe.each(klingImagesRows.map((each) => [each.label, each] as const))("%s", (_label, each) => {
 	beforeEach(() => {
 		row = each;
@@ -257,7 +282,7 @@ describe.each(klingImagesRows.map((each) => [each.label, each] as const))("%s", 
 		});
 		expect(unused.wording.images).toEqual([
 			"3 independent images, in delivery order. Gallery saves them as one set by position.",
-			"Expected size of each image: 8192 × 8192.",
+			"Poyo.ai’s 8K example at 1:1 is 8192 × 8192.",
 			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 771 MiB for the set: 3 × 257 MiB. Save may retry a failed download.",
 			"Poyo.ai may deliver fewer than 3 images. A refund for an image it does not deliver is not documented.",
 		]);

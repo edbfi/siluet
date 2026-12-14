@@ -259,6 +259,19 @@ async function queueLocal() {
 
 const sentBody = klingSeriesBody(2, klingSeriesStart, [uploaded(1), klingSeriesReferences[1]]);
 
+test("signed Auto series Review includes staged references before upload", async () => {
+	runtime = await open();
+	const input = body(await stagePng(conforming));
+	input.draft.references.pop();
+	input.draft.options.size = "auto";
+	const reviewed = await runtime.files.review(scope, parse(input));
+	if (!("wording" in reviewed)) throw new Error("Expected signed file terms.");
+	expect(reviewed.wording.images?.[1]).toBe(
+		"At 8K, Poyo.ai chooses the ratio automatically from the prompt and reference images.",
+	);
+	expect(uploads).toBe(0);
+});
+
 test("a local reference 1 uploads once, the series sends it in slot order, and both panels save on the 8K profile", async () => {
 	runtime = await open();
 	const { id, click } = await queueLocal();

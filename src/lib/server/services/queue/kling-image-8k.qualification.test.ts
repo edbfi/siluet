@@ -217,7 +217,9 @@ test("the queued row offers 8K at every size, and Review states the 8K profile's
 	if (!reviewed) throw new Error("The Kling draft does not review.");
 	const review = await runtime.queue.review("owner", reviewed);
 	if (!("token" in review)) throw new Error(`No Review: ${JSON.stringify(review)}`);
-	expect(review.wording.gallery).toBe(largeGalleryStatement);
+	expect(review.wording.gallery).toBe(
+		`Poyo.ai’s 8K example at 1:1 is 8192 × 8192. ${largeGalleryStatement}`,
+	);
 	expect(review.requiresAcknowledgement).toBe(true);
 	expect(posts).toEqual([]);
 });

@@ -4,7 +4,7 @@ import type { AdmittedPage } from "./descriptor";
  * G10a/G10b use the one-image JSON route (acknowledgement lines 482–498,
  * completed results via the linked image status guide). Both ordinary operations omit task (line 61)
  * and bill one delivered image with no reference surcharge (lines 795–797). Background applies to both
- * operations. 8K has no documented dimensions. JPEG and PNG are the qualified local formats.
+ * operations. 8K needs a larger Gallery profile. JPEG and PNG are the qualified local formats.
  */
 export const geminiNanoBanana3Page: AdmittedPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/gemini-nano-banana-3/generation",
@@ -87,7 +87,11 @@ export const geminiNanoBanana3Page: AdmittedPage = {
 			quote: { line: 156, quote: 'Allowed values: ["1K","2K","4K","8K"]' },
 			values: ["1K", "2K", "4K", "8K"],
 			default: "1K",
-			held: { values: ["8K"], slice: "G13d", reason: "G13d: ToAPIs documents no 8K output size" },
+			held: {
+				values: ["8K"],
+				slice: "G13d",
+				reason: "G13d: 8K is held because only the standard 20 MP Gallery profile is qualified",
+			},
 		},
 		{
 			wire: "background",

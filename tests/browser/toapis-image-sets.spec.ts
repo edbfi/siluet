@@ -76,7 +76,7 @@ test("ToAPIs H3 Image Images: starts on one, four need unknown-price consent, sa
 		await review.getByRole("button", { name: "Review request" }).click();
 		await expect(page.locator("[data-studio-images]")).toHaveText([
 			"4 independent images, each at its request position. Gallery saves them as one set by position.",
-			"ToAPIs does not document each image's size.",
+			"Each image uses an automatic ratio at the 4K tier.",
 			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 320 MiB for the set: 4 × 80 MiB. Save may retry a failed download.",
 			"ToAPIs may deliver fewer than 4 images. A refund for an image it does not deliver is not documented.",
 		]);
@@ -211,6 +211,7 @@ test("ToAPIs Kling Image 4.0 Images starts on one, steps within 1–9 and Review
 		await review.getByRole("button", { name: "Review request" }).click();
 		await expect(page.locator("[data-studio-images]")).toContainText([
 			"3 independent images, in delivery order. Gallery saves them as one set by position.",
+			"Each image uses an automatic ratio at the 4K tier.",
 			"ToAPIs may deliver fewer than 3 images, and refunds each image it does not deliver.",
 		]);
 		// ToAPIs documents per-delivered-image settlement, so Review never calls it undocumented.

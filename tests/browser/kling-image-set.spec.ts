@@ -76,6 +76,15 @@ test("Kling Image 4.0 edit Images: 1–9 at 8K, the reference charged once, 3 of
 		// Images starts on 1 and offers the independent 1–9; 10 belongs to the series.
 		const count = page.getByRole("spinbutton", { name: "Images", exact: true });
 		await expect(count).toHaveValue("1");
+		// The acknowledgement appears only after the signed Review replaces the draft preview.
+		const size = page.getByLabel("Size", { exact: true });
+		await size.selectOption("auto");
+		await page.getByRole("button", { name: "Review request" }).click();
+		await expect(page.getByLabel(d4Acknowledgement("both"), { exact: true })).toBeVisible();
+		await expect(page.locator("[data-studio-gallery]")).toContainText(
+			"At 8K, Poyo.ai chooses the ratio automatically from the prompt and reference images.",
+		);
+		await size.selectOption("1:1");
 		await count.fill("10");
 		await count.blur();
 		await expect(count).toHaveValue("9");
@@ -88,7 +97,7 @@ test("Kling Image 4.0 edit Images: 1–9 at 8K, the reference charged once, 3 of
 		await page.getByRole("button", { name: "Review request" }).click();
 		await expect(page.locator("[data-studio-images]")).toHaveText([
 			"4 independent images, in delivery order. Gallery saves them as one set by position.",
-			"Expected size of each image: 8192 × 8192.",
+			"Poyo.ai’s 8K example at 1:1 is 8192 × 8192.",
 			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 1028 MiB for the set: 4 × 257 MiB. Save may retry a failed download.",
 			"Poyo.ai may deliver fewer than 4 images. A refund for an image it does not deliver is not documented.",
 		]);

@@ -110,7 +110,7 @@ test("Grok Imagine 2.0 edit Images: the reference is charged once, 3 of 4 save i
 		await page.getByRole("button", { name: "Review request" }).click();
 		await expect(page.locator("[data-studio-images]")).toHaveText([
 			"4 independent images, in delivery order. Gallery saves them as one set by position.",
-			"Expected size of each image: 1:1 at the 2K tier. Poyo.ai does not document its pixels.",
+			"Each image uses 1:1 at the 2K tier.",
 			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 320 MiB for the set: 4 × 80 MiB. Save may retry a failed download.",
 			"Poyo.ai may deliver fewer than 4 images. A refund for an image it does not deliver is not documented.",
 		]);

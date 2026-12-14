@@ -15,6 +15,20 @@ const poyo = (model: string) =>
 	queueRows.find(
 		(row) => row.key.model === model && row.key.operation === "text-to-image",
 	) as ImageQueueRow;
+const toapisRow = (
+	model: string,
+	operation: "text-to-image" | "reference-image-edit" = "text-to-image",
+) => {
+	const row = queueRowFor({
+		provider: "toapis",
+		model,
+		route: "POST /v1/images/generations",
+		operation,
+	});
+	if (!row) throw new Error(`Missing the ToAPIs ${model} row`);
+	return row;
+};
+
 /** The same ID as a ToAPIs row typed from its page, as G10a's descriptors build it. */
 const asToapis = (row: ImageQueueRow, d4: ImageQueueRow["d4"]): ImageQueueRow => ({
 	...row,
@@ -121,15 +135,25 @@ test("Kling Review discloses model limits without promising to check linked file
 		operation: "reference-image-edit",
 	});
 	if (!kling) throw new Error("Missing the ToAPIs Kling edit row.");
-	const { edit, gallery } = derivedWording(kling);
+	const { edit } = derivedWording(kling);
 	expect(edit?.order).toContain("@image_1, @image_2");
 	expect(edit?.fileLimits).toEqual([
 		"ToAPIs reference limits are up to 30 MB per image, at least 300 pixels per side, and a long-to-short side ratio up to 2.5:1.",
 		"Siluet checks prepared local files. Check linked images against these limits before queuing.",
 	]);
-	expect(gallery).toContain(
-		"8K is unavailable because ToAPIs does not document its output dimensions.",
-	);
+});
+
+test("ToAPIs keeps 8K held on standard Gallery operations for both text and edits", () => {
+	for (const model of ["gemini-nano-banana-3", "kling-image-4.0"]) {
+		for (const operation of ["text-to-image", "reference-image-edit"] as const) {
+			const row = toapisRow(model, operation);
+			const wording = derivedWording(row, createDerivedDraft(row).options);
+			expect(wording.gallery).toStartWith(
+				"8K is unavailable. Under the standard limit for this operation, Gallery saves images up to 20 megapixels.",
+			);
+			expect(wording.images).toBeUndefined();
+		}
+	}
 });
 
 test("GPT-Image 2.6 Auto size follows the first reference", () => {
@@ -145,26 +169,13 @@ test("GPT-Image 2.6 Auto size follows the first reference", () => {
 	);
 });
 
-const geminiRow = (
-	model: string,
-	operation: "text-to-image" | "reference-image-edit" = "text-to-image",
-) => {
-	const row = queueRowFor({
-		provider: "toapis",
-		model,
-		route: "POST /v1/images/generations",
-		operation,
-	});
-	if (!row) throw new Error(`Missing the ToAPIs ${model} row`);
-	return row;
-};
 test.each([
 	["gemini-nano-banana-3", "text-to-image"],
 	["gemini-nano-banana-3", "reference-image-edit"],
 	["gemini-nano-banana-3-official", "text-to-image"],
 ] as const)("%s %s states PNG only for a sent transparent background", (model, operation) => {
 	const row =
-		model === "gemini-nano-banana-3-official" ? priorOfficialText() : geminiRow(model, operation);
+		model === "gemini-nano-banana-3-official" ? priorOfficialText() : toapisRow(model, operation);
 	const draft = createDerivedDraft(row, "Morning light");
 	for (const background of ["transparent", "auto", "opaque"] as const) {
 		const { body } = buildToapisDerivedTemplate(row, {
@@ -182,13 +193,13 @@ test.each([
 });
 
 test("transparent background does not imply PNG on an unrelated image row", () => {
-	const row = geminiRow("gemini-nano-banana-2.1-official");
+	const row = toapisRow("gemini-nano-banana-2.1-official");
 	expect(statedOutput(row, { background: "transparent" })).toBeUndefined();
 	expect(statedOutput({ ...row, expected: "webp" }, { background: "transparent" })).toBe("webp");
 });
 
 test("Nano Banana 3 Standard explains Auto on edits", () => {
-	const row = geminiRow("gemini-nano-banana-3", "reference-image-edit");
+	const row = toapisRow("gemini-nano-banana-3", "reference-image-edit");
 	expect(derivedWording(row, { size: "auto" }).edit?.order).toContain(
 		"ToAPIs offers automatic aspect ratio matching at Auto size.",
 	);
@@ -216,7 +227,7 @@ const groundingDeposit =
 	"It reserves a deposit for up to 4 queries at submission and refunds unused queries at settlement.";
 
 test("ToAPIs Review states observed billing only when the creator selects grounding", () => {
-	const row = geminiRow("gemini-3.1-flash-image-official");
+	const row = toapisRow("gemini-3.1-flash-image-official");
 	expect(derivedWording(row).priceNotes).toEqual([
 		"When available, estimates use ToAPIs’ advertised global-site rate.",
 	]);
@@ -229,7 +240,7 @@ test("ToAPIs Review states observed billing only when the creator selects ground
 });
 
 test("Gemini 3.1 Flash preview grounding names no rate: since 2026-12-09 no public source states one", () => {
-	const notes = derivedWording(geminiRow("gemini-3.1-flash-image-preview"), {
+	const notes = derivedWording(toapisRow("gemini-3.1-flash-image-preview"), {
 		"metadata.grounding": "web",
 	}).priceNotes;
 	expect(notes).toContain(
@@ -326,9 +337,7 @@ test("GPT Images above 1 states the set without an estimate: ratios without pixe
 		const wording = derivedWording(row, { n: 4, size: preselected });
 		expect(wording.images).toEqual([
 			"4 independent images, in delivery order. Gallery saves them as one set by position.",
-			preselected === "1:1"
-				? "Expected size of each image: 1:1. Poyo.ai does not document its pixels."
-				: "Expected size of each image: 1024 × 1536.",
+			preselected === "1:1" ? "Each image uses 1:1." : "Expected size of each image: 1024 × 1536.",
 			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 320 MiB for the set: 4 × 80 MiB. Save may retry a failed download.",
 			"Poyo.ai may deliver fewer than 4 images. A refund for an image it does not deliver is not documented.",
 		]);
@@ -341,9 +350,7 @@ test("GPT Images above 1 states the set without an estimate: ratios without pixe
 			`Expected size of each image: ${size.replace("x", " × ")}.`,
 		);
 	for (const size of ["2:3", "3:2"])
-		expect(derivedWording(rows[0][0], { n: 2, size }).images?.[1]).toBe(
-			`Expected size of each image: ${size}. Poyo.ai does not document its pixels.`,
-		);
+		expect(derivedWording(rows[0][0], { n: 2, size }).images?.[1]).toBe(`Each image uses ${size}.`);
 });
 
 test("Kling 4.0's independent images state each tier's documented example, the 8K profile's bound and no refund", () => {
@@ -359,28 +366,35 @@ test("Kling 4.0's independent images state each tier's documented example, the 8
 		const wording = derivedWording(row, { n: 9, resolution: "8K", size: "1:1" });
 		expect(wording.images).toEqual([
 			"9 independent images, in delivery order. Gallery saves them as one set by position.",
-			"Expected size of each image: 8192 × 8192.",
+			"Poyo.ai’s 8K example at 1:1 is 8192 × 8192.",
 			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 2313 MiB for the set: 9 × 257 MiB. Save may retry a failed download.",
 			"Poyo.ai may deliver fewer than 9 images. A refund for an image it does not deliver is not documented.",
 		]);
 		expect(wording.gallery).toBe(largeGalleryStatement);
 		expect(wording.priceNotes).toEqual(["The estimate assumes all 9 images are delivered."]);
 		// `kling-4-0-image.md:58–62`: one example per tier; every other pair names ratio and tier.
-		for (const [options, size] of [
-			[{ resolution: "2K", size: "1:1" }, "2048 × 2048"],
-			[{ resolution: "4K", size: "16:9" }, "5440 × 3072"],
-			[
-				{ resolution: "8K", size: "16:9" },
-				"16:9 at the 8K tier. Poyo.ai does not document its pixels",
-			],
+		const automatic =
+			operation === "reference-image-edit" ? "the prompt and reference images" : "the prompt";
+		for (const [options, line] of [
+			[{ resolution: "2K", size: "1:1" }, "Poyo.ai’s 2K example at 1:1 is 2048 × 2048."],
+			[{ resolution: "4K", size: "16:9" }, "Poyo.ai’s 4K example at 16:9 is 5440 × 3072."],
+			[{ resolution: "8K", size: "16:9" }, "Each image uses 16:9 at the 8K tier."],
 			[
 				{ resolution: "2K", size: "auto" },
-				"auto at the 2K tier. Poyo.ai does not document its pixels",
+				`At 2K, Poyo.ai chooses the ratio automatically from ${automatic}.`,
 			],
 		] as const)
-			expect(derivedWording(row, { n: 2, ...options }).images?.[1]).toBe(
-				`Expected size of each image: ${size}.`,
+			expect(derivedWording(row, { n: 2, ...options }, row.references ? 1 : 0).images?.[1]).toBe(
+				line,
 			);
+		for (const [size, line] of [
+			["16:9", "You selected 16:9 at the 8K tier."],
+			["auto", `At 8K, Poyo.ai chooses the ratio automatically from ${automatic}.`],
+		]) {
+			const single = derivedWording(row, { size, resolution: "8K" }, row.references ? 1 : 0);
+			expect(single.images).toBeUndefined();
+			expect(single.gallery).toBe(`${line} ${largeGalleryStatement}`);
+		}
 		// 10 belongs to the series: no independent set names it.
 		expect(derivedWording(row, { n: 10 }).images).toBeUndefined();
 		expect(derivedWording(row, { n: 1 }).images).toBeUndefined();
@@ -406,7 +420,7 @@ test("Seedream Images above 1 state the set without an estimate: a tier or ratio
 		const wording = derivedWording(row, { ...options, n: max });
 		expect(wording.images).toEqual([
 			`${max} independent images, in delivery order. Gallery saves them as one set by position.`,
-			`Expected size of each image: ${size}. Poyo.ai does not document its pixels.`,
+			`Each image uses ${size}.`,
 			`Each image saves on its own within the Gallery limit. Each Save attempt downloads at most ${max * 80} MiB for the set: ${max} × 80 MiB. Save may retry a failed download.`,
 			// `seedream-4.md:189–191`: "partially refunded if the final number of generated images is
 			// smaller". Seedream 4.5 and 5.0 Lite say only that credits "are pre-deducted".
@@ -431,10 +445,10 @@ test("Seedream Images above 1 state the set without an estimate: a tier or ratio
 	);
 	// A ratio names no tier on Seedream 4.5 and 5.0 Lite; Seedream 4 names both.
 	expect(derivedWording(rows[2][0], { size: "16:9", n: 2 }).images?.[1]).toBe(
-		"Expected size of each image: 16:9. Poyo.ai does not document its pixels.",
+		"Each image uses 16:9.",
 	);
 	expect(derivedWording(rows[0][0], { size: "16:9", resolution: "2K", n: 2 }).images?.[1]).toBe(
-		"Expected size of each image: 16:9 at the 2K tier. Poyo.ai does not document its pixels.",
+		"Each image uses 16:9 at the 2K tier.",
 	);
 });
 
@@ -456,22 +470,22 @@ test("Kling O Images above 1 names each ratio at its tier without pixels, the st
 		expect(wording.images).toEqual([
 			"9 independent images, in delivery order. Gallery saves them as one set by position.",
 			size === "auto"
-				? `Expected size of each image: an automatic ratio at the ${resolution} tier. Poyo.ai does not document its ratio or pixels.`
-				: `Expected size of each image: ${size} at the ${resolution} tier. Poyo.ai does not document its pixels.`,
+				? `Each image uses an automatic ratio at the ${resolution} tier.`
+				: `Each image uses ${size} at the ${resolution} tier.`,
 			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 720 MiB for the set: 9 × 80 MiB. Save may retry a failed download.",
 			"Poyo.ai may deliver fewer than 9 images. A refund for an image it does not deliver is not documented.",
 		]);
 		// A per-request tier rate never reads `n`: there is no estimate for N to assume anything of.
 		expect(wording.priceNotes).toBeUndefined();
 		expect(derivedWording(row, { size: "1:1", resolution: "1K", n: 2 }).images?.[1]).toBe(
-			"Expected size of each image: 1:1 at the 1K tier. Poyo.ai does not document its pixels.",
+			"Each image uses 1:1 at the 1K tier.",
 		);
 	}
 	// `auto` is not a ratio: the O1 edit preselects it and the O3 edit offers it, and neither page
 	// says which ratio it picks.
 	for (const [row] of [rows[0], rows[2]])
 		expect(derivedWording(row, { size: "auto", resolution: "1K", n: 2 }).images?.[1]).toBe(
-			"Expected size of each image: an automatic ratio at the 1K tier. Poyo.ai does not document its ratio or pixels.",
+			"Each image uses an automatic ratio at the 1K tier.",
 		);
 });
 
@@ -479,7 +493,15 @@ test("Wan 2.7 Images above 1 state the default size every request takes, the sta
 	const route = "POST /api/generate/submit";
 	const of = (model: string, operation: "text-to-image" | "reference-image-edit") =>
 		queueRowFor({ provider: "poyo", model, route, operation }) as ImageQueueRow;
-	for (const model of ["wan-2.7-image", "wan-2.7-image-pro"])
+	for (const model of ["wan-2.7-image", "wan-2.7-image-pro"]) {
+		const input = (openapi.models as Record<string, { input: string }>)[model].input;
+		const schema = (
+			openapi.schemas as Record<string, { description?: string; properties: object }>
+		)[input];
+		expect(schema.description).toContain(
+			"When `image_urls` is present, the request is routed to edit mode automatically.",
+		);
+		expect(schema.properties).toMatchObject({ size: { default: "1024x1024" } });
 		for (const operation of ["text-to-image", "reference-image-edit"] as const) {
 			const row = of(model, operation);
 			// The composer offers no size: every request takes `wan-2-7-image.md:47`'s default.
@@ -496,6 +518,7 @@ test("Wan 2.7 Images above 1 state the default size every request takes, the sta
 			// A fixed per-request rate never reads `n`: there is no estimate for N to assume anything of.
 			expect(wording.priceNotes).toBeUndefined();
 		}
+	}
 });
 
 test("the pinned REST schema agrees with the guides on each Ideogram 4.6 size it states", () => {
@@ -561,7 +584,7 @@ test("S2's Images rows state each image's documented size, the transfer bound an
 		const wording = derivedWording(row, { n: 3, aspect_ratio: "16:9", resolution: "2K" });
 		expect(wording.images).toEqual([
 			"3 independent images, in delivery order. Gallery saves them as one set by position.",
-			"Expected size of each image: 16:9 at the 2K tier. Poyo.ai does not document its pixels.",
+			"Each image uses 16:9 at the 2K tier.",
 			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 240 MiB for the set: 3 × 80 MiB. Save may retry a failed download.",
 			noRefund(3),
 		]);
@@ -576,23 +599,19 @@ test("S2's Images rows state each image's documented size, the transfer bound an
 		"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 640 MiB for the set: 8 × 80 MiB. Save may retry a failed download.",
 		noRefund(8),
 	]);
-	expect(size(text, { size: "1:1 HD" })).toBe(
-		"Expected size of each image: 1:1 HD. Poyo.ai does not document its pixels.",
-	);
+	expect(size(text, { size: "1:1 HD" })).toBe("Each image uses 1:1 HD.");
 	const ideogramEdit = edit("ideogram-v4.5-edit");
 	expect(size(ideogramEdit, { size: "auto" })).toBe(
 		"Expected size of each image: the source image's size, which Poyo.ai keeps at auto.",
 	);
-	expect(size(ideogramEdit, { size: "16:9" })).toBe(
-		"Expected size of each image: 16:9. Poyo.ai does not document its pixels.",
-	);
+	expect(size(ideogramEdit, { size: "16:9" })).toBe("Each image uses 16:9.");
 	expect(size(ideogramEdit, { size: "1024x2048" })).toBe(
 		"Expected size of each image: 1024 × 2048.",
 	);
 	expect(derivedWording(ideogramEdit, { n: 9, size: "auto" }).images).toBeUndefined();
 });
 
-test("a ToAPIs set with an explicit pixel size states it; without one, the size is undocumented", () => {
+test("ToAPIs sets use exact pixels, the selected ratio and tier, or automatic sizing", () => {
 	for (const model of [
 		"minimax-h3-image",
 		"gpt-image-2.6-flare-official",
@@ -611,8 +630,26 @@ test("a ToAPIs set with an explicit pixel size states it; without one, the size 
 		);
 		expect([model, derivedWording(row, { ...start, n: 3 }).images?.[1]]).toEqual([
 			model,
-			"ToAPIs does not document each image's size.",
+			model === "minimax-h3-image"
+				? "Each image uses an automatic ratio at the 4K tier."
+				: "Each image uses automatic sizing at the 4K tier.",
 		]);
+	}
+});
+
+test("ToAPIs fixed ratios use the operation’s own field, including H3 with size omitted or auto", () => {
+	for (const [model, options] of [
+		["minimax-h3-image", { aspect_ratio: "4:3", resolution: "2K" }],
+		["minimax-h3-image", { size: "auto", aspect_ratio: "4:3", resolution: "2K" }],
+		["kling-image-4.0", { aspect_ratio: "4:3", resolution: "2K" }],
+		["gpt-image-2.6-flare-official", { size: "4:3", resolution: "2k" }],
+	] as const) {
+		const row = toapisRow(model, "reference-image-edit");
+		const start = createDerivedDraft(row, "Moss");
+		const selected = { ...start.options, ...options, n: 2 };
+		expect(derivedWording(row, selected, 1).images?.[1]).toBe(
+			"Each image uses 4:3 at the 2K tier.",
+		);
 	}
 });
 
@@ -676,13 +713,13 @@ test("a Seedream sequential set states the sizes its page lists for 1:1 and 16:9
 			size(model, { "metadata.resolution": resolution, size: ratio }),
 		]).toEqual([model, resolution, ratio, expected(width, height)]);
 	// Other ratios, and a size keyword without a resolution, are not listed.
-	const undocumented = "ToAPIs does not document each image's size.";
-	expect(size("doubao-seedream-4-0", { size: "4:3" })).toBe(undocumented);
+
+	expect(size("doubao-seedream-4-0", { size: "4:3" })).toBe("Each image uses 4:3 at the 4K tier.");
 	const { "metadata.resolution": _tier, ...keyword } = seedreamSet("doubao-seedream-4-0").start;
 	expect(
 		derivedWording(seedreamSet("doubao-seedream-4-0").row, { ...keyword, n: 2, size: "2K" })
 			.images?.[1],
-	).toBe(undocumented);
+	).toBe("Each image uses the 2K tier.");
 });
 
 test("Seedream 4.0 verifies the sequential set and 4.5 text verifies prompt optimization", () => {

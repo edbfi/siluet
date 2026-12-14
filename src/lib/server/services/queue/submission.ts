@@ -68,6 +68,7 @@ export type DerivedQueueOptions = {
 	readonly wording?: (
 		row: ImageQueueRow,
 		options?: Readonly<Record<string, unknown>>,
+		references?: number,
 	) => DerivedWording;
 	/** Runs a ToAPIs Review's automatic check on a stale snapshot. Without it, Review only reads. */
 	readonly inventory?: Pick<Inventory, "review">;
@@ -193,7 +194,7 @@ export async function createSubmissionQueue(
 	) {
 		const resolved = resolveDerived(live, rows, contracts);
 		if (!resolved) return invalid;
-		const bound = wording(resolved.row, live.draft.options);
+		const bound = wording(resolved.row, live.draft.options, live.draft.references?.length ?? 0);
 		if (derivedBlocked(resolved.row, bound)) return invalid;
 		const [saved, feeds] = await Promise.all([derivedCredential(live), loadFeeds(now())]);
 		if (!saved) return stale;
@@ -251,7 +252,7 @@ export async function createSubmissionQueue(
 		const resolved = resolveDerived(live, rows, contracts);
 		if (!resolved) return stale;
 		const { row, request, options } = resolved;
-		const bound = wording(row, live.draft.options);
+		const bound = wording(row, live.draft.options, live.draft.references?.length ?? 0);
 		if (derivedBlocked(row, bound)) return invalid;
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
 		if (!acknowledgementMatches(live.acknowledgeD4, row.d4)) return invalid;

@@ -215,7 +215,7 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 			: nanoBanana3Official
 				? "8K is unavailable because its dimensions exceed Gallery's limits. "
 				: nanoBanana3 || row.key.model === "kling-image-4.0"
-					? "8K is unavailable because ToAPIs does not document its output dimensions. "
+					? "8K is unavailable. Under the standard limit for this operation, "
 					: "";
 	const personGenerationNote =
 		nanoBanana3Official && row.fields.some(({ wire }) => wire === "metadata.personGeneration")
@@ -293,7 +293,7 @@ export type DerivedWording = {
 	/** What the provider does for each optional field the draft leaves out, where it says so. */
 	readonly defaults?: readonly string[];
 	/**
-	 * With Images above 1: the set's order, each image's expected size and limit, the transfer
+	 * With Images above 1: the set's order, each image's size selection and limit, the transfer
 	 * bound per Save attempt, and that the provider may deliver fewer, with its refund where one
 	 * is documented.
 	 */
@@ -376,6 +376,14 @@ export function draftWording(
 	// The count the request sends, with a missing `n` at its default (T3).
 	const withCount = withImages(row, options);
 	const images = setLines(row, withCount, references);
+	// A single Kling image uses the same 8K profile as its independent set (G13b).
+	const single8k =
+		withCount.n === 1 &&
+		row.key.provider === "poyo" &&
+		row.key.model === "kling-4.0-image" &&
+		options.resolution === "8K"
+			? `${klingSize(options, references, true)} `
+			: "";
 	// Only a rate that reads `n` estimates N images; a fixed per-request rate is unknown above 1.
 	// The series' rate covers one tier only, so Review states its note beside a known quote.
 	if (images && row.price?.count && !isKlingSet(row.key))
@@ -412,7 +420,7 @@ export function draftWording(
 		...(tier && { tier }),
 		...(defaults.length && { defaults }),
 		...(images && { images }),
-		gallery: (guidance.held8k ?? "") + saveBound + guidance.gallery,
+		gallery: single8k + (guidance.held8k ?? "") + saveBound + guidance.gallery,
 		access: guidance.access,
 		...(guidance.reference && {
 			edit: {
@@ -453,32 +461,6 @@ export function statedOutput(row: ReviewedRow, wire: Options) {
 	return row.expected;
 }
 
-/** A value named without its pixels, where the documentation states none. */
-const unstated = (name: string, provider: string) =>
-	`${name}. ${provider} does not document its pixels`;
-
-/** A `size` value from a table of documented sizes; an omitted size is `auto`. */
-const sizeTable =
-	(table: Readonly<Record<string, string>>) => (options: Options, provider: string) => {
-		const size = String(options.size ?? "auto");
-		return table[size] ?? unstated(size, provider);
-	};
-
-/** A ratio at a `resolution` tier, where the documentation names both but no pixels. */
-const ratioAtTier = (wire: string, ratio: string) => (options: Options, provider: string) =>
-	unstated(
-		`${String(options[wire] ?? ratio)} at the ${String(options.resolution ?? "1K")} tier`,
-		provider,
-	);
-
-/** Kling O's `size`: a ratio at its tier, or `auto`, which no page resolves to a ratio. */
-const klingOSize = (preselect: string) => (options: Options, provider: string) => {
-	const tier = String(options.resolution ?? "1K");
-	if ((options.size ?? preselect) !== "auto")
-		return ratioAtTier("size", preselect)(options, provider);
-	return `an automatic ratio at the ${tier} tier. ${provider} does not document its ratio or pixels`;
-};
-
 const kleinEdges: Readonly<Record<string, number>> = { "1K": 1024, "2K": 2048, "4K": 4096 };
 /**
  * `flux-3-klein.md:59` (2026-12-11 re-pin, both modes): "For an aspect ratio,
@@ -486,11 +468,11 @@ const kleinEdges: Readonly<Record<string, number>> = { "1K": 1024, "2K": 2048, "
  * requested ratio and is rounded to the nearest multiple of 16." The resolution defaults to 1K.
  * `per-image-sets.fixture.ts` cites the 2026-12-08 capture at line 51.
  */
-function kleinSize(options: Options, provider: string) {
+function kleinSize(options: Options) {
 	const size = String(options.size ?? "1:1");
 	const edge = kleinEdges[String(options.resolution ?? "1K")];
 	const ratio = /^(\d+):(\d+)$/.exec(size);
-	if (!edge || !ratio) return unstated(size, provider);
+	if (!edge || !ratio) return;
 	const [across, down] = [Number(ratio[1]), Number(ratio[2])];
 	const short = (part: number, whole: number) => Math.round((edge * part) / whole / 16) * 16;
 	return across >= down ? `${edge} × ${short(down, across)}` : `${short(across, down)} × ${edge}`;
@@ -507,77 +489,43 @@ const klingExamples: Readonly<Record<string, string>> = {
 	"4K 16:9": "5440 × 3072",
 	"8K 1:1": "8192 × 8192",
 };
-function klingSize(options: Options, provider: string) {
+function klingSize(options: Options, references: number, single = false) {
 	const size = String(options.size ?? "auto");
-	const resolution = String(options.resolution ?? "2K");
-	return (
-		klingExamples[`${resolution} ${size}`] ??
-		unstated(`${size} at the ${resolution} tier`, provider)
-	);
+	const tier = String(options.resolution ?? "2K");
+	const example = klingExamples[`${tier} ${size}`];
+	if (example) return `Poyo.ai’s ${tier} example at ${size} is ${example}.`;
+	// The pinned OpenAPI size description says auto uses the prompt and reference images.
+	if (size === "auto") {
+		const inputs = references ? "the prompt and reference images" : "the prompt";
+		return `At ${tier}, Poyo.ai chooses the ratio automatically from ${inputs}.`;
+	}
+	return `${single ? "You selected" : "Each image uses"} ${size} at the ${tier} tier.`;
 }
 
-/**
- * `seedream-4.md:23–24`: `size` "maps to aspect ratio" and `resolution` is a tier, `1K`, `2K` or
- * `4K`; `seedream-4-5.md` and `seedream-5-0-lite.md` "## Size": `size` is a tier preset or a ratio
- * preset. None states the pixels of either (pinned in `seedream-sets.fixture.ts`).
- */
-function seedreamSize(options: Options, provider: string) {
-	const size = String(options.size ?? "1:1");
-	if (options.resolution !== undefined)
-		return unstated(`${size} at the ${String(options.resolution)} tier`, provider);
-	return unstated(/^\dK$/.test(size) ? `the ${size} tier` : size, provider);
+/** Only sizing rules that go beyond a tier, ratio or preset. */
+function poyoSize(model: string, options: Options) {
+	const size = String(options.size ?? "auto");
+	switch (model) {
+		// ideogram-v4-6.md:44–55 and ideogram-v4-6-edit.md:66–69 share presets but differ at auto.
+		case "ideogram-v4.6":
+			return size === "auto" ? "about 2K, which the model picks at auto" : ideogramPresets[size];
+		case "ideogram-v4.6-edit":
+			return size === "auto"
+				? "the source image's geometry, which Poyo.ai keeps at auto"
+				: ideogramPresets[size];
+		case "ideogram-v4.5-edit":
+			if (size === "auto") return "the source image's size, which Poyo.ai keeps at auto";
+			return;
+		case "flux-3-klein":
+		case "flux-3-klein-edit":
+			return kleinSize(options);
+		// Both Wan OpenAPI inputs explicitly route image_urls to edit mode and default size to
+		// 1024x1024 on that shared input (wan-image-sets.fixture.ts and derived-review.test.ts).
+		case "wan-2.7-image":
+		case "wan-2.7-image-pro":
+			return "1024 × 1024, the default Poyo.ai documents when no size is sent";
+	}
 }
-
-const wanSize = (_options: Options, provider: string) =>
-	`1024 × 1024, the default ${provider} documents when no size is sent`;
-
-/**
- * Each image's documented size, apart from the tier it bills at. `ideogram-v4-6.md:44–55`: auto
- * picks about 2K. `ideogram-v4-6-edit.md:66–69`: auto keeps the source geometry. Both list pixels
- * for each preset. The edit citation uses the 2026-12-11 re-pin, and its set fixture retains the
- * 2026-12-08 capture. `ideogram-v4-5.md:41–45` lists exact sizes but no
- * preset's pixels; the edit's `auto` "preserves the source size". `grok-imagine-image-2-0.md`
- * names a ratio and a tier, never pixels. `gpt-image-1.5.md:7, 23`: each `size` is the output's
- * own `WIDTHxHEIGHT`, which `sizeLine` reads; `gpt-4o-image.md:135–142` lists ratios without pixels.
- * Kling 4.0 documents one example per tier. `kling-o1.md:26–27` and `image-series/kling-o3.md:27–28`
- * (pinned in `kling-o-images.fixture.ts`) name ratios and tiers, never pixels. `wan-2-7-image.md:47` and
- * `wan-2-7-image-pro.md:47` (pinned in `wan-image-sets.fixture.ts`): "Default value: `1024x1024`".
- * The composer offers no size, and the page names no edit-specific default, so edits are assumed to
- * take the same default.
- */
-const documentedSizes: Readonly<Record<string, (options: Options, provider: string) => string>> = {
-	"ideogram-v4.6": sizeTable({
-		auto: "about 2K, which the model picks at auto",
-		...ideogramPresets,
-	}),
-	"ideogram-v4.6-edit": sizeTable({
-		auto: "the source image's geometry, which Poyo.ai keeps at auto",
-		...ideogramPresets,
-	}),
-	"ideogram-v4.5": sizeTable({}),
-	"ideogram-v4.5-edit": sizeTable({
-		auto: "the source image's size, which Poyo.ai keeps at auto",
-	}),
-	"flux-3-klein": kleinSize,
-	"flux-3-klein-edit": kleinSize,
-	"grok-imagine-image-2.0": ratioAtTier("aspect_ratio", "1:1"),
-	"gpt-4o-image": sizeTable({}),
-	"gpt-4o-image-edit": sizeTable({}),
-	"gpt-image-1.5": sizeTable({}),
-	"gpt-image-1.5-edit": sizeTable({}),
-	"kling-4.0-image": klingSize,
-	"seedream-4": seedreamSize,
-	"seedream-4-edit": seedreamSize,
-	"seedream-4.5": seedreamSize,
-	"seedream-4.5-edit": seedreamSize,
-	"seedream-5.0-lite": seedreamSize,
-	"seedream-5.0-lite-edit": seedreamSize,
-	"kling-o1-image-edit": klingOSize("auto"),
-	"kling-o3-image": klingOSize("16:9"),
-	"kling-o3-image-edit": klingOSize("16:9"),
-	"wan-2.7-image": wanSize,
-	"wan-2.7-image-pro": wanSize,
-};
 
 // ToAPIs Seedream's "Resolution reference sizes" at 16:9 by tier (`seedream-4.0.md:138–142`,
 // `seedream-4.5.md:138–141`, `seedream-5.0.md:140–143`); at 1:1 each side is the tier × 1024.
@@ -606,27 +554,38 @@ function seedreamListed(model: string, options: Options) {
 			: undefined;
 }
 
-/**
- * Review's statement of each image's expected size: an explicit pixel size the request sends,
- * else the documented sizing rule or listed size.
- */
-function sizeLine(row: ReviewedRow, options: Options, provider: string) {
+/** A selected tier, ratio or preset does not imply a particular pixel size (D2). */
+function sizeLine(row: ReviewedRow, options: Options, provider: string, references: number) {
 	const custom = canonicalSize(options.size);
 	if (custom) return `Expected size of each image: ${custom.width} × ${custom.height}.`;
+	const { model } = row.key;
 	if (row.key.provider === "poyo") {
-		const documented = documentedSizes[row.key.model]?.(options, provider);
+		if (model === "kling-4.0-image") return klingSize(options, references);
+		const documented = poyoSize(model, options);
 		if (documented) return `Expected size of each image: ${documented}.`;
 	} else {
-		// The Seedream pages call these "Resolution reference sizes", not guaranteed output sizes.
-		const listed = seedreamListed(row.key.model, options);
+		const listed = seedreamListed(model, options);
 		if (listed) return `Listed reference size of each image: ${listed}.`;
 	}
-	return `${provider} does not document each image's size.`;
+
+	// H3 uses aspect_ratio even with size=auto. GPT sends size and a lowercase tier.
+	const size = options.aspect_ratio ?? options.size;
+	const resolution = options.resolution ?? options["metadata.resolution"];
+	const tier = typeof resolution === "string" ? resolution.toUpperCase() : undefined;
+	if (typeof size !== "string" && !tier) return `${provider} chooses the size of each image.`;
+	if (typeof size !== "string" || /^\dK$/.test(size))
+		return `Each image uses the ${size ?? tier} tier.`;
+	const automatic =
+		row.key.provider === "toapis" && options.aspect_ratio === undefined
+			? "automatic sizing"
+			: "an automatic ratio";
+	const shape = size === "auto" ? automatic : size;
+	return `Each image uses ${shape}${tier ? ` at the ${tier} tier` : ""}.`;
 }
 
 /**
  * Review's lines for Images above 1 on a row that offers it (multi-output image sets spec, "Price
- * and Review"), or undefined: independent images in delivery order, each image's expected size and
+ * and Review"), or undefined: independent images in delivery order, each image's size selection and
  * its saved limit, at most N × its byte limit per Save attempt, and a short delivery with its
  * refund. Save retries a failed download, so the bound is per attempt, not per job.
  */
@@ -657,7 +616,7 @@ function setLines(
 						? `${n} independent images, each at its request position`
 						: `${n} independent images, in delivery order`
 		}. Gallery saves them as one set by position.`,
-		sizeLine(row, options, provider),
+		sizeLine(row, options, provider, references),
 		`Each image saves on its own within the Gallery limit. Each Save attempt downloads at most ${n * each} MiB for the set: ${n} × ${each} MiB. Save may retry a failed download.`,
 		row.price?.count?.refunded || imageCountFor(row.key)?.refund === "undelivered"
 			? `${provider} may deliver fewer than ${n} images, and refunds each image it does not deliver.`
