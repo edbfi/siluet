@@ -1,8 +1,20 @@
 import { sha256 } from "../project";
-import { mirrorPath } from "./mirror";
+import { poyoPagePath } from "../providers/poyo/page-paths";
+import { toapisPagePath } from "../providers/toapis/page-paths";
+import { safePageUrl } from "./mirror";
 import { quoteProblems } from "./quotes";
 import { type Finding, short } from "./report";
 import { type Mirror, redirectText, type WatchedPage } from "./sources";
+
+/** Map a watched page to its provider-approved path under the original host. */
+export function mirrorPath(url: string) {
+	const parsed = safePageUrl(url);
+	if (parsed) {
+		const path = poyoPagePath(parsed) ?? toapisPagePath(parsed);
+		if (path !== undefined) return `pages/${parsed.host}${path}`;
+	}
+	throw new Error(`Refusing unsafe page URL ${url}.`);
+}
 
 /** Compare a watched page before applying its provider's independent verdicts. */
 export function comparePage(page: WatchedPage, source: string, read: Mirror) {

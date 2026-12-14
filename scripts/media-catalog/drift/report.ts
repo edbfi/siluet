@@ -1,3 +1,5 @@
+import { catalogSummary, reproducedCatalog } from "../providers/poyo/catalog-report";
+
 export type Finding = {
 	source: string;
 	change: "added" | "removed" | "changed" | "unreadable" | "unprojectable";
@@ -64,12 +66,7 @@ export function renderReport(
 	mode: "drift" | "repin" = "drift",
 ) {
 	const lines = [`## ${mode === "repin" ? "Catalog re-pin check" : "Catalog drift"}`, ""];
-	if (result.pinned)
-		lines.push(
-			mode === "repin"
-				? `Pinned: Poyo.ai catalog \`${result.pinned}\`.`
-				: `Pinned: Poyo.ai catalog \`${result.pinned.slice(0, 7)}\`. Checked the catalog, the docs index, ${result.specs ?? 0} OpenAPI specs it lists and ${result.pages ?? 0} watched pages.`,
-		);
+	if (result.pinned) lines.push(catalogSummary(result.pinned, mode, result.specs, result.pages));
 	if (result.head) lines.push(`Upstream head: \`${result.head}\`.`);
 	lines.push("");
 	if (result.findings.length) {
@@ -88,9 +85,7 @@ export function renderReport(
 		);
 	} else
 		lines.push(
-			mode === "repin"
-				? "**Reproduced.** The upstream matches its recorded SHA-256, and projecting it reproduces both committed projections byte for byte."
-				: "**No drift.** Every recorded source matches.",
+			mode === "repin" ? reproducedCatalog : "**No drift.** Every recorded source matches.",
 		);
 	if (result.notices?.length)
 		lines.push(
