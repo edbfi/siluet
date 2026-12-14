@@ -4,51 +4,21 @@
 // replays from storage, and only a new claim resolves the row and re-validates the exact body.
 
 import { sql } from "drizzle-orm";
-import { parseReferenceUrl, referenceCap } from "../../../shared/image-studio/references";
-import { redactPrompt } from "../../../shared/image-studio/review";
 import { filteringFields } from "../../../shared/media-catalog/filtering";
-import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
-import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
-import { isMuseKey } from "../../../shared/media-catalog/muse";
-import {
-	type QueueKey,
-	sameQueueKey,
-	type VideoQueueOperation,
-} from "../../../shared/media-catalog/queue-row";
-import { resolveOperationKey } from "../../../shared/media-catalog/registry";
-import { reviewedRules } from "../../../shared/media-catalog/rules";
-import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
-import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-mini";
+import { sameQueueKey } from "../../../shared/media-catalog/queue-row";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
-import { videoDispositions } from "../../../shared/media-catalog/video-rules";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
-import { poyoRateKey } from "../../../shared/pricing/poyo-feed";
 import { accessBinding, accessLine, type ModelAccess } from "../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
-import {
-	buildDerivedVideoBody,
-	buildToapisDerivedVideoBody,
-	type DerivedVideoDraft,
-	validateDerivedVideoDraft,
-} from "../../../shared/video-studio/derived-video";
 import {
 	type DerivedVideoWording,
 	derivedVideoWording,
 } from "../../../shared/video-studio/derived-video-review";
-import { poyoFrameLabels, poyoFrameLabelsFor } from "../../../shared/video-studio/poyo-frames";
-import {
-	hiddenReference,
-	poyoReferenceLabelsFor,
-} from "../../../shared/video-studio/poyo-references";
-import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { saveLimitProblem } from "../../../shared/video-studio/save-profile";
 import {
-	hiddenSeedanceReference,
 	seedanceImageAudioCounts,
-	seedanceImageAudioSlots,
 	seedanceReferenceKind,
-	seedanceReferenceLabelsFor,
 } from "../../../shared/video-studio/seedance-references";
 import { wanGuidance } from "../../../shared/video-studio/wan-guidance";
 import type { Installation, InstallationTransaction } from "../../db/installation";
@@ -56,29 +26,13 @@ import { inventoryAccess } from "../../db/inventory-store";
 import { videoClaimWindowMs } from "../../db/poll-windows";
 import { readPromptStorageIn } from "../../db/prompt-storage";
 import { nextProviderStart } from "../../db/provider-gate";
-import {
-	type C2Qualification,
-	c2BodyMatches,
-	c2Key,
-	c2Profile,
-	c2Selection,
-} from "../../providers/poyo/c2-qualification";
-import { queueSchemas } from "../../providers/poyo/queue-schemas";
+import { c2Key, c2Profile } from "../../providers/poyo/c2-qualification";
 import { type ReviewManualPins, reviewManualTerms } from "../../providers/poyo/review-manuals";
 import { textFrameIssuers } from "../../providers/poyo/text-frame-calibrations";
-import {
-	type TextFrameIssuer,
-	textFrameCell,
-	textFrameModel,
-	textFrameProfiles,
-} from "../../providers/poyo/text-frame-qualification";
-import { currentC2, videoQueueRowFor } from "../../providers/poyo/video-queue";
+import type { TextFrameIssuer } from "../../providers/poyo/text-frame-qualification";
 import { wanGuidanceMaker, wanGuidancePins } from "../../providers/poyo/wan-guidance";
 import { containerNoteProblem } from "../../providers/toapis/container-notes";
 import { countNoteProblem } from "../../providers/toapis/count-notes";
-import { happyWanEvidenceProblem } from "../../providers/toapis/happywan";
-import { museBodyProblem } from "../../providers/toapis/muse";
-import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { PromptClaims } from "../prompts/claims";
 import { fieldSnapshot } from "../prompts/snapshot";
@@ -93,329 +47,37 @@ import {
 	acceptedBinding,
 	acknowledgementMatches,
 	d4Blocked,
-	parseAcknowledgement,
 	requiresAcknowledgement,
 } from "./acknowledgement";
 import { c2Contract } from "./c2-contract";
 import { toapisVideoJobContract, videoJobContract } from "./contract";
+import { videoPreview } from "./derived-video/preview";
+import type { DerivedVideoRequest } from "./derived-video/request";
+import {
+	type DerivedVideoRows,
+	derivedVideoRows,
+	type ResolvedVideo,
+	resolveDerivedVideo,
+	resolveQueueVideo,
+} from "./derived-video/rows";
+import { reviewWording, statements } from "./derived-video/wording";
 import { createQueueDrafts, type Editor, type QueueDrafts } from "./draft-queue";
 import { reviewSigner, tokenFormat } from "./review-signature";
 import { closedAbsentProblem, type VideoTarget } from "./video";
 
-/** A derived video Queue request: the draft exactly as submitted, at one request and no retry. */
-export type DerivedVideoRequest = {
-	readonly derivedVideo: true;
-	readonly key: QueueKey<VideoQueueOperation>;
-	readonly draft: DerivedVideoDraft;
-	readonly acceptUnknown: boolean;
-	/**
-	 * The transfer acknowledgement of a row that requires one (G11c), present only on a submit and
-	 * claimed only as `true`.
-	 */
-	readonly acceptTerms?: boolean;
-	/** The closed-absent acknowledgement (D4), present only as `true` on a submit. */
-	readonly acknowledgeD4: boolean;
-	readonly token: unknown;
-};
+export { redacted } from "./derived-video/preview";
+export { type DerivedVideoRequest, parseDerivedVideoRequest } from "./derived-video/request";
+export {
+	type DerivedVideoRows,
+	derivedVideoRows,
+	resolveDerivedVideo,
+	resolveQueueVideo,
+} from "./derived-video/rows";
+export { statements } from "./derived-video/wording";
 
-/** Where a derived video row and its pinned schemas come from: the current projection by default. */
-export type DerivedVideoRows = {
-	readonly c2?: C2Qualification;
-	readonly row: (key: QueueKey) => VideoQueueRow | undefined;
-	readonly schemas: (key: QueueKey) => RowSchemas | undefined;
-};
-export const derivedVideoRows: DerivedVideoRows = {
-	c2: currentC2,
-	row: (key) => (key.provider === "toapis" ? toapisVideoQueueRowFor(key) : videoQueueRowFor(key)),
-	schemas: (key) => (key.provider === "poyo" ? queueSchemas(key) : undefined),
-};
-
-const requestKeys = [
-	"draft",
-	"operationKey",
-	"count",
-	"retryLimit",
-	"acceptUnknown",
-	"acceptTerms",
-	"acknowledgeD4",
-	"token",
-];
-const draftKeys = ["model", "operation", "prompt", "options"];
-const frameDraftKeys = [...draftKeys, "frames"];
-const videoDraftKeys = [...draftKeys, "referenceVideo"];
-const referenceDraftKeys = [...draftKeys, "references"];
-const keyKeys = ["provider", "model", "route", "operation"];
-// Far above any frame URL Siluet sends; the row's own checks read each one once it resolves.
-const frameUrlCeiling = 8192;
-const frameLimit = 2;
-// The image references class bounds the wire at Siluet's reference cap (G8b); each row checks its
-// own maximum.
-const referenceLimit = referenceCap;
-// Far above any documented prompt limit; the row's own limit is checked once it resolves.
-const promptCeiling = 200_000;
-const maxOptions = 64;
-
-const plain = (value: unknown): value is Record<string, unknown> =>
-	typeof value === "object" &&
-	value !== null &&
-	(Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
-const exactly = (value: Record<string, unknown>, keys: readonly string[]) =>
-	Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
-const scalar = (value: unknown) =>
-	typeof value === "string" ||
-	typeof value === "boolean" ||
-	(typeof value === "number" && Number.isFinite(value));
-
-/**
- * A derived video request checked by shape alone, or null. H3 Max keeps its own reviewed parser.
- * Only a new claim checks the acknowledgement against the row.
- */
-export function parseDerivedVideoRequest(
-	value: unknown,
-	action: "review" | "submit" = "review",
-): DerivedVideoRequest | null {
-	if (
-		!plain(value) ||
-		Object.keys(value).some((key) => !requestKeys.includes(key)) ||
-		value.count !== 1 ||
-		value.retryLimit !== 0 ||
-		typeof value.acceptUnknown !== "boolean"
-	)
-		return null;
-	const acknowledgeD4 = parseAcknowledgement(value, action);
-	const key = value.operationKey;
-	const draft = value.draft;
-	// A frame operation's draft carries its frame URLs, and only a frame operation's (G8).
-	const framed = plain(key) && typeof key.operation === "string" && isFrameOperation(key.operation);
-	// The exact ToAPIs operation selects its reference kind and slot limit.
-	const referenceKind = plain(key) ? seedanceReferenceKind(key) : null;
-	const museReferences =
-		plain(key) && key.operation === "image-reference-to-video" && isMuseKey(key);
-	const poyoReferences = plain(key) && key.operation === "reference-to-video";
-	const guidance =
-		plain(key) && wanGuidance(key) && plain(draft) && Object.hasOwn(draft, "referenceVideo");
-	const referenced = !guidance && (poyoReferences || museReferences || referenceKind !== null);
-	// Separate transfer or Save-risk acceptance is carried only on submit.
-	if (
-		Object.hasOwn(value, "acceptTerms") &&
-		(action !== "submit" ||
-			(referenceKind !== "image-audio" && !isHappyWanKey(key)) ||
-			typeof value.acceptTerms !== "boolean")
-	)
-		return null;
-	const maxReferences =
-		referenceKind === "video"
-			? miniVideoReferenceLimits.max
-			: referenceKind === "image" || museReferences
-				? 9
-				: referenceKind === "image-audio"
-					? seedanceImageAudioSlots.length
-					: referenceLimit;
-	if (
-		acknowledgeD4 === null ||
-		!plain(key) ||
-		!exactly(key, keyKeys) ||
-		!(
-			(key.provider === "poyo" &&
-				key.route === "POST /api/generate/submit" &&
-				(key.operation === "text-to-video" || framed || poyoReferences)) ||
-			(key.provider === "toapis" &&
-				key.route === "POST /v1/videos/generations" &&
-				(key.operation === "text-to-video" || framed || museReferences || referenceKind !== null))
-		) ||
-		typeof key.model !== "string" ||
-		!poyoRateKey.test(key.model) ||
-		key.model.includes("..") ||
-		resolveOperationKey(key) !== undefined ||
-		!plain(draft) ||
-		(guidance &&
-			(typeof draft.referenceVideo !== "string" ||
-				draft.referenceVideo.length > frameUrlCeiling)) ||
-		!exactly(
-			draft,
-			guidance
-				? videoDraftKeys
-				: framed
-					? frameDraftKeys
-					: referenced
-						? referenceDraftKeys
-						: draftKeys,
-		) ||
-		(referenced &&
-			(!Array.isArray(draft.references) ||
-				draft.references.length < 1 ||
-				draft.references.length > maxReferences ||
-				!Array.from(draft.references).every(
-					(link) => typeof link === "string" && link.length <= frameUrlCeiling,
-				))) ||
-		(framed &&
-			(!Array.isArray(draft.frames) ||
-				draft.frames.length < 1 ||
-				draft.frames.length > frameLimit ||
-				!draft.frames.every(
-					(frame) => typeof frame === "string" && frame.length <= frameUrlCeiling,
-				))) ||
-		draft.model !== key.model ||
-		draft.operation !== key.operation ||
-		typeof draft.prompt !== "string" ||
-		draft.prompt.length > promptCeiling ||
-		!plain(draft.options) ||
-		Object.keys(draft.options).length > maxOptions ||
-		!Object.values(draft.options).every(scalar)
-	)
-		return null;
-	return {
-		derivedVideo: true,
-		key: key as QueueKey<VideoQueueOperation>,
-		draft: structuredClone(draft) as DerivedVideoDraft,
-		acceptUnknown: value.acceptUnknown,
-		...(typeof value.acceptTerms === "boolean" && { acceptTerms: value.acceptTerms }),
-		acknowledgeD4,
-		token: value.token,
-	};
-}
-
-/**
- * The current row and exact body for a derived video draft, or null when the row is gone or no
- * longer accepts the draft: the browser's validation, then both pinned schemas with the reviewed
- * rules, no defaults.
- */
-export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVideoRows) {
-	if (live.key.provider !== "poyo") return null;
-	const base = rows.row(live.key);
-	const schemas = rows.schemas(live.key);
-	if (!base || !schemas || !sameQueueKey(base.key, live.key)) return null;
-	const selection = sameQueueKey(live.key, c2Key)
-		? c2Selection(base, rows.c2, live.draft.options.resolution)
-		: { row: base };
-	if (!selection) return null;
-	const { row, scope } = selection;
-	const validated = validateDerivedVideoDraft(row, live.draft);
-	if (!validated.ok) return null;
-	const body = buildDerivedVideoBody(row, validated.draft);
-	if (scope && !c2BodyMatches(body, scope === "literal")) return null;
-	// G7's reading of `x-server-validation` clears text-to-video on the rows it names.
-	const target = {
-		model: live.key.model,
-		operation: live.key.operation,
-		dispositions: videoDispositions,
-	};
-	if (validateBody(schemas, body.input, reviewedRules, target).length) return null;
-	return {
-		row,
-		body,
-		scope,
-		// The reviewed values, an optional field left empty dropped, for the saved draft.
-		options: validated.draft.options,
-		frames: validated.draft.frames ?? [],
-		references: validated.draft.referenceVideo
-			? [validated.draft.referenceVideo]
-			: (validated.draft.references ?? []),
-	};
-}
-
-export function resolveQueueVideo(live: DerivedVideoRequest, rows: DerivedVideoRows) {
-	if (live.key.provider === "poyo") {
-		const resolved = resolveDerivedVideo(live, rows);
-		return resolved && { ...resolved, provider: "poyo" as const, input: resolved.body.input };
-	}
-	if (live.key.route !== "POST /v1/videos/generations") return null;
-	// This curated ToAPIs row is itself the reviewed schema. The same strict draft validation
-	// checks each field, its domain, and the row's exact frame slots.
-	const row = rows.row(live.key);
-	if (
-		!row ||
-		!sameQueueKey(row.key, live.key) ||
-		(isHappyWanKey(row.key) && happyWanEvidenceProblem(row))
-	)
-		return null;
-	const validated = validateDerivedVideoDraft(row, live.draft);
-	if (!validated.ok) return null;
-	const body = buildToapisDerivedVideoBody(row, validated.draft);
-	if (isMuseKey(row.key) && museBodyProblem(row, body)) return null;
-	return {
-		row,
-		body,
-		provider: "toapis" as const,
-		input: body,
-		options: validated.draft.options,
-		frames: validated.draft.frames ?? [],
-		references: validated.draft.references ?? [],
-	};
-}
-
-type ResolvedVideo = NonNullable<ReturnType<typeof resolveQueueVideo>>;
 type AccessEvidence =
 	| { provider: "poyo"; record: PoyoVideoAccess | null | undefined }
 	| { provider: "toapis"; access: ModelAccess; skipped: boolean };
-
-/**
- * The outgoing body as Review shows it: any link in the prompt redacted, every value at a frame
- * slot's wire replaced by its role, read from the row's slot metadata (G8), and every value at a
- * reference row's wire replaced by its position (G8b), so no frame or reference URL returns.
- */
-export function redacted(
-	body: PoyoVideoBody,
-	row?: Pick<VideoQueueRow, "frames" | "references">,
-): PoyoVideoBody {
-	// A blank optional prompt was left out, and stays out (G8).
-	const input: Record<string, unknown> = {
-		...body.input,
-		...(body.input.prompt !== undefined && { prompt: redactPrompt(String(body.input.prompt)) }),
-	};
-	for (const slot of row?.frames ?? []) {
-		const hidden = `[${poyoFrameLabels[slot.role]} URL hidden]`;
-		if (slot.index === undefined) input[slot.wire] = hidden;
-		else if (Array.isArray(input[slot.wire]))
-			input[slot.wire] = (input[slot.wire] as unknown[]).map((value, index) =>
-				index === slot.index ? hidden : value,
-			);
-	}
-	if (Array.isArray(input.reference_video_urls))
-		input.reference_video_urls = ["[Reference video URL hidden]"];
-	const wire = row?.references?.wire;
-	if (wire && Array.isArray(input[wire]))
-		input[wire] = (input[wire] as unknown[]).map((_, index) => hiddenReference(index + 1));
-	return { ...body, input: input as PoyoVideoBody["input"] };
-}
-
-/** The statements a claim stores beside the job, as a shipped video job stores its disclosures. */
-export const statements = (bound: DerivedVideoWording) =>
-	[
-		bound.samePath,
-		bound.routing,
-		...bound.d4,
-		bound.save,
-		bound.output,
-		bound.access,
-		bound.framing,
-		...(bound.references ?? []),
-		...(bound.scalarOptions ?? []),
-		bound.price,
-		// The accepted transfer acknowledgement, which the claim's binding also covers (G11c).
-		bound.terms,
-	].filter((statement): statement is string => !!statement);
-
-function c2Wording(
-	written: DerivedVideoWording,
-	scope: typeof c2Profile | "literal",
-): DerivedVideoWording {
-	const settings = "Poyo.ai Seedance 2.5 text to video at 1080p, 16:9, 4 seconds, audio off.";
-	if (scope === "literal")
-		return {
-			...written,
-			samePath: settings,
-			routing:
-				"Only this exact request was checked for 8-bit AVC SDR. A different result can still incur a charge and stay with Poyo.ai.",
-		};
-	return {
-		...written,
-		samePath: settings,
-		routing:
-			"Expect a 1,920 × 1,080 MP4. Gallery checks HEVC Main 10 with limited-range BT.709 SDR or ordinary 8-bit AVC SDR, with optional AAC-LC audio. If your browser cannot play HEVC, download the original.",
-		save: "Gallery saves up to 64 MiB and 30 seconds plus 1 second for rounding. Poyo.ai may charge for a result outside these limits or in an unsupported format.",
-	};
-}
 
 export type DerivedVideoOptions = {
 	readonly rows?: DerivedVideoRows;
@@ -482,46 +144,14 @@ export async function createDerivedVideoQueue(
 		const requiresConsent = quote.status === "unknown";
 		const record = evidence.provider === "poyo" ? evidence.record : null;
 		const line = evidence.provider === "toapis" ? accessLine(evidence.access, row.key.model) : null;
-		const model = textFrameModel(row.key);
-		const frameInput = resolved.provider === "poyo" ? resolved.input : undefined;
-		const frame = model && frameInput && textFrameCell(model, frameInput);
-		const issuer =
-			model && row.save?.seconds === textFrameProfiles[model].seconds
-				? frameIssuers.find((issuer) => issuer.model === model && issuer.digest === row.contract)
-				: undefined;
-		const allowance = frame && issuer?.allowances.find((id) => id === frame.id);
-		const frameCell =
-			allowance && !issuer?.legacy && typeof frameInput?.aspect_ratio === "string"
-				? { resolution: "1080p" as const, aspect_ratio: frameInput?.aspect_ratio }
-				: undefined;
-		const written = wording(row, input);
-		const frameRouting =
-			allowance && frame && model
-				? `${textFrameProfiles[model].source} lists an expected ${frame.width.toLocaleString("en-US")} × ${frame.height.toLocaleString("en-US")} frame for ${textFrameProfiles[model].label} at 1080p and ${frameInput?.aspect_ratio}. Gallery can save that exact frame.${frameCell ? " Gallery checks for 8-bit SDR AVC in MP4 with optional AAC-LC audio, up to 64 MiB." : ""} A different oversized or unsupported result can still incur a charge and stays with Poyo.ai.`
-				: undefined;
-		const scope = resolved.provider === "poyo" ? resolved.scope : undefined;
-		const jobWording = scope
-			? c2Wording(written, scope)
-			: line
-				? { ...written, access: line.text }
-				: frameRouting
-					? { ...written, routing: frameRouting }
-					: written;
-		// Review signs the hold notice, while Jobs records the selected clip's terms.
-		const bound =
-			model === "seedance-2" && frameInput?.resolution === "1080p" && !issuer
-				? {
-						...jobWording,
-						routing: [
-							jobWording.routing,
-							"The 4:3 and 3:4 options at 1080p await Gallery qualification.",
-						]
-							.filter(Boolean)
-							.join(" "),
-					}
-				: jobWording;
+		const { bound, jobWording, allowance, frameCell, frameProblem, scope } = reviewWording(
+			resolved,
+			wording(row, input),
+			line?.text,
+			frameIssuers,
+		);
 		const blockers = [
-			frame && !allowance ? "This 1080p frame awaits Gallery qualification." : null,
+			frameProblem,
 			saveLimitProblem({ save: row.save ?? null }),
 			// A count note bound to a stale page or status guide leaves the row Review-only (G11a), and
 			// so does a container note bound to a stale record or digest (rule 3).
@@ -595,7 +225,7 @@ export async function createDerivedVideoQueue(
 	) {
 		const resolved = resolveQueueVideo(live, rows);
 		if (!resolved) return invalid;
-		const { row, body, frames, references, provider } = resolved;
+		const { row, provider } = resolved;
 		const { record, saved } = await access.current(provider);
 		const evidence: AccessEvidence =
 			provider === "poyo"
@@ -618,8 +248,6 @@ export async function createDerivedVideoQueue(
 				? accessLine(evidence.access, row.key.model, evidence.skipped)
 				: null;
 		const id = crypto.randomUUID();
-		const frameLabels = poyoFrameLabelsFor(row.frames ?? [], frames);
-		const referenceKind = seedanceReferenceKind(row.key);
 		return members.issue(owner, editor, draft(resolved, saved?.revision ?? 0), {
 			token: [id, digest, signature(id, digest, owner, live)].join("."),
 			quote,
@@ -631,53 +259,7 @@ export async function createDerivedVideoQueue(
 			wording: bound,
 			blockers,
 			...(line && { access: { state: line.state, text: line.text } }),
-			preview:
-				provider === "poyo"
-					? redacted(body, row)
-					: {
-							...body,
-							...(body.prompt !== undefined && { prompt: redactPrompt(body.prompt) }),
-							...(body.metadata && {
-								metadata: { negative_prompt: redactPrompt(body.metadata.negative_prompt) },
-							}),
-							...(body.image_urls && {
-								image_urls: body.image_urls.map((_, i) => hiddenReference(i + 1)),
-							}),
-							...(body.image_with_roles && {
-								image_with_roles: body.image_with_roles.map(({ role }, i) => ({
-									role,
-									url:
-										referenceKind === "image" || referenceKind === "image-audio"
-											? hiddenSeedanceReference(referenceKind, i + 1)
-											: frameLabels[i],
-								})),
-							}),
-							...(body.audio_with_roles && {
-								audio_with_roles: body.audio_with_roles.map(({ role }) => ({
-									role,
-									url: hiddenSeedanceReference("image-audio", 2),
-								})),
-							}),
-							...(body.video_with_roles && {
-								video_with_roles: body.video_with_roles.map(({ role }, i) => ({
-									role,
-									url: hiddenSeedanceReference("video", i + 1, references.length),
-								})),
-							}),
-							// An uncorrelated row (G11a decision 2) sends no business ID.
-							...(row.recovery !== "uncorrelated" && {
-								client_business_id: "[Siluet assigns a correlation ID at Queue]",
-							}),
-						},
-			frames: frameLabels,
-			...(row.references && {
-				references:
-					live.draft.referenceVideo !== undefined
-						? [`Reference video · ${parseReferenceUrl(references[0])?.hostname}`]
-						: referenceKind
-							? seedanceReferenceLabelsFor(referenceKind, references)
-							: poyoReferenceLabelsFor(references),
-			}),
+			...videoPreview(resolved, live.draft.referenceVideo !== undefined),
 		});
 	}
 

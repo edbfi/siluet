@@ -1,0 +1,98 @@
+import type { DerivedVideoWording } from "../../../../shared/video-studio/derived-video-review";
+import type { c2Profile } from "../../../providers/poyo/c2-qualification";
+import {
+	type TextFrameIssuer,
+	textFrameCell,
+	textFrameModel,
+	textFrameProfiles,
+} from "../../../providers/poyo/text-frame-qualification";
+import type { ResolvedVideo } from "./rows";
+
+/** The statements a claim stores beside the job, as a shipped video job stores its disclosures. */
+export const statements = (bound: DerivedVideoWording) =>
+	[
+		bound.samePath,
+		bound.routing,
+		...bound.d4,
+		bound.save,
+		bound.output,
+		bound.access,
+		bound.framing,
+		...(bound.references ?? []),
+		...(bound.scalarOptions ?? []),
+		bound.price,
+		// The accepted transfer acknowledgement, which the claim's binding also covers (G11c).
+		bound.terms,
+	].filter((statement): statement is string => !!statement);
+
+function c2Wording(
+	written: DerivedVideoWording,
+	scope: typeof c2Profile | "literal",
+): DerivedVideoWording {
+	const settings = "Poyo.ai Seedance 2.5 text to video at 1080p, 16:9, 4 seconds, audio off.";
+	if (scope === "literal")
+		return {
+			...written,
+			samePath: settings,
+			routing:
+				"Only this exact request was checked for 8-bit AVC SDR. A different result can still incur a charge and stay with Poyo.ai.",
+		};
+	return {
+		...written,
+		samePath: settings,
+		routing:
+			"Expect a 1,920 × 1,080 MP4. Gallery checks HEVC Main 10 with limited-range BT.709 SDR or ordinary 8-bit AVC SDR, with optional AAC-LC audio. If your browser cannot play HEVC, download the original.",
+		save: "Gallery saves up to 64 MiB and 30 seconds plus 1 second for rounding. Poyo.ai may charge for a result outside these limits or in an unsupported format.",
+	};
+}
+
+export function reviewWording(
+	resolved: ResolvedVideo,
+	written: DerivedVideoWording,
+	access: string | undefined,
+	frameIssuers: readonly TextFrameIssuer[],
+) {
+	const { row } = resolved;
+	const model = textFrameModel(row.key);
+	const frameInput = resolved.provider === "poyo" ? resolved.input : undefined;
+	const frame = model && frameInput && textFrameCell(model, frameInput);
+	const issuer =
+		model && row.save?.seconds === textFrameProfiles[model].seconds
+			? frameIssuers.find((issuer) => issuer.model === model && issuer.digest === row.contract)
+			: undefined;
+	const allowance = frame && issuer?.allowances.find((id) => id === frame.id);
+	const frameCell =
+		allowance && !issuer?.legacy && typeof frameInput?.aspect_ratio === "string"
+			? { resolution: "1080p" as const, aspect_ratio: frameInput?.aspect_ratio }
+			: undefined;
+
+	const frameRouting =
+		allowance && frame && model
+			? `${textFrameProfiles[model].source} lists an expected ${frame.width.toLocaleString("en-US")} × ${frame.height.toLocaleString("en-US")} frame for ${textFrameProfiles[model].label} at 1080p and ${frameInput?.aspect_ratio}. Gallery can save that exact frame.${frameCell ? " Gallery checks for 8-bit SDR AVC in MP4 with optional AAC-LC audio, up to 64 MiB." : ""} A different oversized or unsupported result can still incur a charge and stays with Poyo.ai.`
+			: undefined;
+	const scope = resolved.provider === "poyo" ? resolved.scope : undefined;
+	const jobWording = scope
+		? c2Wording(written, scope)
+		: access !== undefined
+			? { ...written, access }
+			: frameRouting
+				? { ...written, routing: frameRouting }
+				: written;
+	// Review signs the hold notice, while Jobs records the selected clip's terms.
+	const bound =
+		model === "seedance-2" && frameInput?.resolution === "1080p" && !issuer
+			? {
+					...jobWording,
+					routing: [
+						jobWording.routing,
+						"The 4:3 and 3:4 options at 1080p await Gallery qualification.",
+					]
+						.filter(Boolean)
+						.join(" "),
+				}
+			: jobWording;
+
+	const frameProblem =
+		frame && !allowance ? "This 1080p frame awaits Gallery qualification." : null;
+	return { bound, jobWording, allowance, frameCell, frameProblem, scope };
+}

@@ -1,0 +1,100 @@
+import { parseReferenceUrl } from "../../../../shared/image-studio/references";
+import { redactPrompt } from "../../../../shared/image-studio/review";
+import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
+import { poyoFrameLabels, poyoFrameLabelsFor } from "../../../../shared/video-studio/poyo-frames";
+import {
+	hiddenReference,
+	poyoReferenceLabelsFor,
+} from "../../../../shared/video-studio/poyo-references";
+import type { PoyoVideoBody } from "../../../../shared/video-studio/poyo-video";
+import {
+	hiddenSeedanceReference,
+	seedanceReferenceKind,
+	seedanceReferenceLabelsFor,
+} from "../../../../shared/video-studio/seedance-references";
+import type { ResolvedVideo } from "./rows";
+
+/**
+ * The outgoing body as Review shows it: any link in the prompt redacted, every value at a frame
+ * slot's wire replaced by its role, read from the row's slot metadata (G8), and every value at a
+ * reference row's wire replaced by its position (G8b), so no frame or reference URL returns.
+ */
+export function redacted(
+	body: PoyoVideoBody,
+	row?: Pick<VideoQueueRow, "frames" | "references">,
+): PoyoVideoBody {
+	// A blank optional prompt was left out, and stays out (G8).
+	const input: Record<string, unknown> = {
+		...body.input,
+		...(body.input.prompt !== undefined && { prompt: redactPrompt(String(body.input.prompt)) }),
+	};
+	for (const slot of row?.frames ?? []) {
+		const hidden = `[${poyoFrameLabels[slot.role]} URL hidden]`;
+		if (slot.index === undefined) input[slot.wire] = hidden;
+		else if (Array.isArray(input[slot.wire]))
+			input[slot.wire] = (input[slot.wire] as unknown[]).map((value, index) =>
+				index === slot.index ? hidden : value,
+			);
+	}
+	if (Array.isArray(input.reference_video_urls))
+		input.reference_video_urls = ["[Reference video URL hidden]"];
+	const wire = row?.references?.wire;
+	if (wire && Array.isArray(input[wire]))
+		input[wire] = (input[wire] as unknown[]).map((_, index) => hiddenReference(index + 1));
+	return { ...body, input: input as PoyoVideoBody["input"] };
+}
+
+export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean) {
+	const { row, body, frames, references, provider } = resolved;
+	const frameLabels = poyoFrameLabelsFor(row.frames ?? [], frames);
+	const referenceKind = seedanceReferenceKind(row.key);
+
+	return {
+		preview:
+			provider === "poyo"
+				? redacted(body, row)
+				: {
+						...body,
+						...(body.prompt !== undefined && { prompt: redactPrompt(body.prompt) }),
+						...(body.metadata && {
+							metadata: { negative_prompt: redactPrompt(body.metadata.negative_prompt) },
+						}),
+						...(body.image_urls && {
+							image_urls: body.image_urls.map((_, i) => hiddenReference(i + 1)),
+						}),
+						...(body.image_with_roles && {
+							image_with_roles: body.image_with_roles.map(({ role }, i) => ({
+								role,
+								url:
+									referenceKind === "image" || referenceKind === "image-audio"
+										? hiddenSeedanceReference(referenceKind, i + 1)
+										: frameLabels[i],
+							})),
+						}),
+						...(body.audio_with_roles && {
+							audio_with_roles: body.audio_with_roles.map(({ role }) => ({
+								role,
+								url: hiddenSeedanceReference("image-audio", 2),
+							})),
+						}),
+						...(body.video_with_roles && {
+							video_with_roles: body.video_with_roles.map(({ role }, i) => ({
+								role,
+								url: hiddenSeedanceReference("video", i + 1, references.length),
+							})),
+						}),
+						// An uncorrelated row (G11a decision 2) sends no business ID.
+						...(row.recovery !== "uncorrelated" && {
+							client_business_id: "[Siluet assigns a correlation ID at Queue]",
+						}),
+					},
+		frames: frameLabels,
+		...(row.references && {
+			references: hasReferenceVideo
+				? [`Reference video · ${parseReferenceUrl(references[0])?.hostname}`]
+				: referenceKind
+					? seedanceReferenceLabelsFor(referenceKind, references)
+					: poyoReferenceLabelsFor(references),
+		}),
+	};
+}

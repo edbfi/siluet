@@ -3,11 +3,11 @@ import { prepareToapisFixture } from "./toapis-fixture-build";
 const { inject, build } = await prepareToapisFixture("video");
 // Keep the ordinary server descriptors untouched. Only the fixture resolver can issue these rows.
 await inject(
-	"src/lib/server/services/queue/derived-video.ts",
-	`import { happyWanCandidateFor } from "../../providers/toapis/happywan";
-import { museCandidateFor } from "../../providers/toapis/muse";`,
-	"row: (key) => (key.provider",
-	"row: (key) => happyWanCandidateFor(key) ?? museCandidateFor(key) ?? (key.provider",
+	"src/lib/server/services/queue/derived-video/rows.ts",
+	`import { happyWanCandidateFor } from "../../../providers/toapis/happywan";
+import { museCandidateFor } from "../../../providers/toapis/muse";`,
+	"toapis: toapisVideoQueueRowFor,",
+	"toapis: (key) => happyWanCandidateFor(key) ?? museCandidateFor(key) ?? toapisVideoQueueRowFor(key),",
 );
 await inject(
 	"src/lib/shared/media-catalog/picker.ts",

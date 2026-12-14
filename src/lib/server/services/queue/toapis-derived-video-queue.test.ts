@@ -66,6 +66,16 @@ function parse(token?: string) {
 	return input;
 }
 
+test("an unknown provider cannot resolve a ToAPIs route even with a matching row", () => {
+	const live = parse();
+	const row = derivedVideoRows.row(live.key);
+	if (!row) throw new Error("Missing Mini contract.");
+	const key = { ...live.key, provider: "unknown" as never };
+	expect(
+		resolveQueueVideo({ ...live, key }, { ...derivedVideoRows, row: () => ({ ...row, key }) }),
+	).toBeNull();
+});
+
 test("a ToAPIs catalog Review uses the exact video inventory and rechecks it in the claim", async () => {
 	const dispatched: VideoTarget[] = [];
 	const queue = await service(dispatched);
