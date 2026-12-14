@@ -1,0 +1,187 @@
+import { frameBounds } from "../../../../src/lib/server/providers/poyo/catalog/frames/bounds";
+import { explicitRatios } from "../../../../src/lib/server/providers/poyo/catalog/frames/explicit-ratios";
+import { inputFollowing } from "../../../../src/lib/server/providers/poyo/catalog/frames/input-following";
+import { statedFrames } from "../../../../src/lib/server/providers/poyo/catalog/frames/stated-frames";
+import { wanGuidanceMaker } from "../../../../src/lib/server/providers/poyo/wan-guidance";
+import type { Quoted, WatchedPage } from "../../drift/sources";
+
+/**
+ * How to read a frame source whose body does not reproduce. BytePlus' pricing page repeats the
+ * Seedance 1.0 Pro rows under Seedance 1.0 Pro Fast, so they are read only under the 1.0 Pro
+ * heading of its embedded Markdown. On both pages each tier's frames must be exactly those quoted,
+ * so a frame appended to a list is drift as much as one removed or changed.
+ */
+const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "sections">>> = {
+	"https://docs.byteplus.com/en/docs/modelark/model-pricing": {
+		section: { from: "#### Seedance\\\\-1.0\\\\-pro\\n", to: "####" },
+		lists: [
+			{ from: "|720p |", to: "|1080p |", separator: "×" },
+			{ from: "|1080p |", to: "####", separator: "×" },
+		],
+	},
+	"https://www.alibabacloud.com/help/en/model-studio/legacy-wan-text-to-video-api-reference": {
+		section: { from: "size string (Optional)", to: "duration integer" },
+		lists: [
+			{ from: "720P tier:", to: "1080P tier:", separator: "*" },
+			{ from: "1080P tier:", to: "duration integer", separator: "*" },
+		],
+		sections: [
+			{
+				from: "size string (Optional)",
+				to: "duration integer",
+				// Re-read 2026-12-11. English punctuation changed; all ten Wan 2.6 pairs and the
+				// model's 720p and 1080p text-only scope agree with the prior reading.
+				sha256: "fbd5604eafd3251c2ec96c685dd56fdc551176704de4b2aeda14333d826ed85e",
+			},
+		],
+	},
+	// Wan 3.0's mode table, its frame mode's settings, its reference mode's settings and whole
+	// reference-image subsection and its output section on the guide, and its mode rules and ratio
+	// parameter on the API reference, read 2026-12-10: a mode's added restriction is drift even
+	// where every quote still stands. The frame mode's section ends at its examples table. The
+	// reference subsection keeps the examples table except its two translated prompt cells. Its SDK and
+	// curl samples and its SDK tabs' minimum-version notes are omitted, so a translated prompt, as on
+	// 2026-12-10, or an SDK version bump is not drift; any other table or note in it still counts.
+	// Row and cell boundaries keep additions inside the examples table visible.
+	"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide": {
+		sections: [
+			{
+				from: "Model Capabilities",
+				to: "Prompt Tips",
+				sha256: wanGuidanceMaker.capabilities,
+			},
+			{
+				from: "I2V (First Frame / First and Last Frames)",
+				to: "Capability Input prompt Input first or last frame",
+				sha256: "5b06daa69eb0f8f4d677a2791872dca037a1fedf12504f964fa2d553a918ad36",
+			},
+			{
+				from: "All-Modality Reference-to-Video",
+				to: "2. Reference file or web page",
+				wanExamples: true,
+				tableCells: true,
+				sha256: wanGuidanceMaker.guidance,
+			},
+			{
+				from: "Input media",
+				to: "Billing and rate limits",
+				sha256: wanGuidanceMaker.media,
+			},
+		],
+	},
+	// BytePlus' Seedance guide and API reference, read 2026-12-10 in their embedded Markdown, which no
+	// per-request log ID enters: the capability table, the resolution and ratio section and the
+	// reference-input limits on the guide, and the task-type, resolution and ratio parameters and the
+	// image roles on the API reference. A restriction beside a quote, such as reference mode limited
+	// to one tier, is drift even where every quote still stands.
+	"https://docs.byteplus.com/en/docs/modelark/video-generation-tutorial": {
+		sections: [
+			{
+				from: "# Model capabilities",
+				to: "# Basic usage",
+				// 2026-12-11 replaced ⬤ / ◯ / — with ◉ / ◐ / ◯. The table otherwise matches.
+				sha256: "7af77a087e07d16d6154166bea18d5f213e1275caad7756c3247ad73bcec0c15",
+			},
+			{
+				from: "### Resolution and aspect ratio",
+				to: "### Video duration",
+				sha256: "04cdd6528db43ef33b9d8dc599d90156c1986a33c026cb89ab17575350c1f8ae",
+			},
+			{
+				from: "## Omni reference input",
+				to: "## Retention period",
+				sha256: "c0dd2ee971069168a40bb8589ec579b76c551d51442bce35b6f24edb140e09aa",
+			},
+		],
+	},
+	"https://docs.byteplus.com/en/docs/modelark/create-video-generation-task-api": {
+		sections: [
+			{
+				from: "**omni_reference_task_type",
+				to: "**duration** `integer`",
+				sha256: "bd159082fa52894f4e3aab8bcd9c9876fd54ffc28c2aa543337563aecc2acf84",
+			},
+			{
+				from: "**role** `string` | Role",
+				to: "Video `object`",
+				sha256: "b90bb414342c5aed175b22508d0e5f784fa8c36e5fa4bd09d5ae65dae7ce6ac5",
+			},
+		],
+	},
+	"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-api-reference": {
+		sections: [
+			{
+				from: "Wan3.0 is an All-in-One",
+				to: "Prerequisites",
+				sha256: wanGuidanceMaker.intent,
+			},
+			{
+				from: "media array (Conditionally required)",
+				to: "url string (Required)",
+				sha256: wanGuidanceMaker.roles,
+			},
+			{
+				from: "resolution string (Optional)",
+				to: "duration integer (Optional)",
+				sha256: wanGuidanceMaker.resolution,
+			},
+			{
+				from: "Reference-based Video Generation Pass in",
+				to: "curl --location",
+				sha256: wanGuidanceMaker.example,
+			},
+			{
+				// G8e: output H.264 MP4 and the maker’s usage.duration with reference video.
+				from: "video_url string The URL of the generated video.",
+				to: "request_id string",
+				sha256: wanGuidanceMaker.result,
+			},
+		],
+	},
+};
+
+/**
+ * The vendor and Poyo.ai pages behind each frame bound, each stated frame with a digest and each
+ * vendor quote on `auto` or a reference mode's ratio, one per URL without its fragment: at that
+ * digest, or, where no source has one, by every quote.
+ */
+export function frameSourcePages(): WatchedPage[] {
+	const pages = new Map<string, { sha256?: string; quotes: string[]; models: Set<string> }>();
+	const sources = [
+		...frameBounds.flatMap(({ model, sources }) => sources.map((source) => ({ model, source }))),
+		// A vendor's words that `auto` follows the starting frame (decisions, "Vendor frame evidence").
+		...inputFollowing.flatMap(({ model, autoSources = [] }) =>
+			autoSources.map((source) => ({ model, source })),
+		),
+		// A vendor's words that tie a reference mode's ratio to its output.
+		...explicitRatios.flatMap(({ model, source }) =>
+			source.kind === "vendor" ? source.sources.map((page) => ({ model, source: page })) : [],
+		),
+		...statedFrames.flatMap(({ models, sources }) =>
+			sources.flatMap((source) =>
+				"url" in source && source.sha256 ? models.map((model) => ({ model, source })) : [],
+			),
+		),
+	];
+	for (const { model, source } of sources) {
+		const url = source.url.split("#")[0];
+		const page = pages.get(url) ?? { quotes: [], models: new Set<string>() };
+		if (source.sha256 !== undefined) {
+			if (page.sha256 !== undefined && page.sha256 !== source.sha256)
+				throw new Error(`Frame sources record ${url} at two digests.`);
+			page.sha256 = source.sha256;
+		} else page.quotes.push(...source.quote.split("\n"));
+		page.models.add(model);
+		pages.set(url, page);
+	}
+	return [...pages].map(([url, { sha256, quotes, models }]): WatchedPage => {
+		const note = `frames: ${[...models].join(", ")}`;
+		if (sha256 !== undefined) return { kind: "frame-source", url, sha256, note };
+		return {
+			kind: "frame-source",
+			url,
+			note,
+			quoted: { quotes: [...new Set(quotes)], ...quotedPages[url] },
+		};
+	});
+}

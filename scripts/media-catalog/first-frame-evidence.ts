@@ -9,7 +9,7 @@ import {
 } from "../../src/lib/server/providers/poyo/catalog/frames/first-frame";
 import type { DerivedRow } from "./derive";
 import { excludedOn, narrowedDomain } from "./domains";
-import type { QuotedSection, WatchedPage } from "./drift";
+import type { QuotedSection, WatchedPage } from "./drift/sources";
 import pages from "./sources/first-frame-pages.json";
 
 type EvidencePage = {
