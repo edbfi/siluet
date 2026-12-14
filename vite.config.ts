@@ -16,15 +16,24 @@ checkPublicAssets("static");
 
 const bunAdapter = adapter({ envPrefix: serverEnvPrefix, serverOptions });
 
-// The root layout imports StudioShell on every route. Co-locate its static dependencies
-// to avoid fetching many small chunks. Keep the layout outside the group and the shell's
-// static imports free of $app/* and Kit runtime modules. SvelteKit must initialize its
-// payload before loading the client runtime.
-const shell = { name: "shell", test: /\/src\/lib\/components\/workspace\/StudioShell\.svelte$/ };
+// Kit's start entry must set its payload before the client runtime evaluates. Give the
+// payload first pick, then group the hooks, layout and error boundary every route loads.
+const groups = [
+	{ name: "payload", test: /@sveltejs\/kit\/.*\/runtime\/client\/payload\.js$/ },
+	{ name: "shell", test: /\/src\/(hooks\.client\.ts|routes\/\+(layout|error)\.svelte)$/ },
+	// Rolldown also captures dependencies of each group. Keep shared imports above
+	// Gallery so Jobs and the composers never load the Gallery pages.
+	{ name: "forms", test: /@sveltejs\/kit\/.*\/runtime\/app\/forms\// },
+	{
+		name: "media",
+		test: /\/src\/lib\/(components\/media\/private-media\.ts|shared\/gallery\/(image-set|limits|positioned-layers)\.ts)$/,
+	},
+	{ name: "gallery", test: /\/src\/routes\/gallery\// },
+];
 
 export default defineConfig({
 	environments: {
-		client: { build: { rolldownOptions: { output: { codeSplitting: { groups: [shell] } } } } },
+		client: { build: { rolldownOptions: { output: { codeSplitting: { groups } } } } },
 	},
 	plugins: [
 		guardPublicAssets("static"),
