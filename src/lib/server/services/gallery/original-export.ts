@@ -5,7 +5,7 @@ import type { SetPosition } from "../../../shared/gallery/image-set";
 import { largestImageBytes } from "../../../shared/gallery/limits";
 import { galleryStagingStore } from "../../db/gallery-staging";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
-import { reserveDisk } from "../media-staging/disk-space";
+import { closeAfterFailure, reserveDisk } from "../media-staging/disk-space";
 import { videoByteLimit } from "../video-media/limits";
 import { checkMember, type FileIdentity } from "./image-set";
 import { createSlots } from "./slots";
@@ -53,8 +53,9 @@ async function copy(
 		disk.release();
 		throw error;
 	});
+	let published = false;
 	try {
-		let identity: FileIdentity;
+		let identity: FileIdentity | undefined;
 		const limit = source.mime === "video/mp4" ? videoByteLimit : largestImageBytes;
 		try {
 			const valid = await checkMember(source.path, source, limit, false, signal, async (chunk) => {
@@ -62,14 +63,17 @@ async function copy(
 				await file.writeFile(chunk);
 				disk.written(chunk.byteLength);
 			});
-			if (!valid || !(await valid.unchanged())) {
-				await source.unavailable();
-				return null;
+			if (valid && (await valid.unchanged())) {
+				identity = valid.identity;
+				await file.sync();
 			}
-			identity = valid.identity;
-			await file.sync();
-		} finally {
-			await file.close();
+		} catch (error) {
+			await closeAfterFailure(file, error);
+		}
+		await file.close();
+		if (!identity) {
+			await source.unavailable();
+			return null;
 		}
 		// Check the copy itself before publishing it. A hard link adds a name atomically
 		// and unlike rename it can never replace an earlier export.
@@ -81,6 +85,7 @@ async function copy(
 			try {
 				await link(temp, target);
 			} catch (error) {
+				// EPERM can also mean the folder policy forbids this hard link.
 				if (
 					error instanceof Error &&
 					"code" in error &&
@@ -89,6 +94,7 @@ async function copy(
 					throw new ExportLinkRefused();
 				throw error;
 			}
+			published = true;
 			disk.release();
 			return target;
 		});
@@ -103,9 +109,13 @@ async function copy(
 			return { path, syncUnconfirmed: true };
 		}
 	} finally {
-		entry.exportCleanup = { path: temp, release: disk.release };
-		// Retry cleanup before the next export without masking this export's outcome.
-		await removePartial(entry).catch(() => {});
+		if (published) {
+			// This is another name for an owned export. Recovery sweeps leftover names.
+			await unlink(temp).catch(() => {});
+		} else {
+			entry.exportCleanup = { path: temp, release: disk.release };
+			await removePartial(entry).catch(() => {});
+		}
 	}
 }
 

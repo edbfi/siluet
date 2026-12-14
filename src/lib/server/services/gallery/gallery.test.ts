@@ -797,16 +797,25 @@ test("a failed directory sync identifies the published copy without deleting its
 	expect(await readFile(result.path, "utf8")).toBe("owner file");
 });
 
-test("an interrupted temp unlink leaves a successful export and recovery removes only the temp", async () => {
+test("a stuck temp link after publication does not block the next export", async () => {
 	await publishImage(await claim());
 	const root = join(directory, "exports");
-	using _unlink = spyOn(fs, "unlink").mockRejectedValueOnce(new Error("temporary cleanup"));
+	const unlink = fs.unlink;
+	let stuck: Parameters<typeof unlink>[0] | undefined;
+	using cleanup = spyOn(fs, "unlink").mockImplementation(async (path) => {
+		stuck ??= path;
+		if (path === stuck) throw new Error("temporary cleanup");
+		await unlink(path);
+	});
 	const saved = await gallery.exportOriginal(jobId, live());
 	if (!saved) throw new Error("Missing export");
 	expect(await readdir(root)).toHaveLength(2);
 	expect(runtimeEntry(installation).pendingDisk).toBe(0n);
+	const next = await gallery.exportOriginal(jobId, live());
+	if (!next) throw new Error("Missing second export");
+	cleanup.mockRestore();
 	await gallery.recover();
-	expect(await readdir(root)).toEqual([basename(saved.path)]);
+	expect((await readdir(root)).sort()).toEqual([basename(saved.path), basename(next.path)].sort());
 	expect(await readFile(saved.path)).toEqual(referencePng);
 });
 
@@ -884,9 +893,18 @@ test("a failed export cleanup preserves the disk error and holds only the partia
 		const probe = await open(directory, "r");
 		const proto = Object.getPrototypeOf(probe) as typeof probe;
 		await probe.close();
-		using _write = spyOn(proto, "writeFile").mockRejectedValue(
-			Object.assign(new Error("write failed"), { code: "ENOSPC" }),
-		);
+		const close = proto.close;
+		let failed: typeof proto | undefined;
+		using _write = spyOn(proto, "writeFile").mockImplementation(async function (
+			this: typeof proto,
+		) {
+			failed = this;
+			throw Object.assign(new Error("write failed"), { code: "ENOSPC" });
+		});
+		using _close = spyOn(proto, "close").mockImplementation(async function (this: typeof proto) {
+			await close.call(this);
+			if (this === failed) throw Object.assign(new Error("close failed"), { code: "EIO" });
+		});
 		using _remove = spyOn(fs, "unlink").mockRejectedValue(new Error("busy"));
 		const response = await requestExport();
 		expect(response.status).toBe(507);
