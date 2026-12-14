@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
+import { outputNotes } from "../../src/lib/server/providers/poyo/catalog/outputs";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
-import { outputNotes } from "../../src/lib/shared/media-catalog/rules";
 import {
 	compactVideoCells,
 	expandVideoComposerRows,

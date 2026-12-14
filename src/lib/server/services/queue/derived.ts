@@ -20,10 +20,10 @@ import type {
 	QueueKey,
 } from "../../../shared/media-catalog/queue-row";
 import { resolveOperationKey } from "../../../shared/media-catalog/registry";
-import { reviewedRules } from "../../../shared/media-catalog/rules";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
 import { toapisRules } from "../../../shared/media-catalog/toapis/rules";
 import { poyoRateKey } from "../../../shared/pricing/poyo-feed";
+import { reviewedRules } from "../../providers/poyo/catalog/rules";
 import { imageContract } from "../../providers/poyo/image-contracts";
 import { poyoLayerAdmission } from "../../providers/poyo/layer-admission";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";

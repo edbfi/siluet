@@ -10,14 +10,12 @@ import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-direct
 import { h264Aac, setField } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { derivedVerifiedOperations } from "../../../shared/media-catalog/derived-verified";
 import { videoQualifiedClasses } from "../../../shared/media-catalog/eligibility";
-import { reviewedRules } from "../../../shared/media-catalog/rules";
 import { validateBody } from "../../../shared/media-catalog/schema";
 import {
 	videoQueueRowFor as composerRowFor,
 	videoQueueRevision,
 	videoQueueRevisionDate,
 } from "../../../shared/media-catalog/video-queue";
-import { videoDispositions } from "../../../shared/media-catalog/video-rules";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import { derivedVideoWording } from "../../../shared/video-studio/derived-video-review";
@@ -27,6 +25,8 @@ import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
 import type { CheckFetch } from "../../providers/connection-check";
+import { reviewedRules } from "../../providers/poyo/catalog/rules";
+import { videoDispositions } from "../../providers/poyo/catalog/video/dispositions";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
 import { createAutoSave } from "../gallery/auto-save";

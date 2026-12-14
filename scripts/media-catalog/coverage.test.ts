@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
+import { reviewedOverrides } from "../../src/lib/server/providers/poyo/catalog/overrides";
 import { klingOperationEvidence } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
 import { localGifClass } from "../../src/lib/shared/image-studio/bria-gif";
 import { localWebpClass } from "../../src/lib/shared/image-studio/local-webp";
@@ -10,7 +11,6 @@ import {
 	qualifiedClasses,
 	secondRoleClass,
 } from "../../src/lib/shared/media-catalog/eligibility";
-import { reviewedOverrides } from "../../src/lib/shared/media-catalog/rules";
 import type { ToapisPage } from "../../src/lib/shared/media-catalog/toapis/descriptor";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { miniLocalFrameKey } from "../../src/lib/shared/media-catalog/toapis-video-rows";

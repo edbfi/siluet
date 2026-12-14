@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
 import catalog from "../../../../scripts/media-catalog/sources/poyo-ecfa180.json";
 import openapi from "../../../../scripts/media-catalog/sources/poyo-openapi-2026-12-13.json";
+import { reviewedRules } from "../../server/providers/poyo/catalog/rules";
 import schemas from "../../server/providers/poyo/queue-schemas.json";
 import { canonicalJson } from "../media-catalog/canonical";
 import { customClass } from "../media-catalog/eligibility";
 import { imagesField } from "../media-catalog/image-counts";
 import { queueRowFor, poyoQueueRows as queueRows } from "../media-catalog/image-queue";
 import type { ImageQueueOperation, ImageQueueRow } from "../media-catalog/queue-row";
-import { reviewedRules } from "../media-catalog/rules";
 import { type RowSchemas, type Schema, validateBody } from "../media-catalog/schema";
 import {
 	buildDerivedRequest,

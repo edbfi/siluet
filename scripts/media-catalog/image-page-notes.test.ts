@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import ledger from "../../docs/media-catalog.v1.json";
-import { outputNotes } from "../../src/lib/shared/media-catalog/rules";
+import { outputNotes } from "../../src/lib/server/providers/poyo/catalog/outputs";
 import { imageModelPage } from "../../tests/fixtures/poyo-model-page";
 import {
 	bindImagePage,

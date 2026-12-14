@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { outputNotes } from "../../src/lib/server/providers/poyo/catalog/outputs";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { expandRows, type Tabulated } from "../../src/lib/shared/media-catalog/projection-tables";
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
-import { outputNotes } from "../../src/lib/shared/media-catalog/rules";
 import { deriveRows, pinned } from "./derive";
 import { pickerPath, pickerRows, renderPicker, reviewOnlyReason } from "./picker";
 

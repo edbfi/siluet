@@ -10,9 +10,7 @@ import {
 } from "../../../shared/image-studio/file-edit";
 import { parseReferenceUrl } from "../../../shared/image-studio/references";
 import { modelLabel } from "../../../shared/media-catalog/model-name";
-import { reviewedRules } from "../../../shared/media-catalog/rules";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
-import { videoDispositions } from "../../../shared/media-catalog/video-rules";
 import { isJpegOrPng, parseStageDescriptor } from "../../../shared/media-staging/descriptor";
 import {
 	h3CombinedMediaMessage,
@@ -22,6 +20,8 @@ import {
 import { hiddenReference, poyoReferenceLabel } from "../../../shared/video-studio/poyo-references";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { isRecord } from "../../providers/connection-check";
+import { reviewedRules } from "../../providers/poyo/catalog/rules";
+import { videoDispositions } from "../../providers/poyo/catalog/video/dispositions";
 import { poyoVideoSubmitUrl } from "../../providers/poyo/video";
 import type { StageMode } from "../media-staging/stages";
 import {

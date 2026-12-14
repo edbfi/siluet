@@ -1,10 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import catalog from "../../../../scripts/media-catalog/sources/poyo-ecfa180.json";
-import openapi from "../../../../scripts/media-catalog/sources/poyo-openapi-2026-12-13.json";
-import { happyHorsePromptLimit } from "../video-studio/prompt-limit";
-import { canonicalJson } from "./canonical";
-import type { ImageQueueRow, QueueRow } from "./queue-row";
-import { reviewedRules } from "./rules";
+import catalog from "../../../../../../../scripts/media-catalog/sources/poyo-ecfa180.json";
+import openapi from "../../../../../../../scripts/media-catalog/sources/poyo-openapi-2026-12-13.json";
+import { canonicalJson } from "../../../../../shared/media-catalog/canonical";
+import type { ImageQueueRow, QueueRow } from "../../../../../shared/media-catalog/queue-row";
 import {
 	boundRules,
 	type ReviewedRule,
@@ -12,13 +10,11 @@ import {
 	type Schema,
 	uncovered,
 	validateBody,
-} from "./schema";
-import {
-	dispositionBilling,
-	ltxDurationProblem,
-	videoDispositions,
-	videoRules,
-} from "./video-rules";
+} from "../../../../../shared/media-catalog/schema";
+import { happyHorsePromptLimit } from "../../../../../shared/video-studio/prompt-limit";
+import { reviewedRules } from "../rules";
+import { dispositionBilling, videoDispositions } from "./dispositions";
+import { ltxDurationProblem, videoRules } from "./rules";
 
 const sha = async (value: unknown) =>
 	new Bun.CryptoHasher("sha256").update(canonicalJson(value)).digest("hex");

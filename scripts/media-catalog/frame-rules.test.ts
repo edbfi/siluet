@@ -2,18 +2,18 @@
 // and a stale-hash fixture, and the single-value frame enums coverage no longer counts.
 import { describe, expect, test } from "bun:test";
 import ledger from "../../docs/media-catalog.v1.json";
-import { frameRoleNotes } from "../../src/lib/shared/media-catalog/frame-role-notes";
-import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
 import {
-	qualifierDispositions,
 	type ReviewedFieldExclusion,
 	type ReviewedOverride,
 	reviewedFieldExclusions,
 	reviewedOverrides,
-	reviewedRules,
-} from "../../src/lib/shared/media-catalog/rules";
+} from "../../src/lib/server/providers/poyo/catalog/overrides";
+import { qualifierDispositions } from "../../src/lib/server/providers/poyo/catalog/qualifiers";
+import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
+import { videoDispositions } from "../../src/lib/server/providers/poyo/catalog/video/dispositions";
+import { frameRoleNotes } from "../../src/lib/shared/media-catalog/frame-role-notes";
+import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
 import { validateBody } from "../../src/lib/shared/media-catalog/schema";
-import { videoDispositions } from "../../src/lib/shared/media-catalog/video-rules";
 import { coverage, optionObligations } from "./coverage";
 import {
 	type CatalogEntry,

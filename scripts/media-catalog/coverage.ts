@@ -6,6 +6,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
 import { c2Key, c2Options } from "../../src/lib/server/providers/poyo/c2-qualification";
+import { undocumentedTiers } from "../../src/lib/server/providers/poyo/catalog/image/tiers";
 import { retiredPoyoVideoPages } from "../../src/lib/server/providers/poyo/retired-video";
 import {
 	assertKlingInventoryPins,
@@ -33,7 +34,6 @@ import { isFrameOperation, operationRoles } from "../../src/lib/shared/media-cat
 import { multipleOutputsClass } from "../../src/lib/shared/media-catalog/image-verified";
 import type { PageEvidence } from "../../src/lib/shared/media-catalog/page-evidence";
 import type { QueueOperation } from "../../src/lib/shared/media-catalog/queue-row";
-import { undocumentedTiers } from "../../src/lib/shared/media-catalog/rules";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import {
 	miniLocalFrameKey,

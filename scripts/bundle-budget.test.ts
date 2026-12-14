@@ -124,11 +124,11 @@ test("a client chunk that bundles a server-only projection fails the build", () 
 		"_app/immutable/chunks/rules.js": {
 			type: "chunk",
 			code: "x",
-			moduleIds: ["/repo/src/lib/shared/media-catalog/rules.ts"],
+			moduleIds: ["/repo/src/lib/server/providers/poyo/catalog/image/ideogram.ts"],
 		},
 	};
 	expect(() => run(10_000, "client", rules)).toThrow(
-		"The client bundle includes the server-only src/lib/shared/media-catalog/rules.ts.",
+		"The client bundle includes the server-only src/lib/server/providers/poyo/catalog/image/ideogram.ts.",
 	);
 	expect(run(10_000, "ssr", rules)).toEqual([]);
 	// The reviewed follow notes are the deriver's (G15); the browser reads each field's `follows`.

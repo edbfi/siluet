@@ -19,11 +19,9 @@ import {
 } from "../../../shared/media-catalog/frame-roles";
 import { modelLabel } from "../../../shared/media-catalog/model-name";
 import { type QueueKey, sameQueueKey } from "../../../shared/media-catalog/queue-row";
-import { reviewedRules } from "../../../shared/media-catalog/rules";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
 import { miniLocalFrameKey } from "../../../shared/media-catalog/toapis-video-rows";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
-import { videoDispositions } from "../../../shared/media-catalog/video-rules";
 import { parseStageDescriptor } from "../../../shared/media-staging/descriptor";
 import {
 	buildToapisDerivedVideoBody,
@@ -34,6 +32,8 @@ import { frameShapeFits, frameTier } from "../../../shared/video-studio/frame-sh
 import { poyoFrameLabels } from "../../../shared/video-studio/poyo-frames";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { isRecord } from "../../providers/connection-check";
+import { reviewedRules } from "../../providers/poyo/catalog/rules";
+import { videoDispositions } from "../../providers/poyo/catalog/video/dispositions";
 import { poyoVideoSubmitUrl } from "../../providers/poyo/video";
 import type { ToapisFileVideoRequest } from "../../providers/toapis/file-edit";
 import { toapisVideoSubmitUrl } from "../../providers/toapis/video";

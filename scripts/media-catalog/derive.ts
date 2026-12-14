@@ -4,6 +4,33 @@
 // only cross-checks them and fails on any disagreement.
 import { writeFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
+import {
+	documentedTiers,
+	heldTiers,
+} from "../../src/lib/server/providers/poyo/catalog/image/tiers";
+import {
+	type OutputNote,
+	outputNotes,
+	outputQuestions,
+} from "../../src/lib/server/providers/poyo/catalog/outputs";
+import {
+	type ReviewedFieldExclusion,
+	type ReviewedOverride,
+	reviewedFieldExclusions,
+	reviewedOverrides,
+} from "../../src/lib/server/providers/poyo/catalog/overrides";
+import {
+	type QualifierDisposition,
+	qualifierDispositions,
+} from "../../src/lib/server/providers/poyo/catalog/qualifiers";
+import {
+	type ReferenceNote,
+	type RoleNote,
+	reviewedReferenceNotes,
+	reviewedRoleNotes,
+} from "../../src/lib/server/providers/poyo/catalog/references";
+import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
+import { videoDispositions } from "../../src/lib/server/providers/poyo/catalog/video/dispositions";
 import { retiredPoyoVideoPages } from "../../src/lib/server/providers/poyo/retired-video";
 import { wanGuidancePins } from "../../src/lib/server/providers/poyo/wan-guidance";
 import { maxReferenceSlots, referenceCap } from "../../src/lib/shared/image-studio/references";
@@ -31,24 +58,6 @@ import {
 import type { StatedType, ValueMatch } from "../../src/lib/shared/media-catalog/queue-row";
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import {
-	documentedTiers,
-	heldTiers,
-	type OutputNote,
-	outputNotes,
-	outputQuestions,
-	type QualifierDisposition,
-	qualifierDispositions,
-	type ReferenceNote,
-	type ReviewedFieldExclusion,
-	type ReviewedOverride,
-	type RoleNote,
-	reviewedFieldExclusions,
-	reviewedOverrides,
-	reviewedReferenceNotes,
-	reviewedRoleNotes,
-	reviewedRules,
-} from "../../src/lib/shared/media-catalog/rules";
-import {
 	bindsTarget,
 	boundRules,
 	type Construct,
@@ -60,7 +69,6 @@ import {
 	uncovered,
 	validateBody,
 } from "../../src/lib/shared/media-catalog/schema";
-import { videoDispositions } from "../../src/lib/shared/media-catalog/video-rules";
 
 export {
 	excludedOn,

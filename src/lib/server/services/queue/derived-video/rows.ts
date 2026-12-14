@@ -1,10 +1,8 @@
 import { isHappyWanKey } from "../../../../shared/media-catalog/happywan";
 import { isMuseKey } from "../../../../shared/media-catalog/muse";
 import { type QueueKey, sameQueueKey } from "../../../../shared/media-catalog/queue-row";
-import { reviewedRules } from "../../../../shared/media-catalog/rules";
 import { type RowSchemas, validateBody } from "../../../../shared/media-catalog/schema";
 import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
-import { videoDispositions } from "../../../../shared/media-catalog/video-rules";
 import {
 	buildDerivedVideoBody,
 	buildToapisDerivedVideoBody,
@@ -16,6 +14,8 @@ import {
 	c2Key,
 	c2Selection,
 } from "../../../providers/poyo/c2-qualification";
+import { reviewedRules } from "../../../providers/poyo/catalog/rules";
+import { videoDispositions } from "../../../providers/poyo/catalog/video/dispositions";
 import { queueSchemas } from "../../../providers/poyo/queue-schemas";
 import { currentC2, videoQueueRowFor } from "../../../providers/poyo/video-queue";
 import { happyWanEvidenceProblem } from "../../../providers/toapis/happywan";
