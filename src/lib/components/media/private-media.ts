@@ -247,11 +247,11 @@ type Share = {
 	saved?: number;
 	segment?: { revision: string; request: string; range: string; length: number };
 };
-function shareOf(kind: MediaKind, size: number | undefined): Share {
+function shareOf(kind: MediaKind, size: number | undefined, stream: boolean): Share {
 	const limit = mediaLimits[kind];
-	if (size === undefined || !Number.isSafeInteger(size) || size < 0 || size > limit)
+	if (size === undefined || !Number.isSafeInteger(size) || size < 0 || (!stream && size > limit))
 		return { bytes: limit };
-	return { bytes: kind === "image" ? size : limit, saved: size };
+	return { bytes: kind === "image" ? Math.min(size, limit) : limit, saved: size };
 }
 
 /** The session a read belongs to, captured before it waits for a read. */
@@ -305,7 +305,7 @@ async function read(
 		const limit = mediaLimits[kind];
 		const declared = declaredLength(response.headers);
 		if (
-			declared > limit ||
+			(!file && declared > limit) ||
 			(segment &&
 				(response.status !== 206 ||
 					declared !== segment.length ||
@@ -319,8 +319,7 @@ async function read(
 		// A file of unknown or malformed length may use the kind's whole limit.
 		const expected = Number.isFinite(declared) ? declared : limit;
 		if (download) {
-			// A passed size is the saved file's: a response past it, or without a length, could
-			// take more than the share, so it fails as a read the owner can retry.
+			// Require exact size and MIME for disk writes. A blob must fit its reservation.
 			if (
 				file
 					? response.status !== 200 || declared !== share.saved || type !== mime
@@ -329,18 +328,21 @@ async function read(
 				await cancel();
 				throw readError();
 			}
-			// Keep only the declared size.
-			downloadReserved -= share.bytes - expected;
-			share.bytes = expected;
-			released();
+			if (expected < share.bytes) {
+				// Release unused capacity after headers. Large files stream directly to disk.
+				downloadReserved -= share.bytes - expected;
+				share.bytes = expected;
+				released();
+			}
 		}
+		const budget = file ? share.bytes : expected;
 		try {
-			await reserve(expected, holder, signal);
+			await reserve(budget, holder, signal);
 		} catch (error) {
 			await cancel();
 			throw error;
 		}
-		reservation = expected;
+		reservation = budget;
 		if (file) {
 			// The server checks SHA-256. Only close the browser's temporary file on an exact
 			// byte count. pipeTo aborts the write on cancellation, truncation or stream errors.
@@ -596,7 +598,7 @@ export function downloadPrivate(
 				(start) => {
 					const turn: Turn = {
 						src: destination ? null : src,
-						share: shareOf(kind, size),
+						share: shareOf(kind, size, !!destination && mime === "application/octet-stream"),
 						live,
 						drop: () => controller.abort(),
 						start,

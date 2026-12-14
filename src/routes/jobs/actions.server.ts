@@ -1,13 +1,35 @@
 import { error, fail, type RequestEvent } from "@sveltejs/kit";
 import type { Actions } from "./$types";
 
-async function jobId({ request }: RequestEvent) {
-	const id = (await request.formData()).get("id");
+function readId(form: FormData) {
+	const id = form.get("id");
 	if (typeof id !== "string" || !id || id.length > 128) error(400, "Invalid job.");
 	return id;
 }
 
+async function jobId({ request }: RequestEvent) {
+	return readId(await request.formData());
+}
+
 export const actions = {
+	remove: async (event) => {
+		const form = await event.request.formData();
+		const id = readId(form);
+		const confirmation = form.get("confirm");
+		if (confirmation !== "remove" && confirmation !== "retry")
+			return fail(400, { id, message: "Confirm removal of all originals." });
+		const { gallery } = event.locals.studio;
+		try {
+			if (await gallery.removeOriginals(id, confirmation))
+				return { id, message: "Removed all originals for this job." };
+			return fail(409, { id, message: "These originals are no longer available." });
+		} catch {
+			return fail(503, {
+				id,
+				message: "Removal could not finish. Check the installation directory and retry removal.",
+			});
+		}
+	},
 	leave: async (event) => {
 		const id = await jobId(event);
 		const outcome = await event.locals.studio.files.leave(id).catch(() => null);

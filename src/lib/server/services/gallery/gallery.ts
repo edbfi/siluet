@@ -1,7 +1,10 @@
 import type { SetPosition } from "../../../shared/gallery/image-set";
+import { originalSummaries } from "../../db/gallery-delivery";
+import { pendingOriginalRemovals } from "../../db/gallery-original";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import type { RecordEvent } from "../diagnostics/recorder";
 import { reserveDisk } from "../media-staging/disk-space";
+import { type CaptureRef, downloadCapture } from "./captured-original";
 import type { OpenedImage } from "./image-response";
 import { originalExports } from "./original-export";
 import { originalStorage } from "./original-storage";
@@ -27,6 +30,7 @@ export function createGallery(
 	} = {},
 ) {
 	const storage = galleryStorage(installation, record);
+	const originals = originalStorage(installation);
 	const exports = originalExports(installation, storage);
 	const reads = createSlots(imageReads);
 	const thumbnails = createSlots(1);
@@ -34,10 +38,17 @@ export function createGallery(
 		/** Startup: finish interrupted removal, drop unindexed files and leftover video scratch. */
 		async recover() {
 			await storage.recover();
-			await originalStorage(installation).recover();
+			await originals.recover();
 			await exports.recover();
 		},
+		originals: (ids: readonly string[]) => originalSummaries(installation, ids),
+		pendingRemovals: (ids: readonly string[]) =>
+			installation.use((db) => pendingOriginalRemovals(db, ids)),
+		removeOriginals: (id: string, confirmation: "remove" | "retry") =>
+			storage.remove(id, onRemovalCommitted, confirmation),
 		exportOriginal: exports.exportOriginal,
+		downloadCapture: (id: string, ref: CaptureRef, signal: AbortSignal) =>
+			downloadCapture(installation, reads, id, ref, signal),
 		openVideo: storage.openVideo,
 		poster: storage.poster,
 		async savePoster(

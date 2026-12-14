@@ -1,6 +1,13 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs/promises";
+import { join } from "node:path";
+import { sql } from "drizzle-orm";
+import { originalName } from "#lib/server/db/gallery-original.ts";
+import { openRuntimeInstallation } from "#lib/server/db/runtime-installation.ts";
+import { createGallery } from "#lib/server/services/gallery/gallery.ts";
 import { promptReadHeader } from "#lib/shared/prompts/jobs-read.ts";
-import { load } from "./+page.server";
+import { createOwnerDirectory } from "../../../tests/fixtures/owner-directory";
+import { actions, load } from "./+page.server";
 
 const job = (id: string, state = "completed") => ({
 	id,
@@ -43,7 +50,7 @@ test("Jobs keeps refreshing a set whose Retry missing positions finished during 
 	let read = false;
 	const locals = {
 		studio: {
-			gallery: { list: async () => [] },
+			gallery: { originals: async () => [] },
 			jobs: {
 				overview: async () => {
 					// The retry finishes, and its new saved count commits, just after this read.
@@ -92,7 +99,7 @@ test("Jobs checks report eligibility for an interrupted batch and its failed att
 	const promptIds: string[][] = [];
 	const locals = {
 		studio: {
-			gallery: { list: async () => [] },
+			gallery: { originals: async () => [] },
 			jobs: {
 				overview: async () => ({
 					items: [
@@ -165,9 +172,15 @@ test("the overview pages filtered groups without reading every job or gallery en
 	});
 });
 
-function open(jobs: unknown, params: Record<string, string>, search = "") {
+function open(
+	jobs: unknown,
+	params: Record<string, string>,
+	search = "",
+	originals: (ids: readonly string[]) => Promise<unknown[]> = async () => [],
+) {
 	const studio = {
 		jobs,
+		gallery: { originals },
 		diagnostics: { ready: Promise.resolve(), jobsWithReports: async () => [] },
 		prompts: {
 			previews: async () => ({ previews: {}, studios: {}, revision: 1, state: "available" }),
@@ -281,4 +294,215 @@ test("missing jobs and batches and invalid cursors never fall back to all histor
 	});
 	await expect(open({}, {}, "?started=1e2&after=cursor")).rejects.toMatchObject({ status: 400 });
 	await expect(open({}, {}, "?started=10&after=a&at=b")).rejects.toMatchObject({ status: 400 });
+});
+
+const capture = (
+	position: number,
+	classification = "unsupported",
+	reason: string | null = "codec",
+) => ({
+	jobId: "original",
+	kind: "image",
+	position,
+	revision: String(position).padStart(32, "0"),
+	size: 345,
+	classification,
+	reason,
+	available: true,
+	path: "private/path",
+	digest: "secret",
+	url: "https://delivery.invalid",
+});
+
+test("incomplete layers keep separate Jobs files without publishing a composition or exposing private metadata", async () => {
+	const detail = async () => ({
+		job: {
+			...job("original"),
+			operation: "image-layer-decomposition",
+			library: "unsupported",
+			message: "Nothing from this result was saved.",
+		},
+	});
+	const data = await open({ detail }, { jobId: "original" }, "", async (ids) => {
+		expect(ids).toEqual(["original"]);
+		return [
+			capture(1, "verified", null),
+			capture(3, "unsupported", "dimensions"),
+			{ ...capture(4), available: false },
+		];
+	});
+	const view = data.views.original;
+	expect(view.library).toContain("2 originals saved");
+	expect(view.notes.join(" ")).toContain("composition");
+	expect(view.notes.join(" ")).not.toContain("Nothing");
+	expect(view.originals).toEqual([
+		{
+			position: 1,
+			status: "Original saved · Verified",
+			available: true,
+			revision: capture(1).revision,
+			size: 345,
+			kind: "image",
+		},
+		{
+			position: 3,
+			status: "Original saved · Preview unavailable · Unsupported dimensions",
+			available: true,
+			revision: capture(3).revision,
+			size: 345,
+			kind: "image",
+		},
+		{
+			position: 4,
+			status: "File unavailable",
+			available: false,
+			revision: capture(4).revision,
+			size: 345,
+			kind: "image",
+		},
+	]);
+	expect(JSON.stringify(data)).not.toMatch(/private\/path|secret|delivery.invalid|\/gallery\//);
+});
+test.each(["expired", "needs-key"])(
+	"originals survive %s status and are independent of Gallery",
+	async (library) => {
+		const detail = async () => ({ job: { ...job("original"), library, video: true } });
+		const data = await open({ detail }, { jobId: "original" }, "", async () => [
+			{ ...capture(1), kind: "video" },
+		]);
+		expect(data.views.original.library).toBe(
+			"Original saved · Preview unavailable · Unsupported codec",
+		);
+		expect(data.views.original.originals?.[0]).toMatchObject({
+			kind: "video",
+			revision: capture(1).revision,
+		});
+		expect(data.views.original.update).not.toContain("Not saved");
+	},
+);
+test("Jobs polls pending captures and names damaged files and space recovery without claiming verification", async () => {
+	const detail = async () => ({
+		job: { ...job("original"), library: "failed", retryable: true, diskFull: true },
+	});
+	const data = await open({ detail }, { jobId: "original" }, "", async () => [
+		capture(1, "damaged", "decode"),
+		capture(2, "pending", null),
+	]);
+	expect(data.polling).toBe(true);
+	const view = data.views.original;
+	expect(view.originals?.map((file) => file.status)).toEqual([
+		"Original saved · Damaged · Decoding failed",
+		"Original saved · Verification pending",
+	]);
+	expect(view.notes.join(" ")).toContain("Free space and retry");
+	expect(view.notes.join(" ")).toContain("verified replacement");
+});
+test("one page query supplies overview summaries and exportable inline dispatch attempts", async () => {
+	const jobs = {
+		overview: async () => ({
+			items: [
+				group("first"),
+				group("waiting", "waiting"),
+				dispatch([{ ...job("attempt"), batchId: "batch" }]),
+			],
+			total: 3,
+			next: null,
+		}),
+	};
+	let queries = 0;
+	const data = await open(jobs, {}, "", async (ids) => {
+		queries++;
+		expect(ids).toEqual(["first", "attempt"]);
+		return ids.map((jobId) => ({ ...capture(1), jobId }));
+	});
+	expect(queries).toBe(1);
+	expect(data.views.first.library).toContain("Original saved");
+	expect(data.views.first.originals).toBeUndefined();
+	expect(data.views.attempt.originals).toHaveLength(1);
+});
+test("Jobs can retry a failed unlink after reloading", async () => {
+	const directory = await createOwnerDirectory();
+	const db = await openRuntimeInstallation(directory);
+	const gallery = createGallery(db);
+	const revision = capture(1).revision;
+	const path = join(directory, originalName(revision));
+	const submit = (id: string, confirm: string) =>
+		actions.remove({
+			locals: { studio: { gallery } },
+			request: new Request("http://localhost/jobs?/remove", {
+				method: "POST",
+				body: new URLSearchParams({ id, confirm }),
+			}),
+		} as never);
+	const reload = () =>
+		load({
+			locals: {
+				studio: {
+					gallery,
+					jobs: {
+						detail: async () => ({
+							job: { ...job("original"), library: "removed", retryable: true },
+						}),
+					},
+					prompts: { previews: async () => ({}) },
+					autoSave: { progress: () => null, missingRetries: async () => new Set() },
+				},
+			},
+			params: { jobId: "original" },
+			request: jobsRequest(),
+			depends() {},
+		} as never);
+	try {
+		await fs.writeFile(path, "x");
+		await db.use(async (tx) => {
+			for (const id of ["original", "other"])
+				await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,save_due)
+					VALUES(${id},${id},'poyo',1,'{}','completed','seedream-5.5',0,0)`);
+			await tx.run(sql`INSERT INTO gallery_original(job_id,position,revision,writing_attempt,kind,size,file_identity,digest,classification,available,candidate)
+				VALUES('original',1,${revision},${crypto.randomUUID()},'image',1,'0/0/0',${"a".repeat(64)},'pending',1,0)`);
+		});
+		expect(await submit("original", "")).toMatchObject({ status: 400 });
+		expect(await submit("original", "retry")).toMatchObject({ status: 409 });
+		expect(await submit("gone", "remove")).toMatchObject({ status: 409 });
+		expect(await submit("other", "remove")).toMatchObject({ status: 409 });
+		{
+			using _fail = spyOn(fs, "rm").mockRejectedValueOnce(new Error("busy"));
+			expect(await submit("original", "remove")).toMatchObject({ status: 503 });
+		}
+		expect(await gallery.originals(["original"])).toEqual([]);
+		expect(await fs.readFile(path, "utf8")).toBe("x");
+		const pending = await reload();
+		expect(pending.views.original.retryRemoval).toBe(true);
+		expect(pending.views.original.library).toBe("File removal incomplete");
+		expect(pending.views.original.originals).toBeUndefined();
+		expect(await submit("other", "retry")).toMatchObject({ status: 409 });
+		expect(
+			await db.use((tx) => tx.get(sql`SELECT save_due,save_hold FROM image_job WHERE id='other'`)),
+		).toEqual({ save_due: 0, save_hold: null });
+		expect(await submit("original", "retry")).toMatchObject({ id: "original" });
+		expect((await reload()).views.original.retryRemoval).toBeFalsy();
+		await expect(fs.stat(path)).rejects.toMatchObject({ code: "ENOENT" });
+		expect(await submit("original", "remove")).toMatchObject({ status: 409 });
+	} finally {
+		await db.close();
+		await fs.rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("an expired single-file layer capture never reports a verified composition", async () => {
+	const detail = async () => ({
+		job: {
+			...job("original"),
+			operation: "image-layer-decomposition",
+			library: "unsupported",
+			expiresAt: 1,
+			message: "Nothing from this result was saved.",
+		},
+	});
+	const data = await open({ detail }, { jobId: "original" }, "", async () => [
+		capture(3, "verified", null),
+	]);
+	expect(data.views.original.library).toBe("1 original saved");
+	expect(data.views.original.notes.join(" ")).toContain("expired");
+	expect(data.views.original.originals?.[0].status).toBe("Original saved · Verified");
 });

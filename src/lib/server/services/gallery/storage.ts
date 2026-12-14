@@ -2,7 +2,7 @@ import { lstat, open, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { SetSave } from "../../../shared/gallery/image-set";
 import * as items from "../../db/gallery-items";
-import { originalName, retiringOriginals } from "../../db/gallery-original";
+import { canRemoveOriginals, originalName, retiringOriginals } from "../../db/gallery-original";
 import {
 	deletePositionedManifest,
 	positionedHeader,
@@ -418,11 +418,20 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 				}
 			});
 		},
-		async remove(id: string, onRemovalCommitted?: (id: string) => Promise<void>) {
-			verified.discard(id);
+		async remove(
+			id: string,
+			onRemovalCommitted?: (id: string) => Promise<void>,
+			confirmation?: "remove" | "retry",
+		) {
 			// Commit deletion intent before unlink. Recovery completes either remaining step.
 			// The hold keeps automatic Save from restoring the item; it fences any active attempt.
-			await locked((tx) => items.beginRemoval(tx, id));
+			const committed = await locked(async (tx) => {
+				if (confirmation && !(await canRemoveOriginals(tx, id, confirmation))) return false;
+				verified.discard(id);
+				await items.beginRemoval(tx, id);
+				return true;
+			});
+			if (!committed) return false;
 			// Cancel in-memory Save after the intent commits, outside both storage transactions.
 			if (onRemovalCommitted) await onRemovalCommitted(id);
 			return locked(async (tx) => {

@@ -285,7 +285,7 @@ export async function checkMember(
 	maxBytes: number,
 	retain: boolean,
 	signal?: AbortSignal,
-	copy?: (chunk: Buffer) => Promise<void>,
+	copy?: { matches?: (stat: FileIdentity) => boolean; write(chunk: Buffer): Promise<void> },
 ) {
 	if (!Number.isSafeInteger(member.size) || member.size < 1 || member.size > maxBytes) return null;
 	try {
@@ -293,6 +293,9 @@ export async function checkMember(
 		try {
 			const before = await file.stat({ bigint: true });
 			if (!before.isFile() || before.size !== BigInt(member.size)) return null;
+			// Bind a streamed attachment to the opened descriptor before sending its first byte.
+			if (copy?.matches && !copy.matches(before))
+				throw new Error("The saved file changed before delivery.");
 			const bytes = retain ? Buffer.allocUnsafe(member.size) : Buffer.allocUnsafe(65_536);
 			const digest = createHash("sha256");
 			let offset = 0;
@@ -308,7 +311,7 @@ export async function checkMember(
 				if (!bytesRead) break;
 				const chunk = bytes.subarray(start, start + bytesRead);
 				digest.update(chunk);
-				if (copy) await copy(chunk);
+				if (copy) await copy.write(chunk);
 				offset += bytesRead;
 			}
 			const after = await file.stat({ bigint: true });

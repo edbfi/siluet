@@ -17,6 +17,7 @@ import { invalidate } from "$app/navigation";
 import type { PageProps } from "./$types";
 import { fileSlotLabel, fileSlotProgress } from "./file-state.ts";
 import { historyChanges, historyPollMs, historyRefreshDelay } from "./history-refresh.ts";
+import JobOriginals from "./JobOriginals.svelte";
 import { styles } from "./jobs-styles.ts";
 import {
 	filters,
@@ -43,7 +44,7 @@ function promptGone(id: string) {
 	unavailableClaims = new Set(unavailableClaims).add(id);
 }
 
-type Action = "refresh" | "download" | "lookup" | "missing" | "leave";
+type Action = "remove" | "refresh" | "download" | "lookup" | "missing" | "leave";
 let pending = $state<Record<string, Action | undefined>>({});
 const jobs = $derived([
 	...data.jobs,
@@ -186,7 +187,7 @@ function submit(id: string, action: Action): SubmitFunction {
 			if (action === "download") {
 				await tick();
 				document.getElementById(`job-${id}-library`)?.focus();
-			} else if (action === "leave") {
+			} else if (action === "leave" || action === "remove") {
 				await tick();
 				document.getElementById(`job-${id}`)?.focus();
 			}
@@ -200,7 +201,15 @@ function submit(id: string, action: Action): SubmitFunction {
 {#snippet jobAction(id: string, action: Action, label: string, held = false)}
 	<form method="POST" action={`?/${action}`} use:enhance={submit(id, action)}>
 		<input type="hidden" name="id" value={id}>
-		<button class={styles.button} disabled={!!pending[id] || held} type="submit">{label}</button>
+		<button
+			class={styles.button}
+			disabled={!!pending[id] || held}
+			type="submit"
+			name={action === "remove" ? "confirm" : undefined}
+			value={action === "remove" ? "retry" : undefined}
+		>
+			{label}
+		</button>
 	</form>
 {/snippet}
 
@@ -374,7 +383,7 @@ function submit(id: string, action: Action): SubmitFunction {
 					</div>
 				{/each}
 			</dl>
-			{#if job.library !== "none"}
+			{#if view.library}
 				<p
 					class={styles.library}
 					id={`job-${job.id}-library`}
@@ -383,6 +392,15 @@ function submit(id: string, action: Action): SubmitFunction {
 				>
 					{view.library}
 				</p>
+			{/if}
+			{#if view.originals}
+				<JobOriginals
+					id={job.id}
+					files={view.originals}
+					pending={!!pending[job.id]}
+					remove={submit(job.id, "remove")}
+					{refreshHistory}
+				/>
 			{/if}
 			{#if job.set}
 				<p class={styles.meta}>
@@ -404,6 +422,7 @@ function submit(id: string, action: Action): SubmitFunction {
 			{#if (row?.href && !row.title) ||
 				hasReport ||
 				saved ||
+				view.retryRemoval ||
 				job.retryable ||
 				job.canRefresh ||
 				job.state === "unknown" ||
@@ -421,6 +440,8 @@ function submit(id: string, action: Action): SubmitFunction {
 						{:else if job.missingRetryable}
 							{@render jobAction(job.id, "missing", "Retry missing positions")}
 						{/if}
+					{:else if view.retryRemoval}
+						{@render jobAction(job.id, "remove", "Retry removal")}
 					{:else if job.retryable}
 						{@render jobAction(
 							job.id,

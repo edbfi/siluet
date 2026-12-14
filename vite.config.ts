@@ -26,7 +26,7 @@ const groups = [
 	{ name: "forms", test: /@sveltejs\/kit\/.*\/runtime\/app\/forms\// },
 	{
 		name: "media",
-		test: /\/src\/lib\/(components\/(media\/private-media\.ts|gallery\/VideoTile\.svelte)|shared\/gallery\/(image-set|limits|positioned-layers)\.ts)$/,
+		test: /\/src\/lib\/(components\/(media\/(private-media\.ts|PrivateExport\.svelte)|gallery\/VideoTile\.svelte)|shared\/gallery\/(file-name|image-set|limits|positioned-layers)\.ts)$/,
 	},
 	{ name: "gallery", test: /\/src\/routes\/gallery\// },
 ];

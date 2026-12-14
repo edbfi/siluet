@@ -18,6 +18,8 @@ let {
 	actions,
 	status,
 	onunavailable,
+	oninterrupted,
+	checkChosenFile = $bindable(),
 }: {
 	available?: boolean;
 	src: string;
@@ -29,6 +31,8 @@ let {
 	actions: string;
 	status: string;
 	onunavailable?: () => void;
+	oninterrupted?: () => void;
+	checkChosenFile?: boolean;
 } = $props();
 const picker = (
 	globalThis as typeof globalThis & {
@@ -59,6 +63,7 @@ async function save(choose?: typeof picker) {
 				original.size,
 				{ file, controller },
 			);
+			checkChosenFile = false;
 			message = `Saved ${file.name}.`;
 		} else {
 			message = await exportOnMachine(original.src, controller.signal);
@@ -72,20 +77,23 @@ async function save(choose?: typeof picker) {
 				"A copy may already exist. Check the exports folder on the Siluet machine before retrying.";
 		} else if (file) {
 			message = "Save interrupted.";
+			if (!controller.signal.aborted && src === original.src) oninterrupted?.();
 		} else {
 			message =
 				error instanceof DOMException && error.name === "AbortError"
 					? "Cancelled."
 					: "Could not open the file picker.";
 		}
-		if (file) message += " Check the chosen file. It may be empty.";
+		if (file) checkChosenFile = true;
 	} finally {
 		active = undefined;
 	}
 }
 </script>
 
-<p class={status} role="status">{message}</p>
+<p class={status} role="status">
+	{message}{checkChosenFile ? " Check the chosen file. It may be empty." : ""}
+</p>
 {#if active || available}
 	<div class={actions}>
 		{#if picker && available}

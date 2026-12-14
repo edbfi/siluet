@@ -26,18 +26,19 @@ export function originalStorage(installation: Installation) {
 	const withPath = (row: Row) => ({ ...row, path: pathOf(row.revision) });
 	// A restored backup can have a different file identity. Rehash only changed
 	// files, with fixed-size reads outside the database transaction.
-	async function inspect(row: Row) {
+	async function inspect(row: Row, signal?: AbortSignal) {
 		if (!row.available) return row;
 		const path = pathOf(row.revision);
 		const stat = await memberStat(path);
 		if (stat?.isFile() && stat.size === BigInt(row.size) && identity(stat) === row.file_identity)
 			return row;
-		const checked = await checkMember(path, row, row.size, false);
+		const checked = await checkMember(path, row, row.size, false, signal);
 		if (checked && (await checked.unchanged())) {
 			const file_identity = identity(checked.identity);
 			await records.reidentify(row, file_identity);
 			return { ...row, file_identity };
 		}
+		signal?.throwIfAborted();
 		await records.missing(row);
 		return { ...row, available: 0 };
 	}
@@ -46,9 +47,11 @@ export function originalStorage(installation: Installation) {
 		await syncDirectory(directory);
 	}
 	return {
-		async get(jobId: string, position: number) {
+		async get(jobId: string, position: number, signal?: AbortSignal, revision?: string) {
 			const row = await records.get(jobId, position);
-			return row ? withPath(await inspect(row)) : null;
+			if (!row || (revision !== undefined && row.revision !== revision)) return null;
+			signal?.throwIfAborted();
+			return withPath(await inspect(row, signal));
 		},
 		async list(jobId: string) {
 			return (await records.list(jobId)).map(withPath);

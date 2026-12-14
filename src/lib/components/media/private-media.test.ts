@@ -1354,16 +1354,17 @@ test("cancelling while a chosen file streams aborts the writer and the response"
 	expect(cancelled).toBe(true);
 });
 
-test.each(["", "/2"])(
-	"export on this machine posts only the original identity for member %s",
-	async (suffix) => {
-		const target = `/gallery/job/export${suffix}`;
-		responses.set(
-			target,
-			Response.json({ path: "/exports/selected.png", syncUnconfirmed: !!suffix }),
-		);
+const capture = "/jobs/job/original/8/0123456789abcdef0123456789abcdef";
+test.each([
+	["/gallery/job/media", "/gallery/job/export", false],
+	[original, "/gallery/job/export/2", true],
+	[capture, capture, false],
+] as const)(
+	"machine export posts only the original identity for %s",
+	async (source, target, syncUnconfirmed) => {
+		responses.set(target, Response.json({ path: "/exports/selected.png", syncUnconfirmed }));
 		const controller = new AbortController();
-		const result = exportOnMachine(`/gallery/job/media${suffix}`, controller.signal);
+		const result = exportOnMachine(source, controller.signal);
 		await tick();
 		expect(calls.map((c) => c.src)).toEqual([target]);
 		expect(calls[0].init).toMatchObject({ method: "POST", cache: "no-store", siluetSession: "s1" });
@@ -1371,7 +1372,7 @@ test.each(["", "/2"])(
 		expect(calls[0].init.body).toBeUndefined();
 		await deliver(target);
 		expect(await result).toContain("/exports/selected.png");
-		expect((await result).includes("could not confirm")).toBe(!!suffix);
+		expect((await result).includes("could not confirm")).toBe(syncUnconfirmed);
 	},
 );
 
@@ -1530,6 +1531,57 @@ test("a playback request waiting behind four reads leaves the queue on cancellat
 	await Promise.all(first);
 	expect(calls).toHaveLength(4);
 });
+
+const binary = "application/octet-stream";
+test.each(["image", "video"] as const)(
+	"a large captured %s streams to disk without raising the blob limit",
+	async (kind) => {
+		const size = mediaLimits[kind] + MiB;
+		const chunk = new Uint8Array(MiB);
+		let sent = 0;
+		let written = 0;
+		let closed = false;
+		const stream = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				controller.enqueue(chunk);
+				sent += chunk.length;
+				if (sent === size) controller.close();
+			},
+		});
+		const headers = { "x-siluet-length": String(size), "content-type": binary };
+		responses.set(capture, new Response(stream, { headers }));
+		const file = {
+			async createWritable() {
+				return new WritableStream({
+					write(value: Uint8Array) {
+						written += value.length;
+					},
+					close() {
+						closed = true;
+					},
+				});
+			},
+		} as FileSystemFileHandle;
+		const result = downloadPrivate(capture, binary, kind, "original.bin", size, {
+			file,
+			controller: new AbortController(),
+		}).catch((error) => error);
+		await tick();
+		await deliver(capture);
+		expect(await result).toBeUndefined();
+		expect(written).toBe(size);
+		expect(closed).toBe(true);
+		expect(clicks).toBe(0);
+		responses.set(capture, new Response(new Uint8Array(1), { headers }));
+		const blob = downloadPrivate(capture, binary, kind, "original.bin", size).catch(
+			(error) => error,
+		);
+		await tick();
+		calls.at(-1)?.answer();
+		expect(await blob).toBeInstanceOf(MediaUnavailable);
+		expect(clicks).toBe(0);
+	},
+);
 
 test("the direct blob player resets its decoder after unmount revokes its source", async () => {
 	const resets: string[] = [];

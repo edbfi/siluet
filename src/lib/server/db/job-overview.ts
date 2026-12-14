@@ -21,9 +21,13 @@ import { cycleBoundarySql, readsInSpanSql } from "./status-cycle";
 
 export type HistoryGroup = { id: string; type: "dispatch" | "draft" | "job" };
 type Group = HistoryGroup & { started: number; first: string };
+const saved = sql`(g.state IS 'saved' OR EXISTS(SELECT 1 FROM gallery_original o
+  WHERE o.job_id=image_job.id AND o.candidate=0 AND o.available=1))`;
 const missing = sql`(g.state='saved' AND g.set_attempt IS NOT NULL AND EXISTS(
  SELECT 1 FROM gallery_member p WHERE p.job_id=g.job_id AND p.set_attempt=g.set_attempt AND p.state<>'saved'))`;
 const retry = sql`EXISTS(SELECT 1 FROM gallery_missing_retry r WHERE r.job_id=image_job.id)`;
+const removing = sql`(image_job.save_hold='removed' AND image_job.id IN
+ (SELECT job_id FROM gallery_original_removal))`;
 /** Metadata alone cannot distinguish a current credential from one whose local
  * key is unreadable. Check each revision once at the provider level, then let
  * currentCredential enforce the additional Seedream permission per job. */
@@ -60,18 +64,19 @@ type MemberFilter = Exclude<HistoryFilter, "all">;
 function matches(filter: MemberFilter, { now, paused, saving }: HistoryState) {
 	switch (filter) {
 		case "saved":
-			return sql`g.state='saved'`;
+			return saved;
 		case "active":
 			return sql`(image_job.state='submitting' OR ${saving}
   OR (image_job.state IN ('waiting','running') AND NOT ${paused} AND ${readsInSpanSql(pollDeadlineSql, now)}))`;
 		case "attention":
-			return sql`(image_job.state IN ('failed','unknown','rejected')
+			// A saved original outlives its link. A failed or unsupported preview still needs attention.
+			return sql`(image_job.state IN ('failed','unknown','rejected') OR ${removing}
   OR (${paused} AND (image_job.state IN ('waiting','running')
-   OR (image_job.state='completed' AND g.state IS NOT 'saved' AND image_job.save_hold IS NULL
+   OR (image_job.state='completed' AND NOT ${saved} AND image_job.save_hold IS NULL
     AND (image_job.save_due IS NOT NULL OR image_job.save_attempt IS NOT NULL))))
   OR (image_job.state='completed' AND (g.state='unavailable' OR ${missing}
    OR image_job.save_hold IN ('webm','unsupported','failed')
-   OR (image_job.expires_at<=${now} AND g.state IS NOT 'saved' AND image_job.save_hold IS NULL))))`;
+   OR (image_job.expires_at<=${now} AND NOT ${saved} AND image_job.save_hold IS NULL))))`;
 	}
 }
 
@@ -103,20 +108,15 @@ function dispatchFilter(filter: MemberFilter, state: HistoryState) {
 }
 
 function groupFilters(filter: MemberFilter, state: HistoryState) {
-	// Saved only needs the Gallery key. Active depends on the job and retry
-	// marker. Attention needs outcomes from both sides of the join.
 	const member =
-		filter === "saved"
-			? sql`gallery_image g`
-			: filter === "active"
-				? sql`image_job`
-				: sql`image_job LEFT JOIN gallery_image g ON g.job_id=image_job.id`;
-	const id = filter === "saved" ? sql`g.job_id` : sql`image_job.id`;
+		filter === "active"
+			? sql`image_job`
+			: sql`image_job LEFT JOIN gallery_image g ON g.job_id=image_job.id`;
 	const match = matches(filter, state);
 	return {
-		job: sql`EXISTS (SELECT 1 FROM ${member} WHERE ${id}=d.id AND ${match})`,
+		job: sql`EXISTS (SELECT 1 FROM ${member} WHERE image_job.id=d.id AND ${match})`,
 		draft: sql`EXISTS (SELECT 1 FROM draft_member m CROSS JOIN ${member}
-			WHERE m.batch_id=d.id AND ${id}=m.job_id AND ${match})`,
+			WHERE m.batch_id=d.id AND image_job.id=m.job_id AND ${match})`,
 		dispatch: sql`EXISTS (SELECT 1 FROM image_batch b WHERE b.id=d.id AND ${dispatchFilter(filter, state)})`,
 	};
 }
@@ -125,11 +125,13 @@ function groupFilters(filter: MemberFilter, state: HistoryState) {
 // or credentials. A manual job can still change if its key becomes unreadable.
 function nextRefresh(type: HistoryGroup["type"], now: number) {
 	const manual = Number.MAX_SAFE_INTEGER;
-	const next = sql`CASE WHEN image_job.state IN ('waiting','running')
+	// Unlink can finish after the job update, without another job or manifest write.
+	const next = sql`CASE WHEN ${removing} THEN 0
+		WHEN image_job.state IN ('waiting','running')
 			THEN COALESCE(${cycleBoundarySql(pollDeadlineSql, now)},${manual})
 		WHEN image_job.state='completed' AND image_job.save_hold IS NULL AND
 			(image_job.save_due IS NOT NULL OR image_job.save_attempt IS NOT NULL
-			OR (image_job.expires_at IS NOT NULL AND g.state IS NOT 'saved'))
+			OR (image_job.expires_at IS NOT NULL AND NOT ${saved}))
 			THEN CASE WHEN image_job.expires_at>${now} THEN image_job.expires_at ELSE ${manual} END END`;
 	const from = sql`image_job LEFT JOIN gallery_image g ON g.job_id=image_job.id`;
 	if (type === "draft")
@@ -265,7 +267,7 @@ export function memberAmounts(
  WHEN image_job.state='submitting' THEN CASE WHEN image_job.file_phase='waiting' THEN 'queued'
  WHEN image_job.file_phase IN ('claimed','uploading','uploaded') THEN 'uploading' ELSE 'submitting' END
  WHEN ${saving} THEN 'saving'
- WHEN g.state='saved' THEN 'saved'
+ WHEN ${saved} THEN 'saved'
  WHEN image_job.state='completed' THEN CASE WHEN image_job.save_hold IN ('failed','unsupported','webm') OR g.state='unavailable'
  OR (image_job.save_hold IS NULL AND image_job.expires_at<=${now}) THEN 'failed'
  WHEN image_job.save_due IS NOT NULL THEN 'paused' ELSE 'completed' END
