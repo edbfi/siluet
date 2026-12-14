@@ -501,6 +501,7 @@ $effect(() => {
 								bind:previewIndex
 								bind:ratioSource
 								row={derivedRow}
+								guidance={reviewCatalog.guidanceFor(derivedRow.key)}
 								operations={derivedOffered}
 								onOperation={chooseOperation}
 								focusOperation={operationFocus}

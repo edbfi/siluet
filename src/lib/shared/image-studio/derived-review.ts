@@ -33,7 +33,10 @@ import {
 
 /** A row as Review reads it: an image row ships without its contract digest. */
 export type ReviewedRow = Omit<ReadQueueRow, "contract">;
-type GuidanceRow = Pick<ReviewedRow, "key" | "fields" | "page" | "references">;
+type GuidanceRow = Pick<
+	ReviewedRow,
+	"key" | "fields" | "page" | "references" | "d4" | "accountRegion"
+>;
 
 import { canonicalSize } from "../media-catalog/custom-size";
 import type { BilledTier } from "../media-catalog/schema";
@@ -140,7 +143,7 @@ export const orderSentence = (
 };
 
 /** How many references the row takes, and where Siluet's cap stops short of the documented one. */
-export function referenceLimitSentence(
+function referenceLimitSentence(
 	{ min, max, documentedMax }: QueueReferences,
 	provider: "toapis" | "poyo" = "poyo",
 ) {
@@ -176,7 +179,10 @@ function referenceFileStatements(file: NonNullable<QueueReferences["file"]>, pro
 		: undefined;
 }
 
-/** Render once for the composer. Only Bria has separate verification for a local GIF. */
+/**
+ * Render fixed terms and selectable notes once for the offline composer.
+ * The server derives them independently from the pinned row when signing and claiming.
+ */
 export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow) {
 	const toapis = row.key.provider === "toapis";
 	const samePath =
@@ -189,9 +195,79 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 	const fileLimits = row.references?.file
 		? referenceFileStatements(row.references.file, toapis ? "ToAPIs" : "Poyo.ai")
 		: undefined;
+	const priceNotes = toapis ? toapisPriceScope(row.key.model) : [];
+	const series = isKlingSet(row.key);
+	// The series rate is published for 2K without references only (S9).
+	if (series)
+		priceNotes.push(
+			"Poyo.ai publishes the series rate for 2K without references, so any other request has an unknown price.",
+		);
+	const nanoBanana3Official = toapis && row.key.model === "gemini-nano-banana-3-official";
+	const officialText = nanoBanana3Official && row.key.operation === "text-to-image";
+	const nanoBanana3 = row.key.model === "gemini-nano-banana-3";
+	const delivery = officialText
+		? " Gallery saves one verified image. If several arrive, ToAPIs can still charge you and Gallery saves none. Siluet won’t download them or resubmit automatically. Jobs keeps the result status and billing."
+		: "";
+	// G13d holds 8K in these model descriptors.
+	const held8k =
+		!toapis || row.fields.some((field) => field.values?.includes("8K"))
+			? ""
+			: nanoBanana3Official
+				? "8K is unavailable because its dimensions exceed Gallery's limits. "
+				: nanoBanana3 || row.key.model === "kling-image-4.0"
+					? "8K is unavailable because ToAPIs does not document its output dimensions. "
+					: "";
+	const personGenerationNote =
+		nanoBanana3Official && row.fields.some(({ wire }) => wire === "metadata.personGeneration")
+			? " Person generation settings depend on your account or region. ToAPIs may reject unsupported choices."
+			: "";
+	let groundingNote: string | undefined;
+	if (toapis && row.fields.some((field) => field.wire === "metadata.grounding")) {
+		// The public model guide's rate, where it lists one (toapis-grounding-rate.ts).
+		const usd = Object.hasOwn(toapisGroundingUsdPerQuery, row.key.model)
+			? toapisGroundingUsdPerQuery[row.key.model]
+			: undefined;
+		const rate = usd
+			? `ToAPIs' public model guide lists $${usd} per executed search query; your account's rate may differ.`
+			: "ToAPIs bills each executed search query but publishes no rate for this model.";
+		groundingNote = `${rate} It reserves a${officialText ? " separate" : ""} deposit for up to ${toapisGroundingDepositQueries} queries at submission and refunds unused queries at settlement.`;
+	}
+	const promptNote =
+		row.key.operation === layerOperation
+			? "An empty prompt lets Poyo.ai choose which elements to separate."
+			: toapis && (row.key.model === "qwen-image-3.0" || row.key.model === "qwen-image-3.0-pro")
+				? "ToAPIs truncates the prompt after 4,500 tokens."
+				: undefined;
+	const followsAuto = toapis && row.fields.some((field) => field.follows === "auto");
 	return {
 		samePath,
-		gallery: gallerySentence(row),
+		...(row.references && {
+			reference: {
+				order: orderSentence(row.references, row.key.provider),
+				limit: referenceLimitSentence(row.references, row.key.provider),
+			},
+		}),
+		gallery: gallerySentence(row) + delivery,
+		access: toapis ? toapisAccessNote + personGenerationNote : poyoAccessNote,
+		d4: d4Wording(row.key.provider, row.d4) ?? [],
+		priceNotes,
+		...(held8k && { held8k }),
+		...(promptNote && { promptNote }),
+		...(row.accountRegion && { d4Notes: [seedreamEligibilityNote] }),
+		...(toapis &&
+			row.key.model === "minimax-h3-image" && {
+				unenhancedNote:
+					"With prompt enhancement off, only the first roughly 4,096 tokens take effect.",
+			}),
+		...(groundingNote && { groundingNote }),
+		...(officialText && {
+			depositNote:
+				"ToAPIs reserves a deposit at submission and settles the charge based on actual token usage.",
+		}),
+		...(followsAuto &&
+			!nanoBanana3 && { autoSize: " With Auto size, the first reference sets the shape." }),
+		...(followsAuto &&
+			nanoBanana3 && { autoMatch: " ToAPIs offers automatic aspect ratio matching at Auto size." }),
 		...(gifPath && { gifPath }),
 		...(fileLimits && { fileLimits }),
 	};
@@ -290,52 +366,31 @@ export function draftWording(
 				]
 			: [],
 	);
-	const toapis = row.key.provider === "toapis";
-	const priceNotes = toapis ? toapisPriceScope(row.key.model) : [];
+	// Separate drafts share the projected notes. Append only to a fresh copy.
+	const priceNotes = [...guidance.priceNotes];
 	const positioned = row.key.operation === layerOperation;
 	if (positioned)
 		priceNotes.push(
 			`The limit of ${options.max_images} includes the base image. Your balance must cover that many images. Poyo.ai may return fewer and charges for the images delivered plus the reference.`,
-		);
-	const series = isKlingSet(row.key);
-	// The series rate is published for 2K without references only (S9).
-	if (series)
-		priceNotes.push(
-			"Poyo.ai publishes the series rate for 2K without references, so any other request has an unknown price.",
 		);
 	// The count the request sends, with a missing `n` at its default (T3).
 	const withCount = withImages(row, options);
 	const images = setLines(row, withCount, references);
 	// Only a rate that reads `n` estimates N images; a fixed per-request rate is unknown above 1.
 	// The series' rate covers one tier only, so Review states its note beside a known quote.
-	if (images && row.price?.count && !series)
+	if (images && row.price?.count && !isKlingSet(row.key))
 		priceNotes.push(`The estimate assumes all ${withCount.n} images are delivered.`);
-	const nanoBanana3Official = toapis && row.key.model === "gemini-nano-banana-3-official";
-	const officialText = nanoBanana3Official && row.key.operation === "text-to-image";
-	if (officialText)
-		priceNotes.push(
-			"ToAPIs reserves a deposit at submission and settles the charge based on actual token usage.",
-		);
+	if (guidance.depositNote) priceNotes.push(guidance.depositNote);
 	const grounding = options["metadata.grounding"];
 	if (
-		toapis &&
+		guidance.groundingNote &&
 		typeof grounding === "string" &&
 		grounding !== "none" &&
 		row.fields.some(
 			(field) => field.wire === "metadata.grounding" && field.values?.includes(grounding),
 		)
-	) {
-		// The public model guide's rate, where it lists one (toapis-grounding-rate.ts).
-		const usd = Object.hasOwn(toapisGroundingUsdPerQuery, row.key.model)
-			? toapisGroundingUsdPerQuery[row.key.model]
-			: undefined;
-		const rate = usd
-			? `ToAPIs' public model guide lists $${usd} per executed search query; your account's rate may differ.`
-			: "ToAPIs bills each executed search query but publishes no rate for this model.";
-		priceNotes.push(
-			`${rate} It reserves a${officialText ? " separate" : ""} deposit for up to ${toapisGroundingDepositQueries} queries at submission and refunds unused queries at settlement.`,
-		);
-	}
+	)
+		priceNotes.push(guidance.groundingNote);
 	const explicitPixels = row.fields.some(
 		(field) => field.custom && canonicalSize(options[field.wire]),
 	);
@@ -343,62 +398,27 @@ export function draftWording(
 		row.saveBound?.mode === "pixels" && explicitPixels
 			? `The model page limits a custom image to ${row.saveBound.maxPixels.toLocaleString("en-US")} pixels. `
 			: "";
-	const nanoBanana3 = row.key.model === "gemini-nano-banana-3";
-	const delivery = officialText
-		? " Gallery saves one verified image. If several arrive, ToAPIs can still charge you and Gallery saves none. Siluet won’t download them or resubmit automatically. Jobs keeps the result status and billing."
-		: "";
-	// G13d holds 8K in these model descriptors.
-	const held8k =
-		!toapis || row.fields.some((field) => field.values?.includes("8K"))
-			? ""
-			: nanoBanana3Official
-				? "8K is unavailable because its dimensions exceed Gallery's limits. "
-				: nanoBanana3 || row.key.model === "kling-image-4.0"
-					? "8K is unavailable because ToAPIs does not document its output dimensions. "
-					: "";
-	const followsAuto = toapis && row.fields.some((field) => field.follows === "auto");
-	let autoSize = "";
-	if (followsAuto) {
-		if (nanoBanana3) {
-			if (options.size === "auto")
-				autoSize = " ToAPIs offers automatic aspect ratio matching at Auto size.";
-		} else {
-			autoSize = " With Auto size, the first reference sets the shape.";
-		}
-	}
-	const personGenerationNote =
-		nanoBanana3Official && row.fields.some(({ wire }) => wire === "metadata.personGeneration")
-			? " Person generation settings depend on your account or region. ToAPIs may reject unsupported choices."
-			: "";
+	const autoSize =
+		guidance.autoSize ?? (options.size === "auto" ? guidance.autoMatch : undefined) ?? "";
+	const promptNote =
+		guidance.promptNote ??
+		(options.disable_prompt_enhanced === true ? guidance.unenhancedNote : undefined);
 	return {
 		samePath: localGif && guidance.gifPath ? guidance.gifPath : guidance.samePath,
-		d4: d4Wording(row.key.provider, row.d4) ?? [],
-		...(positioned && {
-			promptNote: "An empty prompt lets Poyo.ai choose which elements to separate.",
-		}),
-		...(row.accountRegion && {
-			d4Notes: [seedreamEligibilityNote],
-		}),
-		...(toapis &&
-			(row.key.model === "qwen-image-3.0" || row.key.model === "qwen-image-3.0-pro") && {
-				promptNote: "ToAPIs truncates the prompt after 4,500 tokens.",
-			}),
-		...(toapis &&
-			row.key.model === "minimax-h3-image" &&
-			options.disable_prompt_enhanced === true && {
-				promptNote: "With prompt enhancement off, only the first roughly 4,096 tokens take effect.",
-			}),
+		d4: guidance.d4,
+		...(promptNote && { promptNote }),
+		...(guidance.d4Notes && { d4Notes: guidance.d4Notes }),
 		...(priceNotes.length && { priceNotes }),
 		...(tier && { tier }),
 		...(defaults.length && { defaults }),
 		...(images && { images }),
-		gallery: held8k + saveBound + guidance.gallery + delivery,
-		access: toapis ? toapisAccessNote + personGenerationNote : poyoAccessNote,
-		...(row.references && {
+		gallery: (guidance.held8k ?? "") + saveBound + guidance.gallery,
+		access: guidance.access,
+		...(guidance.reference && {
 			edit: {
 				disclosure: editDisclosure(row.key.provider),
-				order: orderSentence(row.references, row.key.provider) + autoSize,
-				limit: referenceLimitSentence(row.references, row.key.provider),
+				order: guidance.reference.order + autoSize,
+				limit: guidance.reference.limit,
 				...(guidance.fileLimits && { fileLimits: guidance.fileLimits }),
 				...(row.guides && { guides: guidesCaveat }),
 			},

@@ -17,8 +17,7 @@ import {
 } from "#lib/shared/image-studio/derived.ts";
 import {
 	guidesCaveat,
-	orderSentence,
-	referenceLimitSentence,
+	type ReviewGuidance,
 	refusedValues,
 } from "#lib/shared/image-studio/derived-review.ts";
 import { isQwenWebpKey } from "#lib/shared/image-studio/local-webp.ts";
@@ -67,6 +66,7 @@ let {
 	previewIndex = $bindable(),
 	ratioSource = $bindable("default"),
 	row,
+	guidance,
 	operations,
 	onOperation,
 	onEdit,
@@ -87,6 +87,7 @@ let {
 	/** Where the shape field's value came from (G15): the preselect, the matcher or the creator. */
 	ratioSource?: RatioSource;
 	row: ImageQueueRow;
+	guidance: ReviewGuidance;
 	/** The model's Queue-eligible operations; a choice appears when it has more than one. */
 	operations: readonly ImageQueueOperation[];
 	onOperation: (operation: ImageQueueOperation) => void;
@@ -396,8 +397,8 @@ function enter(field: QueueField, text: string) {
 			{#if isQwenWebpKey(row.key)}
 				A local still WebP up to 10 MB and 384–3,072 pixels per side can be the sole reference.
 			{/if}
-			{referenceLimitSentence(references, row.key.provider)}
-			{orderSentence(references, row.key.provider)}
+			{guidance.reference?.limit}
+			{guidance.reference?.order}
 		</p>
 		{#if duplicateWarning}
 			<p class={requestError} role="status">{duplicateWarning}</p>
