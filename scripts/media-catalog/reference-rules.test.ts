@@ -1,6 +1,9 @@
 // G8b: the reference-mode ratio records (rule (a) prose and rule (b) example), the cells they
 // release, the remaining holds and the per-row rules of reference mode.
 import { describe, expect, test } from "bun:test";
+import type { ExplicitRatio } from "../../src/lib/server/providers/poyo/catalog/frames/evidence";
+import { explicitRatios } from "../../src/lib/server/providers/poyo/catalog/frames/explicit-ratios";
+import { cellVerdict } from "../../src/lib/server/providers/poyo/catalog/frames/verdict";
 import {
 	reviewedFieldExclusions,
 	reviewedOverrides,
@@ -11,11 +14,6 @@ import {
 } from "../../src/lib/server/providers/poyo/catalog/video/dispositions";
 import { videoRules } from "../../src/lib/server/providers/poyo/catalog/video/rules";
 import { validateBody } from "../../src/lib/shared/media-catalog/schema";
-import {
-	cellVerdict,
-	type ExplicitRatio,
-	explicitRatios,
-} from "../../src/lib/shared/video-studio/frames";
 import {
 	happyHorsePromptLimit,
 	videoPromptBytes,

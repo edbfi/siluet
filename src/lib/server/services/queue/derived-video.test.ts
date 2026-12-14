@@ -22,7 +22,6 @@ import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { decodePoyoBasis } from "../../../shared/pricing/poyo-basis";
 import { decodePoyoPricingFeed, type PoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
-import { derivedVideoWording } from "../../../shared/video-studio/derived-video-review";
 import { imageJobStore } from "../../db/image-job-store";
 import { type Installation, openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
@@ -40,6 +39,7 @@ import {
 	derivedVideoRows,
 	parseDerivedVideoRequest,
 } from "./derived-video";
+import { derivedVideoWording } from "./derived-video/review";
 import { reviewSigner } from "./review-signature";
 import { closedAbsentSendsField } from "./video";
 

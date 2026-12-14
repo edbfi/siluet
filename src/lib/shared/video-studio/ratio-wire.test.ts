@@ -1,8 +1,9 @@
 // G11a Wan 3.0 amendment: a ratio sent as `ratio` bears on the frame as `aspect_ratio` does.
 import { expect, test } from "bun:test";
+import { cellVerdict } from "../../server/providers/poyo/catalog/frames/verdict";
 import type { VideoComposerRow } from "../media-catalog/queue-row";
 import { selectableValue } from "./derived-video";
-import { cellRatio, cellVerdict, frameFields } from "./frames";
+import { cellRatio, frameFields } from "./frame-geometry";
 
 test("frame verdicts read a cell's ratio on either wire", () => {
 	expect(frameFields).toContain("ratio");

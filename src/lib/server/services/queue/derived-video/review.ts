@@ -2,30 +2,47 @@
 // admission", condition 5 and D6). Review shows each part, and the Review terms bind them, so a
 // change to any of them makes an unclaimed Review stale.
 
-import { orderSentence } from "../image-studio/derived-review";
-import { seedreamEligibilityNote } from "../image-studio/seedream-options";
-import { videoVerifiedOperations } from "../media-catalog/derived-verified";
-import { d4Wording } from "../media-catalog/filtering";
-import { happyWanFrame, isHappyWanKey } from "../media-catalog/happywan";
-import { isMuseKey, museCombinedMiB } from "../media-catalog/muse";
-import type { VideoQueueRow } from "../media-catalog/queue-row";
-import { poyoAccessNote, toapisAccessNote } from "../media-catalog/review-evidence";
-import { videoQueueRevision, videoQueueRevisionDate } from "../media-catalog/video-queue";
-import { isMiniTextVideo } from "./derived-video";
-import { firstFrameBasis, firstFrameFramingFor, firstFrameShape } from "./first-frame-framing";
-import { labelFrameLimits, videoByteLimit } from "./frame-limits";
-import { frameAt, statedShape } from "./frame-shape";
-import { cellVerdict, explicitRatios, followingRecord } from "./frames";
-import { hintSentence } from "./poyo-references";
-import { saveAllowanceSeconds, saveDisclosure } from "./save-profile";
-import { seedanceImageAudioPromptHint, seedanceReferenceKind } from "./seedance-references";
+import { orderSentence } from "../../../../shared/image-studio/derived-review";
+import { seedreamEligibilityNote } from "../../../../shared/image-studio/seedream-options";
+import { videoVerifiedOperations } from "../../../../shared/media-catalog/derived-verified";
+import { d4Wording } from "../../../../shared/media-catalog/filtering";
+import { happyWanFrame, isHappyWanKey } from "../../../../shared/media-catalog/happywan";
+import { isMuseKey, museCombinedMiB } from "../../../../shared/media-catalog/muse";
+import type { VideoQueueRow } from "../../../../shared/media-catalog/queue-row";
+import { poyoAccessNote, toapisAccessNote } from "../../../../shared/media-catalog/review-evidence";
+import {
+	videoQueueRevision,
+	videoQueueRevisionDate,
+} from "../../../../shared/media-catalog/video-queue";
+import { isMiniTextVideo } from "../../../../shared/video-studio/derived-video";
+import { labelFrameLimits, videoByteLimit } from "../../../../shared/video-studio/frame-limits";
+import { frameAt, statedShape } from "../../../../shared/video-studio/frame-shape";
+import { hintSentence } from "../../../../shared/video-studio/poyo-references";
+import { saveAllowanceSeconds, saveDisclosure } from "../../../../shared/video-studio/save-profile";
+import {
+	seedanceImageAudioPromptHint,
+	seedanceReferenceKind,
+} from "../../../../shared/video-studio/seedance-references";
 import {
 	assetReviewDisclosure,
 	fallbackPriceDisclosure,
 	unknownVideoPriceAcceptance,
-} from "./seedance-review";
-import { toapisWanFrame } from "./wan-frames";
-import { wanClipLimits, wanGuidance, wanGuidanceModel, wanIntentWarning } from "./wan-guidance";
+} from "../../../../shared/video-studio/seedance-review";
+import { toapisWanFrame } from "../../../../shared/video-studio/wan-frames";
+import {
+	wanClipLimits,
+	wanGuidance,
+	wanGuidanceModel,
+	wanIntentWarning,
+} from "../../../../shared/video-studio/wan-guidance";
+import { explicitRatios } from "../../../providers/poyo/catalog/frames/explicit-ratios";
+import {
+	firstFrameBasis,
+	firstFrameFramingFor,
+	firstFrameShape,
+} from "../../../providers/poyo/catalog/frames/first-frame";
+import { followingRecord } from "../../../providers/poyo/catalog/frames/input-following";
+import { cellVerdict } from "../../../providers/poyo/catalog/frames/verdict";
 
 const schemaSentence = `Options from Poyo.ai's schema dated ${videoQueueRevisionDate} (${videoQueueRevision.slice(0, 7)}).`;
 

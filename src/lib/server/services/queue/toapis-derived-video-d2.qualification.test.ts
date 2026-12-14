@@ -7,7 +7,6 @@ import { toapisFeed, toapisSnapshot } from "../../../../../tests/fixtures/toapis
 import { h264Aac, retimeClip } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { seedanceEditOperation } from "../../../shared/media-catalog/registry";
 import { decodePricingFeeds } from "../../../shared/pricing/feeds";
-import { derivedVideoWording } from "../../../shared/video-studio/derived-video-review";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { createAutoSave } from "../gallery/auto-save";
@@ -15,6 +14,7 @@ import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
 import { createVideoAccess } from "../providers/video-access";
 import { createDerivedVideoQueue, parseDerivedVideoRequest } from "./derived-video";
+import { derivedVideoWording } from "./derived-video/review";
 
 const model = "seedance-2-mini";
 const taskId = "task_mini_1";

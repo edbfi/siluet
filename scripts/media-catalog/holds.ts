@@ -2,6 +2,14 @@
 // cannot read, or an example output Gallery cannot save. Coverage, the queue rows and the picker
 // read this one resolver, so they cannot disagree on which reason a person reads first. A held
 // cell on a key that offers other cells is a cell item, not a hold.
+
+import type { FrameRecords } from "../../src/lib/server/providers/poyo/catalog/frames/evidence";
+import { firstFrameFramingFor } from "../../src/lib/server/providers/poyo/catalog/frames/first-frame";
+import { codecReason } from "../../src/lib/server/providers/poyo/catalog/frames/tiers";
+import {
+	type CellVerdict,
+	cellVerdict,
+} from "../../src/lib/server/providers/poyo/catalog/frames/verdict";
 import { exampleContainerReview } from "../../src/lib/server/providers/poyo/example-containers";
 import { measuredSaveFor } from "../../src/lib/server/providers/poyo/measured-saves";
 import {
@@ -12,14 +20,7 @@ import {
 import { optionClass, videoQualifiedClasses } from "../../src/lib/shared/media-catalog/eligibility";
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
 import type { Cell, HeldCell, OfferedCells } from "../../src/lib/shared/video-studio/cells";
-import { firstFrameFramingFor } from "../../src/lib/shared/video-studio/first-frame-framing";
-import {
-	type CellVerdict,
-	cellVerdict,
-	codecReason,
-	type FrameRecords,
-	frameFields,
-} from "../../src/lib/shared/video-studio/frames";
+import { frameFields } from "../../src/lib/shared/video-studio/frame-geometry";
 import { assignment } from "./assignment";
 import type { DerivedOption, DerivedRow } from "./derive";
 import { excludedOn, narrowedDomain } from "./domains";

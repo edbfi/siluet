@@ -8,10 +8,6 @@ import type { VideoQueueRow } from "../../../../../shared/media-catalog/video-qu
 import type { CleaningSetting } from "../../../../../shared/media-staging/cleaning";
 import { estimateDerivedPrice } from "../../../../../shared/pricing/derived-estimate";
 import type { PricingFeeds } from "../../../../../shared/pricing/feeds";
-import type {
-	DerivedVideoWording,
-	derivedVideoWording,
-} from "../../../../../shared/video-studio/derived-video-review";
 import { h3LocalReferenceRisk } from "../../../../../shared/video-studio/h3-local-references";
 import type { PoyoVideoBody } from "../../../../../shared/video-studio/poyo-video";
 import { saveLimitProblem } from "../../../../../shared/video-studio/save-profile";
@@ -24,6 +20,7 @@ import type { StageMode } from "../../../media-staging/stages";
 import { type PoyoVideoAccess, poyoAccessMessage } from "../../../providers/video-access";
 import { requiresAcknowledgement } from "../../../queue/acknowledgement";
 import { statements } from "../../../queue/derived-video";
+import type { DerivedVideoWording, derivedVideoWording } from "../../../queue/derived-video/review";
 import { closedAbsentProblem } from "../../../queue/video";
 import { signedSlots } from "../../accepted-binding";
 import { matchesCleaning } from "../../staged-files";

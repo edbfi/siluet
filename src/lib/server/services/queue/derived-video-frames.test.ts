@@ -13,7 +13,6 @@ import type { FrameRole } from "../../../shared/media-catalog/frame-roles";
 import type { VideoQueueOperation } from "../../../shared/media-catalog/queue-row";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
-import { derivedVideoWording } from "../../../shared/video-studio/derived-video-review";
 import { imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
@@ -30,6 +29,7 @@ import {
 	type DerivedVideoOptions,
 	parseDerivedVideoRequest,
 } from "./derived-video";
+import { derivedVideoWording } from "./derived-video/review";
 
 const start = 1_800_000_000_000;
 const taskId = "h3-frames-task-1";

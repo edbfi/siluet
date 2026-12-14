@@ -169,7 +169,8 @@ test("full derived verification and video evidence stay out of client chunks", (
 		"src/lib/shared/media-catalog/derived-verified.ts",
 		"src/lib/shared/media-catalog/image-verified.ts",
 		"src/lib/shared/media-catalog/toapis-video-rows.ts",
-		"src/lib/shared/video-studio/first-frame-framing.ts",
+		"src/lib/server/providers/poyo/catalog/frames/first-frame.ts",
+		"src/lib/server/services/queue/derived-video/review.ts",
 	]) {
 		const evidence = { "video.js": { type: "chunk", code: "x", moduleIds: [`/repo/${path}`] } };
 		expect(() => run(10_000, "client", evidence)).toThrow(

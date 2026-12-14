@@ -7,8 +7,8 @@ import {
 	buildToapisDerivedVideoBody,
 	validateDerivedVideoDraft,
 } from "../../../shared/video-studio/derived-video";
+import { labelFrame } from "../../../shared/video-studio/frame-geometry";
 import { fitsLabelFrame } from "../../../shared/video-studio/frame-limits";
-import { labelFrame } from "../../../shared/video-studio/frames";
 import { containerNoteBlocker, containerNoteProblem } from "./container-notes";
 import { countNoteBlocker, countNoteProblem } from "./count-notes";
 import { toapisVideoQueueRowFor } from "./video-rows";

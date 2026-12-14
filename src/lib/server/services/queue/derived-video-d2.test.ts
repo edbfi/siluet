@@ -23,7 +23,6 @@ import {
 	videoQueueRevisionDate,
 } from "../../../shared/media-catalog/video-queue";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
-import { derivedVideoWording } from "../../../shared/video-studio/derived-video-review";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
@@ -41,6 +40,7 @@ import {
 	derivedVideoRows,
 	parseDerivedVideoRequest,
 } from "./derived-video";
+import { derivedVideoWording } from "./derived-video/review";
 
 const start = 1_800_000_000_000;
 const credential = "fixture-wan-key";

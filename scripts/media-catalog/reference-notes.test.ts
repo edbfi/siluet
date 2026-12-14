@@ -4,12 +4,12 @@
 // offered cell.
 import { describe, expect, test } from "bun:test";
 import ledger from "../../docs/media-catalog.v1.json";
+import { codecReason } from "../../src/lib/server/providers/poyo/catalog/frames/tiers";
 import {
 	type ReferenceNote,
 	reviewedReferenceNotes,
 } from "../../src/lib/server/providers/poyo/catalog/references";
 import { videoQualifiedClasses } from "../../src/lib/shared/media-catalog/eligibility";
-import { codecReason } from "../../src/lib/shared/video-studio/frames";
 import {
 	type CatalogEntry,
 	deriveRow,

@@ -78,13 +78,13 @@ export {
 	undocumentedTierValues,
 } from "./domains";
 
+import type {
+	ExplicitRatio,
+	InputFollowing,
+} from "../../src/lib/server/providers/poyo/catalog/frames/evidence";
+import { explicitRatios } from "../../src/lib/server/providers/poyo/catalog/frames/explicit-ratios";
+import { inputFollowing } from "../../src/lib/server/providers/poyo/catalog/frames/input-following";
 import { sameCell } from "../../src/lib/shared/video-studio/cells";
-import {
-	type ExplicitRatio,
-	explicitRatios,
-	type InputFollowing,
-	inputFollowing,
-} from "../../src/lib/shared/video-studio/frames";
 import {
 	hintToken,
 	type ReferenceHint,

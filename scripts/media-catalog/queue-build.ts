@@ -8,6 +8,9 @@ import {
 	c2Key,
 	c2Projection,
 } from "../../src/lib/server/providers/poyo/c2-qualification";
+import type { FrameRecords } from "../../src/lib/server/providers/poyo/catalog/frames/evidence";
+import { firstFrameFramingFor } from "../../src/lib/server/providers/poyo/catalog/frames/first-frame";
+import { followingRecord } from "../../src/lib/server/providers/poyo/catalog/frames/input-following";
 import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
 import { videoDispositions } from "../../src/lib/server/providers/poyo/catalog/video/dispositions";
 import {
@@ -60,12 +63,7 @@ import type {
 } from "../../src/lib/shared/media-catalog/queue-row";
 import { type Schema, validateBody } from "../../src/lib/shared/media-catalog/schema";
 import type { OfferedCells } from "../../src/lib/shared/video-studio/cells";
-import { firstFrameFramingFor } from "../../src/lib/shared/video-studio/first-frame-framing";
-import {
-	type FrameRecords,
-	followingRecord,
-	frameFields,
-} from "../../src/lib/shared/video-studio/frames";
+import { frameFields } from "../../src/lib/shared/video-studio/frame-geometry";
 import { frameInput } from "../../src/lib/shared/video-studio/poyo-frames";
 import { videoPromptBytes } from "../../src/lib/shared/video-studio/prompt-limit";
 import {

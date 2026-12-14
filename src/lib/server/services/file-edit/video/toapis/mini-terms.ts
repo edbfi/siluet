@@ -15,12 +15,12 @@ import {
 	accessLine,
 	type ModelAccess,
 } from "../../../../../shared/providers/inventory";
-import type { derivedVideoWording } from "../../../../../shared/video-studio/derived-video-review";
 import { saveLimitProblem } from "../../../../../shared/video-studio/save-profile";
 import { fallbackPriceDisclosure } from "../../../../../shared/video-studio/seedance-review";
 import { toapisAudioUploadUrl, toapisVideoUploadUrl } from "../../../../providers/toapis/upload";
 import type { StageMode } from "../../../media-staging/stages";
 import { statements } from "../../../queue/derived-video";
+import type { derivedVideoWording } from "../../../queue/derived-video/review";
 import { closedAbsentProblem } from "../../../queue/video";
 import { miniMp4Disclosure, miniMp4Profile, miniMp4References } from "../../mini-mp4";
 import { wavDisclosure, wavReferences, wavTransferTerms } from "../../mini-wav";

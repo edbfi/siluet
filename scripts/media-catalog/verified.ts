@@ -28,7 +28,7 @@ import {
 	standardPromptSupported,
 } from "../../src/lib/shared/media-catalog/toapis/seedream-5.5";
 import { type OfferedCells, rectangular } from "../../src/lib/shared/video-studio/cells";
-import { cellVerdict } from "../../src/lib/shared/video-studio/frames";
+import { labelVerdict } from "../../src/lib/shared/video-studio/frame-geometry";
 import { promptEnvelope } from "../../src/lib/shared/video-studio/prompt-limit";
 import { seedanceResolutions, videoRatios } from "../../src/lib/shared/video-studio/seedance";
 import { seedanceMediaWires } from "../../src/lib/shared/video-studio/seedance-references";
@@ -149,7 +149,7 @@ function seedanceChoices({
 				aspect_ratio: seedance25Page.ratios,
 			}).offered.flatMap((cell) => {
 				// Over-limit nominal dimensions need exact frame evidence (question 11).
-				const verdict = cellVerdict(key.model, cell);
+				const verdict = labelVerdict(String(cell.resolution), String(cell.aspect_ratio));
 				return verdict.state === "unknown" ? [{ cell, ...verdict }] : [];
 			}),
 		},

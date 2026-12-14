@@ -1,8 +1,8 @@
 // G8b closed-absent reference rows queue after G7’s D4 acknowledgement.
 import { describe, expect, test } from "bun:test";
+import { derivedVideoWording } from "../../src/lib/server/services/queue/derived-video/review";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
 import { videoQueueRows } from "../../src/lib/shared/media-catalog/video-queue";
-import { derivedVideoWording } from "../../src/lib/shared/video-studio/derived-video-review";
 import { hintDisplay } from "../../src/lib/shared/video-studio/poyo-references";
 import { priceFormFor } from "../pricing/providers/poyo/forms";
 import { deriveRows } from "./derive";

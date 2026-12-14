@@ -6,7 +6,7 @@ import {
 	firstFrameFramingFor,
 	firstFrameOperation,
 	firstFrameShape,
-} from "../../src/lib/shared/video-studio/first-frame-framing";
+} from "../../src/lib/server/providers/poyo/catalog/frames/first-frame";
 import type { DerivedRow } from "./derive";
 import { excludedOn, narrowedDomain } from "./domains";
 import type { QuotedSection, WatchedPage } from "./drift";

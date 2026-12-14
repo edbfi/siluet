@@ -1,6 +1,6 @@
 // C1 first-frame verdicts for the Poyo.ai operation that omits its ratio wire.
 // The schema and documentation bindings are checked in scripts/media-catalog/first-frame-evidence.ts.
-import { type ShapeTier, statedShape } from "./frame-shape";
+import { type ShapeTier, statedShape } from "../../../../../shared/video-studio/frame-shape";
 
 export const firstFrameOperation = "first-frame-to-video";
 

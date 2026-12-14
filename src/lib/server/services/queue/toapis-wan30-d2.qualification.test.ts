@@ -16,11 +16,6 @@ import { sameQueueKey } from "../../../shared/media-catalog/queue-row";
 import { videoQueueRowFor } from "../../../shared/media-catalog/video-queue";
 import { decodePricingFeeds } from "../../../shared/pricing/feeds";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
-import {
-	checkedContainerDisclosure,
-	uncorrelatedDisclosure,
-	unstatedCountDisclosure,
-} from "../../../shared/video-studio/derived-video-review";
 import { writePromptStorageIn } from "../../db/prompt-storage";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
@@ -41,6 +36,11 @@ import {
 	derivedVideoRows,
 	parseDerivedVideoRequest,
 } from "./derived-video";
+import {
+	checkedContainerDisclosure,
+	uncorrelatedDisclosure,
+	unstatedCountDisclosure,
+} from "./derived-video/review";
 
 const credential = "fixture-wan-key";
 const endpoint = "https://api.toapis.com/v1/videos/generations";

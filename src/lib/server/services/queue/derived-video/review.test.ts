@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
-import { videoQueueRowFor as poyoVideoQueueRowFor } from "../../server/providers/poyo/video-queue";
-import { toapisVideoQueueRowFor } from "../../server/providers/toapis/video-rows";
+import { videoQueueRowFor as poyoVideoQueueRowFor } from "../../../providers/poyo/video-queue";
+import { toapisVideoQueueRowFor } from "../../../providers/toapis/video-rows";
 import {
 	derivedVideoWording,
 	framingStatement,
 	referenceStatements,
 	videoSamePathSentence,
-} from "./derived-video-review";
+} from "./review";
 
 const key = {
 	provider: "toapis",
