@@ -5,7 +5,7 @@ import {
 	textFrameModel,
 	textFrameProfiles,
 } from "../../../providers/poyo/text-frame-qualification";
-import type { DerivedVideoWording } from "./review";
+import type { DerivedVideoWording } from "./review/common";
 import type { ResolvedVideo } from "./rows";
 
 /** The statements a claim stores beside the job, as a shipped video job stores its disclosures. */

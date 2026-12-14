@@ -23,7 +23,7 @@ import {
 	derivedVideoRows,
 	parseDerivedVideoRequest,
 } from "./derived-video";
-import { unstatedCountDisclosure } from "./derived-video/review";
+import { unstatedCountDisclosure } from "./derived-video/review/toapis/disclosures";
 
 const credential = "fixture-g11a-key";
 const endpoint = "https://api.toapis.com/v1/videos/generations";

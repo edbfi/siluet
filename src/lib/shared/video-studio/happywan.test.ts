@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { happyWanCandidates } from "../../server/providers/toapis/happywan";
+import { derivedVideoWording } from "../../server/services/queue/derived-video/review";
 import {
-	derivedVideoWording,
 	unknownTotalAcceptance,
 	unstatedCountDisclosure,
-} from "../../server/services/queue/derived-video/review";
+} from "../../server/services/queue/derived-video/review/toapis/disclosures";
 import { happyWanComposers, isHappyWanKey } from "../media-catalog/happywan";
 import type { VideoComposerRow } from "../media-catalog/queue-row";
 import { toapisVideoRows } from "../media-catalog/toapis-video-rows";

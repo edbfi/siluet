@@ -362,7 +362,6 @@ const serverOnly = [
 	"src/lib/server/providers/poyo/video-queue.json",
 	"src/lib/server/providers/toapis/image-contracts.json",
 	"src/lib/server/providers/toapis/queue-schemas.json",
-	"src/lib/server/services/queue/derived-video/review.ts",
 	"src/lib/shared/media-catalog/derived-verified.ts",
 	"src/lib/shared/media-catalog/follow-notes.ts",
 	"src/lib/shared/media-catalog/image-verified.ts",
@@ -388,12 +387,14 @@ const toapisDescriptor =
  */
 const pandaRuntime = /(?:^|\/)(styled-system\/(?:helpers|recipes\/runtime)\.js)$/;
 
+const videoReview = /(src\/lib\/server\/services\/queue\/derived-video\/review(?:\.ts|\/.+))$/;
 const poyoCatalog = /(src\/lib\/server\/providers\/poyo\/catalog\/.+)$/;
 
 /** The server-only module a client module ID names, or undefined. */
 const serverOnlyPath = (id: string) =>
 	serverOnly.find((path) => id.endsWith(`/${path}`)) ??
 	toapisDescriptor.exec(id)?.[1] ??
+	videoReview.exec(id)?.[1] ??
 	poyoCatalog.exec(id)?.[1];
 
 /** The bytes of JavaScript and CSS one client bundle emits. */

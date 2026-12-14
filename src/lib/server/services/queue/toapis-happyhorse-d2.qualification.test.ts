@@ -30,7 +30,7 @@ import {
 	checkedContainerDisclosure,
 	uncorrelatedDisclosure,
 	unstatedCountDisclosure,
-} from "./derived-video/review";
+} from "./derived-video/review/toapis/disclosures";
 
 const credential = "fixture-happyhorse-key";
 const endpoint = "https://api.toapis.com/v1/videos/generations";

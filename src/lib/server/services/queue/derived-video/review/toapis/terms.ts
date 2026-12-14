@@ -1,0 +1,51 @@
+import { seedreamEligibilityNote } from "../../../../../../shared/image-studio/seedream-options";
+import { d4Wording } from "../../../../../../shared/media-catalog/filtering";
+import { isHappyWanKey } from "../../../../../../shared/media-catalog/happywan";
+import { isMuseKey } from "../../../../../../shared/media-catalog/muse";
+import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
+import { toapisAccessNote } from "../../../../../../shared/media-catalog/review-evidence";
+import { isMiniTextVideo } from "../../../../../../shared/video-studio/derived-video";
+import { saveDisclosure } from "../../../../../../shared/video-studio/save-profile";
+import { seedanceReferenceKind } from "../../../../../../shared/video-studio/seedance-references";
+import { fallbackPriceDisclosure } from "../../../../../../shared/video-studio/seedance-review";
+import type { CheckedFrame, DerivedVideoWording } from "../common";
+import { admittedVideoWording } from "./admission";
+import { happyWanWording } from "./happywan";
+import { museWording } from "./muse";
+import {
+	miniFrameStatement,
+	miniMediaNotes,
+	miniReferenceWording,
+	miniTextScalarWording,
+} from "./seedance-mini";
+
+export function toapisWording(
+	row: VideoQueueRow,
+	input?: Readonly<Record<string, unknown>>,
+	frame?: CheckedFrame,
+): DerivedVideoWording {
+	if (isHappyWanKey(row.key)) return happyWanWording(row, input);
+	if (isMuseKey(row.key)) return museWording(row, input);
+	const referenceKind = seedanceReferenceKind(row.key);
+	return {
+		samePath: `Same request path as verified Seedance 2.5 on ToAPIs. Options from ToAPIs' API reference read ${row.page?.accessed} (${row.page?.sha256.slice(0, 7)}). This model was not tested individually.`,
+		routing: row.frames ? miniMediaNotes : fallbackPriceDisclosure,
+		d4: [
+			...(d4Wording("toapis", row.d4) ?? []),
+			...(row.accountRegion ? [seedreamEligibilityNote] : []),
+		],
+		save: saveDisclosure({ save: row.save ?? null }),
+		output: "ToAPIs returns one video. Gallery saves the verified MP4.",
+		access: toapisAccessNote,
+		framing: row.frames ? miniFrameStatement(input, frame) : null,
+		references: null,
+		price: row.unpriced ?? null,
+		...(referenceKind && miniReferenceWording(row, referenceKind, input)),
+		...(isMiniTextVideo(row.key) && miniTextScalarWording(row, input)),
+		...admittedVideoWording(row, input),
+		...(frame && {
+			samePath: "Seedance 2 Mini uses the uploaded JPEG or PNG as the Starting frame.",
+			acceptance: "I accept the unknown video total and Gallery’s Save limits.",
+		}),
+	};
+}

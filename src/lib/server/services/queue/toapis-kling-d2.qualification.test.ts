@@ -32,10 +32,9 @@ import {
 } from "./derived-video";
 import {
 	checkedContainerDisclosure,
-	klingModeNote,
-	klingTurboAudioNote,
 	unstatedCountDisclosure,
-} from "./derived-video/review";
+} from "./derived-video/review/toapis/disclosures";
+import { klingModeNote, klingTurboAudioNote } from "./derived-video/review/toapis/model-pages";
 
 const credential = "fixture-kling-key";
 const endpoint = "https://api.toapis.com/v1/videos/generations";
