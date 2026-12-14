@@ -134,7 +134,7 @@ export function miniMp4Send(
 
 export const miniMp4References = [
 	"ToAPIs lists 2–15 seconds and up to 50 MB per video. Siluet enforces a 15-second total, counting repeated files in every position and including longer media timelines hidden by edits.",
-	"Siluet sends the videos in the displayed order. ToAPIs does not specify how Mini numbers them or whether it accepts repeated upload links.",
+	"Siluet sends the videos in the displayed order. Siluet has not tested uploaded MP4 links in a live Mini generation. ToAPIs does not specify how Mini numbers them or whether it accepts repeated upload links.",
 	"Generate audio requests synced output audio. ToAPIs does not say whether Mini uses the reference soundtrack or how that switch affects the result.",
 ];
 

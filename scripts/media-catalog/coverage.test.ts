@@ -2802,8 +2802,9 @@ test("the release count increases when either G6b registration is removed", () =
 	// Only Gemini Omni Flash's omitted duration moves from C to listed gap 3.
 	// MAGI-2 references leave A, with video input in C and 21:9 in D.
 	// Both Hailuo text keys leave A. Only 02 holds a refused pair in C.
-	expect(result.tagBlocking).toBe(604);
-	expect(result.blocking).toEqual({ A: 402, B: 11, "B-local": 1, C: 99, D: 91, E: 0 });
+	// M2 covers Standard with AAC-LC. M3 closes local reference MP4 on Mini.
+	expect(result.tagBlocking).toBe(603);
+	expect(result.blocking).toEqual({ A: 402, B: 11, "B-local": 0, C: 99, D: 91, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -3758,9 +3759,7 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 
 	test("B-local: each required local-file kind its family has not qualified", () => {
 		// G8c and G11b qualified local frames. Blocking operations keep their individual holds.
-		expect(ofKind(result, "B-local").map((item) => `${item.family}: ${item.class}`)).toEqual([
-			"ToAPIs video: local reference video (MP4)",
-		]);
+		expect(ofKind(result, "B-local")).toEqual([]);
 		const toapisQualified = qualifiedClasses(undefined, "toapis");
 		expect(toapisQualified).not.toContain(localGifClass);
 		const withoutQwenWebp = coverage({
@@ -3769,14 +3768,13 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		});
 		expect(ofKind(withoutQwenWebp, "B-local")).toEqual([
 			expect.objectContaining({ family: "ToAPIs image", class: localWebpClass }),
-			...ofKind(result, "B-local"),
 		]);
 		const withoutBriaGif = coverage({
 			rows,
 			qualified: qualifiedClasses().filter((name) => name !== localGifClass),
 		});
 		expect(withoutBriaGif.tagBlocking).toBe(result.tagBlocking + 1);
-		expect(withoutBriaGif.blocking).toEqual({ ...result.blocking, "B-local": 2 });
+		expect(withoutBriaGif.blocking).toEqual({ ...result.blocking, "B-local": 1 });
 		expect(
 			withoutBriaGif.tag.filter(
 				(item) =>
@@ -4278,7 +4276,7 @@ test("both Mini frame keys count their omitted likeness group under C without te
 	}
 });
 
-test("G11c qualifies Mini reference counts and keeps other IDs and local files open", () => {
+test("G11c and M3 qualify Mini references and leave other IDs pending", () => {
 	for (const operation of ["image-reference-to-video", "video-reference-to-video"]) {
 		const seedance = result.items.filter(
 			(item) =>
@@ -4320,14 +4318,6 @@ test("G11c qualifies Mini reference counts and keeps other IDs and local files o
 		(item) => item.class === "reference video" && item.kind === "B",
 	);
 	expect(classes).toEqual([]);
-	expect(
-		result.tag.some(
-			(item) =>
-				item.kind === "B-local" &&
-				item.family === "ToAPIs video" &&
-				item.class === "local reference video (MP4)",
-		),
-	).toBe(true);
 });
 
 test("the Kling series verifies 2–10 panels at every size and tier with references, and leaves elements to their family (S9)", () => {

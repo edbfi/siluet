@@ -238,6 +238,8 @@ For the Poyo video composer, `poyo-video-queue.json` stores the field names once
 
 **Owner decision, 2026-12-08.** Local WAV and MP4 inputs ([Uploads 2](SPEC-uploads-2.md)) move ahead in the roadmap: a local WAV on ToAPIs Seedance 2 Mini first, then a local MP4 source for the Seedance 2.5 edit. Each still pairs its cleaner and upload route with one reviewed Video Studio operation.
 
+**Mini video references, 2026-12-14.** [M3](SPEC-uploads-2.md#f-slices-and-acceptance) uses the verified G11c public-link path, offline upload fixtures and built-app Save and reopen checks under D2. Enable it only after the MP4 prerequisites and both D8 Linux runs pass. The upload check confirmed an MP4 receipt. Acceptance of that link by a live Mini generation remains unverified.
+
 ## D3 · Local persistence with embedded Turso and Drizzle
 
 Approved by the owner on 2026-11-21. The first approved feature that needs persistence will use embedded Turso through Drizzle ORM. An embedded database keeps setup local to the creator’s machine and requires no separate database service. Drizzle gives the TypeScript application typed queries. Each module’s spec will define the data it needs to retain.
