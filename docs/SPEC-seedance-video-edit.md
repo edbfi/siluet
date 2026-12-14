@@ -4,7 +4,7 @@ The [provider privacy decision](decisions.md#provider-privacy-notices) supersede
 
 **Approved 2026-11-24. Duration evidence updated 2026-12-13** under [per-mode Save limits](SPEC-video-save-limits.md). [Roadmap](SPEC.md) · [Decisions](decisions.md) · [First saved video](SPEC-first-saved-video.md) · [Keyframes](SPEC-seedance-keyframes.md)
 
-In Video Studio, Seedance 2.5 · ToAPIs offers **Edit video** beside Create video, Animate a still and First and last frame. The creator pastes one public URL into **Source clip**, describes the change and queues one edit. This release accepts public URLs on ToAPIs only. Siluet does not clean a linked clip.
+In Video Studio, choose **Edit video** on ToAPIs Seedance 2.5 Standard, supply one source clip and describe the change. Paste a public URL or attach a [silent H.264 MP4 lasting 4–15 seconds](SPEC-uploads-2.md#f-slices-and-acceptance). The following URL and Review rules cover linked clips. Siluet does not clean a linked clip.
 
 ## Operation
 
@@ -45,7 +45,7 @@ The video Review signature binds the owner, the exact operation key and the orde
 
 Submission, authorization, throttling and recovery follow [First saved video](SPEC-first-saved-video.md).
 
-**Save limit.** The [generation reference](https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5/generation.md) checked on 2026-12-13 allows 2–30 s per source and 30 s total. The edit follows the source. For new public-link edits, use 30 s with the ordinary 1 s container allowance and the [provider basis](SPEC-video-save-limits.md). Require a fresh Review for unused earlier terms. Keep the stored limit for claimed jobs, including 15 s on earlier claims. Siluet never measures a public link. The held M1b local source profile retains its strict 4–15 s input and 15 s Save limit.
+**Save limit.** The [generation reference](https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5/generation.md) checked on 2026-12-13 allows 2–30 s per source and 30 s total. The edit follows the source. For new public-link edits, use 30 s with the ordinary 1 s container allowance and the [provider basis](SPEC-video-save-limits.md). Require a fresh Review for unused earlier terms. Keep the stored limit for claimed jobs, including 15 s on earlier claims. Siluet never measures a public link. The M1b local source profile retains its strict 4–15 s input and 15 s Save limit.
 
 Offline qualification at 480p and 720p on 2026-12-13 used 64 MiB H.264/AAC results with a 4 MiB `moov`. Both tiers saved and reopened 30 s and 31 s results byte-for-byte and refused 31.001 s. Before admission, repeat the journeys with the revised Review and require [D8 Linux qualification](decisions.md#d8--linux-and-macos-only) on the same candidate. Keep the other format, framing and delivery holds.
 

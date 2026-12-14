@@ -2816,8 +2816,9 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// Poyo.ai Seedance 2.5’s two frame keys move from A to D (1080p and 4k codec holds).
 	// The Official text origin hold also trades C and D for one A, reducing availability.
 	// W1 and S2 qualify local WAV for the ToAPIs video family.
-	expect(result.tagBlocking).toBe(609);
-	expect(result.blocking).toEqual({ A: 405, B: 11, "B-local": 2, C: 100, D: 91, E: 0 });
+	// M1b qualifies local silent MP4 sources on Standard Seedance 2.5 edits.
+	expect(result.tagBlocking).toBe(608);
+	expect(result.blocking).toEqual({ A: 405, B: 11, "B-local": 1, C: 100, D: 91, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -3734,7 +3735,6 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 	test("B-local: each required local-file kind its family has not qualified", () => {
 		// G8c and G11b qualified local frames. Blocking operations keep their individual holds.
 		expect(ofKind(result, "B-local").map((item) => `${item.family}: ${item.class}`)).toEqual([
-			"ToAPIs video: local source video (MP4)",
 			"ToAPIs video: local reference video (MP4)",
 		]);
 		const toapisQualified = qualifiedClasses(undefined, "toapis");
@@ -3752,7 +3752,7 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 			qualified: qualifiedClasses().filter((name) => name !== localGifClass),
 		});
 		expect(withoutBriaGif.tagBlocking).toBe(result.tagBlocking + 1);
-		expect(withoutBriaGif.blocking).toEqual({ ...result.blocking, "B-local": 3 });
+		expect(withoutBriaGif.blocking).toEqual({ ...result.blocking, "B-local": 2 });
 		expect(
 			withoutBriaGif.tag.filter(
 				(item) =>

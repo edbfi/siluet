@@ -89,7 +89,8 @@ export async function refuseFlashStaging(page: Page, origin: string) {
 			data: m1Clip(),
 		},
 	);
-	expect(staging.status()).toBe(404);
+	expect(staging.status()).toBe(422);
+	expect((await staging.json()).error).toContain("profile unavailable");
 }
 
 export async function flashComposer(page: Page, origin: string, width: number) {

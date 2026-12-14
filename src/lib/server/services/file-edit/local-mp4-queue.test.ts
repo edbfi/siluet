@@ -442,10 +442,10 @@ test("Flash prices a normalized video-input tier and refuses the expired quote b
 	await expectUnsent();
 });
 
-test("a signed MP4 edit cannot bypass the production hold at Review or Queue", async () => {
+test("a signed Standard MP4 edit cannot override a disabled profile at Review or Queue", async () => {
 	const file = await stage();
-	const { click, accepted } = await reviewed(await queue(true), file);
-	const held = await queue();
+	const { click, accepted } = await reviewed(await queue(), file);
+	const held = await queue(false);
 	const value = body({ kind: "file", stage: file });
 	expect(parseLocalMp4({ ...value, localMp4Qualified: true }, "review")).toBeNull();
 	expect(parseLocalMp4({ ...click, localMp4Qualified: true }, "submit")).toBeNull();
@@ -455,7 +455,7 @@ test("a signed MP4 edit cannot bypass the production hold at Review or Queue", a
 });
 
 test("M2 needs both gates and an M1b Review cannot authorize the wider profile", async () => {
-	const m1 = await queue(true);
+	const m1 = await queue();
 	const m2 = await queue(true, { audio: true });
 	const held = await queue(false, { audio: true });
 	const silent = await stage(m1Clip(), 1, prepareAudio);
