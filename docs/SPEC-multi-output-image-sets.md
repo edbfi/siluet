@@ -78,9 +78,13 @@ This rule matters most for fixed per-request blocks such as GPT, Seedream and Wa
 Review shows these items before Queue:
 
 - the count and its order: "series, in order" for a series, otherwise "N independent images", labelled by request position where the provider reports one (H3) and by delivery order elsewhere
-- each image's expected size and Gallery limit
+- each image's size selection and applicable Gallery limit
 - an upper bound on the total transfer: N × the job profile's byte limit
 - that the provider may deliver fewer images, with the refund statement where one is documented and "refund not documented" where none is
+
+**Size of each image.** For two or more images and for S9, show explicit dimensions, including custom sizes. Where the provider publishes dimensions or a sizing rule for that operation and selection, use them and label any examples or reference sizes as such. Otherwise show the selected tier, fixed ratio or preset, including both tier and ratio when selected together. Describe `auto` as automatic and state what it follows only when documented for that operation.
+
+Under [D2](decisions.md#docs-first), a missing pixel table alone never calls for a warning, guessed dimensions, extra consent or a hold. Remove the generic missing-pixel notices. If the request omits size and no default is documented for that operation, say the provider chooses the size. Keep all input requirements and explicit restrictions. An unknown total still requires price consent. Gallery verifies each delivered file against its existing [Save limits](SPEC-catalog-engine.md#gallery-size-limits).
 
 ## Result, Save and Gallery
 
@@ -198,6 +202,7 @@ Stop probing an operation once it has a recorded disposition.
 
 Run these checks for each slice.
 
+- Check Review for a custom size, a published size or example, a fixed ratio and tier, and an automatic or omitted size. Verify any stated default belongs to that operation and that missing pixels add no warning or consent.
 - the focused adapter, queue, `gallery/image-set`, `auto-save`, `gallery`, `budget` and `budget.qualification` tests
 - `bun run --bun build`
 - `bun run --bun test:browser --workers=1 tests/browser/<slice>.spec.ts`

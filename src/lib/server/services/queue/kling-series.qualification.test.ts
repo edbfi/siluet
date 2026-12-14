@@ -311,7 +311,7 @@ test("D2 acceptance: an 8K series quotes unknown, queues only with consent, save
 	expect(unused.requiresConsent).toBe(true);
 	expect(unused.wording.images).toEqual([
 		"A series of 4 panels, in order. Gallery saves them as one set by position.",
-		"Expected size of each image: 8192 × 8192.",
+		"Poyo.ai’s 8K example at 1:1 is 8192 × 8192.",
 		"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 1028 MiB for the set: 4 × 257 MiB. Save may retry a failed download.",
 		"Poyo.ai may deliver fewer than 4 images. A refund for an image it does not deliver is not documented.",
 	]);
@@ -375,9 +375,7 @@ test("the 2K series rate prices any size and count without references, and Revie
 		images: { count: 4, each: "13" },
 	});
 	expect(reviewed.requiresConsent).toBe(false);
-	expect(reviewed.wording.images?.[1]).toBe(
-		"Expected size of each image: 3:2 at the 2K tier. Poyo.ai does not document its pixels.",
-	);
+	expect(reviewed.wording.images?.[1]).toBe("Each image uses 3:2 at the 2K tier.");
 	for (const unknown of [
 		{ options: { resolution: "4K", size: "16:9" } },
 		{ options, references: klingSeriesReferences.slice(0, 1) },
@@ -391,7 +389,11 @@ test("the 2K series rate prices any size and count without references, and Revie
 describe("a reference-driven series", () => {
 	test("sends 1–10 references in order, quotes unknown with consent, and saves the series", async () => {
 		const references = klingSeriesReferences.slice(0, 3);
-		const reviewed = await review({ references });
+		const options = { ...klingSeriesStart, size: "auto" };
+		const reviewed = await review({ options, references });
+		expect(reviewed.wording.images?.[1]).toBe(
+			"At 8K, Poyo.ai chooses the ratio automatically from the prompt and reference images.",
+		);
 		expect(reviewed.quote).toMatchObject({ status: "unknown" });
 		expect(reviewed.requiresConsent).toBe(true);
 		expect(reviewed.wording.edit).toMatchObject({
@@ -403,14 +405,14 @@ describe("a reference-driven series", () => {
 				"Siluet checks prepared local files. Check linked images against these limits before queuing.",
 			],
 		});
-		const result = await claim(reviewed.token, { references });
+		const result = await claim(reviewed.token, { options, references });
 		if (!("jobId" in result)) throw new Error("Expected a job.");
 		const id = result.jobId as string;
 		await refresh(id);
 		expect(await studio().gallery.get(id)).toMatchObject({
 			set: { requested: 4, delivered: 4, saved: 4 },
 		});
-		sentOnce(klingSeriesBody(4, klingSeriesStart, references));
+		sentOnce(klingSeriesBody(4, options, references));
 	});
 });
 

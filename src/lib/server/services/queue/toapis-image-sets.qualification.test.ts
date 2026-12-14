@@ -282,7 +282,9 @@ describe.each(toapisSetRows.map((each) => [each.label, each] as const))("%s", (_
 			each.indexed
 				? "3 independent images, each at its request position. Gallery saves them as one set by position."
 				: "3 independent images, in delivery order. Gallery saves them as one set by position.",
-			"ToAPIs does not document each image's size.",
+			each.key.model.startsWith("gpt-image-")
+				? "Each image uses automatic sizing at the 4K tier."
+				: "Each image uses an automatic ratio at the 4K tier.",
 			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 240 MiB for the set: 3 × 80 MiB. Save may retry a failed download.",
 			each.refunded
 				? "ToAPIs may deliver fewer than 3 images, and refunds each image it does not deliver."

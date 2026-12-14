@@ -32,7 +32,7 @@ export function resolveImage(
 	// A blocked disclosure invalidates even a signed request. A missing row instead
 	// makes an unused Review stale, so Queue distinguishes the two.
 	const gif = live.files.some(({ stage }) => stage.mime === "image/gif");
-	const bound = wording(row, live.draft.options, undefined, gif);
+	const bound = wording(row, live.draft.options, live.draft.references?.length ?? 0, gif);
 	if (d4Blocked(row.d4, bound.d4, row.key.provider)) return "blocked" as const;
 	return {
 		row,

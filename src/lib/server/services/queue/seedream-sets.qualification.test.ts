@@ -251,7 +251,7 @@ describe.each(seedreamRows.map((each) => [each.label, each] as const))("%s", (_l
 		expect(unused.requiresConsent).toBe(true);
 		expect(unused.wording.images).toEqual([
 			"3 independent images, in delivery order. Gallery saves them as one set by position.",
-			`Expected size of each image: ${each.options.resolution ? "1:1 at the 4K tier" : `the ${each.options.size} tier`}. Poyo.ai does not document its pixels.`,
+			`Each image uses ${each.options.resolution ? "1:1 at the 4K tier" : `the ${each.options.size} tier`}.`,
 			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 240 MiB for the set: 3 × 80 MiB. Save may retry a failed download.",
 			// `seedream-4.md:189–191` documents a partial refund; the 4.5 and 5.0 Lite pages do not.
 			each.options.resolution

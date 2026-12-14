@@ -185,7 +185,7 @@ test("Nano Banana 3 saves Standard text and edits, while Official stays Review o
 					review.getByText(/automatic aspect ratio matching at Auto size/),
 				).toBeVisible();
 			await expect(review.getByText(/8K is unavailable/)).toContainText(
-				"does not document its output dimensions",
+				"Under the standard limit for this operation, Gallery saves images up to 20 megapixels.",
 			);
 			const queue = review.getByRole("button", { name: "Queue 1 request" });
 			const consents = review.getByRole("checkbox", { name: /^I accept the unknown cost/ });

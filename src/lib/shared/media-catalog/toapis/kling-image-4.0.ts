@@ -94,7 +94,7 @@ export const klingImage40Page: AdmittedPage = {
 			held: {
 				values: ["8K"],
 				slice: "G13d",
-				reason: "G13d: ToAPIs documents no 8K output size",
+				reason: "G13d: 8K is held because only the standard 20 MP Gallery profile is qualified",
 			},
 		},
 		{

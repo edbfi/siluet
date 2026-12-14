@@ -71,6 +71,19 @@ test("Kling Image 4.0 opens at 8K and 1:1, quotes 32 and sends both; gpt-image-2
 		await expect(page.getByLabel("Resolution", { exact: true })).toHaveValue("8K");
 		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("1:1");
 		const review = page.getByRole("region", { name: "Review request" });
+		for (const [size, selection] of [
+			["16:9", "You selected 16:9 at the 8K tier."],
+			["auto", "At 8K, Poyo.ai chooses the ratio automatically from the prompt."],
+		]) {
+			await page.getByLabel("Size", { exact: true }).selectOption(size);
+			await review.getByRole("button", { name: "Review request" }).click();
+			await expect(review.locator("[data-studio-gallery]")).toHaveText(
+				`${selection} ${largeGalleryStatement}`,
+			);
+			await expect(review.getByText("Estimated 32 Poyo.ai credits per request")).toBeVisible();
+			await expect(review.getByRole("checkbox", { name: /unknown cost/ })).toHaveCount(0);
+		}
+		await page.getByLabel("Size", { exact: true }).selectOption("1:1");
 		await review.getByRole("button", { name: "Review request" }).click();
 		await expect(review.getByText("Estimated 32 Poyo.ai credits per request")).toBeVisible();
 		await expect(review.getByText(largeGalleryStatement)).toBeVisible();
