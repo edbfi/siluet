@@ -372,7 +372,7 @@ const active = $derived.by(() => {
 			derivedCheck.draft.options["metadata.output_format"];
 		const sources = derivedRow.references ? (editSources() ?? []) : [];
 		return {
-			entry: { key: derivedRow.key, evidence: derivedRow.d4 },
+			entry: { key: derivedRow.key },
 			review: createImageReview(
 				{
 					provider: derivedRow.key.provider,

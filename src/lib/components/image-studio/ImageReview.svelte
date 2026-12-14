@@ -8,12 +8,7 @@ import {
 	referenceFileByteLimit,
 	shapeField,
 } from "#lib/shared/image-studio/derived.ts";
-import {
-	draftWording,
-	queueHint,
-	type ReviewGuidance,
-	refusalNote,
-} from "#lib/shared/image-studio/derived-review.ts";
+import { draftWording, queueHint, refusalNote } from "#lib/shared/image-studio/derived-review.ts";
 import {
 	answerPositions,
 	cooldownMessage,
@@ -33,7 +28,6 @@ import {
 	uploadLimitMessageFor,
 } from "#lib/shared/image-studio/references.ts";
 import type { ImageReviewData, ReviewOperation } from "#lib/shared/image-studio/review.ts";
-import { imageReviewFiltering } from "#lib/shared/image-studio/review-filtering.ts";
 import {
 	estimateDecodedImageReviewPrice,
 	maximumReviewAttempts,
@@ -49,7 +43,7 @@ import {
 import type { SeedreamDraft } from "#lib/shared/image-studio/seedream.ts";
 import { seedreamEligibilityNote } from "#lib/shared/image-studio/seedream-options.ts";
 import type { ZImageDraft } from "#lib/shared/image-studio/z-image.ts";
-import type { FilteringEvidence } from "#lib/shared/media-catalog/filtering.ts";
+import type { expandImageComposer } from "#lib/shared/media-catalog/image-queue-row.ts";
 import type { ImageQueueRow, QueueKey, ReadQueueRow } from "#lib/shared/media-catalog/queue-row.ts";
 import type { RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import { type ReleasedImageOperation, zImageModel } from "#lib/shared/media-catalog/registry.ts";
@@ -108,11 +102,11 @@ let {
 	modelId: string;
 	ratioSource: RatioSource;
 	held: boolean;
-	catalog: { guidanceFor(key: QueueKey): ReviewGuidance };
+	catalog: ReturnType<typeof expandImageComposer>;
 	cancelPrefill: () => void;
 	connected: boolean;
-	/** The exact operation and its D4 evidence: a released operation or a derived row's. */
-	entry: { key: ReleasedImageOperation["key"] | QueueKey; evidence: FilteringEvidence } | null;
+	/** The exact released or derived operation. */
+	entry: { key: ReleasedImageOperation["key"] | QueueKey } | null;
 	review: ImageReviewData | null;
 	draft: SeedreamDraft | ZImageDraft | DerivedDraft;
 	referenceLabels: readonly string[];
@@ -217,9 +211,7 @@ const fileStages = $derived(
 );
 const fileCount = $derived(localFiles?.length ?? 0);
 // A derived Review binds its D4 wording, so an open-absent row can queue with its disclosure.
-const filtering = $derived(
-	entry && imageReviewFiltering(entry.evidence, entry.key.provider, bound?.d4),
-);
+const filtering = $derived(entry && catalog.filteringFor(entry.key));
 const unavailable = $derived.by(() => {
 	// More local files than one request uploads: no Review, no Queue, whatever else holds.
 	if (tooManyLocalFiles)
