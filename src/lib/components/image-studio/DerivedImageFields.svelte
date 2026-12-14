@@ -42,6 +42,7 @@ import { css } from "#styled-system/css";
 import { RatioFollower } from "../media-catalog/ratio-follower.svelte.ts";
 import ImagePrompt from "./ImagePrompt.svelte";
 import ImageReferenceSlots from "./ImageReferenceSlots.svelte";
+import { commaAsPoint, keepSelection } from "./image-count-input.ts";
 import type { LocalCopies } from "./local-copy.svelte.ts";
 import {
 	imagesControl,
@@ -257,22 +258,6 @@ function chooseImages(wire: string, details: { value: string; valueAsNumber: num
 		...draft.options,
 		[wire]: n,
 	};
-}
-// Ark parses Images in en-US and drops a typed comma, so "2,5" would read as 25 and clamp to 8. A
-// typed comma is the decimal point here, so "2,5" is the fraction 2.5 that validation refuses.
-function commaAsPoint(event: InputEvent & { currentTarget: HTMLInputElement }) {
-	if (!event.data?.includes(",")) return;
-	event.preventDefault();
-	const input = event.currentTarget;
-	const start = input.selectionStart ?? input.value.length;
-	const end = input.selectionEnd ?? start;
-	const typed = event.data.replaceAll(",", ".");
-	const next = input.value.slice(0, start) + typed + input.value.slice(end);
-	if (!/^\d*(\.\d*)?$/.test(next)) return;
-	input.setRangeText(typed, start, end, "end");
-	input.dispatchEvent(
-		new InputEvent("input", { bubbles: true, inputType: "insertText", data: typed }),
-	);
 }
 // Text keeps its whitespace. Numeric fields are checked as whole numbers.
 function enter(field: QueueField, text: string) {
@@ -538,6 +523,7 @@ function enter(field: QueueField, text: string) {
 							class={requestControl}
 							aria-describedby={`${id}-${field.wire}-help`}
 							onbeforeinputcapture={commaAsPoint}
+							onblur={keepSelection}
 						/>
 						<NumberInput.IncrementTrigger class={imagesStep} aria-label="More images"
 							>+</NumberInput.IncrementTrigger
