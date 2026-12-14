@@ -211,18 +211,16 @@
 		{
 			"model": "MiniMax-Hailuo-02",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/minimax-hailuo/generation",
-			"accessed": "2026-12-09",
+			"accessed": "2026-12-14",
 			"sha256": "d83b376f3b1ff59dcaae35422ab6579e7068d52963f96893a4d59dd214ad7733",
-			"disposition": "correlation",
-			"firstMissing": "frames: the page documents no aspect_ratio and no output dimensions, so no cell has a label reading; its owner-approved retry settled MP4 on 2026-12-10 and measured 1366 × 768 at 768P, evidence for that cell alone"
+			"disposition": "covered"
 		},
 		{
 			"model": "MiniMax-Hailuo-2.3",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/minimax-hailuo-2.3/generation",
-			"accessed": "2026-12-09",
+			"accessed": "2026-12-14",
 			"sha256": "75dc932f62542b63b5b37b99586f0925d3ef48e23040168940a7321ca12a6f8b",
-			"disposition": "correlation",
-			"firstMissing": "frames: the page documents no aspect_ratio and no output dimensions, so no cell has a label reading; its paid check settled MP4 and measured 1366 × 768 at 768P, evidence for that cell alone"
+			"disposition": "covered"
 		},
 		{
 			"model": "muse-video",

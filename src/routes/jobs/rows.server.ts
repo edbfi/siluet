@@ -3,6 +3,7 @@ import { sentAttemptLimit } from "#lib/shared/activity/activity.ts";
 import { layerOperation } from "#lib/shared/gallery/positioned-layers.ts";
 import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
 import type { CopySummary, GroupTotals } from "#lib/shared/jobs/history.ts";
+import { isHailuoModel } from "#lib/shared/media-catalog/hailuo.ts";
 import { pickerToken } from "#lib/shared/media-catalog/picker-row.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
 import { toapisWanFrame } from "#lib/shared/video-studio/wan-frames.ts";
@@ -132,7 +133,10 @@ export function copyDetails(
 
 function billing(job: Job, provider: string) {
 	const { quote, billing, wallet } = job;
-	const fallback = job.provider === "toapis" && !toapisWanFrame(job);
+	const fallback =
+		job.provider === "toapis" &&
+		!toapisWanFrame(job) &&
+		!(job.operation === "text-to-video" && isHailuoModel(job.model));
 	const rows: { label: string; value: string; notes?: string[] }[] = [];
 	const notes = [];
 	if (job.filePhase && job.provider === "toapis")

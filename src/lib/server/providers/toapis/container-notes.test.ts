@@ -263,7 +263,7 @@ describe("MiniMax-Hailuo-02's owner-approved retry (rule 3)", () => {
 	const retry = recordFile("MiniMax-Hailuo-02.retry");
 	const pin = inventory.text.find((entry) => entry.model === "MiniMax-Hailuo-02");
 
-	test("the refused first attempt is kept, read nothing and binds nothing", () => {
+	test("the refused first attempt had no reads and supplies no container evidence", () => {
 		expect(first).toMatchObject({ date: "2026-12-09", outcome: "other", reads: [] });
 		expect(first.request.body.resolution).toBe("512P");
 		expect(first.acknowledgement).toMatchObject({ status: 400, body: { data: null } });
@@ -311,7 +311,7 @@ describe("MiniMax-Hailuo-02's owner-approved retry (rule 3)", () => {
 		});
 	});
 
-	test("its note binds the retry, the page and the status guide, and the text key stays held on frames", () => {
+	test("its note binds the retry, the page and the status guide, for the text key", () => {
 		const note = containerNotes.find(({ model }) => model === "MiniMax-Hailuo-02");
 		expect(note).toEqual({
 			model: "MiniMax-Hailuo-02",
@@ -320,7 +320,7 @@ describe("MiniMax-Hailuo-02's owner-approved retry (rule 3)", () => {
 			page: String(pin?.sha256),
 			statusGuide: videoStatusGuide.sha256,
 		});
-		expect(pin && "firstMissing" in pin && pin.firstMissing).toMatch(/^frames: /);
+		expect(pin?.disposition).toBe("covered");
 	});
 });
 

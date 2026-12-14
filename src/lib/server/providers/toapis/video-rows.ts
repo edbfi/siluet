@@ -9,6 +9,7 @@ import {
 import { toapisVideoRows } from "../../../shared/media-catalog/toapis-video-rows";
 import { geminiContracts } from "./video/gemini-omni";
 import { grokContracts } from "./video/grok";
+import { hailuoContracts } from "./video/hailuo";
 import { happyhorseContracts } from "./video/happyhorse";
 import { klingContracts } from "./video/kling";
 import { h3Contracts } from "./video/minimax-h3";
@@ -23,6 +24,7 @@ const textContracts = new Map(
 		...viduContracts,
 		...geminiContracts,
 		...happyhorseContracts,
+		...hailuoContracts,
 		...h3Contracts,
 		...grokContracts,
 		...wanContracts,

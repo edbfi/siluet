@@ -333,6 +333,12 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	 * or dropped note leaves the row Review-only.
 	 */
 	readonly countNote?: { readonly page: string; readonly statusGuide: string } | null;
+	/** A reviewed tier refusal bound independently of container evidence. */
+	readonly refusedTier?: {
+		readonly record: string;
+		readonly page: string;
+		readonly statusGuide: string;
+	};
 	/**
 	 * A ToAPIs video page silent on its container: the record, page and status guide digests its
 	 * reviewed container note binds (decision rule 3), or null where the note was dropped. A stale or

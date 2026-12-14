@@ -29,6 +29,7 @@ import type { TextFrameIssuer } from "../../providers/poyo/text-frame-qualificat
 import { wanGuidanceMaker, wanGuidancePins } from "../../providers/poyo/wan-guidance";
 import { containerNoteProblem } from "../../providers/toapis/container-notes";
 import { countNoteProblem } from "../../providers/toapis/count-notes";
+import { hailuoEvidenceProblem } from "../../providers/toapis/video/hailuo";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { PromptClaims } from "../prompts/claims";
 import { fieldSnapshot } from "../prompts/snapshot";
@@ -148,6 +149,7 @@ export async function createDerivedVideoQueue(
 			// so does a container note bound to a stale record or digest (rule 3).
 			countNoteProblem(row),
 			containerNoteProblem(row),
+			hailuoEvidenceProblem(row),
 			closedAbsentProblem(row.d4, filteringFields[row.key.provider], input),
 			line ? (line.queues ? null : line.text) : record ? null : poyoAccessMessage,
 		].filter((s): s is string => !!s);

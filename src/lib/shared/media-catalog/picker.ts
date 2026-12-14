@@ -55,31 +55,7 @@ export const queuedVideoChoices: readonly ReviewOnlyRow[] = [
 	...queueVideoRows,
 	...toapisVideoChoices,
 ];
-/**
- * ToAPIs text-to-video keys held after a paid check settled their container (G11a), each with its
- * first missing fact. The two Hailuo pages give no frame size.
- */
-const toapisHeldVideoRows: readonly ReviewOnlyRow[] = [
-	{
-		provider: "toapis",
-		model: "MiniMax-Hailuo-02",
-		media: "video",
-		operations: ["text-to-video"],
-		reason: "ToAPIs does not document this model's video frame size",
-	},
-	{
-		provider: "toapis",
-		model: "MiniMax-Hailuo-2.3",
-		media: "video",
-		operations: ["text-to-video"],
-		reason: "ToAPIs does not document this model's video frame size",
-	},
-];
-/** Derived video rows that only Review: Poyo.ai's, then ToAPIs' held text keys. */
-export const reviewOnlyVideoRows: readonly ReviewOnlyRow[] = [
-	...groups.reviewOnlyVideoRows,
-	...toapisHeldVideoRows,
-];
+export const reviewOnlyVideoRows = groups.reviewOnlyVideoRows;
 export {
 	parsePickerToken,
 	pickerToken,

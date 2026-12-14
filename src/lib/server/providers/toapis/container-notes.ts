@@ -56,7 +56,7 @@ export type ContainerRecord = {
  * too (rule 6). The `wan2.6`, `kling-4.0` and `kling-4.0-flash` records keep the `outcome: "other"`
  * they recorded under the earlier submit rule; rule 7 adopts each through its note, which binds it
  * only while it passes rule 3 and rule 7. `MiniMax-Hailuo-02` settled MP4 on its owner-approved
- * retry of 2026-12-10; its refused first attempt is kept as evidence and binds nothing.
+ * retry of 2026-12-10; its refused first attempt binds only the held tier in video/hailuo.ts.
  */
 export const containerRecords: readonly ContainerRecord[] = [
 	standard,
@@ -186,7 +186,7 @@ export const containerNotes: readonly ContainerNote[] = [
 		"a0ee85c6dd0441bd1d06a4f7996aa8ff24bf4fff2731d70ee61d792016320ba6",
 		"6d7f96c2c8f3f757532594ec194f149438f6e24a2e3db157c99f5346bb14a093",
 	),
-	// Settles the container only: the page states no ratio or output size, so frames still hold it.
+	// Neither Hailuo check establishes a ratio or output dimensions for other clips.
 	checked(
 		"MiniMax-Hailuo-2.3",
 		"810474129eda42d452b540892eee2306cfa3f5235fa61ecbfe32c363c48a192e",
@@ -276,8 +276,7 @@ export const containerNotes: readonly ContainerNote[] = [
 		},
 	),
 	// The owner-approved retry of 2026-12-10 ran under the page and guide the refused first attempt
-	// did, which still hashed that day. Like Hailuo 2.3 it settles the container only: the page
-	// states no ratio or output size, so frames still hold the text key.
+	// did, which still hashed that day.
 	checked(
 		"MiniMax-Hailuo-02",
 		"4c9cd4ddf60f4dd208a488421013257a0a7c525cbd9855c692cf6659667ca2a0",

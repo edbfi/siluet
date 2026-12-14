@@ -6,6 +6,8 @@ import { toapisVideoPage } from "./disclosures";
  */
 export const h3MaxExpansionDisclosure =
 	"ToAPIs rewrites this model's prompt before generation (its default “balanced” expansion), and can reject the rewritten prompt even when yours passed review. Siluet does not change the expansion mode.";
+const hailuoDefaults =
+	"Siluet omits metadata. ToAPIs turns prompt optimization (prompt_optimizer) on by default and leaves fast_pretreatment and aigc_watermark off. The paid checks sent those defaults explicitly and omitted disable_nsfw.";
 const ownCheck = "Siluet tested this model only with one paid check of its file format.";
 /** A legacy Kling ID's own check settled its reply as well as its file format (rule 6). */
 const ownReplyCheck =
@@ -70,6 +72,20 @@ export const admittedText: Readonly<
 		page: `${toapisVideoPage}/seedance-2-5-ext/generation`,
 		title: "seedance-2.5-ext API reference",
 		representative: "seedance-2-ext",
+	},
+	"MiniMax-Hailuo-02": {
+		page: `${toapisVideoPage}/minimax-hailuo/generation`,
+		title: "MiniMax Hailuo 02 API reference",
+		representative: null,
+		verifiedFor: "text-to-video with duration and resolution tiers in offline fixtures",
+		outputNote: hailuoDefaults,
+	},
+	"MiniMax-Hailuo-2.3": {
+		page: `${toapisVideoPage}/minimax-hailuo-2.3/generation`,
+		title: "MiniMax Hailuo 2.3 API reference",
+		representative: "MiniMax-Hailuo-02",
+		ownCheck,
+		outputNote: hailuoDefaults,
 	},
 	"wan2.6": {
 		page: `${toapisVideoPage}/wan2.6/generation`,

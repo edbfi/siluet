@@ -1,0 +1,78 @@
+import { expect, test } from "bun:test";
+import { hailuo02Key, hailuo23Key } from "../../../../shared/media-catalog/hailuo";
+import {
+	buildToapisDerivedVideoBody,
+	chooseVideoOption,
+	createDerivedVideoDraft,
+	selectableValue,
+	validateDerivedVideoDraft,
+} from "../../../../shared/video-studio/derived-video";
+import { toapisVideoQueueRowFor } from "../video-rows";
+import { hailuoEvidenceProblem } from "./hailuo";
+
+const prompt = "A paper boat [Push in]";
+const pairs = {
+	"MiniMax-Hailuo-02": ["6/768P", "6/1080P", "10/512P", "10/768P"],
+	"MiniMax-Hailuo-2.3": ["6/768P", "6/1080P", "10/768P"],
+};
+
+test.each(Object.entries(pairs))(
+	"%s offers exactly its reviewed text tiers without a ratio",
+	(model, expected) => {
+		const key = {
+			provider: "toapis",
+			route: "POST /v1/videos/generations",
+			operation: "text-to-video",
+			model,
+		} as const;
+		const row = toapisVideoQueueRowFor(key);
+		if (!row) throw new Error("Missing Hailuo text row");
+		const draft = createDerivedVideoDraft(row, `  ${prompt}  `);
+		expect(draft.options).toEqual({ duration: 6, resolution: "1080P" });
+		for (const duration of [6, 8, 10, "6"]) {
+			for (const resolution of ["512P", "768P", "1080P", "768p"]) {
+				const options = { duration, resolution };
+				const valid = validateDerivedVideoDraft(row, { ...draft, options });
+				expect(valid.ok).toBe(
+					typeof duration === "number" && expected.includes(`${duration}/${resolution}`),
+				);
+				if (valid.ok) {
+					const expectedBody = { model, prompt, ...options, disable_nsfw: false };
+					expect(buildToapisDerivedVideoBody(row, valid.draft)).toEqual(expectedBody);
+				}
+			}
+		}
+		const ten = chooseVideoOption(row, draft.options, "duration", 10);
+		expect(ten.options).toEqual({ duration: 10, resolution: "768P" });
+		expect(selectableValue(row, ten.options, "resolution", "1080P")).toBe(false);
+		if (model === "MiniMax-Hailuo-02") {
+			expect(selectableValue(row, draft.options, "resolution", "512P")).toBe(false);
+			const low = chooseVideoOption(row, ten.options, "resolution", "512P");
+			expect(low.options).toEqual({ duration: 10, resolution: "512P" });
+			expect(chooseVideoOption(row, low.options, "duration", 6).options).toEqual({
+				duration: 6,
+				resolution: "768P",
+			});
+		}
+		for (const n of [0, 2000, 2001])
+			expect(validateDerivedVideoDraft(row, { ...draft, prompt: "🐳".repeat(n) }).ok).toBe(
+				n === 2000,
+			);
+		for (const operation of ["first-frame-to-video", "first-and-last-frame-to-video"] as const)
+			expect(toapisVideoQueueRowFor({ ...key, operation })).toBeUndefined();
+	},
+);
+
+test("the 512P refusal applies only to Hailuo 02", () => {
+	const note = toapisVideoQueueRowFor(hailuo02Key)?.refusedTier;
+	const row = toapisVideoQueueRowFor(hailuo23Key);
+	if (!note || !row) throw Error("Missing Hailuo evidence");
+	expect(hailuoEvidenceProblem(row)).toBeNull();
+	expect(hailuoEvidenceProblem({ ...row, refusedTier: note })).not.toBeNull();
+});
+
+test("Hailuo 2.3 Fast has no text operation", () => {
+	expect(
+		toapisVideoQueueRowFor({ ...hailuo23Key, model: "MiniMax-Hailuo-2.3-Fast" }),
+	).toBeUndefined();
+});
