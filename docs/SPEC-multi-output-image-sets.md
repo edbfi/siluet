@@ -161,7 +161,7 @@ Every slice runs the D2 fixtures, which are listed in the Kling spec. Each slice
 
 | Slice | Scope | Δ tag-blocking |
 | --- | --- | --- |
-| **T1** | Record ToAPIs `doubao-seedream-5-0-pro` `sequential-image-set` as provider unsupported, with page evidence. `verdictItem` gains a per-verdict reason in place of its fixed "ToAPIs retired the ID" (`coverage.ts:763`). Data only, no journey. | −1 A |
+| **T1** | Record ToAPIs `doubao-seedream-5-0-pro` `sequential-image-set` as provider unsupported, with page evidence. [`verdictItem`](../scripts/media-catalog/coverage/operations.ts) reports the reason recorded for each verdict. Data only, no journey. | −1 A |
 | **S1** | The generalized set: contract v2, `v3` schema, member outcomes, recovery, read cache, Gallery and Jobs UI, the `n`-aware price rule with the reference formula, and Images. Representative: `ideogram-v4.6` and `-edit`, n 1–8, "At most C credits". The Kling pair journey must keep passing. | −2 C |
 | **S2** | Per-image rows with documented maxima: `flux-3-klein`(+edit) on the shipped per-image rate, `grok-imagine-image-2.0` text and edit with the reference formula, `ideogram-v4.5`(+edit) | −6 C |
 | **S3** | `kling-4.0-image` text and edit, n 1–9 on the 8K profile, plus the n = 10 rule; serial 8K members are measured in `budget.qualification.test.ts` | −2 C |
@@ -169,14 +169,16 @@ Every slice runs the D2 fixtures, which are listed in the Kling spec. Each slice
 | **S5** | `seedream-4`(+edit) with the combined rule; `seedream-4.5`(+edit) at 1–6; `seedream-5.0-lite`(+edit) at 1–15 with the 10 + 15 fixture | −2 C (4.5 and 5.0 Lite keep their custom-size C) |
 | **S6** | `kling-o1-image-edit`, `kling-o3-image`(+edit) | −3 C |
 | **S7** | `wan-2.7-image` and `-pro`, text and edit | −4 C |
-| **S8** | No-maximum rows: `flux-dev` (text, edit), `flux-schnell`, `grok-imagine-image-quality` (text, edit). Each offers n = 1 and lists 2 and above as [listed gap 3](SPEC-catalog-engine.md#the-tag-blocking-count), a value left out because no bound is documented; the optional [paid checks](#paid-checks) can widen a text row to 1–5. `coverage.ts` learns to list a queued operation's count tail as gap 3; today it lists only operations that cannot queue (`coverage.ts:1264–1305`). | −5 C, whether or not the probes run; a text row stays C if its probe states a maximum above 15 |
+| **S8** | No-maximum rows: `flux-dev` (text, edit), `flux-schnell`, `grok-imagine-image-quality` (text, edit). Each offers n = 1 and lists 2 and above as [listed gap 3](SPEC-catalog-engine.md#the-tag-blocking-count), a value left out because no bound is documented; the optional [paid checks](#paid-checks) can widen a text row to 1–5. [Coverage classification](../scripts/media-catalog/coverage/tags.ts) lists the unbounded count values as gap 3 once the family qualifies multiple outputs. | −5 C, whether or not the probes run; a text row stays C if its probe states a maximum above 15 |
 | **S9** | Kling series completion: n 2–10, every size, 4K and 8K with G13b extended to the series, and reference-driven series from 1–10 URLs or local files. G16 preselects 8K at 1:1 for new drafts, and G15 matches a local reference 1 as on the `kling-4.0-image` edit. Both quote unknown under the series rate rule. Elements stay with their own family. | −1 C |
 | **T2** | ToAPIs "more than one output", with D2 fixtures on `minimax-h3-image` text-to-image: H3 Image n 1–10 with positions and `failed_images`, and Flare/Sunburst official 2.6 n 1–4 (text and edit each). The six Seedream text and edit `n` obligations turn from B to C, and a test asserts that coverage counts them while held. *Note (2026-12-10):* so do `kling-image-4.0`'s two, opened to 1–9 on 2026-12-09; the one-output default then offers them (below). | −1 B, +6 C (net +5); measured −1 B, +8 C (net +7) |
 | **T3** | ToAPIs Seedream 4.0, 4.5 and 5.0 `sequential-image-set`; pins `n` to 1 on their text and edit, which clears the six T2 obligations | −3 A, −6 C (net −9); measured 574 → 565 |
 
 S1 comes first. S2–S9 and T2 depend only on S1, and T3 depends on T2; land T3 straight after T2 so the +5 is short-lived. T1 is independent. The total is −36 whether or not S8's probes run, less one for each text row whose probe states a maximum above 15. The count peaks 5 above its pre-T2 value between T2 and T3. *Note (2026-12-10):* T2 adds +8 C, not +6, because ToAPIs `kling-image-4.0` opened `n` to 1–9 on 2026-12-09. Those two items stay C until the separate count-defaults change, so T3 still clears six and the peak is 7. *Note (2026-12-10):* that change offers `kling-image-4.0` text and edit 1–9 from 1, on the T2 machinery: top-level `n`, delivery order (the page states no position or `failed_images`), and Review's refund line from its per-delivered-image settlement (`generation.md:98`). The price above one image stays unknown, with no local estimate. Tag-blocking 560 → 558 (C −2).
 
-**Paid checks.** Recorded Poyo.ai spend is at least 100 credits: two 50-credit H3 Max generations (`tasks/todo.md:51`, 2026-11-24; [release clips](decisions.md#release-clips), 2026-12-06). The [docs-first](decisions.md#docs-first) cap is 2,000 credits per provider since 2026-12-09 (500 before). Put any probe in the grouped plan first, and before each call total the recorded and provisional spend again and give the owner a heads-up. The probes are optional: S8 clears without them, and each one lets creators choose 1–5 on its text row. Run at least `flux-schnell`. Each probe asks for n = 5 on a text-to-image operation. The Flux probes send `1024x1024`, a custom value under the pattern `^\d+x\d+$` that the pinned catalog gives both rows ("Custom WIDTHxHEIGHT values are supported") rather than a documented size, so the published formula fixes the charge:
+### Paid checks
+
+Recorded Poyo.ai spend is at least 100 credits: two 50-credit H3 Max generations (`tasks/todo.md:51`, 2026-11-24; [release clips](decisions.md#release-clips), 2026-12-06). The [docs-first](decisions.md#docs-first) cap is 2,000 credits per provider since 2026-12-09 (500 before). Put any probe in the grouped plan first, and before each call total the recorded and provisional spend again and give the owner a heads-up. S8 clears without paid probes. If you run any, start with `flux-schnell`. Widen each text row only when its result meets the criteria below. Each probe asks for n = 5 on a text-to-image operation. The Flux probes send `1024x1024`, a custom value under the pattern `^\d+x\d+$` that the pinned catalog gives both rows ("Custom WIDTHxHEIGHT values are supported") rather than a documented size, so the published formula fixes the charge:
 
 1. `flux-schnell` text-to-image first: 1.048576 MP × 5 × 0.48 ≈ 2.52 credits.
 2. `flux-dev` text-to-image: 1.048576 × 5 × 4 ≈ 20.97 credits.
@@ -192,7 +194,9 @@ Each probe has one disposition:
 
 Stop probing an operation once it has a recorded disposition.
 
-**Checks.** For each slice, run:
+### Checks
+
+Run these checks for each slice.
 
 - the focused adapter, queue, `gallery/image-set`, `auto-save`, `gallery`, `budget` and `budget.qualification` tests
 - `bun run --bun build`
