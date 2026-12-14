@@ -1,5 +1,6 @@
 import { seedreamEligibilityNote } from "../../../../../../shared/image-studio/seedream-options";
 import { d4Wording } from "../../../../../../shared/media-catalog/filtering";
+import { isH3Frame } from "../../../../../../shared/media-catalog/h3-frames";
 import { isHappyHorseReference } from "../../../../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../../../../shared/media-catalog/happywan";
 import { isMagiKey } from "../../../../../../shared/media-catalog/magi";
@@ -15,6 +16,7 @@ import { admittedVideoWording } from "./admission";
 import { happyHorseReferenceWording } from "./happyhorse";
 import { happyWanWording } from "./happywan";
 import { magiWording } from "./magi";
+import { h3FrameWording } from "./minimax-h3";
 import { museWording } from "./muse";
 import {
 	miniFrameStatement,
@@ -28,6 +30,7 @@ export function toapisWording(
 	input?: Readonly<Record<string, unknown>>,
 	frame?: CheckedFrame,
 ): DerivedVideoWording {
+	if (isH3Frame(row.key)) return h3FrameWording(row, input);
 	if (isHappyHorseReference(row.key)) return happyHorseReferenceWording(row, input);
 	if (isHappyWanKey(row.key)) return happyWanWording(row, input);
 	if (isMagiKey(row.key)) return magiWording(row, input);

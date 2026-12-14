@@ -375,11 +375,10 @@ const serverOnly = [
 ];
 
 /**
- * ToAPIs' page descriptors, their registry and rules (G10a D2): every module in `toapis/` but
+ * ToAPIs' video composers, page descriptors and rules (G10a D2): every module in `toapis/` but
  * released Seedream 5.5's, which the shipped composer reads for its formats.
  */
-const toapisDescriptor =
-	/(src\/lib\/shared\/media-catalog\/toapis\/(?!seedream-5\.5\.ts$)[^/]+\.ts)$/;
+const toapisDescriptor = /(src\/lib\/shared\/media-catalog\/toapis\/(?!seedream-5\.5\.ts$).+\.ts)$/;
 
 /**
  * Panda's style runtime. The build transform resolves each css() and recipe call to class names,

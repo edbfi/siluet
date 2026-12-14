@@ -7,6 +7,7 @@ import { miniTextKey } from "./toapis-mini";
 import {
 	extTextKey,
 	grokTextKey,
+	h3TextKey,
 	happyHorseReferences,
 	happyhorseTextKey,
 	klingV3TextKey,
@@ -149,6 +150,15 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 					...(operation === "text-to-video" ? [] : ["frames"]),
 				],
 				profile: "toapis-happywan",
+				evidence: { d4: "declared" },
+			}) as const,
+	),
+	...frameOperations.map(
+		(operation) =>
+			({
+				key: { ...h3TextKey, operation },
+				classes: ["frames", "enum", "integer", "boolean", "optional seed"],
+				profile: "toapis-h3-frames",
 				evidence: { d4: "declared" },
 			}) as const,
 	),

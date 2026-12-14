@@ -2,6 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { lstat, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DeliveryStopped } from "../gallery/download";
 import { downloadVideo } from "./download";
 import { UnsupportedVideoError } from "./errors";
 import { videoByteLimit } from "./limits";
@@ -70,6 +71,29 @@ test("only pre-body availability failures can use a second delivery URL", async 
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
+});
+
+test("expiry during fallback address resolution stops the request", async () => {
+	let now = 0;
+	const requests: string[] = [];
+	const work = downloadVideo(
+		{ ...source, fallback: "https://cdn.example.net/fallback" },
+		join(tmpdir(), crypto.randomUUID()),
+		{
+			resolve: async () => {
+				now = 1000;
+				return "93.184.216.34";
+			},
+			request: async (url) => {
+				requests.push(url.pathname);
+				return new Response(null, { status: 404 });
+			},
+		},
+		undefined,
+		async () => now >= 1000,
+	);
+	await expect(work).rejects.toThrow(DeliveryStopped);
+	expect(requests).toEqual(["/primary"]);
 });
 
 test("a primary body can finish after its header deadline within the total budget", async () => {

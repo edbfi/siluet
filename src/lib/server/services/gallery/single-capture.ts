@@ -47,6 +47,7 @@ export function singleCaptures(
 		signal: AbortSignal;
 		transport: Transport;
 		storage: ReturnType<typeof galleryStorage>;
+		videoStopped: (id: string, attempt: string, linkExpiry?: number) => Promise<boolean>;
 		videoProfile: (job: ImageJob) => Promise<VideoProfile>;
 		verification: ReturnType<typeof createSlots>;
 		verify: typeof verifyImage;
@@ -141,7 +142,7 @@ export function singleCaptures(
 		async transfer(
 			job: ImageJob,
 			attempt: string,
-			delivery: VideoDelivery,
+			delivery: VideoDelivery & { expiresAt?: number },
 			transferSignal: AbortSignal,
 			member?: { position: number; previousRevision?: string },
 		) {
@@ -169,7 +170,14 @@ export function singleCaptures(
 						},
 					}
 				: options.transport;
-			const file = await captureOriginal(installation, source, transport, transferSignal, limits);
+			const file = await captureOriginal(
+				installation,
+				source,
+				transport,
+				transferSignal,
+				limits,
+				video ? () => options.videoStopped(job.id, attempt, delivery.expiresAt) : undefined,
+			);
 			return originals.publish(
 				{
 					jobId: job.id,

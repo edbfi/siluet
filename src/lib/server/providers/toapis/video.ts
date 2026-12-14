@@ -192,7 +192,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			}: {
 				container?: boolean;
 				flashEdit?: boolean;
-				strictMp4?: "primary" | "allow-fallback";
+				strictMp4?: "primary" | "allow-fallback" | "retry-missing-primary";
 			} = {},
 		): Promise<Observation> {
 			const id = taskId ?? business;
@@ -238,7 +238,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			const unsupportedVideoResult =
 				completed &&
 				(strictEdit || strictMp4
-					? !item || !resultUrl || heldFormat(item)
+					? !item || heldFormat(item) || (!resultUrl && strictMp4 !== "retry-missing-primary")
 					: media != null &&
 						(!isRecord(media) ||
 							(media.type != null && media.type !== "video") ||
@@ -276,7 +276,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				expiresAt: expiry(result.expires_at),
 				resultUrl: unsupportedVideoResult ? null : resultUrl,
 				fallback:
-					strictMp4 !== "primary" && !unsupportedVideoResult && item
+					strictMp4 !== "primary" && !unsupportedVideoResult && item && (!strictMp4 || resultUrl)
 						? imageResultUrl(item.fallback_url)
 						: null,
 				...limits,

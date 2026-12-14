@@ -1,5 +1,6 @@
 import { parseReferenceUrl } from "../../../../shared/image-studio/references";
 import { redactPrompt } from "../../../../shared/image-studio/review";
+import { isH3Frame } from "../../../../shared/media-catalog/h3-frames";
 import { isMagiKey } from "../../../../shared/media-catalog/magi";
 import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
 import { poyoFrameLabels, poyoFrameLabelsFor } from "../../../../shared/video-studio/poyo-frames";
@@ -56,7 +57,9 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 				? redacted(body, row)
 				: {
 						...body,
-						...(body.prompt !== undefined && { prompt: redactPrompt(body.prompt) }),
+						...(body.prompt !== undefined && {
+							prompt: isH3Frame(row.key) ? "[Prompt hidden]" : redactPrompt(body.prompt),
+						}),
 						...(body.metadata && {
 							metadata: { negative_prompt: redactPrompt(body.metadata.negative_prompt) },
 						}),

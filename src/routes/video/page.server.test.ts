@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { magiCandidates } from "#lib/server/providers/toapis/video/magi.ts";
+import { h3FrameCandidates } from "#lib/server/providers/toapis/video/minimax-h3.ts";
 import { videoPrefill } from "#lib/server/services/prompts/video-prefill.ts";
 import { queuedVideoChoices, reviewOnlyVideoRows } from "#lib/shared/media-catalog/picker.ts";
 import { releasedVideoOperations } from "#lib/shared/media-catalog/registry.ts";
@@ -54,7 +55,18 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 		...expandVideoComposerRows(data.poyoVideoComposer as TabulatedVideoComposer),
 		...expandToapisVideoComposerRows(data.toapisVideoComposer as TabulatedVideoComposer),
 	];
-	expect(rows).toHaveLength(143);
+	expect(rows).toHaveLength(151);
+	expect(data.frameHints).toMatchObject({
+		followingNote: "ToAPIs automatically follows the input shape.",
+	});
+	const automatic = rows.filter(
+		({ key, frames }) => key.provider === "toapis" && key.model.startsWith("MiniMax-H3") && frames,
+	);
+	expect(automatic).toHaveLength(8);
+	for (const row of automatic) {
+		expect(row.following).toBeTrue();
+		expect(row.fields.some(({ wire }) => wire === "aspect_ratio")).toBeFalse();
+	}
 	expect(
 		rows
 			.filter(({ key }) => key.provider === "toapis" && key.model === "magi-2")
@@ -188,5 +200,49 @@ test("stale HappyHorse reference evidence keeps text available and retires refer
 		});
 	} finally {
 		pin.sha256 = original;
+	}
+});
+
+test("H3 holds the affected modes per model and keeps text and unaffected prefill available", async () => {
+	const locals = { studio: { cleaning: { read: async () => null } } };
+	const selected = h3FrameCandidates[0];
+	const { key, followingNote } = selected;
+	const url = new URL(`http://localhost/video?model=toapis:${key.model}`);
+	const page = followingNote.page;
+	const catalog = sources.pages.catalog.sha256;
+	try {
+		Object.assign(followingNote, { page: "0".repeat(64) });
+		const data = (await load({ locals, url } as never)) as Record<string, unknown>;
+		expect(data.operationHolds).toEqual([
+			expect.objectContaining({ model: key.model, operations: [key.operation] }),
+		]);
+		expect(data.initialDerived).toMatchObject({ model: key.model, operation: "text-to-video" });
+		for (const candidate of h3FrameCandidates) {
+			const { provider, model, operation } = candidate.key;
+			const result = videoPrefill(
+				{ v: 1, provider, model, operation, options: {}, text: {} },
+				"Pier",
+			);
+			if (candidate === selected) {
+				expect(result).not.toHaveProperty("derived");
+				expect(result.message).toContain("on hold");
+			} else expect(result).toHaveProperty("derived", candidate.key);
+		}
+		sources.pages.catalog.sha256 = "0".repeat(64);
+		const shared = (await load({ locals, url } as never)) as Record<string, unknown>;
+		for (const {
+			key: { model },
+		} of h3FrameCandidates) {
+			expect(shared.operationHolds).toContainEqual(
+				expect.objectContaining({
+					model,
+					operations: ["first-frame-to-video", "first-and-last-frame-to-video"],
+				}),
+			);
+			expect(shared.queueVideoModels).toContainEqual({ provider: "toapis", model });
+		}
+	} finally {
+		Object.assign(followingNote, { page });
+		sources.pages.catalog.sha256 = catalog;
 	}
 });

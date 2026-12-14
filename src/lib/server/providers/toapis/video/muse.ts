@@ -2,13 +2,14 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import sources from "../../../../../../scripts/media-catalog/sources/toapis-pages.json";
 import { canonicalJson } from "../../../../shared/media-catalog/canonical";
-import { museCombinedMiB, museComposers, museRatios } from "../../../../shared/media-catalog/muse";
+import { museCombinedMiB } from "../../../../shared/media-catalog/muse";
 import {
 	type QueueKey,
 	type RecordedVideoField,
 	sameQueueKey,
 	type VideoQueueRow,
 } from "../../../../shared/media-catalog/queue-row";
+import { museComposers, museRatios } from "../../../../shared/media-catalog/toapis/video/muse";
 import { rectangular } from "../../../../shared/video-studio/cells";
 import {
 	buildToapisDerivedVideoBody,

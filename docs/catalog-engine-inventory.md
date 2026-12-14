@@ -3,11 +3,11 @@
 Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27, to `31c3c39` on 2026-12-09, to `c7d4ccd` on 2026-12-10 and to `ecfa180` on 2026-12-12, with its OpenAPI specs re-read on 2026-12-14) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
-Expanded keys: 749, of which Poyo.ai 373 (17 verified) and ToAPIs 376 (30 verified). Engine slices hold 493, Phase 3 193 and evidence questions 63. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
+Expanded keys: 749, of which Poyo.ai 373 (17 verified) and ToAPIs 376 (32 verified). Engine slices hold 493, Phase 3 193 and evidence questions 63. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 47, contract-covered 251, pending 352, unsupported 20, unknown 79. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3285 (Poyo.ai 2155, ToAPIs 1130); verified 211, contract-covered 1090, pending 1376, unsupported 0, unknown 608. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 49, contract-covered 257, pending 344, unsupported 20, unknown 79. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3325 (Poyo.ai 2155, ToAPIs 1170); verified 217, contract-covered 1112, pending 1382, unsupported 0, unknown 614. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
-**Tag-blocking count: 607.** It counts operations, not options: Blocking operations (A) 387; untested classes (B) 11; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 107; operations that can queue with output Gallery cannot save yet (D) 102; items a guard catches (E) 0.
+**Tag-blocking count: 603.** It counts operations, not options: Blocking operations (A) 379; untested classes (B) 11; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 107; operations that can queue with output Gallery cannot save yet (D) 106; items a guard catches (E) 0.
 
 Untested classes: Poyo.ai image: oneOf, elements, anyOf, nested object; Poyo.ai video: reference audio, frames beside references, elements, more than 10 references; ToAPIs image: number; ToAPIs video: number, nested object. Local-file kinds: none.
 
@@ -40,8 +40,8 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-ecommerce-image` | 1 |  |
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-webpage-image` | 1 |  |
 | G11a | ToAPIs | `text-to-video` | 47 | 11 |
-| G11b | ToAPIs | `first-frame-to-video` | 46 | 3 |
-| G11b | ToAPIs | `first-and-last-frame-to-video` | 29 | 4 |
+| G11b | ToAPIs | `first-frame-to-video` | 46 | 4 |
+| G11b | ToAPIs | `first-and-last-frame-to-video` | 29 | 5 |
 | G11b | ToAPIs | `image-to-video` | 1 |  |
 | G11c | ToAPIs | `image-reference-to-video` | 23 | 2 |
 | G11c | ToAPIs | `video-reference-to-video` | 9 | 1 |
@@ -201,18 +201,18 @@ The Starting and Ending frame dispositions follow each documented G11b operation
 | `magi-2` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | Queue | Held |
 | `magi-2` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | Queue | Held |
 | `magi-2` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | Queue | Held |
-| `MiniMax-H3` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
-| `MiniMax-H3` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
-| `MiniMax-H3` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
-| `MiniMax-H3-Highspeed` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
-| `MiniMax-H3-Highspeed` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
-| `MiniMax-H3-Highspeed` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
-| `MiniMax-H3-Lite` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
-| `MiniMax-H3-Lite` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
-| `MiniMax-H3-Lite` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
-| `MiniMax-H3-Max` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
-| `MiniMax-H3-Max` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
-| `MiniMax-H3-Max` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `MiniMax-H3` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | Queue | Held |
+| `MiniMax-H3` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | Queue | Held |
+| `MiniMax-H3` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | Queue | Held |
+| `MiniMax-H3-Highspeed` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | Queue | Held |
+| `MiniMax-H3-Highspeed` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | Queue | Held |
+| `MiniMax-H3-Highspeed` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | Queue | Held |
+| `MiniMax-H3-Lite` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | Queue | Held |
+| `MiniMax-H3-Lite` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | Queue | Held |
+| `MiniMax-H3-Lite` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | Queue | Held |
+| `MiniMax-H3-Max` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | Queue | Held |
+| `MiniMax-H3-Max` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | Queue | Held |
+| `MiniMax-H3-Max` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | Queue | Held |
 | `MiniMax-H3-Max-Turbo` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
 | `MiniMax-H3-Max-Turbo` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
 | `MiniMax-H3-Max-Turbo` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
@@ -696,10 +696,10 @@ Generated by `catalog:coverage` from the derived rows (`poyo-rows.json`) and the
 | Poyo.ai `wan3.0-prime-text-to-video` | `aspect_ratio × resolution`: question 11: 480p × adaptive: no stated frame; `aspect_ratio × resolution`: question 11: 720p × adaptive: no stated frame; `aspect_ratio × resolution`: question 11: 1080p × adaptive: no stated frame |
 | Poyo.ai `wan3.0-reference-to-video` | `reference_file_urls`, `reference_link_urls`: question file and webpage references (accepted types, who fetches): Q · file and webpage references (accepted types, who fetches); `aspect_ratio × resolution`: question 11: 480p × adaptive: no stated frame; `aspect_ratio × resolution`: question 11: 720p × adaptive: no stated frame; `aspect_ratio × resolution`: question 11: 1080p × adaptive: no stated frame |
 | Poyo.ai `wan3.0-text-to-video` | `aspect_ratio × resolution`: question 11: 480p × adaptive: no stated frame; `aspect_ratio × resolution`: question 11: 720p × adaptive: no stated frame; `aspect_ratio × resolution`: question 11: 1080p × adaptive: no stated frame |
-| ToAPIs `MiniMax-H3` | `seed`: question 11: no documented maximum; `resolution × aspect_ratio`: question 11: 2K × 21:9: 2K has no label reading, and ToAPIs states no 2K frame; `resolution × aspect_ratio`: question 11: 2K × 16:9: 2K has no label reading, and ToAPIs states no 2K frame; `resolution × aspect_ratio`: question 11: 2K × 4:3: 2K has no label reading, and ToAPIs states no 2K frame; `resolution × aspect_ratio`: question 11: 2K × 1:1: 2K has no label reading, and ToAPIs states no 2K frame; `resolution × aspect_ratio`: question 11: 2K × 3:4: 2K has no label reading, and ToAPIs states no 2K frame; `resolution × aspect_ratio`: question 11: 2K × 9:16: 2K has no label reading, and ToAPIs states no 2K frame |
+| ToAPIs `MiniMax-H3` | `seed`: question 11: no documented maximum; `resolution × aspect_ratio`: question 11: 2K × 21:9: 2K has no label reading, and ToAPIs states no 2K frame; `resolution × aspect_ratio`: question 11: 2K × 16:9: 2K has no label reading, and ToAPIs states no 2K frame; `resolution × aspect_ratio`: question 11: 2K × 4:3: 2K has no label reading, and ToAPIs states no 2K frame; `resolution × aspect_ratio`: question 11: 2K × 1:1: 2K has no label reading, and ToAPIs states no 2K frame; `resolution × aspect_ratio`: question 11: 2K × 3:4: 2K has no label reading, and ToAPIs states no 2K frame; `resolution × aspect_ratio`: question 11: 2K × 9:16: 2K has no label reading, and ToAPIs states no 2K frame; `resolution`: 2K has no frame bound covering 2:5 to 5:2 within Gallery's limits. |
 | ToAPIs `MiniMax-H3-Highspeed` | `seed`: question 11: no documented maximum |
 | ToAPIs `MiniMax-H3-Lite` | `seed`: question 11: no documented maximum |
-| ToAPIs `MiniMax-H3-Max` | `metadata.extra.prompt_expansion_mode`: uses nested object; `resolution × aspect_ratio`: 1080P × 21:9: 2,520 × 1,080 by label, over Gallery's video frame limits |
+| ToAPIs `MiniMax-H3-Max` | `metadata.extra.prompt_expansion_mode`: uses nested object; `resolution × aspect_ratio`: 1080P × 21:9: 2,520 × 1,080 by label, over Gallery's video frame limits; `resolution`: 1080P has no frame bound covering 2:5 to 5:2 within Gallery's limits. |
 | ToAPIs `MiniMax-Hailuo-02` | `metadata.prompt_optimizer`, `metadata.fast_pretreatment`, `metadata.aigc_watermark`: uses nested object; `resolution × duration`: question 11: ToAPIs refused the 512P, 6 s request with code 2013 and gave no cause. |
 | ToAPIs `MiniMax-Hailuo-2.3` | `metadata.prompt_optimizer`, `metadata.fast_pretreatment`, `metadata.aigc_watermark`: uses nested object |
 | ToAPIs `doubao-seedream-4-0` | `prompt`: question 10: prompt limit not documented; `metadata.resolution`, `size`: question 11: 4K: output size not documented; Review states Gallery's limit; `metadata.optimize_prompt_options`: uses nested object |

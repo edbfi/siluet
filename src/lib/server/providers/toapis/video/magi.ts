@@ -2,13 +2,13 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import sources from "../../../../../../scripts/media-catalog/sources/toapis-pages.json";
 import { canonicalJson } from "../../../../shared/media-catalog/canonical";
-import { magiComposers } from "../../../../shared/media-catalog/magi";
 import {
 	type QueueKey,
 	type RecordedVideoField,
 	sameQueueKey,
 	type VideoQueueRow,
 } from "../../../../shared/media-catalog/queue-row";
+import { magiComposers } from "../../../../shared/media-catalog/toapis/video/magi";
 import type { DerivedVideoDraft } from "../../../../shared/video-studio/derived-video";
 import { errorGuide } from "../error-guide";
 import inventory from "../video-rows-inventory.json";

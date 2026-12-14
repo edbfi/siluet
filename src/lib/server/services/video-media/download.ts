@@ -16,10 +16,11 @@ export async function downloadVideo(
 	path: string,
 	transport = direct,
 	signal?: AbortSignal,
+	stopped?: () => Promise<boolean>,
 ) {
 	const timeout = AbortSignal.timeout(60_000);
 	const budget = signal ? AbortSignal.any([timeout, signal]) : timeout;
-	const response = await deliveryResponse(source, transport, budget);
+	const response = await deliveryResponse(source, transport, budget, undefined, stopped);
 	const length = response.headers.get("content-length");
 	const encoding = response.headers.get("content-encoding");
 	const body = response.body;

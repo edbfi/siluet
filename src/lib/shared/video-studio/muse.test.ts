@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { musePairs } from "../../../../tests/fixtures/video/muse-pairs";
-import { museComposers, museRatios } from "../media-catalog/muse";
+import { museComposers, museRatios } from "../media-catalog/toapis/video/muse";
 import {
 	chooseVideoOption,
 	createDerivedVideoDraft,

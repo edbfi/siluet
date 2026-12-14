@@ -1071,12 +1071,16 @@ const frame = css({
 								hints={isMagiKey(derivedRow.key)
 									? { start: data.frameHints.magiLink, end: data.frameHints.magiLink }
 									: derivedToapisFrames
-										? { start: data.referenceHints.image, end: data.referenceHints.image }
+										? derivedRow.following
+											? { start: data.frameHints.h3Link, end: data.frameHints.h3Link }
+											: { start: data.referenceHints.image, end: data.referenceHints.image }
 										: { start: data.frameHints.poyoFrameHint, end: data.frameHints.poyoFrameHint }}
 								note={isMagiKey(derivedRow.key)
 									? data.frameHints.magiNote
 									: derivedToapisFrames
-										? data.frameHints.miniNote
+										? derivedRow.following
+											? data.frameHints.followingNote
+											: data.frameHints.miniNote
 										: poyoFrameNote(derivedRow)}
 								copies={localCopies}
 								local={!!derivedRow.localFrames}

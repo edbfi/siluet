@@ -11,6 +11,7 @@ import {
 	type KlingOperationEvidence,
 	klingOperationEvidence,
 } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
+import { h3FrameCandidates } from "../../src/lib/server/providers/toapis/video/minimax-h3";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { failingModelPages, imageModelPage, modelPage } from "../../tests/fixtures/poyo-model-page";
 import {
@@ -372,6 +373,22 @@ test("a changed REST page, ToAPIs descriptor page, model list, public catalog or
 		expect(result.findings[0].detail).toContain(
 			baseline.pages.find((page) => page.url === url)?.sha256?.slice(0, 12) as string,
 		);
+	}
+});
+
+test("drift watches the four H3 frame guides at the signed digests", () => {
+	const pages = committedBaseline().pages;
+	const row = h3FrameCandidates[0];
+	for (const [path, pin] of [
+		["videos/minimax-h3/generation.md", row.followingNote.page],
+		["tasks/video-status.md", row.countNote.statusGuide],
+		["errors.md", row.errors],
+		["models.md", row.catalog],
+	] as const) {
+		const watched = pages.filter(
+			(page) => page.url === `https://docs.toapis.com/docs/en/api-reference/${path}`,
+		);
+		expect(watched.map((page) => page.sha256)).toEqual([pin]);
 	}
 });
 

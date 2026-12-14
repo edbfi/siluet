@@ -11,17 +11,16 @@ import { loadSavedVideo, playAfterSeek, playsH264 } from "./saved-video-playback
 import { test } from "./studio-test";
 import { expectVideoOutput } from "./video-output";
 
-const model = "magi-2";
 const key = providerFixtureKeys.restricted;
 const first = "https://first.example.com/start.png?sig=private-first%2B#opening";
 const last = "https://last.example.com/end.jpg?sig=private-last#closing";
 const privateData =
 	/start\.png|end\.jpg|private-first|private-last|secret-result|provider-echo|first\.example|last\.example/;
 
-function clipProvider(bytes: Buffer) {
+function clipProvider(model: string, bytes: Buffer) {
 	const bodies: unknown[] = [];
 	let offline = false;
-	const task = { object: "generation.task", model, id: "magi_clip" };
+	const task = { object: "generation.task", model, id: "frame_clip" };
 	const fixture = startProviderFixtures(async (request, path) => {
 		if (offline) return new Response(null, { status: 503 });
 		if (path === "/toapis/video-models")
@@ -61,8 +60,13 @@ for (const [operation, ratio, mode, frames] of [
 	["text-to-video", "4:3", "Text to video", []],
 	["first-frame-to-video", "1:1", "Animate a still", [first]],
 	["first-and-last-frame-to-video", "3:4", "First and last frame", [first, last]],
+	["first-frame-to-video", null, "Animate a still", [first]],
+	["first-and-last-frame-to-video", null, "First and last frame", [first, last]],
 ] as const) {
-	test(`MAGI-2 ${operation} at ${ratio} ${frames.length === 1 ? "reviews only the starting frame" : "saves and reopens offline"}`, async ({
+	const h3 = ratio === null;
+	const model = h3 ? "MiniMax-H3" : "magi-2";
+	const reviewOnly = !h3 && frames.length === 1;
+	test(`${model} ${operation} at ${ratio ?? "automatic"} ${reviewOnly ? "reviews only the starting frame" : "saves and reopens offline"}`, async ({
 		page,
 		browserName,
 	}) => {
@@ -70,7 +74,7 @@ for (const [operation, ratio, mode, frames] of [
 		const scratch = await createOwnerDirectory("siluet-magi-2-");
 		const directory = join(scratch, "studio");
 		const bytes = h264Aac();
-		const provider = clipProvider(bytes);
+		const provider = clipProvider(model, bytes);
 		const env = { ...provider.env, XDG_CACHE_HOME: join(scratch, "cache") };
 		const external: string[] = [];
 		let server: Awaited<ReturnType<typeof startStudio>> | undefined;
@@ -109,19 +113,33 @@ for (const [operation, ratio, mode, frames] of [
 			await expect(reviewButton).toBeDisabled();
 			await promptField.fill(` ${prompt} `);
 			await expect(
-				page.getByText("ToAPIs lists JPEG, PNG and WebP.", { exact: false }),
+				page.getByText(
+					h3
+						? "ToAPIs accepts JPEG, PNG, WebP, HEIC and HEIF."
+						: "ToAPIs lists JPEG, PNG and WebP.",
+					{ exact: false },
+				),
 			).toHaveCount(frames.length);
 			await expect(page.locator('input[type="file"]')).toHaveCount(0);
-			await expect(page.getByRole("radio", { name: "16:9", exact: true })).toBeChecked();
-			await expect(page.getByRole("radio", { name: "21:9", exact: true })).toBeDisabled();
-			await page.getByRole("radio", { name: ratio, exact: true }).check();
+			if (h3) {
+				await expect(page.getByRole("radio", { name: "16:9", exact: true })).toHaveCount(0);
+				await expect(
+					page.getByText("ToAPIs automatically follows the input shape.", { exact: true }),
+				).toBeVisible();
+			} else {
+				await expect(page.getByRole("radio", { name: "16:9", exact: true })).toBeChecked();
+				await expect(page.getByRole("radio", { name: "21:9", exact: true })).toBeDisabled();
+				await page.getByRole("radio", { name: ratio, exact: true }).check();
+			}
 			await expect(page.getByLabel("Duration (seconds)", { exact: true })).toHaveValue("5");
 			const matchStart =
 				"Match the starting frame to the selected ratio. If the ratios differ, the video may depart from the starting frame.";
 			await expect(
 				page.getByText("ToAPIs does not say whether the selected ratio", { exact: false }),
 			).toHaveCount(0);
-			await expect(page.getByText(matchStart, { exact: true })).toHaveCount(frames.length ? 1 : 0);
+			await expect(page.getByText(matchStart, { exact: true })).toHaveCount(
+				!h3 && frames.length ? 1 : 0,
+			);
 
 			const reviewing = page.waitForResponse("**/video/review");
 			await reviewButton.click();
@@ -145,7 +163,9 @@ for (const [operation, ratio, mode, frames] of [
 					model,
 					operation,
 					prompt: ` ${prompt} `,
-					options: { duration: 5, aspect_ratio: ratio, generate_audio: true },
+					options: h3
+						? { duration: 5, resolution: "768p", watermark: false }
+						: { duration: 5, aspect_ratio: ratio, generate_audio: true },
 					...(frames.length && { frames }),
 				},
 				count: 1,
@@ -170,58 +190,94 @@ for (const [operation, ratio, mode, frames] of [
 			expect(reply.frames).toEqual(labels);
 			expect(JSON.stringify(reply)).not.toMatch(/start\.png|end\.jpg|private-first|private-last/);
 			const panel = page.getByRole("region", { name: "Review", exact: true });
-			await expect(panel).toContainText("MAGI-2 is the offline ToAPIs representative");
-			await expect(panel).toContainText("30 seconds");
-			await expectVideoOutput(panel, `1080p · ${ratio}`);
-			await expect(panel).not.toContainText(
-				/label suggests|dimensions are unknown|does not (state|specify) the dimensions/i,
-			);
-			await expect(panel).toContainText("same billing rules apply to all modes");
-			await expect(panel).toContainText("eligibility for model fallback are unknown");
-			await expect(panel).not.toContainText("enables its fallback");
+			if (h3) {
+				await expectVideoOutput(panel, "768p");
+				for (const text of [
+					"MiniMax-H3 Standard",
+					"ToAPIs automatically follows the input shape",
+					"15 seconds",
+					"64 MiB",
+					"2026-12-14",
+					"82b777c",
+					"api.toapis.com",
+					"1 potentially billable submission",
+				]) {
+					await expect(panel.getByText(text, { exact: false }).first()).toBeVisible();
+				}
+				await expect(panel).not.toContainText(/×|margin|dimensions|starting frame sets/i);
+				await expect(panel).not.toContainText(prompt);
+				if (frames.length === 2) await expect(panel).toContainText("matching shapes");
+			} else {
+				await expect(panel).toContainText("MAGI-2 is the offline ToAPIs representative");
+				await expect(panel).toContainText("30 seconds");
+				await expectVideoOutput(panel, `1080p · ${ratio}`);
+				await expect(panel).not.toContainText(
+					/label suggests|dimensions are unknown|does not (state|specify) the dimensions/i,
+				);
+				await expect(panel).toContainText("same billing rules apply to all modes");
+				await expect(panel).toContainText("eligibility for model fallback are unknown");
+				await expect(panel).not.toContainText("enables its fallback");
+				await expect(panel).toContainText("28e6d67");
+			}
 			await expect(panel).toContainText("If it returns more than one, Siluet saves none.");
-			await expect(panel).toContainText("28e6d67");
 			if (frames.length) {
 				await expect(panel.getByRole("list", { name: "Frames" }).getByRole("listitem")).toHaveText(
 					labels,
 				);
-				await expect(panel).toContainText(matchStart);
+				if (!h3) await expect(panel).toContainText(matchStart);
 			}
-			const outgoing = {
-				model,
-				prompt,
-				video_generation_mode: frames.length ? "first_frame_image_to_video" : "text_to_video",
-				duration: 5,
-				resolution: "1080p",
-				aspect_ratio: ratio,
-				generate_audio: true,
-			};
+			const roles = frames.map((url, i) => ({ url, role: i === 0 ? "first_frame" : "last_frame" }));
+			const outgoing = h3
+				? { model, prompt, duration: 5, resolution: "768p", watermark: false, disable_nsfw: false }
+				: {
+						model,
+						prompt,
+						video_generation_mode: frames.length ? "first_frame_image_to_video" : "text_to_video",
+						duration: 5,
+						resolution: "1080p",
+						aspect_ratio: ratio,
+						generate_audio: true,
+					};
 			expect(reply.preview).toEqual({
 				...outgoing,
 				client_business_id: "[Siluet assigns a correlation ID at Queue]",
-				...(frames.length && { image_urls: ["[Starting frame URL hidden]"] }),
-				...(frames.length === 2 && { last_frame_url: "[Ending frame URL hidden]" }),
+				...(h3
+					? {
+							prompt: "[Prompt hidden]",
+							image_with_roles: roles.map(({ role }, i) => ({ role, url: labels[i] })),
+						}
+					: frames.length && { image_urls: ["[Starting frame URL hidden]"] }),
+				...(!h3 && frames.length === 2 && { last_frame_url: "[Ending frame URL hidden]" }),
 			});
 			const queue = page.getByRole("button", { name: "Queue 1 request" });
 			const risk = panel.getByRole("checkbox", {
 				name: /ToAPIs allows only the fields listed for MAGI-2/,
 			});
 			const total = panel.getByRole("checkbox", { name: "I accept the unknown total charge." });
-			await expect(risk).not.toBeChecked();
-			await expect(total).not.toBeChecked();
-			await total.check();
-			await expect(queue).toBeDisabled();
-			await total.uncheck();
-			await risk.check();
-			await expect(queue).toBeDisabled();
-			await total.check();
+			if (h3) {
+				const consent = panel.getByRole("checkbox", {
+					name: "I accept the unknown price and Gallery Save limitations.",
+				});
+				await expect(consent).not.toBeChecked();
+				await expect(queue).toBeDisabled();
+				await consent.check();
+			} else {
+				await expect(risk).not.toBeChecked();
+				await expect(total).not.toBeChecked();
+				await total.check();
+				await expect(queue).toBeDisabled();
+				await total.uncheck();
+				await risk.check();
+				await expect(queue).toBeDisabled();
+				await total.check();
+			}
 			await expect(queue).toBeEnabled();
 			const accepted = {
 				...input,
 				batch: { ...input.batch, terms: reply.batch.terms, acceptUploadCost: false },
 				token: reply.token,
 				acceptUnknown: true,
-				acknowledgeD4: true,
+				...(!h3 && { acknowledgeD4: true }),
 			};
 			if (operation === "text-to-video") {
 				for (const missing of [{ acceptUnknown: false }, { acknowledgeD4: undefined }]) {
@@ -234,7 +290,7 @@ for (const [operation, ratio, mode, frames] of [
 				}
 			}
 			expect(provider.bodies).toEqual([]);
-			if (frames.length === 1) {
+			if (reviewOnly) {
 				await expect(panel).toContainText("not tested individually");
 				await page.getByRole("radio", { name: "3:4", exact: true }).check();
 				await expect(reviewButton).toBeEnabled();
@@ -260,7 +316,9 @@ for (const [operation, ratio, mode, frames] of [
 			expect(provider.bodies).toEqual([
 				{
 					...outgoing,
-					...(frames.length && { image_urls: [first], last_frame_url: last }),
+					...(h3
+						? { image_with_roles: roles }
+						: frames.length && { image_urls: [first], last_frame_url: last }),
 					client_business_id: `siluet-${jobId}`,
 				},
 			]);
@@ -303,7 +361,7 @@ for (const [operation, ratio, mode, frames] of [
 				),
 			).toEqual([
 				{ path: "/toapis/video-submit", method: "POST", key },
-				{ path: "/toapis/video-status/magi_clip", method: "GET", key },
+				{ path: "/toapis/video-status/frame_clip", method: "GET", key },
 				{ path: "/media/video", method: "GET", key: null },
 			]);
 		} finally {

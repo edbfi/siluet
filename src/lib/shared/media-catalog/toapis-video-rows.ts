@@ -4,9 +4,10 @@ import { frameOperations, operationRoles } from "./frame-roles";
 import { hailuoTextRows } from "./hailuo";
 import { happyHorseReferenceKey } from "./happyhorse";
 import { happyWanComposers } from "./happywan";
-import { magiComposers } from "./magi";
-import { museComposers } from "./muse";
 import type { VideoComposerRow } from "./queue-row";
+import { h3FrameComposers } from "./toapis/video/h3-frames";
+import { magiComposers } from "./toapis/video/magi";
+import { museComposers } from "./toapis/video/muse";
 import { toapisImageLinks } from "./toapis-image-links";
 import { miniSeedLimits, miniTextKey, miniVideoReferenceLimits } from "./toapis-mini";
 
@@ -621,6 +622,7 @@ export const toapisBaseVideoRows = [
 
 export const toapisVideoRows = [
 	...toapisBaseVideoRows,
+	...h3FrameComposers,
 	...happyWanComposers,
 	...museComposers,
 	...magiComposers,

@@ -127,6 +127,12 @@
 			"queue": "one signed text-to-video generation without a business ID, read only by its acknowledged task ID under the submitting key, with disable_nsfw false, unknown-total consent and zero retries",
 			"optionCoverage": "partial"
 		},
+		"toapis-h3-frames": {
+			"addedSinceBaseline": true,
+			"review": "public HTTPS starting and optional ending frames by role and host, automatic framing, unchecked image limits, account and region eligibility, inferred count and MP4, unknown charge and Gallery limits",
+			"queue": "one signed 768p submission with ordered image_with_roles, disable_nsfw false and unknown-total consent, read-only business ID recovery and no resubmission",
+			"optionCoverage": "partial"
+		},
 		"toapis-wan-frames": {
 			"addedSinceBaseline": true,
 			"review": "public HTTPS starting and optional ending links by role and host, optional prompts, explicit ratio and starting-frame uncertainty, eligibility, no lookup, unstated count, unknown charge and Gallery limits",
@@ -4200,7 +4206,27 @@
 					"variant": "Set video_generation_mode for media. First-frame mode takes an optional last_frame_url. References combine images, video and audio, including audio alone (21–27, 141). The “strict flat top-level JSON parameter whitelist” rejects unknown parameters (19); disable_nsfw is absent. Text and public frames require an acknowledged omission. Multimodal requests stay held."
 				},
 				{
-					"ids": ["MiniMax-H3", "MiniMax-H3-Highspeed", "MiniMax-H3-Lite", "MiniMax-H3-Max"],
+					"ids": ["MiniMax-H3"],
+					"media": "video",
+					"route": "POST /v1/videos/generations",
+					"operations": [
+						"text-to-video",
+						"first-frame-to-video",
+						"first-and-last-frame-to-video",
+						"multimodal-reference-to-video"
+					],
+					"contract": "documented",
+					"support": {
+						"first-frame-to-video": "toapis-h3-frames",
+						"first-and-last-frame-to-video": "toapis-h3-frames"
+					},
+					"sources": ["minimax-h3"],
+					"d4": "declared",
+					"variant": "Standard offers 2K and 768p for 4–15 seconds. Public frames queue at 768p with automatic framing. Multimodal references stay held.",
+					"gaps": ["Account and regional eligibility for disable_nsfw=false remains unknown."]
+				},
+				{
+					"ids": ["MiniMax-H3-Highspeed", "MiniMax-H3-Lite", "MiniMax-H3-Max"],
 					"media": "video",
 					"route": "POST /v1/videos/generations",
 					"operations": [
@@ -4212,7 +4238,7 @@
 					"contract": "documented",
 					"sources": ["minimax-h3"],
 					"d4": "declared",
-					"variant": "Standard offers 2K/768p. Highspeed, Lite and Max offer 480P/768P. Max adds 1080P, which rejects watermark=true. Duration is 4–15s except on Max (5–15s). Frames follow the input ratio. Image/video/audio references default to adaptive except on Lite, which requires a specific ratio. Max follows a lone reference image even with an explicit ratio. On Max, setting disable_nsfw=true or omitting it disables prompt expansion.",
+					"variant": "Highspeed, Lite and Max offer 480P/768P. Max adds 1080P, which rejects watermark=true. Duration is 4–15s except on Max (5–15s). Public frames queue at 480P and 768P with automatic framing. Multimodal references stay held. Image/video/audio references default to adaptive except on Lite, which requires a specific ratio. Max follows a lone reference image even with an explicit ratio. On Max, setting disable_nsfw=true or omitting it disables prompt expansion.",
 					"gaps": [
 						"Shared response docs give MiniMax-H3 as an example. Match model to the exact submitted variant ID. The 2026-11-22 listings show all four globally and only standard and Max in China. Account and regional eligibility for disable_nsfw=false remains unknown."
 					]
