@@ -1,4 +1,5 @@
 import type { ReviewGuidance } from "../image-studio/derived-review";
+import type { imageReviewFiltering } from "../image-studio/review-filtering";
 import { expandRows, type Tabulated } from "./projection-tables";
 import { expandQueueRows, type TabulatedQueue } from "./queue-fields-projection";
 import {
@@ -8,6 +9,9 @@ import {
 	sameQueueKey,
 	type ToapisImageRow,
 } from "./queue-row";
+import { type ReleasedImageOperation, releasedImageOperations } from "./registry";
+
+type Filtering = ReturnType<typeof imageReviewFiltering>;
 
 /** Expand guidance alongside the operations it describes, without changing signed rows. */
 export function expandImageComposer(catalog: {
@@ -21,11 +25,28 @@ export function expandImageComposer(catalog: {
 		...expandQueueRows<ToapisImageRow>(catalog.toapisImageComposer),
 		...(catalog.positionedLayer ? [catalog.positionedLayer] : []),
 	];
-	const guidance = expandRows<ReviewGuidance>(catalog.guidance);
-	if (guidance.length !== rows.length) throw new Error("Incomplete Image Review guidance.");
+	// Only the derived rows have Review terms. The final rows carry released filtering.
+	const entries = [...rows, ...releasedImageOperations];
+	const guidance = expandRows<ReviewGuidance & { filtering: Filtering }>(catalog.guidance).map(
+		({ filtering, ...terms }) => ({ filtering, terms }),
+	);
+	if (guidance.length !== entries.length || guidance.some(({ filtering }) => !filtering))
+		throw new Error("Incomplete Image Review guidance.");
 	return {
 		rows,
-		guidanceFor: (key: QueueKey) => guidance[rows.findIndex((row) => sameQueueKey(row.key, key))],
+		filteringFor(key: QueueKey | ReleasedImageOperation["key"]) {
+			const index = entries.findIndex(
+				({ key: current }) =>
+					current.provider === key.provider &&
+					current.model === key.model &&
+					current.operation === key.operation &&
+					current.route === key.route,
+			);
+			if (index < 0) throw new Error("Missing Image Review filtering.");
+			return guidance[index].filtering;
+		},
+		guidanceFor: (key: QueueKey) =>
+			guidance[rows.findIndex((row) => sameQueueKey(row.key, key))]?.terms,
 	};
 }
 
