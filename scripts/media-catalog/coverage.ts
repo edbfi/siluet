@@ -6,6 +6,16 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
 import { c2Key, c2Options } from "../../src/lib/server/providers/poyo/c2-qualification";
+import {
+	firstFrameFramingFor,
+	firstFrameShape,
+} from "../../src/lib/server/providers/poyo/catalog/frames/first-frame";
+import { followingRecord } from "../../src/lib/server/providers/poyo/catalog/frames/input-following";
+import {
+	areaTiers,
+	codecReason,
+	textAutoNotes,
+} from "../../src/lib/server/providers/poyo/catalog/frames/tiers";
 import { undocumentedTiers } from "../../src/lib/server/providers/poyo/catalog/image/tiers";
 import { retiredPoyoVideoPages } from "../../src/lib/server/providers/poyo/retired-video";
 import {
@@ -45,21 +55,13 @@ import {
 	sameCell,
 } from "../../src/lib/shared/video-studio/cells";
 import {
-	firstFrameFramingFor,
-	firstFrameShape,
-} from "../../src/lib/shared/video-studio/first-frame-framing";
-import { fitsLabelFrame } from "../../src/lib/shared/video-studio/frame-limits";
-import { statedShape } from "../../src/lib/shared/video-studio/frame-shape";
-import {
-	areaTiers,
 	cellRatio,
-	codecReason,
-	followingRecord,
 	frameFields,
 	idTier,
 	labelFrame,
-	textAutoNotes,
-} from "../../src/lib/shared/video-studio/frames";
+} from "../../src/lib/shared/video-studio/frame-geometry";
+import { fitsLabelFrame } from "../../src/lib/shared/video-studio/frame-limits";
+import { statedShape } from "../../src/lib/shared/video-studio/frame-shape";
 import { referenceOperations } from "../../src/lib/shared/video-studio/poyo-references";
 import { videoPromptBytes } from "../../src/lib/shared/video-studio/prompt-limit";
 import { wanGuidance } from "../../src/lib/shared/video-studio/wan-guidance";
@@ -1029,27 +1031,32 @@ export const untestedClasses = {
 /** Classify held and omitted cells against Gallery limits, including input-following tiers and
  * automatic ratios. A documented text-mode auto ratio is evaluated at 16:9. */
 export function cellKind(key: Key, held: HeldCell): "C" | "D" {
-	if (held.state === "pending" && (held.envelope || held.reason === codecReason)) return "D";
+	// ToAPIs marks its area holds on the composer's own cells, including MiniMax-H3-Max.
+	const poyo = key.provider === "poyo";
+	if (held.state === "pending" && (held.envelope || (poyo && held.reason === codecReason)))
+		return "D";
 	const { resolution } = held.cell;
 	const rawRatio = cellRatio(held.cell);
 	const tier =
 		typeof resolution === "string" ? resolution.toLowerCase() : idTier(key.model)?.toLowerCase();
 	if (tier === undefined) return "C";
-	const c1 = key.provider === "poyo" ? firstFrameFramingFor(key.model, key.operation) : undefined;
-	if (c1?.source && !firstFrameShape(c1, tier)) return "D";
-	if (followingRecord(key.model, key.operation) && statedShape(tier) === null) return "D";
+	if (poyo) {
+		const c1 = firstFrameFramingFor(key.model, key.operation);
+		if (c1?.source && !firstFrameShape(c1, tier)) return "D";
+		if (followingRecord(key.model, key.operation) && statedShape(tier) === null) return "D";
+	}
 	if (rawRatio === undefined) return "C";
 	let ratio = String(rawRatio);
 	if (
 		ratio.toLowerCase() === "auto" &&
 		key.operation === "text-to-video" &&
-		// The notes quote Poyo.ai's pages; a ToAPIs key with the same model ID reads its own.
-		key.provider === "poyo" &&
+		poyo &&
 		textAutoNotes.some((note) => note.model === key.model)
 	)
 		ratio = "16:9";
 	if (["auto", "adaptive"].includes(ratio.toLowerCase()) && statedShape(tier) === null) return "D";
 	if (
+		poyo &&
 		areaTiers.some(
 			(area) =>
 				area.model === key.model && area.tier.toLowerCase() === tier && area.ratios.includes(ratio),
@@ -1264,7 +1271,8 @@ export function coverage({
 		// Each held cell's kind (C or D), by its item.
 		const cellKinds = new Map<CoverageItem, "C" | "D">();
 		// A G7 key left Review-only only by its frame, Save or output hold is unknown with question 11.
-		const held = row && !key.verified && !eligible ? holds(row, key.operation) : {};
+		const held =
+			key.provider === "poyo" && row && !key.verified && !eligible ? holds(row, key.operation) : {};
 		const hold = firstHold(held);
 		const withoutPath = !!hold && !!row && !countingBlockers(row, key.operation).length;
 		// The slice follows the first hold: an output Gallery cannot save before the frame (G8b).

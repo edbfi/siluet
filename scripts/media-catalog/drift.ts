@@ -25,6 +25,10 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import ledger from "../../docs/media-catalog.v1.json";
+import { frameBounds } from "../../src/lib/server/providers/poyo/catalog/frames/bounds";
+import { explicitRatios } from "../../src/lib/server/providers/poyo/catalog/frames/explicit-ratios";
+import { inputFollowing } from "../../src/lib/server/providers/poyo/catalog/frames/input-following";
+import { statedFrames } from "../../src/lib/server/providers/poyo/catalog/frames/stated-frames";
 import { exampleContainerReviews } from "../../src/lib/server/providers/poyo/example-containers";
 import { poyoLayerEvidence } from "../../src/lib/server/providers/poyo/layer-evidence";
 import { measuredSaves } from "../../src/lib/server/providers/poyo/measured-saves";
@@ -48,12 +52,6 @@ import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { toapisDescriptorPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { seedance25Page } from "../../src/lib/shared/media-catalog/toapis/seedance-2-5";
 import { statusRoute } from "../../src/lib/shared/media-catalog/toapis/status-route";
-import {
-	explicitRatios,
-	frameBounds,
-	inputFollowing,
-	statedFrames,
-} from "../../src/lib/shared/video-studio/frames";
 import { firstFrameSourcePages } from "./first-frame-evidence";
 import { type OutputMode, outputSchemaProblems } from "./output-schema";
 import {

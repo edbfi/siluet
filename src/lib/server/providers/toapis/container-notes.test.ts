@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { filteringFields } from "../../../shared/media-catalog/filtering";
 import { wanPrimeTextKey, wanTextKey } from "../../../shared/media-catalog/toapis-video-rows";
+import { labelFrame } from "../../../shared/video-studio/frame-geometry";
 import { fitsLabelFrame } from "../../../shared/video-studio/frame-limits";
-import { labelFrame } from "../../../shared/video-studio/frames";
 import {
 	containerNoteBlocker,
 	containerNoteProblem,

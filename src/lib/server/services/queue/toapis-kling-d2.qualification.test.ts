@@ -13,12 +13,6 @@ import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { d4Disclosure } from "../../../shared/media-catalog/filtering";
 import { decodePricingFeeds } from "../../../shared/pricing/feeds";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
-import {
-	checkedContainerDisclosure,
-	klingModeNote,
-	klingTurboAudioNote,
-	unstatedCountDisclosure,
-} from "../../../shared/video-studio/derived-video-review";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { containerNoteBlocker } from "../../providers/toapis/container-notes";
@@ -36,6 +30,12 @@ import {
 	derivedVideoRows,
 	parseDerivedVideoRequest,
 } from "./derived-video";
+import {
+	checkedContainerDisclosure,
+	klingModeNote,
+	klingTurboAudioNote,
+	unstatedCountDisclosure,
+} from "./derived-video/review";
 
 const credential = "fixture-kling-key";
 const endpoint = "https://api.toapis.com/v1/videos/generations";

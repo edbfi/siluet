@@ -362,6 +362,7 @@ const serverOnly = [
 	"src/lib/server/providers/poyo/video-queue.json",
 	"src/lib/server/providers/toapis/image-contracts.json",
 	"src/lib/server/providers/toapis/queue-schemas.json",
+	"src/lib/server/services/queue/derived-video/review.ts",
 	"src/lib/shared/media-catalog/derived-verified.ts",
 	"src/lib/shared/media-catalog/follow-notes.ts",
 	"src/lib/shared/media-catalog/image-verified.ts",
@@ -372,7 +373,6 @@ const serverOnly = [
 	"src/lib/shared/media-catalog/toapis-queue.json",
 	"src/lib/shared/media-catalog/toapis-video-queue.json",
 	"src/lib/shared/media-catalog/toapis-video-rows.ts",
-	"src/lib/shared/video-studio/first-frame-framing.ts",
 ];
 
 /**

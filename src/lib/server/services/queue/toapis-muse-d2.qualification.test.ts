@@ -12,7 +12,6 @@ import {
 } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { inventoryFreshMs } from "../../../shared/providers/inventory";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
-import { derivedVideoWording } from "../../../shared/video-studio/derived-video-review";
 import { videoByteLimit } from "../../../shared/video-studio/frame-limits";
 import { imageJobStore } from "../../db/image-job-store";
 import { writePromptStorageIn } from "../../db/prompt-storage";
@@ -33,6 +32,7 @@ import {
 	derivedVideoRows,
 	parseDerivedVideoRequest,
 } from "./derived-video";
+import { derivedVideoWording } from "./derived-video/review";
 
 const credential = "offline-muse";
 const endpoint = "https://api.toapis.com/v1/videos/generations";

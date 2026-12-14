@@ -2,10 +2,10 @@
 // digest, and the frame rows' follow values and shape fields.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { inputFollowing } from "../../src/lib/server/providers/poyo/catalog/frames/input-following";
 import { followNotes } from "../../src/lib/shared/media-catalog/follow-notes";
 import { poyoQueueRows as queueRows } from "../../src/lib/shared/media-catalog/image-queue";
 import { videoQueueRows } from "../../src/lib/shared/media-catalog/video-queue";
-import { inputFollowing } from "../../src/lib/shared/video-studio/frames";
 import { deriveRows } from "./derive";
 import { imageContractsPath, queueProjection } from "./queue";
 import { type BuiltQueueRow, shippedRow } from "./queue-build";

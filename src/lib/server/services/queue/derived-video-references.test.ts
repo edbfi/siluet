@@ -18,7 +18,6 @@ import {
 } from "../../../shared/media-catalog/video-queue";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
-import { derivedVideoWording } from "../../../shared/video-studio/derived-video-review";
 import { hintDisplay } from "../../../shared/video-studio/poyo-references";
 import { unknownVideoPriceAcceptance } from "../../../shared/video-studio/seedance-review";
 import { providerStore } from "../../db/provider-store";
@@ -36,6 +35,7 @@ import { createJobTracking } from "../jobs/tracking";
 import { createVideoAccess } from "../providers/video-access";
 import { contractReferences } from "./contract";
 import { createDerivedVideoQueue, parseDerivedVideoRequest, statements } from "./derived-video";
+import { derivedVideoWording } from "./derived-video/review";
 
 const start = 1_800_000_000_000;
 const credential = "fixture-wan-key";

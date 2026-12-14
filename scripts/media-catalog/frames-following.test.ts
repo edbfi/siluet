@@ -3,13 +3,13 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { videoQueueRows } from "../../src/lib/shared/media-catalog/video-queue";
+import { explicitRatios } from "../../src/lib/server/providers/poyo/catalog/frames/explicit-ratios";
 import {
-	cellVerdict,
-	explicitRatios,
 	followingRecord,
 	inputFollowing,
-} from "../../src/lib/shared/video-studio/frames";
+} from "../../src/lib/server/providers/poyo/catalog/frames/input-following";
+import { cellVerdict } from "../../src/lib/server/providers/poyo/catalog/frames/verdict";
+import { videoQueueRows } from "../../src/lib/shared/media-catalog/video-queue";
 import { deriveRows, frameRecordBinds, pinned, staleBindings } from "./derive";
 import { pickerRows } from "./picker";
 import { composerRow, queuePath, queueProjection } from "./queue";

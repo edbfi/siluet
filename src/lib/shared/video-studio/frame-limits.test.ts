@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { cellVerdict } from "../../server/providers/poyo/catalog/frames/verdict";
 import {
 	areaLimit,
 	edgeLimit,
@@ -7,8 +8,6 @@ import {
 	videoByteLimit as serverVideoByteLimit,
 } from "../../server/services/video-media/limits";
 import { fitsLabelFrame, labelFrameLimits, videoByteLimit } from "./frame-limits";
-
-import { cellVerdict } from "./frames";
 
 test("Gallery accepts the widescreen frame offered by H3 Max text Review", () => {
 	const cell = cellVerdict("h3-max", { resolution: "1080p", aspect_ratio: "21:9" });

@@ -1,10 +1,10 @@
 // G8b T6: the declared and open-absent reference rows queue (Grok, Happy Horse and 1.1, Seedance 2
 // Fast and Wan 2.7), each on its ratio record's cells, at its documented reference count and Save.
 import { describe, expect, test } from "bun:test";
+import { explicitRatios } from "../../src/lib/server/providers/poyo/catalog/frames/explicit-ratios";
 import server from "../../src/lib/server/providers/poyo/video-queue.json";
+import { derivedVideoWording } from "../../src/lib/server/services/queue/derived-video/review";
 import { d4Disclosure } from "../../src/lib/shared/media-catalog/filtering";
-import { derivedVideoWording } from "../../src/lib/shared/video-studio/derived-video-review";
-import { explicitRatios } from "../../src/lib/shared/video-studio/frames";
 import { hintDisplay } from "../../src/lib/shared/video-studio/poyo-references";
 import { unpricedFor } from "../pricing/providers/poyo/unpriced";
 import { inputObligations } from "./coverage";

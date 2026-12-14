@@ -12,12 +12,6 @@ import { seedreamEligibilityNote } from "../../../shared/image-studio/seedream-o
 import { videoQueueRowFor } from "../../../shared/media-catalog/video-queue";
 import { decodePricingFeeds } from "../../../shared/pricing/feeds";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
-import {
-	checkedContainerDisclosure,
-	grokDurationNote,
-	uncorrelatedDisclosure,
-	unstatedCountDisclosure,
-} from "../../../shared/video-studio/derived-video-review";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { containerNoteBlocker } from "../../providers/toapis/container-notes";
@@ -32,6 +26,12 @@ import {
 	derivedVideoRows,
 	parseDerivedVideoRequest,
 } from "./derived-video";
+import {
+	checkedContainerDisclosure,
+	grokDurationNote,
+	uncorrelatedDisclosure,
+	unstatedCountDisclosure,
+} from "./derived-video/review";
 
 const credential = "fixture-grok-key";
 const endpoint = "https://api.toapis.com/v1/videos/generations";

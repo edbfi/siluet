@@ -23,7 +23,6 @@ import {
 } from "../../../shared/media-staging/descriptor";
 import { decodePricingFeeds } from "../../../shared/pricing/feeds";
 import { findToapisRate } from "../../../shared/pricing/toapis-feed";
-import { derivedVideoWording } from "../../../shared/video-studio/derived-video-review";
 import { type ImageJob, imageJobStore } from "../../db/image-job-store";
 import { recordSnapshot } from "../../db/inventory-store";
 import { mediaCleaning } from "../../db/media-cleaning";
@@ -35,6 +34,7 @@ import { createStreamedMp4Preparation } from "../media-cleanup/mp4-preparation";
 import { createScratchPool } from "../media-staging/scratch";
 import { createStages } from "../media-staging/stages";
 import { statements } from "../queue/derived-video";
+import { derivedVideoWording } from "../queue/derived-video/review";
 import { createDraftBatches } from "./draft-batches";
 import { parseMiniMp4 } from "./mini-mp4";
 import { projectPending } from "./pending";

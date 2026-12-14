@@ -4,10 +4,10 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { codecReason } from "../../src/lib/server/providers/poyo/catalog/frames/tiers";
 import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
 import { videoQualifiedClasses } from "../../src/lib/shared/media-catalog/eligibility";
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
-import { codecReason } from "../../src/lib/shared/video-studio/frames";
 import { priceFormFor } from "../pricing/providers/poyo/forms";
 import { coverage } from "./coverage";
 import { deriveRows } from "./derive";

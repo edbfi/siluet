@@ -1,14 +1,14 @@
 import { expect, test } from "bun:test";
 import { happyWanCandidates } from "../../server/providers/toapis/happywan";
-import { happyWanComposers, isHappyWanKey } from "../media-catalog/happywan";
-import type { VideoComposerRow } from "../media-catalog/queue-row";
-import { toapisVideoRows } from "../media-catalog/toapis-video-rows";
-import { createDerivedVideoDraft, validateDerivedVideoDraft } from "./derived-video";
 import {
 	derivedVideoWording,
 	unknownTotalAcceptance,
 	unstatedCountDisclosure,
-} from "./derived-video-review";
+} from "../../server/services/queue/derived-video/review";
+import { happyWanComposers, isHappyWanKey } from "../media-catalog/happywan";
+import type { VideoComposerRow } from "../media-catalog/queue-row";
+import { toapisVideoRows } from "../media-catalog/toapis-video-rows";
+import { createDerivedVideoDraft, validateDerivedVideoDraft } from "./derived-video";
 
 const links = ["https://first.example.com/a?query=%2B#here", "https://last.example.com/b"];
 const options = { duration: 5, resolution: "1080p", ratio: "16:9", audio: true, watermark: false };

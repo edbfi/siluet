@@ -14,7 +14,7 @@ import {
 import {
 	derivedVideoWording,
 	unknownTotalAcceptance,
-} from "../../../shared/video-studio/derived-video-review";
+} from "../../services/queue/derived-video/review";
 import { museBodyProblem, museCandidateFor, museCandidates, museEvidenceProblem } from "./muse";
 import { toapisVideoQueueRowFor } from "./video-rows";
 import inventory from "./video-rows-inventory.json";

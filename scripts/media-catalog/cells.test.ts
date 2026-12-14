@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { cellVerdict } from "../../src/lib/server/providers/poyo/catalog/frames/verdict";
 import { offersCell } from "../../src/lib/shared/video-studio/cells";
-import { cellVerdict } from "../../src/lib/shared/video-studio/frames";
 import { contractOptions, coverage, keyReasons, tally } from "./coverage";
 import { crossCheck, type DerivedRow, deriveRows } from "./derive";
 import { cellVerdicts, holdSentences, holds, videoCells } from "./holds";

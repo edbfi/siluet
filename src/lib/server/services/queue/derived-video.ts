@@ -11,10 +11,6 @@ import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { accessBinding, accessLine, type ModelAccess } from "../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
-import {
-	type DerivedVideoWording,
-	derivedVideoWording,
-} from "../../../shared/video-studio/derived-video-review";
 import { saveLimitProblem } from "../../../shared/video-studio/save-profile";
 import {
 	seedanceImageAudioCounts,
@@ -53,6 +49,7 @@ import { c2Contract } from "./c2-contract";
 import { toapisVideoJobContract, videoJobContract } from "./contract";
 import { videoPreview } from "./derived-video/preview";
 import type { DerivedVideoRequest } from "./derived-video/request";
+import { type DerivedVideoWording, derivedVideoWording } from "./derived-video/review";
 import {
 	type DerivedVideoRows,
 	derivedVideoRows,

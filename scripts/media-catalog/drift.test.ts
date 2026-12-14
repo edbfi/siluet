@@ -3,17 +3,15 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { frameBounds } from "../../src/lib/server/providers/poyo/catalog/frames/bounds";
+import { explicitRatios } from "../../src/lib/server/providers/poyo/catalog/frames/explicit-ratios";
+import { inputFollowing } from "../../src/lib/server/providers/poyo/catalog/frames/input-following";
 import { measuredFlashEvidence } from "../../src/lib/server/providers/toapis/flash-edit";
 import {
 	type KlingOperationEvidence,
 	klingOperationEvidence,
 } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
-import {
-	explicitRatios,
-	frameBounds,
-	inputFollowing,
-} from "../../src/lib/shared/video-studio/frames";
 import { failingModelPages, imageModelPage, modelPage } from "../../tests/fixtures/poyo-model-page";
 import {
 	type Baseline,

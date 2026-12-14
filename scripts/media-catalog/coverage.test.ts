@@ -13,7 +13,11 @@ import {
 } from "../../src/lib/shared/media-catalog/eligibility";
 import type { ToapisPage } from "../../src/lib/shared/media-catalog/toapis/descriptor";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
-import { miniLocalFrameKey } from "../../src/lib/shared/media-catalog/toapis-video-rows";
+import {
+	miniLocalFrameKey,
+	toapisVideoRows,
+} from "../../src/lib/shared/media-catalog/toapis-video-rows";
+import { cellRatio } from "../../src/lib/shared/video-studio/frame-geometry";
 import {
 	assignment,
 	type CoverageItem,
@@ -3934,6 +3938,25 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		).toBe("D");
 	});
 
+	test("only the provider's own area tiers apply when model IDs coincide", () => {
+		const max = toapisVideoRows.find((row) => row.key.model === "MiniMax-H3-Max");
+		if (!max || !("cells" in max) || !max.cells) throw new Error("Missing H3 Max cells.");
+		for (const aspect_ratio of ["4:3", "3:4"]) {
+			const held = max.cells.held.find((entry) => cellRatio(entry.cell) === aspect_ratio);
+			if (!held) throw new Error("Missing ToAPIs area hold.");
+			expect(cellKind(max.key, held)).toBe("D");
+			const gap = unknownCell({ resolution: "1080p", aspect_ratio }, "no stated frame");
+			expect(cellKind(key(max.key.model, "text-to-video"), gap)).toBe("C");
+			expect(cellKind({ ...max.key, model: "h3-max" }, gap)).toBe("C");
+		}
+	});
+
+	test("ToAPIs does not inherit Poyo.ai's starting-frame rules for the same model", () => {
+		const gap = unknownCell({ resolution: "1080p", aspect_ratio: "16:9" }, "no stated frame");
+		expect(cellKind(key(miniLocalFrameKey.model, miniLocalFrameKey.operation), gap)).toBe("D");
+		expect(cellKind(miniLocalFrameKey, gap)).toBe("C");
+	});
+
 	test("on an input-following operation, any cell at 1080p and above is D, whatever its reason", () => {
 		expect(
 			cellKind(
@@ -4515,6 +4538,21 @@ describe("G11a admission review", () => {
 		expect(tagKinds("wan2.6", "text-to-video")).toEqual(["C"]);
 		for (const operation of ["first-frame-to-video", "video-reference-to-video"])
 			expect(keyItem("wan2.6", operation)?.state).toBe("pending");
+	});
+
+	test("a missing ToAPIs contract leaves its key pending without Poyo.ai frame holds", () => {
+		const model = "kling-v3-omni";
+		const contract = contractOptions(rows).filter(
+			({ key }) => key.provider !== "toapis" || key.model !== model,
+		);
+		const item = coverage({ rows, contract }).items.find(
+			(item) =>
+				item.provider === "toapis" &&
+				item.model === model &&
+				item.operation === "text-to-video" &&
+				!item.option,
+		);
+		expect(item).toMatchObject({ state: "pending", slice: "G11a" });
 	});
 
 	test("a stale status guide returns the three admitted Wan text keys to A", () => {

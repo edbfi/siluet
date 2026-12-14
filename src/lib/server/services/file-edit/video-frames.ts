@@ -27,11 +27,11 @@ import {
 	buildToapisDerivedVideoBody,
 	validateDerivedVideoDraft,
 } from "../../../shared/video-studio/derived-video";
-import { firstFrameShapeLimit } from "../../../shared/video-studio/first-frame-framing";
 import { frameShapeFits, frameTier } from "../../../shared/video-studio/frame-shape";
 import { poyoFrameLabels } from "../../../shared/video-studio/poyo-frames";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { isRecord } from "../../providers/connection-check";
+import { firstFrameShapeLimit } from "../../providers/poyo/catalog/frames/first-frame";
 import { reviewedRules } from "../../providers/poyo/catalog/rules";
 import { videoDispositions } from "../../providers/poyo/catalog/video/dispositions";
 import { poyoVideoSubmitUrl } from "../../providers/poyo/video";

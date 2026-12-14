@@ -1,8 +1,8 @@
 // Every Poyo.ai frame key by name and the reason each held key stays Review-only.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { followingRecord } from "../../src/lib/server/providers/poyo/catalog/frames/input-following";
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
-import { followingRecord } from "../../src/lib/shared/video-studio/frames";
 import { coverage, inventoryPath, renderInventory } from "./coverage";
 import { deriveRows } from "./derive";
 import { narrowedDomain } from "./domains";

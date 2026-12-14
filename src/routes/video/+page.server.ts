@@ -1,3 +1,9 @@
+import {
+	firstFrameBasis,
+	firstFrameFraming,
+	firstFrameOperation,
+	firstFrameShapeLimit,
+} from "#lib/server/providers/poyo/catalog/frames/first-frame.ts";
 import { flashEditAdmission, flashEditBlocker } from "#lib/server/providers/toapis/flash-edit.ts";
 import {
 	localFlashMp4Qualified,
@@ -26,12 +32,6 @@ import {
 	maxMp4SentBytes,
 } from "#lib/shared/media-staging/limits.ts";
 import { providerIds, providerNames } from "#lib/shared/providers/connections.ts";
-import {
-	firstFrameBasis,
-	firstFrameFraming,
-	firstFrameOperation,
-	firstFrameShapeLimit,
-} from "#lib/shared/video-studio/first-frame-framing.ts";
 import { imageFrameHints } from "#lib/shared/video-studio/keyframes.ts";
 import { poyoFrameHint } from "#lib/shared/video-studio/poyo-frames.ts";
 import { referenceHints } from "#lib/shared/video-studio/reference-hints.ts";

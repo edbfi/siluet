@@ -7,7 +7,6 @@ import { seedreamRoutes } from "../../../shared/media-catalog/registry";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import type { StagedMediaDescriptor } from "../../../shared/media-staging/descriptor";
 import { accessLine, type InventoryKey } from "../../../shared/providers/inventory";
-import { derivedVideoWording } from "../../../shared/video-studio/derived-video-review";
 import { imageCredentialAccess } from "../../db/image-credential-access";
 import type { Installation } from "../../db/installation";
 import { inventoryAccess } from "../../db/inventory-store";
@@ -34,6 +33,7 @@ import {
 	type ImageContracts,
 } from "../queue/derived";
 import { type DerivedVideoRows, derivedVideoRows } from "../queue/derived-video";
+import { derivedVideoWording } from "../queue/derived-video/review";
 import {
 	type Acceptance,
 	acceptanceTerms,

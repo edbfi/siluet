@@ -1,18 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import catalog from "../../../../scripts/media-catalog/sources/poyo-ecfa180.json";
-import {
-	cellVerdict,
-	codecReason,
-	explicitFrame,
-	explicitRatios,
-	type FrameBound,
-	frameBounds,
-	inputFollowing,
-	labelFrame,
-	labelNotes,
-	statedFrames,
-	textAutoNotes,
-} from "./frames";
+import catalog from "../../../../../../../scripts/media-catalog/sources/poyo-ecfa180.json";
+import { explicitFrame, labelFrame } from "../../../../../shared/video-studio/frame-geometry";
+import { frameBounds } from "./bounds";
+import type { FrameBound } from "./evidence";
+import { explicitRatios } from "./explicit-ratios";
+import { inputFollowing } from "./input-following";
+import { statedFrames } from "./stated-frames";
+import { codecReason, labelNotes, textAutoNotes } from "./tiers";
+import { cellVerdict } from "./verdict";
 
 describe("label readings", () => {
 	test("tier × ratio, case-insensitive, with explicit frames read as frames", () => {
