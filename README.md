@@ -85,7 +85,28 @@ Start with the provider's documented operations. Keep its transports, upload rec
 - Model release is a separate decision. Review each `QueueKey` in `shared/media-catalog/queue-row.ts`, its request builder, access checks and pricing. Regenerate catalog data with the repository scripts. Keep unsupported operations unavailable.
 - Use fixtures to exercise refusal, uncertain submission, status recovery and failed downloads. Cover upload expiry, progress and retries where supported. Only uploads may retry automatically after an uncertain send.
 
+### Project skills
+
+In each new clone or worktree, restore the workflow skills from the repository root before using them. The installer reads `skills-lock.json`, puts the skills in `.agents/skills/` for Codex and links them under `.claude/skills/` for Claude Code. When changing the selection, update the list in `scripts/skills.ts`, the lockfile and matching paths in `.gitignore`.
+
+```sh
+DO_NOT_TRACK=1 bunx --bun skills@1.10.1 install --frozen-lockfile -a codex claude-code
+```
+
+Use `just skills-update --check` to preview the latest stable Agent Skills release. It exits 0 when current, 1 for an update or 2 on error. Run `just skills-update` in a terminal to review the skill diff and approve the update. It stops on local edits to the files it would replace. Commit only `skills-lock.json`, then pull and run `just skills-install` in other worktrees after saving any local skill edits. The frozen installer can overwrite them. The `skills-lock` prek hook checks pins and ignore rules offline.
+
+Impeccable is checked in separately. To reproduce its builds, run the following command and leave the installer output untouched.
+
+```sh
+DO_NOT_TRACK=1 bunx --bun impeccable@4.10.0 install \
+  --providers=codex,claude --scope=project --no-hooks --yes
+```
+
+Impeccable installs a harness-specific build in each project's skills directory. Compare these builds to the matching upstream `skill-v<version>` tag after installation. During design work, use the project-local launcher in `.agents/skills/impeccable/scripts/`. Start interactive copy editing with `IMPECCABLE_LIVE_COPY_AGENT=chat` to keep edits in the current agent session.
+
 ### CI and platform checks
+
+Use the [edbfi-ci templates](https://github.com/edbfi/edbfi-ci/tree/main/templates) for workflow changes.
 
 The required checks are `ci-ok` and `pr-policy`. On PRs and manual **CI** runs, Linux x64 runs the manual prek hooks, builds once, tests the built server and runs one Chromium smoke test. It checks health, claims a fresh studio and verifies that the owner session survives reload. Pushes to `main` repeat just the build, built-server checks and smoke.
 
