@@ -235,12 +235,16 @@ export function jobView(
 				: "Files unavailable";
 	const library = retryRemoval
 		? "File removal incomplete"
-		: originals.length
+		: originals.length && job.library !== "saved"
 			? summary
 			: libraryText(job, saving);
-	if (job.diskFull)
+	if (job.previewRevision)
+		notes.push("Retry the preview from the saved original. No download is needed.");
+	else if (job.retryPreview)
+		notes.push("Free space and retry the preview from the saved original. No download is needed.");
+	else if (job.diskFull)
 		notes.push(
-			job.retryable
+			job.retryable || job.missingRetryable
 				? "Free space and retry while the provider still has the result."
 				: "Insufficient disk space.",
 		);
@@ -250,6 +254,8 @@ export function jobView(
 	)
 		notes.push((tracking === "paused" ? "Tracking paused. " : "") + job.message);
 	if (originals.length) {
+		// A partial set can keep more originals than it has Gallery previews.
+		if (job.library === "saved") notes.push(summary);
 		if (layers)
 			notes.push("Individual files only. Gallery needs the complete verified composition.");
 		if (originals.some((file) => file.available && file.classification === "damaged"))

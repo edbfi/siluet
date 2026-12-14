@@ -1131,3 +1131,78 @@ test("only failed Save with a disk hold tells Jobs to free space", () => {
 	expect(summarizeJob({ ...job, save_outcome: null }, true, now).diskFull).toBeUndefined();
 	expect(summarizeJob(job, true, now, "saved").diskFull).toBeUndefined();
 });
+
+test("set capture reports space separately from member outcomes and only during the relevant retry", () => {
+	const job = {
+		...h3,
+		model: "kling-4.0-image",
+		operation: "image-generation",
+		save_seconds: null,
+		save_hold: null,
+		save_due: null,
+	};
+	const saved = {
+		requested: 2,
+		delivered: 2,
+		saved: 1,
+		members: [
+			{ position: 1, state: "saved" as const },
+			{ position: 2, state: "unavailable" as const, reason: "transfer" as const },
+		],
+	};
+	const failed = {
+		...saved,
+		saved: 0,
+		members: [
+			{ position: 1, state: "refused" as const, reason: "mime" as const },
+			saved.members[1],
+		],
+	};
+	const summary = summarizeJob(
+		{ ...job, save_hold: "failed", save_outcome: JSON.stringify({ ...failed, reason: "disk" }) },
+		true,
+		now,
+	);
+	expect(summary).toMatchObject({ diskFull: true, retryable: true, set: failed });
+	expect(summary.set).not.toHaveProperty("reason");
+	expect(
+		summarizeJob({ ...job, save_outcome: '{"reason":"disk"}' }, true, now, "saved", [], saved),
+	).toMatchObject({ diskFull: true, missingRetryable: true, set: saved });
+	const unsupported = {
+		...failed,
+		members: [failed.members[0], { ...failed.members[0], position: 2 }],
+	};
+	expect(
+		summarizeJob(
+			{ ...job, save_hold: "unsupported", save_outcome: JSON.stringify(unsupported) },
+			true,
+			now,
+		),
+	).toMatchObject({ library: "unsupported", retryable: false, set: unsupported });
+	const pending = {
+		...job,
+		save_outcome: '{"captureSet":"private-token","reasons":["transfer","transfer"]}',
+	};
+	expect(summarizeJob(pending, true, now, "verifying").library).toBe("saving");
+	const recovering = summarizeJob(pending, true, now, "saved", [], saved);
+	expect(recovering.missingRetryable).toBe(false);
+	expect(JSON.stringify(recovering)).not.toContain("private-token");
+});
+
+test("a local preview disk hold offers only local retry, even after expiry and key loss", () => {
+	const job = {
+		...h3,
+		save_hold: "failed" as const,
+		save_outcome: '{"reason":"disk","preview":true}',
+	};
+	for (const result of [
+		summarizeJob(job, true, now),
+		summarizeJob({ ...job, expires_at: now }, false, now),
+	])
+		expect(result).toMatchObject({
+			library: "failed",
+			diskFull: true,
+			retryPreview: true,
+			retryable: false,
+		});
+});

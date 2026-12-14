@@ -13,6 +13,8 @@ type Entry = {
 	exporting?: RuntimeSlot;
 	exportCleanup?: { path: string; release: () => void };
 	pendingDisk: bigint;
+	/** Image Save attempts reserving physical space directly, including sets and layers. */
+	captureWriters?: Set<string>;
 	sourceReceive?: symbol;
 };
 

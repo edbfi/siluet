@@ -3,12 +3,15 @@ import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { installLegacyToapis } from "../../../../tests/fixtures/legacy-toapis";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
+import { poyoLayerKey } from "../../shared/gallery/positioned-layers";
 import { linksExpireAt } from "../services/jobs/result-window";
+import { originalRecords } from "./gallery-original";
 import { galleryStagingStore, imageStagingLimit } from "./gallery-staging";
 import { type ImageJob, imageJobStore } from "./image-job-store";
 import { type Installation, openInstallation } from "./installation";
 import { providerStore } from "./provider-store";
 import { saveBackoff, saveIntentStore, saveTryLimit } from "./save-intent";
+import { type SetWork, setCaptureStore } from "./set-capture";
 
 let directory: string;
 let installation: Installation;
@@ -74,6 +77,47 @@ test("first completion arms once", async () => {
 	expect(await row("job")).toMatchObject({ save_due: now + 60_000 });
 });
 
+test("a layer published after the pending scan blocks only its own retry at admission", async () => {
+	const saves = saveIntentStore(installation);
+	const staging = galleryStagingStore(installation);
+	const originals = originalRecords(installation);
+	for (const id of ["layers", "later"]) {
+		await insert(id, "completed", sql`UPDATE image_job SET save_due=${now} WHERE id=${id}`);
+		await staging.enqueue(id);
+	}
+	await run(sql`UPDATE image_job SET model=${poyoLayerKey.model},operation=${poyoLayerKey.operation}
+		WHERE id='layers'`);
+	const attempt = crypto.randomUUID();
+	await saves.claim("layers", attempt, now);
+	expect(await originals.pending()).toEqual([]);
+
+	// A running transfer publishes the base and defers the failed second layer
+	// before this pass admits the now-due retry.
+	const revision = "a".repeat(32);
+	expect(
+		await originals.publish(
+			{ jobId: "layers", position: 1, attempt, kind: "image" },
+			{ revision, digest: "b".repeat(64), size: 10, file_identity: "1/2/3" },
+			async () => true,
+		),
+	).toBe(true);
+	await saves.defer("layers", attempt, now + 1, 1);
+	const admit = (id: string) =>
+		saves.claimStaged(id, crypto.randomUUID(), {
+			bytes: 10,
+			limit: imageStagingLimit,
+			clock: () => now + 1,
+			canSchedule: () => true,
+		});
+	expect(await admit("layers")).toBeUndefined();
+	expect(await admit("later")).toMatchObject({ id: "later" });
+	expect(await saves.pendingSaves(now + 1)).toEqual([]);
+	expect(await saves.nextDue(now)).toBeNull();
+	expect(await row("layers")).toMatchObject({ save_tries: 1, save_attempt: null });
+	await originals.classify(revision, { classification: "verified" }, async () => true);
+	expect(await admit("layers")).toMatchObject({ id: "layers" });
+});
+
 test("a retained charge counts towards its retry and one extra byte blocks admission", async () => {
 	const saves = saveIntentStore(installation);
 	const staging = galleryStagingStore(installation);
@@ -88,7 +132,7 @@ test("a retained charge counts towards its retry and one extra byte blocks admis
 	await run(sql`UPDATE gallery_staging SET bytes=${3_770 * MiB + 1} WHERE job_id='elsewhere'`);
 	const token = crypto.randomUUID();
 	expect(
-		await saves.claimImage("retry", token, {
+		await saves.claimStaged("retry", token, {
 			bytes: full,
 			limit: imageStagingLimit,
 			clock: () => now,
@@ -100,7 +144,7 @@ test("a retained charge counts towards its retry and one extra byte blocks admis
 
 	await run(sql`UPDATE gallery_staging SET bytes=bytes-1 WHERE job_id='elsewhere'`);
 	expect(
-		await saves.claimImage("retry", token, {
+		await saves.claimStaged("retry", token, {
 			bytes: full,
 			limit: imageStagingLimit,
 			clock: () => now,
@@ -306,6 +350,89 @@ test("a claim that survives to startup counts one try and defers by the save bac
 	expect(await row("unclaimed")).toMatchObject({ save_due: now + 7, save_tries: 2 });
 });
 
+async function claimedSetRetry() {
+	const saves = saveIntentStore(installation);
+	const sets = setCaptureStore(installation);
+	const prior: SetWork = { captureSet: "first", reasons: ["provider", "transfer"] };
+	await insert("set", "completed", sql`UPDATE image_job SET save_due=${now} WHERE id='set'`);
+	await saves.claim("set", prior.captureSet, now);
+	await sets.begin("set", prior);
+	await sets.release("set", prior);
+	const [job] = await sets.pending(now, () => true);
+	const second = now + saveBackoff[0];
+	expect(await sets.defer(job, now, second, 1)).toBeTruthy();
+	expect(await saves.claim("set", "second", second)).toBeTruthy();
+	return { saves, sets, prior, second };
+}
+
+test("a crash before the next set transfer counts the claim and preserves the prior positions", async () => {
+	const { saves, sets, prior, second } = await claimedSetRetry();
+	const third = second + saveBackoff[1];
+	await saves.recoverCrashed(second);
+	expect(await row("set")).toEqual({
+		save_attempt: null,
+		save_tries: 2,
+		save_due: third,
+		save_hold: null,
+	});
+	expect(await sets.pending(second, () => true)).toEqual([]);
+	expect(await saves.claim("set", "early", third - 1)).toBeUndefined();
+	expect(await saves.claim("set", "third", third)).toBeTruthy();
+	await saves.recoverCrashed(third);
+	await saves.recoverCrashed(third);
+	expect(await saves.pendingSaves(third)).toEqual([]);
+	const [local] = await sets.pending(third, () => true);
+	expect(local).toMatchObject({
+		save_attempt: null,
+		save_tries: saveTryLimit,
+		save_due: null,
+		save_hold: null,
+	});
+	expect(JSON.parse(local.save_outcome ?? "null")).toEqual({ ...prior, stop: true });
+});
+
+test("expiry during a crashed set's backoff finishes locally without charging another try", async () => {
+	const { saves, sets, prior, second } = await claimedSetRetry();
+	const expiry = second + 1;
+	await run(sql`UPDATE image_job SET expires_at=${expiry} WHERE id='set'`);
+	await saves.recoverCrashed(second);
+	expect(await saves.pendingSaves(expiry)).toEqual([]);
+	const [local] = await sets.pending(expiry, () => true);
+	const work: SetWork = JSON.parse(local.save_outcome ?? "null");
+	expect(work).toEqual({ ...prior, stop: true });
+	await sets.end(local, expiry, {
+		skipTry: work.stop,
+		summary: {
+			requested: 2,
+			delivered: 1,
+			saved: 0,
+			members: [
+				{ position: 1, state: "failed", reason: "provider" },
+				{ position: 2, state: "unavailable", reason: "expired" },
+			],
+		},
+	});
+	expect(await row("set")).toMatchObject({ save_tries: 2, save_due: null, save_hold: "failed" });
+});
+
+test("a new transfer replaces the recovered marker and leaves its own try for local classification", async () => {
+	const { saves, sets, prior, second } = await claimedSetRetry();
+	await saves.recoverCrashed(second);
+	const third = second + saveBackoff[1];
+	const work = { ...prior, captureSet: "third" };
+	expect(await saves.claim("set", work.captureSet, third)).toBeTruthy();
+	expect(await sets.begin("set", work)).toBeTruthy();
+	await saves.recoverCrashed(third);
+	const [local] = await sets.pending(third, () => true);
+	expect(local).toMatchObject({
+		save_attempt: null,
+		save_tries: 2,
+		save_due: null,
+		save_hold: null,
+	});
+	expect(JSON.parse(local.save_outcome ?? "null")).toEqual(work);
+});
+
 test("the third crashed claim shows Download failed, tries never pass the limit, and retry resets them", async () => {
 	const saves = saveIntentStore(installation);
 	await insert("job", "completed", sql`UPDATE image_job SET save_due=${now} WHERE id='job'`);
@@ -418,7 +545,7 @@ test("startup clears a crashed Retry missing positions claim without arming auto
 	expect(await saves.queueMissing("missing", "obsolete", () => now)).toBe(false);
 	expect(await saves.queueMissing("missing", set, () => now)).toBe(true);
 	expect(
-		await saves.claimImage("missing", "manual", {
+		await saves.claimStaged("missing", "manual", {
 			bytes: 1024,
 			limit: imageStagingLimit,
 			clock: () => now,

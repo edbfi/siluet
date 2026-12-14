@@ -135,6 +135,8 @@ export function saveVideo(
 
 export async function beginRemoval(tx: InstallationTransaction, id: string) {
 	await tx.run(sql`UPDATE image_job SET save_hold='removed', save_due=NULL, save_attempt=NULL,
+		save_outcome=CASE WHEN json_type(save_outcome,'$.captureSet') IS NULL
+			AND json_type(save_outcome,'$.preview') IS NULL THEN save_outcome END,
 		save_claimed_at=NULL
 		WHERE id=${id}`);
 	await cancelMissingRetry(tx, id);

@@ -17,7 +17,7 @@ import {
 	credentialPermitsImage,
 	imageCredentialAccess,
 } from "./image-credential-access";
-import type { Installation, InstallationTransaction } from "./installation";
+import type { Installation, InstallationTransaction, StudioDatabase } from "./installation";
 import { recordRefusal } from "./model-refusal";
 import { imagePollWindowMs, videoJobPollingWindowMs } from "./poll-windows";
 import { nextProviderStart, recordProviderStart } from "./provider-gate";
@@ -224,6 +224,30 @@ export const currentCredential = sql`EXISTS (
 			AND c.revision=image_job.revision AND c.ciphertext IS NOT NULL AND (${credentialPermitsImage(sql`image_job.model`)} OR ${videoJobSql})
 	)`;
 
+/** Metadata alone cannot distinguish a current credential from one whose local
+ * key is unreadable. Check each revision once at the provider level, then let
+ * currentCredential enforce the additional Seedream permission per job. */
+export async function jobCredentialState(
+	tx: Pick<StudioDatabase, "all">,
+	readable: (scope: JobCredentialScope) => boolean,
+) {
+	const revisions = await tx.all<
+		Pick<JobCredentialScope, "provider" | "revision"> & { seedream: number | null }
+	>(
+		sql`SELECT provider,revision,seedream FROM provider_credential WHERE ciphertext IS NOT NULL ORDER BY provider`,
+	);
+	const unavailable = revisions.filter(
+		(scope) => !readable({ ...scope, model: "", video_terms: "" }),
+	);
+	const credential = unavailable.length
+		? sql`(${currentCredential} AND image_job.provider NOT IN (${sql.join(
+				unavailable.map((r) => sql`${r.provider}`),
+				sql`,`,
+			)}))`
+		: currentCredential;
+	return { credential, access: JSON.stringify([revisions, unavailable]) };
+}
+
 /** Unavailable sets and decompositions keep their manifest until an eligible retry replaces it. */
 export const noGalleryItemSql = sql`NOT EXISTS (SELECT 1 FROM gallery_image g
 	LEFT JOIN gallery_positioned p ON p.job_id=g.job_id WHERE g.job_id=image_job.id
@@ -263,7 +287,8 @@ const jobsUsingCredential = (
 ) => sql`FROM image_job WHERE provider=${provider} AND ${currentCredential}
 	AND (state IN ('submitting','waiting','running') OR (state='unknown' AND business_id IS NOT NULL AND ${modelHandoffSql}) OR (
 		state='completed' AND (expires_at IS NULL OR expires_at>${now}) AND ${noGalleryItemSql}
-		AND ((save_due IS NOT NULL AND save_hold IS NULL) OR (save_hold='failed' AND NOT ${finalSetOutcomeSql}))
+		AND ((save_due IS NOT NULL AND save_hold IS NULL) OR (save_hold='failed' AND NOT ${finalSetOutcomeSql}
+			AND json_type(save_outcome,'$.preview') IS NULL))
 	) OR (
 		${missingPositions()} AND ${liveLinks(now)} AND image_job.task_id IS NOT NULL
 	)

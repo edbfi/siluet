@@ -15,7 +15,8 @@ import {
 	positionedMembers,
 } from "../../db/gallery-positioned";
 import type { InstallationTransaction } from "../../db/installation";
-import { checkMember, memberStat, memberUnchanged } from "./image-set";
+import { closeAfterFailure } from "../media-staging/disk-space";
+import { checkMember, memberStat, memberUnchanged } from "./file-integrity";
 import { UnsupportedGalleryImage } from "./verify-image";
 
 const uuid = "[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}";
@@ -135,9 +136,10 @@ async function writeFile(path: string, bytes: Buffer) {
 	try {
 		await file.writeFile(bytes);
 		await file.sync();
-	} finally {
-		await file.close();
+	} catch (error) {
+		return closeAfterFailure(file, error);
 	}
+	await file.close();
 	return { size: bytes.length, digest: hash(bytes) };
 }
 

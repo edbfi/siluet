@@ -4,7 +4,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connect } from "@tursodatabase/database";
-import { files, isFull, openDiagnosticStore, storeLimits, storeSize } from "./diagnostic-store";
+import { databaseFull } from "./database-error";
+import { files, openDiagnosticStore, storeLimits, storeSize } from "./diagnostic-store";
 import { maximumEvent, measuring } from "./diagnostic-store.fixture";
 
 let directory: string;
@@ -65,7 +66,7 @@ describe("driver messages on Turso 0.8.4", () => {
 			for (let i = 0; i < 10; i++) await full.run("INSERT INTO t VALUES (?)", "y".repeat(3000));
 		});
 		expect(message).toBe("step failed: database or disk is full");
-		expect(isFull(new Error(message))).toBe(true);
+		expect(databaseFull(new Error(message))).toBe(true);
 		await full.close();
 		chmodSync(join(folder, "garbage.db"), 0);
 		expect(await failure(() => connect(join(folder, "garbage.db")))).toBe(

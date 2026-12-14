@@ -43,10 +43,7 @@ function completePng(bytes: Buffer, positioned: boolean) {
 		if (crc32(bytes.subarray(offset + 4, end)) !== bytes.readUInt32BE(end)) return false;
 		const type = bytes.toString("latin1", offset + 4, offset + 8);
 		// The decoder verifies a single canvas. Do not publish unchecked animation frames.
-		if (type === "acTL" || type === "fcTL" || type === "fdAT") {
-			if (!positioned) return false;
-			unsupported = true;
-		}
+		if (type === "acTL" || type === "fcTL" || type === "fdAT") unsupported = true;
 		if (type === "IDAT" && size > 0) hasPixels = true;
 		if (positioned && type === "eXIf") {
 			unsupported ||= hasPixels || exif || !upright(bytes.subarray(offset + 8, end));
@@ -54,6 +51,7 @@ function completePng(bytes: Buffer, positioned: boolean) {
 		}
 		if (type === "IEND") {
 			if (!hasPixels || size !== 0 || end + 4 !== bytes.length) return false;
+			if (unsupported && !positioned) throw new ImageVerificationLimit("profile");
 			if (unsupported) throw new UnsupportedGalleryImage();
 			return true;
 		}
@@ -150,6 +148,14 @@ export class UnsupportedGalleryImage extends Error {
 
 /** A complete image in a type Gallery never saves: GIF, HEIF or TIFF. */
 export class UnsupportedGalleryFormat extends UnsupportedGalleryImage {}
+export class UnsupportedGalleryDimensions extends UnsupportedGalleryImage {}
+
+/** Original capture can retain these files. Legacy Save keeps its retrieval outcome. */
+export class ImageVerificationLimit extends Error {
+	constructor(readonly limit: "profile" | "dimensions") {
+		super("The image exceeds the verification profile.");
+	}
+}
 
 /**
  * The decoder warned on a complete file: another download of it decodes the same way. A set
@@ -242,15 +248,16 @@ async function verifyRaster(bytes: Buffer, profile: GalleryProfile, positioned?:
 		// Sharp applies limitInputPixels when opening a header, even for metadata alone.
 		// The container walk above already checked for a complete file before we opened it.
 		if (positioned && error instanceof Error && error.message === "Input image exceeds pixel limit")
-			throw new UnsupportedGalleryImage();
+			throw new UnsupportedGalleryDimensions();
 		throw error;
 	});
 	if (warned) throw new DamagedGalleryImage();
 	if (format !== expected) throw invalid();
 	const fitsProfile =
 		width <= profile.edge && height <= profile.edge && width * height <= maxPixels;
-	if (positioned && !fitsProfile) throw new UnsupportedGalleryImage();
-	if (width > verificationEdge || height > verificationEdge) throw invalid();
+	if (positioned && !fitsProfile) throw new UnsupportedGalleryDimensions();
+	if (width > verificationEdge || height > verificationEdge)
+		throw new ImageVerificationLimit("dimensions");
 	// The decoder must agree with a still WebP's image chunk.
 	if (raster.width !== undefined && (width !== raster.width || height !== raster.height))
 		throw invalid();
@@ -260,8 +267,8 @@ async function verifyRaster(bytes: Buffer, profile: GalleryProfile, positioned?:
 	// image's bit depth and channels.
 	await decoded(decoder.extractChannel(0).raw({ depth: "uchar" }).toBuffer());
 	if (warned) throw new DamagedGalleryImage();
-	if (!galleryFormat || !fitsProfile)
-		throw galleryFormat ? new UnsupportedGalleryImage() : new UnsupportedGalleryFormat();
+	if (!galleryFormat) throw new UnsupportedGalleryFormat();
+	if (!fitsProfile) throw new UnsupportedGalleryDimensions();
 	const mime = galleryMime[expected];
 	if (
 		positioned &&

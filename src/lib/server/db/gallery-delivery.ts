@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { originalRecords } from "./gallery-original";
 import type { Installation } from "./installation";
 
@@ -7,6 +7,11 @@ type Summary = Pick<
 	Original,
 	"position" | "revision" | "kind" | "size" | "classification" | "reason" | "available"
 > & { jobId: string };
+
+/** Local verification continues after a transfer releases its claim, including
+ * a replacement that is still private until its checks pass. */
+export const verifyingOriginal = (id: SQL) =>
+	sql`EXISTS(SELECT 1 FROM gallery_original WHERE job_id=${id} AND available=1 AND classification='pending')`;
 
 /** One Jobs page, without private paths, digests, replacement candidates or file reads. */
 export async function originalSummaries({ use }: Installation, ids: readonly string[]) {

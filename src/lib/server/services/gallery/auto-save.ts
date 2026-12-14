@@ -16,7 +16,7 @@ import {
 	isVideoJob,
 	type SaveHold,
 } from "../../db/image-job-store";
-import type { RuntimeInstallation } from "../../db/runtime-installation";
+import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { saveBackoff, saveIntentStore, saveTryLimit } from "../../db/save-intent";
 import type { RecordEvent } from "../diagnostics/recorder";
 import { linksExpireAt } from "../jobs/result-window";
@@ -30,9 +30,14 @@ import { UnsupportedVideoError } from "../video-media/errors";
 import type { C2Colour } from "../video-media/hevc-vui";
 import { saveProfile } from "../video-media/limits";
 import { verifyVideoFile } from "../video-media/verify-video";
+import { type CaptureBudget, CaptureCleanupFailed, captureDiskFull } from "./capture";
+import { captureRecovery } from "./capture-recovery";
 import { direct, downloadImage, type Transport } from "./download";
-import { PositionedLinksExpired, savePositioned } from "./positioned-save";
+import { classifyLayer, PositionedLinksExpired } from "./positioned-capture";
+import { savePositioned } from "./positioned-save";
+import { setCaptureSlots, setCaptures } from "./set-capture";
 import { createSetSave, observed, retentionLimit } from "./set-save";
+import { singleCaptures } from "./single-capture";
 import { createSlots } from "./slots";
 import { galleryStorage, type Publication, unremovedScratch } from "./storage";
 import { UnsupportedGalleryImage, verifyImage } from "./verify-image";
@@ -44,6 +49,8 @@ type AutoSaveDependencies = {
 	readability: () => Promise<(job: ImageJob) => boolean>;
 	now?: () => number;
 	transport?: Transport;
+	/** Explicit candidate limits for offline qualification. */
+	captureLimits?: CaptureBudget;
 	transferImage?: typeof downloadImage;
 	transferVideo?: typeof downloadVideo;
 	frameAllowanceFor?: typeof contractFrameAllowance;
@@ -57,7 +64,7 @@ type AutoSaveDependencies = {
 	settleRetryDelay?: number;
 	/** Bytes sets waiting between tries may retain together. */
 	retentionBytes?: number;
-	/** Shared allowance for image staging, including unfinished cleanup. */
+	/** Shared allowance for image and capture staging, including unfinished cleanup. */
 	stagingBytes?: number;
 	/** Records diagnostic events. */
 	record?: RecordEvent;
@@ -97,6 +104,7 @@ export function createAutoSave(
 		readability,
 		now = Date.now,
 		transport = direct,
+		captureLimits,
 		transferImage = downloadImage,
 		transferVideo = downloadVideo,
 		frameAllowanceFor = contractFrameAllowance,
@@ -124,6 +132,27 @@ export function createAutoSave(
 		{ video: boolean; token: string; done: Promise<void>; missing: boolean; transfer: boolean }
 	>();
 	const shutdown = new AbortController();
+	const captures =
+		captureLimits &&
+		singleCaptures(installation, captureLimits, {
+			signal: shutdown.signal,
+			transport,
+			storage,
+			videoProfile,
+			verification,
+			verify,
+			now,
+			backoff,
+		});
+	const writers = captures ? new Set<string>() : undefined;
+	const recovery = captureRecovery(now, settleRetryDelay);
+	const capturedSets =
+		captures &&
+		setCaptures(installation, captures, storage, shutdown.signal, now, backoff, recovery.keep);
+	let classifying: Promise<void> | undefined;
+	const verifyAfter = new Map<string, number>();
+	const captureStops = new Map<string, AbortController>();
+
 	const sets = createSetSave({
 		storage,
 		verification,
@@ -172,6 +201,15 @@ export function createAutoSave(
 		return save;
 	}
 
+	async function videoProfile(job: ImageJob) {
+		// A malformed stored limit fails before any transfer, not after a download.
+		const c2Colour =
+			job.provider === "poyo" && job.model === "seedance-2.5" && job.operation === "text-to-video"
+				? await readC2(job)
+				: undefined;
+		return saveProfile(job.save_seconds, frameAllowanceFor(job), c2Colour);
+	}
+
 	async function publish(job: ImageJob, token: string, delivery: ResultDelivery) {
 		const { signal } = shutdown;
 		// A one-image job is never saved from a set delivery.
@@ -190,12 +228,7 @@ export function createAutoSave(
 			signal.throwIfAborted();
 			return storage.publish(job.id, token, bytes, info);
 		}
-		// A malformed stored limit fails before any transfer, not after a download.
-		const c2Colour =
-			job.provider === "poyo" && job.model === "seedance-2.5" && job.operation === "text-to-video"
-				? await readC2(job)
-				: undefined;
-		const profile = saveProfile(job.save_seconds, frameAllowanceFor(job), c2Colour);
+		const profile = await videoProfile(job);
 		const path = storage.scratchPath(token);
 		try {
 			const bytes = await transferVideo(delivery, path, transport, signal);
@@ -224,6 +257,7 @@ export function createAutoSave(
 		let keep: ResultDelivery | undefined;
 		let contract: SetSave | null = null;
 		let positionedSave: PositionedAttempt | undefined;
+		let signal = shutdown.signal;
 		try {
 			shutdown.signal.throwIfAborted();
 			contract = setContract(job);
@@ -234,11 +268,13 @@ export function createAutoSave(
 				positionedSave = storage.positionedAttempt(id, token, positioned.count);
 				positionedAttempts.set(id, positionedSave);
 			}
-			const signal = positionedSave
-				? AbortSignal.any([shutdown.signal, positionedSave.signal])
-				: shutdown.signal;
+			const stop = captures && !positioned ? new AbortController() : undefined;
+			if (stop) captureStops.set(id, stop);
+			const local = positionedSave?.signal ?? stop?.signal;
+			if (local) signal = AbortSignal.any([signal, local]);
 			if (expired(job)) {
-				// A set with retained members publishes them; anything else expires as before.
+				// Expiry can cross the staging claim. Finish prior captures without spending a try.
+				if (contract && (await capturedSets?.stop(id, token))) return true;
 				const finished = contract && (await sets.expire(id, token));
 				if (finished?.kind === "published")
 					await settlePublication(id, token, finished.publication);
@@ -248,6 +284,15 @@ export function createAutoSave(
 			if (!delivery) {
 				const read = await readForSave(id);
 				signal.throwIfAborted();
+				if (
+					contract &&
+					capturedSets &&
+					read.kind !== "cooldown" &&
+					!(read.kind === "paused" && read.note === "status-size") &&
+					(read.kind !== "delivered" || !("set" in read.delivery)) &&
+					(await capturedSets.stop(id, token))
+				)
+					return true;
 				if (read.kind === "expired" && contract) {
 					const finished = await sets.expire(id, token);
 					if (finished?.kind === "published") {
@@ -269,6 +314,21 @@ export function createAutoSave(
 				const tries = job.save_tries + 1;
 				// A ToAPIs link carries its expiry; a Poyo.ai one has none (expires_at NULL).
 				const latest = (await jobs.get(id))?.expires_at ?? job.expires_at;
+				if (capturedSets) {
+					if (
+						await capturedSets.transfer(
+							job,
+							token,
+							contract,
+							delivery,
+							signal,
+							() => latest !== null && latest <= now(),
+						)
+					)
+						keep = delivery;
+					else await settling(saves.release(id, token));
+					return true;
+				}
 				const result = await sets.run(
 					id,
 					token,
@@ -293,6 +353,17 @@ export function createAutoSave(
 					id,
 					token,
 					await savePositioned(positionedSave, positioned, layers, {
+						capture: captureLimits && {
+							installation,
+							limits: captureLimits,
+							id,
+							token,
+							transferred() {
+								const work = active.get(id);
+								if (work?.token === token) work.transfer = false;
+								wake();
+							},
+						},
 						signal,
 						transferImage,
 						transport,
@@ -300,11 +371,42 @@ export function createAutoSave(
 						expired: () => expired(job),
 					}),
 				);
+			} else if (captures) {
+				if (!("url" in delivery)) throw new UnsupportedGalleryImage();
+				const publication = await captures.transfer(job, token, delivery, signal);
+				if (publication === "saved") keep = delivery;
+				else await settlePublication(id, token, publication);
 			} else await settlePublication(id, token, await publish(job, token, delivery));
 		} catch (error) {
-			// Shutdown and Remove never count as a failure.
-			if (shutdown.signal.aborted || positionedSave?.signal.aborted)
-				await saves.release(id, token).catch(() => {});
+			if (recovery.has(id)) return true;
+			const disk = !!captures && captureDiskFull(error);
+			const cleanup = error instanceof CaptureCleanupFailed ? error.retry : undefined;
+			// Shutdown and Remove never count as a failure. A real disk
+			// shortage still needs to survive shutdown, even if cleanup finds it.
+			const stopped = signal.aborted;
+			if (disk || cleanup) {
+				// Cleanup and recording a shortage can fail independently. Retain the
+				// original fence until settlement, without occupying a transfer slot.
+				const failedAt = now();
+				recovery.keep(id, {
+					cleanup,
+					claim: {
+						token,
+						disk,
+						async settle(shortage) {
+							if (stopped && !shortage) {
+								await saves.release(id, token);
+								return;
+							}
+							if (shortage && !(contract && (await capturedSets?.stop(id, token, "disk"))))
+								await saves.hold(id, token, "failed", now(), job.save_tries, '{"reason":"disk"}');
+							if (shortage || !(await deferFailure(id, token, job.save_tries, failedAt)))
+								deliveries.delete(id);
+						},
+					},
+				});
+				if (!stopped && !disk && job.save_tries + 1 < saveTryLimit) keep = delivery;
+			} else if (stopped) await saves.release(id, token).catch(() => {});
 			else if (error instanceof SettleFailure) throw error;
 			else if (error instanceof PositionedLinksExpired)
 				await settling(saves.expire(id, token, now()));
@@ -312,16 +414,16 @@ export function createAutoSave(
 				const hold = refusal(error);
 				const tries = job.save_tries + 1;
 				if (hold) await saves.hold(id, token, hold, now(), contract ? tries : undefined);
-				else if (tries >= saveTryLimit) await saves.hold(id, token, "failed", now(), saveTryLimit);
-				else if ((await saves.defer(id, token, now() + backoff[tries - 1], tries)) === "done")
-					keep = delivery;
+				else if (await deferFailure(id, token, job.save_tries, now())) keep = delivery;
 			}
 		} finally {
+			captureStops.delete(id);
 			positionedAttempts.delete(id);
 			// A saved, held, expired or fenced attempt forgets its signed link, so a fenced one
 			// cannot hand it to Download again. A newer handoff's link stays.
 			if (deliveries.get(id) === taken) deliveries.delete(id);
-			if (keep && !positionedSave?.signal.aborted && !deliveries.has(id)) deliveries.set(id, keep);
+			if (signal.aborted) keep = undefined;
+			if (keep && !deliveries.has(id)) deliveries.set(id, keep);
 			// Only a set waiting for its next try keeps verified members.
 			if (!keep) await sets.discard(id);
 		}
@@ -355,11 +457,27 @@ export function createAutoSave(
 			if (read.kind !== "delivered" || !("set" in read.delivery)) return true;
 			// A ToAPIs read may record a new expiry.
 			const expired = expiry(linksExpireAt((await jobs.get(id)) ?? job));
-			await sets.missing(id, token, contract, revision, read.delivery, expired);
+			if (capturedSets) {
+				const stop = new AbortController();
+				captureStops.set(id, stop);
+				try {
+					await capturedSets.transfer(
+						job,
+						token,
+						contract,
+						read.delivery,
+						AbortSignal.any([shutdown.signal, stop.signal]),
+						expired,
+						asked,
+					);
+				} finally {
+					captureStops.delete(id);
+				}
+			} else await sets.missing(id, token, contract, revision, read.delivery, expired);
 		} finally {
 			// Success already cleared the claim; every other outcome gives it back without a try.
-			if (cooldown === undefined) await saves.release(id, token);
-			else await saves.deferMissing(id, token, asked, cooldown, now());
+			if (cooldown !== undefined) await saves.deferMissing(id, token, asked, cooldown, now());
+			else if (!recovery.has(id)) await saves.release(id, token);
 		}
 		return true;
 	}
@@ -385,7 +503,11 @@ export function createAutoSave(
 			// again; if this write fails too, the next pass clears it, or startup counts it as a try.
 			// It looks again only after a delay, so a failing database is not retried in a loop and a
 			// quiet one is not left waiting.
-			.catch(() => saves.release(job.id, token).then(nothing, nothing).finally(retryFill))
+			.catch(() => {
+				// A rejected transfer may already have handed its claim to cleanup.
+				if (recovery.has(job.id)) return true;
+				return saves.release(job.id, token).then(nothing, nothing).finally(retryFill);
+			})
 			.then((changed) => {
 				active.delete(job.id);
 				// A finished attempt, or a missed claim that frees a slot a due job waits for, looks
@@ -414,6 +536,7 @@ export function createAutoSave(
 			return true;
 		}
 		try {
+			await captures?.originals.retryRetired(id);
 			if (
 				await storage.reconcileImageStaging(
 					charge,
@@ -421,6 +544,7 @@ export function createAutoSave(
 					bytes,
 				)
 			) {
+				if (charge.attempt) writers?.delete(charge.attempt);
 				cleanupDue.delete(id);
 				return false;
 			}
@@ -433,47 +557,140 @@ export function createAutoSave(
 		return true;
 	}
 
+	// One local classifier can wait for the shared decoder. Pending revisions
+	// live on disk and never occupy the two image or one video transfer slots.
+	async function verifyNext(
+		waiting: number[],
+		pendingSets: ImageJob[],
+		pendingRows: Awaited<ReturnType<NonNullable<typeof captures>["pending"]>>,
+	) {
+		if (!captures || classifying) return;
+		const ready = (id: string) => {
+			if (active.has(id)) return false;
+			const due = verifyAfter.get(id);
+			if (due !== undefined && due > now()) {
+				waiting.push(due);
+				return false;
+			}
+			verifyAfter.delete(id);
+			return true;
+		};
+		function start(job: ImageJob, work: Promise<boolean>) {
+			const pending = deliveries.get(job.id);
+			classifying = work.then(
+				(retry) => {
+					if (!retry && deliveries.get(job.id) === pending) deliveries.delete(job.id);
+					classifying = undefined;
+					wake();
+				},
+				() => {
+					classifying = undefined;
+					// A transient local failure must not block other captured jobs.
+					verifyAfter.set(job.id, now() + settleRetryDelay);
+					wake();
+				},
+			);
+		}
+		if (capturedSets)
+			for (const job of pendingSets) {
+				if (!ready(job.id)) continue;
+				const contract = setContract(job);
+				if (!contract) continue;
+				start(job, capturedSets.finish(job, contract, pendingRows));
+				return;
+			}
+		for (const row of pendingRows) {
+			if (!ready(row.job_id)) continue;
+			const job = await jobs.get(row.job_id);
+			if (job?.state !== "completed" || job.save_attempt || job.save_hold === "removed") continue;
+			const positioned = contractPositionedSave(job.contract, job);
+			if (
+				!positioned &&
+				(row.position !== 1 ||
+					job.save_due !== null ||
+					job.save_hold ||
+					job.operation === layerOperation ||
+					isKlingSet(job) ||
+					contractSetSave(job.contract))
+			)
+				continue;
+			const finish = positioned
+				? classifyLayer(installation, positioned, row, {
+						signal: shutdown.signal,
+						verification,
+					}).then(() => true)
+				: captures.finish(job, row);
+			start(job, finish);
+			break;
+		}
+	}
+
+	async function deferFailure(id: string, token: string, tries: number, failedAt: number) {
+		if (tries + 1 >= saveTryLimit) {
+			await saves.hold(id, token, "failed", failedAt, saveTryLimit);
+			return false;
+		}
+		return (await saves.defer(id, token, failedAt + backoff[tries], tries + 1)) === "done";
+	}
+
 	async function fill() {
-		// A claim whose release failed belongs to no running attempt; clear it in this process.
-		await saves.clearAbandoned([...active.values()].map((entry) => entry.token));
+		// Keep claims that are settling a failed capture as well as running transfers.
+		const tokens = [...active.values()].map((entry) => entry.token);
+		tokens.push(...recovery.tokens());
+		await saves.clearAbandoned(tokens);
 		if (shutdown.signal.aborted) return;
 		// Drop retained members when Remove, a new key or a hold stopped Save. Expiry can
 		// still publish retained members even while staging cleanup is blocked.
 		const retained = sets.ids();
-		const readable = retained.length ? await readability() : undefined;
+		let readable = retained.length ? await readability() : undefined;
 		for (const id of retained) {
 			if (active.has(id)) continue;
 			const job = await jobs.get(id);
 			if (!job || job.save_hold || job.save_due === null || (!expired(job) && !readable?.(job)))
 				await sets.discard(id);
 		}
-		const cleaning = new Set<string>();
 		const waiting: number[] = [];
-		for (const charge of await staging.charged()) {
+		const cleaning = await recovery.retry(active, waiting);
+		// Use the same eligibility time for local work, downloads and the next
+		// wake. An expiry crossing these scans must still trigger publication.
+		const time = now();
+		// Read released work before its originals so a concurrent release cannot
+		// cause us to finish a set with a snapshot missing its last positions.
+		const pendingSets =
+			capturedSets && !classifying
+				? await capturedSets.pending(time, async (job) => {
+						readable ??= await readability();
+						return readable(job);
+					})
+				: [];
+		const pendingRows = (await captures?.pending()) ?? [];
+		// After restart a candidate is already on disk. Export must not reserve it again.
+		for (const row of pendingRows) if (row.candidate) writers?.add(row.writing_attempt);
+		await verifyNext(waiting, pendingSets, pendingRows);
+		for (const charge of await staging.reconcilable()) {
 			if (shutdown.signal.aborted) return;
-			if (await reconcile(charge, now(), waiting)) cleaning.add(charge.job_id);
+			if (!cleaning.has(charge.job_id) && (await reconcile(charge, now(), waiting)))
+				cleaning.add(charge.job_id);
 		}
 
-		// Cleanup can take long enough for an older retry to become due.
-		const time = now();
 		const due = await saves.pendingSaves(time);
 		const manual = await saves.missingRequests(time);
 		if (shutdown.signal.aborted) return;
 		const canRead = readable ?? (due.length || manual.length ? await readability() : nothing);
 		if (shutdown.signal.aborted) return;
 		capped = false;
-		const images = new Map<string, { job: ImageJob; revision?: string }>();
+		const staged = new Map<string, { job: ImageJob; revision?: string }>();
 		let nextEligibility = (await saves.nextDue(time)) ?? Infinity;
 		if (shutdown.signal.aborted) return;
 		for (const job of due) {
-			if (active.has(job.id)) continue;
+			if (active.has(job.id) || recovery.has(job.id)) continue;
 			if (expired(job, time)) {
 				if (!sets.deferred(job.id) || (job.save_due !== null && job.save_due <= time))
 					begin(job, true);
 			} else {
 				// Paused and key-less jobs wait for Refresh or stay as they are; nothing polls.
 				if (isReadPaused(job.pause_reason) || !canRead(job)) continue;
-				if (!isVideoJob(job)) images.set(job.id, { job });
+				if (captures || !isVideoJob(job)) staged.set(job.id, { job });
 				else if (running(true) >= caps.video) {
 					capped = true;
 				} else begin(job);
@@ -486,45 +703,75 @@ export function createAutoSave(
 				nextEligibility = Math.min(nextEligibility, job.retry_due);
 				continue;
 			}
-			if (canRead(job)) images.set(job.id, { job, revision: job.retry_revision });
+			if (canRead(job)) staged.set(job.id, { job, revision: job.retry_revision });
 			else await saves.cancelMissing(job.id, job.retry_revision);
 		}
-		const charges = await staging.queued([...images.keys()]);
+		const charges = await staging.queued([...staged.keys()]);
 		const refresh = () => now() >= nextEligibility;
-		const canSchedule = (job: ImageJob) =>
-			!active.has(job.id) && !cleaning.has(job.id) && canRead(job);
+		const canSchedule = (job: ImageJob) => {
+			if (active.has(job.id) || cleaning.has(job.id) || !canRead(job)) return false;
+			const video = isVideoJob(job);
+			if (video && !captures) return false;
+			if (running(video) < (video ? caps.video : caps.image)) return true;
+			capped = true;
+			return false;
+		};
 		for (const { job_id: id } of charges) {
 			if (shutdown.signal.aborted) return;
-			const candidate = images.get(id);
+			const candidate = staged.get(id);
 			if (!candidate || !canSchedule(candidate.job)) continue;
-			if (running(false) >= caps.image) {
-				capped = true;
-				break;
-			}
 			const { job, revision } = candidate;
 			const set = contractSetSave(job.contract);
 			const positioned = contractPositionedSave(job.contract, job);
-			const bytes = positioned
-				? positioned.count * positioned.limits.bytes + positioned.limits.metadataBytes
-				: set
-					? namedProfile(set.profile).bytes * set.count
-					: galleryProfile(job.provider, job.model, job.operation).bytes;
+			// Positions transfer in order. Only replacements still need staging
+			// when the next body starts. First captures already own their bytes.
+			const count = positioned?.count ?? set?.count ?? 1;
+			const prior = captures && count > 1 ? await captures.originals.list(id) : [];
+			const slots = set
+				? setCaptureSlots(
+						count,
+						prior,
+						revision === undefined ? undefined : await storage.setMembers(id, revision),
+					)
+				: 1 + prior.filter((row) => row.position < count).length;
+			const captureBytes = captureLimits && captureLimits.bytes * slots;
+			let bytes: number;
+			if (positioned) {
+				// Each layer becomes a staged copy only after its candidate retires.
+				// Larger candidates can coexist with earlier copies during verification.
+				const { bytes: layer, metadataBytes } = positioned.limits;
+				const excess = Math.max(0, (captureLimits?.bytes ?? 0) - layer);
+				bytes = Math.max(captureBytes ?? 0, count * layer + metadataBytes + prior.length * excess);
+			} else if (set) bytes = captureBytes ?? namedProfile(set.profile).bytes * count;
+			else bytes = captureBytes ?? galleryProfile(job.provider, job.model, job.operation).bytes;
 			const token = crypto.randomUUID();
 			if (bytes > stagingLimit) {
 				// A request that can never fit cannot block the queue or start a provider read.
 				if (revision !== undefined) await saves.cancelMissing(id, revision);
-				else if (await saves.claim(id, token, time))
-					await saves.hold(id, token, "unsupported", time);
+				else if (await saves.claim(id, token, time)) {
+					// A retry that cannot fit still owes publication of earlier captures.
+					if (set && (await capturedSets?.stop(id, token))) again = true;
+					else await saves.hold(id, token, "unsupported", time);
+				}
 				continue;
 			}
-			const admitted = await saves.claimImage(id, token, {
-				bytes,
-				limit: stagingLimit,
-				clock: now,
-				canSchedule,
-				revision,
-				refresh,
-			});
+			// Export must distinguish physical reservations from legacy staging
+			// allowances for the entire lifetime of each logical staging charge.
+			writers?.add(token);
+			const admitted = await saves
+				.claimStaged(id, token, {
+					bytes,
+					limit: stagingLimit,
+					clock: now,
+					canSchedule,
+					revision,
+					refresh,
+				})
+				.catch((error) => {
+					writers?.delete(token);
+					throw error;
+				});
+			if (!admitted || typeof admitted === "string") writers?.delete(token);
 			if (admitted === "refresh") {
 				again = true;
 				return;
@@ -536,7 +783,8 @@ export function createAutoSave(
 		await staging.prune();
 		clearTimeout(timer);
 		const next = Math.min(nextEligibility, ...waiting);
-		if (next !== Infinity && !shutdown.signal.aborted)
+		if (nextEligibility <= now()) again = true;
+		else if (next !== Infinity && !shutdown.signal.aborted)
 			// A far due time (such as a long Retry-After) wakes early and looks again.
 			timer = setTimeout(wake, Math.min(Math.max(0, next - now()), timerLimit)).unref();
 	}
@@ -564,6 +812,7 @@ export function createAutoSave(
 	return {
 		/** Start (or look again) after startup recovery counted crashed attempts. */
 		start() {
+			if (writers) runtimeEntry(installation).captureWriters = writers;
 			started = true;
 			wake();
 		},
@@ -579,17 +828,39 @@ export function createAutoSave(
 				);
 			wake();
 		},
-		/** Retry download or Download again: one fresh status read, never a submission. */
+		async retryPreview(id: string, revision?: string) {
+			if (!captures || shutdown.signal.aborted) return false;
+			if (revision !== undefined) {
+				const original = await captures.originals.get(id, 1, shutdown.signal, revision);
+				if (!original?.available || original.classification !== "verified") return false;
+			}
+			if (
+				shutdown.signal.aborted ||
+				!(await saves.retryPreview(id, now(), storage.retireUnavailableFile, revision))
+			)
+				return false;
+			wake();
+			return true;
+		},
+		/** Restore a verified single locally. Only a download needs a fresh status read. */
 		async retry(id: string) {
 			if (shutdown.signal.aborted) return false;
 			// The original key must still decrypt, as the Jobs retry flag requires.
 			const job = await jobs.get(id);
-			if (
-				!job ||
-				!(await readability())(job) ||
-				!(await saves.retry(id, now(), storage.retireUnavailableFile))
-			)
-				return false;
+			if (!job || !(await readability())(job)) return false;
+			// Inspect changed identities outside the retry transaction. Its revision
+			// fence and the local classifier recheck the selected copy before use.
+			const original =
+				captures &&
+				!job.save_hold &&
+				job.operation !== layerOperation &&
+				!isKlingSet(job) &&
+				!contractSetSave(job.contract)
+					? await captures.originals.get(id, 1, shutdown.signal)
+					: null;
+			const verified =
+				original?.available && original.classification === "verified" ? original : undefined;
+			if (!(await saves.retry(id, now(), storage.retireUnavailableFile, verified))) return false;
 			deliveries.delete(id);
 			await sets.discard(id);
 			wake();
@@ -634,9 +905,11 @@ export function createAutoSave(
 		/** Look again now, as after a key change, so retained members a new key cannot read go. */
 		recheck: () => wake(),
 		/** "Saving k of N" for a set whose try is running. */
-		progress: (id: string) => sets.progress(id),
+		progress: (id: string) => capturedSets?.progress(id) ?? sets.progress(id),
 		/** Remove committed its intent: cancel the positioned attempt and discard retained set members. */
 		async discard(id: string) {
+			captureStops.get(id)?.abort();
+			verifyAfter.delete(id);
 			deliveries.delete(id);
 			const positioned = positionedAttempts.get(id);
 			if (positioned) await positioned.cancel();
@@ -647,7 +920,8 @@ export function createAutoSave(
 		retainedBytes: () => sets.charged(),
 		/** Resolves once no attempt is running (tests). */
 		async idle() {
-			while (pass || active.size) {
+			while (pass || active.size || classifying) {
+				await classifying;
 				await pass;
 				await Promise.all([...active.values()].map((entry) => entry.done));
 				await Bun.sleep(1);
@@ -658,14 +932,18 @@ export function createAutoSave(
 			shutdown.abort(new Error("Siluet is stopping."));
 			clearTimeout(timer);
 			clearTimeout(recheck);
-			while (pass || active.size) {
+			while (pass || active.size || classifying) {
+				await classifying;
 				await pass;
 				await Promise.all([...active.values()].map((entry) => entry.done));
 			}
 			deliveries.clear();
 			await sets.close();
+			if (writers) runtimeEntry(installation).captureWriters = undefined;
+			await recovery.close();
 			// A refused cleanup leaves its durable charge for the next startup.
 			for (const charge of await staging.charged().catch(() => [])) {
+				if (recovery.has(charge.job_id)) continue;
 				cleanupDue.delete(charge.job_id);
 				await reconcile(charge, now(), []);
 			}

@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { SQLiteDialect } from "drizzle-orm/sqlite-core";
 import type { SetMime } from "../../shared/gallery/image-set";
 import {
@@ -8,19 +8,28 @@ import {
 	historyLimit,
 	type OverviewQuery,
 } from "../../shared/jobs/history";
+import { verifyingOriginal } from "./gallery-delivery";
 import type { ImageBatch } from "./image-batch-store";
 import {
-	currentCredential,
 	type ImageJob,
 	type JobCredentialScope,
+	jobCredentialState,
 	pollDeadlineSql,
 	unpausedSql,
 } from "./image-job-store";
 import type { StudioDatabase as Tx } from "./installation";
+import { localSetWork } from "./set-capture";
 import { cycleBoundarySql, readsInSpanSql } from "./status-cycle";
 
 export type HistoryGroup = { id: string; type: "dispatch" | "draft" | "job" };
 type Group = HistoryGroup & { started: number; first: string };
+// A primary can already count as saved while its preview is being checked.
+export const verifyingJob = (
+	now: number,
+	credential: SQL,
+) => sql`(image_job.state='completed' AND image_job.save_hold IS NULL
+ AND ((image_job.save_due IS NULL AND ${verifyingOriginal(sql`image_job.id`)})
+ OR (${localSetWork(now, credential)})))`;
 const saved = sql`(g.state IS 'saved' OR EXISTS(SELECT 1 FROM gallery_original o
   WHERE o.job_id=image_job.id AND o.candidate=0 AND o.available=1))`;
 const missing = sql`(g.state='saved' AND g.set_attempt IS NOT NULL AND EXISTS(
@@ -28,55 +37,45 @@ const missing = sql`(g.state='saved' AND g.set_attempt IS NOT NULL AND EXISTS(
 const retry = sql`EXISTS(SELECT 1 FROM gallery_missing_retry r WHERE r.job_id=image_job.id)`;
 const removing = sql`(image_job.save_hold='removed' AND image_job.id IN
  (SELECT job_id FROM gallery_original_removal))`;
-/** Metadata alone cannot distinguish a current credential from one whose local
- * key is unreadable. Check each revision once at the provider level, then let
- * currentCredential enforce the additional Seedream permission per job. */
 export async function historyState(
 	tx: Tx,
 	readable: (scope: JobCredentialScope) => boolean,
 	now: number,
 ) {
-	const revisions = await tx.all<
-		Pick<JobCredentialScope, "provider" | "revision"> & { seedream: number | null }
-	>(
-		sql`SELECT provider,revision,seedream FROM provider_credential WHERE ciphertext IS NOT NULL ORDER BY provider`,
-	);
-	const unavailable = revisions.filter(
-		(scope) => !readable({ ...scope, model: "", video_terms: "" }),
-	);
-	const credential = unavailable.length
-		? sql`(${currentCredential} AND image_job.provider NOT IN (${sql.join(
-				unavailable.map((r) => sql`${r.provider}`),
-				sql`,`,
-			)}))`
-		: currentCredential;
+	const { credential, access } = await jobCredentialState(tx, readable);
 	const paused = sql`(NOT ${unpausedSql} OR (image_job.task_id IS NOT NULL AND NOT ${credential}))`;
 	const saving = sql`(image_job.state='completed' AND image_job.save_hold IS NULL
  AND (image_job.save_attempt IS NOT NULL OR (image_job.save_due IS NOT NULL AND ${unpausedSql}
  AND ${credential} AND (image_job.expires_at IS NULL OR image_job.expires_at>${now})))
  OR ${retry})`;
 
-	return { now, paused, saving, access: JSON.stringify([revisions, unavailable]) };
+	return {
+		now,
+		paused,
+		saving,
+		verifying: verifyingJob(now, credential),
+		access,
+	};
 }
 export type HistoryState = Awaited<ReturnType<typeof historyState>>;
 
 type MemberFilter = Exclude<HistoryFilter, "all">;
-function matches(filter: MemberFilter, { now, paused, saving }: HistoryState) {
+function matches(filter: MemberFilter, { now, paused, saving, verifying }: HistoryState) {
 	switch (filter) {
 		case "saved":
 			return saved;
 		case "active":
-			return sql`(image_job.state='submitting' OR ${saving}
+			return sql`(image_job.state='submitting' OR ${saving} OR ${verifying}
   OR (image_job.state IN ('waiting','running') AND NOT ${paused} AND ${readsInSpanSql(pollDeadlineSql, now)}))`;
 		case "attention":
 			// A saved original outlives its link. A failed or unsupported preview still needs attention.
 			return sql`(image_job.state IN ('failed','unknown','rejected') OR ${removing}
   OR (${paused} AND (image_job.state IN ('waiting','running')
    OR (image_job.state='completed' AND NOT ${saved} AND image_job.save_hold IS NULL
-    AND (image_job.save_due IS NOT NULL OR image_job.save_attempt IS NOT NULL))))
+    AND NOT ${verifying} AND (image_job.save_due IS NOT NULL OR image_job.save_attempt IS NOT NULL))))
   OR (image_job.state='completed' AND (g.state='unavailable' OR ${missing}
    OR image_job.save_hold IN ('webm','unsupported','failed')
-   OR (image_job.expires_at<=${now} AND NOT ${saved} AND image_job.save_hold IS NULL))))`;
+   OR (image_job.expires_at<=${now} AND NOT ${saved} AND image_job.save_hold IS NULL AND NOT ${verifying}))))`;
 	}
 }
 
@@ -231,6 +230,7 @@ type Member = AmountRow &
 	Pick<ImageJob, "submission_recorded_at" | "expires_at" | "next_read_at"> & {
 		position: number;
 		phase: HistoryPhase;
+		verifying: number;
 		deadline: number | null;
 	};
 function groupFrom({ type, id }: HistoryGroup) {
@@ -254,10 +254,10 @@ const dialect = new SQLiteDialect();
 export function memberAmounts(
 	tx: Tx,
 	group: HistoryGroup,
-	{ now, paused, saving }: HistoryState,
+	{ now, paused, saving, verifying }: HistoryState,
 ): AsyncIterable<Member> {
 	const { from, where, position } = groupFrom(group);
-	const query = dialect.sqlToQuery(sql`SELECT ${position} AS position,
+	const query = dialect.sqlToQuery(sql`SELECT ${position} AS position, ${verifying} AS verifying,
  image_job.provider,image_job.quote,image_job.billing,image_job.state,image_job.file_phase,
  image_job.task_id,image_job.business_id,image_job.skipped,
  image_job.submission_recorded_at,image_job.expires_at,image_job.next_read_at,${pollDeadlineSql} AS deadline,
@@ -268,6 +268,7 @@ export function memberAmounts(
  WHEN image_job.file_phase IN ('claimed','uploading','uploaded') THEN 'uploading' ELSE 'submitting' END
  WHEN ${saving} THEN 'saving'
  WHEN ${saved} THEN 'saved'
+ WHEN ${verifying} THEN 'saving'
  WHEN image_job.state='completed' THEN CASE WHEN image_job.save_hold IN ('failed','unsupported','webm') OR g.state='unavailable'
  OR (image_job.save_hold IS NULL AND image_job.expires_at<=${now}) THEN 'failed'
  WHEN image_job.save_due IS NOT NULL THEN 'paused' ELSE 'completed' END

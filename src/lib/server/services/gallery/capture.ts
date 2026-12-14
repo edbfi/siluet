@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { type FileHandle, open, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { SaxesParser } from "saxes";
+import { databaseFull } from "../../db/database-error";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { closeAfterFailure, diskFull, reserveDisk, ScratchFull } from "../media-staging/disk-space";
 import type { VideoDelivery } from "../video-media/download";
@@ -9,7 +10,7 @@ import { DeliveryPolicyError, deliveryResponse, type Transport } from "./downloa
 import { syncDirectory } from "./storage";
 
 type Delivery = { kind: "image"; url: string } | ({ kind: "video" } & VideoDelivery);
-type Budget = { bytes: number; headersMs: number; stallMs: number; totalMs: number };
+export type CaptureBudget = { bytes: number; headersMs: number; stallMs: number; totalMs: number };
 
 const refused = () => new Error("The result transfer failed.");
 
@@ -23,7 +24,9 @@ export class CaptureCleanupFailed extends Error {
 }
 
 export function captureDiskFull(error: unknown) {
-	return diskFull(error) || (error instanceof CaptureCleanupFailed && error.disk);
+	return (
+		diskFull(error) || databaseFull(error) || (error instanceof CaptureCleanupFailed && error.disk)
+	);
 }
 
 function deliveryHeaders({ status, headers }: Response, kind: Delivery["kind"], limit: number) {
@@ -140,17 +143,17 @@ async function stream(
 	return { size, digest: digest.digest("hex") };
 }
 
-// Keep only the retry handle and the shortage indication across failed unlinks.
-function removePartial(path: string, release: () => void, disk: boolean) {
+// Keep only the outstanding cleanup and the shortage indication. A completed
+// cleanup must not run again if the same name is later used by another writer.
+export function cleanupCapture(discard: () => Promise<void>, disk = false) {
 	let cleanup: Promise<void> | undefined;
-	const remove = (): Promise<void> =>
-		(cleanup ??= rm(path, { force: true })
-			.then(release)
-			.catch(() => {
-				cleanup = undefined;
-				throw new CaptureCleanupFailed(remove, disk);
-			}));
-	return remove();
+	const retry = (): Promise<void> =>
+		(cleanup ??= discard().catch((error: unknown) => {
+			cleanup = undefined;
+			disk ||= captureDiskFull(error);
+			throw new CaptureCleanupFailed(retry, disk);
+		}));
+	return retry();
 }
 
 async function saveAttempt(installation: RuntimeInstallation, transfer: Transfer) {
@@ -169,10 +172,14 @@ async function saveAttempt(installation: RuntimeInstallation, transfer: Transfer
 		check();
 		await syncDirectory(installation.directory);
 		check();
+		// All reserved bytes are now on disk. Publication owns the synced attempt.
 		disk.release();
 		return { path, ...result };
 	} catch (error) {
-		await removePartial(path, disk.release, captureDiskFull(error));
+		await cleanupCapture(async () => {
+			await rm(path, { force: true });
+			disk.release();
+		}, captureDiskFull(error));
 		throw error;
 	}
 }
@@ -183,7 +190,7 @@ export async function captureOriginal(
 	source: Delivery,
 	transport: Transport,
 	shutdown: AbortSignal,
-	{ bytes, headersMs, stallMs, totalMs }: Budget,
+	{ bytes, headersMs, stallMs, totalMs }: CaptureBudget,
 ) {
 	if (
 		!Number.isSafeInteger(bytes) ||

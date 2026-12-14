@@ -182,3 +182,35 @@ test.each(["saved", "attention"] as const)(
 		}
 	},
 );
+
+test("an expired job leaves Active when offline verification settles without a Gallery preview", async () => {
+	const client = await connect(":memory:");
+	try {
+		const db = drizzle({ client });
+		await initializeSchema(db, crypto.randomUUID());
+		await db.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,expires_at)
+			VALUES ('a','private','poyo',1,'{}','completed','fixture',10,20)`);
+		await db.run(sql`INSERT INTO gallery_original(job_id,position,revision,writing_attempt,kind,size,
+			file_identity,digest,classification,available,candidate)
+			VALUES ('a',1,${"a".repeat(32)},${crypto.randomUUID()},'image',1,'1/2/3',${"b".repeat(64)},'pending',1,0)`);
+		const state = await historyState(db, () => true, 1000);
+		const total = async (filter: "active" | "saved" | "attention") =>
+			(await overviewPage(db, { filter }, state)).total;
+		expect(await total("active")).toBe(1);
+		expect(await total("attention")).toBe(0);
+		await db.run(sql`UPDATE gallery_original SET classification='verified' WHERE job_id='a'`);
+		await db.run(
+			sql`UPDATE image_job SET save_outcome=json_object('captureSet',${crypto.randomUUID()}) WHERE id='a'`,
+		);
+		expect(await total("active")).toBe(1);
+		await db.run(sql`UPDATE image_job SET save_outcome=NULL WHERE id='a'`);
+		expect(await total("active")).toBe(0);
+		expect(await total("saved")).toBe(1);
+		expect(await total("attention")).toBe(0);
+		await db.run(sql`UPDATE gallery_original SET available=0 WHERE job_id='a'`);
+		expect(await total("saved")).toBe(0);
+		expect(await total("attention")).toBe(1);
+	} finally {
+		await client.close();
+	}
+});

@@ -3,7 +3,7 @@ import * as items from "../../../db/gallery-items";
 import { type PositionedHeader, positionedHeader } from "../../../db/gallery-positioned";
 import type { gallerySetStore } from "../../../db/gallery-set";
 import type { Installation } from "../../../db/installation";
-import type { FileIdentity } from "../image-set";
+import { type FileIdentity, fileIdentity } from "../file-integrity";
 import {
 	positionedManifest,
 	positionedPresent,
@@ -12,7 +12,7 @@ import {
 } from "../positioned-storage";
 import { posterRevision } from "../poster-storage";
 import { isSeries } from "./entries";
-import { checkedImage, checkedVideo, hash, identity, originalPath, savedImageStat } from "./files";
+import { checkedImage, checkedVideo, hash, originalPath, savedImageStat } from "./files";
 import type { verifiedSetReader } from "./sets";
 
 export function galleryReads(
@@ -107,7 +107,7 @@ export function galleryReads(
 			const stat = await savedImageStat(directory, liveUpdate, row);
 			if (!stat) return null;
 			return {
-				revision: hash(JSON.stringify([id, row.saved_at, row.digest, identity(stat)])),
+				revision: hash(JSON.stringify([id, row.saved_at, row.digest, fileIdentity(stat)])),
 				multiple: false,
 			};
 		},

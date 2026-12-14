@@ -34,6 +34,7 @@ export async function groupTotals(
 		paused: 0,
 	};
 	let total = 0;
+	let verifying = false;
 	let checksResumeAt: number | null = null;
 	let reported: string | null = null;
 	let estimate: string | null = null;
@@ -66,6 +67,7 @@ export async function groupTotals(
 	}
 	for await (const row of memberAmounts(tx, group, state)) {
 		total++;
+		verifying ||= !!row.verifying;
 		let phase = row.phase;
 		if (phase === "tracking") {
 			const span = {
@@ -116,6 +118,7 @@ export async function groupTotals(
 	return {
 		total,
 		counts,
+		...(verifying && { verifying }),
 		checksResumeAt,
 		cost: {
 			credits,

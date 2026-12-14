@@ -19,6 +19,7 @@ import { createFileQueue } from "../file-edit/queue";
 import { createUploadProgress } from "../file-edit/upload-progress";
 import { recordUploadLine } from "../file-edit/waiting-line";
 import { createAutoSave } from "../gallery/auto-save";
+import type { CaptureBudget } from "../gallery/capture";
 import { createGallery } from "../gallery/gallery";
 import { createSlots } from "../gallery/slots";
 import { createJobTracking } from "../jobs/tracking";
@@ -56,8 +57,8 @@ const host = process as typeof process & { [devRuntime]?: DevRuntime };
  * Open the studio runtime. In dev, each call closes the runtime the previous
  * call opened, and calls run one at a time.
  */
-export function initializeOwner(dev: boolean) {
-	if (!dev) return openOwner(false);
+export function initializeOwner(dev: boolean, captureLimits?: CaptureBudget) {
+	if (!dev) return openOwner(false, captureLimits);
 	host[devRuntime] ??= { turn: Promise.resolve() };
 	const state = host[devRuntime];
 	const opened = state.turn.then(async () => {
@@ -65,7 +66,7 @@ export function initializeOwner(dev: boolean) {
 		state.close = undefined;
 		// Opening reports whether storage is still held.
 		await previous?.().catch(() => console.error("Unable to close the previous studio runtime."));
-		const runtime = await openOwner(true);
+		const runtime = await openOwner(true, captureLimits);
 		// Register only a runtime that started; a failed start is already closed.
 		state.close = runtime.close;
 		return runtime;
@@ -74,7 +75,7 @@ export function initializeOwner(dev: boolean) {
 	return opened;
 }
 
-async function openOwner(dev: boolean) {
+async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 	requireSupportedPlatform();
 	const origin = studioOrigin(process.env, dev);
 	const lifecycle: EventEmitter = process;
@@ -183,6 +184,7 @@ async function openOwner(dev: boolean) {
 		// Save and grid thumbnails share one raster decode across all tabs.
 		const verification = createSlots(1);
 		const autoSave = createAutoSave(installation, {
+			captureLimits,
 			verification,
 			readForSave: jobs.readForSave,
 			readability: store.jobReadability,

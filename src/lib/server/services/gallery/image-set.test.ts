@@ -19,14 +19,16 @@ import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
 import { klingPairSave } from "../queue/contract";
+import { fileIdentity } from "./file-integrity";
 import { createGallery } from "./gallery";
 import { memberName } from "./image-set";
+import { originalStorage } from "./original-storage";
 import { galleryStorage } from "./storage";
 import { UnsupportedGalleryFormat, UnsupportedGalleryImage } from "./verify-image";
 
 const jobId = "1de7b3ff-83f4-4a46-8825-f4af84972a1e";
 const setPositions = [1, 2] as const;
-const png = { mime: "image/png", width: 2048, height: 2048 };
+const png = { mime: "image/png", width: 2048, height: 2048 } as const;
 const first = Buffer.from("first panel");
 const second = Buffer.from("other panel");
 const signal = new AbortController().signal;
@@ -103,6 +105,43 @@ test("one manifest publishes both verified members and invalidates the cover on 
 	expect(await gallery.remove(jobId)).toBe(true);
 	expect(await files()).toEqual([]);
 	expect(await install.use((db) => db.all(sql`SELECT * FROM gallery_member`))).toEqual([]);
+});
+
+test("set publication records the verified identity for new and recovered hard links", async () => {
+	const token = crypto.randomUUID();
+	await saveIntentStore(install).claim(jobId, token, 0);
+	const originals = originalStorage(install);
+	const save = galleryStorage(install).imageSetAttempt(jobId, token, klingPairSave);
+	for (const position of setPositions) {
+		const bytes = position === 1 ? first : second;
+		const path = join(directory, `capture-${crypto.randomUUID()}.part`);
+		await writeFile(path, bytes);
+		const member = { position, size: bytes.length, digest: digest(bytes) };
+		await originals.publish(
+			{ jobId, position, attempt: token, kind: "image" },
+			{ path, ...member },
+		);
+		const captured = await originals.get(jobId, position);
+		if (!captured) throw new Error("Missing captured member.");
+		await originals.classify(captured.revision, { classification: "verified" });
+		// A crash after linking can leave a private file at both names.
+		if (position === 2)
+			await fs.link(captured.path, join(directory, memberName(jobId, token, position)));
+		const source = await originals.get(jobId, position);
+		if (!source) throw new Error("Missing verified member.");
+		save.captured({ ...member, ...png, state: "saved", writingAttempt: token }, source);
+	}
+	expect(await save.publish(2)).toBe("saved");
+	await save.cleanup();
+	// Inspect the stored rows before a get() can rehash and repair stale identities.
+	const rows = await originals.list(jobId);
+	expect(rows).toHaveLength(2);
+	for (const position of setPositions) {
+		const row = rows[position - 1];
+		const preview = join(directory, memberName(jobId, token, position));
+		for (const path of [row.path, preview])
+			expect(row.file_identity).toBe(fileIdentity(await fs.lstat(path, { bigint: true })));
+	}
 });
 
 test("Remove fences a staged attempt and leaves no partial files", async () => {
