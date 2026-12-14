@@ -7,7 +7,6 @@ import ActivityProgress from "#lib/components/workspace/ActivityProgress.svelte"
 import { shell } from "#lib/components/workspace/studio-shell-styles.ts";
 import type { Activity, UploadActivity } from "#lib/shared/activity/activity.ts";
 import { activityPoller } from "#lib/shared/activity/poller.ts";
-import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
 import { advancePromptRead, promptReadGeneration } from "#lib/shared/prompts/jobs-read.ts";
 import { subscribePromptNotices } from "#lib/shared/prompts/notices.ts";
 import { canRunAgain } from "#lib/shared/prompts/run-again.ts";
@@ -20,6 +19,7 @@ import { historyChanges, historyPollMs, historyRefreshDelay } from "./history-re
 import JobOriginals from "./JobOriginals.svelte";
 import { styles } from "./jobs-styles.ts";
 import {
+	announcementUpdate,
 	filters,
 	type Job,
 	type JobUpdate,
@@ -150,9 +150,8 @@ $effect(() => {
 	const next = new Map<string, JobUpdate>();
 	const messages: string[] = [];
 	for (const job of jobs) {
-		const text = data.views[job.id].update;
-		if (!text) continue;
-		const update = { text, set: job.library === "saved" ? job.set : undefined };
+		const update = announcementUpdate(job, data.views[job.id]);
+		if (!update.text && !job.set) continue;
 		next.set(job.id, update);
 		// The initial history is the baseline. Subsequent reads can include new attempts.
 		if (!previousUpdates) continue;
@@ -405,22 +404,15 @@ function submit(id: string, action: Action): SubmitFunction {
 					{refreshHistory}
 				/>
 			{/if}
-			{#if job.set}
-				<p class={styles.meta}>
-					Requested {job.set.requested} · delivered {job.set.delivered} · saved {job.set.saved}
-				</p>
-				{#if job.set.members.some((member) => member.state !== "saved")}
-					<ol class={styles.positions} aria-label="Images by position">
-						{#each job.set.members as member (member.position)}
-							<li>
-								Image {member.position}:
-								{member.state === "saved"
-									? "saved"
-									: `${member.state} · ${memberReasonText[member.reason]}`}
-							</li>
-						{/each}
-					</ol>
-				{/if}
+			{#if view.setCounts}
+				<p class={styles.meta}>{view.setCounts}</p>
+			{/if}
+			{#if view.positions}
+				<ol class={styles.positions} aria-label="Images by position">
+					{#each Object.entries(view.positions) as [position, label] (position)}
+						<li>Image {position}: {label}</li>
+					{/each}
+				</ol>
 			{/if}
 			{#if (row?.href && !row.title) ||
 				hasReport ||

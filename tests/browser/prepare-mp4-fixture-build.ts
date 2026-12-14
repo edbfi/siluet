@@ -1,7 +1,7 @@
 import { installRouteBudget } from "./install-route-budget";
-import { prepareUploadFixture } from "./prepare-upload-fixture";
+import { prepareOfflineFixture } from "./prepare-offline-fixture";
 
-const { root, mode, replaceOnce, build } = await prepareUploadFixture("MP4");
+const { root, mode, replaceOnce, build } = await prepareOfflineFixture("MP4");
 for (const flag of ["localMiniMp4Qualified", "localFlashMp4Qualified"]) {
 	await replaceOnce(
 		"src/lib/server/services/file-edit/mp4-qualification.ts",

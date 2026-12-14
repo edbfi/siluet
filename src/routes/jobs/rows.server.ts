@@ -1,5 +1,11 @@
-import { type Original, originalStatus } from "#lib/server/services/gallery/original-status.ts";
+import {
+	capturedPositions,
+	type Original,
+	originalStatus,
+	verifiedOriginal,
+} from "#lib/server/services/gallery/original-status.ts";
 import { sentAttemptLimit } from "#lib/shared/activity/activity.ts";
+import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
 import { layerOperation } from "#lib/shared/gallery/positioned-layers.ts";
 import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
 import type { CopySummary, GroupTotals } from "#lib/shared/jobs/history.ts";
@@ -233,6 +239,22 @@ export function jobView(
 			: available
 				? `${available} original${available === 1 ? "" : "s"} saved`
 				: "Files unavailable";
+	// A lone capture may be the first member of a set whose manifest is still pending.
+	const captured = layers || video ? undefined : capturedPositions(originals);
+	// Detail already lists the captured files. Show a separate list there only
+	// when the published set also has gaps to explain.
+	let positions = detail || originals.length === 1 ? undefined : captured;
+	if (job.set?.members.some((member) => member.state !== "saved")) {
+		positions = Object.fromEntries(
+			job.set.members.map((member) => [
+				member.position,
+				captured?.[member.position] ??
+					(member.state === "saved"
+						? "saved"
+						: `${member.state} · ${memberReasonText[member.reason]}`),
+			]),
+		);
+	}
 	const library = retryRemoval
 		? "File removal incomplete"
 		: originals.length && job.library !== "saved"
@@ -313,6 +335,16 @@ export function jobView(
 		update: originals.length || retryRemoval ? library : jobUpdate(job),
 		retryRemoval,
 		library,
+		captured,
+		// Complete sets omit the originals lookup. Their saved members already passed verification.
+		published:
+			job.library === "saved" && job.set && job.set.saved === job.set.requested
+				? verifiedOriginal
+				: undefined,
+		positions,
+		setCounts:
+			job.set &&
+			`Requested ${job.set.requested} · delivered ${job.set.delivered} · ${captured ? "in Gallery" : "saved"} ${job.set.saved}`,
 		originals: detail && originals.length ? originals.map(originalFile) : undefined,
 		billing: billing(job, provider),
 		notes,

@@ -92,11 +92,19 @@ function unavailable(permanent = true) {
 							>{member.label}</a
 						>
 					{:else}
-						<span class={positions.gap}>{member.label} · {memberReasonText[member.reason]}</span>
+						<span class={positions.gap}
+							>{member.label} ·
+							{data.captured?.[member.position] ?? memberReasonText[member.reason]}</span
+						>
 					{/if}
 				</li>
 			{/each}
 		</ol>
+		{#if data.captured}
+			<a class={link} href={`/jobs/${encodeURIComponent(data.image.jobId)}`}
+				>Manage originals in Jobs</a
+			>
+		{/if}
 	{/if}
 	{#if !data.image.available || (members && missing === data.image.jobId)}
 		<p role="status">The saved {kind} file is unavailable.</p>
