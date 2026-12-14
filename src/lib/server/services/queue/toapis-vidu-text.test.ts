@@ -352,9 +352,8 @@ test("each composer starts on 1080p 16:9, 5 s and audio on", () => {
 test.each([
 	[pro, "17 seconds", { duration: 17 }],
 	[pro, "0 seconds", { duration: 0 }],
-	[pro, "9:16, which needs a reviewed ratio rule", { aspect_ratio: "9:16" }],
-	[pro, "1:1 at 540p", { resolution: "540p", aspect_ratio: "1:1" }],
-	[turbo, "4:3 at 720p", { resolution: "720p", aspect_ratio: "4:3" }],
+	[pro, "21:9", { aspect_ratio: "21:9" }],
+	[turbo, "adaptive", { aspect_ratio: "adaptive" }],
 	[turbo, "4K", { resolution: "4K" }],
 	[pro, "a fractional seed", { seed: 1.5 }],
 	[pro, "off-peak mode", { off_peak: true }],
@@ -367,6 +366,19 @@ test.each([
 	const input = parseDerivedVideoRequest(textRequest(target, { ...start, ...edit }), "review");
 	expect(input && (await runtime.queue.review("owner", input))).not.toHaveProperty("token");
 	expect(requests).toEqual([]);
+});
+
+test.each([
+	[pro, "4:3"],
+	[turbo, "3:4"],
+] as const)("%s reviews and sends %s with unknown-price consent", async (target, aspect_ratio) => {
+	const options = { ...start, aspect_ratio };
+	const { reviewed } = await queueOnce(textRequest(target, options));
+	const body = { ...options, disable_nsfw: false, model: target, prompt };
+	expect(reviewed.preview).toEqual(body);
+	expect(reviewed.quote).toMatchObject({ status: "unknown", reason: "unsupported-model" });
+	expect(reviewed.requiresConsent).toBe(true);
+	expect(rawPosts).toEqual([JSON.stringify(body)]);
 });
 
 test("Turbo queues 540p and 720p at 16:9 with audio off and a seed", async () => {
