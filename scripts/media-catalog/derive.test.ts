@@ -53,7 +53,7 @@ import { crossCheck } from "./providers/poyo/verification";
 import { queueProjection } from "./queue";
 import pageReviews from "./sources/page-reviews.json";
 import catalogSource from "./sources/poyo-ecfa180.json";
-import openapiSource from "./sources/poyo-openapi-2026-12-13.json";
+import openapiSource from "./sources/poyo-openapi-2026-12-14.json";
 import { derivedOffered, verifiedOptions as optionsOf } from "./verified";
 
 const committed = readFileSync(rowsPath, "utf8");

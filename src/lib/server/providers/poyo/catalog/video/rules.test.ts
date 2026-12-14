@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import catalog from "../../../../../../../scripts/media-catalog/sources/poyo-ecfa180.json";
-import openapi from "../../../../../../../scripts/media-catalog/sources/poyo-openapi-2026-12-13.json";
+import openapi from "../../../../../../../scripts/media-catalog/sources/poyo-openapi-2026-12-14.json";
 import { canonicalJson } from "../../../../../shared/media-catalog/canonical";
 import type { ImageQueueRow, QueueRow } from "../../../../../shared/media-catalog/queue-row";
 import {
