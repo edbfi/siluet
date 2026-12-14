@@ -4,10 +4,10 @@ import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import sharp from "sharp";
-import { localWavQualified } from "../../src/lib/server/services/file-edit/wav-qualification";
 import { maxLocalImageBytes } from "../../src/lib/shared/media-staging/limits";
 import { pcmFormat, pcmSamples, wave } from "../../tests/fixtures/audio/wav";
 import { generateGalleryBounds, noise, padPng } from "../../tests/fixtures/gallery-bounds";
+import streamedFigures from "./s2-wav-budget-figures.json";
 import type { GalleryPaths } from "./wav-budget-server";
 import {
 	candidateCeilingMiB,
@@ -27,8 +27,7 @@ import figures from "./wav-route-budget-figures.json";
 
 const runner = { platform: process.platform, arch: process.arch, bun: Bun.version };
 
-// Replace null with the S2 figures from both Linux runners before admitting local WAV.
-const ceilings = deriveStreamedWavCeilings(null, localWavQualified);
+const ceilings = deriveStreamedWavCeilings(streamedFigures);
 
 async function isolated(script: string, ...args: string[]) {
 	// Have the small shell fork a new Bun process. An exec in the first child can
@@ -65,7 +64,7 @@ async function measureImageContention(build: string, directory: string, unit: nu
 		JSON.stringify({
 			scope: streamedWavScope,
 			case: "image-preparation-with-dispatch",
-			qualifiedCeilingMiB: ceilings?.["image-preparation-with-dispatch"] ?? null,
+			qualifiedCeilingMiB: ceilings["image-preparation-with-dispatch"],
 			runner,
 			...measured,
 			peakMiB: Math.ceil(measured.peakBytes / MiB),
@@ -125,7 +124,7 @@ async function measureAll(build: string, standalone: boolean) {
 				peakMiB: Math.ceil(result.peakBytes / MiB),
 				candidateCeilingMiB: candidateCeilingMiB(result.peakBytes),
 				w1CeilingMiB: w1Ceilings?.[name] ?? null,
-				qualifiedCeilingMiB: ceilings?.[name] ?? null,
+				qualifiedCeilingMiB: ceilings[name],
 			});
 		console.log(line);
 		if (process.env.GITHUB_STEP_SUMMARY)
@@ -163,14 +162,11 @@ async function measureAll(build: string, standalone: boolean) {
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
-	// Until S2 calibration, retain W1 limits on the six comparable listener cases.
-	for (const { name, peakBytes, elapsedMs } of measurements)
-		checkWavBudget(
-			name,
-			peakBytes,
-			elapsedMs,
-			ceilings ?? (name === "combined" ? null : w1Ceilings),
-		);
+	// Keep W1 limits on the six comparable cases alongside the streamed listener checks.
+	for (const { name, peakBytes, elapsedMs } of measurements) {
+		if (name !== "combined") checkWavBudget(name, peakBytes, elapsedMs, w1Ceilings);
+		checkWavBudget(name, peakBytes, elapsedMs, ceilings);
+	}
 	const peaks = Object.fromEntries(measurements.map(({ name, peakBytes }) => [name, peakBytes]));
 	console.log("S2 WAV peak RSS spread in bytes", checkWavSpread(peaks));
 }
