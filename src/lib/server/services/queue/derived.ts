@@ -9,6 +9,10 @@ import { layerOperation, poyoLayerModel } from "../../../shared/gallery/position
 import { type DerivedDraft, validateDerivedDraft } from "../../../shared/image-studio/derived";
 import { buildDerivedFor, type ImageTemplate } from "../../../shared/image-studio/derived-request";
 import { poyoImageUrl } from "../../../shared/image-studio/poyo-derived";
+import {
+	isRecraftRaster,
+	normalizeColorOptions,
+} from "../../../shared/image-studio/recraft-colors";
 import { maxReferenceSlots, parseReferenceUrl } from "../../../shared/image-studio/references";
 import { toapisImageUrl } from "../../../shared/image-studio/toapis-derived";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
@@ -34,7 +38,7 @@ import {
 } from "../../providers/toapis/image-contracts";
 import { parseAcknowledgement } from "./acknowledgement";
 
-/** A derived Queue request: the draft exactly as submitted, and its row once resolved. */
+/** A derived Queue request: the canonical draft, and its row once resolved. */
 export type DerivedLiveRequest = {
 	readonly derived: true;
 	readonly count: 1;
@@ -206,9 +210,13 @@ export function derivedShape(
 		!Object.values(draft.options).every(scalar)
 	)
 		return null;
+	const copy = structuredClone(draft) as DerivedDraft;
+	// Normalize before signing or looking up a claimed click, without consulting the current catalog.
+	const operationKey = key as QueueKey<ImageQueueOperation>;
+	if (isRecraftRaster(operationKey) && !normalizeColorOptions(copy.options)) return null;
 	return {
-		key: key as QueueKey<ImageQueueOperation>,
-		draft: structuredClone(draft) as DerivedDraft,
+		key: operationKey,
+		draft: copy,
 		acknowledgeD4,
 	};
 }

@@ -20,6 +20,16 @@ export const multipleOutputsClass = "more than one output";
 
 // The server renders these classes for offline Review. The deriver keeps the evidence.
 export const imageRepresentatives = {
+	recraft: {
+		key: {
+			provider: "poyo",
+			model: "recraft-v4.1",
+			route: "POST /api/generate/submit",
+			operation: "text-to-image",
+		},
+		classes: ["anyOf", "nested object"],
+		recordingFixture: true,
+	},
 	bria: {
 		key: briaWebpKey,
 		classes: [localWebpClass, localGifClass],

@@ -32,6 +32,7 @@ import {
 } from "../media-catalog/ratio-match";
 import type { StageShape } from "../media-staging/descriptor";
 import { fileByteLimit, filePlaceholder } from "./file-edit";
+import { colorPreference, parseColor } from "./recraft-colors";
 import {
 	capitalised,
 	localReferenceLimit,
@@ -101,6 +102,8 @@ const plain = (value: unknown): value is Record<string, unknown> =>
  * `metadata.resolution` is "resolution", and the count `n` is "images".
  */
 export function fieldLabel(wire: string) {
+	if (wire === "colors") return "preferred palette";
+	if (wire === "background_color") return "preferred background";
 	if (wire === "n") return "images";
 	if (wire === "max_images") return "maximum images";
 	if (wire === "text_recognition") return "recognize text";
@@ -336,6 +339,12 @@ export function validateDerivedDraft(row: ComposerRow, value: unknown): DerivedV
 			continue;
 		}
 		const value = options[field.wire];
+		if (field.kind === "color") {
+			const parsed = parseColor(field.wire, value);
+			if (parsed.error) errors[field.wire] = parsed.error;
+			if (parsed.value) chosen[field.wire] = parsed.value;
+			continue;
+		}
 		if (field.kind === "free-text" && field.optional && typeof value === "string" && !value.trim())
 			continue;
 		const error = fieldError(field, value);
@@ -726,6 +735,10 @@ export function resetAnnouncement({ wire, from, to, because }: ResetChange) {
 
 /** The help under an optional field: what leaving it empty does. */
 export function optionalHelp(field: QueueField) {
+	if (field.kind === "color")
+		return field.wire === "colors"
+			? `Enter up to 10 #RRGGBB colors separated by commas. ${colorPreference}`
+			: "Enter one #RRGGBB color or leave it to the model.";
 	if (field.wire === promptOptimizationWire)
 		return "Model default leaves this option out. ToAPIs does not document the default.";
 	if (field.wire === "metadata.systemInstruction")

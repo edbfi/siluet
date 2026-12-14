@@ -20,6 +20,10 @@ export function offerGap(
 	aliases = false,
 ) {
 	if (!offered) return "not offered by the composer";
+	if (kind === "color" || "rgb" in offered)
+		return kind === "color" && "rgb" in offered
+			? null
+			: "composer color control differs from the schema";
 	if ("values" in offered) {
 		const values = kind === "boolean" ? [false, true] : (domain.values ?? []);
 		const lower = (value: unknown) => String(value).toLowerCase();

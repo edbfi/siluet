@@ -17,6 +17,7 @@ import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/de
 import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
 import { poyoLayerRow } from "../../src/lib/shared/media-catalog/poyo-layer";
 import {
+	type QueueField,
 	type QueueKey,
 	type QueueRow,
 	sameQueueKey,
@@ -47,6 +48,7 @@ export type Offered =
 	| { readonly values: readonly unknown[]; readonly custom?: true }
 	| { readonly minimum: number; readonly maximum: number }
 	| { readonly maxCodePoints: number }
+	| { readonly rgb: true }
 	| { readonly maxBytes: number };
 
 type Key =
@@ -191,32 +193,33 @@ function poyoOffered(rows: readonly DerivedRow[]): Record<string, Record<string,
 	};
 }
 
+function fieldOffer(field: QueueField): Offered {
+	switch (field.kind) {
+		case "color":
+			return { rgb: true };
+		case "enum":
+			return { values: field.values ?? [], ...((field.custom || field.ratio) && { custom: true }) };
+		case "free-text":
+			return field.maxLength === undefined
+				? { maxBytes: field.maxBytes ?? 0 }
+				: { maxCodePoints: field.maxLength };
+		case "boolean":
+			return { values: [false, true] };
+		case "integer":
+			return {
+				minimum: field.min ?? Number.MIN_SAFE_INTEGER,
+				maximum: field.max ?? Number.MAX_SAFE_INTEGER,
+			};
+	}
+}
+
 /** What a queue row's composer offers: its prompt limit and every field it sends. */
 export function queueRowOffered(
 	queued: Pick<QueueRow, "prompt" | "fields">,
 ): Record<string, Offered> {
 	return {
 		prompt: { maxCodePoints: queued.prompt.max },
-		...Object.fromEntries(
-			queued.fields.map((field): [string, Offered] => [
-				field.wire,
-				field.kind === "enum"
-					? {
-							values: field.values ?? [],
-							...((field.custom || field.ratio) && { custom: true as const }),
-						}
-					: field.kind === "free-text"
-						? field.maxLength === undefined
-							? { maxBytes: field.maxBytes ?? 0 }
-							: { maxCodePoints: field.maxLength }
-						: field.kind === "boolean"
-							? { values: [false, true] }
-							: {
-									minimum: field.min ?? Number.MIN_SAFE_INTEGER,
-									maximum: field.max ?? Number.MAX_SAFE_INTEGER,
-								},
-			]),
-		),
+		...Object.fromEntries(queued.fields.map((field) => [field.wire, fieldOffer(field)])),
 	};
 }
 

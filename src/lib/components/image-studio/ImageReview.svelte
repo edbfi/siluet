@@ -8,6 +8,7 @@ import {
 	referenceFileByteLimit,
 	shapeField,
 } from "#lib/shared/image-studio/derived.ts";
+import type { ImageTemplate } from "#lib/shared/image-studio/derived-request.ts";
 import { draftWording, queueHint, refusalNote } from "#lib/shared/image-studio/derived-review.ts";
 import {
 	answerPositions,
@@ -18,6 +19,7 @@ import {
 	neutralFilename,
 	type StageDescriptor,
 } from "#lib/shared/image-studio/file-edit.ts";
+import { isRecraftRaster, normalizeColorOptions } from "#lib/shared/image-studio/recraft-colors.ts";
 import {
 	capitalised,
 	isGifReference,
@@ -92,6 +94,7 @@ let {
 	headingId = "studio-review-title",
 	localCopies,
 	catalogRow = null,
+	derivedTemplate,
 	refusedAt = null,
 	pending = $bindable(null),
 }: {
@@ -116,6 +119,7 @@ let {
 	localCopies: LocalCopies;
 	/** A Queue-eligible derived row. */
 	catalogRow?: Omit<ReadQueueRow, "contract"> | null;
+	derivedTemplate?: ImageTemplate;
 	/** The date Poyo.ai refused this model for this key, if it did. It never blocks Queue. */
 	refusedAt?: number | null;
 	/** The Review or Queue in flight. */
@@ -274,6 +278,9 @@ const composer = studioComposer(
 	() => selectedProvider,
 	(purpose) => {
 		const options: Record<string, unknown> = { ...draft.options };
+		// Every edit still invalidates Review, even when the batch keeps the same colors.
+		if (purpose === "batch" && catalogRow && isRecraftRaster(catalogRow.key))
+			normalizeColorOptions(options);
 		const chosen = purpose === "review" && ratioSource === "chosen";
 		// Matching is part of preparation. A manual selection is always a draft edit.
 		if (purpose === "review" && !chosen && localCopies.at(1)) {
@@ -330,13 +337,11 @@ const reviewOnly = $derived(!!terms?.provisional && !!terms.unresolved.length);
 // A derived row quotes only from a feed the server paired with its price basis.
 const offlineQuote = $derived(
 	review &&
-		(catalogRow
-			? // A derived row's composer hands Review its derived draft.
-				// Image Review receives only image rows.
-				derivedOfflineQuote(
+		(catalogRow && derivedTemplate
+			? derivedOfflineQuote(
 					feeds,
 					catalogRow as ImageQueueRow,
-					draft as DerivedDraft,
+					derivedTemplate,
 					browserNow ?? nowMs,
 				)
 			: estimateDecodedImageReviewPrice(feeds, review.pricing, batch, browserNow ?? nowMs)),
@@ -921,6 +926,9 @@ $effect(() => {
 						{/if}
 					{/if}
 					{#if wording}
+						{#if wording.colorNote}
+							<p class={styles.note}>{wording.colorNote}</p>
+						{/if}
 						{#each wording.defaults ?? [] as line (line)}
 							<p class={styles.note} data-studio-default>{line}</p>
 						{/each}

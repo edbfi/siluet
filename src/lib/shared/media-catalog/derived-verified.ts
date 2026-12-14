@@ -34,6 +34,11 @@ const imageVerification = {
 		profile: "qwen-local-webp",
 		evidence: { d4: "open-absent" },
 	},
+	recraft: {
+		classOptionsOnly: true,
+		profile: "poyo-recraft-colors",
+		evidence: { d4: "closed-absent", closedBy: "both" },
+	},
 	qwenNegativePrompt: {
 		classOptionsOnly: true,
 		profile: "toapis-qwen-image-negative-prompt",

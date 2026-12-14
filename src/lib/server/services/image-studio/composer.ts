@@ -28,6 +28,7 @@ export function prepareImageComposer({
 			columns: true,
 			tables: [
 				"filtering",
+				"colorPreference",
 				"samePath",
 				"gallery",
 				"fileLimits",

@@ -103,6 +103,8 @@ export type OptionShape = {
  * as an enum. Prompt optimization uses a scalar control for a nested wire object.
  */
 export function optionClass({ field, kind, domain }: OptionShape) {
+	if (kind === "color" && field === "colors") return "nested object";
+	if (kind === "color" && field === "background_color") return "anyOf";
 	if (field === promptOptimizationWire && kind === "enum") return "nested object";
 	if (field === "prompt") return "prompt";
 	if (field === "output_format") return "output_format";

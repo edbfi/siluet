@@ -251,6 +251,8 @@ export function queueField(
 ): QueueField | { fixed: Json } | string {
 	const resolved = option.default.state === "resolved" ? option.default.value : undefined;
 	const optional = optionalOn(option, operation);
+	if (option.kind === "color" && optional)
+		return { wire: option.field, kind: "color", optional: true };
 	const omitted = optional && option.omitted ? { omitted: option.omitted } : {};
 	// Free text other than the prompt is optional and left out when empty; a silent page keeps the
 	// video envelope (question 10).

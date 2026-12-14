@@ -272,6 +272,7 @@ test.each(providers)(
 						(provider === "poyo" &&
 							[
 								"mai-image-2.7",
+								"recraft-v4.1",
 								"minimax-h3-image",
 								"ideogram-v4.6-edit",
 								"bria-rmbg-3.0",
@@ -339,10 +340,11 @@ test.each(providers)(
 			// Its text-to-image operation qualifies ToAPIs image free text. Seedream 4.5 qualifies nested objects.
 			// Wan 3.0 adds two verified Standard frame operations. Hailuo 02 verifies duration and tier. HappyWan Standard adds three modes.
 			// HappyHorse adds ToAPIs image references. MiniMax-H3 and Kling v3 verify both frame modes.
-			review: provider === "poyo" ? 18 : 34,
-			queue: provider === "poyo" ? 18 : 34,
-			partialOptions: provider === "poyo" ? 18 : 34,
-			addedSinceBaseline: provider === "poyo" ? 16 : 32,
+			// G6 verifies Recraft Standard colors.
+			review: provider === "poyo" ? 19 : 34,
+			queue: provider === "poyo" ? 19 : 34,
+			partialOptions: provider === "poyo" ? 19 : 34,
+			addedSinceBaseline: provider === "poyo" ? 17 : 32,
 		});
 	},
 );

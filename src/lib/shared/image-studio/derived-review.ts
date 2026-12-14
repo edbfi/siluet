@@ -49,6 +49,7 @@ import { localGifClass } from "./bria-gif";
 import { fieldLabel, optionalHelp, withImages } from "./derived";
 import { editDisclosure } from "./edit-disclosure";
 import { localWebpClass } from "./local-webp";
+import { colorPreference, isRecraftRaster, parseColor } from "./recraft-colors";
 import { seedreamEligibilityNote } from "./seedream-options";
 
 export const poyoSchemaSentence = (revision: string, publishedAt: string) =>
@@ -190,8 +191,10 @@ function referenceFileStatements(file: NonNullable<QueueReferences["file"]>, pro
  */
 export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow) {
 	const toapis = row.key.provider === "toapis";
-	const samePath =
-		row.key.operation === layerOperation
+	const colors = isRecraftRaster(row.key) && row.fields.some((field) => field.kind === "color");
+	const samePath = colors
+		? `Standard (recraft-v4.1) is verified offline on Poyo.ai for preferred palette and background colors. ${schemaSentence}${row.key.model === "recraft-v4.1" ? "" : ` ${row.key.model} uses the same contract. This model was not tested individually.`}`
+		: row.key.operation === layerOperation
 			? `This request uses Seedream 5.5 Layer Decomposition. ${schemaSentence}`
 			: (verifiedSentence(row, schemaSentence, false) ??
 				(toapis ? toapisSamePath(row) : poyoSamePathSentence(schemaSentence)));
@@ -257,6 +260,7 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 	const followsAuto = toapis && row.fields.some((field) => field.follows === "auto");
 	return {
 		samePath,
+		...(colors && { colorPreference }),
 		...(row.references && {
 			reference: {
 				// For translation, draftWording supplies the selected languages in place of input order.
@@ -329,6 +333,7 @@ export type DerivedWording = {
 	readonly tier?: string;
 	/** What the provider does for each optional field the draft leaves out, where it says so. */
 	readonly defaults?: readonly string[];
+	readonly colorNote?: string;
 	/**
 	 * With Images above 1: the set's order, each image's size selection and limit, the transfer
 	 * bound per Save attempt, and that the provider may deliver fewer, with its refund where one
@@ -448,6 +453,11 @@ export function draftWording(
 		priceNotes.push(
 			`The limit of ${options.max_images} includes the base image. Your balance must cover that many images. Poyo.ai may return fewer and charges for the images delivered plus the reference.`,
 		);
+	const colors = row.fields.flatMap(({ wire, kind }) => {
+		if (kind !== "color") return [];
+		const color = parseColor(wire, options[wire]).value;
+		return color ? [`${fieldLabel(wire)}: ${color}`] : [];
+	});
 	// The count the request sends, with a missing `n` at its default (T3).
 	const withCount = withImages(row, options);
 	const { images, estimate } = setLines(row, withCount, references, guidance);
@@ -483,6 +493,7 @@ export function draftWording(
 		...(guidance.priceConsent && { priceConsent: guidance.priceConsent }),
 		...(tier && { tier }),
 		...(defaults?.length && { defaults }),
+		...(colors.length && { colorNote: `${colors.join(" · ")}. ${guidance.colorPreference}` }),
 		...(images && { images }),
 		gallery: single8k + (guidance.held8k ?? "") + saveBound + guidance.gallery,
 		access: guidance.access,

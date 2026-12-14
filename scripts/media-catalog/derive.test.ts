@@ -668,14 +668,19 @@ test("the eight IDs added at ec73207 without an OpenAPI spec close in both schem
 		]);
 		expect(row?.rest).toMatch(/^[0-9a-f]{64}$/);
 	}
-	// Recraft's colour palette is a creator option, not a media input: an array of RGB objects
-	// is a nested object outside the validator, so it has no covered path yet.
-	const recraft = rows.find((row) => row.model === "recraft-v4.1");
-	expect(recraft?.inputs).toEqual([]);
-	expect(recraft?.options.find((option) => option.field === "colors")).toMatchObject({
-		kind: "construct",
-		gap: { state: "pending" },
-	});
+	// A palette is a creator option. Only the three raster models have reviewed RGB rules.
+	for (const row of rows.filter((row) => row.model.startsWith("recraft-v4.1"))) {
+		expect(row.inputs).toEqual([]);
+		for (const field of ["colors", "background_color"]) {
+			const option = row.options.find((o) => o.field === field);
+			if (row.model.endsWith("-vector"))
+				expect(option).toMatchObject({ kind: "construct", gap: { state: "pending" } });
+			else {
+				expect(option).toMatchObject({ kind: "color", optional: ["text-to-image"] });
+				expect(option?.gap).toBeUndefined();
+			}
+		}
+	}
 	// Bria RMBG 3.0 has a spec, and both sources close its input.
 	expect(rows.find((row) => row.model === "bria-rmbg-3.0")?.d4).toEqual({
 		d4: "closed-absent",
@@ -2593,4 +2598,23 @@ describe("the shared engine pieces G6 lands", () => {
 		});
 		expect(row("kling-4.0-image").references?.order).toMatchObject({ promised: true });
 	});
+});
+
+test("G6 color rules go stale if even one raster sibling changes its schema", () => {
+	for (const model of ["recraft-v4.1", "recraft-v4.1-pro", "recraft-v4.1-flash"]) {
+		for (const source of ["catalog", "rest"] as const) {
+			const changed = rows.map((row) =>
+				row.model === model ? { ...row, [source]: "drift" } : row,
+			);
+			expect(staleBindings(changed)).toContain(`${model} colors (${source} rule)`);
+			expect(staleBindings(changed)).toContain(`${model} background_color (${source} rule)`);
+		}
+	}
+	const verified = optionsOf(rows).find(({ key }) => key.model === "recraft-v4.1");
+	if (!verified) throw new Error("Missing Recraft representative");
+	const wrong = {
+		...verified,
+		offered: { ...verified.offered, colors: { minimum: 0, maximum: 255 } },
+	};
+	expect(() => crossCheck(rows, [wrong])).toThrow("recraft-v4.1 colors");
 });
