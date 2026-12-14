@@ -1,5 +1,6 @@
 import { videoVerifiedOperations } from "../../../../../../shared/media-catalog/derived-verified";
 import { d4Wording } from "../../../../../../shared/media-catalog/filtering";
+import { isPoyoHappyWan } from "../../../../../../shared/media-catalog/poyo-happywan";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { poyoAccessNote } from "../../../../../../shared/media-catalog/review-evidence";
 import {
@@ -49,6 +50,7 @@ export function poyoWording(
 	input?: Readonly<Record<string, unknown>>,
 	frame?: CheckedFrame,
 ): DerivedVideoWording {
+	const happy = isPoyoHappyWan(row.key);
 	const guidance = wanGuidance(row.key) && Array.isArray(input?.reference_video_urls);
 	return {
 		// A recorded check scopes what was tested on this model.
@@ -62,9 +64,20 @@ export function poyoWording(
 		access: poyoAccessNote,
 		framing: framingStatement(row, input, frame) ?? documentedFrame(row, input, frame),
 		references: referenceStatements(row, input),
-		...(guidance && { acceptance: unknownVideoPriceAcceptance }),
-		price: guidance
-			? "The reference clip’s duration may affect the charge. Poyo.ai does not say how it counts or rounds billed seconds with a video source."
-			: (row.unpriced ?? null),
+		...(happy && {
+			routing: [
+				"Queue sends one potentially billable request to Poyo.ai with no uploads.",
+				(row.frames || row.references) &&
+					"Queue sends the full links to Poyo.ai. Siluet never opens them. Each image must be directly downloadable as JPEG, JPG, PNG, BMP, WebP, HEIC, HEIF, TIFF or GIF (first frame only), 240–8,000 px per side, up to 8:1 and 30 MB.",
+			]
+				.filter(Boolean)
+				.join(" "),
+		}),
+		...((guidance || happy) && { acceptance: unknownVideoPriceAcceptance }),
+		price: happy
+			? "Poyo.ai charges by output second. The requested duration does not establish the final billed seconds or rounding."
+			: guidance
+				? "The reference clip’s duration may affect the charge. Poyo.ai does not say how it counts or rounds billed seconds with a video source."
+				: (row.unpriced ?? null),
 	};
 }

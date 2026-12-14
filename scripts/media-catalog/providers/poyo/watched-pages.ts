@@ -1,3 +1,4 @@
+import { happyWanStatusCurrent } from "../../../../src/lib/server/providers/poyo/catalog/video/happywan";
 import { exampleContainerReviews } from "../../../../src/lib/server/providers/poyo/example-containers";
 import { poyoLayerEvidence } from "../../../../src/lib/server/providers/poyo/layer-evidence";
 import { measuredSaves } from "../../../../src/lib/server/providers/poyo/measured-saves";
@@ -184,6 +185,7 @@ export function evidenceSourcePages(rest: readonly WatchedPage[] = []): WatchedP
 			),
 		];
 	});
+	if (!happyWanStatusCurrent()) throw new Error("Review HappyWan status evidence.");
 	const layers = [
 		poyoLayerEvidence.guide,
 		poyoLayerEvidence.openapi,

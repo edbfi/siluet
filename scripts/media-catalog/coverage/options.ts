@@ -8,6 +8,7 @@ import {
 	sizeScopedTiers,
 	undocumentedTierValues,
 } from "../derive";
+import { happyWanOption } from "../providers/poyo/happywan-coverage";
 import { toapisTextLimit } from "../providers/toapis/text-coverage";
 import type { Offered } from "../verified";
 import { type CoverageItem, frameBearing, noMaximumCount } from "./items";
@@ -27,6 +28,10 @@ export function optionObligations(
 	covered: "verified" | "contract-covered" | null = key.verified ? "verified" : null,
 ): CoverageItem[] {
 	const base = { ...key, slice, option: option.field };
+	if (key.provider === "poyo") {
+		const held = happyWanOption(key, option, slice, covered);
+		if (held) return held;
+	}
 	const documented = narrowedDomain(row, option, key.operation);
 	// Values held back until a later slice are one item, in every key state, and leave
 	// the domain the rest of the option is judged on (G10a D2).

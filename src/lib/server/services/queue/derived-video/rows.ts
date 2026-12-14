@@ -4,6 +4,7 @@ import { isHappyWanKey } from "../../../../shared/media-catalog/happywan";
 import { isLegacyKlingFrame } from "../../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../../shared/media-catalog/muse";
+import { isPoyoHappyWan } from "../../../../shared/media-catalog/poyo-happywan";
 import { type QueueKey, sameQueueKey } from "../../../../shared/media-catalog/queue-row";
 import { type RowSchemas, validateBody } from "../../../../shared/media-catalog/schema";
 import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
@@ -21,6 +22,7 @@ import {
 } from "../../../providers/poyo/c2-qualification";
 import { reviewedRules } from "../../../providers/poyo/catalog/rules";
 import { videoDispositions } from "../../../providers/poyo/catalog/video/dispositions";
+import { happyWanGenerationMatches } from "../../../providers/poyo/catalog/video/happywan";
 import { queueSchemas } from "../../../providers/poyo/queue-schemas";
 import { currentC2, videoQueueRowFor } from "../../../providers/poyo/video-queue";
 import { happyHorseEvidenceProblem } from "../../../providers/toapis/video/happyhorse";
@@ -80,6 +82,12 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 	if (!validated.ok) return null;
 	const body = buildDerivedVideoBody(row, validated.draft);
 	if (scope && !c2BodyMatches(body, scope === "literal")) return null;
+	if (
+		isPoyoHappyWan(live.key) &&
+		(row.contract !== videoQueueRowFor(live.key)?.contract ||
+			!happyWanGenerationMatches(row, schemas, body.input))
+	)
+		return null;
 	// G7's reading of `x-server-validation` clears text-to-video on the rows it names.
 	const target = {
 		model: live.key.model,

@@ -322,6 +322,28 @@ describe("Review", () => {
 		expect([uploads, posts]).toEqual([0, 0]);
 	});
 
+	test.each(["happywan", "happywan-prime"])(
+		"%s cannot stage a local start, pair or mixed pair",
+		async (model) => {
+			runtime = await open();
+			override = (row) => row;
+			const start = await staged(640, 640);
+			const end = await staged(720, 720);
+			for (const frames of [[start], [start, link], [link, end], [start, end]])
+				expect(
+					await review(
+						body(model, frames, {
+							duration: 5,
+							resolution: "1080p",
+							aspect_ratio: "16:9",
+							generate_audio: true,
+						}),
+					),
+				).toMatchObject({ error: "invalid" });
+			expect([uploads, posts]).toEqual([0, 0]);
+		},
+	);
+
 	test("without the local frames class the answer names it, with zero uploads", async () => {
 		runtime = await open();
 		override = ({ localFrames: _qualified, ...row }) => row;

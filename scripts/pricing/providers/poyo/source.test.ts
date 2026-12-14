@@ -640,6 +640,22 @@ const c1Rates = {
 	},
 };
 const g8Rates: Record<string, unknown> = {
+	...Object.fromEntries(
+		["happywan", "happywan-prime"].flatMap((model) =>
+			["", ":first-frame-to-video", ":first-and-last-frame-to-video", ":reference-to-video"].map(
+				(suffix) => [
+					model + suffix,
+					{
+						kind: "per-second-table",
+						table:
+							model === "happywan"
+								? { "480p": "8", "720p": "16", "1080p": "32" }
+								: { "480p": "12.24", "720p": "25.2", "1080p": "50.4" },
+					},
+				],
+			),
+		),
+	),
 	"flux-3.1/reference-to-video:reference-to-video": {
 		kind: "per-second-table",
 		table: { "720p": "26", "1080p": "46" },
@@ -1042,15 +1058,15 @@ describe("reviewed price forms", () => {
 		expect(drift.basis.digests[rateKey]).toBeUndefined();
 	});
 
-	test("each of the 114 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
+	test("each of the 122 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
 		// G8b T6 and T7 add four reference-to-video forms each, and Kling 2.5 Turbo Pro and 2.6 two
 		// text forms. Wan 3.0's two reference forms take their text siblings'. Seedance 1.5 Pro's
 		// three left at its retirement (31c3c39). Kling 3.0 Standard's and Pro's text add two
 		// (2026-12-10), and Veo 3.1 Fast's and Quality's text and first-and-last-frame forms leave at
 		// their retirement the same day. Host documentation's frame sizes add six that day: Kling O3
 		// Standard's and Pro's and Hailuo 02's text, and three Seedance reference forms.
-		expect(formOperations).toHaveLength(114);
-		expect(new Set(formKeys).size).toBe(114);
+		expect(formOperations).toHaveLength(122);
+		expect(new Set(formKeys).size).toBe(122);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
 			formKeys.flatMap((key) => (key in g7cRates ? [[key, g7cRates[key]]] : [])),
@@ -1111,8 +1127,8 @@ describe("reviewed price forms", () => {
 		// Kling O3 Standard's and Pro's and Hailuo 02's text rates, and Seedance 2.0's, 2.0 Mini's and
 		// 2.5's reference rates, were added at c7d4ccd when host documentation's frame sizes queued
 		// them (2026-12-10); Poyo.ai's model pages agree with all six.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(148);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(145);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(156);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(153);
 		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
 			[],
 		);
@@ -1168,6 +1184,36 @@ describe("reviewed price forms", () => {
 		change(entry.billing);
 		return entry;
 	};
+	test("HappyWan Prime rejects swapped tables or missing tiers for every generation operation", async () => {
+		const model = "happywan-prime";
+		const keys = derivedOperations.filter((k) => k.model === model);
+		expect(keys).toHaveLength(4);
+		const swapped = drifted(model, (billing) => {
+			[billing.input_resolution_credits_per_second, billing.output_resolution_credits_per_second] =
+				[billing.output_resolution_credits_per_second, billing.input_resolution_credits_per_second];
+		});
+		const missingTier = drifted(model, (billing) => {
+			Reflect.deleteProperty(billing.output_resolution_credits_per_second as object, "720p");
+		});
+		const partial = await collect([missingTier], keys);
+		for (const op of keys) {
+			expect(partial.feed.rates[keyOf(op)]).toBeUndefined();
+			expect(partial.basis.digests[keyOf(op)]).toBeUndefined();
+		}
+		const changedOutput = drifted(model, (billing) => {
+			(billing.output_resolution_credits_per_second as Record<string, number>)["720p"] = 15.12;
+		});
+		expect(await gapsOf([changedOutput], keys)).toEqual(
+			keys.map((key) => [keyOf(key), "A reviewed billing value changed."]),
+		);
+		const gaps = await gapsOf([swapped], keys);
+		expect(gaps).toEqual(keys.map((key) => [keyOf(key), "A reviewed billing value changed."]));
+		for (const id of ["happywan", "happywan-prime"]) {
+			expect(priceFormFor(id, "text-to-image")).toBeUndefined();
+			expect(priceFormFor(id, "reference-image-edit")).toBeUndefined();
+		}
+	});
+
 	const parameters = (billing: Record<string, unknown>) =>
 		billing.parameters as Record<string, string>;
 	const table = (billing: Record<string, unknown>, field: string) =>

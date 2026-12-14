@@ -1,4 +1,5 @@
 import { orderSentence } from "../../../../../../shared/image-studio/derived-review";
+import { isPoyoHappyWan } from "../../../../../../shared/media-catalog/poyo-happywan";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { hintSentence } from "../../../../../../shared/video-studio/poyo-references";
 import {
@@ -33,7 +34,11 @@ function referenceEvidence(
 	)?.source;
 	const vendor = source?.kind === "vendor" ? source : null;
 	const details: string[] = [];
-	if (vendor) {
+	if (isPoyoHappyWan(row.key)) {
+		details.push(
+			"Alibaba allows fixed ratios for image references. Siluet infers that this also applies on Poyo.ai. The images guide content.",
+		);
+	} else if (vendor) {
 		const whose =
 			[vendor.host, vendor.maker].filter(Boolean).join(" and ") ||
 			"the model maker's documentation";

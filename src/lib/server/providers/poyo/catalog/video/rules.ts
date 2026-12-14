@@ -1,3 +1,8 @@
+import {
+	happyWanInputs,
+	happyWanOperations,
+	poyoHappyWanModels,
+} from "../../../../../shared/media-catalog/poyo-happywan";
 import type { Body, ReviewedRule } from "../../../../../shared/media-catalog/schema";
 import { happyHorsePromptLimit } from "../../../../../shared/video-studio/prompt-limit";
 import {
@@ -65,6 +70,35 @@ const optionalPrompt = (
 });
 
 export const videoRules: readonly ReviewedRule[] = [
+	...sources.flatMap((source): ReviewedRule[] => [
+		{
+			id: `happywan-generation-duration-${source}`,
+			model: "happywan",
+			models: poyoHappyWanModels,
+			operations: happyWanOperations,
+			source,
+			schemaSha256: happyWanInputs[source],
+			field: "duration",
+			constructs: ["anyOf"],
+			quote:
+				"Output length in whole seconds from 2 to 45 (default `5`) for text-to-video, image-to-video, reference-to-video, and video extension.",
+			minimum: 2,
+			maximum: 45,
+			check: (value) =>
+				typeof value === "number" && Number.isInteger(value) && value >= 2 && value <= 45
+					? null
+					: "must be 2–45 whole seconds",
+		},
+		optionalPrompt(
+			"happywan",
+			poyoHappyWanModels,
+			[...frames, "reference-to-video"],
+			source,
+			happyWanInputs[source],
+			"Required for text-to-video, video editing, and video extension.",
+		),
+	]),
+
 	...sources.map(
 		(source): ReviewedRule => ({
 			id: `veo3.1-official-duration-${source}`,

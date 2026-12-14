@@ -35,7 +35,8 @@ test("the picker projection states each repeated reason and operation list once"
 	// example output for this model is WebM, which Gallery cannot save yet": Google's statements
 	// cover their text alone. Seedance 2.5's role notes remove the last unquoted-role reason.
 	// All eleven Midjourney IDs share one new Phase 3 reason.
-	expect(file.tables?.reason).toHaveLength(29);
+	// Both HappyWan editions leave the shared duration hold.
+	expect(file.tables?.reason).toHaveLength(28);
 	const expanded = expandRows(file);
 	expect(expanded).toStrictEqual(picker);
 	expect(JSON.stringify(expanded)).toBe(canonicalJson(picker));
@@ -64,18 +65,14 @@ test("Veo 3.1 Fast and Quality, retired and gone from c7d4ccd, stay Review-only 
 	}
 });
 
-test("HappyWan, added at 31c3c39, stays Review-only on its first unverified requirement", () => {
-	const derived = (model: string) => rows.find((row) => row.model === model);
+test("HappyWan offers only the four public generation modes", () => {
 	for (const model of ["happywan", "happywan-prime"])
-		expect(picker.find((row) => row.model === model)?.queue).toBeUndefined();
-	// HappyWan documents 2–45 s (`happywan.md` lines 51 and 66), but its duration schema puts that
-	// range in an anyOf branch, so the duration schema holds it, not a missing maximum.
-	for (const model of ["happywan", "happywan-prime"]) {
-		expect(reason(model)).toBe("Poyo.ai's duration schema uses a form Siluet does not read yet");
-		// Its output_format offers MP4 and MOV containers, never an image type Gallery checks.
-		const format = derived(model)?.options.find(({ field }) => field === "output_format");
-		expect(format?.gap).toBeUndefined();
-	}
+		expect(picker.find((row) => row.model === model)?.queue).toEqual([
+			"text-to-video",
+			"first-frame-to-video",
+			"first-and-last-frame-to-video",
+			"reference-to-video",
+		]);
 });
 
 test("Nano Banana 3 records one image from its docs page, MAGI-2 one MP4 from its model page", () => {

@@ -23,7 +23,7 @@ import type { Cell, HeldCell, OfferedCells } from "../../src/lib/shared/video-st
 import { frameFields } from "../../src/lib/shared/video-studio/frame-geometry";
 import { assignment } from "./assignment";
 import type { DerivedOption, DerivedRow } from "./derive";
-import { excludedOn, narrowedDomain } from "./domains";
+import { excludedOn, narrowedDomain, operationOptions } from "./domains";
 import pageReviews from "./sources/page-reviews.json";
 
 /** A container's name as a person reads it; any other reads as its extension in capitals. */
@@ -60,7 +60,7 @@ export const videoClass = (option: DerivedOption, row: DerivedRow, operation: st
 /** The options one operation sends: no gap, no fixed count, not excluded on the operation. */
 export function sentOptions(row: DerivedRow, operation: string) {
 	const excluded = excludedOn(row, operation);
-	return row.options.filter(
+	return operationOptions(row, operation).filter(
 		(option) => option.kind !== "count" && !option.gap && !excluded.has(option.field),
 	);
 }

@@ -4,6 +4,10 @@
 // (tier × ratio, case-insensitive, with a tier in the model ID such as `/4K`). G14 moves the stated
 // frames and codec cells into its own records and widens the caps through `videoCellEligible`.
 import { isFrameOperation } from "../../../../../shared/media-catalog/frame-roles";
+import {
+	happyWanOperations,
+	poyoHappyWanModels,
+} from "../../../../../shared/media-catalog/poyo-happywan";
 import type { Cell } from "../../../../../shared/video-studio/cells";
 import {
 	cellRatio,
@@ -258,6 +262,12 @@ export function cellVerdict(
 			entry.ratio === ratio &&
 			(!entry.operations || entry.operations.includes(operation)),
 	);
+	if (
+		!frame &&
+		happyWanOperations.some((mode) => mode === operation) &&
+		poyoHappyWanModels.some((id) => id === model)
+	)
+		return unknown(`${label}: no stated HappyWan frame`);
 	if (frame) {
 		const dimensions = { width: frame.width, height: frame.height };
 		const basis = { kind: "stated", sources: frame.sources } as const;

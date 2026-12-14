@@ -479,6 +479,8 @@ export function formRate(
 			"Its price table would need more than three levels, which older builds reject.",
 		);
 	const projected = projectTable(prices, form.prices.steps);
+	if (form.prices.expected && !reviewed(prices, form.prices.expected))
+		throw new ModelDrift("A reviewed billing value changed.");
 	if (form.kind === "per-request") {
 		if (typeof projected !== "string") throw new ModelDrift(unfit);
 		return { kind: form.kind, credits: projected };

@@ -13,6 +13,7 @@ import { validateDerivedDraft } from "../../../shared/image-studio/derived";
 import { slotPlaceholder } from "../../../shared/image-studio/file-edit";
 import { buildPoyoDerivedTemplate } from "../../../shared/image-studio/poyo-derived";
 import { queueRowFor, poyoQueueRows as queueRows } from "../../../shared/media-catalog/image-queue";
+import { isPoyoHappyWan } from "../../../shared/media-catalog/poyo-happywan";
 import { poyoLayerRow } from "../../../shared/media-catalog/poyo-layer";
 import type { ImageQueueOperation, ImageQueueRow } from "../../../shared/media-catalog/queue-row";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
@@ -474,7 +475,7 @@ describe("the Poyo.ai price basis", () => {
 		expect(studio.poyoBasis).toEqual(decoded);
 	});
 
-	test("the bundled pair quotes every derived row without a named disposition", async () => {
+	test("the bundled pair covers every derived row without a named disposition", async () => {
 		const at = Date.parse(poyoBundle.confirmedAt);
 		const studio = await loadStudioPricingFeeds(at, directory);
 		const digests: Readonly<Record<string, string>> = poyoBasisBundle.digests;
@@ -508,7 +509,8 @@ describe("the Poyo.ai price basis", () => {
 				...row.fixed,
 				...(row.count !== null && { n: row.count }),
 			};
-			return estimateDerivedPrice(studio, row, input, at).status;
+			const quote = estimateDerivedPrice(studio, row, input, at);
+			return quote.status === "unknown" && quote.advertisedSecondRate ? "rate-only" : quote.status;
 		};
 		// Flare's reserve, Ideogram's auto tier and Layerize's image cap quote a maximum.
 		const maximum = bound
@@ -528,7 +530,7 @@ describe("the Poyo.ai price basis", () => {
 		for (const row of bound.filter((row) => status(row) !== "maximum"))
 			expect([row.rateKey, status(row)]).toEqual([
 				row.rateKey,
-				row.rateKey === series ? "unknown" : "known",
+				isPoyoHappyWan(row.key) ? "rate-only" : row.rateKey === series ? "unknown" : "known",
 			]);
 		// The rest stay unknown with a named disposition (unpriced.ts). The bundle at 30fb3ca
 		// carries G8's frame rates and G8b's reference rates, so no other row waits for a publish.

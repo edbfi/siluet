@@ -1,3 +1,8 @@
+import {
+	happyWanInputs,
+	poyoHappyWanModels,
+} from "../../../../../shared/media-catalog/poyo-happywan";
+import { happyWanMaker } from "../video/happywan";
 import { magi2 } from "../video/schemas";
 import type { ExplicitRatio, FrameEvidence } from "./evidence";
 import { alibabaWan3, byteplusPage, ratioPage, runway, wan3Models } from "./sources";
@@ -51,6 +56,51 @@ const geminiRatio =
  * OpenAPI input's field description, recorded in page-reviews.json under `ratios`.
  */
 export const explicitRatios: readonly ExplicitRatio[] = [
+	// Alibaba's task rule explicitly covers reference mode, independently of Poyo.ai's examples.
+	...poyoHappyWanModels.map(
+		(model): ExplicitRatio => ({
+			model,
+			operations: reference,
+			rule: "prose",
+			source: {
+				kind: "vendor",
+				maker: "Alibaba Cloud",
+				quote: "A reference-to-video task. No special restrictions apply to ratio or duration .",
+				tiers: ["480p", "720p", "1080p"],
+				ratios: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
+				sources: [
+					{
+						url: happyWanMaker.api,
+						accessedAt: "2026-12-14",
+						quote:
+							"A reference-to-video task. No special restrictions apply to ratio or duration .\n21:9 16:9 4:3 1:1 3:4 9:16",
+					},
+					{
+						url: happyWanMaker.guide,
+						accessedAt: "2026-12-14",
+						quote:
+							"reference_task_type=reference ; resolution is 480P / 720P / 1080P (default); ratio is adaptive (default) or a specified aspect ratio",
+					},
+				],
+			},
+		}),
+	),
+	// Poyo.ai's output-ratio wording and Alibaba's mode rules (Docs first, 8 December).
+	...poyoHappyWanModels.map(
+		(model): ExplicitRatio => ({
+			model,
+			operations: ["first-frame-to-video", "first-and-last-frame-to-video"],
+			rule: "prose",
+			source: {
+				kind: "schema",
+				source: "catalog",
+				field: "aspect_ratio",
+				sha256: happyWanInputs.catalog,
+				quote: "Output aspect ratio.",
+			},
+		}),
+	),
+
 	{
 		model: "flux-3.1/image-to-video",
 		operations: first,

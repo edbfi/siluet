@@ -48,6 +48,7 @@ export { retiredPageFor } from "./coverage/operations";
 export { offerGap } from "./coverage/option-domains";
 export { optionObligations } from "./coverage/options";
 export { type ItemKind, itemKind } from "./coverage/tags";
+export { poyoFrameAdmissions } from "./providers/poyo/happywan-coverage";
 export { framesWithReferences, poyoLinkOnlyVideoReferences } from "./providers/poyo/inputs";
 export { toapisFrameAdmissions } from "./providers/toapis/frame-admissions";
 

@@ -17,6 +17,7 @@ import { type ImageCountRule, imageCountFor, imagesField } from "../media-catalo
 import { isLegacyKlingFrame } from "../media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../media-catalog/magi";
 import { isMuseKey } from "../media-catalog/muse";
+import { isPoyoHappyWan } from "../media-catalog/poyo-happywan";
 import {
 	type PricedKey,
 	type QueuePrice,
@@ -32,7 +33,7 @@ import { seedanceReferenceProblem } from "../video-studio/seedance-references";
 import { wanGuidance } from "../video-studio/wan-guidance";
 import { creditUnits, formatCredits } from "./decimal";
 import type { PriceEstimate, QuotedImages } from "./estimate";
-import { isPricingClock, isPricingRecord, parsePricingInstant } from "./feed";
+import { hasKeys, isPricingClock, isPricingRecord, parsePricingInstant } from "./feed";
 import type { PricingFeeds } from "./feeds";
 import {
 	isFixedRate,
@@ -506,11 +507,17 @@ export function estimateDerivedPrice(
 }
 
 // Video pricing runs only on the server. Keep these rules out of the offline Image estimator.
-const advertisedRate = (feed: PoyoPricingFeed, expiresAt: number, each: bigint): PriceEstimate => ({
+const advertisedRate = (
+	feed: PoyoPricingFeed,
+	expiresAt: number,
+	each: bigint,
+	unit?: "output-second",
+): PriceEstimate => ({
 	status: "unknown",
 	reason: "billed-seconds-unknown",
 	maxAttempts,
 	advertisedSecondRate: {
+		...(unit && { unit }),
 		credits: formatCredits(each),
 		sourceDate: feed.sourceDate,
 		revision: feed.revision,
@@ -519,6 +526,36 @@ const advertisedRate = (feed: PoyoPricingFeed, expiresAt: number, each: bigint):
 });
 
 const videoPricing = {
+	outputSeconds(
+		rate: PoyoRate,
+		row: PricedRow,
+		input: Readonly<Record<string, unknown>>,
+		feed: PoyoPricingFeed,
+		expiresAt: number,
+	) {
+		if (!isPoyoHappyWan(row.key)) return;
+		const { rateKey } = row;
+		// HappyWan bills measured output seconds. A paired tier rate cannot price
+		// the requested duration, even if a future feed supplies a total formula.
+		const expectedKey =
+			row.key.operation === "text-to-video"
+				? row.key.model
+				: `${row.key.model}:${row.key.operation}`;
+		const rateAtTier =
+			rateKey === expectedKey &&
+			hasKeys(row.price, ["dims"]) &&
+			Array.isArray(row.price.dims) &&
+			row.price.dims.length === 1 &&
+			row.price.dims[0] === "resolution" &&
+			isPriceTableRate(rate) &&
+			rate.kind === "per-second-table" &&
+			priceTableLevels(rate.table) === 1 &&
+			typeof input.resolution === "string"
+				? tableCredits(rate.table, [input.resolution])
+				: undefined;
+		if (rateAtTier === undefined) return unknown("rate-unavailable");
+		return advertisedRate(feed, expiresAt, creditUnits(rateAtTier), "output-second");
+	},
 	// The maker's usage.duration includes the source clip. Requested output seconds
 	// alone cannot establish a total or maximum for G8e.
 	sourceSeconds(
@@ -586,6 +623,8 @@ function catalogPrice(
 	)
 		return unknown("rate-unavailable");
 	const rate = feed.rates[rateKey];
+	const outputRate = video?.outputSeconds(rate, row, input, feed, expiresAt);
+	if (outputRate) return outputRate;
 	// The series rate is published per image at 2K without references (multi-output image sets
 	// spec, "Kling series"): a reference or an element, like any other tier, has no known price.
 	if (isKlingSet(row.key)) {

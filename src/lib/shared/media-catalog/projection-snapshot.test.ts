@@ -38,12 +38,20 @@ test("the video composer rows keep today's values and property order", () => {
 	// The tier decision opens fixed ratios on MAGI-2 text and on H3 Max and Wan 3.0 references.
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"f185cd29c0afd3e5fcaa7c71901f89f2c8bf11c56780884d8e6fe118cbaf684c",
+		"6d449e2f3b20cfa2c9c0feacbf918d433d4bcc21a267bcac750a79efd58c3a3b",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"524f2005b2c4fa747ee2ecb2083d7053e83dab7be0b83e82ee8373f18d51d8a4",
+		"b5f4f96faa6069eb4ffa7c46f7e3543af4cbad99e47c3bfbc1638889e45940eb",
 	);
 	const added = [
+		...["happywan", "happywan-prime"].flatMap((model) =>
+			[
+				"text-to-video",
+				"first-frame-to-video",
+				"first-and-last-frame-to-video",
+				"reference-to-video",
+			].map((operation) => `${model} ${operation}`),
+		),
 		"magi-2 reference-to-video",
 		"seedance-2.5 first-frame-to-video",
 		"seedance-2.5 first-and-last-frame-to-video",
@@ -133,19 +141,19 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// remaining modes name their next missing fact (`ac07fc6b…` and order `1f2392f7…` before; without
 	// the provider, `b6a815b7…` and `c94196b9…`).
 	// ecfa180 adds eleven Review-only Midjourney rows. Wan 2.2 Fast and all four Flux 3.1 IDs join Queue.
-	// M7 adds Layerize to Queue, followed by G5 image translation.
+	// M7 adds Layerize to Queue, followed by G5 image translation and eight HappyWan operations.
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"1455d69db153cad08cfa077654089271d8c91421b3fb7c76e411a7addb9df563",
+		"28523e5938e85c0ecd032064825682a0f2a493cc7c0c444603cf37f0ad3f4335",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"d6986a96cf440428afbd853df24a129d845ffd31f55fc05e881c6e31e5883e33",
+		"c83d8260cec4fb5f30d572e9e0a64050607620be488314b806fb1ff0cfbe90cd",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"55c284af21adb5510a789291ea0bdb5c9370abdf58bf5cf638344308d7cbb2f7",
+		"998270fcc9d5800a679a711c29be7be3b88ea9336142e152fdeec5b3d28be41e",
 	);
-	expect(order(rows)).toBe("a99288bbbe0a354d02d61ecc32cf28a1242c80e881e7ff1c23ad122fe94bdcc5");
+	expect(order(rows)).toBe("ad817ace9bba3a84ccb99227a7310bc4b6e652f157dcb7eb36a49d33fde23226");
 });

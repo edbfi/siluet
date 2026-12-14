@@ -1,0 +1,175 @@
+import { mkdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { expect } from "@playwright/test";
+import { bundledPricingHome } from "../fixtures/derived-pricing";
+import { createOwnerDirectory } from "../fixtures/owner-directory";
+import { poyoVideoProvider, task } from "../fixtures/poyo-video";
+import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
+import { happyWanClips } from "../fixtures/video/happywan";
+import { fileIdentity, writeTextFrameClip } from "../fixtures/video/text-frame-mp4";
+import { startStudio } from "./built-studio";
+import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
+import { loadSavedVideo, playAfterSeek, playsH264 } from "./saved-video-playback";
+import { test } from "./studio-test";
+import { expectVideoOutput } from "./video-output";
+
+const first = "https://images.example.com/one.jpg?q=secret-link#one";
+const other = "http://media.example.org/image.jpg?q=secret-link#two";
+for (const mode of ["text", "references"])
+	test(`Poyo HappyWan ${mode} signs both disclosures and reopens one saved MP4 offline`, async ({
+		page,
+		browserName,
+	}) => {
+		test.setTimeout(120_000);
+		const scratch = await createOwnerDirectory();
+		const directory = join(scratch, "studio");
+		const file = join(scratch, "happywan.mp4");
+		const sent: unknown[] = [];
+		const respond = poyoVideoProvider(Bun.file(file), sent);
+		let offline = false;
+		const fixture = startProviderFixtures((request, path) =>
+			offline ? new Response(null, { status: 503 }) : respond(request, path),
+		);
+		const env = { ...fixture.env, XDG_CACHE_HOME: await bundledPricingHome() };
+		let server: Awaited<ReturnType<typeof startStudio>> | undefined;
+		const links = mode === "references" ? [first, other, first] : [];
+		try {
+			await mkdir(directory, { mode: 0o700 });
+			const { bytes, sha256 } = await writeTextFrameClip(file, happyWanClips["16:9"]);
+			server = await startStudio(directory, "0", false, env);
+			const { origin, port } = server.origin;
+			const external: string[] = [];
+			await page.route("**/*", (route) => {
+				const url = new URL(route.request().url());
+				if (url.origin === origin) return route.continue();
+				external.push(url.origin);
+				return route.abort();
+			});
+			await claimOwner(page, server, crypto.randomUUID());
+			await connectProvider(page, origin, "poyo", providerFixtureKeys.poyo);
+			await page.goto(`${origin}/video`);
+			await page.getByLabel("Video model and provider").selectOption("happywan");
+			if (links.length) {
+				await page.getByRole("radio", { name: "Guide with reference images" }).check();
+				const group = page.getByRole("group", { name: "Reference images" });
+				await expect(group.locator('input[type="file"]')).toHaveCount(0);
+				for (const [i, link] of links.entries()) {
+					if (i > 0)
+						await group.getByRole("button", { name: "Add a reference image" }).press("Enter");
+					await group
+						.getByRole("textbox", { name: `Reference image ${i + 1} · prompt name Image${i + 1}` })
+						.fill(link);
+				}
+			} else
+				await page
+					.getByRole("textbox", { name: "Prompt", exact: true })
+					.fill("Sunrise over the lake");
+			await expect(page.getByRole("radio", { name: "16:9" })).toBeChecked();
+			await page.getByLabel("Duration (seconds)", { exact: true }).selectOption("45");
+			await page.getByRole("checkbox", { name: "Generate audio" }).uncheck();
+			const reviewing = page.waitForResponse(`${origin}/video/review`);
+			await page.getByRole("button", { name: "Review request" }).press("Enter");
+			expect(await (await reviewing).text()).not.toContain("secret-link");
+			const review = page.getByRole("region", { name: "Review", exact: true });
+			if (links.length) {
+				await expect(review.getByText("1080p · 16:9 · 3 reference images")).toBeVisible();
+				await expect(
+					review.getByRole("list", { name: "Reference images" }).getByRole("listitem"),
+				).toHaveText(
+					links.map((link, i) => `Reference image ${i + 1} · ${new URL(link).hostname}`),
+				);
+				await expect(review).toContainText("Image1 to Image3");
+				await expect(review).toContainText("Siluet infers that this also applies on Poyo.ai.");
+			} else await expectVideoOutput(review, "1080p · 16:9");
+			await expect(review).toContainText("Alibaba Cloud lists 1920 × 1080 pixels");
+			await expect(review).toContainText("Total unknown.");
+			await expect(review).toContainText("32 credits per output second");
+			const d4 = review.getByRole("checkbox", { name: /no enable_safety_checker field/ });
+			const unknown = review.getByRole("checkbox", {
+				name: "I accept the unknown price and Gallery Save limitations.",
+			});
+			const queue = review.getByRole("button", { name: "Queue 1 request" });
+			await expect(unknown).not.toBeChecked();
+			await expect(d4).not.toBeChecked();
+			await d4.check();
+			await expect(queue).toBeDisabled();
+			await unknown.check();
+			const endpoint = `${origin}/video/queue`;
+			const queuing = page.waitForResponse(endpoint);
+			await queue.press("Enter");
+			const queued = await queuing;
+			expect(queued.ok()).toBe(true);
+			const receipt = queued.request().postDataBuffer();
+			if (!receipt) throw new Error("Missing HappyWan Queue request");
+			const { jobId } = await queued.json();
+			await viewQueuedJob(page, jobId);
+			const open = page.getByRole("link", { name: "Open saved video" });
+			await expect(open).toBeVisible({ timeout: 25_000 });
+			expect(await page.content()).not.toContain("secret-link");
+			expect(server.diagnostics()).not.toContain("secret-link");
+			await open.press("Enter");
+			const gallery = `${origin}/gallery/${jobId}`;
+			await expect(page).toHaveURL(gallery);
+			expect([...new Set(fixture.requests.map(({ path }) => path))].sort()).toEqual([
+				"/media/video",
+				"/poyo/balance",
+				`/poyo/status/${task}`,
+				"/poyo/submit",
+			]);
+			offline = true;
+			const count = fixture.requests.length;
+			await server.stop();
+			server = await startStudio(directory, port, false, env);
+			const removed = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
+				headers: { origin, accept: "text/html" },
+				form: { provider: "poyo" },
+			});
+			expect(removed.ok()).toBe(true);
+			const replay = await ownerRequest(page).post(endpoint, {
+				headers: { origin, "content-type": "application/json" },
+				data: receipt,
+			});
+			expect(await replay.json()).toEqual({ jobId });
+			await page.goto(gallery);
+			const video = await loadSavedVideo(page);
+			if (browserName === "firefox" && !(await playsH264(video))) {
+				await expect(
+					page.getByText("This browser can't play this video.", { exact: false }),
+				).toBeVisible();
+			} else {
+				await expect
+					.poll(() =>
+						video.evaluate((v: HTMLVideoElement) => [v.videoWidth, v.videoHeight, v.duration]),
+					)
+					.toEqual([1920, 1080, 45]);
+				await playAfterSeek(video, 22.5);
+			}
+			const download = page.waitForEvent("download");
+			await page.getByRole("link", { name: "Download video", exact: true }).click();
+			expect(await fileIdentity(await (await download).path())).toEqual({ bytes, sha256 });
+			expect(sent).toEqual([
+				{
+					model: "happywan",
+					input: {
+						duration: 45,
+						resolution: "1080p",
+						aspect_ratio: "16:9",
+						generate_audio: false,
+						return_last_frame: false,
+						output_format: "mp4",
+						...(links.length
+							? { reference_image_urls: links, reference_task_type: "reference" }
+							: { prompt: "Sunrise over the lake", reference_task_type: "auto" }),
+					},
+				},
+			]);
+			expect(fixture.requests).toHaveLength(count);
+			expect(external).toEqual([]);
+		} finally {
+			await server?.stop();
+			await fixture.stop();
+			for (const path of [scratch, env.XDG_CACHE_HOME])
+				await rm(path, { recursive: true, force: true });
+		}
+	});

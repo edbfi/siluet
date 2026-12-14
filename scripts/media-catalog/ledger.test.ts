@@ -271,6 +271,7 @@ test.each(providers)(
 					(provider === "toapis" && row.ids.includes("magi-2")) ||
 						(provider === "poyo" &&
 							[
+								"happywan",
 								"mai-image-2.7",
 								"recraft-v4.1",
 								"minimax-h3-image",
@@ -342,10 +343,11 @@ test.each(providers)(
 			// Wan 3.0 adds two verified Standard frame operations. Hailuo 02 verifies duration and tier. HappyWan Standard adds three modes.
 			// HappyHorse adds ToAPIs image references. MiniMax-H3, Kling v3 and Vidu Q3 Pro verify both frame modes.
 			// G6 verifies Recraft Standard colors.
-			review: provider === "poyo" ? 19 : 36,
-			queue: provider === "poyo" ? 19 : 36,
-			partialOptions: provider === "poyo" ? 19 : 36,
-			addedSinceBaseline: provider === "poyo" ? 17 : 34,
+			// Poyo.ai HappyWan Standard verifies text generation.
+			review: provider === "poyo" ? 20 : 36,
+			queue: provider === "poyo" ? 20 : 36,
+			partialOptions: provider === "poyo" ? 20 : 36,
+			addedSinceBaseline: provider === "poyo" ? 18 : 34,
 		});
 	},
 );

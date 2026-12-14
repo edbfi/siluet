@@ -1,0 +1,92 @@
+{
+	"modelPage": {
+		"url": "https://poyo.ai/models/happywan/llms.txt",
+		"sha256": "1b2558bb25c78c704a3108e473b3236919a071ed688451cc308032de8fdf319b"
+	},
+	"openapi": {
+		"url": "https://docs.poyo.ai/api-manual/video-series/happywan.json",
+		"sha256": "3280ecc5574d866f95b891948fe27b2935892c95b9efdb1d52eac82d91dad4b6"
+	},
+	"api": {
+		"quotes": [],
+		"sections": [
+			{
+				"tableCells": true,
+				"from": "Request body model string (Required)",
+				"to": "input object (Required)",
+				"sha256": "17a9080e11fb0527b70e81bf4d8966ca4b82e2c02861b4324063239b2d7d0416"
+			},
+			{
+				"tableCells": true,
+				"from": "input object (Required)",
+				"to": "reference_task_type string (Optional)",
+				"sha256": "763d0708bea2562be07cf873edd05d5b1ea0fb5487b78c49152ac17756f32658"
+			},
+			{
+				"tableCells": true,
+				"from": "reference_task_type string (Optional)",
+				"to": "duration integer (Optional)",
+				"sha256": "29f133791997d0a7a0c6b3aa41fd9574faddb95430d9ea8164ea049f8418b840"
+			},
+			{
+				"tableCells": true,
+				"from": "duration integer (Optional)",
+				"to": "Text-to-video Generate a video using only",
+				"sha256": "96bc9fe8d2b8a69a1e2dcb52aaf4cd92af5dfa7273532ba4b54bee968cac4ea8"
+			},
+			{
+				"tableCells": true,
+				"from": "Text-to-video Generate a video using only",
+				"to": "Video editing Provide the video to edit.",
+				"sha256": "7e78aaf784a94f29afa32d744cf70619902d1b4678079e3d86fc6be8b0558742"
+			},
+			{
+				"tableCells": true,
+				"from": "Media combinations Note Only the following",
+				"to": "Video aspect ratios and pixel dimensions | Resolution",
+				"sha256": "fcb622d36a575a8d59ae2405374fc3cd6dc823c49dcc26ea2c61337304666c5b"
+			},
+			{
+				"tableCells": true,
+				"from": "Video aspect ratios and pixel dimensions | Resolution",
+				"to": "Error codes If",
+				"sha256": "1b8b13622cb52bb22dde32a3ef9fb0c185102ca8b0e7f252f88ddab7e4dae439"
+			}
+		]
+	},
+	"guide": {
+		"quotes": [],
+		"sections": [
+			{
+				"tableCells": true,
+				"from": "Model capabilities Supports text-to-video",
+				"to": "Prompt optimization skill",
+				"sha256": "6242c054c6066f5531eb19b738dae3b5990aa177025f081aac6bf3e17c3808ac"
+			},
+			{
+				"tableCells": true,
+				"from": "Text-to-video Generate a video from a prompt only",
+				"to": "Image-to-video (first frame/last frame/first and last frames) Use",
+				"sha256": "2edb5975c089890c930e01a2877d23ebd48f671ad7b1b81ab50ab91edef58c67"
+			},
+			{
+				"tableCells": true,
+				"from": "Image-to-video (first frame/last frame/first and last frames) Use",
+				"to": "Multimodal reference-to-video Provide images",
+				"sha256": "a4e9a96ea69ee767318cf2ee9ac36782bedb4e529569c82d4f4a521726efe2ac"
+			},
+			{
+				"tableCells": true,
+				"from": "Multimodal reference-to-video Provide images",
+				"to": "| Example | Input reference assets",
+				"sha256": "76188cf65f1918f1cb9669d385246263562f30b154038db34595dd8308f6601c"
+			},
+			{
+				"tableCells": true,
+				"from": "| Example | Input reference assets",
+				"to": "Video editing Modify the subject",
+				"sha256": "de7938f11f15103f018a1015dffac1576bc6b4f601d45bcb1272ba47110adea7"
+			}
+		]
+	}
+}

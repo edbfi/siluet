@@ -1,6 +1,11 @@
+import {
+	happyWanOperations,
+	poyoHappyWanModels,
+} from "../../../../shared/media-catalog/poyo-happywan";
 import type { StatedType } from "../../../../shared/media-catalog/queue-row";
 import { translator } from "./image/translator";
 import imageNotes from "./image-output-notes.json";
+import { happyWanManual } from "./video/happywan";
 import videoNotes from "./video-output-notes.json";
 
 /** Where a one-output quote stands, bound to the digest of the source it was read from. */
@@ -132,6 +137,17 @@ const videoOutputNotes = videoNotes as readonly OutputNote[];
 const imageOutputNotes = imageNotes as readonly OutputNote[];
 
 export const outputNotes: readonly OutputNote[] = [
+	...poyoHappyWanModels.flatMap((model) =>
+		happyWanOperations.map(
+			(operation): OutputNote => ({
+				model,
+				operation,
+				source: { kind: "page", ...happyWanManual },
+				quote: "A finished task returns one 24 fps video file",
+			}),
+		),
+	),
+
 	...videoOutputNotes,
 	...imageOutputNotes,
 	{

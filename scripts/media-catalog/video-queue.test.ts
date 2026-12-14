@@ -57,10 +57,41 @@ const derive = (model: string, changes: Partial<RowSources>) =>
 		{ ...pinned, ...changes },
 	);
 
+test("HappyWan requires both branches of the reviewed duration and the exact operation evidence", () => {
+	const model = "happywan";
+	const { input, spec } = pinned.models[model];
+	const schema = structuredClone(pinned.schemas[input]);
+	const { duration } = schema.properties as { duration: { anyOf: unknown[]; default: number } };
+	expect(duration).toMatchObject({
+		anyOf: [
+			{ type: "integer", minimum: 2, maximum: 45 },
+			{ type: "integer", enum: [-1] },
+		],
+		default: 5,
+	});
+	duration.anyOf.pop();
+	const pages = { ...pinned.pages };
+	delete pages["https://poyo.ai/models/happywan/llms.txt"];
+	for (const changes of [
+		{ pages },
+		{ manifest: { ...pinned.manifest, [spec]: "changed" } },
+		{ schemas: { ...pinned.schemas, [input]: schema } },
+	]) {
+		const changed = derive(model, changes);
+		for (const op of [
+			"text-to-video",
+			"first-frame-to-video",
+			"first-and-last-frame-to-video",
+			"reference-to-video",
+		] as const)
+			expect(typeof queueRow(changed, op)).toBe("string");
+	}
+});
+
 describe("one output per request: per-row model-page evidence", () => {
 	const pages = pinned.pages ?? {};
 	const notes = outputNotes.filter((note) => note.operation === "text-to-video");
-	test("61 page entries on 38 pages, 47 text notes quoting one section verbatim", () => {
+	test("61 model-page entries on 38 pages, plus two text notes from the HappyWan manual", () => {
 		const entries = Object.entries(modelPages).flatMap(([slug, { models }]) =>
 			models.map((model) => ({ url: modelPageUrl(slug), model })),
 		);
@@ -73,7 +104,7 @@ describe("one output per request: per-row model-page evidence", () => {
 		// Turbo, O3 and 4.0 pages add ten. Veo 3.1 Fast's and Quality's entries and notes left at their
 		// retirement (2026-12-10); the Veo 3.1 page binds Lite alone.
 		expect(entries).toHaveLength(61);
-		expect(notes).toHaveLength(47);
+		expect(notes).toHaveLength(49);
 		for (const { url, model } of entries) {
 			const section = pages[url]?.outputs[model]?.["text-to-video"];
 			// G8 also records the frame modes' verdict where the page's rows take frame operations.
@@ -192,6 +223,8 @@ describe("the video queue projection", () => {
 			"hailuo-02",
 			"happy-horse",
 			"happy-horse-1.1",
+			"happywan",
+			"happywan-prime",
 			"kling-2.5-turbo-pro",
 			"kling-2.6",
 			"kling-3.0-turbo/pro",
@@ -282,6 +315,8 @@ describe("the video queue projection", () => {
 			"flux-3.1/text-to-video",
 			"gemini-omni-1.1-flash",
 			"gemini-omni-1.2-flash",
+			"happywan",
+			"happywan-prime",
 			"kling-4.0-flash",
 			"ltx-2.5-fast",
 			"ltx-2.5-pro",
@@ -466,9 +501,11 @@ describe("the video queue projection", () => {
 		expect(following("seedance-2", "first-frame-to-video")).toBe(true);
 		expect(following("seedance-2", "first-and-last-frame-to-video")).toBeUndefined();
 		expect(following("gemini-omni-1.2-flash", "first-frame-to-video")).toBeUndefined();
-		// Every frame row the composer offers takes local frames (G8c); text rows take none.
+		// HappyWan accepts public frames only.
 		expect(composerRows.filter((entry) => entry.localFrames)).toEqual(
-			composerRows.filter((entry) => entry.frames),
+			composerRows.filter(
+				(entry) => entry.frames && !["happywan", "happywan-prime"].includes(entry.key.model),
+			),
 		);
 		// The server keeps every row whole: held cells, the Save quote and the deriver's digest.
 		for (const entry of server.rows) {
@@ -565,8 +602,13 @@ describe("an example output Gallery cannot save holds the row", () => {
 		// Veo 3.1 Fast and Quality left the same day. The four WebM rows joined that day on their
 		// example-container reviews. Hailuo 02 and Kling O3 Standard and Pro joined on host
 		// documentation's frame sizes the same day.
-		expect(queued).toHaveLength(42);
+		expect(queued).toHaveLength(44);
 		for (const entry of queued) {
+			if (["happywan", "happywan-prime"].includes(entry.key.model)) {
+				expect(entry.fixed?.output_format).toBe("mp4");
+				expect(row(entry.key.model).counts?.["text-to-video"]).toBeNull();
+				continue;
+			}
 			const lifted = webm.includes(entry.key.model);
 			expect([
 				entry.key.model,

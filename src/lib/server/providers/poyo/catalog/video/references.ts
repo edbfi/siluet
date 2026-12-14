@@ -1,4 +1,9 @@
+import {
+	happyWanInputs,
+	poyoHappyWanModels,
+} from "../../../../../shared/media-catalog/poyo-happywan";
 import type { ReferenceNote } from "../references";
+import { happyWanManual } from "./happywan";
 import { magi2, seedance2 } from "./schemas";
 
 // Reviewed reference notes for the Poyo.ai video reference modes (G8b; catalog engine spec,
@@ -41,6 +46,18 @@ const wan30 = "7842eed6cc1b7324c459565479bfd9860935754a610580aaf99563e1663ee23b"
 
 /** One note per reviewed reference mode. */
 export const videoReferenceNotes: readonly ReferenceNote[] = [
+	// Manual 44 permits images alone. Both pinned schemas cap this array at 50.
+	...poyoHappyWanModels.map((model) =>
+		note(model, happyWanInputs.catalog, "Up to 50 reference images.", {
+			order: true,
+			hint: { template: "Image{n}", first: 1 },
+			page: {
+				...happyWanManual,
+				quote:
+					"Reference labels count independently per media type (`Image1`, `Video1`, `Audio1`) in array order.",
+			},
+		}),
+	),
 	note(
 		"magi-2",
 		magi2,

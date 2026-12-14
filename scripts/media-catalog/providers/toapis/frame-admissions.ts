@@ -42,14 +42,3 @@ export function toapisFrameAdmissions(items: readonly CoverageItem[]) {
 		}));
 	});
 }
-
-export function toapisFrameAdmissionsTable(items: readonly CoverageItem[]) {
-	return [
-		"| Model | Route | Operation | Slot | Public link | Local file |",
-		"| --- | --- | --- | --- | --- | --- |",
-		...toapisFrameAdmissions(items).map(
-			({ model, route, operation, slot, links, files }) =>
-				`| \`${model}\` | \`${route}\` | \`${operation}\` | ${slot === "start" ? "Starting frame" : "Ending frame"} | ${links} | ${files} |`,
-		),
-	].join("\n");
-}

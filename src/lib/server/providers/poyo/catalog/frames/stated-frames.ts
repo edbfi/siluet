@@ -1,3 +1,9 @@
+import { happyWanDimensions } from "../../../../../shared/media-catalog/happywan";
+import {
+	happyWanOperations,
+	poyoHappyWanModels,
+} from "../../../../../shared/media-catalog/poyo-happywan";
+import { happyWanMaker } from "../video/happywan";
 import type { StatedFrame, StatedSource } from "./evidence";
 import { klingO34K, poyoDocsPage, runway } from "./sources";
 
@@ -24,6 +30,26 @@ const seedance2 = ["seedance-2"];
 
 /** Frames a vendor, Poyo.ai or a measured clip states for a tier and ratio. */
 export const statedFrames: readonly StatedFrame[] = [
+	// Alibaba API 622–641, guide 46, 163–169 and 259–267. Section pins include table cell boundaries.
+	...happyWanDimensions.map(
+		({ cell, width, height }): StatedFrame => ({
+			models: poyoHappyWanModels,
+			operations: happyWanOperations,
+			tier: cell.resolution,
+			ratio: cell.ratio,
+			width,
+			height,
+			sources: [
+				{ url: happyWanMaker.api, accessedAt: "2026-12-14", quote: `${width}×${height}` },
+				{
+					url: happyWanMaker.guide,
+					accessedAt: "2026-12-14",
+					quote: "ratio is adaptive (default) or a specified aspect ratio",
+				},
+			],
+		}),
+	),
+
 	// The Poyo.ai manual matches BFL's hd at 720p 16:9. Use the maker's hd/fhd
 	// grid for explicit text, starting-frame and reference ratios, with no Flux 3 Gallery allowances.
 	...(

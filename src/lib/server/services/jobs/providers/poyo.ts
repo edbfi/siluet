@@ -1,4 +1,5 @@
 import { layerOperation } from "../../../../shared/gallery/positioned-layers";
+import { isPoyoHappyWan } from "../../../../shared/media-catalog/poyo-happywan";
 import { isVideoJob } from "../../../db/image-job-store";
 import type { CheckFetch } from "../../../providers/connection-check";
 import { createPoyoImage } from "../../../providers/poyo/image";
@@ -35,7 +36,17 @@ export function poyoJobs(read: CheckFetch = fetch) {
 			// Tracking verified the original claim against this job's model before the read.
 			if (hasOriginalClaim(job))
 				return readPoyoStatus(read, key, task, set ?? media, undefined, model);
-			if (media === "video") return video.status(key, task, reader === "c2" ? model : undefined);
+			if (media === "video") {
+				const strict =
+					reader === "c2" ||
+					isPoyoHappyWan({
+						provider: job.provider,
+						model,
+						route: "POST /api/generate/submit",
+						operation: job.operation ?? undefined,
+					});
+				return video.status(key, task, strict ? model : undefined);
+			}
 			return image.status(key, task, set ?? undefined);
 		};
 	return { image, video, statusReader };

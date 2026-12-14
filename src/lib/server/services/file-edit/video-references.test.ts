@@ -70,3 +70,18 @@ test("local reference parsing refuses injected links, WebP, overslot counts and 
 		acceptUnknown: false,
 	});
 });
+
+test.each(["happywan", "happywan-prime"])(
+	"%s refuses staged and mixed reference images before reading a file",
+	(model) => {
+		for (const references of [[local], [local, link]]) {
+			const raw = {
+				...request,
+				operationKey: { ...key, model },
+				draft: { ...draft, model, references },
+			};
+			expect(parseFileRequest(raw)).toBeNull();
+			expect(parseDerivedVideoRequest(raw)).toBeNull();
+		}
+	},
+);

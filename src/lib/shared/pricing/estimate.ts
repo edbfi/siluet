@@ -120,6 +120,7 @@ export type PriceEstimate =
 			reason: UnknownReason;
 			maxAttempts: number | null;
 			advertisedSecondRate?: {
+				unit?: "output-second";
 				credits: string;
 				sourceDate: string;
 				revision: string;

@@ -30,11 +30,12 @@ let { quote, showApproximateCredits }: { quote: PriceEstimate; showApproximateCr
 		<a href={quote.source.url} rel="noreferrer"> ToAPIs, {quote.sourceDate.slice(0, 10)} </a>
 	</p>
 {:else if quote.status === "unknown"}
-	<p>Total unknown. {reviewPriceReason(quote)}</p>
+	{@const output = quote.advertisedSecondRate?.unit === "output-second"}
+	<p>Total unknown. {output ? "" : reviewPriceReason(quote)}</p>
 	{#if quote.advertisedSecondRate}
 		{@const rate = quote.advertisedSecondRate}
 		<p>
-			Public rate · {rate.credits} credits per billed second ·
+			Public rate · {rate.credits} credits per {output ? "output" : "billed"} second ·
 			<a
 				href={`https://github.com/PoyoAPI/poyo-devtools/blob/${rate.revision}/artifacts/capability-catalog.json`}
 				rel="noreferrer"

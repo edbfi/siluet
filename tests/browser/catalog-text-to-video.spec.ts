@@ -10,6 +10,7 @@ import { videoQueueRowFor } from "../../src/lib/shared/media-catalog/video-queue
 import { createDerivedVideoDraft } from "../../src/lib/shared/video-studio/derived-video";
 import { bundledPricingHome } from "../fixtures/derived-pricing";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
+import { poyoVideoProvider, task } from "../fixtures/poyo-video";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { h3MaxShape } from "../fixtures/video/real-clips";
 import { seedanceFixture, seedanceFixtures } from "../fixtures/video/seedance-2-frames";
@@ -36,8 +37,6 @@ import { test } from "./studio-test";
 import { expectVideoOutput } from "./video-output";
 
 type Studio = Awaited<ReturnType<typeof startStudio>>;
-const task = "poyo_derived_video_1";
-const resultUrl = "https://93.184.216.34/result/video?signature=derived-private";
 
 async function signInWithPoyo(page: Page, server: Studio) {
 	const { origin } = server.origin;
@@ -55,25 +54,8 @@ async function pricedEnv(env: Record<string, string>) {
 	return { ...env, XDG_CACHE_HOME: await bundledPricingHome() };
 }
 
-/** Offline Poyo.ai fixtures: one acknowledged submit, a finished task, then the clip itself. */
 function poyoFixtures(bytes: Uint8Array<ArrayBuffer>, sent: unknown[]) {
-	return startProviderFixtures(async (request, path) => {
-		if (path === "/poyo/submit") {
-			sent.push(await request.json());
-			return Response.json({ code: 200, data: { task_id: task, status: "not_started" } });
-		}
-		if (path === `/poyo/status/${task}`)
-			return Response.json({
-				code: 200,
-				data: {
-					task_id: task,
-					status: "finished",
-					files: [{ file_type: "video", file_url: resultUrl }],
-				},
-			});
-		if (path === "/media/video") return new Response(bytes);
-		return null;
-	});
+	return startProviderFixtures(poyoVideoProvider(bytes, sent));
 }
 
 /** Review, accept, Queue, then wait for the automatic Save and reopen the clip with Poyo.ai removed. */

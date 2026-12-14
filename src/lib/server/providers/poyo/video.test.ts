@@ -116,6 +116,61 @@ describe("submit outcomes", () => {
 });
 
 describe("status", () => {
+	test.each(["happywan", "happywan-prime"])(
+		"%s verifies every raw MP4 declaration before download",
+		async (model) => {
+			const file = { file_type: "video", file_url: url };
+			const check = (files: unknown, extra: Record<string, unknown> = {}) =>
+				createPoyoVideo(
+					reply({
+						code: 200,
+						data: { task_id: task, status: "finished", credits_amount: 19, files, ...extra },
+					}),
+				).status("fixture", task, model);
+			for (const extra of [{ task_id: "other" }, { model: "other" }, { model_id: null }])
+				expect(await check([file], extra)).toEqual({
+					kind: "paused",
+					reason: "unknown-status",
+					retryAfter: null,
+				});
+			for (const good of [
+				file,
+				{
+					...file,
+					file_name: "out.MP4",
+					format: "Mp4",
+					content_type: " Video/MP4 ; x=y",
+					label: "video",
+				},
+			])
+				expect(await check([good])).toMatchObject({ resultUrl: url });
+			for (const files of [
+				[file, null],
+				[null],
+				{},
+				[{ file_url: url }],
+				[{ ...file, file_type: null }],
+				...[
+					{ format: "mov" },
+					{ content_type: "video/quicktime" },
+					{ file_name: "wrong.mov" },
+					{ label: " Last_Frame " },
+					...["file_name", "label", "content_type", "format"].flatMap((k) =>
+						[null, 1, " "].map((v) => ({ [k]: v })),
+					),
+				].map((extra) => [{ ...file, ...extra }]),
+			])
+				expect(await check(files)).toMatchObject({
+					state: "completed",
+					unsupportedVideoResult: true,
+					resultUrl: null,
+					billing: { status: "reported", credits: "19" },
+				});
+			for (const files of [undefined, null, [], [{ file_type: "video" }]])
+				expect(await check(files)).not.toHaveProperty("unsupportedVideoResult");
+		},
+	);
+
 	const status = (value: unknown, http = 200) =>
 		createPoyoVideo(reply(value, http, { "Retry-After": "30" })).status("fixture", task);
 	const finished = (data: Record<string, unknown>) =>

@@ -121,6 +121,8 @@ const projected = [
 	"hailuo-02",
 	"happy-horse",
 	"happy-horse-1.1",
+	"happywan",
+	"happywan-prime",
 	"kling-2.5-turbo-pro",
 	"kling-2.6",
 	"kling-3.0-turbo/pro",

@@ -39,6 +39,8 @@ const pages = pinned.pages ?? {};
  */
 const registeredRecords: Record<string, "prose" | "example"> = {
 	"h3-max": "prose",
+	happywan: "prose",
+	"happywan-prime": "prose",
 	"vidu-q4": "prose",
 	// The declared and open-absent rows.
 	"grok-imagine-video-1.5": "prose",

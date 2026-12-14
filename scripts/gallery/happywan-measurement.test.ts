@@ -49,7 +49,11 @@ test("HappyWan binds each ceiling to the measured clip and enforces the raw byte
 				scenario,
 				calibrated: true,
 				calibrationDigest: "4c103db123e7b8eacb3930b1979c4cb2d9850d7c26a9fb4a2d354c339e2b93fe",
-				digest: "0a0f8772428b97d92f3e9dcc4be6d0a6c38da6b199c3b61342625c506712fe8b",
+				provider: process.env.SILUET_HAPPYWAN_PROVIDER ?? "toapis",
+				digest:
+					process.env.SILUET_HAPPYWAN_PROVIDER === "poyo"
+						? "971dd5620502610c3b8da99844e2d1ceefb8cdd7f82728eb29269287e47d0eab"
+						: "0a0f8772428b97d92f3e9dcc4be6d0a6c38da6b199c3b61342625c506712fe8b",
 				budgetBytes: bytes,
 				peakBytes: bytes,
 			});

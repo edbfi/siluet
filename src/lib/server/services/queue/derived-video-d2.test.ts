@@ -8,8 +8,17 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
+import bundledFeed from "../../../../../pricing/v1/poyo.json";
+import poyoBasis from "../../../../../pricing/v1/poyo-basis.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
-import { h264Aac, retimeClip } from "../../../../../tests/fixtures/video/mp4-boxes";
+import {
+	h264Aac,
+	payload,
+	replaceBox,
+	retimeClip,
+	setField,
+} from "../../../../../tests/fixtures/video/mp4-boxes";
+import { happyLinks, happyWanRequest } from "../../../../../tests/fixtures/video/poyo-happywan";
 import {
 	type SeedanceFixtureRatio,
 	seedanceFixture,
@@ -17,22 +26,32 @@ import {
 import { qualifiedSeedance2FixtureRow } from "../../../../../tests/fixtures/video/seedance-2-queue";
 import { videoQualifiedClasses } from "../../../shared/media-catalog/eligibility";
 import { d4Acknowledgement, d4Disclosure } from "../../../shared/media-catalog/filtering";
+import {
+	happyWanOperations,
+	poyoHappyWanModels,
+} from "../../../shared/media-catalog/poyo-happywan";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import {
 	videoQueueRevision,
 	videoQueueRevisionDate,
 } from "../../../shared/media-catalog/video-queue";
+import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
+import type { PricingFeeds } from "../../../shared/pricing/feeds";
+import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
 import type { CheckFetch } from "../../providers/connection-check";
+import { happyWanManual } from "../../providers/poyo/catalog/video/happywan";
+import { poyoLayerEvidence } from "../../providers/poyo/layer-evidence";
 import { historicalSeedanceIssuers } from "../../providers/poyo/text-frame-calibrations";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
 import { createAutoSave } from "../gallery/auto-save";
 import type { Transport } from "../gallery/download";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
+import { poyoFeedSha256 } from "../pricing/local-feed";
 import { createVideoAccess } from "../providers/video-access";
 import { contractFrameAllowance } from "./contract";
 import {
@@ -134,9 +153,15 @@ afterEach(async () => {
 async function open({
 	projectedSeedance = seedanceQualified,
 	seedanceDigests = [seedanceQualified.contract],
+	active,
+	manualPins,
+	feeds = async () => ({}),
 }: {
 	projectedSeedance?: VideoQueueRow | null;
 	seedanceDigests?: readonly string[];
+	active?: () => boolean;
+	manualPins?: Record<string, string>;
+	feeds?: () => Promise<PricingFeeds>;
 } = {}) {
 	const store = providerStore(installation);
 	const jobs = createJobTracking(installation, store, {
@@ -163,7 +188,11 @@ async function open({
 		jobs.dispatchVideo,
 		{
 			now: () => now,
-			feeds: async () => ({}),
+			feeds,
+			manualPins,
+			...(active && {
+				rows: { ...derivedVideoRows, row: (k) => (active() ? derivedVideoRows.row(k) : undefined) },
+			}),
 			...(seedanceRatio && {
 				rows: {
 					...derivedVideoRows,
@@ -223,6 +252,11 @@ const body = (options: Record<string, unknown>) => ({
 	input: {
 		prompt,
 		...options,
+		...(key.model === "happywan" && {
+			reference_task_type: "auto",
+			output_format: "mp4",
+			return_last_frame: false,
+		}),
 		// A closed-absent body omits the D4 field after the acknowledgement.
 		...(row().d4.d4 !== "closed-absent" && { enable_safety_checker: false }),
 	},
@@ -301,6 +335,11 @@ test("Wan 2.2 Fast binds its measured Save limit through replay and saves at the
 });
 
 describe.each([
+	[
+		"HappyWan, fixed MP4",
+		"happywan",
+		{ aspect_ratio: "16:9", duration: 45, generate_audio: false, resolution: "1080p" },
+	],
 	["wan3.0, seed set", "wan3.0-text-to-video", withSeed],
 	["wan3.0, seed empty", "wan3.0-text-to-video", withoutSeed],
 	["wan2.5, negative prompt", "wan2.5-text-to-video", negative],
@@ -543,4 +582,233 @@ describe("ltx-2.5-fast failure fixtures", () => {
 		expect(await summary(id)).toMatchObject({ library: "saved" });
 		expect(posts).toEqual([body(ltx)]);
 	});
+});
+
+// Poyo.ai's two editions bind the same 45 s Save maximum (one second of rounding).
+for (const audio of [true, false])
+	for (const over of [true, false])
+		test(`Poyo.ai HappyWan Standard Save at 46 s, audio=${audio}, one tick over=${over}`, async () => {
+			key = keyOf("happywan");
+			runtime = await open();
+			const { id } = await queueOnce({
+				...createDerivedVideoDraft(row(), prompt).options,
+				duration: 45,
+				generate_audio: audio,
+			});
+			const clip = retimeClip(h264Aac(), 23);
+			const edge = audio ? clip : replaceBox(clip, "moov/trak#1", null);
+			const edit = "moov/trak#0/edts/elst";
+			media = () =>
+				new Response(
+					over ? setField(edge, edit, 8, payload(edge, edit).readUInt32BE(8) + 1) : edge,
+					{ headers: { "content-type": "video/mp4" } },
+				);
+			status = () => finished(19);
+			now += 10000;
+			await runtime.jobs.refresh(id);
+			await settle();
+			expect(await summary(id)).toMatchObject({
+				state: "completed",
+				library: over ? "unsupported" : "saved",
+				billing: { status: "reported", credits: "19" },
+			});
+			expect([posts.length, transfers]).toEqual([1, 1]);
+		});
+
+const happyWanPair = { poyo: decodePoyoPricingFeed(bundledFeed), poyoBasis };
+
+test.each(["appears", "disappears", "changes", "expires"])(
+	"Poyo HappyWan makes an unused Review stale if the rate %s",
+	async (change) => {
+		key = keyOf("happywan-prime");
+		now = Date.parse(bundledFeed.confirmedAt) + pricingMaxAgeMs - 1000;
+		let pricing: PricingFeeds = change === "appears" ? {} : happyWanPair;
+		runtime = await open({ feeds: async () => pricing });
+		const options = createDerivedVideoDraft(row(), prompt).options;
+		const value = parseDerivedVideoRequest(request(options), "review");
+		if (!value) throw new Error("Invalid HappyWan draft");
+		const review = await runtime.queue.review("owner", value);
+		if (!("token" in review) || review.quote.status !== "unknown")
+			throw new Error("Missing HappyWan Review");
+		expect(review.requiresConsent).toBe(true);
+		expect(review.requiresAcknowledgement).toBe(true);
+		expect(review.wording.price).toContain("rounding");
+		expect(review.quote.advertisedSecondRate?.credits).toBe(
+			change === "appears" ? undefined : "50.4",
+		);
+		if (change === "appears") pricing = happyWanPair;
+		if (change === "disappears") pricing = {};
+		if (change === "expires") now += 1000;
+		if (change === "changes") {
+			const next = structuredClone(bundledFeed);
+			next.rates["happywan-prime"].table["1080p"] = "51";
+			const poyo = decodePoyoPricingFeed(next);
+			if (!poyo) throw new Error("Invalid changed rate");
+			pricing = { poyo, poyoBasis: { ...poyoBasis, feedSha256: poyoFeedSha256(poyo) } };
+		}
+		const click = parseDerivedVideoRequest(request(options, review.token), "submit");
+		if (!click) throw new Error("Invalid HappyWan click");
+		const result = await runtime.queue.submit("owner", click);
+		expect(result).toMatchObject({
+			error: "stale",
+			review: {
+				quote: { status: "unknown" },
+				wording: { price: review.wording.price },
+				requiresConsent: true,
+				acceptUnknown: false,
+				requiresAcknowledgement: true,
+			},
+		});
+		if (!("review" in result) || result.review?.quote.status !== "unknown")
+			throw new Error("Missing fresh Review");
+		expect(result.review.quote.advertisedSecondRate?.credits).toBe(
+			change === "changes" ? "51" : change === "appears" ? "50.4" : undefined,
+		);
+		expect(posts).toHaveLength(0);
+	},
+);
+
+for (const model of poyoHappyWanModels)
+	for (const operation of happyWanOperations)
+		test(`Poyo.ai ${model} ${operation} signs exact inputs, pricing and Save terms before one claim`, async () => {
+			const { frames, references, draft, raw, request, expected } = happyWanRequest(
+				model,
+				operation,
+			);
+			let active = true;
+			const manualPins = { [model]: happyWanManual.sha256 };
+			now = Date.parse(bundledFeed.confirmedAt);
+			runtime = await open({ active: () => active, manualPins, feeds: async () => happyWanPair });
+			const review = await runtime.queue.review("owner", request);
+			if (!("token" in review)) throw new Error(JSON.stringify(review));
+			expect(review).toMatchObject({
+				requiresConsent: true,
+				acceptUnknown: false,
+				requiresAcknowledgement: true,
+				quote: { status: "unknown" },
+				blockers: [],
+			});
+			expect(review.quote).toMatchObject({
+				advertisedSecondRate: {
+					unit: "output-second",
+					credits: model === "happywan" ? "32" : "50.4",
+				},
+			});
+			expect(review.wording.price).toContain("rounding");
+			expect(review.wording.acceptance).toContain("unknown price and Gallery Save limitations");
+			const details = references ? review.wording.references?.join(" ") : review.wording.framing;
+			for (const words of ["Alibaba Cloud", "1920 × 1080", "still charged"])
+				expect(details).toContain(words);
+			expect(details).not.toMatch(/crop|pad|expects a clip/);
+			if (references) {
+				expect(details).toContain("1080p · 16:9 · 10 reference images");
+				expect(details).toContain("Image1 to Image10");
+				expect(details).toContain("Siluet infers that this also applies on Poyo.ai");
+			}
+			if (frames) expect(details).toContain("The frame examples use adaptive");
+			if (frames || references) {
+				expect(review.wording.routing).toContain("30 MB");
+				expect(JSON.stringify(review)).toContain("images.example.com");
+				expect(JSON.stringify(review)).not.toContain("secret-link");
+			}
+			if (model !== "happywan" || operation !== "text-to-video") {
+				expect(review.wording.samePath).toContain("not tested individually");
+				expect(review.wording.samePath).toContain(videoQueueRevisionDate);
+			}
+			const click = parseDerivedVideoRequest(
+				{ ...raw, token: review.token, acceptUnknown: true, acknowledgeD4: true },
+				"submit",
+			);
+			if (!click) throw new Error("Invalid HappyWan click");
+			for (const changed of [
+				{ acceptUnknown: false },
+				{ acknowledgeD4: false },
+				{ draft: { ...draft, options: { ...draft.options, duration: 44 } } },
+				...(references
+					? [
+							{ draft: { ...draft, references: [...references].reverse() } },
+							{
+								draft: {
+									...draft,
+									references: [
+										happyLinks[0].replace("secret-link", "other"),
+										...references.slice(1),
+									],
+								},
+							},
+						]
+					: frames
+						? [{ draft: { ...draft, frames: [...happyLinks].reverse().slice(0, frames.length) } }]
+						: []),
+			])
+				expect(await runtime.queue.submit("owner", { ...click, ...changed })).toEqual({
+					error: "invalid",
+				});
+			manualPins[model] = "0".repeat(64);
+			expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+			manualPins[model] = happyWanManual.sha256;
+			active = false;
+			expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+			active = true;
+			const second = await runtime.queue.review("owner", request);
+			if (!("token" in second)) throw new Error("No second Review");
+			expect([posts.length, reads, transfers]).toEqual([0, 0, 0]);
+			const claimed = await runtime.queue.submit("owner", click);
+			if (!("jobId" in claimed)) throw new Error(JSON.stringify(claimed));
+			expect(posts).toEqual([expected]);
+			expect(JSON.stringify(await runtime.jobs.list())).not.toMatch(
+				/secret-link|images\.example\.com/,
+			);
+			await runtime.close();
+			runtime = undefined;
+			await providerStore(installation).save("poyo", "rotated", now, false, 1);
+			runtime = await open({ active: () => active });
+			expect(await runtime.queue.submit("owner", { ...click, token: second.token })).toMatchObject({
+				error: "stale",
+			});
+			active = false;
+			expect(await runtime.queue.submit("owner", click)).toMatchObject({ jobId: claimed.jobId });
+			expect([posts.length, transfers]).toEqual([1, 0]);
+		});
+
+test("HappyWan status drift blocks an unused Review, preserves replay and never retries a last frame", async () => {
+	key = keyOf("happywan");
+	runtime = await open();
+	const options = createDerivedVideoDraft(row(), prompt).options;
+	const { id, click } = await queueOnce(options);
+	const draft = parseDerivedVideoRequest(request(options), "review");
+	if (!draft) throw new Error("Missing HappyWan draft");
+	const other = await runtime.queue.review("owner", draft);
+	if (!("token" in other)) throw new Error("Missing HappyWan Review");
+	const pin = poyoLayerEvidence.status.sha256;
+	try {
+		Object.assign(poyoLayerEvidence.status, { sha256: "0".repeat(64) });
+		expect(await runtime.queue.submit("owner", { ...click, token: other.token })).toMatchObject({
+			error: "stale",
+		});
+		expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
+	} finally {
+		Object.assign(poyoLayerEvidence.status, { sha256: pin });
+	}
+	status = () =>
+		Response.json({
+			code: 200,
+			data: {
+				task_id: taskId,
+				status: "finished",
+				credits_amount: 19,
+				files: [{ file_type: "video", file_url: resultUrl, label: " Last_Frame " }],
+			},
+		});
+	now += 10000;
+	await runtime.jobs.refresh(id);
+	await settle();
+	expect(await summary(id)).toMatchObject({
+		state: "completed",
+		library: "unsupported",
+		retryable: false,
+		billing: { status: "reported", credits: "19" },
+	});
+	expect(await runtime.autoSave.retry(id)).toBe(false);
+	expect([posts.length, transfers]).toEqual([1, 0]);
 });
