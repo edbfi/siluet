@@ -1,5 +1,4 @@
 <script lang="ts">
-import { NumberInput } from "@ark-ui/svelte/number-input";
 import { onMount, tick } from "svelte";
 import { offersBriaGif } from "#lib/shared/image-studio/bria-gif.ts";
 import type { ReferenceDraft } from "#lib/shared/image-studio/composer-draft.ts";
@@ -39,13 +38,11 @@ import type {
 import type { RatioInput, RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import { css } from "#styled-system/css";
 import { RatioFollower } from "../media-catalog/ratio-follower.svelte.ts";
+import ImageCount from "./ImageCount.svelte";
 import ImagePrompt from "./ImagePrompt.svelte";
 import ImageReferenceSlots from "./ImageReferenceSlots.svelte";
-import { commaAsPoint, keepSelection } from "./image-count-input.ts";
 import type { LocalCopies } from "./local-copy.svelte.ts";
 import {
-	imagesControl,
-	imagesStep,
 	referenceAction,
 	requestControl,
 	requestError,
@@ -502,50 +499,14 @@ function enter(field: QueueField, text: string) {
 					{/if}
 				</div>
 			{:else if field === images || field.wire === "max_images"}
-				<NumberInput.Root
-					class={requestField}
-					ids={{ input: `${id}-${field.wire}`, label: `${id}-${field.wire}-label` }}
-					min={field.min}
-					max={field.max}
-					step={1}
+				<ImageCount
+					id={`${id}-${field.wire}`}
+					{field}
+					{imagesTotal}
 					value={String(draft.options[field.wire] ?? "")}
-					formatOptions={{ useGrouping: false }}
-					invalid={!!errors[field.wire]}
+					error={errors[field.wire]}
 					onValueChange={(details) => chooseImages(field.wire, details)}
-				>
-					<NumberInput.Label class={requestLabel}
-						>{field.wire === "max_images" ? "Maximum images" : "Images"}</NumberInput.Label
-					>
-					<NumberInput.Control class={imagesControl}>
-						<NumberInput.DecrementTrigger class={imagesStep} aria-label="Fewer images"
-							>−</NumberInput.DecrementTrigger
-						>
-						<NumberInput.Input
-							class={requestControl}
-							aria-describedby={`${id}-${field.wire}-help`}
-							onbeforeinputcapture={commaAsPoint}
-							onblur={keepSelection}
-						/>
-						<NumberInput.IncrementTrigger class={imagesStep} aria-label="More images"
-							>+</NumberInput.IncrementTrigger
-						>
-					</NumberInput.Control>
-					{#if errors[field.wire]}
-						<p class={requestError} role="status" id={`${id}-${field.wire}-help`}>
-							{errors[field.wire]}
-						</p>
-					{:else}
-						<p class={requestHelp} id={`${id}-${field.wire}-help`}>
-							{#if field.wire === "max_images"}
-								2–15 including the base. The provider may return fewer images.
-							{:else}
-								{field.min}–{field.max}{imagesTotal
-									? `, and at most ${imagesTotal} references and images together`
-									: ""}. Two or more save together as one Gallery set.
-							{/if}
-						</p>
-					{/if}
-				</NumberInput.Root>
+				/>
 			{:else if field.kind === "boolean"}
 				<label
 					class={[
