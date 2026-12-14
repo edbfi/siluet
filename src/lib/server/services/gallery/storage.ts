@@ -24,6 +24,7 @@ import {
 import type { Installation, InstallationTransaction as Write } from "../../db/installation";
 import type { UnavailableFile } from "../../db/save-intent";
 import type { RecordEvent } from "../diagnostics/recorder";
+import { closeAfterFailure } from "../media-staging/disk-space";
 import type { verifyVideoFile } from "../video-media/verify-video";
 import {
 	imageSetAttempt,
@@ -73,11 +74,8 @@ export function unremovedScratch(name: string, record?: RecordEvent) {
 }
 export async function syncDirectory(path: string) {
 	const handle = await open(path, "r");
-	try {
-		await handle.sync();
-	} finally {
-		await handle.close();
-	}
+	await handle.sync().catch((error: unknown) => closeAfterFailure(handle, error));
+	await handle.close();
 }
 
 export function galleryStorage(installation: Installation, record?: RecordEvent) {

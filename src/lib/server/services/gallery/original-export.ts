@@ -5,11 +5,13 @@ import type { SetPosition } from "../../../shared/gallery/image-set";
 import { largestImageBytes } from "../../../shared/gallery/limits";
 import { galleryStagingStore } from "../../db/gallery-staging";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
-import { hasDiskSpace, ScratchFull } from "../media-staging/scratch";
+import { reserveDisk } from "../media-staging/disk-space";
 import { videoByteLimit } from "../video-media/limits";
 import { checkMember, type FileIdentity } from "./image-set";
 import { createSlots } from "./slots";
 import { type galleryStorage, syncDirectory } from "./storage";
+
+export class ExportLinkRefused extends Error {}
 
 const partial =
 	/^\.siluet-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.part$/;
@@ -20,11 +22,37 @@ async function privateFolder(path: string) {
 	return info.isDirectory() && info.uid === process.getuid?.() && !(info.mode & 0o077);
 }
 
-async function copy(source: Source, folder: string, name: string, signal: AbortSignal) {
+async function removePartial(entry: ReturnType<typeof runtimeEntry>) {
+	const partial = entry.exportCleanup;
+	if (!partial) return;
+	try {
+		await unlink(partial.path);
+	} catch (error) {
+		if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+	}
+	partial.release();
+	entry.exportCleanup = undefined;
+}
+
+async function copy(
+	installation: RuntimeInstallation,
+	source: Source,
+	folder: string,
+	name: string,
+	signal: AbortSignal,
+	allowance: number,
+) {
 	const nonce = crypto.randomUUID();
 	const temp = join(folder, `.siluet-${nonce}.part`);
 	const target = join(folder, name.replace(".", `-${nonce}.`));
-	const file = await open(temp, "wx", 0o600);
+	const entry = runtimeEntry(installation);
+	// A stale partial can retain its own reservation, never the allowance for other writers.
+	using _legacy = reserveDisk(installation, folder, allowance);
+	const disk = reserveDisk(installation, folder, source.size);
+	const file = await open(temp, "wx", 0o600).catch((error) => {
+		disk.release();
+		throw error;
+	});
 	try {
 		let identity: FileIdentity;
 		const limit = source.mime === "video/mp4" ? videoByteLimit : largestImageBytes;
@@ -32,6 +60,7 @@ async function copy(source: Source, folder: string, name: string, signal: AbortS
 			const valid = await checkMember(source.path, source, limit, false, signal, async (chunk) => {
 				signal.throwIfAborted();
 				await file.writeFile(chunk);
+				disk.written(chunk.byteLength);
 			});
 			if (!valid || !(await valid.unchanged())) {
 				await source.unavailable();
@@ -49,7 +78,18 @@ async function copy(source: Source, folder: string, name: string, signal: AbortS
 		const path = await source.publish(identity, async () => {
 			if (!(await checked.unchanged())) throw new Error("The export copy changed.");
 			signal.throwIfAborted();
-			await link(temp, target);
+			try {
+				await link(temp, target);
+			} catch (error) {
+				if (
+					error instanceof Error &&
+					"code" in error &&
+					(error.code === "EPERM" || error.code === "ENOTSUP" || error.code === "EOPNOTSUPP")
+				)
+					throw new ExportLinkRefused();
+				throw error;
+			}
+			disk.release();
 			return target;
 		});
 		if (!path) return null;
@@ -63,9 +103,9 @@ async function copy(source: Source, folder: string, name: string, signal: AbortS
 			return { path, syncUnconfirmed: true };
 		}
 	} finally {
-		// Once published, a cleanup failure must not invite another
-		// export. Startup sweeps any private .part name left behind.
-		await unlink(temp).catch(() => {});
+		entry.exportCleanup = { path: temp, release: disk.release };
+		// Retry cleanup before the next export without masking this export's outcome.
+		await removePartial(entry).catch(() => {});
 	}
 }
 
@@ -84,6 +124,7 @@ export function originalExports(
 				if (error instanceof Error && "code" in error && error.code === "ENOENT") return;
 				throw error;
 			}
+			await removePartial(runtimeEntry(installation));
 			for (const file of await readdir(folder, { withFileTypes: true }))
 				if (file.isFile() && partial.test(file.name)) await unlink(join(folder, file.name));
 		},
@@ -93,28 +134,25 @@ export function originalExports(
 			return slots.run(signal, async () => {
 				if (entry.exporting) throw new Error("An export is already in progress.");
 				const done = Promise.withResolvers<void>();
-				const active = { settled: done.promise, bytes: 0 };
-				entry.exporting = active;
+				entry.exporting = { settled: done.promise };
 				try {
 					const source = await storage.exportSource(id, signal, position);
 					if (!source) return null;
 					await mkdir(folder, { mode: 0o700, recursive: true });
 					if (!(await privateFolder(folder)))
 						throw new Error("The exports directory must be private.");
-					// Count pending S2 writes, active image reservations (including sets)
-					// and room for the one video writer. Published files already reduce bavail.
+					await removePartial(entry);
+					// Legacy Save writers do not reserve disk directly. Leave room for
+					// active image attempts (including sets) and the one video writer.
 					const images = (await staging.charged()).reduce(
 						(sum, c) => sum + (c.attempt ? c.bytes : 0),
 						0,
 					);
-					const pending = images + videoByteLimit + (entry.pendingScratch?.() ?? 0);
-					if (!hasDiskSpace(folder, pending + source.size)) throw new ScratchFull();
-					active.bytes = source.size;
 					signal.throwIfAborted();
 					const name = source.positioned
 						? layerFileName(id, source.mime, position ?? 1)
 						: mediaFileName(id, source.mime, position, source.series);
-					return await copy(source, folder, name, signal);
+					return await copy(installation, source, folder, name, signal, images + videoByteLimit);
 				} finally {
 					entry.exporting = undefined;
 					done.resolve();

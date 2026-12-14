@@ -20,11 +20,16 @@ import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-direct
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
 import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { providerStore } from "../../db/provider-store";
-import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
+import {
+	openRuntimeInstallation,
+	type RuntimeInstallation,
+	runtimeEntry,
+} from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
 import { createScratchPool, ScratchFull } from "../media-staging/scratch";
 import { videoByteLimit } from "../video-media/limits";
 import { verifyVideoFile } from "../video-media/verify-video";
+import { exportOriginal } from "./export-route";
 import { createGallery } from "./gallery";
 import { imageResponse } from "./image-response";
 import { createSlots } from "./slots";
@@ -799,24 +804,28 @@ test("an interrupted temp unlink leaves a successful export and recovery removes
 	const saved = await gallery.exportOriginal(jobId, live());
 	if (!saved) throw new Error("Missing export");
 	expect(await readdir(root)).toHaveLength(2);
+	expect(runtimeEntry(installation).pendingDisk).toBe(0n);
 	await gallery.recover();
 	expect(await readdir(root)).toEqual([basename(saved.path)]);
 	expect(await readFile(saved.path)).toEqual(referencePng);
 });
 
-test("export shares free space with streamed uploads and active Gallery staging", async () => {
+test("export shares free space with both scratch pools in either order and active Gallery staging", async () => {
 	const path = join(directory, "exports");
 	const floor = 512n * 1024n * 1024n;
 	await publishImage(await claim());
 	const stat = disk.statfsSync(directory, { bigint: true });
 	const supply = floor + BigInt(videoByteLimit + referencePng.length);
 	using _space = spyOn(disk, "statfsSync").mockReturnValue({ ...stat, bsize: 1n, bavail: supply });
-	const pool = createScratchPool(installation, { readFreeBytes: () => floor + 1n });
+	const pool = createScratchPool(installation);
 	await pool.reclaim();
 	const av = await pool.streamed();
-	const held = av.reserve(1);
-	await expect(gallery.exportOriginal(jobId, live())).rejects.toBeInstanceOf(ScratchFull);
-	held.release();
+	const buffered = await pool.scope("image");
+	for (const writer of [av, buffered]) {
+		const held = writer.reserve(1);
+		await expect(gallery.exportOriginal(jobId, live())).rejects.toBeInstanceOf(ScratchFull);
+		held.release();
+	}
 	await installation.use((db) =>
 		db.run(sql`INSERT INTO gallery_staging(job_id,attempt,bytes) VALUES (${jobId},'occupied',1)`),
 	);
@@ -824,17 +833,71 @@ test("export shares free space with streamed uploads and active Gallery staging"
 	await installation.use((db) => db.run(sql`DELETE FROM gallery_staging`));
 	expect(await readdir(path)).toEqual([]);
 	const openFile = fs.open;
-	let checked = false;
+	let attempts = 0;
 	using _open = spyOn(fs, "open").mockImplementation(async (name, ...args) => {
-		if (String(name).endsWith(".part")) {
+		if (String(name).endsWith(".part") && args[0] === "wx") {
 			expect(() => av.reserve(1)).toThrow(ScratchFull);
-			checked = true;
+			expect(() => buffered.reserve(1)).toThrow(ScratchFull);
+			if (++attempts === 1) throw new Error("open failed");
 		}
 		return openFile(name, ...args);
 	});
+	await expect(gallery.exportOriginal(jobId, live())).rejects.toThrow("open failed");
 	expect((await gallery.exportOriginal(jobId, live()))?.path).toBeString();
-	expect(checked).toBe(true);
+	expect(attempts).toBe(2);
 	av.reserve(1).release();
+	buffered.reserve(1).release();
+});
+
+function requestExport() {
+	const origin = new URL("http://127.0.0.1:7777");
+	const url = new URL(`/gallery/${jobId}/export`, origin);
+	return exportOriginal({
+		locals: { studio: { gallery, origin } },
+		params: { jobId },
+		url,
+		request: new Request(url, { method: "POST", headers: { origin: origin.origin } }),
+	} as Parameters<typeof exportOriginal>[0]);
+}
+
+test("a refused hard link publishes nothing and leaves the original exportable", async () => {
+	await publishImage(await claim());
+	using _link = spyOn(fs, "link").mockRejectedValueOnce(
+		Object.assign(new Error("unsupported"), { code: "EOPNOTSUPP" }),
+	);
+	expect((await requestExport()).status).toBe(501);
+	expect(await readdir(join(directory, "exports"))).toEqual([]);
+	expect(runtimeEntry(installation).pendingDisk).toBe(0n);
+	expect((await requestExport()).status).toBe(200);
+});
+
+test("a failed export cleanup preserves the disk error and holds only the partial until retry", async () => {
+	await publishImage(await claim());
+	const stat = disk.statfsSync(directory, { bigint: true });
+	const supply = 512n * 1024n * 1024n + BigInt(videoByteLimit + referencePng.length);
+	using _space = spyOn(disk, "statfsSync").mockReturnValue({ ...stat, bsize: 1n, bavail: supply });
+	const pool = createScratchPool(installation);
+	await pool.reclaim();
+	const buffered = await pool.scope("image");
+	const folder = join(directory, "exports");
+	{
+		const probe = await open(directory, "r");
+		const proto = Object.getPrototypeOf(probe) as typeof probe;
+		await probe.close();
+		using _write = spyOn(proto, "writeFile").mockRejectedValue(
+			Object.assign(new Error("write failed"), { code: "ENOSPC" }),
+		);
+		using _remove = spyOn(fs, "unlink").mockRejectedValue(new Error("busy"));
+		const response = await requestExport();
+		expect(response.status).toBe(507);
+	}
+	expect(await readdir(folder)).toEqual([expect.stringMatching(/\.part$/)]);
+	expect(runtimeEntry(installation).pendingDisk).toBe(BigInt(referencePng.length));
+	buffered.reserve(1).release();
+	const output = await gallery.exportOriginal(jobId, live());
+	if (!output) throw new Error("Missing export.");
+	expect(await readdir(folder)).toEqual([basename(output.path)]);
+	expect(runtimeEntry(installation).pendingDisk).toBe(0n);
 });
 
 test("export writes bounded chunks and checks the actual private copy before publication", async () => {

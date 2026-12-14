@@ -1,8 +1,10 @@
 import type { SetPosition } from "../../../shared/gallery/image-set";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import type { RecordEvent } from "../diagnostics/recorder";
+import { reserveDisk } from "../media-staging/disk-space";
 import type { OpenedImage } from "./image-response";
 import { originalExports } from "./original-export";
+import { posterRecordSize } from "./poster-storage";
 import { createSlots } from "./slots";
 import { galleryStorage } from "./storage";
 import { encodePoster, encodeThumbnail } from "./thumbnail";
@@ -49,7 +51,8 @@ export function createGallery(
 			);
 			signal.throwIfAborted();
 			if (!poster) return null;
-			return storage.savePoster(id, revision, poster, signal);
+			using _disk = reserveDisk(installation, installation.directory, posterRecordSize(poster));
+			return await storage.savePoster(id, revision, poster, signal);
 		},
 		get: storage.get,
 		series: storage.series,

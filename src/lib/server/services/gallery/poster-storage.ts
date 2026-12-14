@@ -17,6 +17,7 @@ export const posterName = (row: Video) => `poster-${posterRevision(row)}`;
 // A single private record keeps the checksum and WebP atomic. Detect damaged
 // pixels without acquiring a decoder or touching the original video.
 const digestBytes = 32;
+export const posterRecordSize = (bytes: Buffer) => digestBytes + bytes.length;
 const validLength = (size: number) =>
 	size > digestBytes && size <= thumbnailByteLimit + digestBytes;
 const checksum = (row: Video, bytes: Buffer) =>

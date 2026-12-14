@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { open } from "node:fs/promises";
-import { DeliveryUnavailable, direct, mediaResponse } from "../gallery/download";
+import { deliveryResponse, direct } from "../gallery/download";
 import { check } from "./errors";
 import { videoByteLimit } from "./limits";
 
@@ -10,22 +10,6 @@ function ensure(condition: unknown): asserts condition {
 }
 
 export type VideoDelivery = { url: string; fallback: string | null };
-async function headers(url: string, transport: typeof direct, signal: AbortSignal) {
-	const timeout = Promise.withResolvers<never>();
-	const abort = () => timeout.reject(new DeliveryUnavailable());
-	signal.addEventListener("abort", abort, { once: true });
-	try {
-		signal.throwIfAborted();
-		const response = await Promise.race([mediaResponse(url, transport, signal), timeout.promise]);
-		if (!response.ok) {
-			void response.body?.cancel();
-			throw new DeliveryUnavailable();
-		}
-		return response;
-	} finally {
-		signal.removeEventListener("abort", abort);
-	}
-}
 /** Download one video within 60 seconds. A caller `signal` (shutdown) aborts the transfer. */
 export async function downloadVideo(
 	source: VideoDelivery,
@@ -35,28 +19,7 @@ export async function downloadVideo(
 ) {
 	const timeout = AbortSignal.timeout(60_000);
 	const budget = signal ? AbortSignal.any([timeout, signal]) : timeout;
-	let response: Response;
-	if (source.fallback) {
-		const deadline = AbortSignal.timeout(30_000);
-		const headerController = new AbortController();
-		const stop = () => headerController.abort();
-		deadline.addEventListener("abort", stop, { once: true });
-		try {
-			response = await headers(
-				source.url,
-				transport,
-				AbortSignal.any([budget, headerController.signal]),
-			);
-		} catch (error) {
-			if (!(error instanceof DeliveryUnavailable)) throw error;
-			budget.throwIfAborted();
-			response = await headers(source.fallback, transport, budget);
-		} finally {
-			deadline.removeEventListener("abort", stop);
-		}
-	} else {
-		response = await headers(source.url, transport, budget);
-	}
+	const response = await deliveryResponse(source, transport, budget);
 	const length = response.headers.get("content-length");
 	const encoding = response.headers.get("content-encoding");
 	const body = response.body;

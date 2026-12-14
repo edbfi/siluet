@@ -10,8 +10,9 @@ type Entry = {
 	readonly sourceReceives: Set<Promise<void>>;
 	readonly sourceSweeps: (() => Promise<void>)[];
 	preparation?: RuntimeSlot;
-	exporting?: RuntimeSlot & { bytes: number };
-	pendingScratch?: () => number;
+	exporting?: RuntimeSlot;
+	exportCleanup?: { path: string; release: () => void };
+	pendingDisk: bigint;
 	sourceReceive?: symbol;
 };
 
@@ -66,6 +67,7 @@ export async function openRuntimeInstallation(
 		closing: new AbortController(),
 		sourceReceives: new Set(),
 		sourceSweeps: [],
+		pendingDisk: 0n,
 	};
 	active.set(identity, entry);
 	try {

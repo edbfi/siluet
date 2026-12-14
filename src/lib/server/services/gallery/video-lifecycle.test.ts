@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
+import * as disk from "node:fs";
 import * as fs from "node:fs/promises";
 import { chmod, mkdir, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -15,8 +16,13 @@ import {
 	setField,
 } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { providerStore } from "../../db/provider-store";
-import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
+import {
+	openRuntimeInstallation,
+	type RuntimeInstallation,
+	runtimeEntry,
+} from "../../db/runtime-installation";
 import { createJobTracking } from "../jobs/tracking";
+import { reserveDisk, ScratchFull } from "../media-staging/disk-space";
 import { downloadVideo, type VideoDelivery } from "../video-media/download";
 import { createAutoSave } from "./auto-save";
 import { createGallery } from "./gallery";
@@ -530,7 +536,21 @@ test("one re-encoded poster is bound to the saved video, survives restart, and l
 		await writeFile(join(directory, name), damaged);
 		expect(await gallery.poster("clip")).toBeNull();
 		expect((await gallery.get("clip"))?.poster).toBeUndefined();
-		expect(await post(revision)).toBe(true);
+		// A competing writer leaves one byte too little for the complete poster record.
+		{
+			const info = disk.statfsSync(directory, { bigint: true });
+			using _space = spyOn(disk, "statfsSync").mockReturnValue({
+				...info,
+				bsize: 1n,
+				bavail: 512n * 1024n * 1024n + BigInt(damaged.length),
+			});
+			using other = reserveDisk(db, directory, 1);
+			await expect(post(revision)).rejects.toBeInstanceOf(ScratchFull);
+			expect(await gallery.poster("clip")).toBeNull();
+			other.release();
+			expect(await post(revision)).toBe(true);
+			expect(runtimeEntry(db).pendingDisk).toBe(0n);
+		}
 		// Metadata repair does not replace the saved revision. A poster read must not do that repair.
 		const original = (await readdir(directory)).find((name) => /^gallery-[a-f0-9]{64}$/.test(name));
 		if (!original) throw new Error("Missing original");

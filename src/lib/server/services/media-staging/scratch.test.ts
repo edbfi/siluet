@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { openInstallation } from "../../db/installation";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
-import { createScratchPool } from "./scratch";
+import { createScratchPool, ScratchFull, scratchRemovals } from "./scratch";
 
 test("upper-bound reserve, smaller commit", async () => {
 	const root = await createOwnerDirectory();
@@ -100,6 +100,46 @@ test("reclaim retries a busy leftover with backoff and names scratch when it giv
 		expect(attempts).toBe(4);
 	} finally {
 		await installation.close();
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test("buffered scratch after A/V cannot spend its pending space, even after failed cleanup", async () => {
+	const root = await createOwnerDirectory();
+	const db = await openRuntimeInstallation(root);
+	try {
+		let available = 512n * 1024n * 1024n + 10n;
+		const pool = createScratchPool(db, {
+			bytes: 20,
+			streamedBytes: 20,
+			readFreeBytes: () => available,
+		});
+		await pool.reclaim();
+		const image = await pool.scope("image");
+		const av = await pool.streamed();
+		const first = av.reserve(7);
+		expect(() => image.reserve(4)).toThrow(ScratchFull);
+		const second = image.reserve(3);
+		expect(pool.used).toBe(10);
+		let busy = true;
+		const removal = scratchRemovals(async () => {
+			if (busy) throw new Error("busy");
+		}, []);
+		await removal.unlink("pending", first);
+		expect(() => image.reserve(1)).toThrow(ScratchFull);
+		busy = false;
+		await removal.sweep();
+		expect(pool.used).toBe(3);
+		available -= 2n;
+		second.commit(2);
+		expect(pool.used).toBe(2);
+		const exact = image.reserve(8);
+		expect(() => av.reserve(1)).toThrow(ScratchFull);
+		second.release();
+		exact.release();
+		expect(pool.used).toBe(0);
+	} finally {
+		await db.close();
 		await rm(root, { recursive: true, force: true });
 	}
 });
