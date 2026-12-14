@@ -4,6 +4,7 @@ import type { RecordEvent } from "../diagnostics/recorder";
 import { reserveDisk } from "../media-staging/disk-space";
 import type { OpenedImage } from "./image-response";
 import { originalExports } from "./original-export";
+import { originalStorage } from "./original-storage";
 import { posterRecordSize } from "./poster-storage";
 import { createSlots } from "./slots";
 import { galleryStorage } from "./storage";
@@ -33,6 +34,7 @@ export function createGallery(
 		/** Startup: finish interrupted removal, drop unindexed files and leftover video scratch. */
 		async recover() {
 			await storage.recover();
+			await originalStorage(installation).recover();
 			await exports.recover();
 		},
 		exportOriginal: exports.exportOriginal,

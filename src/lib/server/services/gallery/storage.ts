@@ -2,6 +2,7 @@ import { lstat, open, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { SetSave } from "../../../shared/gallery/image-set";
 import * as items from "../../db/gallery-items";
+import { originalName, retiringOriginals } from "../../db/gallery-original";
 import {
 	deletePositionedManifest,
 	positionedHeader,
@@ -101,6 +102,14 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 	// Retired posters are unreachable by revision. Startup retries leftover files.
 	async function discardPoster(name: string) {
 		await rm(join(directory, name), { force: true }).catch(() => {});
+	}
+
+	async function finishOriginalRemoval(tx: Write, id?: string) {
+		const originals = await retiringOriginals(tx, id);
+		for (const { revision } of originals)
+			await rm(join(directory, originalName(revision)), { force: true });
+		if (originals.length) await syncDirectory(directory);
+		return originals.length > 0;
 	}
 
 	async function finishRemoval(tx: Write, row: items.GalleryRow) {
@@ -205,6 +214,7 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			// An unavailable single still has a Gallery owner if its old file cannot be removed.
 			const charged = new Set((await staging.charged()).map(({ job_id }) => hash(job_id)));
 			await locked(async (tx) => {
+				await finishOriginalRemoval(tx);
 				const rows = await items.recoveryRows(tx);
 				const published = new Set<string>();
 				const unavailable = new Set<string>();
@@ -416,8 +426,9 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			// Cancel in-memory Save after the intent commits, outside both storage transactions.
 			if (onRemovalCommitted) await onRemovalCommitted(id);
 			return locked(async (tx) => {
+				const removed = await finishOriginalRemoval(tx, id);
 				const row = await items.galleryRow(tx, id);
-				if (row?.state !== "deleting") return false;
+				if (row?.state !== "deleting") return removed;
 				await finishRemoval(tx, row);
 				return true;
 			});

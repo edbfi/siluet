@@ -1,6 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { SetMime, SetProfile } from "../../shared/gallery/image-set";
 import type { SavedVideoFormat } from "../../shared/gallery/video-format";
+import { removeOriginals } from "./gallery-original";
 import type { PositionedHeader } from "./gallery-positioned";
 import { cancelMissingRetry } from "./gallery-staging";
 import { currentCredential } from "./image-job-store";
@@ -138,6 +139,7 @@ export async function beginRemoval(tx: InstallationTransaction, id: string) {
 		WHERE id=${id}`);
 	await cancelMissingRetry(tx, id);
 	await tx.run(sql`UPDATE gallery_image SET state='deleting' WHERE job_id=${id}`);
+	return removeOriginals(tx, id);
 }
 
 export function finishRemoval(tx: InstallationTransaction, id: string) {
