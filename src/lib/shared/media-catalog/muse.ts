@@ -1,13 +1,8 @@
 import { videoPromptBytes } from "../video-studio/prompt-limit";
 import type { QueueCombination, VideoComposerRow } from "./queue-row";
+import { toapisImageLinks } from "./toapis-image-links";
 
 export const museCombinedMiB = 11;
-export const museImageReferences = {
-	min: 1,
-	max: 9,
-	order: { caveat: true },
-	httpsOnly: true,
-} as const;
 const operations = ["text-to-video", "image-reference-to-video"] as const;
 const route = "POST /v1/videos/generations";
 
@@ -47,7 +42,7 @@ export const museComposers = operations.map(
 			],
 			combinations,
 			...(operation === "image-reference-to-video" && {
-				references: museImageReferences,
+				references: toapisImageLinks,
 			}),
 		}) as const satisfies VideoComposerRow,
 );

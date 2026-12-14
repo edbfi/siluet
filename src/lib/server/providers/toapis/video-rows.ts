@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
+import { isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
@@ -13,7 +14,11 @@ import { toapisBaseVideoRows } from "../../../shared/media-catalog/toapis-video-
 import { geminiContracts } from "./video/gemini-omni";
 import { grokContracts } from "./video/grok";
 import { hailuoContracts } from "./video/hailuo";
-import { happyhorseContracts } from "./video/happyhorse";
+import {
+	happyHorseCandidate,
+	happyHorseEvidenceProblem,
+	happyhorseContracts,
+} from "./video/happyhorse";
 import { happyWanDescriptorFor, happyWanEvidenceProblem } from "./video/happywan";
 import { klingContracts } from "./video/kling";
 import { magiDescriptorFor, magiEvidenceProblem } from "./video/magi";
@@ -73,6 +78,7 @@ const rows = toapisBaseVideoRows.flatMap<VideoQueueRow>((option) => {
 
 /** Review keeps the descriptor so it can explain which evidence changed. */
 export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefined {
+	if (isHappyHorseReference(key)) return happyHorseCandidate;
 	if (isHappyWanKey(key) || isMagiKey(key) || isMuseKey(key)) {
 		if (key.operation === "text-to-video" && textContracts.has(key.model)) return;
 		if (isMagiKey(key)) return magiDescriptorFor(key);
@@ -83,6 +89,7 @@ export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefin
 
 export function toapisVideoQueueRowFor(key: QueueKey): VideoQueueRow | undefined {
 	const row = toapisVideoDescriptorFor(key);
+	if (row && isHappyHorseReference(key) && happyHorseEvidenceProblem(row)) return;
 	if (row && isHappyWanKey(key) && happyWanEvidenceProblem(row)) return;
 	if (row && isMagiKey(key) && magiEvidenceProblem(row)) return;
 	if (row && isMuseKey(key) && museEvidenceProblem(row)) return;

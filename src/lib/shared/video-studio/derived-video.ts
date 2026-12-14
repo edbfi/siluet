@@ -6,6 +6,7 @@
 import { fieldLabel } from "../image-studio/derived";
 import { parseReferenceUrl } from "../image-studio/references";
 import { combinationApplies, refusedBy } from "../media-catalog/combination";
+import { isHappyHorseReference } from "../media-catalog/happyhorse";
 import {
 	nearestTier,
 	tierField,
@@ -362,6 +363,7 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 					})),
 				}),
 		...(isMuseKey(row.key) && row.references && { image_urls: references }),
+		...(isHappyHorseReference(row.key) && row.references && { reference_images: references }),
 		...(kind === "image" && {
 			image_with_roles: references.map((url) => ({ url, role: "reference_image" as const })),
 		}),

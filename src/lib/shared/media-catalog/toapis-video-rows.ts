@@ -2,10 +2,12 @@ import type { OfferedCells } from "../video-studio/cells";
 import { videoPromptBytes } from "../video-studio/prompt-limit";
 import { frameOperations, operationRoles } from "./frame-roles";
 import { hailuoTextRows } from "./hailuo";
+import { happyHorseReferenceKey } from "./happyhorse";
 import { happyWanComposers } from "./happywan";
 import { magiComposers } from "./magi";
 import { museComposers } from "./muse";
 import type { VideoComposerRow } from "./queue-row";
+import { toapisImageLinks } from "./toapis-image-links";
 import { miniSeedLimits, miniTextKey, miniVideoReferenceLimits } from "./toapis-mini";
 
 const miniFields = [
@@ -527,6 +529,21 @@ export const grokTextKey = grok.key;
 export const h3TextKey = h3Standard.key;
 export const h3MaxTextKey = h3Max.key;
 export const happyhorseTextKey = happyhorse.key;
+// HappyHorse generation 67–73 and 111. Only this additional mode uses the text ratio grid.
+export const happyHorseReferences = {
+	...happyhorse,
+	key: happyHorseReferenceKey,
+	cells: aspectCells(
+		happyhorseTiers,
+		happyhorseRatios,
+		["9:21", "21:9"].map((ratio) => ({
+			tier: "1080P",
+			ratio,
+			reason: "exceeds Gallery’s ordinary 1,920 px edge limit under G11a check 8",
+		})),
+	),
+	references: toapisImageLinks,
+} as const satisfies VideoComposerRow;
 export const geminiOmniTextKey = geminiOmni.key;
 export const geminiOmni11TextKey = geminiOmni11.key;
 export const klingV3TextKey = klingV3.key;
@@ -607,4 +624,5 @@ export const toapisVideoRows = [
 	...happyWanComposers,
 	...museComposers,
 	...magiComposers,
+	happyHorseReferences,
 ] as const;

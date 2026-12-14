@@ -1,31 +1,48 @@
-// Rule 3: HappyHorse 1.1's seven D2 fixtures on its `aspect_ratio` wire with the fixed text action,
+// Rule 3: HappyHorse 1.1's seven D2 fixtures on its `aspect_ratio` wire with text and image-reference actions,
 // uncorrelated recovery (decision 2), a `video` acknowledgement with a matching `task_id`, and
 // open-absent D4. The acknowledgement and status reads are happyhorse-1.1's redacted paid-check
 // responses; only the result link is replaced by a fixture CDN link. Offline fixtures only.
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
+import sources from "../../../../../scripts/media-catalog/sources/toapis-pages.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { toapisFeed, toapisSnapshot } from "../../../../../tests/fixtures/toapis-feed";
-import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
+import {
+	h264Aac,
+	payload,
+	retimeClip,
+	setField,
+} from "../../../../../tests/fixtures/video/mp4-boxes";
 import { d4Disclosure } from "../../../shared/media-catalog/filtering";
 import { videoQueueRowFor } from "../../../shared/media-catalog/video-queue";
 import { decodePricingFeeds } from "../../../shared/pricing/feeds";
+import { inventoryFreshMs } from "../../../shared/providers/inventory";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
+import { imageJobStore } from "../../db/image-job-store";
+import { writePromptStorageIn } from "../../db/prompt-storage";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { containerNoteBlocker } from "../../providers/toapis/container-notes";
 import { countNoteBlocker } from "../../providers/toapis/count-notes";
+import { errorGuide } from "../../providers/toapis/error-guide";
 import happyhorseCheck from "../../providers/toapis/happyhorse-1.1.check.json";
+import videoInventory from "../../providers/toapis/video-rows-inventory.json";
+import { videoStatusGuide } from "../../providers/toapis/video-status-guide";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
+import { createClaimAdmission, promptClaims } from "../prompts/claims";
+import { loadRunAgain } from "../prompts/run-again";
+import { createPromptStore } from "../prompts/store";
 import { createVideoAccess } from "../providers/video-access";
 import {
 	createDerivedVideoQueue,
+	type DerivedVideoOptions,
 	derivedVideoRows,
 	parseDerivedVideoRequest,
 } from "./derived-video";
+import { derivedVideoWording } from "./derived-video/review";
 import {
 	checkedContainerDisclosure,
 	uncorrelatedDisclosure,
@@ -36,6 +53,7 @@ const credential = "fixture-happyhorse-key";
 const endpoint = "https://api.toapis.com/v1/videos/generations";
 const cdnHost = "cdn.example.net";
 const resultPath = "/happyhorse.mp4?sig=happyhorse-result-fixture";
+const fallbackPath = "/backup.mp4";
 const resultUrl = `https://${cdnHost}${resultPath}`;
 const happyhorse = "happyhorse-1.1";
 const prompt = "A paper boat drifts across a still pond at dawn.";
@@ -68,7 +86,23 @@ const textRequest = (model: string, options: Record<string, unknown>) => ({
 // The composer's starting values (G16): 1080P at 16:9, the page's 5 s and no watermark.
 const start = { duration: 5, resolution: "1080P", aspect_ratio: "16:9", watermark: false } as const;
 const happyhorseRequest = textRequest(happyhorse, start);
-type Request = ReturnType<typeof textRequest>;
+// Only the text wire was checked live. Exercise the reference action with synthetic
+// links and the same response shapes, including recovery without a business ID.
+const links = [
+	"https://rain.example.org/a?sig=private-one#crop",
+	"https://trees.example.org/b?sig=private-two",
+];
+const references = [links[0], links[1], links[0]];
+const referenceRequest = {
+	...happyhorseRequest,
+	operationKey: { ...key(happyhorse), operation: "image-reference-to-video" },
+	draft: { ...happyhorseRequest.draft, operation: "image-reference-to-video", references },
+};
+type Request = ReturnType<typeof textRequest> | typeof referenceRequest;
+function bothActions(name: string, run: (draft: Request) => Promise<void>) {
+	for (const request of [happyhorseRequest, referenceRequest])
+		test(`${request.operationKey.operation} · ${name}`, () => run(request));
+}
 
 const price = decodePricingFeeds(toapisFeed(toapisSnapshot));
 let now: number;
@@ -84,7 +118,7 @@ let transfers: number;
 let model: string;
 let submit: () => Response;
 let status: () => Response;
-let media: () => Response;
+let media: (path: string) => Response;
 const acknowledgement = (edit: Record<string, unknown> = {}) =>
 	Response.json({ ...recorded.acknowledgement.body, model, ...edit });
 const read = (index: number, edit: Record<string, unknown> = {}) =>
@@ -146,6 +180,7 @@ async function open(rows = derivedVideoRows) {
 				posts.push(JSON.parse(String(init.body)));
 				return submit();
 			}
+			expect(url).toBe(`${endpoint}/${taskId}`);
 			readKeys.push(authorization);
 			reads.push(url.split("/").at(-1) ?? "");
 			return status();
@@ -161,25 +196,35 @@ async function open(rows = derivedVideoRows) {
 			request: async (url, init) => {
 				transfers++;
 				expect(new Headers(init.headers).get("host")).toBe(cdnHost);
-				expect(url.pathname + url.search).toBe(resultPath);
-				return media();
+				expect([resultPath, fallbackPath]).toContain(url.pathname + url.search);
+				return media(url.pathname + url.search);
 			},
 		},
 	});
-	const queue = await createDerivedVideoQueue(
-		db,
-		createVideoAccess(db, store),
-		jobs.dispatchVideo,
-		{ rows, now: () => now, feeds: async () => price },
-	);
+	const prompts = createPromptStore(db, { now: () => now });
+	const queueFor = (
+		rows = derivedVideoRows,
+		wording?: DerivedVideoOptions["wording"],
+		feeds: DerivedVideoOptions["feeds"] = async () => price,
+	) =>
+		createDerivedVideoQueue(db, createVideoAccess(db, store), jobs.dispatchVideo, {
+			rows,
+			wording,
+			now: () => now,
+			feeds,
+			prompts: promptClaims(createClaimAdmission(), prompts),
+		});
 	await jobs.resume();
 	autoSave.start();
 	return {
 		jobs,
-		queue,
+		prompts,
+		queueFor,
+		queue: await queueFor(rows),
 		autoSave,
 		async close() {
-			jobs.close();
+			await prompts.close();
+			await jobs.close();
 			await autoSave.close();
 		},
 	};
@@ -325,108 +370,124 @@ test("happyhorse-1.1 sends its text-action body once without a business ID, read
 	expect(posts).toHaveLength(1);
 });
 
-test("the first status span runs 600 s from the durable acknowledgement", async () => {
-	const { id } = await queueOnce();
-	const job = await jobRow(id);
-	const { jobPollDeadline } = await import("../../db/image-job-store");
-	expect(
-		jobPollDeadline({
-			business_id: job?.business_id ?? null,
-			video_terms: job?.video_terms ?? null,
-			video_poll_deadline: job?.video_poll_deadline ?? null,
-			poll_deadline: null,
-			submission_recorded_at: job?.submission_recorded_at ?? null,
-			task_id: job?.task_id ?? null,
-		}),
-	).toBe(now + 600_000);
-});
+bothActions(
+	"the first status span runs 600 s from the durable acknowledgement",
+	async (request) => {
+		const { id } = await queueOnce(request);
+		const job = await jobRow(id);
+		const { jobPollDeadline } = await import("../../db/image-job-store");
+		expect(
+			jobPollDeadline({
+				business_id: job?.business_id ?? null,
+				video_terms: job?.video_terms ?? null,
+				video_poll_deadline: job?.video_poll_deadline ?? null,
+				poll_deadline: null,
+				submission_recorded_at: job?.submission_recorded_at ?? null,
+				task_id: job?.task_id ?? null,
+			}),
+		).toBe(now + 600_000);
+	},
+);
 
 // 2. Confirmed rejection: the open-absent `disable_nsfw` refused after one POST.
-test("a disable_nsfw rejection is confirmed after one POST and replays without a second", async () => {
-	submit = () =>
-		Response.json(
-			{
-				error: {
-					code: "invalid_request",
-					type: "invalid_request_error",
-					param: "disable_nsfw",
-					message: "Unknown parameter",
+bothActions(
+	"a disable_nsfw rejection is confirmed after one POST and replays without a second",
+	async (request) => {
+		submit = () =>
+			Response.json(
+				{
+					error: {
+						code: "invalid_request",
+						type: "invalid_request_error",
+						param: "disable_nsfw",
+						message: "Unknown parameter",
+					},
 				},
-			},
-			{ status: 400 },
-		);
-	const { jobs, queue, id, click } = await queueOnce();
-	expect((await jobs.list())[0]).toMatchObject({ state: "rejected" });
-	expect(posts).toEqual([
-		expect.objectContaining({ action: "text-to-video", disable_nsfw: false }),
-	]);
-	expect(await queue.submit("owner", click)).toEqual({ jobId: id });
-	expect(posts).toHaveLength(1);
-	expect(reads).toEqual([]);
-	expect(transfers).toBe(0);
-});
+				{ status: 400 },
+			);
+		const { jobs, queue, id, click } = await queueOnce(request);
+		expect((await jobs.list())[0]).toMatchObject({ state: "rejected" });
+		expect(posts).toEqual([
+			expect.objectContaining({
+				action: request === referenceRequest ? "reference-to-video" : "text-to-video",
+				disable_nsfw: false,
+			}),
+		]);
+		expect(await queue.submit("owner", click)).toEqual({ jobId: id });
+		expect(posts).toHaveLength(1);
+		expect(reads).toEqual([]);
+		expect(transfers).toBe(0);
+	},
+);
 
 // 3. Uncertain submission, with decision 2's lost acknowledgement.
-test("a lost acknowledgement stays uncertain with zero reads across restart and replay, never resubmitted", async () => {
-	submit = () => new Response(null, { status: 502 });
-	const { jobs, id, click } = await queueOnce();
-	expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: false });
-	now += 10_000;
-	await jobs.lookup(id);
-	await jobs.refresh(id);
-	const reopened = await restart();
-	now += 60_000;
-	await reopened.jobs.refresh(id);
-	await reopened.jobs.lookup(id);
-	expect(await reopened.queue.submit("owner", click)).toEqual({ jobId: id });
-	expect((await reopened.jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: false });
-	expect(await jobRow(id)).toMatchObject({ business_id: null, task_id: null });
-	expect(reads).toEqual([]);
-	expect(posts).toHaveLength(1);
-});
+bothActions(
+	"a lost acknowledgement stays uncertain with zero reads across restart and replay, never resubmitted",
+	async (request) => {
+		submit = () => new Response(null, { status: 502 });
+		const { jobs, id, click } = await queueOnce(request);
+		expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: false });
+		now += 10_000;
+		await jobs.lookup(id);
+		await jobs.refresh(id);
+		const reopened = await restart();
+		now += 60_000;
+		await reopened.jobs.refresh(id);
+		await reopened.jobs.lookup(id);
+		expect(await reopened.queue.submit("owner", click)).toEqual({ jobId: id });
+		expect((await reopened.jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: false });
+		expect(await jobRow(id)).toMatchObject({ business_id: null, task_id: null });
+		expect(reads).toEqual([]);
+		expect(posts).toHaveLength(1);
+	},
+);
 
-test.each([
+for (const [reason, edit] of [
 	// The page documents only `video` on submit (222).
 	["object generation.task", { object: "generation.task" }],
 	["no object", { object: undefined }],
 	["another model", { model: "happyhorse-1.0" }],
 	["no task ID", { id: undefined, task_id: undefined }],
 	["a different task_id", { task_id: "tsk_vid_other" }],
-])(
-	"an acknowledgement with %s is uncertain: zero reads and zero resubmissions",
-	async (_, edit) => {
-		submit = () => acknowledgement(edit);
-		const { jobs, id, click, queue } = await queueOnce();
-		expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: false });
+] as const)
+	bothActions(
+		`an acknowledgement with ${reason} is uncertain with no reads or resubmissions`,
+		async (request) => {
+			submit = () => acknowledgement(edit);
+			const { jobs, id, click, queue } = await queueOnce(request);
+			expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: false });
+			now += 10_000;
+			await jobs.refresh(id);
+			expect(await queue.submit("owner", click)).toEqual({ jobId: id });
+			expect(reads).toEqual([]);
+			expect(posts).toHaveLength(1);
+		},
+	);
+
+bothActions(
+	"reads stay under the submitting credential revision: a rotated key reads nothing",
+	async (request) => {
+		const api = await queueOnce(request);
+		expect(await providerStore(db).save("toapis", "fixture-rotated-key", now, false, 1)).toBe(true);
 		now += 10_000;
-		await jobs.refresh(id);
-		expect(await queue.submit("owner", click)).toEqual({ jobId: id });
+		status = () => finished();
+		await api.jobs.refresh(api.id);
+		await settle(api);
 		expect(reads).toEqual([]);
+		expect(readKeys).toEqual([]);
+		expect(transfers).toBe(0);
 		expect(posts).toHaveLength(1);
 	},
 );
 
-test("reads stay under the submitting credential revision: a rotated key reads nothing", async () => {
-	const api = await queueOnce();
-	expect(await providerStore(db).save("toapis", "fixture-rotated-key", now, false, 1)).toBe(true);
-	now += 10_000;
-	status = () => finished();
-	await api.jobs.refresh(api.id);
-	await settle(api);
-	expect(reads).toEqual([]);
-	expect(readKeys).toEqual([]);
-	expect(transfers).toBe(0);
-	expect(posts).toHaveLength(1);
-});
-
 // 4. Throttling.
-test("async-submit throttling records a provider cooldown", async () => {
+bothActions("async-submit throttling records a provider cooldown", async (request) => {
 	submit = () =>
 		Response.json(
 			{ error: { code: "rate_limit_exceeded" } },
 			{ status: 429, headers: { "retry-after": "30", "x-ratelimit-category": "async_submit" } },
 		);
-	const { jobs } = await queueOnce();
+	const { jobs } = await queueOnce(request);
 	expect((await jobs.list())[0]).toMatchObject({ throttled: true });
 	const gate = await db.use((c) =>
 		c.get<{ submit_after: number }>(
@@ -439,8 +500,8 @@ test("async-submit throttling records a provider cooldown", async () => {
 });
 
 // 5. Expiry.
-test("an expired result makes no download request", async () => {
-	const api = await queueOnce();
+bothActions("an expired result makes no download request", async (request) => {
+	const api = await queueOnce(request);
 	now += 10_000;
 	status = () => finished({ expired: true });
 	await api.jobs.refresh(api.id);
@@ -451,47 +512,47 @@ test("an expired result makes no download request", async () => {
 });
 
 // 6. Failed download.
-test("a failed CDN transfer retries on the same task and saves once the clip is reachable", async () => {
-	media = () => new Response(null, { status: 404 });
-	const api = await queueOnce();
-	status = () => finished();
-	now += 10_000;
-	await api.jobs.refresh(api.id);
-	await settle(api);
-	for (const wait of [30_000, 120_000]) {
-		now += wait;
-		api.autoSave.start();
+bothActions(
+	"a failed CDN transfer retries on the same task and saves once the clip is reachable",
+	async (request) => {
+		media = () => new Response(null, { status: 404 });
+		const api = await queueOnce(request);
+		status = () => finished();
+		now += 10_000;
+		await api.jobs.refresh(api.id);
 		await settle(api);
-	}
-	expect(transfers).toBe(3);
-	expect((await api.jobs.list())[0]).toMatchObject({ library: "failed", retryable: true });
-	media = clip;
-	expect(await api.autoSave.retry(api.id)).toBe(true);
-	await settle(api);
-	expect((await api.jobs.list())[0]).toMatchObject({ library: "saved" });
-	expect(transfers).toBe(4);
-	expect(reads).toEqual([taskId, taskId]);
-	expect(posts).toHaveLength(1);
-});
+		for (const wait of [30_000, 120_000]) {
+			now += wait;
+			api.autoSave.start();
+			await settle(api);
+		}
+		expect(transfers).toBe(3);
+		expect((await api.jobs.list())[0]).toMatchObject({ library: "failed", retryable: true });
+		media = clip;
+		expect(await api.autoSave.retry(api.id)).toBe(true);
+		await settle(api);
+		expect((await api.jobs.list())[0]).toMatchObject({ library: "saved" });
+		expect(transfers).toBe(4);
+		expect(reads).toEqual([taskId, taskId]);
+		expect(posts).toHaveLength(1);
+	},
+);
 
 // 7. Replay across restart.
-test("a claimed request replays after restart without its credential or row", async () => {
-	const { id, click, jobs } = await queueOnce();
-	expect((await jobs.list())[0]).toMatchObject({ state: "waiting", taskId });
-	await providerStore(db).remove("toapis");
-	const reopened = await restart();
-	const store = providerStore(db);
-	const queue = await createDerivedVideoQueue(
-		db,
-		createVideoAccess(db, store),
-		reopened.jobs.dispatchVideo,
-		{ rows: { row: () => undefined, schemas: () => undefined }, now: () => now },
-	);
-	expect(await queue.submit("owner", click)).toEqual({ jobId: id });
-	expect(posts).toEqual([expect.not.objectContaining({ client_business_id: expect.anything() })]);
-	expect(reads).toEqual([]);
-	expect(transfers).toBe(0);
-});
+bothActions(
+	"a claimed request replays after restart without its credential or row",
+	async (request) => {
+		const { id, click, jobs } = await queueOnce(request);
+		expect((await jobs.list())[0]).toMatchObject({ state: "waiting", taskId });
+		await providerStore(db).remove("toapis");
+		const reopened = await restart();
+		const queue = await reopened.queueFor({ row: () => undefined, schemas: () => undefined });
+		expect(await queue.submit("owner", click)).toEqual({ jobId: id });
+		expect(posts).toEqual([expect.not.objectContaining({ client_business_id: expect.anything() })]);
+		expect(reads).toEqual([]);
+		expect(transfers).toBe(0);
+	},
+);
 
 test("the composer starts on 1080P 16:9, 5 s and no watermark", () => {
 	const row = videoQueueRowFor(key(happyhorse) as never);
@@ -549,26 +610,29 @@ test.each(["A horse <|gallops", "A horse gallops|>"])(
 	},
 );
 
-test("a two-clip result is held: nothing downloads or saves, and its billing is kept", async () => {
-	const api = await queueOnce();
-	now += 10_000;
-	status = () =>
-		finished({
-			data: [
-				{ url: resultUrl, format: "mp4" },
-				{ url: `${resultUrl}&second`, format: "mp4" },
-			],
+bothActions(
+	"a two-clip result is held: nothing downloads or saves, and its billing is kept",
+	async (request) => {
+		const api = await queueOnce(request);
+		now += 10_000;
+		status = () =>
+			finished({
+				data: [
+					{ url: resultUrl, format: "mp4" },
+					{ url: `${resultUrl}&second`, format: "mp4" },
+				],
+			});
+		await api.jobs.refresh(api.id);
+		await settle(api);
+		expect((await api.jobs.list())[0]).toMatchObject({
+			state: "completed",
+			library: "unsupported",
+			billing: { status: "settled", credits: "38.5712", usd: "0.192856" },
 		});
-	await api.jobs.refresh(api.id);
-	await settle(api);
-	expect((await api.jobs.list())[0]).toMatchObject({
-		state: "completed",
-		library: "unsupported",
-		billing: { status: "settled", credits: "38.5712", usd: "0.192856" },
-	});
-	expect(transfers).toBe(0);
-	expect(await createGallery(db).list()).toHaveLength(0);
-});
+		expect(transfers).toBe(0);
+		expect(await createGallery(db).list()).toHaveLength(0);
+	},
+);
 
 test.each([
 	["mov", "mov"],
@@ -612,4 +676,432 @@ test("a stale container or count note leaves the row Review-only", async () => {
 		runtime = undefined;
 	}
 	expect(requests).toEqual([]);
+});
+
+const secret = /rain\.example|trees\.example|private-one|private-two|#crop|private-echo/;
+test("HappyHorse image links bind order, consent, disclosures and settings and remain transient through restart", async () => {
+	using direct = spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected fetch"));
+	runtime = await open();
+	const { reviewed, click } = await review(runtime, referenceRequest);
+	expect(reviewed.blockers).toEqual([]);
+	expect(reviewed.requiresConsent).toBeTrue();
+	expect(reviewed.quote).toMatchObject({ status: "unknown", reason: "unsupported-model" });
+	const labels = references.map((_, i) => `Reference image ${i + 1}`);
+	expect(reviewed.references).toEqual(
+		labels.map((label, i) => `${label} · ${new URL(references[i]).hostname}`),
+	);
+	const body = { ...sentBody(), action: "reference-to-video", reference_images: references };
+	expect(reviewed.preview).toEqual({
+		...body,
+		reference_images: labels.map((label) => `[${label} URL hidden]`),
+	});
+	expect(reviewed.wording).toMatchObject({
+		routing: uncorrelatedDisclosure,
+		d4: wording.d4,
+		evidence: { ...wording.evidence, date: "2026-12-14" },
+	});
+	expect(reviewed.wording.samePath).toMatch(/offline.*6d7f96c2.*toapis\.com.*api\.toapis\.com/i);
+	expect(reviewed.wording.output).toContain(unstatedCountDisclosure);
+	expect(reviewed.wording.output).toContain(checkedContainerDisclosure);
+	expect(reviewed.wording.framing).toContain("1080P · 16:9 · 3 reference images.");
+	expect(reviewed.wording.framing).not.toMatch(/×|unconfirmed|unknown|unspecified/);
+	expect(reviewed.wording.scalarOptions).toEqual([
+		"Seed unset.",
+		"Watermark is off. ToAPIs does not document the watermark style.",
+	]);
+	expect(reviewed.wording.acceptance).toBe("I accept the unknown total charge.");
+	expect(reviewed.acceptUnknown).toBeFalse();
+	expect(reviewed.requiresAcknowledgement).toBeFalse();
+	expect(reviewed.wording.terms).toBeUndefined();
+	expect(reviewed.wording.references?.join(" ")).toMatch(/order.*repeat.*never opens/i);
+	for (const change of [
+		{ acceptUnknown: false },
+		{ draft: { ...click.draft, references: [links[1], links[0], links[0]] } },
+		{ draft: { ...click.draft, references: [`${links[0]}changed`, ...references.slice(1)] } },
+		{ draft: { ...click.draft, options: { ...start, watermark: true } } },
+		{ draft: { ...click.draft, options: { ...start, aspect_ratio: "4:5" } } },
+		{ draft: { ...click.draft, options: { ...start, resolution: "720P" } } },
+		{ draft: { ...click.draft, references: links } },
+	])
+		expect(await runtime.queue.submit("owner", { ...click, ...change })).toEqual({
+			error: "invalid",
+		});
+	expect(requests).toEqual([]);
+	expect(transfers).toBe(0);
+	expect(await imageJobStore(db).list()).toEqual([]);
+	const result = await runtime.queue.submit("owner", click);
+	if (!("jobId" in result)) throw new Error(JSON.stringify(result));
+	expect(posts).toEqual([body]);
+	const stored = await jobRow(result.jobId);
+	expect(JSON.parse(stored?.contract ?? "{}")).toMatchObject({
+		operationKey: referenceRequest.operationKey,
+		references: 3,
+		container: "checked",
+		recovery: "uncorrelated",
+		submitObjects: ["video"],
+	});
+	expect(stored?.save_seconds).toBe(15);
+	expect(JSON.parse(stored?.video_terms ?? "[]")).toContain(reviewed.wording.framing);
+	expect(JSON.stringify(stored)).not.toMatch(secret);
+	const app = await restart();
+	now += 10_000;
+	const attempts: string[] = [];
+	media = (path) => {
+		attempts.push(path);
+		return path === fallbackPath
+			? new Response(retimeClip(h264Aac(), 16, 2))
+			: new Response(null, { status: 404 });
+	};
+	status = () =>
+		finished({
+			data: [{ url: resultUrl, fallback_url: `https://${cdnHost}${fallbackPath}`, format: "MP4" }],
+		});
+	await app.jobs.refresh(result.jobId);
+	await settle(app);
+	expect(attempts).toEqual([resultPath, fallbackPath]);
+	expect((await app.jobs.list())[0]).toMatchObject({
+		state: "completed",
+		library: "saved",
+		references: labels,
+		billing: { status: "settled", credits: "38.5712" },
+	});
+	expect(JSON.stringify(await app.jobs.list())).not.toMatch(secret);
+	expect(direct).not.toHaveBeenCalled();
+	expect(posts).toHaveLength(1);
+});
+
+test.each([
+	[400, {}, "rejected"],
+	[400, { task_id: taskId }, "unknown"],
+	[400, { success: true }, "unknown"],
+	[403, {}, "unknown"],
+] as const)("HappyHorse reference refusal %d %j yields %s", async (status, extra, state) => {
+	using errors = spyOn(console, "error");
+	using warnings = spyOn(console, "warn");
+	using logs = spyOn(console, "log");
+	await db.use((tx) => writePromptStorageIn(tx, true));
+	submit = () =>
+		Response.json(
+			{
+				...extra,
+				error: {
+					code: "invalid_private_assets",
+					param: "reference_images",
+					message: `private-echo ${links[0]}`,
+				},
+			},
+			{ status },
+		);
+	const app = await queueOnce(referenceRequest);
+	const { jobs, id, click, queue } = app;
+	const job = (await jobs.list())[0];
+	expect(job.state).toBe(state);
+	if (state === "rejected") expect(job.message).toMatch(/reference image/);
+	const again = await loadRunAgain(app, "video", new URLSearchParams({ from: id }));
+	if (state === "rejected")
+		expect(again).toMatchObject({
+			prompt,
+			draft: { operation: referenceRequest.operationKey.operation },
+		});
+	const messages = [errors, warnings, logs].flatMap((log) => log.mock.calls);
+	expect(JSON.stringify([job, await imageJobStore(db).get(id), again, messages])).not.toMatch(
+		secret,
+	);
+	expect(await queue.submit("owner", click)).toEqual({ jobId: id });
+	expect(posts).toHaveLength(1);
+	expect(reads).toEqual([]);
+});
+
+test.each(
+	[
+		[],
+		[{ url: resultUrl, format: "mov" }],
+		[{ url: resultUrl, format: " mp4" }],
+		[{ url: resultUrl, format: 1 }],
+		[{ url: resultUrl }, { url: resultUrl }],
+		[{ url: resultUrl }, null],
+	].map((data) => [data] as const),
+)("HappyHorse reference result %j is held before media transfer", async (data) => {
+	const api = await queueOnce(referenceRequest);
+	status = () => finished({ data });
+	now += 10_000;
+	await api.jobs.refresh(api.id);
+	await settle(api);
+	expect((await api.jobs.list())[0]).toMatchObject({
+		library: "unsupported",
+		billing: { status: "settled" },
+	});
+	expect(transfers).toBe(0);
+});
+
+test("HappyHorse reference Review names the changed source and prevents new claims, preserving replay", async () => {
+	const generation = videoInventory.text.find((item) => item.model === happyhorse);
+	if (!generation?.sha256) throw new Error("Missing generation page");
+	const pins: [{ sha256: string }, string][] = [
+		[sources.pages.catalog, "catalog"],
+		[generation, "generation guide"],
+		[videoStatusGuide, "status guide"],
+		[errorGuide, "error guide"],
+		[happyhorseCheck.page, "MP4 check record"],
+	];
+	const app = await queueOnce(referenceRequest);
+	const { click } = await review(app, referenceRequest);
+	for (const [pin, source] of pins) {
+		const previous = pin.sha256;
+		try {
+			pin.sha256 = "a".repeat(64);
+			const held = await review(app, referenceRequest);
+			expect(held.reviewed.blockers).toEqual([
+				expect.stringMatching(new RegExp(`HappyHorse.*${source}`)),
+			]);
+			for (const unused of [click, held.click]) {
+				expect(await app.queue.submit("owner", unused)).toMatchObject({ error: "stale" });
+			}
+			expect(await app.queue.submit("owner", app.click)).toEqual({ jobId: app.id });
+		} finally {
+			pin.sha256 = previous;
+		}
+	}
+	expect(await imageJobStore(db).list()).toHaveLength(1);
+	expect(posts).toHaveLength(1);
+	expect(reads).toEqual([]);
+	expect(transfers).toBe(0);
+});
+
+test("HappyHorse reference Review names mismatched one-output and container evidence", async () => {
+	runtime = await open();
+	const { click } = await review(runtime, referenceRequest);
+	const row = derivedVideoRows.row(click.key);
+	if (!row?.countNote || !row.containerNote) throw new Error("Missing HappyHorse evidence");
+	const stale = "0".repeat(64);
+	for (const [change, blocker] of [
+		[{ contract: stale }, /HappyHorse.*operation contract/],
+		[{ countNote: undefined }, /HappyHorse.*count note/],
+		[
+			{ countNote: { ...row.countNote, key: { ...row.key, operation: "text-to-video" } } },
+			/HappyHorse.*count note/,
+		],
+		[{ recoveryNote: undefined }, /HappyHorse.*recovery note/],
+		[
+			{ recoveryNote: { ...row.countNote, key: { ...row.key, operation: "text-to-video" } } },
+			/HappyHorse.*recovery note/,
+		],
+		[{ countNote: { ...row.countNote, page: stale } }, /HappyHorse.*count note/],
+		[{ containerNote: null }, /HappyHorse.*container note/],
+		[{ containerNote: { ...row.containerNote, statusGuide: stale } }, /HappyHorse.*container note/],
+		[{ containerNote: { ...row.containerNote, record: stale } }, /HappyHorse.*MP4 check record/],
+	] as const) {
+		const queue = await runtime.queueFor({
+			...derivedVideoRows,
+			row: () => ({ ...row, ...change }),
+		});
+		expect(await queue.review("owner", click)).toMatchObject({
+			blockers: [expect.stringMatching(blocker)],
+		});
+		expect(await queue.submit("owner", click)).toEqual({ error: "stale" });
+	}
+	expect(requests).toEqual([]);
+	expect(await imageJobStore(db).list()).toEqual([]);
+});
+
+test("HappyHorse checks evidence again after reading prices at Review and claim", async () => {
+	runtime = await open();
+	const { click } = await review(runtime, referenceRequest);
+	const pin = sources.pages.catalog;
+	const previous = pin.sha256;
+	const queue = await runtime.queueFor(derivedVideoRows, undefined, async () => {
+		pin.sha256 = "a".repeat(64);
+		return price;
+	});
+	try {
+		expect(await queue.review("owner", click)).toMatchObject({
+			blockers: [expect.stringContaining("catalog")],
+		});
+		pin.sha256 = previous;
+		expect(await queue.submit("owner", click)).toMatchObject({ error: "stale" });
+		expect(requests).toEqual([]);
+		expect(transfers).toBe(0);
+		expect(await imageJobStore(db).list()).toEqual([]);
+	} finally {
+		pin.sha256 = previous;
+	}
+});
+
+for (const stage of ["Review", "claim"] as const) {
+	test(`HappyHorse refuses inventory expiring during the ${stage} price read`, async () => {
+		runtime = await open();
+		const { click } = await review(runtime, referenceRequest);
+		const expires = now + inventoryFreshMs;
+		now = expires - 1;
+		const queue = await runtime.queueFor(derivedVideoRows, undefined, async () => {
+			now = expires;
+			return price;
+		});
+		if (stage === "Review") {
+			expect(await queue.review("owner", click)).toMatchObject({
+				access: { state: "stale" },
+				blockers: [expect.stringContaining("24 hours")],
+			});
+		} else {
+			expect(await queue.submit("owner", click)).toMatchObject({
+				error: "stale",
+				review: { access: { state: "stale" } },
+			});
+		}
+		expect(requests).toEqual([]);
+		expect(await imageJobStore(db).list()).toEqual([]);
+	});
+}
+
+test("HappyHorse rolls back a job if its listing expires during the final writes", async () => {
+	runtime = await open();
+	const { click } = await review(runtime, referenceRequest);
+	const expires = now + inventoryFreshMs;
+	now = expires - 1;
+	const connection = await db.use(async (tx) => tx);
+	const transaction = connection.transaction.bind(connection);
+	using _claim = spyOn(connection, "transaction").mockImplementation((work, options) =>
+		transaction(async (tx) => {
+			const run = tx.run.bind(tx);
+			using _write = spyOn(tx, "run").mockImplementation((statement) => {
+				// The first write is the job insert. Expire while the claim awaits it.
+				queueMicrotask(() => {
+					now = expires;
+				});
+				return run(statement);
+			});
+			return await work(tx);
+		}, options),
+	);
+	expect(await runtime.queue.submit("owner", click)).toMatchObject({
+		error: "stale",
+		review: { access: { state: "stale" } },
+	});
+	expect(requests).toEqual([]);
+	expect(await imageJobStore(db).list()).toEqual([]);
+});
+
+test("HappyHorse image references require current signed evidence and listing at claim", async () => {
+	runtime = await open();
+	const app = runtime;
+	const { click } = await review(app, referenceRequest);
+	const row = derivedVideoRows.row(click.key);
+	if (!row) throw new Error("Missing row");
+	let current = true;
+	const removed = await app.queueFor({
+		...derivedVideoRows,
+		row: () => {
+			if (!current) return undefined;
+			current = false;
+			return row;
+		},
+	});
+	expect(await removed.submit("owner", click)).toMatchObject({ error: "stale" });
+	const changed = await app.queueFor(derivedVideoRows, (candidate, body) => ({
+		...derivedVideoWording(candidate, body),
+		references: ["Revised link disclosure."],
+	}));
+	expect(await changed.submit("owner", click)).toMatchObject({
+		error: "stale",
+		review: { acceptUnknown: false },
+	});
+	now += inventoryFreshMs;
+	expect(await app.queue.submit("owner", click)).toMatchObject({
+		error: "stale",
+		review: { access: { state: "stale" } },
+	});
+	now -= inventoryFreshMs;
+	await db.use((tx) => tx.run(sql`UPDATE provider_inventory SET models='[]' WHERE scope='video'`));
+	expect(await app.queue.submit("owner", click)).toMatchObject({
+		error: "stale",
+		review: { access: { state: "absent" } },
+	});
+	await db.use((tx) =>
+		tx.run(
+			sql`UPDATE provider_inventory SET models=${JSON.stringify([happyhorse])} WHERE scope='video'`,
+		),
+	);
+	expect(await providerStore(db).save("toapis", "fixture-rotated-key", now, false, 1)).toBeTrue();
+	expect(await app.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+	expect(await imageJobStore(db).list()).toEqual([]);
+	expect(requests).toEqual([]);
+	expect(transfers).toBe(0);
+});
+
+test("HappyHorse image references reject legacy-origin inventory at Review and at claim", async () => {
+	runtime = await open();
+	const app = runtime;
+	const { click } = await review(app, referenceRequest);
+	await db.use((tx) =>
+		tx.run(sql`UPDATE provider_inventory SET origin='https://toapis.com' WHERE scope='video'`),
+	);
+	expect(await app.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+	const { reviewed } = await review(app, referenceRequest);
+	expect(reviewed.blockers.length).toBeGreaterThan(0);
+	expect(await imageJobStore(db).list()).toEqual([]);
+	expect(requests).toEqual([]);
+});
+
+test("HappyHorse reference identity conflicts never dispatch twice or download", async () => {
+	const api = await queueOnce(referenceRequest);
+	for (const conflict of [
+		{ model: "happyhorse-1.0" },
+		{ object: "video" },
+		{ id: "other" },
+		{ task_id: "other" },
+	]) {
+		now += 15_000;
+		status = () => read(completedIndex, conflict);
+		await api.jobs.refresh(api.id);
+		expect((await api.jobs.list())[0].message).toContain("identity");
+	}
+	expect(reads).toEqual(Array(4).fill(taskId));
+	expect(posts).toHaveLength(1);
+	expect(transfers).toBe(0);
+});
+
+const edit = "moov/trak#0/edts/elst";
+const edge = retimeClip(h264Aac(), 16, 2);
+test.each([
+	["16 seconds", () => new Response(edge), "saved"],
+	[
+		"one tick past 16 seconds",
+		() => new Response(setField(edge, edit, 8, payload(edge, edit).readUInt32BE(8) + 1)),
+		"unsupported",
+	],
+	[
+		"excess width",
+		() => new Response(Bun.file("tests/fixtures/video/h3-max-widescreen.mp4")),
+		"unsupported",
+	],
+	[
+		"excess pixels",
+		() => new Response(Bun.file("tests/fixtures/video/text-frames/1920x1088-24.mp4")),
+		"unsupported",
+	],
+	["HEVC", () => new Response(Bun.file("tests/fixtures/video/c2-main10-bt709.mp4")), "unsupported"],
+	[
+		"in-limit landscape clip for a portrait request",
+		() => new Response(Bun.file("tests/fixtures/video/text-frames/1920x1080-24.mp4")),
+		"saved",
+	],
+] as const)("HappyHorse reference Save preserves billing for %s", async (_, response, library) => {
+	const api = await queueOnce({
+		...referenceRequest,
+		draft: { ...referenceRequest.draft, options: { ...start, duration: 3, aspect_ratio: "3:4" } },
+	});
+	expect((await jobRow(api.id))?.save_seconds).toBe(15);
+	status = () => finished({ data: [{ url: resultUrl, format: null }] });
+	media = response;
+	now += 10_000;
+	await api.jobs.refresh(api.id);
+	await settle(api);
+	expect(transfers).toBe(1);
+	expect((await api.jobs.list())[0]).toMatchObject({
+		library,
+		billing: { status: "settled", credits: "38.5712" },
+	});
+	expect(await createGallery(db).list()).toHaveLength(library === "saved" ? 1 : 0);
+	expect(posts).toHaveLength(1);
+	expect(reads).toEqual([taskId]);
 });

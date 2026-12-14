@@ -1,9 +1,11 @@
 import { referenceCap } from "../../../../shared/image-studio/references";
 import { isFrameOperation } from "../../../../shared/media-catalog/frame-roles";
+import { isHappyHorseReference } from "../../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../../shared/media-catalog/happywan";
 import { isMuseKey } from "../../../../shared/media-catalog/muse";
 import type { QueueKey, VideoQueueOperation } from "../../../../shared/media-catalog/queue-row";
 import { resolveOperationKey } from "../../../../shared/media-catalog/registry";
+import { toapisImageLinks } from "../../../../shared/media-catalog/toapis-image-links";
 import { miniVideoReferenceLimits } from "../../../../shared/media-catalog/toapis-mini";
 import { poyoRateKey } from "../../../../shared/pricing/poyo-feed";
 import type { DerivedVideoDraft } from "../../../../shared/video-studio/derived-video";
@@ -89,12 +91,14 @@ export function parseDerivedVideoRequest(
 	const framed = plain(key) && typeof key.operation === "string" && isFrameOperation(key.operation);
 	// The exact ToAPIs operation selects its reference kind and slot limit.
 	const referenceKind = plain(key) ? seedanceReferenceKind(key) : null;
-	const museReferences =
-		plain(key) && key.operation === "image-reference-to-video" && isMuseKey(key);
+	const imageLinks =
+		plain(key) &&
+		key.operation === "image-reference-to-video" &&
+		(isMuseKey(key) || isHappyHorseReference(key));
 	const poyoReferences = plain(key) && key.operation === "reference-to-video";
 	const guidance =
 		plain(key) && wanGuidance(key) && plain(draft) && Object.hasOwn(draft, "referenceVideo");
-	const referenced = !guidance && (poyoReferences || museReferences || referenceKind !== null);
+	const referenced = !guidance && (poyoReferences || imageLinks || referenceKind !== null);
 	// Separate transfer or Save-risk acceptance is carried only on submit.
 	if (
 		Object.hasOwn(value, "acceptTerms") &&
@@ -106,8 +110,8 @@ export function parseDerivedVideoRequest(
 	const maxReferences =
 		referenceKind === "video"
 			? miniVideoReferenceLimits.max
-			: referenceKind === "image" || museReferences
-				? 9
+			: referenceKind === "image" || imageLinks
+				? toapisImageLinks.max
 				: referenceKind === "image-audio"
 					? seedanceImageAudioSlots.length
 					: referenceLimit;
@@ -121,7 +125,7 @@ export function parseDerivedVideoRequest(
 				(key.operation === "text-to-video" || framed || poyoReferences)) ||
 			(key.provider === "toapis" &&
 				key.route === "POST /v1/videos/generations" &&
-				(key.operation === "text-to-video" || framed || museReferences || referenceKind !== null))
+				(key.operation === "text-to-video" || framed || imageLinks || referenceKind !== null))
 		) ||
 		typeof key.model !== "string" ||
 		!poyoRateKey.test(key.model) ||

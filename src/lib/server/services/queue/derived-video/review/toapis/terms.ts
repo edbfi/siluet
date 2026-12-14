@@ -1,5 +1,6 @@
 import { seedreamEligibilityNote } from "../../../../../../shared/image-studio/seedream-options";
 import { d4Wording } from "../../../../../../shared/media-catalog/filtering";
+import { isHappyHorseReference } from "../../../../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../../../../shared/media-catalog/happywan";
 import { isMagiKey } from "../../../../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../../../../shared/media-catalog/muse";
@@ -11,6 +12,7 @@ import { seedanceReferenceKind } from "../../../../../../shared/video-studio/see
 import { fallbackPriceDisclosure } from "../../../../../../shared/video-studio/seedance-review";
 import type { CheckedFrame, DerivedVideoWording } from "../common";
 import { admittedVideoWording } from "./admission";
+import { happyHorseReferenceWording } from "./happyhorse";
 import { happyWanWording } from "./happywan";
 import { magiWording } from "./magi";
 import { museWording } from "./muse";
@@ -26,6 +28,7 @@ export function toapisWording(
 	input?: Readonly<Record<string, unknown>>,
 	frame?: CheckedFrame,
 ): DerivedVideoWording {
+	if (isHappyHorseReference(row.key)) return happyHorseReferenceWording(row, input);
 	if (isHappyWanKey(row.key)) return happyWanWording(row, input);
 	if (isMagiKey(row.key)) return magiWording(row, input);
 	if (isMuseKey(row.key)) return museWording(row, input);

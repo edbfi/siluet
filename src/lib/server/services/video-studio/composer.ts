@@ -5,6 +5,10 @@ import {
 	firstFrameShapeLimit,
 } from "#lib/server/providers/poyo/catalog/frames/first-frame.ts";
 import { flashEditAdmission, flashEditBlocker } from "#lib/server/providers/toapis/flash-edit.ts";
+import {
+	happyHorseCandidate,
+	happyHorseEvidenceProblem,
+} from "#lib/server/providers/toapis/video/happyhorse.ts";
 import { magiCandidates, magiEvidenceProblem } from "#lib/server/providers/toapis/video/magi.ts";
 import { museCandidates, museEvidenceProblem } from "#lib/server/providers/toapis/video/muse.ts";
 import {
@@ -152,7 +156,8 @@ export function prepareVideoComposer(
 			(!selected || key.provider === selected.provider),
 	);
 	const held: ReviewOnlyRow[] = [];
-	const operationHolds: ReviewOnlyRow[] = [];
+	// HappyHorse text keeps its independent evidence when references are held.
+	const operationHolds = sourceHolds([happyHorseCandidate], happyHorseEvidenceProblem);
 	for (const [rows, problem] of [
 		[museCandidates, museEvidenceProblem],
 		[magiCandidates, magiEvidenceProblem],

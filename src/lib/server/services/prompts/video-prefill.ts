@@ -1,3 +1,4 @@
+import { isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
 import {
@@ -69,7 +70,11 @@ export function videoPrefill(saved: PromptDraft, prompt: string, flashEditAvaila
 		};
 	}
 	const row = videoComposerRows.find(matches);
-	if (row && (!(isMuseKey(row.key) || isMagiKey(row.key)) || toapisVideoQueueRowFor(row.key))) {
+	if (
+		row &&
+		(!(isMuseKey(row.key) || isMagiKey(row.key) || isHappyHorseReference(row.key)) ||
+			toapisVideoQueueRowFor(row.key))
+	) {
 		const request = createDerivedVideoDraft(row, prompt);
 		const { options, changed } = restoreOptions(
 			row.fields,
@@ -95,6 +100,9 @@ export function videoPrefill(saved: PromptDraft, prompt: string, flashEditAvaila
 	}
 	return {
 		draft: { ...videoDefaults, prompt },
-		message: modelRetired,
+		message:
+			row && isHappyHorseReference(row.key)
+				? "HappyHorse 1.1 image references are on hold. Your prompt is filled in."
+				: modelRetired,
 	};
 }

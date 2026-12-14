@@ -3,8 +3,9 @@
 // verified Save, offline reopen and byte-identical download. Offline fixtures only; the clip is the
 // synthetic H.264/AAC fixture.
 // https://docs.toapis.com/docs/en/api-reference/videos/happyhorse/generation
-import { readFile, rm } from "node:fs/promises";
-import { expect } from "@playwright/test";
+import { readdir, readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { expect, type Page } from "@playwright/test";
 import check from "../../src/lib/server/providers/toapis/happyhorse-1.1.check.json";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
@@ -13,7 +14,7 @@ import { h264Aac } from "../fixtures/video/mp4-boxes";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
-import { loadSavedVideo } from "./saved-video-playback";
+import { loadSavedVideo, playAfterSeek, playsH264 } from "./saved-video-playback";
 import { test } from "./studio-test";
 
 const model = "happyhorse-1.1";
@@ -55,9 +56,26 @@ function happyhorseProvider(bytes: Buffer, expiresAt: number, submitted: (body: 
 	};
 }
 
-test("ToAPIs happyhorse-1.1 queues one uncorrelated text-to-video task and reopens its saved clip offline", async ({
-	page,
-}) => {
+for (const operation of ["text-to-video", "image-reference-to-video"] as const) {
+	test(`ToAPIs happyhorse-1.1 queues one uncorrelated ${operation} task and reopens its saved clip offline`, async ({
+		page,
+		browserName,
+	}) => journey(page, operation, browserName));
+}
+async function journey(
+	page: Page,
+	operation: "text-to-video" | "image-reference-to-video",
+	browserName: string,
+) {
+	const guided = operation === "image-reference-to-video";
+	const first = "https://boat.example.org/one.jpg?sig=private-first#crop";
+	const second = "https://sky.example.org/two.png?sig=private-second";
+	const references = [first, second, first];
+	const privateData = /boat\.example|sky\.example|private-first|private-second|secret-result|#crop/;
+	const hostReads: string[] = [];
+	page.on("request", (request) => {
+		if (/(boat|sky)\.example/.test(request.url())) hostReads.push(request.url());
+	});
 	test.setTimeout(60_000);
 	const directory = await createOwnerDirectory();
 	const cacheHome = await createOwnerDirectory();
@@ -101,7 +119,32 @@ test("ToAPIs happyhorse-1.1 queues one uncorrelated text-to-video task and reope
 		await expect(
 			page.getByRole("heading", { name: `${model} · ToAPIs`, exact: true }),
 		).toBeVisible();
-		await expect(page.getByText("Text to video", { exact: true })).toBeVisible();
+		await expect(page.getByRole("radio", { name: "Text to video", exact: true })).toBeChecked();
+		const panel = page.getByRole("region", { name: "Review", exact: true });
+		const consent = panel.getByRole("checkbox", {
+			name: guided ? "I accept the unknown total charge." : priceAcceptance,
+			exact: true,
+		});
+		const missingSize =
+			/[\d,]+ × [\d,]+|exact (pixel sizes|dimensions)|unknown dimensions|pixels are unknown/i;
+		if (guided) {
+			await page.getByRole("radio", { name: "Guide with reference images" }).check();
+			const group = page.getByRole("group", { name: "Reference images" });
+			await expect(group.locator('input[type="file"]')).toHaveCount(0);
+			await group.getByRole("textbox", { name: "Reference image 1" }).fill(second);
+			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+			await page.getByRole("button", { name: "Review request" }).click();
+			await expect(panel.getByText(/1080P · 16:9 · 1 reference image\./)).toBeVisible();
+			await expect(panel).not.toContainText(missingSize);
+			await expect(panel.getByRole("checkbox")).toHaveCount(1);
+			await expect(consent).not.toBeChecked();
+			await consent.check();
+			for (const index of [2, 3]) {
+				await group.getByRole("button", { name: "Add a reference image" }).click();
+				await group.getByRole("textbox", { name: `Reference image ${index}` }).fill(first);
+			}
+			await group.getByRole("button", { name: "Move up reference image 2" }).press("Enter");
+		}
 		// The largest tier at the page's 16:9 (G16); 9:21 and 21:9 are held at 1080P.
 		const resolution = page.getByRole("combobox", { name: "Resolution", exact: true });
 		const duration = page.getByRole("combobox", { name: "Duration (seconds)", exact: true });
@@ -140,6 +183,7 @@ test("ToAPIs happyhorse-1.1 queues one uncorrelated text-to-video task and reope
 		const review = await reviewing;
 		expect(review.ok()).toBe(true);
 		const reply = await review.json();
+		expect(JSON.stringify(reply)).not.toMatch(/private-first|private-second|#crop/);
 		expect(reply.blockers).toEqual([]);
 		expect(reply.requiresConsent).toBe(true);
 		expect(reply.quote.status).toBe("unknown");
@@ -149,29 +193,58 @@ test("ToAPIs happyhorse-1.1 queues one uncorrelated text-to-video task and reope
 			aspect_ratio: "9:21",
 			seed: 42,
 			watermark: false,
-			action: "text-to-video",
+			action: guided ? "reference-to-video" : "text-to-video",
+			...(guided && { reference_images: references }),
 			disable_nsfw: false,
 			model,
 			prompt,
 		};
 		// No business ID: ToAPIs offers no lookup on this page.
-		expect(reply.preview).toEqual(body);
-		const panel = page.getByRole("region", { name: "Review", exact: true });
+		expect(reply.preview).toEqual({
+			...body,
+			...(guided && {
+				reference_images: references.map((_, i) => `[Reference image ${i + 1} URL hidden]`),
+			}),
+		});
 		for (const sentence of [openAbsent, lookup, count, container])
 			await expect(panel.getByText(sentence, { exact: false })).toBeVisible();
 		await expect(
-			panel.getByText(/verified ToAPIs representative for text-to-video with an action/),
+			panel.getByText(
+				guided
+					? /verified offline.*toapis\.com.*api\.toapis\.com/
+					: /verified ToAPIs representative for text-to-video with an action/,
+			),
 		).toBeVisible();
+		if (guided) {
+			await expect(
+				panel.getByRole("list", { name: "Reference images" }).getByRole("listitem"),
+			).toHaveText([
+				"Reference image 1 · boat.example.org",
+				"Reference image 2 · sky.example.org",
+				"Reference image 3 · boat.example.org",
+			]);
+			await expect(panel.getByText(/720P · 9:21 · 3 reference images\./)).toBeVisible();
+			await expect(panel).not.toContainText(missingSize);
+			await expect(panel.getByRole("checkbox")).toHaveCount(1);
+			await expect(panel).toContainText("Whether ToAPIs accepts it or applies it is unverified");
+			await expect(panel).toContainText("Siluet has no rate for HappyHorse");
+			await panel.getByText("Outgoing request", { exact: true }).click();
+			await expect(panel.locator("pre")).toBeVisible();
+			expect(JSON.parse((await panel.locator("pre").textContent()) ?? "")).toEqual(reply.preview);
+			await expect(panel).toContainText("including queries and fragments");
+			await expect(panel).not.toContainText(/private-first|private-second|#crop/);
+		}
 		await expect(panel.getByText(/H\.264\/AAC MP4 files up to 15 seconds.+1 second/)).toBeVisible();
 		await expect(panel.getByText(/1,920 px per edge and 2,073,600 total pixels/)).toBeVisible();
 		await expect(
-			page.getByRole("link", { name: "HappyHorse 1.1 API reference · 2026-12-09" }),
+			page.getByRole("link", {
+				name: `HappyHorse 1.1 API reference · 2026-12-${guided ? "14" : "09"}`,
+			}),
 		).toHaveAttribute(
 			"href",
 			"https://docs.toapis.com/docs/en/api-reference/videos/happyhorse/generation",
 		);
 		const queue = page.getByRole("button", { name: "Queue 1 request" });
-		const consent = panel.getByRole("checkbox", { name: priceAcceptance, exact: true });
 		await expect(consent).not.toBeChecked();
 		await expect(queue).toBeDisabled();
 		const draftRequest = {
@@ -182,7 +255,7 @@ test("ToAPIs happyhorse-1.1 queues one uncorrelated text-to-video task and reope
 			},
 			draft: {
 				model,
-				operation: "text-to-video",
+				operation,
 				prompt: ` ${prompt} `,
 				// In the page's order: the starting values, then the seed it was given.
 				options: {
@@ -192,12 +265,13 @@ test("ToAPIs happyhorse-1.1 queues one uncorrelated text-to-video task and reope
 					watermark: false,
 					seed: 42,
 				},
+				...(guided && { references }),
 			},
 			operationKey: {
 				provider: "toapis",
 				model,
 				route: "POST /v1/videos/generations",
-				operation: "text-to-video",
+				operation,
 			},
 			count: 1,
 			retryLimit: 0,
@@ -233,10 +307,20 @@ test("ToAPIs happyhorse-1.1 queues one uncorrelated text-to-video task and reope
 		const queued = await queuing;
 		expect(queued.ok()).toBe(true);
 		const request = { ...draftRequest, acceptUnknown: true, token: reply.token };
+		expect(JSON.stringify(review.request().postDataJSON().draft)).toEqual(
+			JSON.stringify(draftRequest.draft),
+		);
 		const { jobId } = await queued.json();
 		const job = page.locator(`#job-${jobId}`);
 		await viewQueuedJob(page, jobId);
 		await expect(job.getByText("Completed", { exact: true })).toBeVisible({ timeout: 25_000 });
+		if (guided) {
+			await expect(job).toContainText("Reference image 1 · Reference image 2 · Reference image 3");
+			expect(await page.content()).not.toMatch(privateData);
+			expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(
+				privateData,
+			);
+		}
 		await job.getByRole("link", { name: "Open saved video" }).click();
 		const gallery = `${origin}/gallery/${jobId}`;
 		await expect(page).toHaveURL(gallery);
@@ -265,6 +349,11 @@ test("ToAPIs happyhorse-1.1 queues one uncorrelated text-to-video task and reope
 		expect(removal.ok()).toBe(true);
 		const providerRequests = fixture.requests.length;
 		await server.stop();
+		expect(server.diagnostics()).not.toMatch(privateData);
+		for (const name of await readdir(directory)) {
+			if (/^(studio|diagnostics)\.db/.test(name))
+				expect(await readFile(join(directory, name), "latin1")).not.toMatch(privateData);
+		}
 		server = await startStudio(directory, port, false, {
 			...env,
 			SILUET_TEST_PROVIDER_TIME: String(nearExpiry.toapisExpiry + 1000),
@@ -277,18 +366,33 @@ test("ToAPIs happyhorse-1.1 queues one uncorrelated text-to-video task and reope
 		expect(await replay.json()).toEqual({ jobId });
 		fixture.stop();
 		await page.goto(gallery);
-		await expect(await loadSavedVideo(page)).toBeVisible();
+		expect(await page.content()).not.toMatch(privateData);
+		const video = await loadSavedVideo(page);
+		// Wait for playback or Firefox's decoder notice before the player changes layout.
+		if (browserName === "firefox" && !(await playsH264(video))) {
+			await expect(
+				page.getByText("This browser can't play this video.", { exact: false }),
+			).toBeVisible();
+		} else {
+			await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.duration)).toBe(2);
+			await playAfterSeek(video, 1);
+		}
 		const downloading = page.waitForEvent("download");
-		await page.getByRole("link", { name: "Download video", exact: true }).click();
+		await page.getByRole("link", { name: "Download video", exact: true }).press("Enter");
 		const file = await downloading;
 		expect(file.suggestedFilename()).toBe(`siluet-video-${jobId.slice(0, 8)}.mp4`);
 		expect(await readFile(await file.path())).toEqual(bytes);
 		expect(fixture.requests).toHaveLength(providerRequests);
-		expect(submissions()).toEqual([expectedPost]);
+		expect(hostReads).toEqual([]);
+		expect(
+			fixture.requests.filter(
+				({ method, path }) => method === "POST" && path !== "/dns/93.184.216.34",
+			),
+		).toEqual([expectedPost]);
 	} finally {
 		await server?.stop();
 		fixture.stop();
 		await rm(directory, { recursive: true, force: true });
 		await rm(cacheHome, { recursive: true, force: true });
 	}
-});
+}

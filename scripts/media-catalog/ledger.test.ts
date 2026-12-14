@@ -338,10 +338,11 @@ test.each(providers)(
 			// M6 adds Qwen Image 3.0's local still WebP edit on ToAPIs.
 			// Its text-to-image operation qualifies ToAPIs image free text. Seedream 4.5 qualifies nested objects.
 			// Wan 3.0 adds two verified Standard frame operations. Hailuo 02 verifies duration and tier. HappyWan Standard adds three modes.
-			review: provider === "poyo" ? 17 : 29,
-			queue: provider === "poyo" ? 17 : 29,
-			partialOptions: provider === "poyo" ? 17 : 29,
-			addedSinceBaseline: provider === "poyo" ? 15 : 27,
+			// HappyHorse adds ToAPIs image references.
+			review: provider === "poyo" ? 17 : 30,
+			queue: provider === "poyo" ? 17 : 30,
+			partialOptions: provider === "poyo" ? 17 : 30,
+			addedSinceBaseline: provider === "poyo" ? 15 : 28,
 		});
 	},
 );

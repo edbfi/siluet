@@ -112,7 +112,12 @@ export const sameQueueKey = (a: QueueKey, b: PricedKey) =>
  * binds; otherwise Review states the caveat.
  */
 export type QueueReferences = {
-	readonly wire: "image_urls" | "reference_image_urls" | "image_with_roles" | "video_with_roles";
+	readonly wire:
+		| "image_urls"
+		| "reference_images"
+		| "reference_image_urls"
+		| "image_with_roles"
+		| "video_with_roles";
 	readonly min: number;
 	readonly max: number;
 	/** The documented maximum, or null when Poyo.ai documents none. */

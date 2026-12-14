@@ -5,6 +5,7 @@ import {
 	measuredFlashEvidenceProblem,
 } from "../../src/lib/server/providers/toapis/flash-edit";
 import { hailuoEvidenceProblem } from "../../src/lib/server/providers/toapis/video/hailuo";
+import { happyHorseEvidenceProblem } from "../../src/lib/server/providers/toapis/video/happyhorse";
 import { happyWanEvidenceProblem } from "../../src/lib/server/providers/toapis/video/happywan";
 import { magiEvidenceProblem } from "../../src/lib/server/providers/toapis/video/magi";
 import { museEvidenceProblem } from "../../src/lib/server/providers/toapis/video/muse";
@@ -15,6 +16,7 @@ import {
 	localFlashMp4Qualified,
 	localMp4Qualified,
 } from "../../src/lib/server/services/file-edit/mp4-qualification";
+import { isHappyHorseReference } from "../../src/lib/shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../src/lib/shared/media-catalog/happywan";
 import { isMagiKey } from "../../src/lib/shared/media-catalog/magi";
 import { isMuseKey } from "../../src/lib/shared/media-catalog/muse";
@@ -47,6 +49,7 @@ const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStat
 	countNoteProblem(row, statusGuide) ??
 	containerNoteProblem(row, statusGuide) ??
 	hailuoEvidenceProblem(row, statusGuide) ??
+	(isHappyHorseReference(row.key) ? happyHorseEvidenceProblem(row) : null) ??
 	(isHappyWanKey(row.key) ? happyWanEvidenceProblem(row) : null) ??
 	(isMagiKey(row.key) ? magiEvidenceProblem(row, statusGuide) : null) ??
 	(isMuseKey(row.key) ? museEvidenceProblem(row, statusGuide) : null);
@@ -1015,7 +1018,9 @@ export function toapisVideoCoverageRows(
 	const coverage = rows.map((row): DerivedRow => {
 		const admitted = isMuseKey(row.key)
 			? museOptions(!!row.references)
-			: admittedOptions[row.key.model];
+			: isHappyHorseReference(row.key)
+				? [...admittedOptions[row.key.model], ...referenceCounts(row)]
+				: admittedOptions[row.key.model];
 		const stale = noteProblem(row, statusGuide);
 		if (admitted)
 			return {

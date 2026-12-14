@@ -54,12 +54,15 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 		...expandVideoComposerRows(data.poyoVideoComposer as TabulatedVideoComposer),
 		...expandToapisVideoComposerRows(data.toapisVideoComposer as TabulatedVideoComposer),
 	];
-	expect(rows).toHaveLength(142);
+	expect(rows).toHaveLength(143);
 	expect(
 		rows
 			.filter(({ key }) => key.provider === "toapis" && key.model === "magi-2")
 			.map(({ key }) => key.operation),
 	).toEqual(["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"]);
+	expect(
+		rows.filter(({ key }) => key.model === "happyhorse-1.1").map(({ key }) => key.operation),
+	).toEqual(["text-to-video", "image-reference-to-video"]);
 	expect(
 		rows.filter(({ key }) => key.model === "muse-video").map(({ key }) => key.operation),
 	).toEqual(["text-to-video", "image-reference-to-video"]);
@@ -152,5 +155,38 @@ test("a stale MAGI-2 starting-frame note holds only that operation", async () =>
 		}
 	} finally {
 		Object.assign(note, { page: previous });
+	}
+});
+
+test("stale HappyHorse reference evidence keeps text available and retires reference prefill", async () => {
+	const model = { provider: "toapis", model: "happyhorse-1.1" } as const;
+	const locals = { studio: { cleaning: { read: async () => null } } };
+	const url = new URL("http://localhost/video?model=toapis:happyhorse-1.1");
+	const pin = sources.pages.catalog;
+	const original = pin.sha256;
+	try {
+		pin.sha256 = "0".repeat(64);
+		const data = (await load({ locals, url } as never)) as Record<string, unknown>;
+		expect(data.queueVideoModels).toContainEqual(model);
+		expect(data.initialDerived).toMatchObject({ ...model, operation: "text-to-video" });
+		expect(data.operationHolds).toContainEqual(
+			expect.objectContaining({
+				...model,
+				operations: ["image-reference-to-video"],
+				reason: expect.stringContaining("ToAPIs catalog"),
+			}),
+		);
+		const saved = { v: 1, ...model, options: {}, text: {} } as const;
+		const held = videoPrefill({ ...saved, operation: "image-reference-to-video" }, "Pier");
+		expect(held).not.toHaveProperty("derived");
+		expect(held.draft.prompt).toBe("Pier");
+		expect(held.message).toBe(
+			"HappyHorse 1.1 image references are on hold. Your prompt is filled in.",
+		);
+		expect(videoPrefill({ ...saved, operation: "text-to-video" }, "Pier")).toMatchObject({
+			derived: { ...model, operation: "text-to-video" },
+		});
+	} finally {
+		pin.sha256 = original;
 	}
 });

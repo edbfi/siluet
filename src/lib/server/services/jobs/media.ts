@@ -63,7 +63,10 @@ function mediaKind(job: ImageJob, inputs: ReturnType<typeof videoInputs> | undef
 	if (job.provider !== "toapis")
 		return inputs.frames ? "frame" : inputs.referenceCount ? "reference" : "other";
 	const { referenceKind } = inputs;
-	if (job.model === "muse-video" && job.operation === "image-reference-to-video")
+	if (
+		(job.model === "muse-video" || job.model === "happyhorse-1.1") &&
+		job.operation === "image-reference-to-video"
+	)
 		return "reference";
 	if (referenceKind === "image") return "mini-image";
 	if (referenceKind === "video") return "mini-video";

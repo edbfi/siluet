@@ -60,7 +60,7 @@ export function toapisWatchedPages() {
 			kind: "toapis-guide",
 			url: errorGuide.url,
 			sha256: errorGuide.sha256,
-			note: "Muse Video and MAGI-2 request refusals",
+			note: "Muse Video, MAGI-2 and HappyHorse reference request refusals",
 		},
 		{
 			kind: "toapis-guide",
