@@ -1,0 +1,152 @@
+import type { VideoComposerRow } from "#lib/shared/media-catalog/queue-row.ts";
+import { flashEditOperation } from "#lib/shared/media-catalog/registry.ts";
+import type { DerivedVideoDraft } from "#lib/shared/video-studio/derived-video.ts";
+import type { FrameRole } from "#lib/shared/video-studio/keyframes.ts";
+import type { videoDefaults } from "#lib/shared/video-studio/seedance.ts";
+import type { LocalCopies } from "../image-studio/local-copy.svelte.ts";
+import { type Accepted, type Editor, queueEnvelope, reviewSlot } from "../studio/batch.ts";
+import { frameRoles, type Operation } from "./released.ts";
+import type { VideoReview } from "./review.ts";
+
+type Submission = {
+	queue: boolean;
+	editor: Editor | undefined;
+	reviewed: VideoReview | null;
+	accepted: Accepted;
+};
+
+type Released = {
+	operation: Operation;
+	draft: typeof videoDefaults;
+	frames: Record<FrameRole, string>;
+	usesMp4: boolean;
+	acceptTerms: boolean;
+	acceptTransfer: boolean;
+};
+
+type Derived = {
+	row: VideoComposerRow;
+	prompt: string;
+	options: DerivedVideoDraft["options"];
+	ratioChosen?: boolean;
+	frames: Record<string, string>;
+	frameFiles: readonly (File | null)[];
+	references: readonly string[];
+	referenceFiles: readonly (File | null)[];
+	localVideo: boolean;
+	referenceVideo?: string;
+};
+
+/** Queue reuses the copy signed at Review, even if a newer stage is now ready. */
+export function videoBody(
+	{ queue, editor, reviewed, accepted }: Submission,
+	localCopies: Pick<LocalCopies, "at">,
+	selection: Released | Derived,
+) {
+	function stageSlot(index: number) {
+		const position = index + 1;
+		const stage = queue && reviewed?.files?.find((file) => file.position === position)?.stage;
+		if (stage) return { kind: "file", stage };
+		const copy = localCopies.at(position);
+		return copy && reviewSlot(copy);
+	}
+	const envelope =
+		queue && editor && reviewed?.batch
+			? queueEnvelope(editor, reviewed.batch.terms, accepted)
+			: { batch: editor };
+
+	if ("row" in selection) {
+		const {
+			row,
+			prompt,
+			options,
+			ratioChosen,
+			frames,
+			frameFiles,
+			references,
+			referenceFiles,
+			localVideo,
+			referenceVideo,
+		} = selection;
+		return JSON.stringify({
+			...envelope,
+			...(ratioChosen !== undefined && { ratioChosen }),
+			draft: {
+				model: row.key.model,
+				operation: row.key.operation,
+				prompt,
+				options,
+				...(row.frames && {
+					frames: row.frames.map(({ role }, index) =>
+						frameFiles[index] ? stageSlot(index) : (frames[role] ?? ""),
+					),
+				}),
+				...(referenceVideo !== undefined
+					? { referenceVideo }
+					: row.references && {
+							references: references.map((url, index) =>
+								localVideo || referenceFiles[index] ? stageSlot(index) : url,
+							),
+						}),
+			},
+			operationKey: row.key,
+			count: 1,
+			retryLimit: 0,
+			acceptUnknown: queue && accepted.acceptUnknown,
+			...(queue && { token: reviewed?.token }),
+		});
+	}
+	const { operation, acceptTerms, acceptTransfer } = selection;
+	const flashEdit = operation === flashEditOperation;
+	return JSON.stringify({
+		batch: envelope.batch,
+		draft: releasedDraft(selection, stageSlot),
+		operationKey: operation.key,
+		count: 1,
+		retryLimit: 0,
+		acceptTerms: flashEdit ? queue && acceptTransfer : acceptTerms,
+		...(flashEdit && { acceptUnknown: queue && acceptTerms }),
+		...(queue && { token: reviewed?.token }),
+	});
+}
+
+function releasedDraft(
+	{ operation, draft, frames, usesMp4 }: Released,
+	stageSlot: (index: number) => unknown,
+) {
+	const roles = frameRoles(operation);
+	if (roles.length) {
+		const { prompt, duration, resolution, generate_audio } = draft;
+		const slots = usesMp4 ? [stageSlot(0)] : roles.map((role) => ({ role, url: frames[role] }));
+		if (operation.mode === "edit") return { prompt, resolution, generate_audio, frames: slots };
+		return { prompt, duration, resolution, generate_audio, frames: slots };
+	}
+	if (!("descriptor" in operation)) return draft;
+	const { prompt, duration, resolution, aspect_ratio } = draft;
+	return { prompt, duration, resolution, aspect_ratio };
+}
+
+/** A frame file body sends staged frames, so it goes to the file routes (G8c). */
+const sendsFiles = (body: string) => {
+	const draft = (JSON.parse(body) as { draft?: { frames?: unknown[]; references?: unknown[] } })
+		.draft;
+	return (draft?.frames ?? draft?.references ?? []).some(
+		(slot) =>
+			!!slot &&
+			typeof slot === "object" &&
+			["file", "pending"].includes(String((slot as { kind?: unknown }).kind)),
+	);
+};
+
+/** A retry follows its original body, even if the current attachments changed. */
+export function videoEndpoint(body: string, queue: boolean) {
+	const files = sendsFiles(body);
+	const route = files
+		? queue
+			? "/video/file-queue"
+			: "/video/file-review"
+		: queue
+			? "/video/queue"
+			: "/video/review";
+	return { files, route };
+}
