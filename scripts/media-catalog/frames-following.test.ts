@@ -10,8 +10,9 @@ import {
 } from "../../src/lib/server/providers/poyo/catalog/frames/input-following";
 import { cellVerdict } from "../../src/lib/server/providers/poyo/catalog/frames/verdict";
 import { videoQueueRows } from "../../src/lib/shared/media-catalog/video-queue";
-import { deriveRows, frameRecordBinds, pinned, staleBindings } from "./derive";
+import { deriveRows, pinned, staleBindings } from "./derive";
 import { pickerRows } from "./picker";
+import { frameRecordBinds } from "./providers/poyo/frames";
 import { composerRow, queuePath, queueProjection } from "./queue";
 import { rowSchemas } from "./queue-build";
 import pageReviews from "./sources/page-reviews.json";

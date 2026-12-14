@@ -15,11 +15,11 @@ import {
 	deriveRow,
 	deriveRows,
 	type LedgerRow,
-	minimalAttempts,
 	pinned,
 	staleBindings,
 } from "./derive";
 import { cellVerdicts, holdSentences } from "./holds";
+import { minimalAttempts } from "./providers/poyo/requests";
 import { queueRow } from "./queue";
 import { imageReferencesClass, referenceRefusal } from "./queue-build";
 import catalogSource from "./sources/poyo-ecfa180.json";

@@ -1,0 +1,254 @@
+import type {
+	ReferenceNote,
+	RoleNote,
+} from "../../../../src/lib/server/providers/poyo/catalog/references";
+import {
+	maxReferenceSlots,
+	referenceCap,
+} from "../../../../src/lib/shared/image-studio/references";
+import type { Schema } from "../../../../src/lib/shared/media-catalog/schema";
+import {
+	hintToken,
+	referenceOperations,
+} from "../../../../src/lib/shared/video-studio/poyo-references";
+import type { Guides, References } from "../../derived-row";
+import type { BoundSchemas } from "./row-schema";
+import type { RowSources } from "./row-sources";
+import { ownDeclaration, quoted } from "./schema-fields";
+
+/** G8b gives image_urls a reference role on exactly one model and operation. */
+export const videoReferenceWire = (model: string, operation: string) =>
+	model === "flux-3.1/reference-to-video" && operation === "reference-to-video"
+		? "image_urls"
+		: "reference_image_urls";
+
+/**
+ * A role note binds when its source, digest, model, operation and wire are this row's, and any
+ * page it quotes stands in page-reviews.json at its digest with the same sentence under `roles`.
+ */
+export const roleBinds = (
+	note: RoleNote,
+	row: {
+		model: string;
+		operations: readonly string[];
+		catalog: string | null;
+		rest: string | null;
+	},
+	pages: NonNullable<RowSources["pages"]>,
+) =>
+	note.model === row.model &&
+	row.operations.includes(note.operation) &&
+	note.wire === "reference_image_urls" &&
+	note.schemaSha256 === (note.source === "catalog" ? row.catalog : row.rest) &&
+	(!note.page ||
+		(pages[note.page.url]?.sha256 === note.page.sha256 &&
+			pages[note.page.url]?.roles?.[note.model]?.[note.wire] === note.page.quote));
+
+/**
+ * One edit row's second-role input: 0 to its documented maximum, only where a bound role note
+ * quotes each pinned source's description of the wire. A row without them keeps the input unsent.
+ */
+function guidesOf(
+	model: string,
+	operations: readonly string[],
+	sides: readonly { schema: Schema; digest: string; source: "catalog" | "rest" }[],
+	notes: readonly RoleNote[],
+	pages: NonNullable<RowSources["pages"]>,
+): Guides | undefined {
+	const digest = (source: "catalog" | "rest") =>
+		sides.find((side) => side.source === source)?.digest ?? null;
+	const row = { model, operations, catalog: digest("catalog"), rest: digest("rest") };
+	const declared = sides.filter(({ schema }) => ownDeclaration(schema, "reference_image_urls"));
+	const bound = declared.map(({ source }) =>
+		notes.find((note) => note.source === source && roleBinds(note, row, pages)),
+	);
+	if (!declared.length || !bound.every((note) => !!note)) return undefined;
+	for (const [index, { schema }] of declared.entries())
+		quoted(
+			(bound[index] as RoleNote).quote,
+			ownDeclaration(schema, "reference_image_urls"),
+			`The ${model} role note`,
+		);
+	const numbers = (key: "minItems" | "maxItems") =>
+		declared
+			.map(({ schema }) => ownDeclaration(schema, "reference_image_urls")?.[key])
+			.filter((value): value is number => typeof value === "number");
+	const max = numbers("maxItems");
+	if (!max.length) return undefined;
+	const role = bound.find((note) => note?.page)?.page?.quote;
+	return {
+		wire: "reference_image_urls",
+		min: Math.max(0, ...numbers("minItems")),
+		max: Math.min(...max),
+		order: { caveat: true },
+		...(role && { role }),
+	};
+}
+
+/**
+ * A reference note binds when its source, digest, model and operation are this row's: an edit's
+ * `image_urls`, or a video reference mode's reviewed input (G8b).
+ */
+export const referenceBinds = (
+	note: ReferenceNote,
+	row: {
+		model: string;
+		operations: readonly string[];
+		catalog: string | null;
+		rest: string | null;
+	},
+) =>
+	note.model === row.model &&
+	row.operations.includes(note.operation) &&
+	(note.operation === "reference-image-edit"
+		? (note.wire ?? "image_urls") === "image_urls"
+		: referenceOperations.includes(note.operation) &&
+			note.wire === videoReferenceWire(row.model, note.operation)) &&
+	note.schemaSha256 === (note.source === "catalog" ? row.catalog : row.rest);
+
+/** Whether a video note's page quote stands in its page's `references` review at its digest. */
+export const pageBinds = (note: ReferenceNote, pages: NonNullable<RowSources["pages"]>) => {
+	if (!note.page) return true;
+	const page = pages[note.page.url];
+	const text = page?.references?.[note.model]?.[note.wire ?? "image_urls"];
+	return (
+		page?.sha256 === note.page.sha256 &&
+		typeof text === "string" &&
+		!!note.page.quote &&
+		text.includes(note.page.quote)
+	);
+};
+
+/**
+ * One row's references: the documented maximum from `maxItems` or a bound note, the offered range
+ * within Siluet's cap, and order only where each source carries a bound order quote. A video
+ * reference mode (G8b) reads its own wire and needs a bound note, without which it has
+ * none; it offers at most 10, so a documented maximum above Siluet's 16 stored image positions
+ * still derives, and its order is promised where any bound note promises it.
+ */
+function referencesOf(
+	model: string,
+	operations: readonly string[],
+	sides: readonly { schema: Schema; digest: string; source: "catalog" | "rest" }[],
+	notes: readonly ReferenceNote[],
+	pages: NonNullable<RowSources["pages"]>,
+	videoWire?: References["wire"],
+): References | undefined {
+	const wire = videoWire ?? "image_urls";
+	const digest = (source: "catalog" | "rest") =>
+		sides.find((side) => side.source === source)?.digest ?? null;
+	const row = {
+		model,
+		operations,
+		catalog: digest("catalog"),
+		rest: digest("rest"),
+	};
+	const bound = notes.filter(
+		(note) => referenceBinds(note, row) && (note.wire ?? "image_urls") === wire,
+	);
+	if (videoWire && !bound.length) return undefined;
+	for (const note of bound) {
+		const name = `The ${model} reference note`;
+		const schema = sides.find((side) => side.source === note.source)?.schema ?? null;
+		const declaration = ownDeclaration(schema, note.quoteAt ?? wire);
+		// Only a note whose schema describes the wire not at all binds by its page alone.
+		if (note.quote || !note.page || typeof declaration?.description === "string")
+			quoted(note.quote, declaration, name);
+		if (!pageBinds(note, pages))
+			throw new Error(`${name} quotes page text its pinned review lacks.`);
+		if (note.hint) {
+			const token = hintToken(note.hint, 1);
+			if (![note.quote, note.page?.quote].some((quote) => quote?.includes(token)))
+				throw new Error(`${name}'s hint ${token} stands in no bound quote.`);
+		}
+	}
+	const declarations = sides
+		.map(({ schema }) => ownDeclaration(schema, wire))
+		.filter((declaration): declaration is Schema => !!declaration);
+	const numbers = (key: "minItems" | "maxItems") =>
+		declarations
+			.map((declaration) => declaration[key])
+			.filter((value): value is number => typeof value === "number");
+	const documented = [
+		...numbers("maxItems"),
+		...bound.flatMap((note) => (note.documentedMax === undefined ? [] : [note.documentedMax])),
+	];
+	const documentedMax = documented.length ? Math.min(...documented) : null;
+	const min = Math.max(1, ...numbers("minItems"));
+	if (videoWire) {
+		// A video row offers at most Siluet's 10 (G8b); coverage counts the rest as its tail.
+		const promise = bound.find((note) => note.order);
+		const hint = bound.find((note) => note.hint)?.hint;
+		return {
+			wire,
+			min,
+			max: Math.min(documentedMax ?? referenceCap, referenceCap),
+			documentedMax,
+			order: promise
+				? { promised: true, quote: promise.page?.quote ?? promise.quote }
+				: { caveat: true },
+			...(hint && { hint }),
+		};
+	}
+	if (documentedMax !== null && documentedMax > maxReferenceSlots)
+		throw new Error(
+			`${model} documents up to ${documentedMax} references, above the ${maxReferenceSlots} Siluet stores.`,
+		);
+	const ordered = sides.map(({ source }) =>
+		bound.find((note) => note.order && note.source === source),
+	);
+	const promised = ordered.length > 0 && ordered.every((note) => !!note);
+	return {
+		wire,
+		min,
+		// A documented maximum is offered whole (G6b); an undocumented one keeps Siluet's cap.
+		max: documentedMax ?? referenceCap,
+		documentedMax,
+		order: promised
+			? { promised: true, quote: (ordered[0] as ReferenceNote).quote }
+			: { caveat: true },
+	};
+}
+
+/** The primary and secondary inputs whose role is documented for this operation. */
+export function deriveReferences(bound: BoundSchemas, inputs: readonly string[]) {
+	const { model, row, sources, catalogSchema, apiSchema, bindings } = bound;
+	const { pages = {} } = sources;
+	const sides = bindings.map(({ schema, sha256: digest, source }) => ({
+		schema,
+		digest: digest as string,
+		source,
+	}));
+	const referenceMode = row.operations.find((operation) => referenceOperations.includes(operation));
+	const videoWire = referenceMode && videoReferenceWire(model, referenceMode);
+	const references =
+		row.media === "image" &&
+		(row.operations.includes("reference-image-edit") ||
+			row.operations.includes("image-background-removal")) &&
+		inputs.includes("image_urls")
+			? referencesOf(model, row.operations, sides, sources.referenceNotes ?? [], pages)
+			: // A video reference mode's references, where a reviewed note types them (G8b).
+				row.media === "video" && videoWire && inputs.includes(videoWire)
+				? referencesOf(model, row.operations, sides, sources.referenceNotes ?? [], pages, videoWire)
+				: undefined;
+	const catalogMax = references && ownDeclaration(catalogSchema, references.wire)?.maxItems;
+	const restMax = references && ownDeclaration(apiSchema, references.wire)?.maxItems;
+	const guides =
+		row.media === "image" &&
+		row.operations.includes("reference-image-edit") &&
+		inputs.includes("reference_image_urls")
+			? guidesOf(model, row.operations, sides, sources.roleNotes ?? [], pages)
+			: undefined;
+	if (references && guides && references.max + guides.max > maxReferenceSlots)
+		throw new Error(
+			`${model} takes up to ${references.max + guides.max} reference positions, above the ${maxReferenceSlots} Siluet stores.`,
+		);
+	return {
+		...(references && { references }),
+		...(row.media === "video" &&
+			typeof catalogMax === "number" &&
+			typeof restMax === "number" &&
+			catalogMax !== restMax && { disputedReferenceMax: { catalog: catalogMax, rest: restMax } }),
+		...(guides && { guides }),
+	};
+}
