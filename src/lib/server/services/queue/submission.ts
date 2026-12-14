@@ -22,7 +22,6 @@ import { readPromptStorageIn } from "../../db/prompt-storage";
 import { nextProviderStart } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import type { ReviewedImageRequest } from "../../providers/image-job";
-import type { ImageContracts } from "../../providers/poyo/image-contracts";
 import type { ReviewManualPins } from "../../providers/poyo/review-manuals";
 import type { RecordEvent } from "../diagnostics/recorder";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
@@ -42,6 +41,7 @@ import {
 	type DerivedRows,
 	derivedImageContract,
 	derivedRows,
+	type ImageContracts,
 	resolveDerived,
 } from "./derived";
 import { createQueueDrafts, type Editor, type QueueDrafts } from "./draft-queue";

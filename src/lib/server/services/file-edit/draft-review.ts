@@ -1,6 +1,7 @@
 import { maxReferenceSlots } from "../../../shared/image-studio/references";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
+import { providerIds } from "../../../shared/providers/connections";
 import type { InventoryKey } from "../../../shared/providers/inventory";
 import { isRecord } from "../../providers/connection-check";
 import { opaqueId } from "../media-staging/opaque-id";
@@ -8,10 +9,10 @@ import type { OwnerScope, StageMode } from "../media-staging/stages";
 import type { PromptSnapshot } from "../prompts/snapshot";
 import type { createDraftBatches, DraftScope } from "./draft-batches";
 import type { DraftInput, ResolvedDraft } from "./draft-identity";
+import { fileProviders } from "./file-providers";
 import type { DraftTerms } from "./numbered-copies";
 import type { PendingReview } from "./pending";
 import type { DispatchSlot } from "./request";
-import { toapisUploadEndpoint } from "./transfer";
 
 export type Composer = { composer: string; revision: number; attachments: readonly string[] };
 export type AcceptedComposer = Composer & { terms: DraftTerms; acceptUploadCost: boolean };
@@ -132,8 +133,9 @@ export function fileDraft(
 	credentialRevision: number,
 	cleaning: CleaningSetting,
 ): DraftInput | null {
-	const { provider, model, route, operation } = key;
-	if (provider !== "toapis" && provider !== "poyo") return null;
+	const { model, route, operation } = key;
+	const provider = providerIds.find((id) => id === key.provider);
+	if (!provider) return null;
 	const { prompt, draft } = snapshot();
 	let file = 0;
 	const inputs = slots.map((slot, i) => {
@@ -151,7 +153,7 @@ export function fileDraft(
 			role,
 			attachment: editor.attachments[file++],
 			profile,
-			uploadContract: provider === "toapis" ? toapisUploadEndpoint(slot.stage.mime) : profile,
+			uploadContract: fileProviders[provider].uploadContract(slot.stage.mime, profile),
 		};
 	});
 	if (file !== editor.attachments.length || !inputs.every((slot) => slot !== null)) return null;

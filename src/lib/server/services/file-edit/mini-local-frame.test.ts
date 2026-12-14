@@ -18,6 +18,7 @@ import { claimOwner } from "../../db/owner-session.fixture";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation } from "../../db/runtime-installation";
 import type { CheckFetch } from "../../providers/connection-check";
+import { sendToapisFileVideo } from "../../providers/toapis/file-edit";
 import { createAutoSave } from "../gallery/auto-save";
 import { createJobTracking } from "../jobs/tracking";
 import { createMediaPreparation } from "../media-cleanup/preparation";
@@ -26,7 +27,6 @@ import { fileDispatcher } from "./dispatch";
 import { createFileQueue } from "./queue";
 import { parseFileRequest } from "./request";
 import { openTestStages } from "./stages.fixture";
-import { sendToapisFileVideo } from "./transfer";
 
 const scope = { owner: "owner", session: "test-session" };
 const receipt = "https://uploads.example.net/start.png?sig=one#start";

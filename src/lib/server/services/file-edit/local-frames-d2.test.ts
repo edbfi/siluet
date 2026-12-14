@@ -16,6 +16,7 @@ import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runt
 import { saveIntentStore } from "../../db/save-intent";
 import type { CheckFetch } from "../../providers/connection-check";
 import type { UploadOutcome } from "../../providers/file-upload";
+import { sendFileVideo } from "../../providers/poyo/file-edit";
 import { createAutoSave } from "../gallery/auto-save";
 import type { Transport } from "../gallery/download";
 import { createGallery } from "../gallery/gallery";
@@ -24,7 +25,6 @@ import { fileDispatcher } from "./dispatch";
 import { createFileQueue } from "./queue";
 import { parseFileRequest } from "./request";
 import { openTestStages } from "./stages.fixture";
-import { sendFileVideo } from "./transfer";
 
 const credential = "fixture-wan-key";
 const taskId = "h3-local-task-1";

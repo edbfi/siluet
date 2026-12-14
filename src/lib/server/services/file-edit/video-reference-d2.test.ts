@@ -20,6 +20,7 @@ import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runt
 import { saveIntentStore } from "../../db/save-intent";
 import type { CheckFetch } from "../../providers/connection-check";
 import type { UploadOutcome } from "../../providers/file-upload";
+import { sendFileVideo } from "../../providers/poyo/file-edit";
 import currentManualPins from "../../providers/poyo/review-manuals.json";
 import { interpretPoyoUpload } from "../../providers/poyo/upload";
 import { createAutoSave } from "../gallery/auto-save";
@@ -32,7 +33,6 @@ import { fileAction } from "./http";
 import { createFileQueue, type FileQueueOptions } from "./queue";
 import { parseFileRequest } from "./request";
 import { openTestStages } from "./stages.fixture";
-import { sendFileVideo } from "./transfer";
 import { referenceFileDisclosure } from "./video-references";
 
 const credential = "fixture-h3-reference-key";

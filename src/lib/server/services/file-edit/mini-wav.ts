@@ -13,6 +13,7 @@ import {
 } from "../../../shared/video-studio/derived-video";
 import { hiddenSeedanceReference } from "../../../shared/video-studio/seedance-references";
 import { isRecord } from "../../providers/connection-check";
+import type { ToapisFileVideoRequest } from "../../providers/toapis/file-edit";
 import { toapisVideoSubmitUrl } from "../../providers/toapis/video";
 import {
 	type DerivedVideoRequest,
@@ -21,7 +22,6 @@ import {
 	resolveQueueVideo,
 } from "../queue/derived-video";
 import type { FileDispatch } from "./request";
-import type { ToapisFileVideoRequest } from "./transfer";
 
 const wavPlaceholder = slotPlaceholder(2);
 const placeholderHost = new URL(wavPlaceholder).hostname;

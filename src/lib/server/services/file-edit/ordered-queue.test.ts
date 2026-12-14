@@ -37,7 +37,8 @@ import { createFileQueue } from "./queue";
 import { type FileRequest, parseFileRequest } from "./request";
 import { bodyOf, clickFor, orderedBody, parsedRequest } from "./request.fixture";
 import { openTestStages } from "./stages.fixture";
-import { sendFileEdit, uploadFile } from "./transfer";
+import { sendFileEdit } from "./submission";
+import { uploadFile } from "./transfer";
 import { createUploadProgress } from "./upload-progress";
 import { recordUploadLine } from "./waiting-line";
 

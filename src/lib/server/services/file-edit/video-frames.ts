@@ -35,6 +35,7 @@ import { poyoFrameLabels } from "../../../shared/video-studio/poyo-frames";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { isRecord } from "../../providers/connection-check";
 import { poyoVideoSubmitUrl } from "../../providers/poyo/video";
+import type { ToapisFileVideoRequest } from "../../providers/toapis/file-edit";
 import { toapisVideoSubmitUrl } from "../../providers/toapis/video";
 import type { StageMode } from "../media-staging/stages";
 import {
@@ -45,7 +46,6 @@ import {
 	resolveQueueVideo,
 } from "../queue/derived-video";
 import type { FileDispatch, OrderedReference } from "./request";
-import type { ToapisFileVideoRequest } from "./transfer";
 
 /** A frame slot as the signed draft records it: its URL, or `{kind: "file"}` with its stage beside. */
 export type SignedFrame = string | { readonly kind: "file" };
