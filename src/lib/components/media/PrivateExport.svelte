@@ -50,7 +50,6 @@ async function save(choose?: typeof picker) {
 	active = controller;
 	const original = { src, downloadUrl, mime, kind, name, size };
 	let file: FileSystemFileHandle | undefined;
-	checkChosenFile = false;
 	message = "Saving…";
 	try {
 		if (choose) {
@@ -64,6 +63,7 @@ async function save(choose?: typeof picker) {
 				original.size,
 				{ file, controller },
 			);
+			checkChosenFile = false;
 			message = `Saved ${file.name}.`;
 		} else {
 			message = await exportOnMachine(original.src, controller.signal);

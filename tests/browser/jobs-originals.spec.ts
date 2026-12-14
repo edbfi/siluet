@@ -56,6 +56,7 @@ test("Jobs exports incomplete layers after restart without a key or preview and 
 			await page.addInitScript(() => {
 				Object.assign(window, {
 					async showSaveFilePicker({ suggestedName: name }: { suggestedName: string }) {
+						if (document.body.dataset.cancelPicker) throw new DOMException("", "AbortError");
 						const written: number[] = [];
 						return {
 							name,
@@ -160,6 +161,11 @@ test("Jobs exports incomplete layers after restart without a key or preview and 
 			await expect(third).toContainText("File 3 · Original saved · Verified");
 			await expect(third).toContainText("Check the chosen file. It may be empty.");
 			await expect(third).not.toContainText("Save interrupted.");
+			await page.evaluate(() => {
+				document.body.dataset.cancelPicker = "yes";
+			});
+			await third.getByRole("button", { name: "Download to chosen file" }).click();
+			await expect(third).toContainText("Cancelled. Check the chosen file. It may be empty.");
 		}
 		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
 			320,
