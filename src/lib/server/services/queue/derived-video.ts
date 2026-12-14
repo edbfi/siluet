@@ -4,6 +4,7 @@
 // replays from storage, and only a new claim resolves the row and re-validates the exact body.
 
 import { sql } from "drizzle-orm";
+import { reviewPriceExpiry } from "../../../shared/image-studio/review-price";
 import { filteringFields } from "../../../shared/media-catalog/filtering";
 import { sameQueueKey } from "../../../shared/media-catalog/queue-row";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
@@ -131,14 +132,10 @@ export async function createDerivedVideoQueue(
 	 * feed and the price basis it came from: an unknown price asks for consent, and a quote that
 	 * changes or expires before the claim makes the Review stale.
 	 */
-	function terms(
-		resolved: ResolvedVideo,
-		evidence: AccessEvidence,
-		pricing: PricingFeeds,
-		time: number,
-	) {
+	function terms(resolved: ResolvedVideo, evidence: AccessEvidence, pricing: PricingFeeds) {
 		const { row, body, input } = resolved;
-		const quote = estimateDerivedPrice(pricing, row, input, time);
+		// The evidence and feed reads can cross the quote deadline.
+		const quote = estimateDerivedPrice(pricing, row, input, now());
 		const requiresConsent = quote.status === "unknown";
 		const record = evidence.provider === "poyo" ? evidence.record : null;
 		const line = evidence.provider === "toapis" ? accessLine(evidence.access, row.key.model) : null;
@@ -233,31 +230,33 @@ export async function createDerivedVideoQueue(
 					: await installation.use((db) =>
 							readEvidence(db, live.key, saved?.revision ?? null, now()),
 						);
-		const time = now();
-		const { blockers, bound, digest, quote, requiresConsent } = terms(
-			resolved,
-			evidence,
-			await feeds(time),
-			time,
-		);
-		if (d4Blocked(row.d4, bound.d4, provider)) return invalid;
-		const line =
-			evidence.provider === "toapis"
-				? accessLine(evidence.access, row.key.model, evidence.skipped)
-				: null;
-		const id = crypto.randomUUID();
-		return members.issue(owner, editor, draft(resolved, saved?.revision ?? 0), {
-			token: [id, digest, signature(id, digest, owner, live)].join("."),
-			quote,
-			requiresConsent,
-			acceptUnknown: false,
-			requiresAcknowledgement: requiresAcknowledgement(row.d4),
-			// A transfer acknowledgement starts unchecked beside the unknown-total consent (G11c).
-			...(bound.terms && { requiresTerms: true, acceptTerms: false }),
-			wording: bound,
-			blockers,
-			...(line && { access: { state: line.state, text: line.text } }),
-			...videoPreview(resolved, live.draft.referenceVideo !== undefined),
+		const pricing = await feeds(now());
+		// Sign only after the composer has also finished reading the cleaning settings.
+		return members.issue(owner, editor, draft(resolved, saved?.revision ?? 0), () => {
+			const { blockers, bound, digest, quote, requiresConsent } = terms(
+				resolved,
+				evidence,
+				pricing,
+			);
+			if (d4Blocked(row.d4, bound.d4, provider)) return invalid;
+			const line =
+				evidence.provider === "toapis"
+					? accessLine(evidence.access, row.key.model, evidence.skipped)
+					: null;
+			const id = crypto.randomUUID();
+			return {
+				token: [id, digest, signature(id, digest, owner, live)].join("."),
+				quote,
+				requiresConsent,
+				acceptUnknown: false,
+				requiresAcknowledgement: requiresAcknowledgement(row.d4),
+				// A transfer acknowledgement starts unchecked beside the unknown-total consent (G11c).
+				...(bound.terms && { requiresTerms: true, acceptTerms: false }),
+				wording: bound,
+				blockers,
+				...(line && { access: { state: line.state, text: line.text } }),
+				...videoPreview(resolved, live.draft.referenceVideo !== undefined),
+			};
 		});
 	}
 
@@ -317,7 +316,7 @@ export async function createDerivedVideoQueue(
 					resolveDerivedVideo(live, rows)?.row.contract !== row.contract
 				)
 					return stale;
-				const current = terms(resolved, evidence, pricing, time);
+				const current = terms(resolved, evidence, pricing);
 				if (
 					!context.saved ||
 					revision !== context.saved.revision ||
@@ -367,7 +366,11 @@ export async function createDerivedVideoQueue(
 								});
 				await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,video_terms,business_id,save_seconds,contract)
 						VALUES(${id},${binding},${provider},${context.saved.revision},${row.key.model},${row.key.operation},${JSON.stringify(current.quote)},${Number(live.acceptUnknown)},'submitting',${time},${time + videoClaimWindowMs},${JSON.stringify(statements(current.jobWording))},${business},${save},${contract})`);
-				return { key: context.saved.key, storage: prompts && (await readPromptStorageIn(tx)) };
+				return {
+					key: context.saved.key,
+					storage: prompts && (await readPromptStorageIn(tx)),
+					quoteExpiry: reviewPriceExpiry(current.quote),
+				};
 			})
 			// The save is queued before the claim leaves admission, so shutdown drains it.
 			.then((result) => {

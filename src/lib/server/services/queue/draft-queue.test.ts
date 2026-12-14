@@ -2,9 +2,13 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import type { RequestEvent } from "@sveltejs/kit";
 import { sql } from "drizzle-orm";
+import poyo from "../../../../../pricing/v1/poyo.json";
+import poyoBasis from "../../../../../pricing/v1/poyo-basis.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import { h3MaxOperation, seedanceKeyframeOperations } from "../../../shared/media-catalog/registry";
+import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
+import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import { claimDraftMember, draftMembers } from "../../db/draft-batch";
 import { type Installation, openInstallation } from "../../db/installation";
@@ -166,6 +170,108 @@ test("independent text video Reviews join once each, including racing replay", a
 			file_dispatch_place: 0,
 		}),
 	);
+});
+
+test.each([
+	["h3-max", "Review"],
+	["h3-max", "cleaning read"],
+	["h3-max", "Queue"],
+	["h3-max", "membership"],
+	["wan3.0-reference-to-video", "membership"],
+] as const)("%s linked price expires during %s", async (model, phase) => {
+	const known = model === "h3-max";
+	const operation = known ? "first-frame-to-video" : "reference-to-video";
+	const input = {
+		operationKey: { ...h3MaxOperation.key, model, operation },
+		draft: {
+			model,
+			operation,
+			prompt: "Clouds pass",
+			...(known
+				? {
+						frames: ["https://images.example.com/cloud.jpg"],
+						options: { resolution: "768p", duration: 5 },
+					}
+				: {
+						referenceVideo: "https://motion.example.org/cloud.mov",
+						options: {
+							resolution: "720p",
+							duration: 5,
+							aspect_ratio: "16:9",
+							audio: true,
+							seed: 0,
+						},
+					}),
+		},
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+		batch,
+	};
+	const expiry = Date.parse(poyo.confirmedAt) + pricingMaxAgeMs;
+	let time = expiry - 1;
+	let submitting = false;
+	const prepare = batches.prepare;
+	batches.prepare = (...args) => {
+		const plan = prepare(...args);
+		// Expire while the transaction writes the member after preparing the batch.
+		if (phase === "membership")
+			queueMicrotask(() => {
+				time = expiry;
+			});
+		return plan;
+	};
+	let loaded = false;
+	const installation: Installation = {
+		...db,
+		use: (work) =>
+			db.use(async (tx) => {
+				// Composer Review waits for the serialized cleaning read after loading prices.
+				if (loaded && phase === "cleaning read") time = expiry;
+				return work(tx);
+			}),
+	};
+	studio.derivedVideoQueue = await createDerivedVideoQueue(
+		installation,
+		createVideoAccess(db, providerStore(db)),
+		jobs.dispatchVideo,
+		{
+			now: () => time,
+			drafts: { batches, runtime: "runtime" },
+			feeds: async () => {
+				loaded = true;
+				if (phase === (submitting ? "Queue" : "Review")) time = expiry;
+				return { poyo: decodePoyoPricingFeed(poyo), poyoBasis };
+			},
+		},
+	);
+	const offered = await request("review", input);
+	const expired = {
+		quote: { status: "unknown", reason: "expired-feed" },
+		requiresConsent: true,
+		acceptUnknown: false,
+	};
+	if (phase === "Review" || phase === "cleaning read") {
+		expect(offered).toMatchObject(expired);
+		return;
+	}
+	expect(offered.quote).toMatchObject(
+		known
+			? { status: "known", perRequest: "80" }
+			: { status: "unknown", advertisedSecondRate: { credits: "20" } },
+	);
+	submitting = true;
+	const click = {
+		...input,
+		token: offered.token,
+		acceptUnknown: !known,
+		batch: { ...batch, terms: offered.batch.terms, acceptUploadCost: false },
+	};
+	const answer = await request("submit", click, "session", 409);
+	expect(answer).toMatchObject({ error: "stale", review: { ...expired, batch: { position: 1 } } });
+	expect(await db.use((tx) => draftMembers(tx, offered.batch.terms.batch))).toEqual([]);
+	expect(await db.use((tx) => tx.all(sql`SELECT id FROM image_job`))).toEqual([]);
+	expect(posts).toHaveLength(0);
 });
 
 test("ordered URL video binds consent and batch, rejects stale revisions and permits exact replay", async () => {
