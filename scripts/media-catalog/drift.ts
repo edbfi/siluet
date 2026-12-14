@@ -25,22 +25,17 @@ import { firstFrameSourcePages } from "./first-frame-evidence";
 import { catalogDrift } from "./providers/poyo/catalog-drift";
 import { frameSourcePages } from "./providers/poyo/frame-sources";
 import { openApiDrift } from "./providers/poyo/openapi-drift";
+import { modelPageProblems } from "./providers/poyo/page-checks";
 import { repinCheck } from "./providers/poyo/repin";
-import {
-	evidenceSourcePages,
-	modelPageProblems,
-	poyoReviewedPages,
-} from "./providers/poyo/watched-pages";
-import {
-	klingGuideFindings,
-	statusProblem,
-	toapisWatchedPages,
-} from "./providers/toapis/watched-pages";
+import { evidenceSourcePages, poyoReviewedPages } from "./providers/poyo/watched-pages";
+import { klingGuideFindings, statusProblem } from "./providers/toapis/page-checks";
+import { toapisWatchedPages } from "./providers/toapis/watched-pages";
 import sourceRecord from "./sources/sources.json";
 import { videoMarkdownPublications } from "./video-markdown-publications";
 
-export { fetchMirror, headRevision } from "./drift/fetch";
-export { mirrorPath, readMirror } from "./drift/mirror";
+export { fetchMirror } from "./drift/fetch";
+export { readMirror } from "./drift/mirror";
+export { mirrorPath } from "./drift/pages";
 export { quoteProblems } from "./drift/quotes";
 export { type DriftResult, type Finding, renderReport, untrusted } from "./drift/report";
 export type {
@@ -54,6 +49,7 @@ export type {
 } from "./drift/sources";
 export { redirectText } from "./drift/sources";
 export { changedPaths } from "./providers/poyo/catalog-drift";
+export { headRevision } from "./providers/poyo/fetch-catalog";
 export { evidenceSourcePages, frameSourcePages, repinCheck };
 
 /** The baseline the repository records today. */
