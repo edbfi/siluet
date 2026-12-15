@@ -30,7 +30,6 @@ import { viewQueuedJob } from "./queued-job";
 import { loadSavedVideo, seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
 
-const build = process.env.SILUET_MP4_FIXTURE_BUILD;
 const model = "seedance-2-5";
 const mini = "seedance-2-mini";
 const prompt = "Change the background to a harbour at dawn.";
@@ -68,7 +67,6 @@ async function miniReferences(page: Page, origin: string) {
 }
 
 test("Standard and Mini offer optional AAC-LC and refuse malformed audio", async ({ page }) => {
-	test.skip(!!build, "Exercise the ordinary build.");
 	const directory = await createOwnerDirectory();
 	const fixture = startProviderFixtures();
 	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
@@ -237,7 +235,6 @@ for (const scenario of [
 	const audio = source === "aac";
 	const generateAudio = !audio && flashWidth !== 320;
 	test(`${journey} reaches verified Save and reopens offline`, async ({ page }) => {
-		test.skip(!!build && !flashWidth, "Exercise Standard on the ordinary build.");
 		test.setTimeout(120_000);
 		const root = await createOwnerDirectory();
 		const directory = join(root, "studio");
@@ -251,7 +248,7 @@ for (const scenario of [
 		try {
 			await writeReviewPricing(env.XDG_CACHE_HOME, 0);
 			await sourceClip(path, source);
-			server = await startStudio(directory, "0", false, env, build);
+			server = await startStudio(directory, "0", false, env);
 			const { origin, port } = server.origin;
 			await page.route(
 				(url) => url.origin !== origin,
@@ -598,7 +595,7 @@ for (const scenario of [
 			server = undefined;
 			await fixture.stop();
 			await checkRecords(directory, jobId, prepared.length);
-			server = await startStudio(directory, port, false, env, build);
+			server = await startStudio(directory, port, false, env);
 			await offlineOriginal(page, gallery, result);
 			expect(external).toEqual([]);
 			expect(server.diagnostics()).not.toMatch(privateData);
@@ -614,7 +611,6 @@ for (const scenario of [
 test("M3 MP4 uploads two Mini references in order, repeats the first and reopens offline", async ({
 	page,
 }) => {
-	test.skip(!!build, "The guarded build only exercises measured Flash edits.");
 	test.setTimeout(120_000);
 	const root = await createOwnerDirectory();
 	const directory = join(root, "studio");
@@ -636,7 +632,7 @@ test("M3 MP4 uploads two Mini references in order, repeats the first and reopens
 			],
 		});
 		await writeReviewPricing(env.XDG_CACHE_HOME, 0, undefined, {}, feed);
-		server = await startStudio(directory, "0", false, env, build);
+		server = await startStudio(directory, "0", false, env);
 		const { origin, port } = server.origin;
 		await page.route(
 			(url) => url.origin !== origin,
@@ -815,7 +811,7 @@ test("M3 MP4 uploads two Mini references in order, repeats the first and reopens
 		server = undefined;
 		await fixture.stop();
 		await checkRecords(directory, jobId, one.stage.size, two.stage.size);
-		server = await startStudio(directory, port, false, env, build);
+		server = await startStudio(directory, port, false, env);
 		await offlineOriginal(page, gallery, result);
 		expect(external).toEqual([]);
 		expect(server.diagnostics()).not.toMatch(privateData);
