@@ -22,7 +22,12 @@ type Submitted = { model: string; input: Record<string, unknown> };
  */
 async function withConnectedStudio(
 	page: Page,
-	run: (origin: string, submitted: Submitted[]) => Promise<void>,
+	run: (
+		origin: string,
+		submitted: Submitted[],
+		restartOffline: () => Promise<void>,
+	) => Promise<void>,
+	override?: (path: string) => Response | undefined,
 ) {
 	const directory = await createOwnerDirectory();
 	const cacheHome = await bundledPricingHome();
@@ -31,9 +36,10 @@ async function withConnectedStudio(
 	const fixture = startProviderFixtures(async (request, path) => {
 		if (path === "/poyo/submit" && request.method === "POST")
 			submitted.push(await request.clone().json());
-		return respond(request, path);
+		return override?.(path) ?? respond(request, path);
 	});
 	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
+	let offline = false;
 	try {
 		server = await startStudio(directory, "0", false, {
 			...fixture.env,
@@ -54,11 +60,22 @@ async function withConnectedStudio(
 		});
 		expect(connected.ok()).toBe(true);
 		await page.goto(`${origin}/image`);
-		await run(origin, submitted);
+		await run(origin, submitted, async () => {
+			if (!server) throw new Error("Missing studio");
+			const port = server.origin.port;
+			await server.stop();
+			server = undefined;
+			await fixture.stop();
+			offline = true;
+			server = await startStudio(directory, port, false, {
+				...fixture.env,
+				XDG_CACHE_HOME: cacheHome,
+			});
+		});
 		expect(outbound).toEqual([]);
 	} finally {
 		await server?.stop();
-		await fixture.stop();
+		if (!offline) await fixture.stop();
 		await rm(directory, { recursive: true, force: true });
 		await rm(cacheHome, { recursive: true, force: true });
 	}
@@ -358,4 +375,110 @@ test("gpt-image-2's composer: a valid custom size disables 1K and resets it to 2
 		await resolution.selectOption("4K");
 		await expect(resolution).toHaveValue("4K");
 	});
+});
+
+test("Recraft raster colors survive Run again and Standard saves a WebP for offline reopen", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	page.setDefaultTimeout(10_000);
+	const pixels = await sharp({
+		create: { width: 16, height: 16, channels: 3, background: "#ffcc33" },
+	})
+		.webp()
+		.toBuffer();
+	let reject = true;
+	await withConnectedStudio(
+		page,
+		async (origin, submitted, restartOffline) => {
+			const model = page.getByLabel("Model", { exact: true });
+			const palette = page.getByLabel("Preferred palette (optional)", { exact: true });
+			const background = page.getByLabel("Preferred background (optional)", { exact: true });
+			const review = page.getByRole("region", { name: "Review request" });
+			const open = review.getByRole("button", { name: "Review request", exact: true });
+			const prompt = "A paper lantern";
+			const submit = async () => {
+				await open.click();
+				const confirm = review.getByLabel(d4Acknowledgement("both"), { exact: true });
+				const queue = review.getByRole("button", { name: "Queue 1 request" });
+				await expect(confirm).not.toBeChecked();
+				await expect(queue).toBeDisabled();
+				await confirm.check();
+				await queue.click();
+				await expect(review.getByRole("link", { name: "View job" })).toBeVisible();
+				await palette.fill("#001122,#ffcc33,#ffcc33");
+				await expect(review).toContainText("Starts a new batch.");
+				await palette.fill("#ffcc33,#001122,#ffcc33");
+				await background.fill("#a0b1c2");
+				await expect(review).toContainText("Adds job 2 to this batch.");
+				await viewQueuedJob(page);
+			};
+			await model.selectOption("poyo:recraft-v4.1");
+			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+			await palette.fill("#ffcc33,,#ffaa22");
+			await expect(page.getByText("Enter color 2 as #RRGGBB.")).toBeVisible();
+			await background.fill("#00ffff");
+			await model.selectOption("poyo:mai-image-2.7");
+			await expect(palette).toHaveCount(0);
+			await expect(background).toHaveCount(0);
+			const expected: Submitted[] = [];
+			for (const [id, rate] of [
+				["recraft-v4.1-pro", "42"],
+				["recraft-v4.1-flash", "1.4"],
+				["recraft-v4.1", "7"],
+			]) {
+				await model.selectOption(`poyo:${id}`);
+				await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+				await expect(palette).toHaveValue("");
+				await expect(background).toHaveValue("");
+				await expect(review).not.toContainText("Colors are preferences");
+				await palette.fill(" #FFCc33 , #001122, #ffcc33 ");
+				await background.fill("#A0B1c2");
+				await expect(review).toContainText("#ffcc33,#001122,#ffcc33");
+				await expect(review).toContainText("#a0b1c2");
+				await expect(review).toContainText("Colors are preferences");
+				await expect(review).toContainText("Standard (recraft-v4.1) is verified offline");
+				await expect(review).toContainText(`Estimated ${rate} Poyo.ai credits`);
+				await submit();
+				expected.push({
+					model: id,
+					input: {
+						prompt,
+						size: "1:1",
+						colors: [
+							{ r: 255, g: 204, b: 51 },
+							{ r: 0, g: 17, b: 34 },
+							{ r: 255, g: 204, b: 51 },
+						],
+						background_color: { r: 160, g: 177, b: 194 },
+					},
+				});
+				expect(submitted).toEqual(expected);
+				await page.getByRole("link", { name: "Run again", exact: true }).click();
+				await expect(model).toHaveValue(`poyo:${id}`);
+				await expect(palette).toHaveValue("#ffcc33,#001122,#ffcc33");
+				await expect(background).toHaveValue("#a0b1c2");
+				await expect(open).toBeVisible();
+			}
+			reject = false;
+			await submit();
+			expect(submitted).toEqual([...expected, expected.at(-1)]);
+			const saved = page.getByRole("link", { name: "Open saved image", exact: true });
+			await expect(saved).toBeVisible({ timeout: 20000 });
+			const href = await saved.getAttribute("href");
+			if (!href) throw new Error("Missing saved image");
+			await restartOffline();
+			await page.goto(origin + href);
+			await expect(page.getByText("WebP · ")).toBeVisible();
+			const media = await ownerRequest(page).get(`${origin}${href}/media`);
+			expect(media.headers()["content-type"]).toBe("image/webp");
+			expect(await media.body()).toEqual(pixels);
+		},
+		(path) => {
+			if (path === "/poyo/submit" && reject)
+				return Response.json({ code: 400, error: { type: "validation_error" } }, { status: 400 });
+			if (path === "/media/image")
+				return new Response(new Uint8Array(pixels), { headers: { "content-type": "image/webp" } });
+		},
+	);
 });

@@ -21,6 +21,7 @@ export type DerivedOption = {
 		| "free-text"
 		| "prose"
 		| "count"
+		| "color"
 		| "construct"
 		| "rule";
 	/** The domain both sources accept; for free text, the documented length. */

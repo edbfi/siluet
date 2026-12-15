@@ -1,4 +1,5 @@
 import { heldTiers } from "../../../../src/lib/server/providers/poyo/catalog/image/tiers";
+import { recraftRasterModels } from "../../../../src/lib/shared/image-studio/recraft-colors";
 import { canonicalJson } from "../../../../src/lib/shared/media-catalog/canonical";
 import { offeredFormats } from "../../../../src/lib/shared/media-catalog/formats";
 import type { ValueMatch } from "../../../../src/lib/shared/media-catalog/queue-row";
@@ -253,7 +254,12 @@ export function deriveOptions(schemas: BoundSchemas) {
 		const resolved = effectiveDefault(schemaSources, field);
 		const option: DerivedOption = {
 			field,
-			kind,
+			kind:
+				kind === "rule" &&
+				recraftRasterModels.includes(model) &&
+				(field === "colors" || field === "background_color")
+					? "color"
+					: kind,
 			domain,
 			default:
 				resolved.state === "resolved"

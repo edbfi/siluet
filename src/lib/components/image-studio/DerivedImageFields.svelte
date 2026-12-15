@@ -264,7 +264,7 @@ function chooseImages(wire: string, details: { value: string; valueAsNumber: num
 // Text keeps its whitespace. Numeric fields are checked as whole numbers.
 function enter(field: QueueField, text: string) {
 	const { [field.wire]: _previous, ...rest } = draft.options;
-	const isText = field.kind === "free-text";
+	const isText = field.kind === "free-text" || field.kind === "color";
 	const value = isText ? text : text.trim();
 	if (value === "" && field.optional && !isText) return apply(field, undefined);
 	draft.options =
@@ -537,7 +537,7 @@ function enter(field: QueueField, text: string) {
 			{:else}
 				{@const fieldId = `${id}-${field.wire}`}
 				{@const error = errors[field.wire]}
-				{@const isText = field.kind === "free-text"}
+				{@const isText = field.kind === "free-text" || field.kind === "color"}
 				<div class={[requestField, requestLabel, isText && css({ gridColumn: "1 / -1" })]}>
 					<label for={fieldId}
 						>{sentence(fieldLabel(field.wire))}{field.optional ? " (optional)" : ""}</label

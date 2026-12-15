@@ -55,6 +55,12 @@
 			"queue": "one reviewed image request with the exact optional metadata.negative_prompt and no correlation ID or resubmission",
 			"optionCoverage": "partial"
 		},
+		"poyo-recraft-colors": {
+			"addedSinceBaseline": true,
+			"review": "Recraft V4.1 text-to-image with an optional RGB palette and preferred background, closed-absent D4 acknowledgement and color caveat",
+			"queue": "one reviewed generation with the chosen RGB objects and one WebP output",
+			"optionCoverage": "partial"
+		},
 		"toapis-seedream-prompt-optimization": {
 			"addedSinceBaseline": true,
 			"review": "Seedream 4.5 text-to-image with optional Standard prompt optimization and the model page",
@@ -1365,7 +1371,7 @@
 					"d4": "declared"
 				},
 				{
-					"ids": ["recraft-v4.1", "recraft-v4.1-flash", "recraft-v4.1-pro"],
+					"ids": ["recraft-v4.1"],
 					"media": "image",
 					"route": "POST /api/generate/submit",
 					"operations": ["text-to-image"],
@@ -1373,7 +1379,19 @@
 					"sources": ["catalog"],
 					"catalogCategory": "image",
 					"d4": "closed-absent",
-					"variant": "No docs page or OpenAPI spec at ec73207. 31c3c39 adds both; the OpenAPI input is projected, and the docs page is not reviewed yet."
+					"support": { "text-to-image": "poyo-recraft-colors" },
+					"variant": "G6 binds the preferred palette and background to the raster model’s catalog and OpenAPI inputs. Each request returns one WebP."
+				},
+				{
+					"ids": ["recraft-v4.1-flash", "recraft-v4.1-pro"],
+					"media": "image",
+					"route": "POST /api/generate/submit",
+					"operations": ["text-to-image"],
+					"contract": "documented",
+					"sources": ["catalog"],
+					"catalogCategory": "image",
+					"d4": "closed-absent",
+					"variant": "G6 binds the preferred palette and background to the raster model’s catalog and OpenAPI inputs. Each request returns one WebP."
 				},
 				{
 					"ids": ["recraft-v4.1-pro-vector", "recraft-v4.1-vector"],

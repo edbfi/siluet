@@ -168,7 +168,8 @@ test("the tag-blocking count matches the ledger", () => {
 	// HappyHorse also verifies its image-reference action.
 	// H3 Standard and Kling v3 verify both public frame modes.
 	// Layerize adds one verified Poyo.ai key.
-	expect(shipped).toHaveLength(52);
+	// Standard Recraft qualifies the palette and background color classes.
+	expect(shipped).toHaveLength(53);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -809,6 +810,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// options and its count item leave (−6). T6 queues five more reference keys (−20), and T7 four (−12).
 	expect(uncovered(result.items).pending).toBe(
 		1974 -
+			6 - // Two color fields per Recraft raster key.
 			6 -
 			7 -
 			124 -
@@ -922,6 +924,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
+			6 - // Two color fields per Recraft raster key.
 			2 +
 			2 -
 			7 -
@@ -2822,10 +2825,10 @@ test("the release count increases when either G6b registration is removed", () =
 	// G14c qualifies five text cells (envelope −5).
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1553,
+		pending: 1547,
 		envelope: 175,
 		withoutPath: 694,
-		total: 2422,
+		total: 2416,
 	});
 	// Of 749 keys, 312 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -2924,8 +2927,9 @@ test("the release count increases when either G6b registration is removed", () =
 	// Kling frames move from A to D. Three also omit metadata (C).
 	// Layerize moves from A to C because caps 16–100 remain held.
 	// Image Translator leaves A without new input or output holds.
-	expect(result.tagBlocking).toBe(605);
-	expect(result.blocking).toEqual({ A: 373, B: 11, "B-local": 0, C: 111, D: 110, E: 0 });
+	// G6 Recraft qualifies anyOf and nested object on Poyo.ai images.
+	expect(result.tagBlocking).toBe(603);
+	expect(result.blocking).toEqual({ A: 373, B: 9, "B-local": 0, C: 111, D: 110, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -3016,9 +3020,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 175,
-		pending: 1558,
+		pending: 1552,
 		withoutPath: 694,
-		total: 2427,
+		total: 2421,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3805,9 +3809,7 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 				.sort(),
 		).toEqual(
 			[
-				"Poyo.ai image: anyOf",
 				"Poyo.ai image: elements",
-				"Poyo.ai image: nested object",
 				"Poyo.ai image: oneOf",
 				"Poyo.ai video: elements",
 				"Poyo.ai video: frames beside references",
@@ -4312,7 +4314,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 52, contract-covered 260, pending 338, unsupported 20, unknown 79.",
+		"Keys: verified 53, contract-covered 259, pending 338, unsupported 20, unknown 79.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4370,7 +4372,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3354 (Poyo.ai 2155, ToAPIs 1199); verified 229, contract-covered 1120, pending 1390, unsupported 0, unknown 615.",
+		"3354 (Poyo.ai 2155, ToAPIs 1199); verified 231, contract-covered 1124, pending 1384, unsupported 0, unknown 615.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -5199,4 +5201,30 @@ test("Poyo.ai Midjourney counts input choices only on modes that accept them", (
 		const fields = choices(model, operation);
 		expect(inputs.filter((field) => fields.includes(field))).toEqual([...wires]);
 	}
+});
+
+test("G6 qualifies only the two Recraft color fields on Standard", () => {
+	for (const model of ["recraft-v4.1", "recraft-v4.1-pro", "recraft-v4.1-flash"]) {
+		const options = result.items.filter(
+			(i) => i.provider === "poyo" && i.model === model && i.option,
+		);
+		expect(options).toHaveLength(4);
+		for (const item of options)
+			expect(item.state).toBe(
+				model === "recraft-v4.1" && ["colors", "background_color"].includes(item.option ?? "")
+					? "verified"
+					: "contract-covered",
+			);
+	}
+	for (const model of ["recraft-v4.1-vector", "recraft-v4.1-pro-vector"])
+		expect(
+			result.items
+				.filter(
+					(i) =>
+						i.provider === "poyo" &&
+						i.model === model &&
+						["colors", "background_color"].includes(i.option ?? ""),
+				)
+				.map((i) => i.state),
+		).toEqual(["pending", "pending"]);
 });

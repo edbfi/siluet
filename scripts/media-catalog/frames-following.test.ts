@@ -192,8 +192,9 @@ describe("T5: the input-following rows without a ratio", () => {
 		// (`10d0ca07…` before).
 		// Tabulating field descriptors changes only the encoded bytes (`35ca8fdc…` before).
 		// ecfa180 updates the file’s revision and date; image rows and contract digests stand.
+		// G6 adds the preferred palette and background to the three Recraft raster rows.
 		expect(createHash("sha256").update(readFileSync(queuePath)).digest("hex")).toBe(
-			"4638c550faf0416e1aa7b44b78f73abd9ca804e1ec03eb3281a7484bbbe2bdfe",
+			"a378d86feb9e4b11751c93db3e2889186f11a23608a1dbd55352b26492426604",
 		);
 	});
 });

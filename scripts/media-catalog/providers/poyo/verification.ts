@@ -108,14 +108,17 @@ export function staleBindings(
 		...explicit
 			.filter((record) => !frameRecordBinds(record, true, rows, pages))
 			.map((record) => `${record.model} ${record.operations.join(", ")} (ratio note)`),
-		...rules
-			.filter(
-				(rule) =>
+		// A sibling (including an unqualified vector ID) can retain the old hash.
+		// Report the first changed model for each stale rule.
+		...rules.flatMap((rule) => {
+			const changed = (rule.models ?? [rule.model]).find(
+				(model) =>
 					!rows.some(
-						(row) => (rule.source === "catalog" ? row.catalog : row.rest) === rule.schemaSha256,
+						(row) => row.model === model && digestOf(row, rule.source) === rule.schemaSha256,
 					),
-			)
-			.map((rule) => `${rule.model} ${rule.field ?? "input"} (${rule.source} rule)`),
+			);
+			return changed ? [`${changed} ${rule.field ?? "input"} (${rule.source} rule)`] : [];
+		}),
 	];
 }
 
@@ -167,6 +170,11 @@ export function crossCheck(
 		}
 		for (const [field, choice] of Object.entries(offered)) {
 			const domain = narrowed(field);
+			const color = row.options.some((option) => option.field === field && option.kind === "color");
+			const offersColor = "rgb" in choice;
+			if (color !== offersColor)
+				throw new Error(`${key.model} ${field} differs from its reviewed RGB control.`);
+			if (offersColor) continue;
 			const outside =
 				"values" in choice
 					? choice.values.filter((value) => !domain.values?.includes(value as Json))

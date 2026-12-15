@@ -2,6 +2,7 @@ import { imagesField } from "../media-catalog/image-counts";
 import type { ComposerRow } from "../media-catalog/queue-row";
 import type { DerivedDraft } from "./derived";
 import { slotPlaceholder } from "./file-edit";
+import { colorInput } from "./recraft-colors";
 
 export const poyoImageUrl = "https://api.poyo.ai/api/generate/submit";
 
@@ -26,7 +27,10 @@ export function buildPoyoDerivedTemplate(row: ComposerRow, draft: DerivedDraft) 
 	const options = Object.fromEntries(
 		row.fields
 			.filter((field) => field !== images && Object.hasOwn(draft.options, field.wire))
-			.map((field) => [field.wire, draft.options[field.wire]]),
+			.map(({ wire, kind }) => [
+				wire,
+				kind === "color" ? colorInput(wire, draft.options[wire] as string) : draft.options[wire],
+			]),
 	);
 	if (row.key.operation === "image-translation" && options.source_language === "auto")
 		delete options.source_language;

@@ -378,6 +378,7 @@ const active = $derived.by(() => {
 		const sources = derivedRow.references ? (editSources() ?? []) : [];
 		return {
 			entry: { key: derivedRow.key },
+			derivedTemplate: request,
 			review: createImageReview(
 				{
 					provider: derivedRow.key.provider,
@@ -547,6 +548,7 @@ $effect(() => {
 							: derivedConnected}
 						entry={active?.entry ?? null}
 						review={active?.review ?? null}
+						derivedTemplate={active?.derivedTemplate}
 						draft={derivedDraft ?? composer.request}
 						referenceLabels={editSlots().map((slot) => referenceLabel(slot.identity))}
 						{duplicateWarning}

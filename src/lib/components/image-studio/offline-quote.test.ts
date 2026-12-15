@@ -33,7 +33,8 @@ test("the browser's offline quote equals the server's for a row whose billed fie
 	};
 	const draft = createDerivedDraft(row, "A lighthouse at dusk");
 	expect(draft.options).not.toHaveProperty("quality");
-	const browser = derivedOfflineQuote(feeds, row, draft, now);
+	const request = buildPoyoDerivedTemplate(row, draft);
+	const browser = derivedOfflineQuote(feeds, row, request, now);
 	const { derivedTerms } = reviewBinding(() => "digest", editDisclosure);
 	const live = {
 		derived: true,
@@ -47,14 +48,7 @@ test("the browser's offline quote equals the server's for a row whose billed fie
 		// The server binds the row's digest, which the browser's row leaves out.
 		row: { ...row, contract: "0".repeat(64) },
 	} as const;
-	const server = derivedTerms(
-		live,
-		buildPoyoDerivedTemplate(row, draft),
-		{} as never,
-		feeds,
-		1,
-		now,
-	);
+	const server = derivedTerms(live, request, {} as never, feeds, 1, now);
 	// 2K, the largest tier (G16), at low quality, one image: 12 credits in the pinned price table.
 	expect(browser).toMatchObject({ status: "known", perRequest: "12" });
 	expect(server.quote).toEqual(browser);
@@ -79,20 +73,21 @@ test("an Ideogram v4.6 edit's guides change nothing, and auto at high quotes at 
 		kind: "url" as const,
 		url: `https://media.example.com/guide-${index}.png`,
 	}));
-	const draft = (quality: string, withGuides: boolean) => ({
-		...createDerivedDraft(row, "Match the guides' palette"),
-		options: { ...createDerivedDraft(row).options, size: "auto", quality },
-		references: source,
-		guides: withGuides ? guides : [],
-	});
-	expect(derivedOfflineQuote(feeds, row, draft("medium", true), at)).toEqual(
-		derivedOfflineQuote(feeds, row, draft("medium", false), at),
+	const template = (quality: string, withGuides: boolean) =>
+		buildPoyoDerivedTemplate(row, {
+			...createDerivedDraft(row, "Match the guides' palette"),
+			options: { ...createDerivedDraft(row).options, size: "auto", quality },
+			references: source,
+			guides: withGuides ? guides : [],
+		});
+	expect(derivedOfflineQuote(feeds, row, template("medium", true), at)).toEqual(
+		derivedOfflineQuote(feeds, row, template("medium", false), at),
 	);
-	expect(derivedOfflineQuote(feeds, row, draft("high", true), at)).toMatchObject({
+	expect(derivedOfflineQuote(feeds, row, template("high", true), at)).toMatchObject({
 		status: "maximum",
 		perRequest: "120",
 	});
-	expect(derivedOfflineQuote(feeds, row, draft("very_low", true), at)).toMatchObject({
+	expect(derivedOfflineQuote(feeds, row, template("very_low", true), at)).toMatchObject({
 		status: "known",
 		perRequest: "1.6",
 	});

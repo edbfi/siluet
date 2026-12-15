@@ -44,10 +44,10 @@ export function wirePrompt(body: Body) {
 
 /**
  * The non-media option kinds a saved draft keeps: a catalog enum (sizes and ratios included,
- * custom ones too), a switch, a whole number such as a seed or the output count `n`, and a finite
- * number. Any other kind, such as a media slot, is left out.
+ * custom ones too), a color or palette, a switch, a whole number such as a seed or the output count `n`,
+ * and a finite number. Any other kind, such as a media slot, is left out.
  */
-const optionKinds: ReadonlySet<string> = new Set(["enum", "boolean", "integer", "number"]);
+const optionKinds: ReadonlySet<string> = new Set(["enum", "boolean", "integer", "number", "color"]);
 
 /**
  * A derived row's snapshot: each value the row declares as an option or free text, by wire name.
