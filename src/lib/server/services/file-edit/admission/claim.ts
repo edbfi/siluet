@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { isKlingImageEdit } from "../../../../shared/gallery/kling-image-set";
 import { localReferenceLimit } from "../../../../shared/image-studio/references";
 import { reviewPriceExpiry } from "../../../../shared/image-studio/review-price";
 import { seedreamRoutes } from "../../../../shared/media-catalog/registry";
@@ -114,7 +115,9 @@ export function createFileClaim(
 					: miniFrameShapeAnswer(modes[0])
 				: shapeRefusal(live, modes, plan.references, plan.key);
 			if (badShape) {
-				refused = badShape;
+				// New Kling edits cannot sign an out-of-bounds stage. An unused signature
+				// for those same bytes predates the limits and needs a fresh Review.
+				refused = isKlingImageEdit(plan.key) ? stale() : badShape;
 				return false;
 			}
 			// A frame video re-reads its access record, blockers and shape before the terms.

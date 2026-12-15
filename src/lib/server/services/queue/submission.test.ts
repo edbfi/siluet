@@ -2284,6 +2284,32 @@ describe("derived URL edits", () => {
 		});
 	});
 
+	test("Kling 4.0 link edits bind the reference limits and replay earlier claims", async () => {
+		const input = editInput("kling-4.0-image");
+		// Isolate the disclosure change by holding the contract digest fixed.
+		const previous = await editQueue({
+			rows: withRow(input.key.model, (row) => {
+				if (!row.references) throw new Error("Missing Kling references.");
+				const { file: _limits, ...references } = row.references;
+				return { ...row, references };
+			}),
+		});
+		const old = await previous.review("owner", input);
+		if (!("token" in old)) throw new Error("Expected a link Review.");
+		expect(old.wording.edit?.fileLimits).toBeUndefined();
+		const submit = { ...click(input, old.token), acknowledgeD4: true };
+		const current = await editQueue();
+		expect(await current.submit("owner", submit)).toMatchObject({
+			error: "stale",
+			review: { wording: { edit: { fileLimits: expect.any(Array) } } },
+		});
+		expect(sent).toHaveLength(0);
+		const claimed = await previous.submit("owner", submit);
+		expect(claimed).toHaveProperty("jobId");
+		expect(await current.submit("owner", submit)).toEqual(claimed);
+		expect(sent).toHaveLength(1);
+	});
+
 	test("a derived link edit Review follows its own manual re-pin and a claimed Review still replays", async () => {
 		const previous = await editQueue({ manualPins: {} });
 		const current = await editQueue();

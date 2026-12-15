@@ -240,7 +240,7 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 			: (verifiedSentence(row, schemaSentence, false) ??
 				(toapis ? toapisSamePath(row) : poyoSamePathSentence(schemaSentence)));
 	const gifPath = verifiedSentence(row, schemaSentence, true);
-	// ToAPIs pages and the Kling series (kling-4-0-image.md:49) bound each reference file.
+	// ToAPIs pages and Kling Image 4.0 (kling-4-0-image.md:49) bound each reference file.
 	const fileLimits = row.references?.file
 		? referenceFileStatements(row.references.file, toapis ? "ToAPIs" : "Poyo.ai")
 		: undefined;

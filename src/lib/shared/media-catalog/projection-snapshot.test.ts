@@ -101,7 +101,7 @@ test("the image queue rows keep today's values and property order", () => {
 	// Wan 2.7 Image and Pro add six size presets on text and edit.
 	const { publishedAt } = imageProjection;
 	expect(canonical({ publishedAt, revision: queueRevision, rows: queueRows })).toBe(
-		"30d1a7d12d848f15538de2ec3dd5ebddd1cc66a5727c2905c2f68cbee3d61011",
+		"732a5fae6648a83d9e00c0f24b16d76664ca38c0bdac68e18052b9e5877dc4a3",
 	);
 	// S2 adds a price binding to the two Flux 3 Klein rows, and S4–S7 an integer Images field to
 	// the six GPT, six Seedream, three Kling O and four Wan 2.7 rows, so their property order
@@ -112,7 +112,7 @@ test("the image queue rows keep today's values and property order", () => {
 	// 31c3c39 (`e8554c34…` before), and the shipped `expected` type (`3853287d…` before), then Nano
 	// Banana 3's two rows (`f88a284d…` before) and their transparent-JPEG combination (`139778fc…`
 	// before).
-	expect(order(queueRows)).toBe("da046a4e351b58eb79499d974aee9a184081fa06acb0f983baca8635cc869327");
+	expect(order(queueRows)).toBe("ab07fbc035f1d9470652f47d2b795489a3a423df707153a8f1db36ab734c4051");
 });
 
 test("Poyo.ai's picker rows keep today's values and property order, with their provider", () => {

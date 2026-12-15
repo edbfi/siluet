@@ -101,10 +101,10 @@ test("the image projection and its contract digests are byte-identical", () => {
 	// FLUX.1 Dev and Schnell add six size presets on text requests only.
 	// Wan 2.7 Image and Pro add six size presets on text and edit.
 	expect(file("../../src/lib/shared/media-catalog/poyo-queue.json")).toBe(
-		"5c504b08217178854b9d2538366f1ceb921024584e883d1d657952395a961629",
+		"d9683682e19116c3557a7842f18f3d8e315a45ffab870b9c46da5317dc7b1f71",
 	);
 	expect(file("../../src/lib/server/providers/poyo/image-contracts.json")).toBe(
-		"efe04a42defe7feec786f946473b0be85f46ebc811370fcd1ae548442b6b139c",
+		"957149e54a3d2bffd5e3e275f124eda11e42596d5e4499e821e5b120f08a538c",
 	);
 });
 

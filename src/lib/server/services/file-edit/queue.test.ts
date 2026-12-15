@@ -939,6 +939,99 @@ describe("derived file edits", () => {
 		}
 	});
 
+	test("Poyo Kling 4.0 edits check every prepared reference and keep the 10 MB upload cap", async () => {
+		const row = queueRowFor(keyOf("kling-4.0-image"));
+		if (!row) throw new Error("Missing Kling edit.");
+		const h = await harness();
+		try {
+			const first = await h.staged(1, crypto.randomUUID(), { width: 750, height: 300 });
+			for (const [width, height] of [
+				[299, 300],
+				[300, 299],
+				[751, 300],
+				[300, 751],
+			]) {
+				const last = await h.staged(2, h.scope.draft, { width, height });
+				expect(await h.api.review(h.scope, parse(body(row, [first, remote, last])))).toMatchObject({
+					error: "invalid",
+					position: 3,
+				});
+			}
+			const last = await h.staged(3, h.scope.draft, { width: 300, height: 750 });
+			const slots = [first, remote, last];
+			const review = await h.api.review(h.scope, parse(body(row, slots)));
+			if (!("token" in review)) throw new Error("Expected inclusive Kling bounds.");
+			expect(
+				await h.api.review(h.scope, parse(body(row, [{ ...last, size: 10_000_001 }]))),
+			).toMatchObject({
+				error: "limit",
+				limit: 10_000_000,
+			});
+			expect(h.uploads).toEqual([]);
+			expect(h.posts).toEqual([]);
+			const claim = await h.api.submit(h.scope, {
+				...click(row, slots, review),
+				acknowledgeD4: true,
+			});
+			if (!("jobId" in claim)) throw new Error("Expected a Kling edit claim.");
+			await h.settled(claim.jobId);
+			expect(h.uploads).toEqual([1, 2]);
+			expect(h.posts.map(({ body }) => body)).toEqual([
+				{
+					model: "kling-4.0-image",
+					input: {
+						prompt,
+						size: "1:1",
+						resolution: "8K",
+						n: 1,
+						enable_sequential: false,
+						image_urls: [
+							"https://files.poyo.ai/upload-1.png",
+							remote,
+							"https://files.poyo.ai/upload-2.png",
+						],
+					},
+				},
+			]);
+		} finally {
+			await h.close();
+		}
+	});
+
+	test.each([299, 300])(
+		"Poyo Kling 4.0 pre-limit Reviews at %i px go stale and earlier undersized claims replay",
+		async (width) => {
+			const row = queueRowFor(keyOf("kling-4.0-image"));
+			if (!row?.references) throw new Error("Missing Kling edit.");
+			const { file: _limits, ...references } = row.references;
+			const h = await harness();
+			const previous = await h.queue({
+				rows: withRow(row.key.model, (current) => ({ ...current, references })),
+				contracts: () => "d18f1e2871ec9c2711117fde4611f4d7aeed6a27a8a2c3bc7b76f1d48ff0c5d0",
+			});
+			try {
+				const slots = [remote, await h.staged(1, h.scope.draft, { width, height: 300 })];
+				const review = await previous.review(h.scope, parse(body(row, slots)));
+				if (!("token" in review)) throw new Error("Expected a pre-limit Review.");
+				const submit = { ...click(row, slots, review), acknowledgeD4: true };
+				expect(await h.api.submit(h.scope, submit)).toEqual({ error: "stale" });
+				expect(await imageJobStore(h.db).list()).toEqual([]);
+				expect(h.uploads).toEqual([]);
+				expect(h.posts).toEqual([]);
+				if (width === 300) return;
+				const claimed = await previous.submit(h.scope, submit);
+				if (!("jobId" in claimed)) throw new Error("Expected a pre-limit claim.");
+				await h.settled(claimed.jobId);
+				expect(await h.api.submit(h.scope, submit)).toEqual(claimed);
+				expect(h.uploads).toEqual([1]);
+				expect(h.posts).toHaveLength(1);
+			} finally {
+				await previous.close();
+				await h.close();
+			}
+		},
+	);
+
 	test("Review checks prepared dimensions before provider access and accepts Kling's inclusive bounds", async () => {
 		let accessChecks = 0;
 		const h = await harness({
