@@ -95,7 +95,9 @@ describe("credential actions", () => {
 				key: "candidate",
 			},
 		);
-		expect(await connectionPage(form.event)).toEqual({ toapis: { revision: 1, legacyJobs: 3 } });
+		const page = await connectionPage(form.event);
+		expect(page.toapis).toEqual({ revision: 1, legacyJobs: 3 });
+		expect(page.legacy?.title).toBe("3 jobs still need the legacy key.");
 		await actions.connect(form.event);
 		expect(form.calls).toEqual([
 			[
