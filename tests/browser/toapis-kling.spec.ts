@@ -126,6 +126,9 @@ test("ToAPIs kling-v3 queues one text-to-video task on its legacy reply and reop
 		await ratio("9:16").check();
 		await duration.selectOption("15");
 		await audio.check();
+		const cfg = page.getByLabel("Prompt adherence (optional)");
+		await expect(cfg).toHaveValue("");
+		await cfg.fill("0.6789");
 
 		// Intercept so Chromium exposes the composer identity for the signed Queue request.
 		await page.route("**/video/review", (route) => route.continue(), { times: 1 });
@@ -150,6 +153,7 @@ test("ToAPIs kling-v3 queues one text-to-video task on its legacy reply and reop
 			disable_nsfw: false,
 			model,
 			prompt,
+			metadata: { cfg_scale: 0.6789 },
 		};
 		// The page documents business-ID lookup, so Queue assigns Siluet's ID.
 		expect(reply.preview).toEqual({
@@ -157,6 +161,8 @@ test("ToAPIs kling-v3 queues one text-to-video task on its legacy reply and reop
 			client_business_id: "[Siluet assigns a correlation ID at Queue]",
 		});
 		const panel = page.getByRole("region", { name: "Review", exact: true });
+		await expect(panel.locator("pre")).not.toBeVisible();
+		await expect(panel).toContainText("Prompt adherence 0.6789.");
 		await expectVideoOutput(panel, `Mode ${body.mode} · ${body.aspect_ratio}`);
 		for (const sentence of [openAbsent, count, container, modes])
 			await expect(panel.getByText(sentence, { exact: false })).toBeVisible();
@@ -182,7 +188,14 @@ test("ToAPIs kling-v3 queues one text-to-video task on its legacy reply and reop
 				model,
 				operation: "text-to-video",
 				prompt: ` ${prompt} `,
-				options: { duration: 15, mode: "std", aspect_ratio: "9:16", audio: true, watermark: false },
+				options: {
+					duration: 15,
+					mode: "std",
+					aspect_ratio: "9:16",
+					audio: true,
+					watermark: false,
+					"metadata.cfg_scale": 0.6789,
+				},
 			},
 			operationKey: {
 				provider: "toapis",

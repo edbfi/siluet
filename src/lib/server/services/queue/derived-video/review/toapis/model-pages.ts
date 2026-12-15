@@ -8,6 +8,12 @@ export const h3MaxExpansionDisclosure =
 	"ToAPIs rewrites this model's prompt before generation (its default “balanced” expansion), and can reject the rewritten prompt even when yours passed review. Siluet does not change the expansion mode.";
 const hailuoDefaults =
 	"Siluet omits metadata. ToAPIs turns prompt optimization (prompt_optimizer) on by default and leaves fast_pretreatment and aigc_watermark off. The paid checks sent those defaults explicitly and omitted disable_nsfw.";
+const samplingNote =
+	"gemini-omni-flash-preview-official is the offline representative for Temperature and Top P. The paid check did not test these settings.";
+const adherenceNote =
+	"kling-v3 is the offline representative for Prompt adherence. The paid check did not test this setting.";
+const coveredNote =
+	"These settings are contract-covered and were not tested individually on this model.";
 const ownCheck = "Siluet tested this model only with one paid check of its file format.";
 /** A legacy Kling ID's own check settled its reply as well as its file format (rule 6). */
 const ownReplyCheck =
@@ -136,14 +142,18 @@ export const admittedText: Readonly<
 	"gemini-omni-flash-preview-official": {
 		page: `${toapisVideoPage}/gemini-omni-flash-preview-official/generation`,
 		title: "Gemini Omni Flash API reference",
+		outputNote: samplingNote,
 		representative: "happyhorse-1.1",
-		ownCheck,
+		shares: "acknowledgement and recovery",
+		ownCheck: "Siluet checked the file format with a paid text request on this model.",
 	},
 	"gemini-omni-1.1-flash-preview-official": {
 		page: `${toapisVideoPage}/gemini-omni-1.1-flash-preview-official/generation`,
 		title: "Gemini Omni 1.1 API reference",
+		outputNote: `${samplingNote} ${coveredNote}`,
 		representative: "happyhorse-1.1",
-		ownCheck,
+		shares: "acknowledgement and recovery",
+		ownCheck: "Siluet checked the file format with a paid text request on this model.",
 	},
 	// Wan 3.0's hedged acknowledgement and recovery, with an audio switch, on a tier and ratio wire
 	// (rule 5, batch 2).
@@ -163,6 +173,7 @@ export const admittedText: Readonly<
 	"kling-v3": {
 		page: `${toapisVideoPage}/kling-v3/generation`,
 		title: "Kling v3 API reference",
+		outputNote: adherenceNote,
 		representative: null,
 		verifiedFor:
 			"text-to-video with a Kling mode, the legacy Kling reply and request lookup, recovering the clip by Siluet's request ID",
@@ -171,8 +182,9 @@ export const admittedText: Readonly<
 	"kling-v2-6": {
 		page: `${toapisVideoPage}/kling-2-6/generation`,
 		title: "Kling v2.6 API reference",
+		outputNote: `${adherenceNote} ${coveredNote}`,
 		representative: "kling-v3",
-		ownCheck: ownReplyCheck,
+		ownCheck: "Siluet checked the reply and file format with a paid text request on this model.",
 		routing: klingModeNote,
 	},
 	"kling-3.0-turbo": {

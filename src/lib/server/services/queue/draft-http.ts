@@ -6,7 +6,6 @@ import { parseComposer } from "../file-edit/draft-review";
 /** Request.json() rounds before validation. Check only the submitted decimal options,
  * keeping the batch intact so even an invalid edit observes its revision. */
 export async function readDraft(request: Request, media: "image" | "video"): Promise<unknown> {
-	if (media === "video") return request.json().catch(() => null);
 	const raw = await request.text().catch(() => null);
 	if (raw === null) return null;
 	try {
@@ -16,7 +15,9 @@ export async function readDraft(request: Request, media: "image" | "video"): Pro
 			function (this: object, key, value, context?: { source?: string }) {
 				if (
 					typeof value === "number" &&
-					(key === "metadata.temperature" || key === "metadata.topP") &&
+					(key === "metadata.temperature" ||
+						key === "metadata.topP" ||
+						(media === "video" && key === "metadata.cfg_scale")) &&
 					decimalOption(context?.source ?? "") !== value
 				)
 					lossy.add(this);

@@ -65,8 +65,11 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 									? "[Prompt hidden]"
 									: redactPrompt(body.prompt),
 						}),
-						...(body.metadata && {
-							metadata: { negative_prompt: redactPrompt(body.metadata.negative_prompt) },
+						...(body.metadata?.negative_prompt !== undefined && {
+							metadata: {
+								...body.metadata,
+								negative_prompt: redactPrompt(body.metadata.negative_prompt),
+							},
 						}),
 						...(body.reference_images && {
 							reference_images: body.reference_images.map((_, i) => hiddenReference(i + 1)),

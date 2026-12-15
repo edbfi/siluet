@@ -177,6 +177,7 @@ for (const [model, operation, ratio, mode, frames] of [
 				magi && frames.length ? 1 : 0,
 			);
 
+			if (kling) await page.getByLabel("Prompt adherence (optional)").fill("0.6789");
 			const reviewing = page.waitForResponse("**/video/review");
 			await reviewButton.click();
 			const review = await reviewing;
@@ -199,7 +200,7 @@ for (const [model, operation, ratio, mode, frames] of [
 					model,
 					operation,
 					prompt: ` ${prompt} `,
-					options,
+					options: kling ? { ...options, "metadata.cfg_scale": 0.6789 } : options,
 					...(frames.length && { frames }),
 				},
 				count: 1,
@@ -284,9 +285,19 @@ for (const [model, operation, ratio, mode, frames] of [
 				);
 				if (magi) await expect(panel).toContainText(matchStart);
 			}
+			if (kling) {
+				await expect(panel.locator("pre")).not.toBeVisible();
+				await expect(panel).toContainText("Prompt adherence 0.6789.");
+			}
 			const roles = frames.map((url, i) => ({ url, role: i === 0 ? "first_frame" : "last_frame" }));
 			const outgoing = !magi
-				? { model, prompt, ...options, disable_nsfw: false }
+				? {
+						model,
+						prompt,
+						...options,
+						disable_nsfw: false,
+						...(kling && { metadata: { cfg_scale: 0.6789 } }),
+					}
 				: {
 						model,
 						prompt,

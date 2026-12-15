@@ -2,6 +2,15 @@ import { operationRoles } from "../../frame-roles";
 import { klingFrameKeys, klingFrameRoute } from "../../legacy-kling-frames";
 import type { VideoComposerRow } from "../../queue-row";
 
+export const adherence = {
+	wire: "metadata.cfg_scale",
+	kind: "number",
+	min: 0,
+	max: 1,
+	optional: true,
+	omitted: "default 0.5",
+} as const;
+
 export const klingFrameComposers = klingFrameKeys.map(([model, operation]) => {
 	const turbo = model === "kling-3.0-turbo";
 	const wire = turbo ? "resolution" : "mode";
@@ -20,6 +29,7 @@ export const klingFrameComposers = klingFrameKeys.map(([model, operation]) => {
 				? [{ wire: "audio", kind: "boolean", preselect: false } as const]
 				: []),
 			{ wire: "watermark", kind: "boolean", preselect: false },
+			...(turbo ? [] : [adherence]),
 		],
 		frames: operationRoles[operation].map((role) => ({ role })),
 		following: true,

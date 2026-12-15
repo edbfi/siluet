@@ -1,4 +1,4 @@
-// Rule 3: descriptor fixtures for both Gemini Omni Official text rows, contract-covered beside the
+// Rule 3: both Gemini Omni Official text rows share acknowledgement and recovery with the
 // verified happyhorse-1.1: uncorrelated recovery (decision 2), a `video` acknowledgement with a
 // matching `task_id`, a count the page states and open-absent D4. Each ID's acknowledgement and
 // completion are its own redacted paid-check responses; only the result link is replaced by a
@@ -31,6 +31,7 @@ import {
 	uncorrelatedDisclosure,
 	unstatedCountDisclosure,
 } from "./derived-video/review/toapis/disclosures";
+import { reviewSigner } from "./review-signature";
 
 const credential = "fixture-omni-key";
 const endpoint = "https://api.toapis.com/v1/videos/generations";
@@ -257,17 +258,20 @@ test.each([omni, omni11])(
 		};
 		expect(reviewed.preview as Record<string, unknown>).toEqual(body);
 		expect(reviewed.wording).toMatchObject({
-			samePath: `Same request path as verified happyhorse-1.1 on ToAPIs. Options from ToAPIs’ API reference read 2026-12-09 (${pages[target].sha256}). Siluet ran its check on toapis.com. New requests go to api.toapis.com. Siluet tested this model only with one paid check of its file format.`,
+			samePath: `Same acknowledgement and recovery as verified happyhorse-1.1 on ToAPIs. Options from ToAPIs’ API reference read 2026-12-09 (${pages[target].sha256}). Siluet ran its check on toapis.com. New requests go to api.toapis.com. Siluet checked the file format with a paid text request on this model.`,
 			routing: uncorrelatedDisclosure,
 			d4: [d4Disclosure("toapis")],
 			// The page states one output, so no count disclosure.
-			output,
+			scalarOptions: ["Temperature omitted (default unknown).", "Top P omitted (default unknown)."],
 			evidence: {
 				url: `https://docs.toapis.com/docs/en/api-reference/videos/${pages[target].path}/generation`,
 				date: "2026-12-09",
 				title: pages[target].title,
 			},
 		});
+		expect(reviewed.wording.output).toContain(output);
+		expect(reviewed.wording.output).toContain(`${omni} is the offline representative`);
+		expect(reviewed.wording.output.includes("contract-covered")).toBe(target === omni11);
 		expect(reviewed.wording.output).not.toContain(unstatedCountDisclosure);
 		expect(reviewed.wording.save).toMatch(/H\.264\/AAC MP4 files up to 10 seconds.*1 second/);
 		expect(reviewed).toMatchObject({
@@ -289,7 +293,11 @@ test.each([omni, omni11])(
 			container: "checked",
 		});
 		expect(JSON.parse(job?.video_terms ?? "[]")).toEqual(
-			expect.arrayContaining([d4Disclosure("toapis"), uncorrelatedDisclosure, output]),
+			expect.arrayContaining([
+				d4Disclosure("toapis"),
+				uncorrelatedDisclosure,
+				reviewed.wording.output,
+			]),
 		);
 		status = () => finished();
 		now += 10_000;
@@ -353,7 +361,7 @@ test.each([
 	[omni, "1:1", { aspect_ratio: "1:1" }],
 	[omni, "a resolution", { resolution: "720p" }],
 	[omni, "metadata", { metadata: { temperature: 1 } }],
-	[omni, "a temperature", { "metadata.temperature": 1 }],
+	[omni, "a string temperature", { "metadata.temperature": "1" }],
 	[omni, "a seed", { seed: 7 }],
 	[omni, "reference images", { image_urls: ["https://example.com/a.jpg"] }],
 	[omni11, "4K at 16:9", { resolution: "4K" }],
@@ -445,5 +453,211 @@ test("a stale container note leaves each Gemini row Review-only", async () => {
 		await runtime.close();
 		runtime = undefined;
 	}
+	expect(requests).toEqual([]);
+});
+
+// D2 for the uncorrelated number path. The historical MP4 record supplies
+// responses only. Its paid request did not exercise the sampling fields.
+const fractions = { temperature: 1.2345, topP: 0.6789 };
+const sampling = textRequest(omni, {
+	...starts[omni],
+	"metadata.temperature": fractions.temperature,
+	"metadata.topP": fractions.topP,
+});
+async function sampleOnce() {
+	const api = await queueOnce(sampling);
+	expect(posts).toEqual([
+		{
+			model: omni,
+			prompt,
+			...starts[omni],
+			resolution: "720p",
+			disable_nsfw: false,
+			metadata: fractions,
+		},
+	]);
+	return api;
+}
+
+test("Flash sends the signed fractions once and saves without persisting the settings in Jobs", async () => {
+	const api = await sampleOnce();
+	expect(api.reviewed.preview as Record<string, unknown>).toEqual(posts[0]);
+	expect(api.reviewed.wording.scalarOptions).toEqual(["Temperature 1.2345.", "Top P 0.6789."]);
+	expect((await jobRow(api.id))?.video_terms).not.toMatch(/1\.2345|0\.6789/);
+	status = () => finished();
+	now += 10000;
+	await api.jobs.refresh(api.id);
+	await settle(api);
+	expect((await api.jobs.list())[0]).toMatchObject({ state: "completed", library: "saved" });
+	expect(transfers).toBe(1);
+});
+
+test("Flash confirms a filtering refusal without retry", async () => {
+	submit = () =>
+		Response.json(
+			{
+				error: {
+					code: "invalid_request",
+					type: "invalid_request_error",
+					param: "disable_nsfw",
+					message: "Unknown parameter",
+				},
+			},
+			{ status: 400 },
+		);
+	const api = await sampleOnce();
+	expect((await api.jobs.list())[0]).toMatchObject({ state: "rejected" });
+	expect(await api.queue.submit("owner", api.click)).toEqual({ jobId: api.id });
+	expect(posts).toHaveLength(1);
+	expect(reads).toEqual([]);
+});
+
+test("Flash records an async-submit throttle", async () => {
+	submit = () =>
+		Response.json(
+			{ error: { code: "rate_limit_exceeded" } },
+			{ status: 429, headers: { "retry-after": "30", "x-ratelimit-category": "async_submit" } },
+		);
+	const api = await sampleOnce();
+	expect((await api.jobs.list())[0]).toMatchObject({ throttled: true });
+	const gate = await db.use((c) =>
+		c.get<{ submit_after: number }>(
+			sql`SELECT submit_after FROM provider_gate WHERE provider='toapis'`,
+		),
+	);
+	expect(gate?.submit_after).toBeGreaterThanOrEqual(now + 30000);
+	expect(reads).toEqual([]);
+});
+
+test("Flash does not fetch an expired result", async () => {
+	const api = await sampleOnce();
+	status = () => finished({ expired: true });
+	now += 10000;
+	await api.jobs.refresh(api.id);
+	await settle(api);
+	expect((await api.jobs.list())[0]).toMatchObject({ library: "expired" });
+	expect(transfers).toBe(0);
+});
+
+test("Flash retries a failed download only on the same task", async () => {
+	media = () => new Response(null, { status: 404 });
+	const api = await sampleOnce();
+	status = () => finished();
+	now += 10000;
+	await api.jobs.refresh(api.id);
+	await settle(api);
+	for (const wait of [30000, 120000]) {
+		now += wait;
+		api.autoSave.start();
+		await settle(api);
+	}
+	expect((await api.jobs.list())[0]).toMatchObject({ library: "failed", retryable: true });
+	media = clip;
+	expect(await api.autoSave.retry(api.id)).toBe(true);
+	await settle(api);
+	expect((await api.jobs.list())[0]).toMatchObject({ library: "saved" });
+	expect(reads).toEqual([taskId, taskId]);
+	expect(posts).toHaveLength(1);
+});
+
+test.each(["lost", "accepted"])(
+	"Flash %s acknowledgement replays after restart and withdrawal",
+	async (outcome) => {
+		if (outcome === "lost") submit = () => new Response(null, { status: 502 });
+		const api = await sampleOnce();
+		if (outcome === "lost") {
+			expect((await api.jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: false });
+			await api.jobs.lookup(api.id);
+			await api.jobs.refresh(api.id);
+		} else {
+			expect((await api.jobs.list())[0]).toMatchObject({ state: "waiting", taskId });
+			await providerStore(db).remove("toapis");
+		}
+		await api.close();
+		runtime = undefined;
+		await db.close();
+		db = await openRuntimeInstallation(directory);
+		runtime = await open({ ...derivedVideoRows, row: () => undefined });
+		now += 60000;
+		if (outcome === "lost") {
+			await runtime.jobs.refresh(api.id);
+			await runtime.jobs.lookup(api.id);
+			expect((await runtime.jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: false });
+		}
+		expect(await runtime.queue.submit("owner", api.click)).toEqual({ jobId: api.id });
+		expect(posts).toHaveLength(1);
+		expect(reads).toEqual([]);
+	},
+);
+
+test("Flash binds consent, exact settings, the current host listing and a late descriptor withdrawal", async () => {
+	let remaining = Infinity;
+	runtime = await open({
+		...derivedVideoRows,
+		row: (key) => (--remaining < 0 ? undefined : derivedVideoRows.row(key)),
+	});
+	const { click } = await review(runtime, sampling);
+	expect(await runtime.queue.submit("owner", { ...click, acceptUnknown: false })).toEqual({
+		error: "invalid",
+	});
+	expect(
+		await runtime.queue.submit("owner", {
+			...click,
+			draft: { ...click.draft, options: { ...click.draft.options, "metadata.topP": 0 } },
+		}),
+	).toEqual({ error: "invalid" });
+	remaining = 1;
+	expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+	remaining = Infinity;
+	await db.use((c) => c.run(sql`UPDATE provider_inventory SET models='[]' WHERE scope='video'`));
+	expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+	await db.use((c) =>
+		c.run(
+			sql`UPDATE provider_inventory SET models=${JSON.stringify([omni])},origin='https://toapis.com' WHERE scope='video'`,
+		),
+	);
+	expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+	expect(requests).toEqual([]);
+});
+
+test("an unused pre-sampling Flash Review is stale even when both settings are still omitted", async () => {
+	runtime = await open();
+	const { reviewed, click } = await review(runtime, textRequest(omni, starts[omni]));
+	const { scalarOptions, ...wording } = reviewed.wording;
+	const row = derivedVideoRows.row(click.key);
+	const sign = await reviewSigner(db);
+	const terms = (digest: string, words: unknown) =>
+		sign(
+			"derived-video-terms-v1",
+			"https://api.toapis.com",
+			{ revision: 1, state: "listed", checkedAt: now, basis: "snapshot" },
+			reviewed.quote,
+			true,
+			reviewed.preview,
+			digest,
+			row?.save,
+			words,
+			[],
+		);
+	expect(terms(row?.contract ?? "", reviewed.wording)).toBe(reviewed.token.split(".")[1]);
+	const previous = terms("f60843d26bfc5c57f0f395e37e850aed9195caffe2b20bec02627a921834152e", {
+		...wording,
+		samePath: `Same request path as verified happyhorse-1.1 on ToAPIs. Options from ToAPIs’ API reference read 2026-12-09 (${pages[omni].sha256}). Siluet ran its check on toapis.com. New requests go to api.toapis.com. Siluet tested this model only with one paid check of its file format.`,
+		output,
+	});
+	const id = crypto.randomUUID();
+	const signature = sign(
+		"derived-video-review-v1",
+		id,
+		previous,
+		"owner",
+		click.key,
+		click.draft,
+		1,
+		0,
+	);
+	expect(
+		await runtime.queue.submit("owner", { ...click, token: [id, previous, signature].join(".") }),
+	).toMatchObject({ error: "stale" });
 	expect(requests).toEqual([]);
 });

@@ -82,6 +82,19 @@ for (const [model, operation] of operations) {
 			if (!valid.ok) throw Error(model);
 			const body: Record<string, unknown> = buildToapisDerivedVideoBody(row, valid.draft);
 			expect(klingFrameBodyProblem(row, body, valid.draft)).toBeFalse();
+			for (const metadata of [
+				{},
+				{ cfg_scale: "0.5" },
+				{ cfg_scale: 1.1 },
+				{ cfg_scale: 0, negative_prompt: "x" },
+				{ cfg_scale: 0.5 },
+			]) {
+				const validNumber = !turbo && metadata.cfg_scale === 0.5;
+				expect(estimateDerivedPrice({}, row, { ...body, metadata }, Date.now())).toMatchObject({
+					status: "unknown",
+					reason: validNumber ? "unsupported-model" : "unsupported-input",
+				});
+			}
 			for (const patch of [
 				{ disable_nsfw: true },
 				{ client_business_id: "set" },

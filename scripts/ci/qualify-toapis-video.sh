@@ -31,7 +31,8 @@ bun run --bun test:browser tests/browser/poyo-happywan.spec.ts --grep "Poyo Happ
 
 # These journeys exercise the ordinary production composer and resolver.
 journeys() {
-  bun run --bun test:browser tests/browser/toapis-happywan.spec.ts tests/browser/toapis-muse.spec.ts tests/browser/toapis-frame-modes.spec.ts tests/browser/toapis-happyhorse.spec.ts \
+  bun run --bun test:browser tests/browser/toapis-happywan.spec.ts tests/browser/toapis-muse.spec.ts tests/browser/toapis-kling.spec.ts tests/browser/toapis-gemini-video.spec.ts \
+    tests/browser/toapis-frame-modes.spec.ts tests/browser/toapis-happyhorse.spec.ts \
     --project="$1" --workers=1 --reporter=list --output="test-results/toapis-video-$1"
 }
 journeys "$browser"

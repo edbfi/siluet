@@ -1,3 +1,4 @@
+import type { RecordedVideoField } from "../../../../shared/media-catalog/queue-row";
 import { admitted, media } from "./contract";
 
 /**
@@ -27,14 +28,26 @@ const geminiContract = (
 			recorded: [
 				media("image_urls", "string[]", lines.images, "Optional reference image URL array", 10),
 				media("video_list", "object[]", lines.videos, "Optional input videos", 3),
-				// Numbers, an interaction ID and the task mode: a nested object the family has not qualified.
-				{
-					wire: "metadata",
-					type: "object",
-					reason: "held",
-					line: lines.metadata,
-					quote: "Optional model generation controls.",
-				},
+				...[
+					"delivery",
+					"previous_interaction_id",
+					"task",
+					"candidateCount",
+					"candidate_count",
+					"top_p",
+				].map(
+					(field): RecordedVideoField => ({
+						wire: `metadata.${field}`,
+						type: field.startsWith("candidate")
+							? "integer"
+							: field === "top_p"
+								? "number"
+								: "string",
+						reason: field === "top_p" ? "alias" : "held",
+						line: lines.metadata,
+						quote: `\`${field}\``,
+					}),
+				),
 			],
 		},
 	);

@@ -131,6 +131,7 @@ function frameRequest(target: Model, operation: typeof start | typeof pair) {
 	};
 }
 
+const decimal = { "metadata.cfg_scale": 0.6789 };
 // Reuse the same D2 scenarios on all three representative operations.
 function representative(name: string, run: (request: Request) => Promise<void>) {
 	for (const request of [
@@ -138,7 +139,13 @@ function representative(name: string, run: (request: Request) => Promise<void>) 
 		frameRequest(v3, start),
 		frameRequest(v3, pair),
 	])
-		test(`${request.operationKey.operation} · ${name}`, () => run(request));
+		test(`${request.operationKey.operation} · ${name}`, async () => {
+			await run({
+				...request,
+				draft: { ...request.draft, options: { ...request.draft.options, ...decimal } },
+			});
+			expect(posts[0].metadata).toEqual({ cfg_scale: 0.6789 });
+		});
 }
 
 const price = decodePricingFeeds(toapisFeed(toapisSnapshot));
@@ -298,6 +305,14 @@ const output = (target: Model) =>
 		unstatedCountDisclosure,
 		checkedContainerDisclosure,
 		...(target === turbo ? [klingTurboAudioNote] : []),
+		...(target === v3 || target === v26
+			? [
+					"kling-v3 is the offline representative for Prompt adherence. The paid check did not test this setting.",
+				]
+			: []),
+		...(target === v26
+			? ["These settings are contract-covered and were not tested individually on this model."]
+			: []),
 	].join(" ");
 const read = (target: Model) =>
 	`Options from ToAPIs’ API reference read 2026-12-09 (${pages[target].sha256}). Siluet ran its check on toapis.com. New requests go to api.toapis.com.`;
@@ -317,7 +332,9 @@ test.each(models)(
 			samePath:
 				target === v3
 					? `kling-v3 is the verified ToAPIs representative for text-to-video with a Kling mode, the legacy Kling reply and request lookup, recovering the clip by Siluet's request ID. ${read(v3)}`
-					: `Same ${target === turbo ? "legacy Kling reply and request lookup" : "request path"} as verified kling-v3 on ToAPIs. ${read(target)} Siluet tested this model only with one paid check of its ${target === omni ? "file format" : "reply and file format"}.`,
+					: target === v26
+						? `Same request path as verified kling-v3 on ToAPIs. ${read(target)} Siluet checked the reply and file format with a paid text request on this model.`
+						: `Same ${target === turbo ? "legacy Kling reply and request lookup" : "request path"} as verified kling-v3 on ToAPIs. ${read(target)} Siluet tested this model only with one paid check of its ${target === omni ? "file format" : "reply and file format"}.`,
 			d4: [d4Disclosure("toapis")],
 			output: output(target),
 			evidence: {
@@ -333,6 +350,7 @@ test.each(models)(
 		);
 		expect(reviewed.wording.scalarOptions).toEqual([
 			"Watermark is off. ToAPIs does not document the watermark style.",
+			...(target === v3 || target === v26 ? ["Prompt adherence omitted (default 0.5)."] : []),
 		]);
 		expect(reviewed).toMatchObject({
 			requiresConsent: true,
@@ -610,6 +628,8 @@ test.each([
 	[v3, "2 seconds", { duration: 2 }],
 	[v3, "4:3", { aspect_ratio: "4:3" }],
 	[v3, "multi-shot", { multi_shot: true }],
+	[omni, "the legacy adherence setting", decimal],
+	[turbo, "the legacy adherence setting", decimal],
 	[v3, "a negative prompt", { metadata: { negative_prompt: "blur" } }],
 	[v3, "a forged D4 value", { disable_nsfw: true }],
 	[v3, "a resolution", { resolution: "1080p" }],
@@ -852,6 +872,7 @@ for (const operation of [start, pair] as const) {
 			{ ...click.draft, prompt: " " },
 			{ ...click.draft, frames: [last, first] },
 			{ ...click.draft, frames: request.draft.frames.map((f) => `${f.trim()}different`) },
+			{ ...click.draft, options: { ...click.draft.options, ...decimal } },
 			{ ...click.draft, options: { ...click.draft.options, mode: "pro" } },
 			{ ...click.draft, options: { ...click.draft.options, audio: false } },
 		])
@@ -1262,3 +1283,63 @@ test.each([
 		expect(transfers).toEqual([]);
 	},
 );
+
+representative(
+	"a reviewed fractional Prompt adherence survives wire validation and automatic Save",
+	async (request) => {
+		const api = await queueOnce(request);
+		expect(api.reviewed.wording.scalarOptions).toContain("Prompt adherence 0.6789.");
+		expect(api.reviewed.preview).toMatchObject({ metadata: { cfg_scale: 0.6789 } });
+		expect(api.reviewed.quote).toMatchObject({ status: "unknown", reason: "unsupported-model" });
+		expect(Object.hasOwn(posts[0], "metadata.cfg_scale")).toBe(false);
+		const job = await db.use((c) =>
+			c.get<{ video_terms: string }>(sql`SELECT video_terms FROM image_job WHERE id=${api.id}`),
+		);
+		expect(job?.video_terms).not.toContain("0.6789");
+		status = () => finished();
+		now += 15000;
+		await api.jobs.refresh(api.id);
+		await settle(api);
+		expect((await api.jobs.list())[0]).toMatchObject({ state: "completed", library: "saved" });
+		expect(posts).toHaveLength(1);
+	},
+);
+
+for (const request of [
+	textRequest(v26, starts[v26]),
+	textRequest(v3, starts[v3]),
+	frameRequest(v26, start),
+	frameRequest(v3, start),
+	frameRequest(v3, pair),
+]) {
+	const { model, operation } = request.operationKey;
+	test(`${model} ${operation} signs explicit 0.5 separately from omission`, async () => {
+		runtime = await open();
+		const omitted = await review(runtime, request);
+		const explicit = await review(runtime, {
+			...request,
+			draft: { ...request.draft, options: { ...request.draft.options, "metadata.cfg_scale": 0.5 } },
+		});
+		expect(omitted.reviewed.wording.scalarOptions).toContain(
+			"Prompt adherence omitted (default 0.5).",
+		);
+		expect(omitted.reviewed.preview).not.toHaveProperty("metadata");
+		expect(explicit.reviewed.wording.scalarOptions).toContain("Prompt adherence 0.5.");
+		expect(explicit.reviewed.preview).toMatchObject({ metadata: { cfg_scale: 0.5 } });
+		for (const [signed, changed] of [
+			[omitted, explicit],
+			[explicit, omitted],
+		]) {
+			expect(
+				await runtime.queue.submit("owner", {
+					...signed.click,
+					draft: changed.click.draft,
+				}),
+			).toMatchObject({ error: "invalid" });
+		}
+		expect(
+			await runtime.queue.submit("owner", { ...explicit.click, acceptUnknown: false }),
+		).toHaveProperty("error");
+		expect(posts).toHaveLength(0);
+	});
+}

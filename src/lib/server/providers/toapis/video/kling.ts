@@ -39,8 +39,30 @@ const klingBusiness = (
 	line,
 	quote,
 });
-// Negative prompt, adherence scale, camera control and, on v3, motion-control masks: a nested
-// object the family has not qualified.
+// Only cfg_scale is offered on v2.6 and v3. Omni keeps its whole-object hold.
+const heldKlingFields = (line: number): RecordedVideoField[] => [
+	{
+		wire: "metadata.negative_prompt",
+		type: "string",
+		reason: "held",
+		line,
+		quote: "negative_prompt (string)",
+	},
+	{
+		wire: "metadata.camera_control",
+		type: "object",
+		reason: "held",
+		line: line + 10,
+		quote: "camera_control (object)",
+	},
+];
+const watermarkAlias = (line: number): RecordedVideoField => ({
+	wire: "metadata.watermark",
+	type: "boolean",
+	reason: "alias",
+	line,
+	quote: "Whether to add watermark (also accepted in `metadata.watermark`).",
+});
 const klingMetadata = (line: number): RecordedVideoField => ({
 	wire: "metadata",
 	type: "object",
@@ -126,7 +148,19 @@ export const klingContracts = {
 			media("image_with_roles", "object[]", 88, "Explicit image-role array"),
 			media("video_list", "object[]", 111, "Motion control reference video list"),
 			...klingMultiShot(129, 133, 140),
-			klingMetadata(162),
+			watermarkAlias(158),
+			...heldKlingFields(166),
+			{
+				wire: "metadata.character_orientation",
+				type: "string",
+				values: ["video", "image"],
+				default: "video",
+				reason: "another operation's option",
+				line: 184,
+				quote: "Character orientation in motion-control mode",
+			},
+			media("metadata.static_mask", "string", 186, "static_mask (string)"),
+			media("metadata.dynamic_masks", "object[]", 190, "dynamic_masks (object[])"),
 		],
 	),
 	// https://docs.toapis.com/docs/en/api-reference/videos/kling-2-6/generation
@@ -139,7 +173,8 @@ export const klingContracts = {
 			klingBusiness(44),
 			media("reference_images", "string[]", 79, "Input image URL array"),
 			media("image_with_roles", "object[]", 87, "Explicit image-role array"),
-			klingMetadata(124),
+			watermarkAlias(120),
+			...heldKlingFields(128),
 		],
 	),
 	// https://docs.toapis.com/docs/en/api-reference/videos/kling-3.0-turbo/generation

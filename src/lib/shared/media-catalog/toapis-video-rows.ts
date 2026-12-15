@@ -6,7 +6,7 @@ import { happyHorseReferenceKey } from "./happyhorse";
 import { happyWanComposers } from "./happywan";
 import type { VideoComposerRow } from "./queue-row";
 import { h3FrameComposers } from "./toapis/video/h3-frames";
-import { klingFrameComposers } from "./toapis/video/legacy-kling-frames";
+import { adherence, klingFrameComposers } from "./toapis/video/legacy-kling-frames";
 import { magiComposers } from "./toapis/video/magi";
 import { museComposers } from "./toapis/video/muse";
 import { toapisImageLinks } from "./toapis-image-links";
@@ -347,12 +347,31 @@ const happyhorse = {
  * chooses about 10 s (51), so the composer starts on 10 s and always sends it.
  */
 const geminiRatios = ["16:9", "9:16"] as const;
+const sampling = [
+	{
+		wire: "metadata.temperature",
+		kind: "number",
+		min: 0,
+		max: 2,
+		optional: true,
+		omitted: "default unknown",
+	},
+	{
+		wire: "metadata.topP",
+		kind: "number",
+		min: 0,
+		max: 1,
+		optional: true,
+		omitted: "default unknown",
+	},
+] as const;
 const geminiOmni = {
 	key: textKey("gemini-omni-flash-preview-official"),
 	prompt: envelopePrompt,
 	fields: [
 		{ wire: "duration", kind: "integer", min: 3, max: 10, preselect: 10 },
 		{ wire: "aspect_ratio", kind: "enum", values: geminiRatios, preselect: "16:9" },
+		...sampling,
 	],
 	combinations: [],
 } as const satisfies VideoComposerRow;
@@ -369,6 +388,7 @@ const geminiOmni11 = {
 		{ wire: "duration", kind: "integer", min: 3, max: 10, preselect: 6 },
 		{ wire: "resolution", kind: "enum", values: geminiOmni11Tiers, preselect: "1080p" },
 		{ wire: "aspect_ratio", kind: "enum", values: geminiRatios, preselect: "16:9" },
+		...sampling,
 	],
 	combinations: [],
 	cells: aspectCells(geminiOmni11Tiers, geminiRatios, [
@@ -441,8 +461,7 @@ const klingWatermark = { wire: "watermark", kind: "boolean", preselect: false } 
  * three text ratios (68–72), with the audio switch off by default (119–123). 4k is held over the
  * caps; its check measured 1280 × 720 at std 16:9, the label reading, so it starts at pro 16:9.
  */
-const klingV3 = {
-	key: textKey("kling-v3"),
+const klingV3Base = {
 	prompt: klingPrompt,
 	fields: [
 		{ wire: "duration", kind: "integer", min: 3, max: 15, preselect: 5 },
@@ -462,6 +481,11 @@ const klingV3 = {
 		],
 		"mode",
 	),
+} as const;
+const klingV3 = {
+	...klingV3Base,
+	key: textKey("kling-v3"),
+	fields: [...klingV3Base.fields, adherence],
 } as const satisfies VideoComposerRow;
 /**
  * Kling v2.6 text-to-video: 5 or 10 s (59–65), `std` and `pro` (46–53) and the three text ratios
@@ -477,6 +501,7 @@ const klingV26 = {
 		{ wire: "aspect_ratio", kind: "enum", values: klingRatios, preselect: "16:9" },
 		{ wire: "audio", kind: "boolean", preselect: false },
 		klingWatermark,
+		adherence,
 	],
 	combinations: [{ when: { mode: "std" }, refuses: { audio: [true] } }],
 } as const satisfies VideoComposerRow;
@@ -502,7 +527,7 @@ const kling30Turbo = {
  * Both rows hold 4k over Gallery's limits.
  */
 const klingV3Omni = {
-	...klingV3,
+	...klingV3Base,
 	key: textKey("kling-v3-omni"),
 } as const satisfies VideoComposerRow;
 

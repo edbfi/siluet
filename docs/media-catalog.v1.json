@@ -115,6 +115,12 @@
 			"queue": "one reference-to-video request carrying 1–9 ordered reference_images with disable_nsfw false and unknown-total consent, no business ID or retries, read only by its acknowledged task ID under the submitting key",
 			"optionCoverage": "partial"
 		},
+		"toapis-gemini-video-sampling": {
+			"addedSinceBaseline": true,
+			"review": "Gemini Omni Flash Official text-to-video with optional Temperature and Top P, unknown defaults, no lookup, unknown price and unverified filtering",
+			"queue": "one signed request with the supplied numbers in metadata, read by task ID only, followed by automatic Save",
+			"optionCoverage": "partial"
+		},
 		"toapis-happyhorse-text": {
 			"addedSinceBaseline": true,
 			"review": "duration, tier, ratio, watermark and optional seed with the text action fixed, the prompt's refused sequences, the no-lookup warning, ToAPIs' open-absent disable_nsfw disclosure, the unstated-count and container disclosures, unknown total and Gallery limits",
@@ -129,13 +135,13 @@
 		},
 		"toapis-kling-frames": {
 			"addedSinceBaseline": true,
-			"review": "public HTTPS starting and optional ending frames by role and host, automatic framing, 720p std mode and optional Sound billing, undocumented filtering controls, inferred count and MP4, unknown charge and Gallery limits",
+			"review": "public HTTPS starting and optional ending frames by role and host, automatic framing, 720p std mode, optional Prompt adherence and optional Sound billing, undocumented filtering controls, inferred count and MP4, unknown charge and Gallery limits",
 			"queue": "one signed std submission with ordered image_with_roles, disable_nsfw false and unknown-total consent, legacy video acknowledgement, business ID lookup and no resubmission",
 			"optionCoverage": "partial"
 		},
 		"toapis-kling-text": {
 			"addedSinceBaseline": true,
-			"review": "duration, Kling mode, ratio, audio and watermark, what each mode makes, ToAPIs' open-absent disable_nsfw disclosure, the unstated-count and container disclosures, unknown total and Gallery limits",
+			"review": "duration, Kling mode, ratio, audio, watermark and optional Prompt adherence, what each mode makes, ToAPIs' open-absent disable_nsfw disclosure, the unstated-count and container disclosures, unknown total and Gallery limits",
 			"queue": "one signed text-to-video generation under Siluet's business ID, accepting the legacy Kling reply its paid check recorded and recovering by that ID, with disable_nsfw false, unknown-total consent and zero retries",
 			"optionCoverage": "partial"
 		},
@@ -3952,6 +3958,7 @@
 					],
 					"contract": "documented",
 					"sources": ["gemini-omni-flash-preview-official"],
+					"support": { "text-to-video": "toapis-gemini-video-sampling" },
 					"d4": "open-absent",
 					"variant": "Official Interactions channel. metadata.task can select five operations; up to 10 images/3 videos, 720p only, maximum 10s. Extend requires source video with no previous_interaction_id, and ratio is omitted for edit/extend."
 				},

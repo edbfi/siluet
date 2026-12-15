@@ -292,6 +292,7 @@ test.each(providers)(
 										"MiniMax-Hailuo-02",
 										"qwen-image-3.0",
 										"gemini-3.1-flash-image-official",
+										"gemini-omni-flash-preview-official",
 									].some((id) => row.ids.includes(id)))
 							? "open-absent"
 							: "declared",
@@ -346,10 +347,10 @@ test.each(providers)(
 			// G6 verifies Recraft Standard colors.
 			// Poyo.ai HappyWan Standard verifies text generation.
 			// Gemini 3.1 Flash Official qualifies ToAPIs image numbers.
-			review: provider === "poyo" ? 20 : 37,
-			queue: provider === "poyo" ? 20 : 37,
-			partialOptions: provider === "poyo" ? 20 : 37,
-			addedSinceBaseline: provider === "poyo" ? 18 : 35,
+			review: provider === "poyo" ? 20 : 38,
+			queue: provider === "poyo" ? 20 : 38,
+			partialOptions: provider === "poyo" ? 20 : 38,
+			addedSinceBaseline: provider === "poyo" ? 18 : 36,
 		});
 	},
 );

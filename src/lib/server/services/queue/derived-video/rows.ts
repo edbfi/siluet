@@ -38,6 +38,7 @@ import {
 	h3FrameEvidenceProblem,
 } from "../../../providers/toapis/video/minimax-h3";
 import { museBodyProblem } from "../../../providers/toapis/video/muse";
+import { videoNumberProblem } from "../../../providers/toapis/video/numbers";
 import {
 	viduFrameBodyProblem,
 	viduFrameEvidenceProblem,
@@ -140,7 +141,7 @@ export function resolveQueueVideo(
 	// checks each field, its domain, and the row's exact frame slots.
 	const row = rows.row(live.key);
 	if (!row || !sameQueueKey(row.key, live.key)) return null;
-	if (purpose === "submit" && videoEvidenceProblem(row)) return null;
+	if (purpose === "submit" && (videoEvidenceProblem(row) || videoNumberProblem(row))) return null;
 	const validated = validateDerivedVideoDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const body = buildToapisDerivedVideoBody(row, validated.draft);
