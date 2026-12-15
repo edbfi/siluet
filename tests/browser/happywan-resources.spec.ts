@@ -1,7 +1,11 @@
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
-import { happyWanControl, reportHappyWan } from "../../scripts/gallery/happywan-measurement";
+import {
+	happyWanControl,
+	happyWanControlKey,
+	reportHappyWan,
+} from "../../scripts/gallery/happywan-measurement";
 import { rssUnit } from "../../scripts/gallery/text-frame-measurement";
 import { createDerivedVideoDraft } from "../../src/lib/shared/video-studio/derived-video";
 import { generateGalleryBounds } from "../fixtures/gallery-bounds";
@@ -20,9 +24,8 @@ import { originalVideo } from "./text-frame-original";
 import { peakEnv, peakPath, readPeak } from "./text-frame-studio";
 import { verifyGalleryTab } from "./text-frame-tab";
 
-const build = process.env.SILUET_TOAPIS_VIDEO_FIXTURE_BUILD;
-test.skip(!build, "HappyWan is held. Run prepare-toapis-video-fixture-build.ts first.");
-const { model, provider } = happyWanControl.key;
+test.skip(!process.env.SILUET_HAPPYWAN_PASSED, "Run the guarded HappyWan measurement suite.");
+const { model, provider } = happyWanControlKey;
 const key = providerFixtureKeys.restricted;
 
 async function queueControl(page: Page, origin: string) {
@@ -30,11 +33,11 @@ async function queueControl(page: Page, origin: string) {
 	const post = (path: string, data: unknown) =>
 		ownerRequest(page).post(origin + path, { data, headers: { origin } });
 	expect((await post("/providers/inventory", { scope: "video" })).ok()).toBe(true);
-	const draft = createDerivedVideoDraft(happyWanControl, "A cloud crosses a lake.");
+	const draft = createDerivedVideoDraft(happyWanControl(), "A cloud crosses a lake.");
 	draft.options.duration = 45;
 	const input = {
 		batch: { composer: crypto.randomUUID(), revision: 0, attachments: [] },
-		operationKey: happyWanControl.key,
+		operationKey: happyWanControlKey,
 		draft,
 		count: 1,
 		retryLimit: 0,
@@ -96,7 +99,7 @@ test("HappyWan 46 s control measures automatic Save and offline four-stream and 
 		const video = await writeTextFrameClip(path, happyWanClips.control);
 		const unit = await rssUnit();
 		await mkdir(directory, { mode: 0o700 });
-		server = await startStudio(directory, "0", false, peakEnv(directory, env), build);
+		server = await startStudio(directory, "0", false, peakEnv(directory, env));
 		const { origin, port } = server.origin;
 		const external: string[] = [];
 		await page.route("**/*", (route) => {
@@ -110,6 +113,7 @@ test("HappyWan 46 s control measures automatic Save and offline four-stream and 
 		await server.stop();
 		server = undefined;
 		const savePeak = await readPeak(directory, unit);
+		expect(submissions[0]).not.toHaveProperty("client_business_id");
 		expect(submissions).toEqual([
 			expect.objectContaining({ model, duration: 45, resolution: "1080p", ratio: "16:9" }),
 		]);
@@ -125,7 +129,7 @@ test("HappyWan 46 s control measures automatic Save and offline four-stream and 
 		const outbound = fixture.requests.length;
 		offline = true;
 		const media = (id: string) => `${origin}/gallery/${id}/media`;
-		server = await startStudio(directory, port, false, env, build);
+		server = await startStudio(directory, port, false, env);
 		await page.goto(`${origin}/gallery/${id}`);
 		await expect(await loadSavedVideo(page)).toBeVisible();
 		await originalVideo(path, media(id), await resume(page), origin);
@@ -142,7 +146,7 @@ test("HappyWan 46 s control measures automatic Save and offline four-stream and 
 		const measure = async (images: Awaited<ReturnType<typeof publishDelivery>>["images"]) => {
 			const scenario = images.length ? "mixedDelivery" : "videoDelivery";
 			await rm(peakPath(directory));
-			server = await startStudio(directory, port, false, peakEnv(directory, env), build);
+			server = await startStudio(directory, port, false, peakEnv(directory, env));
 			await page.goto(`${origin}/gallery`);
 			const cap = page.locator("[data-read-cap]");
 			await expect(cap).toHaveAttribute("data-read-cap", String(594 * 1024 * 1024));
@@ -177,7 +181,7 @@ test("HappyWan 46 s control measures automatic Save and offline four-stream and 
 		).finally(bounds.remove);
 		await measure(extra.images);
 		await page.unroute(tile);
-		server = await startStudio(directory, port, false, env, build);
+		server = await startStudio(directory, port, false, env);
 		await verifyGalleryTab(
 			page,
 			origin,

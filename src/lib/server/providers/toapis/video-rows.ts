@@ -1,16 +1,18 @@
 import { createHash } from "node:crypto";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
+import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
 import {
 	type QueueKey,
 	sameQueueKey,
 	type VideoQueueRow,
 } from "../../../shared/media-catalog/queue-row";
-import { toapisVideoRows } from "../../../shared/media-catalog/toapis-video-rows";
+import { toapisBaseVideoRows } from "../../../shared/media-catalog/toapis-video-rows";
 import { geminiContracts } from "./video/gemini-omni";
 import { grokContracts } from "./video/grok";
 import { hailuoContracts } from "./video/hailuo";
 import { happyhorseContracts } from "./video/happyhorse";
+import { happyWanDescriptorFor, happyWanEvidenceProblem } from "./video/happywan";
 import { klingContracts } from "./video/kling";
 import { h3Contracts } from "./video/minimax-h3";
 import { seedanceContracts } from "./video/seedance";
@@ -18,22 +20,26 @@ import { miniContracts, miniMediaDescriptor } from "./video/seedance-mini";
 import { viduContracts } from "./video/vidu-q3";
 import { wanContracts, wanFrameContract } from "./video/wan";
 
-const textContracts = new Map(
-	Object.entries({
-		...klingContracts,
-		...viduContracts,
-		...geminiContracts,
-		...happyhorseContracts,
-		...hailuoContracts,
-		...h3Contracts,
-		...grokContracts,
-		...wanContracts,
-		...seedanceContracts,
-		...miniContracts,
-	}),
-);
+type TextContract = Omit<VideoQueueRow, "key" | "contract" | "prompt" | "fields" | "combinations">;
+const textContracts = new Map<string, TextContract | undefined>();
+for (const family of [
+	klingContracts,
+	viduContracts,
+	geminiContracts,
+	happyhorseContracts,
+	hailuoContracts,
+	h3Contracts,
+	grokContracts,
+	wanContracts,
+	seedanceContracts,
+	miniContracts,
+]) {
+	// Two families claiming one model hold that text key, regardless of registration order.
+	for (const [model, contract] of Object.entries(family))
+		textContracts.set(model, textContracts.has(model) ? undefined : contract);
+}
 
-const rows = toapisVideoRows.flatMap<VideoQueueRow>((option) => {
+const rows = toapisBaseVideoRows.flatMap<VideoQueueRow>((option) => {
 	const { provider, route, operation } = option.key;
 	if (provider !== "toapis" || route !== "POST /v1/videos/generations") return [];
 	if ("frames" in option && !isFrameOperation(operation)) return [];
@@ -61,6 +67,17 @@ const rows = toapisVideoRows.flatMap<VideoQueueRow>((option) => {
 	};
 });
 
-export function toapisVideoQueueRowFor(key: QueueKey): VideoQueueRow | undefined {
+/** Review can show a HappyWan descriptor and explain which evidence changed. */
+export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefined {
+	if (isHappyWanKey(key)) {
+		if (key.operation === "text-to-video" && textContracts.has(key.model)) return;
+		return happyWanDescriptorFor(key);
+	}
 	return rows.find((row) => sameQueueKey(key, row.key));
+}
+
+export function toapisVideoQueueRowFor(key: QueueKey): VideoQueueRow | undefined {
+	const row = toapisVideoDescriptorFor(key);
+	if (row && isHappyWanKey(key) && happyWanEvidenceProblem(row)) return;
+	return row;
 }

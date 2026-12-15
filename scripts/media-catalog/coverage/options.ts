@@ -28,7 +28,7 @@ export function optionObligations(
 ): CoverageItem[] {
 	const base = { ...key, slice, option: option.field };
 	const documented = narrowedDomain(row, option, key.operation);
-	// Values held back until a later slice are one envelope item, in every key state, and leave
+	// Values held back until a later slice are one item, in every key state, and leave
 	// the domain the rest of the option is judged on (G10a D2).
 	const { held } = option;
 	const heldItems: CoverageItem[] = held
@@ -39,7 +39,7 @@ export function optionObligations(
 					values: range({ values: held.values }),
 					state: "pending",
 					reason: held.reason,
-					envelope: true,
+					...(held.envelope && { envelope: true as const }),
 				},
 			]
 		: [];

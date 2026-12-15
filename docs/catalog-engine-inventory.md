@@ -3,11 +3,11 @@
 Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27, to `31c3c39` on 2026-12-09, to `c7d4ccd` on 2026-12-10 and to `ecfa180` on 2026-12-12, with its OpenAPI specs re-read on 2026-12-14) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
-Expanded keys: 749, of which Poyo.ai 373 (17 verified) and ToAPIs 376 (24 verified). Engine slices hold 493, Phase 3 193 and evidence questions 63. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
+Expanded keys: 749, of which Poyo.ai 373 (17 verified) and ToAPIs 376 (27 verified). Engine slices hold 493, Phase 3 193 and evidence questions 63. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 41, contract-covered 243, pending 366, unsupported 20, unknown 79. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3150 (Poyo.ai 2155, ToAPIs 995); verified 176, contract-covered 1059, pending 1313, unsupported 0, unknown 602. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 44, contract-covered 246, pending 360, unsupported 20, unknown 79. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3238 (Poyo.ai 2155, ToAPIs 1083); verified 193, contract-covered 1076, pending 1367, unsupported 0, unknown 602. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
-**Tag-blocking count: 604.** It counts operations, not options: Blocking operations (A) 401; untested classes (B) 11; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 100; operations that can queue with output Gallery cannot save yet (D) 92; items a guard catches (E) 0.
+**Tag-blocking count: 610.** It counts operations, not options: Blocking operations (A) 395; untested classes (B) 11; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 106; operations that can queue with output Gallery cannot save yet (D) 98; items a guard catches (E) 0.
 
 Untested classes: Poyo.ai image: oneOf, elements, anyOf, nested object; Poyo.ai video: reference audio, frames beside references, elements, more than 10 references; ToAPIs image: number; ToAPIs video: number, nested object. Local-file kinds: none.
 
@@ -39,9 +39,9 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G10b | ToAPIs | `reference-image-edit` | 44 | 3 |
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-ecommerce-image` | 1 |  |
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-webpage-image` | 1 |  |
-| G11a | ToAPIs | `text-to-video` | 47 | 9 |
-| G11b | ToAPIs | `first-frame-to-video` | 46 | 2 |
-| G11b | ToAPIs | `first-and-last-frame-to-video` | 29 | 2 |
+| G11a | ToAPIs | `text-to-video` | 47 | 10 |
+| G11b | ToAPIs | `first-frame-to-video` | 46 | 3 |
+| G11b | ToAPIs | `first-and-last-frame-to-video` | 29 | 3 |
 | G11b | ToAPIs | `image-to-video` | 1 |  |
 | G11c | ToAPIs | `image-reference-to-video` | 23 | 1 |
 | G11c | ToAPIs | `video-reference-to-video` | 9 | 1 |
@@ -178,12 +178,12 @@ The Starting and Ending frame dispositions follow each documented G11b operation
 | `grok-video-1.0` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
 | `grok-video-1.5` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
 | `happyhorse-1.1` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
-| `happywan` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
-| `happywan` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
-| `happywan` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
-| `happywan-prime` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
-| `happywan-prime` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
-| `happywan-prime` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `happywan` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | Queue | Pending |
+| `happywan` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | Queue | Pending |
+| `happywan` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | Queue | Pending |
+| `happywan-prime` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | Queue | Pending |
+| `happywan-prime` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | Queue | Pending |
+| `happywan-prime` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | Queue | Pending |
 | `kling-3.0-turbo` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
 | `kling-4.0-flash` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
 | `kling-v2-6` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
@@ -432,20 +432,20 @@ For `flux-3.1/reference-to-video`, G8b sends 1–8 public image links in `image_
 
 ## ToAPIs IDs listed since 2026-12-09
 
-The public catalog (`f8da211…`) lists both Nano Banana 3 IDs (lines 151–152) and both HappyWan IDs (195–196). The [owner admitted all four](decisions.md#owner-decisions-2026-12-09) on 2026-12-09. The ledger placed 20 keys that day (690 → 710), and the Official SVG key joined on 2026-12-10. `catalog:drift` watches the image descriptors and the G11a video inventory. The [HappyWan candidates](SPEC-catalog-engine.md#g11a-and-g11b--toapis-happywan) remain offline pending recovery evidence and separate admission.
+The public catalog (`f8da211…`) lists both Nano Banana 3 IDs (lines 151–152) and both HappyWan IDs (195–196). The [owner admitted all four](decisions.md#owner-decisions-2026-12-09) on 2026-12-09. The ledger placed 20 keys that day (690 → 710), and the Official SVG key joined on 2026-12-10. `catalog:drift` watches the image descriptors and the G11a video inventory.
 
-- `happywan`, `happywan-prime` ([`happywan/generation`](https://docs.toapis.com/docs/en/api-reference/videos/happywan/generation.md), `7b67eb4…`; `b7dbc08…` on 2026-12-08): text-to-video (G11a), first frame and first and last frames (G11b), edit (G11d), and standalone last frame, references and extension (P3). D4 is declared (168–177). The offline descriptors cover text and both frame modes. The first missing G11a fact for production is recovery. Both IDs remain under `correlation`.
+- `happywan`, `happywan-prime` ([`happywan/generation`](https://docs.toapis.com/docs/en/api-reference/videos/happywan/generation.md), `7b67eb4…`; `b7dbc08…` on 2026-12-08): text-to-video (G11a), first frame and first and last frames (G11b), edit (G11d), and standalone last frame, references and extension (P3). D4 is declared (168–177). Text and public frame links use [task-ID-only recovery](decisions.md#happywan-text-and-frame-links-on-toapis). Standard represents each mode in offline tests. Prime shares its contract. Local frames, standalone last frame, references, edit and extension remain held.
   - availability, in the catalog and on the page (11, 45–48)
   - acknowledgement: `id`, `object` “always `generation.task`” and `model` (203–217, example 333–341)
-  - recovery, outstanding: `client_business_id` “can also be used to query task status” (158) but names no route. Kling 4.0's page says its ID is “accepted by the same query endpoint” (`de80f88…`, 83) and MiniMax H3's “through the same status endpoint” (`82b777c…`, 160); HappyWan's says neither. The linked status guide (`36c9dc0…`) takes a `task_id` path parameter, the “Task ID returned by the video generation API” (51–53), so no page confirms business-ID recovery on that route. Either ToAPIs confirms the route that recovers a task by its business ID, or a reviewed G11a decision 2 (uncorrelated) disposition settles it, as on Wan 3.0.
+  - recovery under rule 2. The page mentions a business ID query (158) without naming its route. The linked status guide takes a task ID (51–53). Omit the business ID. A lost or unexpected reply can leave a charged job untracked. Never retry the submission.
   - status route: linked (20)
-  - count: each of the six [offline notes](../src/lib/server/providers/toapis/happywan.ts) binds decision 1 to `7b67eb4` and the status guide’s `36c9dc0`. The page gives no count field or multi-output promise.
+  - count: each of the six [key-specific notes](../src/lib/server/providers/toapis/video/happywan.ts) binds rules 1 and 2 to `7b67eb4` and the status guide’s `36c9dc0`. The page gives no count field or multi-output promise.
   - container: `output_format` defaults to `mp4` (111–113), sent explicitly as on 2.5 Flash, with `mov` held (D)
   - frames: the pixel table (193–199) fits all 480p and 720p cells and 1080p at 16:9, 9:16 and 1:1 (1,440², zero margin). 1080p at 4:3 and 3:4 (1,664 × 1,248, 2,076,672 px) and at 21:9 (2,206 px wide) are held (D), and `adaptive`, the default (82–89), is held by tier: C at 480p and 720p, where every cell fits, and D at 1080p, where it may resolve to a held cell.
   - Save bound: integers 2–45 (73), so 45 s; `-1` is held (C)
   - D4: declared, with the eligibility note
 
-  See the [offline qualification](SPEC-catalog-engine.md#g11a-and-g11b--toapis-happywan) for the prompt limit, frame roles, signed warnings and remaining admission checks.
+  See the [admission criteria](SPEC-catalog-engine.md#g11a-and-g11b--toapis-happywan) for the prompt limit, frame roles, signed warnings and qualification checks.
 - `gemini-nano-banana-3` ([page](https://docs.toapis.com/docs/en/api-reference/images/gemini-nano-banana-3/generation.md), `d63bcd62…`): text-to-image and ordinary reference edits queue under G10a/G10b. Both offer `background` and 1K–4K via `metadata.resolution` with Gallery's stated limit. Edits start at `size: "auto"`, as in the edit example. The exact matched ratio is unspecified. Output format, grounding and thinking settings remain held, as does reference analysis fidelity for edits. 8K stays held on both operations under the standard 20 MP Gallery limit (G13d).
 - `gemini-nano-banana-3-official` ([page](https://docs.toapis.com/docs/en/api-reference/images/gemini-nano-banana-3-official/generation.md), `bbcfc6f…`) stays in Review. Line 5 gives the global POST only on `toapis.com`. Under the [origin transition](SPEC-media-catalog.md#toapis-origin-transition), text generation needs evidence for `api.toapis.com` before Queue can reopen. The historical text contract offered `background`, grounding, optional `metadata.personGeneration` and 1K–4K via `quality`. Person generation depends on account and region and is omitted by default. ToAPIs reserves a deposit and settles on actual tokens. Grounding adds a separate deposit and per-query charge. The table's largest 4K cell is 16,777,216 pixels. 8K exceeds the standard Save profile. Mask editing, batch upscaling and layered SVG remain Phase 3 keys. SVG returns an editable SVG followed by a PNG preview. Multi-turn continuation and nested thinking, safety and output options remain held on the two ordinary operations.
 - Both descriptors use the shared one-image path with status recovery by acknowledged task ID. Review names PNG when the request sends `background: "transparent"`. Standard edits take 1–14 references, using public JPEG, PNG or WebP URLs and qualified local JPEG or PNG files up to 20 MB each. Local WebP remains unqualified. Both Standard keys have D for 8K and C for unqualified composer options. The Official text hold replaces C and D with one A on 2026-12-13. The count falls from 611 to 610 because availability decreased.
@@ -733,6 +733,8 @@ Generated by `catalog:coverage` from the derived rows (`poyo-rows.json`) and the
 | ToAPIs `grok-image-2.0` | `prompt`: question 10: prompt limit not documented |
 | ToAPIs `grok-video-1.5` | `prompt`: question 10: the page states no prompt limit; Siluet enforces its 4,000-byte envelope; `resolution × aspect_ratio`: 1080p × 21:9: 2,520 × 1,080 by label, over Gallery's video frame limits |
 | ToAPIs `happyhorse-1.1` | `seed`: question 11: the page passes seed 0 only as metadata.seed, a nested object; `resolution × aspect_ratio`: 1080P × 9:21: 1,080 × 2,520 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: 1080P × 21:9: 2,520 × 1,080 by label, over Gallery's video frame limits |
+| ToAPIs `happywan` | `duration`: Smart duration preauthorizes 45 seconds and settles on the actual duration; `output_format`: Gallery saves only MP4; `return_last_frame`: Gallery cannot save the separate last-frame image; `resolution × ratio`: 1080p × 4:3 exceeds Gallery's limits at 1664 × 1248 px.; `resolution × ratio`: 1080p × 3:4 exceeds Gallery's limits at 1248 × 1664 px.; `resolution × ratio`: 1080p × 21:9 exceeds Gallery's limits at 2206 × 946 px.; `resolution × ratio`: not offered by the composer |
+| ToAPIs `happywan-prime` | `duration`: Smart duration preauthorizes 45 seconds and settles on the actual duration; `output_format`: Gallery saves only MP4; `return_last_frame`: Gallery cannot save the separate last-frame image; `resolution × ratio`: 1080p × 4:3 exceeds Gallery's limits at 1664 × 1248 px.; `resolution × ratio`: 1080p × 3:4 exceeds Gallery's limits at 1248 × 1664 px.; `resolution × ratio`: 1080p × 21:9 exceeds Gallery's limits at 2206 × 946 px.; `resolution × ratio`: not offered by the composer |
 | ToAPIs `kling-4.0` | `dynamic_range`: HDR is 10-bit output Gallery cannot save yet; `resolution × aspect_ratio`: 1080p × 21:9: 2,520 × 1,080 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: 4k × 16:9: 3,840 × 2,160 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: 4k × 9:16: 2,160 × 3,840 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: 4k × 1:1: 2,160 × 2,160 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: 4k × 21:9: 5,040 × 2,160 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: not offered by the composer |
 | ToAPIs `kling-4.0-flash` | `aspect_ratio`: composer omits "auto" |
 | ToAPIs `kling-image-4.0` | `prompt`: question 11: the limit depends on the prompt's language (50,000 English, 21,000 other); `resolution`: G13d: 8K is held because only the standard 20 MP Gallery profile is qualified; `resolution`: question 11: 4K: output size not documented; Review states Gallery's limit; `prompt`: question 11: the prompt limit depends on language and reference count (8–10 references: 10,000 English, 4,200 other) |

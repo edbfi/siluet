@@ -2,6 +2,7 @@ import {
 	isFrameOperation,
 	operationRoles,
 } from "../../../../src/lib/shared/media-catalog/frame-roles";
+import { isHappyWanKey } from "../../../../src/lib/shared/media-catalog/happywan";
 import {
 	miniLocalFrameKey,
 	toapisVideoRows,
@@ -31,7 +32,13 @@ export function toapisFrameAdmissions(items: readonly CoverageItem[]) {
 			...key,
 			slot,
 			links,
-			files: local ? "Queue (JPEG or PNG)" : followOn ? "Held (follow-on)" : "Held",
+			files: local
+				? "Queue (JPEG or PNG)"
+				: followOn
+					? "Held (follow-on)"
+					: isHappyWanKey(key)
+						? "Pending"
+						: "Held",
 		}));
 	});
 }

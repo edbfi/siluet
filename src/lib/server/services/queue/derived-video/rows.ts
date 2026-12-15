@@ -18,9 +18,9 @@ import { reviewedRules } from "../../../providers/poyo/catalog/rules";
 import { videoDispositions } from "../../../providers/poyo/catalog/video/dispositions";
 import { queueSchemas } from "../../../providers/poyo/queue-schemas";
 import { currentC2, videoQueueRowFor } from "../../../providers/poyo/video-queue";
-import { happyWanEvidenceProblem } from "../../../providers/toapis/happywan";
 import { museBodyProblem } from "../../../providers/toapis/muse";
-import { toapisVideoQueueRowFor } from "../../../providers/toapis/video-rows";
+import { happyWanEvidenceProblem } from "../../../providers/toapis/video/happywan";
+import { toapisVideoDescriptorFor } from "../../../providers/toapis/video-rows";
 import type { DerivedVideoRequest } from "./request";
 
 /** Where a derived video row and its pinned schemas come from: the current projection by default. */
@@ -32,7 +32,7 @@ export type DerivedVideoRows = {
 
 const videoReaders = {
 	poyo: videoQueueRowFor,
-	toapis: toapisVideoQueueRowFor,
+	toapis: toapisVideoDescriptorFor,
 } satisfies Record<QueueKey["provider"], DerivedVideoRows["row"]>;
 
 export const derivedVideoRows: DerivedVideoRows = {
@@ -81,7 +81,11 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 	};
 }
 
-export function resolveQueueVideo(live: DerivedVideoRequest, rows: DerivedVideoRows) {
+export function resolveQueueVideo(
+	live: DerivedVideoRequest,
+	rows: DerivedVideoRows,
+	purpose: "review" | "submit" = "submit",
+) {
 	if (live.key.provider === "poyo") {
 		const resolved = resolveDerivedVideo(live, rows);
 		return resolved && { ...resolved, provider: "poyo" as const, input: resolved.body.input };
@@ -94,7 +98,7 @@ export function resolveQueueVideo(live: DerivedVideoRequest, rows: DerivedVideoR
 	if (
 		!row ||
 		!sameQueueKey(row.key, live.key) ||
-		(isHappyWanKey(row.key) && happyWanEvidenceProblem(row))
+		(purpose === "submit" && isHappyWanKey(row.key) && happyWanEvidenceProblem(row))
 	)
 		return null;
 	const validated = validateDerivedVideoDraft(row, live.draft);

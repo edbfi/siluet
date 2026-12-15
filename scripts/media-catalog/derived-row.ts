@@ -60,10 +60,10 @@ export type DerivedOption = {
 	 */
 	unlisted?: { state: "unknown"; reason: string; question: 11; values: string };
 	/**
-	 * Documented values held back until a later slice (G10a D2): one envelope item, and the offered
+	 * Documented values held back until a later slice. Only Save limits carry an envelope. The offered
 	 * domain leaves them out. ToAPIs Kling 4.0's `8K` waits for G13d.
 	 */
-	held?: { values: Json[]; slice: string; reason: string; envelope: true };
+	held?: { values: Json[]; slice: string; reason: string; envelope: boolean };
 	/** Tiers whose output a ToAPIs page bounds, so they are not undocumented (G10a D2). */
 	documentedTiers?: Json[];
 };

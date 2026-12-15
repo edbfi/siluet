@@ -16,8 +16,7 @@ import {
 } from "./disclosures";
 
 // HappyWan generation 52, 84–95, 113, 121–132, 188–199 and 251–265. The pixel
-// table applies to the selected ratio. Only the offline candidate tests this
-// interpretation for frame links. Avoid Mini's fallback and frame assumptions.
+// table applies to the selected ratio. Frame links carry separate advice.
 export function happyWanWording(
 	row: VideoQueueRow,
 	input?: Readonly<Record<string, unknown>>,
@@ -44,7 +43,7 @@ export function happyWanWording(
 			title: "HappyWan API reference",
 		},
 		routing:
-			"After a lost or unexpected reply, ToAPIs may still charge you even if Siluet cannot find the task. ToAPIs may truncate the prompt because it does not specify how it counts the 25,000 characters.",
+			"After a lost or unexpected reply, Siluet cannot track a task you may be charged for. ToAPIs has no documented lookup for this request. Siluet never sends the request again. ToAPIs may truncate the prompt because it does not specify how it counts the 25,000 characters.",
 		framing: framing || null,
 		d4: [seedreamEligibilityNote],
 		output: `${unstatedCountDisclosure} MP4 and the default 24 fps give no guarantee of codec or file size.`,

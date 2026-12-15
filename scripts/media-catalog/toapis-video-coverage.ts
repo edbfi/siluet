@@ -5,14 +5,16 @@ import {
 	measuredFlashEvidenceProblem,
 } from "../../src/lib/server/providers/toapis/flash-edit";
 import { hailuoEvidenceProblem } from "../../src/lib/server/providers/toapis/video/hailuo";
-import { toapisVideoQueueRowFor } from "../../src/lib/server/providers/toapis/video-rows";
+import { happyWanEvidenceProblem } from "../../src/lib/server/providers/toapis/video/happywan";
+import { toapisVideoDescriptorFor } from "../../src/lib/server/providers/toapis/video-rows";
 import inventory from "../../src/lib/server/providers/toapis/video-rows-inventory.json";
 import { videoStatusGuide } from "../../src/lib/server/providers/toapis/video-status-guide";
 import {
 	localFlashMp4Qualified,
 	localMp4Qualified,
 } from "../../src/lib/server/services/file-edit/mp4-qualification";
-import type { QueueField } from "../../src/lib/shared/media-catalog/queue-row";
+import { isHappyWanKey } from "../../src/lib/shared/media-catalog/happywan";
+import type { QueueField, VideoQueueRow } from "../../src/lib/shared/media-catalog/queue-row";
 import { flashEditOperation } from "../../src/lib/shared/media-catalog/registry";
 import {
 	seedance25Fields,
@@ -28,19 +30,20 @@ import type { DerivedOption, DerivedRow } from "./derive";
 import { descriptorOption } from "./toapis-derive";
 import { offeredToapisVideo, type VerifiedOptions } from "./verified";
 
-const rows = toapisVideoRows.flatMap(({ key }) => {
-	const row = toapisVideoQueueRowFor(key);
+const rows: readonly VideoQueueRow[] = toapisVideoRows.flatMap(({ key }) => {
+	// Keep a stale descriptor visible to D11 even after its Queue path closes.
+	const row = toapisVideoDescriptorFor(key);
 	return row ? [row] : [];
 });
 
 /**
- * Why a row is Review-only for a reviewed note: its one-output count note (G11a decision 1) or its
- * paid-check container note (rule 3) is missing or stale. Null when neither holds it.
+ * A missing or stale count, recovery, framing or paid-container note closes its Queue path.
  */
 const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStatusGuide.sha256) =>
 	countNoteProblem(row, statusGuide) ??
 	containerNoteProblem(row, statusGuide) ??
-	hailuoEvidenceProblem(row, statusGuide);
+	hailuoEvidenceProblem(row, statusGuide) ??
+	(isHappyWanKey(row.key) ? happyWanEvidenceProblem(row) : null);
 
 /**
  * The Queue rows' composer choices, with the frame cells a row offers and holds. A row held by a
@@ -144,7 +147,59 @@ const unresolved = (reason: string) => ({ state: "unresolved", reason }) as cons
 const resolved = (value: string | number | boolean) => ({ state: "resolved", value }) as const;
 const sentAlways = unresolved("the page states no default; Siluet always sends it");
 
-/** No G11a page states a prompt limit (question 10): Siluet's 4,000-byte envelope applies. */
+// HappyWan generation 50–119. The grid retains adaptive at each tier, and
+// smart duration has a billing hold independent of the 45-second Save limit.
+function happyWanOptions(): DerivedOption[] {
+	return [
+		{
+			field: "prompt",
+			kind: "free-text",
+			domain: { maxLength: 25000 },
+			default: unresolved("a prompt is required"),
+		},
+		{
+			field: "duration",
+			kind: "integer",
+			domain: { values: [-1, ...integers(2, 45)] },
+			default: resolved(5),
+			held: {
+				values: [-1],
+				slice: "G11a",
+				envelope: false,
+				reason: "Smart duration preauthorizes 45 seconds and settles on the actual duration",
+			},
+		},
+		{
+			field: "resolution",
+			kind: "enum",
+			domain: { values: ["480p", "720p", "1080p"] },
+			default: resolved("1080p"),
+		},
+		{
+			field: "ratio",
+			kind: "enum",
+			domain: { values: ["adaptive", "16:9", "4:3", "1:1", "3:4", "9:16", "21:9"] },
+			default: resolved("adaptive"),
+		},
+		{ field: "audio", kind: "boolean", domain: { values: [false, true] }, default: resolved(true) },
+		{
+			field: "watermark",
+			kind: "boolean",
+			domain: { values: [false, true] },
+			default: resolved(false),
+		},
+		{
+			field: "output_format",
+			kind: "enum",
+			domain: { values: ["mp4", "mov"] },
+			default: resolved("mp4"),
+			held: { values: ["mov"], slice: "G11a", reason: "Gallery saves only MP4", envelope: true },
+		},
+		sharedOptions[0],
+	];
+}
+
+/** G11a pages without a prompt limit use Siluet's 4,000-byte envelope (question 10). */
 const envelopePrompt: DerivedOption = {
 	field: "prompt",
 	kind: "free-text",
@@ -246,6 +301,9 @@ const admittedOptions: Readonly<Record<string, readonly DerivedOption[]>> = {
 	// https://docs.toapis.com/docs/en/api-reference/videos/wan3.0/generation
 	"wan3.0-video": wanOptions(),
 	"wan3.0-video-prime": wanOptions(),
+	// https://docs.toapis.com/docs/en/api-reference/videos/happywan/generation
+	happywan: happyWanOptions(),
+	"happywan-prime": happyWanOptions(),
 	// https://docs.toapis.com/docs/en/api-reference/videos/grok-video-1.5/generation
 	"grok-video-1.5": [
 		envelopePrompt,
@@ -880,14 +938,16 @@ export function toapisVideoCoverageRows(
 				pending: stale ? [`G11a: ${stale}`] : [],
 				...(stale && { countHeld: true as const }),
 				options: admitted.map((option) =>
-					row.frames && option.field === "prompt"
-						? {
-								...option,
-								default: unresolved(
-									"frames satisfy the input requirement, so the prompt may be omitted",
-								),
-							}
-						: option,
+					row.frames && option.held && isHappyWanKey(row.key)
+						? { ...option, held: { ...option.held, slice: "G11b" } }
+						: row.frames && option.field === "prompt"
+							? {
+									...option,
+									default: unresolved(
+										"frames satisfy the input requirement, so the prompt may be omitted",
+									),
+								}
+							: option,
 				),
 			};
 		const text = row.key.operation === "text-to-video";

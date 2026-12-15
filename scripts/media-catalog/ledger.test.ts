@@ -334,11 +334,11 @@ test.each(providers)(
 			// wan3.0-video's, and rule 3 grok-video-1.5's and happyhorse-1.1's, and batch 2 kling-v3's.
 			// M6 adds Qwen Image 3.0's local still WebP edit on ToAPIs.
 			// Its text-to-image operation qualifies ToAPIs image free text. Seedream 4.5 qualifies nested objects.
-			// Wan 3.0 adds two verified Standard frame operations. Hailuo 02 verifies duration and tier.
-			review: provider === "poyo" ? 17 : 24,
-			queue: provider === "poyo" ? 17 : 24,
-			partialOptions: provider === "poyo" ? 17 : 24,
-			addedSinceBaseline: provider === "poyo" ? 15 : 22,
+			// Wan 3.0 adds two verified Standard frame operations. Hailuo 02 verifies duration and tier. HappyWan Standard adds three modes.
+			review: provider === "poyo" ? 17 : 27,
+			queue: provider === "poyo" ? 17 : 27,
+			partialOptions: provider === "poyo" ? 17 : 27,
+			addedSinceBaseline: provider === "poyo" ? 15 : 25,
 		});
 	},
 );

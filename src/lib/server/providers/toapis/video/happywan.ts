@@ -1,20 +1,21 @@
-// Offline G11a/b qualification only. The production resolver never selects these rows.
+// G11a/b admission for HappyWan text and public frame links.
 import { createHash } from "node:crypto";
-import sources from "../../../../../scripts/media-catalog/sources/toapis-pages.json";
-import { canonicalJson } from "../../../shared/media-catalog/canonical";
-import { happyWanComposers } from "../../../shared/media-catalog/happywan";
+import { isDeepStrictEqual } from "node:util";
+import sources from "../../../../../../scripts/media-catalog/sources/toapis-pages.json";
+import { canonicalJson } from "../../../../shared/media-catalog/canonical";
+import { happyWanComposers } from "../../../../shared/media-catalog/happywan";
 import {
 	type QueueKey,
 	type RecordedVideoField,
 	sameQueueKey,
 	type VideoQueueRow,
-} from "../../../shared/media-catalog/queue-row";
-import { countNoteProblem } from "./count-notes";
-import inventory from "./video-rows-inventory.json";
+} from "../../../../shared/media-catalog/queue-row";
+import { countNoteProblem } from "../count-notes";
+import inventory from "../video-rows-inventory.json";
 
 // https://docs.toapis.com/docs/en/api-reference/videos/happywan/generation.md
 // Lines 41–177. The composer, fixed values and ordered slots type the fields sent.
-// The adapter supplies the business ID. Other media, aliases and metadata stay out.
+// Omit the business ID, other media, aliases and metadata.
 const recorded: readonly RecordedVideoField[] = [
 	{
 		wire: "video_operation",
@@ -124,7 +125,7 @@ const digest = (descriptor: unknown) =>
 
 // Generation 20, 158, 201–229 and 331–341 specify generation.task, model and ID.
 // Status 5, 22 and 51–53 do not establish which route accepts the business ID.
-// Only the offline probe exercises that inference. No production recovery approval.
+// Rule 2 uses only an acknowledged task ID. Never look up an uncertain submission.
 // Public model catalog (models.md), lines 195–196, lists both exact IDs.
 const reviewed = "2026-12-13";
 const catalog = "f8da21172cbde7c3a1edbaccaa8068a2553c25f8722ec09bed25dd24ca06e486";
@@ -143,7 +144,15 @@ const notes = (["happywan", "happywan-prime"] as const).flatMap((model) =>
 				operation,
 			} as const;
 			return {
+				key,
 				countNote: {
+					key,
+					reviewed,
+					page: "7b67eb41dad8ac196ef5518977b68f75c4ee2d6147a73f5e0795283f9b599c5c",
+					statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
+				},
+				// Rule 2: generation 20, 158 and 213 with status 5, 22 and 51–53.
+				recoveryNote: {
 					key,
 					reviewed,
 					page: "7b67eb41dad8ac196ef5518977b68f75c4ee2d6147a73f5e0795283f9b599c5c",
@@ -166,14 +175,15 @@ const notes = (["happywan", "happywan-prime"] as const).flatMap((model) =>
 
 export const happyWanCandidates = happyWanComposers.map(({ frames, ...composer }) => {
 	const { key } = composer;
-	const evidence = notes.find(({ countNote }) => sameQueueKey(countNote.key, key));
-	if (!evidence) throw new Error("Missing offline HappyWan review.");
+	// A missing or misbound note holds this operation without hiding its descriptor from Review.
 	const descriptor = {
+		...notes.find((note) => sameQueueKey(note.key, key)),
 		...composer,
-		...evidence,
 		catalog,
 		page: { sha256: generation, accessed: reviewed },
 		count: null,
+		recovery: "uncorrelated",
+		submitObjects: ["generation.task"],
 		fixed: {
 			reference_task_type: "auto",
 			disable_nsfw: false,
@@ -203,26 +213,53 @@ export const happyWanCandidates = happyWanComposers.map(({ frames, ...composer }
 	return { ...descriptor, contract: digest(descriptor) };
 }) satisfies readonly VideoQueueRow[];
 
+export function happyWanDescriptorFor(key: QueueKey) {
+	return happyWanCandidates.find((item) => sameQueueKey(item.key, key));
+}
+
 export function happyWanEvidenceProblem(row: VideoQueueRow) {
 	const { contract, ...descriptor } = row;
-	const candidate = happyWanCandidates.find((item) => sameQueueKey(item.key, row.key));
+	const candidate = happyWanDescriptorFor(row.key);
 	const current = inventory.text.find((entry) => entry.model === row.key.model);
+	const pending = (source: string) =>
+		`Queue is blocked for HappyWan until Siluet reviews the ToAPIs ${source}.`;
+	if (current?.disposition !== "covered" || current.sha256 !== generation)
+		return pending("generation page");
+	if (sources.pages.catalog.sha256 !== catalog) return pending("model catalog");
 	if (
-		!candidate ||
-		(candidate.frames && candidate.ratioNote?.page !== generation) ||
-		!current ||
-		current.sha256 !== generation ||
-		sources.pages.catalog.sha256 !== catalog ||
+		!candidate?.countNote?.key ||
+		!sameQueueKey(candidate.countNote.key, row.key) ||
 		!row.countNote ||
-		countNoteProblem(row) ||
-		contract !== candidate.contract ||
-		contract !== digest(descriptor)
+		!isDeepStrictEqual(row.countNote, candidate.countNote)
 	)
+		return pending("output count");
+	if (row.page?.sha256 !== generation || row.countNote.page !== generation)
+		return pending("generation page");
+	if (countNoteProblem(row)) return pending("video status guide");
+	if (
+		!candidate.recoveryNote?.key ||
+		!sameQueueKey(candidate.recoveryNote.key, row.key) ||
+		candidate.recoveryNote.page !== generation ||
+		candidate.recoveryNote.statusGuide !== candidate.countNote.statusGuide ||
+		!("recoveryNote" in row) ||
+		!isDeepStrictEqual(row.recoveryNote, candidate.recoveryNote)
+	)
+		return pending("task recovery rules");
+	if (
+		candidate.frames &&
+		(!candidate.ratioNote?.key ||
+			!sameQueueKey(candidate.ratioNote.key, row.key) ||
+			candidate.ratioNote.page !== generation ||
+			!("ratioNote" in row) ||
+			!isDeepStrictEqual(row.ratioNote, candidate.ratioNote))
+	)
+		return pending("frame ratio requirements");
+	if (contract !== candidate.contract || contract !== digest(descriptor))
 		return "HappyWan requires current evidence for this model and operation.";
 	return null;
 }
 
 export function happyWanCandidateFor(key: QueueKey) {
-	const row = happyWanCandidates.find((item) => sameQueueKey(item.key, key));
+	const row = happyWanDescriptorFor(key);
 	return row && !happyWanEvidenceProblem(row) ? row : undefined;
 }

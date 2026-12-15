@@ -336,6 +336,37 @@ test("Flash treats a null format as omitted and verifies the result before Save"
 	expect(f.posts).toHaveLength(1);
 });
 
+test("Flash retains conflicting credit evidence across a USD-only read and restart", async () => {
+	const f = fixture();
+	const first = await f.start();
+	const { id } = await f.submit(first.queue);
+	for (const amount of [{ credits: "5" }, { cost_usd: "0.025" }]) {
+		await f.advance();
+		f.status({ ...complete, result: null, billing: { status: "settled", ...amount } });
+		await first.tracking.refresh(id);
+	}
+	const partial = { ...charge, credits: null, usd: "0.025" };
+	expect((await f.job(id))?.billing).toEqual(partial);
+	await first.saves.close();
+	await first.tracking.close();
+	await db.close();
+	db = await openRuntimeInstallation(directory);
+	const next = await f.start();
+	expect((await f.job(id))?.billing).toEqual(partial);
+	await f.advance();
+	f.status({
+		...complete,
+		result: null,
+		billing: { status: "settled", credits: "6", cost_usd: "0.025" },
+	});
+	await next.tracking.refresh(id);
+	expect((await f.job(id))?.billing).toEqual({
+		status: "conflicting",
+		totalTokens: charge.totalTokens,
+	});
+	expect(f.posts).toHaveLength(1);
+});
+
 test("Flash keeps reported usage when a later status contradicts a completed edit", async () => {
 	const f = fixture();
 	const { tracking, queue } = await f.start();

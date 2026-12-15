@@ -2,8 +2,7 @@ import { fitsLabelFrame } from "../video-studio/frame-limits";
 import { frameOperations, operationRoles } from "./frame-roles";
 import type { VideoComposerRow } from "./queue-row";
 
-// ToAPIs HappyWan generation, lines 11–25, 45–128, 187–199. These are offline
-// qualification inputs only. No entry belongs in the production composer list.
+// ToAPIs HappyWan generation, lines 11–25, 45–128, 187–199.
 const models = ["happywan", "happywan-prime"] as const;
 const operations = ["text-to-video", ...frameOperations] as const;
 const route = "POST /v1/videos/generations";
