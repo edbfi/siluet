@@ -1,7 +1,7 @@
 import { fillTemplate } from "../../../../shared/image-studio/derived-request";
-import { filePlaceholder, slotPlaceholder } from "../../../../shared/image-studio/file-edit";
+import { isPublicReferenceUrl, slotPlaceholder } from "../../../../shared/image-studio/file-edit";
 import { poyoImageUrl } from "../../../../shared/image-studio/poyo-derived";
-import { parseReferenceUrl, slotLabel } from "../../../../shared/image-studio/references";
+import { slotLabel } from "../../../../shared/image-studio/references";
 import { bodySnapshot, fieldSnapshot } from "../../prompts/snapshot";
 import { derivedImageOutput, imageJobContract } from "../../queue/contract";
 import { validDerivedBody } from "../../queue/derived";
@@ -75,11 +75,6 @@ export function derivedSend(
 	{ schemas, template, sources }: ResolvedImage,
 ): FileDispatch {
 	const elements = sources && "elementViews" in sources ? sources : undefined;
-	const host = new URL(filePlaceholder).hostname;
-	const usable = (url: string) => {
-		const parsed = parseReferenceUrl(url);
-		return parsed && parsed.url === url && parsed.hostname.replace(/\.$/, "") !== host;
-	};
 	const filled = (uploaded: (position: number) => string) => {
 		const request = fillTemplate(
 			template,
@@ -110,12 +105,16 @@ export function derivedSend(
 				...image_urls,
 				...kling_elements.flatMap((group) => group.element_input_urls),
 			];
-			if (actual.length !== urls.length || actual.some((url, i) => url !== urls[i] || !usable(url)))
+			if (
+				actual.length !== urls.length ||
+				actual.some((url, i) => url !== urls[i] || !isPublicReferenceUrl(url))
+			)
 				return null;
 			return request;
 		},
 		accepts: (current, url) =>
-			(!elements || (live.files.some((file) => file.position === current) && !!usable(url))) &&
+			(!elements ||
+				(live.files.some((file) => file.position === current) && isPublicReferenceUrl(url))) &&
 			filled((position) => (position === current ? url : slotPlaceholder(position))) !== null,
 	};
 }

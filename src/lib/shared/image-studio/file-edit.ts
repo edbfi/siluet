@@ -11,6 +11,7 @@ import {
 	labelList,
 	localReferenceCap,
 	maxReferenceSlots,
+	parseReferenceUrl,
 	type SlotSources,
 	takesArticle,
 	uploadLimitMessageFor,
@@ -20,6 +21,15 @@ import type { SeedreamProvider } from "./seedream-options";
 export type StageDescriptor = MediaDescriptor;
 
 export const filePlaceholder = "https://upload-placeholder.example.org/reference";
+const placeholderHost = new URL(filePlaceholder).hostname;
+export const isFilePlaceholderHost = (hostname: string | undefined) =>
+	hostname?.replace(/\.$/, "") === placeholderHost;
+
+/** Dispatch must preserve the exact URL accepted at Review. */
+export function isPublicReferenceUrl(url: string) {
+	const parsed = parseReferenceUrl(url);
+	return parsed !== null && parsed.url === url && !isFilePlaceholderHost(parsed.hostname);
+}
 
 /** The placeholder a file slot's URL takes until its upload returns a hosted URL. */
 export const slotPlaceholder = (position: number) => `${filePlaceholder}#${position}`;

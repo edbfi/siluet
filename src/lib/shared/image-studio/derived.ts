@@ -33,7 +33,7 @@ import {
 } from "../media-catalog/ratio-match";
 import type { StageShape } from "../media-staging/descriptor";
 import { decimalError } from "./decimal";
-import { fileByteLimit, filePlaceholder } from "./file-edit";
+import { fileByteLimit, isFilePlaceholderHost } from "./file-edit";
 import { colorPreference, parseColor } from "./recraft-colors";
 import {
 	capitalised,
@@ -96,7 +96,6 @@ export function referenceFileShapeError(
 }
 
 const draftKeys = ["model", "operation", "prompt", "options"];
-const placeholderHost = new URL(filePlaceholder).hostname;
 
 const plain = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" &&
@@ -254,7 +253,7 @@ function referencesOf(
 		)
 			return invalid;
 		const parsed = parseReferenceUrl(reference.url);
-		if (!parsed || parsed.hostname.replace(/\.$/, "") === placeholderHost) return invalid;
+		if (!parsed || isFilePlaceholderHost(parsed.hostname)) return invalid;
 		const first = seen.get(parsed.url);
 		if (first !== undefined)
 			return {

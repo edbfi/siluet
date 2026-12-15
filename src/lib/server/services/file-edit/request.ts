@@ -2,6 +2,7 @@ import { allowsBriaGif } from "../../../shared/image-studio/bria-gif";
 import type { DerivedDraft, DerivedReference } from "../../../shared/image-studio/derived";
 import {
 	filePlaceholder,
+	isFilePlaceholderHost,
 	type StageDescriptor,
 	slotPlaceholder,
 } from "../../../shared/image-studio/file-edit";
@@ -85,7 +86,6 @@ const seedreamSend = (input: Parameters<typeof buildSeedreamRequest>[0]): FileSe
 export type OrderedReference =
 	{ kind: "url"; url: string } | { kind: "file"; stage: StageDescriptor };
 export type DispatchSlot = OrderedReference | { kind: "file"; stage: StagedMediaDescriptor };
-const placeholderHost = new URL(filePlaceholder).hostname;
 
 const sortedOptions = (options: unknown) =>
 	Object.fromEntries(
@@ -219,8 +219,7 @@ function checkedSlots(
 	if (duplicates.length) return { error: "duplicate", positions: duplicates };
 	// A URL slot may never stand in for a file's upload.
 	for (const slot of slots)
-		if (slot.kind === "url" && URL.parse(slot.url)?.hostname.replace(/\.$/, "") === placeholderHost)
-			return null;
+		if (slot.kind === "url" && isFilePlaceholderHost(URL.parse(slot.url)?.hostname)) return null;
 	return { files };
 }
 
