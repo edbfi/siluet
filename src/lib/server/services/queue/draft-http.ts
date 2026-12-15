@@ -1,6 +1,53 @@
 import { json, type RequestEvent } from "@sveltejs/kit";
+import { decimalOption } from "../../../shared/image-studio/decimal";
 import { isRecord } from "../../providers/connection-check";
 import { parseComposer } from "../file-edit/draft-review";
+
+/** Request.json() rounds before validation. Check only the submitted decimal options,
+ * keeping the batch intact so even an invalid edit observes its revision. */
+export async function readDraft(request: Request, media: "image" | "video"): Promise<unknown> {
+	if (media === "video") return request.json().catch(() => null);
+	const raw = await request.text().catch(() => null);
+	if (raw === null) return null;
+	try {
+		const lossy = new WeakSet<object>();
+		const body: unknown = JSON.parse(
+			raw,
+			function (this: object, key, value, context?: { source?: string }) {
+				if (
+					typeof value === "number" &&
+					(key === "metadata.temperature" || key === "metadata.topP") &&
+					decimalOption(context?.source ?? "") !== value
+				)
+					lossy.add(this);
+				return value;
+			},
+		);
+		if (
+			isRecord(body) &&
+			isRecord(body.operationKey) &&
+			body.operationKey.provider === "toapis" &&
+			isRecord(body.draft) &&
+			isRecord(body.draft.options) &&
+			lossy.has(body.draft.options)
+		)
+			body.draft.options = null;
+		return body;
+	} catch {
+		// If the reviver cannot finish, recover only the fields needed to supersede
+		// the previous Review. Never submit the unvalidated draft.
+		try {
+			const envelope: unknown = JSON.parse(raw);
+			if (isRecord(envelope) && "batch" in envelope) {
+				const { batch, count, retryLimit } = envelope;
+				return { batch, count, retryLimit };
+			}
+		} catch {
+			return null;
+		}
+		return null;
+	}
+}
 
 /** Remove only the authenticated batch envelope. Each operation still parses its entire request. */
 export async function queueEnvelope(
@@ -12,7 +59,7 @@ export async function queueEnvelope(
 	if (!owner) return json({ error: "unauthorized" }, { status: 401 });
 	if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json")
 		return json({ error: "invalid" }, { status: 415 });
-	const value: unknown = await request.json().catch(() => null);
+	const value = await readDraft(request, media);
 	if (!isRecord(value) || !("batch" in value)) return { owner, value };
 	const { batch, ...rest } = value;
 	const composer = parseComposer(batch, action);
