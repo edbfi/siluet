@@ -4,7 +4,7 @@ import sources from "../../../../../../scripts/media-catalog/sources/toapis-page
 import { musePairs } from "../../../../../../tests/fixtures/video/muse-pairs";
 import { canonicalJson } from "../../../../shared/media-catalog/canonical";
 import { d4Disclosure } from "../../../../shared/media-catalog/filtering";
-import { museComposers } from "../../../../shared/media-catalog/muse";
+import { museComposers } from "../../../../shared/media-catalog/toapis/video/muse";
 import { videoQueueRowFor } from "../../../../shared/media-catalog/video-queue";
 import { estimateDerivedPrice } from "../../../../shared/pricing/derived-estimate";
 import {

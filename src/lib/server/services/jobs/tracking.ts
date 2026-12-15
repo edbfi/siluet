@@ -50,7 +50,7 @@ export type { JobSummary } from "./summary";
 export type SetDelivery = { set: readonly SetEntry[]; taskId?: string };
 export type PositionedDelivery = { layers: readonly PositionedEntry[] };
 export type ResultDelivery =
-	(VideoDelivery & { taskId?: string }) | SetDelivery | PositionedDelivery;
+	(VideoDelivery & { taskId?: string; expiresAt?: number }) | SetDelivery | PositionedDelivery;
 
 /** What a status read for automatic Save found (D9). `failed` ends in Download failed. */
 export type SaveRead =
@@ -272,6 +272,8 @@ export function createJobTracking(
 							url: resultUrl,
 							fallback: observation.fallback ?? null,
 							...(reviewed && saved.task_id && { taskId: saved.task_id }),
+							...(isVideoJob(saved) &&
+								saved.expires_at !== null && { expiresAt: saved.expires_at }),
 						}
 					: null;
 		// A stopped set loses its timer. Wake local verification without a provider link.

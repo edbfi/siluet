@@ -1,3 +1,4 @@
+import { isH3Frame } from "../../../shared/media-catalog/h3-frames";
 import { isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
@@ -72,7 +73,12 @@ export function videoPrefill(saved: PromptDraft, prompt: string, flashEditAvaila
 	const row = videoComposerRows.find(matches);
 	if (
 		row &&
-		(!(isMuseKey(row.key) || isMagiKey(row.key) || isHappyHorseReference(row.key)) ||
+		(!(
+			isH3Frame(row.key) ||
+			isMuseKey(row.key) ||
+			isMagiKey(row.key) ||
+			isHappyHorseReference(row.key)
+		) ||
 			toapisVideoQueueRowFor(row.key))
 	) {
 		const request = createDerivedVideoDraft(row, prompt);
@@ -103,6 +109,8 @@ export function videoPrefill(saved: PromptDraft, prompt: string, flashEditAvaila
 		message:
 			row && isHappyHorseReference(row.key)
 				? "HappyHorse 1.1 image references are on hold. Your prompt is filled in."
-				: modelRetired,
+				: row && isH3Frame(row.key)
+					? "MiniMax H3 frame requests are on hold. Your prompt is filled in."
+					: modelRetired,
 	};
 }

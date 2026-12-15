@@ -216,6 +216,12 @@ Extend [rules 1 and 2](#toapis-text-to-video-admission) only to the [G11c HappyH
 
 The guide assigns the ratio to reference mode (111). Show the selected tier and ratio with the number of ordered image positions, counting repeats. Neither the text check nor the reference images determine output pixels. Retain the two 1080P edge holds, unknown-price consent, pre-download format hold and D6 verification. No new spend or Gallery allowance.
 
+### MiniMax H3 public frames on ToAPIs
+
+**Approved for implementation, 2026-12-14.** Extend [rule 1](#toapis-text-to-video-admission) only to the eight [G11b H3 frame keys](SPEC-catalog-engine.md#minimax-h3-public-frames-on-toapis). The shared generation page states no count for any ID and describes neither a count field nor multiple outputs. Generation and status read item zero. Infer one clip, disclose the charge risk and check the raw count. Rule 4 carries MP4 alone from each ID’s own December 9 text check because the route and both guide digests match. Disclose the [host change](#toapis-api-origin) and unconfirmed equivalence. No new spend.
+
+For G11a fact 8, use G8’s automatic framing test on these keys. ToAPIs explicitly ties both modes to the input shape and bounds each image at 2:5–5:2. Retain the full-range requirement because Siluet never opens frame links and cannot restrict them to narrower shapes. Keep the 2K and 1080P holds and ordinary D6. Under the December 14 [D2 clarification](#docs-first), show the tier and automatic behavior, leave output pixels to ToAPIs and check the delivered file.
+
 ### H3 Max local reference charge risk
 
 **Owner decision, 2026-12-07.** On the exact Poyo.ai H3 Max local-reference operation, the creator must check an initially unchecked acceptance on the current Review before Queue can send anything. It states that Poyo.ai may charge for the generation and that the result may exceed Gallery’s Save limits. This applies at every quote. An unknown generation price requires its own acceptance. G8d enables local Queue on that key after fixture qualification. [G8d spec](SPEC-catalog-engine.md#local-reference-images-on-poyoai-h3-max-g8d)

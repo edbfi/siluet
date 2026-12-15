@@ -25,6 +25,7 @@ import {
 	isFrameOperation,
 	operationRoles,
 } from "../../../shared/media-catalog/frame-roles";
+import { isH3Frame } from "../../../shared/media-catalog/h3-frames";
 import { isHailuoText } from "../../../shared/media-catalog/hailuo";
 import { isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
@@ -300,6 +301,7 @@ export function contractRecovery(contract: string | null) {
 			...((isHappyWanKey(stored.operationKey) || isHailuoText(stored.operationKey)) && {
 				strictMp4: "primary" as const,
 			}),
+			...(isH3Frame(stored.operationKey) && { strictMp4: "retry-missing-primary" as const }),
 			...((isMuseKey(stored.operationKey) ||
 				isMagiKey(stored.operationKey) ||
 				isHappyHorseReference(stored.operationKey)) && {

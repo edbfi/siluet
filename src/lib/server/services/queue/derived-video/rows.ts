@@ -1,3 +1,4 @@
+import { isH3Frame } from "../../../../shared/media-catalog/h3-frames";
 import { isHappyHorseReference } from "../../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../../shared/media-catalog/happywan";
 import { isMagiKey } from "../../../../shared/media-catalog/magi";
@@ -23,6 +24,10 @@ import { currentC2, videoQueueRowFor } from "../../../providers/poyo/video-queue
 import { happyHorseEvidenceProblem } from "../../../providers/toapis/video/happyhorse";
 import { happyWanEvidenceProblem } from "../../../providers/toapis/video/happywan";
 import { magiBodyProblem, magiEvidenceProblem } from "../../../providers/toapis/video/magi";
+import {
+	h3FrameBodyProblem,
+	h3FrameEvidenceProblem,
+} from "../../../providers/toapis/video/minimax-h3";
 import { museBodyProblem } from "../../../providers/toapis/video/muse";
 import { toapisVideoDescriptorFor } from "../../../providers/toapis/video-rows";
 import type { DerivedVideoRequest } from "./request";
@@ -88,6 +93,7 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 // Check at submission and again when signing the terms after asynchronous reads.
 // Undefined leaves the ordinary count-note check in place.
 export function videoEvidenceProblem(row: VideoQueueRow) {
+	if (isH3Frame(row.key)) return h3FrameEvidenceProblem(row);
 	if (isHappyWanKey(row.key)) return happyWanEvidenceProblem(row);
 	if (isMagiKey(row.key)) return magiEvidenceProblem(row);
 	if (isHappyHorseReference(row.key)) return happyHorseEvidenceProblem(row);
@@ -113,6 +119,7 @@ export function resolveQueueVideo(
 	if (!validated.ok) return null;
 	const body = buildToapisDerivedVideoBody(row, validated.draft);
 	if (isMuseKey(row.key) && museBodyProblem(row, body, purpose)) return null;
+	if (isH3Frame(row.key) && h3FrameBodyProblem(row, body, validated.draft)) return null;
 	if (isMagiKey(row.key) && magiBodyProblem(row, body, validated.draft)) return null;
 	return {
 		row,

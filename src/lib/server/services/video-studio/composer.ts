@@ -10,6 +10,10 @@ import {
 	happyHorseEvidenceProblem,
 } from "#lib/server/providers/toapis/video/happyhorse.ts";
 import { magiCandidates, magiEvidenceProblem } from "#lib/server/providers/toapis/video/magi.ts";
+import {
+	h3FrameCandidates,
+	h3FrameEvidenceProblem,
+} from "#lib/server/providers/toapis/video/minimax-h3.ts";
 import { museCandidates, museEvidenceProblem } from "#lib/server/providers/toapis/video/muse.ts";
 import {
 	localFlashMp4Qualified,
@@ -129,7 +133,7 @@ function sourceHolds(
 	for (const row of rows) {
 		const reason = problem(row)?.replace(/\.$/, "");
 		if (!reason) continue;
-		const existing = holds.find((hold) => hold.reason === reason);
+		const existing = holds.find((hold) => hold.model === row.key.model && hold.reason === reason);
 		if (existing) existing.operations.push(row.key.operation);
 		else
 			holds.push({
@@ -156,8 +160,11 @@ export function prepareVideoComposer(
 			(!selected || key.provider === selected.provider),
 	);
 	const held: ReviewOnlyRow[] = [];
-	// HappyHorse text keeps its independent evidence when references are held.
-	const operationHolds = sourceHolds([happyHorseCandidate], happyHorseEvidenceProblem);
+	// Text stays available when only a media operation has lost its evidence.
+	const operationHolds = [
+		...sourceHolds([happyHorseCandidate], happyHorseEvidenceProblem),
+		...sourceHolds(h3FrameCandidates, h3FrameEvidenceProblem),
+	];
 	for (const [rows, problem] of [
 		[museCandidates, museEvidenceProblem],
 		[magiCandidates, magiEvidenceProblem],
@@ -203,6 +210,9 @@ export function prepareVideoComposer(
 			imageFrameHints,
 			miniLimit: `Choose a ${localImageLimit}. Its staged copy must fit ToAPIs’ 30 MB upload limit and 2:5 to 5:2 aspect range.`,
 			magiNote: magiFrameNote,
+			followingNote: "ToAPIs automatically follows the input shape.",
+			h3Link:
+				"Public HTTPS image URL, up to 2,048 UTF-8 bytes. ToAPIs accepts JPEG, PNG, WebP, HEIC and HEIF. Siluet never opens the link.",
 			magiLink:
 				"Public HTTPS image URL, up to 2,048 UTF-8 bytes. ToAPIs lists JPEG, PNG and WebP. Siluet never opens the link.",
 			miniNote:

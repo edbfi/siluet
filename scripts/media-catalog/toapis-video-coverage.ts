@@ -8,6 +8,7 @@ import { hailuoEvidenceProblem } from "../../src/lib/server/providers/toapis/vid
 import { happyHorseEvidenceProblem } from "../../src/lib/server/providers/toapis/video/happyhorse";
 import { happyWanEvidenceProblem } from "../../src/lib/server/providers/toapis/video/happywan";
 import { magiEvidenceProblem } from "../../src/lib/server/providers/toapis/video/magi";
+import { h3FrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/minimax-h3";
 import { museEvidenceProblem } from "../../src/lib/server/providers/toapis/video/muse";
 import { toapisVideoDescriptorFor } from "../../src/lib/server/providers/toapis/video-rows";
 import inventory from "../../src/lib/server/providers/toapis/video-rows-inventory.json";
@@ -16,6 +17,7 @@ import {
 	localFlashMp4Qualified,
 	localMp4Qualified,
 } from "../../src/lib/server/services/file-edit/mp4-qualification";
+import { isH3Frame } from "../../src/lib/shared/media-catalog/h3-frames";
 import { isHappyHorseReference } from "../../src/lib/shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../src/lib/shared/media-catalog/happywan";
 import { isMagiKey } from "../../src/lib/shared/media-catalog/magi";
@@ -49,6 +51,7 @@ const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStat
 	countNoteProblem(row, statusGuide) ??
 	containerNoteProblem(row, statusGuide) ??
 	hailuoEvidenceProblem(row, statusGuide) ??
+	(isH3Frame(row.key) ? h3FrameEvidenceProblem(row, statusGuide) : null) ??
 	(isHappyHorseReference(row.key) ? happyHorseEvidenceProblem(row) : null) ??
 	(isHappyWanKey(row.key) ? happyWanEvidenceProblem(row) : null) ??
 	(isMagiKey(row.key) ? magiEvidenceProblem(row, statusGuide) : null) ??
@@ -1020,7 +1023,9 @@ export function toapisVideoCoverageRows(
 			? museOptions(!!row.references)
 			: isHappyHorseReference(row.key)
 				? [...admittedOptions[row.key.model], ...referenceCounts(row)]
-				: admittedOptions[row.key.model];
+				: isH3Frame(row.key)
+					? admittedOptions[row.key.model].filter((option) => option.field !== "aspect_ratio")
+					: admittedOptions[row.key.model];
 		const stale = noteProblem(row, statusGuide);
 		if (admitted)
 			return {
@@ -1030,7 +1035,7 @@ export function toapisVideoCoverageRows(
 				options: admitted.map((option) =>
 					row.frames && option.held && isHappyWanKey(row.key)
 						? { ...option, held: { ...option.held, slice: "G11b" } }
-						: row.frames && !isMagiKey(row.key) && option.field === "prompt"
+						: row.frames && row.prompt.optional && option.field === "prompt"
 							? {
 									...option,
 									default: unresolved(

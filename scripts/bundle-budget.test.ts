@@ -98,6 +98,7 @@ test("a client chunk that bundles a server-only projection fails the build", () 
 		"src/lib/shared/media-catalog/toapis/gpt-4o.ts",
 		"src/lib/shared/media-catalog/toapis/descriptors.ts",
 		"src/lib/shared/media-catalog/toapis/rules.ts",
+		"src/lib/shared/media-catalog/toapis/video/h3-frames.ts",
 	]) {
 		const leakedToapis = {
 			...bundle,

@@ -11,6 +11,7 @@ import {
 	qualifiedLayerMembers,
 } from "../gallery/positioned-layers";
 import { billedTierOf } from "../media-catalog/billed-tier";
+import { isH3Frame } from "../media-catalog/h3-frames";
 import { isHappyHorseReference } from "../media-catalog/happyhorse";
 import { imageCountFor, imagesField } from "../media-catalog/image-counts";
 import { isMagiKey } from "../media-catalog/magi";
@@ -290,7 +291,7 @@ function toapisQuote(
 	);
 }
 
-const miniFrameRoles = {
+const toapisFrameRoles = {
 	"first-frame-to-video": ["first_frame"],
 	"first-and-last-frame-to-video": ["first_frame", "last_frame"],
 } as const satisfies Record<string, readonly FrameRole[]>;
@@ -380,9 +381,17 @@ export function estimateDerivedPrice(
 		sourceKinds = ["image", "audio"];
 	} else if (audio_with_roles !== undefined) return unknown("unsupported-input");
 	else if (operation === "first-frame-to-video" || operation === "first-and-last-frame-to-video") {
-		const parsed = readFrames(miniFrameRoles[operation], image_with_roles);
-		if (model !== "seedance-2-mini" || "error" in parsed || video_with_roles !== undefined)
-			return unknown("unsupported-input");
+		const parsed = readFrames(toapisFrameRoles[operation], image_with_roles);
+		if ("error" in parsed || video_with_roles !== undefined) return unknown("unsupported-input");
+		if (isH3Frame(row.key)) {
+			if (
+				Object.keys(options).some(
+					(wire) => wire !== "disable_nsfw" && !row.fields.some((field) => field.wire === wire),
+				) ||
+				parsed.frames.some(({ url }) => !/^https:/i.test(url))
+			)
+				return unknown("unsupported-input");
+		} else if (model !== "seedance-2-mini") return unknown("unsupported-input");
 		priceMode = operation === "first-frame-to-video" ? "animate" : "interpolate";
 		sourceKinds = parsed.frames.map(() => "image");
 	} else if (

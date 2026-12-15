@@ -104,6 +104,7 @@ async function readUndeclared(reader: ByteReader, limit: number) {
 }
 
 export class DeliveryUnavailable extends Error {}
+export class DeliveryStopped extends Error {}
 
 /**
  * The provider's link failed the URL and address policy before any request: not HTTPS, or not a
@@ -115,7 +116,12 @@ export class DeliveryPolicyError extends Error {
 	}
 }
 
-export async function mediaResponse(source: string, transport: Transport, signal: AbortSignal) {
+export async function mediaResponse(
+	source: string,
+	transport: Transport,
+	signal: AbortSignal,
+	stopped?: () => Promise<boolean>,
+) {
 	let url: URL;
 	try {
 		url = new URL(source);
@@ -126,14 +132,19 @@ export async function mediaResponse(source: string, transport: Transport, signal
 		const refuse = () => (redirects === 0 ? new DeliveryPolicyError() : invalid());
 		if (url.protocol !== "https:" || !parseReferenceUrl(url.href)) throw refuse();
 		const hostname = url.hostname.replace(/^\[|\]$/g, "");
-		const address = isIP(hostname)
-			? hostname
-			: await transport.resolve(hostname).catch(() => {
-					throw new DeliveryUnavailable();
-				});
+		let address = hostname;
+		if (!isIP(hostname)) {
+			if (stopped && (await stopped())) throw new DeliveryStopped();
+			signal.throwIfAborted();
+			address = await transport.resolve(hostname).catch(() => {
+				throw new DeliveryUnavailable();
+			});
+		}
 		const family = isIP(address);
 		const literal = family === 6 ? `[${address}]` : address;
 		if (!family || !parseReferenceUrl(`https://${literal}/`)) throw refuse();
+		// A Refresh or the deadline can invalidate a result during DNS, redirects or fallback.
+		if (stopped && (await stopped())) throw new DeliveryStopped();
 		signal.throwIfAborted();
 		// Bun dials the numeric URL and uses serverName for SNI and certificate checks.
 		// https://bun.com/docs/runtime/networking/fetch#connecting-to-a-specific-address
@@ -214,13 +225,18 @@ export async function downloadImage(
 	}
 }
 
-async function headers(url: string, transport: Transport, signal: AbortSignal) {
+async function headers(
+	url: string,
+	transport: Transport,
+	signal: AbortSignal,
+	stopped?: () => Promise<boolean>,
+) {
 	const timeout = Promise.withResolvers<never>();
 	const abort = () => timeout.reject(new DeliveryUnavailable());
 	signal.addEventListener("abort", abort, { once: true });
 	try {
 		signal.throwIfAborted();
-		const pending = mediaResponse(url, transport, signal).then((response) => {
+		const pending = mediaResponse(url, transport, signal, stopped).then((response) => {
 			if (signal.aborted) void response.body?.cancel().catch(() => {});
 			signal.throwIfAborted();
 			return response;
@@ -242,6 +258,7 @@ export async function deliveryResponse(
 	transport: Transport,
 	budget: AbortSignal,
 	primaryHeadersMs = 30_000,
+	stopped?: () => Promise<boolean>,
 ) {
 	if (source.fallback) {
 		const deadline = AbortSignal.timeout(primaryHeadersMs);
@@ -253,14 +270,15 @@ export async function deliveryResponse(
 				source.url,
 				transport,
 				AbortSignal.any([budget, headerController.signal]),
+				stopped,
 			);
 		} catch (error) {
 			if (!(error instanceof DeliveryUnavailable)) throw error;
 			budget.throwIfAborted();
-			return await headers(source.fallback, transport, budget);
+			return await headers(source.fallback, transport, budget, stopped);
 		} finally {
 			deadline.removeEventListener("abort", stop);
 		}
 	}
-	return headers(source.url, transport, budget);
+	return headers(source.url, transport, budget, stopped);
 }

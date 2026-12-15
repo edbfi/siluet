@@ -138,6 +138,8 @@ const g8bHeldKeys = [
 	"vidu-q4",
 ];
 
+const frameOperations = ["first-frame-to-video", "first-and-last-frame-to-video"];
+
 test("the tag-blocking count matches the ledger", () => {
 	const keys = expandKeys();
 	const shipped = keys.filter((key) => key.verified);
@@ -157,7 +159,8 @@ test("the tag-blocking count matches the ledger", () => {
 	// HappyWan Standard verifies text, first frame and paired frames.
 	// ToAPIs MAGI-2 verifies the text and paired frame modes.
 	// HappyHorse also verifies its image-reference action.
-	expect(shipped).toHaveLength(47);
+	// H3 Standard verifies both public frame modes.
+	expect(shipped).toHaveLength(49);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -176,7 +179,6 @@ test("the tag-blocking count matches the ledger", () => {
 	expect(result.blocking.E).toBe(0);
 	// The eight question-9 edits, and the four wan3.0-video keys held by an evidence question.
 	const references = "file and webpage references (accepted types, who fetches)";
-	const frameOperations = ["first-frame-to-video", "first-and-last-frame-to-video"];
 	// G8: every frame key without a frame record is held by the frame hold (question 11); H3 Max's
 	// two are verified and each queued frame key is contract-covered.
 	const heldFrames = result.items.filter(
@@ -356,7 +358,8 @@ test("the tag-blocking count matches the ledger", () => {
 			2 + // HappyHorse image references hold 1080P 9:21 and 21:9.
 			1 + // MAGI-2 holds 1080p 21:9 on its reference key.
 			20 + // Five oversized 1080p frames on each of the four Flux 3.1 keys.
-			2, // The measured Flash edit holds MOV and last-frame delivery.
+			2 + // The measured Flash edit holds MOV and last-frame delivery.
+			4, // H3 Standard 2K and Max 1080P, each on both frame modes.
 	);
 	const envelope = result.items.filter((item) => item.envelope);
 	const heldReferences = envelope.filter((item) => item.operation === "reference-to-video");
@@ -450,7 +453,15 @@ test("the tag-blocking count matches the ledger", () => {
 			'"21:9"',
 			"G11a",
 		]),
+		...frameOperations.map((operation) => ["MiniMax-H3", operation, "resolution", '"2K"', "G11b"]),
 		["MiniMax-H3-Max", "text-to-video", "resolution × aspect_ratio", '"1080P" × "21:9"', "G11a"],
+		...frameOperations.map((operation) => [
+			"MiniMax-H3-Max",
+			operation,
+			"resolution",
+			'"1080P"',
+			"G11b",
+		]),
 		["seedance-2-mini", "text-to-video", "return_last_frame", "true", "G11a"],
 		["seedance-2-mini", "first-frame-to-video", "return_last_frame", "true", "G11a"],
 		["seedance-2-mini", "first-and-last-frame-to-video", "return_last_frame", "true", "G11a"],
@@ -489,7 +500,7 @@ test("the tag-blocking count matches the ledger", () => {
 	]);
 	const frames = envelope.filter((item) => frameOperations.includes(item.operation));
 
-	expect(frames).toHaveLength(81);
+	expect(frames).toHaveLength(85);
 	expect(
 		frames.filter(
 			(item) =>
@@ -643,7 +654,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 + // HappyHorse image references hold 1080P 9:21 and 21:9.
 			1 + // MAGI-2 holds 1080p 21:9 on its reference key.
 			20 + // Five oversized 1080p frames on each of the four Flux 3.1 keys.
-			2, // The measured Flash edit holds MOV and last-frame delivery.
+			2 + // The measured Flash edit holds MOV and last-frame delivery.
+			4, // H3 Standard 2K and Max 1080P, each on both frame modes.
 	);
 	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9. T2: kling-4.0-image's
 	// enable_sequential is fixed on two keys, and three edit exclusions remove five options (−7).
@@ -750,7 +762,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 + // Hailuo 02’s refused 512P at 6 s.
 			1 + // The Flash edit has no documented prompt limit.
 			3 + // Muse Video holds both prompt bounds and the omitted reference ratio.
-			1, // HappyHorse image references also hold metadata.seed zero.
+			1 + // HappyHorse image references also hold metadata.seed zero.
+			6, // H3 Standard, Highspeed and Lite omit a documented maximum for seed on both modes.
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -882,7 +895,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 + // Muse Image text and edit are covered.
 			2 - // Muse Video replaces two pending keys with four nested metadata fields.
 			3 - // MAGI-2 text and frame keys leave pending.
-			1, // HappyHorse image references leave pending.
+			1 - // HappyHorse image references leave pending.
+			6, // Eight H3 frame keys leave pending. Two Max modes retain expansion options.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -992,7 +1006,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			7 + // The Flash edit adds four net pending items, two Gallery holds and one prompt gap.
 			48 + // HappyWan replaces six pending keys with 54 held options.
 			5 + // Muse Video replaces two pending keys with seven held options. MAGI-2 is neutral.
-			2, // HappyHorse image references replace one pending key with three held options.
+			2 + // HappyHorse image references replace one pending key with three held options.
+			4, // Eight H3 keys leave pending. Four tier holds, two expansion options and six seed bounds remain.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1611,7 +1626,7 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// notes, and Kling O3 4K's reference key, pending on no offered cell (+3).
 	// Four ToAPIs Nano Banana 3 keys become contract-covered. C1 leaves Wan 2.5 pending.
 	// Poyo.ai’s frame roles clear both Seedance 2.5 keys (−2).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(352);
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(344);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -2772,12 +2787,12 @@ test("the release count increases when either G6b registration is removed", () =
 	// G14c qualifies five text cells (envelope −5).
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1563,
-		envelope: 165,
-		withoutPath: 687,
-		total: 2415,
+		pending: 1557,
+		envelope: 169,
+		withoutPath: 693,
+		total: 2419,
 	});
-	// Of 749 keys, 298 can queue, 20 are provider-unsupported and 44 are listed gaps.
+	// Of 749 keys, 306 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
 	// G11c moves the image-and-audio key from A to one C and one D.
@@ -2870,8 +2885,9 @@ test("the release count increases when either G6b registration is removed", () =
 	// Muse removes four A items and adds one C item.
 	// MAGI-2 moves three keys from A to D.
 	// HappyHorse image references move one A item to D.
-	expect(result.tagBlocking).toBe(607);
-	expect(result.blocking).toEqual({ A: 387, B: 11, "B-local": 0, C: 107, D: 102, E: 0 });
+	// H3 frames clear eight A items and add four D holds.
+	expect(result.tagBlocking).toBe(603);
+	expect(result.blocking).toEqual({ A: 379, B: 11, "B-local": 0, C: 107, D: 106, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -2961,10 +2977,10 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	// Host and maker frame documentation (2026-12-10): pending +8, without a path −13, envelope +3.
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
-		envelope: 165,
-		pending: 1568,
-		withoutPath: 687,
-		total: 2420,
+		envelope: 169,
+		pending: 1562,
+		withoutPath: 693,
+		total: 2424,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4257,7 +4273,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 47, contract-covered 251, pending 352, unsupported 20, unknown 79.",
+		"Keys: verified 49, contract-covered 257, pending 344, unsupported 20, unknown 79.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4315,7 +4331,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3285 (Poyo.ai 2155, ToAPIs 1130); verified 211, contract-covered 1090, pending 1376, unsupported 0, unknown 608.",
+		"3325 (Poyo.ai 2155, ToAPIs 1170); verified 217, contract-covered 1112, pending 1382, unsupported 0, unknown 614.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -4578,6 +4594,29 @@ describe("G11a admission review", () => {
 			expect(options.filter((item) => item.envelope).map((item) => item.values)).toEqual(
 				state === "pending" ? [] : ['"21:9"'],
 			);
+		}
+	});
+
+	test("H3 opens only eight public frame keys and keeps the automatic tier holds under D", () => {
+		const slots = toapisFrameAdmissions(result.items);
+		for (const model of [
+			"MiniMax-H3",
+			"MiniMax-H3-Highspeed",
+			"MiniMax-H3-Lite",
+			"MiniMax-H3-Max",
+		]) {
+			expect(tagKinds(model, "multimodal-reference-to-video")).toEqual(["A"]);
+			const entries = slots.filter((slot) => slot.model === model);
+			expect(entries).toHaveLength(3);
+			for (const slot of entries) expect(slot).toMatchObject({ links: "Queue", files: "Held" });
+			for (const operation of frameOperations) {
+				expect(keyItem(model, operation)?.state).toBe(
+					model === "MiniMax-H3" ? "verified" : "contract-covered",
+				);
+				expect(tagKinds(model, operation)).toEqual(
+					model === "MiniMax-H3" || model === "MiniMax-H3-Max" ? ["D"] : [],
+				);
+			}
 		}
 	});
 
@@ -4889,7 +4928,10 @@ describe("G11a admission review", () => {
 				}),
 			}),
 		);
-		expect(staleResult.blocking.A).toBe(result.blocking.A + 28 + 1 + 6 + 2 + 3 + 1);
+		for (const model of ["MiniMax-H3", "MiniMax-H3-Highspeed", "MiniMax-H3-Lite", "MiniMax-H3-Max"])
+			for (const operation of frameOperations)
+				expect(tagKinds(model, operation, staleResult)).toEqual(["A"]);
+		expect(staleResult.blocking.A).toBe(result.blocking.A + 28 + 1 + 6 + 2 + 3 + 1 + 8);
 	});
 
 	test("only a row that fixes the last frame offers it", () => {

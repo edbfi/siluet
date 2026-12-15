@@ -35,7 +35,13 @@ import { saveProfile } from "../video-media/limits";
 import { verifyVideoFile } from "../video-media/verify-video";
 import { type CaptureBudget, CaptureCleanupFailed, captureDiskFull } from "./capture";
 import { captureRecovery } from "./capture-recovery";
-import { direct, downloadImage, type Transport } from "./download";
+import {
+	DeliveryStopped,
+	DeliveryUnavailable,
+	direct,
+	downloadImage,
+	type Transport,
+} from "./download";
 import { classifyLayer, PositionedLinksExpired } from "./positioned-capture";
 import { savePositioned } from "./positioned-save";
 import { setCaptureSlots, setCaptures } from "./set-capture";
@@ -142,6 +148,7 @@ export function createAutoSave(
 			signal: shutdown.signal,
 			transport,
 			storage,
+			videoStopped,
 			videoProfile,
 			verification,
 			verify,
@@ -186,6 +193,20 @@ export function createAutoSave(
 				: saveExpiresAt(job);
 		return end !== null && end <= at;
 	};
+
+	// Refresh can reject the result or shorten its window. A new deadline cannot renew an old link.
+	async function videoStopped(id: string, token: string, linkExpiry?: number) {
+		const latest = await jobs.get(id);
+		const at = now();
+		return (
+			!latest ||
+			latest.save_attempt !== token ||
+			latest.save_hold !== null ||
+			expired(latest, at) ||
+			(linkExpiry !== undefined && linkExpiry <= at)
+		);
+	}
+
 	const running = (video: boolean) =>
 		[...active.values()].filter((attempt) => attempt.transfer && attempt.video === video).length;
 
@@ -263,7 +284,9 @@ export function createAutoSave(
 		const profile = await videoProfile(job);
 		const path = storage.scratchPath(token);
 		try {
-			const bytes = await transferVideo(delivery, path, transport, signal);
+			const bytes = await transferVideo(delivery, path, transport, signal, () =>
+				videoStopped(job.id, token, delivery.expiresAt),
+			);
 			// The limit the job was reviewed and claimed with (D6); null keeps the legacy rule.
 			const info = await verifyVideoFile(path, profile, undefined, () => signal.throwIfAborted());
 			signal.throwIfAborted();
@@ -428,9 +451,18 @@ export function createAutoSave(
 			if (recovery.has(id)) return true;
 			const disk = !!captures && captureDiskFull(error);
 			const cleanup = error instanceof CaptureCleanupFailed ? error.retry : undefined;
-			// Shutdown and Remove never count as a failure. A real disk
-			// shortage still needs to survive shutdown, even if cleanup finds it.
+			const stoppedAfterFailure =
+				!signal.aborted &&
+				error instanceof DeliveryUnavailable &&
+				isVideoJob(job) &&
+				(await videoStopped(
+					id,
+					token,
+					delivery && "url" in delivery ? delivery.expiresAt : undefined,
+				));
+			// Shutdown and Remove can also happen during the expiry read. Neither spends a try.
 			const stopped = signal.aborted;
+			// Keep a real disk shortage through shutdown even if cleanup finds it.
 			if (disk || cleanup) {
 				// Cleanup and recording a shortage can fail independently. Retain the
 				// original fence until settlement, without occupying a transfer slot.
@@ -462,7 +494,12 @@ export function createAutoSave(
 				if (!stopped && !disk && job.save_tries + 1 < saveTryLimit) keep = delivery;
 			} else if (stopped) await saves.release(id, token).catch(() => {});
 			else if (error instanceof SettleFailure) throw error;
-			else if (error instanceof PositionedLinksExpired)
+			// expire only clears a due time for confirmed expiry. Otherwise it releases this claim.
+			else if (
+				error instanceof PositionedLinksExpired ||
+				error instanceof DeliveryStopped ||
+				stoppedAfterFailure
+			)
 				await settling(saves.expire(id, token, now()));
 			else {
 				const hold = refusal(error);

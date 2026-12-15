@@ -6,7 +6,13 @@ import { databaseFull } from "../../db/database-error";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { closeAfterFailure, diskFull, reserveDisk, ScratchFull } from "../media-staging/disk-space";
 import type { VideoDelivery } from "../video-media/download";
-import { DeliveryPolicyError, deliveryResponse, type Transport } from "./download";
+import {
+	DeliveryPolicyError,
+	DeliveryStopped,
+	DeliveryUnavailable,
+	deliveryResponse,
+	type Transport,
+} from "./download";
 import { syncDirectory } from "./storage";
 
 type Delivery = { kind: "image"; url: string } | ({ kind: "video" } & VideoDelivery);
@@ -191,6 +197,7 @@ export async function captureOriginal(
 	transport: Transport,
 	shutdown: AbortSignal,
 	{ bytes, headersMs, stallMs, totalMs }: CaptureBudget,
+	stopped?: () => Promise<boolean>,
 ) {
 	if (
 		!Number.isSafeInteger(bytes) ||
@@ -238,6 +245,7 @@ export async function captureOriginal(
 			signal,
 			// Reserve half the shared header window for a fallback, even under a shorter total cap.
 			Math.min(30_000, Math.floor(Math.min(headersMs, totalMs) / 2)),
+			stopped,
 		);
 		if (!response.body) throw refused();
 		reader = response.body.getReader();
@@ -254,6 +262,8 @@ export async function captureOriginal(
 		});
 	} catch (error) {
 		if (error instanceof CaptureCleanupFailed || error instanceof DeliveryPolicyError) throw error;
+		if (stopped && (error instanceof DeliveryStopped || error instanceof DeliveryUnavailable))
+			throw error;
 		if (captureDiskFull(error)) throw new ScratchFull();
 		if (timeout.signal.aborted) throw new Error("The result transfer timed out.");
 		if (signal.aborted) throw new Error("The result transfer was cancelled.");
