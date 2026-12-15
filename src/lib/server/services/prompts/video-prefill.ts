@@ -3,11 +3,16 @@ import { isToapisHappyWanReference } from "../../../shared/media-catalog/happywa
 import { isLegacyKlingFrame } from "../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
+import { sameQueueKey } from "../../../shared/media-catalog/queue-row";
 import {
 	flashEditOperation,
 	releasedVideoOperations,
 	seedanceOperation,
 } from "../../../shared/media-catalog/registry";
+import {
+	geminiOmni11TextKey,
+	geminiOmniTextKey,
+} from "../../../shared/media-catalog/toapis-video-rows";
 import { videoComposerRows } from "../../../shared/media-catalog/video-queue";
 import { isViduModel } from "../../../shared/media-catalog/vidu-frames";
 import { offersCell } from "../../../shared/video-studio/cells";
@@ -74,12 +79,15 @@ export function videoPrefill(saved: PromptDraft, prompt: string, flashEditAvaila
 		};
 	}
 	const row = videoComposerRows.find(matches);
+	const gemini =
+		row && (sameQueueKey(row.key, geminiOmniTextKey) || sameQueueKey(row.key, geminiOmni11TextKey));
 	const vidu = row?.key.provider === "toapis" && isViduModel(row.key.model);
 	if (
 		row &&
 		(!(
 			usesH3Evidence(row.key) ||
 			isLegacyKlingFrame(row.key) ||
+			gemini ||
 			vidu ||
 			isMuseKey(row.key) ||
 			isMagiKey(row.key) ||
@@ -124,6 +132,8 @@ export function videoPrefill(saved: PromptDraft, prompt: string, flashEditAvaila
 							? "Vidu Q3 requests for this mode are on hold. Your prompt is filled in."
 							: row && isToapisHappyWanReference(row.key)
 								? "HappyWan references are on hold. Your prompt is filled in."
-								: modelRetired,
+								: gemini
+									? "Gemini Omni text requests for this model are on hold. Your prompt is filled in."
+									: modelRetired,
 	};
 }

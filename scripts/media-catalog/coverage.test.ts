@@ -4118,6 +4118,39 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 				).toBe("pending");
 		}
 	});
+	test.each([
+		["gemini-omni-flash-preview-official", ["C"]],
+		["gemini-omni-1.1-flash-preview-official", ["C", "D"]],
+	] as const)(
+		"%s holds the interaction ID on text and keeps four other modes blocked",
+		(model, kinds) => {
+			const items = result.items.filter(
+				(item) =>
+					item.provider === "toapis" &&
+					item.model === model &&
+					item.route === "POST /v1/videos/generations",
+			);
+			expect(items.some((item) => item.option === "metadata.task")).toBeFalse();
+			expect(
+				items.filter((item) => item.option === "metadata.previous_interaction_id"),
+			).toMatchObject([
+				{
+					operation: "text-to-video",
+					state: "pending",
+					reason: "the source and scope of an interaction ID are undocumented",
+				},
+			]);
+			expect(kindsOf(model, "text-to-video", result, "toapis")).toEqual([...kinds]);
+			for (const operation of [
+				"first-frame-to-video",
+				"multimodal-reference-to-video",
+				"video-edit",
+				"video-extension",
+			])
+				expect(kindsOf(model, operation, result, "toapis")).toEqual(["A"]);
+		},
+	);
+
 	test("listed gap 3 covers only Gemini Omni Flash’s omitted text-to-video duration on ToAPIs", () => {
 		const model = "gemini-omni-flash-preview-official";
 		const key = {
@@ -4139,7 +4172,7 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		expect(gaps.filter((gap) => gap.key.provider === "toapis")).toMatchObject([
 			{ key, reason: "`duration` omitted: no documented maximum" },
 		]);
-		// The separate metadata.task gap contributes C.
+		// The separate metadata.previous_interaction_id gap contributes C.
 		expect(kindsOf(model, key.operation, result, "toapis")).toEqual(["C"]);
 		for (const patch of [
 			{ provider: "poyo" },
@@ -5714,16 +5747,16 @@ test("Hailuo loses each missing or narrowed switch independently of the 512P hol
 	}
 });
 
-test("aggregate video nested object holds leave 15 options pending on 13 keys and all five Hailuo frame slots held", () => {
+test("aggregate video nested object holds leave 13 options pending on 11 keys and all five Hailuo frame slots held", () => {
 	const pending = result.items.filter(
 		(item) =>
 			item.provider === "toapis" &&
 			item.route === "POST /v1/videos/generations" &&
 			item.reason === "uses nested object",
 	);
-	expect(pending).toHaveLength(15);
+	expect(pending).toHaveLength(13);
 	const keys = new Set(pending.map((item) => `${item.model} ${item.operation}`));
-	expect(keys.size).toBe(13);
+	expect(keys.size).toBe(11);
 	expect(pending.every((item) => item.state === "pending")).toBe(true);
 	for (const name of keys)
 		expect(

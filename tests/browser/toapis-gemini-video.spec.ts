@@ -1,6 +1,7 @@
 import { readFile, rm } from "node:fs/promises";
-import { expect } from "@playwright/test";
-import check from "../../src/lib/server/providers/toapis/gemini-omni-flash-preview-official.check.json";
+import { expect, type Page } from "@playwright/test";
+import flash11 from "../../src/lib/server/providers/toapis/gemini-omni-1.1-flash-preview-official.check.json";
+import flash from "../../src/lib/server/providers/toapis/gemini-omni-flash-preview-official.check.json";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { h264Aac } from "../fixtures/video/mp4-boxes";
@@ -10,9 +11,23 @@ import { viewQueuedJob } from "./queued-job";
 import { loadSavedVideo } from "./saved-video-playback";
 import { test } from "./studio-test";
 
-test("Gemini Omni Flash signs independent decimal choices and reopens the saved clip offline", async ({
-	page,
-}) => {
+for (const [name, check, duration, resolution] of [
+	["Flash", flash, 10, "720p"],
+	["1.1 Flash", flash11, 6, "1080p"],
+] as const) {
+	test(`Gemini Omni ${name} signs independent decimal choices and reopens the saved clip offline`, async ({
+		page,
+	}) => {
+		await samplingJourney(page, check, duration, resolution);
+	});
+}
+
+async function samplingJourney(
+	page: Page,
+	check: typeof flash,
+	duration: number,
+	resolution: string,
+) {
 	test.setTimeout(80000);
 	const directory = await createOwnerDirectory();
 	const cache = await createOwnerDirectory();
@@ -90,9 +105,9 @@ test("Gemini Omni Flash signs independent decimal choices and reopens the saved 
 		const body = {
 			model,
 			prompt,
-			duration: 10,
+			duration,
 			aspect_ratio: "16:9",
-			resolution: "720p",
+			resolution,
 			disable_nsfw: false,
 			metadata: { temperature: 1.2345, topP: 0.6789 },
 		};
@@ -101,6 +116,11 @@ test("Gemini Omni Flash signs independent decimal choices and reopens the saved 
 		for (const text of [
 			"Temperature 1.2345.",
 			"Top P 0.6789.",
+			"MiniMax-Hailuo-02",
+			"2026-12-09",
+			"without media or a task override",
+			"infers the mode from the prompt and any input media",
+			"omits the previous interaction ID",
 			model,
 			"happyhorse-1.1",
 			"no lookup",
@@ -143,4 +163,4 @@ test("Gemini Omni Flash signs independent decimal choices and reopens the saved 
 		await rm(directory, { recursive: true, force: true });
 		await rm(cache, { recursive: true, force: true });
 	}
-});
+}

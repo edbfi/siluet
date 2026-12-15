@@ -763,13 +763,42 @@ describe("the rule 3 text rows", () => {
 			).toEqual([
 				["image_urls", lines[0], "another operation's media", 10],
 				["video_list", lines[1], "another operation's media", 3],
-				...["delivery", "previous_interaction_id", "task", "candidateCount", "candidate_count"].map(
-					(name) => [`metadata.${name}`, lines[2], "held", undefined],
-				),
+				["metadata.delivery", lines[2], "held", undefined],
+				["metadata.previous_interaction_id", lines[2], "held", undefined],
+				["metadata.task", lines[2], "operation selector", undefined],
+				...["candidateCount", "candidate_count"].map((name) => [
+					`metadata.${name}`,
+					lines[2],
+					"held",
+					undefined,
+				]),
 				["metadata.top_p", lines[2], "alias", undefined],
 			]);
-			const ledgerRow = catalog.providers.toapis.rows.find((entry) => entry.ids.includes(model));
-			expect(ledgerRow && "d4" in ledgerRow ? ledgerRow.d4 : undefined).toBe("open-absent");
+			const selectors = {
+				text_to_video: "text-to-video",
+				image_to_video: "first-frame-to-video",
+				reference_to_video: "multimodal-reference-to-video",
+				edit: "video-edit",
+				extend: "video-extension",
+			};
+			const ledger = catalog.providers.toapis.rows.filter((entry) => entry.ids.includes(model));
+			expect(ledger).toMatchObject([
+				{ route: row.key.route, d4: "open-absent", operations: Object.values(selectors) },
+			]);
+			const task = row.recorded?.find((field) => field.wire === "metadata.task");
+			expect(task?.operationByValue).toEqual(selectors);
+			for (const [value, operation] of Object.entries(selectors)) {
+				const candidate = toapisVideoQueueRowFor({ ...row.key, operation } as typeof row.key);
+				expect(candidate !== undefined).toBe(value === "text_to_video");
+			}
+			expect(
+				row.recorded?.find((field) => field.wire === "metadata.previous_interaction_id"),
+			).toMatchObject({
+				type: "unknown",
+				reason: "held",
+				line: lines[2],
+				quote: "cannot be combined with `previous_interaction_id`",
+			});
 		},
 	);
 

@@ -242,7 +242,10 @@ export type QueuePrice = {
  */
 export type RecordedVideoField = {
 	readonly wire: string;
+	/** Selector values identify ledger operations, including ones that cannot queue. */
+	readonly operationByValue?: Readonly<Record<string, string>>;
 	readonly type:
+		| "unknown"
 		| "string"
 		| "number"
 		| "integer"
@@ -254,7 +257,7 @@ export type RecordedVideoField = {
 	readonly default?: Json;
 	/** The documented values, as an enum. */
 	readonly values?: readonly Json[];
-	/** The documented inclusive integer range. */
+	/** The documented inclusive numeric range. */
 	readonly range?: { readonly min: number; readonly max: number };
 	/** The documented item limit of an array field. */
 	readonly maxItems?: number;
@@ -266,6 +269,7 @@ export type RecordedVideoField = {
 	readonly line: number;
 	readonly quote: string;
 	readonly reason:
+		| "operation selector"
 		| "operation default"
 		| "another operation's media"
 		| "held"

@@ -26,6 +26,7 @@ import {
 	derivedVideoRows,
 	parseDerivedVideoRequest,
 } from "./derived-video";
+import { derivedVideoWording } from "./derived-video/review";
 import {
 	checkedContainerDisclosure,
 	uncorrelatedDisclosure,
@@ -134,7 +135,7 @@ afterEach(async () => {
 	await rm(directory, { recursive: true, force: true });
 });
 
-async function open(rows = derivedVideoRows) {
+async function open(rows = derivedVideoRows, wording = derivedVideoWording) {
 	const store = providerStore(db);
 	const jobs = createJobTracking(db, store, {
 		now: () => now,
@@ -174,7 +175,7 @@ async function open(rows = derivedVideoRows) {
 		db,
 		createVideoAccess(db, store),
 		jobs.dispatchVideo,
-		{ rows, now: () => now, feeds: async () => price },
+		{ rows, wording, now: () => now, feeds: async () => price },
 	);
 	await jobs.resume();
 	autoSave.start();
@@ -270,7 +271,18 @@ test.each([omni, omni11])(
 			},
 		});
 		expect(reviewed.wording.output).toContain(output);
-		expect(reviewed.wording.output).toContain(`${omni} is the offline representative`);
+		expect(reviewed.wording.output).toContain(
+			"Siluet sends the prompt without media or a task override. The model infers the mode from the prompt and any input media.",
+		);
+		expect(reviewed.wording.output).toContain(
+			"Siluet omits the previous interaction ID because ToAPIs does not explain where to get one or when it applies.",
+		);
+		expect(reviewed.wording.output).toContain(
+			"MiniMax-Hailuo-02 is the offline representative for nested JSON objects.",
+		);
+		expect(reviewed.wording.output).toContain(
+			`${omni} is the offline representative for the sampling settings Temperature and Top P.`,
+		);
 		expect(reviewed.wording.output.includes("contract-covered")).toBe(target === omni11);
 		expect(reviewed.wording.output).not.toContain(unstatedCountDisclosure);
 		expect(reviewed.wording.save).toMatch(/H\.264\/AAC MP4 files up to 10 seconds.*1 second/);
@@ -363,7 +375,6 @@ test.each([
 	[omni, "metadata", { metadata: { temperature: 1 } }],
 	[omni, "a string temperature", { "metadata.temperature": "1" }],
 	[omni, "a seed", { seed: 7 }],
-	[omni, "reference images", { image_urls: ["https://example.com/a.jpg"] }],
 	[omni11, "4K at 16:9", { resolution: "4K" }],
 	[omni11, "4K at 9:16", { resolution: "4K", aspect_ratio: "9:16" }],
 	[omni11, "an omitted duration", { duration: undefined }],
@@ -376,6 +387,46 @@ test.each([
 	expect(input && (await runtime.queue.review("owner", input))).not.toHaveProperty("token");
 	expect(requests).toEqual([]);
 });
+
+test.each([omni, omni11])(
+	"%s rejects task overrides, interaction IDs and media even alongside valid sampling",
+	async (target) => {
+		runtime = await open();
+		const options = { ...starts[target], "metadata.temperature": 0, "metadata.topP": 0.5 };
+		const { click } = await review(runtime, textRequest(target, options));
+		for (const edit of [
+			...["text_to_video", "image_to_video", "reference_to_video", "edit", "extend", ""].map(
+				(task) => ({ "metadata.task": task }),
+			),
+			{ task: "text_to_video" },
+			{ "metadata.previous_interaction_id": taskId },
+			{ "metadata.previous_interaction_id": "siluet-example" },
+			{ previous_interaction_id: "example" },
+			{ "metadata.delivery": "uri" },
+			{ "metadata.candidateCount": 1 },
+			{ "metadata.candidate_count": 1 },
+			{ "metadata.top_p": 0.5 },
+			{ "metadata.generateAudio": true },
+			{ "metadata.negativePrompt": "clouds" },
+			{ "metadata.seed": 1 },
+			{ metadata: {} },
+			{ metadata: { task: "text_to_video" } },
+			{ metadata: { previous_interaction_id: "example" } },
+			{ image_urls: ["https://example.com/image.jpg"] },
+			{ video_list: [{ video_url: "https://example.com/video.mp4" }] },
+		]) {
+			const changed = textRequest(target, { ...options, ...edit });
+			const input = parseDerivedVideoRequest(changed, "review");
+			if (input) expect(await runtime.queue.review("owner", input)).toEqual({ error: "invalid" });
+			const submit = parseDerivedVideoRequest(
+				{ ...changed, token: click.token, acceptUnknown: true },
+				"submit",
+			);
+			if (submit) expect(await runtime.queue.submit("owner", submit)).toEqual({ error: "invalid" });
+		}
+		expect(requests).toEqual([]);
+	},
+);
 
 test.each(["16:9", "9:16"])(
 	"Flash at %s requires an explicit 3–10 second duration",
@@ -431,6 +482,25 @@ test("1.1 queues 360p and 720p at 9:16", async () => {
 		runtime = undefined;
 	}
 });
+
+test.each([omni, omni11])(
+	"%s rejects an unused Review without the mode disclosure even if its body and pin match",
+	async (target) => {
+		runtime = await open(derivedVideoRows, (row, body) => {
+			const words = derivedVideoWording(row, body);
+			return {
+				...words,
+				output: words.output.replace(/Siluet sends the prompt.*?any input media\. /, ""),
+			};
+		});
+		const { click, reviewed } = await review(runtime, textRequest(target, starts[target]));
+		expect(reviewed.wording.output).not.toContain("infers the mode");
+		await runtime.close();
+		runtime = await open();
+		expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+		expect(requests).toEqual([]);
+	},
+);
 
 test("a stale container note leaves each Gemini row Review-only", async () => {
 	const edited = {

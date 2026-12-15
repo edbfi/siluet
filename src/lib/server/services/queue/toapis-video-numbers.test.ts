@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import type { RequestEvent } from "@sveltejs/kit";
 import { videoComposerRows } from "../../../shared/media-catalog/video-queue";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
+import { containerNotes, containerRecords } from "../../providers/toapis/container-notes";
 import { contractDigest } from "../../providers/toapis/video/frame-evidence";
 import { klingFrameBodyProblem } from "../../providers/toapis/video/kling-frames";
 import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
@@ -198,6 +199,61 @@ for (const [model, operation] of keys) {
 			}
 			expect(toapisVideoQueueRowFor(key)).toBeDefined();
 		});
+	if (gemini) {
+		test(`${model} requires exactly one generation guide, container note and check`, () => {
+			for (const source of [inventory.text, containerNotes, containerRecords]) {
+				const entries = source as { model: string }[];
+				const index = entries.findIndex((entry) => entry.model === model);
+				expect(index).toBeGreaterThanOrEqual(0);
+				const original = [...entries];
+				try {
+					const [entry] = entries.splice(index, 1);
+					expect(toapisVideoQueueRowFor(key)).toBeUndefined();
+					entries.splice(index, 0, entry, entry);
+					expect(toapisVideoQueueRowFor(key)).toBeUndefined();
+				} finally {
+					entries.splice(0, entries.length, ...original);
+				}
+			}
+			expect(toapisVideoQueueRowFor(key)).toBeDefined();
+		});
+		test(`${model} rejects a rehashed selector swap or changed interaction evidence`, () => {
+			const live = request({});
+			if (!live || !row?.recorded) throw Error(model);
+			const { contract, ...descriptor } = row;
+			const recorded = row.recorded;
+			for (const fields of [
+				recorded.filter((field) => field.wire !== "metadata.previous_interaction_id"),
+				[...recorded, ...recorded.filter((field) => field.wire === "metadata.task")],
+				recorded.map((field) =>
+					field.wire === "metadata.task"
+						? {
+								...field,
+								operationByValue: {
+									...field.operationByValue,
+									text_to_video: "first-frame-to-video",
+									image_to_video: "text-to-video",
+								},
+							}
+						: field,
+				),
+				recorded.map((field) =>
+					field.wire === "metadata.previous_interaction_id"
+						? { ...field, line: field.line + 1 }
+						: field,
+				),
+			]) {
+				const changed = { ...descriptor, recorded: fields };
+				for (const digest of [contract, contractDigest(changed)])
+					expect(
+						resolveQueueVideo(live, {
+							...derivedVideoRows,
+							row: () => ({ ...changed, contract: digest }),
+						}),
+					).toBeNull();
+			}
+		});
+	}
 	test(`${model} ${operation} rejects malformed, crossed and stale options`, () => {
 		const bad: Record<string, unknown>[] = [
 			{ metadata: { cfg_scale: 0.5 } },
