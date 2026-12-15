@@ -99,11 +99,12 @@ test("the image projection and its contract digests are byte-identical", () => {
 	// ecfa180 updates the file’s revision and date; image rows and contract digests stand.
 	// G6 adds the preferred palette and background to the three Recraft raster rows.
 	// FLUX.1 Dev and Schnell add six size presets on text requests only.
+	// Wan 2.7 Image and Pro add six size presets on text and edit.
 	expect(file("../../src/lib/shared/media-catalog/poyo-queue.json")).toBe(
-		"0d52eb113d78ac728618d5988dbe618192e26f6cb790656b4c4e83fbc9cd43c9",
+		"5c504b08217178854b9d2538366f1ceb921024584e883d1d657952395a961629",
 	);
 	expect(file("../../src/lib/server/providers/poyo/image-contracts.json")).toBe(
-		"0f0b164e3dec7e04186a35f8a93b84645c4a9d0adf6a9fe811570c505d63002b",
+		"efe04a42defe7feec786f946473b0be85f46ebc811370fcd1ae548442b6b139c",
 	);
 });
 

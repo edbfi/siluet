@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { wanRows, wanSizes } from "#lib/server/providers/poyo/wan-image-sets.fixture.ts";
 import { prepareImageComposer } from "#lib/server/services/image-studio/composer.ts";
 import { derivedWording, reviewGuidance } from "#lib/shared/image-studio/catalog-review.ts";
 import {
@@ -106,6 +107,28 @@ test("Image Studio loads key refusals and expands its packed composer projection
 		expect(() => expandImageComposer({ ...decoded, guidance })).toThrow(
 			"Incomplete Image Review guidance",
 		);
+});
+
+test("packed Wan Review shows only the selected dimensions for singles and sets", async () => {
+	const { imageComposer } = prepareImageComposer(imageQueue);
+	const { rows, guidanceFor } = expandImageComposer(await decodeProjection(imageComposer));
+	for (const { key } of wanRows) {
+		const row = imageQueueRowFor(rows, key);
+		if (!row) throw new Error(key.model);
+		const packed = guidanceFor(key);
+		expect(JSON.stringify(packed)).not.toContain("when no size is sent");
+		const references = row.references ? 1 : 0;
+		for (const size of wanSizes) {
+			const pixels = size.replace("x", " × ");
+			for (const n of [1, 2, 3, 4]) {
+				const options = { n, size };
+				const offline = draftWording(packed, row, options, references);
+				expect(offline).toStrictEqual(derivedWording(row, options, references));
+				if (n === 1) expect(offline.gallery).toStartWith(`Selected size: ${pixels}. `);
+				else expect(offline.images?.[1]).toBe(`Expected size of each image: ${pixels}.`);
+			}
+		}
+	}
 });
 
 test("the packed composer carries the count rules for each exact operation", async () => {

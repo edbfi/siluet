@@ -1259,6 +1259,58 @@ describe("derived text-to-image rows", () => {
 		sent.length = 0;
 	});
 
+	test("a claimed Wan request without a size replays after restart without consulting the new contract", async () => {
+		const model = "wan-2.7-image";
+		const input = derivedInput(model);
+		const old = { ...input, draft: { ...input.draft, options: { n: 1 } } };
+		const api = await derivedQueue();
+		const sign = await installationReviewDigest();
+		const id = crypto.randomUUID();
+		const terms = "c".repeat(64);
+		const signed = sign("derived-review-v1", id, terms, "owner", old.key, old.draft, 1, 0);
+		const token = [id, terms, signed].join(".");
+		const replay = click(old, token);
+		expect(await api.submit("owner", replay)).toHaveProperty("error");
+		const binding = sign("accepted-v1", signed, true);
+		await db.use((conn) =>
+			conn.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,created_at,model,poll_deadline)
+			VALUES(${id},${binding},'poyo',1,'{}','waiting',1,${model},300001)`),
+		);
+		await db.close();
+		db = await openInstallation(dir);
+		const current = await derivedQueue({ rows: withRow(model, () => undefined) });
+		expect(await current.submit("owner", replay)).toEqual({ jobId: id });
+		expect(await current.submit("owner", click(input, token))).toEqual({ error: "invalid" });
+		expect(sent).toEqual([]);
+	});
+
+	test("a Wan Review goes stale before dispatch when its price expires or its manual changes", async () => {
+		const input = derivedInput("wan-2.7-image-pro", derivedPrompt, { size: "1024x576" });
+		const feed = await loadBundledPricing("poyo");
+		const basis = decodePoyoBasis(bundledBasis);
+		if (feed?.provider !== "poyo" || !basis) throw new Error("Missing bundled pricing");
+		let now = poyoConfirmationMs(feed);
+		const feeds = () => ({ poyo: feed, poyoBasis: basis });
+		const api = await derivedQueue({}, feeds, () => now);
+		const review = await api.review("owner", input);
+		if (!("token" in review)) throw new Error("Missing Wan Review");
+		expect(review.quote).toMatchObject({ status: "known", perRequest: "10.5" });
+		const request = click(input, review.token, false);
+		const repinned = await derivedQueue({ manualPins: {} }, feeds, () => now);
+		expect(await repinned.submit("owner", request)).toMatchObject({ error: "stale" });
+		now = poyoFeedExpiryMs(feed);
+		expect(await api.submit("owner", request)).toMatchObject({
+			error: "stale",
+			review: { requiresConsent: true, quote: { reason: "expired-feed" } },
+		});
+		const expired = await api.review("owner", input);
+		if (!("token" in expired)) throw new Error("Missing renewed Review");
+		expect(await api.submit("owner", click(input, expired.token, false))).toEqual({
+			error: "invalid",
+		});
+		expect(sent).toEqual([]);
+	});
+
 	test.each(["flux-dev", "flux-schnell"] as const)(
 		"%s binds each exact size, unknown cost and disclosure to a single claim",
 		async (model) => {

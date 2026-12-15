@@ -13,6 +13,7 @@ import { readdir, rm } from "node:fs/promises";
 import sharp from "sharp";
 import { bundledPoyoTime } from "../../../../../tests/fixtures/derived-pricing";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import { d4Disclosure } from "../../../shared/media-catalog/filtering";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
@@ -28,6 +29,7 @@ import {
 	wanPrompt,
 	wanRejected,
 	wanRows,
+	wanSizes,
 	wanSource,
 	wanStatus,
 	wanTask,
@@ -47,12 +49,12 @@ type Row = (typeof wanRows)[number];
 const owner = "fixture-owner";
 const allTypes = ["image/png", "image/jpeg", "image/webp"];
 
-const request = (row: Row, n: unknown = 3, acceptUnknown = false) => ({
+const request = (row: Row, n: unknown = 3, acceptUnknown = false, size = "1024x1024") => ({
 	draft: {
 		model: row.key.model,
 		operation: row.key.operation,
 		prompt: wanPrompt,
-		options: { n },
+		options: { n, size },
 		...(row.key.operation === "reference-image-edit" && {
 			references: [{ kind: "url", url: wanSource }],
 		}),
@@ -230,6 +232,36 @@ describe.each(wanRows.map((each) => [each.label, each] as const))("%s", (_label,
 		row = each;
 	});
 
+	test.each(wanSizes)(
+		"Review and Queue bind %s even when another size costs the same",
+		async (size) => {
+			const live = parseDerivedRequest(request(each, 1, false, size));
+			if (!live) throw new Error("Missing Wan draft");
+			expect<unknown>(live.request?.body).toEqual(each.body(1, size));
+			const reviewed = await studio().queue.review(owner, live);
+			if (!("token" in reviewed)) throw new Error("Missing Wan Review");
+			expect(reviewed.quote).toMatchObject({ status: "known", perRequest: each.credits });
+			expect(reviewed.wording.gallery).toContain(`Selected size: ${size.replace("x", " × ")}.`);
+			expect(reviewed.wording.d4).toEqual([d4Disclosure("poyo")]);
+			const submit = (value: string) => {
+				const click = parseDerivedRequest(
+					{ ...request(each, 1, false, value), token: reviewed.token },
+					"submit",
+				);
+				if (!click) throw new Error("Missing Wan click");
+				return studio().queue.submit(owner, click);
+			};
+			expect(await submit(size === "512x512" ? "1024x1024" : "512x512")).toEqual({
+				error: "invalid",
+			});
+			expect(requests).toEqual([]);
+			const claim = await submit(size);
+			expect(claim).toHaveProperty("jobId");
+			expect(await submit(size)).toEqual(claim);
+			expect(sent).toEqual([each.body(1, size)]);
+		},
+	);
+
 	test("Review builds the exact body at one image and at both ends of a set, and refuses any other count", () => {
 		for (const n of [1, 2, 4])
 			expect<unknown>(parseDerivedRequest(request(each, n))?.request?.body).toEqual(each.body(n));
@@ -245,7 +277,7 @@ describe.each(wanRows.map((each) => [each.label, each] as const))("%s", (_label,
 		expect(unused.requiresConsent).toBe(true);
 		expect(unused.wording.images).toEqual([
 			"3 independent images, in delivery order. Gallery saves them as one set by position.",
-			"Expected size of each image: 1024 × 1024, the default Poyo.ai documents when no size is sent.",
+			"Expected size of each image: 1024 × 1024.",
 			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 240 MiB for the set: 3 × 80 MiB. Save may retry a failed download.",
 			"Poyo.ai may deliver fewer than 3 images. A refund for an image it does not deliver is not documented.",
 		]);

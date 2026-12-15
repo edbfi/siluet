@@ -1,5 +1,6 @@
 import type { ReferenceHint } from "../../../../shared/video-studio/poyo-references";
 import { ideogram } from "./image/ideogram";
+import { wan27, wan27Pro } from "./image/wan";
 import { nanoBanana2, nanoBanana2New, newFourteen, proFourteen } from "./overrides";
 import { videoReferenceNotes } from "./video/references";
 
@@ -32,8 +33,6 @@ export type ReferenceNote = {
 };
 
 const kleinOrder = "Reference images in prompt order";
-const wan27 = "1a659ddcd1a18ba409b9b4d5facc9ca53d5eecbbb0795099986f14c8afb37727";
-const wan27Pro = "b425a74d40ae800550a2f901c4651f97e6a086db8f0ab7791db64eeab7fd3d6a";
 const ordered = (
 	model: string,
 	quote: string,

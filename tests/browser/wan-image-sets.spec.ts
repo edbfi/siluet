@@ -78,6 +78,10 @@ test("Wan 2.7 Image Pro Images: one image quotes 10.5 credits, four need unknown
 		await page.setViewportSize({ width: 360, height: 760 });
 		await page.getByLabel("Model", { exact: true }).selectOption("poyo:wan-2.7-image-pro");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(wanPrompt);
+		const size = page.getByLabel("Size", { exact: true });
+		await expect(size).toHaveValue("1024x1024");
+		await expect(size.locator("option")).toHaveCount(6);
+		await size.selectOption("576x1024");
 		const count = page.getByRole("spinbutton", { name: "Images", exact: true });
 		await expect(count).toHaveValue("1");
 		await count.fill("7");
@@ -93,6 +97,7 @@ test("Wan 2.7 Image Pro Images: one image quotes 10.5 credits, four need unknown
 			price.getByText(`Estimated ${row.credits} Poyo.ai credits per request`),
 		).toBeVisible();
 		await expect(page.locator("[data-studio-images]")).toHaveCount(0);
+		await expect(page.getByText(/Selected size: 576 × 1024\./)).toBeVisible();
 		await expect(page.getByRole("checkbox", { name: /unknown cost/ })).toHaveCount(0);
 		await expect(page.getByRole("button", { name: "Queue 1 request" })).toBeEnabled();
 
@@ -103,7 +108,7 @@ test("Wan 2.7 Image Pro Images: one image quotes 10.5 credits, four need unknown
 		await page.getByRole("button", { name: "Review request" }).click();
 		await expect(page.locator("[data-studio-images]")).toHaveText([
 			"4 independent images, in delivery order. Gallery saves them as one set by position.",
-			"Expected size of each image: 1024 × 1024, the default Poyo.ai documents when no size is sent.",
+			"Expected size of each image: 576 × 1024.",
 			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 320 MiB for the set: 4 × 80 MiB. Save may retry a failed download.",
 			"Poyo.ai may deliver fewer than 4 images. A refund for an image it does not deliver is not documented.",
 		]);
@@ -125,7 +130,7 @@ test("Wan 2.7 Image Pro Images: one image quotes 10.5 credits, four need unknown
 		await expect(saved).toBeVisible({ timeout: 20_000 });
 		const path = await saved.getAttribute("href");
 		if (!path) throw new Error("Missing Gallery link.");
-		expect(posts).toEqual([row.body(4)]);
+		expect(posts).toEqual([row.body(4, "576x1024")]);
 		expect(
 			provider.requests.filter(({ path }) => path.startsWith("/result/")).map(({ path }) => path),
 		).toEqual(wanPaths.slice(0, 3));

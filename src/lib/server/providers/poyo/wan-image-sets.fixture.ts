@@ -20,7 +20,8 @@ import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 // So the unit for N is disputed and more than one image has no known price: unknown-price
 // consent, never an invented total. Neither page states the output type, an order, a refund or an
 // expiry; the status guide (`task-management/status.md`, 26a5e20eb2ab053d…) keeps files for 3
-// days. The composer offers no `size` (a preset or an object), so each request takes the default.
+// days. New requests send the selected preset explicitly (catalog/image/wan.ts).
+export const wanSizes = ["512x512", "1024x1024", "768x1024", "1024x768", "576x1024", "1024x576"];
 export const wanTask = "wan-image-set-fixture";
 export const wanPrompt = "Three postcards of one harbour town, each in another season.";
 export const wanSource = "https://93.184.216.34/harbour-source.png";
@@ -31,7 +32,7 @@ type Row = {
 	readonly label: string;
 	readonly key: QueueKey;
 	/** The exact submit body for `n` images. */
-	readonly body: (n: number) => unknown;
+	readonly body: (n: number, size?: string) => unknown;
 	/** The fixed per-request credits that one image quotes. */
 	readonly credits: string;
 };
@@ -40,10 +41,11 @@ const row = (model: string, operation: Operation, credits: string): Row => ({
 	label: operation === "text-to-image" ? model : `${model} edit`,
 	key: { provider: "poyo", model, route, operation } as QueueKey,
 	credits,
-	body: (n) => ({
+	body: (n, size = "1024x1024") => ({
 		model,
 		input: {
 			prompt: wanPrompt,
+			size,
 			...(operation === "reference-image-edit" && { image_urls: [wanSource] }),
 			n,
 			enable_safety_checker: false,

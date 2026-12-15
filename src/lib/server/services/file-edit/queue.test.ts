@@ -24,6 +24,7 @@ import { addSession, claimOwner, revokeSession } from "../../db/owner-session.fi
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation } from "../../db/runtime-installation";
 import { imageContract } from "../../providers/poyo/image-contracts";
+import { wanSizes } from "../../providers/poyo/wan-image-sets.fixture";
 import { readLog } from "../diagnostics/log";
 import { createDiagnostics, type Diagnostics } from "../diagnostics/recorder";
 import { createAutoSave } from "../gallery/auto-save";
@@ -919,6 +920,65 @@ describe("derived file edits", () => {
 		}
 	});
 
+	describe.each(["wan-2.7-image", "wan-2.7-image-pro"])("%s mixed edits", (model) => {
+		test.each(wanSizes)("binds %s with four ordered references and four outputs", async (size) => {
+			const row = queueRowFor(keyOf(model));
+			if (!row) throw new Error(model);
+			const h = await harness();
+			try {
+				const stage = await h.staged(1);
+				const links = [remote, `${remote}?2`, `${remote}?3`];
+				const raw = (file: StageDescriptor, token?: string) => {
+					const value = body(row, [links[0], file, links[1], links[2]]);
+					return {
+						...value,
+						draft: { ...value.draft, options: { size, n: 4 } },
+						...(token && { token, acceptUnknown: true }),
+					};
+				};
+				const review = await h.api.review(h.scope, parse(raw(stage)));
+				if (!("token" in review)) throw new Error("Missing mixed Review");
+				expect(review.quote).toMatchObject({ status: "unknown", reason: "count-unpriced" });
+				expect("wording" in review && review.wording.images?.[1]).toBe(
+					`Expected size of each image: ${size.replace("x", " × ")}.`,
+				);
+				const request = raw(review.files[0].stage, review.token);
+				const { draft } = request;
+				for (const change of [
+					{ options: { n: 4, size: size === "512x512" ? "1024x1024" : "512x512" } },
+					{ references: [...draft.references].reverse() },
+				]) {
+					expect(
+						await h.api.submit(h.scope, parse({ ...request, draft: { ...draft, ...change } })),
+					).toEqual({ error: "invalid" });
+				}
+				expect(await h.api.submit(h.scope, parse({ ...request, acceptUnknown: false }))).toEqual({
+					error: "invalid",
+				});
+				expect([h.uploads, h.posts]).toEqual([[], []]);
+				const claim = await h.api.submit(h.scope, parse(request));
+				if (!("jobId" in claim)) throw new Error("Missing mixed claim");
+				await h.edited;
+				expect(await h.api.submit(h.scope, parse(request))).toEqual(claim);
+				expect(h.uploads).toEqual([1]);
+				expect(h.posts.map((post) => post.body)).toEqual([
+					{
+						model,
+						input: {
+							prompt,
+							size,
+							n: 4,
+							image_urls: [links[0], "https://files.poyo.ai/upload-1.png", links[1], links[2]],
+							enable_safety_checker: false,
+						},
+					},
+				]);
+			} finally {
+				await h.close();
+			}
+		});
+	});
+
 	test("Review binds the order, limit and unknown edit price, and refuses a slot past the maximum", async () => {
 		const h = await harness();
 		try {
@@ -928,7 +988,9 @@ describe("derived file edits", () => {
 			expect(review.token).toStartWith("derived-file1.");
 			expect(review.requiresConsent).toBe(true);
 			expect(review.quote).toMatchObject({ status: "unknown" });
-			expect("wording" in review && review.wording).toEqual(derivedWording(wan));
+			expect("wording" in review && review.wording).toEqual(
+				derivedWording(wan, createDerivedDraft(wan).options),
+			);
 			expect(review.editDisclosure.join(" ")).not.toMatch(/upload price|retention/i);
 			const five = [stage, remote, `${remote}?2`, `${remote}?3`, `${remote}?4`];
 			expect(await h.api.review(h.scope, parse(body(wan, five)))).toEqual({ error: "invalid" });
@@ -1349,29 +1411,33 @@ describe("derived file edits", () => {
 		}
 	});
 
-	test("a staged image edit Review follows its own manual re-pin and a claimed Review still replays", async () => {
-		const h = await harness({ manualPins: {} });
-		const current = await h.queue({ manualPins: undefined });
-		try {
-			const row = queueRowFor(keyOf("flux-3-klein-edit"));
-			if (!row) throw new Error("Missing FLUX edit row.");
-			const slots = [await h.staged(1, h.scope.draft, { width: 512, height: 512 })];
-			const review = await h.api.review(h.scope, parse(body(row, slots)));
-			if (!("token" in review)) throw new Error(`Expected a Review, got ${JSON.stringify(review)}`);
-			const unused = click(row, slots, review);
-			expect(await current.submit(h.scope, unused)).toEqual({ error: "stale" });
-			expect([h.uploads.length, h.posts.length]).toEqual([0, 0]);
+	test.each(["flux-3-klein-edit", "wan-2.7-image", "wan-2.7-image-pro"])(
+		"a staged %s Review follows its own manual re-pin and a claimed Review still replays",
+		async (model) => {
+			const h = await harness({ manualPins: {} });
+			const current = await h.queue({ manualPins: undefined });
+			try {
+				const row = queueRowFor(keyOf(model));
+				if (!row) throw new Error(model);
+				const slots = [await h.staged(1, h.scope.draft, { width: 512, height: 512 })];
+				const review = await h.api.review(h.scope, parse(body(row, slots)));
+				if (!("token" in review))
+					throw new Error(`Expected a Review, got ${JSON.stringify(review)}`);
+				const unused = click(row, slots, review);
+				expect(await current.submit(h.scope, unused)).toEqual({ error: "stale" });
+				expect([h.uploads.length, h.posts.length]).toEqual([0, 0]);
 
-			const claimed = await h.api.submit(h.scope, unused);
-			expect(claimed).toMatchObject({ jobId: expect.any(String) });
-			await h.edited;
-			expect(await current.submit(h.scope, unused)).toEqual(claimed);
-			expect([h.uploads.length, h.posts.length]).toEqual([1, 1]);
-		} finally {
-			await current.close();
-			await h.close();
-		}
-	});
+				const claimed = await h.api.submit(h.scope, unused);
+				expect(claimed).toMatchObject({ jobId: expect.any(String) });
+				await h.edited;
+				expect(await current.submit(h.scope, unused)).toEqual(claimed);
+				expect([h.uploads.length, h.posts.length]).toEqual([1, 1]);
+			} finally {
+				await current.close();
+				await h.close();
+			}
+		},
+	);
 
 	test("a changed wording, contract, cleaning revision, credential revision or quote is stale with zero uploads", async () => {
 		const h = await harness();
@@ -1379,7 +1445,7 @@ describe("derived file edits", () => {
 			const slots: Slot[] = [await h.staged(1), remote];
 			const review = await h.api.review(h.scope, parse(body(wan, slots)));
 			if (!("token" in review)) throw new Error("Expected Review.");
-			const bound = derivedWording(wan);
+			const bound = derivedWording(wan, createDerivedDraft(wan).options);
 			const edit = bound.edit as NonNullable<typeof bound.edit>;
 			for (const options of [
 				{

@@ -28,7 +28,7 @@ import {
 	secondRoleClass,
 	toapisAccessNote,
 } from "../media-catalog/review-evidence";
-import { klingSize, setGuidance, setLines } from "./set-review";
+import { klingSize, setGuidance, setLines, sizeKey } from "./set-review";
 
 /** A row as Review reads it: an image row ships without its contract digest. */
 export type ReviewedRow = Omit<ReadQueueRow, "contract">;
@@ -502,10 +502,12 @@ export function draftWording(
 	const withCount = withImages(row, options, guidance.imageCount);
 	const { images, estimate } = setLines(row, withCount, references, guidance);
 	// A single Kling image uses the same 8K profile as its independent set (G13b).
-	const single8k =
-		withCount.n === 1 && guidance.sizing === "kling" && options.resolution === "8K"
-			? `${klingSize(options, references, true)} `
-			: "";
+	const singleSize =
+		withCount.n !== 1
+			? ""
+			: guidance.sizing === "kling" && options.resolution === "8K"
+				? `${klingSize(options, references, true)} `
+				: (guidance.singleSizes?.[sizeKey(options)] ?? "");
 	if (estimate) priceNotes.push(estimate);
 	if (guidance.depositNote) priceNotes.push(guidance.depositNote);
 	const grounding = options["metadata.grounding"];
@@ -535,7 +537,7 @@ export function draftWording(
 		...(defaults?.length && { defaults }),
 		...(colors.length && { colorNote: `${colors.join(" · ")}. ${guidance.colorPreference}` }),
 		...(images && { images }),
-		gallery: single8k + (guidance.held8k ?? "") + saveBound + guidance.gallery,
+		gallery: singleSize + (guidance.held8k ?? "") + saveBound + guidance.gallery,
 		access: guidance.access,
 		...(guidance.reference && {
 			edit: {

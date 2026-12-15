@@ -11,6 +11,7 @@ import { nanoBanana3Rules } from "./image/nano-banana-3";
 import { recraftRules } from "./image/recraft";
 import { seedreamRules } from "./image/seedream";
 import { translationRules } from "./image/translator";
+import { wanImageRules } from "./image/wan";
 import { videoRules } from "./video/rules";
 
 // Reviewed rules and overrides, each bound to the SHA-256 of the canonical schema it was checked
@@ -39,6 +40,7 @@ const named = (rule: ReviewedRule): ReviewedRule =>
 
 const imageRules: readonly ReviewedRule[] = [
 	...translationRules,
+	...wanImageRules,
 	...recraftRules,
 	...flux1Rules,
 	...fluxKleinRules,

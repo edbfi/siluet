@@ -196,9 +196,22 @@ test("bria-rmbg-3.0 is selectable for background removal, and a lost Queue's Ret
 		await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 		const file = page.getByLabel("Reference image 1", { exact: true });
-		await file.setInputFiles(await markedFile("png"));
+		const stage = Promise.withResolvers<void>();
+		await page.route("**/image/files/*", async (route) => {
+			if (route.request().method() === "POST") await stage.promise;
+			await route.fallback();
+		});
+		try {
+			await file.setInputFiles(await markedFile("png"));
+			await expect(file).toHaveAccessibleDescription(/Sending to Siluet/);
+			await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
+			await review.getByRole("button", { name: "Review when ready" }).click();
+		} finally {
+			stage.resolve();
+		}
 		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
-		await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
+		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("1024x768");
+		await expect(review).toContainText("Selected size: 1024 × 768.");
 		await review
 			.getByRole("checkbox", { name: "I accept the unknown cost of this request." })
 			.check();

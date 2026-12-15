@@ -253,7 +253,7 @@ async function queueMixed() {
 
 const wanBody = (urls: string[]) => ({
 	model: key.model,
-	input: { prompt, image_urls: urls, n: 1, enable_safety_checker: false },
+	input: { prompt, size: "1024x1024", image_urls: urls, n: 1, enable_safety_checker: false },
 });
 
 describe.each([
