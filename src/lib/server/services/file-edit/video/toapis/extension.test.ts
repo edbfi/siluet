@@ -10,7 +10,9 @@ import type { ExtensionSource } from "../../../media-staging/extension-stage";
 import { bodySnapshot } from "../../../prompts/snapshot";
 import { acceptanceTerms, parseReviewToken, provisionalTokens } from "../../acceptance";
 import { createDraftBatches } from "../../draft-batches";
-import { draftReview } from "../../draft-review";
+import { matchesDraft } from "../../draft-handoff";
+import { checkedDraft } from "../../draft-identity";
+import { draftReview, fileDraft } from "../../draft-review";
 import { parseLocalMp4 } from "../../local-mp4";
 import { videoReviewTokens } from "../review-token";
 import { extensionDispatch, extensionReviewTerms, parseExtensionRequest } from "./extension";
@@ -213,17 +215,18 @@ function build(f: ReturnType<typeof fixture>, draft: object = f.draft) {
 		terms.reviewed,
 	);
 	const start = base.lastIndexOf(".") + 1;
+	const intent = {
+		key: live.key,
+		contract: null,
+		roles: [f.source.role],
+		mp4Profile: extensionMp4Profile,
+		snapshot: () => bodySnapshot("video", live.key, live.body),
+	};
 	const digests = acceptanceTerms(
 		mac,
 		{ ...f.source.scope, batch },
 		terms.reviewed.slots,
-		{
-			key: live.key,
-			contract: null,
-			roles: [f.source.role],
-			mp4Profile: extensionMp4Profile,
-			snapshot: () => bodySnapshot("video", live.key, live.body),
-		},
+		intent,
 		f.context.revision,
 		f.source.cleaning,
 		terms,
@@ -233,7 +236,7 @@ function build(f: ReturnType<typeof fixture>, draft: object = f.draft) {
 	const click = { ...f.value, draft, token, acceptUnknown: true, acceptTerms: true };
 	const submit = parseExtensionRequest(click, "submit");
 	if (!submit) throw new Error("Missing submission");
-	return { terms, live, token, submit, click };
+	return { terms, live, token, submit, click, intent };
 }
 
 test.each(editions)("exact totals, tier, seed and both cleaning modes on %s", (model) => {
@@ -388,7 +391,7 @@ test.each(editions)("rechecks source and final body for %s", (model) => {
 		["https://127.0.0.1/x"],
 		["http://cdn.example.com/x"],
 		["https://cdn.example.com:443/x"],
-		[receipt + "🌉".repeat(511)],
+		[`${receipt.padEnd(2045, "a")}🌉`],
 	])
 		expect(send.build(urls)).toBeNull();
 	const extension = source.mp4.extension;
@@ -420,7 +423,7 @@ test.each(editions)(
 	"a signed Review cannot be moved to another business ID or upload copy on %s",
 	(model) => {
 		const f = fixture(model);
-		const { click, submit, token } = build(f);
+		const { click, submit, token, intent } = build(f);
 		const changed = parseExtensionRequest(
 			{ ...click, token: token.replace(review, f.stage.draft) },
 			"submit",
@@ -438,7 +441,33 @@ test.each(editions)(
 				finalSignature(signature(other, original), categories),
 			),
 		).toBeNull();
+		const { source } = f;
+		const input = fileDraft(batch, send.slots, intent, f.context.revision, source.cleaning);
+		if (!input) throw Error("Missing file draft");
+		const mode = {
+			rotated: false,
+			revision: source.cleaning.revision,
+			width: source.mp4.width,
+			height: source.mp4.height,
+			mp4: structuredClone(source.mp4),
+		};
+		const resolved = checkedDraft(input, [mode]);
+		expect(matchesDraft(send, resolved)).toBeTrue();
+		expect(matchesDraft(send, { ...resolved, credentialRevision: 4 })).toBeFalse();
+		expect(
+			matchesDraft(send, { ...resolved, options: { ...resolved.options, seed: 0 } }),
+		).toBeFalse();
+		const stage = { ...source.stage, handle: review };
+		const slots = [{ kind: "file", stage }] as const;
+		const swapped = { ...send, slots, files: [{ position: 1, stage }] };
+		const [file] = resolved.slots;
+		if (file.kind !== "file") throw Error("Missing file");
+		expect(matchesDraft(swapped, { ...resolved, slots: [{ ...file, stage }] })).toBeFalse();
+		mode.mp4.extension.counted.numerator = "3";
+		expect(matchesDraft(send, resolved)).toBeFalse();
+		mode.mp4.extension.counted.numerator = "4";
 		f.source.mp4.extension.counted.numerator = "3";
+		expect(matchesDraft(send, resolved)).toBeFalse();
 		expect(send.build([receipt])).toBeNull();
 	},
 );
@@ -486,8 +515,11 @@ test.each(editions)(
 			},
 		]);
 		expect(outcome).toEqual({ kind: "accepted", taskId: "task_one" });
-		// The active upload adapter has no extension admission.
-		expect(toapisFileEdit.mp4Limit(model, f.key.operation, f.key.route)).toBe(0);
+		// Only the routed draft dispatcher supports this offline path.
+		expect(toapisFileEdit.mp4Limit(model, f.key.operation, f.key.route)).toBe(1);
+		expect(toapisFileEdit.mp4Limit(model, f.key.operation)).toBe(0);
+		expect(toapisFileEdit.mp4Limit(model, f.key.operation, "POST /v1/videos")).toBe(0);
+		expect(toapisFileEdit.mp4Limit("seedance-2-mini", f.key.operation, f.key.route)).toBe(0);
 	},
 );
 

@@ -18,13 +18,34 @@ function toapisUploadEndpoint(mime: UploadFile["mime"]) {
 	return fileUploadRoutes.toapis;
 }
 
-/** Only draft dispatch supplies a reviewed route for Mini and Flash. Legacy dispatch
- * retains the sole-source standard edit. */
+/** Offline M8a. A model alone never admits a local extension. */
+export function extensionUploadModel(key: {
+	provider: string;
+	model: string | null;
+	operation: string | null;
+	route?: string;
+}) {
+	const { provider, model, route, operation } = key;
+	return provider === "toapis" &&
+		route === "POST /v1/videos/generations" &&
+		operation === "video-extension" &&
+		(model === "seedance-2-5" || model === "seedance-2-5-flash")
+		? model
+		: null;
+}
+
+/** Only draft dispatch supplies a reviewed route for Mini, Flash and extension.
+ * Legacy dispatch retains the sole-source standard edit. */
 function mp4Limit(model: string | null, operation: string | null, route?: string) {
 	const { key } = seedanceEditOperation;
 	const source = { provider: key.provider, model, route, operation };
 	if (seedanceReferenceKind(source) === "video") return miniVideoReferenceLimits.max;
-	if ((model === key.model && operation === key.operation) || isFlashEditKey(source)) return 1;
+	if (
+		(model === key.model && operation === key.operation) ||
+		isFlashEditKey(source) ||
+		extensionUploadModel(source)
+	)
+		return 1;
 	return 0;
 }
 

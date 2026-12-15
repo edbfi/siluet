@@ -1,6 +1,7 @@
 import { isFlashEditKey } from "../../../shared/media-catalog/registry";
 import { type CopyKey, claimDraftMember } from "../../db/draft-batch";
 import type { Installation, InstallationTransaction } from "../../db/installation";
+import { extensionUploadModel } from "../../providers/toapis/file-edit";
 import {
 	type FileStages,
 	type PinnedClaim,
@@ -93,7 +94,9 @@ export function createDraftClaims(
 					db.use(async (connection) => {
 						const resolved = checkedDraft(draft, modes);
 						const { provider, model, route, operation } = resolved;
-						const verifyBeforeGrant = isFlashEditKey({ provider, model, route, operation });
+						const verifyBeforeGrant =
+							isFlashEditKey({ provider, model, route, operation }) ||
+							!!extensionUploadModel(resolved);
 						const plan = batches.prepare(scope, resolved, terms, job, acceptUploadCost);
 						if (typeof plan === "string") {
 							refusal.reason = plan;

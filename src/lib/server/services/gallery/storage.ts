@@ -1,6 +1,7 @@
 import { lstat, open, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { SetSave } from "../../../shared/gallery/image-set";
+import { permitsExtension } from "../../db/extension-read";
 import * as items from "../../db/gallery-items";
 import {
 	canRemoveOriginals,
@@ -457,12 +458,18 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			});
 		},
 		publishVideo(
-			id: string,
+			target: string | ImageJob,
 			scratch: string,
 			token: string,
 			info: Omit<VideoInfo, "tracks"> & { size: number; digest: string },
 		) {
+			const id = typeof target === "string" ? target : target.id;
 			return locked(async (tx): Promise<Publication> => {
+				if (
+					typeof target !== "string" &&
+					(target.save_attempt !== token || !(await permitsExtension(tx, target, "save")))
+				)
+					return "fenced";
 				if (!(await items.fence(tx, id, token))) return "fenced";
 				const existing = await existingPublication(tx, await items.galleryRow(tx, id));
 				if (existing !== undefined) return existing ? "saved" : "fenced";

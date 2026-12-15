@@ -7,6 +7,7 @@ import { isFlashEditKey } from "../../../shared/media-catalog/registry";
 import type { ProviderId } from "../../../shared/providers/connections";
 import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-references";
 import { contractSources, validFilePositions } from "../../db/file-positions";
+import { extensionUploadModel } from "../../providers/toapis/file-edit";
 import type { OwnerScope } from "../media-staging/stages";
 import { type DraftInput, draftIdentity, type ResolvedDraft } from "./draft-identity";
 import {
@@ -29,7 +30,7 @@ type Batch = {
 	credentialRevision: number;
 	files: ReturnType<typeof draftIdentity>["files"];
 	copies: Map<number, Copy>;
-	/** Mini and Flash replacements must not revive any earlier receipt, even after
+	/** Mini, Flash edit and extension replacements must not revive any earlier receipt, even after
 	 * a failed replacement. Discard retired URLs and keep only batch-local hashes. */
 	receiptHashes?: Set<string>;
 };
@@ -183,7 +184,8 @@ export function createDraftBatches(maxComposers: number, now = Date.now) {
 			const { provider, model, route, operation } = draft;
 			const trackUrls =
 				seedanceReferenceKind(draft) === "video" ||
-				isFlashEditKey({ provider, model, route, operation });
+				isFlashEditKey({ provider, model, route, operation }) ||
+				!!extensionUploadModel(draft);
 			composer.target =
 				composer.open?.fingerprint === fingerprint
 					? composer.open

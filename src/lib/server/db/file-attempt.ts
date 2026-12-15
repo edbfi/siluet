@@ -4,7 +4,7 @@ import { localReferenceCap } from "../../shared/image-studio/references";
 import type { CopyAssignment } from "../../shared/jobs/history";
 import type { ProviderId } from "../../shared/providers/connections";
 import type { Rejection } from "../providers/image-job";
-import { uncertainSpanMs } from "./draft-copy";
+import { permitsFileHandoff, uncertainSpanMs } from "./draft-copy";
 import { assignedFiles } from "./draft-history";
 import { type DraftCancellation, recoverDraftDispatches } from "./draft-recovery";
 import { type FileOperation, validFilePositions } from "./file-positions";
@@ -230,6 +230,7 @@ export type FailedAttempt = {
 
 /** At the edit's send boundary: every file slot holds a usable stored receipt. */
 export async function startFileEdit(tx: Tx, id: string, owner: string, time: number) {
+	if (!(await permitsFileHandoff(tx, id, 0))) return false;
 	return !!(await tx.get(sql`UPDATE image_job SET file_phase='editing',updated_at=${time}
 		WHERE ${live(id, owner)} AND file_phase='uploaded'
 		AND EXISTS(SELECT 1 FROM file_slot WHERE job_id=${id})

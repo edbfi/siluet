@@ -1,5 +1,5 @@
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
-import type { Installation } from "../../db/installation";
+import type { Installation, StudioDatabase } from "../../db/installation";
 import {
 	type Acceptance,
 	acceptanceTerms,
@@ -53,6 +53,7 @@ export function fileReviewIssuer(
 		modes: Parameters<typeof slotModes>[1],
 		terms: Acceptance,
 		answer: T,
+		beforeIssue?: (tx: StudioDatabase) => Promise<boolean>,
 	) {
 		if (batches && !scope.batch) return stale();
 		const pending = scope.pending;
@@ -107,9 +108,10 @@ export function fileReviewIssuer(
 		const draft = checkedDraft(input, slotModes(live.slots, modes));
 		const target = { ...scope, ...scope.batch };
 		const start = answer.token.lastIndexOf(".") + 1;
-		const result = await db.use(async () =>
-			reviewBatch.issue(target, draft, answer.token.slice(start)),
-		);
+		const result = await db.use(async (tx) => {
+			if (beforeIssue && !(await beforeIssue(tx))) return "changed" as const;
+			return reviewBatch.issue(target, draft, answer.token.slice(start));
+		});
 		if (typeof result === "string") return result === "busy" ? busy : stale();
 		return {
 			...answer,

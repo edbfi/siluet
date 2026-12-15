@@ -132,13 +132,11 @@ export function extensionDispatch(
 	if (extensionReviewTerms(mac, live, source, context)?.terms !== match.terms) return null;
 	const business = `siluet-${match.id}`;
 	const approved = canonicalJson({ source, body: live.body });
+	const revision = context.revision;
+	const valid = () =>
+		matchesSource(live, source) && canonicalJson({ source, body: live.body }) === approved;
 	const build = (urls: readonly string[]) => {
-		if (
-			!Array.isArray(urls) ||
-			!matchesSource(live, source) ||
-			canonicalJson({ source, body: live.body }) !== approved
-		)
-			return null;
+		if (!Array.isArray(urls) || !valid()) return null;
 		const body = extensionBody(live.key.model, live.draft, urls);
 		return body ? ({ url: toapisVideoSubmitUrl, body, business } as const) : null;
 	};
@@ -147,6 +145,17 @@ export function extensionDispatch(
 		slots: live.slots,
 		files: live.files,
 		video: "toapis",
+		matchesExtension: (draft, body) => {
+			const [slot] = draft.slots;
+			if (slot?.kind !== "file" || draft.credentialRevision !== revision || !valid()) return false;
+			const claimed = {
+				...source,
+				stage: slot.stage,
+				mp4: slot.mode.mp4,
+				cleaning: draft.cleaning,
+			};
+			return canonicalJson({ source: claimed, body }) === approved;
+		},
 		build,
 		accepts: (position, url) => position === 1 && !!build([url]),
 	} satisfies FileDispatch;

@@ -59,6 +59,27 @@ function task(
 		? { ...value, id: value.id }
 		: null;
 }
+// A conflicting extension task must stop tracking before billing or Save,
+// including when its file is malformed or the task reports a failure.
+function extensionIdentity(
+	task: Record<string, unknown> & { id: string },
+	model: string,
+	business: string | null,
+) {
+	const consistent = (entry: unknown) =>
+		!isRecord(entry) ||
+		((!("task_id" in entry) || entry.task_id === task.id) &&
+			(!("model" in entry) || entry.model === model) &&
+			(!("model_id" in entry) || entry.model_id === model) &&
+			(!("client_business_id" in entry) || entry.client_business_id === business));
+	const result = task.result;
+	return (
+		consistent(task) &&
+		consistent(result) &&
+		(!isRecord(result) || !Array.isArray(result.data) || result.data.every(consistent))
+	);
+}
+
 /**
  * Whether a completed item's `format` holds it before download, on a row whose container a paid
  * check settled (G11a Wan 3.0 amendment): a string other than `mp4`, compared case-insensitively
@@ -160,16 +181,23 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			statuses?: readonly string[],
 		): Promise<Submission> {
 			const payload = business === null ? body : { ...body, client_business_id: business };
+			const extension =
+				body.video_operation === "extend" &&
+				(body.model === "seedance-2-5" || body.model === "seedance-2-5-flash");
 			const response = await requestImageJson(read, toapisVideoSubmitUrl, key, {
+				checkMembers: extension,
 				method: "POST",
 				body: payload,
 			});
+			// Even a refusal can hide a task behind a repeated JSON member.
+			if (extension && response.ambiguous) return { kind: "unknown" };
 			const result = task(response.body, business, payload.model, objects);
 			// Rule 3: a `task_id` beside `id` names the same task, here and on every status read.
 			// A rule 6 row also holds its recorded criteria: a listed status and no `error` member.
 			if (response.ok)
 				return result &&
 					result.error == null &&
+					(!extension || extensionIdentity(result, body.model, business)) &&
 					(!("task_id" in result) || result.task_id === result.id) &&
 					(!statuses ||
 						(!("error" in result) &&
@@ -215,7 +243,12 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			}: {
 				container?: boolean;
 				flashEdit?: boolean;
-				strictMp4?: "primary" | "allow-fallback" | "retry-missing-primary" | "strict-frame";
+				strictMp4?:
+					| "primary"
+					| "allow-fallback"
+					| "retry-missing-primary"
+					| "strict-frame"
+					| "seedance-extension";
 			} = {},
 		): Promise<Observation> {
 			const id = taskId ?? business;
@@ -246,6 +279,11 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				return { kind: "paused", reason: "unknown-status", ...limits };
 			const media = result.result;
 			const strictEdit = flashEdit && expectedModel === flashEditOperation.key.model;
+			const extension =
+				strictMp4 === "seedance-extension" &&
+				(expectedModel === "seedance-2-5" || expectedModel === "seedance-2-5-flash");
+			if (extension && (response.ambiguous || !extensionIdentity(result, expectedModel, business)))
+				return { kind: "paused", reason: "unknown-status", ...limits };
 			const completed = state === "completed";
 			// Check the raw count before inspecting even the first item.
 			const item =
@@ -275,7 +313,8 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 									(media.data.length === 1 &&
 										(!isRecord(media.data[0]) || (container && heldFormat(media.data[0]))))))));
 			const billing = videoBilling(result.billing);
-			const tokens = strictEdit && isRecord(result.usage) ? result.usage.total_tokens : null;
+			const tokens =
+				(strictEdit || extension) && isRecord(result.usage) ? result.usage.total_tokens : null;
 			const observation: Observation = {
 				kind: "observed",
 				taskId: result.id,
@@ -292,9 +331,9 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					typeof tokens === "number" && Number.isSafeInteger(tokens) && tokens >= 0
 						? { ...billing, totalTokens: tokens }
 						: billing,
-				// The released Seedance and the exact Flash edit allow this documented reason.
+				// Only reviewed Seedance source paths map the provider reason.
 				failureReason:
-					(expectedModel === seedanceOperation.key.model || strictEdit) &&
+					(expectedModel === seedanceOperation.key.model || strictEdit || extension) &&
 					state === "failed" &&
 					isRecord(result.error) &&
 					result.error.reason === "reference_media_unreadable"

@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { canRunAgain } from "../../../shared/prompts/run-again";
 import type { ProviderId } from "../../../shared/providers/connections";
+import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { type BatchStop, imageBatchStore, retryStillSupported } from "../../db/image-batch-store";
 import {
 	cycleSpan,
@@ -36,6 +37,7 @@ import {
 	isProductionOriginal,
 	permitsCapture,
 } from "../queue/contracts/original-claim";
+import { isExtensionClaim } from "../queue/contracts/seedance-extension";
 import { videoDispatchCheck } from "../queue/contracts/video-dispatch";
 import { isProductionH3, reviewSigner } from "../queue/review-signature";
 import { createSubmitGate } from "../queue/submit-gate";
@@ -70,7 +72,11 @@ export type OriginalDelivery = Readonly<{
 }>;
 export type ResultDelivery =
 	| OriginalDelivery
-	| (VideoDelivery & { taskId?: string; expiresAt?: number })
+	| (VideoDelivery & {
+			taskId?: string;
+			expiresAt?: number;
+			extension?: ReturnType<typeof deliveryIdentity>;
+	  })
 	| SetDelivery
 	| PositionedDelivery;
 
@@ -258,8 +264,9 @@ export function createJobTracking(
 			(await permitsCapture(reserved, captureLimits, () => reviewSigner(installation)));
 		// A lost credential, replaced task or cancelled Save invalidates this reservation.
 		// It says nothing about whether the original contract is supported.
+		const extension = isExtensionClaim(reserved);
 		const current =
-			reviewed || linksOnly
+			reviewed || extension || linksOnly
 				? await store.currentRead(reserved, token)
 				: { ...reserved, authorized: true };
 		const guardedImage = reviewed && !isVideoJob(reserved);
@@ -281,8 +288,25 @@ export function createJobTracking(
 			await store.releaseUnread(id, token, job.next_read_at ?? reservedAt);
 			return null;
 		}
-		const observation: Awaited<ReturnType<typeof observeTask>> =
-			trialAllowed && current.authorized ? await observeTask(reserved) : held;
+		let observation: Awaited<ReturnType<typeof observeTask>> = held;
+		if (trialAllowed && current.authorized) {
+			if (!extension) observation = await observeTask(reserved);
+			// A measured extension has no generic reader. Only the authenticated
+			// claim, task and reservation can select this status contract.
+			else if (
+				job.provider === "toapis" &&
+				credential?.origin === toapisOrigin &&
+				credential.revision === reserved.revision
+			) {
+				observation = await adapters.toapis.video.status(
+					{ key: credential.key, origin: credential.origin },
+					reserved.business_id,
+					reserved.task_id,
+					reserved.model,
+					{ strictMp4: "seedance-extension" },
+				);
+			}
+		}
 		const finished = now();
 		const interval = readInterval(reserved, random);
 		const limited = observation.limited === true;
@@ -394,6 +418,7 @@ export function createJobTracking(
 						? {
 								url: resultUrl,
 								fallback: observation.fallback ?? null,
+								...(extension && { extension: deliveryIdentity(saved) }),
 								...(reviewed && saved.task_id && { taskId: saved.task_id }),
 								...(isVideoJob(saved) && expiresAt !== null && { expiresAt }),
 							}

@@ -2,6 +2,10 @@ import { sql } from "drizzle-orm";
 import { sentAttemptLimit } from "../../shared/activity/activity";
 import type { ProviderId } from "../../shared/providers/connections";
 import {
+	authenticExtensionClaim,
+	isExtensionClaim,
+} from "../services/queue/contracts/seedance-extension";
+import {
 	type CopyKey,
 	draftAssignments,
 	settleStoppedWallet,
@@ -9,9 +13,11 @@ import {
 } from "./draft-batch";
 import type { FileStop } from "./file-attempt";
 import { markUncertainOverlap, markWalletOverlap } from "./image-batch-store";
+import type { ImageJob } from "./image-job-store";
 import type { InstallationTransaction as Tx } from "./installation";
 import { undoPoyoUploadStart } from "./poyo-upload-window";
 import { recordUploadHold } from "./provider-gate";
+import { availableReviewSignerIn } from "./review-signature";
 
 /** The bounded uncertainty window shared with standalone uploads. */
 export const uncertainSpanMs = 10 * 60_000;
@@ -130,6 +136,17 @@ export async function stopDraftHandoff(
 	return true;
 }
 
+/** Only a draft with one assigned copy can send an extension. Verify the sealed
+ * claim in the marking transaction. The uploader keeps its captured model key. */
+export async function permitsFileHandoff(tx: Pick<Tx, "get">, id: string, draftSlots: number) {
+	const row = await tx.get<ImageJob>(sql`SELECT * FROM image_job WHERE id=${id}`);
+	if (!row) return false;
+	if (!isExtensionClaim(row)) return true;
+	if (draftSlots !== 1 || row.submission_recorded_at !== null) return false;
+	const sign = await availableReviewSignerIn(tx);
+	return !!sign && authenticExtensionClaim(sign, row);
+}
+
 /** The live dispatcher checks gate, captured key and in-memory receipts in the same boundary. */
 export async function startDraftHandoff(
 	tx: Tx,
@@ -139,6 +156,7 @@ export async function startDraftHandoff(
 	before?: { balance: string; at: number },
 ) {
 	const slots = await draftAssignments(tx, job);
+	if (!(await permitsFileHandoff(tx, job, slots.length))) return false;
 	if (
 		slots.some(
 			(s) =>

@@ -10,17 +10,20 @@ import { fileDispatchFull } from "../../../db/file-dispatch";
 import { contractSources } from "../../../db/file-positions";
 import { credentialPermitsImage, imageCredentialAccess } from "../../../db/image-credential-access";
 import type { InstallationTransaction } from "../../../db/installation";
-import { inventoryAccess, inventoryListedSql } from "../../../db/inventory-store";
+import { currentSnapshot, inventoryAccess, inventoryListedSql } from "../../../db/inventory-store";
 import { readCleaningIn } from "../../../db/media-cleaning";
 import { imagePollWindowMs, videoClaimWindowMs } from "../../../db/poll-windows";
 import { type PromptStorage, readPromptStorageIn } from "../../../db/prompt-storage";
 import { submitCooldown } from "../../../db/provider-gate";
 import type { providerStore } from "../../../db/provider-store";
+import { reviewSignerIn } from "../../../db/review-signature";
 import { StageError, type StageMode } from "../../media-staging/stages";
 import type { loadStudioPricingFeeds } from "../../pricing/studio-feeds";
 import type { PromptClaims } from "../../prompts/claims";
+import { extensionClaim } from "../../queue/contracts/seedance-extension";
 import type { AcceptedComposer, FileScope } from "../draft-review";
 import { shapeRefusal } from "../image/references";
+import type { FileDispatch } from "../request";
 import { miniFrameShapeAnswer } from "../video-frames";
 import { type Answer, closing, dispatchFull, invalid, stale, unavailable } from "./answer";
 import type { Admission } from "./plan";
@@ -74,6 +77,11 @@ export function createFileClaim(
 		editor: AcceptedComposer | undefined,
 	) {
 		let refused: Answer = stale();
+		const initial = plan.send;
+		const extension = "extension" in initial;
+		let send: FileDispatch | undefined = extension ? undefined : initial;
+		let contract = plan.contract;
+		let currentEvidence: (() => boolean) | undefined;
 		// Recheck after the last write, including the numbered slots for draft jobs.
 		// Shutdown wins because closing preserves Retry for a lost response.
 		let listedAt: number | null = null;
@@ -85,6 +93,7 @@ export function createFileClaim(
 			}
 			const at = now();
 			if (
+				(currentEvidence && !currentEvidence()) ||
 				(proof && proof.deadline <= at) ||
 				(listedAt !== null && !isFresh(listedAt, at)) ||
 				(quoteExpiry !== undefined && at >= quoteExpiry)
@@ -97,8 +106,8 @@ export function createFileClaim(
 			modes: StageMode[],
 		) => {
 			const time = now();
-			if (plan.send.elements) {
-				const { slots, elements } = plan.send;
+			if (send?.elements) {
+				const { slots, elements } = send;
 				const roles = contractSources(plan.contract, slots.length, plan.key.operation);
 				if (
 					!isKlingElementKey(plan.key) ||
@@ -161,6 +170,7 @@ export function createFileClaim(
 				refused = stale();
 				return false;
 			}
+			const snapshot = extension ? await currentSnapshot(trx, inventoryOrigin, "video") : null;
 			const termsNow =
 				poyoVideo && checked
 					? poyoVideo.termsNow(
@@ -176,6 +186,7 @@ export function createFileClaim(
 							setting,
 							modes,
 							access,
+							snapshot,
 						);
 			if (termsNow?.terms !== terms || termsNow.blockers?.length) {
 				refused = stale();
@@ -220,6 +231,26 @@ export function createFileClaim(
 				plan.video && termsNow.statements
 					? { terms: JSON.stringify(termsNow.statements), save: plan.video.save }
 					: null;
+			let storedBinding = binding;
+			const quote = JSON.stringify(termsNow.quote);
+			if (extension) {
+				if (!editor || !video || !termsNow.extension || !termsNow.requiresConsent) return false;
+				const current = termsNow.extension;
+				const issued = extensionClaim(await reviewSignerIn(trx), current.key, current.evidence, {
+					id,
+					binding,
+					revision: saved.revision,
+					file_owner: nonce,
+					quote,
+					video_terms: video.terms,
+				});
+				if (!issued || issued.business_id !== business || issued.save_seconds !== video.save)
+					return false;
+				storedBinding = issued.binding;
+				contract = issued.contract;
+				send = current.send;
+				currentEvidence = current.valid;
+			}
 			const permits =
 				provider === "toapis"
 					? inventoryListedSql(
@@ -231,7 +262,7 @@ export function createFileClaim(
 						: credentialPermitsImage(model);
 			const inserted =
 				await trx.get(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,file_owner,file_phase,contract,video_terms,save_seconds,business_id,file_dispatch_place,file_references)
-							SELECT ${id},${binding},${provider},${saved.revision},${JSON.stringify(termsNow.quote)},${Number(termsNow.requiresConsent)},'submitting',${time},${model},${plan.key.operation},${time + (video ? videoClaimWindowMs : imagePollWindowMs[provider])},${nonce},'waiting',${plan.contract},${video?.terms ?? null},${video?.save ?? null},${business},${editor ? 0 : 1},${editor ? plan.send.slots.length : null}
+							SELECT ${id},${storedBinding},${provider},${saved.revision},${quote},${Number(termsNow.requiresConsent)},'submitting',${time},${model},${plan.key.operation},${time + (video ? videoClaimWindowMs : imagePollWindowMs[provider])},${nonce},'waiting',${contract},${video?.terms ?? null},${video?.save ?? null},${business},${editor ? 0 : 1},${editor ? plan.send.slots.length : null}
 								WHERE EXISTS(SELECT 1 FROM provider_credential c WHERE c.provider=${provider} AND c.revision=${saved.revision} AND c.ciphertext IS NOT NULL
 									AND ${permits})
 								AND ${authenticated(scope, time)} RETURNING id`);
@@ -252,6 +283,10 @@ export function createFileClaim(
 		return {
 			insert,
 			checkAdmission,
+			dispatch() {
+				if (!send) throw new Error("Missing verified file dispatch");
+				return { send, contract };
+			},
 			get refused() {
 				return refused;
 			},
