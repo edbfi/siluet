@@ -109,7 +109,9 @@ export function createDraftSender(
 			if (!source) return await reject("stage-changed");
 			if (!signal?.aborted && !assigned.some((s) => s.file !== position && s.granted_to === id))
 				await onFirstGrant?.();
-			const urls = draft.slots.flatMap((s) => (s.kind === "url" ? [s.url.trim()] : []));
+			const urls = new Map<string, number>();
+			for (const [i, s] of draft.slots.entries())
+				if (s.kind === "url") urls.set(s.url.trim(), i + 1);
 			for (const other of assigned) {
 				if (other.file === position || other.file !== other.position) continue;
 				const receipt = batches.read(id, {
@@ -117,7 +119,7 @@ export function createDraftSender(
 					file: other.file,
 					copy: other.copy,
 				});
-				if (receipt) urls.push(receipt.url);
+				if (receipt) urls.set(receipt.url, other.file);
 			}
 			const result = await uploadWithRetries(
 				{
@@ -140,17 +142,18 @@ export function createDraftSender(
 					copy,
 					expired: () => undefined,
 					expiredLink: () => {},
-					urls: () => urls,
+					urls: () => [...urls.keys()],
 					upload,
 				},
 				{ position, stage, source },
 			);
 			if (result.kind === "stop") return await copy.finish(result);
 			const use = receiptUse(provider, result, now());
+			const collision = live.elements && use !== "expired" ? urls.get(result.url) : undefined;
 			if (
 				use === "expired" ||
 				(live.video === true && live.referenceFiles && use === "first-use-only") ||
-				urls.includes(result.url) ||
+				urls.has(result.url) ||
 				batches.hasReceiptUrl(id, result.url) ||
 				targets.some((t) => live.accepts && !live.accepts(t.position, result.url))
 			) {
@@ -159,7 +162,13 @@ export function createDraftSender(
 					kind: "stop",
 					end: {
 						outcome: "unusable",
-						stop: use === "expired" ? "expired-link" : "unusable",
+						stop:
+							collision !== undefined
+								? "duplicate"
+								: use === "expired"
+									? "expired-link"
+									: "unusable",
+						other: collision,
 						pendingHold: result.pendingHold,
 					},
 				});

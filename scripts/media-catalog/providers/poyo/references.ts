@@ -210,7 +210,7 @@ function referencesOf(
 	}
 	if (documentedMax !== null && documentedMax > maxReferenceSlots)
 		throw new Error(
-			`${model} documents up to ${documentedMax} references, above the ${maxReferenceSlots} Siluet stores.`,
+			`${model} documents up to ${documentedMax} references, above the ${maxReferenceSlots} ordinary positions Siluet allows.`,
 		);
 	const ordered = sides.map(({ source }) =>
 		bound.find((note) => note.order && note.source === source),
@@ -274,7 +274,7 @@ export function deriveReferences(bound: BoundSchemas, inputs: readonly string[])
 			: undefined;
 	if (references && guides && references.max + guides.max > maxReferenceSlots)
 		throw new Error(
-			`${model} takes up to ${references.max + guides.max} reference positions, above the ${maxReferenceSlots} Siluet stores.`,
+			`${model} takes up to ${references.max + guides.max} reference positions, above the ${maxReferenceSlots} ordinary positions Siluet allows.`,
 		);
 	return {
 		...(references && { references }),

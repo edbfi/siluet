@@ -1,5 +1,6 @@
 import { queueRevision } from "../../../../shared/media-catalog/image-queue";
 import type { ProviderId } from "../../../../shared/providers/connections";
+import { poyoImageAdapter } from "../../../db/file-positions";
 import toapisImageContracts from "../../../providers/toapis/image-contracts.json";
 
 type Adapter = { adapter: string; statusRoute: string };
@@ -10,7 +11,7 @@ const poyoStatus = "GET /api/generate/status/{task_id}";
 // Both claim creation and recovery use the same stored adapter identifiers.
 export const contracts = {
 	poyo: {
-		image: { adapter: "poyo-image-v1", statusRoute: poyoStatus, revision: queueRevision },
+		image: { adapter: poyoImageAdapter, statusRoute: poyoStatus, revision: queueRevision },
 		video: { adapter: "poyo-video-v1", statusRoute: poyoStatus },
 	},
 	toapis: {

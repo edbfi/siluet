@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { maxReferenceSlots } from "../../../shared/image-studio/references";
+import { isKlingImageEdit } from "../../../shared/gallery/kling-image-set";
+import { elementSources, maxReferenceSlots } from "../../../shared/image-studio/references";
 import { seedanceEditOperation } from "../../../shared/media-catalog/registry";
 import { miniImageAudioKey } from "../../../shared/media-catalog/toapis-video-rows";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
@@ -7,6 +8,7 @@ import {
 	isStageGeneration,
 	type StagedMediaDescriptor,
 } from "../../../shared/media-staging/descriptor";
+import type { InventoryKey } from "../../../shared/providers/inventory";
 import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-references";
 import { isRecord } from "../../providers/connection-check";
 import { opaqueId } from "../media-staging/opaque-id";
@@ -29,7 +31,15 @@ export function projectPending(body: Record<string, unknown>, scope: FileScope) 
 	for (const name of ["frames", "references", "guides"]) {
 		const slots = draft[name];
 		if (!Array.isArray(slots)) continue;
-		if (slots.length > maxReferenceSlots) return false;
+		if (
+			slots.length > maxReferenceSlots &&
+			(name !== "references" ||
+				!isRecord(body.operationKey) ||
+				!isKlingImageEdit(body.operationKey as InventoryKey) ||
+				!elementSources(slots.length, draft.elementViews) ||
+				Object.hasOwn(draft, "guides"))
+		)
+			return false;
 		for (const [index, slot] of slots.entries()) {
 			if (!isRecord(slot) || slot.kind !== "pending") continue;
 			const { draft: id, generation } = slot;

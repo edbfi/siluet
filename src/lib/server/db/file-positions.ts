@@ -1,0 +1,72 @@
+import { isKlingImageEdit, klingSetKey } from "../../shared/gallery/kling-image-set";
+import {
+	elementSources,
+	localReferenceLimit,
+	maxReferenceSlots,
+	referenceCap,
+	validSources,
+} from "../../shared/image-studio/references";
+import type { ProviderId } from "../../shared/providers/connections";
+import type { InventoryKey } from "../../shared/providers/inventory";
+
+export const poyoImageAdapter = "poyo-image-v1";
+export type FileOperation = {
+	provider: ProviderId;
+	model: string;
+	operation: string | null;
+	contract: string | null;
+};
+
+/**
+ * The role counts a stored contract holds, or undefined, never throwing, for a NULL or unreadable
+ * contract, a missing or malformed value, or counts that do not sum to the job's `total`
+ * references. File jobs also check image_job.file_references. Link-only edits use the total
+ * from the signed draft at claim. Jobs falls back to positions for unreadable counts.
+ */
+export function contractSources(contract: string | null, total: number | null) {
+	if (contract === null) return undefined;
+	try {
+		const stored = JSON.parse(contract) as {
+			v?: unknown;
+			adapter?: unknown;
+			operationKey?: InventoryKey;
+			references?: unknown;
+			sources?: Record<string, unknown>;
+		};
+		if (stored.sources && "elementViews" in stored.sources) {
+			const { operationKey: key, references } = stored;
+			if (
+				stored.v !== 1 ||
+				stored.adapter !== poyoImageAdapter ||
+				!key ||
+				Object.keys(key).length !== 4 ||
+				!isKlingImageEdit(key) ||
+				typeof references !== "number" ||
+				(total !== null && total !== references) ||
+				Object.keys(stored.sources).length !== 2
+			)
+				return undefined;
+			const roles = elementSources(references, stored.sources.elementViews);
+			return roles && roles.references === stored.sources.references ? roles : undefined;
+		}
+		const sources = validSources(stored.sources);
+		return sources && sources.references + sources.guides === total ? sources : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** Count local slots before copy sharing. Only a grouped edit can use the extended layout. */
+export function validFilePositions(job: FileOperation, total: number, files: number) {
+	if (!Number.isSafeInteger(total) || total < 1 || files > localReferenceLimit(job.provider))
+		return false;
+	if (
+		job.provider !== klingSetKey.provider ||
+		job.model !== klingSetKey.model ||
+		job.operation !== "reference-image-edit"
+	)
+		return total <= maxReferenceSlots;
+	if (total <= referenceCap) return true;
+	const sources = contractSources(job.contract, total);
+	return !!sources && "elementViews" in sources;
+}

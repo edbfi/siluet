@@ -276,11 +276,12 @@ export function fileDispatcher(
 					if (use === "expired") return await unusable("expired-link");
 					// H3 Max references require a usable deadline even for the first submission.
 					if (referenceFiles && use === "first-use-only") return await unusable("unusable");
-					// A receipt any of its slots' own constraints refuses is never stored.
+					// Element validation also rejects repeats. Keep both positions for Jobs.
+					const other = sent.get(uploaded.url);
+					if (live.elements && other !== undefined) return await unusable("duplicate", other);
 					if (live.accepts && !positions.every((target) => live.accepts?.(target, uploaded.url)))
 						return await unusable("unusable");
 					// A hosted URL equal to a reviewed URL or an earlier receipt makes the edit impossible.
-					const other = sent.get(uploaded.url);
 					if (other !== undefined) return await unusable("duplicate", other);
 					sent.set(uploaded.url, position);
 					for (const target of positions)

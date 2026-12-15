@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { maxInputPositions } from "../../shared/image-studio/references";
 import { draftSchema } from "./draft-schema";
 import { galleryOriginalRemovalSchema, galleryOriginalSchema } from "./gallery-original-schema";
 import { galleryLayerMemberSchema, galleryPositionedSchema } from "./gallery-positioned";
@@ -9,7 +10,7 @@ import type { StudioDatabase } from "./installation";
 const schema = [
 	`CREATE TABLE installation_schema (
 	singleton INTEGER PRIMARY KEY CHECK (singleton=1),
-	version INTEGER NOT NULL CHECK (version=11)
+	version INTEGER NOT NULL CHECK (version=12)
 )`,
 	`CREATE TABLE auth_attempt (
 	id TEXT PRIMARY KEY NOT NULL,
@@ -27,7 +28,7 @@ const schema = [
 )`,
 	`CREATE TABLE file_slot (
 	job_id TEXT NOT NULL REFERENCES image_job (id),
-	position INTEGER NOT NULL CHECK (position BETWEEN 1 AND 16),
+	position INTEGER NOT NULL CHECK (typeof(position)='integer' AND position BETWEEN 1 AND ${maxInputPositions}),
 	outcome TEXT NOT NULL CHECK (outcome IN ('unsent','uploading','retrying','stored','unusable','unknown','rejected')),
 	attempts INTEGER NOT NULL DEFAULT 0 CHECK (typeof(attempts)='integer' AND attempts BETWEEN 0 AND 6),
 	uncertain INTEGER NOT NULL DEFAULT 0 CHECK (typeof(uncertain)='integer' AND uncertain BETWEEN 0 AND attempts),
@@ -167,10 +168,10 @@ const schema = [
 		('stage-changed','duplicate','expired-link','cooldown','interrupted','destination','unusable','key-changed','cancelled')),
 	save_seconds INTEGER CHECK(save_seconds IS NULL OR (typeof(save_seconds)='integer' AND save_seconds>0 AND (video_terms IS NOT NULL OR business_id IS NOT NULL))),
 	contract TEXT,
-	file_references INTEGER CHECK(file_references BETWEEN 1 AND 16),
-	file_stop_slot INTEGER CHECK(file_stop_slot BETWEEN 1 AND 16),
+	file_references INTEGER CHECK(typeof(file_references) IN ('integer','null') AND file_references BETWEEN 1 AND ${maxInputPositions}),
+	file_stop_slot INTEGER CHECK(typeof(file_stop_slot) IN ('integer','null') AND file_stop_slot BETWEEN 1 AND ${maxInputPositions}),
 	save_outcome TEXT CHECK(save_outcome IS NULL OR COALESCE(CASE WHEN json_valid(save_outcome) THEN json_type(save_outcome)='object' END, 0)),
-	file_other_slot INTEGER CHECK(file_other_slot BETWEEN 1 AND 16),
+	file_other_slot INTEGER CHECK(typeof(file_other_slot) IN ('integer','null') AND file_other_slot BETWEEN 1 AND ${maxInputPositions}),
 	poll_deadline INTEGER CHECK(poll_deadline IN ((CASE WHEN task_id IS NULL THEN created_at ELSE submission_recorded_at END)+120000, (CASE WHEN task_id IS NULL THEN created_at ELSE submission_recorded_at END)+300000)),
 	phase_changed_at INTEGER,
 	save_claimed_at INTEGER,
@@ -314,7 +315,7 @@ const schema = [
 	`CREATE INDEX image_batch_recent ON image_batch (closed_at) WHERE closed_reason<>'finished'`,
 	`CREATE INDEX image_job_phase_changed ON image_job (phase_changed_at)`,
 	`CREATE INDEX image_job_file_dispatch ON image_job (file_owner, provider, created_at) WHERE file_dispatch_place=1`,
-	`INSERT INTO installation_schema VALUES (1,11)`,
+	`INSERT INTO installation_schema VALUES (1,12)`,
 	`INSERT INTO provider_credential(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO provider_gate(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO factor_budget VALUES (1,0,0)`,

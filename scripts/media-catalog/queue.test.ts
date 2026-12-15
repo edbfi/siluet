@@ -635,6 +635,7 @@ test("Kling edit keeps ordinary references when element billing or source eviden
 	const kling = rows.find((entry) => entry.model === "kling-4.0-image") as DerivedRow;
 	const current = row(kling.model, edit);
 	expect(current?.references?.elements).toBeTrue();
+	expect(klingElementEvidence.slots).toBe(31);
 	const check = (changed: DerivedRow) => {
 		const next = queueRow(changed, edit);
 		if (typeof next === "string") throw new Error(next);

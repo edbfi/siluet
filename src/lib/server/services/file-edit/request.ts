@@ -9,7 +9,6 @@ import {
 import { isBriaWebpKey, isQwenWebpKey } from "../../../shared/image-studio/local-webp";
 import {
 	type ElementSources,
-	maxReferenceSlots,
 	parseReferenceUrl,
 	referenceCap,
 } from "../../../shared/image-studio/references";
@@ -233,10 +232,7 @@ function parseDerivedFile(
 		(references, guides = []) =>
 			// The row's ranges and the local-file cap are checked at Review and Queue, so more files
 			// than Poyo.ai uploads in one request still parse and answer `uploads`.
-			Array.isArray(references) &&
-			Array.isArray(guides) &&
-			references.length >= 1 &&
-			references.length + guides.length <= maxReferenceSlots,
+			Array.isArray(references) && Array.isArray(guides) && references.length >= 1,
 	);
 	if (!shape) return null;
 	// Guides follow the references in one position space: slots, files and repeats are global.

@@ -1,4 +1,4 @@
-import { maxReferenceSlots } from "../../../shared/image-studio/references";
+import { maxInputPositions, maxReferenceSlots } from "../../../shared/image-studio/references";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import { providerIds } from "../../../shared/providers/connections";
@@ -42,7 +42,7 @@ function validTerms(terms: unknown, editor: Composer): terms is DraftTerms {
 				typeof slot.position === "number" &&
 				Number.isSafeInteger(slot.position) &&
 				slot.position >= 1 &&
-				slot.position <= maxReferenceSlots &&
+				slot.position <= maxInputPositions &&
 				typeof slot.copy === "number" &&
 				Number.isSafeInteger(slot.copy) &&
 				slot.copy >= 1 &&

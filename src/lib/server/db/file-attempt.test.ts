@@ -184,7 +184,7 @@ test("a stop closes, keeps or reads the wallet by what was sent", async () => {
 	);
 });
 
-test("slot positions stay within 16 references, at most 10 of them files", async () => {
+test("ordinary slot positions stay within 16 references, at most 10 of them files", async () => {
 	// Slot 11 is a reference position like any other; 17 is not, and neither are 11 files.
 	await withJobs(
 		{ job: [1, 11, 16] },
@@ -196,7 +196,7 @@ test("slot positions stay within 16 references, at most 10 of them files", async
 			await expect(
 				db.use((c) =>
 					c
-						.run(sql`INSERT INTO file_slot(job_id,position,outcome) VALUES('job',17,'unsent')`)
+						.run(sql`INSERT INTO file_slot(job_id,position,outcome) VALUES('job',32,'unsent')`)
 						.execute(),
 				),
 			).rejects.toThrow();

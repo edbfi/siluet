@@ -32,7 +32,6 @@ import {
 	klingImagesThrottled,
 	klingImagesUnavailable,
 	klingImagesUncertain,
-	viewLinks,
 } from "../../providers/poyo/kling-images.fixture";
 import { createAutoSave } from "../gallery/auto-save";
 import type { Transport } from "../gallery/download";
@@ -52,7 +51,7 @@ const request = (row: Row, n: unknown = 3) => ({
 		prompt: klingImagesPrompt,
 		options: { resolution: "8K", size: "1:1", n },
 		...(row.key.operation === "reference-image-edit" && {
-			references: [klingImagesSource, ...(row.elementViews ? viewLinks : [])].map((url) => ({
+			references: (row.links ?? [klingImagesSource]).map((url) => ({
 				kind: "url",
 				url,
 			})),
@@ -308,21 +307,22 @@ describe.each(klingImagesRows.map((each) => [each.label, each] as const))("%s", 
 			members: [1, 2, 3].map((position) => ({ position, state: "saved" })),
 		});
 		await restart();
-		if (each.elementViews) {
+		if (each.elementViews && each.links) {
+			const ordinary = each.links.length - each.elementViews.reduce((sum, n) => sum + n, 0);
 			const job = await dbJob(id);
 			expect(job?.file_references).toBeNull();
 			expect(job?.contract).not.toContain("https");
 			expect(JSON.parse(job?.contract ?? "null")).toMatchObject({
-				references: 6,
-				sources: { references: 1, elementViews: [2, 3] },
+				references: each.links.length,
+				sources: { references: ordinary, elementViews: each.elementViews },
 			});
 			expect((await studio().jobs.list())[0].references).toEqual([
-				"@Image1",
-				"@Element1 frontal view",
-				"@Element1 angle 1",
-				"@Element2 frontal view",
-				"@Element2 angle 1",
-				"@Element2 angle 2",
+				...Array.from({ length: ordinary }, (_, i) => `@Image${i + 1}`),
+				...each.elementViews.flatMap((count, i) =>
+					["frontal view", "angle 1", "angle 2", "angle 3"]
+						.slice(0, count)
+						.map((label) => `@Element${i + 1} ${label}`),
+				),
 			]);
 		}
 		expect(await claim(token)).toEqual({ jobId: id });
@@ -369,7 +369,8 @@ describe.each(klingImagesRows.map((each) => [each.label, each] as const))("%s", 
 	});
 });
 
-describe.each([klingImagesRows[0], klingImagesRows[2]])("D2 $label", (fixture) => {
+const d2Rows = klingImagesRows.filter((row) => row.label !== "edit");
+describe.each(d2Rows)("D2 $label", (fixture) => {
 	beforeEach(() => {
 		row = fixture;
 	});

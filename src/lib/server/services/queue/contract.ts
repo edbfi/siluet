@@ -22,7 +22,6 @@ import {
 	elementSources,
 	referenceCap,
 	type SlotSources,
-	validSources,
 } from "../../../shared/image-studio/references";
 import { toapisImageUrl } from "../../../shared/image-studio/toapis-derived";
 import { expectedImageType } from "../../../shared/media-catalog/formats";
@@ -63,6 +62,7 @@ import {
 	seedanceReferenceKind,
 } from "../../../shared/video-studio/seedance-references";
 import { wanGuidance } from "../../../shared/video-studio/wan-guidance";
+import { contractSources } from "../../db/file-positions";
 import { textFrameIssuers } from "../../providers/poyo/text-frame-calibrations";
 import {
 	type TextFrameIssuer,
@@ -167,39 +167,6 @@ export function imageJobTerms(
 
 export function imageJobContract(...args: Parameters<typeof imageJobTerms>) {
 	return JSON.stringify(imageJobTerms(...args));
-}
-
-/**
- * The role counts a stored contract holds, or undefined, never throwing, for a NULL or unreadable
- * contract, a missing or malformed value, or counts that do not sum to the job's `total`
- * references. File jobs also check image_job.file_references. Link-only edits use the total
- * from the signed draft at claim. Jobs falls back to positions for unreadable counts.
- */
-export function contractSources(contract: string | null, total: number | null) {
-	if (contract === null) return undefined;
-	try {
-		const stored = JSON.parse(contract) as StoredContract;
-		if (stored.sources && "elementViews" in stored.sources) {
-			const { operationKey: key, references } = stored;
-			if (
-				stored.v !== 1 ||
-				stored.adapter !== contracts.poyo.image.adapter ||
-				!key ||
-				Object.keys(key).length !== 4 ||
-				!isKlingImageEdit(key as OperationKey) ||
-				typeof references !== "number" ||
-				(total !== null && total !== references) ||
-				Object.keys(stored.sources).length !== 2
-			)
-				return undefined;
-			const roles = elementSources(references, stored.sources.elementViews);
-			return roles && roles.references === stored.sources.references ? roles : undefined;
-		}
-		const sources = validSources(stored.sources);
-		return sources && sources.references + sources.guides === total ? sources : undefined;
-	} catch {
-		return undefined;
-	}
 }
 
 /** Only a validated element contract names image roles on an upload. */

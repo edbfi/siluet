@@ -63,7 +63,25 @@ export const developmentLayouts = [
 		omitted: [],
 		fingerprint: "453aad98ff66b88543e519e92fe121d0799c3215ed57832608bbb99a89f107a6",
 	},
+	{
+		name: "Gallery originals",
+		version: 11,
+		omitted: [],
+		fingerprint: "ace9b3e6f632c083e0638393df3d8a402ff685500fc69b642c6249a86d7e181f",
+	},
 ];
+
+/** Restore the original position checks before reconstructing any earlier layout. */
+export function developmentDdl(name: string, ddl: string, version: number) {
+	let statement = ddl.replace("version=12", `version=${version}`);
+	if (name === "file_slot") statement = statement.replace("typeof(position)='integer' AND ", "");
+	if (name === "image_job")
+		statement = statement.replace(
+			/typeof\(file_(?:references|stop_slot|other_slot)\) IN \('integer','null'\) AND /g,
+			"",
+		);
+	return statement.replaceAll("BETWEEN 1 AND 31", "BETWEEN 1 AND 16");
+}
 
 export async function createDevelopmentLayout(
 	directory: string,
@@ -87,13 +105,14 @@ export async function createDevelopmentLayout(
 		const db = drizzle({ client });
 		for (const entry of ddl) {
 			if (
-				entry.name.startsWith("gallery_original") ||
-				entry.name.startsWith("draft_overview_gallery_original_") ||
+				(layout.version < 11 &&
+					(entry.name.startsWith("gallery_original") ||
+						entry.name.startsWith("draft_overview_gallery_original_"))) ||
 				(layout.version < 10 && entry.name.startsWith("draft_")) ||
 				layout.omitted.includes(entry.name)
 			)
 				continue;
-			let statement = entry.sql.replace("version=11", `version=${layout.version}`);
+			let statement = developmentDdl(entry.name, entry.sql, layout.version);
 			if (layout.version < 9)
 				statement = statement
 					.replace(

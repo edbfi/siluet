@@ -55,7 +55,7 @@ async function seeded(directory: string) {
 	}
 }
 
-test("after reopening every seeded job replays, and file jobs take 16 positions", async () => {
+test("after reopening every seeded job replays, with ordinary file claims through 16", async () => {
 	const directory = await createOwnerDirectory();
 	try {
 		await seeded(directory);
@@ -112,7 +112,7 @@ test("after reopening every seeded job replays, and file jobs take 16 positions"
 			expect(byId["batch-1"]).toMatchObject({ batch_id: "batch", slot: 1, state: "completed" });
 			expect(byId["batch-2"]).toMatchObject({ batch_id: "batch", slot: 2, state: "submitting" });
 			expect(slots.filter((slot) => slot.job_id === "file-claimed")).toHaveLength(10);
-			// A new job stores 16 positions, at most 10 of them files; 17 is refused.
+			// A new job stores 16 positions, at most 10 of them files.
 			await installation.use((db) =>
 				db.transaction(async (tx) => {
 					await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,file_owner,file_phase,wallet_open)
@@ -124,13 +124,6 @@ test("after reopening every seeded job replays, and file jobs take 16 positions"
 				db.run(sql`UPDATE image_job SET file_stop='duplicate', file_stop_slot=16, file_other_slot=11
 					WHERE id='sixteen'`),
 			);
-			for (const statement of [
-				sql`UPDATE image_job SET file_references=17 WHERE id='sixteen'`,
-				sql`UPDATE image_job SET file_stop_slot=17 WHERE id='sixteen'`,
-				sql`UPDATE image_job SET file_other_slot=0 WHERE id='sixteen'`,
-				sql`INSERT INTO file_slot(job_id,position,outcome) VALUES('sixteen',17,'unsent')`,
-			])
-				await expect(installation.use((db) => db.run(statement).execute())).rejects.toThrow();
 		} finally {
 			await installation.close();
 		}
@@ -138,3 +131,44 @@ test("after reopening every seeded job replays, and file jobs take 16 positions"
 		await rm(directory, { recursive: true, force: true });
 	}
 }, 30_000);
+
+test("v12 enforces all six integer bounds and retains the draft copy relationship", async () => {
+	const directory = await createOwnerDirectory();
+	const installation = await openInstallation(directory);
+	try {
+		await installation.use(async (db) => {
+			// Exercise the declared composite key on this isolated connection as well as the claim tests.
+			await db.run(sql`PRAGMA foreign_keys=ON`);
+			await db.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at)
+				VALUES('edit','edit','poyo',1,'{}','submitting','kling-4.0-image',1)`);
+			await db.run(
+				sql`INSERT INTO draft_member(job_id,batch_id,position,owner) VALUES('edit','draft',1,'next')`,
+			);
+			const statements = (n: number) => [
+				sql`UPDATE image_job SET file_references=${n} WHERE id='edit'`,
+				sql`UPDATE image_job SET file_stop_slot=${n} WHERE id='edit'`,
+				sql`UPDATE image_job SET file_other_slot=${n} WHERE id='edit'`,
+				sql`INSERT INTO file_slot(job_id,position,outcome) VALUES('edit',${n},'unsent')`,
+				sql`INSERT INTO draft_copy(batch_id,file,copy,reserved_by) VALUES ('draft',${n},1,'edit')`,
+				sql`INSERT INTO draft_slot VALUES ('draft',1,${n},16,1,1)`,
+			];
+			for (const n of [16, 17, 31]) for (const statement of statements(n)) await db.run(statement);
+			for (const n of [0, 16.5, 32])
+				for (const statement of statements(n))
+					await expect(db.run(statement).execute()).rejects.toThrow();
+			await expect(
+				db.run(sql`UPDATE draft_slot SET file=31 WHERE position=17`).execute(),
+			).rejects.toThrow();
+
+			await expect(
+				db.run(sql`UPDATE draft_slot SET copy=2 WHERE position=31`).execute(),
+			).rejects.toMatchObject({ cause: { message: expect.stringContaining("FOREIGN KEY") } });
+			await db.run(
+				sql`UPDATE image_job SET file_references=NULL,file_stop_slot=NULL,file_other_slot=NULL WHERE id='edit'`,
+			);
+		});
+	} finally {
+		await installation.close();
+		await rm(directory, { recursive: true, force: true });
+	}
+});

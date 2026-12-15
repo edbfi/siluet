@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
 import { fileDispatchLimit } from "../../../shared/activity/activity";
-import { maxReferenceSlots } from "../../../shared/image-studio/references";
+import { isKlingImageEdit } from "../../../shared/gallery/kling-image-set";
+import { slotLabel } from "../../../shared/image-studio/references";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { isFlashEditKey } from "../../../shared/media-catalog/registry";
 import type { ProviderId } from "../../../shared/providers/connections";
 import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-references";
+import { contractSources, validFilePositions } from "../../db/file-positions";
 import type { OwnerScope } from "../media-staging/stages";
 import { type DraftInput, draftIdentity, type ResolvedDraft } from "./draft-identity";
 import {
@@ -44,6 +46,16 @@ type Composer = OwnerScope & {
 	target?: Batch;
 	proposal?: Proposal;
 };
+
+function validSlots(draft: DraftInput) {
+	const { slots } = draft;
+	if (!slots.length) return true;
+	if (!validFilePositions(draft, slots.length, slots.filter((slot) => slot.kind === "file").length))
+		return false;
+	const roles = contractSources(draft.contract, slots.length);
+	if (!roles || !("elementViews" in roles)) return true;
+	return isKlingImageEdit(draft) && slots.every((slot, i) => slot.role === slotLabel(i + 1, roles));
+}
 
 /** A provisional target has no bytes, copies or membership. Only a final Review
  * can turn it into a claimable batch with a verified fingerprint. */
@@ -138,7 +150,7 @@ export function createDraftBatches(maxComposers: number, now = Date.now) {
 		const observed = observe(scope);
 		if (observed !== "ok") return observed;
 		const composer = composers.get(key(scope));
-		if (!composer || draft.slots.length > maxReferenceSlots) return "changed";
+		if (!composer || !validSlots(draft)) return "changed";
 		const family = familyOf(draft);
 		if (composer.proposal?.family !== family)
 			composer.proposal = {
@@ -162,7 +174,7 @@ export function createDraftBatches(maxComposers: number, now = Date.now) {
 		const observed = observe(scope);
 		if (observed !== "ok") return observed;
 		const composer = composers.get(key(scope));
-		if (!composer || draft.slots.length > maxReferenceSlots) return "changed";
+		if (!composer || !validSlots(draft)) return "changed";
 		const { fingerprint, files } = draftIdentity(draft);
 		if (composer.target?.fingerprint !== fingerprint) {
 			const family = familyOf(draft);
@@ -207,7 +219,7 @@ export function createDraftBatches(maxComposers: number, now = Date.now) {
 		const id = key(scope);
 		const composer = composers.get(id);
 		const batch = composer?.target;
-		if (!batch || draft.slots.length > maxReferenceSlots) return "changed";
+		if (!batch || !validSlots(draft)) return "changed";
 		const { fingerprint, files } = draftIdentity(draft);
 		if (fingerprint !== batch.fingerprint) return "changed";
 		if (live.size >= fileDispatchLimit || live.has(job)) return "busy";

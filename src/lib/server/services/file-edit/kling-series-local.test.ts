@@ -49,6 +49,7 @@ import { createSubmissionQueue } from "../queue/submission";
 import { fileDispatcher } from "./dispatch";
 import { resolveImage } from "./image/resolution";
 import { derivedSend } from "./image/submission";
+import { projectPending } from "./pending";
 import { createFileQueue } from "./queue";
 import { parseFileRequest } from "./request";
 import { openTestStages } from "./stages.fixture";
@@ -118,7 +119,7 @@ afterEach(async () => {
 	await rm(directory, { recursive: true, force: true });
 });
 
-async function open(rows = derivedRows) {
+async function open(rows = derivedRows, receipt?: string) {
 	const store = providerStore(installation);
 	const stages = await openTestStages(installation);
 	const jobs = createJobTracking(installation, store, {
@@ -157,7 +158,7 @@ async function open(rows = derivedRows) {
 			balance: async () => "500",
 			async upload() {
 				uploads++;
-				return { kind: "ready", url: uploaded(uploads) };
+				return { kind: "ready", url: receipt ?? uploaded(uploads) };
 			},
 			async edit(_provider, saved, request) {
 				try {
@@ -345,25 +346,128 @@ test.each([
 	},
 );
 
-test("Kling elements price expiring during the file slot write rolls back before upload", async () => {
-	runtime = await open();
+function wideEdit(stage: StageDescriptor, extra = {}) {
 	const operationKey = { ...klingSetKey, operation: "reference-image-edit" } as const;
 	const edit = queueRowFor(operationKey) as ImageQueueRow;
-	const input = (stage: StageDescriptor, extra = {}) =>
-		body(stage, {
-			operationKey,
-			draft: {
-				...createDerivedDraft(edit, klingSeriesPrompt),
-				elementViews: [2],
-				references: [
-					{ kind: "url", url: klingSeriesReferences[0] },
-					{ kind: "file", stage },
-					{ kind: "url", url: klingSeriesReferences[1] },
-				],
-			},
-			...extra,
+	return {
+		...body(stage),
+		operationKey,
+		draft: {
+			...createDerivedDraft(edit, klingSeriesPrompt),
+			elementViews: [4, 4, 4, 4, 4, 4, 4],
+			references: Array.from({ length: 31 }, (_, i) =>
+				i === 30
+					? { kind: "file", stage }
+					: { kind: "url", url: `https://example.org/ref${i + 1}` },
+			),
+		},
+		...extra,
+	};
+}
+
+test("pending edits require the exact grouping and count each file across roles", async () => {
+	runtime = await open();
+	const stage = await stagePng(conforming);
+	const input = wideEdit(stage);
+	const references = input.draft.references.map((slot, i) =>
+		i < 10 || i === 30 ? { kind: "pending", draft: crypto.randomUUID(), generation: 1 } : slot,
+	);
+	const body = { ...input, draft: { ...input.draft, references } };
+	for (const bad of [
+		{ ...body, operationKey: klingSetKey },
+		{ ...body, draft: { ...body.draft, guides: [] } },
+		{ ...body, draft: { ...body.draft, elementViews: [4, 4, 4, 4, 4, 4, 3] } },
+	])
+		expect(projectPending(structuredClone(bad), { ...scope })).toBeFalse();
+	const pending = { ...scope };
+	expect(projectPending(body, pending)).toBeTrue();
+	expect(await runtime.files.review(pending, parse(body))).toMatchObject({
+		error: "uploads",
+		files: 11,
+		limit: 10,
+	});
+	expect(uploads).toBe(0);
+	expect(posts).toEqual([]);
+});
+
+test("old consent cannot move a view across a boundary with 30 unchanged slots", async () => {
+	runtime = await open();
+	const input = (stage: StageDescriptor, views: number[], extra = {}) => {
+		const value = wideEdit(stage, extra);
+		value.draft.references.splice(16, 1);
+		value.draft.elementViews = views;
+		return value;
+	};
+	const review = await runtime.files.review(
+		scope,
+		parse(input(await stagePng(conforming), [3, 4, 4, 4, 4, 4, 4])),
+	);
+	if (!("token" in review)) throw new Error("Missing file Review");
+	const changed = parse(
+		input(review.files[0].stage, [4, 3, 4, 4, 4, 4, 4], {
+			token: review.token,
+			acknowledgeD4: true,
+		}),
+		"submit",
+	);
+	expect(await runtime.files.submit(scope, changed)).not.toHaveProperty("jobId");
+	expect(await runtime.jobs.list()).toEqual([]);
+	expect(uploads).toBe(0);
+	expect(posts).toEqual([]);
+});
+
+test("a colliding receipt stops at 31 against 17 and replays after restart without a new upload", async () => {
+	runtime = await open(derivedRows, "https://example.org/ref17");
+	const stage = await stagePng(conforming);
+	const repeated = wideEdit(stage);
+	for (const copy of [
+		{ ...stage, handle: crypto.randomUUID() },
+		{ ...stage, digest: "0".repeat(64) },
+	]) {
+		repeated.draft.references[16] = { kind: "file", stage: copy };
+		expect(parseFileRequest(repeated, "review")).toEqual({
+			error: "duplicate",
+			positions: [17, 31],
 		});
-	const review = await runtime.files.review(scope, parse(input(await stagePng(conforming))));
+	}
+	const review = await runtime.files.review(scope, parse(wideEdit(stage)));
+	if (!("token" in review)) throw new Error("Missing file Review");
+	const click = (consent: boolean) =>
+		parse(
+			wideEdit(review.files[0].stage, {
+				token: review.token,
+				...(consent && { acknowledgeD4: true }),
+			}),
+			"submit",
+		);
+	expect(await runtime.files.submit(scope, click(false))).not.toHaveProperty("jobId");
+	expect(uploads).toBe(0);
+	const accepted = await runtime.files.submit(scope, click(true));
+	if (!("jobId" in accepted)) throw new Error("No claim");
+	const id = accepted.jobId as string;
+	for (let i = 0; i < 200 && (await summary(id))?.state === "submitting"; i++) await Bun.sleep(5);
+	expect(await imageJobStore(installation).get(id)).toMatchObject({
+		state: "rejected",
+		file_references: 31,
+		file_stop: "duplicate",
+		file_stop_slot: 31,
+		file_other_slot: 17,
+	});
+	await runtime.close();
+	await installation.close();
+	installation = await openRuntimeInstallation(directory);
+	runtime = await open({ row: () => undefined, schemas: () => undefined });
+	expect(await runtime.files.submit(scope, click(true))).toEqual(accepted);
+	expect(await summary(id)).toMatchObject({
+		file: { slots: [{ position: 31, label: "@Element7 angle 3" }] },
+	});
+	expect(uploads).toBe(1);
+	expect(posts).toEqual([]);
+});
+
+test("Kling elements price expiring during the file slot write rolls back before upload", async () => {
+	runtime = await open();
+	const review = await runtime.files.review(scope, parse(wideEdit(await stagePng(conforming))));
 	if (!("token" in review) || review.quote.status !== "known")
 		throw new Error("Missing priced Review");
 	const expiry = Date.parse(review.quote.expiresAt);
@@ -373,7 +477,7 @@ test("Kling elements price expiring during the file slot write rolls back before
 		now = expiry;
 	});
 	const click = parse(
-		input(review.files[0].stage, { token: review.token, acknowledgeD4: true }),
+		wideEdit(review.files[0].stage, { token: review.token, acknowledgeD4: true }),
 		"submit",
 	);
 	expect(await runtime.files.submit(scope, click)).toMatchObject({ error: "stale" });

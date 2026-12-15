@@ -63,6 +63,13 @@ let {
 
 const fileId = (key: number) => `${id}-${group}-${key}`;
 const groupSlots = $derived(slots ?? referenceDraft.slots);
+// Keep the spare form mounted at the combined limit so an unapplied URL
+// and private name survive adding and removing the last element.
+const visibleCount = $derived(
+	group === "reference" && referenceDraft.elements?.length
+		? Math.max(references.length, max - referenceDraft.elements.length)
+		: groupSlots.length,
+);
 function change<T>(apply: (state: ReferenceSlots) => T): T {
 	// The preview is global; this group sees it by its own index.
 	const state = {
@@ -130,6 +137,7 @@ async function show(index: number) {
 		{provider}
 		{gif}
 		{index}
+		hidden={index >= visibleCount}
 		label={labelOf(index)}
 		{slot}
 		fileId={fileId(slot.key)}

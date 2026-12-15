@@ -318,7 +318,7 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 				limit:
 					referenceLimitSentence(row.references, row.key.provider) +
 					(row.references.elements
-						? " Use @Image1 and @Element1 in the prompt to identify a reference or a character or object. Check the tags after moving or removing images. Siluet leaves your prompt unchanged. Each element counts as one toward the 10. Use up to 7 elements with 2–4 views each, frontal view first. Up to 16 positions in total, including at most 10 local files. Poyo.ai uploads are publicly accessible and deleted after 72 hours."
+						? " Use @Image1 and @Element1 in the prompt to identify a reference or a character or object. Check the tags after moving or removing images. Siluet leaves your prompt unchanged. Use up to 10 images and elements combined. Use up to 7 elements with 2–4 views each, frontal view first. Each ordinary image and each view uses one of 31 positions. Attach at most 10 local files in total. Poyo.ai uploads are publicly accessible and deleted after 72 hours."
 						: "") +
 					(muse ? " ToAPIs lists no file limits specific to Muse." : "") +
 					(translation ? ` ${translationInput}` : ""),

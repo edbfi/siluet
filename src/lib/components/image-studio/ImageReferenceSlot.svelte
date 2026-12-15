@@ -37,6 +37,7 @@ let {
 	provider,
 	gif = false,
 	index,
+	hidden,
 	label,
 	slot: slotDraft,
 	reference,
@@ -56,6 +57,7 @@ let {
 	provider: SeedreamProvider | null;
 	gif?: boolean;
 	index: number;
+	hidden: boolean;
 	/** The slot's visible name: "Reference image 2", or by role ("Source image", "Reference image 1"). */
 	label: string;
 	slot: ReferenceSlotDraft;
@@ -125,6 +127,8 @@ async function chooseFile(event: Event & { currentTarget: HTMLInputElement }) {
 	}
 	if (selection !== currentSelection) return;
 	pending = false;
+	// The last element can consume the spare image slot during decoding.
+	if (hidden) return;
 	if (result) {
 		error = result;
 		return;
@@ -173,7 +177,10 @@ function clearUrlFields() {
 	</label>
 {/snippet}
 
-<div class={[slot, index > 0 && css({ borderTop: "1px solid {colors.line}" })]}>
+<div
+	style:display={hidden ? "none" : undefined}
+	class={[slot, index > 0 && css({ borderTop: "1px solid {colors.line}" })]}
+>
 	<label class={requestLabel} for={fileId}>{label}</label>
 	<div
 		class={[

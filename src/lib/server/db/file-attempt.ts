@@ -1,12 +1,13 @@
 import { sql } from "drizzle-orm";
 import { sentAttemptLimit } from "../../shared/activity/activity";
-import { localReferenceCap, maxReferenceSlots } from "../../shared/image-studio/references";
+import { localReferenceCap } from "../../shared/image-studio/references";
 import type { CopyAssignment } from "../../shared/jobs/history";
 import type { ProviderId } from "../../shared/providers/connections";
 import type { Rejection } from "../providers/image-job";
 import { uncertainSpanMs } from "./draft-copy";
 import { assignedFiles } from "./draft-history";
 import { type DraftCancellation, recoverDraftDispatches } from "./draft-recovery";
+import { type FileOperation, validFilePositions } from "./file-positions";
 import { markUncertainOverlap } from "./image-batch-store";
 import type { ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
@@ -71,8 +72,8 @@ export async function stopWaitingFileJob(
 }
 
 /**
- * In the claim transaction: one unsent row per file slot, and the reference count. A job holds at
- * most `maxReferenceSlots` positions, at most the provider's local-file limit of them files.
+ * In the claim transaction: one unsent row per file slot, and the reference count.
+ * Check the stored operation before widening the position range.
  */
 export async function claimFileSlots(
 	tx: Tx,
@@ -81,10 +82,14 @@ export async function claimFileSlots(
 	references: number,
 	localLimit = localReferenceCap,
 ) {
+	const job = await tx.get<FileOperation>(
+		sql`SELECT provider,model,operation,contract FROM image_job WHERE id=${id}`,
+	);
 	if (
 		!positions.length ||
 		positions.length > localLimit ||
-		references > maxReferenceSlots ||
+		!job ||
+		!validFilePositions(job, references, positions.length) ||
 		positions.some(
 			(p, i) => !Number.isInteger(p) || p < 1 || p > references || p <= positions[i - 1],
 		)
