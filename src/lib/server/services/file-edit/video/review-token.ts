@@ -4,37 +4,34 @@ import type { LocalMp4Request } from "../local-mp4";
 import type { MiniMp4Request } from "../mini-mp4";
 import type { MiniWavRequest } from "../mini-wav";
 import type { StagedVideoRequest } from "../video-frames";
+import type { ExtensionRequest } from "./toapis/extension";
 
 export type VideoFileRequest =
 	StagedVideoRequest | MiniWavRequest | LocalMp4Request | MiniMp4Request;
 
-export const videoFilePrefix = (live: VideoFileRequest) =>
-	"mp4" in live
-		? "source-mp41"
-		: "miniMp4" in live
-			? "mini-mp41"
-			: "wav" in live
-				? "mini-wav1"
-				: live.referenceFiles
-					? "h3-reference-file1"
-					: "derived-video-file1";
+// Only token construction is shared with the offline extension fixtures.
+type SigningRequest = VideoFileRequest | ExtensionRequest;
+
+function tokenDomain(live: SigningRequest) {
+	if ("extension" in live) return ["extension-mp41", "extension-mp4-review-v1"] as const;
+	if ("mp4" in live) return ["source-mp41", "source-mp4-review-v1"] as const;
+	if ("miniMp4" in live) return ["mini-mp41", "mini-mp4-review-v1"] as const;
+	if ("wav" in live) return ["mini-wav1", "mini-wav-review-v1"] as const;
+	return live.referenceFiles
+		? (["h3-reference-file1", "h3-reference-file-review-v1"] as const)
+		: (["derived-video-file1", "derived-video-file-review-v1"] as const);
+}
+
+export const videoFilePrefix = (live: SigningRequest) => tokenDomain(live)[0];
 
 export function videoReviewTokens(mac: (...parts: unknown[]) => string) {
 	/**
 	 * derived-video-file-review-v1 signs what a frame submit carries, so a claimed Review replays
 	 * without its row: the ordered slots, the operation key and the draft as submitted.
 	 */
-	const videoSignature = (id: string, terms: string, scope: FileScope, live: VideoFileRequest) =>
+	const videoSignature = (id: string, terms: string, scope: FileScope, live: SigningRequest) =>
 		mac(
-			"mp4" in live
-				? "source-mp4-review-v1"
-				: "miniMp4" in live
-					? "mini-mp4-review-v1"
-					: "wav" in live
-						? "mini-wav-review-v1"
-						: live.referenceFiles
-							? "h3-reference-file-review-v1"
-							: "derived-video-file-review-v1",
+			tokenDomain(live)[1],
 			id,
 			terms,
 			scope.owner,
@@ -45,7 +42,7 @@ export function videoReviewTokens(mac: (...parts: unknown[]) => string) {
 			1,
 			0,
 		);
-	const videoToken = (id: string, terms: string, scope: FileScope, live: VideoFileRequest) =>
+	const videoToken = (id: string, terms: string, scope: FileScope, live: SigningRequest) =>
 		[videoFilePrefix(live), id, terms, videoSignature(id, terms, scope, live)].join(".");
 	return { videoSignature, videoToken };
 }

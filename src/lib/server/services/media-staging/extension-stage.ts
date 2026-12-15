@@ -1,6 +1,7 @@
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import {
 	extensionMp4Profile,
+	type Mp4Facts,
 	parseMp4StageDescriptor,
 } from "../../../shared/media-staging/descriptor";
 import type { InventoryKey } from "../../../shared/providers/inventory";
@@ -31,6 +32,27 @@ function displayFits(ratio: { numerator: string; denominator: string }) {
 	);
 }
 
+/** The same measurements gate Review, first claim and the final filled body. */
+export function measuredExtension(mp4: Mp4Facts | undefined, model: string, total: unknown) {
+	if (
+		!mp4?.extension ||
+		mp4.extension.profile !== extensionMp4Profile ||
+		mp4.extension.model !== model ||
+		mp4.flash !== undefined ||
+		mp4.miniDuration !== undefined ||
+		mp4.codec !== "avc1" ||
+		(mp4.audio !== undefined && mp4.audio !== "aac-lc") ||
+		!Number.isInteger(mp4.width) ||
+		!Number.isInteger(mp4.height) ||
+		!inputPictureFits(mp4.width, mp4.height) ||
+		!(mp4.duration >= mp4MiniMinimumSeconds && mp4.duration <= mp4InputMaximumSeconds) ||
+		!displayFits(mp4.extension.displayRatio) ||
+		!validExtensionTotal(mp4.extension.counted, total)
+	)
+		return null;
+	return { ...mp4, extension: mp4.extension };
+}
+
 /** Offline M8a. Return the server-only source terms for a later signed Review.
  * The caller supplies the authenticated scope. Measurements never come from the request. */
 export async function reviewExtensionSource(
@@ -53,23 +75,8 @@ export async function reviewExtensionSource(
 	const scope = { owner, session, draft };
 	const candidate = stages.inspectExtension(scope, expected);
 	if (!candidate) return null;
-	const { mp4 } = candidate;
-	if (
-		!mp4.extension ||
-		mp4.extension.profile !== extensionMp4Profile ||
-		mp4.extension.model !== model ||
-		mp4.flash !== undefined ||
-		mp4.miniDuration !== undefined ||
-		mp4.codec !== "avc1" ||
-		(mp4.audio !== undefined && mp4.audio !== "aac-lc") ||
-		!Number.isInteger(mp4.width) ||
-		!Number.isInteger(mp4.height) ||
-		!inputPictureFits(mp4.width, mp4.height) ||
-		!(mp4.duration >= mp4MiniMinimumSeconds && mp4.duration <= mp4InputMaximumSeconds) ||
-		!displayFits(mp4.extension.displayRatio) ||
-		!validExtensionTotal(mp4.extension.counted, total)
-	)
-		return null;
+	const mp4 = measuredExtension(candidate.mp4, model, total);
+	if (!mp4 || typeof total !== "number") return null;
 	const { enabled, revision } = await readCleaning();
 	if (revision !== candidate.revision || enabled !== (expected.transform === "none")) return null;
 	const stage = await candidate.verifyAndRenew(async () => {
@@ -82,8 +89,10 @@ export async function reviewExtensionSource(
 		key: { provider, route, model, operation },
 		role: "reference_video",
 		stage,
-		mp4: { ...mp4, extension: mp4.extension },
+		mp4,
 		cleaning: { enabled, revision },
 		total,
 	} as const;
 }
+
+export type ExtensionSource = NonNullable<Awaited<ReturnType<typeof reviewExtensionSource>>>;

@@ -901,6 +901,11 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		},
 		{
 			kind: "toapis-guide",
+			url: "https://docs.byteplus.com/docs/en/modelark/create-video-generation-task-api.md",
+			sha256: "f454ba8ce0733aa5c953184c0086ad4614113f16c3935eec04d55601f0e15e17",
+		},
+		{
+			kind: "toapis-guide",
 			url: "https://docs.toapis.com/docs/en/api-reference/videos/kling-2-6/generation.md",
 			sha256: "891de742631e9a53fe5945baa08685d60e614da1da486e3e3268fedcd62ee6d5",
 		},
