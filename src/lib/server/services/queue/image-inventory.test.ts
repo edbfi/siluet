@@ -1,5 +1,5 @@
 // ToAPIs Seedream Queue gates read the inventory snapshot (docs/SPEC-catalog-engine.md, Check 11).
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
@@ -205,6 +205,55 @@ test("a batch queues under a listed key without the Seedream flag, and a later C
 	expect(await imageBatchStore(db).reserve(auth.id, 2, () => now, current)).toEqual({
 		stop: "terms",
 	});
+});
+
+test.each([1, 2])("expiry during the insert rolls back a %i-request claim", async (count) => {
+	const { inventory, reviewed } = await setup();
+	await inventory.check("image");
+	now += inventoryFreshMs - 1;
+	const { click } = await reviewed(makeInput([], count));
+	const connection = await db.use(async (db) => db);
+	const transaction = connection.transaction.bind(connection);
+	using _transaction = spyOn(connection, "transaction").mockImplementation((work, options) =>
+		transaction(async (tx) => {
+			const run = tx.run.bind(tx);
+			using _insert = spyOn(tx, "run").mockImplementation((statement) => {
+				const result = run(statement);
+				now++;
+				return result;
+			});
+			return await work(tx);
+		}, options),
+	);
+	expect(await click()).toMatchObject({
+		error: "stale",
+		review: { access: { state: "stale" }, blockers: [staleText] },
+	});
+	expect(
+		await db.use((tx) =>
+			tx.all(sql`SELECT id FROM image_job UNION ALL SELECT id FROM image_batch`),
+		),
+	).toEqual([]);
+	expect(reads).toHaveLength(1);
+	expect(posted).toEqual([]);
+	expect(batches).toEqual([]);
+});
+
+test("expiry after a batch claim allows its next request and exact replay", async () => {
+	const { inventory, reviewed } = await setup();
+	await inventory.check("image");
+	now += inventoryFreshMs - 1;
+	const { click } = await reviewed(makeInput([], 2));
+	const claimed = await click();
+	expect(claimed).toHaveProperty("jobId");
+	now++;
+	expect(await click()).toEqual(claimed);
+	expect(batches).toHaveLength(1);
+	const [auth] = batches;
+	const current = await auth.checkTerms();
+	expect(current()).toBe(true);
+	expect(await imageBatchStore(db).reserve(auth.id, 1, () => now, current)).toHaveProperty("jobId");
+	expect(reads).toHaveLength(1);
 });
 
 test("an absent snapshot blocks a batch claim", async () => {

@@ -1,11 +1,14 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import type { RequestEvent } from "@sveltejs/kit";
 import { sql } from "drizzle-orm";
 import poyo from "../../../../../pricing/v1/poyo.json";
 import poyoBasis from "../../../../../pricing/v1/poyo-basis.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import { createDerivedDraft } from "../../../shared/image-studio/derived";
+import { qwenNegativePromptKey } from "../../../shared/image-studio/qwen-negative-prompt";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
+import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import {
 	flashEditOperation,
 	h3MaxOperation,
@@ -17,6 +20,7 @@ import { inventoryFreshMs, staleText } from "../../../shared/providers/inventory
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import { claimDraftMember, draftMembers } from "../../db/draft-batch";
 import { type Installation, openInstallation } from "../../db/installation";
+import * as gate from "../../db/provider-gate";
 import { providerStore } from "../../db/provider-store";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
 import { flashEditAdmission } from "../../providers/toapis/flash-edit";
@@ -458,6 +462,122 @@ test("a changed cleaning revision rolls the first claim back and returns newly s
 	expect(stale.review.batch.terms.batch).not.toBe(review.batch.terms.batch);
 	expect(await db.use((tx) => tx.all(sql`SELECT id FROM image_job`))).toEqual([]);
 	expect(posts).toHaveLength(0);
+});
+
+test.each([
+	["shipped", "cleaning read"],
+	["derived", "cleaning read"],
+	["shipped", "issuance"],
+	["derived", "issuance"],
+	["shipped", "busy issuance"],
+	["derived", "busy issuance"],
+	["shipped", "cooldown read"],
+	["derived", "cooldown read"],
+	["shipped", "membership"],
+	["derived", "membership"],
+])("ToAPIs %s image listing expires during %s", async (path, phase) => {
+	const row = queueRowFor(qwenNegativePromptKey);
+	if (!row) throw new Error("Missing Qwen fixture.");
+	const input = {
+		...seedream,
+		...(path === "shipped"
+			? { draft: { ...createSeedreamDraft("toapis"), prompt: "Maple" } }
+			: { operationKey: row.key, draft: createDerivedDraft(row, "Maple") }),
+	};
+	const store = providerStore(db);
+	await store.save("toapis", "fixture", now(), true, 0, false, [
+		"doubao-seedream-5-5",
+		row.key.model,
+	]);
+	const expiry = now() + inventoryFreshMs;
+	let time = expiry - 1;
+	const inventory = createInventory(db, store, { now: () => time });
+	let automatic = 0;
+	studio.queue = await createSubmissionQueue(
+		{
+			...db,
+			use: (work) =>
+				db.use(async (tx) => {
+					if (automatic && phase === "cleaning read") time = expiry;
+					return work(tx);
+				}),
+		},
+		store.credential,
+		async (_id, _provider, _key, request) => {
+			posts.push(request.body);
+		},
+		async () => ({}),
+		() => time,
+		undefined,
+		undefined,
+		{
+			drafts: { batches, runtime: "runtime" },
+			inventory: {
+				async review(key, scope) {
+					const access = await inventory.access(key, scope);
+					automatic++;
+					return { access, skipped: false };
+				},
+			},
+		},
+	);
+	if (phase === "issuance" || phase === "busy issuance") {
+		const review = batches.review;
+		batches.review = (...args) => {
+			const result = review(...args);
+			time = expiry;
+			return phase === "busy issuance" ? "busy" : result;
+		};
+		const busy = phase === "busy issuance";
+		expect(await image("review", input, busy ? 503 : 409)).toEqual({
+			error: busy ? "busy" : "stale",
+		});
+		expect(automatic).toBe(1);
+		return;
+	}
+	const offered = await image("review", input);
+	const expired = { access: { state: "stale" }, blockers: [staleText] };
+	if (phase === "cleaning read") {
+		expect(offered).toMatchObject(expired);
+		const reopened = await image("review", input);
+		expect(offered.token.split(".")[1]).toBe(reopened.token.split(".")[1]);
+		return;
+	}
+	expect(offered.blockers).toEqual([]);
+	const prepare = batches.prepare;
+	batches.prepare = (...args) => {
+		const plan = prepare(...args);
+		if (phase === "membership")
+			queueMicrotask(() => {
+				time = expiry;
+			});
+		return plan;
+	};
+	const click = {
+		...input,
+		token: offered.token,
+		acceptUnknown: true,
+		batch: { ...batch, terms: offered.batch.terms, acceptUploadCost: false },
+	};
+	const next = gate.nextProviderStart;
+	if (phase === "cooldown read")
+		await db.use((tx) =>
+			tx.run(sql`UPDATE provider_gate SET submit_after=${expiry + 5000} WHERE provider='toapis'`),
+		);
+	using _gate =
+		phase === "cooldown read"
+			? spyOn(gate, "nextProviderStart").mockImplementationOnce(async (...args) => {
+					const until = await next(...args);
+					time = expiry;
+					return until;
+				})
+			: undefined;
+	const answer = await image("submit", click, 409);
+	expect(answer).toMatchObject({ error: "stale", review: { ...expired, batch: { position: 1 } } });
+	expect(await db.use((tx) => draftMembers(tx, offered.batch.terms.batch))).toEqual([]);
+	expect(await db.use((tx) => tx.all(sql`SELECT id FROM image_job`))).toEqual([]);
+	expect(posts).toHaveLength(0);
+	expect(automatic).toBe(1);
 });
 
 test.each(["cleaning read", "membership"])("Flash inventory expires during %s", async (phase) => {

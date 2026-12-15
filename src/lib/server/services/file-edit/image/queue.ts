@@ -2,7 +2,11 @@ import { timingSafeEqual } from "node:crypto";
 import { derivedWording } from "../../../../shared/image-studio/catalog-review";
 import { fileDisclosure } from "../../../../shared/image-studio/file-edit";
 import { queueEvidenceProblem } from "../../../../shared/media-catalog/filtering";
-import { accessLine, type InventoryKey } from "../../../../shared/providers/inventory";
+import {
+	accessLine,
+	type InventoryKey,
+	modelAccessAt,
+} from "../../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../../shared/providers/toapis-origin";
 import { imageCredentialAccess } from "../../../db/image-credential-access";
 import { inventoryAccess } from "../../../db/inventory-store";
@@ -222,6 +226,7 @@ export function createImageFileQueue(
 				? await toapisAccess(live.key, saved.revision, !scope.pending && !resolved.qwenWebp)
 				: null;
 		const reviewed = renewedReferences(live, result.reviewed);
+		const access = evidence && modelAccessAt(evidence.access, now());
 		const terms = derivedTerms(
 			reviewed,
 			resolved,
@@ -229,12 +234,12 @@ export function createImageFileQueue(
 			feeds,
 			setting,
 			result.reviewed,
-			evidence?.access ?? null,
+			access,
 		);
 		if (!terms) return stale(reviewed.files.map(({ position }) => position));
-		const line = evidence && accessLine(evidence.access, live.input.model, evidence.skipped);
+		const line = access && accessLine(access, live.input.model, evidence?.skipped);
 		const id = crypto.randomUUID();
-		return issue(
+		const answer = await issue(
 			scope,
 			reviewed,
 			derivedIntent(reviewed, resolved),
@@ -262,6 +267,8 @@ export function createImageFileQueue(
 				requiresAcknowledgement: requiresAcknowledgement(resolved.row.d4),
 			},
 		);
+		if ("error" in answer) return answer;
+		return access && modelAccessAt(access, now()).state !== access.state ? stale() : answer;
 	}
 
 	return {
@@ -303,18 +310,19 @@ export function createImageFileQueue(
 			);
 			if ("stale" in result) return stale(result.stale.map((index) => live.files[index].position));
 			const reviewed = renewedReferences(live, result.reviewed);
+			const access = evidence && modelAccessAt(evidence.access, now());
 			const terms = seedreamTerms(
 				reviewed,
 				saved.revision,
 				feeds,
 				setting,
 				result.reviewed,
-				evidence?.access ?? null,
+				access,
 			);
 			if (!terms) return stale(reviewed.files.map(({ position }) => position));
-			const line = evidence && accessLine(evidence.access, live.input.model, evidence.skipped);
+			const line = access && accessLine(access, live.input.model, evidence?.skipped);
 			const id = crypto.randomUUID();
-			return issue(
+			const answer = await issue(
 				scope,
 				reviewed,
 				seedreamIntent(reviewed),
@@ -335,6 +343,8 @@ export function createImageFileQueue(
 					blockers: line && !line.queues ? [line.text] : [],
 				},
 			);
+			if ("error" in answer) return answer;
+			return access && modelAccessAt(access, now()).state !== access.state ? stale() : answer;
 		},
 		// While shutting down, Queue sends nothing and answers `closing`, never a refusal,
 		// so a Retry of a claimed request stays available for after the restart.

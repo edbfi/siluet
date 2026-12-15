@@ -1,6 +1,10 @@
 import { sql } from "drizzle-orm";
 import type { ProviderId } from "../../../shared/providers/connections";
-import { type InventoryKey, isFresh, type ModelAccess } from "../../../shared/providers/inventory";
+import {
+	type InventoryKey,
+	type ModelAccess,
+	modelAccessAt,
+} from "../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import { inventoryAccess } from "../../db/inventory-store";
@@ -22,12 +26,6 @@ export type VideoAccessEvidence =
 export function accessAt(evidence: VideoAccessEvidence, time: number): VideoAccessEvidence {
 	if (evidence.provider !== "toapis") return evidence;
 	return { ...evidence, access: modelAccessAt(evidence.access, time) };
-}
-
-export function modelAccessAt(access: ModelAccess, time: number): ModelAccess {
-	if (access.state !== "listed" && access.state !== "absent") return access;
-	if (access.checkedAt !== null && isFresh(access.checkedAt, time)) return access;
-	return { ...access, state: "stale" };
 }
 
 export function videoAccessRevision(evidence: VideoAccessEvidence) {

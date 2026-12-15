@@ -43,6 +43,13 @@ export type ModelAccess = {
 export const isFresh = (checkedAt: number, now: number) =>
 	checkedAt <= now && now - checkedAt < inventoryFreshMs;
 
+/** Reads and writes between the snapshot read and Review or claim can cross its deadline. */
+export function modelAccessAt(access: ModelAccess, time: number): ModelAccess {
+	if (access.state !== "listed" && access.state !== "absent") return access;
+	if (access.checkedAt !== null && isFresh(access.checkedAt, time)) return access;
+	return { ...access, state: "stale" };
+}
+
 export function resolveAccess(
 	key: InventoryKey,
 	scope: InventoryScope,

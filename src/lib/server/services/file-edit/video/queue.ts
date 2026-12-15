@@ -1,11 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
 import type { StagedMediaDescriptor } from "../../../../shared/media-staging/descriptor";
-import type { InventoryKey } from "../../../../shared/providers/inventory";
+import { type InventoryKey, modelAccessAt } from "../../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../../shared/providers/toapis-origin";
 import { inventoryAccess } from "../../../db/inventory-store";
 import { measuredFlashEvidence } from "../../../providers/toapis/flash-edit";
 import { toapisVideoUploadUrl } from "../../../providers/toapis/upload";
-import { modelAccessAt, type PoyoVideoAccess, poyoAccessQuery } from "../../providers/video-access";
+import { type PoyoVideoAccess, poyoAccessQuery } from "../../providers/video-access";
 import {
 	acknowledgementMatches,
 	d4Blocked,

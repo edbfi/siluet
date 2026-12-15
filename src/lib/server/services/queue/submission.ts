@@ -14,6 +14,7 @@ import {
 	accessQueues,
 	type InventoryKey,
 	type ModelAccess,
+	modelAccessAt,
 } from "../../../shared/providers/inventory";
 import { credentialPermitsImage, imageCredentialAccess } from "../../db/image-credential-access";
 import type { Installation } from "../../db/installation";
@@ -122,6 +123,8 @@ export async function createSubmissionQueue(
 		captureLimits,
 	);
 	const members = createQueueDrafts(installation, digest, drafts, now);
+	const listingUnavailable = (access: ModelAccess | null) =>
+		access && !accessQueues(modelAccessAt(access, now()));
 	const shippedDraft = (live: LiveRequest, credentialRevision: number) => ({
 		...live.entry.key,
 		body: live.request.body,
@@ -165,20 +168,28 @@ export async function createSubmissionQueue(
 		if (!saved) return stale;
 		const evidence =
 			provider === "toapis" ? await toapisAccess(live.entry.key, saved.revision, automatic) : null;
-		const {
-			terms,
-			original: _original,
-			...display
-		} = reviewTerms(live, feeds, saved.revision, now(), evidence?.access ?? null);
-		const line = evidence && accessLine(evidence.access, live.input.model, evidence.skipped);
-		const id = crypto.randomUUID();
-		return members.issue(owner, editor, shippedDraft(live, saved.revision), {
-			token: [id, terms, signature(id, terms, owner, live)].join("."),
-			...display,
-			acceptUnknown: false,
-			access: line && { state: line.state, text: line.text },
-			blockers: line && !line.queues ? [line.text] : [],
+		const pricedAt = now();
+		const answer = await members.issue(owner, editor, shippedDraft(live, saved.revision), () => {
+			const access = evidence && modelAccessAt(evidence.access, now());
+			const {
+				terms,
+				original: _original,
+				...display
+			} = reviewTerms(live, feeds, saved.revision, pricedAt, access);
+			const line = access && accessLine(access, live.input.model, evidence?.skipped);
+			const id = crypto.randomUUID();
+			return {
+				token: [id, terms, signature(id, terms, owner, live)].join("."),
+				...display,
+				acceptUnknown: false,
+				access: line && { state: line.state, text: line.text },
+				blockers: line && !line.queues ? [line.text] : [],
+			};
 		});
+		if ("error" in answer) return answer;
+		return evidence && modelAccessAt(evidence.access, now()).state !== answer.access?.state
+			? stale
+			: answer;
 	}
 
 	const derivedBlocked = (row: ReadQueueRow, bound: DerivedWording) =>
@@ -206,33 +217,41 @@ export async function createSubmissionQueue(
 			live.key.provider === "toapis"
 				? await toapisAccess(live.key, saved.revision, automatic)
 				: null;
-		const access = evidence?.access ?? null;
-		const line = evidence && accessLine(evidence.access, live.key.model, evidence.skipped);
-		const {
-			terms,
-			original: _original,
-			...display
-		} = derivedTerms(
-			{ ...live, row: resolved.row },
-			resolved.request,
-			bound,
-			feeds,
-			saved.revision,
-			now(),
-			access,
-		);
-		const id = crypto.randomUUID();
-		return members.issue(owner, editor, catalogDraft(resolved, saved.revision), {
-			token: [id, terms, derivedSignature(id, terms, owner, live)].join("."),
-			...display,
-			acceptUnknown: false,
-			...(line && {
-				access: { state: line.state, text: line.text },
-				blockers: line.queues ? [] : [line.text],
-			}),
-			// A closed-absent row queues only with its own acknowledgement beside any consent.
-			requiresAcknowledgement: requiresAcknowledgement(resolved.row.d4),
+		const pricedAt = now();
+		const draft = catalogDraft(resolved, saved.revision);
+		const answer = await members.issue(owner, editor, draft, () => {
+			const access = evidence && modelAccessAt(evidence.access, now());
+			const line = access && accessLine(access, live.key.model, evidence?.skipped);
+			const {
+				terms,
+				original: _original,
+				...display
+			} = derivedTerms(
+				{ ...live, row: resolved.row },
+				resolved.request,
+				bound,
+				feeds,
+				saved.revision,
+				pricedAt,
+				access,
+			);
+			const id = crypto.randomUUID();
+			return {
+				token: [id, terms, derivedSignature(id, terms, owner, live)].join("."),
+				...display,
+				acceptUnknown: false,
+				...(line && {
+					access: { state: line.state, text: line.text },
+					blockers: line.queues ? [] : [line.text],
+				}),
+				// A closed-absent row queues only with its own acknowledgement beside any consent.
+				requiresAcknowledgement: requiresAcknowledgement(resolved.row.d4),
+			};
 		});
+		if ("error" in answer) return answer;
+		return evidence && modelAccessAt(evidence.access, now()).state !== answer.access?.state
+			? stale
+			: answer;
 	}
 
 	/**
@@ -293,7 +312,7 @@ export async function createSubmissionQueue(
 								time,
 							)
 						: null;
-				if (access && !accessQueues(access)) return stale;
+				if (listingUnavailable(access)) return stale;
 				const reviewed = derivedTerms(
 					{ ...live, row },
 					request,
@@ -306,6 +325,7 @@ export async function createSubmissionQueue(
 				if (reviewed.terms !== terms) return stale;
 				if (reviewed.requiresConsent && !live.acceptUnknown) return invalid;
 				const until = await nextProviderStart(tx, live.key.provider, "submit", time);
+				if (listingUnavailable(access)) return stale;
 				if (until > time) return { error: "cooldown" as const, until };
 				const { format, count } = derivedImageOutput(request);
 				const positioned = positionedContractFor(request);
@@ -319,6 +339,7 @@ export async function createSubmissionQueue(
 						VALUES(${id},${storedBinding},${live.key.provider},${saved.revision},${JSON.stringify(reviewed.quote)},${Number(live.acceptUnknown)},'submitting',${time},${row.key.model},${row.key.operation},${time + imagePollWindowMs[live.key.provider]},${contract})`);
 				return {
 					key: saved.key,
+					listedAt: access?.checkedAt ?? undefined,
 					storage: prompts && (await readPromptStorageIn(tx)),
 					quoteExpiry: reviewed.original && reviewPriceExpiry(reviewed.quote),
 				};
@@ -454,7 +475,7 @@ export async function createSubmissionQueue(
 								time,
 							)
 						: null;
-				if (access && !accessQueues(access)) return stale;
+				if (listingUnavailable(access)) return stale;
 				const reviewed = reviewTerms(live, feeds, saved.revision, time, access);
 				if (reviewed.terms !== terms) return stale;
 				if (reviewed.requiresConsent && !live.acceptUnknown) return invalid;
@@ -466,6 +487,7 @@ export async function createSubmissionQueue(
 								${live.input.model},${live.input.operation},${terms},${batchDisclosureVersion},${live.count},${live.retryLimit},${time},${time + 120_000})`);
 				} else {
 					const until = await nextProviderStart(tx, provider, "submit", time);
+					if (listingUnavailable(access)) return stale;
 					if (until > time) return { error: "cooldown" as const, until };
 					// A Poyo.ai image job recovers from its stored contract; ToAPIs keeps the shipped path.
 					const storedBinding = reviewed.original ? originalBinding(binding) : binding;
@@ -483,6 +505,7 @@ export async function createSubmissionQueue(
 				}
 				return {
 					key: saved.key,
+					listedAt: access?.checkedAt ?? undefined,
 					quoteExpiry: reviewed.original && reviewPriceExpiry(reviewed.quote),
 					revision: saved.revision,
 					deadline: time + 120_000,
