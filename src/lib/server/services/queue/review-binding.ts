@@ -19,6 +19,7 @@ import { type ReviewManualPins, reviewManualTerms } from "../../providers/poyo/r
 import type { CaptureBudget } from "../gallery/capture";
 import { derivedImageOutput, orderedSetFor } from "./contract";
 import { klingImagesDeliveryContract } from "./contracts/kling-images-delivery";
+import { layerDeliveryContract } from "./contracts/layer-delivery";
 import { MiB } from "./contracts/original-delivery";
 import { seedreamDeliveryContract } from "./contracts/seedream-delivery";
 import type { DerivedLiveRequest } from "./derived";
@@ -174,25 +175,29 @@ export function reviewBinding(
 		// A set's Save contract (v2) follows from the key and the count; Review binds it too.
 		const { format, count } = derivedImageOutput(request);
 
+		const layer = captureLimits && layerDeliveryContract(live, request, captureLimits);
 		const original =
-			captureLimits && klingImagesDeliveryContract(live, request, captureLimits, manualPins);
-		// The guarded claim already includes its exact ordered-set contract.
+			layer ??
+			(captureLimits && klingImagesDeliveryContract(live, request, captureLimits, manualPins));
+		// The guarded claim already includes its exact Save contract.
 		const save =
 			original ??
 			positionedContractFor(request) ??
 			orderedSetFor(live.key, count, expectedImageType(format, live.key)?.type ?? null);
-		const bound = original
-			? {
-					...wording,
-					images: originalSetLines(
-						live.row,
-						live.draft.options,
-						original.delivery.capture.bytes / MiB,
-					),
-					gallery:
-						"Gallery shows only verified images. Jobs keeps each saved original in delivery order.",
-				}
-			: wording;
+		const bound = layer
+			? { ...wording, gallery: layer.delivery.notice }
+			: original
+				? {
+						...wording,
+						images: originalSetLines(
+							live.row,
+							live.draft.options,
+							original.delivery.capture.bytes / MiB,
+						),
+						gallery:
+							"Gallery shows only verified images. Jobs keeps each saved original in delivery order.",
+					}
+				: wording;
 		const requiresConsent = quote.status === "unknown";
 		const priceTerms = [
 			revision,

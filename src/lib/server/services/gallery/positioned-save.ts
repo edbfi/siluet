@@ -32,7 +32,7 @@ type Options = {
 	transferImage: typeof downloadImage;
 	transport: Transport;
 	verification: ReturnType<typeof createSlots>;
-	expired: () => boolean;
+	expired: (deadline?: number | null) => boolean;
 	capture?: LayerCapture;
 };
 
@@ -106,7 +106,15 @@ export async function savePositioned(
 			});
 		};
 		if (capture && rows) {
-			if (!(await classifyLayer(capture.installation, contract, rows[index], options, stage)))
+			if (
+				!(await classifyLayer(
+					capture.installation,
+					contract,
+					rows[index],
+					{ ...options, reviewed: capture.reviewed },
+					stage,
+				))
+			)
 				return "fenced" as const;
 		} else await stage(await download(entry, contract, options));
 	}

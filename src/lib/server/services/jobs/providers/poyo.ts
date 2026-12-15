@@ -5,7 +5,9 @@ import { createPoyoImage } from "../../../providers/poyo/image";
 import { readPoyoStatus } from "../../../providers/poyo/status";
 import { createPoyoVideo } from "../../../providers/poyo/video";
 import { contractReader, contractSetSave } from "../../queue/contract";
+import { qualifiedLayers } from "../../queue/contracts/layer-delivery";
 import { hasOriginalClaim } from "../../queue/contracts/original-claim";
+import { hasLayerBinding } from "../../queue/contracts/original-set-binding";
 import { contractPositionedSave } from "../../queue/positioned-contract";
 import { held, type StatusReader } from "./status";
 
@@ -13,12 +15,16 @@ export function poyoJobs(read: CheckFetch = fetch) {
 	const image = createPoyoImage(read);
 	const video = createPoyoVideo(read);
 	const statusReader: StatusReader =
-		({ key }) =>
+		({ key, revision }) =>
 		async (job) => {
 			if (job.provider !== "poyo") return held;
 			const { contract, model, task_id } = job;
 			const task = task_id ?? "";
-			if (job.operation === layerOperation) {
+			if (job.operation === layerOperation || hasLayerBinding(job)) {
+				if (job.revision !== revision) return held;
+				// Tracking authenticates the claim and live task before invoking this reader.
+				if (hasLayerBinding(job))
+					return readPoyoStatus(read, key, task, qualifiedLayers().save, undefined, model);
 				const layers = contractPositionedSave(contract, job);
 				return layers && !isVideoJob(job) ? image.status(key, task, layers) : held;
 			}

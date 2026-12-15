@@ -40,7 +40,12 @@ import {
 } from "./acknowledgement";
 import type { BatchAuthorization } from "./batch-dispatch";
 import { derivedImageOutput, imageJobContract } from "./contract";
-import { originalBinding, originalClaim, originalSetBinding } from "./contracts/original-claim";
+import {
+	originalBinding,
+	originalClaim,
+	originalLayerBinding,
+	originalSetBinding,
+} from "./contracts/original-claim";
 import {
 	type DerivedLiveRequest,
 	type DerivedRows,
@@ -274,7 +279,9 @@ export async function createSubmissionQueue(
 		if (!binding) return invalid;
 		const existing = sql`SELECT binding FROM image_job WHERE id=${id}`;
 		const replay = (row: { binding: string }) =>
-			row.binding === binding || row.binding === originalSetBinding(binding)
+			row.binding === binding ||
+			row.binding === originalSetBinding(binding) ||
+			row.binding === originalLayerBinding(binding)
 				? { jobId: id }
 				: invalid;
 		const prior = await installation.use((db) => db.get<{ binding: string }>(existing));
@@ -330,7 +337,18 @@ export async function createSubmissionQueue(
 				if (until > time) return { error: "cooldown" as const, until };
 				const { format, count } = derivedImageOutput(request);
 				const positioned = positionedContractFor(request);
-				const storedBinding = reviewed.original ? originalSetBinding(binding) : binding;
+				// Admission can change during the asynchronous price and credential reads.
+				if (
+					reviewed.original &&
+					positioned &&
+					resolveDerived(live, rows, contracts)?.row.contract !== row.contract
+				)
+					return stale;
+				const storedBinding = reviewed.original
+					? positioned
+						? originalLayerBinding(binding)
+						: originalSetBinding(binding)
+					: binding;
 				const contract = reviewed.original
 					? originalClaim(digest, id, saved.revision, storedBinding, reviewed.original)
 					: positioned

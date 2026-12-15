@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { layerOperation } from "../../shared/gallery/positioned-layers";
 import type { ProviderId } from "../../shared/providers/connections";
 import {
 	type Rejection,
@@ -18,6 +19,7 @@ import {
 	imageCredentialAccess,
 } from "./image-credential-access";
 import type { Installation, InstallationTransaction, StudioDatabase } from "./installation";
+import { sameDelivery } from "./job-delivery";
 import { recordRefusal } from "./model-refusal";
 import { imagePollWindowMs, videoJobPollingWindowMs } from "./poll-windows";
 import { nextProviderStart, recordProviderStart } from "./provider-gate";
@@ -206,15 +208,6 @@ type RecordedStatus = {
 export type StatusCommit = (
 	write: (tx: InstallationTransaction) => Promise<RecordedStatus | undefined>,
 ) => Promise<RecordedStatus | undefined>;
-
-/** Match the reviewed claim and its acknowledged task in the statement recording a read or transfer. */
-export function sameDelivery(job: ImageJob & { binding?: string }) {
-	return sql`id=${job.id} AND revision=${job.revision} AND task_id IS ${job.task_id}
-		AND provider=${job.provider} AND model=${job.model} AND operation IS ${job.operation}
-		AND binding=${job.binding ?? null} AND contract IS ${job.contract}
-		AND video_terms IS ${job.video_terms} AND save_seconds IS ${job.save_seconds}
-		AND business_id IS ${job.business_id} AND batch_id IS ${job.batch_id} AND file_phase IS ${job.file_phase}`;
-}
 
 type StatusUpdate = {
 	completedObservation: boolean;
@@ -550,9 +543,7 @@ export function imageJobStore({ use }: Installation) {
 		},
 		currentRead(job: ImageJob, token: string) {
 			return use((db) =>
-				db.get<
-					Pick<ImageJob, "save_attempt">
-				>(sql`SELECT save_attempt FROM image_job WHERE ${sameDelivery(job)}
+				db.get<ImageJob>(sql`SELECT * FROM image_job WHERE ${sameDelivery(job)}
 				AND read_token=${token} AND ${currentCredential}`),
 			);
 		},
@@ -573,14 +564,22 @@ export function imageJobStore({ use }: Installation) {
 		) {
 			const { id, provider, task_id } = job;
 			// Only a business-ID lookup may learn a task ID during the read.
+			const fenced = update.reviewed || job.operation === layerOperation;
 			const identity = update.lookup
 				? sql`((state='unknown' AND task_id IS NULL) OR task_id=${update.recoveredTask ?? null})`
-				: update.reviewed
+				: fenced
 					? sameDelivery(job)
-					: sql`task_id IS ${task_id}`;
+					: sql`task_id IS ${task_id} AND operation IS NOT ${layerOperation}`;
 			const authority = update.reviewed
 				? currentCredential
 				: sql`(NOT ${videoJobSql} OR ${currentCredential})`;
+			// A guarded image status cannot renew a deadline shortened during the read.
+			// Keep NULL when neither side has an explicit expiry (the set uses its fallback).
+			const expiresAt =
+				update.reviewed && !isVideoJob(job)
+					? sql`CASE WHEN expires_at IS NULL OR expires_at > ${update.expiresAt}
+						THEN ${update.expiresAt} ELSE expires_at END`
+					: sql`${update.expiresAt}`;
 			const retry = update.retry
 				? sql`retry_state=CASE WHEN EXISTS(SELECT 1 FROM image_batch WHERE id=image_job.batch_id AND deadline>${now} AND closed_reason IS NULL)
 					THEN ${update.retry.state} END, retry_at=${update.retry.at},`
@@ -643,7 +642,7 @@ export function imageJobStore({ use }: Installation) {
 				completion_seen=MAX(completion_seen,${Number(update.completedObservation)}),
 				${retry} pause_reason=${update.note}, billing=${update.billing && JSON.stringify(update.billing)},
 				transient_failure=COALESCE(${update.transientFailure},transient_failure),failure_reason=COALESCE(${update.failureReason}, failure_reason),
-				expires_at=${update.expiresAt}, updated_at=${now},
+				expires_at=${expiresAt}, updated_at=${now},
 				phase_changed_at=CASE WHEN ${phaseChange} THEN ${now} ELSE phase_changed_at END,
 				wallet_finish_by=CASE WHEN batch_id IS NULL AND wallet_open=1 AND NOT ${uncertainUpload} AND state IN ('waiting','running')
 					AND ${update.state} IN ('completed','failed') THEN ${now + walletFinishWindowMs} ELSE wallet_finish_by END,
@@ -653,6 +652,12 @@ export function imageJobStore({ use }: Installation) {
 					await tx.run(
 						sql`UPDATE provider_gate SET query_after=MAX(query_after,${update.queryAfter}) WHERE provider=${provider}`,
 					);
+				if (!saved && job.operation === layerOperation) {
+					// Discard this layer observation without clearing any newer reservation.
+					await tx.run(
+						sql`UPDATE image_job SET read_token=NULL WHERE id=${id} AND read_token=${token}`,
+					);
+				}
 				if (!saved || !previous) return;
 				// Computed from the values before and after this read, not from RETURNING alone.
 				const armed =

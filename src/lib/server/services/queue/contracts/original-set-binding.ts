@@ -5,3 +5,8 @@ import type { ImageJob } from "../../../db/image-job-store";
 export const originalSetPrefix = "original-set-v1:";
 export const hasSetBinding = (job: ImageJob & { binding?: string }) =>
 	!!job.binding?.startsWith(originalSetPrefix);
+
+// Positioned deliveries have their own claim and never use Retry missing positions.
+export const originalLayerPrefix = "original-layer-v1:";
+export const hasLayerBinding = (job: ImageJob & { binding?: string }) =>
+	!!job.binding?.startsWith(originalLayerPrefix);

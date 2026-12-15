@@ -16,11 +16,11 @@ import {
 	noGalleryItemSql,
 	retryableSql,
 	type SaveHold,
-	sameDelivery,
 	unpausedSql,
 	videoJobSql,
 } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
+import { sameDelivery } from "./job-delivery";
 import { localSetWork } from "./set-capture";
 import {
 	expiredSave as expired,
@@ -196,7 +196,7 @@ export function saveIntentStore({ use }: Installation) {
 				canSchedule: (job: ImageJob) => boolean;
 				reserveWriter?: () => boolean;
 				revision?: string;
-				refresh?: () => boolean;
+				refresh?: (job: ImageJob) => boolean;
 			},
 		) {
 			return use((db) =>
@@ -216,7 +216,7 @@ export function saveIntentStore({ use }: Installation) {
 							JOIN image_job ON image_job.id=s.job_id
 							WHERE s.position<(SELECT position FROM gallery_staging WHERE job_id=${id})
 								AND s.attempt IS NULL AND (${automaticStaged(now)} OR ${queuedMissing(now)})`);
-						if (refresh?.() || earlier.some(canSchedule)) return "refresh" as const;
+						if (refresh?.(job) || earlier.some(canSchedule)) return "refresh" as const;
 						if (!room || (reserveWriter && !reserveWriter())) return "capacity" as const;
 						const claimed = await tx.get<ImageJob>(sql`UPDATE image_job
 							SET save_attempt=${token}, save_claimed_at=${now} WHERE id=${id} RETURNING *`);
@@ -346,10 +346,11 @@ export function saveIntentStore({ use }: Installation) {
 		 * The provider's link has expired: nothing is left to download. Expiry is a row timestamp
 		 * that needs no key, so a replaced or removed key cannot keep the intent pending.
 		 */
-		async expire(id: string, token: string, now: number) {
+		async expire(target: string | ImageJob, token: string, now: number) {
+			const { id, current } = saveTarget(target);
 			const row = await use(async (db) => {
 				const done = await db.get(sql`UPDATE image_job SET save_attempt=NULL, save_claimed_at=NULL,
-					save_due=NULL, phase_changed_at=${now} WHERE id=${id} AND save_attempt=${token} AND save_hold IS NULL
+					save_due=NULL, phase_changed_at=${now} WHERE ${current} AND save_attempt=${token} AND save_hold IS NULL
 					AND ${expired(now)} RETURNING id`);
 				if (!done)
 					await db.run(

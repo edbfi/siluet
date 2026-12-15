@@ -1,8 +1,10 @@
 import { sql } from "drizzle-orm";
 import { klingSetKey } from "../../shared/gallery/kling-image-set";
 import { layerOperation } from "../../shared/gallery/positioned-layers";
-import { currentCredential, type ImageJob, sameDelivery, videoJobSql } from "./image-job-store";
+import { currentCredential, type ImageJob, videoJobSql } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
+import { sameDelivery } from "./job-delivery";
+import { saveEnd } from "./set-retry";
 
 /** Capture is independent of preview publication, including incomplete layer sets. */
 export const galleryOriginalSchema = `CREATE TABLE gallery_original (
@@ -44,8 +46,15 @@ export function currentDelivery(
 	job: ReviewedJob,
 	attempt?: string,
 ) {
-	return db.get(sql`SELECT 1 FROM image_job WHERE ${sameDelivery(job)}
-		AND state='completed' AND save_hold IS NULL AND save_attempt IS ${attempt ?? null}
+	// Jobs can finish classifying captured layers after a failed composition.
+	const hold =
+		!attempt && job.operation === layerOperation && job.save_hold !== "removed"
+			? job.save_hold
+			: null;
+	return db.get<{
+		deadline: number | null;
+	}>(sql`SELECT ${saveEnd} AS deadline FROM image_job WHERE ${sameDelivery(job)}
+		AND state='completed' AND save_hold IS ${hold} AND save_attempt IS ${attempt ?? null}
 		AND ${attempt ? currentCredential : sql`save_due IS ${job.save_due} AND save_outcome IS ${job.save_outcome}`}`);
 }
 
