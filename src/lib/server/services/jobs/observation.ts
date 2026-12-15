@@ -15,8 +15,9 @@ import type {
 	TaskFailureReason,
 	TaskObservation,
 } from "../../providers/image-job";
+import { hasSetBinding } from "../queue/contracts/original-set-binding";
 import { retryDelay } from "../queue/submit-gate";
-import { poyoResultWindowMs } from "./result-window";
+import { poyoResultWindowMs, saveExpiresAt } from "./result-window";
 import { mergeBilling, storedBilling } from "./settlement";
 import { isActive } from "./state";
 
@@ -128,7 +129,9 @@ export function statusUpdate(
 						(job.submission_recorded_at ?? job.created_at) + poyoResultWindowMs,
 					);
 				}
-				const expired = expiresAt !== null && expiresAt <= now;
+				// A guarded Poyo set can reach its cutoff during this read without a provider timestamp.
+				const deadline = expiresAt ?? saveExpiresAt(job);
+				const expired = deadline !== null && deadline <= now;
 				resultUrl = expired ? null : observation.resultUrl;
 				resultSet = expired ? undefined : observation.resultSet;
 				positionedLayers = expired ? undefined : observation.positionedLayers;
@@ -148,7 +151,8 @@ export function statusUpdate(
 									? "unsupported-image-set"
 									: "result-unavailable";
 				// A link-less first completion shows its final state at once; the worker clears an expired one.
-				if (!resultUrl && !resultSet && !positionedLayers && !expired)
+				if (observation.unsupportedImageSet && hasSetBinding(job)) saveHold = "unsupported";
+				else if (!resultUrl && !resultSet && !positionedLayers && !expired)
 					saveHold = unsupported ? "unsupported" : "failed";
 			}
 		} else {

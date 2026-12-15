@@ -91,12 +91,19 @@ function unsupportedVideo(files: unknown, c2: boolean) {
 	);
 }
 
+function matchesModel(fields: Record<string, unknown>, expected: string) {
+	return ["model", "model_id"].every(
+		(field) => !Object.hasOwn(fields, field) || fields[field] === expected,
+	);
+}
+
 export async function readPoyoStatus(
 	read: CheckFetch,
 	key: string,
 	taskId: string,
 	media: PoyoMedia,
 	c2Model?: string,
+	sealedModel?: string,
 ): Promise<TaskObservation> {
 	if (!isTaskId(taskId)) return { kind: "paused", reason: "missing-task", retryAfter: null };
 	const { ok, status, body, retryAfter, oversized } = await requestImageJson(
@@ -122,12 +129,10 @@ export async function readPoyoStatus(
 	if (!ok || !isRecord(body) || code !== 200 || body.error != null || !isRecord(body.data))
 		return { kind: "temporary", retryAfter };
 	const { data } = body;
-	const expectedModel = layers ? poyoLayerModel : c2Model;
+	const expectedModel = layers ? poyoLayerModel : (sealedModel ?? c2Model);
 	const modelMatches =
-		expectedModel === undefined ||
-		["model", "model_id"].every(
-			(field) => !Object.hasOwn(data, field) || data[field] === expectedModel,
-		);
+		(expectedModel === undefined || matchesModel(data, expectedModel)) &&
+		(sealedModel === undefined || matchesModel(body, sealedModel));
 	const state = data.task_id === taskId && modelMatches ? states.get(data.status) : undefined;
 	if (!state) return { kind: "paused", reason: "unknown-status", retryAfter };
 	const credits = poyoAmount(data.credits_amount);

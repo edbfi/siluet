@@ -26,7 +26,7 @@ import type { TaskBilling } from "../../providers/image-job";
 import { contractSetSave } from "../queue/contract";
 import { type FileSlotSummary, jobMedia } from "./media";
 import { jobMessage } from "./message";
-import { linksExpireAt } from "./result-window";
+import { linksExpireAt, saveExpired } from "./result-window";
 import { storedBilling } from "./settlement";
 import { isActive, jobSummaryState } from "./state";
 
@@ -261,7 +261,7 @@ export function summarizeJob(
 	const canRefresh = job.task_id !== null && readable;
 	const media = jobMedia(job, slots);
 	const { video, stoppedBeforeGeneration } = media;
-	const expired = job.expires_at !== null && job.expires_at <= now;
+	const expired = saveExpired(job, now);
 	const report = saveReport(job);
 	const library = libraryState(job, gallery, canRefresh, expired);
 	const retryPreview = library === "failed" && report?.disk && report.preview;

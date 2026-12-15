@@ -589,10 +589,11 @@ function sizeLine(row: ReviewedRow, options: Options, provider: string, referenc
  * its saved limit, at most N × its byte limit per Save attempt, and a short delivery with its
  * refund. Save retries a failed download, so the bound is per attempt, not per job.
  */
-function setLines(
+export function setLines(
 	row: ReviewedRow,
 	options: Readonly<Record<string, unknown>>,
 	references: number,
+	originalMiB?: number,
 ) {
 	const n = options.n;
 	const field = imagesField(row);
@@ -602,7 +603,7 @@ function setLines(
 	// So does a count above a documented total of references and images (`seedream-4.md:26`).
 	const total = imageCountFor(row.key)?.total;
 	if (total !== undefined && references + n > total) return;
-	const each = statedMiB(row.key.provider, row.key.model, row.key.operation);
+	const each = originalMiB ?? statedMiB(row.key.provider, row.key.model, row.key.operation);
 	const provider = row.key.provider === "toapis" ? "ToAPIs" : "Poyo.ai";
 	return [
 		// `kling-4-0-image.md:66`: "An image series is returned in order." Its type is stated once. A
@@ -617,7 +618,9 @@ function setLines(
 						: `${n} independent images, in delivery order`
 		}. Gallery saves them as one set by position.`,
 		sizeLine(row, options, provider, references),
-		`Each image saves on its own within the Gallery limit. Each Save attempt downloads at most ${n * each} MiB for the set: ${n} × ${each} MiB. Save may retry a failed download.`,
+		originalMiB
+			? `Each Save attempt downloads at most ${n * each} MiB for the set. Save may retry a failed download.`
+			: `Each image saves on its own within the Gallery limit. Each Save attempt downloads at most ${n * each} MiB for the set: ${n} × ${each} MiB. Save may retry a failed download.`,
 		row.price?.count?.refunded || imageCountFor(row.key)?.refund === "undelivered"
 			? `${provider} may deliver fewer than ${n} images, and refunds each image it does not deliver.`
 			: imageCountFor(row.key)?.refund === "partial"

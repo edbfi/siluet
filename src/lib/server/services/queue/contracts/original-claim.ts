@@ -1,8 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
 import { type ImageJob, isVideoJob } from "../../../db/image-job-store";
 import type { CaptureBudget } from "../../gallery/capture";
+import { contractSetSave } from "../contract";
 import type { reviewSigner } from "../review-signature";
 import { compatibleH3, matchesH3Review, qualifiedH3 } from "./h3-delivery";
+import { compatibleKlingImages, qualifiedKlingImages } from "./kling-images-delivery";
+import { hasSetBinding, originalSetPrefix } from "./original-set-binding";
 import { compatibleSeedream, qualifiedSeedream } from "./seedream-delivery";
 
 export function originalClaim(
@@ -10,7 +13,9 @@ export function originalClaim(
 	id: string,
 	revision: number,
 	binding: string,
-	contract: ReturnType<typeof qualifiedSeedream | typeof qualifiedH3>,
+	contract: NonNullable<
+		ReturnType<typeof qualifiedSeedream | typeof qualifiedH3 | typeof qualifiedKlingImages>
+	>,
 	taskId?: string,
 ) {
 	const seal = sign("original-claim-v1", id, revision, binding, contract);
@@ -22,8 +27,9 @@ export function originalClaim(
 }
 
 // A missing or stripped contract must not look like a legacy measurement job.
-const prefix = "original-v1:";
-export const originalBinding = (binding: string) => prefix + binding;
+const singlePrefix = "original-v1:";
+export const originalBinding = (binding: string) => singlePrefix + binding;
+export const originalSetBinding = (binding: string) => originalSetPrefix + binding;
 
 type Claim = ImageJob & { binding?: string };
 
@@ -46,6 +52,8 @@ export async function permitsCapture(
 	signer: () => ReturnType<typeof reviewSigner>,
 ) {
 	const { binding, contract } = job;
+	const set = hasSetBinding(job);
+	const prefix = set ? originalSetPrefix : singlePrefix;
 	if (
 		!contract ||
 		!binding?.startsWith(prefix) ||
@@ -58,11 +66,16 @@ export async function permitsCapture(
 		return false;
 	// Reconstruct from the qualified pin, even after a later catalog refresh.
 	const video = isVideoJob(job);
-	if (!(video ? compatibleH3(limits) : compatibleSeedream(limits))) return false;
-	const profile = video ? qualifiedH3() : qualifiedSeedream();
+	const profile = set
+		? compatibleKlingImages(limits) && qualifiedKlingImages(contractSetSave(contract)?.count)
+		: video
+			? compatibleH3(limits) && qualifiedH3()
+			: compatibleSeedream(limits) && qualifiedSeedream();
+	if (!profile) return false;
 	const key = profile.operationKey;
 	if (
 		job.provider !== key.provider ||
+		(set && (job.save_seconds !== null || job.video_terms !== null)) ||
 		job.model !== key.model ||
 		job.operation !== key.operation ||
 		(video && !matchesH3Review(job.save_seconds, job.video_terms, profile.delivery.notice))

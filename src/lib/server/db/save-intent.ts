@@ -22,7 +22,14 @@ import {
 } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { localSetWork } from "./set-capture";
-import { linksEnd, liveLinks, missingPositions, originalClaimSql } from "./set-retry";
+import {
+	expiredSave as expired,
+	linksEnd,
+	liveLinks,
+	missingPositions,
+	originalClaimSql,
+	saveEnd,
+} from "./set-retry";
 
 export type UnavailableFile = { job_id: string; mime: string; saved_at: number; digest: string };
 
@@ -42,10 +49,9 @@ const waiting = sql`image_job.state='completed' AND image_job.save_due IS NOT NU
 		SELECT 1 FROM gallery_original WHERE job_id=image_job.id AND classification='pending' AND available=1))`;
 const claimable = (now: number) => sql`${waiting} AND image_job.save_due<=${now}`;
 const watchExpiry = sql`(NOT ${videoJobSql} OR ${originalClaimSql})`;
-const expired = (now: number) => sql`expires_at IS NOT NULL AND expires_at<=${now}`;
 
 const automaticStaged = (now: number) =>
-	sql`${claimable(now)} AND (expires_at IS NULL OR expires_at>${now})
+	sql`${claimable(now)} AND NOT ${expired(now)}
 		AND ${unpausedSql} AND ${currentCredential}`;
 
 const missingTarget = (revision?: string | SQL) =>
@@ -159,8 +165,8 @@ export function saveIntentStore({ use }: Installation) {
 				db.get<{ due: number | null }>(sql`SELECT MIN(due) AS due FROM (
 					SELECT save_due AS due FROM image_job WHERE ${waiting} AND save_due>${now}
 					UNION ALL
-					SELECT expires_at AS due FROM image_job WHERE ${waiting}
-						AND ${watchExpiry} AND expires_at>${now}
+					SELECT ${saveEnd} AS due FROM image_job WHERE ${waiting}
+						AND ${watchExpiry} AND ${saveEnd}>${now}
 				)`),
 			);
 			return row?.due ?? null;
@@ -342,7 +348,7 @@ export function saveIntentStore({ use }: Installation) {
 			const row = await use(async (db) => {
 				const done = await db.get(sql`UPDATE image_job SET save_attempt=NULL, save_claimed_at=NULL,
 					save_due=NULL, phase_changed_at=${now} WHERE id=${id} AND save_attempt=${token} AND save_hold IS NULL
-					AND expires_at IS NOT NULL AND expires_at<=${now} RETURNING id`);
+					AND ${expired(now)} RETURNING id`);
 				if (!done)
 					await db.run(
 						sql`UPDATE image_job SET save_attempt=NULL, save_claimed_at=NULL
@@ -441,14 +447,20 @@ export function saveIntentStore({ use }: Installation) {
 		 * durably retire an unavailable single file before the intent can take ownership.
 		 */
 		retry(
-			id: string,
+			target: string | ImageJob,
 			now: number,
 			retireUnavailableFile: (row: UnavailableFile) => Promise<boolean>,
 			verified?: { revision: string; digest: string },
 		) {
+			const { id, current } = saveTarget(target);
 			return use((db) =>
 				db.transaction(
 					async (tx) => {
+						if (
+							typeof target !== "string" &&
+							!(await tx.get(sql`SELECT 1 FROM image_job WHERE ${current}`))
+						)
+							return false;
 						// A stale Download again action must not clear an unfinished Remove.
 						if ((await pendingOriginalRemovals(tx, [id])).length) return false;
 						const eligible = sql`image_job.id=${id} AND ${retryableSql(now)} AND ${currentCredential}

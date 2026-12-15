@@ -1,4 +1,5 @@
 import type { ImageJob } from "../../db/image-job-store";
+import { hasSetBinding } from "../queue/contracts/original-set-binding";
 
 /** Poyo.ai: "generated files stay accessible for 3 days" (task-management/status.md:653). */
 export const poyoResultWindowMs = 3 * 86_400_000;
@@ -10,4 +11,14 @@ export function linksExpireAt(
 	if (job.expires_at !== null) return job.expires_at;
 	const from = job.submission_recorded_at ?? job.created_at;
 	return job.provider === "poyo" ? from + poyoResultWindowMs : null;
+}
+
+/** Qualified set retries use the same deadline as Retry missing positions.
+ * Preserve the stored expiry alone for other and legacy delivery paths. */
+export function saveExpiresAt(job: ImageJob & { binding?: string }) {
+	return hasSetBinding(job) ? linksExpireAt(job) : job.expires_at;
+}
+export function saveExpired(job: ImageJob, now: number) {
+	const end = saveExpiresAt(job);
+	return end !== null && end <= now;
 }

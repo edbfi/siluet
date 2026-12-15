@@ -41,12 +41,13 @@ import { autoTrack, createPolling, readInterval, scheduleReadTimer } from "./pol
 import { jobAdapters, submitVideo } from "./providers/adapters";
 import { pollCadence } from "./providers/cadence";
 import { held } from "./providers/status";
+import { saveExpired } from "./result-window";
 import { isActive, jobSummaryState } from "./state";
 
 export type { JobSummary } from "./summary";
 
 /** A set's delivered entries by position (multi-output image sets spec). */
-export type SetDelivery = { set: readonly SetEntry[] };
+export type SetDelivery = { set: readonly SetEntry[]; taskId?: string };
 export type PositionedDelivery = { layers: readonly PositionedEntry[] };
 export type ResultDelivery =
 	(VideoDelivery & { taskId?: string }) | SetDelivery | PositionedDelivery;
@@ -199,7 +200,11 @@ export function createJobTracking(
 		// A lost credential, replaced task or cancelled Save invalidates this reservation.
 		// It says nothing about whether the original contract is supported.
 		const current = reviewed ? await store.currentRead(reserved, token) : reserved;
-		if (!current || (save?.attempt !== undefined && current.save_attempt !== save.attempt)) {
+		if (
+			!current ||
+			(save?.attempt !== undefined && current.save_attempt !== save.attempt) ||
+			(save && saveExpired(reserved, now()))
+		) {
 			await store.releaseUnread(id, token, job.next_read_at ?? reservedAt);
 			return null;
 		}
@@ -257,11 +262,11 @@ export function createJobTracking(
 			if (lookup && observation.taskId) await store.identityConflict(id, observation.taskId);
 			return null;
 		}
-		const { job: saved, armed, pending, resumed } = recorded;
+		const { job: saved, armed, pending, resumed, stoppedSet } = recorded;
 		const delivery = positionedLayers
 			? { layers: positionedLayers }
 			: resultSet
-				? { set: resultSet }
+				? { set: resultSet, ...(reviewed && saved.task_id && { taskId: saved.task_id }) }
 				: resultUrl
 					? {
 							url: resultUrl,
@@ -269,9 +274,9 @@ export function createJobTracking(
 							...(reviewed && saved.task_id && { taskId: saved.task_id }),
 						}
 					: null;
-		// Commit first, then hand over: a first completion always, a waiting intent when this
-		// read brought a link or ended a read pause. Refresh on any other completed job does nothing.
-		if (!save && (armed || (pending && (delivery || resumed)))) handOff(id, delivery);
+		// A stopped set loses its timer. Wake local verification without a provider link.
+		if (stoppedSet) handOff(id, null);
+		else if (!save && (armed || (pending && (delivery || resumed)))) handOff(id, delivery);
 		if (isActive(reserved) && (saved.state === "completed" || saved.state === "failed"))
 			await finishBalance(saved);
 		return { delivery };
@@ -478,7 +483,7 @@ export function createJobTracking(
 			const blocker = async (): Promise<SaveRead | null> => {
 				const job = await store.get(id);
 				if (job?.state !== "completed") return { kind: "failed" };
-				if (job.expires_at !== null && job.expires_at <= now()) return { kind: "expired" };
+				if (saveExpired(job, now())) return { kind: "expired" };
 				if (isReadPaused(job.pause_reason)) return { kind: "paused", note: job.pause_reason };
 				if (!(await credentials.jobReadability())(job))
 					return { kind: "paused", note: "credential-changed" };
@@ -569,7 +574,7 @@ export function createJobTracking(
 				job?.state !== "completed" ||
 				job.pause_reason !== "status-size" ||
 				job.save_due === null ||
-				(job.expires_at !== null && job.expires_at <= now())
+				saveExpired(job, now())
 			)
 				return false;
 			return Boolean(await refreshStatus(id));

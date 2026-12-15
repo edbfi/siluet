@@ -19,6 +19,7 @@ import {
 } from "./image-job-store";
 import type { StudioDatabase as Tx } from "./installation";
 import { localSetWork } from "./set-capture";
+import { expiredSave, liveLinks, originalSet, saveEnd } from "./set-retry";
 import { cycleBoundarySql, readsInSpanSql } from "./status-cycle";
 
 export type HistoryGroup = { id: string; type: "dispatch" | "draft" | "job" };
@@ -44,10 +45,11 @@ export async function historyState(
 ) {
 	const { credential, access } = await jobCredentialState(tx, readable);
 	const paused = sql`(NOT ${unpausedSql} OR (image_job.task_id IS NOT NULL AND NOT ${credential}))`;
-	const saving = sql`(image_job.state='completed' AND image_job.save_hold IS NULL
- AND (image_job.save_attempt IS NOT NULL OR (image_job.save_due IS NOT NULL AND ${unpausedSql}
- AND ${credential} AND (image_job.expires_at IS NULL OR image_job.expires_at>${now})))
- OR ${retry})`;
+	const unheld = sql`(image_job.state='completed' AND image_job.save_hold IS NULL)`;
+	const saving = sql`(${unheld} AND (image_job.save_due IS NOT NULL
+ AND ${unpausedSql} AND ${credential} AND NOT ${expiredSave(now)})
+ OR ((${unheld} AND image_job.save_attempt IS NOT NULL OR ${retry})
+ AND (NOT ${originalSet} OR ${liveLinks(now)})))`;
 
 	return {
 		now,
@@ -75,7 +77,7 @@ function matches(filter: MemberFilter, { now, paused, saving, verifying }: Histo
     AND NOT ${verifying} AND (image_job.save_due IS NOT NULL OR image_job.save_attempt IS NOT NULL))))
   OR (image_job.state='completed' AND (g.state='unavailable' OR ${missing}
    OR image_job.save_hold IN ('webm','unsupported','failed')
-   OR (image_job.expires_at<=${now} AND NOT ${saved} AND image_job.save_hold IS NULL AND NOT ${verifying}))))`;
+   OR (${expiredSave(now)} AND NOT ${saved} AND image_job.save_hold IS NULL AND NOT ${verifying}))))`;
 	}
 }
 
@@ -130,8 +132,8 @@ function nextRefresh(type: HistoryGroup["type"], now: number) {
 			THEN COALESCE(${cycleBoundarySql(pollDeadlineSql, now)},${manual})
 		WHEN image_job.state='completed' AND image_job.save_hold IS NULL AND
 			(image_job.save_due IS NOT NULL OR image_job.save_attempt IS NOT NULL
-			OR (image_job.expires_at IS NOT NULL AND NOT ${saved}))
-			THEN CASE WHEN image_job.expires_at>${now} THEN image_job.expires_at ELSE ${manual} END END`;
+			OR (${saveEnd} IS NOT NULL AND (NOT ${saved} OR (${originalSet} AND ${retry}))))
+			THEN CASE WHEN ${saveEnd}>${now} THEN ${saveEnd} ELSE ${manual} END END`;
 	const from = sql`image_job LEFT JOIN gallery_image g ON g.job_id=image_job.id`;
 	if (type === "draft")
 		return sql`(SELECT MIN(${next}) FROM draft_member m CROSS JOIN ${from}
@@ -270,7 +272,7 @@ export function memberAmounts(
  WHEN ${saved} THEN 'saved'
  WHEN ${verifying} THEN 'saving'
  WHEN image_job.state='completed' THEN CASE WHEN image_job.save_hold IN ('failed','unsupported','webm') OR g.state='unavailable'
- OR (image_job.save_hold IS NULL AND image_job.expires_at<=${now}) THEN 'failed'
+ OR (image_job.save_hold IS NULL AND ${expiredSave(now)}) THEN 'failed'
  WHEN image_job.save_due IS NOT NULL THEN 'paused' ELSE 'completed' END
  WHEN ${paused} THEN 'paused' ELSE 'tracking' END AS phase
  FROM ${from} LEFT JOIN gallery_image g ON g.job_id=image_job.id

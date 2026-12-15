@@ -1,9 +1,9 @@
 import { sql } from "drizzle-orm";
 import type { MemberReason, SetSummary } from "../../shared/gallery/image-set";
 import type { Classification } from "./gallery-original";
-import { currentCredential, type ImageJob, unpausedSql } from "./image-job-store";
+import { currentCredential, type ImageJob, sameDelivery, unpausedSql } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
-import { liveLinks } from "./set-retry";
+import { expiredSave, liveLinks, originalSet } from "./set-retry";
 
 /** Link-free work left after transfer. A captured position supersedes its provisional gap. */
 export type SetWork = {
@@ -18,7 +18,7 @@ export type SetWork = {
 };
 const diskOutcome = JSON.stringify({ reason: "disk" });
 const current = (job: ImageJob) =>
-	sql`id=${job.id} AND state='completed' AND save_attempt IS NULL AND save_hold IS NULL AND save_outcome=${job.save_outcome}`;
+	sql`${sameDelivery(job)} AND state='completed' AND save_attempt IS NULL AND save_hold IS NULL AND save_outcome=${job.save_outcome}`;
 
 /** Publication and retirement of the exact work marker share a transaction. An
  * existing manifest may only be changed under the current credential. */
@@ -40,7 +40,7 @@ export async function finishSetCapture(
 
 // A size pause blocks automatic reads but Refresh can still resume this intent.
 const canAwaitRetry = (now: number, credential = currentCredential) =>
-	sql`${credential} AND (image_job.expires_at IS NULL OR image_job.expires_at>${now})
+	sql`${credential} AND NOT ${expiredSave(now)}
 		AND (${unpausedSql} OR image_job.pause_reason='status-size')`;
 
 export const localSetWork = (now: number, credential = currentCredential) =>
@@ -50,10 +50,12 @@ export function setCaptureStore({ use }: Installation) {
 	return {
 		// Before the first body, persist the exact delivery shape with no addresses.
 		// Recovery can classify committed positions even after a crash between files.
-		begin: (id: string, work: SetWork) =>
+		// The status read or wait for this write can outlast the reviewed set's links.
+		begin: (job: ImageJob, work: SetWork, clock: () => number) =>
 			use((db) =>
 				db.get(sql`UPDATE image_job SET save_outcome=${JSON.stringify(work)}, save_due=NULL
-					WHERE id=${id} AND save_attempt=${work.captureSet} AND save_hold IS NULL AND ${currentCredential} RETURNING id`),
+					WHERE ${sameDelivery(job)} AND save_attempt=${work.captureSet} AND save_hold IS NULL
+					AND ${currentCredential} AND (NOT ${originalSet} OR ${liveLinks(clock())}) RETURNING id`),
 			),
 		// A previously intact file can disappear after admission. Never begin a
 		// body unless the current charge also covers every pending replacement.
@@ -65,17 +67,24 @@ export function setCaptureStore({ use }: Installation) {
 						AND bytes >= ${transferBytes} + (SELECT COALESCE(SUM(size),0) FROM gallery_original
 							WHERE job_id=${id} AND candidate=1))`),
 			),
-		release: (id: string, work: SetWork) =>
+		release: (job: ImageJob, work: SetWork) =>
 			use((db) =>
-				db.run(sql`UPDATE image_job SET save_attempt=NULL,save_claimed_at=NULL,save_outcome=${JSON.stringify(work)}
-					WHERE id=${id} AND save_attempt=${work.captureSet} AND save_hold IS NULL`),
+				db.run(sql`UPDATE image_job SET save_attempt=NULL,save_claimed_at=NULL,save_outcome=CASE WHEN ${sameDelivery(job)} THEN ${JSON.stringify(work)} ELSE save_outcome END
+					WHERE id=${job.id} AND save_attempt=${work.captureSet} AND save_hold IS NULL`),
 			),
 		// If a retry cannot begin, hand the prior positions back to local verification.
-		stop: (id: string, token: string, reason: "stop" | "disk" = "stop") =>
+		stop: (job: ImageJob, token: string, reason: "stop" | "disk" = "stop") =>
 			use((db) =>
 				db.get(sql`UPDATE image_job SET save_due=NULL, save_attempt=NULL,save_claimed_at=NULL,
 					save_outcome=json_set(save_outcome,${`$.${reason}`},json('true'))
-					WHERE id=${id} AND save_attempt=${token} AND save_hold IS NULL AND json_type(save_outcome,'$.captureSet')='text' RETURNING id`),
+					WHERE ${sameDelivery(job)} AND save_attempt=${token} AND save_hold IS NULL AND json_type(save_outcome,'$.captureSet')='text' RETURNING id`),
+			),
+		// An unsupported claim keeps committed originals and any previous saved manifest.
+		refuse: (job: ImageJob, now: number) =>
+			use((db) =>
+				db.run(sql`UPDATE image_job SET save_due=NULL,save_outcome=NULL,phase_changed_at=${now},
+					save_hold=CASE WHEN json_type(save_outcome,'$.missing') IS NULL THEN 'unsupported' END
+					WHERE ${current(job)}`),
 			),
 		// Decryption is checked outside the database, and only for deferred work.
 		async pending(now: number, canRead: (job: ImageJob) => boolean | Promise<boolean>) {
