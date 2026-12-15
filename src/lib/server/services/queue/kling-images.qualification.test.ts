@@ -2,7 +2,7 @@
 // and edit offer Images 1–9 and save on the 8K profile; n = 10 belongs to the series. Each row:
 // exact bodies at one image and at both ends of a set, its quote with references once, Review's
 // set lines, a set saved in delivery order and replayed across restart with one POST, and one
-// image on the single-image contract. The text row adds the submission outcomes, structural holds,
+// image on the single-image contract. Text and the elements edit add the submission outcomes, structural holds,
 // a short delivery, the 8K profile's refusal by type, an unusable link and a transient last
 // member. The general set mechanics are S1a's (`gallery/set-save.test.ts`).
 
@@ -32,6 +32,7 @@ import {
 	klingImagesThrottled,
 	klingImagesUnavailable,
 	klingImagesUncertain,
+	viewLinks,
 } from "../../providers/poyo/kling-images.fixture";
 import { createAutoSave } from "../gallery/auto-save";
 import type { Transport } from "../gallery/download";
@@ -51,7 +52,11 @@ const request = (row: Row, n: unknown = 3) => ({
 		prompt: klingImagesPrompt,
 		options: { resolution: "8K", size: "1:1", n },
 		...(row.key.operation === "reference-image-edit" && {
-			references: [{ kind: "url", url: klingImagesSource }],
+			references: [klingImagesSource, ...(row.elementViews ? viewLinks : [])].map((url) => ({
+				kind: "url",
+				url,
+			})),
+			...(row.elementViews && { elementViews: row.elementViews }),
 		}),
 	},
 	operationKey: row.key,
@@ -303,6 +308,23 @@ describe.each(klingImagesRows.map((each) => [each.label, each] as const))("%s", 
 			members: [1, 2, 3].map((position) => ({ position, state: "saved" })),
 		});
 		await restart();
+		if (each.elementViews) {
+			const job = await dbJob(id);
+			expect(job?.file_references).toBeNull();
+			expect(job?.contract).not.toContain("https");
+			expect(JSON.parse(job?.contract ?? "null")).toMatchObject({
+				references: 6,
+				sources: { references: 1, elementViews: [2, 3] },
+			});
+			expect((await studio().jobs.list())[0].references).toEqual([
+				"@Image1",
+				"@Element1 frontal view",
+				"@Element1 angle 1",
+				"@Element2 frontal view",
+				"@Element2 angle 1",
+				"@Element2 angle 2",
+			]);
+		}
 		expect(await claim(token)).toEqual({ jobId: id });
 		for (const [index, bytes] of pngs.slice(0, 3).entries()) {
 			const opened = await studio().gallery.openImage(id, new AbortController().signal, index + 1);
@@ -347,9 +369,9 @@ describe.each(klingImagesRows.map((each) => [each.label, each] as const))("%s", 
 	});
 });
 
-describe("text", () => {
+describe.each([klingImagesRows[0], klingImagesRows[2]])("D2 $label", (fixture) => {
 	beforeEach(() => {
-		row = klingImagesRows[0];
+		row = fixture;
 	});
 
 	test.each([
@@ -410,6 +432,43 @@ describe("text", () => {
 		},
 	);
 
+	test("an expired download retries only the missing image and never resubmits", async () => {
+		deliver = (position) =>
+			position === 1 ? new Response(null, { status: 410 }) : png(pngs[position]);
+		const { id } = await queue();
+		await refresh(id);
+		expect(await studio().gallery.get(id)).toBeNull();
+		deliver = (position) => png(pngs[position]);
+		await settle();
+		expect(transfers).toEqual([0, 1, 2, 1]);
+		expect(await studio().gallery.get(id)).toMatchObject({ set: { saved: 3 } });
+		sentOnce();
+	});
+	test("a failed download at the last position retries only it, then publishes the rest after the last try", async () => {
+		deliver = (position) =>
+			position === 2 ? new Response(null, { status: 503 }) : png(pngs[position]);
+		const { id } = await queue();
+		await refresh(id);
+		expect(await studio().gallery.get(id)).toBeNull();
+		await settle();
+		expect(transfers).toEqual([0, 1, 2, 2, 2]);
+		expect(await studio().gallery.get(id)).toMatchObject({
+			set: { requested: 3, delivered: 3, saved: 2 },
+			members: [
+				{ position: 1, state: "saved" },
+				{ position: 2, state: "saved" },
+				{ position: 3, state: "unavailable", reason: "transfer" },
+			],
+		});
+		expect(await studio().jobs.list()).toMatchObject([{ id, missingRetryable: true }]);
+		expect(reads()).toHaveLength(1);
+		sentOnce();
+	});
+});
+describe("independent image sets", () => {
+	beforeEach(() => {
+		row = klingImagesRows[0];
+	});
 	test("a short delivery, 2 of 3, publishes both with position 3 undelivered and distinct counts", async () => {
 		status = () => klingImagesStatus("finished", klingImagesFiles.slice(0, 2));
 		const { id } = await queue();
@@ -461,25 +520,42 @@ describe("text", () => {
 		});
 		sentOnce();
 	});
+});
 
-	test("a failed download at the last position retries only it, then publishes the rest after the last try", async () => {
-		deliver = (position) =>
-			position === 2 ? new Response(null, { status: 503 }) : png(pngs[position]);
-		const { id } = await queue();
-		await refresh(id);
-		expect(await studio().gallery.get(id)).toBeNull();
-		await settle();
-		expect(transfers).toEqual([0, 1, 2, 2, 2]);
-		expect(await studio().gallery.get(id)).toMatchObject({
-			set: { requested: 3, delivered: 3, saved: 2 },
-			members: [
-				{ position: 1, state: "saved" },
-				{ position: 2, state: "saved" },
-				{ position: 3, state: "unavailable", reason: "transfer" },
-			],
-		});
-		expect(await studio().jobs.list()).toMatchObject([{ id, missingRetryable: true }]);
-		expect(reads()).toHaveLength(1);
-		sentOnce();
-	});
+test("elements bind the grouping, D4 and unknown price independently before a single claim", async () => {
+	row = klingImagesRows[2];
+	const start = time;
+	time += 31 * 86400000;
+	expect((await review(1)).quote.status).toBe("unknown");
+	time = start;
+	feeds = { poyo: feeds.poyo };
+	expect((await review(1)).quote.status).toBe("unknown");
+	feeds = {};
+	const reviewed = await review(1);
+	expect(reviewed.wording.samePath).toContain("elements");
+	expect(reviewed.quote.status).toBe("unknown");
+	const input = request(row, 1);
+	async function send(elementViews: number[], acceptUnknown: boolean, d4: boolean) {
+		const click = parseDerivedRequest(
+			{
+				...input,
+				draft: { ...input.draft, elementViews },
+				token: reviewed.token,
+				acceptUnknown,
+				...(d4 && { acknowledgeD4: true }),
+			},
+			"submit",
+		);
+		if (!click) throw new Error("Expected click");
+		return studio().queue.submit(owner, click);
+	}
+	for (const rejected of [
+		await send([3, 2], true, true),
+		await send([2, 3], false, true),
+		await send([2, 3], true, false),
+	])
+		expect(rejected).not.toHaveProperty("jobId");
+	expect(sent).toHaveLength(0);
+	expect(await send([2, 3], true, true)).toHaveProperty("jobId");
+	sentOnce(1);
 });

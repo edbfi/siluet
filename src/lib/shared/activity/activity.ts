@@ -46,6 +46,7 @@ type ActivityBase = {
 /** A file job's upload. The current-file fields are null when no file is in flight. */
 export type UploadActivity = ActivityBase & {
 	phase: UploadPhase;
+	role?: string;
 	copy?: number;
 	file?: number;
 	files: number;

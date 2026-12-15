@@ -39,13 +39,19 @@ export function uploadLineStatus(ahead?: number) {
 		: waitLabel.line;
 }
 
+function uploadName(item: { role?: string }, position: number | undefined) {
+	return `file ${position}${item.role ? ` · ${item.role}` : ""}`;
+}
+
 export function activityStatus(item: ActivityItem, includeDetails = true) {
 	if ("batch" in item && includeDetails) {
 		const counts = Object.entries(item.counts)
 			.filter(([, n]) => n)
 			.map(([phase, n]) => `${n} ${phase}`);
 		if ("files" in item)
-			counts.unshift(`${activityStatus(item, false)} · file ${item.file}, copy ${item.copy}`);
+			counts.unshift(
+				`${activityStatus(item, false)} · ${uploadName(item, item.file)}, copy ${item.copy}`,
+			);
 		return counts.join(" · ");
 	}
 	if ("dispatch" in item) {
@@ -61,7 +67,7 @@ export function activityStatus(item: ActivityItem, includeDetails = true) {
 			? "Confirming upload"
 			: phaseLabel[item.phase];
 	if (!includeDetails) return phase;
-	const file = item.position !== null ? ` · file ${item.position}` : "";
+	const file = item.position !== null ? ` · ${uploadName(item, item.position)}` : "";
 	const attempt = item.attempt && item.attempt > 1 ? ` · attempt ${item.attempt}` : "";
 	return `${phase}${file}${attempt}`;
 }
@@ -118,7 +124,7 @@ export function activityAnnouncements(started: number) {
 					phase(
 						`${item.batch}:${item.file}:${item.copy}`,
 						item.since,
-						`${label}, file ${item.file}, copy ${item.copy}`,
+						`${label}, ${uploadName(item, item.file)}, copy ${item.copy}`,
 						item.ahead !== null ? waitLabel.line : activityStatus(item, false),
 					);
 				for (const member of item.members)
@@ -192,7 +198,7 @@ export function activitySegments(item: ActivityItem) {
 		if ("batch" in item && ("files" in item || item.hasUploads))
 			segments.push(
 				"files" in item && live
-					? { item, label: `${item.name} file ${item.file}, copy ${item.copy} upload` }
+					? { item, label: `${item.name} ${uploadName(item, item.file)}, copy ${item.copy} upload` }
 					: {},
 			);
 		for (const member of item.members) {

@@ -5,6 +5,7 @@ import { sql } from "drizzle-orm";
 import poyo from "../../../../../pricing/v1/poyo.json";
 import poyoBasis from "../../../../../pricing/v1/poyo-basis.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import { klingSetKey } from "../../../shared/gallery/kling-image-set";
 import { createDerivedDraft } from "../../../shared/image-studio/derived";
 import { qwenNegativePromptKey } from "../../../shared/image-studio/qwen-negative-prompt";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
@@ -362,6 +363,72 @@ const edit = {
 		references: [{ kind: "url", url: "https://images.example.com/one" }],
 	},
 };
+
+test.each(["during membership", "after claim"])(
+	"Kling linked elements price expires %s",
+	async (phase) => {
+		const row = queueRowFor({ ...klingSetKey, operation: "reference-image-edit" });
+		if (!row) throw new Error("Missing Kling edit.");
+		const input = {
+			...seedream,
+			operationKey: row.key,
+			draft: {
+				...createDerivedDraft(row, "Maple"),
+				references: ["base", "front", "side"].map((name) => ({
+					kind: "url",
+					url: `https://images.example.com/${name}`,
+				})),
+				elementViews: [2],
+			},
+		};
+		const expiry = Date.parse(poyo.confirmedAt) + pricingMaxAgeMs;
+		let time = expiry - 1;
+		studio.queue = await createSubmissionQueue(
+			db,
+			providerStore(db).credential,
+			jobs,
+			async () => ({ poyo: decodePoyoPricingFeed(poyo), poyoBasis }),
+			() => time,
+			undefined,
+			undefined,
+			{ drafts: { batches, runtime: "runtime" } },
+		);
+		const offered = await image("review", input);
+		expect(offered.quote).toMatchObject({ status: "known", perRequest: "34" });
+		const click = {
+			...input,
+			token: offered.token,
+			acknowledgeD4: true,
+			batch: { ...batch, terms: offered.batch.terms, acceptUploadCost: false },
+		};
+		if (phase === "after claim") {
+			const saved = await image("submit", click);
+			time = expiry;
+			expect(await image("submit", click)).toEqual(saved);
+			expect(posts).toHaveLength(1);
+			return;
+		}
+		const prepare = batches.prepare;
+		batches.prepare = (...args) => {
+			const plan = prepare(...args);
+			queueMicrotask(() => {
+				time = expiry;
+			});
+			return plan;
+		};
+		expect(await image("submit", click, 409)).toMatchObject({
+			error: "stale",
+			review: {
+				quote: { status: "unknown", reason: "expired-feed" },
+				requiresConsent: true,
+				batch: { position: 1 },
+			},
+		});
+		expect(await db.use((tx) => draftMembers(tx, offered.batch.terms.batch))).toEqual([]);
+		expect(await db.use((tx) => tx.all(sql`SELECT id FROM image_job`))).toEqual([]);
+		expect(posts).toHaveLength(0);
+	},
+);
 
 test.each([seedream, edit])(
 	"one reviewed image request joins once regardless of native output count",

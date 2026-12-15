@@ -123,6 +123,8 @@ export type QueueReferences = {
 	readonly max: number;
 	/** The documented maximum, or null when Poyo.ai documents none. */
 	readonly documentedMax: number | null;
+	/** The Kling edit may also send ordered groups of views in kling_elements. */
+	readonly elements?: true;
 	/** Public image links subject to G11c's HTTPS and byte limits. */
 	readonly httpsOnly?: true;
 	/** Maximum local files this provider row accepts in one request. Defaults to Poyo's ten. */

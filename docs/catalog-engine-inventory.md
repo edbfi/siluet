@@ -3,20 +3,20 @@
 Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27, to `31c3c39` on 2026-12-09, to `c7d4ccd` on 2026-12-10 and to `ecfa180` on 2026-12-12, with its OpenAPI specs re-read on 2026-12-14) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
-Expanded keys: 749, of which Poyo.ai 373 (20 verified) and ToAPIs 376 (38 verified). Engine slices hold 497, Phase 3 193 and evidence questions 59. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
+Expanded keys: 749, of which Poyo.ai 373 (21 verified) and ToAPIs 376 (38 verified). Engine slices hold 497, Phase 3 193 and evidence questions 59. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 58, contract-covered 274, pending 322, unsupported 20, unknown 75. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3504 (Poyo.ai 2261, ToAPIs 1243); verified 254, contract-covered 1218, pending 1361, unsupported 0, unknown 671. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 59, contract-covered 273, pending 322, unsupported 20, unknown 75. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3503 (Poyo.ai 2260, ToAPIs 1243); verified 254, contract-covered 1218, pending 1360, unsupported 0, unknown 671. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
-**Tag-blocking count: 628.** It counts operations, not options: Blocking operations (A) 353; untested classes (B) 5; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 140; operations that can queue with output Gallery cannot save yet (D) 130; items a guard catches (E) 0.
+**Tag-blocking count: 632.** It counts operations, not options: Blocking operations (A) 353; untested classes (B) 4; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 145; operations that can queue with output Gallery cannot save yet (D) 130; items a guard catches (E) 0.
 
-Untested classes: Poyo.ai image: elements; Poyo.ai video: reference audio, more than 10 references, frames beside references, elements. Local-file kinds: none.
+Untested classes: Poyo.ai video: reference audio, more than 10 references, frames beside references, elements. Local-file kinds: none.
 
 Listed gaps, which never block: image operations whose docs don't state their output count 36; facts an approved check could not settle, including reviewed pages with no status route 8; single values left out because no bound is documented 6.
 
 **D11 deferral for v0.1.0.** Local single-frame GIF input on ToAPIs image models remains unqualified. [Decision and release note](decisions.md#toapis-image-gif-in-v010)
 <!-- /catalog:coverage -->
 
-Reference counts and Kling elements are counted per key. Each Poyo.ai `reference-image-edit` key has one reference item: a Queue-eligible key only its tail above 10 when its maximum is undocumented (question 11), and none when documented, because G6b offers a documented maximum whole and qualifies more than 10 references on `minimax-h3-image`; any other key its whole range. Ideogram's `reference_image_urls` on the two edit keys is a second-role reference that G6b qualifies on `ideogram-v4.6-edit`. The six Kling image keys have a Phase 3 "character and object elements" item. The `kling_elements` input on the nine Kling video rows has a Phase 3 item on 30 keys, owned by G7. The eight text-to-video keys carry none, because each source limits elements to other modes and G7 narrows them with that quote.
+Reference counts and Kling elements are counted per key. Each Poyo.ai `reference-image-edit` key has one reference item: a Queue-eligible key only its tail above 10 when its maximum is undocumented (question 11), and none when documented, because G6b offers a documented maximum whole and qualifies more than 10 references on `minimax-h3-image`; any other key its whole range. Ideogram's `reference_image_urls` on the two edit keys is a second-role reference that G6b qualifies on `ideogram-v4.6-edit`. Kling Image 4.0 excludes elements on text. Its edit leaves positions 17–31 pending and its series leaves all elements pending. O1 edit and O3 text and edit still hold all elements. The `kling_elements` input on the nine Kling video rows has a Phase 3 item on 30 keys, owned by G7. The eight text-to-video keys carry none, because each source limits elements to other modes and G7 narrows them with that quote.
 
 ## Documented operations
 
@@ -29,7 +29,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G5 | Poyo.ai | `image-translation` | 1 |  |
 | G5 within G13's 20 MP, else a later slice · Q: documented output bound | Poyo.ai | `reference-guided-long-image-generation` | 1 |  |
 | G6 | Poyo.ai | `text-to-image` | 19 | 2 |
-| G6 | Poyo.ai | `reference-image-edit` | 16 | 2 |
+| G6 | Poyo.ai | `reference-image-edit` | 16 | 3 |
 | G6 | Poyo.ai | `image-background-removal` | 1 | 1 |
 | G7 | Poyo.ai | `text-to-video` | 53 | 4 |
 | G8 | Poyo.ai | `first-frame-to-video` | 31 | 1 |

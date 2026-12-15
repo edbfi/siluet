@@ -267,3 +267,110 @@ test("Kling series: a local reference 1 sets the ratio at 2K, uploads once and t
 		expect(traffic()).toBe(before);
 	});
 });
+
+async function link(page: Page, group: string, index: number, url: string) {
+	const field = page.getByRole("group", { name: group, exact: true });
+	await field.getByText("Use a URL", { exact: true }).nth(index).press("Enter");
+	const input = field.getByRole("textbox", { name: /HTTP or HTTPS/ }).last();
+	await input.fill(url);
+	await input.press("Enter");
+}
+
+test("Kling keeps a later element's preview when removing a view from a full element", async ({
+	page,
+}) => {
+	await withSeriesStudio(page, 2, async () => {
+		await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
+		const add = page.getByRole("button", { name: "Add element", exact: true });
+		await link(page, "Reference images", 0, klingSeriesReferences[0]);
+		await add.press("Enter");
+		for (let i = 0; i < 4; i++) await link(page, "@Element1", i, klingSeriesReferences[i + 1]);
+		await add.press("Enter");
+		const buffer = await sharp({
+			create: { width: 640, height: 320, channels: 3, background: "#357" },
+		})
+			.png()
+			.toBuffer();
+		const name = "@Element2 frontal view";
+		await page
+			.getByLabel(name, { exact: true })
+			.setInputFiles({ name: "front.png", mimeType: "image/png", buffer });
+		await link(page, "@Element2", 1, klingSeriesReferences[5]);
+		await page.getByRole("button", { name: "Preview @element2 frontal view" }).press("Enter");
+		const preview = page.getByRole("img", { name, exact: true });
+		await expect(preview).toBeVisible();
+		await page.getByRole("button", { name: "Remove @element1 angle 1" }).press("Enter");
+		await expect(preview).toBeVisible();
+	});
+});
+
+for (const mixed of [false, true])
+	test(`Kling elements with ${mixed ? "mixed files" : "public links"} save once and reopen offline`, async ({
+		page,
+	}) => {
+		test.setTimeout(90000);
+		await withSeriesStudio(page, 2, async ({ origin, posts, uploads, pngs, reopen, traffic }) => {
+			const add = page.getByRole("button", { name: "Add element", exact: true });
+			await expect(add).toHaveCount(0);
+			await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
+			const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
+			await prompt.fill("Show @Element1 in @Image1");
+			const [base, front, side] = klingSeriesReferences;
+			await link(page, "Reference images", 0, base);
+			await add.press("Enter");
+			await link(page, "@Element1", 0, side);
+			if (!mixed) {
+				await add.press("Enter");
+				await page.getByRole("button", { name: "Move element 2 up" }).press("Enter");
+				await expect(page.getByText(/@Element1 needs a frontal view/).first()).toBeVisible();
+				await page.getByRole("button", { name: "Remove element 1" }).press("Enter");
+			}
+
+			if (mixed) {
+				const buffer = await sharp({
+					create: { width: 640, height: 320, channels: 3, background: "#357" },
+				})
+					.png()
+					.toBuffer();
+				await page
+					.getByLabel("@Element1 angle 1", { exact: true })
+					.setInputFiles({ name: "angle.png", mimeType: "image/png", buffer });
+				await expect(page.getByText(/Preparing the attached file/)).toHaveCount(0);
+			} else await link(page, "@Element1", 1, front);
+			await page.getByRole("button", { name: /Move up @element1 angle 1/i }).press("Enter");
+			await expect(prompt).toHaveValue("Show @Element1 in @Image1");
+			await expect(page.getByLabel("Size", { exact: true })).toHaveValue("1:1");
+			await page.getByRole("spinbutton", { name: "Images", exact: true }).fill("2");
+			await page.getByRole("button", { name: "Review request" }).click();
+			await expect(page.getByText("Estimated 66 Poyo.ai credits per request")).toBeVisible();
+			await page.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
+			await page.getByRole("button", { name: "Queue 1 request" }).click();
+			await viewQueuedJob(page);
+			const saved = page.getByRole("link", { name: "Open saved images" });
+			await expect(saved).toBeVisible({ timeout: 30000 });
+			const path = await saved.getAttribute("href");
+			expect(uploads).toHaveLength(Number(mixed));
+			expect(posts).toEqual([
+				{
+					model: "kling-4.0-image",
+					input: {
+						prompt: "Show @Element1 in @Image1",
+						size: "1:1",
+						resolution: "8K",
+						n: 2,
+						enable_sequential: false,
+						image_urls: [base],
+						kling_elements: [{ element_input_urls: [mixed ? hosted : front, side] }],
+					},
+				},
+			]);
+			const job = page.url();
+			await reopen();
+			const before = traffic();
+			await page.goto(job);
+			await expect(page.getByText(/@Element1 frontal view/).first()).toBeVisible();
+			const response = await ownerRequest(page).get(`${origin}${path}/media/1?download=1`);
+			expect(await response.body()).toEqual(pngs[0]);
+			expect(traffic()).toBe(before);
+		});
+	});

@@ -214,7 +214,8 @@ test("the tag-blocking count matches the ledger", () => {
 	// Standard Recraft qualifies the palette and background color classes.
 	// Gemini 3.1 Flash Official text qualifies ToAPIs image numbers.
 	// Gemini Omni Flash qualifies ToAPIs video numbers.
-	expect(shipped).toHaveLength(58);
+	// The Kling edit qualifies image elements.
+	expect(shipped).toHaveLength(59);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -890,6 +891,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// options and its count item leave (−6). T6 queues five more reference keys (−20), and T7 four (−12).
 	expect(uncovered(result.items).pending).toBe(
 		1974 -
+			1 - // Kling elements require an edit.
 			6 - // Two color fields per Recraft raster key.
 			6 -
 			7 -
@@ -1012,6 +1014,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
+			1 - // Exclude Kling elements on text.
 			6 - // Two color fields per Recraft raster key.
 			2 +
 			2 -
@@ -2660,13 +2663,42 @@ test("each reference edit key carries one reference-count item: its tail when el
 	expect(references(result.items, "flux-3-klein", "text-to-image")).toEqual([]);
 });
 
-test("Kling rows carry a P3 elements item on each key, but none on the eight narrowed text keys", () => {
+test("a stale Kling edit price basis reopens the image elements class and its entire range", () => {
+	const changed = rows.map((row) =>
+		row.model === "kling-4.0-image" ? { ...row, basis: "changed" } : row,
+	);
+	const stale = coverage({ rows: changed });
+	expect(stale.tag).toContainEqual(
+		expect.objectContaining({ kind: "B", family: "Poyo.ai image", class: "elements" }),
+	);
+	const edit = stale.items.find(
+		(item) =>
+			item.model === "kling-4.0-image" &&
+			item.operation === "reference-image-edit" &&
+			item.option === "kling_elements",
+	);
+	expect(edit).toBeDefined();
+	expect(edit?.values).toBeUndefined();
+	const key = expandKeys().find(
+		(key) => key.model === "kling-4.0-image" && key.operation === "reference-image-edit",
+	);
+	const kling = changed.find((row) => row.model === key?.model);
+	if (!key || !kling || !edit) throw new Error("Missing Kling edit.");
+	expect(inputObligations(key, kling, edit.slice)).toContainEqual(edit);
+});
+
+test("Kling image elements leave the edit tail, the series and three O keys pending", () => {
 	const all = result.items.filter(
 		(item) => item.option === "elements" || item.option === "kling_elements",
 	);
 	const elements = all.filter(
 		(item) => item.model.endsWith("-image") || item.model.endsWith("-image-edit"),
 	);
+	expect(
+		elements
+			.filter((item) => item.values !== undefined)
+			.map((item) => [item.operation, item.values]),
+	).toEqual([["reference-image-edit", "17–31 positions"]]);
 	const video = all.filter((item) => !elements.includes(item));
 	// Each source limits elements to other modes on text-to-video, so the 8 text keys emit none.
 	expect(video.filter((item) => item.operation === "text-to-video")).toEqual([]);
@@ -2697,13 +2729,6 @@ test("Kling rows carry a P3 elements item on each key, but none on the eight nar
 			reason,
 		]),
 	).toEqual([
-		[
-			"kling-4.0-image",
-			"text-to-image",
-			"kling_elements",
-			"pending",
-			"P3 · character and object elements",
-		],
 		[
 			"kling-4.0-image",
 			"reference-image-edit",
@@ -2930,10 +2955,10 @@ test("the release count increases when either G6b registration is removed", () =
 	// G14c qualifies five text cells (envelope −5).
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1448,
+		pending: 1447,
 		envelope: 235,
 		withoutPath: 746,
-		total: 2429,
+		total: 2428,
 	});
 	// Of 749 keys, 332 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -3041,8 +3066,9 @@ test("the release count increases when either G6b registration is removed", () =
 	// Gemini Official verifies the ToAPIs image number class (B −1).
 	// Gemini Omni Flash and Kling v3 verify the video number class (B −1).
 	// Hailuo qualifies video nested objects. Twelve other keys now count once each in C.
-	expect(result.tagBlocking).toBe(628);
-	expect(result.blocking).toEqual({ A: 353, B: 5, "B-local": 0, C: 140, D: 130, E: 0 });
+	// B loses image elements. C gains the 16-position edit tail, the series and three O keys.
+	expect(result.tagBlocking).toBe(632);
+	expect(result.blocking).toEqual({ A: 353, B: 4, "B-local": 0, C: 145, D: 130, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -3133,9 +3159,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 235,
-		pending: 1453,
+		pending: 1452,
 		withoutPath: 746,
-		total: 2434,
+		total: 2433,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3828,8 +3854,10 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 	});
 
 	test("A: a Blocking operation is one item, and its options add none", () => {
-		// The Kling series queues its whole composer (S9); only elements, a family class, remain.
-		expect(kindsOf("kling-4.0-image", "sequential-image-set")).toEqual([]);
+		// S9 still holds the series combination. The edit has a separate limit.
+		expect(kindsOf("kling-4.0-image", "sequential-image-set")).toEqual(["C"]);
+		expect(kindsOf("kling-4.0-image", "reference-image-edit")).toEqual(["C"]);
+		expect(kindsOf("kling-4.0-image", "text-to-image")).toEqual([]);
 		// Every operation that cannot queue is A, provider-unsupported or a listed gap.
 		const blocked = result.items.filter(
 			(item) =>
@@ -4060,7 +4088,6 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 				.sort(),
 		).toEqual(
 			[
-				"Poyo.ai image: elements",
 				"Poyo.ai video: elements",
 				"Poyo.ai video: frames beside references",
 				// Seedance 2.5's reference mode documents up to 30 images (2026-12-10).
@@ -4555,7 +4582,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 58, contract-covered 274, pending 322, unsupported 20, unknown 75.",
+		"Keys: verified 59, contract-covered 273, pending 322, unsupported 20, unknown 75.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4613,7 +4640,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3504 (Poyo.ai 2261, ToAPIs 1243); verified 254, contract-covered 1218, pending 1361, unsupported 0, unknown 671.",
+		"3503 (Poyo.ai 2260, ToAPIs 1243); verified 254, contract-covered 1218, pending 1360, unsupported 0, unknown 671.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

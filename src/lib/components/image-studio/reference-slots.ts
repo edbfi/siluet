@@ -51,8 +51,9 @@ export function removeReference(state: ReferenceSlots, index: number): number | 
 	state.slots.splice(index, 1);
 	keepEmptySlot(state);
 	const count = state.references.length;
-	// A preview past this group (a guide after the source slots) moves by the group's change in slots.
-	if (state.preview >= before) state.preview += state.slots.length - before;
+	// Guides follow all source slots. Elements follow only filled references, even at the cap.
+	if (!state.draft.elements && state.preview >= before)
+		state.preview += state.slots.length - before;
 	else if (state.preview === index) state.preview = Math.min(index, Math.max(0, count - 1));
 	else if (state.preview > index) state.preview--;
 	return state.slots[index]?.key ?? null;

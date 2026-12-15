@@ -7,10 +7,11 @@ export const seedream55Formats = { values: ["png", "jpeg"], default: "png" } as 
  * `metadata.output_format`. G10a completes this descriptor with the page's other fields.
  * The digest is the SHA-256 of the page's Markdown rendering (`<url>.md`).
  */
+const markdownSha256 = "fe5805e163b2e64116a9965e191eb59ce389980086dd89f973bd6f3c7c903226";
 const source = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation",
 	accessed: "2026-12-09",
-	markdownSha256: "fe5805e163b2e64116a9965e191eb59ce389980086dd89f973bd6f3c7c903226",
+	markdownSha256,
 	models: ["doubao-seedream-5-5"],
 } as const;
 
@@ -27,7 +28,7 @@ export const seedream55Page = {
 // Review the optional Standard mode again when the provider page changes.
 const reviewedStandardDigest: string =
 	"fe5805e163b2e64116a9965e191eb59ce389980086dd89f973bd6f3c7c903226";
-export const standardPromptSupported = seedream55Page.markdownSha256 === reviewedStandardDigest;
+export const standardPromptSupported = markdownSha256 === reviewedStandardDigest;
 
 /**
  * Fields used by coverage and drift. The shipped Seedream 5.5 composer owns the offered

@@ -33,7 +33,7 @@ const klingExamples: Readonly<Record<string, string>> = {
 	"4K 16:9": "5440 × 3072",
 	"8K 1:1": "8192 × 8192",
 };
-export function klingSize(options: Options, references: number, single = false) {
+function klingSize(options: Options, references: number, single = false) {
 	const size = String(options.size ?? "auto");
 	const tier = String(options.resolution ?? "2K");
 	const example = klingExamples[`${tier} ${size}`];
@@ -178,7 +178,7 @@ function countGuidance(row: Row, max: number, originalMiB?: number) {
 type SetGuidance = Partial<ReturnType<typeof countGuidance>> & {
 	readonly setSizes?: Readonly<Record<string, string>>;
 	readonly singleSizes?: Readonly<Record<string, string>>;
-	readonly sizing?: "kling" | "klein";
+	readonly autoWithReferences?: Readonly<Record<string, string>>;
 };
 
 /** Omitted size and a partially typed empty size must not share a preset. */
@@ -195,20 +195,20 @@ export function setGuidance(row: Row, originalMiB?: number): SetGuidance {
 	if (!field) return {};
 	if (!field.max) throw new Error("Missing Images limit.");
 	const counts = countGuidance(row, field.max, originalMiB);
-	if (row.key.provider === "poyo") {
-		if (row.key.model === "kling-4.0-image") return { ...counts, sizing: "kling" };
-		if (row.key.model === "flux-3-klein" || row.key.model === "flux-3-klein-edit")
-			return { ...counts, sizing: "klein" };
-	}
+	const kling = row.key.provider === "poyo" && row.key.model === "kling-4.0-image";
+	const klein =
+		row.key.provider === "poyo" &&
+		(row.key.model === "flux-3-klein" || row.key.model === "flux-3-klein-edit");
+	const singleSizes: Record<string, string> = {};
+	const autoWithReferences: Record<string, string> = {};
 	const sizes = row.fields.find(({ wire }) => wire === "size")?.values;
 	if (!sizes) return counts;
 	// Sets already render canonical pixel sizes. Singles state the chosen preset before Gallery's limit.
 	if (isWanImage(row.key)) {
-		const singleSizes: Record<string, string> = {};
 		for (const size of sizes) {
 			const pixels = canonicalSize(size);
 			if (!pixels) throw new Error("Missing Wan preset dimensions.");
-			singleSizes[sizeKey({ size })] = `Selected size: ${pixels.width} × ${pixels.height}. `;
+			singleSizes[sizeKey({ size })] = `Selected size: ${pixels.width} × ${pixels.height}.`;
 		}
 		return { ...counts, singleSizes };
 	}
@@ -219,12 +219,21 @@ export function setGuidance(row: Row, originalMiB?: number): SetGuidance {
 	for (const size of [undefined, ...sizes]) {
 		for (const value of [undefined, ...(tier?.values ?? [])]) {
 			const options = { size, ...(tier && { [tier.wire]: value }) };
-			const line = preset(row, options);
-			if (line) setSizes[sizeKey(options)] = line;
+			const key = sizeKey(options);
+			if (kling) {
+				setSizes[key] = klingSize(options, 0);
+				if (!size || size === "auto") autoWithReferences[key] = klingSize(options, 1);
+				if (value === "8K") singleSizes[key] = klingSize(options, 0, true);
+			} else {
+				const pixels = klein && kleinSize(options);
+				const line = pixels ? `Expected size of each image: ${pixels}.` : preset(row, options);
+				if (line) setSizes[key] = line;
+			}
 		}
 	}
 	return {
 		...counts,
+		...(kling && { singleSizes, autoWithReferences }),
 		...(Object.keys(setSizes).length && { setSizes }),
 	};
 }
@@ -248,12 +257,13 @@ function kleinSize(options: Options) {
 
 function sizeLine(row: Row, options: Options, references: number, guidance: SetGuidance) {
 	const custom = canonicalSize(options.size);
-	const pixels = custom
-		? `${custom.width} × ${custom.height}`
-		: guidance.sizing === "klein" && kleinSize(options);
-	if (pixels) return `Expected size of each image: ${pixels}.`;
-	if (guidance.sizing === "kling") return klingSize(options, references);
-	return guidance.setSizes?.[sizeKey(options)] ?? selectedSize(row, options);
+	if (custom) return `Expected size of each image: ${custom.width} × ${custom.height}.`;
+	const key = sizeKey(options);
+	return (
+		(references ? guidance.autoWithReferences?.[key] : undefined) ??
+		guidance.setSizes?.[key] ??
+		selectedSize(row, options)
+	);
 }
 
 /** Review names no set outside the field's range or above the shared reference and output cap. */

@@ -1,6 +1,7 @@
 // Image draft validation and option selection shared by the composer and Queue.
 // The server also checks the exact request against its pinned schemas.
 
+import { isKlingImageEdit } from "../gallery/kling-image-set";
 import {
 	combinationApplies,
 	matchesValue,
@@ -36,6 +37,8 @@ import { fileByteLimit, filePlaceholder } from "./file-edit";
 import { colorPreference, parseColor } from "./recraft-colors";
 import {
 	capitalised,
+	type ElementSources,
+	elementSources,
 	localReferenceLimit,
 	parseReferenceUrl,
 	publicReferenceUrlError,
@@ -57,6 +60,8 @@ export type DerivedDraft = {
 	options: Record<string, Json>;
 	/** The ordered references, on a row that sends them. */
 	references?: DerivedReference[];
+	/** Ordered counts partition the trailing reference slots into element views. */
+	elementViews?: readonly number[];
 	/**
 	 * The second-role references (Ideogram's `reference_image_urls`), on a row that takes them.
 	 * Their positions run on from the references'. An empty list is never sent, so a draft may leave
@@ -98,24 +103,27 @@ const plain = (value: unknown): value is Record<string, unknown> =>
 	value !== null &&
 	(Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
 
+const labels: Readonly<Record<string, string>> = {
+	colors: "preferred palette",
+	background_color: "preferred background",
+	n: "images",
+	max_images: "maximum images",
+	text_recognition: "recognize text",
+	[promptOptimizationWire]: "prompt optimization",
+	"metadata.prompt_optimizer": "optimize prompt",
+	"metadata.fast_pretreatment": "speed up prompt optimization",
+	"metadata.aigc_watermark": "add watermark",
+	"metadata.cfg_scale": "prompt adherence",
+	"metadata.topP": "top P",
+	"metadata.systemInstruction": "system instruction",
+	"metadata.personGeneration": "person generation",
+};
 /**
  * A field's wire name as Review and errors say it: `output_format` is "output format", a ToAPIs
  * `metadata.resolution` is "resolution", and the count `n` is "images".
  */
 export function fieldLabel(wire: string) {
-	if (wire === "colors") return "preferred palette";
-	if (wire === "background_color") return "preferred background";
-	if (wire === "n") return "images";
-	if (wire === "max_images") return "maximum images";
-	if (wire === "text_recognition") return "recognize text";
-	if (wire === promptOptimizationWire) return "prompt optimization";
-	if (wire === "metadata.prompt_optimizer") return "optimize prompt";
-	if (wire === "metadata.fast_pretreatment") return "speed up prompt optimization";
-	if (wire === "metadata.aigc_watermark") return "add watermark";
-	if (wire === "metadata.cfg_scale") return "prompt adherence";
-	if (wire === "metadata.topP") return "top P";
-	if (wire === "metadata.systemInstruction") return "system instruction";
-	if (wire === "metadata.personGeneration") return "person generation";
+	if (Object.hasOwn(labels, wire)) return labels[wire];
 	return wire.replace(/^metadata\./, "").replaceAll("_", " ");
 }
 
@@ -181,7 +189,12 @@ type Checked =
  * shows: at most 10 local files across both (S:59), each slot a public URL or a file, and no URL
  * in two slots of either role. With guides, each slot is named by its role.
  */
-function referencesOf(row: ComposerRow, value: unknown, extra: unknown): Checked {
+function referencesOf(
+	row: ComposerRow,
+	value: unknown,
+	extra: unknown,
+	elements?: ElementSources,
+): Checked {
 	const range = row.references as NonNullable<ComposerRow["references"]>;
 	const guides = row.guides;
 	const count = guides
@@ -193,7 +206,11 @@ function referencesOf(row: ComposerRow, value: unknown, extra: unknown): Checked
 			: range.min === 0
 				? `Add at most ${range.max} reference images.`
 				: `Add ${range.min}–${range.max} reference images.`;
-	if (!Array.isArray(value) || value.length < range.min || value.length > range.max)
+	if (
+		!Array.isArray(value) ||
+		value.length < range.min ||
+		(elements?.references ?? value.length) > range.max
+	)
 		return { ok: false, errors: { references: count } };
 	const second = extra === undefined ? [] : extra;
 	if (
@@ -213,7 +230,8 @@ function referencesOf(row: ComposerRow, value: unknown, extra: unknown): Checked
 				references: uploadLimitMessageFor(row.key.provider, files - localLimit, localLimit),
 			},
 		};
-	const sources = guides ? { references: value.length, guides: extras.length } : undefined;
+	const sources =
+		elements ?? (guides ? { references: value.length, guides: extras.length } : undefined);
 	const group = (position: number) => (position > value.length ? "guides" : "references");
 	const checked: DerivedReference[] = [];
 	const seen = new Map<string, number>();
@@ -236,7 +254,7 @@ function referencesOf(row: ComposerRow, value: unknown, extra: unknown): Checked
 		)
 			return invalid;
 		const parsed = parseReferenceUrl(reference.url);
-		if (!parsed || parsed.hostname === placeholderHost) return invalid;
+		if (!parsed || parsed.hostname.replace(/\.$/, "") === placeholderHost) return invalid;
 		const first = seen.get(parsed.url);
 		if (first !== undefined)
 			return {
@@ -309,6 +327,7 @@ export function validateImageDraft(
 		...keys,
 		...(unreferenced ? ["references"] : []),
 		...(row.guides ? ["guides"] : []),
+		...(row.references?.elements && isKlingImageEdit(row.key) ? ["elementViews"] : []),
 	];
 	if (
 		!plain(value) ||
@@ -341,8 +360,26 @@ export function validateImageDraft(
 		errors.prompt = `Use ${min.toLocaleString("en-US")}–${max.toLocaleString("en-US")} characters for this model.`;
 	let references: DerivedReference[] | undefined;
 	let guides: DerivedReference[] | undefined;
+	const elements = elementSources(
+		Array.isArray(value.references) ? value.references.length : 0,
+		value.elementViews,
+	);
+	if (Object.hasOwn(value, "elementViews") && !elements) {
+		const at = Array.isArray(value.elementViews)
+			? value.elementViews.findIndex((n) => n < 2 || n > 4)
+			: -1;
+		return {
+			ok: false,
+			errors: {
+				references:
+					at < 0
+						? "Add @Image1 and check the image, element and position limits."
+						: `@Element${at + 1} needs a frontal view and 1–3 other angles.`,
+			},
+		};
+	}
 	if (row.references && (!unreferenced || Object.hasOwn(value, "references"))) {
-		const checked = referencesOf(row, value.references, value.guides);
+		const checked = referencesOf(row, value.references, value.guides, elements);
 		if (checked.ok) ({ references, guides } = checked);
 		else Object.assign(errors, checked.errors);
 	}
@@ -407,6 +444,7 @@ export function validateImageDraft(
 			prompt,
 			options: chosen,
 			...(references && { references }),
+			...(elements && { elementViews: elements.elementViews }),
 			...(guides && { guides }),
 		},
 	};

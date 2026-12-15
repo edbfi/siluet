@@ -45,7 +45,7 @@ export function resolveImage(
 		// Second-role rows bind their counts even with zero guides.
 		sources: row.guides
 			? { references: live.draft.references?.length ?? 0, guides: live.draft.guides?.length ?? 0 }
-			: undefined,
+			: resolved.sources,
 	};
 }
 

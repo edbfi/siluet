@@ -14,7 +14,7 @@ import { manyReferencesReason, policies, policyFor } from "./policy";
  * The obligations of one key's media inputs that the full contract documents (spec, "Option
  * obligations"). A reference edit counts its references once: a covered key only its tail above
  * Siluet's cap (undocumented: question 11; documented above 10: G6b), and any other key its whole
- * range, pending with its key's reasons. Kling image elements are a Phase 3 item on every key.
+ * range, pending with its key's reasons. Kling 4.0 edits cover the first 16 positions.
  */
 export function inputObligations(
 	key: Key & { verified: boolean },
@@ -24,7 +24,7 @@ export function inputObligations(
 	classes?: readonly string[],
 ): CoverageItem[] {
 	const policy = policyFor(key.provider, policies);
-	const qualified = classes ?? policy.imageClasses();
+	const qualified = classes ?? policy.imageClasses([row]);
 	const items: CoverageItem[] = [];
 	const actionField = poyoActionFields(key, slice);
 	if (actionField) {
@@ -86,6 +86,16 @@ export function inputObligations(
 	for (const input of row.inputs.filter(
 		(name) => /^(kling_)?elements$/.test(name) && !excluded.has(name),
 	))
-		items.push({ ...key, slice, option: input, state: "pending", reason: elementsFamily });
+		items.push({
+			...key,
+			slice,
+			option: input,
+			state: "pending",
+			reason: elementsFamily,
+			...(key.model === "kling-4.0-image" &&
+				key.operation === "reference-image-edit" &&
+				covered &&
+				qualified.includes("elements") && { values: "17–31 positions" }),
+		});
 	return items;
 }

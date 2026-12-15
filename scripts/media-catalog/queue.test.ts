@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { klingElementEvidence } from "../../src/lib/server/providers/poyo/catalog/image/kling";
 import { translator } from "../../src/lib/server/providers/poyo/catalog/image/translator";
 import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
+import { isKlingImageEdit } from "../../src/lib/shared/gallery/kling-image-set";
 import { slotPlaceholder } from "../../src/lib/shared/image-studio/file-edit";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { imageCountFor, imagesField } from "../../src/lib/shared/media-catalog/image-counts";
@@ -33,7 +35,9 @@ import {
 	shippedImageRowsOf,
 } from "./queue";
 import { priceBinding, rowSchemas } from "./queue-build";
+import pageReviews from "./sources/page-reviews.json";
 import catalog from "./sources/poyo-ecfa180.json";
+import openapi from "./sources/poyo-openapi-2026-12-14.json";
 import record from "./sources/sources.json";
 
 const rows = deriveRows();
@@ -607,6 +611,52 @@ test("Kling Image 4.0 edits bind the series' file limits to both schemas and sti
 		expect(queueRow({ ...kling, [source]: "0".repeat(64) }, edit)).toBe(
 			"Kling image edit evidence changed",
 		);
+	const [held] = pickerRows([{ ...kling, catalog: "0".repeat(64) }]);
+	expect(held.queue).not.toContain(edit);
+	expect(held.reason).toContain("Kling Image 4.0");
+});
+
+test("an unrelated catalog re-pin preserves the Kling edit, its contract and picker entry", () => {
+	const kling = rows.find((entry) => entry.model === "kling-4.0-image") as DerivedRow;
+	const before = pickerRows([kling]);
+	const current = queueRow(kling, edit);
+	if (typeof current === "string") throw new Error(current);
+	const original = record.catalog.upstreamSha256;
+	try {
+		record.catalog.upstreamSha256 = "0".repeat(64);
+		expect(queueRow(kling, edit)).toEqual(current);
+		expect(pickerRows([kling])).toEqual(before);
+	} finally {
+		record.catalog.upstreamSha256 = original;
+	}
+});
+
+test("Kling edit keeps ordinary references when element billing or source evidence changes", () => {
+	const kling = rows.find((entry) => entry.model === "kling-4.0-image") as DerivedRow;
+	const current = row(kling.model, edit);
+	expect(current?.references?.elements).toBeTrue();
+	const check = (changed: DerivedRow) => {
+		const next = queueRow(changed, edit);
+		if (typeof next === "string") throw new Error(next);
+		expect(next.references).toMatchObject({ min: 1, max: 10 });
+		expect(next.references?.elements).toBeUndefined();
+		expect(next.contract).not.toBe(current?.contract);
+		expect(pickerRows([changed])[0].queue).toContain(edit);
+	};
+	check({ ...kling, basis: "changed" });
+	check({ ...kling, spec: "/unreviewed.json" });
+	const api = openapi.manifest.find((entry) => entry.path === kling.spec);
+	const manual = pageReviews.pages.find((page) => page.url.endsWith("/kling-4-0-image.md"));
+	for (const source of [api, manual]) {
+		if (!source?.sha256) throw new Error("Missing Kling evidence.");
+		const original = source.sha256;
+		try {
+			source.sha256 = "0".repeat(64);
+			check(kling);
+		} finally {
+			source.sha256 = original;
+		}
+	}
 });
 
 test("each row carries its prompt limits, formats, combinations, rate key and contract digest", () => {
@@ -633,7 +683,11 @@ test("each row carries its prompt limits, formats, combinations, rate key and co
 		expect(contract).toBe(
 			sha256(
 				canonicalJson(
-					entry.key.operation === translator.operation ? { contract: rest, translator } : rest,
+					entry.key.operation === translator.operation
+						? { contract: rest, translator }
+						: isKlingImageEdit(entry.key)
+							? { contract: rest, klingElementEvidence }
+							: rest,
 				),
 			),
 		);

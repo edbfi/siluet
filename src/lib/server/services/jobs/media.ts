@@ -110,7 +110,8 @@ export function jobMedia(job: ImageJob, slots: readonly FileSlotSummary[]) {
 	const roles = job.file_phase ? frames : undefined;
 	const sources: SlotSources | FrameSources | undefined = roles
 		? { frames: roles }
-		: job.file_phase
+		: job.file_phase ||
+				(!video && job.model === "kling-4.0-image" && job.operation === "reference-image-edit")
 			? contractSources(job.contract, job.file_references)
 			: undefined;
 	// One upload fills every frame its file fills, so its slot names them all.
@@ -146,6 +147,13 @@ export function jobMedia(job: ImageJob, slots: readonly FileSlotSummary[]) {
 	const mediaCounts = video ? contractMediaCounts(job.contract) : undefined;
 
 	const labels = {
+		...(sources &&
+			"elementViews" in sources && {
+				references: Array.from(
+					{ length: sources.references + sources.elementViews.reduce((sum, n) => sum + n, 0) },
+					(_, index) => slotLabel(index + 1, sources),
+				),
+			}),
 		...(frames && {
 			frames: frames.map((role) => poyoFrameLabels[role]),
 		}),

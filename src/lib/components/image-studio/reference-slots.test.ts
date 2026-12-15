@@ -102,6 +102,17 @@ test("source and guide slots draw from one identity counter, so no two share a k
 	expect(guide.references).toHaveLength(1);
 });
 
+test("a later element follows filled views even when a full group regains an empty slot", () => {
+	const state = slotsOf(4);
+	state.draft.elements = [{ key: 1, slots: state.slots, views: state.references }];
+	for (const name of ["front", "left", "right", "back"])
+		setReference(state, state.references.length, url(name));
+	state.preview = 4;
+	removeReference(state, 1);
+	expect(state.slots).toHaveLength(4);
+	expect(state.preview).toBe(3);
+});
+
 test("removing the source image keeps a previewed guide when the group keeps its slot count", () => {
 	// A source group of one keeps its empty slot, so a guide previewed after it stays put.
 	const slots = slotsOf(1);

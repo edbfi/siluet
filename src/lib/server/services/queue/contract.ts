@@ -9,11 +9,17 @@ import {
 	sameSetSave,
 	setBounds,
 } from "../../../shared/gallery/image-set";
-import { isKlingSet, klingSeriesSave } from "../../../shared/gallery/kling-image-set";
+import {
+	isKlingImageEdit,
+	isKlingSet,
+	klingSeriesSave,
+} from "../../../shared/gallery/kling-image-set";
 import { profileNameOf } from "../../../shared/gallery/limits";
 import type { ImageTemplate } from "../../../shared/image-studio/derived-request";
 import { poyoImageUrl } from "../../../shared/image-studio/poyo-derived";
 import {
+	elementLabel,
+	elementSources,
 	referenceCap,
 	type SlotSources,
 	validSources,
@@ -105,7 +111,15 @@ export function imageJobTerms(
 	sentFormat: string | undefined,
 	sources?: SlotSources,
 	images = 1,
+	total?: number,
 ) {
+	const elements = sources && "elementViews" in sources ? sources : undefined;
+	if (
+		elements &&
+		(!isKlingImageEdit(operationKey) ||
+			elementSources(total ?? 0, elements.elementViews)?.references !== elements.references)
+	)
+		throw new Error("Element positions do not match the reviewed edit.");
 	const configured = contractsFor(operationKey.provider)?.image;
 	if (!configured) throw new Error("Unknown image provider.");
 	const { revision, adapter, statusRoute } = configured;
@@ -129,7 +143,15 @@ export function imageJobTerms(
 					: "none",
 		},
 		formats: { sent: sentFormat ?? null, expected },
-		...(sources && { sources: { references: sources.references, guides: sources.guides } }),
+		...(elements
+			? {
+					references: total,
+					sources: { references: elements.references, elementViews: elements.elementViews },
+				}
+			: sources &&
+				"guides" in sources && {
+					sources: { references: sources.references, guides: sources.guides },
+				}),
 		...(save && { save }),
 	};
 }
@@ -141,16 +163,44 @@ export function imageJobContract(...args: Parameters<typeof imageJobTerms>) {
 /**
  * The role counts a stored contract holds, or undefined, never throwing, for a NULL or unreadable
  * contract, a missing or malformed value, or counts that do not sum to the job's `total`
- * references (`image_job.file_references`). Jobs then names slots by position.
+ * references. File jobs also check image_job.file_references. Link-only edits use the total
+ * from the signed draft at claim. Jobs falls back to positions for unreadable counts.
  */
 export function contractSources(contract: string | null, total: number | null) {
 	if (contract === null) return undefined;
 	try {
-		const sources = validSources((JSON.parse(contract) as { sources?: unknown } | null)?.sources);
+		const stored = JSON.parse(contract) as StoredContract;
+		if (stored.sources && "elementViews" in stored.sources) {
+			const { operationKey: key, references } = stored;
+			if (
+				stored.v !== 1 ||
+				stored.adapter !== contracts.poyo.image.adapter ||
+				!key ||
+				Object.keys(key).length !== 4 ||
+				!isKlingImageEdit(key as OperationKey) ||
+				typeof references !== "number" ||
+				(total !== null && total !== references) ||
+				Object.keys(stored.sources).length !== 2
+			)
+				return undefined;
+			const roles = elementSources(references, stored.sources.elementViews);
+			return roles && roles.references === stored.sources.references ? roles : undefined;
+		}
+		const sources = validSources(stored.sources);
 		return sources && sources.references + sources.guides === total ? sources : undefined;
 	} catch {
 		return undefined;
 	}
+}
+
+/** Only a validated element contract names image roles on an upload. */
+export function uploadRole(
+	contract: string | null | undefined,
+	position: number,
+	total: number | null = null,
+): { role: string } | Record<string, never> {
+	const role = contract && elementLabel(position, contractSources(contract, total));
+	return role ? { role } : {};
 }
 
 /** The v1 envelope shared by ordinary and scoped video claims. */
@@ -500,6 +550,7 @@ export function contractReferenceUploads(
 }
 
 type StoredContract = {
+	sources?: Record<string, unknown>;
 	v?: unknown;
 	adapter?: unknown;
 	operationKey?: Partial<OperationKey>;
@@ -519,7 +570,7 @@ type StoredContract = {
 	submitObjects?: unknown;
 	container?: unknown;
 };
-type JobOperation = { model: string; operation: string | null };
+type JobOperation = { model: string; operation: string | null; file_references?: number | null };
 
 type SetKey = { provider?: string; model?: string; route?: string; operation?: string | null };
 
@@ -723,6 +774,21 @@ export function contractReader(
 	try {
 		const parsed = JSON.parse(contract) as StoredContract;
 		if (parsed.v !== 1) return "held";
+		if (
+			(parsed.sources && "elementViews" in parsed.sources) ||
+			(media === "image" && parsed.references !== undefined)
+		) {
+			const roles = contractSources(contract, job?.file_references ?? null);
+			if (
+				media !== "image" ||
+				provider !== "poyo" ||
+				job?.model !== parsed.operationKey?.model ||
+				job?.operation !== parsed.operationKey?.operation ||
+				!roles ||
+				!("elementViews" in roles)
+			)
+				return "held";
+		}
 		if (provider === "toapis" && media === "video")
 			return matchesToapisVideo(parsed, job) ? "current" : "held";
 		if (

@@ -47,7 +47,51 @@ export function uploadLimitMessageFor(provider: "poyo" | "toapis", replace: numb
  * images in `image_urls`, then the guides (Ideogram's `reference_image_urls`). Positions run over
  * both, 1…references for the sources, then the guides.
  */
-export type SlotSources = { readonly references: number; readonly guides: number };
+type GuidedSources = { readonly references: number; readonly guides: number };
+export type ElementSources = {
+	readonly references: number;
+	readonly elementViews: readonly number[];
+};
+export type SlotSources = GuidedSources | ElementSources;
+
+/** The last slots are grouped views. The remaining prefix is the ordinary image list. */
+export function elementSources(total: number, views: unknown): ElementSources | undefined {
+	if (
+		!Number.isSafeInteger(total) ||
+		total > maxReferenceSlots ||
+		!Array.isArray(views) ||
+		!views.length ||
+		views.length > 7
+	)
+		return;
+	let references = total;
+	for (const n of views) {
+		if (!Number.isInteger(n) || n < 2 || n > 4) return;
+		references -= n;
+	}
+	if (references >= 1 && references + views.length <= 10)
+		return { references, elementViews: views };
+}
+
+export function elementLabel(position: number, value: unknown) {
+	if (
+		!value ||
+		typeof value !== "object" ||
+		!("elementViews" in value) ||
+		!("references" in value) ||
+		!Array.isArray(value.elementViews) ||
+		!Number.isInteger(position) ||
+		position < 1
+	)
+		return;
+	let index = position - Number(value.references);
+	if (index <= 0) return `@Image${position}`;
+	for (const [i, n] of value.elementViews.entries()) {
+		if (index <= n)
+			return `@Element${i + 1} ${index === 1 ? "frontal view" : `angle ${index - 1}`}`;
+		index -= n;
+	}
+}
 
 /** A frame request's slots by role (G8c): position k is `frames[k - 1]`. */
 export type FrameSources = { readonly frames: readonly ("start" | "end")[] };
@@ -71,7 +115,7 @@ export const maxGuides = 4;
 const count = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
 
 /** A well-formed `SlotSources`, or undefined for anything else. Never throws. */
-export function validSources(value: unknown): SlotSources | undefined {
+export function validSources(value: unknown): GuidedSources | undefined {
 	if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
 	const { references, guides } = value as Record<string, unknown>;
 	if (!count(references) || !count(guides)) return undefined;
@@ -85,6 +129,8 @@ export function validSources(value: unknown): SlotSources | undefined {
  * reads today ("reference 3", or "reference image 3" in the composer).
  */
 export function slotLabel(position: number, sources?: unknown, unsourced = "reference") {
+	const label = elementLabel(position, sources);
+	if (label) return label;
 	const frames = validFrames(sources);
 	if (frames && Number.isSafeInteger(position) && position >= 1 && position <= frames.length)
 		return frameNames[frames[position - 1]];
@@ -112,6 +158,8 @@ export function labelList(
 ) {
 	const roles = validSources(sources);
 	const sorted = [...positions].sort((a, b) => a - b);
+	if (sorted.length && elementLabel(sorted[0], sources))
+		return joined(sorted.map((p) => slotLabel(p, sources, unsourced)));
 	const plain = () =>
 		sorted.length === 1 ? `${unsourced} ${sorted[0]}` : `${unsourced}s ${joined(sorted)}`;
 	// A frame request names each frame by role: "starting frame and ending frame".

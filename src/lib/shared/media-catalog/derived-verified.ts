@@ -59,6 +59,11 @@ const imageVerification = {
 		profile: "poyo-seedream-positioned-layers",
 		evidence: { d4: "declared" },
 	},
+	klingElements: {
+		classOptionsOnly: true,
+		profile: "poyo-kling-image-elements",
+		evidence: { d4: "closed-absent", closedBy: "both" },
+	},
 	klingSet: {
 		profile: "poyo-kling-ordered-image-set",
 		evidence: { d4: "closed-absent", closedBy: "both" },

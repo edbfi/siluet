@@ -716,7 +716,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		{
 			url: `${image}/kling-4-0-image.md`,
 			sha256: "7231163a89a4e449de52dcb3230b5d4de7b9f205d901d58a25ce7d5a8c87fbe7",
-			note: "rule constraints: kling-4.0-image resolution",
+			note: "rule constraints: kling-4.0-image kling_elements, kling-4.0-image resolution",
 		},
 		// G8: H3 Max's and H3 Max Turbo's image modes, which follow the starting frame (T4, T5).
 		{
@@ -1457,12 +1457,14 @@ test("drift watches kling-4.0-image's page, whose 8K output quotes are recorded 
 	const url = "https://docs.poyo.ai/api-manual/image-series/kling-4-0-image.md";
 	const page = committedBaseline().pages.find((candidate) => candidate.url === url);
 	expect(page?.sha256).toBe("7231163a89a4e449de52dcb3230b5d4de7b9f205d901d58a25ce7d5a8c87fbe7");
-	expect(page?.note).toBe("rule constraints: kling-4.0-image resolution");
+	expect(page?.note).toBe(
+		"rule constraints: kling-4.0-image kling_elements, kling-4.0-image resolution",
+	);
 	const changed = drift(committedBaseline(), (path) =>
 		path === mirrorPath(url) ? "changed page" : undefined,
 	);
 	expect(changed.findings.find((finding) => finding.subject === url)?.detail).toContain(
-		"rule constraints: kling-4.0-image resolution",
+		"rule constraints: kling-4.0-image kling_elements, kling-4.0-image resolution",
 	);
 });
 

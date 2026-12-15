@@ -115,7 +115,11 @@ export function createDraftLine(
 		} = member;
 		slots.add(provider);
 		try {
-			const sink = copyRecorder(record, { id: job, provider, model, operation }, key);
+			const sink = copyRecorder(
+				record,
+				{ id: job, provider, model, operation, contract: member.draft.contract },
+				key,
+			);
 			const send = createDraftSender(db, owner, dispatch, batches, {
 				...options,
 				signal,

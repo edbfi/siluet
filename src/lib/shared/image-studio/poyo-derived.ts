@@ -3,6 +3,7 @@ import type { ComposerRow } from "../media-catalog/queue-row";
 import type { DerivedDraft } from "./derived";
 import { slotPlaceholder } from "./file-edit";
 import { colorInput } from "./recraft-colors";
+import { elementSources } from "./references";
 
 export const poyoImageUrl = "https://api.poyo.ai/api/generate/submit";
 
@@ -11,6 +12,7 @@ type DerivedInput = {
 	prompt?: string;
 	image_urls?: string[];
 	reference_image_urls?: string[];
+	kling_elements?: { element_input_urls: string[] }[];
 } & DerivedDraft["options"];
 
 /**
@@ -38,7 +40,14 @@ export function buildPoyoDerivedTemplate(row: ComposerRow, draft: DerivedDraft) 
 	const references = draft.references?.map((reference, index) =>
 		reference.kind === "url" ? reference.url : slotPlaceholder(index + 1),
 	);
-	const offset = references?.length ?? 0;
+	const roles = elementSources(references?.length ?? 0, draft.elementViews);
+	const offset = roles?.references ?? references?.length ?? 0;
+	let next = offset;
+	const elements = roles?.elementViews.map((n) => {
+		const start = next;
+		next += n;
+		return { element_input_urls: references?.slice(start, next) };
+	});
 	const guides = draft.guides?.map((reference, index) =>
 		reference.kind === "url" ? reference.url : slotPlaceholder(offset + index + 1),
 	);
@@ -52,7 +61,8 @@ export function buildPoyoDerivedTemplate(row: ComposerRow, draft: DerivedDraft) 
 				...options,
 				...row.fixed,
 				// A series without references leaves `image_urls` out: text-to-image mode.
-				...(references?.length && { image_urls: references }),
+				...(references?.length && { image_urls: references.slice(0, offset) }),
+				...(elements && { kling_elements: elements }),
 				...(guides?.length && { reference_image_urls: guides }),
 				...(count !== null && count !== undefined && { n: count }),
 				// A closed-absent row omits the field after its acknowledgement (spec, D4).

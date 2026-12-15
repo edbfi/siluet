@@ -100,7 +100,7 @@ test("Kling Image 4.0 edit Images: 1–9 at 8K, the reference charged once, 3 of
 		await size.selectOption("1:1");
 		// A prepared second image must satisfy the same limits as the linked first image.
 		await page
-			.getByLabel("Reference image 2", { exact: true })
+			.getByLabel("Reference image 2 · @Image2", { exact: true })
 			.setInputFiles(await markedFile("jpeg"));
 		await expect(
 			page.getByText("Reference 2 has a side under 300 pixels. Choose another image."),

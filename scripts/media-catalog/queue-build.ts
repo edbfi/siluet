@@ -1,3 +1,8 @@
+import {
+	klingElementEvidence,
+	klingSchema as klingImageSchema,
+} from "../../src/lib/server/providers/poyo/catalog/image/kling";
+
 // One derived row's Queue row for one operation, or the first static Queue condition it fails.
 // The queue projections and the verified options share it; it imports no deriver at runtime, so
 // the deriver's own imports stay acyclic.
@@ -115,8 +120,7 @@ type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export const imagePromptEnvelope = 5000;
 
 const route = "POST /api/generate/submit";
-// The two pinned Kling input schemas in SPEC-kling-ordered-image-set.md.
-const klingImageSchema = "245cf06e3d0ac84782f58c351d3dbacdc23ea132d3c6944f9069df8b24d5d42c";
+
 /**
  * Edit and series reference bounds, `kling-4-0-image.md:49` (7231163a…, re-read 2026-12-11): "Each
  * image can be up to 30 MB, at least 300 pixels wide and high, with an aspect ratio (width / height)
@@ -781,6 +785,21 @@ function buildQueueRow(
 		return orderedSet
 			? "no evidence of the qualified PNG series"
 			: "Kling image edit evidence changed";
+	// The catalog basis hashes this model's billing and input schema. Unrelated entries
+	// cannot revoke it. An element-only hold leaves the ordinary edit available.
+	const elements =
+		klingEdit &&
+		qualifiedClasses().includes("elements") &&
+		row.inputs.includes("kling_elements") &&
+		row.basis === klingElementEvidence.basis &&
+		row.spec === klingElementEvidence.spec &&
+		openapi.manifest.some(
+			(entry) => entry.path === row.spec && entry.sha256 === klingElementEvidence.openapi,
+		) &&
+		pageReviews.pages.some(
+			(page) =>
+				page.url === klingElementEvidence.manualUrl && page.sha256 === klingElementEvidence.manual,
+		);
 	if (row.pending.length) return row.pending[0];
 	const own = row.operationPending?.[operation];
 	if (own?.length) return own[0];
@@ -806,7 +825,12 @@ function buildQueueRow(
 	const sentReferences = text || slots ? undefined : row.references;
 	const references =
 		sentReferences && (orderedSet || klingEdit)
-			? { ...sentReferences, min: orderedSet ? 0 : sentReferences.min, file: klingReferenceFile }
+			? {
+					...sentReferences,
+					min: orderedSet ? 0 : sentReferences.min,
+					file: klingReferenceFile,
+					...(elements && { elements: true as const }),
+				}
 			: sentReferences;
 	if (!text && !slots && !references) return "no reference input";
 	// A second-role input, where a reviewed role note binds it, follows the references (G6b).
@@ -1050,11 +1074,13 @@ function buildQueueRow(
 					? { contract, happyWanEvidence }
 					: kling
 						? { contract, evidence: klingEvidenceFor(operation) }
-						: translating
-							? { contract, translator }
-							: evidence
-								? { contract, evidence }
-								: contract,
+						: elements
+							? { contract, klingElementEvidence }
+							: translating
+								? { contract, translator }
+								: evidence
+									? { contract, evidence }
+									: contract,
 			),
 		),
 	};

@@ -118,6 +118,8 @@ type DraftFields = { draft: string | null; member: number | null; multiple: numb
 type ActiveRow = Job &
 	DraftFields &
 	DispatchFields & {
+		contract: string | null;
+		file_references: number | null;
 		phase: FilePhase | null;
 		progress: number | null;
 		requests: number | null;
@@ -218,9 +220,13 @@ export async function activityRows(
     ROW_NUMBER() OVER (PARTITION BY g.group_id ORDER BY g.state IN ('rejected','unknown'),g.member) AS ordinal
    FROM grouped g JOIN groups ON groups.group_id=g.group_id
    LEFT JOIN image_batch b ON b.id=g.batch_id
-  ) SELECT visible.*,EXISTS(SELECT 1 FROM draft_member m WHERE m.batch_id=visible.draft AND m.position=2) AS multiple
-   FROM visible WHERE draft IS NULL OR ordinal<=${limit}
-   ORDER BY started,group_id,CASE WHEN draft IS NOT NULL THEN ordinal END,slot,attempt,id`);
+  ) SELECT visible.*,
+   j.contract,j.file_references,
+   EXISTS(SELECT 1 FROM draft_member m WHERE m.batch_id=visible.draft AND m.position=2) AS multiple
+   FROM visible LEFT JOIN image_job j ON j.id=visible.id AND visible.phase IS NOT NULL
+    AND visible.model='kling-4.0-image' AND visible.operation='reference-image-edit'
+   WHERE visible.draft IS NULL OR visible.ordinal<=${limit}
+   ORDER BY visible.started,visible.group_id,CASE WHEN visible.draft IS NOT NULL THEN visible.ordinal END,visible.slot,visible.attempt,visible.id`);
 		const drafts = items.filter((item) => item.draft && item.phase);
 		const line =
 			drafts.length || items.some(({ phase }) => phase === "waiting") ? await uploadLine(db) : null;

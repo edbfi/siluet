@@ -3,7 +3,7 @@ import { layerOperation } from "../gallery/positioned-layers";
 // admission", "Gallery size limits" and condition 5). Review shows each part, and the Review
 // terms bind them, so a change to any of them makes an unclaimed Review stale.
 
-import { isKlingSet } from "../gallery/kling-image-set";
+import { isKlingImageEdit, isKlingSet } from "../gallery/kling-image-set";
 import {
 	galleryMegapixels,
 	largeStatedPixels,
@@ -28,7 +28,7 @@ import {
 	secondRoleClass,
 	toapisAccessNote,
 } from "../media-catalog/review-evidence";
-import { klingSize, setGuidance, setLines, sizeKey } from "./set-review";
+import { setGuidance, setLines, sizeKey } from "./set-review";
 
 /** A row as Review reads it: an image row ships without its contract digest. */
 export type ReviewedRow = Omit<ReadQueueRow, "contract">;
@@ -99,6 +99,10 @@ function verifiedSentence(row: GuidanceRow, schemaSentence: string, localGif: bo
 	);
 	if (!classes.length) return null;
 	// An input class names what it qualifies itself; an option class reads "… options".
+	if (isKlingImageEdit(row.key))
+		return row.references?.elements
+			? `Kling Image 4.0 edits with elements were verified offline on Poyo.ai. ${schemaSentence}`
+			: null;
 	const inputs = new Set<string>([
 		manyReferencesClass,
 		secondRoleClass,
@@ -245,6 +249,10 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 		? referenceFileStatements(row.references.file, toapis ? "ToAPIs" : "Poyo.ai")
 		: undefined;
 	const priceNotes = toapis ? toapisPriceScope(row.key.model) : [];
+	if (row.references?.elements)
+		priceNotes.push(
+			"Poyo.ai expects PNG output. Each ordinary image and each element adds one credit per request, regardless of the number of views.",
+		);
 	const translation = row.key.operation === "image-translation";
 	const muse = toapis && row.key.model === "muse-image";
 	if (muse)
@@ -309,6 +317,9 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 				order: translation ? "" : orderSentence(row.references, row.key.provider),
 				limit:
 					referenceLimitSentence(row.references, row.key.provider) +
+					(row.references.elements
+						? " Use @Image1 and @Element1 in the prompt to identify a reference or a character or object. Check the tags after moving or removing images. Siluet leaves your prompt unchanged. Each element counts as one toward the 10. Use up to 7 elements with 2–4 views each, frontal view first. Up to 16 positions in total, including at most 10 local files. Poyo.ai uploads are publicly accessible and deleted after 72 hours."
+						: "") +
 					(muse ? " ToAPIs lists no file limits specific to Muse." : "") +
 					(translation ? ` ${translationInput}` : ""),
 			},
@@ -506,12 +517,9 @@ export function draftWording(
 	const withCount = withImages(row, options, guidance.imageCount);
 	const { images, estimate } = setLines(row, withCount, references, guidance);
 	// A single Kling image uses the same 8K profile as its independent set (G13b).
-	const singleSize =
-		withCount.n !== 1
-			? ""
-			: guidance.sizing === "kling" && options.resolution === "8K"
-				? `${klingSize(options, references, true)} `
-				: (guidance.singleSizes?.[sizeKey(options)] ?? "");
+	const key = sizeKey(options);
+	const size = withCount.n === 1 && guidance.singleSizes?.[key];
+	const singleSize = size ? `${(references && guidance.autoWithReferences?.[key]) || size} ` : "";
 	if (estimate) priceNotes.push(estimate);
 	if (guidance.depositNote) priceNotes.push(guidance.depositNote);
 	const grounding = options["metadata.grounding"];
@@ -562,6 +570,7 @@ type Options = Readonly<Record<string, unknown>>;
 
 /** The Nano Banana 3 guides specify RGBA PNG for a sent transparent background. */
 export function statedOutput(row: ReviewedRow, wire: Options) {
+	if (isKlingImageEdit(row.key)) return "png";
 	const { provider, model, route, operation } = row.key;
 	if (
 		provider === "toapis" &&

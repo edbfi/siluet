@@ -254,10 +254,12 @@ export function draftLineMembers(tx: Pick<Tx, "all">, owner: string) {
 }
 
 /** The reserver can have left and released its place before the final cancellation. */
-export function draftReserver(tx: Pick<Tx, "get">, key: CopyKey) {
-	return tx.get<FileLineJob>(sql`SELECT j.id,j.provider,j.model,j.operation
+export async function draftReserver(tx: Pick<Tx, "get">, key: CopyKey) {
+	const job = await tx.get<FileLineJob>(sql`SELECT j.id,j.provider,j.model,j.operation,j.contract
 		FROM draft_copy c JOIN image_job j ON j.id=c.reserved_by
 		WHERE c.batch_id=${key.batch} AND c.file=${key.file} AND c.copy=${key.copy}`);
+	if (job && !job.contract) delete job.contract;
+	return job;
 }
 
 export function draftStarted(tx: Pick<Tx, "get">, owner: string, job: string) {

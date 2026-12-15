@@ -277,6 +277,12 @@
 			"queue": "one reviewed request with a balance-checked Poyo key, one upload per local file, zero retries",
 			"optionCoverage": "partial"
 		},
+		"poyo-kling-image-elements": {
+			"addedSinceBaseline": true,
+			"review": "Kling Image 4.0 independent edits with up to seven elements, 2–4 views each. 1–10 ordinary images and at most ten images and elements combined. 16 positions including at most ten local files. Acknowledge provider-fixed filtering and any unknown price.",
+			"queue": "One reviewed edit with a balance-verified key, uploads in position order, no model retry. Positions 17–31 and series elements remain held.",
+			"optionCoverage": "partial"
+		},
 		"ideogram-v4.6-edit-references": {
 			"addedSinceBaseline": true,
 			"review": "derived closed-absent reference edit after the D4 acknowledgement: one source image and 0–4 reference images that guide the style or content, public image URLs or local JPEG and PNG files, prompt, context window, edit precision, quality, size, background and an optional seed, unknown price",
@@ -975,7 +981,10 @@
 					"sources": ["kling-4-0-image"],
 					"catalogCategory": "image",
 					"d4": "closed-absent",
-					"support": { "sequential-image-set": "poyo-kling-ordered-image-set" },
+					"support": {
+						"reference-image-edit": "poyo-kling-image-elements",
+						"sequential-image-set": "poyo-kling-ordered-image-set"
+					},
 					"variant": "enable_sequential: true selects a coherent ordered image series."
 				},
 				{

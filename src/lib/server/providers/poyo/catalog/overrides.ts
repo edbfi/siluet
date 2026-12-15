@@ -1,3 +1,4 @@
+import { elementQuote, klingSchema } from "./image/kling";
 import { videoExclusions, videoOverrides } from "./video/exclusions";
 
 /** A reviewed narrowing of one option's documented domain on one operation. */
@@ -152,6 +153,7 @@ export const reviewedOverrides: readonly ReviewedOverride[] = [
  * field belongs to another model on the same hash. Like a value override, it only narrows.
  */
 export type ReviewedFieldExclusion = {
+	readonly paired?: true;
 	readonly model: string;
 	readonly operation: string;
 	readonly field: string;
@@ -164,6 +166,14 @@ export type ReviewedFieldExclusion = {
 export const proOnly = "Nano Banana Pro only.";
 export const officialOnly = "Nano Banana 2 Official only.";
 export const reviewedFieldExclusions: readonly ReviewedFieldExclusion[] = [
+	{
+		model: "kling-4.0-image",
+		operation: "text-to-image",
+		field: "kling_elements",
+		schemaSha256: klingSchema,
+		quote: elementQuote,
+		paired: true,
+	},
 	...(["nano-banana-2", "nano-banana-2-edit"] as const).flatMap((model) =>
 		["enable_web_search", "output_format"].map((field) => ({
 			model,

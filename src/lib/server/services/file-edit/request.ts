@@ -7,6 +7,7 @@ import {
 } from "../../../shared/image-studio/file-edit";
 import { isBriaWebpKey, isQwenWebpKey } from "../../../shared/image-studio/local-webp";
 import {
+	type ElementSources,
 	maxReferenceSlots,
 	parseReferenceUrl,
 	referenceCap,
@@ -51,6 +52,7 @@ export type PlannedUpload = {
 
 /** What the dispatcher reads of a claimed file request: its slots, files, provider and send. */
 export type FileDispatch = {
+	readonly elements?: ElementSources;
 	readonly input: { readonly provider: FileRequest["input"]["provider"] };
 	readonly slots: readonly DispatchSlot[];
 	readonly files: readonly { position: number; stage: StagedMediaDescriptor }[];

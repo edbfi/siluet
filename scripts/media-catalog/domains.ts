@@ -111,7 +111,7 @@ export function narrowedDomain(
  * in `row.options` or `row.inputs`, and coverage, the queue rows and the cross-check filter it.
  */
 export function excludedOn(
-	row: Pick<DerivedRow, "model" | "catalog">,
+	row: Pick<DerivedRow, "model" | "catalog"> & Partial<Pick<DerivedRow, "rest">>,
 	operation: string,
 	exclusions: readonly ReviewedFieldExclusion[] = reviewedFieldExclusions,
 ) {
@@ -121,7 +121,8 @@ export function excludedOn(
 				(exclusion) =>
 					exclusion.model === row.model &&
 					exclusion.operation === operation &&
-					exclusion.schemaSha256 === row.catalog,
+					exclusion.schemaSha256 === row.catalog &&
+					(!exclusion.paired || exclusion.schemaSha256 === row.rest),
 			)
 			.map(({ field }) => field),
 	);
