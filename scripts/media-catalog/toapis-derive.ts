@@ -33,6 +33,7 @@ import {
 } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { seedream55Descriptor } from "../../src/lib/shared/media-catalog/toapis/seedream-5.5";
 import type { DerivedOption, DerivedRow } from "./derive";
+import sources from "./sources/toapis-pages.json";
 
 // A typed page remains evidence for prior jobs even while its global POST is unavailable.
 const { origin, path } = seedreamRoutes.toapis;
@@ -542,10 +543,18 @@ export function renderToapisContracts() {
 	return `${canonicalJson({
 		revision: sha256(`${canonicalJson(legacyProjection)}\n`),
 		rows: Object.fromEntries(
-			rows.map((row) => [
-				keyOf(row),
-				sha256(canonicalJson({ row, schemas: toapisSchemas(row, pageOf(row.key.model)) })),
-			]),
+			rows.map((row) => {
+				const page = pageOf(row.key.model);
+				const { evidence } = page;
+				if (
+					evidence &&
+					(sources.pages.catalog.sha256 !== evidence.catalog ||
+						ledger.providers.toapis.lifecycleMarkdownPins.imageStatus !== evidence.imageStatus)
+				)
+					throw new Error(`Revalidate the catalog and image status guide for ${row.key.model}.`);
+				const schemas = toapisSchemas(row, page);
+				return [keyOf(row), sha256(canonicalJson({ row, schemas, ...(evidence && { evidence }) }))];
+			}),
 		),
 	})}\n`;
 }

@@ -33,11 +33,14 @@ export type StatusNote =
 	| "temporary"
 	| "result-unavailable"
 	| "unsupported-video-result"
+	| "unsupported-image-result"
 	| "unsupported-image-set"
 	| "unsupported-layers"
 	| "multiple-image-result";
 
 export type SaveHold = "removed" | "unsupported" | "webm" | "failed";
+
+export const unsupportedImageOutcome = JSON.stringify({ reason: "unsupported-image-result" });
 
 /** A note that stops status reads until Refresh. A temporary or link-less read does not. */
 export function isReadPaused(note: StatusNote | null) {
@@ -78,7 +81,7 @@ export type ImageJob = {
 	/** The claimed attempt's token: the fence for its outcome and its scratch name. */
 	save_attempt: string | null;
 	save_tries: number;
-	/** A set that saved no member: its counts and each position's outcome (JSON). */
+	/** A malformed image result or the position outcomes of a set that saved no member (JSON). */
 	save_outcome: string | null;
 	created_at: number;
 	phase_changed_at: number | null;
@@ -609,6 +612,12 @@ export function imageJobStore({ use }: Installation) {
 					sql`SELECT state, save_due, pause_reason, ${stopSet} AS stoppedSet, ${cancelMissing} AS cancelMissing FROM image_job WHERE id=${id}`,
 				);
 				const cancelTransfer = Number(Boolean(previous?.stoppedSet || previous?.cancelMissing));
+				// Only the read that creates the hold can explain why Save stopped. Refresh
+				// and credential changes may replace the status note independently.
+				const imageOutcome =
+					update.note === "unsupported-image-result" && update.saveHold === "unsupported"
+						? sql`WHEN (${first}) OR (${unsupported}) THEN ${unsupportedImageOutcome}`
+						: sql.empty();
 				// Waiting and running are both tracking; Save's hold is its own ending.
 				const phaseChange = sql`((state<>${update.state} AND NOT (state IN ('waiting','running')
 					AND ${update.state} IN ('waiting','running'))) OR ${unsupported})`;
@@ -620,7 +629,7 @@ export function imageJobStore({ use }: Installation) {
 				save_attempt=CASE WHEN ${cancelTransfer} THEN NULL ELSE save_attempt END,
 				save_claimed_at=CASE WHEN ${cancelTransfer} THEN NULL ELSE save_claimed_at END,
 				save_outcome=CASE WHEN ${previous?.stoppedSet ?? 0} THEN json_set(save_outcome,'$.stop',json('true'))
-					ELSE save_outcome END,
+					${imageOutcome} ELSE save_outcome END,
 				task_id=COALESCE(task_id,${update.recoveredTask ?? null}),
 				file_phase=CASE WHEN file_phase='edit-unknown' AND ${update.recoveredTask ?? null} IS NOT NULL THEN 'edit-recorded' ELSE file_phase END,
 				submission_recorded_at=CASE WHEN task_id IS NULL AND ${update.recoveredTask ?? null} IS NOT NULL THEN ${now} ELSE submission_recorded_at END,

@@ -83,6 +83,35 @@ test("Jobs names the offline-qualified Flash edit without treating it as a relea
 	).toBeUndefined();
 });
 
+test.each(["failed", "removed", "unavailable"] as const)(
+	"a malformed Muse Refresh preserves the expiry explanation when the download is %s",
+	(library) => {
+		const job: ImageJob = {
+			...h3,
+			provider: "toapis",
+			model: "muse-image",
+			operation: "text-to-image",
+			video_terms: null,
+			save_seconds: null,
+			save_hold: library === "unavailable" ? null : library,
+			pause_reason: "unsupported-image-result",
+			expires_at: now,
+		};
+		const summary = (time: number) =>
+			summarizeJob(job, true, time, library === "unavailable" ? "unavailable" : null);
+		expect(summary(now - 1)).toMatchObject({
+			library,
+			retryable: false,
+			message: expect.stringContaining("Refresh"),
+		});
+		expect(summary(now)).toMatchObject({
+			library,
+			retryable: false,
+			message: "The provider's last reported image expiry has passed.",
+		});
+	},
+);
+
 test("a held result with more than one image says why nothing was saved", () => {
 	const job = {
 		...h3,
@@ -133,7 +162,7 @@ test("a set Gallery cannot save keeps the Kling series' panel wording and names 
 	};
 	expect(summarizeJob(kling, true, now)).toMatchObject({
 		library: "unsupported",
-		unsupportedSet: true,
+		unsupportedImageResult: true,
 		message:
 			"The provider returned an unexpected set of panels. Gallery could not save the series.",
 	});
@@ -144,10 +173,10 @@ test("a set Gallery cannot save keeps the Kling series' panel wording and names 
 		now,
 	);
 	expect(profile).toMatchObject({ library: "unsupported" });
-	expect(profile).not.toHaveProperty("unsupportedSet");
+	expect(profile).not.toHaveProperty("unsupportedImageResult");
 	expect(summarizeJob(ideogram, true, now)).toMatchObject({
 		library: "unsupported",
-		unsupportedSet: true,
+		unsupportedImageResult: true,
 		message:
 			"The provider's result does not match the requested set: more images than requested, a file that is not an image, unexpected image positions or no images at all. Gallery saved nothing from it. Check provider history.",
 	});
@@ -183,7 +212,7 @@ test("a held set keeps its reason after a later read or a key change overwrites 
 	] as const)
 		expect(summarizeJob(job, readable, now)).toMatchObject({
 			library: "unsupported",
-			unsupportedSet: true,
+			unsupportedImageResult: true,
 			message: reason,
 		});
 	// The same hold on one image is outside the Gallery profile, not an unsupported set.
@@ -193,7 +222,7 @@ test("a held set keeps its reason after a later read or a key change overwrites 
 		now,
 	);
 	expect(single).toMatchObject({ library: "unsupported" });
-	expect(single).not.toHaveProperty("unsupportedSet");
+	expect(single).not.toHaveProperty("unsupportedImageResult");
 });
 
 test("permission rejection message", () => {

@@ -261,6 +261,8 @@ function toapisQuote(
 		);
 	}
 	if (!feed) return unknown("missing-feed");
+	// Muse's reviewed guide gives no rate. A cached price cannot waive consent (G10a and G10b).
+	if (model === "muse-image") return unknown("rate-unavailable");
 	const rates = toapisModelRates(feed, model);
 	if (!rates.length) return unknown("rate-unavailable");
 	if (references !== undefined && !Array.isArray(references)) return unknown("unsupported-input");

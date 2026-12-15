@@ -1,13 +1,4 @@
-// Offline only. Both guides name api.toapis.com on line 5. The recording
-// transport exercises that host. Production still requires separate admission.
-import { createHash } from "node:crypto";
-import ledger from "../../../../../docs/media-catalog.v1.json";
-import sources from "../../../../../scripts/media-catalog/sources/toapis-pages.json";
-import { toapisQueueRows, toapisSchemas } from "../../../../../scripts/media-catalog/toapis-derive";
-import { canonicalJson } from "../../../shared/media-catalog/canonical";
-import { imageQueueRowFor } from "../../../shared/media-catalog/image-queue-row";
-import { type QueueKey, sameQueueKey } from "../../../shared/media-catalog/queue-row";
-import type { AdmittedPage } from "../../../shared/media-catalog/toapis/descriptor";
+import type { AdmittedPage } from "./descriptor";
 
 // https://docs.toapis.com/docs/en/api-reference/tasks/image-status.md (2026-12-13)
 // GET by task ID (5, 39–43), states (461–468, plus pending on the model page at 100),
@@ -38,6 +29,11 @@ export const museImagePage: AdmittedPage = {
 	accessed: "2026-12-13",
 	markdownSha256: "4c4c8fd35a348b19a7faf55e10c7217756723ab9518671f8837255e880dfacab",
 	models: ["muse-image"],
+	evidence: {
+		// Public catalog line 170, image-generation.
+		catalog: "f8da21172cbde7c3a1edbaccaa8068a2553c25f8722ec09bed25dd24ca06e486",
+		imageStatus: statusGuide,
+	},
 	origin: {
 		line: 5,
 		quote: "**API:** POST https://api.toapis.com/v1/images/generations",
@@ -129,30 +125,4 @@ export const museImagePage: AdmittedPage = {
 			reason: "callback",
 		},
 	],
-};
-
-// Derive only these two candidates in memory. A new pin needs a fresh review.
-const { sources: guides, lifecycleMarkdownPins } = ledger.providers.toapis;
-if (
-	guides["muse-image"] !== museImagePage.url ||
-	guides.imageStatus !== "https://docs.toapis.com/docs/en/api-reference/tasks/image-status" ||
-	sources.pages.museImage.sha256 !== museImagePage.markdownSha256 ||
-	lifecycleMarkdownPins.imageStatus !== statusGuide
-)
-	throw new Error("Review the Muse Image generation and status guides again.");
-
-export const museImageRows = toapisQueueRows([museImagePage]);
-const candidates = museImageRows.map((row) => {
-	const schemas = toapisSchemas(row, museImagePage);
-	const contract = createHash("sha256").update(canonicalJson({ row, schemas })).digest("hex");
-	return { key: row.key, schemas, contract };
-});
-const candidate = (key: QueueKey) => candidates.find((item) => sameQueueKey(item.key, key));
-
-export const museImageOptions = {
-	rows: {
-		row: (key: QueueKey) => imageQueueRowFor(museImageRows, key),
-		schemas: (key: QueueKey) => candidate(key)?.schemas,
-	},
-	contracts: (key: QueueKey) => candidate(key)?.contract,
 };

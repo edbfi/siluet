@@ -806,11 +806,6 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		},
 		{
 			kind: "toapis-guide",
-			url: "https://docs.toapis.com/docs/en/api-reference/images/muse-image/generation.md",
-			sha256: "4c4c8fd35a348b19a7faf55e10c7217756723ab9518671f8837255e880dfacab",
-		},
-		{
-			kind: "toapis-guide",
 			url: "https://docs.toapis.com/docs/en/api-reference/uploads/images.md",
 			sha256: "add2b17523bc964d0dc7503f90d2c37742064b76788de4dd08b24b17d8778199",
 		},
@@ -866,6 +861,16 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		})),
 		...inventoryWatched.map(({ kind, url, sha256 }) => ({ kind, url, sha256 })),
 	]);
+	const muse = baseline.pages.filter(
+		(page) =>
+			page.url === "https://docs.toapis.com/docs/en/api-reference/images/muse-image/generation.md",
+	);
+	expect(muse).toHaveLength(1);
+	expect(muse[0]).toMatchObject({
+		kind: "toapis-descriptor",
+		sha256: "4c4c8fd35a348b19a7faf55e10c7217756723ab9518671f8837255e880dfacab",
+		status: { names: [], links: [206] },
+	});
 	// A stub's recorded status-route lines travel with its watched page.
 	expect(baseline.pages.find((page) => page.url === `${toapisPages[0].url}.md`)?.status).toEqual({
 		names: [],

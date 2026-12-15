@@ -196,6 +196,11 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 		? referenceFileStatements(row.references.file, toapis ? "ToAPIs" : "Poyo.ai")
 		: undefined;
 	const priceNotes = toapis ? toapisPriceScope(row.key.model) : [];
+	const muse = toapis && row.key.model === "muse-image";
+	if (muse)
+		priceNotes.push(
+			"ToAPIs bills per image. The Muse guide gives no rate. A lost reply can leave a charge Siluet cannot trace. Siluet never resubmits the request.",
+		);
 	const series = isKlingSet(row.key);
 	// The series rate is published for 2K without references only (S9).
 	if (series)
@@ -249,10 +254,15 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 		...(row.references && {
 			reference: {
 				order: orderSentence(row.references, row.key.provider),
-				limit: referenceLimitSentence(row.references, row.key.provider),
+				limit:
+					referenceLimitSentence(row.references, row.key.provider) +
+					(muse ? " ToAPIs lists no file limits specific to Muse." : ""),
 			},
 		}),
-		gallery: gallerySentence(row) + delivery,
+		gallery:
+			gallerySentence(row) +
+			delivery +
+			(muse ? " ToAPIs chooses the pixel dimensions automatically." : ""),
 		access: toapis ? toapisAccessNote + personGenerationNote : poyoAccessNote,
 		d4: d4Wording(row.key.provider, row.d4) ?? [],
 		priceNotes,

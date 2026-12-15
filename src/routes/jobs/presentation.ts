@@ -55,7 +55,7 @@ export function active(job: Job, retrying: boolean) {
 }
 
 // What automatic Save has done with a completed result (D9).
-type LibraryJob = Pick<Job, "video" | "library" | "set" | "unsupportedSet">;
+type LibraryJob = Pick<Job, "video" | "library" | "set" | "unsupportedImageResult">;
 type OutcomeJob = LibraryJob &
 	Pick<Job, "state" | "filePhase" | "ahead" | "file" | "throttled" | "batchId" | "tracking">;
 
@@ -77,8 +77,8 @@ export function libraryText(job: LibraryJob, progress?: { saved: number; request
 		case "unavailable":
 			return "File missing from Gallery";
 		case "unsupported":
-			// A set the provider returned out of shape: the status note says why.
-			return job.unsupportedSet
+			// The status note explains the provider response.
+			return job.unsupportedImageResult
 				? "Not saved"
 				: `Not saved · this ${kind} is outside the Gallery profile`;
 		case "webm":

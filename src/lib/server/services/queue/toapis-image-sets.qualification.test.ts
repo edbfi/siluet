@@ -672,7 +672,7 @@ describe("H3 Image places images by image_index and records failed_images", () =
 		await refresh(id);
 		expect(await dbJob(id)).toMatchObject({ state: "completed", save_hold: "unsupported" });
 		expect(await studio().jobs.list()).toMatchObject([
-			{ id, library: "unsupported", unsupportedSet: true, retryable: false },
+			{ id, library: "unsupported", unsupportedImageResult: true, retryable: false },
 		]);
 		time += 20_000;
 		expect(await studio().saves.retry(id)).toBe(false);

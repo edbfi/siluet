@@ -25,6 +25,7 @@ import { grokImagePage } from "./grok-image";
 import { klingImage40Page } from "./kling-image-4.0";
 import { klingImage40LongPage } from "./kling-image-4.0-long";
 import { minimaxH3ImagePage } from "./minimax-h3-image";
+import { museImagePage } from "./muse-image";
 import { qwenImage30Page } from "./qwen-image-3.0";
 import { seedream40Page } from "./seedream-4.0";
 import { seedream45Page } from "./seedream-4.5";
@@ -59,6 +60,7 @@ export const toapisStubPages: readonly ToapisPage[] = [
  */
 export const toapisAdmittedPages: readonly AdmittedPage[] = [
 	minimaxH3ImagePage,
+	museImagePage,
 	geminiNanoBanana21Page,
 	geminiNanoBanana21OfficialPage,
 	geminiNanoBanana3Page,

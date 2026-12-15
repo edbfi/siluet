@@ -135,6 +135,8 @@ const statusNotes: Record<StatusNote, string> = {
 		"The provider returned more than one image for a one-image request, so Siluet saved none of them. Check provider history.",
 	"unsupported-layers":
 		"Gallery could not verify the complete positioned result. Nothing from this result was saved.",
+	"unsupported-image-result":
+		"The provider did not return a single image result. Gallery saved nothing. Check provider history.",
 	"unsupported-image-set":
 		"The provider's result does not match the requested set: more images than requested, a file that is not an image, unexpected image positions or no images at all. Gallery saved nothing from it. Check provider history.",
 	"result-unavailable":
@@ -188,6 +190,9 @@ export function jobMessage(
 			: note
 				? statusNotes[note]
 				: null;
+	if (note === "unsupported-image-result" && job.save_hold !== "unsupported")
+		message =
+			"The latest status did not include a single image. Refresh the job before retrying the download.";
 	if (job.rejection === "media-input") message = mediaRejection(job, media);
 	else if (job.rejection)
 		message =

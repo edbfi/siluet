@@ -156,21 +156,49 @@ function orderedSet(result: unknown, { count, indexed }: ToapisSetResult) {
 	return { resultSet: set };
 }
 
+// Bind Muse acknowledgements and status reads to the same task envelope (G10a and G10b).
+function museTask(body: Record<string, unknown>) {
+	return (
+		body.object === "generation.task" &&
+		body.model === "muse-image" &&
+		(!("task_id" in body) || body.task_id === body.id)
+	);
+}
+
+// A request error has no task identity. A task carrying an error still needs its own identity.
+function requestErrorOnly(body: unknown) {
+	// An empty reply or a plain message can leave HTTP as the only evidence. Arrays can hide tasks.
+	if (!isRecord(body)) return !Array.isArray(body);
+	const error = body.error ?? {};
+	return (
+		isRecord(error) &&
+		(body.success === undefined || body.success === false) &&
+		Object.keys(body).every((key) => ["error", "success", "message", "request_id"].includes(key)) &&
+		Object.keys(error).every((key) => ["code", "type", "message", "param"].includes(key)) &&
+		(error.code == null || typeof error.code === "string" || Number.isSafeInteger(error.code)) &&
+		[body.message, body.request_id, error.message, error.param, error.type].every(
+			(field) => field == null || typeof field === "string",
+		)
+	);
+}
+
 export function createToapisImage(read: CheckFetch = fetch) {
 	return {
 		// https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation
 		async submit(key: string, request: ReviewedImageRequest): Promise<Submission> {
 			if (request.url !== endpoint) return { kind: "unknown" };
-			const { ok, status, body, retryAfter, category } = await requestImageJson(
+			const { ok, status, body, unreadable, retryAfter, category } = await requestImageJson(
 				read,
 				endpoint,
 				key,
 				request,
 			);
+			const muse = request.body.model === "muse-image";
 			if (isRecord(body)) {
 				if (Object.hasOwn(body, "id")) {
 					return ok &&
 						isTaskId(body.id) &&
+						(!muse || museTask(body)) &&
 						body.error == null &&
 						(body.success === undefined || body.success === true)
 						? { kind: "accepted", taskId: body.id }
@@ -183,6 +211,7 @@ export function createToapisImage(read: CheckFetch = fetch) {
 				)
 					return { kind: "unknown" };
 			}
+			if (muse && (unreadable || !requestErrorOnly(body))) return { kind: "unknown" };
 			if (submitThrottled(status, category, body)) return { kind: "throttled", retryAfter };
 			const reason = rejection(status, body);
 			return reason ? { kind: "rejected", reason } : { kind: "unknown" };
@@ -192,22 +221,29 @@ export function createToapisImage(read: CheckFetch = fetch) {
 			{ key, origin }: ToapisJobCredential,
 			taskId: string,
 			set?: ToapisSetResult,
+			responseModel?: "muse-image",
 		): Promise<TaskObservation> {
 			if (!isTaskId(taskId)) return { kind: "paused", reason: "missing-task", retryAfter: null };
-			const { ok, status, body, retryAfter, category, remaining, reset } = await requestImageJson(
-				read,
-				`${origin}${path}/${taskId}`,
-				key,
-			);
+			const { ok, status, body, unreadable, retryAfter, category, remaining, reset } =
+				await requestImageJson(read, `${origin}${path}/${taskId}`, key);
 			const quota = queryLimit(category, remaining, reset);
 			const task = isRecord(body) ? body : null;
+			const invalidEnvelope =
+				ok &&
+				responseModel &&
+				(!task ||
+					task.id !== taskId ||
+					!museTask(task) ||
+					(task.success !== undefined && task.success !== true));
 			const state = task?.id === taskId ? states.get(task.status) : undefined;
 			const error = isRecord(task?.error) ? task.error : null;
+			const httpAuth = status === 401 || status === 403;
+			if (responseModel && (httpAuth || status === 404) && (unreadable || !requestErrorOnly(body)))
+				return { kind: "paused", reason: "unknown-status", retryAfter, ...quota };
+			const queryError = ok && state !== "failed" && (!invalidEnvelope || requestErrorOnly(body));
 			if (
-				status === 401 ||
-				status === 403 ||
-				(ok &&
-					state !== "failed" &&
+				httpAuth ||
+				(queryError &&
 					(error?.code === 401 ||
 						error?.code === 403 ||
 						rejection(status, body) === "authorization"))
@@ -215,13 +251,14 @@ export function createToapisImage(read: CheckFetch = fetch) {
 				return { kind: "paused", reason: "authorization", retryAfter, ...quota };
 			if (
 				status === 404 ||
-				(ok &&
-					state !== "failed" &&
+				(queryError &&
 					(error?.code === 404 ||
 						error?.code === "task_not_found" ||
 						error?.code === "task_not_exist"))
 			)
 				return { kind: "paused", reason: "missing-task", retryAfter, ...quota };
+			if (invalidEnvelope)
+				return { kind: "paused", reason: "unknown-status", retryAfter, ...quota };
 			if (status === 429) return { kind: "temporary", retryAfter, limited: true, ...quota };
 			if (!ok || !task) return { kind: "temporary", retryAfter, ...quota };
 			if (error && state !== "failed") return { kind: "temporary", retryAfter, ...quota };
@@ -233,16 +270,23 @@ export function createToapisImage(read: CheckFetch = fetch) {
 			// A single image whose only output failed. A set never reads this: H3 records each failed
 			// position instead (spec, "Delivered set"), and the other pages do not document the field.
 			const allFailed =
+				!responseModel &&
 				!set &&
 				state === "completed" &&
 				outputs?.length === 0 &&
 				Array.isArray(result?.failed_images) &&
 				result.failed_images.length > 0;
 			const observed = allFailed ? "failed" : state;
+			const unsupported =
+				responseModel &&
+				state === "completed" &&
+				(result?.type !== "image" || outputs?.length !== 1);
 			return {
 				kind: "observed",
 				state: observed,
-				...(!set &&
+				...(unsupported && { unsupportedImageResult: true as const }),
+				...(!unsupported &&
+					!set &&
 					state === "completed" &&
 					outputs &&
 					outputs.length > 1 && { multipleImageResult: true as const }),
@@ -258,7 +302,7 @@ export function createToapisImage(read: CheckFetch = fetch) {
 							task.billing == null || (isRecord(task.billing) && task.billing.status === "pending"),
 					}),
 				billing: billing(task.billing),
-				resultUrl: observed === "completed" && !set ? oneImage(task.result) : null,
+				resultUrl: observed === "completed" && !set && !unsupported ? oneImage(task.result) : null,
 				expiresAt: observed === "completed" ? expiry(task.expires_at) : null,
 				retryAfter,
 				...quota,

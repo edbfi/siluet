@@ -20,6 +20,7 @@ import {
 	isReadPaused,
 	type JobState,
 	type StatusNote,
+	unsupportedImageOutcome,
 } from "../../db/image-job-store";
 import { type CycleEnd, endOf, nextCheckAt, readsInSpan } from "../../db/status-cycle";
 import type { TaskBilling } from "../../providers/image-job";
@@ -115,8 +116,8 @@ export type JobSummary = {
 	retryPreview?: true;
 	/** The verified original offered to restore an unavailable Gallery link. */
 	previewRevision?: string;
-	/** A held set whose result does not match the request: its status note explains why. */
-	unsupportedSet?: true;
+	/** The status note explains why the provider's image response could not be saved. */
+	unsupportedImageResult?: true;
 	/** Retry download or Download again may arm this job now. */
 	retryable: boolean;
 	/** An ordered set's requested, delivered and saved counts with each position's outcome. */
@@ -280,18 +281,20 @@ export function summarizeJob(
 	const linkEnd = set ? linksExpireAt(job) : null;
 	const linksExpired = linkEnd !== null && linkEnd <= now;
 	const lookupPending = hasCorrelation(job) && hasModelHandoff(job) && job.state === "unknown";
-	// A completed set held as unsupported, read from its stored set contract and Save hold, which
-	// no later read or key change overwrites. No read can change it, so its reason comes first.
+	// The reason for a Save hold survives later status reads and key changes.
 	const unsupportedSet =
 		library === "unsupported" && (isKlingSet(job) || contractSetSave(job.contract) !== null);
-	const note: StatusNote | null =
-		library === "unsupported" && job.operation === layerOperation
-			? "unsupported-layers"
-			: unsupportedSet
-				? "unsupported-image-set"
-				: (job.task_id || lookupPending) && !readable
-					? "credential-changed"
-					: job.pause_reason;
+	const malformedImage = library === "unsupported" && job.save_outcome === unsupportedImageOutcome;
+	let note: StatusNote | null = job.pause_reason;
+	if (library === "unsupported" && job.operation === layerOperation) note = "unsupported-layers";
+	else if (unsupportedSet) note = "unsupported-image-set";
+	else if (malformedImage) note = "unsupported-image-result";
+	else if ((job.task_id || lookupPending) && !readable) note = "credential-changed";
+	else if (
+		note === "unsupported-image-result" &&
+		(library === "saved" || library === "unsupported" || expired)
+	)
+		note = null;
 	const message = jobMessage(
 		job,
 		media,
@@ -375,7 +378,9 @@ export function summarizeJob(
 			// A set whose every recorded position is final has nothing left to download.
 			!failedSet?.members.every((member) => member.state !== "unavailable"),
 		...(set && { set }),
-		...(unsupportedSet && { unsupportedSet: true as const }),
+		...((unsupportedSet || malformedImage) && {
+			unsupportedImageResult: true as const,
+		}),
 		missingRetryable:
 			missing &&
 			!report?.capturing &&

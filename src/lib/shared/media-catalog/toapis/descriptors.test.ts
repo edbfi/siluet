@@ -188,9 +188,9 @@ test("drift watches each stub's page beside Seedream 5.5's", () => {
 	]);
 });
 
-test("the 24 admitted pages type 36 IDs, each naming or linking the route and stating one output", () => {
-	expect(toapisAdmittedPages).toHaveLength(24);
-	expect(toapisAdmittedPages.flatMap((page) => page.models)).toHaveLength(36);
+test("the 25 admitted pages type 37 IDs, each naming or linking the route and stating one output", () => {
+	expect(toapisAdmittedPages).toHaveLength(25);
+	expect(toapisAdmittedPages.flatMap((page) => page.models)).toHaveLength(37);
 	for (const page of toapisAdmittedPages) {
 		expect([page.url, routeEvidenced(page.status)]).toEqual([page.url, true]);
 		// Only Seedream 5.0 Pro carries a verdict: its sequential set is provider-unsupported (T1).
@@ -199,9 +199,11 @@ test("the 24 admitted pages type 36 IDs, each naming or linking the route and st
 		);
 		const model = page.models[0];
 		expect(page.accessed).toBe(
-			model === "gemini-nano-banana-3" || model === "gemini-nano-banana-3-official"
-				? "2026-12-12"
-				: "2026-12-09",
+			model === "muse-image"
+				? "2026-12-13"
+				: model === "gemini-nano-banana-3" || model === "gemini-nano-banana-3-official"
+					? "2026-12-12"
+					: "2026-12-09",
 		);
 		expect(page.markdownSha256).toMatch(/^[0-9a-f]{64}$/);
 		const host = model === "gemini-nano-banana-3-official" ? "toapis.com" : "api.toapis.com";

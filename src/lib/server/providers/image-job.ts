@@ -62,6 +62,7 @@ export type TaskObservation = {
 			/** A set's delivered entries in position order; later positions were not delivered. */
 			resultSet?: readonly SetEntry[];
 			unsupportedImageSet?: true;
+			unsupportedImageResult?: true;
 			positionedLayers?: readonly PositionedEntry[];
 			unsupportedLayers?: true;
 			unsupportedVideoResult?: true;
@@ -86,7 +87,7 @@ async function boundedJson(response: Response): Promise<unknown> {
 	try {
 		for (;;) {
 			const { done, value } = await reader.read();
-			if (done) return JSON.parse(json + decoder.decode());
+			if (done) return size === 0 ? null : JSON.parse(json + decoder.decode());
 			size += value.byteLength;
 			if (size > maxImageResponseBytes) {
 				void reader.cancel().catch(() => {});
@@ -115,7 +116,9 @@ export async function requestImageJson(
 			redirect: "error",
 			signal: AbortSignal.timeout(request ? 30_000 : statusTimeoutMs),
 		});
-		const body = await boundedJson(response).catch((): null => null);
+		// Empty replies and JSON null have no body. A failed read or decode can conceal task data.
+		const body = await boundedJson(response).catch(() => undefined);
+		const unreadable = body === undefined || body === oversizedBody;
 		return {
 			ok: response.ok,
 			status: response.status,
@@ -123,7 +126,8 @@ export async function requestImageJson(
 			remaining: response.headers.get("X-RateLimit-Remaining"),
 			reset: response.headers.get("X-RateLimit-Reset"),
 			retryAfter: response.headers.get("Retry-After"),
-			body: body === oversizedBody ? null : body,
+			body: unreadable ? null : body,
+			unreadable,
 			oversized: body === oversizedBody,
 		};
 	} catch {
@@ -135,6 +139,7 @@ export async function requestImageJson(
 			reset: null,
 			retryAfter: null,
 			body: null,
+			unreadable: false,
 			oversized: false,
 		};
 	}

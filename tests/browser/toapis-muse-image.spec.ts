@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect } from "@playwright/test";
 import { d4Disclosure } from "../../src/lib/shared/media-catalog/filtering";
+import { markedFile } from "../fixtures/local-image";
 import { providerFixtureKeys } from "../fixtures/provider-connections";
 import {
 	editedImagePath,
@@ -9,12 +10,9 @@ import {
 	secondSignedReference,
 	signedReference,
 } from "../fixtures/reference-edit";
-import { chooseUrl, prompt, withEditStudio } from "./edit-studio-fixture";
+import { chooseUrl, prompt, uploadConsent, withEditStudio } from "./edit-studio-fixture";
 import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
-
-const buildRoot = process.env.SILUET_TOAPIS_IMAGE_FIXTURE_BUILD;
-test.skip(!buildRoot, "Muse Image is held. Run the isolated ToAPIs image fixture build.");
 
 const model = "muse-image";
 const otherHost = "sky.example.org";
@@ -87,6 +85,8 @@ for (const operation of ["text-to-image", "reference-image-edit"]) {
 
 				const accepted = await acceptReview();
 				await expect(review).toContainText(d4Disclosure("toapis"));
+				await expect(review).toContainText("A lost reply can leave a charge");
+				await expect(review).toContainText("chooses the pixel dimensions automatically");
 				await expect(review).toContainText("Gallery saves images up to 20 megapixels");
 				if (edit) {
 					await expect(review).toContainText("ToAPIs does not say whether order matters");
@@ -139,7 +139,112 @@ for (const operation of ["text-to-image", "reference-image-edit"]) {
 			},
 			undefined,
 			[model],
-			{ buildRoot, privateMarkers: [otherHost], provider: { taskModel: model } },
+			{ privateMarkers: [otherHost], provider: { taskModel: model } },
+		);
+	});
+}
+
+for (const refuseUpload of [false, true]) {
+	test(`Muse Image mixed edit ${refuseUpload ? "stops on upload refusal" : "keeps slot order and saves offline"}`, async ({
+		page,
+	}) => {
+		test.setTimeout(60_000);
+		await withEditStudio(
+			page,
+			"toapis",
+			"completed",
+			async ({ origin, fixtures, restart, assertPrivate }) => {
+				await page.goto(`${origin}/image`);
+				await page.getByLabel("Model", { exact: true }).selectOption(`toapis:${model}`);
+				await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
+				await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+				const file = (slot: number) => page.getByLabel(`Reference image ${slot}`, { exact: true });
+				await file(1).setInputFiles(await markedFile("png"));
+				await expect(file(1)).toHaveAccessibleDescription(/Cleaned copy ready\./);
+				await expect(page.getByLabel("Size", { exact: true })).toHaveValue("4:3");
+				await chooseUrl(page, 2, signedReference);
+				if (!refuseUpload) {
+					await file(3).setInputFiles(await markedFile("jpeg", 1));
+					await expect(file(3)).toHaveAccessibleDescription(/Cleaned copy ready\./);
+				}
+
+				const review = page.getByRole("region", { name: "Review request" });
+				await review.getByRole("button", { name: "Review request" }).click();
+				await expect(review).toContainText("no file limits specific to Muse");
+				const queue = review.getByRole("button", { name: "Queue 1 request" });
+				const consent = review.getByLabel("I accept the unknown cost of this request.");
+				await expect(uploadConsent(page)).not.toBeChecked();
+				await expect(consent).not.toBeChecked();
+				await consent.check();
+				await expect(queue).toBeDisabled();
+				await uploadConsent(page).check();
+				if (!refuseUpload)
+					await page.route(
+						"**/image/file-queue",
+						async (route) => {
+							// Replay the reviewed file draft with altered terms before allowing the real claim.
+							const claim = route.request().postDataJSON();
+							for (const change of [
+								{ acceptUnknown: false },
+								{ batch: { ...claim.batch, acceptUploadCost: false } },
+								{ draft: { ...claim.draft, prompt: "Changed after Review" } },
+							]) {
+								const refused = await route.fetch({
+									postData: JSON.stringify({ ...claim, ...change }),
+								});
+								expect([400, 409]).toContain(refused.status());
+							}
+							expect(fixtures.uploads).toHaveLength(0);
+							expect(fixtures.submissions).toHaveLength(0);
+							await route.continue();
+						},
+						{ times: 1 },
+					);
+				expect(fixtures.uploads).toHaveLength(0);
+				await queue.click();
+				await viewQueuedJob(page);
+				const job = page.getByRole("article");
+				if (refuseUpload) {
+					await expect(job).toContainText("rejected", { timeout: 15_000 });
+					expect(fixtures.uploads).toHaveLength(1);
+					expect(fixtures.submissions).toHaveLength(0);
+					await assertPrivate();
+					return;
+				}
+
+				const open = job.getByRole("link", { name: "Open saved image" });
+				await expect(open).toBeVisible({ timeout: 20_000 });
+				const gallery = await open.getAttribute("href");
+				expect(fixtures.uploads.map(({ file }) => file.type)).toEqual(["image/png", "image/jpeg"]);
+				expect(fixtures.submissions).toEqual([
+					{
+						model,
+						prompt,
+						size: "4:3",
+						n: 1,
+						disable_nsfw: false,
+						image_urls: [fixtures.hostedFor(1), signedReference, fixtures.hostedFor(2)],
+					},
+				]);
+				await assertPrivate();
+				await fixtures.stop();
+				await restart();
+				await page.goto(origin + gallery);
+				const downloading = page.waitForEvent("download");
+				await page.getByRole("link", { name: "Download image", exact: true }).click();
+				expect(await readFile(await (await downloading).path())).toEqual(editedPng);
+				await assertPrivate();
+			},
+			undefined,
+			[model],
+			{
+				provider: {
+					taskModel: model,
+					uploadResponse: refuseUpload
+						? () => Response.json({ success: false }, { status: 400 })
+						: undefined,
+				},
+			},
 		);
 	});
 }
