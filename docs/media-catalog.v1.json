@@ -97,6 +97,12 @@
 			"queue": "one signed text-to-video request with disable_nsfw false and no ratio or business ID, tracked by its acknowledged task ID under the submitting key with unknown-total consent and zero retries",
 			"optionCoverage": "partial"
 		},
+		"toapis-happyhorse-image-references": {
+			"addedSinceBaseline": true,
+			"review": "ordered public HTTPS image links by host, unverified media, chosen tier and ratio and exact image count including repeats, seed and watermark, filtering uncertainty, inferred count and MP4, earlier host, no lookup, unknown price and Gallery limits",
+			"queue": "one reference-to-video request carrying 1–9 ordered reference_images with disable_nsfw false and unknown-total consent, no business ID or retries, read only by its acknowledged task ID under the submitting key",
+			"optionCoverage": "partial"
+		},
 		"toapis-happyhorse-text": {
 			"addedSinceBaseline": true,
 			"review": "duration, tier, ratio, watermark and optional seed with the text action fixed, the prompt's refused sequences, the no-lookup warning, ToAPIs' open-absent disable_nsfw disclosure, the unstated-count and container disclosures, unknown total and Gallery limits",
@@ -3995,7 +4001,10 @@
 						"image-reference-to-video",
 						"video-edit"
 					],
-					"support": { "text-to-video": "toapis-happyhorse-text" },
+					"support": {
+						"text-to-video": "toapis-happyhorse-text",
+						"image-reference-to-video": "toapis-happyhorse-image-references"
+					},
 					"contract": "documented",
 					"sources": ["happyhorse"],
 					"d4": "open-absent",

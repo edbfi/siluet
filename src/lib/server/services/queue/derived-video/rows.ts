@@ -1,3 +1,4 @@
+import { isHappyHorseReference } from "../../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../../shared/media-catalog/happywan";
 import { isMagiKey } from "../../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../../shared/media-catalog/muse";
@@ -19,6 +20,7 @@ import { reviewedRules } from "../../../providers/poyo/catalog/rules";
 import { videoDispositions } from "../../../providers/poyo/catalog/video/dispositions";
 import { queueSchemas } from "../../../providers/poyo/queue-schemas";
 import { currentC2, videoQueueRowFor } from "../../../providers/poyo/video-queue";
+import { happyHorseEvidenceProblem } from "../../../providers/toapis/video/happyhorse";
 import { happyWanEvidenceProblem } from "../../../providers/toapis/video/happywan";
 import { magiBodyProblem, magiEvidenceProblem } from "../../../providers/toapis/video/magi";
 import { museBodyProblem } from "../../../providers/toapis/video/muse";
@@ -83,6 +85,14 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 	};
 }
 
+// Check at submission and again when signing the terms after asynchronous reads.
+// Undefined leaves the ordinary count-note check in place.
+export function videoEvidenceProblem(row: VideoQueueRow) {
+	if (isHappyWanKey(row.key)) return happyWanEvidenceProblem(row);
+	if (isMagiKey(row.key)) return magiEvidenceProblem(row);
+	if (isHappyHorseReference(row.key)) return happyHorseEvidenceProblem(row);
+}
+
 export function resolveQueueVideo(
 	live: DerivedVideoRequest,
 	rows: DerivedVideoRows,
@@ -97,13 +107,8 @@ export function resolveQueueVideo(
 	// This curated ToAPIs row is itself the reviewed schema. The same strict draft validation
 	// checks each field, its domain, and the row's exact frame slots.
 	const row = rows.row(live.key);
-	if (
-		!row ||
-		!sameQueueKey(row.key, live.key) ||
-		(purpose === "submit" && isHappyWanKey(row.key) && happyWanEvidenceProblem(row)) ||
-		(purpose === "submit" && isMagiKey(row.key) && magiEvidenceProblem(row))
-	)
-		return null;
+	if (!row || !sameQueueKey(row.key, live.key)) return null;
+	if (purpose === "submit" && videoEvidenceProblem(row)) return null;
 	const validated = validateDerivedVideoDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const body = buildToapisDerivedVideoBody(row, validated.draft);

@@ -26,11 +26,13 @@ import {
 	operationRoles,
 } from "../../../shared/media-catalog/frame-roles";
 import { isHailuoText } from "../../../shared/media-catalog/hailuo";
+import { isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
 import { imageCountFor } from "../../../shared/media-catalog/image-counts";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
 import { flashEditOperation, isFlashEditKey } from "../../../shared/media-catalog/registry";
+import { toapisImageLinks } from "../../../shared/media-catalog/toapis-image-links";
 import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-mini";
 import { videoQueueRevision } from "../../../shared/media-catalog/video-queue";
 import {
@@ -298,7 +300,9 @@ export function contractRecovery(contract: string | null) {
 			...((isHappyWanKey(stored.operationKey) || isHailuoText(stored.operationKey)) && {
 				strictMp4: "primary" as const,
 			}),
-			...((isMuseKey(stored.operationKey) || isMagiKey(stored.operationKey)) && {
+			...((isMuseKey(stored.operationKey) ||
+				isMagiKey(stored.operationKey) ||
+				isHappyHorseReference(stored.operationKey)) && {
 				strictMp4: "allow-fallback" as const,
 			}),
 		};
@@ -378,8 +382,8 @@ export function contractReferences(contract: string | null): number | undefined 
 		const max =
 			kind === "video"
 				? miniVideoReferenceLimits.max
-				: kind === "image" || isMuseKey(key)
-					? 9
+				: kind === "image" || isMuseKey(key) || isHappyHorseReference(key)
+					? toapisImageLinks.max
 					: referenceCap;
 		const references = stored?.references;
 		return isReferenceCount(references, max) ? references : undefined;
@@ -599,8 +603,12 @@ function matchesToapisReferences(key: Partial<OperationKey>, contract: StoredCon
 	if (kind === "image-audio") return count === undefined && isSeedanceImageAudioCounts(mediaCounts);
 	if (mediaCounts !== undefined) return false;
 	if (kind === "video") return isReferenceCount(count, miniVideoReferenceLimits.max);
-	if (kind === "image" || (key.operation === "image-reference-to-video" && isMuseKey(key)))
-		return isReferenceCount(count, 9);
+	if (
+		kind === "image" ||
+		isHappyHorseReference(key) ||
+		(key.operation === "image-reference-to-video" && isMuseKey(key))
+	)
+		return isReferenceCount(count, toapisImageLinks.max);
 	return count === undefined;
 }
 

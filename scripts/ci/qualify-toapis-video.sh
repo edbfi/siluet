@@ -26,7 +26,7 @@ bun scripts/gallery/happywan-measurement.ts
 
 # These journeys exercise the ordinary production composer and resolver.
 journeys() {
-  bun run --bun test:browser tests/browser/toapis-happywan.spec.ts tests/browser/toapis-muse.spec.ts tests/browser/toapis-magi.spec.ts \
+  bun run --bun test:browser tests/browser/toapis-happywan.spec.ts tests/browser/toapis-muse.spec.ts tests/browser/toapis-magi.spec.ts tests/browser/toapis-happyhorse.spec.ts \
     --project="$1" --workers=1 --reporter=list --output="test-results/toapis-video-$1"
 }
 journeys "$browser"

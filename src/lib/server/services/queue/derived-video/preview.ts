@@ -60,6 +60,9 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						...(body.metadata && {
 							metadata: { negative_prompt: redactPrompt(body.metadata.negative_prompt) },
 						}),
+						...(body.reference_images && {
+							reference_images: body.reference_images.map((_, i) => hiddenReference(i + 1)),
+						}),
 						...(body.image_urls && {
 							image_urls: body.image_urls.map((_, i) =>
 								isMagiKey(row.key) ? "[Starting frame URL hidden]" : hiddenReference(i + 1),

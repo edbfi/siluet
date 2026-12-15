@@ -11,15 +11,17 @@ import {
 	qualifiedLayerMembers,
 } from "../gallery/positioned-layers";
 import { billedTierOf } from "../media-catalog/billed-tier";
+import { isHappyHorseReference } from "../media-catalog/happyhorse";
 import { imageCountFor, imagesField } from "../media-catalog/image-counts";
 import { isMagiKey } from "../media-catalog/magi";
-import { isMuseKey, museImageReferences } from "../media-catalog/muse";
+import { isMuseKey } from "../media-catalog/muse";
 import {
 	type PricedKey,
 	type QueuePrice,
 	type QueueRow,
 	sameQueueKey,
 } from "../media-catalog/queue-row";
+import { toapisImageLinks } from "../media-catalog/toapis-image-links";
 import { miniVideoReferenceLimits } from "../media-catalog/toapis-mini";
 import { nanoStandardModel, nanoStandardOperation } from "../media-catalog/toapis-nano";
 import { type FrameRole, frameUrlProblem, readFrames } from "../video-studio/keyframes";
@@ -383,15 +385,27 @@ export function estimateDerivedPrice(
 			return unknown("unsupported-input");
 		priceMode = operation === "first-frame-to-video" ? "animate" : "interpolate";
 		sourceKinds = parsed.frames.map(() => "image");
-	} else if (operation === "image-reference-to-video" && isMuseKey(row.key)) {
-		// Muse sends plain HTTPS links. Let the usual model lookup report its missing rate.
-		const urls = options.image_urls;
+	} else if (
+		operation === "image-reference-to-video" &&
+		(isMuseKey(row.key) || isHappyHorseReference(row.key))
+	) {
+		// Both models send plain links, on different wires. A valid input still lacks a rate.
+		const horse = isHappyHorseReference(row.key);
+		const urls = horse ? options.reference_images : options.image_urls;
 		if (
+			(horse
+				? options.action !== "reference-to-video" ||
+					Object.keys(options).some(
+						(wire) =>
+							!["action", "disable_nsfw", "reference_images"].includes(wire) &&
+							!row.fields.some((field) => field.wire === wire),
+					)
+				: options.reference_images !== undefined) ||
 			image_with_roles !== undefined ||
 			video_with_roles !== undefined ||
 			!Array.isArray(urls) ||
-			urls.length < museImageReferences.min ||
-			urls.length > museImageReferences.max ||
+			urls.length < toapisImageLinks.min ||
+			urls.length > toapisImageLinks.max ||
 			!Array.from(urls).every(
 				(url, i) =>
 					typeof url === "string" &&
@@ -421,6 +435,7 @@ export function estimateDerivedPrice(
 	} else if (
 		operation !== "text-to-video" ||
 		(isMuseKey(row.key) && options.image_urls !== undefined) ||
+		(row.key.model === "happyhorse-1.1" && options.reference_images !== undefined) ||
 		image_with_roles !== undefined ||
 		video_with_roles !== undefined
 	) {

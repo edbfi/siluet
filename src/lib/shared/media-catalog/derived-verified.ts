@@ -7,6 +7,7 @@ import { miniTextKey } from "./toapis-mini";
 import {
 	extTextKey,
 	grokTextKey,
+	happyHorseReferences,
 	happyhorseTextKey,
 	klingV3TextKey,
 	miniImageAudioKey,
@@ -181,6 +182,12 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		key: happyhorseTextKey,
 		classes: ["enum", "integer", "boolean", "optional seed"],
 		profile: "toapis-happyhorse-text",
+		evidence: { d4: "open-absent" },
+	},
+	{
+		key: happyHorseReferences.key,
+		classes: ["image references", "enum", "integer", "boolean", "optional seed"],
+		profile: "toapis-happyhorse-image-references",
 		evidence: { d4: "open-absent" },
 	},
 	{

@@ -208,6 +208,14 @@ The page explicitly forbids unknown fields and excludes `disable_nsfw` from its 
 
 Under [D2](#docs-first), trust the documented 1080p tier and explicit output ratio (25–26, 72–88). Offer 4:3 and 3:4 alongside 16:9, 1:1 and 9:16. A different provider’s frame cannot establish a size or an area limit for ToAPIs. Keep 21:9 held under the [G11a delivery check](SPEC-catalog-engine.md#video-save-limits) because the nominal setting exceeds the ordinary D6 edge limit and no MAGI-2 exception applies. Never present the nominal check as a pixel prediction. Keep the 30 s Save limit and verify the actual clip under D6.
 
+### HappyHorse 1.1 public image references on ToAPIs
+
+**Approved for implementation only, 2026-12-14. Admission remains conditional.** This decision applies the owner’s December 14 [D2 clarification](#docs-first) to Review. Before filing the admission PR, require offline qualification and both [D8 Linux jobs](#d8--linux-and-macos-only) to pass on the exact admission commit. Include run links, tool versions and measurements in the PR description.
+
+Extend [rules 1 and 2](#toapis-text-to-video-admission) only to the [G11c HappyHorse 1.1 image-reference key](SPEC-catalog-engine.md#happyhorse-11-public-image-references-on-toapis). The [generation guide](https://docs.toapis.com/docs/en/api-reference/videos/happyhorse/generation.md) requires its own action and names task-ID polling. It documents neither output count nor multiple clips nor business-ID lookup. Keep separate evidence for the single-output inference and uncorrelated recovery. Rule 4 carries MP4 alone from the December 9 text check because the ID, route and generation and status digests match. [Origin equivalence](SPEC-media-catalog.md#toapis-origin-transition) remains unconfirmed. Disclose the earlier host and lack of a live reference check at the new host.
+
+The guide assigns the ratio to reference mode (111). Show the selected tier and ratio with the number of ordered image positions, counting repeats. Neither the text check nor the reference images determine output pixels. Retain the two 1080P edge holds, unknown-price consent, pre-download format hold and D6 verification. No new spend or Gallery allowance.
+
 ### H3 Max local reference charge risk
 
 **Owner decision, 2026-12-07.** On the exact Poyo.ai H3 Max local-reference operation, the creator must check an initially unchecked acceptance on the current Review before Queue can send anything. It states that Poyo.ai may charge for the generation and that the result may exceed Gallery’s Save limits. This applies at every quote. An unknown generation price requires its own acceptance. G8d enables local Queue on that key after fixture qualification. [G8d spec](SPEC-catalog-engine.md#local-reference-images-on-poyoai-h3-max-g8d)

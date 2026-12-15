@@ -6,6 +6,7 @@
 import { sql } from "drizzle-orm";
 import { reviewPriceExpiry } from "../../../shared/image-studio/review-price";
 import { filteringFields } from "../../../shared/media-catalog/filtering";
+import { isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
@@ -33,14 +34,13 @@ import { wanGuidanceMaker, wanGuidancePins } from "../../providers/poyo/wan-guid
 import { containerNoteProblem } from "../../providers/toapis/container-notes";
 import { countNoteProblem } from "../../providers/toapis/count-notes";
 import { hailuoEvidenceProblem } from "../../providers/toapis/video/hailuo";
-import { happyWanEvidenceProblem } from "../../providers/toapis/video/happywan";
-import { magiEvidenceProblem } from "../../providers/toapis/video/magi";
 import { museEvidenceProblem } from "../../providers/toapis/video/muse";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { PromptClaims } from "../prompts/claims";
 import { fieldSnapshot } from "../prompts/snapshot";
 import type { Inventory } from "../providers/inventory";
 import {
+	accessAt,
 	type createVideoAccess,
 	poyoAccessMessage,
 	readVideoAccess,
@@ -64,6 +64,7 @@ import {
 	derivedVideoRows,
 	type ResolvedVideo,
 	resolveQueueVideo,
+	videoEvidenceProblem,
 } from "./derived-video/rows";
 import { reviewWording, statements } from "./derived-video/wording";
 import { createQueueDrafts, type Editor, type QueueDrafts } from "./draft-queue";
@@ -147,18 +148,15 @@ export async function createDerivedVideoQueue(
 			line?.text,
 			frameIssuers,
 		);
+		const evidenceProblem = videoEvidenceProblem(row);
 		const blockers = [
 			frameProblem,
 			saveLimitProblem({ save: row.save ?? null }),
 			// A count note bound to a stale page or status guide leaves the row Review-only (G11a), and
 			// so does a container note bound to a stale record or digest (rule 3).
-			isHappyWanKey(row.key)
-				? happyWanEvidenceProblem(row)
-				: isMagiKey(row.key)
-					? magiEvidenceProblem(row)
-					: countNoteProblem(row),
+			evidenceProblem === undefined ? countNoteProblem(row) : evidenceProblem,
 			isMuseKey(row.key) ? museEvidenceProblem(row) : null,
-			containerNoteProblem(row),
+			isHappyHorseReference(row.key) ? null : containerNoteProblem(row),
 			hailuoEvidenceProblem(row),
 			closedAbsentProblem(row.d4, filteringFields[row.key.provider], input),
 			line ? (line.queues ? null : line.text) : record ? null : poyoAccessMessage,
@@ -211,7 +209,7 @@ export async function createDerivedVideoQueue(
 		if (!resolved) return invalid;
 		const { row, provider } = resolved;
 		const { record, saved } = await access.current(provider);
-		const evidence: VideoAccessEvidence =
+		const snapshot: VideoAccessEvidence =
 			provider === "poyo"
 				? { provider, record }
 				: inventory && automatic && saved
@@ -222,6 +220,7 @@ export async function createDerivedVideoQueue(
 		const pricing = await feeds(now());
 		// Sign only after the composer has also finished reading the cleaning settings.
 		return members.issue(owner, editor, draft(resolved, saved?.revision ?? 0), () => {
+			const evidence = accessAt(snapshot, now());
 			const { blockers, bound, digest, quote, requiresConsent } = terms(
 				resolved,
 				evidence,
@@ -292,18 +291,25 @@ export async function createDerivedVideoQueue(
 			.claim(owner, editor, id, draft(resolved, context.saved?.revision ?? 0), async (tx) => {
 				const competing = await tx.get<{ binding: string }>(existing);
 				if (competing) return replay(competing);
+				const snapshot = await readVideoAccess(
+					tx,
+					live.key,
+					context.saved?.revision ?? null,
+					now(),
+				);
+				const pricing = await feeds(now());
+				const until = await nextProviderStart(tx, provider, "submit", now());
 				const time = now();
-				// The key's record and revision, and the feeds, are read again in this transaction.
-				const evidence = await readVideoAccess(tx, live.key, context.saved?.revision ?? null, time);
+				const evidence = accessAt(snapshot, time);
 				const revision = videoAccessRevision(evidence);
-				const pricing = await feeds(time);
 				// A re-pin, withdrawal or removal during the asynchronous checks also stales
 				// all settings on these keys. Claimed replay has already returned.
 				if (
 					(sameQueueKey(live.key, c2Key) ||
 						isHappyWanKey(live.key) ||
 						isMuseKey(live.key) ||
-						isMagiKey(live.key)) &&
+						isMagiKey(live.key) ||
+						isHappyHorseReference(live.key)) &&
 					resolveQueueVideo(live, rows)?.row.contract !== row.contract
 				)
 					return stale;
@@ -317,7 +323,6 @@ export async function createDerivedVideoQueue(
 					return stale;
 				// Consent is checked after the digest, so an expired known price is stale, not invalid.
 				if (current.requiresConsent && !live.acceptUnknown) return invalid;
-				const until = await nextProviderStart(tx, provider, "submit", time);
 				if (until > time) return { error: "cooldown" as const, until };
 				const save = row.save?.seconds ?? null;
 				const contract =
@@ -361,6 +366,8 @@ export async function createDerivedVideoQueue(
 					key: context.saved.key,
 					storage: prompts && (await readPromptStorageIn(tx)),
 					quoteExpiry: reviewPriceExpiry(current.quote),
+					listedAt:
+						evidence.provider === "toapis" ? (evidence.access.checkedAt ?? undefined) : undefined,
 				};
 			})
 			// The save is queued before the claim leaves admission, so shutdown drains it.
