@@ -645,7 +645,7 @@ describe("an example output Gallery cannot save holds the row", () => {
 				)?.slice,
 			).not.toBe("Q · documented MP4 output");
 		}
-		// Their frame and reference keys stay held: Poyo.ai documents no frame size for them. Google's
+		// Their single-frame keys stay held. Google's
 		// Gemini Omni statement covers text to video alone, and its Veo page covers Lite's text alone
 		// (its Modalities row says "Image Not supported"), so Omni Flash's and Lite's keep their WebM
 		// hold too, which the picker reads first.

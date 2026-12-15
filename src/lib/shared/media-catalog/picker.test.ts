@@ -183,7 +183,7 @@ test("the projected video rows sit in the Queue group, each labelled with its MP
 	expect(videoRowLabel("h3-max-turbo")).toBe("h3-max-turbo · MP4");
 });
 
-test("a row whose WebM example hold lifted queues its text; its other modes keep their holds", () => {
+test("Veo Official offers paired frames and references only for Fast and Quality", () => {
 	for (const model of [
 		"omni-flash",
 		"veo3.1-fast-official",
@@ -192,7 +192,9 @@ test("a row whose WebM example hold lifted queues its text; its other modes keep
 	]) {
 		expect(reviewOnlyVideoRows.some((row) => row.model === model)).toBe(false);
 		expect(queueVideoRows.find((row) => row.model === model)).toMatchObject({
-			queue: ["text-to-video"],
+			queue: ["veo3.1-fast-official", "veo3.1-quality-official"].includes(model)
+				? ["text-to-video", "first-and-last-frame-to-video", "reference-to-video"]
+				: ["text-to-video"],
 			// Google's Gemini Omni statement covers text to video alone, and Google's Veo page
 			// contradicts itself on Lite's image inputs, so their other modes keep the WebM hold,
 			// which reads before the frame hold.

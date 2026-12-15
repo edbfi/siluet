@@ -182,13 +182,22 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 		},
 	}),
 	scoped(
-		frameModes,
+		["first-frame-to-video"],
 		later(
 			veoOfficial,
 			"properties/duration",
 			"supports 8 seconds only",
 			"question 11",
-			"the six Veo 3.1 Official frame keys are held: their example output is WebM and no frame size is documented",
+			"No single-image starting role is quoted.",
+		),
+	),
+	scoped(
+		["first-and-last-frame-to-video"],
+		every(
+			veoOfficial,
+			"properties/duration",
+			"supports 8 seconds only",
+			"Only Lite and three-image requests require 8 seconds. Fast and Quality pairs allow 4, 6 or 8 seconds.",
 		),
 	),
 	// G8b: reference mode's three-image clause names `generation_type: "reference"`, which only
@@ -219,22 +228,20 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 	),
 	scoped(
 		frameModes,
-		later(
+		every(
 			veoOfficial,
 			"properties/image_urls",
 			"supports duration 8 only",
-			"question 11",
-			"the two-image clause qualifies first-and-last frames, whose keys are held: WebM example output and no documented frame size",
+			"The two-image restriction names Lite alone, held for image input.",
 		),
 	),
 	scoped(
 		referenceOperations,
-		later(
+		every(
 			veoOfficial,
 			"properties/image_urls",
 			"supports duration 8 only",
-			"question 11",
-			"the three-image clause qualifies reference-to-video, whose two Official keys are held: their example output is WebM, and no note quotes the role of their image_urls references",
+			"Three reference images require the fixed eight-second duration on both Official models.",
 		),
 	),
 	scoped(

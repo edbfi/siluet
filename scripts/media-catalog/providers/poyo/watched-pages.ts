@@ -1,5 +1,8 @@
 import { happyWanStatusCurrent } from "../../../../src/lib/server/providers/poyo/catalog/video/happywan";
-import { exampleContainerReviews } from "../../../../src/lib/server/providers/poyo/example-containers";
+import {
+	exampleContainerReviews,
+	vertexVeo31,
+} from "../../../../src/lib/server/providers/poyo/example-containers";
 import { poyoLayerEvidence } from "../../../../src/lib/server/providers/poyo/layer-evidence";
 import { measuredSaves } from "../../../../src/lib/server/providers/poyo/measured-saves";
 import { retiredPoyoVideoPages } from "../../../../src/lib/server/providers/poyo/retired-video";
@@ -8,6 +11,7 @@ import { seedanceHevcFramePage } from "../../seedance-hevc-evidence";
 import pageReviews from "../../sources/page-reviews.json";
 import { klingOmni, klingPrompt } from "../../sources/poyo-kling4.json";
 import { textFrameEvidencePages } from "../../text-frame-evidence";
+import { veoTechnical } from "./veo";
 
 /** Reviewed pages carry the notes that explain each digest in the report. */
 export function poyoReviewedPages() {
@@ -181,7 +185,10 @@ export function evidenceSourcePages(rest: readonly WatchedPage[] = []): WatchedP
 					kind: "evidence-source",
 					url,
 					note,
-					quoted: { quotes: [quote], sections },
+					quoted: {
+						quotes: [quote],
+						sections: url === vertexVeo31.url ? [...sections, ...veoTechnical] : sections,
+					},
 				}),
 			),
 		];

@@ -180,19 +180,19 @@ export function cellVerdict(
 		}
 		const record = followingRecord(model, operation, following);
 		if (record) return followingVerdict(model, cell, record, stated);
-		const ratioNote = ratioNotes.some(
-			(entry) => entry.model === model && entry.operations.includes(operation),
-		);
-		if (!ratioNote) return unknown("no documented frame bound for image mode");
 	}
-	// A reference mode reads its cells as text does only through a record that ties its ratio to
-	// reference mode (G8b); without one it fails closed. A vendor's record covers only the tiers
-	// and ratios its pages state.
-	if (referenceOperations.includes(operation)) {
+	// Explicit framing needs a record that ties the output ratio to this image mode.
+	// A vendor record covers only the tiers and ratios its pages state.
+	if (referenceOperations.includes(operation) || isFrameOperation(operation)) {
 		const ratioNote = ratioNotes.find(
 			(entry) => entry.model === model && entry.operations.includes(operation),
 		);
-		if (!ratioNote) return unknown("no documented frame bound for reference mode");
+		if (!ratioNote)
+			return unknown(
+				isFrameOperation(operation)
+					? "no documented frame bound for image mode"
+					: "no documented frame bound for reference mode",
+			);
 		const { source } = ratioNote;
 		const tier = typeof cell.resolution === "string" ? cell.resolution.toLowerCase() : undefined;
 		const ratio = cellRatio(cell) === undefined ? undefined : String(cellRatio(cell));

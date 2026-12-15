@@ -17,7 +17,7 @@ const keys = Object.fromEntries(
 const covered = ["contract-covered", "Queue-eligible through the family's verified adapter", null];
 const frame = ["unknown", "Poyo.ai does not document this model's video frame size", 11];
 
-test("the 20 queueing reference keys: H3 Max and Wan 3.0 verified and 18 contract-covered", () => {
+test("the 22 queueing reference keys: H3 Max and Wan 3.0 verified and 20 contract-covered", () => {
 	expect(keys["h3-max"]).toEqual(["verified", "shipped operation", null]);
 	expect(keys["wan3.0-reference-to-video"]).toEqual(["verified", "shipped operation", null]);
 	for (const model of [
@@ -35,6 +35,8 @@ test("the 20 queueing reference keys: H3 Max and Wan 3.0 verified and 18 contrac
 		"kling-4.0-flash",
 		"magi-2",
 		"seedance-2.5-flash",
+		"veo3.1-fast-official",
+		"veo3.1-quality-official",
 		// On Alibaba Cloud's reference-mode ratio (decisions, "Vendor frame evidence").
 		"wan3.0-prime-reference-to-video",
 		// On Runway's and BytePlus' pages (owner decisions, 2026-12-10).
@@ -45,7 +47,7 @@ test("the 20 queueing reference keys: H3 Max and Wan 3.0 verified and 18 contrac
 		expect([model, keys[model]]).toEqual([model, covered]);
 });
 
-test("the 8 Review-only reference keys, each with its reason, and one retired", () => {
+test("the 6 Review-only reference keys, each with its reason, and one retired", () => {
 	expect({
 		// Frame hold: no tier, or a tier over the cap, and model pages that return 404 (W, q11).
 		"hailuo-03": keys["hailuo-03"],
@@ -55,11 +57,8 @@ test("the 8 Review-only reference keys, each with its reason, and one retired", 
 		"kling-o3/4K": keys["kling-o3/4K"],
 		"kling-o3/pro": keys["kling-o3/pro"],
 		"kling-o3/standard": keys["kling-o3/standard"],
-		// A WebM example, whose hold Google's Veo page lifted (2026-12-10): the frame hold (q11).
 		// Omni Flash's stays: Google's Gemini Omni statement covers text to video alone.
 		"omni-flash": keys["omni-flash"],
-		"veo3.1-fast-official": keys["veo3.1-fast-official"],
-		"veo3.1-quality-official": keys["veo3.1-quality-official"],
 		// Its example names no file: a held page (q11).
 		"vidu-q4": keys["vidu-q4"],
 	}).toEqual({
@@ -72,8 +71,6 @@ test("the 8 Review-only reference keys, each with its reason, and one retired", 
 			"Poyo.ai's example output for this model is WebM, which Gallery cannot save yet",
 			11,
 		],
-		"veo3.1-fast-official": frame,
-		"veo3.1-quality-official": frame,
 		"vidu-q4": ["unknown", "Poyo.ai's example output for this model names no file", 11],
 	});
 	// Veo 3.1 Fast's, held on its frame until its retirement (2026-12-10), is provider unsupported.
@@ -98,7 +95,7 @@ test("the spec marks G8b delivered and records G8d after it", () => {
 	);
 });
 
-test("G8d leaves nineteen URL-only admissions and closes one family-level local item", () => {
+test("G8d leaves twenty-one URL-only admissions and closes one family-level local item", () => {
 	expect(poyoLinkOnlyVideoReferences(result.items)).toEqual([
 		"flux-3.1/reference-to-video",
 		"gemini-omni-1.1-flash",
@@ -116,6 +113,8 @@ test("G8d leaves nineteen URL-only admissions and closes one family-level local 
 		"seedance-2-mini",
 		"seedance-2.5",
 		"seedance-2.5-flash",
+		"veo3.1-fast-official",
+		"veo3.1-quality-official",
 		"wan2.7-reference-to-video",
 		"wan3.0-prime-reference-to-video",
 		"wan3.0-reference-to-video",

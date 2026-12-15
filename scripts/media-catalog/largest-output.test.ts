@@ -167,6 +167,10 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	"veo3.1-lite text-to-video": { resolution: ["720p", "1080p"] },
 	// Their WebM example holds lifted on documentation (2026-12-10); 4k is held on each.
 	"omni-flash text-to-video": { resolution: ["720p", "1080p"] },
+	"veo3.1-fast-official first-and-last-frame-to-video": { resolution: ["720p", "1080p"] },
+	"veo3.1-fast-official reference-to-video": { resolution: ["720p", "1080p"] },
+	"veo3.1-quality-official first-and-last-frame-to-video": { resolution: ["720p", "1080p"] },
+	"veo3.1-quality-official reference-to-video": { resolution: ["720p", "1080p"] },
 	"veo3.1-fast-official text-to-video": { resolution: ["720p", "1080p"] },
 	"veo3.1-quality-official text-to-video": { resolution: ["720p", "1080p"] },
 	"wan2.5-text-to-video text-to-video": { aspect_ratio: ["832*480", "1920*1080"] },
@@ -411,9 +415,9 @@ describe("G16 T4: video rows start on their largest offered tier", () => {
 	// Seedance 1.5 Pro's three rows, which moved from 480p to 1080p, left at its retirement (31c3c39).
 	// Veo 3.1 Fast's and Quality's text rows, which moved from 720p to 1080p, and their first and last
 	// frames, which stayed, left at theirs (2026-12-10).
-	test("exactly the 44 listed video rows change, each as listed; the 65 others keep their start", () => {
-		expect(video).toHaveLength(109);
-		expect(Object.keys(changedVideo)).toHaveLength(44);
+	test("exactly the 48 listed video rows change, each as listed; the 65 others keep their start", () => {
+		expect(video).toHaveLength(113);
+		expect(Object.keys(changedVideo)).toHaveLength(48);
 		expect(Object.keys(unchangedVideo)).toHaveLength(65);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));

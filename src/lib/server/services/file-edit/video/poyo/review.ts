@@ -27,8 +27,9 @@ export function renewFrames(
 	const pendingStart =
 		pending && live.slots[0]?.kind === "file" && pending.handles.has(live.slots[0].stage.handle);
 	if (pending && live.uploads.length > 1) pending.unresolved.push("upload count");
-	const pendingFrame = pendingStart && !!row.frames;
-	if (pendingFrame) pending.unresolved.push("starting frame dimensions");
+	const pendingFrame =
+		pendingStart && row.frames ? { endingLink: live.slots[1]?.kind === "url" } : undefined;
+	if (pending && pendingFrame) pending.unresolved.push("starting frame dimensions");
 	if (
 		isPoyoKling4(row.key) &&
 		live.slots[1]?.kind === "file" &&

@@ -3,9 +3,12 @@ import { explicitRatios } from "../../../../src/lib/server/providers/poyo/catalo
 import { inputFollowing } from "../../../../src/lib/server/providers/poyo/catalog/frames/input-following";
 import { statedFrames } from "../../../../src/lib/server/providers/poyo/catalog/frames/stated-frames";
 import { happyWanMaker } from "../../../../src/lib/server/providers/poyo/catalog/video/happywan";
+import { veoPairPage } from "../../../../src/lib/server/providers/poyo/catalog/video/schemas";
+import { vertexVeo31 } from "../../../../src/lib/server/providers/poyo/example-containers";
 import { wanGuidanceMaker } from "../../../../src/lib/server/providers/poyo/wan-guidance";
 import type { Quoted, WatchedPage } from "../../drift/sources";
 import happyWan from "../../sources/poyo-happywan.json";
+import { veoParameters } from "./veo";
 
 /**
  * How to read a frame source whose body does not reproduce. BytePlus' pricing page repeats the
@@ -16,6 +19,7 @@ import happyWan from "../../sources/poyo-happywan.json";
 const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "sections">>> = {
 	[happyWanMaker.api]: { sections: happyWan.api.sections },
 	[happyWanMaker.guide]: { sections: happyWan.guide.sections },
+	[veoPairPage]: veoParameters,
 	"https://docs.byteplus.com/en/docs/modelark/model-pricing": {
 		section: { from: "#### Seedance\\\\-1.0\\\\-pro\\n", to: "####" },
 		lists: [
@@ -146,7 +150,7 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 
 /**
  * The vendor and Poyo.ai pages behind each frame bound, each stated frame with a digest and each
- * vendor quote on `auto` or a reference mode's ratio, one per URL without its fragment: at that
+ * vendor quote on `auto` or an image mode's ratio, one per URL without its fragment: at that
  * digest, or, where no source has one, by every quote.
  */
 export function frameSourcePages(): WatchedPage[] {
@@ -157,7 +161,7 @@ export function frameSourcePages(): WatchedPage[] {
 		...inputFollowing.flatMap(({ model, autoSources = [] }) =>
 			autoSources.map((source) => ({ model, source })),
 		),
-		// A vendor's words that tie a reference mode's ratio to its output.
+		// A vendor's words that tie an image mode's ratio to its output.
 		...explicitRatios.flatMap(({ model, source }) =>
 			source.kind === "vendor" ? source.sources.map((page) => ({ model, source: page })) : [],
 		),
@@ -169,6 +173,8 @@ export function frameSourcePages(): WatchedPage[] {
 	];
 	for (const { model, source } of sources) {
 		const url = source.url.split("#")[0];
+		// The per-ID Veo checks in evidenceSourcePages include Fast's reference quotes.
+		if (url === vertexVeo31.url) continue;
 		const page = pages.get(url) ?? { quotes: [], models: new Set<string>() };
 		if (source.sha256 !== undefined) {
 			if (page.sha256 !== undefined && page.sha256 !== source.sha256)

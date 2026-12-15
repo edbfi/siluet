@@ -1,3 +1,5 @@
+import type { QueueKey } from "../../../../../shared/media-catalog/queue-row";
+
 export const text = ["text-to-video"] as const;
 export const ff = "first-frame-to-video";
 export const flf = "first-and-last-frame-to-video";
@@ -18,11 +20,18 @@ export const happyHorse = {
 };
 export const happyHorse11 = "997dc360e2a13661ec4cfd9810b28465e96ab91cf2d60104f5782256009151f1";
 export const ltxFast = "d8a0f9f840792c62ea25dafd0e34d1ca930519b5aafed8df479d8e6de751a7b5";
-export const veoOfficialModels = [
-	"veo3.1-fast-official",
-	"veo3.1-quality-official",
-	"veo3.1-lite-official",
-];
+export const veoImageModels = ["veo3.1-fast-official", "veo3.1-quality-official"];
+export const veoOfficialModels = [...veoImageModels, "veo3.1-lite-official"];
+export const veoPairPage =
+	"https://docs.cloud.google.com/gemini/platform/models/video/generate-videos-from-first-and-last-frames";
+export function isVeoImage({ model, operation, provider, route }: QueueKey) {
+	return (
+		provider === "poyo" &&
+		route === "POST /api/generate/submit" &&
+		(operation === flf || operation === r2v) &&
+		veoImageModels.includes(model)
+	);
+}
 
 export const sources = ["catalog", "rest"] as const;
 export const pixverse = {

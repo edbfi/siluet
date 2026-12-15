@@ -1,4 +1,8 @@
-import { klingGeneration } from "../../../../src/lib/server/providers/poyo/catalog/video/schemas";
+import {
+	flf,
+	klingGeneration,
+	r2v,
+} from "../../../../src/lib/server/providers/poyo/catalog/video/schemas";
 import { retiredPoyoVideoPages } from "../../../../src/lib/server/providers/poyo/retired-video";
 import { isFrameOperation } from "../../../../src/lib/shared/media-catalog/frame-roles";
 import {
@@ -13,6 +17,7 @@ import { happyWanSchemaProblem } from "./happywan";
 import { kling4SchemaProblem } from "./kling4";
 import type { BoundSchemas } from "./row-schema";
 import { constructNames, isSchema } from "./schema-fields";
+import { veoReferenceProblem, veoSchemaProblem } from "./veo";
 
 /** IDs a Poyo.ai docs page retired: their rows never queue, whatever the catalog lists. */
 const retiredPoyoIds = new Set(retiredPoyoVideoPages.flatMap(({ models }) => models));
@@ -121,6 +126,9 @@ export function requestProblems(bound: BoundSchemas, inputs: string[]) {
 	const perOperation = new Map(
 		row.operations.map((operation) => [operation, schemaReasons(uncoveredOn(operation))]),
 	);
+	if (veoReferenceProblem(bound)) perOperation.get(r2v)?.push("Veo reference evidence changed");
+	if (veoSchemaProblem(bound))
+		for (const op of [flf, r2v]) perOperation.get(op)?.push("Veo image evidence changed");
 	if (d4.d4 === "contradiction" || d4.d4 === "refused" || d4.d4 === "unknown")
 		pending.push(`D4 ${d4.d4}`);
 

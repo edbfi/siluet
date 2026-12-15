@@ -2,8 +2,9 @@ import {
 	happyWanInputs,
 	poyoHappyWanModels,
 } from "../../../../../shared/media-catalog/poyo-happywan";
+import { vertexVeo31 } from "../../example-containers";
 import { happyWanMaker } from "../video/happywan";
-import { magi2 } from "../video/schemas";
+import { magi2, veoImageModels, veoPairPage } from "../video/schemas";
 import type { ExplicitRatio, FrameEvidence } from "./evidence";
 import { alibabaWan3, byteplusPage, ratioPage, runway, wan3Models } from "./sources";
 
@@ -101,6 +102,60 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 		}),
 	),
 
+	...veoImageModels.map(
+		(model): ExplicitRatio => ({
+			model,
+			operations: last,
+			rule: "prose",
+			source: {
+				kind: "vendor",
+				quote: "aspect ratio of the generated videos",
+				tiers: ["720p", "1080p"],
+				ratios: ["16:9", "9:16"],
+				sources: [
+					{
+						url: veoPairPage,
+						accessedAt: "2026-12-14",
+						quote: "aspect ratio of the generated videos\n720p\n1080p\n16:9\n9:16",
+					},
+				],
+			},
+		}),
+	),
+	{
+		model: "veo3.1-quality-official",
+		// quality-reference names Quality, generation_type reference, three links and 9:16.
+		exampleSha256: "4fd855d5157185d5c168026d3fe025e603dc25e307fe857649412b4ab83a00f7",
+		operations: reference,
+		rule: "example",
+		source: {
+			kind: "page",
+			url: "https://docs.poyo.ai/api-manual/video-series/veo-3-1-official.md",
+			accessedAt: "2026-12-14",
+			sha256: "22016a650e0cec0ba093b9b38718b236880506c507f6e679abe7da9a50cce1e2",
+			quote: "quality-reference:",
+		},
+	},
+	{
+		model: "veo3.1-fast-official",
+		operations: reference,
+		rule: "prose",
+		source: {
+			kind: "vendor",
+			maker: "Google",
+			quote: "Use reference images Asset images Supported",
+			tiers: ["720p", "1080p"],
+			ratios: ["16:9", "9:16"],
+			sources: [
+				{
+					url: vertexVeo31.url,
+					accessedAt: "2026-12-14",
+					quote:
+						"Use reference images Asset images Supported\nSupported aspect ratios: 9:16, 16:9\nSupported output resolutions: 720p, 1080p",
+				},
+			],
+		},
+	},
 	{
 		model: "flux-3.1/image-to-video",
 		operations: first,

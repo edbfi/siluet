@@ -24,6 +24,7 @@ import { requiresAcknowledgement } from "../../../queue/acknowledgement";
 import { statements } from "../../../queue/derived-video";
 import type { derivedVideoWording } from "../../../queue/derived-video/review";
 import type { CheckedFrame, DerivedVideoWording } from "../../../queue/derived-video/review/common";
+import { pendingFrameStatement } from "../../../queue/derived-video/review/poyo/frames";
 import { closedAbsentProblem } from "../../../queue/video";
 import { signedSlots } from "../../accepted-binding";
 import { matchesCleaning } from "../../staged-files";
@@ -59,7 +60,7 @@ export function poyoReviewTerms(
 		row: VideoQueueRow,
 		body: PoyoVideoBody,
 		frame: CheckedFrame | undefined,
-		pendingFrame: boolean | undefined,
+		pendingFrame: { endingLink: boolean } | undefined,
 		live: StagedVideoRequest,
 		modes: readonly StageMode[],
 		pending?: ReadonlySet<string>,
@@ -80,7 +81,7 @@ export function poyoReviewTerms(
 		return pendingFrame
 			? {
 					...wording,
-					framing: "Siluet will check the starting frame dimensions when preparation finishes.",
+					framing: pendingFrameStatement(row, pendingFrame.endingLink),
 				}
 			: wording;
 	}
@@ -176,7 +177,7 @@ export function poyoReviewTerms(
 	) {
 		const { row, body } = resolved;
 		const frame = row.frames ? startSize(live, modes) : undefined;
-		const bound = localVideoWording(row, body, frame, false, live, modes);
+		const bound = localVideoWording(row, body, frame, undefined, live, modes);
 		const blockers = videoBlockers(row, body, record);
 		const current = videoTermsFor(
 			live,

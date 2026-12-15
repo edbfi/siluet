@@ -21,6 +21,7 @@ import {
 	seedance2,
 	sources,
 	text,
+	veoImageModels,
 	veoOfficial,
 	veoOfficialModels,
 	wan27,
@@ -101,20 +102,27 @@ export const videoRules: readonly ReviewedRule[] = [
 		),
 	]),
 
-	...sources.map(
-		(source): ReviewedRule => ({
-			id: `veo3.1-official-duration-${source}`,
-			model: "veo3.1-fast-official",
-			models: veoOfficialModels,
-			operations: text,
-			source,
-			schemaSha256: veoOfficial,
-			field: "duration",
-			constructs: [],
-			quote: "Generation models support 4, 6, or 8 seconds.",
-			check: listed([4, 6, 8]),
-			values: [4, 6, 8],
-		}),
+	...(
+		[
+			["", veoOfficialModels, text],
+			["pair-", veoImageModels, [flf]],
+		] as const
+	).flatMap(([prefix, models, operations]) =>
+		sources.map(
+			(source): ReviewedRule => ({
+				id: `veo3.1-official-${prefix}duration-${source}`,
+				model: "veo3.1-fast-official",
+				models,
+				operations,
+				source,
+				schemaSha256: veoOfficial,
+				field: "duration",
+				constructs: [],
+				quote: "Generation models support 4, 6, or 8 seconds.",
+				check: listed([4, 6, 8]),
+				values: [4, 6, 8],
+			}),
+		),
 	),
 	...sources.map(
 		(source): ReviewedRule => ({
@@ -308,7 +316,7 @@ export const videoRules: readonly ReviewedRule[] = [
 		{
 			id: `veo3.1-official-reference-duration-${source}`,
 			model: "veo3.1-fast-official",
-			models: ["veo3.1-fast-official", "veo3.1-quality-official"],
+			models: veoImageModels,
 			operations: [r2v],
 			source,
 			schemaSha256: veoOfficial,

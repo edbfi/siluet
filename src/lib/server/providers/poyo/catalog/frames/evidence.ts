@@ -138,6 +138,8 @@ export type ExplicitRatio = {
 	readonly model: string;
 	readonly operations: readonly string[];
 	readonly rule: "prose" | "example";
+	/** Where the exact mode and count matter, bind the reviewed request excerpt as well. */
+	readonly exampleSha256?: string;
 	readonly source: FrameEvidence;
 };
 

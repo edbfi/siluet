@@ -31,6 +31,7 @@ import { videoClaimWindowMs } from "../../db/poll-windows";
 import { readPromptStorageIn } from "../../db/prompt-storage";
 import { nextProviderStart } from "../../db/provider-gate";
 import { c2Key, c2Profile } from "../../providers/poyo/c2-qualification";
+import { isVeoImage } from "../../providers/poyo/catalog/video/schemas";
 import {
 	type ReviewManualPins,
 	reviewManualProblem,
@@ -333,6 +334,7 @@ export async function createDerivedVideoQueue(
 					(sameQueueKey(live.key, c2Key) ||
 						isHappyWanKey(live.key) ||
 						isPoyoHappyWan(live.key) ||
+						isVeoImage(live.key) ||
 						usesEstimateTerms(live.key) ||
 						isMuseKey(live.key) ||
 						isMagiKey(live.key) ||

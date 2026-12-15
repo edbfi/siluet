@@ -41,6 +41,8 @@ const registeredRecords: Record<string, "prose" | "example"> = {
 	"h3-max": "prose",
 	happywan: "prose",
 	"happywan-prime": "prose",
+	"veo3.1-fast-official": "prose",
+	"veo3.1-quality-official": "example",
 	"vidu-q4": "prose",
 	// The declared and open-absent rows.
 	"grok-imagine-video-1.5": "prose",
@@ -337,7 +339,7 @@ describe("reference-mode ratio records (G8b)", () => {
 		test("every bound rule (b) excerpt has exactly one aspect_ratio line", () => {
 			const bound = explicitRatios.filter(({ rule }) => rule === "example");
 			// The two Flux 3.1 examples replace retired Seedance 1.5 Pro’s two.
-			expect(bound).toHaveLength(10);
+			expect(bound).toHaveLength(11);
 			for (const record of bound)
 				for (const operation of record.operations) {
 					const text = pages[(record.source as { url: string }).url]?.ratios?.[record.model]?.[
@@ -415,8 +417,7 @@ describe("reference cells read as text cells through their record", () => {
 
 describe("the Review-only reference keys and their holds", () => {
 	const frame = holdSentences.frame;
-	// The Veo 3.1 WebM example holds lifted on Google's Veo page (2026-12-10), so those keys read the
-	// frame hold. Google's Gemini Omni statement covers text to video alone, so Omni Flash's
+	// Google's Gemini Omni statement covers text to video alone, so Omni Flash's
 	// reference key keeps its WebM hold, read before its frame hold.
 	const expected: Record<string, string> = {
 		"hailuo-03": frame,
@@ -424,8 +425,6 @@ describe("the Review-only reference keys and their holds", () => {
 		"kling-o3/pro": frame,
 		"kling-o3/standard": frame,
 		"omni-flash": holdSentences.output("webm"),
-		"veo3.1-fast-official": frame,
-		"veo3.1-quality-official": frame,
 		"vidu-q4": holdSentences.output("none"),
 	};
 	// Host documentation lifts the frame hold (owner decisions, 2026-12-10): Seedance 2.0, 2.0 Mini
@@ -447,12 +446,12 @@ describe("the Review-only reference keys and their holds", () => {
 			expect([model, holds(row(model), operation)]).toEqual([model, {}]);
 		}
 		expect(typeof queueRow(row("kling-o3/4K"), r2v)).toBe("string");
-		// Veo's WebM keys are frame-held, their output hold lifted on Google's Veo page (2026-12-10).
-		expect(holds(row("veo3.1-fast-official"), r2v)).toEqual({ frame });
+		for (const model of ["veo3.1-fast-official", "veo3.1-quality-official"])
+			expect(holds(row(model), r2v)).toEqual({});
 		expect(holds(row("omni-flash"), r2v)).toEqual({ frame, output: holdSentences.output("webm") });
 	});
 
-	test("G8's four Veo 3.1 and Fast WebM frame keys report the frame hold, their WebM output hold lifted, and Omni Flash's and Lite's keep their WebM hold", () => {
+	test("Veo Fast and Quality pairs clear the frame hold while single frames, Omni Flash and Lite remain held", () => {
 		// Google's Veo page covers Lite's text alone: its Modalities row says "Image Not supported".
 		for (const [model, operation] of [
 			["omni-flash", "first-frame-to-video"],
@@ -464,19 +463,10 @@ describe("the Review-only reference keys and their holds", () => {
 				operation,
 				holdSentences.output("webm"),
 			]);
-		const keys = [
-			...["veo3.1-fast-official", "veo3.1-quality-official"].flatMap((model) => [
-				[model, "first-frame-to-video"],
-				[model, "first-and-last-frame-to-video"],
-			]),
-		] as const;
-		expect(keys).toHaveLength(4);
-		for (const [model, operation] of keys)
-			expect([model, operation, firstHold(holds(row(model), operation))]).toEqual([
-				model,
-				operation,
-				frame,
-			]);
+		for (const model of ["veo3.1-fast-official", "veo3.1-quality-official"]) {
+			expect(firstHold(holds(row(model), "first-frame-to-video"))).toBe(frame);
+			expect(firstHold(holds(row(model), "first-and-last-frame-to-video"))).toBeUndefined();
+		}
 	});
 
 	test("the codec filter covers reference mode: Seedance 2's 4k and 2.5's 1080p and 4k stay held", () => {
@@ -498,7 +488,7 @@ describe("the Review-only reference keys and their holds", () => {
 		}
 	});
 
-	test("G8's 14 WebM frame items stay unknown with question 11, under the frame slice and sentence", () => {
+	test("G8 covers four Veo pair options and keeps the remaining ten frame items on question 11", () => {
 		const { items } = coverage({ rows });
 		const webmFrame = new Set([
 			"omni-flash",
@@ -514,13 +504,23 @@ describe("the Review-only reference keys and their holds", () => {
 				["resolution", "aspect_ratio", "dynamic_range"].includes(item.option ?? ""),
 		);
 		expect(frameItems).toHaveLength(14);
+		const covered = frameItems.filter(
+			(item) =>
+				item.operation === "first-and-last-frame-to-video" &&
+				["veo3.1-fast-official", "veo3.1-quality-official"].includes(item.model),
+		);
+		expect(covered).toHaveLength(4);
 		for (const item of frameItems)
-			expect(item).toMatchObject({
-				state: "unknown",
-				question: 11,
-				slice: "Q · documented frame size",
-				reason: frame,
-			});
+			expect(item).toMatchObject(
+				covered.includes(item)
+					? { state: "contract-covered", slice: "G8" }
+					: {
+							state: "unknown",
+							question: 11,
+							slice: "Q · documented frame size",
+							reason: frame,
+						},
+			);
 	});
 });
 

@@ -327,8 +327,13 @@
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/veo-3-1-official.md",
+			"ratios": {
+				"veo3.1-quality-official": {
+					"reference-to-video": "quality-reference:\n                summary: Quality official generation_type reference\n                value:\n                  model: veo3.1-quality-official\n                  callback_url: https://your-domain.com/callback\n                  input:\n                    prompt: >-\n                      A premium fashion campaign with consistent subject\n                      appearance\n                    duration: 8\n                    aspect_ratio: '9:16'\n                    resolution: 4k\n                    sound: true\n                    generation_type: reference\n                    image_urls:\n                      - https://example.com/reference-1.jpg\n                      - https://example.com/reference-2.jpg\n                      - https://example.com/reference-3.jpg"
+				}
+			},
 			"sha256": "22016a650e0cec0ba093b9b38718b236880506c507f6e679abe7da9a50cce1e2",
-			"accessed": "2026-12-11",
+			"accessed": "2026-12-14",
 			"silent": {
 				"veo3.1-fast-official": ["prompt"],
 				"veo3.1-lite-official": ["prompt"],

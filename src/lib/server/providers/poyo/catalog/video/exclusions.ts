@@ -1,6 +1,7 @@
 import type { ReviewedFieldExclusion, ReviewedOverride } from "../overrides";
 import {
 	ff,
+	flf,
 	frames,
 	hailuo02,
 	happyHorse,
@@ -14,6 +15,7 @@ import {
 	r2v,
 	seedance2,
 	veo,
+	veoImageModels,
 	veoOfficial,
 	veoOfficialModels,
 	wan27,
@@ -256,14 +258,18 @@ export const videoOverrides: readonly ReviewedOverride[] = [
 		excludes: [4, 6],
 		quote: "VEO 3.1 models on this page use 8 seconds.",
 	},
-	...veoOfficialModels.map((model) => ({
-		model,
-		operation: "text-to-video",
-		field: "aspect_ratio",
-		schemaSha256: veoOfficial,
-		excludes: ["auto"],
-		quote: "`auto` is supported for image-to-video and first/last-frame generation.",
-	})),
+	...veoOfficialModels.flatMap((model) =>
+		(veoImageModels.includes(model) ? ["text-to-video", r2v] : ["text-to-video"]).map(
+			(operation) => ({
+				model,
+				operation,
+				field: "aspect_ratio",
+				schemaSha256: veoOfficial,
+				excludes: ["auto"],
+				quote: "`auto` is supported for image-to-video and first/last-frame generation.",
+			}),
+		),
+	),
 	// MAGI-2's schema reserves `auto` for image_urls mode; text and reference modes name six ratios.
 	...["text-to-video", r2v].map((operation) => ({
 		model: "magi-2",
@@ -294,6 +300,14 @@ export const videoOverrides: readonly ReviewedOverride[] = [
 			url: "https://docs.poyo.ai/api-manual/video-series/seedance-2.5.md",
 			sha256: "33f507ca19837b8d6ab9606b973e19a7bcf6e594a0859f66169b63e92f063946",
 		},
+	})),
+	...veoImageModels.map((model) => ({
+		model,
+		operation: flf,
+		field: "generation_type",
+		schemaSha256: veoOfficial,
+		excludes: ["reference"],
+		quote: "`frame`: requires exactly 2 `image_urls`",
 	})),
 	// The words stand on the docs page, not in the catalog's description.
 	...["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"].map(
@@ -333,7 +347,7 @@ export const videoOverrides: readonly ReviewedOverride[] = [
 		excludes: ["1080p"],
 		quote: "Reference-to-video supports only 480p and 720p.",
 	},
-	...["veo3.1-fast-official", "veo3.1-quality-official"].map((model) => ({
+	...veoImageModels.map((model) => ({
 		model,
 		operation: r2v,
 		field: "generation_type",

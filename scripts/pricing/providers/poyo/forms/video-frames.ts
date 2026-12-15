@@ -79,6 +79,8 @@ const frameScoped: readonly [
 	["flux-3.1/image-to-video", first, "flux-3.1/text-to-video"],
 	["gemini-omni-1.1-flash", both],
 	["gemini-omni-1.2-flash", both],
+	["veo3.1-fast-official", [...last, ...reference]],
+	["veo3.1-quality-official", [...last, ...reference]],
 	["seedance-2", last],
 	// The declared and open-absent reference rows (G8b): reference mode bills as text does, with no
 	// input video (`without_video`, the `generate` mode).

@@ -49,21 +49,23 @@ const queueing = [
 	...both("seedance-2-mini"),
 	...both("seedance-2.5"),
 	...both("seedance-2.5-flash"),
+	`veo3.1-fast-official ${flf}`,
+	`veo3.1-quality-official ${flf}`,
 	...both("wan2.7-image-to-video"),
 	...both("wan3.0-image-to-video"),
 	...both("wan3.0-prime-image-to-video"),
 ];
 
-/** The 47 Review-only keys by the reason the plan gives each. */
+/** The 45 Review-only keys by the reason the plan gives each. */
 const reviewOnly = {
 	// Poyo.ai's example output is WebM, a hold Google's Veo 3.1 page lifts for every Veo 3.1 and Fast
 	// operation (2026-12-10); Poyo.ai documents no frame size for them (question 11). Omni Flash's
 	// and Lite's stay held: Google's statements cover their text to video alone.
 	webm: [
 		`omni-flash ${ff}`,
-		...both("veo3.1-fast-official"),
+		`veo3.1-fast-official ${ff}`,
 		...both("veo3.1-lite-official"),
-		...both("veo3.1-quality-official"),
+		`veo3.1-quality-official ${ff}`,
 	],
 	// Framing follows the image, but no tier is an `Np` tier with a shape bound (question 11).
 	noTier: [
@@ -109,7 +111,7 @@ const retired = both("seedance-1.5-pro");
 const retiredVeo = [...both("veo3.1-fast"), ...both("veo3.1-quality")];
 
 describe("every Poyo.ai frame key by name", () => {
-	test("97 frame keys: 44 queue, 47 stay Review-only and 6 are retired", () => {
+	test("97 frame keys: 46 queue, 45 stay Review-only and 6 are retired", () => {
 		const frameKeys = rows.flatMap((candidate) =>
 			candidate.operations
 				.filter(isFrameOperation)
@@ -117,15 +119,15 @@ describe("every Poyo.ai frame key by name", () => {
 		);
 		expect(frameKeys).toHaveLength(97);
 		const held = Object.values(reviewOnly).flat();
-		expect(queueing).toHaveLength(42);
-		expect(held).toHaveLength(47);
+		expect(queueing).toHaveLength(44);
+		expect(held).toHaveLength(45);
 		expect([...queueing, ...both("h3-max"), ...held, ...retired, ...retiredVeo].sort()).toEqual(
 			frameKeys.sort(),
 		);
 		expect(
 			Object.fromEntries(Object.entries(reviewOnly).map(([name, keys]) => [name, keys.length])),
 		).toEqual({
-			webm: 7,
+			webm: 5,
 			noTier: 8,
 			noFrame: 22,
 			c1: 4,
@@ -134,7 +136,7 @@ describe("every Poyo.ai frame key by name", () => {
 		});
 	});
 
-	test("the 44 that queue: H3 Max verified, the rest contract-covered", () => {
+	test("the 46 that queue: H3 Max verified, the rest contract-covered", () => {
 		for (const key of both("h3-max")) expect(keyItem(...split(key))?.state).toBe("verified");
 		for (const key of queueing)
 			expect([key, keyItem(...split(key))?.state]).toEqual([key, "contract-covered"]);
@@ -174,7 +176,7 @@ describe("every Poyo.ai frame key by name", () => {
 		}
 	});
 
-	test("the 47 Review-only keys, each with its reason", () => {
+	test("the 45 Review-only keys, each with its reason", () => {
 		const frame = (key: string) => holds(row(split(key)[0]), split(key)[1]);
 		for (const key of reviewOnly.webm) {
 			// Google's Veo page covers Lite's text alone, so Lite's frame keys keep their WebM hold.

@@ -90,7 +90,7 @@ export function rowPromptLimit(row: VideoComposerRow, prompt: string): PromptLim
 /**
  * A new draft on the row's preselected values, with an empty prompt. Every frame field is sent
  * explicitly, so a held provider default never applies (G8b). A reference row starts with
- * one empty reference (G8b).
+ * its minimum number of empty slots (G8b).
  */
 export function createDerivedVideoDraft(
 	row: VideoComposerRow,
@@ -108,7 +108,11 @@ export function createDerivedVideoDraft(
 				.map((field) => [field.wire, field.preselect as Value]),
 		),
 		...(row.frames && { frames: row.frames.map((_, index) => frames?.[index] ?? "") }),
-		...(row.references && { references: references ? [...references] : [""] }),
+		...(row.references && {
+			references: references
+				? [...references]
+				: Array.from({ length: row.references.min }, () => ""),
+		}),
 	};
 }
 

@@ -1150,3 +1150,154 @@ test("Kling 4.0 reviews text, checks a local end beside a public start and saves
 		await rm(directory, { recursive: true, force: true });
 	}
 });
+
+for (const [model, pairPrice, referencePrice] of [
+	["veo3.1-fast-official", "60", "120"],
+	["veo3.1-quality-official", "192", "384"],
+] as const) {
+	for (const reference of [false, true]) {
+		test(`Veo Official ${model} saves and reopens ${reference ? "three references" : "paired frames"} offline`, async ({
+			page,
+		}) => {
+			test.setTimeout(120000);
+			page.setDefaultTimeout(15000);
+			const directory = await createOwnerDirectory();
+			const bytes = h3MaxShape();
+			const sent: unknown[] = [],
+				uploads: File[] = [];
+			const fixture = poyoFixtures(bytes, sent, uploads);
+			const env = { ...fixture.env, XDG_CACHE_HOME: await bundledPricingHome() };
+			const mixed = !reference && model === "veo3.1-fast-official";
+			const ratio = mixed ? "9:16" : "16:9";
+			const images = reference ? [start, end, start] : [mixed ? hostedFrame(1) : start, end];
+			const prompt = "Follow a lantern at dawn";
+			let server: Studio | undefined;
+			try {
+				server = await startStudio(directory, "0", false, env);
+				const { origin, port } = server.origin;
+				const browserReads: string[] = [];
+				await page.route("**/*", (route) => {
+					const url = route.request().url();
+					if (new URL(url).origin === origin) return route.continue();
+					browserReads.push(url);
+					return route.abort();
+				});
+				await signInWithPoyo(page, server);
+				await page.goto(`${origin}/video`);
+				await page.getByLabel("Video model and provider").selectOption(model);
+				await page
+					.getByRole("radio", {
+						name: reference ? "Guide with reference images" : "First and last frame",
+					})
+					.check();
+				await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+				if (reference) {
+					const group = page.getByRole("group", { name: "Reference images" });
+					await expect(group.getByRole("textbox")).toHaveCount(3);
+					await expect(group.locator('input[type="file"]')).toHaveCount(0);
+					await expect(page.getByRole("button", { name: /match/i })).toHaveCount(0);
+					for (const [i, link] of images.entries())
+						await group
+							.getByRole("textbox", { name: `Reference image ${i + 1}`, exact: true })
+							.fill(link);
+				} else {
+					await page.getByRole("textbox", { name: "Ending frame" }).fill(end);
+					if (mixed) {
+						await chooseFrame(page, "Starting frame", await frameJpeg("tall.jpg", 640, 360, true));
+						await expect(page.getByText("Cleaned copy ready.")).toBeVisible();
+					} else await page.getByRole("textbox", { name: "Starting frame" }).fill(start);
+				}
+				const reviewing = page.waitForResponse(
+					origin + (mixed ? "/video/file-review" : "/video/review"),
+				);
+				await page.getByRole("button", { name: "Review request" }).press("Enter");
+				const answer = await (await reviewing).json();
+				expect(answer.quote).toMatchObject({
+					status: "known",
+					perRequest: reference ? referencePrice : pairPrice,
+				});
+				for (const secret of secrets) expect(JSON.stringify(answer)).not.toContain(secret);
+				const review = page.getByRole("region", { name: "Review", exact: true });
+				if (reference) {
+					await expect(
+						review.locator("details").filter({ hasText: "Outgoing request" }),
+					).toHaveJSProperty("open", false);
+					await expect(review.getByText("1080p · 16:9 · 3 reference images")).toBeVisible();
+					await expect(
+						review.getByRole("list", { name: "Reference images" }).getByRole("listitem"),
+					).toHaveText(images.map((_, i) => `Reference image ${i + 1} · ${frameHost}`));
+					if (model === "veo3.1-fast-official")
+						await expect(review.getByText(/infers the fixed ratios.*Google/)).toBeVisible();
+					await expect(review).not.toContainText(/20 MB|JPEG or PNG/);
+				} else {
+					await expectVideoOutput(review, `1080p · ${ratio}`);
+					await expect(
+						review.getByRole("list", { name: "Frames" }).getByRole("listitem"),
+					).toHaveText([
+						`Starting frame · ${mixed ? "local file" : frameHost}`,
+						`Ending frame · ${frameHost}`,
+					]);
+					if (mixed) {
+						await expect(review.getByText(/360 × 640/)).toBeVisible();
+						await expect(review).toContainText(
+							"ending frame link to Poyo.ai in full without opening it",
+						);
+					}
+					await expect(review.getByText(/Google lists JPEG or PNG.*20 MB/)).toBeVisible();
+				}
+				await expect(
+					review.getByText(`${reference ? 8 : 4} seconds · Sound on`, { exact: false }),
+				).toBeVisible();
+				await expect(review).toContainText("WebM");
+				await expect(review).not.toContainText(
+					/1,?920 × 1,?080|1,?080 × 1,?920|does not state .*frame size/i,
+				);
+				const queue = review.getByRole("button", { name: "Queue 1 request" });
+				await expect(queue).toBeDisabled();
+				await review.getByRole("checkbox", { name: videoEstimateConsent }).check();
+				expect([uploads.length, sent.length]).toEqual([0, 0]);
+				await queue.press("Enter");
+				await viewQueuedJob(page);
+				const open = page.getByRole("link", { name: "Open saved video" });
+				await expect(open).toBeVisible({ timeout: 20000 });
+				expect(uploads).toHaveLength(mixed ? 1 : 0);
+				expect(sent).toEqual([
+					{
+						model,
+						input: {
+							prompt,
+							image_urls: images,
+							generation_type: reference ? "reference" : "frame",
+							sound: true,
+							duration: reference ? 8 : 4,
+							resolution: "1080p",
+							aspect_ratio: ratio,
+							enable_safety_checker: false,
+						},
+					},
+				]);
+				const html = await page.content();
+				for (const secret of secrets) {
+					expect(html).not.toContain(secret);
+					expect(server.diagnostics()).not.toContain(secret);
+				}
+				await open.press("Enter");
+				await expect(page).toHaveURL(/\/gallery\/[0-9a-f-]+$/);
+				const gallery = page.url();
+				fixture.goOffline();
+				const requests = fixture.requests.length;
+				await server.stop();
+				server = await startStudio(directory, port, false, env);
+				await removePoyoKey(page, origin);
+				await expectOfflineGallery(page, gallery, bytes);
+				expect(fixture.requests).toHaveLength(requests);
+				expect(browserReads.filter((url) => url.includes(frameHost))).toEqual([]);
+			} finally {
+				await server?.stop();
+				fixture.stop();
+				await rm(env.XDG_CACHE_HOME, { recursive: true, force: true });
+				await rm(directory, { recursive: true, force: true });
+			}
+		});
+	}
+}

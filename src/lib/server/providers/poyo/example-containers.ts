@@ -104,7 +104,7 @@ const veoOperations = [
 	"first-and-last-frame-to-video",
 	"reference-to-video",
 ];
-const vertexVeo31: MakerSource = {
+export const vertexVeo31: MakerSource = {
 	url: "https://docs.cloud.google.com/gemini/platform/models/veo/3-1-generate",
 	read: "2026-12-10",
 	quote: "Supported MIME types: video/mp4",

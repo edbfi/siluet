@@ -19,6 +19,11 @@ import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules
 import { videoDispositions } from "../../src/lib/server/providers/poyo/catalog/video/dispositions";
 import { isPoyoKling4 } from "../../src/lib/server/providers/poyo/catalog/video/kling4";
 import {
+	flf,
+	r2v,
+	veoImageModels,
+} from "../../src/lib/server/providers/poyo/catalog/video/schemas";
+import {
 	exampleContainerCheckScope,
 	exampleContainerStatement,
 } from "../../src/lib/server/providers/poyo/example-containers";
@@ -99,6 +104,7 @@ import {
 import { sha256 } from "./project";
 import { happyWanEvidence, happyWanRowReady } from "./providers/poyo/happywan";
 import { kling4Evidence, kling4RowReady, klingEvidenceFor } from "./providers/poyo/kling4";
+import { veoEvidence, veoImageReady } from "./providers/poyo/veo";
 import pageReviews from "./sources/page-reviews.json";
 import catalog from "./sources/poyo-ecfa180.json";
 import openapi from "./sources/poyo-openapi-2026-12-14.json";
@@ -757,6 +763,11 @@ function buildQueueRow(
 	const key: QueueKey = { provider: "poyo", model: row.model, route, operation };
 	const kling = isPoyoKling4(key);
 	if (kling && !kling4RowReady(row, operation)) return "Kling 4.0 generation evidence changed";
+	const evidence =
+		(operation === flf || operation === r2v) && veoImageModels.includes(row.model)
+			? veoEvidence(row.model, operation)
+			: undefined;
+	if (evidence && !veoImageReady(row, evidence)) return "Veo image evidence changed";
 	const orderedSet = operation === klingSetKey.operation;
 	if (
 		orderedSet &&
@@ -1038,7 +1049,9 @@ function buildQueueRow(
 						? { contract, evidence: klingEvidenceFor(operation) }
 						: translating
 							? { contract, translator }
-							: contract,
+							: evidence
+								? { contract, evidence }
+								: contract,
 			),
 		),
 	};

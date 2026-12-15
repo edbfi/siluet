@@ -331,7 +331,7 @@ describe("qualifiers on shared schemas", () => {
 		expect(
 			check(
 				veo.map((entry) =>
-					entry === frames ? { ...frames, operations: ["first-frame-to-video"] } : entry,
+					entry === frames ? { ...frames, operations: ["first-and-last-frame-to-video"] } : entry,
 				),
 			),
 		).not.toEqual([]);

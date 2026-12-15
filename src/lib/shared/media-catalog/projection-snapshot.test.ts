@@ -38,10 +38,10 @@ test("the video composer rows keep today's values and property order", () => {
 	// The tier decision opens fixed ratios on MAGI-2 text and on H3 Max and Wan 3.0 references.
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"bdf4bccd5915e5ec6157e7d48b337926b5ac739a3e44459f07c2367c247ed4c1",
+		"6c54fab3606a706f277070a1c1b52b0441aee996d299e6a289f3ac0d02e868bb",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"814bbde489c88043522ce5033959e1051eaafd933b45c0dd347b06a39b9a2f91",
+		"1f0acaec006d24d8409956fbc31c66ab0b180456fc3725a5ebc59bf800d5d3e7",
 	);
 	const added = [
 		...["happywan", "happywan-prime", "kling-4.0"].flatMap((model) =>
@@ -52,6 +52,10 @@ test("the video composer rows keep today's values and property order", () => {
 				"reference-to-video",
 			].map((operation) => `${model} ${operation}`),
 		),
+		"veo3.1-fast-official first-and-last-frame-to-video",
+		"veo3.1-fast-official reference-to-video",
+		"veo3.1-quality-official first-and-last-frame-to-video",
+		"veo3.1-quality-official reference-to-video",
 		"magi-2 reference-to-video",
 		"seedance-2.5 first-frame-to-video",
 		"seedance-2.5 first-and-last-frame-to-video",
@@ -143,17 +147,17 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// ecfa180 adds eleven Review-only Midjourney rows. Wan 2.2 Fast and all four Flux 3.1 IDs join Queue.
 	// M7 adds Layerize to Queue, followed by G5 image translation, eight HappyWan operations and four Kling 4.0 modes.
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"895cb18789bf5e19a40d7240491cb3100b5fb2bab0d836e7a4704696b2d77b43",
+		"5e411d004816cb4d6e695308262ee8ab6c49ad4c477db9e0e85cda59762d1c9b",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"36ef050d2f58f84764a9ee3df67fce1a309a78cf085c78b388d0be0a725c4d11",
+		"8948ced22c8797618c62f6eeec8f14be5ac89a0926913f11f94e316f6b64ffd1",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"4b17acaf51086e60f9258ced2749c0d02df8684719b83c0909b62e1c570bcf04",
+		"7b6cab05a9755a7f8fe0824d5024ef89065e399198d859e8c0cb06b4a7e2d2a2",
 	);
-	expect(order(rows)).toBe("84bdf09bdf037c91534a8940e67d8aea4150a12625136624b4f0b9cdadddb4fd");
+	expect(order(rows)).toBe("7f4715bb1f315bad0a6935b5c627887746f8fe9ed11b293186d0f046a1bab735");
 });

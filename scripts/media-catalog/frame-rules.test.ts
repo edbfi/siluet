@@ -145,6 +145,8 @@ describe("frame narrowings", () => {
 			"seedance-2.5 aspect_ratio first-frame-to-video",
 			"seedance-2.5-flash aspect_ratio first-and-last-frame-to-video",
 			"seedance-2.5-flash aspect_ratio first-frame-to-video",
+			"veo3.1-fast-official generation_type first-and-last-frame-to-video",
+			"veo3.1-quality-official generation_type first-and-last-frame-to-video",
 		]);
 	});
 
