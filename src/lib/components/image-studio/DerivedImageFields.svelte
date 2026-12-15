@@ -22,7 +22,7 @@ import {
 	type ReviewGuidance,
 	refusedValues,
 } from "#lib/shared/image-studio/derived-review.ts";
-import type { SeedreamReference } from "#lib/shared/image-studio/references.ts";
+import { maxInputPositions, type SeedreamReference } from "#lib/shared/image-studio/references.ts";
 import { refusedBy } from "#lib/shared/media-catalog/combination.ts";
 import {
 	canonicalSize,
@@ -382,6 +382,11 @@ function change(index: number, by?: number) {
 			{guided ? help.sourceIntro : help.intro} that Siluet {preparation} before upload.
 			{#if !guided}
 				{help.webp ?? ""} {help.limit} {help.order}
+				{#if kling}
+					{sources.length + groups.length} of 10 images and elements · {offset(groups.length)} of
+					{maxInputPositions}
+					positions
+				{/if}
 			{/if}
 		</p>
 		{#if duplicateWarning}
@@ -441,9 +446,7 @@ function change(index: number, by?: number) {
 		<button
 			class={referenceAction}
 			type="button"
-			disabled={groups.length >= 7 ||
-				sources.length + groups.length >= 10 ||
-				offset(groups.length) > 14}
+			disabled={groups.length >= 7 || sources.length + groups.length >= 10}
 			onclick={add}
 		>
 			Add element

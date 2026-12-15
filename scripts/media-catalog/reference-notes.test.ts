@@ -182,7 +182,7 @@ describe("reference rows are typed from reviewed reference notes", () => {
 		};
 		expect(deriveRow(image, "fixture-edit", edit(16), pinned).references?.max).toBe(16);
 		expect(() => deriveRow(image, "fixture-edit", edit(17), pinned)).toThrow(
-			"above the 16 Siluet stores",
+			"above the 16 ordinary positions Siluet allows",
 		);
 	});
 });

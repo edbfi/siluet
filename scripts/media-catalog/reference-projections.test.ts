@@ -100,12 +100,12 @@ test("the image projection and its contract digests are byte-identical", () => {
 	// G6 adds the preferred palette and background to the three Recraft raster rows.
 	// FLUX.1 Dev and Schnell add six size presets on text requests only.
 	// Wan 2.7 Image and Pro add six size presets on text and edit.
-	// Kling Image 4.0 records element availability on the edit reference input.
+	// Kling Image 4.0 records element availability and binds 31 positions on the edit.
 	expect(file("../../src/lib/shared/media-catalog/poyo-queue.json")).toBe(
 		"18792396a1d96703e35092637cd92a83e10ab47e5dd100491b555dee1eaf1b91",
 	);
 	expect(file("../../src/lib/server/providers/poyo/image-contracts.json")).toBe(
-		"dcebfe84ad58db4c1a72c84d277a8375112ec9f0dc707be2d9e08e9462be0bb7",
+		"e8f84345331f5a368ece26000917dcb86cbd771df66ed6c2f4e2e0caa88acbd6",
 	);
 });
 

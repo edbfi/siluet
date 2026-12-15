@@ -1,9 +1,9 @@
 import { sql } from "drizzle-orm";
 import { fileDispatchLimit } from "../../shared/activity/activity";
-import { maxReferenceSlots } from "../../shared/image-studio/references";
 import { authenticSeedreamClaim } from "../services/queue/contracts/seedream-claim";
 import { isProductionSeedream } from "../services/queue/review-signature";
 import type { FileStop, SlotOutcome, StopFileJob } from "./file-attempt";
+import { type FileOperation, validFilePositions } from "./file-positions";
 import type { ImageJob } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
 import { reviewSignerIn } from "./review-signature";
@@ -168,9 +168,11 @@ export async function claimDraftMember(
 	now: () => number,
 ) {
 	if (await draftDispatchFull(tx)) throw new DraftDispatchFull("Draft dispatch full.");
-	const row = await tx.get<{
-		file_references: number | null;
-	}>(sql`SELECT file_references FROM image_job
+	const row = await tx.get<
+		FileOperation & {
+			file_references: number | null;
+		}
+	>(sql`SELECT provider,model,operation,contract,file_references FROM image_job
 		WHERE id=${job} AND state='submitting' AND task_id IS NULL AND dispatch_started_at IS NULL
 		AND batch_id IS NULL AND slot IS NULL AND attempt IS NULL AND file_dispatch_place=0
 		AND ${
@@ -178,7 +180,11 @@ export async function claimDraftMember(
 				? sql`file_owner=${owner} AND file_phase='waiting' AND file_references IS NOT NULL`
 				: sql`file_owner IS NULL AND file_phase IS NULL AND file_references IS NULL`
 		}`);
-	if (!row || slots.length > maxReferenceSlots) invalid();
+	if (
+		!row ||
+		(row.file_references !== null && !validFilePositions(row, row.file_references, slots.length))
+	)
+		invalid();
 	const latest = await tx.get<{ position: number }>(sql`SELECT position FROM draft_member
 		WHERE batch_id=${batch} ORDER BY position DESC LIMIT 1`);
 	const position = (latest?.position ?? 0) + 1;

@@ -14,6 +14,7 @@ import { isH3LocalReference } from "../../../shared/video-studio/h3-local-refere
 import { seedanceRequest } from "../../../shared/video-studio/seedance";
 import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-references";
 import { draftHandoffState, startDraftHandoff, stopDraftHandoff } from "../../db/draft-copy";
+import { contractSources } from "../../db/file-positions";
 import { imageJobStore } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
 import { submitCooldown } from "../../db/provider-gate";
@@ -23,7 +24,6 @@ import { usableUploadUrl } from "../../providers/file-upload";
 import type { Submission } from "../../providers/image-job";
 import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
 import { pollCadence } from "../jobs/providers/cadence";
-import { contractSources } from "../queue/contract";
 import { submitRetryAt } from "../queue/submit-gate";
 import type { createDraftBatches } from "./draft-batches";
 import { draftIdentity, type ResolvedDraft } from "./draft-identity";

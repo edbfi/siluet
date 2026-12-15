@@ -24,8 +24,10 @@ export const referenceCap = 10;
  * 60 seconds, which Siluet reads as a rolling window (spec, "More than 10 Poyo.ai references").
  */
 export const localReferenceCap = 10;
-/** The most reference positions one edit stores and sends, across every role (G6b). */
+/** The most ordinary reference and guide positions across roles (G6b). */
 export const maxReferenceSlots = 16;
+/** D3 storage capacity for the Kling edit with grouped views (3 + 7 × 4). */
+export const maxInputPositions = 31;
 
 /** Review's sentence for a request with more than `localReferenceCap` local files (S:59). */
 export const uploadLimitMessage = (replace: number) =>
@@ -58,7 +60,7 @@ export type SlotSources = GuidedSources | ElementSources;
 export function elementSources(total: number, views: unknown): ElementSources | undefined {
 	if (
 		!Number.isSafeInteger(total) ||
-		total > maxReferenceSlots ||
+		total > maxInputPositions ||
 		!Array.isArray(views) ||
 		!views.length ||
 		views.length > 7

@@ -1,4 +1,8 @@
-import { elementSources, parseReferenceUrl } from "../../../../../shared/image-studio/references";
+import {
+	elementSources,
+	maxInputPositions,
+	parseReferenceUrl,
+} from "../../../../../shared/image-studio/references";
 import type { Body, ReviewedRule } from "../../../../../shared/media-catalog/schema";
 
 // kling-4.0-image: "When enable_sequential is true: 2–10" images, so true never goes with n: 1.
@@ -50,7 +54,7 @@ export const klingElementEvidence = {
 	openapi: documentDigest,
 	manual: "7231163a89a4e449de52dcb3230b5d4de7b9f205d901d58a25ce7d5a8c87fbe7",
 	basis: "9fa9e4a3eb4352e70df62ee1afe0a3e05780ef6ba255bd55977c24d36e9e3e52",
-	slots: 16,
+	slots: maxInputPositions,
 	schemaQuote: "used together with image_urls",
 	manualQuote: "at least one image in `image_urls`",
 };

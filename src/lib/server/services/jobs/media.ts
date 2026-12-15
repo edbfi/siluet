@@ -17,6 +17,7 @@ import {
 	seedanceReferenceLabel,
 } from "../../../shared/video-studio/seedance-references";
 import type { FileSlotRow } from "../../db/file-attempt";
+import { contractSources } from "../../db/file-positions";
 import { type ImageJob, isVideoJob } from "../../db/image-job-store";
 import {
 	contractFrames,
@@ -25,7 +26,6 @@ import {
 	contractReferenceUploads,
 	contractSeedanceReferenceKind,
 	contractShared,
-	contractSources,
 	contractSubjectViews,
 	contractWanVideo,
 } from "../queue/contract";

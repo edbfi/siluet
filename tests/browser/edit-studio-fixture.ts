@@ -271,3 +271,20 @@ export async function withEditStudio(
 		await rm(cacheHome, { recursive: true, force: true });
 	}
 }
+
+/** Hold the file picker’s decode check while the creator edits the draft. */
+export async function holdReferenceDecode(page: Page) {
+	const release = await page.evaluateHandle(() => {
+		const decode = window.createImageBitmap.bind(window);
+		const gate = Promise.withResolvers<void>();
+		window.createImageBitmap = (async (...args: Parameters<typeof decode>) => {
+			await gate.promise;
+			return decode(...args);
+		}) as typeof window.createImageBitmap;
+		return () => {
+			window.createImageBitmap = decode;
+			gate.resolve();
+		};
+	});
+	return () => release.evaluate((open) => open());
+}

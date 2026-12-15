@@ -37,6 +37,7 @@ let {
 	provider,
 	gif = false,
 	index,
+	hidden,
 	label,
 	slot: slotDraft,
 	reference,
@@ -56,6 +57,7 @@ let {
 	provider: SeedreamProvider | null;
 	gif?: boolean;
 	index: number;
+	hidden: boolean;
 	/** The slot's visible name: "Reference image 2", or by role ("Source image", "Reference image 1"). */
 	label: string;
 	slot: ReferenceSlotDraft;
@@ -71,7 +73,7 @@ let {
 		reference: SeedreamReference,
 		privateName?: string,
 		replacementIdentity?: number,
-	) => void;
+	) => boolean;
 	onRename: (name: string) => void;
 	onMove: (offset: -1 | 1) => void;
 	onRemove: () => void;
@@ -129,8 +131,7 @@ async function chooseFile(event: Event & { currentTarget: HTMLInputElement }) {
 		error = result;
 		return;
 	}
-	onSelect({ kind: "file", file });
-	clearUrlFields();
+	if (onSelect({ kind: "file", file })) clearUrlFields();
 }
 
 async function chooseUrl() {
@@ -144,7 +145,7 @@ async function chooseUrl() {
 	selection++;
 	pending = false;
 	error = "";
-	onSelect(reference, candidateName, replacementIdentity);
+	if (!onSelect(reference, candidateName, replacementIdentity)) return;
 	clearUrlFields();
 	await tick();
 	fileInput?.focus({ preventScroll: true });
@@ -173,7 +174,10 @@ function clearUrlFields() {
 	</label>
 {/snippet}
 
-<div class={[slot, index > 0 && css({ borderTop: "1px solid {colors.line}" })]}>
+<div
+	style:display={hidden ? "none" : undefined}
+	class={[slot, index > 0 && css({ borderTop: "1px solid {colors.line}" })]}
+>
 	<label class={requestLabel} for={fileId}>{label}</label>
 	<div
 		class={[

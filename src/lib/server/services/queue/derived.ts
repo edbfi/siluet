@@ -132,14 +132,12 @@ const scalar = (value: unknown) =>
 	(typeof value === "number" && Number.isFinite(value));
 
 /**
- * An edit's references and any guides by shape: at most `maxReferenceSlots` public URLs across
- * both, and no URL in two slots of either role. The row's own ranges are checked once it resolves.
+ * No URL in two slots of either role. The row's own ranges are checked once it resolves.
  * Local files take the file-edit path, so a file slot is refused here.
  */
 function urlReferences(value: unknown, guides: unknown = []) {
 	if (!Array.isArray(value) || !Array.isArray(guides)) return false;
 	const slots: unknown[] = [...value, ...guides];
-	if (slots.length > maxReferenceSlots) return false;
 	const seen = new Set<string>();
 	for (const reference of slots) {
 		if (!plain(reference) || !exactly(reference, ["kind", "url"]) || reference.kind !== "url")
@@ -174,6 +172,7 @@ export function derivedShape(
 	const key = value.operationKey;
 	const draft = value.draft;
 	if (
+		!plain(draft) ||
 		!plain(key) ||
 		!exactly(key, keyKeys) ||
 		!(
@@ -201,11 +200,10 @@ export function derivedShape(
 	const orderedSet = key.operation === klingSetKey.operation;
 	// A series may carry references like an edit (S9); one claimed before S9 carries none.
 	const edit =
-		key.operation !== "text-to-image" &&
-		(!orderedSet || (plain(draft) && Object.hasOwn(draft, "references")));
+		key.operation !== "text-to-image" && (!orderedSet || Object.hasOwn(draft, "references"));
 	// An edit may carry a guides list beside its references; only its row decides whether it may.
 	const keys = edit ? [...draftKeys, "references"] : draftKeys;
-	if (plain(draft) && Object.hasOwn(draft, "elementViews")) {
+	if (Object.hasOwn(draft, "elementViews")) {
 		if (
 			!isKlingImageEdit(key as QueueKey) ||
 			!Array.isArray(draft.references) ||
@@ -214,10 +212,15 @@ export function derivedShape(
 		)
 			return null;
 		keys.push("elementViews");
-	}
-	const guided = edit && !orderedSet && plain(draft) && Object.hasOwn(draft, "guides");
+	} else if (
+		edit &&
+		Array.isArray(draft.references) &&
+		draft.references.length + (Array.isArray(draft.guides) ? draft.guides.length : 0) >
+			maxReferenceSlots
+	)
+		return null;
+	const guided = edit && !orderedSet && Object.hasOwn(draft, "guides");
 	if (
-		!plain(draft) ||
 		!exactly(draft, guided ? [...keys, "guides"] : keys) ||
 		(edit && !references(draft.references, guided ? draft.guides : undefined)) ||
 		draft.model !== key.model ||

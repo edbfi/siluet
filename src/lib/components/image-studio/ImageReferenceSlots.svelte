@@ -63,6 +63,13 @@ let {
 
 const fileId = (key: number) => `${id}-${group}-${key}`;
 const groupSlots = $derived(slots ?? referenceDraft.slots);
+// Keep the spare form mounted at the combined limit so an unapplied URL
+// and private name survive adding and removing the last element.
+const visibleCount = $derived(
+	group === "reference" && referenceDraft.elements?.length
+		? Math.max(references.length, max - referenceDraft.elements.length)
+		: groupSlots.length,
+);
 function change<T>(apply: (state: ReferenceSlots) => T): T {
 	// The preview is global; this group sees it by its own index.
 	const state = {
@@ -85,10 +92,16 @@ function select(
 	privateName?: string,
 	replacementIdentity?: number,
 ) {
+	// The last element can take the spare slot while its file is decoding.
+	if (index >= visibleCount) {
+		status = "File not attached. Remove an image or element first.";
+		return false;
+	}
 	// A Bria GIF becomes a request edit after the staged copy verifies it.
 	if (!usesGifPreparation(reference)) onEdit();
 	change((state) => setReference(state, index, reference, privateName, replacementIdentity));
 	status = "";
+	return true;
 }
 async function remove(index: number) {
 	// Verification already remembers an accepted GIF's draft. Removing a candidate leaves
@@ -130,6 +143,7 @@ async function show(index: number) {
 		{provider}
 		{gif}
 		{index}
+		hidden={index >= visibleCount}
 		label={labelOf(index)}
 		{slot}
 		fileId={fileId(slot.key)}

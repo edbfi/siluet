@@ -1,12 +1,13 @@
 import { sql } from "drizzle-orm";
 import { isKlingImageEdit } from "../../../../shared/gallery/kling-image-set";
-import { localReferenceLimit } from "../../../../shared/image-studio/references";
+import { localReferenceLimit, slotLabel } from "../../../../shared/image-studio/references";
 import { reviewPriceExpiry } from "../../../../shared/image-studio/review-price";
 import { seedreamRoutes } from "../../../../shared/media-catalog/registry";
 import type { PricingFeeds } from "../../../../shared/pricing/feeds";
 import { accessQueues, type InventoryScope, isFresh } from "../../../../shared/providers/inventory";
 import { claimFileSlots } from "../../../db/file-attempt";
 import { fileDispatchFull } from "../../../db/file-dispatch";
+import { contractSources } from "../../../db/file-positions";
 import { credentialPermitsImage, imageCredentialAccess } from "../../../db/image-credential-access";
 import type { InstallationTransaction } from "../../../db/installation";
 import { inventoryAccess, inventoryListedSql } from "../../../db/inventory-store";
@@ -96,6 +97,22 @@ export function createFileClaim(
 			modes: StageMode[],
 		) => {
 			const time = now();
+			if (plan.send.elements) {
+				const { slots, elements } = plan.send;
+				const roles = contractSources(plan.contract, slots.length);
+				if (
+					!isKlingImageEdit(plan.key) ||
+					!roles ||
+					!("elementViews" in roles) ||
+					plan.roles?.length !== slots.length ||
+					slots.some(
+						(_, i) =>
+							plan.roles?.[i] !== slotLabel(i + 1, roles) ||
+							plan.roles[i] !== slotLabel(i + 1, elements),
+					)
+				)
+					return false;
+			}
 			// The setting is read again inside the claim, against each stage's own revision.
 			const setting = await readCleaningIn(trx).catch(() => null);
 			if (!setting) {

@@ -7,17 +7,18 @@ import { fillTemplate } from "../../../shared/image-studio/derived-request";
 import { createImageReview } from "../../../shared/image-studio/review";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import type { ImageQueueRow } from "../../../shared/media-catalog/queue-row";
+import { contractSources } from "../../db/file-positions";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
 import { copyRecorder } from "../diagnostics/copy-events";
 import { eventTypes } from "../diagnostics/types";
-import { contractReader, contractSources, uploadRole } from "./contract";
+import { contractReader, uploadRole } from "./contract";
 import { parseDerivedRequest, validDerivedBody } from "./derived";
 
 const key = { ...klingSetKey, operation: "reference-image-edit" } as const;
 const row = queueRowFor(key) as ImageQueueRow;
 const schemas = queueSchemas(key);
 if (!schemas) throw new Error("Missing Kling edit schemas.");
-const links = Array.from({ length: 18 }, (_, i) => ({
+const links = Array.from({ length: 32 }, (_, i) => ({
 	kind: "url" as const,
 	url: `https://example.org/${i}`,
 }));
@@ -34,7 +35,14 @@ const resolve = (total: number, views: number[]) =>
 		retryLimit: 0,
 		acceptUnknown: false,
 	})?.request;
-test("Kling edit counts ordinary images and elements separately within the 16 slots", () => {
+test("Kling edit counts ordinary images and elements separately through position 31", () => {
+	for (let total = 17; total <= 31; total++) {
+		const views = Array.from(
+			{ length: 7 },
+			(_, i) => 2 + Math.min(2, Math.max(0, total - 17 - 2 * i)),
+		);
+		expect(resolve(total, views)).toBeDefined();
+	}
 	for (const [total, views] of [
 		[16, [2, 2, 2, 2, 2, 2, 2]],
 		[11, [2]],
@@ -43,8 +51,8 @@ test("Kling edit counts ordinary images and elements separately within the 16 sl
 	] as const)
 		expect(resolve(total, [...views])).toBeDefined();
 	for (const [total, views] of [
-		// Three references plus seven pairs exceed only the position cap. Eight pairs can never fit.
-		[17, [2, 2, 2, 2, 2, 2, 2]],
+		[32, [4, 4, 4, 4, 4, 4, 4]],
+		[17, [2, 2, 2, 2, 2, 2, 2, 2]],
 		[12, [2]],
 		[2, [2]],
 		[3, []],
@@ -53,11 +61,27 @@ test("Kling edit counts ordinary images and elements separately within the 16 sl
 		[4, [2.5]],
 	] as const)
 		expect(resolve(total, [...views])).toBeUndefined();
+	const full = draft(31, [4, 4, 4, 4, 4, 4, 4]);
+	for (const patch of [
+		{ elementViews: [4, 4, 4, 4, 4, 4, "4"] },
+		{ elementViews: Array(7) },
+		{ references: full.references.with(30, full.references[16]) },
+		{ references: [...full.references.slice(0, 30), undefined] },
+		{ guides: [] },
+	])
+		expect(
+			parseDerivedRequest({
+				draft: { ...full, ...patch },
+				operationKey: key,
+				count: 1,
+				retryLimit: 0,
+				acceptUnknown: false,
+			}),
+		).toBeNull();
 	for (const n of [10, 11]) {
-		const value = draft(16, [2, 2, 2, 2, 2, 2, 2]);
 		const checked = validateDerivedDraft(row, {
-			...value,
-			references: value.references.map((slot, i) => (i < n ? { kind: "file" } : slot)),
+			...full,
+			references: full.references.map((slot, i) => (i < n ? { kind: "file" } : slot)),
 		});
 		expect(checked.ok).toBe(n === 10);
 	}
@@ -177,20 +201,22 @@ test("nested link previews and position diagnostics expose no media URLs", () =>
 		request,
 	);
 	expect(JSON.stringify(review)).not.toContain("example.org/");
-	for (const [elementViews, role] of [
-		[[2, 3], "@Element2 frontal view"],
-		[[3, 2], "@Element1 angle 2"],
+	for (const [elementViews, role, position, ordinary] of [
+		[[2, 3], "@Element2 frontal view", 4, 1],
+		[[3, 2], "@Element1 angle 2", 4, 1],
+		[[4, 4, 4, 4, 4, 4, 4], "@Element7 angle 3", 31, 3],
 	] as const) {
+		const references = elementViews.reduce<number>((sum, n) => sum + n, ordinary);
 		const contract = JSON.stringify({
 			v: 1,
 			adapter: "poyo-image-v1",
 			operationKey: key,
-			references: 6,
-			sources: { references: 1, elementViews },
+			references,
+			sources: { references: ordinary, elementViews },
 		});
 		const file = {
-			...uploadRole(contract, 4, 6),
-			position: 4,
+			...uploadRole(contract, position, references),
+			position,
 			files: 1,
 			phase: "uploading" as const,
 			ahead: null,
@@ -216,9 +242,9 @@ test("nested link previews and position diagnostics expose no media URLs", () =>
 				events.push(type?.summary({ detail: event.detail ?? {}, attempt: null, http: null }) ?? "");
 			},
 			{ id: "job", provider: "poyo", contract },
-			{ file: 4, copy: 1 },
+			{ file: position, copy: 1 },
 		);
 		record({ type: "upload.started" });
-		expect(events).toEqual([`File in slot 4 · ${role} · copy 1`]);
+		expect(events).toEqual([`File in slot ${position} · ${role} · copy 1`]);
 	}
 });

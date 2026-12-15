@@ -2337,7 +2337,7 @@ describe("reference note fixtures", () => {
 				rules: [],
 			}).references,
 		).toMatchObject({ max: 4, documentedMax: 4 });
-		// A documented maximum above 10 is offered whole, up to the 16 positions Siluet stores.
+		// A documented maximum above 10 is offered whole, up to the 16 ordinary positions Siluet allows.
 		const plain = { models: {}, schemas: {}, rules: [] };
 		expect(
 			deriveRow(ledgerRow, "fixture", entry(urls("Up to 16.", 16)), plain).references,
@@ -2346,7 +2346,7 @@ describe("reference note fixtures", () => {
 			documentedMax: 16,
 		});
 		expect(() => deriveRow(ledgerRow, "fixture", entry(urls("Up to 17.", 17)), plain)).toThrow(
-			`fixture documents up to 17 references, above the ${maxReferenceSlots} Siluet stores.`,
+			`fixture documents up to 17 references, above the ${maxReferenceSlots} ordinary positions Siluet allows.`,
 		);
 	});
 	test("a documented-max disposition holds only while each named model has a bound note quoting it", () => {

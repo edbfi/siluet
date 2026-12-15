@@ -1,5 +1,5 @@
 import { sentAttemptLimit } from "../../shared/activity/activity";
-import { maxReferenceSlots } from "../../shared/image-studio/references";
+import { maxInputPositions } from "../../shared/image-studio/references";
 
 // Jobs changes invalidate only the owning group, including an attempt in a
 // Seedream dispatch. The primary key of each source supplies its job lookup.
@@ -95,7 +95,7 @@ export const draftSchema = [
 	),
 	`CREATE TABLE draft_copy (
 	batch_id TEXT NOT NULL,
-	file INTEGER NOT NULL CHECK (typeof(file)='integer' AND file BETWEEN 1 AND ${maxReferenceSlots}),
+	file INTEGER NOT NULL CHECK (typeof(file)='integer' AND file BETWEEN 1 AND ${maxInputPositions}),
 	copy INTEGER NOT NULL CHECK (typeof(copy)='integer' AND copy>0),
 	replacement TEXT CHECK (replacement IN ('expired','failed','cancelled','first-use','unreadable')),
 	reserved_by TEXT NOT NULL REFERENCES draft_member(job_id),
@@ -133,7 +133,7 @@ export const draftSchema = [
 	`CREATE TABLE draft_slot (
 	batch_id TEXT NOT NULL,
 	member INTEGER NOT NULL CHECK (typeof(member)='integer' AND member>0),
-	position INTEGER NOT NULL CHECK (typeof(position)='integer' AND position BETWEEN 1 AND ${maxReferenceSlots}),
+	position INTEGER NOT NULL CHECK (typeof(position)='integer' AND position BETWEEN 1 AND ${maxInputPositions}),
 	file INTEGER NOT NULL CHECK (typeof(file)='integer' AND file BETWEEN 1 AND position),
 	copy INTEGER NOT NULL CHECK (typeof(copy)='integer' AND copy>0),
 	authorized INTEGER NOT NULL CHECK (authorized IN (0,1)),

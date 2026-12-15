@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { klingReferenceKey } from "../../../shared/video-studio/kling-references";
+import { contractSources } from "../../db/file-positions";
 import { historicalSeedanceIssuers } from "../../providers/poyo/text-frame-calibrations";
 import {
 	contractFrameAllowance,
@@ -11,7 +12,6 @@ import {
 	contractReferences,
 	contractSetSave,
 	contractShared,
-	contractSources,
 	imageJobContract,
 	orderedSetFor,
 	toapisVideoJobContract,
