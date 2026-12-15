@@ -235,10 +235,9 @@ const envelopePrompt: DerivedOption = {
 function hailuoOptions(tiers: string[]): DerivedOption[] {
 	const metadata = (wire: string, value: boolean): DerivedOption => ({
 		field: `metadata.${wire}`,
-		kind: "construct",
+		kind: "boolean",
 		domain: { values: [false, true] },
 		default: resolved(value),
-		gap: { state: "pending", reason: "uses nested object" },
 	});
 	return [
 		{

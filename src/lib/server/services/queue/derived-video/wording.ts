@@ -1,4 +1,5 @@
 import { fieldLabel } from "../../../../shared/image-studio/derived";
+import { isHailuoText } from "../../../../shared/media-catalog/hailuo";
 import type { c2Profile } from "../../../providers/poyo/c2-qualification";
 import {
 	type TextFrameIssuer,
@@ -95,18 +96,32 @@ export function reviewWording(
 			: jobWording;
 
 	// Sign the exact settings for Review only. Jobs retain their disclosures even with prompt storage off.
-	const decimals = row.fields.filter((field) => field.kind === "number");
+	const hailuo = isHailuoText(row.key);
+	const settings = row.fields.filter(
+		(field) => field.kind === "number" || (hailuo && field.kind === "boolean"),
+	);
+	const fasterWithoutOptimization =
+		hailuo &&
+		resolved.options["metadata.prompt_optimizer"] === false &&
+		resolved.options["metadata.fast_pretreatment"] === true;
 
-	const bound = decimals.length
+	const bound = settings.length
 		? {
 				...disclosed,
 				scalarOptions: [
 					...(disclosed.scalarOptions ?? []),
-					...decimals.map(({ wire, omitted }) => {
+					...settings.map(({ wire, omitted }) => {
 						const label = fieldLabel(wire).replace(/^./, (first) => first.toUpperCase());
 						const value = resolved.options[wire];
-						return value === undefined ? `${label} omitted (${omitted}).` : `${label} ${value}.`;
+						if (value === undefined) return `${label} omitted (${omitted}).`;
+						if (typeof value === "boolean") return `${label} set to ${value ? "on" : "off"}.`;
+						return `${label} ${value}.`;
 					}),
+					...(fasterWithoutOptimization
+						? [
+								"The provider does not document what faster processing does when prompt optimization is off.",
+							]
+						: []),
 				],
 			}
 		: disclosed;

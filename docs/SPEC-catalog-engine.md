@@ -1323,6 +1323,30 @@ Use rule 2 with one POST, no business ID or resubmission. Require `video` on ack
 
 On admission both leave A. Override the missing-frame rule in [coverage](#the-tag-blocking-count) for these seven pairs only. Keep the refused pair in C and the omitted controls under the existing ToAPIs video nested-object B. Regenerate coverage and check each transition.
 
+#### Hailuo text metadata on ToAPIs
+
+Approved for implementation, 2026-12-15 (council).
+
+Amend only the metadata hold in [Hailuo text tiers](#g11a--toapis-hailuo-text-tiers). Keep those seven duration and tier pairs on `POST /v1/videos/generations`. Qualify the ToAPIs video `nested object` class on `MiniMax-Hailuo-02` text-to-video. Contract-cover the same three options on `MiniMax-Hailuo-2.3` text-to-video against its own guide. Both guides document these optional Booleans with the same defaults and examples of partial objects. Keep Fast, all media inputs and other models unchanged.
+
+| Control and exact draft option | Omitted default | [02](https://docs.toapis.com/docs/en/api-reference/videos/minimax-hailuo/generation.md) `d83b376f` | [2.3](https://docs.toapis.com/docs/en/api-reference/videos/minimax-hailuo-2.3/generation.md) `75dc932f` |
+| --- | --- | --- | --- |
+| Optimize prompt · `metadata.prompt_optimizer` | On | 104–108 | 91–95 |
+| Speed up prompt optimization · `metadata.fast_pretreatment` | Off | 110–114 | 97–101 |
+| Add watermark · `metadata.aigc_watermark` | Off | 116–120 | 103–107 |
+
+**Request.** Start each at Leave unset. Offer On and Off independently. Clearing removes just that option. Omit empty `metadata` and preserve prior request bytes (02 lines 188–197, 2.3 lines 173–182). The 10 s examples (237–250 and 219–232) send both optimization switches on and omit the watermark. Neither guide restricts combinations or says what faster processing does with optimization off. Allow that combination and keep both choices. When fast processing is on and optimization is off, Review says “The provider does not document what faster processing does when prompt optimization is off.”
+
+Accept only Boolean values for these dotted draft keys. Build one `metadata` object with exactly the supplied children, including explicit defaults and `false`. For example, turning off optimization and adding a watermark contributes `{"metadata":{"prompt_optimizer":false,"aigc_watermark":true}}`. Reject raw objects, nulls, strings, numbers, aliases, wrong paths, extra children, callbacks at either level and media including `metadata.last_frame_image`. Never expand arbitrary dotted names. Bind each option, type, default and allowed path to the exact operation and generation digest. Keep the existing status, count, container and refusal checks. Re-pin both row contracts.
+
+**Review and privacy.** With *Outgoing request* collapsed, show each explicit choice or its omitted provider default. Preview the actual object. Replace the blanket omission message. The earlier checks sent all three defaults explicitly on the former host and omitted `disable_nsfw`. Those charges supply no rate and the checks establish no other settings. Keep the [D4](#d4-by-catalog-and-rest-evidence) disclosure and fixed `disable_nsfw: false`, initially unchecked unknown-total consent and all existing Hailuo warnings, recovery and Save rules. [Sign](#claims-and-replay) presence, values, exact body, evidence and disclosures. Preserve provider expiry and 30-day video retention. Keep general provider privacy guidance in the README, credentials server-only and settings out of durable job terms, logs, diagnostics and reports. Only [stored prompts](SPEC-stored-prompts.md#what-is-stored-and-when) may retain supplied dotted Booleans for Run again. Test omission, explicit defaults, opt-out, deletion and fresh Review without restored consent.
+
+**Offline proof.** Check all 27 combinations at each offered pair against independent expected bodies. Verify exact POSTs for each field alone, partial and full objects, explicit defaults and full omission on both IDs. Changed choices, stale unused Reviews including pre-upgrade omissions, stale or crossed evidence, missing fresh G9 access at claim, absent consent and invalid requests send nothing. Check claimed replay after restart and re-pin. Never resubmit after rejection or uncertainty.
+
+Run [D2’s seven fixtures](decisions.md#verification-by-contract-family) and a built journey with a mixed object on 02 through Queue, automatic verified Save, restart, offline reopen and byte-identical download. Name 02 and the schema date in 2.3 Review and distinguish its own MP4 check from individual qualification. Only then verify three options on 02 and contract-cover three on 2.3. Test that missing or narrowed controls lose coverage. Leave all other held nested options pending.
+
+**D11.** After the nine video decimal options qualify, expect B −1 and C +12 (617 → 628 on this baseline). Count the two Gemini Omni text keys, three H3 Max keys, Muse text and six Vidu Q3 keys once each in C. Keep 02’s refused 512P at 6 s in C. No other kind or listed gap changes. Recount on implementation. Sending a decimal inside `metadata` gives no second class credit.
+
 ### Poyo.ai HappyWan public generation
 
 **Scope, 2026-12-14.** Qualify one clip on Poyo.ai `POST /api/generate/submit` for `happywan` (Standard) and `happywan-prime` (Prime). Apply the [Poyo.ai video contract](SPEC-poyo-first-video.md) to each operation below. Keep each key held until its evidence, signed Review, recovery and Save checks pass.

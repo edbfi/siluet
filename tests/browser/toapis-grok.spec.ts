@@ -22,6 +22,39 @@ const count = "ToAPIs does not state how many clips this model returns.";
 const container =
 	"ToAPIs does not state this model's file format. If ToAPIs reports a format other than MP4, Siluet downloads and saves nothing";
 
+async function openModel(
+	page: Page,
+	server: Awaited<ReturnType<typeof startStudio>>,
+	model: string,
+) {
+	const { origin } = server.origin;
+	await claimOwner(page, server, crypto.randomUUID());
+	const settings = `${origin}/settings/providers`;
+	await connectProvider(page, origin, "toapis", providerFixtureKeys.restricted);
+	await page.goto(`${settings}/toapis/models`);
+	const checking = page.waitForResponse(
+		(response) => new URL(response.url()).pathname === "/providers/inventory",
+	);
+	await page.getByRole("button", { name: "Check again: video models" }).click();
+	expect((await checking).ok()).toBe(true);
+
+	await page.goto(`${origin}/video`);
+	const picker = page.getByLabel("Video model and provider");
+	await expect(picker.locator(`option[value="toapis:${model}"]`)).toHaveCount(1);
+	await picker.selectOption(`toapis:${model}`);
+	await expect(page.getByRole("heading", { name: `${model} · ToAPIs`, exact: true })).toBeVisible();
+	await expect(page.getByText("Text to video", { exact: true })).toBeVisible();
+}
+
+function hailuoControls(page: Page) {
+	const control = (name: string) => page.getByRole("combobox", { name, exact: true });
+	return {
+		optimizer: control("Optimize prompt"),
+		fast: control("Speed up prompt optimization"),
+		watermark: control("Add watermark"),
+	};
+}
+
 function recordedProvider(
 	check: typeof grok | typeof hailuo,
 	bytes: Buffer,
@@ -94,29 +127,22 @@ async function reopenOffline(page: Page, check: typeof grok | typeof hailuo) {
 		await page.clock.setFixedTime(new Date(fixtureTime));
 		server = await startStudio(directory, "0", false, env);
 		const { origin, port } = server.origin;
-		await claimOwner(page, server, crypto.randomUUID());
 		const settings = `${origin}/settings/providers`;
-		await connectProvider(page, origin, "toapis", providerFixtureKeys.restricted);
-		await page.goto(`${settings}/toapis/models`);
-		const checking = page.waitForResponse(
-			(response) => new URL(response.url()).pathname === "/providers/inventory",
-		);
-		await page.getByRole("button", { name: "Check again: video models" }).click();
-		expect((await checking).ok()).toBe(true);
-
-		await page.goto(`${origin}/video`);
-		const picker = page.getByLabel("Video model and provider");
-		await expect(picker.locator(`option[value="toapis:${model}"]`)).toHaveCount(1);
-		await picker.selectOption(`toapis:${model}`);
-		await expect(
-			page.getByRole("heading", { name: `${model} · ToAPIs`, exact: true }),
-		).toBeVisible();
-		await expect(page.getByText("Text to video", { exact: true })).toBeVisible();
+		await openModel(page, server, model);
 		const resolution = page.getByRole("combobox", { name: "Resolution", exact: true });
 		const duration = page.getByRole("combobox", { name: "Duration (seconds)", exact: true });
 		const ratio = (value: string) => page.getByRole("radio", { name: value, exact: true });
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(` ${prompt} `);
 		if (tiers) {
+			const controls = hailuoControls(page);
+			for (const control of Object.values(controls)) {
+				await expect(control).toHaveValue("unset");
+				await expect(control.getByRole("option")).toHaveText(["Leave unset", "On", "Off"]);
+			}
+			await controls.optimizer.selectOption("false");
+			await controls.fast.selectOption("true");
+			await controls.watermark.selectOption("true");
+			await controls.watermark.selectOption("unset");
 			await expect(duration).toHaveValue("6");
 			await expect(resolution).toHaveValue("1080P");
 			await expect(resolution.locator('option[value="512P"]')).toBeDisabled();
@@ -166,6 +192,7 @@ async function reopenOffline(page: Page, check: typeof grok | typeof hailuo) {
 			disable_nsfw: false,
 			model,
 			prompt,
+			...(tiers && { metadata: { prompt_optimizer: false, fast_pretreatment: true } }),
 		};
 		// No business ID: ToAPIs offers no lookup on this page.
 		expect(reply.preview).toEqual(body);
@@ -178,7 +205,17 @@ async function reopenOffline(page: Page, check: typeof grok | typeof hailuo) {
 				"verified ToAPIs representative for text-to-video with duration and resolution tiers",
 			);
 			await expect(panel).toContainText(/H\.264\/AAC MP4 files up to 10 seconds.+1 second/);
-			await expect(panel).toContainText("prompt_optimizer");
+			await expect(panel.locator("pre")).not.toBeVisible();
+			for (const text of [
+				"Optimize prompt set to off.",
+				"Speed up prompt optimization set to on.",
+				"Add watermark omitted (provider default off).",
+				"The provider does not document what faster processing does when prompt optimization is off.",
+			])
+				await expect(panel.getByText(text, { exact: false })).toBeVisible();
+			await panel.getByText("Outgoing request", { exact: true }).click();
+			await expect(panel.locator("pre")).toBeVisible();
+			expect(JSON.parse((await panel.locator("pre").textContent()) ?? "")).toEqual(body);
 			await expect(panel).not.toContainText(/fallback|standard route|aspect ratio/i);
 			await expect(
 				page.getByRole("link", { name: "MiniMax Hailuo 02 API reference · 2026-12-14" }),
@@ -219,7 +256,9 @@ async function reopenOffline(page: Page, check: typeof grok | typeof hailuo) {
 				model,
 				operation: "text-to-video",
 				prompt: ` ${prompt} `,
-				options,
+				options: tiers
+					? { ...options, "metadata.prompt_optimizer": false, "metadata.fast_pretreatment": true }
+					: options,
 			},
 			operationKey: {
 				provider: "toapis",
@@ -239,7 +278,7 @@ async function reopenOffline(page: Page, check: typeof grok | typeof hailuo) {
 				draft: {
 					...draftRequest.draft,
 					options: tiers
-						? { duration: 6, resolution: "512P" }
+						? { ...draftRequest.draft.options, resolution: "512P" }
 						: { ...draftRequest.draft.options, resolution: "1080p", aspect_ratio: "21:9" },
 				},
 			},
@@ -323,3 +362,111 @@ async function reopenOffline(page: Page, check: typeof grok | typeof hailuo) {
 		await rm(cacheHome, { recursive: true, force: true });
 	}
 }
+
+test("Hailuo 2.3 Run again restores explicit defaults and omissions without restoring consent", async ({
+	page,
+}) => {
+	test.setTimeout(60_000);
+	const model = "MiniMax-Hailuo-2.3";
+	const directory = await createOwnerDirectory();
+	const cache = await createOwnerDirectory();
+	const bodies: unknown[] = [];
+	const fixture = startProviderFixtures(async (request, path) => {
+		if (path === "/toapis/video-models")
+			return Response.json({ success: true, object: "list", data: [{ id: model }] });
+		if (path === "/toapis/video-submit") {
+			bodies.push(await request.json());
+			return Response.json(
+				{ error: { code: "invalid_request", message: "Request refused" } },
+				{ status: 400 },
+			);
+		}
+		return null;
+	});
+	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
+	try {
+		server = await startStudio(directory, "0", false, { ...fixture.env, XDG_CACHE_HOME: cache });
+		const { origin } = server.origin;
+		await openModel(page, server, model);
+		const prompt = "A glass boat at dusk";
+		const editor = page.getByRole("textbox", { name: "Prompt", exact: true });
+		const { optimizer, fast, watermark } = hailuoControls(page);
+		const again = page.getByRole("link", { name: "Run again", exact: true });
+		const panel = page.getByRole("region", { name: "Review", exact: true });
+		const submit = async () => {
+			await page.getByRole("button", { name: "Review request" }).click();
+			await expect(panel).toContainText("Same request path as verified MiniMax-Hailuo-02");
+			await expect(panel).toContainText("2026-12-14");
+			await expect(panel).toContainText("not tested individually");
+			await expect(panel).not.toContainText("what faster processing does");
+			const consent = panel.getByRole("checkbox", { name: priceAcceptance });
+			const queue = page.getByRole("button", { name: "Queue 1 request" });
+			await expect(consent).not.toBeChecked();
+			await expect(queue).toBeDisabled();
+			await consent.check();
+			await queue.click();
+			await viewQueuedJob(page);
+		};
+		await editor.fill(prompt);
+		await optimizer.selectOption("true");
+		await fast.selectOption("false");
+		await watermark.selectOption("false");
+		await submit();
+		const stored = page.url();
+		const id = new URL(stored).pathname.split("/").at(-1);
+		const report = await ownerRequest(page).get(
+			`${origin}/settings/diagnostics/__data.json?job=${id}&report=latest`,
+		);
+		expect(report.ok()).toBe(true);
+		const payload = await report.text();
+		// Text-only requests create no upload events for a provider report.
+		expect(payload).toContain("no-events");
+		for (const text of [payload, server.diagnostics()]) {
+			expect(text).not.toMatch(
+				/prompt_optimizer|fast_pretreatment|aigc_watermark|Optimize prompt|Speed up prompt|Add watermark/,
+			);
+			expect(text).not.toContain(prompt);
+			expect(text).not.toContain(providerFixtureKeys.restricted);
+		}
+		await again.click();
+		await expect(editor).toHaveValue(prompt);
+		await expect(optimizer).toHaveValue("true");
+		await expect(fast).toHaveValue("false");
+		await expect(watermark).toHaveValue("false");
+		await optimizer.selectOption("unset");
+		await submit();
+		await again.click();
+		await expect(optimizer).toHaveValue("unset");
+		await expect(fast).toHaveValue("false");
+		await expect(watermark).toHaveValue("false");
+		await page.goto(`${origin}/settings/privacy`);
+		const save = page.getByRole("switch", { name: "Save prompts" });
+		await save.click();
+		await page.getByRole("button", { name: "Turn off and delete" }).click();
+		await expect(save).not.toBeChecked();
+		await page.goto(stored);
+		await expect(page.getByText("Prompt not saved.", { exact: true })).toBeVisible();
+		await expect(again).toHaveCount(0);
+		await page.goto(`${origin}/video`);
+		await page.getByLabel("Video model and provider").selectOption(`toapis:${model}`);
+		await editor.fill(prompt);
+		await watermark.selectOption("true");
+		await submit();
+		await expect(page.getByText("Prompt not saved.", { exact: true })).toBeVisible();
+		await expect(again).toHaveCount(0);
+		const base = { model, prompt, duration: 6, resolution: "1080P", disable_nsfw: false };
+		expect(bodies).toEqual([
+			{
+				...base,
+				metadata: { prompt_optimizer: true, fast_pretreatment: false, aigc_watermark: false },
+			},
+			{ ...base, metadata: { fast_pretreatment: false, aigc_watermark: false } },
+			{ ...base, metadata: { aigc_watermark: true } },
+		]);
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+		await rm(cache, { recursive: true, force: true });
+	}
+});

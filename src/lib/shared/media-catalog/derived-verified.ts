@@ -208,7 +208,7 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 	},
 	{
 		key: hailuo02Key,
-		classes: ["enum", "integer"],
+		classes: ["enum", "integer", "boolean", "nested object"],
 		profile: "toapis-hailuo-text",
 		evidence: { d4: "open-absent" },
 	},

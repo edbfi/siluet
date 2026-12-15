@@ -1007,7 +1007,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			3 - // FLUX.1 text presets covered and ignored edit size excluded.
 			4 - // Wan 2.7 presets covered on text and edit.
 			12 - // Gemini Official sampling on six operations.
-			9, // ToAPIs video numbers on seven operations.
+			9 - // ToAPIs video numbers on seven operations.
+			6, // Three nested switches per Hailuo text operation.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -1129,7 +1130,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			8 - // Veo Official pairs and references.
 			1 - // Two unknown FLUX.1 custom ranges replace three pending sizes.
 			12 - // Gemini Official sampling.
-			9, // ToAPIs video numbers on seven operations.
+			9 - // ToAPIs video numbers on seven operations.
+			6, // Three nested switches per Hailuo text operation.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1497,12 +1499,10 @@ test("the December 12 ToAPIs placements retain their per-operation holds", () =>
 				.filter(({ key }) => key?.provider === "toapis" && key.model === model)
 				.map(({ kind, key }) => [kind, key?.operation]),
 		).toEqual(
-			operations
-				.filter(
-					(operation) =>
-						model !== "muse-image" && (model !== "muse-video" || operation !== "text-to-video"),
-				)
-				.map((operation) => [covered(operation) ? "C" : "A", operation]),
+			(model === "muse-image" ? [] : operations).map((operation) => [
+				covered(operation) ? "C" : "A",
+				operation,
+			]),
 		);
 	}
 });
@@ -2930,10 +2930,10 @@ test("the release count increases when either G6b registration is removed", () =
 	// G14c qualifies five text cells (envelope −5).
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1454,
+		pending: 1448,
 		envelope: 235,
 		withoutPath: 746,
-		total: 2435,
+		total: 2429,
 	});
 	// Of 749 keys, 332 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -3040,8 +3040,9 @@ test("the release count increases when either G6b registration is removed", () =
 	// Wan 2.7 leaves no queueable image oneOf and four custom ranges (B −1, C +4).
 	// Gemini Official verifies the ToAPIs image number class (B −1).
 	// Gemini Omni Flash and Kling v3 verify the video number class (B −1).
-	expect(result.tagBlocking).toBe(617);
-	expect(result.blocking).toEqual({ A: 353, B: 6, "B-local": 0, C: 128, D: 130, E: 0 });
+	// Hailuo qualifies video nested objects. Twelve other keys now count once each in C.
+	expect(result.tagBlocking).toBe(628);
+	expect(result.blocking).toEqual({ A: 353, B: 5, "B-local": 0, C: 140, D: 130, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -3132,9 +3133,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 235,
-		pending: 1459,
+		pending: 1453,
 		withoutPath: 746,
-		total: 2440,
+		total: 2434,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4010,7 +4011,8 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		expect(gaps.filter((gap) => gap.key.provider === "toapis")).toMatchObject([
 			{ key, reason: "`duration` omitted: no documented maximum" },
 		]);
-		expect(kindsOf(model, key.operation, result, "toapis")).not.toContain("C");
+		// The separate metadata.task gap contributes C.
+		expect(kindsOf(model, key.operation, result, "toapis")).toEqual(["C"]);
 		for (const patch of [
 			{ provider: "poyo" },
 			{ model: "gemini-omni-1.1-flash-preview-official" },
@@ -4064,7 +4066,6 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 				// Seedance 2.5's reference mode documents up to 30 images (2026-12-10).
 				"Poyo.ai video: more than 10 references",
 				"Poyo.ai video: reference audio",
-				"ToAPIs video: nested object",
 			].sort(),
 		);
 		// Without G6b's registration, more than 10 references is one B item for both edits.
@@ -4195,7 +4196,8 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		// Gemini Omni Flash keeps every explicit duration and lists omission as gap 3 (−1).
 		// Hailuo 02 keeps the refused 512P at 6 s setting (+1). The Flash edit holds public links (+1).
 		// Three legacy Kling frame operations omit metadata.
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(71);
+		// Nested objects add two Gemini Omni, three H3 Max, one Muse and six Vidu Q3 keys.
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(83);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -4475,14 +4477,8 @@ test("G11 admits standard Seedance 2 Mini text and frame keys with their documen
 			key.model === "seedance-2-mini" &&
 			key.operation === "text-to-video",
 	);
-	// The family's nested-object class counts once, on the first key that sends it: from rule 3, a
-	// Gemini Omni or MiniMax H3 Max `metadata` field, so Mini's `tools` adds no B of its own.
+	// Hailuo qualifies the class. Mini's tools remain pending under C.
 	expect(tag.map(({ kind }) => kind).sort()).toEqual(["C", "D"]);
-	const nested = result.tag.filter(
-		(item) => item.kind === "B" && item.family === "ToAPIs video" && item.class === "nested object",
-	);
-	expect(nested).toHaveLength(1);
-	expect(nested[0].key?.model).not.toBe("seedance-2-mini");
 });
 
 test("G11c promotes only Mini's image-and-audio key and keeps its tails, C and D visible", () => {
@@ -4617,7 +4613,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3504 (Poyo.ai 2261, ToAPIs 1243); verified 251, contract-covered 1215, pending 1367, unsupported 0, unknown 671.",
+		"3504 (Poyo.ai 2261, ToAPIs 1243); verified 254, contract-covered 1218, pending 1361, unsupported 0, unknown 671.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -4857,7 +4853,7 @@ describe("G11a admission review", () => {
 			result.tag
 				.filter(({ kind, family }) => kind === "B" && family === "ToAPIs video")
 				.map((item) => [item.class, item.key?.model]),
-		).toEqual([["nested object", "gemini-omni-1.1-flash-preview-official"]]);
+		).toEqual([]);
 		// The 37 held keys stay in A, less the two Wan 3.0 keys its amendment admits, with HappyWan's
 		// two text keys, which the ToAPIs ledger adds until the owner admits them, and less those
 		// rule 3 admits: grok-video-1.5, the four MiniMax H3 IDs, happyhorse-1.1 and both Gemini Omni
@@ -4883,7 +4879,7 @@ describe("G11a admission review", () => {
 		);
 	});
 
-	test("Hailuo text tiers leave only 02’s refused pair in C and retain the nested-object gaps", () => {
+	test("Hailuo qualifies three switches per text key and keeps only 02’s refused pair in C", () => {
 		for (const model of ["MiniMax-Hailuo-02", "MiniMax-Hailuo-2.3"]) {
 			const standard = model === "MiniMax-Hailuo-02";
 			expect(keyItem(model, "text-to-video")?.state).toBe(
@@ -4894,12 +4890,14 @@ describe("G11a admission review", () => {
 				(item) => item.model === model && item.operation === "text-to-video",
 			);
 			expect(
-				items.filter((item) => item.reason === "uses nested object").map((item) => item.option),
-			).toEqual([
-				"metadata.prompt_optimizer",
-				"metadata.fast_pretreatment",
-				"metadata.aigc_watermark",
-			]);
+				items
+					.filter((item) => item.option?.startsWith("metadata."))
+					.map(({ option, state, values }) => [option, state, values]),
+			).toEqual(
+				["metadata.prompt_optimizer", "metadata.fast_pretreatment", "metadata.aigc_watermark"].map(
+					(option) => [option, standard ? "verified" : "contract-covered", "false, true"],
+				),
+			);
 			expect(
 				items.filter((item) => item.option === "resolution × duration").map((item) => item.values),
 			).toEqual(standard ? ['"512P" × 6'] : []);
@@ -4917,7 +4915,7 @@ describe("G11a admission review", () => {
 		for (const { links, files, model, operation } of slots) {
 			expect(files).toBe("Held");
 			expect(links).toBe("Queue");
-			expect(tagKinds(model, operation)).toEqual(["D"]);
+			expect(tagKinds(model, operation)).toEqual(["C", "D"]);
 			expect(keyItem(model, operation)?.state).toBe(
 				model === "viduq3-pro" ? "verified" : "contract-covered",
 			);
@@ -4999,7 +4997,7 @@ describe("G11a admission review", () => {
 					model === "MiniMax-H3" ? "verified" : "contract-covered",
 				);
 				expect(tagKinds(model, operation)).toEqual(
-					model === "MiniMax-H3" || model === "MiniMax-H3-Max" ? ["D"] : [],
+					model === "MiniMax-H3-Max" ? ["C", "D"] : model === "MiniMax-H3" ? ["D"] : [],
 				);
 			}
 		}
@@ -5200,7 +5198,7 @@ describe("G11a admission review", () => {
 			expect(keyItem("wan2.6", operation)?.state).toBe("pending");
 	});
 
-	test("common text ratios clear Vidu's C items and preserve Omni's negative prompt and 4k holds", () => {
+	test("Vidu text still lacks metadata and Omni holds negative prompt and 4k", () => {
 		const gaps = (model: string) =>
 			result.items
 				.filter(
@@ -5212,7 +5210,7 @@ describe("G11a admission review", () => {
 				)
 				.map(({ option, state, question }) => [option, state, question]);
 		for (const model of ["viduq3-pro", "viduq3-turbo"]) {
-			expect(tagKinds(model, "text-to-video")).toEqual([]);
+			expect(tagKinds(model, "text-to-video")).toEqual(["C"]);
 			expect(gaps(model)).toEqual([
 				["seed", "unknown", 11],
 				["metadata", "pending", undefined],
@@ -5556,4 +5554,68 @@ test("G6 qualifies only the two Recraft color fields on Standard", () => {
 				)
 				.map((i) => i.state),
 		).toEqual(["pending", "pending"]);
+});
+
+test("Hailuo loses each missing or narrowed switch independently of the 512P hold", () => {
+	const wires = [
+		"metadata.prompt_optimizer",
+		"metadata.fast_pretreatment",
+		"metadata.aigc_watermark",
+	];
+	const models = ["MiniMax-Hailuo-02", "MiniMax-Hailuo-2.3"];
+	for (const values of [undefined, [true], [false]]) {
+		const reduce = (entries: typeof verifiedOptions) =>
+			entries.map((entry) => {
+				if (!models.includes(entry.key.model) || entry.key.operation !== "text-to-video")
+					return entry;
+				const offered = { ...entry.offered };
+				for (const wire of wires) {
+					if (values) offered[wire] = { values };
+					else delete offered[wire];
+				}
+				return { ...entry, offered };
+			});
+		const reduced = coverage({
+			rows,
+			offered: reduce(verifiedOptions),
+			contract: reduce(contractOptions(rows)),
+		});
+		for (const model of models) {
+			for (const option of wires)
+				expect(
+					reduced.items.find(
+						(item) =>
+							item.model === model && item.operation === "text-to-video" && item.option === option,
+					)?.state,
+				).toBe("pending");
+			expect(
+				reduced.tag.filter(({ kind, key }) => kind === "C" && key?.model === model),
+			).toHaveLength(1);
+		}
+	}
+});
+
+test("video nested objects leave 24 options pending on 22 keys and all five Hailuo frame slots held", () => {
+	const pending = result.items.filter(
+		(item) =>
+			item.provider === "toapis" &&
+			item.route === "POST /v1/videos/generations" &&
+			item.reason === "uses nested object",
+	);
+	expect(pending).toHaveLength(24);
+	const keys = new Set(pending.map((item) => `${item.model} ${item.operation}`));
+	expect(keys.size).toBe(22);
+	expect(pending.every((item) => item.state === "pending")).toBe(true);
+	for (const name of keys)
+		expect(
+			result.tag.filter(
+				({ key, kind }) =>
+					kind === "C" && key?.provider === "toapis" && `${key.model} ${key.operation}` === name,
+			),
+		).toHaveLength(1);
+	const slots = toapisFrameAdmissions(result.items).filter((slot) =>
+		slot.model.startsWith("MiniMax-Hailuo"),
+	);
+	expect(slots).toHaveLength(5);
+	for (const slot of slots) expect(slot).toMatchObject({ links: "pending", files: "Held" });
 });

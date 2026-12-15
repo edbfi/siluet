@@ -42,6 +42,25 @@ export const hailuoTextRows = [hailuo02Key, hailuo23Key].map((key) => {
 		fields: [
 			{ wire: "duration", kind: "enum", values: durations, preselect: 6 },
 			{ wire: "resolution", kind: "enum", values: tiers, preselect: "1080P" },
+			// Optional metadata siblings, 02 lines 104–120 and 2.3 lines 91–107.
+			{
+				wire: "metadata.prompt_optimizer",
+				kind: "boolean",
+				optional: true,
+				omitted: "provider default on",
+			},
+			{
+				wire: "metadata.fast_pretreatment",
+				kind: "boolean",
+				optional: true,
+				omitted: "provider default off",
+			},
+			{
+				wire: "metadata.aigc_watermark",
+				kind: "boolean",
+				optional: true,
+				omitted: "provider default off",
+			},
 		],
 		combinations,
 		cells: {

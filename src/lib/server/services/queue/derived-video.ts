@@ -7,6 +7,7 @@ import { sql } from "drizzle-orm";
 import { reviewPriceExpiry } from "../../../shared/image-studio/review-price";
 import { filteringFields } from "../../../shared/media-catalog/filtering";
 import { isH3Frame } from "../../../shared/media-catalog/h3-frames";
+import { isHailuoText } from "../../../shared/media-catalog/hailuo";
 import { isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
 import { isLegacyKlingFrame } from "../../../shared/media-catalog/legacy-kling-frames";
@@ -346,6 +347,7 @@ export async function createDerivedVideoQueue(
 						isMuseKey(live.key) ||
 						isMagiKey(live.key) ||
 						isH3Frame(live.key) ||
+						isHailuoText(live.key) ||
 						row.fields.some((field) => field.kind === "number") ||
 						isLegacyKlingFrame(live.key) ||
 						isViduFrame(live.key) ||

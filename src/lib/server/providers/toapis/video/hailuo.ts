@@ -1,10 +1,12 @@
-import { createHash } from "node:crypto";
-import { canonicalJson } from "../../../../shared/media-catalog/canonical";
 import { hailuo02Key, hailuo23Key, isHailuoText } from "../../../../shared/media-catalog/hailuo";
 import type { RecordedVideoField, VideoQueueRow } from "../../../../shared/media-catalog/queue-row";
+import { containerNoteProblem } from "../container-notes";
+import { countNoteProblem } from "../count-notes";
 import refused from "../MiniMax-Hailuo-02.check.json";
+import inventory from "../video-rows-inventory.json";
 import { videoStatusGuide } from "../video-status-guide";
 import { admitted, media } from "./contract";
+import { contractDigest, reference } from "./frame-evidence";
 
 // https://docs.toapis.com/docs/en/api-reference/videos/minimax-hailuo/generation.md
 // https://docs.toapis.com/docs/en/api-reference/videos/minimax-hailuo-2.3/generation.md
@@ -22,18 +24,41 @@ const refusal = {
 	page: "d83b376f3b1ff59dcaae35422ab6579e7068d52963f96893a4d59dd214ad7733",
 	statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
 };
-const digest = createHash("sha256").update(canonicalJson(refused)).digest("hex");
+const digest = contractDigest(refused);
+
+// Bind the full descriptor, including optionality, Boolean defaults and exact metadata paths.
+// Generation 02 lines 104–120 and 2.3 lines 91–107. Both show partial objects at 10 s.
+const contracts = {
+	[hailuo02Key.model]: "8fcdff99e5f0b19a1ca5c2cf1510bf69eccd23abc27d1dda99f52402673f65fb",
+	[hailuo23Key.model]: "726ae2420cd3a9f153e273df6f360dbd78048393539c356217fb7e5429b1ece3",
+};
+const metadataWires = new Set([
+	"metadata.prompt_optimizer",
+	"metadata.fast_pretreatment",
+	"metadata.aigc_watermark",
+]);
+const blocker = "Queue waits for a review of this Hailuo model’s generation and status evidence.";
 
 export function hailuoEvidenceProblem(row: VideoQueueRow, guide: string = videoStatusGuide.sha256) {
-	if (!isHailuoText(row.key)) return null;
+	if (!isHailuoText(row.key))
+		return row.fields.some(({ wire }) => metadataWires.has(wire)) ? blocker : null;
+	const { contract, ...descriptor } = row;
 	const note = row.refusedTier;
-	const pin =
-		row.key.model === hailuo02Key.model ? pages[hailuo02Key.model] : pages[hailuo23Key.model];
+	const standard = row.key.model === hailuo02Key.model;
+	const model = standard ? hailuo02Key.model : hailuo23Key.model;
+	const guides = inventory.text.filter((entry) => entry.model === model);
 	if (
-		row.page?.sha256 === pin &&
-		row.countNote &&
-		row.containerNote &&
-		(row.key.model !== hailuo02Key.model
+		contract === contracts[model] &&
+		contractDigest(descriptor) === contract &&
+		row.page?.sha256 === pages[model] &&
+		guides.length === 1 &&
+		guides[0].disposition === "covered" &&
+		guides[0].source === `${reference}/videos/minimax-hailuo${standard ? "" : "-2.3"}/generation` &&
+		guides[0].sha256 === pages[model] &&
+		guides[0].accessed === row.page.accessed &&
+		!countNoteProblem(row, guide) &&
+		!containerNoteProblem(row, guide) &&
+		(!standard
 			? !note
 			: note &&
 				note.record === digest &&
@@ -44,50 +69,19 @@ export function hailuoEvidenceProblem(row: VideoQueueRow, guide: string = videoS
 				note.statusGuide === refused.statusGuide.sha256)
 	)
 		return null;
-	return "Queue waits for a review of this Hailuo model’s generation and status evidence.";
+	return blocker;
 }
 
 function contract(model: keyof typeof pages) {
 	const standard = model === hailuo02Key.model;
-	const controls = standard ? 104 : 91;
+	const callbackLine = standard ? 124 : 111;
 	const recorded: RecordedVideoField[] = [
 		media("image_urls", "string[]", standard ? 72 : 73, "First frame image URL array.", 1),
-		{
-			wire: "metadata",
-			type: "object",
-			reason: "held",
-			line: standard ? 86 : 87,
-			quote: "Extended parameters.",
-		},
-		{
-			wire: "metadata.prompt_optimizer",
-			type: "boolean",
-			reason: "held",
-			default: true,
-			line: controls + 4,
-			quote: "Auto-optimize prompt.",
-		},
-		{
-			wire: "metadata.fast_pretreatment",
-			type: "boolean",
-			reason: "held",
-			default: false,
-			line: controls + 10,
-			quote: "Shorten prompt optimization time.",
-		},
-		{
-			wire: "metadata.aigc_watermark",
-			type: "boolean",
-			reason: "held",
-			default: false,
-			line: controls + 16,
-			quote: "Whether to add watermark to the generated video.",
-		},
 		...["callback_url", "metadata.callback_url"].map((wire) => ({
 			wire,
 			type: "string" as const,
 			reason: "callback" as const,
-			line: controls + 20,
+			line: callbackLine,
 			quote: "ToAPIs final Task Webhook",
 		})),
 	];

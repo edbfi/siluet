@@ -109,6 +109,9 @@ export function fieldLabel(wire: string) {
 	if (wire === "max_images") return "maximum images";
 	if (wire === "text_recognition") return "recognize text";
 	if (wire === promptOptimizationWire) return "prompt optimization";
+	if (wire === "metadata.prompt_optimizer") return "optimize prompt";
+	if (wire === "metadata.fast_pretreatment") return "speed up prompt optimization";
+	if (wire === "metadata.aigc_watermark") return "add watermark";
 	if (wire === "metadata.cfg_scale") return "prompt adherence";
 	if (wire === "metadata.topP") return "top P";
 	if (wire === "metadata.systemInstruction") return "system instruction";
