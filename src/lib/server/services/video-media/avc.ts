@@ -90,7 +90,11 @@ function readHrd(read: Reader) {
 }
 
 function readVui(read: Reader, strict: boolean, high10Intra: boolean, maxReferences: number) {
-	if (read.bit() && read.bits(8) === 255) read.bits(32); // aspect_ratio_idc, SAR
+	const idc = read.bit() ? read.bits(8) : 0;
+	const aspect = {
+		idc,
+		extended: idc === 255 ? ([read.bits(16), read.bits(16)] as const) : undefined,
+	};
 	if (read.bit()) read.bit(); // overscan_appropriate_flag
 	if (read.bit()) {
 		read.bits(4); // video_format, video_full_range_flag
@@ -144,7 +148,7 @@ function readVui(read: Reader, strict: boolean, high10Intra: boolean, maxReferen
 			"VUI decoded frame buffering below SPS references",
 		);
 	}
-	return { nalHrd, vclHrd, pictureStructure, fixedFrameRate };
+	return { aspect, nalHrd, vclHrd, pictureStructure, fixedFrameRate };
 }
 
 // H.264 §7.4.2.1.1 uses profile-dependent meanings for the constraint byte.
@@ -465,5 +469,5 @@ export function checkAvcConfig(avcC: Buffer, width: number, height: number, stri
 			"avcC extension",
 		);
 	}
-	return { lengthBytes, sps, pps, pictures };
+	return { lengthBytes, sps, pps, pictures, sequences };
 }

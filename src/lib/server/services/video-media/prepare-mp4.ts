@@ -125,7 +125,7 @@ async function writeAndVerify(
 			outputPosition += actual.length;
 		},
 	);
-	return copy.size;
+	return { ...copy.info, bytes: copy.size };
 }
 
 /**
@@ -140,12 +140,14 @@ export async function prepareMp4(
 		audio,
 		mini,
 		flash,
+		extension,
 		stage,
 	}: {
 		cleanedPath?: string;
 		audio?: true;
 		mini?: true;
 		flash?: true;
+		extension?: Mp4InputProfile["extension"];
 		/** S2 owns the exclusive destination and hashes the intended bytes before disk verification. */
 		stage?: {
 			source: BigIntStats;
@@ -173,15 +175,22 @@ export async function prepareMp4(
 				before.ctimeNs !== stage.source.ctimeNs)
 		)
 			throw new ChangedVideoSource();
-		const profile: Mp4InputProfile = { kind: "mp4-input", layout: "original", audio, mini, flash };
+		const profile: Mp4InputProfile = {
+			kind: "mp4-input",
+			layout: "original",
+			audio,
+			mini,
+			flash,
+			extension,
+		};
 		check(before.isFile(), "video source must be a regular file");
 		const movie = await readVideoFile(source, profile, checkDeadline);
 		const track = movie.tracks.find((track) => track.avc);
 		const avc = track?.avc;
 		check(track && avc, "one AVC track");
-		let bytes = movie.size;
+		let prepared = { ...movie.info, bytes: movie.size };
 		if (!stage?.cleaned && cleanedPath === undefined)
-			check(bytes <= mp4SentByteLimit, "original file size");
+			check(movie.size <= mp4SentByteLimit, "original file size");
 		const buffer = Buffer.allocUnsafe(
 			Math.max(...movie.tracks.flatMap((track) => track.sampleSizes)),
 		);
@@ -211,7 +220,7 @@ export async function prepareMp4(
 			checkDeadline();
 		};
 		if (stage?.cleaned) {
-			bytes = await writeAndVerify(
+			prepared = await writeAndVerify(
 				source,
 				stage.cleaned.file,
 				movie,
@@ -226,7 +235,7 @@ export async function prepareMp4(
 			const output = await open(cleanedPath, "wx+", 0o600);
 			try {
 				try {
-					bytes = await writeAndVerify(
+					prepared = await writeAndVerify(
 						source,
 						output,
 						movie,
@@ -244,7 +253,7 @@ export async function prepareMp4(
 				throw error;
 			}
 		} else await verifySource();
-		return { ...movie.info, bytes };
+		return prepared;
 	} finally {
 		await source.close();
 	}
