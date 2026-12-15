@@ -7,8 +7,8 @@ import { openRuntimeInstallation } from "#lib/server/db/runtime-installation.ts"
 import { createGallery } from "#lib/server/services/gallery/gallery.ts";
 import { promptReadHeader } from "#lib/shared/prompts/jobs-read.ts";
 import { createOwnerDirectory } from "../../../tests/fixtures/owner-directory";
-import { actions, load } from "./+page.server";
-import { announcementUpdate, jobAnnouncement } from "./presentation";
+import { actions, load as loadHistory } from "./+page.server";
+import { jobAnnouncement } from "./presentation";
 
 const job = (id: string, state = "completed") => ({
 	id,
@@ -43,9 +43,38 @@ const dispatch = (attempts: unknown[] = []) => ({
 	},
 });
 
-function jobsRequest() {
-	return new Request("http://localhost/jobs", { headers: { [promptReadHeader]: "4" } });
+async function load(event: Parameters<typeof loadHistory>[0]) {
+	const data = await loadHistory({ ...event, isDataRequest: true });
+	if (!("historyDelay" in data)) throw new Error("Expected projected Jobs data.");
+	return data;
 }
+
+function jobsRequest() {
+	return new Request("http://localhost/jobs", {
+		headers: { [promptReadHeader]: "4", "x-siluet-jobs": "2" },
+	});
+}
+
+test("a Jobs tab opened before the upgrade keeps its rows and poll inputs on invalidation", async () => {
+	const first = group("first");
+	const batch = dispatch([{ ...job("attempt", "unsent"), batchId: "batch" }]);
+	const request = new Request("http://localhost/jobs", { headers: { [promptReadHeader]: "4" } });
+	const data = await loadHistory({
+		isDataRequest: true,
+		request,
+		depends() {},
+		locals: { studio: historyStudio({ overview: () => ({ items: [first, batch], total: 2 }) }) },
+	} as never);
+	expect(data).toMatchObject({
+		jobs: [first.anchor],
+		batches: [batch.dispatch],
+		rows: [{ job: first.anchor }, { batch: batch.dispatch }],
+		polling: false,
+		checksResumeAt: null,
+		promptRead: 4,
+		views: { attempt: { update: "Not submitted", inputs: "", retryRemoval: false } },
+	});
+});
 
 test("Jobs keeps refreshing a set whose Retry missing positions finished during the history read", async () => {
 	let read = false;
@@ -173,13 +202,11 @@ test("the overview pages filtered groups without reading every job or gallery en
 	});
 });
 
-function open(
+function historyStudio(
 	jobs: unknown,
-	params: Record<string, string>,
-	search = "",
 	originals: (ids: readonly string[]) => Promise<unknown[]> = async () => [],
 ) {
-	const studio = {
+	return {
 		jobs,
 		gallery: { originals, get: async () => ({ available: true }) },
 		diagnostics: { ready: Promise.resolve(), jobsWithReports: async () => [] },
@@ -188,8 +215,16 @@ function open(
 		},
 		autoSave: { progress: () => null, missingRetries: async () => new Set() },
 	};
+}
+
+function open(
+	jobs: unknown,
+	params: Record<string, string>,
+	search = "",
+	originals?: (ids: readonly string[]) => Promise<unknown[]>,
+) {
 	return load({
-		locals: { studio },
+		locals: { studio: historyStudio(jobs, originals) },
 		params,
 		request: jobsRequest(),
 		url: new URL(`http://localhost/jobs${search}`),
@@ -278,7 +313,7 @@ test("diagnostics links to a Seedream attempt start the overview at its dispatch
 		location: `/jobs${target}`,
 	});
 	const data = await open(jobs, {}, target);
-	expect(data.batches[0].requests[0].attempts[0].id).toBe("attempt");
+	expect(data.rows[0].batch?.requests[0].attempts[0]).toBe("attempt");
 	expect(data.links).toContainEqual({ label: "Newest jobs", href: "/jobs" });
 });
 
@@ -378,7 +413,7 @@ test.each(["expired", "needs-key"])(
 			kind: "video",
 			revision: capture(1).revision,
 		});
-		expect(data.views.original.update).not.toContain("Not saved");
+		expect(data.views.original.update.text).not.toContain("Not saved");
 	},
 );
 test("Jobs polls pending captures and names damaged files and space recovery without claiming verification", async () => {
@@ -389,7 +424,7 @@ test("Jobs polls pending captures and names damaged files and space recovery wit
 		capture(1, "damaged", "decode"),
 		capture(2, "pending", null),
 	]);
-	expect(data.polling).toBe(true);
+	expect(data.historyDelay).toBe(2000);
 	const view = data.views.original;
 	expect(view.originals?.map((file) => file.status)).toEqual([
 		"Original saved · Damaged · Decoding failed",
@@ -473,7 +508,7 @@ test("Jobs can retry a failed unlink after reloading", async () => {
 		expect(await gallery.originals(["original"])).toEqual([]);
 		expect(await fs.readFile(path, "utf8")).toBe("x");
 		const pending = await reload();
-		expect(pending.views.original.retryRemoval).toBe(true);
+		expect(pending.views.original.actions).toEqual([{ action: "remove", label: "Retry removal" }]);
 		expect(pending.views.original.library).toBe("File removal incomplete");
 		expect(pending.views.original.originals).toBeUndefined();
 		expect(await submit("other", "retry")).toMatchObject({ status: 409 });
@@ -481,7 +516,9 @@ test("Jobs can retry a failed unlink after reloading", async () => {
 			await db.use((tx) => tx.get(sql`SELECT save_due,save_hold FROM image_job WHERE id='other'`)),
 		).toEqual({ save_due: 0, save_hold: null });
 		expect(await submit("original", "retry")).toMatchObject({ id: "original" });
-		expect((await reload()).views.original.retryRemoval).toBeFalsy();
+		expect((await reload()).views.original.actions).toEqual([
+			{ action: "download", label: "Download again", held: false },
+		]);
 		await expect(fs.stat(path)).rejects.toMatchObject({ code: "ENOENT" });
 		expect(await submit("original", "remove")).toMatchObject({ status: 409 });
 	} finally {
@@ -516,7 +553,7 @@ test("a grouped overview polls saved originals until their preview checks finish
 			next: null,
 		});
 		const data = await open({ overview }, {});
-		expect(data.polling).toBe(verifying);
+		expect(data.historyDelay).toBe(verifying ? 2000 : Infinity);
 	}
 });
 
@@ -641,7 +678,7 @@ test("Jobs separates Gallery counts from captured originals, including when none
 	expect(view.positions).toMatchObject({
 		2: "undelivered · The provider did not deliver this image.",
 	});
-	expect(view.captured).toEqual({
+	expect(view.update.captured).toEqual({
 		1: "Original saved · Preview unavailable · Unsupported file format",
 		3: "Original saved · Damaged · Decoding failed",
 	});
@@ -680,13 +717,14 @@ test("Jobs announces verification once whether it polls before or after Gallery 
 				return legacy ? [] : [capture(1, "verified", null), capture(2, stage, null)];
 			},
 		);
-		return announcementUpdate(data.jobs[0], data.views.original);
+		expect(data.views.original.label).toBe("Seedream job original");
+		return data.views.original.update;
 	}
 	const pending = await poll("pending");
 	const verified = await poll("verified");
 	const published = await poll("published");
 	const message = "Seedream job original. Image 2: Original saved · Verified.";
-	const label = { ...completed, modelDisplay: { ...completed.modelDisplay, operation: undefined } };
+	const label = "Seedream job original";
 	expect(jobAnnouncement(label, published, await poll("first"))).toBe(
 		"Seedream job original. Image 1: Original saved · Verified.",
 	);
@@ -695,4 +733,136 @@ test("Jobs announces verification once whether it polls before or after Gallery 
 	expect(jobAnnouncement(label, published, verified)).toBeUndefined();
 	expect(jobAnnouncement(label, published, published)).toBeUndefined();
 	expect(jobAnnouncement(label, published, await poll("legacy"))).toBeUndefined();
+});
+
+test("Jobs sends the dispatch lines instead of the raw price and balance readings", async () => {
+	const batch = dispatch();
+	const read = async (facts: object) => {
+		const item = {
+			...batch,
+			dispatch: {
+				...batch.dispatch,
+				retryLimit: 2,
+				requests: [{ slot: 1, attempts: [], used: 1, outcome: "failed" }],
+				counts: {
+					successful: 0,
+					failed: 1,
+					rejected: 0,
+					uncertain: 0,
+					unsent: 0,
+					pending: 0,
+					paused: 0,
+				},
+				...facts,
+			},
+		};
+		const data = await open({ overview: () => ({ items: [item], total: 1 }) }, {});
+		return data.rows[0].batch;
+	};
+	const stopped = await read({
+		quote: { status: "known", batch: "9" },
+		wallet: {
+			status: "observed",
+			before: "10",
+			after: "9",
+			delta: "-1",
+			beforeAt: 0,
+			afterAt: 1000,
+		},
+	});
+	expect(stopped?.lines).toEqual([
+		"1 requests · 2 extra attempts per request",
+		"Dispatch was interrupted.",
+		"Accepted initial estimate · 9 credits",
+		"0 successful · 1 failed · 0 rejected · 0 uncertain · 0 unsent · 0 pending · 0 paused",
+		"Account balance movement · -1 credits (10 at Thu, 01 Jan 1970 00:00:00 GMT, 9 at Thu, 01 Jan 1970 00:00:01 GMT). Top-ups, reservations and other account activity can affect this balance.",
+	]);
+	expect(stopped?.requests[0]).toMatchObject({
+		title: "Request 1 · Failed",
+		canRunAgain: true,
+		usage: "1 of 3 attempts used · remaining attempts skipped",
+	});
+	expect(stopped).not.toHaveProperty("wallet");
+	expect(stopped).not.toHaveProperty("quote");
+	const active = await read({
+		reason: null,
+		deadline: 0,
+		provider: "toapis",
+		settlement: { complete: false, credits: "7", usd: "0.07" },
+	});
+	expect(active?.lines).toEqual([
+		"1 requests · 2 extra attempts per request",
+		"Dispatch authorized until Thu, 01 Jan 1970 00:00:00 GMT",
+		"Accepted initial estimate · Unknown",
+		"Total unknown · known subtotal · 7 credits · $0.07 USD",
+	]);
+	expect(active?.requests[0].usage).toBe("1 of 3 attempts used");
+});
+
+test("Jobs keeps status and recovery actions ordered and holds only the affected buttons", async () => {
+	const read = async (facts: object) => {
+		const data = await open({ detail: () => ({ job: { ...job("a"), ...facts } }) }, { jobId: "a" });
+		return data.views.a;
+	};
+	const cooldown = { canRefresh: true, nextReadAt: Date.now() + 60_000 };
+	const paused = await read({ ...cooldown, library: "paused", retryable: true });
+	expect(paused.actions).toEqual([
+		{ action: "download", label: "Download again", held: true },
+		{ action: "refresh", label: "Refresh status", held: true },
+	]);
+	const preview = await read({
+		...cooldown,
+		retryable: true,
+		retryPreview: true,
+		previewRevision: "rev",
+	});
+	expect(preview.actions[0]).toEqual({
+		action: "preview",
+		label: "Retry preview",
+		revision: "rev",
+	});
+	const unknown = await read({ ...cooldown, state: "unknown", canLookup: true });
+	expect(unknown.actions.map(({ action }) => action)).toEqual(["refresh", "lookup"]);
+	expect(unknown.actions[1].held).toBe(true);
+	expect(unknown.review).toBe("/image");
+	const saved = await read({ library: "saved", missingRetryable: true, retryable: true });
+	expect(saved.actions).toEqual([{ action: "missing", label: "Retry missing positions" }]);
+});
+
+test("Jobs projects each attempt once and schedules the earliest local history refresh", async () => {
+	const now = Date.now();
+	using _clock = spyOn(Date, "now").mockReturnValue(now);
+	const attempt = {
+		...job("a", "running"),
+		activityEnding: null,
+		nextReadAt: now + 300,
+		tracking: "automatic",
+	};
+	const overview = () => ({ items: [group("first"), dispatch([attempt])], total: 2 });
+	const data = await open({ overview }, {});
+	expect(data.historyDelay).toBe(350);
+	expect(data.activityStates.get("batch")).toBe("stopped");
+	expect(data.activityStates.get("a")).toBeNull();
+	expect(Object.keys(data.views)).toEqual(["first", "a"]);
+	expect(data.announcementIds).toEqual([]);
+	expect(data).not.toHaveProperty("jobs");
+	expect(data).not.toHaveProperty("batches");
+	expect(data.rows[1].batch?.requests[0].attempts).toEqual(["a"]);
+	expect(JSON.stringify(data)).not.toContain('"quote":');
+	const detail = () => ({
+		job: {
+			...attempt,
+			tracking: "resting",
+			nextReadAt: now,
+			checksResumeAt: now + 7000,
+			submitAfter: now + 4500,
+		},
+	});
+	expect((await open({ detail }, { jobId: "a" })).historyDelay).toBe(4550);
+});
+
+test("Jobs omits the prompt disclosure for image translation", async () => {
+	const detail = () => ({ job: { ...job("a"), operation: "image-translation" } });
+	const data = await open({ detail }, { jobId: "a" });
+	expect(data.rows[0].showPrompt).toBe(false);
 });

@@ -1,13 +1,26 @@
 import { error, type RequestEvent, redirect } from "@sveltejs/kit";
 import type { UploadActivity } from "#lib/shared/activity/activity.ts";
-import type { HistoryCursor, HistoryFilter } from "#lib/shared/jobs/history.ts";
+import {
+	type HistoryCursor,
+	type HistoryFilter,
+	jobsDataHeader,
+	jobsDataVersion,
+} from "#lib/shared/jobs/history.ts";
 import { promptReadHeader } from "#lib/shared/prompts/jobs-read.ts";
-import { filters, type Job } from "./presentation";
-import { batchSummary, copyDetails, groupDescription, jobView, type Link } from "./rows.server";
+import { historyPollMs } from "./history-refresh";
+import { active, filters, type Job } from "./presentation";
+import {
+	batchSummary,
+	copyDetails,
+	dispatchView,
+	groupDescription,
+	jobDetails,
+	jobView,
+	type Link,
+} from "./rows.server";
 
 type Studio = App.Locals["studio"];
 type Group = Awaited<ReturnType<Studio["jobs"]["overview"]>>["items"][number];
-type Dispatch = Extract<Group, { dispatch: unknown }>["dispatch"];
 type Row = {
 	id: string;
 	href?: string;
@@ -15,7 +28,7 @@ type Row = {
 	description?: string;
 	thumbnails?: Group["thumbnails"];
 	job?: Job;
-	batch?: Dispatch;
+	batch?: Extract<Group, { type: "dispatch" }>["dispatch"];
 };
 const jobUrl = (id: string) => `/jobs/${encodeURIComponent(id)}`;
 const batchUrl = (id: string) => `/jobs/batch/${encodeURIComponent(id)}`;
@@ -183,8 +196,9 @@ export async function loadJobs({
 	params = {},
 	url,
 	request,
+	isDataRequest,
 	depends,
-}: Pick<RequestEvent, "locals" | "params" | "url" | "request"> & {
+}: Pick<RequestEvent, "locals" | "params" | "url" | "request" | "isDataRequest"> & {
 	depends: (key: "studio:jobs") => void;
 }) {
 	depends("studio:jobs");
@@ -227,19 +241,18 @@ export async function loadJobs({
 	const retrying: Record<string, true> = {};
 	const uploads: Record<string, UploadActivity> = {};
 	const now = Date.now();
-	const views: Record<string, ReturnType<typeof jobView>> = {};
+	const details: Record<string, ReturnType<typeof jobDetails>> = {};
 	for (const job of all) {
 		if (before.has(job.id) || after.has(job.id)) retrying[job.id] = true;
 		const upload = job.state === "submitting" && studio.activity.uploadFor(job);
 		if (upload) uploads[job.id] = upload;
-		views[job.id] = jobView(
-			job,
+		details[job.id] = jobDetails(job, {
 			now,
-			studio.autoSave.progress(job.id) ?? undefined,
-			byJob.get(job.id),
-			!!params.jobId || !!job.batchId,
-			pending.has(job.id),
-		);
+			saving: studio.autoSave.progress(job.id) ?? undefined,
+			originals: byJob.get(job.id),
+			detail: !!params.jobId || !!job.batchId,
+			retryRemoval: pending.has(job.id),
+		});
 	}
 	const failures = all
 		.filter(
@@ -260,17 +273,55 @@ export async function loadJobs({
 		previews: {},
 		studios: {} as Record<string, "image" | "video">,
 	}));
-	return {
-		...page,
+	const common = {
 		posters,
-		jobs,
-		batches,
-		views,
 		uploads,
 		retrying,
 		reports,
 		now,
 		prompts,
 		promptRead: Number(request.headers.get(promptReadHeader)),
+	};
+	// A tab can invalidate studio:jobs across an upgrade. It still builds its own rows.
+	if (isDataRequest && request.headers.get(jobsDataHeader) !== jobsDataVersion)
+		return { ...page, ...common, jobs, batches, views: details };
+
+	const activityStates = new Map<string, string | null>();
+	let historyDelay = page.polling ? historyPollMs : Infinity;
+	if (page.checksResumeAt !== null)
+		historyDelay = Math.min(historyDelay, Math.max(0, page.checksResumeAt - now) + 50);
+	for (const { id, reason } of batches) {
+		activityStates.set(id, reason ? "stopped" : null);
+		if (!reason) historyDelay = Math.min(historyDelay, historyPollMs);
+	}
+	const announcementIds: string[] = [];
+	const views: Record<string, ReturnType<typeof jobView>> = {};
+	for (const job of all) {
+		activityStates.set(job.id, job.activityEnding);
+		if (active(job, !!retrying[job.id])) historyDelay = Math.min(historyDelay, historyPollMs);
+		// Refresh local history when a hold expires or automatic status checks resume.
+		for (const at of [job.nextReadAt, job.checksResumeAt, job.submitAfter])
+			if (at && at > now) historyDelay = Math.min(historyDelay, at - now + 50);
+		views[job.id] = jobView(job, details[job.id], now, !!retrying[job.id]);
+		if (views[job.id].update.text || job.set) announcementIds.push(job.id);
+	}
+	// Rows reference the same job views that drive announcements, in the original poll order.
+	const { rows, polling, checksResumeAt, ...navigation } = page;
+	return {
+		...navigation,
+		rows: rows.map(({ job, batch, ...row }) => ({
+			...row,
+			job: job?.id,
+			showPrompt:
+				!!job &&
+				job.operation !== "image-translation" &&
+				(job.operation !== "image-background-removal" || Object.hasOwn(prompts.previews, job.id)),
+			batch: batch && dispatchView(batch),
+		})),
+		activityStates,
+		historyDelay,
+		announcementIds,
+		views,
+		...common,
 	};
 }

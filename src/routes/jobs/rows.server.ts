@@ -13,10 +13,21 @@ import { isHailuoModel } from "#lib/shared/media-catalog/hailuo.ts";
 import { pickerToken } from "#lib/shared/media-catalog/picker-row.ts";
 import { isViduFrameJob } from "#lib/shared/media-catalog/vidu-frames.ts";
 import { toapisPriceScope } from "#lib/shared/pricing/toapis-estimate.ts";
+import { canRunAgain } from "#lib/shared/prompts/run-again.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
 import { toapisWanFrame } from "#lib/shared/video-studio/wan-frames.ts";
 import { fileCountLabel } from "./file-state";
-import { type Job, jobUpdate, libraryText, stateText, walletReasons } from "./presentation";
+import {
+	announcementLabel,
+	announcementUpdate,
+	type Job,
+	jobUpdate,
+	libraryText,
+	outcomeLabels,
+	stateText,
+	stopReasons,
+	walletReasons,
+} from "./presentation";
 
 export type Link = { href: string; label: string };
 type Group = Awaited<ReturnType<App.Locals["studio"]["jobs"]["overview"]>>["items"][number];
@@ -32,6 +43,48 @@ const clock = new Intl.DateTimeFormat("en", {
 });
 const date = (time: number) => `${clock.format(time)} UTC`;
 const join = (parts: (string | undefined | false | null)[]) => parts.filter(Boolean).join(" · ");
+
+/** Dispatch facts change only when Jobs reloads, like each attempt's billing lines. */
+export function dispatchView(batch: Extract<Group, { type: "dispatch" }>["dispatch"]) {
+	const { id, provider, reason, requests, retryLimit, quote, counts, wallet, settlement } = batch;
+	const lines = [
+		`${requests.length} requests · ${retryLimit} extra attempts per request`,
+		reason
+			? stopReasons[reason]
+			: `Dispatch authorized until ${new Date(batch.deadline).toUTCString()}`,
+		`Accepted initial estimate · ${quote.status === "known" ? `${quote.batch} credits` : "Unknown"}`,
+	];
+	if (reason)
+		lines.push(
+			`${counts.successful} successful · ${counts.failed} failed · ${counts.rejected} rejected · ${counts.uncertain} uncertain · ${counts.unsent} unsent · ${counts.pending} pending · ${counts.paused} paused`,
+		);
+	if (wallet) {
+		const movement =
+			wallet.status === "observed"
+				? `${wallet.delta} credits (${wallet.before} at ${new Date(wallet.beforeAt).toUTCString()}, ${wallet.after} at ${new Date(wallet.afterAt).toUTCString()}). Top-ups, reservations and other account activity can affect this balance.`
+				: `Unavailable. ${walletReasons[wallet.reason]}`;
+		lines.push(`Account balance movement · ${movement}`);
+	}
+	if (settlement)
+		lines.push(
+			settlement.credits === null
+				? "Total unknown"
+				: `${settlement.complete ? "Confirmed total" : "Total unknown · known subtotal"} · ${settlement.credits} credits · $${settlement.usd} USD`,
+		);
+	const limit = 1 + retryLimit;
+	return {
+		id,
+		title: `Seedream 5.5 batch · ${providerNames[provider]}`,
+		lines,
+		requests: requests.map(({ slot, attempts, outcome, used }) => ({
+			slot,
+			attempts: attempts.map((job) => job.id),
+			canRunAgain: canRunAgain(outcome),
+			title: `Request ${slot} · ${outcomeLabels[outcome]}`,
+			usage: `${used} of ${limit} attempts used${reason && used < limit ? " · remaining attempts skipped" : ""}`,
+		})),
+	};
+}
 
 export function batchSummary({ counts, cost }: GroupTotals) {
 	const { credits, subtotal, maximum, unknownUploads, basis } = cost;
@@ -218,13 +271,53 @@ function originalFile(file: Original) {
 	return { position, revision, kind, size, available, status: originalStatus(file) };
 }
 
-export function jobView(
+type JobButton = {
+	action: "download" | "lookup" | "missing" | "preview" | "refresh" | "remove";
+	label: string;
+	held?: boolean;
+	revision?: string;
+};
+
+// Recovery and status use the same snapshot as the notes above the buttons.
+function jobActions(job: Job, cooldown: boolean, retryRemoval: boolean, retrying: boolean) {
+	const actions: JobButton[] = [];
+	if (job.library === "saved") {
+		if (!retrying && job.missingRetryable)
+			actions.push({ action: "missing", label: "Retry missing positions" });
+	} else if (retryRemoval) actions.push({ action: "remove", label: "Retry removal" });
+	else if (job.retryPreview)
+		actions.push({ action: "preview", label: "Retry preview", revision: job.previewRevision });
+	else if (job.retryable)
+		actions.push({
+			action: "download",
+			label: job.library === "failed" ? "Retry download" : "Download again",
+			held: job.library === "paused" && cooldown,
+		});
+	if (job.canRefresh) actions.push({ action: "refresh", label: "Refresh status", held: cooldown });
+	if (job.canLookup && (job.state === "unknown" || (job.video && job.state === "unsent")))
+		actions.push({ action: "lookup", label: "Check submission", held: cooldown });
+	return actions;
+}
+
+function readCooldown(job: Job, now: number) {
+	return job.nextReadAt && job.nextReadAt > now ? job.nextReadAt : null;
+}
+
+export function jobDetails(
 	job: Job,
-	now: number,
-	saving?: { saved: number; requested: number },
-	originals: Original[] = [],
-	detail = false,
-	retryRemoval = false,
+	{
+		now,
+		saving,
+		originals = [],
+		detail,
+		retryRemoval,
+	}: {
+		now: number;
+		saving?: { saved: number; requested: number };
+		originals?: Original[];
+		detail: boolean;
+		retryRemoval: boolean;
+	},
 ) {
 	const {
 		modelDisplay,
@@ -240,7 +333,7 @@ export function jobView(
 		submitAfter,
 	} = job;
 	const provider = providerNames[job.provider];
-	const cooldown = job.nextReadAt && job.nextReadAt > now ? job.nextReadAt : null;
+	const cooldown = readCooldown(job, now);
 	const notes: string[] = [];
 	const layers = job.operation === layerOperation;
 	const available = originals.filter((file) => file.available).length;
@@ -371,5 +464,31 @@ export function jobView(
 					? `/video?model=${encodeURIComponent(modelDisplay.operation ? job.model : pickerToken(job))}`
 					: "/image"
 				: null,
+	};
+}
+
+export function jobView(
+	job: Job,
+	{ inputs, retryRemoval, update, captured, published, ...details }: ReturnType<typeof jobDetails>,
+	now: number,
+	retrying: boolean,
+) {
+	const { batchId, file, video } = job;
+	const inputLines = inputs ? [inputs] : [];
+	if (job.progress != null) inputLines.push(`${job.progress}% complete`);
+	return {
+		...details,
+		label: announcementLabel(job),
+		batchId,
+		jobState: job.state,
+		canRunAgain: canRunAgain(job.state),
+		libraryState: job.library,
+		file,
+		provider: job.provider,
+		filePhase: job.filePhase,
+		saved: job.library === "saved" ? (video ? "video" : job.set ? "images" : "image") : null,
+		update: announcementUpdate(job, { update, captured, published }),
+		actions: jobActions(job, readCooldown(job, now) !== null, retryRemoval, retrying),
+		inputLines,
 	};
 }

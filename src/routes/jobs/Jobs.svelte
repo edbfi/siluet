@@ -9,28 +9,21 @@ import type { Activity, UploadActivity } from "#lib/shared/activity/activity.ts"
 import { activityPoller } from "#lib/shared/activity/poller.ts";
 import { advancePromptRead, promptReadGeneration } from "#lib/shared/prompts/jobs-read.ts";
 import { subscribePromptNotices } from "#lib/shared/prompts/notices.ts";
-import { canRunAgain } from "#lib/shared/prompts/run-again.ts";
-import { providerNames } from "#lib/shared/providers/connections.ts";
 import { enhance, type SubmitFunction } from "$app/forms";
 import { invalidate } from "$app/navigation";
 import type { PageProps } from "./$types";
 import { fileSlotLabel, fileSlotProgress } from "./file-state.ts";
-import { historyChanges, historyPollMs, historyRefreshDelay } from "./history-refresh.ts";
+import { historyChanges, historyPollMs } from "./history-refresh.ts";
 import JobOriginals from "./JobOriginals.svelte";
 import { styles } from "./jobs-styles.ts";
-import {
-	announcementUpdate,
-	filters,
-	type Job,
-	type JobUpdate,
-	jobAnnouncement,
-	outcomeLabels,
-	stopReasons,
-	walletReasons,
-} from "./presentation.ts";
+import { filters, type JobUpdate, jobAnnouncement } from "./presentation.ts";
 
-// A Jobs response from a server predating support reports omits reports for both jobs and batches.
-let { data, form }: Pick<PageProps, "data" | "form"> = $props();
+// The fetch wrapper requests projected rows. Only an older tab consumes the other load shape.
+let { data: response, form }: Pick<PageProps, "data" | "form"> = $props();
+const data = $derived.by(() => {
+	if (!response.announcementIds) throw new Error("Reload Jobs to use this server version.");
+	return response;
+});
 let promptRead = $state(-1);
 // A notice revokes the current view and every Jobs request started before its delivery.
 // A request started afterwards can use the current store even if a restore lowered its revision.
@@ -44,18 +37,8 @@ function promptGone(id: string) {
 	unavailableClaims = new Set(unavailableClaims).add(id);
 }
 
-type Action = "preview" | "remove" | "refresh" | "download" | "lookup" | "missing" | "leave";
+type Action = (typeof data)["views"][string]["actions"][number]["action"] | "leave";
 let pending = $state<Record<string, Action | undefined>>({});
-const jobs = $derived([
-	...data.jobs,
-	...data.batches.flatMap((batch) => batch.requests.flatMap((request) => request.attempts)),
-]);
-const activityStates = $derived(
-	new Map<string, string | null>([
-		...data.batches.map(({ id, reason }) => [id, reason ? "stopped" : null] as const),
-		...jobs.map(({ id, activityEnding }) => [id, activityEnding] as const),
-	]),
-);
 let refreshing = $state(false);
 let visible = $state(false);
 let revalidate = $state(false);
@@ -134,7 +117,7 @@ $effect(() => {
 	snapshot = undefined;
 	const changes =
 		activity && historyDelay > historyPollMs
-			? historyChanges(activity, activityStates)
+			? historyChanges(activity, data.activityStates)
 			: new Set<string>();
 	const shouldRefresh =
 		revalidate || retryOnPoll || [...changes].some((change) => !requested.has(change));
@@ -149,20 +132,19 @@ $effect(() => {
 	if (!visible) return;
 	const next = new Map<string, JobUpdate>();
 	const messages: string[] = [];
-	for (const job of jobs) {
-		const update = announcementUpdate(job, data.views[job.id]);
-		if (!update.text && !job.set) continue;
-		next.set(job.id, update);
+	for (const id of data.announcementIds) {
+		const { label, update } = data.views[id];
+		next.set(id, update);
 		// The initial history is the baseline. Subsequent reads can include new attempts.
 		if (!previousUpdates) continue;
-		const message = jobAnnouncement(job, update, previousUpdates.get(job.id));
+		const message = jobAnnouncement(label, update, previousUpdates.get(id));
 		if (message) messages.push(message);
 	}
 	previousUpdates = next;
 	if (messages.length) updates = messages;
 });
 
-const historyDelay = $derived(historyRefreshDelay(data, jobs));
+const historyDelay = $derived(data.historyDelay);
 $effect(() => {
 	if (!visible || refreshing || !Number.isFinite(historyDelay)) return;
 	const timer = window.setTimeout(refreshHistory, Math.min(historyDelay, 2_147_483_647));
@@ -232,9 +214,9 @@ function submit(id: string, action: Action): SubmitFunction {
 	>
 {/snippet}
 
-{#snippet runAgain(id: string, title: string, state: string, slot?: number)}
+{#snippet runAgain(id: string, title: string, eligible: boolean, slot?: number)}
 	{@const studio = prompts?.studios && Object.hasOwn(prompts.studios, id) && prompts.studios[id]}
-	{#if studio && !unavailableClaims.has(id) && canRunAgain(state)}
+	{#if studio && !unavailableClaims.has(id) && eligible}
 		<a
 			class={styles.link}
 			aria-describedby={title}
@@ -245,7 +227,7 @@ function submit(id: string, action: Action): SubmitFunction {
 	{/if}
 {/snippet}
 
-{#snippet thumbnails(images: PageProps["data"]["rows"][number]["thumbnails"])}
+{#snippet thumbnails(images: (typeof data)["rows"][number]["thumbnails"])}
 	{#if images?.length}
 		<div class={styles.thumbnails}>
 			{#each images as { jobId, mime } (jobId)}
@@ -279,7 +261,7 @@ function submit(id: string, action: Action): SubmitFunction {
 	{/if}
 {/snippet}
 
-{#snippet links(items: PageProps["data"]["links"])}
+{#snippet links(items: (typeof data)["links"])}
 	{#if items.length}
 		<div class={styles.actions}>
 			{#each items as item (item.href)}
@@ -289,30 +271,24 @@ function submit(id: string, action: Action): SubmitFunction {
 	{/if}
 {/snippet}
 
-{#snippet jobRow(job: Job, row?: PageProps["data"]["rows"][number])}
-	{#if job}
-		{@const view = data.views[job.id]}
-		{@const saved = job.library === "saved"}
-		{@const hasReport = data.reports?.includes(job.id)}
+{#snippet jobRow(id: string, row?: (typeof data)["rows"][number])}
+	{#if data.views[id]}
+		{@const view = data.views[id]}
+		{@const saved = view.saved}
+		{@const hasReport = data.reports?.includes(id)}
 
-		{@const cooldown = job.nextReadAt && job.nextReadAt > data.now ? job.nextReadAt : null}
 		{@const upload =
-			job.state === "submitting"
-				? (uploads.get(job.file?.slots[0]?.assignment?.batch ?? job.id) ??
-					(overflow ? data.uploads?.[job.id] : undefined))
+			view.jobState === "submitting"
+				? (uploads.get(view.file?.slots[0]?.assignment?.batch ?? id) ??
+					(overflow ? data.uploads?.[id] : undefined))
 				: undefined}
-		<article
-			class={styles.job}
-			aria-labelledby={`job-${job.id}-title`}
-			id={`job-${job.id}`}
-			tabindex="-1"
-		>
+		<article class={styles.job} aria-labelledby={`job-${id}-title`} id={`job-${id}`} tabindex="-1">
 			<header>
 				<div class={styles.header}>
 					<svelte:element
-						this={job.batchId ? "h4" : "h2"}
+						this={view.batchId ? "h4" : "h2"}
 						class={styles.heading}
-						id={`job-${job.id}-title`}
+						id={`job-${id}-title`}
 					>
 						{#if row?.href && row.title}
 							<a href={row.href}>{row.title} · {view.title}</a>
@@ -320,7 +296,7 @@ function submit(id: string, action: Action): SubmitFunction {
 							{view.title}
 						{/if}
 					</svelte:element>
-					<span class={styles.state} data-state={job.state}>{view.state}</span>
+					<span class={styles.state} data-state={view.jobState}>{view.state}</span>
 				</div>
 				<p class={styles.meta}>{view.meta}</p>
 				{#if row?.description}
@@ -328,30 +304,24 @@ function submit(id: string, action: Action): SubmitFunction {
 				{/if}
 			</header>
 			{@render thumbnails(row?.thumbnails)}
-			{#if !job.batchId &&
-				job.operation !== "image-translation" &&
-				(job.operation !== "image-background-removal" ||
-					(prompts && Object.hasOwn(prompts.previews, job.id)))}
-				{@render prompt(job.id)}
+			{#if !view.batchId}
+				{#if row?.showPrompt}
+					{@render prompt(id)}
+				{/if}
+				{@render runAgain(id, `job-${id}-title`, view.canRunAgain)}
 			{/if}
-			{#if !job.batchId}
-				{@render runAgain(job.id, `job-${job.id}-title`, job.state)}
-			{/if}
-			{#if view.inputs}
-				<p class={styles.meta}>{view.inputs}</p>
-			{/if}
-			{#if job.progress != null}
-				<p class={styles.meta}>{job.progress}% complete</p>
-			{/if}
+			{#each view.inputLines as line}
+				<p class={styles.meta}>{line}</p>
+			{/each}
 			{#each view.notes as note}
 				<p class={styles.note}>{note}</p>
 			{/each}
-			{#if job.file}
+			{#if view.file}
 				<!-- biome-ignore lint/a11y/noRedundantRoles: Safari needs an explicit role when list markers are hidden. -->
 				<ul class={styles.slots} role="list" aria-label="File uploads">
-					{#each job.file.slots as slot (slot.position)}
+					{#each view.file.slots as slot (slot.position)}
 						{@const progress = fileSlotProgress(slot, upload, data.now)}
-						{@const label = fileSlotLabel(slot, job.provider, progress)}
+						{@const label = fileSlotLabel(slot, view.provider, progress)}
 						<li>
 							{label}
 							{#if slot.assignment}
@@ -370,8 +340,8 @@ function submit(id: string, action: Action): SubmitFunction {
 					{/each}
 				</ul>
 			{/if}
-			{#if job.filePhase === "waiting"}
-				{@render jobAction(job.id, "leave", "Leave the line")}
+			{#if view.filePhase === "waiting"}
+				{@render jobAction(id, "leave", "Leave the line")}
 			{/if}
 			<dl class={styles.billing} aria-label="Billing">
 				{#each view.billing as entry}
@@ -389,19 +359,19 @@ function submit(id: string, action: Action): SubmitFunction {
 			{#if view.library}
 				<p
 					class={styles.library}
-					id={`job-${job.id}-library`}
+					id={`job-${id}-library`}
 					tabindex="-1"
-					data-library={job.library}
+					data-library={view.libraryState}
 				>
 					{view.library}
 				</p>
 			{/if}
 			{#if view.originals}
 				<JobOriginals
-					id={job.id}
+					{id}
 					files={view.originals}
-					pending={!!pending[job.id]}
-					remove={submit(job.id, "remove")}
+					pending={!!pending[id]}
+					remove={submit(id, "remove")}
 					{refreshHistory}
 				/>
 			{/if}
@@ -415,62 +385,37 @@ function submit(id: string, action: Action): SubmitFunction {
 					{/each}
 				</ol>
 			{/if}
-			{#if (row?.href && !row.title) ||
-				hasReport ||
-				saved ||
-				view.retryRemoval ||
-				job.retryPreview ||
-				job.retryable ||
-				job.canRefresh ||
-				job.state === "unknown" ||
-				(job.video && job.state === "unsent")}
+			{#if (row?.href && !row.title) || hasReport || saved || view.actions.length || view.review}
 				<div class={styles.actions}>
 					{#if hasReport}
-						{@render reportLink(job.id)}
+						{@render reportLink(id)}
 					{/if}
 					{#if saved}
-						<a class={styles.link} href={`/gallery/${encodeURIComponent(job.id)}`}
-							>Open saved {job.video ? "video" : job.set ? "images" : "image"}</a
+						<a class={styles.link} href={`/gallery/${encodeURIComponent(id)}`}
+							>Open saved {saved}</a
 						>
-						{#if data.retrying[job.id]}
+						{#if data.retrying[id]}
 							<p class={styles.note}>Retrying the missing images.</p>
-						{:else if job.missingRetryable}
-							{@render jobAction(job.id, "missing", "Retry missing positions")}
 						{/if}
-					{:else if view.retryRemoval}
-						{@render jobAction(job.id, "remove", "Retry removal")}
-					{:else if job.retryPreview}
-						{@render jobAction(job.id, "preview", "Retry preview", false, job.previewRevision)}
-					{:else if job.retryable}
-						{@render jobAction(
-							job.id,
-							"download",
-							job.library === "failed" ? "Retry download" : "Download again",
-							job.library === "paused" && cooldown !== null,
-						)}
 					{/if}
-					{#if job.canRefresh}
+					{#each view.actions as button (button.action)}
 						{@render jobAction(
-							job.id,
-							"refresh",
-							pending[job.id] === "refresh" ? "Checking…" : "Refresh status",
-							cooldown !== null,
+							id,
+							button.action,
+							button.action === "refresh" && pending[id] === "refresh" ? "Checking…" : button.label,
+							button.held,
+							button.revision,
 						)}
-					{/if}
-					{#if job.state === "unknown" || (job.video && job.state === "unsent")}
-						{#if job.canLookup}
-							{@render jobAction(job.id, "lookup", "Check submission", cooldown !== null)}
-						{/if}
-						<a class={styles.link} href={view.review ?? "/image"}>Review a new request</a>
+					{/each}
+					{#if view.review}
+						<a class={styles.link} href={view.review}>Review a new request</a>
 					{/if}
 					{#if row?.href && !row.title}
-						<a class={styles.link} href={row.href} aria-describedby={`job-${job.id}-title`}
-							>View job</a
-						>
+						<a class={styles.link} href={row.href} aria-describedby={`job-${id}-title`}>View job</a>
 					{/if}
 				</div>
 			{/if}
-			{#if form && form.id === job.id && form.message}
+			{#if form && form.id === id && form.message}
 				<p role="status" class={styles.note}>{form.message}</p>
 			{/if}
 		</article>
@@ -518,75 +463,31 @@ function submit(id: string, action: Action): SubmitFunction {
 				{@const batch = row.batch}
 				<section class={styles.job} id={`job-${batch.id}`} aria-label="Image batch" tabindex="-1">
 					<h2 class={styles.heading} id={`job-${batch.id}-title`}>
-						Seedream 5.5 batch · {providerNames[batch.provider]}
+						{batch.title}
 					</h2>
 					<p class={styles.meta}>{row.description}</p>
 					{@render thumbnails(row.thumbnails)}
 					{@render prompt(batch.id)}
-					<p>{batch.requests.length} requests · {batch.retryLimit} extra attempts per request</p>
-					<p>
-						{batch.reason ? stopReasons[batch.reason] : "Dispatch authorized until"}
-						{#if !batch.reason}
-							{new Date(batch.deadline).toUTCString()}
-						{/if}
-					</p>
-					<p>
-						Accepted initial estimate ·
-						{batch.quote.status === "known" ? `${batch.quote.batch} credits` : "Unknown"}
-					</p>
-					{#if batch.reason}
-						<p>
-							{batch.counts.successful} successful · {batch.counts.failed} failed ·
-							{batch.counts.rejected} rejected · {batch.counts.uncertain} uncertain ·
-							{batch.counts.unsent} unsent · {batch.counts.pending} pending ·
-							{batch.counts.paused} paused
-						</p>
-					{/if}
-					{#if batch.wallet}
-						<p>
-							Account balance movement ·
-							{#if batch.wallet.status === "observed"}
-								{batch.wallet.delta} credits ({batch.wallet.before} at
-								{new Date(batch.wallet.beforeAt).toUTCString()}, {batch.wallet.after} at
-								{new Date(batch.wallet.afterAt).toUTCString()}). Top-ups, reservations and other
-								account activity can affect this balance.
-							{:else}
-								Unavailable. {walletReasons[batch.wallet.reason]}
-							{/if}
-						</p>
-					{/if}
-					{#if batch.settlement}
-						<p>
-							{#if batch.settlement.credits === null}
-								Total unknown
-							{:else}
-								{batch.settlement.complete ? "Confirmed total" : "Total unknown · known subtotal"} ·
-								{batch.settlement.credits} credits · ${batch.settlement.usd} USD
-							{/if}
-						</p>
-					{/if}
+					{#each batch.lines as line}
+						<p>{line}</p>
+					{/each}
 					{#if data.reports?.includes(batch.id)}
 						<div class={styles.actions}>{@render reportLink(batch.id)}</div>
 					{/if}
 					{#each batch.requests as request (request.slot)}
 						<section aria-label={`Request ${request.slot}`}>
 							<h3 id={`job-${batch.id}-request-${request.slot}`}>
-								Request {request.slot} · {outcomeLabels[request.outcome]}
+								{request.title}
 							</h3>
-							<p>
-								{request.used} of {1 + batch.retryLimit} attempts used{batch.reason &&
-								request.used < 1 + batch.retryLimit
-									? " · remaining attempts skipped"
-									: ""}
-							</p>
+							<p>{request.usage}</p>
 							{@render runAgain(
 								batch.id,
 								`job-${batch.id}-title job-${batch.id}-request-${request.slot}`,
-								request.outcome,
+								request.canRunAgain,
 								request.slot,
 							)}
-							{#each request.attempts as job (job.id)}
-								{@render jobRow(job)}
+							{#each request.attempts as id (id)}
+								{@render jobRow(id)}
 							{/each}
 						</section>
 					{/each}

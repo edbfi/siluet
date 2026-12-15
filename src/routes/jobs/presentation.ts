@@ -171,12 +171,17 @@ export function announcementUpdate(
 	return { text, positions, captured };
 }
 
-/** The live region changes only for a new outcome or a changed position. */
-export function jobAnnouncement(
+export function announcementLabel(
 	job: Pick<Job, "id" | "modelDisplay" | "batchId" | "slot" | "attempt">,
-	update: JobUpdate,
-	previous?: JobUpdate,
 ) {
+	const name = job.modelDisplay.name;
+	return job.batchId != null && job.slot != null && job.attempt != null
+		? dispatchAttempt(name, job.batchId, job.slot, job.attempt)
+		: jobLabel(name, job.id);
+}
+
+/** The live region changes only for a new outcome or a changed position. */
+export function jobAnnouncement(label: string, update: JobUpdate, previous?: JobUpdate) {
 	const changes = update.text && update.text !== previous?.text ? [`${update.text}.`] : [];
 	if (previous)
 		for (const [position, message] of Object.entries(update.positions)) {
@@ -191,10 +196,5 @@ export function jobAnnouncement(
 				changes.push(message);
 		}
 	if (!changes.length) return undefined;
-	const name = job.modelDisplay.name;
-	const label =
-		job.batchId !== null && job.slot !== null && job.attempt !== null
-			? dispatchAttempt(name, job.batchId, job.slot, job.attempt)
-			: jobLabel(name, job.id);
 	return `${label}. ${changes.join(" ")}`;
 }
