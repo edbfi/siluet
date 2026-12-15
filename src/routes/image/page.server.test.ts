@@ -1,13 +1,19 @@
 import { expect, test } from "bun:test";
-import { reviewGuidance } from "#lib/shared/image-studio/catalog-review.ts";
+import { derivedWording, reviewGuidance } from "#lib/shared/image-studio/catalog-review.ts";
+import { createDerivedDraft, optionalHelp } from "#lib/shared/image-studio/derived.ts";
+import { draftWording } from "#lib/shared/image-studio/derived-review.ts";
 import { imageReviewFiltering } from "#lib/shared/image-studio/review-filtering.ts";
 import { decodeProjection } from "#lib/shared/media-catalog/decode-projection.ts";
+import { imagesField } from "#lib/shared/media-catalog/image-counts.ts";
 import {
 	poyoImageComposer,
 	queueRows,
 	toapisImageComposer,
 } from "#lib/shared/media-catalog/image-queue.ts";
-import { expandImageComposer } from "#lib/shared/media-catalog/image-queue-row.ts";
+import {
+	expandImageComposer,
+	imageQueueRowFor,
+} from "#lib/shared/media-catalog/image-queue-row.ts";
 import { releasedImageOperations } from "#lib/shared/media-catalog/registry.ts";
 import { load } from "./+page.server";
 
@@ -52,11 +58,33 @@ test("Image Studio loads key refusals and expands its packed composer projection
 	// A change of projection order must never show another operation's signed disclosure.
 	for (const row of queueRows) {
 		const guidance = reviewGuidance(row);
-		expect(guidanceFor(row.key)).toStrictEqual(guidance);
+		const packed = guidanceFor(row.key);
+		expect(packed).toStrictEqual(guidance);
+		for (const field of row.fields)
+			if (field.optional || field.kind === "free-text")
+				expect(packed.help[field.wire]).toBe(optionalHelp(field));
+		const count = imagesField(row);
+		if (count?.max) {
+			const current = imageQueueRowFor(rows, row.key);
+			if (!current) throw new Error("Missing Images row.");
+			const draft = createDerivedDraft(current);
+			for (const n of [2, count.max, count.max + 1, 1]) {
+				const options = { ...draft.options, n };
+				const offline = draftWording(packed, current, options);
+				expect(offline).toStrictEqual(derivedWording(current, options));
+				expect(offline.images?.length).toBe(n >= 2 && n <= count.max ? 4 : undefined);
+			}
+		}
 		expect(filteringFor(row.key)).toStrictEqual(
 			imageReviewFiltering(row.d4, row.key.provider, guidance.d4),
 		);
 	}
+	const candidate = rows.find((row) => (imagesField(row)?.max ?? 0) >= 2);
+	const set = candidate && imageQueueRowFor(rows, candidate.key);
+	if (!set) throw new Error("Missing image set row.");
+	expect(() => draftWording({ ...guidanceFor(set.key), setOrder: [] }, set, { n: 2 })).toThrow(
+		"Missing image set terms",
+	);
 	for (const { key, evidence } of releasedImageOperations)
 		expect(filteringFor(key)).toStrictEqual(imageReviewFiltering(evidence, key.provider));
 	expect(() => filteringFor({ ...queueRows[0].key, model: "unknown" })).toThrow(

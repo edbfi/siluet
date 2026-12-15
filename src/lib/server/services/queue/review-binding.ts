@@ -2,11 +2,12 @@ import {
 	derivedPricedInput,
 	type ImageTemplate,
 } from "../../../shared/image-studio/derived-request";
-import { type DerivedWording, setLines } from "../../../shared/image-studio/derived-review";
+import type { DerivedWording } from "../../../shared/image-studio/derived-review";
 import type { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
 import { createImageReview } from "../../../shared/image-studio/review";
 import { estimateReviewPrice } from "../../../shared/image-studio/review-price";
 import { seedreamEligibilityNote } from "../../../shared/image-studio/seedream-options";
+import { originalSetLines } from "../../../shared/image-studio/set-review";
 import { zImageDisclosure } from "../../../shared/image-studio/z-image";
 import { expectedImageType } from "../../../shared/media-catalog/formats";
 import { seedream55Page } from "../../../shared/media-catalog/toapis/seedream-5.5";
@@ -183,7 +184,11 @@ export function reviewBinding(
 		const bound = original
 			? {
 					...wording,
-					images: setLines(live.row, live.draft.options, 0, original.delivery.capture.bytes / MiB),
+					images: originalSetLines(
+						live.row,
+						live.draft.options,
+						original.delivery.capture.bytes / MiB,
+					),
 					gallery:
 						"Gallery shows only verified images. Jobs keeps each saved original in delivery order.",
 				}
