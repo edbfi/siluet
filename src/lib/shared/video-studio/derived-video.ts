@@ -351,6 +351,9 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 		"metadata.temperature": temperature,
 		"metadata.topP": topP,
 		"metadata.cfg_scale": cfg_scale,
+		"metadata.prompt_optimizer": prompt_optimizer,
+		"metadata.fast_pretreatment": fast_pretreatment,
+		"metadata.aigc_watermark": aigc_watermark,
 		...options
 	} = Object.fromEntries(
 		row.fields
@@ -362,6 +365,9 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 		...(typeof temperature === "number" && { temperature }),
 		...(typeof topP === "number" && { topP }),
 		...(typeof cfg_scale === "number" && { cfg_scale }),
+		...(typeof prompt_optimizer === "boolean" && { prompt_optimizer }),
+		...(typeof fast_pretreatment === "boolean" && { fast_pretreatment }),
+		...(typeof aigc_watermark === "boolean" && { aigc_watermark }),
 	};
 	const frames = draft.frames;
 	const kind = seedanceReferenceKind(row.key);

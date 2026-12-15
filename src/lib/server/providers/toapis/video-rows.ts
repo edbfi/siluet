@@ -16,7 +16,7 @@ import { toapisBaseVideoRows } from "../../../shared/media-catalog/toapis-video-
 import { isViduFrame } from "../../../shared/media-catalog/vidu-frames";
 import { geminiContracts } from "./video/gemini-omni";
 import { grokContracts } from "./video/grok";
-import { hailuoContracts } from "./video/hailuo";
+import { hailuoContracts, hailuoEvidenceProblem } from "./video/hailuo";
 import {
 	happyHorseCandidate,
 	happyHorseEvidenceProblem,
@@ -98,7 +98,7 @@ export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefin
 
 export function toapisVideoQueueRowFor(key: QueueKey): VideoQueueRow | undefined {
 	const row = toapisVideoDescriptorFor(key);
-	if (row && videoNumberProblem(row)) return;
+	if (row && (videoNumberProblem(row) || hailuoEvidenceProblem(row))) return;
 	if (row && isH3Frame(key) && h3FrameEvidenceProblem(row)) return;
 	if (row && isLegacyKlingFrame(key) && klingFrameEvidenceProblem(row)) return;
 	if (row && isViduFrame(key) && viduFrameEvidenceProblem(row)) return;

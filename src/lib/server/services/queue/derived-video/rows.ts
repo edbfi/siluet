@@ -26,6 +26,7 @@ import { happyWanGenerationMatches } from "../../../providers/poyo/catalog/video
 import { isPoyoKling4, klingGenerationMatches } from "../../../providers/poyo/catalog/video/kling4";
 import { queueSchemas } from "../../../providers/poyo/queue-schemas";
 import { currentC2, videoQueueRowFor } from "../../../providers/poyo/video-queue";
+import { hailuoEvidenceProblem } from "../../../providers/toapis/video/hailuo";
 import { happyHorseEvidenceProblem } from "../../../providers/toapis/video/happyhorse";
 import { happyWanEvidenceProblem } from "../../../providers/toapis/video/happywan";
 import {
@@ -141,7 +142,11 @@ export function resolveQueueVideo(
 	// checks each field, its domain, and the row's exact frame slots.
 	const row = rows.row(live.key);
 	if (!row || !sameQueueKey(row.key, live.key)) return null;
-	if (purpose === "submit" && (videoEvidenceProblem(row) || videoNumberProblem(row))) return null;
+	if (
+		purpose === "submit" &&
+		(videoEvidenceProblem(row) || videoNumberProblem(row) || hailuoEvidenceProblem(row))
+	)
+		return null;
 	const validated = validateDerivedVideoDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const body = buildToapisDerivedVideoBody(row, validated.draft);

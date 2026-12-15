@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { hailuo02Key, hailuo23Key } from "../../../../shared/media-catalog/hailuo";
+import { videoComposerRows } from "../../../../shared/media-catalog/video-queue";
 import {
 	buildToapisDerivedVideoBody,
 	chooseVideoOption,
@@ -8,6 +9,8 @@ import {
 	validateDerivedVideoDraft,
 } from "../../../../shared/video-studio/derived-video";
 import { toapisVideoQueueRowFor } from "../video-rows";
+import inventory from "../video-rows-inventory.json";
+import { contractDigest } from "./frame-evidence";
 import { hailuoEvidenceProblem } from "./hailuo";
 
 const prompt = "A paper boat [Push in]";
@@ -76,3 +79,108 @@ test("Hailuo 2.3 Fast has no text operation", () => {
 		toapisVideoQueueRowFor({ ...hailuo23Key, model: "MiniMax-Hailuo-2.3-Fast" }),
 	).toBeUndefined();
 });
+
+for (const key of [hailuo02Key, hailuo23Key]) {
+	test(`${key.model} sends exactly the chosen switches at every offered pair`, () => {
+		const row = toapisVideoQueueRowFor(key);
+		if (!row) throw Error(key.model);
+		const draft = createDerivedVideoDraft(row, prompt);
+		const states = [undefined, false, true];
+		for (const pair of pairs[key.model]) {
+			const [seconds, resolution] = pair.split("/");
+			const base = { duration: Number(seconds), resolution };
+			for (const optimizer of states)
+				for (const fast of states)
+					for (const watermark of states) {
+						const options = {
+							...base,
+							...(optimizer !== undefined && { "metadata.prompt_optimizer": optimizer }),
+							...(fast !== undefined && { "metadata.fast_pretreatment": fast }),
+							...(watermark !== undefined && { "metadata.aigc_watermark": watermark }),
+						};
+						const valid = validateDerivedVideoDraft(row, { ...draft, options });
+						expect(valid.ok).toBe(true);
+						if (!valid.ok) throw Error(key.model);
+						const metadata = {
+							...(optimizer !== undefined && { prompt_optimizer: optimizer }),
+							...(fast !== undefined && { fast_pretreatment: fast }),
+							...(watermark !== undefined && { aigc_watermark: watermark }),
+						};
+						expect(JSON.stringify(buildToapisDerivedVideoBody(row, valid.draft))).toBe(
+							JSON.stringify({
+								...base,
+								disable_nsfw: false,
+								model: key.model,
+								prompt,
+								...(Object.keys(metadata).length && { metadata }),
+							}),
+						);
+					}
+		}
+	});
+}
+
+test("only the two Hailuo text keys expose the optional metadata switches", () => {
+	const wires = [
+		"metadata.prompt_optimizer",
+		"metadata.fast_pretreatment",
+		"metadata.aigc_watermark",
+	];
+	for (const wire of wires)
+		expect(
+			videoComposerRows
+				.filter((row) => row.fields.some((field) => field.wire === wire))
+				.map((row) => row.key),
+		).toEqual([hailuo02Key, hailuo23Key]);
+});
+
+for (const key of [hailuo02Key, hailuo23Key]) {
+	test(`${key.model} holds changed metadata rules even under a recomputed row digest`, () => {
+		const row = toapisVideoQueueRowFor(key);
+		if (!row) throw Error(key.model);
+		const { contract, ...descriptor } = row;
+		expect(contractDigest(descriptor)).toBe(contract);
+		for (const field of row.fields.filter((field) => field.kind === "boolean")) {
+			for (const patch of [
+				{ wire: "metadata.extra" },
+				{ optional: undefined },
+				{ kind: "integer" as const },
+				{ omitted: "unknown" },
+			]) {
+				const changed = {
+					...descriptor,
+					fields: row.fields.map((f) => (f === field ? { ...f, ...patch } : f)),
+				};
+				expect(
+					hailuoEvidenceProblem({ ...changed, contract: contractDigest(changed) }),
+				).not.toBeNull();
+			}
+		}
+		expect(
+			hailuoEvidenceProblem({ ...row, key: { ...key, operation: "first-frame-to-video" } }),
+		).not.toBeNull();
+		expect(hailuoEvidenceProblem(row, "0".repeat(64))).not.toBeNull();
+	});
+
+	test(`${key.model} rejects crossed or withdrawn generation evidence independently`, () => {
+		const guide = inventory.text.find((entry) => entry.model === key.model);
+		const sibling = key === hailuo02Key ? hailuo23Key : hailuo02Key;
+		const other = inventory.text.find((entry) => entry.model === sibling.model);
+		if (!guide || !other) throw Error(key.model);
+		const original = { ...guide };
+		for (const change of [
+			{ source: other.source },
+			{ sha256: other.sha256 },
+			{ disposition: "pending" },
+			{ accessed: "2026-12-15" },
+		]) {
+			try {
+				Object.assign(guide, change);
+				expect(toapisVideoQueueRowFor(key)).toBeUndefined();
+				expect(toapisVideoQueueRowFor(sibling)).toBeDefined();
+			} finally {
+				Object.assign(guide, original);
+			}
+		}
+	});
+}

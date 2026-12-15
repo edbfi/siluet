@@ -11,6 +11,8 @@ const toapisVideoClasses = [
 	"integer",
 	// Gemini Omni Flash text and Kling v3 text, start and pair.
 	"number",
+	// Hailuo 02 text, with three independently optional Boolean children.
+	"nested object",
 	"boolean",
 	"frames",
 	"source video",

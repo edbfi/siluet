@@ -16,6 +16,8 @@ import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
+import { fieldSnapshot } from "../prompts/snapshot";
+import { videoPrefill } from "../prompts/video-prefill";
 import { createVideoAccess } from "../providers/video-access";
 import {
 	createDerivedVideoQueue,
@@ -31,13 +33,32 @@ const recordedAcknowledgement = check.acknowledgement.body;
 const taskId = recordedAcknowledgement.id;
 const prompt = "A quiet pier [Push in]";
 const options = { duration: 6, resolution: "1080P" };
-const requestFor = (key: typeof hailuo02Key | typeof hailuo23Key) => ({
+const mixed = {
+	"metadata.prompt_optimizer": false,
+	"metadata.fast_pretreatment": true,
+	"metadata.aigc_watermark": false,
+};
+const caution =
+	"The provider does not document what faster processing does when prompt optimization is off.";
+type HailuoKey = typeof hailuo02Key | typeof hailuo23Key;
+const requestFor = (key: HailuoKey, choices: Record<string, boolean> = {}) => ({
 	operationKey: key,
-	draft: { model: key.model, operation: key.operation, prompt: ` ${prompt} `, options },
+	draft: {
+		model: key.model,
+		operation: key.operation,
+		prompt: ` ${prompt} `,
+		options: { ...options, ...choices },
+	},
 	count: 1,
 	retryLimit: 0,
 });
-const expectedPost = JSON.stringify({ ...options, disable_nsfw: false, model, prompt });
+const expectedPost = JSON.stringify({
+	...options,
+	disable_nsfw: false,
+	model,
+	prompt,
+	metadata: { prompt_optimizer: false, fast_pretreatment: true, aigc_watermark: false },
+});
 // Only the task response supplies a charge. The recorded check supplies no rate.
 const billing = { credits: "26", usd: "0.13", status: "settled" };
 const feeds = decodePricingFeeds(bundledToapis);
@@ -155,8 +176,11 @@ async function restart(rows = derivedVideoRows) {
 	return runtime;
 }
 
-async function reviewRequest(key: typeof hailuo02Key | typeof hailuo23Key = hailuo02Key) {
-	const request = requestFor(key);
+async function reviewRequest(
+	key: HailuoKey = hailuo02Key,
+	choices: Record<string, boolean> = mixed,
+) {
+	const request = requestFor(key, choices);
 	if (!runtime) throw new Error("Missing Hailuo runtime.");
 	const draft = parseDerivedVideoRequest({ ...request, acceptUnknown: false }, "review");
 	if (!draft) throw new Error("Missing Hailuo draft.");
@@ -172,7 +196,14 @@ async function reviewRequest(key: typeof hailuo02Key | typeof hailuo23Key = hail
 
 async function claim() {
 	runtime = await open();
-	const { click } = await reviewRequest();
+	const { click, review } = await reviewRequest();
+	expect(review.wording.scalarOptions).toEqual([
+		"Optimize prompt set to off.",
+		"Speed up prompt optimization set to on.",
+		"Add watermark set to off.",
+		caution,
+	]);
+	expect(review.preview).toEqual(JSON.parse(expectedPost));
 	const job = await runtime.queue.submit("owner", click);
 	if (!("jobId" in job)) throw new Error(JSON.stringify(job));
 	expect(posts).toEqual([expectedPost]);
@@ -195,13 +226,24 @@ test("saves an 11-second MP4 and keeps prompts and links out of Jobs", async () 
 	expect(await createGallery(db).list()).toHaveLength(1);
 	const jobs = await api.jobs.list();
 	expect(jobs).toMatchObject([{ library: "saved", billing }]);
-	expect(JSON.stringify(jobs)).not.toContain(prompt);
-	expect(JSON.stringify(jobs)).not.toContain("sig=private");
+	const durable = await db.use((c) => c.get(sql`SELECT * FROM image_job WHERE id=${api.jobId}`));
+	expect(durable).toBeDefined();
+	for (const value of [jobs, durable]) {
+		expect(JSON.stringify(value)).not.toMatch(
+			/prompt_optimizer|fast_pretreatment|aigc_watermark|Optimize prompt|Speed up prompt|Add watermark|what faster processing does|sig=private|fixture-key/,
+		);
+		expect(JSON.stringify(value)).not.toContain(prompt);
+	}
 });
 
 test("2.3 names 02 as representative and uses only its own recorded acknowledgement", async () => {
 	runtime = await open();
-	const { review, click } = await reviewRequest(hailuo23Key);
+	const { review, click } = await reviewRequest(hailuo23Key, {});
+	expect(review.wording.scalarOptions).toEqual([
+		"Optimize prompt omitted (provider default on).",
+		"Speed up prompt optimization omitted (provider default off).",
+		"Add watermark omitted (provider default off).",
+	]);
 	const wording = JSON.stringify(review);
 	expect(wording).toContain("Same request path as verified MiniMax-Hailuo-02");
 	expect(wording).toContain("2026-12-14");
@@ -211,8 +253,8 @@ test("2.3 names 02 as representative and uses only its own recorded acknowledgem
 	expect(sibling.acknowledgement.body.status).toBe("");
 	const result = await runtime.queue.submit("owner", click);
 	expect(result).toHaveProperty("jobId");
-	expect(posts.map((body) => JSON.parse(body))).toEqual([
-		{ model: sibling.model, prompt, ...options, disable_nsfw: false },
+	expect(posts).toEqual([
+		JSON.stringify({ ...options, disable_nsfw: false, model: sibling.model, prompt }),
 	]);
 	expect(await runtime.jobs.list()).toMatchObject([
 		{ state: "waiting", taskId: sibling.acknowledgement.body.id },
@@ -376,6 +418,12 @@ test("stale or crossed notes block fresh claims and invalidate earlier Review", 
 	const stale = "0".repeat(64);
 	for (const edit of [
 		{ page: { ...row.page, sha256: stale } },
+		{ contract: other.contract },
+		{
+			fields: row.fields.map((field) =>
+				field.kind === "boolean" ? { ...field, omitted: "default unknown" } : field,
+			),
+		},
 		{ countNote: undefined },
 		{ countNote: other.countNote },
 		{ containerNote: undefined },
@@ -439,8 +487,14 @@ test("Queue requires consent, binds the reviewed tier and rechecks account acces
 		error: "invalid",
 	});
 	expect(posts).toEqual([]);
-	const draft = { ...click.draft, options: { ...options, resolution: "768P" } };
-	expect(await runtime.queue.submit("owner", { ...click, draft })).toEqual({ error: "invalid" });
+	for (const changed of [
+		{ ...click.draft.options, resolution: "768P" },
+		{ ...click.draft.options, "metadata.fast_pretreatment": false },
+		{ ...options, "metadata.prompt_optimizer": false, "metadata.fast_pretreatment": true },
+	]) {
+		const draft = { ...click.draft, options: changed };
+		expect(await runtime.queue.submit("owner", { ...click, draft })).toEqual({ error: "invalid" });
+	}
 	now += inventoryFreshMs;
 	expect(await runtime.queue.submit("owner", click)).toMatchObject({
 		error: "stale",
@@ -479,3 +533,130 @@ test.each([
 	]);
 	expect(await createGallery(db).list()).toEqual([]);
 });
+
+// Unclaimed omission Reviews issued by tree fa0e0bc1 with this fixture's clock,
+// owner, inventory, draft and synthetic signing key. Neither had a blocker.
+const previousReviews = {
+	"MiniMax-Hailuo-02":
+		"2c3a5454-fa06-467c-ac4f-da3c8d2e049a.93f99bfe9a6ef883d181ca061cfd22498e154740e3eef69e62ceeb5dbace6bb8.54fd25ee62a2464aa85f5060cd5d05b065cdd1162c6ebbf9bedf834353201dc8",
+	"MiniMax-Hailuo-2.3":
+		"8194150e-f486-416c-9991-b1cb611f686d.1070136346f7e2720706130a803543ec5192ee37a49368890914e31194ba1027.12737919d321bf4e07d58c67dc24bfbf89c465d57c014dd6d2b7c2f9241276a9",
+};
+
+for (const key of [hailuo02Key, hailuo23Key]) {
+	test(`${key.model} needs new consent for an unused pre-metadata Review`, async () => {
+		await db.use((c) =>
+			c.run(sql`UPDATE image_review_key SET secret=${"ab".repeat(32)} WHERE singleton=1`),
+		);
+		runtime = await open();
+		const { click } = await reviewRequest(key, {});
+		expect(
+			await runtime.queue.submit("owner", { ...click, token: previousReviews[key.model] }),
+		).toMatchObject({
+			error: "stale",
+			review: { blockers: [], acceptUnknown: false, requiresConsent: true },
+		});
+		expect(posts).toEqual([]);
+	});
+
+	test(`${key.model} requires its own live listing and current row at claim`, async () => {
+		let remaining = Infinity;
+		runtime = await open({
+			...derivedVideoRows,
+			row: (k) => (--remaining < 0 ? undefined : derivedVideoRows.row(k)),
+		});
+		const { click } = await reviewRequest(key);
+		remaining = 1;
+		expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+		remaining = Infinity;
+		const sibling = key === hailuo02Key ? hailuo23Key : hailuo02Key;
+		await db.use((c) =>
+			c.run(
+				sql`UPDATE provider_inventory SET models=${JSON.stringify([sibling.model])} WHERE scope='video'`,
+			),
+		);
+		expect(await runtime.queue.submit("owner", click)).toMatchObject({
+			error: "stale",
+			review: { access: { state: "absent" } },
+		});
+		expect(posts).toEqual([]);
+		expect(await runtime.jobs.list()).toEqual([]);
+	});
+	const cases: Record<string, boolean>[] = [
+		{},
+		{ prompt_optimizer: false },
+		{ fast_pretreatment: true },
+		{ aigc_watermark: false },
+		{ prompt_optimizer: false, aigc_watermark: true },
+		{ prompt_optimizer: true, fast_pretreatment: true },
+		{ prompt_optimizer: true, fast_pretreatment: false, aigc_watermark: false },
+		{ prompt_optimizer: false, fast_pretreatment: true, aigc_watermark: true },
+	];
+	test.each(cases)(`${key.model} posts exactly the reviewed metadata %j`, async (metadata) => {
+		const choices = Object.fromEntries(
+			Object.entries(metadata).map(([field, value]) => [`metadata.${field}`, value]),
+		);
+		runtime = await open();
+		const { review, click } = await reviewRequest(key, choices);
+		expect(review).toMatchObject({
+			requiresConsent: true,
+			acceptUnknown: false,
+			quote: { status: "unknown" },
+			blockers: [],
+		});
+		const body = {
+			...options,
+			disable_nsfw: false,
+			model: key.model,
+			prompt,
+			...(Object.keys(metadata).length > 0 && { metadata }),
+		};
+		expect(review.preview).toEqual(body);
+		expect(review.wording.scalarOptions?.includes(caution)).toBe(
+			metadata.prompt_optimizer === false && metadata.fast_pretreatment === true,
+		);
+		expect(review.wording.output).not.toContain("Siluet omits metadata");
+		const row = toapisVideoQueueRowFor(key);
+		if (!row) throw Error(key.model);
+		const saved = fieldSnapshot("video", key, body, click.draft.options, row.fields);
+		expect(saved.draft).toEqual({
+			v: 1,
+			provider: "toapis",
+			model: key.model,
+			operation: key.operation,
+			options: { ...options, ...choices },
+			text: {},
+		});
+		expect(videoPrefill(saved.draft, prompt).options).toEqual({ ...options, ...choices });
+		if (key === hailuo23Key) submit = () => Response.json(sibling.acknowledgement.body);
+		expect(await runtime.queue.submit("owner", click)).toHaveProperty("jobId");
+		expect(posts).toEqual([JSON.stringify(body)]);
+	});
+
+	test(`${key.model} rejects malformed metadata, media and callbacks before signing`, async () => {
+		runtime = await open();
+		const request = requestFor(key);
+		for (const extra of [
+			{ metadata: { prompt_optimizer: false } },
+			{ prompt_optimizer: false },
+			{ "metadata.promptOptimizer": true },
+			{ "metadata.extra.prompt_optimizer": true },
+			{ "metadata.last_frame_image": "https://example.net/f.png" },
+			{ "metadata.extra": true },
+			{ callback_url: "x" },
+			{ "metadata.callback_url": "x" },
+			{ "metadata.temperature": 1 },
+			...Object.keys(mixed).flatMap((wire) =>
+				["", null, {}, "false", 0, 1].map((value) => ({ [wire]: value })),
+			),
+		]) {
+			const forged = parseDerivedVideoRequest({
+				...request,
+				draft: { ...request.draft, options: { ...options, ...extra } },
+				acceptUnknown: false,
+			});
+			if (forged) expect(await runtime.queue.review("owner", forged)).toEqual({ error: "invalid" });
+		}
+		expect(posts).toEqual([]);
+	});
+}

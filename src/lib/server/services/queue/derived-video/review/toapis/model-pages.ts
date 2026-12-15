@@ -6,8 +6,8 @@ import { toapisVideoPage } from "./disclosures";
  */
 export const h3MaxExpansionDisclosure =
 	"ToAPIs rewrites this model's prompt before generation (its default “balanced” expansion), and can reject the rewritten prompt even when yours passed review. Siluet does not change the expansion mode.";
-const hailuoDefaults =
-	"Siluet omits metadata. ToAPIs turns prompt optimization (prompt_optimizer) on by default and leaves fast_pretreatment and aigc_watermark off. The paid checks sent those defaults explicitly and omitted disable_nsfw.";
+const hailuoChecks =
+	"The earlier checks on toapis.com sent all three defaults explicitly and omitted disable_nsfw. The charges do not establish a rate. Those checks did not test other settings.";
 const samplingNote =
 	"gemini-omni-flash-preview-official is the offline representative for Temperature and Top P. The paid check did not test these settings.";
 const adherenceNote =
@@ -83,15 +83,16 @@ export const admittedText: Readonly<
 		page: `${toapisVideoPage}/minimax-hailuo/generation`,
 		title: "MiniMax Hailuo 02 API reference",
 		representative: null,
-		verifiedFor: "text-to-video with duration and resolution tiers in offline fixtures",
-		outputNote: hailuoDefaults,
+		verifiedFor:
+			"text-to-video with duration and resolution tiers, including optional metadata, in offline fixtures",
+		outputNote: hailuoChecks,
 	},
 	"MiniMax-Hailuo-2.3": {
 		page: `${toapisVideoPage}/minimax-hailuo-2.3/generation`,
 		title: "MiniMax Hailuo 2.3 API reference",
 		representative: "MiniMax-Hailuo-02",
-		ownCheck,
-		outputNote: hailuoDefaults,
+		ownCheck: "Siluet tested this model only with one paid check of its file format (MP4).",
+		outputNote: `${hailuoChecks} ${coveredNote}`,
 	},
 	"wan2.6": {
 		page: `${toapisVideoPage}/wan2.6/generation`,

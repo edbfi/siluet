@@ -2347,3 +2347,18 @@ describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes an
 		]);
 	});
 });
+
+test.each([
+	["minimax-hailuo", "d83b376f3b1ff59dcaae35422ab6579e7068d52963f96893a4d59dd214ad7733"],
+	["minimax-hailuo-2.3", "75dc932f62542b63b5b37b99586f0925d3ef48e23040168940a7321ca12a6f8b"],
+])("drift watches the independent %s generation guide", (slug, pin) => {
+	const url = `https://docs.toapis.com/docs/en/api-reference/videos/${slug}/generation.md`;
+	const watched = committedBaseline().pages.filter((page) => page.url === url);
+	expect(watched.map((page) => page.sha256)).toEqual([pin]);
+	const files = upstreamFiles();
+	const baseline = fixtureBaseline(files);
+	files[mirrorPath(url)] = "Changed metadata defaults.";
+	expect(
+		drift({ ...baseline, pages: [...baseline.pages, ...watched] }, reader(files)).findings,
+	).toMatchObject([{ change: "changed", subject: url }]);
+});
